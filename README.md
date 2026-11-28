@@ -285,6 +285,14 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 ## Video
 
 <p align="center">
+  <a href="https://www.youtube.com/watch?v=HyuW71ixwss"><img src="https://i.ytimg.com/vi/HyuW71ixwss/maxresdefault.jpg" width="480" alt="YouTube: NVAI-open Studio v1, one man from one photo in five roles, made in the NVAI Studio"></a>
+</p>
+
+<p align="center">NVAI-open Studio v1: one man from one photo in five roles, the clips from MiniMax H3, cut in the Studio, on YouTube (<a href="docs/EYE_CORRECTION.md#guide-one-person-in-five-roles">the guide: one person in five roles</a>).<br>
+NVAI-open Studio v1: ein Mann aus einem Foto in fünf Rollen, die Clips von MiniMax H3, geschnitten im Studio, auf YouTube (<a href="docs/de/AUGENKORREKTUR.md#leitfaden-eine-person-in-fünf-rollen">Leitfaden: eine Person in fünf Rollen</a>).<br>
+<a href="https://www.youtube.com/watch?v=HyuW71ixwss">youtube.com/watch?v=HyuW71ixwss</a></p>
+
+<p align="center">
   <a href="https://www.youtube.com/watch?v=t4dyqInjm1M"><img src="https://i.ytimg.com/vi/t4dyqInjm1M/maxresdefault.jpg" width="480" alt="YouTube: Dock Organizer for macOS, a promo video made with NVAI-open"></a>
 </p>
 
