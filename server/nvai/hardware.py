@@ -36,6 +36,8 @@ AMD_EFFICIENCY = 0.6
 # (notizen/laufzeiten.md, CLAUDE.md „Laufzeiten“). task benennt die Einheit für die Anzeige.
 MODEL_REF: dict[str, tuple[float, str]] = {
     "qwen-image-2512-lightning": (17, "image_1024"),
+    "jeveration": (0.21, "image_512"),          # Jeveration: 193-235 ms je Entwurf, nur 512 × 512
+
     "qwenimage": (98, "image_1024"),            # Qwen-Image-2512 NVFP4, 1024², 50 Schritte
     "flux3": (30, "image_1024"),                # FLUX 3 Klein, 1024², neuer Prompt (bekannter 13–16 s)
     "krea2": (20, "image_1mp"),

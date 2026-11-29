@@ -589,6 +589,8 @@ def gpu_advice(entry: dict[str, Any]) -> dict[str, Any]:
     spart Speicher, kostet aber Tempo. FP8 rechnet erst ab RTX 40 (8.9) in Hardware.
     INT8 laeuft ab RTX 20 (7.5) ueberall nativ.
     """
+    if entry.get("family") == "jeveration":
+        return _jeveration_advice()
     mode = gpu.cpu_mode()
     if mode:
         # Karte ohne CUDA/ROCm (aeltere Radeon, Intel, seit 0.5.35 ueber Vulkan): vor der Herstellerweiche, sonst
@@ -668,6 +670,26 @@ def _slow_bus_swap(info: dict[str, Any]) -> dict[str, str]:
         if twin and twin.get("model_gb") and old["model_gb"] > vram >= twin["model_gb"]:
             swap[old_id] = twin["id"]
     return swap
+
+
+def _jeveration_advice() -> dict[str, Any]:
+    """Jeveration (seit 1.2.0) rechnet in bfloat16 mit Triton-Kernen (flash-linear-attention): nur NVIDIA, ab RTX 30
+    (compute capability 8.0), und belegt 11,2 GB (Kopf und Decoder in bfloat16, Worttabelle im Arbeitsspeicher), also
+    eine Karte mit 16 GB."""
+    info = gpu.detect() if not gpu.cpu_mode() else None
+    if not info or info.get("vendor") != "nvidia":
+        return {"recommended": False, "usable": False, "gpu_note": t(
+            "Jeveration braucht eine NVIDIA-Karte (CUDA und Triton) mit 16 GB, ab RTX 30.",
+            "Jeveration needs an NVIDIA card (CUDA and Triton) with 16 GB, RTX 30 or newer.")}
+    if (info.get("compute_cap") or 0) < 8.0:
+        return {"recommended": False, "usable": False, "gpu_note": t(
+            f"{info['name']} rechnet kein bfloat16 in Hardware: Jeveration braucht eine RTX 30 oder neuer.",
+            f"{info['name']} has no bfloat16 in hardware: Jeveration needs an RTX 30 or newer.")}
+    if (info.get("vram_total_gb") or 0) < 15:
+        return {"recommended": False, "usable": False, "gpu_note": t(
+            "Jeveration belegt rund 11,2 GB Grafikspeicher und startet erst mit einer 16-GB-Karte.",
+            "Jeveration takes about 11.2 GB of graphics memory and starts only on a 16 GB card.")}
+    return {"recommended": False, "usable": True, "gpu_note": ""}
 
 
 def _amd_advice(entry: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]:
@@ -1042,6 +1064,8 @@ def _download_file(f: dict[str, Any], dest: Path, label: str, base: float, span:
             repo_id=f["repo"],
             local_dir=str(dest),
             allow_patterns=f.get("allow_patterns"),
+            # eine feste Revision (seit 1.2.0, Jeveration): das Repo darf sich ändern, ohne dass hier etwas anderes ankommt
+            revision=f.get("revision"),
             **kwargs,
         )
         return [dest]
@@ -1052,6 +1076,7 @@ def _download_file(f: dict[str, Any], dest: Path, label: str, base: float, span:
             repo_id=f["repo"],
             filename=f["file"],
             local_dir=str(dest.parent),
+            revision=f.get("revision"),
             **kwargs,
         )
     except Exception as exc:  # noqa: BLE001 - huggingface_hub meldet Sperren als eigene Fehlerklassen

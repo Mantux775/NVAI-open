@@ -26,6 +26,14 @@ from .i18n import t
 WORKER_DIR = Path(__file__).resolve().parent.parent / "workers"
 
 
+class WorkerError(RuntimeError):
+    """Fehlerantwort eines Workers mit HTTP-Status (Jeveration: 507 = zu wenig Grafikspeicher)."""
+
+    def __init__(self, message: str, status: int) -> None:
+        super().__init__(message)
+        self.status = status
+
+
 class MeshWorker:
     """Ein Bild-zu-Mesh-Worker als Kindprozess."""
 
@@ -223,7 +231,7 @@ class MeshWorker:
                 detail = r.text
                 if r.headers.get("content-type", "").startswith("application/json"):
                     detail = r.json().get("detail", r.text)
-                raise RuntimeError(f"{self.name}: {detail}")
+                raise WorkerError(f"{self.name}: {detail}", r.status_code)
             return r.json()
 
 
@@ -270,11 +278,34 @@ QWEN3TTS = MeshWorker(
     extra_env=_qwen3tts_env,
 )
 
+def _jeveration_env() -> dict[str, str]:
+    """Wie bei der Stimme: PyTorch aus dem venv von ComfyUI (2.14.1, CUDA 13); triton-windows im eigenen venv passt
+    dazu (3.8). /unload parkt Jeveration bei genug Arbeitsspeicher im RAM (zurück in rund 2,5 s)."""
+    import os
+
+    # NVAI_JEVERATION_TORCH_SITE: nur für Testserver ohne eigenes ComfyUI-venv (der Pfad wird bloß gelesen)
+    site = os.environ.get("NVAI_JEVERATION_TORCH_SITE") or str(_site_packages(config.COMFY_ROOT / ".venv"))
+    return {"JEVERATION_TORCH_SITE": site}
+
+
+JEVERATION = MeshWorker(
+    key="jeveration",
+    name="Jeveration",
+    repo_root=config.JEVERATION_ROOT,
+    script="jeveration_worker.py",
+    port=config.JEVERATION_PORT,
+    env_prefix="JEVERATION",
+    package_dir="code/jeveration",
+    role="image",
+    extra_env=_jeveration_env,
+)
+
 # Zuordnung workflow-Schluessel aus catalog.py -> Worker
 BY_WORKFLOW: dict[str, MeshWorker] = {
     "triposg": TRIPOSG,
     "trellis2": TRELLIS2,
     "qwen3tts": QWEN3TTS,
+    "jeveration": JEVERATION,
 }
 
 

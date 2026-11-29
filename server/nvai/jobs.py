@@ -1175,6 +1175,8 @@ async def _txt2img(job: Job, ctx: JobContext) -> list[str]:
     p = job.params
     entry = _resolve_model(p, "image")
     wf = entry["workflow"]
+    if wf == "jeveration":
+        return await _jeveration(job, ctx, entry)
     is_flux3 = wf in workflows.FLUX3_WORKFLOWS
 
     # FLUX 3 und Qwen-Image 2.1 bearbeiten ueber Referenzbilder, nicht ueber ein
@@ -2175,6 +2177,81 @@ async def _tts(job: Job, ctx: JobContext) -> list[str]:
     asset = db.create_asset(kind="audio", filename=out_name, job_id=job.id, prompt=p["text"], model_id=entry["id"],
                             meta=meta)
     return [asset.id]
+
+
+async def _jeveration(job: Job, ctx: JobContext, entry: dict[str, Any]) -> list[str]:
+    """Entwürfe mit Jeveration (seit 1.2.0): Text zu Bild in einem Vorwärtslauf, 512 x 512, im eigenen Worker.
+
+    Jedes Bild bekommt seinen eigenen Seed (seed, seed+1, ...), damit sich ein einzelner Entwurf wiederholen lässt.
+    Gemessen auf der RTX 5060 Ti: 193-235 ms je Bild, Laden 17-35 s, aus dem Arbeitsspeicher zurück rund 2,5 s.
+    Fertigstellen ist ein eigener Auftrag: der Entwurf als Startbild (Bild zu Bild) für ein großes Bildmodell."""
+    p = job.params
+    if (p.get("image_asset_id") or p.get("reference_asset_ids") or p.get("mask_asset_id")
+            or p.get("controlnet_model_id") or p.get("loras") or any(p.get("outpaint") or [])):
+        raise RuntimeError(t(
+            "Jeveration rechnet nur aus Text: ohne Startbild, Referenzbilder, Maske, Erweitern, ControlNet und LoRAs. "
+            "Zum Fertigstellen den Entwurf als Startbild an ein anderes Bildmodell geben.",
+            "Jeveration works from text only: no start image, reference images, mask, extending, ControlNet or LoRAs. "
+            "To finish a draft, give it as the start image to another image model."))
+    worker = mesh_workers.get(entry["workflow"])
+    if not worker.is_set_up():
+        raise RuntimeError(t("Jeveration ist nicht eingerichtet: „NVAI-open reparieren“ im Startmenü ausführen "
+                             "(braucht eine NVIDIA-Karte).",
+                             "Jeveration is not set up: run “Repair NVAI-open” from the Start menu (needs an NVIDIA "
+                             "card)."))
+    model_dir = registry.file_path(entry["files"][0]).parent  # <Modelle>/jeveration mit den vier Unterordnern
+
+    # Eine 16-GB-Karte trägt nur ein großes Modell: ComfyUI und die anderen Worker räumen, wenn sie auf derselben liegen
+    if await comfy.is_running():
+        ctx.progress(0.01, t("gebe VRAM von ComfyUI frei", "freeing ComfyUI's VRAM"))
+        await comfy.MAIN.free_memory()
+    if (gpu.separate_text_backend() and _same_gpu(worker.role, "text")
+            and await comfy.TEXT.is_running(timeout=1.0)):
+        await comfy.TEXT.free_memory()
+    for other in mesh_workers.all_workers():
+        if other is not worker and _same_gpu(other.role, worker.role) and await other.is_running():
+            ctx.progress(0.02, t(f"entlade {other.name}", f"unloading {other.name}"))
+            await other.unload()
+
+    worker.start(model_dir)
+    if not await worker.wait_until_ready():
+        raise RuntimeError(t(f"{worker.name} nicht gestartet (Timeout). Details: /api/backend/log?worker={worker.key}",
+                             f"{worker.name} did not start (timeout). Details: /api/backend/log?worker={worker.key}"))
+    where = ((await worker.health()) or {}).get("where")
+    if where != "gpu":
+        ctx.progress(0.05, t("Jeveration lädt" if where is None else "Jeveration kommt aus dem Arbeitsspeicher",
+                             "loading Jeveration" if where is None else "Jeveration comes back from system RAM"),
+                     phase="load")
+    n = max(1, min(int(p.get("batch_size") or 1), 8))
+    seed = workflows._seed(p)
+    seeds = [(seed + i) % 2**53 for i in range(n)]
+    prefix = db.new_id("jev")
+    payload = {"prompt": p.get("prompt") or "", "seeds": seeds, "output_dir": str(config.ASSET_DIR),
+               "prefix": prefix, "model_dir": str(model_dir), "lang": i18n.lang()}
+    try:
+        result = await worker.generate(payload, timeout=600.0)
+    except mesh_workers.WorkerError as exc:
+        # 507 = zu wenig Grafikspeicher. Ein ComfyUI ohne Modelle hält trotzdem seinen CUDA-Kontext: gemessen
+        # 29.11.2026 13,1 statt 14,1 GB frei, mit Browser und Desktop daneben. Dann ComfyUI beenden und noch einmal;
+        # der nächste ComfyUI-Auftrag startet es neu (rund 30 s).
+        if exc.status != 507 or not await comfy.MAIN.is_running(timeout=1.0):
+            raise
+        ctx.progress(0.05, t("beende ComfyUI für mehr Grafikspeicher", "stopping ComfyUI for more VRAM"),
+                     phase="load")
+        await comfy.MAIN.shutdown()
+        if gpu.separate_text_backend() and _same_gpu(worker.role, "text"):
+            await comfy.TEXT.shutdown()
+        result = await worker.generate(payload, timeout=600.0)
+    ctx.progress(0.99, t("speichert", "saving"), phase="save")
+    badge = _badge_meta(p)
+    ids = []
+    for i, f in enumerate(result["files"]):
+        meta = {"seed": result["seeds"][i], "width": 512, "height": 512, "steps": 1, "model_name": _name(entry),
+                "ms": result["ms"][i], "draft": True, "load_s": result.get("load_s"), **badge}
+        asset = db.create_asset(kind="image", filename=Path(f).name, job_id=job.id, prompt=p.get("prompt", ""),
+                                model_id=entry["id"], meta=meta)
+        ids.append(asset.id)
+    return ids
 
 
 @register("img23d")

@@ -37,7 +37,7 @@ nebeneinander, mit denselben Prompts und Seeds: [MODEL_COMPARISON.md](../MODEL_C
 | Einen Teil eines vorhandenen Bildes ändern, den Rest behalten | **FLUX 3** mit dem Bild als Referenz |
 | Dieselbe Figur oder dasselbe Objekt in mehreren Bildern | **FLUX 3** mit Referenzbild |
 | Mehrere Objekte an festen Positionen | **FLUX 3** mit Bounding-Boxen |
-| Schnelle Entwürfe | FLUX 3 (13–16 s), Krea 2 (~20 s) oder `qwen-image-2512-lightning` (~17 s) |
+| Schnelle Entwürfe | **Jeveration** (8 Entwürfe in ~3 s, NVIDIA 16 GB, dann „⇧ Fertigstellen“), FLUX 3 (13–16 s), Krea 2 (~20 s) oder `qwen-image-2512-lightning` (~17 s) |
 | Nur ein paar Worte Prompt | erst **✨ Prompt ausbauen**, dann jedes Modell |
 | Video mit Ton | **LTX-2.5** |
 | Instrumentalmusik / Soundeffekte | **Stable Audio 3** / **Stable Audio Open** |
@@ -202,6 +202,27 @@ die Schrift in Anführungszeichen mit Ort und Schriftart. Nur Text zu Bild, kein
 vorhandene Figur kam als andere Person heraus.
 
 ![MOSS-Image: Plakat mit Schrift, Kiste mit 25 und mit 50 Schritten](../images/moss-image-de.jpg)
+
+### Jeveration (`jeveration`, seit 1.2.0)
+
+Kein Diffusionsmodell: Ein eingefrorenes Qwen3.5-4B mit Adaptern schreibt alle 128 Bild-Token in einem Durchlauf, ein
+Decoder macht daraus 512 × 512 Pixel (National University of Singapore, Apache-2.0). Acht Entwürfe in rund 3 s, 190 bis
+210 ms je Bild auf einer RTX 5060 Ti; Anordnung und Licht gelingen, Schrift nicht, Konstruktion und Gesichter bleiben
+grob. Unter den Ergebnissen gibt „⇧ Fertigstellen“ den gewählten Entwurf als Startbild an Qwen-Image-2512
+(Änderungsgrad 0,55, Wuli-Turbo-LoRA, 4 Schritte, rund 22 s): Anordnung und Licht blieben, der Blickwinkel in 4 von 6
+Bildern, „SUPPLIES“ stand in 5 von 6 richtig. Nur Text zu Bild in 512 × 512, keine Referenzen, Maske oder LoRAs.
+Windows mit NVIDIA ab RTX 30 und 16 GB (11,2 bis 12,4 GB belegt); 17,9 GB Download. Messungen und der Test davor:
+[JEVERATION.md](JEVERATION.md).
+
+```json
+POST /api/generate/image
+{"model_id": "jeveration", "prompt": "Photograph of a weathered wooden supply crate …", "batch_size": 8}
+
+POST /api/generate/image
+{"model_id": "qwen-image-2512-nvfp4", "prompt": "<derselbe Prompt>", "image_asset_id": "<Entwurf>", "denoise": 0.55,
+ "width": 1024, "height": 1024, "steps": 4, "cfg": 1,
+ "loras": [{"model_id": "lora-qwen-image-2512-turbo-lora-wuli-qwen-image-2512-turbo-lora-4steps-v3.0-bf16", "strength": 1.0}]}
+```
 
 ### Füllen und erweitern
 

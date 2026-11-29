@@ -661,6 +661,8 @@ export interface ModelFeatures {
   recommended: {
     size?: [number, number]; seconds?: number; quality?: 'standard' | 'dfr'
     loras?: LoraRef[]; sparse_attention?: SparseAttention; int8_attention?: boolean
+    /** Bilder: Anzahl je Auftrag (Jeveration: 8 Entwürfe) */
+    batch_size?: number
   }
   /** Turbo-LoRAs (MiniMax H3): Schritte, Shift, Sampler; immer nur eine aktiv */
   turbo: { steps: number; shift?: number[]; sampler?: string; scheduler?: string; ref_image_size?: string }
@@ -672,6 +674,14 @@ export interface ModelFeatures {
     final: { w: number; h: number; quality?: 'standard' | 'dfr' }
     final_max_frames?: number
   }
+  /** Nur die Formate aus sizes, keine allgemeinen (Jeveration: 512 × 512) */
+  sizes_only?: boolean
+  /** Ein Entwurfsmodell (Jeveration, seit 1.2.0): unter den Ergebnissen „⇧ Fertigstellen“ mit einem großen Bildmodell */
+  draft?: boolean
+  /** Nimmt das Modell LoRAs? false = keine (Jeveration) */
+  loras?: boolean
+  /** Turbo-LoRA für Bilder (Wuli Turbo): Schritte und CFG, mit denen sie gedacht ist */
+  speed?: { steps: number; cfg: number }
 }
 
 export type SparseAttention = 'sol-attn' | 'veda'

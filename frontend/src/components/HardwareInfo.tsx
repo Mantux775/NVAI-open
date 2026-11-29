@@ -28,6 +28,10 @@ export function useHardware(): HardwareInfo | null {
 
 /** Dauer kurz und rund: „≈ 40 s“, „≈ 12 min“, „≈ 1 h 20 min“ */
 export function fmtDuration(s: number): string {
+  if (s < 0.95) {  // Jeveration: 0,2 s je Entwurf
+    const v = Math.max(0.1, s).toFixed(1)
+    return `≈ ${t(v.replace('.', ','), v)} s`
+  }
   if (s < 10) return `≈ ${Math.max(1, Math.round(s))} s`
   if (s < 90) return `≈ ${Math.round(s / 5) * 5} s`
   const m = Math.round(s / 60)
@@ -38,6 +42,7 @@ export function fmtDuration(s: number): string {
 const TASK: Record<string, string> = {
   image_1024: t('je Bild (1024²)', 'per image (1024²)'),
   image_1mp: t('je Bild (1 MP)', 'per image (1 MP)'),
+  image_512: t('je Bild (512²)', 'per image (512²)'),
   video_5s_1080: t('je 5-s-Clip in 1080p', 'per 5 s clip at 1080p'),
   video_5s_560: t('je 5-s-Clip (1280 × 560)', 'per 5 s clip (1280 × 560)'),
   video_5s_480: t('je 5-s-Clip (864 × 480)', 'per 5 s clip (864 × 480)'),

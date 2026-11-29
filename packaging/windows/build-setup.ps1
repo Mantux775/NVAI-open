@@ -110,6 +110,22 @@ foreach ($item in @("__init__.py", "example_inputs.py", "model_downloads.py", "k
 }
 Remove-Item -Recurse -Force $k6tmp
 
+# Jeveration (since 1.2.0, Apache-2.0): its inference code, unmodified, pinned to the tested commit, for the worker
+# server\workers\jeveration_worker.py; only the package and its license files, not the docs and example pictures.
+$jevCommit = "cf74be36efe522bdf49adc3326fe233190731812"
+$jzip = Join-Path $build "jeveration-$($jevCommit.Substring(0, 12)).zip"
+if (-not (Test-Path $jzip)) {
+    Invoke-WebRequest "https://github.com/Carol-lyh/Jeveration/archive/$jevCommit.zip" -OutFile $jzip
+}
+$jtmp = Join-Path $build "jeveration-extract"
+if (Test-Path $jtmp) { Remove-Item -Recurse -Force $jtmp }
+Expand-Archive $jzip $jtmp
+$jsrc = (Get-ChildItem $jtmp -Directory | Select-Object -First 1).FullName
+$jdest = Join-Path $app "external\jeveration\code"
+Copy-Tree (Join-Path $jsrc "jeveration") (Join-Path $jdest "jeveration")
+foreach ($item in @("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md")) { Copy-Item (Join-Path $jsrc $item) $jdest }
+Remove-Item -Recurse -Force $jtmp
+
 # uv, package lists, scripts, texts, licenses
 New-Item -ItemType Directory -Force "$app\tools", "$app\locks", "$app\licenses" | Out-Null
 Copy-Item $uvExe "$app\tools\uv.exe"

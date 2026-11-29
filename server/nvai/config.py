@@ -105,6 +105,11 @@ TRELLIS2_URL = os.getenv("NVAI_TRELLIS2_URL", "http://127.0.0.1:8201")
 QWEN3TTS_ROOT = Path(os.getenv("NVAI_QWEN3TTS_ROOT", ROOT / "external" / "qwen3tts"))
 QWEN3TTS_PORT = int(os.getenv("NVAI_QWEN3TTS_PORT", "8202"))
 
+# Jeveration (seit 1.2.0): Entwürfe in einem Vorwärtslauf, eigenes venv ohne PyTorch (das kommt aus dem venv von
+# ComfyUI), der unveränderte Code von Jeveration unter code/ (mesh_workers.JEVERATION)
+JEVERATION_ROOT = Path(os.getenv("NVAI_JEVERATION_ROOT", ROOT / "external" / "jeveration"))
+JEVERATION_PORT = int(os.getenv("NVAI_JEVERATION_PORT", "8203"))
+
 
 MODELS_UNREACHABLE: str | None = None  # Grund, wenn der Modellordner fehlt (externe Platte nicht angeschlossen)
 

@@ -37,7 +37,7 @@ with the same prompts and seeds: [MODEL_COMPARISON.md](MODEL_COMPARISON.md).
 | Change part of an existing image, keep the rest | **FLUX 3** with the image as a reference |
 | The same character or object in several images | **FLUX 3** with a reference image |
 | Several objects at fixed positions | **FLUX 3** with bounding boxes |
-| Quick drafts | FLUX 3 (13–16 s), Krea 2 (~20 s) or `qwen-image-2512-lightning` (~17 s) |
+| Quick drafts | **Jeveration** (8 drafts in ~3 s, NVIDIA 16 GB, then "⇧ Finish"), FLUX 3 (13–16 s), Krea 2 (~20 s) or `qwen-image-2512-lightning` (~17 s) |
 | Only a few words of prompt | first **✨ Expand prompt**, then any model |
 | Video with sound | **LTX-2.5** |
 | Instrumental music / sound effects | **Stable Audio 3** / **Stable Audio Open** |
@@ -198,6 +198,26 @@ like, with text in quotation marks and its position and typeface. Text to image 
 existing character came out as a different person.
 
 ![MOSS-Image: a poster with lettering, a crate with 25 and with 50 steps](images/moss-image-en.jpg)
+
+### Jeveration (`jeveration`, since 1.2.0)
+
+Not a diffusion model: a frozen Qwen3.5-4B with adapters writes all 128 image tokens in one pass, a decoder makes
+512 × 512 pixels of them (National University of Singapore, Apache-2.0). Eight drafts in about 3 s, 190 to 210 ms per
+image on an RTX 5060 Ti; composition and light work, lettering does not, construction and faces stay rough. Under the
+results, "⇧ Finish" gives the picked draft to Qwen-Image-2512 as the start image (denoise 0.55, Wuli Turbo LoRA, 4
+steps, about 22 s): layout and light stayed, the angle in 4 of 6 images, "SUPPLIES" was right in 5 of 6. Only text to
+image at 512 × 512, no references, mask or LoRAs. Windows with an NVIDIA RTX 30 or newer and 16 GB (11.2 to 12.4 GB in use);
+17.9 GB download. Measurements and the test before: [JEVERATION.md](JEVERATION.md).
+
+```json
+POST /api/generate/image
+{"model_id": "jeveration", "prompt": "Photograph of a weathered wooden supply crate …", "batch_size": 8}
+
+POST /api/generate/image
+{"model_id": "qwen-image-2512-nvfp4", "prompt": "<the same prompt>", "image_asset_id": "<draft>", "denoise": 0.55,
+ "width": 1024, "height": 1024, "steps": 4, "cfg": 1,
+ "loras": [{"model_id": "lora-qwen-image-2512-turbo-lora-wuli-qwen-image-2512-turbo-lora-4steps-v3.0-bf16", "strength": 1.0}]}
+```
 
 ### Fill and extend
 

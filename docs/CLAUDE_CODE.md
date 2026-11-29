@@ -118,6 +118,7 @@ both in step when a new finding comes in.
 | Exact construction, counts or gaze with FLUX 3 | `upsample_prompt=False` with a full prompt in whole sentences | a second fishing line in 4 of 6 images with the upsampler, in 0 of 2 without |
 | Photographic look | `krea2-turbo-nvfp4`, state the framing ("medium shot from the waist up, his whole head inside the frame") | without it the head was cut off in 3 of 3 images, with it in 0 of 2; ~20 s |
 | Poster, sign, graphic with text, free to sell | `moss-image-sft-int8` (Apache-2.0), 50 steps; describe the finished image, text in quotation marks with position and typeface | letter-perfect in every test; ~51 s |
+| Many quick drafts, then one final image | `jeveration`, `batch_size=8` (512 × 512); then the picked draft as `image_asset_id` to `qwen-image-2512-nvfp4` with `denoise=0.55`, the same prompt, 1024², Wuli Turbo LoRA, `steps=4`, `cfg=1` | eight drafts in ~3 s; layout and light stayed, the angle in 4 of 6, "SUPPLIES" right in 5 of 6, ~22 s; at 0.70 a lid went missing, from 0.85 the angle changed |
 | Best result without settings | leave size, length and quality empty: `features.recommended` fills them (Qwen-Image-2512 1328², FLUX 3 1440², Krea 2 and MOSS-Image 1408², LTX-2.5 1920 × 1088 for 5 s with `quality="dfr"`, Stable Audio 3 60 s) | Qwen native: finer detail at double the time; LTX-2.5 DFR keeps faces and fabric sharp (5 s: 786 instead of 241 s) |
 | Size | standing figure portrait (832 × 1216, Qwen 1056 × 1584), vehicle landscape (`features.sizes`) | in a square, figures lose their feet more often |
 | Small faces (a whole figure in 1080p) | frame people from the knees up or closer, or recompute the face with the original photo (`recompute_face`); check the eyes at full size | with the head about 100–120 px, FLUX 3 and LTX-2.5 drew uneven or crooked eyes, LTX-2.5 also in DFR |
@@ -158,7 +159,7 @@ both in step when a new finding comes in.
 
 ## Run times
 
-Measured on an RTX 5060 Ti 16 GB; the first job after a start costs another 15–30 s for loading.
+Measured on an RTX 5060 Ti 16 GB (PCIe 4.0 x8) with a Ryzen 7 5700X and 64 GB of DDR4-3600; the first job after a start costs another 15–30 s for loading.
 
 | Task | Model | Time |
 |---|---|---|
@@ -167,6 +168,7 @@ Measured on an RTX 5060 Ti 16 GB; the first job after a start costs another 15�
 | Image 1024², new / known prompt; four images; editing with a reference | FLUX 3 Klein NVFP4 | ~30 s / 13–16 s; ~37 s; ~45 s |
 | Image 1024² / 1408²; with a style template | Krea 2 Turbo NVFP4 | ~20 s / ~37 s; 41–48 s |
 | Image 1 MP, 50 steps | MOSS-Image INT8 | ~51 s (first expansion ~11 s extra) |
+| 8 drafts 512² / first after a start / finish one at 1024² with Wuli Turbo | Jeveration → Qwen-Image-2512 NVFP4 | ~3 s / 30–47 s / ~22 s (8 s with Qwen still loaded) |
 | Sound effect 6 s / music 60 s / 300 s | Stable Audio Open / Stable Audio 3 | ~12 s / 9–12 s / ~64 s |
 | Speech 5.8 s / voice taken over 3 s (first job of a session +20–65 s loading) | Qwen3-TTS 1.7B | ~2.3 s / ~2 s |
 | Video with sound 1280 × 704, 5 s; with a start image | LTX-2.5 NVFP4 | ~93 s; ~109 s |
@@ -209,6 +211,13 @@ Measured on an RTX 5060 Ti 16 GB; the first job after a start costs another 15�
   graphics) with no revenue limit. It expands short prompts itself (`caption`, `upsample_prompt=False` switches it off),
   and a JSON with "summary" and "items" as the prompt sets the layout. Text letter-perfect in every test. Text to image
   only: no references, no mask; an existing character came out as a different person.
+
+- **Jeveration, `jeveration`** (since 1.2.0, Apache-2.0, NVIDIA RTX 30 or newer with 16 GB): **drafts**. A frozen
+  Qwen3.5-4B writes the whole 512 × 512 image in one pass, 190–210 ms per image; composition and light work, no
+  lettering, rough construction and faces. Text to image only: no references, mask or LoRAs. Finish the picked draft
+  with Qwen-Image-2512 as above (the web interface does that with "⇧ Finish"). It runs in its own worker next to
+  ComfyUI and takes 11.2 GB (12.4 GB with the word table on the card when there is room); the two take turns on a 16 GB
+  card. Details: [JEVERATION.md](JEVERATION.md).
 
 On RTX 20/30/40 use the INT8 versions (`…-int8`); `list_models` marks what suits the detected card as `recommended` and
 explains other formats in `gpu_note`. NVFP4 needs PyTorch cu130 in the ComfyUI venv; with cu128 it is three to five

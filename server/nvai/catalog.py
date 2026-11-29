@@ -1371,6 +1371,68 @@ IMAGE_MODELS: list[dict[str, Any]] = [
                  "Negativprompt wirkungslos (cfg 1)", "Zensur nicht dokumentiert"],
     },
     {
+        # Jeveration (seit 1.2.0): kein Diffusionsmodell, sondern ein
+        # eingefrorenes Qwen3.5-4B, das das ganze Bild in EINEM Vorwärtslauf entscheidet. Rechnet im eigenen Worker
+        # (server/workers/jeveration_worker.py), nicht in ComfyUI. Die vier Repos mit festen Revisionen: die, gegen
+        # die Jeveration trainiert ist (jeveration/config.py des Projekts) und die getestet sind.
+        "id": "jeveration",
+        "name": "Jeveration (Entwürfe in 0,2 s)",
+        "kind": "image",
+        "family": "jeveration",
+        "workflow": "jeveration",
+        "files": [
+            {"repo": "linlinlinlinsdada/Jeveration", "revision": "48c66dceebe76fbfa588072547d5360f8029ee29",
+             "snapshot": True, "target": "jeveration/jeveration", "check": "decoder512.pt",
+             "allow_patterns": ["jeveration.pt", "decoder512.pt", "config.json", "README.md"]},
+            {"repo": "Qwen/Qwen3.5-4B", "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+             "snapshot": True, "target": "jeveration/qwen3.5-4b",
+             "check": "model.safetensors-00002-of-00002.safetensors",
+             "allow_patterns": ["*.json", "*.safetensors", "*.txt", "*.jinja", "LICENSE"]},
+            {"repo": "turkeyju/tokenizer_tatitok_bl128_vq", "revision": "7650d466a955c754265d20e57513518a4e049f00",
+             "snapshot": True, "target": "jeveration/tatitok", "check": "model.safetensors",
+             "allow_patterns": ["config.json", "model.safetensors"]},
+            {"repo": "timm/vit_large_patch14_clip_336.openai", "revision": "81e38efc4637de5023b10e75a7f9bd1c6fa6b010",
+             "snapshot": True, "target": "jeveration/clip", "check": "open_clip_model.safetensors",
+             "allow_patterns": ["open_clip_model.safetensors"]},
+        ],
+        "size_gb": 17.9,
+        "model_gb": 11.2,
+        "vram_gb": 11.7,
+        "license": "Apache-2.0",
+        "commercial_ok": True,
+        "best_for": "Sofort-Entwürfe: acht Bilder in zwei Sekunden, den besten dann fertigstellen",
+        "description": (
+            "Kein Diffusionsmodell: Ein eingefrorenes Sprachmodell (Qwen3.5-4B mit Adaptern) liest den Prompt und "
+            "entscheidet alle 128 Bild-Token in einem einzigen Durchlauf, ein Decoder macht daraus 512 × 512 Pixel "
+            "(Liu, Li, Zhang, Wang 2026). Gemessen auf einer RTX 5060 Ti: 193 bis 235 ms je Bild, rund 30-mal "
+            "schneller als Krea 2 Turbo in derselben Größe.\n\n"
+            "Anordnung und Licht gelingen, Schrift nicht (Buchstabensalat statt „SUPPLIES“), Konstruktion und "
+            "Gesichter bleiben grob. Gedacht als Entwurf: unter den Ergebnissen „⇧ Fertigstellen“ gibt den "
+            "gewählten Entwurf als Startbild an Qwen-Image-2512 (mit der Wuli-Turbo-LoRA in rund 22 s). Bei "
+            "Änderungsgrad 0,55 blieben Anordnung und Licht, der Blickwinkel meist, und „SUPPLIES“ stand in 5 von 6 "
+            "Bildern richtig.\n\n"
+            "Rechnet in einem eigenen Prozess neben ComfyUI; wechselt sich auf 16 GB mit den anderen Modellen ab "
+            "und wartet bei genug Arbeitsspeicher dort (zurück in rund 2,5 s). Nur NVIDIA ab RTX 30 mit 16 GB."
+        ),
+        "features": {
+            "steps": 1, "cfg": 1.0, "negative_prompt": False, "img2img": False, "mask": False, "outpaint": None,
+            "references": 0, "hires": False, "text_rendering": False, "loras": False,
+            "sizes": [{"label": "512 × 512 — Jeveration", "w": 512, "h": 512}], "sizes_only": True,
+            "draft": True,
+            "prompt_hint": ("Ganze englische Sätze: Medium und Stil, Motiv, Licht, Hintergrund. Gleiche Dinge ordnen statt "
+                            "zählen („behind it a row of separate houses, each with its own chimney“). Schrift "
+                            "gelingt nicht; die kommt beim Fertigstellen."),
+            "placeholder": ("Watercolor illustration of a cozy mountain village in autumn at golden hour. In the front an "
+                            "old stone bridge over a small river, behind it a row of separate wooden houses with red "
+                            "roofs, each with its own chimney."),
+        },
+        "pros": ["Ein Bild in rund 0,2 s: acht Entwürfe in gut zwei Sekunden",
+                 "Anordnung und Licht gelingen, gut zum Ausprobieren von Prompts",
+                 "Apache-2.0, ohne Umsatzgrenze"],
+        "cons": ["Nur 512 × 512", "Keine Schrift, wenig Konstruktionsdetails, grobe Gesichter",
+                 "Nur NVIDIA ab RTX 30 mit 16 GB", "17,9 GB Download für einen Entwurfsschritt"],
+    },
+    {
         "id": "sdxl-vae-fp16",
         "name": "SDXL VAE (fp16-fix)",
         "kind": "image",
@@ -2521,6 +2583,19 @@ _GATED_LORA = ("LTX-2 Community License. Repo gated — die Lizenz auf Hugging F
 # end_image, audio_input, motion_speed), recommended_for = Modellfamilien. LTX-2.3-LoRAs laufen laut
 # Lightricks meist auch auf LTX-2.5 (Modellkarte Lightricks/LTX-2.5).
 LORA_MODELS: list[dict[str, Any]] = [
+    # Wuli Turbo (seit 1.2.0 im Katalog, vorher über die Suche): dieselbe ID wie aus der Suche, damit eine schon geladene
+    # Datei als dieselbe LoRA gilt (registry.add_custom gibt dann den festen Eintrag zurück)
+    _lora("Wuli-art/Qwen-Image-2512-Turbo-LoRA", "Wuli-Qwen-Image-2512-Turbo-LoRA-4steps-V3.0-bf16.safetensors",
+          name="Wuli Turbo (Qwen-Image-2512, 4 Schritte)", family="qwenimage", size_gb=1.18,
+          license="Apache-2.0", commercial_ok=True,
+          best_for="Qwen-Image-2512 in 4 statt 50 Schritten, auch beim Fertigstellen von Jeveration-Entwürfen",
+          description=("Turbo-LoRA von Wuli-art für Qwen-Image-2512: 4 Schritte bei cfg 1 statt 50 bei cfg 4. "
+                       "Gemessen auf einer RTX 5060 Ti: 1024 × 1024 in 18 statt 100 s, fast gleiche Qualität; der "
+                       "Negativprompt wirkt bei cfg 1 nicht. „⇧ Fertigstellen“ nimmt sie für Jeveration-Entwürfe "
+                       "von selbst (Bild zu Bild, Änderungsgrad 0,55, rund 22 s). Von Hand: LoRA anhaken, Schritte 4, "
+                       "CFG 1. Apache-2.0."),
+          features={"strength": 1.0, "speed": {"steps": 4, "cfg": 1.0},
+                    "tested": "Auf Qwen-Image-2512 getestet: 4 Schritte, cfg 1, 18 statt 100 s bei 1024²"}),
     _lora("Lightricks/LTX-2.5-22b-LoRA-Cinemagraph", "ltx-2.5-22b-lora-cinemagraph-0.9.safetensors",
           name="Cinemagraph (LTX-2.5, Lightricks)", size_gb=0.20,
           license="LTX-2 Community License", commercial_ok=True, warning=_GATED_LORA,
@@ -2965,6 +3040,8 @@ RECOMMENDED: dict[str, dict[str, Any]] = {
     "krea2-turbo-nvfp4": {"size": [1408, 1408]},
     "krea2-turbo-int8": {"size": [1408, 1408]},
     "moss-image-sft-int8": {"size": [1408, 1408]},
+    # Jeveration kennt nur 512²; acht Entwürfe (die Höchstzahl) in gut zwei Sekunden, dann einen fertigstellen
+    "jeveration": {"size": [512, 512], "batch_size": 8},
     # HiDream-O1 ist auf rund 4 MP trainiert, darunter laut Hersteller deutlich schlechter
     "hidream-o1-dev-fp8": {"size": [2048, 2048]},
     "hidream-o1-fp8": {"size": [2048, 2048]},

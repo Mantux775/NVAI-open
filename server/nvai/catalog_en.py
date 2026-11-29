@@ -909,6 +909,44 @@ EN: dict[str, dict[str, Any]] = {
             "New in NVAI-open, not much experience yet",
         ],
     },
+    "jeveration": {
+        "name": "Jeveration (drafts in 0.2 s)",
+        "best_for": "Instant drafts: eight images in two seconds, then finish the best one",
+        "features": {
+            "sizes": [{"label": "512 × 512 — Jeveration", "w": 512, "h": 512}],
+            "prompt_hint": ("Full English sentences: medium and style, subject, light, background. Arrange similar "
+                            "things instead of counting them (\"behind it a row of separate houses, each with its own "
+                            "chimney\"). Lettering does not work; it comes when you finish the draft."),
+        },
+        "description": (
+            "Not a diffusion model: a frozen language model (Qwen3.5-4B with adapters) reads the prompt and decides "
+            "all 128 image tokens in one single pass, and a decoder turns them into 512 × 512 pixels (Liu, Li, Zhang, "
+            "Wang 2026). Measured on an RTX 5060 Ti: 193 to 235 ms per image, about 30 times faster than Krea 2 Turbo "
+            "at the same size.\n\n"
+            "Composition and light work, lettering does not (letter salad instead of \"SUPPLIES\"), construction and "
+            "faces stay rough. Meant as a draft: \"⇧ Finish\" under the results gives the picked draft as the start "
+            "image to Qwen-Image-2512 (with the Wuli Turbo LoRA in about 22 s). At denoise 0.55 layout and light "
+            "stayed, the angle mostly too, and \"SUPPLIES\" came out right in 5 of 6 images.\n\n"
+            "Runs in a process of its own next to ComfyUI; on 16 GB it takes turns with the other models and, with "
+            "enough system RAM, waits there (back in about 2.5 s). NVIDIA only, RTX 30 or newer with 16 GB."
+        ),
+        "pros": ["One image in about 0.2 s: eight drafts in a little over two seconds",
+                 "Composition and light work, good for trying out prompts",
+                 "Apache-2.0, no revenue limit"],
+        "cons": ["Only 512 × 512", "No lettering, few construction details, rough faces",
+                 "NVIDIA only, RTX 30 or newer with 16 GB", "17.9 GB download for a draft step"],
+    },
+    "lora-qwen-image-2512-turbo-lora-wuli-qwen-image-2512-turbo-lora-4steps-v3.0-bf16": {
+        "name": "Wuli Turbo (Qwen-Image-2512, 4 steps)",
+        "best_for": "Qwen-Image-2512 in 4 instead of 50 steps, also for finishing Jeveration drafts",
+        "description": (
+            "Turbo LoRA by Wuli-art for Qwen-Image-2512: 4 steps at cfg 1 instead of 50 at cfg 4. Measured on an RTX "
+            "5060 Ti: 1024 × 1024 in 18 instead of 100 s, almost the same quality; the negative prompt has no effect "
+            "at cfg 1. \"⇧ Finish\" uses it for Jeveration drafts by itself (image to image, denoise 0.55, about "
+            "22 s). By hand: tick the LoRA, steps 4, CFG 1. Apache-2.0."
+        ),
+        "features": {"tested": "Tested on Qwen-Image-2512: 4 steps, cfg 1, 18 instead of 100 s at 1024²"},
+    },
     "qwen3-tts-1.7b": {
         "best_for": "Narrator voice: describe a voice or take it over from a short recording",
         "description": (

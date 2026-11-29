@@ -21,6 +21,19 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
+      head: t('Jeveration: erst Entwürfe, dann fertigstellen', 'Jeveration: drafts first, then finish'),
+      text: t(
+        'Acht Entwürfe in 512 × 512 in rund 2 s (0,2 s je Bild); Schrift gelingt dabei nicht. „⇧ Fertigstellen“ gibt den '
+          + 'gewählten mit Änderungsgrad 0,55 an Qwen-Image-2512, mit der Wuli-Turbo-LoRA in 4 Schritten (rund 22 s): '
+          + 'Anordnung und Licht blieben, der Blickwinkel in 4 von 6 Bildern, „SUPPLIES“ stand in 5 von 6 richtig. Bei 0,70 '
+          + 'fehlte ein Deckel, ab 0,85 kippt der Blickwinkel.',
+        'Eight drafts at 512 × 512 in about 2 s (0.2 s per image); lettering does not work there. “⇧ Finish” hands the '
+          + 'picked one to Qwen-Image-2512 at denoise 0.55, with the Wuli Turbo LoRA in 4 steps (about 22 s): layout and '
+          + 'light stayed, the angle in 4 of 6 images, “SUPPLIES” was right in 5 of 6. At 0.70 a lid went missing, from 0.85 '
+          + 'the angle changes.',
+      ),
+    },
+    {
       head: t('MOSS-Image: das fertige Bild beschreiben', 'MOSS-Image: describe the finished picture'),
       text: t(
         'Schrift wörtlich in Anführungszeichen mit Ort und Schriftart. Bei 50 Schritten lassen: Die Kistenseile liefen '
@@ -797,6 +810,11 @@ const TIP_BY_ID: Record<string, string> = {
       + 'Render the result with Kandinsky 6 Pro.'),
 }
 const TIP_BY_FAMILY: Record<string, string> = {
+  jeveration: t(
+    'Acht Entwürfe in 512 × 512 in rund 2 s. Den besten anklicken, dann „⇧ Fertigstellen“: Qwen-Image-2512 zeichnet ihn '
+      + 'in 1024² neu, Anordnung und Licht bleiben, Schrift kommt erst dabei.',
+    'Eight drafts at 512 × 512 in about 2 s. Click the best one, then “⇧ Finish”: Qwen-Image-2512 redraws it at 1024², '
+      + 'layout and light stay, lettering only comes then.'),
   qwenimage: t(
     'Vorgewählt: natives 1328² mit 50 Schritten (rund 200 statt 100 s, feinere Details). Stehende Figuren 1056 × 1584, '
       + 'Schrift in Anführungszeichen.',

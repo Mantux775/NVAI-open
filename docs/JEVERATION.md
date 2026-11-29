@@ -1,4 +1,4 @@
-# Jeveration: an image in one pass of a language model (experimental)
+# Jeveration: an image in one pass of a language model
 
 [Deutsch](de/JEVERATION.md)
 
@@ -9,8 +9,39 @@ the prompt and writes all 128 tokens of the image in a single forward pass, and 
 grey photos into pictures, restyles photos, and estimates depth, surface normals and segments of indoor rooms. Code and
 weights are Apache-2.0, like Qwen3.5-4B.
 
-Jeveration is **not part of NVAI-open**. I tested it in its own Python environment on an RTX 5060 Ti (16 GB, Windows 11)
-to see whether it could make instant drafts.
+Since 1.2.0 Jeveration is **built into NVAI-open** as a draft step (Windows, NVIDIA RTX 30 or newer with 16 GB). The
+sections after "In NVAI-open" are the test that led there, run with the project's own code on an RTX 5060 Ti (16 GB, 64 GB of DDR4-3600 RAM,
+Windows 11). Without NVAI-open, the small app [Jeveration-Test](https://github.com/Mantux775/ComfyUI-and-side-Projects/tree/main/Jeveration-Test) does the same on its own.
+
+## In NVAI-open
+
+Generate → Image → model **Jeveration**, write the prompt, "Create 8 images". Click the best draft and press
+**"⇧ Finish"**: Qwen-Image-2512 takes it as the start image (image to image, denoise 0.55, same prompt) and draws it at
+1024 × 1024; with the Wuli Turbo LoRA in 4 steps. Lettering only comes in this step.
+
+![Two Jeveration drafts with letter salad, and the finished images from Qwen-Image-2512 reading "WELCOME" and "SUPPLIES"](images/jeveration-draft-to-final.jpg)
+
+| RTX 5060 Ti, 16 GB | Time |
+|---|---|
+| 8 drafts, model loaded | 3.0 s (190 to 210 ms per image) |
+| 8 drafts, first job after a start | 30 to 47 s (loading), right after installing up to 70 s |
+| Finish, after drafts | about 22 s; 8 s when Qwen is still loaded; 43 to 57 s when ComfyUI has to start |
+| Drafts again after a finish | 4.4 to 6 s for 4 to 8 drafts |
+
+- **Layout and light stay, lettering comes:** at denoise 0.55 the angle stayed in 4 of 6 finished images, and
+  "SUPPLIES" was right in 5 of 6 (once a second, misspelled word came along). At 0.70 a lid went missing, from 0.85 the
+  angle changes.
+- **Graphics memory:** NVAI-open loads the image head and the decoder in bfloat16 (they compute under autocast anyway)
+  and keeps Qwen's word table in system RAM: the pixels are the same as with the project's pipeline (8 of 8 seeds
+  identical), but it needs 11.2 instead of 13.9 GB. When at least 1.8 GB stay free, the word table goes onto the card
+  too (12.4 GB): about 197 instead of 228 ms per image. That leaves room for the desktop and the browser. Another model on the card waits in system RAM meanwhile (back in
+  about 2.5 s), and if the memory is still short, NVAI-open closes an idle ComfyUI.
+- **Download:** 17.9 GB (Jeveration, Qwen3.5-4B, TA-TiTok and the CLIP text tower), all Apache-2.0 or MIT. "⇧ Finish"
+  needs Qwen-Image-2512, ideally with the Wuli Turbo LoRA (under "Models").
+- **Only text to image:** no start image, reference images, mask or LoRAs, only 512 × 512.
+- **REST and MCP:** `generate_image` with `model_id="jeveration"` and `batch_size=8`. To finish: `generate_image` with
+  `model_id="qwen-image-2512-nvfp4"`, `image_asset_id=<draft>`, `denoise=0.55`, the same prompt, 1024 × 1024, and the Wuli
+  Turbo LoRA with `steps=4`, `cfg=1`.
 
 ## Text to image
 

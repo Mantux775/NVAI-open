@@ -38,7 +38,7 @@ import { ModelNeed } from '../flow/ModelNeed'
 import { fmtClock, fmtEta } from '../flow/time'
 import { MODE_FAMILIES, MODE_OF_KIND, fitsMode, missingChoices, pickMissing, pickRunnable, type GenMode } from '../flow/generate/models'
 import { ChipNumber, ChipSelect, NextSteps, RunningEta, SeedCopy, Slot, type NextStep, type SlotAsset } from '../flow/generate/parts'
-import { estimateItem, finalPlan, rerunPlan, sendPlan, type Plan } from '../flow/generate/plan'
+import { estimateItem, finalPlan, finishPlan, rerunPlan, sendPlan, type Plan } from '../flow/generate/plan'
 import {
   aspectDiffers, closestSize, ltxFramesFor, padToAspect, videoWays, wayDetail, wayLabel, wayNote, wayRules,
   type VideoWay,
@@ -960,6 +960,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     if (mode === 'image') {
       const size = sizes.find((s) => s.w === w && s.h === h)
       if (size) setImgSize(size)
+      if (rec?.batch_size) setBatch(rec.batch_size)  // Jeveration: acht Entwürfe auf einmal
       return
     }
     if (mode === 'audio') {
@@ -1063,7 +1064,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     if (gone.length) setRefIds((list) => list.filter((id) => !gone.includes(id)))
     return ids.filter((_, i) => ok[i])
   }
-  const sizes = useMemo(() => [...IMAGE_SIZES, ...(feat?.sizes ?? [])], [feat])
+  // Modelle mit festen Formaten (Jeveration: nur 512 × 512) zeigen nur ihre eigenen
+  const sizes = useMemo(() => (feat?.sizes_only && feat.sizes?.length ? feat.sizes : [...IMAGE_SIZES, ...(feat?.sizes ?? [])]),
+    [feat])
   const chips = useMemo(() => {
     if (!feat) return []
     const out: { text: string; ok: boolean }[] = [
@@ -2042,7 +2045,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const meshPlanNow = mode === '3d' && imageModel ? meshImagePlan() : null
   const personPlanNow = mode === 'image' || wayStart ? personPlan() : null
   const estItems = [estimateItem(mainPlan), estimateItem(altPlan), estimateItem(meshPlanNow), estimateItem(personPlanNow)]
-  const ests = useEstimates(estItems, JSON.stringify(estItems))
+  // Auch neu schätzen, wenn sich ändert, was auf der Karte liegt: Nach dem ersten Auftrag fällt das Laden weg (Jeveration
+  // 2 statt 30 s), sonst blieb die Zeit vom Kaltstart stehen, bis sich eine Einstellung änderte
+  const loadedKey = JSON.stringify(health?.vram_loaded ?? []) + (busy ? '|busy' : '')
+  const ests = useEstimates(estItems, JSON.stringify(estItems) + loadedKey)
   // Eine Antwort für ein anderes Modell (die Anfrage zum neuen Reiter läuft noch) zeigt keine falsche Zeit
   const fitEst = (e: Estimate | undefined, p: Plan | null): Estimate | null => {
     if (!e || !p) return null
@@ -2293,10 +2299,26 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const facePlan: Plan | null = picked && (picked.kind === 'image' || picked.kind === 'video') && faceRef && faceRef !== picked.id
     ? { kind: 'face_fix', params: { asset_id: picked.id, reference_asset_id: faceRef, project_id: projectId || null } }
     : null
+  // ⇧ Fertigstellen (Jeveration, seit 1.2.0): ein Entwurf als Startbild für Qwen-Image-2512, mit Wuli Turbo, wenn geladen
+  const pickedModel = picked ? models.find((m) => m.id === picked.model_id) : undefined
+  const isDraft = picked?.kind === 'image' && !!pickedModel?.features?.draft
+  const FINISH_IDS = ['qwen-image-2512-nvfp4', 'qwen-image-2512-int8', 'qwen-image-2512-fp8']
+  const finishable = (m: ModelInfo) => FINISH_IDS.includes(m.id) && m.usable !== false
+  const finishModel = isDraft
+    ? models.find((m) => finishable(m) && m.installed && m.recommended) ?? models.find((m) => finishable(m) && m.installed)
+    : undefined
+  const finishNeed = isDraft && !finishModel
+    ? models.find((m) => finishable(m) && m.recommended) ?? models.find(finishable) : undefined
+  const finishLora = finishModel
+    ? models.find((m) => m.kind === 'lora' && m.installed && !!m.features?.speed
+      && (finishModel.lora_bases ?? []).includes(m.family))
+    : undefined
+  const finishP: Plan | null = isDraft && finishModel && picked && viewJob
+    ? finishPlan(viewJob, picked, finishModel, finishLora, projectId || null) : null
   const nextPlans = [videoFromPlan, meshNextPlan, outPlan, variantPlan, editPlan, extendPlan, upscalePlan,
-    final?.plan ?? null, facePlan]
+    final?.plan ?? null, facePlan, finishP]
   const nextItems = results.length ? nextPlans.map(estimateItem) : null
-  const nextEsts = useEstimates(nextItems, JSON.stringify(nextItems))
+  const nextEsts = useEstimates(nextItems, JSON.stringify(nextItems) + loadedKey)
   const nextEta = (i: number) => fmtEta(totalSeconds(fitEst(nextEsts?.[i], nextPlans[i])))
   const nextTitle = (i: number) => sourceText(fitEst(nextEsts?.[i], nextPlans[i]))
 
@@ -2375,9 +2397,27 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Unter 3D (Quellbild aus Text) ist das Mesh der naheliegende Schritt, sonst das Video
   const meshFirst = mode === '3d'
   if (picked && !viewActive) {
+    // Bei einem Entwurf zuerst: fertigstellen, dann erst Video, 3D, Erweitern (die arbeiten mit 512 × 512)
+    if (isDraft && (finishModel || finishNeed)) {
+      const fm = (finishModel ?? finishNeed)!
+      nextSteps.push({
+        key: 'finish', icon: '⇧', label: t('Fertigstellen', 'Finish'), primary: true,
+        small: [shortName(fm) + (finishLora ? ` + ${shortName(finishLora)}` : '') + (finishModel ? '' : t(' fehlt', ' missing')),
+          '1024 × 1024', t('Änderungsgrad 0,55', 'denoise 0.55'), nextEta(9)].filter(Boolean).join(', '),
+        title: t('Der gewählte Entwurf als Startbild für Qwen-Image-2512 (Bild zu Bild), gleicher Prompt. Bei Änderungsgrad 0,55 '
+          + 'bleiben Anordnung und Licht, der Blickwinkel meist; Schrift und Details kommen neu (gemessen: „SUPPLIES“ in 5 von '
+          + '6 Bildern richtig). Mit der Wuli-Turbo-LoRA 4 Schritte, rund 22 s, direkt danach 8 s.',
+        'The picked draft as the start image for Qwen-Image-2512 (image to image), same prompt. At denoise 0.55 layout and '
+          + 'light stay, the angle mostly too; lettering and details are drawn new (measured: “SUPPLIES” right in 5 of 6 '
+          + 'images). With the Wuli Turbo LoRA 4 steps, about 22 s, right after that 8 s.'),
+        disabled: busy,
+        onClick: needOr('finish', finishModel, finishNeed,
+          () => runNext(finishP, 'image', t('Fertigstellen', 'Finish'), finishModel, 9)),
+      })
+    }
     if (picked.kind === 'image' && startTarget) {
       nextSteps.push({
-        key: 'video', icon: '▶', label: t('Video daraus', 'Video from it'), primary: !meshFirst,
+        key: 'video', icon: '▶', label: t('Video daraus', 'Video from it'), primary: !meshFirst && !isDraft,
         small: [t('Startbild', 'start image'), shortName(startTarget) + (startModel ? '' : t(' fehlt', ' missing')), nextEta(0)]
           .filter(Boolean).join(', '),
         title: nextTitle(0),
@@ -2579,6 +2619,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     edit: t('zum Überarbeiten mit Referenz', 'to rework with a reference'),
     extend: t('zum Verlängern', 'to extend'),
     upscale: t('zum Hochskalieren', 'to upscale'),
+    finish: t('zum Fertigstellen des Entwurfs', 'to finish the draft'),
   }
   // Kopf über dem Ergebnis: „Fertig nach 3:38“, Modell · Größe, Seed genau zum Kopieren (Konzept, Bildschirm C)
   const resultSeeds = [...new Set(results.map((a) => a.meta?.seed).filter((s) => s !== undefined && s !== null).map(String))]

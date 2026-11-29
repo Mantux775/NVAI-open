@@ -32,6 +32,8 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     # LoRA destilliert auf 8 Schritte bei cfg 1 -- der negative Prompt wirkt dort nicht.
     "qwen_image": {"steps": 50, "cfg": 4.0, "sampler": "euler",    "scheduler": "simple",
                    "shift": 3.1},
+    # Jeveration (seit 1.2.0, eigener Worker, kein ComfyUI-Graph): ein Vorwärtslauf statt Schritten
+    "jeveration": {"steps": 1, "cfg": 1.0, "sampler": "", "scheduler": ""},
     "qwen_image_lightning": {"steps": 8, "cfg": 1.0, "sampler": "euler", "scheduler": "simple",
                              "shift": 3.1},
     # Qwen-Image 2.1: Werte aus ComfyUIs Vorlagen image_qwen_image_2_1_{t2i,image_edit}.json

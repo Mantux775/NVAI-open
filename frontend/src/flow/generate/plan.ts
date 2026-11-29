@@ -52,6 +52,27 @@ export function rerunParams(job: Job, extra: Record<string, unknown> = {}): Reco
   return { ...rest, project_id: project ?? null, seed: null, ...extra }
 }
 
+/** Änderungsgrad (denoise) beim Fertigstellen eines Jeveration-Entwurfs: gemessen (29.11.2026) blieben Anordnung und Licht, der
+ *  Blickwinkel in 4 von 6 Bildern, die Schrift wurde in 5 von 6 richtig; bei 0,70 fiel ein Deckel weg, bei 0,85 wechselte
+ *  der Blickwinkel. */
+export const FINISH_DENOISE = 0.55
+
+/** „⇧ Fertigstellen“ (Jeveration, seit 1.2.0): der gewählte
+ *  Entwurf als Startbild (Bild zu Bild) für ein großes Bildmodell in 1024 × 1024, gleicher Prompt, neuer Seed. Mit
+ *  einer Turbo-LoRA (features.speed, Wuli Turbo für Qwen-Image-2512) deren Schritte und CFG: 4 Schritte statt 50. */
+export function finishPlan(job: Job, asset: Asset, model: ModelInfo, lora: ModelInfo | undefined,
+  projectId: string | null): Plan {
+  const speed = lora?.features?.speed
+  const params: Record<string, unknown> = {
+    model_id: model.id, prompt: String(job.params?.prompt ?? asset.prompt ?? ''), negative_prompt: '',
+    width: 1024, height: 1024, batch_size: 1, seed: null, image_asset_id: asset.id, denoise: FINISH_DENOISE,
+    loras: lora ? [{ model_id: lora.id, strength: lora.features?.strength ?? 1.0 }] : [],
+    ...(speed ? { steps: speed.steps, cfg: speed.cfg } : {}),
+    recommended: false, project_id: projectId,
+  }
+  return { kind: 'txt2img', params: params as unknown as ImageParams }
+}
+
 /** Ab dieser Kartengröße (GB) schlägt „Final“ die volle Länge vor; darunter gilt die gemessene Grenze final_max_frames
  *  (MiniMax H3 in 1080p auf 16 GB: 73 Bilder in 1090 s, 15,3 GB). Größere Karten sind nicht gemessen. */
 export const FINAL_FULL_LENGTH_GB = 23

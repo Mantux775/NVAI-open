@@ -296,7 +296,8 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
 }) {
   const update = (fields: Record<string, unknown>) => onCommand('scene.update', { id: s.id, ...fields })
   const modelKind = modelKindOf(s)
-  const usable = models.filter((m) => m.kind === modelKind && m.installed)
+  // Entwurfsmodelle (Jeveration, nur 512 × 512) gehören nicht in ein 1080p-Projekt: erst unter „Generieren“ fertigstellen
+  const usable = models.filter((m) => m.kind === modelKind && m.installed && !m.features?.draft)
   // Das Modell der Szene ist nicht installiert (gelöscht, vom Assistenten gewählt, aber nie geladen): ehrlich anzeigen.
   // Die Auswahl zeigte sonst „aktives Modell“, der Server rechnete aber mit diesem und scheiterte.
   const sceneModelInfo = s.model_id ? models.find((m) => m.id === s.model_id) : undefined

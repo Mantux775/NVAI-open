@@ -9,12 +9,15 @@ Geschwindigkeit der Karte. Getrennt davon, was nur vor dem Rechnen anfällt: GPU
 Quelle je Schätzung: `history` (gemessen bei dir), `estimate` (Referenzmessung), `rough` (aus einer anderen Einstellung
 hochgerechnet), `unknown` (keine Zahl, etwa auf dem Prozessor).
 """
+
 from __future__ import annotations
 
 import statistics
 import threading
 import time
 from typing import Any
+
+import httpx
 
 from . import comfy, db, hardware, registry
 from .hardware import MODEL_REF, REF_VRAM_GB
@@ -26,11 +29,14 @@ RESTORE_S = 150.0        # Foto restaurieren, 2 Varianten in 2 MP
 RESTORE_EXTRA_S = 50.0   # dazu einfärben und schärfen (~200 s zusammen)
 VOICE_LOAD_S = 45.0      # Qwen3-TTS: erster Satz nach dem Start (+20–65 s)
 MESH_COLD_S = 120.0      # TripoSG: ~60 s warm, ~180 s kalt
+JEVERATION_COLD_S = 30.0  # Jeveration laden und aufwärmen: 17-35 s (29.11.2026)
+JEVERATION_BACK_S = 2.5   # aus dem Arbeitsspeicher zurück (oder schon auf der Karte)
 
 # Bezugsgrößen der Referenzmessungen (Aufgabe aus MODEL_REF): Megapixel und Sekunden je Messung
 _TASK: dict[str, dict[str, float]] = {
     "image_1024": {"mp": 1024 * 1024 / 1e6},
     "image_1mp": {"mp": 1.0},
+    "image_512": {"mp": 512 * 512 / 1e6},
     "video_5s_1080": {"mp": 1920 * 1088 / 1e6, "secs": 5.0},
     "video_5s_560": {"mp": 1280 * 560 / 1e6, "secs": 5.0},
     "video_5s_480": {"mp": 832 * 480 / 1e6, "secs": 5.0},
@@ -193,10 +199,27 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
     return seconds / sp, source
 
 
+def _jeveration_where() -> str | None:
+    """Wo Jeveration gerade liegt: "gpu", "ram" oder None (nicht geladen). Fragt /health des Workers; läuft im Thread
+    (estimate.many, studio.estimate_scenes), deshalb synchron mit kurzer Frist."""
+    from . import mesh_workers
+    try:
+        r = httpx.get(f"{mesh_workers.JEVERATION.url}/health", timeout=0.5)
+        return r.json().get("where") if r.status_code == 200 else None
+    except (httpx.HTTPError, OSError, ValueError):
+        return None
+
+
 def _cold(kind: str, entry: dict[str, Any] | None, comfy_up: bool) -> dict[str, float]:
     """Was vor dem Rechnen noch anfällt: GPU-Backend starten, Modell laden (nur grob)."""
     out: dict[str, float] = {}
-    if kind in ("txt2img", "txt2video", "txt2audio", "restore", "video_upscale", "expand_prompt"):
+    if kind == "txt2img" and entry is not None and entry.get("family") == "jeveration":
+        # eigener Worker statt ComfyUI: kalt 17-35 s laden und aufwärmen, aus dem Arbeitsspeicher rund 2,5 s
+        from . import mesh_workers
+        proc = mesh_workers.JEVERATION._proc
+        where = _jeveration_where() if proc is not None and proc.poll() is None else None
+        out["load"] = 0.0 if where == "gpu" else JEVERATION_BACK_S if where == "ram" else JEVERATION_COLD_S
+    elif kind in ("txt2img", "txt2video", "txt2audio", "restore", "video_upscale", "expand_prompt"):
         if not comfy_up:
             out["start"] = BACKEND_START_S
         if entry is not None and comfy.loaded_model() != entry.get("name"):
@@ -222,7 +245,9 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
     seconds: float | None = None
     source, runs = "unknown", 0
     units = _units(kind, p)
-    if model_id and units:
+    # Jeveration ohne Verlauf: Die Laufzeit eines Auftrags enthält das Laden (kalt 30 s für acht Entwürfe von je
+    # 0,2 s) und verzerrte den Median; das Laden steht ohnehin getrennt unter cold.
+    if model_id and units and (entry or {}).get("family") != "jeveration":
         per, runs = _history(kind, model_id, p)
         if per is not None:
             seconds, source = per * units, "history"
