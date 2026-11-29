@@ -74,6 +74,12 @@ Step by step: [docs/STUDIO.md](docs/STUDIO.md)
 
 ![The short film in the Studio: the shots on the Picture lane, the voice line below shot 4, the music across the whole film; below, the edit with the chosen takes](docs/images/short-film-studio.jpg)
 
+### Experimental
+
+Things I try outside the app, measured on my RTX 5060 Ti. They are not part of NVAI-open.
+
+- **Jeveration, an image in a fifth of a second:** a language model (Qwen3.5-4B) writes the whole image in one pass instead of removing noise over many steps. A 512 × 512 image took 0.2 s, 20 to 30 times faster than Krea 2 Turbo at the same size, with good composition and light but no lettering. [Test, measurements and setup](docs/JEVERATION.md)
+
 ### From a portrait to a video
 
 <p align="center"><img src="docs/images/photo-to-video-captain.gif" width="420" alt="A generated photo becomes a ship captain in a storm who says his line"></p>
@@ -278,6 +284,7 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 - [docs/MAKING_OF.md](docs/MAKING_OF.md): how Claude built a video in the Studio
 - [docs/SHORT_FILM.md](docs/SHORT_FILM.md): a short film from a hand sketch, step by step with screenshots
 - [docs/DOCK_ORGANIZER_VIDEO.md](docs/DOCK_ORGANIZER_VIDEO.md): a promo video for a Mac app, with automated screen recordings
+- [docs/JEVERATION.md](docs/JEVERATION.md): Jeveration, an image in one pass of a language model (experimental, not in the app)
 - [photocraft-addon/](photocraft-addon/): source of the PhotoCraft add-on
 
 ---
@@ -388,6 +395,12 @@ Schritt für Schritt: [docs/de/STUDIO.md](docs/de/STUDIO.md)
 **Der Kurzfilm mit dem Hasen:** Somi begann als schnelle Handskizze. FLUX 3 machte daraus eine Figur und gab ihr als Bearbeitung eine müde Stimmung; jede Einstellung bekam ein Startbild, Qwen3-TTS sprach seinen Satz, Stable Audio 3 machte die Musik, und LTX-2.5 bewegte die Einstellungen im Studio, den Satz mit seinen Lippen. Claude Code bediente die App über MCP, die Entscheidungen traf ein Mensch, und die 30 Sekunden brauchten rund 50 Minuten auf einer Grafikkarte. [Schritt für Schritt mit Bildern](docs/de/KURZFILM.md) · [Der Film auf YouTube](https://www.youtube.com/watch?v=cDhmiLMU6WQ)
 
 ![Der Kurzfilm im Studio: die Einstellungen in der Bahn Bild/Video, der Satz unter Einstellung 4, die Musik über den ganzen Film; darunter der Schnitt mit den gewählten Takes](docs/images/short-film-studio-de.jpg)
+
+### Experimentell
+
+Was ich außerhalb der App ausprobiere, gemessen auf meiner RTX 5060 Ti. Es ist nicht Teil von NVAI-open.
+
+- **Jeveration, ein Bild in einer Fünftelsekunde:** Ein Sprachmodell (Qwen3.5-4B) schreibt das ganze Bild in einem Durchlauf, statt über viele Schritte Rauschen zu entfernen. Ein Bild in 512 × 512 brauchte 0,2 s, 20- bis 30-mal schneller als Krea 2 Turbo in derselben Größe, mit guter Anordnung und gutem Licht, aber ohne Schrift. [Test, Messungen und Einrichtung](docs/de/JEVERATION.md)
 
 ### Vom Porträt zum Video
 
@@ -593,4 +606,5 @@ Der Code steht unter der [MIT-Lizenz](LICENSE): Jeder darf damit machen, was er 
 - [docs/de/MAKING_OF.md](docs/de/MAKING_OF.md): wie Claude ein Video im Studio gebaut hat
 - [docs/de/KURZFILM.md](docs/de/KURZFILM.md): ein Kurzfilm von der Handskizze an, Schritt für Schritt mit Bildern
 - [docs/de/DOCK_ORGANIZER_VIDEO.md](docs/de/DOCK_ORGANIZER_VIDEO.md): ein Werbevideo für eine Mac-App, mit automatischen Bildschirmaufnahmen
+- [docs/de/JEVERATION.md](docs/de/JEVERATION.md): Jeveration, ein Bild in einem Durchlauf eines Sprachmodells (experimentell, nicht in der App)
 - [photocraft-addon/](photocraft-addon/): Quelltext des PhotoCraft-Add-ons
