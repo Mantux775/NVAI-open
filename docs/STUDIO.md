@@ -119,7 +119,9 @@ time left; "Show" jumps to the result.
    properties; a click there picks the one that Conform puts into the edit. For a person whose face drifted from the
    photo or got eyes without pupils (small faces), "☺ Recompute face" under the takes redraws the face from the
    original photo as a new take; the photo is usually found by itself ([EYE_CORRECTION.md](EYE_CORRECTION.md); for
-   clips without speech, the mouth no longer moves afterwards).
+   clips without speech, the mouth no longer moves afterwards). A take smaller than 1080p (Wan at 720p, an LTX
+   draft, MiniMax at 768p) gets the suggestion "⤡ Upscale": RelayVSR doubles it as a new take, the old one stays,
+   and the big button offers it before Conform ("Keep as is" skips it).
 5. **Conform**, then **edit:** with Selection (V) drag clips and their edges, with the Razor (C) click to cut; Ctrl+K
    cuts at the playhead. A right-click anywhere shows what you can do.
 6. **Export:** pick a format and click "Export". The video also lands in the History.
@@ -343,7 +345,7 @@ Measured on an RTX 5060 Ti 16 GB:
 | Still image with Krea 2 / 20 s of music with Stable Audio 3 | 25 s / about 7 s |
 | Export of 5 s at 1080p for YouTube | 4 s |
 
-Ten minutes made only of generated clips are 120 clips of 5 s: about 8 hours at 1080p, about a day with DFR. Still
+Ten minutes made only of generated clips are 120 clips of 5 s: about 5½ hours at 1080p, about 11 hours with DFR. Still
 images with music and voice are much cheaper.
 
 <a name="on-the-mac-nvai-open-for-mac-049"></a>

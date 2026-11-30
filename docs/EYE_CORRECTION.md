@@ -30,7 +30,7 @@ Measured with a man walking toward the camera, face about 105 px at 1344 × 768:
    same seed. In NVAI-open: under a finished video "⇧ Render final" (Generate), or "⇧ Final" at the scene (Studio).
    MiniMax H3: draft 1344 × 768, final 1920 × 1088 (on a 16 GB card measured for 3 s in about 18 minutes, 15.3 GB of
    video memory; cards with more memory carry longer clips, not measured). LTX-2.5: draft 1280 × 704 in the standard
-   way (5 s in about 93 s), final 1920 × 1088 with best quality (DFR, 5 s in about 6 minutes). The final take is
+   way (5 s in about 75 s), final 1920 × 1088 with best quality (DFR, 5 s in about 5½ minutes). The final take is
    similar to the draft, not identical: the noise changes with the size.
 3. **Recompute the face.** Under a finished image or video "☺ Recompute face" (Generate), or under the takes of a
    scene (Studio, field "original photo of the person"). One frame of the clip is redrawn with FLUX 3 and the original

@@ -2574,12 +2574,22 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     }
     if (upscalePlan) {
       const m = vupModel ?? vupNeed!
-      nextSteps.push({
-        key: 'upscale', icon: '⤡', label: t('Hochskalieren', 'Upscale'),
-        small: [`${shortName(m)}${vupModel ? '' : t(' fehlt', ' missing')}`, `${vw * 2} × ${vh * 2}`, nextEta(6)].filter(Boolean).join(', '),
-        title: nextTitle(6), disabled: busy,
+      // Unter 1080p empfohlen (Nutzer 30.11.2026: „upscaling sollte immer empfohlen werden im studio und generieren,
+      // wenn möglich und die Auflösung unter 1080p liegt“): hervorgehoben und als erster Schritt
+      const below = Math.min(vw, vh) < 1080
+      const step: NextStep = {
+        key: 'upscale', icon: '⤡', label: t('Hochskalieren', 'Upscale'), primary: below,
+        small: [below ? t('empfohlen', 'recommended') : '', `${shortName(m)}${vupModel ? '' : t(' fehlt', ' missing')}`,
+          `${vw * 2} × ${vh * 2}`, nextEta(6)].filter(Boolean).join(', '),
+        title: below
+          ? t(`Empfohlen: Das Video ist kleiner als 1080p. RelayVSR verdoppelt es auf ${vw * 2} × ${vh * 2} und zeichnet dabei feine Details nach; Ton und Bildrate bleiben, das Original auch. ${nextTitle(6)}`,
+            `Recommended: the video is smaller than 1080p. RelayVSR doubles it to ${vw * 2} × ${vh * 2} and redraws fine detail; sound and frame rate stay, so does the original. ${nextTitle(6)}`)
+          : nextTitle(6),
+        disabled: busy,
         onClick: needOr('upscale', vupModel, vupNeed, () => runNext(upscalePlan, 'video', t('Video hochskalieren', 'Upscale video'), m, 6)),
-      })
+      }
+      if (below) nextSteps.unshift(step)
+      else nextSteps.push(step)
     }
     if (picked.kind === 'audio' && picked.meta?.speech) {
       nextSteps.push({

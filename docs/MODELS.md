@@ -297,17 +297,17 @@ made of several clips.
 
 | Way | Parameter | Measured |
 |---|---|---|
-| Text to video | – | 5 s at 1280 × 704 in 93 s; 1920 × 1088 in about 160 s with INT8 attention |
-| Start image | `image_asset_id` | 5 s at 1280 × 704 in 109 s |
-| Start and end image | `end_image_asset_id` | 5 s in 154 s; first and last frame match the two images |
+| Text to video | – | 5 s at 1280 × 704 in 76 s, 1920 × 1088 in about 160 s |
+| Start image | `image_asset_id` | 5 s at 1280 × 704 in 86 s |
+| Start and end image | `end_image_asset_id` | 5 s at 1280 × 704 in 104 s; first and last frame match the two images |
 | Loop | `loop=True` | 4 s in 78 s with INT8 attention; only with a still camera, otherwise the last frames fall apart |
-| Given sound | `audio_asset_id` | 20 s of brass band → a 19.7 s clip at 1024 × 576 in 302 s, the sound unchanged |
-| Several shots | `expand_prompt(target="video_multishot")` | 8 s in 170 s, two shots with a clean cut, the same person |
-| Extend | `extend_asset_id` | 5 s + 4 s at 1920 × 1088 in 255 s, no visible seam |
+| Given sound | `audio_asset_id` | 20 s of brass band → a 20 s clip at 1024 × 576 in 270 s, the sound unchanged |
+| Several shots | `expand_prompt(target="video_multishot")` | 8 s at 1280 × 704 in 113 s, two shots with a clean cut, the same person |
+| Extend | `extend_asset_id` | 5 s + 4 s at 1920 × 1088 in 212 s, no visible seam |
 | Chain | `chain_asset_id` | the new clip takes over the last second of the given one and continues its motion |
 | Automatic length | `auto_duration=True` | a door that opens slowly: 3 s |
 | Layout to render (since 0.5.36) | `guide_asset_id` | a grey blocking animation, 57 frames at 1280 × 704, in 101 s |
-| Faster attention (preselected) | `int8_attention` | NVIDIA from the RTX 20 series: 1080p 5 s in 168 instead of 209 s, DFR from a start image 300 instead of 404 s, a loop 78 instead of 94 s; the same faces and sharpness |
+| Faster attention (preselected) | `int8_attention` | NVIDIA from the RTX 20 series: 1080p 5 s in 168 instead of 209 s, DFR from a start image 300 instead of 404 s, 720p 5 s in 76 instead of 93 s, a loop 78 instead of 94 s; the same faces and sharpness |
 
 - **Best quality (DFR)** (`quality="dfr"`): the default once Lightricks' detail LoRA is installed. Faces and fabric
   stay sharp over the whole clip (edge sharpness after 2 s 625 instead of 211), at about twice the time (5 s at
@@ -435,6 +435,9 @@ curl -X POST http://127.0.0.1:8100/api/generate/video -H "Content-Type: applicat
 |---|---|---|---|
 | Wan 2.2 TI2V 5B, Wan 2.1 T2V 1.3B | text to video; 832 × 480 is the cheap standard, describe the motion explicitly | | Apache-2.0 |
 | Wan 2.2 T2V and I2V A14B (`wan22-t2v-a14b`, `wan22-i2v-a14b`) | bodies in fast motion (dance, sport, acrobatics) from text or a start image; 16 fps, no sound | 5 s at 1280 × 720 in about 290 s (start image 308 s) with the Lightning LoRAs and INT8 attention, both preselected; in a gymnastics test (a cartwheel in the prompt) the body stayed anatomically right in every frame, where LTX-2.5 smeared it; then Upscale ×2 to 2560 × 1440 in 25 s. Name the number of people ("exactly one dancer"), otherwise two came | Apache-2.0 |
+| Wan 2.2 Rapid AIO Mega v12 by Phr00t (`wan22-rapid-mega-v12`, since 1.2.3) | one file with model, text encoder and VAE for text to video, a start image or start and end image (VACE), 4 steps with cfg 1; 16 fps, no sound; no longer maintained by its author | 5 s at 1280 × 720 from text in about 440 s, from a start image in 479 s, from a start and end image in 479 s, INT8 attention preselected; a whole cartwheel came out anatomically right. Plain fp8 with VACE (16.5 GB), so slower than A14B; the dpmpp_sde its card names for v12 took 849 s, so euler_ancestral is the default | Apache-2.0 as stated on the repo; the merged parts name no license of their own |
+| Wan 2.2 Rapid AIO Mega v12.2 NSFW (`wan22-rapid-mega-v12-nsfw`, since 1.2.3) | the same merge with NSFW LoRAs mixed in at low strength, uncensored according to its model card | tested only with non-explicit scenes; as fast as Mega v12 | as Mega v12 |
+| Wan 2.2 T2V and I2V A14B at fp16 (`wan22-t2v-a14b-fp16`, `wan22-i2v-a14b-fp16`, since 1.2.3) | the A14B models at full precision for cards with 24 GB or more (each expert 28.6 GB; on 24 GB ComfyUI offloads part of it, without offloading from 32 GB) | untested (there is no 24 GB card here): please test; if you have any issues, please send a report with "Report a problem", I will be glad to fix it | Apache-2.0 |
 | LTX-2.3 (`ltx23-nvfp4`) | the base most community LTX LoRAs are made for | 4 s at 1280 × 704 in 101 s | LTX-2 Community |
 | Mochi 1 preview | text to video with smooth motion | 49 frames at 848 × 480 in 351 s | Apache-2.0 |
 | Kandinsky 5.0 Video Lite | small video model, 5 s | 768 × 512 in about 300 s (distilled) | MIT, VAE under Tencent's license |
@@ -443,6 +446,8 @@ curl -X POST http://127.0.0.1:8100/api/generate/video -H "Content-Type: applicat
 | Kandinsky 6 Pro / Lite, distilled (since 0.5.25) | picture and sound in one pass, 5 s at 864 × 480, from text or a start image; Pro when LTX-2.5 misses the action | Pro about 17 min, Lite about 5 min for 5 s | MIT; sound non-commercial, video VAE not licensed in the EU |
 
 ![The same prompt (a gymnast doing a cartwheel) and seed: top LTX-2.5 at 1080p, the body smears and bends; bottom Wan 2.2 A14B at 720p with Lightning and INT8 attention, sharp and anatomically right in every frame](images/wan-body-motion.jpg)
+
+![Wan 2.2 Rapid AIO Mega v12 from text at 720p: a whole cartwheel, from the hands on the mat over the split to the landing](images/mega-cartwheel.jpg)
 
 **Kandinsky 6** (NVIDIA only) runs through the ComfyUI nodes Kandinsky T8, which the setup brings along. Describe the
 picture in the prompt with spoken words as `<S>…<E>`, and what can be heard in the separate "Sound" field
@@ -468,9 +473,12 @@ Tested and not included: the **LTX-2.5 IC-LoRAs Restore and Ingredients** (neith
 A Wan 2.2 model computes every 15th frame in one step, a small decoder fills in the frames in between; sound and frame
 rate stay. Generated directly at 1080p, LTX-2.5 was still a little finer, and still surfaces twitch slightly every 15
 frames. Input at most 1920 × 1088, per run at most 4K × 121 frames (1080p: 5 s). In the web interface: **Upscale ×2**
-under a video in the History; the result lands next to the original. Needs ComfyUI 0.45 or newer (the setup brings
+under a video in the History; the result lands next to the original. Since 1.2.3 Generate and the Studio recommend it
+for every video below 1080p; in the Studio it becomes a new take of the scene. Needs ComfyUI 0.45 or newer (the setup brings
 v0.46.0). The ×2 version comes from LightX2V, whose model page states no license of its own; the RelayVSR project and
 Comfy-Org's package are Apache-2.0.
+
+![The same crop of a 720p clip: left plainly enlarged, right doubled with RelayVSR to 1440p, with sharper eyebrows, rhinestones and edges](images/upscale-720p.jpg)
 
 ```bash
 curl -X POST http://127.0.0.1:8100/api/video/upscale -H "Content-Type: application/json" -d '{"asset_id": "ast_…"}'
@@ -573,12 +581,13 @@ brightness. What FLUX 3 computes falls under the FLUX Kommunity License.
 ## Censored or uncensored
 
 Every image and video model in the list carries a label, with the evidence and source in the tooltip (also in
-`GET /api/models` as `content`, `content_note`, `content_source`). NVAI-open itself filters nothing.
+`GET /api/models` as `content`, `content_note`, `content_source`). NVAI-open itself filters nothing. Under **Models**
+the filter **Uncensored** lists every model labeled uncensored (since 1.2.3).
 
 | Label | Models |
 |---|---|
-| uncensored | Chroma1-HD, Pony Diffusion V6 XL, NoobAI-XL, Illustrious XL |
-| partly censored | SDXL, Z-Image, Wan 2.1 / 2.2 |
+| uncensored | Chroma1-HD, Pony Diffusion V6 XL, NoobAI-XL, Illustrious XL, Wan 2.2 Rapid AIO Mega v12.2 NSFW |
+| partly censored | SDXL, Z-Image, Wan 2.1 / 2.2 (also Rapid AIO Mega v12 and the fp16 versions) |
 | censored | Qwen-Image-2512, FLUX 3 Image Klein, Krea 2, FLUX.1 schnell |
 | filtering unknown | Juggernaut XL, Qwen-Image 2.1, LongCat-Image, LTX-Video |
 

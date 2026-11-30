@@ -1505,6 +1505,9 @@ export const api = {
   /** Erzeugen abbrechen: laufende und wartende Aufträge der Szenen, wartende Anschlüsse (seit 0.5.19) */
   studioCancel: (id: string) =>
     req<{ cancelled: string[] }>(`/api/studio/projects/${id}/cancel`, { method: 'POST' }),
+  /** Take einer Szene hochskalieren (seit 1.2.3, RelayVSR ×2): neuer, gewählter Take, der alte bleibt */
+  studioUpscale: (id: string, sceneId: string) =>
+    req<{ job: string }>(`/api/studio/projects/${id}/upscale`, { method: 'POST', body: JSON.stringify({ scene_id: sceneId }) }),
   /** Gesicht nachrechnen am Take einer Szene (seit 28.11.2026): neuer Take; Foto sonst das gemerkte der Szene */
   studioFaceFix: (id: string, sceneId: string, referenceAssetId?: string | null) =>
     req<{ job: string; reference_asset_id: string }>(`/api/studio/projects/${id}/face-fix`, {
@@ -1677,6 +1680,9 @@ export interface StudioScene {
   /** Gesicht nachrechnen (seit 28.11.2026, studio.scene_face): photo = Originalfoto der Person (gemerkt, Referenz,
    *  Herkunft des Startbilds, Anschluss; null = unbekannt), done = der gewählte Take ist schon nachgerechnet */
   face?: { photo: string | null; done: boolean }
+  /** Hochskalieren empfohlen (seit 1.2.3, studio.scene_upscale): der gewählte Take ist ein Video unter 1080p, das in
+   *  einem Durchgang passt; from/to in Pixeln. „So lassen“ setzt params.upscale_keep auf den Take. */
+  upscale?: { from: [number, number]; to: [number, number] }
 }
 
 export interface StudioMarker {

@@ -1692,8 +1692,8 @@ LTX25_SHARED_FILES: list[dict[str, Any]] = [
 
 # Breite und Hoehe auf Vielfachen von 64 (die erste Stufe rechnet auf halber Groesse).
 # 1080p zuerst (Nutzer, 24.10.: "die höhere Qualität immer bevorzugen, aber darauf hinweisen"); die
-# Generieren-Seite nimmt das erste Format als Vorgabe. Gemessen 5 s: 1080p 159 s mit INT8-Attention (30.11.2026,
-# ohne 209 s), 720p 93 s (ohne).
+# Generieren-Seite nimmt das erste Format als Vorgabe. Gemessen 5 s mit INT8-Attention (30.11.2026): 1080p 159-170 s
+# (ohne 209 s), 720p 76 s (ohne 93 s).
 LTX25_SIZES = [
     {"label": "1920 × 1088 — 1080p, beste Qualität (rund doppelt so lang)", "w": 1920, "h": 1088},
     {"label": "1088 × 1920 — 1080p hochkant, beste Qualität", "w": 1088, "h": 1920},
@@ -1712,7 +1712,7 @@ LTX25_FEATURES: dict[str, Any] = {
     # Dichte Attention in INT8 (comfy-kitchen, "SM75 or newer"); registry.features_for nimmt sie auf älteren Karten
     # und auf AMD aus Auswahl und Empfehlung.
     "int8_attention": True, "min_compute": {"int8_attention": 7.5},
-    # Entwurf und Final (27.11.2026): schnell im Standardweg prüfen (5 s 1280 × 704 ~93 s), den besten Take mit
+    # Entwurf und Final (27.11.2026): schnell im Standardweg prüfen (5 s 1280 × 704 ~76 s), den besten Take mit
     # gleichem Seed final in 1080p DFR (5 s ~330 s auf 16 GB mit INT8-Attention, 30.11.)
     "draft_final": {"draft": {"w": 1280, "h": 704, "quality": "standard"},
                     "final": {"w": 1920, "h": 1088, "quality": "dfr"}},
@@ -1782,6 +1782,28 @@ WAN22_A14B_FEATURES: dict[str, Any] = {
         "her arms raised. Her whole body stays in the frame from head to toe. The camera is locked off."),
 }
 
+# Modelle, die hier mangels Karte nicht laufen (24 GB und mehr): Hinweis des Nutzers (30.11.2026: „für 24GB Modelle bitte
+# vermerken, please test, if have any issues please send a report, i will be glad to fix it.“), steht unter dem Modell
+UNTESTED_24GB = ("Nicht getestet (hier gibt es keine Karte mit 24 GB). Bitte testen; bei Problemen über „Problem "
+                 "melden“ einen Bericht schicken, ich behebe es gern.")
+# Wan 2.2 A14B in fp16 (seit 1.2.3): derselbe Ablauf wie fp8, jeder Experte 28,6 GB
+WAN22_A14B_FP16_FEATURES: dict[str, Any] = {**WAN22_A14B_FEATURES, "tested": UNTESTED_24GB}
+# Wan 2.2 Rapid AIO Mega von Phr00t (seit 1.2.3): eine Datei, VACE für alle Wege; 4 Schritte, cfg 1. Formate mit den
+# eigenen Zeiten (30.11.2026, 81 Bilder, INT8): 720p aus Text 442 s, mit Bildern 479 s; 832 × 480 168 s
+WAN22_AIO_MEGA_SIZES = [
+    {"label": "1280 × 720 — 720p, beste Qualität (rund 7½ min)", "w": 1280, "h": 720},
+    {"label": "720 × 1280 — 720p hochkant", "w": 720, "h": 1280},
+    {"label": "832 × 480 — 480p, am schnellsten (rund 3 min)", "w": 832, "h": 480},
+]
+WAN22_AIO_MEGA_FEATURES: dict[str, Any] = {
+    "start_image": "optional", "end_image": True,
+    "fps": 16, "max_seconds": 5, "default_frames": 81, "max_frames": 81, "sizes": WAN22_AIO_MEGA_SIZES,
+    "steps": 4, "cfg": 1.0,
+    "int8_attention": True, "min_compute": {"int8_attention": 7.5},
+    "prompt_hint": WAN22_A14B_FEATURES["prompt_hint"],
+    "placeholder": WAN22_A14B_FEATURES["placeholder"],
+}
+
 VIDEO_MODELS: list[dict[str, Any]] = [
     # LTX-2.5 steht vorn: Ohne eigene Wahl nimmt NVAI-open das erste installierte Videomodell
     # (registry.get_active_model), und LTX-2.5 ist das empfohlene (Nutzerwunsch 24.10.2026).
@@ -1811,10 +1833,10 @@ VIDEO_MODELS: list[dict[str, Any]] = [
             "Anführungszeichen in den Prompt. Text-Encoder ist Gemma 4 12B (INT8). Modell und Encoder "
             "passen nicht gleichzeitig in 16 GB, ComfyUI lagert aus.\n\n"
             + LTX25_WAYS + "\n"
-            "Gemessen auf einer RTX 5060 Ti (16 GB, 24 fps, 1280 × 704, mit Ton): 5 s aus Text in 93 s "
-            "(erster Lauf mit Laden 122 s), mit Startbild 109 s, Start- und Endbild 154 s, Schleife "
-            "über 4 s 78 s; 1920 × 1088 in 160 s; 20 s zu vorgegebenem Ton bei 1024 × 576 in 302 s (Schleife "
-            "und 1920 × 1088 mit der vorgewählten INT8-Attention, die übrigen ohne). "
+            "Gemessen auf einer RTX 5060 Ti (16 GB, 24 fps, 1280 × 704, mit Ton und der vorgewählten "
+            "INT8-Attention): 5 s aus Text in 76 s (erster Lauf nach „VRAM leeren“ 87 s), mit Startbild 86 s, "
+            "Start- und Endbild 104 s, Schleife über 4 s 78 s, 8 s mit zwei Einstellungen 113 s; "
+            "1920 × 1088 in 160 bis 170 s; 20 s zu vorgegebenem Ton bei 1024 × 576 in 270 s. "
             "Der Grafikspeicher ist dabei fast voll. Leise beschriebene Geräusche („crackles softly“) "
             "kommen sehr leise heraus, laute Quellen ausdrücklich nennen.\n\n"
             "Ausgabe als MP4 mit Ton. Graphen nach ComfyUIs Vorlagen video_ltx2_5_t2v, _i2v, _flf2v "
@@ -2087,6 +2109,176 @@ VIDEO_MODELS: list[dict[str, Any]] = [
             "Hielt sich nicht immer an die Zahl der Personen (aus einer Tänzerin wurden zwei)",
         ],
         "features": WAN22_A14B_FEATURES,
+    },
+    {
+        "id": "wan22-rapid-mega-v12",
+        "name": "Wan 2.2 Rapid AIO Mega v12 (fp8)",
+        "kind": "video",
+        "family": "wan22",
+        "workflow": "wan22_aio_mega",
+        "files": [
+            # Eine Datei mit Modell, Text-Encoder und VAE (CheckpointLoaderSimple)
+            {"repo": "Phr00t/WAN2.2-14B-Rapid-AllInOne", "file": "Mega-v12/wan2.2-rapid-mega-aio-v12.safetensors",
+             "target": "checkpoints"},
+        ],
+        "size_gb": 23.28,
+        "vram_gb": 14,
+        "license": "Apache-2.0",
+        "commercial_ok": True,
+        "best_for": "Wan 2.2 in einer Datei und 4 Schritten: aus Text, mit Startbild oder mit Start- und Endbild",
+        "description": (
+            "Mischung von Phr00t: Wan 2.2 Fun VACE als Basis, die Beschleuniger rCM und lightx2v, Text-Encoder und VAE "
+            "in einer fp8-Datei. Über VACE kann ein Modell Text zu Video, Bild zu Video sowie Start- und Endbild; "
+            "4 Schritte mit cfg 1. Laut Modellkarte nicht mehr gepflegt.\n\n"
+            "Gemessen auf einer RTX 5060 Ti (16 GB) mit INT8-Attention: 5 s in 1280 × 720 aus Text in rund 440 s, "
+            "mit Startbild 479 s, mit Start- und Endbild 479 s. Beim Turnen kam ein ganzes Rad, anatomisch "
+            "richtig. Vorgabe ist euler_ancestral: Das dpmpp_sde, das die Modellkarte für v12 nennt, brauchte bei "
+            "gleichwertigem Bild 849 s. Die Datei ist reines fp8 und mit VACE 16,5 GB groß, deshalb langsamer als "
+            "Wan 2.2 A14B. Danach „Hochskalieren ×2“ (RelayVSR). Ohne Ton, 16 fps."
+        ),
+        "pros": [
+            "Eine Datei für Text, Startbild sowie Start- und Endbild",
+            "4 Schritte mit cfg 1, INT8-Attention vorgewählt",
+            "Danach ×2 hochskalieren",
+        ],
+        "cons": [
+            "23,3 GB Download",
+            "Ohne Ton, 16 fps",
+            "Nicht mehr gepflegt; die Lizenz steht nur als Apache-2.0 am Repo, die eingemischten Teile nennen keine eigene",
+            "Gesichtszüge aus dem Startbild hält VACE laut Modellkarte schlechter als ein reines Bild-zu-Video-Modell",
+        ],
+        "features": WAN22_AIO_MEGA_FEATURES,
+    },
+    {
+        "id": "wan22-rapid-mega-v12-nsfw",
+        "name": "Wan 2.2 Rapid AIO Mega v12.2 NSFW (fp8)",
+        "kind": "video",
+        "family": "wan22",
+        "workflow": "wan22_aio_mega",
+        "files": [
+            {"repo": "Phr00t/WAN2.2-14B-Rapid-AllInOne",
+             "file": "Mega-v12/wan2.2-rapid-mega-aio-nsfw-v12.2.safetensors", "target": "checkpoints"},
+        ],
+        "size_gb": 23.28,
+        "vram_gb": 14,
+        "license": "Apache-2.0",
+        "commercial_ok": True,
+        "best_for": "Wie Mega v12, mit eingemischten NSFW-LoRAs: unzensiert",
+        "description": (
+            "Dieselbe Mischung wie Mega v12, dazu laut Modellkarte mehrere NSFW-LoRAs für Wan 2.1 und 2.2 in geringer "
+            "Stärke, gedacht für explizite Inhalte. Text zu Video, Bild zu Video sowie Start- und Endbild über VACE, "
+            "4 Schritte mit cfg 1. Laut Modellkarte nicht mehr gepflegt.\n\n"
+            "Getestet nur mit nicht expliziten Szenen: 5 s in 832 × 480 in 168 s; gleich groß wie Mega v12, in "
+            "720p also ähnlich schnell (rund 440 s). Ohne Ton, 16 fps."
+        ),
+        "pros": [
+            "Unzensiert (Modellkarte)",
+            "Eine Datei für Text, Startbild sowie Start- und Endbild",
+            "4 Schritte mit cfg 1, INT8-Attention vorgewählt",
+        ],
+        "cons": [
+            "23,3 GB Download",
+            "Ohne Ton, 16 fps",
+            "Nicht mehr gepflegt; die Lizenz steht nur als Apache-2.0 am Repo, die eingemischten LoRAs nennen keine eigene",
+        ],
+        "features": WAN22_AIO_MEGA_FEATURES,
+    },
+    {
+        "id": "wan22-t2v-a14b-fp16",
+        "name": "Wan 2.2 T2V A14B (fp16, 24 GB)",
+        "kind": "video",
+        "family": "wan22",
+        "workflow": "wan22_t2v",
+        "files": [
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/diffusion_models/wan2.2_t2v_high_noise_14B_fp16.safetensors",
+             "target": "diffusion_models"},
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/diffusion_models/wan2.2_t2v_low_noise_14B_fp16.safetensors",
+             "target": "diffusion_models"},
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/text_encoders/umt5_xxl_fp16.safetensors", "target": "text_encoders"},
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/vae/wan_2.1_vae.safetensors", "target": "vae"},
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/loras/wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors",
+             "target": "loras", "optional": "lightning"},
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/loras/wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors",
+             "target": "loras", "optional": "lightning"},
+        ],
+        "size_gb": 71.23,
+        "vram_gb": 24,
+        "license": "Apache-2.0",
+        "commercial_ok": True,
+        "best_for": "Wan 2.2 aus Text in voller Genauigkeit, für Karten ab 24 GB",
+        "description": (
+            "Dasselbe Modell wie Wan 2.2 T2V A14B (fp8), mit den Experten in fp16 (je 28,6 GB) und dem Text-Encoder in "
+            "fp16: etwas feiner als fp8. Auf 24 GB lagert ComfyUI teilweise aus, ohne Auslagern ab 32 GB; dazu viel "
+            "Arbeitsspeicher. Lightning und INT8-Attention wie bei fp8. Ohne Ton, 16 fps.\n\n"
+            "Nicht getestet (hier gibt es keine Karte mit 24 GB). Bitte testen; bei Problemen über „Problem melden“ "
+            "einen Bericht schicken, ich behebe es gern."
+        ),
+        "pros": [
+            "Volle Genauigkeit statt fp8",
+            "Lightning und INT8-Attention wie bei fp8",
+            "Apache-2.0 — uneingeschränkt kommerziell nutzbar",
+        ],
+        "cons": [
+            "71,2 GB Download",
+            "Ab 24 GB Grafikspeicher, ohne Auslagern erst ab 32 GB",
+            "Nicht getestet",
+        ],
+        "features": WAN22_A14B_FP16_FEATURES,
+    },
+    {
+        "id": "wan22-i2v-a14b-fp16",
+        "name": "Wan 2.2 I2V A14B (fp16, 24 GB)",
+        "kind": "video",
+        "family": "wan22",
+        "workflow": "wan22_i2v",
+        "files": [
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/diffusion_models/wan2.2_i2v_high_noise_14B_fp16.safetensors",
+             "target": "diffusion_models"},
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/diffusion_models/wan2.2_i2v_low_noise_14B_fp16.safetensors",
+             "target": "diffusion_models"},
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/text_encoders/umt5_xxl_fp16.safetensors", "target": "text_encoders"},
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/vae/wan_2.1_vae.safetensors", "target": "vae"},
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors",
+             "target": "loras", "optional": "lightning"},
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors",
+             "target": "loras", "optional": "lightning"},
+        ],
+        "size_gb": 68.78,
+        "vram_gb": 24,
+        "license": "Apache-2.0",
+        "commercial_ok": True,
+        "best_for": "Wan 2.2 mit Startbild in voller Genauigkeit, für Karten ab 24 GB",
+        "description": (
+            "Dasselbe Modell wie Wan 2.2 I2V A14B (fp8), mit den Experten in fp16 (je 28,6 GB) und dem Text-Encoder in "
+            "fp16: etwas feiner als fp8. Auf 24 GB lagert ComfyUI teilweise aus, ohne Auslagern ab 32 GB; dazu viel "
+            "Arbeitsspeicher. Lightning und INT8-Attention wie bei fp8. Ohne Ton, 16 fps.\n\n"
+            "Nicht getestet (hier gibt es keine Karte mit 24 GB). Bitte testen; bei Problemen über „Problem melden“ "
+            "einen Bericht schicken, ich behebe es gern."
+        ),
+        "pros": [
+            "Volle Genauigkeit statt fp8",
+            "Lightning und INT8-Attention wie bei fp8",
+            "Apache-2.0 — uneingeschränkt kommerziell nutzbar",
+        ],
+        "cons": [
+            "68,8 GB Download",
+            "Ab 24 GB Grafikspeicher, ohne Auslagern erst ab 32 GB",
+            "Braucht zwingend ein Startbild",
+            "Nicht getestet",
+        ],
+        "features": WAN22_A14B_FP16_FEATURES,
     },
     {
         "id": "ltx23-nvfp4",
@@ -3150,6 +3342,10 @@ RECOMMENDED: dict[str, dict[str, Any]] = {
     # Wan 2.2 A14B: 720p mit INT8-Attention (5 s rund 5 min), danach ×2 hochskalieren; 960 × 544 verlor die schwierige Bewegung
     "wan22-i2v-a14b": {"size": [1280, 720], "seconds": 5, "int8_attention": True},
     "wan22-t2v-a14b": {"size": [1280, 720], "seconds": 5, "int8_attention": True},
+    "wan22-i2v-a14b-fp16": {"size": [1280, 720], "seconds": 5, "int8_attention": True},
+    "wan22-t2v-a14b-fp16": {"size": [1280, 720], "seconds": 5, "int8_attention": True},
+    "wan22-rapid-mega-v12": {"size": [1280, 720], "seconds": 5, "int8_attention": True},
+    "wan22-rapid-mega-v12-nsfw": {"size": [1280, 720], "seconds": 5, "int8_attention": True},
     # Stable Audio 3: Musik 30–120 s, gemessen 60 s in rund 10 s; Stable Audio Open: kurze Effekte 3–8 s
     "stable-audio-3-medium": {"seconds": 60},
     "stable-audio-open-1.0": {"seconds": 6},

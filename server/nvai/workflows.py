@@ -85,6 +85,11 @@ DEFAULTS: dict[str, dict[str, Any]] = {
                    "shift": 8.0, "boundary": 0.5},
     "wan22_t2v":  {"steps": 20, "cfg": 3.5, "sampler": "euler",    "scheduler": "simple",
                    "shift": 8.0, "boundary": 0.5},
+    # Wan 2.2 Rapid AIO Mega von Phr00t (seit 1.2.3): Beschleuniger eingemischt, 4 Schritte, cfg 1, Shift 8 aus dem
+    # Mega-Ablauf der Modellkarte. Die Karte empfiehlt für v12 dpmpp_sde/beta (zwei Modellaufrufe je Schritt), bis v11
+    # euler_a/beta. Gemessen 30.11.2026 (RTX 5060 Ti, 720p, 81 Bilder, INT8, gleicher Seed): dpmpp_sde 849 s,
+    # euler_ancestral 442 s, beide ein anatomisch richtiges Rad in voller Auflösung
+    "wan22_aio_mega": {"steps": 4, "cfg": 1.0, "sampler": "euler_ancestral", "scheduler": "beta", "shift": 8.0},
     # HunyuanVideo 1.5 bringt shift 7.0 selbst mit -- kein ModelSamplingSD3 noetig.
     # Beide Katalogeintraege sind CFG-destilliert: cfg 1.0, negativer Prompt wirkungslos.
     "hunyuan15_t2v": {"steps": 30, "cfg": 1.0, "sampler": "euler", "scheduler": "simple"},
@@ -117,7 +122,7 @@ WAN22_LIGHTNING = {"steps": 4, "cfg": 1.0, "shift": 5.0, "sampler": "euler", "sc
 # Workflows, die zwingend ein Startbild brauchen.
 I2V_WORKFLOWS = {"wan_i2v", "wan22_i2v", "hunyuan15_i2v", "kandinsky5_i2v"}
 # Workflows, die ein Startbild nehmen koennen, aber nicht muessen.
-OPTIONAL_START_WORKFLOWS = {"wan22_ti2v", "ltx25", "ltx23"}  # dazu pan2 (unten, aus pan2.py)
+OPTIONAL_START_WORKFLOWS = {"wan22_ti2v", "ltx25", "ltx23", "wan22_aio_mega"}  # dazu pan2 (unten, aus pan2.py)
 
 DEFAULT_VIDEO_NEGATIVE = (
     "blurry, low quality, static, jpeg artifacts, watermark, text, distorted, "
@@ -1692,6 +1697,9 @@ def build_video(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, int]:
     if wf in ("wan22_i2v", "wan22_t2v"):
         return _build_wan22_a14b(entry, p, d, seed, width, height, frames, fps, negative, start_image)
 
+    if wf == "wan22_aio_mega":
+        return _build_wan22_aio_mega(entry, p, d, seed, width, height, frames, fps, negative, start_image)
+
     if wf in ("ltx25", "ltx23"):
         return _build_ltx2(entry, p, seed, width, height, frames, fps, start_image)
 
@@ -1880,6 +1888,57 @@ def _build_wan22_a14b(entry, p, d, seed, width, height, frames, fps, negative,
     # 720p mit 81 Bildern gekachelt (38 s); ungekachelt reichte der Speicher neben den Experten nicht sicher
     graph["13"] = {"class_type": "VAEDecodeTiled", "inputs": {
         "samples": ["12", 0], "vae": ["4", 0], "tile_size": 512, "overlap": 64,
+        "temporal_size": 64, "temporal_overlap": 8}}
+    graph["14"] = {"class_type": "CreateVideo", "inputs": {"images": ["13", 0], "fps": fps}}
+    graph["15"] = {"class_type": "SaveVideo", "inputs": {
+        "video": ["14", 0], "filename_prefix": "nvai_video", "format": "mp4", "format.codec": "h264",
+        "format.codec.encoding": "re-encode", "format.codec.encoding.crf": float(VIDEO_CRF)}}
+    return graph, seed
+
+
+def _build_wan22_aio_mega(entry, p, d, seed, width, height, frames, fps, negative,
+                          start_image) -> tuple[Graph, int]:
+    """Wan 2.2 Rapid AIO Mega (Phr00t, seit 1.2.3): eine fp8-Datei mit Modell, Text-Encoder und VAE
+    (CheckpointLoaderSimple), VACE für alle Wege wie im Mega-Ablauf der Modellkarte: Text zu Video mit VACE-Stärke 0,
+    Startbild und/oder Endbild als Steuervideo mit Masken (NVAIVaceStartEnd). 4 Schritte, cfg 1, ein KSampler; mit
+    p["int8_attention"] die Attention in INT8. Ausgabe wie Wan 2.2 A14B (gekachelt dekodiert, MP4 mit VIDEO_CRF)."""
+    graph: Graph = {
+        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {
+            "ckpt_name": _file_by_target(entry, "checkpoints")}},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"text": p["prompt"], "clip": ["1", 1]}},
+        "6": {"class_type": "CLIPTextEncode", "inputs": {"text": negative, "clip": ["1", 1]}},
+    }
+    model: Ref = ["1", 0]
+    if p.get("int8_attention"):
+        graph["22"] = {"class_type": "ModelAttentionBackend", "inputs": {
+            "model": model, "attention": "comfy kitchen attention"}}
+        model = ["22", 0]
+    graph["7"] = {"class_type": "ModelSamplingSD3", "inputs": {"model": model, "shift": float(d.get("shift", 8.0))}}
+    vace: dict[str, Any] = {
+        "positive": ["5", 0], "negative": ["6", 0], "vae": ["1", 2],
+        "width": width, "height": height, "length": frames, "batch_size": 1, "strength": 1.0}
+    end_image = p.get("end_image")
+    if start_image or end_image:
+        frames_in: dict[str, Any] = {"length": frames, "width": width, "height": height, "empty_level": 0.5}
+        if start_image:
+            graph["8"] = {"class_type": "LoadImage", "inputs": {"image": start_image}}
+            frames_in["start_image"] = ["8", 0]
+        if end_image:
+            graph["9"] = {"class_type": "LoadImage", "inputs": {"image": end_image}}
+            frames_in["end_image"] = ["9", 0]
+        graph["30"] = {"class_type": "NVAIVaceStartEnd", "inputs": frames_in}
+        vace.update(control_video=["30", 0], control_masks=["30", 1])
+    else:
+        vace["strength"] = 0.0  # Modellkarte: Text zu Video mit Stärke 0
+    graph["10"] = {"class_type": "WanVaceToVideo", "inputs": vace}
+    graph["11"] = {"class_type": "KSampler", "inputs": {
+        "seed": seed, "steps": int(_pick(p, d, "steps")), "cfg": float(_pick(p, d, "cfg")),
+        "sampler_name": p.get("sampler") or d["sampler"], "scheduler": p.get("scheduler") or d["scheduler"],
+        "denoise": 1.0, "model": ["7", 0], "positive": ["10", 0], "negative": ["10", 1],
+        "latent_image": ["10", 2]}}
+    graph["12"] = {"class_type": "TrimVideoLatent", "inputs": {"samples": ["11", 0], "trim_amount": ["10", 3]}}
+    graph["13"] = {"class_type": "VAEDecodeTiled", "inputs": {
+        "samples": ["12", 0], "vae": ["1", 2], "tile_size": 512, "overlap": 64,
         "temporal_size": 64, "temporal_overlap": 8}}
     graph["14"] = {"class_type": "CreateVideo", "inputs": {"images": ["13", 0], "fps": fps}}
     graph["15"] = {"class_type": "SaveVideo", "inputs": {
@@ -2093,7 +2152,7 @@ IMAGE_WORKFLOWS = ({"sdxl", "flux", "flux-dev", "sd3", "chroma", "longcat", "zim
                    | FLUX3_WORKFLOWS | BOOGU_WORKFLOWS | HIDREAM_O1_WORKFLOWS)
 # ACE-Step (v1 und 1.5) am 26.10.2026 entfernt, Nutzer: „es ist einfach immer schlecht“
 AUDIO_WORKFLOWS = {"stable_audio", "stable_audio_3"}
-VIDEO_WORKFLOWS = {"wan_t2v", "wan_vace", "wan22_ti2v", "wan_i2v", "wan22_i2v", "wan22_t2v",
+VIDEO_WORKFLOWS = {"wan_t2v", "wan_vace", "wan22_ti2v", "wan_i2v", "wan22_i2v", "wan22_t2v", "wan22_aio_mega",
                    "hunyuan15_t2v", "hunyuan15_i2v", "ltxv_t2v", "ltx25", "ltx23",
                    "kandinsky5_t2v", "kandinsky5_t2v_distilled", "kandinsky5_i2v", "mochi"}
 

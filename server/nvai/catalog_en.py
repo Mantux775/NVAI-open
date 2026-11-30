@@ -87,6 +87,10 @@ _LTX25_WAYS = (
     "• Slow motion: together with Lightricks' Slow Motion LoRA.\n"
 )
 
+# Hinweis des Nutzers für Modelle ab 24 GB, die hier nicht laufen (30.11.2026)
+UNTESTED_24GB_EN = ("Untested (there is no 24 GB card here). Please test; if you have any issues, please send a report "
+                    "with \"Report a problem\", I will be glad to fix it.")
+
 _WAN22_A14B_FEATURES_EN = {
     "prompt_hint": (
         "Whole English sentences: who, what they do (the movement step by step with verbs), place and light, the "
@@ -1073,6 +1077,94 @@ EN: dict[str, dict[str, Any]] = {
         ],
         "features": _WAN22_A14B_FEATURES_EN,
     },
+    "wan22-rapid-mega-v12": {
+        "best_for": "Wan 2.2 in one file and 4 steps: from text, from a start image or from start and end image",
+        "description": (
+            "A merge by Phr00t: Wan 2.2 Fun VACE as the base, the rCM and lightx2v accelerators, text encoder and VAE "
+            "in one fp8 file. Through VACE one model does text to video, image to video and start and end image; "
+            "4 steps with cfg 1. No longer maintained according to the model card.\n\n"
+            "Measured on an RTX 5060 Ti (16 GB) with INT8 attention: 5 s at 1280 × 720 from text in about 440 s, "
+            "from a start image 479 s, from a start and end image 479 s. A whole cartwheel came out anatomically "
+            "right. The default is euler_ancestral: the dpmpp_sde the model card names for v12 took 849 s for an "
+            "equal picture. The file is plain fp8 and 16.5 GB with VACE, so it is slower than Wan 2.2 A14B. Then \"Upscale ×2\" (RelayVSR). No sound, 16 fps."
+        ),
+        "pros": [
+            "One file for text, a start image and start and end image",
+            "4 steps with cfg 1, INT8 attention preselected",
+            "Then upscale ×2",
+        ],
+        "cons": [
+            "23.3 GB download",
+            "No sound, 16 fps",
+            "No longer maintained; the license is only given as Apache-2.0 on the repo, the merged parts name none of their own",
+            "According to the model card VACE keeps facial features from the start image less well than a pure image-to-video model",
+        ],
+        "features": _WAN22_A14B_FEATURES_EN,
+    },
+    "wan22-rapid-mega-v12-nsfw": {
+        "best_for": "Like Mega v12, with NSFW LoRAs merged in: uncensored",
+        "description": (
+            "The same merge as Mega v12, plus according to the model card several NSFW LoRAs for Wan 2.1 and 2.2 at low "
+            "strength, meant for explicit content. Text to video, image to video and start and end image through VACE, "
+            "4 steps with cfg 1. No longer maintained according to the model card.\n\n"
+            "Tested only with non-explicit scenes: 5 s at 832 × 480 in 168 s; the same size as Mega v12, so about "
+            "as fast at 720p (about 440 s). No sound, 16 fps."
+        ),
+        "pros": [
+            "Uncensored (model card)",
+            "One file for text, a start image and start and end image",
+            "4 steps with cfg 1, INT8 attention preselected",
+        ],
+        "cons": [
+            "23.3 GB download",
+            "No sound, 16 fps",
+            "No longer maintained; the license is only given as Apache-2.0 on the repo, the merged LoRAs name none of their own",
+        ],
+        "features": _WAN22_A14B_FEATURES_EN,
+    },
+    "wan22-t2v-a14b-fp16": {
+        "best_for": "Wan 2.2 from text at full precision, for cards with 24 GB or more",
+        "description": (
+            "The same model as Wan 2.2 T2V A14B (fp8), with the experts in fp16 (28.6 GB each) and the text encoder in "
+            "fp16: a little finer than fp8. On 24 GB ComfyUI offloads part of it, without offloading from 32 GB; plus a "
+            "lot of system memory. Lightning and INT8 attention as with fp8. No sound, 16 fps.\n\n"
+            "Untested (there is no 24 GB card here). Please test; if you have any issues, please send a report with "
+            "\"Report a problem\", I will be glad to fix it."
+        ),
+        "pros": [
+            "Full precision instead of fp8",
+            "Lightning and INT8 attention as with fp8",
+            "Apache-2.0 — commercially usable without restriction",
+        ],
+        "cons": [
+            "71.2 GB download",
+            "24 GB of video memory or more, without offloading only from 32 GB",
+            "Untested",
+        ],
+        "features": {**_WAN22_A14B_FEATURES_EN, "tested": UNTESTED_24GB_EN},
+    },
+    "wan22-i2v-a14b-fp16": {
+        "best_for": "Wan 2.2 from a start image at full precision, for cards with 24 GB or more",
+        "description": (
+            "The same model as Wan 2.2 I2V A14B (fp8), with the experts in fp16 (28.6 GB each) and the text encoder in "
+            "fp16: a little finer than fp8. On 24 GB ComfyUI offloads part of it, without offloading from 32 GB; plus a "
+            "lot of system memory. Lightning and INT8 attention as with fp8. No sound, 16 fps.\n\n"
+            "Untested (there is no 24 GB card here). Please test; if you have any issues, please send a report with "
+            "\"Report a problem\", I will be glad to fix it."
+        ),
+        "pros": [
+            "Full precision instead of fp8",
+            "Lightning and INT8 attention as with fp8",
+            "Apache-2.0 — commercially usable without restriction",
+        ],
+        "cons": [
+            "68.8 GB download",
+            "24 GB of video memory or more, without offloading only from 32 GB",
+            "Requires a start image",
+            "Untested",
+        ],
+        "features": {**_WAN22_A14B_FEATURES_EN, "tested": UNTESTED_24GB_EN},
+    },
     "ltx25-distilled-nvfp4": {
         "name": "LTX-2.5 (NVFP4, distilled, with sound)",
         "warning": _LTX25_WARNING,
@@ -1083,10 +1175,10 @@ EN: dict[str, dict[str, Any]] = {
             "marks. The text encoder is Gemma 4 12B (INT8). Model and encoder do not fit into 16 GB at "
             "the same time; ComfyUI offloads.\n\n"
             + _LTX25_WAYS + "\n"
-            "Measured on an RTX 5060 Ti (16 GB, 24 fps, 1280 × 704, with sound): 5 s from text in 93 s "
-            "(first run with loading 122 s), with a start image 109 s, start and end image 154 s, a 4 s "
-            "loop 78 s; 1920 × 1088 in 160 s; 20 s to a given sound at 1024 × 576 in 302 s (the loop and "
-            "1920 × 1088 with the preselected INT8 attention, the others without). Graphics "
+            "Measured on an RTX 5060 Ti (16 GB, 24 fps, 1280 × 704, with sound and the preselected INT8 "
+            "attention): 5 s from text in 76 s (first run after \"Free VRAM\" 87 s), with a start image 86 s, "
+            "start and end image 104 s, a 4 s loop 78 s, 8 s with two shots 113 s; 1920 × 1088 in 160 to "
+            "170 s; 20 s to a given sound at 1024 × 576 in 270 s. Graphics "
             "memory is almost full. Sounds described as quiet (\"crackles softly\") come out very "
             "quiet; name loud sources explicitly.\n\n"
             "Output is MP4 with sound. Graphs after ComfyUI's templates video_ltx2_5_t2v, _i2v, _flf2v "
@@ -1706,6 +1798,8 @@ SIZE_LABELS: dict[str, str] = {
     "1088 × 1920 — 1080p hochkant, beste Qualität": "1088 × 1920 — 1080p portrait, best quality",
     # WAN22_A14B_SIZES
     "1280 × 720 — 720p, beste Qualität (rund 5 min)": "1280 × 720 — 720p, best quality (about 5 min)",
+    "1280 × 720 — 720p, beste Qualität (rund 7½ min)": "1280 × 720 — 720p, best quality (about 7½ min)",
+    "832 × 480 — 480p, am schnellsten (rund 3 min)": "832 × 480 — 480p, fastest (about 3 min)",
     "720 × 1280 — 720p hochkant": "720 × 1280 — 720p portrait",
     "960 × 544 — schneller (rund 2 min)": "960 × 544 — faster (about 2 min)",
     "832 × 480 — 480p, am schnellsten": "832 × 480 — 480p, fastest",

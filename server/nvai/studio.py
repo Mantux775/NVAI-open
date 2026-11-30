@@ -880,7 +880,8 @@ def _scene_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
          "[Layout-Video, LTX-2.5], audio_prompt [Kandinsky 6], quality [standard|dfr], temporal_upscale [48 fps, nur dfr], "
          "motion_speed [Zeitlupe], loras [{model_id, strength}], seed, characters [Figuren-IDs im Bild], audio_from "
          "[Sprecher-Szene, deren Take der Ton eines Videos wird], chain_keep [{take, source}: „So lassen“ für eine "
-         "veraltete Anschluss-Szene, siehe stale]; Bahn voice: character [Figur, deren Stimme spricht], "
+         "veraltete Anschluss-Szene, siehe stale], upscale_keep [Take-ID: „So lassen“ für den Vorschlag "
+         "Hochskalieren, siehe upscale]; Bahn voice: character [Figur, deren Stimme spricht], "
          "voice, voice_from, voice_asset_id, voice_text, language), start/start_s, duration/duration_s")
 def _scene_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     s = _find(p["scenes"], a.get("id", ""), t("Szene", "scene"))
@@ -1889,6 +1890,21 @@ def _chain_source(asset_id: str | None) -> str | None:
     return str(source) if source else None
 
 
+def _origin(asset_id: str | None) -> str | None:
+    """Das Video, aus dem ein hochskalierter Take stammt (meta.upscale mit source_asset_id, auch mehrfach), sonst das
+    Asset selbst. Seit 1.2.3: Hochskalieren macht einen neuen Take, der für Anschlüsse derselbe ist wie sein Quellvideo
+    (gleiche Bilder, nur größer), sonst gälte die Folgeszene als veraltet und die Naht fände ihre Vorlage nicht mehr."""
+    seen: set[str] = set()
+    while asset_id and asset_id not in seen:
+        seen.add(asset_id)
+        a = db.get_asset(asset_id)
+        meta = (a.meta or {}) if a is not None else {}
+        if not (meta.get("upscale") and meta.get("source_asset_id")):
+            break
+        asset_id = str(meta["source_asset_id"])
+    return asset_id
+
+
 def scene_stale(p: dict[str, Any], s: dict[str, Any]) -> dict[str, Any] | None:
     """Veraltet (seit 0.5.42, Konzept „NVAI im Fluss“, Bildschirm E; Oberflächentest 26.11.2026: „Wird eine Szene neu
     erzeugt, behalten Anschluss-Szenen ihr altes Ende ohne Hinweis“): Der Take einer Anschluss-Szene ging von einem
@@ -1902,7 +1918,7 @@ def scene_stale(p: dict[str, Any], s: dict[str, Any]) -> dict[str, Any] | None:
     source = next((x for x in p["scenes"] if x["id"] == s["chain_from"]), None)
     now = source.get("take") if source is not None else None
     used = _chain_source(s["take"]) if now else None
-    if not used or used == now:
+    if not used or _origin(used) == _origin(now):
         return None
     keep = (s.get("params") or {}).get("chain_keep")
     if isinstance(keep, dict) and keep.get("take") == s["take"] and keep.get("source") == now:
@@ -2244,7 +2260,8 @@ def _chain_start(p: dict[str, Any], track: str, asset_id: str, start: int) -> in
         return start
     source = (db.get_asset(asset_id).meta or {}).get("chain_asset_id")
     for c in p["clips"]:
-        if c["track"] != track or c["asset_id"] != source or clip_speed(c) != 1.0:
+        # die Vorlage auch hochskaliert im Schnitt (_origin)
+        if c["track"] != track or _origin(c["asset_id"]) != _origin(source) or clip_speed(c) != 1.0:
             continue
         at = c["start"] - c["in"] + (_media(p, source)["duration"] or 0) - carry
         if c["start"] < at <= clip_end(c) and abs(at - (start - carry)) <= ticks(0.5):
@@ -2430,6 +2447,70 @@ def scene_face(p: dict[str, Any], s: dict[str, Any]) -> dict[str, Any] | None:
     if take is None:
         return None
     return {"photo": _face_photo(p, s), "done": bool((take.meta or {}).get("face_fix"))}
+
+
+def _upscale_limits() -> dict[str, int]:
+    """Grenzen des Hochskalierens (features des Katalogeintrags, jobs._video_upscale): Faktor, Eingang, Pixel mal Bilder."""
+    model_id = registry.get_active_model("video_upscale")
+    entry = (registry.get_entry(model_id) if model_id else None) or next(
+        (e for e in registry.all_entries() if e.get("kind") == "video_upscale"), None)
+    feats = registry.features_for(entry) if entry else {}
+    return {"scale": int(feats.get("scale") or 2), "max_input": int(feats.get("max_input_pixels") or 1920 * 1088),
+            "max_pf": int(feats.get("max_output_pixel_frames") or 3840 * 2176 * 121)}
+
+
+def scene_upscale(p: dict[str, Any], s: dict[str, Any]) -> dict[str, Any] | None:
+    """Vorschlag „Hochskalieren“ (Nutzer 30.11.2026: „upscaling sollte immer empfohlen werden im studio und generieren,
+    wenn möglich und die Auflösung unter 1080p liegt“), nur abgeleitet: from und to in Pixeln. None, wenn der gewählte
+    Take kein Video unter 1080p ist, schon hochskaliert ist oder für einen Durchgang zu groß bzw. zu lang wäre
+    (Grenzen wie jobs._video_upscale). Ob ein Modell geladen ist, entscheidet die Oberfläche (wie in Generieren)."""
+    if s.get("lane") != "video" or s.get("kind") != "video" or not s.get("take"):
+        return None
+    take = db.get_asset(s["take"])
+    if take is None or take.kind != "video":
+        return None
+    meta = take.meta or {}
+    w, h = int(meta.get("width") or 0), int(meta.get("height") or 0)
+    if w <= 0 or h <= 0 or min(w, h) >= 1080 or meta.get("upscale"):
+        return None
+    lim = _upscale_limits()
+    fps = float(meta.get("fps") or 24)
+    frames = int(meta.get("frames") or 0) or round(float(meta.get("duration_s") or meta.get("seconds") or 0) * fps)
+    k = lim["scale"]
+    if w * h > lim["max_input"] or (frames and frames > lim["max_pf"] // (w * h * k * k)):
+        return None
+    return {"from": [w, h], "to": [w * k, h * k]}
+
+
+async def upscale(pid: str, scene_id: str) -> dict[str, Any]:
+    """Hochskalieren am gewählten Take einer Szene (seit 1.2.3, wie face_fix): Auftrag video_upscale mit dem aktiven
+    Modell (RelayVSR ×2); der Auftrag hängt an der Szene, das Ergebnis wird beim Abgleich ein neuer, gewählter Take, der
+    alte bleibt. Für Anschlüsse gilt der neue Take als derselbe (_origin)."""
+    p = await asyncio.to_thread(refresh, pid)
+    s = _find(p["scenes"], scene_id, t("Szene", "scene"))
+    if s.get("jobs"):
+        raise StudioError(t("Die Szene rechnet gerade.", "The scene is computing right now."))
+    if not s.get("take"):
+        raise StudioError(t("Die Szene hat noch keinen Take.", "The scene has no take yet."))
+    if scene_upscale(p, s) is None:
+        raise StudioError(t("Der gewählte Take ist kein Video unter 1080p, das sich in einem Durchgang hochskalieren "
+                            "lässt.", "The chosen take is not a video below 1080p that can be upscaled in one run."))
+    model_id = registry.get_active_model("video_upscale")
+    entry = registry.get_entry(model_id) if model_id else None
+    if entry is None or not registry.is_installed(entry):
+        raise StudioError(t("Erst ein Modell zum Hochskalieren laden (RelayVSR unter „Modelle“).",
+                            "Download a model for upscaling first (RelayVSR under “Models”)."))
+    take = db.get_asset(s["take"])
+    job = await jobs.submit("video_upscale", {"asset_id": s["take"], "model_id": model_id, "studio_project": pid,
+                                              "prompt": (take.prompt if take else "") or s.get("prompt") or ""})
+    with _lock:
+        p = load(pid)
+        s = _find(p["scenes"], scene_id, t("Szene", "scene"))
+        s.setdefault("jobs", []).append(job.id)
+        s["error"] = None
+        p["updated_at"] = time.time()
+        _save(p)
+    return {"job": job.id}
 
 
 async def face_fix(pid: str, scene_id: str, reference_asset_id: str | None = None) -> dict[str, Any]:
@@ -3095,6 +3176,9 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
         face = scene_face(out, s)  # Foto der Person, Take schon nachgerechnet (seit 28.11.2026), nur abgeleitet
         if face:
             s["face"] = face
+        up = scene_upscale(out, s)  # Take unter 1080p: Hochskalieren empfehlen (seit 1.2.3), nur abgeleitet
+        if up:
+            s["upscale"] = up
     faces = {s["face"]["photo"] for s in out["scenes"] if (s.get("face") or {}).get("photo")}
     out["tps"] = TICKS_PER_SECOND
     out["edit_duration"] = edit_duration(p)

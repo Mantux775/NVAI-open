@@ -27,12 +27,14 @@ interface Props {
   onDeleted?: () => void
 }
 
-type Filter = ModelKind | 'all' | 'fav' | 'rec'
+type Filter = ModelKind | 'all' | 'fav' | 'rec' | 'uncensored'
 
 const FILTERS: { id: Filter; label: string }[] = [
   { id: 'all', label: t('Alle', 'All') },
   { id: 'rec', label: t('Für deine Karte', 'For your GPU') },
   { id: 'fav', label: t('★ Favoriten', '★ Favorites') },
+  // Einstufung laut content.py (Nutzer 30.11.2026: „einen filter unter den modellen für unzensiert“)
+  { id: 'uncensored', label: t('Unzensiert', 'Uncensored') },
   { id: 'image', label: t('Bild', 'Image') },
   { id: 'audio', label: t('Audio', 'Audio') },
   { id: 'speech', label: t('Sprache', 'Speech') },
@@ -273,6 +275,8 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
         ? pool.filter((m) => m.favorite)
         : filter === 'rec'
           ? pool.filter((m) => m.recommended)
+          : filter === 'uncensored'
+          ? pool.filter((m) => m.content === 'uncensored')
           : filter === 'all'
             ? pool
             : pool.filter((m) => m.kind === filter)
@@ -324,6 +328,8 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
                     ? favCount
                     : f.id === 'rec'
                       ? pool.filter((m) => m.recommended).length
+                      : f.id === 'uncensored'
+                      ? pool.filter((m) => m.content === 'uncensored').length
                       : pool.filter((m) => m.kind === f.id).length}
               </span>
             </button>

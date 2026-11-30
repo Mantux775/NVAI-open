@@ -119,7 +119,9 @@ ist, mit Restzeit; „Zeigen“ springt zum Ergebnis.
    den Schnitt legt. Weicht das Gesicht einer Person vom Foto ab oder fehlen bei kleinen Gesichtern die Pupillen, malt
    „☺ Gesicht nachrechnen“ unter den Takes das Gesicht aus dem Originalfoto neu, als neuer Take; das Foto findet das
    Studio meist selbst ([AUGENKORREKTUR.md](AUGENKORREKTUR.md); nur für Clips ohne Sprechen, der Mund bewegt sich
-   danach nicht).
+   danach nicht). Ein Take unter 1080p (Wan in 720p, LTX-Entwurf, MiniMax in 768p) bekommt den Vorschlag
+   „⤡ Hochskalieren“: RelayVSR verdoppelt ihn als neuer Take, der alte bleibt, und der große Knopf bietet es vor dem
+   Übernehmen an („So lassen“ überspringt es).
 5. **Übernehmen**, dann **schneiden:** Mit der Auswahl (V) Clips und ihre Ränder ziehen, mit dem Schneidewerkzeug (C)
    per Klick teilen; Strg+K schneidet am Abspielkopf. Ein Rechtsklick zeigt überall, was geht.
 6. **Exportieren:** Format wählen und „Exportieren“ klicken. Das Video steht danach auch im Verlauf.
@@ -355,7 +357,7 @@ Gemessen auf einer RTX 5060 Ti 16 GB:
 | Standbild mit Krea 2 / 20 s Musik mit Stable Audio 3 | 25 s / rund 7 s |
 | Export von 5 s in 1080p für YouTube | 4 s |
 
-Zehn Minuten nur aus erzeugten Clips sind 120 Clips à 5 s: in 1080p rund 8 Stunden, mit DFR rund ein Tag. Standbilder
+Zehn Minuten nur aus erzeugten Clips sind 120 Clips à 5 s: in 1080p rund 5½ Stunden, mit DFR rund 11 Stunden. Standbilder
 mit Musik und Sprecher sind viel günstiger.
 
 <a name="auf-dem-mac-nvai-open-für-mac-049"></a>

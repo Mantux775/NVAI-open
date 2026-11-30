@@ -32,22 +32,37 @@ Generate → Image → model **Jeveration**, write the prompt, "Create 8 images"
   "SUPPLIES" was right in 5 of 6 (once a second, misspelled word came along). At 0.70 a lid went missing, from 0.85 the
   angle changes.
 - **Response time and graphics memory:** a draft takes about 0.15 s, eight about 2.5 s with saving (the paper: 78 ms
-  per image on an H200). For this, NVAI-open folds Jeveration's LoRA adapters into the backbone's weights once when
-  loading (the project's pipeline computes them in float32 for every image) and puts the image head, the decoder and
-  the CLIP text tower onto the card in bfloat16 (they compute under autocast anyway). That brings a draft from 197 down
-  to 146 ms, and with Qwen's word table in system RAM Jeveration takes about 9 instead of 13.9 GB, which leaves room
-  for the desktop and the browser. If 1.8 GB are still free after loading, the word table goes onto the card too
-  (about 10 GB); from system RAM each draft takes about 20 ms longer. The pictures are no longer bit for bit those of
-  the project's pipeline, but equivalent (the same seeds give the same composition). Another model on the card waits
-  in system RAM meanwhile (back in about 2.5 s), and if the memory is still short, NVAI-open closes an idle ComfyUI.
-
-  ![Four drafts with the same seeds and prompts: top as in 1.2.0, bottom with the adapters folded in (1.2.1)](images/jeveration-lighter.jpg)
+  per image on an H200). Jeveration takes about 10 GB with Qwen's word table on the card and about 9 GB with the table
+  in system RAM, which leaves room for the desktop and the browser; how, see
+  [bfloat16 instead of float32](#lighter-and-faster-bfloat16-instead-of-float32). Another model on the card waits in
+  system RAM meanwhile (back in about 2.5 s), and if the memory is still short, NVAI-open closes an idle ComfyUI.
 - **Download:** 17.9 GB (Jeveration, Qwen3.5-4B, TA-TiTok and the CLIP text tower), all Apache-2.0 or MIT. "⇧ Finish"
   needs Qwen-Image-2512, ideally with the Wuli Turbo LoRA (under "Models").
 - **Only text to image:** no start image, reference images, mask or LoRAs, only 512 × 512.
 - **REST and MCP:** `generate_image` with `model_id="jeveration"` and `batch_size=8`. To finish: `generate_image` with
   `model_id="qwen-image-2512-nvfp4"`, `image_asset_id=<draft>`, `denoise=0.55`, the same prompt, 1024 × 1024, and the Wuli
   Turbo LoRA with `steps=4`, `cfg=1`.
+
+### Lighter and faster: bfloat16 instead of float32
+
+Jeveration computes under `autocast(bfloat16)`, but the project's pipeline keeps several parts in float32 on the card:
+they take twice the memory, and every image converts them again. NVAI-open stores them in bfloat16 from the start (1.2.0)
+and folds the LoRA adapters into the backbone (1.2.1):
+
+| Part | Project pipeline | NVAI-open | Measured on the RTX 5060 Ti |
+|---|---|---|---|
+| Image head (453 M parameters) and TA-TiTok decoder (302 M) | float32 weights, computed in bfloat16 anyway | linear layers in bfloat16 when loading (1.2.0) | 8 of 8 seeds pixel for pixel the same; at most 12.1 instead of 13.9 GB; moving out of the way for another model 2.1 instead of 4.8 s |
+| Qwen's word table (1.18 GB) | on the card | in system RAM, a copy on the card when 0.6 GB stay free (1.2.0) | pixel for pixel the same; from system RAM about 20 ms more per draft |
+| LoRA adapters of rank 256 on all 200 linear layers of the Qwen backbone (1.82 GB) | kept apart in float32 and computed for every image | added to the weights once when loading, W′ = W + B·A in bfloat16 (1.2.1) | 197 → 146 ms per draft, 12.05 → 9.84 GB |
+| Rest of the decoder (convolutions, attention, embeddings) and the CLIP text tower | float32 | bfloat16, the norm layers stay float32 (1.2.1) | decoding alone 50 to 56 dB PSNR against float32 |
+
+Together that is the "about 2 GB less graphics memory and 0.15 instead of 0.2 s per draft" of 1.2.1. Since then the
+drafts are no longer bit for bit those of the project's pipeline: the probabilities of the image tokens differ slightly
+(KL divergence 0.0024 to 0.0067), the most likely token is the same in 87 to 94 %, and the same seed gives the same
+composition. On the installed setup eight drafts took 2.5 s (140 to 148 ms each), the worker with the word table on the
+card 10.1 GB.
+
+![Four drafts with the same seeds and prompts: top as in 1.2.0, bottom with the adapters folded in (1.2.1)](images/jeveration-lighter.jpg)
 
 ## Text to image
 

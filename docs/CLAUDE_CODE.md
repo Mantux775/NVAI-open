@@ -121,6 +121,7 @@ both in step when a new finding comes in.
 | Many quick drafts, then one final image | `jeveration`, `batch_size=8` (512 × 512); then the picked draft as `image_asset_id` to `qwen-image-2512-nvfp4` with `denoise=0.55`, the same prompt, 1024², Wuli Turbo LoRA, `steps=4`, `cfg=1` | eight drafts in ~2.5 s; layout and light stayed, the angle in 4 of 6, "SUPPLIES" right in 5 of 6, ~22 s; at 0.70 a lid went missing, from 0.85 the angle changed |
 | Best result without settings | leave size, length and quality empty: `features.recommended` fills them (Qwen-Image-2512 1328², FLUX 3 1440², Krea 2 and MOSS-Image 1408², LTX-2.5 1920 × 1088 for 5 s with `quality="dfr"`, Stable Audio 3 60 s) | Qwen native: finer detail at double the time; LTX-2.5 DFR keeps faces and fabric sharp (5 s: about 330 instead of 160 s) |
 | Size | standing figure portrait (832 × 1216, Qwen 1056 × 1584), vehicle landscape (`features.sizes`) | in a square, figures lose their feet more often |
+| Video below 1080p | `upscale_video` (RelayVSR ×2), in the Studio `POST …/upscale` for the scene | 720p to 1440p in 25–40 s, about four times as sharp as plain enlarging, the face stays |
 | Small faces (a whole figure in 1080p) | frame people from the knees up or closer, or recompute the face with the original photo (`recompute_face`); check the eyes at full size | with the head about 100–120 px, FLUX 3 and LTX-2.5 drew uneven or crooked eyes, LTX-2.5 also in DFR |
 | Eyes of a walking person (face 140–220 px) | LTX-2.5 with DFR, render several seeds and keep the cleanest; MiniMax H3 at 768p kept them clean over 5 s (mind its license) | the eyes varied strongly from seed to seed; the dev model with CFG and a single full-resolution stage, also with 20 steps, did not help |
 | Distance in a still | extend the image to move a figure away, crop to move it closer | "fills about half of the frame height" was ignored: 12 of 12 whole figures came out the same size |
@@ -173,12 +174,12 @@ Measured on an RTX 5060 Ti 16 GB (PCIe 4.0 x8) with a Ryzen 7 5700X and 64 GB of
 | 8 drafts 512² / first after a start / finish one at 1024² with Wuli Turbo | Jeveration → Qwen-Image-2512 NVFP4 | ~2.5 s / 30–58 s / ~22 s (8 s with Qwen still loaded) |
 | Sound effect 6 s / music 60 s / 300 s | Stable Audio Open / Stable Audio 3 | ~12 s / 9–12 s / ~64 s |
 | Speech 5.8 s / voice taken over 3 s (first job of a session +20–65 s loading) | Qwen3-TTS 1.7B | ~2.3 s / ~2 s |
-| Video with sound 1280 × 704, 5 s; with a start image | LTX-2.5 NVFP4 | ~93 s; ~109 s |
-| Start and end image 5 s / loop 4 s with INT8 attention, 1280 × 704 | LTX-2.5 NVFP4 | ~154 s / ~78 s |
+| Video with sound 1280 × 704, 5 s; with a start image (INT8 attention) | LTX-2.5 NVFP4 | ~76 s; ~86 s |
+| Start and end image 5 s / loop 4 s, 1280 × 704 | LTX-2.5 NVFP4 | ~104 s / ~78 s |
 | Video 1920 × 1088, 5 s, standard / DFR (INT8 attention) | LTX-2.5 NVFP4 | ~160 s / ~330 s |
 | 1920 × 832 from a start image, DFR 6 s / 5 s / extend by 3 s | LTX-2.5 NVFP4 | ~305–326 s / ~242 s / ~146–150 s |
 | 1920 × 832, DFR 8 s (exceeds 16 GB, avoid) | LTX-2.5 NVFP4 | 20 to over 60 min |
-| Video to a given sound, 20 s, 1024 × 576 | LTX-2.5 NVFP4 | ~302 s |
+| Video to a given sound, 20 s, 1024 × 576 | LTX-2.5 NVFP4 | ~270 s |
 | Video 1280 × 720, 5 s, Lightning + INT8 attention: from text / from a start image | Wan 2.2 A14B fp8 | ~290 s / ~310 s |
 | Mesh from an image | TripoSG | ~60 s warm, ~180 s cold |
 | Restore a photo, 2 variants at 2 MP / with colorizing | FLUX 3 Klein NVFP4 | ~150 s / ~200 s |
@@ -645,6 +646,11 @@ and the result lands next to the source (a Studio take stays in its project fold
   17 s). Cut longer clips first, in the Studio by splitting the clip.
 - For a 4K export of a 1080p edit, use the upscaled clips in the edit: the export fits every clip from its own
   resolution, so a 4K clip stays sharp in `youtube-2160p`.
+- **Recommend it for every video below 1080p** (since 1.2.3; Wan at 720p, an LTX draft, MiniMax at 768p). Generate
+  shows "⤡ Upscale" first there. In the Studio a scene whose take is below 1080p carries `upscale` (`from`, `to` in
+  pixels); `POST /api/studio/projects/{pid}/upscale` with `{"scene_id": …}` makes the upscaled version the chosen
+  take (the old one stays, chains treat both as the same take), and `params.upscale_keep` set to the take id skips
+  the suggestion. The big button of the guided Studio offers it before Conform.
 
 ## Studio: whole videos from scenes
 
@@ -774,8 +780,8 @@ and restored photos made for a project outside its scenes go straight into its f
 clips is mixed, set to −14 LUFS and limited at −2.5 dBFS; the export runs in its own queue next to generating. Clips
 within 5 % of the project's aspect ratio fill the frame (LTX's 1920 × 1088 loses 8 rows), others are letterboxed.
 
-Be honest about the cost: 10 minutes made only of LTX-2.5 clips are 120 clips of 5 s, about 3 hours at 720p and 8
-hours at 1080p. Still images with music and voice are much cheaper.
+Be honest about the cost: 10 minutes made only of LTX-2.5 clips are 120 clips of 5 s, about 2½ hours at 720p, 5½
+hours at 1080p and 11 hours with DFR. Still images with music and voice are much cheaper.
 
 ### Recipe: an explainer video with a presenter
 

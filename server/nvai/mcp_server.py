@@ -104,7 +104,7 @@ server = MCPServer(
         "helmet). Not needed for flux3-klein-* and moss-image-sft-int8: they expand internally.\n\n"
         "VIDEO -- the recommended model is LTX-2.5 (ltx25-distilled-nvfp4 on RTX 50, "
         "ltx25-distilled-int8 on older cards): picture and sound in one pass, 5 s at 1280x704 "
-        "in ~93 s, at 1920x1088 in ~160 s on an RTX 5060 Ti. FACES (measured): LTX has no "
+        "in ~76 s, at 1920x1088 in ~160 s on an RTX 5060 Ti. FACES (measured): LTX has no "
         "identity lock and works on 32-px cells, so keep a person's face large (medium shot or "
         "closer; faces of 100-200 px and running extras melted), make the start image with "
         "flux3-klein-* from a frontal, sharp reference, hold framing and face with an end image "
@@ -188,8 +188,11 @@ server = MCPServer(
         "(Apache-2.0, list_models(kind='video_upscale'), 5.3 GB, ComfyUI 0.45+); sound and frame rate stay. "
         "Measured: 5 s 1920x1088 -> 4K in 104 s, 1024x576 -> 2048x1152 in 38 s, four times as sharp as plain "
         "enlarging, faces unchanged; native 1080p from LTX-2.5 is still a little finer. Input at most 1920x1088, "
-        "1080p clips at most 5 s per run (cut longer ones). Use it for 4K exports (upscale the clips, export "
-        "youtube-2160p) or old 720p clips.\n\n"
+        "1080p clips at most 5 s per run (cut longer ones). Recommend it for every video below 1080p (Wan at 720p, "
+        "an LTX draft, MiniMax at 768p): the Generate page and the Studio suggest it there. In the Studio a take "
+        "below 1080p carries `upscale` {from, to}; POST /api/studio/projects/{pid}/upscale with {scene_id} makes "
+        "the upscaled version the chosen take (the old one stays), \"Keep as is\" sets params.upscale_keep. Also "
+        "for 4K exports (upscale the clips, export youtube-2160p).\n\n"
         "NARRATOR VOICE: generate_speech(text, voice=...) speaks a text with Qwen3-TTS (Apache-2.0, 10 languages "
         "incl. German and English). Describe the voice in one sentence (gender, age, pitch, pace, mood) or take it "
         "over from a recording (voice_asset_id, with voice_text = what is said in it, word for word). A described "
@@ -923,7 +926,8 @@ async def upscale_video(
     1024x576 -> 2048x1152 in 38 s, 1920x1088 -> 3840x2176 (4K) in 104 s at up to 14.5 GB of video memory. About four
     times as sharp as plain enlarging, faces stayed the same; LTX-2.5 generated directly at 1080p was still a little
     finer. Still surfaces can twitch slightly every 15 frames (the model computes every 15th frame).
-    Good for: a 4K export of a 1080p edit (upscale the clips, then export youtube-2160p), or old clips in 720p.
+    Recommended for every video below 1080p (Wan at 720p, an LTX draft, MiniMax at 768p); also for a 4K export of a
+    1080p edit (upscale the clips, then export youtube-2160p).
     Limits per run: input at most 1920x1088; output pixels x frames at most 4K x 121 (1080p: 5 s, 1024x576: 17 s);
     longer videos must be cut first (in the Studio: split the clip).
 

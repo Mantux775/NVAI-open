@@ -183,8 +183,10 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('LTX-2.5: Bild und Ton in einem Durchgang', 'LTX-2.5: picture and sound in one pass'),
       text: t(
-        '5 s in 1280 × 704 dauern rund 93 s, in 1920 × 1088 rund 160 s (mit INT8-Attention, vorgewählt).',
-        '5 s at 1280 × 704 take about 93 s, at 1920 × 1088 about 160 s (with INT8 attention, preselected).',
+        '5 s in 1280 × 704 dauern rund 75 s, in 1920 × 1088 rund 160 s, in höchster Qualität (DFR, vorgewählt) rund '
+          + '330 s; INT8-Attention ist vorgewählt. Erst als Entwurf in 720p prüfen, dann den besten Take final rechnen.',
+        '5 s at 1280 × 704 take about 75 s, at 1920 × 1088 about 160 s, at the best quality (DFR, preselected) about '
+          + '330 s; INT8 attention is preselected. Check a draft at 720p first, then render the best take as final.',
       ),
     },
     {
@@ -452,14 +454,16 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
-      head: t('Fertiges Video verdoppeln', 'Doubling a finished video'),
+      head: t('Unter 1080p: hochskalieren (empfohlen)', 'Below 1080p: upscale (recommended)'),
       text: t(
-        'Im Verlauf „Hochskalieren ×2“ (RelayVSR, 5,3 GB): 5 s von 1080p auf 4K in 104 s, rund viermal so scharf wie '
-          + 'einfaches Vergrößern, das Gesicht bleibt. Direkt in 1080p erzeugt ist es noch etwas feiner; gut für '
-          + '4K-Exporte und kleinere Clips.',
-        'In the History “Upscale ×2” (RelayVSR, 5.3 GB): 5 s from 1080p to 4K in 104 s, about four times as sharp '
-          + 'as plain enlarging, the face stays. Generated directly at 1080p it is still a little finer; good for 4K '
-          + 'exports and smaller clips.',
+        'Videos kleiner als 1080p (Wan in 720p, LTX-Entwurf, MiniMax in 768p) danach „⤡ Hochskalieren“: RelayVSR '
+          + '(5,3 GB) verdoppelt 720p in rund 25 bis 40 s auf 1440p, 1080p in 104 s auf 4K; rund viermal so scharf wie '
+          + 'einfaches Vergrößern, das Gesicht bleibt. Generieren und Studio schlagen es vor. Direkt in 1080p erzeugt '
+          + 'ist es noch etwas feiner.',
+        'Videos smaller than 1080p (Wan at 720p, an LTX draft, MiniMax at 768p) then “⤡ Upscale”: RelayVSR (5.3 GB) '
+          + 'doubles 720p to 1440p in about 25 to 40 s, 1080p to 4K in 104 s; about four times as sharp as plain '
+          + 'enlarging, the face stays. Generate and the Studio suggest it. Generated directly at 1080p it is still a '
+          + 'little finer.',
       ),
     },
     {

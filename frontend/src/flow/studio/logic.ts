@@ -393,7 +393,28 @@ export interface ExportInfo {
 }
 
 export type NextKind = 'wizard' | 'model' | 'prompt' | 'start' | 'pick' | 'choose' | 'stale' | 'generate' | 'busy'
-  | 'error' | 'conform' | 'export' | 'exporting' | 'done' | 'idle'
+  | 'error' | 'upscale' | 'conform' | 'export' | 'exporting' | 'done' | 'idle'
+
+/** Modell zum Hochskalieren (RelayVSR ×2, seit 1.2.3 im Studio): geladen und hier lauffähig */
+export function upscaleModel(models: ModelInfo[]): ModelInfo | undefined {
+  const c = models.filter((m) => m.kind === 'video_upscale' && m.runnable && m.usable !== false)
+  return c.find((m) => m.recommended) ?? c[0]
+}
+
+/** Fehlt es: das zu ladende (empfohlene zuerst); undefined, wenn es hier keins gibt */
+export function upscaleNeed(models: ModelInfo[]): ModelInfo | undefined {
+  if (upscaleModel(models)) return undefined
+  const ok = (m: ModelInfo) => m.kind === 'video_upscale' && !m.installed && m.usable !== false
+  return models.find((m) => ok(m) && m.recommended) ?? models.find(ok)
+}
+
+/** Hochskalieren empfohlen (Nutzer 30.11.2026: „upscaling sollte immer empfohlen werden im studio und generieren, wenn
+ *  möglich und die Auflösung unter 1080p liegt“): Take unter 1080p (studio.scene_upscale), nicht „So lassen“
+ *  (params.upscale_keep), die Szene rechnet nicht, und es gibt hier ein Modell dafür */
+export function wantsUpscale(s: StudioScene, models: ModelInfo[]): boolean {
+  return !!s.upscale && !!s.take && s.params?.upscale_keep !== s.take && !s.jobs.length
+    && (!!upscaleModel(models) || !!upscaleNeed(models))
+}
 
 export interface Next {
   kind: NextKind
@@ -510,6 +531,16 @@ export function nextStep(c: FlowCtx, ex: ExportInfo): Next {
   if (err) {
     return { kind: 'error', step: 3, scenes: [err], field: 'state',
       label: t(`Fehler in ${sceneRef(p, err.id)}`, `Error in ${sceneRef(p, err.id)}`), note: t('ansehen', 'review') }
+  }
+  // Vor dem Schnitt: Takes unter 1080p hochskalieren (empfohlen, „So lassen“ an der Szene überspringt), damit der
+  // größere Take in den Schnitt kommt
+  const ups = all.filter((s) => ['done', 'in_edit'].includes(states.get(s.id)!.key) && wantsUpscale(s, c.models))
+  if (ups.length) {
+    const f = forScenes(p, ups)
+    return { kind: 'upscale', step: 3, scenes: ups, field: 'state',
+      label: upscaleModel(c.models) ? t(`${f.de} hochskalieren`, `Upscale ${f.en}`)
+        : t(`Hochskalieren für ${f.de} laden`, `Download upscaling for ${f.en}`),
+      note: t('empfohlen: unter 1080p, ×2 mit RelayVSR', 'recommended: below 1080p, ×2 with RelayVSR') }
   }
   const withTake = all.filter((s) => s.take && !spokenInVideo(c, s))
   const pending = withTake.filter((s) => !inEdit(p, s))

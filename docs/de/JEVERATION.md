@@ -32,23 +32,38 @@ zeichnet ihn in 1024 × 1024; mit der Wuli-Turbo-LoRA in 4 Schritten. Schrift ko
   Bildern, und „SUPPLIES“ stand in 5 von 6 richtig (einmal kam ein zweites, falsch geschriebenes Wort dazu). Bei 0,70
   fehlte ein Deckel, ab 0,85 kippt der Blickwinkel.
 - **Antwortzeit und Grafikspeicher:** Ein Entwurf braucht rund 0,15 s, acht samt Speichern rund 2,5 s (im Paper 78 ms
-  je Bild auf einer H200). Dafür rechnet NVAI-open die LoRA-Adapter von Jeveration beim Laden einmal in die Gewichte
-  des Rückgrats ein (die Projekt-Pipeline rechnet sie bei jedem Bild in float32 mit) und legt Bildkopf, Decoder und
-  CLIP-Textturm in bfloat16 auf die Karte (sie rechnen ohnehin unter autocast). Das bringt einen Entwurf von 197 auf
-  146 ms, und mit Qwens Worttabelle im Arbeitsspeicher belegt Jeveration rund 9 statt 13,9 GB, sodass Platz für Desktop
-  und Browser bleibt. Sind nach dem Laden noch 1,8 GB frei, kommt auch die Worttabelle auf die Karte (rund 10 GB); aus
-  dem Arbeitsspeicher braucht jeder Entwurf rund 20 ms länger. Die Bilder sind nicht mehr Pixel für Pixel die der
-  Projekt-Pipeline, aber gleichwertig (gleiche Seeds ergeben denselben Aufbau). Ein anderes Modell auf der Karte wartet
+  je Bild auf einer H200). Jeveration belegt mit Qwens Worttabelle auf der Karte rund 10 GB, mit der Tabelle im
+  Arbeitsspeicher rund 9 GB, sodass Platz für Desktop und Browser bleibt; wie, steht unter
+  [bfloat16 statt float32](#leichter-und-schneller-bfloat16-statt-float32). Ein anderes Modell auf der Karte wartet
   solange im Arbeitsspeicher (zurück in rund 2,5 s), und reicht der Speicher trotzdem nicht, beendet NVAI-open ein
   untätiges ComfyUI.
-
-  ![Vier Entwürfe mit gleichen Seeds und Prompts: oben wie in 1.2.0, unten mit eingerechneten Adaptern (1.2.1)](../images/jeveration-lighter.jpg)
 - **Download:** 17,9 GB (Jeveration, Qwen3.5-4B, TA-TiTok und der CLIP-Textturm), alles Apache-2.0 oder MIT.
   „⇧ Fertigstellen“ braucht Qwen-Image-2512, am besten mit der Wuli-Turbo-LoRA (unter „Modelle“).
 - **Nur Text zu Bild:** kein Startbild, keine Referenzbilder, keine Maske und keine LoRAs, nur 512 × 512.
 - **REST und MCP:** `generate_image` mit `model_id="jeveration"` und `batch_size=8`. Fertigstellen: `generate_image` mit
   `model_id="qwen-image-2512-nvfp4"`, `image_asset_id=<Entwurf>`, `denoise=0.55`, gleichem Prompt, 1024 × 1024 und der
   Wuli-Turbo-LoRA mit `steps=4`, `cfg=1`.
+
+### Leichter und schneller: bfloat16 statt float32
+
+Jeveration rechnet unter `autocast(bfloat16)`, die Projekt-Pipeline hält aber mehrere Teile in float32 auf der Karte:
+Sie brauchen doppelt so viel Speicher, und jedes Bild wandelt sie erneut um. NVAI-open legt sie gleich in bfloat16 ab
+(1.2.0) und rechnet die LoRA-Adapter ins Rückgrat ein (1.2.1):
+
+| Teil | Projekt-Pipeline | NVAI-open | Gemessen auf der RTX 5060 Ti |
+|---|---|---|---|
+| Bildkopf (453 Mio. Parameter) und TA-TiTok-Decoder (302 Mio.) | Gewichte in float32, gerechnet ohnehin in bfloat16 | Linear-Schichten beim Laden in bfloat16 (1.2.0) | 8 von 8 Seeds Pixel für Pixel gleich; höchstens 12,1 statt 13,9 GB; Platz machen für ein anderes Modell 2,1 statt 4,8 s |
+| Qwens Worttabelle (1,18 GB) | auf der Karte | im Arbeitsspeicher, eine Kopie auf der Karte, wenn 0,6 GB frei bleiben (1.2.0) | Pixel für Pixel gleich; aus dem Arbeitsspeicher rund 20 ms mehr je Entwurf |
+| LoRA-Adapter mit Rang 256 an allen 200 Linear-Schichten des Qwen-Rückgrats (1,82 GB) | getrennt in float32 gehalten und bei jedem Bild mitgerechnet | beim Laden einmal in die Gewichte eingerechnet, W′ = W + B·A in bfloat16 (1.2.1) | 197 → 146 ms je Entwurf, 12,05 → 9,84 GB |
+| Rest des Decoders (Faltungen, Attention, Einbettungen) und CLIP-Textturm | float32 | bfloat16, die Normierungsschichten bleiben float32 (1.2.1) | das Entschlüsseln allein 50 bis 56 dB PSNR gegenüber float32 |
+
+Zusammen sind das die „rund 2 GB weniger Grafikspeicher und 0,15 statt 0,2 s je Entwurf“ aus 1.2.1. Seitdem sind die
+Entwürfe nicht mehr Bit für Bit die der Projekt-Pipeline: Die Wahrscheinlichkeiten der Bild-Token weichen leicht ab
+(KL-Divergenz 0,0024 bis 0,0067), das wahrscheinlichste Token stimmt in 87 bis 94 % überein, und derselbe Seed ergibt
+denselben Bildaufbau. Am installierten Setup dauerten acht Entwürfe 2,5 s (je 140 bis 148 ms), der Worker belegte mit
+der Worttabelle auf der Karte 10,1 GB.
+
+![Vier Entwürfe mit gleichen Seeds und Prompts: oben wie in 1.2.0, unten mit eingerechneten Adaptern (1.2.1)](../images/jeveration-lighter.jpg)
 
 ## Text zu Bild
 

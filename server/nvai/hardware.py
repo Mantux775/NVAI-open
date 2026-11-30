@@ -45,6 +45,9 @@ MODEL_REF: dict[str, tuple[float, str]] = {
     "ltx25": (159, "video_5s_1080"),            # 1920 × 1088, 5 s, Standard mit INT8-Attention (30.11.; ohne 209 s), DFR 326 s
     "wan22-i2v-a14b": (308, "video_5s_720"),    # 1280 × 720, 5 s, Lightning + INT8-Attention (30.11.; ohne INT8 ~541 s)
     "wan22-t2v-a14b": (288, "video_5s_720"),    # dasselbe aus Text (ohne INT8 541 s)
+    # Rapid AIO Mega v12 (Phr00t, VACE, reines fp8): 720p, 5 s, euler_a, INT8 (30.11.; dpmpp_sde 849 s)
+    "wan22-rapid-mega-v12": (442, "video_5s_720"),
+    "wan22-rapid-mega-v12-nsfw": (442, "video_5s_720"),
     "kandinsky6-pro-distill-int8": (996, "video_5s_480"),
     "kandinsky6-lite-distill-int8": (294, "video_5s_480"),
     "stable_audio": (12, "sfx_6s"),

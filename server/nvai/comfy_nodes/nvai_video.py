@@ -169,6 +169,58 @@ class NVAIFullNoiseMask:
         return (out,)
 
 
-NODE_CLASS_MAPPINGS = {"NVAISaveMaster": NVAISaveMaster, "NVAIFullNoiseMask": NVAIFullNoiseMask}
+class NVAIVaceStartEnd:
+    """Steuervideo und Masken fuer VACE (WanVaceToVideo) aus Start- und/oder Endbild (seit 1.2.3, fuer Wan 2.2 Rapid AIO
+    Mega): `length` Bilder in Grau (0,5), das Startbild als erstes, das Endbild als letztes; die Maske ist 0, wo ein Bild
+    vorgegeben ist (behalten), sonst 1 (erzeugen). Wie „WanVideoVACEStartToEndFrame“ aus Kijais WanVideoWrapper, den der
+    Mega-Ablauf der Modellkarte nutzt, ohne das ganze Knotenpaket. Die Bilder werden auf width x height gebracht
+    (Seitenverhaeltnis halten, mittig beschneiden)."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "length": ("INT", {"default": 81, "min": 1, "max": 10000, "step": 4}),
+                "width": ("INT", {"default": 1280, "min": 16, "max": 8192, "step": 16}),
+                "height": ("INT", {"default": 720, "min": 16, "max": 8192, "step": 16}),
+                "empty_level": ("FLOAT", {"default": 0.5, "min": 0.0, "max": 1.0, "step": 0.01}),
+            },
+            "optional": {"start_image": ("IMAGE",), "end_image": ("IMAGE",)},
+        }
+
+    RETURN_TYPES = ("IMAGE", "MASK")
+    RETURN_NAMES = ("control_video", "control_masks")
+    FUNCTION = "build"
+    CATEGORY = "video/NVAI-open"
+    DESCRIPTION = "Start-/Endbild als VACE-Steuervideo mit Masken (grau dazwischen)."
+
+    @staticmethod
+    def _fit(image, width, height):
+        import comfy.utils
+        img = image[:1].movedim(-1, 1)  # B, C, H, W
+        h, w = img.shape[2], img.shape[3]
+        scale = max(width / w, height / h)
+        nw, nh = max(width, round(w * scale)), max(height, round(h * scale))
+        img = comfy.utils.common_upscale(img, nw, nh, "lanczos", "disabled")
+        top, left = (nh - height) // 2, (nw - width) // 2
+        return img[:, :3, top:top + height, left:left + width].movedim(1, -1)
+
+    def build(self, length, width, height, empty_level, start_image=None, end_image=None):
+        if start_image is None and end_image is None:
+            raise ValueError("NVAIVaceStartEnd needs a start image, an end image or both.")
+        video = torch.ones((length, height, width, 3), dtype=torch.float32) * float(empty_level)
+        masks = torch.ones((length, height, width), dtype=torch.float32)
+        if start_image is not None:
+            video[0] = self._fit(start_image, width, height)[0].float().cpu()
+            masks[0] = 0.0
+        if end_image is not None:
+            video[length - 1] = self._fit(end_image, width, height)[0].float().cpu()
+            masks[length - 1] = 0.0
+        return (video, masks)
+
+
+NODE_CLASS_MAPPINGS = {"NVAISaveMaster": NVAISaveMaster, "NVAIFullNoiseMask": NVAIFullNoiseMask,
+                       "NVAIVaceStartEnd": NVAIVaceStartEnd}
 NODE_DISPLAY_NAME_MAPPINGS = {"NVAISaveMaster": "NVAI-open Save Lossless Master",
-                              "NVAIFullNoiseMask": "NVAI-open Full Noise Mask"}
+                              "NVAIFullNoiseMask": "NVAI-open Full Noise Mask",
+                              "NVAIVaceStartEnd": "NVAI-open VACE Start/End Frames"}

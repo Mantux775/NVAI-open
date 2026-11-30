@@ -50,9 +50,10 @@ _TASK: dict[str, dict[str, float]] = {
 
 # LTX-2.5 je Weg gegenüber Standard mit Text oder Startbild (notizen/laufzeiten.md): DFR 326 statt 159 s (30.11., mit
 # INT8-Attention; vorher 786 statt 251 s); Start- und
-# Endbild 154 statt 93–109 s, Schleife 125 s für 4 s; 48 fps kostete im Test kaum mehr (DFR 3 s in 194 s).
+# Endbild 104 statt 76–86 s, Schleife 78 s für 4 s (30.11. abends, INT8); 48 fps kostete im Test kaum mehr (DFR 3 s
+# in 194 s).
 _DFR = 326.0 / 159.0
-_ENDS = 1.5
+_ENDS = 1.3
 _TEMPORAL = 1.1
 _LAYOUT = 1.4            # eine Stufe in voller Auflösung, nicht gemessen
 _EXTEND = 1.15           # die letzte Sekunde läuft als Vorlage mit, nicht gemessen

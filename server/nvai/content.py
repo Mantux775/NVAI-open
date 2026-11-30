@@ -92,6 +92,16 @@ CONTENT: dict[str, tuple[str, str, str, str]] = {
     "wan22-ti2v-5b": ("partial", *_WAN),
     "wan22-i2v-a14b": ("partial", *_WAN),
     "wan22-t2v-a14b": ("partial", *_WAN),
+    "wan22-i2v-a14b-fp16": ("partial", *_WAN),
+    "wan22-t2v-a14b-fp16": ("partial", *_WAN),
+    # Phr00t Rapid AIO Mega (30.11.2026): die normale Mischung ohne NSFW-LoRAs wie Wan, die NSFW-Fassung laut Karte
+    "wan22-rapid-mega-v12": ("partial", *_WAN),
+    "wan22-rapid-mega-v12-nsfw": ("uncensored",
+                                  "Laut Modellkarte mit mehreren NSFW-LoRAs für Wan 2.1 und 2.2 gemischt, gedacht für "
+                                  "explizite Inhalte.",
+                                  "According to the model card merged with several NSFW LoRAs for Wan 2.1 and 2.2, "
+                                  "meant for explicit content.",
+                                  "https://huggingface.co/Phr00t/WAN2.2-14B-Rapid-AllInOne"),
     "mochi-1-preview-fp8": ("censored",
                             "Laut Modellkarte wurden Schritte unternommen, um NSFW-Inhalte zu begrenzen.",
                             "According to the model card, steps have been taken to limit NSFW content.",

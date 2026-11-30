@@ -1685,16 +1685,20 @@ def _check_video_options(p: dict[str, Any], entry: dict[str, Any]) -> None:
     """Die Zusatzwege von LTX-2.5 (features des Modells) nur dort, wo es sie gibt -- und mit einer
     Meldung, die sagt, was fehlt, statt eines ComfyUI-Fehlers mitten im Lauf."""
     feats = registry.features_for(entry)
-    asked = [k for k, v in (("end_image", p.get("end_image_asset_id") or p.get("loop")),
+    asked = [k for k, v in (("end_image", p.get("end_image_asset_id")),
+                            ("loop", p.get("loop")),
                             ("dfr", p.get("quality") == "dfr"),
                             ("temporal_upscale", p.get("temporal_upscale")),
                             ("auto_duration", p.get("auto_duration")),
                             ("audio_input", p.get("audio_asset_id")),
                             ("motion_speed", float(p.get("motion_speed") or 1.0) < 1.0)) if v]
-    if asked and entry.get("family") != "ltx25":
+    # LTX-2.5 kennt alle Wege (fehlende optionale Dateien meldet der Teil darunter); andere Modelle nur, was ihre
+    # features nennen (seit 1.2.3: Wan 2.2 Rapid AIO Mega mit Endbild über VACE; vorher lehnte das jedes Nicht-LTX ab)
+    unsupported = [k for k in asked if not feats.get(k)] if entry.get("family") != "ltx25" else []
+    if unsupported:
         raise RuntimeError(t(
-            f"{_name(entry)} kann das nicht ({', '.join(asked)}) — das geht mit LTX-2.5.",
-            f"{_name(entry)} cannot do that ({', '.join(asked)}) — LTX-2.5 can."))
+            f"{_name(entry)} kann das nicht ({', '.join(unsupported)}) — das geht mit LTX-2.5.",
+            f"{_name(entry)} cannot do that ({', '.join(unsupported)}) — LTX-2.5 can."))
     # Eigene Tonbeschreibung (seit 0.5.25) nur, wo das Modell sie getrennt nimmt (Kandinsky 6)
     if (p.get("audio_prompt") or "").strip() and not feats.get("audio_prompt"):
         raise RuntimeError(t(
@@ -2109,6 +2113,11 @@ async def _video_upscale(job: Job, ctx: JobContext) -> list[str]:
         "duration_s": info.get("seconds"), "audio": info.get("audio"),
         **_badge_meta(p),  # MiniMax hochgerechnet bleibt MiniMax: rote Marke erben
     }
+    # Anschluss-Angaben des Quellvideos mitnehmen (seit 1.2.3): Hochskaliert ein Studio-Take, der den Anfang seiner
+    # Vorlage übernommen hat, legt das Übernehmen ihn sonst ohne die Überlappung an (studio._carry_ticks, _chain_source)
+    src_meta = source.meta or {}
+    meta.update({k: src_meta[k] for k in ("carry_frames", "chain_asset_id", "image_asset_id", "end_image_asset_id")
+                 if src_meta.get(k)})
     if masters:
         meta["master"] = masters[0].name
     asset = db.create_asset(kind="video", filename=paths[0].name, job_id=job.id, prompt=source.prompt or "",

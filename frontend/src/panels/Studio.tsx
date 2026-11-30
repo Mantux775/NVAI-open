@@ -32,7 +32,7 @@ import type { Downloads } from '../downloads'
 import '../flow/studio.css'
 import { FlowBar, FoldChevron } from '../flow/studio/FlowBar'
 import { trackJob } from '../flow/jobs'
-import { presetShort, reorderStarts, sceneOrder, type ExportInfo, type FocusField, type Next, type SceneFlow, type StartRun } from '../flow/studio/logic'
+import { presetShort, reorderStarts, sceneOrder, upscaleModel, type ExportInfo, type FocusField, type Next, type SceneFlow, type StartRun } from '../flow/studio/logic'
 import { t } from '../i18n'
 import { Bin, mediaKind } from '../studio/Bin'
 import { ConformDialog, type ConformPlan } from '../studio/ConformDialog'
@@ -677,6 +677,23 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       case 'start': void startImages(next.scenes.map((s) => s.id)); return
       case 'generate': void generate(next.scenes.map((s) => s.id)); return
       case 'conform': void conform(); return
+      case 'upscale': {
+        // Hochskalieren empfohlen (seit 1.2.3): mit geladenem Modell gleich für alle genannten Szenen, sonst die erste
+        // Szene zeigen, dort steht das Laden
+        if (!project || !upscaleModel(models)) { show('state'); return }
+        const pid = project.id
+        void (async () => {
+          for (const sc of next.scenes) {
+            try {
+              await api.studioUpscale(pid, sc.id)
+            } catch (e) {
+              setNotice(String((e as Error).message ?? e))
+              return
+            }
+          }
+        })()
+        return
+      }
       case 'export': void startExport(); return
       case 'done': {
         // wie „Fertig – ansehen“: MKV und MOV spielt kein Browser, die werden heruntergeladen

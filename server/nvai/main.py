@@ -1566,6 +1566,13 @@ async def studio_face_fix(pid: str, body: dict[str, Any]) -> dict[str, Any]:
     return await studio.face_fix(pid, str(body.get("scene_id", "")), body.get("reference_asset_id") or None)
 
 
+@app.post("/api/studio/projects/{pid}/upscale")
+async def studio_upscale(pid: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Take einer Szene hochskalieren (seit 1.2.3, RelayVSR ×2): scene_id. Nur für Videos unter 1080p (die Szene meldet
+    dann `upscale` mit from/to); das Ergebnis wird ein neuer, gewählter Take, der alte bleibt."""
+    return await studio.upscale(pid, str(body.get("scene_id", "")))
+
+
 @app.post("/api/studio/projects/{pid}/still", response_model=Asset)
 async def studio_still(pid: str, body: dict[str, Any]) -> Asset:
     """Standbild eines Videoclips an einer Stelle der Zeitleiste ins Material (seit 27.11.2026): clip_id, at (Ticks).

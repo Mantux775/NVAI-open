@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "x-api-version": 1
  },
  "paths": {
@@ -6463,6 +6463,60 @@
          "type": "object",
          "additionalProperties": true,
          "title": "Response Studio Face Fix Api Studio Projects  Pid  Face Fix Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/projects/{pid}/upscale": {
+   "post": {
+    "summary": "Studio Upscale",
+    "description": "Take einer Szene hochskalieren (seit 1.2.3, RelayVSR ×2): scene_id. Nur für Videos unter 1080p (die Szene meldet\ndann `upscale` mit from/to); das Ergebnis wird ein neuer, gewählter Take, der alte bleibt.",
+    "operationId": "studio_upscale_api_studio_projects__pid__upscale_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Upscale Api Studio Projects  Pid  Upscale Post"
         }
        }
       }

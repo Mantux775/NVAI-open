@@ -304,17 +304,17 @@ machen; längere Szenen entstehen aus mehreren Clips.
 
 | Weg | Parameter | Gemessen |
 |---|---|---|
-| Text zu Video | – | 5 s in 1280 × 704 in 93 s; 1920 × 1088 in rund 160 s mit INT8-Attention |
-| Startbild | `image_asset_id` | 5 s in 1280 × 704 in 109 s |
-| Start- und Endbild | `end_image_asset_id` | 5 s in 154 s; erstes und letztes Bild treffen die zwei Bilder |
+| Text zu Video | – | 5 s in 1280 × 704 in 76 s, 1920 × 1088 in rund 160 s |
+| Startbild | `image_asset_id` | 5 s in 1280 × 704 in 86 s |
+| Start- und Endbild | `end_image_asset_id` | 5 s in 1280 × 704 in 104 s; erstes und letztes Bild treffen die zwei Bilder |
 | Schleife | `loop=True` | 4 s in 78 s mit INT8-Attention; nur mit ruhiger Kamera, sonst zerfallen die letzten Bilder |
-| Vorgegebener Ton | `audio_asset_id` | 20 s Blasmusik → ein Clip von 19,7 s in 1024 × 576 in 302 s, der Ton unverändert |
-| Mehrere Einstellungen | `expand_prompt(target="video_multishot")` | 8 s in 170 s, zwei Einstellungen mit sauberem Schnitt, dieselbe Person |
-| Verlängern | `extend_asset_id` | 5 s + 4 s in 1920 × 1088 in 255 s, keine sichtbare Naht |
+| Vorgegebener Ton | `audio_asset_id` | 20 s Blasmusik → ein Clip von 20 s in 1024 × 576 in 270 s, der Ton unverändert |
+| Mehrere Einstellungen | `expand_prompt(target="video_multishot")` | 8 s in 1280 × 704 in 113 s, zwei Einstellungen mit sauberem Schnitt, dieselbe Person |
+| Verlängern | `extend_asset_id` | 5 s + 4 s in 1920 × 1088 in 212 s, keine sichtbare Naht |
 | Anschluss | `chain_asset_id` | der neue Clip übernimmt die letzte Sekunde des angegebenen und setzt dessen Bewegung fort |
 | Länge automatisch | `auto_duration=True` | eine Tür, die langsam aufgeht: 3 s |
 | Layout to Render (seit 0.5.36) | `guide_asset_id` | eine graue Blocking-Animation, 57 Bilder in 1280 × 704, in 101 s |
-| Schnellere Attention (vorgewählt) | `int8_attention` | NVIDIA ab RTX 20: 1080p 5 s in 168 statt 209 s, DFR mit Startbild 300 statt 404 s, Schleife 78 statt 94 s; dieselben Gesichter, gleich scharf |
+| Schnellere Attention (vorgewählt) | `int8_attention` | NVIDIA ab RTX 20: 1080p 5 s in 168 statt 209 s, DFR mit Startbild 300 statt 404 s, 720p 5 s in 76 statt 93 s, Schleife 78 statt 94 s; dieselben Gesichter, gleich scharf |
 
 - **Höchste Qualität (DFR)** (`quality="dfr"`): Vorgabe, sobald das Detail-LoRA von Lightricks installiert ist.
   Gesichter und Stoffe bleiben über den ganzen Clip scharf (Kantenschärfe nach 2 s 625 statt 211), dafür rund doppelt so
@@ -443,6 +443,9 @@ curl -X POST http://127.0.0.1:8100/api/generate/video -H "Content-Type: applicat
 |---|---|---|---|
 | Wan 2.2 TI2V 5B, Wan 2.1 T2V 1.3B | Text zu Video; 832 × 480 ist der günstige Standard, Bewegung ausdrücklich beschreiben | | Apache-2.0 |
 | Wan 2.2 T2V und I2V A14B (`wan22-t2v-a14b`, `wan22-i2v-a14b`) | Körper in schneller Bewegung (Tanz, Sport, Akrobatik) aus Text oder einem Startbild; 16 fps, ohne Ton | 5 s in 1280 × 720 in rund 290 s (mit Startbild 308 s) mit den Lightning-LoRAs und INT8-Attention, beides vorgewählt; beim Turnen (ein Rad im Prompt) blieb der Körper in jedem Bild anatomisch richtig, wo LTX-2.5 ihn verschmierte; danach Hochskalieren ×2 auf 2560 × 1440 in 25 s. Die Zahl der Personen nennen („exactly one dancer“), sonst kamen zwei | Apache-2.0 |
+| Wan 2.2 Rapid AIO Mega v12 von Phr00t (`wan22-rapid-mega-v12`, seit 1.2.3) | eine Datei mit Modell, Text-Encoder und VAE für Text zu Video, ein Startbild oder Start- und Endbild (VACE), 4 Schritte mit cfg 1; 16 fps, ohne Ton; vom Autor nicht mehr gepflegt | 5 s in 1280 × 720 aus Text in rund 440 s, mit Startbild in 479 s, mit Start- und Endbild in 479 s, INT8-Attention vorgewählt; ein ganzes Rad kam anatomisch richtig. Reines fp8 mit VACE (16,5 GB), deshalb langsamer als A14B; das dpmpp_sde aus seiner Karte für v12 brauchte 849 s, Vorgabe ist deshalb euler_ancestral | Apache-2.0 laut Angabe am Repo; die eingemischten Teile nennen keine eigene Lizenz |
+| Wan 2.2 Rapid AIO Mega v12.2 NSFW (`wan22-rapid-mega-v12-nsfw`, seit 1.2.3) | dieselbe Mischung mit NSFW-LoRAs in geringer Stärke, laut Modellkarte unzensiert | nur mit nicht expliziten Szenen getestet; so schnell wie Mega v12 | wie Mega v12 |
+| Wan 2.2 T2V und I2V A14B in fp16 (`wan22-t2v-a14b-fp16`, `wan22-i2v-a14b-fp16`, seit 1.2.3) | die A14B-Modelle in voller Genauigkeit für Karten ab 24 GB (jeder Experte 28,6 GB; auf 24 GB lagert ComfyUI teilweise aus, ohne Auslagern ab 32 GB) | nicht getestet (hier gibt es keine Karte mit 24 GB): bitte testen; bei Problemen über „Problem melden“ einen Bericht schicken, ich behebe es gern | Apache-2.0 |
 | LTX-2.3 (`ltx23-nvfp4`) | die Basis, für die die meisten Community-LoRAs für LTX gemacht sind | 4 s in 1280 × 704 in 101 s | LTX-2 Community |
 | Mochi 1 preview | Text zu Video mit weicher Bewegung | 49 Bilder in 848 × 480 in 351 s | Apache-2.0 |
 | Kandinsky 5.0 Video Lite | kleines Videomodell, 5 s | 768 × 512 in rund 300 s (destilliert) | MIT, VAE unter Tencents Lizenz |
@@ -451,6 +454,8 @@ curl -X POST http://127.0.0.1:8100/api/generate/video -H "Content-Type: applicat
 | Kandinsky 6 Pro / Lite, destilliert (seit 0.5.25) | Bild und Ton in einem Durchgang, 5 s in 864 × 480, aus Text oder Startbild; Pro, wenn LTX-2.5 die Handlung nicht trifft | Pro rund 17 min, Lite rund 5 min für 5 s | MIT; Ton nicht kommerziell, Video-VAE in der EU nicht lizenziert |
 
 ![Derselbe Prompt (eine Turnerin schlägt ein Rad) und Seed: oben LTX-2.5 in 1080p, der Körper verschmiert und verbiegt sich; unten Wan 2.2 A14B in 720p mit Lightning und INT8-Attention, in jedem Bild scharf und anatomisch richtig](../images/wan-body-motion.jpg)
+
+![Wan 2.2 Rapid AIO Mega v12 aus Text in 720p: ein ganzes Rad, von den Händen auf der Matte über den Spagat bis zur Landung](../images/mega-cartwheel.jpg)
 
 **Kandinsky 6** (nur NVIDIA) läuft über die ComfyUI-Knoten Kandinsky T8, die das Setup mitbringt. Im Prompt das Bild
 beschreiben, Gesprochenes als `<S>…<E>`, und was zu hören ist, im eigenen Feld „Ton“ (`audio_prompt`), laute Quellen
@@ -476,9 +481,12 @@ erkennbar).
 Ein Wan-2.2-Modell rechnet in einem Schritt jedes 15. Bild, ein kleiner Decoder füllt die Bilder dazwischen; Ton und
 Bildrate bleiben. Direkt in 1080p erzeugt war LTX-2.5 noch etwas feiner, und ruhige Flächen zucken leicht alle 15
 Bilder. Eingang höchstens 1920 × 1088, je Durchgang höchstens 4K × 121 Bilder (1080p: 5 s). In der Weboberfläche:
-**Hochskalieren ×2** unter einem Video im Verlauf; das Ergebnis liegt neben dem Original. Braucht ComfyUI 0.45 oder
+**Hochskalieren ×2** unter einem Video im Verlauf; das Ergebnis liegt neben dem Original. Seit 1.2.3 empfehlen
+Generieren und Studio es für jedes Video unter 1080p; im Studio wird es ein neuer Take der Szene. Braucht ComfyUI 0.45 oder
 neuer (das Setup bringt v0.46.0 mit). Die ×2-Fassung stammt von LightX2V, deren Modellseite selbst keine Lizenz nennt;
 das RelayVSR-Projekt und Comfy-Orgs Paket stehen unter Apache-2.0.
+
+![Derselbe Ausschnitt eines 720p-Clips: links einfach vergrößert, rechts mit RelayVSR auf 1440p verdoppelt, mit schärferen Brauen, Strasssteinen und Kanten](../images/upscale-720p.jpg)
 
 ```bash
 curl -X POST http://127.0.0.1:8100/api/video/upscale -H "Content-Type: application/json" -d '{"asset_id": "ast_…"}'
@@ -583,12 +591,13 @@ hellen Kanten kann Farbe überlaufen. Was FLUX 3 rechnet, fällt unter die FLUX 
 ## Zensiert oder unzensiert
 
 Jedes Bild- und Videomodell in der Liste trägt ein Etikett, mit Beleg und Quelle im Tooltip (auch in `GET /api/models`
-als `content`, `content_note`, `content_source`). NVAI-open selbst filtert nichts.
+als `content`, `content_note`, `content_source`). NVAI-open selbst filtert nichts. Unter **Modelle** zeigt der Filter
+**Unzensiert** alle Modelle mit dieser Einstufung (seit 1.2.3).
 
 | Etikett | Modelle |
 |---|---|
-| unzensiert | Chroma1-HD, Pony Diffusion V6 XL, NoobAI-XL, Illustrious XL |
-| teilweise zensiert | SDXL, Z-Image, Wan 2.1 / 2.2 |
+| unzensiert | Chroma1-HD, Pony Diffusion V6 XL, NoobAI-XL, Illustrious XL, Wan 2.2 Rapid AIO Mega v12.2 NSFW |
+| teilweise zensiert | SDXL, Z-Image, Wan 2.1 / 2.2 (auch Rapid AIO Mega v12 und die fp16-Fassungen) |
 | zensiert | Qwen-Image-2512, FLUX 3 Image Klein, Krea 2, FLUX.1 schnell |
 | Filterung unbekannt | Juggernaut XL, Qwen-Image 2.1, LongCat-Image, LTX-Video |
 

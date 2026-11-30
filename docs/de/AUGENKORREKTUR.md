@@ -30,8 +30,8 @@ Gemessen an einem Mann, der auf die Kamera zugeht, Gesicht rund 105 px in 1344 �
    Finalformat noch einmal rechnen. In NVAI-open: unter einem fertigen Video „⇧ Final rechnen“ (Generieren) oder
    „⇧ Final“ an der Szene (Studio). MiniMax H3: Entwurf 1344 × 768, Final 1920 × 1088 (auf einer Karte mit 16 GB für 3 s
    gemessen, rund 18 Minuten, 15,3 GB Grafikspeicher; Karten mit mehr Speicher tragen längere Clips, nicht gemessen).
-   LTX-2.5: Entwurf 1280 × 704 im Standardweg (5 s in rund 93 s), Final 1920 × 1088 in höchster Qualität (DFR, 5 s in
-   rund 6 Minuten). Der finale Take ähnelt dem Entwurf, ist aber nicht bildgleich: Das Rauschen ändert sich mit der
+   LTX-2.5: Entwurf 1280 × 704 im Standardweg (5 s in rund 75 s), Final 1920 × 1088 in höchster Qualität (DFR, 5 s in
+   rund 5½ Minuten). Der finale Take ähnelt dem Entwurf, ist aber nicht bildgleich: Das Rauschen ändert sich mit der
    Größe.
 3. **Gesicht nachrechnen.** Unter einem fertigen Bild oder Video „☺ Gesicht nachrechnen“ (Generieren) oder unter den
    Takes einer Szene (Studio, Feld „Originalfoto der Person“). Ein Bild des Clips wird mit FLUX 3 und dem Originalfoto

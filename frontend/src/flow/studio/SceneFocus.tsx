@@ -4,15 +4,15 @@
 // Layout, Prompt …) bleiben in studio/Inspector.tsx, Seltenes dort unter „Feineinstellung“.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { LoraRef, ModelInfo, StudioProject, StudioScene } from '../../api'
+import { api, type LoraRef, type ModelInfo, type StudioProject, type StudioScene } from '../../api'
 import { t } from '../../i18n'
 import { currentPhase, isActive, remainingSeconds, useJob, useNow } from '../jobs'
 import { ModelNeed } from '../ModelNeed'
 import { fmtLeft } from '../time'
 import { takeSeed } from './estimates'
 import {
-  chainApart, loadedAlternative, missingModel, noDfrWay, sceneBefore, sceneFacts, sceneModel, sceneNum, sceneRef, startImageNeed, usesDfr,
-  WAY_ORDER, waysFor, wayOf, type SceneFlow, type SceneState, type Way,
+  chainApart, loadedAlternative, missingModel, noDfrWay, sceneBefore, sceneFacts, sceneModel, sceneNum, sceneRef, startImageNeed, upscaleModel,
+  upscaleNeed, usesDfr, WAY_ORDER, wantsUpscale, waysFor, wayOf, type SceneFlow, type SceneState, type Way,
 } from './logic'
 
 const WAY_LABEL: Record<Way, string> = {
@@ -263,9 +263,11 @@ export function StateNote({ p, s, state, model, models, eta, startEta, expected,
       // nicht nachgerechnet ist. Nicht bei Sprache im Video: Das Gesicht kommt aus einem Bild, der Mund stünde still.
       const speaks = s.kind === 'video' && (!!s.params?.audio_from || /["„“”«»]/.test(s.prompt ?? ''))
       const person = !!s.face?.photo && !s.face.done && !speaks
-      if (!draft && !person) return null
+      const up = wantsUpscale(s, models)
+      if (!draft && !person && !up) return null
       return (
         <div className="flow-note small">
+          {up && <UpscaleNote p={p} s={s} models={models} flow={flow} update={update} />}
           {draft && df && <p>{t(`Entwurf. Passt der Take, unten „⇧ Final“ rechnen: ${df.final.w} × ${df.final.h}, gleicher Seed. Kleine Gesichter brauchen das Finalformat (im Entwurf fehlen ihnen die Pupillen).`,
             `Draft. If the take fits, render "⇧ Final" below: ${df.final.w} × ${df.final.h}, same seed. Small faces need the final size (in the draft their pupils are missing).`)}</p>}
           {person && <p>{t('Weicht das Gesicht vom Foto ab oder fehlen Pupillen: unten „☺ Gesicht nachrechnen“ (neuer Take, das Gesicht aus dem Originalfoto). Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.',
@@ -273,6 +275,9 @@ export function StateNote({ p, s, state, model, models, eta, startEta, expected,
         </div>
       )
     }
+    case 'in_edit':
+      return wantsUpscale(s, models)
+        ? <div className="flow-note small"><UpscaleNote p={p} s={s} models={models} flow={flow} update={update} /></div> : null
     case 'end_missing':
       return <p className="flow-note warn small">{t('Endbild fehlt: unten ein Bild wählen.', 'The end image is missing: choose an image below.')}</p>
     case 'layout_missing':
@@ -280,6 +285,57 @@ export function StateNote({ p, s, state, model, models, eta, startEta, expected,
     default:
       return null
   }
+}
+
+/** Hochskalieren empfohlen (Nutzer 30.11.2026: „upscaling sollte immer empfohlen werden im studio und generieren, wenn
+ *  möglich und die Auflösung unter 1080p liegt“): RelayVSR verdoppelt den gewählten Take, das Ergebnis wird ein neuer,
+ *  gewählter Take (studio.upscale); „So lassen“ merkt sich den Take in params.upscale_keep. Ohne Modell: laden. */
+function UpscaleNote({ p, s, models, flow, update }: {
+  p: StudioProject; s: StudioScene; models: ModelInfo[]; flow?: SceneFlow; update: (fields: Record<string, unknown>) => void
+}) {
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (!s.upscale) return null
+  const [w, h] = s.upscale.from
+  const [w2, h2] = s.upscale.to
+  const m = upscaleModel(models)
+  const need = m ? undefined : upscaleNeed(models)
+  const run = async () => {
+    setError(null)
+    setSending(true)
+    try {
+      // Der Server hängt den Auftrag an die Szene und meldet studio.changed: das Projekt lädt von selbst neu
+      await api.studioUpscale(p.id, s.id)
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    } finally {
+      setSending(false)
+    }
+  }
+  const keep = (
+    <button type="button" className="btn small" onClick={() => update({ params: { upscale_keep: s.take } })}
+      title={t('Diesen Take so lassen; ein neuer Take unter 1080p bekommt den Vorschlag wieder.', 'Keep this take as it is; a new take below 1080p gets the suggestion again.')}>
+      {t('So lassen', 'Keep as is')}
+    </button>
+  )
+  return (
+    <>
+      <p>{t(`Kleiner als 1080p (${w} × ${h}): Hochskalieren empfohlen. RelayVSR verdoppelt auf ${w2} × ${h2} und zeichnet feine Details nach; neuer Take, der alte bleibt.`,
+        `Smaller than 1080p (${w} × ${h}): upscaling recommended. RelayVSR doubles it to ${w2} × ${h2} and redraws fine detail; a new take, the old one stays.`)}</p>
+      {m ? (
+        <div className="flow-row sf-note-actions">
+          <button type="button" className="btn small primary" disabled={sending} onClick={run}>⤡ {t('Hochskalieren', 'Upscale')}</button>
+          {keep}
+        </div>
+      ) : (
+        <>
+          {need && flow?.downloads && <ModelNeed model={need} why={t('zum Hochskalieren', 'to upscale')} downloads={flow.downloads} compact />}
+          <div className="flow-row sf-note-actions">{keep}</div>
+        </>
+      )}
+      {error && <p className="warn-text small">{error}</p>}
+    </>
+  )
 }
 
 // ----------------------------------------------------------------------------------------------- Modell
