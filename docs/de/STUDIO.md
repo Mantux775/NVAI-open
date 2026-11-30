@@ -290,7 +290,7 @@ auf einem anderen Rechner, NVAI-open für Mac eingeschlossen.
 ## Qualität
 
 - **Höchste Qualität (DFR):** Ist das Detail-IC-LoRA installiert, behalten LTX-2.5-Szenen ihre Details über den ganzen
-  Clip, dafür in rund dreifacher Zeit (5 s in 1080p: 786 statt 241 s). Die Projekteinstellung „Videoszenen“ stellt auf
+  Clip, dafür in rund doppelter Zeit (5 s in 1080p: rund 330 statt 160 s). Die Projekteinstellung „Videoszenen“ stellt auf
   „Standard, schneller“.
 - **Verlustfreie Kopie:** Jedes KI-Video wird zusätzlich ohne Kompression gespeichert, und das Studio schneidet und
   exportiert daraus. Ein YouTube-Export daraus kam auf 42,3 statt 37,7 dB PSNR. Das kostet rund 32 MB je Sekunde bei
@@ -351,7 +351,7 @@ Gemessen auf einer RTX 5060 Ti 16 GB:
 
 | | |
 |---|---|
-| LTX-2.5-Clip, 5 s in 1920 × 1088, Standard / höchste Qualität (DFR) | 241 s / 786 s |
+| LTX-2.5-Clip, 5 s in 1920 × 1088, Standard / höchste Qualität (DFR), mit INT8-Attention | 160 s / 330 s |
 | Standbild mit Krea 2 / 20 s Musik mit Stable Audio 3 | 25 s / rund 7 s |
 | Export von 5 s in 1080p für YouTube | 4 s |
 

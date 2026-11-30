@@ -42,8 +42,9 @@ MODEL_REF: dict[str, tuple[float, str]] = {
     "flux3": (30, "image_1024"),                # FLUX 3 Klein, 1024², neuer Prompt (bekannter 13–16 s)
     "krea2": (20, "image_1mp"),
     "moss_image": (51, "image_1mp"),
-    "ltx25": (251, "video_5s_1080"),            # 1920 × 1088, 5 s, Standard (DFR 786 s)
-    "wan22-i2v-a14b": (390, "video_5s_560"),    # 1280 × 560, 5 s, mit 4-Schritt-LoRA (ohne 3280 s)
+    "ltx25": (159, "video_5s_1080"),            # 1920 × 1088, 5 s, Standard mit INT8-Attention (30.11.; ohne 209 s), DFR 326 s
+    "wan22-i2v-a14b": (308, "video_5s_720"),    # 1280 × 720, 5 s, Lightning + INT8-Attention (30.11.; ohne INT8 ~541 s)
+    "wan22-t2v-a14b": (288, "video_5s_720"),    # dasselbe aus Text (ohne INT8 541 s)
     "kandinsky6-pro-distill-int8": (996, "video_5s_480"),
     "kandinsky6-lite-distill-int8": (294, "video_5s_480"),
     "stable_audio": (12, "sfx_6s"),

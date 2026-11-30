@@ -79,8 +79,11 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "wan_vace":   {"steps": 30, "cfg": 6.0, "sampler": "uni_pc",   "scheduler": "simple", "shift": 8.0},
     "wan22_ti2v": {"steps": 30, "cfg": 5.0, "sampler": "uni_pc",   "scheduler": "simple", "shift": 8.0},
     "wan_i2v":    {"steps": 30, "cfg": 6.0, "sampler": "uni_pc",   "scheduler": "simple", "shift": 8.0},
-    # Wan 2.2 A14B: zwei Experten teilen sich die Schritte an "boundary".
+    # Wan 2.2 A14B: zwei Experten teilen sich die Schritte an "boundary". Ohne die Lightning-LoRAs (WAN22_LIGHTNING)
+    # 20 Schritte mit cfg 3,5, auf 16 GB eine Stunde je Clip.
     "wan22_i2v":  {"steps": 20, "cfg": 3.5, "sampler": "euler",    "scheduler": "simple",
+                   "shift": 8.0, "boundary": 0.5},
+    "wan22_t2v":  {"steps": 20, "cfg": 3.5, "sampler": "euler",    "scheduler": "simple",
                    "shift": 8.0, "boundary": 0.5},
     # HunyuanVideo 1.5 bringt shift 7.0 selbst mit -- kein ModelSamplingSD3 noetig.
     # Beide Katalogeintraege sind CFG-destilliert: cfg 1.0, negativer Prompt wirkungslos.
@@ -104,6 +107,12 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     # Mochi 1 preview: Werte aus ComfyUIs Mochi-Beispiel (30 Schritte, cfg 4.5).
     "mochi":      {"steps": 30, "cfg": 4.5, "sampler": "euler", "scheduler": "simple"},
 }
+
+# Wan 2.2 A14B mit den Lightning-LoRAs von lightx2v (seit 1.2.2, wie ComfyUIs Vorlagen mit lightx2v): 4 Schritte, zwei
+# je Experte, cfg 1, shift 5, euler/simple. Gemessen 30.11.2026 (RTX 5060 Ti, 1280 × 720, 81 Bilder): Text zu Video 541 s,
+# mit INT8-Attention 288 s, Bild zu Video 308 s; beim Turnen (ein Rad im Prompt) blieb der Körper anatomisch richtig,
+# wo LTX-2.5 ihn verschmierte. 960 × 544 nur 130 s, aber die schwierige Bewegung kam dort nicht (anderes Bild bei gleichem Seed).
+WAN22_LIGHTNING = {"steps": 4, "cfg": 1.0, "shift": 5.0, "sampler": "euler", "scheduler": "simple", "boundary": 0.5}
 
 # Workflows, die zwingend ein Startbild brauchen.
 I2V_WORKFLOWS = {"wan_i2v", "wan22_i2v", "hunyuan15_i2v", "kandinsky5_i2v"}
@@ -1148,6 +1157,14 @@ LTX25_CARRY_FRAMES = 25
 LTX25_MAX_FRAMES = 481
 # Detail-Keyframes im DFR-Weg: einer je 24 Frames (eine Sekunde bei 24 fps), wie in der Vorlage.
 LTX25_KEYFRAME_INTERVAL = 24
+# Gekacheltes Dekodieren (gemessen RTX 5060 Ti, 1080p, 121 Bilder): Kacheln 512, Blöcke 64 Bilder mit 16 Bildern
+# Überlappung 83 s; mit 8 Bildern Überlappung (wie im DFR-Weg) 70 s, gleichwertig (Einzelbilder 34-40 dB zueinander,
+# keine Sprünge an den Blockgrenzen). Kacheln 1024 brauchten in einem frisch gestarteten ComfyUI 61 s, im laufenden
+# ComfyUI der Installation aber 245-248 s (dreimal hintereinander, 30.11.; mit 512 im selben Zustand 71 s): sie
+# brauchen bis 14,5 GiB und hängen vom Speicherzustand ab. Deshalb bleibt es bei 512. Mit 128er-Blöcken liefen 1024er
+# Kacheln über 16 GB (3 h statt 1 min): größer nie ohne Messung im laufenden ComfyUI.
+LTX25_DECODE_T_OVERLAP = 8
+LTX25_DECODE_TILE = 512
 
 
 def ltx_frames_for_seconds(seconds: float, fps: float, at_least: bool = False) -> int:
@@ -1236,6 +1253,12 @@ class _LTX:
                                   type="ltxv"), 0]
             self.vae = [self.add("VAELoader", vae_name=_file_by_target(e, "vae", "video")), 0]
             self.audio_vae = [self.add("VAELoader", vae_name=_file_by_target(e, "vae", "audio")), 0]
+        if self.p.get("int8_attention"):
+            # Dichte Attention in INT8 (comfy-kitchen, ComfyUIs "Model Attention Backend"), auch mit Maske (Endbild,
+            # Schleife). Gemessen RTX 5060 Ti, 1080p 5 s Standard: 168 statt 209 s, Stufe 2 48 statt 83 s; der
+            # Kernel allein 2,9-mal so schnell wie cuDNN. Gesichter, Bildaufbau, Schaerfe und Unruhe gleichwertig.
+            self.model = [self.add("ModelAttentionBackend", model=self.model,
+                                   attention="comfy kitchen attention"), 0]
         self.pos_text = self.add("CLIPTextEncode", text=self.p["prompt"], clip=self.clip)
         self.neg_text = self.add("CLIPTextEncode", text=self.p.get("negative_prompt") or LTX25_NEGATIVE,
                                  clip=self.clip)
@@ -1360,8 +1383,12 @@ class _LTX:
                         sampler=[sampler, 0], sigmas=[sig, 0], latent_image=av)
         return self.add("LTXVSeparateAVLatent", av_latent=[samp, 0])
 
-    def finish(self, video: Ref, audio_latent: Ref, fps_out: float, temporal_overlap: int) -> Graph:
-        dec = self.add("VAEDecodeTiled", samples=video, vae=self.vae, tile_size=512, overlap=64,
+    def finish(self, video: Ref, audio_latent: Ref, fps_out: float, temporal_overlap: int | None = None) -> Graph:
+        # LTX-2.3 wie bisher (nicht nachgemessen): Kacheln 512, im Standardweg 16 Bilder Überlappung
+        if temporal_overlap is None:
+            temporal_overlap = 16 if self.is23 else LTX25_DECODE_T_OVERLAP
+        tile = 512 if self.is23 else LTX25_DECODE_TILE
+        dec = self.add("VAEDecodeTiled", samples=video, vae=self.vae, tile_size=tile, overlap=64,
                        temporal_size=64, temporal_overlap=temporal_overlap)
         if self.audio_in is not None:
             audio = self.audio_in  # vorgegebener Ton: unveraendert ins MP4
@@ -1409,7 +1436,7 @@ class _LTX:
         av2 = self.add("LTXVConcatAVLatent", video_latent=video2,
                        audio_latent=self.frozen_audio or [sep1, 1])
         sep2 = self.sample([av2, 0], LTX25_SIGMAS_2, guider, sampler, self.seed + 1)
-        return self.finish([sep2, 0], [sep2, 1], self.fps, temporal_overlap=16)
+        return self.finish([sep2, 0], [sep2, 1], self.fps)
 
     def keyframes(self, start_image: str | None, end_image: str) -> Graph:
         self._common()
@@ -1430,7 +1457,7 @@ class _LTX:
         sampler = self.add("SamplerEulerAncestral", eta=0.0, s_noise=1.0)
         sep = self.sample([av, 0], LTX25_SIGMAS_1, guider, sampler, self.seed)
         crop = self.add("LTXVCropGuides", positive=pos, negative=neg, latent=[sep, 0])
-        return self.finish([crop, 2], [sep, 1], self.fps, temporal_overlap=16)
+        return self.finish([crop, 2], [sep, 1], self.fps)
 
     def dfr(self, start_image: str | None) -> Graph:
         self._common()
@@ -1475,6 +1502,11 @@ class _LTX:
                        latent=[s1, 0], keyframes_to_batch=False)
         up = self.add("LTXVLatentUpsampler", samples=[sk1, 2], upscale_model=[self.upscaler, 0], vae=self.vae)
         lat2: Ref = [up, 0]
+        if small is None:
+            # Aus Text: Der Upsampler wirft die Rauschmaske weg, und ohne sie haelt LTXVAddGeneratedKeyframes (ComfyUI
+            # 0.46) jedes Bild des hochskalierten Latents fuer belegt; DFR brach so in Stufe 2 ab. Mit Startbild setzt
+            # LTXVImgToVideoInplace die Maske neu.
+            lat2 = [self.add(FULL_MASK_NODE, latent=lat2), 0]
         if small is not None:
             lat2 = [self.add("LTXVImgToVideoInplace", vae=self.vae, image=small, latent=lat2,
                              strength=1.0, bypass=False), 0]
@@ -1657,9 +1689,8 @@ def build_video(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, int]:
         return _build_hunyuan15(entry, p, wf, sampler, seed, width, height,
                                 frames, negative, start_image, save)
 
-    if wf == "wan22_i2v":
-        return _build_wan22_i2v(entry, p, d, sampler, seed, width, height,
-                                frames, negative, start_image, save)
+    if wf in ("wan22_i2v", "wan22_t2v"):
+        return _build_wan22_a14b(entry, p, d, seed, width, height, frames, fps, negative, start_image)
 
     if wf in ("ltx25", "ltx23"):
         return _build_ltx2(entry, p, seed, width, height, frames, fps, start_image)
@@ -1769,9 +1800,9 @@ def build_video(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, int]:
     return graph, seed
 
 
-def _build_wan22_i2v(entry, p, d, sampler, seed, width, height,
-                     frames, negative, start_image, save) -> tuple[Graph, int]:
-    """Wan 2.2 A14B: zwei Experten, ein Lauf.
+def _build_wan22_a14b(entry, p, d, seed, width, height, frames, fps, negative,
+                      start_image) -> tuple[Graph, int]:
+    """Wan 2.2 A14B, Text oder Bild zu Video: zwei Experten, ein Lauf.
 
     Der High-Noise-Experte laeuft von Schritt 0 bis zur Grenze und gibt das Latent
     mit Restrauschen weiter; der Low-Noise-Experte zeichnet den Rest aus. Deshalb
@@ -1779,17 +1810,21 @@ def _build_wan22_i2v(entry, p, d, sampler, seed, width, height,
     angefangenes Latent nicht fortsetzen.
 
     Kein CLIP-Vision: anders als bei Wan 2.1 geht das Startbild direkt ins
-    Conditioning.
+    Conditioning. Mit p["lightning"] (jobs setzt es, wenn die optionalen LoRA-Dateien da sind) haengt je Experte seine
+    Lightning-LoRA davor und es gelten WAN22_LIGHTNING; mit p["int8_attention"] rechnet die Attention in INT8 (Hälfte
+    der Zeit, gleichwertig). Ausgabe als MP4 mit VIDEO_CRF wie LTX (vorher WEBM mit crf 28): RelayVSR und der
+    Studio-Export lesen ohnehin die verlustfreie Kopie, der Download soll aber nicht schlechter sein.
     """
-    shift = d.get("shift", 8.0)
-    steps = int(sampler["steps"])
-    split = max(1, min(steps - 1, round(steps * float(d.get("boundary", 0.5)))))
+    lightning = bool(p.get("lightning")) and any(f["target"] == "loras" for f in entry["files"])
+    dd = {**d, **WAN22_LIGHTNING} if lightning else d
+    shift = dd.get("shift", 8.0)
+    steps = int(_pick(p, dd, "steps"))
+    split = max(1, min(steps - 1, round(steps * float(dd.get("boundary", 0.5)))))
     common = {
-        "steps": steps, "cfg": sampler["cfg"],
-        "sampler_name": sampler["sampler_name"], "scheduler": sampler["scheduler"],
+        "steps": steps, "cfg": float(_pick(p, dd, "cfg")),
+        "sampler_name": p.get("sampler") or dd["sampler"], "scheduler": p.get("scheduler") or dd["scheduler"],
         "noise_seed": seed,
     }
-
     graph: Graph = {
         "1": {"class_type": "UNETLoader", "inputs": {
             "unet_name": _file_by_target(entry, "diffusion_models", "high_noise"),
@@ -1802,26 +1837,54 @@ def _build_wan22_i2v(entry, p, d, sampler, seed, width, height,
         "4": {"class_type": "VAELoader", "inputs": {"vae_name": _file_by_target(entry, "vae")}},
         "5": {"class_type": "CLIPTextEncode", "inputs": {"text": p["prompt"], "clip": ["3", 0]}},
         "6": {"class_type": "CLIPTextEncode", "inputs": {"text": negative, "clip": ["3", 0]}},
-        "7": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["1", 0], "shift": shift}},
-        "8": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["2", 0], "shift": shift}},
-        "9": {"class_type": "LoadImage", "inputs": {"image": start_image}},
-        "10": {"class_type": "WanImageToVideo", "inputs": {
+    }
+    m_hi: Ref = ["1", 0]
+    m_lo: Ref = ["2", 0]
+    if lightning:
+        graph["20"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
+            "model": m_hi, "lora_name": _file_by_target(entry, "loras", "high_noise"), "strength_model": 1.0}}
+        graph["21"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
+            "model": m_lo, "lora_name": _file_by_target(entry, "loras", "low_noise"), "strength_model": 1.0}}
+        m_hi, m_lo = ["20", 0], ["21", 0]
+    if p.get("int8_attention"):
+        graph["22"] = {"class_type": "ModelAttentionBackend", "inputs": {
+            "model": m_hi, "attention": "comfy kitchen attention"}}
+        graph["23"] = {"class_type": "ModelAttentionBackend", "inputs": {
+            "model": m_lo, "attention": "comfy kitchen attention"}}
+        m_hi, m_lo = ["22", 0], ["23", 0]
+    graph["7"] = {"class_type": "ModelSamplingSD3", "inputs": {"model": m_hi, "shift": shift}}
+    graph["8"] = {"class_type": "ModelSamplingSD3", "inputs": {"model": m_lo, "shift": shift}}
+    if entry["workflow"] == "wan22_t2v":
+        graph["10"] = {"class_type": "EmptyHunyuanLatentVideo", "inputs": {
+            "width": width, "height": height, "length": frames, "batch_size": 1}}
+        pos: Ref = ["5", 0]
+        neg: Ref = ["6", 0]
+        lat: Ref = ["10", 0]
+    else:
+        graph["9"] = {"class_type": "LoadImage", "inputs": {"image": start_image}}
+        graph["10"] = {"class_type": "WanImageToVideo", "inputs": {
             "positive": ["5", 0], "negative": ["6", 0], "vae": ["4", 0],
             "width": width, "height": height, "length": frames, "batch_size": 1,
-            "start_image": ["9", 0]}},
-        "11": {"class_type": "KSamplerAdvanced", "inputs": {
-            **common, "model": ["7", 0], "positive": ["10", 0], "negative": ["10", 1],
-            "latent_image": ["10", 2], "add_noise": "enable",
-            "start_at_step": 0, "end_at_step": split,
-            "return_with_leftover_noise": "enable"}},
-        "12": {"class_type": "KSamplerAdvanced", "inputs": {
-            **common, "model": ["8", 0], "positive": ["10", 0], "negative": ["10", 1],
-            "latent_image": ["11", 0], "add_noise": "disable",
-            "start_at_step": split, "end_at_step": 10000,
-            "return_with_leftover_noise": "disable"}},
-        "13": {"class_type": "VAEDecode", "inputs": {"samples": ["12", 0], "vae": ["4", 0]}},
-        "14": save("13"),
-    }
+            "start_image": ["9", 0]}}
+        pos, neg, lat = ["10", 0], ["10", 1], ["10", 2]
+    graph["11"] = {"class_type": "KSamplerAdvanced", "inputs": {
+        **common, "model": ["7", 0], "positive": pos, "negative": neg,
+        "latent_image": lat, "add_noise": "enable",
+        "start_at_step": 0, "end_at_step": split,
+        "return_with_leftover_noise": "enable"}}
+    graph["12"] = {"class_type": "KSamplerAdvanced", "inputs": {
+        **common, "model": ["8", 0], "positive": pos, "negative": neg,
+        "latent_image": ["11", 0], "add_noise": "disable",
+        "start_at_step": split, "end_at_step": 10000,
+        "return_with_leftover_noise": "disable"}}
+    # 720p mit 81 Bildern gekachelt (38 s); ungekachelt reichte der Speicher neben den Experten nicht sicher
+    graph["13"] = {"class_type": "VAEDecodeTiled", "inputs": {
+        "samples": ["12", 0], "vae": ["4", 0], "tile_size": 512, "overlap": 64,
+        "temporal_size": 64, "temporal_overlap": 8}}
+    graph["14"] = {"class_type": "CreateVideo", "inputs": {"images": ["13", 0], "fps": fps}}
+    graph["15"] = {"class_type": "SaveVideo", "inputs": {
+        "video": ["14", 0], "filename_prefix": "nvai_video", "format": "mp4", "format.codec": "h264",
+        "format.codec.encoding": "re-encode", "format.codec.encoding.crf": float(VIDEO_CRF)}}
     return graph, seed
 
 
@@ -2030,7 +2093,7 @@ IMAGE_WORKFLOWS = ({"sdxl", "flux", "flux-dev", "sd3", "chroma", "longcat", "zim
                    | FLUX3_WORKFLOWS | BOOGU_WORKFLOWS | HIDREAM_O1_WORKFLOWS)
 # ACE-Step (v1 und 1.5) am 26.10.2026 entfernt, Nutzer: „es ist einfach immer schlecht“
 AUDIO_WORKFLOWS = {"stable_audio", "stable_audio_3"}
-VIDEO_WORKFLOWS = {"wan_t2v", "wan_vace", "wan22_ti2v", "wan_i2v", "wan22_i2v",
+VIDEO_WORKFLOWS = {"wan_t2v", "wan_vace", "wan22_ti2v", "wan_i2v", "wan22_i2v", "wan22_t2v",
                    "hunyuan15_t2v", "hunyuan15_i2v", "ltxv_t2v", "ltx25", "ltx23",
                    "kandinsky5_t2v", "kandinsky5_t2v_distilled", "kandinsky5_i2v", "mochi"}
 
@@ -2049,6 +2112,8 @@ MODULE_BUILDERS: dict[str, Any] = {}
 # 26.10.2026: "dass die ki erstellten videos unkomprimiert sind"). Abschaltbar je Auftrag mit master=False.
 MASTER_NODE = "NVAISaveMaster"
 MASTER_PREFIX = "nvai_master"
+# Rauschmaske 1 fuer DFR aus Text (nvai/comfy_nodes/nvai_video.py, siehe _LTX.dfr)
+FULL_MASK_NODE = "NVAIFullNoiseMask"
 
 
 def add_master(graph: Graph) -> Graph:

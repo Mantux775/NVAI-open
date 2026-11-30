@@ -31,13 +31,16 @@ zeichnet ihn in 1024 × 1024; mit der Wuli-Turbo-LoRA in 4 Schritten. Schrift ko
 - **Anordnung und Licht bleiben, Schrift kommt:** Bei Änderungsgrad 0,55 blieb der Blickwinkel in 4 von 6 fertigen
   Bildern, und „SUPPLIES“ stand in 5 von 6 richtig (einmal kam ein zweites, falsch geschriebenes Wort dazu). Bei 0,70
   fehlte ein Deckel, ab 0,85 kippt der Blickwinkel.
-- **Grafikspeicher:** NVAI-open lädt Bildkopf und Decoder in bfloat16 (sie rechnen ohnehin unter autocast), rechnet
-  Jeveras LoRA-Adapter in die Gewichte des Rückgrats ein und lässt Qwens Worttabelle im Arbeitsspeicher: rund 9 statt
-  13,9 GB, und mit der Worttabelle auf der Karte (bleiben mindestens 1,8 GB frei, rund 10,2 GB) rund 146 statt 197 ms
-  je Bild. Die Bilder sind nicht mehr Pixel für Pixel die der Projekt-Pipeline, aber gleichwertig (gleiche Seeds
-  ergeben denselben Aufbau). Das lässt Platz für Desktop und Browser. Ein anderes Modell auf der Karte wartet solange
-  im Arbeitsspeicher (zurück in rund 2,5 s), und reicht der Speicher trotzdem nicht, beendet NVAI-open ein untätiges
-  ComfyUI.
+- **Antwortzeit und Grafikspeicher:** Ein Entwurf braucht rund 0,15 s, acht samt Speichern rund 2,5 s (im Paper 78 ms
+  je Bild auf einer H200). Dafür rechnet NVAI-open die LoRA-Adapter von Jeveration beim Laden einmal in die Gewichte
+  des Rückgrats ein (die Projekt-Pipeline rechnet sie bei jedem Bild in float32 mit) und legt Bildkopf, Decoder und
+  CLIP-Textturm in bfloat16 auf die Karte (sie rechnen ohnehin unter autocast). Das bringt einen Entwurf von 197 auf
+  146 ms, und mit Qwens Worttabelle im Arbeitsspeicher belegt Jeveration rund 9 statt 13,9 GB, sodass Platz für Desktop
+  und Browser bleibt. Sind nach dem Laden noch 1,8 GB frei, kommt auch die Worttabelle auf die Karte (rund 10 GB); aus
+  dem Arbeitsspeicher braucht jeder Entwurf rund 20 ms länger. Die Bilder sind nicht mehr Pixel für Pixel die der
+  Projekt-Pipeline, aber gleichwertig (gleiche Seeds ergeben denselben Aufbau). Ein anderes Modell auf der Karte wartet
+  solange im Arbeitsspeicher (zurück in rund 2,5 s), und reicht der Speicher trotzdem nicht, beendet NVAI-open ein
+  untätiges ComfyUI.
 
   ![Vier Entwürfe mit gleichen Seeds und Prompts: oben wie in 1.2.0, unten mit eingerechneten Adaptern (1.2.1)](../images/jeveration-lighter.jpg)
 - **Download:** 17,9 GB (Jeveration, Qwen3.5-4B, TA-TiTok und der CLIP-Textturm), alles Apache-2.0 oder MIT.

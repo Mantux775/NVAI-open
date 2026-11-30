@@ -87,6 +87,13 @@ _LTX25_WAYS = (
     "• Slow motion: together with Lightricks' Slow Motion LoRA.\n"
 )
 
+_WAN22_A14B_FEATURES_EN = {
+    "prompt_hint": (
+        "Whole English sentences: who, what they do (the movement step by step with verbs), place and light, the "
+        "camera. Put the whole body into the frame explicitly (\"her whole body is visible from head to toe\"). "
+        "Count the people (\"exactly one dancer\"): otherwise two came. No sound."),
+}
+
 # Die Formatnamen uebersetzt SIZE_LABELS (registry.features_for).
 _LTX25_FEATURES_EN = {
     "prompt_hint": (
@@ -1017,28 +1024,54 @@ EN: dict[str, dict[str, Any]] = {
         ],
     },
     "wan22-i2v-a14b": {
-        "best_for": "Best image-to-video that runs on 16 GB — brings a still image to life convincingly",
+        "best_for": "Bodies in motion from a still image: dance, sport and acrobatics stay anatomically right",
         "description": (
             "Two experts of 14B each share the run: the high-noise expert lays out motion "
-            "and composition, the low-noise expert draws in the details. ComfyUI loads them "
-            "one after the other, so the model fits on your card despite 2×13.3 GB — it "
-            "only costs a model switch in the middle of the run.\n\n"
-            "Human motion, fabric, water and camera moves are much more convincing here "
-            "than with anything else in the catalog. Unlike Wan 2.1 I2V, this model needs "
-            "no CLIP Vision: the start image goes directly into the conditioning."
+            "and composition, the low-noise expert draws in the details. ComfyUI loads them one after "
+            "the other, so the model fits on 16 GB. Unlike Wan 2.1 I2V, it needs no CLIP Vision: the start image goes directly into the conditioning.\n\n"
+            "With the Lightning LoRAs by lightx2v it computes 4 instead of 20 steps; with INT8 attention "
+            "(preselected) 5 s at 1280 × 720 from a start image take about 308 s on an RTX 5060 Ti. Measured on fast "
+            "body motion: in a gymnastics test (a cartwheel in the prompt) the body stayed anatomically right "
+            "in every frame, where LTX-2.5 smeared it. Then \"Upscale ×2\" (RelayVSR): 2560 × 1440 in 25 s. No sound, 16 fps."
         ),
         "pros": [
-            "By far the best image-to-video quality here",
-            "Motion and anatomy stay consistent throughout the clip",
+            "Bodies in fast motion anatomically right (measured: cartwheel, dance)",
+            "Lightning and INT8 attention: 5 s at 720p in about 5 minutes",
             "Apache-2.0 — commercially usable without restriction",
-            "720p possible, 480p very solid",
+            "Then upscale ×2: 2560 × 1440 in 25 s",
         ],
         "cons": [
-            "33 GB download — the largest item in the catalog",
-            "Model switch in the middle of the run: expect many minutes per clip",
-            "~14 GB VRAM per expert: free VRAM beforehand",
+            "35.6 GB download (with the Lightning LoRAs)",
+            "No sound, 16 fps",
+            "With Lightning bolder and more saturated than LTX-2.5",
             "Requires a start image",
         ],
+        "features": _WAN22_A14B_FEATURES_EN,
+    },
+    "wan22-t2v-a14b": {
+        "best_for": "Bodies in motion from text: dance, sport and acrobatics stay anatomically right",
+        "description": (
+            "Two experts of 14B each share the run: the high-noise expert lays out motion "
+            "and composition, the low-noise expert draws in the details. ComfyUI loads them one after "
+            "the other, so the model fits on 16 GB.\n\n"
+            "With the Lightning LoRAs by lightx2v it computes 4 instead of 20 steps; with INT8 attention "
+            "(preselected) 5 s at 1280 × 720 from text take about 288 s on an RTX 5060 Ti. Measured on fast "
+            "body motion: in a gymnastics test (a cartwheel in the prompt) the body stayed anatomically right "
+            "in every frame, where LTX-2.5 smeared it. Then \"Upscale ×2\" (RelayVSR): 2560 × 1440 in 25 s. No sound, 16 fps."
+        ),
+        "pros": [
+            "Bodies in fast motion anatomically right (measured: cartwheel, dance)",
+            "Lightning and INT8 attention: 5 s at 720p in about 5 minutes",
+            "Apache-2.0 — commercially usable without restriction",
+            "Then upscale ×2: 2560 × 1440 in 25 s",
+        ],
+        "cons": [
+            "38.0 GB download (with the Lightning LoRAs)",
+            "No sound, 16 fps",
+            "With Lightning bolder and more saturated than LTX-2.5",
+            "Did not always keep the number of people (one dancer became two)",
+        ],
+        "features": _WAN22_A14B_FEATURES_EN,
     },
     "ltx25-distilled-nvfp4": {
         "name": "LTX-2.5 (NVFP4, distilled, with sound)",
@@ -1052,7 +1085,8 @@ EN: dict[str, dict[str, Any]] = {
             + _LTX25_WAYS + "\n"
             "Measured on an RTX 5060 Ti (16 GB, 24 fps, 1280 × 704, with sound): 5 s from text in 93 s "
             "(first run with loading 122 s), with a start image 109 s, start and end image 154 s, a 4 s "
-            "loop 125 s; 1920 × 1088 in 251 s; 20 s to a given sound at 1024 × 576 in 302 s. Graphics "
+            "loop 78 s; 1920 × 1088 in 160 s; 20 s to a given sound at 1024 × 576 in 302 s (the loop and "
+            "1920 × 1088 with the preselected INT8 attention, the others without). Graphics "
             "memory is almost full. Sounds described as quiet (\"crackles softly\") come out very "
             "quiet; name loud sources explicitly.\n\n"
             "Output is MP4 with sound. Graphs after ComfyUI's templates video_ltx2_5_t2v, _i2v, _flf2v "
@@ -1667,9 +1701,14 @@ SIZE_LABELS: dict[str, str] = {
     "1408 × 1408 — 2 MP, Objekte mit Detail": "1408 × 1408 — 2 MP, detailed objects",
     "1920 × 1088 — 2 MP 16:9, Panorama": "1920 × 1088 — 2 MP 16:9, panorama",
     # LTX25_SIZES
-    "1920 × 1088 — 1080p, beste Qualität (rund 2,7-mal so lang)":
-        "1920 × 1088 — 1080p, best quality (about 2.7 times as long)",
+    "1920 × 1088 — 1080p, beste Qualität (rund doppelt so lang)":
+        "1920 × 1088 — 1080p, best quality (about twice as long)",
     "1088 × 1920 — 1080p hochkant, beste Qualität": "1088 × 1920 — 1080p portrait, best quality",
+    # WAN22_A14B_SIZES
+    "1280 × 720 — 720p, beste Qualität (rund 5 min)": "1280 × 720 — 720p, best quality (about 5 min)",
+    "720 × 1280 — 720p hochkant": "720 × 1280 — 720p portrait",
+    "960 × 544 — schneller (rund 2 min)": "960 × 544 — faster (about 2 min)",
+    "832 × 480 — 480p, am schnellsten": "832 × 480 — 480p, fastest",
     "1280 × 704 — 16:9, 720p, schneller": "1280 × 704 — 16:9, 720p, faster",
     "704 × 1280 — 9:16, hochkant, schneller": "704 × 1280 — 9:16, portrait, faster",
     "1024 × 576 — 16:9, am schnellsten": "1024 × 576 — 16:9, fastest",

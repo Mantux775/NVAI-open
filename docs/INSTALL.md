@@ -39,15 +39,18 @@ The setup checks the graphics card and the driver and warns if it finds no suita
 - **AMD Radeon:** if the setup finds a Radeon and no NVIDIA card, it installs PyTorch with ROCm 10 from AMD's packages,
   checks it with a small computation on the card and falls back to ROCm 7.2.1 if that fails. Under "Models", "For your
   GPU" shows the matching versions: FP8 and bf16 on a Radeon RX 9000, INT8 on other Radeons. 3D needs NVIDIA. Nothing is
-  measured on a real Radeon yet, so feedback in [#2](https://github.com/Mantux775/NVAI-open/issues/2) helps a lot.
-  `install-runtime.ps1 -Gpu amd|nvidia` or `-Rocm 10.0|7.2` forces a choice.
+  measured on an RX 6000, 7000 or 9000 yet, so feedback in [#2](https://github.com/Mantux775/NVAI-open/issues/2) helps
+  a lot; a real RX 5700 XT runs through Vulkan, see below. `install-runtime.ps1 -Gpu amd|nvidia` or `-Rocm 10.0|7.2`
+  forces a choice.
 - **Radeon RX 5000 and RX 6500/6400** (since 0.5.38, experimental): AMD now offers PyTorch with ROCm for these cards
   too. The setup installs it, checks it with a small computation on the card and also sets up Vulkan (see below).
   Images and videos compute through Vulkan by default, because ROCm is not measured on these cards yet; users of
   other programs report weak performance on the RX 5000. Under "Models" → "Your hardware" (or with a click on the
   memory display), **ComfyUI (ROCm, experimental)** computes every model that fits into the card's memory, and
-  **Auto** goes back to Vulkan. If the check fails, the card stays on Vulkan as before. Reports in
-  [issue #3](https://github.com/Mantux775/NVAI-open/issues/3) help a lot.
+  **Auto** goes back to Vulkan. If the check fails, the card stays on Vulkan as before. In
+  [issue #3](https://github.com/Mantux775/NVAI-open/issues/3) NVAI-open runs on a real RX 5700 XT (8 GB): Stable Audio 3
+  was fast through Vulkan, and after more tries Vulkan was the best of the ways tested there (DirectML, processor), so
+  far without timings. ROCm and video have not been tried on that card yet, so reports help a lot.
   ![The choice at the memory display on a Radeon RX 5700 XT: ComfyUI (ROCm, experimental)](images/rocm-choice.jpg)
 - **Older Radeons and Intel cards** (Vega, Radeon VII, Polaris RX 400/500 and older; Intel Arc) have no PyTorch
   with CUDA or ROCm on Windows. Since 0.5.35 the setup gives them Vulkan instead (experimental):

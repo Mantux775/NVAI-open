@@ -7,9 +7,11 @@ RX 5000 only recently, and on Windows PyTorch has neither CUDA nor ROCm for Inte
 computes on these cards through **Vulkan**, which all of them speak: images and videos with **stable-diffusion.cpp**,
 sound and the narrator voice with **audio.cpp**. Both are small programs without PyTorch. On the RX 5000 and
 RX 6500/6400, ComfyUI with ROCm can be chosen instead since 0.5.38
-([details](INSTALL.md#amd-radeon-and-several-graphics-cards-experimental)). This is experimental: everything below was measured on an NVIDIA
-card limited to what an 8 GB card gets, partly with its matrix units switched off like on an RX 5700 XT. Reports in
-[issue #3](https://github.com/Mantux775/NVAI-open/issues/3) help a lot.
+([details](INSTALL.md#amd-radeon-and-several-graphics-cards-experimental)). This is experimental: the timings below come from an NVIDIA
+card limited to what an 8 GB card gets, partly with its matrix units switched off like on an RX 5700 XT; only the
+DirectML row comes from a real RX 5700 XT. On that card Vulkan has run in
+[issue #3](https://github.com/Mantux775/NVAI-open/issues/3) since 0.5.37, the best way in the tests so far, without
+timings yet. Reports there help a lot.
 
 ## Why DirectML is gone
 
@@ -24,7 +26,8 @@ times in a row. The same job on the comparison card:
 | Comparison card, Vulkan without matrix units | 100 s |
 | Comparison card, Vulkan | 40 s |
 
-On the RX 5700 XT that suggests about 3.5 minutes instead of 6 through Vulkan; the real figure comes with the next test.
+On the RX 5700 XT that suggests about 3.5 minutes instead of 6 through Vulkan. Vulkan now runs on the card from issue
+#3 and was fast there, Stable Audio 3 especially; timings are still missing.
 Besides that, DirectML could not do video at all, needed a second Python environment with the old PyTorch 2.4.1 and
 patches inside ComfyUI that any ComfyUI update could break. Vulkan is two programs with pinned checksums, and it brings
 Intel cards along instead of leaving them on the processor.

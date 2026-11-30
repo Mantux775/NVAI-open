@@ -280,7 +280,7 @@ computer, NVAI-open for Mac included.
 ## Quality
 
 - **Best quality (DFR):** with the detail IC-LoRA installed, LTX-2.5 scenes keep their detail over the whole clip, at
-  about three times the time (5 s at 1080p: 786 instead of 241 s). The project setting "Video scenes" switches to
+  about twice the time (5 s at 1080p: about 330 instead of 160 s). The project setting "Video scenes" switches to
   "Standard, faster".
 - **Lossless copy:** every AI video is also stored without compression, and the Studio cuts and exports from it. A
   YouTube export made from it reached 42.3 instead of 37.7 dB PSNR. It costs about 32 MB per second at 1080p; "Lossless
@@ -339,7 +339,7 @@ Measured on an RTX 5060 Ti 16 GB:
 
 | | |
 |---|---|
-| LTX-2.5 clip, 5 s at 1920 × 1088, standard / best quality (DFR) | 241 s / 786 s |
+| LTX-2.5 clip, 5 s at 1920 × 1088, standard / best quality (DFR), with INT8 attention | 160 s / 330 s |
 | Still image with Krea 2 / 20 s of music with Stable Audio 3 | 25 s / about 7 s |
 | Export of 5 s at 1080p for YouTube | 4 s |
 

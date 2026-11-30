@@ -1692,9 +1692,10 @@ LTX25_SHARED_FILES: list[dict[str, Any]] = [
 
 # Breite und Hoehe auf Vielfachen von 64 (die erste Stufe rechnet auf halber Groesse).
 # 1080p zuerst (Nutzer, 24.10.: "die höhere Qualität immer bevorzugen, aber darauf hinweisen"); die
-# Generieren-Seite nimmt das erste Format als Vorgabe. Gemessen 5 s: 1080p 251 s, 720p 93 s.
+# Generieren-Seite nimmt das erste Format als Vorgabe. Gemessen 5 s: 1080p 159 s mit INT8-Attention (30.11.2026,
+# ohne 209 s), 720p 93 s (ohne).
 LTX25_SIZES = [
-    {"label": "1920 × 1088 — 1080p, beste Qualität (rund 2,7-mal so lang)", "w": 1920, "h": 1088},
+    {"label": "1920 × 1088 — 1080p, beste Qualität (rund doppelt so lang)", "w": 1920, "h": 1088},
     {"label": "1088 × 1920 — 1080p hochkant, beste Qualität", "w": 1088, "h": 1920},
     {"label": "1280 × 704 — 16:9, 720p, schneller", "w": 1280, "h": 704},
     {"label": "704 × 1280 — 9:16, hochkant, schneller", "w": 704, "h": 1280},
@@ -1708,8 +1709,11 @@ LTX25_FEATURES: dict[str, Any] = {
     "start_image": "optional", "end_image": True, "loop": True, "audio_input": True,
     "auto_duration": True, "dfr": True, "temporal_upscale": True, "motion_speed": True, "layout": True,
     "multishot": True, "fps": 24, "max_seconds": 20, "sizes": LTX25_SIZES,
+    # Dichte Attention in INT8 (comfy-kitchen, "SM75 or newer"); registry.features_for nimmt sie auf älteren Karten
+    # und auf AMD aus Auswahl und Empfehlung.
+    "int8_attention": True, "min_compute": {"int8_attention": 7.5},
     # Entwurf und Final (27.11.2026): schnell im Standardweg prüfen (5 s 1280 × 704 ~93 s), den besten Take mit
-    # gleichem Seed final in 1080p DFR (5 s ~786 s auf 16 GB)
+    # gleichem Seed final in 1080p DFR (5 s ~330 s auf 16 GB mit INT8-Attention, 30.11.)
     "draft_final": {"draft": {"w": 1280, "h": 704, "quality": "standard"},
                     "final": {"w": 1920, "h": 1088, "quality": "dfr"}},
     "prompt_hint": (
@@ -1750,6 +1754,34 @@ LTX25_WAYS = (
 )
 
 
+# Wan 2.2 A14B (Text und Bild zu Video, seit 1.2.2 mit den Lightning-LoRAs von lightx2v): 81 Bilder bei 16 fps sind
+# 5 s, darauf ist das Modell trainiert. Gemessen 30.11.2026 (RTX 5060 Ti 16 GB, 4 Schritte, INT8-Attention): 1280 × 720
+# Text zu Video 288 s, Bild zu Video 308 s (ohne INT8 541 s); 960 × 544 130 s, aber die schwierige Bewegung (ein Rad)
+# kam dort nicht. Danach „Hochskalieren ×2“ (RelayVSR): 1280 × 720 -> 2560 × 1440 in 25 s.
+WAN22_A14B_SIZES = [
+    {"label": "1280 × 720 — 720p, beste Qualität (rund 5 min)", "w": 1280, "h": 720},
+    {"label": "720 × 1280 — 720p hochkant", "w": 720, "h": 1280},
+    {"label": "960 × 544 — schneller (rund 2 min)", "w": 960, "h": 544},
+    {"label": "832 × 480 — 480p, am schnellsten", "w": 832, "h": 480},
+]
+WAN22_A14B_FEATURES: dict[str, Any] = {
+    # 5 s bei 16 fps = 81 Bilder, die Länge, auf die Wan 2.2 trainiert ist: Generieren setzt sie beim Modellwechsel
+    # (default_frames), der Regler und das Studio gehen nicht darüber (max_frames)
+    "fps": 16, "max_seconds": 5, "default_frames": 81, "max_frames": 81, "sizes": WAN22_A14B_SIZES,
+    # die Lightning-LoRAs (optionale Dateien): 4 Schritte mit cfg 1 statt 20 mit 3,5 (jobs setzt sie, wenn sie da sind)
+    "lightning": True, "steps": 4, "cfg": 1.0,
+    # INT8-Attention wie bei LTX-2.5: halbe Zeit (288 statt 541 s), gleichwertig
+    "int8_attention": True, "min_compute": {"int8_attention": 7.5},
+    "prompt_hint": (
+        "Ganze englische Sätze: wer, was sie tun (die Bewegung Schritt für Schritt mit Verben), Ort und Licht, die "
+        "Kamera. Den ganzen Körper ausdrücklich ins Bild nehmen („her whole body is visible from head to toe“). "
+        "Personen zählen („exactly one dancer“): sonst kamen zwei. Kein Ton."),
+    "placeholder": (
+        "A side view of a gymnast in a red leotard performing a cartwheel on a long blue mat in a sports hall. Her "
+        "hands touch the mat one after the other, her legs swing over in a wide arc, and she lands on her feet with "
+        "her arms raised. Her whole body stays in the frame from head to toe. The camera is locked off."),
+}
+
 VIDEO_MODELS: list[dict[str, Any]] = [
     # LTX-2.5 steht vorn: Ohne eigene Wahl nimmt NVAI-open das erste installierte Videomodell
     # (registry.get_active_model), und LTX-2.5 ist das empfohlene (Nutzerwunsch 24.10.2026).
@@ -1781,7 +1813,8 @@ VIDEO_MODELS: list[dict[str, Any]] = [
             + LTX25_WAYS + "\n"
             "Gemessen auf einer RTX 5060 Ti (16 GB, 24 fps, 1280 × 704, mit Ton): 5 s aus Text in 93 s "
             "(erster Lauf mit Laden 122 s), mit Startbild 109 s, Start- und Endbild 154 s, Schleife "
-            "über 4 s 125 s; 1920 × 1088 in 251 s; 20 s zu vorgegebenem Ton bei 1024 × 576 in 302 s. "
+            "über 4 s 78 s; 1920 × 1088 in 160 s; 20 s zu vorgegebenem Ton bei 1024 × 576 in 302 s (Schleife "
+            "und 1920 × 1088 mit der vorgewählten INT8-Attention, die übrigen ohne). "
             "Der Grafikspeicher ist dabei fast voll. Leise beschriebene Geräusche („crackles softly“) "
             "kommen sehr leise heraus, laute Quellen ausdrücklich nennen.\n\n"
             "Ausgabe als MP4 mit Ton. Graphen nach ComfyUIs Vorlagen video_ltx2_5_t2v, _i2v, _flf2v "
@@ -1945,7 +1978,7 @@ VIDEO_MODELS: list[dict[str, Any]] = [
     },
     {
         "id": "wan22-i2v-a14b",
-        "name": "Wan 2.2 I2V A14B (fp8)",
+        "name": "Wan 2.2 I2V A14B (fp8, Lightning)",
         "kind": "video",
         "family": "wan22",
         "workflow": "wan22_i2v",
@@ -1963,33 +1996,97 @@ VIDEO_MODELS: list[dict[str, Any]] = [
             # ausschliesslich zum 5B-TI2V-Modell -- vertauscht ergibt das Farbmatsch.
             {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
              "file": "split_files/vae/wan_2.1_vae.safetensors", "target": "vae"},
+            # Lightning (lightx2v, Apache-2.0): je Experte eine LoRA, 4 Schritte statt 20
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors",
+             "target": "loras", "optional": "lightning"},
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors",
+             "target": "loras", "optional": "lightning"},
         ],
-        "size_gb": 33.13,
+        "size_gb": 35.59,
         "vram_gb": 14,
         "license": "Apache-2.0",
         "commercial_ok": True,
-        "best_for": "Bestes Bild-zu-Video, das auf 16 GB läuft — belebt ein Standbild glaubhaft",
+        "best_for": "Körper in Bewegung aus einem Standbild: Tanz, Sport und Akrobatik bleiben anatomisch stimmig",
         "description": (
             "Zwei Experten zu je 14B teilen sich den Lauf: der High-Noise-Experte legt "
-            "Bewegung und Bildaufbau an, der Low-Noise-Experte zeichnet die Details aus. "
-            "ComfyUI lädt sie nacheinander, deshalb passt das Modell trotz 2×13,3 GB auf "
-            "deine Karte — es kostet nur einen Modellwechsel mitten im Lauf.\n\n"
-            "Menschliche Bewegung, Stoff, Wasser und Kamerafahrten sind hier deutlich "
-            "überzeugender als bei allem anderen im Katalog. Anders als Wan 2.1 I2V braucht "
-            "dieses Modell kein CLIP-Vision: das Startbild geht direkt ins Conditioning."
+            "Bewegung und Bildaufbau an, der Low-Noise-Experte zeichnet die Details aus. ComfyUI lädt sie "
+            "nacheinander, deshalb passt das Modell auf 16 GB. Anders als Wan 2.1 I2V braucht es kein CLIP-Vision: das Startbild geht direkt ins Conditioning.\n\n"
+            "Mit den Lightning-LoRAs von lightx2v rechnet es 4 statt 20 Schritte; mit INT8-Attention (vorgewählt) "
+            "dauern 5 s in 1280 × 720 aus einem Startbild auf einer RTX 5060 Ti rund 308 s. Gemessen an schneller "
+            "Körperbewegung: Beim Turnen (ein Rad im Prompt) blieb der Körper in jedem Bild anatomisch richtig, wo "
+            "LTX-2.5 ihn verschmierte. Danach „Hochskalieren ×2“ (RelayVSR): 2560 × 1440 in 25 s. Ohne Ton, 16 fps."
         ),
         "pros": [
-            "Die mit Abstand beste Bild-zu-Video-Qualität hier",
-            "Bewegung und Anatomie bleiben über den Clip konsistent",
+            "Körper in schneller Bewegung anatomisch richtig (gemessen: Rad, Tanz)",
+            "Lightning und INT8-Attention: 5 s in 720p in rund 5 Minuten",
             "Apache-2.0 — uneingeschränkt kommerziell nutzbar",
-            "720p möglich, 480p sehr solide",
+            "Danach ×2 hochskalieren: 2560 × 1440 in 25 s",
         ],
         "cons": [
-            "33 GB Download — der größte Posten im Katalog",
-            "Modellwechsel mitten im Lauf: rechne mit vielen Minuten pro Clip",
-            "~14 GB VRAM je Experte: vorher VRAM leeren",
+            "35,6 GB Download (mit Lightning-LoRAs)",
+            "Ohne Ton, 16 fps",
+            "Mit Lightning kräftiger und gesättigter als LTX-2.5",
             "Braucht zwingend ein Startbild",
         ],
+        "features": WAN22_A14B_FEATURES,
+    },
+    {
+        "id": "wan22-t2v-a14b",
+        "name": "Wan 2.2 T2V A14B (fp8, Lightning)",
+        "kind": "video",
+        "family": "wan22",
+        "workflow": "wan22_t2v",
+        "files": [
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/diffusion_models/wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors",
+             "target": "diffusion_models"},
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/diffusion_models/wan2.2_t2v_low_noise_14B_fp8_scaled.safetensors",
+             "target": "diffusion_models"},
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+             "target": "text_encoders"},
+            # A14B rechnet mit dem Wan-2.1-VAE (16 Kanaele). Der neue wan2.2_vae gehoert
+            # ausschliesslich zum 5B-TI2V-Modell -- vertauscht ergibt das Farbmatsch.
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/vae/wan_2.1_vae.safetensors", "target": "vae"},
+            # Lightning (lightx2v, Apache-2.0): je Experte eine LoRA, 4 Schritte statt 20
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/loras/wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors",
+             "target": "loras", "optional": "lightning"},
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/loras/wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors",
+             "target": "loras", "optional": "lightning"},
+        ],
+        "size_gb": 38.03,
+        "vram_gb": 14,
+        "license": "Apache-2.0",
+        "commercial_ok": True,
+        "best_for": "Körper in Bewegung aus Text: Tanz, Sport und Akrobatik bleiben anatomisch stimmig",
+        "description": (
+            "Zwei Experten zu je 14B teilen sich den Lauf: der High-Noise-Experte legt "
+            "Bewegung und Bildaufbau an, der Low-Noise-Experte zeichnet die Details aus. ComfyUI lädt sie "
+            "nacheinander, deshalb passt das Modell auf 16 GB.\n\n"
+            "Mit den Lightning-LoRAs von lightx2v rechnet es 4 statt 20 Schritte; mit INT8-Attention (vorgewählt) "
+            "dauern 5 s in 1280 × 720 aus Text auf einer RTX 5060 Ti rund 288 s. Gemessen an schneller "
+            "Körperbewegung: Beim Turnen (ein Rad im Prompt) blieb der Körper in jedem Bild anatomisch richtig, wo "
+            "LTX-2.5 ihn verschmierte. Danach „Hochskalieren ×2“ (RelayVSR): 2560 × 1440 in 25 s. Ohne Ton, 16 fps."
+        ),
+        "pros": [
+            "Körper in schneller Bewegung anatomisch richtig (gemessen: Rad, Tanz)",
+            "Lightning und INT8-Attention: 5 s in 720p in rund 5 Minuten",
+            "Apache-2.0 — uneingeschränkt kommerziell nutzbar",
+            "Danach ×2 hochskalieren: 2560 × 1440 in 25 s",
+        ],
+        "cons": [
+            "38,0 GB Download (mit Lightning-LoRAs)",
+            "Ohne Ton, 16 fps",
+            "Mit Lightning kräftiger und gesättigter als LTX-2.5",
+            "Hielt sich nicht immer an die Zahl der Personen (aus einer Tänzerin wurden zwei)",
+        ],
+        "features": WAN22_A14B_FEATURES,
     },
     {
         "id": "ltx23-nvfp4",
@@ -3027,7 +3124,9 @@ ALL_MODELS = ALL_MODELS + _PAN2_MODELS
 # bestmögliches Ergebniss rauskommen“): nur Gemessenes oder die Angabe des Herstellers. Schritte und CFG sind ohnehin
 # die des Modells. Die Generieren-Seite setzt das beim Wechsel aufs Modell, das MCP für alles, was ein Aufruf offen
 # lässt; das Studio rechnet ohnehin im Projektformat (LTX-2.5 1080p mit DFR). MiniMax H3 hat seine eigene (minimax.py).
-_LTX25_BEST = {"size": [1920, 1088], "seconds": 5, "quality": "dfr"}
+# INT8-Attention (30.11.2026, RTX 5060 Ti, 1080p 5 s, gleicher Seed): Standard 168 statt 209 s, DFR mit Startbild 300
+# statt 404 s; Gesichter, Bildaufbau, Schärfe und Unruhe gleichwertig.
+_LTX25_BEST = {"size": [1920, 1088], "seconds": 5, "quality": "dfr", "int8_attention": True}
 RECOMMENDED: dict[str, dict[str, Any]] = {
     # Qwen ist auf ~1,76 MP trainiert: gemessen feinere Seildrehung und Maserung bei doppelter Zeit (197 statt 98 s)
     "qwen-image-2512-nvfp4": {"size": [1328, 1328]},
@@ -3045,9 +3144,12 @@ RECOMMENDED: dict[str, dict[str, Any]] = {
     # HiDream-O1 ist auf rund 4 MP trainiert, darunter laut Hersteller deutlich schlechter
     "hidream-o1-dev-fp8": {"size": [2048, 2048]},
     "hidream-o1-fp8": {"size": [2048, 2048]},
-    # LTX-2.5: 1080p mit DFR, gemessen Gesicht und Stoff über den ganzen Clip scharf (5 s: 786 statt 241 s)
+    # LTX-2.5: 1080p mit DFR, gemessen Gesicht und Stoff über den ganzen Clip scharf (5 s: rund 330 statt 160 s)
     "ltx25-distilled-nvfp4": _LTX25_BEST,
     "ltx25-distilled-int8": _LTX25_BEST,
+    # Wan 2.2 A14B: 720p mit INT8-Attention (5 s rund 5 min), danach ×2 hochskalieren; 960 × 544 verlor die schwierige Bewegung
+    "wan22-i2v-a14b": {"size": [1280, 720], "seconds": 5, "int8_attention": True},
+    "wan22-t2v-a14b": {"size": [1280, 720], "seconds": 5, "int8_attention": True},
     # Stable Audio 3: Musik 30–120 s, gemessen 60 s in rund 10 s; Stable Audio Open: kurze Effekte 3–8 s
     "stable-audio-3-medium": {"seconds": 60},
     "stable-audio-open-1.0": {"seconds": 6},

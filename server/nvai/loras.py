@@ -48,6 +48,7 @@ WORKFLOW_BASES: dict[str, tuple[str, ...]] = {
     "wan22_ti2v": ("wan-5b",),
     "wan_i2v": ("wan-14b",),
     "wan22_i2v": ("wan-14b",),
+    "wan22_t2v": ("wan-14b",),
     "ltx23": ("ltx2",),
     "ltx25": ("ltx2",),
     "ltxv_t2v": ("ltxv",),

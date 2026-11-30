@@ -143,5 +143,32 @@ class NVAISaveMaster:
         return {"ui": {"nvai_master": [{"filename": file, "subfolder": subfolder, "type": "output"}]}}
 
 
-NODE_CLASS_MAPPINGS = {"NVAISaveMaster": NVAISaveMaster}
-NODE_DISPLAY_NAME_MAPPINGS = {"NVAISaveMaster": "NVAI-open Save Lossless Master"}
+class NVAIFullNoiseMask:
+    """Rauschmaske 1 auf jedem Bild eines Video-Latents: nichts eingefroren, so wie ComfyUI ein Latent ohne Maske
+    ohnehin entrauscht. Fuer DFR aus Text: LTXVLatentUpsampler wirft die Maske weg, und ohne Maske haelt
+    LTXVAddGeneratedKeyframes (ComfyUI 0.46) jedes Bild eines nicht leeren Latents fuer belegt ("Every candidate
+    detailing-keyframe pixel already has an image keyframe or a guide"). Mit Startbild setzt LTXVImgToVideoInplace
+    die Maske neu, dort braucht es den Knoten nicht."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"latent": ("LATENT",)}}
+
+    RETURN_TYPES = ("LATENT",)
+    FUNCTION = "apply"
+    CATEGORY = "video/NVAI-open"
+    DESCRIPTION = "Setzt die Rauschmaske eines Video-Latents auf 1 (jedes Bild wird entrauscht)."
+
+    def apply(self, latent):
+        samples = latent["samples"]
+        if not isinstance(samples, torch.Tensor) or samples.ndim != 5:
+            raise ValueError("NVAIFullNoiseMask expects a plain 5D video latent (split AV latents first).")
+        out = latent.copy()
+        out["noise_mask"] = torch.ones((samples.shape[0], 1, samples.shape[2], 1, 1), dtype=torch.float32,
+                                       device=samples.device)
+        return (out,)
+
+
+NODE_CLASS_MAPPINGS = {"NVAISaveMaster": NVAISaveMaster, "NVAIFullNoiseMask": NVAIFullNoiseMask}
+NODE_DISPLAY_NAME_MAPPINGS = {"NVAISaveMaster": "NVAI-open Save Lossless Master",
+                              "NVAIFullNoiseMask": "NVAI-open Full Noise Mask"}

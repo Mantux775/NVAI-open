@@ -31,13 +31,15 @@ Generate → Image → model **Jeveration**, write the prompt, "Create 8 images"
 - **Layout and light stay, lettering comes:** at denoise 0.55 the angle stayed in 4 of 6 finished images, and
   "SUPPLIES" was right in 5 of 6 (once a second, misspelled word came along). At 0.70 a lid went missing, from 0.85 the
   angle changes.
-- **Graphics memory:** NVAI-open loads the image head and the decoder in bfloat16 (they compute under autocast anyway),
-  folds Jeveration's LoRA adapters into the backbone's weights and keeps Qwen's word table in system RAM: about 9
-  instead of 13.9 GB, and with the word table on the card (when at least 1.8 GB stay free, about 10.2 GB) about 146
-  instead of 197 ms per image. The pictures are no longer bit for bit those of the project's pipeline, but equivalent
-  (the same seeds give the same composition). That leaves room for the desktop and the browser. Another model on the
-  card waits in system RAM meanwhile (back in about 2.5 s), and if the memory is still short, NVAI-open closes an idle
-  ComfyUI.
+- **Response time and graphics memory:** a draft takes about 0.15 s, eight about 2.5 s with saving (the paper: 78 ms
+  per image on an H200). For this, NVAI-open folds Jeveration's LoRA adapters into the backbone's weights once when
+  loading (the project's pipeline computes them in float32 for every image) and puts the image head, the decoder and
+  the CLIP text tower onto the card in bfloat16 (they compute under autocast anyway). That brings a draft from 197 down
+  to 146 ms, and with Qwen's word table in system RAM Jeveration takes about 9 instead of 13.9 GB, which leaves room
+  for the desktop and the browser. If 1.8 GB are still free after loading, the word table goes onto the card too
+  (about 10 GB); from system RAM each draft takes about 20 ms longer. The pictures are no longer bit for bit those of
+  the project's pipeline, but equivalent (the same seeds give the same composition). Another model on the card waits
+  in system RAM meanwhile (back in about 2.5 s), and if the memory is still short, NVAI-open closes an idle ComfyUI.
 
   ![Four drafts with the same seeds and prompts: top as in 1.2.0, bottom with the adapters folded in (1.2.1)](images/jeveration-lighter.jpg)
 - **Download:** 17.9 GB (Jeveration, Qwen3.5-4B, TA-TiTok and the CLIP text tower), all Apache-2.0 or MIT. "⇧ Finish"

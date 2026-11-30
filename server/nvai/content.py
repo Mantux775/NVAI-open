@@ -91,6 +91,7 @@ CONTENT: dict[str, tuple[str, str, str, str]] = {
     "wan21-i2v-480p-14b": ("partial", *_WAN),
     "wan22-ti2v-5b": ("partial", *_WAN),
     "wan22-i2v-a14b": ("partial", *_WAN),
+    "wan22-t2v-a14b": ("partial", *_WAN),
     "mochi-1-preview-fp8": ("censored",
                             "Laut Modellkarte wurden Schritte unternommen, um NSFW-Inhalte zu begrenzen.",
                             "According to the model card, steps have been taken to limit NSFW content.",

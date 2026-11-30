@@ -37,7 +37,7 @@ nebeneinander, mit denselben Prompts und Seeds: [MODEL_COMPARISON.md](../MODEL_C
 | Einen Teil eines vorhandenen Bildes ändern, den Rest behalten | **FLUX 3** mit dem Bild als Referenz |
 | Dieselbe Figur oder dasselbe Objekt in mehreren Bildern | **FLUX 3** mit Referenzbild |
 | Mehrere Objekte an festen Positionen | **FLUX 3** mit Bounding-Boxen |
-| Schnelle Entwürfe | **Jeveration** (8 Entwürfe in ~3 s, NVIDIA 16 GB, dann „⇧ Fertigstellen“), FLUX 3 (13–16 s), Krea 2 (~20 s) oder `qwen-image-2512-lightning` (~17 s) |
+| Schnelle Entwürfe | **Jeveration** (8 Entwürfe in ~2,5 s, NVIDIA 16 GB, dann „⇧ Fertigstellen“), FLUX 3 (13–16 s), Krea 2 (~20 s) oder `qwen-image-2512-lightning` (~17 s) |
 | Nur ein paar Worte Prompt | erst **✨ Prompt ausbauen**, dann jedes Modell |
 | Video mit Ton | **LTX-2.5** |
 | Instrumentalmusik / Soundeffekte | **Stable Audio 3** / **Stable Audio Open** |
@@ -206,12 +206,12 @@ vorhandene Figur kam als andere Person heraus.
 ### Jeveration (`jeveration`, seit 1.2.0)
 
 Kein Diffusionsmodell: Ein eingefrorenes Qwen3.5-4B mit Adaptern schreibt alle 128 Bild-Token in einem Durchlauf, ein
-Decoder macht daraus 512 × 512 Pixel (National University of Singapore, Apache-2.0). Acht Entwürfe in rund 3 s, 190 bis
-210 ms je Bild auf einer RTX 5060 Ti; Anordnung und Licht gelingen, Schrift nicht, Konstruktion und Gesichter bleiben
+Decoder macht daraus 512 × 512 Pixel (National University of Singapore, Apache-2.0). Acht Entwürfe in rund 2,5 s, 135
+bis 170 ms je Bild auf einer RTX 5060 Ti; Anordnung und Licht gelingen, Schrift nicht, Konstruktion und Gesichter bleiben
 grob. Unter den Ergebnissen gibt „⇧ Fertigstellen“ den gewählten Entwurf als Startbild an Qwen-Image-2512
 (Änderungsgrad 0,55, Wuli-Turbo-LoRA, 4 Schritte, rund 22 s): Anordnung und Licht blieben, der Blickwinkel in 4 von 6
 Bildern, „SUPPLIES“ stand in 5 von 6 richtig. Nur Text zu Bild in 512 × 512, keine Referenzen, Maske oder LoRAs.
-Windows mit NVIDIA ab RTX 30 und 16 GB (11,2 bis 12,4 GB belegt); 17,9 GB Download. Messungen und der Test davor:
+Windows mit NVIDIA ab RTX 30 und 16 GB (rund 9 bis 10 GB belegt); 17,9 GB Download. Messungen und der Test davor:
 [JEVERATION.md](JEVERATION.md).
 
 ```json
@@ -304,20 +304,21 @@ machen; längere Szenen entstehen aus mehreren Clips.
 
 | Weg | Parameter | Gemessen |
 |---|---|---|
-| Text zu Video | – | 5 s in 1280 × 704 in 93 s; 1920 × 1088 in 241 s |
+| Text zu Video | – | 5 s in 1280 × 704 in 93 s; 1920 × 1088 in rund 160 s mit INT8-Attention |
 | Startbild | `image_asset_id` | 5 s in 1280 × 704 in 109 s |
 | Start- und Endbild | `end_image_asset_id` | 5 s in 154 s; erstes und letztes Bild treffen die zwei Bilder |
-| Schleife | `loop=True` | 4 s in 125 s; nur mit ruhiger Kamera, sonst zerfallen die letzten Bilder |
+| Schleife | `loop=True` | 4 s in 78 s mit INT8-Attention; nur mit ruhiger Kamera, sonst zerfallen die letzten Bilder |
 | Vorgegebener Ton | `audio_asset_id` | 20 s Blasmusik → ein Clip von 19,7 s in 1024 × 576 in 302 s, der Ton unverändert |
 | Mehrere Einstellungen | `expand_prompt(target="video_multishot")` | 8 s in 170 s, zwei Einstellungen mit sauberem Schnitt, dieselbe Person |
 | Verlängern | `extend_asset_id` | 5 s + 4 s in 1920 × 1088 in 255 s, keine sichtbare Naht |
 | Anschluss | `chain_asset_id` | der neue Clip übernimmt die letzte Sekunde des angegebenen und setzt dessen Bewegung fort |
 | Länge automatisch | `auto_duration=True` | eine Tür, die langsam aufgeht: 3 s |
 | Layout to Render (seit 0.5.36) | `guide_asset_id` | eine graue Blocking-Animation, 57 Bilder in 1280 × 704, in 101 s |
+| Schnellere Attention (vorgewählt) | `int8_attention` | NVIDIA ab RTX 20: 1080p 5 s in 168 statt 209 s, DFR mit Startbild 300 statt 404 s, Schleife 78 statt 94 s; dieselben Gesichter, gleich scharf |
 
 - **Höchste Qualität (DFR)** (`quality="dfr"`): Vorgabe, sobald das Detail-LoRA von Lightricks installiert ist.
-  Gesichter und Stoffe bleiben über den ganzen Clip scharf (Kantenschärfe nach 2 s 625 statt 211), dafür rund dreimal so
-  lang (5 s in 1080p: 786 statt 241 s). Nicht mit Endbild oder Schleife.
+  Gesichter und Stoffe bleiben über den ganzen Clip scharf (Kantenschärfe nach 2 s 625 statt 211), dafür rund doppelt so
+  lang (5 s in 1080p: rund 330 statt 160 s, mit INT8-Attention). Nicht mit Endbild oder Schleife.
 
 ![Das Gesicht nach 2 s in voller Auflösung: DFR in 0.5.8, der Standardweg und DFR in 0.5.9](../images/dfr-before-after-de.jpg)
 
@@ -441,13 +442,15 @@ curl -X POST http://127.0.0.1:8100/api/generate/video -H "Content-Type: applicat
 | Modell | Wofür | Gemessen | Lizenz |
 |---|---|---|---|
 | Wan 2.2 TI2V 5B, Wan 2.1 T2V 1.3B | Text zu Video; 832 × 480 ist der günstige Standard, Bewegung ausdrücklich beschreiben | | Apache-2.0 |
-| Wan 2.2 I2V A14B | Bild zu Video, zwei Experten | 5 s in 1280 × 560 in 55 min, mit der 4-Schritt-LoRA Lightning in 6,5 min; beides kam in Zeitlupe | Apache-2.0 |
+| Wan 2.2 T2V und I2V A14B (`wan22-t2v-a14b`, `wan22-i2v-a14b`) | Körper in schneller Bewegung (Tanz, Sport, Akrobatik) aus Text oder einem Startbild; 16 fps, ohne Ton | 5 s in 1280 × 720 in rund 290 s (mit Startbild 308 s) mit den Lightning-LoRAs und INT8-Attention, beides vorgewählt; beim Turnen (ein Rad im Prompt) blieb der Körper in jedem Bild anatomisch richtig, wo LTX-2.5 ihn verschmierte; danach Hochskalieren ×2 auf 2560 × 1440 in 25 s. Die Zahl der Personen nennen („exactly one dancer“), sonst kamen zwei | Apache-2.0 |
 | LTX-2.3 (`ltx23-nvfp4`) | die Basis, für die die meisten Community-LoRAs für LTX gemacht sind | 4 s in 1280 × 704 in 101 s | LTX-2 Community |
 | Mochi 1 preview | Text zu Video mit weicher Bewegung | 49 Bilder in 848 × 480 in 351 s | Apache-2.0 |
 | Kandinsky 5.0 Video Lite | kleines Videomodell, 5 s | 768 × 512 in rund 300 s (destilliert) | MIT, VAE unter Tencents Lizenz |
 | Wan 2.1 VACE 1.3B (`wan21-vace-1.3b`, seit 0.5.36) | eine Figur aus einem Referenzbild in der Szene des Prompts, 832 × 480, 16 fps; läuft auf 8-GB-Karten und über Vulkan | 2 s in 207 s mit ComfyUI, in 276 s über Vulkan | Apache-2.0 |
 | PAN 2 (`pan2-int8`, seit 0.5.35) | Weltmodell: was nach einer Handlung passiert, aus Text oder Startbild, 1248 × 704, 24 fps, bis 20 s, ohne Ton | 1 s in 280 s (50 Schritte) | Apache-2.0 |
 | Kandinsky 6 Pro / Lite, destilliert (seit 0.5.25) | Bild und Ton in einem Durchgang, 5 s in 864 × 480, aus Text oder Startbild; Pro, wenn LTX-2.5 die Handlung nicht trifft | Pro rund 17 min, Lite rund 5 min für 5 s | MIT; Ton nicht kommerziell, Video-VAE in der EU nicht lizenziert |
+
+![Derselbe Prompt (eine Turnerin schlägt ein Rad) und Seed: oben LTX-2.5 in 1080p, der Körper verschmiert und verbiegt sich; unten Wan 2.2 A14B in 720p mit Lightning und INT8-Attention, in jedem Bild scharf und anatomisch richtig](../images/wan-body-motion.jpg)
 
 **Kandinsky 6** (nur NVIDIA) läuft über die ComfyUI-Knoten Kandinsky T8, die das Setup mitbringt. Im Prompt das Bild
 beschreiben, Gesprochenes als `<S>…<E>`, und was zu hören ist, im eigenen Feld „Ton“ (`audio_prompt`), laute Quellen

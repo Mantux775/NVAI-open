@@ -492,6 +492,12 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
         p = {**p, "master": False}
 
     graph, seed = workflows.build(entry, p)
+    if any(n.get("class_type") == workflows.FULL_MASK_NODE for n in graph.values()) \
+            and not await comfy.has_node(workflows.FULL_MASK_NODE):
+        # ComfyUI lief schon, bevor der Knoten dazukam (eigene Knoten liest es nur beim Start)
+        raise RuntimeError(t(
+            "DFR aus Text braucht einen neuen ComfyUI-Knoten: bitte NVAI-open einmal neu starten.",
+            "DFR from text needs a new ComfyUI node: please restart NVAI-open once."))
     lora_files = _resolve_loras(p, entry)
     if lora_files:
         loras.apply(graph, lora_files)
@@ -1942,6 +1948,13 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
                 f"{_name(entry)} takes {limit} reference images."))
         p["reference_images"] = [_stage_image(a, t("Referenzbild", "Reference image")) for a in refs]
     recommended = _apply_recommended(p, entry)
+    if entry.get("workflow") in ("wan22_i2v", "wan22_t2v"):
+        # Wan 2.2 A14B (seit 1.2.2): mit den Lightning-LoRAs (optionale Dateien) 4 Schritte mit cfg 1 statt 20 mit 3,5
+        p["lightning"] = bool(registry.features_for(entry).get("lightning"))
+        if p["lightning"]:
+            for k in ("steps", "cfg"):
+                if p.get(k) is None:      # die Seite schickt leere Felder als None
+                    p[k] = workflows.WAN22_LIGHTNING[k]
     sparse = p.get("sparse_attention")
     if sparse and sparse not in (registry.features_for(entry).get("sparse_attention") or []):
         raise RuntimeError(t(f"{_name(entry)} kennt keine Sparse Attention „{sparse}“.",
@@ -1990,6 +2003,8 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
         "carry_frames": carry or None,
         # MiniMax H3: Schritte, CFG und Beschleuniger, wie sie wirklich liefen; dazu, was die Empfehlung gesetzt hat
         **(minimax.run_meta(entry, p) if wf in minimax.BUILDERS else {}),
+        # LTX-2.5 u. a.: INT8-Attention, wenn sie lief (MiniMax nennt sie in run_meta)
+        **({"int8_attention": True} if p.get("int8_attention") and wf not in minimax.BUILDERS else {}),
         **({"recommended": recommended} if recommended else {}),
     })
     if extension is None:

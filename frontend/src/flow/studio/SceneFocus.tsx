@@ -412,7 +412,7 @@ export function SceneToggles({ p, s, model, models, update }: {
   const items: ReactNode[] = []
   if (ltx && f.dfr && !noDfrWay(way)) {
     items.push(<Toggle key="dfr" on={dfr} label="DFR"
-      title={t('Höchste Qualität: über die ganze Länge scharf, rund dreimal so lang', 'Best quality: sharp over the whole clip, about three times the time')}
+      title={t('Höchste Qualität: über die ganze Länge scharf, rund doppelt so lang', 'Best quality: sharp over the whole clip, about twice the time')}
       onClick={() => set(dfr ? { quality: 'standard', temporal_upscale: null } : { quality: 'dfr' })} />)
   }
   if (ltx && f.motion_speed) {

@@ -1125,7 +1125,7 @@ function SceneFine({ p, s, model, models, update }: {
           )}
           <p className="muted small">{noDfr
             ? t('Mit Endbild, Schleife oder Layout rechnet LTX-2.5 im Standardweg.', 'With an end image, a loop or a layout, LTX-2.5 renders the standard way.')
-            : t('DFR: über die ganze Länge scharf, rund dreimal so lang.', 'DFR: sharp over the whole clip, about three times the time.')}</p>
+            : t('DFR: über die ganze Länge scharf, rund doppelt so lang.', 'DFR: sharp over the whole clip, about twice the time.')}</p>
           {speed < 1 && (
             <p className="muted small">{t('Zeitlupe: mit der LoRA „Slow Motion Control“ und einem Startbild.', 'Slow motion: with the "Slow Motion Control" LoRA and a start image.')}</p>
           )}
@@ -1449,8 +1449,8 @@ function ProjectProps({ p, models, onCommand, onShowModels }: {
       <p className="muted small">
         {t(`${p.scenes.length} Szenen, ${p.clips.length} Clips, Schnitt ${decimal(sec(p.edit_duration).toFixed(1))} s.`,
           `${p.scenes.length} scenes, ${p.clips.length} clips, edit ${decimal(sec(p.edit_duration).toFixed(1))} s.`)}{' '}
-        {t('LTX-2.5 rechnet mit 24 fps, 1080p als 1920 × 1088; den Rand schneidet der Export ab. Gemessen 5 s 1080p: DFR 786 s, Standard 241 s. DFR braucht das Detail-IC-LoRA (unter „Modelle“), sonst gilt Standard.',
-          'LTX-2.5 renders at 24 fps, 1080p as 1920 × 1088; the export crops the edge. Measured 5 s at 1080p: DFR 786 s, standard 241 s. DFR needs the detail IC-LoRA (under "Models"), otherwise standard applies.')}
+        {t('LTX-2.5 rechnet mit 24 fps, 1080p als 1920 × 1088; den Rand schneidet der Export ab. Gemessen 5 s 1080p: DFR rund 330 s, Standard rund 160 s. DFR braucht das Detail-IC-LoRA (unter „Modelle“), sonst gilt Standard.',
+          'LTX-2.5 renders at 24 fps, 1080p as 1920 × 1088; the export crops the edge. Measured 5 s at 1080p: DFR about 330 s, standard about 160 s. DFR needs the detail IC-LoRA (under "Models"), otherwise standard applies.')}
       </p>
       <h4>{t('Figuren', 'Characters')}</h4>
       <p className="muted small">

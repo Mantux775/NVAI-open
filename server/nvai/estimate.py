@@ -39,6 +39,7 @@ _TASK: dict[str, dict[str, float]] = {
     "image_512": {"mp": 512 * 512 / 1e6},
     "video_5s_1080": {"mp": 1920 * 1088 / 1e6, "secs": 5.0},
     "video_5s_560": {"mp": 1280 * 560 / 1e6, "secs": 5.0},
+    "video_5s_720": {"mp": 1280 * 720 / 1e6, "secs": 5.0},
     "video_5s_480": {"mp": 832 * 480 / 1e6, "secs": 5.0},
     "sfx_6s": {"secs": 6.0},
     "music_60s": {"secs": 60.0},
@@ -47,9 +48,10 @@ _TASK: dict[str, dict[str, float]] = {
     "upscale_5s": {"mp": 1024 * 576 / 1e6, "secs": 5.0},
 }
 
-# LTX-2.5 je Weg gegenüber Standard mit Text oder Startbild (notizen/laufzeiten.md): DFR 786 statt 251 s; Start- und
+# LTX-2.5 je Weg gegenüber Standard mit Text oder Startbild (notizen/laufzeiten.md): DFR 326 statt 159 s (30.11., mit
+# INT8-Attention; vorher 786 statt 251 s); Start- und
 # Endbild 154 statt 93–109 s, Schleife 125 s für 4 s; 48 fps kostete im Test kaum mehr (DFR 3 s in 194 s).
-_DFR = 786.0 / 251.0
+_DFR = 326.0 / 159.0
 _ENDS = 1.5
 _TEMPORAL = 1.1
 _LAYOUT = 1.4            # eine Stufe in voller Auflösung, nicht gemessen

@@ -183,8 +183,8 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('LTX-2.5: Bild und Ton in einem Durchgang', 'LTX-2.5: picture and sound in one pass'),
       text: t(
-        '5 s in 1280 × 704 dauern rund 93 s, in 1920 × 1088 rund 251 s.',
-        '5 s at 1280 × 704 take about 93 s, at 1920 × 1088 about 251 s.',
+        '5 s in 1280 × 704 dauern rund 93 s, in 1920 × 1088 rund 160 s (mit INT8-Attention, vorgewählt).',
+        '5 s at 1280 × 704 take about 93 s, at 1920 × 1088 about 160 s (with INT8 attention, preselected).',
       ),
     },
     {
@@ -427,8 +427,28 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('Höchste Qualität (DFR)', 'Best quality (DFR)'),
       text: t(
-        'Details bleiben über die ganze Länge, kostet rund das Dreifache (1080p, 5 s: 786 statt 241 s).',
-        'Detail holds over the whole length, costs about three times as long (1080p, 5 s: 786 instead of 241 s).',
+        'Details bleiben über die ganze Länge, kostet rund das Doppelte (1080p, 5 s: rund 330 statt 160 s).',
+        'Detail holds over the whole length, costs about twice as long (1080p, 5 s: about 330 instead of 160 s).',
+      ),
+    },
+    {
+      head: t('Körper in schneller Bewegung: Wan 2.2 A14B', 'Bodies in fast motion: Wan 2.2 A14B'),
+      text: t(
+        'Tanz, Sport, Akrobatik: Wan 2.2 A14B (aus Text oder Startbild) mit Lightning und INT8-Attention, vorgewählt '
+          + '720p und 5 s (rund 5 min), danach „Hochskalieren ×2“. Beim Turnen blieb der Körper in jedem Bild anatomisch '
+          + 'richtig, wo LTX-2.5 ihn verschmierte; ohne Ton. Die Zahl der Personen nennen („exactly one dancer“).',
+        'Dance, sport, acrobatics: Wan 2.2 A14B (from text or a start image) with Lightning and INT8 attention, '
+          + 'preselected 720p and 5 s (about 5 min), then “Upscale ×2”. In a gymnastics test the body stayed anatomically right '
+          + 'in every frame, where LTX-2.5 smeared it; no sound. Name the number of people (“exactly one dancer”).',
+      ),
+    },
+    {
+      head: t('INT8-Attention: schneller, gleich gut', 'INT8 attention: faster, just as good'),
+      text: t(
+        'Vorgewählt auf NVIDIA ab RTX 20. Gemessen 1080p 5 s: 168 statt 209 s, DFR 300 statt 404 s, Schleife 78 statt '
+          + '94 s; dieselben Gesichter, derselbe Bildaufbau, gleich scharf.',
+        'Preselected on NVIDIA from the RTX 20 series. Measured 1080p 5 s: 168 instead of 209 s, DFR 300 instead of '
+          + '404 s, a loop 78 instead of 94 s; the same faces, the same framing, just as sharp.',
       ),
     },
     {
@@ -839,9 +859,11 @@ const TIP_BY_FAMILY: Record<string, string> = {
     'Preselected: 2 MP (1408², the top end according to OpenMOSS). Posters and signs: describe the finished picture, text '
       + 'word for word in quotation marks with position and typeface.'),
   ltx25: t(
-    'Vorgewählt: 1080p mit DFR, 5 s (rund 13 min). Ein Absatz mit 4–8 Sätzen, laute Geräusche ausdrücklich nennen; ein '
+    'Vorgewählt: 1080p mit DFR und INT8-Attention, 5 s (rund 6 min). Ein Absatz mit 4–8 Sätzen, laute Geräusche '
+      + 'ausdrücklich nennen; ein '
       + 'Endbild hält Gesicht und Kamera. Auf 16 GB in 1920 × 832 höchstens 6 s.',
-    'Preselected: 1080p with DFR, 5 s (about 13 min). One paragraph of 4–8 sentences, name loud sounds explicitly; an end '
+    'Preselected: 1080p with DFR and INT8 attention, 5 s (about 6 min). One paragraph of 4–8 sentences, name loud sounds '
+      + 'explicitly; an end '
       + 'image holds face and camera. On 16 GB at 1920 × 832 at most 6 s.'),
   minimax_h3: t(
     'Vorgewählt: Turbo 8 + sol-attn + INT8 (9,4 s in 6,9 statt 37 min gemessen). Neigt zu Zeitlupe: jede Bewegung mit '
@@ -860,8 +882,10 @@ const TIP_BY_FAMILY: Record<string, string> = {
     'Bewegung ausdrücklich beschreiben. Auf 16 GB langsam; LTX-2.5 ist der schnellere Weg mit Ton.',
     'Describe the motion explicitly. Slow on 16 GB; LTX-2.5 is the faster way, with sound.'),
   wan22: t(
-    'Bewegung ausdrücklich beschreiben. Auf 16 GB sehr langsam (I2V: 5 s rund 55 min ohne LoRA); LTX-2.5 ist schneller.',
-    'Describe the motion explicitly. Very slow on 16 GB (I2V: 5 s about 55 min without a LoRA); LTX-2.5 is faster.'),
+    'Für Körper in schneller Bewegung. Vorgewählt 720p, 5 s mit Lightning und INT8 (rund 5 min), danach ×2 '
+      + 'hochskalieren; die Bewegung Schritt für Schritt beschreiben, Personen zählen.',
+    'For bodies in fast motion. Preselected 720p, 5 s with Lightning and INT8 (about 5 min), then upscale ×2; '
+      + 'describe the motion step by step, count the people.'),
   stable_audio: t(
     'Vorgewählt: 6 s (kurze Effekte 3–8 s). Den Klang beschreiben („heavy metal sword clash, single impact, dry“).',
     'Preselected: 6 s (short effects 3–8 s). Describe the sound (“heavy metal sword clash, single impact, dry”).'),

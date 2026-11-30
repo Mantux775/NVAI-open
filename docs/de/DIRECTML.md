@@ -6,9 +6,11 @@ AMDs PyTorch für Windows (ROCm) kennt Vega, Radeon VII und Polaris (RX 400/500)
 Kurzem, und für Intel-Karten hat PyTorch unter Windows weder CUDA noch ROCm. Seit 0.5.35 rechnet NVAI-open auf diesen
 Karten über **Vulkan**, das sie alle sprechen: Bilder und Videos mit **stable-diffusion.cpp**, Ton und Sprecherstimme
 mit **audio.cpp**. Beides sind kleine Programme ohne PyTorch. Auf der RX 5000 und RX 6500/6400 lässt sich seit 0.5.38
-stattdessen ComfyUI mit ROCm wählen ([Einzelheiten](INSTALL.md#amd-radeon-und-mehrere-grafikkarten-experimentell)). Das ist experimentell: Alles hier wurde auf einer NVIDIA-Karte
-gemessen, deren Speicher auf das begrenzt war, was eine 8-GB-Karte bekommt, teils mit abgeschalteten Matrix-Einheiten
-wie bei einer RX 5700 XT. Berichte in [Issue #3](https://github.com/Mantux775/NVAI-open/issues/3) helfen sehr.
+stattdessen ComfyUI mit ROCm wählen ([Einzelheiten](INSTALL.md#amd-radeon-und-mehrere-grafikkarten-experimentell)). Das ist experimentell: Die Zeiten hier stammen von einer NVIDIA-Karte,
+deren Speicher auf das begrenzt war, was eine 8-GB-Karte bekommt, teils mit abgeschalteten Matrix-Einheiten wie bei
+einer RX 5700 XT; nur die DirectML-Zeile kommt von einer echten RX 5700 XT. Auf dieser Karte läuft in
+[Issue #3](https://github.com/Mantux775/NVAI-open/issues/3) seit 0.5.37 Vulkan, nach den bisherigen Versuchen der
+beste Weg, noch ohne Zeiten. Berichte dort helfen sehr.
 
 ## Warum DirectML raus ist
 
@@ -23,7 +25,8 @@ Bild, fünfmal hintereinander. Derselbe Auftrag auf der Vergleichskarte:
 | Vergleichskarte, Vulkan ohne Matrix-Einheiten | 100 s |
 | Vergleichskarte, Vulkan | 40 s |
 
-Auf der RX 5700 XT lässt das über Vulkan rund 3,5 statt 6 Minuten erwarten; die echte Zahl bringt der nächste Test.
+Auf der RX 5700 XT lässt das über Vulkan rund 3,5 statt 6 Minuten erwarten. Auf der Karte aus Issue #3 läuft Vulkan
+inzwischen und war dort schnell, vor allem Stable Audio 3; Zeiten fehlen noch.
 Dazu kam: Video ging über DirectML gar nicht, es brauchte eine zweite Python-Umgebung mit dem alten PyTorch 2.4.1 und
 Eingriffe in ComfyUI, die jedes ComfyUI-Update brechen konnte. Vulkan sind zwei Programme mit fester Prüfsumme, und es
 nimmt Intel-Karten mit, statt sie auf dem Prozessor zu lassen.

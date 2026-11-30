@@ -28,8 +28,9 @@ REF = {
     "character": 22.0,        # FLUX 3 Klein: 2 Entwürfe in rund 1 MP aus Text (21,4–21,9 s je Auftrag)
     "character_ref": 48.0,    # dasselbe mit einer Vorlage als Referenzbild (47–49 s)
     "start_image": 77.0,      # FLUX 3 Klein mit Referenz: 2 Bilder 1920 × 1088 (74–80 s)
-    "video_standard": 52.0,   # LTX-2.5 1920 × 1088 Standard, je Clip-Sekunde (4 s: 163–181 s, 6 s: 272–336 s)
-    "video_dfr": 157.0,       # LTX-2.5 1920 × 1088 DFR, je Clip-Sekunde (5 s: 786 s)
+    "video_standard": 34.0,   # LTX-2.5 1920 × 1088 Standard, je Clip-Sekunde (30.11. mit INT8-Attention: 5 s 159 s;
+    #                           vorher 4 s 163–181 s, 6 s 272–336 s)
+    "video_dfr": 64.0,        # LTX-2.5 1920 × 1088 DFR, je Clip-Sekunde (30.11. mit INT8: 5 s 300–326 s; vorher 786 s)
     "video_720": 21.0,        # LTX-2.5 1280 × 704 Standard mit Startbild, je Clip-Sekunde (5 s: 93–109 s)
     "voice_line": 7.0,        # Qwen3-TTS 1.7B je Satz, warm
     "voice_load": 45.0,       # erster Satz nach dem Start: Modell laden

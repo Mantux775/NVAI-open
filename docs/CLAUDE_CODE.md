@@ -94,7 +94,7 @@ All `generate_*` tools **block until done** and return absolute file paths. Limi
 video, 30 for everything else, plus up to an hour in the queue. A call that runs past its limit does not fail: it
 returns `pending: true` with the `job_id`, and the job keeps running and lands in the history. **Never submit it
 again**; call `job_status(job_id, wait_s=600)` until it is done. For long renders (1080p with `quality="dfr"`: 5 s about
-13 minutes, 6 s with a start image about 25) use `generate_video(..., wait=False)` right away. `progress` counts
+6 minutes, 6 s with a start image up to 25) use `generate_video(..., wait=False)` right away. `progress` counts
 sampling passes, not time, so estimate from the [run times](#run-times).
 
 ## Workflow
@@ -118,8 +118,8 @@ both in step when a new finding comes in.
 | Exact construction, counts or gaze with FLUX 3 | `upsample_prompt=False` with a full prompt in whole sentences | a second fishing line in 4 of 6 images with the upsampler, in 0 of 2 without |
 | Photographic look | `krea2-turbo-nvfp4`, state the framing ("medium shot from the waist up, his whole head inside the frame") | without it the head was cut off in 3 of 3 images, with it in 0 of 2; ~20 s |
 | Poster, sign, graphic with text, free to sell | `moss-image-sft-int8` (Apache-2.0), 50 steps; describe the finished image, text in quotation marks with position and typeface | letter-perfect in every test; ~51 s |
-| Many quick drafts, then one final image | `jeveration`, `batch_size=8` (512 × 512); then the picked draft as `image_asset_id` to `qwen-image-2512-nvfp4` with `denoise=0.55`, the same prompt, 1024², Wuli Turbo LoRA, `steps=4`, `cfg=1` | eight drafts in ~3 s; layout and light stayed, the angle in 4 of 6, "SUPPLIES" right in 5 of 6, ~22 s; at 0.70 a lid went missing, from 0.85 the angle changed |
-| Best result without settings | leave size, length and quality empty: `features.recommended` fills them (Qwen-Image-2512 1328², FLUX 3 1440², Krea 2 and MOSS-Image 1408², LTX-2.5 1920 × 1088 for 5 s with `quality="dfr"`, Stable Audio 3 60 s) | Qwen native: finer detail at double the time; LTX-2.5 DFR keeps faces and fabric sharp (5 s: 786 instead of 241 s) |
+| Many quick drafts, then one final image | `jeveration`, `batch_size=8` (512 × 512); then the picked draft as `image_asset_id` to `qwen-image-2512-nvfp4` with `denoise=0.55`, the same prompt, 1024², Wuli Turbo LoRA, `steps=4`, `cfg=1` | eight drafts in ~2.5 s; layout and light stayed, the angle in 4 of 6, "SUPPLIES" right in 5 of 6, ~22 s; at 0.70 a lid went missing, from 0.85 the angle changed |
+| Best result without settings | leave size, length and quality empty: `features.recommended` fills them (Qwen-Image-2512 1328², FLUX 3 1440², Krea 2 and MOSS-Image 1408², LTX-2.5 1920 × 1088 for 5 s with `quality="dfr"`, Stable Audio 3 60 s) | Qwen native: finer detail at double the time; LTX-2.5 DFR keeps faces and fabric sharp (5 s: about 330 instead of 160 s) |
 | Size | standing figure portrait (832 × 1216, Qwen 1056 × 1584), vehicle landscape (`features.sizes`) | in a square, figures lose their feet more often |
 | Small faces (a whole figure in 1080p) | frame people from the knees up or closer, or recompute the face with the original photo (`recompute_face`); check the eyes at full size | with the head about 100–120 px, FLUX 3 and LTX-2.5 drew uneven or crooked eyes, LTX-2.5 also in DFR |
 | Eyes of a walking person (face 140–220 px) | LTX-2.5 with DFR, render several seeds and keep the cleanest; MiniMax H3 at 768p kept them clean over 5 s (mind its license) | the eyes varied strongly from seed to seed; the dev model with CFG and a single full-resolution stage, also with 20 steps, did not help |
@@ -130,7 +130,9 @@ both in step when a new finding comes in.
 | Animating a sign | start image only, a locked-off camera | the lettering stayed sharp over 4 s; a cinemagraph loop barely moved the rain |
 | Choosing | `batch_size=4`, compare at full resolution | one model load instead of four; anatomy errors are a failure rate |
 | Video | LTX-2.5, one present-tense paragraph of 4–8 sentences, loud sound sources named | sounds described as soft came out at −41 to −52 LUFS |
-| Long video render | `generate_video(wait=False)`, then `job_status(job_id, wait_s=600)` | 1080p DFR: 5 s ~13 min; a blocking call returns `pending`, never resubmit |
+| Bodies in fast motion (dance, sport, acrobatics) | `wan22-t2v-a14b`, or `wan22-i2v-a14b` with a start image; leave size, length, steps and `int8_attention` empty (1280 × 720, 5 s, Lightning 4 steps, INT8); name the count ("exactly one dancer"); then `upscale_video` | in a gymnastics test (a cartwheel in the prompt) the body stayed anatomically right in every frame, LTX-2.5 smeared it; ~290 s (start image ~310 s) + 25 s to 2560 × 1440 |
+| Faster video in 1080p | leave `int8_attention` empty: preselected for LTX-2.5 on NVIDIA cards from the RTX 20 series | 1080p 5 s in 168 instead of 209 s, DFR from a start image 300 instead of 404 s, a loop 78 instead of 94 s; same faces, framing, sharpness and motion |
+| Long video render | `generate_video(wait=False)`, then `job_status(job_id, wait_s=600)` | 1080p DFR: 5 s about 5–7 min on 16 GB; a blocking call returns `pending`, never resubmit |
 | Fixed framing | "Static camera, a locked-off medium shot; the framing stays exactly as in the first frame."; if it must hold, an end image too | "stays still" pushed in to an extreme close-up; the prompt alone pushed in 3 of 3 times |
 | Loop or end image | only with a still camera, and only if the background may stand still | water and smoke stood as still as the shore, even when the prompt asked them to move |
 | Moving background (water, smoke, wind, rain, lights) | only a start image, and name what moves (on a camera move, the street too) | water and smoke kept moving; the camera of a medium-wide side view stayed put in 14 of 18 clips; a night street with a locked-off camera and nothing named stood still (MiniMax H3) |
@@ -172,11 +174,12 @@ Measured on an RTX 5060 Ti 16 GB (PCIe 4.0 x8) with a Ryzen 7 5700X and 64 GB of
 | Sound effect 6 s / music 60 s / 300 s | Stable Audio Open / Stable Audio 3 | ~12 s / 9–12 s / ~64 s |
 | Speech 5.8 s / voice taken over 3 s (first job of a session +20–65 s loading) | Qwen3-TTS 1.7B | ~2.3 s / ~2 s |
 | Video with sound 1280 × 704, 5 s; with a start image | LTX-2.5 NVFP4 | ~93 s; ~109 s |
-| Start and end image 5 s / loop 4 s, 1280 × 704 | LTX-2.5 NVFP4 | ~154 s / ~125 s |
-| Video 1920 × 1088, 5 s, standard / DFR | LTX-2.5 NVFP4 | ~241 s / ~786 s |
+| Start and end image 5 s / loop 4 s with INT8 attention, 1280 × 704 | LTX-2.5 NVFP4 | ~154 s / ~78 s |
+| Video 1920 × 1088, 5 s, standard / DFR (INT8 attention) | LTX-2.5 NVFP4 | ~160 s / ~330 s |
 | 1920 × 832 from a start image, DFR 6 s / 5 s / extend by 3 s | LTX-2.5 NVFP4 | ~305–326 s / ~242 s / ~146–150 s |
 | 1920 × 832, DFR 8 s (exceeds 16 GB, avoid) | LTX-2.5 NVFP4 | 20 to over 60 min |
 | Video to a given sound, 20 s, 1024 × 576 | LTX-2.5 NVFP4 | ~302 s |
+| Video 1280 × 720, 5 s, Lightning + INT8 attention: from text / from a start image | Wan 2.2 A14B fp8 | ~290 s / ~310 s |
 | Mesh from an image | TripoSG | ~60 s warm, ~180 s cold |
 | Restore a photo, 2 variants at 2 MP / with colorizing | FLUX 3 Klein NVFP4 | ~150 s / ~200 s |
 | Sharpen 1024² → 2048² | SeedVR2 7B NVFP4 | ~6 s |
@@ -216,7 +219,7 @@ Measured on an RTX 5060 Ti 16 GB (PCIe 4.0 x8) with a Ryzen 7 5700X and 64 GB of
   Qwen3.5-4B writes the whole 512 × 512 image in one pass, 135–170 ms per image; composition and light work, no
   lettering, rough construction and faces. Text to image only: no references, mask or LoRAs. Finish the picked draft
   with Qwen-Image-2512 as above (the web interface does that with "⇧ Finish"). It runs in its own worker next to
-  ComfyUI and takes about 9 GB (10.2 GB with the word table on the card when there is room); the two take turns on a 16 GB
+  ComfyUI and takes about 9 GB (about 10 GB with the word table on the card when there is room); the two take turns on a 16 GB
   card. Details: [JEVERATION.md](JEVERATION.md).
 
 On RTX 20/30/40 use the INT8 versions (`…-int8`); `list_models` marks what suits the detected card as `recommended` and
@@ -411,8 +414,8 @@ after starting NVAI-open, 65 s after a long run of image and video jobs).
 `ltx25-distilled-nvfp4` (RTX 50) or `ltx25-distilled-int8` (RTX 20/30/40): picture and sound in one pass, MP4.
 LTX-2 Community License, free below US$10 million revenue. `fps=24`, sizes from `features.sizes` (multiples of 64;
 1280 × 704 is 720p, 1920 × 1088 is 1080p), frames 8n+1 (97 = 4 s, 121 = 5 s, up to 481 = 20 s). Prefer the higher
-quality and say what it costs: 1920 × 1088 takes about 2.7 times as long as 1280 × 704, `quality="dfr"` about three
-times. On 16 GB keep a clip at 1920 × 832 to 6 s at most (8 s with DFR ran 20 to over 60 minutes); build longer scenes
+quality and say what it costs: 1920 × 1088 takes about twice as long as 1280 × 704, `quality="dfr"` about twice that
+again. On 16 GB keep a clip at 1920 × 832 to 6 s at most (8 s with DFR ran 20 to over 60 minutes); build longer scenes
 from parts.
 
 **Writing the prompt** (Lightricks' order): one paragraph in the present tense, 4–8 sentences: shot → setting and
@@ -429,8 +432,8 @@ negated: "does not reach into the bucket" was ignored twice.
 - `image_asset_id`: start image. Describe only the motion; match its aspect ratio.
 - `end_image_asset_id`: last frame; `loop=True` uses the start image as the end image too (only with a still camera,
   otherwise the last frames fall apart).
-- `quality="dfr"`: detail over the whole clip (edge sharpness of a face after 2 s 625 instead of 211), about three
-  times the time; needs the detail IC-LoRA (gated); not with an end image or a loop. `temporal_upscale=True` gives
+- `quality="dfr"`: detail over the whole clip (edge sharpness of a face after 2 s 625 instead of 211), about twice
+  the time; needs the detail IC-LoRA (gated); not with an end image or a loop. `temporal_upscale=True` gives
   48 fps.
 - `auto_duration=True`: the model picks the length from the action. `audio_asset_id`: the picture follows a given sound
   (at most 20 s), which stays unchanged in the MP4. The length is rounded up to the frame grid and the rest is
@@ -444,6 +447,9 @@ negated: "does not reach into the bucket" was ignored twice.
   Not with a start or end image, a loop, a given sound, 48 fps or automatic length (then the last frame becomes the
   start image). At a hard cut the frame step stood out 1.9–2.5×, with the chain at most 1.6×, like ordinary motion.
 - `crf` (default 12, about 16 Mbit/s at 1080p; the softness comes from the model, not the encoder).
+- `int8_attention` (empty = preselected on NVIDIA from the RTX 20 series, not on AMD): the attention in INT8
+  (comfy-kitchen), 2.9 times as fast per call as cuDNN; 1080p 5 s in 168 instead of 209 s, DFR 300 instead of
+  404 s, same faces, framing and sharpness. `False` turns it off.
 
 If an optional file is missing (DFR, 48 fps, automatic length), `features.missing` names the Hugging Face page.
 
@@ -590,10 +596,14 @@ Measured with one character over many comedy clips and an explainer video:
 
 ### Other video models
 
-- **Wan:** describe the motion explicitly, or little happens. 832 × 480 is the cheap default, frames 4n+1, output WEBM.
-  Wan 2.1 T2V 1.3B for fast tries, Wan 2.2 TI2V 5B for quality (13 GB VRAM). **Wan 2.2 I2V A14B** (image to video,
-  loads two experts one after the other): on 16 GB 5 s at 1280 × 560 took 55 minutes, with the 4-step LoRA 6.5 minutes,
-  and both came out in slow motion; for people in a scene LTX-2.5 stays the better choice.
+- **Wan:** describe the motion explicitly, or little happens. 832 × 480 is the cheap default, frames 4n+1.
+  Wan 2.1 T2V 1.3B for fast tries, Wan 2.2 TI2V 5B for quality (13 GB VRAM). **Wan 2.2 A14B** (`wan22-t2v-a14b` from
+  text, `wan22-i2v-a14b` from a start image; two experts loaded one after the other) is the choice for **bodies in fast
+  motion**: with the Lightning LoRAs (4 steps, cfg 1) and INT8 attention, both preselected, 5 s at 1280 × 720 take about
+  290 s (start image 308 s) on 16 GB, MP4 at 16 fps without sound. In a gymnastics test (a cartwheel in the prompt)
+  the body stayed anatomically right in every frame, where LTX-2.5 smeared it; LTX-2.5 stays more natural in calm scenes and has sound. Name the number of people
+  ("exactly one dancer"), otherwise two came. At 960 × 544 it takes 130 s, but the hard move did not come there. Then
+  `upscale_video` (RelayVSR ×2): 2560 × 1440 in 25 s.
 - Text-to-video models take no start image; an image-to-video model without `image_asset_id` fails with a clear
   message.
 - **Kandinsky 6** (since 0.5.25, `kandinsky6-pro-distill-int8` / `kandinsky6-lite-distill-int8`, NVIDIA only):

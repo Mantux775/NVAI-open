@@ -34,7 +34,7 @@ server = MCPServer(
         "Unity or Blender. A call that runs too long (video: 65 min of render time, others 30 min; "
         "queue time does not count) returns pending=true with a job_id instead: the job keeps "
         "running, never submit it again, call job_status(job_id, wait_s=600) until it is done. For "
-        "long video renders (1080p dfr: 13-25 min) or several clips in a row, use "
+        "long video renders (1080p dfr: 5-25 min) or several clips in a row, use "
         "generate_video(wait=False) and job_status. Call health() first: it shows the backend, the "
         "active models and the queue. On an AMD Radeon the -nvfp4 ids below are the wrong choice: use the "
         "versions list_models marks as recommended (FP8 or bf16 on a Radeon RX 9000, INT8 "
@@ -104,7 +104,7 @@ server = MCPServer(
         "helmet). Not needed for flux3-klein-* and moss-image-sft-int8: they expand internally.\n\n"
         "VIDEO -- the recommended model is LTX-2.5 (ltx25-distilled-nvfp4 on RTX 50, "
         "ltx25-distilled-int8 on older cards): picture and sound in one pass, 5 s at 1280x704 "
-        "in ~93 s, at 1920x1088 in ~251 s on an RTX 5060 Ti. FACES (measured): LTX has no "
+        "in ~93 s, at 1920x1088 in ~160 s on an RTX 5060 Ti. FACES (measured): LTX has no "
         "identity lock and works on 32-px cells, so keep a person's face large (medium shot or "
         "closer; faces of 100-200 px and running extras melted), make the start image with "
         "flux3-klein-* from a frontal, sharp reference, hold framing and face with an end image "
@@ -139,9 +139,13 @@ server = MCPServer(
         "face drifted from the photo or the eyes lost their pupils (small faces), recompute_face "
         "with the original photo redraws it in every frame (not for clips with speech: the mouth "
         "stays still).\n"
-        "Prefer the higher quality and say so: final videos at 1920x1088 (5 s in ~251 s, about "
-        "2.7 times 720p), start images in that size too, and quality='dfr' when the model's "
-        "features.dfr is true (detail stays sharp over the whole clip, about 3 times the time; not "
+        "BODIES IN FAST MOTION (dance, sport, acrobatics): wan22-t2v-a14b, or wan22-i2v-a14b with a start "
+        "image; leave size, length, steps and int8_attention empty (1280x720, 5 s, Lightning 4 steps, INT8 "
+        "attention, ~290 s, no sound), name the number of people ('exactly one dancer', otherwise two came), "
+        "then upscale_video to 2560x1440 (25 s). In a gymnastics test the body stayed anatomically right where LTX-2.5 smeared it.\n"
+        "Prefer the higher quality and say so: final videos at 1920x1088 (5 s in ~160 s, about "
+        "twice 720p), start images in that size too, and quality='dfr' when the model's "
+        "features.dfr is true (detail stays sharp over the whole clip, about twice the time; not "
         "with an end image or loop). If the face has to stay recognizable "
         "after a zoom out or a big move, give an end image made with flux3-klein-* and the same "
         "references (the last frame then matches it; a wider end image comes from outpaint, "
@@ -449,7 +453,7 @@ async def job_status(job_id: str, wait_s: int = 0, ctx: Context | None = None) -
     Done: the same result as the generate_* tool (files, asset_ids, seed, caption, lossless_files). Still queued or
     running: pending=true with status, progress (0-1) and stage, e.g. 'Pass 2/3 · Step 4/8'; the progress counts
     sampling passes equally, not time, so no ETA is given -- estimate from the measured times instead (5 s LTX-2.5
-    at 1920x1088: ~4 min standard, ~13 min dfr). Error or cancelled: ok=false with the reason.
+    at 1920x1088: ~3 min standard, ~6 min dfr). Error or cancelled: ok=false with the reason.
 
     Args:
         job_id: The job_id from the earlier call.
@@ -1148,14 +1152,14 @@ async def generate_video(
 
     Takes one to several minutes, depending on the model. The frame count is rounded to the
     grid the model requires (Wan 4n+1, LTX 8n+1). Blocks until done (up to 65 min of render time;
-    queue time does not count). Long renders -- 1080p with quality='dfr' takes ~13 min for 5 s and
-    ~25 min for 6 s with a start image -- or several clips in a row: pass wait=False, which returns the
+    queue time does not count). Long renders -- 1080p with quality='dfr' takes ~6 min for 5 s (on 16 GB up to
+    ~9) and up to ~25 min for 6 s with a start image -- or several clips in a row: pass wait=False, which returns the
     job_id at once, then call job_status(job_id, wait_s=600) until done. A blocking call that runs
     out of time also returns pending=true with the job_id instead of an error; never submit again.
 
     RECOMMENDED: LTX-2.5 (ltx25-distilled-nvfp4, or ltx25-distilled-int8 on RTX 20/30/40):
     picture and sound in one pass, MP4. Use fps=24, sizes from its features.sizes: 1920x1088
-    (1080p) for final videos, about 2.7 times as long as 1280x704 (720p, for drafts) -- say so
+    (1080p) for final videos, about twice as long as 1280x704 (720p, for drafts) -- say so
     to the user. Frames 97 = 4 s, 121 = 5 s, up to 481 = 20 s.
 
     FACES, VOICES AND CHARACTERS (LTX-2.5, measured): there is no identity lock and no voice input --
@@ -1288,7 +1292,7 @@ async def generate_video(
         quality: LTX-2.5: 'standard' or 'dfr' (Diffusion Fidelity Rendering: detail
             keyframes plus a detail IC-LoRA). Measured at 1080p: faces and fabric stay sharp over
             the whole clip (face 2.5 to 3 times the edge sharpness of 'standard' after 2 s), at
-            about three times the time (5 s: 786 instead of 241 s). Empty = 'dfr' when the model preselects
+            about twice the time (5 s: about 330 instead of 160 s). Empty = 'dfr' when the model preselects
             it and features.dfr is true, else 'standard'; tell the user the time. Not with an end image, a
             loop or guide_asset_id (empty then means 'standard').
         temporal_upscale: LTX-2.5 with quality='dfr': double frame rate at the same

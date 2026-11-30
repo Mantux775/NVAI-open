@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import logging
 import math
 import os
 import re
@@ -39,6 +40,8 @@ from . import comfy, config, db, gpu, i18n, jobs, registry, workflows
 from .i18n import t
 from .loras import compatible as lora_fits
 from .schemas import GenerateAudioRequest, GenerateImageRequest, GenerateSpeechRequest, GenerateVideoRequest, Job
+
+log = logging.getLogger(__name__)
 
 TICKS_PER_SECOND = 254_016_000_000
 UNDO_LIMIT = 100
@@ -1940,7 +1943,9 @@ def scene_carry(p: dict[str, Any], s: dict[str, Any]) -> str | None:
 def _video_size(model_id: str | None, p: dict[str, Any], params: dict[str, Any]) -> dict[str, int]:
     """LTX-2.5 rechnet in Vielfachen von 64: 1080p als 1920 × 1088, sonst 1280 × 704 (Hochformat gedreht). Modelle
     mit eigenem Bilderraster (features.frame_rule, MiniMax H3): die lange Seite ihres größten Formats (1344), die kurze
-    nach dem Seitenverhältnis des Projekts auf 32 gerundet, höchstens ihr 768p (1920 × 832 -> 1344 × 576, gemessen)."""
+    nach dem Seitenverhältnis des Projekts auf 32 gerundet, höchstens ihr 768p (1920 × 832 -> 1344 × 576, gemessen).
+    Andere Modelle mit Vorwahl (features.recommended.size, Wan 2.2 A14B: 1280 × 720) bekommen diese, gedreht fürs
+    Hochformat; ohne Vorwahl 832 × 480."""
     if params.get("width") and params.get("height"):
         return {"width": int(params["width"]), "height": int(params["height"])}
     w, h = p["settings"]["width"], p["settings"]["height"]
@@ -1958,7 +1963,8 @@ def _video_size(model_id: str | None, p: dict[str, Any], params: dict[str, Any])
     big = max(w, h) >= 1900
     long_side, short_side = (1920, 1088) if big else (1280, 704)
     if not (model_id or "").startswith("ltx"):
-        long_side, short_side = (832, 480)
+        rec = (feats.get("recommended") or {}).get("size")
+        long_side, short_side = (max(rec), min(rec)) if rec else (832, 480)
     return {"width": long_side, "height": short_side} if w >= h else {"width": short_side, "height": long_side}
 
 
@@ -2131,6 +2137,10 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
     # Aufrunden, damit der Take die ganze Szene füllt (seit 0.5.26): Gerundet blieben bei Längen neben dem Raster bis
     # zu 3 Bilder am Szenenende schwarz (5,5 s: 129 statt 132 Bilder); Längen auf dem Raster bleiben gleich (4 s: 97)
     frames = min(workflows.LTX25_MAX_FRAMES, max(9, math.ceil(secs * fps / step - 1e-6) * step + 1))
+    if feats.get("max_frames") and not feats.get("frame_rule"):
+        # Länge, auf die das Modell trainiert ist (Wan 2.2 A14B: 81 Bilder = 5 s); längere Szenen bekommen einen Take
+        # dieser Länge, wie MiniMax H3 im eigenen Raster
+        frames = min(frames, int(feats["max_frames"]))
     if feats.get("frame_rule"):
         # Eigenes Raster und feste Bildrate (MiniMax H3: 17k+5 bei 24 fps), Länge in den Grenzen des Modells
         fps = int(feats.get("fps") or fps)
@@ -2175,8 +2185,8 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
         extra["audio_pad"] = True
     if entry and entry.get("family") == "ltx25" and "quality" not in extra:
         # HQ 1080p (Nutzer 26.10.2026): „Höchste Qualität (DFR)“, wenn das Detail-IC-LoRA da ist und weder Endbild
-        # noch Schleife verlangt sind, die DFR nicht kann (gemessen 5 s 1080p: Details über die ganze Länge, 786 statt
-        # 241 s)
+        # noch Schleife verlangt sind, die DFR nicht kann (gemessen 5 s 1080p: Details über die ganze Länge, seit
+        # 30.11. mit INT8-Attention rund 330 statt 160 s)
         wants = p["settings"].get("video_quality", "dfr")
         dfr = (wants == "dfr" and registry.features_for(entry).get("dfr")
                and not (extra.get("end_image_asset_id") or extra.get("loop")))
@@ -2297,7 +2307,7 @@ async def generate(pid: str, scene_ids: list[str] | None = None) -> dict[str, An
     p = await asyncio.to_thread(refresh, pid)
     _resolve_chain_markers(p)
     # Auch genannte Szenen nur ohne laufenden Auftrag (Rechtsklick „Erzeugen“ auf eine Auswahl schickte sonst laufende
-    # Szenen doppelt, bei LTX-2.5 mit DFR rund 13 min)
+    # Szenen doppelt, bei LTX-2.5 mit DFR rund 6 min)
     wanted = [s for s in p["scenes"] if not s.get("waiting_for") and not s.get("jobs")
               and (s["id"] in scene_ids if scene_ids else not s.get("take"))]
     # Reihenfolge in der GPU-Schlange: Ton und Bilder zuerst (kurz, schnelle Rückmeldung), dann Videos nach Modell,
@@ -2643,6 +2653,28 @@ async def make_preview(asset_id: str) -> None:
         _previews.discard(asset_id)
 
 
+async def _unlink_soon(paths: list[Path], timeout: float = 15.0) -> None:
+    """Dateien eines eben beendeten Renderers löschen. Er läuft hinter dem Starter des ComfyUI-venv als eigener
+    Prozess, den Windows erst kurz nach dem Starter beendet; bis dahin hält er seine Dateien offen, und ein einmaliger
+    Löschversuch scheiterte still (im vollen Funktionstest von 1.2.1 und 1.2.2 blieb so die 48-Byte-Vorschau eines
+    abgebrochenen Exports liegen). Deshalb bis `timeout` alle halbe Sekunde erneut."""
+    deadline = time.monotonic() + timeout
+    left = list(paths)
+    while True:
+        still = []
+        for f in left:
+            try:
+                f.unlink(missing_ok=True)
+            except OSError:
+                still.append(f)
+        left = still
+        if not left or time.monotonic() >= deadline:
+            break
+        await asyncio.sleep(0.5)
+    for f in left:
+        log.warning("Rest eines abgebrochenen Exports nicht löschbar: %s", f.name)
+
+
 @jobs.register("studio_export")
 async def _export(job: Job, ctx: jobs.JobContext) -> list[str]:
     """studio_render.py im ComfyUI-venv (PyAV mit NVENC/AMF/QSV, NumPy); Fortschritt als JSON-Zeilen."""
@@ -2693,12 +2725,7 @@ async def _export(job: Job, ctx: jobs.JobContext) -> list[str]:
         plan_path.unlink(missing_ok=True)
         if not ok:
             # Abgebrochen oder gescheitert: die halbe Ausgabe hat keinen Eintrag und wäre sonst unsichtbarer Ballast
-            for f in (out, preview):
-                if f is not None:
-                    try:
-                        f.unlink(missing_ok=True)
-                    except OSError:
-                        pass
+            await _unlink_soon([f for f in (out, preview) if f is not None])
     meta = {"studio_project": pid, "preset": preset, **result}
     if preview is not None and preview.exists():
         meta["preview"] = preview.name
