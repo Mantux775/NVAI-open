@@ -88,7 +88,7 @@ server = MCPServer(
         "different person). Not available on the Mac.\n"
         "DRAFTS: jeveration (Jeveration, Apache-2.0, NVIDIA RTX 30 or newer with 16 GB, not on the "
         "Mac) writes a whole 512x512 picture in one pass of a language model: batch_size=8 gives "
-        "eight drafts in ~2 s (0.2 s each, plus ~30 s loading the first time). Text only, no "
+        "eight drafts in ~2.5 s (0.15 s each, plus ~30 s loading the first time). Text only, no "
         "lettering, no references, mask or LoRAs. To finish a draft, call generate_image with "
         "qwen-image-2512-nvfp4, image_asset_id=<draft>, denoise=0.55, the same prompt and 1024x1024 "
         "(with the Wuli Turbo LoRA steps=4, cfg=1, ~22 s, 8 s when Qwen is still loaded): layout and "

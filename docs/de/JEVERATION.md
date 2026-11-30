@@ -23,19 +23,23 @@ zeichnet ihn in 1024 × 1024; mit der Wuli-Turbo-LoRA in 4 Schritten. Schrift ko
 
 | RTX 5060 Ti, 16 GB | Zeit |
 |---|---|
-| 8 Entwürfe, Modell geladen | 3,0 s (190 bis 210 ms je Bild) |
+| 8 Entwürfe, Modell geladen | 2,2 bis 2,6 s (135 bis 170 ms je Bild) |
 | 8 Entwürfe, erster Auftrag nach dem Start | 30 bis 47 s (Laden), direkt nach der Installation bis 70 s |
-| Fertigstellen nach Entwürfen | rund 22 s; 8 s, wenn Qwen noch geladen ist; 43 bis 57 s, wenn ComfyUI erst startet |
-| Wieder Entwürfe nach dem Fertigstellen | 4,4 bis 6 s für 4 bis 8 Entwürfe |
+| Fertigstellen nach Entwürfen | rund 22 s; 8 s, wenn Qwen noch geladen ist; 43 bis 59 s, wenn ComfyUI erst startet |
+| Wieder Entwürfe nach dem Fertigstellen | 4 bis 6 s für 4 bis 8 Entwürfe |
 
 - **Anordnung und Licht bleiben, Schrift kommt:** Bei Änderungsgrad 0,55 blieb der Blickwinkel in 4 von 6 fertigen
   Bildern, und „SUPPLIES“ stand in 5 von 6 richtig (einmal kam ein zweites, falsch geschriebenes Wort dazu). Bei 0,70
   fehlte ein Deckel, ab 0,85 kippt der Blickwinkel.
-- **Grafikspeicher:** NVAI-open lädt Bildkopf und Decoder in bfloat16 (sie rechnen ohnehin unter autocast) und lässt
-  Qwens Worttabelle im Arbeitsspeicher: Die Pixel sind dieselben wie mit der Pipeline des Projekts (8 von 8 Seeds
-  gleich), es braucht aber 11,2 statt 13,9 GB. Bleiben mindestens 1,8 GB frei, kommt die Worttabelle mit auf die Karte
-  (12,4 GB): rund 197 statt 228 ms je Bild. Das lässt Platz für Desktop und Browser. Ein anderes Modell auf der Karte wartet solange im Arbeitsspeicher (zurück in rund
-  2,5 s), und reicht der Speicher trotzdem nicht, beendet NVAI-open ein untätiges ComfyUI.
+- **Grafikspeicher:** NVAI-open lädt Bildkopf und Decoder in bfloat16 (sie rechnen ohnehin unter autocast), rechnet
+  Jeveras LoRA-Adapter in die Gewichte des Rückgrats ein und lässt Qwens Worttabelle im Arbeitsspeicher: rund 9 statt
+  13,9 GB, und mit der Worttabelle auf der Karte (bleiben mindestens 1,8 GB frei, rund 10,2 GB) rund 146 statt 197 ms
+  je Bild. Die Bilder sind nicht mehr Pixel für Pixel die der Projekt-Pipeline, aber gleichwertig (gleiche Seeds
+  ergeben denselben Aufbau). Das lässt Platz für Desktop und Browser. Ein anderes Modell auf der Karte wartet solange
+  im Arbeitsspeicher (zurück in rund 2,5 s), und reicht der Speicher trotzdem nicht, beendet NVAI-open ein untätiges
+  ComfyUI.
+
+  ![Vier Entwürfe mit gleichen Seeds und Prompts: oben wie in 1.2.0, unten mit eingerechneten Adaptern (1.2.1)](../images/jeveration-lighter.jpg)
 - **Download:** 17,9 GB (Jeveration, Qwen3.5-4B, TA-TiTok und der CLIP-Textturm), alles Apache-2.0 oder MIT.
   „⇧ Fertigstellen“ braucht Qwen-Image-2512, am besten mit der Wuli-Turbo-LoRA (unter „Modelle“).
 - **Nur Text zu Bild:** kein Startbild, keine Referenzbilder, keine Maske und keine LoRAs, nur 512 × 512.

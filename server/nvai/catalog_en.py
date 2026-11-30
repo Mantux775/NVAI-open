@@ -910,7 +910,7 @@ EN: dict[str, dict[str, Any]] = {
         ],
     },
     "jeveration": {
-        "name": "Jeveration (drafts in 0.2 s)",
+        "name": "Jeveration (drafts in 0.15 s)",
         "best_for": "Instant drafts: eight images in two seconds, then finish the best one",
         "features": {
             "sizes": [{"label": "512 × 512 — Jeveration", "w": 512, "h": 512}],
@@ -921,7 +921,7 @@ EN: dict[str, dict[str, Any]] = {
         "description": (
             "Not a diffusion model: a frozen language model (Qwen3.5-4B with adapters) reads the prompt and decides "
             "all 128 image tokens in one single pass, and a decoder turns them into 512 × 512 pixels (Liu, Li, Zhang, "
-            "Wang 2026). Measured on an RTX 5060 Ti: 193 to 235 ms per image, about 30 times faster than Krea 2 Turbo "
+            "Wang 2026). Measured on an RTX 5060 Ti: 135 to 170 ms per image, about 30 times faster than Krea 2 Turbo "
             "at the same size.\n\n"
             "Composition and light work, lettering does not (letter salad instead of \"SUPPLIES\"), construction and "
             "faces stay rough. Meant as a draft: \"⇧ Finish\" under the results gives the picked draft as the start "
@@ -930,7 +930,7 @@ EN: dict[str, dict[str, Any]] = {
             "Runs in a process of its own next to ComfyUI; on 16 GB it takes turns with the other models and, with "
             "enough system RAM, waits there (back in about 2.5 s). NVIDIA only, RTX 30 or newer with 16 GB."
         ),
-        "pros": ["One image in about 0.2 s: eight drafts in a little over two seconds",
+        "pros": ["One image in about 0.15 s: eight drafts in a little over two seconds",
                  "Composition and light work, good for trying out prompts",
                  "Apache-2.0, no revenue limit"],
         "cons": ["Only 512 × 512", "No lettering, few construction details, rough faces",

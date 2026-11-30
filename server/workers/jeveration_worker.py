@@ -26,8 +26,13 @@ Gemessene Fallen, die hier eingebaut sind:
 - Nur der Decoder für Text zu Bild: Beide Decoder zugleich (15,1 GB) ließen Windows auslagern, 3,6 statt 0,2 s je Bild.
 - Der Bildencoder von Qwen3.5 (0,6 GB) bleibt im Arbeitsspeicher, Text zu Bild braucht ihn nicht.
 - Bildkopf und Decoder liegen in bfloat16 auf der Karte (sie rechnen ohnehin unter autocast), Qwens Worttabelle im
-  Arbeitsspeicher, mit einer Kopie auf der Karte, wenn dort danach noch Luft ist: pixelgleich zur Pipeline des Projekts
-  (8 von 8 Seeds), 11,2 statt 13,9 GB. Neben einem Desktop mit 2,5-2,9 GB passte die alte Fassung nicht mehr auf 16 GB.
+  Arbeitsspeicher, mit einer Kopie auf der Karte, wenn dort danach noch Luft ist: 11,2 statt 13,9 GB. Neben einem
+  Desktop mit 2,5-2,9 GB passte die alte Fassung nicht mehr auf 16 GB.
+- Jeveras LoRA-Adapter (Rang 256 auf allen 200 Linear-Schichten des Rückgrats, in float32: 1,82 GB) sind beim Laden in
+  die bfloat16-Gewichte eingerechnet, dazu die übrigen float32-Gewichte von Decoder und CLIP-Textturm in bfloat16:
+  196 -> 140 ms je Bild, 12,0 -> 9,8 GB (gemessen 30.11.2026, RTX 5060 Ti). Nicht mehr pixelgleich zur Pipeline des
+  Projekts, aber gleichwertig: Die Code-Wahrscheinlichkeiten liegen KL 0,0017 auseinander, der wahrscheinlichste Code
+  stimmt bei 91-96 % überein; das Entschlüsseln allein 50-56 dB PSNR.
 - Alle torch-Aufrufe laufen in EINEM Thread: In wechselnden Threads ließ jedes Hin und Zurück zwischen Grafikkarte und
   Arbeitsspeicher 12,6 GB RAM liegen (PyTorchs Speicherverwaltung unter Windows).
 - Freien Grafikspeicher misst nvidia-smi: torch sieht unter Windows (WDDM) den Speicher anderer Prozesse nicht sicher.
@@ -160,6 +165,39 @@ def _need_room(need: float, wait_s: float = 8.0) -> None:
             "running?"))
 
 
+def _merge_lora(model: Any) -> int:
+    """Jeveras LoRA-Adapter einrechnen: Jeveration legt auf jede Linear-Schicht des Qwen-Rückgrats (200) einen Adapter
+    mit Rang 256 und rechnet ihn bei jedem Bild in float32 mit (y = W x + B A x, Faktor 1). Einmal W' = W + B A in
+    bfloat16 gerechnet, sind 1,82 GB frei und jedes Bild braucht 29 % weniger Zeit. -> Zahl der Schichten"""
+    from jeveration.backbone import LoRALinear
+    n = 0
+    with torch.no_grad():
+        for parent in list(model.lm.modules()):
+            for name, child in list(parent.named_children()):
+                if isinstance(child, LoRALinear):
+                    w = child.base.weight
+                    delta = (child.lora_B.float() @ child.lora_A.float()) * child.scale
+                    w.copy_((w.float() + delta.to(w.device)).to(w.dtype))
+                    setattr(parent, name, child.base)
+                    n += 1
+    torch.cuda.empty_cache()
+    return n
+
+
+def _rest_bf16(module: torch.nn.Module) -> int:
+    """übrige float32-Gewichte (Faltungen, Attention-Projektionen, Einbettungen) auf bfloat16, außer Normierungen (die
+    rechnet autocast in float32): autocast rechnet sie ohnehin in bfloat16 -> Zahl der umgestellten Parameter"""
+    norms = (torch.nn.LayerNorm, torch.nn.GroupNorm, torch.nn.BatchNorm2d)
+    n = 0
+    for m in module.modules():
+        if not isinstance(m, norms):
+            for prm in m.parameters(recurse=False):
+                if prm.dtype == torch.float32:
+                    prm.data = prm.data.to(torch.bfloat16)
+                    n += prm.numel()
+    return n
+
+
 def _linear_bf16(module: torch.nn.Module) -> int:
     """Linear-Schichten eines Bausteins auf bfloat16 -> Zahl der umgestellten Parameter"""
     n = 0
@@ -199,9 +237,10 @@ def _load_pipeline(p: dict[str, str]) -> Any:
     """Wie JeverationPipeline.__init__ (Commit cf74be3), nur für Text zu Bild und mit weniger Grafikspeicher:
     - Qwens Bildencoder bleibt im Arbeitsspeicher, Text zu Bild braucht ihn nicht (0,6 GB).
     - Bildkopf und TA-TiTok-Decoder rechnen bei Text zu Bild ganz unter autocast(bfloat16); PyTorch wandelte ihre
-      float32-Gewichte dafür bei jedem Durchlauf um. Ihre Linear-Schichten kommen deshalb schon in bfloat16 auf die
-      Karte, vor dem Hochladen, damit auch das Laden keine Spitze hat. Der CLIP-Textturm rechnet ohne autocast und
-      bleibt in float32.
+      float32-Gewichte dafür bei jedem Durchlauf um. Sie kommen deshalb schon in bfloat16 auf die Karte (der Decoder
+      bis auf die Normierungen), vor dem Hochladen, damit auch das Laden keine Spitze hat. Der CLIP-Textturm rechnet
+      in bfloat16 (einmal je Prompt, sein Ergebnis geht in float32 weiter).
+    - Die LoRA-Adapter des Rückgrats werden nach dem Laden eingerechnet (_merge_lora).
     Bild zu Bild rechnet den Kopf in float32 und ginge mit so geladenem Modell nicht; der Worker kann nur Text zu Bild."""
     import warnings
 
@@ -224,10 +263,12 @@ def _load_pipeline(p: dict[str, str]) -> Any:
         warnings.warn(f"{len(left)} linear-attention kernel(s) keep their autotuning: "
                       f"{', '.join(n.rsplit('.', 1)[-1] for n in left)}")
     lat_mean, lat_std = model.load_weights(p["weights"])
+    _merge_lora(model)
     tok = jp.load_text_tokenizer(p["backbone"])
     codec = jp.ImageCodec(p["tatitok"], p["clip"])
     codec.load_decoder(p["decoder"])  # entsteht beim Codebuch, also noch im Arbeitsspeicher
-    _linear_bf16(codec.decoder)
+    _rest_bf16(codec.decoder)
+    codec.clip.to(torch.bfloat16)
     codec.to(dev)
     model.set_codebook(codec.codebook, lat_mean, lat_std)
     pipe = jp.JeverationPipeline.__new__(jp.JeverationPipeline)

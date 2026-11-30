@@ -1376,7 +1376,7 @@ IMAGE_MODELS: list[dict[str, Any]] = [
         # (server/workers/jeveration_worker.py), nicht in ComfyUI. Die vier Repos mit festen Revisionen: die, gegen
         # die Jeveration trainiert ist (jeveration/config.py des Projekts) und die getestet sind.
         "id": "jeveration",
-        "name": "Jeveration (Entwürfe in 0,2 s)",
+        "name": "Jeveration (Entwürfe in 0,15 s)",
         "kind": "image",
         "family": "jeveration",
         "workflow": "jeveration",
@@ -1404,7 +1404,7 @@ IMAGE_MODELS: list[dict[str, Any]] = [
         "description": (
             "Kein Diffusionsmodell: Ein eingefrorenes Sprachmodell (Qwen3.5-4B mit Adaptern) liest den Prompt und "
             "entscheidet alle 128 Bild-Token in einem einzigen Durchlauf, ein Decoder macht daraus 512 × 512 Pixel "
-            "(Liu, Li, Zhang, Wang 2026). Gemessen auf einer RTX 5060 Ti: 193 bis 235 ms je Bild, rund 30-mal "
+            "(Liu, Li, Zhang, Wang 2026). Gemessen auf einer RTX 5060 Ti: 135 bis 170 ms je Bild, rund 30-mal "
             "schneller als Krea 2 Turbo in derselben Größe.\n\n"
             "Anordnung und Licht gelingen, Schrift nicht (Buchstabensalat statt „SUPPLIES“), Konstruktion und "
             "Gesichter bleiben grob. Gedacht als Entwurf: unter den Ergebnissen „⇧ Fertigstellen“ gibt den "
@@ -1426,7 +1426,7 @@ IMAGE_MODELS: list[dict[str, Any]] = [
                             "old stone bridge over a small river, behind it a row of separate wooden houses with red "
                             "roofs, each with its own chimney."),
         },
-        "pros": ["Ein Bild in rund 0,2 s: acht Entwürfe in gut zwei Sekunden",
+        "pros": ["Ein Bild in rund 0,15 s: acht Entwürfe in gut zwei Sekunden",
                  "Anordnung und Licht gelingen, gut zum Ausprobieren von Prompts",
                  "Apache-2.0, ohne Umsatzgrenze"],
         "cons": ["Nur 512 × 512", "Keine Schrift, wenig Konstruktionsdetails, grobe Gesichter",

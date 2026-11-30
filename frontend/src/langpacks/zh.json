@@ -620,7 +620,7 @@
  "Edit block": "编辑块",
  "Edit note": "编辑备注",
  "Effects with Stable Audio Open, music with Stable Audio 3.": "音效用 Stable Audio Open，音乐用 Stable Audio 3。",
- "Eight drafts at 512 × 512 in about 2 s (0.2 s per image); lettering does not work there. “⇧ Finish” hands the picked one to Qwen-Image-2512 at denoise 0.55, with the Wuli Turbo LoRA in 4 steps (about 22 s): layout and light stayed, the angle in 4 of 6 images, “SUPPLIES” was right in 5 of 6. At 0.70 a lid went missing, from 0.85 the angle changes.": "约 2 秒生成八张 512 × 512 的草稿（每张 0.2 秒）；草稿里写不出文字。“⇧ 精修”会把选中的草稿以去噪 0.55 交给 Qwen-Image-2512，配合 Wuli Turbo LoRA 只需 4 步（约 22 秒）：布局和光线保持不变，6 张中有 4 张视角不变，“SUPPLIES”6 张中 5 张写对。0.70 时少了一个盖子，从 0.85 起视角会改变。",
+ "Eight drafts at 512 × 512 in about 2 s (0.15 s per image); lettering does not work there. “⇧ Finish” hands the picked one to Qwen-Image-2512 at denoise 0.55, with the Wuli Turbo LoRA in 4 steps (about 22 s): layout and light stayed, the angle in 4 of 6 images, “SUPPLIES” was right in 5 of 6. At 0.70 a lid went missing, from 0.85 the angle changes.": "约 2 秒生成八张 512 × 512 的草稿（每张 0.15 秒）；草稿里写不出文字。“⇧ 精修”会把选中的草稿以去噪 0.55 交给 Qwen-Image-2512，配合 Wuli Turbo LoRA 只需 4 步（约 22 秒）：布局和光线保持不变，6 张中有 4 张视角不变，“SUPPLIES”6 张中 5 张写对。0.70 时少了一个盖子，从 0.85 起视角会改变。",
  "Eight drafts at 512 × 512 in about 2 s. Click the best one, then “⇧ Finish”: Qwen-Image-2512 redraws it at 1024², layout and light stay, lettering only comes then.": "约 2 秒生成八张 512 × 512 的草稿。点击最好的一张，再点“⇧ 精修”：Qwen-Image-2512 以 1024² 重新绘制，布局和光线保持不变，文字在这一步才出现。",
  "Empty the trash (1 case)?": "清空回收站（1 个案例）？",
  "Empty the trash ({0} cases)?": "清空回收站（{0} 个案例）？",

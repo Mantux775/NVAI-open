@@ -23,11 +23,11 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('Jeveration: erst Entwürfe, dann fertigstellen', 'Jeveration: drafts first, then finish'),
       text: t(
-        'Acht Entwürfe in 512 × 512 in rund 2 s (0,2 s je Bild); Schrift gelingt dabei nicht. „⇧ Fertigstellen“ gibt den '
+        'Acht Entwürfe in 512 × 512 in rund 2 s (0,15 s je Bild); Schrift gelingt dabei nicht. „⇧ Fertigstellen“ gibt den '
           + 'gewählten mit Änderungsgrad 0,55 an Qwen-Image-2512, mit der Wuli-Turbo-LoRA in 4 Schritten (rund 22 s): '
           + 'Anordnung und Licht blieben, der Blickwinkel in 4 von 6 Bildern, „SUPPLIES“ stand in 5 von 6 richtig. Bei 0,70 '
           + 'fehlte ein Deckel, ab 0,85 kippt der Blickwinkel.',
-        'Eight drafts at 512 × 512 in about 2 s (0.2 s per image); lettering does not work there. “⇧ Finish” hands the '
+        'Eight drafts at 512 × 512 in about 2 s (0.15 s per image); lettering does not work there. “⇧ Finish” hands the '
           + 'picked one to Qwen-Image-2512 at denoise 0.55, with the Wuli Turbo LoRA in 4 steps (about 22 s): layout and '
           + 'light stayed, the angle in 4 of 6 images, “SUPPLIES” was right in 5 of 6. At 0.70 a lid went missing, from 0.85 '
           + 'the angle changes.',

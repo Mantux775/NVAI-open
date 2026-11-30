@@ -168,7 +168,7 @@ Measured on an RTX 5060 Ti 16 GB (PCIe 4.0 x8) with a Ryzen 7 5700X and 64 GB of
 | Image 1024², new / known prompt; four images; editing with a reference | FLUX 3 Klein NVFP4 | ~30 s / 13–16 s; ~37 s; ~45 s |
 | Image 1024² / 1408²; with a style template | Krea 2 Turbo NVFP4 | ~20 s / ~37 s; 41–48 s |
 | Image 1 MP, 50 steps | MOSS-Image INT8 | ~51 s (first expansion ~11 s extra) |
-| 8 drafts 512² / first after a start / finish one at 1024² with Wuli Turbo | Jeveration → Qwen-Image-2512 NVFP4 | ~3 s / 30–47 s / ~22 s (8 s with Qwen still loaded) |
+| 8 drafts 512² / first after a start / finish one at 1024² with Wuli Turbo | Jeveration → Qwen-Image-2512 NVFP4 | ~2.5 s / 30–58 s / ~22 s (8 s with Qwen still loaded) |
 | Sound effect 6 s / music 60 s / 300 s | Stable Audio Open / Stable Audio 3 | ~12 s / 9–12 s / ~64 s |
 | Speech 5.8 s / voice taken over 3 s (first job of a session +20–65 s loading) | Qwen3-TTS 1.7B | ~2.3 s / ~2 s |
 | Video with sound 1280 × 704, 5 s; with a start image | LTX-2.5 NVFP4 | ~93 s; ~109 s |
@@ -213,10 +213,10 @@ Measured on an RTX 5060 Ti 16 GB (PCIe 4.0 x8) with a Ryzen 7 5700X and 64 GB of
   only: no references, no mask; an existing character came out as a different person.
 
 - **Jeveration, `jeveration`** (since 1.2.0, Apache-2.0, NVIDIA RTX 30 or newer with 16 GB): **drafts**. A frozen
-  Qwen3.5-4B writes the whole 512 × 512 image in one pass, 190–210 ms per image; composition and light work, no
+  Qwen3.5-4B writes the whole 512 × 512 image in one pass, 135–170 ms per image; composition and light work, no
   lettering, rough construction and faces. Text to image only: no references, mask or LoRAs. Finish the picked draft
   with Qwen-Image-2512 as above (the web interface does that with "⇧ Finish"). It runs in its own worker next to
-  ComfyUI and takes 11.2 GB (12.4 GB with the word table on the card when there is room); the two take turns on a 16 GB
+  ComfyUI and takes about 9 GB (10.2 GB with the word table on the card when there is room); the two take turns on a 16 GB
   card. Details: [JEVERATION.md](JEVERATION.md).
 
 On RTX 20/30/40 use the INT8 versions (`…-int8`); `list_models` marks what suits the detected card as `recommended` and
