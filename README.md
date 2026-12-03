@@ -9,15 +9,15 @@ A studio for whole videos with sound, plus images, speech, music and 3D models o
 | | |
 |---|---|
 | Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.4.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.4.0/NVAI-open-Setup-1.4.0.exe) |
-| macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.1.0.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.1.0/NVAI-open-1.1.0.dmg) |
+| macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.4.0.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.4.0/NVAI-open-1.4.0.dmg) |
 
 Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. [Installation details](docs/INSTALL.md) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
 
 ## What's new? / Was gibt's Neues?
 
-December 2026: NVAI-open 1.4.0 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.4.0)); the Mac app stays at 1.1.0 ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.1.0))
+December 2026: NVAI-open 1.4.0 for Windows and Mac ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.4.0))
 
-- **Studio: sound and full screen** (1.4.0): "Detach audio" makes a video's sound its own clip, "Link" (Ctrl+L) keeps clips together; the preview goes full screen (F) with its own right-click menu. [Details](docs/STUDIO.md#tools-right-click-and-tracks)
+- **Studio: sound and full screen** (1.4.0, also on the Mac): "Detach audio" makes a video's sound its own clip, "Link" keeps clips together; the preview goes full screen (F) with a right-click menu. [Details](docs/STUDIO.md#tools-right-click-and-tracks)
 - **Older Radeons and Intel cards** (1.4.0, experimental): FLUX.2 Klein 4B, Z-Image Turbo and Wan 2.2 TI2V 5B through Vulkan; video now runs on the card instead of the processor. [Which card gets which models](docs/CARDS.md)
 - **Real print on products** (1.3.0): "🏷 Restore print" lays the real print from a sharp picture onto melted product print, steady and without edges; small products get a search box. [Details](docs/MODELS.md#restoring-melted-product-print-since-130)
 - **Uncensored video models** (1.2.3): Wan 2.2 Rapid AIO Mega v12 by Phr00t and its NSFW merge (text, start image or start and end image); the filter "Uncensored" lists them under Models. [Details](docs/MODELS.md#other-video-models)
@@ -362,9 +362,9 @@ Getestet ist sie auf meiner eigenen Hardware: Windows mit RTX 5060 Ti (16 GB) un
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.4.0 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.4.0)); die Mac-App bleibt bei 1.1.0 ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.1.0)).
+Dezember 2026: NVAI-open 1.4.0 für Windows und Mac ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.4.0)).
 
-- **Studio: Ton und Vollbild** (1.4.0): „Ton trennen“ macht den Videoton zum eigenen Clip, „Verknüpfen“ (Strg+L) hält Clips zusammen; Vorschau im Vollbild (F) mit eigenem Rechtsklickmenü. [Einzelheiten](docs/de/STUDIO.md#werkzeuge-rechtsklick-und-spuren)
+- **Studio: Ton und Vollbild** (1.4.0, auch auf dem Mac): „Ton trennen“ macht den Videoton zum eigenen Clip, „Verknüpfen“ hält Clips zusammen; Vorschau im Vollbild (F) mit Rechtsklickmenü. [Einzelheiten](docs/de/STUDIO.md#werkzeuge-rechtsklick-und-spuren)
 - **Ältere Radeons und Intel-Karten** (1.4.0, experimentell): FLUX.2 Klein 4B, Z-Image Turbo und Wan 2.2 TI2V 5B über Vulkan; Video rechnet jetzt auf der Karte statt auf dem Prozessor. [Welche Karte welche Modelle bekommt](docs/de/KARTEN.md)
 - **Echter Produktdruck** (1.3.0): „🏷 Druck wiederherstellen“ legt echten Druck aus einem scharfen Bild auf zerlaufenen, ruhig, ohne Kanten; Suchbereich für kleine Produkte. [Einzelheiten](docs/de/MODELLE.md#zerlaufenen-produktdruck-wiederherstellen-seit-130)
 - **Unzensierte Videomodelle** (1.2.3): Wan 2.2 Rapid AIO Mega v12 von Phr00t und seine NSFW-Fassung (Text, Startbild oder Start- und Endbild); der Filter „Unzensiert“ zeigt sie unter „Modelle“. [Einzelheiten](docs/de/MODELLE.md#weitere-videomodelle)

@@ -219,6 +219,10 @@ Die DMG ist von Apple signiert und notarisiert.
 
 Der Server startet mit der App, unabhängig vom Fenster, und lauscht nur auf `127.0.0.1:8100`.
 
+**Neue Version** (seit Mac 1.4.0): Gibt es eine neuere DMG, steht unten rechts in der Statusleiste neben der Version ein
+blaues „!“; ein Klick öffnet ihre Release-Seite. Zum Aktualisieren die neue App über die alte ziehen. Abschalten unter
+**„Einstellungen → Dieser Mac“**.
+
 ### Was auf dem Mac läuft
 
 | Was | Modelle | Speicher |

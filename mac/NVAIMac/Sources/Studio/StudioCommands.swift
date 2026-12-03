@@ -43,6 +43,7 @@ enum StudioCommands {
     static let names = ["project.update", "batch", "scene.add", "scene.update", "scene.delete", "scene.take",
                         "marker.add", "marker.update", "marker.delete", "track.add", "track.delete", "track.update",
                         "clip.add", "clip.move", "clip.trim", "clip.razor", "clip.delete", "clip.update", "clip.key",
+                        "clip.detach_audio", "clip.link",
                         "edit.conform", "character.add", "character.update", "character.delete"]
 
     static func command(_ name: String) -> Command? {
@@ -69,17 +70,47 @@ enum StudioCommands {
         case "clip.delete": return clipDelete
         case "clip.update": return clipUpdate
         case "clip.key": return clipKey
+        case "clip.detach_audio": return clipDetachAudio
+        case "clip.link": return clipLink
         case "edit.conform": return conform
         default: return nil
         }
     }
 
-    /// Befehl auf ein Projekt anwenden (ohne Speichern und Rückgängig; das macht StudioStore).
+    /// Befehl auf ein Projekt anwenden (ohne Speichern und Rückgängig; das macht StudioStore). Danach fallen
+    /// Verknüpfungen weg, in denen nur noch ein Clip steht (wie studio.apply mit `_tidy_links`).
     static func apply(_ name: String, _ p: inout StudioProject, _ a: StudioParams, _ env: StudioEnvironment) throws -> JSONValue {
         guard let cmd = command(name) else {
             throw StudioError(t("Unbekannter Befehl: \(name)", "Unknown command: \(name)"))
         }
-        return try cmd(&p, a, env)
+        let result = try cmd(&p, a, env)
+        tidyLinks(&p)
+        return result
+    }
+
+    /// ids samt ihren verknüpften Partnern, ohne Doppel (wie studio._linked).
+    static func linked(_ p: StudioProject, _ ids: [String]) -> [String] {
+        let groups = Set(p.clips.filter { ids.contains($0.id) }.compactMap(\.link))
+        var out: [String] = []
+        for id in ids where !out.contains(id) { out.append(id) }
+        for c in p.clips where c.link.map(groups.contains) == true && !out.contains(c.id) { out.append(c.id) }
+        return out
+    }
+
+    /// Eine Verknüpfung mit nur noch einem Clip (nach Löschen, Ersetzen, Übernehmen) ist keine mehr.
+    static func tidyLinks(_ p: inout StudioProject) {
+        var count: [String: Int] = [:]
+        for c in p.clips { if let l = c.link { count[l, default: 0] += 1 } }
+        for i in p.clips.indices {
+            if let l = p.clips[i].link, count[l, default: 0] < 2 { p.clips[i].link = nil }
+        }
+    }
+
+    /// `ids` (Liste) oder `id`, ohne Doppel.
+    static func idList(_ a: StudioParams) -> [String] {
+        var ids = (a["ids"]?.arrayValue ?? []).compactMap(\.stringValue)
+        if ids.isEmpty, let id = a.string("id"), !id.isEmpty { ids = [id] }
+        return ids.reduce(into: []) { out, id in if !out.contains(id) { out.append(id) } }
     }
 
     // MARK: Projekt
@@ -716,10 +747,22 @@ enum StudioCommands {
     }
 
     /// Clip verschieben: id mit start und/oder track, oder mehrere zugleich mit moves. Überschreibt am Ziel, die
-    /// mitverschobenen Clips kürzen sich nicht gegenseitig.
+    /// mitverschobenen Clips kürzen sich nicht gegenseitig. Verknüpfte Clips gehen um denselben Versatz mit, auf ihrer
+    /// Spur; unlinked=true nur die genannten (seit 1.4.0, wie studio.py).
     static func clipMove(_ p: inout StudioProject, _ a: StudioParams, _ env: StudioEnvironment) throws -> JSONValue {
         var moves = (a["moves"]?.arrayValue ?? []).compactMap(\.objectValue)
         if moves.isEmpty { moves = [a.filter { ["id", "start", "start_s", "track"].contains($0.key) }] }
+        if !a.truthy("unlinked") {
+            var given = Set(moves.compactMap { $0.string("id") })
+            for mv in moves {  // über die Ausgangsliste; angehängte Partner bringen keine weiteren mit
+                let c = p.clips[try p.clipIndex(mv.string("id") ?? "")]
+                guard let link = c.link, let start = mv.time("start") else { continue }
+                for o in p.clips where o.link == link && !given.contains(o.id) {
+                    moves.append(["id": .string(o.id), "start": .int(max(0, o.start + start - c.start))])
+                    given.insert(o.id)
+                }
+            }
+        }
         var plan: [(Int, Int?, String?)] = []
         for mv in moves {  // erst alles prüfen, dann verschieben
             let i = try p.clipIndex(mv.string("id") ?? "")
@@ -775,33 +818,43 @@ enum StudioCommands {
         return .null
     }
 
-    /// Schneiden: at; track (sonst alle Spuren).
+    /// Schneiden: at; track (sonst alle Spuren). Mit track schneidet es verknüpfte Clips an derselben Stelle mit
+    /// (unlinked=true nicht); die hinteren Teile bleiben untereinander verknüpft (seit 1.4.0, wie studio.py).
     static func clipRazor(_ p: inout StudioProject, _ a: StudioParams, _ env: StudioEnvironment) throws -> JSONValue {
         guard let at = a.time("at") else { throw StudioError(t("at oder at_s fehlt.", "at or at_s is missing.")) }
         let only = a.string("track").flatMap { $0.isEmpty ? nil : $0 }
+        let inside = p.clips.indices.filter { p.clips[$0].start < at && at < p.clips[$0].end }
+        var hit = inside.filter { only == nil || p.clips[$0].track == only }
+        let groups = Set(hit.compactMap { p.clips[$0].link })
+        if !a.truthy("unlinked") {
+            let cut = Set(hit)
+            hit += inside.filter { !cut.contains($0) && p.clips[$0].link.map(groups.contains) == true }
+        }
+        var tailLink: [String: String] = [:]
+        for g in groups.sorted() { tailLink[g] = Studio.newID("lk") }
         var newIDs: [JSONValue] = []
-        for i in p.clips.indices {
+        for i in hit {  // Anhängen verschiebt keine Indizes davor
             let c = p.clips[i]
-            if let only, c.track != only { continue }
-            if c.start < at && at < c.end {
-                var tail = c
-                tail.id = Studio.newID("cl")
-                tail.inPoint = c.mediaAt(at - c.start)
-                tail.start = at
-                tail.transition = nil
-                p.clips[i].outPoint = tail.inPoint
-                p.clips.append(tail)
-                newIDs.append(.string(tail.id))
-            }
+            var tail = c
+            tail.id = Studio.newID("cl")
+            tail.inPoint = c.mediaAt(at - c.start)
+            tail.start = at
+            tail.transition = nil
+            if let l = c.link { tail.link = tailLink[l] }
+            p.clips[i].outPoint = tail.inPoint
+            p.clips.append(tail)
+            newIDs.append(.string(tail.id))
         }
         p.sortClips()
         return .object(["ids": .array(newIDs)])
     }
 
-    /// Clips löschen: ids (Liste) oder id; ripple schließt die Lücke auf der Spur.
+    /// Clips löschen: ids (Liste) oder id; ripple schließt die Lücke auf der Spur. Verknüpfte Clips gehen mit,
+    /// unlinked=true nur die genannten (seit 1.4.0).
     static func clipDelete(_ p: inout StudioProject, _ a: StudioParams, _ env: StudioEnvironment) throws -> JSONValue {
         var ids = (a["ids"]?.arrayValue ?? []).compactMap(\.stringValue)
         if ids.isEmpty, let id = a.string("id"), !id.isEmpty { ids = [id] }
+        if !a.truthy("unlinked") { ids = linked(p, ids) }
         for id in ids {
             let i = try p.clipIndex(id)
             let c = p.clips.remove(at: i)
@@ -813,6 +866,69 @@ enum StudioCommands {
             }
         }
         return .null
+    }
+
+    /// Ton trennen (seit 1.4.0, wie studio.py `clip.detach_audio`): id oder ids von Videoclips mit Ton. Der Ton kommt
+    /// als eigener Clip mit derselben Lage, In/Out, Geschwindigkeit und Lautstärke auf die erste Tonspur, die dort frei
+    /// ist (sonst eine neue), und der Videoclip wird stumm. clip.link verknüpft beide wieder.
+    static func clipDetachAudio(_ p: inout StudioProject, _ a: StudioParams, _ env: StudioEnvironment) throws -> JSONValue {
+        let ids = idList(a)
+        guard !ids.isEmpty else { throw StudioError(t("id oder ids fehlt.", "id or ids is missing.")) }
+        var newIDs: [JSONValue] = []
+        for id in ids {
+            let i = try p.clipIndex(id)
+            let c = p.clips[i]
+            let name = clipLabel(p, c, env)
+            guard try p.track(c.track).kind == "video" else {
+                throw StudioError(t("„\(name)“ liegt schon auf einer Tonspur.", "“\(name)” is already on an audio track."))
+            }
+            let m = try media(&p, c.assetID, env)
+            guard m.kind == "video", m.audio == true else {
+                throw StudioError(t("„\(name)“ hat keinen Ton.", "“\(name)” has no sound."))
+            }
+            guard !c.muted else {
+                throw StudioError(t("„\(name)“ ist stumm geschaltet: erst „Ton an“, dann trennen.",
+                                    "“\(name)” is muted: unmute it first, then detach."))
+            }
+            let start = c.start, end = c.end
+            var track = p.tracks(of: "audio").first { tr in
+                !p.clips.contains { $0.track == tr.id && $0.start < end && $0.end > start }
+            }?.id
+            if track == nil { track = try trackAdd(&p, ["kind": .string("audio")], env)["id"]?.stringValue }
+            guard let track else { throw StudioError(t("Keine Tonspur frei.", "No audio track free.")) }
+            var audio = StudioClip(id: Studio.newID("cl"), track: track, assetID: c.assetID, sceneID: nil, start: start,
+                                   inPoint: c.inPoint, outPoint: c.outPoint, speed: c.speed)
+            audio.gainDB = c.gainDB
+            p.clips.append(audio)
+            p.clips[i].muted = true
+            newIDs.append(.string(audio.id))
+        }
+        p.sortClips()
+        return .object(["ids": .array(newIDs)])
+    }
+
+    /// Verknüpfen oder die Verknüpfung aufheben (seit 1.4.0, wie studio.py `clip.link`): ids. Verknüpfte Clips
+    /// verschieben, löschen und schneiden sich gemeinsam. unlink=true hebt auf; ohne Angabe schaltet es um (alle schon
+    /// in einer Gruppe: aufheben, sonst verknüpfen). Beim Verknüpfen gehen ganze Gruppen zusammen.
+    static func clipLink(_ p: inout StudioProject, _ a: StudioParams, _ env: StudioEnvironment) throws -> JSONValue {
+        let ids = idList(a)
+        let clips = try ids.map { p.clips[try p.clipIndex($0)] }
+        let links = Set(clips.map { $0.link ?? "" })  // "" steht für „ohne Verknüpfung“
+        let unlink: Bool
+        if let value = a["unlink"], !value.isNull { unlink = a.truthy("unlink") }
+        else { unlink = links.count == 1 && !links.contains("") }
+        if unlink {
+            let groups = Set(clips.compactMap(\.link))
+            for i in p.clips.indices where p.clips[i].link.map(groups.contains) == true { p.clips[i].link = nil }
+            return .object(["link": .null])
+        }
+        guard clips.count >= 2 else {
+            throw StudioError(t("Zum Verknüpfen mindestens zwei Clips auswählen.", "Select at least two clips to link."))
+        }
+        let link = Studio.newID("lk")
+        let members = Set(linked(p, ids))  // ganze Gruppen zusammenführen, keine zerfällt halb
+        for i in p.clips.indices where members.contains(p.clips[i].id) { p.clips[i].link = link }
+        return .object(["link": .string(link)])
     }
 
     /// Neue Geschwindigkeit; In und Out bleiben, die Länge auf der Zeitleiste ändert sich. Stößt der längere Clip an

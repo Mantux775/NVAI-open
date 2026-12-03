@@ -398,6 +398,8 @@ What the Mac does differently:
 - **Export** with the Mac's own encoder: YouTube 1080p and 4K, Shorts, project format and ProRes 4444. There is no
   lossless copy, no AV1 and no MKV master.
 - **REST:** the same `/api/studio/*` as on Windows, at `http://127.0.0.1:8100`.
+- **Keys** (since Mac 1.4.0): ⌘ instead of Ctrl (⌘L links clips), ⌥-click instead of Alt-click. The preview in full
+  screen (F) opens a window of its own.
 
 Measured on a Mac mini M1 with 8 GB: three test scenes (a 2-second video, a still image, 6 s of music) took 320 s,
 exporting 9 seconds at 1080p took 2 s. The assistant run from this guide (Somi, three scenes of 4 s, a line and music)

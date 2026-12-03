@@ -374,9 +374,12 @@ struct StudioClip: Codable, Equatable, Sendable, Identifiable {
     var scale: Double?
     var anchor: [Double]?
     var scaleKeys: [StudioScaleKey]?
+    /// Verknüpfung (seit 1.4.0, wie studio.py `clip.link`): Clips mit derselben Kennung werden gemeinsam gewählt,
+    /// verschoben, geschnitten und gelöscht. Fehlt, wenn der Clip allein steht.
+    var link: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, track, start, speed, muted, transition, scale, anchor
+        case id, track, start, speed, muted, transition, scale, anchor, link
         case assetID = "asset_id", sceneID = "scene_id", inPoint = "in", outPoint = "out", gainDB = "gain_db"
         case scaleKeys = "scale_keys"
     }
@@ -409,6 +412,7 @@ struct StudioClip: Codable, Equatable, Sendable, Identifiable {
         scale = try c.decodeIfPresent(Double.self, forKey: .scale)
         anchor = try c.decodeIfPresent([Double].self, forKey: .anchor)
         scaleKeys = try c.decodeIfPresent([StudioScaleKey].self, forKey: .scaleKeys)
+        link = try c.decodeIfPresent(String.self, forKey: .link)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -427,6 +431,7 @@ struct StudioClip: Codable, Equatable, Sendable, Identifiable {
         try c.encodeIfPresent(scale, forKey: .scale)
         try c.encodeIfPresent(anchor, forKey: .anchor)
         try c.encodeIfPresent(scaleKeys, forKey: .scaleKeys)
+        try c.encodeIfPresent(link, forKey: .link)
     }
 
     /// Länge auf der Zeitleiste: Material (Out − In) durch die Geschwindigkeit.

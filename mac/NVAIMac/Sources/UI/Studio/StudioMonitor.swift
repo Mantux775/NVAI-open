@@ -19,11 +19,13 @@ struct StudioMonitor: View {
     @State private var wheelTask: Task<Void, Never>?
     @State private var wheelMonitor: Any?
     @State private var hover = HoverFlag()
-    @State private var player: AVPlayer?
+    /// Vorschau im Vollbild (seit 1.4.0): dieselbe Ansicht im eigenen Fenster, mit Abspielknopf und Zeitbalken
+    let fullscreen: Bool
 
-    init(model: StudioModel) {
+    init(model: StudioModel, fullscreen: Bool = false) {
         self.model = model
         self.preview = model.preview
+        self.fullscreen = fullscreen
     }
 
     var body: some View {
@@ -35,11 +37,63 @@ struct StudioMonitor: View {
             }
             bottomBar
         }
-        .onChange(of: model.source?.id) { _, _ in startSource() }
+        // Rechtsklick in die Vorschau (seit 1.4.0; Nutzer 3.12.2026: „in der normalen vorschau ist aktuell auch nur
+        // rechtsklick vom browser“)
+        .contextMenu { monitorMenu }
+        .onChange(of: model.source?.id) { _, _ in if !fullscreen { startSource() } }
         .onAppear { installWheel() }
         .onDisappear {
             removeWheel()
-            player?.pause()  // die Quelle nicht hinter einem anderen Reiter weiterspielen
+            // die Quelle nicht hinter einem anderen Reiter weiterspielen (das Vollbildfenster teilt den Player)
+            if !fullscreen { model.sourcePlayer?.pause() }
+        }
+    }
+
+    // MARK: Rechtsklick (wie Monitor.tsx und monitorMenu in panels/Studio.tsx unter Windows)
+
+    @ViewBuilder private var monitorMenu: some View {
+        Button(model.monitorFull ? t("Vollbild beenden", "Exit full screen") : t("Vollbild", "Full screen")) {
+            model.toggleMonitorFull()
+        }
+        .keyboardShortcut("f", modifiers: [])
+        if model.source != nil {
+            Button(t("Zurück zum Schnitt", "Back to the edit")) { model.leaveSource() }
+        } else if let p = model.project {
+            Button(model.playing ? t("Anhalten", "Pause") : t("Abspielen", "Play")) { model.togglePlay() }
+                .keyboardShortcut(.space, modifiers: [])
+                .disabled(p.clips.isEmpty)
+            Menu(t("Springen", "Go to")) {
+                Button(t("Zum Anfang", "To the start")) { model.seek(0) }
+                Button(t("Voriger Schnitt", "Previous cut")) { model.jumpCut(-1) }.keyboardShortcut(.upArrow, modifiers: [])
+                Button(t("Nächster Schnitt", "Next cut")) { model.jumpCut(1) }.keyboardShortcut(.downArrow, modifiers: [])
+                Button(t("Zum Ende", "To the end")) { model.seek(p.editDuration) }
+            }
+            .disabled(p.clips.isEmpty)
+            if let c = model.clipInPicture {
+                Divider()
+                Button(t("Clip im Bild auswählen", "Select the clip in the picture")) { model.select(.clip, Set(model.linkedIDs(c.id))) }
+                Button(t("Am Abspielkopf schneiden", "Cut at the playhead")) { Task { await model.razorAtPlayhead() } }
+                    .keyboardShortcut("k")
+                Button(t("Standbild hier ins Material", "Still image here into the media")) {
+                    Task { await model.stillHere(c.id, at: model.playhead) }
+                }
+                .disabled(p.media[c.assetID]?.kind != "video")
+                Button(t("Ton trennen", "Detach audio")) { Task { await model.detachAudio([c.id]) } }
+                    .disabled(!model.detachable(c))
+                Button { model.tool = model.tool == .scale ? .select : .scale } label: {
+                    if model.tool == .scale { Label(t("Skalieren", "Scale"), systemImage: "checkmark") } else { Text(t("Skalieren", "Scale")) }
+                }
+                .keyboardShortcut("z", modifiers: [])
+            }
+            Divider()
+            Button(t("Marker hier", "Marker here")) { Task { await model.addMarker("note") } }
+                .keyboardShortcut("m", modifiers: [])
+                .disabled(p.clips.isEmpty)
+            if let c = model.clipInPicture, let r = AssetSnapshot.shared.get(c.assetID) {
+                Button(t("Im Finder zeigen", "Show in Finder")) {
+                    NSWorkspace.shared.activateFileViewerSelecting([AssetStore.shared.fileURL(r.filename)])
+                }
+            }
         }
     }
 
@@ -144,11 +198,11 @@ struct StudioMonitor: View {
     // MARK: Quelle
 
     private func startSource() {
-        player?.pause()
-        player = nil
+        model.sourcePlayer?.pause()
+        model.sourcePlayer = nil
         guard let r = model.source, StudioMaterial.isVideo(r) || StudioMaterial.isAudio(r) else { return }
         let p = AVPlayer(url: AssetStore.shared.fileURL(r.filename))
-        player = p
+        model.sourcePlayer = p
         p.play()
     }
 
@@ -157,9 +211,9 @@ struct StudioMonitor: View {
     @ViewBuilder private func sourceView(_ r: AssetRecord) -> some View {
         ZStack {
             Color.black
-            if StudioMaterial.isVideo(r), let player {
+            if StudioMaterial.isVideo(r), let player = model.sourcePlayer {
                 VideoPlayer(player: player)
-            } else if StudioMaterial.isAudio(r), let player {
+            } else if StudioMaterial.isAudio(r), let player = model.sourcePlayer {
                 VStack {
                     Text("♪").font(.system(size: 48)).foregroundStyle(.secondary)
                     VideoPlayer(player: player).frame(height: 44)
@@ -192,17 +246,43 @@ struct StudioMonitor: View {
                 Text(verbatim: facts(r)).font(.caption).foregroundStyle(.secondary).fixedSize()
                 Spacer(minLength: 8)
                 Button(t("Zurück zum Schnitt", "Back to the edit")) { model.leaveSource() }.help("Esc").fixedSize()
+                fullButton
             } else if let p = model.project {
-                Text(timecode(model.playhead, p) + " / " + timecode(p.editDuration, p)).font(.system(.callout, design: .monospaced))
-                if p.clips.isEmpty {
-                    Text(t("Der Schnitt ist leer: Szenen übernehmen oder Material auf eine Spur ziehen.",
-                           "The edit is empty: conform scenes or drag media onto a track.")).font(.caption).foregroundStyle(.secondary)
+                if fullscreen {
+                    Button { model.togglePlay() } label: { Image(systemName: model.playing ? "pause.fill" : "play.fill") }
+                        .buttonStyle(.borderless).disabled(p.clips.isEmpty).help(t("Abspielen (Leertaste)", "Play (Space)"))
                 }
-                Spacer()
+                Text(timecode(model.playhead, p) + (fullscreen ? "" : " / " + timecode(p.editDuration, p)))
+                    .font(.system(.callout, design: .monospaced))
+                if fullscreen {
+                    // Zeitbalken: Die Zeitleiste ist im Vollbild nicht zu sehen; Ziehen setzt den Abspielkopf und hält an
+                    Slider(value: Binding(get: { Double(model.playhead) }, set: { model.seek(model.roundFrame(Int($0))) }),
+                           in: 0...Double(max(1, p.editDuration)))
+                        .controlSize(.small)
+                    Text(timecode(p.editDuration, p)).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                } else {
+                    if p.clips.isEmpty {
+                        Text(t("Der Schnitt ist leer: Szenen übernehmen oder Material auf eine Spur ziehen.",
+                               "The edit is empty: conform scenes or drag media onto a track.")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
                 Text(verbatim: "\(p.settings.width) × \(p.settings.height) · \(fpsText(p)) fps").font(.caption).foregroundStyle(.secondary)
+                fullButton
             }
         }
-        .padding(.horizontal, 8).padding(.vertical, 4)
+        .padding(.horizontal, 8).padding(.vertical, fullscreen ? 8 : 4)
+    }
+
+    /// Vollbild an und aus (F); im Vollbild beschriftet, sonst als Zeichen
+    @ViewBuilder private var fullButton: some View {
+        if fullscreen {
+            Button(t("Vollbild beenden", "Exit full screen")) { model.toggleMonitorFull() }.help("Esc").fixedSize()
+        } else {
+            Button { model.toggleMonitorFull() } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                .buttonStyle(.borderless)
+                .help(t("Vorschau im Vollbild (F)", "Preview in full screen (F)"))
+        }
     }
 
     private func fpsText(_ p: StudioProject) -> String {

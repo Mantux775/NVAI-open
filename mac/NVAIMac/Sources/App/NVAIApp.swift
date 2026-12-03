@@ -90,6 +90,7 @@ struct ContentView: View {
             .overlay(alignment: .bottom) { JobDockHost() }
             StatusBar()
         }
+        .task { await UpdateCheck.shared.run() }  // neue Version auf GitHub (seit 1.4.0)
     }
 }
 
@@ -118,6 +119,7 @@ struct StatusBar: View {
             Divider().frame(height: 12)
             Text("NVAI-open \(SystemInfo.appVersion)").foregroundStyle(.secondary)
                 .help("NVAI-open \(SystemInfo.appVersion) (Build \(SystemInfo.build))")
+            UpdateBadge()  // neue Version auf GitHub (seit 1.4.0)
         }
         .font(.caption)
         .padding(.horizontal, 12)

@@ -66,6 +66,9 @@ struct StudioTimeline: View {
                                 content(p, layout, width: width)
                             }
                         }
+                        // Abspielkopf am Rand (seit 1.4.0): Sicht und Rollposition für das Mitrollen beim Ziehen
+                        .scrollPosition($model.timelineScroll)
+                        .onScrollGeometryChange(for: CGRect.self, of: { $0.visibleRect }) { _, rect in model.timelineVisible = rect }
                     }
                 }
             }
@@ -328,8 +331,11 @@ struct StudioRuler: View {
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0).onChanged { g in
             model.leaveSource()
-            model.seek(model.snapped(model.ticks(atX: g.location.x), playhead: false))
-        }.onEnded { _ in model.snapLine = nil })
+            model.rulerDrag(x: g.location.x)  // außerhalb der Sicht: an der Kante, die Zeitleiste rollt mit (seit 1.4.0)
+        }.onEnded { _ in
+            model.stopEdge()
+            model.snapLine = nil
+        })
     }
 
     static func label(_ s: Double) -> String {
@@ -673,11 +679,12 @@ struct ClipBlock: View {
     private var isImage: Bool { project.media[clip.assetID]?.kind == "image" }
 
     private var label: String {
-        if let s = project.scenes.first(where: { $0.id == clip.sceneID }), !s.title.isEmpty { return s.title }
+        let link = clip.link != nil ? "🔗 " : ""  // verknüpft (seit 1.4.0)
+        if let s = project.scenes.first(where: { $0.id == clip.sceneID }), !s.title.isEmpty { return link + s.title }
         if let r = AssetSnapshot.shared.get(clip.assetID) {
-            return r.prompt.isEmpty ? (r.meta["original_name"]?.stringValue ?? clip.assetID) : r.prompt
+            return link + (r.prompt.isEmpty ? (r.meta["original_name"]?.stringValue ?? clip.assetID) : r.prompt)
         }
-        return clip.assetID
+        return link + clip.assetID
     }
 
     var body: some View {
@@ -719,21 +726,26 @@ struct ClipBlock: View {
         .opacity(faded ? 0.5 : 1)
         .offset(x: left + (selected ? model.groupDrag : 0), y: selected ? model.groupDragY : 0)
         .contentShape(Rectangle())
-        .help(missing ? t("Datei gelöscht: Clip löschen oder ersetzen", "File deleted: delete or replace the clip") : label)
+        .help(missing ? t("Datei gelöscht: Clip löschen oder ersetzen", "File deleted: delete or replace the clip")
+              : clip.link != nil ? label + "\n" + t("verknüpft: mit seinen Partnern gewählt, mit ⌥ allein",
+                                                    "linked: selected together with its partners, with ⌥ on its own")
+              : label)
         .gesture(SpatialTapGesture().onEnded { tap in
+            let option = NSEvent.modifierFlags.contains(.option)
             switch model.tool {
             case .razor:
                 let at = model.snapped(clip.start + Studio.ticks(Double(tap.location.x) / model.pxPerSecond))
                 model.snapLine = nil
                 Task {
                     if model.shiftHeld { await model.run("clip.razor", ["at": .int(at)]) }
-                    else { await model.run("clip.razor", ["at": .int(at), "track": .string(clip.track)]) }
+                    // verknüpfte Clips schneidet es mit, mit ⌥ nur diese Spur (seit 1.4.0)
+                    else { await model.run("clip.razor", ["at": .int(at), "track": .string(clip.track), "unlinked": .bool(option)]) }
                 }
             case .scale:
                 model.select(.clip, clip.id)
                 model.seek(clip.start + Studio.ticks(Double(tap.location.x) / model.pxPerSecond))
             case .select:
-                model.select(.clip, clip.id, additive: model.shiftHeld || NSEvent.modifierFlags.contains(.command))
+                model.selectClip(clip.id, additive: model.shiftHeld || NSEvent.modifierFlags.contains(.command), single: option)
             }
         })
         .gesture(moveGesture, including: model.tool == .select ? .all : .subviews)
@@ -816,7 +828,9 @@ struct ClipBlock: View {
     /// Ziehen: Clip oder Gruppe, gerastet, nie vor 0; senkrecht auf andere Spuren derselben Art (Versatz bleibt).
     private var moveGesture: some Gesture {
         DragGesture(minimumDistance: 4, coordinateSpace: .named("timeline")).onChanged { g in
-            if !model.isSelected(.clip, clip.id) { model.select(.clip, clip.id) }
+            if !model.isSelected(.clip, clip.id) {
+                model.selectClip(clip.id, additive: false, single: NSEvent.modifierFlags.contains(.option))
+            }
             let (delta, rows) = plannedMove(g.translation)
             model.groupDrag = CGFloat(model.x(delta))
             model.groupDragY = rowShift(rows)
@@ -831,7 +845,8 @@ struct ClipBlock: View {
                 if rows != 0, let target = shifted(c.track, rows) { mv["track"] = .string(target) }
                 return .object(mv)
             }
-            Task { await model.run("clip.move", ["moves": .array(moves)]) }
+            // die Auswahl enthält die verknüpften Clips schon (mit ⌥ bewusst nur einen): genau diese verschieben
+            Task { await model.run("clip.move", ["moves": .array(moves), "unlinked": .bool(true)]) }
         }
     }
 
@@ -906,6 +921,13 @@ struct ClipBlock: View {
             Task { await model.batch(ids.map { ("clip.update", ["id": .string($0), "muted": .bool(!clip.muted)]) }) }
         }
         .disabled(isImage)
+        // Ton trennen und Verknüpfen (seit 1.4.0, wie unter Windows)
+        Button(t("Ton trennen", "Detach audio")) { Task { await model.detachAudio(ids) } }
+            .disabled(!ids.contains { id in project.clips.first { $0.id == id }.map(model.detachable) ?? false })
+        let link = model.linkState(ids)
+        Button(link.unlink ? t("Verknüpfung aufheben", "Unlink") : t("Verknüpfen", "Link")) { Task { await model.toggleLink(ids) } }
+            .keyboardShortcut("l")
+            .disabled(!link.possible)
         Button(t("Marker hier", "Marker here")) { Task { await model.addMarker("note", at: at) } }.keyboardShortcut("m", modifiers: [])
         // Rollenwechsel von Hand (seit 1.1.0): das Bild an dieser Stelle ins Material, dann „Überarbeiten“
         Button(t("Standbild hier ins Material", "Still image here into the media")) { Task { await model.stillHere(clip.id, at: at) } }

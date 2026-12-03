@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @EnvironmentObject var state: AppState
+    /// Nach neuen Versionen suchen (seit 1.4.0, UpdateCheck)
+    @AppStorage(UpdateCheck.key) private var updateCheck = true
     @State private var portText = ""
     @State private var reportMessage: String?
     @State private var problemText = ""
@@ -186,6 +188,14 @@ struct SettingsView: View {
                 Text(t("\(SystemInfo.chip), \(SystemInfo.memoryGB) GB Arbeitsspeicher", "\(SystemInfo.chip), \(SystemInfo.memoryGB) GB memory"))
                 Text("macOS \(SystemInfo.macOS)")
                 Text("NVAI-open \(SystemInfo.appVersion) (\(SystemInfo.build))")
+                // seit 1.4.0: blaues „!“ in der Fußzeile, wenn es eine neue Version gibt
+                Toggle(t("Nach neuen Versionen suchen (GitHub, höchstens zweimal am Tag, ohne Angaben über diesen Mac)",
+                         "Check for new versions (GitHub, at most twice a day, without any details about this Mac)"),
+                       isOn: $updateCheck)
+                    .onChange(of: updateCheck) { _, on in
+                        UpdateCheck.shared.objectWillChange.send()  // das „!“ in der Fußzeile folgt sofort
+                        if on { Task { await UpdateCheck.shared.check(force: true) } }
+                    }
             }
         }
         .formStyle(.grouped)

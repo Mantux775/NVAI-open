@@ -83,6 +83,17 @@ final class StudioModel: ObservableObject {
     private var poll: Task<Void, Never>?
     private var exportPoll: Task<Void, Never>?
     private var keyMonitor: Any?
+    /// Vorschau im Vollbild (seit 1.4.0, wie Monitor.tsx unter Windows): eigenes Fenster mit dem Monitor
+    @Published var monitorFull = false
+    private var monitorWindow: NSWindow?
+    /// Player der Quelle (angeklicktes Material): einer für Monitor und Vollbildfenster, damit der Ton nicht doppelt läuft
+    @Published var sourcePlayer: AVPlayer?
+    /// Rollposition und sichtbarer Bereich der Zeitleiste (Inhaltskoordinaten ohne Kopfspalte), für den Abspielkopf am
+    /// Rand (seit 1.4.0)
+    @Published var timelineScroll = ScrollPosition(edge: .leading)
+    var timelineVisible: CGRect = .zero
+    private var edgeOver: CGFloat = 0
+    private var edgeTask: Task<Void, Never>?
     /// Eingaben in den Eigenschaften, die noch nicht gespeichert sind (ein Feld übernimmt erst bei Enter oder beim
     /// Verlassen; ein Klick auf einen Knopf nimmt ihm auf dem Mac den Fokus nicht), und laufende Befehle.
     private var pendingEdits: [UUID: () -> Void] = [:]
@@ -660,9 +671,158 @@ final class StudioModel: ObservableObject {
     var transitionClip: StudioClip? { kind == .transition ? project?.clips.first { $0.id == selected.first } : nil }
     var mediaID: String? { kind == .media ? selected.first : nil }
 
-    /// Alle Objekte einer Art, die ein Befehl über das Menü treffen soll: die Gruppe, wenn `id` dazugehört.
+    /// Alle Objekte einer Art, die ein Befehl über das Menü treffen soll: die Gruppe, wenn `id` dazugehört; bei einem
+    /// verknüpften Clip ohne Auswahl die ganze Einheit (seit 1.4.0).
     func targets(_ kind: Kind, _ id: String) -> [String] {
-        isSelected(kind, id) ? Array(selected) : [id]
+        if isSelected(kind, id) { return Array(selected) }
+        return kind == .clip ? linkedIDs(id) : [id]
+    }
+
+    // MARK: Verknüpfen und Ton trennen (seit 1.4.0, wie panels/Studio.tsx unter Windows; Nutzer 3.12.2026: „audio Spur
+    // aus dem generiertem video im edit trennen und bearbeiten können … dann bietet es mir an die zu kombinieren“)
+
+    /// Clip samt verknüpften Partnern, der Clip zuerst.
+    func linkedIDs(_ id: String) -> [String] {
+        guard let p = project, let link = p.clips.first(where: { $0.id == id })?.link else { return [id] }
+        return [id] + p.clips.filter { $0.link == link && $0.id != id }.map(\.id)
+    }
+
+    /// Klick auf einen Clip: die ganze verknüpfte Einheit, mit ⌥ nur der eine; ⇧/⌘ nimmt die Einheit hinzu oder weg.
+    func selectClip(_ id: String, additive: Bool, single: Bool) {
+        let unit = single ? [id] : linkedIDs(id)
+        if additive, kind == .clip {
+            if selected.contains(id) { unit.forEach { selected.remove($0) } } else { unit.forEach { selected.insert($0) } }
+            if selected.isEmpty { kind = nil }
+            return
+        }
+        if !single, kind == .clip, selected.contains(id), selected.count > unit.count { return }  // Gruppe bleibt
+        select(.clip, Set(unit))
+    }
+
+    /// Ton trennen geht bei Videoclips mit Ton auf einer Videospur, die nicht stumm sind.
+    func detachable(_ c: StudioClip) -> Bool {
+        guard let p = project, c.track.hasPrefix("V"), let m = p.media[c.assetID] else { return false }
+        return m.kind == "video" && m.audio == true && !c.muted
+    }
+
+    func detachAudio(_ ids: [String]) async {
+        guard let p = project else { return }
+        let ok = ids.filter { id in p.clips.first { $0.id == id }.map(detachable) ?? false }
+        if !ok.isEmpty { await run("clip.detach_audio", ["ids": .array(ok.map(JSONValue.string))]) }
+    }
+
+    /// Aufheben, wenn alle in einer Gruppe sind oder ein verknüpfter Clip allein steht; möglich ab zwei Clips.
+    func linkState(_ ids: [String]) -> (unlink: Bool, possible: Bool) {
+        guard let p = project else { return (false, false) }
+        let clips = p.clips.filter { ids.contains($0.id) }
+        let links = Set(clips.map { $0.link ?? "" })
+        let unlink = clips.contains { $0.link != nil } && (ids.count == 1 || (links.count == 1 && !links.contains("")))
+        return (unlink, unlink || ids.count > 1)
+    }
+
+    func toggleLink(_ ids: [String]) async {
+        let s = linkState(ids)
+        if s.possible { await run("clip.link", ["ids": .array(ids.map(JSONValue.string)), "unlink": .bool(s.unlink)]) }
+    }
+
+    // MARK: Abspielkopf am Rand (seit 1.4.0, wie dragPlayhead in Timelines.tsx; Nutzer 3.12.2026: „es sollte an der
+    // kante stehen bleiben und nach links scrollen“)
+
+    /// Ziehen im Lineal an der Stelle `x` (Inhaltskoordinaten): in der Sicht wie bisher gerastet; außerhalb bleibt der
+    /// Abspielkopf an der Kante, und die Zeitleiste rollt Bild für Bild mit, je weiter draußen, desto schneller.
+    func rulerDrag(x: CGFloat) {
+        let v = timelineVisible
+        let left = v.minX, right = v.maxX - 1
+        let over = v.width <= 0 ? 0 : x < left ? x - left : x > right ? x - right : 0
+        guard over != 0 else {
+            stopEdge()
+            seek(snapped(ticks(atX: Double(x)), playhead: false))
+            return
+        }
+        seek(edgeTicks(over < 0 ? left : right, side: over))
+        edgeOver = over
+        guard edgeTask == nil else { return }
+        edgeTask = Task { [weak self] in
+            while !Task.isCancelled, let self, self.edgeOver != 0 {
+                let step = (self.edgeOver < 0 ? -1 : 1) * max(4, min(48, abs(self.edgeOver) / 3))
+                let x0 = max(0, self.timelineVisible.minX + step)
+                self.timelineScroll.scrollTo(x: x0)
+                self.timelineVisible.origin.x = x0  // bis die Rückmeldung der Zeitleiste kommt
+                self.seek(self.edgeTicks(self.edgeOver < 0 ? x0 : x0 + self.timelineVisible.width - 1, side: self.edgeOver))
+                try? await Task.sleep(nanoseconds: 16_000_000)
+            }
+        }
+    }
+
+    func stopEdge() {
+        edgeOver = 0
+        edgeTask?.cancel()
+        edgeTask = nil
+    }
+
+    /// Bildgenau, aber in der Sicht: links aufrunden, rechts abrunden (gerundet aufs nächste Bild rutschte er bei starkem
+    /// Zoom bis zu einem halben Bild hinaus).
+    private func edgeTicks(_ x: CGFloat, side: CGFloat) -> Int {
+        guard let p = project else { return 0 }
+        let f = Double(p.frameTicks)
+        let at = Double(ticks(atX: Double(x))) / f
+        return max(0, Int((side < 0 ? at.rounded(.up) : at.rounded(.down)) * f))
+    }
+
+    // MARK: Vorschau: Sprünge und Vollbild (seit 1.4.0)
+
+    /// Zum vorigen oder nächsten Schnitt (Clipanfang oder -ende auf irgendeiner Spur, dazu Anfang und Ende).
+    func jumpCut(_ direction: Int) {
+        guard let p = project else { return }
+        var points: Set<Int> = [0, p.editDuration]
+        for c in p.clips {
+            points.insert(c.start)
+            points.insert(c.end)
+        }
+        let sorted = points.sorted()
+        if let next = direction < 0 ? sorted.last(where: { $0 < playhead }) : sorted.first(where: { $0 > playhead }) {
+            seek(next)
+        }
+    }
+
+    /// Clip, der am Abspielkopf im Bild ist: der gewählte, sonst der oberste sichtbare (wie das Werkzeug Skalieren).
+    var clipInPicture: StudioClip? {
+        guard let p = project else { return nil }
+        let visible = p.clips.filter { c in
+            c.track.hasPrefix("V") && c.start <= playhead && playhead < c.end && !(p.tracks.first { $0.id == c.track }?.isHidden ?? false)
+        }
+        if let c = clip, visible.contains(where: { $0.id == c.id }) { return c }
+        return visible.max { StudioTrack.number($0.track) < StudioTrack.number($1.track) }
+    }
+
+    /// Vorschau im Vollbild: ein eigenes Fenster mit dem Monitor geht ins Vollbild; F, Esc oder das Verlassen des
+    /// Vollbilds schließen es wieder.
+    func toggleMonitorFull() {
+        if let w = monitorWindow {
+            if w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil) } else { w.close() }
+            return
+        }
+        let host = NSHostingController(rootView: StudioMonitor(model: self, fullscreen: true).background(Color.black))
+        let w = NSWindow(contentViewController: host)
+        w.title = t("Vorschau", "Preview")
+        w.setContentSize(NSSize(width: 1280, height: 760))
+        w.collectionBehavior = [.fullScreenPrimary]
+        w.isReleasedWhenClosed = false
+        w.backgroundColor = .black
+        NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: w, queue: .main) { _ in
+            MainActor.assumeIsolated { w.close() }
+        }
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.monitorWindow = nil
+                self?.monitorFull = false
+            }
+        }
+        monitorWindow = w
+        monitorFull = true
+        w.center()
+        w.makeKeyAndOrderFront(nil)
+        w.toggleFullScreen(nil)
     }
 
     // MARK: Zwischenablage (eine Art)
@@ -754,7 +914,8 @@ final class StudioModel: ObservableObject {
         guard let kind, !selected.isEmpty else { return }
         let ids = Array(selected)
         switch kind {
-        case .clip: await run("clip.delete", ["ids": .array(ids.map(JSONValue.string)), "ripple": .bool(ripple)])
+        // die Auswahl enthält verknüpfte Clips schon; mit ⌥ gewählt bewusst nur den einen
+        case .clip: await run("clip.delete", ["ids": .array(ids.map(JSONValue.string)), "ripple": .bool(ripple), "unlinked": .bool(true)])
         case .scene: await batch(ids.map { ("scene.delete", ["id": .string($0)]) })
         case .marker: await batch(ids.map { ("marker.delete", ["id": .string($0)]) })
         case .transition: await batch(ids.map { ("clip.update", ["id": .string($0), "transition": .null]) })
@@ -990,6 +1151,7 @@ final class StudioModel: ObservableObject {
             case "x": Task { await copy(cut: true) }
             case "v": Task { await paste() }
             case "k": Task { await razorAtPlayhead() }
+            case "l": if kind == .clip, !selected.isEmpty { let ids = Array(selected); Task { await toggleLink(ids) } }
             case "d": Task { await dissolve() }
             case "a": if let p = project { select(.clip, Set(p.clips.map(\.id))) }
             default: return false
@@ -1007,7 +1169,9 @@ final class StudioModel: ObservableObject {
             seek(roundFrame(playhead + (e.keyCode == 123 ? -step : step)))
         case 115: seek(0)  // Pos1
         case 119: seek(project?.editDuration ?? 0)  // Ende
+        case 126, 125: jumpCut(e.keyCode == 126 ? -1 : 1)  // ↑ ↓: voriger / nächster Schnitt (seit 1.4.0)
         case 53:  // Esc
+            if monitorFull { toggleMonitorFull(); return true }
             if tool != .select { tool = .select } else { leaveSource(); clearSelection() }
             snapLine = nil
         default:
@@ -1017,6 +1181,7 @@ final class StudioModel: ObservableObject {
             case "z": tool = .scale
             case "s": magnet.toggle()
             case "m": Task { await addMarker("note") }
+            case "f": toggleMonitorFull()  // Vorschau im Vollbild (seit 1.4.0)
             case "+", "=": pxPerSecond = min(400, pxPerSecond * 1.25)
             case "-": pxPerSecond = max(4, pxPerSecond * 0.8)
             default: return false

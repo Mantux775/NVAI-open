@@ -186,6 +186,7 @@ enum LaunchOptions {
                 StudioModel.shared.snapshotSelect(pick)
             }
             if tab == "studio", args.contains("--studio-scrub-test") { await scrubTest() }
+            if tab == "studio", args.contains("--studio-edge-test") { await edgeTest() }
             if tab == "studio", let ids = value("--studio-generate") {
                 // Prüfstand für Fortschritt und Abbrechen neben „Übernehmen“ (0.5.1)
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
@@ -278,6 +279,35 @@ enum LaunchOptions {
         try? await Task.sleep(nanoseconds: 3_000_000_000)
         AppLog.info(String(format: "Scrub test: 300 seeks in %.1f s, no crash, frame %@", Date().timeIntervalSince(t0),
                            model.preview.image.map { "\($0.width)×\($0.height)" } ?? "none"))
+    }
+
+    /// Prüfstand für den Abspielkopf am Rand (seit 1.4.0): reinzoomen, nach rechts rollen, eine Sekunde lang links neben
+    /// der Sicht „ziehen“. Die Zeitleiste muss mitrollen, der Abspielkopf an der Kante stehen und nach dem Loslassen
+    /// alles stillstehen.
+    private static func edgeTest() async {
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        let model = StudioModel.shared
+        guard let p = model.project, p.editDuration > 0 else {
+            AppLog.error("Edge test: no project with clips")
+            return
+        }
+        model.pxPerSecond = 300
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        model.timelineScroll.scrollTo(x: 2000)
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        let before = model.timelineVisible
+        model.rulerDrag(x: before.minX - 60)
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        let during = model.timelineVisible
+        let head = model.x(model.playhead)
+        model.stopEdge()
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        let after = model.timelineVisible.minX
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        AppLog.info(String(format: "Edge test: visible from %.0f to %.0f (width %.0f), playhead x %.1f, edge %.1f, %@, after release %@",
+                           before.minX, during.minX, before.width, head, during.minX,
+                           head >= Double(during.minX) - 0.5 && head <= Double(during.minX) + 16 ? "at the edge" : "NOT at the edge",
+                           abs(model.timelineVisible.minX - after) < 1 ? "still" : "still moving"))
     }
 
     /// Prüfstand für „Automatisch“: alle Fotos eines Ordners, das Modell bleibt dafür geladen.
