@@ -484,6 +484,33 @@ Comfy-Org's package are Apache-2.0.
 curl -X POST http://127.0.0.1:8100/api/video/upscale -H "Content-Type: application/json" -d '{"asset_id": "ast_…"}'
 ```
 
+### Restoring melted product print (since 1.3.0)
+
+Video models keep a product's shape and colour but melt its small print (MiniMax H3 product replacement, LTX, Wan).
+**🏷 Restore print** under a video in Generate and in a Studio scene does not generate letters: it follows the printed
+surface through the clip and lays the print from a sharp picture of the same product side onto the clip's own
+surface, as soft as the clip around it, without jumping or edges. A hand in front stays in front, and close-ups in
+which the video already draws the print right stay as they are. CPU only, next to the graphics card: 5 s at 720p in
+about 2 minutes. The result is a new video, in the Studio a new take; the old one stays.
+
+- The reference: a packshot on a plain background works as it is; for a photo, drag a rectangle around all the print.
+- Run it once without a search box. The bar above the video then shows per shot whether the print was found. Only where
+  it was not (red), pick a frame of that shot and drag a rough rectangle around the product, at most about three times
+  the size of the label ("⤢ Draw large" helps with small products), and run it again. A small product next to a face
+  gets a search box right away: without one the search takes minutes and may take a cheek or a wall.
+- "View tracking" shows in green where the print sits, in orange where it was unsure, in light blue the search boxes.
+- Apply it before upscaling. A label that turns by more than about 30 degrees needs a reference of that side.
+
+![A clip from r/comfyui made with MiniMax H3: the melted print on the bottle, and the same frames with the real print](images/product-print-before-after.jpg)
+
+*Clip and reference frame from the [r/comfyui post](https://www.reddit.com/r/comfyui/comments/1ya3usy/) by u/DasonLe
+(MiniMax H3 product replacement). The same nodes for ComfyUI:
+[Product Text Restore](https://github.com/Mantux775/ComfyUI-and-side-Projects/tree/main/Product%20Text%20Restore).*
+
+```bash
+curl -X POST http://127.0.0.1:8100/api/generate/text-restore -H "Content-Type: application/json" -d '{"asset_id": "ast_…", "reference_asset_id": "ast_…", "search_boxes": {"30": [400, 880, 600, 1110]}}'
+```
+
 ---
 
 ## Sound

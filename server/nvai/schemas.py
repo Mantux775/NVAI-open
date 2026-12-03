@@ -10,6 +10,8 @@ JobKind = Literal["txt2img", "img2img", "txt2audio", "txt2video", "img2video", "
                   "expand_prompt", "restore", "studio_export", "vhs", "vhs_clean", "tts", "video_upscale",
                   # Gesicht nachrechnen (seit 28.11.2026, face_fix.py)
                   "face_fix",
+                  # Produktdruck wiederherstellen (seit 2.12.2026, text_restore.py, nur CPU)
+                  "text_restore",
                   # LoRA erstellen/Bearbeiten (seit 0.5.29, lora_train.py)
                   "lora_train", "lora_test", "lora_dataset", "lora_setup",
                   # Bereich „Audio“ (seit 17.11.2026, audio_lab.py)
@@ -344,6 +346,28 @@ class FaceFixRequest(BaseModel):
     model_id: str | None = Field(None, description="Bearbeitungsmodell; None = FLUX 3")
     seed: int | None = None
     project_id: str | None = Field(None, description="Studio-Projekt: Das Ergebnis kommt in seinen Ordner")
+
+
+class TextRestoreRequest(BaseModel):
+    """Produktdruck wiederherstellen (seit 2.12.2026, text_restore.py): den echten Druck eines Produkts aus einer
+    scharfen Vorlage zurück auf ein Video legen, in dem das Videomodell ihn zerlaufen ließ (MiniMax H3 beim
+    Produktersatz, LTX, Wan). Keine erfundenen Buchstaben, nur CPU, keine Modelle; neues Video neben dem alten."""
+    asset_id: str = Field(..., description="Das Video (Ergebnis, Studio-Take oder hochgeladen)")
+    reference_asset_id: str = Field(..., description="Scharfes Bild derselben Produktseite, gerade von vorn: Packshot "
+                                    "auf schlichtem Grund (geht ohne Maske) oder Foto (dann mask_asset_id)")
+    mask_asset_id: str | None = Field(None, description="Maske zur Vorlage (weiß = Etikett mit Druck), gleiche Größe "
+                                      "wie die Vorlage; ohne Maske beim Packshot das ganze Produkt")
+    soften: float = Field(1.0, ge=0.0, le=1.5, description="1 = der Druck so weich wie der Clip ringsum (natürlich), "
+                          "0 = scharf")
+    search_boxes: dict[int, list[float]] | None = Field(
+        None, description="Suchbereiche, je Einstellung einer: Bildnummer -> [x0, y0, x1, y1] in Pixeln des Videos, "
+                          "ein grobes Rechteck um das Produkt (für kleine Produkte neben einem Gesicht, die die Suche "
+                          "nicht oder falsch findet)")
+    replace: Literal["label", "print only", "whole area"] = Field(
+        "label", description="label = die ganze Druckfläche (empfohlen: kein Schimmern, keine Kanten); print only = nur "
+                             "der Druck mit Flicken drumherum (ältere Art); whole area = die ganze markierte Fläche")
+    project_id: str | None = Field(None, description="Studio-Projekt: Das Ergebnis kommt in seinen Ordner. Ohne Angabe "
+                                   "liegt es im Ordner des Quellvideos")
 
 
 class UpscaleVideoRequest(BaseModel):

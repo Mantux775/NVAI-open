@@ -117,11 +117,18 @@ time left; "Show" jumps to the result.
    running and queued job of the project; finished takes stay. To make a scene again, select it: the button then reads
    "Generate selected", and the scene's properties offer "Generate again". Every take stays under "Takes" in the
    properties; a click there picks the one that Conform puts into the edit. For a person whose face drifted from the
-   photo or got eyes without pupils (small faces), "☺ Recompute face" under the takes redraws the face from the
-   original photo as a new take; the photo is usually found by itself ([EYE_CORRECTION.md](EYE_CORRECTION.md); for
+   photo or got eyes without pupils (small faces), "☺ Recompute face" in the scene properties redraws the face from
+   the original photo as a new take; the photo is usually found by itself ([EYE_CORRECTION.md](EYE_CORRECTION.md); for
    clips without speech, the mouth no longer moves afterwards). A take smaller than 1080p (Wan at 720p, an LTX
    draft, MiniMax at 768p) gets the suggestion "⤡ Upscale": RelayVSR doubles it as a new take, the old one stays,
-   and the big button offers it before Conform ("Keep as is" skips it).
+   and the big button offers it before Conform ("Keep as is" skips it). Where the video model melted the small print
+   on a product, "🏷 Restore print" puts the real print from a sharp picture of the same product side back as a new
+   take (drag a picture of the product from the media onto the field; for a photo, drag a rectangle over the label;
+   for a small product next to a face, drag a search box around it on the video,
+   [details](MODELS.md#restoring-melted-product-print-since-130)). It runs on the CPU only, next to the graphics card;
+   do it before upscaling. The properties of a scene or clip show what you need most; references and characters,
+   options, "Recompute face", "Restore print" and the advanced settings (for a clip: trim and speed, transition,
+   scale) are folded, each with a one-line summary, and what you open stays open.
 5. **Conform**, then **edit:** with Selection (V) drag clips and their edges, with the Razor (C) click to cut; Ctrl+K
    cuts at the playhead. A right-click anywhere shows what you can do.
 6. **Export:** pick a format and click "Export". The video also lands in the History.

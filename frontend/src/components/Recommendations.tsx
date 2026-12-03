@@ -467,6 +467,22 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
+      head: t('Zerlaufener Produktdruck', 'Melted product print'),
+      text: t(
+        'Videomodelle lassen kleinen Druck auf Produkten zerlaufen (MiniMax H3 beim Produktersatz, LTX, Wan). „🏷 Druck '
+          + 'wiederherstellen“ legt den echten Druck aus einem scharfen Bild derselben Produktseite zurück aufs Video, so '
+          + 'weich wie das Video ringsum; bei einem Foto das Etikett als Rechteck aufziehen. Erst ohne Suchbereich '
+          + 'rechnen, dann nur in Einstellungen, in denen der Druck nicht gefunden wurde, ein Rechteck um das Produkt '
+          + 'ziehen; kleine Produkte neben einem Gesicht gleich so. Nur CPU, 5 s in 720p in rund 2 min. Vor dem '
+          + 'Hochskalieren anwenden.',
+        'Video models melt small print on products (MiniMax H3 product replacement, LTX, Wan). “🏷 Restore print” puts '
+          + 'the real print from a sharp picture of the same product side back onto the video, as soft as the video '
+          + 'around it; for a photo, drag a rectangle over the label. Run it without a search box first, then drag a '
+          + 'rectangle around the product only in shots where the print was not found; small products next to a face '
+          + 'right away. CPU only, 5 s at 720p in about 2 min. Use it before upscaling.',
+      ),
+    },
+    {
       head: t('Kamera und Bewegung aus einem Layout', 'Camera and motion from a layout'),
       text: t(
         'Bei LTX-2.5 unter „Layout-Video“ eine graue Klötzchen-Animation (24 fps) wählen und als Startbild ein Bild, '

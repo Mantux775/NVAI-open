@@ -139,6 +139,10 @@ server = MCPServer(
         "face drifted from the photo or the eyes lost their pupils (small faces), recompute_face "
         "with the original photo redraws it in every frame (not for clips with speech: the mouth "
         "stays still).\n"
+        "MELTED PRODUCT PRINT (MiniMax H3 product replacement, LTX, Wan melt small letters): "
+        "restore_product_text with a sharp, straight-on picture of the same product side puts the real "
+        "print back, as soft as the clip around it (a photo needs a mask over the label). CPU only, "
+        "videos up to 4K; best before upscaling.\n"
         "BODIES IN FAST MOTION (dance, sport, acrobatics): wan22-t2v-a14b, or wan22-i2v-a14b with a start "
         "image; leave size, length, steps and int8_attention empty (1280x720, 5 s, Lightning 4 steps, INT8 "
         "attention, ~290 s, no sound), name the number of people ('exactly one dancer', otherwise two came), "
@@ -992,6 +996,53 @@ async def recompute_face(
     payload = {"asset_id": asset_id, "reference_asset_id": reference_asset_id, "face_index": face_index,
                "project_id": project_id, "seed": seed}
     return await _generate("/api/generate/face-fix", payload, ctx, wait=wait)
+
+
+@server.tool()
+async def restore_product_text(
+    ctx: Context,
+    asset_id: str,
+    reference_asset_id: str,
+    mask_asset_id: str | None = None,
+    soften: float = 1.0,
+    project_id: str | None = None,
+    wait: bool = True,
+    search_boxes: str = "",
+    replace: str = "label",
+) -> dict[str, Any]:
+    """Puts the real print of a product back onto a video in which the video model melted it (MiniMax H3 product
+    replacement, LTX, Wan: the video VAE packs 16 x 16 px into one cell, so small letters cannot survive). No letters
+    are generated: the printed surface is followed through the clip and the print from a sharp reference is laid onto
+    the clip's own surface, as soft as the clip around it; a hand in front stays in front. A new video; the source
+    stays. CPU only, no models (runs next to GPU jobs); measured 1344 x 768, 124 frames in about 2 min. Videos up to
+    4K (frames kept as 8 bit, followed on a copy of about 1080p, the print laid on at full size).
+
+    Args:
+        asset_id: The video (a result, a Studio take, an upload).
+        reference_asset_id: A sharp, straight-on picture of the same product side. A packshot on a plain background
+            works as it is; for a photo, also give mask_asset_id.
+        mask_asset_id: A mask the size of the reference, white over the label with the print.
+        soften: 1 = the print as soft as the clip around it (natural), 0 = sharp.
+        project_id: A Studio project: the result goes into its folder.
+        wait: False returns the job_id at once; then job_status(job_id, wait_s=600).
+        search_boxes: For small products the search misses or mistakes (a bottle next to a face): a rough box
+            around the product, one per shot, "frame: x0,y0,x1,y1" in pixels of the video, several separated by ";",
+            e.g. "30: 400,880,600,1110; 200: 300,1000,480,1300". The result's meta.text_restore.shot_list says per
+            shot whether the print was found ({a, b, found, kept, box}); a shot with found 0 and no box needs one.
+        replace: "label" (default, recommended) replaces the whole print area once per shot: no shimmer, no edges;
+            "print only" lays patches around the print (the older way); "whole area" the whole marked area.
+    """
+    boxes: dict[int, list[float]] = {}
+    for part in (search_boxes or "").replace("\n", ";").split(";"):
+        if ":" in part:
+            f, box = part.split(":", 1)
+            v = [float(x) for x in box.replace(" ", ",").split(",") if x.strip()]
+            if len(v) == 4:
+                boxes[int(f.strip())] = v
+    payload = {"asset_id": asset_id, "reference_asset_id": reference_asset_id, "mask_asset_id": mask_asset_id,
+               "soften": soften, "project_id": project_id, "search_boxes": boxes or None,
+               "replace": replace if replace in ("label", "print only", "whole area") else "label"}
+    return await _generate("/api/generate/text-restore", payload, ctx, wait=wait)
 
 
 @server.tool()

@@ -23,11 +23,16 @@ import {
   type ExpandTarget,
 } from '../api'
 import { ModelTip, type RecommendationMode } from '../components/Recommendations'
+import {
+  LabelRect, PrintOptions, PrintResult, PrintTips, SearchBoxes, printMissing,
+  type PrintBoxes, type PrintInfo, type PrintReplace, type PrintVideo,
+} from '../components/PrintRestore'
 import { OutputBadge, licenseBlocked } from '../components/LicenseBadge'
 import { totalSeconds } from '../flow/estimate'
 import { useSceneEstimate, useStartImageEstimate } from '../flow/studio/estimates'
 import {
-  missingModel, modelKindOf, sceneModel, sceneNum, sceneRef, sceneState, spokenInVideo, wayChange, wayOf, withSources,
+  missingModel, modelKindOf, sceneModel, sceneNum, sceneRef, sceneState, spokenInVideo, usesDfr, wayChange, wayOf,
+  withSources,
   type FlowCtx, type SceneFlow, type Way,
 } from '../flow/studio/logic'
 import { ModelLine, SceneFoot, SceneHead, SceneTakes, SceneToggles, StateNote, WaySeg } from '../flow/studio/SceneFocus'
@@ -37,6 +42,7 @@ import { assetFacts, assetLabel, mediaKind } from './Bin'
 import { SCALE_MAX, SCALE_MIN, clipEnd, clipLength, clipScaleAt, clipSpeed, decimal, frameTicks, keyTime, mediaAt, sec, snapFrame, tracksOf, trackOrHighest } from './time'
 import { ASSET_MIME, selIds, TRANSITION_LABEL, type Selection } from './Timelines'
 import { startImageUse } from '../videoStart'
+import { Section } from './Section'
 
 interface Props {
   project: StudioProject
@@ -320,7 +326,8 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
   const lacks = way === 'loop' && !q.image_asset_id ? t('Erst ein Startbild wählen', 'Choose a start image first')
     : way === 'ends' && !q.end_image_asset_id ? t('Erst ein Endbild wählen', 'Choose an end image first')
       : way === 'layout' && !q.guide_asset_id ? t('Erst ein Layout-Video wählen', 'Choose a layout video first') : undefined
-  const fine = useRef<HTMLDetailsElement>(null)
+  // Klick auf das Modell oben klappt „Feineinstellung“ auf und holt die Modellwahl in den Blick
+  const [fineSignal, setFineSignal] = useState(0)
   const modelSelect = useRef<HTMLSelectElement>(null)
   const topBox = useRef<HTMLDivElement>(null)
   const wayBox = useRef<HTMLDivElement>(null)
@@ -340,11 +347,12 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusN])
   const openModel = () => {
-    if (fine.current) fine.current.open = true
-    window.requestAnimationFrame(() => {
+    setFineSignal((n) => n + 1)
+    // die Auswahl gibt es erst nach dem Aufklappen
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
       modelSelect.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
       modelSelect.current?.focus()
-    })
+    }))
   }
   // Vorlagen ohne Take (Anschluss, Satz für die Lippen, gleiche Stimme) gehen mit, der Server wartet dann auf sie;
   // allein scheiterte die Szene an „braucht die vorherige Szene erst ein Video“
@@ -372,6 +380,11 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
   } : undefined
   // Harte Lizenzgrenze des gewählten Modells: Warnung sichtbar, bis eine Genehmigung bestätigt ist
   const blocked = licenseBlocked(model) && model?.warning ? model.warning : null
+  const refsGroup = s.lane === 'video' ? refsSummary(p, s, model, models) : null
+  const takeRef = s.take ? p.assets[s.take] : undefined
+  const printable = s.lane === 'video' && !!takeRef && (takeRef.kind === 'video'
+    || (takeRef.kind === 'upload' && /\.(mp4|webm|mov|mkv|m4v)(\?|$)/i.test(takeRef.url)))
+  const printState = printSummary(p, s)
   return (
     <div className="st-inspector sf-scene">
       <div ref={topBox} className="sf-stack">
@@ -410,19 +423,38 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
         <ExpandPrompt p={p} s={s} models={models} active={active} update={update} />
       </div>
       {s.lane === 'voice' && <VoiceProps p={p} s={s} update={update} />}
-      {s.lane === 'video' && <SceneRefs p={p} s={s} model={model} update={update} />}
-      {video && <SceneSound s={s} model={model} update={update} />}
-      {s.lane === 'video' && <SceneCharacters p={p} s={s} models={models} active={active} update={update} hint={false} />}
-      <SceneToggles p={p} s={s} model={model} models={models} update={update} />
       <div ref={takesBox}>
         <SceneTakes p={p} s={s} attention={state.key === 'choose'} onPick={pickTake} />
       </div>
-      {s.lane === 'video' && s.take && (
-        <SceneFaceFix p={p} s={s} busy={state.key === 'running' || state.key === 'waiting'} update={update} />
+      {/* Seltener Gebrauchtes zugeklappt, je mit einer Zeile Stand (Nutzer 3.12.2026); was man öffnet, bleibt offen */}
+      {refsGroup && (
+        <Section id="scene.refs" title={t('Vorlagen und Figuren', 'References and characters')}
+          summary={refsGroup.summary} warn={refsGroup.warn}>
+          <SceneRefs p={p} s={s} model={model} update={update} />
+          {video && <SceneSound s={s} model={model} update={update} />}
+          <SceneCharacters p={p} s={s} models={models} active={active} update={update} hint={false} />
+        </Section>
       )}
-      <details ref={fine} className="sf-fine">
-        <summary>{t('Feineinstellung', 'Advanced settings')}</summary>
-        <div className="sf-stack">
+      {model && (
+        <Section id="scene.options" title={t('Optionen', 'Options')} summary={optionsSummary(p, s, model)}>
+          <SceneToggles p={p} s={s} model={model} models={models} update={update} />
+        </Section>
+      )}
+      {s.lane === 'video' && s.take && (
+        <Section id="scene.face" title={t('Gesicht nachrechnen', 'Recompute face')}
+          summary={(q.face_ref_asset_id || s.face?.photo) ? t('Foto gewählt', 'photo chosen') : t('noch kein Foto', 'no photo yet')}>
+          <SceneFaceFix p={p} s={s} busy={state.key === 'running' || state.key === 'waiting'} update={update} />
+        </Section>
+      )}
+      {printable && (
+        <Section id="scene.print" title={t('Druck wiederherstellen', 'Restore print')} summary={printState.text}
+          warn={printState.warn}>
+          <SceneTextRestore p={p} s={s} busy={state.key === 'running' || state.key === 'waiting'} update={update} />
+        </Section>
+      )}
+      <Section id="scene.fine" title={t('Feineinstellung', 'Advanced settings')} openSignal={fineSignal}
+        summary={t(`${LANE_LABEL[s.lane]}, ${decimal(sec(s.duration).toFixed(1))} s, Modell, Löschen`,
+          `${LANE_LABEL[s.lane]}, ${decimal(sec(s.duration).toFixed(1))} s, model, delete`)}>
           <div className="st-grid2">
             <label className="st-field">
               <span>{t('Bahn', 'Lane')}</span>
@@ -474,8 +506,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
           <div className="st-actions">
             <button className="btn small ghost" onClick={() => onCommand('scene.delete', { id: s.id })}>{t('Szene löschen', 'Delete scene')}</button>
           </div>
-        </div>
-      </details>
+      </Section>
       <SceneFoot p={p} s={s} state={state} eta={eta} missing={missing} lacks={lacks} also={alsoNames} spoken={spokenInVideo(c, s)} onGenerate={generate}
         onConform={() => flow?.onConform([s.id])}
         final={renderFinal && df ? { run: renderFinal, label: `${df.final.w} × ${df.final.h}`, maxFrames: df.final_max_frames } : undefined} />
@@ -630,6 +661,174 @@ function SceneFaceFix({ p, s, busy, update }: {
       {error && <p className="warn-text small">{error}</p>}
     </div>
   )
+}
+
+/** Das Original des gewählten Takes: ein schon wiederhergestellter Take rechnet vom Original aus, seine Suchbereiche
+ *  gelten für dessen Bilder (params.print_boxes ist je Original gemerkt) */
+function printSource(p: StudioProject, s: StudioScene): string | null {
+  if (!s.take) return null
+  return p.assets[s.take]?.print?.source || s.take
+}
+
+/** Stand des letzten Laufs auf diesem Original: der gewählte Take selbst oder der jüngste aus ihm wiederhergestellte */
+function lastPrint(p: StudioProject, s: StudioScene): PrintInfo | null {
+  const src = printSource(p, s)
+  const own = s.take ? p.assets[s.take]?.print : undefined
+  const pr = own ?? [...s.takes].reverse().map((id) => p.assets[id]?.print).find((x) => x && x.source === src)
+  return pr ? { shots: pr.shots ?? [], track: pr.track ?? null, restored: pr.restored ?? null } : null
+}
+
+/** Kopfzeile „Druck wiederherstellen“: Vorlage, Suchbereiche, wie viele Einstellungen zuletzt gefunden wurden; ⚠, wo
+ *  eine nicht gefunden wurde und noch kein Suchbereich liegt */
+function printSummary(p: StudioProject, s: StudioScene): { text: string; warn: boolean } {
+  const q = s.params ?? {}
+  const boxes: PrintBoxes = (q.print_boxes ?? {})[printSource(p, s) ?? ''] ?? {}
+  const n = Object.keys(boxes).length
+  const last = lastPrint(p, s)
+  const parts = [q.print_ref_asset_id ? t('Vorlage gewählt', 'reference chosen') : t('noch keine Vorlage', 'no reference yet')]
+  if (n) parts.push(n > 1 ? t(`${n} Suchbereiche`, `${n} search boxes`) : t('1 Suchbereich', '1 search box'))
+  let warn = false
+  if (last && last.shots.length) {
+    const found = last.shots.filter((x) => x.kept || x.found > 0).length
+    parts.push(t(`zuletzt ${found} von ${last.shots.length} Einstellungen gefunden`, `last run: ${found} of ${last.shots.length} shots found`))
+    warn = printMissing(last.shots, boxes).length > 0
+  }
+  return { text: parts.join(' · '), warn }
+}
+
+/** Produktdruck wiederherstellen (seit 2.12.2026, text_restore.py): eine Vorlage (scharfes Bild derselben
+ *  Produktseite, gemerkt an der Szene), bei einem Foto das Etikett als Rechteck; dann ein neuer Take, auf dem der
+ *  echte Druck so weich liegt wie der Clip ringsum. Nur CPU, läuft neben der Grafikkarte. Seit 3.12.2026 dazu
+ *  Suchbereiche je Einstellung (auf dem gewählten Take gezogen), Ersetzen, Schärfe, Tipps und der Stand des letzten
+ *  Laufs mit der Verfolgung. */
+function SceneTextRestore({ p, s, busy, update }: {
+  p: StudioProject; s: StudioScene; busy: boolean; update: (fields: Record<string, unknown>) => void
+}) {
+  const q = s.params ?? {}
+  const ref: string | null = q.print_ref_asset_id || null
+  const mask: string | null = q.print_mask_asset_id || null
+  const src = printSource(p, s)
+  const allBoxes: Record<string, PrintBoxes> = q.print_boxes ?? {}
+  const boxes: PrintBoxes = allBoxes[src ?? ''] ?? {}
+  const last = lastPrint(p, s)
+  const replace: PrintReplace = q.print_replace === 'print only' || q.print_replace === 'whole area' ? q.print_replace : 'label'
+  const soften = Number.isFinite(Number(q.print_soften)) ? Number(q.print_soften) : 1
+  const [error, setError] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
+  const nBoxes = Object.keys(boxes).length
+  const [boxOpen, setBoxOpen] = useState(() => nBoxes > 0 || (!!last && printMissing(last.shots, boxes).length > 0))
+  const run = async () => {
+    setError(null)
+    setSending(true)
+    try {
+      // wie beim Gesicht: der Auftrag hängt an der Szene, das Projekt lädt nach studio.changed von selbst neu
+      await api.studioTextRestore(p.id, s.id, ref, mask, { searchBoxes: boxes, soften, replace })
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    } finally {
+      setSending(false)
+    }
+  }
+  const refAsset = ref ? p.assets[ref] : undefined
+  // Gezogen wird auf dem gewählten Take; die Vorschau-Datei nur, wenn die echte Größe bekannt ist (die Rechtecke
+  // gelten in Pixeln des Originals)
+  // Größe, Bildrate und Länge liefert der Server (aus meta, bei hochgeladenen Videos aus der Messung des Projekts)
+  const take = s.take ? p.assets[s.take] : undefined
+  const width = take?.width
+  const height = take?.height
+  const video: PrintVideo | null = take ? {
+    url: width && height && take.preview ? take.preview : take.url, width, height, fps: take.fps,
+    frames: take.fps && take.duration_s ? Math.round(take.duration_s * take.fps) : undefined,
+  } : null
+  return (
+    <div className="sf-stack">
+      <PrintResult info={last} />
+      <AssetPicker p={p} media="image" ids={ref ? [ref] : []} max={1}
+        label={t('Vorlage (scharfes Bild derselben Produktseite)', 'Reference (sharp picture of the same product side)')}
+        empty={t('Bild des Produkts aus dem Material hierher ziehen', 'Drag a picture of the product from the media here')}
+        onChange={(ids) => update({ params: { print_ref_asset_id: ids[0] ?? null, print_mask_asset_id: null } })} />
+      {refAsset && (
+        <LabelRect key={ref!} src={refAsset.url} maskId={mask} folder={p.folder ?? undefined}
+          onMask={(id) => update({ params: { print_mask_asset_id: id } })} />
+      )}
+      {video && src && (
+        <details className="print-sub" open={boxOpen} onToggle={(e) => setBoxOpen(e.currentTarget.open)}>
+          <summary>
+            {t('Suchbereiche', 'Search boxes')}
+            <span className="muted small">
+              {nBoxes ? t(` · ${nBoxes} gezogen`, ` · ${nBoxes} drawn`) : t(' · keiner, die Suche läuft im ganzen Bild', ' · none, the search covers the whole frame')}
+            </span>
+          </summary>
+          {boxOpen && (
+            <SearchBoxes key={s.take!} video={video} boxes={boxes} shots={last?.shots ?? []}
+              onChange={(b) => update({ params: { print_boxes: { ...allBoxes, [src]: b } } })} />
+          )}
+        </details>
+      )}
+      <PrintOptions replace={replace} soften={soften} onReplace={(v) => update({ params: { print_replace: v } })}
+        onSoften={(v) => update({ params: { print_soften: v } })} />
+      <PrintTips />
+      <div className="flow-row">
+        <button type="button" className="btn small" disabled={busy || sending || !ref} onClick={run}
+          title={t('Videomodelle lassen kleinen Produktdruck zerlaufen. Der echte Druck der Vorlage kommt auf die eigene Fläche des gewählten Takes, so weich wie der Clip ringsum; es werden keine Buchstaben erfunden, Hände davor bleiben davor. Neuer Take, der alte bleibt.',
+            'Video models melt small product print. The real print of the reference goes onto the chosen take\'s own surface, as soft as the clip around it; no letters are invented, hands in front stay in front. A new take; the old one stays.')}>
+          🏷 {t('Druck wiederherstellen', 'Restore print')}
+        </button>
+        <span className="muted small">{t('rund 2 min je 5 s in 720p, nur CPU', 'about 2 min per 5 s at 720p, CPU only')}</span>
+      </div>
+      {error && <p className="warn-text small">{error}</p>}
+    </div>
+  )
+}
+
+/** Kopfzeile „Vorlagen und Figuren“: Referenzbilder, Figuren, Ton; null, wenn nichts davon zur Szene passt. ⚠, wenn
+ *  das Modell ein Referenzbild braucht, zu viele gewählt sind oder einer Figur die passende LoRA fehlt. */
+function refsSummary(p: StudioProject, s: StudioScene, model: ModelInfo | undefined, models: ModelInfo[]): { summary: string; warn: boolean } | null {
+  const f = model?.features
+  const q = s.params ?? {}
+  const refs: string[] = q.reference_asset_ids ?? []
+  const maxRefs = Number(f?.references ?? 0)
+  const chars = p.characters ?? []
+  const chosen: string[] = q.characters ?? []
+  const sound = String(q.audio_prompt ?? '')
+  const speaks = s.kind === 'video' && !!f?.audio_input
+  const hasRefs = maxRefs > 0 || refs.length > 0
+  const hasChars = chars.length > 0 || (speaks && !!q.audio_from)
+  const hasSound = s.kind === 'video' && (!!f?.audio_prompt || !!sound)
+  if (!hasRefs && !hasChars && !hasSound) return null
+  const still = s.kind === 'image'
+  const needs = maxRefs > 0 && refs.length === 0
+    && (still ? model?.workflow === 'qwen_image_edit' : !!model && startImageUse(model) === null)
+  const bases = model?.lora_bases ?? []
+  const noLora = chosen.some((id) => {
+    const c = chars.find((x) => x.id === id)
+    return !!c && !c.loras.some((l) => {
+      const m = models.find((x) => x.id === l.model_id)
+      return !!m && m.installed && bases.includes(m.family)
+    })
+  })
+  const warn = (maxRefs === 0 && refs.length > 0) || refs.length > maxRefs || needs || noLora
+  const parts: string[] = []
+  if (refs.length) parts.push(refs.length > 1 ? t(`${refs.length} Referenzbilder`, `${refs.length} reference images`) : t('1 Referenzbild', '1 reference image'))
+  else if (needs) parts.push(t('braucht ein Referenzbild', 'needs a reference image'))
+  const names = chosen.map((id) => chars.find((c) => c.id === id)?.name).filter(Boolean)
+  if (names.length) parts.push(t(`Figuren: ${names.join(', ')}`, `Characters: ${names.join(', ')}`))
+  if (speaks && q.audio_from) parts.push(t(`spricht: ${sceneName(p, q.audio_from)}`, `speaks: ${sceneName(p, q.audio_from)}`))
+  if (sound) parts.push(t('Ton beschrieben', 'sound described'))
+  return { summary: parts.join(' · ') || t('keine', 'none'), warn }
+}
+
+/** Kopfzeile „Optionen“: was davon an ist (DFR, Zeitlupe, 48 fps, LoRAs, fester Seed) */
+function optionsSummary(p: StudioProject, s: StudioScene, model: ModelInfo): string {
+  const q = s.params ?? {}
+  const parts: string[] = []
+  if (s.lane === 'video' && s.kind === 'video' && model.family === 'ltx25' && usesDfr(p, s, model)) parts.push('DFR')
+  if (Number(q.motion_speed ?? 1) < 1) parts.push(t('Zeitlupe', 'slow motion'))
+  if (q.temporal_upscale) parts.push('48 fps')
+  const loras = (q.loras ?? []).length
+  if (loras) parts.push(`${loras} LoRA`)
+  if (q.seed != null) parts.push(t(`Seed ${q.seed}`, `seed ${q.seed}`))
+  return parts.join(' · ') || t('Standard', 'default')
 }
 
 /** Referenzbilder, wenn das Modell welche nimmt (FLUX 3, MiniMax H3 Referenz …) oder schon welche gewählt sind */
@@ -1667,15 +1866,7 @@ function ClipProps({ p, c, onCommand, onSelect, onSpeed, playhead, onPlayhead }:
       <div className="st-grid2">
         <Seconds p={p} label={t('Start (s)', 'Start (s)')} value={c.start} onCommit={(v) => onCommand('clip.move', { id: c.id, start: v })} />
         <Seconds p={p} label={t('Länge (s)', 'Length (s)')} value={clipLength(c)} min={0.04} onCommit={(v) => onCommand('clip.trim', { id: c.id, out: c.in + Math.round(v * speed) })} />
-        <Seconds label={t('In (s)', 'In (s)')} value={c.in} onCommit={(v) => onCommand('clip.trim', { id: c.id, in: v })} />
-        <Seconds label={t('Out (s)', 'Out (s)')} value={c.out} onCommit={(v) => onCommand('clip.trim', { id: c.id, out: v })} />
-        {media?.kind !== 'image' && <Speed c={c} onSpeed={onSpeed} />}
       </div>
-      {media?.kind !== 'image' && speed !== 1 && (
-        <p className="muted small">
-          {t('In und Out sind Zeiten im Material. Der Ton behält seine Tonhöhe.', 'In and Out are times in the material. The sound keeps its pitch.')}
-        </p>
-      )}
       {media?.kind !== 'image' && (
         <>
           <VolumeRange value={c.gain_db} onCommit={(v) => update({ gain_db: v })} />
@@ -1685,28 +1876,48 @@ function ClipProps({ p, c, onCommand, onSelect, onSpeed, playhead, onPlayhead }:
           </label>
         </>
       )}
-      <label className="st-check">
-        <input
-          type="checkbox"
-          checked={!!c.transition}
-          onChange={(e) => update({ transition: e.target.checked ? { kind: 'dissolve', duration_s: 0.5 } : null })}
-        />
-        <span>{t('Übergang vom vorigen Clip', 'Transition from the previous clip')}</span>
-      </label>
-      {c.transition && (
+      {/* Seltener Gebrauchtes zugeklappt, je mit einer Zeile Stand (Nutzer 3.12.2026); was man öffnet, bleibt offen */}
+      <Section id="clip.trim" title={media?.kind !== 'image' ? t('Zuschnitt und Tempo', 'Trim and speed') : t('Zuschnitt', 'Trim')}
+        summary={t(`In ${decimal(sec(c.in).toFixed(2))} s · Out ${decimal(sec(c.out).toFixed(2))} s`, `In ${decimal(sec(c.in).toFixed(2))} s · Out ${decimal(sec(c.out).toFixed(2))} s`)
+          + (media?.kind !== 'image' ? ` · ${decimal(String(Math.round(speed * 1000) / 10))} %` : '')}>
         <div className="st-grid2">
-          <TransitionKind value={c.transition.kind} onChange={(kind) => update({ transition: { kind, duration: c.transition!.duration } })} />
-          <Seconds
-            p={p}
-            label={t('Dauer (s)', 'Duration (s)')}
-            value={c.transition.duration}
-            min={0.04}
-            onCommit={(v) => update({ transition: { kind: c.transition!.kind, duration: v } })}
-          />
+          <Seconds label={t('In (s)', 'In (s)')} value={c.in} onCommit={(v) => onCommand('clip.trim', { id: c.id, in: v })} />
+          <Seconds label={t('Out (s)', 'Out (s)')} value={c.out} onCommit={(v) => onCommand('clip.trim', { id: c.id, out: v })} />
+          {media?.kind !== 'image' && <Speed c={c} onSpeed={onSpeed} />}
         </div>
-      )}
+        {media?.kind !== 'image' && speed !== 1 && (
+          <p className="muted small">
+            {t('In und Out sind Zeiten im Material. Der Ton behält seine Tonhöhe.', 'In and Out are times in the material. The sound keeps its pitch.')}
+          </p>
+        )}
+      </Section>
+      <Section id="clip.transition" title={t('Übergang', 'Transition')}
+        summary={c.transition ? `${TRANSITION_LABEL[c.transition.kind]}, ${decimal(sec(c.transition.duration).toFixed(2))} s` : t('keiner', 'none')}>
+        <label className="st-check">
+          <input
+            type="checkbox"
+            checked={!!c.transition}
+            onChange={(e) => update({ transition: e.target.checked ? { kind: 'dissolve', duration_s: 0.5 } : null })}
+          />
+          <span>{t('Übergang vom vorigen Clip', 'Transition from the previous clip')}</span>
+        </label>
+        {c.transition && (
+          <div className="st-grid2">
+            <TransitionKind value={c.transition.kind} onChange={(kind) => update({ transition: { kind, duration: c.transition!.duration } })} />
+            <Seconds
+              p={p}
+              label={t('Dauer (s)', 'Duration (s)')}
+              value={c.transition.duration}
+              min={0.04}
+              onCommit={(v) => update({ transition: { kind: c.transition!.kind, duration: v } })}
+            />
+          </div>
+        )}
+      </Section>
       {p.tracks.find((tr) => tr.id === c.track)?.kind === 'video' && (
-        <ScaleSection p={p} c={c} playhead={playhead} onCommand={onCommand} onPlayhead={onPlayhead} />
+        <Section id="clip.scale" title={t('Skalieren', 'Scale')} summary={scaleSummary(c)}>
+          <ScaleSection p={p} c={c} playhead={playhead} onCommand={onCommand} onPlayhead={onPlayhead} />
+        </Section>
       )}
       <div className="st-actions">
         <button className="btn small ghost" onClick={() => onCommand('clip.delete', { ids: [c.id] })}>{t('Löschen', 'Delete')}</button>
@@ -1749,6 +1960,15 @@ function CommitRange({ value, min, max, onCommit }: { value: number; min: number
   )
 }
 
+/** Kopfzeile „Skalieren“: Größe, Fokuspunkt oder Keyframes */
+function scaleSummary(c: StudioClip): string {
+  const keys = c.scale_keys ?? []
+  if (keys.length) return keys.length > 1 ? t(`${keys.length} Keyframes`, `${keys.length} keyframes`) : t('1 Keyframe', '1 keyframe')
+  const a = c.anchor ?? [0.5, 0.5]
+  const focus = a[0] === 0.5 && a[1] === 0.5 ? '' : t(`, Fokus ${Math.round(a[0] * 100)} / ${Math.round(a[1] * 100)} %`, `, focus ${Math.round(a[0] * 100)} / ${Math.round(a[1] * 100)} %`)
+  return `${Math.round((c.scale ?? 1) * 100)} %${focus}`
+}
+
 /** Skalieren (seit 0.5.16): Wert am Abspielkopf, Fokuspunkt, Keyframes. */
 function ScaleSection({ p, c, playhead, onCommand, onPlayhead }: {
   p: StudioProject
@@ -1780,7 +2000,6 @@ function ScaleSection({ p, c, playhead, onCommand, onPlayhead }: {
   }
   return (
     <>
-      <h4>{t('Skalieren', 'Scale')}</h4>
       <label className="st-field">
         <span>
           {t('Skalierung', 'Scale')}: {Math.round(value * 100)} %

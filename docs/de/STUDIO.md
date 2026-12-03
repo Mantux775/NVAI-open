@@ -117,11 +117,20 @@ ist, mit Restzeit; „Zeigen“ springt zum Ergebnis.
    erzeugen, sie auswählen: Der Knopf heißt dann „Gewählte erzeugen“, und die Eigenschaften der Szene bieten
    „Neu erzeugen“. Jeder Take bleibt unter „Takes“ in den Eigenschaften; ein Klick dort wählt den, den Übernehmen in
    den Schnitt legt. Weicht das Gesicht einer Person vom Foto ab oder fehlen bei kleinen Gesichtern die Pupillen, malt
-   „☺ Gesicht nachrechnen“ unter den Takes das Gesicht aus dem Originalfoto neu, als neuer Take; das Foto findet das
+   „☺ Gesicht nachrechnen“ in den Eigenschaften der Szene das Gesicht aus dem Originalfoto neu, als neuer Take; das
+   Foto findet das
    Studio meist selbst ([AUGENKORREKTUR.md](AUGENKORREKTUR.md); nur für Clips ohne Sprechen, der Mund bewegt sich
    danach nicht). Ein Take unter 1080p (Wan in 720p, LTX-Entwurf, MiniMax in 768p) bekommt den Vorschlag
    „⤡ Hochskalieren“: RelayVSR verdoppelt ihn als neuer Take, der alte bleibt, und der große Knopf bietet es vor dem
-   Übernehmen an („So lassen“ überspringt es).
+   Übernehmen an („So lassen“ überspringt es). Hat das Videomodell den kleinen Druck auf einem Produkt zerlaufen
+   lassen, legt „🏷 Druck wiederherstellen“ den echten Druck aus einem scharfen Bild derselben Produktseite zurück, als
+   neuer Take (ein Bild des Produkts aus dem Material aufs Feld ziehen; bei einem Foto ein Rechteck um das Etikett
+   ziehen; für ein kleines Produkt neben einem Gesicht einen Suchbereich auf dem Video ziehen,
+   [Einzelheiten](MODELLE.md#zerlaufenen-produktdruck-wiederherstellen-seit-130)). Das rechnet nur auf der CPU, neben
+   der Grafikkarte; vor dem Hochskalieren anwenden. Die Eigenschaften einer Szene oder eines Clips zeigen, was man
+   meist braucht; Vorlagen und Figuren, Optionen, „Gesicht nachrechnen“, „Druck wiederherstellen“ und die
+   Feineinstellung (beim Clip: Zuschnitt und Tempo, Übergang, Skalieren) sind zugeklappt, je mit einer Zeile Stand, und
+   was man öffnet, bleibt offen.
 5. **Übernehmen**, dann **schneiden:** Mit der Auswahl (V) Clips und ihre Ränder ziehen, mit dem Schneidewerkzeug (C)
    per Klick teilen; Strg+K schneidet am Abspielkopf. Ein Rechtsklick zeigt überall, was geht.
 6. **Exportieren:** Format wählen und „Exportieren“ klicken. Das Video steht danach auch im Verlauf.

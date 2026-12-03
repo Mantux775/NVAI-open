@@ -53,12 +53,14 @@ from .schemas import (
     RestoreImageRequest,
     UpscaleVideoRequest,
     FaceFixRequest,
+    TextRestoreRequest,
     VersionInfo,
     VhsAnalyzeRequest,
     VhsRequest,
 )
 from . import vhs  # noqa: E402  (registriert die Auftraege vhs und vhs_clean)
 from . import face_fix  # noqa: E402,F401  (Auftrag face_fix: Gesicht nachrechnen, seit 28.11.2026)
+from . import text_restore  # noqa: E402,F401  (Auftrag text_restore: Produktdruck wiederherstellen, 2.12.2026)
 from . import lora_train  # noqa: E402  (Bereich „LoRA erstellen/Bearbeiten“, Auftraege lora_*)
 from . import audio_lab  # noqa: E402  (Bereich „Audio“, Auftraege audio_*)
 from . import audio_forensic  # noqa: E402  (Ton-Forensik: Spektrogramm, Sprachaktivitaet, Transkript)
@@ -180,6 +182,8 @@ API_FEATURES = [
     "face_fix",        # POST /api/generate/face-fix und /api/studio/projects/{pid}/face-fix: Gesicht nachrechnen
                        # aus einem Originalfoto, Bild und Video (Auftrag face_fix, seit 28.11.2026)
     "studio_still",    # POST /api/studio/projects/{pid}/still: Standbild eines Clips ins Material (seit 27.11.2026)
+    "text_restore",    # POST /api/generate/text-restore und /api/studio/projects/{pid}/text-restore: echten Produkt-
+                       # druck aus einer Vorlage zurück aufs Video (Auftrag text_restore, nur CPU, seit 2.12.2026)
 ]
 
 
@@ -1132,6 +1136,25 @@ async def face_fix_job(req: FaceFixRequest) -> Job:
                                           "prompt": asset.prompt or ""})
 
 
+@app.post("/api/generate/text-restore", response_model=Job)
+async def text_restore_job(req: TextRestoreRequest) -> Job:
+    """Produktdruck wiederherstellen (seit 2.12.2026, text_restore.py): den echten Druck aus einer scharfen Vorlage
+    zurück auf ein Video, in dem das Videomodell ihn zerlaufen ließ. Nur CPU (Warteschlange render), neues Video."""
+    asset = db.get_asset(req.asset_id)
+    if asset is None or not (asset.kind == "video" or (
+            asset.kind == "upload" and comfy.kind_for(Path(asset.filename)) == "video")):
+        raise HTTPException(404, t(f"Video nicht gefunden: {req.asset_id}", f"Video not found: {req.asset_id}"))
+    ref = db.get_asset(req.reference_asset_id)
+    if ref is None or comfy.kind_for(Path(ref.filename)) != "image":
+        raise HTTPException(422, t("Als Vorlage ein scharfes Bild derselben Produktseite wählen.",
+                                   "Choose a sharp picture of the same product side as the reference."))
+    if req.mask_asset_id:
+        mask = db.get_asset(req.mask_asset_id)
+        if mask is None or comfy.kind_for(Path(mask.filename)) != "image":
+            raise HTTPException(422, t("Die Maske ist kein Bild.", "The mask is not an image."))
+    return await jobs.submit("text_restore", {**_job_params(req), "prompt": asset.prompt or ""})
+
+
 @app.post("/api/vhs/analyze")
 async def vhs_analyze(req: VhsAnalyzeRequest) -> dict[str, Any]:
     """Format, Verflechtung, Halbbild-Reihenfolge und Raender eines digitalisierten Videos, dazu Vorgaben und eine
@@ -1564,6 +1587,18 @@ async def studio_face_fix(pid: str, body: dict[str, Any]) -> dict[str, Any]:
     """Gesicht nachrechnen am Take einer Szene (seit 28.11.2026): scene_id, reference_asset_id (sonst das gemerkte
     Foto der Szene bzw. ihre erste Referenz). Das Ergebnis wird ein neuer Take."""
     return await studio.face_fix(pid, str(body.get("scene_id", "")), body.get("reference_asset_id") or None)
+
+
+@app.post("/api/studio/projects/{pid}/text-restore")
+async def studio_text_restore(pid: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Produktdruck wiederherstellen am gewählten Take einer Szene (seit 2.12.2026): {scene_id, reference_asset_id,
+    mask_asset_id, search_boxes, soften, replace} (die letzten drei seit 3.12.2026); was fehlt, nimmt die Szene von
+    sich. Das Ergebnis wird ein neuer, gewählter Take, der alte bleibt."""
+    boxes = body.get("search_boxes")
+    return await studio.text_restore(pid, str(body.get("scene_id", "")), body.get("reference_asset_id") or None,
+                                     body.get("mask_asset_id") or None,
+                                     search_boxes=boxes if isinstance(boxes, dict) else None,
+                                     soften=body.get("soften"), replace=body.get("replace") or None)
 
 
 @app.post("/api/studio/projects/{pid}/upscale")

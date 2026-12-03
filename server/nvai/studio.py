@@ -1893,13 +1893,15 @@ def _chain_source(asset_id: str | None) -> str | None:
 def _origin(asset_id: str | None) -> str | None:
     """Das Video, aus dem ein hochskalierter Take stammt (meta.upscale mit source_asset_id, auch mehrfach), sonst das
     Asset selbst. Seit 1.2.3: Hochskalieren macht einen neuen Take, der für Anschlüsse derselbe ist wie sein Quellvideo
-    (gleiche Bilder, nur größer), sonst gälte die Folgeszene als veraltet und die Naht fände ihre Vorlage nicht mehr."""
+    (gleiche Bilder, nur größer), sonst gälte die Folgeszene als veraltet und die Naht fände ihre Vorlage nicht mehr.
+    Ebenso ein Take mit wiederhergestelltem Produktdruck (meta.text_restore, seit 2.12.2026): gleiche Bilder, nur der
+    Druck ist der echte."""
     seen: set[str] = set()
     while asset_id and asset_id not in seen:
         seen.add(asset_id)
         a = db.get_asset(asset_id)
         meta = (a.meta or {}) if a is not None else {}
-        if not (meta.get("upscale") and meta.get("source_asset_id")):
+        if not ((meta.get("upscale") or meta.get("text_restore")) and meta.get("source_asset_id")):
             break
         asset_id = str(meta["source_asset_id"])
     return asset_id
@@ -2540,6 +2542,70 @@ async def face_fix(pid: str, scene_id: str, reference_asset_id: str | None = Non
     return {"job": job.id, "reference_asset_id": ref}
 
 
+async def text_restore(pid: str, scene_id: str, reference_asset_id: str | None = None,
+                       mask_asset_id: str | None = None, search_boxes: dict | None = None,
+                       soften: float | None = None, replace: str | None = None) -> dict[str, Any]:
+    """Produktdruck wiederherstellen am gewählten Take einer Szene (seit 2.12.2026, text_restore.py, wie face_fix):
+    Auftrag text_restore mit der Vorlage (angegeben, sonst die gemerkte der Szene) und optional einer Maske; das
+    Ergebnis wird beim Abgleich ein neuer, gewählter Take (der alte bleibt). Vorlage und Maske merkt sich die Szene,
+    ebenso (seit 3.12.2026) Weichheit, Art des Ersetzens und die Suchbereiche, diese je Video (params.print_boxes:
+    Asset des Originals -> {Bild: [x0, y0, x1, y1]}; ein schon wiederhergestellter Take rechnet vom Original aus)."""
+    p = await asyncio.to_thread(refresh, pid)
+    s = _find(p["scenes"], scene_id, t("Szene", "scene"))
+    if s.get("jobs"):
+        raise StudioError(t("Die Szene rechnet gerade.", "The scene is computing right now."))
+    if not s.get("take"):
+        raise StudioError(t("Die Szene hat noch keinen Take.", "The scene has no take yet."))
+    take = db.get_asset(s["take"])
+    # auch ein hochgeladener Clip (Art „upload“) als Take
+    if take is None or comfy.kind_for(Path(take.filename)) != "video":
+        raise StudioError(t("Der gewählte Take ist kein Video.", "The chosen take is not a video."))
+    q = s.get("params") or {}
+    ref = reference_asset_id or q.get("print_ref_asset_id")
+    if not ref or db.get_asset(ref) is None:
+        raise StudioError(t("Erst eine Vorlage wählen: ein scharfes Bild derselben Produktseite.",
+                            "Choose a reference first: a sharp picture of the same product side."))
+    mask = mask_asset_id if mask_asset_id is not None else q.get("print_mask_asset_id")
+    if mask and db.get_asset(mask) is None:
+        mask = None
+    tm = take.meta or {}
+    key = (tm.get("source_asset_id") if tm.get("text_restore") else None) or s["take"]
+    all_boxes = dict(q.get("print_boxes") or {})
+    raw = search_boxes if search_boxes is not None else (all_boxes.get(key) or all_boxes.get(s["take"]) or {})
+    boxes = {str(int(float(f))): [float(v) for v in b] for f, b in (raw or {}).items()
+             if isinstance(b, (list, tuple)) and len(b) == 4}
+    try:
+        soft = float(soften if soften is not None else q.get("print_soften", 1.0))
+    except (TypeError, ValueError):
+        soft = 1.0
+    soft = min(1.5, max(0.0, soft))
+    mode = replace or q.get("print_replace") or "label"
+    if mode not in ("label", "print only", "whole area"):
+        mode = "label"
+    job = await jobs.submit("text_restore", {"asset_id": s["take"], "reference_asset_id": ref,
+                                             "mask_asset_id": mask or None, "studio_project": pid,
+                                             "search_boxes": boxes or None, "soften": soft, "replace": mode,
+                                             "prompt": (take.prompt or "") or s.get("prompt") or ""})
+    with _lock:
+        p = load(pid)
+        s = _find(p["scenes"], scene_id, t("Szene", "scene"))
+        s.setdefault("jobs", []).append(job.id)
+        s.setdefault("params", {})["print_ref_asset_id"] = ref
+        s["params"]["print_mask_asset_id"] = mask or None
+        stored = dict(s["params"].get("print_boxes") or {})
+        if boxes:
+            stored[key] = boxes
+        else:
+            stored.pop(key, None)
+        s["params"]["print_boxes"] = stored
+        s["params"]["print_soften"] = soft
+        s["params"]["print_replace"] = mode
+        s["error"] = None
+        p["updated_at"] = time.time()
+        _save(p)
+    return {"job": job.id, "reference_asset_id": ref}
+
+
 async def cancel(pid: str) -> dict[str, Any]:
     """Erzeugen abbrechen (Knopf neben „Übernehmen“, Nutzer 31.10.2026: „neben dem Übernehmen button soll es den
     forschritt anzeigen und dor kann ich es auch abrechen“): alle wartenden und laufenden Aufträge der Szenen, dazu die
@@ -2845,7 +2911,7 @@ def _source_assets(p: dict[str, Any]) -> set[str]:
     for s in p["scenes"]:
         params = s.get("params") or {}
         ids.update(params[k] for k in ("image_asset_id", "end_image_asset_id", "audio_asset_id", "voice_asset_id",
-                                       "guide_asset_id") if params.get(k))
+                                       "guide_asset_id", "print_ref_asset_id", "print_mask_asset_id") if params.get(k))
         ids.update(params.get("reference_asset_ids") or [])
     ids.update(c["voice_asset_id"] for c in p.get("characters") or [] if c.get("voice_asset_id"))
     return ids
@@ -3190,7 +3256,9 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
     used = ({a for s in p["scenes"] for a in s["takes"]} | {c["asset_id"] for c in p["clips"]}
             | {c["voice_asset_id"] for c in p.get("characters") or [] if c.get("voice_asset_id")}
             | {(s.get("params") or {})[k] for s in p["scenes"]
-               for k in ("image_asset_id", "end_image_asset_id", "guide_asset_id") if (s.get("params") or {}).get(k)}
+               for k in ("image_asset_id", "end_image_asset_id", "guide_asset_id",
+                         # Vorlage und Etikett-Maske für „Druck wiederherstellen“ (seit 2.12.2026)
+                         "print_ref_asset_id", "print_mask_asset_id") if (s.get("params") or {}).get(k)}
             | {a for s in p["scenes"] for a in (s.get("params") or {}).get("reference_asset_ids") or [] if a}
             | faces)  # Fotos für „Gesicht nachrechnen“ (Vorschau im Feld „Originalfoto“)
     assets = {}
@@ -3201,6 +3269,31 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
                                 "prompt": asset.prompt[:120]}
             if (asset.meta or {}).get("preview"):
                 assets[asset_id]["preview"] = db.file_url(asset.meta["preview"])
+            # für die Suchbereiche beim Druck wiederherstellen (seit 3.12.2026): Größe und Bildrate des Videos, bei
+            # einem wiederhergestellten Take Herkunft, Stand je Einstellung, Suchbereiche und die Verfolgung. Hochgeladene
+            # Videos haben das nicht in meta: dann aus der Messung des Projekts (media, Dauer in Ticks); ohne Bildrate
+            # rechnete die Oberfläche mit 24 fps und lag bei einer Bildschirmaufnahme mit 30 fps ein Viertel daneben
+            m = asset.meta or {}
+            med = (p.get("media") or {}).get(asset_id) or {}
+            fps = m.get("fps") or med.get("fps")
+            if isinstance(fps, (list, tuple)) and len(fps) == 2 and fps[1]:
+                fps = fps[0] / fps[1]
+            if isinstance(fps, (int, float)) and fps > 0:
+                assets[asset_id]["fps"] = float(fps)
+            w_, h_ = (m.get("width"), m.get("height")) if m.get("width") and m.get("height") else (med.get("width"),
+                                                                                                    med.get("height"))
+            if w_ and h_:
+                assets[asset_id]["width"], assets[asset_id]["height"] = int(w_), int(h_)
+            if isinstance(m.get("duration_s"), (int, float)):
+                assets[asset_id]["duration_s"] = float(m["duration_s"])
+            elif isinstance(med.get("duration"), (int, float)) and med["duration"] > 0:
+                assets[asset_id]["duration_s"] = med["duration"] / TICKS_PER_SECOND
+            tr = m.get("text_restore")
+            if isinstance(tr, dict):
+                assets[asset_id]["print"] = {
+                    "source": m.get("source_asset_id"), "shots": tr.get("shot_list") or [],
+                    "boxes": tr.get("search_boxes") or {}, "restored": tr.get("restored"),
+                    "track": db.file_url(m["print_track"]) if m.get("print_track") else None}
     out["assets"] = assets
     for c in out["clips"]:
         c["missing"] = c["asset_id"] not in assets  # Datei gelöscht: Clip rot, Export nennt ihn

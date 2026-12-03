@@ -16,6 +16,8 @@ export type Plan =
   | { kind: 'img23d'; params: Mesh3DParams }
   | { kind: 'video_upscale'; params: { asset_id: string; model_id?: string | null; project_id?: string | null } }
   | { kind: 'face_fix'; params: { asset_id: string; reference_asset_id: string; project_id?: string | null } }
+  | { kind: 'text_restore'; params: { asset_id: string; reference_asset_id: string; mask_asset_id?: string | null; project_id?: string | null
+      search_boxes?: Record<string, number[]> | null; soften?: number; replace?: 'label' | 'print only' | 'whole area' } }
 
 export function sendPlan(p: Plan): Promise<Job> {
   switch (p.kind) {
@@ -27,6 +29,7 @@ export function sendPlan(p: Plan): Promise<Job> {
     case 'img23d': return api.generate3D(p.params)
     case 'video_upscale': return api.upscaleVideo(p.params)
     case 'face_fix': return api.faceFix(p.params)
+    case 'text_restore': return api.textRestore(p.params)
   }
 }
 

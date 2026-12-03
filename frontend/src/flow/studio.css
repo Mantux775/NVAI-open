@@ -119,6 +119,20 @@
 }
 .sf-fine > summary:hover { color: var(--text); }
 .sf-fine[open] > summary { margin-bottom: 6px; }
+/* Aufklappbare Abschnitte im Inspector (3.12.2026): zugeklappt eine Zeile Stand, ⚠ bei Warnungen */
+.st-sec { border-top: 1px solid var(--line); padding-top: 6px; min-width: 0; }
+.st-sec-head {
+  width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 0; background: none; border: 0;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0;
+}
+.st-sec-title {
+  flex: none; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
+}
+.st-sec-head:hover .st-sec-title { color: var(--text); }
+.st-sec-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.st-sec.warn .st-sec-summary { color: #ffab6b; }
+.st-sec-caret { flex: none; margin-left: auto; color: var(--muted); }
+.st-sec-body { margin-top: 6px; }
 /* Aktionen fest unten in der Spalte, statt mit langen Eigenschaften nach unten zu wandern */
 .sf-foot {
   position: sticky; bottom: 0; z-index: 3; margin: auto -10px 0; padding: 8px 10px; display: grid;

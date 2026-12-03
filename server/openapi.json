@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.2.3",
+  "version": "1.3.0",
   "x-api-version": 1
  },
  "paths": {
@@ -4859,6 +4859,45 @@
     }
    }
   },
+  "/api/generate/text-restore": {
+   "post": {
+    "summary": "Text Restore Job",
+    "description": "Produktdruck wiederherstellen (seit 2.12.2026, text_restore.py): den echten Druck aus einer scharfen Vorlage\nzurück auf ein Video, in dem das Videomodell ihn zerlaufen ließ. Nur CPU (Warteschlange render), neues Video.",
+    "operationId": "text_restore_job_api_generate_text_restore_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TextRestoreRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Job"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/vhs/analyze": {
    "post": {
     "summary": "Vhs Analyze",
@@ -6463,6 +6502,60 @@
          "type": "object",
          "additionalProperties": true,
          "title": "Response Studio Face Fix Api Studio Projects  Pid  Face Fix Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/projects/{pid}/text-restore": {
+   "post": {
+    "summary": "Studio Text Restore",
+    "description": "Produktdruck wiederherstellen am gewählten Take einer Szene (seit 2.12.2026): {scene_id, reference_asset_id,\nmask_asset_id, search_boxes, soften, replace} (die letzten drei seit 3.12.2026); was fehlt, nimmt die Szene von\nsich. Das Ergebnis wird ein neuer, gewählter Take, der alte bleibt.",
+    "operationId": "studio_text_restore_api_studio_projects__pid__text_restore_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Text Restore Api Studio Projects  Pid  Text Restore Post"
         }
        }
       }
@@ -8968,6 +9061,7 @@
        "tts",
        "video_upscale",
        "face_fix",
+       "text_restore",
        "lora_train",
        "lora_test",
        "lora_dataset",
@@ -10307,6 +10401,88 @@
     },
     "type": "object",
     "title": "TestRequest"
+   },
+   "TextRestoreRequest": {
+    "properties": {
+     "asset_id": {
+      "type": "string",
+      "title": "Asset Id",
+      "description": "Das Video (Ergebnis, Studio-Take oder hochgeladen)"
+     },
+     "reference_asset_id": {
+      "type": "string",
+      "title": "Reference Asset Id",
+      "description": "Scharfes Bild derselben Produktseite, gerade von vorn: Packshot auf schlichtem Grund (geht ohne Maske) oder Foto (dann mask_asset_id)"
+     },
+     "mask_asset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mask Asset Id",
+      "description": "Maske zur Vorlage (weiß = Etikett mit Druck), gleiche Größe wie die Vorlage; ohne Maske beim Packshot das ganze Produkt"
+     },
+     "soften": {
+      "type": "number",
+      "maximum": 1.5,
+      "minimum": 0.0,
+      "title": "Soften",
+      "description": "1 = der Druck so weich wie der Clip ringsum (natürlich), 0 = scharf",
+      "default": 1.0
+     },
+     "search_boxes": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "items": {
+          "type": "number"
+         },
+         "type": "array"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Search Boxes",
+      "description": "Suchbereiche, je Einstellung einer: Bildnummer -> [x0, y0, x1, y1] in Pixeln des Videos, ein grobes Rechteck um das Produkt (für kleine Produkte neben einem Gesicht, die die Suche nicht oder falsch findet)"
+     },
+     "replace": {
+      "type": "string",
+      "enum": [
+       "label",
+       "print only",
+       "whole area"
+      ],
+      "title": "Replace",
+      "description": "label = die ganze Druckfläche (empfohlen: kein Schimmern, keine Kanten); print only = nur der Druck mit Flicken drumherum (ältere Art); whole area = die ganze markierte Fläche",
+      "default": "label"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id",
+      "description": "Studio-Projekt: Das Ergebnis kommt in seinen Ordner. Ohne Angabe liegt es im Ordner des Quellvideos"
+     }
+    },
+    "type": "object",
+    "required": [
+     "asset_id",
+     "reference_asset_id"
+    ],
+    "title": "TextRestoreRequest",
+    "description": "Produktdruck wiederherstellen (seit 2.12.2026, text_restore.py): den echten Druck eines Produkts aus einer\nscharfen Vorlage zurück auf ein Video legen, in dem das Videomodell ihn zerlaufen ließ (MiniMax H3 beim\nProduktersatz, LTX, Wan). Keine erfundenen Buchstaben, nur CPU, keine Modelle; neues Video neben dem alten."
    },
    "TrackUpdate": {
     "properties": {

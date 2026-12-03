@@ -492,6 +492,35 @@ das RelayVSR-Projekt und Comfy-Orgs Paket stehen unter Apache-2.0.
 curl -X POST http://127.0.0.1:8100/api/video/upscale -H "Content-Type: application/json" -d '{"asset_id": "ast_…"}'
 ```
 
+### Zerlaufenen Produktdruck wiederherstellen (seit 1.3.0)
+
+Videomodelle behalten Form und Farbe eines Produkts, lassen aber seinen kleinen Druck zerlaufen (MiniMax H3 beim
+Produktersatz, LTX, Wan). **🏷 Druck wiederherstellen** unter einem Video in „Generieren“ und an einer Szene im Studio
+erfindet keine Buchstaben: Es verfolgt die bedruckte Fläche durch den Clip und legt den Druck aus einem scharfen Bild
+derselben Produktseite auf die eigene Fläche des Clips, so weich wie der Clip ringsum, ohne Springen und ohne Kanten.
+Eine Hand davor bleibt davor, und Nahaufnahmen, in denen das Video den Druck schon richtig zeichnet, bleiben
+unverändert. Nur CPU, neben der Grafikkarte: 5 s in 720p in rund 2 Minuten. Das Ergebnis ist ein neues Video, im Studio
+ein neuer Take; das alte bleibt.
+
+- Die Vorlage: Ein Packshot auf schlichtem Grund geht, wie er ist; bei einem Foto ein Rechteck um allen Druck ziehen.
+- Zuerst ohne Suchbereich rechnen. Danach zeigt die Leiste über dem Video je Einstellung, ob der Druck gefunden wurde.
+  Nur wo nicht (rot), ein Bild dieser Einstellung wählen und ein grobes Rechteck um das Produkt ziehen, höchstens etwa
+  dreimal so groß wie das Etikett („⤢ Groß ziehen“ hilft bei kleinen Produkten), und neu rechnen. Ein kleines Produkt
+  neben einem Gesicht bekommt gleich einen Suchbereich: Ohne sucht es Minuten und kann eine Wange oder Wand nehmen.
+- „Verfolgung ansehen“ zeigt grün, wo der Druck sitzt, orange, wo es unsicher war, hellblau die Suchbereiche.
+- Vor dem Hochskalieren anwenden. Dreht sich das Etikett um mehr als etwa 30 Grad, braucht diese Seite eine eigene
+  Vorlage.
+
+![Ein Clip aus r/comfyui, gemacht mit MiniMax H3: der zerlaufene Druck auf der Flasche und dieselben Bilder mit dem echten Druck](../images/product-print-before-after.jpg)
+
+*Clip und Vorlage aus dem [Beitrag auf r/comfyui](https://www.reddit.com/r/comfyui/comments/1ya3usy/) von u/DasonLe
+(Produktersatz mit MiniMax H3). Dieselben Knoten für ComfyUI:
+[Product Text Restore](https://github.com/Mantux775/ComfyUI-and-side-Projects/tree/main/Product%20Text%20Restore).*
+
+```bash
+curl -X POST http://127.0.0.1:8100/api/generate/text-restore -H "Content-Type: application/json" -d '{"asset_id": "ast_…", "reference_asset_id": "ast_…", "search_boxes": {"30": [400, 880, 600, 1110]}}'
+```
+
 ---
 
 ## Ton

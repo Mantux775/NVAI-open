@@ -59,6 +59,7 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `restore_image` | Old photo → repaired, colorized and/or sharpened |
 | `upscale_video` | Finished video → twice the width and height with RelayVSR (since 0.5.23) |
 | `recompute_face` | Image or video + the person's original photo → the face redrawn from the photo (FLUX 3), in a video tracked onto the head in every frame; for clips without speech |
+| `restore_product_text` | Video + a sharp picture of the product → the melted product print replaced by the real one (CPU only, since 2 Dec 2026) |
 | `list_assets` / `delete_asset` / `clear_history` | History |
 | `copy_asset` | Copy an asset into a project, e.g. `Assets/Generated/` |
 | `studio_*` | Studio projects: scenes, generating, conforming, cutting, export ([Studio](#studio-whole-videos-from-scenes)) |
@@ -122,6 +123,7 @@ both in step when a new finding comes in.
 | Best result without settings | leave size, length and quality empty: `features.recommended` fills them (Qwen-Image-2512 1328², FLUX 3 1440², Krea 2 and MOSS-Image 1408², LTX-2.5 1920 × 1088 for 5 s with `quality="dfr"`, Stable Audio 3 60 s) | Qwen native: finer detail at double the time; LTX-2.5 DFR keeps faces and fabric sharp (5 s: about 330 instead of 160 s) |
 | Size | standing figure portrait (832 × 1216, Qwen 1056 × 1584), vehicle landscape (`features.sizes`) | in a square, figures lose their feet more often |
 | Video below 1080p | `upscale_video` (RelayVSR ×2), in the Studio `POST …/upscale` for the scene | 720p to 1440p in 25–40 s, about four times as sharp as plain enlarging, the face stays |
+| Melted print on a product (H3 product replacement, LTX, Wan) | `restore_product_text` with a sharp, straight-on picture of the same product side (a photo: plus a mask over the label); before upscaling; a small product next to a face: `search_boxes`, a rough box per shot | the real letters back, as soft as the clip around them, without jumping (0.1-0.2 px) or a light outline; 1344 × 768, 124 frames in about 2 min on the CPU; a 57 px label with a box in 25 s instead of 6-8 min |
 | Small faces (a whole figure in 1080p) | frame people from the knees up or closer, or recompute the face with the original photo (`recompute_face`); check the eyes at full size | with the head about 100–120 px, FLUX 3 and LTX-2.5 drew uneven or crooked eyes, LTX-2.5 also in DFR |
 | Eyes of a walking person (face 140–220 px) | LTX-2.5 with DFR, render several seeds and keep the cleanest; MiniMax H3 at 768p kept them clean over 5 s (mind its license) | the eyes varied strongly from seed to seed; the dev model with CFG and a single full-resolution stage, also with 20 steps, did not help |
 | Distance in a still | extend the image to move a figure away, crop to move it closer | "fills about half of the frame height" was ignored: 12 of 12 whole figures came out the same size |
@@ -651,6 +653,48 @@ and the result lands next to the source (a Studio take stays in its project fold
   pixels); `POST /api/studio/projects/{pid}/upscale` with `{"scene_id": …}` makes the upscaled version the chosen
   take (the old one stays, chains treat both as the same take), and `params.upscale_keep` set to the take id skips
   the suggestion. The big button of the guided Studio offers it before Conform.
+
+### Restoring melted product print (since 2 Dec 2026)
+
+Video models keep a product's shape and colour but melt its small print (MiniMax H3 product replacement, LTX, Wan: the
+video VAE packs 16 × 16 pixels into one cell). `restore_product_text(asset_id, reference_asset_id, mask_asset_id)`
+(REST `POST /api/generate/text-restore`; in the web interface **🏷 Restore print** under a video in Generate and at the
+take of a Studio scene, `POST /api/studio/projects/{pid}/text-restore`) does not generate letters: it follows the
+printed surface through the clip and lays the print of a sharp reference onto the clip's own surface, as soft as the
+clip around it; a hand in front stays in front. A new video next to the source; the old one stays.
+
+- The reference: a sharp, straight-on picture of the same product side. A packshot on a plain background works as it
+  is; for a photo, give a mask the size of the reference, white over the label (in the web interface: drag a
+  rectangle over the label).
+- CPU only, no models; it runs next to GPU jobs. Measured on a Ryzen 7 5700X: 1344 × 768, 124 frames in about 2 min.
+  Up to 4K: frames are kept as 8 bit, the print is followed on a copy of about 1080p and laid on at full size.
+- Small products (a bottle next to a face) are searched on a larger copy of the frame; shots still missing get a
+  second look with the product as the clip itself draws it in the shots where it was found. A shot without a clear fit
+  stays as it is. A weak find must also hold real print structure, so a plain surface (a white bathrobe) that only
+  happens to line up with the layout is not taken for the label.
+- Small products next to a face (a label of about 60 px) are not always found on their own: pass `search_boxes`, a
+  rough box around the product per shot (REST: `{"30": [400, 880, 600, 1110]}` in pixels of the video; MCP:
+  `"30: 400,880,600,1110; 200: 300,1000,480,1300"`). Every frame is aligned onto the shot's best frame (no drift, not
+  smoothed: the print jerks along with the video), the melted print is removed once per shot on the median of its
+  frames (no shimmer, the tone kept, so no light outline), and shots whose print the clip already draws right (a sharp
+  close-up) are left as they are.
+- The box may be rough, but the label it finds has to be 0.3 to 2.5 times the box's size: at most about three times
+  the label. Best practice: run once without boxes, then read `meta.text_restore.shot_list` of the result (per shot
+  `{a, b, found, kept, box}`, frames a to b-1) and add a box only for shots with `found` 0 that are not `kept`; a small
+  product next to a face gets a box right away. Apply it before upscaling. `meta.print_track` is a tracking video
+  (green = found, orange = unsure, light blue = the search boxes).
+- `replace`: `label` (default) replaces the whole print area once per shot; `print only` is the older way with patches
+  around the print; `whole area` the whole marked area. `soften`: 1 = as soft as the clip (natural), 0 = sharp.
+- In the web interface (since 3 Dec 2026) the boxes are drawn on the video: pick a frame with the slider and drag a
+  rectangle, "⤢ Draw large" shows the video full size; a bar above it shows the last run per shot (green found, red
+  not found, grey left as it is). In the Studio the scene keeps them per source video in `params.print_boxes`
+  (`{source_asset_id: {frame: [x0, y0, x1, y1]}}`, a restored take is computed from its source), with
+  `params.print_replace` and `params.print_soften`; the Studio endpoint also takes `search_boxes`, `soften` and
+  `replace` in its body.
+- Do not re-render the label with the video model afterwards (like the face pass): tested with pi-H3 on 2-3x crops,
+  medium strength rewrote the real letters into wrong ones, light strength (0.30-0.45) kept them but added flicker and
+  no measurable sharpness.
+- The same nodes for ComfyUI: "Product Text Restore" in github.com/Mantux775/ComfyUI-and-side-Projects.
 
 ## Studio: whole videos from scenes
 

@@ -33,6 +33,7 @@ const KIND_LABEL: Record<string, [string, string]> = {
   restore: ['Foto restaurieren', 'Restore photo'],
   video_upscale: ['Video hochskalieren', 'Upscale video'],
   face_fix: ['Gesicht nachrechnen', 'Recompute face'],
+  text_restore: ['Produktdruck wiederherstellen', 'Restore product print'],
   expand_prompt: ['Prompt ausbauen', 'Expand prompt'],
   studio_export: ['Export', 'Export'],
   vhs: ['VHS', 'VHS'],

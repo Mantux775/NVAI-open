@@ -38,6 +38,7 @@ import { ModelNeed } from '../flow/ModelNeed'
 import { fmtClock, fmtEta } from '../flow/time'
 import { MODE_FAMILIES, MODE_OF_KIND, fitsMode, missingChoices, pickMissing, pickRunnable, type GenMode } from '../flow/generate/models'
 import { ChipNumber, ChipSelect, NextSteps, RunningEta, SeedCopy, Slot, type NextStep, type SlotAsset } from '../flow/generate/parts'
+import { PrintRestorePanel, printInfoOf, printVideoOf, type PrintBoxes, type PrintReplace } from '../components/PrintRestore'
 import { estimateItem, finalPlan, finishPlan, rerunPlan, sendPlan, type Plan } from '../flow/generate/plan'
 import {
   aspectDiffers, closestSize, ltxFramesFor, padToAspect, videoWays, wayDetail, wayLabel, wayNote, wayRules,
@@ -480,6 +481,14 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [pickedId, setPickedId] = useState<string | null>(null)
   // Ein nächster Schritt braucht ein Modell, das noch fehlt: dann steht ModelNeed unter den Schritten
   const [nextNeed, setNextNeed] = useState<{ step: string; model: ModelInfo; alternative?: ModelInfo; alt?: () => void } | null>(null)
+  // 🏷 Produktdruck wiederherstellen (2.12.2026): offen für welches Ergebnis, Vorlage und Maske (Etikett-Rechteck)
+  const [printFor, setPrintFor] = useState<string | null>(null)
+  const [printRef, setPrintRef] = useState('')
+  const [printMask, setPrintMask] = useState<string | null>(null)
+  // Suchbereiche je Einstellung, Art des Ersetzens, Schärfe (seit 3.12.2026)
+  const [printBoxes, setPrintBoxes] = useState<PrintBoxes>({})
+  const [printReplace, setPrintReplace] = useState<PrintReplace>('label')
+  const [printSoften, setPrintSoften] = useState(1)
   const [studioNote, setStudioNote] = useState<string | null>(null)
   const [studioBusy, setStudioBusy] = useState(false)
   // Zählt hoch: Phasen bzw. Ergebnis ins Bild holen; Prompt fokussieren nach einem vorbereitenden Schritt
@@ -2560,6 +2569,36 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         onClick: () => runNext(final.plan, 'video', t('Final rechnen', 'Render final'), finalModel, 7),
       })
     }
+    // 🏷 Produktdruck wiederherstellen (Nutzer 2.12.2026): unter jedem Video; die Vorlage wählt man im Feld darunter
+    // (vorgewählt: die Referenz oder das Startbild des Auftrags, da steht das Produkt meist drauf)
+    if (picked.kind === 'video') {
+      const open = printFor === picked.id
+      nextSteps.push({
+        key: 'print', icon: '🏷', label: t('Druck wiederherstellen', 'Restore print'), primary: open,
+        small: t('echter Produktdruck aus einer Vorlage, nur CPU', 'the real product print from a reference, CPU only'),
+        title: t('Videomodelle lassen kleinen Produktdruck zerlaufen (MiniMax H3 beim Produktersatz, LTX, Wan). Hier kommt der echte Druck aus einem scharfen Bild des Produkts zurück aufs Video, so weich wie das Video ringsum. Es werden keine Buchstaben erfunden. Neues Ergebnis, das alte bleibt.',
+          'Video models melt small product print (MiniMax H3 product replacement, LTX, Wan). This puts the real print from a sharp picture of the product back onto the video, as soft as the video around it. No letters are invented. A new result; the old one stays.'),
+        disabled: busy,
+        onClick: () => {
+          if (open) { setPrintFor(null); return }
+          // die Vorlage eines schon wiederhergestellten Videos, sonst die Referenzen, sonst das Startbild des Auftrags
+          const prior = viewJob?.params?.reference_asset_id as string | undefined
+          const refs = (viewJob?.params?.reference_asset_ids ?? []) as string[]
+          const start = viewJob?.params?.image_asset_id as string | undefined
+          const known = (id?: string) => !!id && sourceImages.some((a) => a.id === id)
+          const guess = (known(prior) ? prior : undefined) ?? [...refs].reverse().find((id) => known(id))
+            ?? (known(start) ? start : '') ?? ''
+          setPrintRef((cur) => cur && sourceImages.some((a) => a.id === cur) ? cur : guess)
+          // ein schon wiederhergestelltes Video: seine Suchbereiche und Einstellungen wieder vorlegen (es rechnet vom
+          // Original aus, die Bilder sind dieselben)
+          const tr = picked.meta?.text_restore
+          setPrintBoxes(tr?.search_boxes && typeof tr.search_boxes === 'object' ? tr.search_boxes : {})
+          setPrintReplace(tr?.replace === 'print only' || tr?.replace === 'whole area' ? tr.replace : 'label')
+          setPrintSoften(typeof tr?.soften === 'number' ? tr.soften : 1)
+          setPrintFor(picked.id)
+        },
+      })
+    }
     // Nur, wenn ein Foto der Person bekannt ist: sonst stünde der Schritt unter jedem Bild ohne Person
     if (facePlan) {
       nextSteps.push({
@@ -4304,6 +4343,21 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             </div>
             {/* Jedes Ergebnis führt weiter: die naheliegenden nächsten Schritte mit Modell und Zeit */}
             <NextSteps heading={nextHeading} steps={nextSteps}>
+              {picked && picked.kind === 'video' && printFor === picked.id && (
+                <PrintRestorePanel images={sourceImages} refId={printRef} onRef={setPrintRef}
+                  maskId={printMask} onMask={setPrintMask} onUpload={addSource} busy={busy}
+                  video={printVideoOf(picked)} boxes={printBoxes} onBoxes={setPrintBoxes}
+                  shots={printInfoOf(picked)?.shots ?? []} result={printInfoOf(picked)}
+                  replace={printReplace} onReplace={setPrintReplace} soften={printSoften} onSoften={setPrintSoften}
+                  onRun={() => {
+                    const plan: Plan = { kind: 'text_restore', params: { asset_id: picked.id, reference_asset_id: printRef,
+                      mask_asset_id: printMask, project_id: projectId || null,
+                      search_boxes: Object.keys(printBoxes).length ? printBoxes : null, soften: printSoften,
+                      replace: printReplace } }
+                    setPrintFor(null)
+                    void runNext(plan, 'video', t('Produktdruck wiederherstellen', 'Restore product print'), undefined, -1)
+                  }} />
+              )}
               {nextNeed && (
                 <ModelNeed model={models.find((m) => m.id === nextNeed.model.id) ?? nextNeed.model}
                   why={NEXT_WHY[nextNeed.step]} downloads={downloads}

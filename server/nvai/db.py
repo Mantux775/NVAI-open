@@ -414,8 +414,9 @@ def delete_later_files() -> int:
 
 
 # Angaben in meta, die eine Datei neben dem Asset nennen (relativ zum Asset-Ordner wie filename): verlustfreie Kopie,
-# Browser-Vorschau, Vergleichsclip einer VHS-Vorschau. Löschen, Verschieben und Umbenennen nehmen sie mit.
-FILE_KEYS = ("master", "preview", "vhs_before")
+# Browser-Vorschau, Vergleichsclip einer VHS-Vorschau, Verfolgungs-Vorschau von „Produktdruck wiederherstellen“.
+# Löschen, Verschieben und Umbenennen nehmen sie mit.
+FILE_KEYS = ("master", "preview", "vhs_before", "print_track")
 
 
 def _asset_files(asset: Asset) -> list[str]:

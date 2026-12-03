@@ -1516,6 +1516,21 @@ export const api = {
   /** Gesicht nachrechnen an einem Bild oder Video (seit 28.11.2026, Auftrag face_fix); ohne Foto sucht der Server es */
   faceFix: (body: { asset_id: string; reference_asset_id?: string | null; project_id?: string | null; seed?: number | null }) =>
     req<Job>('/api/generate/face-fix', { method: 'POST', body: JSON.stringify(body) }),
+  /** Produktdruck wiederherstellen (seit 2.12.2026, Auftrag text_restore, nur CPU): der echte Druck aus der Vorlage
+   *  zurück aufs Video; Maske optional (weiß = Etikett) */
+  textRestore: (body: { asset_id: string; reference_asset_id: string; mask_asset_id?: string | null; soften?: number
+    project_id?: string | null; search_boxes?: Record<string, number[]> | null; replace?: 'label' | 'print only' | 'whole area' }) =>
+    req<Job>('/api/generate/text-restore', { method: 'POST', body: JSON.stringify(body) }),
+  /** Produktdruck wiederherstellen am Take einer Szene: neuer Take; Vorlage und Maske sonst die gemerkten der Szene */
+  studioTextRestore: (id: string, sceneId: string, referenceAssetId?: string | null, maskAssetId?: string | null,
+    opts?: { searchBoxes?: Record<string, number[]>; soften?: number; replace?: string }) =>
+    req<{ job: string; reference_asset_id: string }>(`/api/studio/projects/${id}/text-restore`, {
+      method: 'POST',
+      body: JSON.stringify({ scene_id: sceneId, reference_asset_id: referenceAssetId ?? null, mask_asset_id: maskAssetId ?? null,
+        ...(opts?.searchBoxes ? { search_boxes: opts.searchBoxes } : {}),
+        ...(opts?.soften !== undefined ? { soften: opts.soften } : {}),
+        ...(opts?.replace ? { replace: opts.replace } : {}) }),
+    }),
   /** Originalfoto, aus dem ein Bild oder Video entstand (Herkunft: Person aus einem Foto, Startbild, Standbild) */
   facePhoto: (assetId: string) => req<{ photo: string | null }>(`/api/assets/${assetId}/face-photo`),
   /** Standbild eines Videoclips an der Stelle `at` (Ticks) ins Material (seit 27.11.2026) */
@@ -1774,7 +1789,14 @@ export interface StudioProject {
   clips: StudioClip[]
   media: Record<string, StudioMedia>
   /** Adresse und Art aller verwendeten Assets (Takes und Clips) */
-  assets: Record<string, { url: string; kind: string; prompt: string; preview?: string }>
+  /** Adresse und Art der verwendeten Assets; Videos dazu Größe und Bildrate, wiederhergestellter Druck seinen Stand
+   *  (für die Suchbereiche, seit 3.12.2026) */
+  assets: Record<string, {
+    url: string; kind: string; prompt: string; preview?: string
+    fps?: number; width?: number; height?: number; duration_s?: number
+    print?: { source?: string | null; shots: { a: number; b: number; found: number; kept: boolean; box: boolean }[]
+      boxes: Record<string, number[]>; restored?: number | null; track?: string | null }
+  }>
   tps: number
   edit_duration: number
   composition_duration: number
