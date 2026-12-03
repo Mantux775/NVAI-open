@@ -81,9 +81,14 @@ def catalog_strings() -> set[str]:
     sys.path.insert(0, str(ROOT / "server"))
     try:
         cat = importlib.import_module("nvai.catalog_en")
+        cat_de = importlib.import_module("nvai.catalog")
     finally:
         sys.path.pop(0)
     found: set[str] = set(cat.SIZE_LABELS.values())
+    # Hinweise unter der Modellwahl auf Karten ohne CUDA/ROCm: Tabellen (deutsch, englisch, ...) in catalog.py, die
+    # registry._no_rocm_advice mit t(de, en) aus Variablen übersetzt; die Suche nach t("…", "…") findet sie nicht
+    for table in (cat_de.VULKAN_GOOD, cat_de.VULKAN_SDCPP_ADVICE):
+        found.update(v[1] for v in table.values())
     for over in cat.EN.values():
         for key in CATALOG_FIELDS:
             v = over.get(key)

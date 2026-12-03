@@ -10,13 +10,34 @@
 // studio_render.place. Mit dem Werkzeug „Skalieren“ (Z) zieht man im Bild: nach oben größer, nach unten kleiner; das
 // setzt beim Loslassen einen Keyframe am Abspielkopf. Ein Klick ohne Ziehen setzt den Fokuspunkt, das Mausrad
 // skaliert fein.
+// Vollbild und Rechtsklick (Nutzer 3.12.2026: „in dem timeline vorschau (video oder bild) auch vollbild vorschau haben
+// können und rechtsklick befehle“, „in der normalen vorschau ist aktuell auch nur rechtsklick vom browser“): Der ganze
+// Monitor geht ins Vollbild (Knopf, F, Doppelklick, Rechtsklick), für Schnitt und Quelle. Im Vollbild liegt die Leiste
+// mit Abspielen und Zeitbalken über dem Bild und blendet beim Abspielen mit dem Mauszeiger aus. Das Menü baut das
+// Studio (onMenu), wie bei Material und Zeitleisten.
 
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type Ref, type WheelEvent as ReactWheelEvent } from 'react'
 import { api, TPS, type Asset, type StudioClip, type StudioProject } from '../api'
 import { t } from '../i18n'
 import { assetFacts, assetLabel, mediaKind, previewUrl } from './Bin'
-import { SCALE_MAX, SCALE_MIN, clipAt, clipScaleAt, clipSpeed, previousClip, sec, timecode, tracksOf } from './time'
+import { SCALE_MAX, SCALE_MIN, clipAt, clipScaleAt, clipSpeed, previousClip, sec, snapFrame, timecode, tracksOf } from './time'
 import type { Tool } from './Timelines'
+
+/** Was das Rechtsklickmenü des Monitors wissen muss */
+export interface MonitorMenu {
+  /** Clip, der am Abspielkopf zu sehen ist (der gewählte vor dem obersten); null in einer Lücke und in der Quelle */
+  clip: StudioClip | null
+  fullscreen: boolean
+  toggleFullscreen: () => void
+}
+
+/** Für die Taste F im Studio */
+export interface MonitorHandle {
+  toggleFullscreen: () => void
+}
+
+/** Ohne Mausbewegung blendet die Leiste im Vollbild beim Abspielen nach dieser Zeit aus */
+const IDLE_MS = 2500
 
 interface Props {
   project: StudioProject
@@ -32,6 +53,11 @@ interface Props {
   /** gewählter Clip: den skaliert das Werkzeug, wenn er am Abspielkopf liegt */
   selectedClip?: string | null
   onCommand?: (command: string, params: Record<string, unknown>) => Promise<any>
+  /** Rechtsklick ins Bild: das Studio zeigt sein Menü */
+  onMenu?: (e: { clientX: number; clientY: number }, ctx: MonitorMenu) => void
+  /** Abspielen und Anhalten aus der Leiste im Vollbild */
+  onTogglePlay?: () => void
+  ref?: Ref<MonitorHandle>
 }
 
 const COVER_TOLERANCE = 0.05
@@ -132,7 +158,57 @@ function upcoming(p: StudioProject, t: number): StudioClip[] {
 
 const gain = (db: number) => Math.min(1, Math.pow(10, db / 20))
 
-export function Monitor({ project, playhead, playing, onPlayhead, onStop, source, onCloseSource, tool, selectedClip, onCommand }: Props) {
+export function Monitor({ project, playhead, playing, onPlayhead, onStop, source, onCloseSource, tool, selectedClip, onCommand, onMenu, onTogglePlay, ref }: Props) {
+  // Vollbild: der ganze Monitor; beide Ansichten (Schnitt, Quelle) haben dasselbe äußere div, React behält es beim Wechsel
+  const root = useRef<HTMLDivElement>(null)
+  const [full, setFull] = useState(false)
+  const [idle, setIdle] = useState(false)
+  const idleTimer = useRef<number | undefined>(undefined)
+  const toggleFullscreen = () => {
+    const el = root.current
+    if (!el) return
+    if (document.fullscreenElement === el) document.exitFullscreen().catch(() => {})
+    else el.requestFullscreen().catch(() => {})
+  }
+  useImperativeHandle(ref, () => ({ toggleFullscreen }))
+  useEffect(() => {
+    const on = () => setFull(!!root.current && document.fullscreenElement === root.current)
+    document.addEventListener('fullscreenchange', on)
+    return () => {
+      document.removeEventListener('fullscreenchange', on)
+      window.clearTimeout(idleTimer.current)
+    }
+  }, [])
+  const wake = () => {
+    setIdle(false)
+    window.clearTimeout(idleTimer.current)
+    idleTimer.current = window.setTimeout(() => setIdle(true), IDLE_MS)
+  }
+  useEffect(() => {
+    if (full) wake()
+    else {
+      window.clearTimeout(idleTimer.current)
+      setIdle(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [full])
+  const menu = (e: ReactMouseEvent, clip: StudioClip | null) => {
+    if (!onMenu) return
+    e.preventDefault() // statt des Browsermenüs (Video speichern, Steuerelemente …)
+    onMenu(e, { clip, fullscreen: full, toggleFullscreen })
+  }
+  /** Knöpfe geben den Fokus gleich ab, sonst löst die Leertaste sie ein zweites Mal aus */
+  const press = (action?: () => void) => (e: ReactMouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur()
+    action?.()
+  }
+  const fullButton = (
+    <button className="btn small ghost st-mon-btn" onClick={press(toggleFullscreen)}
+      title={full ? t('Vollbild beenden (Esc)', 'Exit full screen (Esc)') : t('Vorschau im Vollbild (F, Doppelklick)', 'Preview in full screen (F, double-click)')}>
+      {full ? t('Vollbild beenden', 'Exit full screen') : '⛶'}
+    </button>
+  )
+
   const els = useRef(new Map<string, HTMLMediaElement>())
   const clock = useRef({ wall: 0, tick: 0 })
   const now = useRef(playhead)
@@ -225,10 +301,13 @@ export function Monitor({ project, playhead, playing, onPlayhead, onStop, source
     const m = source.meta ?? {}
     const ratio = m.width && m.height ? m.width / m.height : p.settings.width / p.settings.height
     return (
-      <div className="st-monitor">
+      <div className="st-monitor" ref={root} onContextMenu={(e) => menu(e, null)}>
         <div className="st-stage">
           <div className="st-screen st-source" style={{ '--ar': ratio } as CSSProperties}>
-            {kind === 'video' && previewUrl(source) && <video key={source.id} src={previewUrl(source)!} controls autoPlay playsInline />}
+            {/* nofullscreen: Vollbild nur für den ganzen Monitor, damit das Studio-Menü auch dort erscheint */}
+            {kind === 'video' && previewUrl(source) && <video key={source.id} src={previewUrl(source)!} controls controlsList="nofullscreen" autoPlay playsInline
+              onDoubleClick={(e) => { e.preventDefault(); toggleFullscreen() }} />}
+            {kind === 'image' && <img key={source.id} src={source.url} alt="" draggable={false} onDoubleClick={toggleFullscreen} />}
             {kind === 'video' && !previewUrl(source) && (
               <div className="st-empty">
                 <div>
@@ -241,7 +320,6 @@ export function Monitor({ project, playhead, playing, onPlayhead, onStop, source
                 </div>
               </div>
             )}
-            {kind === 'image' && <img key={source.id} src={source.url} alt="" draggable={false} />}
             {kind === 'audio' && (
               <div className="st-source-audio">
                 <span>♪</span>
@@ -260,6 +338,7 @@ export function Monitor({ project, playhead, playing, onPlayhead, onStop, source
           <button className="btn small ghost st-format" onClick={onCloseSource} title="Esc">
             {t('Zurück zum Schnitt', 'Back to the edit')}
           </button>
+          {fullButton}
         </div>
       </div>
     )
@@ -317,11 +396,21 @@ export function Monitor({ project, playhead, playing, onPlayhead, onStop, source
     wheelTimer.current = window.setTimeout(() => commitScale(id, value), 350)
   }
 
+  // Zeitbalken im Vollbild (die Zeitleiste ist dann nicht zu sehen): Klicken oder Ziehen setzt den Abspielkopf
+  const scrubTo = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    const f = Math.min(1, Math.max(0, (e.clientX - r.left) / Math.max(1, r.width)))
+    onPlayhead(snapFrame(p, Math.round(f * p.edit_duration)))
+  }
+  const pct = p.edit_duration > 0 ? Math.min(100, (time / p.edit_duration) * 100) : 0
+
   return (
-    <div className="st-monitor">
+    <div className={`st-monitor${full ? ' st-full' : ''}${full && idle && playing ? ' st-idle' : ''}`} ref={root}
+      onContextMenu={(e) => menu(e, target?.clip ?? null)} onPointerMove={full ? wake : undefined}>
       <div className="st-stage">
       <div className={`st-screen${scaling ? ' st-scaling' : ''}`} style={{ '--ar': ratio } as CSSProperties}
-        onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onWheel={onWheel}>
+        onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onWheel={onWheel}
+        onDoubleClick={() => { if (!scaling) toggleFullscreen() }}>
         {[...mounted.values()].map((c) => {
           const kind = kindOf(c)
           const visible = visual.find((l) => l.clip.id === c.id)
@@ -383,11 +472,33 @@ export function Monitor({ project, playhead, playing, onPlayhead, onStop, source
       </div>
       </div>
       <div className="st-monitor-bar">
+        {full && (
+          <button className="btn small st-mon-btn" disabled={!p.clips.length} onClick={press(onTogglePlay)}
+            title={t('Abspielen (Leertaste)', 'Play (Space)')}>
+            {playing ? '❚❚' : '▶'}
+          </button>
+        )}
         <span className="st-timecode">{timecode(time, p.settings.fps)}</span>
+        {full && (
+          <div className="st-scrub" title={t('Klicken oder ziehen: Abspielkopf', 'Click or drag: playhead')}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return
+              e.currentTarget.setPointerCapture(e.pointerId)
+              if (playing) onStop()
+              scrubTo(e)
+            }}
+            onPointerMove={(e) => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) scrubTo(e)
+            }}>
+            <div className="st-scrub-fill" style={{ width: `${pct}%` }} />
+            <div className="st-scrub-knob" style={{ left: `${pct}%` }} />
+          </div>
+        )}
         <span className="muted small">/ {timecode(p.edit_duration, p.settings.fps)}</span>
         <span className="muted small st-format">
           {p.settings.width} × {p.settings.height} · {(p.settings.fps[0] / p.settings.fps[1]).toFixed(p.settings.fps[1] === 1 ? 0 : 2)} fps
         </span>
+        {fullButton}
       </div>
     </div>
   )

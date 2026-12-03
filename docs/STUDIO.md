@@ -216,13 +216,27 @@ Claude Code does the same over MCP (`character.add`, `params.characters`, `param
 - **Magnet (S):** clips, scenes and markers dock to edges, markers and the playhead. When it is off, hold Shift to dock.
 
 **Right-click** works everywhere: on clips (cut, copy, transition, speed, mute, delete …), transitions, empty spots,
-track names (add, hide, mute or remove a track), scenes, markers and media. On a video clip, "Still image here into the
+track names (add, hide, mute or remove a track), scenes, markers, media and the monitor. On a video clip, "Still image here into the
 media" saves the frame under the mouse as an image, for example as the start of the next scene.
 
 ![Right-click on a clip, with the speed submenu open](images/studio-menu.jpg)
 
 Ctrl+C and Ctrl+V copy and paste at the playhead. The eye hides a video track, the speaker mutes a track; both apply to
 the preview and the export.
+
+**Detaching and linking sound:** "Detach audio" on a video clip puts its sound as a clip of its own on the first free
+audio track and mutes the video; then you cut, move and mix the sound on its own. Select a video clip and a few sound
+clips and choose "Link" (Ctrl+L): they become one unit that you select, move, cut and delete together, marked with 🔗.
+Alt-click takes a single clip out of the unit, "Unlink" separates them again.
+
+**Monitor in full screen:** ⛶ below the picture, the F key or a double-click into the picture shows the preview on the
+whole screen, for the edit as well as for media you clicked, video and image alike. A bar with play and a time bar sits
+at the bottom; while playing it fades out with the mouse pointer until the mouse moves. Esc or F brings you back.
+Right-clicking the picture, also in full screen, offers play, full screen, go to (start, previous and next cut, end) and
+what concerns the clip in the picture: select it, cut at the playhead, still image into the media, detach audio, scale,
+marker and folder.
+
+![Right-click into the preview, and the preview in full screen with the same menu, a play button and a time bar](images/studio-preview.jpg)
 
 ## Speed and transitions
 
@@ -306,6 +320,8 @@ computer, NVAI-open for Mac included.
 | S | Magnet on and off |
 | Shift (⇧) while dragging | Dock, also without the magnet |
 | Ctrl+K | Cut at the playhead (with clips selected, only on their tracks) |
+| Ctrl+L | Link the selected clips, or unlink them |
+| Alt-click | One clip of a linked unit on its own |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste at the playhead |
 | Ctrl+D | Dissolve on the selected clips or at the cut near the playhead |
 | Ctrl+A | Select all clips |
@@ -314,10 +330,12 @@ computer, NVAI-open for Mac included.
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | ← → | One frame; with Shift one second |
 | Home / End | To the start / to the end |
+| ↑ ↓ | To the previous / next cut |
+| F | Monitor in full screen and back (also a double-click into the picture) |
 | + / −, Ctrl+mouse wheel | Zoom the timeline |
 | Esc | Cancel a drag, back to Selection, clear the selection, from the source monitor back to the edit |
 
-"Full screen" at the top right hides everything but the Studio.
+"Full screen" at the top right hides everything but the Studio, F shows only the monitor.
 
 ## Export
 

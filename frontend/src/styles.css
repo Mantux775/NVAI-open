@@ -41,6 +41,15 @@ a:hover { color: #b6e35f; }
 .brand { font-weight: 700; font-size: 18px; letter-spacing: 0.5px; }
 .brand span { color: var(--accent); }
 .brand { white-space: nowrap; }
+/* Neue Version auf GitHub (3.12.2026): blaues, eingekreistes Ausrufezeichen neben dem Logo; Klick öffnet die
+   Release-Seite mit dem Setup. 12 px (Nutzer 3.12.: „den info icon nicht zu gross gestalten“, aus der Vorschau
+   mit 12/14/16 px: „variante 1 ist ok“) */
+.brand .update-badge {
+  display: inline-grid; place-items: center; vertical-align: middle; width: 12px; height: 12px; margin-left: 6px;
+  border-radius: 50%; background: #2f81f7; color: #fff; font-size: 9px; font-weight: 800; line-height: 1;
+  letter-spacing: 0; text-decoration: none; box-shadow: 0 0 0 2px rgba(47, 129, 247, .28);
+}
+.brand .update-badge:hover { background: #4493f8; box-shadow: 0 0 0 3px rgba(47, 129, 247, .4); }
 .brand .brand-version {
   display: inline-block; vertical-align: middle; margin-left: 8px;
   color: var(--muted); font-size: 10px; font-weight: 400; letter-spacing: 0; line-height: 1.25;
@@ -1162,6 +1171,20 @@ kbd {
 .st-monitor-bar { display: flex; gap: 8px; align-items: baseline; padding: 4px 10px; border-top: 1px solid var(--line); background: var(--panel); white-space: nowrap; overflow: hidden; }
 .st-timecode { font-family: ui-monospace, Consolas, monospace; font-size: 15px; }
 .st-format { margin-left: auto; }
+/* Vorschau im Vollbild (3.12.2026): das Bild über den ganzen Schirm, die Leiste im Schnitt darüber; beim Abspielen
+   blendet sie mit dem Mauszeiger nach 2,5 s ohne Bewegung aus. In der Quelle bleibt sie unter dem Bild (die
+   Steuerelemente des Videos liegen unten im Bild). */
+.st-monitor:fullscreen { background: #000; }
+.st-monitor:fullscreen .st-monitor-bar { align-items: center; }
+.st-monitor.st-full .st-monitor-bar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 50; gap: 12px; padding: 10px 18px; border-top: 0; background: rgba(10, 11, 14, .82); transition: opacity .25s; }
+.st-monitor.st-full .st-timecode { font-size: 17px; }
+.st-monitor.st-idle { cursor: none; }
+.st-monitor.st-idle .st-monitor-bar { opacity: 0; pointer-events: none; }
+.st-mon-btn { flex: none; }
+.st-scrub { position: relative; flex: 1; min-width: 80px; height: 18px; cursor: pointer; touch-action: none; }
+.st-scrub::before { content: ''; position: absolute; left: 0; right: 0; top: 7px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .22); }
+.st-scrub-fill { position: absolute; left: 0; top: 7px; height: 4px; border-radius: 2px; background: var(--accent); }
+.st-scrub-knob { position: absolute; top: 3px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px rgba(0, 0, 0, .45); pointer-events: none; }
 
 /* Eigenschaften kompakt, Eingaben in normaler Größe (Nutzer 31.10.2026: „mach die einstellungen ein bisschen kompakter
    promt felder sollten ein kleines bisschen größer werden … auf einem 14 zoll notebook bedienbar. aber nicht zu klein“) */
@@ -1269,7 +1292,8 @@ kbd {
 .st-mk-gray { background: #8b98a5; }
 .st-mk-red { background: #ff7b7b; }
 .st-marker.st-done { opacity: .45; text-decoration: line-through; }
-.st-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ff5c5c; z-index: 7; pointer-events: none; }
+/* unter der Kopfspalte (.st-head, z 5): ein Abspielkopf links vom sichtbaren Bereich zeichnet sich nicht über die Spurköpfe */
+.st-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ff5c5c; z-index: 4; pointer-events: none; }
 @keyframes st-run { to { background-position: 22.6px 0; } }
 .st-toolbar select, .st-toolbar input { width: auto; max-width: 190px; }
 /* Schmale Fenster: erst die Seitenspalten schmaler, dann ohne Medienleiste */
@@ -1296,7 +1320,7 @@ kbd {
 .st-speed { flex: 0 0 auto; font-size: 10px; color: #f2c94c; pointer-events: none; }
 .st-razor-mode .st-clip, .st-razor-mode .st-track { cursor: crosshair; }
 .st-razor-mode .st-trans { pointer-events: none; }
-.st-razorline { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 3px #000; z-index: 6; pointer-events: none; }
+.st-razorline { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 3px #000; z-index: 4; pointer-events: none; }
 .st-snapline { position: absolute; top: 0; bottom: 0; width: 1px; background: #fff; box-shadow: 0 0 4px rgba(255, 255, 255, .8); z-index: 9; pointer-events: none; }
 .st-marquee { position: fixed; z-index: 50; border: 1px solid var(--accent); background: rgba(118, 185, 0, .12); pointer-events: none; }
 

@@ -646,6 +646,9 @@ export interface ModelFeatures {
   // Stil-LoRA (style_reference); ohne sie steht die Quelle unter missing.style_reference.
   reference_kind: 'style'
   style_reference: boolean
+  /** false: bearbeitet per Referenzbild, aber nicht zum Restaurieren und Gesicht-Nachrechnen (GGUF-Modelle für
+   *  stable-diffusion.cpp auf Karten ohne CUDA/ROCm, seit 3.12.2026; das läuft nur über ComfyUI) */
+  restore: boolean
   // LoRAs: empfohlene Stärke, wozu sie gehört, für welche Modellfamilien empfohlen, Testergebnis. tested gibt es auch bei
   // Modellen: gemessene Zeiten, kurz unter dem Modell angezeigt.
   strength: number
@@ -1132,6 +1135,8 @@ export const api = {
   health: () => req<Health>('/api/health'),
   /** ui (seit 0.5.42): Bereiche, die nur auf Wunsch erscheinen, etwa {vhs: true} aus <Daten>/ui.json */
   version: () => req<{ version: string; comfyui: string | null; ui?: { vhs?: boolean } }>('/api/version'),
+  /** Neuere Version auf GitHub? (3.12.2026) url: Release-Seite mit dem Setup */
+  update: () => req<UpdateInfo>('/api/update'),
   startBackend: () => req<{ started: boolean }>('/api/backend/start', { method: 'POST' }),
   freeVram: () => req<{ ok: boolean; freed: string[] }>('/api/backend/free', { method: 'POST' }),
   gpus: () =>
@@ -1656,6 +1661,15 @@ export const LORA_BASE_LABEL: Record<string, string> = {
 /** Zeit in Ticks wie bei FilmCraft: 254 016 000 000 je Sekunde (teilt jede Bild- und Abtastrate). */
 export const TPS = 254_016_000_000
 
+/** GET /api/update: neuere NVAI-open-Version auf GitHub (der Server fragt höchstens alle 12 Stunden) */
+export interface UpdateInfo {
+  enabled: boolean
+  current: string
+  available: boolean
+  latest: string | null
+  url: string | null
+}
+
 export type StudioLane = 'video' | 'voice' | 'music' | 'sfx'
 export type StudioMarkerKind = 'place' | 'transition' | 'chain' | 'audio' | 'ai' | 'note'
 
@@ -1726,6 +1740,8 @@ export interface StudioClip {
   speed?: number
   gain_db: number
   muted: boolean
+  /** Verknüpfung (clip.link, seit 3.12.2026): Clips mit demselben Wert verschieben, löschen und schneiden sich gemeinsam */
+  link?: string | null
   /** Übergang am Anfang; marker: kommt von einem Übergang-Marker (wandert mit ihm) */
   transition: { kind: StudioTransitionKind; duration: number; marker?: string } | null
   /** Skalieren (seit 0.5.16): 1 = 100 %, gilt ohne Keyframes */

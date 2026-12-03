@@ -486,6 +486,11 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
         return await _run_audiocpp(job, ctx, entry, extra_meta)
     if sdcpp.handles(entry, kind, job.params):
         return await _run_sdcpp(job, ctx, entry, kind, extra_meta)
+    if entry.get("engine") == "sdcpp":
+        # GGUF-Modelle fuer Karten ohne CUDA/ROCm (catalog.VULKAN_IMAGE_MODELS): ComfyUI hat fuer sie keinen Workflow
+        raise RuntimeError(t(
+            f"„{_name(entry)}“ rechnet nur über die Vulkan-Engine (stable-diffusion.cpp), und die ist hier nicht aktiv.",
+            f"“{_name(entry)}” only computes through the Vulkan engine (stable-diffusion.cpp), which is not active here."))
     await _ensure_backend(ctx)
     if kind == "video" and p.get("master", True) and not await comfy.has_node(workflows.MASTER_NODE):
         # ComfyUI lief schon, bevor der Knoten dazukam: diesmal nur das MP4, ab dem naechsten Start mit Master
@@ -1363,11 +1368,18 @@ def _restore_model(p: dict[str, Any]) -> dict[str, Any]:
     """Bearbeitungsmodell fuer Schaeden und Farbe: das gewaehlte, sonst FLUX 3 (destilliert) vor den
     anderen Modellen mit Referenzbildern; Stilvorlagen (Krea 2) bearbeiten nichts."""
     def edits(e: dict[str, Any]) -> bool:
+        # "restore": False haben die GGUF-Modelle fuer stable-diffusion.cpp: Restaurieren laeuft nur ueber ComfyUI
         f = registry.features_for(e)
-        return (f.get("references") or 0) > 0 and f.get("reference_kind") != "style"
+        return (f.get("references") or 0) > 0 and f.get("reference_kind") != "style" and f.get("restore") is not False
 
     if p.get("model_id"):
         entry = _resolve_model({"model_id": p["model_id"]}, "image")
+        if entry.get("engine") == "sdcpp":
+            raise RuntimeError(t(
+                f"„{_name(entry)}“ rechnet über stable-diffusion.cpp; Restaurieren, Einfärben und Gesicht nachrechnen "
+                "gehen damit noch nicht.",
+                f"“{_name(entry)}” computes through stable-diffusion.cpp; restoring, colorizing and recomputing faces "
+                "do not work with it yet."))
         if not edits(entry):
             raise RuntimeError(t(
                 f"'{_name(entry)}' bearbeitet keine Bilder. Restaurieren und Einfärben brauchen ein Modell mit "

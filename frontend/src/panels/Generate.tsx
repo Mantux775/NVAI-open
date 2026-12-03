@@ -757,7 +757,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const available = useMemo(
     () => mode === 'restore'
       ? models.filter((m) => m.kind === 'image' && m.runnable && (m.features?.references ?? 0) > 0
-        && m.features?.reference_kind !== 'style')
+        && m.features?.reference_kind !== 'style' && m.features?.restore !== false)
       // nur, was auf dieser Karte rechnet (usable, seit 0.5.35; auf NVIDIA alles)
       : models.filter((m) => m.kind === mode && m.runnable && m.usable !== false),
     [models, mode],

@@ -777,6 +777,13 @@ def _no_rocm_advice(entry: dict[str, Any], mode: dict[str, Any]) -> dict[str, An
         return {"recommended": False, "usable": False, "gpu_note": t(
             "Braucht CUDA oder ROCm; auf dieser Karte nicht verfügbar.",
             "Needs CUDA or ROCm; not available on this card.")}
+    if eid in catalog.VULKAN_SDCPP_ADVICE:
+        # GGUF-Modelle fuer diese Karten (seit 3.12.2026): rechnen nur ueber die Vulkan-Engine, nie auf dem Prozessor
+        de, en, rec = catalog.VULKAN_SDCPP_ADVICE[eid]
+        if not vulkan:
+            return {"recommended": False, "usable": False, "gpu_note": t(
+                "Braucht die Vulkan-Engine (stable-diffusion.cpp).", "Needs the Vulkan engine (stable-diffusion.cpp).")}
+        return {"recommended": rec, "usable": True, "gpu_note": t(de, en)}
     if eid in catalog.VULKAN_GOOD:
         de, en = catalog.VULKAN_GOOD[eid] if vulkan else (
             "Rechnet hier auf dem Prozessor und braucht viele Minuten.",
@@ -801,9 +808,11 @@ def _no_rocm_advice(entry: dict[str, Any], mode: dict[str, Any]) -> dict[str, An
         # das Videomodell dieser Karten: vorgeschlagen (Generieren, Studio, Modelle), aber als langsam markiert
         return {"recommended": True, "usable": True, "gpu_note": t(
             "Langsam auf dieser Karte. Läuft über die Vulkan-Engine (stable-diffusion.cpp): 2 s Video in 832 × 480 "
-            "in rund 3 min auf der Vergleichskarte; ältere Radeons brauchen länger.",
+            "in rund 3 min auf der Vergleichskarte, ohne Matrix-Einheiten und FP16 in rund 16 min; ältere Radeons "
+            "brauchen länger.",
             "Slow on this card. Runs through the Vulkan engine (stable-diffusion.cpp): 2 s of video at 832 × 480 in "
-            "about 3 min on the comparison card; older Radeons take longer.")}
+            "about 3 min on the comparison card, in about 16 min without matrix units and FP16; older Radeons take "
+            "longer.")}
     if kind == "video":
         return {"recommended": False, "usable": False, "gpu_note": t(
             "Video läuft auf dieser Karte nur mit Wan 2.1 T2V 1.3B über die Vulkan-Engine.",
@@ -819,7 +828,12 @@ def _no_rocm_advice(entry: dict[str, Any], mode: dict[str, Any]) -> dict[str, An
 
 def _visible(entry: dict[str, Any]) -> bool:
     """Eintraege fuer audio.cpp (Vulkan) nur auf Karten ohne CUDA/ROCm, auf denen das Setup audio.cpp eingerichtet hat;
-    sonst rechnen dieselben Modelle schneller ueber ComfyUI und stuenden doppelt in der Liste."""
+    sonst rechnen dieselben Modelle schneller ueber ComfyUI und stuenden doppelt in der Liste. Ebenso die GGUF-Modelle
+    fuer stable-diffusion.cpp (catalog.VULKAN_IMAGE_MODELS, seit 3.12.2026): nur, wo es ueber Vulkan rechnet, weil
+    PyTorch die Karte nicht nutzt."""
+    if entry.get("engine") == "sdcpp":
+        from . import sdcpp
+        return gpu.cpu_mode() is not None and sdcpp.active()
     if entry.get("engine") != "audiocpp":
         return True
     from . import audiocpp

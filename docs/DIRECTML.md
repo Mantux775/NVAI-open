@@ -54,14 +54,18 @@ card the same way and shows the progress under Models → Your hardware.
 Generate and the Studio pick the models that run on the card by themselves, with sizes that fit into 8 GB. Under
 "Models" they are marked as recommended, and every other model says why it does not run.
 
-- **Images:** the SDXL models (Juggernaut XL v9, SDXL base, Pony V6 XL, Illustrious XL, NoobAI XL), preset to
-  1024 × 1024. LoRAs, a start image, masks, extending and the second pass work; ControlNet and reference images do not.
-- **Video:** Wan 2.1 T2V 1.3B, preset to 832 × 480 and 2 s, marked as slow. Since 0.5.36 also Wan 2.1 VACE 1.3B,
-  which puts the character of a reference image into the scene of the prompt.
+- **Images:** FLUX.2 Klein 4B (fast, text, reference images: so also "a person from a photo") and Z-Image Turbo (the
+  most photorealistic, text), both Apache-2.0; also FLUX 3 Image Klein (the most detail, slow) and the SDXL models
+  (Juggernaut XL v9, SDXL base, Pony V6 XL, Illustrious XL, NoobAI XL). The three new ones come as GGUF and so fit cards
+  without FP16 and without 8-bit units. SDXL takes LoRAs, a start image, masks, extending and the second pass, the FLUX
+  models take reference images; masks and extending do not work with them yet.
+- **Video:** Wan 2.1 T2V 1.3B, preset to 832 × 480 and 2 s, marked as slow. Wan 2.2 TI2V 5B (GGUF) takes a start image
+  and is even faster, but moving figures turn blurry. Since 0.5.36 also Wan 2.1 VACE 1.3B, which puts the character of a
+  reference image into the scene of the prompt.
 - **Sound:** Stable Audio 3 Small SFX (Vulkan) for sound effects, Stable Audio 3 Medium (Vulkan) for music.
 - **Narrator voice:** Qwen3-TTS, from a description or from a recording, with the same model as on NVIDIA.
-- **Not yet:** large models such as Qwen-Image, FLUX 3, Krea 2 or LTX-2.5 (too large for 8 GB or dependent on NVIDIA
-  or ROCm kernels) and 3D, which needs CUDA or ROCm.
+- **Not yet:** large models such as Qwen-Image, Krea 2 or LTX-2.5 (too large for 8 GB or dependent on NVIDIA or ROCm
+  kernels), restoring photos and "Recompute face" (both run through ComfyUI) and 3D, which needs CUDA or ROCm.
 
 ![Models page: Juggernaut XL and Stable Audio 3 (Vulkan) recommended, Qwen-Image not for this card](images/vulkan-models.jpg)
 
@@ -73,6 +77,9 @@ files as ComfyUI (Wan 2.1 T2V 1.3B with its text encoder and VAE), and keeps the
 the video model on the card. Wan 2.1 VACE 1.3B (since 0.5.36) takes a reference image as well; it encodes its context in
 tiles, otherwise the VAE would need about 10 GB for it.
 
+The video model computes its attention with flash attention. Without it, the attention of a 2-second clip at 832 × 480
+alone needs about 9 GB, more than an 8 GB card has, and stable-diffusion.cpp moves that part to the processor.
+
 ![Somi grins with shark teeth in a moonlit graveyard, black ink with blue ears](images/vulkan-somi.gif)
 
 <sub>Somi, the rabbit from our short film, in a moonlit graveyard: Wan 2.1 VACE 1.3B through Vulkan with Somi from his
@@ -81,13 +88,14 @@ own dataset as the reference image, 3 s at 832 × 480 in 7 minutes on the compar
 ## Measured on the same card
 
 An RTX 5060 Ti 16 GB, limited to the memory Windows gives an 8 GB card (7.7 GB); "without matrix units" switches off the
-units an RX 5700 XT does not have. Times per job, including loading the model.
+units an RX 5700 XT does not have. Times per job, including loading the model. All models per card class, from the
+RX 580 to 4 GB cards, and how they were tested: [CARDS.md](CARDS.md).
 
 | Job | CUDA | DirectML (until 0.5.34) | Vulkan | Vulkan without matrix units |
 |---|---|---|---|---|
 | SDXL (Juggernaut XL v9), 1024 × 1024, 28 steps | 16 s | 83 s | 22 s | 57 s |
 | SDXL, 1344 × 768, second pass | – | 166 s | 40 s | 100 s |
-| Wan 2.1 T2V 1.3B, 832 × 480, 33 frames (2 s) | 117 s | stops | 194 s | – |
+| Wan 2.1 T2V 1.3B, 832 × 480, 33 frames (2 s) | 117 s | stops | 194 s | 975 s, also without FP16 like an RX 580 |
 | Sound effect, 6 s (Stable Audio 3 Small SFX) | – | – | – | 8 s |
 | Music, 30 s (Stable Audio 3 Medium) | 6 s | 16 s | – | 8 s |
 | Narrator voice, about 7 s (Qwen3-TTS) | – | – | – | 21 s |

@@ -3296,9 +3296,217 @@ VIDEO_UPSCALE_MODELS: list[dict[str, Any]] = [
 ]
 
 
+# Karten ohne CUDA und ROCm (RX 580, RX 5700 XT, Vega, Intel Arc; seit 3.12.2026, GitHub-Issue #6): GGUF-Modelle über
+# stable-diffusion.cpp und Vulkan (sdcpp.py), sichtbar nur dort (registry._visible: "engine": "sdcpp"). Nutzer 3.12.:
+# „kannst du es so einrichten, dass bei solchen Grafikkarten empfohlene modelle passen?“, „eventuell suche und teste
+# weitere modelle, die passen könnten“; gewählt nach dem Vergleich aller vier. Gemessen auf der RTX 5060 Ti mit den
+# Grenzen einer RX 580 (kein FP16, keine Matrix-Einheiten, 6,8 GiB), notizen/gpu.md. Eigene Familien, damit die Wege der
+# Oberfläche, die FLUX 3 oder Qwen bevorzugen, nicht die langsamen Fassungen vorwählen; Restaurieren und „Gesicht
+# nachrechnen“ laufen nur über ComfyUI ("restore": False).
+_VK_FLUX2_VAE = {"repo": "Comfy-Org/flux2-klein-4B", "file": "split_files/vae/flux2-vae.safetensors", "target": "vae"}
+VULKAN_IMAGE_MODELS: list[dict[str, Any]] = [
+    {
+        "id": "flux2-klein-4b-gguf",
+        "name": "FLUX.2 Klein 4B (Vulkan)",
+        "kind": "image",
+        "family": "flux2_klein",
+        "workflow": "flux2_klein_sdcpp",
+        "engine": "sdcpp",
+        "files": [
+            {"repo": "leejet/FLUX.2-klein-4B-GGUF", "file": "flux-2-klein-4b-Q8_0.gguf", "target": "diffusion_models"},
+            {"repo": "unsloth/Qwen3-4B-GGUF", "file": "Qwen3-4B-Q4_K_M.gguf", "target": "text_encoders"},
+            _VK_FLUX2_VAE,
+        ],
+        "size_gb": 7.14,
+        "model_gb": 4.30,
+        "vram_gb": 8,
+        "license": "Apache-2.0",
+        "commercial_ok": True,
+        "best_for": "Schnelle Bilder mit Schrift, Bearbeiten mit Referenzbildern, Person aus einem Foto",
+        "description": (
+            "Black Forest Labs, 4 Mrd. Parameter, Apache-2.0: das kleine FLUX.2 mit dem Text-Encoder Qwen3-4B, als GGUF "
+            "(Q8_0) über stable-diffusion.cpp und Vulkan. Vier Schritte ohne Guidance, Schrift im Bild gelingt, und es "
+            "nimmt Referenzbilder: eine Figur in eine neue Szene setzen, ein Bild bearbeiten oder eine Person aus einem "
+            "Foto übernehmen.\n\n"
+            "Gemessen auf einer Vergleichskarte mit den Grenzen einer RX 580 (kein FP16, keine Matrix-Einheiten, 8 GB): "
+            "1024 × 1024 in 20 s, mit einem Referenzbild in 38 s; eine RX 580 braucht grob viermal so lange. Das Modell "
+            "liegt auf der Karte, der Text-Encoder im Arbeitsspeicher."
+        ),
+        "pros": [
+            "Das schnellste Bildmodell auf diesen Karten",
+            "Schrift im Bild und Referenzbilder (Person aus einem Foto)",
+            "Apache-2.0, auch kommerziell frei",
+        ],
+        "cons": [
+            "Weniger Details als FLUX 3",
+            "Der Negativprompt wirkt nicht (cfg 1)",
+            "Keine Masken und kein Erweitern",
+        ],
+        "features": {
+            "steps": 4, "cfg": 1.0, "negative_prompt": False, "default_negative": "", "upsampler": False,
+            "references": 4, "bbox": False, "img2img": False, "mask": False, "outpaint": None, "hires": False,
+            "text_rendering": True, "sizes": [], "restore": False,
+            "prompt_hint": (
+                "Ganze englische Sätze: Stil, Motiv, Bildausschnitt, Licht. Schrift in Anführungszeichen. "
+                "Referenzbilder heißen im Prompt „the first image“, „the second image“; sagen, was bleibt und was sich "
+                "ändert. Der Negativprompt wirkt hier nicht (cfg 1)."),
+            "placeholder": ("A photograph of an old fisherman mending a fishing net on a wooden pier at noon, medium "
+                            "shot. A small wooden sign behind him reads \"FRESH FISH\"."),
+        },
+    },
+    {
+        "id": "zimage-turbo-gguf",
+        "name": "Z-Image Turbo (Vulkan)",
+        "kind": "image",
+        "family": "zimage_turbo",
+        "workflow": "zimage_turbo_sdcpp",
+        "engine": "sdcpp",
+        "files": [
+            {"repo": "leejet/Z-Image-Turbo-GGUF", "file": "z_image_turbo-Q4_K.gguf", "target": "diffusion_models"},
+            {"repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF", "file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+             "target": "text_encoders"},
+            {"repo": "Comfy-Org/z_image_turbo", "file": "split_files/vae/ae.safetensors", "target": "vae"},
+        ],
+        "size_gb": 6.70,
+        "model_gb": 3.86,
+        "vram_gb": 8,
+        "license": "Apache-2.0",
+        "commercial_ok": True,
+        "best_for": "Fotorealistische Bilder mit Schrift",
+        "description": (
+            "Tongyi-MAI (Alibaba), 6 Mrd. Parameter, Apache-2.0: die destillierte Turbo-Fassung mit dem Text-Encoder "
+            "Qwen3-4B, als GGUF (Q4_K) über stable-diffusion.cpp und Vulkan. Acht Schritte ohne Guidance, sehr "
+            "fotorealistisch, Hände natürlich, Schrift buchstabengenau. Nur Text zu Bild, keine Referenzbilder.\n\n"
+            "Gemessen auf einer Vergleichskarte mit den Grenzen einer RX 580 (kein FP16, keine Matrix-Einheiten, 8 GB): "
+            "1024 × 1024 in 59 s; eine RX 580 braucht grob viermal so lange."
+        ),
+        "pros": [
+            "Am fotorealistischsten auf diesen Karten",
+            "Schrift buchstabengenau",
+            "Apache-2.0, auch kommerziell frei",
+        ],
+        "cons": [
+            "Nur Text zu Bild, keine Referenzbilder",
+            "Schnitt im Test den Kopf an, obwohl der Ausschnitt im Prompt stand",
+            "Der Negativprompt wirkt nicht (cfg 1)",
+        ],
+        "features": {
+            "steps": 8, "cfg": 1.0, "negative_prompt": False, "default_negative": "", "upsampler": False,
+            "references": 0, "bbox": False, "img2img": False, "mask": False, "outpaint": None, "hires": False,
+            "text_rendering": True, "sizes": [], "restore": False,
+            "prompt_hint": (
+                "Ganze englische Sätze: Medium und Stil, Motiv mit Material und Farbe, Licht. Den Bildausschnitt "
+                "ausdrücklich nennen („medium shot from the waist up, his whole head inside the frame“); schneidet es "
+                "trotzdem an, einen anderen Seed nehmen. Schrift in Anführungszeichen. Der Negativprompt wirkt hier "
+                "nicht (cfg 1)."),
+            "placeholder": ("A photograph of an old fisherman mending a fishing net on a wooden pier at noon, medium "
+                            "shot from the waist up, his whole head inside the frame."),
+        },
+    },
+    {
+        "id": "flux3-klein-gguf",
+        "name": "FLUX 3 Image Klein (Vulkan)",
+        "kind": "image",
+        "family": "flux3_gguf",
+        "workflow": "flux3_klein_sdcpp",
+        "engine": "sdcpp",
+        "files": [
+            {"repo": "leejet/flux-3-image-klein-GGUF", "file": "flux3-image-klein-Q4_K.gguf",
+             "target": "diffusion_models"},
+            {"repo": "Qwen/Qwen3-VL-4B-Instruct-GGUF", "file": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+             "target": "text_encoders"},
+            _VK_FLUX2_VAE,
+        ],
+        "size_gb": 6.35,
+        "model_gb": 3.51,
+        "vram_gb": 8,
+        "license": "FLUX Kommunity License v1.0",
+        "commercial_ok": True,
+        "warning": FLUX3_LICENSE_WARNING,
+        "best_for": "Die meisten Details und Bearbeiten mit Referenzbildern, wenn die Zeit keine Rolle spielt",
+        "description": (
+            "Dasselbe Modell wie FLUX 3 Image Klein auf NVIDIA, hier als GGUF (Q4_K) mit dem Text-Encoder Qwen3-VL-4B "
+            "über stable-diffusion.cpp und Vulkan: 16 Schritte ohne Guidance, bis zu vier Referenzbilder. Ohne den "
+            "Prompt-Upsampler der NVIDIA-Fassung, deshalb ganze Sätze schreiben.\n\n"
+            "Gemessen auf einer Vergleichskarte mit den Grenzen einer RX 580 (kein FP16, keine Matrix-Einheiten, 8 GB): "
+            "1024 × 1024 in 91 s, mit einem Referenzbild in 4 min; eine RX 580 braucht grob viermal so lange.\n\n"
+            "Lizenz: FLUX Kommunity License, siehe Warnhinweis."
+        ),
+        "pros": [
+            "Die meisten Details der Bildmodelle auf diesen Karten",
+            "Schrift, Referenzbilder, Person aus einem Foto",
+            "Dasselbe Modell wie auf NVIDIA",
+        ],
+        "cons": [
+            "Langsam: mit Referenzbild rund 4 min auf der Vergleichskarte",
+            "Ohne den Prompt-Upsampler der NVIDIA-Fassung",
+            "FLUX Kommunity License: kommerziell nur unter 5 Mio. US-$ Umsatz",
+        ],
+        "features": {
+            "steps": 16, "cfg": 1.0, "negative_prompt": False, "default_negative": "", "upsampler": False,
+            "references": 4, "bbox": False, "img2img": False, "mask": False, "outpaint": None, "hires": False,
+            "text_rendering": True, "sizes": [], "restore": False,
+            "prompt_hint": (
+                "Ganze englische Sätze, Stil zuerst, dann Motiv, Anzahl, Anordnung und Konstruktion; was offen bleibt, "
+                "erfindet das Modell. Ohne Prompt-Upsampler: so beschreiben, wie das fertige Bild aussieht. "
+                "Referenzbilder heißen im Prompt „the first image“ usw. Der Negativprompt wirkt hier nicht (cfg 1)."),
+            "placeholder": ("A photograph of an old fisherman mending a fishing net on a wooden pier at noon, medium "
+                            "shot. A small wooden sign behind him reads \"FRESH FISH\"."),
+        },
+    },
+]
+VULKAN_VIDEO_MODELS: list[dict[str, Any]] = [
+    {
+        "id": "wan22-ti2v-5b-gguf",
+        "name": "Wan 2.2 TI2V 5B (Vulkan)",
+        "kind": "video",
+        "family": "wan22_gguf",
+        "workflow": "wan22_ti2v_sdcpp",
+        "engine": "sdcpp",
+        "files": [
+            {"repo": "QuantStack/Wan2.2-TI2V-5B-GGUF", "file": "Wan2.2-TI2V-5B-Q4_K_M.gguf",
+             "target": "diffusion_models"},
+            {"repo": "Comfy-Org/Wan_2.1_ComfyUI_repackaged",
+             "file": "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors", "target": "text_encoders"},
+            {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+             "file": "split_files/vae/wan2.2_vae.safetensors", "target": "vae"},
+        ],
+        "size_gb": 11.58,
+        "model_gb": 3.43,
+        "vram_gb": 8,
+        "license": "Apache-2.0",
+        "commercial_ok": True,
+        "best_for": "Video aus einem Startbild oder aus Text, ohne Ton",
+        "description": (
+            "Wan 2.2 in der 5B-Fassung als GGUF (Q4_K_M) über stable-diffusion.cpp und Vulkan, mit eigenem, stärker "
+            "komprimierendem VAE und demselben Text-Encoder wie Wan 2.1. Nimmt ein Startbild oder nur Text, ohne Ton. "
+            "Durch das stärkere VAE rechnet es 832 × 480 schneller als Wan 2.1 1.3B: 2 s (49 Bilder, 24 fps) in 10 min "
+            "auf einer Vergleichskarte mit den Grenzen einer RX 580 (Wan 2.1 1.3B: 16 min); eine RX 580 braucht grob "
+            "viermal so lange.\n\n"
+            "Im Test wurde der laufende Fuchs unscharf und durchscheinend, auch bei ruhiger Bewegung."
+        ),
+        "pros": [
+            "Das einzige Videomodell mit Startbild auf diesen Karten",
+            "Schneller als Wan 2.1 1.3B",
+            "Apache-2.0, auch kommerziell frei",
+        ],
+        "cons": [
+            "Bewegte Figuren werden unscharf",
+            "Ohne Ton",
+            "Der Text-Encoder (6,7 GB) liegt im Arbeitsspeicher",
+        ],
+        "features": {
+            "start_image": "optional", "fps": 24,
+            "prompt_hint": (
+                "Mit Startbild nur die Bewegung beschreiben, ruhig und ausdrücklich, und das Seitenverhältnis des "
+                "Startbilds treffen. Bewegte Figuren werden unscharf, auch bei ruhiger Bewegung."),
+        },
+    },
+]
+
 ALL_MODELS: list[dict[str, Any]] = (
-    IMAGE_MODELS + AUDIO_MODELS + SPEECH_MODELS + VIDEO_MODELS + MODEL_3D + CONTROLNET_MODELS + LORA_MODELS
-    + UPSCALE_MODELS + INTERPOLATE_MODELS + VIDEO_UPSCALE_MODELS
+    VULKAN_IMAGE_MODELS + IMAGE_MODELS + AUDIO_MODELS + SPEECH_MODELS + VIDEO_MODELS + VULKAN_VIDEO_MODELS + MODEL_3D
+    + CONTROLNET_MODELS + LORA_MODELS + UPSCALE_MODELS + INTERPOLATE_MODELS + VIDEO_UPSCALE_MODELS
 )
 # MiniMax H3 (minimax.py, seit 0.5.18): Startbild-, Referenz- und FastH3-Fassung samt Turbo-LoRAs, mit roten
 # Lizenzmarken (in EU, UK, Südkorea und USA ohne eigene Lizenz verboten).
@@ -3392,6 +3600,39 @@ VULKAN_RECOMMENDED: dict[str, dict[str, Any]] = {
     **{m: {"size": [1024, 1024]} for m in VULKAN_GOOD},
     "wan21-t2v-1.3b": {"size": [832, 480], "frames": 33},
     "wan21-vace-1.3b": {"size": [832, 480], "frames": 33},
+    "flux2-klein-4b-gguf": {"size": [1024, 1024]},
+    "zimage-turbo-gguf": {"size": [1024, 1024]},
+    "flux3-klein-gguf": {"size": [1024, 1024]},
+    "wan22-ti2v-5b-gguf": {"size": [832, 480], "frames": 49},
+}
+# Die GGUF-Modelle für diese Karten (VULKAN_IMAGE_MODELS, VULKAN_VIDEO_MODELS): Hinweis unter der Modellwahl (DE, EN) und
+# ob sie vorgeschlagen werden. FLUX 3 nicht: mit Referenzbild rund 4 min auf der Vergleichskarte, auf einer RX 580 grob
+# eine Viertelstunde; „Person aus einem Foto“ nimmt deshalb FLUX.2 Klein 4B. Gemessen wie oben, zusätzlich ohne FP16.
+VULKAN_SDCPP_ADVICE: dict[str, tuple[str, str, bool]] = {
+    "flux2-klein-4b-gguf": (
+        "Läuft über Vulkan (stable-diffusion.cpp). Auf einer Vergleichskarte ohne Matrix-Einheiten und FP16: "
+        "1024 × 1024 in 20 s, mit Referenzbild in 38 s; ältere Radeons brauchen länger.",
+        "Runs through Vulkan (stable-diffusion.cpp). On a comparison card without matrix units and FP16: "
+        "1024 × 1024 in 20 s, with a reference image in 38 s; older Radeons take longer.", True),
+    "zimage-turbo-gguf": (
+        "Läuft über Vulkan (stable-diffusion.cpp). Auf einer Vergleichskarte ohne Matrix-Einheiten und FP16: "
+        "1024 × 1024 in 59 s; ältere Radeons brauchen länger.",
+        "Runs through Vulkan (stable-diffusion.cpp). On a comparison card without matrix units and FP16: "
+        "1024 × 1024 in 59 s; older Radeons take longer.", True),
+    "flux3-klein-gguf": (
+        "Langsam auf dieser Karte. Läuft über Vulkan (stable-diffusion.cpp): auf einer Vergleichskarte ohne "
+        "Matrix-Einheiten und FP16 1024 × 1024 in 91 s, mit Referenzbild in 4 min; ältere Radeons brauchen länger. "
+        "Schneller: FLUX.2 Klein 4B (Vulkan).",
+        "Slow on this card. Runs through Vulkan (stable-diffusion.cpp): on a comparison card without matrix units and "
+        "FP16, 1024 × 1024 in 91 s, with a reference image in 4 min; older Radeons take longer. Faster: FLUX.2 Klein 4B "
+        "(Vulkan).", False),
+    "wan22-ti2v-5b-gguf": (
+        "Langsam auf dieser Karte. Läuft über die Vulkan-Engine (stable-diffusion.cpp) und nimmt ein Startbild: 2 s "
+        "Video in 832 × 480 in rund 10 min auf einer Vergleichskarte ohne Matrix-Einheiten und FP16; ältere Radeons "
+        "brauchen länger.",
+        "Slow on this card. Runs through the Vulkan engine (stable-diffusion.cpp) and takes a start image: 2 s of video "
+        "at 832 × 480 in about 10 min on a comparison card without matrix units and FP16; older Radeons take longer.",
+        True),
 }
 
 # Repos, deren Lizenz auf Hugging Face erst angenommen werden muss (Stand 26.10.2026, alle mit Sofortfreigabe).

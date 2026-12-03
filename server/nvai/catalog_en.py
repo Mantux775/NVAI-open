@@ -1842,3 +1842,78 @@ SIZE_LABELS.update(_K6_SIZE_LABELS)
 from .pan2 import EN as _PAN2_EN, SIZE_LABELS as _PAN2_SIZE_LABELS  # noqa: E402
 EN.update(_PAN2_EN)
 SIZE_LABELS.update(_PAN2_SIZE_LABELS)
+# GGUF models for cards without CUDA and ROCm through stable-diffusion.cpp and Vulkan (catalog.VULKAN_IMAGE_MODELS,
+# VULKAN_VIDEO_MODELS, since 3.12.2026)
+_VK_MEASURED = "Measured on a comparison card with the limits of an RX 580 (no FP16, no matrix units, 8 GB): "
+EN.update({
+    "flux2-klein-4b-gguf": {
+        "best_for": "Fast images with text, editing with reference images, a person from a photo",
+        "description": (
+            "Black Forest Labs, 4 billion parameters, Apache-2.0: the small FLUX.2 with the Qwen3-4B text encoder, as "
+            "GGUF (Q8_0) through stable-diffusion.cpp and Vulkan. Four steps without guidance, text in the image works, "
+            "and it takes reference images: put a character into a new scene, edit a picture or take a person from a "
+            "photo.\n\n" + _VK_MEASURED + "1024 × 1024 in 20 s, with a reference image in 38 s; an RX 580 takes "
+            "roughly four times as long. The model sits on the card, the text encoder in system RAM."),
+        "pros": ["The fastest image model on these cards",
+                 "Text in the image and reference images (a person from a photo)",
+                 "Apache-2.0, free for commercial use as well"],
+        "cons": ["Less detail than FLUX 3", "The negative prompt has no effect (cfg 1)", "No masks and no extending"],
+        "features": {"prompt_hint": (
+            "Full English sentences: style, subject, framing, lighting. Text in quotation marks. In the prompt, "
+            "reference images are called \"the first image\", \"the second image\"; say what stays and what changes. "
+            "The negative prompt has no effect here (cfg 1).")},
+    },
+    "zimage-turbo-gguf": {
+        "best_for": "Photorealistic images with text",
+        "description": (
+            "Tongyi-MAI (Alibaba), 6 billion parameters, Apache-2.0: the distilled Turbo version with the Qwen3-4B text "
+            "encoder, as GGUF (Q4_K) through stable-diffusion.cpp and Vulkan. Eight steps without guidance, very "
+            "photorealistic, natural hands, letter-perfect text. Text to image only, no reference images.\n\n"
+            + _VK_MEASURED + "1024 × 1024 in 59 s; an RX 580 takes roughly four times as long."),
+        "pros": ["The most photorealistic on these cards", "Letter-perfect text",
+                 "Apache-2.0, free for commercial use as well"],
+        "cons": ["Text to image only, no reference images",
+                 "Cut off the head in testing although the framing was in the prompt",
+                 "The negative prompt has no effect (cfg 1)"],
+        "features": {"prompt_hint": (
+            "Full English sentences: medium and style, the subject with material and color, lighting. State the "
+            "framing explicitly (\"medium shot from the waist up, his whole head inside the frame\"); if it still cuts "
+            "off, try another seed. Text in quotation marks. The negative prompt has no effect here (cfg 1).")},
+    },
+    "flux3-klein-gguf": {
+        "best_for": "The most detail and editing with reference images, when time does not matter",
+        "warning": FLUX3_LICENSE_WARNING,
+        "description": (
+            "The same model as FLUX 3 Image Klein on NVIDIA, here as GGUF (Q4_K) with the Qwen3-VL-4B text encoder "
+            "through stable-diffusion.cpp and Vulkan: 16 steps without guidance, up to four reference images. Without "
+            "the prompt upsampler of the NVIDIA version, so write full sentences.\n\n" + _VK_MEASURED
+            + "1024 × 1024 in 91 s, with a reference image in 4 min; an RX 580 takes roughly four times as long.\n\n"
+            "License: FLUX Kommunity License, see the warning."),
+        "pros": ["The most detail of the image models on these cards",
+                 "Text, reference images, a person from a photo", "The same model as on NVIDIA"],
+        "cons": ["Slow: about 4 min with a reference image on the comparison card",
+                 "Without the prompt upsampler of the NVIDIA version",
+                 "FLUX Kommunity License: commercial use only below US$5 million in revenue"],
+        "features": {"prompt_hint": (
+            "Full English sentences, style first, then subject, count, arrangement and construction; whatever is left "
+            "open, the model invents. Without the prompt upsampler: describe what the finished image looks like. In "
+            "the prompt, reference images are called \"the first image\" etc. The negative prompt has no effect here "
+            "(cfg 1).")},
+    },
+    "wan22-ti2v-5b-gguf": {
+        "best_for": "Video from a start image or from text, without sound",
+        "description": (
+            "Wan 2.2 in the 5B version as GGUF (Q4_K_M) through stable-diffusion.cpp and Vulkan, with its own, more "
+            "strongly compressing VAE and the same text encoder as Wan 2.1. Takes a start image or just text, without "
+            "sound. Thanks to the stronger VAE it computes 832 × 480 faster than Wan 2.1 1.3B: 2 s (49 frames, 24 fps) "
+            "in 10 min on a comparison card with the limits of an RX 580 (Wan 2.1 1.3B: 16 min); an RX 580 takes "
+            "roughly four times as long.\n\nIn testing, the walking fox turned blurry and see-through, even with calm "
+            "motion."),
+        "pros": ["The only video model with a start image on these cards", "Faster than Wan 2.1 1.3B",
+                 "Apache-2.0, free for commercial use as well"],
+        "cons": ["Moving figures turn blurry", "No sound", "The text encoder (6.7 GB) sits in system RAM"],
+        "features": {"prompt_hint": (
+            "With a start image, describe only the motion, calmly and explicitly, and match the aspect ratio of the "
+            "start image. Moving figures turn blurry, even with calm motion.")},
+    },
+})

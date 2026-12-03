@@ -1,0 +1,165 @@
+*[English version](../CARDS.md)*
+
+# Welche Modelle auf welcher Karte
+
+NVAI-open wählt von selbst die Modelle, die auf deiner Karte laufen, und markiert sie unter „Modelle“ als empfohlen.
+Diese Seite zeigt, welche das sind, und die Messungen dahinter, vor allem für Karten ohne CUDA und ROCm: ältere Radeons
+und Intel Arc. Stand: Dezember 2026.
+
+## Tickets, die dazu geführt haben
+
+- **[#3](https://github.com/Mantux775/NVAI-open/issues/3), Radeon RX 5700 XT:** AMDs PyTorch für Windows kennt die Karte
+  nicht, alles rechnete auf dem Prozessor. Seitdem rechnen solche Karten Bilder, Video, Ton und die Sprecherstimme über
+  Vulkan (stable-diffusion.cpp und audio.cpp, seit 0.5.35); die RX 5000 und RX 6500/6400 können seit 0.5.38 stattdessen
+  ComfyUI mit ROCm wählen. Der Melder: Vulkan „works quite fast“.
+- **[#5](https://github.com/Mantux775/NVAI-open/issues/5), Radeon RX 9060 XT mit ROCm 10:** Wan 2.2 A14B brach beim
+  Wechsel zum zweiten Experten ab, LTX-2.5 mit einem Speicherfehler von ComfyUI. Jetzt startet NVAI-open ComfyUI auf AMD
+  mit `--disable-pinned-memory`.
+- **[#6](https://github.com/Mantux775/NVAI-open/issues/6), Radeon RX 580:** Video über Vulkan rechnete auf dem
+  Prozessor (GPU 1 %, nach vier Stunden 8 %). stable-diffusion.cpp hatte Flash Attention ausgelassen, und ohne sie
+  braucht schon die Aufmerksamkeit eines 2-s-Clips rund 9 GB. Jetzt ist sie für die Videomodelle immer an, und vier
+  neue Modelle passen auf solche Karten.
+
+## Welche Karte welche Modelle bekommt
+
+| Karte | Rechnet mit | Bilder | Video |
+|---|---|---|---|
+| NVIDIA RTX 50 | ComfyUI (CUDA) | Qwen-Image-2512, FLUX 3 Klein, Krea 2 Turbo, MOSS-Image (NVFP4) | LTX-2.5 mit Ton, Wan 2.2 A14B für schnelle Bewegung |
+| NVIDIA RTX 20 bis 40 | ComfyUI (CUDA) | dieselben als INT8 | dieselben |
+| Radeon RX 9000 mit 16 GB | ComfyUI (ROCm 10) | Qwen-Image (FP8), FLUX 3 Klein (bf16), Krea 2 (FP8), MOSS-Image (bf16), Z-Image (bf16) | LTX-2.5 (INT8) |
+| Radeon RX 9000 mit 8 GB, RX 7000, RX 6600 bis 6950 | ComfyUI (ROCm) | die INT8-Fassungen | LTX-2.5 (INT8) |
+| Radeon RX 5000, RX 6500/6400 | Vulkan, ROCm wählbar | **FLUX.2 Klein 4B**, **Z-Image Turbo**, SDXL; FLUX 3 Klein auf Wunsch | Wan 2.1 T2V 1.3B, **Wan 2.2 TI2V 5B** (Startbild), Wan 2.1 VACE 1.3B |
+| Radeon Vega, RX 400/500 (Polaris), Intel Arc | Vulkan | dieselben | dieselben |
+
+Fett: neu für diese Karten, als GGUF über stable-diffusion.cpp. Ton und Sprecherstimme laufen auf allen Karten, auf den
+Vulkan-Karten über audio.cpp. 3D braucht NVIDIA, Fotos restaurieren und „Gesicht nachrechnen“ brauchen CUDA oder ROCm.
+Auf Radeons mit ROCm ist nichts auf echter Hardware gemessen.
+
+## So wurde getestet
+
+Ich habe keine Radeon, deshalb habe ich die Karten auf meiner RTX 5060 Ti nachgestellt:
+
+- **Dasselbe Programm:** Gerechnet hat stable-diffusion.cpp über Vulkan, dieselbe Fassung, die NVAI-open auf Radeons
+  einrichtet, mit genau den Aufrufen der App.
+- **Fähigkeiten abgeschaltet:** Was der Kartenklasse fehlt, schalten Umgebungsvariablen von ggml ab: FP16
+  (`GGML_VK_DISABLE_F16`), BF16, Matrix-Einheiten (`GGML_VK_DISABLE_COOPMAT`, `…_COOPMAT2`), 8-Bit-Rechenwerke
+  (`GGML_VK_DISABLE_INTEGER_DOT_PRODUCT`, `…_DOT2`) und Resizable BAR (`GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM`). Das
+  Protokoll bestätigt es, etwa „fp16: 0 | int dot: 0 | matrix cores: none“ wie auf einer RX 580.
+- **Speicher begrenzt:** `--max-vram` gibt nur so viel Grafikspeicher frei, wie die Karte mit Windows-Desktop hat:
+  6,8 GiB für 8-GB-Karten, 5,3 für 6 GB, 3,5 für 4 GB.
+- **Die App als Radeon:** `NVAI_SIMULATE_AMD` meldet der App eine RX 580 mit 8 GB samt Setup-Vermerk. So ließ sich
+  prüfen, welche Modelle sie zeigt, vorschlägt und vorwählt.
+
+Gemessen habe ich je Lauf die Zeit, die Last und den Strom der Karte und den Grafikspeicher des Prozesses (mit einem
+GPU-Monitor, der jeden Prozess zeigt), Arbeitsspeicher und Prozessorlast, dazu den Speicherplan, den stable-diffusion.cpp
+protokolliert: was auf der Karte liegt, was im Arbeitsspeicher. Jedes Bild und Video habe ich angesehen.
+
+Nicht nachstellen lassen sich der AMD-Treiber, sein Shader-Compiler und die Rechenleistung. Die Zeiten sind die der
+RTX 5060 Ti; eine echte Karte braucht länger, grob im Verhältnis der Rechenleistung: eine RX 580 etwa viermal so lange,
+eine RX 5700 XT oder Vega 64 etwa doppelt so lange (geschätzt).
+
+<details>
+<summary>Die Tests im Einzelnen</summary>
+
+1. **Fehler aus #6 nachgestellt:** Wan 2.1 1.3B mit den Grenzen einer RX 580, einmal ohne Flash Attention (wie beim
+   Melder), einmal mit der Korrektur.
+2. **SDXL** in 1024 × 1024 und mit zweitem Durchgang (1344 × 768), jeweils ohne und mit Flash Attention.
+3. **Neue Modelle:** Z-Image Turbo, FLUX.2 Klein 4B und FLUX 3 Klein in 1024 × 1024, die FLUX-Modelle auch mit einem
+   Referenzbild (der Fischer aus dem Z-Image-Bild in einer neuen Szene); Wan 2.2 TI2V 5B mit Startbild.
+4. **Messreihe je Klasse:** Polaris 8 GB und 4 GB (ohne FP16), RX 5000/Vega 8 GB, 6 GB und 4 GB (mit FP16); bei
+   Video 8 Schritte, auf 30 hochgerechnet.
+5. **Die App selbst, offline:** 31 Prüfungen auf einer simulierten RX 580 und auf NVIDIA: welche Modelle sichtbar,
+   empfohlen und vorgewählt sind, ihre Fähigkeiten, die Aufrufe von stable-diffusion.cpp, dass Restaurieren und
+   „Gesicht nachrechnen“ diese Modelle nie nehmen, und die Meldung, wenn die Vulkan-Engine fehlt.
+6. **Startschalter aus #5:** sechs Kartenlagen (eine und zwei Radeons, ohne HIP-Nummer, CPU-Betrieb, NVIDIA,
+   Simulation); ComfyUI 0.46.0 nimmt `--disable-pinned-memory` an.
+
+</details>
+
+## Ergebnisse
+
+- **Der Fehler aus #6:** Ohne Flash Attention legte stable-diffusion.cpp 9,3 GB Rechenpuffer in den Arbeitsspeicher,
+  die GPU lief mit 0–4 %, und in 8 Minuten wurde kein Schritt fertig. Mit der Korrektur: 670 MB Puffer auf der Karte,
+  GPU 99 %, 2 s Video in 16 min.
+- **Alles passt:** Jedes empfohlene Modell lief auf jeder Klasse ganz auf der Karte, auch mit 4 GB. Ist der Speicher
+  knapp, lässt stable-diffusion.cpp die Gewichte im Arbeitsspeicher und holt sie je Schritt auf die Karte; bei den
+  schnellen Modellen mit 4 bis 8 Schritten kostet das kaum Zeit.
+- **SDXL** passt auch ohne Flash Attention, mit ihr ist es 9–15 % schneller.
+- **Am schnellsten** ist FLUX.2 Klein 4B: ein Bild in rund 20 s, mit Referenzbild in 32–38 s.
+
+Zeiten auf der RTX 5060 Ti mit den Grenzen der Klasse, je Auftrag samt Start des Programms, Bilder in 1024 × 1024,
+Video 2 s in 832 × 480:
+
+| Modell | Polaris 8 GB (RX 580) | RX 5000/Vega 8 GB | 6 GB (RX 5600 XT) | 4 GB (RX 5500 XT, 6500 XT) | Polaris 4 GB |
+|---|---|---|---|---|---|
+| FLUX.2 Klein 4B | 22 s | 21 s | 18 s | 19 s | 22 s |
+| mit Referenzbild | 40 s | 32 s | – | – | – |
+| Z-Image Turbo | 60 s | 46 s | 43 s | 54 s | 61 s |
+| FLUX 3 Klein | 92 s | 65 s | – | – | – |
+| mit Referenzbild | 4 min | – | – | – | – |
+| SDXL (28 Schritte) | 60 s | 60 s | 66 s | 65 s | – |
+| Wan 2.1 T2V 1.3B (33 Bilder, 16 fps) | 16 min | 14 min | 13,5 min | 13,5 min | 20,5 min |
+| Wan 2.2 TI2V 5B mit Startbild (49 Bilder, 24 fps) | 10 min | 12 min | 11,5 min | 11,5 min | – |
+
+– nicht gemessen. Mit FP16 (RX 5000, Vega, RX 6500) entfällt beim Video rund die Hälfte der Zeit aufs Dekodieren
+(siehe „Was noch besser werden kann“); Wan 2.2 TI2V ist deshalb mit den Grenzen einer RX 580 am schnellsten. Auf
+kleineren Karten lässt stable-diffusion.cpp das Modell im Arbeitsspeicher und holt es je Schritt auf die Karte; bei 4 bis
+8 Schritten kostet das kaum Zeit, bei Video auf Polaris mit 4 GB rund ein Viertel mehr.
+
+![Dieselben Grenzen wie eine RX 580: SDXL, Z-Image Turbo, FLUX.2 Klein 4B und FLUX 3 Klein, die FLUX-Modelle auch mit Referenzbild, und Wan 2.2 TI2V 5B](../images/cards-compare-de.jpg)
+
+<details>
+<summary>Messwerte je Lauf</summary>
+
+Video mit 8 Schritten gemessen und auf 30 hochgerechnet, außer Polaris 8 GB (voll). „Modell liegt“: wo stable-diffusion.cpp die Gewichte des Diffusionsmodells hielt; Grafikspeicher: höchster Wert des Prozesses; GPU-Last: Mittel über den Lauf.
+
+| Klasse | Modell | Schritte | gesamt | je Schritt | Dekodieren | Modell liegt | Grafikspeicher | GPU-Last |
+|---|---|---|---|---|---|---|---|---|
+| Polaris 8 GB | SDXL | 28 | 60 s | 1,9 s | 4 s | Arbeitsspeicher | 5,7 GB | 83 % |
+| Polaris 8 GB | FLUX.2 Klein 4B | 4 | 22 s | 4,2 s | 2 s | Karte | 7,2 GB | 76 % |
+| Polaris 8 GB | FLUX.2 Klein 4B + Referenz | 4 | 40 s | 8,4 s | 2 s | Karte | 7,2 GB | 88 % |
+| Polaris 8 GB | Z-Image Turbo | 8 | 60 s | 6,5 s | 2 s | Karte | 6,8 GB | 82 % |
+| Polaris 8 GB | FLUX 3 Klein | 16 | 92 s | 5,5 s | 2 s | Karte | 4,5 GB | 95 % |
+| Polaris 8 GB | FLUX 3 Klein + Referenz | 16 | 236 s | 14,4 s | 2 s | Karte | 6,4 GB | 98 % |
+| Polaris 8 GB | Wan 2.1 1.3B | 30 | 975 s | 30,5 s | 51 s | Karte | 4,7 GB | 94 % |
+| Polaris 8 GB | Wan 2.2 TI2V 5B | 30 | 589 s | 16,0 s | 94 s | Arbeitsspeicher | 6,5 GB | 96 % |
+| RX 5000/Vega 8 GB | SDXL | 28 | 60 s | 1,7 s | 6 s | Arbeitsspeicher | 6,2 GB | 71 % |
+| RX 5000/Vega 8 GB | FLUX.2 Klein 4B | 4 | 21 s | 3,4 s | 3 s | Karte | 5,2 GB | 64 % |
+| RX 5000/Vega 8 GB | FLUX.2 Klein 4B + Referenz | 4 | 32 s | 6,3 s | 3 s | Karte | 6,0 GB | 87 % |
+| RX 5000/Vega 8 GB | Z-Image Turbo | 8 | 46 s | 4,9 s | 3 s | Karte | 4,5 GB | 85 % |
+| RX 5000/Vega 8 GB | FLUX 3 Klein | 16 | 65 s | 3,7 s | 3 s | Karte | 3,9 GB | 93 % |
+| RX 5000/Vega 8 GB | Wan 2.1 1.3B | 8 | 388 s (→ 30 Schritte ≈ 14,2 min) | 21,1 s | 206 s | Karte | 6,8 GB | 93 % |
+| RX 5000/Vega 8 GB | Wan 2.2 TI2V 5B | 8 | 478 s (→ 30 Schritte ≈ 11,9 min) | 10,7 s | 375 s | Arbeitsspeicher | 6,4 GB | 94 % |
+| 6 GB | FLUX.2 Klein 4B | 4 | 18 s | 2,9 s | 3 s | Arbeitsspeicher | 5,2 GB | 78 % |
+| 6 GB | Z-Image Turbo | 8 | 43 s | 4,6 s | 3 s | Arbeitsspeicher | 4,5 GB | 92 % |
+| 6 GB | SDXL | 28 | 66 s | 2,1 s | 4 s | Arbeitsspeicher | 5,3 GB | 76 % |
+| 6 GB | Wan 2.1 1.3B | 8 | 371 s (→ 30 Schritte ≈ 13,6 min) | 20,2 s | 197 s | Arbeitsspeicher | 5,6 GB | 92 % |
+| 6 GB | Wan 2.2 TI2V 5B | 8 | 444 s (→ 30 Schritte ≈ 11,3 min) | 10,7 s | 344 s | Arbeitsspeicher | 5,6 GB | 95 % |
+| 4 GB | FLUX.2 Klein 4B | 4 | 19 s | 3,2 s | 3 s | Arbeitsspeicher | 3,8 GB | 71 % |
+| 4 GB | Z-Image Turbo | 8 | 54 s | 6,0 s | 3 s | Arbeitsspeicher | 3,8 GB | 82 % |
+| 4 GB | SDXL | 28 | 65 s | 2,1 s | 3 s | Arbeitsspeicher | 3,9 GB | 77 % |
+| 4 GB | Wan 2.1 1.3B | 8 | 368 s (→ 30 Schritte ≈ 13,6 min) | 20,3 s | 194 s | Arbeitsspeicher | 3,8 GB | 94 % |
+| 4 GB | Wan 2.2 TI2V 5B | 8 | 429 s (→ 30 Schritte ≈ 11,4 min) | 11,7 s | 321 s | Arbeitsspeicher | 3,9 GB | 93 % |
+| Polaris 4 GB | FLUX.2 Klein 4B | 4 | 22 s | 4,3 s | 2 s | Arbeitsspeicher | 3,9 GB | 74 % |
+| Polaris 4 GB | Z-Image Turbo | 8 | 61 s | 7,0 s | 2 s | Arbeitsspeicher | 3,8 GB | 84 % |
+| Polaris 4 GB | Wan 2.1 1.3B | 8 | 546 s (→ 30 Schritte ≈ 20,4 min) | 30,9 s | 287 s | Arbeitsspeicher | 3,7 GB | 96 % |
+
+</details>
+
+## Was noch besser werden kann
+
+Aus den Tests sind diese Punkte geblieben. Wir gehen sie bald an.
+
+| Punkt | Stand |
+|---|---|
+| Video-Dekodieren mit FP16 (RX 5000, Vega) 3- bis 6-mal langsamer: die schnelle Faltung von stable-diffusion.cpp fällt dort durch ihre eigene Prüfung, es nimmt einen langsameren Weg | geplant; erst an einer echten Karte prüfen |
+| Wan 2.2 TI2V macht bewegte Figuren unscharf, auch bei ruhiger Bewegung (832 × 480) | geplant: andere Sampler-Werte und das trainierte Format 1280 × 704 testen |
+| Z-Image Turbo schneidet Köpfe an | geplant: Hochformat für Personen, Prompt-Muster |
+| FLUX 3 Klein mit Referenzbild braucht 4 min | geplant: Referenzbilder verkleinern |
+| SDXL mit fester Flash Attention (9–15 % schneller) | wartet auf Werte einer echten Radeon |
+| Text-Encoder für Wan belegt 6,4 GB Arbeitsspeicher | geplant: kleinere GGUF-Fassung, wichtig für Rechner mit 16 GB |
+| Karten mit 4 GB holen die Gewichte je Schritt aus dem Arbeitsspeicher | geplant: kleinere Fassungen, die ganz auf die Karte passen |
+| Radeons mit ROCm und 8 GB (RX 6600, RX 7600): die INT8-Modelle passen nicht in den Grafikspeicher | offen: dort auch die GGUF-Modelle anbieten |
+| Restaurieren, „Gesicht nachrechnen“, Masken und Erweitern mit den neuen Modellen | geplant |
+| Zeitschätzung auf diesen Karten erst nach dem ersten eigenen Lauf | geplant: aus den Messungen oben schätzen |
+| Echte Karten: RX 580, RX 5700 XT, RX 9060 XT, Intel Arc | Berichte willkommen, am einfachsten mit „Problem melden“ in der App |

@@ -3,6 +3,7 @@
 // und wenn das Fenster den Fokus verliert. Kein Browser-Dialog, nichts blockiert.
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 
 export interface MenuItem {
   label: string
@@ -96,9 +97,12 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose
     }
   }, [menu, onClose])
   if (!menu) return null
-  return (
+  const layer = (
     <div className="st-menu-layer">
       <List key={`${menu.x},${menu.y}`} items={menu.items} onClose={onClose} style={{ position: 'fixed', left: menu.x, top: menu.y }} />
     </div>
   )
+  // Im Vollbild zeigt der Browser nur das Vollbild-Element: das Menü dort hinein (Monitor im Vollbild, 3.12.2026)
+  const host = document.fullscreenElement
+  return host && host !== document.documentElement ? createPortal(layer, host) : layer
 }

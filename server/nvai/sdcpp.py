@@ -25,10 +25,15 @@ from typing import Any, Callable
 from . import config, db, gpu, workflows
 from .i18n import t
 
-# Was die Engine rechnet (Workflow-Namen des Katalogs)
-VIDEO_WORKFLOWS = {"wan_t2v", "wan_vace"}  # VACE 1.3B seit 0.5.35: Referenzbild ueber -i
-IMAGE_WORKFLOWS = {"sdxl"}
+# Was die Engine rechnet (Workflow-Namen des Katalogs). VACE 1.3B seit 0.5.35: Referenzbild ueber -i. Seit 3.12.2026 fuer
+# Karten ohne CUDA/ROCm (catalog.VULKAN_IMAGE_MODELS, VULKAN_VIDEO_MODELS): Wan 2.2 TI2V 5B mit Startbild ueber -i und
+# drei Diffusions-Transformer als GGUF mit einem Sprachmodell als Text-Encoder (--llm).
+VIDEO_WORKFLOWS = {"wan_t2v", "wan_vace", "wan22_ti2v_sdcpp"}
+DIT_IMAGE_WORKFLOWS = {"flux2_klein_sdcpp", "zimage_turbo_sdcpp", "flux3_klein_sdcpp"}
+IMAGE_WORKFLOWS = {"sdxl"} | DIT_IMAGE_WORKFLOWS
 WORKFLOWS = VIDEO_WORKFLOWS | IMAGE_WORKFLOWS
+# Nehmen Referenzbilder (VACE ueber -i, FLUX ueber -r)
+REFERENCE_WORKFLOWS = {"wan_vace", "flux2_klein_sdcpp", "flux3_klein_sdcpp"}
 LOG = config.DATA_DIR / "sdcpp.log"
 _STEP = re.compile(r"\|\s*(\d+)/(\d+)\s*-\s*([\d.]+)\s*(s/it|it/s)")
 
@@ -52,8 +57,8 @@ UNSUPPORTED = (("controlnet", "ControlNet", "ControlNet"), ("reference_asset_ids
 
 
 def _unsupported(workflow: str | None) -> tuple[tuple[str, str, str], ...]:
-    """Was sd.cpp bei diesem Workflow nicht kann; VACE nimmt ein Referenzbild."""
-    if workflow == "wan_vace":
+    """Was sd.cpp bei diesem Workflow nicht kann; VACE und die FLUX-Modelle nehmen Referenzbilder."""
+    if workflow in REFERENCE_WORKFLOWS:
         return tuple(u for u in UNSUPPORTED if u[0] != "reference_asset_ids")
     return UNSUPPORTED
 
@@ -114,6 +119,15 @@ def model_file(entry: dict[str, Any], target: str) -> Path:
 # 7 GiB liegt der Text-Encoder im Arbeitsspeicher: 182 s fuer 2 s Video (22.11.2026). Ueber CUDA lief es ohne Budget.
 VULKAN_VIDEO_MAX_VRAM = "7"
 
+# Flash Attention fuer das Diffusionsmodell fest an (GitHub-Issue #6, RX 580): Bei "auto" schaltet sd.cpp sie nur fuer
+# CUDA, HIP und NVIDIA RTX ueber Vulkan fest ein; auf anderen Vulkan-Karten entscheidet ein Probelauf mit 512 und 1024
+# Token nach Tempo, nicht nach Speicher (src/core/probe/flash_attn.cpp). Ohne sie legt Wan die volle
+# Aufmerksamkeitsmatrix an: 832 x 480 mit 33 Bildern sind 14 040 Token, bei 12 Koepfen rund 9,5 GB in f32 je
+# CFG-Zweig, mehr als eine 8-GB-Karte hat; gemessen landete sie im Arbeitsspeicher und auf dem Prozessor. Ebenso fuer
+# die GGUF-Bildmodelle: ein Referenzbild verdoppelt die Token. Kann eine Karte sie nicht, nimmt sd.cpp von selbst den
+# normalen Weg (ggml_ext_attention_ext). Text-Encoder und VAE bleiben bei "auto"; SDXL auch (passt auf 8 GB, gemessen).
+DIFFUSION_FLASH_ATTN = ("--flash-attn", "auto,diffusion=on")
+
 
 def _budget(args: list[str], video: bool = False) -> list[str]:
     budget = os.getenv("NVAI_SDCPP_MAX_VRAM")  # Tests: so viel Grafikspeicher wie eine kleinere Karte (GiB)
@@ -122,16 +136,18 @@ def _budget(args: list[str], video: bool = False) -> list[str]:
     return args + (["--max-vram", budget] if budget else [])
 
 
-def video_args(entry: dict[str, Any], p: dict[str, Any], out: Path) -> tuple[list[str], dict[str, Any]]:
-    """Aufruf fuer Wan 2.1 T2V und VACE 1.3B und die Angaben fuer die Asset-Metadaten. Formate und Laengen wie im
-    ComfyUI-Weg (workflows.build_video): 832 x 480, Bilder 4n+1, 16 fps, Negativprompt und Shift aus den Vorgaben. VACE
-    bekommt das Referenzbild ueber -i (sd.cpp-Doku docs/models/wan.md, „R2V“)."""
+def video_args(entry: dict[str, Any], p: dict[str, Any], out: Path,
+               tmp: Path | None = None) -> tuple[list[str], dict[str, Any]]:
+    """Aufruf fuer Wan 2.1 T2V und VACE 1.3B und Wan 2.2 TI2V 5B und die Angaben fuer die Asset-Metadaten. Formate und
+    Laengen wie im ComfyUI-Weg (workflows.build_video): 832 x 480, Bilder 4n+1, 16 fps (TI2V 24), Negativprompt und Shift
+    aus den Vorgaben. VACE bekommt das Referenzbild ueber -i (sd.cpp-Doku docs/models/wan.md, „R2V“), TI2V ein
+    Startbild, zugeschnitten wie ImageScale im ComfyUI-Weg (tmp: Ordner dafuer)."""
     wf = entry["workflow"]
     d = workflows.defaults_for(wf)
     seed = int(p["seed"]) if p.get("seed") is not None else int.from_bytes(os.urandom(4), "big") >> 1
     width, height = int(p.get("width", 832)), int(p.get("height", 480))
     frames = workflows.normalize_frames(int(p.get("frames", 49)), wf)
-    fps = max(1, int(round(float(p.get("fps", 16)))))
+    fps = max(1, int(round(float(p.get("fps") or (24 if wf == "wan22_ti2v_sdcpp" else 16)))))
     steps = int(p.get("steps") or d["steps"])
     cfg = float(p.get("cfg") if p.get("cfg") is not None else d["cfg"])
     shift = float(p.get("shift") or d.get("shift", 8.0))
@@ -143,7 +159,8 @@ def video_args(entry: dict[str, Any], p: dict[str, Any], out: Path) -> tuple[lis
             "-p", p.get("prompt", ""), "-n", negative,
             "--cfg-scale", f"{cfg:g}", "--sampling-method", "euler", "--flow-shift", f"{shift:g}",
             "-W", str(width), "-H", str(height), "--video-frames", str(frames), "--fps", str(fps),
-            "--steps", str(steps), "--seed", str(seed), "-o", str(out), "-v"]
+            "--steps", str(steps), "--seed", str(seed), "-o", str(out), "-v",
+            *DIFFUSION_FLASH_ATTN]
     meta = {"engine": f"stable-diffusion.cpp ({backend_label()})", "seed": seed, "width": width, "height": height,
             "frames": frames, "fps": fps, "steps": steps, "cfg": cfg, "sampler": "euler", "shift": shift}
     refs = [a for a in (p.get("reference_asset_ids") or []) if a]
@@ -154,6 +171,12 @@ def video_args(entry: dict[str, Any], p: dict[str, Any], out: Path) -> tuple[lis
         # memory available“); in Kacheln liefen 33 Bilder in 276 s über Vulkan (22.11.2026)
         args += ["--vae-tiling"]
         meta["vae_tiling"] = True
+    elif wf == "wan22_ti2v_sdcpp" and p.get("image_asset_id"):
+        if tmp is None:
+            raise RuntimeError("video_args: tmp fehlt")
+        start = _asset_file(p["image_asset_id"], ("Startbild", "Start image"))
+        args += ["-i", str(_fit(start, width, height, tmp / "start.png"))]
+        meta["start_image"] = True
     return _budget(args, video=True), meta
 
 
@@ -195,6 +218,8 @@ def image_args(entry: dict[str, Any], p: dict[str, Any], loras: list[dict[str, A
                tmp: Path) -> tuple[list[str], dict[str, Any]]:
     """Aufruf fuer SDXL-Checkpoints mit denselben Angaben wie workflows.build_image: Groesse, Schritte, CFG, Sampler und
     Scheduler (uebersetzt), Seed, Stapel, Startbild mit Staerke, Maske, Erweitern, zweiter Durchgang, LoRAs."""
+    if entry.get("workflow") in DIT_IMAGE_WORKFLOWS:
+        return _dit_image_args(entry, p, out)
     for key, de, en in UNSUPPORTED:
         if p.get(key):
             raise RuntimeError(t(f"{de} geht mit stable-diffusion.cpp nicht.",
@@ -254,6 +279,48 @@ def image_args(entry: dict[str, Any], p: dict[str, Any], loras: list[dict[str, A
         args += ["--hires", "--hires-scale", f"{hires['scale']:g}", "--hires-denoising-strength",
                  f"{hires['denoise']:g}", "--hires-steps", str(hires["steps"]), "--hires-upscaler", "Latent (bicubic)"]
         meta["hires"] = hires
+    return _budget(args), meta
+
+
+def _dit_image_args(entry: dict[str, Any], p: dict[str, Any], out: Path) -> tuple[list[str], dict[str, Any]]:
+    """FLUX.2 Klein 4B, Z-Image Turbo und FLUX 3 Klein als GGUF (seit 3.12.2026, Karten ohne CUDA/ROCm): Text-Encoder
+    als --llm, eigenes VAE, CFG 1 und euler wie in der sd.cpp-Doku (docs/models/flux2.md, z_image.md, flux3.md).
+    Referenzbilder ueber -r (die FLUX-Modelle, hoechstens features.references); ein Startbild wird wie bei FLUX 3 unter
+    ComfyUI zur ersten Referenz. Masken, Erweitern, ControlNet und ein zweiter Durchgang gehen hier nicht."""
+    wf = entry["workflow"]
+    name = entry.get("name", entry["id"])
+    for key, de, en in (("mask_asset_id", "Masken", "Masks"), ("outpaint", "Erweitern", "Extending"),
+                        ("controlnet", "ControlNet", "ControlNet"), ("slg", "Skip-Layer-Guidance", "Skip-layer guidance")):
+        val = p.get(key)
+        if val and (not isinstance(val, list) or any(val)):
+            raise RuntimeError(t(f"{de} gehen mit {name} nicht.", f"{en} do not work with {name}."))
+    d = workflows.defaults_for(wf)
+    seed = int(p["seed"]) if p.get("seed") is not None else int.from_bytes(os.urandom(4), "big") >> 1
+    width, height = int(p.get("width", 1024)), int(p.get("height", 1024))
+    batch = max(1, int(p.get("batch_size", 1)))
+    steps = int(p.get("steps") or d["steps"])
+    cfg = float(p.get("cfg") if p.get("cfg") is not None else d["cfg"])
+    args = [str(exe()), "-M", "img_gen",
+            "--diffusion-model", str(model_file(entry, "diffusion_models")),
+            "--llm", str(model_file(entry, "text_encoders")),
+            "--vae", str(model_file(entry, "vae")),
+            "-p", p.get("prompt", ""), "-W", str(width), "-H", str(height), "--steps", str(steps),
+            "--cfg-scale", f"{cfg:g}", "--sampling-method", "euler", "-s", str(seed), "-b", str(batch),
+            "-o", str(out), "-v", *DIFFUSION_FLASH_ATTN]
+    meta: dict[str, Any] = {"engine": f"stable-diffusion.cpp ({backend_label()})", "seed": seed, "width": width,
+                            "height": height, "steps": steps, "cfg": cfg, "sampler": "euler"}
+    refs = [a for a in ([p.get("image_asset_id")] + list(p.get("reference_asset_ids") or [])) if a]
+    if refs:
+        limit = int((entry.get("features") or {}).get("references") or 0)
+        if wf not in REFERENCE_WORKFLOWS or not limit:
+            raise RuntimeError(t(f"{name} nimmt keine Referenzbilder.", f"{name} takes no reference images."))
+        for asset_id in refs[:limit]:
+            args += ["-r", str(_asset_file(asset_id, ("Referenzbild", "Reference image")))]
+        meta["references"] = len(refs[:limit])
+    if width * height > 1.1e6:
+        # VAE in Kacheln ab gut 1 MP: am Stueck brauchte es bei 1024 x 1024 schon 2,6 GB (gemessen 3.12.2026)
+        args += ["--vae-tiling"]
+        meta["vae_tiling"] = True
     return _budget(args), meta
 
 
@@ -328,10 +395,11 @@ async def run_video(entry: dict[str, Any], p: dict[str, Any],
     """Rechnet einen Clip und legt ihn in den Asset-Ordner. Rueckgabe wie comfy.run_workflow plus Metadaten."""
     config.ensure_dirs()
     out = config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_video_{backend() or 'vulkan'}.webm"
-    args, meta = video_args(entry, p, out)
     t0 = time.monotonic()
-    rc, tail = await _run(args, entry, t(f"generiert ({backend_label()})", f"generating ({backend_label()})"), 1, on_progress,
-                          lambda: out.unlink(missing_ok=True))
+    with tempfile.TemporaryDirectory(prefix="nvai-sdcpp-") as tmp:
+        args, meta = video_args(entry, p, out, Path(tmp))
+        rc, tail = await _run(args, entry, t(f"generiert ({backend_label()})", f"generating ({backend_label()})"), 1,
+                              on_progress, lambda: out.unlink(missing_ok=True))
     if rc != 0 or not out.exists() or out.stat().st_size == 0:
         out.unlink(missing_ok=True)
         raise _failed(tail)

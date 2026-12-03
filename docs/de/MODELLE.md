@@ -270,9 +270,10 @@ diesen Werten: FP4-Durchsatz für RTX 50, INT8 für ältere NVIDIA-Karten, FP8 o
 Gegengeprüft an einer zweiten Messung: Für eine RTX 4060 sagt sie 3,1-mal langsamer als die 5060 Ti voraus, gemessen
 wurde mit FLUX 3 3,2-mal. Sobald du ein paar Aufträge gerechnet hast, nimmt der Assistent deine echten Zeiten.
 
-**Ältere Radeons und Intel-Karten** (RX 5000, Vega, Polaris, Intel Arc) rechnen seit 0.5.35 über Vulkan: SDXL-Modelle
-für Bilder, Wan 2.1 T2V 1.3B für Video, Stable Audio 3 (Vulkan) für Ton und Qwen3-TTS für die Stimme; Generieren und
-Studio wählen sie von selbst. Auf der RTX 5060 Ti mit dem Speicher einer 8-GB-Karte und ohne ihre Matrix-Einheiten,
+**Ältere Radeons und Intel-Karten** (RX 5000, Vega, Polaris, Intel Arc) rechnen seit 0.5.35 über Vulkan: FLUX.2 Klein
+4B, Z-Image Turbo, FLUX 3 Image Klein (alle drei als GGUF) und SDXL-Modelle für Bilder, Wan 2.1 T2V 1.3B und Wan 2.2
+TI2V 5B (Startbild) für Video, Stable Audio 3 (Vulkan) für Ton und Qwen3-TTS für die Stimme; Generieren und Studio
+wählen sie von selbst. Auf der RTX 5060 Ti mit dem Speicher einer 8-GB-Karte und ohne ihre Matrix-Einheiten,
 wie bei einer RX 5700 XT: SDXL 1024² mit 28 Schritten in 57 s (CUDA 16 s, DirectML bis 0.5.34: 83 s), 30 s Musik in
 8 s. Einzelheiten: [DIRECTML.md](DIRECTML.md). Auf der RX 5000 und RX 6500/6400 lässt sich seit 0.5.38 stattdessen
 ComfyUI mit ROCm wählen (experimentell, [INSTALL.md](INSTALL.md#amd-radeon-und-mehrere-grafikkarten-experimentell));

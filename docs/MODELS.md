@@ -264,9 +264,10 @@ RTX 50, INT8 for older NVIDIA cards, FP8 or FP16 with a discount for Radeon. Che
 an RTX 4060 it predicts 3.1 times slower than the 5060 Ti, measured with FLUX 3 was 3.2 times. Once you have run a few
 jobs, the assistant uses your real times instead.
 
-**Older Radeons and Intel cards** (RX 5000, Vega, Polaris, Intel Arc) compute through Vulkan since 0.5.35: the SDXL
-models for images, Wan 2.1 T2V 1.3B for video, Stable Audio 3 (Vulkan) for sound and Qwen3-TTS for the voice;
-Generate and the Studio pick them by themselves. On the RTX 5060 Ti limited to an 8 GB card and without its matrix
+**Older Radeons and Intel cards** (RX 5000, Vega, Polaris, Intel Arc) compute through Vulkan since 0.5.35: FLUX.2
+Klein 4B, Z-Image Turbo, FLUX 3 Image Klein (all three as GGUF) and the SDXL models for images, Wan 2.1 T2V 1.3B and
+Wan 2.2 TI2V 5B (start image) for video, Stable Audio 3 (Vulkan) for sound and Qwen3-TTS for the voice; Generate and
+the Studio pick them by themselves. On the RTX 5060 Ti limited to an 8 GB card and without its matrix
 units, like an RX 5700 XT: SDXL 1024² with 28 steps in 57 s (CUDA 16 s, DirectML until 0.5.34: 83 s), 30 s of music in
 8 s. Details: [DIRECTML.md](DIRECTML.md). On the RX 5000 and RX 6500/6400, ComfyUI with ROCm can be chosen instead
 since 0.5.38 (experimental, [INSTALL.md](INSTALL.md#amd-radeon-and-several-graphics-cards-experimental)); then the

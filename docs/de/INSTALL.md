@@ -184,6 +184,11 @@ PyTorch neu. Die Einstellungen stehen in der Registry unter `HKCU\Software\NV-AI
 
 - **Aktualisieren:** das neuere Setup starten. Es beendet ein laufendes NVAI-open und behält deine Daten- und
   Modellordner. (Bis 0.5.7 hieß die App NV-AI; Ordner und Einstellungen behielten den Namen.)
+- **Neue Version:** Gibt es eine, steht ein blaues „!“ neben dem Logo; ein Klick öffnet die Release-Seite mit dem
+  Setup. Dafür fragt NVAI-open GitHub höchstens zweimal am Tag, ohne Angaben über deinen Rechner. Abschalten mit
+  `{"update_check": false}` in der Datei `ui.json` im Datenordner (Vorgabe `%LOCALAPPDATA%\NV-AI\ui.json`).
+
+  ![Das blaue „!“ neben dem Logo, wenn es eine neue Version gibt](../images/update-badge-de.jpg)
 - **Deinstallieren:** **Einstellungen → Apps → NVAI-open**. Das entfernt den Programmordner und fragt dann, ob auch
   Daten und Modelle weg sollen. Mit **„Nein“** bleiben sie.
 

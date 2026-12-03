@@ -175,6 +175,11 @@ there.
 
 - **Update:** run the newer setup. It stops a running NVAI-open first and keeps your data and model folders. (Up to
   0.5.7 the app was called NV-AI; folders and settings kept that name.)
+- **New version:** when there is one, a blue "!" appears next to the logo; a click opens the release page with the
+  setup. For this NVAI-open asks GitHub at most twice a day, without any details about your computer. To turn it off,
+  put `{"update_check": false}` into the file `ui.json` in the data folder (default `%LOCALAPPDATA%\NV-AI\ui.json`).
+
+  ![The blue "!" next to the logo when a new version is out](images/update-badge.jpg)
 - **Uninstall:** **Settings → Apps → NVAI-open**. It removes the program folder and then asks whether to delete the
   data and models too. Answer **No** to keep them.
 

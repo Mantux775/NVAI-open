@@ -38,8 +38,9 @@ server = MCPServer(
         "generate_video(wait=False) and job_status. Call health() first: it shows the backend, the "
         "active models and the queue. On an AMD Radeon the -nvfp4 ids below are the wrong choice: use the "
         "versions list_models marks as recommended (FP8 or bf16 on a Radeon RX 9000, INT8 "
-        "on other Radeons; older Radeons such as the RX 5700 XT and Intel cards run the recommended SDXL models "
-        "and wan21-t2v-1.3b (video, slow) through the Vulkan engine, and sound (stable-audio-3-small-sfx-gguf, "
+        "on other Radeons; older Radeons such as the RX 580 or RX 5700 XT and Intel cards run flux2-klein-4b-gguf "
+        "(fast, reference images), zimage-turbo-gguf, flux3-klein-gguf (slow), the SDXL models, wan21-t2v-1.3b and "
+        "wan22-ti2v-5b-gguf (start image; video is slow) through the Vulkan engine, and sound (stable-audio-3-small-sfx-gguf, "
         "stable-audio-3-medium-gguf) and the narrator voice through audio.cpp; health shows vulkan_engine and "
         "vulkan_audio; on the RX 5000 and RX 6500/6400 the user can switch to ComfyUI with ROCm, experimental: "
         "compute_engine() shows rocm_optional). The user can also let stable-diffusion.cpp (CUDA or Vulkan) compute the SDXL models and "
@@ -1769,6 +1770,10 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
                     crossfade and gives the outgoing clip an anchor at the frame edge plus scale_keys after its
                     end (1.0 -> ~1.03), so its head moves along; fixes double eyes when two clips of the same
                     person drift apart (measured 18.8 -> 7.3 px). Refuses already scaled clips; one undo step
+      clip.detach_audio  id or ids of video clips with sound: the sound goes as a clip of its own onto the first
+                    free audio track (same place, in/out, speed, volume), the video clip is muted
+      clip.link     ids: one unit that clip.move, clip.razor and clip.delete take along (unlinked=true for
+                    only the named clips); ids + unlink=true separates them again
       track.add     kind (video: new top track, audio: new bottom track); track.delete id (not V1/A1);
                     voice lines get their own audio track (lane "voice", named Voice/Stimme), added by the
                     first edit.conform and again after it was deleted

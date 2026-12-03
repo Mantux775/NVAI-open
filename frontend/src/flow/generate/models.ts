@@ -19,6 +19,7 @@ export const MODE_FAMILIES: Record<GenMode, string[]> = {
 export function fitsMode(m: ModelInfo, mode: GenMode): boolean {
   if (mode === 'restore') {
     return m.kind === 'image' && (m.features?.references ?? 0) > 0 && m.features?.reference_kind !== 'style'
+      && m.features?.restore !== false
   }
   return m.kind === mode
 }

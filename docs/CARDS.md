@@ -1,0 +1,165 @@
+*[Deutsche Fassung](de/KARTEN.md)*
+
+# Which models on which card
+
+NVAI-open picks the models that run on your card by itself and marks them as recommended under "Models". This page
+shows which ones those are and the measurements behind them, above all for cards without CUDA and ROCm: older Radeons
+and Intel Arc. Status: December 2026.
+
+## Tickets that led here
+
+- **[#3](https://github.com/Mantux775/NVAI-open/issues/3), Radeon RX 5700 XT:** AMD's PyTorch for Windows does not know
+  this card, everything ran on the processor. Since then such cards compute images, video, sound and the narrator voice
+  through Vulkan (stable-diffusion.cpp and audio.cpp, since 0.5.35); since 0.5.38 the RX 5000 and RX 6500/6400 can choose
+  ComfyUI with ROCm instead. The reporter: Vulkan "works quite fast".
+- **[#5](https://github.com/Mantux775/NVAI-open/issues/5), Radeon RX 9060 XT with ROCm 10:** Wan 2.2 A14B stopped when
+  switching to the second expert, LTX-2.5 with a memory error from ComfyUI. NVAI-open now starts ComfyUI on AMD with
+  `--disable-pinned-memory`.
+- **[#6](https://github.com/Mantux775/NVAI-open/issues/6), Radeon RX 580:** video through Vulkan computed on the
+  processor (GPU 1 %, 8 % after four hours). stable-diffusion.cpp had left flash attention off, and without it the
+  attention of a 2-second clip alone needs about 9 GB. It is now always on for the video models, and four new models fit
+  such cards.
+
+## Which card gets which models
+
+| Card | Computes with | Images | Video |
+|---|---|---|---|
+| NVIDIA RTX 50 | ComfyUI (CUDA) | Qwen-Image-2512, FLUX 3 Klein, Krea 2 Turbo, MOSS-Image (NVFP4) | LTX-2.5 with sound, Wan 2.2 A14B for fast movement |
+| NVIDIA RTX 20 to 40 | ComfyUI (CUDA) | the same as INT8 | the same |
+| Radeon RX 9000 with 16 GB | ComfyUI (ROCm 10) | Qwen-Image (FP8), FLUX 3 Klein (bf16), Krea 2 (FP8), MOSS-Image (bf16), Z-Image (bf16) | LTX-2.5 (INT8) |
+| Radeon RX 9000 with 8 GB, RX 7000, RX 6600 to 6950 | ComfyUI (ROCm) | the INT8 versions | LTX-2.5 (INT8) |
+| Radeon RX 5000, RX 6500/6400 | Vulkan, ROCm as a choice | **FLUX.2 Klein 4B**, **Z-Image Turbo**, SDXL; FLUX 3 Klein on request | Wan 2.1 T2V 1.3B, **Wan 2.2 TI2V 5B** (start image), Wan 2.1 VACE 1.3B |
+| Radeon Vega, RX 400/500 (Polaris), Intel Arc | Vulkan | the same | the same |
+
+Bold: new for these cards, as GGUF through stable-diffusion.cpp. Sound and the narrator voice run on every card, on the
+Vulkan cards through audio.cpp. 3D needs NVIDIA, restoring photos and "Recompute face" need CUDA or ROCm. Nothing has
+been measured on real hardware for Radeons with ROCm.
+
+## How it was tested
+
+I have no Radeon, so I recreated the cards on my RTX 5060 Ti:
+
+- **The same program:** stable-diffusion.cpp computed through Vulkan, the same build NVAI-open sets up on Radeons, with
+  exactly the calls of the app.
+- **Features switched off:** environment variables of ggml switch off what the card class lacks: FP16
+  (`GGML_VK_DISABLE_F16`), BF16, matrix units (`GGML_VK_DISABLE_COOPMAT`, `…_COOPMAT2`), 8-bit units
+  (`GGML_VK_DISABLE_INTEGER_DOT_PRODUCT`, `…_DOT2`) and Resizable BAR (`GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM`). The log
+  confirms it, for example "fp16: 0 | int dot: 0 | matrix cores: none" as on an RX 580.
+- **Memory limited:** `--max-vram` frees only as much graphics memory as the card has with the Windows desktop running:
+  6.8 GiB for 8 GB cards, 5.3 for 6 GB, 3.5 for 4 GB.
+- **The app as a Radeon:** `NVAI_SIMULATE_AMD` reports an RX 580 with 8 GB to the app, with the setup note. That way I
+  could check which models it shows, recommends and preselects.
+
+For every run I measured the time, the load and power of the card and the graphics memory of the process (with a GPU
+monitor that shows each process), system memory and CPU load, plus the memory plan stable-diffusion.cpp logs: what sits on the
+card and what in system memory. I looked at every image and video.
+
+What cannot be recreated is AMD's driver, its shader compiler and the compute power. The times are those of the
+RTX 5060 Ti; a real card takes longer, roughly in proportion to its compute power: an RX 580 about four times as long,
+an RX 5700 XT or Vega 64 about twice as long (estimated).
+
+<details>
+<summary>The tests in detail</summary>
+
+1. **The bug from #6 recreated:** Wan 2.1 1.3B with the limits of an RX 580, once without flash attention (as for the
+   reporter), once with the fix.
+2. **SDXL** at 1024 × 1024 and with a second pass (1344 × 768), each without and with flash attention.
+3. **New models:** Z-Image Turbo, FLUX.2 Klein 4B and FLUX 3 Klein at 1024 × 1024, the FLUX models also with a
+   reference image (the fisherman from the Z-Image picture in a new scene); Wan 2.2 TI2V 5B with a start image.
+4. **Series per class:** Polaris 8 GB and 4 GB (without FP16), RX 5000/Vega 8 GB, 6 GB and 4 GB (with FP16); for video
+   8 steps, scaled to 30.
+5. **The app itself, offline:** 31 checks on a simulated RX 580 and on NVIDIA: which models are visible, recommended
+   and preselected, their features, the stable-diffusion.cpp calls, that restoring and "Recompute face" never take these
+   models, and the message when the Vulkan engine is missing.
+6. **Start flag from #5:** six card setups (one and two Radeons, no HIP number, CPU mode, NVIDIA, simulation);
+   ComfyUI 0.46.0 accepts `--disable-pinned-memory`.
+
+</details>
+
+## Results
+
+- **The bug from #6:** without flash attention, stable-diffusion.cpp put a 9.3 GB compute buffer into system memory,
+  the GPU ran at 0–4 %, and no step finished in 8 minutes. With the fix: a 670 MB buffer on the card, GPU at 99 %, a
+  2-second video in 16 min.
+- **Everything fits:** every recommended model ran entirely on the card in every class, also with 4 GB. When memory is
+  tight, stable-diffusion.cpp keeps the weights in system memory and moves them to the card for each step; with the fast
+  models and their 4 to 8 steps that costs hardly any time.
+- **SDXL** fits even without flash attention; with it, it is 9–15 % faster.
+- **The fastest** is FLUX.2 Klein 4B: an image in about 20 s, with a reference image in 32–38 s.
+
+Times on the RTX 5060 Ti with the limits of the class, per job including the program start, images at 1024 × 1024,
+video 2 s at 832 × 480:
+
+| Model | Polaris 8 GB (RX 580) | RX 5000/Vega 8 GB | 6 GB (RX 5600 XT) | 4 GB (RX 5500 XT, 6500 XT) | Polaris 4 GB |
+|---|---|---|---|---|---|
+| FLUX.2 Klein 4B | 22 s | 21 s | 18 s | 19 s | 22 s |
+| with a reference image | 40 s | 32 s | – | – | – |
+| Z-Image Turbo | 60 s | 46 s | 43 s | 54 s | 61 s |
+| FLUX 3 Klein | 92 s | 65 s | – | – | – |
+| with a reference image | 4 min | – | – | – | – |
+| SDXL (28 steps) | 60 s | 60 s | 66 s | 65 s | – |
+| Wan 2.1 T2V 1.3B (33 frames, 16 fps) | 16 min | 14 min | 13.5 min | 13.5 min | 20.5 min |
+| Wan 2.2 TI2V 5B with a start image (49 frames, 24 fps) | 10 min | 12 min | 11.5 min | 11.5 min | – |
+
+– not measured. With FP16 (RX 5000, Vega, RX 6500), about half of the video time goes into decoding (see "What can
+still get better"); that is why Wan 2.2 TI2V is fastest with the limits of an RX 580. On smaller cards
+stable-diffusion.cpp keeps the model in system memory and moves it to the card for each step; with 4 to 8 steps that
+costs hardly any time, for video on a Polaris with 4 GB about a quarter more.
+
+![The same limits as an RX 580: SDXL, Z-Image Turbo, FLUX.2 Klein 4B and FLUX 3 Klein, the FLUX models also with a reference image, and Wan 2.2 TI2V 5B](images/cards-compare.jpg)
+
+<details>
+<summary>Measurements per run</summary>
+
+Video measured with 8 steps and scaled to 30, except Polaris 8 GB (full runs). "Model sits": where stable-diffusion.cpp kept the weights of the diffusion model; graphics memory: highest value of the process; GPU load: average over the run.
+
+| Class | Model | Steps | total | per step | decoding | model sits | graphics memory | GPU load |
+|---|---|---|---|---|---|---|---|---|
+| Polaris 8 GB | SDXL | 28 | 60 s | 1.9 s | 4 s | system memory | 5.7 GB | 83 % |
+| Polaris 8 GB | FLUX.2 Klein 4B | 4 | 22 s | 4.2 s | 2 s | card | 7.2 GB | 76 % |
+| Polaris 8 GB | FLUX.2 Klein 4B + reference | 4 | 40 s | 8.4 s | 2 s | card | 7.2 GB | 88 % |
+| Polaris 8 GB | Z-Image Turbo | 8 | 60 s | 6.5 s | 2 s | card | 6.8 GB | 82 % |
+| Polaris 8 GB | FLUX 3 Klein | 16 | 92 s | 5.5 s | 2 s | card | 4.5 GB | 95 % |
+| Polaris 8 GB | FLUX 3 Klein + reference | 16 | 236 s | 14.4 s | 2 s | card | 6.4 GB | 98 % |
+| Polaris 8 GB | Wan 2.1 1.3B | 30 | 975 s | 30.5 s | 51 s | card | 4.7 GB | 94 % |
+| Polaris 8 GB | Wan 2.2 TI2V 5B | 30 | 589 s | 16.0 s | 94 s | system memory | 6.5 GB | 96 % |
+| RX 5000/Vega 8 GB | SDXL | 28 | 60 s | 1.7 s | 6 s | system memory | 6.2 GB | 71 % |
+| RX 5000/Vega 8 GB | FLUX.2 Klein 4B | 4 | 21 s | 3.4 s | 3 s | card | 5.2 GB | 64 % |
+| RX 5000/Vega 8 GB | FLUX.2 Klein 4B + reference | 4 | 32 s | 6.3 s | 3 s | card | 6.0 GB | 87 % |
+| RX 5000/Vega 8 GB | Z-Image Turbo | 8 | 46 s | 4.9 s | 3 s | card | 4.5 GB | 85 % |
+| RX 5000/Vega 8 GB | FLUX 3 Klein | 16 | 65 s | 3.7 s | 3 s | card | 3.9 GB | 93 % |
+| RX 5000/Vega 8 GB | Wan 2.1 1.3B | 8 | 388 s (→ 30 steps ≈ 14.2 min) | 21.1 s | 206 s | card | 6.8 GB | 93 % |
+| RX 5000/Vega 8 GB | Wan 2.2 TI2V 5B | 8 | 478 s (→ 30 steps ≈ 11.9 min) | 10.7 s | 375 s | system memory | 6.4 GB | 94 % |
+| 6 GB | FLUX.2 Klein 4B | 4 | 18 s | 2.9 s | 3 s | system memory | 5.2 GB | 78 % |
+| 6 GB | Z-Image Turbo | 8 | 43 s | 4.6 s | 3 s | system memory | 4.5 GB | 92 % |
+| 6 GB | SDXL | 28 | 66 s | 2.1 s | 4 s | system memory | 5.3 GB | 76 % |
+| 6 GB | Wan 2.1 1.3B | 8 | 371 s (→ 30 steps ≈ 13.6 min) | 20.2 s | 197 s | system memory | 5.6 GB | 92 % |
+| 6 GB | Wan 2.2 TI2V 5B | 8 | 444 s (→ 30 steps ≈ 11.3 min) | 10.7 s | 344 s | system memory | 5.6 GB | 95 % |
+| 4 GB | FLUX.2 Klein 4B | 4 | 19 s | 3.2 s | 3 s | system memory | 3.8 GB | 71 % |
+| 4 GB | Z-Image Turbo | 8 | 54 s | 6.0 s | 3 s | system memory | 3.8 GB | 82 % |
+| 4 GB | SDXL | 28 | 65 s | 2.1 s | 3 s | system memory | 3.9 GB | 77 % |
+| 4 GB | Wan 2.1 1.3B | 8 | 368 s (→ 30 steps ≈ 13.6 min) | 20.3 s | 194 s | system memory | 3.8 GB | 94 % |
+| 4 GB | Wan 2.2 TI2V 5B | 8 | 429 s (→ 30 steps ≈ 11.4 min) | 11.7 s | 321 s | system memory | 3.9 GB | 93 % |
+| Polaris 4 GB | FLUX.2 Klein 4B | 4 | 22 s | 4.3 s | 2 s | system memory | 3.9 GB | 74 % |
+| Polaris 4 GB | Z-Image Turbo | 8 | 61 s | 7.0 s | 2 s | system memory | 3.8 GB | 84 % |
+| Polaris 4 GB | Wan 2.1 1.3B | 8 | 546 s (→ 30 steps ≈ 20.4 min) | 30.9 s | 287 s | system memory | 3.7 GB | 96 % |
+
+</details>
+
+## What can still get better
+
+These points are left from the tests. We will tackle them soon.
+
+| Point | Status |
+|---|---|
+| Video decoding with FP16 (RX 5000, Vega) 3 to 6 times slower: the fast convolution of stable-diffusion.cpp fails its own check there, it takes a slower path | planned; check on a real card first |
+| Wan 2.2 TI2V turns moving figures blurry, even with calm motion (832 × 480) | planned: test other sampler settings and the trained size 1280 × 704 |
+| Z-Image Turbo cuts off heads | planned: portrait format for people, prompt patterns |
+| FLUX 3 Klein with a reference image takes 4 min | planned: smaller reference images |
+| SDXL with flash attention always on (9–15 % faster) | waiting for numbers from a real Radeon |
+| The text encoder for Wan takes 6.4 GB of system memory | planned: a smaller GGUF version, important for PCs with 16 GB |
+| Cards with 4 GB fetch the weights from system memory for each step | planned: smaller versions that fit entirely on the card |
+| Radeons with ROCm and 8 GB (RX 6600, RX 7600): the INT8 models do not fit into graphics memory | open: offer the GGUF models there too |
+| Restoring, "Recompute face", masks and extending with the new models | planned |
+| Time estimates on these cards only after the first own run | planned: estimate from the measurements above |
+| Real cards: RX 580, RX 5700 XT, RX 9060 XT, Intel Arc | reports welcome, easiest with "Report a problem" in the app |

@@ -22,6 +22,13 @@ export const ASSET_MIME = 'application/x-nvai-asset'
 export type Tool = 'select' | 'razor' | 'scale'
 
 /** Was ein Rechtsklick getroffen hat; `at` ist die Zeit an der Maus (auf ganze Bilder). */
+/** Ein Clip samt den Clips, mit denen er verknüpft ist (clip.link, seit 3.12.2026; wie FilmCraft): sie bilden eine
+ *  Einheit beim Auswählen, Verschieben und Löschen; mit Alt nur der eine. */
+export function linkedIds(p: StudioProject, id: string): string[] {
+  const link = p.clips.find((c) => c.id === id)?.link
+  return link ? [id, ...p.clips.filter((c) => c.link === link && c.id !== id).map((c) => c.id)] : [id]
+}
+
 export type MenuTarget =
   | { kind: 'clip'; id: string; at: number }
   | { kind: 'scene'; id: string; at: number }
@@ -180,6 +187,52 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
     return Math.max(0, (x / zoom) * TPS)
   }
 
+  // Abspielkopf ziehen (Nutzer 3.12.2026: „nach links den zeitregler schiebe, dann kann ich über die track anzeige
+  // drüber ziehen. es sollte an der kante stehen bleiben und nach links scrollen“): Er bleibt an der Kante des sichtbaren
+  // Bereichs stehen, und solange die Maus draußen ist, scrollt der Zeitstrahl in diese Richtung, je weiter draußen, desto
+  // schneller (4 bis 48 px je Bild); rechts genauso.
+  const edge = useRef<{ over: number; raf: number } | null>(null)
+  const stopEdge = () => {
+    if (edge.current) cancelAnimationFrame(edge.current.raf)
+    edge.current = null
+  }
+  useEffect(() => stopEdge, [])
+  useEffect(() => {
+    if (drag?.kind !== 'playhead') stopEdge() // auch nach Esc und abgebrochenem Zeiger
+  }, [drag])
+  const dragPlayhead = (clientX: number, snapping: boolean) => {
+    const el = scroll.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    const left = r.left + HEAD
+    const right = r.left + el.clientWidth - 1
+    const over = clientX < left ? clientX - left : clientX > right ? clientX - right : 0
+    // Am Rand bildgenau, aber innerhalb der Sicht: links aufrunden, rechts abrunden. Gerundet aufs nächste Bild rutschte
+    // der Kopf bei starkem Zoom (ein Bild bis 17 px) bis zu einem halben Bild unter die Spurköpfe.
+    const atEdge = (side: number) => {
+      const f = frameTicks(p)
+      const at = timeAt(side < 0 ? left : right) / f
+      return Math.max(0, (side < 0 ? Math.ceil(at) : Math.floor(at)) * f)
+    }
+    onPlayhead(over ? atEdge(over) : snapPoint(timeAt(clientX), snapping))
+    if (!over) {
+      stopEdge()
+      return
+    }
+    if (edge.current) {
+      edge.current.over = over
+      return
+    }
+    const step = () => {
+      const st = edge.current
+      if (!st) return
+      el.scrollLeft += Math.sign(st.over) * Math.max(4, Math.min(48, Math.abs(st.over) / 3))
+      onPlayhead(atEdge(st.over))
+      st.raf = requestAnimationFrame(step)
+    }
+    edge.current = { over, raf: requestAnimationFrame(step) }
+  }
+
   // ---------------------------------------------------------------------------------- Einrasten
 
   /** Kanten aller Szenen und Clips, Marker, Abspielkopf und 0, ohne die gerade gezogenen Objekte. */
@@ -217,8 +270,14 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
    * zurück, die gezogen wird (null: nichts ziehen). */
   const pick = (e: RPointerEvent, type: SelType, id: string): string[] | null => {
     const current = selIds(selection, type)
+    // verknüpfte Clips zählen als Einheit; Alt nimmt nur diesen einen (wie FilmCraft)
+    const unit = type === 'clip' && !e.altKey ? linkedIds(p, id) : [id]
+    if (e.altKey && type === 'clip') {
+      onSelect({ type, id })
+      return [id]
+    }
     if (e.shiftKey || e.ctrlKey || e.metaKey) {
-      const next = current.includes(id) ? current.filter((x) => x !== id) : [...current, id]
+      const next = current.includes(id) ? current.filter((x) => !unit.includes(x)) : [...current, ...unit.filter((x) => !current.includes(x))]
       onSelect(next.length ? { type, id: next.includes(id) ? id : next[next.length - 1], ids: next.length > 1 ? next : undefined } : null)
       return next.includes(id) ? next : null
     }
@@ -226,14 +285,17 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
       onSelect({ type, id, ids: current })
       return current
     }
-    onSelect({ type, id })
-    return [id]
+    onSelect({ type, id, ids: unit.length > 1 ? unit : undefined })
+    return unit
   }
 
   const menuAt = (e: RMouseEvent, target: MenuTarget, type?: SelType, id?: string) => {
     e.preventDefault()
     e.stopPropagation()
-    if (type && id && !selIds(selection, type).includes(id)) onSelect({ type, id })
+    if (type && id && !selIds(selection, type).includes(id)) {
+      const unit = type === 'clip' && !e.altKey ? linkedIds(p, id) : [id]
+      onSelect({ type, id, ids: unit.length > 1 ? unit : undefined })
+    }
     onMenu(e, target)
   }
 
@@ -244,7 +306,7 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
     e.stopPropagation()
     ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
     setDrag({ kind, id, ids, x0: e.clientX, y0: e.clientY, delta: 0, shift: 0, moved: false, snapAt: null, ...extra })
-    if (kind === 'playhead') onPlayhead(snapPoint(timeAt(e.clientX), magnet || e.shiftKey))
+    if (kind === 'playhead') dragPlayhead(e.clientX, magnet || e.shiftKey)
   }
 
   const media = (c: StudioClip) => p.media[c.asset_id]
@@ -264,7 +326,7 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
     const snapping = magnet || e.shiftKey
     const moved = drag.moved || Math.abs(e.clientX - drag.x0) > 3 || Math.abs(e.clientY - drag.y0) > 3
     if (drag.kind === 'playhead') {
-      onPlayhead(snapPoint(timeAt(e.clientX), snapping))
+      dragPlayhead(e.clientX, snapping)
       return
     }
     if (drag.kind === 'marquee') {
@@ -329,6 +391,7 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
 
   const end = async () => {
     const d = drag
+    stopEdge()
     setDrag(null)
     if (!d || d.kind === 'playhead') return
     if (d.kind === 'marquee') {
@@ -344,7 +407,8 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
         const track = d.shift ? tracksOf(p, kind)[trackIndex(c.track) + d.shift]?.id ?? c.track : c.track
         return { id: c.id, start: c.start + d.delta, track }
       })
-      await onCommand('clip.move', { moves })
+      // die Auswahl enthält verknüpfte Clips schon (pick); mit Alt bewusst nur den einen
+      await onCommand('clip.move', { moves, unlinked: true })
     } else if (d.kind === 'clip-start') {
       const c = p.clips.find((x) => x.id === d.id)!
       await onCommand('clip.trim', { id: c.id, edge: 'start', to: c.start + d.delta })
@@ -378,11 +442,12 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
     }
     const box = { l: Math.min(d.x0, d.x1!), r: Math.max(d.x0, d.x1!), t: Math.min(d.y0, d.y1!), b: Math.max(d.y0, d.y1!) }
     const [type, attr]: [SelType, string] = d.area === 'edit' ? ['clip', 'clipId'] : d.area === 'lanes' ? ['scene', 'sceneId'] : ['marker', 'markerId']
-    const hits: string[] = []
+    let hits: string[] = []
     scroll.current?.querySelectorAll<HTMLElement>(`[data-${attr.replace(/[A-Z]/g, (x) => '-' + x.toLowerCase())}]`).forEach((el) => {
       const r = el.getBoundingClientRect()
       if (r.left < box.r && r.right > box.l && r.top < box.b && r.bottom > box.t) hits.push(el.dataset[attr]!)
     })
+    if (type === 'clip') hits = [...new Set(hits.flatMap((id) => linkedIds(p, id)))] // verknüpfte Clips kommen mit
     const ids = d.additive ? [...new Set([...selIds(selection, type), ...hits])] : hits
     onSelect(ids.length ? { type, id: ids[0], ids: ids.length > 1 ? ids : undefined } : d.additive ? selection : null)
   }
@@ -516,13 +581,14 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
         data-clip-id={c.id}
         className={`st-clip st-${p.media[c.asset_id]?.kind ?? 'video'}${isSel('clip', c.id) ? ' st-sel' : ''}${off ? ' st-muted' : ''}${c.missing ? ' st-missing' : ''}${tool === 'razor' ? ' st-razor' : ''}`}
         style={box}
-        title={c.missing ? t('Datei gelöscht: Clip löschen oder ersetzen', 'File deleted: delete or replace the clip') : label}
+        title={c.missing ? t('Datei gelöscht: Clip löschen oder ersetzen', 'File deleted: delete or replace the clip')
+          : c.link ? `${label} · ${t('verknüpft: wird mit seinen Partnern ausgewählt, mit Alt allein', 'linked: selected together with its partners, with Alt on its own')}` : label}
         onPointerDown={(e) => {
           if (e.button !== 0) return
           if (tool === 'razor') {
             e.stopPropagation()
             const at = snapPoint(timeAt(e.clientX), magnet || e.shiftKey)
-            onCommand('clip.razor', e.shiftKey ? { at } : { at, track: c.track })
+            onCommand('clip.razor', e.shiftKey ? { at } : { at, track: c.track, ...(e.altKey ? { unlinked: true } : {}) })
             return
           }
           if (tool === 'scale') {
@@ -539,7 +605,7 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
         onContextMenu={(e) => menuAt(e, { kind: 'clip', id: c.id, at: snapFrame(p, timeAt(e.clientX)) }, 'clip', c.id)}
       >
         {track.kind === 'video' && thumb(c.asset_id)}
-        <span className="st-label">{label}</span>
+        <span className="st-label">{c.link ? '🔗 ' : ''}{label}</span>
         {track.kind === 'video' && (c.scale_keys ?? []).filter((k) => k.at >= c.in && k.at <= c.out).map((k) => {
           const at = keyTime(c, k.at)
           return (

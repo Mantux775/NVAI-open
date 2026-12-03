@@ -713,7 +713,7 @@ format; there video scenes use the Mac's video model and a chain starts from the
 | `studio_projects` | Projects, newest first |
 | `studio_create(name, width, height, fps)` | New project, returned in compact form (times in seconds) |
 | `studio_get(project_id, conform_plan=False)` | Scenes with status (`empty`, `waiting`, `running`, `done`, `error`) and take, markers, tracks, clips, the project `folder`; `conform_plan=True` adds what `edit.conform` would do |
-| `studio_command(project_id, command, params)` | One command: `scene.add/update/delete/take`, `marker.add/update/delete`, `edit.conform`, `clip.add/move/trim/razor/delete/update/key`, `track.add/delete/update`, `batch`, `project.update` (the tool description lists the parameters) |
+| `studio_command(project_id, command, params)` | One command: `scene.add/update/delete/take`, `marker.add/update/delete`, `edit.conform`, `clip.add/move/trim/razor/delete/update/key/detach_audio/link`, `track.add/delete/update`, `batch`, `project.update` (the tool description lists the parameters) |
 | `studio_generate(project_id, scene_ids=None, wait=True)` | Generates every scene without a take, or the given ones; `wait` blocks for at most an hour. For several DFR scenes use `wait=False` and poll `studio_get` |
 | `studio_export(project_id, preset)` | Renders the edit, returns the file path |
 
@@ -787,6 +787,10 @@ until the track's own ending falls on the end of the video and its full entry on
   "Voice"/"Stimme"), which `edit.conform` adds the first time and adds again after `track.delete`.
 - **Groups:** `clip.move` with `moves=[{id, start_s, track}]`, and `batch` with `commands=[{command, params}]` as one
   undo step.
+- **Sound and links (since 1.4.0):** `clip.detach_audio` (`id` or `ids`) puts the sound of a video clip on the first
+  free audio track as a clip of its own and mutes the video; a muted clip or one without sound is refused.
+  `clip.link` (`ids`, `unlink`) makes clips one unit: `clip.move`, `clip.razor` and `clip.delete` take the partners
+  along unless `unlinked: true`.
 
 **Project folders:** every project has its own folder `assets/Studio/<name>` (`folder` in `studio_get`). Takes,
 exports, last frames and uploads land there; `list_assets(folder="Studio/<name>")` lists them. Images, videos, sound

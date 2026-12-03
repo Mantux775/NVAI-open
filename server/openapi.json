@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "x-api-version": 1
  },
  "paths": {
@@ -3381,6 +3381,49 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/VersionInfo"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/update": {
+   "get": {
+    "summary": "Update Check",
+    "description": "Gibt es eine neuere NVAI-open-Version? available, latest, url (Release-Seite mit dem Setup). Fragt GitHub\nhöchstens alle 12 Stunden, ohne Angaben über den Rechner; aus mit {\"update_check\": false} in <Daten>/ui.json.",
+    "operationId": "update_check_api_update_get",
+    "parameters": [
+     {
+      "name": "force",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Force"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Update Check Api Update Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
         }
        }
       }

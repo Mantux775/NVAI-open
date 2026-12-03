@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import random
 import shutil
 import subprocess
@@ -183,7 +184,7 @@ class Backend:
             # (Ton, Prompt ausbauen; Bilder und Videos gehen dort ueber die Vulkan-Engine, sdcpp.py), und ROCm/CUDA
             # sehen die Karte nicht (sonst stuerzte torch.cuda.is_available auf einer RX 5700 XT ab).
             args.append("--cpu")
-            env = {**__import__("os").environ, **gpu.CPU_ENV}
+            env = {**os.environ, **gpu.CPU_ENV}
         elif gpu.multi_gpu():
             # Erst mit mehreren Karten eine feste Karte vorgeben; mit einer bleibt alles
             # wie vor 0.5. ComfyUI setzt daraus CUDA_VISIBLE_DEVICES (bzw. HIP_*).
@@ -192,6 +193,13 @@ class Backend:
             # Unter Windows macht ComfyUI ohne Vorgabe Gerät 0 sichtbar. Auf AMD kann das die Radeon im Prozessor
             # sein; deshalb die HIP-Nummer der größten Karte (gpu.hip_devices fragt ROCm selbst).
             args += ["--cuda-device", str(hip)]
+        if not mode and gpu.vendor() == "amd" and not os.getenv("NVAI_SIMULATE_AMD"):
+            # Radeon mit ROCm: ComfyUI 0.46 pinnt unter Windows bis zu 40 % des Arbeitsspeichers und schaltet ab HIP 7.14
+            # (ROCm 10) seine dynamische VRAM-Verwaltung (comfy-aimdo) ein. Auf einer RX 9060 XT brach Wan 2.2 A14B damit
+            # beim Wechsel zum zweiten Experten ab („HostBuffer.read_file_slice failed“, GitHub-Issue #5, wie ComfyUI
+            # #14250); ohne gepinnten Speicher lief derselbe Auftrag durch. Mit NVAI_SIMULATE_AMD rechnet ComfyUI auf der
+            # echten NVIDIA-Karte und bleibt deshalb ohne den Schalter.
+            args.append("--disable-pinned-memory")
         if self.key != "main":
             own = config.DATA_DIR / f"comfy-{self.key}"
             for flag, sub in (("--user-directory", "user"), ("--output-directory", "output"),

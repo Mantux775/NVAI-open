@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, connectEvents, type Health, type ServerEvent, type StudioChangedEvent } from './api'
+import { api, connectEvents, type Health, type ServerEvent, type StudioChangedEvent, type UpdateInfo } from './api'
 import { GpuChip } from './components/GpuChip'
 import { VramChip } from './components/VramChip'
 import { ReportDialog } from './components/ReportDialog'
@@ -77,6 +77,17 @@ export function App() {
   // Versionen neben dem Logo: einmal beim Laden, sie ändern sich nur mit einem Update.
   useEffect(() => {
     api.version().then(setVersions).catch(() => setVersions(null))
+  }, [])
+
+  // Neue Version auf GitHub (Nutzer 3.12.2026: „ausrufezeichen eingekreist in blau neben dem nvai logo … mouseover
+  // text "update verfügbar" … leitet es mich auf die release seite“): beim Laden und alle sechs Stunden nachsehen;
+  // der Server fragt GitHub selbst höchstens alle zwölf Stunden.
+  const [update, setUpdate] = useState<UpdateInfo | null>(null)
+  useEffect(() => {
+    const look = () => api.update().then(setUpdate).catch(() => {})
+    look()
+    const timer = window.setInterval(look, 6 * 3600 * 1000)
+    return () => window.clearInterval(timer)
   }, [])
 
   useEffect(() => {
@@ -223,6 +234,13 @@ export function App() {
       <header className="topbar">
         <div className="brand" title="NVAI-open">
           NV<span>AI</span>
+          {update?.available && update.url && (
+            <a className="update-badge" href={update.url} target="_blank" rel="noreferrer"
+              title={t(`Update verfügbar: NVAI-open ${update.latest}`, `Update available: NVAI-open ${update.latest}`)}
+              aria-label={t('Update verfügbar', 'Update available')}>
+              !
+            </a>
+          )}
           {versions && (
             <span className="brand-version" title={t('Versionen von NVAI-open und ComfyUI', 'Versions of NVAI-open and ComfyUI')}>
               {versions.version}
@@ -446,8 +464,8 @@ function CpuModeChip({ mode, vulkan, audio }: {
     // RX 5000, RX 6500/6400 (seit 0.5.38; Nutzer 24.11.2026: „bau ROCm für RX 5000 und 6000 so ein“): ROCm eingerichtet
     // und geprüft, Vulkan bleibt die Vorgabe, bis ROCm auf diesen Karten gemessen ist
     const now = vulkan
-      ? t(`Auf ${cards} rechnet NVAI-open Bilder (SDXL) und Videos (Wan 2.1 1.3B) zunächst über Vulkan (stable-diffusion.cpp)${audio ? ', Ton und Sprecherstimme über audio.cpp' : ''}, alles andere auf dem Prozessor.`,
-        `On ${cards}, NVAI-open computes images (SDXL) and videos (Wan 2.1 1.3B) through Vulkan (stable-diffusion.cpp) for now${audio ? t(', Ton und Sprecherstimme über audio.cpp', ', sound and the narrator voice through audio.cpp') : ''}, everything else on the processor.`)
+      ? t(`Auf ${cards} rechnet NVAI-open Bilder (FLUX.2 Klein 4B, Z-Image Turbo, FLUX 3, SDXL) und Videos (Wan 2.1 1.3B, Wan 2.2 TI2V 5B) zunächst über Vulkan (stable-diffusion.cpp)${audio ? ', Ton und Sprecherstimme über audio.cpp' : ''}, alles andere auf dem Prozessor.`,
+        `On ${cards}, NVAI-open computes images (FLUX.2 Klein 4B, Z-Image Turbo, FLUX 3, SDXL) and videos (Wan 2.1 1.3B, Wan 2.2 TI2V 5B) through Vulkan (stable-diffusion.cpp) for now${audio ? t(', Ton und Sprecherstimme über audio.cpp', ', sound and the narrator voice through audio.cpp') : ''}, everything else on the processor.`)
       : t(`Auf ${cards} rechnet NVAI-open auf dem Prozessor, bis die Vulkan-Engine geladen ist.`,
         `On ${cards}, NVAI-open computes on the processor until the Vulkan engine is downloaded.`)
     const choice = t('AMDs PyTorch mit ROCm ist für diese Karte eingerichtet und hat beim Einrichten gerechnet. Für alle Modelle, die in den Grafikspeicher passen: unter „Modelle → Deine Hardware“ oder per Klick auf die Speicher-Anzeige „ComfyUI (ROCm, experimentell)“ wählen. Die Pakete für diese Karte sind neu und hier ungemessen; auf der RX 5000 berichten Nutzer anderer Programme von schwacher Leistung.',
@@ -462,12 +480,12 @@ function CpuModeChip({ mode, vulkan, audio }: {
     const how = t('Deshalb rechnet NVAI-open Bilder und Videos über Vulkan auf der Karte (stable-diffusion.cpp, experimentell).',
       'NVAI-open therefore computes images and videos through Vulkan on the card (stable-diffusion.cpp, experimental).')
     const sound = audio
-      ? t('Ton (Stable Audio 3) und Sprecherstimme (Qwen3-TTS) rechnen über audio.cpp ebenfalls auf der Karte. Große Modelle wie Qwen-Image, FLUX 3 oder LTX-2.5 und 3D gehen auf dieser Karte nicht.',
-        'Sound (Stable Audio 3) and the narrator voice (Qwen3-TTS) also compute on the card through audio.cpp. Large models such as Qwen-Image, FLUX 3 or LTX-2.5 and 3D do not work on this card.')
-      : t('Ton rechnet auf dem Prozessor und braucht länger. Große Modelle wie Qwen-Image, FLUX 3 oder LTX-2.5, die Sprecherstimme und 3D gehen auf dieser Karte nicht.',
-        'Sound computes on the processor and takes longer. Large models such as Qwen-Image, FLUX 3 or LTX-2.5, the narrator voice and 3D do not work on this card.')
-    const means = t('Was das heißt: Gedacht sind die Modelle, die unter „Modelle“ als empfohlen markiert sind: SDXL-Modelle wie Juggernaut XL, Pony oder Illustrious für Bilder und Wan 2.1 T2V 1.3B für Videos (langsam).',
-      'What this means: the models marked as recommended under "Models" are meant for it: SDXL models such as Juggernaut XL, Pony or Illustrious for images and Wan 2.1 T2V 1.3B for videos (slow).') + ' ' + sound + ' ' + t('Studio-Schnitt und Export laufen normal.', 'Studio editing and export work normally.')
+      ? t('Ton (Stable Audio 3) und Sprecherstimme (Qwen3-TTS) rechnen über audio.cpp ebenfalls auf der Karte. Große Modelle wie Qwen-Image, Krea 2 oder LTX-2.5, Fotos restaurieren und 3D gehen auf dieser Karte nicht.',
+        'Sound (Stable Audio 3) and the narrator voice (Qwen3-TTS) also compute on the card through audio.cpp. Large models such as Qwen-Image, Krea 2 or LTX-2.5, restoring photos and 3D do not work on this card.')
+      : t('Ton rechnet auf dem Prozessor und braucht länger. Große Modelle wie Qwen-Image, Krea 2 oder LTX-2.5, Fotos restaurieren, die Sprecherstimme und 3D gehen auf dieser Karte nicht.',
+        'Sound computes on the processor and takes longer. Large models such as Qwen-Image, Krea 2 or LTX-2.5, restoring photos, the narrator voice and 3D do not work on this card.')
+    const means = t('Was das heißt: Gedacht sind die Modelle, die unter „Modelle“ als empfohlen markiert sind: FLUX.2 Klein 4B (schnell, auch mit Referenzbildern) und Z-Image Turbo für Bilder mit Schrift, dazu SDXL-Modelle wie Juggernaut XL, Pony oder Illustrious; für Videos Wan 2.1 T2V 1.3B und Wan 2.2 TI2V 5B mit Startbild (langsam).',
+      'What this means: the models marked as recommended under "Models" are meant for it: FLUX.2 Klein 4B (fast, also with reference images) and Z-Image Turbo for images with text, plus SDXL models such as Juggernaut XL, Pony or Illustrious; for videos Wan 2.1 T2V 1.3B and Wan 2.2 TI2V 5B with a start image (slow).') + ' ' + sound + ' ' + t('Studio-Schnitt und Export laufen normal.', 'Studio editing and export work normally.')
     return (
       <span className="cpu-mode" title={`${why} ${how}\n\n${means}\n\n${report}`}>
         ⚠ {t('Vulkan (experimentell)', 'Vulkan (experimental)')}

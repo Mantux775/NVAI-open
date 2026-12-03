@@ -554,6 +554,7 @@ def apply(pid: str, name: str, params: dict[str, Any] | None = None) -> tuple[di
         p = load(pid)
         before = copy.deepcopy(p)
         result = COMMANDS[name](p, dict(params or {}))
+        _tidy_links(p)
         p["updated_at"] = time.time()
         _save(p)
         if p["name"] != before["name"]:
@@ -1323,10 +1324,44 @@ def _clip_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
     return {"id": clip["id"]}
 
 
+# Verknüpfte Clips (clip.link, seit 3.12.2026; wie FilmCraft clip.link): gleiches "link" an jedem Clip der Gruppe.
+# Verschieben, Löschen und Schneiden nehmen die Partner mit, Trimmen nicht; unlinked=true wirkt nur auf die genannten
+# Clips (Alt in der Oberfläche).
+
+def _linked(p: dict[str, Any], ids: list[str]) -> list[str]:
+    """ids samt ihren verknüpften Partnern, ohne Doppel."""
+    groups = {c["link"] for c in p["clips"] if c["id"] in ids and c.get("link")}
+    out = list(dict.fromkeys(ids))
+    return out + [c["id"] for c in p["clips"] if c.get("link") in groups and c["id"] not in out]
+
+
+def _tidy_links(p: dict[str, Any]) -> None:
+    """Eine Verknüpfung mit nur noch einem Clip (nach Löschen, Ersetzen, Übernehmen) ist keine mehr."""
+    count: dict[str, int] = {}
+    for c in p["clips"]:
+        if c.get("link"):
+            count[c["link"]] = count.get(c["link"], 0) + 1
+    for c in p["clips"]:
+        if c.get("link") and count[c["link"]] < 2:
+            del c["link"]
+
+
 @command("clip.move", "Clip verschieben: id mit start/start_s und/oder track, oder mehrere zugleich mit moves "
-         "[{id, start/start_s, track}]. Überschreibt am Ziel, die mitverschobenen Clips kürzen sich nicht gegenseitig")
+         "[{id, start/start_s, track}]. Überschreibt am Ziel, die mitverschobenen Clips kürzen sich nicht gegenseitig. "
+         "Verknüpfte Clips (clip.link) gehen um denselben Versatz mit, auf ihrer Spur; unlinked=true nur die genannten")
 def _clip_move(p: dict[str, Any], a: dict[str, Any]) -> None:
-    moves = a.get("moves") or [{k: a[k] for k in ("id", "start", "start_s", "track") if k in a}]
+    moves = list(a.get("moves") or [{k: a[k] for k in ("id", "start", "start_s", "track") if k in a}])
+    if not a.get("unlinked"):
+        given = {mv.get("id") for mv in moves}
+        for mv in list(moves):
+            c = _find(p["clips"], mv.get("id", ""), t("Clip", "clip"))
+            start = _time(mv, "start")
+            if not c.get("link") or start is None:
+                continue
+            for o in p["clips"]:
+                if o.get("link") == c["link"] and o["id"] not in given:
+                    moves.append({"id": o["id"], "start": max(0, o["start"] + start - c["start"])})
+                    given.add(o["id"])
     plan = []
     for mv in moves:  # erst alles prüfen, dann verschieben
         c = _find(p["clips"], mv.get("id", ""), t("Clip", "clip"))
@@ -1378,31 +1413,41 @@ def _clip_trim(p: dict[str, Any], a: dict[str, Any]) -> None:
     _overwrite(p, c)
 
 
-@command("clip.razor", "Schneiden: at/at_s; track (sonst alle Spuren)")
+@command("clip.razor", "Schneiden: at/at_s; track (sonst alle Spuren). Mit track schneidet es verknüpfte Clips an "
+         "derselben Stelle mit (unlinked=true nicht); die hinteren Teile bleiben untereinander verknüpft")
 def _clip_razor(p: dict[str, Any], a: dict[str, Any]) -> dict[str, list[str]]:
     at = _time(a, "at")
     if at is None:
         raise StudioError(t("at oder at_s fehlt.", "at or at_s is missing."))
+    inside = [c for c in p["clips"] if c["start"] < at < clip_end(c)]
+    hit = [c for c in inside if not a.get("track") or c["track"] == a["track"]]
+    groups = {c["link"] for c in hit if c.get("link")}
+    if not a.get("unlinked"):
+        cut = {c["id"] for c in hit}
+        hit += [c for c in inside if c.get("link") in groups and c["id"] not in cut]
+    tail_link = {g: db.new_id("lk") for g in groups}
     new_ids = []
-    for c in list(p["clips"]):
-        if a.get("track") and c["track"] != a["track"]:
-            continue
-        if c["start"] < at < clip_end(c):
-            tail = copy.deepcopy(c)
-            tail["id"] = db.new_id("cl")
-            tail["in"] = _media_at(c, at - c["start"])
-            tail["start"] = at
-            tail["transition"] = None
-            c["out"] = tail["in"]
-            p["clips"].append(tail)
-            new_ids.append(tail["id"])
+    for c in hit:
+        tail = copy.deepcopy(c)
+        tail["id"] = db.new_id("cl")
+        tail["in"] = _media_at(c, at - c["start"])
+        tail["start"] = at
+        tail["transition"] = None
+        if c.get("link") in tail_link:
+            tail["link"] = tail_link[c["link"]]
+        c["out"] = tail["in"]
+        p["clips"].append(tail)
+        new_ids.append(tail["id"])
     p["clips"].sort(key=lambda c: (c["track"], c["start"]))
     return {"ids": new_ids}
 
 
-@command("clip.delete", "Clips löschen: ids (Liste) oder id; ripple=true schließt die Lücke auf der Spur")
+@command("clip.delete", "Clips löschen: ids (Liste) oder id; ripple=true schließt die Lücke auf der Spur. "
+         "Verknüpfte Clips (clip.link) gehen mit, unlinked=true nur die genannten")
 def _clip_delete(p: dict[str, Any], a: dict[str, Any]) -> None:
     ids = list(a.get("ids") or ([a["id"]] if a.get("id") else []))
+    if not a.get("unlinked"):
+        ids = _linked(p, ids)
     for clip_id in ids:
         c = _find(p["clips"], clip_id, t("Clip", "clip"))
         p["clips"].remove(c)
@@ -1494,6 +1539,72 @@ def _clip_update(p: dict[str, Any], a: dict[str, Any]) -> None:
         c["transition"] = _transition(p, c, a["transition"])
     elif c.get("transition"):  # die Länge kann sich geändert haben
         c["transition"]["duration"] = min(c["transition"]["duration"], clip_length(c))
+
+
+@command("clip.detach_audio", "Ton trennen: id oder ids von Videoclips mit Ton. Der Ton kommt als eigener Clip mit "
+         "derselben Lage, In/Out, Geschwindigkeit und Lautstärke auf die erste Tonspur, die dort frei ist (sonst eine "
+         "neue), und der Videoclip wird stumm. Danach lässt sich der Ton für sich schneiden, verschieben und mischen; "
+         "clip.link verknüpft beide wieder")
+def _clip_detach_audio(p: dict[str, Any], a: dict[str, Any]) -> dict[str, list[str]]:
+    # Nutzer 3.12.2026: „audio Spur aus dem generiertem video im edit trennen und bearbeiten können, rechtsklick auf den
+    # video klip und trennen“. Wie FilmCraft „Unlink“; dort liegen Bild und Ton von Anfang an auf eigenen Spuren.
+    ids = list(dict.fromkeys(a.get("ids") or ([a["id"]] if a.get("id") else [])))
+    if not ids:
+        raise StudioError(t("id oder ids fehlt.", "id or ids is missing."))
+    new_ids = []
+    for clip_id in ids:
+        c = _find(p["clips"], clip_id, t("Clip", "clip"))
+        name = _clip_label(p, c)
+        if _track(p, c["track"])["kind"] != "video":
+            raise StudioError(t(f"„{name}“ liegt schon auf einer Tonspur.", f"“{name}” is already on an audio track."))
+        media = _media(p, c["asset_id"])
+        if media["kind"] != "video" or not media.get("audio"):
+            raise StudioError(t(f"„{name}“ hat keinen Ton.", f"“{name}” has no sound."))
+        if c.get("muted"):
+            raise StudioError(t(f"„{name}“ ist stumm geschaltet: erst „Ton an“, dann trennen.",
+                                f"“{name}” is muted: unmute it first, then detach."))
+        start, end = c["start"], clip_end(c)
+        track = next((tr["id"] for tr in _tracks_of(p, "audio")
+                      if not any(o["track"] == tr["id"] and o["start"] < end and clip_end(o) > start for o in p["clips"])),
+                     None)
+        if track is None:
+            track = _track_add(p, {"kind": "audio"})["id"]
+        audio = {"id": db.new_id("cl"), "track": track, "asset_id": c["asset_id"], "scene_id": None, "start": start,
+                 "in": c["in"], "out": c["out"], "speed": c.get("speed", 1.0), "gain_db": c.get("gain_db", 0.0),
+                 "muted": False, "transition": None}
+        p["clips"].append(audio)
+        c["muted"] = True
+        new_ids.append(audio["id"])
+    p["clips"].sort(key=lambda x: (x["track"], x["start"]))
+    return {"ids": new_ids}
+
+
+@command("clip.link", "Clips verknüpfen oder die Verknüpfung aufheben: ids. Verknüpfte Clips verschieben, löschen und "
+         "schneiden sich gemeinsam. unlink=true hebt die Verknüpfung auf; ohne Angabe schaltet es um wie FilmCraft "
+         "(alle schon in einer Gruppe: aufheben, sonst verknüpfen)")
+def _clip_link(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
+    # Nutzer 3.12.2026: „wenn ich mehrere elemente ausgewählt habe wie ein video klip und ein paar audio clips, dann
+    # bietet es mir an die zu kombinieren“
+    ids = list(dict.fromkeys(a.get("ids") or ([a["id"]] if a.get("id") else [])))
+    clips = [_find(p["clips"], i, t("Clip", "clip")) for i in ids]
+    links = {c.get("link") for c in clips}
+    unlink = a.get("unlink")
+    if unlink is None:
+        unlink = len(links) == 1 and None not in links
+    if unlink:
+        groups = {c["link"] for c in clips if c.get("link")}
+        for c in p["clips"]:
+            if c.get("link") in groups:
+                del c["link"]
+        return {"link": None}
+    if len(clips) < 2:
+        raise StudioError(t("Zum Verknüpfen mindestens zwei Clips auswählen.", "Select at least two clips to link."))
+    link = db.new_id("lk")
+    members = set(_linked(p, ids))  # ganze Gruppen zusammenführen, keine zerfällt halb
+    for c in p["clips"]:
+        if c["id"] in members:
+            c["link"] = link
+    return {"link": link}
 
 
 @command("clip.key", "Keyframe der Skalierung: id und at/at_s (Position auf der Zeitleiste) mit value (0.1 bis 8, "

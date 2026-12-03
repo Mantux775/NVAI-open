@@ -79,6 +79,11 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "wan_vace":   {"steps": 30, "cfg": 6.0, "sampler": "uni_pc",   "scheduler": "simple", "shift": 8.0},
     "wan22_ti2v": {"steps": 30, "cfg": 5.0, "sampler": "uni_pc",   "scheduler": "simple", "shift": 8.0},
     "wan_i2v":    {"steps": 30, "cfg": 6.0, "sampler": "uni_pc",   "scheduler": "simple", "shift": 8.0},
+    # Nur stable-diffusion.cpp (sdcpp.py, Karten ohne CUDA/ROCm, seit 3.12.2026): Werte aus dessen Doku, so gemessen
+    "flux2_klein_sdcpp":  {"steps": 4,  "cfg": 1.0, "sampler": "euler", "scheduler": "simple"},
+    "zimage_turbo_sdcpp": {"steps": 8,  "cfg": 1.0, "sampler": "euler", "scheduler": "simple"},
+    "flux3_klein_sdcpp":  {"steps": 16, "cfg": 1.0, "sampler": "euler", "scheduler": "simple"},
+    "wan22_ti2v_sdcpp":   {"steps": 30, "cfg": 6.0, "sampler": "euler", "scheduler": "simple", "shift": 3.0},
     # Wan 2.2 A14B: zwei Experten teilen sich die Schritte an "boundary". Ohne die Lightning-LoRAs (WAN22_LIGHTNING)
     # 20 Schritte mit cfg 3,5, auf 16 GB eine Stunde je Clip.
     "wan22_i2v":  {"steps": 20, "cfg": 3.5, "sampler": "euler",    "scheduler": "simple",

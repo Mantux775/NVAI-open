@@ -38,8 +38,8 @@ import { Bin, mediaKind } from '../studio/Bin'
 import { ConformDialog, type ConformPlan } from '../studio/ConformDialog'
 import { ContextMenu, type MenuItem, type MenuState } from '../studio/ContextMenu'
 import { Inspector, MARKER_LABEL } from '../studio/Inspector'
-import { Monitor } from '../studio/Monitor'
-import { selIds, Timelines, TRANSITION_LABEL, type MenuTarget, type Selection, type Tool } from '../studio/Timelines'
+import { Monitor, type MonitorHandle, type MonitorMenu } from '../studio/Monitor'
+import { linkedIds, selIds, Timelines, TRANSITION_LABEL, type MenuTarget, type Selection, type Tool } from '../studio/Timelines'
 import { Wizard, WizardAsk, WizardCoach, wizardAskWanted } from '../studio/Wizard'
 import { clipEnd, clipSpeed, decimal, frameTicks, sec, snapFrame, trackKind, trackLabel, trackOrHighest, tracksOf } from '../studio/time'
 
@@ -172,6 +172,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   const [tool, setTool] = useState<Tool>('select')
   const [magnet, setMagnetState] = useState(() => stored(KEY_MAGNET) === '1')
   const [menu, setMenu] = useState<MenuState | null>(null)
+  // Vorschau im Vollbild per Taste F (3.12.2026)
+  const monitor = useRef<MonitorHandle>(null)
   const [clipboard, setClipboard] = useState<Clipboard | null>(null)
   const [conformPlan, setConformPlan] = useState<ConformPlan | null>(null)
   const [speedAsk, setSpeedAsk] = useState<SpeedAsk | null>(null)
@@ -839,6 +841,13 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       setNotice(String(e.message ?? e))
     }
   }
+  /** Rollenwechsel von Hand (27.11.2026): das Bild an dieser Stelle ins Material, dann „✎ Überarbeiten“ */
+  const stillAt = (c: StudioClip, at: number) => {
+    if (!project) return
+    api.studioStill(project.id, c.id, at)
+      .then((a) => { setBinKey((k) => k + 1); setNotice(t(`Im Material: ${a.prompt}`, `In the media: ${a.prompt}`)) })
+      .catch((e) => setNotice(String((e as Error).message ?? e)))
+  }
 
   const remove = async () => {
     if (!pid) return
@@ -896,10 +905,33 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     return false
   }
 
+  // Ton trennen und Verknüpfen (Nutzer 3.12.2026: „audio Spur aus dem generiertem video im edit trennen und bearbeiten
+  // können, rechtsklick auf den video klip und trennen, oder wenn ich mehrere elemente ausgewählt habe wie ein video klip
+  // und ein paar audio clips, dann bietet es mir an die zu kombinieren“; wie FilmCraft clip.link mit Strg+L)
+  const detachable = (c: StudioClip) => project?.tracks.find((tr) => tr.id === c.track)?.kind === 'video'
+    && project?.media[c.asset_id]?.kind === 'video' && !!project?.media[c.asset_id]?.audio && !c.muted
+  const detachAudio = async (sel: Selection = selection) => {
+    const ids = selIds(sel, 'clip').filter((id) => project?.clips.some((c) => c.id === id && detachable(c)))
+    if (ids.length) await run('clip.detach_audio', { ids })
+  }
+  /** Stand der Verknüpfung einer Auswahl: unlink = aufheben (alle in einer Gruppe oder ein verknüpfter Clip allein) */
+  const linkState = (sel: Selection) => {
+    const ids = sel?.type === 'clip' ? selIds(sel, 'clip') : []
+    const clips = project?.clips.filter((c) => ids.includes(c.id)) ?? []
+    const links = new Set(clips.map((c) => c.link ?? null))
+    const unlink = clips.some((c) => c.link) && (ids.length === 1 || (links.size === 1 && !links.has(null)))
+    return { ids, unlink, possible: unlink || ids.length > 1 }
+  }
+  const toggleLink = async (sel: Selection = selection) => {
+    const s = linkState(sel)
+    if (s.possible) await run('clip.link', { ids: s.ids, unlink: s.unlink })
+  }
+
   const removeSelection = async (sel: Selection = selection, ripple = false) => {
     if (!sel) return
     const ids = selIds(sel, sel.type)
-    if (sel.type === 'clip') await run('clip.delete', { ids, ripple })
+    // die Auswahl enthält verknüpfte Clips schon; mit Alt gewählt bewusst nur den einen
+    if (sel.type === 'clip') await run('clip.delete', { ids, ripple, unlinked: true })
     if (sel.type === 'scene') await many('scene.delete', ids.map((id) => ({ id })))
     if (sel.type === 'marker') await many('marker.delete', ids.map((id) => ({ id })))
     if (sel.type === 'transition') await run('clip.update', { id: sel.id, transition: null })
@@ -1004,6 +1036,21 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     else setNotice(t('Am Abspielkopf ist kein Schnitt (± eine halbe Sekunde).', 'There is no cut at the playhead (± half a second).'))
   }
 
+  /** Zum vorigen oder nächsten Schnitt (Clipanfang oder -ende auf irgendeiner Spur, dazu Anfang und Ende) */
+  const jumpCut = (dir: -1 | 1) => {
+    if (!project) return
+    const pts = new Set<number>([0, project.edit_duration])
+    for (const c of project.clips) {
+      pts.add(c.start)
+      pts.add(clipEnd(c))
+    }
+    const sorted = [...pts].sort((a, b) => a - b)
+    const next = dir < 0 ? sorted.reverse().find((x) => x < playhead) : sorted.find((x) => x > playhead)
+    if (next === undefined) return
+    setPlaying(false) // sonst führt die Uhr des Monitors den Abspielkopf weiter
+    setPlayhead(next)
+  }
+
   const razorAtPlayhead = () => {
     if (!project) return
     const tracks = new Set(project.clips.filter((c) => selIds(selection, 'clip').includes(c.id)).map((c) => c.track))
@@ -1032,9 +1079,11 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       case 'clip': {
         const c = p.clips.find((x) => x.id === target.id)
         if (!c) return []
-        const sel: Selection = selIds(selection, 'clip').includes(c.id) ? selection : { type: 'clip', id: c.id }
+        const unit = linkedIds(p, c.id)
+        const sel: Selection = selIds(selection, 'clip').includes(c.id) ? selection : { type: 'clip', id: c.id, ids: unit.length > 1 ? unit : undefined }
         const multi = selIds(sel, 'clip').length > 1
         const image = p.media[c.asset_id]?.kind === 'image'
+        const link = linkState(sel)
         return [
           { label: t('Ausschneiden', 'Cut'), hint: t('Strg+X', 'Ctrl+X'), onClick: () => cut(sel) },
           { label: t('Kopieren', 'Copy'), hint: t('Strg+C', 'Ctrl+C'), onClick: () => copy(sel) },
@@ -1057,16 +1106,22 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
             disabled: image,
             onClick: () => multi ? run('batch', { commands: selIds(sel, 'clip').map((id) => ({ command: 'clip.update', params: { id, muted: !c.muted } })) }) : run('clip.update', { id: c.id, muted: !c.muted }),
           },
+          {
+            label: t('Ton trennen', 'Detach audio'),
+            disabled: !selIds(sel, 'clip').some((id) => p.clips.some((x) => x.id === id && detachable(x))),
+            onClick: () => { void detachAudio(sel) },
+          },
+          {
+            label: link.unlink ? t('Verknüpfung aufheben', 'Unlink') : t('Verknüpfen', 'Link'),
+            hint: t('Strg+L', 'Ctrl+L'),
+            disabled: !link.possible,
+            onClick: () => { void toggleLink(sel) },
+          },
           { label: t('Marker hier', 'Marker here'), hint: 'M', onClick: () => addMarkerAt(target.at, 'note') },
           {
-            // Rollenwechsel von Hand (27.11.2026): das Bild am Schnittpunkt ins Material, dann „✎ Überarbeiten“
             label: t('Standbild hier ins Material', 'Still image here into the media'),
             disabled: image || p.media[c.asset_id]?.kind !== 'video',
-            onClick: () => {
-              api.studioStill(p.id, c.id, target.at)
-                .then((a) => { setBinKey((k) => k + 1); setNotice(t(`Im Material: ${a.prompt}`, `In the media: ${a.prompt}`)) })
-                .catch((e) => setNotice(String((e as Error).message ?? e)))
-            },
+            onClick: () => stillAt(c, target.at),
           },
           {
             label: t('Köpfe in der Überblendung angleichen', 'Align heads in the crossfade'),
@@ -1199,12 +1254,13 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     if (items.length) setMenu({ x: e.clientX, y: e.clientY, items })
   }
 
-  /** Material: an eine Spur senden (am Abspielkopf), Speicherort, Datei (das Löschen hängt die Medienleiste an). */
-  const binMenu = (a: Asset): MenuItem[] => {
+  /** Material: an eine Spur senden (am Abspielkopf), Speicherort, Datei (das Löschen hängt die Medienleiste an).
+   * shown: das Material ist schon im Monitor (Rechtsklick in die Quelle). */
+  const binMenu = (a: Asset, shown = false): MenuItem[] => {
     if (!project) return []
     const kind = mediaKind(a) === 'audio' ? 'audio' : 'video'
     return [
-      { label: t('Im Monitor zeigen', 'Show in the monitor'), onClick: () => openSource(a) },
+      ...(shown ? [] : [{ label: t('Im Monitor zeigen', 'Show in the monitor'), onClick: () => openSource(a) }]),
       {
         label: t('An Spur senden (am Abspielkopf)', 'Send to track (at the playhead)'),
         items: tracksOf(project, kind).map((tr) => ({
@@ -1218,6 +1274,62 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       { label: t('Speicherort öffnen', 'Show in folder'), separator: true, onClick: () => reveal(a.id) },
       { label: t('Datei öffnen', 'Open file'), onClick: () => window.open(a.url, '_blank', 'noopener') },
     ]
+  }
+
+  /** Rechtsklick in die Vorschau (3.12.2026): Abspielen, Vollbild, Springen, und was den Clip im Bild betrifft. */
+  const monitorMenu = (ctx: MonitorMenu): MenuItem[] => {
+    if (!project) return []
+    const p = project
+    const fullItem: MenuItem = {
+      label: ctx.fullscreen ? t('Vollbild beenden', 'Exit full screen') : t('Vollbild', 'Full screen'),
+      hint: ctx.fullscreen ? 'Esc' : 'F',
+      onClick: ctx.toggleFullscreen,
+    }
+    if (selection?.type === 'asset' && source) {
+      return [
+        fullItem,
+        ...binMenu(source, true).map((it, i) => (i === 0 ? { ...it, separator: true } : it)),
+        { label: t('Zurück zum Schnitt', 'Back to the edit'), hint: 'Esc', separator: true, onClick: () => setSelection(null) },
+      ]
+    }
+    const c = ctx.clip
+    const empty = !p.clips.length
+    const stop = (at: number) => {
+      setPlaying(false)
+      setPlayhead(at)
+    }
+    const items: MenuItem[] = [
+      { label: playing ? t('Anhalten', 'Pause') : t('Abspielen', 'Play'), hint: t('Leertaste', 'Space'), disabled: empty, onClick: () => setPlaying((x) => !x) },
+      fullItem,
+      {
+        label: t('Springen', 'Go to'),
+        disabled: empty,
+        items: [
+          { label: t('Zum Anfang', 'To the start'), hint: t('Pos1', 'Home'), onClick: () => stop(0) },
+          { label: t('Voriger Schnitt', 'Previous cut'), hint: '↑', onClick: () => jumpCut(-1) },
+          { label: t('Nächster Schnitt', 'Next cut'), hint: '↓', onClick: () => jumpCut(1) },
+          { label: t('Zum Ende', 'To the end'), hint: t('Ende', 'End'), onClick: () => stop(p.edit_duration) },
+        ],
+      },
+    ]
+    if (c) {
+      const unit = linkedIds(p, c.id)
+      const kind = p.media[c.asset_id]?.kind
+      items.push(
+        {
+          label: t('Clip im Bild auswählen', 'Select the clip in the picture'),
+          separator: true,
+          onClick: () => setSelection({ type: 'clip', id: c.id, ids: unit.length > 1 ? unit : undefined }),
+        },
+        { label: t('Am Abspielkopf schneiden', 'Cut at the playhead'), hint: t('Strg+K', 'Ctrl+K'), onClick: razorAtPlayhead },
+        { label: t('Standbild hier ins Material', 'Still image here into the media'), disabled: kind !== 'video', onClick: () => stillAt(c, playhead) },
+        { label: t('Ton trennen', 'Detach audio'), disabled: !detachable(c), onClick: () => { void detachAudio({ type: 'clip', id: c.id }) } },
+        { label: t('Skalieren', 'Scale'), hint: 'Z', checked: tool === 'scale', onClick: () => setTool(tool === 'scale' ? 'select' : 'scale') },
+      )
+    }
+    items.push({ label: t('Marker hier', 'Marker here'), hint: 'M', separator: !c, disabled: empty, onClick: () => addMarker('note') })
+    if (c) items.push({ label: t('Speicherort öffnen', 'Show in folder'), separator: true, onClick: () => reveal(c.asset_id) })
+    return items
   }
 
   // Tastatur wie in Schnittprogrammen; nicht während der Eingabe in Feldern
@@ -1256,6 +1368,9 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       } else if (ctrl && key === 'k') {
         e.preventDefault()
         razorAtPlayhead()
+      } else if (ctrl && key === 'l') {
+        e.preventDefault()
+        void toggleLink()
       } else if (ctrl && key === 'd') {
         e.preventDefault()
         addDefaultTransition()
@@ -1279,10 +1394,15 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         setMagnet(!magnet)
       } else if (key === 'm') {
         addMarker('note')
+      } else if (key === 'f') {
+        monitor.current?.toggleFullscreen()
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault()
         const step = e.shiftKey ? TPS : frameTicks(project)
         setPlayhead((x) => snapFrame(project, Math.max(0, x + (e.key === 'ArrowLeft' ? -step : step))))
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault()
+        jumpCut(e.key === 'ArrowUp' ? -1 : 1)
       } else if (e.key === 'Home') {
         setPlayhead(0)
       } else if (e.key === 'End') {
@@ -1628,6 +1748,12 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
               tool={tool}
               selectedClip={selection?.type === 'clip' ? selection.id : null}
               onCommand={run}
+              ref={monitor}
+              onMenu={(e, ctx) => {
+                const items = monitorMenu(ctx)
+                if (items.length) setMenu({ x: e.clientX, y: e.clientY, items })
+              }}
+              onTogglePlay={() => setPlaying((x) => !x)}
             />
             <div className="st-vsplit" onPointerDown={dragSide} onDoubleClick={resetSide}
               title={t('Ziehen: Breite der Eigenschaften; Doppelklick: zurücksetzen', 'Drag: width of the properties; double-click: reset')} />

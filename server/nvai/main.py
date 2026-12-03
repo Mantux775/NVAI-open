@@ -31,7 +31,7 @@ from . import __version__, civitai, comfy, config, db, folders, hfsearch, i18n, 
 from . import estimate
 from .i18n import t
 from . import gpu as gpu_info
-from . import audiocpp, engine, sdcpp
+from . import audiocpp, engine, sdcpp, update
 from .schemas import (
     Asset,
     DeleteResult,
@@ -184,6 +184,7 @@ API_FEATURES = [
     "studio_still",    # POST /api/studio/projects/{pid}/still: Standbild eines Clips ins Material (seit 27.11.2026)
     "text_restore",    # POST /api/generate/text-restore und /api/studio/projects/{pid}/text-restore: echten Produkt-
                        # druck aus einer Vorlage zurück aufs Video (Auftrag text_restore, nur CPU, seit 2.12.2026)
+    "update_check",    # GET /api/update: neuere NVAI-open-Version auf GitHub, mit Link zur Release-Seite (3.12.2026)
 ]
 
 
@@ -419,6 +420,13 @@ async def version(request: Request) -> VersionInfo:
         instance=config.INSTANCE_ID,
         ui=_ui_flags(),
     )
+
+
+@app.get("/api/update")
+async def update_check(force: bool = False) -> dict[str, Any]:
+    """Gibt es eine neuere NVAI-open-Version? available, latest, url (Release-Seite mit dem Setup). Fragt GitHub
+    höchstens alle 12 Stunden, ohne Angaben über den Rechner; aus mit {"update_check": false} in <Daten>/ui.json."""
+    return await asyncio.to_thread(update.check, force)
 
 
 @app.post("/api/shutdown")

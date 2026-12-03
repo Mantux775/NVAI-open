@@ -224,14 +224,29 @@ Claude Code macht dasselbe per MCP (`character.add`, `params.characters`, `param
   die Umschalttaste hält.
 
 Der **Rechtsklick** geht überall: auf Clips (ausschneiden, kopieren, Übergang, Geschwindigkeit, stumm, löschen …),
-Übergänge, freie Stellen, Spurnamen (Spur hinzufügen, ausblenden, stumm schalten, entfernen), Szenen, Marker und
-Material. An einem Videoclip legt „Standbild hier ins Material“ das Bild unter der Maus als Bild ab, etwa als Start der
+Übergänge, freie Stellen, Spurnamen (Spur hinzufügen, ausblenden, stumm schalten, entfernen), Szenen, Marker,
+Material und den Monitor. An einem Videoclip legt „Standbild hier ins Material“ das Bild unter der Maus als Bild ab, etwa als Start der
 nächsten Szene.
 
 ![Rechtsklick auf einen Clip, das Untermenü Geschwindigkeit ist offen](../images/studio-menu-de.jpg)
 
 Strg+C und Strg+V kopieren und fügen am Abspielkopf ein. Das Auge blendet eine Videospur aus, der Lautsprecher
 schaltet eine Spur stumm; beides gilt für Vorschau und Export.
+
+**Ton trennen und verknüpfen:** „Ton trennen“ an einem Videoclip legt seinen Ton als eigenen Clip auf die erste freie
+Tonspur und schaltet das Video stumm; danach schneidest, verschiebst und mischst du den Ton für sich. Einen Videoclip
+und ein paar Tonclips auswählen und „Verknüpfen“ (Strg+L): Sie werden eine Einheit, die sich gemeinsam auswählen,
+verschieben, schneiden und löschen lässt, markiert mit 🔗. Alt-Klick nimmt einen Clip allein aus der Einheit,
+„Verknüpfung aufheben“ trennt sie wieder.
+
+**Monitor im Vollbild:** ⛶ unter dem Bild, die Taste F oder ein Doppelklick ins Bild zeigt die Vorschau über den ganzen
+Schirm, für den Schnitt wie für angeklicktes Material, Video wie Bild. Unten liegt dann eine Leiste mit Abspielen und
+Zeitbalken; beim Abspielen blendet sie mit dem Mauszeiger aus, bis sich die Maus bewegt. Esc oder F führt zurück. Der
+Rechtsklick ins Bild, auch im Vollbild, bietet Abspielen, Vollbild, Springen (Anfang, voriger und nächster Schnitt,
+Ende) und was den Clip im Bild betrifft: auswählen, am Abspielkopf schneiden, Standbild ins Material, Ton trennen,
+Skalieren, Marker und Speicherort.
+
+![Rechtsklick in die Vorschau, und die Vorschau im Vollbild mit demselben Menü, Abspielknopf und Zeitbalken](../images/studio-preview-de.jpg)
 
 ## Geschwindigkeit und Übergänge
 
@@ -319,6 +334,8 @@ auf einem anderen Rechner, NVAI-open für Mac eingeschlossen.
 | S | Magnet an und aus |
 | Umschalt (⇧) beim Ziehen | Andocken, auch ohne Magnet |
 | Strg+K | Am Abspielkopf schneiden (sind Clips gewählt, nur auf ihren Spuren) |
+| Strg+L | Gewählte Clips verknüpfen oder die Verknüpfung aufheben |
+| Alt-Klick | Einen Clip einer verknüpften Einheit allein |
 | Strg+C / Strg+X / Strg+V | Kopieren / Ausschneiden / am Abspielkopf einfügen |
 | Strg+D | Überblendung an die gewählten Clips oder an den Schnitt beim Abspielkopf |
 | Strg+A | Alle Clips wählen |
@@ -327,10 +344,12 @@ auf einem anderen Rechner, NVAI-open für Mac eingeschlossen.
 | Strg+Z / Strg+Y | Rückgängig / Wiederholen |
 | ← → | Ein Bild; mit Umschalt eine Sekunde |
 | Pos1 / Ende | An den Anfang / ans Ende |
+| ↑ ↓ | Zum vorigen / nächsten Schnitt |
+| F | Monitor im Vollbild und zurück (auch Doppelklick ins Bild) |
 | + / −, Strg+Mausrad | Zeitleiste zoomen |
 | Esc | Ziehen abbrechen, zurück zur Auswahl, Auswahl aufheben, vom Quellmonitor zurück zum Schnitt |
 
-„Vollbild“ oben rechts blendet alles außer dem Studio aus.
+„Vollbild“ oben rechts blendet alles außer dem Studio aus, F zeigt nur den Monitor.
 
 ## Export
 

@@ -53,14 +53,19 @@ prüft die Karte genauso und zeigt den Fortschritt unter Modelle → Deine Hardw
 Generieren und Studio wählen von selbst die Modelle, die auf der Karte laufen, mit Formaten, die in 8 GB passen. Unter
 „Modelle“ sind sie als empfohlen markiert, und jedes andere sagt, warum nicht.
 
-- **Bilder:** die SDXL-Modelle (Juggernaut XL v9, SDXL base, Pony V6 XL, Illustrious XL, NoobAI XL), vorgewählt mit
-  1024 × 1024. LoRAs, Startbild, Masken, Erweitern und der zweite Durchgang gehen; ControlNet und Referenzbilder nicht.
-- **Video:** Wan 2.1 T2V 1.3B, vorgewählt mit 832 × 480 und 2 s, als langsam markiert. Seit 0.5.36 auch Wan 2.1
-  VACE 1.3B, das die Figur eines Referenzbilds in die Szene des Prompts bringt.
+- **Bilder:** FLUX.2 Klein 4B (schnell, Schrift, Referenzbilder: damit auch „Person aus einem Foto“) und Z-Image Turbo
+  (am fotorealistischsten, Schrift), beide Apache-2.0; dazu FLUX 3 Image Klein (die meisten Details, langsam) und die
+  SDXL-Modelle (Juggernaut XL v9, SDXL base, Pony V6 XL, Illustrious XL, NoobAI XL). Die drei neuen kommen als GGUF und
+  passen so auf Karten ohne FP16 und ohne 8-Bit-Rechenwerke. Bei SDXL gehen LoRAs, Startbild, Masken, Erweitern und der
+  zweite Durchgang, bei den FLUX-Modellen Referenzbilder; Masken und Erweitern gehen dort noch nicht.
+- **Video:** Wan 2.1 T2V 1.3B, vorgewählt mit 832 × 480 und 2 s, als langsam markiert. Wan 2.2 TI2V 5B (GGUF) nimmt
+  ein Startbild und rechnet sogar schneller, macht bewegte Figuren aber unscharf. Seit 0.5.36 auch Wan 2.1 VACE 1.3B,
+  das die Figur eines Referenzbilds in die Szene des Prompts bringt.
 - **Ton:** Stable Audio 3 Small SFX (Vulkan) für Geräusche, Stable Audio 3 Medium (Vulkan) für Musik.
 - **Sprecherstimme:** Qwen3-TTS, aus einer Beschreibung oder aus einer Aufnahme, mit demselben Modell wie auf NVIDIA.
-- **Noch nicht:** große Modelle wie Qwen-Image, FLUX 3, Krea 2 oder LTX-2.5 (zu groß für 8 GB oder auf NVIDIA- bzw.
-  ROCm-Kerne angewiesen) und 3D, das CUDA oder ROCm braucht.
+- **Noch nicht:** große Modelle wie Qwen-Image, Krea 2 oder LTX-2.5 (zu groß für 8 GB oder auf NVIDIA- bzw.
+  ROCm-Kerne angewiesen), Fotos restaurieren und „Gesicht nachrechnen“ (beides läuft über ComfyUI) und 3D, das CUDA
+  oder ROCm braucht.
 
 ![Modellseite: Juggernaut XL und Stable Audio 3 (Vulkan) empfohlen, Qwen-Image nicht für diese Karte](../images/vulkan-models-de.jpg)
 
@@ -72,6 +77,10 @@ mit denselben Modelldateien wie ComfyUI (Wan 2.1 T2V 1.3B mit Text-Encoder und V
 Arbeitsspeicher, das Videomodell auf der Karte. Wan 2.1 VACE 1.3B (seit 0.5.36) nimmt zusätzlich ein
 Referenzbild; seinen Kontext kodiert es in Kacheln, sonst bräuchte das VAE dafür rund 10 GB.
 
+Das Videomodell rechnet seine Aufmerksamkeit mit Flash Attention. Ohne sie braucht schon die Aufmerksamkeit eines
+2-s-Clips in 832 × 480 rund 9 GB, mehr als eine 8-GB-Karte hat, und stable-diffusion.cpp legt diesen Teil auf den
+Prozessor.
+
 ![Somi grinst mit Haifischzähnen auf einem Friedhof im Mondlicht, schwarze Tusche mit blauen Ohren](../images/vulkan-somi.gif)
 
 <sub>Somi, der Hase aus unserem Kurzfilm, auf einem Friedhof im Mondlicht: Wan 2.1 VACE 1.3B über Vulkan mit Somi aus
@@ -80,13 +89,14 @@ seinem eigenen Datensatz als Referenzbild, 3 s in 832 × 480 in 7 Minuten auf de
 ## Gemessen auf derselben Karte
 
 Eine RTX 5060 Ti 16 GB, begrenzt auf den Speicher, den Windows einer 8-GB-Karte gibt (7,7 GB); „ohne Matrix-Einheiten“
-schaltet die Einheiten ab, die eine RX 5700 XT nicht hat. Zeiten je Auftrag, samt Laden des Modells.
+schaltet die Einheiten ab, die eine RX 5700 XT nicht hat. Zeiten je Auftrag, samt Laden des Modells. Alle Modelle je
+Kartenklasse, von der RX 580 bis zu 4-GB-Karten, und wie getestet wurde: [KARTEN.md](KARTEN.md).
 
 | Auftrag | CUDA | DirectML (bis 0.5.34) | Vulkan | Vulkan ohne Matrix-Einheiten |
 |---|---|---|---|---|
 | SDXL (Juggernaut XL v9), 1024 × 1024, 28 Schritte | 16 s | 83 s | 22 s | 57 s |
 | SDXL, 1344 × 768, zweiter Durchgang | – | 166 s | 40 s | 100 s |
-| Wan 2.1 T2V 1.3B, 832 × 480, 33 Bilder (2 s) | 117 s | Abbruch | 194 s | – |
+| Wan 2.1 T2V 1.3B, 832 × 480, 33 Bilder (2 s) | 117 s | Abbruch | 194 s | 975 s, auch ohne FP16 wie eine RX 580 |
 | Geräusch, 6 s (Stable Audio 3 Small SFX) | – | – | – | 8 s |
 | Musik, 30 s (Stable Audio 3 Medium) | 6 s | 16 s | – | 8 s |
 | Sprecherstimme, rund 7 s (Qwen3-TTS) | – | – | – | 21 s |
