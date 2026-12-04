@@ -49,6 +49,9 @@ New-Item -ItemType Directory -Force $app | Out-Null
 Copy-Tree "$repo\server\nvai" "$app\server\nvai"
 Copy-Tree "$repo\server\workers" "$app\server\workers"
 Copy-Item "$repo\server\pyproject.toml", "$repo\server\openapi.json" "$app\server\"
+# The guide for AI agents: the MCP tool guide(topic) reads it from <app>\docs (since 1.5.0)
+New-Item -ItemType Directory -Force "$app\docs" | Out-Null
+Copy-Item "$repo\docs\CLAUDE_CODE.md" "$app\docs\"
 
 # Web interface - must be built beforehand (npm run build); testers need no Node
 if (-not (Test-Path "$repo\frontend\dist\index.html")) { throw "frontend\dist missing: run 'cd frontend; npm run build' first." }

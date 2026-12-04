@@ -1,4 +1,5 @@
-"""Sprachpakete Chinesisch (zh) und Französisch (fr): welche Texte fehlen, welche Übersetzungen passen nicht.
+"""Sprachpakete Chinesisch (zh), Französisch (fr) und Türkisch (tr, seit 1.5.0): welche Texte fehlen, welche
+Übersetzungen passen nicht.
 
 Oberfläche und Server schreiben jeden Text als t("Deutsch", "English"). Für zh und fr schlägt t() den englischen Text
 in einem Sprachpaket nach (Weboberfläche: frontend/src/langpacks/<code>.json, Server samt Modellkatalog:
@@ -25,7 +26,7 @@ import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CODES = ("zh", "fr")
+CODES = ("zh", "fr", "tr")
 PACKS = {"frontend": ROOT / "frontend" / "src" / "langpacks", "server": ROOT / "server" / "nvai" / "langpacks"}
 # Felder des englischen Modellkatalogs (catalog_en.EN), die übersetzt werden; Namen und Lizenznamen bleiben.
 CATALOG_FIELDS = ("best_for", "description", "pros", "cons", "warning", "license_badge", "output_badge")

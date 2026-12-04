@@ -42,7 +42,12 @@ Das Setup prüft Grafikkarte und Treiber und warnt, wenn es keine passende Karte
   „Modelle“ zeigt „Für deine Karte“ die passenden Fassungen: FP8 und bf16 auf einer Radeon RX 9000, INT8 auf anderen
   Radeons. 3D braucht NVIDIA. Auf einer RX 6000, 7000 oder 9000 ist noch nichts gemessen, Rückmeldungen in
   [#2](https://github.com/Mantux775/NVAI-open/issues/2) helfen deshalb sehr; eine echte RX 5700 XT läuft über Vulkan,
-  siehe unten. `install-runtime.ps1 -Gpu amd|nvidia` oder `-Rocm 10.0|7.2` erzwingt eine Wahl.
+  siehe unten. `install-runtime.ps1 -Gpu amd|nvidia` oder `-Rocm 10.0|7.2` erzwingt eine Wahl. Radeons mit 8 GB
+  bekommen zusätzlich die GGUF-Modelle der Vulkan-Karten (FLUX.2 Klein 4B, Z-Image Turbo, Wan 2.2 TI2V), weil die
+  INT8-Fassungen nicht in ihren Speicher passen; diese wenigen rechnen über Vulkan, alles andere bleibt bei ROCm.
+  NVAI-open startet ComfyUI auf einer Radeon ohne gepinnten Speicher und ohne seinen Modell-Compiler, beides machte in
+  [#5](https://github.com/Mantux775/NVAI-open/issues/5) Fehler. Weitere Startoptionen zum Testen gehören in
+  `comfy_start.json` im Datenordner, etwa `{"args": ["--disable-dynamic-vram"]}`.
 - **Radeon RX 5000 und RX 6500/6400** (seit 0.5.38, experimentell): AMD bietet PyTorch mit ROCm inzwischen auch für
   diese Karten an. Das Setup installiert es, prüft es mit einer kleinen Rechnung auf der Karte und richtet zusätzlich
   Vulkan ein (siehe unten). Bilder und Videos rechnen zunächst über Vulkan, weil ROCm auf diesen Karten noch nicht
@@ -91,8 +96,11 @@ Scheitert der letzte Schritt, zeigt das Setup den Pfad zu `install.log`. Später
 ### Erste Schritte
 
 1. **NVAI-open** im Startmenü öffnen. Der Browser zeigt die App unter `http://127.0.0.1:8100`. Sie startet auf
-   Englisch; die Liste oben rechts stellt auf Deutsch, 简体中文 oder Français um.
-2. Unter **„Modelle“** ein Modell laden. Modelle, die zu deiner Grafikkarte passen, sind als *empfohlen* markiert.
+   Englisch; die Liste oben rechts stellt auf Deutsch, 简体中文, Français oder Türkçe um.
+2. Wählen, was du machen möchtest; NVAI-open lädt die Modelle dafür. Später prüft **„Einrichten“** oben deinen Rechner
+   (auch, wie schnell das Laufwerk deiner Modelle ist) und richtet die Modelle für weitere Aufgaben ein
+   ([Einrichtungsassistent](MODELLE.md#einrichtungsassistent-seit-150)). Alle Modelle stehen auch unter **„Modelle“**,
+   als *empfohlen* markiert, wenn sie zu deiner Grafikkarte passen.
 3. Unter **„Generieren“** einen Prompt eingeben. Der erste Auftrag nach dem Start dauert 30 bis 60 Sekunden länger,
    weil das Modell lädt.
 
@@ -156,7 +164,9 @@ Lizenz und Inhalt einer LoRA stehen nur auf ihrer Seite; dort prüfen, bevor du 
 
 „Modelle“ → „Speicherorte“ zeigt den Datenordner und den Modellordner mit dem freien Platz. „Durchsuchen …“ wählt
 einen neuen Ordner, „NVAI-open jetzt neu starten“ übernimmt ihn. Vorhandene Dateien bleiben, wo sie sind: Zum
-Mitnehmen NVAI-open beenden, die Dateien verschieben und wieder starten.
+Mitnehmen NVAI-open beenden, die Dateien verschieben und wieder starten. Die Modelle gehören auf eine interne SSD: Auf
+einem USB-Laufwerk oder einer Festplatte dauert das Laden eines großen Modells Minuten. Der Einrichtungsassistent
+(**„Einrichten“** oben) misst das Laufwerk.
 
 ### Abbrechen
 
@@ -183,7 +193,8 @@ PyTorch neu. Die Einstellungen stehen in der Registry unter `HKCU\Software\NV-AI
 ### Aktualisieren und deinstallieren
 
 - **Aktualisieren:** das neuere Setup starten. Es beendet ein laufendes NVAI-open und behält deine Daten- und
-  Modellordner. (Bis 0.5.7 hieß die App NV-AI; Ordner und Einstellungen behielten den Namen.)
+  Modellordner. (Bis 0.5.7 hieß die App NV-AI; Ordner und Einstellungen behielten den Namen.) Nach einem Update
+  öffnet sich einmal der Einrichtungsassistent und zeigt, was für deinen Rechner neu empfohlen ist.
 - **Neue Version:** Gibt es eine, steht ein blaues „!“ neben dem Logo; ein Klick öffnet die Release-Seite mit dem
   Setup. Dafür fragt NVAI-open GitHub höchstens zweimal am Tag, ohne Angaben über deinen Rechner. Abschalten mit
   `{"update_check": false}` in der Datei `ui.json` im Datenordner (Vorgabe `%LOCALAPPDATA%\NV-AI\ui.json`).

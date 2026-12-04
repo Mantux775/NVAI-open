@@ -14,6 +14,11 @@ Windows setup, the Start menu entry **NVAI-open** starts it and **Quit NVAI-open
 `scripts\start.ps1` and `scripts\stop.ps1`. The GPU backend (ComfyUI) starts with the first job, which takes about 30 s
 once; that is not an error.
 
+**On a computer you don't know**, call `system_check` first (since 1.5.0): it is what the setup assistant in the app
+checks (graphics card and how it computes, driver, PyTorch, system RAM, the drive of the model folder with a read
+test) with findings and recommendations, and the model this card should use per task. Tell the user about every finding
+that is not `ok`, for example a model folder on a USB drive or a hard disk.
+
 **Register the MCP server** once at user scope, so it is there in every project. Since 0.5.39 the running NVAI-open serves it itself at `/mcp` (MCP over HTTP):
 
 ```
@@ -45,6 +50,7 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | Tool | Purpose |
 |---|---|
 | `health` | Always first: backend, active models, queues |
+| `guide` | This guide by topic (`studio`, `video`, `images`, `settings` …): read `guide("studio")` and `guide("video")` before building a video from an idea |
 | `compute_engine` | Read or set what computes images and videos: ComfyUI or stable-diffusion.cpp through CUDA or Vulkan (since 0.5.35) |
 | `list_models` | Catalog; `kind=` filters, `detailed=true` adds pros, cons and `features` |
 | `download_model` / `delete_model` / `set_active_model` | Model management |
@@ -61,6 +67,8 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `recompute_face` | Image or video + the person's original photo → the face redrawn from the photo (FLUX 3), in a video tracked onto the head in every frame; for clips without speech |
 | `restore_product_text` | Video + a sharp picture of the product → the melted product print replaced by the real one (CPU only, since 2 Dec 2026) |
 | `list_assets` / `delete_asset` / `clear_history` | History |
+| `view_asset` | Shows an image or frames of a video as pictures in the reply: check every result yourself |
+| `system_check` | Checks this computer like the setup assistant: card, driver, PyTorch, RAM, model drive with a read test, findings, the model per task (since 1.5.0) |
 | `copy_asset` | Copy an asset into a project, e.g. `Assets/Generated/` |
 | `studio_*` | Studio projects: scenes, generating, conforming, cutting, export ([Studio](#studio-whole-videos-from-scenes)) |
 
@@ -100,7 +108,7 @@ sampling passes, not time, so estimate from the [run times](#run-times).
 
 ## Workflow
 
-1. `health`: is everything running, is a model of the needed kind active?
+1. `health`: is everything running, is a model of the needed kind active? On a new computer also `system_check`.
 2. If one is missing: `list_models(kind=...)` → `download_model` → `set_active_model`. **Don't guess**: `list_models`
    shows size, memory needs and license. Downloads are several GB, so ask the user first.
 3. Generate. For video and 3D, tell the user up front how long it will take.
@@ -118,6 +126,7 @@ both in step when a new finding comes in.
 | Edit an image, keep a character | `flux3-klein-nvfp4` with `reference_asset_ids`; say what changes and what stays | only the handles changed, the rest stayed; 13–30 s |
 | Exact construction, counts or gaze with FLUX 3 | `upsample_prompt=False` with a full prompt in whole sentences | a second fishing line in 4 of 6 images with the upsampler, in 0 of 2 without |
 | Photographic look | `krea2-turbo-nvfp4`, state the framing ("medium shot from the waist up, his whole head inside the frame") | without it the head was cut off in 3 of 3 images, with it in 0 of 2; ~20 s |
+| People on older Radeons and Intel cards (Vulkan) | `zimage-turbo-gguf`, state the framing and ask for space above the head ("medium shot from the waist up, his whole head inside the frame with space above it") | the whole head was in 4 of 4 images with it, in none without it, not even in portrait format |
 | Poster, sign, graphic with text, free to sell | `moss-image-sft-int8` (Apache-2.0), 50 steps; describe the finished image, text in quotation marks with position and typeface | letter-perfect in every test; ~51 s |
 | Many quick drafts, then one final image | `jeveration`, `batch_size=8` (512 × 512); then the picked draft as `image_asset_id` to `qwen-image-2512-nvfp4` with `denoise=0.55`, the same prompt, 1024², Wuli Turbo LoRA, `steps=4`, `cfg=1` | eight drafts in ~2.5 s; layout and light stayed, the angle in 4 of 6, "SUPPLIES" right in 5 of 6, ~22 s; at 0.70 a lid went missing, from 0.85 the angle changed |
 | Best result without settings | leave size, length and quality empty: `features.recommended` fills them (Qwen-Image-2512 1328², FLUX 3 1440², Krea 2 and MOSS-Image 1408², LTX-2.5 1920 × 1088 for 5 s with `quality="dfr"`, Stable Audio 3 60 s) | Qwen native: finer detail at double the time; LTX-2.5 DFR keeps faces and fabric sharp (5 s: about 330 instead of 160 s) |
@@ -394,7 +403,8 @@ with at most two lines of 42 characters.
 ### Narrator voice (since 0.5.21)
 
 `generate_speech(text, voice=…)` speaks a text with **Qwen3-TTS 1.7B** (Apache-2.0, 10 languages including English
-and German; `language` auto detects). Two ways to get a voice:
+and German; `language` takes a code: `auto` (detects), `de`, `en`, `fr`, `es`, `it`, `pt`, `ru`, `zh`, `ja` or `ko`). Two
+ways to get a voice:
 
 - **Describe it** in `voice`, one sentence: gender, age, pitch, pace, mood ("a calm, deep male voice, about fifty, warm
   and slightly rough"). The same description sounds different per seed: measured median pitch 102–132 Hz with seeds
@@ -716,6 +726,9 @@ format; there video scenes use the Mac's video model and a chain starts from the
 | `studio_command(project_id, command, params)` | One command: `scene.add/update/delete/take`, `marker.add/update/delete`, `edit.conform`, `clip.add/move/trim/razor/delete/update/key/detach_audio/link`, `track.add/delete/update`, `batch`, `project.update` (the tool description lists the parameters) |
 | `studio_generate(project_id, scene_ids=None, wait=True)` | Generates every scene without a take, or the given ones; `wait` blocks for at most an hour. For several DFR scenes use `wait=False` and poll `studio_get` |
 | `studio_export(project_id, preset)` | Renders the edit, returns the file path |
+| `studio_estimate(project_id, scene_ids=None)` | Estimated time per scene and in total before generating |
+| `view_asset(asset_id, frames=3)` | Shows an image or frames of a video as pictures, also over a remote MCP connection |
+| `guide(topic)` | This guide, by topic (`studio`, `video`, `images`, `settings` …), shipped with NVAI-open |
 
 For people, the web interface has an assistant (**✨ Assistant** next to "Conform") that builds a project in seven
 steps. Its building blocks are a good model for your own prompts; `POST /api/studio/wizard/plan` returns the models it
@@ -725,6 +738,53 @@ would pick and the expected time, and `GET /api/hardware` the detected graphics 
 you would send (`seconds`, `source` = `history` when measured on this machine, and `cold` for starting the engine and
 loading the model), and `POST /api/studio/projects/{id}/estimate` does the same per scene, built from the same request
 as generating.
+
+### From an idea to a project
+
+When the user describes an idea, work through these steps. They are the order that worked best in our own projects;
+the measurements behind them are in the sections below and in [Video](#video).
+
+1. **Ask only what changes the plan:** length, format (16:9 for YouTube, 9:16 for Shorts), look (photo-real film,
+   animation, painting), who appears and whether anyone speaks, music or not. Decide the rest sensibly and say what you
+   chose.
+2. **Check the machine:** `health()`, then `list_models(kind="video")` and `kind="image"`, and take what is
+   `recommended` and installed. Cards without CUDA and ROCm (older Radeons, Intel Arc) compute through Vulkan: video
+   with `ltx25-distilled-gguf` (with sound, needs about 26 GB of system RAM) or `wan22-ti2v-5b-gguf` at 832 × 480,
+   start images with `flux2-klein-4b-gguf`; there a 2 s clip takes 10 to 30 minutes. Before generating, call
+   `studio_estimate` and tell the user the total.
+3. **Plan the shots and show the plan:** one scene per shot, 4 to 5 s each (LTX-2.5 on 16 GB at 1080p with the best
+   quality: at most 5 s; 4 s took 228 s, 6 s about 20 minutes because it no longer fit into graphics memory, 5 s
+   with a given voice (`audio_from`) 690 s),
+   with what is seen, what moves and what is heard. Put every direction the user gave into the prompts, sentence by
+   sentence; a dropped detail is the most common miss.
+4. **Start images first** for every shot with a person or character and for every shot whose look has to match the
+   others: image scenes on the video lane, or `generate_image(project_id=…)`, with FLUX 3 (style first, or `upsample_prompt=False` with a full prompt) or Krea 2 for
+   photographs, `batch_size=4`. For the same person in more shots, pass the chosen image as `reference_asset_ids`.
+   Photo-real start images end with "The picture fills the whole frame from edge to edge." (without it 4 of 12 had black
+   bars). Whatever the shot is about (the joke, the product, the danger) must already be visible in the start image;
+   the video only moves it. Check the candidates with `view_asset` and **let the user choose**: picks made without
+   asking often missed what the user had in mind.
+5. **Video scenes** get the chosen picture as `params.image_asset_id`. Prompt as in [LTX-2.5](#ltx-25-the-first-choice):
+   one paragraph in the present tense, 4 to 8 sentences: shot, place and light, the action with verbs, people, the
+   camera, the sound last. Name loud sounds explicitly (soft ones came out barely audible) and every moving background
+   element: water, smoke, rain, lights, wind in trees, otherwise the background stands still. Say what stays still in
+   one positive sentence and never mention what must not happen, not even negated. Spoken words in quotation marks with
+   the voice, about 2 words per second.
+6. **Join shots** that continue each other in the same place with `chain_from` (or a `chain` marker); leave hard cuts
+   as they are.
+7. **Voice and music:** narration as voice scenes (`params.voice` in one sentence: gender, age, pitch, pace, mood);
+   once the user approves a line, give every further line `voice_from` that scene, because a described voice differs
+   per seed. Music as one sentence with genre, instruments, drums and mood, ending with "BPM: 100.", a few seconds
+   longer than the video.
+8. **Generate:** `studio_generate(wait=False)` when it takes more than a few minutes, then poll `studio_get`. Check
+   every take with `view_asset` (three frames of a video): faces and eyes, hands, lettering, whether the action happened.
+   For a miss, set a new seed with `scene.update` and generate that scene again; the old take stays. You cannot hear:
+   ask the user to listen to voices and sound.
+9. **Conform, don't finish:** `edit.conform` puts the chosen takes into the edit. Export only when the user asks; many
+   cut themselves. If the user has already worked on the edit, add only the new scenes (`studio_get(conform_plan=True)`,
+   then `edit.conform` with `scenes`) instead of rebuilding it.
+10. **Below 1080p**, offer to double the size (`upscale_video` on the take, then `scene.take` with the new asset)
+    before the export.
 
 Workflow:
 
@@ -923,7 +983,17 @@ through audio.cpp. The server preselects these models and their sizes. Details: 
 Radeon RX 5000 or RX 6500/6400 the setup also installs PyTorch with ROCm since 0.5.38 and checks it on the card; if
 that worked, `compute_engine()` reports `rocm_optional: true`. Auto stays on Vulkan as above, and
 `compute_engine(engine="comfyui")` computes everything with ROCm on the card (experimental and unmeasured on these
-cards; ComfyUI restarts on the switch, so ask the user first).
+cards; ComfyUI restarts on the switch, so ask the user first). Radeons with ROCm and 8 GB (RX 6600, RX 7600) also get
+the four `-gguf` models, which compute through Vulkan while everything else stays with ROCm. On every Radeon with ROCm
+NVAI-open starts ComfyUI without pinned memory and without its model compiler and, on Windows, with
+`GPU_RESOURCE_CACHE_SIZE=64` (both fixes for errors and slowdowns reported on RDNA4); further ComfyUI options for a test
+go into `comfy_start.json` in the data folder, for example `{"args": ["--disable-dynamic-vram"]}`.
+
+On these Vulkan cards: for people with `zimage-turbo-gguf`, name the framing and ask for space above the head
+("medium shot from the waist up, his whole head inside the frame with space above it"): the whole head was in 4 of 4
+images with it, in none without it. `wan22-ti2v-5b-gguf` computes with flow shift 8 (as in ComfyUI's template; with 3
+moving figures smeared) and loads the Wan text encoder as GGUF (system memory 4.4 instead of 7.2 GB, same result).
+Times on these cards are rough estimates from the class measurements until two runs of your own exist.
 
 **Choosing the engine (since 0.5.35):** the user can let stable-diffusion.cpp compute the SDXL models and
 `wan21-t2v-1.3b` on an NVIDIA card too, through CUDA or Vulkan (Models → Your hardware, or a click on the memory bar).

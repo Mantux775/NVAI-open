@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "x-api-version": 1
  },
  "paths": {
@@ -3381,6 +3381,100 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/VersionInfo"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/setup": {
+   "get": {
+    "summary": "Setup Get",
+    "description": "Einrichtungsassistent (seit 1.5.0): Stand (after_update = nach einem Update noch nicht geöffnet), je Aufgabe das\nModell für diese Karte samt Alternativen, und mit analyze die Prüfung des Rechners (Karte, Treiber, PyTorch,\nArbeitsspeicher, Laufwerk der Modelle mit Lesemessung; dauert einige Sekunden) mit Befunden und Empfehlungen.\nplan=false und analyze=false: nur der Stand (beim Laden der Oberfläche).",
+    "operationId": "setup_get_api_setup_get",
+    "parameters": [
+     {
+      "name": "analyze",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": true,
+       "title": "Analyze"
+      }
+     },
+     {
+      "name": "plan",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": true,
+       "title": "Plan"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Setup Get Api Setup Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "summary": "Setup Put",
+    "description": "Assistent abgeschlossen: Modus (auto, expert) und Aufgaben mit der laufenden Version merken.",
+    "operationId": "setup_put_api_setup_put",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Setup Put Api Setup Put"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
         }
        }
       }

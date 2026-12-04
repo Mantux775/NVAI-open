@@ -295,10 +295,12 @@ def _vulkan_presets(entry: dict[str, Any], feats: dict[str, Any]) -> dict[str, A
     mit sd.cpp (Wahl unter „Deine Hardware“) bleibt alles sichtbar: was sd.cpp fehlt, rechnet dort ComfyUI
     (sdcpp.handles)."""
     rec = catalog.VULKAN_RECOMMENDED.get(entry.get("id", ""))
-    if rec is None or not gpu.cpu_mode():
+    if rec is None:
         return feats
     from . import sdcpp
-    if not sdcpp.active():
+    # Radeon mit ROCm und 8 GB (seit 1.5.0): die GGUF-Modelle rechnen dort auch über Vulkan, mit denselben Vorgaben
+    gguf_here = entry.get("engine") == "sdcpp" and sdcpp.gguf_card()
+    if not gguf_here and (not gpu.cpu_mode() or not sdcpp.active()):
         return feats
     feats = dict(feats)
     preset = dict(rec)
@@ -700,6 +702,15 @@ def _amd_advice(entry: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]:
     mode = gpu.cpu_mode()
     if mode:
         return _no_rocm_advice(entry, mode)
+    if entry.get("engine") == "sdcpp":
+        # GGUF-Modelle, sichtbar nur auf Radeons mit ROCm und höchstens 8 GB (sdcpp.gguf_card, seit 1.5.0)
+        rec = (catalog.VULKAN_SDCPP_ADVICE.get(entry["id"]) or ("", "", False))[2]
+        short = _ram_short(entry["id"])
+        note = t("Rechnet über die Vulkan-Engine (stable-diffusion.cpp) im Grafikspeicher dieser Karte; die übrigen "
+                 "Modelle rechnen weiter mit ROCm.",
+                 "Computes through the Vulkan engine (stable-diffusion.cpp) within this card's graphics memory; the "
+                 "other models keep computing with ROCm.")
+        return {"recommended": rec and not short, "usable": True, "gpu_note": " ".join(x for x in (note, short) if x)}
     if entry.get("kind") == "3d":
         return {"recommended": False, "usable": False, "gpu_note": t(
             "3D braucht derzeit eine NVIDIA-Karte: TripoSG und TRELLIS.2 nutzen CUDA-Erweiterungen.",
@@ -744,7 +755,7 @@ def _fits(entry: dict[str, Any]) -> str:
     (SDXL lief mit dem Budget einer 8-GB-Karte), nicht die grobe VRAM-Angabe des Katalogs (8 GB = „nein“ auf 8 GB)."""
     if entry.get("id") in catalog.VULKAN_GOOD or entry.get("id") in catalog.VULKAN_RECOMMENDED:
         from . import sdcpp
-        if sdcpp.active():
+        if sdcpp.active() or (entry.get("engine") == "sdcpp" and sdcpp.gguf_card()):
             return "ja"
     if entry.get("engine") == "audiocpp":  # gemessen mit dem Budget einer 8-GB-Karte, Musik und Geraeusch in rund 8 s
         from . import audiocpp
@@ -753,6 +764,17 @@ def _fits(entry: dict[str, Any]) -> str:
     if gpu.cpu_mode() and not usable_here(entry):
         return "nein"  # laeuft auf dieser Karte gar nicht; „mit Auslagern“ waere irrefuehrend
     return gpu.fits(entry.get("vram_gb", 0))
+
+
+def _ram_short(eid: str) -> str:
+    """Hat der Rechner zu wenig Arbeitsspeicher für ein Modell der Vulkan-Engine (catalog.VULKAN_MIN_RAM_GB)? Dann der
+    Satz dazu, sonst "". Rechner mit 32 GB melden gut 31 GB, deshalb 1 GB Spielraum."""
+    need = catalog.VULKAN_MIN_RAM_GB.get(eid)
+    have = gpu.ram_gb()
+    if not need or not have or have + 1.0 >= need:
+        return ""
+    return t(f"Dieser Rechner hat {have:.0f} GB Arbeitsspeicher, empfohlen sind ab {need} GB.",
+             f"This computer has {have:.0f} GB of system RAM; {need} GB or more are recommended.")
 
 
 def _no_rocm_advice(entry: dict[str, Any], mode: dict[str, Any]) -> dict[str, Any]:
@@ -783,7 +805,8 @@ def _no_rocm_advice(entry: dict[str, Any], mode: dict[str, Any]) -> dict[str, An
         if not vulkan:
             return {"recommended": False, "usable": False, "gpu_note": t(
                 "Braucht die Vulkan-Engine (stable-diffusion.cpp).", "Needs the Vulkan engine (stable-diffusion.cpp).")}
-        return {"recommended": rec, "usable": True, "gpu_note": t(de, en)}
+        short = _ram_short(eid)
+        return {"recommended": rec and not short, "usable": True, "gpu_note": " ".join(x for x in (t(de, en), short) if x)}
     if eid in catalog.VULKAN_GOOD:
         de, en = catalog.VULKAN_GOOD[eid] if vulkan else (
             "Rechnet hier auf dem Prozessor und braucht viele Minuten.",
@@ -833,7 +856,8 @@ def _visible(entry: dict[str, Any]) -> bool:
     PyTorch die Karte nicht nutzt."""
     if entry.get("engine") == "sdcpp":
         from . import sdcpp
-        return gpu.cpu_mode() is not None and sdcpp.active()
+        # seit 1.5.0 auch auf Radeons mit ROCm und höchstens 8 GB (sdcpp.gguf_card): dort passen die INT8-Modelle nicht
+        return (gpu.cpu_mode() is not None and sdcpp.active()) or sdcpp.gguf_card()
     if entry.get("engine") != "audiocpp":
         return True
     from . import audiocpp

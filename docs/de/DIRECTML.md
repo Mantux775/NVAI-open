@@ -58,9 +58,9 @@ Generieren und Studio wählen von selbst die Modelle, die auf der Karte laufen, 
   SDXL-Modelle (Juggernaut XL v9, SDXL base, Pony V6 XL, Illustrious XL, NoobAI XL). Die drei neuen kommen als GGUF und
   passen so auf Karten ohne FP16 und ohne 8-Bit-Rechenwerke. Bei SDXL gehen LoRAs, Startbild, Masken, Erweitern und der
   zweite Durchgang, bei den FLUX-Modellen Referenzbilder; Masken und Erweitern gehen dort noch nicht.
-- **Video:** Wan 2.1 T2V 1.3B, vorgewählt mit 832 × 480 und 2 s, als langsam markiert. Wan 2.2 TI2V 5B (GGUF) nimmt
-  ein Startbild und rechnet sogar schneller, macht bewegte Figuren aber unscharf. Seit 0.5.36 auch Wan 2.1 VACE 1.3B,
-  das die Figur eines Referenzbilds in die Szene des Prompts bringt.
+- **Video:** LTX-2.5 mit Ton (GGUF, ab 32 GB Arbeitsspeicher, Text-Encoder aus einem gesperrten Repo: [Anleitung](HUGGINGFACE.md)), 2 s in rund 7 min mit den Grenzen einer RX 580. Wan 2.1 T2V 1.3B, vorgewählt mit 832 × 480 und 2 s, als langsam markiert. Wan 2.2 TI2V 5B (GGUF) nimmt
+  ein Startbild und rechnet sogar schneller; mit Flow-Shift 8 bleiben bewegte Figuren scharf. Seit 0.5.36 auch Wan 2.1
+  VACE 1.3B, das die Figur eines Referenzbilds in die Szene des Prompts bringt.
 - **Ton:** Stable Audio 3 Small SFX (Vulkan) für Geräusche, Stable Audio 3 Medium (Vulkan) für Musik.
 - **Sprecherstimme:** Qwen3-TTS, aus einer Beschreibung oder aus einer Aufnahme, mit demselben Modell wie auf NVIDIA.
 - **Noch nicht:** große Modelle wie Qwen-Image, Krea 2 oder LTX-2.5 (zu groß für 8 GB oder auf NVIDIA- bzw.

@@ -41,6 +41,7 @@ _TASK: dict[str, dict[str, float]] = {
     "video_5s_560": {"mp": 1280 * 560 / 1e6, "secs": 5.0},
     "video_5s_720": {"mp": 1280 * 720 / 1e6, "secs": 5.0},
     "video_5s_480": {"mp": 832 * 480 / 1e6, "secs": 5.0},
+    "video_2s_480": {"mp": 832 * 480 / 1e6, "secs": 2.0},   # Vulkan-Engine (hardware.VULKAN_REF), Bilder je Modell
     "sfx_6s": {"secs": 6.0},
     "music_60s": {"secs": 60.0},
     "line": {},
@@ -57,6 +58,11 @@ _ENDS = 1.3
 _TEMPORAL = 1.1
 _LAYOUT = 1.4            # eine Stufe in voller Auflösung, nicht gemessen
 _EXTEND = 1.15           # die letzte Sekunde läuft als Vorlage mit, nicht gemessen
+# DFR, das nicht mehr in 16 GB passt: 1920 × 1088 mit Startbild, 6 s (145 Bilder) brauchte 4.12.2026 rund 1200 s statt
+# der linear geschätzten 394 s (4 s: 228 s, 5 s 1080p: ~330 s; 1920 × 832 6 s: 305–326 s passt noch). Grenze zwischen
+# 253 (1080p, 121 Bilder) und 303 MP·Bilder (1080p, 145 Bilder).
+_DFR_SPILL_MP_FRAMES = 260.0
+_DFR_SPILL = 3.0
 
 _models_cache: tuple[float, dict[str, Any]] | None = None
 _models_lock = threading.Lock()
@@ -89,6 +95,10 @@ def _video_factor(p: dict[str, Any]) -> tuple[float, bool]:
     f, rough = 1.0, False
     if (p.get("quality") or "standard") == "dfr":
         f *= _DFR
+        if _mp(p) * float(p.get("frames") or 0) > _DFR_SPILL_MP_FRAMES:
+            vram = hardware.profile().get("vram_gb") or 0
+            if vram and vram <= 16.5:
+                f *= _DFR_SPILL
     if p.get("end_image_asset_id") or p.get("loop"):
         f *= _ENDS
     if p.get("temporal_upscale"):
@@ -165,9 +175,35 @@ def _history(kind: str, model_id: str, p: dict[str, Any]) -> tuple[float | None,
     return (statistics.median(samples), len(samples)) if len(samples) >= 2 else (None, len(samples))
 
 
+def _vulkan(kind: str, entry: dict[str, Any], p: dict[str, Any], prof: dict[str, Any]) -> float | None:
+    """Rechnet der Auftrag über die Vulkan-Engine (Karten ohne CUDA/ROCm, GGUF auf Radeons mit ROCm und 8 GB): Sekunden
+    aus der Klassenmessung mal Leistungsfaktor der Karte (hardware.VULKAN_REF, seit 1.5.0), sonst None."""
+    from . import sdcpp
+    model_kind = {"txt2img": "image", "txt2video": "video"}.get(kind)
+    if not model_kind or not entry.get("id"):
+        return None
+    if not prof.get("cpu_mode") and not (entry.get("engine") == "sdcpp" and sdcpp.gguf_card()):
+        return None
+    if not sdcpp.handles(entry, model_kind, p):
+        return None
+    ref = hardware.vulkan_reference(entry["id"], entry.get("family") or "", prof.get("name") or "")
+    if ref is None:
+        return None
+    seconds, info = ref
+    size = _TASK.get(info["task"], {})
+    scale = (_mp(p) or size.get("mp", 1.0)) / size.get("mp", 1.0)
+    if kind == "txt2img":
+        return seconds * max(1, int(p.get("batch_size") or 1)) * scale * _image_factor(p)
+    frames = float(p.get("frames") or info.get("frames") or 33)
+    return seconds * frames / float(info.get("frames") or 33) * scale
+
+
 def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], prof: dict[str, Any]
                ) -> tuple[float | None, str]:
     """Sekunden aus der Referenzmessung, auf diese Karte umgerechnet."""
+    vk = _vulkan(kind, entry, p, prof)
+    if vk is not None:
+        return vk, "rough"
     if prof.get("cpu_mode"):
         return None, "unknown"  # auf dem Prozessor gilt keine Zeit der Referenzkarte
     sp = prof.get("speed")

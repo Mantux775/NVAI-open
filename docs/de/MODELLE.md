@@ -271,13 +271,38 @@ Gegengeprüft an einer zweiten Messung: Für eine RTX 4060 sagt sie 3,1-mal lang
 wurde mit FLUX 3 3,2-mal. Sobald du ein paar Aufträge gerechnet hast, nimmt der Assistent deine echten Zeiten.
 
 **Ältere Radeons und Intel-Karten** (RX 5000, Vega, Polaris, Intel Arc) rechnen seit 0.5.35 über Vulkan: FLUX.2 Klein
-4B, Z-Image Turbo, FLUX 3 Image Klein (alle drei als GGUF) und SDXL-Modelle für Bilder, Wan 2.1 T2V 1.3B und Wan 2.2
-TI2V 5B (Startbild) für Video, Stable Audio 3 (Vulkan) für Ton und Qwen3-TTS für die Stimme; Generieren und Studio
+4B, Z-Image Turbo, FLUX 3 Image Klein (alle drei als GGUF) und SDXL-Modelle für Bilder, LTX-2.5 mit Ton (GGUF, ab
+32 GB Arbeitsspeicher), Wan 2.1 T2V 1.3B und Wan 2.2 TI2V 5B (Startbild) für Video, Stable Audio 3 (Vulkan) für Ton und Qwen3-TTS für die Stimme; Generieren und Studio
 wählen sie von selbst. Auf der RTX 5060 Ti mit dem Speicher einer 8-GB-Karte und ohne ihre Matrix-Einheiten,
 wie bei einer RX 5700 XT: SDXL 1024² mit 28 Schritten in 57 s (CUDA 16 s, DirectML bis 0.5.34: 83 s), 30 s Musik in
 8 s. Einzelheiten: [DIRECTML.md](DIRECTML.md). Auf der RX 5000 und RX 6500/6400 lässt sich seit 0.5.38 stattdessen
 ComfyUI mit ROCm wählen (experimentell, [INSTALL.md](INSTALL.md#amd-radeon-und-mehrere-grafikkarten-experimentell));
-dann gelten die Empfehlungen der übrigen Radeons.
+dann gelten die Empfehlungen der übrigen Radeons. Radeons mit ROCm und 8 GB (RX 6600, RX 7600 und ähnliche) bekommen
+zusätzlich die GGUF-Modelle, weil die INT8-Fassungen nicht in ihren Speicher passen; diese wenigen rechnen über Vulkan.
+
+Auf diesen Karten ist die Zeit an jedem Modell grob geschätzt: die Messung der Kartenklasse aus
+[KARTEN.md](KARTEN.md), umgerechnet mit der Rechenleistung der Karte (eine RX 580 rund 3,8-mal, eine RX 5700 XT rund
+2,4-mal die gemessene Zeit). Nach zwei eigenen Läufen zählen deine echten Zeiten.
+
+### Einrichtungsassistent (seit 1.5.0)
+
+**„Einrichten“** oben neben der Grafikkarte öffnet den Einrichtungsassistenten; nach einem Update öffnet er sich einmal
+von selbst. Er arbeitet nach festen Regeln, ohne KI-Modell, in drei Schritten:
+
+1. **Dein Rechner:** System, Prozessor, Arbeitsspeicher, Grafikkarte mit Treiber, PyTorch und das Laufwerk des
+   Modellordners. Er liest ein Stück des größten Modells am Windows-Cache vorbei und warnt, wenn das Laufwerk langsam
+   ist (unter 200 MB/s, ein USB-Laufwerk oder eine Festplatte) oder fast voll (unter 80 GB), mit einer schnelleren
+   internen SSD als Vorschlag, wenn es eine gibt. Gemessen hier: rund 5400 MB/s auf einer NVMe-SSD, rund 545 MB/s auf einer
+   SATA-SSD.
+2. **Einrichten:** je Aufgabe (Video mit Ton, Startbilder, Bilder, Musik, Geräusche, Sprecherstimme, alte Fotos) das
+   Modell für diese Karte, mit Größe und typischer Zeit. *Automatisch* nimmt die empfohlenen, *Selbst wählen* bietet die
+   Alternativen an. Bräuchte die erste Wahl auf dieser Karte mehr als fünf Minuten je Bild, nimmt er stattdessen das
+   schnellste empfohlene. Die Downloads laufen im Hintergrund; die Modelle sind ausgewählt, sobald sie da sind.
+3. **Testen und loslegen:** ein Testbild zeigt, dass alles läuft und wie lange es neben der Schätzung gedauert hat.
+
+![Der Einrichtungsassistent: der Rechner mit gemessenem Modell-Laufwerk, danach die Modelle je Aufgabe](../images/setup-assistant-de.jpg)
+
+REST: `GET /api/setup` (`?analyze=false` ohne Prüfung), `PUT /api/setup {mode, tasks}`; MCP: `system_check`.
 
 ### NVFP4 oder INT8
 

@@ -104,7 +104,7 @@ const PATHS: PathDef[] = [
         sc('medium', 5, t('Auflösung: Wie geht es aus?', 'Resolution: how does it turn out?')),
       ],
       more: () => sc('medium', 5, t('Was passiert dann?', 'What happens then?')),
-      last: sc('wide', 6, t('Ende: ein ruhiges Schlussbild.', 'Ending: a quiet final image.')),
+      last: sc('wide', 5, t('Ende: ein ruhiges Schlussbild.', 'Ending: a quiet final image.')),
     }),
   },
   {
@@ -114,11 +114,11 @@ const PATHS: PathDef[] = [
     idea: t('z. B. Wie aus einer Kaffeebohne ein Espresso wird.', 'e.g. How a coffee bean becomes an espresso.'),
     counts: [3, 4, 6],
     scenes: (n = 4) => arc(n, {
-      single: sc('wide', 6, t('Das Bild zum Text: was man sieht, während der Sprecher erzählt.', 'The picture for the text: what we see while the narrator talks.')),
-      first: sc('wide', 6, t('Einstieg: ein Bild, das neugierig macht.', 'Opening: a picture that makes you curious.')),
-      middle: [sc('medium', 6, t('Punkt 1: was gezeigt wird, während der Sprecher erzählt.', 'Point 1: what we see while the narrator talks.'))],
-      more: (k) => sc('medium', 6, t(`Punkt ${k}.`, `Point ${k}.`)),
-      last: sc('wide', 6, t('Schluss: ein Bild zum Nachklingen.', 'Ending: a picture that lingers.')),
+      single: sc('wide', 5, t('Das Bild zum Text: was man sieht, während der Sprecher erzählt.', 'The picture for the text: what we see while the narrator talks.')),
+      first: sc('wide', 5, t('Einstieg: ein Bild, das neugierig macht.', 'Opening: a picture that makes you curious.')),
+      middle: [sc('medium', 5, t('Punkt 1: was gezeigt wird, während der Sprecher erzählt.', 'Point 1: what we see while the narrator talks.'))],
+      more: (k) => sc('medium', 5, t(`Punkt ${k}.`, `Point ${k}.`)),
+      last: sc('wide', 5, t('Schluss: ein Bild zum Nachklingen.', 'Ending: a picture that lingers.')),
     }),
   },
   {
@@ -127,7 +127,7 @@ const PATHS: PathDef[] = [
     text: t('Eine Figur spricht in die Kamera, die Lippen folgen jedem Satz. Gut für Begrüßungen und kurze Botschaften.', 'A character talks into the camera, the lips follow every line. Good for greetings and short messages.'),
     counts: [1, 3, 5],
     scenes: (n = 3) => arc(n, {
-      single: sc('medium', 6, t('Begrüßung und Botschaft in einem: Was sagt sie?', 'Greeting and message in one: what does it say?')),
+      single: sc('medium', 5, t('Begrüßung und Botschaft in einem: Was sagt sie?', 'Greeting and message in one: what does it say?')),
       first: sc('medium', 5, t('Begrüßung: Wie fängt sie an?', 'Greeting: how does it start?')),
       middle: [sc('medium', 5, t('Die Botschaft.', 'The message.'))],
       more: () => sc('medium', 5, t('Noch ein Gedanke.', 'One more thought.')),
@@ -164,7 +164,7 @@ const PATHS: PathDef[] = [
         sc('close', 4, cast ? t('Noch eine Reaktion.', 'Another reaction.') : t('Noch ein Blick aus der Nähe.', 'Another look up close.')),
       ],
       more: () => sc('medium', 5, t('Was passiert dann?', 'What happens then?')),
-      last: sc('wide', 6, t('Ende: die Pointe oder ein stilles Schlussbild.', 'Ending: the punchline or a quiet final image.')),
+      last: sc('wide', 5, t('Ende: die Pointe oder ein stilles Schlussbild.', 'Ending: the punchline or a quiet final image.')),
     }),
   },
 ]
@@ -405,7 +405,8 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
   // Szenen und Ton
   const [scenes, setScenes] = useState<SceneDraft[]>(() => PATHS[1].scenes())
   const [voice, setVoice] = useState<VoiceId>('warm_female')
-  const [lang, setLang] = useState<SpeechLanguage>(getLang())
+  // Sprache der Sätze: die der Oberfläche, wenn Qwen3-TTS sie spricht (Türkisch nicht), sonst automatisch
+  const [lang, setLang] = useState<SpeechLanguage>(() => (['de', 'en', 'fr', 'zh'] as string[]).includes(getLang()) ? getLang() as SpeechLanguage : 'auto')
   const [music, setMusic] = useState(true)
   // Musik: ohne eigene Wahl der Vorschlag der Stimmung; musicText = eigener oder geänderter Prompt
   const [musicPick, setMusicPick] = useState<MusicId | null>(null)

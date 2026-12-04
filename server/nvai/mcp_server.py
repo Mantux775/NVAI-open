@@ -29,6 +29,10 @@ server = MCPServer(
     version="0.2.0",
     instructions=(
         "Local asset generation on the user's own GPU (NVIDIA; AMD Radeon experimental). "
+        "Before you build a video in the Studio from an idea, read guide('studio') and guide('video'), and "
+        "guide('images') before making start images: they hold the measured rules behind every recommendation. "
+        "Check every image or video you generate with view_asset before you build on it, and tell the user the "
+        "time from studio_estimate before a long run. "
         "All generate_* tools "
         "block until done and return absolute file paths that can be used directly in "
         "Unity or Blender. A call that runs too long (video: 65 min of render time, others 30 min; "
@@ -36,14 +40,18 @@ server = MCPServer(
         "running, never submit it again, call job_status(job_id, wait_s=600) until it is done. For "
         "long video renders (1080p dfr: 5-25 min) or several clips in a row, use "
         "generate_video(wait=False) and job_status. Call health() first: it shows the backend, the "
-        "active models and the queue. On an AMD Radeon the -nvfp4 ids below are the wrong choice: use the "
+        "active models and the queue. On a computer you have not used before, system_check() also shows the "
+        "card, driver, system RAM and how fast the model drive is, with findings to pass on and the model per task. "
+        "On an AMD Radeon the -nvfp4 ids below are the wrong choice: use the "
         "versions list_models marks as recommended (FP8 or bf16 on a Radeon RX 9000, INT8 "
         "on other Radeons; older Radeons such as the RX 580 or RX 5700 XT and Intel cards run flux2-klein-4b-gguf "
         "(fast, reference images), zimage-turbo-gguf, flux3-klein-gguf (slow), the SDXL models, wan21-t2v-1.3b and "
-        "wan22-ti2v-5b-gguf (start image; video is slow) through the Vulkan engine, and sound (stable-audio-3-small-sfx-gguf, "
+        "wan22-ti2v-5b-gguf (start image; video is slow) and ltx25-distilled-gguf (video with sound, about 26 GB of system "
+        "RAM, gated text encoder) through the Vulkan engine, and sound (stable-audio-3-small-sfx-gguf, "
         "stable-audio-3-medium-gguf) and the narrator voice through audio.cpp; health shows vulkan_engine and "
         "vulkan_audio; on the RX 5000 and RX 6500/6400 the user can switch to ComfyUI with ROCm, experimental: "
-        "compute_engine() shows rocm_optional). The user can also let stable-diffusion.cpp (CUDA or Vulkan) compute the SDXL models and "
+        "compute_engine() shows rocm_optional; Radeons with ROCm and 8 GB also get the four -gguf models, which then "
+        "compute through Vulkan while everything else stays with ROCm). The user can also let stable-diffusion.cpp (CUDA or Vulkan) compute the SDXL models and "
         "wan21-t2v-1.3b on an NVIDIA card (Models -> Your hardware, or compute_engine()); health().engine shows what "
         "computes, and jobs with features sd.cpp lacks (ControlNet, reference images, video LoRAs) still run in "
         "ComfyUI. "
@@ -206,8 +214,14 @@ server = MCPServer(
         "the voice. Only take voices over from recordings whose speakers agreed.\n\n"
         "STUDIO: studio_* tools build a whole video in a project with two timelines: a composition of scenes "
         "(prompt, model, duration on the lanes video/voice/music/sfx) with markers, and an edit with real clips "
-        "on V1/V2/A1/A2. Add one scene per shot, studio_generate(wait=True), check the takes, edit.conform, then "
-        "studio_export. Voice scenes: the prompt is the spoken text, params voice (description), voice_from (a "
+        "on V1/V2/A1/A2. From an idea: ask only what changes the plan (length, format, look, who speaks, music), "
+        "plan one scene of 4-5 s per shot (at 1080p on 16 GB, 6 s took 20 min) and show the plan; make start images first for people and recurring looks "
+        "(FLUX 3 or Krea 2, batch_size=4, the same person via reference_asset_ids; photo-real ones end with 'The "
+        "picture fills the whole frame from edge to edge.') and let the user choose; video scenes get "
+        "params.image_asset_id and a one-paragraph present-tense prompt that names the motion, every moving background "
+        "element and loud sounds; chain_from joins shots that continue each other. Then studio_estimate, "
+        "studio_generate (wait=False for long runs, poll studio_get), check every take with view_asset and regenerate "
+        "misses with a new seed, edit.conform; export only when the user asks, many cut themselves. Voice scenes: the prompt is the spoken text, params voice (description), voice_from (a "
         "scene id: same voice as its take; that scene is generated first), voice_asset_id/voice_text, language; "
         "a voice scene takes the length of its take. Characters (studio_command character.add): a LoRA for the look "
         "(e.g. one the user trained, added with add_lora) plus a voice; image/video scenes list them in "
@@ -1267,7 +1281,8 @@ async def generate_video(
         back" looked like a sneeze, so describe them small and physical;
       - no extend_asset_id (see there); keep explosions, flying dirt and hands away from the face;
       - on a 16 GB card at most 6 s (145 frames) at 1920x832: 8 s with quality='dfr' took 20
-        minutes once and hit the one-hour limit another time. Build longer scenes from parts.
+        minutes once and hit the one-hour limit another time; at 1920x1088 with quality='dfr' at most
+        5 s (121 frames): 4 s took 228 s, 6 s about 20 minutes. Build longer scenes from parts.
 
     MINIMAX H3: see the instructions (license!). Leave width, height, frames and fps empty: they then come from
     the model (features.sizes[0], features.default_frames, 24 fps; frames on the 17k+5 grid, 124 = 5.2 s, up to
@@ -1668,6 +1683,151 @@ async def copy_asset(asset_id: str, destination: str) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------------------------------- Studio
+
+
+# Die ausführliche Anleitung für Agenten (docs/CLAUDE_CODE.md, seit 1.5.0 mit dem Setup ausgeliefert, Nutzer 3.12.2026:
+# „stelle sicher dass ein agent auf einem anderem pc das studio anhand von mcp leitfaden und dokumentation bedienen
+# kann“). Thema -> Überschriften (## …), deren Abschnitte samt Unterabschnitten zurückkommen.
+GUIDE_TOPICS: dict[str, tuple[str, ...]] = {
+    "studio": ("Studio: whole videos from scenes",),
+    "video": ("Video",),
+    "images": ("Images",),
+    "settings": ("Recommended settings at a glance",),
+    "workflow": ("Workflow", "Run times"),
+    "audio": ("Audio",),
+    "photos": ("Old photos: restore, colorize, sharpen",),
+    "3d": ("Image to 3D",),
+    "hardware": ("VRAM: one card, one model",),
+    "licenses": ("Licenses",),
+    "errors": ("Reading errors correctly",),
+}
+
+
+def _guide_text() -> str:
+    for path in (config.ROOT / "docs" / "CLAUDE_CODE.md", Path(__file__).resolve().parents[2] / "docs" / "CLAUDE_CODE.md"):
+        if path.exists():
+            return path.read_text(encoding="utf-8")
+    return ""
+
+
+def _guide_sections(text: str, headings: tuple[str, ...]) -> str:
+    out, keep = [], False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            keep = line[3:].strip() in headings
+        if keep:
+            out.append(line)
+    return "\n".join(out).strip()
+
+
+@server.tool()
+async def guide(topic: str = "studio") -> dict[str, Any]:
+    """The detailed guide for agents, with the rules and measurements behind every recommendation (the same text as
+    docs/CLAUDE_CODE.md on GitHub). Read guide("studio") and guide("video") before you build a Studio project from an
+    idea, guide("images") before start images or other pictures, guide("settings") for the measured settings at a
+    glance.
+
+    Args:
+        topic: studio, video, images, settings, workflow, audio, photos, 3d, hardware, licenses, errors; "topics"
+            lists them with their headings.
+    """
+    text = _guide_text()
+    if not text:
+        return {"ok": False, "error": "The guide is missing from this installation (docs/CLAUDE_CODE.md)."}
+    key = (topic or "studio").strip().lower()
+    if key not in GUIDE_TOPICS:
+        return {"ok": True, "topics": {k: list(v) for k, v in GUIDE_TOPICS.items()}}
+    return {"ok": True, "topic": key, "text": _guide_sections(text, GUIDE_TOPICS[key])}
+
+
+@server.tool()
+async def view_asset(asset_id: str, frames: int = 3, max_side: int = 1280) -> Any:
+    """Shows an image, or frames spread over a video (start, middle, end), as pictures in this reply, so you can
+    check a result yourself before you pass it on or build on it: faces and eyes, hands, lettering, whether the
+    action happened, whether the start image was kept, black bars. Works over a remote MCP connection too. Sound
+    cannot be checked this way: ask the user to listen to speech, music and sound effects.
+
+    Args:
+        asset_id: From generate_*, studio_get (a scene's take) or list_assets.
+        frames: For videos, 1 to 6 frames spread over the clip (default 3).
+        max_side: Longest side of each picture in pixels, 512 to 1920; 1280 keeps faces and lettering judgeable.
+    """
+    from mcp.server.mcpserver import Image
+    from . import sdcpp
+    import tempfile
+    async with await _client() as c:
+        r = await c.get(f"/api/assets/{asset_id}")
+        if r.status_code >= 400:
+            return f"Asset not found: {asset_id}"
+        a = r.json()
+    # Hochgeladene Dateien (Art "upload", etwa das Foto des Nutzers als Vorlage) nach der Endung: Bild oder Video
+    suffix = Path(a.get("filename") or "").suffix.lower()
+    shown = a.get("kind")
+    if shown == "upload":
+        shown = ("image" if suffix in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")
+                 else "video" if suffix in (".mp4", ".webm", ".mov", ".mkv", ".m4v", ".avi") else "upload")
+    if shown not in ("image", "video"):
+        return f"{asset_id} is a {a.get('kind')} asset; only images and videos can be shown."
+    src = (await _asset_dir()) / a["filename"]
+    if not src.exists():
+        return f"File missing: {src}"
+    side = max(512, min(1920, int(max_side)))
+    with tempfile.TemporaryDirectory(prefix="nvai-look-") as tmp:
+        try:
+            info = await asyncio.to_thread(sdcpp._tool, "look", str(src), tmp, str(max(1, min(6, int(frames)))),
+                                           str(side))
+        except RuntimeError as exc:
+            return f"Could not read {a['filename']}: {exc}"
+        times = [f["time"] for f in info.get("frames", [])]
+        head = (f"{shown} {asset_id} ({a['filename']}), {info.get('width')} × {info.get('height')}"
+                + (f", {info.get('duration')} s, frames at {times} s" if shown == "video" else "")
+                + f". Prompt: {(a.get('prompt') or '')[:300]}")
+        return [head] + [Image(data=Path(f["path"]).read_bytes(), format="jpeg") for f in info.get("frames", [])]
+
+
+@server.tool()
+async def system_check() -> dict[str, Any]:
+    """Checks this computer the way the setup assistant in the app does (rule-based): graphics card and how it computes
+    (NVFP4, INT8, ROCm or Vulkan), driver, PyTorch, system RAM, processor, the drive of the model folder with its bus,
+    type and measured read speed, and findings with recommendations (for example a slow USB drive or little free
+    space). Also the model this card should use per task (video, start images, images, music, voice, photos). Takes a
+    few seconds because it measures the drive. Tell the user about every finding that is not 'ok'."""
+    async with await _client() as c:
+        r = await c.get("/api/setup", timeout=120.0)
+        if r.status_code >= 400:
+            return {"ok": False, "error": r.text[:300]}
+        data = r.json()
+    a = data.get("analysis") or {}
+    return {"ok": True, "os": a.get("os"), "gpu": {k: (a.get("gpu") or {}).get(k) for k in
+                                                     ("name", "vram_gb", "arch", "path", "driver")},
+            "cpu": a.get("cpu"), "ram_gb": a.get("ram_gb"), "torch": a.get("torch"), "comfyui": a.get("comfyui"),
+            "models_drive": a.get("models_drive"), "findings": a.get("findings"),
+            "models_per_task": {x["task"]: (x.get("model") or {}).get("id") for x in (data.get("plan") or {}).get("tasks", [])}}
+
+
+@server.tool()
+async def studio_estimate(project_id: str, scene_ids: list[str] | None = None) -> dict[str, Any]:
+    """Estimated computing time per scene before you generate, built from the same requests as studio_generate:
+    measured on this machine once a model has run twice ('history'), otherwise estimated from the hardware catalog
+    ('estimate', 'rough'), plus the cold start of the engine and model loading. Tell the user the total before a long
+    run and let them shorten it (fewer scenes, draft size, standard instead of DFR).
+
+    Args:
+        project_id: From studio_projects or studio_create.
+        scene_ids: Only these scenes; default every scene without a take.
+    """
+    async with await _client() as c:
+        r = await c.post(f"/api/studio/projects/{project_id}/estimate",
+                         json={"scene_ids": scene_ids} if scene_ids else {})
+        if r.status_code >= 400:
+            return {"ok": False, "error": r.text[:300]}
+        scenes = r.json().get("scenes") or {}
+    known = [s.get("seconds") for s in scenes.values() if s.get("seconds") is not None]
+    # Kaltstart einmal, Laden einmal je Modell (die Schlange ordnet nach Modell, studio.generate)
+    start = max([(s.get("cold") or {}).get("start", 0.0) for s in scenes.values()] or [0.0])
+    loads = {s.get("model_id"): (s.get("cold") or {}).get("load", 0.0) for s in scenes.values()}
+    total = round(sum(known) + start + sum(loads.values())) if known else None
+    return {"ok": True, "scenes": scenes, "total_s": total, "unknown": len(scenes) - len(known)}
 
 
 @server.tool()

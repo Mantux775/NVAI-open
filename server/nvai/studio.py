@@ -2091,7 +2091,8 @@ def _video_size(model_id: str | None, p: dict[str, Any], params: dict[str, Any])
         return {"width": long_side, "height": short_side} if w >= h else {"width": short_side, "height": long_side}
     big = max(w, h) >= 1900
     long_side, short_side = (1920, 1088) if big else (1280, 704)
-    if not (model_id or "").startswith("ltx"):
+    # LTX-2.5 über Vulkan (seit 1.5.0) nicht in Projektgröße: auf einer RX 580 wären 1080p Stunden und zu viel Speicher
+    if not (model_id or "").startswith("ltx") or (entry or {}).get("engine") == "sdcpp":
         rec = (feats.get("recommended") or {}).get("size")
         long_side, short_side = (max(rec), min(rec)) if rec else (832, 480)
     return {"width": long_side, "height": short_side} if w >= h else {"width": short_side, "height": long_side}
@@ -3206,9 +3207,12 @@ def _import_extras(z: zipfile.ZipFile, members: set[str], a: dict[str, Any], exi
 NON_EN = re.compile(r"[äöüßÄÖÜ]|\b(der|das|und|ein|eine|einen|eines|einem|einer|mit|auf|bei|vom|zum|zur|dem|des|ist|"
                     r"sind|nicht|sich|unter|hinter|nach|aus|wird|steht|geht|zieht|hebt|langsam|seine|ihre|alten|alte|"
                     r"kleine|kleiner|große|großen|hellem|dunklen)\b", re.IGNORECASE)
+# Gesprochenes in Anführungszeichen darf in jeder Sprache stehen (seit 1.5.0: ein deutscher Satz im englischen Prompt
+# löste sonst den Hinweis aus)
+QUOTED = re.compile(r"[\"“„«»][^\"“”„«»]*[\"”“«»]")
 # Videomodelle mit eigenem Ton (wizard.SOUND_FAMILIES nennt die des Assistenten); MiniMax H3 macht Stereoton
 SOUND_FAMILIES = ("ltx25", "ltx23", "kandinsky6", "minimax_h3", "minimax_h3_ref2va", "minimax_h3_fast",
-                  "minimax_h3_tiny")
+                  "minimax_h3_tiny", "ltx25_gguf")
 
 
 def _vram_gb() -> float | None:
@@ -3225,7 +3229,7 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
         return out
     params = s.get("params") or {}
     text = s.get("prompt") or ""
-    if text.strip() and NON_EN.search(text):
+    if text.strip() and NON_EN.search(QUOTED.sub(" ", text)):
         out.append(t("Der Prompt ist nicht englisch. Die Modelle verstehen ganze englische Sätze am besten: „Prompt "
                      "ausbauen“ übersetzt und ergänzt ihn.",
                      "The prompt is not in English. The models understand whole English sentences best: “Expand "
@@ -3236,12 +3240,15 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
     family = str((registry.get_entry(model_id) or {}).get("family") or "") if model_id else ""
     size = _video_size(model_id, p, params)
     full_hd = family.startswith("ltx") and max(size["width"], size["height"]) >= 1900
-    if full_hd and vram and vram <= 16.5 and seconds(s["duration"]) > 6.05:
-        # gemessen auf 16 GB: 6 s DFR in 1920 × 1088 21–25 min, 8 s in 1920 × 832 über eine Stunde
-        out.append(t("Länger als 6 s in 1080p: Auf Karten bis 16 GB kann LTX-2.5 daran über eine Stunde rechnen. Besser "
-                     "in Szenen bis 6 s teilen und mit „Anschluss an“ verbinden.",
-                     "Longer than 6 s at 1080p: on cards with up to 16 GB, LTX-2.5 can take over an hour for this. "
-                     "Better split it into scenes of up to 6 s and link them with “Chain to”."))
+    if full_hd and vram and vram <= 16.5 and seconds(s["duration"]) > 5.05:
+        # gemessen auf 16 GB: 6 s DFR in 1920 × 1088 21–25 min (4.12.2026 im Studio mit Startbild 1193 s, 4 s 228 s,
+        # 5 s ~330 s), 8 s in 1920 × 832 über eine Stunde; seit 1.5.0 schon ab mehr als 5 s
+        out.append(t("Länger als 5 s in 1080p: Auf Karten bis 16 GB dauern 6 s in höchster Qualität rund 20 Minuten "
+                     "(5 s rund 5), 8 s über eine Stunde. Besser in Szenen bis 5 s teilen und mit „Anschluss an“ "
+                     "verbinden.",
+                     "Longer than 5 s at 1080p: on cards with up to 16 GB, 6 s in the best quality take about 20 "
+                     "minutes (5 s about 5), 8 s over an hour. Better split it into scenes of up to 5 s and link them "
+                     "with “Chain to”."))
     if full_hd and vram and vram < 15:
         out.append(t("Diese Karte hat weniger als 15 GB: Für 1080p lädt LTX-2.5 während des Rechnens nach, das dauert "
                      "deutlich länger. Der Assistent nimmt hier 1280 × 704 (Projekt auf 1280 × 720 stellen).",

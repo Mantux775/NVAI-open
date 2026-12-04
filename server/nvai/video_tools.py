@@ -513,6 +513,89 @@ def finish_audio(src: str, out: str, ceiling_db: float) -> dict[str, Any]:
             "peak_db": round(20 * float(np.log10(max(peak, 1e-9))), 2)}
 
 
+def look(src: str, outdir: str, n: int, max_side: int) -> dict[str, Any]:
+    """Ein Bild bzw. `n` Einzelbilder über ein Video verteilt (Anfang, Mitte, Ende) als JPEG mit höchstens `max_side`
+    Pixeln an der langen Seite, für view_asset (MCP, seit 1.5.0): So sieht ein Agent die Ergebnisse selbst, auch über
+    eine MCP-Verbindung von einem anderen Rechner aus."""
+    from PIL import Image
+    out = Path(outdir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    def save(img: Any, name: str) -> str:
+        img = img.convert("RGB")
+        w, h = img.size
+        f = min(1.0, float(max_side) / max(w, h))
+        if f < 1.0:
+            img = img.resize((max(1, round(w * f)), max(1, round(h * f))), Image.LANCZOS)
+        path = out / name
+        img.save(path, quality=88)
+        return str(path)
+
+    if Path(src).suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"):
+        with Image.open(src) as im:
+            size = im.size
+            return {"width": size[0], "height": size[1], "frames": [{"path": save(im, "0.jpg"), "time": None}]}
+    with av.open(src) as c:
+        stream = c.streams.video[0]
+        if stream.duration and stream.time_base:
+            duration = float(stream.duration * stream.time_base)
+        else:
+            duration = float(c.duration or 0) / 1e6
+        n = max(1, min(6, int(n)))
+        targets = [duration * (0.5 if n == 1 else 0.08 + 0.84 * i / (n - 1)) for i in range(n)]
+        frames: list[dict[str, Any]] = []
+        width = height = 0
+        for i, t in enumerate(targets):
+            c.seek(int(max(0.0, t - 0.5) / float(stream.time_base)), stream=stream, backward=True)
+            pick = None
+            for frame in c.decode(stream):
+                pick = frame
+                if frame.time is not None and frame.time >= t:
+                    break
+            if pick is None:
+                continue
+            width, height = pick.width, pick.height
+            frames.append({"path": save(pick.to_image(), f"{i}.jpg"),
+                           "time": round(float(pick.time or 0.0), 2)})
+    return {"width": width, "height": height, "duration": round(duration, 2), "frames": frames}
+
+
+def finish_video(src: str, out: str, ceiling_db: float) -> dict[str, Any]:
+    """Video von stable-diffusion.cpp mit Ton (LTX-2.5 über Vulkan, seit 1.5.0): das Bild unverändert übernehmen, den
+    Ton (PCM im WebM, das Browser nicht abspielen) wie im ComfyUI-Weg begrenzen (Spitzen höchstens `ceiling_db`, ganzes
+    Stück leiser, keine Kompression) und als Opus mit 192 kbit/s in eine neue WebM-Datei legen."""
+    rate = 48000
+    audio = _audio_all(src, rate)
+    peak = 0.0
+    with av.open(src) as inp, av.open(out, "w", format="webm") as c:
+        vin = inp.streams.video[0]
+        vout = c.add_stream_from_template(vin)
+        aout = None
+        if audio is not None and audio.size:
+            peak = float(np.max(np.abs(audio)))
+            limit = 10 ** (float(ceiling_db) / 20)
+            if peak > limit:
+                audio = audio * (limit / peak)
+            aout = c.add_stream("libopus", rate=rate)
+            aout.bit_rate = 192000
+            aout.layout = "stereo"
+        for packet in inp.demux(vin):
+            if packet.dts is None:
+                continue
+            packet.stream = vout
+            c.mux(packet)
+        if aout is not None:
+            frame = av.AudioFrame.from_ndarray(np.ascontiguousarray(audio.astype(np.float32)), format="fltp",
+                                               layout="stereo")
+            frame.sample_rate = rate
+            frame.pts = 0
+            for packet in aout.encode(frame):
+                c.mux(packet)
+            for packet in aout.encode(None):
+                c.mux(packet)
+    return {"audio": aout is not None, "peak_db": round(20 * float(np.log10(max(peak, 1e-9))), 2)}
+
+
 def main(argv: list[str]) -> None:
     cmd = argv[0] if argv else ""
     if cmd == "info" and len(argv) == 2:
@@ -544,6 +627,10 @@ def main(argv: list[str]) -> None:
                                 int(argv[8]), int(argv[9]), int(argv[10]))
     elif cmd == "to-wav" and len(argv) == 4:
         result = to_wav(argv[1], argv[2], float(argv[3]))
+    elif cmd == "look" and len(argv) == 5:
+        result = look(argv[1], argv[2], int(argv[3]), int(argv[4]))
+    elif cmd == "finish-video" and len(argv) == 4:
+        result = finish_video(argv[1], argv[2], float(argv[3]))
     elif cmd == "finish-audio" and len(argv) == 4:
         result = finish_audio(argv[1], argv[2], float(argv[3]))
     else:

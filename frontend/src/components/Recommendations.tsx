@@ -78,6 +78,15 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
+      head: t('Z-Image Turbo (Vulkan): Platz über dem Kopf', 'Z-Image Turbo (Vulkan): space above the head'),
+      text: t(
+        'Mit „medium shot from the waist up, his whole head inside the frame with space above it“ war der Kopf in vier '
+          + 'von vier Bildern ganz drin, ohne den Satz in keinem, auch nicht im Hochformat.',
+        'With “medium shot from the waist up, his whole head inside the frame with space above it” the whole head '
+          + 'was in four of four images, without it in none, not even in portrait format.',
+      ),
+    },
+    {
       head: t('Kleine Gesichter: Augen prüfen', 'Small faces: check the eyes'),
       text: t(
         'Bei ganzen Figuren in 1920 × 1088 ist der Kopf rund 100 px groß; FLUX 3 malte die Augen dann schief oder '

@@ -163,3 +163,36 @@ button.flow-chip { cursor: pointer; font: inherit; font-size: 12px; }
 @media (prefers-reduced-motion: reduce) {
   .flow-bar i { transition: none; }
 }
+
+/* Einrichtungsassistent (seit 1.5.0) */
+.setup-btn { white-space: nowrap; }
+.setup-btn.due { border-color: var(--accent); color: var(--accent); }
+.setup-dialog { width: min(820px, 100%); }
+.setup-steps { display: flex; flex-wrap: wrap; gap: 6px; }
+.setup-step { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 12px; color: var(--muted); }
+.setup-step.on { border-color: var(--accent); color: var(--text); }
+.setup-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: 13px; }
+.setup-facts > span:nth-child(odd) { color: var(--muted); }
+.setup-findings { display: flex; flex-direction: column; gap: 6px; }
+.setup-finding { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.45; }
+.setup-level {
+  flex: 0 0 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; border: 1px solid var(--line);
+}
+.setup-level.ok { color: #b6e35f; border-color: var(--accent-dim); }
+.setup-level.info { color: #5aa9ff; border-color: #284a70; }
+.setup-level.warn { color: #e3a72f; border-color: #6b5320; }
+.setup-level.err { color: var(--danger); border-color: #7a2a2a; }
+.setup-mode { flex: 1 1 220px; }
+.setup-tasks { display: flex; flex-direction: column; gap: 6px; }
+.setup-task {
+  display: grid; grid-template-columns: minmax(200px, max-content) minmax(0, 1fr) max-content; gap: 12px; align-items: center;
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 13px;
+}
+.setup-task.off { opacity: 0.55; }
+.setup-task-name { display: flex; gap: 8px; align-items: center; justify-content: flex-start; white-space: nowrap; }
+.setup-task-name input[type="checkbox"] { width: auto; flex: none; margin: 0; padding: 0; }
+.setup-task-model select { max-width: 100%; }
+.setup-task-size { text-align: right; white-space: nowrap; }
+.setup-test { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+@media (max-width: 640px) { .setup-task { grid-template-columns: 1fr; } .setup-task-size { text-align: left; } }

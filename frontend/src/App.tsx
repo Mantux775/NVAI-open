@@ -15,6 +15,7 @@ import { AudioPanel } from './panels/Audio'
 import { JobDock, JobsChip, originTab } from './flow/JobDock'
 import { applyJobEvent, syncJobs, type TrackedJob } from './flow/jobs'
 import { Welcome, type Intent } from './flow/Welcome'
+import { SetupAssistant } from './flow/SetupAssistant'
 
 type Tab = 'generate' | 'studio' | 'vhs' | 'history' | 'models' | 'loras' | 'audio'
 
@@ -34,12 +35,13 @@ const TABS: { id: Tab; label: string }[] = [
 ]
 
 // Sprachnamen stehen in ihrer eigenen Sprache, damit man sie in jeder Einstellung findet.
-// Sprachen der Oberfläche, jede in ihrem eigenen Namen (Chinesisch und Französisch seit 0.5.39)
+// Sprachen der Oberfläche, jede in ihrem eigenen Namen (Chinesisch und Französisch seit 0.5.39, Türkisch seit 1.5.0)
 const LANGS: { id: Lang; name: string }[] = [
   { id: 'en', name: 'English' },
   { id: 'de', name: 'Deutsch' },
   { id: 'zh', name: '简体中文' },
   { id: 'fr', name: 'Français' },
+  { id: 'tr', name: 'Türkçe' },
 ]
 
 export function App() {
@@ -88,6 +90,22 @@ export function App() {
     look()
     const timer = window.setInterval(look, 6 * 3600 * 1000)
     return () => window.clearInterval(timer)
+  }, [])
+
+  // Einrichtungsassistent (seit 1.5.0): Knopf an der GPU-Anzeige; nach einem Update öffnet er sich einmal von selbst
+  // (setup.json merkt sich die Version, mit der er zuletzt lief; beim allerersten Start übernimmt das Willkommen)
+  const [setupOpen, setSetupOpen] = useState(false)
+  const [setupDue, setSetupDue] = useState(false)
+  useEffect(() => {
+    api.setupState().then((d) => {
+      if (d.state.after_update) {
+        setSetupDue(true)
+        setSetupOpen(true)
+      } else if (!d.state.done_version) {
+        // erster Start (das Willkommen richtet ein): Version merken, damit der Assistent nach dem nächsten Update kommt
+        api.setupSave(d.state.mode, d.state.tasks).catch(() => {})
+      }
+    }).catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -278,6 +296,12 @@ export function App() {
             <VramChip name={health?.gpu?.name} label={vram} pct={vramPct} engine={health?.engine}
               onChanged={refreshHealth} />
           )}
+          <button type="button" className={setupDue ? 'btn small setup-btn due' : 'btn small setup-btn'}
+            onClick={() => setSetupOpen(true)}
+            title={t('Einrichtungsassistent: Rechner prüfen, Laufwerk messen, passende Modelle laden und einstellen',
+              'Setup assistant: check the computer, measure the drive, download and select the right models')}>
+            {t('Einrichten', 'Set up')}
+          </button>
 
           <span className="loaded">
             {loaded.length === 0 ? (
@@ -347,6 +371,10 @@ export function App() {
       </header>
 
       {reporting && <ReportDialog onClose={() => setReporting(false)} />}
+      {setupOpen && (
+        <SetupAssistant downloads={downloads} onClose={() => { setSetupOpen(false); setSetupDue(false) }}
+          onOpenModels={() => setTab('models')} onCreate={(video) => startIntent(video ? 'video' : 'image')} />
+      )}
 
       {notice && (
         <div

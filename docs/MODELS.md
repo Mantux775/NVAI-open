@@ -265,13 +265,37 @@ an RTX 4060 it predicts 3.1 times slower than the 5060 Ti, measured with FLUX 3 
 jobs, the assistant uses your real times instead.
 
 **Older Radeons and Intel cards** (RX 5000, Vega, Polaris, Intel Arc) compute through Vulkan since 0.5.35: FLUX.2
-Klein 4B, Z-Image Turbo, FLUX 3 Image Klein (all three as GGUF) and the SDXL models for images, Wan 2.1 T2V 1.3B and
-Wan 2.2 TI2V 5B (start image) for video, Stable Audio 3 (Vulkan) for sound and Qwen3-TTS for the voice; Generate and
+Klein 4B, Z-Image Turbo, FLUX 3 Image Klein (all three as GGUF) and the SDXL models for images, LTX-2.5 with sound
+(GGUF, from 32 GB of system memory), Wan 2.1 T2V 1.3B and Wan 2.2 TI2V 5B (start image) for video, Stable Audio 3 (Vulkan) for sound and Qwen3-TTS for the voice; Generate and
 the Studio pick them by themselves. On the RTX 5060 Ti limited to an 8 GB card and without its matrix
 units, like an RX 5700 XT: SDXL 1024² with 28 steps in 57 s (CUDA 16 s, DirectML until 0.5.34: 83 s), 30 s of music in
 8 s. Details: [DIRECTML.md](DIRECTML.md). On the RX 5000 and RX 6500/6400, ComfyUI with ROCm can be chosen instead
 since 0.5.38 (experimental, [INSTALL.md](INSTALL.md#amd-radeon-and-several-graphics-cards-experimental)); then the
-recommendations of the other Radeons apply.
+recommendations of the other Radeons apply. Radeons with ROCm and 8 GB (RX 6600, RX 7600 and the like) also get the
+GGUF models, because the INT8 versions do not fit into their memory; those few compute through Vulkan.
+
+On these cards the time on every model is a rough estimate: the measurement of the card class from
+[CARDS.md](CARDS.md), scaled by the card's compute power (an RX 580 about 3.8 times, an RX 5700 XT about 2.4 times
+the measured time). After two runs of your own, your real times count.
+
+### Setup assistant (since 1.5.0)
+
+**Set up** at the top, next to the graphics card, opens the setup assistant; after an update it opens once by itself.
+It works by fixed rules, without an AI model, in three steps:
+
+1. **Your computer:** system, processor, system RAM, graphics card with driver, PyTorch, and the drive of the model
+   folder. It reads a piece of the largest model past the Windows cache and warns when the drive is slow (below
+   200 MB/s, a USB drive or a hard disk) or nearly full (below 80 GB), with a faster internal SSD as a suggestion if
+   there is one. Measured here: about 5,400 MB/s on an NVMe SSD, about 545 MB/s on a SATA SSD.
+2. **Set up:** per task (video with sound, start images, images, music, sound effects, narrator voice, old photos) the
+   model for this card, with size and the typical time. *Automatic* takes the recommended ones, *Choose yourself*
+   offers the alternatives. If the first choice would take more than five minutes per image on this card, it takes
+   the fastest recommended one instead. Downloads run in the background; the models become active once they are there.
+3. **Test and start:** one test image shows that everything works and how long it took next to the estimate.
+
+![The setup assistant: the computer with a measured model drive, then the models per task](images/setup-assistant.jpg)
+
+REST: `GET /api/setup` (`?analyze=false` without the check), `PUT /api/setup {mode, tasks}`; MCP: `system_check`.
 
 ### NVFP4 or INT8
 

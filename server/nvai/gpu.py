@@ -573,6 +573,38 @@ def detect(force: bool = False) -> dict[str, Any] | None:
     return next((c for c in cards if c["index"] == idx), cards[0])
 
 
+def ram_gb() -> float | None:
+    """Arbeitsspeicher des Rechners in GB (Windows: GlobalMemoryStatusEx), None wenn unbekannt. Testschalter
+    NVAI_SIMULATE_RAM_GB (seit 1.5.0: LTX-2.5 über Vulkan braucht rund 26 GB)."""
+    sim = os.getenv("NVAI_SIMULATE_RAM_GB")
+    if sim:
+        try:
+            return float(sim)
+        except ValueError:
+            pass
+    if sys.platform != "win32":
+        try:
+            return round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024 ** 3, 1)
+        except (AttributeError, ValueError, OSError):
+            return None
+    try:
+        import ctypes
+
+        class _MemStatus(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        m = _MemStatus()
+        m.dwLength = ctypes.sizeof(_MemStatus)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+            return None
+        return round(m.ullTotalPhys / 1024 ** 3, 1)
+    except (OSError, AttributeError):
+        return None
+
+
 def vram_gb() -> float | None:
     """Nutzbarer Videospeicher in GB, oder None wenn keine Karte erkannt wurde."""
     info = detect()

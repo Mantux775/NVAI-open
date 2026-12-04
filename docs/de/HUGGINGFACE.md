@@ -21,6 +21,7 @@ die Anfrage von Hand.
 | [Lightricks/LTX-2.5-22b-IC-LoRA-Layout-To-Render](https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Layout-To-Render) | optional: „Layout-Video“ (Layout to Render) bei LTX-2.5 |
 | [Lightricks/LTX-2.5-22b-LoRA-Cinemagraph](https://huggingface.co/Lightricks/LTX-2.5-22b-LoRA-Cinemagraph) | optionale LoRA: Cinemagraph (stehendes Bild, einzelne Teile bewegen sich) |
 | [Lightricks/LTX-2.5-22b-LoRA-Slow-Motion-Control](https://huggingface.co/Lightricks/LTX-2.5-22b-LoRA-Slow-Motion-Control) | optionale LoRA: Zeitlupe |
+| [elix3r/gemma4-12b-with-proj-ltx-2.5-GGUF](https://huggingface.co/elix3r/gemma4-12b-with-proj-ltx-2.5-GGUF) | LTX-2.5 über Vulkan auf älteren Radeons und Intel-Karten: sein Text-Encoder |
 
 Nötig sind nur die Repositorys der Modelle, die man laden will.
 

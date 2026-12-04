@@ -296,6 +296,21 @@ async def _install_task(backend: str) -> None:
         _install["error"] = str(exc) or exc.__class__.__name__
 
 
+async def ensure(backend: str) -> None:
+    """Programm laden, falls es fehlt, und darauf warten (seit 1.5.0: der erste GGUF-Auftrag einer Radeon mit ROCm und
+    8 GB, sdcpp.gguf_card). Läuft schon ein Download, wird auf ihn gewartet; ein Fehler kommt als RuntimeError."""
+    for _ in range(2):  # lief gerade ein anderer Download (Reparatur), danach den eigenen
+        if installed(backend):
+            return
+        if _task is None or _task.done():
+            start_install(backend)
+        if _task is not None:
+            await asyncio.shield(_task)
+    if not installed(backend):
+        raise RuntimeError((_install or {}).get("error") or t(
+            "Die Vulkan-Engine ließ sich nicht laden.", "The Vulkan engine could not be loaded."))
+
+
 async def install(backend: str) -> None:
     """Release-Dateien laden, SHA-256 pruefen, in einen frischen Ordner entpacken, mit --list-devices pruefen, ob das
     Programm eine Karte sieht (Vulkan: eine eigene, uma 0), dann an seinen Platz legen."""

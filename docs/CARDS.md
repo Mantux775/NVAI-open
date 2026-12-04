@@ -27,8 +27,8 @@ and Intel Arc. Status: December 2026.
 | NVIDIA RTX 50 | ComfyUI (CUDA) | Qwen-Image-2512, FLUX 3 Klein, Krea 2 Turbo, MOSS-Image (NVFP4) | LTX-2.5 with sound, Wan 2.2 A14B for fast movement |
 | NVIDIA RTX 20 to 40 | ComfyUI (CUDA) | the same as INT8 | the same |
 | Radeon RX 9000 with 16 GB | ComfyUI (ROCm 10) | Qwen-Image (FP8), FLUX 3 Klein (bf16), Krea 2 (FP8), MOSS-Image (bf16), Z-Image (bf16) | LTX-2.5 (INT8) |
-| Radeon RX 9000 with 8 GB, RX 7000, RX 6600 to 6950 | ComfyUI (ROCm) | the INT8 versions | LTX-2.5 (INT8) |
-| Radeon RX 5000, RX 6500/6400 | Vulkan, ROCm as a choice | **FLUX.2 Klein 4B**, **Z-Image Turbo**, SDXL; FLUX 3 Klein on request | Wan 2.1 T2V 1.3B, **Wan 2.2 TI2V 5B** (start image), Wan 2.1 VACE 1.3B |
+| Radeon RX 9000 with 8 GB, RX 7000, RX 6600 to 6950 | ComfyUI (ROCm) | the INT8 versions; with 8 GB also the GGUF models of the Vulkan cards | LTX-2.5 (INT8); with 8 GB also the Vulkan video models |
+| Radeon RX 5000, RX 6500/6400 | Vulkan, ROCm as a choice | **FLUX.2 Klein 4B**, **Z-Image Turbo**, SDXL; FLUX 3 Klein on request | **LTX-2.5** with sound (from 32 GB of system memory), Wan 2.1 T2V 1.3B, **Wan 2.2 TI2V 5B** (start image), Wan 2.1 VACE 1.3B |
 | Radeon Vega, RX 400/500 (Polaris), Intel Arc | Vulkan | the same | the same |
 
 Bold: new for these cards, as GGUF through stable-diffusion.cpp. Sound and the narrator voice run on every card, on the
@@ -86,6 +86,7 @@ an RX 5700 XT or Vega 64 about twice as long (estimated).
   models and their 4 to 8 steps that costs hardly any time.
 - **SDXL** fits even without flash attention; with it, it is 9–15 % faster.
 - **The fastest** is FLUX.2 Klein 4B: an image in about 20 s, with a reference image in 32–38 s.
+- **Video with sound:** LTX-2.5 runs through Vulkan too. With the limits of an RX 580, 2 seconds at 832 × 480 with sound took 7.3 min, Wan 2.2 TI2V 10 min without sound. It needs about 26 GB of system memory, and its text encoder comes from a gated repository on Hugging Face ([guide](HUGGINGFACE.md)).
 
 Times on the RTX 5060 Ti with the limits of the class, per job including the program start, images at 1024 × 1024,
 video 2 s at 832 × 480:
@@ -148,18 +149,24 @@ Video measured with 8 steps and scaled to 30, except Polaris 8 GB (full runs). "
 
 ## What can still get better
 
-These points are left from the tests. We will tackle them soon.
+These points came up in the tests. Most of them are solved now; the rest follows.
 
 | Point | Status |
 |---|---|
-| Video decoding with FP16 (RX 5000, Vega) 3 to 6 times slower: the fast convolution of stable-diffusion.cpp fails its own check there, it takes a slower path | planned; check on a real card first |
-| Wan 2.2 TI2V turns moving figures blurry, even with calm motion (832 × 480) | planned: test other sampler settings and the trained size 1280 × 704 |
-| Z-Image Turbo cuts off heads | planned: portrait format for people, prompt patterns |
-| FLUX 3 Klein with a reference image takes 4 min | planned: smaller reference images |
+| Video decoding with FP16 (RX 5000, Vega) 3 to 6 times slower: the fast convolution of stable-diffusion.cpp fails its own check there, it takes a slower path | solved: NVAI-open now switches the fast convolution on for video. With the limits of an RX 5000, decoding took 48 instead of 201 s and the picture stayed the same (PSNR 44 dB). If a real card shows broken pictures, please report it |
+| Wan 2.2 TI2V turns moving figures blurry, even with calm motion (832 × 480) | solved: it now computes with flow shift 8 like ComfyUI's template, and a running dog stayed sharp (with the old value 3 its legs smeared). The trained size 1280 × 704 looks a little more natural but takes 2.6 times as long |
+| Z-Image Turbo cuts off heads | solved: name the framing and ask for space above the head ("medium shot from the waist up, his whole head inside the frame with space above it"). With it the whole head was in 4 of 4 images, without it in none; the portrait format alone did not help. The tip is under the model choice |
+| FLUX 3 Klein with a reference image takes 4 min | not possible for now: stable-diffusion.cpp brings every reference to about 1 MP by itself, a smaller one too, and setting it differently is no longer offered there. The fast choice with a reference image stays FLUX.2 Klein 4B (40 s) |
 | SDXL with flash attention always on (9–15 % faster) | waiting for numbers from a real Radeon |
-| The text encoder for Wan takes 6.4 GB of system memory | planned: a smaller GGUF version, important for PCs with 16 GB |
-| Cards with 4 GB fetch the weights from system memory for each step | planned: smaller versions that fit entirely on the card |
-| Radeons with ROCm and 8 GB (RX 6600, RX 7600): the INT8 models do not fit into graphics memory | open: offer the GGUF models there too |
+| The text encoder for Wan takes 6.4 GB of system memory | solved: Wan 2.2 TI2V now loads it as GGUF (Q4_K_M, 3.7 GB), and Wan 2.1 uses it too once it is there. In a test with Wan 2.1 the system memory went down from 7.2 to 4.4 GB at the same speed, and the videos were just as good |
+| Cards with 4 GB fetch the weights from system memory for each step | not needed: per the measurements above they lose hardly any time (FLUX.2 Klein 4B 19 instead of 21 s, Wan 2.1 13.6 instead of 14.2 min) |
+| Radeons with ROCm and 8 GB (RX 6600, RX 7600): the INT8 models do not fit into graphics memory | solved: they also get the GGUF models, which compute through Vulkan; everything else stays with ROCm |
 | Restoring, "Recompute face", masks and extending with the new models | planned |
-| Time estimates on these cards only after the first own run | planned: estimate from the measurements above |
+| Time estimates on these cards only after the first own run | solved: a rough time from the measurements above, scaled by the card's compute power, until your own runs count |
 | Real cards: RX 580, RX 5700 XT, RX 9060 XT, Intel Arc | reports welcome, easiest with "Report a problem" in the app |
+
+Two of the solved points, before and after (RX 580 limits on the RTX 5060 Ti):
+
+![Wan 2.2 TI2V through Vulkan, the same running dog: flow shift 3 up to 1.4.0, flow shift 8 since 1.5.0](images/ti2v-shift.jpg)
+
+![Z-Image Turbo: without the framing the head is cut off, with framing and space above the head it is whole](images/zimage-framing.jpg)

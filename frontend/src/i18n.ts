@@ -1,4 +1,5 @@
-// Sprache der Oberflaeche: Englisch, auf Wunsch Deutsch, Chinesisch (vereinfacht) oder Franzoesisch.
+// Sprache der Oberflaeche: Englisch, auf Wunsch Deutsch, Chinesisch (vereinfacht), Franzoesisch oder Tuerkisch (seit
+// 1.5.0).
 //
 // Die Wahl liegt in localStorage unter 'nvai-lang'. Ohne gueltigen Eintrag gilt Englisch,
 // auch in einem deutschen Browser -- so will es der Nutzer. Die Sprache wird einmal beim
@@ -13,9 +14,9 @@
 // Was vom Server kommt (Modellbeschreibungen, Prompt-Hinweise, Fehlermeldungen), ist dort
 // schon uebersetzt: api.ts schickt die Sprache als Accept-Language mit.
 
-export type Lang = 'en' | 'de' | 'zh' | 'fr'
+export type Lang = 'en' | 'de' | 'zh' | 'fr' | 'tr'
 
-const LANGS: readonly Lang[] = ['en', 'de', 'zh', 'fr']
+const LANGS: readonly Lang[] = ['en', 'de', 'zh', 'fr', 'tr']
 const STORAGE_KEY = 'nvai-lang'
 
 function readStored(): Lang {
@@ -117,8 +118,8 @@ function translate(en: string): string {
   return out
 }
 
-/** Text in der aktuellen Sprache. Reihenfolge wie in den anderen Apps: Deutsch, Englisch; Chinesisch und
- *  Franzoesisch kommen aus dem Sprachpaket (Schluessel: der englische Text). */
+/** Text in der aktuellen Sprache. Reihenfolge wie in den anderen Apps: Deutsch, Englisch; Chinesisch, Franzoesisch
+ *  und Tuerkisch kommen aus dem Sprachpaket (Schluessel: der englische Text). */
 export function t(de: string, en: string): string {
   if (current === 'de') return de
   if (current !== packLang) return en
@@ -127,5 +128,5 @@ export function t(de: string, en: string): string {
 
 /** Fuer toLocaleString und Intl: Zahlen und Daten im Format der gewaehlten Sprache. */
 export function locale(): string {
-  return { de: 'de-DE', zh: 'zh-CN', fr: 'fr-FR', en: 'en-US' }[current]
+  return { de: 'de-DE', zh: 'zh-CN', fr: 'fr-FR', tr: 'tr-TR', en: 'en-US' }[current]
 }

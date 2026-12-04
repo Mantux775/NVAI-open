@@ -89,6 +89,29 @@ def _install_nodes() -> None:
             shutil.copyfile(src, target)
 
 
+# Was ComfyUI selbst setzt bzw. NVAI-open braucht: in <Daten>/comfy_start.json nicht überschreibbar
+_OWN_ARGS = ("--port", "--listen", "--cpu", "--cuda-device", "--user-directory", "--output-directory",
+             "--temp-directory", "--models-directory", "--disable-auto-launch")
+
+
+def start_options() -> dict[str, Any]:
+    """Zusätzliche Startoptionen aus <Daten>/comfy_start.json (seit 1.5.0, zum Testen auf fremden Karten ohne neues
+    Release): {"args": ["--disable-dynamic-vram"], "env": {"COMFYUI_ENABLE_MIOPEN": "1"}, "amd_defaults": false}.
+    "amd_defaults": false lässt die AMD-Vorgaben weg (Compiler aus, HIP-Cache klein); den gepinnten Speicher nicht."""
+    try:
+        raw = json.loads((config.DATA_DIR / "comfy_start.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {"args": [], "env": {}, "amd_defaults": True}
+    if not isinstance(raw, dict):
+        return {"args": [], "env": {}, "amd_defaults": True}
+    args = [str(a) for a in raw.get("args") or [] if isinstance(a, (str, int, float))]
+    args = [a for i, a in enumerate(args) if not (a.split("=")[0] in _OWN_ARGS
+                                                    or (i and args[i - 1].split("=")[0] in _OWN_ARGS))]
+    env = {str(k): str(v) for k, v in (raw.get("env") or {}).items()
+           if isinstance(k, str) and k.replace("_", "").isalnum() and k.upper() == k}
+    return {"args": args, "env": env, "amd_defaults": raw.get("amd_defaults", True) is not False}
+
+
 def comfy_python() -> Path:
     """Interpreter des ComfyUI-venv (separat vom Server-venv, siehe Architektur)."""
     venv = config.COMFY_ROOT / ".venv"
@@ -200,6 +223,22 @@ class Backend:
             # #14250); ohne gepinnten Speicher lief derselbe Auftrag durch. Mit NVAI_SIMULATE_AMD rechnet ComfyUI auf der
             # echten NVIDIA-Karte und bleibt deshalb ohne den Schalter.
             args.append("--disable-pinned-memory")
+            if start_options()["amd_defaults"]:
+                # Seit 1.5.0: ComfyUIs Modell-Compiler (HIP-Graphen) aus. Auf ROCm kostete er rund 30 s je Schritt (ComfyUI
+                # #17573, RX 7900 XTX), brach LTX mit „aimdo memory compile error“ ab (#17096, comfy-aimdo #129; so auch
+                # LTX-2.5 auf der RX 9060 XT aus GitHub-Issue #5) und verdarb auf RDNA4 die Ausgabe eines Text-Encoders
+                # (#16222). Langsamer wird nur das Prompt-Ausbauen (Text Token für Token).
+                args.append("--disable-comfy-compiler")
+                if sys.platform == "win32" and "GPU_RESOURCE_CACHE_SIZE" not in os.environ:
+                    # Windows-HIP hält freigegebenen Grafikspeicher bis zu einem Achtel des VRAM als Cache, den es nicht als
+                    # belegt meldet; ComfyUI plante damit, spätere Aufträge liefen in den geteilten Speicher (ComfyUI
+                    # #16502: RX 9070 XT 36,5 statt 13,1 s/it, RX 9060 XT 2,27 → 8 s/it). 64 MiB wie in AMDs PR #17850.
+                    env = {**(env or os.environ), "GPU_RESOURCE_CACHE_SIZE": "64"}
+        if not mode:
+            extra = start_options()
+            if extra["args"] or extra["env"]:
+                args += extra["args"]
+                env = {**(env or os.environ), **extra["env"]}
         if self.key != "main":
             own = config.DATA_DIR / f"comfy-{self.key}"
             for flag, sub in (("--user-directory", "user"), ("--output-directory", "output"),

@@ -19,6 +19,7 @@ import subprocess
 import tempfile
 import time
 import uuid
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable
 
@@ -28,7 +29,7 @@ from .i18n import t
 # Was die Engine rechnet (Workflow-Namen des Katalogs). VACE 1.3B seit 0.5.35: Referenzbild ueber -i. Seit 3.12.2026 fuer
 # Karten ohne CUDA/ROCm (catalog.VULKAN_IMAGE_MODELS, VULKAN_VIDEO_MODELS): Wan 2.2 TI2V 5B mit Startbild ueber -i und
 # drei Diffusions-Transformer als GGUF mit einem Sprachmodell als Text-Encoder (--llm).
-VIDEO_WORKFLOWS = {"wan_t2v", "wan_vace", "wan22_ti2v_sdcpp"}
+VIDEO_WORKFLOWS = {"wan_t2v", "wan_vace", "wan22_ti2v_sdcpp", "ltx25_sdcpp"}
 DIT_IMAGE_WORKFLOWS = {"flux2_klein_sdcpp", "zimage_turbo_sdcpp", "flux3_klein_sdcpp"}
 IMAGE_WORKFLOWS = {"sdxl"} | DIT_IMAGE_WORKFLOWS
 WORKFLOWS = VIDEO_WORKFLOWS | IMAGE_WORKFLOWS
@@ -63,12 +64,42 @@ def _unsupported(workflow: str | None) -> tuple[tuple[str, str, str], ...]:
     return UNSUPPORTED
 
 
+def gguf_card() -> bool:
+    """Radeon mit ROCm und höchstens 8 GB (RX 6600, RX 7600 …; seit 1.5.0): Die empfohlenen INT8-Modelle passen dort
+    nicht in den Grafikspeicher. Die GGUF-Modelle (catalog, engine "sdcpp") rechnen dann über das Vulkan-Programm, ComfyUI
+    mit ROCm den Rest (Nutzer 3.12.2026 auf die Frage, ob diese Karten die GGUF-Modelle zusätzlich bekommen: „Ja,
+    zusätzlich anbieten“)."""
+    if gpu.cpu_mode() is not None or gpu.vendor() != "amd":
+        return False
+    # nur eigene Karten: Prozessorgrafik (780M, 890M …) sieht die Vulkan-Engine nicht als eigene Karte (engine.install)
+    cards = [c for c in gpu.list_gpus() if c.get("vendor") == "amd" and gpu._is_discrete(str(c.get("name") or ""))]
+    return bool(cards) and 0 < max(float(c.get("vram_total_gb") or 0) for c in cards) <= 8.5
+
+
+# Für die Dauer eines GGUF-Auftrags auf einer gguf_card(): Vulkan, obwohl der Rechenweg sonst ComfyUI ist (jobs._run_sdcpp)
+_forced: ContextVar[str | None] = ContextVar("nvai_sdcpp_forced", default=None)
+
+
+def force_vulkan(entry: dict[str, Any]) -> Any:
+    """Auf einer gguf_card() für einen GGUF-Auftrag Vulkan erzwingen; gibt das Token für reset_force zurück, sonst None."""
+    if entry.get("engine") != "sdcpp" or backend() is not None or not gguf_card():
+        return None
+    return _forced.set("vulkan")
+
+
+def reset_force(token: Any) -> None:
+    if token is not None:
+        _forced.reset(token)
+
+
 def backend() -> str | None:
     """Programm, mit dem sd.cpp hier rechnet ("cuda" oder "vulkan"), oder None: dann rechnet ComfyUI. Auto ist Vulkan
     auf Karten ohne CUDA/ROCm (gpu.cpu_mode), sonst ComfyUI; die Wahl unter „Deine Hardware“ steht in engine.json.
-    NVAI_SDCPP_ENGINE=0 schaltet sd.cpp ab."""
+    NVAI_SDCPP_ENGINE=0 schaltet sd.cpp ab. Während eines GGUF-Auftrags auf einer gguf_card() Vulkan (force_vulkan)."""
     if os.getenv("NVAI_SDCPP_ENGINE", "1") == "0":
         return None
+    if _forced.get():
+        return _forced.get()
     from . import engine
     eff = engine.effective()
     if eff["engine"] != "sdcpp" or not engine.installed(eff["backend"]):
@@ -98,6 +129,8 @@ def handles(entry: dict[str, Any], kind: str, p: dict[str, Any] | None = None) -
     wf = entry.get("workflow")
     if not ((kind == "video" and wf in VIDEO_WORKFLOWS) or (kind == "image" and wf in IMAGE_WORKFLOWS)):
         return False
+    if entry.get("engine") == "sdcpp" and not active() and gguf_card():
+        return True  # Mischbetrieb: das Vulkan-Programm kommt in jobs._run_sdcpp, notfalls dort erst geladen
     if not active():
         return False
     # Rechnet PyTorch auf der Karte, macht ComfyUI, was sd.cpp fehlt, statt den Auftrag abzulehnen (VACE nimmt Referenzen)
@@ -105,6 +138,17 @@ def handles(entry: dict[str, Any], kind: str, p: dict[str, Any] | None = None) -
                                          or (kind == "video" and p.get("loras"))):
         return False
     return True
+
+
+# umt5-xxl als GGUF (seit 1.5.0): Wan 2.1 1.3B gleichwertig wie mit fp8, Arbeitsspeicher 4,4 statt 7,2 GB (3.12.2026,
+# notizen/gpu.md). Wan 2.2 TI2V (Vulkan) lädt ihn mit; liegt er da, nehmen ihn auch Wan 2.1 1.3B und VACE über sd.cpp,
+# deren Katalogeintrag die fp8-Datei mit dem ComfyUI-Weg teilt.
+UMT5_GGUF = "umt5-xxl-encoder-Q4_K_M.gguf"
+
+
+def _t5_file(entry: dict[str, Any]) -> Path:
+    gguf = config.COMFY_MODEL_DIR / "text_encoders" / UMT5_GGUF
+    return gguf if gguf.exists() else model_file(entry, "text_encoders")
 
 
 def model_file(entry: dict[str, Any], target: str) -> Path:
@@ -129,6 +173,16 @@ VULKAN_VIDEO_MAX_VRAM = "7"
 DIFFUSION_FLASH_ATTN = ("--flash-attn", "auto,diffusion=on")
 
 
+def _vae_direct() -> tuple[str, ...]:
+    """Video-VAE mit direkter Faltung über Vulkan, auch wo sd.cpps Selbstprüfung scheitert (seit 1.5.0): Mit FP16 und
+    ohne Matrix-Einheiten (RX 5000, Vega, RX 6500/6400) fiel sie durch („probe output check failed“), der Umweg über
+    im2col dekodierte Wan 2.1 1.3B in 201 statt 48 s, bei gleichem Bild (PSNR 44 dB, RX-5000-Grenzen, 3.12.2026). Karten,
+    die die Prüfung bestehen, nehmen die direkte Faltung ohnehin. NVAI_SDCPP_VAE_DIRECT=0 schaltet es ab."""
+    if backend() != "vulkan" or os.getenv("NVAI_SDCPP_VAE_DIRECT", "1") == "0":
+        return ()
+    return ("--conv-direct", "auto,vae=on")
+
+
 def _budget(args: list[str], video: bool = False) -> list[str]:
     budget = os.getenv("NVAI_SDCPP_MAX_VRAM")  # Tests: so viel Grafikspeicher wie eine kleinere Karte (GiB)
     if not budget and video and backend() == "vulkan":
@@ -143,6 +197,8 @@ def video_args(entry: dict[str, Any], p: dict[str, Any], out: Path,
     aus den Vorgaben. VACE bekommt das Referenzbild ueber -i (sd.cpp-Doku docs/models/wan.md, „R2V“), TI2V ein
     Startbild, zugeschnitten wie ImageScale im ComfyUI-Weg (tmp: Ordner dafuer)."""
     wf = entry["workflow"]
+    if wf == "ltx25_sdcpp":
+        return _ltx_args(entry, p, out, tmp)
     d = workflows.defaults_for(wf)
     seed = int(p["seed"]) if p.get("seed") is not None else int.from_bytes(os.urandom(4), "big") >> 1
     width, height = int(p.get("width", 832)), int(p.get("height", 480))
@@ -155,12 +211,12 @@ def video_args(entry: dict[str, Any], p: dict[str, Any], out: Path,
     args = [str(exe()), "-M", "vid_gen",
             "--diffusion-model", str(model_file(entry, "diffusion_models")),
             "--vae", str(model_file(entry, "vae")),
-            "--t5xxl", str(model_file(entry, "text_encoders")),
+            "--t5xxl", str(_t5_file(entry)),
             "-p", p.get("prompt", ""), "-n", negative,
             "--cfg-scale", f"{cfg:g}", "--sampling-method", "euler", "--flow-shift", f"{shift:g}",
             "-W", str(width), "-H", str(height), "--video-frames", str(frames), "--fps", str(fps),
             "--steps", str(steps), "--seed", str(seed), "-o", str(out), "-v",
-            *DIFFUSION_FLASH_ATTN]
+            *DIFFUSION_FLASH_ATTN, *_vae_direct()]
     meta = {"engine": f"stable-diffusion.cpp ({backend_label()})", "seed": seed, "width": width, "height": height,
             "frames": frames, "fps": fps, "steps": steps, "cfg": cfg, "sampler": "euler", "shift": shift}
     refs = [a for a in (p.get("reference_asset_ids") or []) if a]
@@ -172,6 +228,48 @@ def video_args(entry: dict[str, Any], p: dict[str, Any], out: Path,
         args += ["--vae-tiling"]
         meta["vae_tiling"] = True
     elif wf == "wan22_ti2v_sdcpp" and p.get("image_asset_id"):
+        if tmp is None:
+            raise RuntimeError("video_args: tmp fehlt")
+        start = _asset_file(p["image_asset_id"], ("Startbild", "Start image"))
+        args += ["-i", str(_fit(start, width, height, tmp / "start.png"))]
+        meta["start_image"] = True
+    return _budget(args, video=True), meta
+
+
+def _vae_file(entry: dict[str, Any], audio: bool) -> Path:
+    """Video- bzw. Audio-VAE eines Eintrags mit beiden im Ordner vae (LTX-2.5): nach dem Dateinamen unterschieden."""
+    for f in entry["files"]:
+        if f["target"] == "vae" and ("audio" in workflows.file_name(f)) == audio:
+            return config.COMFY_MODEL_DIR / "vae" / workflows.file_name(f)
+    raise RuntimeError(t(f"{entry['id']}: VAE fehlt", f"{entry['id']}: VAE missing"))
+
+
+def _ltx_args(entry: dict[str, Any], p: dict[str, Any], out: Path,
+              tmp: Path | None) -> tuple[list[str], dict[str, Any]]:
+    """LTX-2.5 destilliert über sd.cpp (seit 1.5.0, docs/models/ltx2.md): Bild und Ton in einem Durchgang, einstufig mit
+    den festen Sigmas der ersten Stufe der ComfyUI-Vorlage, euler_a, cfg 1 (der Negativprompt wirkt nicht). Der
+    Text-Encoder (Gemma 4 mit Projektion als GGUF) rechnet auf der Karte: als INT8 auf dem Prozessor brauchte er mit
+    RX-580-Grenzen 238 statt 17 s (3.12.2026). Formate in Vielfachen von 32, Bilder 8n+1, 24 fps."""
+    wf = entry["workflow"]
+    seed = int(p["seed"]) if p.get("seed") is not None else int.from_bytes(os.urandom(4), "big") >> 1
+    width = max(256, int(p.get("width", 832)) // 32 * 32)
+    height = max(256, int(p.get("height", 480)) // 32 * 32)
+    frames = workflows.normalize_frames(int(p.get("frames", 49)), wf)
+    fps = max(1, int(round(float(p.get("fps") or 24))))
+    sigmas = workflows.LTX25_SIGMAS_1.replace(" ", "")
+    args = [str(exe()), "-M", "vid_gen",
+            "--diffusion-model", str(model_file(entry, "diffusion_models")),
+            "--llm", str(model_file(entry, "text_encoders")),
+            "--vae", str(_vae_file(entry, audio=False)),
+            "--audio-vae", str(_vae_file(entry, audio=True)),
+            "-p", p.get("prompt", ""),
+            "--cfg-scale", "1", "--sampling-method", "euler_a", "--sigmas", sigmas,
+            "-W", str(width), "-H", str(height), "--video-frames", str(frames), "--fps", str(fps),
+            "--seed", str(seed), "-o", str(out), "-v", *DIFFUSION_FLASH_ATTN, *_vae_direct()]
+    meta: dict[str, Any] = {"engine": f"stable-diffusion.cpp ({backend_label()})", "seed": seed, "width": width,
+                            "height": height, "frames": frames, "fps": fps, "steps": len(sigmas.split(",")) - 1,
+                            "cfg": 1.0, "sampler": "euler_ancestral", "sound": True}
+    if p.get("image_asset_id"):
         if tmp is None:
             raise RuntimeError("video_args: tmp fehlt")
         start = _asset_file(p["image_asset_id"], ("Startbild", "Start image"))
@@ -314,6 +412,8 @@ def _dit_image_args(entry: dict[str, Any], p: dict[str, Any], out: Path) -> tupl
         limit = int((entry.get("features") or {}).get("references") or 0)
         if wf not in REFERENCE_WORKFLOWS or not limit:
             raise RuntimeError(t(f"{name} nimmt keine Referenzbilder.", f"{name} takes no reference images."))
+        # Kleiner rechnen lassen sich Referenzen hier nicht: sd.cpp bringt sie für FLUX selbst auf rund 1 MP, auch eine
+        # vorher verkleinerte (3.12.2026, notizen/gpu.md)
         for asset_id in refs[:limit]:
             args += ["-r", str(_asset_file(asset_id, ("Referenzbild", "Reference image")))]
         meta["references"] = len(refs[:limit])
@@ -397,12 +497,24 @@ async def run_video(entry: dict[str, Any], p: dict[str, Any],
     out = config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_video_{backend() or 'vulkan'}.webm"
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="nvai-sdcpp-") as tmp:
-        args, meta = video_args(entry, p, out, Path(tmp))
+        args, meta = await asyncio.to_thread(video_args, entry, p, out, Path(tmp))
         rc, tail = await _run(args, entry, t(f"generiert ({backend_label()})", f"generating ({backend_label()})"), 1,
                               on_progress, lambda: out.unlink(missing_ok=True))
     if rc != 0 or not out.exists() or out.stat().st_size == 0:
         out.unlink(missing_ok=True)
         raise _failed(tail)
+    if meta.get("sound"):
+        # sd.cpp legt den Ton als PCM ins WebM, das Browser nicht abspielen: begrenzen wie im ComfyUI-Weg, als Opus
+        fin = out.with_name(out.stem + "_fin.webm")
+        try:
+            info = await asyncio.to_thread(_tool, "finish-video", str(out), str(fin),
+                                           str(workflows.VIDEO_AUDIO_CEILING_DB))
+            fin.replace(out)
+            meta["audio_peak_db"] = info.get("peak_db")
+        except Exception as exc:  # noqa: BLE001 - lieber das Video mit dem Rohton als nach Minuten gar keins
+            meta["audio_finish_error"] = str(exc)[-300:]
+        finally:
+            fin.unlink(missing_ok=True)
     meta["engine_s"] = round(time.monotonic() - t0, 1)
     return [out], meta
 
@@ -422,7 +534,9 @@ async def run_image(entry: dict[str, Any], p: dict[str, Any], loras: list[dict[s
             q.unlink(missing_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="nvai-sdcpp-") as tmp:
-        args, meta = image_args(entry, p, loras, out, Path(tmp))
+        # im Thread: Start-, Masken- und Referenzbilder vorbereiten startet Python mit Pillow (je 1-2 s); der Kontext
+        # (force_vulkan) geht mit
+        args, meta = await asyncio.to_thread(image_args, entry, p, loras, out, Path(tmp))
         passes = int(meta.get("hires") is not None) + 1
         passes *= max(1, int(p.get("batch_size", 1)))
         t0 = time.monotonic()

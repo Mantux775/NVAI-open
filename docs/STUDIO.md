@@ -358,7 +358,14 @@ at 1080p: 12, 24 and 40 Mbit/s measured 42.3, 42.8 and 43.0 dB.
 The MCP server has six Studio tools: `studio_projects`, `studio_create`, `studio_get`, `studio_command`,
 `studio_generate` and `studio_export`. Ask Claude for a story, and it writes the scenes, generates them, conforms,
 cuts and exports while the Studio shows every change live. An "AI task" marker leaves Claude a note right in the
-timeline. Details: [CLAUDE_CODE.md](CLAUDE_CODE.md#studio-whole-videos-from-scenes)
+timeline. Since 1.5.0 an agent on another computer gets what it needs over MCP as well: `guide` reads the guide of the
+app, `view_asset` shows it its own images and video frames, `studio_estimate` the time before generating. A separate
+Claude agent with nothing but this connection made the film below from a three-sentence idea: start images with FLUX 3
+(it picked the best of four), the keeper kept the same with a reference image, his line spoken with the lips following,
+one failed scene generated again, everything conformed into the edit, in 53 minutes. Details:
+[CLAUDE_CODE.md](CLAUDE_CODE.md#from-an-idea-to-a-project)
+
+![Three scenes of the lighthouse film a separate agent made over MCP, two frames each](images/agent-film.jpg)
 
 ## Times
 

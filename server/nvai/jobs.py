@@ -546,6 +546,24 @@ async def _run_sdcpp(job: Job, ctx: JobContext, entry: dict[str, Any], kind: str
     if kind == "video" and p.get("loras"):
         raise RuntimeError(t("LoRAs für Video gehen mit stable-diffusion.cpp noch nicht.",
                              "LoRAs for video do not work with stable-diffusion.cpp yet."))
+    # Radeon mit ROCm und 8 GB (seit 1.5.0): GGUF-Modelle über das Vulkan-Programm, ComfyUI rechnet den Rest; fehlt das
+    # Programm (rund 30 MB), kommt es jetzt
+    token = sdcpp.force_vulkan(entry)
+    try:
+        if token is not None:
+            from . import engine
+            if not engine.installed("vulkan"):
+                ctx.progress(0.01, t("lädt die Vulkan-Engine (einmalig, rund 30 MB)",
+                                     "loading the Vulkan engine (once, about 30 MB)"))
+                await engine.ensure("vulkan")
+        return await _run_sdcpp_inner(job, ctx, entry, kind, extra_meta)
+    finally:
+        sdcpp.reset_force(token)
+
+
+async def _run_sdcpp_inner(job: Job, ctx: JobContext, entry: dict[str, Any], kind: str,
+                           extra_meta: dict[str, Any]) -> list[str]:
+    p = job.params
     if gpu.cpu_mode() is None:
         if sdcpp.backend() == "vulkan":
             # Ueber Vulkan reicht Freigeben nicht: Nach H3-Tiny und PAN 2 hielt ComfyUI trotz /free Speicher, den Windows

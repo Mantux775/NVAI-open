@@ -41,7 +41,11 @@ The setup checks the graphics card and the driver and warns if it finds no suita
   GPU" shows the matching versions: FP8 and bf16 on a Radeon RX 9000, INT8 on other Radeons. 3D needs NVIDIA. Nothing is
   measured on an RX 6000, 7000 or 9000 yet, so feedback in [#2](https://github.com/Mantux775/NVAI-open/issues/2) helps
   a lot; a real RX 5700 XT runs through Vulkan, see below. `install-runtime.ps1 -Gpu amd|nvidia` or `-Rocm 10.0|7.2`
-  forces a choice.
+  forces a choice. Radeons with 8 GB also get the GGUF models of the Vulkan cards (FLUX.2 Klein 4B, Z-Image Turbo,
+  Wan 2.2 TI2V), because the INT8 versions do not fit into their memory; those few run through Vulkan, everything else
+  stays with ROCm. NVAI-open starts ComfyUI on a Radeon without pinned memory and without its model compiler, both
+  caused errors in [#5](https://github.com/Mantux775/NVAI-open/issues/5). Further start options for tests go into
+  `comfy_start.json` in the data folder, for example `{"args": ["--disable-dynamic-vram"]}`.
 - **Radeon RX 5000 and RX 6500/6400** (since 0.5.38, experimental): AMD now offers PyTorch with ROCm for these cards
   too. The setup installs it, checks it with a small computation on the card and also sets up Vulkan (see below).
   Images and videos compute through Vulkan by default, because ROCm is not measured on these cards yet; users of
@@ -89,8 +93,11 @@ the Start menu.
 ### First steps
 
 1. Open **NVAI-open** from the Start menu. Your browser shows the app at `http://127.0.0.1:8100`. It starts in
-   English; the list at the top right switches to Deutsch, 简体中文 or Français.
-2. Under **Models**, download a model. Models that suit your graphics card are marked *recommended*.
+   English; the list at the top right switches to Deutsch, 简体中文, Français or Türkçe.
+2. Pick what you want to make, and NVAI-open downloads the models for it. Later, **Set up** at the top checks your
+   computer (also how fast the drive of your models is) and sets up the models for other tasks
+   ([setup assistant](MODELS.md#setup-assistant-since-150)). Every model is also under **Models**, marked
+   *recommended* if it suits your graphics card.
 3. Under **Generate**, enter a prompt. The first job after a start takes 30 to 60 seconds longer while the model loads.
 
 **Quit NVAI-open** in the Start menu shuts everything down and frees the graphics card. To use NVAI-open from Claude
@@ -149,7 +156,8 @@ Licenses and content of LoRAs are stated only on their pages; check them there b
 
 "Models" → "Storage locations" shows the data folder and the models folder with the free space. "Browse …" picks a new
 folder, "Restart NVAI-open now" applies it. Existing files stay where they are: to take them along, quit NVAI-open,
-move them and start it again.
+move them and start it again. Keep the models on an internal SSD: on a USB drive or a hard disk, loading a large model
+takes minutes. The setup assistant (**Set up** at the top) measures the drive.
 
 ### Cancelling
 
@@ -174,7 +182,8 @@ there.
 ### Updating and uninstalling
 
 - **Update:** run the newer setup. It stops a running NVAI-open first and keeps your data and model folders. (Up to
-  0.5.7 the app was called NV-AI; folders and settings kept that name.)
+  0.5.7 the app was called NV-AI; folders and settings kept that name.) After an update the setup assistant opens
+  once and shows what is newly recommended for your computer.
 - **New version:** when there is one, a blue "!" appears next to the logo; a click opens the release page with the
   setup. For this NVAI-open asks GitHub at most twice a day, without any details about your computer. To turn it off,
   put `{"update_check": false}` into the file `ui.json` in the data folder (default `%LOCALAPPDATA%\NV-AI\ui.json`).

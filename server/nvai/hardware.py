@@ -18,6 +18,7 @@ unter ROCm. Gegenprobe an einem zweiten Messpunkt: RTX 4060 (INT8, 121 TOPS) geg
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -57,6 +58,68 @@ MODEL_REF: dict[str, tuple[float, str]] = {
     "trellis2": (75, "mesh"),
     "relayvsr": (38, "upscale_5s"),             # 1024 × 576 -> 2048 × 1152, 5 s
 }
+
+
+# Vulkan-Engine (stable-diffusion.cpp) auf Karten ohne CUDA/ROCm, seit 1.5.0 auch die GGUF-Modelle auf Radeons mit ROCm und
+# 8 GB: Sekunden je Auftrag samt Programmstart, gemessen auf der Referenzkarte mit den Grenzen der Kartenklasse
+# (docs/CARDS.md, 3.12.2026): "polaris" ohne FP16 (RX 400/500), "fp16" mit FP16, ohne Matrix-Einheiten (Vega, RX 5000,
+# RX 6000). Bilder 1024², Video in 832 × 480 mit `frames` Bildern (rund 2 s).
+VULKAN_REF: dict[str, dict[str, Any]] = {
+    "flux2-klein-4b-gguf": {"polaris": 22, "fp16": 21, "task": "image_1024"},
+    "zimage-turbo-gguf": {"polaris": 60, "fp16": 46, "task": "image_1024"},
+    "flux3-klein-gguf": {"polaris": 92, "fp16": 65, "task": "image_1024"},
+    "sdxl": {"polaris": 60, "fp16": 60, "task": "image_1024"},
+    "wan": {"polaris": 975, "fp16": 852, "task": "video_2s_480", "frames": 33},
+    "wan_vace": {"polaris": 975, "fp16": 852, "task": "video_2s_480", "frames": 33},
+    "wan22-ti2v-5b-gguf": {"polaris": 589, "fp16": 714, "task": "video_2s_480", "frames": 49},
+    # LTX-2.5 mit Ton (seit 1.5.0): RX-580-Grenzen 437 s; mit FP16 841 s, die Schritte schwankten stark (gestört?)
+    "ltx25-distilled-gguf": {"polaris": 437, "fp16": 841, "task": "video_2s_480", "frames": 49},
+}
+# Eine echte Karte braucht länger als die nachgestellte Klasse, grob im Verhältnis ihrer FP32-Leistung (die Shader der
+# Vulkan-Engine rechnen ohne Matrix-Einheiten): Referenz 23,7 TFLOPS. Datenblattwerte beim Boost-Takt, RDNA 3 ohne
+# Dual-Issue; erste passende Zeile gilt.
+REF_FP32_TFLOPS = 23.7
+VULKAN_FP32: list[tuple[str, float]] = [
+    (r"RX\s*470\b", 4.9), (r"RX\s*480\b", 5.8), (r"RX\s*570\b", 5.1), (r"RX\s*580", 6.2), (r"RX\s*590\b", 7.1),
+    (r"Vega\s*56", 10.5), (r"Vega\s*64", 12.7), (r"Radeon\s*(Pro\s*)?VII", 13.4),
+    (r"RX\s*5500", 5.2), (r"RX\s*5600", 7.2), (r"RX\s*5700\s*XT", 9.75), (r"RX\s*5700", 7.9),
+    (r"RX\s*6400", 3.6), (r"RX\s*6500", 5.8), (r"RX\s*6600\s*XT", 10.6), (r"RX\s*6650", 10.8), (r"RX\s*6600", 8.9),
+    (r"RX\s*7600", 10.9),
+    (r"Arc.*A380", 4.1), (r"Arc.*A580", 12.3), (r"Arc.*A750", 17.2), (r"Arc.*A770", 19.7), (r"Arc.*B570", 11.5),
+    (r"Arc.*B580", 13.7),
+]
+
+
+def vulkan_class(name: str) -> str:
+    """Klasse der Vulkan-Messungen: "polaris" (RX 400/500 und ältere GCN-Karten, Vulkan ohne FP16), sonst "fp16"."""
+    return "polaris" if re.search(r"RX\s*[45]\d0\b|\bR[79]\s*\d{3}\b", name or "", re.I) else "fp16"
+
+
+def vulkan_factor(name: str) -> float:
+    """Wie viel länger die Karte braucht als ihre Klasse auf der Referenzkarte. Unbekannte Karten: RX 580 rund 4-mal,
+    sonst 2-mal (wie RX 5700 XT und Vega 64, docs/CARDS.md)."""
+    for pattern, tflops in VULKAN_FP32:
+        if re.search(pattern, name or "", re.I):
+            return REF_FP32_TFLOPS / tflops
+    return 4.0 if vulkan_class(name) == "polaris" else 2.0
+
+
+def vulkan_reference(model_id: str, family: str, name: str) -> tuple[float, dict[str, Any]] | None:
+    """Sekunden eines typischen Auftrags über die Vulkan-Engine auf dieser Karte und die Bezugsgröße, oder None."""
+    ref = VULKAN_REF.get(model_id) or VULKAN_REF.get(family)
+    if not ref:
+        return None
+    return ref[vulkan_class(name)] * vulkan_factor(name), ref
+
+
+def _vulkan_here(model: Any) -> bool:
+    """Rechnet dieses Modell hier über die Vulkan-Engine? Ohne CUDA/ROCm alles mit Eintrag in VULKAN_REF, sobald die
+    Engine eingerichtet ist; auf Radeons mit ROCm und 8 GB nur die GGUF-Modelle (sdcpp.gguf_card)."""
+    from . import registry, sdcpp
+    entry = registry.get_entry(getattr(model, "id", "")) if getattr(model, "id", None) else None
+    if not entry or entry.get("kind") not in ("image", "video") or not sdcpp.handles(entry, entry["kind"]):
+        return False  # etwa Wan 2.1 I2V 14B oder die SDXL-VAE: gleiche Familie, aber nicht über sd.cpp
+    return bool(gpu.cpu_mode()) or (entry.get("engine") == "sdcpp" and sdcpp.gguf_card())
 
 
 @lru_cache(maxsize=1)
@@ -125,10 +188,15 @@ def profile() -> dict[str, Any]:
     dev = match_device(card.get("name") or "", vram)
     cpu = bool(gpu.cpu_mode())
     sp = None if cpu else speed(dev)  # rechnet auf dem Prozessor (gpu.cpu_mode): die Werte der Karte gelten nicht
+    path = metric(dev)[1] or None
+    if cpu:
+        from . import sdcpp
+        # Bilder und Videos über die Vulkan-Engine: Zeiten aus den Klassenmessungen (VULKAN_REF, seit 1.5.0)
+        path = "vulkan" if sdcpp.active() else None
     return {"name": card.get("name"), "vendor": card.get("vendor"), "vram_gb": vram,
             "catalog_id": dev.get("id") if dev else None, "catalog_name": dev.get("name") if dev else None,
             "arch": dev.get("arch") if dev else None, "laptop": bool(dev.get("laptop")) if dev else None,
-            "speed": round(sp, 2) if sp else None, "path": metric(dev)[1] or None,
+            "speed": round(sp, 2) if sp else None, "path": path,
             "uncertain": bool(dev and dev.get("uncertain")), "reference": REFERENCE_NAME, "cpu_mode": cpu}
 
 
@@ -141,15 +209,20 @@ def estimates(models: list[Any]) -> dict[str, dict[str, Any]]:
     Fassung, die der Server für diese Karte empfiehlt, oder Familien ohne Empfehlung: Andere Fassungen (INT8 auf einer
     RTX 50, bf16) liefen auf der Referenz nicht so und bekämen eine falsche Zahl."""
     prof = profile()
+    out: dict[str, dict[str, Any]] = {}
+    for m in models:
+        # über die Vulkan-Engine: Klassenmessung mal Leistungsfaktor der Karte, immer grob (seit 1.5.0)
+        ref = vulkan_reference(m.id, m.family or "", prof.get("name") or "")
+        if ref is not None and _vulkan_here(m):
+            out[m.id] = {"seconds": round(ref[0], 1), "task": ref[1]["task"], "measured": False, "rough": True}
     if prof.get("cpu_mode"):
-        return {}  # auf dem Prozessor stimmt keine Zeit der Referenzkarte
+        return out  # sonst rechnet hier alles auf dem Prozessor: dort stimmt keine Zeit der Referenzkarte
     sp = prof["speed"] or 1.0
     smaller = bool(prof["vram_gb"]) and prof["vram_gb"] < REF_VRAM_GB - 0.5
     fam_has_rec = {m.family for m in models if getattr(m, "recommended", False)}
-    out: dict[str, dict[str, Any]] = {}
     for m in models:
         ref = _ref_for(m.id, m.family)
-        if not ref or (m.family in fam_has_rec and not m.recommended):
+        if not ref or (m.family in fam_has_rec and not m.recommended) or m.id in out:
             continue
         seconds = ref[0] / sp
         if m.fits_vram == "nein" and smaller:

@@ -372,8 +372,15 @@ erzeugen. Mehr als 24 Mbit/s bringt bei 1080p kaum etwas: 12, 24 und 40 Mbit/s k
 Der MCP-Server hat sechs Studio-Werkzeuge: `studio_projects`, `studio_create`, `studio_get`, `studio_command`,
 `studio_generate` und `studio_export`. Bitte Claude um eine Geschichte, und es schreibt die Szenen, erzeugt sie,
 übernimmt, schneidet und exportiert, während das Studio jede Änderung live zeigt. Ein „KI-Auftrag“-Marker hinterlässt
-Claude eine Notiz direkt in der Zeitleiste. Einzelheiten (englisch):
-[CLAUDE_CODE.md](../CLAUDE_CODE.md#studio-whole-videos-from-scenes)
+Claude eine Notiz direkt in der Zeitleiste. Seit 1.5.0 bekommt auch ein Agent auf einem anderen Rechner per MCP, was er
+braucht: `guide` liest die Anleitung der App, `view_asset` zeigt ihm seine eigenen Bilder und Videobilder,
+`studio_estimate` die Zeit vor dem Erzeugen. Ein eigener Claude-Agent, der nur diese Verbindung hatte, machte aus einer
+Idee in drei Sätzen den Film unten: Startbilder mit FLUX 3 (das beste von vier selbst gewählt), den Wärter per
+Referenzbild gleich gehalten, seinen Satz mit passenden Lippen, eine misslungene Szene neu gerechnet, alles in den
+Schnitt übernommen, in 53 Minuten. Einzelheiten (englisch):
+[CLAUDE_CODE.md](../CLAUDE_CODE.md#from-an-idea-to-a-project)
+
+![Drei Szenen des Leuchtturm-Films, den ein eigener Agent per MCP gemacht hat, je zwei Bilder](../images/agent-film.jpg)
 
 ## Zeiten
 

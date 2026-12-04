@@ -3387,7 +3387,7 @@ VULKAN_IMAGE_MODELS: list[dict[str, Any]] = [
         ],
         "cons": [
             "Nur Text zu Bild, keine Referenzbilder",
-            "Schnitt im Test den Kopf an, obwohl der Ausschnitt im Prompt stand",
+            "Schneidet Köpfe an, wenn der Prompt den Bildausschnitt nicht nennt",
             "Der Negativprompt wirkt nicht (cfg 1)",
         ],
         "features": {
@@ -3396,11 +3396,12 @@ VULKAN_IMAGE_MODELS: list[dict[str, Any]] = [
             "text_rendering": True, "sizes": [], "restore": False,
             "prompt_hint": (
                 "Ganze englische Sätze: Medium und Stil, Motiv mit Material und Farbe, Licht. Den Bildausschnitt "
-                "ausdrücklich nennen („medium shot from the waist up, his whole head inside the frame“); schneidet es "
-                "trotzdem an, einen anderen Seed nehmen. Schrift in Anführungszeichen. Der Negativprompt wirkt hier "
-                "nicht (cfg 1)."),
+                "ausdrücklich nennen und Platz über dem Kopf verlangen („medium shot from the waist up, his whole head "
+                "inside the frame with space above it“): Im Test war der Kopf damit in 4 von 4 Bildern ganz drin, ohne "
+                "in keinem, auch nicht im Hochformat. Schrift in Anführungszeichen. Der Negativprompt wirkt hier nicht "
+                "(cfg 1)."),
             "placeholder": ("A photograph of an old fisherman mending a fishing net on a wooden pier at noon, medium "
-                            "shot from the waist up, his whole head inside the frame."),
+                            "shot from the waist up, his whole head inside the frame with space above it."),
         },
     },
     {
@@ -3457,6 +3458,58 @@ VULKAN_IMAGE_MODELS: list[dict[str, Any]] = [
 ]
 VULKAN_VIDEO_MODELS: list[dict[str, Any]] = [
     {
+        # LTX-2.5 über sd.cpp (seit 1.5.0; Nutzer 3.12.2026: „Einbauen, gated GGUF“). Gemessen mit RX-580-Grenzen:
+        # 2 s mit Ton in 437 s, Arbeitsspeicher 25,2 GB (notizen/gpu.md). Eigene Familie: LoRAs, DFR, Endbild und
+        # Schleife des ComfyUI-Wegs gibt es hier nicht.
+        "id": "ltx25-distilled-gguf",
+        "name": "LTX-2.5 (Vulkan, mit Ton)",
+        "kind": "video",
+        "family": "ltx25_gguf",
+        "workflow": "ltx25_sdcpp",
+        "engine": "sdcpp",
+        "files": [
+            {"repo": "unsloth/LTX-2.5-GGUF", "file": "distilled/ltx-2.5-22b-distilled-Q4_K_M.gguf",
+             "target": "diffusion_models"},
+            {"repo": "elix3r/gemma4-12b-with-proj-ltx-2.5-GGUF", "file": "gemma4-12b-with-proj-ltx-2.5-Q4_K_M.gguf",
+             "target": "text_encoders"},
+            {"repo": "unsloth/LTX-2.5-GGUF", "file": "vae/ltx-2.5-video-vae-conv-bf16.safetensors", "target": "vae"},
+            {"repo": "unsloth/LTX-2.5-GGUF", "file": "vae/ltx-2.5-audio-vae-bf16.safetensors", "target": "vae"},
+        ],
+        "size_gb": 23.8,
+        "model_gb": 13.58,
+        "vram_gb": 8,
+        "license": "LTX-2 Community License",
+        "commercial_ok": True,
+        "best_for": "Video mit Ton aus einem Startbild oder aus Text",
+        "description": (
+            "LTX-2.5 destilliert als GGUF (Q4_K_M) über stable-diffusion.cpp und Vulkan: dasselbe Modell wie auf NVIDIA, "
+            "Bild und Ton in einem Durchgang, aus Text oder mit Startbild, einstufig in 832 × 480. Der Text-Encoder "
+            "(Gemma 4 mit Projektion, GGUF) rechnet auf der Karte. 2 s (49 Bilder, 24 fps) mit Ton in rund 7 min auf "
+            "einer Vergleichskarte mit den Grenzen einer RX 580 (Wan 2.2 TI2V: 10 min ohne Ton); eine RX 580 braucht "
+            "grob viermal so lange.\n\n"
+            "Braucht rund 26 GB Arbeitsspeicher, empfohlen ab 32 GB. Der Text-Encoder liegt gesperrt bei elix3r auf "
+            "Hugging Face: einmal die Lizenz annehmen und einen Token eintragen (Anleitung unter „Modelle“)."
+        ),
+        "pros": [
+            "Video mit Ton auf Karten ohne CUDA und ROCm",
+            "Schneller als Wan 2.2 TI2V",
+            "Dasselbe Modell und dieselben Prompts wie auf NVIDIA",
+        ],
+        "cons": [
+            "Braucht rund 26 GB Arbeitsspeicher",
+            "Text-Encoder gesperrt: Konto und Token bei Hugging Face",
+            "Kein Endbild, keine Schleife, keine höchste Qualität (DFR)",
+        ],
+        "features": {
+            "start_image": "optional", "fps": 24,
+            "prompt_hint": (
+                "Ein Absatz im Präsens, 4 bis 8 Sätze: Einstellung, Ort und Licht, die Handlung mit Verben, Figuren, die "
+                "Kamerabewegung, zuletzt der Ton; laute Geräusche ausdrücklich nennen, leise kommen kaum hörbar. Mit "
+                "Startbild nur Bewegung und Ton beschreiben."),
+            "placeholder": ("Cinematic wide shot of a lighthouse on a rocky coast at dusk. Waves crash against the rocks while the beam sweeps slowly across the dark sea. The camera pushes in slowly. Sound: roaring surf, gusting wind, a distant foghorn."),
+        },
+    },
+    {
         "id": "wan22-ti2v-5b-gguf",
         "name": "Wan 2.2 TI2V 5B (Vulkan)",
         "kind": "video",
@@ -3466,12 +3519,12 @@ VULKAN_VIDEO_MODELS: list[dict[str, Any]] = [
         "files": [
             {"repo": "QuantStack/Wan2.2-TI2V-5B-GGUF", "file": "Wan2.2-TI2V-5B-Q4_K_M.gguf",
              "target": "diffusion_models"},
-            {"repo": "Comfy-Org/Wan_2.1_ComfyUI_repackaged",
-             "file": "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors", "target": "text_encoders"},
+            # umt5-xxl als GGUF statt fp8 (seit 1.5.0): gleichwertig, Arbeitsspeicher 4,4 statt 7,2 GB (notizen/gpu.md)
+            {"repo": "city96/umt5-xxl-encoder-gguf", "file": "umt5-xxl-encoder-Q4_K_M.gguf", "target": "text_encoders"},
             {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
              "file": "split_files/vae/wan2.2_vae.safetensors", "target": "vae"},
         ],
-        "size_gb": 11.58,
+        "size_gb": 8.5,
         "model_gb": 3.43,
         "vram_gb": 8,
         "license": "Apache-2.0",
@@ -3479,11 +3532,13 @@ VULKAN_VIDEO_MODELS: list[dict[str, Any]] = [
         "best_for": "Video aus einem Startbild oder aus Text, ohne Ton",
         "description": (
             "Wan 2.2 in der 5B-Fassung als GGUF (Q4_K_M) über stable-diffusion.cpp und Vulkan, mit eigenem, stärker "
-            "komprimierendem VAE und demselben Text-Encoder wie Wan 2.1. Nimmt ein Startbild oder nur Text, ohne Ton. "
+            "komprimierendem VAE und dem Text-Encoder von Wan 2.1, ebenfalls als GGUF (3,7 GB). Nimmt ein Startbild oder "
+            "nur Text, ohne Ton. "
             "Durch das stärkere VAE rechnet es 832 × 480 schneller als Wan 2.1 1.3B: 2 s (49 Bilder, 24 fps) in 10 min "
             "auf einer Vergleichskarte mit den Grenzen einer RX 580 (Wan 2.1 1.3B: 16 min); eine RX 580 braucht grob "
             "viermal so lange.\n\n"
-            "Im Test wurde der laufende Fuchs unscharf und durchscheinend, auch bei ruhiger Bewegung."
+            "Gerechnet wird mit Flow-Shift 8 wie in ComfyUIs Vorlage: Ein laufender Hund blieb damit im Test scharf, mit "
+            "dem früheren Wert 3 verschmierten Beine und Körper."
         ),
         "pros": [
             "Das einzige Videomodell mit Startbild auf diesen Karten",
@@ -3491,15 +3546,14 @@ VULKAN_VIDEO_MODELS: list[dict[str, Any]] = [
             "Apache-2.0, auch kommerziell frei",
         ],
         "cons": [
-            "Bewegte Figuren werden unscharf",
             "Ohne Ton",
-            "Der Text-Encoder (6,7 GB) liegt im Arbeitsspeicher",
+            "Langsam auf älteren Karten: 30 Schritte mit Guidance",
         ],
         "features": {
             "start_image": "optional", "fps": 24,
             "prompt_hint": (
-                "Mit Startbild nur die Bewegung beschreiben, ruhig und ausdrücklich, und das Seitenverhältnis des "
-                "Startbilds treffen. Bewegte Figuren werden unscharf, auch bei ruhiger Bewegung."),
+                "Mit Startbild nur die Bewegung beschreiben, ausdrücklich und mit der Richtung, und das "
+                "Seitenverhältnis des Startbilds treffen."),
         },
     },
 ]
@@ -3604,7 +3658,11 @@ VULKAN_RECOMMENDED: dict[str, dict[str, Any]] = {
     "zimage-turbo-gguf": {"size": [1024, 1024]},
     "flux3-klein-gguf": {"size": [1024, 1024]},
     "wan22-ti2v-5b-gguf": {"size": [832, 480], "frames": 49},
+    "ltx25-distilled-gguf": {"size": [832, 480], "frames": 49},
 }
+# Modelle über die Vulkan-Engine, die viel Arbeitsspeicher brauchen: auf Rechnern mit weniger (GB) nicht vorgeschlagen.
+# LTX-2.5 hielt mit RX-580-Grenzen 25,2 GB (Diffusionsmodell, Text-Encoder und VAE liegen im Arbeitsspeicher).
+VULKAN_MIN_RAM_GB: dict[str, int] = {"ltx25-distilled-gguf": 32}
 # Die GGUF-Modelle für diese Karten (VULKAN_IMAGE_MODELS, VULKAN_VIDEO_MODELS): Hinweis unter der Modellwahl (DE, EN) und
 # ob sie vorgeschlagen werden. FLUX 3 nicht: mit Referenzbild rund 4 min auf der Vergleichskarte, auf einer RX 580 grob
 # eine Viertelstunde; „Person aus einem Foto“ nimmt deshalb FLUX.2 Klein 4B. Gemessen wie oben, zusätzlich ohne FP16.
@@ -3633,6 +3691,13 @@ VULKAN_SDCPP_ADVICE: dict[str, tuple[str, str, bool]] = {
         "Slow on this card. Runs through the Vulkan engine (stable-diffusion.cpp) and takes a start image: 2 s of video "
         "at 832 × 480 in about 10 min on a comparison card without matrix units and FP16; older Radeons take longer.",
         True),
+    "ltx25-distilled-gguf": (
+        "Video mit Ton über die Vulkan-Engine (stable-diffusion.cpp), mit Startbild oder aus Text: 2 s in 832 × 480 in "
+        "rund 7 min auf einer Vergleichskarte ohne Matrix-Einheiten und FP16; ältere Radeons brauchen länger. Braucht "
+        "rund 26 GB Arbeitsspeicher.",
+        "Video with sound through the Vulkan engine (stable-diffusion.cpp), from a start image or text: 2 s at "
+        "832 × 480 in about 7 min on a comparison card without matrix units and FP16; older Radeons take longer. Needs "
+        "about 26 GB of system RAM.", True),
 }
 
 # Repos, deren Lizenz auf Hugging Face erst angenommen werden muss (Stand 26.10.2026, alle mit Sofortfreigabe).
@@ -3644,6 +3709,7 @@ GATED_REPOS = {
     "Lightricks/LTX-2.5-22b-IC-LoRA-Layout-To-Render",
     "Lightricks/LTX-2.5-22b-LoRA-Cinemagraph",
     "Lightricks/LTX-2.5-22b-LoRA-Slow-Motion-Control",
+    "elix3r/gemma4-12b-with-proj-ltx-2.5-GGUF",  # Text-Encoder für LTX-2.5 über Vulkan (seit 1.5.0)
 }
 # Bebilderte Anleitung (Konto, Lizenz annehmen, Token) im öffentlichen Repo.
 HF_GUIDE_URL = {"de": "https://github.com/Mantux775/NVAI-open/blob/main/docs/de/HUGGINGFACE.md",

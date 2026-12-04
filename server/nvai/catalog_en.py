@@ -1873,12 +1873,14 @@ EN.update({
         "pros": ["The most photorealistic on these cards", "Letter-perfect text",
                  "Apache-2.0, free for commercial use as well"],
         "cons": ["Text to image only, no reference images",
-                 "Cut off the head in testing although the framing was in the prompt",
+                 "Cuts off heads when the prompt does not name the framing",
                  "The negative prompt has no effect (cfg 1)"],
         "features": {"prompt_hint": (
             "Full English sentences: medium and style, the subject with material and color, lighting. State the "
-            "framing explicitly (\"medium shot from the waist up, his whole head inside the frame\"); if it still cuts "
-            "off, try another seed. Text in quotation marks. The negative prompt has no effect here (cfg 1).")},
+            "framing explicitly and ask for space above the head (\"medium shot from the waist up, his whole head "
+            "inside the frame with space above it\"): in testing the whole head was in 4 of 4 images with it, in none "
+            "without it, not even in portrait format. Text in quotation marks. The negative prompt has no effect here "
+            "(cfg 1).")},
     },
     "flux3-klein-gguf": {
         "best_for": "The most detail and editing with reference images, when time does not matter",
@@ -1900,20 +1902,38 @@ EN.update({
             "the prompt, reference images are called \"the first image\" etc. The negative prompt has no effect here "
             "(cfg 1).")},
     },
+    "ltx25-distilled-gguf": {
+        "best_for": "Video with sound from a start image or from text",
+        "description": (
+            "LTX-2.5 distilled as GGUF (Q4_K_M) through stable-diffusion.cpp and Vulkan: the same model as on NVIDIA, "
+            "picture and sound in one pass, from text or with a start image, in one stage at 832 × 480. The text encoder "
+            "(Gemma 4 with projection, GGUF) computes on the card. 2 s (49 frames, 24 fps) with sound in about 7 min on "
+            "a comparison card with the limits of an RX 580 (Wan 2.2 TI2V: 10 min without sound); an RX 580 takes "
+            "roughly four times as long.\n\nNeeds about 26 GB of system RAM, recommended from 32 GB. The text encoder "
+            "is gated at elix3r on Hugging Face: accept the license once and store a token (guide under \"Models\")."),
+        "pros": ["Video with sound on cards without CUDA and ROCm", "Faster than Wan 2.2 TI2V",
+                 "The same model and the same prompts as on NVIDIA"],
+        "cons": ["Needs about 26 GB of system RAM", "Gated text encoder: account and token at Hugging Face",
+                 "No end image, no loop, no best quality (DFR)"],
+        "features": {"prompt_hint": (
+            "One paragraph in the present tense, 4 to 8 sentences: shot, place and light, the action with verbs, people, "
+            "the camera move, the sound last; name loud sounds explicitly, soft ones come out barely audible. With a "
+            "start image, describe only motion and sound.")},
+    },
     "wan22-ti2v-5b-gguf": {
         "best_for": "Video from a start image or from text, without sound",
         "description": (
             "Wan 2.2 in the 5B version as GGUF (Q4_K_M) through stable-diffusion.cpp and Vulkan, with its own, more "
-            "strongly compressing VAE and the same text encoder as Wan 2.1. Takes a start image or just text, without "
-            "sound. Thanks to the stronger VAE it computes 832 × 480 faster than Wan 2.1 1.3B: 2 s (49 frames, 24 fps) "
+            "strongly compressing VAE and the text encoder of Wan 2.1, also as GGUF (3.7 GB). Takes a start image or "
+            "just text, without sound. Thanks to the stronger VAE it computes 832 × 480 faster than Wan 2.1 1.3B: 2 s (49 frames, 24 fps) "
             "in 10 min on a comparison card with the limits of an RX 580 (Wan 2.1 1.3B: 16 min); an RX 580 takes "
-            "roughly four times as long.\n\nIn testing, the walking fox turned blurry and see-through, even with calm "
-            "motion."),
+            "roughly four times as long.\n\nIt computes with flow shift 8 as in ComfyUI's template: a running dog stayed "
+            "sharp with it in testing, with the earlier value 3 its legs and body smeared."),
         "pros": ["The only video model with a start image on these cards", "Faster than Wan 2.1 1.3B",
                  "Apache-2.0, free for commercial use as well"],
-        "cons": ["Moving figures turn blurry", "No sound", "The text encoder (6.7 GB) sits in system RAM"],
+        "cons": ["No sound", "Slow on older cards: 30 steps with guidance"],
         "features": {"prompt_hint": (
-            "With a start image, describe only the motion, calmly and explicitly, and match the aspect ratio of the "
-            "start image. Moving figures turn blurry, even with calm motion.")},
+            "With a start image, describe only the motion, explicitly and with its direction, and match the aspect "
+            "ratio of the start image.")},
     },
 })

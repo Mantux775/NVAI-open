@@ -27,8 +27,8 @@ und Intel Arc. Stand: Dezember 2026.
 | NVIDIA RTX 50 | ComfyUI (CUDA) | Qwen-Image-2512, FLUX 3 Klein, Krea 2 Turbo, MOSS-Image (NVFP4) | LTX-2.5 mit Ton, Wan 2.2 A14B für schnelle Bewegung |
 | NVIDIA RTX 20 bis 40 | ComfyUI (CUDA) | dieselben als INT8 | dieselben |
 | Radeon RX 9000 mit 16 GB | ComfyUI (ROCm 10) | Qwen-Image (FP8), FLUX 3 Klein (bf16), Krea 2 (FP8), MOSS-Image (bf16), Z-Image (bf16) | LTX-2.5 (INT8) |
-| Radeon RX 9000 mit 8 GB, RX 7000, RX 6600 bis 6950 | ComfyUI (ROCm) | die INT8-Fassungen | LTX-2.5 (INT8) |
-| Radeon RX 5000, RX 6500/6400 | Vulkan, ROCm wählbar | **FLUX.2 Klein 4B**, **Z-Image Turbo**, SDXL; FLUX 3 Klein auf Wunsch | Wan 2.1 T2V 1.3B, **Wan 2.2 TI2V 5B** (Startbild), Wan 2.1 VACE 1.3B |
+| Radeon RX 9000 mit 8 GB, RX 7000, RX 6600 bis 6950 | ComfyUI (ROCm) | die INT8-Fassungen; mit 8 GB auch die GGUF-Modelle der Vulkan-Karten | LTX-2.5 (INT8); mit 8 GB auch die Videomodelle der Vulkan-Karten |
+| Radeon RX 5000, RX 6500/6400 | Vulkan, ROCm wählbar | **FLUX.2 Klein 4B**, **Z-Image Turbo**, SDXL; FLUX 3 Klein auf Wunsch | **LTX-2.5** mit Ton (ab 32 GB Arbeitsspeicher), Wan 2.1 T2V 1.3B, **Wan 2.2 TI2V 5B** (Startbild), Wan 2.1 VACE 1.3B |
 | Radeon Vega, RX 400/500 (Polaris), Intel Arc | Vulkan | dieselben | dieselben |
 
 Fett: neu für diese Karten, als GGUF über stable-diffusion.cpp. Ton und Sprecherstimme laufen auf allen Karten, auf den
@@ -86,6 +86,7 @@ eine RX 5700 XT oder Vega 64 etwa doppelt so lange (geschätzt).
   schnellen Modellen mit 4 bis 8 Schritten kostet das kaum Zeit.
 - **SDXL** passt auch ohne Flash Attention, mit ihr ist es 9–15 % schneller.
 - **Am schnellsten** ist FLUX.2 Klein 4B: ein Bild in rund 20 s, mit Referenzbild in 32–38 s.
+- **Video mit Ton:** Auch LTX-2.5 läuft über Vulkan. Mit den Grenzen einer RX 580 brauchten 2 Sekunden in 832 × 480 mit Ton 7,3 min, Wan 2.2 TI2V 10 min ohne Ton. Es braucht rund 26 GB Arbeitsspeicher, und sein Text-Encoder kommt aus einem gesperrten Repo auf Hugging Face ([Anleitung](HUGGINGFACE.md)).
 
 Zeiten auf der RTX 5060 Ti mit den Grenzen der Klasse, je Auftrag samt Start des Programms, Bilder in 1024 × 1024,
 Video 2 s in 832 × 480:
@@ -148,18 +149,24 @@ Video mit 8 Schritten gemessen und auf 30 hochgerechnet, außer Polaris 8 GB (vo
 
 ## Was noch besser werden kann
 
-Aus den Tests sind diese Punkte geblieben. Wir gehen sie bald an.
+Diese Punkte kamen bei den Tests heraus. Die meisten sind inzwischen gelöst, der Rest folgt.
 
 | Punkt | Stand |
 |---|---|
-| Video-Dekodieren mit FP16 (RX 5000, Vega) 3- bis 6-mal langsamer: die schnelle Faltung von stable-diffusion.cpp fällt dort durch ihre eigene Prüfung, es nimmt einen langsameren Weg | geplant; erst an einer echten Karte prüfen |
-| Wan 2.2 TI2V macht bewegte Figuren unscharf, auch bei ruhiger Bewegung (832 × 480) | geplant: andere Sampler-Werte und das trainierte Format 1280 × 704 testen |
-| Z-Image Turbo schneidet Köpfe an | geplant: Hochformat für Personen, Prompt-Muster |
-| FLUX 3 Klein mit Referenzbild braucht 4 min | geplant: Referenzbilder verkleinern |
+| Video-Dekodieren mit FP16 (RX 5000, Vega) 3- bis 6-mal langsamer: die schnelle Faltung von stable-diffusion.cpp fällt dort durch ihre eigene Prüfung, es nimmt einen langsameren Weg | gelöst: NVAI-open schaltet die schnelle Faltung für Video jetzt ein. Mit den Grenzen einer RX 5000 dauerte das Dekodieren 48 statt 201 s, das Bild blieb gleich (PSNR 44 dB). Zeigt eine echte Karte kaputte Bilder, bitte melden |
+| Wan 2.2 TI2V macht bewegte Figuren unscharf, auch bei ruhiger Bewegung (832 × 480) | gelöst: Es rechnet jetzt mit Flow-Shift 8 wie ComfyUIs Vorlage, ein laufender Hund blieb scharf (mit dem alten Wert 3 verschmierten die Beine). Das trainierte Format 1280 × 704 wirkt etwas natürlicher, braucht aber die 2,6-fache Zeit |
+| Z-Image Turbo schneidet Köpfe an | gelöst: den Bildausschnitt nennen und Platz über dem Kopf verlangen („medium shot from the waist up, his whole head inside the frame with space above it“). Damit war der Kopf in 4 von 4 Bildern ganz drin, ohne in keinem; das Hochformat allein half nicht. Der Tipp steht unter der Modellwahl |
+| FLUX 3 Klein mit Referenzbild braucht 4 min | vorerst nicht möglich: stable-diffusion.cpp bringt jede Referenz selbst auf rund 1 MP, auch eine kleinere, und anders einstellen lässt sich das dort nicht mehr. Die schnelle Wahl mit Referenzbild bleibt FLUX.2 Klein 4B (40 s) |
 | SDXL mit fester Flash Attention (9–15 % schneller) | wartet auf Werte einer echten Radeon |
-| Text-Encoder für Wan belegt 6,4 GB Arbeitsspeicher | geplant: kleinere GGUF-Fassung, wichtig für Rechner mit 16 GB |
-| Karten mit 4 GB holen die Gewichte je Schritt aus dem Arbeitsspeicher | geplant: kleinere Fassungen, die ganz auf die Karte passen |
-| Radeons mit ROCm und 8 GB (RX 6600, RX 7600): die INT8-Modelle passen nicht in den Grafikspeicher | offen: dort auch die GGUF-Modelle anbieten |
+| Text-Encoder für Wan belegt 6,4 GB Arbeitsspeicher | gelöst: Wan 2.2 TI2V lädt ihn jetzt als GGUF (Q4_K_M, 3,7 GB), und Wan 2.1 nimmt ihn mit, sobald er da ist. Im Test mit Wan 2.1 sank der Arbeitsspeicher bei gleicher Zeit von 7,2 auf 4,4 GB, die Videos waren gleich gut |
+| Karten mit 4 GB holen die Gewichte je Schritt aus dem Arbeitsspeicher | nicht nötig: Laut den Messungen oben verlieren sie kaum Zeit (FLUX.2 Klein 4B 19 statt 21 s, Wan 2.1 13,6 statt 14,2 min) |
+| Radeons mit ROCm und 8 GB (RX 6600, RX 7600): die INT8-Modelle passen nicht in den Grafikspeicher | gelöst: Sie bekommen zusätzlich die GGUF-Modelle, die über Vulkan rechnen; alles andere bleibt bei ROCm |
 | Restaurieren, „Gesicht nachrechnen“, Masken und Erweitern mit den neuen Modellen | geplant |
-| Zeitschätzung auf diesen Karten erst nach dem ersten eigenen Lauf | geplant: aus den Messungen oben schätzen |
+| Zeitschätzung auf diesen Karten erst nach dem ersten eigenen Lauf | gelöst: eine grobe Zeit aus den Messungen oben, umgerechnet mit der Rechenleistung der Karte, bis eigene Läufe zählen |
 | Echte Karten: RX 580, RX 5700 XT, RX 9060 XT, Intel Arc | Berichte willkommen, am einfachsten mit „Problem melden“ in der App |
+
+Zwei der gelösten Punkte, vorher und nachher (Grenzen einer RX 580 auf der RTX 5060 Ti):
+
+![Wan 2.2 TI2V über Vulkan, derselbe laufende Hund: Flow-Shift 3 bis 1.4.0, Flow-Shift 8 seit 1.5.0](../images/ti2v-shift-de.jpg)
+
+![Z-Image Turbo: ohne Bildausschnitt ist der Kopf angeschnitten, mit Bildausschnitt und Platz über dem Kopf ganz](../images/zimage-framing-de.jpg)

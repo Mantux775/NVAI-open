@@ -83,7 +83,11 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "flux2_klein_sdcpp":  {"steps": 4,  "cfg": 1.0, "sampler": "euler", "scheduler": "simple"},
     "zimage_turbo_sdcpp": {"steps": 8,  "cfg": 1.0, "sampler": "euler", "scheduler": "simple"},
     "flux3_klein_sdcpp":  {"steps": 16, "cfg": 1.0, "sampler": "euler", "scheduler": "simple"},
-    "wan22_ti2v_sdcpp":   {"steps": 30, "cfg": 6.0, "sampler": "euler", "scheduler": "simple", "shift": 3.0},
+    # Wan 2.2 TI2V: shift 8 wie die ComfyUI-Vorlage. Mit 3 verschmierten Beine und Körper in der Bewegung, mit 5 blieb
+    # ein Farbfleck, mit 8 scharf (laufender Hund 832 × 480, gleicher Seed, 3.12.2026, notizen/gpu.md)
+    "wan22_ti2v_sdcpp":   {"steps": 30, "cfg": 6.0, "sampler": "euler", "scheduler": "simple", "shift": 8.0},
+    # LTX-2.5 destilliert über sd.cpp (seit 1.5.0): einstufig mit den Sigmas der ersten Stufe (LTX25_SIGMAS_1), cfg 1
+    "ltx25_sdcpp":        {"steps": 8,  "cfg": 1.0, "sampler": "euler_ancestral", "scheduler": "simple"},
     # Wan 2.2 A14B: zwei Experten teilen sich die Schritte an "boundary". Ohne die Lightning-LoRAs (WAN22_LIGHTNING)
     # 20 Schritte mit cfg 3,5, auf 16 GB eine Stunde je Clip.
     "wan22_i2v":  {"steps": 20, "cfg": 3.5, "sampler": "euler",    "scheduler": "simple",
@@ -1142,7 +1146,7 @@ def normalize_frames(frames: int, workflow: str) -> int:
     if workflow in FRAME_GRID:
         grid, rest = FRAME_GRID[workflow]
         return max(0, round((frames - rest) / grid)) * grid + rest
-    step = 8 if workflow in ("ltxv_t2v", "ltx25", "ltx23") else 6 if workflow == "mochi" else 4
+    step = 8 if workflow in ("ltxv_t2v", "ltx25", "ltx23", "ltx25_sdcpp") else 6 if workflow == "mochi" else 4
     n = max(1, round((frames - 1) / step))
     return n * step + 1
 

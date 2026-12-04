@@ -41,15 +41,16 @@ REF = {
 # Bild: die vier empfohlenen Modelle, sie verstehen Prompts in ganzen englischen Sätzen (CLIP-Familien nicht, Qwen-Image
 # 2.1 ist nicht kommerziell). Video: dazu jedes andere Modell, das ein Startbild nimmt (jede Szene bekommt eins).
 ROLES = {
-    "image": ("image", ("flux3", "qwenimage", "krea2", "moss_image")),
-    "video": ("video", ("ltx25",)),
+    # dahinter die GGUF-Modelle der Vulkan-Karten (seit 1.5.0; dort laufen die vier großen nicht)
+    "image": ("image", ("flux3", "qwenimage", "krea2", "moss_image", "flux2_klein", "zimage_turbo", "flux3_gguf")),
+    "video": ("video", ("ltx25", "ltx25_gguf")),
     "speech": ("speech", ("qwen3_tts",)),
     "music": ("audio", ("stable_audio3",)),
 }
 # Base-Fassung von FLUX 3 (brachte nichts) und Qwens Lightning-Fassung (nur für Entwürfe)
 SKIP = ("flux3-klein-base", "qwen-image-2512-lightning")
 # Videomodelle, die den Ton mit dem Bild erzeugen
-SOUND_FAMILIES = {"ltx25", "ltx23", "kandinsky6"}
+SOUND_FAMILIES = {"ltx25", "ltx23", "kandinsky6", "ltx25_gguf"}
 # Fassungen desselben Modells (NVFP4, INT8 …) stehen nur einmal zur Wahl
 _QUANT = re.compile(r"-(nvfp4|int8|fp8|bf16|fp16)$")
 
@@ -60,6 +61,10 @@ def _fits(role: str, m: Any, feats: dict[str, Any], refs: bool) -> bool:
     kind, families = ROLES[role]
     # Harte Lizenzgrenze (MiniMax: ganze Länder ausgeschlossen, auch die EU) gehört nicht in einen Assistenten
     if m.kind != kind or m.id.startswith(SKIP) or m.license_badge:
+        return False
+    # Was auf dieser Karte nicht rechnet, nie vorschlagen (seit 1.5.0: auf einer RX 580 stand sonst LTX-2.5 in NVFP4
+    # vorn, das dort nicht läuft, statt der Vulkan-Fassung)
+    if getattr(m, "usable", True) is False:
         return False
     if role == "video":
         return (m.workflow in workflows.I2V_WORKFLOWS | workflows.OPTIONAL_START_WORKFLOWS

@@ -46,6 +46,7 @@ const TASK: Record<string, string> = {
   video_5s_1080: t('je 5-s-Clip in 1080p', 'per 5 s clip at 1080p'),
   video_5s_560: t('je 5-s-Clip (1280 × 560)', 'per 5 s clip (1280 × 560)'),
   video_5s_480: t('je 5-s-Clip (864 × 480)', 'per 5 s clip (864 × 480)'),
+  video_2s_480: t('je 2-s-Clip (832 × 480)', 'per 2 s clip (832 × 480)'),
   sfx_6s: t('je 6-s-Klang', 'per 6 s sound'),
   music_60s: t('je Minute Musik', 'per minute of music'),
   line: t('je Satz', 'per line'),
@@ -58,6 +59,8 @@ function pathText(path: string | null): string {
     'RTX 50 with FP4 units: the NVFP4 versions are fastest here and therefore recommended.')
   if (path === 'int8' || path === 'fp16') return t('Ohne FP4-Einheiten: Die INT8-Fassungen sind auf dieser Karte am schnellsten und deshalb empfohlen.',
     'No FP4 units: the INT8 versions are fastest on this card and therefore recommended.')
+  if (path === 'vulkan') return t('Ohne CUDA und ROCm rechnen Bilder und Videos hier über die Vulkan-Engine. Die Zeiten sind aus Messungen der Kartenklasse grob geschätzt.',
+    'Without CUDA and ROCm, images and videos compute through the Vulkan engine here. The times are rough estimates from measurements of the card class.')
   if (path === 'amd') return t('Radeon mit ROCm: Empfohlen sind die FP8-Fassungen (RDNA 4) bzw. bf16 (RDNA 3). Die Zeiten sind grob geschätzt.',
     'Radeon with ROCm: the FP8 versions (RDNA 4) or bf16 (RDNA 3) are recommended. The times are rough estimates.')
   return t('Die Karte steht nicht im Katalog: Empfohlen wird nach Speicher und Architektur, die Zeiten gelten für eine RTX 5060 Ti.',
@@ -89,7 +92,7 @@ export function HardwareSection() {
           <p>{d.name
             ? <>{d.name}{d.vram_gb ? `, ${Math.round(d.vram_gb)} GB` : ''}{d.catalog_id ? ` (${t('im Hardware-Katalog', 'in the hardware catalog')}: ${d.arch}${d.laptop ? t(', Laptop', ', laptop') : ''})` : ` (${t('nicht im Katalog', 'not in the catalog')})`}.</>
             : t('Es wurde keine Grafikkarte erkannt.', 'No graphics card was detected.')}</p>
-          <p>{pathText(d.catalog_id ? d.path : null)}</p>
+          <p>{pathText(d.catalog_id || d.path === 'vulkan' ? d.path : null)}</p>
           {d.speed && !isRef && (
             <p>{t(`Geschätzt etwa ${d.speed.toLocaleString('de-DE')}-mal so schnell wie die RTX 5060 Ti 16 GB, auf der die Zeiten gemessen sind.`,
               `Estimated at about ${d.speed}× the speed of the RTX 5060 Ti 16 GB the times were measured on.`)}</p>
@@ -110,7 +113,7 @@ export function EstimateBadge({ id }: { id: string }) {
   const e = hw?.estimates[id]
   if (!e) return null
   return (
-    <span className="badge time" title={e.measured ? t('Gemessen auf dieser Karte, typischer Auftrag', 'Measured on this card, typical job') : t('Geschätzt für deine Karte (Hardware-Katalog), typischer Auftrag', 'Estimated for your card (hardware catalog), typical job')}>
+    <span className="badge time" title={e.measured ? t('Gemessen auf dieser Karte, typischer Auftrag', 'Measured on this card, typical job') : e.rough ? t('Grob geschätzt aus Messungen der Kartenklasse (Vulkan-Engine), typischer Auftrag', 'Rough estimate from measurements of the card class (Vulkan engine), typical job') : t('Geschätzt für deine Karte (Hardware-Katalog), typischer Auftrag', 'Estimated for your card (hardware catalog), typical job')}>
       {fmtDuration(e.seconds)} {TASK[e.task] ?? ''}
     </span>
   )
@@ -123,7 +126,7 @@ export function ModelEstimate({ id }: { id?: string | null }) {
   if (!e) return null
   return (
     <p className="model-estimate muted small">
-      {e.measured ? t('Auf deiner Karte gemessen', 'Measured on your card') : t('Auf deiner Karte geschätzt', 'Estimated on your card')}: {fmtDuration(e.seconds)} {TASK[e.task] ?? ''}
+      {e.measured ? t('Auf deiner Karte gemessen', 'Measured on your card') : e.rough ? t('Auf deiner Karte grob geschätzt', 'Rough estimate for your card') : t('Auf deiner Karte geschätzt', 'Estimated on your card')}: {fmtDuration(e.seconds)} {TASK[e.task] ?? ''}
     </p>
   )
 }

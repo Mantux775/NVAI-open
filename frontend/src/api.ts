@@ -887,7 +887,8 @@ export interface HardwareDevice {
 export interface HardwareInfo {
   device: HardwareDevice
   /** je Modell-ID: Sekunden für einen typischen Auftrag (task) auf dieser Karte */
-  estimates: Record<string, { seconds: number; task: string; measured: boolean }>
+  /** rough: über die Vulkan-Engine aus Messungen der Kartenklasse grob geschätzt (seit 1.5.0) */
+  estimates: Record<string, { seconds: number; task: string; measured: boolean; rough?: boolean }>
   catalog: { devices: number; generated: string | null }
 }
 
@@ -1137,6 +1138,12 @@ export const api = {
   version: () => req<{ version: string; comfyui: string | null; ui?: { vhs?: boolean } }>('/api/version'),
   /** Neuere Version auf GitHub? (3.12.2026) url: Release-Seite mit dem Setup */
   update: () => req<UpdateInfo>('/api/update'),
+  /** Einrichtungsassistent: mit analyze die Prüfung des Rechners samt Lesemessung (einige Sekunden) */
+  setup: (analyze = true) => req<SetupData>(`/api/setup?analyze=${analyze}`),
+  /** nur der Stand (nach einem Update noch nicht geöffnet?), ohne Modellplan und Prüfung */
+  setupState: () => req<{ state: SetupState }>('/api/setup?analyze=false&plan=false'),
+  setupSave: (mode: 'auto' | 'expert', tasks: string[]) =>
+    req<SetupState>('/api/setup', { method: 'PUT', body: JSON.stringify({ mode, tasks }) }),
   startBackend: () => req<{ started: boolean }>('/api/backend/start', { method: 'POST' }),
   freeVram: () => req<{ ok: boolean; freed: string[] }>('/api/backend/free', { method: 'POST' }),
   gpus: () =>
@@ -1669,6 +1676,27 @@ export interface UpdateInfo {
   latest: string | null
   url: string | null
 }
+
+/** Einrichtungsassistent (seit 1.5.0): Befund der Prüfung; action: folders = Speicherorte, repair = Reparatur */
+export interface SetupFinding { level: 'ok' | 'info' | 'warn' | 'bad'; area: string; text: string; action?: string }
+export interface SetupDrive {
+  letter: string; bus?: string; media?: string; model?: string; free_gb?: number; total_gb?: number
+  path?: string; read_mb_s?: number | null; sample?: string | null
+}
+export interface SetupModel {
+  id: string; name: string; kind: string; family: string; installed: boolean; recommended: boolean
+  size_gb: number; missing_gb: number; license: string; commercial_ok: boolean; gated: string[]; gpu_note: string
+  estimate?: { seconds: number; task: string; measured: boolean; rough?: boolean } | null
+}
+export interface SetupTask { task: string; title: string; with?: string | null; model: SetupModel | null; alternatives?: SetupModel[]; reason?: string }
+export interface SetupState { current: string; done_version: string | null; mode: 'auto' | 'expert'; tasks: string[]; after_update: boolean }
+export interface SetupAnalysis {
+  version: string; os: string; torch: string; comfyui: string | null; ram_gb: number | null
+  cpu: { name: string; threads: number }; cpu_mode: boolean
+  gpu: { name: string | null; vram_gb: number | null; arch?: string | null; catalog_name?: string | null; path?: string | null; driver?: string }
+  models_drive: SetupDrive; drives: SetupDrive[]; findings: SetupFinding[]
+}
+export interface SetupData { state: SetupState; plan: { tasks: SetupTask[]; auto: string[] }; analysis?: SetupAnalysis }
 
 export type StudioLane = 'video' | 'voice' | 'music' | 'sfx'
 export type StudioMarkerKind = 'place' | 'transition' | 'chain' | 'audio' | 'ai' | 'note'

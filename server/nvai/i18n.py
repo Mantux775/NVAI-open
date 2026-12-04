@@ -26,18 +26,19 @@ from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 
-LANGUAGES = ("en", "de", "zh", "fr")
-PACK_LANGUAGES = ("zh", "fr")
+LANGUAGES = ("en", "de", "zh", "fr", "tr")
+PACK_LANGUAGES = ("zh", "fr", "tr")  # Türkisch seit 1.5.0
 _PACK_DIR = Path(__file__).resolve().parent / "langpacks"
 _lang: ContextVar[str] = ContextVar("nvai_lang", default="en")
 
 
 def from_header(accept_language: str | None) -> str:
-    """'de-DE,de;q=0.9,en;q=0.8' -> 'de'; 'zh-CN,zh;q=0.9' -> 'zh'; 'fr-FR' -> 'fr'; alles andere -> 'en'."""
+    """'de-DE,de;q=0.9,en;q=0.8' -> 'de'; 'zh-CN,zh;q=0.9' -> 'zh'; 'fr-FR' -> 'fr'; 'tr-TR' -> 'tr'; alles andere
+    -> 'en'."""
     if not accept_language:
         return "en"
     first = accept_language.split(",")[0].split(";")[0].strip().lower()
-    return next((code for code in ("de", "zh", "fr") if first.startswith(code)), "en")
+    return next((code for code in ("de", "zh", "fr", "tr") if first.startswith(code)), "en")
 
 
 def set_lang(lang: str) -> None:

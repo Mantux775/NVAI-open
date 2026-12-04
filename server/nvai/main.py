@@ -29,6 +29,7 @@ import httpx
 
 from . import __version__, civitai, comfy, config, db, folders, hfsearch, i18n, jobs, loras, mesh_workers, registry, report, studio, wizard, hardware
 from . import estimate
+from . import setup_assistant
 from .i18n import t
 from . import gpu as gpu_info
 from . import audiocpp, engine, sdcpp, update
@@ -179,12 +180,15 @@ API_FEATURES = [
     "mcp_http",        # /mcp: dieselben MCP-Werkzeuge über HTTP (Streamable HTTP); GET /api/mcp: Adresse und
                        # stdio-Befehl für Agenten (seit 0.5.39)
     "lang_zh_fr",      # Accept-Language zh und fr: Meldungen und Modellkatalog über Sprachpakete (seit 0.5.39)
+    "lang_tr",         # dasselbe für Türkisch (seit 1.5.0)
     "face_fix",        # POST /api/generate/face-fix und /api/studio/projects/{pid}/face-fix: Gesicht nachrechnen
                        # aus einem Originalfoto, Bild und Video (Auftrag face_fix, seit 28.11.2026)
     "studio_still",    # POST /api/studio/projects/{pid}/still: Standbild eines Clips ins Material (seit 27.11.2026)
     "text_restore",    # POST /api/generate/text-restore und /api/studio/projects/{pid}/text-restore: echten Produkt-
                        # druck aus einer Vorlage zurück aufs Video (Auftrag text_restore, nur CPU, seit 2.12.2026)
     "update_check",    # GET /api/update: neuere NVAI-open-Version auf GitHub, mit Link zur Release-Seite (3.12.2026)
+    "setup_assistant",  # GET/PUT /api/setup: Einrichtungsassistent (Rechner prüfen, Laufwerk messen, Modelle je
+                        # Aufgabe, Stand nach Updates; seit 1.5.0)
 ]
 
 
@@ -420,6 +424,30 @@ async def version(request: Request) -> VersionInfo:
         instance=config.INSTANCE_ID,
         ui=_ui_flags(),
     )
+
+
+@app.get("/api/setup")
+async def setup_get(analyze: bool = True, plan: bool = True) -> dict[str, Any]:
+    """Einrichtungsassistent (seit 1.5.0): Stand (after_update = nach einem Update noch nicht geöffnet), je Aufgabe das
+    Modell für diese Karte samt Alternativen, und mit analyze die Prüfung des Rechners (Karte, Treiber, PyTorch,
+    Arbeitsspeicher, Laufwerk der Modelle mit Lesemessung; dauert einige Sekunden) mit Befunden und Empfehlungen.
+    plan=false und analyze=false: nur der Stand (beim Laden der Oberfläche)."""
+    def run() -> dict[str, Any]:
+        out: dict[str, Any] = {"state": setup_assistant.state()}
+        if plan:
+            out["plan"] = setup_assistant.plan()
+        if analyze:
+            out["analysis"] = setup_assistant.analyze()
+        return out
+    return await asyncio.to_thread(run)
+
+
+@app.put("/api/setup")
+async def setup_put(body: dict[str, Any]) -> dict[str, Any]:
+    """Assistent abgeschlossen: Modus (auto, expert) und Aufgaben mit der laufenden Version merken."""
+    tasks = body.get("tasks")
+    return await asyncio.to_thread(setup_assistant.save, body.get("mode"),
+                                   [str(x) for x in tasks] if isinstance(tasks, list) else None)
 
 
 @app.get("/api/update")

@@ -131,23 +131,9 @@ def _torch_version() -> str:
 
 
 def _ram_gb() -> str:
-    try:
-        if sys.platform == "win32":
-            import ctypes
-
-            class MemStatus(ctypes.Structure):
-                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
-                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
-                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
-                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
-                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
-            m = MemStatus()
-            m.dwLength = ctypes.sizeof(MemStatus)
-            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
-            return f"{m.ullTotalPhys / 1024 ** 3:.0f} GB"
-    except Exception:  # noqa: BLE001 - nur eine Angabe im Bericht
-        pass
-    return "?"
+    from . import gpu
+    gb = gpu.ram_gb()
+    return f"{gb:.0f} GB" if gb else "?"
 
 
 def _fmt_time(ts: float | None) -> str:
