@@ -240,6 +240,9 @@ def _radeon_presets(entry: dict[str, Any], feats: dict[str, Any]) -> dict[str, A
         return feats
     feats = dict(feats)
     feats["recommended"] = {**rec, "size": list(RADEON_LTX_SIZE), "quality": "standard"}
+    # Größer als das läuft auf Radeons noch nicht sicher durch: Generieren warnt unter der Formatwahl (seit 1.6.2),
+    # Agenten lesen es aus list_models
+    feats["size_caution"] = {"max": list(RADEON_LTX_SIZE)}
     return feats
 
 

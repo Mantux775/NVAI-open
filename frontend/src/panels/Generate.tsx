@@ -3237,6 +3237,30 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     )
   }
 
+  // Über dem größten sicheren Format der Karte (features.size_caution, seit 1.6.2: LTX-2.5 auf Radeons 1280 × 704)
+  // ein Hinweis unter den Chips, mit Knopf zurück aufs sichere Format
+  const sizeCaution = () => {
+    const max = vfeat?.size_caution?.max
+    if (mode !== 'video' || way === 'extend' || !max || vidSize.w * vidSize.h <= max[0] * max[1]) return null
+    const safe = videoSizes.find((s) => s.w === max[0] && s.h === max[1])
+    return (
+      <p className="hint warn small">
+        {t(`Auf Radeons lief ${vidSize.w} × ${vidSize.h} noch nicht sicher durch: Ein 1080p-Lauf endete auf einer RX 9060 XT `
+          + `mit einem Absturz von Windows. Sicherer ist ${max[0]} × ${max[1]} und danach „⤡ Hochskalieren“.`,
+        `On Radeons ${vidSize.w} × ${vidSize.h} has not run safely yet: a 1080p run ended in a Windows crash on an `
+          + `RX 9060 XT. Safer is ${max[0]} × ${max[1]}, then “⤡ Upscale”.`)}
+        {safe && (
+          <>
+            {' '}
+            <button className="link-btn" onClick={() => setVidSize(safe)}>
+              {t(`Auf ${max[0]} × ${max[1]} stellen`, `Switch to ${max[0]} × ${max[1]}`)}
+            </button>
+          </>
+        )}
+      </p>
+    )
+  }
+
   // Chips über dem großen Knopf: Modell mit Zustand, Format, Länge bzw. Anzahl, Qualität (Konzept, Bildschirm B)
   const chipRow = () => {
     const chips: React.ReactNode[] = []
@@ -4246,6 +4270,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             ein Modell fehlt, „Laden“ an Ort und Stelle; der Knopf nennt Aktion und Zeit. */}
         <div className="gen-submit">
           {chipRow()}
+          {sizeCaution()}
           {need && (
             <ModelNeed model={need} why={NEED_WHY[mode]} downloads={downloads}
               alternative={wantModel ? selected ?? null : null}

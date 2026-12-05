@@ -688,6 +688,9 @@ export interface ModelFeatures {
     /** Bilder: Anzahl je Auftrag (Jeveration: 8 Entwürfe) */
     batch_size?: number
   }
+  /** Größtes Format, das auf dieser Karte sicher durchlief (seit 1.6.2: LTX-2.5 auf Radeons 1280 × 704); darüber
+   *  warnt Generieren unter der Formatwahl */
+  size_caution?: { max: [number, number] }
   /** Turbo-LoRAs (MiniMax H3): Schritte, Shift, Sampler; immer nur eine aktiv */
   turbo: { steps: number; shift?: number[]; sampler?: string; scheduler?: string; ref_image_size?: string }
   /** Entwurf und Final (seit 27.11.2026): erst schnell im Entwurfsformat, den besten Take dann mit gleichem Seed im

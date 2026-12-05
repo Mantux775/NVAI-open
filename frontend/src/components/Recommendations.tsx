@@ -476,6 +476,19 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
+      head: t('Radeon: 1280 × 704, dann hochskalieren', 'Radeon: 1280 × 704, then upscale'),
+      text: t(
+        'Auf Radeons mit ROCm ist LTX-2.5 auf 1280 × 704 im Standardweg vorgewählt, danach „⤡ Hochskalieren“: Auf einer '
+          + 'RX 9060 XT 16 GB brauchten 5 s mit Ton rund 6 min, ein 1080p-Lauf endete mit einem Absturz von Windows. '
+          + 'Generieren warnt, sobald ein größeres Format gewählt ist. Auf RDNA 3 und 4 macht der Schalter „INT8-Attention“ '
+          + 'im Klappmenü der Speicher-Anzeige Videos schneller (experimentell; auf NVIDIA rechnet LTX-2.5 damit 1,3-mal so schnell).',
+        'On Radeons with ROCm, LTX-2.5 is preselected at 1280 × 704 in the standard way, then “⤡ Upscale”: on an '
+          + 'RX 9060 XT 16 GB, 5 s with sound took about 6 min, and a 1080p run ended in a Windows crash. Generate warns '
+          + 'as soon as a larger size is chosen. On RDNA 3 and 4 the switch “INT8 attention” in the menu of the memory '
+          + 'display makes videos faster (experimental; on NVIDIA it makes LTX-2.5 1.3 times as fast).',
+      ),
+    },
+    {
       head: t('Zerlaufener Produktdruck', 'Melted product print'),
       text: t(
         'Videomodelle lassen kleinen Druck auf Produkten zerlaufen (MiniMax H3 beim Produktersatz, LTX, Wan). „🏷 Druck '

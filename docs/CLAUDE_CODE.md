@@ -1036,9 +1036,11 @@ NVAI-open starts ComfyUI without pinned memory and without its model compiler an
 `GPU_RESOURCE_CACHE_SIZE=64` (both fixes for errors and slowdowns reported on RDNA4); further ComfyUI options for a test
 go into `comfy_start.json` in the data folder, for example `{"args": ["--disable-dynamic-vram"]}`. LTX-2.5 is
 preselected there in 1280 × 704 without DFR (on an RX 9060 XT 5 s take about 6 minutes, and a 1080p run crashed
-Windows); 1920 × 1088 stays selectable, and below 1080p the app suggests upscaling. INT8 attention is not measured
-on a Radeon yet: `{"int8_attention": true}` in `comfy_start.json` switches it on for a test on cards with matrix
-cores (RX 7000, RX 9000), and `scripts/amd_measure.py` times the same short jobs with several start configurations
+Windows); 1920 × 1088 stays selectable. `features.size_caution.max` names the largest size that ran safely there
+([1280, 704], since 1.6.2): Generate warns above it, so tell the user before you render larger on a Radeon; below
+1080p the app suggests upscaling. INT8 attention for video is an experimental switch on RDNA 3 and 4 (the menu of the
+memory display, `GET`/`PUT /api/attention` with `radeon`; `{"int8_attention": true}` in `comfy_start.json` does the
+same for a test), and `scripts/amd_measure.py` times the same short jobs with several start configurations
 and puts your own file back afterwards.
 
 On these Vulkan cards: for people with `zimage-turbo-gguf`, name the framing and ask for space above the head

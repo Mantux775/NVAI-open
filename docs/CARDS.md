@@ -18,7 +18,10 @@ and Intel Arc. Status: December 2026.
   start options): LTX-2.5 INT8 at 1280 × 704, 5 s with sound and a start image, about 6 minutes including loading; Wan 2.2
   I2V A14B at 720p, 5 s, about 24 minutes. A 1080p clip ended in a Windows crash. Since 1.6.0 LTX-2.5 on a Radeon
   therefore starts at 1280 × 704 in the standard quality, and "⤡ Upscale" doubles the finished clip (1080p stays
-  selectable), and the time estimates no longer count on INT8 attention there.
+  selectable), and the time estimates no longer count on INT8 attention there. Since 1.6.2 Generate warns below the
+  size when a larger one is chosen on a Radeon and offers to switch back:
+
+  ![On a Radeon, Generate warns below the size when 1920 × 1088 is chosen and offers 1280 × 704](images/radeon-hint.jpg)
 - **[#6](https://github.com/Mantux775/NVAI-open/issues/6), Radeon RX 580:** video through Vulkan computed on the
   processor (GPU 1 %, 8 % after four hours). stable-diffusion.cpp had left flash attention off, and without it the
   attention of a 2-second clip alone needs about 9 GB. It is now always on for the video models, and four new models fit

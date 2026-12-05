@@ -18,7 +18,10 @@ und Intel Arc. Stand: Dezember 2026.
   Startoptionen): LTX-2.5 INT8 in 1280 × 704, 5 s mit Ton und Startbild, rund 6 Minuten samt Laden; Wan 2.2 I2V A14B in
   720p, 5 s, rund 24 Minuten. Ein 1080p-Clip endete in einem Windows-Absturz. Seit 1.6.0 startet LTX-2.5 auf einer Radeon
   deshalb mit 1280 × 704 in Standardqualität, und „⤡ Hochskalieren“ verdoppelt den fertigen Clip (1080p bleibt wählbar);
-  die Zeitschätzung rechnet dort nicht mehr mit INT8-Attention.
+  die Zeitschätzung rechnet dort nicht mehr mit INT8-Attention. Seit 1.6.2 warnt Generieren unter der Formatwahl,
+  sobald auf einer Radeon ein größeres Format gewählt ist, und bietet den Weg zurück an:
+
+  ![Auf einer Radeon warnt Generieren unter der Formatwahl, wenn 1920 × 1088 gewählt ist, und bietet 1280 × 704 an](../images/radeon-hint-de.jpg)
 - **[#6](https://github.com/Mantux775/NVAI-open/issues/6), Radeon RX 580:** Video über Vulkan rechnete auf dem
   Prozessor (GPU 1 %, nach vier Stunden 8 %). stable-diffusion.cpp hatte Flash Attention ausgelassen, und ohne sie
   braucht schon die Aufmerksamkeit eines 2-s-Clips rund 9 GB. Jetzt ist sie für die Videomodelle immer an, und vier
