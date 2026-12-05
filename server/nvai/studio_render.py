@@ -323,11 +323,43 @@ def length_of(c: dict[str, Any]) -> float:
     return (c["out"] - c["in"]) / speed_of(c)
 
 
+DUCK_DB = -10.0          # Musik unter Sprache: um 10 dB leiser
+DUCK_THRESHOLD_DB = -40.0  # Sprache zählt ab −40 dBFS (Spitze je 20 ms)
+DUCK_LEAD, DUCK_HOLD = 0.25, 0.35  # so viel früher absenken, so lange nach dem Satz halten (s)
+DUCK_ATTACK, DUCK_RELEASE = 0.12, 0.6  # Zeitkonstanten der Absenkung und der Rückkehr (s)
+
+
+def duck_gain(voice: np.ndarray, rate: int) -> np.ndarray:
+    """Verstärkung (0..1) je Sample für die Musik: unter Sätzen der Spur „Stimme“ DUCK_DB leiser, mit Vorlauf, Halten
+    und weichen Übergängen (Rundfunk-Ducking wie in Schnittprogrammen)."""
+    hop = max(1, int(rate * 0.02))
+    mono = np.abs(voice).max(axis=0)
+    n = int(np.ceil(mono.shape[0] / hop))
+    env = np.zeros(n * hop, np.float32)
+    env[:mono.shape[0]] = mono
+    active = env.reshape(n, hop).max(axis=1) > 10 ** (DUCK_THRESHOLD_DB / 20)
+    lead, hold = int(DUCK_LEAD / 0.02), int(DUCK_HOLD / 0.02)
+    on = np.zeros(n, bool)
+    for i in np.flatnonzero(active):
+        on[max(0, i - lead):min(n, i + hold + 1)] = True
+    target = np.where(on, np.float32(10 ** (DUCK_DB / 20)), np.float32(1.0))
+    g = np.empty(n, np.float32)
+    cur = 1.0
+    a_att, a_rel = 1 - np.exp(-0.02 / DUCK_ATTACK), 1 - np.exp(-0.02 / DUCK_RELEASE)
+    for i in range(n):
+        cur += (target[i] - cur) * (a_att if target[i] < cur else a_rel)
+        g[i] = cur
+    return np.interp(np.arange(mono.shape[0]) / hop, np.arange(n), g).astype(np.float32)
+
+
 def mix_audio(plan: dict[str, Any], rate: int) -> np.ndarray:
     total = int(np.ceil(plan["duration"] * rate)) + 1
-    mix = np.zeros((2, total), np.float32)
+    ducking = bool(plan.get("ducking"))
+    # Mit Ducking getrennt mischen: Stimme, Musik, Rest; ohne alles in eine Summe wie bisher
+    buses = {role: np.zeros((2, total), np.float32) for role in (("voice", "music", "other") if ducking else ("other",))}
     clips = [c for c in plan["clips"] if not c["muted"] and (c["media"] == "audio" or c["audio"])]
     for c in clips:
+        mix = buses.get(c.get("role", "other"), buses["other"]) if ducking else buses["other"]
         n_len = int(round(length_of(c) * rate))
         audio = stretch(read_audio(c["path"], c["in"], c["out"], rate), speed_of(c), rate, n_len)
         audio *= np.float32(10 ** (c["gain_db"] / 20))
@@ -344,7 +376,11 @@ def mix_audio(plan: dict[str, Any], rate: int) -> np.ndarray:
                 tail *= np.float32(10 ** (prev["gain_db"] / 20)) * np.linspace(1.0, 0.0, tail.shape[1], dtype=np.float32)
                 _add(mix, tail, int(round(c["start"] * rate)))
         _add(mix, audio, int(round(c["start"] * rate)))
-    return mix
+    if not ducking:
+        return buses["other"]
+    if np.any(buses["voice"]) and np.any(buses["music"]):
+        buses["music"] *= duck_gain(buses["voice"], rate)
+    return buses["voice"] + buses["music"] + buses["other"]
 
 
 def _add(mix: np.ndarray, part: np.ndarray, at: int) -> None:

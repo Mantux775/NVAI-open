@@ -1864,6 +1864,7 @@ def _check_video_options(p: dict[str, Any], entry: dict[str, Any]) -> None:
                             ("loop", p.get("loop")),
                             ("dfr", p.get("quality") == "dfr"),
                             ("temporal_upscale", p.get("temporal_upscale")),
+                            ("fast_decode", p.get("fast_decode")),
                             ("auto_duration", p.get("auto_duration")),
                             ("audio_input", p.get("audio_asset_id")),
                             ("motion_speed", float(p.get("motion_speed") or 1.0) < 1.0)) if v]
@@ -1887,6 +1888,8 @@ def _check_video_options(p: dict[str, Any], entry: dict[str, Any]) -> None:
                               "48 fps needs the temporal upscaler"),
         "auto_duration": t("Für „Länge automatisch“ fehlt der Längenkopf",
                            "“Automatic length” needs the duration head"),
+        "fast_decode": t("Für „Schnell dekodieren“ fehlt das Faltungs-VAE",
+                         "“Fast decoding” needs the convolutional VAE"),
     }
     for name in asked:
         if name in texts and not feats.get(name):
@@ -2184,6 +2187,8 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
         **(minimax.run_meta(entry, p) if wf in minimax.BUILDERS else {}),
         # LTX-2.5 u. a.: INT8-Attention, wenn sie lief (MiniMax nennt sie in run_meta)
         **({"int8_attention": True} if p.get("int8_attention") and wf not in minimax.BUILDERS else {}),
+        # Schnell dekodiert (Faltungs-VAE, seit 1.7.0)
+        **({"fast_decode": True} if p.get("fast_decode") else {}),
         **({"recommended": recommended} if recommended else {}),
     })
     if extension is None:

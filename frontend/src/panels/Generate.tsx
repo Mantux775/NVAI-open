@@ -276,6 +276,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     setQuality(q)
   }
   const [temporal, setTemporal] = useState(false)
+  // Schnell dekodieren (seit 1.7.0): Faltungs-VAE statt Diffusions-Decoder, nur LTX-2.5 mit features.fast_decode
+  const [fastDecode, setFastDecode] = useState(false)
   const [audioId, setAudioId] = useState('')
   const [audioAssets, setAudioAssets] = useState<Asset[]>([])
   // Sprecherstimme (seit 0.5.21): Stimme beschreiben oder aus einer Aufnahme übernehmen
@@ -906,6 +908,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const dfrWay = isLtx25 && rules.dfr
   const effQuality: 'standard' | 'dfr' = dfrWay && dfrReady && quality === 'dfr' ? 'dfr' : 'standard'
   const effTemporal = effQuality === 'dfr' && temporal && !!vfeat?.temporal_upscale
+  const effFastDecode = isLtx25 && fastDecode && !!vfeat?.fast_decode
   const effAuto = isLtx25 && !!vfeat?.auto_duration && rules.auto && autoDuration && !effAudio
   const effMultishot = isLtx25 && !!vfeat?.multishot && rules.multishot && multishot
   const effMotion = isLtx25 && vfeat?.motion_speed && rules.motion ? motionSpeed : 1
@@ -1943,6 +1946,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             end_image_asset_id: effEnd || null,
             quality: effQuality,
             temporal_upscale: effTemporal,
+            fast_decode: effFastDecode,
             auto_duration: effAuto,
             audio_asset_id: effAudio || null,
             motion_speed: effMotion,
@@ -3183,6 +3187,23 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         'Slow motion with the “Slow Motion Control” LoRA (recommended LoRAs) and a start image. Measured at 1080p and 5×: '
           + 'spray fell over 5 s instead of 1.5 s; without the LoRA it stood still as a milky veil.'))
       }
+    }
+    if (vfeat?.fast_decode || vfeat?.missing?.fast_decode) {
+      chips.push(
+        <ChipSelect key="decode" className={effFastDecode ? 'ok' : ''} label={t('Dekodieren', 'Decoding')}
+          value={effFastDecode ? 'fast' : 'exact'}
+          options={[{ value: 'exact', label: t('Genau (Diffusions-Decoder)', 'Exact (diffusion decoder)') },
+            { value: 'fast', label: t('Schnell (Faltungs-VAE, etwas kontrastreicher)', 'Fast (convolutional VAE, a little more contrasty)'),
+              disabled: !vfeat?.fast_decode }]}
+          onChange={(v) => setFastDecode(v === 'fast')}
+          title={t('Schnell: Das Faltungs-VAE dekodiert 5 s in 1080p in rund 33 statt 77 s (720p: 16 statt 34 s), das Bild wird '
+            + 'etwas kontrastreicher. Genau: der Diffusions-Decoder von LTX-2.5. Beide ohne Nähte.',
+          'Fast: the convolutional VAE decodes 5 s at 1080p in about 33 instead of 77 s (720p: 16 instead of 34 s), '
+            + 'the picture becomes a little more contrasty. Exact: the diffusion decoder of LTX-2.5. Both without seams.')
+            + (vfeat?.fast_decode ? '' : t(' Das Faltungs-VAE (1,45 GB) fehlt noch: unter „Modelle“ bei LTX-2.5 „Zusätze laden“.',
+              ' The convolutional VAE (1.45 GB) is still missing: “Download extras” for LTX-2.5 under “Models”.'))}
+          display={effFastDecode ? t('Schnell dekodieren', 'Fast decoding') : t('Genau dekodieren', 'Exact decoding')} />,
+      )
     }
     if (vfeat?.audio_input && rules.audio) {
       const given = audioAssets.find((a) => a.id === audioId)

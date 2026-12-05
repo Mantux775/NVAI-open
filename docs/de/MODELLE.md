@@ -352,6 +352,10 @@ machen; längere Szenen entstehen aus mehreren Clips.
 
 ![Das Gesicht bei 2,25 bis 2,42 s eines 5-s-Clips, aus demselben Latent dekodiert: bis 1.6.0 ist Bild 56 eine Überlagerung und danach ändert sich das Gesicht, in 1.6.1 bleibt es gleich](../images/ltx-decode-161-de.jpg)
 
+**Schnell dekodieren (seit 1.7.0, `fast_decode`):** Unter den Video-Zusätzen nimmt „Dekodieren: schnell“ das Faltungs-VAE von LTX-2.5 (1,45 GB, „Zusätze laden“) statt des Diffusions-Decoders, ebenfalls zeitlich am Stück. Gemessen für 5 s: in 1080p dekodiert in 32,6 statt 76,7 s, in 720p in 15,8 statt 33,9 s (samt Laden und verlustfreier Kopie), ein ganzer 720p-Auftrag 74 statt 87 s, die Karte höchstens 8,8 GB. Das Bild wird etwas kontrastreicher und farbiger (34 dB zum genauen Decoder), keine Nähte. Gut für Entwürfe und lange Läufe; der genaue Decoder bleibt die Vorgabe.
+
+![Derselbe 720p-Clip bei Bild 60: links der genaue Diffusions-Decoder, rechts das schnelle Faltungs-VAE](../images/ltx-fast-decode-de.jpg)
+
 - **Höchste Qualität (DFR)** (`quality="dfr"`): Vorgabe, sobald das Detail-LoRA von Lightricks installiert ist.
   Gesichter und Stoffe bleiben über den ganzen Clip scharf (Kantenschärfe nach 2 s 625 statt 211), dafür rund doppelt so
   lang (5 s in 1080p: rund 330 statt 160 s, mit INT8-Attention). Nicht mit Endbild oder Schleife.

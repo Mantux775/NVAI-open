@@ -1478,6 +1478,7 @@
  "~15 GB VRAM: no headroom at all, risk of offloading": "~15 GB VRAM: hiç pay yok, sistem belleğine boşaltma riski",
  "“Automatic length” needs the duration head": "“Otomatik uzunluk” için süre tahmin modülü (duration head) gerekir",
  "“Best quality (DFR)” needs the detail IC-LoRA": "“En iyi kalite (DFR)” için ayrıntı IC-LoRA'sı gerekir",
+ "“Fast decoding” needs the convolutional VAE": "“Hızlı kod çözme” için evrişimli VAE gerekir",
  "“Recompute face” needs OpenCV, and uv to set it up is missing too.": "“Yüzü yeniden hesapla” için OpenCV gerekir; onu kurmak için gereken uv de eksik.",
  "“Same voice as” needs another narrator scene.": "“Sesi alınacak sahne” için başka bir anlatıcı sahnesi gerekir.",
  "“Smooth cadence” needs RIFE 4.26 (23 MB): download it in the VHS tab or under “Models”.": "“Akıcı kadans” için RIFE 4.26 (23 MB) gerekir: VHS sekmesinde veya “Modeller” altından indirin.",

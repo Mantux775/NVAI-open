@@ -1,0 +1,65 @@
+# Beste Einstellungen je Aufgabe
+
+Was für welche Aufgabe am besten funktioniert hat, gemessen auf einer RTX 5060 Ti mit 16 GB (Windows, NVAI-open 1.7.0).
+Das meiste wählt NVAI-open selbst vor (`features.recommended`); diese Seite sagt, warum, und was man ändert, wenn die
+Vorgabe nicht passt. Zeiten auf deiner Karte: der grüne Knopf in der App oder `estimate` über MCP. English:
+[../SETTINGS.md](../SETTINGS.md). Einzelheiten und Messreihen: [MODELLE.md](MODELLE.md), das Studio: [STUDIO.md](STUDIO.md),
+für Agenten: [CLAUDE_CODE.md](../CLAUDE_CODE.md#recommended-settings-at-a-glance).
+
+## Bilder
+
+| Ziel | Modell und Einstellungen | Gemessen |
+|---|---|---|
+| Endasset, Schrift im Bild | `qwen-image-2512-nvfp4`, 50 Schritte, cfg 4; ganze englische Sätze, Schrift in Anführungszeichen mit Ort und Art | Schrift buchstabengenau; 1024² in rund 100 s, das native 1328² in rund 200 s mit feinerem Detail |
+| Erst viele Entwürfe | Jeveration (acht Entwürfe in 512² in rund 2,5 s), dann „⇧ Fertigstellen“ am besten | Aufbau und Licht bleiben, die Schrift kommt mit dem Fertigstellen (rund 22 s) |
+| Bild bearbeiten, Figur halten, Vorlagen kombinieren | `flux3-klein-nvfp4` mit Referenzbildern; sagen, was sich ändert und was bleibt | 13–30 s; für genaue Anzahl, Bauweise oder Blickrichtung „Prompt ausbauen“ aus (mit ihm eine zweite Angelschnur in 4 von 6 Bildern, ohne in 0 von 2) |
+| Fotografischer Look, natürliche Hände und Gesichter | `krea2-turbo-nvfp4`, Bildausschnitt nennen („medium shot from the waist up, his whole head inside the frame“) | rund 20 s; ohne Ausschnitt fehlte der Kopf in 3 von 3 Bildern |
+| Plakat oder Schild, frei verkäuflich | `moss-image-sft-int8` (Apache-2.0), 50 Schritte; das fertige Bild beschreiben | in jedem Test buchstabengenau, rund 51 s |
+| Personen | Hochformat für stehende Figuren (832 × 1216), bei Qwen `hires`, bei FLUX 3 ein größeres Format; Herkunft als Region plus Merkmale | im Quadrat fehlen Figuren öfter die Füße |
+| Schnellere Bilder auf NVIDIA | Schalter „INT8-Attention für Bilder“ im Klappmenü der Speicher-Anzeige | Qwen 50 Schritte 73,5 statt 88,7 s, FLUX 3 −15 %, Krea 2 −7 %; derselbe Seed gibt ein anderes Bild, deshalb aus |
+| Altes Foto | „Restaurieren“ mit automatischer Reparatur, zwei Varianten, bekannte Farben als Hinweis | die Automatik traf 20 von 21 Testfotos; Farbhinweise senken die Farbabweichung um 40 % |
+
+## Video
+
+| Ziel | Modell und Einstellungen | Gemessen |
+|---|---|---|
+| Höchste Qualität | LTX-2.5 in 1920 × 1088 mit „Höchste Qualität (DFR)“; NVFP4 auf RTX 50, INT8 auf RTX 20–40 | 5 s in rund 330 s, Gesichter und Stoffe über den ganzen Clip scharf |
+| Schnelleres 1080p | LTX-2.5 Standard in 1920 × 1088 (INT8-Attention ist auf NVIDIA vorgewählt) | 5 s in rund 160 s |
+| Entwurf | LTX-2.5 in 1280 × 704, danach „⤡ Hochskalieren“ | 5 s in rund 76 s, Hochskalieren von 720p auf 1440p in 25–40 s |
+| Schneller dekodieren | „Schnell dekodieren“ (Faltungs-VAE) unter den Video-Zusätzen | 5 s in 1080p in 33 statt 77 s dekodiert, in 720p ein ganzer Auftrag 74 statt 87 s; etwas mehr Kontrast und Farbe, keine Nähte |
+| Prompt | ein Absatz mit 4–8 Sätzen im Präsens: Einstellung, Ort und Licht, Handlung, Figuren, Kamera, Ton; laute Geräuschquellen und die Bewegung im Hintergrund nennen | leise beschriebene Geräusche kamen mit −41 bis −52 LUFS; ein nicht genannter Hintergrund stand still |
+| Gesicht halten | ein Startbild (FLUX 3 aus einem scharfen Frontalfoto), Gesicht ab 250 px; mit ruhiger Kamera auch ein Endbild oder eine Schleife | Gesichtsähnlichkeit 0,80–1,0 mit Start = Endbild, 0,29–0,44 nur mit Startbild |
+| Kleine Gesichter | näher heran, das Finalformat mit demselben Seed oder „☺ Gesicht nachrechnen“ | bei 105 px verlor ein Gesicht die Pupillen; nachgerechnet waren sie in jedem Bild sauber |
+| Zwei Clips ohne Naht | eine Kette (Studio: Anschluss-Marker; Generieren: Clip fortsetzen) | die letzten 25 Bilder tragen die Bewegung weiter |
+| Körper in schneller Bewegung | Wan 2.2 A14B (Lightning und INT8 vorgewählt, 720p), danach „⤡ Hochskalieren“ | 5 s in rund 290 s, der Körper blieb anatomisch richtig, wo LTX-2.5 ihn verschmierte |
+| Zerlaufener Druck auf einem Produkt | „🏷 Druck wiederherstellen“ mit einem scharfen Bild derselben Produktseite | rund 2 min je 5 s in 720p, nur Prozessor |
+| Viele DFR-Läufe auf einer Karte mit 16 GB | `{"args": ["--vram-headroom", "2"]}` in `comfy_start.json` im Datenordner | DFR 1080p 5 s in 311–352 statt 431 s, bildgleich; Qwen-Image-2512 9 % langsamer, also nur, wenn vor allem DFR gerechnet wird |
+| MiniMax H3 (in EU, UK, Südkorea und USA eigene Lizenz nötig) | die Vorwahl: Turbo-LoRA 8 Schritte v1.1, sol-attn, INT8-Attention; das Tempo jeder Bewegung beschreiben | 5,2 s in 1344 × 768 in 269 s, 3 s in 1920 × 1088 in 356 s; ohne Turbo-LoRA sparten 16 statt 20 Schritte 20 % (in 1080p praktisch dasselbe Video, in 768p ein gleichwertiges mit anderem Verlauf; eine Szene) |
+| Kandinsky 6 Pro (NVIDIA; Ton nicht kommerziell) | wenn LTX-2.5 die Handlung nicht trifft; ein Startbild im Videoformat | 5 s in 864 × 480 in rund 9 min mit der vorgewählten INT8-Attention |
+
+## Ton
+
+| Ziel | Modell und Einstellungen | Gemessen |
+|---|---|---|
+| Soundeffekt | Stable Audio Open; den Klang selbst beschreiben („heavy metal sword clash, single impact, bright metallic ring“), 3–8 s | rund 12 s für 6 s |
+| Musik | Stable Audio 3 Medium; ein Satz mit Gattung, Instrumenten, Stimmung, dann „BPM: 100.“; 30–120 s; kein Gesang | 60 s in rund 9–12 s |
+| Sprecherstimme über viele Sätze | Qwen3-TTS: die Stimme in einem Satz beschreiben, den besten Satz behalten und als Vorlage für die übrigen nehmen | übernommene Sätze blieben bei 0,99 Ähnlichkeit |
+
+## Studio
+
+| Ziel | Einstellung | Gemessen |
+|---|---|---|
+| Musik unter Sprache | Projekteinstellung „Musik unter Sprache leiser (Ducking)“ | die Musik wird unter jedem Satz der Spur „Stimme“ um 10 dB leiser, mit kurzem Vorlauf und weichem Übergang |
+| Beste Exportqualität | die verlustfreie Kopie eingeschaltet lassen (Vorgabe), YouTube 1080p mit 24 Mbit/s | Export aus der verlustfreien Kopie 42,3 statt 37,7 dB aus dem MP4 |
+| Welcher Encoder lief | steht nach dem Export (NVIDIA, AMD, Intel Quick Sync oder Software) | NVENC, AMF und Quick Sync werden in dieser Reihenfolge probiert, der Prozessor zuletzt |
+| Langer Film aus einer Geschichte | Weg „Langes Video aus einem Szenario“ im Assistenten: höchstens vier Anschlüsse, dann ein Schnitt mit neuem Startbild | der Schnitt mit neuem Startbild verhindert, dass Gesichter und Farben wegdriften |
+
+## Hardware
+
+| Karte | Was NVAI-open macht | Hinweis |
+|---|---|---|
+| RTX 50 | NVFP4-Fassungen, INT8-Attention für Video | die Referenzkarte aller Zeiten hier |
+| RTX 20, 30, 40 | INT8-Fassungen, INT8-Attention für Video | NVFP4 würde Schicht für Schicht entpackt, viel langsamer |
+| Radeon RX 7000/9000 (ROCm, experimentell) | LTX-2.5 mit 1280 × 704 vorgewählt, danach hochskalieren; Generieren warnt über diesem Format; INT8-Attention für Video als Schalter auf RDNA 3 und 4 | ein 1080p-Lauf endete auf einer RX 9060 XT mit einem Absturz von Windows; [KARTEN.md](KARTEN.md) |
+| Ältere Radeons und Intel Arc (Vulkan) | GGUF-Modelle über stable-diffusion.cpp | [KARTEN.md](KARTEN.md) |
+| Jede Karte, Agenten | `estimate(kind, params)` vor einem langen Auftrag; `health().hardware` sagt, wie verlässlich Zeiten auf dieser Karte sind | auf der Referenzkarte trafen die Schätzungen die gemessenen Zeiten bis auf wenige Prozent |

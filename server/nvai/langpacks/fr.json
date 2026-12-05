@@ -1478,6 +1478,7 @@
  "~15 GB VRAM: no headroom at all, risk of offloading": "Environ 15 GB de VRAM : aucune marge, risque de déchargement en RAM",
  "“Automatic length” needs the duration head": "« Longueur automatique » nécessite la tête de durée",
  "“Best quality (DFR)” needs the detail IC-LoRA": "« Meilleure qualité (DFR) » nécessite l’IC-LoRA de détail",
+ "“Fast decoding” needs the convolutional VAE": "« Décodage rapide » nécessite le VAE convolutif",
  "“Recompute face” needs OpenCV, and uv to set it up is missing too.": "« Recalculer le visage » a besoin d’OpenCV, et uv pour l’installer manque aussi.",
  "“Same voice as” needs another narrator scene.": "« Même voix que » nécessite une autre scène vocale.",
  "“Smooth cadence” needs RIFE 4.26 (23 MB): download it in the VHS tab or under “Models”.": "« Cadence fluide » nécessite RIFE 4.26 (23 MB) : téléchargez-le dans l’onglet VHS ou sous « Modèles ».",

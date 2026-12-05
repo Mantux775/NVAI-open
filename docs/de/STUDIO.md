@@ -382,9 +382,16 @@ auf einem anderen Rechner, NVAI-open für Mac eingeschlossen.
 | Master verlustfrei (MKV, FFV1) | pixelgenau, zum Archivieren und Weiterverarbeiten |
 | ProRes 4444 (MOV) | für andere Schnittprogramme |
 
-Der Export nimmt den Video-Encoder deiner Karte (NVENC, AMF oder Quick Sync, sonst Software), mischt den Ton auf
-−14 LUFS, die Lautheit, mit der YouTube abspielt, und läuft in einer eigenen Warteschlange, du kannst also weiter
-erzeugen. Mehr als 24 Mbit/s bringt bei 1080p kaum etwas: 12, 24 und 40 Mbit/s kamen auf 42,3, 42,8 und 43,0 dB.
+Der Export nimmt den Video-Encoder deiner Karte (NVENC, AMF oder Quick Sync, sonst Software; seit 1.7.0 sagt die
+Zeile nach dem Export, welcher lief), mischt den Ton auf −14 LUFS, die Lautheit, mit der YouTube abspielt, und läuft in
+einer eigenen Warteschlange, du kannst also weiter erzeugen. Mehr als 24 Mbit/s bringt bei 1080p kaum etwas: 12, 24 und
+40 Mbit/s kamen auf 42,3, 42,8 und 43,0 dB.
+
+**Musik unter Sprache leiser (Ducking, seit 1.7.0):** eine Projekteinstellung rechts (Projektbereich, unter den
+Videoszenen). Beim Export wird die Musik, also jeder Tonclip auf einer Tonspur ohne Bahn, unter jedem Satz der Spur
+„Stimme“ um 10 dB leiser: eine Viertelsekunde vor dem Satz, danach über rund eine halbe Sekunde wieder lauter. Stimme,
+Geräusche und der Ton der Videos bleiben, wie sie sind. Gemessen in einem Export mit Testtönen: die Musik unter einem
+Satz genau 10 dB leiser, davor unverändert. Agenten: `project.update` mit `ducking: true`.
 
 Wird im Schnitt gesprochen (Clips der Stimme oder Videos, die einen Satz sprechen), schreibt der Export die Sätze auch
 als Untertitel: eine SRT-Datei mit gleichem Namen neben dem Film, verlinkt nach dem Export („Untertitel (SRT)“). YouTube

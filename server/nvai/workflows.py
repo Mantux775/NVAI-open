@@ -1416,6 +1416,15 @@ class _LTX:
         """Video-Latent zu Bildern. LTX-2.5 mit NVAILTXDecode, wenn das laufende ComfyUI ihn kennt (jobs setzt dann
         p["seamless_decode"]): ein Rauschen für das ganze Video, zeitlich am Stück, räumlich 512er-Kacheln. Sonst
         ComfyUIs VAEDecodeTiled wie bisher (bei LTX-2.5 mit Nähten an den Zeitblöcken, siehe LTX_DECODE_NODE)."""
+        if self.p.get("fast_decode") and not self.is23:
+            # Schnell dekodieren (seit 1.7.0): Faltungs-VAE, zeitlich am Stück (in Zeitblöcken hätte es dieselben
+            # Nähte an Bild 56/112); ohne den eigenen Knoten über VAEDecodeTiled mit einem Block länger als das Video
+            conv: Ref = [self.add("VAELoader", vae_name=LTX25_CONV_VAE), 0]
+            if self.p.get("seamless_decode"):
+                return self.add(LTX_DECODE_NODE, samples=video, vae=conv, tile_size=LTX25_DECODE_TILE, overlap=64,
+                                temporal_size=0)
+            return self.add("VAEDecodeTiled", samples=video, vae=conv, tile_size=tile, overlap=64,
+                            temporal_size=4096, temporal_overlap=8)
         if self.p.get("seamless_decode") and not self.is23:
             return self.add(LTX_DECODE_NODE, samples=video, vae=self.vae, tile_size=LTX25_DECODE_TILE, overlap=64,
                             temporal_size=0)
@@ -2214,6 +2223,8 @@ LOAD_CHECKPOINT_NODE = "NVAILoadLatentCheckpoint"
 # Nahtloses Dekodieren des LTX-2.5-VAE (Diffusions-Decoder, nvai/comfy_nodes/nvai_ltx_decode.py, 5.12.2026): ComfyUIs
 # VAEDecodeTiled gab jedem Zeitblock eigenes Rauschen, an den Blockgrenzen wechselten Gesicht und Feinzeichnung.
 LTX_DECODE_NODE = "NVAILTXDecode"
+# Faltungs-VAE für „Schnell dekodieren“ (seit 1.7.0, optionale Datei fast_decode der LTX-2.5-Einträge)
+LTX25_CONV_VAE = "ltx-2.5-video-vae-conv-bf16.safetensors"
 # Wege mit Zwischenständen: LTX-2.5 (Standard, Endbild/Schleife, DFR) und Wan 2.2 A14B (zwei Experten)
 RESUME_WORKFLOWS = {"ltx25", "wan22_i2v", "wan22_t2v"}
 

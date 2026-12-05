@@ -1688,6 +1688,12 @@ LTX25_SHARED_FILES: list[dict[str, Any]] = [
     {"repo": "Lightricks/LTX-2.5-22b-IC-LoRA-Layout-To-Render",
      "file": "ltx-2.5-22b-ic-lora-layout-to-render-1.0.safetensors",
      "target": "loras", "optional": "layout"},
+    # Schnelles Dekodieren (seit 1.7.0): das Faltungs-VAE (dasselbe wie für die Vulkan-Fassung, 1,45 GB), zeitlich am
+    # Stück dekodiert. Gemessen RTX 5060 Ti, 5 s: 1080p 32,6 statt 76,7 s, 720p 15,8 statt 33,9 s (samt Laden und
+    # verlustfreier Kopie), Spitze unter 9 GB; Bild etwas kontrastreicher, keine Nähte. Ohne die Datei bleibt es beim
+    # Diffusions-Decoder.
+    {"repo": "unsloth/LTX-2.5-GGUF", "file": "vae/ltx-2.5-video-vae-conv-bf16.safetensors", "target": "vae",
+     "optional": "fast_decode"},
 ]
 
 # Breite und Hoehe auf Vielfachen von 64 (die erste Stufe rechnet auf halber Groesse).

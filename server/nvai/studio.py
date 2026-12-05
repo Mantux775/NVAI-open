@@ -799,7 +799,8 @@ def history(pid: str) -> dict[str, int]:
     return {"undo": len(_undo.get(pid) or []), "redo": len(_redo.get(pid) or [])}
 
 
-@command("project.update", "Name oder Einstellungen: name, width, height, fps [num, den], video_quality (dfr|standard)")
+@command("project.update", "Name oder Einstellungen: name, width, height, fps [num, den], video_quality (dfr|standard), "
+         "ducking (true: Musik unter den Sätzen der Spur „Stimme“ im Export leiser)")
 def _project_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     if "name" in a:
         p["name"] = str(a["name"]).strip() or p["name"]  # den Ordner benennt apply erst nach dem Speichern um
@@ -819,6 +820,8 @@ def _project_update(p: dict[str, Any], a: dict[str, Any]) -> None:
         if a["video_quality"] not in ("dfr", "standard"):
             raise StudioError(t("Videoqualität: dfr oder standard.", "Video quality: dfr or standard."))
         s["video_quality"] = a["video_quality"]
+    if "ducking" in a:
+        s["ducking"] = bool(a["ducking"])
 
 
 # ---------------------------------------------------------------------------------------- Figuren (seit 0.5.24)
@@ -1046,6 +1049,7 @@ def _scene_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
 @command("scene.update", "Felder ändern: id und title, prompt, kind, model_id, lane, chain_from, params "
          "(wird zusammengeführt, z. B. image_asset_id, reference_asset_ids, end_image_asset_id, loop, guide_asset_id "
          "[Layout-Video, LTX-2.5], audio_prompt [Kandinsky 6], quality [standard|dfr], temporal_upscale [48 fps, nur dfr], "
+         "fast_decode [LTX-2.5: Faltungs-VAE, schneller, etwas kontrastreicher], "
          "motion_speed [Zeitlupe], loras [{model_id, strength}], seed, characters [Figuren-IDs im Bild], audio_from "
          "[Sprecher-Szene, deren Take der Ton eines Videos wird], chain_keep [{take, source}: „So lassen“ für eine "
          "veraltete Anschluss-Szene, siehe stale], upscale_keep [Take-ID: „So lassen“ für den Vorschlag "
@@ -2366,7 +2370,8 @@ def _known_model(model_id: str | None, kind: str) -> str | None:
 # Was nur LTX-2.5 kann (jobs._check_video_options lehnt es bei anderen Modellen ab): Wird eine Szene auf Kandinsky 6, Wan
 # oder MiniMax umgestellt, bleibt es in ihren params, geht aber nicht mit in den Auftrag, wie Layout-Video und
 # Tonbeschreibung. Sonst scheiterte jeder Lauf an einer Wahl, die die Oberfläche bei diesen Modellen gar nicht zeigt.
-LTX25_ONLY = ("quality", "temporal_upscale", "motion_speed", "end_image_asset_id", "loop", "audio_asset_id")
+LTX25_ONLY = ("quality", "temporal_upscale", "motion_speed", "end_image_asset_id", "loop", "audio_asset_id",
+              "fast_decode")
 
 
 def _ltx25(model_id: str | None) -> bool:
@@ -2469,7 +2474,7 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
                                                       "end_image_asset_id", "quality", "motion_speed",
                                                       "audio_asset_id", "loop", "temporal_upscale", "crf",
                                                       "reference_asset_ids", "sparse_attention", "int8_attention",
-                                                      "recommended")
+                                                      "recommended", "fast_decode")
              and v is not None}  # zurückgesetzte Felder der Szene (null): die Vorgabe des Modells
     if not _ltx25(model_id):
         for key in LTX25_ONLY:
@@ -3060,6 +3065,9 @@ def render_plan(p: dict[str, Any], preset: str) -> dict[str, Any]:
                       "scale_keys": [{"t": seconds(k["at"]), "v": k["value"]} for k in c.get("scale_keys") or []],
                       # stumm geschaltete Spur: ihr Ton fehlt, auch der Ton von Videoclips
                       "muted": bool(c.get("muted") or track.get("muted")),
+                      # Ducking (seit 1.7.0): Sätze der Spur „Stimme“ drücken reine Tonclips auf Spuren ohne Bahn (Musik)
+                      "role": ("voice" if track.get("lane") == "voice"
+                               else "music" if media["kind"] == "audio" and not track.get("lane") else "other"),
                       "transition": ({"kind": c["transition"]["kind"],
                                       "seconds": seconds(c["transition"]["duration"])} if c.get("transition") else None)})
     lossless_audio = pr["codec"] in ("ffv1", "prores")  # PCM schwingt nicht über wie AAC
@@ -3068,7 +3076,8 @@ def render_plan(p: dict[str, Any], preset: str) -> dict[str, Any]:
     return {"width": pr.get("width") or s["width"], "height": pr.get("height") or s["height"], "fps": s["fps"],
             "sample_rate": s.get("sample_rate", 48000), "codec": pr["codec"], "bitrate": pr["bitrate"],
             "duration": seconds(edit_duration(p)), "tracks": visible, "clips": clips,
-            "loudness": -14.0, "ceiling_db": -1.0 if lossless_audio else -2.5}
+            "loudness": -14.0, "ceiling_db": -1.0 if lossless_audio else -2.5,
+            "ducking": bool(s.get("ducking"))}
 
 
 # Dateien, die kein Browser abspielt: Sie bekommen eine H.264-Vorschau (meta.preview)

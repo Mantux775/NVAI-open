@@ -1478,6 +1478,7 @@
  "~15 GB VRAM: no headroom at all, risk of offloading": "约 15 GB 显存：完全没有余量，可能需要卸载",
  "“Automatic length” needs the duration head": "“自动时长”需要时长预测头",
  "“Best quality (DFR)” needs the detail IC-LoRA": "“最佳质量（DFR）”需要细节 IC-LoRA",
+ "“Fast decoding” needs the convolutional VAE": "“快速解码”需要卷积 VAE",
  "“Recompute face” needs OpenCV, and uv to set it up is missing too.": "“重算面部”需要 OpenCV，而用于安装它的 uv 也缺失。",
  "“Same voice as” needs another narrator scene.": "“沿用声音”需要另一个语音场景。",
  "“Smooth cadence” needs RIFE 4.26 (23 MB): download it in the VHS tab or under “Models”.": "“平滑帧节奏”需要 RIFE 4.26（23 MB）：请在 VHS 选项卡或“模型”下下载。",

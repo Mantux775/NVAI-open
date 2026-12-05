@@ -1363,6 +1363,7 @@ async def generate_video(
     loop: bool = False,
     quality: str | None = None,
     temporal_upscale: bool = False,
+    fast_decode: bool = False,
     auto_duration: bool = False,
     audio_asset_id: str | None = None,
     motion_speed: float = 1.0,
@@ -1527,6 +1528,9 @@ async def generate_video(
             loop or guide_asset_id (empty then means 'standard').
         temporal_upscale: LTX-2.5 with quality='dfr': double frame rate at the same
             duration (24 -> 48 fps).
+        fast_decode: LTX-2.5: decode with the convolutional VAE (features.fast_decode), measured 5 s at 1080p in
+            about 33 instead of 77 s; the picture is a little more contrasty, no seams. Default off: the
+            diffusion decoder is the more faithful one; use it for drafts and long runs.
         auto_duration: LTX-2.5: the model picks the length from the described action
             (1-20 s); `frames` is ignored. Write pauses ("a beat of silence") into the
             prompt if the clip should hold.
@@ -1588,7 +1592,7 @@ async def generate_video(
         "reference_asset_ids": reference_asset_ids or [], "sparse_attention": sparse_attention,
         "int8_attention": int8_attention, "recommended": recommended,
         "loras": loras or [], "end_image_asset_id": end_image_asset_id, "loop": loop,
-        "quality": quality, "temporal_upscale": temporal_upscale,
+        "quality": quality, "temporal_upscale": temporal_upscale, "fast_decode": fast_decode,
         "auto_duration": auto_duration, "audio_asset_id": audio_asset_id,
         "motion_speed": motion_speed, "crf": crf, "extend_asset_id": extend_asset_id,
         "guide_asset_id": guide_asset_id,
@@ -1884,18 +1888,25 @@ async def guide(topic: str = "studio") -> dict[str, Any]:
     """The detailed guide for agents, with the rules and measurements behind every recommendation (the same text as
     docs/CLAUDE_CODE.md on GitHub). Read guide("studio") and guide("video") before you build a Studio project from an
     idea, guide("images") before start images or other pictures, guide("settings") for the measured settings at a
-    glance.
+    glance, guide("best") for the best settings by task (images, video, sound, Studio, hardware) in short tables.
 
     Args:
-        topic: studio, video, images, settings, workflow, audio, photos, 3d, hardware, licenses, errors; "topics"
-            lists them with their headings.
+        topic: studio, video, images, settings, best, workflow, audio, photos, 3d, hardware, licenses, errors;
+            "topics" lists them with their headings.
     """
+    key = (topic or "studio").strip().lower()
+    if key == "best":
+        # docs/SETTINGS.md (seit 1.7.0): beste Einstellungen je Aufgabe, liegt wie CLAUDE_CODE.md im Programmordner
+        for path in (config.ROOT / "docs" / "SETTINGS.md", Path(__file__).resolve().parents[2] / "docs" / "SETTINGS.md"):
+            if path.exists():
+                return {"ok": True, "topic": key, "text": path.read_text(encoding="utf-8")}
+        return {"ok": False, "error": "The settings page is missing from this installation (docs/SETTINGS.md)."}
     text = _guide_text()
     if not text:
         return {"ok": False, "error": "The guide is missing from this installation (docs/CLAUDE_CODE.md)."}
-    key = (topic or "studio").strip().lower()
     if key not in GUIDE_TOPICS:
-        return {"ok": True, "topics": {k: list(v) for k, v in GUIDE_TOPICS.items()}}
+        return {"ok": True, "topics": {**{k: list(v) for k, v in GUIDE_TOPICS.items()},
+                                       "best": ["Best settings by task (docs/SETTINGS.md)"]}}
     return {"ok": True, "topic": key, "text": _guide_sections(text, GUIDE_TOPICS[key])}
 
 

@@ -83,9 +83,20 @@ interface ExportState {
   url?: string
   /** Untertitel des Exports als SRT (seit 1.6.0), wenn im Schnitt gesprochen wird */
   subtitles?: string
+  /** Womit kodiert wurde (meta.encoder, seit 1.7.0 angezeigt) */
+  encoder?: string
   error?: string
   /** Stand des Schnitts beim Start: Ändert er sich danach, schlägt die Leiste wieder „Exportieren“ vor */
   sig?: string
+}
+
+/** Womit der Export kodiert wurde (meta.encoder): Grafikkarte nach Hersteller oder Prozessor (seit 1.7.0) */
+function encoderLabel(name: string): string {
+  if (name.includes('nvenc')) return t('NVIDIA-Encoder', 'NVIDIA encoder')
+  if (name.includes('amf')) return t('AMD-Encoder', 'AMD encoder')
+  if (name.includes('qsv')) return t('Intel Quick Sync', 'Intel Quick Sync')
+  if (name === 'ffv1' || name.startsWith('prores')) return t('verlustfrei', 'lossless')
+  return t('Software-Encoder (Prozessor)', 'software encoder (processor)')
 }
 
 /** Adresse der SRT neben dem exportierten Film (gleicher Ordner, meta.subtitles) */
@@ -425,7 +436,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       api.job(exportId).then((j) => {
         if (j.status === 'running' || j.status === 'queued') return
         if (j.status === 'done') {
-          api.jobAssets(j.id).then((a) => setExporting((x) => (x && x.id === j.id ? { ...x, status: 'done', progress: 1, url: a[0]?.url, subtitles: subtitlesUrl(a[0]) } : x)))
+          api.jobAssets(j.id).then((a) => setExporting((x) => (x && x.id === j.id ? { ...x, status: 'done', progress: 1, url: a[0]?.url, subtitles: subtitlesUrl(a[0]), encoder: a[0]?.meta?.encoder as string | undefined } : x)))
           setBinKey((k) => k + 1)
         } else {
           setExporting((x) => (x && x.id === j.id ? { ...x, status: 'error', error: j.error || t('Export abgebrochen.', 'Export cancelled.') } : x))
@@ -442,7 +453,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       if (event.type === 'job.error') setExporting({ ...exporting, status: 'error', error: event.error })
       if (event.type === 'job.cancelled') setExporting({ ...exporting, status: 'error', error: t('Export abgebrochen.', 'Export cancelled.') })
       if (event.type === 'job.done') {
-        api.jobAssets(event.job_id).then((a) => setExporting({ ...exporting, status: 'done', progress: 1, url: a[0]?.url, subtitles: subtitlesUrl(a[0]) }))
+        api.jobAssets(event.job_id).then((a) => setExporting({ ...exporting, status: 'done', progress: 1, url: a[0]?.url, subtitles: subtitlesUrl(a[0]), encoder: a[0]?.meta?.encoder as string | undefined }))
         setBinKey((k) => k + 1)
       }
       return
@@ -1655,6 +1666,9 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
               ) : (
                 <a href={exporting.url} target="_blank" rel="noreferrer">{t('Fertig – ansehen (auch im Projektordner)', 'Done – view (also in the project folder)')}</a>
               )
+            )}
+            {exporting.status === 'done' && exporting.encoder && (
+              <span className="muted" title={t(`Kodiert mit ${exporting.encoder}`, `Encoded with ${exporting.encoder}`)}> · {encoderLabel(exporting.encoder)}</span>
             )}
             {exporting.status === 'done' && exporting.subtitles && (
               <> · <a href={exporting.subtitles} download title={t('Jede gesprochene Zeile mit Zeitangabe, für YouTube und Player', 'Every spoken line with its timing, for YouTube and players')}>{t('Untertitel (SRT)', 'Subtitles (SRT)')}</a></>

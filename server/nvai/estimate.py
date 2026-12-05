@@ -104,6 +104,12 @@ def _video_factor(p: dict[str, Any]) -> tuple[float, bool]:
         f *= _ENDS
     if p.get("temporal_upscale"):
         f *= _TEMPORAL
+    if p.get("fast_decode"):
+        # Faltungs-VAE statt Diffusions-Decoder (seit 1.7.0): spart beim Dekodieren gut die Hälfte (5 s 1080p 33 statt
+        # 77 s, 720p 16 statt 34 s). Am ganzen Auftrag gemessen 720p 74 statt 87 s (0,85); 1080p Standard rund 0,72,
+        # DFR rund 0,87 (aus den Dekodierzeiten); dazwischen nach Bildfläche
+        mp = min(1.0, max(0.0, (_mp(p) - 0.9) / 1.2))  # 0 bei 720p, 1 bei 1080p
+        f *= (0.9 - 0.03 * mp) if (p.get("quality") or "standard") == "dfr" else (0.85 - 0.13 * mp)
     if p.get("guide_asset_id"):
         f, rough = f * _LAYOUT, True
     if p.get("extend_asset_id"):
@@ -146,7 +152,7 @@ def _signature(kind: str, p: dict[str, Any]) -> tuple[Any, ...]:
     if kind == "txt2video":
         return ((p.get("quality") or "standard"), bool(p.get("end_image_asset_id") or p.get("loop")),
                 bool(p.get("guide_asset_id")), bool(p.get("extend_asset_id")), bool(p.get("temporal_upscale")),
-                int(p.get("steps") or 0), bool(p.get("loras")))
+                int(p.get("steps") or 0), bool(p.get("loras")), bool(p.get("fast_decode")))
     if kind == "txt2img":
         return (bool(p.get("hires")), bool(p.get("reference_asset_ids")), bool(p.get("mask_asset_id")),
                 bool(p.get("outpaint") and any(p.get("outpaint") or [])), int(p.get("steps") or 0),

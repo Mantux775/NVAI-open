@@ -51,7 +51,7 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 |---|---|
 | `health` | Always first: backend, active models, queues; `hardware` names the card that computes and how reliable time figures are on it |
 | `estimate` | Time and quality of a planned call on this card before you start it: seconds, where the figure comes from (measured here, scaled from the reference card, or rough), the model's recommended settings and what a deviation costs (since 1.6.1) |
-| `guide` | This guide by topic (`studio`, `video`, `images`, `settings` …): read `guide("studio")` and `guide("video")` before building a video from an idea |
+| `guide` | This guide by topic (`studio`, `video`, `images`, `settings`, `best` …): read `guide("studio")` and `guide("video")` before building a video from an idea |
 | `compute_engine` | Read or set what computes images and videos: ComfyUI or stable-diffusion.cpp through CUDA or Vulkan (since 0.5.35) |
 | `list_models` | Catalog; `kind=` filters, `detailed=true` adds pros, cons and `features` |
 | `download_model` / `delete_model` / `set_active_model` | Model management |
@@ -130,7 +130,9 @@ this conversation. REST: `POST /api/jobs/{id}/resume`, `POST /api/jobs/{id}/dism
 ## Recommended settings at a glance
 
 The short version of everything below. The web interface shows the same per tab under **Recommended settings**; keep
-both in step when a new finding comes in.
+both in step when a new finding comes in. The same by area for people, in English and German:
+[SETTINGS.md](SETTINGS.md), [de/EINSTELLUNGEN.md](de/EINSTELLUNGEN.md); over MCP `guide("best")` returns the
+English page (since 1.7.0).
 
 | Task | Recommended | Why (measured) |
 |---|---|---|
@@ -155,6 +157,11 @@ both in step when a new finding comes in.
 | Choosing | `batch_size=4`, compare at full resolution | one model load instead of four; anatomy errors are a failure rate |
 | Video | LTX-2.5, one present-tense paragraph of 4–8 sentences, loud sound sources named | sounds described as soft came out at −41 to −52 LUFS |
 | Bodies in fast motion (dance, sport, acrobatics) | `wan22-t2v-a14b`, or `wan22-i2v-a14b` with a start image; leave size, length, steps and `int8_attention` empty (1280 × 720, 5 s, Lightning 4 steps, INT8); name the count ("exactly one dancer"); then `upscale_video` | in a gymnastics test (a cartwheel in the prompt) the body stayed anatomically right in every frame, LTX-2.5 smeared it; ~290 s (start image ~310 s) + 25 s to 2560 × 1440 |
+| Faster LTX-2.5 decoding (drafts, long runs) | `fast_decode=True` when `features.fast_decode` is true (the convolutional VAE; missing: `features.missing.fast_decode`) | 5 s at 1080p decoded in 32.6 instead of 76.7 s, a whole 720p job 74 instead of 87 s; a little more contrast and colour (34 dB to the exact decoder), no seams; off by default |
+| Music under narration in the Studio | `studio_command(pid, "project.update", {"ducking": true})` before the export | the music (sound clips on audio tracks without a lane) drops by 10 dB under every line on the "Voice" track, with a 0.25 s lead; voice and sound effects unchanged |
+| Many DFR renders on a 16 GB card | `{"args": ["--vram-headroom", "2"]}` in `comfy_start.json` (data folder; restart), only if the user mostly renders DFR | 1080p DFR 5 s in 311–352 instead of 431 s, identical frames; Qwen-Image-2512 9 % slower |
+| Time before a long job | `estimate(kind, params)`; `health().hardware.time_basis` says how far to trust it | on the reference card within a few percent (MiniMax at 1080p 14 % low); on Radeons and through Vulkan "rough" |
+| LTX-2.5 on a Radeon | leave size and quality empty (1280 × 704 standard), then `upscale_video`; `features.size_caution.max` names the largest size that ran safely | a 1080p run ended in a Windows crash on an RX 9060 XT |
 | Faster video in 1080p | leave `int8_attention` empty: preselected for LTX-2.5 on NVIDIA cards from the RTX 20 series | 1080p 5 s in 168 instead of 209 s, DFR from a start image 300 instead of 404 s, a loop 78 instead of 94 s; same faces, framing, sharpness and motion |
 | Long video render | `generate_video(wait=False)`, then `job_status(job_id, wait_s=600)` | 1080p DFR: 5 s about 5–7 min on 16 GB; a blocking call returns `pending`, never resubmit |
 | Fixed framing | "Static camera, a locked-off medium shot; the framing stays exactly as in the first frame."; if it must hold, an end image too | "stays still" pushed in to an extreme close-up; the prompt alone pushed in 3 of 3 times |
@@ -174,7 +181,7 @@ both in step when a new finding comes in.
 | A character from one image on a small or non-NVIDIA card | `wan21-vace-1.3b` with one `reference_asset_ids` image, 832 × 480 | 2 s in 207 s with ComfyUI, 276 s through Vulkan; the rabbit from the reference kept his grin and blue nose |
 | Zoom on a clip | `clip.update` with `anchor` [x, y] on the subject, then `clip.key` at the start (1.0) and the end (e.g. 1.5) | the focus point stayed within 0.5 px in the export |
 | Quality through editing | leave `master` on (default); YouTube 1080p at 24 Mbit/s | export from the lossless copy 42.3 dB instead of 37.7 from the MP4 |
-| MiniMax H3 (only with a separate license in the EU, UK, South Korea and USA; never publish its results) | the preselection: turbo LoRA 8 steps v1.1 + `sparse_attention="sol-attn"` + `int8_attention=True`; describe the pace of every movement | 9.4 s at 1344 × 576 in 6.6–6.9 instead of 37 min; it moves about half as much as LTX-2.5 |
+| MiniMax H3 (only with a separate license in the EU, UK, South Korea and USA; never publish its results) | the preselection: turbo LoRA 8 steps v1.1 + `sparse_attention="sol-attn"` + `int8_attention=True`; describe the pace of every movement; without the turbo LoRA `steps=16` instead of 20 | 9.4 s at 1344 × 576 in 6.6–6.9 instead of 37 min; 5.2 s at 1344 × 768 in 269 s; it moves about half as much as LTX-2.5; 16 steps saved 20 % (one scene: at 1080p practically the same video) |
 | Kandinsky 6 (NVIDIA; sound non-commercial, video VAE not licensed in the EU) | Pro when LTX-2.5 misses the action; picture in the prompt with spoken words as `<S>…<E>`, the sound in `audio_prompt` with loud sources named; a start image in the video format | Pro kept action and face, about 9 min for 5 s at 864 × 480 with the preselected INT8 attention, black bars without a start image; Lite about 5 min, objects fell apart |
 | Sound effects / music | Stable Audio Open / Stable Audio 3 Medium | describe the sound for effects; music as one sentence with BPM, up to 5 minutes, no vocals |
 | Narrator voice, one speaker over many lines | `generate_speech` with `voice` (one sentence: gender, age, pitch, pace, mood) for the first line, then that line as `voice_asset_id` with its exact text as `voice_text`; Studio: `voice_from` | lines taken over stayed at 0.99 similarity to the reference, another seed of the same description 0.97–0.98; the same "deep male voice" description gave 102–175 Hz depending on the seed |
@@ -476,6 +483,8 @@ negated: "does not reach into the bucket" was ignored twice.
   described under "AMD Radeon"): the attention in INT8
   (comfy-kitchen), 2.9 times as fast per call as cuDNN; 1080p 5 s in 168 instead of 209 s, DFR 300 instead of
   404 s, same faces, framing and sharpness. `False` turns it off.
+- `fast_decode` (since 1.7.0, `features.fast_decode`): the convolutional VAE instead of the diffusion decoder, also in
+  one piece over time; 5 s at 1080p decoded in 32.6 instead of 76.7 s, a little more contrast and colour. Off by default.
 - Decoding: since 1.6.1 NVAI-open decodes the whole clip in one piece over time (its node `NVAILTXDecode`).
   ComfyUI's tiled decoding gave the decoder fresh noise per 64 frames; clips of 3 s and longer made before have a
   soft, doubled frame at 2.3 s (and 4.7 s) and a slightly different face after it. Render such clips again.

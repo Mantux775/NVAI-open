@@ -14,7 +14,8 @@ Dieser Knoten:
 - dekodiert zeitlich am Stück, solange es in den Grafikspeicher passt, sonst in Zeitblöcken mit 3 Latent-Bildern
   (24 Bildern) Überblendung und den Schaltern nur dort, wo das Video wirklich anfängt bzw. endet,
 - kachelt räumlich gleichmäßig (keine schmale Restkachel am Rand) und blendet linear über.
-Andere VAEs gehen unverändert durch ComfyUIs gekacheltes Dekodieren.
+Andere VAEs gehen durch ComfyUIs gekacheltes Dekodieren; das Faltungs-VAE von LTX-2.5 („schnelles Dekodieren“, seit
+1.7.0) dabei zeitlich am Stück, sonst hat es dieselben Nähte.
 """
 from __future__ import annotations
 
@@ -135,7 +136,17 @@ class NVAILTXDecode:
         if getattr(latent, "is_nested", False):
             latent = latent.unbind()[0]
         if not is_diffusion_vae(vae) or latent.ndim != 5:
-            import nodes  # anderes VAE: ComfyUIs gekacheltes Dekodieren wie bisher
+            import nodes  # anderes VAE: ComfyUIs gekacheltes Dekodieren
+            if latent.ndim == 5 and temporal_size == 0:
+                # Faltungs-VAE („schnelles Dekodieren“, seit 1.7.0): zeitlich am Stück, nur räumlich gekachelt. In
+                # Zeitblöcken hat es dieselben Nähte (gemessen 5.12.2026: Bild 56 bei 0,79 der Schärfe der Nachbarn),
+                # weil jeder Block sein erstes Latent-Bild wie den Anfang eines Videos dekodiert.
+                t0 = time.time()
+                whole = 8 * int(latent.shape[2]) + 64  # länger als das Video: ComfyUI teilt dann zeitlich nicht
+                out = nodes.VAEDecodeTiled().decode(vae, samples, tile_size, overlap, whole, 8)
+                LOG.info("NVAILTXDecode: Faltungs-VAE am Stück, %d Latent-Bilder in %.1f s", latent.shape[2],
+                         time.time() - t0)
+                return out
             return nodes.VAEDecodeTiled().decode(vae, samples, tile_size, overlap,
                                                  temporal_size or 64, 24)
         return (self._decode(latent, vae, tile_size, overlap, temporal_size),)

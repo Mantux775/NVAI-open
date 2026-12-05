@@ -1,0 +1,65 @@
+# Best settings by task
+
+What worked best for each job, measured on an RTX 5060 Ti with 16 GB (Windows, NVAI-open 1.7.0). NVAI-open preselects
+most of this by itself (`features.recommended`); this page says why, and what to change when the default does not fit.
+Times on your card: the green button in the app, or `estimate` over MCP. Deutsch: [de/EINSTELLUNGEN.md](de/EINSTELLUNGEN.md).
+Details and test series: [MODELS.md](MODELS.md), the Studio: [STUDIO.md](STUDIO.md), for agents:
+[CLAUDE_CODE.md](CLAUDE_CODE.md#recommended-settings-at-a-glance).
+
+## Images
+
+| Goal | Model and settings | Measured |
+|---|---|---|
+| Final asset, text in the picture | `qwen-image-2512-nvfp4`, 50 steps, cfg 4; whole English sentences, text in quotation marks with position and kind | lettering letter-perfect; 1024² in about 100 s, the native 1328² in about 200 s with finer detail |
+| Many drafts first | Jeveration (eight drafts at 512² in about 2.5 s), then "⇧ Finish" on the best one | layout and light stay, the lettering comes with the finish (about 22 s) |
+| Edit a picture, keep a character, combine references | `flux3-klein-nvfp4` with reference images; say what changes and what stays | 13–30 s; for exact counts, construction or gaze switch off "Expand the prompt" (a second fishing line in 4 of 6 images with it, 0 of 2 without) |
+| Photographic look, natural hands and faces | `krea2-turbo-nvfp4`, name the framing ("medium shot from the waist up, his whole head inside the frame") | about 20 s; without the framing the head was cut off in 3 of 3 images |
+| Poster or sign, free to sell | `moss-image-sft-int8` (Apache-2.0), 50 steps; describe the finished picture | letter-perfect in every test, about 51 s |
+| People | portrait size for a standing figure (832 × 1216), `hires` with Qwen, a larger size with FLUX 3; origin as region plus features | in a square, figures lose their feet more often |
+| Faster images on NVIDIA | the switch "INT8 attention for images" in the menu of the memory display | Qwen 50 steps 73.5 instead of 88.7 s, FLUX 3 −15 %, Krea 2 −7 %; the same seed gives a different picture, so it is off by default |
+| Old photo | "Restore" with automatic repair, two variants, known colours as notes | the automatic choice was right on 20 of 21 test photos; colour hints cut the colour error by 40 % |
+
+## Video
+
+| Goal | Model and settings | Measured |
+|---|---|---|
+| Best quality | LTX-2.5 at 1920 × 1088 with "Best quality (DFR)"; NVFP4 on RTX 50, INT8 on RTX 20–40 | 5 s in about 330 s, faces and fabric sharp over the whole clip |
+| Faster 1080p | LTX-2.5 standard at 1920 × 1088 (INT8 attention is preselected on NVIDIA) | 5 s in about 160 s |
+| Draft | LTX-2.5 at 1280 × 704, then "⤡ Upscale" | 5 s in about 76 s, upscaling 720p to 1440p in 25–40 s |
+| Decode faster | "Fast decoding" (convolutional VAE) under the video extras | 5 s at 1080p decoded in 33 instead of 77 s, at 720p a whole job 74 instead of 87 s; a little more contrast and colour, no seams |
+| Prompt | one paragraph of 4–8 sentences in the present tense: shot, place and light, action, people, camera, sound; name loud sound sources and what moves in the background | sounds described as soft came out at −41 to −52 LUFS; an unnamed background stood still |
+| Keep a face | a start image (FLUX 3 from a sharp frontal photo), the face at 250 px or more; with a still camera also an end image or a loop | face similarity 0.80–1.0 with start = end image, 0.29–0.44 with the start image only |
+| Small faces | closer framing, the final size with the same seed, or "☺ Recompute face" | at 105 px a face lost its pupils; recomputed, the pupils were clean in every frame |
+| Two clips without a seam | a chain (Studio: chain marker; Generate: continue a clip) | the last 25 frames carry the motion over |
+| Bodies in fast motion | Wan 2.2 A14B (Lightning and INT8 preselected, 720p), then "⤡ Upscale" | 5 s in about 290 s, the body stayed anatomically right where LTX-2.5 smeared it |
+| Melted print on a product | "🏷 Restore print" with a sharp picture of the same product side | about 2 min per 5 s at 720p on the processor |
+| Many DFR runs on a 16 GB card | `{"args": ["--vram-headroom", "2"]}` in `comfy_start.json` in the data folder | DFR 1080p 5 s in 311–352 instead of 431 s, identical frames; Qwen-Image-2512 9 % slower, so only when you mostly render DFR |
+| MiniMax H3 (separate license in the EU, UK, South Korea and USA) | the preselection: turbo LoRA 8 steps v1.1, sol-attn, INT8 attention; describe the pace of every movement | 5.2 s at 1344 × 768 in 269 s, 3 s at 1920 × 1088 in 356 s; without the turbo LoRA, 16 instead of 20 steps saved 20 % (at 1080p practically the same video, at 768p an equivalent one with a different course; one scene) |
+| Kandinsky 6 Pro (NVIDIA; sound non-commercial) | when LTX-2.5 misses the action; a start image in the video format | 5 s at 864 × 480 in about 9 min with the preselected INT8 attention |
+
+## Sound
+
+| Goal | Model and settings | Measured |
+|---|---|---|
+| Sound effect | Stable Audio Open; describe the sound itself ("heavy metal sword clash, single impact, bright metallic ring"), 3–8 s | about 12 s for 6 s |
+| Music | Stable Audio 3 Medium; one sentence with genre, instruments, mood, then "BPM: 100."; 30–120 s; no vocals | 60 s in about 9–12 s |
+| Narrator voice over many lines | Qwen3-TTS: describe the voice in one sentence, keep the best line and use it as the reference for the rest | lines taken over stayed at 0.99 similarity |
+
+## Studio
+
+| Goal | Setting | Measured |
+|---|---|---|
+| Music under narration | project setting "Music lower under speech (ducking)" | the music drops by 10 dB under every line on the "Voice" track, with a short lead and a soft return |
+| Best export quality | keep the lossless copy on (default), YouTube 1080p at 24 Mbit/s | the export from the lossless copy 42.3 instead of 37.7 dB from the MP4 |
+| Which encoder ran | shown after the export (NVIDIA, AMD, Intel Quick Sync or software) | NVENC, AMF and Quick Sync are tried in this order, the processor last |
+| A long film from a story | the assistant's path "A long video from a scenario": at most four continuations, then a cut with a new start image | the cut with a new start image stops faces and colours from drifting |
+
+## Hardware
+
+| Card | What NVAI-open does | Note |
+|---|---|---|
+| RTX 50 | NVFP4 versions, INT8 attention for video | the reference card for all times here |
+| RTX 20, 30, 40 | INT8 versions, INT8 attention for video | NVFP4 would be unpacked layer by layer, much slower |
+| Radeon RX 7000/9000 (ROCm, experimental) | LTX-2.5 preselected at 1280 × 704, then upscale; Generate warns above that size; INT8 attention for video as a switch on RDNA 3 and 4 | a 1080p run ended in a Windows crash on an RX 9060 XT; [CARDS.md](CARDS.md) |
+| Older Radeons and Intel Arc (Vulkan) | GGUF models through stable-diffusion.cpp | [CARDS.md](CARDS.md) |
+| Any card, agents | `estimate(kind, params)` before a long job; `health().hardware` says how reliable times are on this card | on the reference card the estimates met the measured times within a few percent |

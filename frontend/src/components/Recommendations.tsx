@@ -463,6 +463,17 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
+      head: t('Schnell dekodieren für Entwürfe', 'Fast decoding for drafts'),
+      text: t(
+        '„Dekodieren: schnell“ unter den Zusätzen nimmt das Faltungs-VAE (1,45 GB): 5 s in 1080p dekodiert in 33 statt '
+          + '77 s, ein ganzer 720p-Clip 74 statt 87 s. Das Bild wird etwas kontrastreicher und farbiger, ohne Nähte. Für '
+          + 'Endergebnisse bleibt „genau“ die Vorgabe.',
+        '“Decoding: fast” under the extras uses the convolutional VAE (1.45 GB): 5 s at 1080p decoded in 33 instead of '
+          + '77 s, a whole 720p clip 74 instead of 87 s. The picture gets a little more contrast and colour, without '
+          + 'seams. For final results “exact” stays the default.',
+      ),
+    },
+    {
       head: t('Unter 1080p: hochskalieren (empfohlen)', 'Below 1080p: upscale (recommended)'),
       text: t(
         'Videos kleiner als 1080p (Wan in 720p, LTX-Entwurf, MiniMax in 768p) danach „⤡ Hochskalieren“: RelayVSR '
@@ -522,6 +533,17 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
           + 'sind pixelgenau. Kostet rund 32 MB je Sekunde bei 1080p.',
         'The Studio’s YouTube export reached 42.3 instead of 37.7 dB PSNR from it (from the MP4), chain start '
           + 'images are pixel-exact. Costs about 32 MB per second at 1080p.',
+      ),
+    },
+    {
+      head: t('Studio: Musik unter Sprache leiser', 'Studio: music lower under speech'),
+      text: t(
+        'Projekteinstellung „Musik unter Sprache leiser (Ducking)“: Beim Export wird die Musik unter jedem Satz der Spur '
+          + '„Stimme“ um 10 dB leiser, eine Viertelsekunde vorher und weich zurück; Stimme und Geräusche bleiben. Nach '
+          + 'dem Export steht, welcher Encoder lief (NVIDIA, AMD, Intel oder Software).',
+        'Project setting “Music lower under speech (ducking)”: on export the music drops by 10 dB under every line on '
+          + 'the “Voice” track, a quarter of a second ahead and softly back; voice and sound effects stay. After the '
+          + 'export it says which encoder ran (NVIDIA, AMD, Intel or software).',
       ),
     },
     {

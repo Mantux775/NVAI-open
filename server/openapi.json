@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.6.2",
+  "version": "1.7.0",
   "x-api-version": 1
  },
  "paths": {
@@ -9261,6 +9261,12 @@
       "type": "boolean",
       "title": "Temporal Upscale",
       "description": "LTX-2.5 mit quality=dfr: doppelte Bildrate bei gleicher Dauer (24 -> 48 fps)",
+      "default": false
+     },
+     "fast_decode": {
+      "type": "boolean",
+      "title": "Fast Decode",
+      "description": "LTX-2.5: schnell dekodieren mit dem Faltungs-VAE (1080p 5 s rund 33 statt 77 s), Bild etwas kontrastreicher; sonst der genauere Diffusions-Decoder",
       "default": false
      },
      "auto_duration": {

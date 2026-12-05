@@ -646,6 +646,8 @@ export interface ModelFeatures {
   auto_duration: boolean
   dfr: boolean
   temporal_upscale: boolean
+  /** Schnell dekodieren (seit 1.7.0): das Faltungs-VAE liegt bereit */
+  fast_decode?: boolean
   /** Layout-To-Render (seit 0.5.36): das IC-LoRA ist geladen, ein Layout-Video ist moeglich */
   layout?: boolean
   motion_speed: boolean
@@ -987,6 +989,7 @@ export interface VideoParams {
   loop?: boolean
   quality?: 'standard' | 'dfr'
   temporal_upscale?: boolean
+  fast_decode?: boolean
   auto_duration?: boolean
   audio_asset_id?: string | null
   motion_speed?: number
@@ -1873,7 +1876,9 @@ export interface StudioMedia {
 export interface StudioProject {
   id: string
   name: string
-  settings: { width: number; height: number; fps: [number, number]; sample_rate: number; video_quality?: 'dfr' | 'standard' }
+  settings: { width: number; height: number; fps: [number, number]; sample_rate: number; video_quality?: 'dfr' | 'standard'
+    /** Musik unter den Sätzen der Spur „Stimme“ im Export leiser (seit 1.7.0) */
+    ducking?: boolean }
   scenes: StudioScene[]
   markers: StudioMarker[]
   tracks: StudioTrack[]

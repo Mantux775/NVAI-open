@@ -367,9 +367,16 @@ computer, NVAI-open for Mac included.
 | Lossless master (MKV, FFV1) | pixel-exact, for archiving and further work |
 | ProRes 4444 (MOV) | for other editing software |
 
-The export uses your card's video encoder (NVENC, AMF or Quick Sync, otherwise software), mixes the sound to −14 LUFS,
-the loudness YouTube plays at, and runs in its own queue, so you can keep generating. More than 24 Mbit/s hardly helps
-at 1080p: 12, 24 and 40 Mbit/s measured 42.3, 42.8 and 43.0 dB.
+The export uses your card's video encoder (NVENC, AMF or Quick Sync, otherwise software; since 1.7.0 the line after
+the export says which one ran), mixes the sound to −14 LUFS, the loudness YouTube plays at, and runs in its own queue,
+so you can keep generating. More than 24 Mbit/s hardly helps at 1080p: 12, 24 and 40 Mbit/s measured 42.3, 42.8 and
+43.0 dB.
+
+**Music lower under speech (ducking, since 1.7.0):** a project setting on the right (project panel, below the video
+scenes). On export the music, that is every sound clip on an audio track without a lane, drops by 10 dB under each
+line on the "Voice" track: a quarter of a second before the line, back over about half a second after it. The voice,
+sound effects and the sound of the videos stay as they are. Measured in an export with test tones: the music under a
+line exactly 10 dB lower, before it unchanged. Agents: `project.update` with `ducking: true`.
 
 When the edit contains spoken lines (voice clips, or videos that speak a line), the export also writes them as
 subtitles: an SRT file with the same name next to the film, linked after the export ("Subtitles (SRT)"). YouTube and

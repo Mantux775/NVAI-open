@@ -825,6 +825,7 @@ function optionsSummary(p: StudioProject, s: StudioScene, model: ModelInfo): str
   if (s.lane === 'video' && s.kind === 'video' && model.family === 'ltx25' && usesDfr(p, s, model)) parts.push('DFR')
   if (Number(q.motion_speed ?? 1) < 1) parts.push(t('Zeitlupe', 'slow motion'))
   if (q.temporal_upscale) parts.push('48 fps')
+  if (q.fast_decode) parts.push(t('schnell dekodiert', 'fast decoding'))
   const loras = (q.loras ?? []).length
   if (loras) parts.push(`${loras} LoRA`)
   if (q.seed != null) parts.push(t(`Seed ${q.seed}`, `seed ${q.seed}`))
@@ -1315,6 +1316,16 @@ function SceneFine({ p, s, model, models, update }: {
               </label>
             )}
           </div>
+          {f?.fast_decode && (
+            <label className="st-check" title={t('Schnell: Das Faltungs-VAE dekodiert 5 s in 1080p in rund 33 statt 77 s (720p: 16 statt 34 s), das Bild wird '
+            + 'etwas kontrastreicher. Genau: der Diffusions-Decoder von LTX-2.5. Beide ohne Nähte.',
+          'Fast: the convolutional VAE decodes 5 s at 1080p in about 33 instead of 77 s (720p: 16 instead of 34 s), '
+            + 'the picture becomes a little more contrasty. Exact: the diffusion decoder of LTX-2.5. Both without seams.')}>
+              <input type="checkbox" checked={!!params.fast_decode}
+                onChange={(e) => set({ fast_decode: e.target.checked ? true : null })} />
+              <span>{t('Schnell dekodieren (Faltungs-VAE, etwas kontrastreicher)', 'Fast decoding (convolutional VAE, a little more contrasty)')}</span>
+            </label>
+          )}
           {dfr && f?.temporal_upscale && (
             <label className="st-check">
               <input type="checkbox" checked={!!params.temporal_upscale}
@@ -1644,6 +1655,11 @@ function ProjectProps({ p, models, onCommand, onShowModels }: {
           <option value="dfr">{t('Höchste Qualität (DFR), rund 3× so lang', 'Best quality (DFR), about 3× as long')}</option>
           <option value="standard">{t('Standard, schneller', 'Standard, faster')}</option>
         </select>
+      </label>
+      <label className="st-check" title={t('Beim Export wird die Musik (Tonspuren ohne Bahn) unter jedem Satz der Spur „Stimme“ um 10 dB leiser, mit kurzem Vorlauf und weichem Übergang. Stimme, Geräusche und der Ton der Videos bleiben unverändert.',
+        'On export, the music (audio tracks without a lane) drops by 10 dB under every line on the “Voice” track, with a short lead and a soft transition. Voice, sound effects and the sound of the videos stay unchanged.')}>
+        <input type="checkbox" checked={!!s.ducking} onChange={(e) => onCommand('project.update', { ducking: e.target.checked })} />
+        <span>{t('Musik unter Sprache leiser (Ducking, −10 dB)', 'Music lower under speech (ducking, −10 dB)')}</span>
       </label>
       <p className="muted small">
         {t(`${p.scenes.length} Szenen, ${p.clips.length} Clips, Schnitt ${decimal(sec(p.edit_duration).toFixed(1))} s.`,

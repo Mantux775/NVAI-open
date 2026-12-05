@@ -345,6 +345,10 @@ made of several clips.
 
 ![The face at 2.25 to 2.42 s of a 5 s clip, decoded from the same latent: up to 1.6.0 frame 56 is a blend and the face changes after it, in 1.6.1 it stays the same](images/ltx-decode-161.jpg)
 
+**Fast decoding (since 1.7.0, `fast_decode`):** under the video extras, "Decoding: fast" uses LTX-2.5's convolutional VAE (1.45 GB, "Download extras") instead of the diffusion decoder, in one piece over time like the other one. Measured for 5 s: at 1080p decoded in 32.6 instead of 76.7 s, at 720p in 15.8 instead of 33.9 s (with loading and the lossless copy), a whole 720p job 74 instead of 87 s, the card at most 8.8 GB. The picture gets a little more contrast and colour (34 dB to the exact decoder), no seams. Good for drafts and long runs; the exact decoder stays the default.
+
+![The same 720p clip at frame 60: left the exact diffusion decoder, right the fast convolutional VAE](images/ltx-fast-decode.jpg)
+
 - **Best quality (DFR)** (`quality="dfr"`): the default once Lightricks' detail LoRA is installed. Faces and fabric
   stay sharp over the whole clip (edge sharpness after 2 s 625 instead of 211), at about twice the time (5 s at
   1080p: about 330 instead of 160 s, with INT8 attention). Not with an end image or a loop.
