@@ -42,14 +42,27 @@ MODEL_REF: dict[str, tuple[float, str]] = {
     "qwenimage": (98, "image_1024"),            # Qwen-Image-2512 NVFP4, 1024², 50 Schritte
     "flux3": (30, "image_1024"),                # FLUX 3 Klein, 1024², neuer Prompt (bekannter 13–16 s)
     "krea2": (20, "image_1mp"),
+    "sdxl": (20, "image_1024"),                 # SDXL Base, 28 Schritte (Juggernaut, Pony, Illustrious, NoobAI: dieselbe Familie)
+    "qwen-image-2.1-int8": (26, "image_1024"),  # 25 Schritte
+    "boogu-image-turbo-nvfp4": (10, "image_1mp"),   # 832 × 1216, 4 Schritte
+    "boogu-image-nvfp4": (66, "image_1mp"),         # 832 × 1216, 25 Schritte
+    "boogu-image-edit-nvfp4": (147, "image_1mp"),   # Bearbeiten 832 × 1216
     "moss_image": (51, "image_1mp"),
+    "wan21-t2v-1.3b": (117, "video_2s_480"),    # 832 × 480, 33 Bilder, 30 Schritte
     "ltx25": (159, "video_5s_1080"),            # 1920 × 1088, 5 s, Standard mit INT8-Attention (30.11.; ohne 209 s), DFR 326 s
     "wan22-i2v-a14b": (308, "video_5s_720"),    # 1280 × 720, 5 s, Lightning + INT8-Attention (30.11.; ohne INT8 ~541 s)
     "wan22-t2v-a14b": (288, "video_5s_720"),    # dasselbe aus Text (ohne INT8 541 s)
     # Rapid AIO Mega v12 (Phr00t, VACE, reines fp8): 720p, 5 s, euler_a, INT8 (30.11.; dpmpp_sde 849 s)
     "wan22-rapid-mega-v12": (442, "video_5s_720"),
     "wan22-rapid-mega-v12-nsfw": (442, "video_5s_720"),
-    "kandinsky6-pro-distill-int8": (996, "video_5s_480"),
+    # Kandinsky 6 Pro mit Startbild, INT8-Attention und gekacheltem Dekodieren (ohne INT8-Attention rund 1,7-mal so
+    # lang; mit ungekacheltem Dekodieren waren es 996 bis 1176 s)
+    "kandinsky6-pro-distill-int8": (550, "video_5s_480"),
+    # MiniMax H3: 1344 × 768, 124 Bilder (5,2 s), 20 Schritte, sol-attn + INT8-Attention, mit Startbild. Andere
+    # Schrittzahlen (Turbo-LoRA) und Beschleuniger rechnet minimax_factor um.
+    "minimax_h3": (483, "video_5s_768"),
+    "minimax_h3_ref2va": (483, "video_5s_768"),
+    "minimax_h3_fast": (483, "video_5s_768"),
     "kandinsky6-lite-distill-int8": (294, "video_5s_480"),
     "stable_audio": (12, "sfx_6s"),
     "stable_audio3": (10, "music_60s"),
@@ -63,7 +76,21 @@ MODEL_REF: dict[str, tuple[float, str]] = {
 # NVIDIA, abgeschaltet) dauert derselbe Auftrag länger: LTX-2.5 1080p 209 statt 159 s, 720p 93 statt 76 s; Wan 2.2
 # A14B 720p ~541 statt 288–308 s (30.11.2026). Bestätigt an einer RX 9060 XT (GitHub-Issue #5, 4.12.2026): LTX-2.5
 # INT8, 1280 × 704, 5 s mit Ton und Startbild 353–366 s samt Laden; ohne diesen Aufschlag hieß es 213 s.
-NO_INT8_ATTENTION: dict[str, float] = {"ltx25": 1.3, "wan22-i2v-a14b": 1.75, "wan22-t2v-a14b": 1.85}
+# Kandinsky 6 Pro: Abtasten 874 statt 496 s (60 Blöcke, 50 220 Token), mit Dekodieren und Speichern 1,7-mal so lang.
+NO_INT8_ATTENTION: dict[str, float] = {"ltx25": 1.3, "wan22-i2v-a14b": 1.75, "wan22-t2v-a14b": 1.85,
+                                       "kandinsky6-pro-distill-int8": 1.7}
+# MiniMax H3: Die Referenz lief mit sol-attn und INT8-Attention. Gemessen gegenüber beiden zusammen: nur sol-attn
+# 1,35-mal so lang, nur INT8-Attention 1,27-mal, ohne beide 2,67-mal (ältere NVIDIA-Karten, Radeon). Schlüssel:
+# (INT8-Attention, Sparse Attention).
+MINIMAX_FAMILIES = ("minimax_h3", "minimax_h3_ref2va", "minimax_h3_fast")
+MINIMAX_ACCEL: dict[tuple[bool, bool], float] = {(True, True): 1.0, (False, True): 1.35, (True, False): 1.27,
+                                                 (False, False): 2.67}
+# Schritte: Das Abtasten wächst linear (20 Schritte 447 s, 16 Schritte 364 s, Turbo-LoRA mit 8 Schritten 209 s), rund
+# ein Zehntel der Referenz ist fest (Text, Dekodieren, Speichern).
+MINIMAX_REF_STEPS = 20
+# Mit LoRA kostet jeder Schritt mehr (dünner Schritt 23,4 statt 19 s: ComfyUI rechnet sie bei jedem Aufruf auf die
+# nachgeladenen Gewichte): Abtasten mit Turbo-LoRA 8 Schritte 209 bis 225 s.
+MINIMAX_LORA = 1.19
 
 
 def int8_attention_here() -> bool:
@@ -97,6 +124,47 @@ def no_int8_factor(model_id: str, family: str, wanted: bool | None = None) -> fl
     if not factor:
         return 1.0
     return 1.0 if wanted is not False and int8_attention_here() else factor
+
+
+def computes_here(kind: str, family: str) -> bool:
+    """Rechnet ein Modell dieser Art und Familie auf der Karte überhaupt? Auf Radeons mit ROCm brauchen 3D (TripoSG,
+    TRELLIS.2) und Kandinsky 6 eine NVIDIA-Karte (registry._amd_advice); dafür gibt es dort keine Zeit. Ohne
+    CUDA/ROCm entscheiden die Vulkan-Messungen (VULKAN_REF)."""
+    if gpu.vendor() == "amd" and not gpu.cpu_mode():
+        return kind != "3d" and family != "kandinsky6"
+    return True
+
+
+def minimax_factor(entry: dict[str, Any], p: dict[str, Any]) -> float:
+    """MiniMax H3: Faktor auf die Referenzzeit für die Schritte und die Beschleuniger, mit denen der Auftrag wirklich
+    liefe (minimax.run_meta) und die diese Karte rechnet (registry.features_for: sol-attn ab SM 8.0, INT8-Attention ab
+    SM 7.5; auf Radeons beides nicht). p: der Auftrag, nachdem die Vorwahl des Modells gesetzt ist."""
+    from . import minimax, registry
+    feats = registry.features_for(entry)
+    meta = minimax.run_meta(entry, p)
+    sparse = meta.get("sparse_attention")
+    cap = gpu.compute_cap()
+    if sparse == "vsa":  # FastH3: fest im Checkpoint, derselbe Kern wie sol-attn
+        has_sparse = cap is not None and cap >= 8.0
+    else:
+        has_sparse = bool(sparse) and sparse in (feats.get("sparse_attention") or [])
+    has_int8 = bool(meta.get("int8_attention")) and bool(feats.get("int8_attention"))
+    steps = max(1, int(meta.get("steps") or MINIMAX_REF_STEPS))
+    lora = MINIMAX_LORA if p.get("loras") or (steps <= 8 and not feats.get("distilled")) else 1.0
+    return (0.1 + 0.9 * steps / MINIMAX_REF_STEPS * lora) * MINIMAX_ACCEL[(has_int8, has_sparse)]
+
+
+def _accel_factor(model: Any) -> float:
+    """Faktor je Modell für die typische Zeit der Modellliste: so, wie ein Auftrag ohne eigene Angaben hier liefe."""
+    family = getattr(model, "family", "") or ""
+    if family in MINIMAX_FAMILIES:
+        from . import jobs, registry
+        entry = registry.get_entry(model.id)
+        if entry:
+            p: dict[str, Any] = {}
+            jobs._apply_recommended(p, entry)
+            return minimax_factor(entry, p)
+    return no_int8_factor(model.id, family)
 
 
 # Vulkan-Engine (stable-diffusion.cpp) auf Karten ohne CUDA/ROCm, seit 1.5.0 auch die GGUF-Modelle auf Radeons mit ROCm und
@@ -236,7 +304,9 @@ def profile() -> dict[str, Any]:
             "catalog_id": dev.get("id") if dev else None, "catalog_name": dev.get("name") if dev else None,
             "arch": dev.get("arch") if dev else None, "laptop": bool(dev.get("laptop")) if dev else None,
             "speed": round(sp, 2) if sp else None, "path": path,
-            "uncertain": bool(dev and dev.get("uncertain")), "reference": REFERENCE_NAME, "cpu_mode": cpu}
+            "uncertain": bool(dev and dev.get("uncertain")), "reference": REFERENCE_NAME, "cpu_mode": cpu,
+            # rechnet die Karte INT8-Attention (Videomodelle; ohne sie gelten die Aufschläge NO_INT8_ATTENTION)
+            "int8_attention": False if cpu else int8_attention_here()}
 
 
 def _ref_for(model_id: str, family: str) -> tuple[float, str] | None:
@@ -263,8 +333,12 @@ def estimates(models: list[Any]) -> dict[str, dict[str, Any]]:
         ref = _ref_for(m.id, m.family)
         if not ref or (m.family in fam_has_rec and not m.recommended) or m.id in out:
             continue
-        seconds = ref[0] / sp * no_int8_factor(m.id, m.family or "")
+        if not computes_here(getattr(m, "kind", "") or "", m.family or ""):
+            continue  # rechnet hier nicht (Radeon: 3D, Kandinsky 6)
+        seconds = ref[0] / sp * _accel_factor(m)
+        rough_here = (m.family or "") in MINIMAX_FAMILIES and not int8_attention_here()
         if m.fits_vram == "nein" and smaller:
             seconds *= 1.5  # wird je Schritt nachgeladen (gpu.fits); auf der Referenz schon in den Messwerten
-        out[m.id] = {"seconds": round(seconds, 1), "task": ref[1], "measured": prof["catalog_id"] == REFERENCE_ID}
+        out[m.id] = {"seconds": round(seconds, 1), "task": ref[1], "measured": prof["catalog_id"] == REFERENCE_ID,
+                     **({"rough": True} if rough_here else {})}
     return out

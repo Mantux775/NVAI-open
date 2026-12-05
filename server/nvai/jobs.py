@@ -621,6 +621,10 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     if kind == "video" and entry.get("workflow") in workflows.RESUME_WORKFLOWS \
             and await comfy.has_node(workflows.CHECKPOINT_NODE):
         p = {**p, "resume_dir": str(resume.job_dir(job.id))}
+    # LTX-2.5 nahtlos dekodieren (5.12.2026, workflows.LTX_DECODE_NODE); ein ComfyUI, das älter ist als der Knoten,
+    # dekodiert wie bisher
+    if kind == "video" and entry.get("workflow") == "ltx25" and await comfy.has_node(workflows.LTX_DECODE_NODE):
+        p = {**p, "seamless_decode": True}
 
     graph, seed = workflows.build(entry, p)
     if job.params.get("seed") is None and job.params.get("run_seed") != seed:

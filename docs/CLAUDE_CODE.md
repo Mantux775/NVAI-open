@@ -49,7 +49,8 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 
 | Tool | Purpose |
 |---|---|
-| `health` | Always first: backend, active models, queues |
+| `health` | Always first: backend, active models, queues; `hardware` names the card that computes and how reliable time figures are on it |
+| `estimate` | Time and quality of a planned call on this card before you start it: seconds, where the figure comes from (measured here, scaled from the reference card, or rough), the model's recommended settings and what a deviation costs (since 1.6.1) |
 | `guide` | This guide by topic (`studio`, `video`, `images`, `settings` …): read `guide("studio")` and `guide("video")` before building a video from an idea |
 | `compute_engine` | Read or set what computes images and videos: ComfyUI or stable-diffusion.cpp through CUDA or Vulkan (since 0.5.35) |
 | `list_models` | Catalog; `kind=` filters, `detailed=true` adds pros, cons and `features` |
@@ -174,7 +175,7 @@ both in step when a new finding comes in.
 | Zoom on a clip | `clip.update` with `anchor` [x, y] on the subject, then `clip.key` at the start (1.0) and the end (e.g. 1.5) | the focus point stayed within 0.5 px in the export |
 | Quality through editing | leave `master` on (default); YouTube 1080p at 24 Mbit/s | export from the lossless copy 42.3 dB instead of 37.7 from the MP4 |
 | MiniMax H3 (only with a separate license in the EU, UK, South Korea and USA; never publish its results) | the preselection: turbo LoRA 8 steps v1.1 + `sparse_attention="sol-attn"` + `int8_attention=True`; describe the pace of every movement | 9.4 s at 1344 × 576 in 6.6–6.9 instead of 37 min; it moves about half as much as LTX-2.5 |
-| Kandinsky 6 (NVIDIA; sound non-commercial, video VAE not licensed in the EU) | Pro when LTX-2.5 misses the action; picture in the prompt with spoken words as `<S>…<E>`, the sound in `audio_prompt` with loud sources named; a start image in the video format | Pro kept action and face, about 17 min for 5 s at 864 × 480, black bars without a start image; Lite about 5 min, objects fell apart |
+| Kandinsky 6 (NVIDIA; sound non-commercial, video VAE not licensed in the EU) | Pro when LTX-2.5 misses the action; picture in the prompt with spoken words as `<S>…<E>`, the sound in `audio_prompt` with loud sources named; a start image in the video format | Pro kept action and face, about 9 min for 5 s at 864 × 480 with the preselected INT8 attention, black bars without a start image; Lite about 5 min, objects fell apart |
 | Sound effects / music | Stable Audio Open / Stable Audio 3 Medium | describe the sound for effects; music as one sentence with BPM, up to 5 minutes, no vocals |
 | Narrator voice, one speaker over many lines | `generate_speech` with `voice` (one sentence: gender, age, pitch, pace, mood) for the first line, then that line as `voice_asset_id` with its exact text as `voice_text`; Studio: `voice_from` | lines taken over stayed at 0.99 similarity to the reference, another seed of the same description 0.97–0.98; the same "deep male voice" description gave 102–175 Hz depending on the seed |
 | 3D source image | one object, plain background, no floor, no cast shadow; `project_front=True` for lettering | floor and shadow become a plate; lettering became a distorted relief |
@@ -475,6 +476,9 @@ negated: "does not reach into the bucket" was ignored twice.
   described under "AMD Radeon"): the attention in INT8
   (comfy-kitchen), 2.9 times as fast per call as cuDNN; 1080p 5 s in 168 instead of 209 s, DFR 300 instead of
   404 s, same faces, framing and sharpness. `False` turns it off.
+- Decoding: since 1.6.1 NVAI-open decodes the whole clip in one piece over time (its node `NVAILTXDecode`).
+  ComfyUI's tiled decoding gave the decoder fresh noise per 64 frames; clips of 3 s and longer made before have a
+  soft, doubled frame at 2.3 s (and 4.7 s) and a slightly different face after it. Render such clips again.
 
 If an optional file is missing (DFR, 48 fps, automatic length), `features.missing` names the Hugging Face page.
 
@@ -599,9 +603,10 @@ Measured with one character over many comedy clips and an explainer video:
   `reference_asset_ids`, in the prompt `<Picture 1>`, `<Picture 2>` … in their order), `minimax-h3-fasth3-8step-int8`
   (fixed 8 steps). Picture and stereo sound, 24 fps, frames on the 17k+5 grid (124 = 5.2 s, up to 362 = 15 s), natively
   768p, final 1080p.
-- **Draft, then final:** check takes at 1344 × 768 (5.2 s in about 11 minutes without the turbo LoRA), render the best
-  one again with the same seed at 1920 × 1088 (`features.draft_final`; on 16 GB measured for 73 frames = 3 s in 1090 s,
-  15.3 GB; cards with more memory should carry longer clips, not measured). The final take is similar, not identical.
+- **Draft, then final:** check takes at 1344 × 768 (5.2 s in 269 s with the preselection, 483 s with 20 steps),
+  render the best one again with the same seed at 1920 × 1088 (`features.draft_final`; on 16 GB measured for 73
+  frames = 3 s in 356 s with the preselection and 672 s with 20 steps, 15.1 GB; cards with more memory should carry
+  longer clips, not measured). At 1080p the turbo take had fewer side actions and much quieter sound. The final take is similar, not identical.
   The model works in units of 32 × 32 pixels: a face of about 105 px (from the knees up at 768p) lost its pupils from
   the first frame on with every seed; at 1080p they stayed. See [EYE_CORRECTION.md](EYE_CORRECTION.md).
 - **Preselection:** turbo LoRA 8 steps v1.1, `sparse_attention="sol-attn"` and `int8_attention=True`: 9.4 s at
@@ -634,7 +639,8 @@ Measured with one character over many comedy clips and an explainer video:
 - **Kandinsky 6** (since 0.5.25, `kandinsky6-pro-distill-int8` / `kandinsky6-lite-distill-int8`, NVIDIA only):
   picture and sound in one pass, 5 s at 864 × 480 and 24 fps, frames 49–121 (4n+1), text or start image, fixed
   10 steps with CFG 1 (no negative prompt). The prompt describes the picture with spoken words as `<S>…<E>`;
-  `audio_prompt` describes what can be heard, loud sources named explicitly. Pro about 17 min for 5 s, kept action
+  `audio_prompt` describes what can be heard, loud sources named explicitly. Pro about 9 min for 5 s (INT8
+  attention preselected), kept action
   and face in the tests; Lite about 5 min, objects fell apart. Use it when LTX-2.5 misses the action, and tell the user
   the license: the sound is non-commercial (audio VAE CC BY-NC), the video VAE is not licensed in the EU, UK and South
   Korea. Without a start image Pro put black bars at the top and bottom (2 of 2 clips, with and without
@@ -749,7 +755,10 @@ would pick and the expected time, and `GET /api/hardware` the detected graphics 
 `POST /api/estimate` with `{"items": [{"kind": "txt2video", "params": {...}}]}` estimates any job with the parameters
 you would send (`seconds`, `source` = `history` when measured on this machine, and `cold` for starting the engine and
 loading the model), and `POST /api/studio/projects/{id}/estimate` does the same per scene, built from the same request
-as generating.
+as generating. Over MCP, `estimate(kind, params)` answers for one planned call with the seconds, their source and a
+quality block (recommended settings on this card, deviations and their cost, whether to upscale);
+`health().hardware` says how reliable times are on this card, and waiting jobs carry `estimate_s` and, once they
+run, `remaining_s`.
 
 ### A long video from a scenario (since 1.6.0)
 

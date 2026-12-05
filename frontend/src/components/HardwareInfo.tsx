@@ -44,6 +44,8 @@ const TASK: Record<string, string> = {
   image_1mp: t('je Bild (1 MP)', 'per image (1 MP)'),
   image_512: t('je Bild (512²)', 'per image (512²)'),
   video_5s_1080: t('je 5-s-Clip in 1080p', 'per 5 s clip at 1080p'),
+  video_5s_768: t('je 5-s-Clip (1344 × 768)', 'per 5 s clip (1344 × 768)'),
+  video_5s_720: t('je 5-s-Clip (1280 × 720)', 'per 5 s clip (1280 × 720)'),
   video_5s_560: t('je 5-s-Clip (1280 × 560)', 'per 5 s clip (1280 × 560)'),
   video_5s_480: t('je 5-s-Clip (864 × 480)', 'per 5 s clip (864 × 480)'),
   video_2s_480: t('je 2-s-Clip (832 × 480)', 'per 2 s clip (832 × 480)'),

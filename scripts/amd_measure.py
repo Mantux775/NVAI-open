@@ -38,8 +38,10 @@ else, guess = follows from reading the code, nobody measured it yet):
     ck_flash        PyTorch attention through AMD's Composable Kernel instead of AOTriton
                     (TORCH_ROCM_FA_PREFER_CK=1). source: AMD's blog "Understanding Attention Algorithms
                     and Their Backends" (July 2026) measured +18 to +20 % for Wan 2.2 A14B on an RX 9070
-                    XT under Linux with an internal PyTorch build and calls it unsupported on RDNA. If
-                    this PyTorch has no such kernel the variable does nothing.
+                    XT under Linux with an internal PyTorch build and calls it unsupported on RDNA.
+                    measured on an RX 9060 XT under Windows: the kernel is missing (hipErrorInvalidValue)
+                    and ComfyUI falls back to its slow sub-quadratic attention. Skipped on RDNA 4 unless
+                    named with --only.
     miopen          Convolutions through MIOpen (COMFYUI_ENABLE_MIOPEN=1, MIOPEN_FIND_MODE=FAST). ComfyUI
                     switches MIOpen off on RDNA 3 and 4 by default. Only the VAE (decoding) is affected.
                     guess: a user report of a much faster video VAE on an R9700, unverified.
@@ -126,6 +128,7 @@ PLANS: dict[str, list[tuple[str, list[str]]]] = {
              ("serialize", ["loop121"]),
              ("split_attention", ["loop25", "loop121"])],
 }
+RDNA4 = re.compile(r"RX\s*90\d\d|R9700", re.I)   # Radeon RX 9000 and AI PRO R9700
 JOB_LIMIT_S = 45 * 60          # a job that runs longer is cancelled and counted as "timeout"
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")   # color codes in the ComfyUI log
 LOG_MARKS = ("attention", "Prompt executed", "error", "Error", "Traceback", "AMD arch", "ROCm version", "pinned",
@@ -351,6 +354,35 @@ def int8_ready(api: Api, model_id: str) -> bool:
     return bool(feats.get("int8_attention"))
 
 
+def restore_interrupted(data: Path, start_file: Path, dry_run: bool) -> None:
+    """A run that Windows ended (crash, restart) could not put your comfy_start.json back. The oldest unfinished run
+    still holds your own file (later ones would only hold the measuring configuration it left behind)."""
+    markers = sorted((data / "amd_measure").glob("*/running.json"))
+    if not markers:
+        return
+    folder = markers[0].parent
+    try:
+        info = json.loads(markers[0].read_text(encoding="utf-8"))
+    except ValueError:
+        info = {}
+    saved = folder / "comfy_start.original.json"
+    if saved.exists():
+        how = f"restored from {saved}"
+        if not dry_run:
+            start_file.write_bytes(saved.read_bytes())
+    elif info.get("had_original") is False:
+        how = "removed (there was none before that run)"
+        if not dry_run:
+            start_file.unlink(missing_ok=True)
+    else:
+        how = "left as it is (no backup found)"
+    if not dry_run:
+        for m in markers:
+            m.replace(m.with_name("interrupted.json"))
+    print(f"The run {folder.name} did not finish (Windows crash or restart?). "
+          f"Your comfy_start.json {'would be' if dry_run else 'was'} {how}.")
+
+
 def write_results(folder: Path, meta: dict, rows: list[dict]) -> None:
     (folder / "results.json").write_text(json.dumps({"meta": meta, "rows": rows}, indent=1), encoding="utf-8")
     lines = ["# NVAI-open measurement run (Radeon)", "",
@@ -435,9 +467,13 @@ def main() -> int:
             return 2
         by = dict(steps)
         steps = [(n, by.get(n) or ["t2v", "t2v"]) for n in names]
+    if not a.only and RDNA4.search(gpu) and any(n == "ck_flash" for n, _ in steps):
+        steps = [(n, jobs) for n, jobs in steps if n != "ck_flash"]
+        print("ck_flash skipped: Composable Kernel attention is missing on RDNA 4 (see --help).")
     if wan:
         steps = [(n, jobs + (["wan"] if n in ("defaults", "int8_attention", "ck_flash") else [])) for n, jobs in steps]
     start_file = data / "comfy_start.json"
+    restore_interrupted(data, start_file, a.dry_run)
     original = start_file.read_bytes() if start_file.exists() else None
     own: dict | None = None
     if original:
@@ -460,6 +496,8 @@ def main() -> int:
     folder.mkdir(parents=True, exist_ok=True)
     if original is not None:
         (folder / "comfy_start.original.json").write_bytes(original)
+    # removed once your own file is back; if Windows ends the run first, the next run restores it (see above)
+    (folder / "running.json").write_text(json.dumps({"had_original": original is not None}), encoding="utf-8")
     meta = {"version": info.get("version"), "comfyui": info.get("comfyui"), "gpu": gpu, "ltx": ltx, "wan": wan,
             "plan": a.plan if not a.only else f"only {a.only}", "frames": a.frames, "configs": configs}
     rows: list[dict] = []
@@ -504,6 +542,7 @@ def main() -> int:
             start_file.unlink(missing_ok=True)
         else:
             start_file.write_bytes(original)
+        (folder / "running.json").unlink(missing_ok=True)
         print("\nYour own comfy_start.json is back in place. Restarting NVAI-open with it ...")
         try:
             restart(inst, api)

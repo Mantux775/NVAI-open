@@ -40,7 +40,8 @@ _TASK: dict[str, dict[str, float]] = {
     "video_5s_1080": {"mp": 1920 * 1088 / 1e6, "secs": 5.0},
     "video_5s_560": {"mp": 1280 * 560 / 1e6, "secs": 5.0},
     "video_5s_720": {"mp": 1280 * 720 / 1e6, "secs": 5.0},
-    "video_5s_480": {"mp": 832 * 480 / 1e6, "secs": 5.0},
+    "video_5s_768": {"mp": 1344 * 768 / 1e6, "secs": 124 / 24},   # MiniMax H3: 124 Bilder bei 24 fps
+    "video_5s_480": {"mp": 864 * 480 / 1e6, "secs": 5.0},   # Kandinsky 6: beide Referenzen liefen in 864 × 480
     "video_2s_480": {"mp": 832 * 480 / 1e6, "secs": 2.0},   # Vulkan-Engine (hardware.VULKAN_REF), Bilder je Modell
     "sfx_6s": {"secs": 6.0},
     "music_60s": {"secs": 60.0},
@@ -159,6 +160,7 @@ def _history(kind: str, model_id: str, p: dict[str, Any]) -> tuple[float | None,
     """Median Sekunden je Einheit aus den letzten vergleichbaren Läufen (mindestens zwei)."""
     sig = _signature(kind, p)
     mp = _mp(p)
+    secs = _clip_seconds(p) if kind == "txt2video" else 0.0
     samples: list[float] = []
     for _k, params, started, finished in db.recent_done_jobs(kind, 300):
         if (params.get("model_id") or "") != model_id or not started or not finished:
@@ -167,6 +169,10 @@ def _history(kind: str, model_id: str, p: dict[str, Any]) -> tuple[float | None,
             continue
         if mp and _mp(params) and not 0.5 <= _mp(params) / mp <= 2.0:
             continue  # zu andere Größe: die Zeit wächst nicht ganz linear
+        if secs and not 0.5 <= _clip_seconds(params) / secs <= 2.0:
+            # zu andere Länge: Laden, Text und Speichern wiegen bei kurzen Clips schwer. Aus Testclips von 1 bis 2 s
+            # wurden für 5 s in 1280 × 704 so 175 s statt der gemessenen 76 s.
+            continue
         n = _units(kind, params)
         if n:
             samples.append((finished - started) / n)
@@ -226,7 +232,14 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
         scale = (_mp(p) or size.get("mp", 1.0)) / size.get("mp", 1.0)
         f, rough = _video_factor(p)
         seconds *= _clip_seconds(p) / size.get("secs", 5.0) * scale * f
-        seconds *= hardware.no_int8_factor(entry["id"], entry.get("family") or "", p.get("int8_attention"))
+        if (entry.get("family") or "") in hardware.MINIMAX_FAMILIES:
+            # MiniMax H3: Schritte (Turbo-LoRA) und Beschleuniger, wie der Auftrag auf dieser Karte liefe
+            factor = hardware.minimax_factor(entry, p)
+            seconds *= factor
+            if not hardware.int8_attention_here():
+                source = "rough"  # ohne die Beschleuniger nur aus einer anderen Größe hochgerechnet
+        else:
+            seconds *= hardware.no_int8_factor(entry["id"], entry.get("family") or "", p.get("int8_attention"))
         if rough:
             source = "rough"
     elif kind == "txt2audio":
@@ -282,6 +295,9 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
                      "img23d": "3d"}.get(kind)
     model_id = p.get("model_id") or (registry.get_active_model(kind_of_model) if kind_of_model else None) or ""
     entry = registry.get_entry(model_id) if model_id else None
+    if entry is not None and not hardware.computes_here(entry.get("kind") or "", entry.get("family") or ""):
+        # rechnet auf dieser Karte nicht (Radeon mit ROCm: 3D und Kandinsky 6 brauchen NVIDIA): keine Zeit vortäuschen
+        return {"seconds": None, "source": "unknown", "runs": 0, "cold": {}, "model_id": model_id, "unusable": True}
     seconds: float | None = None
     source, runs = "unknown", 0
     units = _units(kind, p)
@@ -292,7 +308,18 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
         if per is not None:
             seconds, source = per * units, "history"
     if seconds is None and (entry is not None or kind in ("restore", "expand_prompt")):
-        seconds, source = _reference(kind, entry or {"id": "", "family": ""}, _models().get(model_id), p, prof)
+        ref_p = p
+        if kind == "txt2video" and entry is not None and p.get("recommended") is not False:
+            # Wie jobs._txt2video: Was der Auftrag offen lässt, setzt die Vorwahl des Modells (Turbo-LoRA, Sparse
+            # und INT8-Attention). Ohne das schätzte die Referenz einen anderen Lauf, als der Server rechnet. Der
+            # Verlauf oben vergleicht weiter die Angaben, wie sie gespeichert sind.
+            from . import jobs
+            ref_p = dict(p)
+            try:
+                jobs._apply_recommended(ref_p, entry)
+            except Exception:  # noqa: BLE001 - dann eben ohne Vorwahl
+                ref_p = p
+        seconds, source = _reference(kind, entry or {"id": "", "family": ""}, _models().get(model_id), ref_p, prof)
     cold = _cold(kind, entry, comfy_up)
     return {"seconds": round(seconds, 1) if seconds is not None else None, "source": source, "runs": runs,
             "cold": cold, "model_id": model_id or None}

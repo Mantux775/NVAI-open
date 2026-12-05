@@ -527,22 +527,24 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
           + 'schnellste gemessene Weg: Turbo-LoRA 8 Schritte v1.1 + sol-attn + INT8-Attention, 9,4 s in 1344 × 576 in '
           + '6,6–6,9 statt 37 min. Es neigt zu Zeitlupe (24 fps, aber halb so viel Bewegung wie LTX-2.5): Tempo in den '
           + 'Prompt hob die Explosion um 30–55 %; FastH3 bewegt sich fast wie LTX. Entwurf in 1344 × 768, Final in '
-          + '1920 × 1088 (16 GB: 3 s in rund 18 min; mehr Grafikspeicher trägt längere Clips).',
+          + '1920 × 1088 (16 GB: 3 s in rund 6 min, mit 20 Schritten 11 min; mehr Grafikspeicher trägt längere Clips).',
         'Prohibited in the EU, UK, South Korea and USA without a separate license; do not publish results. The fastest '
           + 'measured way is preselected: turbo LoRA 8 steps v1.1 + sol-attn + INT8 attention, 9.4 s at 1344 × 576 in '
           + '6.6–6.9 instead of 37 min. It tends to slow motion (24 fps, but half the motion of LTX-2.5): pace in the '
           + 'prompt raised the explosion by 30–55 %; FastH3 moves almost like LTX. Draft at 1344 × 768, final at '
-          + '1920 × 1088 (16 GB: 3 s in about 18 min; more video memory carries longer clips).',
+          + '1920 × 1088 (16 GB: 3 s in about 6 min, 11 min with 20 steps; more video memory carries longer clips).',
       ),
     },
     {
       head: t('Kandinsky 6: Ton getrennt, Lizenz', 'Kandinsky 6: separate sound, license'),
       text: t(
-        'Pro hielt im Test Handlung und Gesicht, rund 17 min für 5 s in 864 × 480; Lite (rund 5 min) nur für Entwürfe. '
+        'Pro hielt im Test Handlung und Gesicht, rund 9 min für 5 s in 864 × 480 (mit der vorgewählten INT8-Attention); '
+          + 'Lite (rund 5 min) nur für Entwürfe. '
           + 'Bild in den Prompt, Gesprochenes als <S>…<E>, den Klang ins Feld „Ton“ und laute Quellen ausdrücklich '
           + 'nennen. Ohne Startbild setzte Pro schwarze Balken oben und unten, mit Startbild (im Videoformat) nicht. Der '
           + 'Ton ist nicht kommerziell nutzbar (Ton-VAE CC BY-NC), die Video-VAE gilt nicht in der EU.',
-        'Pro kept action and face in the test, about 17 min for 5 s at 864 × 480; Lite (about 5 min) only for drafts. '
+        'Pro kept action and face in the test, about 9 min for 5 s at 864 × 480 (with the preselected INT8 attention); '
+          + 'Lite (about 5 min) only for drafts. '
           + 'The picture goes into the prompt, spoken words as <S>…<E>, the sound into the “Sound” field with loud '
           + 'sources named explicitly. Without a start image Pro added black bars top and bottom, with one (in the video '
           + 'format) it did not. The sound may not be used commercially (audio VAE CC BY-NC), the video VAE is not '
@@ -846,11 +848,11 @@ const TIP_BY_ID: Record<string, string> = {
   'qwen-image-2512-lightning': t(
     'Nur für Entwürfe (8 Schritte, rund 17 s). Endassets mit der vollen Fassung und 50 Schritten.',
     'For drafts only (8 steps, about 17 s). Final assets with the full version and 50 steps.'),
-  // Kandinsky 6 (seit 0.5.25): Zeiten der Messung 12.11.2026, RTX 5060 Ti, 864 × 480, 5 s mit Ton
+  // Kandinsky 6 (seit 0.5.25): RTX 5060 Ti, 864 × 480, 5 s mit Ton; Pro gemessen 5.12.2026 mit INT8-Attention, Lite 12.11.
   'kandinsky6-pro-distill-int8': t(
-    'Für Szenen, bei denen LTX-2.5 die Handlung nicht trifft: rund 17 min für 5 s. Sätze als <S>…<E> in den Prompt, '
+    'Für Szenen, bei denen LTX-2.5 die Handlung nicht trifft: rund 9 min für 5 s. Sätze als <S>…<E> in den Prompt, '
       + 'den Klang ins Feld „Ton“. Mit Startbild (im Videoformat), sonst setzt Pro schwarze Balken oben und unten.',
-    'For scenes where LTX-2.5 misses the action: about 17 min for 5 s. Spoken lines as <S>…<E> in the prompt, the '
+    'For scenes where LTX-2.5 misses the action: about 9 min for 5 s. Spoken lines as <S>…<E> in the prompt, the '
       + 'sound in the “Sound” field. Use a start image (in the video format), otherwise Pro adds black bars top and '
       + 'bottom.'),
   'kandinsky6-lite-distill-int8': t(

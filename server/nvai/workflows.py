@@ -1173,11 +1173,12 @@ LTX25_MAX_FRAMES = 481
 # Detail-Keyframes im DFR-Weg: einer je 24 Frames (eine Sekunde bei 24 fps), wie in der Vorlage.
 LTX25_KEYFRAME_INTERVAL = 24
 # Gekacheltes Dekodieren (gemessen RTX 5060 Ti, 1080p, 121 Bilder): Kacheln 512, Blöcke 64 Bilder mit 16 Bildern
-# Überlappung 83 s; mit 8 Bildern Überlappung (wie im DFR-Weg) 70 s, gleichwertig (Einzelbilder 34-40 dB zueinander,
-# keine Sprünge an den Blockgrenzen). Kacheln 1024 brauchten in einem frisch gestarteten ComfyUI 61 s, im laufenden
-# ComfyUI der Installation aber 245-248 s (dreimal hintereinander, 30.11.; mit 512 im selben Zustand 71 s): sie
-# brauchen bis 14,5 GiB und hängen vom Speicherzustand ab. Deshalb bleibt es bei 512. Mit 128er-Blöcken liefen 1024er
-# Kacheln über 16 GB (3 h statt 1 min): größer nie ohne Messung im laufenden ComfyUI.
+# Überlappung 83 s; mit 8 Bildern Überlappung (wie im DFR-Weg) 70 s. Berichtigt 5.12.2026: An den Blockgrenzen (Bild
+# 56 und 112) wechselten Gesicht und Feinzeichnung, das Bild dort war eine Überlagerung; deshalb dekodiert LTX-2.5
+# jetzt mit LTX_DECODE_NODE, und diese Werte gelten nur noch ohne ihn. Kacheln 1024 brauchten in einem frisch
+# gestarteten ComfyUI 61 s, im laufenden ComfyUI der Installation aber 245-248 s (dreimal hintereinander, 30.11.; mit
+# 512 im selben Zustand 71 s): sie brauchen bis 14,5 GiB und hängen vom Speicherzustand ab. Deshalb bleibt es bei 512.
+# Mit 128er-Blöcken liefen 1024er Kacheln über 16 GB (3 h statt 1 min): größer nie ohne Messung im laufenden ComfyUI.
 LTX25_DECODE_T_OVERLAP = 8
 LTX25_DECODE_TILE = 512
 
@@ -1338,8 +1339,7 @@ class _LTX:
         out2 = self.add("SamplerCustomAdvanced", noise=[noise, 0], guider=[guider2, 0], sampler=[sampler, 0],
                         sigmas=[sig2, 0], latent_image=lat2)
         crop2 = self.add("LTXVCropGuides", positive=pos2, negative=neg2, latent=[out2, 0])
-        dec = self.add("VAEDecodeTiled", samples=[crop2, 2], vae=self.vae, tile_size=512, overlap=64,
-                       temporal_size=128, temporal_overlap=32)
+        dec = self.decode([crop2, 2], 512, 128, 32)
         vid = self.add("CreateVideo", images=[dec, 0], fps=self.fps)
         crf = p.get("crf")
         self.add("SaveVideo", video=[vid, 0], filename_prefix="nvai_video", format="mp4",
@@ -1412,13 +1412,22 @@ class _LTX:
                             label=label), 0]
         return self.add("LTXVSeparateAVLatent", av_latent=out)
 
+    def decode(self, video: Ref, tile: int, temporal_size: int, temporal_overlap: int) -> str:
+        """Video-Latent zu Bildern. LTX-2.5 mit NVAILTXDecode, wenn das laufende ComfyUI ihn kennt (jobs setzt dann
+        p["seamless_decode"]): ein Rauschen für das ganze Video, zeitlich am Stück, räumlich 512er-Kacheln. Sonst
+        ComfyUIs VAEDecodeTiled wie bisher (bei LTX-2.5 mit Nähten an den Zeitblöcken, siehe LTX_DECODE_NODE)."""
+        if self.p.get("seamless_decode") and not self.is23:
+            return self.add(LTX_DECODE_NODE, samples=video, vae=self.vae, tile_size=LTX25_DECODE_TILE, overlap=64,
+                            temporal_size=0)
+        return self.add("VAEDecodeTiled", samples=video, vae=self.vae, tile_size=tile, overlap=64,
+                        temporal_size=temporal_size, temporal_overlap=temporal_overlap)
+
     def finish(self, video: Ref, audio_latent: Ref, fps_out: float, temporal_overlap: int | None = None) -> Graph:
         # LTX-2.3 wie bisher (nicht nachgemessen): Kacheln 512, im Standardweg 16 Bilder Überlappung
         if temporal_overlap is None:
             temporal_overlap = 16 if self.is23 else LTX25_DECODE_T_OVERLAP
         tile = 512 if self.is23 else LTX25_DECODE_TILE
-        dec = self.add("VAEDecodeTiled", samples=video, vae=self.vae, tile_size=tile, overlap=64,
-                       temporal_size=64, temporal_overlap=temporal_overlap)
+        dec = self.decode(video, tile, 64, temporal_overlap)
         if self.audio_in is not None:
             audio = self.audio_in  # vorgegebener Ton: unveraendert ins MP4
         else:
@@ -2202,6 +2211,9 @@ FULL_MASK_NODE = "NVAIFullNoiseMask"
 # Zwischenstände (seit 1.6.0, resume.py): sichern nach einer Stufe, laden statt sie neu zu rechnen
 CHECKPOINT_NODE = "NVAILatentCheckpoint"
 LOAD_CHECKPOINT_NODE = "NVAILoadLatentCheckpoint"
+# Nahtloses Dekodieren des LTX-2.5-VAE (Diffusions-Decoder, nvai/comfy_nodes/nvai_ltx_decode.py, 5.12.2026): ComfyUIs
+# VAEDecodeTiled gab jedem Zeitblock eigenes Rauschen, an den Blockgrenzen wechselten Gesicht und Feinzeichnung.
+LTX_DECODE_NODE = "NVAILTXDecode"
 # Wege mit Zwischenständen: LTX-2.5 (Standard, Endbild/Schleife, DFR) und Wan 2.2 A14B (zwei Experten)
 RESUME_WORKFLOWS = {"ltx25", "wan22_i2v", "wan22_t2v"}
 

@@ -33,6 +33,14 @@ server = MCPServer(
         "guide('images') before making start images: they hold the measured rules behind every recommendation. "
         "Check every image or video you generate with view_asset before you build on it, and tell the user the "
         "time from studio_estimate before a long run. "
+        "To judge time and quality before you generate: health().hardware names the card that computes, how it "
+        "computes (NVFP4 or INT8 on NVIDIA, ROCm on a Radeon RX 7000/9000, the Vulkan engine on older cards) and "
+        "how reliable times are there. estimate(kind, params) gives the seconds for exactly the planned call on "
+        "this card, the source of the figure (history = measured on this computer, estimate = a reference "
+        "measurement scaled to this card, rough = extrapolated, as on every Radeon and on the Vulkan engine) and a "
+        "quality block: the model's recommended settings on this card, where the call deviates from them and what "
+        "that costs, and whether upscaling is advised. list_models rows carry typical_s for this card. Tell the "
+        "user the time before anything longer than a minute and say so when a figure is rough. "
         "All generate_* tools "
         "block until done and return absolute file paths that can be used directly in "
         "Unity or Blender. A call that runs too long (video: 65 min of render time, others 30 min; "
@@ -395,7 +403,7 @@ async def _generate(path: str, payload: dict[str, Any], ctx: Context | None, wai
             return {"ok": False, "error": r.text[:500]}
         job = r.json()
     if not wait:
-        return _pending(job)
+        return await _with_eta(_pending(job), job)
 
     run_limit = RUN_LIMIT_VIDEO if path.endswith("/video") else RUN_LIMIT
     return await _job_output(await _wait_for_job(job["id"], ctx, run_limit))
@@ -404,7 +412,7 @@ async def _generate(path: str, payload: dict[str, Any], ctx: Context | None, wai
 async def _job_output(job: dict[str, Any]) -> dict[str, Any]:
     """Ergebnis eines Auftrags wie bei den generate_*-Werkzeugen: Pfade, IDs, Seed, Beschreibung."""
     if job["status"] not in FINISHED:
-        return _pending(job)
+        return await _with_eta(_pending(job), job)
     if job["status"] != "done":
         out = {"ok": False, "job_id": job["id"], "error": job.get("error") or job["status"]}
         state = job.get("resume") or {}
@@ -446,11 +454,98 @@ async def _job_output(job: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+# Wofür eine typische Zeit gilt (hardware.MODEL_REF, estimate._TASK), in Worten für die Antworten des MCP
+_TASK_LABEL = {
+    "image_1024": "one image at 1024x1024", "image_1mp": "one image at 1 MP", "image_512": "one draft at 512x512",
+    "video_5s_1080": "a 5 s clip at 1920x1088", "video_5s_560": "a 5 s clip at 1280x560",
+    "video_5s_720": "a 5 s clip at 1280x720", "video_5s_768": "a 5.2 s clip at 1344x768",
+    "video_5s_480": "a 5 s clip at 864x480", "video_2s_480": "a 2 s clip at 832x480",
+    "sfx_6s": "a 6 s sound", "music_60s": "60 s of music", "line": "one spoken line", "mesh": "one 3D model",
+    "upscale_5s": "a 5 s video doubled from 1024x576",
+}
+# Aufträge, die estimate.py schätzen kann (Art des Auftrags wie in /api/jobs)
+_JOB_KIND = {"image": "txt2img", "video": "txt2video", "audio": "txt2audio", "speech": "tts", "3d": "img23d",
+             "restore": "restore", "upscale_video": "video_upscale", "expand_prompt": "expand_prompt"}
+_SOURCE_NOTE = {
+    "history": "measured on this computer (median of comparable runs of this model)",
+    "estimate": "a reference measurement on an RTX 5060 Ti 16 GB, scaled to this card with its data-sheet throughput",
+    "rough": "extrapolated from another setting or card class: it can be off by half, say so",
+    "unknown": "no figure for this model or card",
+}
+
+
+def _hardware_brief(dev: dict[str, Any]) -> dict[str, Any]:
+    """Die rechnende Karte für Agenten: wie sie rechnet und worauf die Zeiten dort beruhen (hardware.profile)."""
+    path = dev.get("path")
+    how = {"fp4": "NVIDIA, NVFP4 in hardware (RTX 50): use the -nvfp4 versions",
+           "int8": "NVIDIA, INT8 (RTX 20 to 40): use the -int8 versions",
+           "fp16": "NVIDIA, FP16",
+           "amd": "AMD Radeon through ROCm (experimental): use the versions list_models marks as recommended",
+           "vulkan": "Vulkan engine (stable-diffusion.cpp), no CUDA or ROCm: only the models list_models marks "
+                     "as recommended run on the card",
+           "apple": "Apple silicon"}.get(path or "")
+    if dev.get("cpu_mode") and path != "vulkan":
+        how = "no card PyTorch can compute on: everything would run on the processor"
+    if not dev.get("name"):
+        basis, note = "none", "No graphics card detected: there are no time estimates."
+    elif dev.get("cpu_mode") and path != "vulkan":
+        basis, note = "none", "No time estimates on the processor."
+    elif path == "vulkan":
+        basis = "rough"
+        note = ("Times come from measurements per card class times a factor for this card: rough. Expect minutes "
+                "per image and far longer per video.")
+    elif dev.get("catalog_id") == "rtx-5060-ti-16":
+        basis, note = "measured", "Times were measured on this card model."
+    elif dev.get("vendor") == "amd":
+        basis = "rough"
+        note = ("Times are reference measurements (RTX 5060 Ti 16 GB) scaled with the data sheet and an allowance "
+                "for ROCm: rough, they can be off by half. After two runs of a model, estimate() answers from "
+                "this computer's own runs (source 'history').")
+    elif dev.get("speed") and not dev.get("uncertain"):
+        basis = "scaled"
+        note = ("Times are reference measurements (RTX 5060 Ti 16 GB) scaled with this card's data-sheet "
+                "throughput. After two runs of a model, estimate() answers from this computer's own runs.")
+    else:
+        basis = "rough"
+        note = "This card is not in the hardware catalog (or its figures are uncertain): times are rough."
+    return {"name": dev.get("name"), "vendor": dev.get("vendor"), "vram_gb": dev.get("vram_gb"), "computes": how,
+            "speed_vs_reference": dev.get("speed"), "reference": dev.get("reference"),
+            "int8_attention": bool(dev.get("int8_attention")), "time_basis": basis, "time_note": note}
+
+
+async def _with_eta(out: dict[str, Any], job: dict[str, Any]) -> dict[str, Any]:
+    """Zum wartenden oder laufenden Auftrag die geschätzte Rechenzeit (POST /api/estimate mit seinen Angaben):
+    estimate_s, estimate_source und, sobald er rechnet, remaining_s. Ohne Schätzung bleibt die Antwort unverändert."""
+    if job.get("kind") not in _JOB_KIND.values():
+        return out
+    try:
+        async with await _client() as c:
+            r = await c.post("/api/estimate", json={"items": [{"kind": job["kind"], "params": job.get("params") or {}}]})
+        item = (r.json().get("items") or [{}])[0]
+    except (httpx.HTTPError, ValueError, KeyError, IndexError):
+        return out
+    if item.get("seconds") is None:
+        return out
+    out["estimate_s"] = round(item["seconds"])
+    out["estimate_source"] = item.get("source")
+    if job.get("started_at"):
+        out["remaining_s"] = max(0, round(item["seconds"] - (time.time() - job["started_at"])))
+    return out
+
+
 @server.tool()
 async def health() -> dict[str, Any]:
-    """NVAI-open status: is the GPU backend running, which model is active, how full is the queue."""
+    """NVAI-open status: is the GPU backend running, which model is active, how full is the queue. 'hardware' names
+    the card that computes, how it computes (computes), its speed against the reference card the times were measured
+    on (speed_vs_reference; 1 = the same), whether it has INT8 attention, and how reliable time figures are there
+    (time_basis: measured, scaled, rough or none, with time_note). For the time of a planned call use estimate()."""
     async with await _client() as c:
-        return (await c.get("/api/health")).json()
+        out = (await c.get("/api/health")).json()
+        try:
+            out["hardware"] = _hardware_brief(((await c.get("/api/hardware")).json()).get("device") or {})
+        except (httpx.HTTPError, ValueError):
+            pass
+        return out
 
 
 @server.tool()
@@ -489,8 +584,9 @@ async def job_status(job_id: str, wait_s: int = 0, ctx: Context | None = None) -
 
     Done: the same result as the generate_* tool (files, asset_ids, seed, caption, lossless_files). Still queued or
     running: pending=true with status, progress (0-1) and stage, e.g. 'Pass 2/3 · Step 4/8'; the progress counts
-    sampling passes equally, not time, so no ETA is given -- estimate from the measured times instead (5 s LTX-2.5
-    at 1920x1088: ~3 min standard, ~6 min dfr). Error or cancelled: ok=false with the reason.
+    sampling passes equally, not time. For the time there are estimate_s (computing time estimated for this job on
+    this card, with estimate_source as in estimate()) and, once it runs, remaining_s (estimate minus elapsed; 0 means
+    it is overdue, not finished). Error or cancelled: ok=false with the reason.
 
     Args:
         job_id: The job_id from the earlier call.
@@ -550,11 +646,18 @@ async def list_models(kind: str | None = None, detailed: bool = False) -> list[d
         kind: 'image', 'audio', 'video', '3d', 'lora', 'upscale' (SeedVR2 for restore_image) or
             'video_upscale' (RelayVSR for upscale_video);
             None = all. LoRAs carry their family (which models they fit) and 'trigger' words for the prompt;
-            LoRA files added from this computer (add_lora) carry uploaded=true.
+            LoRA files added from this computer (add_lora) carry uploaded=true. Models carry fits_vram and, where
+            a time is known, typical_s with typical_for (what was timed) and typical_basis (measured on this card
+            model, scaled from the reference card, or rough): the time of a typical call with the model's
+            recommended settings on this card. For a specific call use estimate().
         detailed: Also return the description, pros and cons.
     """
     async with await _client() as c:
         models = (await c.get("/api/models", params={"kind": kind} if kind else None)).json()
+        try:
+            typical = ((await c.get("/api/hardware")).json()).get("estimates") or {}
+        except (httpx.HTTPError, ValueError):
+            typical = {}
     out = []
     for m in models:
         row = {
@@ -565,6 +668,17 @@ async def list_models(kind: str | None = None, detailed: bool = False) -> list[d
             "license": m["license"], "commercial_ok": m["commercial_ok"],
             "best_for": m["best_for"],
         }
+        # Passt es in den Grafikspeicher dieser Karte, und wie lange braucht ein typischer Auftrag hier (hardware.py)
+        fits = {"ja": "yes", "knapp": "tight", "nein": "no (larger than the free memory: weights are streamed at every step)"}.get(
+            m.get("fits_vram") or "")
+        if fits:
+            row["fits_vram"] = fits
+        est = typical.get(m["id"])
+        if est and est.get("seconds") is not None:
+            row["typical_s"] = est["seconds"]
+            row["typical_for"] = _TASK_LABEL.get(est.get("task") or "", est.get("task") or "")
+            row["typical_basis"] = ("rough" if est.get("rough") else "measured on this card model"
+                                    if est.get("measured") else "scaled from the reference card")
         if m.get("warning"):
             row["warning"] = m["warning"]
         # Empfehlung fuer die erkannte Grafikkarte (RTX 50: NVFP4, aeltere: INT8) und der
@@ -1335,7 +1449,8 @@ async def generate_video(
     pass, 5 s at 864x480 and 24 fps (frames 49-121 on the 4n+1 grid), from text or a start image, fixed 10 steps
     with CFG 1 (the negative prompt has no effect). The prompt describes the picture; spoken words go into it as
     <S>...<E> at the moment they are said; what can be heard goes into audio_prompt, loud sources named explicitly.
-    Pro took about 17 min for 5 s and kept action and face in the tests, Lite about 5 min with artifacts (the
+    Pro takes about 9 min for 5 s on an RTX 5060 Ti 16 GB with INT8 attention (preselected; about 16 min without
+    it) and kept action and face in the tests, Lite about 5 min with artifacts (the
     blacksmith held the glowing iron with his bare hand). Without a start image Pro put black bars at the top and
     bottom (2 of 2 clips, with and without "cinematic"); with a start image in the video format it did not.
     License: the sound may not be used commercially (audio VAE CC BY-NC), the video VAE (Tencent) is not
@@ -1360,7 +1475,8 @@ async def generate_video(
             MiniMax H3: its first size), otherwise 832x480, the cheapest Wan default. For image-to-video, match
             the start image's aspect ratio where possible. Draft, then final (features.draft_final): check a take
             at the draft size and render the best one again with the same seed at the final size (MiniMax H3
-            1344x768 -> 1920x1088, on 16 GB measured for 73 frames in ~18 min; LTX-2.5 1280x704 standard ->
+            1344x768 -> 1920x1088, on 16 GB measured for 73 frames with 20 steps in ~11 min; LTX-2.5 1280x704
+            standard ->
             1920x1088 dfr). Faces under ~150 px lose their pupils at 768p (32 px per token); the final size keeps them,
             or recompute_face with the original photo (3 s in ~75 s; clips without speech only).
         frames: Number of frames. Empty = the model's preselection (LTX-2.5: 121 = 5 s; MiniMax H3: 124),
@@ -1846,6 +1962,128 @@ async def system_check() -> dict[str, Any]:
             "cpu": a.get("cpu"), "ram_gb": a.get("ram_gb"), "torch": a.get("torch"), "comfyui": a.get("comfyui"),
             "models_drive": a.get("models_drive"), "findings": a.get("findings"),
             "models_per_task": {x["task"]: (x.get("model") or {}).get("id") for x in (data.get("plan") or {}).get("tasks", [])}}
+
+
+@server.tool()
+async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    """How long a planned call will take on this computer and what quality to expect, before you run it. Works on
+    NVIDIA and on AMD Radeon; nothing is computed.
+
+    Returns seconds (computing time once the job runs; null = unknown), cold (seconds that come on top now: 'start'
+    of the GPU backend, 'load' of the model), total_s, source and source_note (how far to trust the figure:
+    'history' = measured on this computer, 'estimate' = reference measurement scaled to this card, 'rough' =
+    extrapolated, as on every Radeon and on the Vulkan engine), runs (own runs behind a 'history' figure), the
+    settings the figure was computed for, hardware (the card, how it computes, time_basis) and quality:
+    recommended (the model's measured best settings on this card), deviations (where this call differs from them and
+    what that costs or saves), upscale_advised (a video below 1080p: run upscale_video afterwards), notes (measured
+    remarks about the model, whether it fits into the card's memory). Tell the user the time before anything longer
+    than a minute, and say so when the figure is rough.
+
+    Args:
+        kind: 'image', 'video', 'audio', 'speech', '3d', 'restore', 'upscale_video' or 'expand_prompt'.
+        params: The arguments you would pass to the matching tool (generate_image, generate_video, generate_audio,
+            generate_speech, image_to_3d, restore_image, upscale_video, expand_prompt); the prompt is not needed.
+            Leave out what you would leave out there: the active model and its recommended settings are filled in
+            the same way. For a video you may give 'seconds' instead of 'frames'.
+    """
+    job_kind = _JOB_KIND.get(kind)
+    if job_kind is None:
+        return {"ok": False, "error": f"unknown kind: {kind}; one of {', '.join(_JOB_KIND)}"}
+    p = {k: v for k, v in (params or {}).items() if v is not None and k != "prompt"}
+    model_kind = kind if kind in ("image", "video", "audio", "speech", "3d") else None
+    model: dict[str, Any] | None = None
+    async with await _client() as c:
+        dev = ((await c.get("/api/hardware")).json()).get("device") or {}
+        if model_kind:
+            model_id = p.get("model_id") or ((await c.get("/api/health")).json().get("active_models") or {}).get(model_kind)
+            models = (await c.get("/api/models", params={"kind": model_kind})).json()
+            model = next((m for m in models if m["id"] == model_id), None)
+            if p.get("model_id") and model is None:
+                return {"ok": False, "error": f"unknown {model_kind} model: {p['model_id']}"}
+            if model is not None:
+                p["model_id"] = model["id"]
+    feats = (model or {}).get("features") or {}
+    if kind == "video":
+        d = await _video_defaults(p.get("model_id"))
+        p.setdefault("fps", d["fps"])
+        if p.get("seconds") and not p.get("frames"):
+            p["frames"] = int(round(float(p["seconds"]) * float(p["fps"]))) + 1
+        p.pop("seconds", None)
+        for key in ("width", "height", "frames"):
+            p.setdefault(key, d[key])
+        if p.get("quality") is None:
+            fixed = p.get("end_image_asset_id") or p.get("loop") or p.get("guide_asset_id")
+            p["quality"] = "standard" if fixed else d["quality"]
+    elif kind == "image":
+        p.setdefault("width", 1024)
+        p.setdefault("height", 1024)
+    async with await _client() as c:
+        r = await c.post("/api/estimate", json={"items": [{"kind": job_kind, "params": p}]})
+        if r.status_code >= 400:
+            return {"ok": False, "error": r.text[:300]}
+        item = (r.json().get("items") or [{}])[0]
+    seconds, cold = item.get("seconds"), item.get("cold") or {}
+    out: dict[str, Any] = {
+        "ok": True, "kind": kind, "model_id": p.get("model_id"),
+        "seconds": round(seconds) if seconds is not None else None, "cold": cold,
+        "total_s": round(seconds + sum(cold.values())) if seconds is not None else None,
+        "source": item.get("source"), "source_note": _SOURCE_NOTE.get(item.get("source") or "unknown", ""),
+        "runs": item.get("runs", 0),
+        "settings": {k: p[k] for k in ("width", "height", "frames", "fps", "quality", "steps", "batch_size",
+                                       "seconds", "int8_attention", "sparse_attention") if p.get(k) is not None},
+        "hardware": _hardware_brief(dev),
+    }
+    if model is not None and not model.get("installed"):
+        out["not_installed"] = True
+    if item.get("unusable"):
+        out["runs_here"] = False  # etwa 3D und Kandinsky 6 auf einer Radeon: der Grund steht in quality.notes
+    quality: dict[str, Any] = {}
+    notes: list[str] = []
+    rec = feats.get("recommended") or {}
+    if rec:
+        quality["recommended"] = rec
+    deviations: list[str] = []
+    if kind == "video":
+        w, h = int(p["width"]), int(p["height"])
+        if rec.get("size") and w * h < rec["size"][0] * rec["size"][1] * 0.95:
+            deviations.append(f"{w}x{h} is smaller than the recommended {rec['size'][0]}x{rec['size'][1]}: faster, "
+                              "less detail (faces and small things suffer first)")
+        fixed = p.get("end_image_asset_id") or p.get("loop") or p.get("guide_asset_id")
+        if rec.get("quality") == "dfr" and feats.get("dfr") and p.get("quality") != "dfr" and not fixed:
+            deviations.append("quality 'standard' instead of the recommended 'dfr': about half the time, less "
+                              "detail held over the length of the clip")
+        if rec.get("int8_attention") and p.get("int8_attention") is False:
+            deviations.append("int8_attention off: slower, measured as an equivalent picture")
+        quality["upscale_advised"] = min(w, h) < 1000
+        if quality["upscale_advised"]:
+            notes.append("Below 1080p: upscale_video (x2) afterwards is the recommended next step.")
+    default_steps = feats.get("steps")
+    if p.get("steps") and default_steps and int(p["steps"]) < int(default_steps) and not p.get("loras"):
+        deviations.append(f"{p['steps']} steps instead of the model's {default_steps}: faster, softer (a draft)")
+    if deviations:
+        quality["deviations"] = deviations
+    if feats.get("tested"):
+        notes.append(str(feats["tested"]))
+    if model is not None:
+        if model.get("gpu_note"):
+            notes.append(str(model["gpu_note"]))
+        if model.get("fits_vram") == "nein":
+            notes.append("Larger than this card's free memory: the weights are streamed in at every step. That "
+                         "works, the result is the same, it only takes longer.")
+        if model.get("warning"):
+            quality["license_warning"] = model["warning"]
+    if dev.get("vendor") == "amd" and not dev.get("cpu_mode"):
+        notes.append("AMD Radeon through ROCm is experimental: the recommended settings above are already the ones "
+                     "for this card (LTX-2.5 at 1280x704 in standard quality instead of 1080p with DFR); 3D needs "
+                     "NVIDIA.")
+    if dev.get("path") == "vulkan":
+        notes.append("This card computes through the Vulkan engine: only the models marked as recommended run on "
+                     "it, without the extras of the larger models (DFR, end image, video LoRAs).")
+    if notes:
+        quality["notes"] = notes
+    if quality:
+        out["quality"] = quality
+    return out
 
 
 @server.tool()

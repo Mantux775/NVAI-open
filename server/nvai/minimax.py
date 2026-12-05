@@ -46,18 +46,19 @@ MIN_COMPUTE = {"sol-attn": 8.0, "veda": 8.0, "int8_attention": 7.5}
 SIZES = [
     {"label": "864 × 480 — 16:9, am schnellsten (fremd gemessen: 5 s in rund 10,5 min)", "w": 864, "h": 480},
     {"label": "960 × 544 — 16:9 (fremd gemessen: 5 s in rund 13,5 min)", "w": 960, "h": 544},
-    {"label": "1344 × 768 — 16:9, natives 768p, Entwurf (gemessen: 5,2 s in rund 11 min)", "w": 1344, "h": 768},
+    {"label": "1344 × 768 — 16:9, natives 768p, Entwurf (gemessen, 20 Schritte: 5,2 s in rund 8 min)", "w": 1344, "h": 768},
     # Final: je 32 x 32 Pixel ein Token; ein Gesicht ab den Knien (~105 px in 768p) verlor die Pupillen
-    # schon in Bild 0, in 1080p blieben sie (RTX 5060 Ti: 73 Bilder in 1090 s, 15,3 GB von 16 GB)
-    {"label": "1920 × 1088 — 16:9, final 1080p (gemessen: 3 s in rund 18 min, 15,3 GB)", "w": 1920, "h": 1088},
+    # schon in Bild 0, in 1080p blieben sie (RTX 5060 Ti, 73 Bilder, 20 Schritte: 1090 s mit sol-attn allein,
+    # 672 s mit der Vorwahl sol-attn + INT8-Attention, 15,1 GB von 16 GB; 768p entsprechend 653 und 483 s)
+    {"label": "1920 × 1088 — 16:9, final 1080p (gemessen, 20 Schritte: 3 s in rund 11 min, 15,1 GB)", "w": 1920, "h": 1088},
     {"label": "480 × 864 — 9:16, hochkant, am schnellsten", "w": 480, "h": 864},
     {"label": "768 × 1344 — 9:16, hochkant, natives 768p (nicht gemessen)", "w": 768, "h": 1344},
 ]
 SIZE_LABELS = {
     SIZES[0]["label"]: "864 × 480 — 16:9, fastest (measured by others: 5 s in about 10.5 min)",
     SIZES[1]["label"]: "960 × 544 — 16:9 (measured by others: 5 s in about 13.5 min)",
-    SIZES[2]["label"]: "1344 × 768 — 16:9, native 768p, draft (measured: 5.2 s in about 11 min)",
-    SIZES[3]["label"]: "1920 × 1088 — 16:9, final 1080p (measured: 3 s in about 18 min, 15.3 GB)",
+    SIZES[2]["label"]: "1344 × 768 — 16:9, native 768p, draft (measured, 20 steps: 5.2 s in about 8 min)",
+    SIZES[3]["label"]: "1920 × 1088 — 16:9, final 1080p (measured, 20 steps: 3 s in about 11 min, 15.1 GB)",
     SIZES[4]["label"]: "480 × 864 — 9:16, portrait, fastest",
     SIZES[5]["label"]: "768 × 1344 — 9:16, portrait, native 768p (not measured)",
 }

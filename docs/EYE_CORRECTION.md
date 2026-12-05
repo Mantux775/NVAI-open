@@ -28,8 +28,8 @@ Measured with a man walking toward the camera, face about 105 px at 1344 × 768:
    for the eyes. This is the most reliable fix when the shot allows it.
 2. **Draft, then final.** Check a take quickly as a draft and render the best one again at the final size with the
    same seed. In NVAI-open: under a finished video "⇧ Render final" (Generate), or "⇧ Final" at the scene (Studio).
-   MiniMax H3: draft 1344 × 768, final 1920 × 1088 (on a 16 GB card measured for 3 s in about 18 minutes, 15.3 GB of
-   video memory; cards with more memory carry longer clips, not measured). LTX-2.5: draft 1280 × 704 in the standard
+   MiniMax H3: draft 1344 × 768, final 1920 × 1088 (on a 16 GB card measured for 3 s in about 6 minutes with the preselected
+   turbo LoRA, 11 with 20 steps, 15.1 GB of video memory; cards with more memory carry longer clips, not measured). LTX-2.5: draft 1280 × 704 in the standard
    way (5 s in about 75 s), final 1920 × 1088 with best quality (DFR, 5 s in about 5½ minutes). The final take is
    similar to the draft, not identical: the noise changes with the size.
 3. **Recompute the face.** Under a finished image or video "☺ Recompute face" (Generate), or under the takes of a
@@ -117,7 +117,7 @@ only the clothes and the tool change. Everything works in the NVAI-open interfac
 12. **Export**, for example YouTube 1080p.
 
 Times on a 16 GB card: start images with FLUX 3 about 45 s each, a MiniMax draft of 3 s about 7 minutes, recomputing
-the face about 75 s (a final at 1080p would take about 18 minutes).
+the face about 75 s (a final of 3 s at 1080p takes about 6 minutes).
 
 ## Notes
 

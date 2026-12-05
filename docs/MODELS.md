@@ -341,6 +341,9 @@ made of several clips.
 | Automatic length | `auto_duration=True` | a door that opens slowly: 3 s |
 | Layout to render (since 0.5.36) | `guide_asset_id` | a grey blocking animation, 57 frames at 1280 × 704, in 101 s |
 | Faster attention (preselected) | `int8_attention` | NVIDIA from the RTX 20 series: 1080p 5 s in 168 instead of 209 s, DFR from a start image 300 instead of 404 s, 720p 5 s in 76 instead of 93 s, a loop 78 instead of 94 s; the same faces and sharpness |
+| Seamless decoding (since 1.6.1) | automatic | ComfyUI's tiled decoding gave the LTX-2.5 decoder fresh noise for every block of 64 frames: in a 5 s clip the frames at 2.3 and 4.7 s were a blend of two versions, a quarter less sharp, and the face changed after them. NVAI-open's own node decodes the clip in one piece over time, in the same time (5 s at 1080p in about 78 s) |
+
+![The face at 2.25 to 2.42 s of a 5 s clip, decoded from the same latent: up to 1.6.0 frame 56 is a blend and the face changes after it, in 1.6.1 it stays the same](images/ltx-decode-161.jpg)
 
 - **Best quality (DFR)** (`quality="dfr"`): the default once Lightricks' detail LoRA is installed. Faces and fabric
   stay sharp over the whole clip (edge sharpness after 2 s 625 instead of 211), at about twice the time (5 s at
@@ -406,6 +409,8 @@ as LTX-2.5, so describe the pace of every movement (that made the explosion 30�
 | Fastest: turbo 4 + sol-attn | 4.5 min | 4.8 min |
 | Little slow motion: FastH3 | 7.9 min | – |
 | Not recommended: Veda at this size | image jump near the end | image jump near the end |
+
+With the preselection on an RTX 5060 Ti 16 GB: 5.2 s at the native 1344 × 768 in 269 s, 3 s at 1920 × 1088 in 356 s (with 20 steps 483 and 672 s). The turbo LoRA kept the camera and the room like 20 steps; at 1080p the clip had fewer side actions and much quieter sound.
 
 Attention is the bottleneck, not memory: sol-attn and INT8 attention each halve the time. The download is about 39 GB
 for the start image version and another 19.5 GB for the reference version; while rendering 14.9 GB of graphics memory
@@ -476,7 +481,7 @@ curl -X POST http://127.0.0.1:8100/api/generate/video -H "Content-Type: applicat
 | Kandinsky 5.0 Video Lite | small video model, 5 s | 768 × 512 in about 300 s (distilled) | MIT, VAE under Tencent's license |
 | Wan 2.1 VACE 1.3B (`wan21-vace-1.3b`, since 0.5.36) | a character from one reference image in the scene of the prompt, 832 × 480, 16 fps; runs on 8 GB cards and through Vulkan | 2 s in 207 s with ComfyUI, in 276 s through Vulkan | Apache-2.0 |
 | PAN 2 (`pan2-int8`, since 0.5.35) | world model: what happens after an action, from text or a start image, 1248 × 704, 24 fps, up to 20 s, no sound | 1 s in 280 s (50 steps) | Apache-2.0 |
-| Kandinsky 6 Pro / Lite, distilled (since 0.5.25) | picture and sound in one pass, 5 s at 864 × 480, from text or a start image; Pro when LTX-2.5 misses the action | Pro about 17 min, Lite about 5 min for 5 s | MIT; sound non-commercial, video VAE not licensed in the EU |
+| Kandinsky 6 Pro / Lite, distilled (since 0.5.25) | picture and sound in one pass, 5 s at 864 × 480, from text or a start image; Pro when LTX-2.5 misses the action | Pro about 9 min, Lite about 5 min for 5 s | MIT; sound non-commercial, video VAE not licensed in the EU |
 
 ![The same prompt (a gymnast doing a cartwheel) and seed: top LTX-2.5 at 1080p, the body smears and bends; bottom Wan 2.2 A14B at 720p with Lightning and INT8 attention, sharp and anatomically right in every frame](images/wan-body-motion.jpg)
 

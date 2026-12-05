@@ -68,12 +68,13 @@ SIZE_LABELS = {
 
 # <messreihe> RTX 5060 Ti 16 GB, 864 x 480, 5 s mit Ton; die Zeilen schreibt die Messung in notizen/video.md fort
 TESTED: dict[str, str] = {
-    MODEL_PRO: "Gemessen (5 s in 864 × 480 mit Ton): mit Startbild 996 s, aus Text 1106 s samt erstem Laden",
+    MODEL_PRO: "Gemessen (5 s in 864 × 480 mit Ton, mit Startbild): 550 s mit INT8-Attention (vorgewählt), ohne sie "
+               "rund 930 s",
     MODEL_LITE: "Gemessen (5 s in 864 × 480 mit Ton): aus Text 294 s samt erstem Laden, mit Startbild 365 s",
 }
 TESTED_EN: dict[str, str] = {
-    MODEL_PRO: "Measured (5 s at 864 × 480 with sound): from a start image 996 s, from text 1106 s including the "
-               "first load",
+    MODEL_PRO: "Measured (5 s at 864 × 480 with sound, from a start image): 550 s with INT8 attention "
+               "(preselected), about 930 s without it",
     MODEL_LITE: "Measured (5 s at 864 × 480 with sound): from text 294 s including the first load, from a start "
                 "image 365 s",
 }
@@ -113,6 +114,20 @@ FEATURES: dict[str, Any] = {
 }
 
 
+# INT8-Attention (comfy-kitchen, ComfyUIs "Model Attention Backend"): Der Knoten rechnet jede Attention ueber ComfyUIs
+# optimized_attention, bei Pro 60 Bloecke mit 50 220 Token (864 x 480, 121 Bilder). Gemessen auf einer RTX 5060 Ti nur
+# mit Pro (Abtasten 496 statt 874 s, gleicher Seed: praktisch dasselbe Video, PSNR 36 dB, SSIM 0,98, Ton gleich laut),
+# deshalb Faehigkeit und Vorwahl nur dort; Lite bleibt wie bisher. Sparse Attention (sol-attn) nicht: Der
+# PiFlow-Sampler liefert keine Sigmas fuer ihr Fenster, sie liefe ab dem ersten Schritt und machte das Bild weicher.
+INT8_FEATURES: dict[str, Any] = {"int8_attention": True, "min_compute": {"int8_attention": 7.5},
+                                 "recommended": {"int8_attention": True}}
+# Dekodieren in Kacheln (VAEDecodeTiled: Kachel, Ueberlappung, Bilder je Block, Ueberlappung der Bloecke). Ungekachelt
+# lief das HunyuanVideo-VAE bei 121 Bildern in 864 x 480 auf 16 GB in den geteilten Speicher: 241 bis 296 s. Mit
+# 384er-Kacheln 42 s bei 10 GB Spitze, zum ungekachelten Bild 42 dB (SSIM 0,997), keine Spruenge an den Blockgrenzen;
+# 512er-Kacheln 36 s, aber 14,8 GB (zu knapp neben anderen Programmen), 256er 54 s und im Gesicht etwas weicher.
+DECODE_TILE = {"tile_size": 384, "overlap": 64, "temporal_size": 64, "temporal_overlap": 8}
+
+
 def _entry(model_id: str, name: str, dit: str, dit_gb: float, best_for: str, description: str,
            pros: list[str], cons: list[str]) -> dict[str, Any]:
     return {
@@ -132,7 +147,8 @@ def _entry(model_id: str, name: str, dit: str, dit_gb: float, best_for: str, des
         "description": description,
         "pros": pros,
         "cons": cons,
-        "features": {**FEATURES, "tested": TESTED.get(model_id, "")},
+        "features": {**FEATURES, **(INT8_FEATURES if model_id == MODEL_PRO else {}),
+                     "tested": TESTED.get(model_id, "")},
     }
 
 
@@ -145,11 +161,11 @@ MODELS: list[dict[str, Any]] = [
         "10 Schritte, CFG 1) als INT8 von t8star, gerechnet mit dessen ComfyUI-Knoten.\n\n"
         "Getestet am 27.10.2026 (RTX 5060 Ti 16 GB): Ein Schmied mit Zange, Funkenregen beim ersten Schlag und Sprache "
         "in die Kamera; beim Angeln mit Startbild holte er die Schnur ein und legte den Fang in den Eimer, das Gesicht "
-        "blieb durchgehend derselbe Mann. Am 12.11. gemessen 17 bis 18 min für 5 s; ohne Startbild setzte Pro schwarze Balken oben und unten, mit Startbild nicht. Braucht 64 GB Arbeitsspeicher (das Modell allein hat "
+        "blieb durchgehend derselbe Mann. Gemessen rund 9 min für 5 s mit INT8-Attention (vorgewählt), ohne sie rund 16 min; ohne Startbild setzte Pro schwarze Balken oben und unten, mit Startbild nicht. Braucht 64 GB Arbeitsspeicher (das Modell allein hat "
         "35 GB).",
         ["Handlung und Gesicht im Test treu, auch mit Startbild", "Ton und Sprache in einem Durchgang",
          "Modell unter MIT", "Text-Encoder mit Qwen-Image geteilt"],
-        ["Langsam: rund 17 min für 5 s", "Höchstens 5 s in 864 × 480", "35 GB Download, braucht 64 GB RAM",
+        ["Langsam: rund 9 min für 5 s", "Höchstens 5 s in 864 × 480", "35 GB Download, braucht 64 GB RAM",
          "Ton nicht kommerziell (Ton-VAE CC BY-NC), Video-VAE nicht in der EU lizenziert", "Ton eher leise"],
     ),
     _entry(
@@ -177,12 +193,12 @@ EN: dict[str, dict[str, Any]] = {
             "CFG 1) as INT8 by t8star, run with t8star's ComfyUI nodes.\n\n"
             "Tested on 27 October 2026 (RTX 5060 Ti 16 GB): a blacksmith with tongs, a shower of sparks at the first "
             "blow and speech into the camera; fishing from a start image, he reeled in the line and put the catch in "
-            "the bucket, the face stayed the same man throughout. Measured on 12 November: 17 to 18 min for 5 s; without a "
+            "the bucket, the face stayed the same man throughout. Measured: about 9 min for 5 s with INT8 attention (preselected), about 16 min without it; without a "
             "start image Pro put black bars at the top and bottom, with one it did not. Needs 64 GB of RAM (the model "
             "alone is 35 GB)."),
         "pros": ["Action and face true in the test, also with a start image", "Sound and speech in one pass",
                  "Model under MIT", "Text encoder shared with Qwen-Image"],
-        "cons": ["Slow: about 17 min for 5 s", "At most 5 s at 864 × 480", "35 GB download, needs 64 GB of RAM",
+        "cons": ["Slow: about 9 min for 5 s", "At most 5 s at 864 × 480", "35 GB download, needs 64 GB of RAM",
                  "Sound not for commercial use (audio VAE CC BY-NC), video VAE not licensed in the EU",
                  "Sound rather quiet"],
         "license": LICENSE_EN,
@@ -246,14 +262,20 @@ def build(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int
         g["11"] = {"class_type": "Kandinsky6ImageToVideoAudio", "inputs": {
             "positive": pos, "negative": neg, "empty_latent": latent, "reference_latent": ["10", 0]}}
         pos, neg, latent = ["11", 0], ["11", 1], ["11", 2]
+    model: list[Any] = ["1", 0]
+    if p.get("int8_attention"):
+        # Dichte Attention in INT8 (wie bei LTX-2.5 und Wan 2.2 A14B); der PiFlow-Sampler reicht die Modelloptionen durch
+        g["1b"] = {"class_type": "ModelAttentionBackend", "inputs": {
+            "model": model, "attention": "comfy kitchen attention"}}
+        model = ["1b", 0]
     g["12"] = {"class_type": "Kandinsky6Sampler", "inputs": {
-        "model": ["1", 0], "seed": seed, "steps": STEPS, "cfg": CFG, "sampler_name": "euler", "scheduler": "simple",
+        "model": model, "seed": seed, "steps": STEPS, "cfg": CFG, "sampler_name": "euler", "scheduler": "simple",
         "positive": pos, "negative": neg, "latent_image": latent, "denoise": 1.0}}
     joint: list[Any] = ["12", 0]
     if start:
         g["13"] = {"class_type": "Kandinsky6RemoveReferenceLatent", "inputs": {"joint_latent": joint}}
         joint = ["13", 0]
-    g["14"] = {"class_type": "VAEDecode", "inputs": {"samples": joint, "vae": ["3", 0]}}
+    g["14"] = {"class_type": "VAEDecodeTiled", "inputs": {"samples": joint, "vae": ["3", 0], **DECODE_TILE}}
     g["15"] = {"class_type": "Kandinsky6AudioVAEDecode", "inputs": {"audio_vae": ["4", 0], "joint_latent": joint}}
     g["16"] = {"class_type": "NVAIAudioLimiter", "inputs": {
         "audio": ["15", 0], "ceiling_db": wfm.VIDEO_AUDIO_CEILING_DB, "lookahead_ms": 5.0, "release_ms": 80.0}}

@@ -348,6 +348,9 @@ machen; längere Szenen entstehen aus mehreren Clips.
 | Länge automatisch | `auto_duration=True` | eine Tür, die langsam aufgeht: 3 s |
 | Layout to Render (seit 0.5.36) | `guide_asset_id` | eine graue Blocking-Animation, 57 Bilder in 1280 × 704, in 101 s |
 | Schnellere Attention (vorgewählt) | `int8_attention` | NVIDIA ab RTX 20: 1080p 5 s in 168 statt 209 s, DFR mit Startbild 300 statt 404 s, 720p 5 s in 76 statt 93 s, Schleife 78 statt 94 s; dieselben Gesichter, gleich scharf |
+| Nahtloses Dekodieren (seit 1.6.1) | automatisch | ComfyUIs gekacheltes Dekodieren gab dem Decoder von LTX-2.5 je Block von 64 Bildern neues Rauschen: In einem 5-s-Clip waren die Bilder bei 2,3 und 4,7 s eine Überlagerung zweier Fassungen, ein Viertel weniger scharf, und danach änderte sich das Gesicht. NVAI-opens eigener Knoten dekodiert den Clip zeitlich in einem Stück, in derselben Zeit (5 s in 1080p in rund 78 s) |
+
+![Das Gesicht bei 2,25 bis 2,42 s eines 5-s-Clips, aus demselben Latent dekodiert: bis 1.6.0 ist Bild 56 eine Überlagerung und danach ändert sich das Gesicht, in 1.6.1 bleibt es gleich](../images/ltx-decode-161-de.jpg)
 
 - **Höchste Qualität (DFR)** (`quality="dfr"`): Vorgabe, sobald das Detail-LoRA von Lightricks installiert ist.
   Gesichter und Stoffe bleiben über den ganzen Clip scharf (Kantenschärfe nach 2 s 625 statt 211), dafür rund doppelt so
@@ -414,6 +417,8 @@ also jede Bewegung mit Tempo beschreiben (das machte die Explosion um 30–55 % 
 | Am schnellsten: Turbo 4 + sol-attn | 4,5 min | 4,8 min |
 | Wenig Zeitlupe: FastH3 | 7,9 min | – |
 | Nicht empfohlen: Veda bei diesem Format | Bildsprung gegen Ende | Bildsprung gegen Ende |
+
+Mit der Vorwahl auf einer RTX 5060 Ti 16 GB: 5,2 s im nativen 1344 × 768 in 269 s, 3 s in 1920 × 1088 in 356 s (mit 20 Schritten 483 und 672 s). Die Turbo-LoRA hielt Kamera und Raum wie 20 Schritte; in 1080p hatte der Clip weniger Nebenhandlung und viel leiseren Ton.
 
 Die Attention bremst, nicht der Speicher: sol-attn und INT8-Attention halbieren jeweils die Zeit. Der Download hat rund
 39 GB für die Startbild-Fassung und weitere 19,5 GB für die Referenz-Fassung; beim Rechnen waren 14,9 GB Grafikspeicher
@@ -484,7 +489,7 @@ curl -X POST http://127.0.0.1:8100/api/generate/video -H "Content-Type: applicat
 | Kandinsky 5.0 Video Lite | kleines Videomodell, 5 s | 768 × 512 in rund 300 s (destilliert) | MIT, VAE unter Tencents Lizenz |
 | Wan 2.1 VACE 1.3B (`wan21-vace-1.3b`, seit 0.5.36) | eine Figur aus einem Referenzbild in der Szene des Prompts, 832 × 480, 16 fps; läuft auf 8-GB-Karten und über Vulkan | 2 s in 207 s mit ComfyUI, in 276 s über Vulkan | Apache-2.0 |
 | PAN 2 (`pan2-int8`, seit 0.5.35) | Weltmodell: was nach einer Handlung passiert, aus Text oder Startbild, 1248 × 704, 24 fps, bis 20 s, ohne Ton | 1 s in 280 s (50 Schritte) | Apache-2.0 |
-| Kandinsky 6 Pro / Lite, destilliert (seit 0.5.25) | Bild und Ton in einem Durchgang, 5 s in 864 × 480, aus Text oder Startbild; Pro, wenn LTX-2.5 die Handlung nicht trifft | Pro rund 17 min, Lite rund 5 min für 5 s | MIT; Ton nicht kommerziell, Video-VAE in der EU nicht lizenziert |
+| Kandinsky 6 Pro / Lite, destilliert (seit 0.5.25) | Bild und Ton in einem Durchgang, 5 s in 864 × 480, aus Text oder Startbild; Pro, wenn LTX-2.5 die Handlung nicht trifft | Pro rund 9 min, Lite rund 5 min für 5 s | MIT; Ton nicht kommerziell, Video-VAE in der EU nicht lizenziert |
 
 ![Derselbe Prompt (eine Turnerin schlägt ein Rad) und Seed: oben LTX-2.5 in 1080p, der Körper verschmiert und verbiegt sich; unten Wan 2.2 A14B in 720p mit Lightning und INT8-Attention, in jedem Bild scharf und anatomisch richtig](../images/wan-body-motion.jpg)
 
