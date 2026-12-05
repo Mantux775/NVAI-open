@@ -105,8 +105,8 @@ FEATURES: dict[str, Any] = {
     "prompt_hint": (
         "Ein Block in ganzen englischen Sätzen: zuerst Stil und Look, dann die Szene; mehrere Einstellungen als "
         "Zeitleiste („[0s-2s] Shot 1: …“) mit der Kamera; zuletzt der Ton: Dialog in Anführungszeichen mit "
-        "Sprecher, Geräusche, Musik. Mit Startbild beschreiben, was ab dem Bild geschieht. 8 Schritte nehmen die "
-        "Turbo-LoRA (schneller), sonst 20." + TEMPO_HINT),
+        "Sprecher, Geräusche, Musik. Mit Startbild beschreiben, was ab dem Bild geschieht. Vorgewählt sind 20 "
+        "Schritte (16 sparen ein Fünftel); von den Turbo-LoRAs wird abgeraten." + TEMPO_HINT),
     "placeholder": (
         "Cinematic live-action look, overcast morning light. A fisherman in a yellow raincoat hauls a wet net into "
         "a small wooden boat while gulls circle above. [0s-3s] Medium shot from the side, the camera slowly pushes "
@@ -131,7 +131,7 @@ FASTH3_REPO = "FastVideo/FastVideo-FastH3-Comfy"
 # Namen (features.tested). Erzeugt aus der Messreihe, deren Tabelle in docs/de/MODELLE.md steht; nicht von Hand aendern.
 # <messreihe>
 TESTED: dict[str, str] = {
-    MODEL_ID: "Gemessen (9,4 s in 1344 × 576): 20 Schritte 37,3 · Turbo 8 15,8 · + INT8 8,0 · + sol-attn 8,2 · + sol-attn + INT8 6,9 · + Veda 6,1 · Turbo 4 + sol-attn 4,5 min",
+    MODEL_ID: "Gemessen: Vorwahl (20 Schritte, sol-attn, INT8) 5,2 s in 1344 × 768 in 8,1 min, 3 s in 1920 × 1088 in 11,2 min · 9,4 s in 1344 × 576: ohne Beschleuniger 37,3 · Turbo 8 + sol-attn + INT8 6,9 · Turbo 4 + sol-attn 4,5 min (Turbo nicht empfohlen)",
     MODEL_ID_REF: "Gemessen (9,4 s in 1344 × 576): 20 Schritte 37,1 · Turbo 8 16,8 · + INT8 8,3 · + sol-attn 8,3 · + sol-attn + INT8 6,6 · + Veda 6,7 · Turbo 4 + sol-attn 4,8 min",
     MODEL_ID_FAST: "Gemessen (9,4 s in 1344 × 576): 8 Schritte fest 7,9 min",
     "minimax-h3-turbo-fl2v-8step-v1.0": "Gemessen (9,4 s in 1344 × 576): 15,8 min statt 37,3 ohne LoRA",
@@ -145,7 +145,7 @@ TESTED: dict[str, str] = {
     "minimax-h3-tiny-17b-fewstep-ref2va": "Gemessen (5,2 s in 864 × 480, eine Referenz, mit sol-attn + INT8): 140 s",
 }
 TESTED_EN: dict[str, str] = {
-    MODEL_ID: "Measured (9.4 s at 1344 × 576): 20 steps 37.3 · turbo 8 15.8 · + INT8 8.0 · + sol-attn 8.2 · + sol-attn + INT8 6.9 · + Veda 6.1 · turbo 4 + sol-attn 4.5 min",
+    MODEL_ID: "Measured: preselection (20 steps, sol-attn, INT8) 5.2 s at 1344 × 768 in 8.1 min, 3 s at 1920 × 1088 in 11.2 min · 9.4 s at 1344 × 576: without speed-ups 37.3 · turbo 8 + sol-attn + INT8 6.9 · turbo 4 + sol-attn 4.5 min (turbo not recommended)",
     MODEL_ID_REF: "Measured (9.4 s at 1344 × 576): 20 steps 37.1 · turbo 8 16.8 · + INT8 8.3 · + sol-attn 8.3 · + sol-attn + INT8 6.6 · + Veda 6.7 · turbo 4 + sol-attn 4.8 min",
     MODEL_ID_FAST: "Measured (9.4 s at 1344 × 576): 8 fixed steps 7.9 min",
     "minimax-h3-turbo-fl2v-8step-v1.0": "Measured (9.4 s at 1344 × 576): 15.8 min instead of 37.3 without a LoRA",
@@ -159,19 +159,18 @@ TESTED_EN: dict[str, str] = {
 }
 # </messreihe>
 FEATURES["tested"] = TESTED.get(MODEL_ID, "")
-# Vorgewaehlt (features.recommended): der schnellste gemessene Weg ohne Bildsprung, Turbo 8 v1.1 + sol-attn +
-# INT8-Attention (Startbild 6,9, Referenz 6,6 statt 37 min; Veda sprang in 1344 × 576 gegen Ende). Die Generieren-Seite
-# setzt es beim Wechsel aufs Modell, Studio und MCP bekommen es vom Server (GenerateVideoRequest.recommended), solange
-# der Auftrag nichts anderes sagt. Fehlt die LoRA, gelten nur die beiden Attention-Schalter.
+# Vorgewaehlt (features.recommended, seit 1.7.1): 20 Schritte mit sol-attn + INT8-Attention, keine Turbo-LoRA. Gemessen
+# auf einer RTX 5060 Ti: 5,2 s in 1344 × 768 in 483 s, 3 s in 1920 × 1088 in 672 s. Bis 1.7.0 war Turbo 8 v1.1
+# vorgewaehlt (269 s): in 1080p fehlten damit Nebenhandlung (kein Dampf) und viel vom Ton, mit einem NVFP4-Transformer
+# von Dritten blieb die Figur stehen. Die Generieren-Seite setzt die Vorwahl beim Wechsel aufs Modell,
+# Studio und MCP bekommen sie vom Server (GenerateVideoRequest.recommended), solange der Auftrag nichts anderes sagt.
 TURBO_FL2V = "minimax-h3-turbo-fl2v-8step-v1.1-768p"
 TURBO_REF2V = "minimax-h3-turbo-ref2v-8step-v1.1-768p"
-FEATURES["recommended"] = {"loras": [{"model_id": TURBO_FL2V, "strength": 1.0}],
-                           "sparse_attention": "sol-attn", "int8_attention": True}
+FEATURES["recommended"] = {"sparse_attention": "sol-attn", "int8_attention": True}
 
 FEATURES_REF: dict[str, Any] = {
     "tested": TESTED.get(MODEL_ID_REF, ""),
-    "recommended": {"loras": [{"model_id": TURBO_REF2V, "strength": 1.0}],
-                    "sparse_attention": "sol-attn", "int8_attention": True},
+    "recommended": {"sparse_attention": "sol-attn", "int8_attention": True},
     "references": REF_LIMIT,
     "fps": FPS, "max_seconds": 15,
     "default_frames": DEFAULT_FRAMES, "min_frames": FRAME_REST, "max_frames": MAX_FRAMES,
@@ -252,9 +251,10 @@ def _turbo_lora(lid: str, repo: str, file: str, family: str, turbo: dict[str, An
         "warning": WARNING, "license_badge": LICENSE_BADGE,
         "best_for": best_for, "description": description,
         "pros": [f"{turbo['steps']} statt {STEPS} Schritte"],
-        "cons": ["Laut ComfyUI etwas weichere Bewegung und schwächerer Ton als mit 20 Schritten"],
-        "features": {"strength": 1.0, "recommended_for": ["minimax_h3" if family == LORA_FL2VA else FAMILY_REF],
-                     "turbo": turbo, "tested": TESTED.get(lid, "")},
+        "cons": ["Nicht empfohlen: Mit der Turbo-LoRA v1.1 (8 Schritte) fehlten in 1080p Nebenhandlung (kein Dampf) "
+                 "und viel vom Ton; vorgewählt sind 20 Schritte"],
+        # seit 1.7.1 nicht mehr unter den empfohlenen LoRAs (recommended_for leer)
+        "features": {"strength": 1.0, "recommended_for": [], "turbo": turbo, "tested": TESTED.get(lid, "")},
     }
 
 
@@ -334,6 +334,7 @@ _pika = _turbo_lora(
 _pika.update({"size_gb": 1.96, "source_url": "https://huggingface.co/Pika-Labs/Pika-H3-Flex",
               "pros": ["6 statt 20 Schritte", "Laut Pika Labs Bewegung in Echtzeit statt Zeitlupe"],
               "cons": ["Neu in NVAI-open, erst einmal gemessen"]})
+_pika["features"]["recommended_for"] = ["minimax_h3"]  # abgeraten wird nur von den lightx2v-Turbo-LoRAs (seit 1.7.1)
 TURBO_LORAS.append(_pika)
 
 MODELS: list[dict[str, Any]] = [
@@ -350,11 +351,10 @@ MODELS: list[dict[str, Any]] = [
              "target": "text_encoders"},
             {"repo": REPO, "file": "vae/minimax_h3_video_vae_int8_convrot.safetensors", "target": "vae"},
             {"repo": REPO, "file": "vae/minimax_h3_audio_vae_fp32.safetensors", "target": "vae"},
-            # 8 statt 20 Schritte (lightx2v, in Comfy-Orgs Paket); fehlt sie, rechnet das Modell mit 20.
-            {"repo": REPO, "file": "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
-             "target": "loras", "optional": TURBO},
+            # Die Turbo-LoRA v1.0 aus Comfy-Orgs Paket lädt das Modell seit 1.7.1 nicht mehr mit (nicht empfohlen: in
+            # 1080p fehlten Nebenhandlung und Ton); wer sie will, lädt sie als eigene LoRA.
         ],
-        "size_gb": 39.14,
+        "size_gb": 37.32,
         "model_gb": 19.53,
         "vram_gb": 14,
         "license": "MiniMax H3 Community License",
@@ -369,8 +369,9 @@ MODELS: list[dict[str, Any]] = [
             "(pruned, laut Dateigröße rund 20 Mrd.) in INT8. Text-Encoder ist Qwen3-VL-32B (NVFP4). Die offenen "
             "Gewichte rechnen bis 768p (kurze Seite), 5 bis 15 s, 24 fps; 2K gibt es nur über MiniMax' API. Diese "
             "Fassung (FL2VA) nimmt Text und auf Wunsch ein Startbild.\n\n"
-            "Graph nach ComfyUIs Vorlage video_minimax_h3_t2v: 20 Schritte res_multistep ohne CFG, mit der "
-            "Turbo-LoRA 8 Schritte (steps=8). Länge auf dem Raster 17k+5 Bilder (124 = 5,2 s).\n\n"
+            "Graph nach ComfyUIs Vorlage video_minimax_h3_t2v: 20 Schritte res_multistep ohne CFG. Die Turbo-LoRAs "
+            "(8 Schritte) rechnen doppelt so schnell, werden aber nicht empfohlen: In 1080p fehlten damit "
+            "Nebenhandlung und viel vom Ton. Länge auf dem Raster 17k+5 Bilder (124 = 5,2 s).\n\n"
             "Gemessen auf einer RTX 5060 Ti 16 GB: 9,4 s in 1344 × 576 mit 20 Schritten in 37 min, rund 107 s "
             "je Schritt, Grafikspeicher 14,9 GB, freier Arbeitsspeicher nie unter 31,8 GB (von 64). LTX-2.5 brauchte "
             "für dieselbe Szene in 1920 × 832 rund 7 min. Im Test folgte MiniMax der Beschreibung genauer als "
@@ -380,10 +381,10 @@ MODELS: list[dict[str, Any]] = [
         "pros": ["Video mit Stereoton (Stimmen, Geräusche, Musik) in einem Durchgang",
                  "5 bis 15 s am Stück, 24 fps", "Startbild als erstes Bild",
                  "Folgte im Test der Beschreibung genauer als LTX-2.5",
-                 "Turbo-LoRA: 8 statt 20 Schritte"],
+                 "16 statt 20 Schritte sparen ein Fünftel (in 1080p praktisch dasselbe Video)"],
         "cons": ["Lizenz: ohne eigene Lizenz von MiniMax in der EU, Großbritannien, Südkorea und den USA verboten, "
                  "auch privat; Ergebnisse nicht veröffentlichen",
-                 "Rund 39 GB Download",
+                 "Rund 37 GB Download",
                  "Langsam: 37 min für 9,4 s in 1344 × 576 (LTX-2.5: rund 7 min in 1920 × 832)",
                  "Höchstens 768p",
                  "Gesichter zerfallen in weiten Einstellungen (Bericht)"],
@@ -527,8 +528,9 @@ EN: dict[str, dict[str, Any]] = {
             "by the file size) in INT8. The text encoder is Qwen3-VL-32B (NVFP4). The open weights go up to 768p "
             "(short side), 5 to 15 s, 24 fps; 2K only through MiniMax' API. This version (FL2VA) takes text and "
             "optionally a start image.\n\n"
-            "Graph after ComfyUI's template video_minimax_h3_t2v: 20 steps of res_multistep without CFG, with the "
-            "turbo LoRA 8 steps (steps=8). Length on the 17k+5 frame grid (124 = 5.2 s).\n\n"
+            "Graph after ComfyUI's template video_minimax_h3_t2v: 20 steps of res_multistep without CFG. The turbo "
+            "LoRAs (8 steps) render twice as fast but are not recommended: at 1080p they lost side action and much "
+            "of the sound. Length on the 17k+5 frame grid (124 = 5.2 s).\n\n"
             "Measured on an RTX 5060 Ti 16 GB: 9.4 s at 1344 × 576 with 20 steps in 37 min, about "
             "107 s per step, 14.9 GB of graphics memory, free system memory never below 31.8 GB (of 64). LTX-2.5 "
             "took about 7 min for the same scene at 1920 × 832. In the test MiniMax followed the description more "
@@ -539,10 +541,10 @@ EN: dict[str, dict[str, Any]] = {
         "pros": ["Video with stereo sound (voices, effects, music) in one pass",
                  "5 to 15 s in one go, 24 fps", "Start image as the first frame",
                  "Followed the description more closely than LTX-2.5 in the test",
-                 "Turbo LoRA: 8 instead of 20 steps"],
+                 "16 instead of 20 steps save a fifth (at 1080p practically the same video)"],
         "cons": ["License: prohibited in the EU, the UK, South Korea and the USA without a separate license from "
                  "MiniMax, private use included; do not publish results",
-                 "About 39 GB download",
+                 "About 37 GB download",
                  "Slow: 37 min for 9.4 s at 1344 × 576 (LTX-2.5: about 7 min at 1920 × 832)",
                  "768p at most",
                  "Faces fall apart in wide shots (report)"],
@@ -554,7 +556,7 @@ EN: dict[str, dict[str, Any]] = {
                 "One block of full English sentences: style and look first, then the scene; several shots as a "
                 "timeline (\"[0s-2s] Shot 1: …\") with the camera; the sound last: dialogue in quotation marks "
                 "with the speaker, effects, music. With a start image, describe what happens from that frame on. "
-                "8 steps use the turbo LoRA (faster), otherwise 20." + TEMPO_HINT_EN),
+                "20 steps are preselected (16 save a fifth); the turbo LoRAs are not recommended." + TEMPO_HINT_EN),
         },
     },
     MODEL_ID_REF: {
@@ -592,7 +594,8 @@ EN: dict[str, dict[str, Any]] = {
         },
     },
 }
-_TURBO_CONS_EN = ["Slightly softer motion and weaker sound than with 20 steps, says ComfyUI"]
+_TURBO_CONS_EN = ["Not recommended: with the turbo LoRA v1.1 (8 steps) side action (no steam) and much of the sound "
+                  "went missing at 1080p; 20 steps are preselected"]
 EN[MODEL_ID_FAST] = {
     "name": "MiniMax H3 FastH3 8 steps (INT8, with sound)",
     "best_for": "Fast, with sound, from text or a start image, fixed 8 steps, hardly any slow motion",

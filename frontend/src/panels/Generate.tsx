@@ -958,7 +958,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     [models, selected],
   )
   // Vorwahl für das bestmögliche Ergebnis (features.recommended, gemessen oder laut Hersteller) beim Wechsel aufs
-  // Modell: Format (Bild, Video), Länge (Musik, Video), DFR bei LTX-2.5, bei MiniMax H3 Turbo-LoRA (wenn geladen),
+  // Modell: Format (Bild, Video), Länge (Musik, Video), DFR bei LTX-2.5, LoRAs der Vorwahl (wenn geladen),
   // Sparse Attention und INT8-Attention. Danach gilt, was der Nutzer einstellt; Video-Aufträge schicken alles
   // ausdrücklich mit (recommended: false). Der Server nimmt auf älteren Karten und AMD aus, was dort nicht läuft.
   const recFor = selected && (mode === 'image' || mode === 'audio' || mode === 'video') ? `${mode}:${selected.id}` : ''

@@ -388,8 +388,8 @@ the first frame." held); thin props such as rifles that cross people morph into 
 
 > **⚠️ Not allowed in the EU, the UK, South Korea or the USA without a separate license from MiniMax.** The MiniMax H3
 > Community License excludes these territories (sections I.3 and I.5) and prohibits any use of the weights and their
-> outputs there, private use included (section V.4). **Videos and images from it must not be published**, stills and
-> screenshots included; that is why there is no picture here. License request, also as a private person (required
+> outputs there, private use included (section V.4). **Without such a license, videos and images from it must not be
+> published**, stills and screenshots included. License request, also as a private person (required
 > company field, e.g. "Private"): <https://platform.minimax.io/h3-license>. The app marks the model and every result in red ("Do not publish") until
 > the box "I have obtained permission" is ticked under "Models". Anyone who offers third parties a tool for
 > generating with MiniMax must prevent prohibited content under the license (section V.5); NVAI-open filters nothing.
@@ -398,8 +398,8 @@ Three versions, all with picture and stereo sound, 24 fps, 5 to 15 s, up to 768p
 a start image), **reference** (up to 9 reference images, in the prompt `<Picture 1>`, `<Picture 2>` …) and **FastH3**
 (fixed 8 steps, hardly any slow motion), plus the turbo LoRAs by lightx2v.
 
-**Preselected** is the fastest measured way without an image jump: turbo LoRA 8 steps v1.1, sol-attn and INT8
-attention. The app, the Studio and MCP use it unless a job says otherwise. On cards older than RTX 30 sol-attn drops
+**Preselected** are 20 steps with sol-attn and INT8 attention; the turbo LoRAs are no longer recommended (see
+below). The app, the Studio and MCP use it unless a job says otherwise. On cards older than RTX 30 sol-attn drops
 out, older than RTX 20 also INT8 attention, and on AMD both.
 
 In a first test (the same scene as with LTX-2.5, 9.4 s) MiniMax followed the description more closely, and the face
@@ -409,14 +409,16 @@ as LTX-2.5, so describe the pace of every movement (that made the explosion 30�
 | Same scene, 9.4 s at 1344 × 576 | Start image version | Reference version |
 |---|---|---|
 | 20 steps, no speed-up | 37.3 min | 37.1 min |
-| **Preselected:** turbo 8 v1.1 + sol-attn + INT8 | **6.9 min** | **6.6 min** |
+| Turbo 8 v1.1 + sol-attn + INT8 (no longer recommended) | 6.9 min | 6.6 min |
 | Fastest: turbo 4 + sol-attn | 4.5 min | 4.8 min |
 | Little slow motion: FastH3 | 7.9 min | – |
 | Not recommended: Veda at this size | image jump near the end | image jump near the end |
 
-With the preselection on an RTX 5060 Ti 16 GB: 5.2 s at the native 1344 × 768 in 269 s, 3 s at 1920 × 1088 in 356 s (with 20 steps 483 and 672 s). The turbo LoRA kept the camera and the room like 20 steps; at 1080p the clip had fewer side actions and much quieter sound.
+Measured on an RTX 5060 Ti 16 GB with the preselection (20 steps, sol-attn, INT8 attention): 5.2 s at the native 1344 × 768 in 483 s, 3 s at 1920 × 1088 in 672 s. The turbo LoRA (8 steps) took 269 and 356 s, but at 1080p the clip lost side action (no steam from the coffee machine) and much of the sound, so it is no longer recommended. 16 instead of 20 steps saved 20 % with practically the same video at 1080p (one scene). A third-party NVFP4 version of the transformer (12.5 GB) rendered 20 steps at 768p in 407 instead of 483 s with an equivalent video, but with the turbo LoRA the figure stood still and the sound became quieter; NVAI-open does not use it.
 
-Attention is the bottleneck, not memory: sol-attn and INT8 attention each halve the time. The download is about 39 GB
+![MiniMax H3, the same 3 s clip at 1920 × 1088, frame 48: with 20 and with 16 steps steam rises from the coffee machine, with the turbo LoRA (8 steps) it does not](images/minimax-steps.jpg)
+
+Attention is the bottleneck, not memory: sol-attn and INT8 attention each halve the time. The download is about 37 GB
 for the start image version and another 19.5 GB for the reference version; while rendering 14.9 GB of graphics memory
 were in use and free system memory stayed above 31.8 GB of 64, so less than 64 GB of RAM is tight. MiniMax is not part
 of NVAI-open for Mac.
@@ -457,6 +459,33 @@ of NVAI-open for Mac.
 Other hardware (from sources, not measured): RTX 30/40 run sol-attn and INT8 attention, RTX 20 only INT8 attention;
 by Veda's measurement H3 also runs on an RTX 5070 with 12 GB. On AMD sol-attn is untested, so NVAI-open offers neither
 switch there.
+
+</details>
+
+<details>
+<summary>The preselection test (one scene, start image, seed 42)</summary>
+
+A baker walks towards the locked-off camera, steam rises from the coffee machine, a customer reads a newspaper in the
+background. Start image version in INT8 with sol-attn and INT8 attention on an RTX 5060 Ti 16 GB; times for the whole
+job.
+
+| Run | Steps | Time | Result |
+|---|---|---|---|
+| 1344 × 768, 5.2 s, preselection | 20 | 483 s | camera stays put, face and eyes clean throughout; sound −41 LUFS |
+| 16 steps | 16 | 402 s | like 20 steps (camera, face, eyes), with a different course (SSIM 0.90) |
+| 16 steps, sparse attention from step 0 | 16 | 347 s | rejected: camera and room wander, a different room from frame 80 |
+| Turbo LoRA v1.0 | 8 | 245 s | the camera pulls back, the room changes, softer, sound louder |
+| Turbo LoRA v1.1 768p | 8 | 269 s | camera and room stay, 4 % less sharp; sound −38 LUFS |
+| EasyCache 0.2 | 20 (11 skipped) | 268 s | rejected: hatching and blotches all over the picture, eyes destroyed |
+| 1920 × 1088, 3 s, preselection | 20 | 672 s | 15.1 GB of graphics memory, no offloading, eyes clean; sound −26 LUFS |
+| 16 steps | 16 | 525 s | practically the same video (PSNR 36.5 dB, SSIM 0.98) |
+| Turbo LoRA v1.1 768p | 8 | 356 s | camera stays, equally sharp; no steam from the coffee machine, sound −51 LUFS |
+| NVFP4 transformer (third party, 12.5 GB), 1344 × 768 | 20 | 407 s | equivalent to INT8, with a different course |
+| NVFP4 transformer + turbo LoRA v1.1 | 8 | 222 s | unusable: the baker stands still, no steam, 21 % less sharp, sound −45.5 instead of −38 LUFS |
+
+INT8 attention matters with 20 steps too: runs of the same size without it took 653–683 s at 1344 × 768 and 1090 s at
+1920 × 1088. Where the time goes: a sparse step takes 19 s, about 14 s of it in the linear layers and about 2 s in
+sol-attn; decoding takes 18–23 s. With a LoRA every sparse step costs 22.4 instead of 19 s.
 
 </details>
 

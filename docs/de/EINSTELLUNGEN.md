@@ -34,7 +34,7 @@ für Agenten: [CLAUDE_CODE.md](../CLAUDE_CODE.md#recommended-settings-at-a-glanc
 | Körper in schneller Bewegung | Wan 2.2 A14B (Lightning und INT8 vorgewählt, 720p), danach „⤡ Hochskalieren“ | 5 s in rund 290 s, der Körper blieb anatomisch richtig, wo LTX-2.5 ihn verschmierte |
 | Zerlaufener Druck auf einem Produkt | „🏷 Druck wiederherstellen“ mit einem scharfen Bild derselben Produktseite | rund 2 min je 5 s in 720p, nur Prozessor |
 | Viele DFR-Läufe auf einer Karte mit 16 GB | `{"args": ["--vram-headroom", "2"]}` in `comfy_start.json` im Datenordner | DFR 1080p 5 s in 311–352 statt 431 s, bildgleich; Qwen-Image-2512 9 % langsamer, also nur, wenn vor allem DFR gerechnet wird |
-| MiniMax H3 (in EU, UK, Südkorea und USA eigene Lizenz nötig) | die Vorwahl: Turbo-LoRA 8 Schritte v1.1, sol-attn, INT8-Attention; das Tempo jeder Bewegung beschreiben | 5,2 s in 1344 × 768 in 269 s, 3 s in 1920 × 1088 in 356 s; ohne Turbo-LoRA sparten 16 statt 20 Schritte 20 % (in 1080p praktisch dasselbe Video, in 768p ein gleichwertiges mit anderem Verlauf; eine Szene) |
+| MiniMax H3 (in EU, UK, Südkorea und USA eigene Lizenz nötig) | die Vorwahl: 20 Schritte mit sol-attn und INT8-Attention, keine Turbo-LoRA; das Tempo jeder Bewegung beschreiben | 5,2 s in 1344 × 768 in 483 s, 3 s in 1920 × 1088 in 672 s; von der Turbo-LoRA (8 Schritte) wird abgeraten: In 1080p fehlten Nebenhandlung und viel vom Ton; 16 statt 20 Schritte sparten 20 % (eine Szene) |
 | Kandinsky 6 Pro (NVIDIA; Ton nicht kommerziell) | wenn LTX-2.5 die Handlung nicht trifft; ein Startbild im Videoformat | 5 s in 864 × 480 in rund 9 min mit der vorgewählten INT8-Attention |
 
 ## Ton

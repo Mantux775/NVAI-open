@@ -181,7 +181,7 @@ English page (since 1.7.0).
 | A character from one image on a small or non-NVIDIA card | `wan21-vace-1.3b` with one `reference_asset_ids` image, 832 × 480 | 2 s in 207 s with ComfyUI, 276 s through Vulkan; the rabbit from the reference kept his grin and blue nose |
 | Zoom on a clip | `clip.update` with `anchor` [x, y] on the subject, then `clip.key` at the start (1.0) and the end (e.g. 1.5) | the focus point stayed within 0.5 px in the export |
 | Quality through editing | leave `master` on (default); YouTube 1080p at 24 Mbit/s | export from the lossless copy 42.3 dB instead of 37.7 from the MP4 |
-| MiniMax H3 (only with a separate license in the EU, UK, South Korea and USA; never publish its results) | the preselection: turbo LoRA 8 steps v1.1 + `sparse_attention="sol-attn"` + `int8_attention=True`; describe the pace of every movement; without the turbo LoRA `steps=16` instead of 20 | 9.4 s at 1344 × 576 in 6.6–6.9 instead of 37 min; 5.2 s at 1344 × 768 in 269 s; it moves about half as much as LTX-2.5; 16 steps saved 20 % (one scene: at 1080p practically the same video) |
+| MiniMax H3 (only with a separate license in the EU, UK, South Korea and USA; never publish its results) | the preselection: 20 steps + `sparse_attention="sol-attn"` + `int8_attention=True`, no turbo LoRA; describe the pace of every movement; `steps=16` saves 20 % | 5.2 s at 1344 × 768 in 483 s, 3 s at 1080p in 672 s; the turbo LoRA (8 steps, 269/356 s) lost side action and much of the sound at 1080p; it moves about half as much as LTX-2.5; 16 steps: at 1080p practically the same video (one scene) |
 | Kandinsky 6 (NVIDIA; sound non-commercial, video VAE not licensed in the EU) | Pro when LTX-2.5 misses the action; picture in the prompt with spoken words as `<S>…<E>`, the sound in `audio_prompt` with loud sources named; a start image in the video format | Pro kept action and face, about 9 min for 5 s at 864 × 480 with the preselected INT8 attention, black bars without a start image; Lite about 5 min, objects fell apart |
 | Sound effects / music | Stable Audio Open / Stable Audio 3 Medium | describe the sound for effects; music as one sentence with BPM, up to 5 minutes, no vocals |
 | Narrator voice, one speaker over many lines | `generate_speech` with `voice` (one sentence: gender, age, pitch, pace, mood) for the first line, then that line as `voice_asset_id` with its exact text as `voice_text`; Studio: `voice_from` | lines taken over stayed at 0.99 similarity to the reference, another seed of the same description 0.97–0.98; the same "deep male voice" description gave 102–175 Hz depending on the seed |
@@ -618,7 +618,9 @@ Measured with one character over many comedy clips and an explainer video:
   longer clips, not measured). At 1080p the turbo take had fewer side actions and much quieter sound. The final take is similar, not identical.
   The model works in units of 32 × 32 pixels: a face of about 105 px (from the knees up at 768p) lost its pupils from
   the first frame on with every seed; at 1080p they stayed. See [EYE_CORRECTION.md](EYE_CORRECTION.md).
-- **Preselection:** turbo LoRA 8 steps v1.1, `sparse_attention="sol-attn"` and `int8_attention=True`: 9.4 s at
+- **Preselection:** 20 steps with `sparse_attention="sol-attn"` and `int8_attention=True` (5.2 s at 1344 × 768 in
+  483 s); do not add a turbo LoRA (at 1080p it lost side action and much of the sound). Earlier preselection, for
+  comparison: turbo LoRA 8 steps v1.1 with both switches, 9.4 s at
   1344 × 576 in 6.6–6.9 instead of 37 minutes. `recommended=True` (default) fills what a call leaves open,
   `recommended=False` takes the call literally. Fastest: turbo 4 + sol-attn (4.5–4.8 min).
 - **Slow motion:** it moves about half as much as LTX-2.5; describe the pace of every movement ("bursts in a split

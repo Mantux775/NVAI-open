@@ -34,7 +34,7 @@ Details and test series: [MODELS.md](MODELS.md), the Studio: [STUDIO.md](STUDIO.
 | Bodies in fast motion | Wan 2.2 A14B (Lightning and INT8 preselected, 720p), then "⤡ Upscale" | 5 s in about 290 s, the body stayed anatomically right where LTX-2.5 smeared it |
 | Melted print on a product | "🏷 Restore print" with a sharp picture of the same product side | about 2 min per 5 s at 720p on the processor |
 | Many DFR runs on a 16 GB card | `{"args": ["--vram-headroom", "2"]}` in `comfy_start.json` in the data folder | DFR 1080p 5 s in 311–352 instead of 431 s, identical frames; Qwen-Image-2512 9 % slower, so only when you mostly render DFR |
-| MiniMax H3 (separate license in the EU, UK, South Korea and USA) | the preselection: turbo LoRA 8 steps v1.1, sol-attn, INT8 attention; describe the pace of every movement | 5.2 s at 1344 × 768 in 269 s, 3 s at 1920 × 1088 in 356 s; without the turbo LoRA, 16 instead of 20 steps saved 20 % (at 1080p practically the same video, at 768p an equivalent one with a different course; one scene) |
+| MiniMax H3 (separate license in the EU, UK, South Korea and USA) | the preselection: 20 steps with sol-attn and INT8 attention, no turbo LoRA; describe the pace of every movement | 5.2 s at 1344 × 768 in 483 s, 3 s at 1920 × 1088 in 672 s; the turbo LoRA (8 steps) is not recommended: at 1080p it lost side action and much of the sound; 16 instead of 20 steps saved 20 % (one scene) |
 | Kandinsky 6 Pro (NVIDIA; sound non-commercial) | when LTX-2.5 misses the action; a start image in the video format | 5 s at 864 × 480 in about 9 min with the preselected INT8 attention |
 
 ## Sound

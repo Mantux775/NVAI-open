@@ -558,16 +558,16 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('MiniMax H3: Lizenz, Tempo, Zeitlupe', 'MiniMax H3: license, speed, slow motion'),
       text: t(
-        'In EU, UK, Südkorea und USA ohne eigene Lizenz verboten, Ergebnisse nicht veröffentlichen. Vorgewählt ist der '
-          + 'schnellste gemessene Weg: Turbo-LoRA 8 Schritte v1.1 + sol-attn + INT8-Attention, 9,4 s in 1344 × 576 in '
-          + '6,6–6,9 statt 37 min. Es neigt zu Zeitlupe (24 fps, aber halb so viel Bewegung wie LTX-2.5): Tempo in den '
-          + 'Prompt hob die Explosion um 30–55 %; FastH3 bewegt sich fast wie LTX. Entwurf in 1344 × 768, Final in '
-          + '1920 × 1088 (16 GB: 3 s in rund 6 min, mit 20 Schritten 11 min; mehr Grafikspeicher trägt längere Clips).',
-        'Prohibited in the EU, UK, South Korea and USA without a separate license; do not publish results. The fastest '
-          + 'measured way is preselected: turbo LoRA 8 steps v1.1 + sol-attn + INT8 attention, 9.4 s at 1344 × 576 in '
-          + '6.6–6.9 instead of 37 min. It tends to slow motion (24 fps, but half the motion of LTX-2.5): pace in the '
-          + 'prompt raised the explosion by 30–55 %; FastH3 moves almost like LTX. Draft at 1344 × 768, final at '
-          + '1920 × 1088 (16 GB: 3 s in about 6 min, 11 min with 20 steps; more video memory carries longer clips).',
+        'In EU, UK, Südkorea und USA ohne eigene Lizenz verboten, Ergebnisse nicht veröffentlichen. Vorgewählt sind 20 '
+          + 'Schritte mit sol-attn und INT8-Attention: 5,2 s in 1344 × 768 in rund 8 min, 3 s in 1920 × 1088 in rund '
+          + '11 min (16 GB; mehr Grafikspeicher trägt längere Clips). Von den Turbo-LoRAs wird abgeraten: In 1080p fehlten '
+          + 'damit Nebenhandlung (kein Dampf) und viel vom Ton. Es neigt zu Zeitlupe (24 fps, aber halb so viel Bewegung '
+          + 'wie LTX-2.5): Tempo in den Prompt hob die Explosion um 30–55 %; FastH3 bewegt sich fast wie LTX.',
+        'Prohibited in the EU, UK, South Korea and USA without a separate license; do not publish results. Preselected '
+          + 'are 20 steps with sol-attn and INT8 attention: 5.2 s at 1344 × 768 in about 8 min, 3 s at 1920 × 1088 in '
+          + 'about 11 min (16 GB; more video memory carries longer clips). The turbo LoRAs are not recommended: at 1080p '
+          + 'they lost side action (no steam) and much of the sound. It tends to slow motion (24 fps, but half the motion '
+          + 'of LTX-2.5): pace in the prompt raised the explosion by 30–55 %; FastH3 moves almost like LTX.',
       ),
     },
     {

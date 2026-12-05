@@ -395,8 +395,8 @@ as in the first frame.“ hielt); dünne Gegenstände wie Gewehre, die Personen 
 
 > **⚠️ Ohne eigene Lizenz von MiniMax in der EU, in Großbritannien, Südkorea und den USA nicht erlaubt.** Die
 > MiniMax H3 Community License schließt diese Gebiete aus (Abschnitt I.3 und I.5) und verbietet dort jede Nutzung der
-> Gewichte und ihrer Ergebnisse, auch privat (Abschnitt V.4). **Videos und Bilder daraus dürfen nicht veröffentlicht
-> werden**, auch keine Standbilder oder Screenshots; deshalb steht hier kein Bild. Lizenzanfrage, auch als Privatperson
+> Gewichte und ihrer Ergebnisse, auch privat (Abschnitt V.4). **Ohne eine solche Lizenz dürfen Videos und Bilder
+> daraus nicht veröffentlicht werden**, auch keine Standbilder oder Screenshots. Lizenzanfrage, auch als Privatperson
 > (Pflichtfeld Firma z. B. „Private“): <https://platform.minimax.io/h3-license>. Die App markiert das Modell und jedes Ergebnis rot („Nicht
 > veröffentlichen“), bis unter „Modelle“ der Haken „Ich habe eine Genehmigung erworben“ gesetzt ist. Wer Dritten ein
 > Werkzeug zum Erzeugen mit MiniMax anbietet, muss laut Lizenz (Abschnitt V.5) verbotene Inhalte verhindern; NVAI-open
@@ -406,8 +406,8 @@ Drei Fassungen, alle mit Bild und Stereoton, 24 fps, 5 bis 15 s, bis 768p: **Sta
 Startbild), **Referenz** (bis zu 9 Referenzbilder, im Prompt `<Picture 1>`, `<Picture 2>` …) und **FastH3** (fest 8
 Schritte, kaum Zeitlupe), dazu die Turbo-LoRAs von lightx2v.
 
-**Vorgewählt** ist der schnellste gemessene Weg ohne Bildsprung: Turbo-LoRA 8 Schritte v1.1, sol-attn und
-INT8-Attention. App, Studio und MCP nehmen ihn, solange ein Auftrag nichts anderes sagt. Auf Karten älter als RTX 30
+**Vorgewählt** sind 20 Schritte mit sol-attn und INT8-Attention; die Turbo-LoRAs werden nicht mehr empfohlen
+(siehe unten). App, Studio und MCP nehmen das, solange ein Auftrag nichts anderes sagt. Auf Karten älter als RTX 30
 fällt sol-attn weg, älter als RTX 20 auch die INT8-Attention, auf AMD beides.
 
 Im ersten Test (dieselbe Szene wie mit LTX-2.5, 9,4 s) folgte MiniMax der Beschreibung genauer, und das Gesicht aus den
@@ -417,15 +417,17 @@ also jede Bewegung mit Tempo beschreiben (das machte die Explosion um 30–55 % 
 | Dieselbe Szene, 9,4 s in 1344 × 576 | Startbild-Fassung | Referenz-Fassung |
 |---|---|---|
 | 20 Schritte, ohne Beschleuniger | 37,3 min | 37,1 min |
-| **Vorgewählt:** Turbo 8 v1.1 + sol-attn + INT8 | **6,9 min** | **6,6 min** |
+| Turbo 8 v1.1 + sol-attn + INT8 (nicht mehr empfohlen) | 6,9 min | 6,6 min |
 | Am schnellsten: Turbo 4 + sol-attn | 4,5 min | 4,8 min |
 | Wenig Zeitlupe: FastH3 | 7,9 min | – |
 | Nicht empfohlen: Veda bei diesem Format | Bildsprung gegen Ende | Bildsprung gegen Ende |
 
-Mit der Vorwahl auf einer RTX 5060 Ti 16 GB: 5,2 s im nativen 1344 × 768 in 269 s, 3 s in 1920 × 1088 in 356 s (mit 20 Schritten 483 und 672 s). Die Turbo-LoRA hielt Kamera und Raum wie 20 Schritte; in 1080p hatte der Clip weniger Nebenhandlung und viel leiseren Ton.
+Gemessen auf einer RTX 5060 Ti 16 GB mit der Vorwahl (20 Schritte, sol-attn, INT8-Attention): 5,2 s im nativen 1344 × 768 in 483 s, 3 s in 1920 × 1088 in 672 s. Die Turbo-LoRA (8 Schritte) brauchte 269 und 356 s, aber in 1080p fehlten Nebenhandlung (kein Dampf aus der Kaffeemaschine) und viel vom Ton; deshalb wird sie nicht mehr empfohlen. 16 statt 20 Schritte sparten 20 % bei praktisch demselben Video in 1080p (eine Szene). Eine NVFP4-Fassung des Transformers von Dritten (12,5 GB) rechnete 20 Schritte in 768p in 407 statt 483 s mit gleichwertigem Video, mit der Turbo-LoRA aber blieb die Figur stehen und der Ton wurde leiser; NVAI-open nutzt sie nicht.
+
+![MiniMax H3, derselbe 3-s-Clip in 1920 × 1088, Bild 48: mit 20 und mit 16 Schritten steigt Dampf aus der Kaffeemaschine, mit der Turbo-LoRA (8 Schritte) nicht](../images/minimax-steps-de.jpg)
 
 Die Attention bremst, nicht der Speicher: sol-attn und INT8-Attention halbieren jeweils die Zeit. Der Download hat rund
-39 GB für die Startbild-Fassung und weitere 19,5 GB für die Referenz-Fassung; beim Rechnen waren 14,9 GB Grafikspeicher
+37 GB für die Startbild-Fassung und weitere 19,5 GB für die Referenz-Fassung; beim Rechnen waren 14,9 GB Grafikspeicher
 belegt, und der freie Arbeitsspeicher blieb über 31,8 von 64 GB, weniger als 64 GB RAM ist also knapp. In NVAI-open für
 Mac gibt es MiniMax nicht.
 
@@ -465,6 +467,32 @@ Mac gibt es MiniMax nicht.
 Andere Hardware (laut Quellen, nicht gemessen): RTX 30/40 rechnen sol-attn und INT8-Attention, RTX 20 nur die
 INT8-Attention; laut Veda-Messung läuft H3 auch auf einer RTX 5070 mit 12 GB. Auf AMD ist sol-attn ungeprüft, deshalb
 bietet NVAI-open dort keinen der beiden Schalter an.
+
+</details>
+
+<details>
+<summary>Der Test der Vorwahl (eine Szene, Startbild, Seed 42)</summary>
+
+Eine Bäckerin geht auf die feste Kamera zu, aus der Kaffeemaschine steigt Dampf, hinten liest eine Kundin Zeitung.
+Startbild-Fassung in INT8 mit sol-attn und INT8-Attention auf einer RTX 5060 Ti 16 GB; Zeiten für den ganzen Auftrag.
+
+| Lauf | Schritte | Zeit | Ergebnis |
+|---|---|---|---|
+| 1344 × 768, 5,2 s, Vorwahl | 20 | 483 s | Kamera steht, Gesicht und Augen durchgehend sauber; Ton −41 LUFS |
+| 16 Schritte | 16 | 402 s | wie 20 Schritte (Kamera, Gesicht, Augen), mit anderem Verlauf (SSIM 0,90) |
+| 16 Schritte, Sparse Attention ab Schritt 0 | 16 | 347 s | verworfen: Kamera und Raum wandern, ab Bild 80 ein anderer Raum |
+| Turbo-LoRA v1.0 | 8 | 245 s | die Kamera fährt zurück, der Raum ändert sich, weicher, Ton lauter |
+| Turbo-LoRA v1.1 768p | 8 | 269 s | Kamera und Raum bleiben, 4 % weniger scharf; Ton −38 LUFS |
+| EasyCache 0,2 | 20 (11 übersprungen) | 268 s | verworfen: Schraffuren und Flecken im ganzen Bild, Augen zerstört |
+| 1920 × 1088, 3 s, Vorwahl | 20 | 672 s | 15,1 GB Grafikspeicher, kein Auslagern, Augen sauber; Ton −26 LUFS |
+| 16 Schritte | 16 | 525 s | praktisch dasselbe Video (PSNR 36,5 dB, SSIM 0,98) |
+| Turbo-LoRA v1.1 768p | 8 | 356 s | Kamera steht, gleich scharf; kein Dampf aus der Kaffeemaschine, Ton −51 LUFS |
+| NVFP4-Transformer (von Dritten, 12,5 GB), 1344 × 768 | 20 | 407 s | gleichwertig zu INT8, mit anderem Verlauf |
+| NVFP4-Transformer + Turbo-LoRA v1.1 | 8 | 222 s | unbrauchbar: Die Bäckerin bleibt stehen, kein Dampf, 21 % weniger scharf, Ton −45,5 statt −38 LUFS |
+
+Die INT8-Attention zählt auch mit 20 Schritten: Läufe derselben Größe ohne sie brauchten 653–683 s in 1344 × 768 und
+1090 s in 1920 × 1088. Wohin die Zeit geht: Ein dünner Schritt braucht 19 s, davon rund 14 s die linearen Schichten und
+rund 2 s sol-attn; das Dekodieren 18–23 s. Mit LoRA kostet jeder dünne Schritt 22,4 statt 19 s.
 
 </details>
 

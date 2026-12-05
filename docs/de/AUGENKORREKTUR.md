@@ -29,7 +29,7 @@ Gemessen an einem Mann, der auf die Kamera zugeht, Gesicht rund 105 px in 1344 �
 2. **Erst Entwurf, dann Final.** Einen Take schnell als Entwurf prüfen und den besten mit demselben Seed im
    Finalformat noch einmal rechnen. In NVAI-open: unter einem fertigen Video „⇧ Final rechnen“ (Generieren) oder
    „⇧ Final“ an der Szene (Studio). MiniMax H3: Entwurf 1344 × 768, Final 1920 × 1088 (auf einer Karte mit 16 GB für 3 s
-   gemessen, rund 6 Minuten mit der vorgewählten Turbo-LoRA, 11 mit 20 Schritten, 15,1 GB Grafikspeicher; Karten mit mehr Speicher tragen längere Clips, nicht gemessen).
+   gemessen, rund 11 Minuten mit den vorgewählten 20 Schritten, 15,1 GB Grafikspeicher; Karten mit mehr Speicher tragen längere Clips, nicht gemessen).
    LTX-2.5: Entwurf 1280 × 704 im Standardweg (5 s in rund 75 s), Final 1920 × 1088 in höchster Qualität (DFR, 5 s in
    rund 5½ Minuten). Der finale Take ähnelt dem Entwurf, ist aber nicht bildgleich: Das Rauschen ändert sich mit der
    Größe.
@@ -118,7 +118,7 @@ Werkzeug wechseln. Alles geht in der Oberfläche von NVAI-open.
 12. **Export**, etwa YouTube 1080p.
 
 Zeiten auf einer Karte mit 16 GB: Startbilder mit FLUX 3 rund 45 s je Bild, ein MiniMax-Entwurf von 3 s rund 7 Minuten,
-das Gesicht nachrechnen rund 75 s (ein Final von 3 s in 1080p braucht rund 6 Minuten).
+das Gesicht nachrechnen rund 75 s (ein Final von 3 s in 1080p braucht rund 11 Minuten).
 
 ## Hinweise
 
