@@ -1666,6 +1666,9 @@ SPEECH_MODELS: list[dict[str, Any]] = [
 # "Laenge automatisch", den zeitlichen Hochskalierer fuer DFR mit 48 fps und das Detail-IC-LoRA fuer
 # DFR. Das IC-LoRA liegt in einem eigenen Repo mit eigener Freigabe auf Hugging Face; fehlt sie,
 # laeuft LTX-2.5 trotzdem, nur ohne DFR.
+# W4A8-Fassung von LTX-2.5 (neuregex, fester Stand)
+LTX25_W4A8_REPO = "neuregex/LTX-2.5-w4a8-comfy"
+LTX25_W4A8_REV = "3ed7991ccda2b07db86e9ba197e2049fde768070"
 LTX25_SHARED_FILES: list[dict[str, Any]] = [
     {"repo": "Lightricks/LTX-2.5",
      "file": "text_encoders/gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
@@ -1888,6 +1891,41 @@ VIDEO_MODELS: list[dict[str, Any]] = [
                  "Lizenz erlaubt die EU"],
         "cons": ["40,3 GB Download", "In NVAI-open noch nicht gemessen",
                  "Kostenlos nur unter 10 Mio. US-$ Umsatz",
+                 "DFR braucht eine eigene Freigabe auf Hugging Face (Detail-IC-LoRA)"],
+        "features": LTX25_FEATURES,
+    },
+    {
+        # LTX-2.5 W4A8 (Kandidat 5.12.2026 abends, Nutzer: „LTX-2.5 W4A8 testen. und dann eventuell einbauen.“):
+        # Transformer und Gemma-Encoder in ComfyUIs eigenem Format asym_w4a8_int8 (neuregex, LTX-2.x Community License),
+        # laden mit den normalen Ladern; ab RTX 30 mit INT8-Kernen. 12,5 statt 21,5 GB (INT8) bzw. 10,6 statt 15,4 GB.
+        "id": "ltx25-distilled-w4a8",
+        "name": "LTX-2.5 (W4A8, destilliert, mit Ton)",
+        "kind": "video",
+        "family": "ltx25",
+        "workflow": "ltx25",
+        "files": [
+            {"repo": LTX25_W4A8_REPO, "revision": LTX25_W4A8_REV,
+             "file": "diffusion_models/ltx-2.5-22b-distilled-transformer-w4a8.safetensors",
+             "target": "diffusion_models"},
+            {"repo": LTX25_W4A8_REPO, "revision": LTX25_W4A8_REV,
+             "file": "text_encoders/gemma4-12b-with-proj-ltx-2.5-w4a8.safetensors", "target": "text_encoders"},
+            *[f for f in LTX25_SHARED_FILES if f["target"] != "text_encoders"],
+        ],
+        "size_gb": 26.5,
+        "model_gb": 12.52,
+        "vram_gb": 12,
+        "license": "LTX-2 Community License",
+        "commercial_ok": True,
+        "warning": LTX25_WARNING,
+        "best_for": "Dasselbe LTX-2.5, kleiner: 4-Bit-Gewichte mit INT8-Rechnung (W4A8)",
+        "description": (
+            "Dasselbe Modell, Transformer und Text-Encoder in ComfyUIs Format W4A8 (4-Bit-Gewichte, gerechnet in "
+            "INT8): 12,5 statt 21,5 GB und 10,6 statt 15,4 GB. Quantisiert von neuregex aus den offiziellen "
+            "Dateien, unter der LTX-2 Community License.\n\n"
+            + LTX25_WAYS
+        ),
+        "pros": ["Alle Wege wie die übrigen Fassungen", "Rund 14 GB kleiner als INT8", "Lizenz erlaubt die EU"],
+        "cons": ["Quantisiert von Dritten", "Kostenlos nur unter 10 Mio. US-$ Umsatz",
                  "DFR braucht eine eigene Freigabe auf Hugging Face (Detail-IC-LoRA)"],
         "features": LTX25_FEATURES,
     },
@@ -3579,6 +3617,9 @@ ALL_MODELS = ALL_MODELS + _KANDINSKY6_MODELS
 # PAN 2 (pan2.py, seit 0.5.35): Weltmodell von MBZUAI, nativ in ComfyUI 0.46.0, Apache-2.0
 from .pan2 import MODELS as _PAN2_MODELS  # noqa: E402
 ALL_MODELS = ALL_MODELS + _PAN2_MODELS
+# Sprechendes Foto (talkinghead.py, seit 1.8.0): TalkingHead über audio.cpp und Vulkan, auf jeder Karte
+from .talkinghead import MODELS as _TALKINGHEAD_MODELS  # noqa: E402
+ALL_MODELS = ALL_MODELS + _TALKINGHEAD_MODELS
 
 # Vorwahl für das bestmögliche Ergebnis (features.recommended, seit 0.5.18; Nutzer 31.10.2026: „es soll sofort
 # bestmögliches Ergebniss rauskommen“): nur Gemessenes oder die Angabe des Herstellers. Schritte und CFG sind ohnehin
@@ -3607,6 +3648,7 @@ RECOMMENDED: dict[str, dict[str, Any]] = {
     # LTX-2.5: 1080p mit DFR, gemessen Gesicht und Stoff über den ganzen Clip scharf (5 s: rund 330 statt 160 s)
     "ltx25-distilled-nvfp4": _LTX25_BEST,
     "ltx25-distilled-int8": _LTX25_BEST,
+    "ltx25-distilled-w4a8": _LTX25_BEST,
     # Wan 2.2 A14B: 720p mit INT8-Attention (5 s rund 5 min), danach ×2 hochskalieren; 960 × 544 verlor die schwierige Bewegung
     "wan22-i2v-a14b": {"size": [1280, 720], "seconds": 5, "int8_attention": True},
     "wan22-t2v-a14b": {"size": [1280, 720], "seconds": 5, "int8_attention": True},
@@ -3624,7 +3666,7 @@ for _m in ALL_MODELS:
 
 KIND_LABELS = {"image": "Bild", "audio": "Audio", "speech": "Sprache", "video": "Video", "3d": "3D",
                "controlnet": "ControlNet", "upscale": "Hochskalieren", "interpolate": "Zwischenbilder",
-               "video_upscale": "Video hochskalieren"}
+               "video_upscale": "Video hochskalieren", "talking_photo": "Sprechendes Foto"}
 
 
 # Empfehlung nach Grafikkarte (registry.gpu_advice). RTX 50 rechnet NVFP4 in Hardware;
@@ -3632,13 +3674,18 @@ KIND_LABELS = {"image": "Bild", "audio": "Audio", "speech": "Sprache", "video": 
 # INT8-Fassungen, die ab RTX 20 nativ laufen.
 # LTX-2.5 ist das empfohlene Videomodell (Nutzerwunsch 24.10.2026).
 RECOMMENDED_FP4 = ["qwen-image-2512-nvfp4", "flux3-klein-nvfp4", "krea2-turbo-nvfp4", "moss-image-sft-int8",
-                   "ltx25-distilled-nvfp4", "seedvr2-7b-nvfp4"]
+                   "ltx25-distilled-nvfp4", "seedvr2-7b-nvfp4", "talkinghead-ampixa"]
 RECOMMENDED_OLDER = ["qwen-image-2512-int8", "flux3-klein-int8", "krea2-turbo-int8", "moss-image-sft-int8",
-                     "z-image-int8", "ltx25-distilled-int8", "seedvr2-7b-int8"]
+                     "z-image-int8", "ltx25-distilled-int8", "seedvr2-7b-int8", "talkinghead-ampixa"]
+# W4A8 statt INT8 (seit 1.8.0) auf RTX 30/40 (ab compute capability 8.0, ohne FP4), wenn die INT8-Fassung nicht in den
+# Grafikspeicher passt (registry._w4a8_swap): 4-Bit-Gewichte, gerechnet mit denselben INT8-Kernen. Gemessen auf der RTX
+# 5060 Ti: LTX-2.5 W4A8 so schnell wie NVFP4 (720p 60 statt 62 s, 1080p 170 statt 172 s), gleichwertiges Bild; laut
+# neuregex auf einer auf 16 GB begrenzten L40S 70 statt 232 s mit den INT8-Dateien. RTX 20 entpackt W4A8 je Schicht.
+W4A8_TWINS = {"ltx25-distilled-int8": "ltx25-distilled-w4a8"}
 # Radeon RX 9000 (RDNA4) ab 16 GB: FP8 in Hardware, bf16 wo es kein FP8 gibt (siehe „Fassungen für AMD Radeon“).
 # Z-Image in bf16 (12,3 GB) statt INT8; LTX-2.5 gibt es offiziell nur in bf16 (42 GB), INT8 und NVFP4 -- INT8 bleibt.
 RECOMMENDED_AMD_RDNA4 = ["qwen-image-2512-fp8", "flux3-klein-bf16", "krea2-turbo-fp8", "moss-image-sft-bf16",
-                         "z-image", "ltx25-distilled-int8", "seedvr2-7b-fp8"]
+                         "z-image", "ltx25-distilled-int8", "seedvr2-7b-fp8", "talkinghead-ampixa"]
 
 # Karten ohne CUDA und ROCm (aeltere Radeons RX 5000/Vega/Polaris, Intel; GitHub-Issue #3, registry._no_rocm_advice).
 # Seit 0.5.35 rechnen Bilder (SDXL) und Videos (Wan 2.1 1.3B) ueber die Vulkan-Engine (sdcpp.py); DirectML (0.5.33,

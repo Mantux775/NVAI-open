@@ -122,8 +122,9 @@ server = MCPServer(
         "with the expanded text a whole forge with hearth, anvil, tongs and sparks. Read "
         "the result and remove invented details before generating (it gave the smith a "
         "helmet). Not needed for flux3-klein-* and moss-image-sft-int8: they expand internally.\n\n"
-        "VIDEO -- the recommended model is LTX-2.5 (ltx25-distilled-nvfp4 on RTX 50, "
-        "ltx25-distilled-int8 on older cards): picture and sound in one pass, 5 s at 1280x704 "
+        "VIDEO -- the recommended model is LTX-2.5 (ltx25-distilled-nvfp4 on RTX 50, ltx25-distilled-w4a8 on "
+        "RTX 30/40 with up to 16 GB, ltx25-distilled-int8 on RTX 20 and with 24 GB; list_models marks the right "
+        "one as recommended): picture and sound in one pass, 5 s at 1280x704 "
         "in ~76 s, at 1920x1088 in ~160 s on an RTX 5060 Ti. FACES (measured): LTX has no "
         "identity lock and works on 32-px cells, so keep a person's face large (medium shot or "
         "closer; faces of 100-200 px and running extras melted), make the start image with "
@@ -225,6 +226,11 @@ server = MCPServer(
         "voice differs per seed: for one speaker over several lines, make the first line, then use its asset id "
         "and text as voice_asset_id/voice_text for the others. You cannot listen: say so and let the user judge "
         "the voice. Only take voices over from recordings whose speakers agreed.\n\n"
+        "TALKING PHOTO: talking_photo(image_asset_id, text=..., voice=...) or with audio_asset_id makes a portrait "
+        "speak (TalkingHead through audio.cpp/Vulkan, any card, Apache-2.0): lips, head and blinking, the face put "
+        "back into the photo, 25 fps with the sound. One face from the front, mouth closed; at most 30 s; 7.8 s of "
+        "speech in 42 s (quality 'full') or 17 s ('fast') on an RTX 5060 Ti. Trained on English, other languages "
+        "match the lips less closely: let the user judge.\n\n"
         "STUDIO: studio_* tools build a whole video in a project with two timelines: a composition of scenes "
         "(prompt, model, duration on the lanes video/voice/music/sfx) with markers, and an edit with real clips "
         "on V1/V2/A1/A2. From an idea: ask only what changes the plan (length, format, look, who speaks, music), "
@@ -1133,6 +1139,90 @@ async def upscale_video(
             asset_id = r.json()["id"]
     payload = {"asset_id": asset_id, "detail": detail, "model_id": model_id, "seed": seed, "project_id": project_id}
     return await _generate("/api/video/upscale", payload, ctx, wait=wait)
+
+
+@server.tool()
+async def talking_photo(
+    ctx: Context,
+    image_asset_id: str | None = None,
+    image_path: str | None = None,
+    audio_asset_id: str | None = None,
+    audio_path: str | None = None,
+    text: str = "",
+    voice: str = "",
+    voice_asset_id: str | None = None,
+    voice_text: str = "",
+    language: str = "auto",
+    quality: str = "full",
+    emotion: str | None = None,
+    head_motion: float | None = None,
+    gestures: bool = False,
+    seed: int | None = None,
+    project_id: str | None = None,
+    wait: bool = True,
+) -> dict[str, Any]:
+    """Makes a portrait photo speak: lips, a slight head movement and blinking matching a speech recording, the face put
+    back into the original photo, 25 fps with the sound (TalkingHead by Ampixa through audio.cpp and Vulkan, Apache-2.0;
+    runs on any card, no ComfyUI).
+
+    Give the speech either as a recording (audio_asset_id or audio_path: a generate_speech result, a sound file, a video
+    with sound; at most 30 s) or as text: then the narrator voice speaks it first (text with voice = a one-sentence
+    voice description, or voice_asset_id + voice_text to keep a voice), in the same job; the voice line is a result too.
+    Best: one face, from the front, mouth closed, the face not tiny. Trained on English and Nepali: other languages work,
+    the lips match them less closely (the user judges the lip sync; you cannot hear it). Needs talkinghead-ampixa
+    (list_models(kind='talking_photo'), 0.4 GB, ask before downloading); audio.cpp (88 MB) loads itself the first time.
+    Measured on an RTX 5060 Ti, photo 1920x1088: 7.8 s of speech in 42 s (quality "full") or 17 s ("fast"), plus about
+    6 s per 5 s for the MP4 and the lossless copy.
+
+    Args:
+        image_asset_id: The photo as an asset (list_assets, a generate_image result).
+        image_path: Or a local image file; it is uploaded first.
+        audio_asset_id: The recording to speak.
+        audio_path: Or a local sound or video file; it is uploaded first.
+        text: Without a recording: what the photo says.
+        voice: With text: the voice in one sentence (as in generate_speech).
+        voice_asset_id: With text: keep the voice of this recording instead (voice_text = its exact words).
+        voice_text: The exact words of voice_asset_id.
+        language: Language of the text (auto, de, en, fr, es, it, pt, ru, zh, ja, ko).
+        quality: "full" (default, the larger renderer) or "fast" (about 2.5 times as fast, slightly softer).
+        emotion: neutral, happy, sad, angry, surprise, fear, disgust or contempt; None = as trained.
+        head_motion: 0 to 2, how much the head moves; None = 1.
+        gestures: True adds nods and tilts from the stress of the recording.
+        seed: For reproducible motion (default 42).
+        project_id: A Studio project: the result goes into its folder. Without it the video lands next to the photo.
+        wait: False returns the job_id at once; then job_status(job_id, wait_s=600).
+
+    Returns:
+        files (MP4, H.264 CRF 12, 25 fps, with the sound), asset_ids (the video first, then the voice line if one was
+        made); meta.master is the lossless copy (FFV1) the Studio export reads.
+    """
+    async def upload(path_str: str) -> tuple[str | None, str | None]:
+        path = Path(path_str)
+        if not path.is_file():
+            return None, f"file not found: {path_str}"
+        async with await _client() as c:
+            r = await c.post("/api/upload", files={"file": (path.name, path.read_bytes())}, timeout=600.0)
+            if r.status_code >= 400:
+                return None, r.text[:500]
+            return r.json()["id"], None
+
+    if image_path and not image_asset_id:
+        image_asset_id, err = await upload(image_path)
+        if err:
+            return {"ok": False, "error": err}
+    if not image_asset_id:
+        return {"ok": False, "error": "image_asset_id or image_path is required"}
+    if audio_path and not audio_asset_id:
+        audio_asset_id, err = await upload(audio_path)
+        if err:
+            return {"ok": False, "error": err}
+    if not audio_asset_id and not text.strip():
+        return {"ok": False, "error": "audio_asset_id, audio_path or text is required"}
+    payload = {"image_asset_id": image_asset_id, "audio_asset_id": audio_asset_id, "text": text, "voice": voice,
+               "voice_asset_id": voice_asset_id, "voice_text": voice_text, "language": language, "quality": quality,
+               "emotion": emotion, "head_motion": head_motion, "gestures": gestures, "seed": seed,
+               "project_id": project_id}
+    return await _generate("/api/generate/talking-photo", payload, ctx, wait=wait)
 
 
 @server.tool()

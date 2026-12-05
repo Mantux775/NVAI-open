@@ -2310,6 +2310,67 @@ async def _video_upscale(job: Job, ctx: JobContext) -> list[str]:
     return [asset.id]
 
 
+class _PartContext:
+    """Fortschritt eines Teilschritts in einem Bereich des ganzen Auftrags (sprechendes Foto: erst die Stimme)."""
+
+    def __init__(self, ctx: JobContext, start: float, end: float) -> None:
+        self._ctx, self._a, self._b = ctx, start, end
+
+    def progress(self, value: float, stage: str = "", phase: str = "") -> None:
+        self._ctx.progress(self._a + (self._b - self._a) * value, stage, phase)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._ctx, name)
+
+
+@register("talking_photo")
+async def _talking_photo(job: Job, ctx: JobContext) -> list[str]:
+    """Sprechendes Foto (seit 1.8.0): TalkingHead über audio.cpp (talkinghead.py) bewegt das Gesicht eines Fotos passend
+    zu einer Aufnahme. Ohne audio_asset_id entsteht die Stimme vorher aus text wie bei der Sprecherstimme (_tts), im
+    selben Auftrag; sie kommt mit in den Verlauf. Das Video liegt beim Foto, mit project_id im Projektordner."""
+    from types import SimpleNamespace
+
+    from . import talkinghead
+    p = job.params
+    entry = _resolve_model(p, "talking_photo")
+    image = db.get_asset(p["image_asset_id"])
+    img_path = db.asset_file(image.filename) if image is not None else None
+    if image is None or img_path is None or not img_path.exists() or comfy.kind_for(img_path) != "image":
+        raise RuntimeError(t("Foto nicht gefunden oder keine Bilddatei.", "Photo not found or not an image file."))
+    created: list[str] = []
+    audio_id = p.get("audio_asset_id")
+    if not audio_id:
+        if not str(p.get("text") or "").strip():
+            raise RuntimeError(t("Es fehlt, was das Foto sagt: eine Aufnahme oder ein Text.",
+                                 "Missing what the photo says: a recording or a text."))
+        speech = SimpleNamespace(id=job.id, kind="tts", params={
+            "text": p["text"], "voice": p.get("voice") or "", "voice_asset_id": p.get("voice_asset_id"),
+            "voice_text": p.get("voice_text") or "", "language": p.get("language") or "auto",
+            "model_id": p.get("speech_model_id"), "seed": p.get("seed")})
+        created = await _tts(speech, _PartContext(ctx, 0.0, 0.3))  # type: ignore[arg-type]
+        audio_id = created[0]
+    audio = db.get_asset(audio_id)
+    audio_path = db.asset_file(audio.filename) if audio is not None else None
+    if audio is None or audio_path is None or not audio_path.exists():
+        raise RuntimeError(t(f"Aufnahme nicht gefunden: {audio_id}", f"Recording not found: {audio_id}"))
+    part = _PartContext(ctx, 0.3 if created else 0.0, 1.0)
+    # Eine 16-GB-Karte trägt nur ein großes Modell: ComfyUI räumen; TalkingHead selbst braucht rund 1,5 GB
+    if await comfy.is_running():
+        part.progress(0.01, t("gebe VRAM von ComfyUI frei", "freeing ComfyUI's VRAM"))
+        await comfy.MAIN.free_memory()
+    await talkinghead.ensure_audiocpp(part.progress)
+    mp4, _master, meta = await talkinghead.run(entry, img_path, audio_path, p, part.progress)
+    meta |= {"model_name": _name(entry), "image_asset_id": image.id, "audio_asset_id": audio.id}
+    text = str(p.get("text") or (audio.meta or {}).get("text") or audio.prompt or "")
+    asset = db.create_asset(kind="video", filename=mp4.name, job_id=job.id, prompt=text, model_id=entry["id"], meta=meta)
+    if not p.get("studio_project") and image.folder:
+        try:
+            db.move_asset(asset.id, image.folder)  # neben das Foto, etwa in seinen Projektordner
+        except (OSError, ValueError):
+            traceback.print_exc()  # bleibt im Verlauf
+    return [asset.id, *created]
+
+
 @register("tts")
 async def _tts(job: Job, ctx: JobContext) -> list[str]:
     """Sprecherstimme (seit 0.5.21): Text zu Sprache im Qwen3-TTS-Worker, einem eigenen Prozess wie die Mesh-Worker.

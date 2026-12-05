@@ -44,6 +44,7 @@ für Agenten: [CLAUDE_CODE.md](../CLAUDE_CODE.md#recommended-settings-at-a-glanc
 | Soundeffekt | Stable Audio Open; den Klang selbst beschreiben („heavy metal sword clash, single impact, bright metallic ring“), 3–8 s | rund 12 s für 6 s |
 | Musik | Stable Audio 3 Medium; ein Satz mit Gattung, Instrumenten, Stimmung, dann „BPM: 100.“; 30–120 s; kein Gesang | 60 s in rund 9–12 s |
 | Sprecherstimme über viele Sätze | Qwen3-TTS: die Stimme in einem Satz beschreiben, den besten Satz behalten und als Vorlage für die übrigen nehmen | übernommene Sätze blieben bei 0,99 Ähnlichkeit |
+| Ein Foto, das spricht | Reiter Sprache: ein Foto unter „Foto, das spricht“, ein Gesicht von vorn mit geschlossenem Mund; „Genau“ für das Ergebnis, „Schnell“ zum Ausprobieren | 7,8 s Sprache in 42 s (Genau) bzw. 17 s (Schnell); trainiert auf Englisch, deutsche Lippen weniger genau |
 
 ## Studio
 
@@ -59,7 +60,7 @@ für Agenten: [CLAUDE_CODE.md](../CLAUDE_CODE.md#recommended-settings-at-a-glanc
 | Karte | Was NVAI-open macht | Hinweis |
 |---|---|---|
 | RTX 50 | NVFP4-Fassungen, INT8-Attention für Video | die Referenzkarte aller Zeiten hier |
-| RTX 20, 30, 40 | INT8-Fassungen, INT8-Attention für Video | NVFP4 würde Schicht für Schicht entpackt, viel langsamer |
+| RTX 20, 30, 40 | INT8-Fassungen, INT8-Attention für Video; LTX-2.5 auf RTX 30/40 bis 16 GB als W4A8 (seit 1.8.0) | NVFP4 würde Schicht für Schicht entpackt, viel langsamer; W4A8 passt in 16 GB und rechnete auf einer RTX 50 so schnell wie NVFP4 |
 | Radeon RX 7000/9000 (ROCm, experimentell) | LTX-2.5 mit 1280 × 704 vorgewählt, danach hochskalieren; Generieren warnt über diesem Format; INT8-Attention für Video als Schalter auf RDNA 3 und 4 | ein 1080p-Lauf endete auf einer RX 9060 XT mit einem Absturz von Windows; [KARTEN.md](KARTEN.md) |
 | Ältere Radeons und Intel Arc (Vulkan) | GGUF-Modelle über stable-diffusion.cpp | [KARTEN.md](KARTEN.md) |
 | Jede Karte, Agenten | `estimate(kind, params)` vor einem langen Auftrag; `health().hardware` sagt, wie verlässlich Zeiten auf dieser Karte sind | auf der Referenzkarte trafen die Schätzungen die gemessenen Zeiten bis auf wenige Prozent |

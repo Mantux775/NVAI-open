@@ -51,22 +51,23 @@ from .i18n import t
 FILE = config.DATA_DIR / "engine.json"
 ENGINES = ("auto", "comfyui", "sdcpp")
 BACKENDS = ("auto", "cuda", "vulkan")
-RELEASE = "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1106-532d2c1/"
+RELEASE = "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1199-6f3aac6/"
 # Je Modus: Ordner unter external/ und die Dateien des Releases (Name, SHA-256, Bytes)
 PACKAGES: dict[str, dict[str, Any]] = {
     "vulkan": {"dir": "sdcpp", "files": [
-        ("sd-master-532d2c1-bin-win-vulkan-x64.zip",
-         "3e66222c87ca27074e1fd8ce79706eef17a8aaf39949906aa1bee7e060f22ecc", 30312081)]},
+        ("sd-master-6f3aac6-bin-win-vulkan-x64.zip",
+         "eede8c37f9d9131bb84af81b16b6dbc8444668e593db9b53701249712b2a9869", 32507865)]},
     "cuda": {"dir": "sdcpp-cuda", "files": [
-        ("sd-master-532d2c1-bin-win-cuda12-x64.zip",
-         "b087219145a382cc1b1e826318289e1f672b9bb6965977734ef0deb85fe2d03a", 412365497),
+        ("sd-master-6f3aac6-bin-win-cuda12-x64.zip",
+         "a90bcee62d686bc1c00863085ad007b638fe9ec2d2dd666e1ef2dcedfbac22fb", 429637785),
         ("cudart-sd-bin-win-cu12-x64.zip",
          "fe20366827d357c00797eebb58244dddab7fd9a348d70090c3871004c320f38d", 563452046)]},
-    # audio.cpp (Apache-2.0) fuer Ton und Stimme ohne CUDA/ROCm, dieselbe Datei wie im Setup; nur fuer die Reparatur
+    # audio.cpp (Apache-2.0) fuer Ton und Stimme ohne CUDA/ROCm, dieselbe Datei wie im Setup; Reparatur und, seit
+    # 1.8.0, das sprechende Foto auf jeder Karte (TalkingHead gibt es ab 0.9.7, talkinghead.ensure_audiocpp)
     "audio": {"dir": "audiocpp", "exe": "audiocpp_cli.exe",
-              "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.6/", "files": [
-        ("audio-v0.9.6-bin-windows-x64-vulkan.zip",
-         "94c6e1df6d98176eb5f0e3ad6c16e419f548bce3c65ccd8da97abf4c3966a7aa", 87148788)]},
+              "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/", "files": [
+        ("audio-v0.9.7-bin-windows-x64-vulkan.zip",
+         "cb0ba56ec98371c535703a1f2b86ea295a1298edfcd6aadb3d6d1fd468d992be", 88370681)]},
 }
 # Tests: Programme ausserhalb der Installation
 OVERRIDES = {"vulkan": "NVAI_SDCPP", "cuda": "NVAI_SDCPP_CUDA", "audio": "NVAI_AUDIOCPP"}
@@ -358,6 +359,12 @@ async def install(backend: str) -> None:
             if not re.search(r"(?m)^Vulkan:\d", out):
                 _no_card("audio_no_card")
                 raise RuntimeError(t("audio.cpp sieht keine Karte über Vulkan.", "audio.cpp sees no card through Vulkan."))
+            # Seit 1.8.0 auch auf NVIDIA (sprechendes Foto): die eigene Karte merken, nicht die Grafik im Prozessor
+            m = re.search(r"(?m)^ggml_vulkan: (\d+) = (.+?) \| uma: 0 ", out)
+            if m and gpu.vulkan_device() is None and load().get("vulkan_index") is None:
+                s = load()
+                s["vulkan_index"] = int(m.group(1))
+                _save(s)
         elif not re.search(r"found \d+ CUDA devices|CUDA[0-9]?\s*:|Device 0:", out):
             raise RuntimeError(t("Die CUDA-Fassung findet keine NVIDIA-Karte.", "The CUDA build finds no NVIDIA card."))
         shutil.rmtree(dest, ignore_errors=True)

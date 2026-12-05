@@ -292,11 +292,51 @@ def _cold(kind: str, entry: dict[str, Any] | None, comfy_up: bool) -> dict[str, 
     return {k: v for k, v in out.items() if v}
 
 
+# Sprechendes Foto (seit 1.8.0), gemessen auf der RTX 5060 Ti über Vulkan, Foto 1920 × 1088, samt Laden: 7,8 s Sprache
+# „Genau“ 42 s, „Schnell“ 17 s (5,0 bzw. 2,0 s je Sekunde Sprache und 3 s Laden); MP4 und verlustfreie Kopie rund 1,2 s
+# je Sekunde. Ohne Aufnahme kommt die Sprecherstimme dazu; ihre Länge aus dem Text (rund 14 Zeichen je Sekunde).
+TALK_PER_S = {"full": 5.0, "fast": 2.0}
+TALK_ENCODE_PER_S, TALK_LOAD_S, SPEECH_CHARS_PER_S = 1.2, 3.0, 14.0
+
+
+def _talking_photo(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> dict[str, Any]:
+    speech_s: float | None = None
+    extra = 0.0
+    if p.get("audio_asset_id"):
+        a = db.get_asset(str(p["audio_asset_id"]))
+        meta = (a.meta or {}) if a is not None else {}
+        for key in ("seconds", "duration_s", "duration"):
+            if isinstance(meta.get(key), (int, float)) and meta[key] > 0:
+                speech_s = float(meta[key])
+                break
+    elif str(p.get("text") or "").strip() or p.get("text_chars"):
+        # Die Oberfläche schickt statt des Textes seine Länge (text_chars, gerundet), damit nicht jeder Tastendruck fragt
+        chars = len(str(p.get("text") or "").strip()) or int(p.get("text_chars") or 0)
+        speech_s = chars / SPEECH_CHARS_PER_S
+        tts = one("tts", {k: p.get(k) for k in ("voice", "voice_asset_id", "voice_text", "language")}
+                  | {"text": p.get("text") or "x" * chars, "model_id": p.get("speech_model_id")}, comfy_up, prof)
+        extra = float(tts.get("seconds") or 0.0)
+    if speech_s is None:
+        return {"seconds": None, "source": "unknown", "runs": 0, "cold": {}, "model_id": p.get("model_id")}
+    speech_s = min(speech_s, 30.0)
+    per = TALK_PER_S["fast" if p.get("quality") == "fast" else "full"]
+    secs = TALK_LOAD_S + (per + TALK_ENCODE_PER_S) * speech_s
+    speed = prof.get("speed")
+    source = "estimate"
+    if speed:
+        secs /= float(speed)
+    if prof.get("name") != prof.get("reference"):
+        source = "rough"  # nur auf der Referenzkarte gemessen; Vulkan-Tempo anderer Karten weicht stärker ab
+    return {"seconds": round(secs + extra, 1), "source": source, "runs": 0, "cold": {}, "model_id": p.get("model_id")}
+
+
 def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] | None = None) -> dict[str, Any]:
     """Schätzung für einen Auftrag, wie ihn /api/generate/* bekäme. Antwort: seconds (Rechenzeit, None = unbekannt),
     source, runs (eigene Läufe in der Schätzung), cold (Sekunden für Start und Laden, nur wenn sie anfallen)."""
     p = params or {}
     prof = prof or hardware.profile()
+    if kind == "talking_photo":
+        return _talking_photo(p, comfy_up, prof)
     kind_of_model = {"txt2img": "image", "txt2video": "video", "txt2audio": "audio", "tts": "speech",
                      "img23d": "3d"}.get(kind)
     model_id = p.get("model_id") or (registry.get_active_model(kind_of_model) if kind_of_model else None) or ""

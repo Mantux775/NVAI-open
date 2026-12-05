@@ -328,6 +328,17 @@ free below US$10 million revenue; the repository is gated. Sizes are multiples o
 8n+1 frames (97 = 4 s, 121 = 5 s), up to 20 s. On 16 GB keep a clip at 1920 × 832 to 6 s at most; longer scenes are
 made of several clips.
 
+**W4A8 (`ltx25-distilled-w4a8`, since 1.8.0):** transformer and text encoder with 4-bit weights, computed with INT8
+kernels (quantized by neuregex in ComfyUI's own format, same license): 12.5 instead of 21.5 GB and 10.6 instead of
+15.4 GB, 26.5 GB to download in all. Measured on an RTX 5060 Ti (5 s from text, INT8 attention): as fast as NVFP4
+(720p 60 instead of 62 s, the first job 88 instead of 96 s; 1080p 170 instead of 172 s), an equivalent picture (one
+scene, faces clean, slightly sharper) and a peak of 11.3 instead of 15.8 GB of system memory in the first job. NVAI-open
+recommends it on RTX 30 and 40 cards whose graphics memory cannot hold the INT8 transformer (up to 16 GB; by neuregex's
+measurement on an L40S limited to 16 GB 70 instead of 232 s with the INT8 files). With 24 GB INT8 stays, on RTX 20
+too (it would unpack W4A8 layer by layer), on RTX 50 NVFP4.
+
+![LTX-2.5, the same prompt and seed at 1920 × 1088, frame 60: NVFP4 in 172 s and W4A8 in 170 s, both with the baker, the steam and the customer](images/ltx-w4a8.jpg)
+
 | Way | Parameter | Measured |
 |---|---|---|
 | Text to video | – | 5 s at 1280 × 704 in 76 s, 1920 × 1088 in about 160 s |
@@ -632,6 +643,34 @@ curl -X POST http://127.0.0.1:8100/api/generate/speech -H "Content-Type: applica
 ```
 
 From Claude Code the same works with the MCP tool `generate_speech`.
+
+### Talking photo (since 1.8.0)
+
+TalkingHead by Ampixa (`talkinghead-ampixa`, Apache-2.0, 0.4 GB) makes a portrait speak: from a photo and a speech
+recording it makes a video with matching lips, a slight head movement and blinking. The face goes back into the
+original photo, 25 frames per second with the sound of the recording. It is a distilled version of Ditto with the
+LivePortrait renderer and runs through audio.cpp and Vulkan on every card, without ComfyUI; on NVIDIA audio.cpp
+(88 MB) loads itself the first time. Step by step with screenshots: [TALKING_PHOTO.md](TALKING_PHOTO.md)
+
+- **Where:** Generate → Speech: put a photo into "Photo that speaks", write the text and choose the voice as usual; the
+  voice is made first, then the face moves. Under every image there is the next step "🗣 Make it speak", under a voice
+  line "🗣 Make a photo speak it". Over MCP `talking_photo`, over REST `/api/generate/talking-photo`.
+- **The photo:** one face, from the front, mouth closed, not tiny in the picture. Larger photos are reduced to 2 MP.
+- **Language:** trained on English and Nepali. German works; the lips match it less closely, so watch the result.
+- **Quality:** "Exact" (default) or "Fast" (a smaller renderer, a little softer).
+- **Measured** on an RTX 5060 Ti, photo 1920 × 1088, loading included: 7.8 s of German speech in 42 s (exact) or 17 s
+  (fast), 5 s of English in 24 or 12 s; the MP4 and the lossless copy for the Studio take about 6 s per 5 s more. At
+  most 30 s per job.
+- DITTO, which audio.cpp can also run, is not used: it needs InsightFace, whose models are for research only.
+
+![TalkingHead: a generated photo and four moments of it speaking a line of the narrator voice, the mouth opens and closes with the words](images/talking-photo.jpg)
+
+```bash
+curl -X POST http://127.0.0.1:8100/api/generate/talking-photo -H "Content-Type: application/json" -d '{
+  "image_asset_id": "<photo>", "text": "Good morning! The rolls are fresh from the oven.",
+  "voice": "a warm, friendly female voice in her forties", "language": "en"}'
+# an existing recording instead of a text: "audio_asset_id": "<voice line>"
+```
 
 ---
 

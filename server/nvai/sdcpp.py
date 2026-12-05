@@ -189,7 +189,9 @@ def _vae_direct() -> tuple[str, ...]:
 # 1.2 und 16-Bit-Speicherzugriff, storageBuffer16BitAccess), (3) der Rechenpuffer eines Teils liegt mit GB im
 # Arbeitsspeicher (im Fehlerfall 9295 MB für Wan 2.1 1.3B, sonst 0,02 bis 212 MB; Text-Encoder rechnen als INT8 gewollt
 # auf dem Prozessor, gemma4_12b 2213 MB, und zählen nicht). Formate aus 60 aufgezeichneten Läufen (3.12. und 5.12.2026).
-_CPU_PLAN = re.compile(r"\[I\]\s+(DiT|VAE)\s+params\b.*->\s*compute\s+CPU\b", re.IGNORECASE)
+# Seit master-1199 (1.8.0) heißt die Planzeile „[V] load_dit: 2708.92 MB params, compute Vulkan0, params Vulkan0“
+_CPU_PLAN = re.compile(r"\[I\]\s+(DiT|VAE)\s+params\b.*->\s*compute\s+CPU\b"
+                       r"|\[[IV]\]\s+load_(dit|vae):.*\bcompute\s+CPU\b", re.IGNORECASE)
 _CPU_BUFFER = re.compile(r"(\S+) compute buffer size:\s*([\d.]+) MB\(RAM\) on CPU")
 _TEXT_PARTS = ("clip", "t5", "umt5", "qwen", "gemma", "llm", "ltxav_text")
 CPU_BUFFER_MB = 1024.0
@@ -202,7 +204,8 @@ def cpu_fallback(line: str) -> dict[str, Any] | None:
         return {"part": "all", "reason": "no_device"}
     m = _CPU_PLAN.search(line)
     if m:
-        return {"part": m.group(1), "reason": "plan"}
+        part = m.group(1) or {"dit": "DiT", "vae": "VAE"}[m.group(2).lower()]
+        return {"part": part, "reason": "plan"}
     m = _CPU_BUFFER.search(line)
     if m and float(m.group(2)) >= CPU_BUFFER_MB and not m.group(1).lower().startswith(_TEXT_PARTS):
         return {"part": m.group(1), "reason": "buffer", "ram_mb": int(float(m.group(2)))}

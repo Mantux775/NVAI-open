@@ -7,7 +7,7 @@ export type AssetKind = 'image' | 'audio' | 'video' | 'mesh' | 'upload'
 /** 'controlnet' erzeugt nichts eigenstaendig — es ist ein Zusatz zum Bild-Modus. Ebenso 'upscale'
  * (SeedVR2): es schärft beim Restaurieren; 'video_upscale' (RelayVSR, seit 0.5.23) verdoppelt fertige Videos. */
 export type ModelKind = 'image' | 'audio' | 'speech' | 'video' | '3d' | 'controlnet' | 'lora' | 'upscale' | 'interpolate'
-  | 'video_upscale'
+  | 'video_upscale' | 'talking_photo'
 
 /** Eine LoRA beim Generieren: Katalog-ID (kind 'lora') und Stärke. */
 export interface LoraRef {
@@ -889,6 +889,26 @@ export interface SpeechParams {
 
 export type SpeechLanguage = 'auto' | 'de' | 'en' | 'fr' | 'es' | 'it' | 'pt' | 'ru' | 'zh' | 'ja' | 'ko'
 
+/** Sprechendes Foto (seit 1.8.0, server: TalkingPhotoRequest): ein Porträt spricht eine Aufnahme oder einen Text, den
+ *  die Sprecherstimme im selben Auftrag vorher spricht. */
+export interface TalkingPhotoParams {
+  image_asset_id: string
+  audio_asset_id?: string | null
+  text?: string
+  voice?: string
+  voice_asset_id?: string | null
+  voice_text?: string
+  language?: SpeechLanguage
+  speech_model_id?: string | null
+  model_id?: string | null
+  quality?: 'full' | 'fast'
+  emotion?: string | null
+  head_motion?: number | null
+  gestures?: boolean
+  seed?: number | null
+  project_id?: string | null
+}
+
 /** Sprachen von Qwen3-TTS, jeweils in ihrer eigenen Schreibweise (nur „Automatisch“ übersetzt). */
 export const SPEECH_LANGUAGES: { id: SpeechLanguage; label: string }[] = [
   { id: 'auto', label: t('Automatisch', 'Automatic') },
@@ -1491,6 +1511,9 @@ export const api = {
   /** Foto restaurieren (seit 0.5.11): Schäden entfernen, einfärben, schärfen. */
   restoreImage: (p: RestoreParams) =>
     req<Job>('/api/image/restore', { method: 'POST', body: JSON.stringify(p) }),
+  /** Sprechendes Foto (seit 1.8.0): TalkingHead über audio.cpp, Ergebnis Video (und die Stimme, wenn sie neu ist). */
+  talkingPhoto: (p: TalkingPhotoParams) =>
+    req<Job>('/api/generate/talking-photo', { method: 'POST', body: JSON.stringify(p) }),
   /** Video hochskalieren (seit 0.5.23): RelayVSR verdoppelt Breite und Höhe, Ton und Bildrate bleiben. */
   upscaleVideo: (p: { asset_id: string; detail?: number; model_id?: string | null; project_id?: string | null }) =>
     req<Job>('/api/video/upscale', { method: 'POST', body: JSON.stringify(p) }),
@@ -1691,6 +1714,7 @@ export const KIND_LABEL: Record<ModelKind, string> = {
   upscale: t('Hochskalieren', 'Upscale'),
   interpolate: t('Zwischenbilder', 'Frame interpolation'),
   video_upscale: t('Video hochskalieren', 'Upscale video'),
+  talking_photo: t('Sprechendes Foto', 'Talking photo'),
 }
 
 /** Anzeigenamen der LoRA-Basen (server: loras.BASES). */

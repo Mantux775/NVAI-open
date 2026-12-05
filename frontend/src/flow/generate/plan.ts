@@ -3,7 +3,7 @@
 // die Zeit am Knopf zu dem passt, was wirklich läuft.
 import {
   api, type Asset, type AudioParams, type ImageParams, type Job, type Mesh3DParams, type ModelInfo, type RestoreParams,
-  type SpeechParams, type VideoParams,
+  type SpeechParams, type TalkingPhotoParams, type VideoParams,
 } from '../../api'
 import type { EstimateItem } from '../estimate'
 
@@ -11,6 +11,7 @@ export type Plan =
   | { kind: 'txt2img'; params: ImageParams }
   | { kind: 'restore'; params: RestoreParams }
   | { kind: 'tts'; params: SpeechParams }
+  | { kind: 'talking_photo'; params: TalkingPhotoParams }
   | { kind: 'txt2audio'; params: AudioParams }
   | { kind: 'txt2video'; params: VideoParams }
   | { kind: 'img23d'; params: Mesh3DParams }
@@ -24,6 +25,7 @@ export function sendPlan(p: Plan): Promise<Job> {
     case 'txt2img': return api.generateImage(p.params)
     case 'restore': return api.restoreImage(p.params)
     case 'tts': return api.generateSpeech(p.params)
+    case 'talking_photo': return api.talkingPhoto(p.params)
     case 'txt2audio': return api.generateAudio(p.params)
     case 'txt2video': return api.generateVideo(p.params)
     case 'img23d': return api.generate3D(p.params)
@@ -45,6 +47,8 @@ export function estimateItem(p: Plan | null | undefined): EstimateItem {
   for (const [k, v] of Object.entries(p.params as unknown as Record<string, unknown>)) {
     if (!TEXT_KEYS.has(k)) params[k] = v
   }
+  // Sprechendes Foto: die Länge des Textes bestimmt die Zeit (gerundet, damit nicht jeder Tastendruck neu fragt)
+  if (p.kind === 'talking_photo' && p.params.text) params.text_chars = Math.round(p.params.text.length / 20) * 20
   return { kind: p.kind, params }
 }
 

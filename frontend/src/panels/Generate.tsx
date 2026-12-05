@@ -266,7 +266,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // seitdem ein Weg und kein eigener Schalter mehr.
   const [way, setWay] = useState<VideoWay>('text')
   // Welche Auswahl unter den Plätzen des Wegs offen ist
-  const [slotOpen, setSlotOpen] = useState<'start' | 'end' | 'layout' | 'extend' | null>(null)
+  const [slotOpen, setSlotOpen] = useState<'start' | 'end' | 'layout' | 'extend' | 'talk' | null>(null)
+  // 🗣 Sprechendes Foto (seit 1.8.0): mit einem Foto wird aus „Text sprechen“ ein sprechendes Foto; talkAudio = eine
+  // vorhandene Aufnahme statt eines neuen Textes (nächster Schritt unter einer Sprachaufnahme)
+  const [talkPhoto, setTalkPhoto] = useState('')
+  const [talkAudio, setTalkAudio] = useState<{ id: string; name: string } | null>(null)
+  const [talkQuality, setTalkQuality] = useState<'full' | 'fast'>('full')
+  const talkFileRef = useRef<HTMLInputElement>(null)
   const [quality, setQuality] = useState<'standard' | 'dfr'>('standard')
   // DFR ist die Vorgabe, sobald das Detail-LoRA installiert ist (Nutzer, 24.10.: "die höhere Qualität
   // immer bevorzugen, aber darauf hinweisen"), bis jemand die Qualität selbst umstellt.
@@ -1229,9 +1235,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           : way === 'layout' ? !!guideId && !!vfeat?.layout
             : way === 'extend' ? !!extendId
               : true
+  const talkModel = models.find((m) => m.kind === 'talking_photo' && m.installed && m.usable !== false)
+  const talkNeed = talkModel ? undefined : models.find((m) => m.kind === 'talking_photo' && m.usable !== false)
   const canGenerate =
     mode === 'speech'
-      ? !!prompt.trim() && (voiceMode === 'design' || !!voiceAsset)
+      ? (talkPhoto && !talkModel ? false
+        : talkPhoto && talkAudio ? true
+          : !!prompt.trim() && (voiceMode === 'design' || !!voiceAsset))
       : mode === 'restore'
       ? restoreReady
       : mode === '3d'
@@ -1622,8 +1632,73 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     // Eine eigene Sprecherzeile kennt ihren Text: dann wortgenau übernehmen
     if (ref?.meta?.speech && typeof ref.meta.text === 'string') setVoiceText(ref.meta.text)
   }
+  // 🗣 Sprechendes Foto (seit 1.8.0): optionales Foto über dem Text; TalkingHead bewegt danach das Gesicht
+  const talkSection = () => (
+    <div className="talk-photo">
+      <h3>{t('Foto, das spricht (optional)', 'Photo that speaks (optional)')}</h3>
+      <div className="gen-slots">
+        <Slot key="talk" label={t('Foto', 'Photo')} asset={slotImage(talkPhoto)} accept="image"
+          empty={t('optional: wählen oder hierher ziehen', 'optional: choose or drag here')}
+          open={slotOpen === 'talk'} onToggle={() => setSlotOpen((o) => (o === 'talk' ? null : 'talk'))}
+          onClear={() => { setTalkPhoto(''); setTalkAudio(null) }} {...dropImage((id) => setTalkPhoto(id))} />
+      </div>
+      {slotOpen === 'talk' && (
+        <div className="gen-pick">
+          {imageGrid(talkPhoto, (id) => { setTalkPhoto(id); setSlotOpen(null) })}
+          <button type="button" className="btn small ghost full" onClick={() => talkFileRef.current?.click()}>
+            {t('Bild hochladen', 'Upload image')}
+          </button>
+          <input ref={talkFileRef} type="file" accept="image/*" hidden onChange={(e) => {
+            const f = e.target.files?.[0]
+            e.target.value = ''
+            if (f) uploadImage(f).then((a) => { if (a) { setTalkPhoto(a.id); setSlotOpen(null) } })
+          }} />
+        </div>
+      )}
+      {talkPhoto && (
+        <>
+          <div className="gen-chips">
+            <ChipSelect label={t('Qualität', 'Quality')} value={talkQuality}
+              options={[{ value: 'full', label: t('Genau (Vorgabe)', 'Exact (default)') },
+                { value: 'fast', label: t('Schnell, etwas weicher', 'Fast, slightly softer') }]}
+              onChange={(v) => setTalkQuality(v === 'fast' ? 'fast' : 'full')}
+              display={talkQuality === 'fast' ? t('Schnell', 'Fast') : t('Genau', 'Exact')} />
+          </div>
+          <p className="hint small">
+            {t('TalkingHead bewegt Lippen, Kopf und Lider passend zur Stimme; das Gesicht kommt zurück ins Foto, das Video '
+              + 'hat 25 Bilder je Sekunde und den Ton der Aufnahme. Am besten ein Foto von vorn, ein Gesicht, Mund geschlossen. '
+              + 'Trainiert auf Englisch: Andere Sprachen gehen, die Lippen treffen sie weniger genau. Höchstens 30 s. '
+              + 'Gemessen: 7,8 s Sprache in 42 s (Genau) bzw. 17 s (Schnell).',
+            'TalkingHead moves lips, head and eyelids to match the voice; the face goes back into the photo, the video has '
+              + '25 frames per second and the sound of the recording. Best: a photo from the front, one face, mouth closed. '
+              + 'Trained on English: other languages work, the lips match them less closely. At most 30 s. Measured: '
+              + '7.8 s of speech in 42 s (exact) or 17 s (fast).')}
+          </p>
+          {!talkModel && talkNeed && (
+            <p className="hint small">
+              {t('Dafür fehlt noch TalkingHead (0,4 GB). ', 'This still needs TalkingHead (0.4 GB). ')}
+              <button type="button" className="btn small" onClick={() => setNextNeed({ step: 'talk', model: talkNeed })}>
+                {t('Laden …', 'Download …')}
+              </button>
+            </p>
+          )}
+          {talkAudio && (
+            <p className="talk-audio">
+              {t('Spricht die Aufnahme: ', 'Speaks the recording: ')}<strong>{talkAudio.name}</strong>{' '}
+              <button type="button" className="btn small ghost" onClick={() => setTalkAudio(null)}>
+                {t('stattdessen einen Text sprechen', 'speak a text instead')}
+              </button>
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  )
+
   const speechControls = () => (
     <>
+      {talkSection()}
+      {!(talkPhoto && talkAudio) && (<>
       <h3>{t('Text', 'Text')}</h3>
       <textarea
         ref={promptRef}
@@ -1718,6 +1793,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       <select value={speechLang} onChange={(e) => setSpeechLang(e.target.value as SpeechLanguage)}>
         {SPEECH_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
       </select>
+      </>)}
     </>
   )
 
@@ -1911,6 +1987,20 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         },
       }
     }
+    if (mode === 'speech' && talkPhoto) {
+      return {
+        kind: 'talking_photo',
+        params: {
+          image_asset_id: talkPhoto, audio_asset_id: talkAudio?.id ?? null,
+          text: talkAudio ? '' : prompt,
+          voice: voiceMode === 'design' ? voiceDesc : '',
+          voice_asset_id: voiceMode === 'clone' ? voiceAsset || null : null,
+          voice_text: voiceMode === 'clone' ? voiceText : '',
+          language: speechLang, speech_model_id: common.model_id, quality: talkQuality,
+          seed: common.seed, project_id: common.project_id,
+        },
+      }
+    }
     if (mode === 'speech') {
       return {
         kind: 'tts',
@@ -1966,7 +2056,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         : batch > 1 ? t(`${batch} Bilder erzeugen`, `Create ${batch} images`) : t('Bild erzeugen', 'Create image'))
     : mode === 'video' ? (way === 'extend' ? t('Video verlängern', 'Extend video') : t('Video erzeugen', 'Create video'))
       : mode === 'audio' ? (selected?.family === 'stable_audio3' ? t('Musik erzeugen', 'Create music') : t('Ton erzeugen', 'Create sound'))
-        : mode === 'speech' ? t('Text sprechen', 'Speak the text')
+        : mode === 'speech' ? (talkPhoto ? t('Foto sprechen lassen', 'Make the photo speak') : t('Text sprechen', 'Speak the text'))
           : mode === '3d' ? t('Mesh erzeugen', 'Create mesh')
             : t('Foto restaurieren', 'Restore photo')
 
@@ -2270,7 +2360,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const ltxOnly = (m: ModelInfo) => m.kind === 'video' && m.family === 'ltx25'
   const ltxNext = (curVideoModel?.family === 'ltx25' ? curVideoModel : undefined) ?? pickRunnable(models, ltxOnly, ['ltx25'])
   const ltxNeed = ltxNext ? undefined : pickMissing(models, ltxOnly, ['ltx25'])
-  const extendPlan: Plan | null = picked?.kind === 'video' && (ltxNext ?? ltxNeed) ? (() => {
+  // Ein sprechendes Foto (TalkingHead, seit 1.8.0) verlängert, druckt oder rechnet sein Gesicht nicht nach: die Lippen
+  // gingen verloren (Gesicht nachrechnen ist nur für Clips ohne Sprechen) bzw. es ergäbe keinen Sinn
+  const talkingResult = !!picked?.meta?.talking_photo
+  const extendPlan: Plan | null = picked?.kind === 'video' && !talkingResult && (ltxNext ?? ltxNeed) ? (() => {
     const m = (ltxNext ?? ltxNeed)!
     const s = videoSetupFor(m)
     const w = Number(picked.meta?.width) || s.size.w
@@ -2311,7 +2404,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const fromLineage = picked && lineagePhoto?.id === picked.id ? lineagePhoto.photo : null
   const faceRef = fromLineage || jobRefs[jobRefs.length - 1] || personPhotoId || ''
   const faceRefName = sourceImages.find((a) => a.id === faceRef)?.filename.split('/').pop()
-  const facePlan: Plan | null = picked && (picked.kind === 'image' || picked.kind === 'video') && faceRef && faceRef !== picked.id
+  const facePlan: Plan | null = picked && (picked.kind === 'image' || picked.kind === 'video') && !talkingResult && faceRef && faceRef !== picked.id
     ? { kind: 'face_fix', params: { asset_id: picked.id, reference_asset_id: faceRef, project_id: projectId || null } }
     : null
   // ⇧ Fertigstellen (Jeveration, seit 1.2.0): ein Entwurf als Startbild für Qwen-Image-2512, mit Wuli Turbo, wenn geladen
@@ -2577,7 +2670,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     }
     // 🏷 Produktdruck wiederherstellen (Nutzer 2.12.2026): unter jedem Video; die Vorlage wählt man im Feld darunter
     // (vorgewählt: die Referenz oder das Startbild des Auftrags, da steht das Produkt meist drauf)
-    if (picked.kind === 'video') {
+    if (picked.kind === 'video' && !talkingResult) {
       const open = printFor === picked.id
       nextSteps.push({
         key: 'print', icon: '🏷', label: t('Druck wiederherstellen', 'Restore print'), primary: true,  // erzeugt etwas: grün (Nutzer 5.12.2026)
@@ -2648,6 +2741,36 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           setVoiceAsset(picked.id)
           setVoiceText(String(picked.meta?.text ?? picked.prompt ?? ''))
           setFocusPrompt((n) => n + 1)
+        },
+      })
+    }
+    // 🗣 Sprechendes Foto (seit 1.8.0): ein Bild spricht einen Text, eine Sprachaufnahme kommt in ein Foto
+    if (picked.kind === 'image') {
+      nextSteps.push({
+        key: 'talk', icon: '🗣', label: t('Sprechen lassen', 'Make it speak'),
+        small: t('Text und Stimme wählen, TalkingHead bewegt das Gesicht', 'choose text and voice, TalkingHead moves the face'),
+        title: t('Das Bild spricht einen Text: erst entsteht die Stimme, dann bewegt TalkingHead Lippen, Kopf und Lider. Am besten '
+          + 'ein Gesicht von vorn mit geschlossenem Mund.',
+        'The image speaks a text: first the voice is made, then TalkingHead moves lips, head and eyelids. Best with one face from '
+          + 'the front, mouth closed.'),
+        onClick: () => {
+          setNextNeed(null)
+          setMode('speech')
+          setTalkPhoto(picked.id)
+          setTalkAudio(null)
+          setFocusPrompt((n) => n + 1)
+        },
+      })
+    }
+    if (picked.kind === 'audio' && picked.meta?.speech) {
+      nextSteps.push({
+        key: 'talk-audio', icon: '🗣', label: t('Foto sprechen lassen', 'Make a photo speak it'),
+        small: t('ein Foto wählen, das diese Aufnahme spricht', 'choose a photo that speaks this recording'),
+        onClick: () => {
+          setNextNeed(null)
+          setMode('speech')
+          setTalkAudio({ id: picked.id, name: assetName(picked) })
+          setSlotOpen('talk')
         },
       })
     }

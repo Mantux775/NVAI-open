@@ -54,6 +54,7 @@ from .schemas import (
     Job,
     ModelInfo,
     RestoreImageRequest,
+    TalkingPhotoRequest,
     UpscaleVideoRequest,
     FaceFixRequest,
     TextRestoreRequest,
@@ -1187,6 +1188,27 @@ async def upscale_video(req: UpscaleVideoRequest) -> Job:
                                    "Upscaling needs RelayVSR: download it under “Models” (5.3 GB)."))
     # Der Prompt des Quellvideos, damit der Verlauf den Auftrag auch ohne Ergebnis (Fehler) zuordnen kann.
     return await jobs.submit("video_upscale", {**_job_params(req), "prompt": asset.prompt or ""})
+
+
+@app.post("/api/generate/talking-photo", response_model=Job)
+async def generate_talking_photo(req: TalkingPhotoRequest) -> Job:
+    """Sprechendes Foto (seit 1.8.0, jobs._talking_photo): ein Porträt spricht eine Aufnahme oder einen Text."""
+    image = db.get_asset(req.image_asset_id)
+    if image is None or comfy.kind_for(Path(image.filename)) != "image":
+        raise HTTPException(404, t(f"Foto nicht gefunden: {req.image_asset_id}", f"Photo not found: {req.image_asset_id}"))
+    if req.audio_asset_id:
+        if db.get_asset(req.audio_asset_id) is None:
+            raise HTTPException(404, t(f"Aufnahme nicht gefunden: {req.audio_asset_id}",
+                                       f"Recording not found: {req.audio_asset_id}"))
+    elif not req.text.strip():
+        raise HTTPException(422, t("Es fehlt, was das Foto sagt: audio_asset_id oder text.",
+                                   "Missing what the photo says: audio_asset_id or text."))
+    model_id = req.model_id or registry.get_active_model("talking_photo")
+    entry = registry.get_entry(model_id) if model_id else None
+    if entry is None or entry.get("kind") != "talking_photo" or not registry.is_installed(entry):
+        raise HTTPException(409, t("Für das sprechende Foto fehlt TalkingHead: unter „Modelle“ laden (0,4 GB).",
+                                   "The talking photo needs TalkingHead: download it under “Models” (0.4 GB)."))
+    return await jobs.submit("talking_photo", {**_job_params(req), "prompt": req.text or ""})
 
 
 @app.get("/api/assets/{asset_id}/face-photo")

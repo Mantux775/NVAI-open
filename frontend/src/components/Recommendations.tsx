@@ -154,6 +154,17 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
+      head: t('Ein Foto spricht (TalkingHead)', 'A photo speaks (TalkingHead)'),
+      text: t(
+        'Ein Foto unter „Foto, das spricht“: Erst entsteht die Stimme, dann bewegt TalkingHead Lippen, Kopf und Lider. '
+          + 'Ein Gesicht von vorn, Mund geschlossen. Gemessen: 7,8 s Sprache in 42 s („Genau“) bzw. 17 s („Schnell“). '
+          + 'Trainiert auf Englisch: deutsche Lippen sitzen weniger genau, das Ergebnis ansehen. Höchstens 30 s.',
+        'A photo under “Photo that speaks”: first the voice is made, then TalkingHead moves lips, head and eyelids. One '
+          + 'face from the front, mouth closed. Measured: 7.8 s of speech in 42 s (“Exact”) or 17 s (“Fast”). Trained '
+          + 'on English: German lips match less exactly, watch the result. At most 30 s.',
+      ),
+    },
+    {
       head: t('Lizenz', 'License'),
       text: t(
         'Apache-2.0, kommerziell ohne Umsatzgrenze. Stimmen nur aus Aufnahmen übernehmen, deren Sprecher zugestimmt '
@@ -880,6 +891,12 @@ export function Recommendations({ mode }: { mode: RecommendationMode }) {
 // geben, was am besten funktioniert. kurz und klar.“ / „bei fotos auch.“). Ein bis zwei Sätze, nur Gemessenes (RTX 5060 Ti);
 // je Modell, sonst je Modellfamilie, sonst je Reiter. Ausführlich steht es im Kasten „Empfohlene Einstellungen“.
 const TIP_BY_ID: Record<string, string> = {
+  // LTX-2.5 W4A8 (seit 1.8.0): RTX 5060 Ti, 5 s aus Text, INT8-Attention, gemessen 5.12.2026 gegen NVFP4
+  'ltx25-distilled-w4a8': t(
+    'Für RTX 30/40 bis 16 GB: Die INT8-Fassung passt dort nicht in den Grafikspeicher, diese schon. Auf einer RTX 50 '
+      + 'so schnell wie NVFP4 (720p 60 statt 62 s), gleichwertiges Bild, 4,5 GB weniger Arbeitsspeicher.',
+    'For RTX 30/40 with up to 16 GB: the INT8 version does not fit into the graphics memory there, this one does. On '
+      + 'an RTX 50 as fast as NVFP4 (720p 60 instead of 62 s), an equivalent picture, 4.5 GB less system memory.'),
   'qwen-image-2512-lightning': t(
     'Nur für Entwürfe (8 Schritte, rund 17 s). Endassets mit der vollen Fassung und 50 Schritten.',
     'For drafts only (8 steps, about 17 s). Final assets with the full version and 50 steps.'),

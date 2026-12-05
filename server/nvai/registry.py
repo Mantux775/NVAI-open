@@ -638,6 +638,8 @@ def gpu_advice(entry: dict[str, Any]) -> dict[str, Any]:
     slow = not fp4 and (info.get("pcie_gbps") or 99.0) <= SLOW_PCIE_GBPS
     swap = _slow_bus_swap(info) if slow else {}
     picks = [swap.get(i, i) for i in picks]
+    w4a8 = _w4a8_swap(info) if not fp4 and cc >= 8.0 else {}
+    picks = [w4a8.get(i, i) for i in picks]
     note = ""
     fmt = _precision(entry)
     link = f"PCIe {info.get('pcie_gen')} x{info.get('pcie_width')}, {_dec(info.get('pcie_gbps'))} GB/s"
@@ -671,6 +673,21 @@ def gpu_advice(entry: dict[str, Any]) -> dict[str, Any]:
         note = t(f"{info['name']} hat keine FP8-Einheiten: das Modell wird hochgerechnet "
                  "und läuft langsamer.",
                  f"{info['name']} has no FP8 units: the model is upcast and runs slower.")
+    elif entry["id"] in w4a8:
+        note = t(f"Passt nicht in die {_dec(info.get('vram_total_gb'))} GB von {info['name']}: Die W4A8-Fassung "
+                 "(12,5 GB, dieselben INT8-Kerne) passt hinein und ist hier empfohlen.",
+                 f"Does not fit into the {info.get('vram_total_gb')} GB of {info['name']}: the W4A8 version (12.5 GB, "
+                 "the same INT8 kernels) fits and is recommended here.")
+    elif entry["id"] in catalog.W4A8_TWINS.values() and cc < 8.0:
+        note = t(f"{info['name']} rechnet W4A8 nicht mit INT8-Kernen, sondern entpackt jede Schicht: langsamer. "
+                 "Hier ist die INT8-Fassung gedacht.",
+                 f"{info['name']} does not compute W4A8 with INT8 kernels but unpacks every layer: slower. The INT8 "
+                 "version is meant for this card.")
+    elif entry["id"] in catalog.W4A8_TWINS.values() and fp4:
+        note = t("Auf RTX 50 so schnell wie die NVFP4-Fassung (gemessen auf einer RTX 5060 Ti: 5 s in 720p 60 statt "
+                 "62 s) und 11 GB kleiner; wer NVFP4 schon hat, braucht sie nicht.",
+                 "On RTX 50 as fast as the NVFP4 version (measured on an RTX 5060 Ti: 5 s at 720p in 60 instead of "
+                 "62 s) and 11 GB smaller; if you already have NVFP4, you do not need it.")
     return {"recommended": entry["id"] in picks, "gpu_note": note}
 
 
@@ -701,6 +718,19 @@ def _slow_bus_swap(info: dict[str, Any]) -> dict[str, str]:
         if twin and twin.get("model_gb") and old["model_gb"] > vram >= twin["model_gb"]:
             swap[old_id] = twin["id"]
     return swap
+
+
+def _w4a8_swap(info: dict[str, Any]) -> dict[str, str]:
+    """INT8-ID -> W4A8-ID (catalog.W4A8_TWINS, seit 1.8.0), wenn die INT8-Fassung nicht in den Grafikspeicher passt
+    (RTX 30/40 bis 16 GB); mit 24 GB bleibt INT8."""
+    vram = float(info.get("vram_total_mb") or 0) * 1024 * 1024 / 1e9
+    by_id = {e["id"]: e for e in all_entries()}
+    out: dict[str, str] = {}
+    for old_id, new_id in catalog.W4A8_TWINS.items():
+        old, new = by_id.get(old_id), by_id.get(new_id)
+        if old and new and float(old.get("model_gb") or 0) > vram:
+            out[old_id] = new_id
+    return out
 
 
 def _jeveration_advice() -> dict[str, Any]:
@@ -822,6 +852,13 @@ def _no_rocm_advice(entry: dict[str, Any], mode: dict[str, Any]) -> dict[str, An
     vulkan = sdcpp.active()
     if kind == "lora":
         return {"recommended": False, "gpu_note": "", "usable": True}
+    if kind == "talking_photo":
+        # Sprechendes Foto (seit 1.8.0): TalkingHead rechnet über audio.cpp und Vulkan, auf jeder Karte gleich
+        return {"recommended": True, "usable": True, "gpu_note": t(
+            "Läuft über Vulkan (audio.cpp) wie auf NVIDIA; gemessen auf einer RTX 5060 Ti: 7,8 s Sprache in 42 s, ältere "
+            "Radeons brauchen länger.",
+            "Runs through Vulkan (audio.cpp) as on NVIDIA; measured on an RTX 5060 Ti: 7.8 s of speech in 42 s, older "
+            "Radeons take longer.")}
     from . import audiocpp
     vk_audio = audiocpp.active()
     if kind == "speech" and vk_audio and entry.get("family") == "qwen3_tts":

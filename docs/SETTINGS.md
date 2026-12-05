@@ -44,6 +44,7 @@ Details and test series: [MODELS.md](MODELS.md), the Studio: [STUDIO.md](STUDIO.
 | Sound effect | Stable Audio Open; describe the sound itself ("heavy metal sword clash, single impact, bright metallic ring"), 3–8 s | about 12 s for 6 s |
 | Music | Stable Audio 3 Medium; one sentence with genre, instruments, mood, then "BPM: 100."; 30–120 s; no vocals | 60 s in about 9–12 s |
 | Narrator voice over many lines | Qwen3-TTS: describe the voice in one sentence, keep the best line and use it as the reference for the rest | lines taken over stayed at 0.99 similarity |
+| A photo that speaks | Speech tab: a photo under "Photo that speaks", one face from the front with the mouth closed; "Exact" for the final, "Fast" for trying | 7.8 s of speech in 42 s (exact) or 17 s (fast); trained on English, German lips less exact |
 
 ## Studio
 
@@ -59,7 +60,7 @@ Details and test series: [MODELS.md](MODELS.md), the Studio: [STUDIO.md](STUDIO.
 | Card | What NVAI-open does | Note |
 |---|---|---|
 | RTX 50 | NVFP4 versions, INT8 attention for video | the reference card for all times here |
-| RTX 20, 30, 40 | INT8 versions, INT8 attention for video | NVFP4 would be unpacked layer by layer, much slower |
+| RTX 20, 30, 40 | INT8 versions, INT8 attention for video; LTX-2.5 on RTX 30/40 up to 16 GB as W4A8 (since 1.8.0) | NVFP4 would be unpacked layer by layer, much slower; W4A8 fits into 16 GB and computed as fast as NVFP4 on an RTX 50 |
 | Radeon RX 7000/9000 (ROCm, experimental) | LTX-2.5 preselected at 1280 × 704, then upscale; Generate warns above that size; INT8 attention for video as a switch on RDNA 3 and 4 | a 1080p run ended in a Windows crash on an RX 9060 XT; [CARDS.md](CARDS.md) |
 | Older Radeons and Intel Arc (Vulkan) | GGUF models through stable-diffusion.cpp | [CARDS.md](CARDS.md) |
 | Any card, agents | `estimate(kind, params)` before a long job; `health().hardware` says how reliable times are on this card | on the reference card the estimates met the measured times within a few percent |

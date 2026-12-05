@@ -19,13 +19,15 @@ JobKind = Literal["txt2img", "img2img", "txt2audio", "txt2video", "img2video", "
                   # Ton-Forensik (seit 17.11.2026 abends, audio_forensic.py)
                   "audio_spectro", "audio_vad", "audio_transcribe", "audio_align", "audio_hash", "audio_mix", "audio_vexport", "audio_render", "audio_package",
                   # VDR-Aufzeichnungen im Bereich „Audio“ (seit 17.11.2026, audio_vdr.py)
-                  "audio_vdr_import", "audio_vdr_verify"]
+                  "audio_vdr_import", "audio_vdr_verify",
+                  # Sprechendes Foto (seit 1.8.0, talkinghead.py)
+                  "talking_photo"]
 AssetKind = Literal["image", "audio", "video", "mesh", "upload"]
 # "controlnet" ist ein Zusatzmodell, kein eigenstaendiger Generator -- es taucht
 # deshalb nicht als eigener Modus auf, sondern nur als Auswahl beim Bild. Ebenso "upscale"
 # (SeedVR2): es schaerft beim Restaurieren, erzeugt aber selbst nichts.
 ModelKind = Literal["image", "audio", "speech", "video", "3d", "controlnet", "lora", "upscale", "interpolate",
-                    "video_upscale"]
+                    "video_upscale", "talking_photo"]
 
 
 class LoraRef(BaseModel):
@@ -385,6 +387,31 @@ class UpscaleVideoRequest(BaseModel):
     project_id: str | None = Field(
         None, description="Studio-Projekt: Das Ergebnis kommt in seinen Ordner. Ohne Angabe liegt es im Ordner des "
                           "Quellvideos")
+
+
+class TalkingPhotoRequest(BaseModel):
+    """Sprechendes Foto (seit 1.8.0): ein Porträt spricht eine Aufnahme, Lippen, Kopf und Blinzeln passend dazu
+    (TalkingHead über audio.cpp, jobs._talking_photo). Ohne audio_asset_id entsteht die Stimme vorher aus text, wie bei
+    /api/generate/speech und im selben Auftrag; die Aufnahme kommt dann mit in den Verlauf."""
+    image_asset_id: str = Field(..., description="Das Foto: am besten von vorn, ein Gesicht, Mund geschlossen")
+    audio_asset_id: str | None = Field(None, description=(
+        "Was das Foto spricht: eine Sprecherstimme, eine Tonaufnahme, ein Video mit Ton oder ein Upload; höchstens 30 s"))
+    text: str = Field("", max_length=1500, description="Ohne audio_asset_id: was das Foto sagt (Sprecherstimme)")
+    voice: str = Field("", max_length=600, description="Stimme in einem Satz, wie bei der Sprecherstimme")
+    voice_asset_id: str | None = Field(None, description="Oder die Stimme einer Aufnahme übernehmen (Sprecherstimme)")
+    voice_text: str = Field("", max_length=2000, description="Wortgenauer Text der Stimmaufnahme (voice_asset_id)")
+    language: SpeechLanguage = Field("auto", description="Sprache des Textes")
+    speech_model_id: str | None = Field(None, description="Sprecherstimme; None = die aktive")
+    model_id: str | None = Field(None, description="Modell der Art 'talking_photo'; None = TalkingHead")
+    quality: Literal["full", "fast"] = Field(
+        "full", description="full = genauer Renderer (Vorgabe), fast = kleinerer Renderer, rund 2,5-mal so schnell")
+    emotion: Literal["neutral", "happy", "sad", "angry", "surprise", "fear", "disgust", "contempt"] | None = Field(
+        None, description="Ausdruck; None = wie das Modell es gelernt hat")
+    head_motion: float | None = Field(None, ge=0.0, le=2.0, description="Kopfbewegung; None = 1 (wie trainiert)")
+    gestures: bool = Field(False, description="Nicken und Kopfneigen aus der Betonung der Aufnahme")
+    seed: int | None = None
+    project_id: str | None = Field(
+        None, description="Studio-Projekt: Das Ergebnis kommt in seinen Ordner. Ohne Angabe liegt es beim Foto")
 
 
 class VhsAnalyzeRequest(BaseModel):

@@ -1212,6 +1212,21 @@ EN: dict[str, dict[str, Any]] = {
                  "DFR needs its own access on Hugging Face (detail IC-LoRA)"],
         "features": _LTX25_FEATURES_EN,
     },
+    "ltx25-distilled-w4a8": {
+        "name": "LTX-2.5 (W4A8, distilled, with sound)",
+        "warning": _LTX25_WARNING,
+        "best_for": "The same LTX-2.5, smaller: 4-bit weights computed in INT8 (W4A8)",
+        "description": (
+            "The same model, transformer and text encoder in ComfyUI's W4A8 format (4-bit weights, computed in "
+            "INT8): 12.5 instead of 21.5 GB and 10.6 instead of 15.4 GB. Quantized by neuregex from the official "
+            "files, under the LTX-2 Community License.\n\n"
+            + _LTX25_WAYS
+        ),
+        "pros": ["Everything the other versions can do", "About 14 GB smaller than INT8", "License allows the EU"],
+        "cons": ["Quantized by a third party", "Free only below US$10 million revenue",
+                 "DFR needs its own access on Hugging Face (detail IC-LoRA)"],
+        "features": _LTX25_FEATURES_EN,
+    },
     # Empfohlene LoRAs fuer LTX-2.5 (catalog.LORA_MODELS)
     "lora-ltx-2.5-22b-lora-cinemagraph-ltx-2.5-22b-lora-cinemagraph-0.9": {
         "warning": _GATED_LORA_EN,
@@ -1842,6 +1857,9 @@ SIZE_LABELS.update(_K6_SIZE_LABELS)
 from .pan2 import EN as _PAN2_EN, SIZE_LABELS as _PAN2_SIZE_LABELS  # noqa: E402
 EN.update(_PAN2_EN)
 SIZE_LABELS.update(_PAN2_SIZE_LABELS)
+# Talking photo (talkinghead.py, since 1.8.0)
+from .talkinghead import EN as _TALKINGHEAD_EN  # noqa: E402
+EN.update(_TALKINGHEAD_EN)
 # GGUF models for cards without CUDA and ROCm through stable-diffusion.cpp and Vulkan (catalog.VULKAN_IMAGE_MODELS,
 # VULKAN_VIDEO_MODELS, since 3.12.2026)
 _VK_MEASURED = "Measured on a comparison card with the limits of an RX 580 (no FP16, no matrix units, 8 GB): "

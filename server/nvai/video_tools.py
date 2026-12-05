@@ -14,6 +14,8 @@ Kein ffmpeg-Programm nötig; PyAV bringt ComfyUI für SaveVideo ohnehin mit. Aus
     python video_tools.py preview <video> <vorschau.mp4>   (H.264 für den Browser, höchstens 1920 breit)
     python video_tools.py pad-audio <ton> <ziel.wav> <sekunden>   (mit Stille verlängern, seit 0.5.26)
     python video_tools.py seam <vorlage> <anschluss> <bilder> [<kettenanfang>]   (Übergang prüfen, seit 1.6.0)
+    python video_tools.py portrait <foto> <ziel.png> <max_pixel>   (Foto fürs sprechende Foto, seit 1.8.0)
+    python video_tools.py rgb-video <ordner> <breite> <höhe> <fps> <ton> <ziel.mp4> <ziel.mkv|""> <crf>
 
 Beim Anhängen fällt der erste Frame des zweiten Clips weg (er ist der letzte des ersten, das Startbild), samt
 dem Ton dieser Bilddauer, damit Bild und Ton synchron bleiben. Kodiert wird wie SaveVideo: H.264, CRF, AAC;
@@ -651,6 +653,94 @@ def seam(first: str, second: str, n: int, head: str | None = None) -> dict[str, 
     return out
 
 
+def portrait(src: str, out: str, max_pixels: int) -> dict[str, Any]:
+    """Foto für das sprechende Foto (TalkingHead, seit 1.8.0): EXIF-Drehung anwenden, höchstens max_pixels und gerade
+    Seitenlängen (H.264 in yuv420p braucht sie), sonst unverändert; das Gesicht wird später an diese Stelle gesetzt."""
+    from PIL import Image, ImageOps
+    with Image.open(src) as im:
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        w, h = im.size
+        scale = min(1.0, (int(max_pixels) / float(w * h)) ** 0.5)
+        tw, th = max(2, int(w * scale) // 2 * 2), max(2, int(h * scale) // 2 * 2)
+        if (tw, th) != (w, h):
+            im = im.resize((tw, th), Image.LANCZOS)
+        im.save(out)
+    return {"width": tw, "height": th, "source": [w, h]}
+
+
+def rgb_video(frames_dir: str, width: int, height: int, fps: float, audio_src: str, out_mp4: str, out_master: str,
+              crf: float) -> dict[str, Any]:
+    """Rohbilder (RGB24, ein Bild je Datei, wie audio.cpp TalkingHead sie schreibt) mit dem Ton aus audio_src zu MP4
+    (H.264, AAC) und zur verlustfreien Kopie (FFV1 in MKV, Ton als Float-PCM, wie NVAISaveMaster). Jedes Rohbild wird
+    nach dem Lesen gelöscht, damit der Platzbedarf nicht doppelt anfällt. out_master leer = ohne Kopie."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "comfy_nodes"))
+    import nvai_video
+
+    files = sorted(Path(frames_dir).glob("*.rgb"))
+    if not files:
+        raise SystemExit("no frames")
+    w, h = int(width), int(height)
+    ew, eh = w - w % 2, h - h % 2
+    rate = Fraction(fps).limit_denominator(1001)
+    n = len(files)
+    seconds = n / float(rate)
+    audio = _audio_all(audio_src, 48000) if audio_src else None
+    if audio is not None:
+        audio = audio[:, : int(round(seconds * 48000))]
+        audio = np.repeat(audio[:1], 2, axis=0) if audio.shape[0] == 1 else audio[:2]
+        audio = np.ascontiguousarray(audio, dtype=np.float32)
+        if audio.shape[1] < int(round(seconds * 48000)):  # Ton kürzer als das Bild: mit Stille auffüllen
+            audio = np.pad(audio, ((0, 0), (0, int(round(seconds * 48000)) - audio.shape[1])))
+    master = (nvai_video.MasterWriter(out_master, ew, eh, rate, 48000 if audio is not None else 0,
+                                      2 if audio is not None else 0) if out_master else None)
+    done_samples = 0
+    with av.open(out_mp4, "w", options={"movflags": "+faststart"}) as dst:
+        vs = dst.add_stream("libx264", rate=rate)
+        vs.width, vs.height, vs.pix_fmt = ew, eh, "yuv420p"
+        vs.options = {"crf": f"{float(crf):g}", "preset": "medium"}
+        ast = dst.add_stream("aac", rate=48000, layout="stereo") if audio is not None else None
+
+        def put_audio(upto: int) -> None:
+            nonlocal done_samples
+            while ast is not None and done_samples < upto:
+                part = np.ascontiguousarray(audio[:, done_samples:min(upto, done_samples + 1024)])
+                af = av.AudioFrame.from_ndarray(part, format="fltp", layout="stereo")
+                af.sample_rate = 48000
+                af.pts = done_samples
+                af.time_base = Fraction(1, 48000)
+                done_samples += part.shape[1]
+                for packet in ast.encode(af):
+                    dst.mux(packet)
+
+        for i, f in enumerate(files):
+            raw = np.frombuffer(f.read_bytes(), np.uint8)
+            if raw.size != w * h * 3:
+                raise SystemExit(f"{f.name}: {raw.size} bytes, expected {w * h * 3}")
+            rgb = np.ascontiguousarray(raw.reshape(h, w, 3)[:eh, :ew])
+            if master is not None:
+                master.add_frame(rgb)
+            frame = av.VideoFrame.from_ndarray(rgb, format="rgb24").reformat(format="yuv420p")
+            frame.pts = i
+            frame.time_base = 1 / rate
+            for packet in vs.encode(frame):
+                dst.mux(packet)
+            if audio is not None:  # Ton im Gleichschritt, damit die Datei verschachtelt bleibt
+                put_audio(min(audio.shape[1], int(round((i + 1) / float(rate) * 48000))))
+            f.unlink()
+        for packet in vs.encode(None):
+            dst.mux(packet)
+        if audio is not None:
+            put_audio(audio.shape[1])
+            for packet in ast.encode(None):
+                dst.mux(packet)
+    if master is not None:
+        if audio is not None:
+            master.add_audio(audio)
+        master.close()
+    return {"frames": n, "fps": float(rate), "seconds": round(seconds, 3), "width": ew, "height": eh,
+            "audio": audio is not None, "master": master is not None}
+
+
 def main(argv: list[str]) -> None:
     cmd = argv[0] if argv else ""
     if cmd == "info" and len(argv) == 2:
@@ -688,6 +778,11 @@ def main(argv: list[str]) -> None:
         result = finish_video(argv[1], argv[2], float(argv[3]))
     elif cmd == "finish-audio" and len(argv) == 4:
         result = finish_audio(argv[1], argv[2], float(argv[3]))
+    elif cmd == "portrait" and len(argv) == 4:
+        result = portrait(argv[1], argv[2], int(argv[3]))
+    elif cmd == "rgb-video" and len(argv) == 9:
+        result = rgb_video(argv[1], int(argv[2]), int(argv[3]), float(argv[4]), argv[5], argv[6], argv[7],
+                           float(argv[8]))
     elif cmd == "seam" and len(argv) in (4, 5):
         result = seam(argv[1], argv[2], int(argv[3]), argv[4] if len(argv) == 5 else None)
     else:

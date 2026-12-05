@@ -45,6 +45,7 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: 'upscale', label: t('Hochskalieren', 'Upscale') },
   { id: 'interpolate', label: t('Zwischenbilder', 'Frame interpolation') },
   { id: 'video_upscale', label: t('Video hochskalieren', 'Upscale video') },
+  { id: 'talking_photo', label: t('Sprechendes Foto', 'Talking photo') },
 ]
 
 // Namen der Zusatzfunktionen hinter optionalen Dateien (catalog: "optional")
@@ -54,6 +55,7 @@ const EXTRAS: Record<string, string> = {
   temporal_upscale: t('48 fps', '48 fps'),
   style_reference: t('Stil-Referenz', 'Style reference'),
   layout: t('Layout-Video (Layout to Render)', 'Layout video (layout to render)'),
+  fast: t('Schnell (kleinerer Renderer)', 'Fast (smaller renderer)'),
 }
 
 function extrasLabel(m: ModelInfo): string {
