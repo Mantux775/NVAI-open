@@ -1424,6 +1424,8 @@ kbd {
 .wz-scene textarea, .wz-scene input, .wz-scene select { background: var(--panel); }
 .wz-scene-head { display: flex; align-items: center; gap: 8px; }
 .wz-scene-head strong { flex: 1; font-size: 13px; white-space: nowrap; }
+.wz-cont { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.wz-steps-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 .wz-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .wz-table th, .wz-table td { padding: 6px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 .wz-table th { color: var(--muted); font-size: 12px; font-weight: 500; }

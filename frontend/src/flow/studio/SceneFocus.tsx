@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type LoraRef, type ModelInfo, type StudioProject, type StudioScene } from '../../api'
-import { t } from '../../i18n'
+import { locale, t } from '../../i18n'
 import { currentPhase, isActive, remainingSeconds, useJob, useNow } from '../jobs'
 import { ModelNeed } from '../ModelNeed'
 import { fmtLeft } from '../time'
@@ -179,6 +179,22 @@ export function StateNote({ p, s, state, model, models, eta, startEta, expected,
           <div className="flow-row sf-note-actions">
             <button type="button" className="btn small primary" onClick={onGenerate}>{withEta(t('Neu rechnen', 'Render again'), eta)}</button>
             <button type="button" className="btn small" onClick={() => update({ params: { chain_keep: { take: s.take, source: st.take } } })}
+              title={t('Den Hinweis für genau diesen Take nicht mehr zeigen (Strg+Z holt ihn zurück)', 'Stop showing this notice for exactly this take (Ctrl+Z brings it back)')}>
+              {t('So lassen', 'Keep as is')}
+            </button>
+          </div>
+        </div>
+      )
+    }
+    case 'seam': {
+      const sm = s.seam!
+      return (
+        <div className="flow-note warn small" role="status">
+          {t(`Am Übergang von ${sceneRef(p, s.chain_from)} springt das Bild sichtbar: ${sm.step.toLocaleString(locale(), { maximumFractionDigits: 1 })} % Bildwechsel, ${sm.jump.toLocaleString(locale(), { maximumFractionDigits: 1 })}-mal so viel wie die übrige Bewegung im Clip. Ein neuer Take mit anderem Seed hält meist besser.`,
+            `At the seam from ${sceneRef(p, s.chain_from)} the picture jumps visibly: ${sm.step.toLocaleString(locale(), { maximumFractionDigits: 1 })} % change, ${sm.jump.toLocaleString(locale(), { maximumFractionDigits: 1 })} times the other motion in the clip. A new take with another seed usually holds better.`)}
+          <div className="flow-row sf-note-actions">
+            <button type="button" className="btn small primary" onClick={onGenerate}>{withEta(t('Neu rechnen', 'Render again'), eta)}</button>
+            <button type="button" className="btn small" onClick={() => update({ params: { seam_keep: s.take } })}
               title={t('Den Hinweis für genau diesen Take nicht mehr zeigen (Strg+Z holt ihn zurück)', 'Stop showing this notice for exactly this take (Ctrl+Z brings it back)')}>
               {t('So lassen', 'Keep as is')}
             </button>

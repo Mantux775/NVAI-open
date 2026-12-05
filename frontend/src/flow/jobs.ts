@@ -42,11 +42,14 @@ export function noteEstimate(jobId: string, est: Estimate | null | undefined): v
   if (est && est.seconds != null) expectations[jobId] = est
 }
 
+/** Bleibt im Speicher, auch wenn viele neuere kommen: läuft, wartet oder wartet als unterbrochener auf eine Wahl */
+const pinned = (j: Job) => ACTIVE.has(j.status) || !!j.interrupted
+
 function publish() {
   snapshot = Object.values(jobs).sort((a, b) => b.created_at - a.created_at)
   if (snapshot.length > KEEP) {
-    // Ältere fertige zuerst vergessen, laufende und wartende nie
-    const drop = snapshot.filter((j) => !ACTIVE.has(j.status)).slice(KEEP - snapshot.filter((j) => ACTIVE.has(j.status)).length)
+    // Ältere fertige zuerst vergessen, laufende, wartende und unterbrochene nie
+    const drop = snapshot.filter((j) => !pinned(j)).slice(Math.max(0, KEEP - snapshot.filter(pinned).length))
     for (const j of drop) delete jobs[j.id]
     snapshot = Object.values(jobs).sort((a, b) => b.created_at - a.created_at)
   }
@@ -121,8 +124,37 @@ function pick(job: Job, known: TrackedJob): Partial<TrackedJob> {
     status: ACTIVE.has(known.status) || finished ? job.status : known.status,
     asset_ids: job.asset_ids.length ? job.asset_ids : known.asset_ids,
     error: job.error ?? known.error,
+    interrupted: job.interrupted,
+    resume: job.resume,
     progress: finished || job.progress > known.progress ? job.progress : known.progress,
     stage: job.progress >= known.progress ? job.stage : known.stage,
+  }
+}
+
+/** Ein fertiger Auftrag wartet wieder (Fortsetzen, Neu starten): Zustand und Phasen von vorn */
+function restarted(known: TrackedJob, now: number): TrackedJob {
+  return {
+    ...known, status: 'queued', progress: 0, stage: '', error: null, started_at: null, finished_at: null,
+    interrupted: false, resume: null, marks: [{ key: 'queue', at: now, stage: '' }], step: null, runFrom: null,
+  }
+}
+
+/** Fortsetzen oder neu starten (seit 1.6.0) und den Auftrag gleich als wartend zeigen */
+export async function resumeJob(id: string): Promise<Job> {
+  const job = await api.resumeJob(id)
+  const known = jobs[id]
+  jobs = { ...jobs, [id]: known ? { ...restarted(known, Date.now()), stage: job.stage, params: job.params } : fromJob(job, false) }
+  publish()
+  return job
+}
+
+/** Unterbrochenen Auftrag verwerfen (seit 1.6.0) */
+export async function dismissJob(id: string): Promise<void> {
+  await api.dismissJob(id)
+  const known = jobs[id]
+  if (known) {
+    jobs = { ...jobs, [id]: { ...known, interrupted: false, resume: known.resume ? { retry: true } : known.resume } }
+    publish()
   }
 }
 
@@ -132,9 +164,17 @@ export function applyJobEvent(e: ServerEvent): void {
   const now = Date.now()
   const id = e.job_id
   const known = jobs[id]
+  if (e.type === 'job.dismissed') {
+    fetchJob(id)
+    return
+  }
   if (e.type === 'job.queued') {
     if (e.kind === 'download') return // die Download-Leiste zeigt sie
-    if (!known) {
+    if (known && !ACTIVE.has(known.status)) {
+      // Fortgesetzt oder neu gestartet (seit 1.6.0): derselbe Auftrag wartet wieder
+      jobs = { ...jobs, [id]: restarted(known, now) }
+      publish()
+    } else if (!known) {
       jobs = {
         ...jobs,
         [id]: {
@@ -193,18 +233,22 @@ export function applyJobEvent(e: ServerEvent): void {
 export async function syncJobs(): Promise<void> {
   try {
     const list = await api.jobs(40, 0, 'download')
+    // Seit 1.6.0: unterbrochene (Absturz, Neustart) auch, wenn sie älter sind; sie warten auf „Fortsetzen“
+    const broken = await api.interruptedJobs().catch(() => [] as Job[])
     let changed = false
     const next = { ...jobs }
-    for (const job of list) {
+    for (const job of [...list, ...broken.filter((b) => !list.some((j) => j.id === b.id))]) {
       const known = next[job.id]
       if (!known) {
-        // Ältere fertige Aufträge nicht in die Leiste holen: nur laufende, wartende und die der letzten 10 Minuten
-        if (!ACTIVE.has(job.status) && (job.finished_at ?? 0) < Date.now() / 1000 - 600) continue
+        // Ältere fertige Aufträge nicht in die Leiste holen: nur laufende, wartende, unterbrochene und die der
+        // letzten 10 Minuten
+        if (!ACTIVE.has(job.status) && !job.interrupted && (job.finished_at ?? 0) < Date.now() / 1000 - 600) continue
         next[job.id] = fromJob(job, true)
         changed = true
       } else {
         const merged = { ...known, ...pick(job, known) }
-        if (merged.status !== known.status || merged.progress !== known.progress || merged.params !== known.params) {
+        if (merged.status !== known.status || merged.progress !== known.progress || merged.params !== known.params
+          || merged.interrupted !== known.interrupted || JSON.stringify(merged.resume) !== JSON.stringify(known.resume)) {
           next[job.id] = merged
           changed = true
         }
@@ -213,6 +257,7 @@ export async function syncJobs(): Promise<void> {
     // Was als laufend galt und in der Liste fertig ist, ist oben schon aktualisiert; was ganz fehlt (gelöscht), fällt weg
     const ids = new Set(list.map((j) => j.id))
     const oldest = list.length ? Math.min(...list.map((j) => j.created_at)) : Infinity
+    for (const b of broken) ids.add(b.id)
     for (const j of Object.values(next)) {
       if (!ids.has(j.id) && j.created_at >= oldest && !fetching.has(j.id)) {
         delete next[j.id]

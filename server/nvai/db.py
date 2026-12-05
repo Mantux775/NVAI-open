@@ -74,6 +74,9 @@ def init() -> None:
         if "folder" not in {r["name"] for r in _conn.execute("PRAGMA table_info(assets)")}:
             _conn.execute("ALTER TABLE assets ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
         _conn.execute("CREATE INDEX IF NOT EXISTS idx_assets_folder ON assets(folder)")
+        # Seit 1.6.0: von einem Absturz oder Neustart unterbrochen (1), bis der Nutzer fortsetzt oder verwirft
+        if "interrupted" not in {r["name"] for r in _conn.execute("PRAGMA table_info(jobs)")}:
+            _conn.execute("ALTER TABLE jobs ADD COLUMN interrupted INTEGER NOT NULL DEFAULT 0")
         _conn.execute("CREATE INDEX IF NOT EXISTS idx_assets_job ON assets(job_id)")
         _conn.commit()
 
@@ -154,6 +157,7 @@ def _row_to_job(row: sqlite3.Row) -> Job:
         created_at=row["created_at"],
         started_at=row["started_at"],
         finished_at=row["finished_at"],
+        interrupted=bool(row["interrupted"]) if "interrupted" in row.keys() else False,
     )
 
 
@@ -174,7 +178,7 @@ HISTORY_ONLY = (
 
 
 def list_jobs(limit: int = 50, offset: int = 0, exclude: str | None = None, folder: str | None = None,
-              kind: str | None = None, active: bool = False) -> list[Job]:
+              kind: str | None = None, active: bool = False, interrupted: bool = False) -> list[Job]:
     """Neueste zuerst; `exclude` laesst eine Art weg (der Verlauf zeigt keine Downloads und blaettert in
     50er-Schritten -- mitgezaehlte Downloads machten die Seiten sonst kuerzer). `folder` (seit 0.5.15): None = alle,
     auch das Material der Studio-Projekte; '' = nur der allgemeine Verlauf (HISTORY_ONLY); 'Studio/<Name>' = Aufträge
@@ -191,6 +195,9 @@ def list_jobs(limit: int = 50, offset: int = 0, exclude: str | None = None, fold
         args.append(kind)
     if active:
         where.append("status IN ('queued', 'running')")
+    if interrupted:
+        # Seit 1.6.0: unterbrochen und noch nicht fortgesetzt oder verworfen
+        where.append("interrupted = 1 AND status IN ('cancelled', 'error')")
     if folder == "":
         where.append(HISTORY_ONLY)
     elif folder:
@@ -416,7 +423,7 @@ def delete_later_files() -> int:
 # Angaben in meta, die eine Datei neben dem Asset nennen (relativ zum Asset-Ordner wie filename): verlustfreie Kopie,
 # Browser-Vorschau, Vergleichsclip einer VHS-Vorschau, Verfolgungs-Vorschau von „Produktdruck wiederherstellen“.
 # Löschen, Verschieben und Umbenennen nehmen sie mit.
-FILE_KEYS = ("master", "preview", "vhs_before", "print_track")
+FILE_KEYS = ("master", "preview", "vhs_before", "print_track", "subtitles")  # subtitles: SRT eines Exports (1.6.0)
 
 
 def _asset_files(asset: Asset) -> list[str]:

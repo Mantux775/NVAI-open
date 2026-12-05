@@ -81,9 +81,17 @@ interface ExportState {
   stage: string
   status: 'running' | 'done' | 'error'
   url?: string
+  /** Untertitel des Exports als SRT (seit 1.6.0), wenn im Schnitt gesprochen wird */
+  subtitles?: string
   error?: string
   /** Stand des Schnitts beim Start: Ändert er sich danach, schlägt die Leiste wieder „Exportieren“ vor */
   sig?: string
+}
+
+/** Adresse der SRT neben dem exportierten Film (gleicher Ordner, meta.subtitles) */
+function subtitlesUrl(a: { url: string; meta?: Record<string, any> } | undefined): string | undefined {
+  const name = a?.meta?.subtitles as string | undefined
+  return a && name ? a.url.replace(/[^/]+$/, encodeURIComponent(name.split('/').pop() ?? name)) : undefined
 }
 
 /** Fingerabdruck des Schnitts (Clips, Spuren, Format) für „ist der Export noch aktuell?“ */
@@ -180,6 +188,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   // Assistent (seit 0.5.28): Frage beim Start und bei neuen Projekten, der Assistent selbst, Hinweise danach
   const [askWizard, setAskWizard] = useState(false)
   const [wizardOpen, setWizardOpen] = useState(false)
+  // Rechtsklick „Szenario hier …“ in der Komposition (seit 1.6.0): Assistent im Szenario-Weg, Szenen ab dieser Stelle
+  const [wizardAt, setWizardAt] = useState<number | null>(null)
   const [coach, setCoach] = useState(false)
   // Konzept „NVAI im Fluss“ (seit 0.5.42): „Startbild erzeugen“ je Szene, Kartenreihe auf/zu, Feld für den Blick nach
   // einem Klick auf den großen Knopf
@@ -415,7 +425,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       api.job(exportId).then((j) => {
         if (j.status === 'running' || j.status === 'queued') return
         if (j.status === 'done') {
-          api.jobAssets(j.id).then((a) => setExporting((x) => (x && x.id === j.id ? { ...x, status: 'done', progress: 1, url: a[0]?.url } : x)))
+          api.jobAssets(j.id).then((a) => setExporting((x) => (x && x.id === j.id ? { ...x, status: 'done', progress: 1, url: a[0]?.url, subtitles: subtitlesUrl(a[0]) } : x)))
           setBinKey((k) => k + 1)
         } else {
           setExporting((x) => (x && x.id === j.id ? { ...x, status: 'error', error: j.error || t('Export abgebrochen.', 'Export cancelled.') } : x))
@@ -432,7 +442,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       if (event.type === 'job.error') setExporting({ ...exporting, status: 'error', error: event.error })
       if (event.type === 'job.cancelled') setExporting({ ...exporting, status: 'error', error: t('Export abgebrochen.', 'Export cancelled.') })
       if (event.type === 'job.done') {
-        api.jobAssets(event.job_id).then((a) => setExporting({ ...exporting, status: 'done', progress: 1, url: a[0]?.url }))
+        api.jobAssets(event.job_id).then((a) => setExporting({ ...exporting, status: 'done', progress: 1, url: a[0]?.url, subtitles: subtitlesUrl(a[0]) }))
         setBinKey((k) => k + 1)
       }
       return
@@ -1237,6 +1247,12 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
             ]
             : [{ label: t('Neue Szene hier', 'New scene here'), onClick: () => add('audio') }]),
           { label: clipboardLabel('scene') + t(' (hier)', ' (here)'), hint: t('Strg+V', 'Ctrl+V'), disabled: clipboard?.type !== 'scene', onClick: () => paste(target.at) },
+          {
+            // Nutzer 5.12.2026: „Szenario soll mit rechtclick in der composition timeline auch erstellet werden können
+            // (startet den assistenten für ein szenario auf der stelle)“
+            label: t('Szenario hier …', 'Scenario here …'), separator: true,
+            onClick: () => { setWizardAt(target.at); setWizardOpen(true) },
+          },
           { label: t('Marker hier', 'Marker here'), separator: true, items: markerKinds(target.at) },
         ]
       }
@@ -1640,6 +1656,9 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
                 <a href={exporting.url} target="_blank" rel="noreferrer">{t('Fertig – ansehen (auch im Projektordner)', 'Done – view (also in the project folder)')}</a>
               )
             )}
+            {exporting.status === 'done' && exporting.subtitles && (
+              <> · <a href={exporting.subtitles} download title={t('Jede gesprochene Zeile mit Zeitangabe, für YouTube und Player', 'Every spoken line with its timing, for YouTube and players')}>{t('Untertitel (SRT)', 'Subtitles (SRT)')}</a></>
+            )}
             {exporting.status === 'error' && <span className="warn-text">{exporting.error}</span>}
           </span>
         )}
@@ -1661,13 +1680,16 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       {wizardOpen && (
         <Wizard
           project={project}
-          onClose={() => setWizardOpen(false)}
+          startPath={wizardAt != null ? 'scenario' : undefined}
+          insertAt={wizardAt != null ? sec(wizardAt) : null}
+          onClose={() => { setWizardOpen(false); setWizardAt(null) }}
           onOpenProject={async (id) => {
             setProjects(await api.studioProjects())
             open(id)
           }}
           onDone={() => {
             setWizardOpen(false)
+            setWizardAt(null)
             setCoach(true)
           }}
         />

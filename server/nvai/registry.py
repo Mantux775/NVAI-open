@@ -199,11 +199,16 @@ def optional_status(entry: dict[str, Any]) -> dict[str, bool]:
 def _hardware_limits(feats: dict[str, Any]) -> None:
     """Beschleuniger mit Mindest-Architektur (features.min_compute: Name -> CUDA compute capability, etwa sol-attn 8.0)
     gelten nur auf passenden NVIDIA-Karten; auf aelteren Karten und auf AMD fallen sie aus der Auswahl
-    (sparse_attention, int8_attention) und aus der Empfehlung (recommended)."""
+    (sparse_attention, int8_attention) und aus der Empfehlung (recommended). Ausnahme seit 1.6.0: INT8-Attention auf
+    Radeons mit Matrix-Einheiten, wenn der Testschalter in comfy_start.json sie freigibt (hardware.amd_int8_attention)."""
+    from . import hardware
     need = feats["min_compute"]
     cap = gpu.compute_cap()
+    amd_int8 = cap is None and "int8_attention" in need and hardware.amd_int8_attention()
 
     def ok(name: str) -> bool:
+        if name == "int8_attention" and amd_int8:
+            return True
         return name not in need or (cap is not None and cap >= float(need[name]))
 
     feats["sparse_attention"] = [m for m in feats.get("sparse_attention") or [] if ok(m)]
@@ -215,6 +220,27 @@ def _hardware_limits(feats: dict[str, Any]) -> None:
     if rec.get("int8_attention") and not feats.get("int8_attention"):
         rec.pop("int8_attention")
     feats["recommended"] = rec
+
+
+# LTX-2.5 auf einer Radeon mit ROCm (seit 1.6.0): 1280 x 704 ohne DFR vorwählen statt 1080p mit DFR
+RADEON_LTX_SIZE = [1280, 704]
+
+
+def _radeon_presets(entry: dict[str, Any], feats: dict[str, Any]) -> dict[str, Any]:
+    """Vorwahl für Radeons mit ROCm: LTX-2.5 in 1280 x 704 und ohne DFR. Die Vorwahl 1080p mit DFR ist auf der
+    Referenzkarte gemessen (rund 330 s für 5 s, Speicher bei 15,5 bis 15,8 von 16 GB). Auf einer RX 9060 XT 16 GB
+    brauchten 5 s in 1280 x 704 schon rund 6 min, und bei einem 1080p-Video stürzte Windows bei 66 % ab
+    (PFN_LIST_CORRUPT; GitHub-Issue #5, 4.12.2026). 1080p bleibt dort wählbar, nur nicht vorgewählt; unter 1080p
+    empfiehlt die Oberfläche ohnehin das Hochskalieren."""
+    rec = feats.get("recommended") or {}
+    size = rec.get("size") or []
+    if (entry.get("family") != "ltx25" or entry.get("engine") == "sdcpp" or len(size) != 2
+            or size[0] * size[1] <= RADEON_LTX_SIZE[0] * RADEON_LTX_SIZE[1]
+            or gpu.vendor() != "amd" or gpu.cpu_mode()):
+        return feats
+    feats = dict(feats)
+    feats["recommended"] = {**rec, "size": list(RADEON_LTX_SIZE), "quality": "standard"}
+    return feats
 
 
 def features_for(entry: dict[str, Any]) -> dict[str, Any]:
@@ -253,7 +279,7 @@ def features_for(entry: dict[str, Any]) -> dict[str, Any]:
                               for s in feats["sizes"]]
         if feats.get("min_compute"):
             _hardware_limits(feats)
-        return _vulkan_presets(entry, feats)
+        return _vulkan_presets(entry, _radeon_presets(entry, feats))
     d = workflows.defaults_for(wf)
     base: dict[str, Any] = {
         "steps": d["steps"], "cfg": d["cfg"], "negative_prompt": d["cfg"] > 1.0,
@@ -742,6 +768,12 @@ def _amd_advice(entry: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]:
                  "schwarze Bilder; bitte über „Problem melden“ sagen, ob es läuft.",
                  f"The only suitable version on {info['name']}. There are reports of black images with INT8 ConvRot "
                  "on RDNA4; please tell us via “Report a problem” whether it works.")
+        if entry.get("family") == "ltx25":
+            # seit 1.6.0, zur Vorwahl in _radeon_presets (Messwerte aus GitHub-Issue #5)
+            note += " " + t("Vorgewählt ist 1280 × 704: Auf einer RX 9060 XT 16 GB brauchten 5 s mit Ton rund 6 min, "
+                            "und ein 1080p-Lauf endete dort mit einem Absturz von Windows.",
+                            "1280 × 704 is preselected: on an RX 9060 XT 16 GB, 5 s with sound took about 6 minutes, "
+                            "and a 1080p run ended in a Windows crash there.")
     elif fmt == "fp8" and generation == 3:
         note = t(f"{info['name']} (RDNA3) hat keine FP8-Einheiten: das Modell wird hochgerechnet und läuft "
                  "langsamer. Hier ist die INT8-Fassung gedacht.",

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Health } from '../api'
 import { t } from '../i18n'
+import { AttentionSwitches } from './AttentionSwitches'
 import { EngineChoice } from './EngineChoice'
 
 /**
@@ -8,12 +9,16 @@ import { EngineChoice } from './EngineChoice'
  * ram anzeige (wie beim multigpu)“): Balken und Belegung wie bisher, ein Klick öffnet die Wahl des Rechenwegs. Rechnet
  * stable-diffusion.cpp, steht das vor dem Balken.
  */
-export function VramChip({ name, label, pct, engine, onChanged }: {
+export function VramChip({ name, label, pct, engine, onChanged, onSetup, setupDue = false }: {
   name?: string
   label: string
   pct: number
   engine?: Health['engine']
   onChanged: () => void
+  /** Einrichtungsassistent öffnen (Eintrag unter dem Rechenweg) */
+  onSetup?: () => void
+  /** nach einem Update noch nicht eingerichtet: Eintrag hervorgehoben */
+  setupDue?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLSpanElement>(null)
@@ -47,12 +52,29 @@ export function VramChip({ name, label, pct, engine, onChanged }: {
           <span className={pct > 85 ? 'vram-fill high' : 'vram-fill'} style={{ width: `${pct}%` }} />
         </span>
         <span className="muted small">{label}</span>
-        <span className="gpu-chip-caret">▾</span>
+        <span className={setupDue ? 'gpu-chip-caret due' : 'gpu-chip-caret'}>▾</span>
       </button>
       {open && (
         <div className="gpu-pop" role="dialog">
           <div className="gpu-pop-title">{name ?? 'GPU'}</div>
           <EngineChoice onChanged={onChanged} />
+          {onSetup && (
+            <>
+              <div className="gpu-pop-sep" />
+              {/* Einrichtungsassistent (seit 1.6.0 hier statt als Knopf in der Kopfzeile; Nutzer 5.12.2026: „set-up sollte
+                  in dem klapp menü von vram sein unter dem engine, oben nimmt es sonnt zu viel platz weg“) */}
+              <button type="button" className={setupDue ? 'btn small gpu-pop-setup due' : 'btn small gpu-pop-setup'}
+                onClick={() => { setOpen(false); onSetup() }}>
+                {t('Einrichten …', 'Set up …')}
+              </button>
+              <div className="muted small gpu-pop-note">
+                {t('Rechner prüfen, Modell-Laufwerk messen, passende Modelle laden und einstellen.',
+                  'Check the computer, measure the model drive, download and select the right models.')}
+              </div>
+            </>
+          )}
+          {/* INT8-Attention (seit 1.6.0): ganz unten, nur was diese Karte kann */}
+          <AttentionSwitches onChanged={onChanged} />
         </div>
       )}
     </span>

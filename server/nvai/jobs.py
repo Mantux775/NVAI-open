@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from . import nodepacks  # noqa: E402  (Layout-To-Render: Knoten bei Bedarf von GitHub)
-from . import (comfy, config, db, flux3_prompt, gpu, i18n, imagesize, kandinsky6, loras, mesh_workers, minimax,
-               prompt_targets, registry, sdcpp, workflows)
+from . import (attention, comfy, config, db, flux3_prompt, gpu, i18n, imagesize, kandinsky6, loras, mesh_workers,
+               minimax, prompt_targets, registry, resume, sdcpp, workflows)
 
 # Modellname in der Sprache der Anfrage (catalog_en.py), fuer Meldungen und Asset-Meta.
 _name = registry.display_name
@@ -48,6 +48,10 @@ _current_download_id: str | None = None
 _cancel_requested: set[str] = set()
 # Der Task des laufenden GPU-Jobs -- nur so laesst er sich einzeln abbrechen.
 _current_gpu_task: asyncio.Task | None = None
+# Alle Job-Tasks, die noch laufen oder gerade enden (seit 1.6.0): Ein abgebrochener räumt noch auf (ComfyUI anhalten,
+# Status setzen); wer ihn fortsetzt, wartet darauf, sonst setzte das Aufräumen den wartenden Auftrag wieder auf
+# „abgebrochen“ (gemessen im GPU-Test des Fortsetzens)
+_running: dict[str, asyncio.Task] = {}
 _stopping = False  # shutdown laeuft: ein abgebrochener Job-Task beendet dann auch seine Schleife
 # Sprache je Job. Die Worker-Loops laufen seit dem Serverstart als eigene Tasks und
 # erben deshalb nicht den contextvars-Stand der Anfrage: submit() merkt sich die
@@ -61,6 +65,12 @@ RENDER_KINDS = {"studio_export", "vhs_clean", "text_restore"}  # Render: laeuft 
 # Wohin die Dateien eines fertigen Auftrags gehören, bevor job.done rausgeht: Das Studio legt die seiner Projekte in
 # deren Ordner (seit 0.5.15; studio.py setzt den Haken, jobs.py kennt das Studio nicht). Läuft in einem Thread.
 place_assets: Callable[[Job, list[str]], None] | None = None
+# Ein abgebrochener Auftrag läuft wieder (seit 1.6.0): Das Studio hängt ihn an seine Szene zurück. Läuft in einem Thread.
+on_resume: Callable[[Job], None] | None = None
+
+# Fortsetzen und „Neu starten“ (seit 1.6.0): nicht für Downloads (die setzt „Modelle“ selbst fort) und LoRA-Training
+# (eigenes Pausieren und Fortsetzen im LoRA-Bereich)
+NO_RETRY = {"download", "lora_train"}
 
 
 class JobContext:
@@ -259,6 +269,7 @@ async def _worker_loop(queue: asyncio.Queue[str], name: str) -> None:
         # Der Job laeuft als eigener Task, damit er einzeln abgebrochen werden
         # kann, ohne den Worker-Loop mitzureissen.
         task = asyncio.create_task(_run_one(job_id), name=f"nvai-job-{job_id}")
+        _running[job_id] = task
         if name == "gpu":
             _current_gpu_task = task
         try:
@@ -272,6 +283,8 @@ async def _worker_loop(queue: asyncio.Queue[str], name: str) -> None:
         except Exception:  # noqa: BLE001 - der Worker darf nie sterben
             traceback.print_exc()
         finally:
+            if _running.get(job_id) is task:
+                _running.pop(job_id, None)
             if name == "gpu":
                 _current_gpu_task = None
             queue.task_done()
@@ -357,15 +370,105 @@ async def _requeue_orphans() -> None:
     Nichts wird automatisch fortgesetzt -- auch keine Downloads. Ein Job, den der
     Server von selbst wieder anwirft, ist ein Job, den niemand gestartet hat; fertige
     Dateien bleiben liegen, und "Fortsetzen" unter "Modelle" laedt nur, was fehlt.
+    Seit 1.6.0 tragen sie den Merker `interrupted`: Die Auftragsleiste bietet „Fortsetzen“ (mit Zwischenstand) oder
+    „Neu starten“ an. Bewusst kein Automatismus: Hat der Auftrag selbst den Absturz ausgelöst, stürzte der Rechner
+    nach jedem Start wieder ab.
     """
     for job in db.list_jobs(limit=100000, active=True):
         if job.status not in ("queued", "running"):
             continue
+        # Merker nur, wo eine Wahl hilft: laufende Aufträge und wartende außerhalb des Studios (dessen wartende Szenen
+        # holt „Erzeugen“ ohnehin nach, sonst stünden nach einem Absturz 20 Zeilen da); nie Downloads, LoRA-Training
+        # und Prompt-Ausbau (dessen Anfrage ist mit dem Neustart weg)
+        flag = job.kind not in NO_RETRY and job.kind not in TEXT_KINDS and not (
+            job.status == "queued" and (job.params or {}).get("studio_project"))
         db.update_job(
-            job.id, status="cancelled", finished_at=time.time(),
+            job.id, status="cancelled", finished_at=time.time(), interrupted=1 if flag else 0,
             stage=t("durch Serverneustart unterbrochen - nicht automatisch fortgesetzt",
                     "interrupted by a server restart - not resumed automatically"),
         )
+
+    def keep(job_id: str) -> bool:
+        job = db.get_job(job_id)
+        return job is not None and job.status in ("cancelled", "error")
+    try:
+        await asyncio.to_thread(resume.prune, keep)
+    except Exception:  # noqa: BLE001 - Aufräumen darf den Start nie verhindern
+        traceback.print_exc()
+
+
+def resume_state(job: Job) -> dict[str, Any] | None:
+    """Für Antworten (seit 1.6.0): Lässt sich der Auftrag fortsetzen (Zwischenstand da: stages, last, label, at) oder
+    mit denselben Einstellungen neu starten? None bei wartenden, laufenden, fertigen und Arten ohne Wiederholung."""
+    if job.status not in ("cancelled", "error") or job.kind not in _handlers or job.kind in NO_RETRY:
+        return None
+    return {"retry": True, **(resume.info(job.id) or {})}
+
+
+def with_resume(job: Job | None) -> Job | None:
+    if job is not None:
+        job.resume = resume_state(job)
+    return job
+
+
+class ResumeError(Exception):
+    pass
+
+
+async def resume_job(job_id: str) -> Job:
+    """Einen abgebrochenen, abgestürzten oder fehlgeschlagenen Auftrag wieder anstellen (seit 1.6.0): derselbe
+    Auftrag mit derselben ID und denselben Einstellungen samt Seed des ersten Laufs. Gibt es Zwischenstände
+    (resume.py), rechnet er erst nach der letzten gesicherten Stufe weiter. Das Studio hängt ihn an seine Szene."""
+    job = db.get_job(job_id)
+    if job is None:
+        raise ResumeError(t(f"Unbekannter Auftrag: {job_id}", f"Unknown job: {job_id}"))
+    if job.status in ("queued", "running"):
+        raise ResumeError(t("Der Auftrag wartet oder läuft schon.", "The job is already queued or running."))
+    if job.status == "done":
+        raise ResumeError(t("Der Auftrag ist schon fertig.", "The job has already finished."))
+    if job.kind not in _handlers or job.kind in NO_RETRY:
+        raise ResumeError(t("Diese Art Auftrag lässt sich hier nicht neu starten.",
+                            "This kind of job cannot be restarted here."))
+    # Gerade abgebrochen: erst das Aufräumen des alten Laufs abwarten (höchstens 60 s)
+    old = _running.get(job_id)
+    if old is not None and not old.done():
+        with contextlib.suppress(asyncio.CancelledError, asyncio.TimeoutError, Exception):
+            await asyncio.wait_for(asyncio.shield(old), timeout=60)
+        if not old.done():
+            raise ResumeError(t("Der Auftrag wird noch beendet; gleich noch einmal versuchen.",
+                                "The job is still shutting down; please try again in a moment."))
+        job = db.get_job(job_id) or job
+        if job.status in ("queued", "running", "done"):
+            raise ResumeError(t("Der Auftrag ist nicht mehr abgebrochen.", "The job is no longer cancelled."))
+    saved = resume.info(job.id)
+    stage = (t(f"wartet, setzt nach Stufe {saved['label']} fort", f"queued, resumes after stage {saved['label']}")
+             if saved and saved.get("label") else
+             t("wartet, startet neu mit denselben Einstellungen", "queued, restarts with the same settings"))
+    db.update_job(job_id, status="queued", progress=0.0, error=None, started_at=None, finished_at=None,
+                  interrupted=0, stage=stage)
+    _job_lang[job_id] = i18n.lang()
+    if on_resume is not None:
+        try:
+            await asyncio.to_thread(on_resume, job)
+        except Exception:  # noqa: BLE001 - dann fehlt nur der Verweis in der Szene
+            traceback.print_exc()
+    await _queue_for(job.kind).put(job_id)
+    _publish({"type": "job.queued", "job_id": job_id, "kind": job.kind})
+    return with_resume(db.get_job(job_id)) or job
+
+
+def dismiss_job(job_id: str) -> dict[str, Any]:
+    """Unterbrochenen Auftrag nicht fortsetzen (seit 1.6.0): Hinweis weg, Zwischenstände gelöscht. Der Eintrag im
+    Verlauf bleibt."""
+    job = db.get_job(job_id)
+    if job is None:
+        raise ResumeError(t(f"Unbekannter Auftrag: {job_id}", f"Unknown job: {job_id}"))
+    if job.status in ("queued", "running"):
+        raise ResumeError(t("Der Auftrag wartet oder läuft gerade.", "The job is queued or running."))
+    db.update_job(job_id, interrupted=0)
+    freed = resume.discard(job_id)
+    _publish({"type": "job.dismissed", "job_id": job_id})
+    return {"ok": True, "job_id": job_id, "freed_bytes": freed}
 
 
 async def start() -> None:
@@ -476,6 +579,22 @@ def _resolve_loras(p: dict[str, Any], entry: dict[str, Any]) -> list[dict[str, A
     return out
 
 
+def _workflow_timeout(job: Job, kind: str) -> float:
+    """Obergrenze für einen ComfyUI-Lauf in Sekunden: Video 60 min, sonst 15 min. Das reicht auf der Referenzkarte, auf
+    langsameren Karten nicht immer (seit 1.6.0): Eine RX 9060 XT rechnet laut Katalog mit einem Drittel der
+    Geschwindigkeit (in GitHub-Issue #5 an LTX-2.5 bestätigt), vier Qwen-Bilder in einem Auftrag wären dort rund 20 min
+    und liefen in „Timeout nach 900 s“. Deshalb mindestens das Dreifache der Schätzung für diese Karte (estimate.one:
+    eigene Läufe, sonst Referenz durch Geschwindigkeit) plus Laden, höchstens 6 Stunden; kürzer als bisher wird sie nie."""
+    base = 3600.0 if kind == "video" else 900.0
+    try:
+        from . import estimate
+        est = estimate.one(job.kind, job.params, True)
+        seconds = float(est.get("seconds") or 0.0) + sum(float(v) for v in (est.get("cold") or {}).values())
+    except Exception:  # noqa: BLE001 - ohne Schätzung gilt die feste Grenze
+        return base
+    return max(base, min(6 * 3600.0, 3.0 * seconds + 300.0))
+
+
 async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict[str, Any]) -> list[str]:
     """Gemeinsamer Pfad fuer Bild, Audio und Video: Modell aufloesen, Graph bauen,
     ausfuehren, Ergebnisse in die Library legen."""
@@ -495,8 +614,23 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     if kind == "video" and p.get("master", True) and not await comfy.has_node(workflows.MASTER_NODE):
         # ComfyUI lief schon, bevor der Knoten dazukam: diesmal nur das MP4, ab dem naechsten Start mit Master
         p = {**p, "master": False}
+    # Fortsetzen und „Neu starten“ (seit 1.6.0) rechnen mit dem Seed des ersten Laufs, auch wenn keiner vorgegeben war
+    if p.get("seed") is None and job.params.get("run_seed") is not None:
+        p = {**p, "seed": int(job.params["run_seed"])}
+    # Zwischenstände nach jeder Stufe (LTX-2.5, Wan 2.2 A14B): ein abgebrochener Auftrag setzt dort wieder an
+    if kind == "video" and entry.get("workflow") in workflows.RESUME_WORKFLOWS \
+            and await comfy.has_node(workflows.CHECKPOINT_NODE):
+        p = {**p, "resume_dir": str(resume.job_dir(job.id))}
 
     graph, seed = workflows.build(entry, p)
+    if job.params.get("seed") is None and job.params.get("run_seed") != seed:
+        # Aus der Datenbank, nicht aus p: Handler schreiben dort abgeleitete Werte hinein (Kopien, Anweisungen)
+        stored = (db.get_job(job.id) or job).params
+        db.update_job(job.id, params={**stored, "run_seed": seed})
+        job.params["run_seed"] = seed
+    # Fortgesetzt: Der Vorsatz bleibt über den ganzen Lauf stehen (Schritte zählen nur die verbleibenden Stufen)
+    resumed = workflows.resumed_stages(graph)
+    lead = t(f"fortgesetzt nach {resumed} Stufe(n) · ", f"resumed after {resumed} stage(s) · ") if resumed else ""
     if any(n.get("class_type") == workflows.FULL_MASK_NODE for n in graph.values()) \
             and not await comfy.has_node(workflows.FULL_MASK_NODE):
         # ComfyUI lief schon, bevor der Knoten dazukam (eigene Knoten liest es nur beim Start)
@@ -508,18 +642,22 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
         loras.apply(graph, lora_files)
         extra_meta = {**extra_meta, "loras": [
             {"model_id": lo["model_id"], "strength": lo["strength"]} for lo in lora_files]}
+    if kind == "image" and attention.images_active(entry):
+        # Schalter „INT8-Attention auch für Bilder“ (seit 1.6.0): schneller, bei gleichem Seed ein anderes Bild
+        graph = attention.apply_images(graph)
+        extra_meta = {**extra_meta, "int8_attention": True}
     # Lag ein anderes Modell im Speicher, lädt ComfyUI jetzt erst (Phase „Modell lädt“ bis zum ersten Schritt)
     fresh = comfy.loaded_model() != _name(entry)
     comfy.set_loaded_model(_name(entry))  # fuer die VRAM-Anzeige
-    ctx.progress(0.02, t("generiert", "generating"), phase="load" if fresh else "")
+    ctx.progress(0.02, lead + t("generiert", "generating"), phase="load" if fresh else "")
 
     def on_progress(frac: float, stage: str) -> None:
         # 2..98 % bleiben fuer das Sampling, der Rest fuer Start und Speichern.
-        ctx.progress(0.02 + frac * 0.96, stage)
+        ctx.progress(0.02 + frac * 0.96, lead + stage)
 
     # Video braucht deutlich mehr Luft: Wan 2.2 A14B laedt mitten im Lauf den
     # zweiten Experten nach, das allein kostet Minuten.
-    timeout = 3600.0 if kind == "video" else 900.0
+    timeout = await asyncio.to_thread(_workflow_timeout, job, kind)
     masters: list[Path] = []
     if p.get("outpaint_passes"):
         paths, outpaint_meta = await _outpaint_passes(ctx, entry, p, lora_files, seed)
@@ -534,7 +672,10 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     if not paths:
         raise RuntimeError(t("ComfyUI lieferte keine Ausgabedatei zurueck.",
                              "ComfyUI returned no output file."))
-    return _store_assets(job, entry, paths, seed, masters, extra_meta)
+    ids = _store_assets(job, entry, paths, seed, masters, extra_meta)
+    if p.get("resume_dir"):
+        await asyncio.to_thread(resume.discard, job.id)  # fertig: die Zwischenstände braucht niemand mehr
+    return ids
 
 
 async def _run_sdcpp(job: Job, ctx: JobContext, entry: dict[str, Any], kind: str,
@@ -1032,7 +1173,7 @@ async def _expand_other(p: dict[str, Any], upsampler: dict[str, Any], ref_images
             await _ensure_backend(ctx)
         ctx.progress(0.0, t("Upsampler baut den Prompt aus", "upsampler is expanding the prompt"))
         graph = flux3_prompt.build_graph(upsampler_file, "i2i" if images else "t2i", user, images,
-                                         system_text=system)
+                                         system_text=system, presence_penalty=prompt_targets.PRESENCE.get(target))
         texts = await comfy.run_text_workflow(graph)
         text = prompt_targets.clean(target, texts[-1] if texts else "")
         if not text:

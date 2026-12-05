@@ -59,6 +59,45 @@ MODEL_REF: dict[str, tuple[float, str]] = {
     "relayvsr": (38, "upscale_5s"),             # 1024 × 576 -> 2048 × 1152, 5 s
 }
 
+# Die Video-Referenzen oben liefen mit INT8-Attention (comfy-kitchen, NVIDIA ab SM 7.5). Ohne sie (Radeon, ältere
+# NVIDIA, abgeschaltet) dauert derselbe Auftrag länger: LTX-2.5 1080p 209 statt 159 s, 720p 93 statt 76 s; Wan 2.2
+# A14B 720p ~541 statt 288–308 s (30.11.2026). Bestätigt an einer RX 9060 XT (GitHub-Issue #5, 4.12.2026): LTX-2.5
+# INT8, 1280 × 704, 5 s mit Ton und Startbild 353–366 s samt Laden; ohne diesen Aufschlag hieß es 213 s.
+NO_INT8_ATTENTION: dict[str, float] = {"ltx25": 1.3, "wan22-i2v-a14b": 1.75, "wan22-t2v-a14b": 1.85}
+
+
+def int8_attention_here() -> bool:
+    """Rechnet die Karte INT8-Attention? Dieselbe Grenze wie registry._hardware_limits (min_compute 7.5), dazu Radeons
+    mit freigeschaltetem Testschalter (amd_int8_attention)."""
+    cap = gpu.compute_cap()
+    return (cap is not None and cap >= 7.5) or amd_int8_attention()
+
+
+def amd_int8_attention() -> bool:
+    """INT8-Attention auf einer Radeon? comfy-kitchen 0.2.41 (ComfyUIs Pin) bringt dafür einen eigenen HIP-Kern mit, auch
+    mit Maske: `int8_attention_is_available()` gilt auf Karten mit Matrix-Einheiten (RDNA 3, 3.5 und 4:
+    backends/hip/architectures.json), ComfyUIs Knoten „Model Attention Backend“ nennt ihn „available only on Nvidia and
+    AMD GPUs“. Auf NVIDIA brachte er 1,3-mal (LTX-2.5) bis 1,85-mal (Wan 2.2 A14B) so schnelle Läufe; auf einer Radeon
+    hat ihn noch niemand für NVAI-open gemessen. Deshalb nur mit {"int8_attention": true} in <Daten>/comfy_start.json
+    (Messpaket scripts/amd_measure.py); danach gilt er wie auf NVIDIA als Fähigkeit und Vorwahl."""
+    if gpu.vendor() != "amd" or gpu.cpu_mode():
+        return False
+    arch = str((gpu.detect() or {}).get("arch") or "")
+    if not arch.startswith(("gfx11", "gfx12")):
+        return False
+    from . import attention, comfy
+    # Testschalter in comfy_start.json (Messpaket) oder seit 1.6.0 der Schalter im Klappmenü der Speicher-Anzeige
+    return bool(comfy.start_options()["int8_attention"]) or attention.settings()["radeon"]
+
+
+def no_int8_factor(model_id: str, family: str, wanted: bool | None = None) -> float:
+    """Aufschlag auf die Referenzzeit, wenn ein Auftrag ohne INT8-Attention läuft: die Karte kann sie nicht, oder der
+    Auftrag schaltet sie ab (wanted=False). None = Vorgabe der Karte, wie jobs.apply_recommended sie setzt."""
+    factor = NO_INT8_ATTENTION.get(model_id) or NO_INT8_ATTENTION.get(family)
+    if not factor:
+        return 1.0
+    return 1.0 if wanted is not False and int8_attention_here() else factor
+
 
 # Vulkan-Engine (stable-diffusion.cpp) auf Karten ohne CUDA/ROCm, seit 1.5.0 auch die GGUF-Modelle auf Radeons mit ROCm und
 # 8 GB: Sekunden je Auftrag samt Programmstart, gemessen auf der Referenzkarte mit den Grenzen der Kartenklasse
@@ -224,7 +263,7 @@ def estimates(models: list[Any]) -> dict[str, dict[str, Any]]:
         ref = _ref_for(m.id, m.family)
         if not ref or (m.family in fam_has_rec and not m.recommended) or m.id in out:
             continue
-        seconds = ref[0] / sp
+        seconds = ref[0] / sp * no_int8_factor(m.id, m.family or "")
         if m.fits_vram == "nein" and smaller:
             seconds *= 1.5  # wird je Schritt nachgeladen (gpu.fits); auf der Referenz schon in den Messwerten
         out[m.id] = {"seconds": round(seconds, 1), "task": ref[1], "measured": prof["catalog_id"] == REFERENCE_ID}

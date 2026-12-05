@@ -45,7 +45,11 @@ The setup checks the graphics card and the driver and warns if it finds no suita
   Wan 2.2 TI2V), because the INT8 versions do not fit into their memory; those few run through Vulkan, everything else
   stays with ROCm. NVAI-open starts ComfyUI on a Radeon without pinned memory and without its model compiler, both
   caused errors in [#5](https://github.com/Mantux775/NVAI-open/issues/5). Further start options for tests go into
-  `comfy_start.json` in the data folder, for example `{"args": ["--disable-dynamic-vram"]}`.
+  `comfy_start.json` in the data folder, for example `{"args": ["--disable-dynamic-vram"]}`. LTX-2.5 is preselected in
+  1280 × 704 on a Radeon (5 seconds take about 6 minutes on an RX 9060 XT); 1080p stays selectable. To find the
+  fastest settings for your card, run
+  [`scripts/amd_measure.py`](https://github.com/Mantux775/NVAI-open/blob/main/scripts/amd_measure.py): it times the
+  same short jobs with several start configurations, writes a table and puts your own file back.
 - **Radeon RX 5000 and RX 6500/6400** (since 0.5.38, experimental): AMD now offers PyTorch with ROCm for these cards
   too. The setup installs it, checks it with a small computation on the card and also sets up Vulkan (see below).
   Images and videos compute through Vulkan by default, because ROCm is not measured on these cards yet; users of

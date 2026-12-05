@@ -162,7 +162,8 @@ def plan(req: dict[str, Any]) -> dict[str, Any]:
               for role, lst in opts.items()}
     sp = prof["speed"] or 1.0
     vram = prof["vram_gb"] or 0
-    tier = "1080p" if vram >= 15 or not prof["name"] else "720p"
+    # Radeon mit ROCm: 720p, auch mit 16 GB (registry._radeon_presets: 5 s in 720p rund 6 min, Absturz bei 1080p)
+    tier = "1080p" if (vram >= 15 and prof["vendor"] != "amd") or not prof["name"] else "720p"
     portrait = req.get("format") == "portrait"
     w, h = (1920, 1088) if tier == "1080p" else (1280, 704)
     if portrait:

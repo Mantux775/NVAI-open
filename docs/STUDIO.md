@@ -8,7 +8,7 @@ real clips. When the edit is done, the Studio exports with your graphics card's 
 1080p: video scenes are generated in the best quality, every AI video is also kept losslessly, and only the export
 compresses. Claude Code can do all of it too, and NVAI-open for Mac has the Studio as well ([On the Mac](#on-the-mac)).
 
-![The Studio: media on the left, the monitor in the middle, the project settings on the right, the composition and the edit below](images/studio.jpg)
+![The Studio: the step bar with the next step and the scene cards on top, media on the left, the monitor in the middle, the selected scene on the right, the composition and the edit below](images/studio.jpg)
 
 ## The two timelines
 
@@ -34,8 +34,8 @@ Studio asks once when it starts and for every new project ("Don't show again" sw
 
 ![The assistant's first step: six paths, from one continuous shot to an animation](images/studio-wizard.jpg)
 
-1. **Path:** one continuous shot, a short story in scenes, with a narrator, a character speaks, a face from a photo,
-   or animation.
+1. **Path:** one continuous shot, a product with its real print, a short story in scenes, a long video from a
+   scenario, with a narrator, a character speaks, a face from a photo, or animation.
 2. **Idea:** one or two sentences, the place, a style (live action, 3D animation, cartoon, ink, anime), a mood (it
    sets the light and the music) and the format (YouTube or Shorts).
 3. **Character:** describe it and pick one of four drafts, optionally from your own sketch, or choose "Without a
@@ -65,6 +65,24 @@ line.
 The assistant writes the prompts from fixed English building blocks and your words. Your descriptions are translated
 into English first, because the image and video models understand English best; spoken lines stay as you wrote them.
 Every line is spoken in one voice: the first line sets it, the others take it over.
+
+With **a product with its real print**, step 3 asks for a photo of the product instead of a character: a packshot on
+a plain background, or a photo in which you drag a rectangle around all the print. The start images are made with it
+as the reference. After every finished clip the Studio puts the real print back on by itself (see "🏷 Restore print"
+below), and the clip with the print becomes the chosen take. Then check the bar above the video: green means found,
+orange unsure, red not found; on red, drag a rough search box around the product at the take and run it again. Keep
+the product large, the label towards the camera and the movement calm, and upscale only after the print is back.
+
+With **a long video from a scenario**, you write the whole story and the length, up to five minutes. The local
+language model splits it into shots of 3 to 5 seconds: each one is either a cut with its own start image or a
+continuation of the shot before, whose last frames carry over. After at most four continuations comes a cut with a new
+start image, so faces and colours do not drift away. You can change every shot before anything is rendered. Every
+finished clip stays in the project; after a crash or a restart, "Generate" renders only what is missing, and a clip
+that was cut off continues after its last saved stage (see "Interrupted jobs" below). After each continuation the
+Studio measures the seam and marks the scene when the picture jumps visibly where the carried frames end: render it
+again or keep it. The export puts the spoken lines next to the film as subtitles (SRT). A right-click on a lane of
+the composition offers "Scenario here …": the assistant starts on this path and puts the shots into the open project
+from that point, keeping its name, format and quality.
 
 With **a face from a photo**, every start image is made from the portrait, and every clip ends in its start image
 again so that the face holds through the whole clip. A moving background (water, smoke) then stays rather still. The
@@ -353,6 +371,21 @@ The export uses your card's video encoder (NVENC, AMF or Quick Sync, otherwise s
 the loudness YouTube plays at, and runs in its own queue, so you can keep generating. More than 24 Mbit/s hardly helps
 at 1080p: 12, 24 and 40 Mbit/s measured 42.3, 42.8 and 43.0 dB.
 
+When the edit contains spoken lines (voice clips, or videos that speak a line), the export also writes them as
+subtitles: an SRT file with the same name next to the film, linked after the export ("Subtitles (SRT)"). YouTube and
+most players take it as it is.
+
+## Interrupted jobs
+
+Long videos save each finished stage: LTX-2.5 after its first and second pass (DFR after each of its passes), Wan 2.2
+A14B after each expert. If the computer crashes, the power goes or NVAI-open is closed in the middle of a job, the job
+list shows it as interrupted after the next start, with "↻ Resume": it continues after the last saved stage with the
+same settings and seed, so the result is the same as without the interruption. Nothing resumes by itself (a job that
+crashed the computer would crash it again). Jobs without a saved stage, and every other stopped or failed job, offer
+"↻ Restart" with the same prompt, seed and settings; the history has the same button. In the Studio, "Generate"
+continues an interrupted clip instead of starting it again when the scene has not changed. "✕" discards the saved
+stages.
+
 ## With Claude Code
 
 The MCP server has six Studio tools: `studio_projects`, `studio_create`, `studio_get`, `studio_command`,
@@ -416,8 +449,8 @@ took 38 minutes on the same Mac: four drafts 14 min, six start images 15 min, th
 
 ## Not there yet
 
-Titles and subtitles, panning, waveforms, export as image sequence, WAV or SRT, and exchange with
-other editing software.
+Titles and burned-in subtitles, panning, waveforms, export as image sequence or WAV, and exchange with other editing
+software.
 
 ## Making of
 

@@ -210,7 +210,8 @@ def reconcile(text: str, locked: list[dict]) -> str:
 # ------------------------------------------------------------ Graph
 
 def build_graph(upsampler_file: str, system_key: str, user_text: str,
-                ref_images: list[str], system_text: str | None = None) -> dict[str, Any]:
+                ref_images: list[str], system_text: str | None = None,
+                presence_penalty: float | None = None) -> dict[str, Any]:
     """ComfyUI-Graph, der nur die Beschreibung erzeugt. PreviewAny liefert den Text
     als UI-Ausgabe zurueck (comfy.run_text_workflow).
 
@@ -229,7 +230,7 @@ def build_graph(upsampler_file: str, system_key: str, user_text: str,
             "sampling_mode.temperature": 1.0, "sampling_mode.top_k": 1,
             "sampling_mode.top_p": 0.95, "sampling_mode.min_p": 0.0,
             "sampling_mode.repetition_penalty": 1.0, "sampling_mode.seed": 0,
-            "sampling_mode.presence_penalty": PRESENCE_PENALTY[task],
+            "sampling_mode.presence_penalty": PRESENCE_PENALTY[task] if presence_penalty is None else presence_penalty,
             "thinking": False, "use_default_template": True, "mtp": "off",
             "system_prompt": ["2", 0]}},
         "4": {"class_type": "PreviewAny", "inputs": {"source": ["3", 0]}},

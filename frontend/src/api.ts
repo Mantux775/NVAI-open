@@ -31,6 +31,27 @@ export interface Job {
   created_at: number
   started_at: number | null
   finished_at: number | null
+  /** Seit 1.6.0: von einem Absturz, Stromausfall oder Neustart unterbrochen (bis fortgesetzt oder verworfen) */
+  interrupted?: boolean
+  /** Seit 1.6.0, bei abgebrochenen und fehlgeschlagenen: neu starten (retry) oder mit Zwischenstand fortsetzen */
+  resume?: JobResume | null
+}
+
+/** Schalter für INT8-Attention im Klappmenü der Speicher-Anzeige (seit 1.6.0); ein Schalter erscheint nur, wenn supported */
+export interface AttentionState {
+  radeon: { supported: boolean; arch: string | null; label: string; on: boolean }
+  images: { supported: boolean; on: boolean; available_with_radeon: boolean }
+}
+
+/** Fortsetzen eines Auftrags (seit 1.6.0): ohne stages von vorn mit denselben Einstellungen und demselben Seed */
+export interface JobResume {
+  retry: boolean
+  /** gesicherte Stufen, etwa ["s1"] */
+  stages?: string[]
+  /** die letzte gesicherte Stufe als „1/2“ */
+  label?: string
+  at?: number
+  bytes?: number
 }
 
 export interface Asset {
@@ -770,7 +791,9 @@ export interface ProblemReport {
   filename: string
   text: string
   created_at: number
-  summary: { version: string; os: string; graphics: string; driver: string; torch?: string; last_error: string | null; time: string }
+  summary: { version: string; os: string; graphics: string; driver: string; torch?: string; last_error: string | null; time: string
+    /** seit 1.6.0: Laufwerk der Modelle (Anschluss, Art, gemessene Lesegeschwindigkeit) und der letzte Absturz von Windows */
+    models?: string; crash?: string | null }
   issues_url: string
 }
 
@@ -1385,6 +1408,17 @@ export const api = {
     req<Job>(`/api/lora-train/runs/${encodeURIComponent(id)}/quicktest`, { method: 'POST', body: JSON.stringify(o) }),
   loraRunLog: (id: string, lines = 80) => req<{ path: string | null; lines: string[] }>(`/api/lora-train/runs/${encodeURIComponent(id)}/log?lines=${lines}`),
   loraRunStateDelete: (id: string) => req<LoraRun>(`/api/lora-train/runs/${encodeURIComponent(id)}/state`, { method: 'DELETE' }),
+  attention: () => req<AttentionState>('/api/attention'),
+  setAttention: (body: { radeon?: boolean; images?: boolean }) =>
+    req<AttentionState>('/api/attention', { method: 'PUT', body: JSON.stringify(body) }),
+  /** Abgebrochenen oder abgestürzten Auftrag wieder anstellen (seit 1.6.0): mit Zwischenstand ab der letzten
+   *  gesicherten Stufe, sonst von vorn mit denselben Einstellungen und demselben Seed */
+  resumeJob: (id: string) => req<Job>(`/api/jobs/${encodeURIComponent(id)}/resume`, { method: 'POST' }),
+  /** Unterbrochenen Auftrag nicht fortsetzen: Hinweis weg, Zwischenstände gelöscht (seit 1.6.0) */
+  dismissJob: (id: string) =>
+    req<{ ok: boolean; freed_bytes: number }>(`/api/jobs/${encodeURIComponent(id)}/dismiss`, { method: 'POST' }),
+  /** Von Absturz oder Neustart unterbrochene Aufträge, die noch auf eine Entscheidung warten (seit 1.6.0) */
+  interruptedJobs: () => req<Job[]>('/api/jobs?interrupted=true&limit=20'),
   /** Einen Job abbrechen: wartend sofort, Generierung sofort, Download nach dem aktuellen Datenblock. */
   cancelJob: (id: string) =>
     req<{ ok: boolean; job_id?: string; reason?: string; pending?: boolean; stopped?: string[] }>(
@@ -1554,6 +1588,11 @@ export const api = {
   /** Hardware-Katalog (seit 0.5.28): erkannte Karte und typische Zeiten je Modell */
   hardware: () => req<HardwareInfo>('/api/hardware'),
   /** Assistent (seit 0.5.28): Karte, Modelle und geschätzte Zeiten für ein Vorhaben */
+  /** Langes Video aus einem Szenario (seit 1.6.0): Die KI teilt die Handlung in Einstellungen von 3 bis 5 s. Blockiert
+   *  bis fertig (je Minute Film rund 1 bis 3 Minuten). */
+  studioScenarioPlan: (body: { scenario: string; seconds: number; style?: string; character?: string }) =>
+    req<{ shots: { seconds: number; continues: boolean; prompt: string; line: string; speaker: string; reanchor?: boolean }[];
+      seconds: number; fallback: boolean; took_s: number; max_continuations: number }>('/api/studio/scenario/plan', { method: 'POST', body: JSON.stringify(body) }),
   studioWizardPlan: (body: Record<string, unknown>) =>
     req<WizardPlan>('/api/studio/wizard/plan', { method: 'POST', body: JSON.stringify(body) }),
   studioConformPlan: (id: string) =>
@@ -1594,6 +1633,8 @@ export type ServerEvent =
   | { type: 'job.done'; job_id: string; asset_ids: string[] }
   | { type: 'job.error'; job_id: string; error: string }
   | { type: 'job.cancelled'; job_id: string }
+  /** Seit 1.6.0: unterbrochener Auftrag verworfen (Hinweis weg) */
+  | { type: 'job.dismissed'; job_id: string }
   | StudioChangedEvent
   | { type: 'assets.changed' }
   /** LoRA hinzugefügt, zugeordnet oder gelöscht (auch per MCP): Modelllisten neu laden */
@@ -1731,6 +1772,9 @@ export interface StudioScene {
    *  aus als dem jetzt gewählten. source: Szene, take: deren gewählter Take, used: der, von dem diese ausging; why
    *  'scene': der Anschluss zeigt inzwischen auf eine andere Szene. „So lassen“ setzt params.chain_keep {take, source}. */
   stale?: { source: string; take: string; used: string; why: 'take' | 'scene'; reason: string }
+  /** Seit 1.6.0, nur abgeleitet: Der Übergang dieses Anschluss-Takes springt sichtbar (step: Bildwechsel in Prozent,
+   *  jump: so viel mal die übliche Bewegung im Clip); „So lassen“ setzt params.seam_keep */
+  seam?: { take: string; step: number; jump: number; source?: string }
   /** Szene, deren Ende der gewählte Take fortsetzt (Anschluss, auch aus einem Marker; seit 0.5.42, studio.scene_carry):
    *  Liegt sie nach dem Umordnen nicht mehr direkt davor, warnt die Kartenreihe */
   carry_from?: string

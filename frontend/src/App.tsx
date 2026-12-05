@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { api, connectEvents, type Health, type ServerEvent, type StudioChangedEvent, type UpdateInfo } from './api'
 import { GpuChip } from './components/GpuChip'
 import { VramChip } from './components/VramChip'
@@ -16,6 +16,7 @@ import { JobDock, JobsChip, originTab } from './flow/JobDock'
 import { applyJobEvent, syncJobs, type TrackedJob } from './flow/jobs'
 import { Welcome, type Intent } from './flow/Welcome'
 import { SetupAssistant } from './flow/SetupAssistant'
+import { FoldChevron } from './flow/studio/FlowBar'
 
 type Tab = 'generate' | 'studio' | 'vhs' | 'history' | 'models' | 'loras' | 'audio'
 
@@ -33,19 +34,40 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'audio', label: t('Ton-Forensik', 'Audio forensics') },
   { id: 'vhs', label: t('VHS', 'VHS') },
 ]
+// Hinter dem Winkel (seit 1.6.0; Nutzer 5.12.2026: „Create/Edit LoRA und Audio forensics bereiche sollen hinter genau so
+// einemm pfeil wie show the bar with next step versteckt sein (default) wenn ich es anklicke dann erscheinen die
+// bereiche hinter dem pfeil“)
+const FOLDED_TABS: Tab[] = ['loras', 'audio']
 
 // Sprachnamen stehen in ihrer eigenen Sprache, damit man sie in jeder Einstellung findet.
-// Sprachen der Oberfläche, jede in ihrem eigenen Namen (Chinesisch und Französisch seit 0.5.39, Türkisch seit 1.5.0)
+// Sprachen der Oberfläche, jede in ihrem eigenen Namen (Chinesisch und Französisch seit 0.5.39, Türkisch seit 1.5.0;
+// Nutzer 5.12.2026: „türkisch sollte direk nach deutsch im sprachmenü stehen“, „chinesisch ganz unten“)
 const LANGS: { id: Lang; name: string }[] = [
   { id: 'en', name: 'English' },
   { id: 'de', name: 'Deutsch' },
-  { id: 'zh', name: '简体中文' },
-  { id: 'fr', name: 'Français' },
   { id: 'tr', name: 'Türkçe' },
+  { id: 'fr', name: 'Français' },
+  { id: 'zh', name: '简体中文' },
 ]
 
 export function App() {
   const [tab, setTab] = useState<Tab>('studio')
+  // Weitere Bereiche (LoRA, Ton-Forensik) zeigen: standardmäßig zu, je Sitzung gemerkt
+  const [moreTabs, setMoreTabsState] = useState(() => {
+    try {
+      return sessionStorage.getItem('nvai-more-tabs') === '1'
+    } catch {
+      return false
+    }
+  })
+  const setMoreTabs = (open: boolean) => {
+    setMoreTabsState(open)
+    try {
+      sessionStorage.setItem('nvai-more-tabs', open ? '1' : '0')
+    } catch {
+      /* nur für diese Ansicht */
+    }
+  }
   // Reiter, die nach dem ersten Besuch bestehen bleiben (siehe unten bei <main>)
   // Seit 26.11.2026 auch das Studio: ein laufender Export, Abspielkopf und Auswahl gingen sonst beim Reiterwechsel verloren
   const [kept, setKept] = useState<{ generate?: boolean; vhs?: boolean; loras?: boolean; audio?: boolean; studio?: boolean }>({})
@@ -92,7 +114,8 @@ export function App() {
     return () => window.clearInterval(timer)
   }, [])
 
-  // Einrichtungsassistent (seit 1.5.0): Knopf an der GPU-Anzeige; nach einem Update öffnet er sich einmal von selbst
+  // Einrichtungsassistent (seit 1.5.0): seit 1.6.0 im Klappmenü der Speicher-Anzeige unter dem Rechenweg; nach einem
+  // Update öffnet er sich einmal von selbst
   // (setup.json merkt sich die Version, mit der er zuletzt lief; beim allerersten Start übernimmt das Willkommen)
   const [setupOpen, setSetupOpen] = useState(false)
   const [setupDue, setSetupDue] = useState(false)
@@ -268,15 +291,28 @@ export function App() {
         </div>
 
         <nav className="tabs">
-          {TABS.filter((tb) => tb.id !== 'vhs' || showVhs).map((tb) => (
-            <button
-              key={tb.id}
-              className={tab === tb.id ? 'tab active' : 'tab'}
-              onClick={() => setTab(tb.id)}
-            >
-              {tb.label}
-            </button>
-          ))}
+          {TABS.filter((tb) => tb.id !== 'vhs' || showVhs).map((tb) => {
+            // Zugeklappt verschwinden die Reiter hinter dem Winkel; ist einer gerade offen (etwa über „Zeigen“ in der
+            // Auftragsleiste), bleibt er sichtbar
+            const shown = !FOLDED_TABS.includes(tb.id) || moreTabs || tab === tb.id
+            return (
+              <Fragment key={tb.id}>
+                {tb.id === FOLDED_TABS[0] && (
+                  <button type="button" className="btn small sf-fold tabs-fold" onClick={() => setMoreTabs(!moreTabs)}
+                    aria-expanded={moreTabs}
+                    title={moreTabs ? t('Weitere Bereiche ausblenden', 'Hide more areas')
+                      : t('Weitere Bereiche: LoRA erstellen/Bearbeiten, Ton-Forensik', 'More areas: Create/Edit LoRA, Audio forensics')}>
+                    <FoldChevron open={moreTabs} />
+                  </button>
+                )}
+                {shown && (
+                  <button className={tab === tb.id ? 'tab active' : 'tab'} onClick={() => setTab(tb.id)}>
+                    {tb.label}
+                  </button>
+                )}
+              </Fragment>
+            )
+          })}
         </nav>
 
         <div className="status">
@@ -289,25 +325,18 @@ export function App() {
             // Mehrere Karten (experimentell): je Karte ein Balken und ihre Aufgaben; ein Klick
             // wählt, was die Karte macht.
             health!.gpus!.map((g) => (
-              <GpuChip key={g.index} gpu={g} onChanged={refreshHealth} onError={setNotice} />
+              <GpuChip key={g.index} gpu={g} onChanged={refreshHealth} onError={setNotice}
+                onSetup={() => setSetupOpen(true)} setupDue={setupDue} />
             ))
           ) : (
             // Eine Karte: Balken und Belegung; ein Klick wählt den Rechenweg (ComfyUI oder stable-diffusion.cpp)
             <VramChip name={health?.gpu?.name} label={vram} pct={vramPct} engine={health?.engine}
-              onChanged={refreshHealth} />
+              onChanged={refreshHealth} onSetup={() => setSetupOpen(true)} setupDue={setupDue} />
           )}
-          <button type="button" className={setupDue ? 'btn small setup-btn due' : 'btn small setup-btn'}
-            onClick={() => setSetupOpen(true)}
-            title={t('Einrichtungsassistent: Rechner prüfen, Laufwerk messen, passende Modelle laden und einstellen',
-              'Setup assistant: check the computer, measure the drive, download and select the right models')}>
-            {t('Einrichten', 'Set up')}
-          </button>
 
-          <span className="loaded">
-            {loaded.length === 0 ? (
-              <span className="muted small">{t('VRAM leer', 'VRAM empty')}</span>
-            ) : (
-              loaded.map((l) => (
+          {loaded.length > 0 && (
+            <span className="loaded">
+              {loaded.map((l) => (
                 <span
                   key={l.backend}
                   className="badge ok"
@@ -315,9 +344,22 @@ export function App() {
                 >
                   {l.model}
                 </span>
-              ))
-            )}
-          </span>
+              ))}
+            </span>
+          )}
+          {/* Ein Knopf (Nutzer 5.12.2026): „VRAM leer“, solange nichts geladen ist, sonst „VRAM leeren“; während eines
+              Auftrags gesperrt, das Entladen bräche ihn ab */}
+          <button
+            className="btn small ghost"
+            onClick={freeVram}
+            disabled={loaded.length === 0 || busy || stopping}
+            title={loaded.length === 0
+              ? t('Im Grafikspeicher liegt kein Modell.', 'No model is loaded in video memory.')
+              : busy ? t('Geht nach dem laufenden Auftrag.', 'Possible after the running job.')
+                : t('Alle Modelle aus dem Grafikspeicher entladen', 'Unload all models from video memory')}
+          >
+            {loaded.length === 0 ? t('VRAM leer', 'VRAM empty') : t('VRAM leeren', 'Free VRAM')}
+          </button>
 
           {busy && (
             <button
@@ -330,14 +372,13 @@ export function App() {
             </button>
           )}
 
-          {health && !health.comfy_running && (
-            <button className="btn small" onClick={startBackend} disabled={starting}>
+          {/* Nur, wenn ComfyUI wirklich nicht läuft (Nutzer 5.12.2026): nicht während eines Auftrags, in dem es unter
+              Last die Statusabfrage verpasst; der Server zählt einen lebenden Prozess seit 1.6.0 als laufend */}
+          {health && !health.comfy_running && !busy && (
+            <button className="btn small" onClick={startBackend} disabled={starting}
+              title={t('ComfyUI schon jetzt starten. Sonst startet es beim ersten Auftrag von selbst (rund 30 s).',
+                'Start ComfyUI now. Otherwise it starts by itself with the first job (about 30 s).')}>
               {starting ? t('startet…', 'starting…') : t('Backend starten', 'Start backend')}
-            </button>
-          )}
-          {loaded.length > 0 && !busy && (
-            <button className="btn small ghost" onClick={freeVram} disabled={stopping}>
-              {t('VRAM leeren', 'Free VRAM')}
             </button>
           )}
         </div>

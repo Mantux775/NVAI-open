@@ -61,6 +61,7 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `generate_speech` | Spoken text with a described voice or a voice taken over from a recording → WAV path |
 | `generate_video` | Clip → file paths; `wait=False` returns the `job_id` at once |
 | `job_status` | State of a job; `wait_s` up to 600 waits for it; once done, the same result as the `generate_*` call |
+| `resume_job` | A stopped, crashed or failed job again: same id, settings and seed; long videos continue after their last saved stage (since 1.6.0) |
 | `image_to_3d` / `text_to_3d` | Image (or text → image) → GLB mesh |
 | `restore_image` | Old photo → repaired, colorized and/or sharpened |
 | `upscale_video` | Finished video → twice the width and height with RelayVSR (since 0.5.23) |
@@ -105,6 +106,16 @@ returns `pending: true` with the `job_id`, and the job keeps running and lands i
 again**; call `job_status(job_id, wait_s=600)` until it is done. For long renders (1080p with `quality="dfr"`: 5 s about
 6 minutes, 6 s with a start image up to 25) use `generate_video(..., wait=False)` right away. `progress` counts
 sampling passes, not time, so estimate from the [run times](#run-times).
+
+**Interrupted jobs (since 1.6.0).** LTX-2.5 (both passes, every DFR pass) and Wan 2.2 A14B (each expert) save every
+finished stage as a small safetensors file in `<data>/job_resume/<job_id>/`. A job cut off by a crash, a power cut or a
+restart of NVAI-open comes back from `job_status` with `ok: false`, `resumable: true`, `interrupted: true` and
+`saved_stages`; a job stopped on purpose or failed has `resumable: true` too. Call `resume_job(job_id)` instead of
+submitting a new job: it runs the same job with the same seed and continues after the last saved stage, so the result
+is the same as without the interruption (measured: same frames as an uninterrupted run). Nothing resumes by itself,
+because a job that crashed the computer would crash it again: ask the user before resuming a job you did not start in
+this conversation. REST: `POST /api/jobs/{id}/resume`, `POST /api/jobs/{id}/dismiss` (drop the saved stages),
+`GET /api/jobs?interrupted=true`.
 
 ## Workflow
 
@@ -460,7 +471,8 @@ negated: "does not reach into the bucket" was ignored twice.
   Not with a start or end image, a loop, a given sound, 48 fps or automatic length (then the last frame becomes the
   start image). At a hard cut the frame step stood out 1.9–2.5×, with the chain at most 1.6×, like ordinary motion.
 - `crf` (default 12, about 16 Mbit/s at 1080p; the softness comes from the model, not the encoder).
-- `int8_attention` (empty = preselected on NVIDIA from the RTX 20 series, not on AMD): the attention in INT8
+- `int8_attention` (empty = preselected on NVIDIA from the RTX 20 series; on a Radeon only with the test switch
+  described under "AMD Radeon"): the attention in INT8
   (comfy-kitchen), 2.9 times as fast per call as cuDNN; 1080p 5 s in 168 instead of 209 s, DFR 300 instead of
   404 s, same faces, framing and sharpness. `False` turns it off.
 
@@ -739,6 +751,32 @@ you would send (`seconds`, `source` = `history` when measured on this machine, a
 loading the model), and `POST /api/studio/projects/{id}/estimate` does the same per scene, built from the same request
 as generating.
 
+### A long video from a scenario (since 1.6.0)
+
+`studio_plan_scenario(scenario, seconds, style, character)` lets the local language model split a whole story into
+shots of 3 to 5 seconds: `seconds`, `continues` (no cut: give the scene `chain_from` = the scene before, its last 25
+frames carry over), `prompt` (an LTX-2.5 picture prompt in English), `line` and `speaker`. After at most four
+continuations comes a cut with a new start image (`reanchor: true`), because every chain drifts a little in face,
+colour and sharpness. `fallback: true` means the model returned no readable storyboard and the sentences were spread
+evenly: check every shot. Build the project with `scene.add` per shot (start images for the cuts, see below), then
+`studio_generate`. Every finished clip is a take in the project, so after a crash `studio_generate` renders only what
+is missing and continues a cut-off clip after its last saved stage.
+
+After every continuation the Studio measures the seam (`video_tools.py seam`): the carried frames must match (measured
+0.5–0.7 % on nine real chains) and the step from the last carried to the first new frame must not stand out. A scene
+whose take jumps by at least 2.5 % of the tonal range and three times its usual motion carries `seam`
+({step, jump}) in `studio_get`: regenerate it or keep it with `scene.update` `params.seam_keep = <take id>`.
+`POST /api/studio/projects/{id}/seams` measures older takes. Colour drift towards the start of a chain is reported
+(`meta.seam.drift`) but never flagged: fades and changes of place are wanted. Exports of a project with spoken lines
+(voice clips, videos that speak a line, quoted speech in an LTX-2.5 prompt) get an SRT next to the film
+(`meta.subtitles`).
+
+**Product with its real print.** Scenes with `params.print_auto: true`, `print_ref_asset_id` (a sharp picture of the
+product side) and optionally `print_mask_asset_id` get "Restore print" by themselves after every finished video take
+(CPU only, next to the GPU); the restored clip becomes the chosen take. The assistant's path "A product with its real
+print" sets this up; check `text_restore` in the take's meta afterwards (`shot_list`: found, kept, not found) and add
+search boxes for shots that were not found.
+
 ### From an idea to a project
 
 When the user describes an idea, work through these steps. They are the order that worked best in our own projects;
@@ -987,7 +1025,12 @@ cards; ComfyUI restarts on the switch, so ask the user first). Radeons with ROCm
 the four `-gguf` models, which compute through Vulkan while everything else stays with ROCm. On every Radeon with ROCm
 NVAI-open starts ComfyUI without pinned memory and without its model compiler and, on Windows, with
 `GPU_RESOURCE_CACHE_SIZE=64` (both fixes for errors and slowdowns reported on RDNA4); further ComfyUI options for a test
-go into `comfy_start.json` in the data folder, for example `{"args": ["--disable-dynamic-vram"]}`.
+go into `comfy_start.json` in the data folder, for example `{"args": ["--disable-dynamic-vram"]}`. LTX-2.5 is
+preselected there in 1280 × 704 without DFR (on an RX 9060 XT 5 s take about 6 minutes, and a 1080p run crashed
+Windows); 1920 × 1088 stays selectable, and below 1080p the app suggests upscaling. INT8 attention is not measured
+on a Radeon yet: `{"int8_attention": true}` in `comfy_start.json` switches it on for a test on cards with matrix
+cores (RX 7000, RX 9000), and `scripts/amd_measure.py` times the same short jobs with several start configurations
+and puts your own file back afterwards.
 
 On these Vulkan cards: for people with `zimage-turbo-gguf`, name the framing and ask for space above the head
 ("medium shot from the waist up, his whole head inside the frame with space above it"): the whole head was in 4 of 4

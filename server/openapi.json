@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "x-api-version": 1
  },
  "paths": {
@@ -3849,6 +3849,150 @@
     }
    }
   },
+  "/api/attention": {
+   "get": {
+    "summary": "Get Attention",
+    "description": "Schalter für INT8-Attention im Klappmenü der Speicher-Anzeige (seit 1.6.0): radeon (RDNA 3/3.5/4, nur dort\nsupported) und images (Qwen-Image, FLUX 3, Krea 2; NVIDIA ab SM 7.5 oder Radeon mit eingeschaltetem Schalter).",
+    "operationId": "get_attention_api_attention_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Get Attention Api Attention Get"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "summary": "Put Attention",
+    "description": "{\"radeon\": bool?, \"images\": bool?}. Gilt ab dem nächsten Auftrag, ohne Neustart.",
+    "operationId": "put_attention_api_attention_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "type": "object",
+        "title": "Body"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Put Attention Api Attention Put"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/jobs/{job_id}/resume": {
+   "post": {
+    "summary": "Resume Job",
+    "description": "Abgebrochenen, abgestürzten oder fehlgeschlagenen Auftrag wieder anstellen (seit 1.6.0): dieselbe ID, dieselben\nEinstellungen, derselbe Seed. Mit Zwischenstand (job.resume.stages) rechnet er nach der letzten gesicherten Stufe\nweiter, sonst von vorn.",
+    "operationId": "resume_job_api_jobs__job_id__resume_post",
+    "parameters": [
+     {
+      "name": "job_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Job Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Job"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/jobs/{job_id}/dismiss": {
+   "post": {
+    "summary": "Dismiss Job",
+    "description": "Unterbrochenen Auftrag nicht fortsetzen (seit 1.6.0): Hinweis weg, Zwischenstände gelöscht, Verlauf bleibt.",
+    "operationId": "dismiss_job_api_jobs__job_id__dismiss_post",
+    "parameters": [
+     {
+      "name": "job_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Job Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Dismiss Job Api Jobs  Job Id  Dismiss Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/models": {
    "get": {
     "summary": "Get Models",
@@ -5521,10 +5665,51 @@
     }
    }
   },
+  "/api/studio/scenario/plan": {
+   "post": {
+    "summary": "Studio Scenario Plan",
+    "description": "Langes Video aus einem Szenario (seit 1.6.0): Die KI teilt die Handlung in Einstellungen von 3 bis 5 s (Länge,\nSchnitt oder Anschluss, Bild-Prompt, gesprochener Satz). Höchstens vier Anschlüsse hintereinander, dann ein Schnitt\nmit neuem Startbild gegen Drift. Liefert das Modell nichts Lesbares, verteilt es die Sätze (fallback=true). Der\nAssistent im Studio legt daraus die Szenen an. Blockiert bis fertig (je Teil von rund einer Minute 1-3 min).",
+    "operationId": "studio_scenario_plan_api_studio_scenario_plan_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ScenarioPlanRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Studio Scenario Plan Api Studio Scenario Plan Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/jobs": {
    "get": {
     "summary": "Get Jobs",
-    "description": "Neueste zuerst. `exclude=download` laesst Downloads weg (Verlauf, laedt in 50er-Schritten). `folder` (seit\n0.5.15): ohne die Angabe alles samt den Projektordnern des Studios, leer nur der allgemeine Verlauf,\n`Studio/<Name>` die Aufträge mit Dateien in diesem Projektordner. `kind` nur diese Art, `active=true` nur\nwartende und laufende Aufträge (etwa alle offenen Downloads).",
+    "description": "Neueste zuerst. `exclude=download` laesst Downloads weg (Verlauf, laedt in 50er-Schritten). `folder` (seit\n0.5.15): ohne die Angabe alles samt den Projektordnern des Studios, leer nur der allgemeine Verlauf,\n`Studio/<Name>` die Aufträge mit Dateien in diesem Projektordner. `kind` nur diese Art, `active=true` nur\nwartende und laufende Aufträge (etwa alle offenen Downloads). `interrupted=true` (seit 1.6.0) nur die von einem\nAbsturz oder Neustart unterbrochenen, die noch nicht fortgesetzt oder verworfen sind. Abgebrochene und\nfehlgeschlagene tragen `resume` (Fortsetzen mit Zwischenstand oder Neu starten).",
     "operationId": "get_jobs_api_jobs_get",
     "parameters": [
      {
@@ -5603,6 +5788,16 @@
        "type": "boolean",
        "default": false,
        "title": "Active"
+      }
+     },
+     {
+      "name": "interrupted",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Interrupted"
       }
      }
     ],
@@ -6764,6 +6959,48 @@
     }
    }
   },
+  "/api/studio/projects/{pid}/seams": {
+   "post": {
+    "summary": "Studio Seams",
+    "description": "Übergänge prüfen (seit 1.6.0): misst jeden Anschluss-Take ohne Messung (neue misst das Studio gleich nach dem\nErzeugen). Antwort: measured (Anzahl), flagged (Szenen, deren Übergang sichtbar springt; sie tragen `seam`).",
+    "operationId": "studio_seams_api_studio_projects__pid__seams_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Seams Api Studio Projects  Pid  Seams Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/studio/projects/{pid}/still": {
    "post": {
     "summary": "Studio Still",
@@ -7892,7 +8129,8 @@
        "music",
        "music_sa3",
        "3d",
-       "translate"
+       "translate",
+       "storyboard"
       ],
       "title": "Target",
       "description": "Wofuer: image (Bildbeschreibung), video (Wan, LTX-Video), video_sound (LTX-2.5, mit Ton), video_multishot (LTX-2.5, 2-4 Einstellungen mit Schnitten und Ton), video_start (nur Bewegung, liest das Startbild in reference_asset_ids mit), sfx (Stable Audio), music (wie music_sa3), 3d (Bild fuer ein Mesh: ein Objekt, kein Boden, kein Schatten)",
@@ -9295,6 +9533,23 @@
        }
       ],
       "title": "Finished At"
+     },
+     "interrupted": {
+      "type": "boolean",
+      "title": "Interrupted",
+      "default": false
+     },
+     "resume": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resume"
      }
     },
     "type": "object",
@@ -10432,6 +10687,45 @@
     },
     "type": "object",
     "title": "ResumeRequest"
+   },
+   "ScenarioPlanRequest": {
+    "properties": {
+     "scenario": {
+      "type": "string",
+      "maxLength": 20000,
+      "minLength": 10,
+      "title": "Scenario",
+      "description": "Die ganze Handlung, in jeder Sprache"
+     },
+     "seconds": {
+      "type": "number",
+      "maximum": 300.0,
+      "minimum": 3.0,
+      "title": "Seconds",
+      "description": "Gewünschte Länge des Films in Sekunden",
+      "default": 60.0
+     },
+     "style": {
+      "type": "string",
+      "maxLength": 400,
+      "title": "Style",
+      "description": "Bildstil für jede Einstellung (englisch), leer = offen",
+      "default": ""
+     },
+     "character": {
+      "type": "string",
+      "maxLength": 600,
+      "title": "Character",
+      "description": "Aussehen der Hauptfigur, gleich in jeder Einstellung",
+      "default": ""
+     }
+    },
+    "type": "object",
+    "required": [
+     "scenario"
+    ],
+    "title": "ScenarioPlanRequest",
+    "description": "Langes Video aus einem Szenario (seit 1.6.0, scenario.py): Handlung und Länge -> Einstellungen von 3 bis 5 s."
    },
    "SketchSet": {
     "properties": {

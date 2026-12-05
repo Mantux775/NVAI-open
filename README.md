@@ -15,15 +15,19 @@ Install, open, pick what you want to make: NVAI-open downloads exactly the model
 
 ## What's new? / Was gibt's Neues?
 
-December 2026: NVAI-open 1.5.0 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.5.0)); the Mac app stays at 1.4.0
+December 2026: NVAI-open 1.6.0 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.6.0)); the Mac app stays at 1.4.0
 
-- **Setup assistant** (1.5.0): "Set up" next to the graphics card checks your computer, measures the drive of your models and sets up the right models per task; after an update it opens once by itself. [Details](docs/MODELS.md#setup-assistant-since-150)
-- **Agents direct the Studio** (1.5.0): over MCP an agent reads the guide, looks at its own results and estimates the time, from your idea to scenes, takes and the edit. [Details](docs/CLAUDE_CODE.md#from-an-idea-to-a-project)
-- **Türkçe** (1.5.0): Turkish joins Deutsch, 简体中文 and Français in the language list at the top right (Chinese and French are based on a contribution by NeoTiko, [#4](https://github.com/Mantux775/NVAI-open/pull/4)).
-- **Smaller and older Radeons** (1.5.0, experimental): LTX-2.5 with sound through Vulkan, a sharper Wan 2.2 TI2V, GGUF models also on Radeons with 8 GB and ROCm, a rough time on every model. [Which card gets which models](docs/CARDS.md)
+- **Resume after a crash** (1.6.0): long videos save every finished stage; after a crash, a power cut or a stop, "↻ Resume" continues there with the same seed and gives the same video. [Details](docs/STUDIO.md#interrupted-jobs)
+- **A long video from a scenario** (1.6.0): write the story and the length, the assistant splits it into shots of 3 to 5 s, chains them seamlessly, checks every seam and puts the lines out as subtitles. [Details](docs/STUDIO.md#the-assistant)
+- **A product with its real print** (1.6.0): a guided path in the assistant from the product photo to the finished clips; after every clip the real print goes back on by itself. [Details](docs/STUDIO.md#the-assistant)
+- **INT8 attention switches** (1.6.0): for images on NVIDIA (7 to 21 % faster), experimental for videos on Radeon RDNA 3 and 4; Radeons now start with 720p and upscaling. [Which card gets which models](docs/CARDS.md)
 
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **Setup assistant** (1.5.0): "Set up …" in the menu of the memory display checks your computer, measures the drive of your models and sets up the right models per task; after an update it opens once by itself. [Details](docs/MODELS.md#setup-assistant-since-150)
+- **Agents direct the Studio** (1.5.0): over MCP an agent reads the guide, looks at its own results and estimates the time, from your idea to scenes, takes and the edit. [Details](docs/CLAUDE_CODE.md#from-an-idea-to-a-project)
+- **Türkçe** (1.5.0): Turkish joins Deutsch, 简体中文 and Français in the language list at the top right (Chinese and French are based on a contribution by NeoTiko, [#4](https://github.com/Mantux775/NVAI-open/pull/4)).
+- **Smaller and older Radeons** (1.5.0, experimental): LTX-2.5 with sound through Vulkan, a sharper Wan 2.2 TI2V, GGUF models also on Radeons with 8 GB and ROCm, a rough time on every model. [Which card gets which models](docs/CARDS.md)
 - **Studio: sound and full screen** (1.4.0, also on the Mac): "Detach audio" makes a video's sound its own clip, "Link" keeps clips together; the preview goes full screen (F) with a right-click menu. [Details](docs/STUDIO.md#tools-right-click-and-tracks)
 - **Older Radeons and Intel cards** (1.4.0, experimental): FLUX.2 Klein 4B, Z-Image Turbo and Wan 2.2 TI2V 5B through Vulkan; video now runs on the card instead of the processor. [Which card gets which models](docs/CARDS.md)
 - **Real print on products** (1.3.0): "🏷 Restore print" lays the real print from a sharp picture onto melted product print, steady and without edges; small products get a search box. [Details](docs/MODELS.md#restoring-melted-product-print-since-130)
@@ -33,10 +37,6 @@ December 2026: NVAI-open 1.5.0 for Windows ([release notes](https://github.com/M
 - **1080p video faster** (1.2.2, NVIDIA): LTX-2.5 computes its attention in INT8, preselected: 5 s at 1080p in about 160 instead of 209 s; the best quality (DFR) works from text again. [Details](docs/MODELS.md#ltx-25)
 - **Jeveration drafts** (1.2.0, NVIDIA): eight 512 × 512 pictures in about two seconds; "⇧ Finish" redraws the best one with Qwen-Image-2512 in about 22 s, with the lettering right. [Details](docs/JEVERATION.md)
 - **Recompute a face** (1.1.0, also on the Mac): video models lose the pupils of small faces; "☺ Recompute face" redraws the face from the original photo, in a video on every frame. [Details](docs/EYE_CORRECTION.md)
-- **Draft, then final** (1.1.0, also on the Mac): check a take small and fast, then render the good one at full size with the same seed. [Details](docs/EYE_CORRECTION.md#what-helps)
-- **Align heads in the crossfade** (1.1.0): right-click a crossfade between two clips of the same person, and the double eyes are gone. [Details](docs/STUDIO.md#speed-and-transitions)
-- **Still image from the edit** (1.1.0, also on the Mac): right-click a clip → "Still image here into the media", for example as the start of the next role. Results made from MiniMax H3 output keep its warning.
-- **Guided from idea to file** (1.0.0): every button says what comes next and how long it takes, pick a way and see only what fits, a step bar in the Studio and one job list for all tabs. [Details](docs/STUDIO.md#step-by-step)
 - **Kandinsky 6 Pro and Lite** (0.5.25, NVIDIA only): video with sound in one pass. **The sound may not be used commercially, and its video VAE is not licensed in the EU.** [Details](docs/MODELS.md#other-video-models)
 - **MiniMax H3, with a license warning** (since 0.5.18): video with stereo sound. **Its license forbids any use in the EU, the UK, South Korea and the USA without a separate license from MiniMax, and nothing made with it may be published.** [Details](docs/MODELS.md#minimax-h3-since-0518)
 
@@ -364,15 +364,19 @@ Getestet ist sie auf meiner eigenen Hardware: Windows mit RTX 5060 Ti (16 GB) un
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.5.0 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.5.0)); die Mac-App bleibt bei 1.4.0.
+Dezember 2026: NVAI-open 1.6.0 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.6.0)); die Mac-App bleibt bei 1.4.0.
 
-- **Einrichtungsassistent** (1.5.0): „Einrichten“ neben der Grafikkarte prüft den Rechner, misst das Modell-Laufwerk und richtet passende Modelle ein; nach einem Update öffnet er sich einmal. [Einzelheiten](docs/de/MODELLE.md#einrichtungsassistent-seit-150)
-- **Agenten führen das Studio** (1.5.0): Über MCP liest ein Agent die Anleitung, sieht seine Ergebnisse selbst an und schätzt die Zeit, von deiner Idee zu Szenen, Takes und Schnitt. [Einzelheiten](docs/CLAUDE_CODE.md#from-an-idea-to-a-project) (englisch)
-- **Türkçe** (1.5.0): Türkisch steht jetzt neben Deutsch, 简体中文 und Français in der Sprachliste oben rechts (Chinesisch und Französisch auf Grundlage eines Beitrags von NeoTiko, [#4](https://github.com/Mantux775/NVAI-open/pull/4)).
-- **Kleinere und ältere Radeons** (1.5.0, experimentell): LTX-2.5 mit Ton über Vulkan, schärferes Wan 2.2 TI2V, GGUF-Modelle auch auf Radeons mit 8 GB und ROCm, eine grobe Zeit an jedem Modell. [Welche Karte welche Modelle bekommt](docs/de/KARTEN.md)
+- **Fortsetzen nach Absturz** (1.6.0): Lange Videos sichern jede fertige Stufe; nach Absturz, Stromausfall oder Stopp rechnet „↻ Fortsetzen“ dort weiter, mit demselben Seed und demselben Video. [Einzelheiten](docs/de/STUDIO.md#unterbrochene-aufträge)
+- **Langes Video aus einem Szenario** (1.6.0): Handlung und Länge schreiben, der Assistent teilt sie in Einstellungen von 3 bis 5 s, verbindet sie nahtlos, prüft jede Naht und gibt die Sätze als Untertitel aus. [Einzelheiten](docs/de/STUDIO.md#der-assistent)
+- **Produkt mit echtem Druck** (1.6.0): ein geführter Weg im Assistenten vom Produktfoto bis zu den fertigen Clips; nach jedem Clip kommt der echte Druck von selbst wieder drauf. [Einzelheiten](docs/de/STUDIO.md#der-assistent)
+- **Schalter für INT8-Attention** (1.6.0): für Bilder auf NVIDIA (7 bis 21 % schneller), experimentell für Videos auf Radeon RDNA 3 und 4; Radeons starten jetzt mit 720p und Hochskalieren. [Welche Karte welche Modelle bekommt](docs/de/KARTEN.md)
 
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **Einrichtungsassistent** (1.5.0): „Einrichten …“ im Klappmenü der Speicher-Anzeige prüft den Rechner, misst das Modell-Laufwerk und richtet passende Modelle ein; nach einem Update öffnet er sich einmal. [Einzelheiten](docs/de/MODELLE.md#einrichtungsassistent-seit-150)
+- **Agenten führen das Studio** (1.5.0): Über MCP liest ein Agent die Anleitung, sieht seine Ergebnisse selbst an und schätzt die Zeit, von deiner Idee zu Szenen, Takes und Schnitt. [Einzelheiten](docs/CLAUDE_CODE.md#from-an-idea-to-a-project) (englisch)
+- **Türkçe** (1.5.0): Türkisch steht jetzt neben Deutsch, 简体中文 und Français in der Sprachliste oben rechts (Chinesisch und Französisch auf Grundlage eines Beitrags von NeoTiko, [#4](https://github.com/Mantux775/NVAI-open/pull/4)).
+- **Kleinere und ältere Radeons** (1.5.0, experimentell): LTX-2.5 mit Ton über Vulkan, schärferes Wan 2.2 TI2V, GGUF-Modelle auch auf Radeons mit 8 GB und ROCm, eine grobe Zeit an jedem Modell. [Welche Karte welche Modelle bekommt](docs/de/KARTEN.md)
 - **Studio: Ton und Vollbild** (1.4.0, auch auf dem Mac): „Ton trennen“ macht den Videoton zum eigenen Clip, „Verknüpfen“ hält Clips zusammen; Vorschau im Vollbild (F) mit Rechtsklickmenü. [Einzelheiten](docs/de/STUDIO.md#werkzeuge-rechtsklick-und-spuren)
 - **Ältere Radeons und Intel-Karten** (1.4.0, experimentell): FLUX.2 Klein 4B, Z-Image Turbo und Wan 2.2 TI2V 5B über Vulkan; Video rechnet jetzt auf der Karte statt auf dem Prozessor. [Welche Karte welche Modelle bekommt](docs/de/KARTEN.md)
 - **Echter Produktdruck** (1.3.0): „🏷 Druck wiederherstellen“ legt echten Druck aus einem scharfen Bild auf zerlaufenen, ruhig, ohne Kanten; Suchbereich für kleine Produkte. [Einzelheiten](docs/de/MODELLE.md#zerlaufenen-produktdruck-wiederherstellen-seit-130)
@@ -382,10 +386,6 @@ Dezember 2026: NVAI-open 1.5.0 für Windows ([Release-Notizen](https://github.co
 - **1080p-Video schneller** (1.2.2, NVIDIA): LTX-2.5 rechnet die Attention vorgewählt in INT8: 5 s in 1080p in rund 160 statt 209 s; die höchste Qualität (DFR) geht wieder aus Text. [Einzelheiten](docs/de/MODELLE.md#ltx-25)
 - **Jeveration-Entwürfe** (1.2.0, NVIDIA): acht Bilder in 512 × 512 in rund zwei Sekunden; „⇧ Fertigstellen“ zeichnet das beste mit Qwen-Image-2512 in rund 22 s neu, mit richtiger Schrift. [Einzelheiten](docs/de/JEVERATION.md)
 - **Gesicht nachrechnen** (1.1.0, auch auf dem Mac): Videomodellen gehen bei kleinen Gesichtern die Pupillen verloren; „☺ Gesicht nachrechnen“ malt das Gesicht aus dem Originalfoto neu, im Video in jedem Bild. [Einzelheiten](docs/de/AUGENKORREKTUR.md)
-- **Erst Entwurf, dann Final** (1.1.0, auch auf dem Mac): einen Take klein und schnell prüfen, den guten dann groß mit demselben Seed rechnen. [Einzelheiten](docs/de/AUGENKORREKTUR.md#was-hilft)
-- **Köpfe in der Überblendung angleichen** (1.1.0): Rechtsklick auf eine Überblendung zwischen zwei Clips derselben Person, und die doppelten Augen sind weg. [Einzelheiten](docs/de/STUDIO.md#geschwindigkeit-und-übergänge)
-- **Standbild aus dem Schnitt** (1.1.0, auch auf dem Mac): Rechtsklick auf einen Clip → „Standbild hier ins Material“, etwa als Start der nächsten Rolle. Was aus Ergebnissen von MiniMax H3 entsteht, behält dessen Warnung.
-- **Geführt von der Idee zur Datei** (1.0.0): Jeder Knopf sagt, was als Nächstes kommt und wie lange es dauert, einen Weg wählen und nur Passendes sehen, eine Schrittleiste im Studio und eine Auftragsleiste für alle Reiter. [Einzelheiten](docs/de/STUDIO.md#schritt-für-schritt)
 - **Kandinsky 6 Pro und Lite** (0.5.25, nur NVIDIA): Video mit Ton in einem Durchgang. **Der Ton ist nicht kommerziell nutzbar, und die Video-VAE ist in der EU nicht lizenziert.** [Einzelheiten](docs/de/MODELLE.md#weitere-videomodelle)
 - **MiniMax H3 mit Lizenzwarnung** (seit 0.5.18): Video mit Stereoton. **Die Lizenz verbietet jede Nutzung in der EU, in Großbritannien, Südkorea und den USA ohne eigene Lizenz von MiniMax, und nichts damit Erzeugtes darf veröffentlicht werden.** [Einzelheiten](docs/de/MODELLE.md#minimax-h3-seit-0518)
 

@@ -165,8 +165,13 @@ button.flow-chip { cursor: pointer; font: inherit; font-size: 12px; }
 }
 
 /* Einrichtungsassistent (seit 1.5.0) */
-.setup-btn { white-space: nowrap; }
-.setup-btn.due { border-color: var(--accent); color: var(--accent); }
+.gpu-pop-setup { width: 100%; justify-content: center; margin-top: 2px; }
+.gpu-pop-setup.due { border-color: var(--accent); color: var(--accent); }
+.gpu-chip-caret.due { color: var(--accent); }
+.gpu-pop-switch { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; cursor: pointer; }
+.gpu-pop-switch input { margin-top: 3px; flex: none; }
+.gpu-pop-switch > span { display: grid; gap: 2px; }
+.gpu-pop-switch b { font-size: 12.5px; font-weight: 600; }
 .setup-dialog { width: min(820px, 100%); }
 .setup-steps { display: flex; flex-wrap: wrap; gap: 6px; }
 .setup-step { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 12px; color: var(--muted); }

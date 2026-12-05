@@ -9,7 +9,7 @@ hochwertiges 1080p ausgelegt: Videoszenen entstehen in höchster Qualität, jede
 aufbewahrt, und komprimiert wird erst beim Export. Claude Code kann das alles genauso, und auch NVAI-open für Mac hat
 das Studio ([Auf dem Mac](#auf-dem-mac)).
 
-![Das Studio: links das Material, in der Mitte der Monitor, rechts die Projekteinstellungen, unten Komposition und Schnitt](../images/studio-de.jpg)
+![Das Studio: oben die Schrittleiste mit dem nächsten Schritt und die Szenenkarten, links das Material, in der Mitte der Monitor, rechts die gewählte Szene, unten Komposition und Schnitt](../images/studio-de.jpg)
 
 ## Die zwei Zeitleisten
 
@@ -35,8 +35,8 @@ fragt einmal beim Start und bei jedem neuen Projekt („Nicht mehr anzeigen“ s
 
 ![Der erste Schritt des Assistenten: sechs Wege, von der durchgehenden Einstellung bis zur Animation](../images/studio-wizard-de.jpg)
 
-1. **Weg:** eine durchgehende Einstellung, eine Kurzgeschichte in Szenen, mit Sprecher, eine Figur spricht, ein
-   Gesicht aus einem Foto oder Animation.
+1. **Weg:** eine durchgehende Einstellung, ein Produkt mit echtem Druck, eine Kurzgeschichte in Szenen, ein langes
+   Video aus einem Szenario, mit Sprecher, eine Figur spricht, ein Gesicht aus einem Foto oder Animation.
 2. **Idee:** ein, zwei Sätze, der Ort, ein Stil (Realfilm, 3D-Animation, Zeichentrick, Tusche, Anime), eine Stimmung
    (sie bestimmt Licht und Musik) und das Format (YouTube oder Shorts).
 3. **Figur:** beschreiben und einen von vier Entwürfen wählen, auf Wunsch aus deiner eigenen Skizze, oder „Ohne
@@ -65,6 +65,25 @@ im Stil „Tusche“ wie im Film und in der Stimmung „Lässig“, mit seinem B
 Die Prompts baut der Assistent aus festen englischen Bausteinen und deinen Worten. Deine Beschreibungen werden vorher
 ins Englische übertragen, weil Bild- und Videomodelle Englisch am besten verstehen; gesprochene Sätze bleiben, wie du
 sie geschrieben hast. Alle Sätze sprechen mit einer Stimme: Der erste gibt sie vor, die anderen übernehmen sie.
+
+Bei **Produkt mit echtem Druck** fragt Schritt 3 statt nach einer Figur nach einem Foto des Produkts: ein Packshot auf
+schlichtem Grund oder ein Foto, auf dem du ein Rechteck um allen Druck ziehst. Die Startbilder entstehen mit ihm als
+Vorlage. Nach jedem fertigen Clip legt das Studio den echten Druck von selbst wieder auf (siehe „🏷 Druck
+wiederherstellen“ unten), und der Clip mit Druck wird der gewählte Take. Danach die Leiste über dem Video prüfen: grün
+heißt gefunden, orange unsicher, rot nicht gefunden; bei Rot am Take ein grobes Suchrechteck um das Produkt ziehen und
+neu rechnen. Das Produkt groß im Bild, das Etikett zur Kamera, die Bewegung ruhig, und erst hochskalieren, wenn der
+Druck wieder sitzt.
+
+Bei **Langes Video aus einem Szenario** schreibst du die ganze Handlung und die Länge, bis fünf Minuten. Das lokale
+Sprachmodell teilt sie in Einstellungen von 3 bis 5 Sekunden: jede ist entweder ein Schnitt mit eigenem Startbild oder
+setzt die Einstellung davor fort, deren letzte Bilder mitgehen. Nach höchstens vier Anschlüssen kommt ein Schnitt mit
+neuem Startbild, damit Gesichter und Farben nicht wegdriften. Jede Einstellung lässt sich ändern, bevor etwas rechnet.
+Jeder fertige Clip bleibt im Projekt; nach einem Absturz oder Neustart rechnet „Erzeugen“ nur, was fehlt, und ein
+abgebrochener Clip setzt nach seiner letzten gesicherten Stufe fort (siehe „Unterbrochene Aufträge“ unten). Nach jedem
+Anschluss misst das Studio die Naht und markiert die Szene, wenn das Bild dort sichtbar springt, wo die übernommenen
+Bilder enden: neu rechnen oder so lassen. Der Export legt die gesprochenen Sätze als Untertitel (SRT) neben den Film.
+Ein Rechtsklick auf eine Bahn der Komposition bietet „Szenario hier …“ an: Der Assistent beginnt mit diesem Weg und
+legt die Einstellungen ab dieser Stelle ins offene Projekt; Name, Format und Qualität des Projekts bleiben.
 
 Bei **Gesicht aus einem Foto** entsteht jedes Startbild aus dem Porträt, und jeder Clip endet wieder in seinem
 Startbild, damit das Gesicht über den ganzen Clip hält. Ein bewegter Hintergrund (Wasser, Rauch) steht dann eher
@@ -367,6 +386,22 @@ Der Export nimmt den Video-Encoder deiner Karte (NVENC, AMF oder Quick Sync, son
 −14 LUFS, die Lautheit, mit der YouTube abspielt, und läuft in einer eigenen Warteschlange, du kannst also weiter
 erzeugen. Mehr als 24 Mbit/s bringt bei 1080p kaum etwas: 12, 24 und 40 Mbit/s kamen auf 42,3, 42,8 und 43,0 dB.
 
+Wird im Schnitt gesprochen (Clips der Stimme oder Videos, die einen Satz sprechen), schreibt der Export die Sätze auch
+als Untertitel: eine SRT-Datei mit gleichem Namen neben dem Film, verlinkt nach dem Export („Untertitel (SRT)“). YouTube
+und die meisten Player nehmen sie, wie sie ist.
+
+## Unterbrochene Aufträge
+
+Lange Videos sichern jede fertige Stufe: LTX-2.5 nach dem ersten und zweiten Durchgang (DFR nach jedem seiner
+Durchgänge), Wan 2.2 A14B nach jedem Experten. Stürzt der Rechner ab, fällt der Strom aus oder wird NVAI-open mitten im
+Auftrag beendet, zeigt die Auftragsleiste ihn beim nächsten Start als unterbrochen, mit „↻ Fortsetzen“: Er rechnet nach
+der letzten gesicherten Stufe weiter, mit denselben Einstellungen und demselben Seed, das Ergebnis ist also dasselbe wie
+ohne Unterbrechung. Nichts setzt von selbst fort (ein Auftrag, der den Rechner abstürzen ließ, täte es wieder).
+Aufträge ohne gesicherte Stufe und jeder andere abgebrochene oder fehlgeschlagene Auftrag bieten „↻ Neu starten“ mit
+gleichem Prompt, Seed und gleichen Einstellungen an; der Verlauf hat denselben Knopf. Im Studio setzt „Erzeugen“ einen
+unterbrochenen Clip fort, statt ihn neu zu beginnen, wenn sich die Szene nicht geändert hat. „✕“ verwirft die
+gesicherten Stufen.
+
 ## Mit Claude Code
 
 Der MCP-Server hat sechs Studio-Werkzeuge: `studio_projects`, `studio_create`, `studio_get`, `studio_command`,
@@ -434,8 +469,8 @@ Clips 8,5 min.
 
 ## Was noch fehlt
 
-Titel und Untertitel, Schwenks, Wellenformen, Export als Einzelbilder, WAV oder SRT und der Austausch
-mit anderen Schnittprogrammen.
+Titel und eingebrannte Untertitel, Schwenks, Wellenformen, Export als Einzelbilder oder WAV und der Austausch mit
+anderen Schnittprogrammen.
 
 ## Making of
 

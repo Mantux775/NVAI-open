@@ -183,6 +183,44 @@ def _vae_direct() -> tuple[str, ...]:
     return ("--conv-direct", "auto,vae=on")
 
 
+# Rechnet sd.cpp still auf dem Prozessor weiter? (GitHub-Issue #6, RX 580: 4 h für 8 %, Karte 1 %, Prozessor 65 %.) Das
+# Programm bricht dann nicht ab, es sagt es nur in seiner Ausgabe: (1) der Plan legt Modell oder VAE auf „CPU“
+# (backend_fit.cpp), (2) Vulkan findet keine Karte („ggml_vulkan: No devices found.“; ggml nimmt nur Karten mit Vulkan
+# 1.2 und 16-Bit-Speicherzugriff, storageBuffer16BitAccess), (3) der Rechenpuffer eines Teils liegt mit GB im
+# Arbeitsspeicher (im Fehlerfall 9295 MB für Wan 2.1 1.3B, sonst 0,02 bis 212 MB; Text-Encoder rechnen als INT8 gewollt
+# auf dem Prozessor, gemma4_12b 2213 MB, und zählen nicht). Formate aus 60 aufgezeichneten Läufen (3.12. und 5.12.2026).
+_CPU_PLAN = re.compile(r"\[I\]\s+(DiT|VAE)\s+params\b.*->\s*compute\s+CPU\b", re.IGNORECASE)
+_CPU_BUFFER = re.compile(r"(\S+) compute buffer size:\s*([\d.]+) MB\(RAM\) on CPU")
+_TEXT_PARTS = ("clip", "t5", "umt5", "qwen", "gemma", "llm", "ltxav_text")
+CPU_BUFFER_MB = 1024.0
+
+
+def cpu_fallback(line: str) -> dict[str, Any] | None:
+    """Sagt diese Ausgabezeile von sd-cli, dass ein Teil auf dem Prozessor statt auf der Karte rechnet? {"part",
+    "reason": "no_device" | "plan" | "buffer", "ram_mb"} oder None."""
+    if "ggml_vulkan" in line and "No devices found" in line:
+        return {"part": "all", "reason": "no_device"}
+    m = _CPU_PLAN.search(line)
+    if m:
+        return {"part": m.group(1), "reason": "plan"}
+    m = _CPU_BUFFER.search(line)
+    if m and float(m.group(2)) >= CPU_BUFFER_MB and not m.group(1).lower().startswith(_TEXT_PARTS):
+        return {"part": m.group(1), "reason": "buffer", "ram_mb": int(float(m.group(2)))}
+    return None
+
+
+def _is_vae(found: dict[str, Any]) -> bool:
+    return str(found.get("part", "")).lower().endswith("vae")
+
+
+def _fallback_label(found: dict[str, Any]) -> str:
+    """Kurzer Zusatz für die Fortschrittszeile, sobald ein Teil auf dem Prozessor rechnet."""
+    if _is_vae(found):
+        return t(" · Dekodieren läuft auf dem Prozessor (langsam)", " · decoding runs on the CPU (slow)")
+    return t(" · rechnet auf dem Prozessor statt auf der Karte (sehr langsam)",
+             " · computing on the CPU instead of the card (very slow)")
+
+
 def _budget(args: list[str], video: bool = False) -> list[str]:
     budget = os.getenv("NVAI_SDCPP_MAX_VRAM")  # Tests: so viel Grafikspeicher wie eine kleinere Karte (GiB)
     if not budget and video and backend() == "vulkan":
@@ -425,11 +463,15 @@ def _dit_image_args(entry: dict[str, Any], p: dict[str, Any], out: Path) -> tupl
 
 
 async def _run(args: list[str], entry: dict[str, Any], label: str, passes: int,
-               on_progress: Callable[[float, str], None], cleanup: Callable[[], None]) -> tuple[int, list[str]]:
+               on_progress: Callable[[float, str], None], cleanup: Callable[[], None],
+               notes: dict[str, Any] | None = None) -> tuple[int, list[str]]:
     """sd-cli ausfuehren, Fortschritt melden (Abtasten 0..90 % ueber alle Durchgaenge, Rest Dekodieren), Protokoll
-    schreiben. Abbrechen beendet den Prozess und raeumt auf."""
+    schreiben. Abbrechen beendet den Prozess und raeumt auf. Rechnet ein Teil auf dem Prozessor statt auf der Karte
+    (cpu_fallback), steht es ab dann in der Fortschrittszeile, im Protokoll und unter notes["cpu_fallback"]."""
     t0 = time.monotonic()
-    prompts = {a for i, a in enumerate(args) if i and args[i - 1] in ("-p", "-n")}
+    frac_now, flagged, base_label = 0.0, 0, label
+    fallback: dict[str, Any] | None = None
+    prompts ={a for i, a in enumerate(args) if i and args[i - 1] in ("-p", "-n")}
     with LOG.open("a", encoding="utf-8", errors="replace") as log:
         log.write(f"\n{'=' * 60}\nStart {time.strftime('%Y-%m-%d %H:%M:%S')} {entry['id']}\n"
                   f"Args: {' '.join('<prompt>' if a in prompts else a for a in args[1:])}\n")
@@ -467,10 +509,21 @@ async def _run(args: list[str], entry: dict[str, Any], label: str, passes: int,
                             done_passes += 1
                         last_done = done
                         frac = min(1.0, (done_passes + done / max(1, total)) / max(1, passes))
-                        on_progress(0.9 * frac, label)
+                        frac_now = 0.9 * frac
+                        on_progress(frac_now, label)
                         continue
                     if "decode" in line and "completed" not in line:
                         on_progress(0.92, t(f"dekodiert ({backend_label()})", f"decoding ({backend_label()})"))
+                    found = cpu_fallback(line)
+                    level = 0 if not found else 1 if _is_vae(found) else 2
+                    if level > flagged:
+                        # einmal je Stufe: erst das VAE (langsames Dekodieren), dann das Modell selbst (Stunden)
+                        flagged, fallback = level, found
+                        if notes is not None:
+                            notes["cpu_fallback"] = found
+                        label = base_label + _fallback_label(found)
+                        on_progress(frac_now, label)
+                        log.write(f"NVAI: cpu fallback {found}\n")
                     log.write(line + "\n")
                     tail = (tail + [line])[-12:]
             rc = await proc.wait()
@@ -479,9 +532,12 @@ async def _run(args: list[str], entry: dict[str, Any], label: str, passes: int,
                 proc.kill()
                 await proc.wait()
             cleanup()
-            log.write("abgebrochen\n")
+            # der Befund noch einmal ans Ende: „Problem melden“ nimmt nur die letzten Zeilen des Protokolls mit
+            log.write(f"abgebrochen nach {time.monotonic() - t0:.1f} s"
+                      + (f"; cpu fallback {fallback}" if fallback else "") + "\n")
             raise
-        log.write(f"Ende rc={rc} nach {time.monotonic() - t0:.1f} s\n")
+        log.write(f"Ende rc={rc} nach {time.monotonic() - t0:.1f} s"
+                  + (f"; cpu fallback {fallback}" if fallback else "") + "\n")
     return rc, tail
 
 
@@ -498,8 +554,10 @@ async def run_video(entry: dict[str, Any], p: dict[str, Any],
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="nvai-sdcpp-") as tmp:
         args, meta = await asyncio.to_thread(video_args, entry, p, out, Path(tmp))
+        notes: dict[str, Any] = {}
         rc, tail = await _run(args, entry, t(f"generiert ({backend_label()})", f"generating ({backend_label()})"), 1,
-                              on_progress, lambda: out.unlink(missing_ok=True))
+                              on_progress, lambda: out.unlink(missing_ok=True), notes)
+    meta.update(notes)
     if rc != 0 or not out.exists() or out.stat().st_size == 0:
         out.unlink(missing_ok=True)
         raise _failed(tail)
@@ -540,8 +598,10 @@ async def run_image(entry: dict[str, Any], p: dict[str, Any], loras: list[dict[s
         passes = int(meta.get("hires") is not None) + 1
         passes *= max(1, int(p.get("batch_size", 1)))
         t0 = time.monotonic()
+        notes: dict[str, Any] = {}
         rc, tail = await _run(args, entry, t(f"generiert ({backend_label()})", f"generating ({backend_label()})"), passes, on_progress,
-                              cleanup)
+                              cleanup, notes)
+    meta.update(notes)
     files = [q for q in produced() if q.stat().st_size > 0]
     if rc != 0 or not files:
         cleanup()

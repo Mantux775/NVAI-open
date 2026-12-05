@@ -140,6 +140,184 @@ def _fmt_time(ts: float | None) -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts)) if ts else "-"
 
 
+# ---------------------------------------------------------------- seit 1.6.0: was in GitHub-Issue #5 und #6 fehlte
+
+_SECRET_KEY = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|PASSWD|AUTH", re.IGNORECASE)
+
+
+def _masked(env: dict[str, Any]) -> str:
+    return " ".join(f"{k}={'***' if _SECRET_KEY.search(k) else v}" for k, v in sorted(env.items())) or "-"
+
+
+def _comfy_launch() -> list[str]:
+    """Womit ComfyUI zuletzt lief: Argumente und geänderte Umgebung (AMD-Vorgaben, comfy_start.json). Aus diesem
+    Serverlauf, sonst die letzten „Args:“/„Env:“-Zeilen in comfyui.log (auch aus dem Lauf vor einem Absturz)."""
+    out: list[str] = []
+    launch = comfy.MAIN.launch
+    if launch:
+        out.append(f"ComfyUI args: {' '.join(str(a) for a in launch['args'])}")
+        out.append(f"ComfyUI env:  {_masked(launch['env'])}")
+    else:
+        path = config.DATA_DIR / "comfyui.log"
+        try:
+            with path.open("rb") as f:
+                f.seek(max(0, path.stat().st_size - 4 * 1024 * 1024))
+                lines = f.read().decode("utf-8", errors="replace").splitlines()
+        except OSError:
+            lines = []
+        start = max((i for i, ln in enumerate(lines) if ln.startswith("Start 20")), default=None)
+        if start is not None:
+            out.append(f"ComfyUI last: {lines[start][6:].strip()}")
+            for ln in lines[start + 1:start + 4]:
+                if ln.startswith("Args: "):
+                    out.append(f"ComfyUI args: {ln[6:].strip()}")
+                elif ln.startswith("Env: "):
+                    env = dict(x.split("=", 1) for x in ln[5:].split() if "=" in x)
+                    out.append(f"ComfyUI env:  {_masked(env)}")
+    raw = None
+    try:
+        raw = (config.DATA_DIR / "comfy_start.json").read_text(encoding="utf-8-sig").strip()
+    except OSError:
+        pass
+    if raw:
+        try:
+            import json
+            data = json.loads(raw)
+            if isinstance(data, dict) and isinstance(data.get("env"), dict):
+                data["env"] = {k: ("***" if _SECRET_KEY.search(str(k)) else v) for k, v in data["env"].items()}
+            raw = json.dumps(data, ensure_ascii=False)
+        except ValueError:
+            raw = raw[:400] + " (not valid JSON)"
+        out.append(f"comfy_start.json: {raw[:600]}")
+    return out
+
+
+def _models_drive() -> str:
+    """Laufwerk des Modellordners: Anschluss (NVMe, SATA, USB), Art (SSD, HDD), freier Platz und eine kurze Lesemessung
+    am größten Modell ohne Windows-Cache, wie im Einrichtungsassistenten."""
+    from . import setup_assistant as sa
+    models_dir = config.COMFY_MODEL_DIR
+    letter = sa._letter(models_dir)
+    drive = sa._drives().get(letter) or {}
+    sample = sa._largest_model(models_dir)
+    speed = sa.read_speed(sample, limit_mb=384, limit_s=2.5) if sample else None
+    kind = " ".join(x for x in (drive.get("bus"), drive.get("media")) if x) or "?"
+    parts = [f"{letter or '?'}: {kind}"]
+    if drive.get("model"):
+        parts.append(str(drive["model"]))
+    if drive.get("free_gb") is not None:
+        parts.append(f"{drive['free_gb']} GB free")
+    parts.append(f"read {speed:.0f} MB/s" if speed else "read speed not measured")
+    return ", ".join(parts)
+
+
+# Häufige Bugchecks bei GPU-Last; die Nummer steht in jedem Fall im Bericht
+_BUGCHECKS = {
+    0x0A: "IRQL_NOT_LESS_OR_EQUAL", 0x1A: "MEMORY_MANAGEMENT", 0x1E: "KMODE_EXCEPTION_NOT_HANDLED",
+    0x3B: "SYSTEM_SERVICE_EXCEPTION", 0x4E: "PFN_LIST_CORRUPT", 0x50: "PAGE_FAULT_IN_NONPAGED_AREA",
+    0x7E: "SYSTEM_THREAD_EXCEPTION_NOT_HANDLED", 0x9F: "DRIVER_POWER_STATE_FAILURE",
+    0xD1: "DRIVER_IRQL_NOT_LESS_OR_EQUAL", 0xEF: "CRITICAL_PROCESS_DIED", 0x10E: "VIDEO_MEMORY_MANAGEMENT_INTERNAL",
+    0x113: "VIDEO_DXGKRNL_FATAL_ERROR", 0x116: "VIDEO_TDR_FAILURE", 0x117: "VIDEO_TDR_TIMEOUT_DETECTED",
+    0x119: "VIDEO_SCHEDULER_INTERNAL_ERROR", 0x124: "WHEA_UNCORRECTABLE_ERROR", 0x133: "DPC_WATCHDOG_VIOLATION",
+    0x139: "KERNEL_SECURITY_CHECK_FAILURE", 0x1A8: "BUGCODE_ID_DRIVER",
+}
+_EVENTS_PS = (
+    "$since = (Get-Date).AddDays(-30); $out = @(); "
+    "try { Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-WER-SystemErrorReporting';"
+    " Id=1001; StartTime=$since} -MaxEvents 5 -ErrorAction Stop | ForEach-Object { $out += [pscustomobject]@{"
+    "Kind='bugcheck'; Time=$_.TimeCreated.ToString('s'); Code=''; Text=[string]$_.Message} } } catch {}; "
+    "try { Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-Kernel-Power'; Id=41;"
+    " StartTime=$since} -MaxEvents 5 -ErrorAction Stop | ForEach-Object { $out += [pscustomobject]@{Kind='power';"
+    " Time=$_.TimeCreated.ToString('s'); Code=[string]$_.Properties[0].Value; Text=''} } } catch {}; "
+    "try { Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Display'; Id=4101; StartTime=$since}"
+    " -MaxEvents 5 -ErrorAction Stop | ForEach-Object { $out += [pscustomobject]@{Kind='tdr';"
+    " Time=$_.TimeCreated.ToString('s'); Code=''; Text=[string]$_.Message} } } catch {}; "
+    "ConvertTo-Json -InputObject $out -Compress"
+)
+
+
+def _bugcheck_name(code: int) -> str:
+    return _BUGCHECKS.get(code, "")
+
+
+def _windows_events() -> list[str]:
+    """Abstürze der letzten 30 Tage aus dem Windows-Ereignisprotokoll: Bluescreens mit Code (etwa 0x4E
+    PFN_LIST_CORRUPT), unerwartetes Ausschalten (Kernel-Power 41: Strom weg oder Rechner hing) und zurückgesetzte
+    Grafiktreiber (TDR, Ereignis 4101). Ohne Inhalte, nur Zeit, Code und Treibername."""
+    if sys.platform != "win32":
+        return []
+    try:
+        proc = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _EVENTS_PS],
+                              capture_output=True, text=True, timeout=25,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        import json
+        data = json.loads(proc.stdout.strip() or "[]")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return ["(Windows event log not readable)"]
+    rows = data if isinstance(data, list) else [data]
+    out = []
+    for ev in sorted(rows, key=lambda e: str(e.get("Time") or ""), reverse=True):
+        when = str(ev.get("Time") or "?").replace("T", " ")
+        kind = ev.get("Kind")
+        if kind == "bugcheck":
+            m = re.search(r"0x[0-9a-fA-F]{8}", str(ev.get("Text") or ""))
+            code = int(m.group(0), 16) if m else None
+            name = _bugcheck_name(code) if code is not None else ""
+            out.append(f"{when}  blue screen {m.group(0) if m else '?'} {name}".rstrip())
+        elif kind == "power":
+            try:
+                code = int(str(ev.get("Code") or "0"))
+            except ValueError:
+                code = 0
+            out.append(f"{when}  unexpected shutdown (Kernel-Power 41"
+                       + (f", bugcheck 0x{code:08x} {_bugcheck_name(code)})".rstrip() if code else
+                          ", no bugcheck: power cut or hang)"))
+        elif kind == "tdr":
+            m = re.search(r"\b(amdkmdag|nvlddmkm|atikmdag|igdkmd\w*|\w*kmd\w*)\b", str(ev.get("Text") or ""),
+                          re.IGNORECASE)
+            out.append(f"{when}  graphics driver reset (TDR, {m.group(1) if m else 'display driver'})")
+    return out or ["(none in the last 30 days)"]
+
+
+def _job_detail(j: Any) -> str:
+    """Einstellungen eines Auftrags ohne Prompt und ohne Dateien: Länge, Weg, Vorlagen ja/nein, Beschleuniger, Seed,
+    und ob er unterbrochen wurde oder Zwischenstände hat."""
+    from . import resume
+    p = j.params or {}
+    bits: list[str] = []
+    if p.get("frames") and p.get("fps"):
+        try:
+            bits.append(f"{int(p['frames'])} frames @ {float(p['fps']):g} fps")
+        except (TypeError, ValueError):
+            pass
+    if p.get("quality") and p.get("quality") != "standard":
+        bits.append(str(p["quality"]))
+    for key, label in (("image_asset_id", "start image"), ("end_image_asset_id", "end image"), ("loop", "loop"),
+                       ("chain_asset_id", "chained"), ("extend_asset_id", "extend"), ("audio_asset_id", "audio in"),
+                       ("guide_asset_id", "layout"), ("temporal_upscale", "48 fps"), ("int8_attention", "int8 attn"),
+                       ("hires", "hires"), ("mask_asset_id", "mask")):
+        if p.get(key):
+            bits.append(label)
+    if p.get("reference_asset_ids"):
+        bits.append(f"{len(p['reference_asset_ids'])} ref")
+    for key in ("steps", "cfg", "batch_size"):
+        if p.get(key) not in (None, "", 1 if key == "batch_size" else None):
+            bits.append(f"{key}={p[key]}")
+    if p.get("loras"):
+        bits.append(f"{len(p['loras'])} lora")
+    seed = p.get("seed") if p.get("seed") is not None else p.get("run_seed")
+    if seed is not None:
+        bits.append(f"seed={seed}")
+    if getattr(j, "interrupted", False):
+        bits.append(f"INTERRUPTED at {round((j.progress or 0) * 100)} %")
+    elif j.status in ("cancelled", "error") and j.progress:
+        bits.append(f"stopped at {round(j.progress * 100)} %")
+    saved = resume.info(j.id) if j.status in ("cancelled", "error") else None
+    if saved:
+        bits.append(f"saved stages {'+'.join(saved['stages'])}")
+    return ", ".join(bits)
+
+
 def build(description: str) -> dict[str, Any]:
     """Bericht als Text plus Kurzangaben fuer den Issue-Text."""
     now = time.time()
@@ -174,6 +352,12 @@ def build(description: str) -> dict[str, Any]:
         f"Driver:       {_driver()}",
         f"PyTorch:      {torch_version}",
     ]
+    try:
+        models_drive = _models_drive()
+    except Exception as exc:  # noqa: BLE001 - der Bericht entsteht auch ohne diese Zeile
+        models_drive = f"? ({type(exc).__name__})"
+    out.append(f"Models:       {models_drive}")
+    out += _comfy_launch()
     if len(gpus) > 1:
         out.append(f"Assignment:   {gpu.assignment()} (separate text backend: {gpu.separate_text_backend()})")
     mode = gpu.cpu_mode()
@@ -213,10 +397,17 @@ def build(description: str) -> dict[str, Any]:
         size = f"{j.params.get('width')}x{j.params.get('height')}" if j.params.get("width") else ""
         line = f"{_fmt_time(j.created_at)}  {j.kind:<14} {j.status:<9} {took:>6}  {model} {size}".rstrip()
         out.append(line)
+        detail = _job_detail(j)
+        if detail:
+            out.append("    " + detail)
         if j.error:
             out.append("    error: " + j.error.strip().replace("\n", "\n    "))
     if not jobs:
         out.append("(none)")
+    events = _windows_events()
+    if events:
+        out += ["", "Windows: crashes, power loss, driver resets (last 30 days)",
+                "---------------------------------------------------------", *events]
     for name, lines in LOGS:
         tail = _tail(config.DATA_DIR / name, lines)
         if not tail:
@@ -235,6 +426,9 @@ def build(description: str) -> dict[str, Any]:
             "driver": _driver(),
             "torch": torch_version,
             "last_error": anonymize(last_error.strip())[:600] if last_error else None,
+            # seit 1.6.0: Laufwerk der Modelle und der letzte Absturz von Windows (Bluescreen, Strom weg)
+            "models": anonymize(models_drive),
+            "crash": next((e for e in events if "blue screen" in e or "unexpected" in e), None),
             "time": f"{local} (UTC{offset[:3]}:{offset[3:]})",
         },
         "issues_url": ISSUES_URL,

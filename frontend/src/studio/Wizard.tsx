@@ -13,10 +13,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, SPEECH_LANGUAGES, type Asset, type SpeechLanguage, type StudioProject, type WizardModel, type WizardPlan, type WizardRole } from '../api'
 import { hfGuideUrl } from '../components/GatedNotice'
+import { LabelRect, PrintTips } from '../components/PrintRestore'
 import { fmtDuration } from '../components/HardwareInfo'
 import { getLang, locale, t } from '../i18n'
 
-type PathId = 'oneshot' | 'story' | 'narration' | 'character' | 'face' | 'animation'
+export type PathId = 'oneshot' | 'print' | 'story' | 'scenario' | 'narration' | 'character' | 'face' | 'animation'
 type StyleId = 'film' | 'anim3d' | 'cartoon' | 'ink' | 'anime'
 type MoodId = 'dramatic' | 'happy' | 'cool' | 'calm' | 'tense'
 type FramingId = 'wide' | 'medium' | 'close' | 'detail' | 'behind'
@@ -29,6 +30,14 @@ interface SceneDraft {
   line: string
   seconds: number
   hint: string
+  /** Szenario (seit 1.6.0): setzt die vorige Einstellung ohne Schnitt fort (Anschluss, Latent-Kette) */
+  cont?: boolean
+  /** Szenario: der Bild-Prompt kommt fertig und englisch aus dem Drehbuch (nicht übersetzen, keine Bausteine davor) */
+  ready?: boolean
+  /** Szenario: wer den Satz sagt (aus dem Drehbuch) */
+  speaker?: string
+  /** Szenario: Schnitt gegen Drift nach vier Anschlüssen (scenario.MAX_CONT), nicht aus dem Drehbuch */
+  reanchor?: boolean
 }
 
 interface PathDef {
@@ -41,6 +50,11 @@ interface PathDef {
   character: 'required' | 'usual' | 'optional'
   /** Beispiel im Schritt „Idee“, wenn es nicht um eine Figur geht */
   idea?: string
+  /** Langes Video aus einem Szenario (seit 1.6.0): das Drehbuch schreibt die KI, Schnitte und Anschlüsse gemischt */
+  scenario?: boolean
+  /** Produkt mit echtem Druck (seit 1.6.0): Produktfoto als Vorlage der Startbilder; nach jedem Clip legt das Studio
+   *  den echten Druck wieder auf (params.print_auto, Produktdruck wiederherstellen) */
+  print?: boolean
   /** gesprochene Sätze: keine, mit Lippen (Figur spricht) oder als Sprecher aus dem Off */
   lines: 'none' | 'lipsync' | 'narration'
   /** eine durchgehende Einstellung: Clip 2 und 3 setzen Clip 1 nahtlos fort (Anschluss) */
@@ -58,6 +72,9 @@ const sc = (framing: FramingId, seconds: number, hint: string): SceneDraft => ({
 
 /** Höchstens so viele Szenen im Assistenten (im Studio gehen mehr) */
 const MAX_SCENES = 20
+/** Szenario (seit 1.6.0): bis fünf Minuten in Einstellungen von 3 bis 5 s */
+const MAX_SHOTS = 75
+const SCENARIO_LENGTHS = [30, 60, 120, 180]
 
 /** Szenen für eine Anzahl (Nutzer 14.11.: „der user soll auch szenen anzahl auswählen, du schlägst ein paar auswahl
  *  möglichkeiten vor und der user kann aber auch selbst bestimmen“): Anfang und Ende stehen fest, dazwischen kommt die
@@ -84,6 +101,23 @@ const PATHS: PathDef[] = [
     }),
   },
   {
+    // Seit 1.6.0 (Nutzer 5.12.2026: „einen kompletten ablauf für restore print anbieten mit allen einzelnen schritten
+    // und tipps … direkt nach one continuous shot“)
+    id: 'print', icon: '🏷', character: 'optional', lines: 'none', chain: false, style: 'film', print: true,
+    title: t('Produkt mit echtem Druck', 'A product with its real print'),
+    text: t('Dein Produkt im Video, Schrift und Logo so scharf wie auf dem Foto. Videomodelle verwischen kleinen Druck; nach jedem Clip legt NVAI den echten Druck aus deinem Produktfoto wieder auf.',
+      'Your product in a video, lettering and logo as sharp as in the photo. Video models smear small print; after every clip NVAI puts the real print from your product photo back on.'),
+    idea: t('z. B. Eine Hand stellt die Teepackung auf einen Holztisch und dreht sie langsam zur Kamera.', 'e.g. A hand puts the tea box on a wooden table and slowly turns it towards the camera.'),
+    counts: [1, 2, 3],
+    scenes: (n = 2) => arc(n, {
+      single: sc('medium', 5, t('Was passiert mit dem Produkt? Groß im Bild, das Etikett zur Kamera, ruhige Bewegung.', 'What happens with the product? Large in the frame, the label towards the camera, calm movement.')),
+      first: sc('medium', 5, t('Erste Einstellung: Das Produkt kommt ins Bild, das Etikett zur Kamera.', 'First shot: the product comes into view, the label towards the camera.')),
+      middle: [sc('close', 5, t('Nah dran: Das Etikett füllt etwa ein Drittel des Bilds, die Kamera fährt langsam heran.', 'Close up: the label fills about a third of the frame, the camera slowly pushes in.'))],
+      more: () => sc('medium', 5, t('Was passiert dann? Das Etikett bleibt zur Kamera gedreht.', 'What happens next? The label stays turned towards the camera.')),
+      last: sc('medium', 5, t('Schlussbild: das Produkt ruhig im schönen Licht.', 'Final image: the product still, in beautiful light.')),
+    }),
+  },
+  {
     id: 'story', icon: '🎬', character: 'usual', lines: 'lipsync', chain: false, style: 'film',
     title: t('Kurzgeschichte in Szenen', 'A short story in scenes'),
     text: t('Mehrere Einstellungen wie in einem Kurzfilm: Einführung, Handlung, Ende.', 'Several shots like a short film: introduction, action, ending.'),
@@ -106,6 +140,19 @@ const PATHS: PathDef[] = [
       more: () => sc('medium', 5, t('Was passiert dann?', 'What happens then?')),
       last: sc('wide', 5, t('Ende: ein ruhiges Schlussbild.', 'Ending: a quiet final image.')),
     }),
+  },
+  {
+    // Seit 1.6.0 (Wunsch eines Testers): ganze Handlung und Länge, die KI teilt sie in Einstellungen von 3 bis 5 s
+    id: 'scenario', icon: '📜', character: 'optional', lines: 'lipsync', chain: false, style: 'film', scenario: true,
+    title: t('Langes Video aus einem Szenario', 'A long video from a scenario'),
+    text: t('Du schreibst die ganze Handlung und die Länge. Die KI teilt sie in Clips von 3 bis 5 s, Anschlüsse laufen nahtlos weiter, und nach einem Absturz geht es beim letzten fertigen Clip weiter.',
+      'You write the whole story and the length. The AI splits it into clips of 3 to 5 s, continuations run on seamlessly, and after a crash it carries on from the last finished clip.'),
+    idea: t('z. B. Ein alter Fischer rudert im Morgennebel hinaus. Er wirft sein Netz aus, ein Sturm zieht auf, er kämpft sich zurück. Im Hafen wartet seine Enkelin mit einer Laterne.',
+      'e.g. An old fisherman rows out in the morning mist. He casts his net, a storm comes up, he fights his way back. His granddaughter waits in the harbor with a lantern.'),
+    counts: [8, 15, 30],
+    scenes: (n = 15) => Array.from({ length: n }, (_, i) => sc('medium', 4, i === 0
+      ? t('Erste Einstellung: „Drehbuch erstellen“ füllt alle aus, oder selbst schreiben.', 'First shot: "Write the storyboard" fills them all in, or write it yourself.')
+      : t('Was passiert dann?', 'What happens then?'))),
   },
   {
     id: 'narration', icon: '🎙', character: 'optional', lines: 'narration', chain: false, style: 'film',
@@ -378,23 +425,29 @@ interface BoardItem {
   error: string | null
 }
 
-export function Wizard({ project, onClose, onOpenProject, onDone }: {
+export function Wizard({ project, onClose, onOpenProject, onDone, startPath, insertAt }: {
   /** offenes Projekt: Ist es leer, baut der Assistent darin, sonst legt er ein neues an */
   project: StudioProject | null
+  /** gleich mit diesem Weg beginnen (Schritt „Idee“), etwa „scenario“ vom Rechtsklick in der Komposition (seit 1.6.0) */
+  startPath?: PathId
+  /** Szenen ab dieser Stelle (Sekunden) ins offene Projekt legen, statt ein neues anzulegen (seit 1.6.0) */
+  insertAt?: number | null
   onClose: () => void
   onOpenProject: (id: string) => void
   /** Videos laufen: Assistent zu, Hinweise im Studio zeigen */
   onDone: () => void
 }) {
-  const [step, setStep] = useState<StepId>('path')
-  const [pathId, setPathId] = useState<PathId>('story')
+  const [step, setStep] = useState<StepId>(startPath ? 'idea' : 'path')
+  const [pathId, setPathId] = useState<PathId>(startPath ?? 'story')
+  /** Einfügen an einer Stelle des offenen Projekts (Rechtsklick „Szenario hier …“) */
+  const inserting = insertAt != null && !!project
   const path = PATHS.find((x) => x.id === pathId)!
   // Idee
   const [idea, setIdea] = useState('')
   const [place, setPlace] = useState('')
   const [style, setStyle] = useState<StyleId>('film')
   const [mood, setMood] = useState<MoodId>('dramatic')
-  const [portrait, setPortrait] = useState(false)
+  const [portrait, setPortrait] = useState(() => (insertAt != null && project ? project.settings.height > project.settings.width : false))
   // Figur
   const [useCharacter, setUseCharacter] = useState(true)
   const [charName, setCharName] = useState('')
@@ -403,7 +456,15 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
   const [drafts, setDrafts] = useState<Asset[]>([])
   const [chosenDraft, setChosenDraft] = useState<string | null>(null)
   // Szenen und Ton
-  const [scenes, setScenes] = useState<SceneDraft[]>(() => PATHS[1].scenes())
+  const [scenes, setScenes] = useState<SceneDraft[]>(() => (PATHS.find((x) => x.id === (startPath ?? 'story')) ?? PATHS[0]).scenes())
+  // Produkt mit echtem Druck (seit 1.6.0): Foto des Produkts (Vorlage), Rechteck ums Etikett (Maske), Name
+  const [product, setProduct] = useState<Asset | null>(null)
+  const [productMask, setProductMask] = useState<string | null>(null)
+  const [productName, setProductName] = useState('')
+  const productInput = useRef<HTMLInputElement>(null)
+  // Szenario (seit 1.6.0): gewünschte Länge und was das Drehbuch zuletzt lieferte
+  const [targetSeconds, setTargetSeconds] = useState(60)
+  const [storyNote, setStoryNote] = useState<string | null>(null)
   const [voice, setVoice] = useState<VoiceId>('warm_female')
   // Sprache der Sätze: die der Oberfläche, wenn Qwen3-TTS sie spricht (Türkisch nicht), sonst automatisch
   const [lang, setLang] = useState<SpeechLanguage>(() => (['de', 'en', 'fr', 'zh'] as string[]).includes(getLang()) ? getLang() as SpeechLanguage : 'auto')
@@ -437,7 +498,10 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
   const musicId: MusicId = musicPick ?? mood
   const musicPreset = MUSIC.find((x) => x.id === musicId) ?? MUSIC[0]
   const lines = path.lines === 'none' ? [] : scenes.map((s) => s.line.trim()).filter(Boolean)
-  const startScenes = path.chain ? 1 : scenes.length
+  /** Szenen mit eigenem Startbild: bei einer durchgehenden Einstellung nur die erste, im Szenario jeder Schnitt */
+  const startCount = (list: SceneDraft[]) => (path.chain ? 1 : list.filter((x, i) => !(x.cont && i > 0)).length)
+  const startScenes = startCount(scenes)
+  const maxScenes = path.scenario ? MAX_SHOTS : MAX_SCENES
   const totalSeconds = scenes.reduce((n, s) => n + s.seconds, 0)
   const steps: StepId[] = ['path', 'idea', 'character', 'scenes', 'sound', 'models', 'create']
   const at = steps.indexOf(step)
@@ -445,11 +509,11 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
   // Plan vom Server: Karte, Modelle, Größe, Zeiten; neu, sobald sich das Vorhaben ändert
   const planBody = useMemo(() => ({
     format: portrait ? 'portrait' : 'landscape', quality: best ? 'best' : 'fast',
-    character: characterOn && !path.photo && drafts.length === 0, character_ref: !!refAsset, cast: characterOn,
+    character: characterOn && !path.photo && drafts.length === 0, character_ref: !!refAsset || !!path.print, cast: characterOn || !!path.print,
     start_images: startScenes, video_seconds: totalSeconds, voice_lines: lines.length, music, models: choice,
     // Gesicht aus einem Foto: Die Clips laufen als Schleife, DFR gilt dort nie; der Plan rechnet dann mit Standard
     photo: !!path.photo,
-  }), [portrait, best, characterOn, path.photo, drafts.length, refAsset, startScenes, totalSeconds, lines.length, music, choice])
+  }), [portrait, best, characterOn, path.photo, path.print, drafts.length, refAsset, startScenes, totalSeconds, lines.length, music, choice])
   // Wofür der Plan gerechnet ist: Er kommt etwas nach jeder Änderung, die Hochrechnung braucht seine eigene Grundlage
   const planFor = useRef(planBody)
   useEffect(() => {
@@ -499,7 +563,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
     const get = (key: string) => plan.steps.find((x) => x.key === key)?.seconds ?? 0
     const base = planFor.current
     const secs = list.reduce((n, s) => n + s.seconds, 0)
-    const starts = path.chain ? 1 : list.length
+    const starts = startCount(list)
     return get('character') + get('voice') + get('music')
       + (base.start_images ? (get('start_images') / base.start_images) * starts : 0)
       + (base.video_seconds ? ((get('videos') + get('export')) / base.video_seconds) * secs : 0)
@@ -509,7 +573,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
   const [ownCount, setOwnCount] = useState<string | null>(null)
   const [countNote, setCountNote] = useState<string | null>(null)
   const setCount = (n: number) => {
-    const want = Math.max(1, Math.min(MAX_SCENES, Math.round(n)))
+    const want = Math.max(1, Math.min(maxScenes, Math.round(n)))
     const next = resizeScenes(scenes, want, path, characterOn)
     setScenes(next)
     setCountNote(next.length <= want ? null : path.chain
@@ -540,6 +604,27 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
     })
   }
 
+  /** Szenario (seit 1.6.0): Die KI schreibt das Drehbuch (POST /api/studio/scenario/plan): Einstellungen von 3 bis 5 s
+   *  mit Schnitt oder Anschluss, Bild-Prompt und Satz. Höchstens vier Anschlüsse hintereinander, dann ein Schnitt. */
+  const makeStoryboard = () => run('storyboard', async () => {
+    setStage(t('Die KI schreibt das Drehbuch (je Minute Film rund 1 bis 3 Minuten) …', 'The AI is writing the storyboard (about 1 to 3 minutes per minute of film) …'))
+    try {
+      const who = characterOn ? [charName.trim(), look.trim()].filter(Boolean).join(': ') : ''
+      const r = await api.studioScenarioPlan({ scenario: idea, seconds: targetSeconds, style: STYLES[style].video, character: who })
+      setScenes(r.shots.map((x) => ({
+        framing: 'medium' as FramingId, action: x.prompt, line: x.line, seconds: x.seconds, hint: '', cont: x.continues,
+        ready: !r.fallback, speaker: x.speaker, reanchor: !!x.reanchor,
+      })))
+      const cuts = r.shots.filter((x, i) => !(x.continues && i > 0)).length
+      setStoryNote(r.fallback
+        ? t('Die KI lieferte kein lesbares Drehbuch; die Sätze sind gleichmäßig verteilt. Bitte jede Einstellung prüfen.', 'The AI did not return a readable storyboard; the sentences are spread evenly. Please check every shot.')
+        : t(`${r.shots.length} Einstellungen, ${r.seconds} s, ${cuts} mit eigenem Startbild, der Rest schließt an. Alles lässt sich unten ändern.`,
+          `${r.shots.length} shots, ${r.seconds} s, ${cuts} with their own start image, the rest continue. Everything can be changed below.`))
+    } finally {
+      setStage(null)
+    }
+  })
+
   /** Name aus dem ersten Satzteil der Idee (bis . ! ? : ;), lange Namen an einer Wortgrenze gekürzt; sonst
    *  wurde aus „Somi is in a really good mood today: the sun is …“ ein mitten im Satz abgeschnittener Name */
   const projectName = () => {
@@ -553,7 +638,9 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
     if (pidRef.current) return pidRef.current
     const [w, h] = portrait ? [1080, 1920] : [1920, 1080]
     let id: string
-    if (project && project.scenes.length === 0 && project.clips.length === 0) {
+    if (inserting && project) {
+      id = project.id  // an der Stelle des Rechtsklicks: Name, Format und Qualität des Projekts bleiben
+    } else if (project && project.scenes.length === 0 && project.clips.length === 0) {
       id = project.id
       await api.studioCommand(id, 'project.update', { name: projectName(), width: w, height: h })
     } else {
@@ -585,6 +672,14 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
     setRefAsset(await api.upload(file, p.folder || undefined))
   })
 
+  /** Produktfoto (Packshot) ins Projekt: Vorlage der Startbilder und des echten Drucks */
+  const uploadProduct = (file?: File) => file && run('product', async () => {
+    const pid = await ensureProject()
+    const p = await api.studioProject(pid)
+    setProduct(await api.upload(file, p.folder || undefined))
+    setProductMask(null)
+  })
+
   const makeDrafts = () => run('drafts', async () => {
     const pid = await ensureProject()
     const who = charName.trim() || 'the main character'
@@ -608,6 +703,21 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
 
   const startPrompt = (s: SceneDraft, i: number, tx: Tx) => {
     const action = dot(tx.actions[i] || tx.idea)
+    if (path.print) {
+      // Das Produktfoto ist die erste Referenz: Form, Farben und Etikett wie dort; der Druck kommt nach dem Video echt
+      const what = productName.trim() ? `the product (${productName.trim()})` : 'the product'
+      const setting = dot(tx.place) ? ` Setting: ${dot(tx.place)}.` : ''
+      const full = style === 'film' ? ' The picture fills the whole frame from edge to edge.' : ''
+      return `${STYLES[style].image} ${cap(what)} from the first image with exactly the same shape, colors and label, large in the frame, the label facing the camera. ${FRAMINGS[s.framing].n}: ${action}.${setting} ${MOODS[mood].light}${full}`
+    }
+    if (path.scenario) {
+      // Drehbuch: Ausschnitt, Ort und Licht stehen schon im Bild-Prompt
+      const who = charName.trim() || 'the character'
+      const char = characterOn && chosenDraft
+        ? `The character is ${who} from the first image: the same face, the same body and the same clothes, in the same style. ` : ''
+      const full = style === 'film' ? ' The picture fills the whole frame from edge to edge.' : ''
+      return `${STYLES[style].image} ${char}${cap(action)}.${full}`
+    }
     const setting = dot(tx.place) ? ` Setting: ${dot(tx.place)}.` : ''
     // „Cinematic film still“ gab FLUX 3 schwarze Balken oben und unten (gemessen 14.11. ohne Figur, gleiche Seeds:
     // 4 von 12 Startbildern, mit diesem Satz 0 von 12; 21.11. ruhigerer Prompt: 1 von 6, mit Satz 0 von 6). Der Satz
@@ -627,6 +737,19 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
   /** lips: Das Videomodell nimmt den Satz als Ton, die Figur spricht ihn im Bild */
   const videoPrompt = (s: SceneDraft, i: number, tx: Tx, lips: boolean) => {
     const who = charName.trim() || 'The character'
+    if (path.print) {
+      // Etikett zur Kamera, nichts davor, langsame Bewegung: sonst findet die Verfolgung den Druck nicht
+      return [`${STYLES[style].video} ${FRAMINGS[s.framing].n}.`, dot(tx.place) ? `${cap(dot(tx.place))}.` : '', MOODS[mood].light,
+        `${cap(dot(tx.actions[i] || tx.idea))}.`, 'The product label stays turned towards the camera and nothing covers it.',
+        'The camera moves slowly and smoothly.', 'Natural sounds of the scene.'].filter(Boolean).join(' ')
+    }
+    if (path.scenario) {
+      // Drehbuch: Ausschnitt, Ort, Licht, Kamera und Geräusche stehen im Bild-Prompt; der Satz folgt mit Sprecher
+      const speaker = cap((s.speaker || '').trim()) || who
+      const says = lineMode === 'lipsync' && lips && s.line.trim() ? ` ${speaker} says: "${s.line.trim()}"` : ''
+      const quiet = lineMode !== 'none' && !!s.line.trim() && !says ? ' No speech.' : ''
+      return `${STYLES[style].video} ${cap(dot(tx.actions[i] || tx.idea))}.${says}${quiet}`
+    }
     const speaks = lineMode === 'lipsync' && lips && s.line.trim() ? ` ${who} looks into the camera and says: "${s.line.trim()}"` : ''
     // Ein Satz ohne Lippen (Sprecher aus dem Off, Videomodell ohne Satz als Ton): Das Video bleibt leise, sonst spräche
     // es womöglich selbst etwas dazu
@@ -655,13 +778,13 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
     // Der Musik-Prompt nur, wenn er nicht englisch aussieht (die Vorschläge sind englisch und bleiben wörtlich)
     const ownMusic = musicText?.trim() ?? ''
     const musicIn = ownMusic && NON_EN.test(ownMusic) ? ownMusic : ''
-    const en = await toEnglish([idea, place, look, musicIn, ...scenes.map((s) => s.action)])
-    const tx: Tx = { idea: en[0], place: en[1], look: en[2], actions: en.slice(4) }
+    const en = await toEnglish([idea, path.scenario ? '' : place, look, musicIn, ...scenes.map((s) => (s.ready ? '' : s.action))])
+    const tx: Tx = { idea: en[0], place: en[1], look: en[2], actions: en.slice(4).map((x, i) => (scenes[i].ready ? scenes[i].action : x)) }
     const musicPrompt = musicIn ? en[3] : ownMusic || musicPreset.p
     setStage(t('Szenen werden angelegt …', 'Setting up the scenes …'))
     const p = plan ?? (await api.studioWizardPlan(planBody))
     const [w, h] = portrait ? [1080, 1920] : [1920, 1080]
-    await cmd(pid, 'project.update', { name: projectName(), width: w, height: h, video_quality: p.quality })
+    if (!inserting) await cmd(pid, 'project.update', { name: projectName(), width: w, height: h, video_quality: p.quality })
     const voiceNeeded = lines.length > 0
     let cid: string | null = null
     if ((characterOn && (chosenDraft || (path.photo && refAsset))) || voiceNeeded) {
@@ -673,7 +796,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
       if (cid) made.current.characters.push(cid)
     }
     const inPicture = cid && characterOn && (chosenDraft || path.photo) ? [cid] : []
-    const faceRef = path.photo && refAsset ? [refAsset.id] : characterOn && chosenDraft ? [chosenDraft] : []
+    const faceRef = path.print && product ? [product.id] : path.photo && refAsset ? [refAsset.id] : characterOn && chosenDraft ? [chosenDraft] : []
     // Was das gewählte Videomodell nicht kann, wird nicht verlangt (sonst bricht die Szene mit einer Meldung ab)
     const lips = p.models.video?.lipsync !== false
     const loop = path.photo && p.models.video?.loop !== false
@@ -681,14 +804,19 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
     // Server für ein 1080p-Projekt 1920 × 1088 (seit 0.5.30)
     const small = Math.max(p.width, p.height) < 1900 && (p.models.video?.family ?? '').startsWith('ltx')
     const ids: string[] = []
-    let start = 0
+    let start = inserting ? Math.max(0, insertAt ?? 0) : 0
     let firstVoice: string | null = null
     for (const [i, s] of scenes.entries()) {
       const r = await cmd(pid, 'scene.add', {
         lane: 'video', kind: 'video', model_id: p.models.video?.id ?? null,
-        title: `${i + 1} ${FRAMINGS[s.framing].label}`, prompt: videoPrompt(s, i, tx, lips), start_s: start, duration_s: s.seconds,
-        params: { characters: inPicture, ...(loop ? { loop: true } : {}), ...(small ? { width: p.width, height: p.height } : {}) },
-        chain_from: path.chain && i > 0 ? ids[i - 1] : null,
+        title: path.scenario ? `${i + 1}${s.cont && i > 0 ? ' ↪' : ''}` : `${i + 1} ${FRAMINGS[s.framing].label}`,
+        prompt: videoPrompt(s, i, tx, lips), start_s: start, duration_s: s.seconds,
+        params: {
+          characters: inPicture, ...(loop ? { loop: true } : {}), ...(small ? { width: p.width, height: p.height } : {}),
+          // Produkt mit echtem Druck: nach jedem fertigen Clip von selbst wiederherstellen (studio.py, print_auto)
+          ...(path.print && product ? { print_auto: true, print_ref_asset_id: product.id, print_mask_asset_id: productMask } : {}),
+        },
+        chain_from: (path.chain || s.cont) && i > 0 ? ids[i - 1] : null,
       })
       ids.push(r.id)
       made.current.scenes.push(r.id)
@@ -710,14 +838,14 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
     if (music) {
       const m = await cmd(pid, 'scene.add', {
         lane: 'music', model_id: p.models.music?.id ?? null, title: t('Musik', 'Music'),
-        prompt: musicPrompt, start_s: 0, duration_s: totalSeconds + 0.5,
+        prompt: musicPrompt, start_s: inserting ? Math.max(0, insertAt ?? 0) : 0, duration_s: totalSeconds + 0.5,
       })
       if (m?.id) made.current.scenes.push(m.id)
     }
     // Startbilder: je Szene zwei zum Auswählen (bei einer durchgehenden Einstellung nur für den Anfang)
     const items: BoardItem[] = []
     for (const [i, s] of scenes.entries()) {
-      if (path.chain && i > 0) {
+      if ((path.chain || s.cont) && i > 0) {
         items.push({ sceneId: ids[i], job: null, variants: [], chosen: null, error: null })
         continue
       }
@@ -756,8 +884,8 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
 
   // ------------------------------------------------------------------------------------------- Prüfen und Weiter
   const canNext = (): boolean => {
-    if (step === 'idea') return idea.trim().length > 0
-    if (step === 'character') return path.photo ? !!refAsset && look.trim().length > 0 : !characterOn || !!chosenDraft
+    if (step === 'idea') return path.scenario ? idea.trim().length >= 20 : idea.trim().length > 0
+    if (step === 'character') return path.print ? !!product : path.photo ? !!refAsset && look.trim().length > 0 : !characterOn || !!chosenDraft
     if (step === 'scenes') return scenes.every((s) => s.action.trim().length > 0)
     return true
   }
@@ -856,12 +984,12 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
           <strong>✨ {t('Assistent', 'Assistant')}</strong>
           <ol className="wz-steps">
             {steps.map((s, i) => (
-              <li key={s} className={i === at ? 'now' : i < at ? 'done' : ''}>{STEP_LABEL[s]}</li>
+              <li key={s} className={i === at ? 'now' : i < at ? 'done' : ''}>{s === 'character' && path.print ? t('Produkt', 'Product') : STEP_LABEL[s]}</li>
             ))}
           </ol>
           <button className="btn small ghost" onClick={onClose} title={t('Schließen; alles Angelegte bleibt im Studio', 'Close; everything created stays in the Studio')}>✕</button>
         </div>
-        <p className="wz-help">{step !== 'character' ? STEP_HELP[step] : path.photo ? FACE_HELP : path.character === 'required' ? STEP_HELP.character : CAST_HELP}</p>
+        <p className="wz-help">{step !== 'character' ? STEP_HELP[step] : path.print ? t('Zuerst das Produkt: Sein Foto ist Vorlage der Startbilder und Quelle des echten Drucks.', 'The product first: its photo is the reference for the start images and the source of the real print.') : path.photo ? FACE_HELP : path.character === 'required' ? STEP_HELP.character : CAST_HELP}</p>
 
         <div className="wz-body">
           {step === 'path' && (
@@ -880,15 +1008,36 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
           {step === 'idea' && (
             <div className="wz-form">
               <label className="wz-field">
-                <span>{t('Worum geht es? Ein, zwei Sätze reichen.', 'What is it about? One or two sentences are enough.')}</span>
-                <textarea rows={2} value={idea} onChange={(e) => setIdea(e.target.value)}
+                <span>{path.scenario
+                  ? t('Das ganze Szenario: Was passiert der Reihe nach? In jeder Sprache, gern mit Absätzen.', 'The whole scenario: what happens in order? In any language, paragraphs welcome.')
+                  : t('Worum geht es? Ein, zwei Sätze reichen.', 'What is it about? One or two sentences are enough.')}</span>
+                <textarea rows={path.scenario ? 9 : 2} value={idea} onChange={(e) => setIdea(e.target.value)}
                   placeholder={path.idea ?? t('z. B. Ein müder Hase zieht eine alte, fast leere Batterie durch die Dunkelheit.', 'e.g. A tired rabbit drags an old, almost empty battery through the dark.')} />
               </label>
-              <label className="wz-field">
+              {path.scenario && (
+                <div className="wz-field">
+                  <span>{t('Länge des Films', 'Length of the film')}</span>
+                  <div className="wz-chips">
+                    {SCENARIO_LENGTHS.map((n) => (
+                      <button key={n} className={`wz-chip${targetSeconds === n ? ' sel' : ''}`} onClick={() => setTargetSeconds(n)}>
+                        {n < 60 ? `${n} s` : t(`${n / 60} min`, `${n / 60} min`)}
+                      </button>
+                    ))}
+                    <label className={`wz-chip wz-count-own${SCENARIO_LENGTHS.includes(targetSeconds) ? '' : ' sel'}`}>
+                      {t('Sekunden', 'Seconds')}
+                      <input type="number" min={6} max={300} value={targetSeconds}
+                        onChange={(e) => { const n = Math.round(Number(e.target.value)); if (n >= 6 && n <= 300) setTargetSeconds(n) }} />
+                    </label>
+                  </div>
+                  <span className="muted small">{t(`Rund ${Math.max(1, Math.round(targetSeconds / 4))} Clips. Jeder fertige Clip bleibt im Projekt; nach einem Absturz rechnet „Erzeugen“ nur, was fehlt.`,
+                    `About ${Math.max(1, Math.round(targetSeconds / 4))} clips. Every finished clip stays in the project; after a crash "Generate" renders only what is missing.`)}</span>
+                </div>
+              )}
+              {!path.scenario && (<label className="wz-field">
                 <span>{t('Wo spielt es? (gilt für alle Szenen)', 'Where does it take place? (for all scenes)')}</span>
                 <input value={place} onChange={(e) => setPlace(e.target.value)}
                   placeholder={t('z. B. ein diffuser schwarzer Raum, nur eine dünne weiße Linie am Boden', 'e.g. a diffuse black void with a thin white line on the floor')} />
-              </label>
+              </label>)}
               <div className="wz-field">
                 <span>{t('Stil', 'Style')}</span>
                 <div className="wz-chips">
@@ -915,7 +1064,48 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
             </div>
           )}
 
-          {step === 'character' && (
+          {step === 'character' && path.print && (
+            <div className="wz-form">
+              <p className="small">{t('Das Foto deines Produkts ist zweierlei: Vorlage für die Startbilder (Form, Farben, Etikett) und Quelle des echten Drucks, den NVAI nach jedem Clip wieder auflegt.',
+                'The photo of your product does two things: it is the reference for the start images (shape, colours, label) and the source of the real print that NVAI puts back on after every clip.')}</p>
+              <div className="wz-grid2">
+                <label className="wz-field">
+                  <span>{t('Name des Produkts (freiwillig)', 'Name of the product (optional)')}</span>
+                  <input value={productName} onChange={(e) => setProductName(e.target.value)} placeholder={t('z. B. grüne Teepackung „Morning Mint“', 'e.g. green tea box "Morning Mint"')} />
+                </label>
+                <div className="wz-field">
+                  <span>{t('Produktfoto (Packshot)', 'Product photo (packshot)')}</span>
+                  <div className="wz-chips">
+                    <button className="wz-chip" disabled={!!busy} onClick={() => productInput.current?.click()}>
+                      {busy === 'product' ? t('Lädt …', 'Uploading …') : product ? t('Anderes Foto …', 'Another photo …') : t('Foto wählen …', 'Choose a photo …')}
+                    </button>
+                    {product && <button className="wz-chip" disabled={!!busy} onClick={() => { setProduct(null); setProductMask(null) }}>{t('Foto entfernen', 'Remove photo')}</button>}
+                  </div>
+                  <input ref={productInput} type="file" accept="image/*" hidden onChange={(e) => { uploadProduct(e.target.files?.[0]); e.target.value = '' }} />
+                </div>
+              </div>
+              {product && (
+                <div className="wz-field">
+                  <span>{t('Ein Foto mit Hintergrund? Dann hier ein Rechteck um allen Druck ziehen (ein Packshot auf schlichtem Grund braucht keins).',
+                    'A photo with a background? Then drag a rectangle around all the print here (a packshot on a plain background needs none).')}</span>
+                  <LabelRect src={product.url} maskId={productMask} onMask={setProductMask} folder={product.folder || undefined} />
+                </div>
+              )}
+              <ol className="small wz-steps-list">
+                <li>{t('Foto: dieselbe Seite des Produkts, die im Video zur Kamera zeigt, scharf und gerade von vorn.', 'Photo: the same side of the product that faces the camera in the video, sharp and straight on.')}</li>
+                <li>{t('Startbilder: Sie entstehen mit dem Foto als Vorlage (FLUX 3); die Schrift darin muss noch nicht stimmen.', 'Start images: they are made with the photo as reference (FLUX 3); the lettering in them does not have to be right yet.')}</li>
+                <li>{t('Videos: Das Produkt bleibt groß im Bild, das Etikett zur Kamera, die Bewegung ruhig. Nichts verdeckt das Etikett.', 'Videos: the product stays large in the frame, the label towards the camera, the movement calm. Nothing covers the label.')}</li>
+                <li>{t('Druck: Nach jedem Clip legt NVAI den echten Druck auf (nur Prozessor, rund 2 min je 5 s in 720p). Der Clip mit Druck wird der gewählte Take, der alte bleibt.',
+                  'Print: after every clip NVAI puts the real print on (processor only, about 2 min per 5 s in 720p). The clip with the print becomes the chosen take, the old one stays.')}</li>
+                <li>{t('Prüfen: Im Studio zeigt die Leiste über dem Video je Einstellung grün (gefunden), orange (unsicher) oder rot (nicht gefunden). Bei Rot am Take „🏷 Druck wiederherstellen“: ein grobes Rechteck um das Produkt ziehen, neu rechnen.',
+                  'Check: in the Studio the bar above the video shows per shot green (found), orange (unsure) or red (not found). On red, use "🏷 Restore print" at the take: drag a rough rectangle around the product and run it again.')}</li>
+                <li>{t('Erst danach hochskalieren und exportieren.', 'Only then upscale and export.')}</li>
+              </ol>
+              <PrintTips />
+            </div>
+          )}
+
+          {step === 'character' && !path.print && (
             <div className="wz-form">
               {path.character !== 'required' && (
                 <div className="wz-chips">
@@ -1019,7 +1209,21 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
 
           {step === 'scenes' && (
             <div className="wz-form">
-              <div className="wz-field">
+              {path.scenario && (
+                <div className="wz-field">
+                  <span>{t('Drehbuch', 'Storyboard')}</span>
+                  <div className="wz-chips">
+                    <button className="btn small primary" disabled={!!busy || idea.trim().length < 20} onClick={makeStoryboard}>
+                      {busy === 'storyboard' ? t('KI schreibt …', 'AI is writing …') : scenes.some((x) => x.ready) ? t('Neu erstellen', 'Write again') : t('Drehbuch erstellen', 'Write the storyboard')}
+                    </button>
+                  </div>
+                  {busy === 'storyboard' && stage && <span className="muted small">{stage}</span>}
+                  {storyNote && <span className="muted small">{storyNote}</span>}
+                  <span className="muted small">{t('„Schließt an“ setzt die Einstellung davor ohne Schnitt fort (die letzten Bilder gehen mit). Nach höchstens vier Anschlüssen kommt ein Schnitt mit neuem Startbild: So driften Gesicht und Farbe nicht weg.',
+                    '"Continues" carries on from the shot before without a cut (its last frames go along). After at most four continuations there is a cut with a new start image, so face and colour do not drift away.')}</span>
+                </div>
+              )}
+              {!path.scenario && (<div className="wz-field">
                 <span>{path.chain ? t('Wie viele Teile?', 'How many parts?') : t('Wie viele Szenen?', 'How many scenes?')}</span>
                 <div className="wz-chips">
                   {path.counts.map((n, k) => {
@@ -1034,35 +1238,43 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
                   })}
                   <label className={`wz-chip wz-count wz-count-own${path.counts.includes(scenes.length) ? '' : ' sel'}`}>
                     <strong>{t('Eigene Anzahl', 'Custom number')}</strong>
-                    <input type="number" min={1} max={MAX_SCENES} value={ownCount ?? String(scenes.length)}
+                    <input type="number" min={1} max={maxScenes} value={ownCount ?? String(scenes.length)}
                       onChange={(e) => {
                         setOwnCount(e.target.value)
                         const n = Number(e.target.value)
-                        if (Number.isInteger(n) && n >= 1 && n <= MAX_SCENES) setCount(n)
+                        if (Number.isInteger(n) && n >= 1 && n <= maxScenes) setCount(n)
                       }}
-                      onBlur={() => setOwnCount(null)} title={t(`1 bis ${MAX_SCENES}`, `1 to ${MAX_SCENES}`)} />
+                      onBlur={() => setOwnCount(null)} title={t(`1 bis ${maxScenes}`, `1 to ${maxScenes}`)} />
                   </label>
                 </div>
                 {countNote && <span className="warn-text small">{countNote}</span>}
-              </div>
+              </div>)}
               {scenes.map((s, i) => (
                 <div key={i} className="wz-scene">
                   <div className="wz-scene-head">
-                    <strong>{path.chain ? t(`Teil ${i + 1}`, `Part ${i + 1}`) : t(`Szene ${i + 1}`, `Scene ${i + 1}`)}</strong>
-                    {!(path.chain && i > 0) && (
+                    <strong>{path.chain ? t(`Teil ${i + 1}`, `Part ${i + 1}`) : path.scenario ? t(`Einstellung ${i + 1}`, `Shot ${i + 1}`) : t(`Szene ${i + 1}`, `Scene ${i + 1}`)}</strong>
+                    {path.scenario && i > 0 && (
+                      <label className="wz-cont" title={t('Ohne Schnitt an die Einstellung davor anschließen', 'Continue the shot before without a cut')}>
+                        <input type="checkbox" checked={!!s.cont} onChange={(e) => setScene(i, { cont: e.target.checked })} /> {t('schließt an', 'continues')}
+                      </label>
+                    )}
+                    {path.scenario && s.reanchor && !s.cont && (
+                      <span className="muted small" title={t('Schnitt nach vier Anschlüssen gegen Drift', 'Cut after four continuations against drift')}>{t('Schnitt gegen Drift', 'cut against drift')}</span>
+                    )}
+                    {!(path.chain && i > 0) && !path.scenario && (
                       <select value={s.framing} onChange={(e) => setScene(i, { framing: e.target.value as FramingId })} title={t('Bildausschnitt', 'Framing')}>
                         {(Object.keys(FRAMINGS) as FramingId[]).map((k) => <option key={k} value={k}>{FRAMINGS[k].label}</option>)}
                       </select>
                     )}
                     <select value={s.seconds} onChange={(e) => setScene(i, { seconds: Number(e.target.value) })} title={t('Länge', 'Length')}>
-                      {[4, 5, 6].map((n) => <option key={n} value={n}>{n} s</option>)}
+                      {(path.scenario ? [3, 4, 5] : [4, 5, 6]).map((n) => <option key={n} value={n}>{n} s</option>)}
                     </select>
                     {scenes.length > 1 && (
                       <button className="btn small ghost" onClick={() => { setScenes((l) => l.filter((_, k) => k !== i)); setCountNote(null) }}
                         title={path.chain ? t('Teil entfernen', 'Remove part') : t('Szene entfernen', 'Remove scene')}>✕</button>
                     )}
                   </div>
-                  <textarea rows={2} value={s.action} onChange={(e) => setScene(i, { action: e.target.value })} placeholder={s.hint} />
+                  <textarea rows={path.scenario ? 3 : 2} value={s.action} onChange={(e) => setScene(i, { action: e.target.value, ready: false })} placeholder={s.hint} />
                   {path.lines !== 'none' && (
                     <input value={s.line} onChange={(e) => setScene(i, { line: e.target.value })}
                       placeholder={path.lines === 'narration' ? t('Sprecher sagt …', 'The narrator says …')
@@ -1071,7 +1283,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
                   )}
                 </div>
               ))}
-              {scenes.length < MAX_SCENES && (
+              {scenes.length < maxScenes && (
                 <button className="btn small ghost" onClick={() => {
                   setScenes((l) => [...l, path.chain ? sc('wide', 5, t('Weiter: Was passiert dann?', 'Next: what happens then?')) : sc('medium', 5, t('Was passiert dann?', 'What happens then?'))])
                   setCountNote(null)
@@ -1222,6 +1434,10 @@ export function Wizard({ project, onClose, onOpenProject, onDone }: {
                       </div>
                     ))}
                   </div>
+                  {path.print && (
+                    <p className="muted small">{t('Nach jedem fertigen Clip legt NVAI den echten Druck auf; der Clip mit Druck wird der gewählte Take. Danach im Studio die Leiste über dem Video prüfen: Rot heißt nicht gefunden, dann am Take „🏷 Druck wiederherstellen“ mit Suchbereich. Hochskalieren erst danach.',
+                      'After every finished clip NVAI puts the real print on; the clip with the print becomes the chosen take. Then check the bar above the video in the Studio: red means not found, then use "🏷 Restore print" at the take with a search box. Upscale only after that.')}</p>
+                  )}
                   {fetchBox(usedRoles, t('Für die Videos fehlt noch etwas. Soll ich es jetzt laden?', 'Something is still missing for the videos. Shall I download it now?'))}
                   <div className="wz-actions-left">
                     <button className="btn primary" disabled={!!busy || !boardReady || missing(usedRoles).length > 0} onClick={generateVideos}>

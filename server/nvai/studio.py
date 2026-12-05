@@ -364,9 +364,176 @@ def _place_job_assets(job: Job, asset_ids: list[str]) -> None:
                 db.move_asset(asset_id, folder)
             except (OSError, ValueError):
                 traceback.print_exc()  # bleibt im Verlauf
+    if job.kind == "txt2video":
+        for asset_id in asset_ids:
+            try:
+                check_seam(asset_id)
+            except Exception:  # noqa: BLE001 - ohne Messung bleibt nur der Hinweis aus
+                traceback.print_exc()
+        # Produkt mit echtem Druck (seit 1.6.0): Szenen mit params.print_auto bekommen den Druck nach dem Abgleich
+        if any((s.get("params") or {}).get("print_auto") for s in p["scenes"]):
+            _soon(_refresh_later(pid))
+
+
+def _soon(coro: Any) -> None:
+    """Coroutine auf der Schleife des Servers starten, auch aus einem Arbeits-Thread (ohne laufenden Server: nichts)."""
+    loop = jobs._loop
+    if loop is None or loop.is_closed():
+        coro.close()
+        return
+    asyncio.run_coroutine_threadsafe(coro, loop)
+
+
+async def _refresh_later(pid: str) -> None:
+    """Kurz nach job.done abgleichen: Erst dann steht der Auftrag als fertig in der Datenbank."""
+    await asyncio.sleep(1.5)
+    try:
+        await asyncio.to_thread(refresh, pid)
+    except NotFound:
+        pass
+
+
+async def _print_auto(pid: str, scene_id: str) -> None:
+    """Druck wiederherstellen für einen frischen Take (print_auto). Ein Fehler steht danach an der Szene."""
+    try:
+        await text_restore(pid, scene_id)
+    except Exception as exc:  # noqa: BLE001 - die Szene zeigt ihn, der Take bleibt
+        with _lock:
+            try:
+                p = load(pid)
+            except NotFound:
+                return
+            for s in p["scenes"]:
+                if s["id"] == scene_id:
+                    s["error"] = t(f"Druck wiederherstellen: {exc}", f"Restore print: {exc}")
+                    p["updated_at"] = time.time()
+                    _save(p)
+
+
+def _print_due(s: dict[str, Any]) -> bool:
+    """Braucht der gewählte Take dieser Szene noch den echten Druck? Nur Videos mit Vorlage (params.print_auto), die
+    noch nicht wiederhergestellt sind und nicht schon einmal dran waren (print_auto_done), ohne laufenden Auftrag."""
+    q = s.get("params") or {}
+    if not q.get("print_auto") or not q.get("print_ref_asset_id") or not s.get("take") or s.get("jobs"):
+        return False
+    if s.get("print_auto_done") == s["take"]:
+        return False
+    take = db.get_asset(s["take"])
+    if take is None or (take.meta or {}).get("text_restore") or comfy.kind_for(Path(take.filename)) != "video":
+        return False
+    return True
 
 
 jobs.place_assets = _place_job_assets
+
+# Übergangsprüfung (seit 1.6.0, langes Video aus einem Szenario): Ab hier springt das Bild sichtbar. Gemessen an neun
+# Ketten aus dem Studio des Nutzers (Dezember 2026): Bildwechsel am Ende des Anlaufs höchstens 1,1 % des Tonwertumfangs,
+# übliche Bewegung 0-2,8 %. Gewarnt wird erst, wenn beides zutrifft: mindestens SEAM_STEP Prozent und mindestens
+# SEAM_JUMP-mal so viel wie die übliche Bewegung im Clip (ruhige Clips haben fast keine, dort zählt nur der erste Wert).
+SEAM_STEP = 2.5
+SEAM_JUMP = 3.0
+
+
+def check_seam(asset_id: str) -> dict[str, Any] | None:
+    """Übergang eines verketteten Takes messen (video_tools.py seam) und in meta.seam ablegen: carry (hielten die
+    übernommenen Bilder), step und jump (Bildwechsel am Ende des Anlaufs, absolut und gegen die übliche Bewegung), drift
+    und contrast nur als Angabe. Aus den verlustfreien Kopien, wenn es sie gibt. None ohne Kette."""
+    take = db.get_asset(asset_id)
+    meta = (take.meta or {}) if take is not None else {}
+    carry = int(meta.get("carry_frames") or 0)
+    source = db.get_asset(meta["chain_asset_id"]) if meta.get("chain_asset_id") else None
+    if take is None or source is None or carry < 2:
+        return None
+
+    def best(a: Any) -> Path:
+        master = (a.meta or {}).get("master")
+        if master:
+            found = db.asset_file(master)
+            if found is not None and found.exists():
+                return found
+        return config.ASSET_DIR / a.filename
+
+    script = Path(__file__).with_name("video_tools.py")
+    proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "seam", str(best(source)), str(best(take)),
+                           str(carry)], capture_output=True, text=True, timeout=300,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    result = json.loads(proc.stdout.strip().splitlines()[-1])
+    result["source"] = source.id
+    db.update_asset_meta(asset_id, {"seam": result})
+    return result
+
+
+def scene_seam(p: dict[str, Any], s: dict[str, Any]) -> dict[str, Any] | None:
+    """Hinweis „Übergang springt“ (seit 1.6.0, nur abgeleitet): Der gewählte Take einer Anschluss-Szene springt am Ende
+    seines Anlaufs sichtbar (meta.seam, check_seam). „So lassen“ merkt sich den Take in params.seam_keep."""
+    if s.get("lane") != "video" or not s.get("chain_from") or not s.get("take"):
+        return None
+    take = db.get_asset(s["take"])
+    seam = ((take.meta or {}) if take is not None else {}).get("seam") or {}
+    if (s.get("params") or {}).get("seam_keep") == s["take"]:
+        return None
+    if float(seam.get("step") or 0) < SEAM_STEP or float(seam.get("jump") or 0) < SEAM_JUMP:
+        return None
+    return {"take": s["take"], "step": seam.get("step"), "jump": seam.get("jump"), "source": seam.get("source")}
+
+
+def check_seams(pid: str) -> dict[str, Any]:
+    """Alle Anschluss-Takes eines Projekts messen, die noch keine Messung haben (Takes von vor 1.6.0)."""
+    p = load(pid)
+    done, flagged = 0, []
+    for s in p["scenes"]:
+        if s.get("lane") != "video" or not s.get("chain_from") or not s.get("take"):
+            continue
+        take = db.get_asset(s["take"])
+        if take is None:
+            continue
+        if not (take.meta or {}).get("seam") and check_seam(take.id):
+            done += 1
+        if scene_seam(p, s):
+            flagged.append(s["id"])
+    if done:
+        jobs.publish({"type": "studio.changed", "project_id": pid, "updated_at": time.time()})
+    return {"measured": done, "flagged": flagged}
+
+
+def _job_resumed(job: Job) -> None:
+    """Haken für jobs.on_resume (seit 1.6.0): Ein abgebrochener Auftrag einer Szene läuft wieder (Fortsetzen nach
+    Absturz oder Stopp). Die Szene, deren letzter Auftrag er war (scene.last_job), wartet wieder auf ihn."""
+    pid = (job.params or {}).get("studio_project")
+    if not pid or job.kind == "studio_export":
+        return
+    with _lock:
+        try:
+            p = load(pid)
+        except NotFound:
+            return
+        for s in p["scenes"]:
+            if s.get("last_job") == job.id:
+                if job.id not in s.setdefault("jobs", []):
+                    s["jobs"].append(job.id)
+                s["error"] = None
+                s.pop("cancelled", None)
+                p["updated_at"] = time.time()
+                _save(p)
+                return
+
+
+jobs.on_resume = _job_resumed
+
+
+def _resumable_job(s: dict[str, Any], kind: str, params: dict[str, Any]) -> str | None:
+    """Der letzte abgebrochene Auftrag der Szene, wenn er genau diesen Auftrag rechnete (gleiche Art und Einstellungen,
+    nur der Seed des Laufs kam dazu) und einen Zwischenstand hat: Erzeugen setzt ihn dann fort, statt von vorn."""
+    job = db.get_job(s["last_job"]) if s.get("last_job") else None
+    if job is None or job.kind != kind or job.status not in ("cancelled", "error"):
+        return None
+    state = jobs.resume_state(job)
+    if not state or not state.get("stages"):
+        return None
+    mine = {k: v for k, v in (job.params or {}).items() if k != "run_seed"}
+    return job.id if mine == json.loads(json.dumps(params, default=str)) else None
 
 
 def migration_plan(projects: list[dict[str, Any]]) -> dict[str, list[str]]:
@@ -882,7 +1049,8 @@ def _scene_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
          "motion_speed [Zeitlupe], loras [{model_id, strength}], seed, characters [Figuren-IDs im Bild], audio_from "
          "[Sprecher-Szene, deren Take der Ton eines Videos wird], chain_keep [{take, source}: „So lassen“ für eine "
          "veraltete Anschluss-Szene, siehe stale], upscale_keep [Take-ID: „So lassen“ für den Vorschlag "
-         "Hochskalieren, siehe upscale]; Bahn voice: character [Figur, deren Stimme spricht], "
+         "Hochskalieren, siehe upscale], seam_keep [Take-ID: „So lassen“ für einen springenden Übergang, siehe seam]; "
+         "Bahn voice: character [Figur, deren Stimme spricht], "
          "voice, voice_from, voice_asset_id, voice_text, language), start/start_s, duration/duration_s")
 def _scene_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     s = _find(p["scenes"], a.get("id", ""), t("Szene", "scene"))
@@ -1918,12 +2086,18 @@ def _collect_jobs(p: dict[str, Any], s: dict[str, Any], choose: bool) -> bool:
             pending.append(job_id)
             continue
         changed = True
+        if job is not None and job.status in ("cancelled", "error"):
+            s["last_job"] = job_id  # seit 1.6.0: Erzeugen setzt ihn fort, wenn er einen Zwischenstand hat
         if job is None or job.status == "cancelled":
             # Abgebrochen (Stopp, Verlauf, Serverneustart) oder wartend gelöscht: Wer auf diese Szene wartet, nimmt
             # dann nicht ihren alten Take (_chain_later)
             if choose:
                 s["cancelled"] = True
         elif job.status == "done":
+            if s.get("last_job") and s["last_job"] != job_id:
+                old = db.get_job(s["last_job"])
+                if old is None or old.status == "done" or not jobs.resume_state(old):
+                    s.pop("last_job", None)
             for asset_id in job.asset_ids:
                 if asset_id not in s["takes"]:
                     s["takes"].append(asset_id)
@@ -1966,6 +2140,11 @@ def refresh(pid: str) -> dict[str, Any]:
         elif pid in _rename_later and time.time() - _rename_later[pid] > RENAME_RETRY_SECONDS:
             _follow_name(p)
         changed = changed or p.get("folder") != folder
+        due = [s["id"] for s in p["scenes"] if _print_due(s)]
+        for s in p["scenes"]:
+            if s["id"] in due:
+                s["print_auto_done"] = s["take"]
+                changed = True
         if changed:
             for s in p["scenes"]:
                 for asset_id in s["takes"]:
@@ -1975,6 +2154,8 @@ def refresh(pid: str) -> dict[str, Any]:
                         pass
             p["updated_at"] = time.time()
             _save(p)
+    for sid in due:
+        _soon(_print_auto(pid, sid))
     return p
 
 
@@ -2091,6 +2272,11 @@ def _video_size(model_id: str | None, p: dict[str, Any], params: dict[str, Any])
         return {"width": long_side, "height": short_side} if w >= h else {"width": short_side, "height": long_side}
     big = max(w, h) >= 1900
     long_side, short_side = (1920, 1088) if big else (1280, 704)
+    # Ist für LTX-2.5 auf dieser Karte ein kleineres Format vorgewählt (Radeon mit ROCm: 1280 x 704,
+    # registry._radeon_presets), rechnet auch das Studio darin; der Take bekommt dann den Vorschlag „Hochskalieren“
+    ltx_rec = (feats.get("recommended") or {}).get("size") if (model_id or "").startswith("ltx") else None
+    if ltx_rec and max(ltx_rec) < long_side:
+        long_side, short_side = max(ltx_rec), min(ltx_rec)
     # LTX-2.5 über Vulkan (seit 1.5.0) nicht in Projektgröße: auf einer RX 580 wären 1080p Stunden und zu viel Speicher
     if not (model_id or "").startswith("ltx") or (entry or {}).get("engine") == "sdcpp":
         rec = (feats.get("recommended") or {}).get("size")
@@ -2458,7 +2644,9 @@ async def generate(pid: str, scene_ids: list[str] | None = None) -> dict[str, An
             continue
         try:
             kind, params = await asyncio.to_thread(_job_request, p, s)
-            job = await jobs.submit(kind, params)
+            # Abgebrochen mit Zwischenstand und unverändert (seit 1.6.0): dort weiterrechnen statt von vorn
+            again = _resumable_job(s, kind, params)
+            job = await jobs.resume_job(again) if again else await jobs.submit(kind, params)
             submitted[s["id"]] = job.id
         except Exception as exc:  # noqa: BLE001 - Fehler gehört an die Szene
             errors[s["id"]] = str(exc)
@@ -2466,7 +2654,8 @@ async def generate(pid: str, scene_ids: list[str] | None = None) -> dict[str, An
         p = load(pid)
         for s in p["scenes"]:
             if s["id"] in submitted:
-                s.setdefault("jobs", []).append(submitted[s["id"]])
+                if submitted[s["id"]] not in s.setdefault("jobs", []):
+                    s["jobs"].append(submitted[s["id"]])
                 s["error"] = None
                 s.pop("cancelled", None)
             elif s["id"] in waiting:
@@ -2988,6 +3177,12 @@ async def _export(job: Job, ctx: jobs.JobContext) -> list[str]:
     meta = {"studio_project": pid, "preset": preset, **result}
     if preview is not None and preview.exists():
         meta["preview"] = preview.name
+    # Untertitel (seit 1.6.0): jede gesprochene Zeile als SRT neben dem Film (YouTube und Player nehmen sie so)
+    lines = subtitle_lines(p)
+    if lines:
+        sub = config.ASSET_DIR / f"{stem}.srt"
+        sub.write_text(srt(lines), encoding="utf-8")
+        meta["subtitles"] = sub.name
     # Enthält der Schnitt Material eines Modells, dessen Ergebnisse nicht veröffentlicht werden dürfen (MiniMax H3, auch
     # hochgerechnet), trägt auch der Export dessen rote Marke
     badge = _publish_badge_model([c["asset_id"] for c in p["clips"]])
@@ -2995,6 +3190,50 @@ async def _export(job: Job, ctx: jobs.JobContext) -> list[str]:
         meta["badge_model"] = badge
     asset = db.create_asset(kind="video", filename=name, job_id=job.id, prompt=p["name"], model_id=badge, meta=meta)
     return [asset.id]
+
+
+_QUOTE = re.compile(r"[\"“„]([^\"“”„]{2,})[\"”“]")
+
+
+def subtitle_lines(p: dict[str, Any]) -> list[tuple[float, float, str]]:
+    """Untertitel aus dem Schnitt (seit 1.6.0, langes Video aus einem Szenario): jeder gesprochene Satz mit Anfang und
+    Ende auf der Zeitleiste. Ein Clip einer Sprecher-Szene trägt ihren Satz (der Prompt ist der Text); ein Video, das
+    den Satz einer Sprecher-Szene spricht (params.audio_from), dessen Satz; sonst der zitierte Text im Prompt eines
+    Videos mit Ton (LTX-2.5: says "…"). Stumm geschaltete und ausgeblendete Spuren zählen nicht."""
+    by_take = {a: s for s in p["scenes"] for a in s.get("takes") or []}
+    by_id = {s["id"]: s for s in p["scenes"]}
+    hidden = {tr["id"] for tr in p.get("tracks") or [] if tr.get("muted") or tr.get("hidden")}
+    out: list[tuple[float, float, str]] = []
+    for c in sorted(p["clips"], key=lambda c: c["start"]):
+        if c.get("track") in hidden:
+            continue
+        s = by_take.get(c.get("asset_id"))
+        if s is None:
+            continue
+        text = ""
+        if s.get("lane") == "voice":
+            text = s.get("prompt") or ""
+        elif s.get("lane") == "video":
+            src = by_id.get((s.get("params") or {}).get("audio_from") or "")
+            text = (src.get("prompt") if src else "") or " ".join(_QUOTE.findall(s.get("prompt") or ""))
+        text = " ".join(text.split())
+        if not text:
+            continue
+        start, end = seconds(c["start"]), seconds(clip_end(c))
+        # Lesedauer: rund 2,5 Wörter je Sekunde plus Luft, nie über den Clip hinaus
+        end = min(end, start + max(1.5, len(text.split()) / 2.5 + 0.8))
+        if out and out[-1][2] == text and start - out[-1][1] < 0.5:
+            out[-1] = (out[-1][0], max(out[-1][1], end), text)  # derselbe Satz als Ton und als Bild: einmal
+        else:
+            out.append((start, end, text))
+    return out
+
+
+def srt(lines: list[tuple[float, float, str]]) -> str:
+    def stamp(x: float) -> str:
+        ms = int(round(x * 1000))
+        return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+    return "\n".join(f"{i}\n{stamp(a)} --> {stamp(b)}\n{text}\n" for i, (a, b, text) in enumerate(lines, 1))
 
 
 async def export(pid: str, preset: str) -> Job:
@@ -3354,6 +3593,9 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
         stale = scene_stale(out, s)  # veraltete Anschluss-Szene (seit 0.5.42), nur abgeleitet
         if stale:
             s["stale"] = stale
+        seam = scene_seam(out, s)  # Übergang springt (seit 1.6.0), nur abgeleitet
+        if seam:
+            s["seam"] = seam
         carry = scene_carry(out, s)  # wessen Ende der Take fortsetzt (seit 0.5.42), nur abgeleitet
         if carry:
             s["carry_from"] = carry
@@ -3439,6 +3681,8 @@ def summary(p: dict[str, Any]) -> dict[str, Any]:
                     # Veraltete Anschluss-Szene (seit 0.5.42): beginnt noch mit dem alten Ende ihrer Vorlage; carry_from:
                     # Szene, deren Ende der Take fortsetzt
                     **({"stale": st} if (st := scene_stale(p, s)) else {}),
+                    # Übergang springt sichtbar (seit 1.6.0, check_seam)
+                    **({"seam": sm} if (sm := scene_seam(p, s)) else {}),
                     **({"carry_from": cf} if (cf := scene_carry(p, s)) else {})} for s in p["scenes"]],
         "characters": p.get("characters") or [],
         "markers": [{"id": m["id"], "at_s": round(seconds(m["at"]), 3), "kind": m["kind"], "name": m["name"],

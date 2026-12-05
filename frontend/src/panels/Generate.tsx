@@ -911,14 +911,16 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const effMotion = isLtx25 && vfeat?.motion_speed && rules.motion ? motionSpeed : 1
   // DFR ist die Vorgabe, sobald das Detail-LoRA da ist, bis jemand die Qualität selbst umstellt; ob der Weg DFR
   // erlaubt, entscheidet effQuality. Nur unter Video: sonst fiel eine eigene DFR-Wahl bei jedem Reiterwechsel weg.
+  // Wählt der Server für diese Karte ausdrücklich „standard“ vor (Radeon mit ROCm, seit 1.6.0), bleibt es dabei.
+  const recStandard = vfeat?.recommended?.quality === 'standard'
   useEffect(() => {
     if (mode !== 'video') return
     if (!dfrReady) {
       if (quality === 'dfr') setQuality('standard')
-    } else if (!qualityTouched.current && quality !== 'dfr') {
+    } else if (!qualityTouched.current && quality !== 'dfr' && !recStandard) {
       setQuality('dfr')
     }
-  }, [mode, dfrReady, quality])
+  }, [mode, dfrReady, quality, recStandard])
   // Ein Weg, den das gewählte Modell nicht kann, fällt auf den naheliegenden zurück: mit gewähltem Startbild (oder bei
   // reinen Bild-zu-Video-Modellen) „Mit Startbild“, sonst den ersten
   useEffect(() => {
@@ -2574,7 +2576,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     if (picked.kind === 'video') {
       const open = printFor === picked.id
       nextSteps.push({
-        key: 'print', icon: '🏷', label: t('Druck wiederherstellen', 'Restore print'), primary: open,
+        key: 'print', icon: '🏷', label: t('Druck wiederherstellen', 'Restore print'), primary: true,  // erzeugt etwas: grün (Nutzer 5.12.2026)
         small: t('echter Produktdruck aus einer Vorlage, nur CPU', 'the real product print from a reference, CPU only'),
         title: t('Videomodelle lassen kleinen Produktdruck zerlaufen (MiniMax H3 beim Produktersatz, LTX, Wan). Hier kommt der echte Druck aus einem scharfen Bild des Produkts zurück aufs Video, so weich wie das Video ringsum. Es werden keine Buchstaben erfunden. Neues Ergebnis, das alte bleibt.',
           'Video models melt small product print (MiniMax H3 product replacement, LTX, Wan). This puts the real print from a sharp picture of the product back onto the video, as soft as the video around it. No letters are invented. A new result; the old one stays.'),

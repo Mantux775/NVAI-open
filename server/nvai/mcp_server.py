@@ -39,7 +39,10 @@ server = MCPServer(
         "queue time does not count) returns pending=true with a job_id instead: the job keeps "
         "running, never submit it again, call job_status(job_id, wait_s=600) until it is done. For "
         "long video renders (1080p dfr: 5-25 min) or several clips in a row, use "
-        "generate_video(wait=False) and job_status. Call health() first: it shows the backend, the "
+        "generate_video(wait=False) and job_status. A job that was stopped, crashed or cut off by a restart comes "
+        "back with resumable=true: resume_job(job_id) continues long videos after the last saved stage (LTX-2.5, "
+        "Wan 2.2 A14B) and reruns anything else with the same settings and seed, instead of a new job. "
+        "Call health() first: it shows the backend, the "
         "active models and the queue. On a computer you have not used before, system_check() also shows the "
         "card, driver, system RAM and how fast the model drive is, with findings to pass on and the model per task. "
         "On an AMD Radeon the -nvfp4 ids below are the wrong choice: use the "
@@ -159,7 +162,9 @@ server = MCPServer(
         "Prefer the higher quality and say so: final videos at 1920x1088 (5 s in ~160 s, about "
         "twice 720p), start images in that size too, and quality='dfr' when the model's "
         "features.dfr is true (detail stays sharp over the whole clip, about twice the time; not "
-        "with an end image or loop). If the face has to stay recognizable "
+        "with an end image or loop). On an AMD Radeon keep what features.recommended says instead (LTX-2.5 "
+        "in 1280x704 without dfr: 5 s take about 6 minutes on an RX 9060 XT, a 1080p run crashed Windows "
+        "there), then upscale_video. If the face has to stay recognizable "
         "after a zoom out or a big move, give an end image made with flux3-klein-* and the same "
         "references (the last frame then matches it; a wider end image comes from outpaint, "
         "FLUX ignored 'wider shot' when editing). Measured prompt traps: 'shouts' gives "
@@ -401,7 +406,17 @@ async def _job_output(job: dict[str, Any]) -> dict[str, Any]:
     if job["status"] not in FINISHED:
         return _pending(job)
     if job["status"] != "done":
-        return {"ok": False, "job_id": job["id"], "error": job.get("error") or job["status"]}
+        out = {"ok": False, "job_id": job["id"], "error": job.get("error") or job["status"]}
+        state = job.get("resume") or {}
+        if state.get("retry"):
+            # Seit 1.6.0: abgebrochen, abgestürzt oder fehlgeschlagen -> resume_job statt neu abschicken
+            out["resumable"] = True
+            out["saved_stages"] = state.get("stages") or []
+            if job.get("interrupted"):
+                out["interrupted"] = True
+            out["hint"] = ("call resume_job(job_id): it continues after the last saved stage" if state.get("stages")
+                           else "call resume_job(job_id) to run it again with the same settings and seed")
+        return out
 
     async with await _client() as c:
         assets = (await c.get(f"/api/jobs/{job['id']}/assets")).json()
@@ -497,6 +512,34 @@ async def job_status(job_id: str, wait_s: int = 0, ctx: Context | None = None) -
                 if ctx:
                     await ctx.report_progress(job["progress"], 1.0)
     return await _job_output(job)
+
+
+@server.tool()
+async def resume_job(job_id: str, wait: bool = False) -> dict[str, Any]:
+    """Run a cancelled, crashed or failed job again: the same job id, settings and seed (since 1.6.0).
+
+    Long videos (LTX-2.5, Wan 2.2 A14B) save each finished stage; after a crash, a power cut or a stop, the job
+    continues after the last saved stage instead of starting over. job_status shows resumable=true and
+    saved_stages for such a job. A job interrupted by a restart of NVAI-open carries interrupted=true; nothing resumes
+    by itself (a job that crashed the computer would crash it again), so ask the user before resuming one you did not
+    start in this conversation.
+
+    Args:
+        job_id: The job to run again.
+        wait: Block until it is done (like generate_*); False returns right away with pending=true.
+    """
+    async with await _client() as c:
+        r = await c.post(f"/api/jobs/{job_id}/resume")
+        if r.status_code >= 400:
+            try:
+                detail = r.json().get("detail")
+            except ValueError:
+                detail = r.text
+            return {"ok": False, "job_id": job_id, "error": detail or f"HTTP {r.status_code}"}
+        job = r.json()
+    if wait:
+        return await job_status(job_id, wait_s=600)
+    return _pending(job)
 
 
 @server.tool()
@@ -1861,13 +1904,44 @@ async def studio_create(name: str, width: int = 1920, height: int = 1080, fps: i
 
 
 @server.tool()
+async def studio_plan_scenario(scenario: str, seconds: float = 60.0, style: str = "", character: str = "") -> dict[str, Any]:
+    """Split a whole scenario into shots of 3 to 5 seconds for a long video (since 1.6.0), written by the local
+    language model. Each shot: seconds, continues (true = no cut, chain it to the shot before with chain_from so its
+    last frames carry over; false = a cut with its own start image), prompt (LTX-2.5 picture prompt in English),
+    line (spoken words, empty when nobody speaks) and speaker. At most four continuations in a row, then a cut
+    (reanchor=true) so face and colour do not drift. fallback=true means the model returned no readable storyboard and
+    the sentences were spread evenly: check every shot. Blocks until done (about 1-3 min per minute of film).
+    Build the project from it with studio_create and studio_command (scene.add with chain_from for continuing shots);
+    the user can also use the Studio assistant's path 'A long video from a scenario', which does the same.
+
+    Args:
+        scenario: The whole story in any language.
+        seconds: Wanted length of the film, 3-300.
+        style: Visual style for every shot in English, e.g. 'A cinematic live-action shot with natural light.'
+        character: The main character's look, repeated in every shot so it stays the same.
+    """
+    async with await _client() as c:
+        r = await c.post("/api/studio/scenario/plan", timeout=1800.0,
+                         json={"scenario": scenario, "seconds": seconds, "style": style, "character": character})
+        if r.status_code >= 400:
+            try:
+                return {"ok": False, "error": r.json().get("detail")}
+            except ValueError:
+                return {"ok": False, "error": r.text[:400]}
+        return {"ok": True, **r.json()}
+
+
+@server.tool()
 async def studio_get(project_id: str, conform_plan: bool = False) -> dict[str, Any]:
     """A Studio project in compact form: scenes (status empty/running/done/error, take, error, hints), markers (kind,
     name, comment, params, done), tracks (hidden, muted), clips (track, start_s, end_s, speed, transition) and the
     edit length. Finished generation jobs are already entered as takes. A scene with 'stale' continues an earlier
     scene but its take began from an older take of that scene (stale.reason says which): regenerate it with
     studio_generate, or, if the user wants to keep it, scene.update params.chain_keep = {take, source} with the take ids
-    from 'stale' (studio_command). Markers of kind 'ai' that are not done are
+    from 'stale' (studio_command). A scene with 'seam' (since 1.6.0) continues an earlier scene but its picture jumps
+    visibly where the carried frames end (step: % change, jump: times the clip's usual motion): regenerate it, or keep
+    it with scene.update params.seam_keep = <take id>; exports of projects with spoken lines carry an SRT
+    (meta.subtitles). Markers of kind 'ai' that are not done are
     tasks the user left for you: carry them out, then set them done with marker.update. 'folder' is the project's
     own folder on disk (assets/Studio/<name>, renamed with the project): its takes, exports and last frames land
     there, and list_assets(folder='Studio/<name>') lists them. Start or reference images for the project: pass

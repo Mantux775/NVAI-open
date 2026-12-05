@@ -12,6 +12,7 @@ Modell ausgibt, nach der Rundung auf 8 Bit, die jedes Video braucht; gemessen: R
 """
 from __future__ import annotations
 
+import json
 import math
 import os
 from fractions import Fraction
@@ -219,8 +220,113 @@ class NVAIVaceStartEnd:
         return (video, masks)
 
 
+def _scalar(value) -> bool:
+    return value is None or isinstance(value, (bool, int, float, str))
+
+
+def latent_to_file(latent: dict, path: str, info: dict) -> int:
+    """Ein Latent (auch ein LTX-AV-Latent mit NestedTensor) als safetensors, ohne pickle. Tensoren gehen auf die CPU,
+    Zahlen, Texte und Listen davon in die Metadaten (`info` dazu, darin die Kennung der Stufe). Erst in eine .tmp-Datei
+    mit fsync, dann umbenannt: Ein Absturz mitten im Schreiben hinterlässt keine halbe Datei unter dem echten Namen."""
+    from safetensors.torch import save as st_save
+
+    tensors: dict = {}
+    layout: dict = {}
+    for key, value in latent.items():
+        if isinstance(value, torch.Tensor):
+            tensors[key] = value.detach().to("cpu").contiguous()
+            layout[key] = {"t": "tensor"}
+        elif getattr(value, "is_nested", False) and hasattr(value, "tensors"):
+            for i, part in enumerate(value.tensors):
+                tensors[f"{key}.{i}"] = part.detach().to("cpu").contiguous()
+            layout[key] = {"t": "nested", "n": len(value.tensors)}
+        elif _scalar(value) or (isinstance(value, (list, tuple)) and all(_scalar(x) for x in value)):
+            layout[key] = {"t": "json", "v": list(value) if isinstance(value, tuple) else value}
+        else:
+            raise TypeError(f"latent key {key!r} of type {type(value).__name__} cannot be saved")
+    data = st_save(tensors, metadata={"nvai": json.dumps({**info, "layout": layout})})
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    return len(data)
+
+
+def latent_from_file(path: str) -> dict:
+    from safetensors import safe_open
+    from comfy.nested_tensor import NestedTensor
+
+    with safe_open(path, framework="pt", device="cpu") as f:
+        meta = json.loads((f.metadata() or {}).get("nvai") or "{}")
+        tensors = {k: f.get_tensor(k) for k in f.keys()}
+    out: dict = {}
+    for key, spec in (meta.get("layout") or {}).items():
+        if spec.get("t") == "tensor":
+            out[key] = tensors[key]
+        elif spec.get("t") == "nested":
+            out[key] = NestedTensor([tensors[f"{key}.{i}"] for i in range(int(spec["n"]))])
+        else:
+            out[key] = spec.get("v")
+    if "samples" not in out:
+        raise ValueError(f"no latent in {path}")
+    return out
+
+
+class NVAILatentCheckpoint:
+    """Zwischenstand nach einer Stufe (seit NVAI-open 1.6.0): reicht das Latent unverändert durch und sichert es in
+    `path`. Nach einem Absturz, Stromausfall oder Stopp setzt NVAI-open denselben Auftrag ab hier fort
+    (NVAILoadLatentCheckpoint statt der fertigen Stufen). Ein Fehler beim Sichern bricht den Auftrag nie ab."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"latent": ("LATENT",), "path": ("STRING", {"default": ""}),
+                             "tag": ("STRING", {"default": ""}), "label": ("STRING", {"default": ""})}}
+
+    RETURN_TYPES = ("LATENT",)
+    FUNCTION = "save"
+    CATEGORY = "video/NVAI-open"
+    DESCRIPTION = "Sichert das Latent nach einer Stufe, damit ein abgebrochener Auftrag hier fortsetzen kann."
+
+    def save(self, latent, path, tag, label):
+        if path:
+            try:
+                latent_to_file(latent, path, {"tag": tag, "label": label})
+            except Exception as exc:  # noqa: BLE001 - ohne Zwischenstand geht es weiter wie bisher
+                print(f"[NVAI-open] checkpoint not saved ({path}): {type(exc).__name__}: {exc}")
+        return (latent,)
+
+
+class NVAILoadLatentCheckpoint:
+    """Lädt einen Zwischenstand von NVAILatentCheckpoint (seit NVAI-open 1.6.0)."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"path": ("STRING", {"default": ""})}}
+
+    RETURN_TYPES = ("LATENT",)
+    FUNCTION = "load"
+    CATEGORY = "video/NVAI-open"
+    DESCRIPTION = "Lädt das gesicherte Latent einer fertigen Stufe."
+
+    @classmethod
+    def IS_CHANGED(cls, path):
+        try:
+            return os.path.getmtime(path)
+        except OSError:
+            return float("nan")
+
+    def load(self, path):
+        return (latent_from_file(path),)
+
+
 NODE_CLASS_MAPPINGS = {"NVAISaveMaster": NVAISaveMaster, "NVAIFullNoiseMask": NVAIFullNoiseMask,
-                       "NVAIVaceStartEnd": NVAIVaceStartEnd}
+                       "NVAIVaceStartEnd": NVAIVaceStartEnd, "NVAILatentCheckpoint": NVAILatentCheckpoint,
+                       "NVAILoadLatentCheckpoint": NVAILoadLatentCheckpoint}
 NODE_DISPLAY_NAME_MAPPINGS = {"NVAISaveMaster": "NVAI-open Save Lossless Master",
                               "NVAIFullNoiseMask": "NVAI-open Full Noise Mask",
-                              "NVAIVaceStartEnd": "NVAI-open VACE Start/End Frames"}
+                              "NVAIVaceStartEnd": "NVAI-open VACE Start/End Frames",
+                              "NVAILatentCheckpoint": "NVAI-open Save Stage Checkpoint",
+                              "NVAILoadLatentCheckpoint": "NVAI-open Load Stage Checkpoint"}

@@ -3,6 +3,8 @@ import { api, type Asset, type AssetFolder, type Job, type ModelInfo, type Serve
 import { AssetView } from '../components/AssetView'
 import { FolderIcon } from '../components/FolderIcon'
 import { OutputBadge, badgeOf, useOutputBadges } from '../components/LicenseBadge'
+import { againLabel } from '../flow/JobDock'
+import { resumeJob } from '../flow/jobs'
 import { locale, t } from '../i18n'
 
 interface Props {
@@ -279,6 +281,21 @@ export function HistoryPanel({ event }: Props) {
           <article key={job.id} className="panel run">
             <header className="run-head">
               <span className={`badge ${job.status}`}>{STATUS_TEXT[job.status]?.() ?? job.status}</span>
+              {/* Seit 1.6.0: abgebrochen oder fehlgeschlagen -> fortsetzen (Zwischenstand) oder neu starten */}
+              {againLabel(job) && (
+                <button className="btn small" disabled={busy}
+                  title={job.resume?.stages?.length
+                    ? t('Rechnet nach der letzten gesicherten Stufe weiter, mit denselben Einstellungen und demselben Seed.',
+                      'Continues after the last saved stage, with the same settings and the same seed.')
+                    : t('Startet denselben Auftrag noch einmal: gleicher Prompt, gleicher Seed, gleiche Einstellungen.',
+                      'Runs the same job again: same prompt, same seed, same settings.')}
+                  onClick={() => {
+                    setError(null)
+                    resumeJob(job.id).then(() => load()).catch((e) => setError(e instanceof Error ? e.message : String(e)))
+                  }}>
+                  ↻ {againLabel(job)}
+                </button>
+              )}
               {prompt ? (
                 <span
                   className={openPrompts.has(job.id) ? 'prompt open' : 'prompt'}

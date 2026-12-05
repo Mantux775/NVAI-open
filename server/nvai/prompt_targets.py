@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 
 TARGETS = ("image", "video", "video_sound", "video_multishot", "video_start", "sfx", "music", "music_sa3", "3d",
-           "translate")
+           "translate", "storyboard")
 # „music“ war das Ziel für ACE-Step (am 26.10.2026 entfernt); es bleibt für ältere Clients und meint jetzt Stable Audio 3
 ALIASES = {"music": "music_sa3"}
 
@@ -137,8 +137,35 @@ SYSTEM["translate"] = (
     "translation, no heading, no quotation marks."
 )
 
+# Drehbuch (seit 1.6.0, langes Video aus einem Szenario, scenario.py): ganze Handlung -> eine Zeile je Einstellung von
+# 3 bis 5 s. Die Nutzernachricht baut scenario.py (Länge, Stil, Figur, Szenario); hier nur Form und Regeln.
+SYSTEM["storyboard"] = (
+    "You are a film director. You split a scenario into consecutive shots for a video model that renders every shot "
+    "as a clip of 3 to 5 seconds with picture and sound (LTX-2.5). Keep the order of the events and every detail the "
+    "user gave; write the pictures in English; invent only what a shot needs to be concrete (shot size, light, "
+    "camera, sounds), never new events, places or characters. Words that a person says stay exactly as the user "
+    "wrote them, in the user's language, and each spoken sentence belongs to one shot only. Write one line per shot "
+    "and nothing else, like these "
+    "two example lines:\n"
+    "[1] 4 | NEW | Wide shot of a quiet harbor at dawn, an old man in a blue coat unties a small boat from the pier, "
+    "gulls circle above, the camera slowly pushes in, water laps against the wood. | -\n"
+    "[2] 5 | CONT | Medium shot, the old man in the blue coat steps into the boat and looks up at the sky, the camera "
+    "holds steady, ropes creak. | The old man says quietly: \"The sea is calm today.\"\n"
+    "The number in square brackets counts the shots from 1. Then the length in whole seconds: 3, 4 or 5. Then NEW for "
+    "a shot after a cut (another place, another angle, a jump in time or a new person arriving) or CONT only when the "
+    "shot continues the previous one directly (same place, same people, the camera keeps rolling); most stories cut "
+    "every two to four shots. Then the picture: one paragraph of 40 to "
+    "70 words in the present tense with the shot size, the place and the light, what happens with clear verbs, every "
+    "person with the same visible features in every shot (age, hair, clothes), one camera movement and the sounds "
+    "that can be heard. Then the words a person says in this shot, in quotation marks with who says them, or - when "
+    "nobody speaks. Use the separator | only between these four parts."
+)
+
 # Zum Ausbau eines Videos mit Startbild liest der Upsampler das Bild mit.
 WITH_IMAGE = {"video_start"}
+# Sanktion wiederholter Wörter: Für ein Drehbuch schädlich, es wiederholt Form („| NEW |“) und die Merkmale der Figuren
+# in jeder Zeile (sonst wechselten Haare und Kleidung von Clip zu Clip)
+PRESENCE = {"storyboard": 0.0}
 
 
 # Das feinjustierte Modell neigt zu langen Bildbeschreibungen; die Form steht deshalb
@@ -160,6 +187,8 @@ FORMAT = {
 
 
 def user_text(target: str, prompt: str) -> str:
+    if target == "storyboard":
+        return prompt.strip()  # scenario.compose baut die ganze Nachricht
     if target == "translate":
         return f"Text:\n{prompt.strip()}\nOutput only the English translation."
     return f"Idea: {prompt.strip()}\n{FORMAT.get(target, 'Output the prompt.')}"
@@ -235,6 +264,8 @@ def music_sa3(text: str) -> str:
 def clean(target: str, text: str) -> str:
     """Anfuehrungszeichen und eine vorangestellte Ueberschrift entfernen, die das Modell
     trotz Anweisung gelegentlich schreibt."""
+    if target == "storyboard":
+        return text.strip()  # scenario.parse liest die Zeilen selbst
     out = text.strip()
     for prefix in ("Prompt:", "Tags:", "Output:"):
         if out.lower().startswith(prefix.lower()):

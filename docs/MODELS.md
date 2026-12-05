@@ -280,7 +280,8 @@ the measured time). After two runs of your own, your real times count.
 
 ### Setup assistant (since 1.5.0)
 
-**Set up** at the top, next to the graphics card, opens the setup assistant; after an update it opens once by itself.
+**Set up …** in the menu of the memory display at the top (click the bar, below the compute engine) opens the setup
+assistant; after an update it opens once by itself.
 It works by fixed rules, without an AI model, in three steps:
 
 1. **Your computer:** system, processor, system RAM, graphics card with driver, PyTorch, and the drive of the model
@@ -308,6 +309,13 @@ of 12.2 s). Only on a slow connection such as a riser (PCIe 3.0 x4) was NVFP4 ah
 |---|---|---|---|---|
 | without FP4 units, 16 GB, PCIe 4.0 x8 | 29.8 / 25.0 s | 17.5 / 12.2 s | 226.9 / 214.0 s | 127.2 / 118.6 s |
 | RTX 4060, 8 GB, riser | 46 s | 193 / 82 s | 1095 s | 653 s |
+
+**INT8 attention for images (since 1.6.0, a switch):** in the menu of the memory display at the top, "INT8 attention
+for images too" computes the attention of Qwen-Image-2512, FLUX 3 Klein and Krea 2 in INT8, like LTX-2.5 and Wan already
+do. Measured on the RTX 5060 Ti, warm, same seeds: Qwen 50 steps 73.5 instead of 88.7 s, FLUX 3 6.7 instead of 7.9 s,
+Krea 2 14.3 instead of 15.4 s. The same seed gives a different picture (the lettering was right in all eight pictures
+with lettering, one rope handle sat wrong), so it is off by default. It appears on NVIDIA from RTX 20 and on Radeons with
+the RDNA switch on.
 
 ---
 

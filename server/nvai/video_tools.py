@@ -13,6 +13,7 @@ Kein ffmpeg-Programm nötig; PyAV bringt ComfyUI für SaveVideo ohnehin mit. Aus
     python video_tools.py concat-xfade-master <erster.mkv> <zweiter.mkv> <ziel.mkv> <bilder>
     python video_tools.py preview <video> <vorschau.mp4>   (H.264 für den Browser, höchstens 1920 breit)
     python video_tools.py pad-audio <ton> <ziel.wav> <sekunden>   (mit Stille verlängern, seit 0.5.26)
+    python video_tools.py seam <vorlage> <anschluss> <bilder> [<kettenanfang>]   (Übergang prüfen, seit 1.6.0)
 
 Beim Anhängen fällt der erste Frame des zweiten Clips weg (er ist der letzte des ersten, das Startbild), samt
 dem Ton dieser Bilddauer, damit Bild und Ton synchron bleiben. Kodiert wird wie SaveVideo: H.264, CRF, AAC;
@@ -596,6 +597,60 @@ def finish_video(src: str, out: str, ceiling_db: float) -> dict[str, Any]:
     return {"audio": aout is not None, "peak_db": round(20 * float(np.log10(max(peak, 1e-9))), 2)}
 
 
+SEAM_SIZE = (96, 54)  # klein genug, dass Rauschen und Kompression kaum zählen; groß genug für Formen und Farbe
+
+
+def _small_frames(path: str, n: int, tail: bool) -> list[np.ndarray]:
+    """Die ersten oder letzten n Bilder eines Videos, verkleinert auf SEAM_SIZE (RGB, uint8)."""
+    out: list[np.ndarray] = []
+    with av.open(path) as c:
+        stream = c.streams.video[0]
+        stream.thread_type = "AUTO"
+        for frame in c.decode(stream):
+            out.append(frame.to_ndarray(format="rgb24", width=SEAM_SIZE[0], height=SEAM_SIZE[1]))
+            if not tail and len(out) >= n:
+                break
+            if tail and len(out) > n:
+                out.pop(0)
+    return out
+
+
+def _color(frame: np.ndarray) -> dict[str, Any]:
+    f = frame.astype(np.float32)
+    luma = f @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    return {"mean": [round(float(x), 2) for x in f.reshape(-1, 3).mean(axis=0)], "contrast": round(float(luma.std()), 2)}
+
+
+def seam(first: str, second: str, n: int, head: str | None = None) -> dict[str, Any]:
+    """Übergang einer Latent-Kette (seit 1.6.0, Studio „Übergänge prüfen“). Die ersten n Bilder des Anschlusses sind
+    die letzten n der Vorlage, fest übernommen; `carry` (Prozent des Tonwertumfangs) zeigt, ob das hielt. Sichtbar
+    springt es erst danach, wo das Modell frei weiterrechnet: `jump` ist der Bildwechsel vom letzten übernommenen zum
+    ersten neuen Bild, geteilt durch den üblichen Bildwechsel im Rest des Clips (Median; 1 = wie jede andere Bewegung).
+    Gemessen an neun Ketten aus dem Studio (Dezember 2026): carry 0,5-0,7 %. Mit `head` (erster Clip der Kette) dazu
+    Farbe und Kontrast des letzten Bilds gegen dessen erstes, nur als Angabe: Abblenden und Ortswechsel sind gewollt."""
+    n = max(1, int(n))
+    a = _small_frames(first, n, tail=True)
+    b = _small_frames(second, 10 ** 6, tail=False)
+    m = min(len(a), len(b))
+    if not m:
+        return {"frames": 0}
+    diff = lambda x, y: float(np.abs(x.astype(np.int16) - y.astype(np.int16)).mean()) / 2.55  # noqa: E731
+    carried = [diff(a[len(a) - m + k], b[k]) for k in range(m)]
+    out: dict[str, Any] = {"frames": m, "carry": round(sum(carried) / m, 2)}
+    steps = [diff(b[k], b[k + 1]) for k in range(len(b) - 1)]
+    if len(steps) > n + 2:
+        at = steps[n - 1]
+        typical = float(np.median(steps[n:]))
+        out.update(step=round(at, 2), typical=round(typical, 2), jump=round(at / max(typical, 0.25), 2))
+    if head:
+        start = _small_frames(head, 1, tail=False)
+        if start and b:
+            c0, c1 = _color(start[0]), _color(b[-1])
+            dist = float(np.linalg.norm(np.array(c1["mean"]) - np.array(c0["mean"]))) / 2.55
+            out.update(drift=round(dist, 2), contrast=round(c1["contrast"] / max(c0["contrast"], 1e-3), 3))
+    return out
+
+
 def main(argv: list[str]) -> None:
     cmd = argv[0] if argv else ""
     if cmd == "info" and len(argv) == 2:
@@ -633,6 +688,8 @@ def main(argv: list[str]) -> None:
         result = finish_video(argv[1], argv[2], float(argv[3]))
     elif cmd == "finish-audio" and len(argv) == 4:
         result = finish_audio(argv[1], argv[2], float(argv[3]))
+    elif cmd == "seam" and len(argv) in (4, 5):
+        result = seam(argv[1], argv[2], int(argv[3]), argv[4] if len(argv) == 5 else None)
     else:
         raise SystemExit(__doc__)
     print(json.dumps(result))

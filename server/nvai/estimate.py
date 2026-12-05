@@ -226,6 +226,7 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
         scale = (_mp(p) or size.get("mp", 1.0)) / size.get("mp", 1.0)
         f, rough = _video_factor(p)
         seconds *= _clip_seconds(p) / size.get("secs", 5.0) * scale * f
+        seconds *= hardware.no_int8_factor(entry["id"], entry.get("family") or "", p.get("int8_attention"))
         if rough:
             source = "rough"
     elif kind == "txt2audio":

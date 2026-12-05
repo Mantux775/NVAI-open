@@ -438,7 +438,15 @@ class VhsRequest(BaseModel):
 
 
 ExpandTarget = Literal["image", "video", "video_sound", "video_multishot", "video_start", "sfx", "music",
-                       "music_sa3", "3d", "translate"]
+                       "music_sa3", "3d", "translate", "storyboard"]
+
+
+class ScenarioPlanRequest(BaseModel):
+    """Langes Video aus einem Szenario (seit 1.6.0, scenario.py): Handlung und Länge -> Einstellungen von 3 bis 5 s."""
+    scenario: str = Field(..., min_length=10, max_length=20000, description="Die ganze Handlung, in jeder Sprache")
+    seconds: float = Field(60.0, ge=3.0, le=300.0, description="Gewünschte Länge des Films in Sekunden")
+    style: str = Field("", max_length=400, description="Bildstil für jede Einstellung (englisch), leer = offen")
+    character: str = Field("", max_length=600, description="Aussehen der Hauptfigur, gleich in jeder Einstellung")
 
 
 class ExpandPromptRequest(BaseModel):
@@ -546,6 +554,11 @@ class Job(BaseModel):
     created_at: float
     started_at: float | None = None
     finished_at: float | None = None
+    # Seit 1.6.0: von einem Absturz, Stromausfall oder Neustart unterbrochen (bis fortgesetzt oder verworfen)
+    interrupted: bool = False
+    # Seit 1.6.0, nur in Antworten: Fortsetzen oder neu starten? {"retry": bool, "stages": [...], "last": "s1",
+    # "label": "1/2", "at": Zeit} (jobs.resume_state)
+    resume: dict[str, Any] | None = None
 
 
 class Asset(BaseModel):

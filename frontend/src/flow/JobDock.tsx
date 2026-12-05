@@ -6,7 +6,7 @@ import { api, type StudioChangedEvent, type StudioProject } from '../api'
 import { t } from '../i18n'
 import { estimateApi, type Estimate } from './estimate'
 import { sceneRef } from './studio/logic'
-import { currentPhase, isActive, noteEstimate, remainingSeconds, useJobs, useNow, type TrackedJob } from './jobs'
+import { currentPhase, dismissJob, isActive, noteEstimate, remainingSeconds, resumeJob, useJobs, useNow, type TrackedJob } from './jobs'
 import { fmtClock, fmtEta, fmtLeft } from './time'
 
 export type JobTab = 'generate' | 'studio' | 'vhs' | 'history' | 'models' | 'loras' | 'audio'
@@ -71,25 +71,39 @@ function sceneLabel(p: StudioProject, sceneId: string, kind: string): string {
 
 interface Row {
   key: string
-  state: 'run' | 'queue' | 'wait' | 'done' | 'err' | 'off'
+  /** int: von einem Absturz oder Neustart unterbrochen (seit 1.6.0), wartet auf „Fortsetzen“ oder „Verwerfen“ */
+  state: 'run' | 'queue' | 'wait' | 'done' | 'err' | 'off' | 'int'
   label: string
   title?: string
   sub: string
   job?: TrackedJob
   cancel?: boolean
+  /** Knopf „Fortsetzen“ (Zwischenstand da) oder „Neu starten“ (dieselben Einstellungen, derselbe Seed) */
+  again?: string
+  /** unterbrochen: „Verwerfen“ (Hinweis weg, Zwischenstände gelöscht) */
+  dismiss?: boolean
+}
+
+/** Text des Knopfs für einen abgebrochenen Auftrag: mit Zwischenstand „Fortsetzen“, sonst „Neu starten“ */
+export function againLabel(j: { resume?: { retry: boolean; stages?: string[] } | null }): string | undefined {
+  if (!j.resume?.retry) return undefined
+  return j.resume.stages?.length ? t('Fortsetzen', 'Resume') : t('Neu starten', 'Restart')
 }
 
 export function JobsChip({ open, pinned, onToggle }: { open: boolean; pinned: boolean; onToggle: (shown: boolean) => void }) {
   const jobs = useJobs()
-  const recent = jobs.filter((j) => isActive(j) || (j.finished_at ?? 0) > Date.now() / 1000 - 600)
+  const recent = jobs.filter((j) => isActive(j) || j.interrupted || (j.finished_at ?? 0) > Date.now() / 1000 - 600)
   if (!recent.length) return null
   const active = recent.filter(isActive).length
-  // Sichtbar ist die Leiste, solange etwas läuft, oder wenn der Nutzer sie geöffnet hat (wie in JobDock)
-  const shown = open && (pinned || active > 0)
+  const broken = recent.filter((j) => j.interrupted && !isActive(j)).length
+  // Sichtbar ist die Leiste, solange etwas läuft oder auf eine Wahl wartet, oder wenn der Nutzer sie geöffnet hat
+  const shown = open && (pinned || active > 0 || broken > 0)
   return (
-    <button type="button" className={active ? 'flow-chip ok' : 'flow-chip'} onClick={() => onToggle(shown)} aria-expanded={shown}
-      title={t('Alle Aufträge mit Restzeit', 'All jobs with time left')}>
-      {active ? t(`Aufträge ${active}`, `Jobs ${active}`) : t('Aufträge ✓', 'Jobs ✓')} {shown ? '▾' : '▴'}
+    <button type="button" className={active ? 'flow-chip ok' : broken ? 'flow-chip warn' : 'flow-chip'} onClick={() => onToggle(shown)} aria-expanded={shown}
+      title={broken ? t('Unterbrochene Aufträge: fortsetzen oder verwerfen', 'Interrupted jobs: resume or discard')
+        : t('Alle Aufträge mit Restzeit', 'All jobs with time left')}>
+      {active ? t(`Aufträge ${active}`, `Jobs ${active}`) : broken ? t(`Unterbrochen ${broken}`, `Interrupted ${broken}`)
+        : t('Aufträge ✓', 'Jobs ✓')} {shown ? '▾' : '▴'}
     </button>
   )
 }
@@ -228,15 +242,27 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
       })
     }
   }
+  // Von einem Absturz, Stromausfall oder Neustart unterbrochen (seit 1.6.0): bleiben stehen, bis der Nutzer wählt
+  for (const j of jobs.filter((x) => x.interrupted && !isActive(x))) {
+    const l = label(j)
+    const pct = Math.round(j.progress * 100)
+    const saved = j.resume?.stages?.length ? j.resume.label : null
+    rows.push({
+      key: `int-${j.id}`, state: 'int', label: l.label, title: l.title, job: j, again: againLabel(j), dismiss: true,
+      sub: [pct > 0 ? t(`unterbrochen bei ${pct} %`, `interrupted at ${pct} %`) : t('unterbrochen', 'interrupted'),
+        saved ? t(`gesichert bis Stufe ${saved}`, `saved up to stage ${saved}`) : t('ohne Zwischenstand', 'no saved stage')]
+        .join(' · '),
+    })
+  }
   const finished = jobs
-    .filter((j) => !isActive(j) && (j.finished_at ?? 0) > now / 1000 - 600 && j.kind !== 'expand_prompt')
+    .filter((j) => !isActive(j) && !j.interrupted && (j.finished_at ?? 0) > now / 1000 - 600 && j.kind !== 'expand_prompt')
     .slice(0, 6)
   for (const j of finished) {
     const l = label(j)
     const p = projects[String(j.params?.studio_project ?? '')]
     const took = j.started_at && j.finished_at ? fmtClock(j.finished_at - j.started_at) : ''
     rows.push({
-      key: j.id, job: j, label: l.label, title: l.title,
+      key: j.id, job: j, label: l.label, title: l.title, again: j.status !== 'done' ? againLabel(j) : undefined,
       state: j.status === 'done' ? 'done' : j.status === 'error' ? 'err' : 'off',
       sub: j.status === 'error' ? (j.error ?? t('Fehler', 'Error'))
         : j.status === 'cancelled' ? t('abgebrochen', 'cancelled')
@@ -249,11 +275,17 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
     const p = projects[String(j.params?.studio_project ?? '')]
     onShow(j, sceneOf(p, j)?.id ?? null)
   }
+  const again = (j: TrackedJob) => {
+    resumeJob(j.id).catch((e) => setToast({ job: j, err: true, text: e instanceof Error ? e.message : String(e) }))
+  }
+  const discard = (j: TrackedJob) => {
+    dismissJob(j.id).catch((e) => setToast({ job: j, err: true, text: e instanceof Error ? e.message : String(e) }))
+  }
 
   return (
     <>
       {/* Von selbst nur, solange etwas läuft oder wartet: danach verdeckte sie zehn Minuten lang die Zeitleiste */}
-      {open && rows.length > 0 && (pinned || rows.some((r) => r.state === 'run' || r.state === 'queue' || r.state === 'wait')) && (
+      {open && rows.length > 0 && (pinned || rows.some((r) => r.state === 'run' || r.state === 'queue' || r.state === 'wait' || r.state === 'int')) && (
         <div className="flow-dock" role="region" aria-label={t('Aufträge', 'Jobs')}>
           <div className="flow-dock-head">
             <b>{t('Aufträge', 'Jobs')}</b>
@@ -265,7 +297,7 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
           <ul>
             {rows.map((r) => (
               <li key={r.key}>
-                <span className={`flow-dot ${r.state === 'run' ? 'run' : r.state === 'done' ? 'done' : r.state === 'err' ? 'err' : ''}`} aria-hidden="true" />
+                <span className={`flow-dot ${r.state === 'run' ? 'run' : r.state === 'done' ? 'done' : r.state === 'err' || r.state === 'int' ? 'err' : ''}`} aria-hidden="true" />
                 <span title={r.title || undefined} style={{ minWidth: 0 }}>
                   <span className="label">{r.label}</span>
                   <span className="sub">{r.sub}</span>
@@ -273,6 +305,23 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
                 {r.cancel && r.job ? (
                   <button type="button" className="btn small ghost" aria-label={t(`${r.label}: abbrechen`, `${r.label}: cancel`)}
                     title={t('Abbrechen', 'Cancel')} onClick={() => api.cancelJob(r.job!.id).catch(() => { /* schon fertig */ })}>✕</button>
+                ) : r.job && (r.again || r.dismiss) ? (
+                  <span className="flow-row" style={{ gap: 4, flexWrap: 'nowrap' }}>
+                    {r.again && (
+                      <button type="button" className="btn small" onClick={() => again(r.job!)}
+                        title={r.job.resume?.stages?.length
+                          ? t('Rechnet nach der letzten gesicherten Stufe weiter, mit denselben Einstellungen und demselben Seed.',
+                            'Continues after the last saved stage, with the same settings and the same seed.')
+                          : t('Startet denselben Auftrag noch einmal: gleicher Prompt, gleicher Seed, gleiche Einstellungen.',
+                            'Runs the same job again: same prompt, same seed, same settings.')}>↻ {r.again}</button>
+                    )}
+                    {r.dismiss ? (
+                      <button type="button" className="btn small ghost" aria-label={t(`${r.label}: verwerfen`, `${r.label}: discard`)}
+                        title={t('Nicht fortsetzen, Zwischenstand löschen', 'Do not resume, delete the saved stage')} onClick={() => discard(r.job!)}>✕</button>
+                    ) : r.state === 'err' ? (
+                      <button type="button" className="btn small ghost" onClick={() => show(r.job!)}>{t('Zeigen', 'Show')}</button>
+                    ) : null}
+                  </span>
                 ) : r.job && (r.state === 'done' || r.state === 'err') ? (
                   <button type="button" className="btn small" onClick={() => show(r.job!)}>{t('Zeigen', 'Show')}</button>
                 ) : <span />}

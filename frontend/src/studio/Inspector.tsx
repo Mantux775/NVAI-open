@@ -769,7 +769,7 @@ function SceneTextRestore({ p, s, busy, update }: {
         onSoften={(v) => update({ params: { print_soften: v } })} />
       <PrintTips />
       <div className="flow-row">
-        <button type="button" className="btn small" disabled={busy || sending || !ref} onClick={run}
+        <button type="button" className="btn small primary" disabled={busy || sending || !ref} onClick={run}
           title={t('Videomodelle lassen kleinen Produktdruck zerlaufen. Der echte Druck der Vorlage kommt auf die eigene Fläche des gewählten Takes, so weich wie der Clip ringsum; es werden keine Buchstaben erfunden, Hände davor bleiben davor. Neuer Take, der alte bleibt.',
             'Video models melt small product print. The real print of the reference goes onto the chosen take\'s own surface, as soft as the clip around it; no letters are invented, hands in front stay in front. A new take; the old one stays.')}>
           🏷 {t('Druck wiederherstellen', 'Restore print')}

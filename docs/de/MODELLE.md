@@ -286,8 +286,8 @@ Auf diesen Karten ist die Zeit an jedem Modell grob geschätzt: die Messung der 
 
 ### Einrichtungsassistent (seit 1.5.0)
 
-**„Einrichten“** oben neben der Grafikkarte öffnet den Einrichtungsassistenten; nach einem Update öffnet er sich einmal
-von selbst. Er arbeitet nach festen Regeln, ohne KI-Modell, in drei Schritten:
+**„Einrichten …“** im Klappmenü der Speicher-Anzeige oben (auf den Balken klicken, unter dem Rechenweg) öffnet den
+Einrichtungsassistenten; nach einem Update öffnet er sich einmal von selbst. Er arbeitet nach festen Regeln, ohne KI-Modell, in drei Schritten:
 
 1. **Dein Rechner:** System, Prozessor, Arbeitsspeicher, Grafikkarte mit Treiber, PyTorch und das Laufwerk des
    Modellordners. Er liest ein Stück des größten Modells am Windows-Cache vorbei und warnt, wenn das Laufwerk langsam
@@ -316,6 +316,13 @@ Speicher passte.
 |---|---|---|---|---|
 | ohne FP4-Einheiten, 16 GB, PCIe 4.0 x8 | 29,8 / 25,0 s | 17,5 / 12,2 s | 226,9 / 214,0 s | 127,2 / 118,6 s |
 | RTX 4060, 8 GB, Riser | 46 s | 193 / 82 s | 1095 s | 653 s |
+
+**INT8-Attention für Bilder (seit 1.6.0, ein Schalter):** Im Klappmenü der Speicher-Anzeige oben rechnet „INT8-Attention
+auch für Bilder“ die Attention von Qwen-Image-2512, FLUX 3 Klein und Krea 2 in INT8, wie es LTX-2.5 und Wan schon tun.
+Gemessen auf der RTX 5060 Ti, warm, gleiche Seeds: Qwen 50 Schritte 73,5 statt 88,7 s, FLUX 3 6,7 statt 7,9 s, Krea 2
+14,3 statt 15,4 s. Bei gleichem Seed entsteht ein anderes Bild (die Schrift stimmte in allen acht Bildern mit Schrift,
+ein Seilgriff saß falsch), deshalb ist er aus. Er erscheint auf NVIDIA ab RTX 20 und auf Radeons mit eingeschaltetem
+RDNA-Schalter.
 
 ---
 

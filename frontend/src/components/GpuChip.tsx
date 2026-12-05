@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type GpuInfo, type GpuRole } from '../api'
 import { t } from '../i18n'
+import { AttentionSwitches } from './AttentionSwitches'
 import { EngineChoice } from './EngineChoice'
 
 const ROLE_LABEL: Record<GpuRole, string> = {
@@ -21,10 +22,13 @@ export const GPU_ROLES: { id: GpuRole; label: string; hint: string }[] = [
  * holen“ nimmt sie der anderen Karte ab. Vorher war das ein kleines, ausgegrautes Kästchen, das
  * kaum zu erkennen war (Nutzerrückmeldung 23.10.2026) -- jetzt ganze, eingefärbte Zeilen.
  */
-export function GpuChip({ gpu, onChanged, onError }: {
+export function GpuChip({ gpu, onChanged, onError, onSetup, setupDue = false }: {
   gpu: GpuInfo
   onChanged: () => void
   onError: (msg: string) => void
+  /** Einrichtungsassistent öffnen (Eintrag unter dem Rechenweg) */
+  onSetup?: () => void
+  setupDue?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -126,6 +130,23 @@ export function GpuChip({ gpu, onChanged, onError }: {
           {/* Rechenweg (seit 0.5.35), wie an der Speicher-Anzeige bei einer Karte */}
           <div className="gpu-pop-sep" />
           <EngineChoice onChanged={onChanged} />
+          {onSetup && (
+            <>
+              <div className="gpu-pop-sep" />
+              {/* Einrichtungsassistent (seit 1.6.0 hier statt als Knopf in der Kopfzeile; Nutzer 5.12.2026: „set-up sollte
+                  in dem klapp menü von vram sein unter dem engine, oben nimmt es sonnt zu viel platz weg“) */}
+              <button type="button" className={setupDue ? 'btn small gpu-pop-setup due' : 'btn small gpu-pop-setup'}
+                onClick={() => { setOpen(false); onSetup() }}>
+                {t('Einrichten …', 'Set up …')}
+              </button>
+              <div className="muted small gpu-pop-note">
+                {t('Rechner prüfen, Modell-Laufwerk messen, passende Modelle laden und einstellen.',
+                  'Check the computer, measure the model drive, download and select the right models.')}
+              </div>
+            </>
+          )}
+          {/* INT8-Attention (seit 1.6.0): ganz unten, nur was diese Karte kann */}
+          <AttentionSwitches onChanged={onChanged} />
         </div>
       )}
     </span>

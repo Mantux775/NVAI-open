@@ -14,7 +14,11 @@ and Intel Arc. Status: December 2026.
   ComfyUI with ROCm instead. The reporter: Vulkan "works quite fast".
 - **[#5](https://github.com/Mantux775/NVAI-open/issues/5), Radeon RX 9060 XT with ROCm 10:** Wan 2.2 A14B stopped when
   switching to the second expert, LTX-2.5 with a memory error from ComfyUI. NVAI-open now starts ComfyUI on AMD with
-  `--disable-pinned-memory`.
+  `--disable-pinned-memory`. Measured there later by the tester (models on an internal NVMe, still with 1.2.3 and his own
+  start options): LTX-2.5 INT8 at 1280 × 704, 5 s with sound and a start image, about 6 minutes including loading; Wan 2.2
+  I2V A14B at 720p, 5 s, about 24 minutes. A 1080p clip ended in a Windows crash. Since 1.6.0 LTX-2.5 on a Radeon
+  therefore starts at 1280 × 704 in the standard quality, and "⤡ Upscale" doubles the finished clip (1080p stays
+  selectable), and the time estimates no longer count on INT8 attention there.
 - **[#6](https://github.com/Mantux775/NVAI-open/issues/6), Radeon RX 580:** video through Vulkan computed on the
   processor (GPU 1 %, 8 % after four hours). stable-diffusion.cpp had left flash attention off, and without it the
   attention of a 2-second clip alone needs about 9 GB. It is now always on for the video models, and four new models fit
@@ -32,8 +36,16 @@ and Intel Arc. Status: December 2026.
 | Radeon Vega, RX 400/500 (Polaris), Intel Arc | Vulkan | the same | the same |
 
 Bold: new for these cards, as GGUF through stable-diffusion.cpp. Sound and the narrator voice run on every card, on the
-Vulkan cards through audio.cpp. 3D needs NVIDIA, restoring photos and "Recompute face" need CUDA or ROCm. Nothing has
-been measured on real hardware for Radeons with ROCm.
+Vulkan cards through audio.cpp. 3D needs NVIDIA, restoring photos and "Recompute face" need CUDA or ROCm. Apart from the
+two times above, nothing has been measured on real hardware for Radeons with ROCm.
+
+**INT8 attention on Radeon RDNA 3 and 4 (since 1.6.0, experimental):** ComfyUI's comfy-kitchen brings its own INT8
+attention kernel for Radeons with matrix cores. On NVIDIA it makes LTX-2.5 1.3 times and Wan 2.2 A14B 1.75 to 1.85 times
+as fast with an equivalent picture; on a Radeon nobody has measured it in NVAI-open yet. On such cards the menu of the
+memory display at the top shows a switch "INT8 attention · RDNA 4" (or RDNA 3); switch it off again if errors appear.
+Testers can time the start options of their card with [scripts/amd_measure.py](../scripts/amd_measure.py): it runs the
+same short jobs with each configuration, writes a table (`results.md`, without prompts or names) and puts the own
+`comfy_start.json` back at the end.
 
 ## How it was tested
 

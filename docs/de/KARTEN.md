@@ -14,7 +14,11 @@ und Intel Arc. Stand: Dezember 2026.
   ComfyUI mit ROCm wählen. Der Melder: Vulkan „works quite fast“.
 - **[#5](https://github.com/Mantux775/NVAI-open/issues/5), Radeon RX 9060 XT mit ROCm 10:** Wan 2.2 A14B brach beim
   Wechsel zum zweiten Experten ab, LTX-2.5 mit einem Speicherfehler von ComfyUI. Jetzt startet NVAI-open ComfyUI auf AMD
-  mit `--disable-pinned-memory`.
+  mit `--disable-pinned-memory`. Später dort vom Tester gemessen (Modelle auf interner NVMe, noch mit 1.2.3 und eigenen
+  Startoptionen): LTX-2.5 INT8 in 1280 × 704, 5 s mit Ton und Startbild, rund 6 Minuten samt Laden; Wan 2.2 I2V A14B in
+  720p, 5 s, rund 24 Minuten. Ein 1080p-Clip endete in einem Windows-Absturz. Seit 1.6.0 startet LTX-2.5 auf einer Radeon
+  deshalb mit 1280 × 704 in Standardqualität, und „⤡ Hochskalieren“ verdoppelt den fertigen Clip (1080p bleibt wählbar);
+  die Zeitschätzung rechnet dort nicht mehr mit INT8-Attention.
 - **[#6](https://github.com/Mantux775/NVAI-open/issues/6), Radeon RX 580:** Video über Vulkan rechnete auf dem
   Prozessor (GPU 1 %, nach vier Stunden 8 %). stable-diffusion.cpp hatte Flash Attention ausgelassen, und ohne sie
   braucht schon die Aufmerksamkeit eines 2-s-Clips rund 9 GB. Jetzt ist sie für die Videomodelle immer an, und vier
@@ -33,7 +37,15 @@ und Intel Arc. Stand: Dezember 2026.
 
 Fett: neu für diese Karten, als GGUF über stable-diffusion.cpp. Ton und Sprecherstimme laufen auf allen Karten, auf den
 Vulkan-Karten über audio.cpp. 3D braucht NVIDIA, Fotos restaurieren und „Gesicht nachrechnen“ brauchen CUDA oder ROCm.
-Auf Radeons mit ROCm ist nichts auf echter Hardware gemessen.
+Außer den zwei Zeiten oben ist auf Radeons mit ROCm nichts auf echter Hardware gemessen.
+
+**INT8-Attention auf Radeon RDNA 3 und 4 (seit 1.6.0, experimentell):** ComfyUIs comfy-kitchen bringt einen eigenen
+INT8-Attention-Kern für Radeons mit Matrix-Einheiten mit. Auf NVIDIA macht er LTX-2.5 1,3-mal und Wan 2.2 A14B 1,75- bis
+1,85-mal so schnell bei gleichwertigem Bild; auf einer Radeon hat ihn in NVAI-open noch niemand gemessen. Auf solchen
+Karten zeigt das Klappmenü der Speicher-Anzeige oben einen Schalter „INT8-Attention · RDNA 4“ (bzw. RDNA 3); treten
+Fehler auf, wieder ausschalten. Tester können die Startoptionen ihrer Karte mit
+[scripts/amd_measure.py](../../scripts/amd_measure.py) messen: Es rechnet dieselben kurzen Aufträge mit jeder Variante,
+schreibt eine Tabelle (`results.md`, ohne Prompts und Namen) und legt am Ende die eigene `comfy_start.json` zurück.
 
 ## So wurde getestet
 

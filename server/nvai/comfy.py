@@ -97,19 +97,23 @@ _OWN_ARGS = ("--port", "--listen", "--cpu", "--cuda-device", "--user-directory",
 def start_options() -> dict[str, Any]:
     """Zusätzliche Startoptionen aus <Daten>/comfy_start.json (seit 1.5.0, zum Testen auf fremden Karten ohne neues
     Release): {"args": ["--disable-dynamic-vram"], "env": {"COMFYUI_ENABLE_MIOPEN": "1"}, "amd_defaults": false}.
-    "amd_defaults": false lässt die AMD-Vorgaben weg (Compiler aus, HIP-Cache klein); den gepinnten Speicher nicht."""
+    "amd_defaults": false lässt die AMD-Vorgaben weg (Compiler aus, HIP-Cache klein); den gepinnten Speicher nicht.
+    "int8_attention": true (seit 1.6.0) schaltet auf Radeons mit Matrix-Einheiten die INT8-Attention frei und wählt sie
+    vor (hardware.amd_int8_attention): dort ungemessen, deshalb nur als Testschalter."""
+    none = {"args": [], "env": {}, "amd_defaults": True, "int8_attention": False}
     try:
         raw = json.loads((config.DATA_DIR / "comfy_start.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
-        return {"args": [], "env": {}, "amd_defaults": True}
+        return none
     if not isinstance(raw, dict):
-        return {"args": [], "env": {}, "amd_defaults": True}
+        return none
     args = [str(a) for a in raw.get("args") or [] if isinstance(a, (str, int, float))]
     args = [a for i, a in enumerate(args) if not (a.split("=")[0] in _OWN_ARGS
                                                     or (i and args[i - 1].split("=")[0] in _OWN_ARGS))]
     env = {str(k): str(v) for k, v in (raw.get("env") or {}).items()
            if isinstance(k, str) and k.replace("_", "").isalnum() and k.upper() == k}
-    return {"args": args, "env": env, "amd_defaults": raw.get("amd_defaults", True) is not False}
+    return {"args": args, "env": env, "amd_defaults": raw.get("amd_defaults", True) is not False,
+            "int8_attention": raw.get("int8_attention") is True}
 
 
 def comfy_python() -> Path:
@@ -145,6 +149,8 @@ class Backend:
         # nicht ueber die API, also fuehren wir Buch: gesetzt beim Start eines Jobs,
         # geloescht beim Freigeben oder Beenden.
         self.loaded: str | None = None
+        # Womit NVAI-open ihn zuletzt gestartet hat (Argumente, geänderte Umgebung), für „Problem melden“
+        self.launch: dict[str, Any] | None = None
 
     async def is_running(self, timeout: float = 2.0) -> bool:
         # Erst ein schneller Portcheck: Unter Windows wartet ein Verbindungsversuch auf einen geschlossenen Port rund
@@ -162,6 +168,11 @@ class Backend:
                 return (await c.get(f"{self.url}/system_stats")).status_code == 200
         except (httpx.HTTPError, OSError):
             return False
+
+    def process_alive(self) -> bool:
+        """Läuft der von NVAI-open gestartete Prozess noch? Unter Last (Modell lädt, Sampling) beantwortet ComfyUI
+        /system_stats manchmal nicht in der Zeit; die Oberfläche bot dann mitten im Auftrag „Backend starten“ an."""
+        return self._proc is not None and self._proc.poll() is None
 
     async def system_stats(self, timeout: float = 5.0) -> dict[str, Any] | None:
         try:
@@ -246,6 +257,11 @@ class Backend:
                 (own / sub).mkdir(parents=True, exist_ok=True)
                 args += [flag, str(own / sub)]
         log.write(f"Args: {' '.join(args[1:])}\n")
+        # Seit 1.6.0 auch die geänderten Umgebungsvariablen (AMD-Vorgaben, comfy_start.json) und für „Problem melden“
+        changed = {k: v for k, v in (env or {}).items() if os.environ.get(k) != v}
+        if changed:
+            log.write(f"Env: {' '.join(f'{k}={v}' for k, v in sorted(changed.items()))}\n")
+        self.launch = {"args": args[2:], "env": changed, "at": time.time()}
         log.flush()
         self._proc = subprocess.Popen(
             args,

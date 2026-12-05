@@ -30,6 +30,7 @@ import httpx
 from . import __version__, civitai, comfy, config, db, folders, hfsearch, i18n, jobs, loras, mesh_workers, registry, report, studio, wizard, hardware
 from . import estimate
 from . import setup_assistant
+from . import scenario
 from .i18n import t
 from . import gpu as gpu_info
 from . import audiocpp, engine, sdcpp, update
@@ -38,6 +39,7 @@ from .schemas import (
     DeleteResult,
     DownloadRequest,
     ExpandPromptRequest,
+    ScenarioPlanRequest,
     ProblemReport,
     ProblemReportRequest,
     ExpandPromptResult,
@@ -526,7 +528,8 @@ async def health() -> dict[str, Any]:
     return {
         "vram_loaded": loaded,
         "ok": True,
-        "comfy_running": stats is not None,
+        # Auch ein lebender Prozess, der unter Last gerade nicht antwortet (seit 1.6.0, sonst stand „Backend starten“ da)
+        "comfy_running": stats is not None or comfy.MAIN.process_alive(),
         "gpu": gpu,
         "active_models": await asyncio.to_thread(registry.get_active_models),  # kann Hugging Face fragen, s. o.
         "queue_depth": jobs.queue_depth(),
@@ -700,6 +703,48 @@ async def cancel_job(job_id: str) -> dict[str, Any]:
     if db.get_job(job_id) is None:
         raise HTTPException(404, t(f"Unbekannter Job: {job_id}", f"Unknown job: {job_id}"))
     return await jobs.cancel_job(job_id)
+
+
+@app.get("/api/attention")
+async def get_attention() -> dict[str, Any]:
+    """Schalter für INT8-Attention im Klappmenü der Speicher-Anzeige (seit 1.6.0): radeon (RDNA 3/3.5/4, nur dort
+    supported) und images (Qwen-Image, FLUX 3, Krea 2; NVIDIA ab SM 7.5 oder Radeon mit eingeschaltetem Schalter)."""
+    from . import attention
+    return await asyncio.to_thread(attention.state)
+
+
+@app.put("/api/attention")
+async def put_attention(body: dict[str, Any]) -> dict[str, Any]:
+    """{"radeon": bool?, "images": bool?}. Gilt ab dem nächsten Auftrag, ohne Neustart."""
+    from . import attention
+    radeon = body.get("radeon")
+    images = body.get("images")
+    await asyncio.to_thread(attention.save, radeon if isinstance(radeon, bool) else None,
+                            images if isinstance(images, bool) else None)
+    jobs.publish({"type": "models.changed"})  # Fähigkeiten und Vorwahl der Videomodelle hängen am Radeon-Schalter
+    return await asyncio.to_thread(attention.state)
+
+
+@app.post("/api/jobs/{job_id}/resume", response_model=Job)
+async def resume_job(job_id: str) -> Job:
+    """Abgebrochenen, abgestürzten oder fehlgeschlagenen Auftrag wieder anstellen (seit 1.6.0): dieselbe ID, dieselben
+    Einstellungen, derselbe Seed. Mit Zwischenstand (job.resume.stages) rechnet er nach der letzten gesicherten Stufe
+    weiter, sonst von vorn."""
+    if db.get_job(job_id) is None:
+        raise HTTPException(404, t(f"Unbekannter Job: {job_id}", f"Unknown job: {job_id}"))
+    try:
+        return await jobs.resume_job(job_id)
+    except jobs.ResumeError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/api/jobs/{job_id}/dismiss")
+async def dismiss_job(job_id: str) -> dict[str, Any]:
+    """Unterbrochenen Auftrag nicht fortsetzen (seit 1.6.0): Hinweis weg, Zwischenstände gelöscht, Verlauf bleibt."""
+    try:
+        return await asyncio.to_thread(jobs.dismiss_job, job_id)
+    except jobs.ResumeError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 # ----------------------------------------------------------- Modelle
@@ -1382,16 +1427,72 @@ async def expand_prompt(req: ExpandPromptRequest) -> ExpandPromptResult:
                               seconds=round(time.monotonic() - started, 1))
 
 
+async def _expand_text(params: dict[str, Any], limit: float = 900.0) -> str:
+    """Einen Text-Auftrag des Upsamplers abschicken, warten und den Text zurückgeben (der Auftrag verschwindet danach
+    aus dem Verlauf, wie bei /api/prompt/expand)."""
+    job = await jobs.submit("expand_prompt", params)
+    started = time.monotonic()
+    current = None
+    try:
+        while True:
+            await asyncio.sleep(0.3)
+            current = db.get_job(job.id)
+            if current is None or current.status in ("done", "error", "cancelled"):
+                break
+            if time.monotonic() - started > limit:
+                raise HTTPException(504, t("Das Drehbuch dauerte zu lange (Warteschlange der Grafikkarte?).",
+                                           "The storyboard took too long (GPU queue?)."))
+    finally:
+        if jobs.current_job_id() != job.id:
+            db.delete_job(job.id)
+    if current is None or current.status != "done":
+        raise HTTPException(500, (current.error if current else None) or t("abgebrochen", "cancelled"))
+    return str(current.params.get("expanded") or "")
+
+
+@app.post("/api/studio/scenario/plan")
+async def studio_scenario_plan(req: ScenarioPlanRequest) -> dict[str, Any]:
+    """Langes Video aus einem Szenario (seit 1.6.0): Die KI teilt die Handlung in Einstellungen von 3 bis 5 s (Länge,
+    Schnitt oder Anschluss, Bild-Prompt, gesprochener Satz). Höchstens vier Anschlüsse hintereinander, dann ein Schnitt
+    mit neuem Startbild gegen Drift. Liefert das Modell nichts Lesbares, verteilt es die Sätze (fallback=true). Der
+    Assistent im Studio legt daraus die Szenen an. Blockiert bis fertig (je Teil von rund einer Minute 1-3 min)."""
+    if jobs.prompt_upsampler() is None:
+        raise HTTPException(409, t(
+            "Das Drehbuch schreibt der Upsampler von FLUX 3 Image Klein. Bitte flux3-klein-nvfp4 (RTX 50) oder "
+            "flux3-klein-int8 herunterladen.",
+            "The storyboard is written by the FLUX 3 Image Klein upsampler. Please download flux3-klein-nvfp4 "
+            "(RTX 50) or flux3-klein-int8."))
+    started = time.monotonic()
+    shots: list[dict[str, Any]] = []
+    fallback = False
+    for part, secs in scenario.parts(req.scenario, req.seconds):
+        previous = shots[-1]["prompt"] if shots else ""
+        text = await _expand_text({"prompt": scenario.compose(part, secs, req.style, req.character, previous),
+                                   "target": "storyboard", "width": 1024, "height": 1024,
+                                   "reference_asset_ids": []})
+        found = scenario.parse(text)
+        if not found:
+            found, fallback = scenario.fallback(part, secs), True
+        shots.extend(found)  # ein Teil darf an den vorigen anschließen (CONT), normalize prüft die Ketten
+    shots = scenario.normalize(shots, req.seconds)
+    return {"shots": shots, "seconds": sum(s["seconds"] for s in shots), "fallback": fallback,
+            "took_s": round(time.monotonic() - started, 1), "max_continuations": scenario.MAX_CONT}
+
+
 # --------------------------------------------------------------- Jobs
 
 @app.get("/api/jobs", response_model=list[Job])
 async def get_jobs(limit: int = 50, offset: int = 0, exclude: str | None = None, folder: str | None = None,
-                   kind: str | None = None, active: bool = False) -> list[Job]:
+                   kind: str | None = None, active: bool = False, interrupted: bool = False) -> list[Job]:
     """Neueste zuerst. `exclude=download` laesst Downloads weg (Verlauf, laedt in 50er-Schritten). `folder` (seit
     0.5.15): ohne die Angabe alles samt den Projektordnern des Studios, leer nur der allgemeine Verlauf,
     `Studio/<Name>` die Aufträge mit Dateien in diesem Projektordner. `kind` nur diese Art, `active=true` nur
-    wartende und laufende Aufträge (etwa alle offenen Downloads)."""
-    return db.list_jobs(limit=limit, offset=offset, exclude=exclude, folder=folder, kind=kind, active=active)
+    wartende und laufende Aufträge (etwa alle offenen Downloads). `interrupted=true` (seit 1.6.0) nur die von einem
+    Absturz oder Neustart unterbrochenen, die noch nicht fortgesetzt oder verworfen sind. Abgebrochene und
+    fehlgeschlagene tragen `resume` (Fortsetzen mit Zwischenstand oder Neu starten)."""
+    found = db.list_jobs(limit=limit, offset=offset, exclude=exclude, folder=folder, kind=kind, active=active,
+                         interrupted=interrupted)
+    return [jobs.with_resume(j) for j in found]
 
 
 @app.get("/api/jobs/{job_id}", response_model=Job)
@@ -1399,7 +1500,7 @@ async def get_job(job_id: str) -> Job:
     job = db.get_job(job_id)
     if job is None:
         raise HTTPException(404, t("Job nicht gefunden", "Job not found"))
-    return job
+    return jobs.with_resume(job)
 
 
 @app.get("/api/jobs/{job_id}/assets", response_model=list[Asset])
@@ -1642,6 +1743,16 @@ async def studio_upscale(pid: str, body: dict[str, Any]) -> dict[str, Any]:
     """Take einer Szene hochskalieren (seit 1.2.3, RelayVSR ×2): scene_id. Nur für Videos unter 1080p (die Szene meldet
     dann `upscale` mit from/to); das Ergebnis wird ein neuer, gewählter Take, der alte bleibt."""
     return await studio.upscale(pid, str(body.get("scene_id", "")))
+
+
+@app.post("/api/studio/projects/{pid}/seams")
+async def studio_seams(pid: str) -> dict[str, Any]:
+    """Übergänge prüfen (seit 1.6.0): misst jeden Anschluss-Take ohne Messung (neue misst das Studio gleich nach dem
+    Erzeugen). Antwort: measured (Anzahl), flagged (Szenen, deren Übergang sichtbar springt; sie tragen `seam`)."""
+    try:
+        return await asyncio.to_thread(studio.check_seams, pid)
+    except studio.NotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 @app.post("/api/studio/projects/{pid}/still", response_model=Asset)

@@ -292,7 +292,7 @@ export function spokenInVideo(c: FlowCtx, s: StudioScene): boolean {
 export type StateKey =
   | 'running' | 'waiting' | 'start_running' | 'error' | 'cancelled' | 'stale' | 'choose' | 'in_edit' | 'done'
   | 'model' | 'prompt' | 'chain_wait' | 'start_missing' | 'end_missing' | 'layout_missing' | 'start_set' | 'ready'
-  | 'chain_apart'
+  | 'chain_apart' | 'seam'
 
 export interface SceneState {
   key: StateKey
@@ -319,6 +319,8 @@ export function sceneState(c: FlowCtx, s: StudioScene): SceneState {
   if (c.startRuns[s.id]?.status === 'running') return { key: 'start_running', tone: 'info', label: t('Startbild entsteht', 'start image in progress') }
   if (s.status === 'error') return { key: 'error', tone: 'err', label: t('Fehler', 'error') }
   if (s.stale && s.take) return { key: 'stale', tone: 'warn', label: t('veraltet', 'outdated') }
+  // Übergang springt sichtbar (seit 1.6.0, gemessen nach jedem Anschluss-Take)
+  if (s.seam && s.take === s.seam.take) return { key: 'seam', tone: 'warn', label: t('Übergang springt', 'seam jumps') }
   const apart = { key: 'chain_apart' as const, tone: 'warn' as const, label: t('Anschluss getrennt', 'chain apart') }
   if (s.take && chainApart(p, s)) return apart
   if (s.take) {
@@ -506,6 +508,12 @@ export function nextStep(c: FlowCtx, ex: ExportInfo): Next {
   if (stale) {
     return { kind: 'stale', step: 3, scenes: [stale], field: 'state',
       label: t(`${sceneRef(p, stale.id)} ist veraltet`, `${sceneRef(p, stale.id)} is outdated`), note: t('ansehen', 'review') }
+  }
+  // Übergang springt (seit 1.6.0): wie veraltet ansehen, neu rechnen oder so lassen
+  const seam = first('seam')
+  if (seam) {
+    return { kind: 'stale', step: 3, scenes: [seam], field: 'state',
+      label: t(`Übergang zu ${sceneRef(p, seam.id)} springt`, `The seam into ${sceneRef(p, seam.id)} jumps`), note: t('ansehen', 'review') }
   }
   const gen = all.filter((s) => ['ready', 'start_set', 'chain_wait', 'cancelled'].includes(states.get(s.id)!.key)
     || (states.get(s.id)!.key === 'chain_apart' && !s.take))

@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from . import resume
 from .i18n import t
 
 Graph = dict[str, Any]
@@ -1390,12 +1391,26 @@ class _LTX:
         return self.add("LTXVConditioning", positive=[self.pos_text, 0], negative=[self.neg_text, 0],
                         frame_rate=self.cond_fps)
 
-    def sample(self, av: Ref, sigmas: str, guider: str, sampler: str, seed: int) -> str:
+    def sample(self, av: Ref, sigmas: str, guider: str, sampler: str, seed: int, stage: str = "",
+               label: str = "") -> str:
+        """Eine Stufe entrauschen. Mit `stage` und Zwischenständen (p["resume_dir"], seit 1.6.0, resume.py): Ist die
+        Stufe schon gesichert, lädt der Graph sie, statt zu rechnen (ComfyUI führt dann auch nichts davor aus, was nur
+        sie brauchte); sonst sichert NVAILatentCheckpoint ihr Ergebnis. `label` („1/2“) zeigt die Oberfläche."""
+        stage_tag = (resume.tag(self.entry["id"], self.p, stage, sigmas=sigmas, seed=seed)
+                     if stage and self.p.get("resume_dir") else "")
+        done = resume.saved(self.p, stage, stage_tag) if stage_tag else None
+        if done:
+            load = self.add(LOAD_CHECKPOINT_NODE, path=done)
+            return self.add("LTXVSeparateAVLatent", av_latent=[load, 0])
         noise = self.add("RandomNoise", noise_seed=seed)
         sig = self.add("ManualSigmas", sigmas=sigmas)
         samp = self.add("SamplerCustomAdvanced", noise=[noise, 0], guider=[guider, 0],
                         sampler=[sampler, 0], sigmas=[sig, 0], latent_image=av)
-        return self.add("LTXVSeparateAVLatent", av_latent=[samp, 0])
+        out: Ref = [samp, 0]
+        if stage_tag:
+            out = [self.add(CHECKPOINT_NODE, latent=out, path=resume.stage_path(self.p, stage), tag=stage_tag,
+                            label=label), 0]
+        return self.add("LTXVSeparateAVLatent", av_latent=out)
 
     def finish(self, video: Ref, audio_latent: Ref, fps_out: float, temporal_overlap: int | None = None) -> Graph:
         # LTX-2.3 wie bisher (nicht nachgemessen): Kacheln 512, im Standardweg 16 Bilder Überlappung
@@ -1441,7 +1456,7 @@ class _LTX:
             guider = self.add("LTXVDualCFGGuider", model=self.model, positive=[cond, 0], negative=[cond, 1],
                               video_cfg=1.0, audio_cfg=1.0)
         av1 = self.add("LTXVConcatAVLatent", video_latent=video, audio_latent=self.audio_latent(length))
-        sep1 = self.sample([av1, 0], LTX25_SIGMAS_1, guider, sampler, self.seed)
+        sep1 = self.sample([av1, 0], LTX25_SIGMAS_1, guider, sampler, self.seed, "s1", "1/2")
         up = self.add("LTXVLatentUpsampler", samples=[sep1, 0], upscale_model=[self.upscaler, 0], vae=self.vae)
         video2: Ref = [up, 0]
         if image is not None:
@@ -1449,7 +1464,7 @@ class _LTX:
                                strength=1.0, bypass=False), 0]
         av2 = self.add("LTXVConcatAVLatent", video_latent=video2,
                        audio_latent=self.frozen_audio or [sep1, 1])
-        sep2 = self.sample([av2, 0], LTX25_SIGMAS_2, guider, sampler, self.seed + 1)
+        sep2 = self.sample([av2, 0], LTX25_SIGMAS_2, guider, sampler, self.seed + 1, "s2", "2/2")
         return self.finish([sep2, 0], [sep2, 1], self.fps)
 
     def keyframes(self, start_image: str | None, end_image: str) -> Graph:
@@ -1469,7 +1484,7 @@ class _LTX:
                           video_cfg=1.0, audio_cfg=1.0)
         # Wie in der Vorlage: Euler Ancestral ohne Rauschen (eta 0) -- im Ergebnis ein Euler-Schritt.
         sampler = self.add("SamplerEulerAncestral", eta=0.0, s_noise=1.0)
-        sep = self.sample([av, 0], LTX25_SIGMAS_1, guider, sampler, self.seed)
+        sep = self.sample([av, 0], LTX25_SIGMAS_1, guider, sampler, self.seed, "k1", "1/1")
         crop = self.add("LTXVCropGuides", positive=pos, negative=neg, latent=[sep, 0])
         return self.finish([crop, 2], [sep, 1], self.fps)
 
@@ -1508,7 +1523,8 @@ class _LTX:
                        latent=lat, interval_frames=LTX25_KEYFRAME_INTERVAL, frame_indices="")
         av1 = self.add("LTXVConcatAVLatent", video_latent=[kf1, 2], audio_latent=self.audio_latent(length))
         g1 = self.add("CFGGuider", model=self.model, positive=[kf1, 0], negative=[kf1, 1], cfg=1.0)
-        s1 = self.sample([av1, 0], LTX25_SIGMAS_1, g1, euler, self.seed)
+        n_dfr = 3 if self.p.get("temporal_upscale") else 2
+        s1 = self.sample([av1, 0], LTX25_SIGMAS_1, g1, euler, self.seed, "d1", f"1/{n_dfr}")
 
         # Stufe 2: Video und Keyframes getrennt hochskalieren, Keyframes an denselben Stellen
         # weiterfuehren, die halbe Aufloesung als Referenz fuer das Detail-IC-LoRA.
@@ -1533,7 +1549,7 @@ class _LTX:
         av2 = self.add("LTXVConcatAVLatent", video_latent=[ref, 2],
                        audio_latent=self.frozen_audio or [s1, 1])
         g2 = self.add("CFGGuider", model=[detail, 0], positive=[ref, 0], negative=[ref, 1], cfg=1.0)
-        s2 = self.sample([av2, 0], LTX25_SIGMAS_DFR2, g2, euler, self.seed)
+        s2 = self.sample([av2, 0], LTX25_SIGMAS_DFR2, g2, euler, self.seed, "d2", f"2/{n_dfr}")
         sk2 = self.add("LTXVSeparateGeneratedKeyframes", positive=[ref, 0], negative=[ref, 1],
                        latent=[s2, 0], keyframes_to_batch=False)
         crop2 = self.add("LTXVCropGuides", positive=[sk2, 0], negative=[sk2, 1], latent=[sk2, 2])
@@ -1562,7 +1578,7 @@ class _LTX:
             frozen = self.add("LTXVFreezeLatent", latent=[s2, 1])
             av3 = self.add("LTXVConcatAVLatent", video_latent=[kf3, 2], audio_latent=[frozen, 0])
             g3 = self.add("CFGGuider", model=[detail, 0], positive=[cond3, 0], negative=[cond3, 1], cfg=1.0)
-            s3 = self.sample([av3, 0], LTX25_SIGMAS_DFR3, g3, euler, self.seed)
+            s3 = self.sample([av3, 0], LTX25_SIGMAS_DFR3, g3, euler, self.seed, "d3", "3/3")
             sk3 = self.add("LTXVSeparateGeneratedKeyframes", positive=[kf3, 0], negative=[kf3, 1],
                            latent=[s3, 0], keyframes_to_batch=False)
             crop3 = self.add("LTXVCropGuides", positive=[sk3, 0], negative=[sk3, 1], latent=[sk3, 2])
@@ -1898,6 +1914,7 @@ def _build_wan22_a14b(entry, p, d, seed, width, height, frames, fps, negative,
     graph["13"] = {"class_type": "VAEDecodeTiled", "inputs": {
         "samples": ["12", 0], "vae": ["4", 0], "tile_size": 512, "overlap": 64,
         "temporal_size": 64, "temporal_overlap": 8}}
+    _wan_resume(graph, entry, p, seed, steps, split)
     graph["14"] = {"class_type": "CreateVideo", "inputs": {"images": ["13", 0], "fps": fps}}
     graph["15"] = {"class_type": "SaveVideo", "inputs": {
         "video": ["14", 0], "filename_prefix": "nvai_video", "format": "mp4", "format.codec": "h264",
@@ -2182,6 +2199,43 @@ MASTER_NODE = "NVAISaveMaster"
 MASTER_PREFIX = "nvai_master"
 # Rauschmaske 1 fuer DFR aus Text (nvai/comfy_nodes/nvai_video.py, siehe _LTX.dfr)
 FULL_MASK_NODE = "NVAIFullNoiseMask"
+# Zwischenstände (seit 1.6.0, resume.py): sichern nach einer Stufe, laden statt sie neu zu rechnen
+CHECKPOINT_NODE = "NVAILatentCheckpoint"
+LOAD_CHECKPOINT_NODE = "NVAILoadLatentCheckpoint"
+# Wege mit Zwischenständen: LTX-2.5 (Standard, Endbild/Schleife, DFR) und Wan 2.2 A14B (zwei Experten)
+RESUME_WORKFLOWS = {"ltx25", "wan22_i2v", "wan22_t2v"}
+
+
+def _wan_resume(graph: Graph, entry: dict[str, Any], p: dict[str, Any], seed: int, steps: int, split: int) -> None:
+    """Wan 2.2 A14B mit Zwischenständen: nach dem High-Noise-Experten (w1, Latent mit Restrauschen) und nach dem
+    Low-Noise-Experten (w2, vor dem Dekodieren). Gesicherte Stufen ersetzt der Lader; der Sampler davor fällt weg."""
+    if not p.get("resume_dir"):
+        return
+    t1 = resume.tag(entry["id"], p, "w1", seed=seed, steps=steps, split=split)
+    t2 = resume.tag(entry["id"], p, "w2", seed=seed, steps=steps, split=split)
+    done2 = resume.saved(p, "w2", t2)
+    if done2:
+        graph["31"] = {"class_type": LOAD_CHECKPOINT_NODE, "inputs": {"path": done2}}
+        graph.pop("11", None)
+        graph.pop("12", None)
+        graph["13"]["inputs"]["samples"] = ["31", 0]
+        return
+    done1 = resume.saved(p, "w1", t1)
+    if done1:
+        graph["30"] = {"class_type": LOAD_CHECKPOINT_NODE, "inputs": {"path": done1}}
+        graph.pop("11", None)
+    else:
+        graph["30"] = {"class_type": CHECKPOINT_NODE, "inputs": {
+            "latent": ["11", 0], "path": resume.stage_path(p, "w1"), "tag": t1, "label": "1/2"}}
+    graph["12"]["inputs"]["latent_image"] = ["30", 0]
+    graph["31"] = {"class_type": CHECKPOINT_NODE, "inputs": {
+        "latent": ["12", 0], "path": resume.stage_path(p, "w2"), "tag": t2, "label": "2/2"}}
+    graph["13"]["inputs"]["samples"] = ["31", 0]
+
+
+def resumed_stages(graph: Graph) -> int:
+    """Wie viele Stufen dieser Graph aus Zwischenständen lädt (0 = rechnet alles)."""
+    return sum(1 for n in graph.values() if n.get("class_type") == LOAD_CHECKPOINT_NODE)
 
 
 def add_master(graph: Graph) -> Graph:
