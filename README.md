@@ -55,7 +55,7 @@ Install, open, pick what you want to make: NVAI-open downloads exactly the model
 2. **Video from it:** under the finished portrait, "▶ Video from it" makes it the start image of a video.
 3. **Person from a photo:** crop the photo to head and shoulders ("Crop" shows an outline), describe the role. FLUX 3 keeps the face and makes four start images; pick the one that looks most alike. New attempts always start from the photo.
 4. **Prompt:** describe what moves, what the camera does and what the person says. LTX-2.5 makes the video with speech and sound.
-5. **Keep the face:** choose the way "Loop" (with a still camera) or "Start and end". Without one, the face changed after a second in our test. The price: water and smoke stand still too.
+5. **Keep the face:** since 1.6.1 the face no longer jumps in the middle of the clip, and in the captain test (1920 × 1088, three seeds) it stayed the same with the start image alone. If the camera must not move at all, choose the way "Loop" (still camera) or "Start and end"; the price: water and smoke stand still too.
 
 </details>
 
@@ -263,7 +263,7 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 - **A short prompt:** 4 to 8 sentences in the present tense: shot, place and light, action, people, camera, sound. Name loud sounds explicitly; sounds described as soft come out almost inaudible.
 - **Stillness in one positive sentence** ("sits perfectly still like a statue"): with a short prompt the figure moved 38 to 49 % less. Don't mention what should not happen, not even negated.
 - **Calm voices:** "shouts" turns into a grimace, "says firmly in a rough, deep voice" stays calm.
-- **Faces:** keep the face large, make the start image with FLUX 3 from a frontal photo and choose "Loop" (still camera) or "Start and end". The price: water and smoke stand still too. Let people speak only with their face in the shot, about 2 words per second, and pick from a few variants by ear.
+- **Faces:** keep the face large and make the start image with FLUX 3 from a frontal photo. For a camera that must not move, choose "Loop" (still camera) or "Start and end"; the price: water and smoke stand still too. Let people speak only with their face in the shot, about 2 words per second, and pick from a few variants by ear.
 - **Moving background:** only what the prompt names moves. Describe water, smoke, rain, lights in puddles or a slow camera move explicitly; a night street with a locked-off camera and nothing named stood still.
 - **Rain from the first frame:** the video keeps the start image exactly, so put rain or snow into the start image first (FLUX 3 edit), then animate without a loop.
 - **Double eyes in a crossfade:** right-click the incoming clip in the Studio → "Align heads in the crossfade".
@@ -462,7 +462,7 @@ Die Downloads für Windows und Mac stehen [oben](#download). Installieren, öffn
 2. **Video daraus:** unter dem fertigen Porträt macht „▶ Video daraus“ es zum Startbild eines Videos.
 3. **Person aus einem Foto:** das Foto auf Kopf und Schultern zuschneiden („Zuschneiden“ zeigt eine Kontur), die Rolle beschreiben. FLUX 3 übernimmt das Gesicht und macht vier Startbilder; das ähnlichste auswählen. Neue Versuche gehen immer vom Foto aus.
 4. **Prompt:** beschreiben, was sich bewegt, was die Kamera macht und was die Person sagt. LTX-2.5 macht daraus das Video mit Sprache und Ton.
-5. **Gesicht halten:** den Weg „Schleife“ (mit ruhiger Kamera) oder „Start und Ende“ wählen. Ohne veränderte sich das Gesicht im Test nach einer Sekunde. Der Preis: Wasser und Rauch stehen dann auch still.
+5. **Gesicht halten:** Seit 1.6.1 springt das Gesicht nicht mehr mitten im Clip, und im Kapitän-Test (1920 × 1088, drei Seeds) blieb es mit dem Startbild allein gleich. Darf sich die Kamera gar nicht bewegen, den Weg „Schleife“ (ruhige Kamera) oder „Start und Ende“ wählen; der Preis: Wasser und Rauch stehen dann auch still.
 
 </details>
 
@@ -658,7 +658,7 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 - **Ein kurzer Prompt:** 4 bis 8 Sätze im Präsens: Einstellung, Ort und Licht, Handlung, Personen, Kamera, Ton. Laute Geräusche ausdrücklich nennen; leise beschriebene kommen fast unhörbar.
 - **Stillstand in einem positiven Satz** („sits perfectly still like a statue“): Mit kurzem Prompt bewegte sich die Figur 38 bis 49 % weniger. Was nicht passieren soll, gar nicht nennen, auch nicht verneint.
 - **Ruhige Stimmen:** „shouts“ wird zur Grimasse, „says firmly in a rough, deep voice“ bleibt ruhig.
-- **Gesichter:** das Gesicht groß halten, das Startbild mit FLUX 3 aus einem frontalen Foto machen und „Schleife“ (ruhige Kamera) oder „Start und Ende“ wählen. Der Preis: Wasser und Rauch stehen dann auch still. Personen nur mit Gesicht im Bild sprechen lassen, rund 2 Wörter je Sekunde, und aus ein paar Varianten nach Gehör wählen.
+- **Gesichter:** das Gesicht groß halten und das Startbild mit FLUX 3 aus einem frontalen Foto machen. Darf sich die Kamera nicht bewegen, „Schleife“ (ruhige Kamera) oder „Start und Ende“ wählen; der Preis: Wasser und Rauch stehen dann auch still. Personen nur mit Gesicht im Bild sprechen lassen, rund 2 Wörter je Sekunde, und aus ein paar Varianten nach Gehör wählen.
 - **Bewegung im Hintergrund:** Es bewegt sich nur, was der Prompt nennt. Wasser, Rauch, Regen, Lichter in Pfützen oder eine langsame Kamerafahrt ausdrücklich beschreiben; eine Nachtstraße mit fester Kamera und ohne einen solchen Satz stand still.
 - **Regen ab dem ersten Bild:** Das Video übernimmt das Startbild genau, also Regen oder Schnee erst ins Startbild setzen (Bearbeiten mit FLUX 3), dann ohne Schleife animieren.
 - **Doppelte Augen in der Überblendung:** im Studio Rechtsklick auf den einlaufenden Clip → „Köpfe in der Überblendung angleichen“.

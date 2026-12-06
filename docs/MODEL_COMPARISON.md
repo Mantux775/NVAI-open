@@ -112,8 +112,8 @@ Krea 2 image, not a real person.
    waist up, the face clearly visible, free space above the head.
    ```
 
-3. **The video** (LTX-2.5 with the start image, 1280 × 704, 121 frames at 24 fps, best quality (DFR), seed 8,
-   156 s):
+3. **The video** (LTX-2.5 with the start image, 1920 × 1088, 121 frames at 24 fps, best quality (DFR), seed 21;
+   rendered again with NVAI-open 1.8.6, which decodes the clip in one piece, so face and eyes stay clean to the end):
 
    ```
    The captain holds the wooden rail as the old steamship rolls in the storm. Rain streaks across the frame, and a
