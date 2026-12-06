@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "x-api-version": 1
  },
  "paths": {
@@ -9956,6 +9956,15 @@
      "commercial_ok": {
       "type": "boolean",
       "title": "Commercial Ok"
+     },
+     "components": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Components",
+      "default": []
      },
      "warning": {
       "type": "string",

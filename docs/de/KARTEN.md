@@ -178,6 +178,10 @@ Diese Punkte kamen bei den Tests heraus. Die meisten sind inzwischen gelöst, de
 | Radeons mit ROCm und 8 GB (RX 6600, RX 7600): die INT8-Modelle passen nicht in den Grafikspeicher | gelöst: Sie bekommen zusätzlich die GGUF-Modelle, die über Vulkan rechnen; alles andere bleibt bei ROCm |
 | Restaurieren, „Gesicht nachrechnen“, Masken und Erweitern mit den neuen Modellen | geplant |
 | Zeitschätzung auf diesen Karten erst nach dem ersten eigenen Lauf | gelöst: eine grobe Zeit aus den Messungen oben, umgerechnet mit der Rechenleistung der Karte, bis eigene Läufe zählen |
+| RX 9060 XT mit ROCm, gemessen von einem Tester (NVAI-open 1.8.1, INT8-Attention an): LTX-2.5 in 1280 × 704, 5 s mit Ton, 409 s je Auftrag (in ComfyUI 349 s: Abtasten rund 73 s, Dekodieren rund 212 s); Wan 2.2 A14B in 1280 × 720, 5 s, 489 s; kein Absturz | seit 1.8.3 rechnen die Zeitschätzungen für diese Karte mit diesen Werten (vorher LTX-2.5 235 s, Wan rund 890 s) |
+| Dekodieren von LTX-2.5 braucht auf RDNA 4 die halbe Zeit des Auftrags: ComfyUIs Prüfung der Flash Attention scheitert dort, der Diffusions-Decoder nimmt eine langsamere Attention | offen: „Schnell dekodieren“ kommt ohne Attention aus; Werte von einer Radeon sind willkommen |
+| INT8-Attention auf einer Radeon: kein Beleg, dass der Kern lief | gelöst in 1.8.3: Jedes Ergebnis zählt die Aufrufe des Kerns (`int8_attention_check`); scheitert er, rechnet der Auftrag mit PyTorch-Attention weiter und nennt den Grund |
+| 1080p auf einer Radeon mit 16 GB | noch nicht sicher (ein Lauf brachte Windows bei 66 % zum Absturz); wer es versucht: Schnell dekodieren, Standard statt DFR, höchstens 4 s, vorher alles speichern |
 | Echte Karten: RX 580, RX 5700 XT, RX 9060 XT, Intel Arc | Berichte willkommen, am einfachsten mit „Problem melden“ in der App |
 
 Zwei der gelösten Punkte, vorher und nachher (Grenzen einer RX 580 auf der RTX 5060 Ti):

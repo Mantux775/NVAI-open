@@ -457,6 +457,9 @@ async def _job_output(job: dict[str, Any]) -> dict[str, Any]:
     # am Bild etwas nicht, zeigt sie, ob es schon in der Beschreibung fehlte.
     if meta.get("caption"):
         out["caption"] = meta["caption"]
+    # INT8-Attention mit Beleg (seit 1.8.3): ran, int8_calls (Aufrufe des Kerns), pytorch_calls, errors, error
+    if meta.get("int8_attention_check"):
+        out["int8_attention"] = meta["int8_attention_check"]
     return out
 
 
@@ -659,7 +662,11 @@ async def list_models(kind: str | None = None, detailed: bool = False) -> list[d
             a time is known, typical_s with typical_for (what was timed) and typical_basis (measured on this card
             model, scaled from the reference card, or rough): the time of a typical call with the model's
             recommended settings on this card. For a specific call use estimate().
-        detailed: Also return the description, pros and cons.
+            license_parts names the parts loaded with a model (text encoder, VAE, LoRA) whose license differs
+            from the model's own, e.g. Gemma Terms of Use for the text encoder of LTX-2.3: for commercial work
+            every one of them counts, not only the model's license.
+        detailed: Also return the description, pros and cons, and components: every part from another maker
+            with its license, commercial (true, false or "region"), a link and a note.
     """
     async with await _client() as c:
         models = (await c.get("/api/models", params={"kind": kind} if kind else None)).json()
@@ -705,9 +712,18 @@ async def list_models(kind: str | None = None, detailed: bool = False) -> list[d
                 row["uploaded"] = True
             if m.get("expert"):     # Wan 14B: high, low oder both
                 row["expert"] = m["expert"]
+        # Lizenzen der mitgeladenen Teile (seit 1.8.3, components.py): kurz, wo ein Teil anders lizenziert ist
+        comps = m.get("components") or []
+        diff = [c for c in comps if c.get("differs") or c.get("commercial") is not True]
+        if diff:
+            row["license_parts"] = "; ".join(
+                f"{c['part_label']} {c['name']}: {c['license']}"
+                + (f" (only with the add-on {c['optional']})" if c.get("optional") else "") for c in diff)
         if detailed:
             row |= {"description": m["description"], "pros": m["pros"], "cons": m["cons"],
                     "features": m.get("features", {})}
+            if comps:
+                row["components"] = comps
         out.append(row)
     return out
 

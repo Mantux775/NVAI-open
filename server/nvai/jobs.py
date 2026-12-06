@@ -521,6 +521,23 @@ def _same_gpu(a: str, b: str) -> bool:
     return roles[a] == roles[b]
 
 
+# Größe (Download, GB) der zuletzt in ComfyUI geladenen Modelle nach Namen, für _switch_needs_free (seit 1.8.3)
+_loaded_gb: dict[str, float] = {}
+
+
+def _switch_needs_free(prev: str | None, entry: dict[str, Any]) -> bool:
+    """Vor einem Videomodell den Speicher des vorigen Modells freigeben, auf Rechnern unter 48 GB Arbeitsspeicher
+    (etwa 32 GB), wenn beide Modelle zusammen nicht hineinpassen (8 GB Luft für System und Programme). ComfyUI hielte
+    das vorige sonst im RAM und lagerte beim Laden des neuen aus. Mit 48 GB und mehr bleibt alles wie bisher: Dort
+    ist ungemessen, ob es hilft (LTX-2.5 37,5 GB und Wan 2.2 A14B 38 GB träfe die Regel bei jedem Wechsel)."""
+    if not prev or prev == _name(entry) or entry.get("kind") != "video":
+        return False
+    ram = gpu.ram_gb()
+    if not ram or ram >= 48:
+        return False
+    return _loaded_gb.get(prev, 0.0) + float(entry.get("size_gb") or 0) + 8.0 > ram
+
+
 async def _unload_workers(ctx: Any, keep: tuple[str, ...] = ()) -> None:
     """Ein Worker (3D, Jeveration, Sprecherstimme) haelt sein Modell im VRAM, bis er entladen wird. Bliebe er stehen,
     faende ein grosses Modell keinen Platz mehr -- die Gegenrichtung macht _img23d bereits. Rechnet er auf einer
@@ -668,9 +685,17 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
         # Schalter „INT8-Attention auch für Bilder“ (seit 1.6.0): schneller, bei gleichem Seed ein anderes Bild
         graph = attention.apply_images(graph)
         extra_meta = {**extra_meta, "int8_attention": True}
+    # Wechsel auf ein großes Videomodell, und beide passen nicht zusammen in den Arbeitsspeicher (seit 1.8.3, Bericht
+    # eines Testers mit 32 GB RAM: Wan 2.2 A14B nach LTX-2.5 belegte 98 % des Grafikspeichers und 1,4 GB geteilten):
+    # vorher freigeben, statt ComfyUI mitten im Laden auslagern zu lassen
+    if _switch_needs_free(comfy.loaded_model(), entry):
+        ctx.progress(0.01, t("gibt den Speicher des vorigen Modells frei", "freeing the previous model's memory"),
+                     phase="load")
+        await comfy.free_memory()
     # Lag ein anderes Modell im Speicher, lädt ComfyUI jetzt erst (Phase „Modell lädt“ bis zum ersten Schritt)
     fresh = comfy.loaded_model() != _name(entry)
     comfy.set_loaded_model(_name(entry))  # fuer die VRAM-Anzeige
+    _loaded_gb[_name(entry)] = float(entry.get("size_gb") or 0)
     ctx.progress(0.02, lead + t("generiert", "generating"), phase="load" if fresh else "")
 
     def on_progress(frac: float, stage: str) -> None:
@@ -688,7 +713,11 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
         paths, fill_meta = await _inpaint_by_reference(entry, p, graph, lora_files, seed, on_progress)
         extra_meta = {**extra_meta, **fill_meta}
     else:
+        # INT8-Attention mit Beleg (seit 1.8.3): der zählende Knoten meldet, wie oft der Kern wirklich rechnete
+        counted = await comfy.tag_attention(graph, job.id)
         paths = await comfy.run_workflow(graph, on_progress=on_progress, timeout=timeout, masters=masters)
+        if counted:
+            extra_meta = {**extra_meta, **comfy.attention_meta(job.id)}
     ctx.progress(0.99, t("speichert", "saving"), phase="save")
 
     if not paths:

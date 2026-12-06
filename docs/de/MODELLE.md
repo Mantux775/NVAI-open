@@ -26,6 +26,14 @@ nebeneinander, mit denselben Prompts und Seeds: [MODEL_COMPARISON.md](../MODEL_C
 | Lizenz | Apache-2.0 | FLUX Kommunity License: unter 5 Mio. US-$ Umsatz, jedes Bild prüfen | Krea 2 Community License: unter 1 Mio. US-$ Umsatz, jedes Bild prüfen | Apache-2.0 |
 | Stark bei | Endassets, Konstruktion, Schrift | Bearbeiten, dieselbe Figur in mehreren Bildern, Layout | Foto-Look, Hände und Gesichter | Plakate, Schilder, Layout |
 
+**Teile mit eigener Lizenz (seit 1.8.3):** Außer dem Modell lädt NVAI-open Teile anderer Hersteller (Text-Encoder,
+VAE, LoRA). Unter „Modelle“ zeigt jedes Modell die, deren Lizenz abweicht oder die nicht überall kommerziell sind, und
+`list_models` nennt sie als `license_parts`. Hier: FLUX 3 Klein und Krea 2 nehmen Qwen3-VL als Text-Encoder und ein
+VAE unter Apache-2.0, freier als das Modell; es entscheidet die Lizenz des Modells. Für kommerzielle Arbeit zählen die
+Gemma Terms of Use (Text-Encoder von LTX-2.3 und Stable Audio 3) und die VAEs von Kandinsky (Tencent: nicht in der EU,
+in Großbritannien und Südkorea; das Ton-VAE von Kandinsky 6: nicht kommerziell). Der Text-Encoder von LTX-2.5 ist
+Gemma 4 (Apache-2.0), alle Teile von Wan 2.2 stehen unter Apache-2.0.
+
 ## Welches Modell wofür
 
 | Aufgabe | Modell |

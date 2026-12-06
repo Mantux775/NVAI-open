@@ -1052,7 +1052,9 @@ Neither mesh is guaranteed to be watertight, and both need retopology before goi
 
 16 GB holds one model; the server runs GPU jobs one after another. Before a model over 13 GB (Wan 2.2 I2V A14B) call
 `POST /api/backend/free` ("Free VRAM" in the web interface). `image_to_3d` frees ComfyUI's memory before the mesh, so
-make all images first and then all meshes. Downloads run in their own queue.
+make all images first and then all meshes. Downloads run in their own queue. Since 1.8.3 the server frees ComfyUI's
+memory itself before a video model on computers with less than 48 GB of RAM when the previous and the next model do
+not fit into RAM together (Wan 2.2 A14B after LTX-2.5 on 32 GB); with more RAM nothing changes.
 
 **Several graphics cards:** without a choice, everything runs on the strongest card. Splitting brought no gain in our
 test (an RTX 5060 Ti plus an RTX 4060 on a riser), and full load on both once made the second card drop off the bus,
@@ -1080,6 +1082,17 @@ memory display, `GET`/`PUT /api/attention` with `radeon`; `{"int8_attention": tr
 same for a test), and `scripts/amd_measure.py` times the same short jobs with several start configurations
 and puts your own file back afterwards.
 
+**Proof that INT8 attention ran (since 1.8.3):** every result computed with INT8 attention carries
+`int8_attention_check` in its details, and `generate_*` and `job_status` return it as `int8_attention`: `ran`,
+`int8_calls` (calls of the INT8 kernel), `pytorch_calls`, `errors`, `error`, `passes` and `sampling_s` (pure
+sampling time; the rest of the job is loading, text encoder and decoding). If the kernel fails, the job continues
+with PyTorch attention and `error` names the reason. ComfyUI's start warning "Could not run flash attention" on
+RDNA 4 concerns its default attention (VAE, text encoder), not this kernel; it is also why decoding LTX-2.5 took half
+of the job on an RX 9060 XT (409 s for 5 s at 1280 × 704, sampling about 73 s, decoding about 212 s; Wan 2.2 A14B
+489 s, both measured by a tester, since 1.8.3 the basis of the estimates for that card). `fast_decode=True` decodes
+without attention: try it there and compare. If the user wants 1080p on a 16 GB Radeon: fast decoding, Standard
+instead of DFR, at most 4 s, and tell them to save their work first (unmeasured, one 1080p run crashed Windows).
+
 On these Vulkan cards: for people with `zimage-turbo-gguf`, name the framing and ask for space above the head
 ("medium shot from the waist up, his whole head inside the frame with space above it"): the whole head was in 4 of 4
 images with it, in none without it. `wan22-ti2v-5b-gguf` computes with flow shift 8 (as in ComfyUI's template; with 3
@@ -1104,6 +1117,15 @@ ComfyUI stays the fastest on NVIDIA, so leave it on `auto` unless the user wants
 
 Before assets go into a game that is sold. `list_models` returns `commercial_ok`. This is not legal advice; the license
 text is authoritative.
+
+**Parts with their own license (since 1.8.3):** a model also loads parts from other makers (text encoder, VAE,
+LoRA). `list_models` names those whose license differs, or that are not commercial everywhere, as `license_parts`;
+`list_models(detailed=True)` lists every part with `license`, `commercial` (true, false or "region"), a link and a
+note. For commercial work each of them counts: the text encoder of LTX-2.3 (Gemma 3) and of Stable Audio 3 (T5Gemma)
+fall under the Gemma Terms of Use (commercial use allowed, Google's Prohibited Use Policy has to be passed on);
+Kandinsky's video VAE is Tencent's (not in the EU, the UK and South Korea) and the Kandinsky 6 sound VAE is MMAudio's
+(CC BY-NC 4.0, non-commercial). LTX-2.5's text encoder is Gemma 4 (Apache-2.0), and every part of Wan 2.2 is
+Apache-2.0.
 
 - **FLUX Kommunity License** (FLUX 3 Image Klein): commercially only below US$5 million annual revenue including
   affiliated companies; a content filter **or** a review of every image before publishing; AI labeling where the law

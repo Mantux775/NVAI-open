@@ -309,6 +309,27 @@ def profile() -> dict[str, Any]:
             "int8_attention": False if cpu else int8_attention_here()}
 
 
+# Auf einem anderen Kartenmodell selbst gemessen (seit 1.8.3): Sekunden für dieselbe Aufgabe wie MODEL_REF; gilt dort
+# statt Referenz geteilt durch die Geschwindigkeit, die das Verhältnis der Datenblattwerte nicht trifft. RX 9060 XT
+# 16 GB, Bericht eines Testers mit NVAI-open 1.8.1, INT8-Attention an: LTX-2.5 in 1280 × 704, 121 Bilder mit Ton,
+# 349 s Rechnen in ComfyUI (Abtasten ~73 s, Dekodieren ~212 s; der Diffusions-Decoder rechnet dort mit der langsamen
+# Ersatz-Attention, weil ComfyUIs Flash-Attention-Probe auf RDNA 4 scheiterte), geschätzt waren 235 s; Wan 2.2
+# A14B mit Lightning in 1280 × 720, 81 Bilder 487 s, geschätzt waren rund 890 s (Startbild oder Text nicht genannt).
+DEVICE_REF: dict[str, dict[str, tuple[float, str]]] = {
+    "rx-9060-xt-16": {
+        "ltx25": (349, "video_5s_720"),
+        "wan22-t2v-a14b": (487, "video_5s_720"),
+        "wan22-i2v-a14b": (487, "video_5s_720"),
+    },
+}
+
+
+def device_ref(model_id: str, family: str, catalog_id: str | None) -> tuple[float, str] | None:
+    """Auf diesem Kartenmodell gemessene Zeit (DEVICE_REF), sonst None."""
+    d = DEVICE_REF.get(catalog_id or "") or {}
+    return d.get(model_id) or d.get(family)
+
+
 def _ref_for(model_id: str, family: str) -> tuple[float, str] | None:
     return MODEL_REF.get(model_id) or MODEL_REF.get(family)
 
@@ -335,10 +356,16 @@ def estimates(models: list[Any]) -> dict[str, dict[str, Any]]:
             continue
         if not computes_here(getattr(m, "kind", "") or "", m.family or ""):
             continue  # rechnet hier nicht (Radeon: 3D, Kandinsky 6)
-        seconds = ref[0] / sp * _accel_factor(m)
+        dev = device_ref(m.id, m.family or "", prof.get("catalog_id"))
+        if dev:
+            ref = dev  # auf diesem Kartenmodell gemessen (seit 1.8.3), mit seiner eigenen Aufgabe (Format)
+            seconds = dev[0] * _accel_factor(m)
+        else:
+            seconds = ref[0] / sp * _accel_factor(m)
         rough_here = (m.family or "") in MINIMAX_FAMILIES and not int8_attention_here()
         if m.fits_vram == "nein" and smaller:
             seconds *= 1.5  # wird je Schritt nachgeladen (gpu.fits); auf der Referenz schon in den Messwerten
-        out[m.id] = {"seconds": round(seconds, 1), "task": ref[1], "measured": prof["catalog_id"] == REFERENCE_ID,
+        out[m.id] = {"seconds": round(seconds, 1), "task": ref[1],
+                     "measured": prof["catalog_id"] == REFERENCE_ID or bool(dev),
                      **({"rough": True} if rough_here else {})}
     return out

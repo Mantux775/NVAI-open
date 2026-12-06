@@ -3417,10 +3417,14 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     const safe = videoSizes.find((s) => s.w === max[0] && s.h === max[1])
     return (
       <p className="hint warn small">
-        {t(`Auf Radeons lief ${vidSize.w} × ${vidSize.h} noch nicht sicher durch: Ein 1080p-Lauf endete auf einer RX 9060 XT `
-          + `mit einem Absturz von Windows. Sicherer ist ${max[0]} × ${max[1]} und danach „⤡ Hochskalieren“.`,
-        `On Radeons ${vidSize.w} × ${vidSize.h} has not run safely yet: a 1080p run ended in a Windows crash on an `
-          + `RX 9060 XT. Safer is ${max[0]} × ${max[1]}, then “⤡ Upscale”.`)}
+        {t(`Auf Radeons lief ${vidSize.w} × ${vidSize.h} noch nicht sicher durch: Ein 1080p-Lauf endete auf einer `
+          + `RX 9060 XT mit einem Absturz von Windows. Sicherer ist ${max[0]} × ${max[1]} und danach `
+          + `„⤡ Hochskalieren“. Wer es versucht: „Schnell dekodieren“ an (der Decoder braucht dann keine Attention und `
+          + `weniger Speicher), Standard statt DFR, höchstens 4 s, vorher alles speichern.`,
+        `On Radeons ${vidSize.w} × ${vidSize.h} has not run safely yet: a 1080p run ended in a Windows `
+          + `crash on an RX 9060 XT. Safer is ${max[0]} × ${max[1]}, then “⤡ Upscale”. If you try it: turn on `
+          + `“Fast decoding” (the decoder then needs no attention and less memory), Standard instead of DFR, at most `
+          + `4 s, and save your work first.`)}
         {safe && (
           <>
             {' '}

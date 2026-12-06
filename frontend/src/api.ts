@@ -101,6 +101,20 @@ export interface ModelFile {
   optional?: string | null
 }
 
+/** Ein mitgeladenes Teil eines Modells (components.py): commercial true, false oder 'region' (nur in manchen
+ *  Ländern); differs: die Lizenz weicht von der des Modells ab */
+export interface ModelComponent {
+  part: string
+  part_label: string
+  name: string
+  license: string
+  commercial: boolean | 'region'
+  url: string
+  note?: string
+  optional?: string
+  differs: boolean
+}
+
 export interface ModelInfo {
   id: string
   name: string
@@ -112,6 +126,8 @@ export interface ModelInfo {
   vram_gb: number
   license: string
   commercial_ok: boolean
+  /** Mitgeladene Teile anderer Hersteller mit ihrer Lizenz (seit 1.8.3): Text-Encoder, VAE, LoRA */
+  components?: ModelComponent[]
   /** Gesetzt, wenn vor dem Einsatz etwas zu beachten ist (z. B. Lizenzausschluss). */
   warning: string
   /** Harte Lizenzgrenze (ganze Länder ausgeschlossen): rote Marke am Modell, die Warnung steht immer sichtbar. */

@@ -33,6 +33,10 @@ OUTPUT_KEYS = ("images", "audio", "video", "gifs", "3d", "model_file", "result")
 # Verlustfreie Master (NVAISaveMaster, comfy_nodes/nvai_video.py) melden sich unter eigenem Schluessel: Sie
 # gehoeren zum MP4 und werden kein eigenes Asset.
 MASTER_KEY = "nvai_master"
+# INT8-Attention mit Beleg (seit 1.8.3, comfy_nodes/nvai_attention.py): der Knoten ersetzt ComfyUIs
+# „Model Attention Backend“, zählt die Aufrufe des Kerns und meldet sie nach jedem Abtasten per Websocket
+ATTENTION_NODE = "NVAIAttentionBackend"
+_attention_reports: dict[str, list[dict[str, Any]]] = {}
 
 # Dateiendung -> Asset-Typ fuer die Library.
 EXT_KIND = {
@@ -582,6 +586,8 @@ async def _execute(
                     elif mtype == "executed":
                         outputs.extend(_files_from_output(data.get("output") or {}))
                         texts.extend(_texts_from_output(data.get("output") or {}))
+                    elif mtype == "nvai_attention":
+                        _attention_reports.setdefault(str(data.get("tag") or ""), []).append(data)
                     elif mtype == "execution_error":
                         raise RuntimeError(_explain(data.get(
                             "exception_message", t("ComfyUI-Fehler", "ComfyUI error"))))
@@ -676,3 +682,38 @@ async def _collect(images: list[dict[str, Any]], move: bool = False) -> list[Pat
                 dest.write_bytes(r.content)
             paths.append(dest)
     return paths
+
+async def tag_attention(graph: dict[str, Any], tag: str) -> bool:
+    """INT8-Attention im Graphen (ModelAttentionBackend mit „comfy kitchen attention“) durch den zählenden Knoten
+    ersetzen (seit 1.8.3). Kennt das laufende ComfyUI ihn noch nicht (eigene Knoten erst nach einem Neustart), bleibt
+    der Graph, wie er ist. True, wenn ersetzt wurde: dann liefert attention_meta(tag) den Bericht."""
+    nodes = [n for n in graph.values() if n.get("class_type") == "ModelAttentionBackend"
+             and (n.get("inputs") or {}).get("attention") == "comfy kitchen attention"]
+    if not nodes or not await has_node(ATTENTION_NODE):
+        return False
+    for n in nodes:
+        n["class_type"] = ATTENTION_NODE
+        n["inputs"]["tag"] = tag
+    _attention_reports.pop(tag, None)
+    return True
+
+
+def attention_meta(tag: str) -> dict[str, Any]:
+    """Was der zählende Knoten gemeldet hat, zusammengefasst über alle Durchgänge (LTX-2.5 zwei Stufen, Wan 2.2 A14B
+    zwei Experten): {"int8_attention_check": {"ran", "int8_calls", "pytorch_calls", "errors", "error", "passes",
+    "sampling_s"}}.
+    Leer, wenn nichts kam (etwa ein Lauf ganz aus ComfyUIs Zwischenspeicher)."""
+    reps = _attention_reports.pop(tag, [])
+    if not reps:
+        return {}
+    calls = sum(int(r.get("int8_calls") or 0) for r in reps)
+    check = {"ran": calls > 0, "int8_calls": calls,
+             "pytorch_calls": sum(int(r.get("pytorch_calls") or 0) for r in reps),
+             "errors": sum(int(r.get("errors") or 0) for r in reps), "passes": len(reps),
+             "backend": str(reps[0].get("backend") or ""),
+             # reine Abtastzeit aller Durchgänge: Der Rest der Laufzeit ist Laden, Text-Encoder und Dekodieren
+             "sampling_s": round(sum(float(r.get("seconds") or 0) for r in reps), 1)}
+    err = next((str(r["error"]) for r in reps if r.get("error")), "")
+    if err:
+        check["error"] = err
+    return {"int8_attention_check": check}

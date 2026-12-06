@@ -629,6 +629,9 @@ class ModelInfo(BaseModel):
     vram_gb: float = 0
     license: str
     commercial_ok: bool
+    # Mitgeladene Teile mit eigener Herkunft (seit 1.8.3, components.py): je Teil part, part_label, name, license,
+    # commercial (true, false oder "region"), url, note, optional, differs (Lizenz weicht von der des Modells ab)
+    components: list[dict[str, Any]] = []
     # Gesetzt, wenn vor dem Einsatz etwas zu beachten ist (z. B. Lizenzausschluss).
     # Das Frontend zeigt den Text als rotes Ausrufezeichen am Modell.
     warning: str = ""

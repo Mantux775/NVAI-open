@@ -19,6 +19,7 @@ from typing import Any, Callable
 from huggingface_hub import hf_hub_download, snapshot_download
 
 from . import catalog, config, content, gpu, i18n, loras, workflows
+from . import components as parts
 from .catalog import ALL_MODELS
 from .i18n import t
 
@@ -518,6 +519,7 @@ def to_info(entry: dict[str, Any], favorites: set[str] | None = None,
         lora_bases=list(loras.bases_for(entry)),
         trigger=entry.get("trigger", ""),
         source_url=entry.get("source_url", ""),
+        components=parts.for_entry(entry),  # Lizenzen der mitgeladenen Teile (seit 1.8.3, components.py)
         custom=bool(entry.get("custom")) and entry["id"] not in _CATALOG_IDS,
         uploaded=bool(entry.get("uploaded")),
         trained=entry.get("trained"),

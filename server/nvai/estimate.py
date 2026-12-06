@@ -229,6 +229,11 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
     ref = MODEL_REF.get(entry["id"]) or MODEL_REF.get(entry.get("family") or "")
     if not ref:
         return None, "unknown"
+    # Auf diesem Kartenmodell gemessen (seit 1.8.3, hardware.DEVICE_REF): gilt statt Referenz durch Geschwindigkeit;
+    # Format und Länge rechnet der Teil darunter von der Messung aus um (etwa LTX-2.5 aus 720p, die Referenz ist 1080p)
+    dev = hardware.device_ref(entry["id"], entry.get("family") or "", prof.get("catalog_id"))
+    if dev:
+        ref, sp, source = dev, 1.0, "estimate"
     seconds, task = ref
     size = _TASK.get(task, {})
     if kind == "txt2img":

@@ -58,6 +58,43 @@ const EXTRAS: Record<string, string> = {
   fast: t('Schnell (kleinerer Renderer)', 'Fast (smaller renderer)'),
 }
 
+/** Lizenzen der mitgeladenen Teile (seit 1.8.3, server components.py): Für den kommerziellen Einsatz zählt jede, nicht
+ *  nur die des Modells. Sichtbar nur, was abweicht oder nicht überall kommerziell ist; der Rest steht im Tooltip. */
+function partNotable(c: NonNullable<ModelInfo['components']>[number]): boolean {
+  return c.differs || c.commercial !== true
+}
+
+function partsTitle(m: ModelInfo): string | undefined {
+  const all = m.components ?? []
+  if (!all.length) return undefined
+  return t('Mitgeladene Teile: ', 'Parts loaded with it: ')
+    + all.map((c) => `${c.part_label} ${c.name} (${c.license})`).join(', ')
+}
+
+function PartLicenses({ model: m }: { model: ModelInfo }) {
+  const shown = (m.components ?? []).filter(partNotable)
+  if (!shown.length) return null
+  return (
+    <p className="muted small">
+      {t('Teile mit eigener Lizenz: ', 'Parts with their own license: ')}
+      {shown.map((c, i) => (
+        <span key={c.name}>
+          {i > 0 && ' · '}
+          <span title={[c.note, c.optional ? t(`nur mit dem Zusatz ${c.optional}`, `only with the add-on ${c.optional}`) : '']
+            .filter(Boolean).join(' · ') || undefined}>
+            {c.part_label} {c.name}:{' '}
+            <a href={c.url} target="_blank" rel="noreferrer" className={c.commercial === true ? '' : 'warn-text'}>
+              {c.license}
+            </a>
+            {c.commercial === false ? t(' (nicht kommerziell)', ' (non-commercial)')
+              : c.commercial === 'region' ? t(' (nicht in jedem Land)', ' (not in every country)') : ''}
+          </span>
+        </span>
+      ))}
+    </p>
+  )
+}
+
 function extrasLabel(m: ModelInfo): string {
   const names = new Set(m.files.filter((f) => f.optional && !f.installed).map((f) => f.optional as string))
   return [...names].map((n) => EXTRAS[n] ?? n).join(', ')
@@ -597,11 +634,12 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
                         `${m.size_gb} GB download · ~${m.vram_gb} GB VRAM · 1 file`)
                       : t(`${m.size_gb} GB Download · ~${m.vram_gb} GB VRAM · ${m.files.length} Dateien`,
                         `${m.size_gb} GB download · ~${m.vram_gb} GB VRAM · ${m.files.length} files`)} ·{' '}
-                  <span className={m.commercial_ok ? 'ok-text' : 'warn-text'}>
+                  <span className={m.commercial_ok ? 'ok-text' : 'warn-text'} title={partsTitle(m)}>
                     {m.license}
                     {m.commercial_ok ? '' : t(' · nicht kommerziell', ' · non-commercial')}
                   </span>
                 </p>
+                <PartLicenses model={m} />
               </div>
 
               <div className="model-actions">
