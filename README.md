@@ -38,6 +38,48 @@ Install, open, pick what you want to make: NVAI-open downloads exactly the model
 - **[No filter of its own](#graphics-cards-and-uncensored-models):** uncensored models are one click away. You are responsible for what you make.
 - **[Windows and Mac](#mac-app-photocraft-add-on-ios)**, NVIDIA, AMD Radeon and Intel Arc, and an add-on for the photo editor PhotoCraft.
 
+### From a portrait to a video
+
+<p align="center"><img src="docs/images/photo-to-video-captain.gif" width="420" alt="A generated photo becomes a ship captain in a storm who says his line"></p>
+<p align="center"><sub>Made with NVAI-open: a generated photo becomes a ship captain who speaks in a storm. <a href="docs/videos/photo-to-video-captain.mp4">With sound</a></sub></p>
+
+![A photo, the start image from FLUX 3 and two frames of the video from LTX-2.5](docs/images/photo-to-video-captain.jpg)
+
+<details><summary><kbd>&nbsp;How it works&nbsp;▾&nbsp;</kbd></summary>
+
+1. **Generate → Image:** create a portrait, or use a photo of someone who agreed to it.
+2. **Video from it:** under the finished portrait, "▶ Video from it" makes it the start image of a video.
+3. **Person from a photo:** crop the photo to head and shoulders ("Crop" shows an outline), describe the role. FLUX 3 keeps the face and makes four start images; pick the one that looks most alike. New attempts always start from the photo.
+4. **Prompt:** describe what moves, what the camera does and what the person says. LTX-2.5 makes the video with speech and sound.
+5. **Keep the face:** choose the way "Loop" (with a still camera) or "Start and end". Without one, the face changed after a second in our test. The price: water and smoke stand still too.
+
+</details>
+
+Step by step with screenshots: [docs/PHOTO_TO_VIDEO.md](docs/PHOTO_TO_VIDEO.md)
+
+### From a grey blocking to a film shot
+
+A rough grey animation from Blender sets the camera and the motion, one character sheet per person sets who is seen, and MiniMax H3 turns it into the shot. At 2.5 s: the blocking on the left, the result on the right.
+
+![At 2.5 s: left the grey blocking from Blender with two mannequins on a street that starts to rise, right MiniMax H3 with the same shot, a couple on a Paris street that curls upward](docs/images/blocking-to-film.jpg)
+
+In Generate → Video choose MiniMax H3 Reference and the path "Layout video"; "＋ Create character sheet" paints the people with clean eyes in every view. MiniMax H3 needs its own license in the EU, the UK, South Korea and the USA. The Blender script and file, the prompt and the times: [From a grey blocking to a film shot](docs/BLOCKING.md); how the example was made: [Folding City](docs/FOLDING_CITY.md).
+
+### A photo that speaks
+
+<p align="center"><img src="docs/images/talking-photo.gif" width="420" alt="A generated photo of a baker speaks a line; lips, head and eyelids move with the voice"></p>
+<p align="center"><sub>Made with NVAI-open: a generated photo of a baker says good morning. With sound: <a href="docs/videos/talking-photo-en.mp4">English</a> · <a href="docs/videos/talking-photo-de.mp4">German</a></sub></p>
+
+<details><summary><kbd>&nbsp;How it works&nbsp;▾&nbsp;</kbd></summary>
+
+1. **Generate → Speech:** under "Photo that speaks", choose a portrait: one face from the front, mouth closed.
+2. **Text and voice:** write the line and describe the voice in one sentence, or take it over from a recording.
+3. **Make the photo speak:** the narrator voice speaks the line, then TalkingHead moves lips, head and eyelids with it; the rest of the photo stays as it was. It runs on every card NVAI-open supports; a 6-second line took 41 s on an RTX 5060 Ti.
+
+</details>
+
+Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
+
 ## What's new
 
 December 2026: NVAI-open 1.8.5 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.5)); the Mac app stays at 1.8.4
@@ -102,40 +144,6 @@ Step by step: [docs/STUDIO.md](docs/STUDIO.md)
 **The short film with the rabbit:** Somi began as a quick hand sketch. FLUX 3 made a character of it and, as an edit, gave him a tired mood; each shot got a start image, Qwen3-TTS spoke his line, Stable Audio 3 made the music, and LTX-2.5 animated the shots in the Studio, the line with his lips. Claude Code operated the app over MCP, every decision was made by a person, and the 30 seconds took about 50 minutes on one graphics card. [Step by step with screenshots](docs/SHORT_FILM.md) · [The film on YouTube](https://www.youtube.com/watch?v=cDhmiLMU6WQ)
 
 ![The short film in the Studio: the shots on the Picture lane, the voice line below shot 4, the music across the whole film; below, the edit with the chosen takes](docs/images/short-film-studio.jpg)
-
-### From a portrait to a video
-
-<p align="center"><img src="docs/images/photo-to-video-captain.gif" width="420" alt="A generated photo becomes a ship captain in a storm who says his line"></p>
-<p align="center"><sub>Made with NVAI-open: a generated photo becomes a ship captain who speaks in a storm. <a href="docs/videos/photo-to-video-captain.mp4">With sound</a></sub></p>
-
-![A photo, the start image from FLUX 3 and two frames of the video from LTX-2.5](docs/images/photo-to-video-captain.jpg)
-
-1. **Generate → Image:** create a portrait, or use a photo of someone who agreed to it.
-2. **Video from it:** under the finished portrait, "▶ Video from it" makes it the start image of a video.
-3. **Person from a photo:** crop the photo to head and shoulders ("Crop" shows an outline), describe the role. FLUX 3 keeps the face and makes four start images; pick the one that looks most alike. New attempts always start from the photo.
-4. **Prompt:** describe what moves, what the camera does and what the person says. LTX-2.5 makes the video with speech and sound.
-5. **Keep the face:** choose the way "Loop" (with a still camera) or "Start and end". Without one, the face changed after a second in our test. The price: water and smoke stand still too.
-
-Step by step with screenshots: [docs/PHOTO_TO_VIDEO.md](docs/PHOTO_TO_VIDEO.md)
-
-### From a grey blocking to a film shot
-
-A rough grey animation from Blender sets the camera and the motion, one character sheet per person sets who is seen, and MiniMax H3 turns it into the shot. At 2.5 s: the blocking on the left, the result on the right.
-
-![At 2.5 s: left the grey blocking from Blender with two mannequins on a street that starts to rise, right MiniMax H3 with the same shot, a couple on a Paris street that curls upward](docs/images/blocking-to-film.jpg)
-
-In Generate → Video choose MiniMax H3 Reference and the path "Layout video"; "＋ Create character sheet" paints the people with clean eyes in every view. MiniMax H3 needs its own license in the EU, the UK, South Korea and the USA. The Blender script and file, the prompt and the times: [From a grey blocking to a film shot](docs/BLOCKING.md); how the example was made: [Folding City](docs/FOLDING_CITY.md).
-
-### A photo that speaks
-
-<p align="center"><img src="docs/images/talking-photo.gif" width="420" alt="A generated photo of a baker speaks a line; lips, head and eyelids move with the voice"></p>
-<p align="center"><sub>Made with NVAI-open: a generated photo of a baker says good morning. With sound: <a href="docs/videos/talking-photo-en.mp4">English</a> · <a href="docs/videos/talking-photo-de.mp4">German</a></sub></p>
-
-1. **Generate → Speech:** under "Photo that speaks", choose a portrait: one face from the front, mouth closed.
-2. **Text and voice:** write the line and describe the voice in one sentence, or take it over from a recording.
-3. **Make the photo speak:** the narrator voice speaks the line, then TalkingHead moves lips, head and eyelids with it; the rest of the photo stays as it was. It runs on every card NVAI-open supports; a 6-second line took 41 s on an RTX 5060 Ti.
-
-Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
 
 ### Eyes in small faces
 
@@ -433,6 +441,48 @@ Die Downloads für Windows und Mac stehen [oben](#download). Installieren, öffn
 - **[Kein eigener Filter](#grafikkarten-und-unzensierte-modelle):** unzensierte Modelle sind einen Klick entfernt. Für das, was du erzeugst, bist du selbst verantwortlich.
 - **Windows und Mac**, NVIDIA, AMD Radeon und Intel Arc, dazu ein Add-on für den Bildeditor PhotoCraft.
 
+### Vom Porträt zum Video
+
+<p align="center"><img src="docs/images/photo-to-video-captain.gif" width="420" alt="Ein erzeugtes Foto wird zum Schiffskapitän im Sturm, der seinen Satz sagt"></p>
+<p align="center"><sub>Mit NVAI-open gemacht: Aus einem erzeugten Foto wird ein Schiffskapitän, der im Sturm spricht. <a href="docs/videos/photo-to-video-captain.mp4">Mit Ton</a></sub></p>
+
+![Ein Foto, das Startbild von FLUX 3 und zwei Bilder aus dem Video von LTX-2.5](docs/images/photo-to-video-captain-de.jpg)
+
+<details><summary><kbd>&nbsp;So geht's&nbsp;▾&nbsp;</kbd></summary>
+
+1. **Generieren → Bild:** ein Porträt erzeugen oder das Foto eines Menschen nehmen, der damit einverstanden ist.
+2. **Video daraus:** unter dem fertigen Porträt macht „▶ Video daraus“ es zum Startbild eines Videos.
+3. **Person aus einem Foto:** das Foto auf Kopf und Schultern zuschneiden („Zuschneiden“ zeigt eine Kontur), die Rolle beschreiben. FLUX 3 übernimmt das Gesicht und macht vier Startbilder; das ähnlichste auswählen. Neue Versuche gehen immer vom Foto aus.
+4. **Prompt:** beschreiben, was sich bewegt, was die Kamera macht und was die Person sagt. LTX-2.5 macht daraus das Video mit Sprache und Ton.
+5. **Gesicht halten:** den Weg „Schleife“ (mit ruhiger Kamera) oder „Start und Ende“ wählen. Ohne veränderte sich das Gesicht im Test nach einer Sekunde. Der Preis: Wasser und Rauch stehen dann auch still.
+
+</details>
+
+Schritt für Schritt mit Screenshots: [docs/de/FOTO_ZU_VIDEO.md](docs/de/FOTO_ZU_VIDEO.md)
+
+### Vom grauen Blocking zur Filmszene
+
+Eine grobe graue Animation aus Blender gibt Kamera und Bewegung vor, je Person ein Charakterblatt, wer zu sehen ist, und MiniMax H3 macht daraus die Szene. Bei 2,5 s: links das Blocking, rechts das Ergebnis.
+
+![Bei 2,5 s: links das graue Blocking aus Blender mit zwei Puppen auf einer Straße, die anzusteigen beginnt, rechts MiniMax H3 mit derselben Einstellung, ein Paar auf einer Pariser Straße, die sich nach oben biegt](docs/images/blocking-to-film.jpg)
+
+Unter Generieren → Video MiniMax H3 Referenz und den Weg „Layout-Video“ wählen; „＋ Charakterblatt erstellen“ malt die Personen mit sauberen Augen in jeder Ansicht. MiniMax H3 braucht in der EU, in Großbritannien, Südkorea und den USA eine eigene Lizenz. Blender-Skript und -Datei, Prompt und Zeiten: [Vom grauen Blocking zur Filmszene](docs/de/BLOCKING.md); wie das Beispiel entstand: [Faltende Stadt](docs/de/FALTENDE_STADT.md).
+
+### Ein Foto, das spricht
+
+<p align="center"><img src="docs/images/talking-photo.gif" width="420" alt="Ein erzeugtes Foto einer Bäckerin spricht einen Satz; Lippen, Kopf und Lider bewegen sich mit der Stimme"></p>
+<p align="center"><sub>Mit NVAI-open gemacht: Ein erzeugtes Foto einer Bäckerin sagt guten Morgen. Mit Ton: <a href="docs/videos/talking-photo-de.mp4">Deutsch</a> · <a href="docs/videos/talking-photo-en.mp4">Englisch</a></sub></p>
+
+<details><summary><kbd>&nbsp;So geht's&nbsp;▾&nbsp;</kbd></summary>
+
+1. **Generieren → Sprache:** unter „Foto, das spricht“ ein Porträt wählen: ein Gesicht von vorn, Mund geschlossen.
+2. **Text und Stimme:** den Satz schreiben und die Stimme in einem Satz beschreiben oder aus einer Aufnahme übernehmen.
+3. **Foto sprechen lassen:** Die Sprecherstimme spricht den Satz, dann bewegt TalkingHead Lippen, Kopf und Lider mit; der Rest des Fotos bleibt, wie er war. Das läuft auf jeder Karte, die NVAI-open unterstützt; ein Satz von 6 Sekunden brauchte auf einer RTX 5060 Ti 41 s.
+
+</details>
+
+Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRECHENDES_FOTO.md)
+
 ### Was gibt's Neues?
 
 Dezember 2026: NVAI-open 1.8.5 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.5)); die Mac-App bleibt bei 1.8.4.
@@ -485,40 +535,6 @@ Schritt für Schritt: [docs/de/STUDIO.md](docs/de/STUDIO.md)
 **Der Kurzfilm mit dem Hasen:** Somi begann als schnelle Handskizze. FLUX 3 machte daraus eine Figur und gab ihr als Bearbeitung eine müde Stimmung; jede Einstellung bekam ein Startbild, Qwen3-TTS sprach seinen Satz, Stable Audio 3 machte die Musik, und LTX-2.5 bewegte die Einstellungen im Studio, den Satz mit seinen Lippen. Claude Code bediente die App über MCP, die Entscheidungen traf ein Mensch, und die 30 Sekunden brauchten rund 50 Minuten auf einer Grafikkarte. [Schritt für Schritt mit Bildern](docs/de/KURZFILM.md) · [Der Film auf YouTube](https://www.youtube.com/watch?v=cDhmiLMU6WQ)
 
 ![Der Kurzfilm im Studio: die Einstellungen in der Bahn Bild/Video, der Satz unter Einstellung 4, die Musik über den ganzen Film; darunter der Schnitt mit den gewählten Takes](docs/images/short-film-studio-de.jpg)
-
-### Vom Porträt zum Video
-
-<p align="center"><img src="docs/images/photo-to-video-captain.gif" width="420" alt="Ein erzeugtes Foto wird zum Schiffskapitän im Sturm, der seinen Satz sagt"></p>
-<p align="center"><sub>Mit NVAI-open gemacht: Aus einem erzeugten Foto wird ein Schiffskapitän, der im Sturm spricht. <a href="docs/videos/photo-to-video-captain.mp4">Mit Ton</a></sub></p>
-
-![Ein Foto, das Startbild von FLUX 3 und zwei Bilder aus dem Video von LTX-2.5](docs/images/photo-to-video-captain-de.jpg)
-
-1. **Generieren → Bild:** ein Porträt erzeugen oder das Foto eines Menschen nehmen, der damit einverstanden ist.
-2. **Video daraus:** unter dem fertigen Porträt macht „▶ Video daraus“ es zum Startbild eines Videos.
-3. **Person aus einem Foto:** das Foto auf Kopf und Schultern zuschneiden („Zuschneiden“ zeigt eine Kontur), die Rolle beschreiben. FLUX 3 übernimmt das Gesicht und macht vier Startbilder; das ähnlichste auswählen. Neue Versuche gehen immer vom Foto aus.
-4. **Prompt:** beschreiben, was sich bewegt, was die Kamera macht und was die Person sagt. LTX-2.5 macht daraus das Video mit Sprache und Ton.
-5. **Gesicht halten:** den Weg „Schleife“ (mit ruhiger Kamera) oder „Start und Ende“ wählen. Ohne veränderte sich das Gesicht im Test nach einer Sekunde. Der Preis: Wasser und Rauch stehen dann auch still.
-
-Schritt für Schritt mit Screenshots: [docs/de/FOTO_ZU_VIDEO.md](docs/de/FOTO_ZU_VIDEO.md)
-
-### Vom grauen Blocking zur Filmszene
-
-Eine grobe graue Animation aus Blender gibt Kamera und Bewegung vor, je Person ein Charakterblatt, wer zu sehen ist, und MiniMax H3 macht daraus die Szene. Bei 2,5 s: links das Blocking, rechts das Ergebnis.
-
-![Bei 2,5 s: links das graue Blocking aus Blender mit zwei Puppen auf einer Straße, die anzusteigen beginnt, rechts MiniMax H3 mit derselben Einstellung, ein Paar auf einer Pariser Straße, die sich nach oben biegt](docs/images/blocking-to-film.jpg)
-
-Unter Generieren → Video MiniMax H3 Referenz und den Weg „Layout-Video“ wählen; „＋ Charakterblatt erstellen“ malt die Personen mit sauberen Augen in jeder Ansicht. MiniMax H3 braucht in der EU, in Großbritannien, Südkorea und den USA eine eigene Lizenz. Blender-Skript und -Datei, Prompt und Zeiten: [Vom grauen Blocking zur Filmszene](docs/de/BLOCKING.md); wie das Beispiel entstand: [Faltende Stadt](docs/de/FALTENDE_STADT.md).
-
-### Ein Foto, das spricht
-
-<p align="center"><img src="docs/images/talking-photo.gif" width="420" alt="Ein erzeugtes Foto einer Bäckerin spricht einen Satz; Lippen, Kopf und Lider bewegen sich mit der Stimme"></p>
-<p align="center"><sub>Mit NVAI-open gemacht: Ein erzeugtes Foto einer Bäckerin sagt guten Morgen. Mit Ton: <a href="docs/videos/talking-photo-de.mp4">Deutsch</a> · <a href="docs/videos/talking-photo-en.mp4">Englisch</a></sub></p>
-
-1. **Generieren → Sprache:** unter „Foto, das spricht“ ein Porträt wählen: ein Gesicht von vorn, Mund geschlossen.
-2. **Text und Stimme:** den Satz schreiben und die Stimme in einem Satz beschreiben oder aus einer Aufnahme übernehmen.
-3. **Foto sprechen lassen:** Die Sprecherstimme spricht den Satz, dann bewegt TalkingHead Lippen, Kopf und Lider mit; der Rest des Fotos bleibt, wie er war. Das läuft auf jeder Karte, die NVAI-open unterstützt; ein Satz von 6 Sekunden brauchte auf einer RTX 5060 Ti 41 s.
-
-Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRECHENDES_FOTO.md)
 
 ### Augen bei kleinen Gesichtern
 
