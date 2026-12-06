@@ -4,13 +4,6 @@
 
 <p align="center">Free and open source (MIT), private: no account, no subscription, no cloud.</p>
 
-<p align="center">
-  <a href="https://github.com/Mantux775/NVAI-open/releases/latest"><img src="https://img.shields.io/github/v/release/Mantux775/NVAI-open?label=release" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/Windows-NVIDIA%20%7C%20AMD%20%7C%20Intel-0078D4" alt="Windows with NVIDIA, AMD Radeon or Intel">
-  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-555555" alt="macOS on Apple Silicon">
-</p>
-
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
 **Version 1.8.5 is here:** MiniMax H3 follows a grey blocking video for camera and motion, and "＋ Create character sheet" paints a character for the video with clean eyes in every view ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.5)).
