@@ -192,6 +192,8 @@ API_FEATURES = [
     "update_check",    # GET /api/update: neuere NVAI-open-Version auf GitHub, mit Link zur Release-Seite (3.12.2026)
     "setup_assistant",  # GET/PUT /api/setup: Einrichtungsassistent (Rechner prüfen, Laufwerk messen, Modelle je
                         # Aufgabe, Stand nach Updates; seit 1.5.0)
+    "talking_photo",   # POST /api/generate/talking-photo: ein Foto spricht eine Aufnahme oder einen Text (TalkingHead
+                       # über audio.cpp, Auftrag talking_photo, Modellart talking_photo; seit 1.8.0)
 ]
 
 
@@ -1076,7 +1078,7 @@ async def cancel_downloads() -> dict[str, Any]:
 @app.post("/api/models/cleanup")
 async def cleanup_partial() -> dict[str, Any]:
     """Loescht unvollstaendige Modellinstallationen samt Fragmenten und HF-Cache."""
-    active = set(jobs.models_downloading())
+    active = list(jobs.models_downloading())
     cleaned = []
     for info in registry.list_models():
         if not info.partially_installed or info.id in active:
@@ -1086,9 +1088,12 @@ async def cleanup_partial() -> dict[str, Any]:
             continue
         # Nur melden, was wirklich weg ist -- frueher stand hier die Groesse aller vorhandenen
         # Dateien, auch der geteilten, die gar nicht geloescht werden.
-        leftovers = registry.own_leftovers(entry, registry.installed_files())
+        # Dateien laufender Downloads zählen nicht (seit 1.8.1): Ein Modell, das sich Text-Encoder und VAE mit einem
+        # gerade ladenden teilt, galt sonst als unvollständig, und das Aufräumen löschte die fertigen Dateien
+        shared = registry.installed_files() | registry.in_use_snapshot(entry["id"], active)
+        leftovers = registry.own_leftovers(entry, shared)
         size = sum(p.stat().st_size for p in leftovers if p.is_file())
-        removed = registry.clean_partial(entry)
+        removed = registry.clean_partial(entry, protect_ids=active)
         gone = sum(p.stat().st_size for p in leftovers if p.is_file())
         if removed:
             cleaned.append({"model_id": info.id, "name": info.name,
@@ -1203,6 +1208,22 @@ async def generate_talking_photo(req: TalkingPhotoRequest) -> Job:
     elif not req.text.strip():
         raise HTTPException(422, t("Es fehlt, was das Foto sagt: audio_asset_id oder text.",
                                    "Missing what the photo says: audio_asset_id or text."))
+    else:
+        # Mit Text spricht erst die Sprecherstimme: seit 1.8.1 vorab geprüft wie /api/generate/speech (vorher scheiterte
+        # der Auftrag erst nach der Warteschlange)
+        speech_id = req.speech_model_id or registry.get_active_model("speech")
+        speech = registry.get_entry(speech_id) if speech_id else None
+        if speech is None or speech.get("kind") != "speech":
+            raise HTTPException(409, t("Kein Sprachmodell installiert. Unter „Modelle“ Qwen3-TTS laden.",
+                                       "No speech model installed. Download Qwen3-TTS under “Models”."))
+        if not audiocpp.handles(speech, "speech") and not mesh_workers.get(speech["workflow"]).is_set_up():
+            raise HTTPException(409, t("Die Sprecherstimme ist nicht eingerichtet: „NVAI-open reparieren“ im "
+                                       "Startmenü ausführen.", "The narrator voice is not set up: run “Repair "
+                                       "NVAI-open” from the Start menu."))
+    from . import talkinghead
+    photo = db.asset_file(image.filename)
+    if photo is None or not talkinghead.photo_readable(photo):
+        raise HTTPException(422, talkinghead.unreadable_photo())
     model_id = req.model_id or registry.get_active_model("talking_photo")
     entry = registry.get_entry(model_id) if model_id else None
     if entry is None or entry.get("kind") != "talking_photo" or not registry.is_installed(entry):
@@ -1230,6 +1251,8 @@ async def face_fix_job(req: FaceFixRequest) -> Job:
     if asset is None:
         raise HTTPException(404, t(f"Bild oder Video nicht gefunden: {req.asset_id}",
                                    f"Image or video not found: {req.asset_id}"))
+    if (asset.meta or {}).get("talking_photo"):
+        raise HTTPException(409, studio.talking_face_fix_message())
     ref_id = req.reference_asset_id or await asyncio.to_thread(studio._photo_of_asset, req.asset_id)
     ref = db.get_asset(ref_id) if ref_id and ref_id != req.asset_id else None
     if ref is None or comfy.kind_for(Path(ref.filename)) != "image":

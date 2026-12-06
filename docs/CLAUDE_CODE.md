@@ -186,7 +186,7 @@ English page (since 1.7.0).
 | Kandinsky 6 (NVIDIA; sound non-commercial, video VAE not licensed in the EU) | Pro when LTX-2.5 misses the action; picture in the prompt with spoken words as `<S>…<E>`, the sound in `audio_prompt` with loud sources named; a start image in the video format | Pro kept action and face, about 9 min for 5 s at 864 × 480 with the preselected INT8 attention, black bars without a start image; Lite about 5 min, objects fell apart |
 | Sound effects / music | Stable Audio Open / Stable Audio 3 Medium | describe the sound for effects; music as one sentence with BPM, up to 5 minutes, no vocals |
 | Narrator voice, one speaker over many lines | `generate_speech` with `voice` (one sentence: gender, age, pitch, pace, mood) for the first line, then that line as `voice_asset_id` with its exact text as `voice_text`; Studio: `voice_from` | lines taken over stayed at 0.99 similarity to the reference, another seed of the same description 0.97–0.98; the same "deep male voice" description gave 102–175 Hz depending on the seed |
-| A photo that speaks | `talking_photo(image_asset_id, text=…, voice=…)` or with `audio_asset_id`; one face from the front, mouth closed; `quality="fast"` for drafts | TalkingHead through audio.cpp/Vulkan on any card: 7.8 s of German speech in 42 s (exact) or 17 s (fast) on an RTX 5060 Ti; trained on English, other languages match the lips less closely (the user judges) |
+| A photo that speaks | `talking_photo(image_asset_id, text=…, voice=…)` or with `audio_asset_id`; one face from the front, mouth closed; `quality="fast"` for drafts | TalkingHead through audio.cpp/Vulkan on any card: 7.8 s of German speech in 42 s (exact) or 17 s (fast) on an RTX 5060 Ti; trained on English and Nepali; with other languages the user judges the lips |
 | LTX-2.5 on RTX 30/40 with up to 16 GB | the model list marks `ltx25-distilled-w4a8` as recommended there (since 1.8.0); on RTX 50 `ltx25-distilled-nvfp4`, on RTX 20 and with 24 GB `ltx25-distilled-int8` | W4A8 on an RTX 5060 Ti: as fast as NVFP4 (720p 60 instead of 62 s), equivalent picture, 11.3 instead of 15.8 GB system memory; the INT8 transformer (21.5 GB) does not fit into 16 GB |
 | 3D source image | one object, plain background, no floor, no cast shadow; `project_front=True` for lettering | floor and shadow become a plate; lettering became a distorted relief |
 | Old photo | `restore_image` with `repair_mode="auto"` (default), `batch_size=2`, known colors in `notes` | auto chose right on 20 of 21 test photos; color hints cut the color error by 40 % |
@@ -442,11 +442,34 @@ English. You cannot listen: say so and let the user judge the voice. Speed on an
 2.3 s; the first job of a session takes 20 to 65 s longer (process start and loading with CUDA graphs: 22 s right
 after starting NVAI-open, 65 s after a long run of image and video jobs).
 
+### Talking photo (since 1.8.0)
+
+`talking_photo(image_asset_id, text=…, voice=…)` makes a portrait speak: the narrator voice speaks the text first
+(same voice options as `generate_speech`), then TalkingHead by Ampixa (Apache-2.0, `talkinghead-ampixa`, 0.4 GB) moves
+lips, head and eyelids to the voice and puts the face back into the original photo; 25 fps with the sound. With
+`audio_asset_id` (a voice line, a sound file or a video with sound) it speaks that recording instead. It runs through
+audio.cpp and Vulkan on every card, without ComfyUI; audio.cpp (88 MB) loads itself the first time.
+
+- **The photo:** one face from the front, mouth closed, not tiny in the picture (head and shoulders or a medium
+  shot); larger photos are reduced to 2 megapixels. PNG, JPEG or WebP.
+- **Length:** at most 30 s per job; a longer recording or text is cut after 30 s (`meta.talking_photo.cut_from_s`).
+- **Quality:** `quality="full"` (default) for the result, `"fast"` for drafts (two to two and a half times as fast,
+  slightly softer).
+- **Measured** on an RTX 5060 Ti: 7.8 s of German speech in 42 s (full) or 17 s (fast); through the interface a 6.4 s
+  line in 41 s including the voice, the first job of a session longer (the voice starts).
+- **Language:** trained on English and Nepali; with other languages, let the user judge the lip sync (you cannot
+  hear it).
+- Recompute face and print restore are not for talking videos: the face would come still from the photo.
+  Step by step for people: [TALKING_PHOTO.md](TALKING_PHOTO.md).
+
 ## Video
 
 ### LTX-2.5, the first choice
 
-`ltx25-distilled-nvfp4` (RTX 50) or `ltx25-distilled-int8` (RTX 20/30/40): picture and sound in one pass, MP4.
+`ltx25-distilled-nvfp4` (RTX 50), `ltx25-distilled-w4a8` (RTX 30/40 with up to 16 GB, since 1.8.0) or
+`ltx25-distilled-int8` (RTX 20, and cards with 24 GB); `list_models` marks the right one as recommended. Picture and
+sound in one pass, MP4. W4A8 keeps 4-bit weights and computes with INT8 kernels: on an RTX 5060 Ti as fast as NVFP4
+(720p 60 instead of 62 s, 1080p 170 instead of 172 s) with an equivalent picture and 4.5 GB less system memory.
 LTX-2 Community License, free below US$10 million revenue. `fps=24`, sizes from `features.sizes` (multiples of 64;
 1280 × 704 is 720p, 1920 × 1088 is 1080p), frames 8n+1 (97 = 4 s, 121 = 5 s, up to 481 = 20 s). Prefer the higher
 quality and say what it costs: 1920 × 1088 takes about twice as long as 1280 × 704, `quality="dfr"` about twice that

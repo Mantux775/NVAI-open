@@ -656,7 +656,7 @@ LivePortrait renderer and runs through audio.cpp and Vulkan on every card, witho
   voice is made first, then the face moves. Under every image there is the next step "🗣 Make it speak", under a voice
   line "🗣 Make a photo speak it". Over MCP `talking_photo`, over REST `/api/generate/talking-photo`.
 - **The photo:** one face, from the front, mouth closed, not tiny in the picture. Larger photos are reduced to 2 MP.
-- **Language:** trained on English and Nepali. German works; the lips match it less closely, so watch the result.
+- **Language:** trained on English and Nepali. German works; watch the lips in the result.
 - **Quality:** "Exact" (default) or "Fast" (a smaller renderer, a little softer).
 - **Measured** on an RTX 5060 Ti, photo 1920 × 1088, loading included: 7.8 s of German speech in 42 s (exact) or 17 s
   (fast), 5 s of English in 24 or 12 s; the MP4 and the lossless copy for the Studio take about 6 s per 5 s more. At

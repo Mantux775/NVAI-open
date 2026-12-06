@@ -48,7 +48,8 @@ export function estimateItem(p: Plan | null | undefined): EstimateItem {
     if (!TEXT_KEYS.has(k)) params[k] = v
   }
   // Sprechendes Foto: die Länge des Textes bestimmt die Zeit (gerundet, damit nicht jeder Tastendruck neu fragt)
-  if (p.kind === 'talking_photo' && p.params.text) params.text_chars = Math.round(p.params.text.length / 20) * 20
+  // auf 20 gerundet, damit nicht jeder Tastendruck fragt; mindestens 20 (seit 1.8.1: kurze Texte ergaben 0, keine Zahl)
+  if (p.kind === 'talking_photo' && p.params.text) params.text_chars = Math.max(20, Math.round(p.params.text.length / 20) * 20)
   return { kind: p.kind, params }
 }
 

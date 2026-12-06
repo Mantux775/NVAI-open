@@ -610,6 +610,14 @@ def clear_history(kind: str | None = None, keep: set[str] | frozenset[str] = fro
             return bool(results) and all(a.kind == kind for a in results)
         job_ids = [jid for jid in job_ids if only_kind(jid)]
 
+    # Eingänge wartender und laufender Aufträge bleiben, seit 1.8.1 auch Ergebnisse fertiger Aufträge (etwa das Video,
+    # auf dem ein Produktdruck hinter einem Export wartet; vorher schützte das nur verwaiste Uploads)
+    with _lock:
+        waiting = [_row_to_job(r) for r in _c().execute(
+            "SELECT * FROM jobs WHERE status IN ('queued', 'running')").fetchall()]
+    needed = {str(v) for j in waiting for k, v in (j.params or {}).items() if k.endswith("asset_id") and v}
+    needed |= {str(x) for j in waiting for x in ((j.params or {}).get("reference_asset_ids") or [])}
+    keep = set(keep) | needed
     jobs_deleted = assets_deleted = freed = 0
     for jid in job_ids:
         found, n, bytes_ = delete_job(jid, keep, keep_folders=True)

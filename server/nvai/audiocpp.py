@@ -129,6 +129,29 @@ def _tool(*argv: str) -> dict[str, Any]:
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
+async def tool_async(*argv: str, timeout: float = 600) -> dict[str, Any]:
+    """Wie _tool, aber abbrechbar (seit 1.8.1, sprechendes Foto): Bricht der Auftrag ab, endet auch das Werkzeug,
+    statt im Hintergrund weiterzuschreiben."""
+    from . import comfy
+    script = Path(__file__).with_name("video_tools.py")
+    proc = await asyncio.create_subprocess_exec(
+        str(comfy.comfy_python()), "-I", str(script), *argv, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+    except BaseException:
+        if proc.returncode is None:
+            proc.kill()
+            try:
+                await asyncio.wait_for(proc.wait(), 15)
+            except BaseException:  # noqa: BLE001 - beendet ist beendet
+                pass
+        raise
+    if proc.returncode != 0:
+        raise RuntimeError((err or out).decode("utf-8", "replace").strip()[-600:])
+    return json.loads(out.decode("utf-8", "replace").strip().splitlines()[-1])
+
+
 async def run_audio(entry: dict[str, Any], p: dict[str, Any],
                     on_progress: Callable[[float, str], None]) -> tuple[list[Path], dict[str, Any]]:
     """Musik oder Geraeusch mit Stable Audio 3 (GGUF). Rueckgabe: MP3 im Asset-Ordner und Metadaten."""

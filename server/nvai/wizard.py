@@ -52,7 +52,9 @@ SKIP = ("flux3-klein-base", "qwen-image-2512-lightning")
 # Videomodelle, die den Ton mit dem Bild erzeugen
 SOUND_FAMILIES = {"ltx25", "ltx23", "kandinsky6", "ltx25_gguf"}
 # Fassungen desselben Modells (NVFP4, INT8 …) stehen nur einmal zur Wahl
-_QUANT = re.compile(r"-(nvfp4|int8|fp8|bf16|fp16)$")
+# w4a8 seit 1.8.1: LTX-2.5 W4A8 gehört zur Gruppe von NVFP4 und INT8 (sonst schlug der Assistent auf RTX 30/40 die
+# NVFP4-Fassung vor, weil dort weder NVFP4 noch INT8 empfohlen sind)
+_QUANT = re.compile(r"-(nvfp4|int8|w4a8|fp8|bf16|fp16)$")
 
 
 def _fits(role: str, m: Any, feats: dict[str, Any], refs: bool) -> bool:

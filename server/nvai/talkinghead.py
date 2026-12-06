@@ -60,8 +60,8 @@ ENTRY: dict[str, Any] = {
         "25 Bilder je Sekunde mit dem Ton der Aufnahme. Es erzeugt keine Sprache: Die Stimme kommt aus einer Aufnahme "
         "oder vorher von der Sprecherstimme.\n\n"
         "Rechnet über audio.cpp und Vulkan auf jeder Karte, ohne ComfyUI. Am besten ist ein Foto von vorn mit "
-        "geschlossenem Mund; trainiert ist es auf Englisch und Nepali, andere Sprachen gehen, die Lippen treffen sie "
-        "aber weniger genau.\n\n" + TESTED + "."
+        "geschlossenem Mund; trainiert ist es auf Englisch und Nepali, bei anderen Sprachen das Ergebnis ansehen."
+        "\n\n" + TESTED + "."
     ),
     "pros": ["Klein (0,4 GB) und schnell, läuft auf jeder Karte über Vulkan", "Das Originalfoto bleibt, nur das "
              "Gesicht bewegt sich", "Apache-2.0, kommerziell nutzbar"],
@@ -83,8 +83,8 @@ EN: dict[str, dict[str, Any]] = {
             "per second with the sound of the recording. It does not make speech: the voice comes from a recording "
             "or first from the narrator voice.\n\n"
             "Runs through audio.cpp and Vulkan on any card, without ComfyUI. A photo from the front with the mouth "
-            "closed works best; it was trained on English and Nepali, other languages work, but the lips match them "
-            "less closely.\n\n" + TESTED_EN + "."
+            "closed works best; it was trained on English and Nepali, with other languages check the result."
+            "\n\n" + TESTED_EN + "."
         ),
         "pros": ["Small (0.4 GB) and fast, runs on any card through Vulkan",
                  "The original photo stays, only the face moves", "Apache-2.0, usable commercially"],
@@ -114,14 +114,31 @@ async def ensure_audiocpp(on_progress: Callable[[float, str], None]) -> None:
     from . import engine
     if audiocpp_ready():
         return
+    # Sieht audio.cpp keine Karte (beim Einrichten festgestellt), gleich mit klarer Meldung statt zweier Downloads
+    if engine.load().get("audio_no_card"):
+        raise RuntimeError(t("audio.cpp sieht auf diesem Rechner keine Grafikkarte über Vulkan; das sprechende Foto "
+                             "braucht eine (Grafiktreiber aktualisieren).",
+                             "audio.cpp sees no graphics card through Vulkan on this computer; the talking photo "
+                             "needs one (update the graphics driver)."))
     on_progress(0.02, t("lädt audio.cpp (88 MB, einmalig)", "downloading audio.cpp (88 MB, once)"))
-    if audiocpp.exe().exists():
-        await engine.install("audio")  # ältere Fassung ohne TalkingHead: ersetzen
-    else:
-        await engine.ensure("audio")
+    # Über die Download-Aufgabe der Engines (seit 1.8.1): vorher rief das engine.install direkt auf, und die Anzeige
+    # „Lädt …“ blieb bis zum Neustart stehen; eine ältere Fassung ersetzt sie genauso
+    await engine.ensure("audio", ready=audiocpp_ready)
     if not audiocpp_ready():
         raise RuntimeError(t("audio.cpp ließ sich nicht einrichten (TalkingHead braucht 0.9.7 oder neuer).",
                              "audio.cpp could not be set up (TalkingHead needs 0.9.7 or later)."))
+
+
+def photo_readable(path: Path) -> bool:
+    """Liest sich das Foto? PNG, JPEG und WebP über den Dateikopf (imagesize); BMP, GIF und TIFF liest das Werkzeug
+    (Pillow). Seit 1.8.1 vor der Stimme geprüft: vorher kamen Videos und HEIC durch und scheiterten erst danach."""
+    from . import imagesize
+    return imagesize.size(path) is not None or path.suffix.lower() in (".bmp", ".gif", ".tif", ".tiff")
+
+
+def unreadable_photo() -> str:
+    return t("Das Foto lässt sich nicht lesen: bitte ein Bild als PNG, JPEG oder WebP.",
+             "The photo cannot be read: please use an image as PNG, JPEG or WebP.")
 
 
 async def run(entry: dict[str, Any], image: Path, audio: Path, p: dict[str, Any],
@@ -138,6 +155,12 @@ async def run(entry: dict[str, Any], image: Path, audio: Path, p: dict[str, Any]
         wav = work / "speech.wav"
         got = await asyncio.to_thread(audiocpp._tool, "to-wav", str(audio), str(wav), str(MAX_SECONDS))
         seconds = float(got.get("seconds") or 0)
+        # Länger als 30 s: TalkingHead nimmt den Anfang; seit 1.8.1 sagt das der Fortschritt und meta (cut_from_s)
+        source_s = float(got.get("source_seconds") or seconds)
+        cut = source_s > MAX_SECONDS + 0.05
+        if cut:
+            on_progress(0.1, t(f"Aufnahme {source_s:.0f} s: TalkingHead nimmt die ersten {MAX_SECONDS} s",
+                               f"recording {source_s:.0f} s: TalkingHead takes the first {MAX_SECONDS} s"))
         if seconds < 0.5:
             raise RuntimeError(t("Die Aufnahme ist kürzer als eine halbe Sekunde oder hat keinen Ton.",
                                  "The recording is shorter than half a second or has no sound."))
@@ -190,14 +213,23 @@ async def run(entry: dict[str, Any], image: Path, audio: Path, p: dict[str, Any]
         base = db.new_id("talk")
         mp4 = config.ASSET_DIR / f"{base}.mp4"
         master = config.ASSET_DIR / f"{base}_master.mkv"
-        out = await asyncio.to_thread(audiocpp._tool, "rgb-video", str(frames_dir), str(w), str(h), str(FPS),
-                                      str(audio), str(mp4), str(master), "12")
+        try:
+            # Abbrechbar (seit 1.8.1): Mit to_thread schrieb das Werkzeug nach einem Abbruch weiter, während finally die
+            # Einzelbilder unter ihm löschte; halbe Videos (bis 1,2 GB) blieben ohne Asset im Ordner
+            out = await audiocpp.tool_async("rgb-video", str(frames_dir), str(w), str(h), str(FPS), str(audio),
+                                            str(mp4), str(master), "12")
+        except BaseException:
+            mp4.unlink(missing_ok=True)
+            master.unlink(missing_ok=True)
+            raise
         meta = {
             "engine": "audio.cpp (Vulkan)", "width": out["width"], "height": out["height"], "fps": FPS,
             "frames": out["frames"], "duration_s": out["seconds"], "audio": True,
+            "seed": seed,  # seit 1.8.1 auch oben: Verlauf, MCP und „Seed kopieren“ lesen ihn dort
             "talking_photo": {"quality": "fast" if gguf.name == FAST else "full", "emotion": emotion or None,
                               "head_motion": p.get("head_motion"), "gestures": bool(p.get("gestures")),
-                              "seed": seed, "gen_s": gen_s},
+                              "seed": seed, "gen_s": gen_s,
+                              "cut_from_s": round(source_s, 1) if cut else None},
         }
         if master.exists():
             meta["master"] = master.name

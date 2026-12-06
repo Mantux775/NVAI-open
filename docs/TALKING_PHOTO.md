@@ -47,7 +47,7 @@ It runs on every graphics card NVAI-open supports, NVIDIA, AMD Radeon and Intel,
 
 Under a voice line, the next step "🗣 Make a photo speak it" takes that recording as it is: choose the photo, then
 "Make the photo speak". Over MCP and REST any recording works (a sound file, a video with sound, an upload), at most
-30 s per job.
+30 s per job; a longer recording or text is cut after 30 s (the interface warns from about 420 characters).
 
 ## What makes a good photo
 
@@ -57,8 +57,8 @@ Under a voice line, the next step "🗣 Make a photo speak it" takes that record
 
 ## Language
 
-TalkingHead was trained on English and Nepali. Other languages work, but the lips match them less closely, so watch
-the result. The narrator voice (Qwen3-TTS) speaks ten languages, among them English and German.
+TalkingHead was trained on English and Nepali. Other languages work; watch the lips in the result. The narrator voice
+(Qwen3-TTS) speaks ten languages, among them English and German.
 
 ## For agents and programs
 

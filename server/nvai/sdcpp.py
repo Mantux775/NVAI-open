@@ -189,9 +189,12 @@ def _vae_direct() -> tuple[str, ...]:
 # 1.2 und 16-Bit-Speicherzugriff, storageBuffer16BitAccess), (3) der Rechenpuffer eines Teils liegt mit GB im
 # Arbeitsspeicher (im Fehlerfall 9295 MB für Wan 2.1 1.3B, sonst 0,02 bis 212 MB; Text-Encoder rechnen als INT8 gewollt
 # auf dem Prozessor, gemma4_12b 2213 MB, und zählen nicht). Formate aus 60 aufgezeichneten Läufen (3.12. und 5.12.2026).
-# Seit master-1199 (1.8.0) heißt die Planzeile „[V] load_dit: 2708.92 MB params, compute Vulkan0, params Vulkan0“
+# Seit master-1199 (1.8.0) heißt die Planzeile „[V] load_dit: 2708.92 MB params, compute Vulkan0, params Vulkan0“;
+# SDXL heißt dort load_unet, der Ton-VAE von LTX-2.5 load_audio_vae (seit 1.8.1 erkannt; vorher fehlte die Warnung
+# bei SDXL). Text-Encoder (load_text_encoder) rechnen gewollt auf dem Prozessor und zählen nicht.
 _CPU_PLAN = re.compile(r"\[I\]\s+(DiT|VAE)\s+params\b.*->\s*compute\s+CPU\b"
-                       r"|\[[IV]\]\s+load_(dit|vae):.*\bcompute\s+CPU\b", re.IGNORECASE)
+                       r"|\[[IV]\]\s+load_(dit|unet|vae|audio_vae):.*\bcompute\s+CPU\b", re.IGNORECASE)
+_PLAN_PART = {"dit": "DiT", "unet": "DiT", "vae": "VAE", "audio_vae": "VAE"}
 _CPU_BUFFER = re.compile(r"(\S+) compute buffer size:\s*([\d.]+) MB\(RAM\) on CPU")
 _TEXT_PARTS = ("clip", "t5", "umt5", "qwen", "gemma", "llm", "ltxav_text")
 CPU_BUFFER_MB = 1024.0
@@ -204,7 +207,7 @@ def cpu_fallback(line: str) -> dict[str, Any] | None:
         return {"part": "all", "reason": "no_device"}
     m = _CPU_PLAN.search(line)
     if m:
-        part = m.group(1) or {"dit": "DiT", "vae": "VAE"}[m.group(2).lower()]
+        part = m.group(1) or _PLAN_PART[m.group(2).lower()]
         return {"part": part, "reason": "plan"}
     m = _CPU_BUFFER.search(line)
     if m and float(m.group(2)) >= CPU_BUFFER_MB and not m.group(1).lower().startswith(_TEXT_PARTS):
@@ -515,7 +518,10 @@ async def _run(args: list[str], entry: dict[str, Any], label: str, passes: int,
                         frac_now = 0.9 * frac
                         on_progress(frac_now, label)
                         continue
-                    if "decode" in line and "completed" not in line:
+                    # Erst nach dem ersten Schritt (seit 1.8.1): 1199 schreibt „phase vae_decode“ schon in den Plan vor
+                    # dem Abtasten, und „vae decoder: ch“ steht beim Laden; die Anzeige sprang auf 92 % und zurück
+                    if (last_done > 0 and "decode" in line and "completed" not in line and "phase " not in line
+                            and "decoder:" not in line):
                         on_progress(0.92, t(f"dekodiert ({backend_label()})", f"decoding ({backend_label()})"))
                     found = cpu_fallback(line)
                     level = 0 if not found else 1 if _is_vae(found) else 2

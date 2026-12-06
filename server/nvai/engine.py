@@ -41,7 +41,7 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -54,21 +54,25 @@ BACKENDS = ("auto", "cuda", "vulkan")
 RELEASE = "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1199-6f3aac6/"
 # Je Modus: Ordner unter external/ und die Dateien des Releases (Name, SHA-256, Bytes)
 PACKAGES: dict[str, dict[str, Any]] = {
-    "vulkan": {"dir": "sdcpp", "files": [
+    "vulkan": {"dir": "sdcpp", "exe_size": 1946624, "files": [
         ("sd-master-6f3aac6-bin-win-vulkan-x64.zip",
          "eede8c37f9d9131bb84af81b16b6dbc8444668e593db9b53701249712b2a9869", 32507865)]},
-    "cuda": {"dir": "sdcpp-cuda", "files": [
+    "cuda": {"dir": "sdcpp-cuda", "exe_size": 1946624, "files": [
         ("sd-master-6f3aac6-bin-win-cuda12-x64.zip",
          "a90bcee62d686bc1c00863085ad007b638fe9ec2d2dd666e1ef2dcedfbac22fb", 429637785),
         ("cudart-sd-bin-win-cu12-x64.zip",
          "fe20366827d357c00797eebb58244dddab7fd9a348d70090c3871004c320f38d", 563452046)]},
     # audio.cpp (Apache-2.0) fuer Ton und Stimme ohne CUDA/ROCm, dieselbe Datei wie im Setup; Reparatur und, seit
     # 1.8.0, das sprechende Foto auf jeder Karte (TalkingHead gibt es ab 0.9.7, talkinghead.ensure_audiocpp)
-    "audio": {"dir": "audiocpp", "exe": "audiocpp_cli.exe",
+    "audio": {"dir": "audiocpp", "exe": "audiocpp_cli.exe", "exe_size": 92821504,
               "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/", "files": [
         ("audio-v0.9.7-bin-windows-x64-vulkan.zip",
          "cb0ba56ec98371c535703a1f2b86ea295a1298edfcd6aadb3d6d1fd468d992be", 88370681)]},
 }
+# Fassung einer Engine (seit 1.8.1, current): engine.install und das Setup schreiben den Namen des ersten Pakets
+# hierher; ohne die Datei (Installationen bis 1.8.0) zählt die Größe des Programms (exe_size: sd-cli master-1199,
+# audio.cpp 0.9.7). Vorher reichte die Datei, und selbst geladene Engines blieben für immer auf ihrem Stand.
+STAMP = "nvai_package.txt"
 # Tests: Programme ausserhalb der Installation
 OVERRIDES = {"vulkan": "NVAI_SDCPP", "cuda": "NVAI_SDCPP_CUDA", "audio": "NVAI_AUDIOCPP"}
 # Was das Setup sicher weiss: keine eigene Karte (install-runtime.ps1, Install-VulkanEngine). Jeder andere Fehler dort
@@ -152,14 +156,22 @@ def _vulkan_unchecked() -> bool:
 def repair_todo() -> list[str]:
     """Was der Server ohne CUDA/ROCm nachlaedt: die Vulkan-Engine, wenn das Setup sie nicht pruefen konnte, und audio.cpp,
     wenn es neben ihr fehlt (wie im Setup). Was die eigene Pruefung schon verneint hat, nie wieder."""
-    if sys.platform != "win32" or gpu.cpu_mode() is None:
+    if sys.platform != "win32":
         return []
     todo: list[str] = []
+    if gpu.cpu_mode() is None:
+        # Seit 1.8.1: eine gewählte, veraltete sd.cpp-Fassung (NVIDIA mit Wahl sd.cpp) beim Start erneuern
+        eff = effective()
+        if eff["engine"] == "sdcpp" and installed(eff["backend"]) and not current(eff["backend"]):
+            todo.append(eff["backend"])
+        return todo
     if not installed("vulkan"):
         if not _vulkan_unchecked():
             return []
         todo.append("vulkan")
-    if not installed("audio") and not load().get("audio_no_card"):
+    elif not current("vulkan"):
+        todo.append("vulkan")  # seit 1.8.1: ältere Fassung erneuern
+    if not load().get("audio_no_card") and not (installed("audio") and current("audio")):
         todo.append("audio")
     return todo
 
@@ -231,6 +243,22 @@ def installed(backend: str) -> bool:
     return backend in PACKAGES and exe(backend).exists()
 
 
+def current(backend: str) -> bool:
+    """Ist das vorhandene Programm die Fassung dieser Version (seit 1.8.1)? Stempel von engine.install bzw. dem Setup,
+    ohne ihn die Programmgröße. Ein Programm ausserhalb der Installation (Tests) gilt als aktuell."""
+    if backend not in PACKAGES or os.getenv(OVERRIDES.get(backend, ""), ""):
+        return True
+    pkg = PACKAGES[backend]
+    try:
+        return (exe(backend).parent / STAMP).read_text(encoding="utf-8").strip() == pkg["files"][0][0]
+    except OSError:
+        pass
+    try:
+        return exe(backend).stat().st_size == pkg.get("exe_size", -1)
+    except OSError:
+        return False
+
+
 def vulkan_index() -> int | None:
     """Vulkan-Nummer der eigenen Karte: vom Setup (gpu_mode.json), sonst beim Laden hier ermittelt (engine.json)."""
     device = gpu.vulkan_device()
@@ -258,8 +286,10 @@ def set_choice(engine: str | None, backend: str | None) -> dict[str, Any]:
     eff = effective()
     if repair_todo():
         start_repair()
-    elif eff["engine"] == "sdcpp" and not installed(eff["backend"]):
+    elif eff["engine"] == "sdcpp" and not (installed(eff["backend"]) and current(eff["backend"])):
         start_install(eff["backend"])
+    elif _install.get("error") and (_task is None or _task.done()):
+        _install.clear()  # „Erneut versuchen“, ohne dass etwas zu laden ist: die alte Fehlermeldung weg (seit 1.8.1)
     return state()
 
 
@@ -297,19 +327,26 @@ async def _install_task(backend: str) -> None:
         _install["error"] = str(exc) or exc.__class__.__name__
 
 
-async def ensure(backend: str) -> None:
-    """Programm laden, falls es fehlt, und darauf warten (seit 1.5.0: der erste GGUF-Auftrag einer Radeon mit ROCm und
-    8 GB, sdcpp.gguf_card). Läuft schon ein Download, wird auf ihn gewartet; ein Fehler kommt als RuntimeError."""
+async def ensure(backend: str, ready: Callable[[], bool] | None = None) -> None:
+    """Programm laden, falls es fehlt oder (seit 1.8.1) veraltet ist, und darauf warten (seit 1.5.0: der erste
+    GGUF-Auftrag einer Radeon mit ROCm und 8 GB, sdcpp.gguf_card). Läuft schon ein Download, wird auf ihn gewartet; ein
+    Fehler kommt als RuntimeError. `ready`: eigene Prüfung statt installed + current (TalkingHead braucht audio.cpp
+    mit model_specs/talkinghead.json)."""
+    ok = ready or (lambda: installed(backend) and current(backend))
     for _ in range(2):  # lief gerade ein anderer Download (Reparatur), danach den eigenen
-        if installed(backend):
+        if ok():
             return
-        if _task is None or _task.done():
+        own = _task is None or _task.done()
+        if own:
             start_install(backend)
         if _task is not None:
             await asyncio.shield(_task)
-    if not installed(backend):
+        if own and _install.get("error"):
+            break  # der eigene Download scheiterte: nicht gleich noch einmal (vorher zweimal 88 MB)
+    if not ok():
+        name = {"audio": "audio.cpp", "cuda": "CUDA"}.get(backend, "Vulkan")
         raise RuntimeError((_install or {}).get("error") or t(
-            "Die Vulkan-Engine ließ sich nicht laden.", "The Vulkan engine could not be loaded."))
+            f"Die {name}-Engine ließ sich nicht laden.", f"The {name} engine could not be loaded."))
 
 
 async def install(backend: str) -> None:
@@ -367,6 +404,7 @@ async def install(backend: str) -> None:
                 _save(s)
         elif not re.search(r"found \d+ CUDA devices|CUDA[0-9]?\s*:|Device 0:", out):
             raise RuntimeError(t("Die CUDA-Fassung findet keine NVIDIA-Karte.", "The CUDA build finds no NVIDIA card."))
+        (new / STAMP).write_text(pkg["files"][0][0], encoding="utf-8")  # Fassung (seit 1.8.1, current)
         shutil.rmtree(dest, ignore_errors=True)
         new.rename(dest)
     finally:

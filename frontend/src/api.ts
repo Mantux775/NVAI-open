@@ -1810,7 +1810,8 @@ export interface StudioScene {
   carry_from?: string
   /** Gesicht nachrechnen (seit 28.11.2026, studio.scene_face): photo = Originalfoto der Person (gemerkt, Referenz,
    *  Herkunft des Startbilds, Anschluss; null = unbekannt), done = der gewählte Take ist schon nachgerechnet */
-  face?: { photo: string | null; done: boolean }
+  /** talking (seit 1.8.1): der Take ist ein sprechendes Foto; kein Gesicht-Nachrechnen, kein Druck */
+  face?: { photo: string | null; done: boolean; talking?: boolean }
   /** Hochskalieren empfohlen (seit 1.2.3, studio.scene_upscale): der gewählte Take ist ein Video unter 1080p, das in
    *  einem Durchgang passt; from/to in Pixeln. „So lassen“ setzt params.upscale_keep auf den Take. */
   upscale?: { from: [number, number]; to: [number, number] }

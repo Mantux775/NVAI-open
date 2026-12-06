@@ -206,7 +206,18 @@ def model_in_use(model_id: str) -> str | None:
                 return job.id
         elif job.params.get("model_id") == model_id:
             return job.id
+        elif job.kind == "talking_photo" and model_id in _talking_models(job.params):
+            return job.id
     return None
+
+
+def _talking_models(p: dict[str, Any]) -> set[str]:
+    """Was ein wartendes sprechendes Foto belegt (seit 1.8.1, Löschschutz): TalkingHead und, ohne Aufnahme, das
+    Sprachmodell für seinen Text."""
+    ids = {p.get("model_id") or registry.get_active_model("talking_photo")}
+    if not p.get("audio_asset_id"):
+        ids.add(p.get("speech_model_id") or registry.get_active_model("speech"))
+    return {i for i in ids if i}
 
 
 def _set_current(job_kind: str, job_id: str | None) -> None:
@@ -224,7 +235,9 @@ def _set_current(job_kind: str, job_id: str | None) -> None:
 async def _run_one(job_id: str) -> None:
     i18n.set_lang(_job_lang.pop(job_id, "en"))
     job = db.get_job(job_id)
-    if job is None or job.status == "cancelled":
+    # Nur Wartendes starten (seit 1.8.1): Ein abgebrochener wartender Auftrag bleibt in der Schlange, und „Neu starten“
+    # legt ihn ein zweites Mal hinein. Mit „nicht cancelled“ lief er danach zweimal (der zweite Eintrag sah „done“).
+    if job is None or job.status != "queued":
         return
 
     _set_current(job.kind, job_id)
@@ -340,8 +353,9 @@ async def cancel_current() -> dict[str, Any]:
             if await w.is_running():
                 await asyncio.to_thread(w.stop)  # wartet bis zu 15 s auf das Prozessende, nicht im Event-Loop
                 stopped.append(w.name)
-    elif job and job.kind == "tts":
-        # Der Stimm-Worker kennt /cancel: Er haelt nach dem naechsten Ton-Frame an und bleibt geladen.
+    elif job and job.kind in ("tts", "talking_photo"):
+        # Der Stimm-Worker kennt /cancel: Er haelt nach dem naechsten Ton-Frame an und bleibt geladen. Das sprechende
+        # Foto spricht seinen Text im selben Auftrag (seit 1.8.1 hier mit); audio.cpp beendet der Abbruch des Tasks.
         if await mesh_workers.QWEN3TTS.cancel():
             stopped.append(mesh_workers.QWEN3TTS.name)
     elif await comfy.interrupt():
@@ -507,14 +521,18 @@ def _same_gpu(a: str, b: str) -> bool:
     return roles[a] == roles[b]
 
 
-async def _ensure_backend(ctx: JobContext) -> None:
-    # Ein Mesh-Worker haelt sein Modell im VRAM, bis er entladen wird. Bliebe er
-    # stehen, faende ein grosses Video-Modell keinen Platz mehr -- die Gegenrichtung
-    # macht _img23d bereits. Rechnet 3D auf einer anderen Karte, darf er bleiben.
+async def _unload_workers(ctx: Any, keep: tuple[str, ...] = ()) -> None:
+    """Ein Worker (3D, Jeveration, Sprecherstimme) haelt sein Modell im VRAM, bis er entladen wird. Bliebe er stehen,
+    faende ein grosses Modell keinen Platz mehr -- die Gegenrichtung macht _img23d bereits. Rechnet er auf einer
+    anderen Karte, darf er bleiben; `keep` nennt Worker, die bleiben sollen."""
     for w in mesh_workers.all_workers():
-        if _same_gpu(w.role, "image") and await w.is_running():
+        if w.name not in keep and _same_gpu(w.role, "image") and await w.is_running():
             ctx.progress(0.0, t(f"entlade {w.name}", f"unloading {w.name}"))
             await w.unload()
+
+
+async def _ensure_backend(ctx: JobContext) -> None:
+    await _unload_workers(ctx)
 
     if not await comfy.is_running():
         # Nur melden, wenn es wirklich startet (seit 0.5.42): Vorher stand die Meldung bei jedem Auftrag kurz da, und die
@@ -697,7 +715,7 @@ async def _run_sdcpp(job: Job, ctx: JobContext, entry: dict[str, Any], kind: str
     try:
         if token is not None:
             from . import engine
-            if not engine.installed("vulkan"):
+            if not (engine.installed("vulkan") and engine.current("vulkan")):  # seit 1.8.1 auch eine alte Fassung
                 ctx.progress(0.01, t("lädt die Vulkan-Engine (einmalig, rund 30 MB)",
                                      "loading the Vulkan engine (once, about 30 MB)"))
                 await engine.ensure("vulkan")
@@ -710,6 +728,9 @@ async def _run_sdcpp_inner(job: Job, ctx: JobContext, entry: dict[str, Any], kin
                            extra_meta: dict[str, Any]) -> list[str]:
     p = job.params
     if gpu.cpu_mode() is None:
+        # Seit 1.8.1 auch hier: geladene Worker (3D, Jeveration, Sprecherstimme) räumen wie _ensure_backend; sd.cpp teilte
+        # sich die Karte sonst mit einem 3D-Modell von 14 GB
+        await _unload_workers(ctx)
         if sdcpp.backend() == "vulkan":
             # Ueber Vulkan reicht Freigeben nicht: Nach H3-Tiny und PAN 2 hielt ComfyUI trotz /free Speicher, den Windows
             # dem Vulkan-Prozess nur im Arbeitsspeicher gab; SDXL dekodierte 72 statt 1,6 s (22.11.2026, notizen/gpu.md).
@@ -1363,6 +1384,9 @@ async def _txt2img(job: Job, ctx: JobContext) -> list[str]:
     # Stil-Referenzen (Krea 2) bearbeiten nichts: Ein Startbild bleibt dort Bild-zu-Bild.
     if by_reference and not style_refs and p.get("image_asset_id") and not ref_ids:
         ref_ids = [p.pop("image_asset_id")]
+        # Als Referenz weiterführen (seit 1.8.1): _badge_meta liest die Eingänge aus den Parametern; ohne das verlor eine
+        # Bearbeitung mit FLUX 3 die Veröffentlichungs-Marke ihres Ausgangsbilds (MiniMax H3)
+        p["reference_asset_ids"] = ref_ids
     if ref_ids and not by_reference and "style_reference" in (feats.get("missing") or {}):
         raise RuntimeError(t(
             f"'{_name(entry)}' nimmt Referenzbilder als Stilvorlage erst mit der Stil-LoRA von ostris "
@@ -2296,7 +2320,9 @@ async def _video_upscale(job: Job, ctx: JobContext) -> list[str]:
     # Anschluss-Angaben des Quellvideos mitnehmen (seit 1.2.3): Hochskaliert ein Studio-Take, der den Anfang seiner
     # Vorlage übernommen hat, legt das Übernehmen ihn sonst ohne die Überlappung an (studio._carry_ticks, _chain_source)
     src_meta = source.meta or {}
-    meta.update({k: src_meta[k] for k in ("carry_frames", "chain_asset_id", "image_asset_id", "end_image_asset_id")
+    # talking_photo (seit 1.8.1): Auch hochgerechnet bietet die Oberfläche kein Gesicht-Nachrechnen an (Lippen stünden)
+    meta.update({k: src_meta[k] for k in ("carry_frames", "chain_asset_id", "image_asset_id", "end_image_asset_id",
+                                          "talking_photo")
                  if src_meta.get(k)})
     if masters:
         meta["master"] = masters[0].name
@@ -2337,6 +2363,8 @@ async def _talking_photo(job: Job, ctx: JobContext) -> list[str]:
     img_path = db.asset_file(image.filename) if image is not None else None
     if image is None or img_path is None or not img_path.exists() or comfy.kind_for(img_path) != "image":
         raise RuntimeError(t("Foto nicht gefunden oder keine Bilddatei.", "Photo not found or not an image file."))
+    if not talkinghead.photo_readable(img_path):  # seit 1.8.1 vor der Stimme, nicht erst danach
+        raise RuntimeError(talkinghead.unreadable_photo())
     created: list[str] = []
     audio_id = p.get("audio_asset_id")
     if not audio_id:
@@ -2349,18 +2377,28 @@ async def _talking_photo(job: Job, ctx: JobContext) -> list[str]:
             "model_id": p.get("speech_model_id"), "seed": p.get("seed")})
         created = await _tts(speech, _PartContext(ctx, 0.0, 0.3))  # type: ignore[arg-type]
         audio_id = created[0]
+        # Seit 1.8.1 in den Parametern festhalten: Scheitert TalkingHead oder bricht der Nutzer ab, nimmt „Fortsetzen“
+        # dieselbe Stimme, statt eine zweite (andere) zu sprechen, die dann neben der ersten am Auftrag hing
+        p["audio_asset_id"] = audio_id
+        db.update_job(job.id, params=p)
     audio = db.get_asset(audio_id)
     audio_path = db.asset_file(audio.filename) if audio is not None else None
     if audio is None or audio_path is None or not audio_path.exists():
         raise RuntimeError(t(f"Aufnahme nicht gefunden: {audio_id}", f"Recording not found: {audio_id}"))
     part = _PartContext(ctx, 0.3 if created else 0.0, 1.0)
+    # Seit 1.8.1 auch die Worker (3D, Jeveration): Neben TRELLIS.2 (14 GB) brach audio.cpp ab oder lagerte aus. Die
+    # Sprecherstimme bleibt auf großen Karten geladen (gleich wieder gebraucht), unter 12 GB geht auch sie.
+    small = (gpu.vram_gb() or 0) < 12
+    await _unload_workers(part, keep=() if small else (mesh_workers.QWEN3TTS.name,))
     # Eine 16-GB-Karte trägt nur ein großes Modell: ComfyUI räumen; TalkingHead selbst braucht rund 1,5 GB
     if await comfy.is_running():
         part.progress(0.01, t("gebe VRAM von ComfyUI frei", "freeing ComfyUI's VRAM"))
         await comfy.MAIN.free_memory()
     await talkinghead.ensure_audiocpp(part.progress)
     mp4, _master, meta = await talkinghead.run(entry, img_path, audio_path, p, part.progress)
-    meta |= {"model_name": _name(entry), "image_asset_id": image.id, "audio_asset_id": audio.id}
+    meta |= {"model_name": _name(entry), "image_asset_id": image.id, "audio_asset_id": audio.id,
+             # seit 1.8.1: Foto oder Aufnahme aus MiniMax H3 vererben die rote Marke (wie Hochrechnen, Verlängern)
+             **_badge_meta({**p, "audio_asset_id": audio.id})}
     text = str(p.get("text") or (audio.meta or {}).get("text") or audio.prompt or "")
     asset = db.create_asset(kind="video", filename=mp4.name, job_id=job.id, prompt=text, model_id=entry["id"], meta=meta)
     if not p.get("studio_project") and image.folder:

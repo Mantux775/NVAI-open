@@ -665,7 +665,7 @@ von LivePortrait und rechnet über audio.cpp und Vulkan auf jeder Karte, ohne Co
   Stimme, dann bewegt sich das Gesicht. Unter jedem Bild steht der nächste Schritt „🗣 Sprechen lassen“, unter einer
   Sprachaufnahme „🗣 Foto sprechen lassen“. Über MCP `talking_photo`, über REST `/api/generate/talking-photo`.
 - **Das Foto:** ein Gesicht, von vorn, Mund geschlossen, nicht winzig im Bild. Größere Fotos werden auf 2 MP verkleinert.
-- **Sprache:** trainiert auf Englisch und Nepali. Deutsch geht, die Lippen treffen es weniger genau; das Ergebnis ansehen.
+- **Sprache:** trainiert auf Englisch und Nepali. Deutsch geht; die Lippen im Ergebnis ansehen.
 - **Qualität:** „Genau“ (Vorgabe) oder „Schnell“ (kleinerer Renderer, etwas weicher).
 - **Gemessen** auf einer RTX 5060 Ti, Foto 1920 × 1088, samt Laden: 7,8 s deutsche Sprache in 42 s (Genau) bzw. 17 s
   (Schnell), 5 s Englisch in 24 bzw. 12 s; MP4 und verlustfreie Kopie fürs Studio brauchen rund 6 s je 5 s dazu.

@@ -48,7 +48,8 @@ Es läuft auf jeder Grafikkarte, die NVAI-open unterstützt, NVIDIA, AMD Radeon 
 
 Unter einer Sprachaufnahme nimmt der nächste Schritt „🗣 Foto sprechen lassen“ diese Aufnahme, wie sie ist: das Foto
 wählen, dann „Foto sprechen lassen“. Über MCP und REST geht jede Aufnahme (Tondatei, Video mit Ton, Upload), höchstens
-30 s je Auftrag.
+30 s je Auftrag; eine längere Aufnahme oder ein längerer Text wird nach 30 s abgeschnitten (die Oberfläche warnt ab
+rund 420 Zeichen).
 
 ## Was ein gutes Foto ausmacht
 
@@ -59,8 +60,8 @@ wählen, dann „Foto sprechen lassen“. Über MCP und REST geht jede Aufnahme 
 
 ## Sprache
 
-TalkingHead ist auf Englisch und Nepali trainiert. Andere Sprachen gehen, die Lippen treffen sie aber weniger genau;
-das Ergebnis also ansehen. Die Sprecherstimme (Qwen3-TTS) spricht zehn Sprachen, darunter Deutsch und Englisch.
+TalkingHead ist auf Englisch und Nepali trainiert. Andere Sprachen gehen; die Lippen im Ergebnis ansehen. Die
+Sprecherstimme (Qwen3-TTS) spricht zehn Sprachen, darunter Deutsch und Englisch.
 
 ## Für Agenten und Programme
 

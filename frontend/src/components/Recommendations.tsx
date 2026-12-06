@@ -158,10 +158,10 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       text: t(
         'Ein Foto unter „Foto, das spricht“: Erst entsteht die Stimme, dann bewegt TalkingHead Lippen, Kopf und Lider. '
           + 'Ein Gesicht von vorn, Mund geschlossen. Gemessen: 7,8 s Sprache in 42 s („Genau“) bzw. 17 s („Schnell“). '
-          + 'Trainiert auf Englisch: deutsche Lippen sitzen weniger genau, das Ergebnis ansehen. Höchstens 30 s.',
+          + 'Trainiert auf Englisch und Nepali; bei anderen Sprachen das Ergebnis ansehen. Höchstens 30 s.',
         'A photo under “Photo that speaks”: first the voice is made, then TalkingHead moves lips, head and eyelids. One '
           + 'face from the front, mouth closed. Measured: 7.8 s of speech in 42 s (“Exact”) or 17 s (“Fast”). Trained '
-          + 'on English: German lips match less exactly, watch the result. At most 30 s.',
+          + 'on English and Nepali; with other languages, check the result. At most 30 s.',
       ),
     },
     {
@@ -200,6 +200,15 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     },
   ],
   video: [
+    {
+      head: t('LTX-2.5 auf RTX 30/40 bis 16 GB: W4A8', 'LTX-2.5 on RTX 30/40 with up to 16 GB: W4A8'),
+      text: t(
+        'Dort passt INT8 nicht in den Grafikspeicher; die W4A8-Fassung (12,5 GB) ist vorgewählt. Gemessen auf einer RTX 5060 Ti: '
+          + 'so schnell wie NVFP4 (720p 60 statt 62 s), gleichwertiges Bild, 4,5 GB weniger Arbeitsspeicher.',
+        'INT8 does not fit into the graphics memory there; the W4A8 version (12.5 GB) is preselected. Measured on an RTX 5060 '
+          + 'Ti: as fast as NVFP4 (720p 60 instead of 62 s), an equivalent picture, 4.5 GB less system memory.',
+      ),
+    },
     {
       head: t('LTX-2.5: Bild und Ton in einem Durchgang', 'LTX-2.5: picture and sound in one pass'),
       text: t(

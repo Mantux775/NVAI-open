@@ -382,7 +382,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
   const blocked = licenseBlocked(model) && model?.warning ? model.warning : null
   const refsGroup = s.lane === 'video' ? refsSummary(p, s, model, models) : null
   const takeRef = s.take ? p.assets[s.take] : undefined
-  const printable = s.lane === 'video' && !!takeRef && (takeRef.kind === 'video'
+  const printable = s.lane === 'video' && !!takeRef && !s.face?.talking && (takeRef.kind === 'video'
     || (takeRef.kind === 'upload' && /\.(mp4|webm|mov|mkv|m4v)(\?|$)/i.test(takeRef.url)))
   const printState = printSummary(p, s)
   return (
@@ -420,7 +420,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
           ) : undefined}
           onCommit={(v) => update({ prompt: v })}
         />
-        <ExpandPrompt p={p} s={s} models={models} active={active} update={update} />
+        <ExpandPrompt p={p} s={s} models={models} active={active} update={update} box={promptBox} />
       </div>
       {s.lane === 'voice' && <VoiceProps p={p} s={s} update={update} />}
       <div ref={takesBox}>
@@ -440,7 +440,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
           <SceneToggles p={p} s={s} model={model} models={models} update={update} />
         </Section>
       )}
-      {s.lane === 'video' && s.take && (
+      {s.lane === 'video' && s.take && !s.face?.talking && (
         <Section id="scene.face" title={t('Gesicht nachrechnen', 'Recompute face')}
           summary={(q.face_ref_asset_id || s.face?.photo) ? t('Foto gewählt', 'photo chosen') : t('noch kein Foto', 'no photo yet')}>
           <SceneFaceFix p={p} s={s} busy={state.key === 'running' || state.key === 'waiting'} update={update} />
@@ -989,12 +989,14 @@ function expandSize(w: number, h: number): { width: number; height: number } {
 
 /** „Prompt ausbauen“ (seit 0.5.30): wie im Reiter Generieren, das Ziel nach Art der Szene (mit Startbild nur die
  * Bewegung); überträgt nebenbei ins Englische. Ersetzt den Prompt, Strg+Z holt den alten zurück. */
-function ExpandPrompt({ p, s, models, active, update }: {
+function ExpandPrompt({ p, s, models, active, update, box }: {
   p: StudioProject
   s: StudioScene
   models: ModelInfo[]
   active: Props['active']
   update: (fields: Record<string, unknown>) => void
+  /** der Kasten mit dem Prompt-Feld: dessen Text gilt, auch ungespeichert (seit 1.8.1) */
+  box?: { current: HTMLDivElement | null }
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -1007,9 +1009,12 @@ function ExpandPrompt({ p, s, models, active, update }: {
     : image || s.chain_from || s.chain_marker ? 'video_start'
       : video && SOUND_FAMILIES.includes(video.family) ? 'video_sound' : 'video'
   const run = async () => {
+    // Der Text im Feld, nicht der zuletzt gespeicherte (seit 1.8.1): Der Klick direkt nach dem Tippen speichert erst
+    // beim Verlassen des Felds; vorher baute er den alten Prompt aus und verwarf das Ergebnis danach
+    const sent = box?.current?.querySelector('textarea')?.value ?? s.prompt
+    if (!sent.trim()) return
     setBusy(true)
     setError(null)
-    const sent = s.prompt
     try {
       const r = await api.expandPrompt({
         prompt: sent, target, ...expandSize(p.settings.width, p.settings.height),
@@ -1030,7 +1035,9 @@ function ExpandPrompt({ p, s, models, active, update }: {
   }
   return (
     <div className="st-start-actions">
-      <button className="btn small ghost" disabled={busy || !s.prompt.trim()} onClick={run}
+      {/* nicht am gespeicherten Prompt sperren (seit 1.8.1): Bei einer neuen Szene blieb der Knopf nach dem Tippen
+          gesperrt, bis das Feld verlassen war; run prüft den Text im Feld */}
+      <button className="btn small ghost" disabled={busy} onClick={run}
         title={t('Baut den Prompt zur vollen Beschreibung aus und überträgt ihn ins Englische (rund 15 s auf der Grafikkarte). Danach lesen und Erfundenes streichen; Strg+Z holt den alten zurück.',
           'Expands the prompt into a full description and translates it into English (about 15 s on the graphics card). Read it afterwards and remove anything invented; Ctrl+Z brings back the old one.')}>
         {busy ? t('Baut aus …', 'Expanding …') : t('Prompt ausbauen', 'Expand prompt')}
@@ -1880,7 +1887,9 @@ function ClipProps({ p, c, onCommand, onSelect, onSpeed, playhead, onPlayhead }:
         </button>
       )}
       <div className="st-grid2">
-        <Seconds p={p} label={t('Start (s)', 'Start (s)')} value={c.start} onCommit={(v) => onCommand('clip.move', { id: c.id, start: v })} />
+        {/* unlinked (seit 1.8.1): Hier steht genau ein Clip; ein verknüpfter ist dann mit Alt einzeln gewählt und wirkt
+            allein, wie Entf-Taste und Ziehen. Vorher gingen Löschen und Start auf die ganze Gruppe */}
+        <Seconds p={p} label={t('Start (s)', 'Start (s)')} value={c.start} onCommit={(v) => onCommand('clip.move', { id: c.id, start: v, unlinked: true })} />
         <Seconds p={p} label={t('Länge (s)', 'Length (s)')} value={clipLength(c)} min={0.04} onCommit={(v) => onCommand('clip.trim', { id: c.id, out: c.in + Math.round(v * speed) })} />
       </div>
       {media?.kind !== 'image' && (
@@ -1936,8 +1945,8 @@ function ClipProps({ p, c, onCommand, onSelect, onSpeed, playhead, onPlayhead }:
         </Section>
       )}
       <div className="st-actions">
-        <button className="btn small ghost" onClick={() => onCommand('clip.delete', { ids: [c.id] })}>{t('Löschen', 'Delete')}</button>
-        <button className="btn small ghost" onClick={() => onCommand('clip.delete', { ids: [c.id], ripple: true })}>
+        <button className="btn small ghost" onClick={() => onCommand('clip.delete', { ids: [c.id], unlinked: true })}>{t('Löschen', 'Delete')}</button>
+        <button className="btn small ghost" onClick={() => onCommand('clip.delete', { ids: [c.id], ripple: true, unlinked: true })}>
           {t('Löschen, Lücke schließen', 'Delete, close gap')}
         </button>
       </div>

@@ -673,6 +673,15 @@ def gpu_advice(entry: dict[str, Any]) -> dict[str, Any]:
         note = t(f"{info['name']} hat keine FP8-Einheiten: das Modell wird hochgerechnet "
                  "und läuft langsamer.",
                  f"{info['name']} has no FP8 units: the model is upcast and runs slower.")
+    elif entry["id"] in w4a8 and float((get_entry(w4a8[entry["id"]]) or {}).get("model_gb") or 0) > float(
+            info.get("vram_total_gb") or 0):
+        # Seit 1.8.1 ehrlich auf kleinen Karten: W4A8 ist dort die kleinste Fassung, passt aber auch nicht ganz
+        note = t(f"Passt nicht in die {_dec(info.get('vram_total_gb'))} GB von {info['name']}: Die W4A8-Fassung "
+                 "(12,5 GB, dieselben INT8-Kerne) ist die kleinste und hier empfohlen; ganz passt auch sie nicht, "
+                 "ComfyUI lädt Teile nach (langsamer).",
+                 f"Does not fit into the {info.get('vram_total_gb')} GB of {info['name']}: the W4A8 version (12.5 GB, "
+                 "the same INT8 kernels) is the smallest and recommended here; it does not fit entirely either, "
+                 "ComfyUI loads parts as needed (slower).")
     elif entry["id"] in w4a8:
         note = t(f"Passt nicht in die {_dec(info.get('vram_total_gb'))} GB von {info['name']}: Die W4A8-Fassung "
                  "(12,5 GB, dieselben INT8-Kerne) passt hinein und ist hier empfohlen.",
@@ -853,7 +862,13 @@ def _no_rocm_advice(entry: dict[str, Any], mode: dict[str, Any]) -> dict[str, An
     if kind == "lora":
         return {"recommended": False, "gpu_note": "", "usable": True}
     if kind == "talking_photo":
-        # Sprechendes Foto (seit 1.8.0): TalkingHead rechnet über audio.cpp und Vulkan, auf jeder Karte gleich
+        # Sprechendes Foto (seit 1.8.0): TalkingHead rechnet über audio.cpp und Vulkan, auf jeder Karte gleich. Sah
+        # audio.cpp beim Einrichten keine Karte, läuft es hier nicht (seit 1.8.1; vorher angeboten, dann gescheitert)
+        from . import engine
+        if engine.load().get("audio_no_card"):
+            return {"recommended": False, "usable": False, "gpu_note": t(
+                "audio.cpp sieht hier keine Grafikkarte über Vulkan; TalkingHead braucht eine.",
+                "audio.cpp sees no graphics card through Vulkan here; TalkingHead needs one.")}
         return {"recommended": True, "usable": True, "gpu_note": t(
             "Läuft über Vulkan (audio.cpp) wie auf NVIDIA; gemessen auf einer RTX 5060 Ti: 7,8 s Sprache in 42 s, ältere "
             "Radeons brauchen länger.",
@@ -1012,7 +1027,7 @@ def _progress_tqdm(on_progress: Callable[[float, str], None], prefix: str, base:
     return JobTqdm
 
 
-def clean_partial(entry: dict[str, Any]) -> int:
+def clean_partial(entry: dict[str, Any], protect_ids: list[str] | None = None) -> int:
     """Raeumt Reste einer abgebrochenen Installation weg: Zieldateien,
     .incomplete-Fragmente und den HF-Cache im Zielordner.
 
@@ -1021,7 +1036,10 @@ def clean_partial(entry: dict[str, Any]) -> int:
     als ein sauberer Neustart.
     """
     removed = 0
-    keep = in_use_snapshot(entry["id"])
+    # Dateien und Zwischenordner laufender Downloads bleiben (seit 1.8.1; protect_ids = jobs.models_downloading())
+    keep = in_use_snapshot(entry["id"], protect_ids)
+    busy = {(file_path(of).parent, of.get("repo")) for e in all_entries() if e["id"] in set(protect_ids or [])
+            for of in e["files"]}
     for f in entry["files"]:
         dest = file_path(f)
         if dest.exists() and not _shared_with_other_installed(entry["id"], f, keep=keep):
@@ -1030,9 +1048,15 @@ def clean_partial(entry: dict[str, Any]) -> int:
                 removed += 1
             except OSError:
                 pass
-        # Fragmente und Metadaten von huggingface_hub
+        # Fragmente und Metadaten von huggingface_hub: der eigene Zwischenordner (seit 1.8.1) und der alte gemeinsame
+        # Cache im Zielordner; beides nicht, solange ein Download dorthin schreibt
+        import shutil
+        stage = _stage_dir(f) if not f.get("snapshot") else None
+        if stage is not None and stage.exists() and (dest.parent, f.get("repo")) not in busy:
+            shutil.rmtree(stage, ignore_errors=True)
+            removed += 1
         cache = dest.parent / ".cache" / "huggingface"
-        if cache.exists():
+        if cache.exists() and not protect_ids:
             import shutil
             shutil.rmtree(cache, ignore_errors=True)
             removed += 1
@@ -1181,11 +1205,12 @@ def _download_file(f: dict[str, Any], dest: Path, label: str, base: float, span:
         return [dest]
 
     dest.parent.mkdir(parents=True, exist_ok=True)
+    stage = _stage_dir(f)
     try:
         cached = hf_hub_download(
             repo_id=f["repo"],
             filename=f["file"],
-            local_dir=str(dest.parent),
+            local_dir=str(stage),
             revision=f.get("revision"),
             **kwargs,
         )
@@ -1205,8 +1230,18 @@ def _download_file(f: dict[str, Any], dest: Path, label: str, base: float, span:
     cached_path = Path(cached)
     if cached_path.resolve() != dest.resolve():
         cached_path.replace(dest)
-        _prune_empty(cached_path.parent, dest.parent)
+    import shutil
+    shutil.rmtree(stage, ignore_errors=True)  # Metadaten von huggingface_hub, leere Repo-Unterordner
+    _prune_empty(stage.parent, dest.parent)
     return [dest]
+
+
+def _stage_dir(f: dict[str, Any]) -> Path:
+    """Eigener Zwischenordner je Repo für hf_hub_download (seit 1.8.1). huggingface_hub legt die Datei zuerst unter
+    ihrem Repo-Pfad ab; direkt im Zielordner traf dieser Pfad die Datei eines anderen Modells (Chroma `ae.safetensors`
+    als flux_ae = die VAE von Z-Image Turbo GGUF) und verschob oder überschrieb sie. Gleicher Datenträger wie das Ziel,
+    also nur ein Umbenennen; abgebrochene Downloads setzen hier wieder an."""
+    return file_path(f).parent / ".nvai-download" / re.sub(r"[^A-Za-z0-9._-]+", "--", f["repo"])
 
 
 def _prune_empty(start: Path, stop: Path) -> None:

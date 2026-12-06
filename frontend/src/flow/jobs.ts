@@ -231,6 +231,9 @@ export function applyJobEvent(e: ServerEvent): void {
 
 /** Mit der Auftragsliste des Servers abgleichen (beim Start, regelmäßig, nach einem Wiederverbinden) */
 export async function syncJobs(): Promise<void> {
+  // Nur entfernen, was vor dem Abgleich schon bekannt war (seit 1.8.1): Ein Auftrag, der während der beiden Anfragen
+  // abgeschickt wurde, fehlt in der Liste des Servers und fiel sonst bis zum nächsten Abgleich aus der Leiste
+  const before = new Set(Object.keys(jobs))
   try {
     const list = await api.jobs(40, 0, 'download')
     // Seit 1.6.0: unterbrochene (Absturz, Neustart) auch, wenn sie älter sind; sie warten auf „Fortsetzen“
@@ -259,7 +262,7 @@ export async function syncJobs(): Promise<void> {
     const oldest = list.length ? Math.min(...list.map((j) => j.created_at)) : Infinity
     for (const b of broken) ids.add(b.id)
     for (const j of Object.values(next)) {
-      if (!ids.has(j.id) && j.created_at >= oldest && !fetching.has(j.id)) {
+      if (!ids.has(j.id) && before.has(j.id) && j.created_at >= oldest && !fetching.has(j.id)) {
         delete next[j.id]
         changed = true
       }

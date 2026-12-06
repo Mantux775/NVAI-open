@@ -770,21 +770,29 @@ def _keep_generation(restored: dict[str, Any], current: dict[str, Any]) -> None:
     """Was Erzeugungsauftraege eingetragen haben, ist kein Befehl: Rueckgaengig und Wiederholen behalten neue Takes,
     laufende Auftraege und wartende Anschluesse, statt sie mit dem alten Stand zu verlieren."""
     now = {s["id"]: s for s in current["scenes"]}
+    fit: list[dict[str, Any]] = []
     for s in restored["scenes"]:
         c = now.get(s["id"])
         if c is None:
             continue
-        s["takes"] = s["takes"] + [a for a in c["takes"] if a not in s["takes"]]
+        new_takes = [a for a in c["takes"] if a not in s["takes"]]
+        s["takes"] = s["takes"] + new_takes
         s["jobs"] = list(c.get("jobs") or [])
         s["error"] = c.get("error")
-        for key in ("waiting_for", "cancelled"):
+        # last_job seit 1.8.1 auch: sonst bot Erzeugen nach Rückgängig das Fortsetzen nicht mehr an
+        for key in ("waiting_for", "cancelled", "last_job"):
             if c.get(key):
                 s[key] = c[key]
             else:
                 s.pop(key, None)
-        if not s.get("take") and c.get("take"):
+        # Ein Take aus einem Auftrag nach dem gemerkten Stand gilt (seit 1.8.1): Vorher blieb der alte gewählt, wenn die
+        # Szene schon einen hatte, und Rückgängig einer ganz anderen Aktion wählte den neuen wieder ab
+        if c.get("take") and (not s.get("take") or c["take"] in new_takes):
             s["take"] = c["take"]
+            fit.append(s)
     restored["media"] = {**restored.get("media", {}), **current.get("media", {})}
+    for s in fit:
+        _fit_voice(restored, s)  # Sprecher-Szene: so lang wie ihr Take
 
 
 def _keep_folder(restored: dict[str, Any], current: dict[str, Any]) -> None:
@@ -1741,9 +1749,10 @@ def _clip_detach_audio(p: dict[str, Any], a: dict[str, Any]) -> dict[str, list[s
                      None)
         if track is None:
             track = _track_add(p, {"kind": "audio"})["id"]
+        # detached_from (seit 1.8.1): Übernimmt die Szene später einen neuen Take, wechselt dieser Ton mit (_conform)
         audio = {"id": db.new_id("cl"), "track": track, "asset_id": c["asset_id"], "scene_id": None, "start": start,
                  "in": c["in"], "out": c["out"], "speed": c.get("speed", 1.0), "gain_db": c.get("gain_db", 0.0),
-                 "muted": False, "transition": None}
+                 "muted": False, "transition": None, "detached_from": c["id"]}
         p["clips"].append(audio)
         c["muted"] = True
         new_ids.append(audio["id"])
@@ -2048,6 +2057,16 @@ def _conform(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
                         c["out"] = min(c["out"], media["duration"])
                         c["in"] = min(c["in"], max(0, c["out"] - frame_ticks(p)))
                     updated += 1
+                    # Abgetrennter Ton dieses Clips (seit 1.8.1) wechselt mit, Lautstärke und eigener Schnitt bleiben;
+                    # vorher lief der alte Satz unter dem neuen Bild. Hat der neue Take keinen Ton, bleibt der alte.
+                    if media["kind"] == "video" and media.get("audio"):
+                        for d in p["clips"]:
+                            if d.get("detached_from") == c["id"] and d["asset_id"] != s["take"]:
+                                d["asset_id"] = s["take"]
+                                if media["duration"]:
+                                    d["out"] = min(d["out"], media["duration"])
+                                    d["in"] = min(d["in"], max(0, d["out"] - frame_ticks(p)))
+                                updated += 1
             continue
         if track == NEW_VOICE_TRACK:
             track = _voice_track(p)  # erste Sprecherzeile im Schnitt: Spur „Stimme“ anlegen
@@ -2623,19 +2642,60 @@ def _model_of(s: dict[str, Any]) -> str:
     return s.get("model_id") or registry.get_active_model(_job_kind(s)) or ""
 
 
+# Szenen, die ein Aufruf von generate gerade abschickt, je Projekt (seit 1.8.1, Doppelklick)
+_generating: dict[str, set[str]] = {}
+
+
 async def generate(pid: str, scene_ids: list[str] | None = None) -> dict[str, Any]:
     """Aufträge für die Szenen abschicken (alle ohne Take, wenn keine genannt sind). Fehler je Szene, kein Abbruch.
     Eine Anschluss-Szene, deren Vorlage gerade erst entsteht, wartet darauf und wird danach abgeschickt."""
+    mine: set[str] = set()
+    try:
+        return await _generate(pid, scene_ids, mine)
+    finally:
+        _generating.get(pid, set()).difference_update(mine)
+
+
+def _deps_first(p: dict[str, Any], scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Reihenfolge behalten, aber jede Vorlage, die mit abgeschickt wird, vor ihre Anschluss-Szene ziehen (seit 1.8.1:
+    Szenen mit Vorlage standen nach Art und Modell sortiert; kam eine Folgeszene so vor ihrer Vorlage dran, rechnete sie
+    sofort los, am alten Ende der Vorlage oder mit dem Fehler, die Vorlage habe noch kein Video)."""
+    by_id = {s["id"]: s for s in scenes}
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def visit(s: dict[str, Any]) -> None:
+        if s["id"] in seen:
+            return
+        seen.add(s["id"])
+        for d in _dependencies(p, s):
+            if d in by_id:
+                visit(by_id[d])
+        out.append(s)
+
+    for s in scenes:
+        visit(s)
+    return out
+
+
+async def _generate(pid: str, scene_ids: list[str] | None, mine: set[str]) -> dict[str, Any]:
     p = await asyncio.to_thread(refresh, pid)
     _resolve_chain_markers(p)
     # Auch genannte Szenen nur ohne laufenden Auftrag (Rechtsklick „Erzeugen“ auf eine Auswahl schickte sonst laufende
     # Szenen doppelt, bei LTX-2.5 mit DFR rund 6 min)
     wanted = [s for s in p["scenes"] if not s.get("waiting_for") and not s.get("jobs")
               and (s["id"] in scene_ids if scene_ids else not s.get("take"))]
+    # Doppelklick (seit 1.8.1): Szenen, die ein anderer Aufruf gerade abschickt, nicht noch einmal. Die Job-IDs stehen
+    # erst am Ende in den Szenen; ein zweiter Aufruf dazwischen schickte jede Szene doppelt (bei DFR je rund 5 min).
+    sending = _generating.setdefault(pid, set())
+    wanted = [s for s in wanted if s["id"] not in sending]
+    mine.update(s["id"] for s in wanted)
+    sending |= mine
     # Reihenfolge in der GPU-Schlange: Ton und Bilder zuerst (kurz, schnelle Rückmeldung), dann Videos nach Modell,
     # Anschluss-Szenen zuletzt. So folgt ein Anschluss direkt auf seine Vorlage, ohne dass das Videomodell
     # dazwischen für ein Bild- oder Tonmodell entladen wird.
     wanted.sort(key=lambda s: (bool(_dependencies(p, s)), KIND_ORDER.get(_job_kind(s), 9), _model_of(s), s["start"]))
+    wanted = _deps_first(p, wanted)
     by_id = {s["id"]: s for s in p["scenes"]}
     submitted: dict[str, str] = {}
     waiting: dict[str, str] = {}
@@ -2754,7 +2814,9 @@ def scene_face(p: dict[str, Any], s: dict[str, Any]) -> dict[str, Any] | None:
     take = db.get_asset(s["take"])
     if take is None:
         return None
-    return {"photo": _face_photo(p, s), "done": bool((take.meta or {}).get("face_fix"))}
+    meta = take.meta or {}
+    # talking (seit 1.8.1): Ein sprechendes Foto bekommt kein Gesicht-Nachrechnen und keinen Druck (die Lippen stünden)
+    return {"photo": _face_photo(p, s), "done": bool(meta.get("face_fix")), "talking": bool(meta.get("talking_photo"))}
 
 
 def _upscale_limits() -> dict[str, int]:
@@ -2821,6 +2883,14 @@ async def upscale(pid: str, scene_id: str) -> dict[str, Any]:
     return {"job": job.id}
 
 
+def talking_face_fix_message() -> str:
+    """Seit 1.8.1: Ein sprechendes Foto nachgerechnet hätte das stille Gesicht aus dem Foto, die Lippen stünden."""
+    return t("Ein sprechendes Foto lässt sich nicht nachrechnen: Das Gesicht käme still aus dem Foto, die Lippen "
+             "bewegten sich nicht mehr.",
+             "A talking photo cannot be recomputed: the face would come still from the photo, and the lips would stop "
+             "moving.")
+
+
 async def face_fix(pid: str, scene_id: str, reference_asset_id: str | None = None) -> dict[str, Any]:
     """Gesicht nachrechnen am gewählten Take einer Szene (seit 28.11.2026, face_fix.py): Auftrag face_fix mit dem
     Originalfoto (angegeben, sonst _face_photo: gemerkt, Referenz, Herkunft des Startbilds, Anschluss); der Auftrag
@@ -2832,6 +2902,9 @@ async def face_fix(pid: str, scene_id: str, reference_asset_id: str | None = Non
         raise StudioError(t("Die Szene rechnet gerade.", "The scene is computing right now."))
     if not s.get("take"):
         raise StudioError(t("Die Szene hat noch keinen Take.", "The scene has no take yet."))
+    take = db.get_asset(s["take"])
+    if take is not None and (take.meta or {}).get("talking_photo"):
+        raise StudioError(talking_face_fix_message())
     ref = reference_asset_id or await asyncio.to_thread(_face_photo, p, s)
     if not ref or db.get_asset(ref) is None:
         raise StudioError(t("Erst ein Originalfoto der Person wählen.", "Choose an original photo of the person first."))
@@ -3208,13 +3281,15 @@ def subtitle_lines(p: dict[str, Any]) -> list[tuple[float, float, str]]:
     """Untertitel aus dem Schnitt (seit 1.6.0, langes Video aus einem Szenario): jeder gesprochene Satz mit Anfang und
     Ende auf der Zeitleiste. Ein Clip einer Sprecher-Szene trägt ihren Satz (der Prompt ist der Text); ein Video, das
     den Satz einer Sprecher-Szene spricht (params.audio_from), dessen Satz; sonst der zitierte Text im Prompt eines
-    Videos mit Ton (LTX-2.5: says "…"). Stumm geschaltete und ausgeblendete Spuren zählen nicht."""
+    Videos mit Ton (LTX-2.5: says "…"). Stumm geschaltete Spuren und Clips zählen nicht; ausgeblendete Videospuren
+    schon, ihr Ton bleibt im Export (seit 1.8.1, wie render_plan)."""
     by_take = {a: s for s in p["scenes"] for a in s.get("takes") or []}
     by_id = {s["id"]: s for s in p["scenes"]}
-    hidden = {tr["id"] for tr in p.get("tracks") or [] if tr.get("muted") or tr.get("hidden")}
+    silent = {tr["id"] for tr in p.get("tracks") or [] if tr.get("muted")}
     out: list[tuple[float, float, str]] = []
+    prev_clip_end = 0.0
     for c in sorted(p["clips"], key=lambda c: c["start"]):
-        if c.get("track") in hidden:
+        if c.get("track") in silent or c.get("muted"):
             continue
         s = by_take.get(c.get("asset_id"))
         if s is None:
@@ -3229,12 +3304,16 @@ def subtitle_lines(p: dict[str, Any]) -> list[tuple[float, float, str]]:
         if not text:
             continue
         start, end = seconds(c["start"]), seconds(clip_end(c))
+        clip_stop = end
         # Lesedauer: rund 2,5 Wörter je Sekunde plus Luft, nie über den Clip hinaus
         end = min(end, start + max(1.5, len(text.split()) / 2.5 + 0.8))
-        if out and out[-1][2] == text and start - out[-1][1] < 0.5:
-            out[-1] = (out[-1][0], max(out[-1][1], end), text)  # derselbe Satz als Ton und als Bild: einmal
+        # derselbe Satz als Ton und als Bild, oder ein geschnittener Clip, dessen zweiter Teil direkt anschließt: einmal
+        # (seit 1.8.1 gegen das Ende des Clips gemessen, nicht der Lesedauer; vorher stand der Satz zweimal da)
+        if out and out[-1][2] == text and start - max(out[-1][1], prev_clip_end) < 0.5:
+            out[-1] = (out[-1][0], max(out[-1][1], end), text)
         else:
             out.append((start, end, text))
+        prev_clip_end = clip_stop
     return out
 
 

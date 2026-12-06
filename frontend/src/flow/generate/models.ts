@@ -62,5 +62,5 @@ export function missingChoices(models: ModelInfo[], mode: GenMode): ModelInfo[] 
 /** Art des Auftrags (Job.kind) → Reiter, in dem er hingehört */
 export const MODE_OF_KIND: Record<string, GenMode> = {
   txt2img: 'image', img2img: 'image', txt2video: 'video', img2video: 'video', video_upscale: 'video',
-  txt2audio: 'audio', tts: 'speech', img23d: '3d', restore: 'restore',
+  txt2audio: 'audio', tts: 'speech', img23d: '3d', restore: 'restore', talking_photo: 'speech',
 }

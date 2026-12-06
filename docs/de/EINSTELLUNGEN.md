@@ -44,7 +44,7 @@ für Agenten: [CLAUDE_CODE.md](../CLAUDE_CODE.md#recommended-settings-at-a-glanc
 | Soundeffekt | Stable Audio Open; den Klang selbst beschreiben („heavy metal sword clash, single impact, bright metallic ring“), 3–8 s | rund 12 s für 6 s |
 | Musik | Stable Audio 3 Medium; ein Satz mit Gattung, Instrumenten, Stimmung, dann „BPM: 100.“; 30–120 s; kein Gesang | 60 s in rund 9–12 s |
 | Sprecherstimme über viele Sätze | Qwen3-TTS: die Stimme in einem Satz beschreiben, den besten Satz behalten und als Vorlage für die übrigen nehmen | übernommene Sätze blieben bei 0,99 Ähnlichkeit |
-| Ein Foto, das spricht | Reiter Sprache: ein Foto unter „Foto, das spricht“, ein Gesicht von vorn mit geschlossenem Mund; „Genau“ für das Ergebnis, „Schnell“ zum Ausprobieren | 7,8 s Sprache in 42 s (Genau) bzw. 17 s (Schnell); trainiert auf Englisch, deutsche Lippen weniger genau |
+| Ein Foto, das spricht | Reiter Sprache: ein Foto unter „Foto, das spricht“, ein Gesicht von vorn mit geschlossenem Mund; „Genau“ für das Ergebnis, „Schnell“ zum Ausprobieren | 7,8 s Sprache in 42 s (Genau) bzw. 17 s (Schnell); trainiert auf Englisch und Nepali; bei Deutsch die Lippen ansehen |
 
 ## Studio
 

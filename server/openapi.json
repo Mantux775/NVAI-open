@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "x-api-version": 1
  },
  "paths": {
@@ -5059,6 +5059,45 @@
     }
    }
   },
+  "/api/generate/talking-photo": {
+   "post": {
+    "summary": "Generate Talking Photo",
+    "description": "Sprechendes Foto (seit 1.8.0, jobs._talking_photo): ein Porträt spricht eine Aufnahme oder einen Text.",
+    "operationId": "generate_talking_photo_api_generate_talking_photo_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TalkingPhotoRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Job"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/assets/{asset_id}/face-photo": {
    "get": {
     "summary": "Asset Face Photo",
@@ -7991,7 +8030,8 @@
        "lora",
        "upscale",
        "interpolate",
-       "video_upscale"
+       "video_upscale",
+       "talking_photo"
       ],
       "title": "Kind",
       "default": "image"
@@ -9464,7 +9504,8 @@
        "audio_render",
        "audio_package",
        "audio_vdr_import",
-       "audio_vdr_verify"
+       "audio_vdr_verify",
+       "talking_photo"
       ],
       "title": "Kind"
      },
@@ -9871,7 +9912,8 @@
        "lora",
        "upscale",
        "interpolate",
-       "video_upscale"
+       "video_upscale",
+       "talking_photo"
       ],
       "title": "Kind"
      },
@@ -10745,6 +10787,184 @@
      "asset_id"
     ],
     "title": "SketchSet"
+   },
+   "TalkingPhotoRequest": {
+    "properties": {
+     "image_asset_id": {
+      "type": "string",
+      "title": "Image Asset Id",
+      "description": "Das Foto: am besten von vorn, ein Gesicht, Mund geschlossen"
+     },
+     "audio_asset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Audio Asset Id",
+      "description": "Was das Foto spricht: eine Sprecherstimme, eine Tonaufnahme, ein Video mit Ton oder ein Upload; höchstens 30 s"
+     },
+     "text": {
+      "type": "string",
+      "maxLength": 1500,
+      "title": "Text",
+      "description": "Ohne audio_asset_id: was das Foto sagt (Sprecherstimme)",
+      "default": ""
+     },
+     "voice": {
+      "type": "string",
+      "maxLength": 600,
+      "title": "Voice",
+      "description": "Stimme in einem Satz, wie bei der Sprecherstimme",
+      "default": ""
+     },
+     "voice_asset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Voice Asset Id",
+      "description": "Oder die Stimme einer Aufnahme übernehmen (Sprecherstimme)"
+     },
+     "voice_text": {
+      "type": "string",
+      "maxLength": 2000,
+      "title": "Voice Text",
+      "description": "Wortgenauer Text der Stimmaufnahme (voice_asset_id)",
+      "default": ""
+     },
+     "language": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "de",
+       "en",
+       "fr",
+       "es",
+       "it",
+       "pt",
+       "ru",
+       "zh",
+       "ja",
+       "ko"
+      ],
+      "title": "Language",
+      "description": "Sprache des Textes",
+      "default": "auto"
+     },
+     "speech_model_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Speech Model Id",
+      "description": "Sprecherstimme; None = die aktive"
+     },
+     "model_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Id",
+      "description": "Modell der Art 'talking_photo'; None = TalkingHead"
+     },
+     "quality": {
+      "type": "string",
+      "enum": [
+       "full",
+       "fast"
+      ],
+      "title": "Quality",
+      "description": "full = genauer Renderer (Vorgabe), fast = kleinerer Renderer, rund 2,5-mal so schnell",
+      "default": "full"
+     },
+     "emotion": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "neutral",
+         "happy",
+         "sad",
+         "angry",
+         "surprise",
+         "fear",
+         "disgust",
+         "contempt"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Emotion",
+      "description": "Ausdruck; None = wie das Modell es gelernt hat"
+     },
+     "head_motion": {
+      "anyOf": [
+       {
+        "type": "number",
+        "maximum": 2.0,
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Head Motion",
+      "description": "Kopfbewegung; None = 1 (wie trainiert)"
+     },
+     "gestures": {
+      "type": "boolean",
+      "title": "Gestures",
+      "description": "Nicken und Kopfneigen aus der Betonung der Aufnahme",
+      "default": false
+     },
+     "seed": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seed"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id",
+      "description": "Studio-Projekt: Das Ergebnis kommt in seinen Ordner. Ohne Angabe liegt es beim Foto"
+     }
+    },
+    "type": "object",
+    "required": [
+     "image_asset_id"
+    ],
+    "title": "TalkingPhotoRequest",
+    "description": "Sprechendes Foto (seit 1.8.0): ein Porträt spricht eine Aufnahme, Lippen, Kopf und Blinzeln passend dazu\n(TalkingHead über audio.cpp, jobs._talking_photo). Ohne audio_asset_id entsteht die Stimme vorher aus text, wie bei\n/api/generate/speech und im selben Auftrag; die Aufnahme kommt dann mit in den Verlauf."
    },
    "TemplateGenerate": {
     "properties": {

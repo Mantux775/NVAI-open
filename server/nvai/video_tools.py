@@ -487,7 +487,8 @@ def to_wav(src: str, out: str, seconds: float) -> dict[str, Any]:
         w.setsampwidth(2)
         w.setframerate(24000)
         w.writeframes(pcm.tobytes())
-    return {"seconds": round(len(mono) / 24000, 3)}
+    # source_seconds (seit 1.8.1): wie lang die Aufnahme war; das sprechende Foto meldet damit, dass es abschnitt
+    return {"seconds": round(len(mono) / 24000, 3), "source_seconds": round(audio.shape[-1] / 24000, 3)}
 
 
 def finish_audio(src: str, out: str, ceiling_db: float) -> dict[str, Any]:

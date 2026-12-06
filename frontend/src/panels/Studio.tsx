@@ -31,7 +31,7 @@ import {
 import type { Downloads } from '../downloads'
 import '../flow/studio.css'
 import { FlowBar, FoldChevron } from '../flow/studio/FlowBar'
-import { trackJob } from '../flow/jobs'
+import { isActive, trackJob, useJobs } from '../flow/jobs'
 import { presetShort, reorderStarts, sceneOrder, upscaleModel, type ExportInfo, type FocusField, type Next, type SceneFlow, type StartRun } from '../flow/studio/logic'
 import { t } from '../i18n'
 import { Bin, mediaKind } from '../studio/Bin'
@@ -425,6 +425,18 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [studioEvent])
 
+  // Fertige Szenen-Aufträge (seit 1.8.1) aus dem Auftragsspeicher, der jedes Ereignis einzeln sieht: Folgte auf job.done
+  // sofort job.started des nächsten Auftrags, sah der Effekt unten nur das letzte, und die Szene blieb auf „rechnet“
+  const tracked = useJobs()
+  const finishedSceneJobs = useMemo(() => {
+    const ids = new Set(project?.scenes.flatMap((s) => s.jobs ?? []) ?? [])
+    return tracked.filter((j) => ids.has(j.id) && !isActive(j)).map((j) => j.id).sort().join(',')
+  }, [tracked, project])
+  useEffect(() => {
+    if (finishedSceneJobs) reload()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finishedSceneJobs])
+
   // Live-Feed: fertige Szenen neu laden, Export-Fortschritt anzeigen, Medienleiste auffrischen
   // Solange ein Export läuft, alle 5 s beim Server nachfragen: Kommen zwei Ereignisse vor dem nächsten Rendern an, sieht
   // die Ansicht nur das letzte, und ein Serverneustart meldet abgebrochene Aufträge gar nicht. Vorher blieb die Anzeige
@@ -484,9 +496,11 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [event])
 
+  const generating = useRef(false)  // seit 1.8.1: ein zweiter Klick während der Anfrage schickt nichts doppelt
   const generate = useCallback(
     async (ids?: string[]) => {
-      if (!pid) return
+      if (!pid || generating.current) return
+      generating.current = true
       try {
         const r = await api.studioGenerate(pid, ids)
         await reload()
@@ -504,6 +518,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         )
       } catch (e: any) {
         setNotice(String(e.message ?? e))
+      } finally {
+        generating.current = false
       }
     },
     [pid, reload],
@@ -584,17 +600,21 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   const startRunsRef = useRef(startRuns)
   startRunsRef.current = startRuns
   const settling = useRef(new Set<string>())
+  const startSending = useRef(new Set<string>())
   const startImages = async (ids: string[]) => {
     if (!pid || !project) return
     for (const id of ids) {
       const s = project.scenes.find((x) => x.id === id)
-      if (!s || startRunsRef.current[id]?.status === 'running') continue
+      if (!s || startRunsRef.current[id]?.status === 'running' || startSending.current.has(id)) continue
+      startSending.current.add(id)  // seit 1.8.1: Doppelklick, solange die Anfrage läuft
       try {
         const job = await api.studioStartImage(pid, id)
         trackJob(job)
         setStartRuns((m) => ({ ...m, [id]: { pid, job: job.id, before: s.params?.image_asset_id ?? null, status: 'running', variants: [] } }))
       } catch (e: any) {
         setNotice(String(e.message ?? e))
+      } finally {
+        startSending.current.delete(id)
       }
     }
   }

@@ -439,6 +439,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // "Prompt ausbauen": vorheriger Prompt zum Zurücknehmen, Laufzeit der letzten Runde
   const [expanding, setExpanding] = useState(false)
   const [promptBefore, setPromptBefore] = useState<string | null>(null)
+  // Was zuletzt ausgebaut wurde und wofür (seit 1.8.1): Das 3D-Quellbild lässt seinen Zusatz nur bei einem für 3D
+  // ausgebauten, unveränderten Prompt weg; vorher galt jeder einmal ausgebaute Prompt, bis „Zurück“
+  const [expandedAs, setExpandedAs] = useState<{ text: string; target: string } | null>(null)
+  const promptNow = useRef(prompt)  // der aktuelle Prompt für Antworten, die erst später kommen
+  promptNow.current = prompt
   const [expandSecs, setExpandSecs] = useState<number | null>(null)
 
   // 3D
@@ -1293,11 +1298,19 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     try {
       const refs = expandTarget === 'image' && maxRefs > 0 ? await liveRefs()
         : expandTarget === 'video_start' ? [effStart] : []
+      const sent = prompt
       const r = await api.expandPrompt({
-        prompt, width: imgSize.w, height: imgSize.h, target: expandTarget,
+        prompt: sent, width: imgSize.w, height: imgSize.h, target: expandTarget,
         ...(refs.length ? { reference_asset_ids: refs } : {}),
       })
-      setPromptBefore(prompt)
+      // Inzwischen weitergetippt (seit 1.8.1, wie im Studio): nichts überschreiben
+      if (promptNow.current !== sent) {
+        setError(t('Der Prompt wurde inzwischen geändert; der ausgebaute Text ist nicht übernommen.',
+          'The prompt was changed in the meantime; the expanded text was not applied.'))
+        return
+      }
+      setPromptBefore(sent)
+      setExpandedAs({ text: r.expanded, target: expandTarget })
       setPrompt(r.expanded)
       setExpandSecs(r.seconds)
       // Schon ausgebaut: FLUX 3 soll ihn nicht ein zweites Mal umschreiben.
@@ -1313,6 +1326,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     if (promptBefore === null) return
     setPrompt(promptBefore)
     setPromptBefore(null)
+    setExpandedAs(null)
     setExpandSecs(null)
     if (mode === 'image' && feat?.upsampler) setUpsample(true)
   }
@@ -1323,8 +1337,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const meshImagePlan = (): Plan => ({
     kind: 'txt2img',
     params: {
-      // Ein für 3D ausgebauter Prompt enthält die Angaben schon.
-      prompt: promptBefore !== null ? prompt : `${prompt.trim().replace(/[ .,]+$/, '')}. ${MESH_SUFFIX}`,
+      // Ein für 3D ausgebauter, unveränderter Prompt enthält die Angaben schon.
+      prompt: expandedAs?.target === '3d' && expandedAs.text === prompt ? prompt
+        : `${prompt.trim().replace(/[ .,]+$/, '')}. ${MESH_SUFFIX}`,
       negative_prompt: imageModel?.features?.negative_prompt === false ? '' : MESH_NEGATIVE,
       model_id: imageModel?.id ?? null,
       steps: null, seed: seed ? Number(seed) : null,
@@ -1332,13 +1347,16 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     },
   })
   const meshImage = async () => {
-    if (busy || !prompt.trim()) return
+    if (busy || !prompt.trim() || sending.current) return
+    sending.current = true  // ein Doppelklick schickt ihn nicht doppelt (seit 1.8.1, wie generate)
     setError(null)
     try {
       const job = await sendPlan(meshImagePlan())
       startJob(job, { mode: '3d', title: t('Quellbild erzeugen', 'Create source image'), model: imageModel, est: meshEst })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      sending.current = false
     }
   }
 
@@ -1415,10 +1433,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     }
   }
   const personImages = async () => {
-    if (busy || !roleText.trim() || !facePhoto?.asset || !personModel) return
+    if (busy || !roleText.trim() || !facePhoto?.asset || !personModel || sending.current) return
     setError(null)
     const p = personPlan()
     if (!p) return
+    sending.current = true  // Doppelklick: sonst zwei FLUX-Aufträge (seit 1.8.1)
     try {
       const job = await sendPlan(p)
       startJob(job, {
@@ -1428,6 +1447,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      sending.current = false
     }
   }
 
@@ -1629,8 +1650,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const pickVoice = (id: string) => {
     setVoiceAsset(id)
     const ref = voiceRefs.find((a) => a.id === id)
-    // Eine eigene Sprecherzeile kennt ihren Text: dann wortgenau übernehmen
-    if (ref?.meta?.speech && typeof ref.meta.text === 'string') setVoiceText(ref.meta.text)
+    // Eine eigene Sprecherzeile kennt ihren Text: dann wortgenau übernehmen; sonst das Feld leeren (seit 1.8.1:
+    // vorher blieb der Text der vorigen Aufnahme stehen und verdarb das Übernehmen der Stimme)
+    setVoiceText(ref?.meta?.speech && typeof ref.meta.text === 'string' ? ref.meta.text : '')
   }
   // 🗣 Sprechendes Foto (seit 1.8.0): optionales Foto über dem Text; TalkingHead bewegt danach das Gesicht
   const talkSection = () => (
@@ -1667,20 +1689,17 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           <p className="hint small">
             {t('TalkingHead bewegt Lippen, Kopf und Lider passend zur Stimme; das Gesicht kommt zurück ins Foto, das Video '
               + 'hat 25 Bilder je Sekunde und den Ton der Aufnahme. Am besten ein Foto von vorn, ein Gesicht, Mund geschlossen. '
-              + 'Trainiert auf Englisch: Andere Sprachen gehen, die Lippen treffen sie weniger genau. Höchstens 30 s. '
+              + 'Trainiert auf Englisch und Nepali; bei anderen Sprachen das Ergebnis ansehen. Höchstens 30 s. '
               + 'Gemessen: 7,8 s Sprache in 42 s (Genau) bzw. 17 s (Schnell).',
             'TalkingHead moves lips, head and eyelids to match the voice; the face goes back into the photo, the video has '
               + '25 frames per second and the sound of the recording. Best: a photo from the front, one face, mouth closed. '
-              + 'Trained on English: other languages work, the lips match them less closely. At most 30 s. Measured: '
+              + 'Trained on English and Nepali; with other languages, check the result. At most 30 s. Measured: '
               + '7.8 s of speech in 42 s (exact) or 17 s (fast).')}
           </p>
+          {/* Fehlt TalkingHead, hier gleich laden (seit 1.8.1): vorher stand die Karte im Ergebnisbereich, und ohne
+              Ergebnis passierte auf „Laden …“ nichts */}
           {!talkModel && talkNeed && (
-            <p className="hint small">
-              {t('Dafür fehlt noch TalkingHead (0,4 GB). ', 'This still needs TalkingHead (0.4 GB). ')}
-              <button type="button" className="btn small" onClick={() => setNextNeed({ step: 'talk', model: talkNeed })}>
-                {t('Laden …', 'Download …')}
-              </button>
-            </p>
+            <ModelNeed model={talkNeed} why={NEXT_WHY.talk} downloads={downloads} compact />
           )}
           {talkAudio && (
             <p className="talk-audio">
@@ -1712,6 +1731,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         }}
       />
       <p className="hint small">{HINT.speech} {prompt.length > 1200 ? `(${prompt.length}/1500)` : ''}</p>
+      {/* Seit 1.8.1: Was über 30 s hinausgeht, schneidet TalkingHead ab; vorher ohne Hinweis */}
+      {talkPhoto && prompt.length > 420 && (
+        <p className="hint small warn-text">
+          {t('Mehr als rund 30 s Sprache: TalkingHead nimmt nur die ersten 30 s.',
+            'More than about 30 s of speech: TalkingHead takes only the first 30 s.')}
+        </p>
+      )}
 
       <h3>{t('Stimme', 'Voice')}</h3>
       <div className="voice-mode">
@@ -1767,6 +1793,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                 const a = await api.upload(f)
                 setVoiceRefs((list) => [a, ...list])
                 setVoiceAsset(a.id)
+                setVoiceText('')  // neue Aufnahme: ihr Text fehlt noch (seit 1.8.1)
               } catch (err) {
                 setError(String(err))
               }
@@ -2798,6 +2825,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     extend: t('zum Verlängern', 'to extend'),
     upscale: t('zum Hochskalieren', 'to upscale'),
     finish: t('zum Fertigstellen des Entwurfs', 'to finish the draft'),
+    talk: t('für das sprechende Foto', 'for the talking photo'),
   }
   // Kopf über dem Ergebnis: „Fertig nach 3:38“, Modell · Größe, Seed genau zum Kopieren (Konzept, Bildschirm C)
   const resultSeeds = [...new Set(results.map((a) => a.meta?.seed).filter((s) => s !== undefined && s !== null).map(String))]

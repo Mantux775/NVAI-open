@@ -277,7 +277,8 @@ export function StateNote({ p, s, state, model, models, eta, startEta, expected,
       // Gesicht nachrechnen als vorgeschlagene Routine (Nutzer 28.11.2026): Szenen, zu denen ein Foto der Person
       // bekannt ist (studio.scene_face: gemerkt, Referenz, Herkunft des Startbilds, Anschluss) und deren Take noch
       // nicht nachgerechnet ist. Nicht bei Sprache im Video: Das Gesicht kommt aus einem Bild, der Mund stünde still.
-      const speaks = s.kind === 'video' && (!!s.params?.audio_from || /["„“”«»]/.test(s.prompt ?? ''))
+      // ein sprechendes Foto spricht immer (seit 1.8.1, face.talking)
+      const speaks = s.kind === 'video' && (!!s.params?.audio_from || !!s.face?.talking || /["„“”«»]/.test(s.prompt ?? ''))
       const person = !!s.face?.photo && !s.face.done && !speaks
       const up = wantsUpscale(s, models)
       if (!draft && !person && !up) return null

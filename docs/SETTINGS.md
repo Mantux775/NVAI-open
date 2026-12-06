@@ -44,7 +44,7 @@ Details and test series: [MODELS.md](MODELS.md), the Studio: [STUDIO.md](STUDIO.
 | Sound effect | Stable Audio Open; describe the sound itself ("heavy metal sword clash, single impact, bright metallic ring"), 3–8 s | about 12 s for 6 s |
 | Music | Stable Audio 3 Medium; one sentence with genre, instruments, mood, then "BPM: 100."; 30–120 s; no vocals | 60 s in about 9–12 s |
 | Narrator voice over many lines | Qwen3-TTS: describe the voice in one sentence, keep the best line and use it as the reference for the rest | lines taken over stayed at 0.99 similarity |
-| A photo that speaks | Speech tab: a photo under "Photo that speaks", one face from the front with the mouth closed; "Exact" for the final, "Fast" for trying | 7.8 s of speech in 42 s (exact) or 17 s (fast); trained on English, German lips less exact |
+| A photo that speaks | Speech tab: a photo under "Photo that speaks", one face from the front with the mouth closed; "Exact" for the final, "Fast" for trying | 7.8 s of speech in 42 s (exact) or 17 s (fast); trained on English and Nepali; with German, check the lips |
 
 ## Studio
 

@@ -210,6 +210,8 @@ function Install-VulkanEngine([switch]$RocmReady) {
         if ($hash -ne $SdcppSha256) { throw "SHA-256 $hash" }
         if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
         Expand-Archive -Path $zip -DestinationPath $dest -Force
+        # Version stamp (since 1.8.1): the server compares it with its own package list and updates older engines
+        Set-Content -Path (Join-Path $dest "nvai_package.txt") -Value ([IO.Path]::GetFileName($SdcppUrl)) -Encoding ascii
         $out = Get-DeviceList (Join-Path $dest "sd-cli.exe")
         $dev = [regex]::Match($out, "(?m)^ggml_vulkan: (\d+) = (.+?) \| uma: 0 ")
         if ($dev.Success) {
@@ -253,6 +255,7 @@ function Install-AudioEngine {
         if ($hash -ne $AudiocppSha256) { throw "SHA-256 $hash" }
         if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
         Expand-Archive -Path $zip -DestinationPath $dest -Force
+        Set-Content -Path (Join-Path $dest "nvai_package.txt") -Value ([IO.Path]::GetFileName($AudiocppUrl)) -Encoding ascii
         $out = Get-DeviceList (Join-Path $dest "audiocpp_cli.exe")
         if ($out -match "(?m)^Vulkan:\d") {
             Write-Host (L "audio.cpp sieht die Karte; Ton und Sprecherstimme rechnen darueber." `

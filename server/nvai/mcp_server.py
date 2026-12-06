@@ -229,8 +229,8 @@ server = MCPServer(
         "TALKING PHOTO: talking_photo(image_asset_id, text=..., voice=...) or with audio_asset_id makes a portrait "
         "speak (TalkingHead through audio.cpp/Vulkan, any card, Apache-2.0): lips, head and blinking, the face put "
         "back into the photo, 25 fps with the sound. One face from the front, mouth closed; at most 30 s; 7.8 s of "
-        "speech in 42 s (quality 'full') or 17 s ('fast') on an RTX 5060 Ti. Trained on English, other languages "
-        "match the lips less closely: let the user judge.\n\n"
+        "speech in 42 s (quality 'full') or 17 s ('fast') on an RTX 5060 Ti. Trained on English and Nepali; with "
+        "other languages let the user judge the lips. Longer than 30 s is cut after 30 s.\n\n"
         "STUDIO: studio_* tools build a whole video in a project with two timelines: a composition of scenes "
         "(prompt, model, duration on the lanes video/voice/music/sfx) with markers, and an edit with real clips "
         "on V1/V2/A1/A2. From an idea: ask only what changes the plan (length, format, look, who speaks, music), "
@@ -471,7 +471,8 @@ _TASK_LABEL = {
 }
 # Aufträge, die estimate.py schätzen kann (Art des Auftrags wie in /api/jobs)
 _JOB_KIND = {"image": "txt2img", "video": "txt2video", "audio": "txt2audio", "speech": "tts", "3d": "img23d",
-             "restore": "restore", "upscale_video": "video_upscale", "expand_prompt": "expand_prompt"}
+             "restore": "restore", "upscale_video": "video_upscale", "expand_prompt": "expand_prompt",
+             "talking_photo": "talking_photo"}
 _SOURCE_NOTE = {
     "history": "measured on this computer (median of comparable runs of this model)",
     "estimate": "a reference measurement on an RTX 5060 Ti 16 GB, scaled to this card with its data-sheet throughput",
@@ -484,7 +485,8 @@ def _hardware_brief(dev: dict[str, Any]) -> dict[str, Any]:
     """Die rechnende Karte für Agenten: wie sie rechnet und worauf die Zeiten dort beruhen (hardware.profile)."""
     path = dev.get("path")
     how = {"fp4": "NVIDIA, NVFP4 in hardware (RTX 50): use the -nvfp4 versions",
-           "int8": "NVIDIA, INT8 (RTX 20 to 40): use the -int8 versions",
+           "int8": "NVIDIA, INT8 (RTX 20 to 40): use the -int8 versions; LTX-2.5 on RTX 30/40 with up to 16 GB as "
+                   "-w4a8 (list_models marks it)",
            "fp16": "NVIDIA, FP16",
            "amd": "AMD Radeon through ROCm (experimental): use the versions list_models marks as recommended",
            "vulkan": "Vulkan engine (stable-diffusion.cpp), no CUDA or ROCm: only the models list_models marks "
@@ -649,8 +651,9 @@ async def list_models(kind: str | None = None, detailed: bool = False) -> list[d
     """All known models with installation status, size, VRAM requirement and license.
 
     Args:
-        kind: 'image', 'audio', 'video', '3d', 'lora', 'upscale' (SeedVR2 for restore_image) or
-            'video_upscale' (RelayVSR for upscale_video);
+        kind: 'image', 'audio', 'video', '3d', 'lora', 'speech' (Qwen3-TTS for generate_speech), 'talking_photo'
+            (TalkingHead for talking_photo), 'upscale' (SeedVR2 for restore_image) or 'video_upscale' (RelayVSR
+            for upscale_video);
             None = all. LoRAs carry their family (which models they fit) and 'trigger' words for the prompt;
             LoRA files added from this computer (add_lora) carry uploaded=true. Models carry fits_vram and, where
             a time is known, typical_s with typical_for (what was timed) and typical_basis (measured on this card
@@ -1158,6 +1161,8 @@ async def talking_photo(
     head_motion: float | None = None,
     gestures: bool = False,
     seed: int | None = None,
+    speech_model_id: str | None = None,
+    model_id: str | None = None,
     project_id: str | None = None,
     wait: bool = True,
 ) -> dict[str, Any]:
@@ -1168,8 +1173,8 @@ async def talking_photo(
     Give the speech either as a recording (audio_asset_id or audio_path: a generate_speech result, a sound file, a video
     with sound; at most 30 s) or as text: then the narrator voice speaks it first (text with voice = a one-sentence
     voice description, or voice_asset_id + voice_text to keep a voice), in the same job; the voice line is a result too.
-    Best: one face, from the front, mouth closed, the face not tiny. Trained on English and Nepali: other languages work,
-    the lips match them less closely (the user judges the lip sync; you cannot hear it). Needs talkinghead-ampixa
+    Best: one face, from the front, mouth closed, the face not tiny. Trained on English and Nepali; with other
+    languages check the result (the user judges the lip sync; you cannot hear it). Needs talkinghead-ampixa
     (list_models(kind='talking_photo'), 0.4 GB, ask before downloading); audio.cpp (88 MB) loads itself the first time.
     Measured on an RTX 5060 Ti, photo 1920x1088: 7.8 s of speech in 42 s (quality "full") or 17 s ("fast"), plus about
     6 s per 5 s for the MP4 and the lossless copy.
@@ -1184,11 +1189,14 @@ async def talking_photo(
         voice_asset_id: With text: keep the voice of this recording instead (voice_text = its exact words).
         voice_text: The exact words of voice_asset_id.
         language: Language of the text (auto, de, en, fr, es, it, pt, ru, zh, ja, ko).
-        quality: "full" (default, the larger renderer) or "fast" (about 2.5 times as fast, slightly softer).
+        quality: "full" (default, the larger renderer) or "fast" (two to two and a half times as fast, slightly
+            softer).
         emotion: neutral, happy, sad, angry, surprise, fear, disgust or contempt; None = as trained.
         head_motion: 0 to 2, how much the head moves; None = 1.
         gestures: True adds nods and tilts from the stress of the recording.
         seed: For reproducible motion (default 42).
+        speech_model_id: With text: the speech model (None = the active one, Qwen3-TTS).
+        model_id: The TalkingHead model (None = the active one).
         project_id: A Studio project: the result goes into its folder. Without it the video lands next to the photo.
         wait: False returns the job_id at once; then job_status(job_id, wait_s=600).
 
@@ -1221,7 +1229,7 @@ async def talking_photo(
     payload = {"image_asset_id": image_asset_id, "audio_asset_id": audio_asset_id, "text": text, "voice": voice,
                "voice_asset_id": voice_asset_id, "voice_text": voice_text, "language": language, "quality": quality,
                "emotion": emotion, "head_motion": head_motion, "gestures": gestures, "seed": seed,
-               "project_id": project_id}
+               "speech_model_id": speech_model_id, "model_id": model_id, "project_id": project_id}
     return await _generate("/api/generate/talking-photo", payload, ctx, wait=wait)
 
 
@@ -1475,7 +1483,8 @@ async def generate_video(
     job_id at once, then call job_status(job_id, wait_s=600) until done. A blocking call that runs
     out of time also returns pending=true with the job_id instead of an error; never submit again.
 
-    RECOMMENDED: LTX-2.5 (ltx25-distilled-nvfp4, or ltx25-distilled-int8 on RTX 20/30/40):
+    RECOMMENDED: LTX-2.5 (ltx25-distilled-nvfp4 on RTX 50, ltx25-distilled-w4a8 on RTX 30/40 with up to 16 GB,
+    ltx25-distilled-int8 on RTX 20 and with 24 GB; list_models marks the right one as recommended):
     picture and sound in one pass, MP4. Use fps=24, sizes from its features.sizes: 1920x1088
     (1080p) for final videos, about twice as long as 1280x704 (720p, for drafts) -- say so
     to the user. Frames 97 = 4 s, 121 = 5 s, up to 481 = 20 s.

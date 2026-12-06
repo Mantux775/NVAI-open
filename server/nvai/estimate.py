@@ -302,6 +302,7 @@ TALK_ENCODE_PER_S, TALK_LOAD_S, SPEECH_CHARS_PER_S = 1.2, 3.0, 14.0
 def _talking_photo(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> dict[str, Any]:
     speech_s: float | None = None
     extra = 0.0
+    cold: dict[str, Any] = {}
     if p.get("audio_asset_id"):
         a = db.get_asset(str(p["audio_asset_id"]))
         meta = (a.meta or {}) if a is not None else {}
@@ -311,11 +312,13 @@ def _talking_photo(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> d
                 break
     elif str(p.get("text") or "").strip() or p.get("text_chars"):
         # Die Oberfläche schickt statt des Textes seine Länge (text_chars, gerundet), damit nicht jeder Tastendruck fragt
-        chars = len(str(p.get("text") or "").strip()) or int(p.get("text_chars") or 0)
+        # text_chars höchstens so lang wie ein erlaubter Text (seit 1.8.1; die Oberfläche schickt nur die Länge)
+        chars = len(str(p.get("text") or "").strip()) or min(max(int(p.get("text_chars") or 0), 0), 1500)
         speech_s = chars / SPEECH_CHARS_PER_S
         tts = one("tts", {k: p.get(k) for k in ("voice", "voice_asset_id", "voice_text", "language")}
                   | {"text": p.get("text") or "x" * chars, "model_id": p.get("speech_model_id")}, comfy_up, prof)
         extra = float(tts.get("seconds") or 0.0)
+        cold = dict(tts.get("cold") or {})  # Start der Sprecherstimme (seit 1.8.1 mitgezählt)
     if speech_s is None:
         return {"seconds": None, "source": "unknown", "runs": 0, "cold": {}, "model_id": p.get("model_id")}
     speech_s = min(speech_s, 30.0)
@@ -325,9 +328,11 @@ def _talking_photo(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> d
     source = "estimate"
     if speed:
         secs /= float(speed)
-    if prof.get("name") != prof.get("reference"):
+    # Seit 1.8.1 über die Katalog-ID: Der Name von nvidia-smi („… RTX 5060 Ti“) traf REFERENCE_NAME nie
+    if prof.get("catalog_id") != hardware.REFERENCE_ID:
         source = "rough"  # nur auf der Referenzkarte gemessen; Vulkan-Tempo anderer Karten weicht stärker ab
-    return {"seconds": round(secs + extra, 1), "source": source, "runs": 0, "cold": {}, "model_id": p.get("model_id")}
+    return {"seconds": round(secs + extra, 1), "source": source, "runs": 0, "cold": cold,
+            "model_id": p.get("model_id")}
 
 
 def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] | None = None) -> dict[str, Any]:
