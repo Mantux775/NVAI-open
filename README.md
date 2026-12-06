@@ -23,6 +23,8 @@ Install, open, pick what you want to make: NVAI-open downloads exactly the model
 
 <p align="center"><sub>The Studio. NVAI-open guides you from the idea to the finished file: every button names the next step and how long it takes.</sub></p>
 
+<details><summary><kbd>&nbsp;Features&nbsp;▾&nbsp;</kbd></summary>
+
 - **[Studio](#studio-whole-videos-from-scenes):** build a whole video from scenes, cut it and export it with your graphics card's encoder.
 - **[Swap in a face](#from-a-portrait-to-a-video):** a person from a photo (someone who agreed to it) in a new role, as a start image from FLUX 3 and a video with sound from LTX-2.5.
 - **[Camera and motion from a blocking](#from-a-grey-blocking-to-a-film-shot):** a grey animation from Blender sets the camera and the motion, one character sheet per person sets who is seen, and MiniMax H3 makes the shot.
@@ -37,6 +39,8 @@ Install, open, pick what you want to make: NVAI-open downloads exactly the model
 - **[AI agents](#claude-code-and-other-ai-agents-your-assets-on-request):** Claude Code, WorkBuddy, Cursor and other agents create your assets over MCP while they work on your project.
 - **[No filter of its own](#graphics-cards-and-uncensored-models):** uncensored models are one click away. You are responsible for what you make.
 - **[Windows and Mac](#mac-app-photocraft-add-on-ios)**, NVIDIA, AMD Radeon and Intel Arc, and an add-on for the photo editor PhotoCraft.
+
+</details>
 
 ### From a portrait to a video
 
@@ -426,6 +430,8 @@ Die Downloads für Windows und Mac stehen [oben](#download). Installieren, öffn
 
 <p align="center"><sub>Das Studio. NVAI-open führt dich von der Idee bis zur fertigen Datei: Jeder Knopf nennt den nächsten Schritt und wie lange er dauert.</sub></p>
 
+<details><summary><kbd>&nbsp;Funktionen&nbsp;▾&nbsp;</kbd></summary>
+
 - **[Studio](#studio-ganze-videos-aus-szenen):** ein ganzes Video aus Szenen bauen, schneiden und mit dem Encoder der Grafikkarte exportieren.
 - **[Gesicht tauschen](#vom-porträt-zum-video):** eine Person aus einem Foto (die damit einverstanden ist) in einer neuen Rolle, als Startbild von FLUX 3 und als Video mit Ton von LTX-2.5.
 - **[Kamera und Bewegung aus einem Blocking](#vom-grauen-blocking-zur-filmszene):** Eine graue Animation aus Blender gibt Kamera und Bewegung vor, je Person ein Charakterblatt, wer zu sehen ist, und MiniMax H3 macht daraus die Szene.
@@ -440,6 +446,8 @@ Die Downloads für Windows und Mac stehen [oben](#download). Installieren, öffn
 - **[KI-Agenten](#claude-code-und-andere-ki-agenten-assets-auf-zuruf):** Claude Code, WorkBuddy, Cursor und andere Agenten erzeugen deine Assets per MCP, während sie an deinem Projekt arbeiten.
 - **[Kein eigener Filter](#grafikkarten-und-unzensierte-modelle):** unzensierte Modelle sind einen Klick entfernt. Für das, was du erzeugst, bist du selbst verantwortlich.
 - **Windows und Mac**, NVIDIA, AMD Radeon und Intel Arc, dazu ein Add-on für den Bildeditor PhotoCraft.
+
+</details>
 
 ### Vom Porträt zum Video
 
