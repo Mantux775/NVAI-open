@@ -1,5 +1,5 @@
 import { LinkText } from '../components/LinkText'
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
 
 /** Bildraster mit eigenem Scrollbereich: Ist es am Ende, scrollt das Mausrad die Seite weiter. Sonst hält Chrome die
  *  Geste im Raster fest, und mit vielen Bildern ging es nicht nach unten zum Knopf (Nutzer 22.11.2026: „ich kann nicht
@@ -27,6 +27,7 @@ import { ModelTip, Recommendations } from '../components/Recommendations'
 import { ModelEstimate } from '../components/HardwareInfo'
 import { Lightbox } from '../components/Lightbox'
 import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
+import { BLOCKING_WORKFLOW, BlockingGuide, blockingModel, takesBlocking } from '../components/BlockingGuide'
 import { PhotoCrop } from '../components/PhotoCrop'
 import { locale, t } from '../i18n'
 import { I2V_WORKFLOWS, OPTIONAL_START_WORKFLOWS, startImageUse } from '../videoStart'
@@ -242,7 +243,13 @@ const EXTEND_PROMPT = 'The same scene continues seamlessly beyond the edges, in 
   + 'and the same perspective.'
 
 export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onShowModels, focus, preset, onOpenStudio }: Props) {
-  const [mode, setMode] = useState<Mode>('image')
+  const [mode, setModeRaw] = useState<Mode>('image')
+  // Eigener Eintrag „Blocking“ (Nutzer 6.12.2026: „der Block feature ist ein bisschen zu versteckt … unter generieren es
+  // als eigenen topic eintrag eintragen mit allen hilfe tools dafür und tipps“): rechnet wie Video, zeigt aber nur
+  // Modelle, die ein Blocking nehmen, nur den Weg „Layout-Video“ und die Hilfe (BlockingGuide) darüber. Modell und Weg
+  // von Video kommen beim Verlassen zurück.
+  const [blocking, setBlocking] = useState(false)
+  const videoBefore = useRef<{ model: string; way: VideoWay } | null>(null)
   const [models, setModels] = useState<ModelInfo[]>([])
   const [modelId, setModelId] = useState<Record<Mode, string>>({
     image: '', audio: '', speech: '', video: '', '3d': '', restore: '',
@@ -515,6 +522,28 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const controlsRef = useRef<HTMLElement>(null)
   const promptRef = useRef<HTMLTextAreaElement>(null)
 
+  // Jeder Wechsel des Reiters verlässt „Blocking“ und gibt Video sein Modell und seinen Weg zurück
+  const setMode = (m: Mode) => {
+    if (blocking) {
+      const before = videoBefore.current
+      videoBefore.current = null
+      setBlocking(false)
+      if (before) {
+        if (before.model) setModelId((cur) => ({ ...cur, video: before.model }))
+        setWay(before.way)
+      }
+    }
+    setModeRaw(m)
+  }
+  const enterBlocking = () => {
+    if (!blocking) videoBefore.current = { model: modelId.video, way }
+    setBlocking(true)
+    setModeRaw('video')
+    const m = blockingModel(models)
+    if (m) setModelId((cur) => ({ ...cur, video: m.id }))
+    setWay('layout')
+  }
+
   // Nur neu laden, wenn sich die aktiven Modelle wirklich ändern: health kommt alle 5 s als neues Objekt, und jedes Mal
   // die ganze Modellliste (samt Fragen an Hugging Face) zu holen belastete den Server
   const activeKey = JSON.stringify(health?.active_models ?? {})
@@ -773,8 +802,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       ? models.filter((m) => m.kind === 'image' && m.runnable && (m.features?.references ?? 0) > 0
         && m.features?.reference_kind !== 'style' && m.features?.restore !== false)
       // nur, was auf dieser Karte rechnet (usable, seit 0.5.35; auf NVIDIA alles)
-      : models.filter((m) => m.kind === mode && m.runnable && m.usable !== false),
-    [models, mode],
+      : models.filter((m) => m.kind === mode && m.runnable && m.usable !== false
+        && (!blocking || mode !== 'video' || takesBlocking(m))),
+    [models, mode, blocking],
   )
   const selected = available.find((m) => m.id === modelId[mode])
   const noModel = available.length === 0
@@ -796,7 +826,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   useEffect(() => {
     if (!available.length || available.some((m) => m.id === modelId[mode])) return
     const activeId = mode === 'restore' ? undefined : health?.active_models?.[mode]
-    const pick = available.find((m) => m.id === activeId)
+    const pick = (blocking && mode === 'video' ? blockingModel(available) : undefined)
+      ?? available.find((m) => m.id === activeId)
       ?? available.find((m) => (mode === 'restore' ? m.workflow === 'flux3_klein' : m.recommended))
       ?? available[0]
     setModelId((cur) => ({ ...cur, [mode]: pick.id }))
@@ -908,7 +939,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Konzept „NVAI im Fluss“, Bildschirm B: Der Weg bestimmt, welche Felder, Qualitäten und Zusätze gelten. Was nicht
   // zum Weg passt, bleibt eingestellt (zurück auf den Weg ist es wieder da), wirkt aber nicht und geht nicht in den
   // Auftrag; vorher löste die Oberfläche Konflikte still oder der Server lehnte den Auftrag ab.
-  const ways = useMemo(() => (mode === 'video' ? videoWays(selected) : []), [mode, selected])
+  const ways = useMemo(() => (mode === 'video' ? videoWays(selected).filter((w) => !blocking || w === 'layout') : []),
+    [mode, selected, blocking])
   const rules = wayRules(way)
   const wayStart = mode === 'video' && usesStart && rules.start !== 'none'
   const effStart = wayStart ? sourceId : ''
@@ -956,6 +988,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           : w === 'extend' && !extendId ? 'extend' : null)
   }
   const videoSizes = vfeat?.sizes?.length ? vfeat.sizes : VIDEO_SIZES
+  // Blocking mit MiniMax H3 Referenz: ihr eigenes 768p-Format vorwählen (so gemessen: 8 s in rund 31 min)
+  useEffect(() => {
+    if (!blocking || selected?.workflow !== BLOCKING_WORKFLOW) return
+    const z = (vfeat?.sizes ?? []).find((x) => x.w === 1344 && x.h === 768)
+    if (z && (vidSize.w !== z.w || vidSize.h !== z.h)) setVidSize(z)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nur beim Betreten und beim Wechsel des Modells
+  }, [blocking, selected?.id])
   // Andere Videomodelle mit festen Angaben im Katalog (features.fps, default_frames): Bildrate und Länge des Modells
   // statt der Wan-Vorgaben, sobald es gewählt wird.
   useEffect(() => {
@@ -1015,7 +1054,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   }, [recFor])
   useEffect(() => {
     if (videoSizes.some((s) => s.label === vidSize.label)) return
-    const [w, h] = vfeat?.recommended?.size ?? [0, 0]
+    // läuft nach der Blocking-Vorwahl oben und würde sie sonst beim Modellwechsel überschreiben
+    const [w, h] = blocking && selected?.workflow === BLOCKING_WORKFLOW ? [1344, 768] : vfeat?.recommended?.size ?? [0, 0]
     setVidSize(videoSizes.find((s) => s.w === w && s.h === h) ?? videoSizes[0])
   }, [videoSizes, vidSize.label])
   // „Das Format folgt dem Startbild“ (Konzept, Weg „Mit Startbild“; CLAUDE.md: Seitenverhältnis des Startbilds treffen):
@@ -2101,7 +2141,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [want, setWant] = useState<Partial<Record<Mode, string>>>({})
   // Auf Radeon allein läuft 3D nicht (CUDA-Erweiterungen): dann kein Laden anbieten, textureNotice sagt es
   const amdOnly = !!health?.gpus?.some((g) => g.vendor === 'amd') && !health?.gpus?.some((g) => g.vendor === 'nvidia')
-  const missing = useMemo(() => (mode === '3d' && amdOnly ? [] : missingChoices(models, mode)), [models, mode, amdOnly])
+  const missing = useMemo(() => (mode === '3d' && amdOnly ? []
+    : blocking && mode === 'video'
+      ? models.filter((m) => m.workflow === BLOCKING_WORKFLOW && !m.installed && m.usable !== false && !m.custom).slice(0, 1)
+      : missingChoices(models, mode)), [models, mode, amdOnly, blocking])
   const wantModel = want[mode] ? models.find((m) => m.id === want[mode] && !available.some((a) => a.id === m.id)) : undefined
   const need = mode === 'restore' && !restoreEdits ? undefined : wantModel ?? (noModel ? missing[0] : undefined)
   // Das empfohlene Modell fehlt, gewählt ist eins außerhalb der empfohlenen Familien (etwa Wan statt LTX-2.5): ModelNeed
@@ -2113,7 +2156,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       return {}
     }
   })
-  const recMissing = !need && selected && !recDismissed[mode] && !MODE_FAMILIES[mode].includes(selected.family)
+  const recMissing = !need && !blocking && selected && !recDismissed[mode] && !MODE_FAMILIES[mode].includes(selected.family)
     && !(mode === '3d' && amdOnly) && (mode !== 'restore' || restoreEdits)
     ? pickMissing(models, (m) => fitsMode(m, mode as GenMode), MODE_FAMILIES[mode].slice(0, 1)) : undefined
   // Hier geladen: danach gleich dieses Modell wählen
@@ -3800,22 +3843,48 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               setError(err instanceof Error ? err.message : String(err))
             }
           }} />
-        <div className={(MODES.length === 6 ? 'mode-switch six' : MODES.length === 5 ? 'mode-switch five' : 'mode-switch four')
-          + (leftWidth && leftWidth < 600 ? ' narrow' : '')}>
+        <div className={'mode-switch seven' + (leftWidth && leftWidth < 600 ? ' narrow' : '')}>
           {MODES.map((m) => (
-            <button
-              key={m.id}
-              className={mode === m.id ? 'mode active' : 'mode'}
-              onClick={() => setMode(m.id)}
-              disabled={busy}
-            >
-              <span className="icon">{m.icon}</span>
-              {m.label}
-            </button>
+            <Fragment key={m.id}>
+              <button
+                className={mode === m.id && !blocking ? 'mode active' : 'mode'}
+                onClick={() => setMode(m.id)}
+                disabled={busy}
+              >
+                <span className="icon">{m.icon}</span>
+                {m.label}
+              </button>
+              {m.id === 'video' && (
+                <button className={blocking ? 'mode active' : 'mode'} onClick={enterBlocking} disabled={busy}
+                  title={t('Vom grauen Blocking zur Filmszene: Kamera und Bewegung aus Blender, Figuren aus Charakterblättern',
+                    'From a grey blocking to a film shot: camera and motion from Blender, characters from character sheets')}>
+                  <span className="icon">▦</span>
+                  Blocking
+                </button>
+              )}
+            </Fragment>
           ))}
         </div>
 
-        <Recommendations mode={mode} />
+        {!blocking && <Recommendations mode={mode} />}
+        {blocking && mode === 'video' && (
+          <BlockingGuide models={models} downloads={downloads} selected={selected} onShowModels={onShowModels}
+            onPickModel={(id) => setModelId((cur) => ({ ...cur, video: id }))}
+            onGuide={(a) => {
+              setLayoutUploads((list) => [a, ...list])
+              setGuideId(a.id)
+              setWay('layout')
+              setSlotOpen(null)
+              // das Beispiel ist 8 s lang (192 Bilder mit 24 fps, im 17k+5-Raster)
+              if (isLtx25) setLtxSeconds(8)
+              else setFrames(192)
+            }}
+            hasPrompt={!!prompt.trim()}
+            onPrompt={(text) => {
+              setPrompt(text)
+              window.requestAnimationFrame(() => promptRef.current?.focus())
+            }} />
+        )}
 
         {mode === 'restore' ? restoreControls() : mode === 'speech' ? speechControls() : mode === '3d' ? (
           <>
@@ -4471,7 +4540,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         <div className="gen-submit">
           {chipRow()}
           {sizeCaution()}
-          {need && (
+          {need && blocking && (
+            <p className="hint warn small">{t(`Erst ${need.name} laden (oben, Schritt 1).`, `Download ${need.name} first (above, step 1).`)}</p>
+          )}
+          {need && !blocking && (
             <ModelNeed model={need} why={NEED_WHY[mode]} downloads={downloads}
               alternative={wantModel ? selected ?? null : null}
               onUseAlternative={() => setWant((w) => ({ ...w, [mode]: undefined }))}

@@ -232,6 +232,9 @@ FEATURES_TINY: dict[str, Any] = {
     "distilled": {"steps": TINY_STEPS, "fixed": True, "sampler": "euler", "sigmas_node": "H3TinyFewStepSigmas"},
     "sparse_attention": ["sol-attn"],
     "recommended": {},
+    # Kein Vorlagenvideo: jobs._prepare_layout reicht es nur bei der Referenz-Fassung weiter, H3-Tiny lehnte es ab
+    # (gefunden 6.12.2026 beim Eintrag „Blocking“); ungetestet, deshalb aus statt freigeschaltet
+    "guide_video": False,
     "tested": TESTED.get(MODEL_ID_TINY, ""),
     "prompt_hint": (
         "Wie bei der Referenz-Fassung: Referenzen im Prompt als <Picture 1>, <Picture 2> … ansprechen und sagen, was "

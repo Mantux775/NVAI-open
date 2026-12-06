@@ -41,7 +41,7 @@ What mattered, from four versions:
 
 ## 2. Character sheets
 
-Under Generate → Video, below the reference images (and at a Studio scene with MiniMax H3 Reference),
+Under Generate → Blocking (or Video), below the reference images, and at a Studio scene with MiniMax H3 Reference,
 **＋ Create character sheet** paints one sheet per person from a short description: a large close-up on the left, four
 full-body views on the right (front, three-quarter, profile, back), FLUX 3 at 1920 × 1280. Describe age, origin with
 facial features, hair, clothing and shoes, in English.
@@ -54,9 +54,11 @@ place. About 3 min per sheet; make two and pick one.
 
 ## 3. MiniMax H3 with the blocking as `<Video 1>`
 
-Generate → Video → **MiniMax H3 Reference** → path **Layout video**: the blocking is `<Video 1>`, the sheets are
-`<Picture 1>`, `<Picture 2>` in their order. In the Studio the scene shows the same, with the character sheets right
-below the path.
+Generate → **Blocking** picks MiniMax H3 Reference, the path **Layout video** and 1344 × 768 by itself. Above it a
+guide leads through four steps: download the model if it is missing, take the example blocking or the Blender
+script, make the character sheets, insert a prompt template, with the tips below. The blocking is `<Video 1>`, the
+sheets are `<Picture 1>`, `<Picture 2>` in their order. In the Studio every video scene has the same guide as the
+fold **Blocking**, with the character sheets right below the path.
 
 ![The Studio with the scene: layout video, the two character sheets as Picture 1 and 2, the prompt, and the result in the monitor](images/studio-character-sheets.jpg)
 

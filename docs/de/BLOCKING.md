@@ -42,7 +42,7 @@ Was zählte, aus vier Fassungen:
 
 ## 2. Charakterblätter
 
-Unter Generieren → Video, unter den Referenzbildern (und an einer Studio-Szene mit MiniMax H3 Referenz), malt
+Unter Generieren → Blocking (oder Video), unter den Referenzbildern, und an einer Studio-Szene mit MiniMax H3 Referenz malt
 **＋ Charakterblatt erstellen** aus einer kurzen Beschreibung ein Blatt je Person: links eine große Nahaufnahme, rechts
 vier Ansichten der ganzen Figur (vorn, Dreiviertel, Profil, Rücken), FLUX 3 in 1920 × 1280. Alter, Herkunft mit
 Gesichtszügen, Haare, Kleidung und Schuhe beschreiben, auf Englisch.
@@ -55,9 +55,11 @@ zurück. Rund 3 min je Blatt; zwei machen und eins wählen.
 
 ## 3. MiniMax H3 mit dem Blocking als `<Video 1>`
 
-Generieren → Video → **MiniMax H3 Referenz** → Weg **Layout-Video**: Das Blocking ist `<Video 1>`, die Blätter sind
-`<Picture 1>`, `<Picture 2>` in ihrer Reihenfolge. Im Studio zeigt die Szene dasselbe, die Charakterblätter gleich
-unter dem Weg.
+Generieren → **Blocking** wählt MiniMax H3 Referenz, den Weg **Layout-Video** und 1344 × 768 von selbst. Darüber führt
+eine Hilfe durch vier Schritte: das Modell laden, falls es fehlt, das Beispiel-Blocking oder das Blender-Skript
+nehmen, die Charakterblätter machen, eine Prompt-Vorlage einsetzen, darunter die Tipps. Das Blocking ist
+`<Video 1>`, die Blätter sind `<Picture 1>`, `<Picture 2>` in ihrer Reihenfolge. Im Studio hat jede Videoszene
+dieselbe Hilfe als Klappmenü **Blocking**, die Charakterblätter gleich unter dem Weg.
 
 ![Das Studio mit der Szene: Layout-Video, die zwei Charakterblätter als Picture 1 und 2, der Prompt und das Ergebnis im Monitor](../images/studio-character-sheets-de.jpg)
 

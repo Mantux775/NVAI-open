@@ -44,6 +44,7 @@ import { ASSET_MIME, selIds, TRANSITION_LABEL, type Selection } from './Timeline
 import { startImageUse } from '../videoStart'
 import { Section } from './Section'
 import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
+import { BlockingGuide, takesBlocking } from '../components/BlockingGuide'
 
 interface Props {
   project: StudioProject
@@ -407,6 +408,24 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
             startEta={startEta} earlier={earlier} />
           {sheetsUp && <SceneRefs p={p} s={s} model={model} update={update} />}
         </div>
+      )}
+      {video && (
+        // Blocking als Klappmenü in der Szene (Nutzer 6.12.2026: „im studio genau so in der szene als klapp menü“):
+        // Modell wählen oder laden, Beispiel-Blocking, Blender-Skript, Prompt-Vorlage und Tipps
+        <Section id="scene.blocking" title={t('Blocking: Kamera und Bewegung aus Blender', 'Blocking: camera and motion from Blender')}
+          summary={takesBlocking(model)
+            ? (way === 'layout' && q.guide_asset_id ? t('Blocking gewählt', 'blocking chosen') : t('Modell nimmt ein Blocking', 'model takes a blocking'))
+            : t('graues Blocking, Charakterblätter, MiniMax H3', 'grey blocking, character sheets, MiniMax H3')}>
+          <BlockingGuide compact models={models} downloads={flow?.downloads} selected={model} onShowModels={onShowModels}
+            folder={p.folder}
+            onPickModel={(id) => update({ model_id: id, ...(way === 'layout' ? {} : wayChange(s, 'layout', null)) })}
+            onGuide={(a) => {
+              const fields = wayChange(s, 'layout', null)
+              update({ ...fields, params: { ...(fields.params as Record<string, unknown>), guide_asset_id: a.id } })
+            }}
+            hasPrompt={!!s.prompt.trim()}
+            onPrompt={(text) => update({ prompt: text })} />
+        </Section>
       )}
       <div ref={promptBox} className="sf-stack">
         <Field

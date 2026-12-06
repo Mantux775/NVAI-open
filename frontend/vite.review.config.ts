@@ -6,6 +6,8 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [react()],
   base: './',
+  // frontend/public (Beispiel-Blocking, 2,9 MB) gehört nur zur App, nicht in die Prüf-App
+  publicDir: false,
   build: {
     outDir: 'dist-review',
     emptyOutDir: true,

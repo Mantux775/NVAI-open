@@ -127,7 +127,9 @@ time left; "Show" jumps to the result.
    (since 0.5.15) still images offer reference images with FLUX.2 Klein. With MiniMax H3 Reference (since 1.8.5)
    the **character sheets** sit right below the path, as `<Picture 1>`, `<Picture 2>` … in the prompt; "＋ Create
    character sheet" there paints one from a description and puts it into the project folder, with the small faces
-   recomputed from the close-up.
+   recomputed from the close-up. Since 1.8.6 every video scene has the fold **Blocking**: it selects MiniMax H3
+   Reference (or offers to download it), takes the example blocking or saves the Blender script, and inserts a prompt
+   template, with the tips; the same guide as Generate → Blocking.
 
    ![References and extras of a scene with FLUX 3](images/studio-extras.jpg)
 

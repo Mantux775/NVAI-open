@@ -128,7 +128,10 @@ ist, mit Restzeit; „Zeigen“ springt zum Ergebnis.
    wählen; ein Klick entfernt sie. Auf dem Mac (seit 0.5.15) gibt es Referenzbilder für Standbilder mit FLUX.2 Klein.
    Bei MiniMax H3 Referenz (seit 1.8.5) stehen die **Charakterblätter** gleich unter dem Weg, im Prompt `<Picture 1>`,
    `<Picture 2>` …; „＋ Charakterblatt erstellen“ malt dort eins aus einer Beschreibung und legt es in den
-   Projektordner, die kleinen Gesichter mit der Nahaufnahme nachgerechnet.
+   Projektordner, die kleinen Gesichter mit der Nahaufnahme nachgerechnet. Seit 1.8.6 hat jede Videoszene das
+   Klappmenü **Blocking**: Es wählt MiniMax H3 Referenz (oder bietet das Laden an), nimmt das Beispiel-Blocking oder
+   speichert das Blender-Skript und setzt eine Prompt-Vorlage ein, mit den Tipps; dieselbe Hilfe wie Generieren →
+   Blocking.
 
    ![Vorlagen und Zusätze einer Szene mit FLUX 3](../images/studio-extras-de.jpg)
 

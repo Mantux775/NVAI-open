@@ -23,6 +23,8 @@ INCLUDE = [
     ("server/openapi.json", "server/openapi.json"),
     ("frontend/src", "frontend/src"),
     ("frontend/index.html", "frontend/index.html"),
+    # static files served as they are (since 1.8.6: the example blocking and its Blender script)
+    ("frontend/public", "frontend/public"),
     # review app (NVAI-Pruefer.html): entry page, build config and the script that inlines it into one file
     ("frontend/review.html", "frontend/review.html"),
     ("frontend/vite.review.config.ts", "frontend/vite.review.config.ts"),

@@ -6,13 +6,13 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.8.5 is here:** MiniMax H3 follows a grey blocking video for camera and motion, and "＋ Create character sheet" paints a character for the video with clean eyes in every view ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.5)).
+**Version 1.8.6 is here:** Generate has its own "Blocking" tab, and every Studio video scene a "Blocking" fold: from the model download to an example blocking, the Blender script and a prompt template ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.6)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.8.5.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.5/NVAI-open-Setup-1.8.5.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.8.6.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.6/NVAI-open-Setup-1.8.6.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
 Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
@@ -67,7 +67,7 @@ A rough grey animation from Blender sets the camera and the motion, one characte
 
 ![At 2.5 s: left the grey blocking from Blender with two mannequins on a street that starts to rise, right MiniMax H3 with the same shot, a couple on a Paris street that curls upward](docs/images/blocking-to-film.jpg)
 
-In Generate → Video choose MiniMax H3 Reference and the path "Layout video"; "＋ Create character sheet" paints the people with clean eyes in every view. MiniMax H3 needs its own license in the EU, the UK, South Korea and the USA. The Blender script and file, the prompt and the times: [From a grey blocking to a film shot](docs/BLOCKING.md); how the example was made: [Folding City](docs/FOLDING_CITY.md).
+Choose Generate → Blocking: it sets up MiniMax H3 Reference and leads through the model, the blocking (an example and a Blender script are included), the character sheets and the prompt; in the Studio the same guide is the fold "Blocking" of every video scene. "＋ Create character sheet" paints the people with clean eyes in every view. MiniMax H3 needs its own license in the EU, the UK, South Korea and the USA. The Blender script and file, the prompt and the times: [From a grey blocking to a film shot](docs/BLOCKING.md); how the example was made: [Folding City](docs/FOLDING_CITY.md).
 
 ### A photo that speaks
 
@@ -86,15 +86,16 @@ Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
 
 ## What's new
 
-December 2026: NVAI-open 1.8.5 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.5)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.8.6 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.6)); the Mac app stays at 1.8.4
 
+- **Blocking, easy to find** (1.8.6): its own tab in Generate and a fold at every Studio video scene, from the model download to an example blocking, the Blender script and a prompt template. [How it works](docs/BLOCKING.md)
 - **From grey blocking to film shot** (1.8.5): MiniMax H3 takes a blocking from Blender as `<Video 1>` for camera and motion; character sheets come with the small faces recomputed. [How it works](docs/BLOCKING.md)
 - **Import check, licenses, fixes** (1.8.1–1.8.4): imports are checked and repaired (Windows scenes on the Mac), the license of every part a model loads, INT8 attention proven per job. [Notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.4)
 - **A photo that speaks** (1.8.0): in Generate → Speech a portrait speaks a line of the narrator voice, lips, head and eyelids move with it, on any card. Plus LTX-2.5 in 4 bits for RTX 30/40. [Step by step](docs/TALKING_PHOTO.md)
-- **MiniMax H3 with 20 steps** (1.7.1): the turbo LoRA is no longer preselected; at 1080p it lost side action and much of the sound. [Comparison](docs/MODELS.md#minimax-h3-since-0518)
 
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **MiniMax H3 with 20 steps** (1.7.1): the turbo LoRA is no longer preselected; at 1080p it lost side action and much of the sound. [Comparison](docs/MODELS.md#minimax-h3-since-0518)
 - **Fast decoding and ducking** (1.7.0): "Fast decoding" decodes an LTX-2.5 clip in less than half the time; in the Studio the music drops under every spoken line. What works best for what: [Settings](docs/SETTINGS.md)
 - **Cleaner LTX-2.5 videos** (1.6.1): no more soft, doubled frame and face change at 2.3 s and 4.7 s; NVAI-open now decodes each clip in one piece, in the same time. Render older clips again. [Details](docs/MODELS.md#ltx-25)
 - **Resume after a crash** (1.6.0): long videos save every finished stage; after a crash, a power cut or a stop, "↻ Resume" continues there with the same seed and gives the same video. [Details](docs/STUDIO.md#interrupted-jobs)
@@ -106,7 +107,6 @@ December 2026: NVAI-open 1.8.5 for Windows ([release notes](https://github.com/M
 - **Türkçe** (1.5.0): Turkish joins Deutsch, 简体中文 and Français in the language list at the top right (Chinese and French are based on a contribution by NeoTiko, [#4](https://github.com/Mantux775/NVAI-open/pull/4)).
 - **Smaller and older Radeons** (1.5.0, experimental): LTX-2.5 with sound through Vulkan, a sharper Wan 2.2 TI2V, GGUF models also on Radeons with 8 GB and ROCm, a rough time on every model. [Which card gets which models](docs/CARDS.md)
 - **Studio: sound and full screen** (1.4.0, also on the Mac): "Detach audio" makes a video's sound its own clip, "Link" keeps clips together; the preview goes full screen (F) with a right-click menu. [Details](docs/STUDIO.md#tools-right-click-and-tracks)
-- **Older Radeons and Intel cards** (1.4.0, experimental): FLUX.2 Klein 4B, Z-Image Turbo and Wan 2.2 TI2V 5B through Vulkan; video now runs on the card instead of the processor. [Which card gets which models](docs/CARDS.md)
 - **Real print on products** (1.3.0): "🏷 Restore print" lays the real print from a sharp picture onto melted product print, steady and without edges; small products get a search box. [Details](docs/MODELS.md#restoring-melted-product-print-since-130)
 - **Uncensored video models** (1.2.3): Wan 2.2 Rapid AIO Mega v12 by Phr00t and its NSFW merge (text, start image or start and end image); the filter "Uncensored" lists them under Models. [Details](docs/MODELS.md#other-video-models)
 - **MiniMax H3, with a license warning** (since 0.5.18): video with stereo sound. **Its license forbids any use in the EU, the UK, South Korea and the USA without a separate license from MiniMax, and nothing made with it may be published.** [Details](docs/MODELS.md#minimax-h3-since-0518)
@@ -474,7 +474,7 @@ Eine grobe graue Animation aus Blender gibt Kamera und Bewegung vor, je Person e
 
 ![Bei 2,5 s: links das graue Blocking aus Blender mit zwei Puppen auf einer Straße, die anzusteigen beginnt, rechts MiniMax H3 mit derselben Einstellung, ein Paar auf einer Pariser Straße, die sich nach oben biegt](docs/images/blocking-to-film.jpg)
 
-Unter Generieren → Video MiniMax H3 Referenz und den Weg „Layout-Video“ wählen; „＋ Charakterblatt erstellen“ malt die Personen mit sauberen Augen in jeder Ansicht. MiniMax H3 braucht in der EU, in Großbritannien, Südkorea und den USA eine eigene Lizenz. Blender-Skript und -Datei, Prompt und Zeiten: [Vom grauen Blocking zur Filmszene](docs/de/BLOCKING.md); wie das Beispiel entstand: [Faltende Stadt](docs/de/FALTENDE_STADT.md).
+Generieren → Blocking wählen: Es stellt MiniMax H3 Referenz ein und führt durch Modell, Blocking (ein Beispiel und ein Blender-Skript sind dabei), Charakterblätter und Prompt; im Studio ist dieselbe Hilfe das Klappmenü „Blocking“ jeder Videoszene. „＋ Charakterblatt erstellen“ malt die Personen mit sauberen Augen in jeder Ansicht. MiniMax H3 braucht in der EU, in Großbritannien, Südkorea und den USA eine eigene Lizenz. Blender-Skript und -Datei, Prompt und Zeiten: [Vom grauen Blocking zur Filmszene](docs/de/BLOCKING.md); wie das Beispiel entstand: [Faltende Stadt](docs/de/FALTENDE_STADT.md).
 
 ### Ein Foto, das spricht
 
@@ -493,15 +493,16 @@ Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRE
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.8.5 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.5)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.8.6 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.6)); die Mac-App bleibt bei 1.8.4.
 
+- **Blocking leicht zu finden** (1.8.6): eigener Reiter unter Generieren, Klappmenü an jeder Videoszene im Studio, vom Laden des Modells bis zu Beispiel-Blocking, Blender-Skript und Prompt-Vorlage. [So geht's](docs/de/BLOCKING.md)
 - **Vom grauen Blocking zur Filmszene** (1.8.5): MiniMax H3 nimmt ein Blocking aus Blender als `<Video 1>` für Kamera und Bewegung; Charakterblätter mit nachgerechneten Gesichtern. [So geht's](docs/de/BLOCKING.md)
 - **Import-Prüfung, Lizenzen, Korrekturen** (1.8.1–1.8.4): Importe werden geprüft und repariert (Windows-Szenen auf dem Mac), Lizenz jedes Teils, INT8-Beleg je Auftrag. [Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.4)
 - **Ein Foto, das spricht** (1.8.0): Unter Generieren → Sprache spricht ein Porträt einen Satz der Sprecherstimme; Lippen, Kopf und Lider bewegen sich mit. Dazu LTX-2.5 in 4 Bit für RTX 30/40. [Schritt für Schritt](docs/de/SPRECHENDES_FOTO.md)
-- **MiniMax H3 mit 20 Schritten** (1.7.1): Die Turbo-LoRA ist nicht mehr vorgewählt; in 1080p fehlten damit Nebenhandlung und viel vom Ton. [Vergleich](docs/de/MODELLE.md#minimax-h3-seit-0518)
 
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **MiniMax H3 mit 20 Schritten** (1.7.1): Die Turbo-LoRA ist nicht mehr vorgewählt; in 1080p fehlten damit Nebenhandlung und viel vom Ton. [Vergleich](docs/de/MODELLE.md#minimax-h3-seit-0518)
 - **Schnell dekodieren und Ducking** (1.7.0): „Schnell dekodieren“ braucht für einen LTX-2.5-Clip weniger als die halbe Zeit; im Studio wird die Musik unter jedem Satz leiser. Was wofür passt: [Einstellungen](docs/de/EINSTELLUNGEN.md)
 - **Sauberere LTX-2.5-Videos** (1.6.1): kein weiches, doppeltes Bild und kein Gesichtswechsel mehr bei 2,3 s und 4,7 s; NVAI-open dekodiert jeden Clip in einem Stück, in derselben Zeit. Ältere Clips neu rechnen. [Einzelheiten](docs/de/MODELLE.md#ltx-25)
 - **Fortsetzen nach Absturz** (1.6.0): Lange Videos sichern jede fertige Stufe; nach Absturz, Stromausfall oder Stopp rechnet „↻ Fortsetzen“ dort weiter, mit demselben Seed und demselben Video. [Einzelheiten](docs/de/STUDIO.md#unterbrochene-aufträge)
@@ -513,7 +514,6 @@ Dezember 2026: NVAI-open 1.8.5 für Windows ([Release-Notizen](https://github.co
 - **Türkçe** (1.5.0): Türkisch steht jetzt neben Deutsch, 简体中文 und Français in der Sprachliste oben rechts (Chinesisch und Französisch auf Grundlage eines Beitrags von NeoTiko, [#4](https://github.com/Mantux775/NVAI-open/pull/4)).
 - **Kleinere und ältere Radeons** (1.5.0, experimentell): LTX-2.5 mit Ton über Vulkan, schärferes Wan 2.2 TI2V, GGUF-Modelle auch auf Radeons mit 8 GB und ROCm, eine grobe Zeit an jedem Modell. [Welche Karte welche Modelle bekommt](docs/de/KARTEN.md)
 - **Studio: Ton und Vollbild** (1.4.0, auch auf dem Mac): „Ton trennen“ macht den Videoton zum eigenen Clip, „Verknüpfen“ hält Clips zusammen; Vorschau im Vollbild (F) mit Rechtsklickmenü. [Einzelheiten](docs/de/STUDIO.md#werkzeuge-rechtsklick-und-spuren)
-- **Ältere Radeons und Intel-Karten** (1.4.0, experimentell): FLUX.2 Klein 4B, Z-Image Turbo und Wan 2.2 TI2V 5B über Vulkan; Video rechnet jetzt auf der Karte statt auf dem Prozessor. [Welche Karte welche Modelle bekommt](docs/de/KARTEN.md)
 - **Echter Produktdruck** (1.3.0): „🏷 Druck wiederherstellen“ legt echten Druck aus einem scharfen Bild auf zerlaufenen, ruhig, ohne Kanten; Suchbereich für kleine Produkte. [Einzelheiten](docs/de/MODELLE.md#zerlaufenen-produktdruck-wiederherstellen-seit-130)
 - **Unzensierte Videomodelle** (1.2.3): Wan 2.2 Rapid AIO Mega v12 von Phr00t und seine NSFW-Fassung (Text, Startbild oder Start- und Endbild); der Filter „Unzensiert“ zeigt sie unter „Modelle“. [Einzelheiten](docs/de/MODELLE.md#weitere-videomodelle)
 - **MiniMax H3 mit Lizenzwarnung** (seit 0.5.18): Video mit Stereoton. **Die Lizenz verbietet jede Nutzung in der EU, in Großbritannien, Südkorea und den USA ohne eigene Lizenz von MiniMax, und nichts damit Erzeugtes darf veröffentlicht werden.** [Einzelheiten](docs/de/MODELLE.md#minimax-h3-seit-0518)
