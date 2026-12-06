@@ -44,7 +44,7 @@ enum StudioCommands {
                         "marker.add", "marker.update", "marker.delete", "track.add", "track.delete", "track.update",
                         "clip.add", "clip.move", "clip.trim", "clip.razor", "clip.delete", "clip.update", "clip.key",
                         "clip.detach_audio", "clip.link",
-                        "edit.conform", "character.add", "character.update", "character.delete"]
+                        "edit.conform", "character.add", "character.update", "character.delete", "project.repair"]
 
     static func command(_ name: String) -> Command? {
         switch name {
@@ -73,6 +73,7 @@ enum StudioCommands {
         case "clip.detach_audio": return clipDetachAudio
         case "clip.link": return clipLink
         case "edit.conform": return conform
+        case "project.repair": return StudioRepair.repair  // Prüfbericht anwenden (StudioRepair.swift)
         default: return nil
         }
     }

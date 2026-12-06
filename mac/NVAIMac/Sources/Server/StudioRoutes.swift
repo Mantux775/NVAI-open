@@ -74,7 +74,10 @@ enum StudioRoutes {
                 defer { try? FileManager.default.removeItem(at: temp) }
                 let p = try await StudioPackage.importFile(temp, store: store)
                 Task { @MainActor in await AppState.shared.refresh() }
-                return .json(StudioJSON.full(p, history: (0, 0)).any)
+                // Prüfbericht gleich mit (wie unter Windows): was hier nicht rechnet, samt Vorschlag; project.repair wendet an
+                var out = StudioJSON.full(p, history: (0, 0)).objectValue ?? [:]
+                out["issues"] = .array(StudioRepair.check(p, StudioMediaProbe.environment).map(\.json))
+                return .json(JSONValue.object(out).any)
             case ("GET", 1, "commands"):
                 return .json(StudioCommands.names.map { ["command": $0, "help": ""] })
             case (_, 2..., "projects"):
@@ -104,6 +107,10 @@ enum StudioRoutes {
             let body = req.json?.objectValue ?? [:]
             let (p, result) = try await store.apply(id, body["command"]?.stringValue ?? "", body["params"]?.objectValue ?? [:])
             return .json(JSONValue.object(["project": await view(p), "result": result]).any)
+        case ("GET", "check"):
+            // Projekt prüfen: was auf diesem Mac nicht rechnet oder ins Leere zeigt (StudioRepair), ohne etwas zu ändern
+            let p = try await store.load(id)
+            return .json(JSONValue.object(["issues": .array(StudioRepair.check(p, StudioMediaProbe.environment).map(\.json))]).any)
         case ("POST", "undo"):
             return .json(await view(try await store.undo(id)).any)
         case ("POST", "redo"):

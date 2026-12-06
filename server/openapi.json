@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.8.3",
+  "version": "1.8.4",
   "x-api-version": 1
  },
  "paths": {
@@ -6586,6 +6586,48 @@
          "type": "object",
          "additionalProperties": true,
          "title": "Response Studio Command Api Studio Projects  Pid  Command Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/projects/{pid}/check": {
+   "get": {
+    "summary": "Studio Check",
+    "description": "Projekt prüfen, ohne etwas zu ändern: fremde Modelle (etwa aus NVAI-open für Mac), Verweise ins Leere, fehlende\nTakes und Clips ohne Material, je mit Vorschlag. Anwenden mit dem Befehl project.repair.",
+    "operationId": "studio_check_api_studio_projects__pid__check_get",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Check Api Studio Projects  Pid  Check Get"
         }
        }
       }

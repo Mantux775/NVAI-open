@@ -785,6 +785,13 @@ format; there video scenes use the Mac's video model and a chain starts from the
 | `view_asset(asset_id, frames=3)` | Shows an image or frames of a video as pictures, also over a remote MCP connection |
 | `guide(topic)` | This guide, by topic (`studio`, `video`, `images`, `settings` …), shipped with NVAI-open |
 
+**Imported projects:** `POST /api/studio/import` returns the project with `issues`, and
+`GET /api/studio/projects/{id}/check` lists them at any time: per scene or clip `problem`, `fix` and `can_fix`, for
+example a model from the other platform (MiniMax H3 from Windows on the Mac, LTX-Video 2B from the Mac under
+Windows), references to missing media, missing takes, clips without media. `studio_command(project_id,
+"project.repair", {"ids": [...]})` applies them (without `ids`: every fixable one) as one undoable step; a
+repaired scene computes with the active model of this computer.
+
 For people, the web interface has an assistant (**✨ Assistant** next to "Conform") that builds a project in seven
 steps. Its building blocks are a good model for your own prompts; `POST /api/studio/wizard/plan` returns the models it
 would pick and the expected time, and `GET /api/hardware` the detected graphics card with the typical time per model

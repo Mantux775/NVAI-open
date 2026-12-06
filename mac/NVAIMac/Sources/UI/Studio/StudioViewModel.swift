@@ -62,6 +62,8 @@ final class StudioModel: ObservableObject {
     /// Exportstand in der Leiste.
     @Published var exportJob: JobRecord?
     @Published var conformItems: [JSONValue]?
+    /// Prüfbericht des Projekts (StudioRepair): nach dem Import und über „Projekt prüfen …“; nil = kein Blatt
+    @Published var repairIssues: [JSONValue]?
     @Published var conformSummary: [String: JSONValue] = [:]
     /// Tempo-Rückfrage: Meldung und Wiederholen mit overlap.
     @Published var collision: (message: String, retry: (String) -> Void)?
@@ -479,6 +481,31 @@ final class StudioModel: ObservableObject {
     }
 
     /// „Übernehmen ↓“: erst der Plan; nichts zu entscheiden → sofort, sonst der Dialog (wie ConformDialog.tsx).
+    /// Projekt prüfen (StudioRepair.check): Was hier nicht rechnet oder ins Leere zeigt, kommt als Blatt mit Vorschlägen;
+    /// ohne Befund nur ein Hinweis. `imported`: Name nach einem Import (dann steht er in der Meldung).
+    func checkProject(imported: String? = nil) {
+        guard let p = project else { return }
+        let issues = StudioRepair.check(p, StudioMediaProbe.environment).map(\.json)
+        if let name = imported {
+            notice = issues.isEmpty ? t("Importiert als „\(name)“, alles rechnet hier.", "Imported as \"\(name)\", everything computes here.")
+                : t("Importiert als „\(name)“.", "Imported as \"\(name)\".")
+        } else if issues.isEmpty {
+            notice = t("Projekt geprüft: alles rechnet auf diesem Mac.", "Project checked: everything computes on this Mac.")
+        }
+        if !issues.isEmpty { repairIssues = issues }
+    }
+
+    /// Die gewählten Vorschläge anwenden (ein Schritt, ⌘Z)
+    func repair(_ ids: [String]) async {
+        let r = await run("project.repair", ["ids": .array(ids.map { .string($0) })])
+        if let r {
+            let fixed = r["fixed"]?.intValue ?? 0
+            let left = r["left"]?.arrayValue?.count ?? 0
+            notice = left == 0 ? t("\(fixed) Stelle(n) repariert.", "\(fixed) issue(s) repaired.")
+                : t("\(fixed) Stelle(n) repariert, \(left) offen.", "\(fixed) issue(s) repaired, \(left) left.")
+        }
+    }
+
     func conform() async {
         await commitEdits()
         guard let id = project?.id else { return }

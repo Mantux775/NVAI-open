@@ -375,15 +375,18 @@ actor StudioGenerator {
         }
         if s.kind == "image" {
             let model = Models.find(s.modelID) != nil ? s.modelID! : Models.active.id
+            // Ein fremdes Modell (etwa aus einem Windows-Projekt): Schritte, Gewichtung und Format gehörten zu ihm
+            let foreign = s.modelID != nil && Models.find(s.modelID) == nil
             // Figuren im Bild (seit 0.5.5): ihre geladenen LoRAs, die zum Modell passen (auf dem Mac nur FLUX.2 Klein),
             // und ihre Trigger-Wörter vorn im Prompt; eigene LoRAs der Szene gehen vor
             let look = StudioCommands.characterLook(p, s, modelID: model, env)
             var body: [String: JSONValue] = ["prompt": .string(look.prompt.trimmingCharacters(in: .whitespacesAndNewlines)),
                                              "model_id": .string(model), "studio_project": project]
-            let size = imageSize(p, s.params)
+            let size = imageSize(p, foreign ? [:] : s.params)
             body["width"] = .int(size.width)
             body["height"] = .int(size.height)
-            for key in ["seed", "steps", "cfg", "negative_prompt", "reference_asset_ids"] {
+            for key in ["seed", "steps", "cfg", "negative_prompt", "reference_asset_ids"]
+            where !(foreign && StudioRepair.imageTuning.contains(key)) {
                 if let v = s.params[key] { body[key] = v }
             }
             if !look.loras.isEmpty { body["loras"] = .array(look.loras) }
@@ -408,9 +411,16 @@ actor StudioGenerator {
         // Was nur LTX-2.5 unter Windows kann (Endbild, Schleife …), lässt parse mit einer Meldung scheitern; die
         // Qualitätsstufe setzt das Windows-Studio selbst, hier gibt es nur eine. Figuren und „Ton aus“ sind Angaben
         // der Szene, keine des Auftrags, ebenso Weg, bestätigter Take und „So lassen“ (flowParams).
+        // steps und cfg nie: LTX-Video rechnet fest mit 8 Schritten ohne Gewichtung, die Mac-Oberfläche bietet beides für
+        // Video nicht an; aus einem Windows-Projekt (MiniMax 20 Schritte) brachen sie sonst jedes Neuberechnen ab, auch
+        // nachdem im Inspektor ein Mac-Modell gewählt war
         let own = ["quality", "width", "height", "frames", "fps", "model_id", "loras", "characters", "character", "audio_from",
-                   "studio_project"]
-        for (key, v) in s.params where !own.contains(key) && !flowParams.contains(key) {
+                   "studio_project", "steps", "cfg"]
+        // Ein fremdes Videomodell (etwa MiniMax H3 aus einem Windows-Projekt): seine Schritte, Gewichtung und
+        // Beschleuniger gelten für LTX-Video nicht (vorher: „LTX-Video distilled rechnet fest mit 8 Schritten.“)
+        let foreign = s.modelID.map { VideoCatalog.model($0) == nil } ?? false
+        for (key, v) in s.params where !own.contains(key) && !flowParams.contains(key)
+            && !(foreign && StudioRepair.videoTuning.contains(key)) {
             body[key] = v
         }
         // „Nur Text“: ein Startbild, das von früher in den Angaben steht, gilt nicht (der Weg entscheidet)

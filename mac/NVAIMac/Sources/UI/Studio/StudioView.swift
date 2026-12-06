@@ -106,6 +106,10 @@ struct StudioView: View {
         .sheet(isPresented: Binding(get: { model.conformItems != nil }, set: { if !$0 { model.conformItems = nil } })) {
             ConformSheet(model: model)
         }
+        // Prüfbericht (StudioRepair): nach dem Import und über „Projekt prüfen …“
+        .sheet(isPresented: Binding(get: { model.repairIssues != nil }, set: { if !$0 { model.repairIssues = nil } })) {
+            RepairSheet(model: model)
+        }
         // presenting: Die Knöpfe bekommen die Rückfrage mitgegeben, auch wenn das Schließen sie im Modell schon leert
         .confirmationDialog(t("Clip wird länger", "The clip gets longer"),
                             isPresented: Binding(get: { model.collision != nil }, set: { if !$0 { model.collision = nil } }),
@@ -270,6 +274,8 @@ struct StudioView: View {
                 }
                 .disabled(model.project == nil)
                 Button(t("Projekt importieren …", "Import project …")) { importPackage() }
+                Button(t("Projekt prüfen …", "Check project …")) { model.checkProject() }
+                    .disabled(model.project == nil)
             } label: { Image(systemName: "plus") }
                 .menuIndicator(.visible).fixedSize()
                 .help(t("Neues Projekt, Projekt exportieren oder importieren", "New project, export or import a project"))
@@ -429,7 +435,9 @@ struct StudioView: View {
                 await state.refresh()
                 await model.reloadList()
                 await model.open(p.id)
-                model.notice = t("Importiert als „\(p.name)“.", "Imported as \"\(p.name)\".")
+                // gleich prüfen: Was von einer anderen Installation kommt (Windows-Modelle, fehlendes Material), mit
+                // Vorschlag zum Reparieren
+                model.checkProject(imported: p.name)
             } catch {
                 model.notice = error.localizedDescription
             }

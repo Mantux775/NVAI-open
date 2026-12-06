@@ -23,6 +23,7 @@ import {
   type StudioClip,
   type StudioMarker,
   type StudioMarkerKind,
+  type StudioIssue,
   type StudioProject,
   type StudioProjectInfo,
   type StudioScene,
@@ -36,6 +37,7 @@ import { presetShort, reorderStarts, sceneOrder, upscaleModel, type ExportInfo, 
 import { t } from '../i18n'
 import { Bin, mediaKind } from '../studio/Bin'
 import { ConformDialog, type ConformPlan } from '../studio/ConformDialog'
+import { RepairDialog } from '../studio/RepairDialog'
 import { ContextMenu, type MenuItem, type MenuState } from '../studio/ContextMenu'
 import { Inspector, MARKER_LABEL } from '../studio/Inspector'
 import { Monitor, type MonitorHandle, type MonitorMenu } from '../studio/Monitor'
@@ -195,6 +197,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   const monitor = useRef<MonitorHandle>(null)
   const [clipboard, setClipboard] = useState<Clipboard | null>(null)
   const [conformPlan, setConformPlan] = useState<ConformPlan | null>(null)
+  // Prüfbericht (studio.check): nach dem Import und über „Projekt prüfen …“
+  const [repair, setRepair] = useState<StudioIssue[] | null>(null)
   const [speedAsk, setSpeedAsk] = useState<SpeedAsk | null>(null)
   // Assistent (seit 0.5.28): Frage beim Start und bei neuen Projekten, der Assistent selbst, Hinweise danach
   const [askWizard, setAskWizard] = useState(false)
@@ -568,6 +572,25 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   }, [project])
 
   // „Übernehmen“: erst der Plan; Rückfrage nur, wenn etwas Vorhandenes betroffen ist (Nutzer 27.10.2026)
+  const checkProject = async () => {
+    if (!pid) return
+    try {
+      const r = await api.studioCheck(pid)
+      if (r.issues.length) setRepair(r.issues)
+      else setNotice(t('Projekt geprüft: alles rechnet auf diesem Rechner.', 'Project checked: everything computes on this computer.'))
+    } catch (e: any) {
+      setNotice(String(e.message ?? e))
+    }
+  }
+  const runRepair = async (ids: string[]) => {
+    setRepair(null)
+    const r = await run('project.repair', { ids }) as { fixed?: number; left?: StudioIssue[] } | undefined
+    if (r) {
+      const left = r.left?.length ?? 0
+      setNotice(left ? t(`${r.fixed ?? 0} Stelle(n) repariert, ${left} offen.`, `${r.fixed ?? 0} issue(s) repaired, ${left} left.`)
+        : t(`${r.fixed ?? 0} Stelle(n) repariert. Strg+Z nimmt es zurück.`, `${r.fixed ?? 0} issue(s) repaired. Ctrl+Z undoes it.`))
+    }
+  }
   const runConform = async (params: Record<string, unknown>) => {
     setConformPlan(null)
     const r = await run('edit.conform', params)
@@ -823,7 +846,13 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       setProjects(await api.studioProjects())
       setBinKey((k) => k + 1)
       await open(p.id)
-      setNotice(t(`Importiert als „${p.name}“.`, `Imported as "${p.name}".`))
+      // gleich geprüft: Was von einer anderen Installation kommt (Mac-Modelle, fehlendes Material), mit Vorschlag
+      if (p.issues?.length) {
+        setRepair(p.issues)
+        setNotice(t(`Importiert als „${p.name}“.`, `Imported as "${p.name}".`))
+      } else {
+        setNotice(t(`Importiert als „${p.name}“, alles rechnet hier.`, `Imported as "${p.name}", everything computes here.`))
+      }
     } catch (e: any) {
       setNotice(String(e.message ?? e))
     }
@@ -849,6 +878,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         ],
       },
       { label: t('Projekt importieren …', 'Import project …'), onClick: () => importInput.current?.click() },
+      { label: t('Projekt prüfen …', 'Check project …'), disabled: !project, onClick: () => { void checkProject() } },
     ]
     setMenu({ x: box.left, y: box.bottom + 4, items })
   }
@@ -1861,6 +1891,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
 
       <ContextMenu menu={menu} onClose={closeMenu} />
       {conformPlan && <ConformDialog plan={conformPlan} onRun={runConform} onClose={() => setConformPlan(null)} />}
+      {repair && <RepairDialog issues={repair} onRun={(ids) => { void runRepair(ids) }} onClose={() => setRepair(null)} />}
       {speedAsk && (
         <div className="st-dialog-layer" onPointerDown={(e) => e.target === e.currentTarget && setSpeedAsk(null)}>
           <div className="st-dialog st-dialog-small" role="dialog">

@@ -332,6 +332,14 @@ oder geteilter nur, wenn du ihn ankreuzt.
 Kopien (in 1080p rund 32 MB je Sekunde). „Projekt importieren“ öffnet so ein Paket oder eine Projektdatei (.json), auch
 auf einem anderen Rechner, NVAI-open für Mac eingeschlossen.
 
+**Prüfen und reparieren:** Gleich nach dem Import und jederzeit unter „+“ → „Projekt prüfen …“ listet NVAI-open, was
+auf diesem Rechner nicht rechnet oder ins Leere zeigt, je mit Vorschlag: Ein Modell der anderen Plattform (ein
+Windows-Projekt mit MiniMax H3 auf dem Mac, LTX-Video 2B vom Mac unter Windows) wird das hier aktive, und die
+Einstellungen, die dazu gehörten (Schritte, INT8, Format), fallen weg; was es nur unter Windows gibt (Endbild,
+Schleife), fällt auf dem Mac weg; Verweise auf fehlendes Material, fehlende Takes und Clips ohne Material werden
+aufgeräumt. „Reparieren“ wendet die angehakten in einem Schritt an, Strg+Z (⌘Z) nimmt alles zurück. Auf dem Mac lässt
+sich das Modell einer Videoszene jetzt auch ändern, wenn nur ein Videomodell geladen ist.
+
 ## Qualität
 
 - **Höchste Qualität (DFR):** Ist das Detail-IC-LoRA installiert, behalten LTX-2.5-Szenen ihre Details über den ganzen

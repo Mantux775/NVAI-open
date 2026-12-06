@@ -1737,6 +1737,14 @@ async def studio_command(pid: str, body: dict[str, Any], format: str = "full") -
     return {"project": studio.summary(p) if format == "summary" else studio.view(p), "result": result}
 
 
+@app.get("/api/studio/projects/{pid}/check")
+async def studio_check(pid: str) -> dict[str, Any]:
+    """Projekt prüfen, ohne etwas zu ändern: fremde Modelle (etwa aus NVAI-open für Mac), Verweise ins Leere, fehlende
+    Takes und Clips ohne Material, je mit Vorschlag. Anwenden mit dem Befehl project.repair."""
+    p = await asyncio.to_thread(studio.load, pid)
+    return {"issues": await asyncio.to_thread(studio.check, p)}
+
+
 @app.post("/api/studio/projects/{pid}/undo")
 async def studio_undo(pid: str) -> dict[str, Any]:
     return studio.view(await asyncio.to_thread(studio.undo, pid))
@@ -1897,7 +1905,9 @@ async def studio_import(file: UploadFile) -> dict[str, Any]:
     finally:
         tmp.unlink(missing_ok=True)
     jobs.publish({"type": "assets.changed"})
-    return studio.view(p)
+    # Prüfbericht gleich mit: was hier nicht rechnet oder ins Leere zeigt (etwa ein Projekt aus der Mac-Fassung),
+    # samt Vorschlag; der Befehl project.repair wendet ihn an
+    return {**studio.view(p), "issues": await asyncio.to_thread(studio.check, p)}
 
 
 @app.post("/api/assets/{asset_id}/reveal")

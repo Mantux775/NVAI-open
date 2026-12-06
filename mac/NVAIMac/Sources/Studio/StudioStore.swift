@@ -214,7 +214,9 @@ actor StudioStore {
         let now = Dictionary(current.scenes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for i in restored.scenes.indices {
             guard let c = now[restored.scenes[i].id] else { continue }
-            let newTakes = c.takes.filter { !restored.scenes[i].takes.contains($0) }
+            // Neu ist nur ein Take mit Material: Ein Auftrag legt seins immer an. Ein fehlender (etwa aus einem Import, den
+            // „Reparieren“ entfernt hat) kam sonst mit Wiederholen zurück
+            let newTakes = c.takes.filter { !restored.scenes[i].takes.contains($0) && AssetSnapshot.shared.get($0) != nil }
             restored.scenes[i].takes += newTakes
             restored.scenes[i].jobs = c.jobs
             restored.scenes[i].error = c.error

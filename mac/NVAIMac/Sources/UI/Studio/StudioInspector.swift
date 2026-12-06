@@ -493,6 +493,12 @@ private struct SceneInspector: View {
         .background(Color.secondary.opacity(0.07))
     }
 
+    /// Modell-ID der Szene, die es auf diesem Mac nicht gibt (etwa MiniMax H3 aus einem Windows-Projekt), sonst nil
+    private var foreignVideo: String? {
+        guard scene.lane == "video", scene.kind != "image", let id = scene.modelID, VideoCatalog.model(id) == nil else { return nil }
+        return id
+    }
+
     @ViewBuilder private var modelPicker: some View {
         // Ein Modell, das hier nicht zur Wahl steht (etwa die Vorwahl einer Videoszene, die dann Standbild wurde), zeigt
         // „aktives Modell“: damit rechnet die Szene dann auch
@@ -503,13 +509,19 @@ private struct SceneInspector: View {
                 Text(t("aktives Modell (\(Models.active.name))", "active model (\(Models.active.name))")).tag("")
                 ForEach(installed, id: \.id) { m in Text(m.name).tag(m.id) }
             }
-        } else if scene.lane == "video" && VideoCatalog.installedModels.count > 1 {
-            // mehrere Videomodelle geladen (2B, 13B): je Szene wählbar, ohne Wahl das aktive
+        } else if scene.lane == "video" && (VideoCatalog.installedModels.count > 1 || foreignVideo != nil) {
+            // mehrere Videomodelle geladen (2B, 13B): je Szene wählbar, ohne Wahl das aktive; auch bei einem geladenen,
+            // wenn die Szene ein Modell trägt, das es hier nicht gibt (Windows-Projekt): sonst ließ es sich nicht ändern
             let installed = VideoCatalog.installedModels
             let current = installed.contains { $0.id == scene.modelID } ? scene.modelID ?? "" : ""
             Picker(t("Modell", "Model"), selection: Binding(get: { current }, set: { update(["model_id": $0.isEmpty ? .null : .string($0)]) })) {
                 Text(t("aktives Modell (\(VideoCatalog.active.name))", "active model (\(VideoCatalog.active.name))")).tag("")
                 ForEach(installed) { m in Text(m.name).tag(m.id) }
+            }
+            if let foreign = foreignVideo {
+                Text(t("\(StudioRepair.foreignName(foreign)) gibt es auf diesem Mac nicht; gerechnet wird mit dem gewählten Modell. „Projekt prüfen …“ räumt die alten Einstellungen auf.",
+                       "\(StudioRepair.foreignName(foreign)) does not exist on this Mac; the chosen model computes. \"Check project …\" cleans up the old settings."))
+                    .font(.caption).foregroundStyle(.orange)
             }
         } else {
             LabeledContent(t("Modell", "Model"), value: scene.lane == "video" ? VideoCatalog.active.name

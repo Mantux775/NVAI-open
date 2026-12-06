@@ -1652,8 +1652,11 @@ export const api = {
     // wie upload: den Content-Type (multipart mit Boundary) setzt der Browser
     const res = await fetch('/api/studio/import', { method: 'POST', body: fd, headers: { 'Accept-Language': getLang() } })
     if (!res.ok) throw new Error(errorText(await res.text()))
-    return (await res.json()) as StudioProject
+    // mit dem Prüfbericht (issues): was hier nicht rechnet oder ins Leere zeigt
+    return (await res.json()) as StudioProject & { issues?: StudioIssue[] }
   },
+  /** Projekt prüfen, ohne etwas zu ändern (anwenden mit dem Befehl project.repair) */
+  studioCheck: (id: string) => req<{ issues: StudioIssue[] }>(`/api/studio/projects/${id}/check`),
   revealAsset: (id: string) => req<{ ok: boolean; path: string }>(`/api/assets/${id}/reveal`, { method: 'POST' }),
 
   /** H.264-Vorschau für ein Video, das der Browser nicht abspielt (MKV, MOV …); fertig meldet assets.changed */
@@ -1885,6 +1888,18 @@ export interface StudioTrack {
 }
 
 /** Was „Übernehmen“ täte (GET /api/studio/projects/{id}/conform) */
+/** Ein Befund aus „Projekt prüfen“ (studio.check): fremdes Modell, Verweis ins Leere, fehlender Take, Clip ohne
+ *  Material; can_fix: project.repair kann es beheben, sonst nur ein Hinweis */
+export interface StudioIssue {
+  id: string
+  scope: 'scene' | 'clip'
+  target: string
+  title: string
+  problem: string
+  fix: string
+  can_fix: boolean
+}
+
 export interface StudioConformItem {
   scene_id: string
   title: string

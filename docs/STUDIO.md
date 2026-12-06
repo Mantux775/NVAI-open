@@ -318,6 +318,14 @@ clip that is still as long as its scene gets the new take, a shortened or split 
 (about 32 MB per second at 1080p). "Import project" opens such a package or a project file (.json), also on another
 computer, NVAI-open for Mac included.
 
+**Check and repair:** right after the import, and any time under "+" → "Check project …", NVAI-open lists what does
+not compute on this computer or points to nothing, with a suggestion for each: a model from the other platform (a
+Windows project with MiniMax H3 on the Mac, LTX-Video 2B from the Mac under Windows) becomes the active model here,
+and the settings that belonged to it (steps, INT8, size) go; options only Windows has (end image, loop) go on the
+Mac; references to missing media, missing takes and clips without media are tidied up. "Repair" applies the ticked
+ones in one step, Ctrl+Z (⌘Z) takes it all back. On the Mac the model of a video scene can now also be changed when
+only one video model is downloaded.
+
 ## Quality
 
 - **Best quality (DFR):** with the detail IC-LoRA installed, LTX-2.5 scenes keep their detail over the whole clip, at

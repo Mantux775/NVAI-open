@@ -775,7 +775,9 @@ def _keep_generation(restored: dict[str, Any], current: dict[str, Any]) -> None:
         c = now.get(s["id"])
         if c is None:
             continue
-        new_takes = [a for a in c["takes"] if a not in s["takes"]]
+        # Neu ist nur ein Take mit Material: Ein Auftrag legt seins immer an. Ein fehlender (etwa aus einem Import, den
+        # „Reparieren“ entfernt hat) kam sonst mit Wiederholen zurück
+        new_takes = [a for a in c["takes"] if a not in s["takes"] and _asset_ok(a)]
         s["takes"] = s["takes"] + new_takes
         s["jobs"] = list(c.get("jobs") or [])
         s["error"] = c.get("error")
@@ -3811,3 +3813,183 @@ def estimate_scenes(pid: str, scene_ids: list[str] | None, comfy_up: bool) -> di
             continue
         out[s["id"]] = {**estimate.one(kind, params, comfy_up), "kind": kind}
     return out
+
+
+# ------------------------------------------------------------------------------------------- Prüfen und reparieren
+# Projekt prüfen (Nutzer 6.12.2026: „ich habe windows project in mac importiert, dort kann ich die szenen nicht neu
+# berechnen, weil er das model nicht ändern lässt. import sollte auch fehler abgreifen und vorschlagen zu reparieren wenn
+# was defekt ist.“): was auf diesem Rechner nicht rechnet oder ins Leere zeigt, etwa ein Projekt aus NVAI-open für Mac
+# (Modelle wie ltxv-2b-0.9.8-distilled, z-image-turbo-q4, qwen3-tts-mlx). Gleiche Form wie StudioRepair.swift auf dem
+# Mac; der Import liefert den Bericht gleich mit, GET …/check jederzeit, project.repair wendet an (ein Schritt, Rückgängig).
+
+# Einstellungen, die zu einem bestimmten Modell gehören: Fällt das Modell weg, fallen sie mit (das Format folgt dann dem
+# Projekt)
+VIDEO_TUNING = ("steps", "cfg", "sampler", "scheduler", "shift", "int8_attention", "sparse_attention", "turbo",
+                "fast_decode", "quality", "width", "height", "fps", "frames")
+IMAGE_TUNING = ("steps", "cfg", "sampler", "scheduler", "shift", "int8_attention", "width", "height", "hires",
+                "upsample_prompt")
+AUDIO_TUNING = ("steps", "cfg")
+REF_KEYS = ("image_asset_id", "end_image_asset_id", "voice_asset_id", "audio_asset_id", "guide_asset_id",
+            "extend_asset_id")
+# Modelle von NVAI-open für Mac, für lesbare Meldungen (die IDs gibt es hier nicht)
+_MAC_NAMES = (("ltxv-2b", "LTX-Video 2B"), ("ltxv-13b", "LTX-Video 13B"), ("ltx-2.5-distilled-q8", "LTX-2.5 (MLX)"),
+              ("ltx-2.3-distilled", "LTX-2.3 (MLX)"), ("flux2-klein-4b", "FLUX.2 Klein 4B"),
+              ("z-image-turbo-q4", "Z-Image Turbo"), ("coreml-", "Stable Diffusion (Core ML)"),
+              ("qwen3-tts-mlx", "Qwen3-TTS (MLX)"), ("stable-audio-3-medium-mlx", "Stable Audio 3 (MLX)"))
+
+
+def _foreign_name(model_id: str) -> str:
+    name = next((n for prefix, n in _MAC_NAMES if model_id.startswith(prefix)), "")
+    return f"{name} ({model_id})" if name else model_id
+
+
+def _asset_ok(asset_id: Any) -> bool:
+    """Gibt es das Asset samt Datei?"""
+    if not isinstance(asset_id, str) or not asset_id:
+        return False
+    a = db.get_asset(asset_id)
+    return a is not None and (config.ASSET_DIR / a.filename).exists()
+
+
+def _check_title(p: dict[str, Any], s: dict[str, Any]) -> str:
+    same = [x for x in p.get("scenes") or [] if x.get("lane") == s.get("lane")]
+    num = next((i + 1 for i, x in enumerate(same) if x["id"] == s["id"]), 1)
+    lane = s.get("lane")
+    if lane == "video":
+        head = t(f"Standbild {num}", f"Still {num}") if s.get("kind") == "image" else t(f"Szene {num}", f"Scene {num}")
+    elif lane == "voice":
+        head = t(f"Stimme {num}", f"Voice {num}")
+    elif lane == "music":
+        head = t(f"Musik {num}", f"Music {num}")
+    else:
+        head = t(f"Klang {num}", f"Sound {num}")
+    name = s.get("title") or str(s.get("prompt") or "")[:40]
+    return f"{head} · {name}" if name else head
+
+
+def _check_kind(s: dict[str, Any]) -> str:
+    if s.get("lane") == "video":
+        return "image" if s.get("kind") == "image" else "video"
+    return "speech" if s.get("lane") == "voice" else "audio"
+
+
+def _active_name(kind: str) -> str:
+    entry = registry.get_entry(registry.get_active_model(kind) or "")
+    return registry.localized(entry)["name"] if entry else t("das aktive Modell", "the active model")
+
+
+def _issues(p: dict[str, Any]) -> list[dict[str, Any]]:
+    """Alle Befunde mit der Reparatur (_action); check() gibt sie ohne _action heraus."""
+    out: list[dict[str, Any]] = []
+    for s in p.get("scenes") or []:
+        params = dict(s.get("params") or {})
+        title = _check_title(p, s)
+
+        def add(key: str, problem: str, fix: str, action: dict[str, Any] | None, s: dict[str, Any] = s,
+                title: str = title) -> None:
+            out.append({"id": f"{s['id']}:{key}", "scope": "scene", "target": s["id"], "title": title,
+                        "problem": problem, "fix": fix, "can_fix": action is not None, "_action": action})
+
+        kind = _check_kind(s)
+        mid = s.get("model_id")
+        if mid and registry.get_entry(str(mid)) is None:
+            tuning = VIDEO_TUNING if kind == "video" else IMAGE_TUNING if kind == "image" else AUDIO_TUNING
+            keys = [k for k in tuning if k in params]
+            old = (t(f"; was zum alten Modell gehörte ({', '.join(keys)}), fällt weg",
+                     f"; what belonged to the old model ({', '.join(keys)}) is dropped") if keys else "")
+            label = {"video": t("Das Videomodell", "The video model"), "image": t("Das Bildmodell", "The image model"),
+                     "speech": t("Das Sprachmodell", "The speech model"), "audio": t("Das Tonmodell", "The sound model")}[kind]
+            add("model", t(f"{label} {_foreign_name(str(mid))} gibt es auf diesem Rechner nicht.",
+                           f"{label} {_foreign_name(str(mid))} does not exist on this computer."),
+                t(f"Mit dem aktiven Modell rechnen ({_active_name(kind)}){old}.",
+                  f"Use the active model ({_active_name(kind)}){old}."),
+                {"type": "model", "scene": s["id"], "keys": keys})
+            for k in keys:
+                params.pop(k, None)
+        for key in REF_KEYS:
+            aid = params.get(key)
+            if isinstance(aid, str) and aid and not _asset_ok(aid):
+                add(f"ref:{key}", t(f"Verweist auf ein Asset, das es hier nicht gibt ({key}: {aid}).",
+                                    f"Points to an asset that does not exist here ({key}: {aid})."),
+                    t("Verweis entfernen; die Szene rechnet dann aus Text.",
+                      "Remove the reference; the scene then computes from text.") if key == "image_asset_id"
+                    else t("Verweis entfernen.", "Remove the reference."),
+                    {"type": "ref", "scene": s["id"], "key": key, "asset": aid})
+                params.pop(key, None)
+        for aid in [a for a in params.get("reference_asset_ids") or [] if isinstance(a, str)]:
+            if not _asset_ok(aid):
+                add(f"ref:reference_asset_ids:{aid}", t(f"Referenzbild fehlt ({aid}).", f"Reference image is missing ({aid})."),
+                    t("Aus den Referenzen nehmen.", "Remove it from the references."),
+                    {"type": "ref", "scene": s["id"], "key": "reference_asset_ids", "asset": aid})
+        unknown = [str(lo.get("model_id")) for lo in params.get("loras") or []
+                   if isinstance(lo, dict) and registry.get_entry(str(lo.get("model_id") or "")) is None]
+        if unknown:
+            add("loras", t(f"LoRA gibt es auf diesem Rechner nicht: {', '.join(unknown)}.",
+                           f"LoRA does not exist on this computer: {', '.join(unknown)}."),
+                t("Aus der Szene nehmen.", "Remove it from the scene."), {"type": "loras", "scene": s["id"], "ids": unknown})
+        gone = [a for a in s.get("takes") or [] if not _asset_ok(a)]
+        take_gone = bool(s.get("take")) and not _asset_ok(s.get("take"))
+        if gone or take_gone:
+            n = max(len(gone), 1 if take_gone else 0)
+            add("takes", t(f"{n} Take(s) fehlen in der Ablage.", f"{n} take(s) are missing from the library."),
+                t("Aus der Liste nehmen; als Take gilt der letzte vorhandene.",
+                  "Remove them from the list; the last existing one becomes the take."), {"type": "takes", "scene": s["id"]})
+    for c in p.get("clips") or []:
+        aid = c.get("asset_id")
+        if aid and not _asset_ok(aid):
+            out.append({"id": f"{c['id']}:media", "scope": "clip", "target": c["id"],
+                        "title": t(f"Clip auf {c.get('track')}", f"Clip on {c.get('track')}"),
+                        "problem": t(f"Das Material fehlt ({aid}).", f"Its media is missing ({aid})."),
+                        "fix": t("Clip entfernen.", "Remove the clip."), "can_fix": True,
+                        "_action": {"type": "clip", "clip": c["id"]}})
+    return out
+
+
+def check(p: dict[str, Any]) -> list[dict[str, Any]]:
+    """Was in diesem Projekt auf diesem Rechner nicht rechnet oder ins Leere zeigt: je Befund id, scope (scene|clip),
+    target, title, problem, fix und can_fix. project.repair wendet die gewählten an."""
+    return [{k: v for k, v in i.items() if k != "_action"} for i in _issues(p)]
+
+
+@command("project.repair", "Prüfbericht anwenden (GET /api/studio/projects/{id}/check): fremde Modelle aufs aktive "
+         "dieses Rechners, deren Einstellungen und Verweise ins Leere entfernen, fehlende Takes und Clips ohne Material "
+         "aufräumen. ids [ids aus dem Bericht], ohne Angabe alle behebbaren. Antwort: fixed, left (übrige Befunde)")
+def _repair(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
+    wanted = set(a["ids"]) if isinstance(a.get("ids"), list) else None
+    todo = [i for i in _issues(p) if i["can_fix"] and (wanted is None or i["id"] in wanted)]
+    scenes = {s["id"]: s for s in p.get("scenes") or []}
+    drop: set[str] = set()
+    for i in todo:
+        act = i["_action"]
+        s = scenes.get(act.get("scene", ""))
+        params = s.setdefault("params", {}) if s is not None else {}
+        if act["type"] == "model" and s is not None:
+            s["model_id"] = None
+            for k in act["keys"]:
+                params.pop(k, None)
+        elif act["type"] == "ref" and s is not None:
+            if act["key"] == "reference_asset_ids":
+                left = [x for x in params.get("reference_asset_ids") or [] if x != act["asset"]]
+                if left:
+                    params["reference_asset_ids"] = left
+                else:
+                    params.pop("reference_asset_ids", None)
+            else:
+                params.pop(act["key"], None)
+        elif act["type"] == "loras" and s is not None:
+            left = [lo for lo in params.get("loras") or []
+                    if not (isinstance(lo, dict) and str(lo.get("model_id")) in act["ids"])]
+            if left:
+                params["loras"] = left
+            else:
+                params.pop("loras", None)
+        elif act["type"] == "takes" and s is not None:
+            left = [x for x in s.get("takes") or [] if _asset_ok(x)]
+            s["takes"] = left
+            if s.get("take") and not _asset_ok(s["take"]):
+                s["take"] = left[-1] if left else None
+        elif act["type"] == "clip":
+            drop.add(act["clip"])
+    if drop:
+        p["clips"] = [c for c in p.get("clips") or [] if c["id"] not in drop]
+    return {"fixed": len(todo), "left": check(p)}
