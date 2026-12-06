@@ -3,7 +3,8 @@
 Eine grobe graue Animation gibt Kamera und Bewegung vor, je Person ein Charakterblatt, wer zu sehen ist, und MiniMax H3
 macht daraus die Szene. Die Methode stammt aus einem Beitrag von u/Decent-Regret4159 auf r/StableDiffusion: Text allein
 verfehlte die Szene acht von acht Mal, ein graues Blocking mit Charakterblättern traf sie. Alles hier lief in NVAI-open
-1.8.5 auf einer RTX 5060 Ti mit 16 GB. English: [../BLOCKING.md](../BLOCKING.md).
+1.8.5 auf einer RTX 5060 Ti mit 16 GB. Wie das Beispiel entstand, Schritt für Schritt: [Faltende
+Stadt](FALTENDE_STADT.md). English: [../BLOCKING.md](../BLOCKING.md).
 
 ![Bei 2,5 s: links das graue Blocking aus Blender mit zwei Puppen auf einer Straße, die anzusteigen beginnt, rechts MiniMax H3 mit derselben Einstellung, ein Paar auf einer Pariser Straße, die sich nach oben biegt](../images/blocking-to-film.jpg)
 

@@ -99,7 +99,7 @@ A rough grey animation from Blender sets the camera and the motion, one characte
 
 ![At 2.5 s: left the grey blocking from Blender with two mannequins on a street that starts to rise, right MiniMax H3 with the same shot, a couple on a Paris street that curls upward](docs/images/blocking-to-film.jpg)
 
-In Generate → Video choose MiniMax H3 Reference and the path "Layout video"; "＋ Create character sheet" paints the people with clean eyes in every view. MiniMax H3 needs its own license in the EU, the UK, South Korea and the USA. The Blender script and file, the prompt and the times: [From a grey blocking to a film shot](docs/BLOCKING.md).
+In Generate → Video choose MiniMax H3 Reference and the path "Layout video"; "＋ Create character sheet" paints the people with clean eyes in every view. MiniMax H3 needs its own license in the EU, the UK, South Korea and the USA. The Blender script and file, the prompt and the times: [From a grey blocking to a film shot](docs/BLOCKING.md); how the example was made: [Folding City](docs/FOLDING_CITY.md).
 
 ### A photo that speaks
 
@@ -320,6 +320,7 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 - [docs/CLAUDE_CODE.md](docs/CLAUDE_CODE.md): using NVAI-open from Claude Code and other AI agents
 - [docs/MAKING_OF.md](docs/MAKING_OF.md): how Claude built a video in the Studio
 - [docs/SHORT_FILM.md](docs/SHORT_FILM.md): a short film from a hand sketch, step by step with screenshots
+- [docs/FOLDING_CITY.md](docs/FOLDING_CITY.md): a film shot from a grey Blender blocking with MiniMax H3, step by step
 - [docs/DOCK_ORGANIZER_VIDEO.md](docs/DOCK_ORGANIZER_VIDEO.md): a promo video for a Mac app, with automated screen recordings
 - [docs/JEVERATION.md](docs/JEVERATION.md): Jeveration, an image in one pass of a language model (drafts in the app since 1.2.0)
 - [photocraft-addon/](photocraft-addon/): source of the PhotoCraft add-on
@@ -458,7 +459,7 @@ Eine grobe graue Animation aus Blender gibt Kamera und Bewegung vor, je Person e
 
 ![Bei 2,5 s: links das graue Blocking aus Blender mit zwei Puppen auf einer Straße, die anzusteigen beginnt, rechts MiniMax H3 mit derselben Einstellung, ein Paar auf einer Pariser Straße, die sich nach oben biegt](docs/images/blocking-to-film.jpg)
 
-Unter Generieren → Video MiniMax H3 Referenz und den Weg „Layout-Video“ wählen; „＋ Charakterblatt erstellen“ malt die Personen mit sauberen Augen in jeder Ansicht. MiniMax H3 braucht in der EU, in Großbritannien, Südkorea und den USA eine eigene Lizenz. Blender-Skript und -Datei, Prompt und Zeiten: [Vom grauen Blocking zur Filmszene](docs/de/BLOCKING.md).
+Unter Generieren → Video MiniMax H3 Referenz und den Weg „Layout-Video“ wählen; „＋ Charakterblatt erstellen“ malt die Personen mit sauberen Augen in jeder Ansicht. MiniMax H3 braucht in der EU, in Großbritannien, Südkorea und den USA eine eigene Lizenz. Blender-Skript und -Datei, Prompt und Zeiten: [Vom grauen Blocking zur Filmszene](docs/de/BLOCKING.md); wie das Beispiel entstand: [Faltende Stadt](docs/de/FALTENDE_STADT.md).
 
 ### Ein Foto, das spricht
 
@@ -679,6 +680,7 @@ Der Code steht unter der [MIT-Lizenz](LICENSE): Jeder darf damit machen, was er 
 - [docs/CLAUDE_CODE.md](docs/CLAUDE_CODE.md): NVAI-open aus Claude Code und anderen KI-Agenten nutzen (englisch)
 - [docs/de/MAKING_OF.md](docs/de/MAKING_OF.md): wie Claude ein Video im Studio gebaut hat
 - [docs/de/KURZFILM.md](docs/de/KURZFILM.md): ein Kurzfilm von der Handskizze an, Schritt für Schritt mit Bildern
+- [docs/de/FALTENDE_STADT.md](docs/de/FALTENDE_STADT.md): eine Filmszene aus einem grauen Blender-Blocking mit MiniMax H3, Schritt für Schritt
 - [docs/de/DOCK_ORGANIZER_VIDEO.md](docs/de/DOCK_ORGANIZER_VIDEO.md): ein Werbevideo für eine Mac-App, mit automatischen Bildschirmaufnahmen
 - [docs/de/JEVERATION.md](docs/de/JEVERATION.md): Jeveration, ein Bild in einem Durchlauf eines Sprachmodells (Entwürfe in der App seit 1.2.0)
 - [photocraft-addon/](photocraft-addon/): Quelltext des PhotoCraft-Add-ons

@@ -3,7 +3,8 @@
 A rough grey animation sets the camera and the motion, one character sheet per person sets who is seen, and
 MiniMax H3 turns it into the shot. The method follows a post by u/Decent-Regret4159 on r/StableDiffusion: text alone
 missed eight times out of eight, a grey blocking with character sheets got there. Everything here ran in NVAI-open 1.8.5
-on one RTX 5060 Ti with 16 GB. Deutsch: [de/BLOCKING.md](de/BLOCKING.md).
+on one RTX 5060 Ti with 16 GB. How this example was made, step by step: [Folding City](FOLDING_CITY.md). Deutsch:
+[de/BLOCKING.md](de/BLOCKING.md).
 
 ![At 2.5 s: left the grey blocking from Blender with two mannequins on a street that starts to rise, right MiniMax H3 with the same shot, a couple on a Paris street that curls upward](images/blocking-to-film.jpg)
 
