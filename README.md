@@ -63,9 +63,9 @@ Step by step with screenshots: [docs/PHOTO_TO_VIDEO.md](docs/PHOTO_TO_VIDEO.md)
 
 ### From a grey blocking to a film shot
 
-A rough grey animation from Blender sets the camera and the motion, one character sheet per person sets who is seen, and MiniMax H3 turns it into the shot. At 2.5 s: the blocking on the left, the result on the right.
+A rough grey animation from Blender sets the camera and the motion, one character sheet per person sets who is seen, and MiniMax H3 turns it into the shot. The blocking on the left, the result on the right.
 
-![At 2.5 s: left the grey blocking from Blender with two mannequins on a street that starts to rise, right MiniMax H3 with the same shot, a couple on a Paris street that curls upward](docs/images/blocking-to-film.jpg)
+<p align="center"><img src="docs/images/folding-city.gif" width="640" alt="Left the grey blocking from Blender, right MiniMax H3: a couple walks down a Paris street that rolls up and hangs upside down above them"></p>
 
 Choose Generate → Blocking: it sets up MiniMax H3 Reference and leads through the model, the blocking (an example and a Blender script are included), the character sheets and the prompt; in the Studio the same guide is the fold "Blocking" of every video scene. "＋ Create character sheet" paints the people with clean eyes in every view. MiniMax H3 needs its own license in the EU, the UK, South Korea and the USA. The Blender script and file, the prompt and the times: [From a grey blocking to a film shot](docs/BLOCKING.md); how the example was made: [Folding City](docs/FOLDING_CITY.md).
 
@@ -470,9 +470,9 @@ Schritt für Schritt mit Screenshots: [docs/de/FOTO_ZU_VIDEO.md](docs/de/FOTO_ZU
 
 ### Vom grauen Blocking zur Filmszene
 
-Eine grobe graue Animation aus Blender gibt Kamera und Bewegung vor, je Person ein Charakterblatt, wer zu sehen ist, und MiniMax H3 macht daraus die Szene. Bei 2,5 s: links das Blocking, rechts das Ergebnis.
+Eine grobe graue Animation aus Blender gibt Kamera und Bewegung vor, je Person ein Charakterblatt, wer zu sehen ist, und MiniMax H3 macht daraus die Szene. Links das Blocking, rechts das Ergebnis.
 
-![Bei 2,5 s: links das graue Blocking aus Blender mit zwei Puppen auf einer Straße, die anzusteigen beginnt, rechts MiniMax H3 mit derselben Einstellung, ein Paar auf einer Pariser Straße, die sich nach oben biegt](docs/images/blocking-to-film.jpg)
+<p align="center"><img src="docs/images/folding-city.gif" width="640" alt="Links das graue Blocking aus Blender, rechts MiniMax H3: Ein Paar geht eine Pariser Straße entlang, die sich hochrollt und kopfüber über ihnen hängt"></p>
 
 Generieren → Blocking wählen: Es stellt MiniMax H3 Referenz ein und führt durch Modell, Blocking (ein Beispiel und ein Blender-Skript sind dabei), Charakterblätter und Prompt; im Studio ist dieselbe Hilfe das Klappmenü „Blocking“ jeder Videoszene. „＋ Charakterblatt erstellen“ malt die Personen mit sauberen Augen in jeder Ansicht. MiniMax H3 braucht in der EU, in Großbritannien, Südkorea und den USA eine eigene Lizenz. Blender-Skript und -Datei, Prompt und Zeiten: [Vom grauen Blocking zur Filmszene](docs/de/BLOCKING.md); wie das Beispiel entstand: [Faltende Stadt](docs/de/FALTENDE_STADT.md).
 
