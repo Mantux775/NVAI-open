@@ -24,12 +24,18 @@ enum StudioRoutes {
         let request = try FaceFixJobRequest.parse(.object(["asset_id": .string(take), "reference_asset_id": .string(ref),
                                                            "project_id": .string(pid)]))
         let job = await JobQueue.shared.submitFaceFix(request)
-        _ = try await store.update(pid) { p in
+        let saved = try await store.update(pid) { p in
             guard let i = p.scenes.firstIndex(where: { $0.id == sceneID }) else { return false }
+            // Ein gleichzeitiger zweiter Aufruf hat schon einen Auftrag eingetragen (seit 1.8.2): diesen nicht anhängen
+            guard p.scenes[i].jobs.isEmpty else { return false }
             p.scenes[i].jobs.append(job.id)
             p.scenes[i].params["face_ref_asset_id"] = .string(ref)
             p.scenes[i].error = nil
             return true
+        }
+        if let s = saved.scenes.first(where: { $0.id == sceneID }), !s.jobs.contains(job.id) {
+            _ = try? await JobQueue.shared.cancel(job.id)
+            throw APIError(422, t("Die Szene rechnet gerade.", "The scene is computing right now."))
         }
         return (job.id, ref)
     }

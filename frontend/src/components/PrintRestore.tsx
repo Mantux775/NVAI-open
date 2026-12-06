@@ -457,6 +457,7 @@ export function PrintRestorePanel({ images, refId, onRef, maskId, onMask, onUplo
   const file = useRef<HTMLInputElement>(null)
   const ref = images.find((a) => a.id === refId)
   const [boxOpen, setBoxOpen] = useState(() => Object.keys(boxes).length > 0 || shots.some((s) => shotState(s) === 'miss'))
+  const [upError, setUpError] = useState<string | null>(null)
   // Etikett-Masken (aus dem Rechteck; der Server benennt Uploads um, der Name steht in meta.original_name) sind keine
   // Vorlagen
   const isMask = (a: Asset) => /^label_mask[^/]*\.png$/i.test(String(a.meta?.original_name ?? ''))
@@ -490,11 +491,17 @@ export function PrintRestorePanel({ images, refId, onRef, maskId, onMask, onUplo
           const f = e.target.files?.[0]
           e.target.value = ''
           if (!f) return
-          const a = await api.upload(f, folder)
-          onUpload(a)
-          onRef(a.id)
-          onMask(null)
+          setUpError(null)
+          try {
+            const a = await api.upload(f, folder)
+            onUpload(a)
+            onRef(a.id)
+            onMask(null)
+          } catch (err) {
+            setUpError(err instanceof Error ? err.message : String(err))  // seit 1.8.2 sichtbar statt still
+          }
         }} />
+      {upError && <p className="warn-text small">{upError}</p>}
       {ref && <LabelRect key={ref.id} src={ref.url} maskId={maskId} onMask={onMask} folder={folder} />}
       {video && (
         <details className="print-sub" open={boxOpen} onToggle={(e) => setBoxOpen(e.currentTarget.open)}>

@@ -958,15 +958,13 @@ const TIP_BY_FAMILY: Record<string, string> = {
       + 'explicitly; an end '
       + 'image holds face and camera. On 16 GB at 1920 × 832 at most 6 s.'),
   minimax_h3: t(
-    'Vorgewählt: Turbo 8 + sol-attn + INT8 (9,4 s in 6,9 statt 37 min gemessen). Neigt zu Zeitlupe: jede Bewegung mit '
-      + 'Tempo beschreiben.',
-    'Preselected: turbo 8 + sol-attn + INT8 (9.4 s measured in 6.9 instead of 37 min). Tends to slow motion: describe '
-      + 'the pace of every movement.'),
+    'Vorgewählt: 20 Schritte + sol-attn + INT8 (gemessen 5,2 s in 1344 × 768 in 8,1 min, 3 s in 1080p in 11,2 min). '
+      + 'Neigt zu Zeitlupe: jede Bewegung mit Tempo beschreiben.',
+    'Preselected: 20 steps + sol-attn + INT8 (measured 5.2 s at 1344 × 768 in 8.1 min, 3 s at 1080p in 11.2 min). '
+      + 'Tends to slow motion: describe the pace of every movement.'),
   minimax_h3_ref2va: t(
-    'Vorgewählt: Turbo 8 + sol-attn + INT8 (9,4 s in 6,6 statt 37 min gemessen). Referenzen als <Picture 1> … ansprechen, '
-      + 'Bewegung mit Tempo beschreiben.',
-    'Preselected: turbo 8 + sol-attn + INT8 (9.4 s measured in 6.6 instead of 37 min). Address references as '
-      + '<Picture 1> …, describe the pace of every movement.'),
+    'Vorgewählt: 20 Schritte + sol-attn + INT8. Referenzen als <Picture 1> … ansprechen, Bewegung mit Tempo beschreiben.',
+    'Preselected: 20 steps + sol-attn + INT8. Address references as <Picture 1> …, describe the pace of every movement.'),
   minimax_h3_fast: t(
     'Fest 8 Schritte (7,9 min) und kaum Zeitlupe: bewegt sich fast wie LTX-2.5. Nur Text und Startbild.',
     'Fixed 8 steps (7.9 min) and hardly any slow motion: moves almost like LTX-2.5. Text and start image only.'),

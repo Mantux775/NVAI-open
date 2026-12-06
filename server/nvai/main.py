@@ -1133,7 +1133,9 @@ async def set_active(payload: dict[str, str]) -> dict[str, Any]:
     entry = registry.get_entry(model_id)
     if entry is None:
         raise HTTPException(404, t(f"Unbekanntes Modell: {model_id}", f"Unknown model: {model_id}"))
-    if not registry.is_installed(entry):
+    # Ein Modell, dessen Download läuft oder wartet, darf schon gewählt werden (seit 1.8.2, Einrichtungsassistent):
+    # get_active_model nimmt bis zum Ende des Downloads ein lauffähiges anderes. Vorher brach der Assistent mit 409 ab.
+    if not registry.is_installed(entry) and model_id not in jobs.models_downloading():
         raise HTTPException(409, t(f"Modell '{model_id}' ist nicht vollständig heruntergeladen", f"Model '{model_id}' is not fully downloaded"))
     kind = registry.set_active_model(model_id)
     return {"active_model": model_id, "kind": kind}

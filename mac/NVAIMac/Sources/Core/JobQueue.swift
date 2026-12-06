@@ -109,6 +109,8 @@ actor JobQueue {
     private var speechTask: Task<[Float], Error>?
     /// Der laufende Studio-Export, damit „Abbrechen“ ihn stoppt.
     private var exportTask: Task<StudioRender.Result, Error>?
+    /// Videodurchgang von „Gesicht nachrechnen“ (seit 1.8.2 gemerkt, damit „Abbrechen“ ihn erreicht)
+    private var faceTask: Task<FaceFix.VideoInfo, Error>?
     /// Ton-Forensik: der laufende „Neuer Fall“ (Abbrechen wirkt nach dem aktuellen Tonblock).
     private var forensicTask: Task<URL, Error>?
     private var transcribeTask: Task<ForensicTranscribe.Outcome, Error>?
@@ -244,8 +246,16 @@ actor JobQueue {
         return job
     }
 
+    /// Wartet oder läuft schon ein Auftrag dieser Art für denselben Fall (seit 1.8.2, Doppelklick auf „Sprache erkennen“
+    /// oder „Übersetzen“): ihn zurückgeben statt einen zweiten Lauf über alle Spuren anzulegen.
+    private func openForensicJob(_ kind: String, _ folder: URL) -> JobRecord? {
+        jobs.values.first { $0.kind == kind && ($0.status == "queued" || $0.status == "running")
+            && $0.resultPath == folder.path }
+    }
+
     /// Ton-Forensik: Sprache erkennen (Whisper large-v3 hinter Silero VAD) für einen Fall.
     func submitForensicTranscribe(_ request: ForensicTranscribe.Request) -> JobRecord {
+        if let open = openForensicJob("forensic_transcribe", request.folder) { return open }
         var job = JobRecord(id: AssetStore.newID("job"), kind: "forensic_transcribe", status: "queued",
                             stage: t("wartet", "queued"), params: .object([:]), createdAt: Date().timeIntervalSince1970, lang: Lang.ui)
         job.forensicTranscribe = request
@@ -256,6 +266,7 @@ actor JobQueue {
 
     /// Ton-Forensik: Übersetzer-Spur übersetzen (Qwen3.5 nach Speicher).
     func submitForensicTranslate(_ request: ForensicTranslate.Request) -> JobRecord {
+        if let open = openForensicJob("forensic_translate", request.folder) { return open }
         var job = JobRecord(id: AssetStore.newID("job"), kind: "forensic_translate", status: "queued",
                             stage: t("wartet", "queued"), params: .object([:]), createdAt: Date().timeIntervalSince1970, lang: Lang.ui)
         job.forensicTranslate = request
@@ -440,6 +451,7 @@ actor JobQueue {
             forensicTask?.cancel()
             transcribeTask?.cancel()
             translateTask?.cancel()
+            faceTask?.cancel()
         default:
             break
         }
@@ -577,7 +589,10 @@ actor JobQueue {
             }
             // project_id wie unter Windows (seit 0.5.9): Die Ergebnisse gehören gleich zum Studio-Projekt und stehen in
             // seinem Material, bevor der Auftrag „fertig“ meldet. Vorher landeten sie still im allgemeinen Verlauf.
-            if let project = job.params["project_id"]?.stringValue, !project.isEmpty,
+            // studio_project seit 1.8.2 ebenso (Aufträge des Studios): Vorher ordnete erst der nächste Abgleich die Takes zu,
+            // und „Verlauf leeren“ löschte sie dazwischen, wenn das Projekt nicht offen war
+            if let project = job.params["project_id"]?.stringValue ?? job.params["studio_project"]?.stringValue,
+               !project.isEmpty,
                let ids = jobs[id]?.assetIDs, !ids.isEmpty {
                 await AssetStore.shared.tag(ids, project: project)
             }
@@ -1924,11 +1939,21 @@ actor JobQueue {
         update(id) { $0.progress = 0.6 }
         let videoStart = Date()
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("nvai_face_\(id).mp4")
-        let result = try await Task.detached(operation: {
+        // Eigener, gemerkter Task (seit 1.8.2): Vorher lief der Durchgang ungemerkt weiter, „Abbrechen“ wirkte ab 60 % nicht,
+        // und danach lag trotzdem ein Video im Verlauf
+        let videoWork = Task.detached(operation: {
             try await FaceFix.video(source: url, key: image, fixed: fixedCrop, keyFace: face, box: prep.box, to: tmp) { f in
                 Task { await JobQueue.shared.faceVideoProgress(id, f) }
             }
-        }).value
+        })
+        faceTask = videoWork
+        defer { faceTask = nil }
+        if jobs[id]?.cancelRequested == true { videoWork.cancel() }
+        let result = try await videoWork.value
+        if jobs[id]?.cancelRequested == true {
+            try? FileManager.default.removeItem(at: tmp)
+            throw CancellationError()
+        }
         info["seconds"] = .object(["flux": .double(fluxSeconds),
                                     "video": .double((Date().timeIntervalSince(videoStart) * 10).rounded() / 10)])
         info["key_seconds"] = .double(FaceFix.keySeconds)

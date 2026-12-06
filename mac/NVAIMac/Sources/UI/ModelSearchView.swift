@@ -15,6 +15,7 @@ struct ModelSearchView: View {
     @State private var selected: HuggingFace.Treffer?
     @State private var offers: [HuggingFace.Angebot] = []
     @State private var checking = false
+    @State private var searchToken = 0  // zählt Suchen (seit 1.8.2)
 
     init() {
         // Sonst Bilder mit leerem Suchfeld; die Prüfoption --snapshot --tab search kann es vorgeben.
@@ -160,15 +161,19 @@ struct ModelSearchView: View {
     }
 
     private func search() async {
+        // nur die Antwort auf die letzte Suche zählt (seit 1.8.2): vorher gewann eine spätere Antwort auf ein altes
+        // Suchwort, und die Ladeanzeige ging zu früh aus
+        searchToken += 1
+        let my = searchToken
         searching = true
         error = nil
         selected = nil
         offers = []
-        defer { searching = false }
+        defer { if my == searchToken { searching = false } }
         let gesucht = art
         do {
             let found = try await HuggingFace.suche(query, art: gesucht)
-            guard gesucht == art else { return }  // inzwischen umgeschaltet: die neuere Suche gewinnt
+            guard my == searchToken, gesucht == art else { return }  // eine neuere Suche gewinnt
             hits = found
             if hits.isEmpty {
                 error = gesucht == .bild
@@ -177,6 +182,7 @@ struct ModelSearchView: View {
                     : t("Keine Videomodelle gefunden.", "No video models found.")
             }
         } catch {
+            guard my == searchToken else { return }
             hits = []
             self.error = error.localizedDescription
         }

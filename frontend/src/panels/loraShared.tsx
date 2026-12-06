@@ -101,10 +101,12 @@ export function AssetPicker({ multiple, title, onPick, onClose }: {
   const [chosen, setChosen] = useState<string[]>([])
   const [limit, setLimit] = useState(60)
   useEffect(() => {
+    let alive = true  // seit 1.8.2: eine späte Antwort auf ein altes Suchwort zählt nicht
     const timer = window.setTimeout(() => {
-      api.assetPage({ media: 'image', q: q.trim() || undefined, limit, offset: 0 }).then(setAssets).catch(() => setAssets([]))
+      api.assetPage({ media: 'image', q: q.trim() || undefined, limit, offset: 0 })
+        .then((a) => { if (alive) setAssets(a) }).catch(() => { if (alive) setAssets([]) })
     }, 250)
-    return () => window.clearTimeout(timer)
+    return () => { alive = false; window.clearTimeout(timer) }
   }, [q, limit])
   const blocked = (a: Asset) => a.model_id.startsWith('flux3')
   const toggle = (a: Asset) => {

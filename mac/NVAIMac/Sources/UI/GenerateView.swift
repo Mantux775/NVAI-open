@@ -1331,6 +1331,7 @@ struct GenerateView: View {
             if maskID == id { maskID = nil }
             if photoID == id { photoID = nil }
             if videoStartID == id { videoStartID = nil }
+            if speechRecordingID == id { speechRecordingID = nil }  // seit 1.8.2 auch die Stimmaufnahme
             referenceIDs.removeAll { $0 == id }
             await state.refresh()
         }
@@ -1344,6 +1345,9 @@ struct GenerateView: View {
         if let id = maskID, !exists(id) { maskID = nil }
         if let id = photoID, !exists(id) { photoID = nil }
         if let id = videoStartID, !exists(id) { videoStartID = nil }
+        // seit 1.8.2 auch die Stimmaufnahme: sonst blieb sie gewählt (sogar über Neustarts), und der Auftrag scheiterte erst
+        // in der Warteschlange mit „Aufnahme nicht gefunden“
+        if let id = speechRecordingID, !exists(id) { speechRecordingID = nil }
         referenceIDs.removeAll { !exists($0) }
     }
 

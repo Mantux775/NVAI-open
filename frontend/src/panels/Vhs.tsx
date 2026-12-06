@@ -175,6 +175,21 @@ export function VhsPanel({ event, downloads, onShowModels }: Props) {
     }
   }, [event, jobId, loadResults])
 
+  // Abgleich mit dem Server (seit 1.8.2), wie beim Export im Studio: Folgte auf job.done sofort das Ereignis eines
+  // anderen Auftrags, sah die Ansicht nur das letzte und blieb auf „läuft“
+  useEffect(() => {
+    if (!jobId) return
+    const timer = window.setInterval(() => {
+      api.job(jobId).then((j) => {
+        if (j.status === 'queued' || j.status === 'running') return
+        setJobId(null)
+        if (j.status === 'done') loadResults().catch(() => undefined)
+        else if (j.status === 'error' && j.error) setError(j.error)
+      }).catch(() => {})
+    }, 5000)
+    return () => window.clearInterval(timer)
+  }, [jobId, loadResults])
+
   const installedUpscaler = upscalers.find((m) => m.installed)
   const seedvr2 = upscalers.find((m) => m.id === 'seedvr2-7b-nvfp4') ?? upscalers[0]
   const rife = interps.find((m) => m.id === 'rife-4.26') ?? interps[0]

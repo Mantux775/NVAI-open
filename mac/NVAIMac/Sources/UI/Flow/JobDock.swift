@@ -124,7 +124,8 @@ struct JobDockHost: View {
     private var waitingRows: [Row] {
         projects.values.flatMap { p in
             p.scenes.filter { $0.waitingFor != nil }.map { s in
-                Row(id: "wait-\(s.id)", state: "wait", label: "\(StudioFlow.sceneRef(p, s.id)) · \(FlowKinds.label(s.kind == "image" ? "txt2img" : "txt2video"))",
+                // nach der Bahn (seit 1.8.2): auch Sprecherzeilen warten
+                Row(id: "wait-\(s.id)", state: "wait", label: "\(StudioFlow.sceneRef(p, s.id)) · \(FlowKinds.label(s.lane == "voice" ? "tts" : s.lane == "music" || s.lane == "sfx" ? "txt2audio" : s.kind == "image" ? "txt2img" : "txt2video"))",
                     title: p.name,
                     sub: p.scenes.contains { $0.id == s.waitingFor }
                         ? t("wartet auf \(StudioFlow.sceneRef(p, s.waitingFor))", "waits for \(StudioFlow.sceneRef(p, s.waitingFor))")

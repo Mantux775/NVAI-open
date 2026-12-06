@@ -97,6 +97,8 @@ final class StudioModel: ObservableObject {
     /// Eingaben in den Eigenschaften, die noch nicht gespeichert sind (ein Feld übernimmt erst bei Enter oder beim
     /// Verlassen; ein Klick auf einen Knopf nimmt ihm auf dem Mac den Fokus nicht), und laufende Befehle.
     private var pendingEdits: [UUID: () -> Void] = [:]
+    /// Steht irgendwo eine ungespeicherte Eingabe (seit 1.8.2, „Prompt ausbauen“ prüft das vor dem Übernehmen)
+    var hasPendingEdits: Bool { !pendingEdits.isEmpty }
     private var inflight = 0
     private var idleWaiters: [CheckedContinuation<Void, Never>] = []
 
@@ -266,7 +268,13 @@ final class StudioModel: ObservableObject {
     /// Anzahl gewählter Szenen für die Beschriftung des Knopfs
     var pickedScenes: Int { kind == .scene ? selected.count : 0 }
 
+    /// Läuft gerade ein „Erzeugen“ aus der Oberfläche (seit 1.8.2): Ein zweiter Klick währenddessen tut nichts.
+    private var generating = false
+
     func generate(_ sceneIDs: [String]? = nil) async {
+        guard !generating else { return }
+        generating = true
+        defer { generating = false }
         await commitEdits()
         guard let id = project?.id else { return }
         // Wie unter Windows entscheidet der Generator, nachdem er den Stand aufgeräumt hat (fertige und verwaiste
@@ -836,7 +844,8 @@ final class StudioModel: ObservableObject {
         switch kind {
         case .clip:
             clipboard = (.clip, p.clips.filter { selected.contains($0.id) }.map(json), cut)
-            if cut { await run("clip.delete", ["ids": .array(selected.map(JSONValue.string))]) }
+            // unlinked wie beim Löschen (seit 1.8.2): Die Auswahl enthält verknüpfte Clips schon; mit ⌥ gewählt nur den einen
+            if cut { await run("clip.delete", ["ids": .array(selected.map(JSONValue.string)), "unlinked": .bool(true)]) }
         case .scene:
             clipboard = (.scene, p.scenes.filter { selected.contains($0.id) }.map(json), cut)
             if cut { await batch(selected.map { ("scene.delete", ["id": .string($0)]) }) }

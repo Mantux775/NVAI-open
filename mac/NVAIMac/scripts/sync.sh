@@ -11,6 +11,12 @@ set -euo pipefail
 host="${MAC_HOST:-macmini}"
 here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here"
+# The review app in Resources is a copy of frontend/dist/NVAI-Pruefer.html (npm run build). Warn when it lags behind
+# (since 1.8.2: the Mac copy had stayed at an old build, and fixes to the forensics workspace were missing on the Mac).
+dist="$here/../../frontend/dist/NVAI-Pruefer.html"
+if [ -f "$dist" ] && ! cmp -s "$dist" Resources/NVAI-Pruefer.html; then
+  echo "WARNING: Resources/NVAI-Pruefer.html differs from frontend/dist/NVAI-Pruefer.html; copy it after npm run build" >&2
+fi
 files=(project.yml Sources Resources scripts Packages)
 [ -f Package.resolved ] && files+=(Package.resolved)
 tar -czf - "${files[@]}" | ssh -o BatchMode=yes "$host" '

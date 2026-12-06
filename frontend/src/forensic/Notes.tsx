@@ -64,6 +64,16 @@ export function NotesTool({ proj, markers, save, onSeek, onSelect, focus, onFocu
       onFocused()
     }
   }, [focus, notes, onFocused])
+  // Beim Abhängen noch speichern (seit 1.8.2): Ein Klick auf einen Satzblock wechselt das Werkzeug, bevor das Feld den
+  // Fokus verliert; onBlur lief dann nie, und der getippte Text war weg
+  const pending = useRef({ draft, markers, save })
+  pending.current = { draft, markers, save }
+  useEffect(() => () => {
+    const { draft: d, markers: ms, save: sv } = pending.current
+    if (ms.some((x) => d[x.id] !== undefined && d[x.id] !== x.label)) {
+      sv(ms.map((x) => (d[x.id] !== undefined ? { ...x, label: d[x.id] } : x)))
+    }
+  }, [])
   const commit = (m: AudioMarker) => {
     const v = draft[m.id]
     if (v === undefined || v === m.label) return

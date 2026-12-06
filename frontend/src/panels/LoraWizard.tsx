@@ -110,8 +110,21 @@ export function LoraWizard({ st, ds, genProgress, onCreated, onReload, onJob, on
   const sketchInput = useRef<HTMLInputElement>(null)
   const imagesInput = useRef<HTMLInputElement>(null)
 
+  // Nur übernehmen, was der Server geändert hat (seit 1.8.2), sonst verschwanden beim Weitertippen Zeichen
+  const prevDs = useRef(ds)
   useEffect(() => {
-    setForm({ name: ds?.name ?? '', trigger: ds?.trigger ?? '', class_word: ds?.class_word ?? '', notes: ds?.notes ?? '' })
+    const p = prevDs.current
+    prevDs.current = ds
+    if (p?.id !== ds?.id) {
+      setForm({ name: ds?.name ?? '', trigger: ds?.trigger ?? '', class_word: ds?.class_word ?? '', notes: ds?.notes ?? '' })
+      return
+    }
+    setForm((f) => ({
+      name: ds?.name !== p?.name ? ds?.name ?? '' : f.name,
+      trigger: ds?.trigger !== p?.trigger ? ds?.trigger ?? '' : f.trigger,
+      class_word: ds?.class_word !== p?.class_word ? ds?.class_word ?? '' : f.class_word,
+      notes: (ds?.notes ?? '') !== (p?.notes ?? '') ? ds?.notes ?? '' : f.notes,
+    }))
   }, [ds?.id, ds?.name, ds?.trigger, ds?.class_word, ds?.notes]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const images = ds?.images ?? []

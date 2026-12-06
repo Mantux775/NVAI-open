@@ -135,6 +135,10 @@ actor StudioGenerator {
     /// Aufträge für die Szenen abschicken (alle ohne Take, wenn keine genannt sind). Fehler je Szene, kein Abbruch.
     /// Eine Szene, deren Vorlage gerade erst entsteht (Anschluss, Stimme einer anderen Sprecher-Szene, auch über ihre
     /// Figur), wartet darauf und wird danach abgeschickt.
+    /// Szenen, die ein Aufruf gerade abschickt, je Projekt (seit 1.8.2): Ein zweiter Aufruf an einem `await` des ersten
+    /// (Doppelklick, REST oder MCP gleichzeitig) sah die Szenen noch ohne Auftrag und schickte sie erneut.
+    private var sending: [String: Set<String>] = [:]
+
     func generate(_ store: StudioStore, _ pid: String, sceneIDs: [String]? = nil) async throws -> JSONValue {
         let env = store.env
         let p = Self.resolvingChains(try await refresh(store, pid))
@@ -143,6 +147,11 @@ actor StudioGenerator {
         var wanted = p.scenes.filter { s in
             s.waitingFor == nil && s.jobs.isEmpty && (sceneIDs.map { $0.contains(s.id) } ?? (s.take == nil))
         }
+        let busyIDs = sending[pid] ?? []
+        wanted.removeAll { busyIDs.contains($0.id) }
+        let mine = Set(wanted.map(\.id))
+        sending[pid, default: []].formUnion(mine)
+        defer { sending[pid]?.subtract(mine) }
         // Reihenfolge in der Schlange: Ton und Bilder zuerst (kurz, schnelle Rückmeldung), dann die Videos, Anschluss-
         // Szenen zuletzt: so folgt ein Anschluss direkt auf seine Vorlage, ohne dass LTX-Video entladen wird.
         func waits(_ s: StudioScene) -> Int { StudioCommands.dependencies(p, s, env).isEmpty ? 0 : 1 }

@@ -899,6 +899,7 @@ enum StudioCommands {
             var audio = StudioClip(id: Studio.newID("cl"), track: track, assetID: c.assetID, sceneID: nil, start: start,
                                    inPoint: c.inPoint, outPoint: c.outPoint, speed: c.speed)
             audio.gainDB = c.gainDB
+            audio.detachedFrom = c.id  // Übernehmen tauscht den Ton mit (seit 1.8.2)
             p.clips.append(audio)
             p.clips[i].muted = true
             newIDs.append(.string(audio.id))

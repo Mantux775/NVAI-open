@@ -71,6 +71,12 @@ struct ExpandPromptRow: View {
         do {
             let result = try await JobQueue.expandAndWait(original.trimmingCharacters(in: .whitespacesAndNewlines),
                                                           target: target)
+            // Inzwischen weitergetippt (seit 1.8.2, wie unter Windows): nichts überschreiben
+            guard text == original else {
+                message = t("Der Prompt wurde inzwischen geändert; der ausgebaute Text ist nicht übernommen.",
+                            "The prompt was changed in the meantime; the expanded text was not applied.")
+                return
+            }
             before = original
             text = result.expanded
             let words = result.expanded.split(whereSeparator: \.isWhitespace).count

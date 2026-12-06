@@ -97,7 +97,11 @@ export function AiTool({ st, proj, tool, tracks, selection, span, busy, setupBus
   useEffect(() => { setTask(tool === 'denoise' ? 'denoise' : 'voice') }, [tool])
   const pickDefault = useCallback((tk: string) => st.recommended[tk] ?? st.models.find((m) => m.task === tk)?.id ?? '', [st])
   const [model, setModel] = useState(pickDefault(task))
-  useEffect(() => { setModel(pickDefault(task)) }, [task, pickDefault])
+  // Nur zurücksetzen, wenn die Aufgabe wechselt oder das Modell fehlt (seit 1.8.2): Jedes Neuladen des Status setzte die
+  // Wahl sonst auf die Empfehlung zurück, und gerechnet wurde mit der Empfehlung
+  useEffect(() => {
+    setModel((cur) => (cur && st.models.some((m) => m.id === cur && m.task === task) ? cur : pickDefault(task)))
+  }, [task, pickDefault, st.models])
   const [track, setTrack] = useState(tracks[0]?.id ?? 't_orig')
   const [onlySel, setOnlySel] = useState(true)
   const [quality, setQuality] = useState<'normal' | 'high'>('normal')

@@ -214,11 +214,14 @@ actor StudioStore {
         let now = Dictionary(current.scenes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for i in restored.scenes.indices {
             guard let c = now[restored.scenes[i].id] else { continue }
-            restored.scenes[i].takes += c.takes.filter { !restored.scenes[i].takes.contains($0) }
+            let newTakes = c.takes.filter { !restored.scenes[i].takes.contains($0) }
+            restored.scenes[i].takes += newTakes
             restored.scenes[i].jobs = c.jobs
             restored.scenes[i].error = c.error
             restored.scenes[i].waitingFor = c.waitingFor
-            if restored.scenes[i].take == nil, let take = c.take { restored.scenes[i].take = take }
+            // Ein Take aus einem Auftrag nach dem gemerkten Stand gilt (seit 1.8.2, wie unter Windows): vorher blieb der alte
+            // gewählt, wenn die Szene schon einen hatte, und „Übernehmen“ legte ihn in den Schnitt
+            if let take = c.take, restored.scenes[i].take == nil || newTakes.contains(take) { restored.scenes[i].take = take }
         }
         restored.media.merge(current.media) { _, new in new }
         if let folder = current.folder { restored.folder = folder }

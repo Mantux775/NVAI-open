@@ -143,6 +143,19 @@ extension StudioCommands {
                         p.clips[i].inPoint = min(p.clips[i].inPoint, max(0, p.clips[i].outPoint - p.frameTicks))
                     }
                     updated += 1
+                    // Abgetrennter Ton dieses Clips wechselt mit (seit 1.8.2), Lautstärke und eigener Schnitt bleiben;
+                    // vorher lief der alte Satz unter dem neuen Bild. Ohne Ton im neuen Take bleibt der alte.
+                    if m.kind == "video", m.audio == true {
+                        let videoID = p.clips[i].id
+                        for k in p.clips.indices where p.clips[k].detachedFrom == videoID && p.clips[k].assetID != take {
+                            p.clips[k].assetID = take
+                            if let d = m.duration, d != 0 {
+                                p.clips[k].outPoint = min(p.clips[k].outPoint, d)
+                                p.clips[k].inPoint = min(p.clips[k].inPoint, max(0, p.clips[k].outPoint - p.frameTicks))
+                            }
+                            updated += 1
+                        }
+                    }
                 }
                 continue
             }

@@ -559,6 +559,9 @@ private struct SceneExpandPrompt: View {
         busy = true
         error = nil
         defer { busy = false }
+        // Fokus abgeben (seit 1.8.2): Ein Klick auf den Knopf nimmt dem Feld auf dem Mac den Fokus nicht; es übernähme den
+        // ausgebauten Text sonst nicht und schriebe beim Verlassen den alten zurück
+        NSApp.keyWindow?.makeFirstResponder(nil)
         await model.commitEdits()  // ein eben getippter Prompt zuerst
         let id = scene.id
         let target = target
@@ -569,6 +572,13 @@ private struct SceneExpandPrompt: View {
         }
         do {
             let text = try await JobQueue.expandAndWait(prompt, target: target).expanded.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Inzwischen weitergetippt oder anderswo geändert (seit 1.8.2, wie unter Windows): nichts überschreiben
+            let now = model.project?.scenes.first(where: { $0.id == id })?.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            if now != prompt || model.hasPendingEdits {
+                error = t("Der Prompt wurde inzwischen geändert; der ausgebaute Text ist nicht übernommen.",
+                          "The prompt was changed in the meantime; the expanded text was not applied.")
+                return
+            }
             if !text.isEmpty, model.project?.scenes.contains(where: { $0.id == id }) == true {
                 await model.run("scene.update", ["id": .string(id), "prompt": .string(text)])
             }
@@ -1186,7 +1196,13 @@ private struct ClipInspector: View {
             }
             HStack {
                 CommitField(label: t("Start (s)", "Start (s)"), value: formatSeconds(clip.start)) { v in
-                    if let s = parseSeconds(v) { Task { await model.run("clip.move", ["id": .string(clip.id), "start_s": .double(max(0, s))]) } }
+                    // Mit ⌥ einzeln gewählt (die Auswahl hat dann genau diesen Clip) wirkt es nur auf ihn (seit 1.8.2); sonst
+                    // enthält die Auswahl die verknüpften Clips, und die gehen wie bisher mit
+                    if let s = parseSeconds(v) {
+                        var args: [String: JSONValue] = ["id": .string(clip.id), "start_s": .double(max(0, s))]
+                        if model.selected.count <= 1 { args["unlinked"] = .bool(true) }
+                        Task { await model.run("clip.move", args) }
+                    }
                 }
                 CommitField(label: t("Länge (s)", "Length (s)"), value: formatSeconds(clip.length)) { v in
                     if let s = parseSeconds(v) {

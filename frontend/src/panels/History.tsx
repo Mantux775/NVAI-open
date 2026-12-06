@@ -69,14 +69,17 @@ export function HistoryPanel({ event }: Props) {
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
 
+  const ask = useRef(0)  // seit 1.8.2: nur die Antwort auf die letzte Anfrage zählt (wie Bin.load)
   const load = useCallback(async () => {
+    const my = ++ask.current
     // Ohne Downloads und ohne die Aufträge des LoRA-Bereichs (Training, Probebilder): die haben kein Material im Verlauf
     // Ton-Forensik ebenso ohne Material (Export, Video-Export und Lagebild legen eins an und bleiben sichtbar)
     const js = await api.jobs(limit + 1, 0, 'download,lora_train,lora_test,lora_dataset,lora_setup,audio_prepare,audio_dsp,audio_ai,audio_setup,'
       + 'audio_learn,audio_scan,audio_spectro,audio_hash,audio_transcribe,audio_mix,audio_vad,audio_align,audio_package,'
       + 'audio_vdr_import,audio_vdr_verify',
       folder === 'all' ? undefined : folder)
-    api.assetFolders().then(setFolders).catch(() => {})
+    if (my !== ask.current) return  // inzwischen anderer Ordner oder mehr Einträge angefragt
+    api.assetFolders().then((f) => my === ask.current && setFolders(f)).catch(() => {})
     setHasMore(js.length > limit)
     const list = js.slice(0, limit)
     setJobs(list)
@@ -85,6 +88,7 @@ export function HistoryPanel({ event }: Props) {
     const done = list.filter((j) => j.status === 'done' && j.asset_ids.length)
     const missing = done.filter((j) => assetsRef.current[j.id]?.length !== j.asset_ids.length)
     const pairs = await Promise.all(missing.map(async (j) => [j.id, await api.jobAssets(j.id)] as const))
+    if (my !== ask.current) return
     const next: Record<string, Asset[]> = {}
     for (const j of done) next[j.id] = assetsRef.current[j.id] ?? []
     for (const [id, list] of pairs) next[id] = list

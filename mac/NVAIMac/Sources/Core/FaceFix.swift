@@ -253,6 +253,7 @@ enum FaceFix {
             reader.startReading()
             var last = keyFace
             while let sample = output.copyNextSampleBuffer() {
+                try Task.checkCancellation()  // „Abbrechen“ (seit 1.8.2)
                 guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
                 let faces = detect(buffer)
                 let pick = faces.min { abs($0.cx - last.cx) + abs($0.cy - last.cy) < abs($1.cx - last.cx) + abs($1.cy - last.cy) }
@@ -326,6 +327,7 @@ enum FaceFix {
         var i = 0
         let rect = CGRect(x: 0, y: 0, width: width, height: height)
         while let sample = output.copyNextSampleBuffer() {
+            try Task.checkCancellation()  // „Abbrechen“ (seit 1.8.2)
             guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
             let time = CMSampleBufferGetPresentationTimeStamp(sample)
             guard var image = ci.createCGImage(CIImage(cvPixelBuffer: buffer), from: rect) else { continue }

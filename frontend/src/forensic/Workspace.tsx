@@ -14,6 +14,7 @@ import { newNote, NotesTool } from './Notes'
 import { isReview } from '../review/mode'
 import { ForensicMonitor, type AisData, type MonitorTab } from './Monitor'
 import { dropSpecCache } from './spectro'
+import { dropPeaksCache } from '../audio/peaks'
 import { AiTool, FilterTool, fmtDur, LearnTool } from './tools'
 import { TranscriptTool } from './Transcript'
 
@@ -266,7 +267,9 @@ export function Workspace({ st, proj, running, progress, paused, active, mode: i
   useEffect(loadDoc, [loadDoc])
   // Meldungen anderer Fenster (oder der KI) laden neu, die eigenen nicht: sonst überschreibt das Neuladen Getipptes
   useEffect(() => {
-    if (event?.type === 'audio.transcript' && event.project_id === proj.id && event.client !== CLIENT_ID) loadDoc()
+    // ohne project_id (fertige Transkription aus dem Auftragsspeicher, seit 1.8.2) gilt es für den offenen Fall
+    if (event?.type === 'audio.transcript' && (event.project_id === proj.id || !event.project_id)
+      && event.client !== CLIENT_ID) loadDoc()
   }, [event, proj.id, loadDoc])
   const saveDoc = useCallback((d: TranscriptDoc) => { api.audioTranscriptSave(proj.id, d).catch((e) => onError(String(e.message ?? e))) }, [proj.id, onError])
 
@@ -279,7 +282,7 @@ export function Workspace({ st, proj, running, progress, paused, active, mode: i
     }
     return () => { alive = false }
   }, [tracks, proj.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => dropSpecCache(proj.id), [proj.id])
+  useEffect(() => () => { dropSpecCache(proj.id); dropPeaksCache(proj.id) }, [proj.id])
 
   // Abspielen
   useEffect(() => {

@@ -22,6 +22,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Fenster zu heißt nicht Programm aus: der Server bleibt für die PhotoCraft-App erreichbar.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// ⌘Q mit offenem Fall der Ton-Forensik (seit 1.8.2): erst das aktive Feld der Prüf-App verlassen und speichern lassen,
+    /// dann beenden; vorher ging eine eben getippte Notiz oder Korrektur verloren (nur ← tat das schon)
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard ReviewBridge.shared.target != nil else { return .terminateNow }
+        Task { @MainActor in
+            await ReviewBridge.shared.finishEditing()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         AppLog.info("Quit NVAI-open")
     }

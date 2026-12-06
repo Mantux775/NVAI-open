@@ -10,7 +10,8 @@ import type { Peaks } from './peaks'
 export function fmtClock(s: number, tenths = false): string {
   if (!Number.isFinite(s)) return '–'
   const neg = s < 0
-  s = Math.abs(s)
+  // erst runden, dann zerlegen (seit 1.8.2): 779,96 s ergab „12:60.0“ statt „13:00.0“
+  s = tenths ? Math.round(Math.abs(s) * 10) / 10 : Math.abs(s)
   const h = Math.floor(s / 3600)
   const m = Math.floor((s % 3600) / 60)
   const sec = s % 60

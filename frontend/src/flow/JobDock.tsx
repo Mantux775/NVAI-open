@@ -237,7 +237,9 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
       if (!s.waiting_for) continue
       const src = p.scenes.find((x) => x.id === s.waiting_for)
       rows.push({
-        key: `wait-${s.id}`, state: 'wait', label: sceneLabel(p, s.id, kindLabel(s.kind === 'image' ? 'txt2img' : 'txt2video')),
+        // nach der Bahn (seit 1.8.2): auch Sprecherzeilen warten (voice_from, Satz für die Lippen)
+        key: `wait-${s.id}`, state: 'wait', label: sceneLabel(p, s.id, kindLabel(s.lane === 'voice' ? 'tts'
+          : s.lane === 'music' || s.lane === 'sfx' ? 'txt2audio' : s.kind === 'image' ? 'txt2img' : 'txt2video')),
         title: p.name,
         sub: src ? t(`wartet auf ${sceneLabel(p, src.id, '')}`, `waits for ${sceneLabel(p, src.id, '')}`) : t('wartet auf die Vorlage', 'waits for its source'),
       })

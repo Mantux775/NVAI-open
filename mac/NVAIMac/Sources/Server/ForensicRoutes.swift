@@ -51,6 +51,7 @@ enum ForensicRoutes {
                 throw APIError(409, t("Whisper large-v3 ist nicht geladen: POST /api/forensic/models.",
                                       "Whisper large-v3 is not downloaded: POST /api/forensic/models."))
             }
+            try await rejectOpenCase(folder)
             let lang = body["language"]?.stringValue.flatMap { $0.isEmpty || $0 == "auto" ? nil : $0 }
             let job = await JobQueue.shared.submitForensicTranscribe(ForensicTranscribe.Request(folder: folder, language: lang))
             return .json(job.json)
@@ -62,6 +63,7 @@ enum ForensicRoutes {
                 throw APIError(409, t("\(ForensicTranslate.modelName) ist nicht geladen: POST /api/forensic/models mit translator=true.",
                                       "\(ForensicTranslate.modelName) is not downloaded: POST /api/forensic/models with translator=true."))
             }
+            try await rejectOpenCase(folder)
             let target = body["target"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
             let job = await JobQueue.shared.submitForensicTranslate(ForensicTranslate.Request(folder: folder, target: target,
                                                                                                all: body["all"]?.boolValue ?? false))
@@ -84,5 +86,15 @@ enum ForensicRoutes {
         default:
             return nil
         }
+    }
+}
+
+/// Erkennen oder Übersetzen schreibt ins Transkript des Falls (seit 1.8.2 abgelehnt, solange er in der Prüf-App offen
+/// ist): Die Seite lädt nicht nach und schrieb beim nächsten Speichern ihr altes Dokument zurück.
+private func rejectOpenCase(_ folder: URL) async throws {
+    let open = await MainActor.run { ForensicStore.shared.openCase?.standardizedFileURL.path }
+    if open == folder.standardizedFileURL.path {
+        throw APIError(409, t("Der Fall ist gerade in der Prüf-App offen: erst schließen, dann erkennen oder übersetzen.",
+                              "The case is open in the review app: close it first, then recognize or translate."))
     }
 }

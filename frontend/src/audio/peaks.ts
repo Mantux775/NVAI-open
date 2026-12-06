@@ -65,6 +65,13 @@ export class Peaks {
 
 const cache = new Map<string, Promise<Peaks>>()
 
+/** Wellenformen eines Falls freigeben (seit 1.8.2): Der Speicher hielt sonst jede je geöffnete Spur bis zum Schließen
+ * des Tabs, bei Schiffsschreibern mit zehn Kanälen rund 200 MB je Fall. */
+export function dropPeaksCache(pid: string): void {
+  const part = `/projects/${encodeURIComponent(pid)}/`
+  for (const url of [...cache.keys()]) if (url.includes(part)) cache.delete(url)
+}
+
 export function loadPeaks(url: string): Promise<Peaks> {
   let p = cache.get(url)
   if (!p) {

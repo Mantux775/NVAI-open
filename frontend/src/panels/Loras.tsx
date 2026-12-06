@@ -174,9 +174,24 @@ function DatasetEditor({ st, ds, genProgress, onReload, onDeleted, onJob, onCanc
   const fileInput = useRef<HTMLInputElement>(null)
   const templateInput = useRef<HTMLInputElement>(null)
 
+  // Nur übernehmen, was der Server geändert hat (seit 1.8.2): vorher setzte das Speichern eines Felds das ganze
+  // Formular zurück, und gerade getippte Zeichen im nächsten Feld verschwanden
+  const prevDs = useRef(ds)
   useEffect(() => {
-    setForm({ name: ds.name, trigger: ds.trigger, class_word: ds.class_word, notes: ds.notes ?? '' })
-    setConfirmDelete(false)
+    const p = prevDs.current
+    prevDs.current = ds
+    if (p.id !== ds.id) {
+      setForm({ name: ds.name, trigger: ds.trigger, class_word: ds.class_word, notes: ds.notes ?? '' })
+      setConfirmDelete(false)
+      return
+    }
+    setForm((f) => ({
+      name: ds.name !== p.name ? ds.name : f.name,
+      trigger: ds.trigger !== p.trigger ? ds.trigger : f.trigger,
+      class_word: ds.class_word !== p.class_word ? ds.class_word : f.class_word,
+      notes: (ds.notes ?? '') !== (p.notes ?? '') ? ds.notes ?? '' : f.notes,
+    }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ds.id, ds.name, ds.trigger, ds.class_word, ds.notes])
 
   const keep = ds.images.filter((im) => im.status !== 'reject')
@@ -396,19 +411,29 @@ export function LorasPanel({ event, modelsVersion, onShowModels }: Props) {
     api.loraTrainStatus().then(setSt).catch((e) => setError(String(e.message ?? e)))
   }, [])
   const loadModels = useCallback(() => { api.models().then(setModels).catch(() => {}) }, [])
+  // IDs über Refs (seit 1.8.2): Ein verzögertes Neuladen aus einer älteren Darstellung lud sonst das alte Training oder
+  // den alten Datensatz, und eine späte Antwort überschrieb die neue Auswahl
+  const dsRef = useRef(dsId)
+  dsRef.current = dsId
+  const runRef = useRef(runId)
+  runRef.current = runId
   const loadDs = useCallback(() => {
-    if (dsId) api.loraDataset(dsId).then(setDs).catch(() => { setDs(null); setDsId(null) })
+    const id = dsRef.current
+    if (id) api.loraDataset(id).then((d) => { if (dsRef.current === id) setDs(d) })
+      .catch(() => { if (dsRef.current === id) { setDs(null); setDsId(null) } })
     else setDs(null)
-  }, [dsId])
+  }, [])
   const loadRun = useCallback(() => {
-    if (runId) api.loraRun(runId).then(setRun).catch(() => { setRun(null); setRunId(null) })
+    const id = runRef.current
+    if (id) api.loraRun(id).then((r) => { if (runRef.current === id) setRun(r) })
+      .catch(() => { if (runRef.current === id) { setRun(null); setRunId(null) } })
     else setRun(null)
-  }, [runId])
+  }, [])
 
   useEffect(loadStatus, [loadStatus])
   useEffect(loadModels, [loadModels, modelsVersion])
-  useEffect(loadDs, [loadDs])
-  useEffect(loadRun, [loadRun])
+  useEffect(() => { loadDs() }, [dsId, loadDs])
+  useEffect(() => { loadRun() }, [runId, loadRun])
 
   // Laufende Aufträge vom Server abgleichen: nach dem Neuladen der Seite, bei „lora.changed“, nach „Abbrechen“ und alle
   // 5 s, solange einer läuft. Kommen zwei Ereignisse vor dem nächsten Rendern an, sieht dieser Bereich nur das letzte;

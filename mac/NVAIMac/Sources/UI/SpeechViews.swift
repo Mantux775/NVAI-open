@@ -57,10 +57,13 @@ struct SpeechForm: View {
                 }
             }
             .onChange(of: recordingID) { _, id in
-                // Eine eigene Sprecherzeile kennt ihren Text: dann wortgenau übernehmen
+                // Eine eigene Sprecherzeile kennt ihren Text: dann wortgenau übernehmen; sonst leeren (seit 1.8.2: vorher
+                // blieb der Text der vorigen Aufnahme stehen und ging falsch ins Stimmklonen)
                 if let id, let a = recordings.first(where: { $0.id == id }), a.meta["speech"]?.boolValue == true,
                    let spokenText = a.meta["text"]?.stringValue {
                     voiceText = spokenText
+                } else {
+                    voiceText = ""
                 }
             }
             TextField(t("Was in der Aufnahme gesagt wird, wortgenau (optional)", "What is said in the recording, word for word (optional)"),

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Asset, type AudioOp, type AudioProject, type AudioProjectSummary, type AudioStatus, type AudioTrashEntry, type Job, type ServerEvent } from '../api'
 import { fmtClock } from '../audio/Timeline'
 import { Recommendations } from '../components/Recommendations'
 import { LicenseBadge, fmtMb } from '../forensic/tools'
 import { Workspace, type WsMode } from '../forensic/Workspace'
+import { useJobs } from '../flow/jobs'
 import { t } from '../i18n'
 import { ContextMenu, type MenuState } from '../studio/ContextMenu'
 
@@ -73,10 +74,12 @@ function MediaPicker({ onPick, onClose }: { onPick: (a: Asset) => void; onClose:
   const [q, setQ] = useState('')
   const [assets, setAssets] = useState<Asset[]>([])
   useEffect(() => {
+    let alive = true  // seit 1.8.2: eine späte Antwort auf ein altes Suchwort zählt nicht
     const timer = window.setTimeout(() => {
-      api.assetPage({ media, q: q.trim() || undefined, limit: 120, offset: 0 }).then(setAssets).catch(() => setAssets([]))
+      api.assetPage({ media, q: q.trim() || undefined, limit: 120, offset: 0 })
+        .then((a) => { if (alive) setAssets(a) }).catch(() => { if (alive) setAssets([]) })
     }, 200)
-    return () => window.clearTimeout(timer)
+    return () => { alive = false; window.clearTimeout(timer) }
   }, [media, q])
   return (
     <div className="lt-modal" onClick={onClose}>
@@ -130,15 +133,37 @@ export function AudioPanel({ event, active }: { event: ServerEvent | null; activ
   useEffect(() => { if (main === 'home') loadTrash() }, [main, loadTrash])
 
   const loadStatus = useCallback(() => { api.audioStatus().then(setSt).catch((e) => setError(String(e.message ?? e))) }, [])
+  // Der Fall über eine Ref (seit 1.8.2): Ein verzögertes Neuladen aus der Darstellung vor dem Öffnen eines neuen Falls
+  // lud sonst den alten (oder keinen) und sprang zur Übersicht; eine späte Antwort zählt nur für den aktuellen Fall
+  const pidRef = useRef(pid)
+  pidRef.current = pid
   const loadProject = useCallback(() => {
-    if (pid) api.audioProject(pid).then(setProj).catch(() => { setProj(null); setPid(null) })
+    const id = pidRef.current
+    if (id) api.audioProject(id).then((p) => { if (pidRef.current === id) setProj(p) })
+      .catch(() => { if (pidRef.current === id) { setProj(null); setPid(null) } })
     else setProj(null)
-  }, [pid])
+  }, [])
   const loadJobs = useCallback(() => {
     Promise.all(AUDIO_KINDS.map((k) => api.activeJobs(k).catch(() => [] as Job[]))).then((all) => setRunning(all.flat()))
   }, [])
   useEffect(loadStatus, [loadStatus])
-  useEffect(loadProject, [loadProject])
+  useEffect(() => { loadProject() }, [pid, loadProject])
+  // B3 (seit 1.8.2): Ist eine Transkription fertig, lädt die Übersetzer-Spur neu, auch wenn das Ereignis audio.transcript
+  // im Bündel mit job.done unterging; sonst fehlten die KI-Blöcke, und das nächste Speichern löschte sie
+  const tracked = useJobs()
+  const transcribed = useMemo(() => tracked.filter((j) => j.kind === 'audio_transcribe' && j.status === 'done')
+    .map((j) => `${j.id}:${String(j.params?.project_id ?? '')}`).sort().join(','), [tracked])
+  const seenTranscribed = useRef<string | null>(null)
+  useEffect(() => {
+    const before = seenTranscribed.current
+    seenTranscribed.current = transcribed
+    if (before === null || before === transcribed) return
+    const fresh = transcribed.split(',').filter((x) => x && !before.split(',').includes(x))
+    for (const x of fresh) {
+      const project = x.slice(x.indexOf(':') + 1) || undefined
+      setLastEvent((e) => ({ type: 'audio.transcript', project_id: project, client: 'job', n: (e?.n ?? 0) + 1 }))
+    }
+  }, [transcribed])
   useEffect(loadJobs, [loadJobs])
 
   const timer = useRef<number | null>(null)

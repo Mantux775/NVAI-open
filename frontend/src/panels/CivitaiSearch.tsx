@@ -67,6 +67,8 @@ export function CivitaiSearch({ catalog, onQueued }: Props) {
       const res = await api.checkCivitai(r)
       setChecks((c) => ({ ...c, [r.version_id]: res }))
     } catch (e) {
+      // „prüft …“ wieder weg (seit 1.8.2, wie HfSearch), damit „Prüfen“ zurückkommt
+      setChecks((c) => { const n = { ...c }; delete n[r.version_id]; return n })
       setError(String(e))
     }
   }

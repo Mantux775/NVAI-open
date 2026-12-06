@@ -252,7 +252,8 @@ struct ForensicHome: View {
                     .disabled(running != nil || store.checkingVDR)
                 Button(t("Neuer Fall …", "New case …")) { store.chooseFiles(window: NSApp.keyWindow) }
                     .buttonStyle(.borderedProminent)
-                    .disabled(running != nil)
+                    // nicht während der VDR-Vorschau (seit 1.8.2): Sie ersetzte danach den offenen Entwurf samt Dateien
+                    .disabled(running != nil || store.checkingVDR)
             }
             Text(t("Ein Fall entsteht aus Audio- oder Videodateien: Jeder Kanal wird eine Spur, der Originalton bleibt bitgenau, dazu Wellenform, Spektrogramm und Sprachaktivität. Ein VDR-Import (Ship Blackbox, Schiffsdatenschreiber) bringt jeden Mikrofon- und Funkkanal als Spur mit, dazu Kurs, Geschwindigkeit, Alarme, AIS sowie Radar- und ECDIS-Bilder. Fälle aus NVAI-open unter Windows öffnet „Prüfpaket öffnen …“.",
                    "A case is made from audio or video files: every channel becomes a track, the original audio stays bit-exact, plus waveform, spectrogram and speech activity. A VDR import (Ship Blackbox, voyage data recorder) brings every microphone and radio channel as a track, plus heading, speed, alarms, AIS and radar and ECDIS pictures. Cases from NVAI-open on Windows open with “Open review package …”."))
@@ -321,7 +322,11 @@ struct ForensicHome: View {
                             canTranslate: store.translatorReady && running == nil && c.segments > 0,
                             transcribe: { store.transcribe(c) }, translate: { store.translate(c) }) { store.open(c.folder) }
                         .contextMenu {
+                            // nicht, solange Erkennen oder Übersetzen in den Fall schreibt (seit 1.8.2, wie Knopf und
+                            // Doppelklick): Die Prüf-App lud danach nicht nach und schrieb beim nächsten Speichern ihr altes
+                            // Dokument zurück; die neuen Blöcke und der Protokolleintrag waren weg
                             Button(t("Öffnen", "Open")) { store.open(c.folder) }
+                                .disabled(busy(c))
                             Button(t("Im Finder zeigen", "Show in Finder")) { store.reveal(c) }
                             Divider()
                             // nicht, solange Erkennen oder Übersetzen in den Fall schreibt (oder dafür wartet)
