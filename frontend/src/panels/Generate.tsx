@@ -26,6 +26,7 @@ import { LicenseBadge, OutputBadge, licenseBlocked } from '../components/License
 import { ModelTip, Recommendations } from '../components/Recommendations'
 import { ModelEstimate } from '../components/HardwareInfo'
 import { Lightbox } from '../components/Lightbox'
+import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
 import { PhotoCrop } from '../components/PhotoCrop'
 import { locale, t } from '../i18n'
 import { I2V_WORKFLOWS, OPTIONAL_START_WORKFLOWS, startImageUse } from '../videoStart'
@@ -913,7 +914,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const effStart = wayStart ? sourceId : ''
   const effEnd = isLtx25 && way === 'ends' ? endId : ''
   const effLoop = isLtx25 && way === 'loop' && !!sourceId
-  const effGuide = isLtx25 && way === 'layout' && vfeat?.layout ? guideId : ''
+  // Layout-Video: LTX-2.5 mit der Layout-LoRA, MiniMax H3 Ref2VA als Vorlagenvideo <Video 1> (seit 1.8.5)
+  const guideReady = isLtx25 ? !!vfeat?.layout : !!vfeat?.guide_video
+  const effGuide = way === 'layout' && guideReady ? guideId : ''
+  // MiniMax Ref2VA nimmt auf dem Layout-Weg auch die Referenzbilder
+  const refsWay = way === 'refs' || (way === 'layout' && !isLtx25 && !!vfeat?.guide_video)
   const effExtend = isLtx25 && way === 'extend' ? extendId : ''
   const effAudio = isLtx25 && vfeat?.audio_input && rules.audio ? audioId : ''
   const dfrWay = isLtx25 && rules.dfr
@@ -1237,7 +1242,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     : way === 'refs' ? videoRefs.length > 0
       : way === 'start' || way === 'loop' ? !!sourceId
         : way === 'ends' ? !!endId
-          : way === 'layout' ? !!guideId && !!vfeat?.layout
+          : way === 'layout' ? !!guideId && guideReady
             : way === 'extend' ? !!extendId
               : true
   const talkModel = models.find((m) => m.kind === 'talking_photo' && m.installed && m.usable !== false)
@@ -1273,7 +1278,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           : mode === 'video' && !wayReady
             ? (way === 'refs' ? t('Für diesen Weg fehlt noch: mindestens ein Referenzbild.', 'This path still needs: at least one reference image.')
               : way === 'ends' ? t('Für diesen Weg fehlt noch: das Endbild.', 'This path still needs: the end image.')
-                : way === 'layout' ? (vfeat?.layout
+                : way === 'layout' ? (guideReady
                   ? t('Für diesen Weg fehlt noch: das Layout-Video.', 'This path still needs: the layout video.')
                   : t('Für Layout-Videos fehlt noch die Layout-To-Render-LoRA (oben bei „Weg“).',
                     'Layout videos still need the Layout-To-Render LoRA (see “Path” above).'))
@@ -2050,7 +2055,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           frames: isLtx25 ? ltxFrames : frames, fps: isLtx25 ? ltxFps : fps,
           // Nur, was zum Weg gehört (Konzept, Bildschirm B); der Rest bleibt eingestellt, wirkt aber nicht
           image_asset_id: effStart || null,
-          reference_asset_ids: way === 'refs' ? refs : [],
+          reference_asset_ids: refsWay ? refs : [],
+          // Layout-Video: LTX-2.5 (Layout-To-Render) und seit 1.8.5 MiniMax H3 Referenz (<Video 1>); stand vorher nur im
+          // LTX-Teil unten, MiniMax bekam es dann nicht
+          guide_asset_id: effGuide || null,
           loras: activeLoras,
           sparse_attention: sparse && vfeat?.sparse_attention?.includes(sparse) ? sparse : null,
           int8_attention: vfeat?.int8_attention ? int8 : null,
@@ -2068,7 +2076,6 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             audio_asset_id: effAudio || null,
             motion_speed: effMotion,
             extend_asset_id: effExtend || null,
-            guide_asset_id: effGuide || null,
           } : {}),
         },
       }
@@ -2169,7 +2176,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   }
 
   // ---------------------------------------------- Zeit am Knopf (Konzept „NVAI im Fluss“: „Ehrliche Zeit“)
-  const mainPlan = plan(mode === 'image' ? refIds.slice(0, maxRefs) : mode === 'video' && way === 'refs' ? videoRefs : [])
+  const mainPlan = plan(mode === 'image' ? refIds.slice(0, maxRefs) : mode === 'video' && refsWay ? videoRefs : [])
   // Video: dieselbe Einstellung mit der anderen Qualität, für „Standard · DFR ≈ 13 min“
   const altPlan: Plan | null = mainPlan.kind === 'txt2video' && dfrWay && dfrReady
     ? { kind: 'txt2video', params: { ...mainPlan.params, quality: effQuality === 'dfr' ? 'standard' : 'dfr', temporal_upscale: false } }
@@ -2198,7 +2205,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     setError(null)
     try {
       // Referenzen auch dann, wenn sie nicht mehr unter den neuesten Bildern stehen; gelöschte fallen weg
-      const refs = maxRefs > 0 && (mode === 'image' || (mode === 'video' && way === 'refs')) ? await liveRefs() : []
+      const refs = maxRefs > 0 && (mode === 'image' || (mode === 'video' && refsWay)) ? await liveRefs() : []
       const job = await sendPlan(plan(refs))
       startJob(job, {
         mode, title: actionLabel, model: mode === 'restore' && !restoreEdits ? upscaler : selected, est: mainEst,
@@ -2974,7 +2981,15 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         </div>
       )}
       <p className="hint small">
-        {mode === 'video'
+        {mode === 'video' && way === 'layout'
+          ? t(
+            'Optional, bis zu neun: Figuren, Gesichter oder Stil. Im Prompt als <Picture 1>, <Picture 2> … ansprechen '
+              + 'und an die Figuren im Layout-Video binden („the woman from <Picture 1> is the red figure in <Video 1>“).',
+            'Optional, up to nine: characters, faces or a style. Address them in the prompt as <Picture 1>, <Picture 2> … '
+              + 'and bind them to the figures in the layout video (“the woman from <Picture 1> is the red figure in '
+              + '<Video 1>”).',
+          )
+          : mode === 'video'
           ? t(
             'Mindestens eins, bis zu neun: Figur, Gesicht oder Stil. Im Prompt als <Picture 1>, <Picture 2> … in '
               + 'der Reihenfolge der Nummern ansprechen und sagen, was jedes vorgibt („the man from <Picture 1>, with '
@@ -2999,6 +3014,14 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               + 'and what stays the same. Several images combine figures, objects and style.',
           )}
       </p>
+      {mode === 'video' && (
+        // Charakterblätter fürs Video (seit 1.8.5): ein einzelnes Blatt wird gleich gewählt, mehrere stehen oben im
+        // Raster zur Auswahl
+        <CharacterSheetMaker projectId={projectId || null} photos={sourceImages} onDone={(ids) => {
+          loadSources()
+          if (ids.length === 1) setRefIds((r) => (r.includes(ids[0]) || r.length >= maxRefs ? r : [...r, ids[0]]))
+        }} />
+      )}
       <div className="row-between source-actions">
         <button className="btn small ghost" onClick={() => fileInput.current?.click()}>
           {t('Bild hochladen', 'Upload image')}
@@ -3202,7 +3225,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       )
     }
     if (way === 'loop') slots.push(startSlot(t('Startbild = Endbild', 'Start image = end image'), true))
-    if (way === 'layout' && vfeat?.layout) {
+    if (way === 'layout' && guideReady) {
       slots.push(
         <Slot key="layout" label={t('Layout-Video', 'Layout video')} asset={slotVideo(guideId)} required accept="video"
           empty={t('grobe Animation wählen oder hochladen', 'choose or upload a rough animation')}
@@ -3218,7 +3241,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             }
           }} />,
       )
-      slots.push(startSlot(t('Erstes Bild', 'First image'), false))
+      if (isLtx25) slots.push(startSlot(t('Erstes Bild', 'First image'), false))
     }
     if (way === 'extend') {
       slots.push(
@@ -3244,6 +3267,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         ) : way === 'text' && (
           <span className="muted small">{t('Kein Bild nötig.', 'No image needed.')}</span>
         )}
+        {way === 'layout' && refsWay && refPicker()}
         {slotOpen === 'start' && rules.start !== 'none' && (
           <div className="gen-pick">
             {sourcePicker(rules.start === 'optional', { heading: false, onPicked: () => setSlotOpen(null) })}
@@ -3260,7 +3284,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             </button>
           </div>
         )}
-        {slotOpen === 'layout' && way === 'layout' && vfeat?.layout && (
+        {slotOpen === 'layout' && way === 'layout' && guideReady && (
           <div className="gen-pick">
             <div className="row">
               <select value={guideId} onChange={(e) => {
@@ -3297,13 +3321,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             )}
           </div>
         )}
-        {way === 'layout' && !vfeat?.layout ? (
+        {way === 'layout' && !guideReady ? (
           <p className="flow-note warn small">
             {t('Das Layout-Video braucht die Layout-To-Render-LoRA, einen Zusatz von LTX-2.5.',
               'The layout video needs the Layout-To-Render LoRA, an extra for LTX-2.5.')}
           </p>
         ) : (
-          <p className="flow-note small" title={wayDetail(way) || undefined}>{wayNote(way, { ltx: isLtx25, dfr: dfrReady })}</p>
+          <p className="flow-note small" title={wayDetail(way, isLtx25) || undefined}>{wayNote(way, { ltx: isLtx25, dfr: dfrReady })}</p>
         )}
         {way === 'layout' && vfeat?.layout && (
           <p className="gen-muted-line">

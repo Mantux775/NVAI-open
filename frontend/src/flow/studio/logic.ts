@@ -172,7 +172,8 @@ export function waysFor(model: ModelInfo | undefined, hasEarlier: boolean): Way[
   if (use !== null && hasEarlier) out.push('chain')
   if (f.loop) out.push('loop')
   if (f.end_image) out.push('ends')
-  if (model?.family === 'ltx25' && f.layout) out.push('layout')
+  // MiniMax H3 Ref2VA (seit 1.8.5): Vorlagenvideo als <Video 1>
+  if ((model?.family === 'ltx25' && f.layout) || f.guide_video) out.push('layout')
   return out
 }
 
@@ -247,8 +248,11 @@ export function videoRes(p: StudioProject, s: StudioScene, model: ModelInfo | un
   const { width: w, height: h } = p.settings
   const f = model?.features
   if (f?.frame_rule && f.sizes?.length) {
-    const long = Math.max(...f.sizes.map((z) => Math.max(z.w, z.h)))
-    const cap = Math.max(...f.sizes.map((z) => Math.min(z.w, z.h)))
+    // Vorgabe ist der Entwurf (features.draft_final), wie im Server; das Finalformat rechnet erst „Final“. Vorher stand
+    // bei MiniMax H3 in einem 1080p-Projekt „1088p“, gerechnet wurde 768p.
+    const base = f.draft_final?.draft ? [f.draft_final.draft] : f.sizes
+    const long = Math.max(...base.map((z) => Math.max(z.w, z.h)))
+    const cap = Math.max(...base.map((z) => Math.min(z.w, z.h)))
     return `${Math.max(256, Math.min(cap, Math.round((long * Math.min(w, h)) / Math.max(w, h) / 32) * 32))}p`
   }
   if (!(model?.id ?? '').startsWith('ltx')) return '480p'

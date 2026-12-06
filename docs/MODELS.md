@@ -417,6 +417,18 @@ Three versions, all with picture and stereo sound, 24 fps, 5 to 15 s, up to 768p
 a start image), **reference** (up to 9 reference images, in the prompt `<Picture 1>`, `<Picture 2>` …) and **FastH3**
 (fixed 8 steps, hardly any slow motion), plus the turbo LoRAs by lightx2v.
 
+**Character sheets (since 1.8.5):** under Generate → Video, below the reference images, and at a Studio scene with the reference version, "＋ Create character sheet" paints a sheet per person from a short description (optionally with a photo for the face): a large close-up and four full-body views (front, three-quarter, profile, back) with FLUX 3 at 1920 × 1280. The heads of the small views are only 90–140 px tall, and below about 150 px the pupils go missing, so NVAI-open then recomputes those faces from the close-up (like "Recompute face"). About 170 s per sheet on 16 GB.
+
+**Guide video (since 1.8.5):** the reference version also takes a video that sets the camera, the timing and the
+motion, for example a grey blocking from Blender with simple mannequins (path "Layout video", REST and MCP
+`guide_asset_id`). The prompt calls it `<Video 1>`. Bind each person to a mannequin color ("the woman from
+`<Picture 1>` is the red figure in `<Video 1>`") and say "exactly two people" when there are two. Without `<Video 1>`
+in the prompt NVAI-open appends "Follow only the camera path, the timing and the motion of `<Video 1>`, never its
+look." Other frame rates are converted to 24 fps, and the clip is at most as long as the video. The video goes in at
+half size (672 × 384 for a 768p blocking), because at full size it would almost double the sequence. Measured on
+16 GB: 8 s at 1344 × 768 with two character sheets and the blocking in 31 min (about 84 s per step instead of 19 s
+without the video). In the test the camera path, the couple walking away and the folded city followed the blocking, and the couple matched their character sheets (seen from behind).
+
 **Preselected** are 20 steps with sol-attn and INT8 attention; the turbo LoRAs are no longer recommended (see
 below). The app, the Studio and MCP use it unless a job says otherwise. On cards older than RTX 30 sol-attn drops
 out, older than RTX 20 also INT8 attention, and on AMD both.

@@ -122,9 +122,13 @@ ist, mit Restzeit; „Zeigen“ springt zum Ergebnis.
    beginnt der Clip mit dem Ende der Szene davor. Ein Bild, das du auf die Szene selbst ziehst, wird weiterhin ein Take.
    „Vorlagen und Zusätze“ darunter (seit 0.5.40) bietet wie im Reiter „Generieren“ an, was das gewählte Modell kann:
    **Referenzbilder** (FLUX 3, Qwen-Image-Edit, Krea 2 als Stilvorlage, Wan VACE), **Endbild** oder Schleife und ein
-   **Layout-Video** mit LTX-2.5, eine Tonbeschreibung mit Kandinsky 6. Seit 0.5.41 auch Qualität, 48 fps und Zeitlupe
+   **Layout-Video** mit LTX-2.5 oder (seit 1.8.5) MiniMax H3 Referenz, dort im Prompt `<Video 1>`, eine
+   Tonbeschreibung mit Kandinsky 6. Seit 0.5.41 auch Qualität, 48 fps und Zeitlupe
    einer LTX-2.5-Szene, ihre LoRAs und ihr Seed. Aus dem Material ziehen oder aus dem Projektordner
    wählen; ein Klick entfernt sie. Auf dem Mac (seit 0.5.15) gibt es Referenzbilder für Standbilder mit FLUX.2 Klein.
+   Bei MiniMax H3 Referenz (seit 1.8.5) stehen die **Charakterblätter** gleich unter dem Weg, im Prompt `<Picture 1>`,
+   `<Picture 2>` …; „＋ Charakterblatt erstellen“ malt dort eins aus einer Beschreibung und legt es in den
+   Projektordner, die kleinen Gesichter mit der Nahaufnahme nachgerechnet.
 
    ![Vorlagen und Zusätze einer Szene mit FLUX 3](../images/studio-extras-de.jpg)
 

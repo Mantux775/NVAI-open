@@ -122,6 +122,14 @@ WORKFLOW_REF = "minimax_h3_ref2va"
 REF_LIMIT = 9
 REF_SCHEDULER = "beta"
 REF_IMAGE_SIZE = "max"
+# Vorlagenvideo der Referenz-Fassung (seit 1.8.5): ein graues Blocking oder ein anderes Video gibt Kamera und Bewegung
+# vor; der Knoten nimmt es als ref_videos.ref_video_0 und stellt es dem Text-Encoder als <Video 1> vor. Fehlt die Marke
+# im Prompt, haengt der Auftrag GUIDE_LINE an (Lehre aus einem Nachbau: nur Kamera und Bewegung uebernehmen, nie den
+# Look). GUIDE_SCALE verkleinert das Video vor dem Knoten (der nimmt hoechstens 768p): Halbe Groesse gibt ein Viertel
+# der zusaetzlichen Bildzeichen; in voller Groesse verdoppelte ein 768p-Blocking die Laenge der Sequenz (16 GB).
+GUIDE_TAG = "<Video 1>"
+GUIDE_LINE = " Follow only the camera path, the timing and the motion of <Video 1>, never its look."
+GUIDE_SCALE = 0.5
 # FastH3 (FastVideo, DMD2-destilliert, nur T2V/FL2VA): eigener Checkpoint mit festen 8 Schritten
 MODEL_ID_FAST = "minimax-h3-fasth3-8step-int8"
 WORKFLOW_FAST = "minimax_h3_fast"
@@ -181,7 +189,12 @@ FEATURES_REF: dict[str, Any] = {
         "Referenzen im Prompt als <Picture 1>, <Picture 2> … in der Reihenfolge der Bilder ansprechen und sagen, was "
         "jede vorgibt („the man from <Picture 1>, with exactly his face“); dann Szene, Handlung, Kamera und Ton wie "
         "bei FL2VA. Kein Startbild: die ganze Szene entsteht aus dem Text. Laut Vorlage reagiert diese Fassung stark "
-        "auf die Wortwahl." + TEMPO_HINT),
+        "auf die Wortwahl. Ein Vorlagenvideo (Weg „Layout-Video“, etwa ein graues Blocking) heißt im Prompt "
+        "<Video 1>: Figuren an die Farben der Puppen binden („the woman from <Picture 1> is the red figure in "
+        "<Video 1>“); fehlt <Video 1>, hängt NVAI-open an, dass nur Kamera, Timing und Bewegung daraus kommen."
+        + TEMPO_HINT),
+    # Vorlagenvideo (seit 1.8.5): guide_asset_id geht als ref_videos.ref_video_0 ein, im Prompt <Video 1>
+    "guide_video": True,
     "placeholder": (
         "Realistic live-action cinematic look. The man from <Picture 1>, with exactly his face, sits at a wooden "
         "table in a dim tavern and lifts a tin mug. Medium shot, the camera slowly pushes in. Audio: low chatter, "
@@ -421,13 +434,17 @@ MODELS: list[dict[str, Any]] = [
             "Graph nach ComfyUIs Vorlage video_minimax_h3_r2v: 20 Schritte res_multistep ohne CFG, Zeitplan beta (laut "
             "Vorlage bei Referenzen besser als simple), Referenzen in voller Größe bis 2048 px (ref_image_size max, "
             "stärkere Identität). Laut Vorlage reagiert diese Fassung stark auf die Wortwahl.\n\n"
+            "Seit 1.8.5 nimmt sie dazu ein Vorlagenvideo (Weg „Layout-Video“): Ein graues Blocking, etwa aus Blender, "
+            "gibt Kamera, Timing und Bewegung vor, die Referenzbilder Figuren und Look; im Prompt heißt es <Video 1>. "
+            "Andere Bildraten rechnet NVAI-open auf 24 fps um, der Clip ist höchstens so lang wie das Video.\n\n"
             "Gemessen auf einer RTX 5060 Ti 16 GB: 9,4 s in 1344 × 576 in 37 min. Ein Gesicht aus zwei Referenzbildern "
             "blieb im Test über den ganzen Clip gleich; der Hintergrund einer Referenz wanderte ins Bild. "
             "Text-Encoder und VAEs teilt sie mit der FL2VA-Fassung; geladen wird nur der eigene Transformer (21 GB)."
         ),
         "pros": ["Figur oder Gesicht aus Referenzbildern, ohne Startbild",
                  "Gesicht aus Referenzbildern im Test über den ganzen Clip gehalten",
-                 "Video mit Stereoton in einem Durchgang", "Bis zu 9 Referenzbilder"],
+                 "Video mit Stereoton in einem Durchgang", "Bis zu 9 Referenzbilder",
+                 "Kamera und Bewegung aus einem Vorlagenvideo (graues Blocking)"],
         "cons": ["Lizenz: ohne eigene Lizenz von MiniMax in der EU, Großbritannien, Südkorea und den USA verboten, "
                  "auch privat; Ergebnisse nicht veröffentlichen",
                  "Weitere 21 GB", "Langsam: 37 min für 9,4 s in 1344 × 576",
@@ -569,6 +586,10 @@ EN: dict[str, dict[str, Any]] = {
             "Graph after ComfyUI's template video_minimax_h3_r2v: 20 steps of res_multistep without CFG, beta schedule "
             "(better than simple with references, says the template), references at full size up to 2048 px "
             "(ref_image_size max, stronger identity). The template says this version reacts strongly to wording.\n\n"
+            "Since 1.8.5 it also takes a guide video (path “Layout video”): a grey blocking, for example from "
+            "Blender, sets the camera, timing and motion, the reference images the characters and the look; the "
+            "prompt calls it <Video 1>. NVAI-open converts other frame rates to 24 fps; the clip is at most as long "
+            "as the video.\n\n"
             "Measured on an RTX 5060 Ti 16 GB: 9.4 s at 1344 × 576 in 37 min. A face from two reference images "
             "stayed the same through the whole clip in the test; the background of one reference moved into the "
             "picture. It shares the text encoder and the VAEs with the FL2VA version; only its own transformer "
@@ -576,7 +597,8 @@ EN: dict[str, dict[str, Any]] = {
         ),
         "pros": ["Character or face from reference images, without a start image",
                  "Face from reference images held through the whole clip in the test",
-                 "Video with stereo sound in one pass", "Up to 9 reference images"],
+                 "Video with stereo sound in one pass", "Up to 9 reference images",
+                 "Camera and motion from a guide video (grey blocking)"],
         "cons": ["License: prohibited in the EU, the UK, South Korea and the USA without a separate license from "
                  "MiniMax, private use included; do not publish results",
                  "Another 21 GB", "Slow: 37 min for 9.4 s at 1344 × 576",
@@ -590,7 +612,10 @@ EN: dict[str, dict[str, Any]] = {
                 "Address the references in the prompt as <Picture 1>, <Picture 2> … in the order of the images and say "
                 "what each one sets (\"the man from <Picture 1>, with exactly his face\"); then scene, action, camera "
                 "and sound as with FL2VA. No start image: the whole scene comes from the text. The template says this "
-                "version reacts strongly to wording." + TEMPO_HINT_EN),
+                "version reacts strongly to wording. A guide video (path “Layout video”, for example a grey blocking) "
+                "is <Video 1> in the prompt: bind the characters to the colors of the mannequins (\"the woman from "
+                "<Picture 1> is the red figure in <Video 1>\"); without <Video 1> NVAI-open adds that only camera, "
+                "timing and motion come from it." + TEMPO_HINT_EN),
         },
     },
 }
@@ -890,11 +915,15 @@ def build(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int
 
 def build_ref(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int]:
     """Ref2VA wie die Vorlage video_minimax_h3_r2v: MiniMaxH3ReferenceToVideo mit den Referenzbildern als
-    ref_images.ref_image_0 … (im Prompt <Picture 1> …), beiden VAEs und ref_image_size max; Zeitplan beta."""
+    ref_images.ref_image_0 … (im Prompt <Picture 1> …), beiden VAEs und ref_image_size max; Zeitplan beta. Seit 1.8.5
+    dazu ein Vorlagenvideo als ref_videos.ref_video_0 (<Video 1>), das Kamera und Bewegung vorgibt."""
     refs = p.get("reference_images") or []
-    if not refs:
-        raise ValueError(t("Die Referenz-Fassung braucht mindestens ein Referenzbild (reference_asset_ids).",
-                           "The reference version needs at least one reference image (reference_asset_ids)."))
+    guide = p.get("guide_video")
+    if not refs and not guide:
+        raise ValueError(t("Die Referenz-Fassung braucht mindestens ein Referenzbild (reference_asset_ids) oder ein "
+                           "Vorlagenvideo (guide_asset_id).",
+                           "The reference version needs at least one reference image (reference_asset_ids) or a "
+                           "guide video (guide_asset_id)."))
     if p.get("start_image"):
         raise ValueError(t("Die Referenz-Fassung nimmt kein Startbild; das Bild als Referenz übergeben.",
                            "The reference version takes no start image; pass the image as a reference."))
@@ -907,6 +936,19 @@ def build_ref(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any],
     for i, name in enumerate(refs):
         g[f"r{i}"] = {"class_type": "LoadImage", "inputs": {"image": name}}
         cond[f"ref_images.ref_image_{i}"] = [f"r{i}", 0]
+    if guide:
+        # Vorlagenvideo (seit 1.8.5, mit 24 fps aus jobs._prepare_guide_minimax) als <Video 1>, wahlweise verkleinert
+        g["v0"] = {"class_type": "LoadVideo", "inputs": {"file": guide}}
+        g["v1"] = {"class_type": "GetVideoComponents", "inputs": {"video": ["v0", 0]}}
+        vid: list[Any] = ["v1", 0]
+        scale = float(p.get("guide_scale") or GUIDE_SCALE)
+        gw, gh = (p.get("guide_size") or [0, 0])[:2]
+        if scale < 1.0 and gw and gh:
+            g["v2"] = {"class_type": "ImageScale", "inputs": {
+                "image": vid, "upscale_method": "area", "crop": "disabled",
+                "width": max(32, round(gw * scale / 32) * 32), "height": max(32, round(gh * scale / 32) * 32)}}
+            vid = ["v2", 0]
+        cond["ref_videos.ref_video_0"] = vid
     g["8"] = {"class_type": "MiniMaxH3ReferenceToVideo", "inputs": cond}
     _tail(g, v, p, _sparse(g, _attention(g, _shift(g, ["1", 0], turbo), p), p, turbo, VEDA_PREDICTOR_REF),
           p.get("scheduler") or turbo.get("scheduler") or REF_SCHEDULER)

@@ -2512,6 +2512,9 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
     if entry and entry.get("family") == "ltx25" and params.get("guide_asset_id"):
         extra["guide_asset_id"] = params["guide_asset_id"]
         extra.setdefault("quality", "standard")
+    elif entry and feats.get("guide_video") and params.get("guide_asset_id"):
+        # MiniMax H3, Referenz-Fassung (seit 1.8.5): das Vorlagenvideo als <Video 1>, dazu die Referenzbilder
+        extra["guide_asset_id"] = params["guide_asset_id"]
     if _speaks(s):
         # Die Figur spricht ihren Satz aus der Sprecher-Szene (deren Take, in der Stimme der Figur); LTX-2.5 bewegt
         # die Lippen dazu, die Länge kommt vom Ton

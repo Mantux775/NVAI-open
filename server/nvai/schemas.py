@@ -8,8 +8,8 @@ from pydantic import BaseModel, Field
 JobStatus = Literal["queued", "running", "done", "error", "cancelled"]
 JobKind = Literal["txt2img", "img2img", "txt2audio", "txt2video", "img2video", "img23d", "download",
                   "expand_prompt", "restore", "studio_export", "vhs", "vhs_clean", "tts", "video_upscale",
-                  # Gesicht nachrechnen (seit 28.11.2026, face_fix.py)
-                  "face_fix",
+                  # Gesicht nachrechnen (seit 28.11.2026, face_fix.py), Charakterblatt (seit 1.8.5, character_sheet.py)
+                  "face_fix", "character_sheet",
                   # Produktdruck wiederherstellen (seit 2.12.2026, text_restore.py, nur CPU)
                   "text_restore",
                   # LoRA erstellen/Bearbeiten (seit 0.5.29, lora_train.py)
@@ -351,6 +351,19 @@ class FaceFixRequest(BaseModel):
     model_id: str | None = Field(None, description="Bearbeitungsmodell; None = FLUX 3")
     seed: int | None = None
     project_id: str | None = Field(None, description="Studio-Projekt: Das Ergebnis kommt in seinen Ordner")
+
+
+class CharacterSheetRequest(BaseModel):
+    """Charakterblatt (seit 1.8.5, character_sheet.py): große Nahaufnahme und vier Ansichten einer Figur, als Referenz
+    fürs Video (MiniMax H3 Referenz u. a.); die kleinen Gesichter rechnet der Auftrag mit der Nahaufnahme nach."""
+    description: str = Field("", description="Wer zu sehen ist: Aussehen, Alter, Herkunft, Haare, Kleidung (Englisch "
+                             "wirkt am besten); leer nur mit Foto")
+    photo_asset_id: str | None = Field(None, description="Foto der Person als Vorlage fürs Gesicht (frontal, scharf)")
+    count: int = Field(2, ge=1, le=4, description="Wie viele Blätter zur Auswahl")
+    face_fix: bool = Field(True, description="Kleine Gesichter nachrechnen (Vorgabe; unter ~150 px fehlen Pupillen)")
+    model_id: str | None = Field(None, description="Bildmodell mit Referenzen; None = FLUX 3")
+    seed: int | None = None
+    project_id: str | None = Field(None, description="Studio-Projekt: Die Blätter kommen in seinen Ordner")
 
 
 class TextRestoreRequest(BaseModel):

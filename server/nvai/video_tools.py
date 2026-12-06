@@ -9,6 +9,7 @@ Kein ffmpeg-Programm nötig; PyAV bringt ComfyUI für SaveVideo ohnehin mit. Aus
     python video_tools.py concat <erster.mp4> <zweiter.mp4> <ziel.mp4> <crf> [<frames_ueberspringen>]
     python video_tools.py concat-master <erster.mkv> <zweiter.mkv> <ziel.mkv> [<frames_ueberspringen>]
     python video_tools.py last-frames <video> <ziel.mp4> <anzahl>   (die letzten Bilder verlustfrei, seit 0.5.17)
+    python video_tools.py retime <video> <ziel.mp4> <fps>   (andere Bildrate, je Bild das nächste, seit 1.8.5)
     python video_tools.py concat-xfade <erster> <zweiter> <ziel.mp4> <crf> <bilder>
     python video_tools.py concat-xfade-master <erster.mkv> <zweiter.mkv> <ziel.mkv> <bilder>
     python video_tools.py preview <video> <vorschau.mp4>   (H.264 für den Browser, höchstens 1920 breit)
@@ -238,6 +239,38 @@ def last_frames(path: str, out: str, n: int) -> dict[str, Any]:
         for p in vs.encode(None):
             dst.mux(p)
     return {"frames": len(tail), "width": width, "height": height, "fps": float(fps)}
+
+
+def retime(path: str, out: str, rate: float) -> dict[str, Any]:
+    """Auf eine andere Bildrate umrechnen, je Zielbild das zeitlich nächste (keine Zwischenbilder), verlustfrei wie
+    last-frames (seit 1.8.5): fürs Vorlagenvideo der MiniMax-Referenz-Fassung, die mit 24 fps rechnet."""
+    src = float(info(path)["fps"]) or float(rate)
+    fps = Fraction(rate).limit_denominator(1001)
+    step = src / float(fps)
+    count, width, height = 0, 0, 0
+    with av.open(path) as c, av.open(out, "w") as dst:
+        vs = None
+        for j, frame in enumerate(c.decode(video=0)):
+            rgb = None
+            while round(count * step) == j:
+                if rgb is None:
+                    rgb = frame.to_ndarray(format="rgb24")
+                if vs is None:
+                    height, width = rgb.shape[:2]
+                    vs = dst.add_stream("libx264", rate=fps)
+                    vs.width, vs.height, vs.pix_fmt = width, height, "yuv444p"
+                    vs.options = {"qp": "0", "preset": "medium"}
+                vf = av.VideoFrame.from_ndarray(rgb, format="rgb24").reformat(format="yuv444p")
+                vf.pts, vf.time_base = count, 1 / fps
+                for p in vs.encode(vf):
+                    dst.mux(p)
+                count += 1
+        if vs is None:
+            raise SystemExit("Video ohne Bild")
+        for p in vs.encode(None):
+            dst.mux(p)
+    return {"frames": count, "fps": float(fps), "seconds": round(count / float(fps), 3), "width": width,
+            "height": height}
 
 
 def _audio_all(path: str, rate: int) -> np.ndarray | None:
@@ -784,6 +817,8 @@ def main(argv: list[str]) -> None:
     elif cmd == "rgb-video" and len(argv) == 9:
         result = rgb_video(argv[1], int(argv[2]), int(argv[3]), float(argv[4]), argv[5], argv[6], argv[7],
                            float(argv[8]))
+    elif cmd == "retime" and len(argv) == 4:
+        result = retime(argv[1], argv[2], float(argv[3]))
     elif cmd == "seam" and len(argv) in (4, 5):
         result = seam(argv[1], argv[2], int(argv[3]), argv[4] if len(argv) == 5 else None)
     else:

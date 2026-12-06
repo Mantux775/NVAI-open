@@ -2108,9 +2108,48 @@ async def _prepare_chain(job: Job, p: dict[str, Any], entry: dict[str, Any]) -> 
     return source
 
 
+async def _prepare_guide_minimax(ctx: JobContext, p: dict[str, Any], frames: int) -> int:
+    """MiniMax H3, Referenz-Fassung (seit 1.8.5): das Vorlagenvideo (guide_asset_id) nach ComfyUIs input/, mit 24 fps
+    (andere Bildraten rechnet video_tools.retime um), Laenge hoechstens die des Videos im 17k+5-Raster. Fehlt <Video 1>
+    im Prompt, kommt minimax.GUIDE_LINE dazu: nur Kamera, Timing und Bewegung uebernehmen, nie den Look."""
+    asset = db.get_asset(p["guide_asset_id"])
+    path = config.ASSET_DIR / asset.filename if asset else None
+    # Erzeugte Videos haben die Art "video", hochgeladene "upload": nach der Datei entscheiden
+    if path is None or not path.exists() or comfy.kind_for(path) != "video":
+        raise RuntimeError(t(f"Vorlagenvideo nicht gefunden: {p['guide_asset_id']}",
+                             f"Guide video not found: {p['guide_asset_id']}"))
+    info = await _video_tool("info", str(path))
+    tmp: Path | None = None
+    if abs(float(info.get("fps") or 0) - minimax.FPS) > 0.01:
+        ctx.progress(0.01, t(f"rechnet das Vorlagenvideo auf {minimax.FPS} fps um",
+                             f"converting the guide video to {minimax.FPS} fps"))
+        tmp = config.DATA_DIR / "tmp" / f"guide_{uuid.uuid4().hex[:10]}.mp4"
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        info = await _video_tool("retime", str(path), str(tmp), str(minimax.FPS))
+    try:
+        have = int(info.get("frames") or 0) or int(round(float(info.get("seconds") or 0) * minimax.FPS))
+        if have < minimax.FRAME_REST:
+            raise RuntimeError(t("Das Vorlagenvideo ist zu kurz (mindestens 5 Bilder).",
+                                 "The guide video is too short (at least 5 frames)."))
+        usable = (have - minimax.FRAME_REST) // minimax.FRAME_STEP * minimax.FRAME_STEP + minimax.FRAME_REST
+        frames = min(frames, usable)
+        p["frames"] = frames
+        p["guide_video"] = comfy.stage_input(tmp or path)
+        p["guide_size"] = [int(info.get("width") or 0), int(info.get("height") or 0)]
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+    if minimax.GUIDE_TAG not in p["prompt"]:
+        p["prompt"] = p["prompt"].rstrip() + minimax.GUIDE_LINE
+    return frames
+
+
 async def _prepare_layout(ctx: JobContext, p: dict[str, Any], entry: dict[str, Any], frames: int) -> int:
     """Layout-To-Render (seit 0.5.36): Layout-Video nach ComfyUIs input/, Laenge hoechstens die des Videos (8n+1), und
-    die zwei Knoten von Lightricks bei Bedarf von GitHub (nodepacks); ComfyUI startet dann neu, um sie zu laden."""
+    die zwei Knoten von Lightricks bei Bedarf von GitHub (nodepacks); ComfyUI startet dann neu, um sie zu laden. Bei
+    der MiniMax-Referenz-Fassung (seit 1.8.5) ist es ein Vorlagenvideo (<Video 1>)."""
+    if entry.get("workflow") == minimax.WORKFLOW_REF:
+        return await _prepare_guide_minimax(ctx, p, frames)
     if entry["workflow"] != "ltx25" or not registry.features_for(entry).get("layout"):
         raise RuntimeError(t(
             "Layout-To-Render braucht LTX-2.5 mit der Layout-To-Render-LoRA (unter „Modelle“ bei LTX-2.5 "

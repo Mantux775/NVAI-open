@@ -60,7 +60,8 @@ export function videoWays(m: VideoModel | undefined): VideoWay[] {
   if (use) out.push('start')
   if (ltx && f.end_image) out.push('ends')
   if (ltx && use && (f.loop ?? f.end_image)) out.push('loop')
-  if (ltx && (f.layout || f.missing?.layout)) out.push('layout')
+  // MiniMax H3 Ref2VA (seit 1.8.5): Vorlagenvideo als <Video 1>, dazu die Referenzbilder
+  if ((ltx && (f.layout || f.missing?.layout)) || f.guide_video) out.push('layout')
   if (ltx) out.push('extend')
   return out
 }
@@ -99,8 +100,11 @@ export function wayNote(w: VideoWay, opts: { ltx: boolean; dfr: boolean }): stri
       return t('Nur mit ruhiger Kamera; Wasser und Rauch stehen dann still. DFR entfällt.',
         'Only with a still camera; water and smoke then stand still. No DFR.')
     case 'layout':
-      return t('Kamera und Bewegung kommen aus dem Layout. DFR, Endbild und Ton vorgeben entfallen.',
-        'Camera and motion come from the layout. DFR, end image and given sound are not available.')
+      return opts.ltx
+        ? t('Kamera und Bewegung kommen aus dem Layout. DFR, Endbild und Ton vorgeben entfallen.',
+          'Camera and motion come from the layout. DFR, end image and given sound are not available.')
+        : t('Kamera und Bewegung kommen aus dem Layout-Video (im Prompt <Video 1>), Figuren und Look aus den Referenzbildern.',
+          'Camera and motion come from the layout video (<Video 1> in the prompt), the characters and the look from the reference images.')
     case 'extend':
       return t('Die letzte Sekunde trägt über; Gesicht und Licht bleiben.',
         'The last second carries over; face and light stay.')
@@ -108,7 +112,7 @@ export function wayNote(w: VideoWay, opts: { ltx: boolean; dfr: boolean }): stri
 }
 
 /** Die ausführlichen, gemessenen Hinweise der früheren Klappen, als Tooltip des Hinweises */
-export function wayDetail(w: VideoWay): string {
+export function wayDetail(w: VideoWay, ltx = true): string {
   switch (w) {
     case 'ends':
       return t('Mit Endbild läuft das Video vom Startbild zum Endbild (Übergang). Eine Stufe in voller Auflösung, '
@@ -123,6 +127,16 @@ export function wayDetail(w: VideoWay): string {
       'Keep the camera still, with a camera move the ending fell apart in the test. With a loop only the described '
         + 'action moves: water and smoke stood as still as the shore, even when the prompt asked them to move.')
     case 'layout':
+      if (!ltx) {
+        return t('Eine grobe Klötzchen-Animation, etwa aus Blender, gibt Kamera, Timing und Bewegung vor; andere '
+          + 'Bildraten werden auf 24 fps umgerechnet, der Clip ist höchstens so lang wie das Video. Figuren an die Farben '
+          + 'der Puppen binden („the woman from <Picture 1> is the red figure in <Video 1>“). Fehlt <Video 1> im Prompt, '
+          + 'hängt NVAI-open an, dass nur Kamera, Timing und Bewegung daraus kommen, nie der Look.',
+        'A rough blocky animation, for example from Blender, sets the camera, timing and motion; other frame rates are '
+          + 'converted to 24 fps, the clip is at most as long as the video. Bind the characters to the colors of the '
+          + 'mannequins ("the woman from <Picture 1> is the red figure in <Video 1>"). Without <Video 1> in the prompt, '
+          + 'NVAI-open adds that only camera, timing and motion come from it, never the look.')
+      }
       return t('Eine grobe Ton- oder Klötzchen-Animation, etwa aus Blender mit 24 fps, gibt Kamera, Bewegung und Lage der '
         + 'Dinge vor. Als erstes Bild ein Bild wählen, das aus dem ersten Bild des Layouts gemalt ist, nicht das graue Bild '
         + 'selbst: Es gibt Look, Licht und Material. Ohne Ton, höchstens so lang wie das Layout.',

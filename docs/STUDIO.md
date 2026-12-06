@@ -120,10 +120,14 @@ time left; "Show" jumps to the result.
    place the same across shots. A chain comes first: then the clip begins with the end of the scene
    before. An image dropped onto the scene itself still becomes a take. "References and extras" below it (since 0.5.40)
    offers what the chosen model can do, as under Generate: **reference images** (FLUX 3, Qwen-Image-Edit, Krea 2 as a
-   style template, Wan VACE), an **end image** or a loop and a **layout video** with LTX-2.5, a sound description with
+   style template, Wan VACE), an **end image** or a loop and a **layout video** with LTX-2.5 or (since 1.8.5) MiniMax H3
+   Reference, where it is `<Video 1>` in the prompt, a sound description with
    Kandinsky 6. Since 0.5.41 also the quality, 48 fps and slow motion of an LTX-2.5 scene, its LoRAs and its seed.
    Drag them from the media list or pick them from the project folder; a click removes one. On the Mac
-   (since 0.5.15) still images offer reference images with FLUX.2 Klein.
+   (since 0.5.15) still images offer reference images with FLUX.2 Klein. With MiniMax H3 Reference (since 1.8.5)
+   the **character sheets** sit right below the path, as `<Picture 1>`, `<Picture 2>` … in the prompt; "＋ Create
+   character sheet" there paints one from a description and puts it into the project folder, with the small faces
+   recomputed from the close-up.
 
    ![References and extras of a scene with FLUX 3](images/studio-extras.jpg)
 

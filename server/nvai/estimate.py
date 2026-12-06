@@ -58,6 +58,10 @@ _DFR = 326.0 / 159.0
 _ENDS = 1.3
 _TEMPORAL = 1.1
 _LAYOUT = 1.4            # eine Stufe in voller Auflösung, nicht gemessen
+# MiniMax H3 Ref2VA mit Vorlagenvideo (seit 1.8.5): dessen Bildzeichen kommen zur Sequenz dazu, die Zeit je Schritt
+# wächst fast quadratisch. Gemessen 6.12.: 8 s in 1344 × 768, Vorlage halbe Größe, zwei Blätter: 1860 s statt
+# 748 s geschätzt ohne Vorlage (110 statt 19 s je Schritt)
+_MINIMAX_GUIDE = 2.49
 _EXTEND = 1.15           # die letzte Sekunde läuft als Vorlage mit, nicht gemessen
 # DFR, das nicht mehr in 16 GB passt: 1920 × 1088 mit Startbild, 6 s (145 Bilder) brauchte 4.12.2026 rund 1200 s statt
 # der linear geschätzten 394 s (4 s: 228 s, 5 s 1080p: ~330 s; 1920 × 832 6 s: 305–326 s passt noch). Grenze zwischen
@@ -223,6 +227,9 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
     sp = sp or 1.0
     if kind == "expand_prompt":
         return EXPAND_S / sp, source
+    if kind == "character_sheet":
+        from . import character_sheet
+        return character_sheet.estimate_seconds(p) / sp, source
     if kind == "restore":
         extra = RESTORE_EXTRA_S if (p.get("colorize") or p.get("sharpen")) else 0.0
         return (RESTORE_S + extra) / sp, source
@@ -247,6 +254,8 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
             # MiniMax H3: Schritte (Turbo-LoRA) und Beschleuniger, wie der Auftrag auf dieser Karte liefe
             factor = hardware.minimax_factor(entry, p)
             seconds *= factor
+            if p.get("guide_asset_id"):
+                seconds *= _MINIMAX_GUIDE / _LAYOUT  # gemessener Faktor statt des LTX-Layouts (_video_factor)
             if not hardware.int8_attention_here():
                 source = "rough"  # ohne die Beschleuniger nur aus einer anderen Größe hochgerechnet
         else:
@@ -363,7 +372,7 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
         per, runs = _history(kind, model_id, p)
         if per is not None:
             seconds, source = per * units, "history"
-    if seconds is None and (entry is not None or kind in ("restore", "expand_prompt")):
+    if seconds is None and (entry is not None or kind in ("restore", "expand_prompt", "character_sheet")):
         ref_p = p
         if kind == "txt2video" and entry is not None and p.get("recommended") is not False:
             # Wie jobs._txt2video: Was der Auftrag offen lässt, setzt die Vorwahl des Modells (Turbo-LoRA, Sparse

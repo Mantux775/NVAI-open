@@ -666,6 +666,8 @@ export interface ModelFeatures {
   fast_decode?: boolean
   /** Layout-To-Render (seit 0.5.36): das IC-LoRA ist geladen, ein Layout-Video ist moeglich */
   layout?: boolean
+  /** MiniMax H3 Ref2VA (seit 1.8.5): nimmt ein Vorlagenvideo (guide_asset_id), im Prompt <Video 1> */
+  guide_video?: boolean
   motion_speed: boolean
   multishot: boolean
   fps: number
@@ -1607,6 +1609,11 @@ export const api = {
   /** Gesicht nachrechnen an einem Bild oder Video (seit 28.11.2026, Auftrag face_fix); ohne Foto sucht der Server es */
   faceFix: (body: { asset_id: string; reference_asset_id?: string | null; project_id?: string | null; seed?: number | null }) =>
     req<Job>('/api/generate/face-fix', { method: 'POST', body: JSON.stringify(body) }),
+  /** Charakterblatt (seit 1.8.5, Auftrag character_sheet): Nahaufnahme und vier Ansichten, kleine Gesichter
+   *  nachgerechnet; als Referenz fürs Video */
+  characterSheet: (body: { description: string; photo_asset_id?: string | null; count?: number;
+    project_id?: string | null; seed?: number | null }) =>
+    req<Job>('/api/generate/character-sheet', { method: 'POST', body: JSON.stringify(body) }),
   /** Produktdruck wiederherstellen (seit 2.12.2026, Auftrag text_restore, nur CPU): der echte Druck aus der Vorlage
    *  zurück aufs Video; Maske optional (weiß = Etikett) */
   textRestore: (body: { asset_id: string; reference_asset_id: string; mask_asset_id?: string | null; soften?: number

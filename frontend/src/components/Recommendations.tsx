@@ -591,6 +591,19 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
+      head: t('MiniMax H3 Referenz: Blocking und Charakterblätter', 'MiniMax H3 Reference: blocking and character sheets'),
+      text: t(
+        'Ein graues Blocking (Weg „Layout-Video“, im Prompt <Video 1>) gibt Kamera und Bewegung vor, je Person ein '
+          + 'Charakterblatt („＋ Charakterblatt erstellen“, kleine Gesichter automatisch nachgerechnet) die Figur. Jede '
+          + 'Person an eine Puppenfarbe binden („the woman from <Picture 1> is the red figure in <Video 1>“) und '
+          + '„exactly two people“ sagen. 8 s in 1344 × 768 in rund 31 min auf 16 GB.',
+        'A grey blocking (path “Layout video”, <Video 1> in the prompt) sets camera and motion, a character sheet per '
+          + 'person (“＋ Create character sheet”, small faces recomputed automatically) the character. Bind each person '
+          + 'to a mannequin color (“the woman from <Picture 1> is the red figure in <Video 1>”) and say “exactly two '
+          + 'people”. 8 s at 1344 × 768 in about 31 min on 16 GB.',
+      ),
+    },
+    {
       head: t('Kandinsky 6: Ton getrennt, Lizenz', 'Kandinsky 6: separate sound, license'),
       text: t(
         'Pro hielt im Test Handlung und Gesicht, rund 9 min für 5 s in 864 × 480 (mit der vorgewählten INT8-Attention); '
@@ -963,8 +976,10 @@ const TIP_BY_FAMILY: Record<string, string> = {
     'Preselected: 20 steps + sol-attn + INT8 (measured 5.2 s at 1344 × 768 in 8.1 min, 3 s at 1080p in 11.2 min). '
       + 'Tends to slow motion: describe the pace of every movement.'),
   minimax_h3_ref2va: t(
-    'Vorgewählt: 20 Schritte + sol-attn + INT8. Referenzen als <Picture 1> … ansprechen, Bewegung mit Tempo beschreiben.',
-    'Preselected: 20 steps + sol-attn + INT8. Address references as <Picture 1> …, describe the pace of every movement.'),
+    'Vorgewählt: 20 Schritte + sol-attn + INT8. Referenzen als <Picture 1> … ansprechen, Bewegung mit Tempo beschreiben. '
+      + 'Mit Layout-Video (<Video 1>): 8 s in 768p in rund 31 min.',
+    'Preselected: 20 steps + sol-attn + INT8. Address references as <Picture 1> …, describe the pace of every movement. '
+      + 'With a layout video (<Video 1>): 8 s at 768p in about 31 min.'),
   minimax_h3_fast: t(
     'Fest 8 Schritte (7,9 min) und kaum Zeitlupe: bewegt sich fast wie LTX-2.5. Nur Text und Startbild.',
     'Fixed 8 steps (7.9 min) and hardly any slow motion: moves almost like LTX-2.5. Text and start image only.'),

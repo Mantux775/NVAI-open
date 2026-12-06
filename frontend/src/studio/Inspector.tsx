@@ -43,6 +43,7 @@ import { SCALE_MAX, SCALE_MIN, clipEnd, clipLength, clipScaleAt, clipSpeed, deci
 import { ASSET_MIME, selIds, TRANSITION_LABEL, type Selection } from './Timelines'
 import { startImageUse } from '../videoStart'
 import { Section } from './Section'
+import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
 
 interface Props {
   project: StudioProject
@@ -381,6 +382,8 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
   // Harte Lizenzgrenze des gewählten Modells: Warnung sichtbar, bis eine Genehmigung bestätigt ist
   const blocked = licenseBlocked(model) && model?.warning ? model.warning : null
   const refsGroup = s.lane === 'video' ? refsSummary(p, s, model, models) : null
+  // Referenz-Videomodelle (MiniMax H3 Referenz): die Charakterblätter gehören zum Weg, nicht in den zugeklappten Teil
+  const sheetsUp = video && !!model && Number(model.features?.references ?? 0) > 0 && startImageUse(model) === null
   const takeRef = s.take ? p.assets[s.take] : undefined
   const printable = s.lane === 'video' && !!takeRef && !s.face?.talking && (takeRef.kind === 'video'
     || (takeRef.kind === 'upload' && /\.(mp4|webm|mov|mkv|m4v)(\?|$)/i.test(takeRef.url)))
@@ -402,6 +405,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
           <WaySeg p={p} s={s} model={model} onWay={setWay} />
           <WaySlots p={p} s={s} way={way!} model={model} models={models} active={active} update={update} flow={flow}
             startEta={startEta} earlier={earlier} />
+          {sheetsUp && <SceneRefs p={p} s={s} model={model} update={update} />}
         </div>
       )}
       <div ref={promptBox} className="sf-stack">
@@ -430,7 +434,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
       {refsGroup && (
         <Section id="scene.refs" title={t('Vorlagen und Figuren', 'References and characters')}
           summary={refsGroup.summary} warn={refsGroup.warn}>
-          <SceneRefs p={p} s={s} model={model} update={update} />
+          {!sheetsUp && <SceneRefs p={p} s={s} model={model} update={update} />}
           {video && <SceneSound s={s} model={model} update={update} />}
           <SceneCharacters p={p} s={s} models={models} active={active} update={update} hint={false} />
         </Section>
@@ -588,13 +592,14 @@ function WaySlots({ p, s, way, model, models, active, update, flow, startEta, ea
   if (way === 'layout') {
     return (
       <>
-        <AssetPicker p={p} media="video" ids={guide ? [guide] : []} max={ltx && f?.layout ? 1 : 0}
-          label={t('Layout-Video (Layout to Render)', 'Layout video (layout to render)')}
+        <AssetPicker p={p} media="video" ids={guide ? [guide] : []} max={(ltx && f?.layout) || f?.guide_video ? 1 : 0}
+          label={f?.guide_video ? t('Layout-Video (im Prompt <Video 1>)', 'Layout video (<Video 1> in the prompt)')
+            : t('Layout-Video (Layout to Render)', 'Layout video (layout to render)')}
           empty={ltx && !f?.layout
             ? t('Braucht die Layout-To-Render-LoRA: unter „Modelle“ bei LTX-2.5 „Zusätze laden“.', 'Needs the Layout-To-Render LoRA: "Download extras" for LTX-2.5 under "Models".')
             : t('Video aus dem Material hierher ziehen', 'Drag a video from the media here')}
           onChange={(ids) => set({ guide_asset_id: ids[0] ?? null, ...(ids[0] ? { end_image_asset_id: null, loop: false, ...plain } : {}) })} />
-        {guide && !ltx && <p className="warn-text small">{t(`${name} nimmt kein Layout-Video; es bleibt hier unbenutzt.`, `${name} takes no layout video; it stays unused here.`)}</p>}
+        {guide && !ltx && !f?.guide_video && <p className="warn-text small">{t(`${name} nimmt kein Layout-Video; es bleibt hier unbenutzt.`, `${name} takes no layout video; it stays unused here.`)}</p>}
         {guide && ltx && (q.audio_from || q.audio_asset_id) && (
           <p className="warn-text small">{t('Ein Layout geht nicht zusammen mit Ton aus einer Sprecher-Szene.', 'A layout does not combine with sound from a voice scene.')}</p>
         )}
@@ -602,7 +607,11 @@ function WaySlots({ p, s, way, model, models, active, update, flow, startEta, ea
           <p className="muted small">{t('Eine grobe graue Animation (24 fps) gibt Kamera und Bewegung vor, das Startbild Look und Licht. Ohne Ton und DFR, höchstens so lang wie das Layout. Der erste Auftrag lädt zwei Knoten von Lightricks.',
             'A rough grey animation (24 fps) sets camera and motion, the start image look and light. No sound, no DFR, at most as long as the layout. The first job downloads two nodes by Lightricks.')}</p>
         )}
-        {start}
+        {f?.guide_video && (
+          <p className="muted small">{t('Ein graues Blocking oder ein anderes Video gibt Kamera, Timing und Bewegung vor (im Prompt <Video 1>), die Referenzbilder Figuren und Look. Andere Bildraten werden auf 24 fps umgerechnet, höchstens so lang wie das Video.',
+            'A grey blocking or another video sets the camera, timing and motion (<Video 1> in the prompt), the reference images the characters and the look. Other frame rates are converted to 24 fps, at most as long as the video.')}</p>
+        )}
+        {f?.guide_video ? null : start}
       </>
     )
   }
@@ -847,9 +856,18 @@ function SceneRefs({ p, s, model, update }: {
   return (
     <div className="sf-stack">
       <AssetPicker p={p} media="image" ids={refs} max={maxRefs}
-        label={f?.reference_kind === 'style' ? t('Stilvorlage', 'Style template') : t('Referenzbilder', 'Reference images')}
+        label={f?.reference_kind === 'style' ? t('Stilvorlage', 'Style template')
+          : still ? t('Referenzbilder', 'Reference images')
+            : t('Charakterblätter und Referenzbilder (im Prompt <Picture 1>, <Picture 2> …)',
+              'Character sheets and reference images (<Picture 1>, <Picture 2> … in the prompt)')}
         empty={t('Bild aus dem Material hierher ziehen', 'Drag an image from the media here')}
         onChange={(ids) => update({ params: { reference_asset_ids: ids } })} />
+      {!still && f?.reference_kind !== 'style' && maxRefs > 0 && (
+        // Charakterblatt fürs Video (seit 1.8.5): landet im Projektordner; ein einzelnes kommt gleich dazu
+        <CharacterSheetMaker projectId={p.id} onDone={(ids) => {
+          if (ids.length === 1 && refs.length < maxRefs) update({ params: { reference_asset_ids: [...refs, ids[0]] } })
+        }} />
+      )}
       {maxRefs === 0 || refs.length > maxRefs
         ? <p className="warn-text small">{maxRefs === 0
           ? t(`${name} nimmt keine Referenzbilder: entfernen oder ein anderes Modell wählen.`, `${name} takes no reference images: remove them or choose another model.`)
@@ -858,7 +876,11 @@ function SceneRefs({ p, s, model, update }: {
           ? <p className="warn-text small">{t(`${name} braucht ein Referenzbild.`, `${name} needs a reference image.`)}</p>
           : f?.reference_kind === 'style'
             ? <p className="muted small">{t('Gibt nur den Stil vor, nicht den Inhalt.', 'Sets the style only, not the content.')}</p>
-            : <p className="muted small">{t('Im Prompt nennen: „The person from the first image …“ zeigt die Person aus einem Foto, „the first image“ eine Figur oder ein Ding.',
+            : !still && model && startImageUse(model) === null
+              // Referenz-Videomodelle (MiniMax H3 Referenz) zählen die Bilder als <Picture 1> …, nicht als „first image“
+              ? <p className="muted small">{t('Im Prompt als <Picture 1>, <Picture 2> … in der Reihenfolge der Bilder ansprechen; mit Layout-Video jede Person an eine Puppenfarbe binden („the woman from <Picture 1> is the red figure in <Video 1>“).',
+                'Address them in the prompt as <Picture 1>, <Picture 2> … in the order of the images; with a layout video bind each person to a mannequin color ("the woman from <Picture 1> is the red figure in <Video 1>").')}</p>
+              : <p className="muted small">{t('Im Prompt nennen: „The person from the first image …“ zeigt die Person aus einem Foto, „the first image“ eine Figur oder ein Ding.',
               'Name them in the prompt: "The person from the first image …" shows the person from a photo, "the first image" a character or an object.')}</p>}
     </div>
   )

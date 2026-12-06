@@ -425,6 +425,17 @@ Drei Fassungen, alle mit Bild und Stereoton, 24 fps, 5 bis 15 s, bis 768p: **Sta
 Startbild), **Referenz** (bis zu 9 Referenzbilder, im Prompt `<Picture 1>`, `<Picture 2>` …) und **FastH3** (fest 8
 Schritte, kaum Zeitlupe), dazu die Turbo-LoRAs von lightx2v.
 
+**Charakterblätter (seit 1.8.5):** Unter Generieren → Video unter den Referenzbildern und an einer Studio-Szene mit der Referenz-Fassung malt „＋ Charakterblatt erstellen“ aus einer kurzen Beschreibung (auf Wunsch mit einem Foto fürs Gesicht) ein Blatt je Person: eine große Nahaufnahme und vier Ansichten der ganzen Figur (vorn, Dreiviertel, Profil, Rücken) mit FLUX 3 in 1920 × 1280. Die Köpfe der kleinen Ansichten sind nur 90–140 px hoch, unter rund 150 px fehlen die Pupillen; deshalb rechnet NVAI-open diese Gesichter danach mit der Nahaufnahme nach (wie „Gesicht nachrechnen“). Rund 170 s je Blatt auf 16 GB.
+
+**Vorlagenvideo (seit 1.8.5):** Die Referenz-Fassung nimmt dazu ein Video, das Kamera, Timing und Bewegung vorgibt,
+etwa ein graues Blocking aus Blender mit einfachen Puppen (Weg „Layout-Video“, REST und MCP `guide_asset_id`). Im
+Prompt heißt es `<Video 1>`. Jede Person an eine Puppenfarbe binden („the woman from `<Picture 1>` is the red figure
+in `<Video 1>`“), bei zweien „exactly two people“ sagen. Fehlt `<Video 1>` im Prompt, hängt NVAI-open „Follow only the
+camera path, the timing and the motion of `<Video 1>`, never its look.“ an. Andere Bildraten rechnet es auf 24 fps um,
+der Clip ist höchstens so lang wie das Video. Das Video geht in halber Größe ein (672 × 384 bei einem 768p-Blocking),
+in voller Größe wäre die Sequenz fast doppelt so lang. Gemessen auf 16 GB: 8 s in 1344 × 768 mit zwei
+Charakterblättern und dem Blocking in 31 min (rund 84 s je Schritt statt 19 s ohne Video). Im Test folgten Kamerafahrt, das Paar und die hochgeklappte Stadt dem Blocking, und das Paar sah aus wie auf den Charakterblättern (von hinten gesehen).
+
 **Vorgewählt** sind 20 Schritte mit sol-attn und INT8-Attention; die Turbo-LoRAs werden nicht mehr empfohlen
 (siehe unten). App, Studio und MCP nehmen das, solange ein Auftrag nichts anderes sagt. Auf Karten älter als RTX 30
 fällt sol-attn weg, älter als RTX 20 auch die INT8-Attention, auf AMD beides.

@@ -56,6 +56,7 @@ from .schemas import (
     RestoreImageRequest,
     TalkingPhotoRequest,
     UpscaleVideoRequest,
+    CharacterSheetRequest,
     FaceFixRequest,
     TextRestoreRequest,
     VersionInfo,
@@ -64,6 +65,7 @@ from .schemas import (
 )
 from . import vhs  # noqa: E402  (registriert die Auftraege vhs und vhs_clean)
 from . import face_fix  # noqa: E402,F401  (Auftrag face_fix: Gesicht nachrechnen, seit 28.11.2026)
+from . import character_sheet  # noqa: E402,F401  (Auftrag character_sheet: Charakterblatt, seit 1.8.5)
 from . import text_restore  # noqa: E402,F401  (Auftrag text_restore: Produktdruck wiederherstellen, 2.12.2026)
 from . import lora_train  # noqa: E402  (Bereich „LoRA erstellen/Bearbeiten“, Auftraege lora_*)
 from . import audio_lab  # noqa: E402  (Bereich „Audio“, Auftraege audio_*)
@@ -194,6 +196,8 @@ API_FEATURES = [
                         # Aufgabe, Stand nach Updates; seit 1.5.0)
     "talking_photo",   # POST /api/generate/talking-photo: ein Foto spricht eine Aufnahme oder einen Text (TalkingHead
                        # über audio.cpp, Auftrag talking_photo, Modellart talking_photo; seit 1.8.0)
+    "minimax_guide",   # MiniMax H3 Ref2VA nimmt ein Vorlagenvideo (guide_asset_id, im Prompt <Video 1>; seit 1.8.5)
+    "character_sheet",  # POST /api/generate/character-sheet: Charakterblatt mit nachgerechneten Gesichtern (1.8.5)
 ]
 
 
@@ -1262,6 +1266,21 @@ async def face_fix_job(req: FaceFixRequest) -> Job:
                                    "Choose a photo of the person as the reference (under “Person from a photo”)."))
     return await jobs.submit("face_fix", {**_job_params(req), "reference_asset_id": ref.id,
                                           "prompt": asset.prompt or ""})
+
+
+@app.post("/api/generate/character-sheet", response_model=Job)
+async def character_sheet_job(req: CharacterSheetRequest) -> Job:
+    """Charakterblatt (seit 1.8.5, character_sheet.py): Nahaufnahme und vier Ansichten einer Figur mit FLUX 3, die
+    kleinen Gesichter mit der Nahaufnahme nachgerechnet; als Referenz fürs Video (<Picture 1> …)."""
+    if not req.description.strip() and not req.photo_asset_id:
+        raise HTTPException(422, t("Beschreibe die Figur (Aussehen, Alter, Haare, Kleidung) oder wähle ein Foto.",
+                                   "Describe the character (looks, age, hair, clothing) or choose a photo."))
+    if req.photo_asset_id:
+        photo = db.get_asset(req.photo_asset_id)
+        if photo is None or comfy.kind_for(Path(photo.filename)) != "image":
+            raise HTTPException(404, t(f"Foto nicht gefunden: {req.photo_asset_id}",
+                                       f"Photo not found: {req.photo_asset_id}"))
+    return await jobs.submit("character_sheet", {**_job_params(req), "prompt": req.description})
 
 
 @app.post("/api/generate/text-restore", response_model=Job)

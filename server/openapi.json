@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.8.4",
+  "version": "1.8.5",
   "x-api-version": 1
  },
  "paths": {
@@ -5179,6 +5179,45 @@
     }
    }
   },
+  "/api/generate/character-sheet": {
+   "post": {
+    "summary": "Character Sheet Job",
+    "description": "Charakterblatt (seit 1.8.5, character_sheet.py): Nahaufnahme und vier Ansichten einer Figur mit FLUX 3, die\nkleinen Gesichter mit der Nahaufnahme nachgerechnet; als Referenz fürs Video (<Picture 1> …).",
+    "operationId": "character_sheet_job_api_generate_character_sheet_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CharacterSheetRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Job"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/generate/text-restore": {
    "post": {
     "summary": "Text Restore Job",
@@ -7898,6 +7937,80 @@
     ],
     "title": "BranchRequest"
    },
+   "CharacterSheetRequest": {
+    "properties": {
+     "description": {
+      "type": "string",
+      "title": "Description",
+      "description": "Wer zu sehen ist: Aussehen, Alter, Herkunft, Haare, Kleidung (Englisch wirkt am besten); leer nur mit Foto",
+      "default": ""
+     },
+     "photo_asset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Photo Asset Id",
+      "description": "Foto der Person als Vorlage fürs Gesicht (frontal, scharf)"
+     },
+     "count": {
+      "type": "integer",
+      "maximum": 4.0,
+      "minimum": 1.0,
+      "title": "Count",
+      "description": "Wie viele Blätter zur Auswahl",
+      "default": 2
+     },
+     "face_fix": {
+      "type": "boolean",
+      "title": "Face Fix",
+      "description": "Kleine Gesichter nachrechnen (Vorgabe; unter ~150 px fehlen Pupillen)",
+      "default": true
+     },
+     "model_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Id",
+      "description": "Bildmodell mit Referenzen; None = FLUX 3"
+     },
+     "seed": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seed"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id",
+      "description": "Studio-Projekt: Die Blätter kommen in seinen Ordner"
+     }
+    },
+    "type": "object",
+    "title": "CharacterSheetRequest",
+    "description": "Charakterblatt (seit 1.8.5, character_sheet.py): große Nahaufnahme und vier Ansichten einer Figur, als Referenz\nfürs Video (MiniMax H3 Referenz u. a.); die kleinen Gesichter rechnet der Auftrag mit der Nahaufnahme nach."
+   },
    "DatasetCreate": {
     "properties": {
      "name": {
@@ -9524,6 +9637,7 @@
        "tts",
        "video_upscale",
        "face_fix",
+       "character_sheet",
        "text_restore",
        "lora_train",
        "lora_test",

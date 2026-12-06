@@ -2,6 +2,7 @@
 (OpenCV aus opencv-python-headless < 5 mit Haar-Kaskaden, numpy, Pillow, PyAV); der Server-venv hat sie nicht.
 
     python face_tools.py detect <bild>
+    python face_tools.py detect-all <bild>   (frontal und Profil, für Charakterblätter, seit 1.8.5)
     python face_tools.py prepare <bild> <gesicht-json> <ausschnitt.png> <weich.png>
     python face_tools.py composite <bild> <ergebnis> <ausschnitt.png> <gesicht-json> <ziel.png>
     python face_tools.py frame <video> <sekunden> <breite> <ziel.png>
@@ -43,6 +44,36 @@ def detect(path: str | Path) -> list[dict[str, Any]]:
     if img is None:
         raise SystemExit(f"Bild nicht lesbar: {path}")
     return _faces(cv2.equalizeHist(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)))
+
+
+def detect_all(path: str | Path) -> list[dict[str, Any]]:
+    """Frontale Gesichter wie detect(), dazu Profile (Haar-Kaskade für Profile, auch auf dem gespiegelten Bild, die
+    Kaskade kennt nur eine Blickrichtung), mit "kind" frontal/profile; seit 1.8.5 für Charakterblätter, deren
+    Profilansicht detect() nicht fand. Was sich mit einem frontalen Kasten überschneidet, fällt weg."""
+    img = cv2.imread(str(path))
+    if img is None:
+        raise SystemExit(f"Bild nicht lesbar: {path}")
+    gray = cv2.equalizeHist(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
+    faces = [{**f, "kind": "frontal"} for f in _faces(gray)]
+    cas = cv2.CascadeClassifier(str(Path(cv2.data.haarcascades) / "haarcascade_profileface.xml"))
+    min_side = max(24, min(gray.shape) // 40)
+    width = gray.shape[1]
+    found: list[dict[str, Any]] = []
+    for flipped in (False, True):
+        g = cv2.flip(gray, 1) if flipped else gray
+        boxes, _, weights = cas.detectMultiScale3(g, scaleFactor=1.05, minNeighbors=3, minSize=(min_side, min_side),
+                                                  outputRejectLevels=True)
+        for (x, y, w, h), wt in zip(boxes, np.ravel(weights) if len(boxes) else []):
+            x = width - x - w if flipped else x
+            found.append({"x": int(x), "y": int(y), "w": int(w), "h": int(h), "score": round(float(wt), 3),
+                          "kind": "profile"})
+    found.sort(key=lambda f: -f["score"])
+    for f in found:
+        cx, cy = f["x"] + f["w"] / 2, f["y"] + f["h"] / 2
+        if all(abs(cx - (k["x"] + k["w"] / 2)) > max(k["w"], f["w"]) * 0.5
+               or abs(cy - (k["y"] + k["h"] / 2)) > max(k["h"], f["h"]) * 0.5 for k in faces):
+            faces.append(f)
+    return faces
 
 
 def _faces(gray: np.ndarray) -> list[dict[str, Any]]:
@@ -333,6 +364,8 @@ def main(argv: list[str]) -> None:
     cmd = argv[0] if argv else ""
     if cmd == "detect" and len(argv) == 2:
         result: Any = {"faces": detect(argv[1])}
+    elif cmd == "detect-all" and len(argv) == 2:
+        result = {"faces": detect_all(argv[1])}
     elif cmd == "prepare" and len(argv) == 5:
         result = prepare(argv[1], json.loads(argv[2]), argv[3], argv[4])
     elif cmd == "composite" and len(argv) == 6:

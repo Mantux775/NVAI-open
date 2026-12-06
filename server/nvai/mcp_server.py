@@ -1250,6 +1250,39 @@ async def talking_photo(
 
 
 @server.tool()
+async def character_sheet(
+    ctx: Context,
+    description: str = "",
+    photo_asset_id: str | None = None,
+    count: int = 2,
+    project_id: str | None = None,
+    seed: int | None = None,
+    wait: bool = True,
+) -> dict[str, Any]:
+    """Paints character sheets for a video (since 1.8.5): a large close-up of the face on the left, four full-body
+    views on the right (front, three-quarter, profile, back) on a plain light grey background, with FLUX 3 Image Klein
+    at 1920 x 1280. The small faces are then recomputed from the close-up (their heads are only 90-140 px tall, and
+    below ~150 px the pupils go missing), like recompute_face. Use the sheets as reference_asset_ids for
+    minimax-h3-ref2va-int8 (one sheet per person, <Picture 1>, <Picture 2> ... in the prompt) or for start images.
+    Measured on an RTX 5060 Ti: about 29 s per sheet plus about 47 s per face (three per sheet), so about 3 min per
+    sheet. Let the user choose between the sheets; check the faces at full size.
+
+    Args:
+        description: Who is seen, in English: age, origin with facial features, hair, clothing and shoes ("a woman in
+            her late twenties with pale northern European features, light freckles, long straight copper-red hair,
+            a knee-length red wool coat over a black turtleneck, slim black trousers, black ankle boots"). Empty
+            only with photo_asset_id.
+        photo_asset_id: Optional frontal, sharp photo of the person; the face comes from it.
+        count: Sheets to choose from, 1 to 4.
+        project_id: A Studio project: the sheets go into its folder.
+        wait: False returns the job_id at once; then job_status(job_id, wait_s=600).
+    """
+    payload = {"description": description, "photo_asset_id": photo_asset_id, "count": count,
+               "project_id": project_id, "seed": seed}
+    return await _generate("/api/generate/character-sheet", payload, ctx, wait=wait)
+
+
+@server.tool()
 async def recompute_face(
     ctx: Context,
     asset_id: str,
@@ -1663,7 +1696,13 @@ async def generate_video(
             veil.
         crf: LTX-2.5: H.264 quality of the MP4 (CRF, lower = better and larger). Empty =
             12; ComfyUI's own default of 18 gave only 6 to 13 Mbit/s at 1080p.
-        guide_asset_id: LTX-2.5 Layout-To-Render (since 0.5.36): asset ID of a rough layout video (a grey clay
+        guide_asset_id: MiniMax H3 Ref2VA (minimax-h3-ref2va-int8, since 1.8.5): a guide video, e.g. a grey Blender
+            blocking, passed as <Video 1>; it sets the camera, timing and motion, reference_asset_ids set the
+            characters and the look. Bind the characters to the colors of the mannequins ("the woman from
+            <Picture 1> is the red figure in <Video 1>"). Converted to 24 fps; the clip is at most as long as the
+            video; without <Video 1> in the prompt a sentence is added that only camera, timing and motion come
+            from it.
+            LTX-2.5 Layout-To-Render (since 0.5.36): asset ID of a rough layout video (a grey clay
             render or a blocky playblast of simple shapes, e.g. from Blender; 24 fps, sides divisible by 64). It
             sets the camera, the motion and where things sit; pass an image painted from the layout's first frame
             as image_asset_id for the look (never the grey frame itself). No sound; the clip is at most as long as

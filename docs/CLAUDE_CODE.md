@@ -67,6 +67,7 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `image_to_3d` / `text_to_3d` | Image (or text → image) → GLB mesh |
 | `restore_image` | Old photo → repaired, colorized and/or sharpened |
 | `upscale_video` | Finished video → twice the width and height with RelayVSR (since 0.5.23) |
+| `character_sheet` | A description (and optionally a photo) → character sheets for a video: a large close-up and four full-body views (FLUX 3, 1920 × 1280), the small faces recomputed from the close-up; about 170 s per sheet. Use one sheet per person as `reference_asset_ids` of `minimax-h3-ref2va-int8` (since 1.8.5) |
 | `recompute_face` | Image or video + the person's original photo → the face redrawn from the photo (FLUX 3), in a video tracked onto the head in every frame; for clips without speech |
 | `restore_product_text` | Video + a sharp picture of the product → the melted product print replaced by the real one (CPU only, since 2 Dec 2026) |
 | `list_assets` / `delete_asset` / `clear_history` | History |
@@ -178,6 +179,8 @@ English page (since 1.7.0).
 | Double eyes in a crossfade between two clips of the same person | Studio: right-click the incoming clip → "Align heads in the crossfade" (`clip.align_faces`); by hand: scale only the outgoing clip's tail (`scale_keys` after its end, 1.00 → ~1.03) with the anchor at the frame edge at eye height | the heads drifted apart in the 0.4 s dissolve (one +15 px right, the other −25 px left) while the size differed only ~4 %; eye centres 22 → 3 px apart. Measure sizes by the eye distance: face boxes said 26 % because of the caps |
 | A face from a photo in a new scene on the Mac | FLUX.2 Klein 4B with the photo in `reference_asset_ids` (not `image_asset_id`); name gender, age and hair, describe the new scene, no "keep … exactly" | a woman as ship captain: a man in 2 of 2 without the description, herself in 12 of 12 with it |
 | Video from several shots | Studio: one scene per shot, `chain` marker where shots must join, conform, export `youtube-1080p` | the chained clip went on with the same knight in the same pose |
+| Character sheets for a video | `character_sheet(description, count=2)` with age, origin and facial features, hair, clothing and shoes in English; let the user pick one per person | the heads of the four small views are only 90–140 px tall and lost their pupils on all of the first eight sheets; recomputed from the close-up they were clean (about 170 s per sheet) |
+| Camera and motion from a grey blocking, characters from character sheets | `minimax-h3-ref2va-int8` with `guide_asset_id` (the blocking, `<Video 1>`) and one sheet per person in `reference_asset_ids`; bind each person to a mannequin color ("the woman from <Picture 1> is the red figure in <Video 1>"), "exactly two people" | 8 s at 1344 × 768 in 31 min on 16 GB (the video goes in at half size). In the test the camera path, the couple walking away and the folded city followed the blocking, and the couple matched their character sheets (seen from behind). |
 | Camera and motion from a rough 3D layout | LTX-2.5 with `guide_asset_id` (grey layout video, 24 fps) and as `image_asset_id` a picture FLUX 3 painted from its first frame (the grey frame as reference, `upsample_prompt=False`) | 57 frames at 1280 × 704 in 101 s; the red ball rolled where the grey sphere rolled, the look of the start image held |
 | A character from one image on a small or non-NVIDIA card | `wan21-vace-1.3b` with one `reference_asset_ids` image, 832 × 480 | 2 s in 207 s with ComfyUI, 276 s through Vulkan; the rabbit from the reference kept his grin and blue nose |
 | Zoom on a clip | `clip.update` with `anchor` [x, y] on the subject, then `clip.key` at the start (1.0) and the end (e.g. 1.5) | the focus point stayed within 0.5 px in the export |
@@ -635,7 +638,8 @@ Measured with one character over many comedy clips and an explainer video:
 > prevent prohibited content (section V.5); NVAI-open filters nothing.
 
 - **Versions:** `minimax-h3-fl2va-int8` (text and an optional start image), `minimax-h3-ref2va-int8` (up to 9
-  `reference_asset_ids`, in the prompt `<Picture 1>`, `<Picture 2>` … in their order), `minimax-h3-fasth3-8step-int8`
+  `reference_asset_ids`, in the prompt `<Picture 1>`, `<Picture 2>` … in their order; since 1.8.5 also a guide video
+  `guide_asset_id`, `<Video 1>` in the prompt, for camera and motion), `minimax-h3-fasth3-8step-int8`
   (fixed 8 steps). Picture and stereo sound, 24 fps, frames on the 17k+5 grid (124 = 5.2 s, up to 362 = 15 s), natively
   768p, final 1080p.
 - **Draft, then final:** check takes at 1344 × 768 (5.2 s in 269 s with the preselection, 483 s with 20 steps),
