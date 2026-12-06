@@ -15,12 +15,7 @@
 | Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.8.5.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.5/NVAI-open-Setup-1.8.5.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
-Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
-
-- **"Windows protected your PC":** the Windows setup is not code-signed. Click "More info", then "Run anyway".
-- **Models on an internal SSD:** on a USB drive or a hard disk a large model takes minutes to load. "Set up" at the top measures the drive of your models and suggests a faster one.
-- **FLUX 3 and LTX-2.5:** accept the license on Hugging Face and store a read token under "Models". Step by step: [docs/HUGGINGFACE.md](docs/HUGGINGFACE.md)
-- **Follow the green button:** in Generate and in the Studio it names the next step and how long it takes on your card. The first job after a start also starts the engine and loads the model (about a minute); after that only the computing time counts.
+Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
 
 ## What you can do
 
@@ -223,6 +218,14 @@ Scratches, dust, tears, stains and fading go away, the photo gets color if you l
 
 Every tab has a **Recommended settings** box with what we measured. The most important points:
 
+<details><summary><b>Getting started</b></summary>
+
+- **Follow the green button:** in Generate and in the Studio it names the next step and how long it takes on your card. The first job after a start also starts the engine and loads the model (about a minute); after that only the computing time counts.
+- **Models on an internal SSD:** on a USB drive or a hard disk a large model takes minutes to load. "Set up" at the top measures the drive of your models and suggests a faster one.
+- **FLUX 3 and LTX-2.5:** accept the license on Hugging Face and store a read token under "Models". Step by step: [docs/HUGGINGFACE.md](docs/HUGGINGFACE.md)
+
+</details>
+
 <details><summary><b>Images</b></summary>
 
 - **Format before prompt:** the best size is preselected; portrait for a standing figure, landscape for a vehicle, square for objects. The format decides more than the prompt.
@@ -407,12 +410,7 @@ Getestet ist sie auf meiner eigenen Hardware: Windows mit RTX 5060 Ti (16 GB) un
 
 ### Herunterladen und loslegen
 
-Die Downloads für Windows und Mac stehen [oben](#download). Installieren, öffnen, wählen, was du machen willst: NVAI-open lädt genau die Modelle dafür, das Setup bringt alles Weitere mit. Weitere Modelle stehen unter „Modelle“, mit Größe, Lizenz und Zeit. [Installation im Detail](docs/de/INSTALL.md) · [Voraussetzungen](#voraussetzungen)
-
-- **„Der Computer wurde durch Windows geschützt“:** Das Windows-Setup ist nicht signiert. Auf „Weitere Informationen“ und dann „Trotzdem ausführen“ klicken.
-- **Modelle auf eine interne SSD:** Auf einem USB-Laufwerk oder einer Festplatte dauert das Laden eines großen Modells Minuten. „Einrichten“ oben misst das Laufwerk deiner Modelle und schlägt ein schnelleres vor.
-- **FLUX 3 und LTX-2.5:** die Lizenz auf Hugging Face annehmen und unter „Modelle“ einen Token mit Leserecht eintragen. Schritt für Schritt: [docs/de/HUGGINGFACE.md](docs/de/HUGGINGFACE.md)
-- **Dem grünen Knopf folgen:** Unter Generieren und im Studio nennt er den nächsten Schritt und wie lange er auf deiner Karte dauert. Der erste Auftrag nach dem Start startet zusätzlich den Rechner und lädt das Modell (rund eine Minute), danach zählt nur die Rechenzeit.
+Die Downloads für Windows und Mac stehen [oben](#download). Installieren, öffnen, wählen, was du machen willst: NVAI-open lädt genau die Modelle dafür, das Setup bringt alles Weitere mit. Weitere Modelle stehen unter „Modelle“, mit Größe, Lizenz und Zeit. Das Windows-Setup ist nicht signiert: Zeigt Windows „Der Computer wurde durch Windows geschützt“, auf „Weitere Informationen“ und dann „Trotzdem ausführen“ klicken. [Installation im Detail](docs/de/INSTALL.md) · [Voraussetzungen](#voraussetzungen)
 
 ### Was geht damit?
 
@@ -602,6 +600,14 @@ Kratzer, Staub, Risse, Flecken und Ausbleichen verschwinden, auf Wunsch bekommt 
 ### Tipps
 
 In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben. Das Wichtigste:
+
+<details><summary><b>Loslegen</b></summary>
+
+- **Dem grünen Knopf folgen:** Unter Generieren und im Studio nennt er den nächsten Schritt und wie lange er auf deiner Karte dauert. Der erste Auftrag nach dem Start startet zusätzlich den Rechner und lädt das Modell (rund eine Minute), danach zählt nur die Rechenzeit.
+- **Modelle auf eine interne SSD:** Auf einem USB-Laufwerk oder einer Festplatte dauert das Laden eines großen Modells Minuten. „Einrichten“ oben misst das Laufwerk deiner Modelle und schlägt ein schnelleres vor.
+- **FLUX 3 und LTX-2.5:** die Lizenz auf Hugging Face annehmen und unter „Modelle“ einen Token mit Leserecht eintragen. Schritt für Schritt: [docs/de/HUGGINGFACE.md](docs/de/HUGGINGFACE.md)
+
+</details>
 
 <details><summary><b>Bilder</b></summary>
 
