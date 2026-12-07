@@ -198,6 +198,36 @@ def tool_installed() -> bool:
     return tool_python().exists() and tool_accelerate().exists() and (TOOL / "src" / "musubi_tuner").is_dir()
 
 
+def base_python() -> Path:
+    """Das Python, auf dem NVAI-open selbst läuft (in der Installation das mitgelieferte 3.12). Seit 1.8.9 baut die
+    Trainingsumgebung darauf, statt auf dem Python 3.10, das uv nach musubis .python-version eigens lädt. Anlass Issue #7:
+    Smart App Control sperrte dort python.exe, _decimal.pyd, _sqlite3.pyd und torchvision/_C_stable.pyd, während Bild
+    und Video liefen; mit demselben Python sind diese Dateien und alle von PyTorch byteweise gleich mit denen von ComfyUI
+    (gemessen 7.12.2026: torch/lib 39 von 39, torchvision 8 von 8, vorher 30 und 6)."""
+    return Path(getattr(sys, "_base_executable", "") or sys.executable)
+
+
+def _tool_home() -> Path | None:
+    with contextlib.suppress(OSError):
+        m = re.search(r"^home\s*=\s*(.+?)\s*$", (TOOL / ".venv" / "pyvenv.cfg").read_text(encoding="utf-8"), re.M)
+        return Path(m.group(1)) if m else None
+    return None
+
+
+def tool_on_own_python() -> bool:
+    home = _tool_home()
+    if home is None:
+        return False
+    with contextlib.suppress(OSError):
+        return os.path.samefile(home, base_python().parent)
+    return False
+
+
+def tool_ready() -> bool:
+    """Eingerichtet und auf dem Python von NVAI-open; eine ältere Umgebung (eigenes Python) richtet „Einrichten“ neu ein."""
+    return tool_installed() and tool_on_own_python()
+
+
 def tool_version() -> str | None:
     with contextlib.suppress(OSError):
         m = re.search(r'^version\s*=\s*"([^"]+)"', (TOOL / "pyproject.toml").read_text(encoding="utf-8"), re.M)
@@ -257,15 +287,15 @@ def status() -> dict[str, Any]:
         "vendor": vendor,
         "vram_gb": vram,
         "free_gb": free_gb,
-        "tool": {"installed": tool_installed(), "version": tool_version(), "tag": MUSUBI_TAG, "size_gb": 6.5,
-                 "uv": bool(_uv())},
+        "tool": {"installed": tool_ready(), "stale": tool_installed() and not tool_on_own_python(),
+                 "version": tool_version(), "tag": MUSUBI_TAG, "size_gb": 6.5, "uv": bool(_uv())},
         "weights": [{"key": f["key"], "label": t(f["label"], f.get("label_en", f["label"])), "size_gb": f["size_gb"],
                      "installed": _train_file(f["key"]).exists()} for f in TRAIN_FILES],
         "edit": [{"key": f["key"], "label": t(f["label"], f.get("label_en", f["label"])), "size_gb": f["size_gb"],
                   "installed": _edit_file(f).exists()} for f in EDIT_FILES],
         "base": {"installed": entry is not None and _vae().exists(), "model_id": entry["id"] if entry else None,
                  "te_fp8": (config.COMFY_MODEL_DIR / "text_encoders" / TE_FP8).exists()},
-        "ready": tool_installed() and all(_train_file(f["key"]).exists() for f in TRAIN_FILES) and _vae().exists(),
+        "ready": tool_ready() and all(_train_file(f["key"]).exists() for f in TRAIN_FILES) and _vae().exists(),
         "template_ready": all(_edit_file(f).exists() for f in EDIT_FILES)
         and (config.COMFY_MODEL_DIR / "text_encoders" / TE_FP8).exists() and _vae().exists(),
         "defaults": DEFAULTS,
@@ -283,7 +313,7 @@ async def _setup(job: Job, ctx: jobs.JobContext) -> list[str]:
     """Trainer einrichten und Dateien laden (Download-Warteschlange): parts = tool, weights, edit."""
     parts = job.params.get("parts") or ["tool", "weights"]
     steps: list[tuple[str, Any]] = []
-    if "tool" in parts and not tool_installed():
+    if "tool" in parts and not tool_ready():
         steps.append(("tool", None))
     if "weights" in parts:
         steps += [("file", (f, _train_file(f["key"]))) for f in TRAIN_FILES if not _train_file(f["key"]).exists()]
@@ -299,6 +329,22 @@ async def _setup(job: Job, ctx: jobs.JobContext) -> list[str]:
                                     base, span, ctx.progress, ctx.should_stop)
     ctx.progress(1.0, t("eingerichtet", "set up"))
     return []
+
+
+def _rmtree_force(path: Path) -> None:
+    """Löschen samt schreibgeschützter Dateien (Windows: .git-Packdateien in einem alten Trainer-Ordner ließen
+    „Neu einrichten“ mit WinError 5 scheitern, gefunden beim Test von 1.8.9)."""
+    def retry(func: Any, p: str, _exc: Any) -> None:
+        with contextlib.suppress(OSError):
+            os.chmod(p, 0o600)
+            func(p)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=retry)
+    else:
+        shutil.rmtree(path, onerror=retry)
+    if path.exists():
+        raise LoraTrainError(t(f"Der alte Trainer-Ordner ließ sich nicht ganz löschen (Dateien noch geöffnet?): {path}",
+                               f"The old trainer folder could not be deleted completely (files still open?): {path}"))
 
 
 async def _install_tool(ctx: jobs.JobContext, base: float, span: float) -> None:
@@ -321,7 +367,7 @@ async def _install_tool(ctx: jobs.JobContext, base: float, span: float) -> None:
                 z.extractall(staging)
             inner = next(p for p in staging.iterdir() if p.is_dir())
             if TOOL.exists():
-                shutil.rmtree(TOOL)
+                _rmtree_force(TOOL)
             inner.replace(TOOL)
         await asyncio.to_thread(extract)
     finally:
@@ -330,9 +376,10 @@ async def _install_tool(ctx: jobs.JobContext, base: float, span: float) -> None:
     ctx.progress(base + span * 0.15, t("richte die Umgebung ein (PyTorch, rund 6 GB) …",
                                        "setting up the environment (PyTorch, about 6 GB) …"))
     log = LOGS / f"setup-{time.strftime('%Y%m%d-%H%M')}.log"
-    await _run([uv, "sync", "--extra", "cu130"], ctx, log, base + span * 0.15, span * 0.85,
-               t("Umgebung", "environment"), env_extra={"UV_LINK_MODE": "copy"})
-    if not tool_installed():
+    # auf dem Python von NVAI-open, nie auf einem eigens geladenen (base_python, Issue #7)
+    await _run([uv, "sync", "--extra", "cu130", "--python", base_python()], ctx, log, base + span * 0.15, span * 0.85,
+               t("Umgebung", "environment"), env_extra={"UV_LINK_MODE": "copy", "UV_PYTHON_DOWNLOADS": "never"})
+    if not tool_ready():
         raise RuntimeError(t(f"musubi-tuner ist nach der Einrichtung nicht vollständig. Protokoll: {log}",
                              f"musubi-tuner is incomplete after the setup. Log: {log}"))
 

@@ -498,7 +498,7 @@ export interface LoraTrainStatus {
   vendor: string | null
   vram_gb: number | null
   free_gb: number
-  tool: { installed: boolean; version: string | null; tag: string; size_gb: number; uv: boolean }
+  tool: { installed: boolean; stale?: boolean; version: string | null; tag: string; size_gb: number; uv: boolean }
   weights: LoraFilePart[]
   edit: LoraFilePart[]
   base: { installed: boolean; model_id: string | null; te_fp8: boolean }

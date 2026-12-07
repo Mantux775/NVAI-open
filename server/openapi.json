@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.8.8",
+  "version": "1.8.9",
   "x-api-version": 1
  },
  "paths": {

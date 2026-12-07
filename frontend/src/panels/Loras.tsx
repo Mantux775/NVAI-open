@@ -51,7 +51,10 @@ function SetupBox({ st, progress, onSetup, onCancel, onShowModels }: {
         <li className={st.tool.installed ? 'ok' : ''}>
           <span>{st.tool.installed ? '✓' : '○'} {t('Trainer musubi-tuner', 'Trainer musubi-tuner')} {st.tool.version ?? st.tool.tag.replace(/^v/, '')}
             <span className="muted small"> · {t('eigene Umgebung mit PyTorch, rund', 'own environment with PyTorch, about')} {fmtGb(st.tool.size_gb)}</span></span>
-          {!st.tool.installed && <button className="btn small" disabled={busy || !st.nvidia} onClick={() => onSetup(['tool'])}>{t('Einrichten', 'Set up')}</button>}
+          {!st.tool.installed && <button className="btn small" disabled={busy || !st.nvidia} onClick={() => onSetup(['tool'])}>{st.tool.stale ? t('Neu einrichten', 'Set up again') : t('Einrichten', 'Set up')}</button>}
+          {st.tool.stale && (
+            <p className="hint small lt-note">{t('Der Trainer läuft jetzt auf demselben Python wie Bild und Video. Das behebt Sperren durch Windows Smart App Control. Einmal neu einrichten, deine Datensätze und LoRAs bleiben.', 'The trainer now runs on the same Python as images and video. This fixes blocks by Windows Smart App Control. Set it up once more; your datasets and LoRAs stay.')}</p>
+          )}
         </li>
         <li className={missingWeights.length ? '' : 'ok'}>
           <span>{missingWeights.length ? '○' : '✓'} {t('Trainingsgewichte (bf16, nur fürs Training)', 'Training weights (bf16, for training only)')}

@@ -65,7 +65,8 @@ Deleting a LoRA you added removes the file and its entry.
 
 The area **Create/Edit LoRA** trains a LoRA for Qwen-Image-2512 on your own computer: a character or a style from 20
 to 30 images. It runs with musubi-tuner (kohya-ss, Apache-2.0) and needs an NVIDIA card. Measured on an RTX 5060 Ti
-with 16 GB and 64 GB of RAM; with less memory it is untested. An assistant leads through it in five steps (describe
+with 16 GB and 64 GB of RAM. The training itself used up to 23 GB of RAM, the text encoder step
+before it 16 GB; 32 GB should do if few other programs are open, but that is untested. An assistant leads through it in five steps (describe
 the character, choose a template, collect images, sort out, train), each with a short recommendation; "Everything on
 one page" shows all settings at once.
 
@@ -73,7 +74,9 @@ one page" shows all settings at once.
 
 1. **Set up** once: the trainer (its own environment with PyTorch, about 6.5 GB) and Qwen-Image-2512 in bf16 for
    training (57.5 GB; the NVFP4 file the app generates with cannot be trained). For images from a template also
-   Qwen-Image-Edit-2511 (21.4 GB).
+   Qwen-Image-Edit-2511 (21.4 GB). The trainer runs on the same Python as the rest of NVAI-open, so Windows
+   Smart App Control treats it like image and video generation; a trainer set up before 1.8.9 had its own
+   Python and shows **Set up again** once (datasets and LoRAs stay).
 2. **Dataset:** a name, a trigger word that is not a real word (such as `somi_dark1`) and the class
    (`a cartoon rabbit`). Images come from the history, from this computer or from a folder with `.txt` captions
    (kohya), or Qwen-Image-Edit-2511 draws your template in 24 poses, framings and settings, about 44 s per image. A

@@ -1457,7 +1457,8 @@ kbd {
 .lt-section h4, .lt-editor h4, .lt-run h4 { margin: 18px 0 6px; font-size: 12px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.6px; }
 .lt-setup summary { cursor: pointer; }
 .lt-checklist { list-style: none; padding: 0; margin: 12px 0 6px; display: flex; flex-direction: column; gap: 8px; }
-.lt-checklist li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lt-checklist li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.lt-checklist li > .lt-note { flex-basis: 100%; margin: 0; }
 .lt-checklist li.ok > span:first-child { color: var(--text); }
 .lt-checklist li:not(.ok) > span:first-child { color: #ffd166; }
 .lt-progress { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
