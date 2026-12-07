@@ -55,7 +55,7 @@ zurück. Rund 3 min je Blatt; zwei machen und eins wählen.
 
 ## 3. MiniMax H3 mit dem Blocking als `<Video 1>`
 
-Generieren → **Blocking** wählt MiniMax H3 Referenz, den Weg **Layout-Video** und 1344 × 768 von selbst. Darüber führt
+Generieren → **Blocking** wählt MiniMax H3 Referenz, den Weg **Layout/Blocking** und 1344 × 768 von selbst. Darüber führt
 eine Hilfe durch vier Schritte: das Modell laden, falls es fehlt, das Beispiel-Blocking oder das Blender-Skript
 nehmen, die Charakterblätter machen, eine Prompt-Vorlage einsetzen, darunter die Tipps. Das Blocking ist
 `<Video 1>`, die Blätter sind `<Picture 1>`, `<Picture 2>` in ihrer Reihenfolge. Im Studio hat jede Videoszene
@@ -79,5 +79,5 @@ danach verdoppelt „⤡ Hochskalieren“ auf 2688 × 1536 in rund 2 min.
 
 Den vollständigen Prompt (englisch) zeigt [BLOCKING.md](../BLOCKING.md#3-minimax-h3-with-the-blocking-as-video-1).
 
-LTX-2.5 nimmt ebenfalls ein Blocking (Weg „Layout-Video“ mit der Layout-To-Render-LoRA, dazu ein aus dem ersten Bild
+LTX-2.5 nimmt ebenfalls ein Blocking (Weg „Layout/Blocking“ mit der Layout-To-Render-LoRA, dazu ein aus dem ersten Bild
 gemaltes Startbild für den Look); siehe [MODELLE.md](MODELLE.md#ltx-25).

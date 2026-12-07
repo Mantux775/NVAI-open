@@ -3,7 +3,7 @@
 // eintragen mit allen hilfe tools dafür und tipps. im studio genau so in der szene als klapp menü.“). Eine Hilfe für
 // beide Orte, in vier Schritten: das Modell (laden, Lizenz), ein Blocking-Video (Beispiel, Blender-Skript, Anleitung),
 // Charakterblätter und der Prompt (Vorlage, Tipps). Die Felder selbst (Layout-Video, Referenzbilder, Prompt) bleiben
-// dort, wo sie schon sind: unter Generieren im Weg „Layout-Video“, im Studio an der Szene.
+// dort, wo sie schon sind: unter Generieren im Weg „Layout/Blocking“, im Studio an der Szene.
 import { useState } from 'react'
 import { api, type Asset, type ModelInfo } from '../api'
 import type { Downloads } from '../downloads'

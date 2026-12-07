@@ -1198,6 +1198,10 @@ def ltx_frames_for_seconds(seconds: float, fps: float, at_least: bool = False) -
 # Layout-To-Render: Sigmas der zwei Stufen aus Lightricks' Workflow (destilliert, 8 und 3 Schritte)
 LAYOUT_SIGMAS_1 = "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0"
 LAYOUT_SIGMAS_2 = "0.909375, 0.725, 0.421875, 0.0"
+# Im Video tauschen (seit 1.8.7): Bewegung übernehmen wie Lightricks' Union-Control-Workflow für LTX-2.5 (Stufe 2 ab
+# 0,909); SDPose als eingebauter Posenleser (Comfy-Org/SDPose, MIT)
+POSE_SIGMAS_2 = "0.909375, 0.725, 0.421875, 0.0"
+POSE_CHECKPOINT = "sdpose_wholebody_fp16.safetensors"
 
 
 class _LTX:
@@ -1346,6 +1350,58 @@ class _LTX:
                  **{"format.codec": "h264", "format.codec.encoding": "re-encode",
                     "format.codec.encoding.crf": float(VIDEO_CRF if crf is None else crf)})
         return self.g
+
+    def pose_frames(self, name: str, width: int, height: int) -> Ref:
+        """Skelett-Video aus einem Bewegungsvideo (seit 1.8.7): SDPose (eingebaut in ComfyUI, MIT) liest Körper, Hände,
+        Gesicht und Füße je Bild und zeichnet sie wie OpenPose, so wie Union-Control sie gelernt hat (Lightricks nimmt
+        dafür DWPose)."""
+        video = self.add("LoadVideo", file=name)
+        comps = self.add("GetVideoComponents", video=[video, 0])
+        cut = self.add("ImageFromBatch", image=[comps, 0], batch_index=0, length=self.frames)
+        scaled = self.add("ImageScale", image=[cut, 0], upscale_method="lanczos", width=width, height=height,
+                          crop="center")
+        ckpt = self.add("CheckpointLoaderSimple", ckpt_name=POSE_CHECKPOINT)
+        keys = self.add("SDPoseKeypointExtractor", model=[ckpt, 0], vae=[ckpt, 2], image=[scaled, 0], batch_size=16)
+        return [self.add("SDPoseDrawKeypoints", keypoints=[keys, 0], draw_body=True, draw_hands=True, draw_face=True,
+                         draw_feet=True, stick_width=4, face_point_size=3, score_threshold=0.3, draw_head=True), 0]
+
+    def pose(self, start_image: str | None) -> Graph:
+        """Bewegung übernehmen (seit 1.8.7) wie Lightricks' LTX-2.5_ICLoRA_Union_Control_Distilled: Das Skelett-Video
+        aus p["motion_video"] führt über das Union-Control-IC-LoRA (für LTX-2.3 trainiert, Lightricks setzt es mit 2.5
+        ein) an Bild 0, das Startbild sitzt in beiden Stufen fest als erstes Bild (1,0). Stufe 1 in halber Größe,
+        8 Sigmas, Führung danach abgeschnitten; Stufe 2 nach dem Latent-Upscaler mit 4 Sigmas ab 0,909. Ton erzeugt
+        LTX aus dem Prompt, mit p["audio_input"] bleibt der vorgegebene."""
+        self._common()
+        lora = self.add("LTXICLoRALoaderModelOnly", model=self.model,
+                        lora_name=_file_by_target(self.entry, "loras", "union-control"), strength_model=1.0)
+        model, factor = [lora, 0], [lora, 1]
+        cond = self.conditioning()
+        w1, h1 = self.w // 2, self.h // 2
+        skeleton = self.pose_frames(self.p["motion_video"], w1, h1)
+        image = self.image(start_image) if start_image else None
+        video: Ref = [self.add("EmptyLTXVLatentVideo", width=w1, height=h1, length=self.frames, batch_size=1), 0]
+        if image is not None:
+            video = [self.add("LTXVImgToVideoInplace", vae=self.vae, image=image, latent=video, strength=1.0,
+                              bypass=False), 0]
+        guide = self.add("LTXAddVideoICLoRAGuide", positive=[cond, 0], negative=[cond, 1], vae=self.vae,
+                         latent=video, image=skeleton, frame_idx=0, strength=1.0, latent_downscale_factor=factor,
+                         crop="disabled", use_tiled_encode=False, tile_size=256, tile_overlap=64, use_streaming=False,
+                         tile_frames=97)
+        pos, neg = [guide, 0], [guide, 1]
+        sampler = self.add("KSamplerSelect", sampler_name="euler_ancestral")
+        guider = self.add("CFGGuider", model=model, positive=pos, negative=neg, cfg=1.0)
+        av1 = self.add("LTXVConcatAVLatent", video_latent=[guide, 2], audio_latent=self.audio_latent(self.frames))
+        sep1 = self.sample([av1, 0], LTX25_SIGMAS_1, guider, sampler, self.seed)
+        crop = self.add("LTXVCropGuides", positive=pos, negative=neg, latent=[sep1, 0])
+        up = self.add("LTXVLatentUpsampler", samples=[crop, 2], upscale_model=[self.upscaler, 0], vae=self.vae)
+        video2: Ref = [up, 0]
+        if image is not None:
+            video2 = [self.add("LTXVImgToVideoInplace", vae=self.vae, image=image, latent=video2, strength=1.0,
+                               bypass=False), 0]
+        guider2 = self.add("CFGGuider", model=model, positive=[crop, 0], negative=[crop, 1], cfg=1.0)
+        av2 = self.add("LTXVConcatAVLatent", video_latent=video2, audio_latent=self.frozen_audio or [sep1, 1])
+        sep2 = self.sample([av2, 0], POSE_SIGMAS_2, guider2, sampler, self.seed + 1)
+        return self.finish([sep2, 0], [sep2, 1], self.fps)
 
     def length(self) -> Ref | int:
         """Frames als Zahl oder, mit auto_duration, vom Laengenkopf aus dem Prompt (8n+1)."""
@@ -1608,6 +1664,8 @@ class _LTX:
 def _build_ltx2(entry, p, seed, width, height, frames, fps, start_image) -> tuple[Graph, int]:
     """LTX-2.5 (alle Wege, siehe _LTX) und LTX-2.3 (Standardweg). Ausgabe: MP4 mit Ton."""
     b = _LTX(entry, p, seed, width, height, frames, fps)
+    if entry["workflow"] == "ltx25" and p.get("motion_video"):
+        return b.pose(start_image), seed  # Im Video tauschen (seit 1.8.7): Bewegung aus einem Video
     if entry["workflow"] == "ltx25" and p.get("guide_video"):
         return b.layout(start_image), seed
     if entry["workflow"] == "ltx25" and p.get("end_image"):
@@ -2283,6 +2341,36 @@ def add_master(graph: Graph) -> Graph:
             continue
         graph[f"master_{node_id}"] = {"class_type": MASTER_NODE, "inputs": {**master, "filename_prefix": MASTER_PREFIX}}
     return graph
+
+
+# Gesichtsdurchgang mit LTX-2.5 (seit 1.8.7, face_fix.py method="video"): zwei Schritte ab Sigma 0,725 des
+# destillierten Zeitplans. Gemessen am Kapitän (Gesicht 377 px, Ausschnitt 1024): Zähne bei 3,5 und 3,75 s sauber statt
+# Brei, Person bleibt; ab 0,85 (drei Schritte) mehr Kontrast und Fehler an den Augen.
+FACE_PASS_SIGMAS = "0.725, 0.421875, 0.0"
+
+
+def ltx_face_pass(entry: dict[str, Any], p: dict[str, Any]) -> Graph:
+    """Den Gesichtsausschnitt eines Clips (p["face_crops"], face_pass_tools crop) mit LTX-2.5 nachrechnen: mit dem
+    LTX-VAE kodieren, den Originalton (p["audio_input"]) kodiert und eingefroren dazu, damit die Lippen ihm folgen,
+    wenige Schritte ab mittlerem Sigma mit dem Prompt des Clips, dekodieren, verlustfrei sichern. Breite, Höhe, Bilder
+    (8n+1) und fps aus p; Einsetzen macht face_pass_tools paste."""
+    seed = int(p.get("seed") or 0)
+    L = _LTX(entry, p, seed, int(p["width"]), int(p["height"]), int(p["frames"]), float(p["fps"]))
+    L._common()
+    load = L.add("LoadVideo", file=p["face_crops"])
+    comps = L.add("GetVideoComponents", video=[load, 0])
+    enc = L.add("VAEEncode", pixels=[comps, 0], vae=L.vae)
+    cond = L.conditioning()
+    guider = L.add("LTXVDualCFGGuider", model=L.model, positive=[cond, 0], negative=[cond, 1],
+                   video_cfg=1.0, audio_cfg=1.0)
+    sampler = L.add("KSamplerSelect", sampler_name="euler")
+    av = L.add("LTXVConcatAVLatent", video_latent=[enc, 0], audio_latent=L.audio_latent(L.frames))
+    sep = L.sample([av, 0], str(p.get("sigmas") or FACE_PASS_SIGMAS), guider, sampler, seed)
+    dec = L.decode([sep, 0], LTX25_DECODE_TILE, 64, LTX25_DECODE_T_OVERLAP)
+    vid = L.add("CreateVideo", images=[dec, 0], fps=L.fps)
+    L.add("SaveVideo", video=[vid, 0], filename_prefix="nvai_facepass", format="mp4",
+          **{"format.codec": "h264", "format.codec.encoding": "re-encode", "format.codec.encoding.crf": 0.0})
+    return L.g
 
 
 def build(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, int]:

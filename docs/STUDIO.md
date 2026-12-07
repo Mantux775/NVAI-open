@@ -143,7 +143,10 @@ time left; "Show" jumps to the result.
    properties; a click there picks the one that Conform puts into the edit. For a person whose face drifted from the
    photo or got eyes without pupils (small faces), "☺ Recompute face" in the scene properties redraws the face from
    the original photo as a new take; the photo is usually found by itself ([EYE_CORRECTION.md](EYE_CORRECTION.md); for
-   clips without speech, the mouth no longer moves afterwards). A take smaller than 1080p (Wan at 720p, an LTX
+   clips without speech, the mouth no longer moves afterwards). For mushy teeth or a restless mouth in a speaking take,
+   the same section offers "With sound": LTX-2.5 recomputes the face crop with the take's own sound, no photo needed.
+   "Swap in the video" changes clothes, objects or the posture of a take, or lets another person perform its movement
+   ([VIDEO_SWAP.md](VIDEO_SWAP.md)); the result is a new take. A take smaller than 1080p (Wan at 720p, an LTX
    draft, MiniMax at 768p) gets the suggestion "⤡ Upscale": RelayVSR doubles it as a new take, the old one stays,
    and the big button offers it before Conform ("Keep as is" skips it). Where the video model melted the small print
    on a product, "🏷 Restore print" puts the real print from a sharp picture of the same product side back as a new

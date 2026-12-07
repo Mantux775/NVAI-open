@@ -41,6 +41,7 @@ import { fmtClock, fmtEta } from '../flow/time'
 import { MODE_FAMILIES, MODE_OF_KIND, fitsMode, missingChoices, pickMissing, pickRunnable, type GenMode } from '../flow/generate/models'
 import { ChipNumber, ChipSelect, NextSteps, RunningEta, SeedCopy, Slot, type NextStep, type SlotAsset } from '../flow/generate/parts'
 import { PrintRestorePanel, printInfoOf, printVideoOf, type PrintBoxes, type PrintReplace } from '../components/PrintRestore'
+import { VideoEditPanel, videoEditModel } from '../components/VideoEdit'
 import { estimateItem, finalPlan, finishPlan, rerunPlan, sendPlan, type Plan } from '../flow/generate/plan'
 import {
   aspectDiffers, closestSize, ltxFramesFor, padToAspect, videoWays, wayDetail, wayLabel, wayNote, wayRules,
@@ -246,7 +247,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [mode, setModeRaw] = useState<Mode>('image')
   // Eigener Eintrag „Blocking“ (Nutzer 6.12.2026: „der Block feature ist ein bisschen zu versteckt … unter generieren es
   // als eigenen topic eintrag eintragen mit allen hilfe tools dafür und tipps“): rechnet wie Video, zeigt aber nur
-  // Modelle, die ein Blocking nehmen, nur den Weg „Layout-Video“ und die Hilfe (BlockingGuide) darüber. Modell und Weg
+  // Modelle, die ein Blocking nehmen, nur den Weg „Layout/Blocking“ und die Hilfe (BlockingGuide) darüber. Modell und Weg
   // von Video kommen beim Verlassen zurück.
   const [blocking, setBlocking] = useState(false)
   const videoBefore = useRef<{ model: string; way: VideoWay } | null>(null)
@@ -504,6 +505,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [nextNeed, setNextNeed] = useState<{ step: string; model: ModelInfo; alternative?: ModelInfo; alt?: () => void } | null>(null)
   // 🏷 Produktdruck wiederherstellen (2.12.2026): offen für welches Ergebnis, Vorlage und Maske (Etikett-Rechteck)
   const [printFor, setPrintFor] = useState<string | null>(null)
+  // Im Video tauschen (seit 1.8.7): unter welchem Video die Eingabe offen ist, und die gewählte Person (Bewegung)
+  const [editFor, setEditFor] = useState<string | null>(null)
+  const [editPerson, setEditPerson] = useState<string | null>(null)
   const [printRef, setPrintRef] = useState('')
   const [printMask, setPrintMask] = useState<string | null>(null)
   // Suchbereiche je Einstellung, Art des Ersetzens, Schärfe (seit 3.12.2026)
@@ -2484,6 +2488,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const facePlan: Plan | null = picked && (picked.kind === 'image' || picked.kind === 'video') && !talkingResult && faceRef && faceRef !== picked.id
     ? { kind: 'face_fix', params: { asset_id: picked.id, reference_asset_id: faceRef, project_id: projectId || null } }
     : null
+  // ☺ Mit Ton nachrechnen (seit 1.8.7, Nutzer 6.12.2026): LTX-2.5 rechnet einen Ausschnitt des Gesichts nach, der Ton
+  // des Clips führt die Lippen; ohne Foto, auch für Clips mit Sprechen. Nur mit geladenem LTX-2.5.
+  const faceSoundPlan: Plan | null = picked?.kind === 'video' && ltxNext
+    ? { kind: 'face_fix', params: { asset_id: picked.id, method: 'video', region: 'auto', project_id: projectId || null } }
+    : null
   // ⇧ Fertigstellen (Jeveration, seit 1.2.0): ein Entwurf als Startbild für Qwen-Image-2512, mit Wuli Turbo, wenn geladen
   const pickedModel = picked ? models.find((m) => m.id === picked.model_id) : undefined
   const isDraft = picked?.kind === 'image' && !!pickedModel?.features?.draft
@@ -2501,7 +2510,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const finishP: Plan | null = isDraft && finishModel && picked && viewJob
     ? finishPlan(viewJob, picked, finishModel, finishLora, projectId || null) : null
   const nextPlans = [videoFromPlan, meshNextPlan, outPlan, variantPlan, editPlan, extendPlan, upscalePlan,
-    final?.plan ?? null, facePlan, finishP]
+    final?.plan ?? null, facePlan, finishP, faceSoundPlan]
   const nextItems = results.length ? nextPlans.map(estimateItem) : null
   const nextEsts = useEstimates(nextItems, JSON.stringify(nextItems) + loadedKey)
   const nextEta = (i: number) => fmtEta(totalSeconds(fitEst(nextEsts?.[i], nextPlans[i])))
@@ -2775,6 +2784,19 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         },
       })
     }
+    // ⇄ Im Video tauschen (seit 1.8.7): Aussehen, Haltung oder Bewegung; die Eingabe klappt unter den Schritten auf
+    if (picked.kind === 'video' && !talkingResult) {
+      const open = editFor === picked.id
+      const em = videoEditModel(models)
+      nextSteps.push({
+        key: 'video-edit', icon: '⇄', label: t('Im Video tauschen', 'Swap in the video'),
+        small: [em ? shortName(em) : t('LTX-2.5 fehlt', 'LTX-2.5 missing'), t('Kleidung, Objekte, Haltung, Bewegung', 'clothes, objects, pose, movement')].join(', '),
+        title: t('Kleidung, Objekte oder Farben ändern, eine andere Haltung oder die Bewegung auf eine andere Person übertragen. FLUX 3 baut das erste Bild um, LTX-2.5 rechnet den Clip daraus neu; Ton und Format bleiben. Neues Ergebnis, das Original bleibt.',
+          'Change clothes, objects or colors, a different posture, or move the movement onto another person. FLUX 3 rebuilds the first frame, LTX-2.5 recomputes the clip from it; sound and format stay. A new result; the original stays.'),
+        disabled: busy,
+        onClick: () => setEditFor(open ? null : picked.id),
+      })
+    }
     // Nur, wenn ein Foto der Person bekannt ist: sonst stünde der Schritt unter jedem Bild ohne Person
     if (facePlan) {
       nextSteps.push({
@@ -2785,6 +2807,16 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           'The face is redrawn from the original photo (FLUX 3), in a video placed on every frame. For small faces (under about 150 px the pupils go missing) and faces that drift from the photo. In a video only for clips without speech: the mouth and eyelids no longer move afterwards.'),
         disabled: busy,
         onClick: () => runNext(facePlan, picked.kind === 'video' ? 'video' : 'image', t('Gesicht nachrechnen', 'Recompute face'), undefined, 8),
+      })
+    }
+    if (faceSoundPlan) {
+      nextSteps.push({
+        key: 'face-sound', icon: '☺', label: t('Gesicht mit Ton nachrechnen', 'Recompute face with sound'),
+        small: [shortName(ltxNext!), t('ohne Foto', 'no photo'), nextEta(10)].filter(Boolean).join(', '),
+        title: t('LTX-2.5 rechnet einen ruhigen Ausschnitt des Gesichts noch einmal, der Ton des Clips führt dabei die Lippen. Gegen breiige Zähne und unruhige Münder, auch in Clips mit Sprechen; kein Foto nötig. Große Gesichter (ab 150 px): nur der Mund wird ersetzt, Augen und Haut bleiben. Kleinere: das ganze Gesicht. Neues Ergebnis, das Original bleibt. Das Ergebnis immer mit dem Original vergleichen.',
+          'LTX-2.5 recomputes a steady crop of the face, with the clip’s sound guiding the lips. Against mushy teeth and restless mouths, also in clips with speech; no photo needed. Large faces (150 px and more): only the mouth is replaced, eyes and skin stay. Smaller ones: the whole face. A new result; the original stays. Always compare the result with the original.'),
+        disabled: busy,
+        onClick: () => runNext(faceSoundPlan, 'video', t('Gesicht mit Ton nachrechnen', 'Recompute face with sound'), ltxNext, 10),
       })
     }
     if (upscalePlan) {
@@ -4655,6 +4687,16 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                       replace: printReplace } }
                     setPrintFor(null)
                     void runNext(plan, 'video', t('Produktdruck wiederherstellen', 'Restore product print'), undefined, -1)
+                  }} />
+              )}
+              {picked && picked.kind === 'video' && editFor === picked.id && (
+                <VideoEditPanel assetId={picked.id} models={models} images={sourceImages} personId={editPerson}
+                  onPerson={setEditPerson} busy={busy} onShowModels={onShowModels}
+                  onRun={(c) => {
+                    const plan: Plan = { kind: 'video_edit', params: { asset_id: picked.id, ...c,
+                      project_id: projectId || null } }
+                    setEditFor(null)
+                    void runNext(plan, 'video', t('Im Video tauschen', 'Swap in the video'), videoEditModel(models), -1)
                   }} />
               )}
               {nextNeed && (

@@ -21,7 +21,7 @@ const WAY_LABEL: Record<Way, string> = {
   chain: t('Anschluss', 'Chain'),
   loop: t('Schleife', 'Loop'),
   ends: t('Start und Ende', 'Start and end'),
-  layout: t('Layout', 'Layout'),
+  layout: t('Layout/Blocking', 'Layout/Blocking'),
 }
 
 const WAY_HINT: Record<Way, string> = {

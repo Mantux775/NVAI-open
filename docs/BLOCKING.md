@@ -54,7 +54,7 @@ place. About 3 min per sheet; make two and pick one.
 
 ## 3. MiniMax H3 with the blocking as `<Video 1>`
 
-Generate → **Blocking** picks MiniMax H3 Reference, the path **Layout video** and 1344 × 768 by itself. Above it a
+Generate → **Blocking** picks MiniMax H3 Reference, the path **Layout/Blocking** and 1344 × 768 by itself. Above it a
 guide leads through four steps: download the model if it is missing, take the example blocking or the Blender
 script, make the character sheets, insert a prompt template, with the tips below. The blocking is `<Video 1>`, the
 sheets are `<Picture 1>`, `<Picture 2>` in their order. In the Studio every video scene has the same guide as the
@@ -95,5 +95,5 @@ footsteps on stone, distant city traffic, and a deep groaning rumble of stone an
 
 </details>
 
-LTX-2.5 takes a blocking too (path "Layout video" with the Layout-To-Render LoRA, a start image painted from its first
+LTX-2.5 takes a blocking too (path "Layout/Blocking" with the Layout-To-Render LoRA, a start image painted from its first
 frame for the look); see [MODELS.md](MODELS.md#ltx-25).

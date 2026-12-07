@@ -666,6 +666,8 @@ export interface ModelFeatures {
   fast_decode?: boolean
   /** Layout-To-Render (seit 0.5.36): das IC-LoRA ist geladen, ein Layout-Video ist moeglich */
   layout?: boolean
+  /** Im Video tauschen (seit 1.8.7): Union-Control und SDPose da (Aussehen ändern, Bewegung übernehmen) */
+  pose_control?: boolean
   /** MiniMax H3 Ref2VA (seit 1.8.5): nimmt ein Vorlagenvideo (guide_asset_id), im Prompt <Video 1> */
   guide_video?: boolean
   motion_speed: boolean
@@ -1199,6 +1201,20 @@ export interface UpsamplerFit {
   fits: boolean
 }
 
+/** Im Video tauschen (seit 1.8.7): restyle = Aussehen ändern, pose_edit = Haltung ändern, motion = Bewegung übernehmen */
+export type VideoEditMode = 'restyle' | 'pose_edit' | 'motion'
+export interface VideoEditBody {
+  asset_id: string
+  mode: VideoEditMode
+  instruction?: string
+  image_asset_id?: string | null
+  match_pose?: boolean
+  prompt?: string
+  keep_audio?: boolean
+  seed?: number | null
+  project_id?: string | null
+}
+
 export const api = {
   health: () => req<Health>('/api/health'),
   /** ui (seit 0.5.42): Bereiche, die nur auf Wunsch erscheinen, etwa {vhs: true} aus <Daten>/ui.json */
@@ -1602,12 +1618,22 @@ export const api = {
   studioUpscale: (id: string, sceneId: string) =>
     req<{ job: string }>(`/api/studio/projects/${id}/upscale`, { method: 'POST', body: JSON.stringify({ scene_id: sceneId }) }),
   /** Gesicht nachrechnen am Take einer Szene (seit 28.11.2026): neuer Take; Foto sonst das gemerkte der Szene */
-  studioFaceFix: (id: string, sceneId: string, referenceAssetId?: string | null) =>
-    req<{ job: string; reference_asset_id: string }>(`/api/studio/projects/${id}/face-fix`, {
-      method: 'POST', body: JSON.stringify({ scene_id: sceneId, reference_asset_id: referenceAssetId ?? null }),
+  studioFaceFix: (id: string, sceneId: string, referenceAssetId?: string | null, method: 'photo' | 'video' = 'photo',
+    region: 'auto' | 'mouth' | 'face' = 'auto') =>
+    req<{ job: string; reference_asset_id?: string }>(`/api/studio/projects/${id}/face-fix`, {
+      method: 'POST', body: JSON.stringify({ scene_id: sceneId, reference_asset_id: referenceAssetId ?? null, method, region }),
     }),
   /** Gesicht nachrechnen an einem Bild oder Video (seit 28.11.2026, Auftrag face_fix); ohne Foto sucht der Server es */
-  faceFix: (body: { asset_id: string; reference_asset_id?: string | null; project_id?: string | null; seed?: number | null }) =>
+  /** method 'video' (seit 1.8.7): LTX-2.5 rechnet den Gesichtsausschnitt mit dem Ton des Clips nach, ohne Foto */
+  /** Im Video tauschen (seit 1.8.7, Auftrag video_edit): Aussehen, Haltung oder Bewegung */
+  videoEdit: (body: VideoEditBody) => req<Job>('/api/generate/video-edit', { method: 'POST', body: JSON.stringify(body) }),
+  /** Im Video tauschen am Take einer Szene (seit 1.8.7): neuer Take */
+  studioVideoEdit: (id: string, sceneId: string, body: Omit<VideoEditBody, 'asset_id' | 'project_id'>) =>
+    req<{ job: string }>(`/api/studio/projects/${id}/video-edit`, {
+      method: 'POST', body: JSON.stringify({ scene_id: sceneId, ...body }),
+    }),
+  faceFix: (body: { asset_id: string; reference_asset_id?: string | null; project_id?: string | null; seed?: number | null
+    method?: 'photo' | 'video'; region?: 'auto' | 'mouth' | 'face' }) =>
     req<Job>('/api/generate/face-fix', { method: 'POST', body: JSON.stringify(body) }),
   /** Charakterblatt (seit 1.8.5, Auftrag character_sheet): Nahaufnahme und vier Ansichten, kleine Gesichter
    *  nachgerechnet; als Referenz fürs Video */

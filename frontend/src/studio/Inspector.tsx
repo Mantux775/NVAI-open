@@ -45,6 +45,7 @@ import { startImageUse } from '../videoStart'
 import { Section } from './Section'
 import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
 import { BlockingGuide, takesBlocking } from '../components/BlockingGuide'
+import { VideoEditPanel } from '../components/VideoEdit'
 
 interface Props {
   project: StudioProject
@@ -463,10 +464,18 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
           <SceneToggles p={p} s={s} model={model} models={models} update={update} />
         </Section>
       )}
-      {s.lane === 'video' && s.take && !s.face?.talking && (
+      {s.lane === 'video' && s.take && (
         <Section id="scene.face" title={t('Gesicht nachrechnen', 'Recompute face')}
-          summary={(q.face_ref_asset_id || s.face?.photo) ? t('Foto gewählt', 'photo chosen') : t('noch kein Foto', 'no photo yet')}>
-          <SceneFaceFix p={p} s={s} busy={state.key === 'running' || state.key === 'waiting'} update={update} />
+          summary={q.face_method === 'video' || s.face?.talking ? t('mit Ton', 'with sound')
+            : (q.face_ref_asset_id || s.face?.photo) ? t('Foto gewählt', 'photo chosen') : t('noch kein Foto', 'no photo yet')}>
+          <SceneFaceFix p={p} s={s} models={models} busy={state.key === 'running' || state.key === 'waiting'} update={update} />
+        </Section>
+      )}
+      {s.lane === 'video' && s.take && !s.face?.talking && (
+        <Section id="scene.edit" title={t('Im Video tauschen', 'Swap in the video')}
+          summary={q.edit_instruction ? String(q.edit_instruction).slice(0, 40) : t('Kleidung, Objekte, Haltung', 'clothes, objects, pose')}>
+          <SceneVideoEdit p={p} s={s} models={models} busy={state.key === 'running' || state.key === 'waiting'}
+            update={update} />
         </Section>
       )}
       {printable && (
@@ -648,15 +657,23 @@ function WaySlots({ p, s, way, model, models, active, update, flow, startEta, ea
   return start
 }
 
-/** Gesicht nachrechnen (seit 28.11.2026, face_fix.py): ein Originalfoto der Person (gemerkt an der Szene, sonst die
- *  erste Referenz), dann ein neuer Take, dessen Gesicht aus dem Foto kommt; im Video in jedem Bild auf den laufenden
- *  Kopf gelegt. Vorgeschlagen bei kleinen oder abweichenden Gesichtern (unter ~150 px fehlten die Pupillen). */
-function SceneFaceFix({ p, s, busy, update }: {
-  p: StudioProject; s: StudioScene; busy: boolean; update: (fields: Record<string, unknown>) => void
+/** Gesicht nachrechnen (seit 28.11.2026, face_fix.py), zwei Wege:
+ *  - aus dem Foto: ein Originalfoto der Person (gemerkt an der Szene, sonst die erste Referenz), dann ein neuer Take,
+ *    dessen Gesicht aus dem Foto kommt; im Video in jedem Bild auf den laufenden Kopf gelegt. Bei kleinen oder
+ *    abweichenden Gesichtern (unter ~150 px fehlten die Pupillen); Mund und Lider stehen danach.
+ *  - mit Ton (seit 1.8.7): LTX-2.5 rechnet einen Ausschnitt des Gesichts nach, der Ton des Takes führt die Lippen; ohne
+ *    Foto, auch für Takes mit Sprechen. Bereich auto = ab 150 px nur der Mund, darunter das ganze Gesicht. */
+function SceneFaceFix({ p, s, models, busy, update }: {
+  p: StudioProject; s: StudioScene; models: ModelInfo[]; busy: boolean; update: (fields: Record<string, unknown>) => void
 }) {
   const q = s.params ?? {}
   // Gemerkt, sonst was der Server über die Herkunft fand (Referenz, Startbild aus „Person aus einem Foto“, Anschluss)
   const ref: string | null = q.face_ref_asset_id || s.face?.photo || null
+  const talking = !!s.face?.talking
+  const ltx = models.find((m) => m.kind === 'video' && m.family === 'ltx25' && m.installed && m.usable !== false)
+  // Ein sprechendes Foto geht nur mit Ton (aus dem Foto stünden die Lippen)
+  const method: 'photo' | 'video' = talking || q.face_method === 'video' ? 'video' : 'photo'
+  const [region, setRegion] = useState<'auto' | 'mouth' | 'face'>('auto')
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const run = async () => {
@@ -665,7 +682,7 @@ function SceneFaceFix({ p, s, busy, update }: {
     try {
       // Der Server speichert den Auftrag an der Szene und meldet studio.changed: das Projekt lädt von selbst neu,
       // der Fortschritt läuft auf der Karte
-      await api.studioFaceFix(p.id, s.id, ref)
+      await api.studioFaceFix(p.id, s.id, method === 'photo' ? ref : null, method, region)
     } catch (e) {
       setError(String((e as Error).message ?? e))
     } finally {
@@ -674,18 +691,86 @@ function SceneFaceFix({ p, s, busy, update }: {
   }
   return (
     <div className="sf-stack">
-      <AssetPicker p={p} media="image" ids={ref ? [ref] : []} max={1}
-        label={t('Gesicht nachrechnen: Originalfoto der Person', 'Recompute face: original photo of the person')}
-        empty={t('Foto aus dem Material hierher ziehen', 'Drag a photo from the media here')}
-        onChange={(ids) => update({ params: { face_ref_asset_id: ids[0] ?? null } })} />
-      <div className="flow-row">
-        <button type="button" className="btn small" disabled={busy || sending || !ref} onClick={run}
-          title={t('Das Gesicht im gewählten Take kommt neu aus dem Foto (FLUX 3), im Video auf jedes Bild gelegt. Für kleine Gesichter (Pupillen fehlen) und Gesichter, die vom Foto abweichen. Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht. Neuer Take, der alte bleibt.',
-            'The face in the chosen take is redrawn from the photo (FLUX 3), in a video placed on every frame. For small faces (missing pupils) and faces that drift from the photo. Only for clips without speech: the mouth and eyelids no longer move afterwards. A new take; the old one stays.')}>
-          ☺ {t('Gesicht nachrechnen', 'Recompute face')}
+      <div className="flow-seg" role="group" aria-label={t('Weg', 'Path')}>
+        <button type="button" aria-pressed={method === 'photo'} disabled={talking}
+          title={talking ? t('Ein sprechendes Foto geht nur mit Ton: aus dem Foto stünden die Lippen.', 'A talking photo only works with sound: from the photo the lips would stand still.')
+            : t('Das Gesicht kommt neu aus dem Originalfoto (FLUX 3). Für kleine Gesichter und Gesichter, die vom Foto abweichen; Mund und Lider bewegen sich danach nicht.', 'The face is redrawn from the original photo (FLUX 3). For small faces and faces that drift from the photo; the mouth and eyelids no longer move afterwards.')}
+          onClick={() => update({ params: { face_method: 'photo' } })}>
+          {t('Aus dem Foto', 'From the photo')}
         </button>
-        <span className="muted small">{t('Bild rund 1 min, Video rund 2 min', 'Image about 1 min, video about 2 min')}</span>
+        <button type="button" aria-pressed={method === 'video'}
+          title={t('LTX-2.5 rechnet einen ruhigen Ausschnitt des Gesichts noch einmal, der Ton des Takes führt dabei die Lippen. Gegen breiige Zähne und unruhige Münder, auch beim Sprechen; kein Foto nötig.', 'LTX-2.5 recomputes a steady crop of the face, with the take’s sound guiding the lips. Against mushy teeth and restless mouths, also while speaking; no photo needed.')}
+          onClick={() => update({ params: { face_method: 'video' } })}>
+          {t('Mit Ton', 'With sound')}
+        </button>
       </div>
+      {method === 'photo' ? (
+        <AssetPicker p={p} media="image" ids={ref ? [ref] : []} max={1}
+          label={t('Gesicht nachrechnen: Originalfoto der Person', 'Recompute face: original photo of the person')}
+          empty={t('Foto aus dem Material hierher ziehen', 'Drag a photo from the media here')}
+          onChange={(ids) => update({ params: { face_ref_asset_id: ids[0] ?? null } })} />
+      ) : (
+        <label className="st-field">
+          <span>{t('Bereich', 'Area')}</span>
+          <select value={region} onChange={(e) => setRegion(e.target.value as 'auto' | 'mouth' | 'face')}>
+            <option value="auto">{t('automatisch (nach Gesichtsgröße)', 'automatic (by face size)')}</option>
+            <option value="mouth">{t('nur der Mund', 'only the mouth')}</option>
+            <option value="face">{t('das ganze Gesicht', 'the whole face')}</option>
+          </select>
+          <span className="small">{t('Große Gesichter: Nur der Mund wird ersetzt, Augen und Haut bleiben (das ganze Gesicht neu wirkte weich). Ab 150 px automatisch so.', 'Large faces: only the mouth is replaced, eyes and skin stay (the whole face recomputed looked soft). Automatic from 150 px.')}</span>
+        </label>
+      )}
+      {method === 'video' && !ltx && (
+        <p className="warn-text small">{t('Braucht LTX-2.5: unter „Modelle“ laden.', 'Needs LTX-2.5: download it under “Models”.')}</p>
+      )}
+      <div className="flow-row">
+        <button type="button" className="btn small" disabled={busy || sending || (method === 'photo' ? !ref : !ltx)} onClick={run}
+          title={method === 'photo'
+            ? t('Das Gesicht im gewählten Take kommt neu aus dem Foto (FLUX 3), im Video auf jedes Bild gelegt. Für kleine Gesichter (Pupillen fehlen) und Gesichter, die vom Foto abweichen. Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht. Neuer Take, der alte bleibt.',
+              'The face in the chosen take is redrawn from the photo (FLUX 3), in a video placed on every frame. For small faces (missing pupils) and faces that drift from the photo. Only for clips without speech: the mouth and eyelids no longer move afterwards. A new take; the old one stays.')
+            : t('LTX-2.5 rechnet den Gesichtsausschnitt des gewählten Takes mit seinem Ton nach und setzt ihn ein. Neuer Take, der alte bleibt: beide vergleichen.',
+              'LTX-2.5 recomputes the face crop of the chosen take with its sound and puts it back. A new take; the old one stays: compare both.')}>
+          ☺ {method === 'photo' ? t('Gesicht nachrechnen', 'Recompute face') : t('Mit Ton nachrechnen', 'Recompute with sound')}
+        </button>
+        <span className="muted small">{method === 'photo'
+          ? t('Bild rund 1 min, Video rund 2 min', 'Image about 1 min, video about 2 min')
+          : t('5 s Video rund 2 min', '5 s of video about 2 min')}</span>
+      </div>
+      {error && <p className="warn-text small">{error}</p>}
+    </div>
+  )
+}
+
+/** Im Video tauschen (seit 1.8.7, video_edit.py) am gewählten Take: Aussehen, Haltung oder Bewegung; das Ergebnis wird
+ *  ein neuer, gewählter Take, der alte bleibt. Anweisung und Person merkt sich die Szene. */
+function SceneVideoEdit({ p, s, models, busy, update }: {
+  p: StudioProject; s: StudioScene; models: ModelInfo[]; busy: boolean; update: (fields: Record<string, unknown>) => void
+}) {
+  const q = s.params ?? {}
+  const person: string | null = q.edit_person_asset_id || null
+  const [error, setError] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
+  return (
+    <div className="sf-stack">
+      <VideoEditPanel assetId={s.take!} models={models} busy={busy || sending} compact
+        initial={{ mode: q.edit_mode, instruction: q.edit_instruction ?? '' }} personId={person}
+        personSlot={
+          <AssetPicker p={p} media="image" ids={person ? [person] : []} max={1}
+            label={t('Person (Foto)', 'Person (photo)')}
+            empty={t('Foto aus dem Material hierher ziehen', 'Drag a photo from the media here')}
+            onChange={(ids) => update({ params: { edit_person_asset_id: ids[0] ?? null } })} />
+        }
+        onRun={async (c) => {
+          setError(null)
+          setSending(true)
+          try {
+            await api.studioVideoEdit(p.id, s.id, c)
+          } catch (e) {
+            setError(String((e as Error).message ?? e))
+          } finally {
+            setSending(false)
+          }
+        }} />
       {error && <p className="warn-text small">{error}</p>}
     </div>
   )

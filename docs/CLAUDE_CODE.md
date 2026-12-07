@@ -68,7 +68,8 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `restore_image` | Old photo → repaired, colorized and/or sharpened |
 | `upscale_video` | Finished video → twice the width and height with RelayVSR (since 0.5.23) |
 | `character_sheet` | A description (and optionally a photo) → character sheets for a video: a large close-up and four full-body views (FLUX 3, 1920 × 1280), the small faces recomputed from the close-up; about 170 s per sheet. Use one sheet per person as `reference_asset_ids` of `minimax-h3-ref2va-int8` (since 1.8.5) |
-| `recompute_face` | Image or video + the person's original photo → the face redrawn from the photo (FLUX 3), in a video tracked onto the head in every frame; for clips without speech |
+| `edit_video` | Video → clothes/objects/look changed (`mode="restyle"`), posture changed (`pose_edit`) or the movement performed by another person (`motion`, `image_asset_id`); FLUX 3 rebuilds frame 0, LTX-2.5 recomputes the clip following the original poses (SDPose + Union-Control), sound kept ([VIDEO_SWAP.md](VIDEO_SWAP.md)) |
+| `recompute_face` | Image or video + the person's original photo → the face redrawn from the photo (FLUX 3), in a video tracked onto the head in every frame; for clips without speech. `method="video"` (1.8.7): LTX-2.5 recomputes the face crop with the clip's own sound, for clips with speech, no photo |
 | `restore_product_text` | Video + a sharp picture of the product → the melted product print replaced by the real one (CPU only, since 2 Dec 2026) |
 | `list_assets` / `delete_asset` / `clear_history` | History |
 | `view_asset` | Shows an image or frames of a video as pictures in the reply: check every result yourself |
@@ -462,7 +463,9 @@ audio.cpp and Vulkan on every card, without ComfyUI; audio.cpp (88 MB) loads its
   line in 41 s including the voice, the first job of a session longer (the voice starts).
 - **Language:** trained on English and Nepali; with other languages, let the user judge the lip sync (you cannot
   hear it).
-- Recompute face and print restore are not for talking videos: the face would come still from the photo.
+- Recompute face from the photo and print restore are not for talking videos: the face would come still from the
+  photo. `recompute_face(method="video")` works there (the clip's sound guides the lips); not yet measured on talking
+  photos, compare with the original.
   Step by step for people: [TALKING_PHOTO.md](TALKING_PHOTO.md).
 
 ## Video
@@ -584,6 +587,18 @@ face is tracked onto the head in every frame (OpenCV ECC, light matched per fram
 54 s, a 3 s video 75 s, 0 tracking misses. Limits: mouth and eyelids come from the one frame, so only for clips without
 speech; one face per call (`face_index`). Without `reference_asset_id` the server follows the asset's origin back to
 the photo (Person from a photo, start image, Studio still); `GET /api/assets/{id}/face-photo` tells which one.
+
+**Recompute the face with sound** (since 1.8.7) for mushy teeth, restless mouths or slightly broken eyes in a clip
+with speech: `recompute_face(asset_id, method="video")` (REST the same with `"method": "video"`, Studio body
+`{"scene_id", "method": "video", "region"}`), no photo. A steady crop of the face (tracked with YuNet, smoothed, 2× the
+face for large faces, 3× for small ones, 768 or 1024 px) is encoded with the LTX-2.5 VAE, the clip's own sound is encoded
+and frozen next to it, and LTX-2.5 runs two steps from sigma 0.725 with the clip's prompt (uploads get a neutral one).
+The sound keeps the lips on the words. `region="auto"` pastes back only the mouth for faces of 150 px and more and the
+whole face (brows to chin) for smaller ones. Measured on the captain (face 377 px in 1920 × 1088, crop 1024): the whole
+face recomputed looked soft and "made up" and at sigma 0.85 the eyes broke, but only the mouth gave clean teeth at 3.5 s
+and 3.75 s with eyes and skin unchanged; 5 s took about 2 min (crop ~20 s, LTX ~80 s, paste ~25 s). Always show the user
+both versions: for the captain the user still kept the original. Crop and track stay in `<data>/face_pass/<job>` for
+later use.
 
 On the Mac (FLUX.2 Klein 4B, no prompt expander) the photo goes in `reference_asset_ids`, never as `image_asset_id`
 with `denoise`: that keeps the photo's layout. Name gender, age and hair ("The person from the first image, a woman in

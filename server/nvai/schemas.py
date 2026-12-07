@@ -10,6 +10,8 @@ JobKind = Literal["txt2img", "img2img", "txt2audio", "txt2video", "img2video", "
                   "expand_prompt", "restore", "studio_export", "vhs", "vhs_clean", "tts", "video_upscale",
                   # Gesicht nachrechnen (seit 28.11.2026, face_fix.py), Charakterblatt (seit 1.8.5, character_sheet.py)
                   "face_fix", "character_sheet",
+                  # Im Video tauschen (seit 1.8.7, video_edit.py)
+                  "video_edit",
                   # Produktdruck wiederherstellen (seit 2.12.2026, text_restore.py, nur CPU)
                   "text_restore",
                   # LoRA erstellen/Bearbeiten (seit 0.5.29, lora_train.py)
@@ -349,6 +351,33 @@ class FaceFixRequest(BaseModel):
     face_index: int = Field(0, ge=0, description="Welches Gesicht (0 = das sicherste); vorerst eins je Auftrag")
     key_seconds: float | None = Field(None, ge=0.0, description="Video: Zeit des Schlüsselbilds (Vorgabe 0,5 s)")
     model_id: str | None = Field(None, description="Bearbeitungsmodell; None = FLUX 3")
+    seed: int | None = None
+    project_id: str | None = Field(None, description="Studio-Projekt: Das Ergebnis kommt in seinen Ordner")
+    method: Literal["photo", "video"] = Field(
+        "photo", description="photo (Vorgabe): Gesicht aus dem Originalfoto (FLUX 3), im Video ohne Mundbewegung danach. "
+                             "video (seit 1.8.7): nur Videos; LTX-2.5 rechnet einen Ausschnitt des Gesichts nach, der Ton "
+                             "des Clips führt die Lippen; ohne Foto, auch für Clips mit Sprechen")
+    region: Literal["auto", "mouth", "face"] = Field(
+        "auto", description="Nur mit method=video: auto = nach Gesichtsgröße (ab 150 px nur der Mund, darunter das ganze "
+                            "Gesicht), mouth = Lippen, Zähne, Mundhöhle; face = Brauen bis Kinn")
+
+
+class VideoEditRequest(BaseModel):
+    """Im Video tauschen (seit 1.8.7, video_edit.py): Kleidung, Objekte oder Aussehen ändern, die Haltung ändern oder
+    eine Bewegung übernehmen. FLUX 3 baut das erste Bild um, LTX-2.5 rechnet den Clip daraus neu (bei restyle und motion
+    den Posen des Videos folgend); Ergebnis in Größe, Länge und mit Ton des Originals."""
+    asset_id: str = Field(..., description="Das Video (bei motion: das Video, dessen Bewegung übernommen wird)")
+    mode: Literal["restyle", "pose_edit", "motion"] = Field(
+        "restyle", description="restyle = Kleidung/Objekte/Aussehen ändern, Bewegung bleibt; pose_edit = Haltung im "
+                               "ersten Bild ändern, Clip daraus neu; motion = Person aus image_asset_id macht die "
+                               "Bewegung aus asset_id")
+    instruction: str = Field("", max_length=1000, description="restyle, pose_edit: was sich ändert, ein englischer Satz "
+                             "(„the man wears a bright yellow raincoat“, „she raises her right hand to wave“)")
+    image_asset_id: str | None = Field(None, description="motion: Foto oder Video der Person")
+    match_pose: bool = Field(True, description="motion: die Person mit FLUX 3 erst in die erste Pose der Vorlage stellen")
+    prompt: str = Field("", max_length=2000, description="Optional: Beschreibung des Clips für LTX-2.5 (sonst der des "
+                        "Originals)")
+    keep_audio: bool = Field(True, description="Ton des Originals behalten (eingefroren; die Lippen folgen ihm)")
     seed: int | None = None
     project_id: str | None = Field(None, description="Studio-Projekt: Das Ergebnis kommt in seinen Ordner")
 

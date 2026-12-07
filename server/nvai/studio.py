@@ -2896,7 +2896,8 @@ def talking_face_fix_message() -> str:
              "moving.")
 
 
-async def face_fix(pid: str, scene_id: str, reference_asset_id: str | None = None) -> dict[str, Any]:
+async def face_fix(pid: str, scene_id: str, reference_asset_id: str | None = None, method: str = "photo",
+                   region: str = "auto") -> dict[str, Any]:
     """Gesicht nachrechnen am gewählten Take einer Szene (seit 28.11.2026, face_fix.py): Auftrag face_fix mit dem
     Originalfoto (angegeben, sonst _face_photo: gemerkt, Referenz, Herkunft des Startbilds, Anschluss); der Auftrag
     hängt an der Szene, das Ergebnis wird beim Abgleich ein neuer, gewählter Take (der alte bleibt). Das Foto merkt
@@ -2908,6 +2909,22 @@ async def face_fix(pid: str, scene_id: str, reference_asset_id: str | None = Non
     if not s.get("take"):
         raise StudioError(t("Die Szene hat noch keinen Take.", "The scene has no take yet."))
     take = db.get_asset(s["take"])
+    if method == "video":
+        # Mit Ton (seit 1.8.7): ohne Foto, der Ton des Takes führt die Lippen
+        if take is None or (take.kind != "video" and comfy.kind_for(Path(take.filename)) != "video"):
+            raise StudioError(t("„Mit Ton nachrechnen“ geht nur bei Videos.", "“Recompute with sound” only works on videos."))
+        job = await jobs.submit("face_fix", {"asset_id": s["take"], "method": "video",
+                                             "region": region if region in ("mouth", "face") else "auto",
+                                             "studio_project": pid, "prompt": s.get("prompt") or "", "face_index": 0})
+        with _lock:
+            p = load(pid)
+            s = _find(p["scenes"], scene_id, t("Szene", "scene"))
+            s.setdefault("jobs", []).append(job.id)
+            s.setdefault("params", {})["face_method"] = "video"
+            s["error"] = None
+            p["updated_at"] = time.time()
+            _save(p)
+        return {"job": job.id}
     if take is not None and (take.meta or {}).get("talking_photo"):
         raise StudioError(talking_face_fix_message())
     ref = reference_asset_id or await asyncio.to_thread(_face_photo, p, s)
@@ -2924,6 +2941,41 @@ async def face_fix(pid: str, scene_id: str, reference_asset_id: str | None = Non
         p["updated_at"] = time.time()
         _save(p)
     return {"job": job.id, "reference_asset_id": ref}
+
+
+async def video_edit(pid: str, scene_id: str, mode: str, instruction: str = "", image_asset_id: str | None = None,
+                     match_pose: bool = True, keep_audio: bool = True) -> dict[str, Any]:
+    """Im Video tauschen am gewählten Take einer Szene (seit 1.8.7, video_edit.py): restyle, pose_edit oder motion
+    (bei motion macht die Person aus image_asset_id die Bewegung des Takes nach). Der Auftrag hängt an der Szene, das
+    Ergebnis wird beim Abgleich ein neuer, gewählter Take; der alte bleibt."""
+    p = await asyncio.to_thread(refresh, pid)
+    s = _find(p["scenes"], scene_id, t("Szene", "scene"))
+    if s.get("jobs"):
+        raise StudioError(t("Die Szene rechnet gerade.", "The scene is computing right now."))
+    take = db.get_asset(s["take"]) if s.get("take") else None
+    if take is None or (take.kind != "video" and comfy.kind_for(Path(take.filename)) != "video"):
+        raise StudioError(t("Die Szene hat noch keinen Video-Take.", "The scene has no video take yet."))
+    mode = mode if mode in ("restyle", "pose_edit", "motion") else "restyle"
+    if mode != "motion" and not instruction.strip():
+        raise StudioError(t("Was soll sich ändern? Eine Anweisung fehlt.", "What should change? An instruction is missing."))
+    if mode == "motion" and (not image_asset_id or db.get_asset(image_asset_id) is None):
+        raise StudioError(t("Erst ein Foto oder Video der Person wählen.", "Choose a photo or video of the person first."))
+    job = await jobs.submit("video_edit", {"asset_id": s["take"], "mode": mode, "instruction": instruction.strip(),
+                                           "image_asset_id": image_asset_id, "match_pose": match_pose,
+                                           "keep_audio": keep_audio, "studio_project": pid, "user_prompt": "",
+                                           "prompt": instruction.strip() or s.get("prompt") or ""})
+    with _lock:
+        p = load(pid)
+        s = _find(p["scenes"], scene_id, t("Szene", "scene"))
+        s.setdefault("jobs", []).append(job.id)
+        q = s.setdefault("params", {})
+        q["edit_mode"], q["edit_instruction"] = mode, instruction.strip()
+        if image_asset_id:
+            q["edit_person_asset_id"] = image_asset_id
+        s["error"] = None
+        p["updated_at"] = time.time()
+        _save(p)
+    return {"job": job.id}
 
 
 async def text_restore(pid: str, scene_id: str, reference_asset_id: str | None = None,

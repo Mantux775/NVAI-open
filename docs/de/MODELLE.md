@@ -393,7 +393,7 @@ RTX 20 (sie entpackte W4A8 Schicht für Schicht), auf RTX 50 NVFP4.
   nicht vom Encoder).
 - **Layout to Render** (seit 0.5.36): Eine grobe graue Animation, ein Ton-Render oder ein Klötzchen-Playblast aus
   Blender, gibt Kamera, Bewegung und Lage der Dinge vor; ein aus ihrem ersten Bild gemaltes Bild (nicht das graue Bild
-  selbst) gibt Look, Licht und Material. Das Layout unter „Layout-Video“ hochladen, das gemalte Bild als Startbild wählen.
+  selbst) gibt Look, Licht und Material. Das Layout auf dem Weg „Layout/Blocking“ hochladen, das gemalte Bild als Startbild wählen.
   Die Arbeit macht Lightricks' IC-LoRA Layout-To-Render; der erste Auftrag lädt seine zwei Knoten von GitHub (LTX-2
   Community License, nicht im Lieferumfang von NVAI-open). Ohne Ton, höchstens so lang wie das Layout.
 
@@ -428,7 +428,7 @@ Schritte, kaum Zeitlupe), dazu die Turbo-LoRAs von lightx2v.
 **Charakterblätter (seit 1.8.5):** Unter Generieren → Video unter den Referenzbildern und an einer Studio-Szene mit der Referenz-Fassung malt „＋ Charakterblatt erstellen“ aus einer kurzen Beschreibung (auf Wunsch mit einem Foto fürs Gesicht) ein Blatt je Person: eine große Nahaufnahme und vier Ansichten der ganzen Figur (vorn, Dreiviertel, Profil, Rücken) mit FLUX 3 in 1920 × 1280. Die Köpfe der kleinen Ansichten sind nur 90–140 px hoch, unter rund 150 px fehlen die Pupillen; deshalb rechnet NVAI-open diese Gesichter danach mit der Nahaufnahme nach (wie „Gesicht nachrechnen“). Rund 170 s je Blatt auf 16 GB.
 
 **Vorlagenvideo (seit 1.8.5):** Die Referenz-Fassung nimmt dazu ein Video, das Kamera, Timing und Bewegung vorgibt,
-etwa ein graues Blocking aus Blender mit einfachen Puppen (Weg „Layout-Video“, REST und MCP `guide_asset_id`). Im
+etwa ein graues Blocking aus Blender mit einfachen Puppen (Weg „Layout/Blocking“, REST und MCP `guide_asset_id`). Im
 Prompt heißt es `<Video 1>`. Jede Person an eine Puppenfarbe binden („the woman from `<Picture 1>` is the red figure
 in `<Video 1>`“), bei zweien „exactly two people“ sagen. Fehlt `<Video 1>` im Prompt, hängt NVAI-open „Follow only the
 camera path, the timing and the motion of `<Video 1>`, never its look.“ an. Andere Bildraten rechnet es auf 24 fps um,

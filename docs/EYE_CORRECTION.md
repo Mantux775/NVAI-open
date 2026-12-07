@@ -42,7 +42,15 @@ Measured with a man walking toward the camera, face about 105 px at 1344 × 768:
    for 3 seconds of video.
 
    Limit: mouth and eyelids come from the one recomputed frame and no longer move. For clips without speech (walking,
-   looking, turning); with speech rather frame closer or use "⇧ Final".
+   looking, turning); with speech rather frame closer, use "⇧ Final" or the next way.
+4. **Recompute the face with sound** (since 1.8.7). Under a finished video "☺ Recompute face with sound" (Generate), or
+   in the scene section "Recompute face" the way "With sound" (Studio). No photo is needed: LTX-2.5 recomputes a
+   steady crop of the face once more, and the clip's own sound, frozen next to it, keeps the lips on the words. So it
+   also works for clips with speech. For large faces (150 px and more) only the mouth is put back, eyes and skin stay
+   as they were; smaller faces get the whole face. Tested on a captain speaking at 1920 × 1088 (face 377 px): mushy
+   teeth became clean teeth, the eyes and skin stayed. The whole face recomputed looked soft and "made up", so the
+   automatic choice keeps to the mouth there. A new result next to the original; compare both, sometimes the original
+   is the better one. About 2 minutes for 5 seconds of video.
 
 ## What does not help
 

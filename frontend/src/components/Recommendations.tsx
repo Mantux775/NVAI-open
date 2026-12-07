@@ -310,6 +310,29 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
+      head: t('Kleidung oder Haltung im fertigen Clip', 'Clothes or posture in a finished clip'),
+      text: t(
+        '„⇄ Im Video tauschen“: FLUX 3 ändert das erste Bild, LTX-2.5 folgt den Posen des Originals. Gemessen: gelbe '
+          + 'Regenjacke statt Pullover, Kopfdrehung, Schritt und Schwenk blieben, Ton auch (3 s in 177 s); Winken als '
+          + 'neue Haltung in 96 s. Nur die Änderung beschreiben, ein englischer Satz.',
+        '“⇄ Swap in the video”: FLUX 3 changes the first frame, LTX-2.5 follows the poses of the original. Measured: a '
+          + 'yellow raincoat instead of a sweater, head turn, step and pan stayed, so did the sound (3 s in 177 s); '
+          + 'waving as a new posture in 96 s. Describe only the change, one English sentence.',
+      ),
+    },
+    {
+      head: t('Zähne und Mund beim Sprechen', 'Teeth and mouth while speaking'),
+      text: t(
+        'Breiige Zähne oder ein unruhiger Mund: „☺ Gesicht mit Ton nachrechnen“. LTX-2.5 rechnet einen Ausschnitt des '
+          + 'Gesichts mit dem Ton des Clips nach, die Lippen bleiben auf den Worten. Ab 150 px Gesicht nur der Mund: '
+          + 'Augen und Haut blieben unverändert, das ganze Gesicht neu wirkte weich. 5 s in 1080p rund 2 min. Mit dem '
+          + 'Original vergleichen.',
+        'Mushy teeth or a restless mouth: “☺ Recompute face with sound”. LTX-2.5 recomputes a crop of the face with the '
+          + 'clip’s sound, the lips stay on the words. From 150 px only the mouth: eyes and skin stayed unchanged, the '
+          + 'whole face recomputed looked soft. 5 s at 1080p in about 2 min. Compare with the original.',
+      ),
+    },
+    {
       head: t('Rollenwechsel als Morph: eine Kette', 'Changing roles as a morph: a chain'),
       text: t(
         'Keine Endbilder aus dem nächsten Startbild bauen (Helm, Kleidung und Straße wechseln dann mitten im Clip). '
@@ -538,10 +561,10 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('Kamera und Bewegung aus einem Layout', 'Camera and motion from a layout'),
       text: t(
-        'Bei LTX-2.5 unter „Layout-Video“ eine graue Klötzchen-Animation (24 fps) wählen und als Startbild ein Bild, '
+        'Bei LTX-2.5 unter „Layout/Blocking“ eine graue Klötzchen-Animation (24 fps) wählen und als Startbild ein Bild, '
           + 'das FLUX 3 aus ihrem ersten Bild gemalt hat (das graue Bild als Referenz). 57 Bilder in 1280 × 704 in '
           + '101 s: Der Ball rollte, wo die graue Kugel rollte, der Look des Startbilds blieb.',
-        'With LTX-2.5 pick a grey blocky animation (24 fps) under “Layout video” and as the start image a picture '
+        'With LTX-2.5 pick a grey blocky animation (24 fps) under “Layout/Blocking” and as the start image a picture '
           + 'FLUX 3 painted from its first frame (the grey frame as reference). 57 frames at 1280 × 704 in 101 s: '
           + 'the ball rolled where the grey sphere rolled, the look of the start image held.',
       ),
@@ -593,11 +616,11 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('MiniMax H3 Referenz: Blocking und Charakterblätter', 'MiniMax H3 Reference: blocking and character sheets'),
       text: t(
-        'Ein graues Blocking (Weg „Layout-Video“, im Prompt <Video 1>) gibt Kamera und Bewegung vor, je Person ein '
+        'Ein graues Blocking (Weg „Layout/Blocking“, im Prompt <Video 1>) gibt Kamera und Bewegung vor, je Person ein '
           + 'Charakterblatt („＋ Charakterblatt erstellen“, kleine Gesichter automatisch nachgerechnet) die Figur. Jede '
           + 'Person an eine Puppenfarbe binden („the woman from <Picture 1> is the red figure in <Video 1>“) und '
           + '„exactly two people“ sagen. 8 s in 1344 × 768 in rund 31 min auf 16 GB.',
-        'A grey blocking (path “Layout video”, <Video 1> in the prompt) sets camera and motion, a character sheet per '
+        'A grey blocking (path “Layout/Blocking”, <Video 1> in the prompt) sets camera and motion, a character sheet per '
           + 'person (“＋ Create character sheet”, small faces recomputed automatically) the character. Bind each person '
           + 'to a mannequin color (“the woman from <Picture 1> is the red figure in <Video 1>”) and say “exactly two '
           + 'people”. 8 s at 1344 × 768 in about 31 min on 16 GB.',

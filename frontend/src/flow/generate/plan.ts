@@ -3,7 +3,7 @@
 // die Zeit am Knopf zu dem passt, was wirklich läuft.
 import {
   api, type Asset, type AudioParams, type ImageParams, type Job, type Mesh3DParams, type ModelInfo, type RestoreParams,
-  type SpeechParams, type TalkingPhotoParams, type VideoParams,
+  type SpeechParams, type TalkingPhotoParams, type VideoEditBody, type VideoParams,
 } from '../../api'
 import type { EstimateItem } from '../estimate'
 
@@ -16,7 +16,9 @@ export type Plan =
   | { kind: 'txt2video'; params: VideoParams }
   | { kind: 'img23d'; params: Mesh3DParams }
   | { kind: 'video_upscale'; params: { asset_id: string; model_id?: string | null; project_id?: string | null } }
-  | { kind: 'face_fix'; params: { asset_id: string; reference_asset_id: string; project_id?: string | null } }
+  | { kind: 'face_fix'; params: { asset_id: string; reference_asset_id?: string | null; project_id?: string | null
+      method?: 'photo' | 'video'; region?: 'auto' | 'mouth' | 'face' } }
+  | { kind: 'video_edit'; params: VideoEditBody }
   | { kind: 'text_restore'; params: { asset_id: string; reference_asset_id: string; mask_asset_id?: string | null; project_id?: string | null
       search_boxes?: Record<string, number[]> | null; soften?: number; replace?: 'label' | 'print only' | 'whole area' } }
 
@@ -32,6 +34,7 @@ export function sendPlan(p: Plan): Promise<Job> {
     case 'video_upscale': return api.upscaleVideo(p.params)
     case 'face_fix': return api.faceFix(p.params)
     case 'text_restore': return api.textRestore(p.params)
+    case 'video_edit': return api.videoEdit(p.params)
   }
 }
 

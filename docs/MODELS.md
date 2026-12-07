@@ -386,7 +386,7 @@ too (it would unpack W4A8 layer by layer), on RTX 50 NVFP4.
   model, not from the encoder).
 - **Layout to render** (since 0.5.36): a rough grey animation, a clay render or a blocky playblast from Blender, sets
   the camera, the motion and where things sit; an image painted from its first frame (not the grey frame itself) sets the
-  look, light and materials. Upload the layout under "Layout video", pick the painted image as the start image. Lightricks'
+  look, light and materials. Upload the layout on the path "Layout/Blocking", pick the painted image as the start image. Lightricks'
   Layout-To-Render IC-LoRA does the work; the first job downloads its two nodes from GitHub (LTX-2 Community License, not
   shipped with NVAI-open). No sound, at most as long as the layout.
 
@@ -420,7 +420,7 @@ a start image), **reference** (up to 9 reference images, in the prompt `<Picture
 **Character sheets (since 1.8.5):** under Generate → Video, below the reference images, and at a Studio scene with the reference version, "＋ Create character sheet" paints a sheet per person from a short description (optionally with a photo for the face): a large close-up and four full-body views (front, three-quarter, profile, back) with FLUX 3 at 1920 × 1280. The heads of the small views are only 90–140 px tall, and below about 150 px the pupils go missing, so NVAI-open then recomputes those faces from the close-up (like "Recompute face"). About 170 s per sheet on 16 GB.
 
 **Guide video (since 1.8.5):** the reference version also takes a video that sets the camera, the timing and the
-motion, for example a grey blocking from Blender with simple mannequins (path "Layout video", REST and MCP
+motion, for example a grey blocking from Blender with simple mannequins (path "Layout/Blocking", REST and MCP
 `guide_asset_id`). The prompt calls it `<Video 1>`. Bind each person to a mannequin color ("the woman from
 `<Picture 1>` is the red figure in `<Video 1>`") and say "exactly two people" when there are two. Without `<Video 1>`
 in the prompt NVAI-open appends "Follow only the camera path, the timing and the motion of `<Video 1>`, never its

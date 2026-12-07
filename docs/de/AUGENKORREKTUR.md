@@ -43,7 +43,16 @@ Gemessen an einem Mann, der auf die Kamera zugeht, Gesicht rund 105 px in 1344 �
    Rund 1 Minute für ein Bild, rund 75 Sekunden für 3 Sekunden Video.
 
    Grenze: Mund und Lider kommen aus dem einen nachgerechneten Bild und bewegen sich danach nicht. Für Clips ohne
-   Sprechen (gehen, schauen, sich umdrehen); bei Sprache lieber näher heran oder „⇧ Final“.
+   Sprechen (gehen, schauen, sich umdrehen); bei Sprache lieber näher heran, „⇧ Final“ oder der nächste Weg.
+4. **Gesicht mit Ton nachrechnen** (seit 1.8.7). Unter einem fertigen Video „☺ Gesicht mit Ton nachrechnen“
+   (Generieren) oder im Abschnitt „Gesicht nachrechnen“ der Szene der Weg „Mit Ton“ (Studio). Ein Foto braucht es
+   nicht: LTX-2.5 rechnet einen ruhigen Ausschnitt des Gesichts noch einmal, und der eigene Ton des Clips, eingefroren
+   daneben, hält die Lippen auf den Worten. Deshalb geht es auch bei Clips mit Sprechen. Bei großen Gesichtern (ab
+   150 px) kommt nur der Mund zurück, Augen und Haut bleiben, wie sie waren; kleinere bekommen das ganze Gesicht.
+   Getestet an einem sprechenden Kapitän in 1920 × 1088 (Gesicht 377 px): aus breiigen Zähnen wurden saubere, Augen
+   und Haut blieben. Das ganze Gesicht neu wirkte weich und „überschminkt“, deshalb bleibt die Automatik dort beim
+   Mund. Ein neues Ergebnis neben dem Original; beide vergleichen, manchmal ist das Original besser. Rund 2 Minuten
+   für 5 Sekunden Video.
 
 ## Was nicht hilft
 

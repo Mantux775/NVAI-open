@@ -14,6 +14,13 @@ Auftrag „face_fix“ für ein Bild oder ein Video mit einer Person, deren Gesi
 
 Vorerst ein Gesicht je Auftrag (das sicherste oder face_index); face_tools nimmt Listen, damit später mehrere
 Gesichter mit je eigenem Foto gehen (Nutzer: „in der zukunft will ich mehrere gesichter tauschen“).
+
+Seit 1.8.7 zweiter Weg method="video" (Nutzer 6.12.2026: „die methode trotzdem in das studio und generieren
+einbauen“): Das Videomodell selbst rechnet nach, der Ton des Clips führt die Lippen, also auch für Clips mit Sprechen und
+ohne Foto. face_pass_tools.py schneidet das Gesicht ruhig aus, workflows.ltx_face_pass rechnet den Ausschnitt mit
+LTX-2.5 (Originalton eingefroren, zwei Schritte ab Sigma 0,725), face_pass_tools setzt nur den Mund (große Gesichter)
+oder das ganze Gesicht (unter 150 px) zurück. Ausschnitt und Spur bleiben liegen (<Daten>/face_pass/<Asset>), damit
+das Hochskalieren sie später in voller Größe einsetzen kann.
 """
 from __future__ import annotations
 
@@ -31,12 +38,19 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import comfy, config, db, workflows
+from . import comfy, config, db, registry, workflows
 from .i18n import t
 from .jobs import JobContext, _badge_meta, _ensure_backend, _name, _restore_model, master_path, register
 from .schemas import Job
 
 TOOLS = Path(__file__).with_name("face_tools.py")
+PASS_TOOLS = Path(__file__).with_name("face_pass_tools.py")
+# Höchstens so viele Pixel mal Bilder je Durchgang: 1024² × 257 Bilder (rund 10 s bei großen Gesichtern, 19 s bei 768²);
+# gemessen lief 1024² × 121 in 75 s auf 16 GB, das Doppelte entspricht einem 1080p-Clip von 5 s
+PASS_MAX_PF = 1024 * 1024 * 257
+# Ohne LTX-Prompt (Clip aus einem anderen Modell): beschreiben, was zu sehen ist, nichts Verbotenes nennen
+PASS_PROMPT = ("A close-up of a person's face as they speak, with natural lips, clean even teeth and clear eyes, the same "
+               "light and the same framing throughout.")
 OPENCV = "opencv-python-headless>=4.10,<5"   # OpenCV 5 hat keine Haar-Kaskaden mehr
 KEY_SECONDS = 0.5
 WORK_WIDTH = 1920
@@ -58,9 +72,9 @@ def face_python() -> Path:
     return Path(os.getenv("NVAI_FACE_PYTHON") or comfy.comfy_python())
 
 
-async def _run(*args: Any, timeout: float = 1800.0) -> dict[str, Any]:
+async def _run(*args: Any, timeout: float = 1800.0, tool: Path = TOOLS) -> dict[str, Any]:
     proc = await asyncio.create_subprocess_exec(
-        str(face_python()), "-I", str(TOOLS), *(str(a) for a in args), stdout=asyncio.subprocess.PIPE,
+        str(face_python()), "-I", str(tool), *(str(a) for a in args), stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout)
@@ -140,10 +154,111 @@ def _is_video(asset: Any) -> bool:
     return asset.kind == "video" or (asset.kind == "upload" and comfy.kind_for(_path_of(asset)) == "video")
 
 
+def _ltx_entry(src: Any) -> dict[str, Any]:
+    """LTX-2.5 für den Durchgang: das Modell des Clips, wenn es eins ist, sonst das für diese Karte empfohlene geladene."""
+    own = registry.get_entry(src.model_id) if src.model_id else None
+    if own and own.get("family") == "ltx25" and registry.is_installed(own) and registry.usable_here(own):
+        return own
+    cands = [e for e in registry.all_entries() if e.get("family") == "ltx25" and e.get("kind") == "video"
+             and registry.is_installed(e) and registry.usable_here(e)]
+    if not cands:
+        raise RuntimeError(t("„Gesicht nachrechnen mit Ton“ braucht LTX-2.5: unter „Modelle“ laden.",
+                             "“Recompute face with sound” needs LTX-2.5: download it under “Models”."))
+    rec = [e for e in cands if registry.gpu_advice(e).get("recommended")]
+    return (rec or cands)[0]
+
+
+async def _face_pass(job: Job, ctx: JobContext, src: Any) -> list[str]:
+    """Weg method="video": Ausschnitt, LTX-2.5 mit eingefrorenem Originalton, nur Mund oder ganzes Gesicht zurück."""
+    p = job.params
+    if not _is_video(src):
+        raise RuntimeError(t("„Mit Ton nachrechnen“ geht nur bei Videos.", "“Recompute with sound” only works on videos."))
+    await _ensure_opencv(ctx)
+    entry = _ltx_entry(src)
+    seed = int(p["seed"]) if p.get("seed") is not None else random.randint(0, 2 ** 31 - 1)
+    keep = config.DATA_DIR / "face_pass" / job.id
+    keep.mkdir(parents=True, exist_ok=True)
+    source = master_path(src) or _path_of(src)
+    stage = t("Gesicht nachrechnen mit Ton", "Recomputing the face with sound")
+    ctx.progress(0.03, f"{stage} · " + t("sucht und schneidet das Gesicht aus", "finding and cropping the face"))
+    t0 = time.time()
+    crop = await _run("crop", source, keep, "--face", int(p.get("face_index") or 0), tool=PASS_TOOLS)
+    if crop.get("error"):
+        raise RuntimeError(t("Kein Gesicht gefunden, dem sich über den Clip folgen ließe.",
+                             "No face found that could be followed through the clip."))
+    if int(crop["padded"]) * int(crop["crop_size"]) ** 2 > PASS_MAX_PF:
+        secs = round(PASS_MAX_PF / int(crop["crop_size"]) ** 2 / float(crop["fps"]))
+        raise RuntimeError(t(f"Der Clip ist für einen Durchgang zu lang (bei dieser Gesichtsgröße bis rund {secs} s): "
+                             "erst schneiden, dann je Abschnitt nachrechnen.",
+                             f"The clip is too long for one pass (up to about {secs} s at this face size): cut it "
+                             "first, then recompute each part."))
+    region = p.get("region") if p.get("region") in ("mouth", "face") else crop["region"]
+    crop_s = round(time.time() - t0, 1)
+    own_prompt = src.prompt if (registry.get_entry(src.model_id or "") or {}).get("family") == "ltx25" else ""
+    feats = registry.features_for(entry)
+    pp: dict[str, Any] = {
+        "prompt": own_prompt or PASS_PROMPT, "seed": seed, "width": crop["crop_size"], "height": crop["crop_size"],
+        "frames": crop["padded"], "fps": crop["fps"], "face_crops": comfy.stage_input(keep / "crops.mp4"),
+        "int8_attention": bool((feats.get("recommended") or {}).get("int8_attention")),
+    }
+    if crop.get("has_audio"):
+        pp["audio_input"] = comfy.stage_input(keep / "audio.wav")
+    await _ensure_backend(ctx)
+    if await comfy.has_node(workflows.LTX_DECODE_NODE):
+        pp["seamless_decode"] = True
+    graph = workflows.ltx_face_pass(entry, pp)
+    comfy.set_loaded_model(_name(entry))
+
+    def on_progress(frac: float, step: str) -> None:
+        ctx.progress(0.10 + frac * 0.65, f"{stage} · {step}")
+
+    t1 = time.time()
+    outs = await comfy.run_workflow(graph, on_progress=on_progress, timeout=1800.0)
+    if not outs:
+        raise RuntimeError(t("ComfyUI lieferte keinen Ausschnitt zurück.", "ComfyUI returned no crop."))
+    refined = keep / "crops_new.mp4"
+    shutil.move(str(outs[0]), refined)
+    for f in outs[1:]:
+        Path(f).unlink(missing_ok=True)
+    model_s = round(time.time() - t1, 1)
+    ctx.progress(0.80, f"{stage} · " + t("setzt das Gesicht ein", "placing the face"))
+    out = config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_face.mp4"
+    t2 = time.time()
+    paste = await _run("paste", source, refined, keep / "track.json", out, "--region", region,
+                       "--smoothing", 1 if region == "mouth" else 2, "--opacity", "1.0" if region == "mouth" else "auto",
+                       "--no-chroma-gain", "--audio", _path_of(src), tool=PASS_TOOLS)
+    (keep / "audio.wav").unlink(missing_ok=True)
+    (keep / "crops.mp4").unlink(missing_ok=True)   # der Originalausschnitt lässt sich jederzeit neu schneiden
+    meta_src = src.meta or {}
+    fps = float(crop["fps"])
+    asset = db.create_asset(
+        kind="video", filename=out.name, job_id=job.id, prompt=src.prompt or "", model_id=entry["id"],
+        meta={"source_asset_id": src.id, "model_name": _name(entry), "seed": seed, **_badge_meta(p),
+              "width": int(meta_src.get("width") or crop.get("width") or 0) or None,
+              "height": int(meta_src.get("height") or crop.get("height") or 0) or None,
+              "fps": fps, "frames": crop["frames"], "duration_s": round(crop["frames"] / max(1.0, fps), 3),
+              "face_fix": {"method": "video", "region": region, "face_px": crop["face_px"],
+                           "crop_size": crop["crop_size"], "factor": crop["factor"], "sigmas": workflows.FACE_PASS_SIGMAS,
+                           "opacity": paste.get("opacity"), "sound": bool(crop.get("has_audio")),
+                           "kept": str(keep), "seconds": {"crop": crop_s, "model": model_s,
+                                                          "paste": round(time.time() - t2, 1)}}})
+    _next_to_source(asset.id, src, p)
+    return [asset.id]
+
+
 @register("face_fix")
 async def _face_fix(job: Job, ctx: JobContext) -> list[str]:
     p = job.params
     src = db.get_asset(p.get("asset_id", ""))
+    if p.get("method") == "video":
+        if src is None or not _path_of(src).exists():
+            raise RuntimeError(t("Video nicht gefunden.", "Video not found."))
+        try:
+            return await _face_pass(job, ctx, src)
+        except BaseException:
+            # Ausschnitte eines gescheiterten oder abgebrochenen Durchgangs braucht niemand mehr
+            shutil.rmtree(config.DATA_DIR / "face_pass" / job.id, ignore_errors=True)
+            raise
     ref = db.get_asset(p.get("reference_asset_id", ""))
     if src is None or not _path_of(src).exists():
         raise RuntimeError(t("Bild oder Video nicht gefunden.", "Image or video not found."))

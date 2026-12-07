@@ -61,6 +61,10 @@ audio.cpp (since 0.5.35) - Apache-2.0, Copyright 2026 ShugoAI LLC; ggml, MIT
   release is downloaded during setup into external\audiocpp (pinned SHA-256 in install-runtime.ps1),
   with its LICENSE file. The models it runs keep their own licenses (see the model list).
 
+YuNet face detector (since 1.8.7) - MIT, Copyright (c) 2020 Shiqi Yu
+  https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet - the model file
+  server\nvai\face_detection_yunet_2023mar.onnx, used by "Recompute face with sound".
+
 Python (python-build-standalone) - Python Software Foundation License
   Downloaded by uv during setup into python\, license included there.
 

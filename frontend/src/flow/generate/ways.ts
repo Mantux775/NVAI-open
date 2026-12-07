@@ -73,7 +73,8 @@ export function wayLabel(w: VideoWay): string {
     case 'start': return t('Mit Startbild', 'With start image')
     case 'ends': return t('Start und Ende', 'Start and end')
     case 'loop': return t('Schleife', 'Loop')
-    case 'layout': return t('Layout-Video', 'Layout video')
+    // „Layout/Blocking“ (Nutzer 6.12.2026), vorher „Layout-Video“; das Feld für das Video heißt weiter so
+    case 'layout': return t('Layout/Blocking', 'Layout/Blocking')
     case 'extend': return t('Verlängern', 'Extend')
   }
 }

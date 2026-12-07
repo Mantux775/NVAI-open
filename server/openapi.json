@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.8.6",
+  "version": "1.8.7",
   "x-api-version": 1
  },
  "paths": {
@@ -5179,6 +5179,45 @@
     }
    }
   },
+  "/api/generate/video-edit": {
+   "post": {
+    "summary": "Video Edit Job",
+    "description": "Im Video tauschen (seit 1.8.7, video_edit.py): restyle, pose_edit oder motion.",
+    "operationId": "video_edit_job_api_generate_video_edit_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/VideoEditRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Job"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/generate/character-sheet": {
    "post": {
     "summary": "Character Sheet Job",
@@ -6917,6 +6956,60 @@
     }
    }
   },
+  "/api/studio/projects/{pid}/video-edit": {
+   "post": {
+    "summary": "Studio Video Edit",
+    "description": "Im Video tauschen am Take einer Szene (seit 1.8.7): scene_id, mode (restyle | pose_edit | motion), instruction,\nimage_asset_id (motion), match_pose, keep_audio. Das Ergebnis wird ein neuer Take.",
+    "operationId": "studio_video_edit_api_studio_projects__pid__video_edit_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Video Edit Api Studio Projects  Pid  Video Edit Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/studio/projects/{pid}/face-fix": {
    "post": {
     "summary": "Studio Face Fix",
@@ -8530,6 +8623,27 @@
       ],
       "title": "Project Id",
       "description": "Studio-Projekt: Das Ergebnis kommt in seinen Ordner"
+     },
+     "method": {
+      "type": "string",
+      "enum": [
+       "photo",
+       "video"
+      ],
+      "title": "Method",
+      "description": "photo (Vorgabe): Gesicht aus dem Originalfoto (FLUX 3), im Video ohne Mundbewegung danach. video (seit 1.8.7): nur Videos; LTX-2.5 rechnet einen Ausschnitt des Gesichts nach, der Ton des Clips führt die Lippen; ohne Foto, auch für Clips mit Sprechen",
+      "default": "photo"
+     },
+     "region": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "mouth",
+       "face"
+      ],
+      "title": "Region",
+      "description": "Nur mit method=video: auto = nach Gesichtsgröße (ab 150 px nur der Mund, darunter das ganze Gesicht), mouth = Lippen, Zähne, Mundhöhle; face = Brauen bis Kinn",
+      "default": "auto"
      }
     },
     "type": "object",
@@ -9638,6 +9752,7 @@
        "video_upscale",
        "face_fix",
        "character_sheet",
+       "video_edit",
        "text_restore",
        "lora_train",
        "lora_test",
@@ -12063,6 +12178,93 @@
     ],
     "title": "VhsRequest",
     "description": "VHS-Video aufwerten (seit 0.5.16, vhs.py): klassisch (entflechten, beschneiden, entrauschen, Farbe,\nstabilisieren, Ton) und auf Wunsch mit KI (SeedVR2) in Abschnitten. Vorgaben aus POST /api/vhs/analyze."
+   },
+   "VideoEditRequest": {
+    "properties": {
+     "asset_id": {
+      "type": "string",
+      "title": "Asset Id",
+      "description": "Das Video (bei motion: das Video, dessen Bewegung übernommen wird)"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "restyle",
+       "pose_edit",
+       "motion"
+      ],
+      "title": "Mode",
+      "description": "restyle = Kleidung/Objekte/Aussehen ändern, Bewegung bleibt; pose_edit = Haltung im ersten Bild ändern, Clip daraus neu; motion = Person aus image_asset_id macht die Bewegung aus asset_id",
+      "default": "restyle"
+     },
+     "instruction": {
+      "type": "string",
+      "maxLength": 1000,
+      "title": "Instruction",
+      "description": "restyle, pose_edit: was sich ändert, ein englischer Satz („the man wears a bright yellow raincoat“, „she raises her right hand to wave“)",
+      "default": ""
+     },
+     "image_asset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Image Asset Id",
+      "description": "motion: Foto oder Video der Person"
+     },
+     "match_pose": {
+      "type": "boolean",
+      "title": "Match Pose",
+      "description": "motion: die Person mit FLUX 3 erst in die erste Pose der Vorlage stellen",
+      "default": true
+     },
+     "prompt": {
+      "type": "string",
+      "maxLength": 2000,
+      "title": "Prompt",
+      "description": "Optional: Beschreibung des Clips für LTX-2.5 (sonst der des Originals)",
+      "default": ""
+     },
+     "keep_audio": {
+      "type": "boolean",
+      "title": "Keep Audio",
+      "description": "Ton des Originals behalten (eingefroren; die Lippen folgen ihm)",
+      "default": true
+     },
+     "seed": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seed"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id",
+      "description": "Studio-Projekt: Das Ergebnis kommt in seinen Ordner"
+     }
+    },
+    "type": "object",
+    "required": [
+     "asset_id"
+    ],
+    "title": "VideoEditRequest",
+    "description": "Im Video tauschen (seit 1.8.7, video_edit.py): Kleidung, Objekte oder Aussehen ändern, die Haltung ändern oder\neine Bewegung übernehmen. FLUX 3 baut das erste Bild um, LTX-2.5 rechnet den Clip daraus neu (bei restyle und motion\nden Posen des Videos folgend); Ergebnis in Größe, Länge und mit Ton des Originals."
    },
    "VideoExportRequest": {
     "properties": {

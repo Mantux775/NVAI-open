@@ -58,6 +58,7 @@ from .schemas import (
     UpscaleVideoRequest,
     CharacterSheetRequest,
     FaceFixRequest,
+    VideoEditRequest,
     TextRestoreRequest,
     VersionInfo,
     VhsAnalyzeRequest,
@@ -65,6 +66,7 @@ from .schemas import (
 )
 from . import vhs  # noqa: E402  (registriert die Auftraege vhs und vhs_clean)
 from . import face_fix  # noqa: E402,F401  (Auftrag face_fix: Gesicht nachrechnen, seit 28.11.2026)
+from . import video_edit  # noqa: E402,F401  (Auftrag video_edit: Im Video tauschen, seit 1.8.7)
 from . import character_sheet  # noqa: E402,F401  (Auftrag character_sheet: Charakterblatt, seit 1.8.5)
 from . import text_restore  # noqa: E402,F401  (Auftrag text_restore: Produktdruck wiederherstellen, 2.12.2026)
 from . import lora_train  # noqa: E402  (Bereich „LoRA erstellen/Bearbeiten“, Auftraege lora_*)
@@ -198,6 +200,9 @@ API_FEATURES = [
                        # über audio.cpp, Auftrag talking_photo, Modellart talking_photo; seit 1.8.0)
     "minimax_guide",   # MiniMax H3 Ref2VA nimmt ein Vorlagenvideo (guide_asset_id, im Prompt <Video 1>; seit 1.8.5)
     "character_sheet",  # POST /api/generate/character-sheet: Charakterblatt mit nachgerechneten Gesichtern (1.8.5)
+    "face_pass",       # face-fix mit method="video": LTX-2.5 rechnet das Gesicht mit dem Ton des Clips nach (1.8.7)
+    "video_edit",      # POST /api/generate/video-edit und /api/studio/projects/{pid}/video-edit: Kleidung, Objekte,
+                       # Haltung ändern oder Bewegung übernehmen (Auftrag video_edit, seit 1.8.7)
 ]
 
 
@@ -1257,6 +1262,12 @@ async def face_fix_job(req: FaceFixRequest) -> Job:
     if asset is None:
         raise HTTPException(404, t(f"Bild oder Video nicht gefunden: {req.asset_id}",
                                    f"Image or video not found: {req.asset_id}"))
+    if req.method == "video":
+        # Mit Ton (seit 1.8.7): kein Foto nötig, das Videomodell rechnet aus dem Clip selbst nach
+        if asset.kind != "video" and comfy.kind_for(Path(asset.filename)) != "video":
+            raise HTTPException(422, t("„Mit Ton nachrechnen“ geht nur bei Videos.",
+                                       "“Recompute with sound” only works on videos."))
+        return await jobs.submit("face_fix", {**_job_params(req), "prompt": asset.prompt or ""})
     if (asset.meta or {}).get("talking_photo"):
         raise HTTPException(409, studio.talking_face_fix_message())
     ref_id = req.reference_asset_id or await asyncio.to_thread(studio._photo_of_asset, req.asset_id)
@@ -1266,6 +1277,23 @@ async def face_fix_job(req: FaceFixRequest) -> Job:
                                    "Choose a photo of the person as the reference (under “Person from a photo”)."))
     return await jobs.submit("face_fix", {**_job_params(req), "reference_asset_id": ref.id,
                                           "prompt": asset.prompt or ""})
+
+
+@app.post("/api/generate/video-edit", response_model=Job)
+async def video_edit_job(req: VideoEditRequest) -> Job:
+    """Im Video tauschen (seit 1.8.7, video_edit.py): restyle, pose_edit oder motion."""
+    asset = db.get_asset(req.asset_id)
+    if asset is None or (asset.kind != "video" and comfy.kind_for(Path(asset.filename)) != "video"):
+        raise HTTPException(422, t("Bitte ein Video wählen.", "Please choose a video."))
+    if req.mode in ("restyle", "pose_edit") and not req.instruction.strip():
+        raise HTTPException(422, t("Was soll sich ändern? Eine Anweisung fehlt.",
+                                   "What should change? An instruction is missing."))
+    if req.mode == "motion" and (not req.image_asset_id or db.get_asset(req.image_asset_id) is None):
+        raise HTTPException(422, t("Für „Bewegung übernehmen“ ein Foto oder Video der Person wählen.",
+                                   "For “Take over the movement”, choose a photo or video of the person."))
+    # prompt zeigt die Auftragsleiste; user_prompt ist nur, was der Nutzer selbst für LTX-2.5 geschrieben hat
+    return await jobs.submit("video_edit", {**_job_params(req), "user_prompt": req.prompt,
+                                            "prompt": req.instruction or req.prompt or asset.prompt or ""})
 
 
 @app.post("/api/generate/character-sheet", response_model=Job)
@@ -1793,11 +1821,21 @@ async def studio_cancel(pid: str) -> dict[str, Any]:
     return await studio.cancel(pid)
 
 
+@app.post("/api/studio/projects/{pid}/video-edit")
+async def studio_video_edit(pid: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Im Video tauschen am Take einer Szene (seit 1.8.7): scene_id, mode (restyle | pose_edit | motion), instruction,
+    image_asset_id (motion), match_pose, keep_audio. Das Ergebnis wird ein neuer Take."""
+    return await studio.video_edit(pid, str(body.get("scene_id", "")), str(body.get("mode") or "restyle"),
+                                   str(body.get("instruction") or ""), body.get("image_asset_id") or None,
+                                   body.get("match_pose") is not False, body.get("keep_audio") is not False)
+
+
 @app.post("/api/studio/projects/{pid}/face-fix")
 async def studio_face_fix(pid: str, body: dict[str, Any]) -> dict[str, Any]:
     """Gesicht nachrechnen am Take einer Szene (seit 28.11.2026): scene_id, reference_asset_id (sonst das gemerkte
     Foto der Szene bzw. ihre erste Referenz). Das Ergebnis wird ein neuer Take."""
-    return await studio.face_fix(pid, str(body.get("scene_id", "")), body.get("reference_asset_id") or None)
+    return await studio.face_fix(pid, str(body.get("scene_id", "")), body.get("reference_asset_id") or None,
+                                 method=str(body.get("method") or "photo"), region=str(body.get("region") or "auto"))
 
 
 @app.post("/api/studio/projects/{pid}/text-restore")

@@ -1697,6 +1697,16 @@ LTX25_SHARED_FILES: list[dict[str, Any]] = [
     # Diffusions-Decoder.
     {"repo": "unsloth/LTX-2.5-GGUF", "file": "vae/ltx-2.5-video-vae-conv-bf16.safetensors", "target": "vae",
      "optional": "fast_decode"},
+    # Im Video tauschen (seit 1.8.7, Nutzer 6.12.2026: „klamoten oder objekte auf einem video zu tauschen, oder die
+    # pose“): SDPose (MIT) liest die Posen, Union-Control (für LTX-2.3 trainiert, Lightricks setzt es mit 2.5 ein)
+    # führt. Nicht aufgenommen: In-/Outpainting (2.3) ließ mit LTX-2.5 NVFP4 die Grünfläche stehen, DubIt mit
+    # eingefrorenem Ton behielt die alten Lippen (notizen/video.md, 6.12.2026).
+    {"repo": "Lightricks/LTX-2.3-22b-IC-LoRA-Union-Control",
+     "file": "ltx-2.3-22b-ic-lora-union-control-ref0.5.safetensors", "target": "loras", "optional": "pose_control"},
+    {"repo": "Comfy-Org/SDPose", "file": "checkpoints/sdpose_wholebody_fp16.safetensors", "target": "checkpoints",
+     "optional": "pose_control"},
+    {"repo": "Comfy-Org/SDPose", "file": "diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors",
+     "target": "diffusion_models", "optional": "pose_control"},
 ]
 
 # Breite und Hoehe auf Vielfachen von 64 (die erste Stufe rechnet auf halber Groesse).

@@ -159,7 +159,9 @@ server = MCPServer(
         "person facing the camera; turned away, the face is redrawn and looks less alike. If the "
         "face drifted from the photo or the eyes lost their pupils (small faces), recompute_face "
         "with the original photo redraws it in every frame (not for clips with speech: the mouth "
-        "stays still).\n"
+        "stays still). Mushy teeth or a restless mouth in a clip with speech: recompute_face with "
+        "method='video' (LTX-2.5 with the clip's own sound, only the mouth from 150 px; ~2 min for 5 s "
+        "at 1080p; show the user both versions).\n"
         "MELTED PRODUCT PRINT (MiniMax H3 product replacement, LTX, Wan melt small letters): "
         "restore_product_text with a sharp, straight-on picture of the same product side puts the real "
         "print back, as soft as the clip around it (a photo needs a mask over the label). CPU only, "
@@ -1290,10 +1292,19 @@ async def recompute_face(
     face_index: int = 0,
     project_id: str | None = None,
     seed: int | None = None,
+    method: str = "photo",
+    region: str = "auto",
     wait: bool = True,
 ) -> dict[str, Any]:
     """Redraws the face of a person in an image or video from an original photo (FLUX 3), in a video placed onto the
     moving head in every frame. A new result; the source stays.
+
+    method="video" (since 1.8.7, videos only, no photo needed): LTX-2.5 itself recomputes a steady crop of the face
+    with the clip's own soundtrack frozen into the latent, so the lips keep following the words; for clips with
+    speech. region "auto" takes only the mouth for faces of 150 px and more (teeth, lips; the eyes and skin stay
+    original: recomputing the whole of a large face made it soft and "made up") and the whole face (brows to chin) for
+    smaller ones; "mouth" or "face" forces it. Measured on an RTX 5060 Ti, 5 s at 1920 x 1088 (face 377 px, crop
+    1024): about 2 min; mushy and broken teeth became clean.
 
     Use it when a face is small (video models work in units of about 32 x 32 px: under ~150 px the pupils went
     missing from the first frame, with every seed) or drifts from the person's photo. The face features of the source
@@ -1310,11 +1321,60 @@ async def recompute_face(
             of the asset (the photo behind "Person from a photo", a start image, a Studio still); error if none.
         face_index: Which detected face (0 = the most certain).
         project_id: A Studio project: the result goes into its folder.
+        method: "photo" (FLUX 3 from the photo, default) or "video" (LTX-2.5 with the clip's sound, videos only).
+        region: With method="video": "auto", "mouth" or "face".
         wait: False returns the job_id at once; then job_status(job_id, wait_s=600).
     """
     payload = {"asset_id": asset_id, "reference_asset_id": reference_asset_id, "face_index": face_index,
-               "project_id": project_id, "seed": seed}
+               "project_id": project_id, "seed": seed, "method": method, "region": region}
     return await _generate("/api/generate/face-fix", payload, ctx, wait=wait)
+
+
+@server.tool()
+async def edit_video(
+    ctx: Context,
+    asset_id: str,
+    mode: str = "restyle",
+    instruction: str = "",
+    image_asset_id: str | None = None,
+    match_pose: bool = True,
+    prompt: str = "",
+    keep_audio: bool = True,
+    project_id: str | None = None,
+    seed: int | None = None,
+    wait: bool = True,
+) -> dict[str, Any]:
+    """Swaps something in a finished video (since 1.8.7): clothes, objects or the look, the pose, or the whole movement.
+    A new video in the size, length and with the sound of the original; the original stays.
+
+    FLUX 3 rebuilds the first frame, then LTX-2.5 recomputes the clip from it:
+    - mode="restyle": clothes, objects, colors ("the man wears a bright yellow hooded raincoat"). LTX-2.5 follows the
+      poses of the original frame by frame (SDPose + the Union-Control IC-LoRA), so movement, gestures and camera stay;
+      the background is recomputed, not copied. Measured on a 1280 x 704 harbour clip (3 s): same head turn, same
+      step, same pan.
+    - mode="pose_edit": a different posture in the first frame ("she raises her right hand to wave"), the clip is
+      recomputed from it (start image, sound frozen); the movement is new.
+    - mode="motion": the person in image_asset_id (photo or video) performs the movement of asset_id. With
+      match_pose=True FLUX 3 first places the person in the pose and framing of the first frame of asset_id.
+    keep_audio keeps the original sound frozen in the latent (the lips follow it). Needs LTX-2.5 and, for restyle and
+    motion, its optional files Union-Control and SDPose (download_model with the LTX-2.5 id fetches what is missing).
+    Write instructions as one English sentence about what changes; name what stays only if it matters.
+
+    Args:
+        asset_id: The video (for motion: the video whose movement is taken over).
+        mode: "restyle", "pose_edit" or "motion".
+        instruction: restyle, pose_edit: what changes, one English sentence.
+        image_asset_id: motion: a photo or video of the person.
+        match_pose: motion: put the person into the first pose of the template first (default).
+        prompt: Optional description of the clip for LTX-2.5 (otherwise the original's prompt).
+        keep_audio: Keep the original sound (default).
+        project_id: A Studio project: the result goes into its folder.
+        wait: False returns the job_id at once; then job_status(job_id, wait_s=600).
+    """
+    payload = {"asset_id": asset_id, "mode": mode, "instruction": instruction, "image_asset_id": image_asset_id,
+               "match_pose": match_pose, "prompt": prompt, "keep_audio": keep_audio, "project_id": project_id,
+               "seed": seed}
+    return await _generate("/api/generate/video-edit", payload, ctx, wait=wait)
 
 
 @server.tool()
@@ -1627,7 +1687,8 @@ async def generate_video(
             1344x768 -> 1920x1088, on 16 GB measured for 73 frames with 20 steps in ~11 min; LTX-2.5 1280x704
             standard ->
             1920x1088 dfr). Faces under ~150 px lose their pupils at 768p (32 px per token); the final size keeps them,
-            or recompute_face with the original photo (3 s in ~75 s; clips without speech only).
+            or recompute_face with the original photo (3 s in ~75 s; clips without speech only); with speech
+            recompute_face(method="video") (mouth and teeth, the clip's sound guides the lips).
         frames: Number of frames. Empty = the model's preselection (LTX-2.5: 121 = 5 s; MiniMax H3: 124),
             otherwise 49 (at 16 fps just over 3 seconds).
         fps: Frame rate of the output file. Empty = the model's own (LTX-2.5 and MiniMax H3: 24), otherwise 16.

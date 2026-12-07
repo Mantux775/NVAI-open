@@ -146,7 +146,10 @@ ist, mit Restzeit; „Zeigen“ springt zum Ergebnis.
    „☺ Gesicht nachrechnen“ in den Eigenschaften der Szene das Gesicht aus dem Originalfoto neu, als neuer Take; das
    Foto findet das
    Studio meist selbst ([AUGENKORREKTUR.md](AUGENKORREKTUR.md); nur für Clips ohne Sprechen, der Mund bewegt sich
-   danach nicht). Ein Take unter 1080p (Wan in 720p, LTX-Entwurf, MiniMax in 768p) bekommt den Vorschlag
+   danach nicht). Bei breiigen Zähnen oder unruhigem Mund in einem Take mit Sprechen bietet derselbe Abschnitt „Mit
+   Ton“: LTX-2.5 rechnet den Gesichtsausschnitt mit dem eigenen Ton des Takes nach, ohne Foto. „Im Video tauschen“
+   ändert Kleidung, Objekte oder die Haltung eines Takes oder lässt eine andere Person seine Bewegung ausführen
+   ([VIDEO_TAUSCHEN.md](VIDEO_TAUSCHEN.md)); das Ergebnis ist ein neuer Take. Ein Take unter 1080p (Wan in 720p, LTX-Entwurf, MiniMax in 768p) bekommt den Vorschlag
    „⤡ Hochskalieren“: RelayVSR verdoppelt ihn als neuer Take, der alte bleibt, und der große Knopf bietet es vor dem
    Übernehmen an („So lassen“ überspringt es). Hat das Videomodell den kleinen Druck auf einem Produkt zerlaufen
    lassen, legt „🏷 Druck wiederherstellen“ den echten Druck aus einem scharfen Bild derselben Produktseite zurück, als

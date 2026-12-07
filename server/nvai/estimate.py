@@ -27,6 +27,15 @@ LOAD_GB_PER_S = 0.37     # Qwen-Image-2512 NVFP4 (14 GB) lud in 38 s
 EXPAND_S = 15.0          # Prompt ausbauen, warm 13–16 s
 RESTORE_S = 150.0        # Foto restaurieren, 2 Varianten in 2 MP
 RESTORE_EXTRA_S = 50.0   # dazu einfärben und schärfen (~200 s zusammen)
+# Gesicht nachrechnen (face_fix.py), warm auf der RTX 5060 Ti: aus dem Foto Bild 54 s, Video 3 s 75 s; mit Ton
+# (LTX-2.5, seit 1.8.7) 5 s in 1920 × 1088: Ausschnitt ~20 s, LTX 42 s (768) bzw. 75–84 s (1024), Einsetzen ~25 s
+FACE_PHOTO_IMAGE_S = 55.0
+FACE_PHOTO_VIDEO_S = 75.0
+FACE_PASS_S = 125.0
+# Im Video tauschen (video_edit.py, seit 1.8.7): FLUX 3 für das erste Bild (~45 s), dann LTX-2.5 zweistufig mit Posen;
+# Referenz 3 s in 1280 × 768 (Prototyp), auf Länge und Fläche umgerechnet
+VIDEO_EDIT_FLUX_S = 45.0
+VIDEO_EDIT_LTX_S_PER_MPF = 1.6   # Sekunden je Million Pixel mal Bilder, grob
 VOICE_LOAD_S = 45.0      # Qwen3-TTS: erster Satz nach dem Start (+20–65 s)
 MESH_COLD_S = 120.0      # TripoSG: ~60 s warm, ~180 s kalt
 JEVERATION_COLD_S = 30.0  # Jeveration laden und aufwärmen: 17-35 s (29.11.2026)
@@ -349,6 +358,33 @@ def _talking_photo(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> d
             "model_id": p.get("model_id")}
 
 
+def _face_fix(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> dict[str, Any]:
+    """Gesicht nachrechnen: feste Messwerte je Weg, auf die Karte umgerechnet; Länge und Format kennt die Schätzung
+    nicht (nur die asset_id), deshalb immer grob."""
+    if p.get("method") == "video":
+        secs = FACE_PASS_S
+    else:
+        asset = db.get_asset(str(p.get("asset_id") or "")) if p.get("asset_id") else None
+        secs = FACE_PHOTO_VIDEO_S if asset is not None and asset.kind == "video" else FACE_PHOTO_IMAGE_S
+    speed = prof.get("speed")
+    cold = {} if comfy_up else {"start": BACKEND_START_S}
+    return {"seconds": round(secs / float(speed or 1.0), 1), "source": "rough", "runs": 0, "cold": cold,
+            "model_id": None}
+
+
+def _video_edit(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> dict[str, Any]:
+    """Im Video tauschen: FLUX 3 plus LTX-2.5 nach Fläche und Länge des Videos (aus seinen Metadaten), grob."""
+    asset = db.get_asset(str(p.get("asset_id") or "")) if p.get("asset_id") else None
+    meta = (asset.meta or {}) if asset is not None else {}
+    w, h = int(meta.get("width") or 1280), int(meta.get("height") or 720)
+    frames = int(meta.get("frames") or 0) or round(float(meta.get("duration_s") or 5.0) * float(meta.get("fps") or 24))
+    secs = VIDEO_EDIT_FLUX_S + VIDEO_EDIT_LTX_S_PER_MPF * w * h * frames / 1e6
+    speed = prof.get("speed")
+    cold = {} if comfy_up else {"start": BACKEND_START_S}
+    return {"seconds": round(secs / float(speed or 1.0), 1), "source": "rough", "runs": 0, "cold": cold,
+            "model_id": None}
+
+
 def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] | None = None) -> dict[str, Any]:
     """Schätzung für einen Auftrag, wie ihn /api/generate/* bekäme. Antwort: seconds (Rechenzeit, None = unbekannt),
     source, runs (eigene Läufe in der Schätzung), cold (Sekunden für Start und Laden, nur wenn sie anfallen)."""
@@ -356,6 +392,10 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
     prof = prof or hardware.profile()
     if kind == "talking_photo":
         return _talking_photo(p, comfy_up, prof)
+    if kind == "face_fix":
+        return _face_fix(p, comfy_up, prof)
+    if kind == "video_edit":
+        return _video_edit(p, comfy_up, prof)
     kind_of_model = {"txt2img": "image", "txt2video": "video", "txt2audio": "audio", "tts": "speech",
                      "img23d": "3d"}.get(kind)
     model_id = p.get("model_id") or (registry.get_active_model(kind_of_model) if kind_of_model else None) or ""
