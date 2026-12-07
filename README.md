@@ -6,13 +6,13 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.8.7 is here:** "⇄ Swap in the video" changes the clothes, objects or posture in a finished clip, or lets another person perform its movement; "Recompute face with sound" cleans up mushy teeth while someone speaks ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.7)).
+**Version 1.8.8 is here:** "Recompute face" from the photo now repairs eyes without pupils reliably, and uninstalling keeps your models unless you choose otherwise; plus "⇄ Swap in the video" from 1.8.7 ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.8)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.8.7.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.7/NVAI-open-Setup-1.8.7.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.8.8.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.8/NVAI-open-Setup-1.8.8.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
 Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
@@ -87,15 +87,16 @@ Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
 
 ## What's new
 
-December 2026: NVAI-open 1.8.7 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.7)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.8.8 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.8)); the Mac app stays at 1.8.4
 
+- **Clean eyes, safe uninstall** (1.8.8): "Recompute face" from the photo is aligned by eyes, nose and mouth and fades back where the head turns away; uninstalling keeps the models unless you choose otherwise. [Eyes](docs/EYE_CORRECTION.md)
 - **Swap in the video** (1.8.7): other clothes, objects or a posture in a finished clip, or another person performing its movement; movement, camera and sound stay. Plus "Recompute face with sound" against mushy teeth. [How it works](docs/VIDEO_SWAP.md)
 - **Blocking, easy to find** (1.8.6): its own tab in Generate and a fold at every Studio video scene, from the model download to an example blocking, the Blender script and a prompt template. [How it works](docs/BLOCKING.md)
 - **From grey blocking to film shot** (1.8.5): MiniMax H3 takes a blocking from Blender as `<Video 1>` for camera and motion; character sheets come with the small faces recomputed. [How it works](docs/BLOCKING.md)
-- **Import check, licenses, fixes** (1.8.1–1.8.4): imports are checked and repaired (Windows scenes on the Mac), the license of every part a model loads, INT8 attention proven per job. [Notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.4)
 
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **Import check, licenses, fixes** (1.8.1–1.8.4): imports are checked and repaired (Windows scenes on the Mac), the license of every part a model loads, INT8 attention proven per job. [Notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.4)
 - **A photo that speaks** (1.8.0): in Generate → Speech a portrait speaks a line of the narrator voice, lips, head and eyelids move with it, on any card. Plus LTX-2.5 in 4 bits for RTX 30/40. [Step by step](docs/TALKING_PHOTO.md)
 - **MiniMax H3 with 20 steps** (1.7.1): the turbo LoRA is no longer preselected; at 1080p it lost side action and much of the sound. [Comparison](docs/MODELS.md#minimax-h3-since-0518)
 - **Fast decoding and ducking** (1.7.0): "Fast decoding" decodes an LTX-2.5 clip in less than half the time; in the Studio the music drops under every spoken line. What works best for what: [Settings](docs/SETTINGS.md)
@@ -110,7 +111,6 @@ December 2026: NVAI-open 1.8.7 for Windows ([release notes](https://github.com/M
 - **Smaller and older Radeons** (1.5.0, experimental): LTX-2.5 with sound through Vulkan, a sharper Wan 2.2 TI2V, GGUF models also on Radeons with 8 GB and ROCm, a rough time on every model. [Which card gets which models](docs/CARDS.md)
 - **Studio: sound and full screen** (1.4.0, also on the Mac): "Detach audio" makes a video's sound its own clip, "Link" keeps clips together; the preview goes full screen (F) with a right-click menu. [Details](docs/STUDIO.md#tools-right-click-and-tracks)
 - **Real print on products** (1.3.0): "🏷 Restore print" lays the real print from a sharp picture onto melted product print, steady and without edges; small products get a search box. [Details](docs/MODELS.md#restoring-melted-product-print-since-130)
-- **Uncensored video models** (1.2.3): Wan 2.2 Rapid AIO Mega v12 by Phr00t and its NSFW merge (text, start image or start and end image); the filter "Uncensored" lists them under Models. [Details](docs/MODELS.md#other-video-models)
 
 </details>
 
@@ -495,15 +495,16 @@ Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRE
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.8.7 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.7)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.8.8 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.8)); die Mac-App bleibt bei 1.8.4.
 
+- **Klare Augen, sicheres Deinstallieren** (1.8.8): „Gesicht nachrechnen“ aus dem Foto richtet an Augen, Nase und Mund aus und blendet beim Wegdrehen zurück; Deinstallieren behält die Modelle, wenn nicht anders gewählt. [Augen](docs/de/AUGENKORREKTUR.md)
 - **Im Video tauschen** (1.8.7): andere Kleidung, Objekte oder Haltung in einem fertigen Clip, oder eine andere Person macht seine Bewegung; Kamera und Ton bleiben. Dazu „Gesicht mit Ton nachrechnen“ gegen breiige Zähne. [So geht's](docs/de/VIDEO_TAUSCHEN.md)
 - **Blocking leicht zu finden** (1.8.6): eigener Reiter unter Generieren, Klappmenü an jeder Videoszene im Studio, vom Laden des Modells bis zu Beispiel-Blocking, Blender-Skript und Prompt-Vorlage. [So geht's](docs/de/BLOCKING.md)
 - **Vom grauen Blocking zur Filmszene** (1.8.5): MiniMax H3 nimmt ein Blocking aus Blender als `<Video 1>` für Kamera und Bewegung; Charakterblätter mit nachgerechneten Gesichtern. [So geht's](docs/de/BLOCKING.md)
-- **Import-Prüfung, Lizenzen, Korrekturen** (1.8.1–1.8.4): Importe werden geprüft und repariert (Windows-Szenen auf dem Mac), Lizenz jedes Teils, INT8-Beleg je Auftrag. [Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.4)
 
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **Import-Prüfung, Lizenzen, Korrekturen** (1.8.1–1.8.4): Importe werden geprüft und repariert (Windows-Szenen auf dem Mac), Lizenz jedes Teils, INT8-Beleg je Auftrag. [Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.4)
 - **Ein Foto, das spricht** (1.8.0): Unter Generieren → Sprache spricht ein Porträt einen Satz der Sprecherstimme; Lippen, Kopf und Lider bewegen sich mit. Dazu LTX-2.5 in 4 Bit für RTX 30/40. [Schritt für Schritt](docs/de/SPRECHENDES_FOTO.md)
 - **MiniMax H3 mit 20 Schritten** (1.7.1): Die Turbo-LoRA ist nicht mehr vorgewählt; in 1080p fehlten damit Nebenhandlung und viel vom Ton. [Vergleich](docs/de/MODELLE.md#minimax-h3-seit-0518)
 - **Schnell dekodieren und Ducking** (1.7.0): „Schnell dekodieren“ braucht für einen LTX-2.5-Clip weniger als die halbe Zeit; im Studio wird die Musik unter jedem Satz leiser. Was wofür passt: [Einstellungen](docs/de/EINSTELLUNGEN.md)
@@ -518,7 +519,6 @@ Dezember 2026: NVAI-open 1.8.7 für Windows ([Release-Notizen](https://github.co
 - **Kleinere und ältere Radeons** (1.5.0, experimentell): LTX-2.5 mit Ton über Vulkan, schärferes Wan 2.2 TI2V, GGUF-Modelle auch auf Radeons mit 8 GB und ROCm, eine grobe Zeit an jedem Modell. [Welche Karte welche Modelle bekommt](docs/de/KARTEN.md)
 - **Studio: Ton und Vollbild** (1.4.0, auch auf dem Mac): „Ton trennen“ macht den Videoton zum eigenen Clip, „Verknüpfen“ hält Clips zusammen; Vorschau im Vollbild (F) mit Rechtsklickmenü. [Einzelheiten](docs/de/STUDIO.md#werkzeuge-rechtsklick-und-spuren)
 - **Echter Produktdruck** (1.3.0): „🏷 Druck wiederherstellen“ legt echten Druck aus einem scharfen Bild auf zerlaufenen, ruhig, ohne Kanten; Suchbereich für kleine Produkte. [Einzelheiten](docs/de/MODELLE.md#zerlaufenen-produktdruck-wiederherstellen-seit-130)
-- **Unzensierte Videomodelle** (1.2.3): Wan 2.2 Rapid AIO Mega v12 von Phr00t und seine NSFW-Fassung (Text, Startbild oder Start- und Endbild); der Filter „Unzensiert“ zeigt sie unter „Modelle“. [Einzelheiten](docs/de/MODELLE.md#weitere-videomodelle)
 
 </details>
 

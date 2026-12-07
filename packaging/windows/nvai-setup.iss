@@ -109,8 +109,6 @@ en.RuntimeStatus=Setting up Python, ComfyUI and PyTorch (about 3 GB) ...
 de.RuntimeStatus=Python, ComfyUI und PyTorch werden eingerichtet (rund 3 GB) ...
 en.RuntimeFailed=The setup did not complete.%n%nLog: %1%nTry again later: Start menu → "Repair NVAI-open".
 de.RuntimeFailed=Die Einrichtung ist nicht vollständig durchgelaufen.%n%nProtokoll: %1%nSpäter erneut versuchen: Startmenü → „NVAI-open reparieren“.
-en.DeleteData=Delete the data as well?%n%n%1%n%2%n%nThey contain the generated images and the downloaded models. With "No" they are kept for a later installation.
-de.DeleteData=Auch die Daten löschen?%n%n%1%n%2%n%nDarin liegen die erzeugten Bilder und die geladenen Modelle. Bei „Nein“ bleiben sie für eine spätere Installation erhalten.
 
 [Types]
 Name: "full"; Description: "{cm:TypeFull}"
@@ -187,6 +185,8 @@ Type: filesandordirs; Name: "{app}\locks"
 Type: filesandordirs; Name: "{app}\tools"
 Type: filesandordirs; Name: "{app}\licenses"
 Type: dirifempty; Name: "{app}"
+
+#include "uninstall_data.iss"
 
 [Code]
 var
@@ -446,12 +446,7 @@ begin
     exit;
   DataDir := UninstDataDir;
   ModelDir := UninstModelDir;
-  if (DataDir <> '') and DirExists(DataDir) then
-    if SuppressibleMsgBox(FmtMessage(CustomMessage('DeleteData'), [DataDir, ModelDir]),
-       mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
-    begin
-      if (ModelDir <> '') and DirExists(ModelDir) then
-        DelTree(ModelDir, True, True, True);
-      DelTree(DataDir, True, True, True);
-    end;
+  { Since 1.8.8 (uninstall_data.iss): separate questions for data and models ("No" by default, also when silent), model
+    folders inside or next to the data stay unless chosen, and deleting needs a second "Yes". }
+  AskAndDeleteUserData(DataDir, ModelDir);
 end;

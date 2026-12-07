@@ -1311,8 +1311,9 @@ async def recompute_face(
     are blurred before FLUX sees them, so the face comes from the photo; head position, headgear, light and background
     stay. Video: one key frame at 0.5 s (videos narrower than 1920 are enlarged to 1920), that face is placed onto the
     head in every frame (tracked with ECC): it follows the head, but eyes and mouth stay as in the key frame, no
-    blinking, no speaking. So in a video only for clips without speech or changing expression (walking, looking,
-    turning). Measured on an RTX 5060 Ti: image 54 s, a 3 s video 75 s (warm). Needs FLUX 3 Image Klein; OpenCV is
+    blinking, no speaking. So in a video only for clips without speech or changing expression in which the head stays
+    turned toward the camera (walking, looking). Since 1.8.8 the face is aligned by its eyes, nose and mouth, and
+    where the head turns away (ECC agreement under 0.9) it fades back to the original instead of being stretched. Measured on an RTX 5060 Ti: image 54 s, a 3 s video 75 s (warm). Needs FLUX 3 Image Klein; OpenCV is
     set up on first use (about 40 MB). One face per call (the most certain one, or face_index).
 
     Args:

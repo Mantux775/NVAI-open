@@ -204,8 +204,10 @@ PyTorch neu. Die Einstellungen stehen in der Registry unter `HKCU\Software\NV-AI
   `{"update_check": false}` in der Datei `ui.json` im Datenordner (Vorgabe `%LOCALAPPDATA%\NV-AI\ui.json`).
 
   ![Das blaue „!“ neben dem Logo, wenn es eine neue Version gibt](../images/update-badge-de.jpg)
-- **Deinstallieren:** **Einstellungen → Apps → NVAI-open**. Das entfernt den Programmordner und fragt dann, ob auch
-  Daten und Modelle weg sollen. Mit **„Nein“** bleiben sie.
+- **Deinstallieren:** **Einstellungen → Apps → NVAI-open**. Das entfernt den Programmordner und fragt dann getrennt,
+  ob deine Bilder, Videos und Projekte und ob die geladenen Modelle gelöscht werden sollen; Vorgabe ist bei beiden
+  **„Nein“**. Liegen die Modelle im selben Ordner wie die Daten, bleiben sie, wenn du nur die Daten löschst. Vor dem
+  Löschen fragt es noch einmal und nennt die Ordner.
 
 ---
 

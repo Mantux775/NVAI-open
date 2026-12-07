@@ -34,6 +34,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from outpaint_align import measure, refine  # noqa: E402
 
 SIDE = 1024          # Arbeitsgröße des Modells für den Kopfausschnitt
+YUNET = Path(__file__).resolve().with_name("face_detection_yunet_2023mar.onnx")
+# Höchstens so viel mittlerer Abstand der fünf Gesichtspunkte nach dem Ausrichten (in Pixeln des 1024er-Ausschnitts),
+# sonst gilt die Ausrichtung an den Punkten als gescheitert
+LANDMARK_MAX_ERR = 18.0
+# Seit 1.8.8: Wie gut das Gesicht des Schlüsselbilds im Bild noch passt (ECC). Gemessen: ruhiger Kopf 0,94–1,00, ein
+# Mann, der den Kopf wegdreht, 0,74 bei 1,0 s und 0,48 bei 3 s -- dort verzerrte das eingesetzte frontale Gesicht. Ab
+# FADE_FULL voll eingesetzt, bis FADE_ZERO weich ausgeblendet (dort bleibt das Original), über ±3 Bilder geglättet.
+FADE_FULL, FADE_ZERO = 0.90, 0.78
 CROP = 2.4           # Ausschnitt = 2,4 × Gesichtsbreite (Haar-Box), quadratisch
 
 
@@ -185,16 +193,55 @@ def prepare(image: str, face: dict[str, Any], crop_out: str, soft_out: str) -> d
     return {"box": [x0, y0, side]}
 
 
+def _landmarks(img: Image.Image) -> np.ndarray | None:
+    """Augen, Nasenspitze und Mundwinkel des größten Gesichts (YuNet), oder None."""
+    if not YUNET.exists():
+        return None
+    arr = cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)
+    h, w = arr.shape[:2]
+    det = cv2.FaceDetectorYN.create(str(YUNET), "", (w, h), 0.5)
+    _, faces = det.detect(arr)
+    if faces is None or not len(faces):
+        return None
+    return np.asarray(max(faces, key=lambda r: r[2] * r[3])[4:14], np.float32).reshape(5, 2)
+
+
+def _align_landmarks(res: Image.Image, crop: Image.Image) -> tuple[Image.Image, dict[str, Any]] | None:
+    """Ergebnis per Ähnlichkeitstransformation (Verschieben, Drehen, Skalieren) so legen, dass seine Gesichtspunkte
+    auf denen des Ausschnitts sitzen. Seit 1.8.8: Die Korrelation über den ganzen Ausschnitt verlor den Kopf, wenn FLUX
+    Haare und Hintergrund anders malte (Frau am Hafen, Gesicht 90 px: Übereinstimmung 0,51, Versatz -70 px, doppelte
+    Augen)."""
+    lr, lc = _landmarks(res), _landmarks(crop)
+    if lr is None or lc is None:
+        return None
+    m, _ = cv2.estimateAffinePartial2D(lr, lc, method=cv2.LMEDS)
+    if m is None:
+        return None
+    err = float(np.linalg.norm((lr @ m[:, :2].T + m[:, 2]) - lc, axis=1).mean())
+    if err > LANDMARK_MAX_ERR:
+        return None
+    warped = cv2.warpAffine(np.asarray(res), m, (SIDE, SIDE), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
+    scale = float(np.hypot(m[0, 0], m[0, 1]))
+    return Image.fromarray(warped), {"method": "landmarks", "scale": round(scale, 4), "dx": round(float(m[0, 2]), 1),
+                                     "dy": round(float(m[1, 2]), 1), "landmark_err": round(err, 2)}
+
+
 def composite(image: str, result: str, crop_path: str, face: dict[str, Any], out: str) -> dict[str, Any]:
     """Ergebnis des Modells am unveränderten Ausschnitt ausrichten und mit weicher Ellipse einsetzen; außerhalb bleibt
-    jedes Pixel."""
+    jedes Pixel. Ausgerichtet wird an den Gesichtspunkten, die Korrelation über den Ausschnitt ist der Rückfall."""
     orig = Image.open(image).convert("RGB")
     x0, y0, side = crop_box(face, orig.size)
     crop = Image.open(crop_path).convert("RGB")
     res = Image.open(result).convert("RGB").resize((SIDE, SIDE), Image.LANCZOS)
-    s, px, py, v = measure(res, crop, 0, 0)
-    s, px, py, v = refine(res, crop, s, px, py)
-    aligned = res.transform((SIDE, SIDE), Image.AFFINE, (s, 0, px, 0, s, py), resample=Image.BICUBIC)
+    by_points = _align_landmarks(res, crop)
+    if by_points is not None:
+        aligned, info = by_points
+    else:
+        s, px, py, v = measure(res, crop, 0, 0)
+        s, px, py, v = refine(res, crop, s, px, py)
+        aligned = res.transform((SIDE, SIDE), Image.AFFINE, (s, 0, px, 0, s, py), resample=Image.BICUBIC)
+        info = {"method": "ncc", "scale": round(float(s), 4), "dx": round(float(px), 1), "dy": round(float(py), 1),
+                "ncc": round(float(v), 4)}
     small = aligned.resize((side, side), Image.LANCZOS)
     cx, cy = face["x"] + face["w"] / 2 - x0, face["y"] + face["h"] * 0.62 - y0
     rx, ry = face["w"] * 0.62, face["h"] * 0.80
@@ -204,7 +251,7 @@ def composite(image: str, result: str, crop_path: str, face: dict[str, Any], out
     region = orig.crop((x0, y0, x0 + side, y0 + side))
     orig.paste(Image.composite(small, region, mask), (x0, y0))
     orig.save(out)
-    return {"scale": round(float(s), 4), "dx": round(float(px), 1), "dy": round(float(py), 1), "ncc": round(float(v), 4)}
+    return info
 
 
 def _size(w: int, h: int, width: int) -> tuple[int, int]:
@@ -293,11 +340,14 @@ def video(src: str, key_png: str, key_fixed_png: str, faces: list[dict[str, Any]
     for tr in tracks:
         warps: list[np.ndarray | None] = [None] * len(grays)
 
+        ccs = [0.0] * len(grays)
+
         def track(i: int, init: np.ndarray) -> np.ndarray:
             nonlocal misses
             g = grays[i].astype(np.float32)
             try:
                 cc, w = cv2.findTransformECC(tr["tmpl"], g, init.copy(), cv2.MOTION_AFFINE, crit, None, 5)
+                ccs[i] = float(cc)
                 if cc > 0.6:
                     return w
             except cv2.error:
@@ -311,6 +361,10 @@ def video(src: str, key_png: str, key_fixed_png: str, faces: list[dict[str, Any]
         for i in range(ki - 1, -1, -1):
             warps[i] = track(i, warps[i + 1])
         tr["warps"] = warps
+        raw = np.clip((np.array(ccs) - FADE_ZERO) / (FADE_FULL - FADE_ZERO), 0.0, 1.0)
+        kernel = np.ones(7) / 7.0
+        tr["weight"] = np.convolve(np.pad(raw, 3, mode="edge"), kernel, mode="valid")
+        tr["faded"] = int((tr["weight"] < 0.5).sum())
     n_frames = len(grays)
     grays.clear()
 
@@ -336,6 +390,7 @@ def video(src: str, key_png: str, key_fixed_png: str, faces: list[dict[str, Any]
                 ones = np.ones_like(tr["mask"])
             m *= cv2.warpAffine(ones, pw, (W, H), flags=cv2.INTER_NEAREST)
             sel = m > 0.5
+            m *= float(tr["weight"][i])
             if sel.any():
                 lab_f = cv2.cvtColor(np.clip(o, 0, 255).astype(np.uint8), cv2.COLOR_BGR2LAB).astype(np.float32)
                 lab_k = cv2.cvtColor(np.clip(wk, 0, 255).astype(np.uint8), cv2.COLOR_BGR2LAB).astype(np.float32)
@@ -357,7 +412,7 @@ def video(src: str, key_png: str, key_fixed_png: str, faces: list[dict[str, Any]
             out_c.mux(pkt)
     out_c.close()
     return {"frames": n_frames, "width": W, "height": H, "fps": float(fps), "key_frame": ki,
-            "faces": len(tracks), "track_misses": misses}
+            "faces": len(tracks), "track_misses": misses, "faded_frames": sum(tr["faded"] for tr in tracks)}
 
 
 def main(argv: list[str]) -> None:

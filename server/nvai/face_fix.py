@@ -330,6 +330,7 @@ async def _face_fix(job: Job, ctx: JobContext) -> list[str]:
                   "frames": vinfo["frames"], "duration_s": round(vinfo["frames"] / max(1.0, vinfo["fps"]), 3),
                   "face_fix": {"face": face, "faces_found": len(faces), "align": info, "key": key_info,
                                "key_frame": vinfo["key_frame"], "track_misses": vinfo["track_misses"],
+                               "faded_frames": vinfo.get("faded_frames", 0),
                                "seconds": {"flux": flux_s, "video": round(time.time() - t1, 1)}}})
         _next_to_source(asset.id, src, p)
         return [asset.id]

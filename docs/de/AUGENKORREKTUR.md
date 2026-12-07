@@ -43,7 +43,12 @@ Gemessen an einem Mann, der auf die Kamera zugeht, Gesicht rund 105 px in 1344 �
    Rund 1 Minute für ein Bild, rund 75 Sekunden für 3 Sekunden Video.
 
    Grenze: Mund und Lider kommen aus dem einen nachgerechneten Bild und bewegen sich danach nicht. Für Clips ohne
-   Sprechen (gehen, schauen, sich umdrehen); bei Sprache lieber näher heran, „⇧ Final“ oder der nächste Weg.
+   Sprechen, in denen der Kopf der Kamera zugewandt bleibt (gehen, schauen); bei Sprache lieber näher heran,
+   „⇧ Final“ oder der nächste Weg. Seit 1.8.8 wird das nachgerechnete Gesicht an Augen, Nase und Mund ausgerichtet,
+   und wo sich der Kopf vom Schlüsselbild wegdreht, blendet es ins Original zurück, statt auf den gedrehten Kopf
+   gezogen zu werden.
+
+   ![Eine Frau bei 2,5 s: links Augen ohne Pupillen, rechts nachgerechnet aus einem scharfen Porträt von ihr](../images/face-photo-eyes-de.jpg)
 4. **Gesicht mit Ton nachrechnen** (seit 1.8.7). Unter einem fertigen Video „☺ Gesicht mit Ton nachrechnen“
    (Generieren) oder im Abschnitt „Gesicht nachrechnen“ der Szene der Weg „Mit Ton“ (Studio). Ein Foto braucht es
    nicht: LTX-2.5 rechnet einen ruhigen Ausschnitt des Gesichts noch einmal, und der eigene Ton des Clips, eingefroren
@@ -53,6 +58,10 @@ Gemessen an einem Mann, der auf die Kamera zugeht, Gesicht rund 105 px in 1344 �
    und Haut blieben. Das ganze Gesicht neu wirkte weich und „überschminkt“, deshalb bleibt die Automatik dort beim
    Mund. Ein neues Ergebnis neben dem Original; beide vergleichen, manchmal ist das Original besser. Rund 2 Minuten
    für 5 Sekunden Video.
+
+   Grenze: Kaputte Augen repariert es nicht. Ohne scharfes Vorbild des Gesichts zeichnet das Videomodell verwaschene
+   Augen als halb geschlossene Lider (getestet an einem Gesicht von 89 bis 124 px). Für Augen ohne Pupillen Weg 3
+   nehmen, mit dem Originalfoto.
 
 ## Was nicht hilft
 

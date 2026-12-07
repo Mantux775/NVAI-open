@@ -193,8 +193,10 @@ there.
   put `{"update_check": false}` into the file `ui.json` in the data folder (default `%LOCALAPPDATA%\NV-AI\ui.json`).
 
   ![The blue "!" next to the logo when a new version is out](images/update-badge.jpg)
-- **Uninstall:** **Settings → Apps → NVAI-open**. It removes the program folder and then asks whether to delete the
-  data and models too. Answer **No** to keep them.
+- **Uninstall:** **Settings → Apps → NVAI-open**. It removes the program folder and then asks separately whether to
+  delete your images, videos and projects and whether to delete the downloaded models; **No** is the default for both.
+  If the models lie in the same folder as the data, they stay when you only delete the data. Before anything is
+  deleted it asks once more and names the folders.
 
 ---
 

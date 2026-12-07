@@ -41,8 +41,12 @@ Measured with a man walking toward the camera, face about 105 px at 1344 × 768:
    through start image and still); otherwise drag one into the field. About 1 minute for an image, about 75 seconds
    for 3 seconds of video.
 
-   Limit: mouth and eyelids come from the one recomputed frame and no longer move. For clips without speech (walking,
-   looking, turning); with speech rather frame closer, use "⇧ Final" or the next way.
+   Limit: mouth and eyelids come from the one recomputed frame and no longer move. For clips without speech in which
+   the head stays turned toward the camera (walking, looking); with speech rather frame closer, use "⇧ Final" or
+   the next way. Since 1.8.8 the recomputed face is aligned by its eyes, nose and mouth, and where the head turns
+   away from the key frame it fades back to the original instead of being stretched onto the turned head.
+
+   ![A woman at 2.5 s: on the left eyes without pupils, on the right recomputed from a sharp portrait of her](images/face-photo-eyes.jpg)
 4. **Recompute the face with sound** (since 1.8.7). Under a finished video "☺ Recompute face with sound" (Generate), or
    in the scene section "Recompute face" the way "With sound" (Studio). No photo is needed: LTX-2.5 recomputes a
    steady crop of the face once more, and the clip's own sound, frozen next to it, keeps the lips on the words. So it
@@ -51,6 +55,9 @@ Measured with a man walking toward the camera, face about 105 px at 1344 × 768:
    teeth became clean teeth, the eyes and skin stayed. The whole face recomputed looked soft and "made up", so the
    automatic choice keeps to the mouth there. A new result next to the original; compare both, sometimes the original
    is the better one. About 2 minutes for 5 seconds of video.
+
+   Limit: it does not repair broken eyes. Without a sharp model of the face the video model draws blurry eyes as
+   half-closed lids (tested on a face of 89 to 124 px). For eyes without pupils use way 3, with the original photo.
 
 ## What does not help
 

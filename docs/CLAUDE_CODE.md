@@ -588,8 +588,9 @@ face is tracked onto the head in every frame (OpenCV ECC, light matched per fram
 speech; one face per call (`face_index`). Without `reference_asset_id` the server follows the asset's origin back to
 the photo (Person from a photo, start image, Studio still); `GET /api/assets/{id}/face-photo` tells which one.
 
-**Recompute the face with sound** (since 1.8.7) for mushy teeth, restless mouths or slightly broken eyes in a clip
-with speech: `recompute_face(asset_id, method="video")` (REST the same with `"method": "video"`, Studio body
+**Recompute the face with sound** (since 1.8.7) for mushy teeth and restless mouths in a clip with speech (it does
+not repair broken eyes: tested on a face of 89 to 124 px, LTX-2.5 turned the blurry eyes into half-closed lids, also
+at sigma 0.85 and full opacity; broken eyes need `recompute_face` with the original photo): `recompute_face(asset_id, method="video")` (REST the same with `"method": "video"`, Studio body
 `{"scene_id", "method": "video", "region"}`), no photo. A steady crop of the face (tracked with YuNet, smoothed, 2× the
 face for large faces, 3× for small ones, 768 or 1024 px) is encoded with the LTX-2.5 VAE, the clip's own sound is encoded
 and frozen next to it, and LTX-2.5 runs two steps from sigma 0.725 with the clip's prompt (uploads get a neutral one).
