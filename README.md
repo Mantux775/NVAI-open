@@ -72,6 +72,23 @@ A rough grey animation from Blender sets the camera and the motion, one characte
 
 Choose Generate → Blocking: it sets up MiniMax H3 Reference and leads through the model, the blocking (an example and a Blender script are included), the character sheets and the prompt; in the Studio the same guide is the fold "Blocking" of every video scene. "＋ Create character sheet" paints the people with clean eyes in every view. MiniMax H3 needs its own license in the EU, the UK, South Korea and the USA. The Blender script and file, the prompt and the times: [From a grey blocking to a film shot](docs/BLOCKING.md); how the example was made: [Folding City](docs/FOLDING_CITY.md).
 
+### Consistency with character sheets
+
+The quickest way to good videos with the same people and vehicles in every shot: make a character sheet first, then build every start image from it.
+
+<p align="center"><img src="docs/images/character-card-singer.jpg" width="100%" alt="The character sheet of the singer from the music video: a large close-up, then a three-quarter, a profile and a back view, all from the same card"></p>
+<p align="center"><sub>The card of the singer in the music video I'm building right now: close-up, three-quarter, profile and back, each view painted on its own from the chosen main image.</sub></p>
+
+<details><summary><kbd>&nbsp;How it works&nbsp;▾&nbsp;</kbd></summary>
+
+1. **Generate → Character sheets:** one card per character, vehicle or prop in your Studio project. Put every feature into the description once (for a vehicle the side of the steering wheel, a mesh guard, a scoop …). Choose the main image, then each view is painted on its own with it as the reference; small faces are recomputed from the close-up by themselves.
+2. **Generate → Image:** choose the project under "Save to", then click the cards in "Characters from the project" and the views that fit the camera. They go in first as reference images, one click puts "The person from the first image: …" into the prompt, and the project's video format is ready as a size. Then describe the shot: the moment just before the action, the driving direction, which side is seen.
+3. **▶ Video from it:** LTX-2.5 makes the shot with sound, and the take check measures motion and faces before you choose. MiniMax H3 takes the composed sheet as `<Picture 1>`.
+
+</details>
+
+Never paint all views in one picture: there the heads came out 90 to 140 px tall and lost their pupils. Details: [Character sheets](docs/STUDIO.md#character-sheets-characters-vehicles-props-groups).
+
 ### A photo that speaks
 
 <p align="center"><img src="docs/images/talking-photo.gif" width="420" alt="A generated photo of a baker speaks a line; lips, head and eyelids move with the voice"></p>
@@ -480,6 +497,23 @@ Eine grobe graue Animation aus Blender gibt Kamera und Bewegung vor, je Person e
 <p align="center"><img src="docs/images/folding-city.gif" width="100%" alt="Links das graue Blocking aus Blender, rechts MiniMax H3: Ein Paar geht eine Pariser Straße entlang, die sich hochrollt und kopfüber über ihnen hängt"></p>
 
 Generieren → Blocking wählen: Es stellt MiniMax H3 Referenz ein und führt durch Modell, Blocking (ein Beispiel und ein Blender-Skript sind dabei), Charakterblätter und Prompt; im Studio ist dieselbe Hilfe das Klappmenü „Blocking“ jeder Videoszene. „＋ Charakterblatt erstellen“ malt die Personen mit sauberen Augen in jeder Ansicht. MiniMax H3 braucht in der EU, in Großbritannien, Südkorea und den USA eine eigene Lizenz. Blender-Skript und -Datei, Prompt und Zeiten: [Vom grauen Blocking zur Filmszene](docs/de/BLOCKING.md); wie das Beispiel entstand: [Faltende Stadt](docs/de/FALTENDE_STADT.md).
+
+### Konsistenz mit Charakterblättern
+
+Der schnellste Weg zu guten Videos mit denselben Personen und Fahrzeugen in jeder Einstellung: zuerst ein Charakterblatt, dann jedes Startbild daraus.
+
+<p align="center"><img src="docs/images/character-card-singer.jpg" width="100%" alt="Das Charakterblatt des Sängers aus dem Musikvideo: groß die Nahaufnahme, daneben Dreiviertel-, Profil- und Rückenansicht, alle aus derselben Karte"></p>
+<p align="center"><sub>Die Karte des Sängers im Musikvideo, das ich gerade baue: Nahaufnahme, Dreiviertel, Profil und Rücken, jede Ansicht einzeln aus dem gewählten Hauptbild gemalt.</sub></p>
+
+<details><summary><kbd>&nbsp;So geht's&nbsp;▾&nbsp;</kbd></summary>
+
+1. **Generieren → Charakterblätter:** eine Karte je Figur, Fahrzeug oder Requisite im Studio-Projekt. Jedes Merkmal einmal in die Beschreibung (bei einem Fahrzeug die Seite des Lenkrads, ein Gitter vor der Scheibe, eine Hutze …). Das Hauptbild wählen, dann malt die App jede Ansicht einzeln mit ihm als Vorlage; kleine Gesichter rechnet sie selbst aus der Nahaufnahme nach.
+2. **Generieren → Bild:** oben bei „Ablegen in“ das Projekt wählen, dann unter „Figuren aus dem Projekt“ die Karten anklicken und die Ansichten, die zur Kamera passen. Sie gehen als erste Referenzbilder mit, ein Klick setzt „The person from the first image: …“ in den Prompt, und das Videoformat des Projekts steht als Größe bereit. Dann die Einstellung beschreiben: den Moment kurz vor der Handlung, die Fahrtrichtung, welche Seite zu sehen ist.
+3. **▶ Video daraus:** LTX-2.5 macht die Einstellung mit Ton, und der Prüfschritt misst Bewegung und Gesichter, bevor du wählst. MiniMax H3 nimmt das zusammengesetzte Blatt als `<Picture 1>`.
+
+</details>
+
+Nie alle Ansichten in einem Bild: Dort wurden die Köpfe nur 90 bis 140 px groß und verloren ihre Pupillen. Einzelheiten: [Charakterblätter](docs/de/STUDIO.md#charakterblätter-figuren-fahrzeuge-requisiten-gruppen).
 
 ### Ein Foto, das spricht
 
