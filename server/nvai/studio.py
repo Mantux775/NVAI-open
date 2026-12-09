@@ -36,7 +36,7 @@ import zipfile
 from pathlib import Path
 from typing import Any, Callable
 
-from . import comfy, config, db, gpu, i18n, jobs, registry, workflows
+from . import cast, comfy, config, db, gpu, i18n, jobs, registry, workflows
 from .i18n import t
 from .loras import compatible as lora_fits
 from .schemas import GenerateAudioRequest, GenerateImageRequest, GenerateSpeechRequest, GenerateVideoRequest, Job
@@ -373,6 +373,11 @@ def _place_job_assets(job: Job, asset_ids: list[str]) -> None:
         # Produkt mit echtem Druck (seit 1.6.0): Szenen mit params.print_auto bekommen den Druck nach dem Abgleich
         if any((s.get("params") or {}).get("print_auto") for s in p["scenes"]):
             _soon(_refresh_later(pid))
+    for asset_id in asset_ids:  # Prüfschritt (seit 1.9.0): jedes neue Video, bevor jemand den Take wählt
+        try:
+            check_take(asset_id)
+        except Exception:  # noqa: BLE001 - ohne Messung bleibt nur der Hinweis aus
+            traceback.print_exc()
 
 
 def _soon(coro: Any) -> None:
@@ -477,6 +482,107 @@ def scene_seam(p: dict[str, Any], s: dict[str, Any]) -> dict[str, Any] | None:
     if float(seam.get("step") or 0) < SEAM_STEP or float(seam.get("jump") or 0) < SEAM_JUMP:
         return None
     return {"take": s["take"], "step": seam.get("step"), "jump": seam.get("jump"), "source": seam.get("source")}
+
+
+# Prüfschritt vor jeder Auswahl (seit 1.9.0; Music Clip 9.12.2026: 10 von 13 Mängeln, die der Nutzer im Schnitt
+# notierte, waren an Standbildern nicht zu sehen). Geeicht an 21 Clips mit seinen Notizen (notizen/musikclip-ablauf.md):
+CHECK_FROZEN = 0.15     # Anteil starrer Bildwechsel: „steht still“/„gefroren“ 3 von 3 darüber, alle übrigen 18 ≤ 0,05
+CHECK_STILL_PART = 0.2  # ein Drittel, in dem Mitte und Rand darunter bleiben (px/Bild): 4 von 4 Stillstand-Notizen,
+                        # kein Fehlalarm (nächster unauffälliger Clip 0,22)
+CHECK_STILL = 0.3       # ganzes Bild darunter: steht fast still
+CHECK_RIM_STILL = 0.15  # nur der Rand darunter, die Mitte bewegt sich: Hintergrund steht (bei Fahrten ein Mangel)
+CHECK_SMALL_FACE = 30   # Augenabstand in px bei 1080 Zeilen: darunter 2 von 2 Gesichtern defekt, 33 px war gut
+CHECK_TIGHT_FACE = 42   # bis hier knapp (Kopf rund 150 px, Regel aus notizen/video.md)
+CHECK_VERSION = 1
+
+
+def _is_video(asset: Any) -> bool:
+    """Ein Video-Asset, auch ein hochgeladenes (kind "upload", Art nach der Dateiendung)."""
+    return asset is not None and (asset.kind == "video" or (asset.kind == "upload"
+                                                             and comfy.kind_for(Path(asset.filename)) == "video"))
+
+
+def check_take(asset_id: str) -> dict[str, Any] | None:
+    """Bewegung und Gesichter eines Video-Takes messen (face_fix.check_video) und in meta.check ablegen. None für
+    Nicht-Videos oder wenn die Messung scheitert; dann fehlt nur der Hinweis."""
+    asset = db.get_asset(asset_id)
+    if not _is_video(asset):
+        return None
+    path = config.ASSET_DIR / asset.filename
+    if not path.exists():
+        return None
+    from .face_fix import check_video  # erst hier: face_fix zieht jobs und comfy nach
+    try:
+        result = check_video(path)
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+        traceback.print_exc()
+        return None
+    db.update_asset_meta(asset_id, {"check": result})
+    return result
+
+
+def take_flags(check: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Hinweise aus meta.check (Schwellen CHECK_*). code: still (Bild steht fast still), still_part (Drittel parts
+    0/1/2 = Anfang/Mitte/Ende stehen), frozen (Anteil starrer Bildwechsel), rim_still (Hintergrund steht, nur die Mitte
+    bewegt sich), small_face/tight_face (Augenabstand bei 1080 Zeilen). level warn = sichtbarer Mangel wahrscheinlich,
+    info = ansehen. Fahrtrichtung und Stillstand in Nahaufnahmen erkennt die Messung nicht (Richtung steht in rim_dx)."""
+    if not isinstance(check, dict) or not isinstance(check.get("motion"), dict):
+        return []
+    m, f = check["motion"], check.get("faces") or {}
+    flags: list[dict[str, Any]] = []
+    if m["mid"] < CHECK_STILL and m["rim"] < CHECK_STILL:
+        flags.append({"code": "still", "level": "warn", "value": round(max(m["mid"], m["rim"]), 2)})
+    else:
+        parts = [max(a, b) for a, b in zip(m.get("mid_thirds") or [], m.get("rim_thirds") or [])]
+        low = [i for i, v in enumerate(parts) if v < CHECK_STILL_PART]
+        if low:
+            flags.append({"code": "still_part", "level": "warn", "parts": low,
+                          "value": round(min(parts[i] for i in low), 2)})
+        if m["rim"] < CHECK_RIM_STILL:
+            flags.append({"code": "rim_still", "level": "info", "value": round(m["rim"], 2)})
+    if float(m.get("frozen") or 0) >= CHECK_FROZEN:
+        flags.append({"code": "frozen", "level": "warn", "value": round(float(m["frozen"]), 2)})
+    eyes = f.get("eyes_median")
+    if isinstance(eyes, (int, float)):
+        if eyes < CHECK_SMALL_FACE:
+            flags.append({"code": "small_face", "level": "warn", "value": eyes})
+        elif eyes < CHECK_TIGHT_FACE:
+            flags.append({"code": "tight_face", "level": "info", "value": eyes})
+    return flags
+
+
+def take_check_view(asset: Any) -> dict[str, Any] | None:
+    """Prüfung eines Takes für Oberfläche und MCP: Hinweise und die Messwerte dazu, None ohne Messung."""
+    check = (asset.meta or {}).get("check") if asset is not None else None
+    if not isinstance(check, dict) or not isinstance(check.get("motion"), dict):
+        return None
+    m, f = check["motion"], check.get("faces") or {}
+    return {"flags": take_flags(check), "mid": m["mid"], "rim": m["rim"], "rim_dx": m["rim_dx"],
+            "frozen": m.get("frozen"), "faces": f.get("found", 0), "samples": f.get("samples", 0),
+            "eyes": f.get("eyes_median")}
+
+
+def check_takes(pid: str) -> dict[str, Any]:
+    """Alle Video-Takes und Videoclips eines Projekts prüfen, die noch keine Messung haben (Takes von vor 1.9.0)."""
+    p = load(pid)
+    ids = list(dict.fromkeys([a for s in p["scenes"] if s.get("lane") == "video" for a in s.get("takes") or []]
+                             + [c["asset_id"] for c in p["clips"]]))
+    done, flagged = 0, {}
+    for asset_id in ids:
+        asset = db.get_asset(asset_id)
+        if not _is_video(asset):
+            continue
+        if ((asset.meta or {}).get("check") or {}).get("version") != CHECK_VERSION:
+            if check_take(asset_id) is None:
+                continue
+            done += 1
+            asset = db.get_asset(asset_id)
+        view = take_check_view(asset)
+        if view and view["flags"]:
+            flagged[asset_id] = [x["code"] for x in view["flags"]]
+    if done:
+        jobs.publish({"type": "studio.changed", "project_id": pid, "updated_at": time.time()})
+    return {"measured": done, "flagged": flagged}
 
 
 def check_seams(pid: str) -> dict[str, Any]:
@@ -687,7 +793,9 @@ def _media_at(c: dict[str, Any], offset: int) -> int:
 
 
 def edit_duration(p: dict[str, Any]) -> int:
-    return max((clip_end(c) for c in p.get("clips", [])), default=0)
+    """Ende des letzten Clips oder Textblocks (seit 1.9.0: ein Abspann darf nach dem letzten Bild über Schwarz laufen)."""
+    return max([clip_end(c) for c in p.get("clips", [])]
+               + [x["start"] + x["duration"] for x in p.get("texts") or []], default=0)
 
 
 def composition_duration(p: dict[str, Any]) -> int:
@@ -890,13 +998,41 @@ def _character_fields(p: dict[str, Any], c: dict[str, Any], a: dict[str, Any]) -
         if asset_id is not None:
             _media(p, asset_id)  # gibt es die Aufnahme?
         c["voice_asset_id"] = asset_id
+    # Charakterblätter (seit 1.9.0, cast.py): Art, Beschreibung, eigener Stil, Vorlagen, Vorgaben, eigene Prompts
+    if "kind" in a:
+        kind = str(a["kind"] or "person")
+        if kind not in cast.ROLES:
+            raise StudioError(t(f"Art {kind} gibt es nicht ({', '.join(cast.ROLES)}).",
+                                f"No kind {kind} ({', '.join(cast.ROLES)})."))
+        c["kind"] = kind
+    for key in ("description", "style"):
+        if key in a:
+            c[key] = str(a[key] or "")[:4000]
+    if "refs" in a:
+        refs = list(dict.fromkeys(str(x) for x in (a["refs"] or []) if x))
+        for asset_id in refs:
+            if db.get_asset(asset_id) is None:
+                raise StudioError(t(f"Vorlage {asset_id} gibt es nicht.", f"No reference {asset_id}."))
+        c["refs"] = refs[:8]
+    if "settings" in a:
+        cur = dict(c.get("settings") or {})
+        for key, value in (a["settings"] or {}).items():
+            if key in ("model_id", "count", "seed", "face_fix"):
+                cur[key] = value
+        c["settings"] = cur
+    if "prompts" in a:  # eigener Prompt je Ansicht; leer = Vorlage aus cast.build_prompt
+        c["prompts"] = {str(k): str(v) for k, v in (a["prompts"] or {}).items() if str(v or "").strip()}
 
 
 @command("character.add", "Figur anlegen: name, loras [{model_id, strength}] (ihr Aussehen; je Szene greifen die, "
          "die zum Modell passen, ihre Trigger-Wörter kommen in den Prompt), Stimme wie bei Sprecher-Szenen: voice "
          "(Beschreibung), voice_from (Sprecher-Szene als Vorlage), voice_asset_id und voice_text (Aufnahme), language. "
          "Zuordnen: Bild- und Videoszenen params.characters [ids] (wer zu sehen ist), Sprecher-Szenen "
-         "params.character (wer spricht), Videoszenen params.audio_from (Sprecher-Szene, deren Take der Ton wird)")
+         "params.character (wer spricht), Videoszenen params.audio_from (Sprecher-Szene, deren Take der Ton wird). "
+         "Charakterblätter (seit 1.9.0): kind (person|vehicle|prop|group), description (englisch: Aussehen, Bauweise, "
+         "Merkmale), style (eigener Stil statt Studiofoto), refs [asset ids] (Vorlagen: Foto, Requisit), settings "
+         "{model_id, count, seed, face_fix}, prompts {Ansicht: eigener Prompt}; Bilder erzeugt "
+         "POST /api/studio/projects/{id}/characters/{cid}/generate")
 def _character_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
     chars = p.setdefault("characters", [])
     c = {"id": db.new_id("chr"), "name": "", "loras": [], "voice": "", "voice_from": None, "voice_asset_id": None,
@@ -908,7 +1044,7 @@ def _character_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
 
 
 @command("character.update", "Figur ändern: id + name, loras (ersetzt die Liste), voice, voice_from, voice_asset_id, "
-         "voice_text, language")
+         "voice_text, language; Charakterblätter: kind, description, style, refs, settings, prompts")
 def _character_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     _character_fields(p, _find(p.get("characters") or [], a.get("id", ""), t("Figur", "character")), a)
 
@@ -923,6 +1059,36 @@ def _character_delete(p: dict[str, Any], a: dict[str, Any]) -> None:
             params["character"] = None
         if c["id"] in (params.get("characters") or []):
             params["characters"] = [x for x in params["characters"] if x != c["id"]]
+
+
+@command("character.image", "Bild einer Karte (Charakterblätter, seit 1.9.0): id (Karte) + image_id und chosen=true "
+         "(für seine Ansicht wählen) oder delete=true (aus der Karte nehmen, die Datei bleibt im Projektordner); "
+         "oder id + asset_id + role: ein vorhandenes Bild als Ansicht übernehmen")
+def _character_image(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str] | None:
+    c = _find(p.get("characters") or [], a.get("id", ""), t("Karte", "card"))
+    images = c.setdefault("images", [])
+    if a.get("asset_id"):
+        role = str(a.get("role") or "main")
+        if role != "sheet" and cast.role_info(c.get("kind") or "person", role) is None:
+            raise StudioError(t(f"Ansicht {role} gibt es bei dieser Art nicht.", f"No view {role} for this kind."))
+        asset = db.get_asset(str(a["asset_id"]))
+        if asset is None or comfy.kind_for(config.ASSET_DIR / asset.filename) != "image":
+            raise StudioError(t("Nur Bilder lassen sich als Ansicht übernehmen.", "Only images can become a view."))
+        rec = _cast_record(role, asset, asset.prompt or "", {"added": True})
+        images.append(rec)
+        _choose_cast(images, rec, only_if_none=True)
+        return {"image_id": rec["id"]}
+    img = _find(images, a.get("image_id", ""), t("Bild", "image"))
+    if a.get("delete"):
+        images.remove(img)
+        if img.get("chosen"):
+            rest = [i for i in images if i["role"] == img["role"]]
+            if rest:
+                rest[-1]["chosen"] = True
+        return None
+    if a.get("chosen"):
+        _choose_cast(images, img)
+    return None
 
 
 def _voice_settings(p: dict[str, Any], s: dict[str, Any]) -> dict[str, Any]:
@@ -1062,8 +1228,7 @@ def _scene_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
          "fast_decode [LTX-2.5: Faltungs-VAE, schneller, etwas kontrastreicher], "
          "motion_speed [Zeitlupe], loras [{model_id, strength}], seed, characters [Figuren-IDs im Bild], audio_from "
          "[Sprecher-Szene, deren Take der Ton eines Videos wird], chain_keep [{take, source}: „So lassen“ für eine "
-         "veraltete Anschluss-Szene, siehe stale], upscale_keep [Take-ID: „So lassen“ für den Vorschlag "
-         "Hochskalieren, siehe upscale], seam_keep [Take-ID: „So lassen“ für einen springenden Übergang, siehe seam]; "
+         "veraltete Anschluss-Szene, siehe stale], seam_keep [Take-ID: „So lassen“ für einen springenden Übergang, siehe seam]; "
          "Bahn voice: character [Figur, deren Stimme spricht], "
          "voice, voice_from, voice_asset_id, voice_text, language), start/start_s, duration/duration_s")
 def _scene_update(p: dict[str, Any], a: dict[str, Any]) -> None:
@@ -1286,35 +1451,280 @@ def _track_info(p: dict[str, Any], track_id: str, new: bool = False) -> dict[str
 
 
 def _order_tracks(p: dict[str, Any]) -> None:
-    """Videospuren von oben nach unten (V3, V2, V1), darunter die Tonspuren (A1, A2 …), wie in der Ansicht."""
-    p["tracks"] = (sorted(_tracks_of(p, "video"), key=lambda tr: -_track_number(tr["id"]))
+    """Textspuren ganz oben (T2 über T1, seit 1.9.0), darunter die Videospuren von oben nach unten (V3, V2, V1), dann die
+    Tonspuren (A1, A2 …), wie in der Ansicht."""
+    p["tracks"] = (sorted(_tracks_of(p, "text"), key=lambda tr: -_track_number(tr["id"]))
+                   + sorted(_tracks_of(p, "video"), key=lambda tr: -_track_number(tr["id"]))
                    + sorted(_tracks_of(p, "audio"), key=lambda tr: _track_number(tr["id"])))
 
 
 def _renumber(p: dict[str, Any], kind: str) -> None:
     """Spuren einer Art lückenlos nummerieren (V1 bleibt unten); Clips und Platzieren-Marker ziehen mit."""
-    prefix = "V" if kind == "video" else "A"
+    prefix = {"video": "V", "audio": "A", "text": "T"}[kind]
     ordered = sorted(_tracks_of(p, kind), key=lambda tr: _track_number(tr["id"]))
     mapping = {tr["id"]: f"{prefix}{i + 1}" for i, tr in enumerate(ordered)}
     for tr in ordered:
         tr["id"] = mapping[tr["id"]]
     for c in p["clips"]:
         c["track"] = mapping.get(c["track"], c["track"])
+    for x in p.get("texts") or []:  # Textblöcke (seit 1.9.0)
+        x["track"] = mapping.get(x["track"], x["track"])
     for m in p["markers"]:
         if m["params"].get("track") in mapping:
             m["params"]["track"] = mapping[m["params"]["track"]]
 
 
-@command("track.add", "Spur hinzufügen: kind (video|audio). Eine neue Videospur kommt oben dazu (V3 über V2), eine "
-         "Tonspur unten (A3 unter A2)")
+# ------------------------------------------------------------------------------------- Textspur (seit 1.9.0)
+# Nutzer 9.12.2026: „ich muss im studio unter edit einen "Text" track erstellen können dort mit dem werkzeug zum
+# platzieren im vorschau fenster kann ich dann mehrere textblöcke direkt platzieren, in den einstellungen tippe ich dann
+# den text und wähle schriftart und animations keys. und ein paar weitere sinnvolle elemente.“
+# Textblöcke liegen in p["texts"] (nicht in p["clips"]: die haben immer ein Asset) auf Spuren der Art "text". Maße sind
+# Anteile des Bilds, damit Vorschau und Export jeder Größe gleich aussehen: x, y = Mitte des Blocks (Anteil von Breite
+# und Höhe), size = Schriftgröße als Anteil der Bildhöhe, Kontur, Schatten und Kasten als Anteil der Schriftgröße.
+# Die Vorschau (studio/textRender.ts) und der Export (studio_render.draw_texts) rechnen Animationen gleich.
+
+TEXT_ANIMS = ("none", "fade", "slide_up", "slide_down", "slide_left", "slide_right", "zoom", "pop", "type")
+TEXT_ALIGN = ("left", "center", "right")
+TEXT_KEY_FIELDS = ("x", "y", "scale", "opacity", "rotation")
+TEXT_DEFAULTS: dict[str, Any] = {
+    "text": "Text", "font": "Arial", "bold": True, "italic": False, "size": 0.08, "color": "#ffffff", "opacity": 1.0,
+    "align": "center", "line_height": 1.15, "uppercase": False, "letter_spacing": 0.0,
+    "stroke": {"width": 0.0, "color": "#000000"},
+    "shadow": {"on": True, "color": "#000000", "opacity": 0.6, "blur": 0.08, "dx": 0.0, "dy": 0.05},
+    "box": {"on": False, "color": "#000000", "opacity": 0.55, "pad": 0.35, "radius": 0.2},
+    "x": 0.5, "y": 0.5,
+    "anim_in": {"kind": "fade", "seconds": 0.4}, "anim_out": {"kind": "fade", "seconds": 0.4},
+}
+TEXT_PRESETS: dict[str, dict[str, Any]] = {
+    # groß in der Mitte, zoomt herein
+    "title": {"size": 0.12, "bold": True, "y": 0.45, "uppercase": True, "letter_spacing": 0.04,
+              "stroke": {"width": 0.04, "color": "#000000"}, "anim_in": {"kind": "zoom", "seconds": 0.6},
+              "anim_out": {"kind": "fade", "seconds": 0.5}},
+    # Untertitel unten mit Kasten (über der Zone, die YouTube unten verdeckt)
+    "subtitle": {"size": 0.05, "bold": False, "y": 0.86, "shadow": {"on": False},
+                 "box": {"on": True, "opacity": 0.6}, "anim_in": {"kind": "fade", "seconds": 0.2},
+                 "anim_out": {"kind": "fade", "seconds": 0.2}},
+    # Bauchbinde links unten, gleitet herein
+    "lower_third": {"size": 0.055, "bold": True, "align": "left", "x": 0.25, "y": 0.8,
+                    "box": {"on": True, "opacity": 0.7, "color": "#111111"},
+                    "anim_in": {"kind": "slide_right", "seconds": 0.5}, "anim_out": {"kind": "fade", "seconds": 0.4}},
+    # Abspann/Hinweis klein unten mittig (etwa die Namensnennung bei CC-BY-Musik)
+    "credits": {"size": 0.035, "bold": False, "y": 0.92, "anim_in": {"kind": "fade", "seconds": 0.8},
+                "anim_out": {"kind": "fade", "seconds": 0.8}},
+    # Schreibmaschine: Buchstabe für Buchstabe
+    "typewriter": {"size": 0.06, "bold": False, "font": "Consolas", "anim_in": {"kind": "type", "seconds": 1.5},
+                   "anim_out": {"kind": "fade", "seconds": 0.3}},
+}
+_HEX = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+def _num(v: Any, lo: float, hi: float, what: str) -> float:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        raise StudioError(t(f"{what}: Zahl erwartet.", f"{what}: a number is expected.")) from None
+    if not lo <= f <= hi:
+        raise StudioError(t(f"{what}: {lo} bis {hi}.", f"{what}: {lo} to {hi}."))
+    return f
+
+
+def _color(v: Any, what: str) -> str:
+    if not isinstance(v, str) or not _HEX.fullmatch(v):
+        raise StudioError(t(f"{what}: Farbe als #rrggbb.", f"{what}: color as #rrggbb."))
+    return v.lower()
+
+
+def _text_fields(x: dict[str, Any], a: dict[str, Any]) -> None:
+    """Stil und Lage eines Textblocks aus einem Befehl übernehmen (nur angegebene Felder, geprüft)."""
+    if "text" in a:
+        x["text"] = str(a["text"] or "")[:2000]
+    if "font" in a:
+        font = str(a["font"] or "").strip()
+        if not font:
+            raise StudioError(t("font: Schriftname fehlt.", "font: font name missing."))
+        x["font"] = font[:80]
+    for key in ("bold", "italic", "uppercase"):
+        if key in a:
+            x[key] = bool(a[key])
+    if "size" in a:
+        x["size"] = _num(a["size"], 0.01, 0.5, "size")
+    if "color" in a:
+        x["color"] = _color(a["color"], "color")
+    if "opacity" in a:
+        x["opacity"] = _num(a["opacity"], 0.0, 1.0, "opacity")
+    if "align" in a:
+        if a["align"] not in TEXT_ALIGN:
+            raise StudioError(t("align: left, center oder right.", "align: left, center or right."))
+        x["align"] = a["align"]
+    if "line_height" in a:
+        x["line_height"] = _num(a["line_height"], 0.6, 3.0, "line_height")
+    if "letter_spacing" in a:
+        x["letter_spacing"] = _num(a["letter_spacing"], -0.2, 1.0, "letter_spacing")
+    for key in ("x", "y"):
+        if key in a:
+            x[key] = _num(a[key], -1.0, 2.0, key)
+    if "stroke" in a:
+        st = {**x.get("stroke", TEXT_DEFAULTS["stroke"]), **(a["stroke"] or {})}
+        x["stroke"] = {"width": _num(st["width"], 0.0, 0.3, "stroke.width"), "color": _color(st["color"], "stroke.color")}
+    if "shadow" in a:
+        sh = {**x.get("shadow", TEXT_DEFAULTS["shadow"]), **(a["shadow"] or {})}
+        x["shadow"] = {"on": bool(sh["on"]), "color": _color(sh["color"], "shadow.color"),
+                       "opacity": _num(sh["opacity"], 0.0, 1.0, "shadow.opacity"),
+                       "blur": _num(sh["blur"], 0.0, 0.5, "shadow.blur"),
+                       "dx": _num(sh["dx"], -0.5, 0.5, "shadow.dx"), "dy": _num(sh["dy"], -0.5, 0.5, "shadow.dy")}
+    if "box" in a:
+        bx = {**x.get("box", TEXT_DEFAULTS["box"]), **(a["box"] or {})}
+        x["box"] = {"on": bool(bx["on"]), "color": _color(bx["color"], "box.color"),
+                    "opacity": _num(bx["opacity"], 0.0, 1.0, "box.opacity"), "pad": _num(bx["pad"], 0.0, 2.0, "box.pad"),
+                    "radius": _num(bx["radius"], 0.0, 1.0, "box.radius")}
+    for key in ("anim_in", "anim_out"):
+        if key in a:
+            an = {**x.get(key, TEXT_DEFAULTS[key]), **(a[key] or {})}
+            if an["kind"] not in TEXT_ANIMS:
+                raise StudioError(t(f"{key}.kind: {', '.join(TEXT_ANIMS)}.", f"{key}.kind: {', '.join(TEXT_ANIMS)}."))
+            x[key] = {"kind": an["kind"], "seconds": _num(an["seconds"], 0.0, 10.0, f"{key}.seconds")}
+    if "keys" in a:
+        keys = []
+        for k in a["keys"] or []:
+            at = _time(k, "at")
+            if at is None or at < 0:
+                raise StudioError(t("keys: at/at_s (Zeit im Block) fehlt.", "keys: at/at_s (time in the block) missing."))
+            keys.append({"at": at, **_key_values(k)})
+        x["keys"] = sorted(keys, key=lambda k: k["at"])
+
+
+def _key_values(k: dict[str, Any]) -> dict[str, float]:
+    out = {}
+    limits = {"x": (-1.0, 2.0), "y": (-1.0, 2.0), "scale": (0.05, 10.0), "opacity": (0.0, 1.0),
+              "rotation": (-360.0, 360.0)}
+    for f in TEXT_KEY_FIELDS:
+        if k.get(f) is not None:
+            out[f] = _num(k[f], *limits[f], f)
+    return out
+
+
+def _text_free_track(p: dict[str, Any], start: int, end: int, skip: str | None = None) -> str | None:
+    """Erste Textspur (T1, T2 …), auf der von start bis end nichts liegt."""
+    for tr in sorted(_tracks_of(p, "text"), key=lambda tr: _track_number(tr["id"])):
+        if not any(x["track"] == tr["id"] and x["id"] != skip and x["start"] < end and x["start"] + x["duration"] > start
+                   for x in p.get("texts") or []):
+            return tr["id"]
+    return None
+
+
+def _text_check_place(p: dict[str, Any], x: dict[str, Any]) -> None:
+    if _track(p, x["track"])["kind"] != "text":
+        raise StudioError(t("Textblöcke liegen nur auf Textspuren.", "Text blocks only go on text tracks."))
+    for o in p.get("texts") or []:
+        if o is not x and o["track"] == x["track"] and o["start"] < x["start"] + x["duration"] \
+                and o["start"] + o["duration"] > x["start"]:
+            raise StudioError(t(f"Auf {x['track']} liegt dort schon ein Text: andere Zeit oder andere Textspur.",
+                                f"{x['track']} already has a text there: choose another time or text track."))
+
+
+@command("text.add", "Textblock anlegen (seit 1.9.0): start/start_s, duration/duration_s (Vorgabe 3 s), track (Textspur; "
+         "ohne Angabe die erste freie, sonst eine neue), preset (title|subtitle|lower_third|credits|typewriter), text, "
+         "font, bold, italic, size (Anteil der Bildhöhe), color (#rrggbb), opacity, align (left|center|right), "
+         "line_height, letter_spacing, uppercase, x/y (Mitte des Blocks, Anteil von Breite/Höhe), stroke {width, color}, "
+         "shadow {on, color, opacity, blur, dx, dy}, box {on, color, opacity, pad, radius} (Maße als Anteil der "
+         "Schriftgröße), anim_in/anim_out {kind: none|fade|slide_up|slide_down|slide_left|slide_right|zoom|pop|type, "
+         "seconds}, keys [{at/at_s im Block, x, y, scale, opacity, rotation}]")
+def _text_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
+    start = max(0, _time(a, "start", 0))
+    duration = _time(a, "duration", ticks(3.0))
+    if duration < frame_ticks(p):
+        raise StudioError(t("Der Text muss mindestens ein Bild lang stehen.", "The text must last at least one frame."))
+    x: dict[str, Any] = {"id": db.new_id("tx"), "track": "", "start": start, "duration": duration,
+                         **copy.deepcopy(TEXT_DEFAULTS), "keys": []}
+    preset = a.get("preset")
+    if preset:
+        if preset not in TEXT_PRESETS:
+            raise StudioError(t(f"Vorlage {preset} gibt es nicht ({', '.join(TEXT_PRESETS)}).",
+                                f"No preset {preset} ({', '.join(TEXT_PRESETS)})."))
+        _text_fields(x, copy.deepcopy(TEXT_PRESETS[preset]))
+    _text_fields(x, a)
+    track = a.get("track") or _text_free_track(p, start, start + duration)
+    if track is None:
+        track = _track_add(p, {"kind": "text"})["id"]
+    x["track"] = track
+    p.setdefault("texts", []).append(x)
+    _text_check_place(p, x)
+    p["texts"].sort(key=lambda o: (o["track"], o["start"]))
+    return {"id": x["id"], "track": track}
+
+
+@command("text.update", "Textblock ändern: id + Felder wie text.add, dazu start/start_s, duration/duration_s und track "
+         "(verschieben; auf der Zielspur darf dort nichts liegen)")
+def _text_update(p: dict[str, Any], a: dict[str, Any]) -> None:
+    x = _find(p.get("texts") or [], a.get("id", ""), t("Text", "text"))
+    old = {k: x[k] for k in ("track", "start", "duration")}
+    if _time(a, "start") is not None:
+        x["start"] = max(0, _time(a, "start"))
+    if _time(a, "duration") is not None:
+        x["duration"] = max(frame_ticks(p), _time(a, "duration"))
+    if a.get("track"):
+        x["track"] = str(a["track"])
+    _text_fields(x, a)
+    try:
+        _text_check_place(p, x)
+    except StudioError:
+        x.update(old)
+        raise
+    p["texts"].sort(key=lambda o: (o["track"], o["start"]))
+
+
+@command("text.delete", "Textblöcke löschen: id oder ids")
+def _text_delete(p: dict[str, Any], a: dict[str, Any]) -> dict[str, int]:
+    ids = set(a.get("ids") or ([a["id"]] if a.get("id") else []))
+    if not ids:
+        raise StudioError(t("id oder ids fehlt.", "id or ids is missing."))
+    before = len(p.get("texts") or [])
+    p["texts"] = [x for x in p.get("texts") or [] if x["id"] not in ids]
+    return {"removed": before - len(p["texts"])}
+
+
+@command("text.key", "Animations-Key eines Textblocks: id + at/at_s (Zeit auf der Schnitt-Zeitleiste) und Werte x, y, "
+         "scale, opacity, rotation (setzt oder ergänzt den Key an dieser Stelle); delete=true entfernt ihn, clear=true "
+         "alle. Zwischen Keys linear; ohne Key gelten die Werte des Blocks")
+def _text_key(p: dict[str, Any], a: dict[str, Any]) -> dict[str, int]:
+    x = _find(p.get("texts") or [], a.get("id", ""), t("Text", "text"))
+    if a.get("clear"):
+        x["keys"] = []
+        return {"keys": 0}
+    at = _time(a, "at")
+    if at is None:
+        raise StudioError(t("at/at_s fehlt.", "at/at_s is missing."))
+    rel = min(max(0, at - x["start"]), x["duration"])
+    half = frame_ticks(p) // 2
+    keys = x.setdefault("keys", [])
+    near = next((k for k in keys if abs(k["at"] - rel) <= half), None)
+    if a.get("delete"):
+        if near is not None:
+            keys.remove(near)
+        return {"keys": len(keys)}
+    values = _key_values(a)
+    if not values:
+        raise StudioError(t("Kein Wert für den Key (x, y, scale, opacity, rotation).",
+                            "No value for the key (x, y, scale, opacity, rotation)."))
+    if near is None:
+        keys.append({"at": rel, **values})
+    else:
+        near.update(values)
+    keys.sort(key=lambda k: k["at"])
+    return {"keys": len(keys)}
+
+
+@command("track.add", "Spur hinzufügen: kind (video|audio|text). Eine neue Videospur kommt oben dazu (V3 über V2), eine "
+         "Tonspur unten (A3 unter A2), eine Textspur ganz oben (T1, T2 …, seit 1.9.0)")
 def _track_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
     kind = a.get("kind", "video")
-    if kind not in ("video", "audio"):
-        raise StudioError(t("kind ist video oder audio.", "kind is video or audio."))
+    if kind not in ("video", "audio", "text"):
+        raise StudioError(t("kind ist video, audio oder text.", "kind is video, audio or text."))
     have = _tracks_of(p, kind)
     if len(have) >= MAX_TRACKS:
         raise StudioError(t(f"Höchstens {MAX_TRACKS} Spuren je Art.", f"At most {MAX_TRACKS} tracks of each kind."))
-    track = {"id": f"{'V' if kind == 'video' else 'A'}{len(have) + 1}", "kind": kind, "hidden": False, "muted": False}
+    prefix = {"video": "V", "audio": "A", "text": "T"}[kind]
+    track = {"id": f"{prefix}{len(have) + 1}", "kind": kind, "hidden": False, "muted": False}
     p["tracks"].append(track)
     _order_tracks(p)
     return {"id": track["id"]}
@@ -1325,6 +1735,13 @@ def _track_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
          "„Stimme“ (lane voice) legt das nächste Übernehmen einer Sprecherzeile wieder an")
 def _track_delete(p: dict[str, Any], a: dict[str, Any]) -> dict[str, int]:
     tr = _track(p, a.get("id", ""))
+    if tr["kind"] == "text":  # Textspur (seit 1.9.0): ihre Blöcke gehen mit, auch T1 lässt sich entfernen
+        before = len(p.get("texts") or [])
+        p["texts"] = [x for x in p.get("texts") or [] if x["track"] != tr["id"]]
+        p["tracks"].remove(tr)
+        _renumber(p, "text")
+        _order_tracks(p)
+        return {"texts_removed": before - len(p["texts"])}
     if _track_number(tr["id"]) == 1:
         raise StudioError(t("V1 und A1 bleiben immer.", "V1 and A1 always stay."))
     before = len(p["clips"])
@@ -1342,7 +1759,7 @@ def _track_delete(p: dict[str, Any], a: dict[str, Any]) -> dict[str, int]:
          "der Ton ihrer Clips). Gilt für Vorschau und Export")
 def _track_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     tr = _track(p, a.get("id", ""))
-    if "hidden" in a and tr["kind"] == "video":
+    if "hidden" in a and tr["kind"] in ("video", "text"):
         tr["hidden"] = bool(a["hidden"])
     if "muted" in a:
         tr["muted"] = bool(a["muted"])
@@ -1703,17 +2120,103 @@ def _apply_scale(p: dict[str, Any], c: dict[str, Any], a: dict[str, Any]) -> Non
         c["scale_keys"] = _check_keys(a["scale_keys"] or [])
 
 
+def clip_source(c: dict[str, Any]) -> str:
+    """Das Asset, aus dem der Clip stammt: bei „Rückwärts“/„Spiegeln“ das Original, sonst das Clip-Asset selbst."""
+    return c.get("source_asset_id") or c["asset_id"]
+
+
+def _derived_media(p: dict[str, Any], src_id: str, reverse: bool, mirror: bool) -> str:
+    """Rückwärts und/oder gespiegelt abgeleitetes Video (seit 1.9.0; Anlass Music Clip 9.12.2026: Laster fuhr rückwärts,
+    Räder drehten rückwärts, Flamme lief rückwärts). Ganze Datei samt verlustfreiem Master (Export liest daraus), im
+    Projektordner, je Quelle und Schalterstellung einmal (p["derived"]). Vorschau und Export brauchen so nichts Neues:
+    Sie sehen nur ein anderes Asset."""
+    if not reverse and not mirror:
+        return src_id
+    cache = p.setdefault("derived", {})
+    key = f"{src_id}|{int(reverse)}|{int(mirror)}"
+    have = db.get_asset(cache.get(key, "")) if cache.get(key) else None
+    if have is not None and (config.ASSET_DIR / have.filename).exists():
+        return have.id
+    asset, path = _asset_path(src_id)
+    if _media(p, src_id)["kind"] != "video":
+        raise StudioError(t("Rückwärts und Spiegeln gehen nur bei Videoclips.",
+                            "Reverse and mirror only work on video clips."))
+    folder = project_folder(p)
+    stem = f"{db.new_id('rv').split('_', 1)[1]}_nvai_{'rev' if reverse else ''}{'mir' if mirror else ''}"
+    script = Path(__file__).with_name("video_tools.py")
+
+    def run(src: Path, rel: str, kind: str) -> None:
+        proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "transform", str(src),
+                               str(config.ASSET_DIR / rel), "1" if reverse else "0", "1" if mirror else "0",
+                               str(workflows.VIDEO_CRF), kind], capture_output=True, text=True, timeout=1800,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if proc.returncode != 0:
+            raise StudioError(t(f"Rückwärts/Spiegeln fehlgeschlagen: {proc.stderr.strip()[-300:]}",
+                                f"Reverse/mirror failed: {proc.stderr.strip()[-300:]}"))
+
+    rel = f"{folder}/{stem}.mp4"
+    run(path, rel, "mp4")
+    meta = {k: v for k, v in (asset.meta or {}).items() if k not in ("master", "derived", "check")}
+    master = jobs.master_path(asset)
+    if master is not None:
+        master_rel = f"{folder}/{stem}_master.mkv"
+        run(master, master_rel, "master")
+        meta["master"] = master_rel
+    meta["derived"] = {"from": src_id, "reverse": reverse, "mirror": mirror}
+    new = db.create_asset(kind="video", filename=rel, prompt=asset.prompt or "", model_id=asset.model_id, meta=meta)
+    cache[key] = new.id
+    return new.id
+
+
+def _apply_flip(p: dict[str, Any], c: dict[str, Any], a: dict[str, Any]) -> None:
+    """reverse und mirror aus einem Befehl übernehmen (nur Videoclips). Rückwärts spiegelt In/Out und die
+    Skalier-Keyframes in der Medienzeit (derselbe Ausschnitt, nur rückwärts), Spiegeln den Fokuspunkt waagerecht."""
+    if "reverse" not in a and "mirror" not in a:
+        return
+    rev = bool(a.get("reverse", c.get("reverse", False)))
+    mir = bool(a.get("mirror", c.get("mirror", False)))
+    if rev == bool(c.get("reverse")) and mir == bool(c.get("mirror")):
+        return
+    if _track(p, c["track"])["kind"] != "video":
+        raise StudioError(t("Rückwärts und Spiegeln gehen nur auf Videospuren.",
+                            "Reverse and mirror only work on video tracks."))
+    src = clip_source(c)
+    media = _media(p, src)
+    if media["kind"] != "video" or not media.get("duration"):
+        raise StudioError(t("Rückwärts und Spiegeln gehen nur bei Videoclips.",
+                            "Reverse and mirror only work on video clips."))
+    new_id = _derived_media(p, src, rev, mir)
+    if rev != bool(c.get("reverse")):
+        dur = media["duration"]
+        c["in"], c["out"] = max(0, dur - c["out"]), dur - c["in"]
+        if c.get("scale_keys"):
+            c["scale_keys"] = sorted(({**k, "at": max(0, dur - k["at"])} for k in c["scale_keys"]),
+                                     key=lambda k: k["at"])
+    if mir != bool(c.get("mirror")) and c.get("anchor"):
+        c["anchor"] = [round(1.0 - float(c["anchor"][0]), 4), c["anchor"][1]]
+    c["asset_id"] = new_id
+    _media(p, new_id)
+    if rev or mir:
+        c["source_asset_id"], c["reverse"], c["mirror"] = src, rev, mir
+    else:
+        for k in ("source_asset_id", "reverse", "mirror"):
+            c.pop(k, None)
+
+
 @command("clip.update", "Clip ändern: id, gain_db, muted, transition (Übergang am Anfang: {kind: dissolve|dip_black|"
          "dip_white|wipe, duration/duration_s} oder null), speed (0.1 bis 10, 1.0 = 100 %) mit overlap "
          "(clamp|ripple|overwrite), falls der längere Clip an den nächsten stößt; Videospuren auch scale (0.1 bis 8, "
-         "1.0 = 100 %, gilt ohne Keyframes), anchor [x, y] (Fokuspunkt 0 bis 1, Vorgabe Mitte) und scale_keys "
-         "(alle Keyframes neu: [{at/at_s Medienzeit, value}], [] löscht sie)")
+         "1.0 = 100 %, gilt ohne Keyframes), anchor [x, y] (Fokuspunkt 0 bis 1, Vorgabe Mitte), scale_keys "
+         "(alle Keyframes neu: [{at/at_s Medienzeit, value}], [] löscht sie), reverse (rückwärts abspielen, Bild und "
+         "Ton) und mirror (waagerecht spiegeln), je true/false; beide rechnen einmal eine abgeleitete Datei samt "
+         "verlustfreier Kopie (seit 1.9.0)")
 def _clip_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     c = _find(p["clips"], a.get("id", ""), t("Clip", "clip"))
     if "gain_db" in a:
         c["gain_db"] = max(-60.0, min(12.0, float(a["gain_db"])))
     if "muted" in a:
         c["muted"] = bool(a["muted"])
+    _apply_flip(p, c, a)
     _apply_scale(p, c, a)
     if "speed" in a:
         _set_speed(p, c, a["speed"], a.get("overlap"))
@@ -1973,7 +2476,7 @@ def conform_plan(p: dict[str, Any]) -> dict[str, Any]:
     targets = _conform_targets(q)
     voice_before = _voice_track_id(q)
     sfx_before = _lane_track_id(q, "sfx")
-    in_edit = {c["asset_id"] for c in q["clips"]}
+    in_edit = {c["asset_id"] for c in q["clips"]} | {clip_source(c) for c in q["clips"]}  # auch rückwärts (1.9.0)
     items, without = [], 0
     spoken = _spoken_in_video(q)
     # Wie _conform: in dessen Reihenfolge, und neue Clips aus diesem Übernehmen zählen für die folgenden mit (dort liegen
@@ -1995,7 +2498,7 @@ def conform_plan(p: dict[str, Any]) -> dict[str, Any]:
         base = {"scene_id": s["id"], "title": s.get("title") or s.get("prompt", "")[:40] or s["id"],
                 "lane": s["lane"], "track": track, **_track_info(q, track, new=before is None)}
         if linked:
-            changed = any(c["asset_id"] != s["take"] for c in linked)
+            changed = any(clip_source(c) != s["take"] for c in linked)
             edited = len(linked) > 1 or not _untouched(q, s, start, linked[0])
             items.append({**{k: v for k, v in base.items() if not k.startswith("track")},
                           **_track_info(q, linked[0]["track"]),
@@ -2052,9 +2555,12 @@ def _conform(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
             continue  # der Satz klingt schon im Video, das ihn als Ton nimmt (params.audio_from, seit 0.5.24)
         if linked:
             for c in linked:
-                if c["asset_id"] != s["take"]:
+                if clip_source(c) != s["take"]:
                     media = _media(p, s["take"])
                     c["asset_id"] = s["take"]
+                    if c.get("reverse") or c.get("mirror"):  # seit 1.9.0: der neue Take läuft genauso
+                        c["source_asset_id"] = s["take"]
+                        c["asset_id"] = _derived_media(p, s["take"], bool(c.get("reverse")), bool(c.get("mirror")))
                     if media["kind"] != "image" and media["duration"]:
                         c["out"] = min(c["out"], media["duration"])
                         c["in"] = min(c["in"], max(0, c["out"] - frame_ticks(p)))
@@ -2063,8 +2569,9 @@ def _conform(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
                     # vorher lief der alte Satz unter dem neuen Bild. Hat der neue Take keinen Ton, bleibt der alte.
                     if media["kind"] == "video" and media.get("audio"):
                         for d in p["clips"]:
-                            if d.get("detached_from") == c["id"] and d["asset_id"] != s["take"]:
-                                d["asset_id"] = s["take"]
+                            # c["asset_id"]: bei „Rückwärts“ die umgedrehte Datei, deren Ton mit umgedreht ist
+                            if d.get("detached_from") == c["id"] and d["asset_id"] != c["asset_id"]:
+                                d["asset_id"] = c["asset_id"]
                                 if media["duration"]:
                                     d["out"] = min(d["out"], media["duration"])
                                     d["in"] = min(d["in"], max(0, d["out"] - frame_ticks(p)))
@@ -2139,6 +2646,359 @@ def _collect_jobs(p: dict[str, Any], s: dict[str, Any], choose: bool) -> bool:
     return changed
 
 
+# ---------------------------------------------------------------------- Charakterblätter (seit 1.9.0)
+
+CAST_SETTINGS = ("model_id", "width", "height", "steps", "cfg", "sampler", "scheduler", "batch_size",
+                 "upsample_prompt", "reference_asset_ids", "loras", "hires", "negative_prompt", "denoise")
+
+
+def _cast_record(role: str, asset: Any, prompt: str, settings: dict[str, Any], job_id: str | None = None,
+                 fixed_from: str | None = None) -> dict[str, Any]:
+    rec = {"id": db.new_id("ci"), "role": role, "asset_id": asset.id, "prompt": prompt, "settings": settings,
+           "chosen": False, "job_id": job_id, "at": time.time()}
+    if fixed_from:
+        rec["fixed_from"] = fixed_from
+    return rec
+
+
+def _choose_cast(images: list[dict[str, Any]], img: dict[str, Any], only_if_none: bool = False) -> None:
+    """img für seine Ansicht wählen; only_if_none: nur, wenn dort noch nichts gewählt ist."""
+    if only_if_none and any(i.get("chosen") for i in images if i["role"] == img["role"] and i is not img):
+        return
+    for i in images:
+        if i["role"] == img["role"]:
+            i["chosen"] = i is img
+
+
+def _cast_settings(job: Any, asset: Any) -> dict[str, Any]:
+    """Einstellungen eines Bilds für die Karte: was der Auftrag bekam, dazu Modell, Seed und ausgebauter Prompt."""
+    params, meta = job.params or {}, asset.meta or {}
+    if job.kind == "face_fix":
+        return {"face_fix": True, "reference_asset_id": params.get("reference_asset_id"),
+                "source_asset_id": params.get("asset_id"), "model_id": asset.model_id, "seed": meta.get("seed")}
+    out = {k: params[k] for k in CAST_SETTINGS if params.get(k) not in (None, "", [], False)}
+    out["model_id"] = asset.model_id or out.get("model_id")
+    if meta.get("seed") is not None:
+        out["seed"] = meta["seed"]
+    if meta.get("caption"):
+        out["caption"] = str(meta["caption"])[:3000]
+    return out
+
+
+def _collect_cast(p: dict[str, Any], c: dict[str, Any], auto_face: list[tuple[str, str]]) -> bool:
+    """Fertige Aufträge einer Karte als Bilder eintragen, mit Prompt und Einstellungen (wie _collect_jobs bei Szenen).
+    Das erste neue Bild einer Ansicht ohne Wahl wird gewählt; ein nachgerechnetes Gesicht ersetzt die Wahl, wenn sein
+    Vorbild gewählt war. Personen-Ansichten mit face_fix kommen in auto_face (Karte, Bild): refresh startet
+    _cast_auto_face erst nach dem Speichern (vorher fand es das neue Bild nicht, Test 9.12.)."""
+    changed = False
+    pending = []
+    images = c.setdefault("images", [])
+    for entry in c.get("jobs") or []:
+        job = db.get_job(entry.get("job", ""))
+        if job is not None and job.status in ("queued", "running"):
+            pending.append(entry)
+            continue
+        changed = True
+        if job is None or job.status == "cancelled":
+            continue
+        if job.status == "error":
+            c["error"] = job.error
+            continue
+        c["error"] = None
+        new = []
+        for asset_id in job.asset_ids:
+            if any(i["asset_id"] == asset_id for i in images):
+                continue
+            asset = db.get_asset(asset_id)
+            if asset is None:
+                continue
+            rec = _cast_record(entry["role"], asset, entry.get("prompt") or (job.params or {}).get("prompt") or "",
+                               _cast_settings(job, asset), job.id, entry.get("fixed_from"))
+            images.append(rec)
+            new.append(rec)
+        if not new:
+            continue
+        source = next((i for i in images if i["id"] == entry.get("fixed_from")), None)
+        _choose_cast(images, new[0], only_if_none=not (source is not None and source.get("chosen")))
+        if entry.get("face_fix") and not entry.get("fixed_from"):
+            auto_face.extend((c["id"], rec["id"]) for rec in new)
+    alive = [i for i in images if db.get_asset(i["asset_id"]) is not None]
+    if len(alive) != len(images):
+        for role in {i["role"] for i in alive}:
+            same = [i for i in alive if i["role"] == role]
+            if not any(i.get("chosen") for i in same):
+                same[-1]["chosen"] = True
+        c["images"] = alive
+        changed = True
+    if pending != (c.get("jobs") or []):
+        c["jobs"] = pending
+        changed = True
+    return changed
+
+
+def _cast_model(model_id: str | None, need_refs: bool) -> str:
+    """Bildmodell einer Karte: das angegebene, sonst das empfohlene geladene mit Referenzbildern (FLUX 3)."""
+    models = [m for m in registry.list_models("image") if m.installed and m.runnable]
+    if model_id:
+        m = next((x for x in models if x.id == model_id), None)
+        if m is None:
+            raise StudioError(t(f"Modell {model_id} ist nicht geladen.", f"Model {model_id} is not downloaded."))
+        if need_refs and not (m.features or {}).get("references"):
+            raise StudioError(t(f"{m.name} nimmt keine Referenzbilder; die Ansichten brauchen das Hauptbild als "
+                                "Vorlage (FLUX 3 Klein).",
+                                f"{m.name} takes no reference images; the views need the main image as their "
+                                "reference (FLUX 3 Klein)."))
+        return m.id
+    refs = [m for m in models if (m.features or {}).get("references")]
+    best = (next((m for m in refs if m.family == "flux3" and m.recommended), None)
+            or next((m for m in refs if m.recommended), None) or (refs[0] if refs else None))
+    if best is None:
+        raise StudioError(t("Für Charakterblätter fehlt ein Bildmodell mit Referenzbildern: FLUX 3 Klein unter "
+                            "„Modelle“ laden.",
+                            "Character sheets need an image model that takes reference images: download FLUX 3 "
+                            "Klein under “Models”."))
+    return best.id
+
+
+def _chosen_cast(c: dict[str, Any], role: str) -> dict[str, Any] | None:
+    return next((i for i in c.get("images") or [] if i["role"] == role and i.get("chosen")), None)
+
+
+def cast_prompt(c: dict[str, Any], role: str) -> str:
+    """Prompt, mit dem die Ansicht gerechnet würde: eigener Prompt der Karte, sonst die Vorlage (cast.py)."""
+    own = (c.get("prompts") or {}).get(role)
+    if own:
+        return own
+    return cast.build_prompt(c, role, with_main=role != "main")
+
+
+async def cast_generate(pid: str, cid: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Bilder einer Ansicht erzeugen (Auftrag txt2img mit studio_project und cast): Hauptbild aus der Beschreibung
+    (und den Vorlagen), jede andere Ansicht mit dem gewählten Hauptbild als erstem Bild. Ergebnisse trägt
+    _collect_cast mit Prompt und Einstellungen in die Karte ein. body: role, count (1–4), model_id, seed, width,
+    height, prompt (nur für diesen Lauf), face_fix (Personen vorn/Dreiviertel, Vorgabe an)."""
+    from .schemas import GenerateImageRequest
+
+    p = await asyncio.to_thread(refresh, pid)
+    c = _find(p.get("characters") or [], cid, t("Karte", "card"))
+    kind, role = c.get("kind") or "person", str(body.get("role") or "main")
+    info = cast.role_info(kind, role)
+    if info is None:
+        raise StudioError(t(f"Ansicht {role} gibt es bei dieser Art nicht.", f"No view {role} for this kind."))
+    if any(e.get("role") == role for e in c.get("jobs") or []):
+        raise StudioError(t("Diese Ansicht rechnet gerade.", "This view is computing right now."))
+    settings = {**(c.get("settings") or {}), **{k: body[k] for k in ("model_id", "count", "seed", "face_fix")
+                                                 if body.get(k) is not None}}
+    main = _chosen_cast(c, "main")
+    if role != "main" and main is None:
+        raise StudioError(t("Erst ein Hauptbild erzeugen und wählen: Die Ansichten entstehen mit ihm als Vorlage.",
+                            "Generate and choose a main image first: the views use it as their reference."))
+    refs = ([main["asset_id"]] if role != "main" else []) + [x for x in c.get("refs") or [] if db.get_asset(x)]
+    model_id = await asyncio.to_thread(_cast_model, settings.get("model_id"), bool(refs))
+    if not (c.get("description") or "").strip() and not refs and not body.get("prompt"):
+        raise StudioError(t("Beschreibe die Karte (Aussehen, Bauweise, Merkmale) oder gib eine Vorlage an.",
+                            "Describe the card (looks, construction, features) or add a reference."))
+    prompt = str(body.get("prompt") or "").strip() or cast_prompt(c, role)
+    width, height = int(body.get("width") or info[0]), int(body.get("height") or info[1])
+    count = max(1, min(4, int(settings.get("count") or 2)))
+    seed = settings.get("seed")
+    req = GenerateImageRequest(prompt=prompt, model_id=model_id, width=width, height=height, batch_size=count,
+                               seed=int(seed) if seed not in (None, "") else None, upsample_prompt=False,
+                               reference_asset_ids=refs)
+    params = {**req.model_dump(), "studio_project": pid, "cast": {"character_id": cid, "role": role}}
+    params.pop("project_id", None)
+    job = await jobs.submit("txt2img", params)
+    face = bool(settings.get("face_fix", True)) and (kind, role) in cast.FACE_FIX_ROLES
+    with _lock:
+        p = load(pid)
+        c = _find(p.get("characters") or [], cid, t("Karte", "card"))
+        c.setdefault("jobs", []).append({"job": job.id, "role": role, "prompt": prompt, "face_fix": face})
+        c["error"] = None
+        p["updated_at"] = time.time()
+        _save(p)
+    jobs.publish({"type": "studio.changed", "project_id": pid, "updated_at": time.time()})
+    return {"job": job.id, "role": role, "prompt": prompt, "model_id": model_id, "width": width, "height": height,
+            "count": count, "references": refs, "face_fix": face}
+
+
+async def cast_face(pid: str, cid: str, image_id: str) -> dict[str, Any]:
+    """Gesicht eines Kartenbilds nachrechnen (face_fix mit der gewählten Nahaufnahme, sonst dem Hauptbild als
+    Vorlage); das Ergebnis kommt als neues Bild derselben Ansicht in die Karte und ersetzt die Wahl."""
+    p = await asyncio.to_thread(refresh, pid)
+    c = _find(p.get("characters") or [], cid, t("Karte", "card"))
+    img = _find(c.get("images") or [], image_id, t("Bild", "image"))
+    ref = next((r for r in (_chosen_cast(c, "closeup"), _chosen_cast(c, "main")) if r and r["id"] != img["id"]), None)
+    if ref is None:
+        raise StudioError(t("Erst eine Nahaufnahme oder ein Hauptbild wählen: Das Gesicht kommt von dort.",
+                            "Choose a close-up or main image first: the face comes from there."))
+    job = await jobs.submit("face_fix", {"asset_id": img["asset_id"], "reference_asset_id": ref["asset_id"],
+                                         "studio_project": pid, "face_index": 0,
+                                         "cast": {"character_id": cid, "role": img["role"]}})
+    with _lock:
+        p = load(pid)
+        c = _find(p.get("characters") or [], cid, t("Karte", "card"))
+        c.setdefault("jobs", []).append({"job": job.id, "role": img["role"], "prompt": img.get("prompt") or "",
+                                         "fixed_from": img["id"]})
+        p["updated_at"] = time.time()
+        _save(p)
+    jobs.publish({"type": "studio.changed", "project_id": pid, "updated_at": time.time()})
+    return {"job": job.id}
+
+
+async def _cast_auto_face(pid: str, cid: str, image_id: str) -> None:
+    """Nach dem Malen einer Personen-Ansicht: ist das Gesicht klein (Kasten unter cast.FACE_FIX_BELOW px), gleich
+    nachrechnen. Fehler bleiben ohne Folgen; das Bild ist dann einfach nicht nachgerechnet."""
+    try:
+        from . import face_fix
+        p = await asyncio.to_thread(load, pid)
+        c = _find(p.get("characters") or [], cid, t("Karte", "card"))
+        img = _find(c.get("images") or [], image_id, t("Bild", "image"))
+        asset = db.get_asset(img["asset_id"])
+        if asset is None:
+            return
+        await asyncio.to_thread(face_fix._opencv_python)
+        faces = (await face_fix._run("detect", config.ASSET_DIR / asset.filename))["faces"]
+        if faces and faces[0]["h"] < cast.FACE_FIX_BELOW:
+            await cast_face(pid, cid, image_id)
+    except Exception:  # noqa: BLE001 - ohne Nachrechnen bleibt das gemalte Bild
+        traceback.print_exc()
+
+
+def cast_sheet(pid: str, cid: str) -> dict[str, Any]:
+    """Blatt aus den gewählten Bildern zusammensetzen (cast.compose_sheet, ohne KI) und als Ansicht „sheet“ in die
+    Karte legen: für Videomodelle, die eine Figur aus einem Referenzbild lernen (MiniMax H3 <Picture 1>)."""
+    with _lock:
+        p = load(pid)
+        c = _find(p.get("characters") or [], cid, t("Karte", "card"))
+        chosen = {i["role"]: i for i in c.get("images") or [] if i.get("chosen") and i["role"] != "sheet"}
+        folder = project_folder(p)
+    paths = {}
+    for role, img in chosen.items():
+        asset = db.get_asset(img["asset_id"])
+        if asset is not None and (config.ASSET_DIR / asset.filename).exists():
+            paths[role] = config.ASSET_DIR / asset.filename
+    if "main" not in paths:
+        raise StudioError(t("Erst ein Hauptbild wählen.", "Choose a main image first."))
+    rel = f"{folder}/{db.new_id('sh').split('_', 1)[1]}_nvai_cast_sheet.png"
+    info = cast.compose_sheet(paths, c.get("kind") or "person", config.ASSET_DIR / rel)
+    asset = db.create_asset(kind="image", filename=rel, prompt=c.get("name") or "", model_id="",
+                            meta={"width": info["width"], "height": info["height"],
+                                  "cast_sheet": {"character_id": cid, "roles": info["roles"],
+                                                 "images": {r: chosen[r]["id"] for r in info["roles"]}}})
+    with _lock:
+        p = load(pid)
+        c = _find(p.get("characters") or [], cid, t("Karte", "card"))
+        images = c.setdefault("images", [])
+        rec = _cast_record("sheet", asset, "", {"composed_from": {r: chosen[r]["id"] for r in info["roles"]}})
+        images.append(rec)
+        _choose_cast(images, rec)
+        p["updated_at"] = time.time()
+        _save(p)
+    jobs.publish({"type": "studio.changed", "project_id": pid, "updated_at": time.time()})
+    return {"image_id": rec["id"], "asset_id": asset.id, "roles": info["roles"]}
+
+
+ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
+# Vorgabe, wenn keine Ansichten genannt sind: Personen mit Nahaufnahme (Gesicht) und Hauptbild (Körper, Kleidung)
+START_ROLES = {"person": ("closeup", "main"), "vehicle": ("main",), "prop": ("main",), "group": ("main",)}
+
+
+def _ordinals(idx: list[int]) -> str:
+    words = [ORDINALS[i] if i < len(ORDINALS) else f"{i + 1}th" for i in idx]
+    if len(words) == 1:
+        return f"the {words[0]} image"
+    return "the " + ", ".join(words[:-1]) + f" and {words[-1]} images"
+
+
+def cast_start_refs(p: dict[str, Any], picks: list[dict[str, Any]], model_id: str | None = None,
+                    limit: int | None = None) -> dict[str, Any]:
+    """Figuren für ein Startbild (seit 1.9.0, Nutzer 9.12.2026: „unter generate image, muss ich ja den character für ein
+    startbild auch auswählen können“): aus Karten und ihren Ansichten die Referenzbilder in Reihenfolge, je Karte ein
+    Satz für den Prompt („The person from the first and second images: <Beschreibung>.“, FLUX 3 spricht Referenzen so
+    an), die LoRAs der Karten, die zum Modell passen, samt Triggern, und je Person die Gesichtsvorlage (gewählte
+    Nahaufnahme, sonst Hauptbild) für „Gesicht nachrechnen“. picks: [{character_id, roles?}] in der gewünschten
+    Reihenfolge; ohne roles START_ROLES. Je Ansicht das gewählte Bild, sonst das neueste dieser Ansicht."""
+    chars = characters(p)
+    entry = registry.get_entry(model_id) if model_id else None
+    refs: list[str] = []
+    items: list[dict[str, Any]] = []
+    missing: list[dict[str, Any]] = []
+    dropped: list[dict[str, Any]] = []
+    sentences: list[str] = []
+    loras: list[dict[str, Any]] = []
+    triggers: list[str] = []
+    faces: list[dict[str, Any]] = []
+    for pick in picks:
+        c = chars.get(str(pick.get("character_id") or ""))
+        if c is None:
+            raise NotFound(t("Karte nicht gefunden.", "Card not found."))
+        kind = c.get("kind") or "person"
+        name = c.get("name") or ""
+        roles = [r for r in (pick.get("roles") or START_ROLES.get(kind, ("main",))) if isinstance(r, str)]
+        idx: list[int] = []
+        for role in dict.fromkeys(roles):
+            img = _chosen_cast(c, role) or max((i for i in c.get("images") or [] if i["role"] == role),
+                                                key=lambda i: i.get("at") or 0, default=None)
+            if img is None or db.get_asset(img["asset_id"]) is None:
+                missing.append({"character_id": c["id"], "name": name, "role": role})
+                continue
+            if img["asset_id"] in refs:
+                idx.append(refs.index(img["asset_id"]))
+                continue
+            if limit is not None and len(refs) >= limit:
+                dropped.append({"character_id": c["id"], "name": name, "role": role})
+                continue
+            refs.append(img["asset_id"])
+            idx.append(len(refs) - 1)
+            items.append({"character_id": c["id"], "name": name, "kind": kind, "role": role,
+                          "asset_id": img["asset_id"], "index": len(refs) - 1})
+        desc = (c.get("description") or "").strip().rstrip(".")
+        if idx:
+            subject = cast.SUBJECT.get(kind, "the person")
+            head = f"{subject} from {_ordinals(sorted(set(idx)))}"
+            head = head[0].upper() + head[1:]
+            if desc.split(" ", 1)[0] in ("A", "An", "The"):  # nur den Artikel klein, Namen bleiben
+                desc = desc[0].lower() + desc[1:]
+            sentences.append(f"{head}: {desc}." if desc else f"{head}.")
+        elif limit == 0 and desc:  # Modell ohne Referenzbilder: nur die Beschreibung (dazu die LoRAs der Karte)
+            sentences.append(desc[0].upper() + desc[1:] + ".")
+        if kind == "person":
+            face = _chosen_cast(c, "closeup") or _chosen_cast(c, "main")
+            if face is not None:
+                faces.append({"character_id": c["id"], "name": name, "asset_id": face["asset_id"]})
+        if entry is not None:
+            for ref in c.get("loras") or []:
+                lora = registry.get_entry(ref["model_id"])
+                if (lora is None or not registry.is_installed(lora) or not lora_fits(lora, entry)
+                        or any(x["model_id"] == ref["model_id"] for x in loras)):
+                    continue
+                loras.append({"model_id": ref["model_id"], "strength": float(ref.get("strength", 0.8))})
+                trigger = str(lora.get("trigger") or "").strip()
+                if trigger and trigger not in triggers:
+                    triggers.append(trigger)
+    prompt = " ".join(sentences)
+    if triggers:
+        prompt = f"{', '.join(triggers)}. {prompt}".strip()
+    return {"reference_asset_ids": refs, "prompt": prompt, "loras": loras, "triggers": triggers, "faces": faces,
+            "items": items, "missing": missing, "dropped": dropped}
+
+
+def _characters_summary(p: dict[str, Any]) -> list[dict[str, Any]]:
+    """Figuren und Karten kompakt für MCP: Art, Beschreibung, gewählte Bilder je Ansicht, laufende Aufträge."""
+    out = []
+    for c in p.get("characters") or []:
+        row = {k: v for k, v in c.items() if k not in ("images", "jobs", "prompts", "settings")}
+        if c.get("images"):
+            row["chosen"] = {i["role"]: i["asset_id"] for i in c["images"] if i.get("chosen")}
+            row["images"] = len(c["images"])
+        if c.get("jobs"):
+            row["computing"] = [e["role"] for e in c["jobs"]]
+        if c.get("settings"):
+            row["settings"] = c["settings"]
+        out.append(row)
+    return out
+
+
 def refresh(pid: str) -> dict[str, Any]:
     """Fertige Erzeugungsaufträge als Takes eintragen (auch wenn Claude per MCP erzeugen ließ). Kein Befehl:
     landet nicht auf dem Rückgängig-Stapel."""
@@ -2158,6 +3018,10 @@ def refresh(pid: str) -> dict[str, Any]:
             # Wartende Anschluss-Szene ohne lebenden Task (Server neu gestartet): wieder freigeben
             if s.get("waiting_for") and s["id"] not in _chain_tasks:
                 s.pop("waiting_for")
+                changed = True
+        auto_face: list[tuple[str, str]] = []
+        for c in p.get("characters") or []:  # Charakterblätter (seit 1.9.0)
+            if (c.get("jobs") or c.get("images")) and _collect_cast(p, c, auto_face):
                 changed = True
         folder = p.get("folder")
         if not folder:
@@ -2179,6 +3043,8 @@ def refresh(pid: str) -> dict[str, Any]:
                         pass
             p["updated_at"] = time.time()
             _save(p)
+    for cid, image_id in auto_face:  # erst jetzt: das Bild steht gespeichert im Projekt
+        _soon(_cast_auto_face(pid, cid, image_id))
     for sid in due:
         _soon(_print_auto(pid, sid))
     return p
@@ -3200,12 +4066,23 @@ def render_plan(p: dict[str, Any], preset: str) -> dict[str, Any]:
                                else "music" if media["kind"] == "audio" and not track.get("lane") else "other"),
                       "transition": ({"kind": c["transition"]["kind"],
                                       "seconds": seconds(c["transition"]["duration"])} if c.get("transition") else None)})
+    texts = []  # Textspur (seit 1.9.0): sichtbare Blöcke in Sekunden, mit der Schriftdatei für PIL
+    hidden_text = {tr["id"] for tr in p["tracks"] if tr["kind"] == "text" and tr.get("hidden")}
+    from . import fonts  # erst hier: liest den Schriftenkatalog nur, wenn exportiert wird
+    for x in p.get("texts") or []:
+        if x["track"] in hidden_text or not str(x.get("text") or "").strip():
+            continue
+        texts.append({**{k: v for k, v in x.items() if k not in ("start", "duration", "keys")},
+                      "start": seconds(x["start"]), "duration": seconds(x["duration"]),
+                      "keys": [{**k, "at": seconds(k["at"])} for k in x.get("keys") or []],
+                      "font_path": fonts.resolve(x.get("font") or "Arial", bool(x.get("bold")), bool(x.get("italic"))),
+                      "layer": _track_number(x["track"])})
     lossless_audio = pr["codec"] in ("ffv1", "prores")  # PCM schwingt nicht über wie AAC
     # Ausgeblendete Videospuren fehlen im Bild (ihr Ton bleibt, solange die Spur nicht stumm ist)
     visible = [tr["id"] for tr in p["tracks"] if not tr.get("hidden")]
     return {"width": pr.get("width") or s["width"], "height": pr.get("height") or s["height"], "fps": s["fps"],
             "sample_rate": s.get("sample_rate", 48000), "codec": pr["codec"], "bitrate": pr["bitrate"],
-            "duration": seconds(edit_duration(p)), "tracks": visible, "clips": clips,
+            "duration": seconds(edit_duration(p)), "tracks": visible, "clips": clips, "texts": texts,
             "loudness": -14.0, "ceiling_db": -1.0 if lossless_audio else -2.5,
             "ducking": bool(s.get("ducking"))}
 
@@ -3410,11 +4287,14 @@ def _source_assets(p: dict[str, Any]) -> set[str]:
                                        "guide_asset_id", "print_ref_asset_id", "print_mask_asset_id") if params.get(k))
         ids.update(params.get("reference_asset_ids") or [])
     ids.update(c["voice_asset_id"] for c in p.get("characters") or [] if c.get("voice_asset_id"))
+    for c in p.get("characters") or []:  # Charakterblätter (seit 1.9.0): Bilder und Vorlagen der Karten
+        ids.update(i["asset_id"] for i in c.get("images") or [])
+        ids.update(c.get("refs") or [])
     return ids
 
 
 def _used_assets(p: dict[str, Any]) -> list[str]:
-    ids = {c["asset_id"] for c in p["clips"]} | _source_assets(p)
+    ids = {c["asset_id"] for c in p["clips"]} | {clip_source(c) for c in p["clips"]} | _source_assets(p)
     for s in p["scenes"]:
         ids.update(s.get("takes") or [])
     return sorted(ids)
@@ -3747,9 +4627,8 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
         face = scene_face(out, s)  # Foto der Person, Take schon nachgerechnet (seit 28.11.2026), nur abgeleitet
         if face:
             s["face"] = face
-        up = scene_upscale(out, s)  # Take unter 1080p: Hochskalieren empfehlen (seit 1.2.3), nur abgeleitet
-        if up:
-            s["upscale"] = up
+        # Kein abgeleitetes „upscale“ mehr (seit 7.12.2026, Nutzer: „hochskalieren keine gute lösung“): die
+        # Empfehlung vom 30.11. ist zurückgenommen; POST …/upscale bleibt als Werkzeug (prüft scene_upscale selbst).
     faces = {s["face"]["photo"] for s in out["scenes"] if (s.get("face") or {}).get("photo")}
     out["tps"] = TICKS_PER_SECOND
     out["edit_duration"] = edit_duration(p)
@@ -3765,7 +4644,10 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
                          # Vorlage und Etikett-Maske für „Druck wiederherstellen“ (seit 2.12.2026)
                          "print_ref_asset_id", "print_mask_asset_id") if (s.get("params") or {}).get(k)}
             | {a for s in p["scenes"] for a in (s.get("params") or {}).get("reference_asset_ids") or [] if a}
-            | faces)  # Fotos für „Gesicht nachrechnen“ (Vorschau im Feld „Originalfoto“)
+            | faces  # Fotos für „Gesicht nachrechnen“ (Vorschau im Feld „Originalfoto“)
+            # Charakterblätter (seit 1.9.0): Bilder und Vorlagen der Karten
+            | {i["asset_id"] for c in p.get("characters") or [] for i in c.get("images") or []}
+            | {a for c in p.get("characters") or [] for a in c.get("refs") or []})
     assets = {}
     for asset_id in used:
         asset = db.get_asset(asset_id)
@@ -3793,6 +4675,9 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
                 assets[asset_id]["duration_s"] = float(m["duration_s"])
             elif isinstance(med.get("duration"), (int, float)) and med["duration"] > 0:
                 assets[asset_id]["duration_s"] = med["duration"] / TICKS_PER_SECOND
+            chk = take_check_view(asset)  # Prüfschritt (seit 1.9.0)
+            if chk:
+                assets[asset_id]["check"] = chk
             tr = m.get("text_restore")
             if isinstance(tr, dict):
                 assets[asset_id]["print"] = {
@@ -3802,6 +4687,18 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
     out["assets"] = assets
     for c in out["clips"]:
         c["missing"] = c["asset_id"] not in assets  # Datei gelöscht: Clip rot, Export nennt ihn
+    return out
+
+
+def _take_checks(s: dict[str, Any]) -> dict[str, list[str]]:
+    """Hinweise des Prüfschritts je Take einer Videoszene (Codes wie take_flags) für die MCP-Zusammenfassung."""
+    if s.get("lane") != "video":
+        return {}
+    out = {}
+    for asset_id in s.get("takes") or []:
+        view = take_check_view(db.get_asset(asset_id))
+        if view and view["flags"]:
+            out[asset_id] = [x["code"] for x in view["flags"]]
     return out
 
 
@@ -3828,8 +4725,10 @@ def summary(p: dict[str, Any]) -> dict[str, Any]:
                     **({"stale": st} if (st := scene_stale(p, s)) else {}),
                     # Übergang springt sichtbar (seit 1.6.0, check_seam)
                     **({"seam": sm} if (sm := scene_seam(p, s)) else {}),
+                    # Prüfschritt (seit 1.9.0): Hinweise je Take, nur wo es welche gibt
+                    **({"take_checks": tc} if (tc := _take_checks(s)) else {}),
                     **({"carry_from": cf} if (cf := scene_carry(p, s)) else {})} for s in p["scenes"]],
-        "characters": p.get("characters") or [],
+        "characters": _characters_summary(p),
         "markers": [{"id": m["id"], "at_s": round(seconds(m["at"]), 3), "kind": m["kind"], "name": m["name"],
                      "comment": m["comment"], "params": m["params"], "done": m["done"]} for m in p["markers"]],
         "tracks": [{"id": tr["id"], "kind": tr["kind"], **{k: True for k in ("hidden", "muted") if tr.get(k)},

@@ -1,0 +1,588 @@
+// Charakterblätter als eigener Reiter unter Generieren (seit 1.9.0; Nutzer 9.12.2026: „Character sheets sollte als
+// eigenständiger Eintrag unter Generieren neben Video stehen. da sollten auch die Werkzeuge rein, die man braucht um die
+// Charaktere und Elemente wie Autos, für solche Projekte zu erstellen und managen, sollten auch direkt in das Projekt
+// gespeichert werden inklusive Prompt und Einstellungen.“). Karten gehören zu einem Studio-Projekt und sind dieselben
+// Einträge wie die Studio-Figuren (mit LoRA und Stimme). Links Projekt, Karten und die gewählte Karte, rechts ihre
+// Ansichten: erst das Hauptbild (Kandidaten, eins wählen), dann jede Ansicht einzeln mit ihm als Vorlage (server/nvai/
+// cast.py); jedes Bild zeigt den Prompt und die Einstellungen, mit denen es entstand.
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  api,
+  type CastCatalog,
+  type CastKind,
+  type ModelInfo,
+  type StudioCastImage,
+  type StudioChangedEvent,
+  type StudioCharacter,
+  type StudioProject,
+  type StudioProjectInfo,
+} from '../api'
+import { isActive, trackJob, useJob } from '../flow/jobs'
+import { t } from '../i18n'
+
+const KINDS: { id: CastKind; label: string; add: string; icon: string }[] = [
+  { id: 'person', label: t('Figur', 'Character'), add: t('＋ Figur', '＋ Character'), icon: '☺' },
+  { id: 'vehicle', label: t('Fahrzeug', 'Vehicle'), add: t('＋ Fahrzeug', '＋ Vehicle'), icon: '◧' },
+  { id: 'prop', label: t('Requisit', 'Prop'), add: t('＋ Requisit', '＋ Prop'), icon: '◆' },
+  { id: 'group', label: t('Gruppe', 'Group'), add: t('＋ Gruppe', '＋ Group'), icon: '☷' },
+]
+const kindOf = (c: StudioCharacter): CastKind => c.kind ?? 'person'
+
+const ROLE: Record<string, string> = {
+  main: t('Hauptbild', 'Main image'),
+  closeup: t('Nahaufnahme', 'Close-up'),
+  front: t('Vorn', 'Front'),
+  three_quarter: t('Dreiviertel', 'Three-quarter'),
+  profile: t('Profil', 'Profile'),
+  back: t('Rücken', 'Back'),
+  side: t('Seite', 'Side'),
+  rear: t('Hinten', 'Rear'),
+  interior: t('Innenraum', 'Interior'),
+  detail: t('Detail', 'Detail'),
+  sheet: t('Blatt', 'Sheet'),
+}
+
+const PLACEHOLDER: Record<CastKind, string> = {
+  person: 'a man in his forties with weathered northern European features, short dark hair, a three-day beard, a worn sand-coloured canvas jacket over a dark shirt, a faded red scarf, brass goggles pushed up on his forehead',
+  vehicle: 'a rusty sand-yellow 1970s four-door sedan, left-hand drive, a coarse wire mesh guard over the windscreen, a rusted air scoop on the hood, a roof rack with jerrycans, raised suspension, chunky off-road tyres',
+  prop: 'a red electric guitar with a worn body, silver hardware, a black strap and scuffed paint on the edges',
+  group: 'five desert raiders in dusty mismatched leather and canvas gear, different ages and faces, goggles and scarves',
+}
+
+const HINT: Record<CastKind, string> = {
+  person: t('Erst das Hauptbild: mehrere Kandidaten, eins wählen. Nahaufnahme und Ansichten entstehen danach einzeln mit ihm als Vorlage, nie alle in einem Bild (dort waren die Köpfe zu klein und die Augen kaputt). Kleine Gesichter rechnet NVAI-open danach mit der Nahaufnahme nach.',
+    'Start with the main image: several candidates, choose one. The close-up and the views are then made one by one with it as the reference, never all in one picture (the heads came out too small there and the eyes broke). Small faces are then recomputed from the close-up.'),
+  vehicle: t('Erst das Hauptbild, dann Seite, vorn, hinten und Innenraum einzeln mit ihm als Vorlage. Jedes Merkmal in die Beschreibung (Lenkradseite, Gitter, Hutze …): was dort fehlt, erfindet das Modell neu.',
+    'Start with the main image, then side, front, rear and interior one by one with it as the reference. Put every feature into the description (steering wheel side, mesh, scoop …): whatever is missing there the model invents anew.'),
+  prop: t('Requisiten als feste Vorlage: Ihr gewähltes Hauptbild lässt sich bei Figuren unter „Vorlagen“ mitgeben, dann tragen sie genau dieses Teil.',
+    'Props as a fixed reference: add their chosen main image to a character under “References”, and the character holds exactly this piece.'),
+  group: t('Für Statisten: ein Gruppenbild als Vorlage für Szenen mit vielen Leuten. Gesichter in Gruppen bleiben klein; wichtige Figuren besser als eigene Karte.',
+    'For extras: a group picture as the reference for scenes with many people. Faces in groups stay small; important characters work better as their own card.'),
+}
+
+interface Props {
+  /** Reiterleiste von Generieren (oben links) */
+  modeBar: ReactNode
+  /** Trenner zwischen den Spalten (Breite ziehen) */
+  splitter: ReactNode
+  projects: StudioProjectInfo[]
+  projectId: string
+  onChooseProject: (id: string) => void
+  onProjectsChanged: () => void
+  models: ModelInfo[]
+  studioEvent?: StudioChangedEvent | null
+  onOpenStudio?: (projectId: string) => void
+  onShowModels: () => void
+}
+
+export function CastWorkspace({ modeBar, splitter, projects, projectId, onChooseProject, onProjectsChanged, models,
+  studioEvent, onOpenStudio, onShowModels }: Props) {
+  const [p, setP] = useState<StudioProject | null>(null)
+  const [catalog, setCatalog] = useState<CastCatalog | null>(null)
+  const [cardId, setCardId] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [zoom, setZoom] = useState<{ ids: string[]; index: number } | null>(null)
+  const [newName, setNewName] = useState('')
+
+  useEffect(() => { api.studioCast().then(setCatalog).catch(() => {}) }, [])
+  const load = useCallback(() => {
+    if (!projectId) { setP(null); return }
+    api.studioProject(projectId).then(setP).catch((e) => setError(e instanceof Error ? e.message : String(e)))
+  }, [projectId])
+  useEffect(load, [load])
+  useEffect(() => {
+    if (studioEvent && studioEvent.project_id === projectId) load()
+  }, [studioEvent, projectId, load])
+  // Sicherheitsnetz: solange eine Karte rechnet, alle 5 s nachladen (falls ein Ereignis fehlt)
+  const computing = !!p?.characters?.some((c) => (c.jobs ?? []).length > 0)
+  useEffect(() => {
+    if (!computing) return
+    const h = window.setInterval(load, 5000)
+    return () => window.clearInterval(h)
+  }, [computing, load])
+
+  const cards = p?.characters ?? []
+  const card = cards.find((c) => c.id === cardId) ?? cards[0]
+
+  const run = async (command: string, params: Record<string, unknown>) => {
+    if (!p) return undefined
+    setError(null)
+    try {
+      const r = await api.studioCommand(p.id, command, params)
+      setP(r.project)
+      return r.result
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+      return undefined
+    }
+  }
+
+  const addCard = async (kind: CastKind) => {
+    const n = cards.filter((c) => kindOf(c) === kind).length + 1
+    const label = KINDS.find((k) => k.id === kind)?.label ?? ''
+    const r = await run('character.add', { name: `${label} ${n}`, kind })
+    if (r?.id) setCardId(r.id)
+  }
+
+  const createProject = async () => {
+    const name = newName.trim() || t('Neues Projekt', 'New project')
+    try {
+      const np = await api.studioCreate(name)
+      setNewName('')
+      onProjectsChanged()
+      onChooseProject(np.id)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const urlOf = (assetId: string) => p?.assets[assetId]?.url ?? ''
+  const thumb = (c: StudioCharacter) => {
+    const img = (c.images ?? []).find((i) => i.role === 'main' && i.chosen) ?? (c.images ?? []).find((i) => i.chosen)
+    return img ? urlOf(img.asset_id) : ''
+  }
+
+  const left = (
+    <section className="panel controls cast-controls">
+      {modeBar}
+      <div className="cast-project">
+        <label className="st-field">
+          <span>{t('Projekt (Karten, Bilder, Prompts und Einstellungen werden dort gespeichert)', 'Project (cards, images, prompts and settings are saved there)')}</span>
+          <select value={projectId} onChange={(e) => onChooseProject(e.target.value)}>
+            <option value="">{t('— Projekt wählen —', '— choose a project —')}</option>
+            {projects.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+        </label>
+        <div className="row-between cast-new-project">
+          <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={t('Neues Projekt …', 'New project …')}
+            onKeyDown={(e) => { if (e.key === 'Enter') void createProject() }} />
+          <button type="button" className="btn small ghost" onClick={() => void createProject()}>{t('Anlegen', 'Create')}</button>
+        </div>
+      </div>
+      {p && (
+        <>
+          <div className="cast-add">
+            {KINDS.map((k) => (
+              <button key={k.id} type="button" className="btn small" onClick={() => void addCard(k.id)}>{k.add}</button>
+            ))}
+          </div>
+          {cards.length === 0 && (
+            <p className="muted small">{t('Noch keine Karten. Lege Figuren, Fahrzeuge, Requisiten oder eine Gruppe an; im Studio sind sie dieselben Figuren (mit LoRA und Stimme).',
+              'No cards yet. Add characters, vehicles, props or a group; in the Studio they are the same characters (with LoRA and voice).')}</p>
+          )}
+          <div className="cast-list">
+            {KINDS.map((k) => {
+              const list = cards.filter((c) => kindOf(c) === k.id)
+              if (!list.length) return null
+              return (
+                <div key={k.id} className="cast-list-group">
+                  <span className="flow-label">{k.label}</span>
+                  {list.map((c) => {
+                    const url = thumb(c)
+                    return (
+                      <button key={c.id} type="button" className={`cast-row${card?.id === c.id ? ' active' : ''}`}
+                        onClick={() => setCardId(c.id)}>
+                        {url ? <img src={url} alt="" /> : <span className="cast-row-icon">{k.icon}</span>}
+                        <span className="cast-row-name">{c.name}</span>
+                        {(c.jobs ?? []).length > 0 && <span className="cast-row-busy">{t('rechnet …', 'computing …')}</span>}
+                        {c.error && <span className="warn-text small">!</span>}
+                      </button>
+                    )
+                  })}
+                </div>
+              )
+            })}
+          </div>
+          {card && (
+            <CardEditor key={card.id} p={p} card={card} cards={cards} models={models} run={run} urlOf={urlOf}
+              onOpenStudio={onOpenStudio} onShowModels={onShowModels} onDeleted={() => setCardId('')}
+              onError={setError} onProject={setP} />
+          )}
+        </>
+      )}
+      {error && <p className="warn-text small">{error}</p>}
+    </section>
+  )
+
+  const right = (
+    <section className="panel output cast-output">
+      {!p && <div className="placeholder">{t('Erst ein Projekt wählen oder anlegen: Karten gehören zu einem Projekt.', 'Choose or create a project first: cards belong to a project.')}</div>}
+      {p && !card && <div className="placeholder">{t('Links eine Karte anlegen.', 'Add a card on the left.')}</div>}
+      {p && card && catalog && (
+        <CardViews p={p} card={card} catalog={catalog} run={run} urlOf={urlOf} onZoom={(ids, index) => setZoom({ ids, index })}
+          onError={setError} reload={load} />
+      )}
+      {zoom && <Zoom urls={zoom.ids.map(urlOf)} index={zoom.index} onIndex={(i) => setZoom({ ...zoom, index: i })} onClose={() => setZoom(null)} />}
+    </section>
+  )
+
+  return <>{left}{splitter}{right}</>
+}
+
+// ------------------------------------------------------------------------------------------------ Karteneditor
+
+function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowModels, onDeleted, onError, onProject }: {
+  p: StudioProject
+  card: StudioCharacter
+  cards: StudioCharacter[]
+  models: ModelInfo[]
+  run: (command: string, params: Record<string, unknown>) => Promise<any>
+  urlOf: (assetId: string) => string
+  onOpenStudio?: (projectId: string) => void
+  onShowModels: () => void
+  onDeleted: () => void
+  onError: (e: string | null) => void
+  onProject: (p: StudioProject) => void
+}) {
+  const kind = kindOf(card)
+  const [name, setName] = useState(card.name)
+  const [desc, setDesc] = useState(card.description ?? '')
+  const [style, setStyle] = useState(card.style ?? '')
+  const [sure, setSure] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const refModels = useMemo(() => models.filter((m) => m.kind === 'image' && m.installed && m.runnable
+    && (m.features?.references ?? 0) > 0), [models])
+  const settings = card.settings ?? {}
+  const save = (fields: Record<string, unknown>) => void run('character.update', { id: card.id, ...fields })
+  const refs = card.refs ?? []
+  // Vorlagen aus anderen Karten: deren gewähltes Hauptbild (etwa ein Requisit für eine Figur)
+  const others = cards.filter((c) => c.id !== card.id).map((c) => ({ c, img: (c.images ?? []).find((i) => i.role === 'main' && i.chosen) }))
+    .filter((x) => x.img && !refs.includes(x.img.asset_id))
+  const hasImages = (card.images ?? []).length > 0
+
+  const upload = async (f: File) => {
+    try {
+      const a = await api.upload(f, p.folder ?? undefined)
+      await run('character.update', { id: card.id, refs: [...refs, a.id] })
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  return (
+    <div className="cast-editor">
+      <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }}
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f) }} />
+      <label className="st-field">
+        <span>{t('Name', 'Name')}</span>
+        <input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => { if (name.trim() && name !== card.name) save({ name }) }} />
+      </label>
+      <label className="st-field">
+        <span>{t('Art', 'Kind')}</span>
+        <select value={kind} disabled={hasImages} onChange={(e) => save({ kind: e.target.value })}
+          title={hasImages ? t('Die Art lässt sich nur ändern, solange die Karte keine Bilder hat.', 'The kind can only change while the card has no images.') : undefined}>
+          {KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+        </select>
+      </label>
+      <label className="st-field">
+        <span>{t('Beschreibung (englisch wirkt am besten): Aussehen, Bauweise, jedes Merkmal', 'Description: looks, construction, every feature')}</span>
+        <textarea rows={5} value={desc} placeholder={PLACEHOLDER[kind]} onChange={(e) => setDesc(e.target.value)}
+          onBlur={() => { if (desc !== (card.description ?? '')) save({ description: desc }) }} />
+      </label>
+      <details className="cast-style">
+        <summary>{t('Eigener Stil (sonst Studiofoto auf grauem Grund)', 'Own style (otherwise a studio photo on grey)')}</summary>
+        <textarea rows={3} value={style} placeholder={t('z. B. „A painted illustration in a soft watercolour style, plain paper background.“', 'e.g. “A painted illustration in a soft watercolour style, plain paper background.”')}
+          onChange={(e) => setStyle(e.target.value)} onBlur={() => { if (style !== (card.style ?? '')) save({ style }) }} />
+      </details>
+
+      <div className="st-field">
+        <span>{t('Vorlagen (gehen bei jedem Bild mit): Foto der Person, Requisiten', 'References (sent with every image): a photo of the person, props')}</span>
+        <div className="cast-refs">
+          {refs.map((id) => (
+            <figure key={id} className="cast-ref">
+              <img src={urlOf(id)} alt="" />
+              <button type="button" className="btn tiny ghost" onClick={() => save({ refs: refs.filter((x) => x !== id) })}
+                title={t('Vorlage entfernen', 'Remove reference')}>✕</button>
+            </figure>
+          ))}
+          <button type="button" className="btn small ghost" onClick={() => fileRef.current?.click()}>{t('Foto hochladen …', 'Upload photo …')}</button>
+          {others.length > 0 && (
+            <select value="" onChange={(e) => { if (e.target.value) save({ refs: [...refs, e.target.value] }) }}>
+              <option value="">{t('Hauptbild einer anderen Karte …', 'Main image of another card …')}</option>
+              {others.map(({ c, img }) => <option key={c.id} value={img!.asset_id}>{c.name}</option>)}
+            </select>
+          )}
+        </div>
+      </div>
+
+      <details className="cast-settings" open>
+        <summary>{t('Einstellungen der Karte', 'Card settings')}</summary>
+        <label className="st-field">
+          <span>{t('Bildmodell (braucht Referenzbilder für die Ansichten)', 'Image model (needs reference images for the views)')}</span>
+          <select value={settings.model_id ?? ''} onChange={(e) => save({ settings: { model_id: e.target.value || null } })}>
+            <option value="">{t('Empfohlen (FLUX 3 Klein)', 'Recommended (FLUX 3 Klein)')}</option>
+            {refModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        </label>
+        {refModels.length === 0 && (
+          <p className="hint warn small">{t('Kein Bildmodell mit Referenzbildern geladen. ', 'No image model with reference images downloaded. ')}
+            <button type="button" className="btn tiny" onClick={onShowModels}>{t('Modelle', 'Models')}</button></p>
+        )}
+        <div className="row-between">
+          <label className="st-field">
+            <span>{t('Kandidaten je Ansicht', 'Candidates per view')}</span>
+            <select value={settings.count ?? 2} onChange={(e) => save({ settings: { count: Number(e.target.value) } })}>
+              {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </label>
+          <label className="st-field">
+            <span>{t('Seed (leer = zufällig)', 'Seed (empty = random)')}</span>
+            <input type="number" value={settings.seed ?? ''} onChange={(e) => save({ settings: { seed: e.target.value === '' ? null : Number(e.target.value) } })} />
+          </label>
+        </div>
+        {kind === 'person' && (
+          <label className="check">
+            <input type="checkbox" checked={settings.face_fix !== false} onChange={(e) => save({ settings: { face_fix: e.target.checked } })} />
+            {t('Kleine Gesichter in „Vorn“ und „Dreiviertel“ automatisch nachrechnen', 'Recompute small faces in “Front” and “Three-quarter” automatically')}
+          </label>
+        )}
+      </details>
+
+      {kind === 'person' && (
+        <p className="muted small">
+          {t('LoRA und Stimme dieser Figur stellst du im Studio unter „Figuren“ ein; dort ist es dieselbe Karte.', 'LoRA and voice of this character are set in the Studio under “Characters”; it is the same card there.')}
+          {onOpenStudio && <> <button type="button" className="btn tiny ghost" onClick={() => onOpenStudio(p.id)}>{t('Studio öffnen', 'Open Studio')}</button></>}
+        </p>
+      )}
+      <p className="hint small">{HINT[kind]}</p>
+      <div className="row-between">
+        {!sure
+          ? <button type="button" className="btn small ghost danger" onClick={() => setSure(true)}>{t('Karte löschen', 'Delete card')}</button>
+          : (
+            <span>
+              {t('Karte löschen? Ihre Bilder bleiben im Projektordner. ', 'Delete the card? Its images stay in the project folder. ')}
+              <button type="button" className="btn small danger" onClick={async () => {
+                const r = await api.studioCommand(p.id, 'character.delete', { id: card.id }).catch((e) => { onError(String(e?.message ?? e)); return null })
+                if (r) { onProject(r.project); onDeleted() }
+              }}>{t('Löschen', 'Delete')}</button>
+              <button type="button" className="btn small ghost" onClick={() => setSure(false)}>{t('Abbrechen', 'Cancel')}</button>
+            </span>
+          )}
+      </div>
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------------------------------------ Ansichten
+
+function CardViews({ p, card, catalog, run, urlOf, onZoom, onError, reload }: {
+  p: StudioProject
+  card: StudioCharacter
+  catalog: CastCatalog
+  run: (command: string, params: Record<string, unknown>) => Promise<any>
+  urlOf: (assetId: string) => string
+  onZoom: (assetIds: string[], index: number) => void
+  onError: (e: string | null) => void
+  reload: () => void
+}) {
+  const kind = kindOf(card)
+  const roles = catalog.kinds[kind] ?? []
+  const images = card.images ?? []
+  const mainChosen = images.some((i) => i.role === 'main' && i.chosen)
+  const chosenViews = images.filter((i) => i.chosen && i.role !== 'sheet').length
+  const [sheetBusy, setSheetBusy] = useState(false)
+  return (
+    <div className="cast-views">
+      <div className="cast-views-head">
+        <h2>{card.name}</h2>
+        <span className="muted small">{KINDS.find((k) => k.id === kind)?.label}</span>
+        {card.error && <p className="warn-text small">{card.error}</p>}
+      </div>
+      {roles.map((r) => (
+        <RoleRow key={r.role} p={p} card={card} role={r.role} size={`${r.width} × ${r.height}`} faceFix={r.face_fix}
+          locked={r.role !== 'main' && !mainChosen} run={run} urlOf={urlOf} onZoom={onZoom} onError={onError} reload={reload} />
+      ))}
+      <div className="cast-role">
+        <div className="cast-role-head">
+          <h3>{ROLE.sheet}</h3>
+          <span className="muted small">{catalog.sheet.width} × {catalog.sheet.height}</span>
+          <button type="button" className="btn small" disabled={!mainChosen || chosenViews < 2 || sheetBusy}
+            title={t('Setzt die gewählten Bilder ohne KI zu einem Blatt zusammen: Referenz für Videomodelle, die eine Figur aus einem Bild lernen (MiniMax H3).',
+              'Puts the chosen images together into one sheet without AI: a reference for video models that learn a character from one picture (MiniMax H3).')}
+            onClick={async () => {
+              setSheetBusy(true)
+              try { await api.castSheet(p.id, card.id); reload() } catch (e) { onError(e instanceof Error ? e.message : String(e)) }
+              setSheetBusy(false)
+            }}>{sheetBusy ? t('Setzt zusammen …', 'Composing …') : t('Blatt zusammensetzen', 'Compose sheet')}</button>
+        </div>
+        <Candidates p={p} card={card} images={images.filter((i) => i.role === 'sheet')} run={run} urlOf={urlOf} onZoom={onZoom} onError={onError} reload={reload} />
+      </div>
+    </div>
+  )
+}
+
+function RoleRow({ p, card, role, size, faceFix, locked, run, urlOf, onZoom, onError, reload }: {
+  p: StudioProject
+  card: StudioCharacter
+  role: string
+  size: string
+  faceFix: boolean
+  locked: boolean
+  run: (command: string, params: Record<string, unknown>) => Promise<any>
+  urlOf: (assetId: string) => string
+  onZoom: (assetIds: string[], index: number) => void
+  onError: (e: string | null) => void
+  reload: () => void
+}) {
+  const images = (card.images ?? []).filter((i) => i.role === role)
+  const running = (card.jobs ?? []).filter((j) => j.role === role)
+  const count = card.settings?.count ?? 2
+  const [promptOpen, setPromptOpen] = useState(false)
+  const [prompt, setPrompt] = useState<string | null>(null)
+  const [own, setOwn] = useState(false)
+  const [sending, setSending] = useState(false)
+  const loadPrompt = useCallback(() => {
+    api.castPrompt(p.id, card.id, role).then((r) => { setPrompt(r.prompt); setOwn(r.own) }).catch(() => {})
+  }, [p.id, card.id, role])
+  useEffect(() => { if (promptOpen) loadPrompt() }, [promptOpen, loadPrompt, card.description, card.style, card.prompts])
+
+  const generate = async () => {
+    setSending(true)
+    onError(null)
+    try {
+      const r = await api.castGenerate(p.id, card.id, { role })
+      trackJob({ id: r.job, kind: 'txt2img', status: 'queued', progress: 0, stage: '', asset_ids: [], params: {}, error: null } as any)
+      reload()
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e))
+    }
+    setSending(false)
+  }
+  const saveOwn = (text: string | null) => {
+    const prompts = { ...(card.prompts ?? {}) }
+    if (text && text.trim()) prompts[role] = text
+    else delete prompts[role]
+    void run('character.update', { id: card.id, prompts })
+  }
+
+  return (
+    <div className={`cast-role${locked ? ' locked' : ''}`}>
+      <div className="cast-role-head">
+        <h3>{ROLE[role] ?? role}</h3>
+        <span className="muted small">{size}{faceFix ? t(' · Gesicht wird bei Bedarf nachgerechnet', ' · face recomputed when needed') : ''}</span>
+        {running.length > 0
+          ? running.map((j) => <RunningJob key={j.job} jobId={j.job} fix={!!j.fixed_from} />)
+          : (
+            <button type="button" className="btn small primary" disabled={locked || sending} onClick={() => void generate()}
+              title={locked ? t('Erst ein Hauptbild erzeugen und wählen: Diese Ansicht entsteht mit ihm als Vorlage.', 'Generate and choose a main image first: this view uses it as its reference.') : undefined}>
+              {images.length ? t(`Neu erzeugen (${count})`, `Generate again (${count})`) : t(`Erzeugen (${count})`, `Generate (${count})`)}
+            </button>
+          )}
+      </div>
+      <details className="cast-prompt" onToggle={(e) => setPromptOpen((e.target as HTMLDetailsElement).open)}>
+        <summary>{own ? t('Eigener Prompt', 'Own prompt') : t('Prompt', 'Prompt')}</summary>
+        {prompt !== null && (
+          <>
+            <textarea rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+            <div className="row-between">
+              <button type="button" className="btn tiny" onClick={() => saveOwn(prompt)}>{t('Als eigenen Prompt merken', 'Keep as own prompt')}</button>
+              {own && <button type="button" className="btn tiny ghost" onClick={() => saveOwn(null)}>{t('Zurück zur Vorlage', 'Back to the template')}</button>}
+            </div>
+          </>
+        )}
+      </details>
+      <Candidates p={p} card={card} images={images} run={run} urlOf={urlOf} onZoom={onZoom} onError={onError} reload={reload} />
+    </div>
+  )
+}
+
+function RunningJob({ jobId, fix }: { jobId: string; fix: boolean }) {
+  const j = useJob(jobId)
+  const pct = j ? Math.round((j.progress ?? 0) * 100) : 0
+  return (
+    <span className="cast-running small">
+      {fix ? t('rechnet das Gesicht nach', 'recomputing the face') : t('rechnet', 'computing')}
+      {j && isActive(j) ? ` · ${pct} %` : ' …'}{j?.stage ? ` · ${j.stage}` : ''}
+    </span>
+  )
+}
+
+function Candidates({ p, card, images, run, urlOf, onZoom, onError, reload }: {
+  p: StudioProject
+  card: StudioCharacter
+  images: StudioCastImage[]
+  run: (command: string, params: Record<string, unknown>) => Promise<any>
+  urlOf: (assetId: string) => string
+  onZoom: (assetIds: string[], index: number) => void
+  onError: (e: string | null) => void
+  reload: () => void
+}) {
+  const [info, setInfo] = useState<string | null>(null)
+  if (!images.length) return null
+  const ids = images.map((i) => i.asset_id)
+  const shown = images.find((i) => i.id === info)
+  const name = (assetId: string) => {
+    const c = (p.characters ?? []).find((x) => (x.images ?? []).some((i) => i.asset_id === assetId))
+    return c ? c.name : assetId
+  }
+  return (
+    <>
+      <div className="cast-cands">
+        {images.map((img, k) => (
+          <figure key={img.id} className={`cast-cand${img.chosen ? ' chosen' : ''}`}>
+            <img src={urlOf(img.asset_id)} alt="" onClick={() => void run('character.image', { id: card.id, image_id: img.id, chosen: true })}
+              onDoubleClick={() => onZoom(ids, k)}
+              title={img.chosen ? t('Gewählt · Doppelklick: groß', 'Chosen · double-click: large') : t('Klick: wählen · Doppelklick: groß', 'Click: choose · double-click: large')} />
+            <figcaption>
+              <span>{img.chosen ? t('✓ gewählt', '✓ chosen') : ''}{img.fixed_from ? t(' · Gesicht nachgerechnet', ' · face recomputed') : ''}</span>
+              <span className="cast-cand-tools">
+                <button type="button" className="btn tiny ghost" onClick={() => onZoom(ids, k)} title={t('Groß ansehen', 'View large')}>⤢</button>
+                <button type="button" className="btn tiny ghost" onClick={() => setInfo(info === img.id ? null : img.id)}
+                  title={t('Prompt und Einstellungen', 'Prompt and settings')}>ⓘ</button>
+                {kindOf(card) === 'person' && img.role !== 'sheet' && img.role !== 'back' && (
+                  <button type="button" className="btn tiny ghost" title={t('Gesicht mit Nahaufnahme oder Hauptbild nachrechnen (neues Bild)', 'Recompute the face from the close-up or main image (new image)')}
+                    onClick={async () => {
+                      try { await api.castFace(p.id, card.id, img.id); reload() } catch (e) { onError(e instanceof Error ? e.message : String(e)) }
+                    }}>☺</button>
+                )}
+                <button type="button" className="btn tiny ghost" title={t('Aus der Karte nehmen (die Datei bleibt im Projektordner)', 'Remove from the card (the file stays in the project folder)')}
+                  onClick={() => void run('character.image', { id: card.id, image_id: img.id, delete: true })}>✕</button>
+              </span>
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+      {shown && (
+        <div className="cast-info small">
+          {shown.prompt && <p><b>{t('Prompt', 'Prompt')}:</b> {shown.prompt}</p>}
+          <p className="muted">{settingsText(shown.settings, name)}</p>
+        </div>
+      )}
+    </>
+  )
+}
+
+function settingsText(s: Record<string, any>, name: (assetId: string) => string): string {
+  const parts: string[] = []
+  if (s.face_fix) parts.push(t('Gesicht nachgerechnet', 'face recomputed') + (s.reference_asset_id ? ` (${t('Vorlage', 'reference')}: ${name(s.reference_asset_id)})` : ''))
+  if (s.added) parts.push(t('übernommen', 'added'))
+  if (s.composed_from) parts.push(t('zusammengesetzt aus', 'composed from') + ' ' + Object.keys(s.composed_from).map((r) => ROLE[r] ?? r).join(', '))
+  if (s.model_id) parts.push(String(s.model_id))
+  if (s.width && s.height) parts.push(`${s.width} × ${s.height}`)
+  if (s.seed !== undefined && s.seed !== null) parts.push(`Seed ${s.seed}`)
+  if (s.steps) parts.push(t(`${s.steps} Schritte`, `${s.steps} steps`))
+  if (s.cfg) parts.push(`CFG ${s.cfg}`)
+  if (Array.isArray(s.reference_asset_ids) && s.reference_asset_ids.length) {
+    parts.push(t('Vorlagen', 'references') + ': ' + s.reference_asset_ids.map(name).join(', '))
+  }
+  if (Array.isArray(s.loras) && s.loras.length) parts.push('LoRA: ' + s.loras.map((l: any) => l.model_id).join(', '))
+  return parts.join(' · ')
+}
+
+function Zoom({ urls, index, onIndex, onClose }: { urls: string[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+      else if (e.key === 'ArrowRight') onIndex(Math.min(urls.length - 1, index + 1))
+      else if (e.key === 'ArrowLeft') onIndex(Math.max(0, index - 1))
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [urls.length, index, onIndex, onClose])
+  return (
+    <div className="cast-zoom" onClick={onClose}>
+      <img src={urls[index]} alt="" onClick={(e) => e.stopPropagation()} />
+      {urls.length > 1 && <span className="cast-zoom-count">{index + 1} / {urls.length}</span>}
+    </div>
+  )
+}

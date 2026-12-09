@@ -10,16 +10,17 @@
 // während des Ziehens nur eine Vorschau.
 
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react'
-import { TPS, type StudioClip, type StudioLane, type StudioMarker, type StudioProject, type StudioScene, type StudioTrack } from '../api'
+import { TPS, type StudioClip, type StudioLane, type StudioMarker, type StudioProject, type StudioScene, type StudioText, type StudioTrack } from '../api'
 import { t } from '../i18n'
 import { clipEnd, clipLength, clipSpeed, decimal, frameTicks, keyTime, sec, shortTime, snapFrame, trackLabel, trackName, tracksOf } from './time'
 
-export type SelType = 'scene' | 'clip' | 'marker' | 'asset' | 'transition'
+export type SelType = 'scene' | 'clip' | 'marker' | 'asset' | 'transition' | 'text'
 /** Auswahl; `ids` bei mehreren Objekten derselben Art (enthält `id`). Ein Übergang hat die ID seines Clips. */
 export type Selection = { type: SelType; id: string; ids?: string[] } | null
 export const selIds = (s: Selection, type: SelType): string[] => (s && s.type === type ? s.ids ?? [s.id] : [])
 export const ASSET_MIME = 'application/x-nvai-asset'
-export type Tool = 'select' | 'razor' | 'scale'
+/** 'text' (seit 1.9.0): im Monitor klicken setzt einen Textblock, Ziehen verschiebt ihn */
+export type Tool = 'select' | 'razor' | 'scale' | 'text'
 
 /** Was ein Rechtsklick getroffen hat; `at` ist die Zeit an der Maus (auf ganze Bilder). */
 /** Ein Clip samt den Clips, mit denen er verknüpft ist (clip.link, seit 3.12.2026; wie FilmCraft): sie bilden eine
@@ -34,6 +35,7 @@ export type MenuTarget =
   | { kind: 'scene'; id: string; at: number }
   | { kind: 'marker'; id: string; at: number }
   | { kind: 'transition'; id: string; at: number }
+  | { kind: 'text'; id: string; at: number }
   | { kind: 'track-head'; track: string; at: number }
   | { kind: 'track'; track: string; at: number }
   | { kind: 'lane'; lane: StudioLane; at: number }
@@ -61,7 +63,7 @@ const LANES: { id: StudioLane; label: string; height: number }[] = [
   { id: 'music', label: t('Musik', 'Music'), height: 30 },
   { id: 'sfx', label: t('Klang', 'Sound'), height: 30 },
 ]
-const trackHeight = (tr: StudioTrack) => (tr.kind === 'audio' ? 32 : tr.id === 'V1' ? 52 : 40)
+const trackHeight = (tr: StudioTrack) => (tr.kind === 'audio' ? 32 : tr.kind === 'text' ? 28 : tr.id === 'V1' ? 52 : 40)
 const HEAD = 92
 const SNAP_PX = 9 // wie FilmCraft
 
@@ -73,6 +75,7 @@ export const TRANSITION_LABEL: Record<string, string> = {
 }
 
 type DragKind = 'scene-move' | 'scene-end' | 'clip-move' | 'clip-start' | 'clip-end' | 'marker' | 'playhead' | 'marquee' | 'transition-end'
+  | 'text-move' | 'text-start' | 'text-end'
 interface Drag {
   kind: DragKind
   id: string
@@ -114,6 +117,7 @@ const ICON = {
       <path d="M8.4 7.6 12.6 3.4M9.4 3.2h3.4v3.4" />
     </>
   ),
+  text: <path d="M3 3.2h10M8 3.2v10.2M6.2 13.4h3.6" strokeWidth="1.8" />,
   eye: (
     <>
       <path d="M1.2 8S3.6 3.8 8 3.8 14.8 8 14.8 8 12.4 12.2 8 12.2 1.2 8 1.2 8z" />
@@ -241,6 +245,7 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
     for (const s of p.scenes) if (!except.has(s.id)) points.push(s.start, s.start + s.duration)
     for (const c of p.clips) if (!except.has(c.id)) points.push(c.start, clipEnd(c))
     for (const m of p.markers) if (!except.has(m.id)) points.push(m.at)
+    for (const x of p.texts ?? []) if (!except.has(x.id)) points.push(x.start, x.start + x.duration)
     return points
   }
   /** Verschiebung, die eine der Kanten auf das nächste Ziel legt (innerhalb von SNAP_PX). */
@@ -385,6 +390,26 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
       const c = p.clips.find((x) => x.id === drag.id)!
       delta = Math.round(delta / frame) * frame
       delta = Math.max(frame - (c.transition?.duration ?? 0), Math.min(delta, clipLength(c) - (c.transition?.duration ?? 0)))
+    } else if (drag.kind === 'text-move') {
+      const group = texts.filter((x) => drag.ids.includes(x.id))
+      const g = group.find((x) => x.id === drag.id)!
+      ;({ delta, at: snapAt } = settle([g.start, g.start + g.duration]))
+      delta = Math.max(delta, -Math.min(...group.map((x) => x.start)))
+      const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => (el as HTMLElement).dataset?.track) as HTMLElement | undefined
+      const target = under?.dataset.track
+      if (target && p.tracks.find((tr) => tr.id === target)?.kind === 'text') {
+        const n = tracksOf(p, 'text').length
+        shift = trackIndex(target) - trackIndex(g.track)
+        for (const x of group) shift = Math.max(-trackIndex(x.track), Math.min(n - 1 - trackIndex(x.track), shift))
+      }
+    } else if (drag.kind === 'text-start') {
+      const x = texts.find((o) => o.id === drag.id)!
+      ;({ delta, at: snapAt } = settle([x.start]))
+      delta = Math.max(-x.start, Math.min(delta, x.duration - frame))
+    } else if (drag.kind === 'text-end') {
+      const x = texts.find((o) => o.id === drag.id)!
+      ;({ delta, at: snapAt } = settle([x.start + x.duration]))
+      delta = Math.max(frame - x.duration, delta)
     }
     setDrag({ ...drag, delta, shift, moved, snapAt })
   }
@@ -396,6 +421,10 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
     if (!d || d.kind === 'playhead') return
     if (d.kind === 'marquee') {
       finishMarquee(d)
+      return
+    }
+    if (d.kind === 'text-move' && !d.moved) {
+      showText(d.id)
       return
     }
     if (!d.moved || (d.delta === 0 && d.shift === 0)) return
@@ -425,6 +454,35 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
     } else if (d.kind === 'transition-end') {
       const c = p.clips.find((x) => x.id === d.id)!
       if (c.transition) await onCommand('clip.update', { id: c.id, transition: { kind: c.transition.kind, duration: c.transition.duration + d.delta } })
+    } else if (d.kind === 'text-move') {
+      // in Zugrichtung zuerst den vordersten: sonst stieße ein Block kurz an seinen noch nicht verschobenen Nachbarn
+      const group = texts.filter((x) => d.ids.includes(x.id)).sort((a, b) => (d.delta > 0 ? b.start - a.start : a.start - b.start))
+      await many('text.update', group.map((x) => {
+        const track = d.shift ? tracksOf(p, 'text')[trackIndex(x.track) + d.shift]?.id ?? x.track : x.track
+        return { id: x.id, start: x.start + d.delta, ...(track !== x.track ? { track } : {}) }
+      }))
+    } else if (d.kind === 'text-start') {
+      const x = texts.find((o) => o.id === d.id)!
+      await onCommand('text.update', { id: x.id, start: x.start + d.delta, duration: x.duration - d.delta })
+    } else if (d.kind === 'text-end') {
+      const x = texts.find((o) => o.id === d.id)!
+      await onCommand('text.update', { id: x.id, duration: x.duration + d.delta })
+    }
+  }
+
+  /** Abspielkopf in den Block setzen, wenn er außerhalb steht: Die Vorschau zeigt den Text erst dann (zum Platzieren). */
+  const showText = (id: string) => {
+    const x = texts.find((o) => o.id === id)
+    if (!x || (playhead >= x.start && playhead < x.start + x.duration)) return
+    const settled = Math.min(x.duration / 2, Math.round((x.anim_in?.seconds ?? 0) * TPS))
+    onPlayhead(snapFrame(p, x.start + settled))
+  }
+
+  const addText = async (e: RMouseEvent, track: string) => {
+    const res = await onCommand('text.add', { track, start: snapPoint(timeAt(e.clientX), magnet || e.shiftKey) })
+    if (res?.id) {
+      onSelect({ type: 'text', id: res.id })
+      window.dispatchEvent(new CustomEvent('nvai:text-edit', { detail: res.id }))
     }
   }
 
@@ -472,6 +530,11 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
     if (drag?.id === c.id && drag.kind === 'clip-start') length -= drag.delta
     if (drag?.id === c.id && drag.kind === 'clip-end') length += drag.delta
     return { left: sec(clipStart(c)) * zoom, width: Math.max(3, sec(length) * zoom) }
+  }
+  const texts: StudioText[] = p.texts ?? []
+  const shownTextTrack = (x: StudioText) => {
+    if (!moving('text-move', x.id) || !drag!.shift) return x.track
+    return tracksOf(p, 'text')[trackIndex(x.track) + drag!.shift]?.id ?? x.track
   }
   const shownTrack = (c: StudioClip) => {
     if (!moving('clip-move', c.id) || !drag!.shift) return c.track
@@ -626,6 +689,58 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
     )
   }
 
+  /** Textblock auf einer Textspur (seit 1.9.0): anklicken wählt (und setzt den Abspielkopf hinein), ziehen verschiebt,
+   * auch auf eine andere Textspur, Kanten trimmen, Rauten = Animations-Keys. Doppelklick: Text bearbeiten. */
+  const textEl = (x: StudioText, track: StudioTrack) => {
+    let start = x.start
+    let duration = x.duration
+    if (moving('text-move', x.id)) start += drag!.delta
+    if (drag?.id === x.id && drag.kind === 'text-start') {
+      start += drag.delta
+      duration -= drag.delta
+    }
+    if (drag?.id === x.id && drag.kind === 'text-end') duration += drag.delta
+    const first = (x.text ?? '').split('\n')[0].trim()
+    return (
+      <div
+        key={x.id}
+        data-text-id={x.id}
+        className={`st-textblock${isSel('text', x.id) ? ' st-sel' : ''}${track.hidden ? ' st-muted' : ''}`}
+        style={{ left: sec(start) * zoom, width: Math.max(6, sec(duration) * zoom) }}
+        title={`${x.text || t('(leer)', '(empty)')} · ${x.font}${x.keys?.length ? ' · ' + t(`${x.keys.length} Keys`, `${x.keys.length} keys`) : ''}\n${t('Doppelklick: Text bearbeiten · Rauten: Keys (Klick springt hin, Doppelklick löscht)', 'Double click: edit the text · Diamonds: keys (click jumps there, double click deletes)')}`}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return
+          if (tool === 'razor' || tool === 'scale') {
+            e.stopPropagation()
+            onSelect({ type: 'text', id: x.id })
+            onPlayhead(snapFrame(p, timeAt(e.clientX)))
+            return
+          }
+          const group = pick(e, 'text', x.id)
+          if (group) begin(e, 'text-move', x.id, group)
+          else e.stopPropagation()
+        }}
+        onDoubleClick={(e) => {
+          e.stopPropagation()
+          onSelect({ type: 'text', id: x.id })
+          window.dispatchEvent(new CustomEvent('nvai:text-edit', { detail: x.id }))
+        }}
+        onContextMenu={(e) => menuAt(e, { kind: 'text', id: x.id, at: snapFrame(p, timeAt(e.clientX)) }, 'text', x.id)}
+      >
+        <span className="st-text-glyph">T</span>
+        <span className="st-label">{first || t('(leer)', '(empty)')}</span>
+        {(x.keys ?? []).map((k) => (
+          <span key={k.at} className="st-key" style={{ left: sec(k.at) * zoom }}
+            title={t('Key · Klick: hinspringen, Doppelklick: löschen', 'Key · Click: jump there, double click: delete')}
+            onPointerDown={(e) => { e.stopPropagation(); onSelect({ type: 'text', id: x.id }); onPlayhead(x.start + k.at) }}
+            onDoubleClick={(e) => { e.stopPropagation(); onCommand('text.key', { id: x.id, at: x.start + k.at, delete: true }) }} />
+        ))}
+        <span className="st-edge st-edge-start" onPointerDown={(e) => { e.stopPropagation(); onSelect({ type: 'text', id: x.id }); begin(e, 'text-start', x.id) }} />
+        <span className="st-edge" onPointerDown={(e) => { e.stopPropagation(); onSelect({ type: 'text', id: x.id }); begin(e, 'text-end', x.id) }} />
+      </div>
+    )
+  }
+
   /** Übergang als eigener Block auf dem Schnitt, über dem Bild (Nutzer 27.10.2026: „soll gleich in der Videospur
    * liegen, über dem Video“): anklicken wählt ihn, die rechte Kante ändert die Dauer. */
   const transitionEl = (c: StudioClip) => {
@@ -688,7 +803,7 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
         {tr.id}
         {trackName(tr) && <span className="st-track-label"> {trackName(tr)}</span>}
       </span>
-      {tr.kind === 'video' && (
+      {tr.kind !== 'audio' && (
         <button
           className={`st-icon${tr.hidden ? ' off' : ''}`}
           title={tr.hidden ? t(`${tr.id} einblenden`, `Show ${tr.id}`) : t(`${tr.id} ausblenden (Bild aus, auch im Export)`, `Hide ${tr.id} (picture off, also in the export)`)}
@@ -697,13 +812,15 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
           <Icon name={tr.hidden ? 'eyeOff' : 'eye'} />
         </button>
       )}
-      <button
-        className={`st-icon${tr.muted ? ' off' : ''}`}
-        title={tr.muted ? t(`Ton von ${tr.id} an`, `Unmute ${tr.id}`) : t(`${tr.id} stumm schalten (auch im Export)`, `Mute ${tr.id} (also in the export)`)}
-        onClick={() => onCommand('track.update', { id: tr.id, muted: !tr.muted })}
-      >
-        <Icon name={tr.muted ? 'soundOff' : 'sound'} />
-      </button>
+      {tr.kind !== 'text' && (
+        <button
+          className={`st-icon${tr.muted ? ' off' : ''}`}
+          title={tr.muted ? t(`Ton von ${tr.id} an`, `Unmute ${tr.id}`) : t(`${tr.id} stumm schalten (auch im Export)`, `Mute ${tr.id} (also in the export)`)}
+          onClick={() => onCommand('track.update', { id: tr.id, muted: !tr.muted })}
+        >
+          <Icon name={tr.muted ? 'soundOff' : 'sound'} />
+        </button>
+      )}
     </>
   )
 
@@ -724,6 +841,11 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
         title={t('Skalieren (Z): im Monitor ziehen setzt einen Keyframe am Abspielkopf, Klick setzt den Fokuspunkt. Rauten auf dem Clip: Klick springt hin, Doppelklick löscht',
           'Scale (Z): dragging in the monitor sets a keyframe at the playhead, a click sets the focus point. Diamonds on the clip: a click jumps there, a double click deletes')}>
         <Icon name="scale" /><kbd>Z</kbd>
+      </button>
+      <button className={`st-tool${tool === 'text' ? ' active' : ''}`} onClick={() => onTool('text')}
+        title={t('Text (T): im Monitor klicken setzt einen Textblock am Abspielkopf, Ziehen verschiebt ihn. Doppelklick auf eine Textspur fügt dort einen ein',
+          'Text (T): a click in the monitor places a text block at the playhead, dragging moves it. A double click on a text track adds one there')}>
+        <Icon name="text" /><kbd>T</kbd>
       </button>
       <button className={`st-tool${magnet ? ' active' : ''}`} onClick={() => onMagnet(!magnet)}
         title={magnet
@@ -776,7 +898,25 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
         )}
         <div className="st-section">{t('Schnitt', 'Edit')}</div>
         {p.tracks.map((tr) =>
-          row(
+          tr.kind === 'text' ? row(
+            tr.id,
+            trackHead(tr),
+            trackHeight(tr),
+            <>{texts.filter((x) => shownTextTrack(x) === tr.id).map((x) => textEl(x, tr))}</>,
+            {
+              className: `st-body st-track st-text-track${tr.hidden ? ' st-hidden' : ''}`,
+              'data-track': tr.id,
+              onPointerDown: (e: RPointerEvent) => startMarquee(e, 'edit'),
+              onDoubleClick: (e: RMouseEvent) => e.target === e.currentTarget && addText(e, tr.id),
+              onContextMenu: (e: RMouseEvent) => e.target === e.currentTarget && menuAt(e, { kind: 'track', track: tr.id, at: snapFrame(p, timeAt(e.clientX)) }),
+              title: t('Doppelklick: Textblock einfügen · Rechtsklick: Menü', 'Double-click: add a text block · Right-click: menu'),
+            },
+            {
+              className: `st-head st-track-head${tr.hidden ? ' st-off' : ''}`,
+              onContextMenu: (e: RMouseEvent) => menuAt(e, { kind: 'track-head', track: tr.id, at: playhead }),
+              title: t('Rechtsklick: Spuren hinzufügen oder entfernen', 'Right-click: add or remove tracks'),
+            },
+          ) : row(
             tr.id,
             trackHead(tr),
             trackHeight(tr),

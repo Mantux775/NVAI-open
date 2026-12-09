@@ -144,7 +144,7 @@ button.flow-chip { cursor: pointer; font: inherit; font-size: 12px; }
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px;
   display: grid; gap: 10px; margin: 12px 18px 0;
 }
-.flow-intents { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.flow-intents { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .flow-intent {
   background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px; text-align: left;
   display: grid; gap: 4px; align-content: start; color: var(--text); font: inherit; cursor: pointer;

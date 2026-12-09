@@ -386,7 +386,6 @@ export function PrintTips() {
           'Run it without a search box first. Afterwards the bar above the video shows per shot whether the print was found; only where it was not (red), drag a rough rectangle around the product and run it again.')}</li>
         <li>{t('Kleine Produkte neben einem Gesicht (rund 60 px) gleich mit Suchbereich: sonst sucht es Minuten und kann die Wange oder eine Wand nehmen. Mit Suchbereich in rund 25 s.',
           'Small products next to a face (about 60 px) with a search box right away: otherwise the search takes minutes and may take a cheek or a wall. With a search box in about 25 s.')}</li>
-        <li>{t('Vor dem Hochskalieren anwenden, das Ergebnis danach ×2 rechnen.', 'Apply it before upscaling, then upscale the result ×2.')}</li>
         <li>{t('Dreht sich das Etikett um mehr als etwa 30°, braucht diese Seite eine eigene Vorlage. Nahaufnahmen, in denen das Video den Druck schon richtig zeichnet, bleiben unverändert.',
           'If the label turns by more than about 30°, that side needs its own reference. Close-ups in which the video already draws the print right stay as they are.')}</li>
         <li>{t('„Verfolgung ansehen“ zeigt grün, wo der Druck sitzt, orange, wo es unsicher war, hellblau die Suchbereiche.',

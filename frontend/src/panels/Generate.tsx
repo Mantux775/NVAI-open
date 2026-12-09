@@ -17,8 +17,9 @@ function chainWheel(el: HTMLDivElement | null) {
     page.scrollBy({ top: e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? page.clientHeight : 1) })
   }, { passive: false })
 }
-import { api, LORA_BASE_LABEL, SPEECH_LANGUAGES, type SpeechLanguage, type ExpandTarget, type LoraRef, type LoraUploadResult, type Asset, type GenKind, type Health, type Job, type Mesh3DParams, type ModelInfo, type RestoreMode, type ServerEvent, type SparseAttention, type StudioProjectInfo } from '../api'
+import { api, LORA_BASE_LABEL, SPEECH_LANGUAGES, type SpeechLanguage, type ExpandTarget, type LoraRef, type LoraUploadResult, type Asset, type GenKind, type Health, type Job, type Mesh3DParams, type ModelInfo, type RestoreMode, type ServerEvent, type SparseAttention, type StudioChangedEvent, type StudioProjectInfo, type CastStartRefs } from '../api'
 import { LoraUpload } from '../components/LoraFile'
+import { CastPicker } from '../components/CastPicker'
 import { AssetView } from '../components/AssetView'
 import type { Downloads } from '../downloads'
 import { ContentBadge } from '../components/ContentBadge'
@@ -27,6 +28,7 @@ import { ModelTip, Recommendations } from '../components/Recommendations'
 import { ModelEstimate } from '../components/HardwareInfo'
 import { Lightbox } from '../components/Lightbox'
 import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
+import { CastWorkspace } from './Cast'
 import { BLOCKING_WORKFLOW, BlockingGuide, blockingModel, takesBlocking } from '../components/BlockingGuide'
 import { PhotoCrop } from '../components/PhotoCrop'
 import { locale, t } from '../i18n'
@@ -58,12 +60,14 @@ const dec = (n: number, digits: number) =>
 const shortName = (m: ModelInfo) => m.name.split(' (')[0].split(', ')[0]
 
 // "restore" (seit 0.5.11) erzeugt nichts Neues, sondern bessert ein Foto aus: eigener Reiter, eigener Endpunkt.
-type Mode = GenKind | 'restore'
+// "cast" (seit 1.9.0): Charakterblätter, eigener Reiter mit eigener Oberfläche (panels/Cast.tsx)
+type Mode = GenKind | 'restore' | 'cast'
 
 const MODES: { id: Mode; label: string; icon: string }[] = [
   { id: 'image', label: t('Bild', 'Image'), icon: '▣' },
   { id: 'audio', label: t('Audio', 'Audio'), icon: '♪' },
   { id: 'speech', label: t('Sprache', 'Speech'), icon: '❝' },
+  { id: 'cast', label: t('Charakterblätter', 'Character sheets'), icon: '☺' },
   { id: 'video', label: t('Video', 'Video'), icon: '▶' },
   { id: '3d', label: '3D', icon: '◈' },
   { id: 'restore', label: t('Restaurieren', 'Restore'), icon: '✦' },
@@ -84,6 +88,9 @@ const IMAGE_SIZES = [
   { label: t('1344 × 768 — breit, Panorama', '1344 × 768 — wide, panorama'), w: 1344, h: 768 },
   { label: t('512 × 512 — Icon/Tile', '512 × 512 — icon/tile'), w: 512, h: 512 },
 ]
+
+/** Startbilder im Projektformat enden darauf (Assistent: ohne den Satz Balken in 4 von 12 Bildern) */
+const FILL_FRAME = 'The picture fills the whole frame from edge to edge.'
 
 const SAMPLERS = ['euler', 'dpmpp_2m', 'dpmpp_2m_sde', 'dpmpp_3m_sde', 'uni_pc', 'ddim']
 // karras und exponential fehlen bewusst: sie quetschen die formgebende Phase in
@@ -124,6 +131,7 @@ function personSize(w: number, h: number): { w: number; h: number } {
 }
 
 const PLACEHOLDER: Record<Mode, string> = {
+  cast: '',
   image: 'stylized fantasy sword, game asset, orthographic, clean background',
   audio: 'footsteps on gravel, close mic, dry, no music',
   video: 'a torch flickering in a dark stone corridor, slow camera push in',
@@ -135,6 +143,7 @@ const PLACEHOLDER: Record<Mode, string> = {
 
 // Was "Prompt ausbauen" je Reiter daraus macht -- steht im Tooltip des Knopfs.
 const EXPAND_TIP: Record<Mode, string> = {
+  cast: '',
   image: t('Aus „a medieval blacksmith“ wird eine ganze Schmiede: Esse, Amboss, Funken, Licht.',
     'Turns “a medieval blacksmith” into a whole forge: hearth, anvil, sparks, light.'),
   video: t('Ergänzt Bewegung, Kamerafahrt, Ort und Licht; bei LTX-2.5 auch den Ton, mit Startbild nur die Bewegung.',
@@ -155,6 +164,7 @@ const MESH_NEGATIVE = 'cast shadow, drop shadow, floor, ground plane, table surf
   + 'environment, background objects, multiple objects, cropped, text, watermark'
 
 const HINT: Record<Mode, string> = {
+  cast: '',
   image: '',
   audio: t(
     'Stable Audio: Klang beschreiben (SFX). Stable Audio 3: Musik in einem Satz, ohne Gesang.',
@@ -191,10 +201,13 @@ interface Props {
   preset?: { mode: Mode; n: number } | null
   /** „Ins Studio“ unter einem Ergebnis: das Projekt öffnen, die neue Szene gewählt */
   onOpenStudio?: (projectId: string, sceneId?: string | null) => void
+  /** Studio-Projekt geändert (Charakterblätter laden ihre Karten neu) */
+  studioEvent?: StudioChangedEvent | null
 }
 
 // Was nach dem ersten Auftrag nur noch rechnet (JobPhases: „… braucht nur die Rechenzeit“), je Reiter schon übersetzt
 const NEXT_TEXT: Record<Mode, string> = {
+  cast: '',
   image: t('das nächste Bild', 'the next image'),
   video: t('das nächste Video', 'the next video'),
   audio: t('der nächste Ton', 'the next sound'),
@@ -243,7 +256,8 @@ const IMAGE_FILE = /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i
 const EXTEND_PROMPT = 'The same scene continues seamlessly beyond the edges, in the same style, with the same lighting '
   + 'and the same perspective.'
 
-export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onShowModels, focus, preset, onOpenStudio }: Props) {
+export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onShowModels, focus, preset, onOpenStudio,
+  studioEvent }: Props) {
   const [mode, setModeRaw] = useState<Mode>('image')
   // Eigener Eintrag „Blocking“ (Nutzer 6.12.2026: „der Block feature ist ein bisschen zu versteckt … unter generieren es
   // als eigenen topic eintrag eintragen mit allen hilfe tools dafür und tipps“): rechnet wie Video, zeigt aber nur
@@ -253,7 +267,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const videoBefore = useRef<{ model: string; way: VideoWay } | null>(null)
   const [models, setModels] = useState<ModelInfo[]>([])
   const [modelId, setModelId] = useState<Record<Mode, string>>({
-    image: '', audio: '', speech: '', video: '', '3d': '', restore: '',
+    image: '', audio: '', speech: '', video: '', '3d': '', restore: '', cast: '',
   })
 
   const [prompt, setPrompt] = useState('')
@@ -438,6 +452,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // FLUX 3: Upsampler und Referenzbilder (Reihenfolge = "the first image", ...)
   const [upsample, setUpsample] = useState(true)
   const [refIds, setRefIds] = useState<string[]>([])
+  // Figuren aus dem Projekt (seit 1.9.0): ihre Referenzen stehen vor den übrigen, dazu LoRAs und Gesichtsvorlagen
+  const [castRefs, setCastRefs] = useState<CastStartRefs | null>(null)
+  const [projectFormat, setProjectFormat] = useState<{ width: number; height: number } | null>(null)
   // Für loadSources, das auch aus älteren Effekten heraus läuft: die aktuelle Auswahl
   const refIdsRef = useRef(refIds)
   refIdsRef.current = refIds
@@ -558,6 +575,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         const next = { ...cur }
         for (const m of MODES) {
           if (next[m.id]) continue
+          if (m.id === 'cast') continue  // Charakterblätter wählen ihr Modell je Karte (Cast.tsx)
           if (m.id === 'restore') {
             // Wie der Server ohne eigene Wahl: FLUX 3 (destilliert) zum Bearbeiten.
             next.restore = all.find((x) => x.kind === 'image' && x.runnable && x.workflow === 'flux3_klein')?.id ?? ''
@@ -829,7 +847,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Auftrag ging aber an das alte): dann das aktive, sonst das empfohlene, sonst das erste geladene
   useEffect(() => {
     if (!available.length || available.some((m) => m.id === modelId[mode])) return
-    const activeId = mode === 'restore' ? undefined : health?.active_models?.[mode]
+    const activeId = mode === 'restore' || mode === 'cast' ? undefined : health?.active_models?.[mode]
     const pick = (blocking && mode === 'video' ? blockingModel(available) : undefined)
       ?? available.find((m) => m.id === activeId)
       ?? available.find((m) => (mode === 'restore' ? m.workflow === 'flux3_klein' : m.recommended))
@@ -1121,6 +1139,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const outpainting = mode === 'image' && useSource && canOutpaint && outpaintOn
     && pad.left + pad.top + pad.right + pad.bottom > 0
   const maxRefs = (mode === 'image' ? feat?.references : vfeat?.references) ?? 0
+  const castRefIds = mode === 'image' ? castRefs?.reference_asset_ids ?? [] : []
+  const allRefIds = [...castRefIds, ...refIds.filter((id) => !castRefIds.includes(id))]
   // MiniMax H3 Referenz: Referenzbilder statt Startbild, mindestens eins (im Prompt <Picture 1> …); seit dem Konzept
   // „NVAI im Fluss“ der Weg „Mit Referenzbildern“ (videoWays)
   const videoRefs = mode === 'video' ? refIds.slice(0, maxRefs) : []
@@ -1132,15 +1152,27 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   /** Die gewählten Referenzen, die es noch gibt (anderswo gelöschte fallen aus der Auswahl), höchstens so viele, wie
    *  das Modell nimmt; auch solche, die nicht mehr unter den neuesten Bildern stehen */
   const liveRefs = async (): Promise<string[]> => {
-    const ids = refIds.slice(0, maxRefs)
+    const ids = allRefIds.slice(0, maxRefs)
     const ok = await Promise.all(ids.map((id) => api.asset(id).then(() => true, () => false)))
     const gone = ids.filter((_, i) => !ok[i])
     if (gone.length) setRefIds((list) => list.filter((id) => !gone.includes(id)))
     return ids.filter((_, i) => ok[i])
   }
-  // Modelle mit festen Formaten (Jeveration: nur 512 × 512) zeigen nur ihre eigenen
-  const sizes = useMemo(() => (feat?.sizes_only && feat.sizes?.length ? feat.sizes : [...IMAGE_SIZES, ...(feat?.sizes ?? [])]),
-    [feat])
+  // Modelle mit festen Formaten (Jeveration: nur 512 × 512) zeigen nur ihre eigenen. Mit einem Studio-Projekt unter
+  // „Ablegen in“ kommt dessen Videoformat als Startbild-Größe dazu (auf Vielfache von 16, 1920 × 1080 → 1920 × 1088),
+  // wenn das Modell 2 MP kann (FLUX 3 bis 2048²); kleinere Modelle malen Startbilder in ihren eigenen Formaten
+  const startSize = useMemo(() => {
+    if (!projectFormat || !feat?.sizes?.some((x) => x.w * x.h >= 1.9e6)) return null
+    const w = Math.ceil(projectFormat.width / 16) * 16
+    const h = Math.ceil(projectFormat.height / 16) * 16
+    return { label: t(`${w} × ${h} — Projektformat (Startbild)`, `${w} × ${h} — project format (start image)`), w, h }
+  }, [projectFormat, feat])
+  const sizes = useMemo(() => {
+    const base = feat?.sizes_only && feat.sizes?.length ? feat.sizes : [...IMAGE_SIZES, ...(feat?.sizes ?? [])]
+    return startSize && !base.some((x) => x.w === startSize.w && x.h === startSize.h) ? [startSize, ...base] : base
+  }, [feat, startSize])
+  // Startbild im Projektformat: der Satz gegen Balken kommt ans Ende des Prompts (sichtbar im Hinweis unter dem Format)
+  const startFrame = mode === 'image' && !!startSize && imgSize.w === startSize.w && imgSize.h === startSize.h
   const chips = useMemo(() => {
     if (!feat) return []
     const out: { text: string; ok: boolean }[] = [
@@ -1186,7 +1218,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
 
   const toggleRef = (id: string) =>
     setRefIds((list) =>
-      list.includes(id) ? list.filter((x) => x !== id) : list.length < maxRefs ? [...list, id] : list,
+      list.includes(id) ? list.filter((x) => x !== id) : list.length < maxRefs - castRefIds.length ? [...list, id] : list,
     )
 
   const removeSource = async (asset: Asset) => {
@@ -2012,7 +2044,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     const common = {
       // Bild erweitern ohne eigenen Prompt (Nutzer 22.11.2026): ein neutraler Satz; FLUX 3 beschreibt das Vorlagenbild
       // dazu selbst (Upsampler), die Maskenmodelle bekommen wenigstens Stil, Licht und Perspektive vorgegeben
-      prompt: mode === 'image' && outpainting && !prompt.trim() ? EXTEND_PROMPT : prompt,
+      prompt: mode === 'image' && outpainting && !prompt.trim() ? EXTEND_PROMPT
+        : startFrame && !/fills the whole frame/i.test(prompt) ? `${prompt.trim()} ${FILL_FRAME}` : prompt,
       negative_prompt: negative,
       model_id: modelId[mode] || null,
       steps: steps ? Number(steps) : null,
@@ -2040,7 +2073,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           controlnet_strength: cnStrength,
           controlnet_end: cnEnd,
           controlnet_preprocess: cnPre,
-          loras: activeLoras,
+          loras: [...activeLoras, ...(castRefs?.loras ?? []).filter((l) => !activeLoras.some((a) => a.model_id === l.model_id))],
         },
       }
     }
@@ -2148,7 +2181,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const missing = useMemo(() => (mode === '3d' && amdOnly ? []
     : blocking && mode === 'video'
       ? models.filter((m) => m.workflow === BLOCKING_WORKFLOW && !m.installed && m.usable !== false && !m.custom).slice(0, 1)
-      : missingChoices(models, mode)), [models, mode, amdOnly, blocking])
+      : mode === 'cast' ? [] : missingChoices(models, mode)), [models, mode, amdOnly, blocking])
   const wantModel = want[mode] ? models.find((m) => m.id === want[mode] && !available.some((a) => a.id === m.id)) : undefined
   const need = mode === 'restore' && !restoreEdits ? undefined : wantModel ?? (noModel ? missing[0] : undefined)
   // Das empfohlene Modell fehlt, gewählt ist eins außerhalb der empfohlenen Familien (etwa Wan statt LTX-2.5): ModelNeed
@@ -2160,9 +2193,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       return {}
     }
   })
-  const recMissing = !need && !blocking && selected && !recDismissed[mode] && !MODE_FAMILIES[mode].includes(selected.family)
+  const recMissing = !need && !blocking && selected && mode !== 'cast' && !recDismissed[mode]
+    && !MODE_FAMILIES[mode].includes(selected.family)
     && !(mode === '3d' && amdOnly) && (mode !== 'restore' || restoreEdits)
-    ? pickMissing(models, (m) => fitsMode(m, mode as GenMode), MODE_FAMILIES[mode].slice(0, 1)) : undefined
+    ? pickMissing(models, (m) => fitsMode(m, mode as GenMode), MODE_FAMILIES[mode as GenMode].slice(0, 1)) : undefined
   // Hier geladen: danach gleich dieses Modell wählen
   const recLoading = useRef<Partial<Record<Mode, string>>>({})
   useEffect(() => {
@@ -2201,6 +2235,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     }
   }
   const NEED_WHY: Record<Mode, string> = {
+    cast: '',
     image: t('für Bilder', 'for images'),
     video: t('für Video mit Ton', 'for video with sound'),
     audio: t('für Musik und Geräusche', 'for music and sound effects'),
@@ -2223,7 +2258,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   }
 
   // ---------------------------------------------- Zeit am Knopf (Konzept „NVAI im Fluss“: „Ehrliche Zeit“)
-  const mainPlan = plan(mode === 'image' ? refIds.slice(0, maxRefs) : mode === 'video' && refsWay ? videoRefs : [])
+  const mainPlan = plan(mode === 'image' ? allRefIds.slice(0, maxRefs) : mode === 'video' && refsWay ? videoRefs : [])
   // Video: dieselbe Einstellung mit der anderen Qualität, für „Standard · DFR ≈ 13 min“
   const altPlan: Plan | null = mainPlan.kind === 'txt2video' && dfrWay && dfrReady
     ? { kind: 'txt2video', params: { ...mainPlan.params, quality: effQuality === 'dfr' ? 'standard' : 'dfr', temporal_upscale: false } }
@@ -2483,7 +2518,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const jobRefs = jobModel?.features?.reference_kind === 'style'
     ? [] : (viewJob?.params?.reference_asset_ids ?? []) as string[]
   const fromLineage = picked && lineagePhoto?.id === picked.id ? lineagePhoto.photo : null
-  const faceRef = fromLineage || jobRefs[jobRefs.length - 1] || personPhotoId || ''
+  // Entstand das Bild mit Figuren aus dem Projekt, ist die Vorlage deren Nahaufnahme (sonst Hauptbild), nicht die
+  // letzte Referenz (das wäre etwa die Fahrzeugseite)
+  const castFace = castRefs?.faces.find((f) => castRefs.items.some((it) => it.character_id === f.character_id
+    && jobRefs.includes(it.asset_id)))?.asset_id
+  const faceRef = fromLineage || castFace || jobRefs[jobRefs.length - 1] || personPhotoId || ''
   const faceRefName = sourceImages.find((a) => a.id === faceRef)?.filename.split('/').pop()
   const facePlan: Plan | null = picked && (picked.kind === 'image' || picked.kind === 'video') && !talkingResult && faceRef && faceRef !== picked.id
     ? { kind: 'face_fix', params: { asset_id: picked.id, reference_asset_id: faceRef, project_id: projectId || null } }
@@ -2821,22 +2860,18 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     }
     if (upscalePlan) {
       const m = vupModel ?? vupNeed!
-      // Unter 1080p empfohlen (Nutzer 30.11.2026: „upscaling sollte immer empfohlen werden im studio und generieren,
-      // wenn möglich und die Auflösung unter 1080p liegt“): hervorgehoben und als erster Schritt
-      const below = Math.min(vw, vh) < 1080
-      const step: NextStep = {
-        key: 'upscale', icon: '⤡', label: t('Hochskalieren', 'Upscale'), primary: below,
-        small: [below ? t('empfohlen', 'recommended') : '', `${shortName(m)}${vupModel ? '' : t(' fehlt', ' missing')}`,
-          `${vw * 2} × ${vh * 2}`, nextEta(6)].filter(Boolean).join(', '),
-        title: below
-          ? t(`Empfohlen: Das Video ist kleiner als 1080p. RelayVSR verdoppelt es auf ${vw * 2} × ${vh * 2} und zeichnet dabei feine Details nach; Ton und Bildrate bleiben, das Original auch. ${nextTitle(6)}`,
-            `Recommended: the video is smaller than 1080p. RelayVSR doubles it to ${vw * 2} × ${vh * 2} and redraws fine detail; sound and frame rate stay, so does the original. ${nextTitle(6)}`)
-          : nextTitle(6),
+      // Nur noch ein Werkzeug, keine Empfehlung (Nutzer 7.12.2026: „hochskalieren keine gute lösung“; im Test rundete
+      // RelayVSR Kanten, schärfte sie zu stark und erfand bei schneller Bewegung Inhalte). Die Empfehlung vom 30.11.
+      // (hervorgehoben, als erster Schritt) ist damit zurückgenommen.
+      nextSteps.push({
+        key: 'upscale', icon: '⤡', label: t('Hochskalieren', 'Upscale'),
+        small: [`${shortName(m)}${vupModel ? '' : t(' fehlt', ' missing')}`, `${vw * 2} × ${vh * 2}`, nextEta(6)]
+          .filter(Boolean).join(', '),
+        title: t(`RelayVSR verdoppelt das Video auf ${vw * 2} × ${vh * 2}; Ton und Bildrate bleiben, das Original auch. Bei schneller Bewegung rundet es Kanten, schärft sie zu stark nach und kann Inhalte erfinden: für 1080p besser gleich in 1080p erzeugen. ${nextTitle(6)}`,
+          `RelayVSR doubles the video to ${vw * 2} × ${vh * 2}; sound and frame rate stay, so does the original. With fast motion it rounds edges, oversharpens them and can invent content: for 1080p, better generate at 1080p directly. ${nextTitle(6)}`),
         disabled: busy,
         onClick: needOr('upscale', vupModel, vupNeed, () => runNext(upscalePlan, 'video', t('Video hochskalieren', 'Upscale video'), m, 6)),
-      }
-      if (below) nextSteps.unshift(step)
-      else nextSteps.push(step)
+      })
     }
     if (picked.kind === 'audio' && picked.meta?.speech) {
       nextSteps.push({
@@ -3028,7 +3063,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       <summary>
         {styleRefs ? t('Stil-Referenz', 'Style reference') : t('Referenzbilder', 'Reference images')}{' '}
         <span className="muted small">
-          {t(`— ${refIds.length} von ${maxRefs}`, `— ${refIds.length} of ${maxRefs}`)}
+          {t(`— ${mode === 'image' ? Math.min(allRefIds.length, maxRefs) : refIds.length} von ${maxRefs}`,
+            `— ${mode === 'image' ? Math.min(allRefIds.length, maxRefs) : refIds.length} of ${maxRefs}`)}
         </span>
       </summary>
       {sourceImages.length === 0 ? (
@@ -3041,7 +3077,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       ) : (
         <div className="source-grid" ref={chainWheel}>
           {sourceImages.map((a) => {
-            const idx = refIds.indexOf(a.id)
+            const idx = mode === 'image' ? allRefIds.indexOf(a.id) : refIds.indexOf(a.id)
             return (
               <div
                 key={a.id}
@@ -3517,11 +3553,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     return (
       <p className="hint warn small">
         {t(`Auf Radeons lief ${vidSize.w} × ${vidSize.h} noch nicht sicher durch: Ein 1080p-Lauf endete auf einer `
-          + `RX 9060 XT mit einem Absturz von Windows. Sicherer ist ${max[0]} × ${max[1]} und danach `
-          + `„⤡ Hochskalieren“. Wer es versucht: „Schnell dekodieren“ an (der Decoder braucht dann keine Attention und `
+          + `RX 9060 XT mit einem Absturz von Windows. Sicherer ist ${max[0]} × ${max[1]}. `
+          + `Wer es versucht: „Schnell dekodieren“ an (der Decoder braucht dann keine Attention und `
           + `weniger Speicher), Standard statt DFR, höchstens 4 s, vorher alles speichern.`,
         `On Radeons ${vidSize.w} × ${vidSize.h} has not run safely yet: a 1080p run ended in a Windows `
-          + `crash on an RX 9060 XT. Safer is ${max[0]} × ${max[1]}, then “⤡ Upscale”. If you try it: turn on `
+          + `crash on an RX 9060 XT. Safer is ${max[0]} × ${max[1]}. If you try it: turn on `
           + `“Fast decoding” (the decoder then needs no attention and less memory), Standard instead of DFR, at most `
           + `4 s, and save your work first.`)}
         {safe && (
@@ -3555,8 +3591,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         <ChipSelect key="size" label={t('Format', 'Size')} value={imgSize.label}
           options={sizes.map((s) => ({ value: s.label, label: s.label }))}
           onChange={(v) => setImgSize(sizes.find((s) => s.label === v) ?? sizes[0])}
-          display={`${imgSize.w} × ${imgSize.h}`}
-          title={t('Stehende Figuren im Hochformat — im Quadrat fehlen ihnen oft die Beine.',
+          display={`${imgSize.w} × ${imgSize.h}${startFrame ? t(' · Startbild', ' · start image') : ''}`}
+          title={(startFrame
+            ? t('Projektformat als Startbild: ans Ende des Prompts kommt „The picture fills the whole frame from edge to edge.“ '
+              + '(ohne den Satz hatten 4 von 12 Startbildern Balken). ',
+            'Project format as a start image: “The picture fills the whole frame from edge to edge.” goes at the end of the prompt '
+              + '(without it 4 of 12 start images had bars). ') : '')
+            + t('Stehende Figuren im Hochformat — im Quadrat fehlen ihnen oft die Beine.',
             'Standing figures in portrait format — in a square they often lose their legs.')
             + (feat?.sizes?.length ? t(' Die modelleigenen Formate unten in der Liste geben mehr Detail und kosten mehr Zeit.',
               ' The model-specific sizes at the end of the list give more detail and take longer.') : '')} />
@@ -3834,6 +3875,48 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     </details>
   )
 
+  const modeBar = (
+    <div className={'mode-switch eight' + (leftWidth && leftWidth < 600 ? ' narrow' : '')}>
+      {MODES.map((m) => (
+        <Fragment key={m.id}>
+          <button
+            className={mode === m.id && !blocking ? 'mode active' : 'mode'}
+            onClick={() => setMode(m.id)}
+            disabled={busy}
+            title={m.label}
+          >
+            <span className="icon">{m.icon}</span>
+            {m.label}
+          </button>
+          {m.id === 'video' && (
+            <button className={blocking ? 'mode active' : 'mode'} onClick={enterBlocking} disabled={busy}
+              title={t('Vom grauen Blocking zur Filmszene: Kamera und Bewegung aus Blender, Figuren aus Charakterblättern',
+                'From a grey blocking to a film shot: camera and motion from Blender, characters from character sheets')}>
+              <span className="icon">▦</span>
+              Blocking
+            </button>
+          )}
+        </Fragment>
+      ))}
+    </div>
+  )
+  const splitter = (
+    <div className="gen-vsplit" onPointerDown={dragSplit} onDoubleClick={resetSplit}
+      title={t('Ziehen: Breite der Einstellungen · Doppelklick: zurücksetzen',
+        'Drag: width of the settings · double-click: reset')} />
+  )
+  // Charakterblätter (seit 1.9.0): eigene Oberfläche in beiden Spalten, Projekt- und Kartenverwaltung in Cast.tsx
+  if (mode === 'cast' && !blocking) {
+    return (
+      <div className="split split-resizable" ref={splitRef}
+        style={leftWidth ? { gridTemplateColumns: `${leftWidth}px 9px minmax(0, 1fr)` } : undefined}>
+        <CastWorkspace modeBar={modeBar} splitter={splitter} projects={projects} projectId={projectId}
+          onChooseProject={chooseProject} onProjectsChanged={refreshProjects} models={models} studioEvent={studioEvent}
+          onOpenStudio={onOpenStudio ? (id) => onOpenStudio(id) : undefined} onShowModels={onShowModels} />
+      </div>
+    )
+  }
+
   return (
     <div className="split split-resizable" ref={splitRef}
       style={leftWidth ? { gridTemplateColumns: `${leftWidth}px 9px minmax(0, 1fr)` } : undefined}>
@@ -3875,30 +3958,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               setError(err instanceof Error ? err.message : String(err))
             }
           }} />
-        <div className={'mode-switch seven' + (leftWidth && leftWidth < 600 ? ' narrow' : '')}>
-          {MODES.map((m) => (
-            <Fragment key={m.id}>
-              <button
-                className={mode === m.id && !blocking ? 'mode active' : 'mode'}
-                onClick={() => setMode(m.id)}
-                disabled={busy}
-              >
-                <span className="icon">{m.icon}</span>
-                {m.label}
-              </button>
-              {m.id === 'video' && (
-                <button className={blocking ? 'mode active' : 'mode'} onClick={enterBlocking} disabled={busy}
-                  title={t('Vom grauen Blocking zur Filmszene: Kamera und Bewegung aus Blender, Figuren aus Charakterblättern',
-                    'From a grey blocking to a film shot: camera and motion from Blender, characters from character sheets')}>
-                  <span className="icon">▦</span>
-                  Blocking
-                </button>
-              )}
-            </Fragment>
-          ))}
-        </div>
+        {modeBar}
 
-        {!blocking && <Recommendations mode={mode} />}
+        {!blocking && mode !== 'cast' && <Recommendations mode={mode} />}
         {blocking && mode === 'video' && (
           <BlockingGuide models={models} downloads={downloads} selected={selected} onShowModels={onShowModels}
             onPickModel={(id) => setModelId((cur) => ({ ...cur, video: id }))}
@@ -4037,7 +4099,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         </select>
         {(need ?? selected) && <p className="hint small">{(need ?? selected)?.best_for}</p>}
         {(need ?? selected)?.features?.tested && <p className="hint small tested">{(need ?? selected)?.features?.tested}</p>}
-        <ModelTip mode={mode} model={need ?? selected} />
+        {mode !== 'cast' && <ModelTip mode={mode} model={need ?? selected} />}
         <ModelEstimate id={need?.id ?? selected?.id} />
         {/* Merkmale und Lizenz als Klappmenü unter dem Tipp, kompakt und standardmäßig zu (Nutzer 22.11.2026: „sollte als
             aufklappmenü unter tip sein (auch kompakter) mit icon model infos“); die harte Lizenzgrenze bleibt sichtbar */}
@@ -4277,6 +4339,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                 </span>
               </label>
             )}
+
+            <CastPicker projectId={projectId} modelId={modelId.image || null} maxRefs={maxRefs}
+              onChange={setCastRefs} onFormat={setProjectFormat}
+              onInsert={(text) => setPrompt((cur) => (cur.includes(text) ? cur : `${text}\n${cur}`.trim()))} />
 
             {maxRefs > 0 && refPicker()}
 
@@ -4605,9 +4671,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         </div>
       </section>
 
-      <div className="gen-vsplit" onPointerDown={dragSplit} onDoubleClick={resetSplit}
-        title={t('Ziehen: Breite der Einstellungen · Doppelklick: zurücksetzen',
-          'Drag: width of the settings · double-click: reset')} />
+      {splitter}
 
       <section className="panel output" ref={outputRef}>
         {/* Konzept „NVAI im Fluss“, Bildschirm C: Phasen mit Restzeit statt „generiert · 2 %“ */}

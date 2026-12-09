@@ -3326,7 +3326,7 @@ VIDEO_UPSCALE_MODELS: list[dict[str, Any]] = [
         "vram_gb": 9,
         "license": "Apache-2.0",
         "commercial_ok": True,
-        "best_for": "Fertige Videos verdoppeln: 1080p zu 4K für den Export, kleinere Clips zu 1080p und mehr",
+        "best_for": "Fertige Videos verdoppeln, nur auf Wunsch: bei Bewegung keine gute Lösung, 1080p besser direkt erzeugen",
         "features": {"scale": 2, "max_input_pixels": 1920 * 1088, "max_output_pixel_frames": 3840 * 2176 * 121},
         "description": (
             "RelayVSR verdoppelt Breite und Höhe eines fertigen Videos und zeichnet dabei Feindetail nach, statt nur "
@@ -3344,6 +3344,8 @@ VIDEO_UPSCALE_MODELS: list[dict[str, Any]] = [
                  "Behält Ton, Bildrate und Gesichter"],
         "cons": ["An ruhigen Flächen ein leichtes Zucken alle 15 Bilder (gemessen an einem Holzpfahl)",
                  "Erfindet Feindetail; starke Kompression oder Unschärfe im Original bleibt sichtbar",
+                 "Bei schneller Bewegung (fliegende Steine, Kameraflug) rundete es Kanten, schärfte sie zu stark nach, "
+                 "machte Objekte unscharf und erfand Inhalte (Pflanzen auf Schutt); nicht als Weg zu 1080p",
                  "Eingang höchstens 1920 × 1088, die Länge je Durchgang hängt von der Größe ab (1080p: 5 s)",
                  "Auf AMD ungetestet"],
     },

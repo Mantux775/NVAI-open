@@ -548,7 +548,10 @@ async def _execute(
     stages = max(1, len(sampler_ids))
     last_idx = 0
 
-    async with websockets.connect(f"{ws_url}/ws?clientId={client_id}", max_size=None) as ws:
+    # ping_timeout (seit 9.12.2026): Mit den Vorgaben (Ping alle 20 s, 20 s Wartezeit) brach ein Bildauftrag nach 51 s mit
+    # „1011 keepalive ping timeout“ ab, während ComfyUI kurz nicht antwortete; ComfyUI rechnete dabei weiter. Die
+    # Gesamtzeit begrenzt `timeout` unten, ein beendetes ComfyUI schließt die Verbindung ohnehin.
+    async with websockets.connect(f"{ws_url}/ws?clientId={client_id}", max_size=None, ping_timeout=300) as ws:
         async with httpx.AsyncClient(timeout=60.0) as http:
             r = await http.post(
                 f"{base_url}/prompt", json={"prompt": workflow, "client_id": client_id}

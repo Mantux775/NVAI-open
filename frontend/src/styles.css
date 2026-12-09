@@ -1229,6 +1229,10 @@ kbd {
 .st-take > span:first-child { display: grid; place-items: center; aspect-ratio: 16 / 9; }
 .st-take .small { position: absolute; left: 4px; bottom: 2px; color: #fff; text-shadow: 0 0 3px #000; }
 .st-take.st-sel { border-color: var(--accent); }
+.st-take-check { position: absolute; top: 2px; left: 4px; color: #fff; font-size: 11px; text-shadow: 0 0 3px #000; }
+.st-take-check.warn { color: #ffb84d; }
+.st-take-lines { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
+.st-take-lines .warn { color: #ffb84d; }
 /* Startbild einer Videoszene (seit 0.5.27): Ablagefläche mit dem Bild, Auswahl aus dem Projektordner */
 .st-start { display: grid; place-items: center; min-height: 58px; border: 1px dashed var(--line); border-radius: 6px; background: var(--panel-2); color: var(--muted); overflow: hidden; text-align: center; padding: 0; }
 .st-start > span { padding: 10px; }
@@ -1281,6 +1285,36 @@ kbd {
 .st-clip.st-video, .st-clip.st-image { background: #23344a; border-color: #34507a; }
 .st-track.st-audio .st-clip { background: #203a3a; border-color: #2f5a5a; }
 .st-clip.st-muted { opacity: .5; }
+/* Textspur (seit 1.9.0): Blöcke auf T1, T2 …; im Monitor eine Ebene in Bildgröße (cqh = Anteil der Bildhöhe) */
+.st-track.st-text-track { background-color: #15121d; }
+.st-textblock { position: absolute; top: 3px; bottom: 3px; border-radius: 4px; display: flex; align-items: center; gap: 5px; padding: 0 6px; overflow: hidden; font-size: 11px; cursor: grab; touch-action: none; border: 1px solid #5d4c94; background: #2e2647; color: #e6e0ff; }
+.st-textblock.st-muted { opacity: .5; }
+.st-text-glyph { font: 700 11px/1 Georgia, 'Times New Roman', serif; color: #b9a8ff; pointer-events: none; }
+.st-text-layer { position: absolute; inset: 0; z-index: 85; container-type: size; pointer-events: none; overflow: hidden; }
+.st-text-layer.st-text-tool { pointer-events: auto; cursor: crosshair; }
+.st-text { position: absolute; white-space: pre; user-select: none; pointer-events: none; touch-action: none; }
+.st-text-live .st-text { pointer-events: auto; cursor: move; }
+.st-text.st-sel { outline: 1px dashed rgba(150, 210, 255, .95); outline-offset: .12em; }
+.st-text.st-ghost { outline: 1px dashed rgba(255, 255, 255, .7); }
+.st-safe { position: absolute; inset: 5%; border: 1px dashed rgba(255, 255, 255, .25); pointer-events: none; }
+.st-guide { position: absolute; background: rgba(255, 90, 200, .9); pointer-events: none; }
+.st-guide-v { left: 50%; top: 0; bottom: 0; width: 1px; }
+.st-guide-h { top: 50%; left: 0; right: 0; height: 1px; }
+.st-presets { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 8px; }
+.st-font-row { display: flex; gap: 4px; align-items: flex-end; margin-bottom: 5px; }
+.st-font-row .st-grow { flex: 1; min-width: 0; }
+.st-toggle { min-width: 27px; height: 27px; padding: 0 6px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); border-radius: 4px; cursor: pointer; display: inline-grid; place-items: center; font-size: 12px; }
+.st-toggle:hover { color: var(--text); }
+.st-toggle.on { color: var(--accent); border-color: var(--accent-dim); }
+.st-align-row { display: flex; gap: 4px; align-items: flex-end; flex-wrap: wrap; margin: 5px 0; }
+.st-align-row .st-num-range { flex: 1 1 95px; }
+.st-color input[type=color] { width: 100%; height: 27px; padding: 0 2px; border: 1px solid var(--line); background: var(--panel-2); border-radius: 4px; cursor: pointer; }
+.st-num-range.st-disabled { opacity: .45; }
+.st-num-range input[type=range] { width: 100%; }
+.st-key-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; font-size: 12px; }
+.st-key-list li { display: flex; gap: 8px; align-items: baseline; }
+.st-key-list li.on .linkish { color: var(--accent); }
+.st-text-props .linkish { background: none; border: 0; padding: 0; color: var(--text); cursor: pointer; font: inherit; }
 .st-gain { margin-left: auto; font-size: 10px; color: var(--muted); pointer-events: none; }
 .st-marker-row { background: #12161b; }
 .st-marker { position: absolute; top: 3px; height: 18px; font-size: 10px; padding: 0 4px; border-radius: 3px; white-space: nowrap; overflow: hidden; cursor: grab; color: #0b0e11; font-weight: 600; transform: translateX(-6px); touch-action: none; }
@@ -1991,6 +2025,66 @@ kbd {
 .mode-switch.seven .mode { padding: 7px 2px; font-size: 12px; gap: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 1100px) { .mode-switch.seven { grid-template-columns: repeat(4, 1fr); } }
 .mode-switch.seven.narrow { grid-template-columns: repeat(4, 1fr); }
+/* acht Knöpfe seit 1.9.0 (Charakterblätter) */
+.mode-switch.eight { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.mode-switch.eight .mode { padding: 7px 2px; font-size: 12px; gap: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1250px) { .mode-switch.eight { grid-template-columns: repeat(4, 1fr); } }
+.mode-switch.eight.narrow { grid-template-columns: repeat(4, 1fr); }
+/* Charakterblätter (Generieren, seit 1.9.0, panels/Cast.tsx) */
+.cast-controls { display: flex; flex-direction: column; gap: 10px; }
+.st-character-thumb { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; vertical-align: middle; margin-right: 6px; }
+.cast-project { display: flex; flex-direction: column; gap: 6px; }
+.cast-new-project input { flex: 1; min-width: 0; }
+.cast-add { display: flex; flex-wrap: wrap; gap: 6px; }
+.cast-list { display: flex; flex-direction: column; gap: 8px; }
+.cast-list-group { display: flex; flex-direction: column; gap: 4px; }
+.cast-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); color: inherit; cursor: pointer; text-align: left; }
+.cast-row.active { border-color: var(--accent); }
+/* Figuren für Startbilder (Generieren → Bild, seit 1.9.0): Karten des Projekts, Ansichten als Chips mit Referenznummer */
+.cast-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.cast-pick { display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); color: inherit; cursor: pointer; }
+.cast-pick img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; }
+.cast-pick-icon { display: grid; place-items: center; aspect-ratio: 1; font-size: 22px; color: var(--muted); }
+.cast-pick-name { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cast-pick.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.cast-pick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+.cast-pick-row-name { font-size: 12px; font-weight: 600; margin-right: 4px; }
+.cast-pick-row .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font-size: 11.5px; cursor: pointer; }
+.cast-pick-row .chip.on { color: var(--text); border-color: var(--accent-dim); background: var(--panel-2); }
+.cast-pick-no { display: inline-grid; place-items: center; min-width: 16px; height: 16px; border-radius: 8px; background: var(--accent); color: #0b0e11; font-size: 10px; }
+.cast-pick-prompt { margin-top: 8px; padding: 6px 8px; border: 1px dashed var(--line); border-radius: 6px; display: flex; gap: 8px; align-items: flex-start; }
+.cast-pick-prompt p { margin: 0; flex: 1; color: var(--muted); }
+.cast-row img { width: 44px; height: 44px; object-fit: cover; border-radius: 4px; }
+.cast-row-icon { width: 44px; height: 44px; display: grid; place-items: center; font-size: 20px; color: var(--muted); }
+.cast-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cast-row-busy { font-size: 11px; color: var(--accent); }
+.cast-editor { display: flex; flex-direction: column; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+.cast-refs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cast-ref { position: relative; margin: 0; }
+.cast-ref img { width: 64px; height: 64px; object-fit: cover; border-radius: 4px; display: block; }
+.cast-ref button { position: absolute; top: 0; right: 0; }
+.cast-output { overflow: auto; }
+.cast-views { display: flex; flex-direction: column; gap: 14px; }
+.cast-views-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.cast-views-head h2 { margin: 0; }
+.cast-role { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); }
+.cast-role.locked { opacity: 0.65; }
+.cast-role-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cast-role-head h3 { margin: 0; font-size: 15px; }
+.cast-role-head button { margin-left: auto; }
+.cast-running { margin-left: auto; color: var(--accent); }
+.cast-prompt textarea { width: 100%; }
+.cast-cands { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 8px; }
+.cast-cand { margin: 0; border: 2px solid var(--line); border-radius: 6px; overflow: hidden; background: #000; }
+.cast-cand.chosen { border-color: var(--accent); }
+.cast-cand img { width: 100%; max-height: 320px; object-fit: contain; display: block; cursor: pointer; background: #111; }
+.cast-cand figcaption { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 3px 6px; font-size: 12px; color: var(--muted); background: var(--panel-2); }
+.cast-cand-tools { display: flex; gap: 2px; }
+.cast-info { padding: 6px 8px; border-left: 3px solid var(--accent); background: var(--panel-2); border-radius: 4px; }
+.cast-info p { margin: 2px 0; word-break: break-word; }
+.cast-zoom { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, 0.88); display: grid; place-items: center; cursor: zoom-out; }
+.cast-zoom img { max-width: 96vw; max-height: 94vh; object-fit: contain; cursor: default; }
+.cast-zoom-count { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); color: #fff; font-size: 13px; }
 /* Blocking-Hilfe (Generieren → Blocking, Studio-Szene) */
 .blocking-guide { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
 .blocking-guide.compact { padding: 0; border: none; margin: 0; }

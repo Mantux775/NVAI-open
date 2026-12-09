@@ -17,11 +17,12 @@
 // Studio (onMenu), wie bei Material und Zeitleisten.
 
 import { useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type Ref, type WheelEvent as ReactWheelEvent } from 'react'
-import { api, TPS, type Asset, type StudioClip, type StudioProject } from '../api'
+import { api, TPS, type Asset, type StudioClip, type StudioProject, type StudioText } from '../api'
 import { t } from '../i18n'
 import { assetFacts, assetLabel, mediaKind, previewUrl } from './Bin'
 import { SCALE_MAX, SCALE_MIN, clipAt, clipScaleAt, clipSpeed, previousClip, sec, snapFrame, timecode, tracksOf } from './time'
 import type { Tool } from './Timelines'
+import { keyed, keyedState, textStyle, visibleText, visibleTexts } from './textRender'
 
 /** Was das Rechtsklickmenü des Monitors wissen muss */
 export interface MonitorMenu {
@@ -57,8 +58,15 @@ interface Props {
   onMenu?: (e: { clientX: number; clientY: number }, ctx: MonitorMenu) => void
   /** Abspielen und Anhalten aus der Leiste im Vollbild */
   onTogglePlay?: () => void
+  /** gewählte Textblöcke (seit 1.9.0): Rahmen im Bild; ziehen verschiebt sie */
+  selectedTexts?: string[]
+  onSelectText?: (id: string, additive?: boolean) => void
   ref?: Ref<MonitorHandle>
 }
+
+/** Ziehen eines Textblocks im Bild: Versatz als Anteil der Bildbreite/-höhe, Hilfslinien beim Einrasten in der Mitte */
+interface TextDrag { id: string; dx: number; dy: number; guideV: boolean; guideH: boolean }
+const round3 = (v: number) => Math.round(v * 1000) / 1000
 
 const COVER_TOLERANCE = 0.05
 
@@ -158,7 +166,9 @@ function upcoming(p: StudioProject, t: number): StudioClip[] {
 
 const gain = (db: number) => Math.min(1, Math.pow(10, db / 20))
 
-export function Monitor({ project, playhead, playing, onPlayhead, onStop, source, onCloseSource, tool, selectedClip, onCommand, onMenu, onTogglePlay, ref }: Props) {
+export function Monitor({ project, playhead, playing, onPlayhead, onStop, source, onCloseSource, tool, selectedClip, onCommand, onMenu, onTogglePlay, selectedTexts, onSelectText, ref }: Props) {
+  const [textDrag, setTextDrag] = useState<TextDrag | null>(null)
+  const textDragRef = useRef<{ id: string; x0: number; y0: number; w: number; h: number; moved: boolean } | null>(null)
   // Vollbild: der ganze Monitor; beide Ansichten (Schnitt, Quelle) haben dasselbe äußere div, React behält es beim Wechsel
   const root = useRef<HTMLDivElement>(null)
   const [full, setFull] = useState(false)
@@ -396,6 +406,81 @@ export function Monitor({ project, playhead, playing, onPlayhead, onStop, source
     wheelTimer.current = window.setTimeout(() => commitScale(id, value), 350)
   }
 
+  // Textblöcke (seit 1.9.0): wie im Export über allen Videospuren. Angehalten lassen sie sich wählen und ziehen; das
+  // Werkzeug Text setzt mit einem Klick ins Leere einen neuen Block am Abspielkopf
+  const texts = visibleTexts(p, time)
+  const textLive = !playing && !!onCommand && (tool === 'select' || tool === 'text')
+  const textTool = textLive && tool === 'text'
+  // Ein gewählter Block, der gerade ein- oder ausblendet (oder noch kein Zeichen tippt), bleibt als Umriss greifbar
+  const ghosts = new Set<string>()
+  if (!playing) {
+    for (const id of selectedTexts ?? []) {
+      const x = p.texts?.find((o) => o.id === id)
+      if (!x || time < x.start || time >= x.start + x.duration) continue
+      const shownNow = texts.find((v) => v.x.id === id)
+      if (!shownNow || shownNow.st.opacity < 0.3 || shownNow.st.chars === 0) {
+        ghosts.add(id)
+        if (!shownNow) texts.push({ x, st: keyedState(x, time), layer: Number(x.track.slice(1)) || 1 })
+      }
+    }
+  }
+  const textAt = (id: string) => p.texts?.find((o) => o.id === id)
+  const downText = (e: ReactPointerEvent<HTMLDivElement>, x: StudioText) => {
+    if (e.button !== 0 || !textLive) return
+    e.stopPropagation()
+    onSelectText?.(x.id, e.shiftKey || e.ctrlKey || e.metaKey)
+    const layer = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    textDragRef.current = { id: x.id, x0: e.clientX, y0: e.clientY, w: Math.max(1, layer.width), h: Math.max(1, layer.height), moved: false }
+  }
+  const moveText = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = textDragRef.current
+    const x = d && textAt(d.id)
+    if (!d || !x) return
+    if (!d.moved && Math.abs(e.clientX - d.x0) + Math.abs(e.clientY - d.y0) < 3) return
+    d.moved = true
+    let dx = (e.clientX - d.x0) / d.w
+    let dy = (e.clientY - d.y0) / d.h
+    const base = keyedState(x, playhead)
+    let guideV = false
+    let guideH = false
+    if (!e.shiftKey) {
+      // an der Bildmitte einrasten (mit Umschalt frei)
+      if (Math.abs(base.x + dx - 0.5) < 0.012) { dx = 0.5 - base.x; guideV = true }
+      if (Math.abs(base.y + dy - 0.5) < 0.012) { dy = 0.5 - base.y; guideH = true }
+    }
+    setTextDrag({ id: d.id, dx, dy, guideV, guideH })
+  }
+  const upText = async () => {
+    const d = textDragRef.current
+    textDragRef.current = null
+    const x = d && textAt(d.id)
+    if (!d || !x || !d.moved || !textDrag || textDrag.id !== d.id) {
+      setTextDrag(null)
+      return
+    }
+    const base = keyedState(x, playhead)
+    const pos = { x: round3(base.x + textDrag.dx), y: round3(base.y + textDrag.dy) }
+    // mit Keys für die Lage setzt Ziehen einen Key am Abspielkopf (Animation), sonst die Lage des ganzen Blocks
+    if (keyed(x, 'x') || keyed(x, 'y')) await onCommand?.('text.key', { id: x.id, at: playhead, ...pos })
+    else await onCommand?.('text.update', { id: x.id, ...pos })
+    setTextDrag(null)
+  }
+  const placeText = async (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!textTool || e.button !== 0 || e.target !== e.currentTarget) return
+    e.stopPropagation()
+    const r = e.currentTarget.getBoundingClientRect()
+    const res = await onCommand?.('text.add', {
+      start: snapFrame(p, playhead),
+      x: round3((e.clientX - r.left) / Math.max(1, r.width)),
+      y: round3((e.clientY - r.top) / Math.max(1, r.height)),
+    })
+    if (res?.id) {
+      onSelectText?.(res.id)
+      window.dispatchEvent(new CustomEvent('nvai:text-edit', { detail: res.id }))
+    }
+  }
+
   // Zeitbalken im Vollbild (die Zeitleiste ist dann nicht zu sehen): Klicken oder Ziehen setzt den Abspielkopf
   const scrubTo = (e: ReactPointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -453,6 +538,30 @@ export function Monitor({ project, playhead, playing, onPlayhead, onStop, source
         {dips.map((d) => (
           <div key={`dip-${d.order}`} className="st-dip" style={{ background: d.color, opacity: d.opacity, zIndex: 13 + d.order * 10 }} />
         ))}
+        {(texts.length > 0 || textTool) && (
+          <div className={`st-text-layer${textLive ? ' st-text-live' : ''}${textTool ? ' st-text-tool' : ''}`}
+            onPointerDown={placeText} onDoubleClick={(e) => textTool && e.stopPropagation()}
+            title={textTool ? t('Klick: Textblock am Abspielkopf einfügen', 'Click: add a text block at the playhead') : undefined}>
+            {texts.map(({ x, st, layer }) => {
+              const shownSt = textDrag?.id === x.id ? { ...st, x: st.x + textDrag.dx, y: st.y + textDrag.dy } : st
+              const ghost = ghosts.has(x.id)
+              const { outer, inner } = textStyle(x, ghost ? { ...shownSt, opacity: 0.35, chars: null } : shownSt)
+              return (
+                <div key={x.id} className={`st-text${selectedTexts?.includes(x.id) ? ' st-sel' : ''}${ghost ? ' st-ghost' : ''}`}
+                  style={{ ...outer, zIndex: layer * 10 }}
+                  title={textLive ? t('Ziehen: verschieben (Mitte rastet ein, Umschalt frei) · Doppelklick: Text bearbeiten', 'Drag: move (snaps to the centre, Shift moves freely) · Double click: edit the text') : undefined}
+                  onPointerDown={(e) => downText(e, x)} onPointerMove={moveText} onPointerUp={upText}
+                  onPointerCancel={() => { textDragRef.current = null; setTextDrag(null) }}
+                  onDoubleClick={(e) => { e.stopPropagation(); window.dispatchEvent(new CustomEvent('nvai:text-edit', { detail: x.id })) }}>
+                  <span style={inner}>{visibleText(x, ghost ? { ...shownSt, chars: null } : shownSt)}</span>
+                </div>
+              )
+            })}
+            {(textTool || textDrag) && <div className="st-safe" />}
+            {textDrag?.guideV && <div className="st-guide st-guide-v" />}
+            {textDrag?.guideH && <div className="st-guide st-guide-h" />}
+          </div>
+        )}
         {scaling && target && (
           <>
             <div className="st-anchor" style={{ left: `${target.anchor[0] * 100}%`, top: `${target.anchor[1] * 100}%` }} />

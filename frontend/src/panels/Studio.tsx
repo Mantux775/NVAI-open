@@ -27,13 +27,14 @@ import {
   type StudioProject,
   type StudioProjectInfo,
   type StudioScene,
+  type StudioText,
   type StudioTransitionKind,
 } from '../api'
 import type { Downloads } from '../downloads'
 import '../flow/studio.css'
 import { FlowBar, FoldChevron } from '../flow/studio/FlowBar'
 import { isActive, trackJob, useJobs } from '../flow/jobs'
-import { presetShort, reorderStarts, sceneOrder, upscaleModel, type ExportInfo, type FocusField, type Next, type SceneFlow, type StartRun } from '../flow/studio/logic'
+import { presetShort, reorderStarts, sceneOrder, type ExportInfo, type FocusField, type Next, type SceneFlow, type StartRun } from '../flow/studio/logic'
 import { t } from '../i18n'
 import { Bin, mediaKind } from '../studio/Bin'
 import { ConformDialog, type ConformPlan } from '../studio/ConformDialog'
@@ -42,6 +43,7 @@ import { ContextMenu, type MenuItem, type MenuState } from '../studio/ContextMen
 import { Inspector, MARKER_LABEL } from '../studio/Inspector'
 import { Monitor, type MonitorHandle, type MonitorMenu } from '../studio/Monitor'
 import { linkedIds, selIds, Timelines, TRANSITION_LABEL, type MenuTarget, type Selection, type Tool } from '../studio/Timelines'
+import { keyedState } from '../studio/textRender'
 import { Wizard, WizardAsk, WizardCoach, wizardAskWanted } from '../studio/Wizard'
 import { clipEnd, clipSpeed, decimal, frameTicks, sec, snapFrame, trackKind, trackLabel, trackOrHighest, tracksOf } from '../studio/time'
 
@@ -123,6 +125,7 @@ type Clipboard =
   | { type: 'clip'; anchor: number; items: StudioClip[] }
   | { type: 'scene'; anchor: number; items: StudioScene[] }
   | { type: 'marker'; anchor: number; items: StudioMarker[] }
+  | { type: 'text'; anchor: number; items: StudioText[] }
 
 /** Rückfrage, wenn ein langsamerer Clip an den nächsten stößt */
 interface SpeedAsk {
@@ -365,6 +368,13 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     },
     [pid],
   )
+
+  // Rückwärts und Spiegeln (seit 1.9.0, clip.update reverse/mirror): rechnet einmal eine Datei samt verlustfreier
+  // Kopie, bei langen Clips einige Sekunden; so lange steht der Hinweis da
+  const flipClip = useCallback(async (c: StudioClip, field: 'reverse' | 'mirror') => {
+    setNotice(field === 'reverse' ? t('Rechnet den Clip rückwärts …', 'Reversing the clip …') : t('Spiegelt den Clip …', 'Mirroring the clip …'))
+    await run('clip.update', { id: c.id, [field]: !c[field] })
+  }, [run])
 
   // Köpfe in der Überblendung angleichen (seit 1.1.0, Befehl clip.align_faces): misst die Augen beider Clips und
   // zoomt den auslaufenden nur während der Überblendung; dauert einige Sekunden
@@ -743,23 +753,6 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       case 'start': void startImages(next.scenes.map((s) => s.id)); return
       case 'generate': void generate(next.scenes.map((s) => s.id)); return
       case 'conform': void conform(); return
-      case 'upscale': {
-        // Hochskalieren empfohlen (seit 1.2.3): mit geladenem Modell gleich für alle genannten Szenen, sonst die erste
-        // Szene zeigen, dort steht das Laden
-        if (!project || !upscaleModel(models)) { show('state'); return }
-        const pid = project.id
-        void (async () => {
-          for (const sc of next.scenes) {
-            try {
-              await api.studioUpscale(pid, sc.id)
-            } catch (e) {
-              setNotice(String((e as Error).message ?? e))
-              return
-            }
-          }
-        })()
-        return
-      }
       case 'export': void startExport(); return
       case 'done': {
         // wie „Fertig – ansehen“: MKV und MOV spielt kein Browser, die werden heruntergeladen
@@ -973,6 +966,11 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       if (items.length) setClipboard({ type: 'marker', anchor: Math.min(...items.map((m) => m.at)), items: structuredClone(items) })
       return items.length > 0
     }
+    if (sel.type === 'text') {
+      const items = (project.texts ?? []).filter((x) => ids.includes(x.id))
+      if (items.length) setClipboard({ type: 'text', anchor: Math.min(...items.map((x) => x.start)), items: structuredClone(items) })
+      return items.length > 0
+    }
     return false
   }
 
@@ -1006,6 +1004,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     if (sel.type === 'scene') await many('scene.delete', ids.map((id) => ({ id })))
     if (sel.type === 'marker') await many('marker.delete', ids.map((id) => ({ id })))
     if (sel.type === 'transition') await run('clip.update', { id: sel.id, transition: null })
+    if (sel.type === 'text') await run('text.delete', { ids })
     setSelection(null)
   }
 
@@ -1054,6 +1053,17 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       })
       const ids: string[] = results?.results?.map((r: any) => r?.id).filter(Boolean) ?? []
       if (ids.length) setSelection({ type: 'scene', id: ids[0], ids: ids.length > 1 ? ids : undefined })
+    } else if (cb.type === 'text') {
+      // ohne Spurangabe sucht der Server die erste freie Textspur (sonst legt er eine an)
+      const onTrack = track && trackKind(p, track) === 'text' && cb.items.length === 1 ? track : undefined
+      results = await run('batch', {
+        commands: cb.items.map((x) => {
+          const { id: _id, track: _track, start, ...fields } = x
+          return { command: 'text.add', params: { ...fields, start: at + (start - cb.anchor), ...(onTrack ? { track: onTrack } : {}) } }
+        }),
+      })
+      const ids: string[] = results?.results?.map((r: any) => r?.id).filter(Boolean) ?? []
+      if (ids.length) setSelection({ type: 'text', id: ids[0], ids: ids.length > 1 ? ids : undefined })
     } else {
       results = await run('batch', {
         commands: cb.items.map((m) => ({
@@ -1138,6 +1148,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   const addTracks = (separator = false): MenuItem[] => [
     { label: t('Videospur hinzufügen', 'Add video track'), separator, onClick: () => run('track.add', { kind: 'video' }) },
     { label: t('Tonspur hinzufügen', 'Add audio track'), onClick: () => run('track.add', { kind: 'audio' }) },
+    { label: t('Textspur hinzufügen', 'Add text track'), onClick: () => run('track.add', { kind: 'text' }) },
   ]
   const clipboardLabel = (type: Clipboard['type']) =>
     !clipboard || clipboard.type !== type
@@ -1171,6 +1182,20 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
             label: t('Geschwindigkeit', 'Speed'),
             disabled: image || multi,
             items: SPEEDS.map((pct) => ({ label: `${pct} %`, checked: Math.round(clipSpeed(c) * 100) === pct, onClick: () => requestSpeed(c, pct / 100) })),
+          },
+          {
+            // Seit 1.9.0 (Music Clip: Laster fuhr rückwärts, Flamme lief rückwärts): rechnet einmal eine abgeleitete
+            // Datei samt verlustfreier Kopie, Vorschau und Export spielen dann diese
+            label: t('Rückwärts abspielen', 'Play in reverse'),
+            checked: !!c.reverse,
+            disabled: image || multi || trackKind(p, c.track) !== 'video',
+            onClick: () => { void flipClip(c, 'reverse') },
+          },
+          {
+            label: t('Spiegeln', 'Mirror'),
+            checked: !!c.mirror,
+            disabled: image || multi || trackKind(p, c.track) !== 'video',
+            onClick: () => { void flipClip(c, 'mirror') },
           },
           {
             label: c.muted ? t('Ton an', 'Unmute') : t('Stumm schalten', 'Mute'),
@@ -1258,9 +1283,42 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
           { label: t('Löschen', 'Delete'), hint: t('Entf', 'Del'), danger: true, separator: true, onClick: () => removeSelection(sel) },
         ]
       }
+      case 'text': {
+        const x = p.texts?.find((o) => o.id === target.id)
+        if (!x) return []
+        const sel: Selection = selIds(selection, 'text').includes(x.id) ? selection : { type: 'text', id: x.id }
+        const inside = playhead >= x.start && playhead < x.start + x.duration
+        return [
+          { label: t('Text bearbeiten', 'Edit the text'), onClick: () => { setSelection({ type: 'text', id: x.id }); window.dispatchEvent(new CustomEvent('nvai:text-edit', { detail: x.id })) } },
+          {
+            label: t('Key am Abspielkopf', 'Key at the playhead'), disabled: !inside,
+            onClick: () => {
+              const st = keyedState(x, playhead)
+              run('text.key', { id: x.id, at: playhead, x: st.x, y: st.y, scale: st.scale, opacity: st.opacity, rotation: st.rotation })
+            },
+          },
+          ...(x.keys?.length ? [{ label: t('Alle Keys löschen', 'Delete all keys'), onClick: () => run('text.key', { id: x.id, clear: true }) }] : []),
+          { label: t('Ausschneiden', 'Cut'), hint: t('Strg+X', 'Ctrl+X'), separator: true, onClick: () => cut(sel) },
+          { label: t('Kopieren', 'Copy'), hint: t('Strg+C', 'Ctrl+C'), onClick: () => copy(sel) },
+          { label: t('Löschen', 'Delete'), hint: t('Entf', 'Del'), danger: true, separator: true, onClick: () => removeSelection(sel) },
+        ]
+      }
       case 'track-head': {
         const tr = p.tracks.find((x) => x.id === target.track)
         if (!tr) return []
+        if (tr.kind === 'text') {
+          const nt = (p.texts ?? []).filter((x) => x.track === tr.id).length
+          return [
+            ...addTracks(),
+            { label: tr.hidden ? t(`${tr.id} einblenden`, `Show ${tr.id}`) : t(`${tr.id} ausblenden`, `Hide ${tr.id}`), separator: true, onClick: () => run('track.update', { id: tr.id, hidden: !tr.hidden }) },
+            {
+              label: t(`Spur ${tr.id} entfernen${nt ? ` (${nt} Textblöcke)` : ''}`, `Remove track ${tr.id}${nt ? ` (${nt} text blocks)` : ''}`),
+              separator: true,
+              danger: true,
+              onClick: () => run('track.delete', { id: tr.id }),
+            },
+          ]
+        }
         const n = p.clips.filter((c) => c.track === tr.id).length
         const first = tr.id.endsWith('1') && tr.id.length === 2
         return [
@@ -1281,6 +1339,21 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         ]
       }
       case 'track': {
+        if (trackKind(p, target.track) === 'text') {
+          const addHere = async () => {
+            const r = await run('text.add', { track: target.track, start: target.at })
+            if (r?.id) {
+              setSelection({ type: 'text', id: r.id })
+              window.dispatchEvent(new CustomEvent('nvai:text-edit', { detail: r.id }))
+            }
+          }
+          return [
+            { label: t('Textblock hier einfügen', 'Add a text block here'), onClick: addHere },
+            { label: clipboardLabel('text') + t(' (hier)', ' (here)'), hint: t('Strg+V', 'Ctrl+V'), disabled: clipboard?.type !== 'text', onClick: () => paste(target.at, target.track) },
+            { label: t('Marker hier', 'Marker here'), separator: true, items: markerKinds(target.at) },
+            ...addTracks(true),
+          ]
+        }
         const c = cutNear(target.at, target.track)
         return [
           { label: clipboardLabel('clip') + t(' (hier)', ' (here)'), hint: t('Strg+V', 'Ctrl+V'), disabled: clipboard?.type !== 'clip', onClick: () => paste(target.at, target.track) },
@@ -1467,6 +1540,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         setTool('razor')
       } else if (key === 'z') {
         setTool('scale')
+      } else if (key === 't') {
+        setTool('text')
       } else if (key === 's') {
         setMagnet(!magnet)
       } else if (key === 'm') {
@@ -1833,6 +1908,12 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
               onCloseSource={() => setSelection(null)}
               tool={tool}
               selectedClip={selection?.type === 'clip' ? selection.id : null}
+              selectedTexts={selIds(selection, 'text')}
+              onSelectText={(id, additive) => {
+                const cur = selIds(selection, 'text')
+                const next = additive ? (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]) : cur.includes(id) && cur.length > 1 ? cur : [id]
+                setSelection(next.length ? { type: 'text', id: next.includes(id) ? id : next[0], ids: next.length > 1 ? next : undefined } : null)
+              }}
               onCommand={run}
               ref={monitor}
               onMenu={(e, ctx) => {

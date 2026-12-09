@@ -46,6 +46,7 @@ import { Section } from './Section'
 import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
 import { BlockingGuide, takesBlocking } from '../components/BlockingGuide'
 import { VideoEditPanel } from '../components/VideoEdit'
+import { TextProps } from './TextProps'
 
 interface Props {
   project: StudioProject
@@ -212,6 +213,10 @@ export function Inspector({ project, selection, models, active, onCommand, onGen
     const c = p.clips.find((x) => x.id === selection.id)
     return c?.transition ? <TransitionProps key={c.id} p={p} c={c} onCommand={onCommand} onSelect={onSelect} /> : null
   }
+  if (selection.type === 'text') {
+    const x = p.texts?.find((o) => o.id === selection.id)
+    return x ? <TextProps key={x.id} p={p} x={x} playhead={playhead} onCommand={onCommand} onPlayhead={onPlayhead} /> : null
+  }
   const m = p.markers.find((x) => x.id === selection.id)
   return m ? <MarkerProps key={m.id} p={p} m={m} onCommand={onCommand} /> : null
 }
@@ -268,6 +273,17 @@ function ManyProps({ p, selection, onCommand, onGenerate, onSelect }: {
             {t('Alle erzeugen', 'Generate all')}
           </button>
           <button className="btn small ghost" onClick={() => { batch('scene.delete', scenes.map((s) => ({ id: s.id }))); onSelect(null) }}>{t('Löschen', 'Delete')}</button>
+        </div>
+      </div>
+    )
+  }
+  if (selection.type === 'text') {
+    const texts = (p.texts ?? []).filter((x) => ids.includes(x.id))
+    return (
+      <div className="st-inspector">
+        <h3>{t(`${texts.length} Textblöcke`, `${texts.length} text blocks`)}</h3>
+        <div className="st-actions">
+          <button className="btn small ghost" onClick={() => { onCommand('text.delete', { ids: texts.map((x) => x.id) }); onSelect(null) }}>{t('Löschen', 'Delete')}</button>
         </div>
       </div>
     )
@@ -448,7 +464,8 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
       </div>
       {s.lane === 'voice' && <VoiceProps p={p} s={s} update={update} />}
       <div ref={takesBox}>
-        <SceneTakes p={p} s={s} attention={state.key === 'choose'} onPick={pickTake} />
+        <SceneTakes p={p} s={s} attention={state.key === 'choose'} onPick={pickTake}
+          onCheck={async () => { await api.studioCheckTakes(p.id) }} />
       </div>
       {/* Seltener Gebrauchtes zugeklappt, je mit einer Zeile Stand (Nutzer 3.12.2026); was man öffnet, bleibt offen */}
       {refsGroup && (
@@ -1639,11 +1656,18 @@ function CharacterEditor({ p, c, models, onCommand, onShowModels }: {
     const m = models.find((x) => x.id === id)
     return m ? m.name.replace(/^.*\//, '').replace(/\.safetensors$/, '') : id
   }
+  // Charakterblätter (seit 1.9.0): gewähltes Hauptbild und Art; Fahrzeuge, Requisiten und Gruppen sprechen nicht
+  const kind = c.kind ?? 'person'
+  const main = (c.images ?? []).find((i) => i.role === 'main' && i.chosen)
+  const kindLabel = kind === 'vehicle' ? t('Fahrzeug', 'Vehicle') : kind === 'prop' ? t('Requisit', 'Prop')
+    : kind === 'group' ? t('Gruppe', 'Group') : ''
   return (
     <details className="st-character">
       <summary>
+        {main && p.assets[main.asset_id] && <img className="st-character-thumb" src={p.assets[main.asset_id].url} alt="" />}
         <strong>{c.name}</strong>
         <span className="muted small">
+          {kindLabel ? `${kindLabel} · ` : ''}
           {c.loras.length ? c.loras.map((l) => label(l.model_id)).join(', ') : t('ohne LoRA', 'no LoRA')}
         </span>
       </summary>
@@ -1681,6 +1705,10 @@ function CharacterEditor({ p, c, models, onCommand, onShowModels }: {
           )}</span>
         )}
       </div>
+      {kind !== 'person' && (
+        <p className="muted small">{t('Bilder und Ansichten dieser Karte: Generieren → Charakterblätter.', 'Pictures and views of this card: Generate → Character sheets.')}</p>
+      )}
+      {kind === 'person' && <>
       <label className="st-field">
         <span>{t('Stimme', 'Voice')}</span>
         <select value={source} onChange={(e) => setSource(e.target.value)}>
@@ -1737,6 +1765,7 @@ function CharacterEditor({ p, c, models, onCommand, onShowModels }: {
           {SPEECH_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
         </select>
       </label>
+      </>}
       <div className="st-actions">
         <button className="btn small ghost danger-text" onClick={() => onCommand('character.delete', { id: c.id })}>
           {t('Figur löschen', 'Delete character')}

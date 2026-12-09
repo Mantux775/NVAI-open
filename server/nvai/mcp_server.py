@@ -39,7 +39,7 @@ server = MCPServer(
         "this card, the source of the figure (history = measured on this computer, estimate = a reference "
         "measurement scaled to this card, rough = extrapolated, as on every Radeon and on the Vulkan engine) and a "
         "quality block: the model's recommended settings on this card, where the call deviates from them and what "
-        "that costs, and whether upscaling is advised. list_models rows carry typical_s for this card. Tell the "
+        "that costs. list_models rows carry typical_s for this card. Tell the "
         "user the time before anything longer than a minute and say so when a figure is rough. "
         "All generate_* tools "
         "block until done and return absolute file paths that can be used directly in "
@@ -165,17 +165,17 @@ server = MCPServer(
         "MELTED PRODUCT PRINT (MiniMax H3 product replacement, LTX, Wan melt small letters): "
         "restore_product_text with a sharp, straight-on picture of the same product side puts the real "
         "print back, as soft as the clip around it (a photo needs a mask over the label). CPU only, "
-        "videos up to 4K; best before upscaling.\n"
+        "videos up to 4K.\n"
         "BODIES IN FAST MOTION (dance, sport, acrobatics): wan22-t2v-a14b, or wan22-i2v-a14b with a start "
         "image; leave size, length, steps and int8_attention empty (1280x720, 5 s, Lightning 4 steps, INT8 "
         "attention, ~290 s, no sound), name the number of people ('exactly one dancer', otherwise two came), "
-        "then upscale_video to 2560x1440 (25 s). In a gymnastics test the body stayed anatomically right where LTX-2.5 smeared it.\n"
+        "In a gymnastics test the body stayed anatomically right where LTX-2.5 smeared it.\n"
         "Prefer the higher quality and say so: final videos at 1920x1088 (5 s in ~160 s, about "
         "twice 720p), start images in that size too, and quality='dfr' when the model's "
         "features.dfr is true (detail stays sharp over the whole clip, about twice the time; not "
         "with an end image or loop). On an AMD Radeon keep what features.recommended says instead (LTX-2.5 "
         "in 1280x704 without dfr: 5 s take about 6 minutes on an RX 9060 XT, a 1080p run crashed Windows "
-        "there), then upscale_video. If the face has to stay recognizable "
+        "there). If the face has to stay recognizable "
         "after a zoom out or a big move, give an end image made with flux3-klein-* and the same "
         "references (the last frame then matches it; a wider end image comes from outpaint, "
         "FLUX ignored 'wider shot' when editing). Measured prompt traps: 'shouts' gives "
@@ -191,7 +191,11 @@ server = MCPServer(
         "nothing made with it may be published; tell the user before using it unless the model shows "
         "license_confirmed=true. Leave width, height, frames and fps empty to get the model's own values; the "
         "measured settings are applied by default (20 steps with sol-attn and INT8 attention: 5.2 s at 1344x768 in "
-        "about 8 min, 3 s at 1920x1088 in about 11 min). Do not add a turbo LoRA: at 1080p it lost side action and "
+        "about 8 min, 3 s at 1920x1088 in about 11 min, but already 15.1 GB on a 16 GB card). Longer clips or a guide "
+        "video: stay at 1344x768 (8 s with a guide video measured in 31 min, 9.4 s in 48 min); never render a long "
+        "clip at 1920x1088 on 16 GB, and do not upscale the take (on a fast-moving H3 clip RelayVSR rounded and "
+        "oversharpened edges and invented content). For 1080p keep MiniMax shots to about 3 s, or use LTX-2.5, which "
+        "renders 1080p itself in two stages. Do not add a turbo LoRA: at 1080p it lost side action and "
         "much of the sound. It tends to slow motion: describe the pace of every movement. Derivatives under the same license: the Pika H3 Flex adapter for minimax-h3-fl2va-int8 "
         "(loras=[{'model_id': 'minimax-h3-pika-flex-fl2va-v1'}]: 6 fixed steps, motion in real time; 5.2 s at "
         "864x480 in 100 s) and minimax-h3-tiny-17b-fewstep-ref2va (pruned to 17B, 6 fixed steps, reference images "
@@ -215,13 +219,13 @@ server = MCPServer(
         "colors in `notes` cut the measured color error by 40 %.\n\n"
         "UPSCALE VIDEO: upscale_video(asset_id) doubles width and height of a finished video with RelayVSR "
         "(Apache-2.0, list_models(kind='video_upscale'), 5.3 GB, ComfyUI 0.45+); sound and frame rate stay. "
-        "Measured: 5 s 1920x1088 -> 4K in 104 s, 1024x576 -> 2048x1152 in 38 s, four times as sharp as plain "
-        "enlarging, faces unchanged; native 1080p from LTX-2.5 is still a little finer. Input at most 1920x1088, "
-        "1080p clips at most 5 s per run (cut longer ones). Recommend it for every video below 1080p (Wan at 720p, "
-        "an LTX draft, MiniMax at 768p): the Generate page and the Studio suggest it there. In the Studio a take "
-        "below 1080p carries `upscale` {from, to}; POST /api/studio/projects/{pid}/upscale with {scene_id} makes "
-        "the upscaled version the chosen take (the old one stays), \"Keep as is\" sets params.upscale_keep. Also "
-        "for 4K exports (upscale the clips, export youtube-2160p).\n\n"
+        "Measured: 5 s 1920x1088 -> 4K in 104 s, 1024x576 -> 2048x1152 in 38 s; on a calm clip four times as sharp "
+        "as plain enlarging. NOT recommended: on a clip with fast motion it rounded edges, oversharpened them, "
+        "blurred objects and invented content (plants on rubble). Do not suggest it as the way to 1080p; generate "
+        "at 1080p directly (LTX-2.5 renders it in two stages itself). Run it only when the user asks for it. Input "
+        "at most 1920x1088, 1080p clips at most 5 s per run. In the Studio POST "
+        "/api/studio/projects/{pid}/upscale with {scene_id} makes the upscaled version the chosen take (the old "
+        "one stays).\n\n"
         "NARRATOR VOICE: generate_speech(text, voice=...) speaks a text with Qwen3-TTS (Apache-2.0, 10 languages "
         "incl. German and English). Describe the voice in one sentence (gender, age, pitch, pace, mood) or take it "
         "over from a recording (voice_asset_id, with voice_text = what is said in it, word for word). A described "
@@ -241,7 +245,8 @@ server = MCPServer(
         "picture fills the whole frame from edge to edge.') and let the user choose; video scenes get "
         "params.image_asset_id and a one-paragraph present-tense prompt that names the motion, every moving background "
         "element and loud sounds; chain_from joins shots that continue each other. Then studio_estimate, "
-        "studio_generate (wait=False for long runs, poll studio_get), check every take with view_asset and regenerate "
+        "studio_generate (wait=False for long runs, poll studio_get), check every take with view_asset and the "
+        "take_checks in studio_get (motion and face size, since 1.9.0) and regenerate "
         "misses with a new seed, edit.conform; export only when the user asks, many cut themselves. Voice scenes: the prompt is the spoken text, params voice (description), voice_from (a "
         "scene id: same voice as its take; that scene is generated first), voice_asset_id/voice_text, language; "
         "a voice scene takes the length of its take. Characters (studio_command character.add): a LoRA for the look "
@@ -1129,8 +1134,8 @@ async def upscale_video(
     1024x576 -> 2048x1152 in 38 s, 1920x1088 -> 3840x2176 (4K) in 104 s at up to 14.5 GB of video memory. About four
     times as sharp as plain enlarging, faces stayed the same; LTX-2.5 generated directly at 1080p was still a little
     finer. Still surfaces can twitch slightly every 15 frames (the model computes every 15th frame).
-    Recommended for every video below 1080p (Wan at 720p, an LTX draft, MiniMax at 768p); also for a 4K export of a
-    1080p edit (upscale the clips, then export youtube-2160p).
+    Not recommended: on a clip with fast motion it rounded edges, oversharpened them, blurred objects and invented
+    content. Do not offer it as the way to 1080p (generate at 1080p directly); run it only when the user asks for it.
     Limits per run: input at most 1920x1088; output pixels x frames at most 4K x 121 (1080p: 5 s, 1024x576: 17 s);
     longer videos must be cut first (in the Studio: split the clip).
 
@@ -1282,6 +1287,70 @@ async def character_sheet(
     payload = {"description": description, "photo_asset_id": photo_asset_id, "count": count,
                "project_id": project_id, "seed": seed}
     return await _generate("/api/generate/character-sheet", payload, ctx, wait=wait)
+
+
+@server.tool()
+async def cast_generate(
+    ctx: Context,
+    project_id: str,
+    character_id: str,
+    role: str = "main",
+    count: int | None = None,
+    model_id: str | None = None,
+    seed: int | None = None,
+    prompt: str | None = None,
+    wait: bool = True,
+) -> dict[str, Any]:
+    """Character sheets as cards in a Studio project (since 1.9.0; Generate -> "Character sheets" in the app): makes
+    the images of one view of a card. A card is a Studio character with a kind: create it with studio_command
+    "character.add" {name, kind: person|vehicle|prop|group, description (English: looks, construction, every
+    feature)}, optional refs [asset ids] (a photo of the person, the chosen main image of a prop card).
+    Flow measured in a music video: role "main" first (several candidates, choose one with studio_command
+    "character.image" {id, image_id, chosen: true}); then each other view on its own with the chosen main image as the
+    first reference, never all views in one picture (heads came out 90-140 px there and the eyes broke). Roles:
+    person main, closeup, front, three_quarter, profile, back (small faces in front/three_quarter are recomputed from
+    the close-up automatically); vehicle main, side, front, rear, interior; prop main, side, detail; group main,
+    closeup. Every image is stored in the card with its prompt and settings; studio_get lists the chosen image per
+    view under characters[].chosen. cast_sheet then composes one sheet for reference video models (MiniMax H3).
+
+    Args:
+        project_id: The Studio project.
+        character_id: The card (characters[].id from studio_get).
+        role: The view, see above; views other than "main" need a chosen main image.
+        count: Candidates (1-4); default the card's setting, else 2.
+        model_id: Image model with reference images; default FLUX 3 Klein (recommended version on this card).
+        seed: Fixed seed; default random.
+        prompt: Own prompt for this run only; default the card's own prompt for the view or the template.
+        wait: False returns the job_id at once; then job_status(job_id, wait_s=600).
+    """
+    body = {"role": role, "count": count, "model_id": model_id, "seed": seed, "prompt": prompt}
+    async with await _client() as c:
+        r = await c.post(f"/api/studio/projects/{project_id}/characters/{character_id}/generate",
+                         json={k: v for k, v in body.items() if v is not None})
+        if r.status_code >= 400:
+            return {"ok": False, "error": r.text[:500]}
+        sent = r.json()
+    if not wait:
+        return {"ok": True, "pending": True, "job_id": sent["job"], "prompt": sent["prompt"],
+                "hint": "job_status(job_id, wait_s=600); the images then show up in the card (studio_get)"}
+    out = await _job_output(await _wait_for_job(sent["job"], ctx, RUN_LIMIT))
+    out["prompt"] = sent["prompt"]
+    out["hint"] = ("the images are in the card now; choose one with studio_command character.image "
+                   "{id, image_id, chosen: true} (image ids: GET /api/studio/projects/{id} characters[].images)")
+    return out
+
+
+@server.tool()
+async def cast_sheet(project_id: str, character_id: str) -> dict[str, Any]:
+    """Composes one sheet from the chosen images of a card (since 1.9.0, no AI, 1920 x 1280: the close-up or main
+    image large on the left, the views in a row on the right). Use it as a reference_asset_ids entry for reference
+    video models such as minimax-h3-ref2va-int8 (<Picture 1> in the prompt). The sheet becomes the card's view
+    "sheet"."""
+    async with await _client() as c:
+        r = await c.post(f"/api/studio/projects/{project_id}/characters/{character_id}/sheet")
+        if r.status_code >= 400:
+            return {"ok": False, "error": r.text[:500]}
+        return {"ok": True, **r.json()}
 
 
 @server.tool()
@@ -1685,7 +1754,8 @@ async def generate_video(
             MiniMax H3: its first size), otherwise 832x480, the cheapest Wan default. For image-to-video, match
             the start image's aspect ratio where possible. Draft, then final (features.draft_final): check a take
             at the draft size and render the best one again with the same seed at the final size (MiniMax H3
-            1344x768 -> 1920x1088, on 16 GB measured for 73 frames with 20 steps in ~11 min; LTX-2.5 1280x704
+            1344x768 -> 1920x1088, on 16 GB measured for 73 frames with 20 steps in ~11 min and 15.1 GB, so only for
+            short clips; longer MiniMax clips or ones with a guide video stay at 1344x768 (do not upscale them); LTX-2.5 1280x704
             standard ->
             1920x1088 dfr). Faces under ~150 px lose their pupils at 768p (32 px per token); the final size keeps them,
             or recompute_face with the original photo (3 s in ~75 s; clips without speech only); with speech
@@ -2202,7 +2272,7 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
     extrapolated, as on every Radeon and on the Vulkan engine), runs (own runs behind a 'history' figure), the
     settings the figure was computed for, hardware (the card, how it computes, time_basis) and quality:
     recommended (the model's measured best settings on this card), deviations (where this call differs from them and
-    what that costs or saves), upscale_advised (a video below 1080p: run upscale_video afterwards), notes (measured
+    what that costs or saves), notes (measured
     remarks about the model, whether it fits into the card's memory). Tell the user the time before anything longer
     than a minute, and say so when the figure is rough.
 
@@ -2281,9 +2351,6 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
                               "detail held over the length of the clip")
         if rec.get("int8_attention") and p.get("int8_attention") is False:
             deviations.append("int8_attention off: slower, measured as an equivalent picture")
-        quality["upscale_advised"] = min(w, h) < 1000
-        if quality["upscale_advised"]:
-            notes.append("Below 1080p: upscale_video (x2) afterwards is the recommended next step.")
     default_steps = feats.get("steps")
     if p.get("steps") and default_steps and int(p["steps"]) < int(default_steps) and not p.get("loras"):
         deviations.append(f"{p['steps']} steps instead of the model's {default_steps}: faster, softer (a draft)")
@@ -2405,7 +2472,10 @@ async def studio_get(project_id: str, conform_plan: bool = False) -> dict[str, A
     studio_generate, or, if the user wants to keep it, scene.update params.chain_keep = {take, source} with the take ids
     from 'stale' (studio_command). A scene with 'seam' (since 1.6.0) continues an earlier scene but its picture jumps
     visibly where the carried frames end (step: % change, jump: times the clip's usual motion): regenerate it, or keep
-    it with scene.update params.seam_keep = <take id>; exports of projects with spoken lines carry an SRT
+    it with scene.update params.seam_keep = <take id>. 'take_checks' (since 1.9.0) lists per take what the take
+    check found (still, still_part, frozen, rim_still, small_face, tight_face): still frames do not show these, so
+    read them before choosing a take; the driving direction it does not see. Exports of projects with spoken lines
+    carry an SRT
     (meta.subtitles). Markers of kind 'ai' that are not done are
     tasks the user left for you: carry them out, then set them done with marker.update. 'folder' is the project's
     own folder on disk (assets/Studio/<name>, renamed with the project): its takes, exports and last frames land
@@ -2461,7 +2531,9 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
                     null), speed (1.0 = 100 %, 0.1 to 10; in/out stay media time, the length changes; if the
                     longer clip runs into the next one, add overlap: clamp | ripple | overwrite); on video
                     tracks also scale (1.0 = 100 %, 0.1 to 8, used without keyframes), anchor [x, y] (focus
-                    point 0 to 1 that stays in place, default center), scale_keys [{at_s (media time), value}]
+                    point 0 to 1 that stays in place, default center), scale_keys [{at_s (media time), value}],
+                    reverse / mirror (true|false: play backwards with the sound, or swap left and right; computed
+                    once as a derived file, in/out keep the same stretch, a new take of the scene plays the same way)
       clip.key      scale keyframe: id + at_s (timeline position) + value sets or replaces it, + delete=true
                     removes it, clear=true removes all; linear in between, below 1.0 the track below shows
                     (picture in picture). Keyframes stick to media time, so cuts and speed keep them in place
@@ -2469,6 +2541,18 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
                     crossfade and gives the outgoing clip an anchor at the frame edge plus scale_keys after its
                     end (1.0 -> ~1.03), so its head moves along; fixes double eyes when two clips of the same
                     person drift apart (measured 18.8 -> 7.3 px). Refuses already scaled clips; one undo step
+      text.add      text block on a text track (since 1.9.0; T1, T2 ... above all video tracks, made when
+                    needed): start_s, duration_s (default 3), track (else the first free one), preset (title |
+                    subtitle | lower_third | credits | typewriter), text (line breaks allowed), font (any installed
+                    family, GET /api/studio/fonts), bold, italic, uppercase, size (share of the picture height,
+                    0.08), color #rrggbb, opacity, align, line_height, letter_spacing, x/y (centre of the block,
+                    share of width/height), stroke {width, color}, shadow {on, color, opacity, blur, dx, dy}, box
+                    {on, color, opacity, pad, radius} (sizes as a share of the font size), anim_in/anim_out {kind:
+                    none|fade|slide_up|slide_down|slide_left|slide_right|zoom|pop|type, seconds}
+      text.update   id + the same fields, start_s, duration_s, track;  text.delete id or ids
+      text.key      id + at_s (timeline position) + any of x, y, scale, opacity, rotation (degrees, clockwise):
+                    sets or completes the key there; delete=true / clear=true. Linear between keys; without keys
+                    the block's own x/y/opacity hold. The export draws exactly what the preview shows
       clip.detach_audio  id or ids of video clips with sound: the sound goes as a clip of its own onto the first
                     free audio track (same place, in/out, speed, volume), the video clip is muted
       clip.link     ids: one unit that clip.move, clip.razor and clip.delete take along (unlinked=true for

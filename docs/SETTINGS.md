@@ -25,7 +25,7 @@ Details and test series: [MODELS.md](MODELS.md), the Studio: [STUDIO.md](STUDIO.
 |---|---|---|
 | Best quality | LTX-2.5 at 1920 × 1088 with "Best quality (DFR)"; NVFP4 on RTX 50, INT8 on RTX 20–40 | 5 s in about 330 s, faces and fabric sharp over the whole clip |
 | Faster 1080p | LTX-2.5 standard at 1920 × 1088 (INT8 attention is preselected on NVIDIA) | 5 s in about 160 s |
-| Draft | LTX-2.5 at 1280 × 704, then "⤡ Upscale" | 5 s in about 76 s, upscaling 720p to 1440p in 25–40 s |
+| Draft | LTX-2.5 at 1280 × 704, the final at 1920 × 1088 | 5 s in about 76 s; upscaling is no substitute for the final (with fast motion it rounded edges and invented content) |
 | Decode faster | "Fast decoding" (convolutional VAE) under the video extras | 5 s at 1080p decoded in 33 instead of 77 s, at 720p a whole job 74 instead of 87 s; a little more contrast and colour, no seams |
 | Prompt | one paragraph of 4–8 sentences in the present tense: shot, place and light, action, people, camera, sound; name loud sound sources and what moves in the background | sounds described as soft came out at −41 to −52 LUFS; an unnamed background stood still |
 | Keep a face | a start image (FLUX 3 from a sharp frontal photo), the face at 250 px or more; with a still camera also an end image or a loop | face similarity 0.80–1.0 with start = end image, 0.29–0.44 with the start image only |
@@ -33,12 +33,12 @@ Details and test series: [MODELS.md](MODELS.md), the Studio: [STUDIO.md](STUDIO.
 | Other clothes or objects in a finished clip | "⇄ Swap in the video" → "Change the look", one English sentence about the change | harbour clip: yellow raincoat instead of a sweater, same head turn, step and pan, sound kept; 3 s at 1280 × 704 in 177 s |
 | Mushy teeth in a speaking clip | "☺ Recompute face with sound" (automatic: only the mouth from 150 px) | captain at 377 px: clean teeth, eyes and skin unchanged; the whole face recomputed looked soft; 5 s in about 2 min |
 | Two clips without a seam | a chain (Studio: chain marker; Generate: continue a clip) | the last 25 frames carry the motion over |
-| Bodies in fast motion | Wan 2.2 A14B (Lightning and INT8 preselected, 720p), then "⤡ Upscale" | 5 s in about 290 s, the body stayed anatomically right where LTX-2.5 smeared it |
+| Bodies in fast motion | Wan 2.2 A14B (Lightning and INT8 preselected, 720p) | 5 s in about 290 s, the body stayed anatomically right where LTX-2.5 smeared it |
 | Melted print on a product | "🏷 Restore print" with a sharp picture of the same product side | about 2 min per 5 s at 720p on the processor |
 | Many DFR runs on a 16 GB card | `{"args": ["--vram-headroom", "2"]}` in `comfy_start.json` in the data folder | DFR 1080p 5 s in 311–352 instead of 431 s, identical frames; Qwen-Image-2512 9 % slower, so only when you mostly render DFR |
 | MiniMax H3 (separate license in the EU, UK, South Korea and USA) | the preselection: 20 steps with sol-attn and INT8 attention, no turbo LoRA; describe the pace of every movement | 5.2 s at 1344 × 768 in 483 s, 3 s at 1920 × 1088 in 672 s; the turbo LoRA (8 steps) is not recommended: at 1080p it lost side action and much of the sound; 16 instead of 20 steps saved 20 % (one scene) |
-| Character sheets for a video | "＋ Create character sheet" (Generate → Video → reference images, or at the Studio scene): age, origin with facial features, hair, clothing and shoes in English; two to choose from | the small faces are recomputed from the close-up automatically; about 170 s per sheet |
-| Camera and motion from a grey blocking (MiniMax H3) | Generate → Blocking (sets it up), `minimax-h3-ref2va-int8`, path "Layout/Blocking": the blocking as `<Video 1>`, one character sheet per person, each person bound to a mannequin color, "exactly two people" | 8 s at 1344 × 768 in 31 min; In the test the camera path, the couple walking away and the folded city followed the blocking, and the couple matched their character sheets (seen from behind). |
+| Character sheets for a video | Generate → Character sheets (since 1.9.0): one card per character, vehicle or prop; main image first (two to choose from), then each view on its own with it as the reference; every feature in the English description | all views in one picture gave heads of 90–140 px with broken eyes; one by one the faces and the vehicle design held; small faces are recomputed from the close-up automatically |
+| Camera and motion from a grey blocking (MiniMax H3) | Generate → Blocking (sets it up), `minimax-h3-ref2va-int8`, path "Layout/Blocking": the blocking as `<Video 1>`, one character sheet per person, each person bound to a mannequin color, "exactly two people" | 8 s at 1344 × 768 in 31 min; 1920 × 1088 only for about 3 s (15.1 GB of 16 GB); do not upscale (on a fast-moving clip RelayVSR rounded edges and invented content). In the test the camera path, the couple walking away and the folded city followed the blocking, and the couple matched their character sheets (seen from behind). |
 | Kandinsky 6 Pro (NVIDIA; sound non-commercial) | when LTX-2.5 misses the action; a start image in the video format | 5 s at 864 × 480 in about 9 min with the preselected INT8 attention |
 
 ## Sound
@@ -65,6 +65,6 @@ Details and test series: [MODELS.md](MODELS.md), the Studio: [STUDIO.md](STUDIO.
 |---|---|---|
 | RTX 50 | NVFP4 versions, INT8 attention for video | the reference card for all times here |
 | RTX 20, 30, 40 | INT8 versions, INT8 attention for video; LTX-2.5 on RTX 30/40 up to 16 GB as W4A8 (since 1.8.0) | NVFP4 would be unpacked layer by layer, much slower; W4A8 fits into 16 GB and computed as fast as NVFP4 on an RTX 50 |
-| Radeon RX 7000/9000 (ROCm, experimental) | LTX-2.5 preselected at 1280 × 704, then upscale; Generate warns above that size; INT8 attention for video as a switch on RDNA 3 and 4 | a 1080p run ended in a Windows crash on an RX 9060 XT; [CARDS.md](CARDS.md) |
+| Radeon RX 7000/9000 (ROCm, experimental) | LTX-2.5 preselected at 1280 × 704; Generate warns above that size; INT8 attention for video as a switch on RDNA 3 and 4 | a 1080p run ended in a Windows crash on an RX 9060 XT; [CARDS.md](CARDS.md) |
 | Older Radeons and Intel Arc (Vulkan) | GGUF models through stable-diffusion.cpp | [CARDS.md](CARDS.md) |
 | Any card, agents | `estimate(kind, params)` before a long job; `health().hardware` says how reliable times are on this card | on the reference card the estimates met the measured times within a few percent |

@@ -542,7 +542,7 @@ curl -X POST http://127.0.0.1:8100/api/generate/video -H "Content-Type: applicat
 | Modell | Wofür | Gemessen | Lizenz |
 |---|---|---|---|
 | Wan 2.2 TI2V 5B, Wan 2.1 T2V 1.3B | Text zu Video; 832 × 480 ist der günstige Standard, Bewegung ausdrücklich beschreiben | | Apache-2.0 |
-| Wan 2.2 T2V und I2V A14B (`wan22-t2v-a14b`, `wan22-i2v-a14b`) | Körper in schneller Bewegung (Tanz, Sport, Akrobatik) aus Text oder einem Startbild; 16 fps, ohne Ton | 5 s in 1280 × 720 in rund 290 s (mit Startbild 308 s) mit den Lightning-LoRAs und INT8-Attention, beides vorgewählt; beim Turnen (ein Rad im Prompt) blieb der Körper in jedem Bild anatomisch richtig, wo LTX-2.5 ihn verschmierte; danach Hochskalieren ×2 auf 2560 × 1440 in 25 s. Die Zahl der Personen nennen („exactly one dancer“), sonst kamen zwei | Apache-2.0 |
+| Wan 2.2 T2V und I2V A14B (`wan22-t2v-a14b`, `wan22-i2v-a14b`) | Körper in schneller Bewegung (Tanz, Sport, Akrobatik) aus Text oder einem Startbild; 16 fps, ohne Ton | 5 s in 1280 × 720 in rund 290 s (mit Startbild 308 s) mit den Lightning-LoRAs und INT8-Attention, beides vorgewählt; beim Turnen (ein Rad im Prompt) blieb der Körper in jedem Bild anatomisch richtig, wo LTX-2.5 ihn verschmierte. Die Zahl der Personen nennen („exactly one dancer“), sonst kamen zwei | Apache-2.0 |
 | Wan 2.2 Rapid AIO Mega v12 von Phr00t (`wan22-rapid-mega-v12`, seit 1.2.3) | eine Datei mit Modell, Text-Encoder und VAE für Text zu Video, ein Startbild oder Start- und Endbild (VACE), 4 Schritte mit cfg 1; 16 fps, ohne Ton; vom Autor nicht mehr gepflegt | 5 s in 1280 × 720 aus Text in rund 440 s, mit Startbild in 479 s, mit Start- und Endbild in 479 s, INT8-Attention vorgewählt; ein ganzes Rad kam anatomisch richtig. Reines fp8 mit VACE (16,5 GB), deshalb langsamer als A14B; das dpmpp_sde aus seiner Karte für v12 brauchte 849 s, Vorgabe ist deshalb euler_ancestral | Apache-2.0 laut Angabe am Repo; die eingemischten Teile nennen keine eigene Lizenz |
 | Wan 2.2 Rapid AIO Mega v12.2 NSFW (`wan22-rapid-mega-v12-nsfw`, seit 1.2.3) | dieselbe Mischung mit NSFW-LoRAs in geringer Stärke, laut Modellkarte unzensiert | nur mit nicht expliziten Szenen getestet; so schnell wie Mega v12 | wie Mega v12 |
 | Wan 2.2 T2V und I2V A14B in fp16 (`wan22-t2v-a14b-fp16`, `wan22-i2v-a14b-fp16`, seit 1.2.3) | die A14B-Modelle in voller Genauigkeit für Karten ab 24 GB (jeder Experte 28,6 GB; auf 24 GB lagert ComfyUI teilweise aus, ohne Auslagern ab 32 GB) | nicht getestet (hier gibt es keine Karte mit 24 GB): bitte testen; bei Problemen über „Problem melden“ einen Bericht schicken, ich behebe es gern | Apache-2.0 |
@@ -576,13 +576,12 @@ erkennbar).
 
 | Modell | Wofür | Gemessen | Lizenz |
 |---|---|---|---|
-| RelayVSR ×2 (`relayvsr-x2-int8`, 5,3 GB) | fertige Videos verdoppeln: 1080p zu 4K, kleinere Clips zu 1080p und mehr | 5 s: 1024 × 576 → 2048 × 1152 in 38 s, 1920 × 1088 → 4K in 104 s (bis 14,5 GB); rund viermal so scharf wie einfaches Vergrößern, Gesichter unverändert | Apache-2.0 |
+| RelayVSR ×2 (`relayvsr-x2-int8`, 5,3 GB) | fertige Videos verdoppeln, nur auf Wunsch (nicht empfohlen, siehe unten) | 5 s: 1024 × 576 → 2048 × 1152 in 38 s, 1920 × 1088 → 4K in 104 s (bis 14,5 GB); rund viermal so scharf wie einfaches Vergrößern, Gesichter unverändert | Apache-2.0 |
 
 Ein Wan-2.2-Modell rechnet in einem Schritt jedes 15. Bild, ein kleiner Decoder füllt die Bilder dazwischen; Ton und
 Bildrate bleiben. Direkt in 1080p erzeugt war LTX-2.5 noch etwas feiner, und ruhige Flächen zucken leicht alle 15
 Bilder. Eingang höchstens 1920 × 1088, je Durchgang höchstens 4K × 121 Bilder (1080p: 5 s). In der Weboberfläche:
-**Hochskalieren ×2** unter einem Video im Verlauf; das Ergebnis liegt neben dem Original. Seit 1.2.3 empfehlen
-Generieren und Studio es für jedes Video unter 1080p; im Studio wird es ein neuer Take der Szene. Braucht ComfyUI 0.45 oder
+**Hochskalieren ×2** unter einem Video im Verlauf; das Ergebnis liegt neben dem Original. Nicht empfohlen: an einem Clip mit schneller Bewegung rundete es Kanten, schärfte sie zu stark nach, machte Objekte unscharf und erfand Inhalte (Pflanzen auf Schutt); für 1080p gleich in 1080p erzeugen. Generieren und Studio schlagen es nicht mehr vor. Braucht ComfyUI 0.45 oder
 neuer (das Setup bringt v0.46.0 mit). Die ×2-Fassung stammt von LightX2V, deren Modellseite selbst keine Lizenz nennt;
 das RelayVSR-Projekt und Comfy-Orgs Paket stehen unter Apache-2.0.
 
@@ -608,7 +607,7 @@ ein neuer Take; das alte bleibt.
   dreimal so groß wie das Etikett („⤢ Groß ziehen“ hilft bei kleinen Produkten), und neu rechnen. Ein kleines Produkt
   neben einem Gesicht bekommt gleich einen Suchbereich: Ohne sucht es Minuten und kann eine Wange oder Wand nehmen.
 - „Verfolgung ansehen“ zeigt grün, wo der Druck sitzt, orange, wo es unsicher war, hellblau die Suchbereiche.
-- Vor dem Hochskalieren anwenden. Dreht sich das Etikett um mehr als etwa 30 Grad, braucht diese Seite eine eigene
+- Dreht sich das Etikett um mehr als etwa 30 Grad, braucht diese Seite eine eigene
   Vorlage.
 
 ![Ein Clip aus r/comfyui, gemacht mit MiniMax H3: der zerlaufene Druck auf der Flasche und dieselben Bilder mit dem echten Druck](../images/product-print-before-after.jpg)

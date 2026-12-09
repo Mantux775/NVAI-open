@@ -181,7 +181,7 @@ export function App() {
   const [studioFocus, setStudioFocus] = useState<{ projectId: string; sceneId?: string | null; n: number } | null>(null)
   const [wizardN, setWizardN] = useState(0)
   const [genFocus, setGenFocus] = useState<{ jobId: string; n: number } | null>(null)
-  const [genPreset, setGenPreset] = useState<{ mode: 'image' | 'video' | 'audio' | 'speech' | '3d' | 'restore'; n: number } | null>(null)
+  const [genPreset, setGenPreset] = useState<{ mode: 'image' | 'video' | 'audio' | 'speech' | '3d' | 'restore' | 'cast'; n: number } | null>(null)
 
   const openStudio = (projectId: string, sceneId?: string | null) => {
     setTab('studio')
@@ -206,7 +206,8 @@ export function App() {
       setWizardN((n) => n + 1)
     } else {
       setTab('generate')
-      setGenPreset({ mode: intent === 'audio' ? 'audio' : intent === 'photo' ? 'restore' : 'image', n: Date.now() })
+      setGenPreset({ mode: intent === 'audio' ? 'audio' : intent === 'photo' ? 'restore' : intent === 'cast' ? 'cast' : 'image',
+        n: Date.now() })
     }
   }
 
@@ -476,7 +477,8 @@ export function App() {
         {(tab === 'generate' || kept.generate) && (
           <div hidden={tab !== 'generate'}>
             <GeneratePanel health={health} event={events} downloads={downloads} modelsVersion={modelsVersion}
-              onShowModels={() => setTab('models')} focus={genFocus} preset={genPreset} onOpenStudio={openStudio} />
+              onShowModels={() => setTab('models')} focus={genFocus} preset={genPreset} onOpenStudio={openStudio}
+              studioEvent={studioEvent} />
           </div>
         )}
         {(tab === 'vhs' || kept.vhs) && (

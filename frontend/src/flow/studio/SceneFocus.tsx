@@ -4,15 +4,15 @@
 // Layout, Prompt …) bleiben in studio/Inspector.tsx, Seltenes dort unter „Feineinstellung“.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { api, type LoraRef, type ModelInfo, type StudioProject, type StudioScene } from '../../api'
+import type { LoraRef, ModelInfo, StudioProject, StudioScene, StudioTakeCheck } from '../../api'
 import { locale, t } from '../../i18n'
 import { currentPhase, isActive, remainingSeconds, useJob, useNow } from '../jobs'
 import { ModelNeed } from '../ModelNeed'
 import { fmtLeft } from '../time'
 import { takeSeed } from './estimates'
 import {
-  chainApart, loadedAlternative, missingModel, noDfrWay, sceneBefore, sceneFacts, sceneModel, sceneNum, sceneRef, startImageNeed, upscaleModel,
-  upscaleNeed, usesDfr, WAY_ORDER, wantsUpscale, waysFor, wayOf, type SceneFlow, type SceneState, type Way,
+  chainApart, loadedAlternative, missingModel, noDfrWay, sceneBefore, sceneFacts, sceneModel, sceneNum, sceneRef, startImageNeed,
+  usesDfr, WAY_ORDER, waysFor, wayOf, type SceneFlow, type SceneState, type Way,
 } from './logic'
 
 const WAY_LABEL: Record<Way, string> = {
@@ -280,11 +280,9 @@ export function StateNote({ p, s, state, model, models, eta, startEta, expected,
       // ein sprechendes Foto spricht immer (seit 1.8.1, face.talking)
       const speaks = s.kind === 'video' && (!!s.params?.audio_from || !!s.face?.talking || /["„“”«»]/.test(s.prompt ?? ''))
       const person = !!s.face?.photo && !s.face.done && !speaks
-      const up = wantsUpscale(s, models)
-      if (!draft && !person && !up) return null
+      if (!draft && !person) return null
       return (
         <div className="flow-note small">
-          {up && <UpscaleNote p={p} s={s} models={models} flow={flow} update={update} />}
           {draft && df && <p>{t(`Entwurf. Passt der Take, unten „⇧ Final“ rechnen: ${df.final.w} × ${df.final.h}, gleicher Seed. Kleine Gesichter brauchen das Finalformat (im Entwurf fehlen ihnen die Pupillen).`,
             `Draft. If the take fits, render "⇧ Final" below: ${df.final.w} × ${df.final.h}, same seed. Small faces need the final size (in the draft their pupils are missing).`)}</p>}
           {person && <p>{t('Weicht das Gesicht vom Foto ab oder fehlen Pupillen: unten „☺ Gesicht nachrechnen“ (neuer Take, das Gesicht aus dem Originalfoto). Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.',
@@ -292,9 +290,6 @@ export function StateNote({ p, s, state, model, models, eta, startEta, expected,
         </div>
       )
     }
-    case 'in_edit':
-      return wantsUpscale(s, models)
-        ? <div className="flow-note small"><UpscaleNote p={p} s={s} models={models} flow={flow} update={update} /></div> : null
     case 'end_missing':
       return <p className="flow-note warn small">{t('Endbild fehlt: unten ein Bild wählen.', 'The end image is missing: choose an image below.')}</p>
     case 'layout_missing':
@@ -302,57 +297,6 @@ export function StateNote({ p, s, state, model, models, eta, startEta, expected,
     default:
       return null
   }
-}
-
-/** Hochskalieren empfohlen (Nutzer 30.11.2026: „upscaling sollte immer empfohlen werden im studio und generieren, wenn
- *  möglich und die Auflösung unter 1080p liegt“): RelayVSR verdoppelt den gewählten Take, das Ergebnis wird ein neuer,
- *  gewählter Take (studio.upscale); „So lassen“ merkt sich den Take in params.upscale_keep. Ohne Modell: laden. */
-function UpscaleNote({ p, s, models, flow, update }: {
-  p: StudioProject; s: StudioScene; models: ModelInfo[]; flow?: SceneFlow; update: (fields: Record<string, unknown>) => void
-}) {
-  const [sending, setSending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  if (!s.upscale) return null
-  const [w, h] = s.upscale.from
-  const [w2, h2] = s.upscale.to
-  const m = upscaleModel(models)
-  const need = m ? undefined : upscaleNeed(models)
-  const run = async () => {
-    setError(null)
-    setSending(true)
-    try {
-      // Der Server hängt den Auftrag an die Szene und meldet studio.changed: das Projekt lädt von selbst neu
-      await api.studioUpscale(p.id, s.id)
-    } catch (e) {
-      setError(String((e as Error).message ?? e))
-    } finally {
-      setSending(false)
-    }
-  }
-  const keep = (
-    <button type="button" className="btn small" onClick={() => update({ params: { upscale_keep: s.take } })}
-      title={t('Diesen Take so lassen; ein neuer Take unter 1080p bekommt den Vorschlag wieder.', 'Keep this take as it is; a new take below 1080p gets the suggestion again.')}>
-      {t('So lassen', 'Keep as is')}
-    </button>
-  )
-  return (
-    <>
-      <p>{t(`Kleiner als 1080p (${w} × ${h}): Hochskalieren empfohlen. RelayVSR verdoppelt auf ${w2} × ${h2} und zeichnet feine Details nach; neuer Take, der alte bleibt.`,
-        `Smaller than 1080p (${w} × ${h}): upscaling recommended. RelayVSR doubles it to ${w2} × ${h2} and redraws fine detail; a new take, the old one stays.`)}</p>
-      {m ? (
-        <div className="flow-row sf-note-actions">
-          <button type="button" className="btn small primary" disabled={sending} onClick={run}>⤡ {t('Hochskalieren', 'Upscale')}</button>
-          {keep}
-        </div>
-      ) : (
-        <>
-          {need && flow?.downloads && <ModelNeed model={need} why={t('zum Hochskalieren', 'to upscale')} downloads={flow.downloads} compact />}
-          <div className="flow-row sf-note-actions">{keep}</div>
-        </>
-      )}
-      {error && <p className="warn-text small">{error}</p>}
-    </>
-  )
 }
 
 // ----------------------------------------------------------------------------------------------- Modell
@@ -523,9 +467,41 @@ export function SceneToggles({ p, s, model, models, update }: {
 /** A, B, C … (ab dem 27. die Nummer) */
 export const takeLetter = (i: number) => (i >= 0 && i < 26 ? String.fromCharCode(65 + i) : String(i + 1))
 
-export function SceneTakes({ p, s, attention, onPick }: {
+/** Hinweise des Prüfschritts (seit 1.9.0, studio.take_flags) als Sätze; die Laufrichtung des Hintergrunds als Angabe
+ *  dazu (Fahrtrichtung erkennt die Messung nicht, so lässt sie sich mit dem Prompt vergleichen) */
+export function takeCheckLines(c: StudioTakeCheck): { warn: boolean; text: string }[] {
+  const n = (v: number | null | undefined, digits = 2) => (v ?? 0).toLocaleString(locale(), { maximumFractionDigits: digits })
+  const where = (parts: number[] | undefined, de: boolean) => (parts ?? [])
+    .map((i) => (de ? ['am Anfang', 'in der Mitte', 'am Ende'] : ['at the start', 'in the middle', 'at the end'])[i])
+    .filter(Boolean).join(de ? ' und ' : ' and ')
+  const out = c.flags.map((f) => {
+    const warn = f.level === 'warn'
+    switch (f.code) {
+      case 'still': return { warn, text: t(`Bild steht fast still (${n(f.value)} px/Bild)`, `The picture barely moves (${n(f.value)} px/frame)`) }
+      case 'still_part': return { warn, text: t(`Steht ${where(f.parts, true)} fast still`, `Barely moves ${where(f.parts, false)}`) }
+      case 'frozen': return { warn, text: t(`${Math.round((f.value ?? 0) * 100)} % der Bildwechsel ohne jede Bewegung (eingefroren)`, `${Math.round((f.value ?? 0) * 100)} % of the frame changes without any motion (frozen)`) }
+      case 'rim_still': return { warn, text: t('Hintergrund steht, nur die Bildmitte bewegt sich', 'The background stands still, only the middle moves') }
+      case 'small_face': return { warn, text: t(`Gesicht klein (${n(f.value, 0)} px Augenabstand): Augen und Mund werden oft defekt`, `Small face (${n(f.value, 0)} px between the eyes): eyes and mouth often break`) }
+      case 'tight_face': return { warn, text: t(`Gesicht knapp (${n(f.value, 0)} px Augenabstand): Augen genau ansehen`, `Face on the small side (${n(f.value, 0)} px between the eyes): look closely at the eyes`) }
+      default: return { warn, text: f.code }
+    }
+  })
+  if (Math.abs(c.rim_dx) >= 0.3) {
+    out.push({ warn: false, text: c.rim_dx > 0 ? t(`Hintergrund läuft nach rechts (${n(c.rim_dx)} px/Bild)`, `The background moves right (${n(c.rim_dx)} px/frame)`)
+      : t(`Hintergrund läuft nach links (${n(-c.rim_dx)} px/Bild)`, `The background moves left (${n(-c.rim_dx)} px/frame)`) })
+  }
+  return out
+}
+
+export function SceneTakes({ p, s, attention, onPick, onCheck }: {
   p: StudioProject; s: StudioScene; attention: boolean; onPick: (assetId: string) => void
+  /** Prüfschritt für Takes ohne Messung (seit 1.9.0, ältere Takes) */
+  onCheck?: () => Promise<void>
 }) {
+  const [checking, setChecking] = useState(false)
+  const unchecked = s.takes.some((id) => p.assets[id]?.kind === 'video' && !p.assets[id]?.check)
+  const chosen = s.take ? p.assets[s.take]?.check : undefined
+  const chosenLines = chosen ? takeCheckLines(chosen) : []
   return (
     <div className={`sf-takes${attention ? ' sf-attn' : ''}`}>
       <span className="flow-label">{t('Takes', 'Takes')} ({s.takes.length})</span>
@@ -537,15 +513,31 @@ export function SceneTakes({ p, s, attention, onPick }: {
           {s.takes.map((id, i) => {
             const a = p.assets[id]
             const sel = s.take === id
+            const lines = a?.check ? takeCheckLines(a.check) : []
+            const warns = lines.filter((l) => l.warn).length
+            const head = sel ? t('Gewählt. Klick bestätigt die Wahl.', 'Chosen. Click to confirm the choice.') : a?.prompt
             return (
               <button key={id} type="button" className={`st-take${sel ? ' st-sel' : ''}`} onClick={() => onPick(id)}
-                title={sel ? t('Gewählt. Klick bestätigt die Wahl.', 'Chosen. Click to confirm the choice.') : a?.prompt}>
+                title={[head, ...lines.map((l) => `${l.warn ? '⚠' : 'ⓘ'} ${l.text}`)].filter(Boolean).join('\n')}>
                 {a?.kind === 'image' ? <img src={a.url} alt="" /> : a?.kind === 'video' ? <video src={`${a.preview ?? a.url}#t=0.1`} preload="metadata" muted /> : <span>♪</span>}
                 <span className="small">{takeLetter(i)}{sel ? ` · ${t('gewählt', 'chosen')}` : ''}</span>
+                {a?.check && <span className={`st-take-check${warns ? ' warn' : ''}`}>{warns ? `⚠ ${warns}` : lines.length ? 'ⓘ' : '✓'}</span>}
               </button>
             )
           })}
         </div>
+      )}
+      {chosenLines.length > 0 && (
+        <ul className="st-take-lines small">
+          {chosenLines.map((l) => <li key={l.text} className={l.warn ? 'warn' : 'muted'}>{l.warn ? '⚠' : 'ⓘ'} {l.text}</li>)}
+        </ul>
+      )}
+      {unchecked && onCheck && (
+        <button type="button" className="btn small ghost" disabled={checking}
+          title={t('Misst Bewegung und Gesichtsgröße der Takes ohne Prüfung (neue prüft das Studio gleich nach dem Erzeugen)', 'Measures motion and face size of the takes without a check (new ones are checked right after generating)')}
+          onClick={() => { setChecking(true); void onCheck().finally(() => setChecking(false)) }}>
+          {checking ? t('Prüft …', 'Checking …') : t('Takes prüfen', 'Check takes')}
+        </button>
       )}
     </div>
   )
@@ -573,7 +565,7 @@ export function SceneFoot({ p, s, state, eta, missing, lacks, also, spoken, onGe
 }) {
   const busy = state.key === 'running' || state.key === 'waiting'
   const linked = p.clips.filter((c) => c.scene_id === s.id)
-  const inEditNow = !!s.take && linked.some((c) => c.asset_id === s.take)
+  const inEditNow = !!s.take && linked.some((c) => (c.source_asset_id ?? c.asset_id) === s.take)  // rückwärts/gespiegelt (1.9.0): Original zählt
   const label = state.key === 'running' ? t('Rechnet …', 'Computing …')
     : state.key === 'waiting' ? t('Wartet …', 'Waiting …')
       : also ? t(`Erzeugen, ${also} zuerst`, `Generate, ${also} first`)

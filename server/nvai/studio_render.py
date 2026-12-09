@@ -452,6 +452,194 @@ def blend(base: np.ndarray, img: np.ndarray, a: float, kind: str) -> np.ndarray:
 
 # --------------------------------------------------------------------------------------------- Ablauf
 
+# ------------------------------------------------------------------------------- Textspur (seit 1.9.0)
+# Dieselben Regeln wie die Vorschau im Browser (frontend/src/studio/textRender.ts): Maße als Anteile (x, y vom Bild,
+# Schriftgröße von der Bildhöhe, Kontur/Schatten/Kasten von der Schriftgröße), Keys linear je Wert, Ein- und
+# Ausblenden mit Abklingen (1 − (1 − p)³), Ebenen nach Spur (T1 unten).
+_TEXT_FONTS: dict[tuple[str, int, int], Any] = {}
+
+
+def _text_font(info: dict[str, Any] | None, px: int) -> Any:
+    from PIL import ImageFont
+
+    px = max(4, int(px))
+    if not info:
+        try:
+            return ImageFont.load_default(size=px)
+        except TypeError:  # altes Pillow
+            return ImageFont.load_default()
+    key = (str(info["path"]), int(info.get("index") or 0), px)
+    font = _TEXT_FONTS.get(key)
+    if font is None:
+        if len(_TEXT_FONTS) > 256:
+            _TEXT_FONTS.clear()
+        font = _TEXT_FONTS[key] = ImageFont.truetype(key[0], px, index=key[1])
+    return font
+
+
+def _ease_out(p: float) -> float:
+    p = min(1.0, max(0.0, p))
+    return 1.0 - (1.0 - p) ** 3
+
+
+def text_state(x: dict[str, Any], t: float) -> dict[str, Any] | None:
+    """Lage, Größe, Deckkraft, Drehung und sichtbare Zeichen eines Textblocks zur Zeit t (None = nicht zu sehen)."""
+    local = t - float(x["start"])
+    if local < 0 or local >= float(x["duration"]):
+        return None
+    st: dict[str, Any] = {"x": float(x.get("x", 0.5)), "y": float(x.get("y", 0.5)), "scale": 1.0,
+                          "opacity": float(x.get("opacity", 1.0)), "rotation": 0.0, "chars": None}
+    keys = x.get("keys") or []
+    for f in ("x", "y", "scale", "opacity", "rotation"):
+        ks = [k for k in keys if k.get(f) is not None]
+        if not ks:
+            continue
+        if local <= ks[0]["at"]:
+            v = ks[0][f]
+        elif local >= ks[-1]["at"]:
+            v = ks[-1][f]
+        else:
+            v = ks[-1][f]
+            for a, b in zip(ks, ks[1:]):
+                if a["at"] <= local <= b["at"]:
+                    u = (local - a["at"]) / max(1e-9, b["at"] - a["at"])
+                    v = a[f] + (b[f] - a[f]) * u
+                    break
+        st[f] = float(v)
+    n_chars = len(str(x.get("text") or ""))
+    for which, amount in (("anim_in", local), ("anim_out", float(x["duration"]) - local)):
+        an = x.get(which) or {}
+        kind, sec = an.get("kind", "none"), float(an.get("seconds") or 0)
+        if kind == "none" or sec <= 0 or amount >= sec:
+            continue
+        f = _ease_out(amount / sec)
+        if kind == "type" and which == "anim_in":
+            st["chars"] = int(round(n_chars * f))
+            continue
+        st["opacity"] *= f
+        if kind == "slide_up":
+            st["y"] += (1 - f) * 0.08
+        elif kind == "slide_down":
+            st["y"] -= (1 - f) * 0.08
+        elif kind == "slide_left":
+            st["x"] += (1 - f) * 0.12
+        elif kind == "slide_right":
+            st["x"] -= (1 - f) * 0.12
+        elif kind == "zoom":
+            st["scale"] *= 0.6 + 0.4 * f
+        elif kind == "pop":
+            st["scale"] *= 1 + 0.3 * (1 - f)
+    return st
+
+
+def _rgb(hex_color: str) -> tuple[int, int, int]:
+    h = str(hex_color or "#ffffff").lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def render_text_block(x: dict[str, Any], frame_h: int, st: dict[str, Any]) -> Any:
+    """Den Block als RGBA-Bild (PIL): Kasten, Schatten, Text mit Kontur; Mitte des Bilds = Mitte des Blocks."""
+    import math
+
+    from PIL import Image, ImageDraw, ImageFilter
+
+    size = float(x.get("size") or 0.08) * frame_h * st["scale"]
+    if size < 2:
+        return None
+    font = _text_font(x.get("font_path"), round(size))
+    text = str(x.get("text") or "")
+    if x.get("uppercase"):
+        text = text.upper()
+    if st["chars"] is not None:
+        text = text[: st["chars"]]
+    lines = text.split("\n")
+    ls = float(x.get("letter_spacing") or 0.0) * size
+
+    def width(line: str) -> float:
+        if not ls:
+            return float(font.getlength(line))
+        return sum(float(font.getlength(ch)) for ch in line) + ls * max(0, len(line) - 1)
+
+    ascent, descent = font.getmetrics()
+    line_h = size * float(x.get("line_height") or 1.15)
+    widths = [width(line) for line in lines]
+    block_w, block_h = max(widths + [1.0]), line_h * len(lines)
+    box = x.get("box") or {}
+    pad = float(box.get("pad") or 0) * size if box.get("on") else 0.0
+    stroke = x.get("stroke") or {}
+    sw = int(round(float(stroke.get("width") or 0) * size))
+    sh = x.get("shadow") or {}
+    shadow_on = bool(sh.get("on")) and float(sh.get("opacity") or 0) > 0
+    blur = float(sh.get("blur") or 0) * size if shadow_on else 0.0
+    sdx = float(sh.get("dx") or 0) * size if shadow_on else 0.0
+    sdy = float(sh.get("dy") or 0) * size if shadow_on else 0.0
+    margin = int(math.ceil(sw + blur * 3 + max(abs(sdx), abs(sdy)) + 2))
+    w_img = int(math.ceil(block_w + 2 * pad)) + 2 * margin
+    h_img = int(math.ceil(block_h + 2 * pad)) + 2 * margin
+    img = Image.new("RGBA", (w_img, h_img), (0, 0, 0, 0))
+    align = x.get("align") or "center"
+
+    def draw_lines(draw: Any, fill: tuple[int, ...], stroke_fill: tuple[int, ...] | None, ox: float = 0.0,
+                   oy: float = 0.0) -> None:
+        for i, line in enumerate(lines):
+            w = widths[i]
+            lx = margin + pad if align == "left" else w_img - margin - pad - w if align == "right" else (w_img - w) / 2
+            ly = margin + pad + i * line_h + (line_h - (ascent + descent)) / 2
+            if ls:
+                cx = lx
+                for ch in line:
+                    draw.text((cx + ox, ly + oy), ch, font=font, fill=fill, stroke_width=sw, stroke_fill=stroke_fill)
+                    cx += float(font.getlength(ch)) + ls
+            else:
+                draw.text((lx + ox, ly + oy), line, font=font, fill=fill, stroke_width=sw, stroke_fill=stroke_fill)
+
+    if box.get("on") and float(box.get("opacity") or 0) > 0:
+        layer = Image.new("RGBA", (w_img, h_img), (0, 0, 0, 0))
+        ImageDraw.Draw(layer).rounded_rectangle(
+            [margin, margin, w_img - margin - 1, h_img - margin - 1], radius=float(box.get("radius") or 0) * size,
+            fill=_rgb(box.get("color", "#000000")) + (int(round(255 * float(box.get("opacity") or 0))),))
+        img = Image.alpha_composite(img, layer)
+    if shadow_on:
+        shadow = Image.new("RGBA", (w_img, h_img), (0, 0, 0, 0))
+        sc = _rgb(sh.get("color", "#000000")) + (int(round(255 * float(sh.get("opacity") or 0))),)
+        draw_lines(ImageDraw.Draw(shadow), sc, sc if sw else None, sdx, sdy)
+        if blur > 0:
+            shadow = shadow.filter(ImageFilter.GaussianBlur(blur))
+        img = Image.alpha_composite(img, shadow)
+    txt = Image.new("RGBA", (w_img, h_img), (0, 0, 0, 0))
+    draw_lines(ImageDraw.Draw(txt), _rgb(x.get("color", "#ffffff")) + (255,),
+               _rgb(stroke.get("color", "#000000")) + (255,) if sw else None)
+    return Image.alpha_composite(img, txt)
+
+
+def draw_texts(canvas: np.ndarray, texts: list[dict[str, Any]], t: float) -> np.ndarray:
+    """Alle zur Zeit t sichtbaren Textblöcke auf das Bild (Ebenen nach Spur: T1 unten)."""
+    from PIL import Image
+
+    active = [(x, st) for x in texts if (st := text_state(x, t)) is not None and st["opacity"] > 0.003]
+    if not active:
+        return canvas
+    h, w = canvas.shape[:2]
+    base = Image.fromarray(canvas).convert("RGBA")
+    for x, st in sorted(active, key=lambda a: (int(a[0].get("layer") or 1), float(a[0]["start"]))):
+        img = render_text_block(x, h, st)
+        if img is None:
+            continue
+        if st["rotation"]:
+            img = img.rotate(-st["rotation"], resample=Image.BICUBIC, expand=True)
+        op = min(1.0, st["opacity"])
+        if op < 1.0:
+            img.putalpha(img.getchannel("A").point(lambda v: int(v * op)))
+        left = int(round(st["x"] * w - img.width / 2))
+        top = int(round(st["y"] * h - img.height / 2))
+        l0, t0 = max(0, -left), max(0, -top)
+        r0, b0 = min(img.width, w - left), min(img.height, h - top)
+        if r0 <= l0 or b0 <= t0:
+            continue
+        base.alpha_composite(img.crop((l0, t0, r0, b0)), dest=(left + l0, top + t0))
+    return np.asarray(base.convert("RGB"))
+
+
 def render(plan: dict[str, Any], out_path: str, preview_path: str | None = None) -> dict[str, Any]:
     width, height = int(plan["width"]) // 2 * 2, int(plan["height"]) // 2 * 2
     fps = Fraction(int(plan["fps"][0]), int(plan["fps"][1]))
@@ -535,6 +723,8 @@ def render(plan: dict[str, Any], out_path: str, preview_path: str | None = None)
                     base = under
                 img = blend(base, img, local / tr["seconds"], tr.get("kind", "dissolve"))
             canvas = img
+        if plan.get("texts"):  # Textspur (seit 1.9.0): über allen Videospuren
+            canvas = draw_texts(canvas if canvas is not None else black, plan["texts"], t)
         for sink in sinks:
             sink.video(canvas if canvas is not None else black, f)
             sink.mux_audio(audio, int((f + 1) / float(fps) * rate))

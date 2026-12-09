@@ -1366,8 +1366,11 @@ async def _train(job: Job, ctx: jobs.JobContext) -> list[str]:
             "--fp8_base", "--fp8_scaled",
             "--blocks_to_swap", "40", "--seed", str(42 + start_epoch), "--output_dir", OUTPUT / run_id,
             "--output_name", seg, "--max_train_epochs", remaining,
-            # jede Epoche ein Zustand zum Fortsetzen; die Zwischenstände sortiert _sync_outputs ins Raster
-            "--save_every_n_epochs", "1", "--save_state", "--save_last_n_epochs_state", "1",
+            # jede Epoche ein Zustand zum Fortsetzen; die Zwischenstände sortiert _sync_outputs ins Raster. Alte
+            # Zustände löscht nur _sync_outputs: Mit --save_last_n_epochs_state löschte musubi denselben Ordner zur
+            # selben Zeit, unter Windows bricht sein shutil.rmtree dann ab und mit ihm das Training (Issue #7,
+            # Nachbau 7.12.2026: 40 von 40 Wettläufen scheiterten).
+            "--save_every_n_epochs", "1", "--save_state",
             "--save_state_on_train_end"]
         if resume:
             cmd += ["--resume", OUTPUT / run_id / run["state"]["dir"]]

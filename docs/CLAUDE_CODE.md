@@ -68,6 +68,8 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `restore_image` | Old photo → repaired, colorized and/or sharpened |
 | `upscale_video` | Finished video → twice the width and height with RelayVSR (since 0.5.23) |
 | `character_sheet` | A description (and optionally a photo) → character sheets for a video: a large close-up and four full-body views (FLUX 3, 1920 × 1280), the small faces recomputed from the close-up; about 170 s per sheet. Use one sheet per person as `reference_asset_ids` of `minimax-h3-ref2va-int8` (since 1.8.5) |
+| `cast_generate` | Character sheets as cards in a Studio project (since 1.9.0, Generate → Character sheets): one view of a card (character, vehicle, prop, group). Main image first, then each view on its own with the chosen main image as the reference; every image is stored in the card with its prompt and settings, small faces in front/three-quarter views are recomputed by themselves |
+| `cast_sheet` | Composes one sheet from a card's chosen images without AI (1920 × 1280) as a reference for MiniMax H3 (`<Picture 1>`) |
 | `edit_video` | Video → clothes/objects/look changed (`mode="restyle"`), posture changed (`pose_edit`) or the movement performed by another person (`motion`, `image_asset_id`); FLUX 3 rebuilds frame 0, LTX-2.5 recomputes the clip following the original poses (SDPose + Union-Control), sound kept ([VIDEO_SWAP.md](VIDEO_SWAP.md)) |
 | `recompute_face` | Image or video + the person's original photo → the face redrawn from the photo (FLUX 3), in a video tracked onto the head in every frame; for clips without speech. `method="video"` (1.8.7): LTX-2.5 recomputes the face crop with the clip's own sound, for clips with speech, no photo |
 | `restore_product_text` | Video + a sharp picture of the product → the melted product print replaced by the real one (CPU only, since 2 Dec 2026) |
@@ -148,8 +150,8 @@ English page (since 1.7.0).
 | Many quick drafts, then one final image | `jeveration`, `batch_size=8` (512 × 512); then the picked draft as `image_asset_id` to `qwen-image-2512-nvfp4` with `denoise=0.55`, the same prompt, 1024², Wuli Turbo LoRA, `steps=4`, `cfg=1` | eight drafts in ~2.5 s; layout and light stayed, the angle in 4 of 6, "SUPPLIES" right in 5 of 6, ~22 s; at 0.70 a lid went missing, from 0.85 the angle changed |
 | Best result without settings | leave size, length and quality empty: `features.recommended` fills them (Qwen-Image-2512 1328², FLUX 3 1440², Krea 2 and MOSS-Image 1408², LTX-2.5 1920 × 1088 for 5 s with `quality="dfr"`, Stable Audio 3 60 s) | Qwen native: finer detail at double the time; LTX-2.5 DFR keeps faces and fabric sharp (5 s: about 330 instead of 160 s) |
 | Size | standing figure portrait (832 × 1216, Qwen 1056 × 1584), vehicle landscape (`features.sizes`) | in a square, figures lose their feet more often |
-| Video below 1080p | `upscale_video` (RelayVSR ×2), in the Studio `POST …/upscale` for the scene | 720p to 1440p in 25–40 s, about four times as sharp as plain enlarging, the face stays |
-| Melted print on a product (H3 product replacement, LTX, Wan) | `restore_product_text` with a sharp, straight-on picture of the same product side (a photo: plus a mask over the label); before upscaling; a small product next to a face: `search_boxes`, a rough box per shot | the real letters back, as soft as the clip around them, without jumping (0.1-0.2 px) or a light outline; 1344 × 768, 124 frames in about 2 min on the CPU; a 57 px label with a box in 25 s instead of 6-8 min |
+| 1080p video | generate at 1080p directly (LTX-2.5 1920 × 1088, it renders in two stages itself; MiniMax H3 at 1920 × 1088 only for about 3 s on 16 GB); do not upscale | `upscale_video` (RelayVSR ×2) is not recommended: on a clip with fast motion it rounded edges, oversharpened them, blurred objects and invented content (plants on rubble) |
+| Melted print on a product (H3 product replacement, LTX, Wan) | `restore_product_text` with a sharp, straight-on picture of the same product side (a photo: plus a mask over the label); a small product next to a face: `search_boxes`, a rough box per shot | the real letters back, as soft as the clip around them, without jumping (0.1-0.2 px) or a light outline; 1344 × 768, 124 frames in about 2 min on the CPU; a 57 px label with a box in 25 s instead of 6-8 min |
 | Small faces (a whole figure in 1080p) | frame people from the knees up or closer, or recompute the face with the original photo (`recompute_face`); check the eyes at full size | with the head about 100–120 px, FLUX 3 and LTX-2.5 drew uneven or crooked eyes, LTX-2.5 also in DFR |
 | Eyes of a walking person (face 140–220 px) | LTX-2.5 with DFR, render several seeds and keep the cleanest; MiniMax H3 at 768p kept them clean over 5 s (mind its license) | the eyes varied strongly from seed to seed; the dev model with CFG and a single full-resolution stage, also with 20 steps, did not help |
 | Distance in a still | extend the image to move a figure away, crop to move it closer | "fills about half of the frame height" was ignored: 12 of 12 whole figures came out the same size |
@@ -159,12 +161,12 @@ English page (since 1.7.0).
 | Animating a sign | start image only, a locked-off camera | the lettering stayed sharp over 4 s; a cinemagraph loop barely moved the rain |
 | Choosing | `batch_size=4`, compare at full resolution | one model load instead of four; anatomy errors are a failure rate |
 | Video | LTX-2.5, one present-tense paragraph of 4–8 sentences, loud sound sources named | sounds described as soft came out at −41 to −52 LUFS |
-| Bodies in fast motion (dance, sport, acrobatics) | `wan22-t2v-a14b`, or `wan22-i2v-a14b` with a start image; leave size, length, steps and `int8_attention` empty (1280 × 720, 5 s, Lightning 4 steps, INT8); name the count ("exactly one dancer"); then `upscale_video` | in a gymnastics test (a cartwheel in the prompt) the body stayed anatomically right in every frame, LTX-2.5 smeared it; ~290 s (start image ~310 s) + 25 s to 2560 × 1440 |
+| Bodies in fast motion (dance, sport, acrobatics) | `wan22-t2v-a14b`, or `wan22-i2v-a14b` with a start image; leave size, length, steps and `int8_attention` empty (1280 × 720, 5 s, Lightning 4 steps, INT8); name the count ("exactly one dancer") | in a gymnastics test (a cartwheel in the prompt) the body stayed anatomically right in every frame, LTX-2.5 smeared it; ~290 s (start image ~310 s) |
 | Faster LTX-2.5 decoding (drafts, long runs) | `fast_decode=True` when `features.fast_decode` is true (the convolutional VAE; missing: `features.missing.fast_decode`) | 5 s at 1080p decoded in 32.6 instead of 76.7 s, a whole 720p job 74 instead of 87 s; a little more contrast and colour (34 dB to the exact decoder), no seams; off by default |
 | Music under narration in the Studio | `studio_command(pid, "project.update", {"ducking": true})` before the export | the music (sound clips on audio tracks without a lane) drops by 10 dB under every line on the "Voice" track, with a 0.25 s lead; voice and sound effects unchanged |
 | Many DFR renders on a 16 GB card | `{"args": ["--vram-headroom", "2"]}` in `comfy_start.json` (data folder; restart), only if the user mostly renders DFR | 1080p DFR 5 s in 311–352 instead of 431 s, identical frames; Qwen-Image-2512 9 % slower |
 | Time before a long job | `estimate(kind, params)`; `health().hardware.time_basis` says how far to trust it | on the reference card within a few percent (MiniMax at 1080p 14 % low); on Radeons and through Vulkan "rough" |
-| LTX-2.5 on a Radeon | leave size and quality empty (1280 × 704 standard), then `upscale_video`; `features.size_caution.max` names the largest size that ran safely | a 1080p run ended in a Windows crash on an RX 9060 XT |
+| LTX-2.5 on a Radeon | leave size and quality empty (1280 × 704 standard); `features.size_caution.max` names the largest size that ran safely | a 1080p run ended in a Windows crash on an RX 9060 XT |
 | Faster video in 1080p | leave `int8_attention` empty: preselected for LTX-2.5 on NVIDIA cards from the RTX 20 series | 1080p 5 s in 168 instead of 209 s, DFR from a start image 300 instead of 404 s, a loop 78 instead of 94 s; same faces, framing, sharpness and motion |
 | Long video render | `generate_video(wait=False)`, then `job_status(job_id, wait_s=600)` | 1080p DFR: 5 s about 5–7 min on 16 GB; a blocking call returns `pending`, never resubmit |
 | Fixed framing | "Static camera, a locked-off medium shot; the framing stays exactly as in the first frame."; if it must hold, an end image too | "stays still" pushed in to an extreme close-up; the prompt alone pushed in 3 of 3 times |
@@ -175,13 +177,13 @@ English page (since 1.7.0).
 | A person who should stay still | a short prompt (4–8 sentences), the stillness in one positive sentence ("sits perfectly still like a statue …"), the small reaction named exactly; rewrite instead of appending | 8 instead of 14 sentences: 38–49 % less motion with the same seeds |
 | A small reaction (a start, a glance) | small and physical, say what does not move; avoid "fright", "flinch", "jerk" | "flinches briefly … jerk back" looked like a sneeze |
 | A recognizable person in video | start image with FLUX 3 from a frontal, sharp reference, face 250 px or more, few extras, an end image or `loop=True`, no extending; most faithful: the real photo outpainted to the video size | face similarity 0.80–1.0 over 5 s with start = end image, 0.29–0.44 with the start image only |
-| A small face in video (under ~150 px) | closer framing; or a draft, then the final size with the same seed (MiniMax H3 1920 × 1088, LTX-2.5 1080p DFR); or `recompute_face` with the original photo, for clips without speech ([EYE_CORRECTION.md](EYE_CORRECTION.md)) | at 1344 × 768 a 105 px face lost its pupils from the first frame on with every seed (32 px per token); at 1920 × 1088 they stayed; recomputed, the pupils were clean in every frame (3 s in 75 s); upscaling only sharpened the holes |
+| A small face in video (under ~150 px) | closer framing; or a draft, then the final size with the same seed (MiniMax H3 1920 × 1088 only for clips up to about 3 s on 16 GB, LTX-2.5 1080p DFR); or `recompute_face` with the original photo, for clips without speech ([EYE_CORRECTION.md](EYE_CORRECTION.md)) | at 1344 × 768 a 105 px face lost its pupils from the first frame on with every seed (32 px per token); at 1920 × 1088 they stayed; recomputed, the pupils were clean in every frame (3 s in 75 s); upscaling only sharpened the holes |
 | Rain, snow or smoke from the very first frame | put it into the start image first (FLUX 3 edit, quote the sign's text in the prompt), then animate without a loop; name it "from the first moment to the last" | LTX-2.5 keeps frame 0 exactly: with a dry start image the rain only built up after the first frames, and a loop ended on the dry image again; with rain in the start image it fell for all 5 s (2 of 2 seeds), the text stayed letter-perfect (4 of 4 edits) and sharp while the camera pushed in |
 | Double eyes in a crossfade between two clips of the same person | Studio: right-click the incoming clip → "Align heads in the crossfade" (`clip.align_faces`); by hand: scale only the outgoing clip's tail (`scale_keys` after its end, 1.00 → ~1.03) with the anchor at the frame edge at eye height | the heads drifted apart in the 0.4 s dissolve (one +15 px right, the other −25 px left) while the size differed only ~4 %; eye centres 22 → 3 px apart. Measure sizes by the eye distance: face boxes said 26 % because of the caps |
 | A face from a photo in a new scene on the Mac | FLUX.2 Klein 4B with the photo in `reference_asset_ids` (not `image_asset_id`); name gender, age and hair, describe the new scene, no "keep … exactly" | a woman as ship captain: a man in 2 of 2 without the description, herself in 12 of 12 with it |
 | Video from several shots | Studio: one scene per shot, `chain` marker where shots must join, conform, export `youtube-1080p` | the chained clip went on with the same knight in the same pose |
-| Character sheets for a video | `character_sheet(description, count=2)` with age, origin and facial features, hair, clothing and shoes in English; let the user pick one per person | the heads of the four small views are only 90–140 px tall and lost their pupils on all of the first eight sheets; recomputed from the close-up they were clean (about 170 s per sheet) |
-| Camera and motion from a grey blocking, characters from character sheets | `minimax-h3-ref2va-int8` with `guide_asset_id` (the blocking, `<Video 1>`) and one sheet per person in `reference_asset_ids`; bind each person to a mannequin color ("the woman from <Picture 1> is the red figure in <Video 1>"), "exactly two people" | 8 s at 1344 × 768 in 31 min on 16 GB (the video goes in at half size). In the test the camera path, the couple walking away and the folded city followed the blocking, and the couple matched their character sheets (seen from behind). |
+| Character sheets for a video | Cards (since 1.9.0): `studio_command` `character.add` with `kind` and an English `description` (age, origin and facial features, hair, clothing and shoes; for vehicles every feature), then `cast_generate` role `main` (let the user pick), then each view; `cast_sheet` for MiniMax. `character_sheet(description, count=2)` only for a quick all-in-one sheet | the heads of the four small views are only 90–140 px tall and lost their pupils on all of the first eight sheets; recomputed from the close-up they were clean (about 170 s per sheet) |
+| Camera and motion from a grey blocking, characters from character sheets | `minimax-h3-ref2va-int8` with `guide_asset_id` (the blocking, `<Video 1>`) and one sheet per person in `reference_asset_ids`; bind each person to a mannequin color ("the woman from <Picture 1> is the red figure in <Video 1>"), "exactly two people" | 8 s at 1344 × 768 in 31 min on 16 GB (the video goes in at half size); stay at 1344 × 768 (the final 1920 × 1088 already took 15.1 GB for 3 s); do not upscale the take (on a fast-moving H3 clip RelayVSR rounded and oversharpened edges and invented content). In the test the camera path, the couple walking away and the folded city followed the blocking, and the couple matched their character sheets (seen from behind). |
 | Camera and motion from a rough 3D layout | LTX-2.5 with `guide_asset_id` (grey layout video, 24 fps) and as `image_asset_id` a picture FLUX 3 painted from its first frame (the grey frame as reference, `upsample_prompt=False`) | 57 frames at 1280 × 704 in 101 s; the red ball rolled where the grey sphere rolled, the look of the start image held |
 | A character from one image on a small or non-NVIDIA card | `wan21-vace-1.3b` with one `reference_asset_ids` image, 832 × 480 | 2 s in 207 s with ComfyUI, 276 s through Vulkan; the rabbit from the reference kept his grin and blue nose |
 | Zoom on a clip | `clip.update` with `anchor` [x, y] on the subject, then `clip.key` at the start (1.0) and the end (e.g. 1.5) | the focus point stayed within 0.5 px in the export |
@@ -195,7 +197,6 @@ English page (since 1.7.0).
 | 3D source image | one object, plain background, no floor, no cast shadow; `project_front=True` for lettering | floor and shadow become a plate; lettering became a distorted relief |
 | Old photo | `restore_image` with `repair_mode="auto"` (default), `batch_size=2`, known colors in `notes` | auto chose right on 20 of 21 test photos; color hints cut the color error by 40 % |
 | Your own character LoRA | the preset in "Create/Edit LoRA": rank 16, alpha 16, learning rate 2e-4, 20 epochs, 20–30 images checked at full size; name the colors in the prompt | the Somi characters at strength 1 from epoch 15 on; with alpha 1 or learning rate 1e-4 only at 2–2.5 |
-| 4K from a 1080p clip, or a larger old clip | `upscale_video(asset_id)` (RelayVSR ×2, 5.3 GB model; in the History the **Upscale ×2** button) | 5 s from 1080p to 4K in 104 s, about four times as sharp as plain enlarging, faces unchanged; native 1080p from LTX-2.5 stays a little finer |
 
 ## Run times
 
@@ -689,8 +690,7 @@ Measured with one character over many comedy clips and an explainer video:
   motion**: with the Lightning LoRAs (4 steps, cfg 1) and INT8 attention, both preselected, 5 s at 1280 × 720 take about
   290 s (start image 308 s) on 16 GB, MP4 at 16 fps without sound. In a gymnastics test (a cartwheel in the prompt)
   the body stayed anatomically right in every frame, where LTX-2.5 smeared it; LTX-2.5 stays more natural in calm scenes and has sound. Name the number of people
-  ("exactly one dancer"), otherwise two came. At 960 × 544 it takes 130 s, but the hard move did not come there. Then
-  `upscale_video` (RelayVSR ×2): 2560 × 1440 in 25 s.
+  ("exactly one dancer"), otherwise two came. At 960 × 544 it takes 130 s, but the hard move did not come there.
 - Text-to-video models take no start image; an image-to-video model without `image_asset_id` fails with a clear
   message.
 - **Kandinsky 6** (since 0.5.25, `kandinsky6-pro-distill-int8` / `kandinsky6-lite-distill-int8`, NVIDIA only):
@@ -731,13 +731,10 @@ and the result lands next to the source (a Studio take stays in its project fold
 - Still surfaces twitch slightly every 15 frames (on a wooden post +0.9/255 at each key frame).
 - Limits per run: input at most 1920 × 1088, output pixels × frames at most 4K × 121 (1080p: 5 s, 1024 × 576: about
   17 s). Cut longer clips first, in the Studio by splitting the clip.
-- For a 4K export of a 1080p edit, use the upscaled clips in the edit: the export fits every clip from its own
-  resolution, so a 4K clip stays sharp in `youtube-2160p`.
-- **Recommend it for every video below 1080p** (since 1.2.3; Wan at 720p, an LTX draft, MiniMax at 768p). Generate
-  shows "⤡ Upscale" first there. In the Studio a scene whose take is below 1080p carries `upscale` (`from`, `to` in
-  pixels); `POST /api/studio/projects/{pid}/upscale` with `{"scene_id": …}` makes the upscaled version the chosen
-  take (the old one stays, chains treat both as the same take), and `params.upscale_keep` set to the take id skips
-  the suggestion. The big button of the guided Studio offers it before Conform.
+- **Not recommended:** on a clip with fast motion it rounded edges, oversharpened them, blurred objects and invented content (plants on rubble). For 1080p, generate at 1080p directly (LTX-2.5
+  renders it in two stages itself); offer `upscale_video` only when the user asks for it. The app no longer suggests
+  it. `POST /api/studio/projects/{pid}/upscale` with `{"scene_id": …}` still makes the upscaled version the chosen
+  take (the old one stays, chains treat both as the same take).
 
 ### Restoring melted product print (since 2 Dec 2026)
 
@@ -766,7 +763,7 @@ clip around it; a hand in front stays in front. A new video next to the source; 
 - The box may be rough, but the label it finds has to be 0.3 to 2.5 times the box's size: at most about three times
   the label. Best practice: run once without boxes, then read `meta.text_restore.shot_list` of the result (per shot
   `{a, b, found, kept, box}`, frames a to b-1) and add a box only for shots with `found` 0 that are not `kept`; a small
-  product next to a face gets a box right away. Apply it before upscaling. `meta.print_track` is a tracking video
+  product next to a face gets a box right away. `meta.print_track` is a tracking video
   (green = found, orange = unsure, light blue = the search boxes).
 - `replace`: `label` (default) replaces the whole print area once per shot; `print only` is the older way with patches
   around the print; `whole area` the whole marked area. `soften`: 1 = as soft as the clip (natural), 0 = sharp.
@@ -820,7 +817,7 @@ would pick and the expected time, and `GET /api/hardware` the detected graphics 
 you would send (`seconds`, `source` = `history` when measured on this machine, and `cold` for starting the engine and
 loading the model), and `POST /api/studio/projects/{id}/estimate` does the same per scene, built from the same request
 as generating. Over MCP, `estimate(kind, params)` answers for one planned call with the seconds, their source and a
-quality block (recommended settings on this card, deviations and their cost, whether to upscale);
+quality block (recommended settings on this card, deviations and their cost);
 `health().hardware` says how reliable times are on this card, and waiting jobs carry `estimate_s` and, once they
 run, `remaining_s`.
 
@@ -894,8 +891,8 @@ the measurements behind them are in the sections below and in [Video](#video).
 9. **Conform, don't finish:** `edit.conform` puts the chosen takes into the edit. Export only when the user asks; many
    cut themselves. If the user has already worked on the edit, add only the new scenes (`studio_get(conform_plan=True)`,
    then `edit.conform` with `scenes`) instead of rebuilding it.
-10. **Below 1080p**, offer to double the size (`upscale_video` on the take, then `scene.take` with the new asset)
-    before the export.
+10. **No upscaling as a way to 1080p:** render the size you need (LTX-2.5 at 1920 × 1088); `upscale_video` rounded
+    and oversharpened edges and invented content on fast motion, so run it only when the user asks.
 
 Workflow:
 
@@ -953,6 +950,31 @@ until the track's own ending falls on the end of the video and its full entry on
   `scale_keys`, or `clip.key` with `id`, `at_s` and `value` for one keyframe (`delete`, `clear`). Below 1.0 the clip
   becomes a picture in picture over the track below. Keyframes live in media time, so a cut or a speed change keeps
   them on the same moment.
+- **Reverse and mirror (since 1.9.0):** `clip.update` with `reverse` and/or `mirror` (true/false) on a video clip.
+  Reverse only where the motion looks natural backwards too (a camera move, a pan): on vehicles in sand, smoke and
+  flames the user rejected it (dust and fire run backwards); make such a scene again with a new start image that shows
+  the moment before the action and the driving direction in the prompt. The Studio computes the file once with its lossless copy, mirrors in/out so the same
+  stretch plays, and keeps the original in `source_asset_id`. Mirroring also flips writing and the driver's side.
+- **Start images with cards (since 1.9.0):** `POST /api/studio/projects/{id}/cast/start-refs` with
+  `{picks: [{character_id, roles}], model_id, limit}` returns `reference_asset_ids` in order, a `prompt` block ("The
+  person from the first image: <description>. The vehicle from the second image: …"), the cards' `loras` that fit the
+  model and `faces` (close-up per person for `recompute_face`). Pass those to `generate_image` with the scene written
+  after the block; end start images in a video format with "The picture fills the whole frame from edge to edge."
+- **Text (since 1.9.0):** text blocks lie on text tracks (T1, T2 …) above all video tracks: `text.add` with
+  `start_s`, `duration_s`, `text`, a `preset` (`title`, `subtitle`, `lower_third`, `credits`, `typewriter`) and any
+  style field (`font`, `size` as a share of the picture height, `color`, `stroke`, `shadow`, `box`, `anim_in`/`anim_out`),
+  `x`/`y` for the centre of the block. `text.key` with `at_s` animates `x`, `y`, `scale`, `opacity` and `rotation`
+  linearly. Fonts: `GET /api/studio/fonts` (installed families, presets, defaults). The export draws with the same
+  arithmetic as the preview (position and height exact, width within 0.3 %). Put a CC BY credit into a `credits` block
+  rather than a separate image.
+- **Take check (since 1.9.0):** every new video take is measured right after it is made (optical flow per third,
+  frozen frame changes, face size); `studio_get` lists `take_checks` per scene (`{take_id: [codes]}`), older takes
+  get measured with `POST /api/studio/projects/{id}/check-takes`. Codes: `still`, `still_part` (a third barely
+  moves), `frozen` (≥ 15 % of frame changes without motion), `rim_still` (background stands, only the middle moves),
+  `small_face` (eyes < 30 px apart at 1080 lines), `tight_face` (< 42 px). Read them before you choose or present a
+  take; still frames do not show these faults (in a 21-clip test a four-frame review missed 10 of 13 faults the user
+  noted, the check caught every "stands still" and both broken small faces without a false alarm). It does not see
+  the driving direction: compare `rim_dx` (the background's direction) with the prompt yourself.
 - **Tracks:** `track.add` (`video` on top, `audio` at the bottom), `track.delete` (not V1/A1), `track.update` with
   `hidden` and `muted`; both apply to the export. Voice lines go to their own audio track (`lane: "voice"`, shown as
   "Voice"/"Stimme"), which `edit.conform` adds the first time and adds again after `track.delete`.
@@ -1103,8 +1125,8 @@ NVAI-open starts ComfyUI without pinned memory and without its model compiler an
 go into `comfy_start.json` in the data folder, for example `{"args": ["--disable-dynamic-vram"]}`. LTX-2.5 is
 preselected there in 1280 × 704 without DFR (on an RX 9060 XT 5 s take about 6 minutes, and a 1080p run crashed
 Windows); 1920 × 1088 stays selectable. `features.size_caution.max` names the largest size that ran safely there
-([1280, 704], since 1.6.2): Generate warns above it, so tell the user before you render larger on a Radeon; below
-1080p the app suggests upscaling. INT8 attention for video is an experimental switch on RDNA 3 and 4 (the menu of the
+([1280, 704], since 1.6.2): Generate warns above it, so tell the user before you render larger on a Radeon.
+INT8 attention for video is an experimental switch on RDNA 3 and 4 (the menu of the
 memory display, `GET`/`PUT /api/attention` with `radeon`; `{"int8_attention": true}` in `comfy_start.json` does the
 same for a test), and `scripts/amd_measure.py` times the same short jobs with several start configurations
 and puts your own file back afterwards.

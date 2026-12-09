@@ -489,10 +489,10 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       head: t('Körper in schneller Bewegung: Wan 2.2 A14B', 'Bodies in fast motion: Wan 2.2 A14B'),
       text: t(
         'Tanz, Sport, Akrobatik: Wan 2.2 A14B (aus Text oder Startbild) mit Lightning und INT8-Attention, vorgewählt '
-          + '720p und 5 s (rund 5 min), danach „Hochskalieren ×2“. Beim Turnen blieb der Körper in jedem Bild anatomisch '
+          + '720p und 5 s (rund 5 min). Beim Turnen blieb der Körper in jedem Bild anatomisch '
           + 'richtig, wo LTX-2.5 ihn verschmierte; ohne Ton. Die Zahl der Personen nennen („exactly one dancer“).',
         'Dance, sport, acrobatics: Wan 2.2 A14B (from text or a start image) with Lightning and INT8 attention, '
-          + 'preselected 720p and 5 s (about 5 min), then “Upscale ×2”. In a gymnastics test the body stayed anatomically right '
+          + 'preselected 720p and 5 s (about 5 min). In a gymnastics test the body stayed anatomically right '
           + 'in every frame, where LTX-2.5 smeared it; no sound. Name the number of people (“exactly one dancer”).',
       ),
     },
@@ -517,26 +517,26 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
-      head: t('Unter 1080p: hochskalieren (empfohlen)', 'Below 1080p: upscale (recommended)'),
+      head: t('1080p direkt erzeugen, nicht hochskalieren', 'Generate 1080p directly, do not upscale'),
       text: t(
-        'Videos kleiner als 1080p (Wan in 720p, LTX-Entwurf, MiniMax in 768p) danach „⤡ Hochskalieren“: RelayVSR '
-          + '(5,3 GB) verdoppelt 720p in rund 25 bis 40 s auf 1440p, 1080p in 104 s auf 4K; rund viermal so scharf wie '
-          + 'einfaches Vergrößern, das Gesicht bleibt. Generieren und Studio schlagen es vor. Direkt in 1080p erzeugt '
-          + 'ist es noch etwas feiner.',
-        'Videos smaller than 1080p (Wan at 720p, an LTX draft, MiniMax at 768p) then “⤡ Upscale”: RelayVSR (5.3 GB) '
-          + 'doubles 720p to 1440p in about 25 to 40 s, 1080p to 4K in 104 s; about four times as sharp as plain '
-          + 'enlarging, the face stays. Generate and the Studio suggest it. Generated directly at 1080p it is still a '
-          + 'little finer.',
+        'Für 1080p gleich in 1080p erzeugen: LTX-2.5 rechnet dafür selbst in zwei Stufen (erst halbe Größe, dann die '
+          + 'volle) und zeichnet die Details im Modell. „⤡ Hochskalieren“ (RelayVSR) gibt es weiter, empfohlen ist es '
+          + 'nicht: an einem Clip mit schneller Bewegung rundete es Kanten, schärfte sie zu stark nach, machte Objekte '
+          + 'unscharf und erfand Inhalte (Pflanzen auf Schutt).',
+        'For 1080p, generate at 1080p directly: LTX-2.5 computes it in two stages itself (half size first, then full '
+          + 'size) and draws the details in the model. “⤡ Upscale” (RelayVSR) is still there, but it is not '
+          + 'recommended: on a clip with fast motion it rounded edges, oversharpened them, blurred objects and invented '
+          + 'content (plants on rubble).',
       ),
     },
     {
-      head: t('Radeon: 1280 × 704, dann hochskalieren', 'Radeon: 1280 × 704, then upscale'),
+      head: t('Radeon: 1280 × 704', 'Radeon: 1280 × 704'),
       text: t(
-        'Auf Radeons mit ROCm ist LTX-2.5 auf 1280 × 704 im Standardweg vorgewählt, danach „⤡ Hochskalieren“: Auf einer '
+        'Auf Radeons mit ROCm ist LTX-2.5 auf 1280 × 704 im Standardweg vorgewählt: Auf einer '
           + 'RX 9060 XT 16 GB brauchten 5 s mit Ton rund 6 min, ein 1080p-Lauf endete mit einem Absturz von Windows. '
           + 'Generieren warnt, sobald ein größeres Format gewählt ist. Auf RDNA 3 und 4 macht der Schalter „INT8-Attention“ '
           + 'im Klappmenü der Speicher-Anzeige Videos schneller (experimentell; auf NVIDIA rechnet LTX-2.5 damit 1,3-mal so schnell).',
-        'On Radeons with ROCm, LTX-2.5 is preselected at 1280 × 704 in the standard way, then “⤡ Upscale”: on an '
+        'On Radeons with ROCm, LTX-2.5 is preselected at 1280 × 704 in the standard way: on an '
           + 'RX 9060 XT 16 GB, 5 s with sound took about 6 min, and a 1080p run ended in a Windows crash. Generate warns '
           + 'as soon as a larger size is chosen. On RDNA 3 and 4 the switch “INT8 attention” in the menu of the memory '
           + 'display makes videos faster (experimental; on NVIDIA it makes LTX-2.5 1.3 times as fast).',
@@ -549,13 +549,12 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
           + 'wiederherstellen“ legt den echten Druck aus einem scharfen Bild derselben Produktseite zurück aufs Video, so '
           + 'weich wie das Video ringsum; bei einem Foto das Etikett als Rechteck aufziehen. Erst ohne Suchbereich '
           + 'rechnen, dann nur in Einstellungen, in denen der Druck nicht gefunden wurde, ein Rechteck um das Produkt '
-          + 'ziehen; kleine Produkte neben einem Gesicht gleich so. Nur CPU, 5 s in 720p in rund 2 min. Vor dem '
-          + 'Hochskalieren anwenden.',
+          + 'ziehen; kleine Produkte neben einem Gesicht gleich so. Nur CPU, 5 s in 720p in rund 2 min.',
         'Video models melt small print on products (MiniMax H3 product replacement, LTX, Wan). “🏷 Restore print” puts '
           + 'the real print from a sharp picture of the same product side back onto the video, as soft as the video '
           + 'around it; for a photo, drag a rectangle over the label. Run it without a search box first, then drag a '
           + 'rectangle around the product only in shots where the print was not found; small products next to a face '
-          + 'right away. CPU only, 5 s at 720p in about 2 min. Use it before upscaling.',
+          + 'right away. CPU only, 5 s at 720p in about 2 min.',
       ),
     },
     {
@@ -1010,10 +1009,10 @@ const TIP_BY_FAMILY: Record<string, string> = {
     'Bewegung ausdrücklich beschreiben. Auf 16 GB langsam; LTX-2.5 ist der schnellere Weg mit Ton.',
     'Describe the motion explicitly. Slow on 16 GB; LTX-2.5 is the faster way, with sound.'),
   wan22: t(
-    'Für Körper in schneller Bewegung. Vorgewählt 720p, 5 s mit Lightning und INT8 (rund 5 min), danach ×2 '
-      + 'hochskalieren; die Bewegung Schritt für Schritt beschreiben, Personen zählen.',
-    'For bodies in fast motion. Preselected 720p, 5 s with Lightning and INT8 (about 5 min), then upscale ×2; '
-      + 'describe the motion step by step, count the people.'),
+    'Für Körper in schneller Bewegung. Vorgewählt 720p, 5 s mit Lightning und INT8 (rund 5 min); die Bewegung '
+      + 'Schritt für Schritt beschreiben, Personen zählen.',
+    'For bodies in fast motion. Preselected 720p, 5 s with Lightning and INT8 (about 5 min); describe the motion '
+      + 'step by step, count the people.'),
   stable_audio: t(
     'Vorgewählt: 6 s (kurze Effekte 3–8 s). Den Klang beschreiben („heavy metal sword clash, single impact, dry“).',
     'Preselected: 6 s (short effects 3–8 s). Describe the sound (“heavy metal sword clash, single impact, dry”).'),

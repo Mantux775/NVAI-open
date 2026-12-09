@@ -1755,7 +1755,7 @@ EN: dict[str, dict[str, Any]] = {
     },
     "relayvsr-x2-int8": {
         "name": "RelayVSR ×2 (INT8, upscale video)",
-        "best_for": "Doubling finished videos: 1080p to 4K for the export, smaller clips to 1080p and beyond",
+        "best_for": "Doubling finished videos, only on request: no good solution with motion, generate 1080p directly instead",
         "description": (
             "RelayVSR doubles the width and height of a finished video and redraws fine detail instead of just "
             "enlarging it. A Wan 2.2 model with 5 billion parameters computes every 15th frame in one step, a small "
@@ -1772,6 +1772,8 @@ EN: dict[str, dict[str, Any]] = {
                  "Keeps sound, frame rate and faces"],
         "cons": ["A slight twitch every 15 frames on still surfaces (measured on a wooden post)",
                  "Invents fine detail; heavy compression or blur in the original stays visible",
+                 "With fast motion (flying stones, a camera flight) it rounded edges, oversharpened them, blurred "
+                 "objects and invented content (plants on rubble); not a way to 1080p",
                  "Input at most 1920 × 1088, the length per run depends on the size (1080p: 5 s)",
                  "Not tested on AMD yet"],
     },

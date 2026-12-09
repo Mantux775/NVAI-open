@@ -38,32 +38,107 @@ YUNET = Path(__file__).resolve().with_name("face_detection_yunet_2023mar.onnx")
 # Höchstens so viel mittlerer Abstand der fünf Gesichtspunkte nach dem Ausrichten (in Pixeln des 1024er-Ausschnitts),
 # sonst gilt die Ausrichtung an den Punkten als gescheitert
 LANDMARK_MAX_ERR = 18.0
+# Seit 8.12.2026: Eine Ausrichtung, die das Ergebnis stärker skaliert oder die Mitte weiter verschiebt, gilt als
+# gescheitert (falsche Gesichtspunkte), siehe _align_landmarks
+ALIGN_SCALE = (0.8, 1.25)
+ALIGN_SHIFT = 0.15  # Anteil der Seite des Ausschnitts
 # Seit 1.8.8: Wie gut das Gesicht des Schlüsselbilds im Bild noch passt (ECC). Gemessen: ruhiger Kopf 0,94–1,00, ein
 # Mann, der den Kopf wegdreht, 0,74 bei 1,0 s und 0,48 bei 3 s -- dort verzerrte das eingesetzte frontale Gesicht. Ab
 # FADE_FULL voll eingesetzt, bis FADE_ZERO weich ausgeblendet (dort bleibt das Original), über ±3 Bilder geglättet.
 FADE_FULL, FADE_ZERO = 0.90, 0.78
 CROP = 2.4           # Ausschnitt = 2,4 × Gesichtsbreite (Haar-Box), quadratisch
 
+# OpenCV öffnet unter Windows keine Pfade mit Zeichen außerhalb von ASCII (gemessen 7.12.2026, OpenCV 4.14: imread,
+# CascadeClassifier und FaceDetectorYN scheitern an „Tést – Jürgen“, VideoCapture/VideoWriter nicht). Studio-Projekte
+# mit Umlaut oder Gedankenstrich im Namen und Benutzernamen wie „Jürgen“ brachen deshalb ab. Gelesen wird über Bytes.
+
+
+def _imread(path: str | Path, flags: int = cv2.IMREAD_COLOR) -> np.ndarray | None:
+    """Wie cv2.imread, auch für Pfade mit Umlauten und Sonderzeichen."""
+    try:
+        data = np.fromfile(str(path), dtype=np.uint8)
+    except OSError:
+        return None
+    return cv2.imdecode(data, flags) if data.size else None
+
+
+_CASCADES: dict[str, Any] = {}
+
+
+def _cascade(name: str) -> Any:
+    """Haar-Kaskade aus cv2.data, aus dem Speicher geladen (der Pfad liegt im Benutzerordner)."""
+    if name not in _CASCADES:
+        xml = (Path(cv2.data.haarcascades) / name).read_text(encoding="utf-8")
+        fs = cv2.FileStorage(xml, cv2.FILE_STORAGE_READ | cv2.FILE_STORAGE_MEMORY)
+        cas = cv2.CascadeClassifier()
+        if not cas.read(fs.getFirstTopLevelNode()) or cas.empty():
+            raise SystemExit(f"Kaskade nicht lesbar: {name}")
+        _CASCADES[name] = cas
+    return _CASCADES[name]
+
+
+def _yunet(size: tuple[int, int], score: float, nms: float = 0.3, top_k: int = 5000) -> Any:
+    """YuNet aus dem Puffer statt vom Pfad (Programmordner im Benutzerordner)."""
+    return cv2.FaceDetectorYN.create("onnx", np.fromfile(str(YUNET), dtype=np.uint8), np.empty(0, np.uint8), size,
+                                     score, nms, top_k)
+
+
+def _confirmed_first(img: np.ndarray, faces: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Haar-Treffer gegen YuNet prüfen: bestätigte Kästen (Mitte eines YuNet-Gesichts im Kasten) zuerst, dann Gesichter,
+    die nur YuNet fand (als Haar-artiger Kasten, "yunet": True), unbestätigte zuletzt. Findet YuNet nichts (kleine oder
+    abgewandte Gesichter), bleibt die Haar-Reihenfolge.
+    Seit 7.12.2026: In einem Ganzkörperbild (Kopf 200 px) fand die Haar-Kaskade den Kopf nicht, nur zwei Stellen an der
+    Hose (Gewicht 4,0 und 2,8 statt um 56); „Gesicht nachrechnen“ setzte dort ein Kachelmuster aus Gesichtern ein.
+    Kastenmaß gemessen an elf Köpfen, die beide fanden: gleiche Mitte (±4 px), Haar-Seite = 1,23 × YuNet-Breite bzw.
+    0,90 × YuNet-Höhe (Mittel aus beiden)."""
+    if not YUNET.exists():
+        return faces
+    h, w = img.shape[:2]
+    try:
+        _, found = _yunet((w, h), 0.6).detect(img)
+    except cv2.error:
+        return faces
+    if found is None or not len(found):
+        return faces
+    boxes = [tuple(float(v) for v in r[:4]) + (float(r[-1]),) for r in found]
+
+    def inside(f: dict[str, Any], b: tuple[float, ...]) -> bool:
+        cx, cy = b[0] + b[2] / 2, b[1] + b[3] / 2
+        return f["x"] <= cx <= f["x"] + f["w"] and f["y"] <= cy <= f["y"] + f["h"]
+
+    good = [f for f in faces if any(inside(f, b) for b in boxes)]
+    extra = []
+    for bx, by, bw, bh, score in boxes:
+        if any(inside(f, (bx, by, bw, bh)) for f in faces):
+            continue
+        side = (1.23 * bw + 0.90 * bh) / 2
+        cx, cy = bx + bw / 2, by + bh / 2
+        x, y = max(0, int(round(cx - side / 2))), max(0, int(round(cy - side / 2)))
+        s = int(round(min(side, w - x, h - y)))
+        extra.append({"x": x, "y": y, "w": s, "h": s, "score": round(score, 3), "yunet": True})
+    extra.sort(key=lambda f: -f["score"])
+    return good + extra + [f for f in faces if f not in good]
+
 
 def detect(path: str | Path) -> list[dict[str, Any]]:
     """Frontale Gesichter, sicherste zuerst: [{x, y, w, h, score}]. Zwei Haar-Kaskaden; Gewicht der letzten Stufe
-    statt Größe (große Kästen umfassten Helm und Schultern)."""
-    img = cv2.imread(str(path))
+    statt Größe (große Kästen umfassten Helm und Schultern); von YuNet bestätigte Kästen vorn (_confirmed_first)."""
+    img = _imread(path)
     if img is None:
         raise SystemExit(f"Bild nicht lesbar: {path}")
-    return _faces(cv2.equalizeHist(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)))
+    return _confirmed_first(img, _faces(cv2.equalizeHist(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))))
 
 
 def detect_all(path: str | Path) -> list[dict[str, Any]]:
     """Frontale Gesichter wie detect(), dazu Profile (Haar-Kaskade für Profile, auch auf dem gespiegelten Bild, die
     Kaskade kennt nur eine Blickrichtung), mit "kind" frontal/profile; seit 1.8.5 für Charakterblätter, deren
     Profilansicht detect() nicht fand. Was sich mit einem frontalen Kasten überschneidet, fällt weg."""
-    img = cv2.imread(str(path))
+    img = _imread(path)
     if img is None:
         raise SystemExit(f"Bild nicht lesbar: {path}")
     gray = cv2.equalizeHist(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
-    faces = [{**f, "kind": "frontal"} for f in _faces(gray)]
-    cas = cv2.CascadeClassifier(str(Path(cv2.data.haarcascades) / "haarcascade_profileface.xml"))
+    faces = [{**f, "kind": "frontal"} for f in _confirmed_first(img, _faces(gray))]
+    cas = _cascade("haarcascade_profileface.xml")
     min_side = max(24, min(gray.shape) // 40)
     width = gray.shape[1]
     found: list[dict[str, Any]] = []
@@ -88,7 +163,7 @@ def _faces(gray: np.ndarray) -> list[dict[str, Any]]:
     """Kern von detect() auf einem ausgeglichenen Graubild."""
     found: list[dict[str, Any]] = []
     for name in ("haarcascade_frontalface_alt2.xml", "haarcascade_frontalface_default.xml"):
-        cas = cv2.CascadeClassifier(str(Path(cv2.data.haarcascades) / name))
+        cas = _cascade(name)
         min_side = max(24, min(gray.shape) // 40)
         boxes, _, weights = cas.detectMultiScale3(gray, scaleFactor=1.05, minNeighbors=6,
                                                   minSize=(min_side, min_side), outputRejectLevels=True)
@@ -115,7 +190,7 @@ def _eye_pair(gray: np.ndarray, face: dict[str, Any]) -> tuple[float, float, flo
     roi = gray[y:y + int(h * 0.6), x:x + w]
     if roi.size == 0:
         return None
-    cas = cv2.CascadeClassifier(str(Path(cv2.data.haarcascades) / "haarcascade_eye.xml"))
+    cas = _cascade("haarcascade_eye.xml")
     side = max(8, int(w * 0.12))
     found = cas.detectMultiScale(roi, scaleFactor=1.05, minNeighbors=5, minSize=(side, side),
                                  maxSize=(int(w * 0.4), int(w * 0.4)))
@@ -194,16 +269,21 @@ def prepare(image: str, face: dict[str, Any], crop_out: str, soft_out: str) -> d
 
 
 def _landmarks(img: Image.Image) -> np.ndarray | None:
-    """Augen, Nasenspitze und Mundwinkel des größten Gesichts (YuNet), oder None."""
+    """Augen, Nasenspitze und Mundwinkel des Hauptgesichts (YuNet), oder None. Hauptgesicht: das größte unter den
+    sicheren (Wert ab 80 % des besten). Seit 8.12.2026, vorher einfach das größte: Bei einem Mann mit Irokesenschnitt
+    und Kriegsbemalung fand YuNet im Ausschnitt dazu ein falsches, größeres Gesicht vom Haarkamm bis zum Mund (Wert
+    0,61 gegen 0,91); die Ausrichtung verschob das gute FLUX-Ergebnis um 220 px, im Bild stand ein doppelter Hals."""
     if not YUNET.exists():
         return None
     arr = cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)
     h, w = arr.shape[:2]
-    det = cv2.FaceDetectorYN.create(str(YUNET), "", (w, h), 0.5)
+    det = _yunet((w, h), 0.5)
     _, faces = det.detect(arr)
     if faces is None or not len(faces):
         return None
-    return np.asarray(max(faces, key=lambda r: r[2] * r[3])[4:14], np.float32).reshape(5, 2)
+    best = max(float(f[-1]) for f in faces)
+    sure = [f for f in faces if float(f[-1]) >= 0.8 * best]
+    return np.asarray(max(sure, key=lambda r: r[2] * r[3])[4:14], np.float32).reshape(5, 2)
 
 
 def _align_landmarks(res: Image.Image, crop: Image.Image) -> tuple[Image.Image, dict[str, Any]] | None:
@@ -218,10 +298,15 @@ def _align_landmarks(res: Image.Image, crop: Image.Image) -> tuple[Image.Image, 
     if m is None:
         return None
     err = float(np.linalg.norm((lr @ m[:, :2].T + m[:, 2]) - lc, axis=1).mean())
-    if err > LANDMARK_MAX_ERR:
+    scale = float(np.hypot(m[0, 0], m[0, 1]))
+    # Das Modell soll Lage und Größe des Kopfes halten (gemessen 1,03-1,04 und 12-35 px Versatz der Bildmitte); weit
+    # darüber hinaus waren die Gesichtspunkte falsch (8.12.2026: 1,21 und 218 px bei Fehler 17,5 unter der Grenze 18),
+    # dann lieber die Korrelation um die unverschobene Lage
+    c = np.array([SIDE / 2, SIDE / 2])
+    shift = float(np.linalg.norm(m[:, :2] @ c + m[:, 2] - c))
+    if err > LANDMARK_MAX_ERR or not ALIGN_SCALE[0] <= scale <= ALIGN_SCALE[1] or shift > ALIGN_SHIFT * SIDE:
         return None
     warped = cv2.warpAffine(np.asarray(res), m, (SIDE, SIDE), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
-    scale = float(np.hypot(m[0, 0], m[0, 1]))
     return Image.fromarray(warped), {"method": "landmarks", "scale": round(scale, 4), "dx": round(float(m[0, 2]), 1),
                                      "dy": round(float(m[1, 2]), 1), "landmark_err": round(err, 2)}
 
@@ -287,8 +372,8 @@ def video(src: str, key_png: str, key_fixed_png: str, faces: list[dict[str, Any]
     Fassung mit derselben affinen Abbildung einsetzen; Licht über den Lab-Mittelwert (wie hat sich das Originalgesicht
     gegenüber dem Schlüsselbild verändert); weicher Rand. Ton bleibt (neu kodiert als AAC)."""
     import av
-    key = cv2.imread(key_png)
-    fixed = cv2.imread(key_fixed_png)
+    key = _imread(key_png)
+    fixed = _imread(key_fixed_png)
     if key is None or fixed is None or key.shape != fixed.shape:
         raise SystemExit("Schlüsselbild fehlt oder hat eine andere Größe")
     H, W = key.shape[:2]
@@ -415,6 +500,82 @@ def video(src: str, key_png: str, key_fixed_png: str, faces: list[dict[str, Any]
             "faces": len(tracks), "track_misses": misses, "faded_frames": sum(tr["faded"] for tr in tracks)}
 
 
+CHECK_WIDTH = 480      # Breite fürs Messen der Bewegung; Werte in px/Bild bei dieser Breite
+CHECK_FACE_EVERY = 0.5  # Sekunden zwischen zwei Gesichtsmessungen
+
+
+def check(video: str) -> dict[str, Any]:
+    """Prüfung eines Video-Takes vor der Auswahl (seit 1.9.0; Music Clip 9.12.2026: 10 von 13 Mängeln, die der Nutzer
+    notierte, waren an Standbildern nicht zu sehen: stehende Fahrzeuge, Rückwärtsfahrt, eingefrorene Bilder, zu kleine
+    Gesichter). Ein Durchlauf:
+    - Bewegung: optischer Fluss (Farnebäck) auf CHECK_WIDTH, Mitte (mittlere Hälfte, meist das Motiv) und Rand
+      (Hintergrund) getrennt, je Drittel; rim_dx/rim_dy = mittlere Richtung des Rands (+ = nach rechts/unten);
+      frozen = Anteil der Bildwechsel ohne Bewegung (ganzes Bild unter 0,05 px).
+    - Gesichter alle CHECK_FACE_EVERY s mit YuNet: Augenabstand des größten Gesichts, umgerechnet auf 1080 Zeilen.
+    Die Bewertung (Schwellen, Hinweise) macht der Server (studio.take_check_flags)."""
+    import av
+    mids: list[float] = []
+    rims: list[float] = []
+    rim_dx: list[float] = []
+    rim_dy: list[float] = []
+    frozen = 0
+    eyes_px: list[float] = []
+    samples = 0
+    prev = None
+    detector = None
+    with av.open(video) as c:
+        st = c.streams.video[0]
+        fps = float(st.average_rate or 24)
+        width, height = st.codec_context.width, st.codec_context.height
+        small_h = max(2, int(round(height * CHECK_WIDTH / width)))
+        box = np.zeros((small_h, CHECK_WIDTH), bool)
+        box[small_h // 4: 3 * small_h // 4, CHECK_WIDTH // 4: 3 * CHECK_WIDTH // 4] = True
+        step = max(1, int(round(fps * CHECK_FACE_EVERY)))
+        for i, fr in enumerate(c.decode(video=0)):
+            bgr = fr.to_ndarray(format="bgr24")
+            gray = cv2.resize(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY), (CHECK_WIDTH, small_h),
+                              interpolation=cv2.INTER_AREA)
+            if prev is not None:
+                flow = cv2.calcOpticalFlowFarneback(prev, gray, None, 0.5, 3, 15, 3, 5, 1.2, 0)
+                mag = np.linalg.norm(flow, axis=2)
+                mids.append(float(mag[box].mean()))
+                rims.append(float(mag[~box].mean()))
+                rim_dx.append(float(flow[..., 0][~box].mean()))
+                rim_dy.append(float(flow[..., 1][~box].mean()))
+                frozen += float(mag.mean()) < 0.05
+            prev = gray
+            if i % step == 0 and YUNET.exists():
+                samples += 1
+                h, w = bgr.shape[:2]
+                if detector is None:
+                    detector = _yunet((w, h), 0.7)
+                try:
+                    _, found = detector.detect(bgr)
+                except cv2.error:
+                    found = None
+                if found is not None and len(found):
+                    best = max(found, key=lambda r: r[2] * r[3])
+                    eyes_px.append(float(np.hypot(best[4] - best[6], best[5] - best[7])) * 1080.0 / h)
+    n = len(rims)
+    if not n:
+        raise SystemExit("Video ohne Bildwechsel")
+
+    def thirds(values: list[float]) -> list[float]:
+        k = max(1, n // 3)
+        parts = [values[:k], values[k:n - k] or values[:k], values[n - k:]]
+        return [round(float(np.mean(v)), 3) for v in parts]
+
+    faces = {"samples": samples, "found": len(eyes_px)}
+    if eyes_px:
+        faces.update({"eyes_median": round(float(np.median(eyes_px)), 1), "eyes_min": round(min(eyes_px), 1),
+                      "eyes_max": round(max(eyes_px), 1)})
+    return {"version": 1, "width": width, "height": height, "fps": fps, "frames": n + 1,
+            "motion": {"mid": round(float(np.mean(mids)), 3), "rim": round(float(np.mean(rims)), 3),
+                       "rim_dx": round(float(np.mean(rim_dx)), 3), "rim_dy": round(float(np.mean(rim_dy)), 3),
+                       "mid_thirds": thirds(mids), "rim_thirds": thirds(rims), "frozen": round(frozen / n, 3)},
+            "faces": faces}
+
+
 def main(argv: list[str]) -> None:
     cmd = argv[0] if argv else ""
     if cmd == "detect" and len(argv) == 2:
@@ -431,6 +592,8 @@ def main(argv: list[str]) -> None:
         result = video(argv[1], argv[2], argv[3], json.loads(argv[4]), int(argv[5]), argv[6])
     elif cmd == "eyes" and len(argv) == 3:
         result = eyes(argv[1], json.loads(argv[2]))
+    elif cmd == "check" and len(argv) == 2:
+        result = check(argv[1])
     else:
         raise SystemExit(__doc__)
     print(json.dumps(result))

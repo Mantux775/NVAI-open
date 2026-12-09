@@ -119,7 +119,9 @@ def write_wav(video: str, out: str, rate: int = 48000) -> bool:
 def _detect_all(frames: list[np.ndarray], every: int = 3) -> list[list[dict]]:
     h, w = frames[0].shape[:2]
     up = 2 if max(w, h) <= 1400 else 1          # kleine Gesichter: auf doppelter Größe suchen
-    det = cv2.FaceDetectorYN.create(str(YUNET), "", (w * up, h * up), 0.6, 0.3, 30)
+    # aus dem Puffer: OpenCV öffnet unter Windows keine Pfade mit Umlauten (Benutzerordner), siehe face_tools._imread
+    det = cv2.FaceDetectorYN.create("onnx", np.fromfile(str(YUNET), dtype=np.uint8), np.empty(0, np.uint8),
+                                    (w * up, h * up), 0.6, 0.3, 30)
     out = []
     for i, fr in enumerate(frames):
         if i % every and i != len(frames) - 1:

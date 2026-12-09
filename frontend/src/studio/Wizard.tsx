@@ -1099,7 +1099,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
                   'Print: after every clip NVAI puts the real print on (processor only, about 2 min per 5 s in 720p). The clip with the print becomes the chosen take, the old one stays.')}</li>
                 <li>{t('Prüfen: Im Studio zeigt die Leiste über dem Video je Einstellung grün (gefunden), orange (unsicher) oder rot (nicht gefunden). Bei Rot am Take „🏷 Druck wiederherstellen“: ein grobes Rechteck um das Produkt ziehen, neu rechnen.',
                   'Check: in the Studio the bar above the video shows per shot green (found), orange (unsure) or red (not found). On red, use "🏷 Restore print" at the take: drag a rough rectangle around the product and run it again.')}</li>
-                <li>{t('Erst danach hochskalieren und exportieren.', 'Only then upscale and export.')}</li>
+                <li>{t('Erst danach exportieren.', 'Only then export.')}</li>
               </ol>
               <PrintTips />
             </div>
@@ -1435,8 +1435,8 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
                     ))}
                   </div>
                   {path.print && (
-                    <p className="muted small">{t('Nach jedem fertigen Clip legt NVAI den echten Druck auf; der Clip mit Druck wird der gewählte Take. Danach im Studio die Leiste über dem Video prüfen: Rot heißt nicht gefunden, dann am Take „🏷 Druck wiederherstellen“ mit Suchbereich. Hochskalieren erst danach.',
-                      'After every finished clip NVAI puts the real print on; the clip with the print becomes the chosen take. Then check the bar above the video in the Studio: red means not found, then use "🏷 Restore print" at the take with a search box. Upscale only after that.')}</p>
+                    <p className="muted small">{t('Nach jedem fertigen Clip legt NVAI den echten Druck auf; der Clip mit Druck wird der gewählte Take. Danach im Studio die Leiste über dem Video prüfen: Rot heißt nicht gefunden, dann am Take „🏷 Druck wiederherstellen“ mit Suchbereich.',
+                      'After every finished clip NVAI puts the real print on; the clip with the print becomes the chosen take. Then check the bar above the video in the Studio: red means not found, then use "🏷 Restore print" at the take with a search box.')}</p>
                   )}
                   {fetchBox(usedRoles, t('Für die Videos fehlt noch etwas. Soll ich es jetzt laden?', 'Something is still missing for the videos. Shall I download it now?'))}
                   <div className="wz-actions-left">

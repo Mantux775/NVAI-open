@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.8.9",
+  "version": "1.9.0",
   "x-api-version": 1
  },
  "paths": {
@@ -7121,7 +7121,7 @@
   "/api/studio/projects/{pid}/upscale": {
    "post": {
     "summary": "Studio Upscale",
-    "description": "Take einer Szene hochskalieren (seit 1.2.3, RelayVSR ×2): scene_id. Nur für Videos unter 1080p (die Szene meldet\ndann `upscale` mit from/to); das Ergebnis wird ein neuer, gewählter Take, der alte bleibt.",
+    "description": "Take einer Szene hochskalieren (seit 1.2.3, RelayVSR ×2): scene_id. Nur für Videos unter 1080p, die in einem\nDurchgang passen; das Ergebnis wird ein neuer, gewählter Take, der alte bleibt. Seit 7.12.2026 nur noch Werkzeug,\nkeine Empfehlung mehr (rundet bei Bewegung Kanten, schärft zu stark, erfindet Inhalte).",
     "operationId": "studio_upscale_api_studio_projects__pid__upscale_post",
     "parameters": [
      {
@@ -7197,6 +7197,406 @@
          "type": "object",
          "additionalProperties": true,
          "title": "Response Studio Seams Api Studio Projects  Pid  Seams Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/fonts": {
+   "get": {
+    "summary": "Studio Fonts",
+    "description": "Schriften für die Textspur (seit 1.9.0): installierte Familien mit fett/kursiv, Vorlagen und Animationen.",
+    "operationId": "studio_fonts_api_studio_fonts_get",
+    "parameters": [
+     {
+      "name": "refresh",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Refresh"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Fonts Api Studio Fonts Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/cast": {
+   "get": {
+    "summary": "Studio Cast Catalog",
+    "description": "Charakterblätter (seit 1.9.0): Arten (person, vehicle, prop, group) mit ihren Ansichten und Formaten.",
+    "operationId": "studio_cast_catalog_api_studio_cast_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Studio Cast Catalog Api Studio Cast Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/projects/{pid}/characters/{cid}/prompt": {
+   "post": {
+    "summary": "Studio Cast Prompt",
+    "description": "Prompt, mit dem eine Ansicht gerechnet würde (eigener Prompt der Karte oder die Vorlage): {role}.",
+    "operationId": "studio_cast_prompt_api_studio_projects__pid__characters__cid__prompt_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     },
+     {
+      "name": "cid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Cid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Cast Prompt Api Studio Projects  Pid  Characters  Cid  Prompt Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/projects/{pid}/characters/{cid}/generate": {
+   "post": {
+    "summary": "Studio Cast Generate",
+    "description": "Bilder einer Ansicht einer Karte erzeugen (seit 1.9.0): {role, count, model_id, seed, width, height, prompt,\nface_fix}. Hauptbild aus Beschreibung und Vorlagen, jede andere Ansicht mit dem gewählten Hauptbild als Vorlage;\ndie Bilder kommen mit Prompt und Einstellungen in die Karte (characters[].images).",
+    "operationId": "studio_cast_generate_api_studio_projects__pid__characters__cid__generate_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     },
+     {
+      "name": "cid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Cid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Cast Generate Api Studio Projects  Pid  Characters  Cid  Generate Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/projects/{pid}/characters/{cid}/face": {
+   "post": {
+    "summary": "Studio Cast Face",
+    "description": "Gesicht eines Kartenbilds nachrechnen (face_fix mit Nahaufnahme oder Hauptbild als Vorlage): {image_id}.",
+    "operationId": "studio_cast_face_api_studio_projects__pid__characters__cid__face_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     },
+     {
+      "name": "cid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Cid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Cast Face Api Studio Projects  Pid  Characters  Cid  Face Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/projects/{pid}/characters/{cid}/sheet": {
+   "post": {
+    "summary": "Studio Cast Sheet",
+    "description": "Blatt aus den gewählten Bildern einer Karte zusammensetzen (ohne KI, für Referenz-Videomodelle).",
+    "operationId": "studio_cast_sheet_api_studio_projects__pid__characters__cid__sheet_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     },
+     {
+      "name": "cid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Cid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Cast Sheet Api Studio Projects  Pid  Characters  Cid  Sheet Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/projects/{pid}/cast/start-refs": {
+   "post": {
+    "summary": "Studio Cast Start Refs",
+    "description": "Figuren für ein Startbild (seit 1.9.0): {picks: [{character_id, roles?}], model_id?, limit?} → Referenzbilder in\nReihenfolge, Prompt-Sätze („The person from the first image: …“), passende LoRAs samt Triggern, Gesichtsvorlagen.",
+    "operationId": "studio_cast_start_refs_api_studio_projects__pid__cast_start_refs_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Cast Start Refs Api Studio Projects  Pid  Cast Start Refs Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/projects/{pid}/check-takes": {
+   "post": {
+    "summary": "Studio Check Takes",
+    "description": "Prüfschritt (seit 1.9.0): misst jeden Video-Take und Videoclip ohne Messung auf Bewegung (je Drittel, starre\nBildwechsel, Hintergrund) und Gesichtsgröße; neue Takes misst das Studio gleich nach dem Erzeugen. Antwort: measured\n(Anzahl), flagged ({Asset-ID: [Hinweis-Codes]}); die Ansicht trägt je Asset `check`.",
+    "operationId": "studio_check_takes_api_studio_projects__pid__check_takes_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Check Takes Api Studio Projects  Pid  Check Takes Post"
         }
        }
       }

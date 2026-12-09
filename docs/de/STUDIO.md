@@ -71,8 +71,7 @@ schlichtem Grund oder ein Foto, auf dem du ein Rechteck um allen Druck ziehst. D
 Vorlage. Nach jedem fertigen Clip legt das Studio den echten Druck von selbst wieder auf (siehe „🏷 Druck
 wiederherstellen“ unten), und der Clip mit Druck wird der gewählte Take. Danach die Leiste über dem Video prüfen: grün
 heißt gefunden, orange unsicher, rot nicht gefunden; bei Rot am Take ein grobes Suchrechteck um das Produkt ziehen und
-neu rechnen. Das Produkt groß im Bild, das Etikett zur Kamera, die Bewegung ruhig, und erst hochskalieren, wenn der
-Druck wieder sitzt.
+neu rechnen. Das Produkt groß im Bild, das Etikett zur Kamera, die Bewegung ruhig.
 
 Bei **Langes Video aus einem Szenario** schreibst du die ganze Handlung und die Länge, bis fünf Minuten. Das lokale
 Sprachmodell teilt sie in Einstellungen von 3 bis 5 Sekunden: jede ist entweder ein Schnitt mit eigenem Startbild oder
@@ -142,21 +141,23 @@ ist, mit Restzeit; „Zeigen“ springt zum Ergebnis.
    klicken) beendet alle laufenden und wartenden Aufträge des Projekts; fertige Takes bleiben. Um eine Szene neu zu
    erzeugen, sie auswählen: Der Knopf heißt dann „Gewählte erzeugen“, und die Eigenschaften der Szene bieten
    „Neu erzeugen“. Jeder Take bleibt unter „Takes“ in den Eigenschaften; ein Klick dort wählt den, den Übernehmen in
-   den Schnitt legt. Weicht das Gesicht einer Person vom Foto ab oder fehlen bei kleinen Gesichtern die Pupillen, malt
+   den Schnitt legt. Jeder neue Video-Take wird vorher geprüft (seit 1.9.0): Eine Marke am Take zeigt ⚠, wenn das
+   Bild in einem Drittel des Clips stillsteht, einfriert oder ein Gesicht so klein ist, dass Augen und Mund oft
+   kaputtgehen; ⓘ markiert, was man ansehen sollte, etwa einen stehenden Hintergrund oder seine Laufrichtung (zum
+   Vergleich mit der Fahrtrichtung im Prompt). Tooltip und die Zeile unter den Takes nennen den Befund; ältere Takes
+   prüft „Takes prüfen“. Weicht das Gesicht einer Person vom Foto ab oder fehlen bei kleinen Gesichtern die Pupillen, malt
    „☺ Gesicht nachrechnen“ in den Eigenschaften der Szene das Gesicht aus dem Originalfoto neu, als neuer Take; das
    Foto findet das
    Studio meist selbst ([AUGENKORREKTUR.md](AUGENKORREKTUR.md); nur für Clips ohne Sprechen, der Mund bewegt sich
    danach nicht). Bei breiigen Zähnen oder unruhigem Mund in einem Take mit Sprechen bietet derselbe Abschnitt „Mit
    Ton“: LTX-2.5 rechnet den Gesichtsausschnitt mit dem eigenen Ton des Takes nach, ohne Foto. „Im Video tauschen“
    ändert Kleidung, Objekte oder die Haltung eines Takes oder lässt eine andere Person seine Bewegung ausführen
-   ([VIDEO_TAUSCHEN.md](VIDEO_TAUSCHEN.md)); das Ergebnis ist ein neuer Take. Ein Take unter 1080p (Wan in 720p, LTX-Entwurf, MiniMax in 768p) bekommt den Vorschlag
-   „⤡ Hochskalieren“: RelayVSR verdoppelt ihn als neuer Take, der alte bleibt, und der große Knopf bietet es vor dem
-   Übernehmen an („So lassen“ überspringt es). Hat das Videomodell den kleinen Druck auf einem Produkt zerlaufen
+   ([VIDEO_TAUSCHEN.md](VIDEO_TAUSCHEN.md)); das Ergebnis ist ein neuer Take. Hat das Videomodell den kleinen Druck auf einem Produkt zerlaufen
    lassen, legt „🏷 Druck wiederherstellen“ den echten Druck aus einem scharfen Bild derselben Produktseite zurück, als
    neuer Take (ein Bild des Produkts aus dem Material aufs Feld ziehen; bei einem Foto ein Rechteck um das Etikett
    ziehen; für ein kleines Produkt neben einem Gesicht einen Suchbereich auf dem Video ziehen,
    [Einzelheiten](MODELLE.md#zerlaufenen-produktdruck-wiederherstellen-seit-130)). Das rechnet nur auf der CPU, neben
-   der Grafikkarte; vor dem Hochskalieren anwenden. Die Eigenschaften einer Szene oder eines Clips zeigen, was man
+   der Grafikkarte. Die Eigenschaften einer Szene oder eines Clips zeigen, was man
    meist braucht; Vorlagen und Figuren, Optionen, „Gesicht nachrechnen“, „Druck wiederherstellen“ und die
    Feineinstellung (beim Clip: Zuschnitt und Tempo, Übergang, Skalieren) sind zugeklappt, je mit einer Zeile Stand, und
    was man öffnet, bleibt offen.
@@ -243,6 +244,37 @@ Danach die Figur in den Szenen zuordnen:
 
 Claude Code macht dasselbe per MCP (`character.add`, `params.characters`, `params.character`, `params.audio_from`).
 
+<a name="charakterblaetter-seit-190"></a>
+
+### Charakterblätter: Figuren, Fahrzeuge, Requisiten, Gruppen
+
+Generieren → **Charakterblätter** (neben Video) erstellt und verwaltet die Besetzung eines Projekts. Jede Karte ist
+eine der Figuren oben, LoRA und Stimme bleiben also, wo sie sind; dazu kommen eine Art (Figur, Fahrzeug, Requisit,
+Gruppe), eine englische Beschreibung und Bilder. Alles wird im Projekt gespeichert, jedes Bild mit dem Prompt und den
+Einstellungen, mit denen es entstand (ⓘ unter dem Bild); die Dateien liegen im Projektordner.
+
+1. **Erst das Hauptbild:** mehrere Kandidaten aus der Beschreibung (und Vorlagen wie einem Foto der Person oder einer
+   Requisiten-Karte); ein Klick wählt eins.
+2. **Dann jede Ansicht einzeln** mit dem gewählten Hauptbild als Vorlage: bei Figuren Nahaufnahme, vorn, Dreiviertel,
+   Profil und Rücken; bei Fahrzeugen Seite, vorn, hinten und Innenraum; bei Requisiten Seite und Detail. Nie alle
+   Ansichten in einem Bild: Dort waren die Köpfe 90 bis 140 px hoch und verloren die Pupillen. Kleine Gesichter in
+   „Vorn“ und „Dreiviertel“ rechnet NVAI-open danach von selbst mit der Nahaufnahme nach (☺ von Hand).
+3. **Blatt zusammensetzen** legt die gewählten Bilder ohne KI nebeneinander, als eine Vorlage für Videomodelle, die
+   eine Figur aus einem Bild lernen (MiniMax H3, `<Picture 1>`).
+
+Jedes Merkmal gehört in die Beschreibung (Lenkradseite, Gitter vor der Scheibe, Hutze …): Was dort fehlt, erfindet das
+Modell in jeder Ansicht neu. Unter „Prompt“ zeigt jede Ansicht ihren Prompt; ein eigener lässt sich merken. Per MCP:
+`cast_generate`, `cast_sheet` und `character.image`.
+
+**Startbilder mit den Karten:** Unter Generieren → **Bild** oben bei „Ablegen in“ das Projekt wählen; „Figuren aus dem
+Projekt“ zeigt dann seine Karten. Die Figuren, Fahrzeuge und Requisiten anklicken, die ins Startbild sollen, und je
+Karte die Ansichten, die mitgehen (eine Person bringt Nahaufnahme und Hauptbild mit, ein Fahrzeug sein Hauptbild; für
+eine Seitenaufnahme die Seite dazunehmen). Sie stehen vorn unter den Referenzbildern und behalten ihre Nummern, ein Block
+Sätze („The person from the first image: …“) kommt mit einem Klick in den Prompt, die LoRAs der Karten gehen mit. Mit
+gewähltem Projekt steht sein Videoformat unter den Größen (1920 × 1088 für 1080p, bei Modellen mit 2 MP wie FLUX 3),
+der Prompt endet dann auf „The picture fills the whole frame from edge to edge.“ „Gesicht nachrechnen“ nimmt danach die
+Nahaufnahme der Karte.
+
 ## Werkzeuge, Rechtsklick und Spuren
 
 - **Auswahl (V):** Ziehen verschiebt und trimmt, ein Rahmen wählt mehrere; Umschalt- oder Strg-Klick nimmt einzelne
@@ -294,6 +326,15 @@ auseinander, sieht man die Augen doppelt. Rechtsklick auf den einlaufenden Clip 
 Überblendung, mit dem Anker am Bildrand, so dass sein Kopf mitwandert (im Test im Mittel 18,8 → 7,3 px auseinander).
 Strg+Z nimmt es zurück.
 
+**Rückwärts und Spiegeln:** Rechtsklick auf einen Videoclip → „Rückwärts abspielen“ oder „Spiegeln“. Rückwärts spielt
+Bild und Ton umgekehrt und behält denselben Ausschnitt, Spiegeln tauscht links und rechts. Rückwärts passt zu
+Bewegungen, die umgedreht natürlich aussehen (eine Kamerafahrt, ein Schwenk, jemand dreht sich um). Bei Fahrzeugen in
+Sand oder Staub, bei Rauch und Flammen laufen Staub, Spritzer und Feuer dann sichtbar rückwärts: Dort besser die Szene
+mit neuem Startbild und Fahrtrichtung im Prompt neu rechnen. Gespiegelt stehen auch Schrift und Lenkrad auf der
+anderen Seite, also Schilder und Fahrerseite prüfen. Beides rechnet
+einmal eine neue Datei samt verlustfreier Kopie (einige Sekunden je Clip); der Export liest sie wie jeden Clip, und ein
+neuer Take der Szene läuft genauso. Ein zweiter Klick schaltet es wieder ab.
+
 <a name="skalieren-und-zoomen-mit-keyframes-seit-0516"></a>
 
 ## Skalieren und zoomen mit Keyframes
@@ -307,6 +348,31 @@ Mit dem **Werkzeug Skalieren (Z)** im Monitor nach oben oder unten ziehen; beim 
 **Keyframe**. Ein Klick setzt den Fokuspunkt, das Mausrad skaliert fein. Zwischen zwei Keyframes ändert sich die
 Skalierung gleichmäßig. Keyframes stehen als Rauten auf dem Clip und hängen am Material: Schneidest du den Clip oder
 änderst das Tempo, bleibt der Zoom an derselben Stelle.
+
+## Text: Titel, Einblendungen, Abspann
+
+Text liegt auf eigenen **Textspuren** (T1, T2 …) ganz oben im Schnitt, über allen Videospuren. Eine kommt per
+Rechtsklick auf einen Spurkopf dazu, „Textspur hinzufügen“; der erste Textblock legt sie auch selbst an.
+
+- **Setzen:** **Werkzeug Text (T)** wählen und in den Monitor klicken. Dort entsteht am Abspielkopf ein Block von 3 s,
+  und das Textfeld in den Eigenschaften ist bereit zum Tippen. Ein Doppelklick auf eine Textspur setzt dort ebenfalls
+  einen.
+- **Verschieben:** einen Block im Monitor ziehen. Er rastet an der Bildmitte ein (mit Umschalt frei), beim Ziehen zeigt
+  sich der titelsichere Rahmen. In der Zeitleiste Blöcke zeitlich oder auf eine andere Textspur ziehen und an den
+  Kanten trimmen.
+- **Eigenschaften:** Text (Umschalt+Enter für eine neue Zeile), Vorlagen (Titel, Untertitel, Bauchbinde, Abspann,
+  Schreibmaschine), jede installierte Schrift mit fett, kursiv und Großbuchstaben, Größe als Anteil der Bildhöhe, Farbe,
+  Ausrichtung, Zeilenabstand und Laufweite. Unter „Kontur, Schatten, Kasten“ stehen die Kontur, ein weicher Schatten
+  und ein Kasten hinter dem Text.
+- **Ein- und Ausblenden:** Blende, Hereingleiten von jeder Seite, Zoom, Aufploppen und für den Anfang Schreibmaschine
+  (Buchstabe für Buchstabe), je mit eigener Dauer.
+- **Keys:** Unter „Lage und Animation (Keys)“ Lage, Skalierung, Deckkraft und Drehung am Abspielkopf setzen. Ohne Keys
+  gilt die Lage für den ganzen Block; sobald es Keys gibt, setzt Ziehen im Monitor einen Key am Abspielkopf, und
+  zwischen den Keys gleitet der Wert gleichmäßig. Keys stehen als Rauten auf dem Block: Klick springt hin, Doppelklick
+  löscht.
+
+Der Export zeichnet den Text mit derselben Rechnung wie die Vorschau: Lage, Höhe und Animation stimmen genau, die Breite
+auf 0,3 % (der Export rundet die Schriftgröße auf ganze Pixel). Blöcke einer ausgeblendeten Textspur fehlen in beiden.
 
 ## Marker
 
@@ -367,7 +433,7 @@ sich das Modell einer Videoszene jetzt auch ändern, wenn nur ein Videomodell ge
 | Taste | |
 |---|---|
 | Leertaste | Abspielen und anhalten |
-| V / C / Z | Werkzeug Auswahl / Schneiden / Skalieren |
+| V / C / Z / T | Werkzeug Auswahl / Schneiden / Skalieren / Text |
 | S | Magnet an und aus |
 | Umschalt (⇧) beim Ziehen | Andocken, auch ohne Magnet |
 | Strg+K | Am Abspielkopf schneiden (sind Clips gewählt, nur auf ihren Spuren) |
@@ -494,7 +560,7 @@ Clips 8,5 min.
 
 ## Was noch fehlt
 
-Titel und eingebrannte Untertitel, Schwenks, Wellenformen, Export als Einzelbilder oder WAV und der Austausch mit
+Untertitel aus einer Sprecherspur, Schwenks, Wellenformen, Export als Einzelbilder oder WAV und der Austausch mit
 anderen Schnittprogrammen.
 
 ## Making of

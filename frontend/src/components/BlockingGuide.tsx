@@ -194,8 +194,8 @@ export function BlockingGuide({ models, downloads, selected, onPickModel, onGuid
         </li>
       </ol>
       <p className="small muted">
-        {t('Gemessen auf 16 GB: 8 s in 1344 × 768 rund 31 min (20 Schritte), danach „⤡ Hochskalieren“ auf 2688 × 1536 in rund 2 min.',
-          'Measured on 16 GB: 8 s at 1344 × 768 in about 31 min (20 steps), then "⤡ Upscale" to 2688 × 1536 in about 2 min.')}
+        {t('Gemessen auf 16 GB: 8 s in 1344 × 768 rund 31 min (20 Schritte). 1920 × 1088 passt dort nur für rund 3 s; Hochskalieren ist kein Ersatz (rundet Kanten, erfindet bei Bewegung Inhalte).',
+          'Measured on 16 GB: 8 s at 1344 × 768 in about 31 min (20 steps). 1920 × 1088 only fits for about 3 s there; upscaling is no substitute (it rounds edges and invents content in motion).')}
       </p>
     </div>
   )

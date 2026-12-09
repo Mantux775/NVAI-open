@@ -76,14 +76,14 @@ export function previousClip(p: StudioProject, c: StudioClip): StudioClip | unde
 }
 
 /** Spuren einer Art in Anzeigereihenfolge (Video von oben: V3, V2, V1; Ton: A1, A2 …). */
-export const tracksOf = (p: StudioProject, kind: 'video' | 'audio') => p.tracks.filter((tr) => tr.kind === kind)
+export const tracksOf = (p: StudioProject, kind: 'video' | 'audio' | 'text') => p.tracks.filter((tr) => tr.kind === kind)
 export const trackKind = (p: StudioProject, id: string) => p.tracks.find((tr) => tr.id === id)?.kind
 /** Name der Spur: nur die Spur „Stimme“ für Sprecherzeilen hat einen (seit 0.5.22). */
 export const trackName = (tr: StudioTrack) => (tr.lane === 'voice' ? t('Stimme', 'Voice') : null)
 /** Kennung samt Name für Menüs: „A3 Stimme“, sonst nur „A2“. */
 export const trackLabel = (tr: StudioTrack) => (tr.lane === 'voice' ? `${tr.id} ${t('Stimme', 'Voice')}` : tr.id)
 /** Die gewünschte Spur, sonst die mit der höchsten Nummer dieser Art (wie studio._track_or_highest). */
-export function trackOrHighest(p: StudioProject, wanted: string, kind: 'video' | 'audio'): string {
+export function trackOrHighest(p: StudioProject, wanted: string, kind: 'video' | 'audio' | 'text'): string {
   const ids = tracksOf(p, kind).map((tr) => tr.id)
   if (ids.includes(wanted)) return wanted
   return ids.reduce((a, b) => (Number(b.slice(1)) > Number(a.slice(1)) ? b : a), ids[0])

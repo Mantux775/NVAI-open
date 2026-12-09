@@ -17,6 +17,8 @@ Kein ffmpeg-Programm nötig; PyAV bringt ComfyUI für SaveVideo ohnehin mit. Aus
     python video_tools.py seam <vorlage> <anschluss> <bilder> [<kettenanfang>]   (Übergang prüfen, seit 1.6.0)
     python video_tools.py portrait <foto> <ziel.png> <max_pixel>   (Foto fürs sprechende Foto, seit 1.8.0)
     python video_tools.py rgb-video <ordner> <breite> <höhe> <fps> <ton> <ziel.mp4> <ziel.mkv|""> <crf>
+    python video_tools.py transform <video> <ziel> <rückwärts 0|1> <spiegeln 0|1> <crf> <mp4|master>   (seit 1.9.0)
+    python video_tools.py compose-sheet <{Ansicht: Bild} als JSON> <Art> <ziel.png> <breite> <höhe>   (seit 1.9.0)
 
 Beim Anhängen fällt der erste Frame des zweiten Clips weg (er ist der letzte des ersten, das Startbild), samt
 dem Ton dieser Bilddauer, damit Bild und Ton synchron bleiben. Kodiert wird wie SaveVideo: H.264, CRF, AAC;
@@ -775,6 +777,170 @@ def rgb_video(frames_dir: str, width: int, height: int, fps: float, audio_src: s
             "audio": audio is not None, "master": master is not None}
 
 
+def fonts() -> dict[str, Any]:
+    """Installierte Schriften für die Textspur des Studios (seit 1.9.0, fonts.py): Familie und Schnitt aus der Datei
+    (Pillow), Sammlungen (.ttc) je Schnitt mit index. Ordner von Windows, macOS und Linux."""
+    import os
+
+    from PIL import ImageFont
+
+    home = Path.home()
+    dirs = [Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts",
+            home / "AppData" / "Local" / "Microsoft" / "Windows" / "Fonts",
+            Path("/System/Library/Fonts"), Path("/Library/Fonts"), home / "Library" / "Fonts",
+            Path("/usr/share/fonts"), Path("/usr/local/share/fonts"), home / ".fonts", home / ".local/share/fonts"]
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for d in dirs:
+        if not d.is_dir():
+            continue
+        for f in sorted(d.rglob("*")):
+            if f.suffix.lower() not in (".ttf", ".otf", ".ttc") or str(f).lower() in seen:
+                continue
+            seen.add(str(f).lower())
+            for index in range(8 if f.suffix.lower() == ".ttc" else 1):
+                try:
+                    family, style = ImageFont.truetype(str(f), 12, index=index).getname()
+                except (OSError, ValueError):
+                    break
+                if family:
+                    out.append({"family": family, "style": style or "Regular", "path": str(f), "index": index})
+    return {"fonts": out}
+
+
+SHEET_ORDER = {"person": ["front", "three_quarter", "profile", "back"], "vehicle": ["side", "front", "rear", "interior"],
+               "prop": ["side", "detail"], "group": ["closeup"]}
+
+
+def compose_sheet(images: dict[str, str], kind: str, out: str, width: int, height: int) -> dict[str, Any]:
+    """Charakterblatt aus Einzelbildern (seit 1.9.0, cast.compose_sheet): links groß die Nahaufnahme (Personen) bzw.
+    das Hauptbild, rechts die Ansichten in einer Reihe, auf hellgrauem Grund; jedes Bild unverzerrt eingepasst."""
+    from PIL import Image
+
+    hero_role = "closeup" if kind == "person" and "closeup" in images else "main"
+    if hero_role not in images:
+        raise SystemExit("Hauptbild fehlt")
+    views = [r for r in SHEET_ORDER.get(kind, []) if r in images and r != hero_role]
+    sheet = Image.new("RGB", (width, height), (214, 214, 214))
+    pad = 24
+
+    def fit(path: str, w: int, h: int) -> Image.Image:
+        img = Image.open(path).convert("RGB")
+        scale = min(w / img.width, h / img.height)
+        return img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.LANCZOS)
+
+    left_w = width // 2 - 2 * pad if views else width - 2 * pad
+    hero = fit(images[hero_role], left_w, height - 2 * pad)
+    sheet.paste(hero, (pad + (left_w - hero.width) // 2, (height - hero.height) // 2))
+    placed = [hero_role]
+    if views:
+        x0 = width // 2 + pad // 2
+        cell = (width - x0 - pad - pad * (len(views) - 1)) // len(views)
+        for i, role in enumerate(views):
+            img = fit(images[role], cell, height - 2 * pad)
+            sheet.paste(img, (x0 + i * (cell + pad) + (cell - img.width) // 2, (height - img.height) // 2))
+            placed.append(role)
+    sheet.save(out)
+    return {"roles": placed, "width": width, "height": height}
+
+
+TRANSFORM_CHUNK = 24  # Bilder je Block beim Rückwärtslesen (1080p RGB: rund 150 MB auf der Platte)
+
+
+def transform(src: str, out: str, reverse: bool, mirror: bool, crf: float, master: bool) -> dict[str, Any]:
+    """Rückwärts und/oder waagerecht gespiegelt (seit 1.9.0, Studio-Clips „Rückwärts“/„Spiegeln“; Anlass: Music Clip,
+    Laster fuhr rückwärts, Flamme lief rückwärts). Ganzes Medium, damit In/Out des Clips gespiegelt weiterpassen.
+    Rückwärts liest das Video einmal vorwärts in Blöcke von TRANSFORM_CHUNK Bildern (numpy auf der Platte neben dem
+    Ziel) und schreibt sie von hinten; so bleibt der Speicherbedarf auch bei langen Clips klein. Ton wird mit
+    umgedreht. master=True schreibt einen verlustfreien Master (FFV1/MKV wie comfy_nodes/nvai_video.py), sonst MP4
+    (H.264 mit crf, AAC) wie SaveVideo."""
+    import shutil
+    import tempfile
+
+    meta = info(src)
+    fps = Fraction(meta["fps"]).limit_denominator(1001)
+    width, height = meta["width"], meta["height"]
+    rate, wave = 0, None
+    if meta["audio"]:
+        with av.open(src) as c:
+            rate = c.streams.audio[0].codec_context.sample_rate or 48000
+        wave = _audio_all(src, rate)
+        if wave is not None and reverse:
+            wave = np.ascontiguousarray(wave[:, ::-1])
+    if wave is None:
+        rate = 0
+
+    def frames_forward():
+        with av.open(src) as c:
+            for frame in c.decode(video=0):
+                if frame.width != width or frame.height != height:
+                    frame = frame.reformat(width=width, height=height)
+                yield frame.to_ndarray(format="rgb24")
+
+    def frames_out():
+        if not reverse:
+            yield from frames_forward()
+            return
+        tmp = Path(tempfile.mkdtemp(prefix="nvai_rev_", dir=str(Path(out).parent)))
+        try:
+            chunks, block = [], []
+            for rgb in frames_forward():
+                block.append(rgb)
+                if len(block) == TRANSFORM_CHUNK:
+                    chunks.append(tmp / f"{len(chunks):05d}.npy")
+                    np.save(chunks[-1], np.stack(block))
+                    block = []
+            if block:
+                chunks.append(tmp / f"{len(chunks):05d}.npy")
+                np.save(chunks[-1], np.stack(block))
+            for path in reversed(chunks):
+                for rgb in np.load(path)[::-1]:
+                    yield rgb
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    count = 0
+    if master:
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "comfy_nodes"))
+        import nvai_video
+
+        with nvai_video.MasterWriter(out, width, height, fps, rate, 2 if wave is not None else 0) as writer:
+            for rgb in frames_out():
+                writer.add_frame(rgb[:, ::-1] if mirror else rgb)
+                count += 1
+            if wave is not None:
+                for i in range(0, wave.shape[1], 4096):
+                    writer.add_audio(np.ascontiguousarray(wave[:, i:i + 4096]))
+    else:
+        with av.open(out, "w", options={"movflags": "+faststart"}) as dst:
+            vs = dst.add_stream("libx264", rate=fps)
+            vs.width, vs.height, vs.pix_fmt = width, height, "yuv420p"
+            vs.options = {"crf": f"{crf:g}", "preset": "medium"}
+            ast = dst.add_stream("aac", rate=rate, layout="stereo") if wave is not None else None
+            for rgb in frames_out():
+                vf = av.VideoFrame.from_ndarray(np.ascontiguousarray(rgb[:, ::-1] if mirror else rgb),
+                                                format="rgb24").reformat(format="yuv420p")
+                vf.pts, vf.time_base = count, 1 / fps
+                count += 1
+                for p in vs.encode(vf):
+                    dst.mux(p)
+            for p in vs.encode(None):
+                dst.mux(p)
+            if ast is not None:
+                for i in range(0, wave.shape[1], 1024):
+                    af = av.AudioFrame.from_ndarray(np.ascontiguousarray(wave[:, i:i + 1024]), format="fltp",
+                                                    layout="stereo")
+                    af.sample_rate, af.pts, af.time_base = rate, i, Fraction(1, rate)
+                    for p in ast.encode(af):
+                        dst.mux(p)
+                for p in ast.encode(None):
+                    dst.mux(p)
+    if not count:
+        raise SystemExit("Video ohne Bild")
+    return {"frames": count, "fps": float(fps), "seconds": round(count / float(fps), 3), "width": width,
+            "height": height, "audio": wave is not None, "reverse": reverse, "mirror": mirror}
+
+
 def main(argv: list[str]) -> None:
     cmd = argv[0] if argv else ""
     if cmd == "info" and len(argv) == 2:
@@ -821,6 +987,12 @@ def main(argv: list[str]) -> None:
         result = retime(argv[1], argv[2], float(argv[3]))
     elif cmd == "seam" and len(argv) in (4, 5):
         result = seam(argv[1], argv[2], int(argv[3]), argv[4] if len(argv) == 5 else None)
+    elif cmd == "fonts" and len(argv) == 1:
+        result = fonts()
+    elif cmd == "compose-sheet" and len(argv) == 6:
+        result = compose_sheet(json.loads(argv[1]), argv[2], argv[3], int(argv[4]), int(argv[5]))
+    elif cmd == "transform" and len(argv) == 7:
+        result = transform(argv[1], argv[2], argv[3] == "1", argv[4] == "1", float(argv[5]), argv[6] == "master")
     else:
         raise SystemExit(__doc__)
     print(json.dumps(result))

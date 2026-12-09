@@ -28,6 +28,7 @@ from starlette.routing import Route
 import httpx
 
 from . import __version__, civitai, comfy, config, db, folders, hfsearch, i18n, jobs, loras, mesh_workers, registry, report, studio, wizard, hardware
+from . import cast
 from . import estimate
 from . import setup_assistant
 from . import scenario
@@ -203,6 +204,11 @@ API_FEATURES = [
     "face_pass",       # face-fix mit method="video": LTX-2.5 rechnet das Gesicht mit dem Ton des Clips nach (1.8.7)
     "video_edit",      # POST /api/generate/video-edit und /api/studio/projects/{pid}/video-edit: Kleidung, Objekte,
                        # Haltung ändern oder Bewegung übernehmen (Auftrag video_edit, seit 1.8.7)
+    "studio_reverse",  # clip.update reverse/mirror: Clip rückwärts oder gespiegelt (abgeleitete Datei, seit 1.9.0)
+    "take_check",      # Prüfschritt: neue Video-Takes gemessen, take_checks in der Ansicht, POST …/check-takes (1.9.0)
+    "cast_cards",      # Charakterblätter als Karten im Projekt (character.add kind, …/characters/{cid}/generate, 1.9.0)
+    "studio_text",     # Textspuren: text.add/update/key/delete, GET /api/studio/fonts, Export zeichnet Text (1.9.0)
+    "cast_start_refs", # POST /api/studio/projects/{pid}/cast/start-refs: Figuren für Startbilder (1.9.0)
 ]
 
 
@@ -1852,8 +1858,9 @@ async def studio_text_restore(pid: str, body: dict[str, Any]) -> dict[str, Any]:
 
 @app.post("/api/studio/projects/{pid}/upscale")
 async def studio_upscale(pid: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Take einer Szene hochskalieren (seit 1.2.3, RelayVSR ×2): scene_id. Nur für Videos unter 1080p (die Szene meldet
-    dann `upscale` mit from/to); das Ergebnis wird ein neuer, gewählter Take, der alte bleibt."""
+    """Take einer Szene hochskalieren (seit 1.2.3, RelayVSR ×2): scene_id. Nur für Videos unter 1080p, die in einem
+    Durchgang passen; das Ergebnis wird ein neuer, gewählter Take, der alte bleibt. Seit 7.12.2026 nur noch Werkzeug,
+    keine Empfehlung mehr (rundet bei Bewegung Kanten, schärft zu stark, erfindet Inhalte)."""
     return await studio.upscale(pid, str(body.get("scene_id", "")))
 
 
@@ -1863,6 +1870,90 @@ async def studio_seams(pid: str) -> dict[str, Any]:
     Erzeugen). Antwort: measured (Anzahl), flagged (Szenen, deren Übergang sichtbar springt; sie tragen `seam`)."""
     try:
         return await asyncio.to_thread(studio.check_seams, pid)
+    except studio.NotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.get("/api/studio/fonts")
+async def studio_fonts(refresh: bool = False) -> dict[str, Any]:
+    """Schriften für die Textspur (seit 1.9.0): installierte Familien mit fett/kursiv, Vorlagen und Animationen."""
+    from . import fonts
+    fams = await asyncio.to_thread(lambda: (fonts.catalog(refresh), fonts.families())[1])
+    return {"families": fams, "presets": studio.TEXT_PRESETS, "defaults": studio.TEXT_DEFAULTS,
+            "animations": list(studio.TEXT_ANIMS)}
+
+
+@app.get("/api/studio/cast")
+async def studio_cast_catalog() -> dict[str, Any]:
+    """Charakterblätter (seit 1.9.0): Arten (person, vehicle, prop, group) mit ihren Ansichten und Formaten."""
+    return cast.catalog()
+
+
+@app.post("/api/studio/projects/{pid}/characters/{cid}/prompt")
+async def studio_cast_prompt(pid: str, cid: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Prompt, mit dem eine Ansicht gerechnet würde (eigener Prompt der Karte oder die Vorlage): {role}."""
+    try:
+        p = await asyncio.to_thread(studio.load, pid)
+    except studio.NotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+    c = next((x for x in p.get("characters") or [] if x["id"] == cid), None)
+    if c is None:
+        raise HTTPException(404, t("Karte nicht gefunden.", "Card not found."))
+    role = str(body.get("role") or "main")
+    if cast.role_info(c.get("kind") or "person", role) is None:
+        raise HTTPException(422, t(f"Ansicht {role} gibt es bei dieser Art nicht.", f"No view {role} for this kind."))
+    return {"role": role, "prompt": studio.cast_prompt(c, role), "own": bool((c.get("prompts") or {}).get(role))}
+
+
+@app.post("/api/studio/projects/{pid}/characters/{cid}/generate")
+async def studio_cast_generate(pid: str, cid: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Bilder einer Ansicht einer Karte erzeugen (seit 1.9.0): {role, count, model_id, seed, width, height, prompt,
+    face_fix}. Hauptbild aus Beschreibung und Vorlagen, jede andere Ansicht mit dem gewählten Hauptbild als Vorlage;
+    die Bilder kommen mit Prompt und Einstellungen in die Karte (characters[].images)."""
+    try:
+        return await studio.cast_generate(pid, cid, body)
+    except studio.NotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.post("/api/studio/projects/{pid}/characters/{cid}/face")
+async def studio_cast_face(pid: str, cid: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Gesicht eines Kartenbilds nachrechnen (face_fix mit Nahaufnahme oder Hauptbild als Vorlage): {image_id}."""
+    try:
+        return await studio.cast_face(pid, cid, str(body.get("image_id") or ""))
+    except studio.NotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.post("/api/studio/projects/{pid}/characters/{cid}/sheet")
+async def studio_cast_sheet(pid: str, cid: str) -> dict[str, Any]:
+    """Blatt aus den gewählten Bildern einer Karte zusammensetzen (ohne KI, für Referenz-Videomodelle)."""
+    try:
+        return await asyncio.to_thread(studio.cast_sheet, pid, cid)
+    except studio.NotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.post("/api/studio/projects/{pid}/cast/start-refs")
+async def studio_cast_start_refs(pid: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Figuren für ein Startbild (seit 1.9.0): {picks: [{character_id, roles?}], model_id?, limit?} → Referenzbilder in
+    Reihenfolge, Prompt-Sätze („The person from the first image: …“), passende LoRAs samt Triggern, Gesichtsvorlagen."""
+    try:
+        p = await asyncio.to_thread(studio.load, pid)
+        limit = body.get("limit")
+        return studio.cast_start_refs(p, list(body.get("picks") or []), body.get("model_id"),
+                                      int(limit) if limit is not None else None)
+    except studio.NotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.post("/api/studio/projects/{pid}/check-takes")
+async def studio_check_takes(pid: str) -> dict[str, Any]:
+    """Prüfschritt (seit 1.9.0): misst jeden Video-Take und Videoclip ohne Messung auf Bewegung (je Drittel, starre
+    Bildwechsel, Hintergrund) und Gesichtsgröße; neue Takes misst das Studio gleich nach dem Erzeugen. Antwort: measured
+    (Anzahl), flagged ({Asset-ID: [Hinweis-Codes]}); die Ansicht trägt je Asset `check`."""
+    try:
+        return await asyncio.to_thread(studio.check_takes, pid)
     except studio.NotFound as exc:
         raise HTTPException(404, str(exc)) from exc
 

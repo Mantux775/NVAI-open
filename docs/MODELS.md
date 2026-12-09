@@ -536,7 +536,7 @@ curl -X POST http://127.0.0.1:8100/api/generate/video -H "Content-Type: applicat
 | Model | Use for | Measured | License |
 |---|---|---|---|
 | Wan 2.2 TI2V 5B, Wan 2.1 T2V 1.3B | text to video; 832 × 480 is the cheap standard, describe the motion explicitly | | Apache-2.0 |
-| Wan 2.2 T2V and I2V A14B (`wan22-t2v-a14b`, `wan22-i2v-a14b`) | bodies in fast motion (dance, sport, acrobatics) from text or a start image; 16 fps, no sound | 5 s at 1280 × 720 in about 290 s (start image 308 s) with the Lightning LoRAs and INT8 attention, both preselected; in a gymnastics test (a cartwheel in the prompt) the body stayed anatomically right in every frame, where LTX-2.5 smeared it; then Upscale ×2 to 2560 × 1440 in 25 s. Name the number of people ("exactly one dancer"), otherwise two came | Apache-2.0 |
+| Wan 2.2 T2V and I2V A14B (`wan22-t2v-a14b`, `wan22-i2v-a14b`) | bodies in fast motion (dance, sport, acrobatics) from text or a start image; 16 fps, no sound | 5 s at 1280 × 720 in about 290 s (start image 308 s) with the Lightning LoRAs and INT8 attention, both preselected; in a gymnastics test (a cartwheel in the prompt) the body stayed anatomically right in every frame, where LTX-2.5 smeared it. Name the number of people ("exactly one dancer"), otherwise two came | Apache-2.0 |
 | Wan 2.2 Rapid AIO Mega v12 by Phr00t (`wan22-rapid-mega-v12`, since 1.2.3) | one file with model, text encoder and VAE for text to video, a start image or start and end image (VACE), 4 steps with cfg 1; 16 fps, no sound; no longer maintained by its author | 5 s at 1280 × 720 from text in about 440 s, from a start image in 479 s, from a start and end image in 479 s, INT8 attention preselected; a whole cartwheel came out anatomically right. Plain fp8 with VACE (16.5 GB), so slower than A14B; the dpmpp_sde its card names for v12 took 849 s, so euler_ancestral is the default | Apache-2.0 as stated on the repo; the merged parts name no license of their own |
 | Wan 2.2 Rapid AIO Mega v12.2 NSFW (`wan22-rapid-mega-v12-nsfw`, since 1.2.3) | the same merge with NSFW LoRAs mixed in at low strength, uncensored according to its model card | tested only with non-explicit scenes; as fast as Mega v12 | as Mega v12 |
 | Wan 2.2 T2V and I2V A14B at fp16 (`wan22-t2v-a14b-fp16`, `wan22-i2v-a14b-fp16`, since 1.2.3) | the A14B models at full precision for cards with 24 GB or more (each expert 28.6 GB; on 24 GB ComfyUI offloads part of it, without offloading from 32 GB) | untested (there is no 24 GB card here): please test; if you have any issues, please send a report with "Report a problem", I will be glad to fix it | Apache-2.0 |
@@ -570,13 +570,13 @@ Tested and not included: the **LTX-2.5 IC-LoRAs Restore and Ingredients** (neith
 
 | Model | Use for | Measured | License |
 |---|---|---|---|
-| RelayVSR ×2 (`relayvsr-x2-int8`, 5.3 GB) | doubling a finished video: 1080p to 4K, smaller clips to 1080p and beyond | 5 s: 1024 × 576 → 2048 × 1152 in 38 s, 1920 × 1088 → 4K in 104 s (up to 14.5 GB); about four times as sharp as plain enlarging, faces unchanged | Apache-2.0 |
+| RelayVSR ×2 (`relayvsr-x2-int8`, 5.3 GB) | doubling a finished video, only on request (not recommended, see below) | 5 s: 1024 × 576 → 2048 × 1152 in 38 s, 1920 × 1088 → 4K in 104 s (up to 14.5 GB); about four times as sharp as plain enlarging, faces unchanged | Apache-2.0 |
 
 A Wan 2.2 model computes every 15th frame in one step, a small decoder fills in the frames in between; sound and frame
 rate stay. Generated directly at 1080p, LTX-2.5 was still a little finer, and still surfaces twitch slightly every 15
 frames. Input at most 1920 × 1088, per run at most 4K × 121 frames (1080p: 5 s). In the web interface: **Upscale ×2**
-under a video in the History; the result lands next to the original. Since 1.2.3 Generate and the Studio recommend it
-for every video below 1080p; in the Studio it becomes a new take of the scene. Needs ComfyUI 0.45 or newer (the setup brings
+under a video in the History; the result lands next to the original. Not recommended: on a clip with fast motion it rounded edges, oversharpened them, blurred objects and invented content (plants on rubble);
+for 1080p, generate at 1080p directly. Generate and the Studio no longer suggest it. Needs ComfyUI 0.45 or newer (the setup brings
 v0.46.0). The ×2 version comes from LightX2V, whose model page states no license of its own; the RelayVSR project and
 Comfy-Org's package are Apache-2.0.
 
@@ -601,7 +601,7 @@ about 2 minutes. The result is a new video, in the Studio a new take; the old on
   the size of the label ("⤢ Draw large" helps with small products), and run it again. A small product next to a face
   gets a search box right away: without one the search takes minutes and may take a cheek or a wall.
 - "View tracking" shows in green where the print sits, in orange where it was unsure, in light blue the search boxes.
-- Apply it before upscaling. A label that turns by more than about 30 degrees needs a reference of that side.
+- A label that turns by more than about 30 degrees needs a reference of that side.
 
 ![A clip from r/comfyui made with MiniMax H3: the melted print on the bottle, and the same frames with the real print](images/product-print-before-after.jpg)
 

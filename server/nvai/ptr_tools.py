@@ -33,8 +33,18 @@ def emit(**kw: object) -> None:
     print(json.dumps(kw), flush=True)
 
 
+def _imread(path: str, flags: int) -> np.ndarray | None:
+    """Wie cv2.imread, auch für Pfade mit Umlauten und Sonderzeichen (OpenCV öffnet sie unter Windows nicht; Studio-
+    Projekte wie „Music Clip – Hanging Eleven“ brachen sonst ab, 7.12.2026)."""
+    try:
+        data = np.fromfile(path, dtype=np.uint8)
+    except OSError:
+        return None
+    return cv2.imdecode(data, flags) if data.size else None
+
+
 def read_rgb(path: str) -> np.ndarray:
-    img = cv2.imread(path, cv2.IMREAD_COLOR)
+    img = _imread(path, cv2.IMREAD_COLOR)
     if img is None:
         raise RuntimeError(f"cannot read {path}")
     return cv2.cvtColor(img, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
@@ -164,7 +174,7 @@ def run(cfg: dict) -> dict:
     ref = read_rgb(cfg["reference"])
     mask = None
     if cfg.get("mask"):
-        m = cv2.imread(cfg["mask"], cv2.IMREAD_GRAYSCALE)
+        m = _imread(cfg["mask"], cv2.IMREAD_GRAYSCALE)
         if m is None:
             raise RuntimeError(f"cannot read {cfg['mask']}")
         if m.shape[:2] != ref.shape[:2]:

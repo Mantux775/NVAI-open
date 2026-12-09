@@ -1611,6 +1611,34 @@ export const api = {
   /** „Startbild erzeugen“ für eine Videoszene: zwei Varianten im Projektordner (seit 0.5.30) */
   studioStartImage: (id: string, sceneId: string) =>
     req<Job>(`/api/studio/projects/${id}/scenes/${sceneId}/start-image`, { method: 'POST' }),
+  /** Schriften, Vorlagen und Animationen der Textspur (seit 1.9.0) */
+  studioFonts: (refresh = false) => req<StudioFonts>(`/api/studio/fonts${refresh ? '?refresh=true' : ''}`),
+  /** Figuren für ein Startbild: Karten und Ansichten → Referenzbilder, Prompt-Sätze, LoRAs (seit 1.9.0) */
+  studioCastStartRefs: (pid: string, body: { picks: { character_id: string; roles?: string[] }[]; model_id?: string | null; limit?: number | null }) =>
+    req<CastStartRefs>(`/api/studio/projects/${pid}/cast/start-refs`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  /** Charakterblätter (seit 1.9.0): Arten und Ansichten mit Format */
+  studioCast: () => req<CastCatalog>('/api/studio/cast'),
+  /** Prompt, mit dem eine Ansicht gerechnet würde (eigener oder Vorlage) */
+  castPrompt: (id: string, cid: string, role: string) =>
+    req<{ role: string; prompt: string; own: boolean }>(`/api/studio/projects/${id}/characters/${cid}/prompt`,
+      { method: 'POST', body: JSON.stringify({ role }) }),
+  /** Bilder einer Ansicht erzeugen; sie kommen mit Prompt und Einstellungen in die Karte */
+  castGenerate: (id: string, cid: string, body: { role: string; count?: number; model_id?: string | null;
+    seed?: number | null; prompt?: string; face_fix?: boolean }) =>
+    req<{ job: string; role: string; prompt: string; model_id: string; width: number; height: number; count: number;
+      references: string[]; face_fix: boolean }>(`/api/studio/projects/${id}/characters/${cid}/generate`,
+      { method: 'POST', body: JSON.stringify(body) }),
+  /** Gesicht eines Kartenbilds mit Nahaufnahme oder Hauptbild nachrechnen */
+  castFace: (id: string, cid: string, imageId: string) =>
+    req<{ job: string }>(`/api/studio/projects/${id}/characters/${cid}/face`,
+      { method: 'POST', body: JSON.stringify({ image_id: imageId }) }),
+  /** Blatt aus den gewählten Bildern zusammensetzen (ohne KI) */
+  castSheet: (id: string, cid: string) =>
+    req<{ image_id: string; asset_id: string; roles: string[] }>(`/api/studio/projects/${id}/characters/${cid}/sheet`,
+      { method: 'POST' }),
+  /** Prüfschritt (seit 1.9.0): Video-Takes ohne Messung messen; neue misst das Studio gleich nach dem Erzeugen */
+  studioCheckTakes: (id: string) =>
+    req<{ measured: number; flagged: Record<string, string[]> }>(`/api/studio/projects/${id}/check-takes`, { method: 'POST' }),
   /** Erzeugen abbrechen: laufende und wartende Aufträge der Szenen, wartende Anschlüsse (seit 0.5.19) */
   studioCancel: (id: string) =>
     req<{ cancelled: string[] }>(`/api/studio/projects/${id}/cancel`, { method: 'POST' }),
@@ -1864,9 +1892,6 @@ export interface StudioScene {
    *  Herkunft des Startbilds, Anschluss; null = unbekannt), done = der gewählte Take ist schon nachgerechnet */
   /** talking (seit 1.8.1): der Take ist ein sprechendes Foto; kein Gesicht-Nachrechnen, kein Druck */
   face?: { photo: string | null; done: boolean; talking?: boolean }
-  /** Hochskalieren empfohlen (seit 1.2.3, studio.scene_upscale): der gewählte Take ist ein Video unter 1080p, das in
-   *  einem Durchgang passt; from/to in Pixeln. „So lassen“ setzt params.upscale_keep auf den Take. */
-  upscale?: { from: [number, number]; to: [number, number] }
 }
 
 export interface StudioMarker {
@@ -1905,13 +1930,33 @@ export interface StudioClip {
   anchor?: [number, number]
   /** Keyframes der Skalierung, `at` in Ticks Medienzeit wie in/out; dazwischen linear */
   scale_keys?: { at: number; value: number }[]
+  /** Rückwärts abspielen (seit 1.9.0): asset_id zeigt dann auf eine abgeleitete Datei, source_asset_id aufs Original */
+  reverse?: boolean
+  /** Waagerecht gespiegelt (seit 1.9.0), ebenfalls als abgeleitete Datei */
+  mirror?: boolean
+  source_asset_id?: string
 }
 
 export type StudioTransitionKind = 'dissolve' | 'dip_black' | 'dip_white' | 'wipe'
 
+/** Prüfung eines Video-Takes (seit 1.9.0, studio.take_check_view): flags wie studio.take_flags */
+export interface StudioTakeCheck {
+  flags: { code: 'still' | 'still_part' | 'rim_still' | 'frozen' | 'small_face' | 'tight_face' | string
+    level: 'warn' | 'info'; value?: number; parts?: number[] }[]
+  mid: number
+  rim: number
+  /** mittlere waagerechte Bewegung des Rands, + = nach rechts */
+  rim_dx: number
+  frozen?: number
+  faces: number
+  samples: number
+  eyes?: number | null
+}
+
 export interface StudioTrack {
   id: string
-  kind: 'video' | 'audio'
+  /** 'text' seit 1.9.0: Textspur (T1, T2 …) mit Textblöcken aus StudioProject.texts */
+  kind: 'video' | 'audio' | 'text'
   /** Bild der Videospur aus (Vorschau und Export) */
   hidden?: boolean
   /** Ton der Spur aus, bei Videospuren der Ton ihrer Clips */
@@ -1981,6 +2026,8 @@ export interface StudioProject {
     fps?: number; width?: number; height?: number; duration_s?: number
     print?: { source?: string | null; shots: { a: number; b: number; found: number; kept: boolean; box: boolean }[]
       boxes: Record<string, number[]>; restored?: number | null; track?: string | null }
+    /** Prüfschritt (seit 1.9.0): Bewegung in px/Bild bei 480 px Breite, Augenabstand bei 1080 Zeilen, Hinweise */
+    check?: StudioTakeCheck
   }>
   tps: number
   edit_duration: number
@@ -1990,6 +2037,8 @@ export interface StudioProject {
   folder?: string
   /** Figuren (seit 0.5.24): Aussehen über LoRAs, Stimme wie bei Sprecher-Szenen */
   characters?: StudioCharacter[]
+  /** Textblöcke der Textspuren (seit 1.9.0) */
+  texts?: StudioText[]
   updated_at: number
 }
 
@@ -2008,6 +2057,90 @@ export interface StudioCharacter {
   voice_asset_id: string | null
   voice_text: string
   language: string
+  /** Charakterblätter (seit 1.9.0): Art der Karte, Beschreibung (englisch), eigener Stil, Vorlagen, Vorgaben */
+  kind?: CastKind
+  description?: string
+  style?: string
+  refs?: string[]
+  settings?: { model_id?: string | null; count?: number; seed?: number | null; face_fix?: boolean }
+  /** eigener Prompt je Ansicht (sonst die Vorlage des Servers) */
+  prompts?: Record<string, string>
+  images?: StudioCastImage[]
+  /** laufende Aufträge der Karte */
+  jobs?: { job: string; role: string; prompt?: string; face_fix?: boolean; fixed_from?: string }[]
+  error?: string | null
+}
+
+export type CastKind = 'person' | 'vehicle' | 'prop' | 'group'
+
+/** Animations-Key eines Textblocks: at in Ticks ab Blockbeginn; fehlende Werte gelten aus dem Block */
+export interface StudioTextKey { at: number; x?: number; y?: number; scale?: number; opacity?: number; rotation?: number }
+
+/** Textblock auf einer Textspur (seit 1.9.0, studio.text.*). Maße als Anteile: x, y = Mitte des Blocks im Bild,
+ *  size = Schriftgröße als Anteil der Bildhöhe, Kontur/Schatten/Kasten als Anteil der Schriftgröße. */
+export interface StudioText {
+  id: string
+  track: string
+  start: number
+  duration: number
+  text: string
+  font: string
+  bold: boolean
+  italic: boolean
+  size: number
+  color: string
+  opacity: number
+  align: 'left' | 'center' | 'right'
+  line_height: number
+  uppercase: boolean
+  letter_spacing: number
+  stroke: { width: number; color: string }
+  shadow: { on: boolean; color: string; opacity: number; blur: number; dx: number; dy: number }
+  box: { on: boolean; color: string; opacity: number; pad: number; radius: number }
+  x: number
+  y: number
+  anim_in: { kind: string; seconds: number }
+  anim_out: { kind: string; seconds: number }
+  keys: StudioTextKey[]
+}
+
+export interface StudioFonts {
+  families: { family: string; bold: boolean; italic: boolean; styles: number }[]
+  presets: Record<string, Partial<StudioText>>
+  defaults: Partial<StudioText>
+  animations: string[]
+}
+
+/** Ein Bild einer Karte mit dem Prompt und den Einstellungen, mit denen es entstand */
+export interface StudioCastImage {
+  id: string
+  /** main, closeup, front, three_quarter, profile, back, side, rear, interior, detail, sheet */
+  role: string
+  asset_id: string
+  prompt: string
+  settings: Record<string, any>
+  chosen: boolean
+  job_id?: string | null
+  at: number
+  /** nachgerechnetes Gesicht: aus diesem Bild */
+  fixed_from?: string
+}
+
+/** Figuren für ein Startbild (seit 1.9.0, POST …/cast/start-refs): Referenzen in Reihenfolge, Sätze für den Prompt */
+export interface CastStartRefs {
+  reference_asset_ids: string[]
+  prompt: string
+  loras: LoraRef[]
+  triggers: string[]
+  faces: { character_id: string; name: string; asset_id: string }[]
+  items: { character_id: string; name: string; kind: CastKind; role: string; asset_id: string; index: number }[]
+  missing: { character_id: string; name: string; role: string }[]
+  dropped: { character_id: string; name: string; role: string }[]
+}
+
+export interface CastCatalog {
+  kinds: Record<CastKind, { role: string; width: number; height: number; main: boolean; face_fix: boolean }[]>
+  sheet: { width: number; height: number }
 }
 
 export interface StudioProjectInfo {

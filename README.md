@@ -6,13 +6,15 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.8.9 is here:** LoRA training now runs on the same Python as images and video, also with Windows Smart App Control on; plus clean eyes from the photo and a safer uninstall from 1.8.8 ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.9)).
+**Version 1.9.0 is here:** text tracks in the Studio, character sheets as cards for characters, vehicles and props, start images from those cards, a take check before you choose, and reverse or mirror per clip ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.0)).
+
+> **Work in progress:** I'm building a one-minute music video right now, with the help of an AI agent. On the way I test every part of NVAI-open and fix and add whatever is missing. 1.9.0 is an interim release from that work.
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.8.9.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.9/NVAI-open-Setup-1.8.9.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.0/NVAI-open-Setup-1.9.0.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
 Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
@@ -66,7 +68,7 @@ Step by step with screenshots: [docs/PHOTO_TO_VIDEO.md](docs/PHOTO_TO_VIDEO.md)
 
 A rough grey animation from Blender sets the camera and the motion, one character sheet per person sets who is seen, and MiniMax H3 turns it into the shot. The blocking on the left, the result on the right.
 
-<p align="center"><img src="docs/images/folding-city.gif" width="640" alt="Left the grey blocking from Blender, right MiniMax H3: a couple walks down a Paris street that rolls up and hangs upside down above them"></p>
+<p align="center"><img src="docs/images/folding-city.gif" width="100%" alt="Left the grey blocking from Blender, right MiniMax H3: a couple walks down a Paris street that rolls up and hangs upside down above them"></p>
 
 Choose Generate → Blocking: it sets up MiniMax H3 Reference and leads through the model, the blocking (an example and a Blender script are included), the character sheets and the prompt; in the Studio the same guide is the fold "Blocking" of every video scene. "＋ Create character sheet" paints the people with clean eyes in every view. MiniMax H3 needs its own license in the EU, the UK, South Korea and the USA. The Blender script and file, the prompt and the times: [From a grey blocking to a film shot](docs/BLOCKING.md); how the example was made: [Folding City](docs/FOLDING_CITY.md).
 
@@ -87,15 +89,16 @@ Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
 
 ## What's new
 
-December 2026: NVAI-open 1.8.9 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.9)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.9.0 for Windows, an interim release ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.0)); the Mac app stays at 1.8.4
 
+- **Text, cards, take check** (1.9.0): titles and captions on text tracks with fonts, animation and keys; character sheets as cards that feed start images; every new take measured for motion and faces; reverse and mirror per clip. [Studio](docs/STUDIO.md)
 - **LoRA training with Smart App Control** (1.8.9): the trainer runs on the same Python and PyTorch files as images and video, so Windows Smart App Control judges it like them; an older trainer shows "Set up again" once. [LoRAs](docs/LORAS.md)
 - **Clean eyes, safe uninstall** (1.8.8): "Recompute face" from the photo is aligned by eyes, nose and mouth and fades back where the head turns away; uninstalling keeps the models unless you choose otherwise. [Eyes](docs/EYE_CORRECTION.md)
 - **Swap in the video** (1.8.7): other clothes, objects or a posture in a finished clip, or another person performing its movement; movement, camera and sound stay. Plus "Recompute face with sound" against mushy teeth. [How it works](docs/VIDEO_SWAP.md)
-- **Blocking, easy to find** (1.8.6): its own tab in Generate and a fold at every Studio video scene, from the model download to an example blocking, the Blender script and a prompt template. [How it works](docs/BLOCKING.md)
 
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **Blocking, easy to find** (1.8.6): its own tab in Generate and a fold at every Studio video scene, from the model download to an example blocking, the Blender script and a prompt template. [How it works](docs/BLOCKING.md)
 - **From grey blocking to film shot** (1.8.5): MiniMax H3 takes a blocking from Blender as `<Video 1>` for camera and motion; character sheets come with the small faces recomputed. [How it works](docs/BLOCKING.md)
 - **Import check, licenses, fixes** (1.8.1–1.8.4): imports are checked and repaired (Windows scenes on the Mac), the license of every part a model loads, INT8 attention proven per job. [Notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.4)
 - **A photo that speaks** (1.8.0): in Generate → Speech a portrait speaks a line of the narrator voice, lips, head and eyelids move with it, on any card. Plus LTX-2.5 in 4 bits for RTX 30/40. [Step by step](docs/TALKING_PHOTO.md)
@@ -110,7 +113,6 @@ December 2026: NVAI-open 1.8.9 for Windows ([release notes](https://github.com/M
 - **Agents direct the Studio** (1.5.0): over MCP an agent reads the guide, looks at its own results and estimates the time, from your idea to scenes, takes and the edit. [Details](docs/CLAUDE_CODE.md#from-an-idea-to-a-project)
 - **Türkçe** (1.5.0): Turkish joins Deutsch, 简体中文 and Français in the language list at the top right (Chinese and French are based on a contribution by NeoTiko, [#4](https://github.com/Mantux775/NVAI-open/pull/4)).
 - **Smaller and older Radeons** (1.5.0, experimental): LTX-2.5 with sound through Vulkan, a sharper Wan 2.2 TI2V, GGUF models also on Radeons with 8 GB and ROCm, a rough time on every model. [Which card gets which models](docs/CARDS.md)
-- **Studio: sound and full screen** (1.4.0, also on the Mac): "Detach audio" makes a video's sound its own clip, "Link" keeps clips together; the preview goes full screen (F) with a right-click menu. [Details](docs/STUDIO.md#tools-right-click-and-tracks)
 
 </details>
 
@@ -256,11 +258,11 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 <details><summary><b>Video</b></summary>
 
 - **The way first:** text only, start image, start and end, loop, layout video or extend; only what fits the way is offered.
-- **Bodies in fast motion** (dance, sport, acrobatics): Wan 2.2 A14B, 720p, then "Upscale ×2". In a gymnastics test the body stayed anatomically right in every frame, where LTX-2.5 smeared it; 5 s in about 5 minutes. Name the number of people ("exactly one dancer").
+- **Bodies in fast motion** (dance, sport, acrobatics): Wan 2.2 A14B, 720p. In a gymnastics test the body stayed anatomically right in every frame, where LTX-2.5 smeared it; 5 s in about 5 minutes. Name the number of people ("exactly one dancer").
 - **1080p is faster now:** on NVIDIA (RTX 20 and newer) LTX-2.5 computes its attention in INT8, preselected: 5 s in 1080p in about 160 instead of 209 s, best quality (DFR) in about 330 s, the same faces and sharpness. A draft at 720p takes about 75 s.
-- **Below 1080p, upscale:** "⤡ Upscale" (RelayVSR) doubles a smaller video, 720p to 1440p in about 25 to 40 s; Generate and the Studio suggest it.
-- **On a Radeon:** LTX-2.5 starts at 1280 × 704, then "⤡ Upscale"; 1080p has not run safely there yet, and Generate warns when you pick it.
-- **Melted print on a product** (MiniMax H3 product replacement, LTX, Wan): "🏷 Restore print" puts the real print from a sharp picture of the same product side back onto the video, as soft as the video around it; for a photo, drag a rectangle over the label. Where a shot is not found (a small product next to a face), drag a rough box around the product on that shot. CPU only, before upscaling.
+- **1080p directly, not upscaled:** for 1080p, generate at 1080p (LTX-2.5 renders it in two stages itself). "⤡ Upscale" (RelayVSR) is still there but not recommended: with fast motion it rounded and oversharpened edges and invented content.
+- **On a Radeon:** LTX-2.5 starts at 1280 × 704; 1080p has not run safely there yet, and Generate warns when you pick it.
+- **Melted print on a product** (MiniMax H3 product replacement, LTX, Wan): "🏷 Restore print" puts the real print from a sharp picture of the same product side back onto the video, as soft as the video around it; for a photo, drag a rectangle over the label. Where a shot is not found (a small product next to a face), drag a rough box around the product on that shot. CPU only.
 - **A short prompt:** 4 to 8 sentences in the present tense: shot, place and light, action, people, camera, sound. Name loud sounds explicitly; sounds described as soft come out almost inaudible.
 - **Stillness in one positive sentence** ("sits perfectly still like a statue"): with a short prompt the figure moved 38 to 49 % less. Don't mention what should not happen, not even negated.
 - **Calm voices:** "shouts" turns into a grimace, "says firmly in a rough, deep voice" stays calm.
@@ -273,7 +275,6 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 - **Backlight:** put a light in haze low behind the legs; at head height it glows through hair and helmet.
 - **Same person, a new outfit in each clip:** take the frame where you cut a clip, change only the outfit (edit it with FLUX 3 and name the framing) and use it as the start image of the next clip; a short crossfade then looks like a morph. Start the next clip a few frames in, after its slow start, or the eyes double in the crossfade. If the person walks toward the camera, cut each clip early (about 1.25 s), or they come too close by the last outfit. End images made from the next clip's start image change the helmet and the street in the middle of a clip.
 - **Length:** on a 16 GB card keep wide 1080p clips to 6 seconds (8 seconds took over an hour); make longer scenes from several clips.
-- **Upscaling:** "Upscale ×2" doubles a finished video (5 s from 1080p to 4K in 104 s). Generated directly at 1080p it is still a little finer, so use it for 4K exports and smaller clips.
 - **MiniMax H3:** only with a separate license from MiniMax in the EU, the UK, South Korea and the USA, and never publish what it makes. It tends to slow motion, so describe the pace of every movement. Keep the preselected 20 steps (16 save a fifth); with the turbo LoRA side action and sound went missing.
 - **Camera and motion from a blocking:** a grey animation from Blender as the layout video (LTX-2.5, or MiniMax H3 Reference as `<Video 1>`); with MiniMax one character sheet per person, each bound to a mannequin color. [Example](docs/BLOCKING.md)
 
@@ -415,6 +416,8 @@ Das Update: das Studio für den Mac und neue lokale KI-Modelle, auf YouTube.<br>
 
 ## Deutsch
 
+> **Gerade in Arbeit:** Ich baue gerade mit Hilfe eines KI-Agenten ein einminütiges Musikvideo. Dabei teste ich jeden Teil von NVAI-open und korrigiere und ergänze, was fehlt. 1.9.0 ist ein Zwischenrelease aus dieser Arbeit.
+
 ### Hallo
 
 Ich habe diese App „vibegecodet“, weil ich sie selbst brauchte: Bilder, Sounds und 3D-Modelle für meine Spieleprojekte, ohne pro Bild zu zahlen oder alles in die Cloud zu schicken. Jetzt teile ich sie. Alles rechnet auf deiner eigenen Grafikkarte, nichts verlässt deinen Rechner.
@@ -474,7 +477,7 @@ Schritt für Schritt mit Screenshots: [docs/de/FOTO_ZU_VIDEO.md](docs/de/FOTO_ZU
 
 Eine grobe graue Animation aus Blender gibt Kamera und Bewegung vor, je Person ein Charakterblatt, wer zu sehen ist, und MiniMax H3 macht daraus die Szene. Links das Blocking, rechts das Ergebnis.
 
-<p align="center"><img src="docs/images/folding-city.gif" width="640" alt="Links das graue Blocking aus Blender, rechts MiniMax H3: Ein Paar geht eine Pariser Straße entlang, die sich hochrollt und kopfüber über ihnen hängt"></p>
+<p align="center"><img src="docs/images/folding-city.gif" width="100%" alt="Links das graue Blocking aus Blender, rechts MiniMax H3: Ein Paar geht eine Pariser Straße entlang, die sich hochrollt und kopfüber über ihnen hängt"></p>
 
 Generieren → Blocking wählen: Es stellt MiniMax H3 Referenz ein und führt durch Modell, Blocking (ein Beispiel und ein Blender-Skript sind dabei), Charakterblätter und Prompt; im Studio ist dieselbe Hilfe das Klappmenü „Blocking“ jeder Videoszene. „＋ Charakterblatt erstellen“ malt die Personen mit sauberen Augen in jeder Ansicht. MiniMax H3 braucht in der EU, in Großbritannien, Südkorea und den USA eine eigene Lizenz. Blender-Skript und -Datei, Prompt und Zeiten: [Vom grauen Blocking zur Filmszene](docs/de/BLOCKING.md); wie das Beispiel entstand: [Faltende Stadt](docs/de/FALTENDE_STADT.md).
 
@@ -495,15 +498,16 @@ Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRE
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.8.9 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.9)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.9.0 für Windows, ein Zwischenrelease ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.0)); die Mac-App bleibt bei 1.8.4.
 
+- **Text, Karten, Prüfschritt** (1.9.0): Titel auf Textspuren mit Schrift, Animation und Keys; Charakterblätter als Karten für Startbilder; jeder neue Take auf Bewegung und Gesichter gemessen; Rückwärts und Spiegeln je Clip. [Studio](docs/de/STUDIO.md)
 - **LoRA-Training mit Smart App Control** (1.8.9): Der Trainer nutzt dasselbe Python und dieselben PyTorch-Dateien wie Bild und Video, Smart App Control urteilt also gleich; ein älterer zeigt einmal „Neu einrichten“. [LoRAs](docs/de/LORAS.md)
 - **Klare Augen, sicheres Deinstallieren** (1.8.8): „Gesicht nachrechnen“ aus dem Foto richtet an Augen, Nase und Mund aus und blendet beim Wegdrehen zurück; Deinstallieren behält die Modelle, wenn nicht anders gewählt. [Augen](docs/de/AUGENKORREKTUR.md)
 - **Im Video tauschen** (1.8.7): andere Kleidung, Objekte oder Haltung in einem fertigen Clip, oder eine andere Person macht seine Bewegung; Kamera und Ton bleiben. Dazu „Gesicht mit Ton nachrechnen“ gegen breiige Zähne. [So geht's](docs/de/VIDEO_TAUSCHEN.md)
-- **Blocking leicht zu finden** (1.8.6): eigener Reiter unter Generieren, Klappmenü an jeder Videoszene im Studio, vom Laden des Modells bis zu Beispiel-Blocking, Blender-Skript und Prompt-Vorlage. [So geht's](docs/de/BLOCKING.md)
 
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **Blocking leicht zu finden** (1.8.6): eigener Reiter unter Generieren, Klappmenü an jeder Videoszene im Studio, vom Laden des Modells bis zu Beispiel-Blocking, Blender-Skript und Prompt-Vorlage. [So geht's](docs/de/BLOCKING.md)
 - **Vom grauen Blocking zur Filmszene** (1.8.5): MiniMax H3 nimmt ein Blocking aus Blender als `<Video 1>` für Kamera und Bewegung; Charakterblätter mit nachgerechneten Gesichtern. [So geht's](docs/de/BLOCKING.md)
 - **Import-Prüfung, Lizenzen, Korrekturen** (1.8.1–1.8.4): Importe werden geprüft und repariert (Windows-Szenen auf dem Mac), Lizenz jedes Teils, INT8-Beleg je Auftrag. [Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.4)
 - **Ein Foto, das spricht** (1.8.0): Unter Generieren → Sprache spricht ein Porträt einen Satz der Sprecherstimme; Lippen, Kopf und Lider bewegen sich mit. Dazu LTX-2.5 in 4 Bit für RTX 30/40. [Schritt für Schritt](docs/de/SPRECHENDES_FOTO.md)
@@ -518,7 +522,6 @@ Dezember 2026: NVAI-open 1.8.9 für Windows ([Release-Notizen](https://github.co
 - **Agenten führen das Studio** (1.5.0): Über MCP liest ein Agent die Anleitung, sieht seine Ergebnisse selbst an und schätzt die Zeit, von deiner Idee zu Szenen, Takes und Schnitt. [Einzelheiten](docs/CLAUDE_CODE.md#from-an-idea-to-a-project) (englisch)
 - **Türkçe** (1.5.0): Türkisch steht jetzt neben Deutsch, 简体中文 und Français in der Sprachliste oben rechts (Chinesisch und Französisch auf Grundlage eines Beitrags von NeoTiko, [#4](https://github.com/Mantux775/NVAI-open/pull/4)).
 - **Kleinere und ältere Radeons** (1.5.0, experimentell): LTX-2.5 mit Ton über Vulkan, schärferes Wan 2.2 TI2V, GGUF-Modelle auch auf Radeons mit 8 GB und ROCm, eine grobe Zeit an jedem Modell. [Welche Karte welche Modelle bekommt](docs/de/KARTEN.md)
-- **Studio: Ton und Vollbild** (1.4.0, auch auf dem Mac): „Ton trennen“ macht den Videoton zum eigenen Clip, „Verknüpfen“ hält Clips zusammen; Vorschau im Vollbild (F) mit Rechtsklickmenü. [Einzelheiten](docs/de/STUDIO.md#werkzeuge-rechtsklick-und-spuren)
 
 </details>
 
@@ -652,11 +655,11 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 <details><summary><b>Video</b></summary>
 
 - **Zuerst der Weg:** nur Text, Startbild, Start und Ende, Schleife, Layout-Video oder Verlängern; angeboten wird nur, was zum Weg passt.
-- **Körper in schneller Bewegung** (Tanz, Sport, Akrobatik): Wan 2.2 A14B in 720p, danach „Hochskalieren ×2“. Beim Turnen blieb der Körper in jedem Bild anatomisch richtig, wo LTX-2.5 ihn verschmierte; 5 s in rund 5 Minuten. Die Zahl der Personen nennen („exactly one dancer“).
+- **Körper in schneller Bewegung** (Tanz, Sport, Akrobatik): Wan 2.2 A14B in 720p. Beim Turnen blieb der Körper in jedem Bild anatomisch richtig, wo LTX-2.5 ihn verschmierte; 5 s in rund 5 Minuten. Die Zahl der Personen nennen („exactly one dancer“).
 - **1080p ist schneller:** Auf NVIDIA (ab RTX 20) rechnet LTX-2.5 die Attention vorgewählt in INT8: 5 s in 1080p in rund 160 statt 209 s, höchste Qualität (DFR) in rund 330 s, dieselben Gesichter, gleich scharf. Ein Entwurf in 720p dauert rund 75 s.
-- **Unter 1080p hochskalieren:** „⤡ Hochskalieren“ (RelayVSR) verdoppelt ein kleineres Video, 720p auf 1440p in rund 25 bis 40 s; Generieren und Studio schlagen es vor.
-- **Auf einer Radeon:** LTX-2.5 startet mit 1280 × 704, danach „⤡ Hochskalieren“; 1080p lief dort noch nicht sicher durch, Generieren warnt bei dieser Wahl.
-- **Zerlaufener Produktdruck** (MiniMax H3 beim Produktersatz, LTX, Wan): „🏷 Druck wiederherstellen“ legt den echten Druck aus einem scharfen Bild derselben Produktseite zurück aufs Video, so weich wie das Video ringsum; bei einem Foto das Etikett als Rechteck aufziehen. Wird eine Einstellung nicht gefunden (kleines Produkt neben einem Gesicht), dort ein grobes Rechteck um das Produkt ziehen. Nur CPU, vor dem Hochskalieren.
+- **1080p direkt, nicht hochskaliert:** für 1080p gleich in 1080p erzeugen (LTX-2.5 rechnet dafür selbst in zwei Stufen). „⤡ Hochskalieren“ (RelayVSR) gibt es weiter, empfohlen ist es nicht: bei schneller Bewegung rundete es Kanten, schärfte sie zu stark und erfand Inhalte.
+- **Auf einer Radeon:** LTX-2.5 startet mit 1280 × 704; 1080p lief dort noch nicht sicher durch, Generieren warnt bei dieser Wahl.
+- **Zerlaufener Produktdruck** (MiniMax H3 beim Produktersatz, LTX, Wan): „🏷 Druck wiederherstellen“ legt den echten Druck aus einem scharfen Bild derselben Produktseite zurück aufs Video, so weich wie das Video ringsum; bei einem Foto das Etikett als Rechteck aufziehen. Wird eine Einstellung nicht gefunden (kleines Produkt neben einem Gesicht), dort ein grobes Rechteck um das Produkt ziehen. Nur CPU.
 - **Ein kurzer Prompt:** 4 bis 8 Sätze im Präsens: Einstellung, Ort und Licht, Handlung, Personen, Kamera, Ton. Laute Geräusche ausdrücklich nennen; leise beschriebene kommen fast unhörbar.
 - **Stillstand in einem positiven Satz** („sits perfectly still like a statue“): Mit kurzem Prompt bewegte sich die Figur 38 bis 49 % weniger. Was nicht passieren soll, gar nicht nennen, auch nicht verneint.
 - **Ruhige Stimmen:** „shouts“ wird zur Grimasse, „says firmly in a rough, deep voice“ bleibt ruhig.
@@ -669,7 +672,6 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 - **Gegenlicht:** Licht im Dunst tief hinter die Beine setzen; auf Kopfhöhe leuchtet es durch Haar und Helm.
 - **Gleiche Person, neue Kleidung je Clip:** das Bild nehmen, an dem ein Clip geschnitten wird, darin nur die Kleidung ändern (mit FLUX 3 bearbeiten, den Bildausschnitt nennen) und als Startbild des nächsten Clips setzen; eine kurze Überblendung wirkt dann wie ein Morph. Den nächsten Clip erst einige Bilder nach seinem Anlauf einsetzen, sonst doppeln sich in der Überblendung die Augen. Geht die Person auf die Kamera zu, jeden Clip früh schneiden (nach etwa 1,25 s), sonst ist sie bei der letzten Kleidung zu nah. Endbilder aus dem Startbild des nächsten Clips ändern Helm und Straße mitten im Clip.
 - **Länge:** Auf einer Karte mit 16 GB breite 1080p-Clips auf 6 Sekunden halten (8 Sekunden liefen über eine Stunde); längere Szenen aus mehreren Clips bauen.
-- **Hochskalieren:** „Hochskalieren ×2“ verdoppelt ein fertiges Video (5 s von 1080p auf 4K in 104 s). Direkt in 1080p erzeugt ist es noch etwas feiner; gut für 4K-Exporte und kleinere Clips.
 - **MiniMax H3:** in der EU, in Großbritannien, Südkorea und den USA nur mit eigener Lizenz von MiniMax, und nichts damit Erzeugtes veröffentlichen. Es neigt zu Zeitlupe, also jede Bewegung mit Tempo beschreiben. Bei den vorgewählten 20 Schritten bleiben (16 sparen ein Fünftel); mit der Turbo-LoRA fehlten Nebenhandlung und Ton.
 - **Kamera und Bewegung aus einem Blocking:** eine graue Animation aus Blender als Layout-Video (LTX-2.5, oder MiniMax H3 Referenz als `<Video 1>`); bei MiniMax je Person ein Charakterblatt, jede an eine Puppenfarbe gebunden. [Beispiel](docs/de/BLOCKING.md)
 

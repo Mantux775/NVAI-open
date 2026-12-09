@@ -10,7 +10,7 @@ import { t } from '../i18n'
 import { gatedMissing, licenseLine } from './ModelNeed'
 import { downloadSeconds, fmtGb, fmtSpan } from './time'
 
-export type Intent = 'video' | 'image' | 'audio' | 'photo'
+export type Intent = 'video' | 'image' | 'audio' | 'photo' | 'cast'
 
 /** Arten, die etwas erzeugen: Ist davon keins geladen, ist es ein erster Start */
 const MAKERS = new Set(['image', 'video', 'audio', 'speech'])
@@ -93,6 +93,9 @@ export function Welcome({ downloads, modelsVersion, onGo, onShowModels }: {
     } else if (intent === 'image') {
       out.push({ role: t('Bilder, Schrift im Bild', 'Images, text in the image'),
         model: pick(models, 'image', ['qwenimage', 'flux3', 'krea2', 'moss_image'], (m) => m.id.includes('lightning'))! })
+    } else if (intent === 'cast') {
+      // Charakterblätter (seit 1.9.0): Hauptbild und Ansichten mit Referenzbildern
+      out.push({ role: t('Figuren, Fahrzeuge, Requisiten', 'Characters, vehicles, props'), model: pick(models, 'image', ['flux3'])! })
     } else if (intent === 'audio') {
       out.push({ role: t('Musik und Geräusche', 'Music and sounds'),
         model: pick(models, 'audio', ['stable_audio3', 'stable_audio'], (m) => m.id.includes('small'))! })
@@ -136,6 +139,7 @@ export function Welcome({ downloads, modelsVersion, onGo, onShowModels }: {
   // Was man währenddessen schon tun kann; beim alten Foto gibt es keinen Prompt (Hinweis aus der Mac-Fassung)
   const meanwhile = intent === 'video' ? t('der Assistent beginnt schon', 'the assistant starts right away')
     : intent === 'photo' ? t('du kannst schon das Foto wählen', 'you can already choose the photo')
+    : intent === 'cast' ? t('du kannst schon die Karten anlegen', 'you can already add the cards')
     : t('du kannst schon den Prompt schreiben', 'you can already write the prompt')
 
   const intents: { id: Intent; title: string; text: string }[] = [
@@ -143,6 +147,7 @@ export function Welcome({ downloads, modelsVersion, onGo, onShowModels }: {
     { id: 'image', title: t('Ein Bild', 'An image'), text: t('Figur, Objekt, Plakat, Schrift', 'Character, object, poster, lettering') },
     { id: 'audio', title: t('Musik oder Geräusch', 'Music or a sound'), text: t('bis 5 Minuten', 'up to 5 minutes') },
     { id: 'photo', title: t('Ein altes Foto', 'An old photo'), text: t('Schäden weg, Farbe, schärfen', 'Remove damage, add color, sharpen') },
+    { id: 'cast', title: t('Figuren und Fahrzeuge', 'Characters and vehicles'), text: t('Charakterblätter fürs Video', 'Character sheets for a video') },
   ]
 
   return (

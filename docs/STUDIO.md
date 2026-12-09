@@ -71,7 +71,7 @@ a plain background, or a photo in which you drag a rectangle around all the prin
 as the reference. After every finished clip the Studio puts the real print back on by itself (see "🏷 Restore print"
 below), and the clip with the print becomes the chosen take. Then check the bar above the video: green means found,
 orange unsure, red not found; on red, drag a rough search box around the product at the take and run it again. Keep
-the product large, the label towards the camera and the movement calm, and upscale only after the print is back.
+the product large, the label towards the camera and the movement calm.
 
 With **a long video from a scenario**, you write the whole story and the length, up to five minutes. The local
 language model splits it into shots of 3 to 5 seconds: each one is either a cut with its own start image or a
@@ -140,20 +140,22 @@ time left; "Show" jumps to the result.
    its percentage and how many are done (for example "Far view 63 % · 2/5"). "✕ Cancel" (click twice) stops every
    running and queued job of the project; finished takes stay. To make a scene again, select it: the button then reads
    "Generate selected", and the scene's properties offer "Generate again". Every take stays under "Takes" in the
-   properties; a click there picks the one that Conform puts into the edit. For a person whose face drifted from the
+   properties; a click there picks the one that Conform puts into the edit. Every new video take is checked first
+   (since 1.9.0): a mark on the take shows ⚠ when the picture stands still in a third of the clip, freezes, or a face
+   is so small that eyes and mouth often break; ⓘ marks things to look at, such as a background that stands still or
+   the direction it moves in (to compare with the driving direction in the prompt); the tooltip and the line below
+   the takes say what was found. Older takes get "Check takes". For a person whose face drifted from the
    photo or got eyes without pupils (small faces), "☺ Recompute face" in the scene properties redraws the face from
    the original photo as a new take; the photo is usually found by itself ([EYE_CORRECTION.md](EYE_CORRECTION.md); for
    clips without speech, the mouth no longer moves afterwards). For mushy teeth or a restless mouth in a speaking take,
    the same section offers "With sound": LTX-2.5 recomputes the face crop with the take's own sound, no photo needed.
    "Swap in the video" changes clothes, objects or the posture of a take, or lets another person perform its movement
-   ([VIDEO_SWAP.md](VIDEO_SWAP.md)); the result is a new take. A take smaller than 1080p (Wan at 720p, an LTX
-   draft, MiniMax at 768p) gets the suggestion "⤡ Upscale": RelayVSR doubles it as a new take, the old one stays,
-   and the big button offers it before Conform ("Keep as is" skips it). Where the video model melted the small print
+   ([VIDEO_SWAP.md](VIDEO_SWAP.md)); the result is a new take. Where the video model melted the small print
    on a product, "🏷 Restore print" puts the real print from a sharp picture of the same product side back as a new
    take (drag a picture of the product from the media onto the field; for a photo, drag a rectangle over the label;
    for a small product next to a face, drag a search box around it on the video,
-   [details](MODELS.md#restoring-melted-product-print-since-130)). It runs on the CPU only, next to the graphics card;
-   do it before upscaling. The properties of a scene or clip show what you need most; references and characters,
+   [details](MODELS.md#restoring-melted-product-print-since-130)). It runs on the CPU only, next to the graphics card.
+   The properties of a scene or clip show what you need most; references and characters,
    options, "Recompute face", "Restore print" and the advanced settings (for a clip: trim and speed, transition,
    scale) are folded, each with a one-line summary, and what you open stays open.
 5. **Conform**, then **edit:** with Selection (V) drag clips and their edges, with the Razor (C) click to cut; Ctrl+K
@@ -235,6 +237,36 @@ Then assign the character in the scenes:
 
 Claude Code does the same over MCP (`character.add`, `params.characters`, `params.character`, `params.audio_from`).
 
+<a name="character-sheets-since-190"></a>
+
+### Character sheets: characters, vehicles, props, groups
+
+Generate → **Character sheets** (next to Video) makes and manages the cast of a project. Every card is one of the
+characters above, so LoRA and voice stay where they are; it adds a kind (character, vehicle, prop, group), an English
+description and pictures. All of it is saved in the project, every picture with the prompt and settings it was made
+with (ⓘ under the picture), and the files land in the project folder.
+
+1. **Main image first:** several candidates from the description (and references such as a photo of the person or a
+   prop card); click one to choose it.
+2. **Then each view on its own** with the chosen main image as the reference: characters a close-up, front,
+   three-quarter, profile and back; vehicles side, front, rear and interior; props side and detail. Never all views in
+   one picture: there the heads came out 90 to 140 px tall and lost their pupils. Small faces in the front and
+   three-quarter views are recomputed from the close-up by themselves (☺ does it by hand).
+3. **Compose sheet** puts the chosen pictures side by side without AI, as one reference for video models that learn a
+   character from a single picture (MiniMax H3, `<Picture 1>`).
+
+Put every feature into the description (steering wheel side, a mesh guard, a scoop on the hood …): whatever is missing
+there, the model invents anew in every view. Under "Prompt" each view shows the prompt it will use; you can keep
+your own. Over MCP: `cast_generate`, `cast_sheet` and `character.image`.
+
+**Start images with the cards:** under Generate → **Image**, pick the project under "Save to"; "Characters from the
+project" then lists its cards. Click the characters, vehicles and props the start image needs and, per card, the views
+that go along (a person brings close-up and main image, a vehicle its main image; add the side view for a side shot).
+They come first among the reference images and keep their numbers, a block of sentences ("The person from the first
+image: …") goes into the prompt with one click, and the LoRAs of the cards come along. With the project chosen, its
+video format shows up as a size (1920 × 1088 for 1080p, models with 2 MP such as FLUX 3), and the prompt then ends on
+"The picture fills the whole frame from edge to edge." "Recompute face" afterwards takes the close-up of the card.
+
 ## Tools, right-click and tracks
 
 - **Selection (V):** drag to move and trim, drag a box to select several; Shift- or Ctrl-click adds or removes one.
@@ -281,6 +313,14 @@ show twice. Right-click the incoming clip (or the transition) → "Align heads i
 eyes in both clips and zooms the outgoing clip only during the crossfade, anchored at the frame edge, so that its head
 moves along (in the test 18.8 → 7.3 px apart on average). Ctrl+Z undoes it.
 
+**Reverse and mirror:** right-click a video clip → "Play in reverse" or "Mirror". Reverse plays picture and sound
+backwards over the same stretch of material, mirror swaps left and right. Reverse suits motion that looks natural
+backwards too (a camera move, a pan, someone turning around). With vehicles in sand or dust, with smoke and flames the
+dust, spray and fire visibly run backwards: there, make the scene again with a new start image and the driving
+direction in the prompt. Mirroring also flips writing and the steering wheel, so check signs and the driver's side. Both compute a new file once, the lossless copy included (a
+few seconds per clip); the export reads it like any other clip, and a new take of the scene plays the same way. Click
+again to switch it off.
+
 <a name="scale-and-zoom-with-keyframes-since-0516"></a>
 
 ## Scale and zoom with keyframes
@@ -294,6 +334,30 @@ With the **Scale tool (Z)** drag up or down in the monitor; letting go sets a **
 sets the focus point, the mouse wheel scales finely. Between two keyframes the scale changes evenly. Keyframes show as
 diamonds on the clip and stick to the material: cut the clip or change its speed, and the zoom stays on the same
 moment.
+
+## Text: titles, captions, credits
+
+Text lies on its own **text tracks** (T1, T2 …) at the top of the edit, above every video track. Add one with a
+right-click on a track head, "Add text track". The first text block creates it by itself.
+
+- **Place:** pick the **Text tool (T)** and click into the monitor. A block appears there at the playhead, 3 s long,
+  and the text field in the properties is ready for typing. A double-click on a text track adds one at that spot,
+  too.
+- **Move:** drag a block in the monitor. It snaps to the centre of the picture (Shift moves freely); while dragging,
+  the title-safe frame shows. On the timeline drag blocks in time or onto another text track, and trim their edges.
+- **Properties:** text (Shift+Enter for a new line), presets (Title, Subtitle, Lower third, Credits, Typewriter), every
+  installed font with bold, italic and upper case, size as a share of the picture height, colour, alignment, line
+  height and tracking. Under "Outline, shadow, box" sit the outline, a soft shadow and a box behind the text.
+- **In and out:** fade, slide in from any side, zoom, pop, and typewriter (letter by letter) for the start, each with
+  its own length.
+- **Keys:** under "Position and animation (keys)" set position, scale, opacity and rotation at the playhead. Without
+  keys the position holds for the whole block; as soon as there are keys, dragging in the monitor sets a key at the
+  playhead, and the value glides evenly between keys. Keys show as diamonds on the block: a click jumps there, a
+  double-click deletes.
+
+The export draws the text with the same arithmetic as the preview: position, height and animation match exactly, the
+width within 0.3 % (the export rounds the font size to whole pixels). Blocks on a hidden text track are left out of
+both.
 
 ## Markers
 
@@ -351,7 +415,7 @@ only one video model is downloaded.
 | Key | |
 |---|---|
 | Space | Play and pause |
-| V / C / Z | Selection / Razor / Scale tool |
+| V / C / Z / T | Selection / Razor / Scale / Text tool |
 | S | Magnet on and off |
 | Shift (⇧) while dragging | Dock, also without the magnet |
 | Ctrl+K | Cut at the playhead (with clips selected, only on their tracks) |
@@ -473,7 +537,7 @@ took 38 minutes on the same Mac: four drafts 14 min, six start images 15 min, th
 
 ## Not there yet
 
-Titles and burned-in subtitles, panning, waveforms, export as image sequence or WAV, and exchange with other editing
+Subtitles from a speech track, panning, waveforms, export as image sequence or WAV, and exchange with other editing
 software.
 
 ## Making of

@@ -116,6 +116,28 @@ async def _ensure_opencv(ctx: JobContext) -> None:
 def measure_eyes(video: Path, times: list[float]) -> dict[str, Any]:
     """Augen je Zeitpunkt (face_tools eyes) für „Köpfe in der Überblendung angleichen“ (studio, synchron, kurz).
     Fehlt OpenCV, wird es wie beim Nachrechnen einmal per uv eingerichtet."""
+    py = _opencv_python()
+    proc = subprocess.run([str(py), "-I", str(TOOLS), "eyes", str(video), json.dumps(times)], capture_output=True,
+                          text=True, timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if proc.returncode != 0:
+        raise RuntimeError(t(f"Augen messen fehlgeschlagen: {proc.stderr[-400:]}",
+                             f"Measuring the eyes failed: {proc.stderr[-400:]}"))
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def check_video(video: Path) -> dict[str, Any]:
+    """Prüfschritt eines Video-Takes (face_tools check, seit 1.9.0; studio.check_take, synchron): Bewegung je Drittel,
+    starre Bildwechsel, Gesichter mit Augenabstand. Rund 1 s je Sekunde 1080p auf der CPU (gemessen 9.12.2026)."""
+    proc = subprocess.run([str(_opencv_python()), "-I", str(TOOLS), "check", str(video)], capture_output=True,
+                          text=True, timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if proc.returncode != 0:
+        raise RuntimeError(t(f"Prüfung fehlgeschlagen: {proc.stderr[-400:]}",
+                             f"The check failed: {proc.stderr[-400:]}"))
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def _opencv_python() -> Path:
+    """Python der Gesichtswerkzeuge; fehlt dort OpenCV, wird es wie beim Nachrechnen einmal per uv eingerichtet."""
     py = face_python()
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     probe = subprocess.run([str(py), "-I", "-c", "import cv2"], capture_output=True, creationflags=flags)
@@ -127,12 +149,7 @@ def measure_eyes(video: Path, times: list[float]) -> dict[str, Any]:
                                  "Face detection needs OpenCV, and uv to set it up is missing too."))
         subprocess.run([uv_exe, "pip", "install", "--python", str(py), "--no-deps", OPENCV], capture_output=True,
                        env={**os.environ, "UV_LINK_MODE": "copy"}, creationflags=flags, timeout=600, check=True)
-    proc = subprocess.run([str(py), "-I", str(TOOLS), "eyes", str(video), json.dumps(times)], capture_output=True,
-                          text=True, timeout=300, creationflags=flags)
-    if proc.returncode != 0:
-        raise RuntimeError(t(f"Augen messen fehlgeschlagen: {proc.stderr[-400:]}",
-                             f"Measuring the eyes failed: {proc.stderr[-400:]}"))
-    return json.loads(proc.stdout.strip().splitlines()[-1])
+    return py
 
 
 def _path_of(asset: Any) -> Path:
