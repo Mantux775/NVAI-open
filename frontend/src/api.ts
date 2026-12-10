@@ -1688,9 +1688,15 @@ export const api = {
   /** Standbild eines Videoclips an der Stelle `at` (Ticks) ins Material (seit 27.11.2026) */
   studioStill: (id: string, clipId: string, at: number) =>
     req<Asset>(`/api/studio/projects/${id}/still`, { method: 'POST', body: JSON.stringify({ clip_id: clipId, at }) }),
-  studioExport: (id: string, preset: string) =>
-    req<Job>(`/api/studio/projects/${id}/export`, { method: 'POST', body: JSON.stringify({ preset }) }),
-  studioPresets: () => req<{ id: string; label: string; codec: string; ext: string }[]>('/api/studio/presets'),
+  studioExport: (id: string, preset: string, fit?: 'fit' | 'fill' | 'blur') =>
+    req<Job>(`/api/studio/projects/${id}/export`, { method: 'POST', body: JSON.stringify({ preset, ...(fit ? { fit } : {}) }) }),
+  studioPresets: () => req<{ id: string; label: string; codec: string; ext: string; fit?: string }[]>('/api/studio/presets'),
+  /** Social-Paket (seit 1.9.1): Plattformen, Begleittext vom lokalen Sprachmodell, Paket mit Exporten */
+  socialPlatforms: () => req<SocialPlatform[]>('/api/studio/social/platforms'),
+  socialText: (id: string, language: string) =>
+    req<{ text: string; language: string }>(`/api/studio/projects/${id}/social/text`, { method: 'POST', body: JSON.stringify({ language }) }),
+  socialPackage: (id: string, body: { platforms: string[]; fit: string; text: string; language: string; subtitles?: boolean }) =>
+    req<{ id: string; exports: Record<string, string>; warnings: string[]; text_file: string }>(`/api/studio/projects/${id}/social`, { method: 'POST', body: JSON.stringify(body) }),
   /** Hardware-Katalog (seit 0.5.28): erkannte Karte und typische Zeiten je Modell */
   hardware: () => req<HardwareInfo>('/api/hardware'),
   /** Assistent (seit 0.5.28): Karte, Modelle und geschätzte Zeiten für ein Vorhaben */
@@ -1941,8 +1947,8 @@ export type StudioTransitionKind = 'dissolve' | 'dip_black' | 'dip_white' | 'wip
 
 /** Prüfung eines Video-Takes (seit 1.9.0, studio.take_check_view): flags wie studio.take_flags */
 export interface StudioTakeCheck {
-  flags: { code: 'still' | 'still_part' | 'rim_still' | 'frozen' | 'small_face' | 'tight_face' | string
-    level: 'warn' | 'info'; value?: number; parts?: number[] }[]
+  flags: { code: 'still' | 'still_part' | 'slow_start' | 'rim_still' | 'frozen' | 'small_face' | 'tight_face' | 'side_faces' | string
+    level: 'warn' | 'info'; value?: number; parts?: number[]; count?: number }[]
   mid: number
   rim: number
   /** mittlere waagerechte Bewegung des Rands, + = nach rechts */
@@ -1951,6 +1957,8 @@ export interface StudioTakeCheck {
   faces: number
   samples: number
   eyes?: number | null
+  /** Bild statt Video (seit 1.9.1): nur Gesichter gemessen, mid/rim 0 */
+  image?: boolean
 }
 
 export interface StudioTrack {
@@ -2007,6 +2015,23 @@ export interface StudioMedia {
   height?: number
 }
 
+/** Plattform des Social-Pakets (seit 1.9.1) */
+export interface SocialPlatform { id: string; label: string; preset: string; max_s: number; size: string }
+
+/** Social-Paket im Projekt (seit 1.9.1): exports = Vorlage → Auftrag; approved_at setzt nur der Nutzer */
+export interface SocialPackage {
+  id: string
+  created_at: number
+  platforms: string[]
+  fit: string
+  text: string
+  language: string
+  exports: Record<string, string>
+  warnings?: string[]
+  approved_at: number | null
+  text_file?: string
+}
+
 export interface StudioProject {
   id: string
   name: string
@@ -2039,6 +2064,8 @@ export interface StudioProject {
   characters?: StudioCharacter[]
   /** Textblöcke der Textspuren (seit 1.9.0) */
   texts?: StudioText[]
+  /** Social-Pakete (seit 1.9.1) */
+  social?: SocialPackage[]
   updated_at: number
 }
 

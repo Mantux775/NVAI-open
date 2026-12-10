@@ -181,11 +181,17 @@ export function App() {
   const [studioFocus, setStudioFocus] = useState<{ projectId: string; sceneId?: string | null; n: number } | null>(null)
   const [wizardN, setWizardN] = useState(0)
   const [genFocus, setGenFocus] = useState<{ jobId: string; n: number } | null>(null)
-  const [genPreset, setGenPreset] = useState<{ mode: 'image' | 'video' | 'audio' | 'speech' | '3d' | 'restore' | 'cast'; n: number } | null>(null)
+  const [genPreset, setGenPreset] = useState<{ mode: 'image' | 'video' | 'audio' | 'speech' | '3d' | 'restore' | 'cast'; n: number; projectId?: string; cardId?: string } | null>(null)
 
   const openStudio = (projectId: string, sceneId?: string | null) => {
     setTab('studio')
     setStudioFocus({ projectId, sceneId: sceneId ?? null, n: Date.now() })
+  }
+
+  // Studio → Charakterblätter (seit 1.9.1): Generieren im Reiter „Charakterblätter“ mit diesem Projekt, ggf. bei einer Karte
+  const openCast = (projectId: string, cardId?: string) => {
+    setTab('generate')
+    setGenPreset({ mode: 'cast', n: Date.now(), projectId, cardId })
   }
 
   // „Zeigen“ aus der Auftragsleiste: in den Reiter des Auftrags, im Studio gleich zur Szene
@@ -505,7 +511,7 @@ export function App() {
         {/* Das Studio bleibt wie die anderen bestehen; ausgeblendet blendet es sich selbst aus (seine Wurzel ist ein Grid) */}
         {(tab === 'studio' || kept.studio) && (
           <StudioPanel event={events} studioEvent={studioEvent} assetsVersion={assetsVersion} modelsVersion={modelsVersion}
-            visible={tab === 'studio'} onShowModels={() => setTab('models')} downloads={downloads}
+            visible={tab === 'studio'} onShowModels={() => setTab('models')} onOpenCast={openCast} downloads={downloads}
             focus={studioFocus} wizard={wizardN} />
         )}
       </main>

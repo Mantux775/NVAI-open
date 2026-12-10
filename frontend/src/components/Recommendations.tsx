@@ -90,9 +90,13 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       head: t('Kleine Gesichter: Augen prüfen', 'Small faces: check the eyes'),
       text: t(
         'Bei ganzen Figuren in 1920 × 1088 ist der Kopf rund 100 px groß; FLUX 3 malte die Augen dann schief oder '
-          + 'ungleich (alle Kandidaten zweier Reihen). Ab den Knien oder näher zeigen und die Augen in voller Größe prüfen.',
+          + 'ungleich (alle Kandidaten zweier Reihen). Ab den Knien oder näher zeigen und die Augen in voller Größe prüfen. '
+          + 'NVAI misst den Augenabstand jedes Bildes: Unter ~30 px (bei 1080 Zeilen) wurden die Augen im Video defekt, '
+          + 'und Nachrechnen machte das Gesicht schief; dann näher neu erzeugen, nur mit den Personen, die es braucht.',
         'With whole figures in 1920 × 1088 the head is about 100 px; FLUX 3 then drew uneven or crooked eyes (every '
-          + 'candidate in two batches). Show people from the knees up or closer and check the eyes at full size.',
+          + 'candidate in two batches). Show people from the knees up or closer and check the eyes at full size. '
+          + 'NVAI measures the distance between the eyes in every image: under ~30 px (at 1080 rows) the eyes broke in '
+          + 'the video and recomputing made the face crooked; then make the shot again closer, with only the people it needs.',
       ),
     },
     {
@@ -104,6 +108,17 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
         'Only the image itself as reference, name the framing (“framed from the knees up, exactly as large as in the '
           + 'image”) and mention nothing outside it: with “black boots” FLUX zoomed out to the whole body (2 of 2), a '
           + 'second reference image imposed its own framing.',
+      ),
+    },
+    {
+      head: t('Etwas aus einem fertigen Bild entfernen', 'Removing something from a finished picture'),
+      text: t(
+        'Nennen, was dahinter sichtbar wird („the driver sits at the wheel“), sonst bleiben die Sitze leer. Die Kanten '
+          + 'des Entfernten in voller Größe ansehen: Drähte, eine Strebe und ein Rautenmuster blieben in 4 von 20 Bildern; '
+          + 'Reste mit einer Maske füllen (außen bleibt das Bild pixelgleich), das gelang 4 von 4.',
+        'Name what becomes visible behind it (“the driver sits at the wheel”), otherwise the seats stay empty. Look at '
+          + 'the edges of the removed part at full size: wires, a strut and a diamond pattern stayed in 4 of 20 pictures; '
+          + 'fill leftovers with a mask (everything outside stays pixel for pixel), that worked 4 of 4.',
       ),
     },
     {
@@ -216,6 +231,17 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
           + '330 s; INT8-Attention ist vorgewählt. Erst als Entwurf in 720p prüfen, dann den besten Take final rechnen.',
         '5 s at 1280 × 704 take about 75 s, at 1920 × 1088 about 160 s, at the best quality (DFR, preselected) about '
           + '330 s; INT8 attention is preselected. Check a draft at 720p first, then render the best take as final.',
+      ),
+    },
+    {
+      head: t('LTX-2.5: Anlauf nach dem Startbild', 'LTX-2.5: the ramp after the start image'),
+      text: t(
+        'Nach dem Startbild steht das Bild 0,6–1,2 s, bevor es sich bewegt (gemessen an 21 Clips). Rund 1,4 s länger '
+          + 'erzeugen und im Schnitt danach einsteigen; die Handlung als schon laufend beschreiben („is singing“), nicht '
+          + '„starts to“. Der Prüfschritt meldet „steht die ersten … s still“.',
+        'After the start image the picture stands for 0.6–1.2 s before it moves (measured on 21 clips). Generate about '
+          + '1.4 s longer and start the clip after that in the edit; write the action as already going (“is singing”), '
+          + 'not “starts to”. The take check reports “stands still for the first … s”.',
       ),
     },
     {

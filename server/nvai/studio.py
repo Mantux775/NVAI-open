@@ -347,6 +347,12 @@ def used_asset_ids() -> set[str]:
 def _place_job_assets(job: Job, asset_ids: list[str]) -> None:
     """Haken für jobs.place_assets, bevor job.done rausgeht: Was ein Auftrag des Studios erzeugt hat (Takes,
     Exporte), liegt danach im Projektordner. Unter der Sperre, damit kein Umbenennen dazwischenkommt."""
+    if job.kind == "txt2img":  # Prüfschritt für Bilder (seit 1.9.1): Gesichter messen, bevor jemand eins wählt
+        for asset_id in asset_ids:
+            try:
+                check_image(asset_id)
+            except Exception:  # noqa: BLE001 - ohne Messung bleibt nur der Hinweis aus
+                traceback.print_exc()
     pid = (job.params or {}).get("studio_project")
     if not pid:
         return
@@ -493,7 +499,10 @@ CHECK_STILL = 0.3       # ganzes Bild darunter: steht fast still
 CHECK_RIM_STILL = 0.15  # nur der Rand darunter, die Mitte bewegt sich: Hintergrund steht (bei Fahrten ein Mangel)
 CHECK_SMALL_FACE = 30   # Augenabstand in px bei 1080 Zeilen: darunter 2 von 2 Gesichtern defekt, 33 px war gut
 CHECK_TIGHT_FACE = 42   # bis hier knapp (Kopf rund 150 px, Regel aus notizen/video.md)
-CHECK_VERSION = 1
+CHECK_SLOW_START = 0.5  # Sekunden, die der Anfang steht (seit 1.9.1, Music Clip 10.12.: LTX-2.5 lief nach dem Startbild
+                        # 0,6–1,2 s an; im Schnitt standen e05, e13, e17, e21 0,3–0,7 s, der Nutzer: „viele clips stehen am
+                        # anfang“): im Schnitt später einsteigen oder mit Vorlauf neu erzeugen
+CHECK_VERSION = 2
 
 
 def _is_video(asset: Any) -> bool:
@@ -524,7 +533,8 @@ def check_take(asset_id: str) -> dict[str, Any] | None:
 def take_flags(check: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Hinweise aus meta.check (Schwellen CHECK_*). code: still (Bild steht fast still), still_part (Drittel parts
     0/1/2 = Anfang/Mitte/Ende stehen), frozen (Anteil starrer Bildwechsel), rim_still (Hintergrund steht, nur die Mitte
-    bewegt sich), small_face/tight_face (Augenabstand bei 1080 Zeilen). level warn = sichtbarer Mangel wahrscheinlich,
+    bewegt sich), slow_start (der Anfang steht value Sekunden, seit 1.9.1), small_face/tight_face (Augenabstand bei
+    1080 Zeilen). level warn = sichtbarer Mangel wahrscheinlich,
     info = ansehen. Fahrtrichtung und Stillstand in Nahaufnahmen erkennt die Messung nicht (Richtung steht in rim_dx)."""
     if not isinstance(check, dict) or not isinstance(check.get("motion"), dict):
         return []
@@ -542,6 +552,8 @@ def take_flags(check: dict[str, Any] | None) -> list[dict[str, Any]]:
             flags.append({"code": "rim_still", "level": "info", "value": round(m["rim"], 2)})
     if float(m.get("frozen") or 0) >= CHECK_FROZEN:
         flags.append({"code": "frozen", "level": "warn", "value": round(float(m["frozen"]), 2)})
+    if float(m.get("start_still_s") or 0) >= CHECK_SLOW_START and not any(x["code"] == "still" for x in flags):
+        flags.append({"code": "slow_start", "level": "warn", "value": round(float(m["start_still_s"]), 2)})
     eyes = f.get("eyes_median")
     if isinstance(eyes, (int, float)):
         if eyes < CHECK_SMALL_FACE:
@@ -551,8 +563,142 @@ def take_flags(check: dict[str, Any] | None) -> list[dict[str, Any]]:
     return flags
 
 
+IMAGE_FACES_VERSION = 1
+_measuring: set[str] = set()  # Bilder, deren Messung gerade im Hintergrund läuft (_hints)
+
+
+def _is_image(asset: Any) -> bool:
+    """Ein Bild-Asset, auch ein hochgeladenes."""
+    return asset is not None and (asset.kind == "image" or (asset.kind == "upload"
+                                                             and comfy.kind_for(Path(asset.filename)) == "image"))
+
+
+def check_image(asset_id: str) -> dict[str, Any] | None:
+    """Gesichter eines Bildes messen (face_tools.image_faces) und in meta.faces ablegen (seit 1.9.1). None für
+    Nicht-Bilder oder wenn die Messung scheitert; dann fehlt nur der Hinweis."""
+    asset = db.get_asset(asset_id)
+    if not _is_image(asset):
+        return None
+    path = config.ASSET_DIR / asset.filename
+    if not path.exists():
+        return None
+    from .face_fix import image_faces  # erst hier: face_fix zieht jobs und comfy nach; misst im OpenCV-Python
+    try:
+        result = image_faces(path)
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+        traceback.print_exc()
+        return None
+    result["version"] = IMAGE_FACES_VERSION
+    db.update_asset_meta(asset_id, {"faces": result})
+    return result
+
+
+def image_faces_of(asset: Any) -> dict[str, Any] | None:
+    """meta.faces eines Bildes in der aktuellen Fassung, sonst None (nicht gemessen)."""
+    faces = (asset.meta or {}).get("faces") if asset is not None else None
+    return faces if isinstance(faces, dict) and faces.get("version") == IMAGE_FACES_VERSION else None
+
+
+def image_face_flags(faces: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Hinweise aus meta.faces eines Bildes, Schwellen wie bei Videos (Augenabstand bei 1080 Zeilen): small_face
+    (warn), wenn das größte Gesicht unter CHECK_SMALL_FACE liegt, tight_face (info) bis CHECK_TIGHT_FACE; side_faces
+    (info), wenn daneben weitere Gesichter unter CHECK_SMALL_FACE liegen (Nebenfiguren: im Video werden ihre Augen
+    defekt, in e15 bemängelt)."""
+    if not isinstance(faces, dict) or not faces.get("faces"):
+        return []
+    fs = faces["faces"]
+    main = float(fs[0]["eyes_1080"])
+    flags: list[dict[str, Any]] = []
+    if main < CHECK_SMALL_FACE:
+        flags.append({"code": "small_face", "level": "warn", "value": main})
+    elif main < CHECK_TIGHT_FACE:
+        flags.append({"code": "tight_face", "level": "info", "value": main})
+    side = [float(f["eyes_1080"]) for f in fs[1:] if float(f["eyes_1080"]) < CHECK_SMALL_FACE]
+    if side and main >= CHECK_SMALL_FACE:
+        flags.append({"code": "side_faces", "level": "info", "value": min(side), "count": len(side)})
+    return flags
+
+
+def start_face_hint(faces: dict[str, Any] | None) -> str | None:
+    """Hinweis am Startbild einer Videoszene, wenn sein größtes Gesicht zu klein ist (seit 1.9.1)."""
+    flags = {f["code"]: f for f in image_face_flags(faces)}
+    if "small_face" in flags:
+        v = round(flags["small_face"]["value"])
+        return t(f"Startbild: Gesicht zu klein (Augenabstand {v} px, sauber ab etwa {CHECK_SMALL_FACE + 3} px). Im Video "
+                 "werden die Augen defekt, Nachrechnen macht das Gesicht schief. Die Einstellung näher neu erzeugen: "
+                 "halbnah oder näher, nur die Personen, die es braucht.",
+                 f"Start image: face too small ({v} px between the eyes, clean from about {CHECK_SMALL_FACE + 3} px). The "
+                 "eyes break in the video, and recomputing makes the face crooked. Create the shot again closer: medium "
+                 "shot or closer, only the people it needs.")
+    if "side_faces" in flags:
+        n = flags["side_faces"]["count"]
+        return t(f"Startbild: {n} kleine Nebengesichter. Im Video werden ihre Augen oft defekt: weniger Personen, "
+                 "weiter weg und abgewandt, oder näher ran.",
+                 f"Start image: {n} small faces besides the main one. Their eyes often break in the video: fewer "
+                 "people, further away and turned away, or move closer.")
+    return None
+
+
+def _measure_later(asset_id: str, pid: str) -> None:
+    """Bild im Hintergrund messen (Startbild ohne meta.faces, z. B. hochgeladen) und die Ansicht neu melden."""
+    if asset_id in _measuring:
+        return
+    _measuring.add(asset_id)
+
+    def run() -> None:
+        try:
+            if check_image(asset_id) is not None:
+                jobs.publish({"type": "studio.changed", "project_id": pid, "updated_at": time.time()})
+        except Exception:  # noqa: BLE001 - ohne Messung bleibt nur der Hinweis aus
+            traceback.print_exc()
+        finally:
+            _measuring.discard(asset_id)
+
+    threading.Thread(target=run, daemon=True, name="nvai-image-faces").start()
+
+
+def small_face_for_fix(asset_id: str, face_index: int = 0) -> float | None:
+    """„Gesicht nachrechnen“ an einem Bild (seit 1.9.1): Augenabstand des Gesichts, das der Auftrag nähme
+    (face_tools.detect, face_index), wenn er unter CHECK_SMALL_FACE Pixeln liegt, sonst None. Nachgerechnete Gesichter
+    dieser Größe saßen schief (Music Clip e09/e15, Nutzer: „das funktioniert nicht mit kleinen korrekturen“)."""
+    asset = db.get_asset(asset_id)
+    if not _is_image(asset):
+        return None
+    faces = image_faces_of(asset) or check_image(asset_id)
+    if not faces or not faces.get("faces"):
+        return None
+    from .face_fix import detect_faces
+    try:
+        boxes = detect_faces(config.ASSET_DIR / asset.filename)
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if not boxes:
+        return None
+    box = boxes[min(max(0, face_index), len(boxes) - 1)]
+    for f in faces["faces"]:
+        cx, cy = f["x"] + f["w"] / 2, f["y"] + f["h"] / 2
+        if box["x"] <= cx <= box["x"] + box["w"] and box["y"] <= cy <= box["y"] + box["h"]:
+            return float(f["eyes"]) if float(f["eyes"]) < CHECK_SMALL_FACE else None
+    return None
+
+
+def small_face_fix_message(eyes: float) -> str:
+    return t(f"Das Gesicht ist zu klein zum Nachrechnen (Augenabstand {round(eyes)} px, ab {CHECK_SMALL_FACE} px): Das "
+             "Ergebnis säße schief. Die Einstellung näher neu erzeugen, halbnah mit großem Gesicht.",
+             f"The face is too small to recompute ({round(eyes)} px between the eyes, from {CHECK_SMALL_FACE} px): the "
+             "result would sit crooked. Create the shot again closer, a medium shot with a large face.")
+
+
 def take_check_view(asset: Any) -> dict[str, Any] | None:
-    """Prüfung eines Takes für Oberfläche und MCP: Hinweise und die Messwerte dazu, None ohne Messung."""
+    """Prüfung eines Takes für Oberfläche und MCP: Hinweise und die Messwerte dazu, None ohne Messung. Bilder (seit
+    1.9.1): nur die Gesichter (meta.faces), mid/rim 0."""
+    if _is_image(asset):
+        faces = image_faces_of(asset)
+        if faces is None:
+            return None
+        fs = faces.get("faces") or []
+        return {"flags": image_face_flags(faces), "mid": 0.0, "rim": 0.0, "rim_dx": 0.0, "frozen": None,
+                "faces": len(fs), "samples": 1, "eyes": fs[0]["eyes_1080"] if fs else None, "image": True}
     check = (asset.meta or {}).get("check") if asset is not None else None
     if not isinstance(check, dict) or not isinstance(check.get("motion"), dict):
         return None
@@ -568,6 +714,16 @@ def check_takes(pid: str) -> dict[str, Any]:
     ids = list(dict.fromkeys([a for s in p["scenes"] if s.get("lane") == "video" for a in s.get("takes") or []]
                              + [c["asset_id"] for c in p["clips"]]))
     done, flagged = 0, {}
+    starts = [(s.get("params") or {}).get("image_asset_id") for s in p["scenes"] if s.get("lane") == "video"]
+    for asset_id in dict.fromkeys([a for a in ids + starts if a]):  # Bilder (seit 1.9.1): Takes und Startbilder
+        asset = db.get_asset(asset_id)
+        if not _is_image(asset):
+            continue
+        if image_faces_of(asset) is None and check_image(asset_id) is not None:
+            done += 1
+        codes = [x["code"] for x in image_face_flags(image_faces_of(db.get_asset(asset_id)))]
+        if codes:
+            flagged[asset_id] = codes
     for asset_id in ids:
         asset = db.get_asset(asset_id)
         if not _is_video(asset):
@@ -1027,7 +1183,9 @@ def _character_fields(p: dict[str, Any], c: dict[str, Any], a: dict[str, Any]) -
 @command("character.add", "Figur anlegen: name, loras [{model_id, strength}] (ihr Aussehen; je Szene greifen die, "
          "die zum Modell passen, ihre Trigger-Wörter kommen in den Prompt), Stimme wie bei Sprecher-Szenen: voice "
          "(Beschreibung), voice_from (Sprecher-Szene als Vorlage), voice_asset_id und voice_text (Aufnahme), language. "
-         "Zuordnen: Bild- und Videoszenen params.characters [ids] (wer zu sehen ist), Sprecher-Szenen "
+         "Zuordnen: Bild- und Videoszenen params.characters [ids] (wer zu sehen ist; Karten mit Bildern gehen seit 1.9.1 "
+         "als Referenzen samt Beschreibung ins Startbild bzw. Standbild, die Ansichten je Karte in params.cast_views "
+         "{Karten-id: [main, closeup, side …]}, sonst Nahaufnahme + Hauptbild), Sprecher-Szenen "
          "params.character (wer spricht), Videoszenen params.audio_from (Sprecher-Szene, deren Take der Ton wird). "
          "Charakterblätter (seit 1.9.0): kind (person|vehicle|prop|group), description (englisch: Aussehen, Bauweise, "
          "Merkmale), style (eigener Stil statt Studiofoto), refs [asset ids] (Vorlagen: Foto, Requisit), settings "
@@ -1671,6 +1829,101 @@ def _text_update(p: dict[str, Any], a: dict[str, Any]) -> None:
         x.update(old)
         raise
     p["texts"].sort(key=lambda o: (o["track"], o["start"]))
+
+
+SUBTITLE_LINES_MAX = 2  # Zeilen je Einblendung; längere Sätze laufen in mehreren Einblendungen nacheinander
+
+
+def _subtitle_chunks(text: str, chars: int) -> list[str]:
+    """Satz in Einblendungen zu höchstens SUBTITLE_LINES_MAX Zeilen mit je etwa chars Zeichen teilen (an Wortgrenzen;
+    ein Wort, das allein länger ist, bekommt seine Zeile)."""
+    lines: list[str] = []
+    for word in text.split():
+        if lines and len(lines[-1]) + 1 + len(word) <= chars:
+            lines[-1] += " " + word
+        else:
+            lines.append(word)
+    return ["\n".join(lines[i:i + SUBTITLE_LINES_MAX]) for i in range(0, len(lines), SUBTITLE_LINES_MAX)]
+
+
+@command("text.subtitles", "Untertitel einblenden (seit 1.9.1): jeder gesprochene Satz des Schnitts (wie im SRT-Export: "
+         "Sprecher-Szenen, Videos mit Satz) wird ein Textblock mit der Vorlage subtitle auf einer eigenen Textspur, "
+         "umbrochen nach der Bildbreite, lange Sätze in mehreren Einblendungen. Ersetzt früher so angelegte Untertitel "
+         "(eigene Blöcke bleiben). Optional size (Anteil der Bildhöhe), y (Lage, Anteil der Höhe)")
+def _text_subtitles(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
+    lines = subtitle_lines(p)
+    if not lines:
+        raise StudioError(t("Im Schnitt spricht niemand: keine Sprecher-Szene und kein Video mit Satz.",
+                            "Nobody speaks in the edit: no narrator scene and no video with a line."))
+    s = p["settings"]
+    portrait = s["height"] > s["width"]
+    size = _num(a["size"], 0.01, 0.2, "size") if a.get("size") is not None else (0.034 if portrait else 0.05)
+    y = _num(a["y"], 0.0, 1.0, "y") if a.get("y") is not None else (0.8 if portrait else 0.86)
+    # Zeichen je Zeile: 86 % der Bildbreite, ein Zeichen im Mittel gut eine halbe Schrifthöhe breit
+    chars = max(12, int(s["width"] * 0.86 / (size * s["height"] * 0.52)))
+    old = [x for x in p.get("texts") or [] if x.get("auto") == "subtitles"]
+    track = old[0]["track"] if old else None
+    p["texts"] = [x for x in p.get("texts") or [] if x.get("auto") != "subtitles"]
+    if track is None or any(x["track"] == track for x in p["texts"]):
+        track = _track_add(p, {"kind": "text"})["id"]
+    fields = {**copy.deepcopy(TEXT_PRESETS["subtitle"]), "size": size, "y": y}
+    frame = frame_ticks(p)
+    made: list[dict[str, Any]] = []
+    for start, end, sentence in lines:
+        parts = _subtitle_chunks(sentence, chars)
+        words = [max(1, len(part.split())) for part in parts]
+        at = start
+        for part, n in zip(parts, words):
+            span = (end - start) * n / sum(words)
+            begin = ticks(at)
+            # Sätze, die sich überlappen (Sprecher über einem Video mit Satz): der vorige Block endet, wo dieser beginnt
+            if made and made[-1]["start"] + made[-1]["duration"] > begin:
+                if begin - made[-1]["start"] >= frame:
+                    made[-1]["duration"] = begin - made[-1]["start"]
+                else:
+                    begin = made[-1]["start"] + made[-1]["duration"]
+            x: dict[str, Any] = {"id": db.new_id("tx"), "track": track, "start": begin,
+                                 "duration": max(frame, ticks(at + span) - begin), **copy.deepcopy(TEXT_DEFAULTS),
+                                 "keys": [], "auto": "subtitles"}
+            _text_fields(x, fields)
+            x["text"] = part
+            made.append(x)
+            at += span
+    p["texts"].extend(made)
+    count = len(made)
+    p["texts"].sort(key=lambda o: (o["track"], o["start"]))
+    return {"track": track, "count": count}
+
+
+@command("social.add", "Social-Paket eintragen (seit 1.9.1; legt REST POST …/social an, nicht direkt aufrufen): "
+         "platforms, fit, text, language, exports {Vorlage: Auftrag}")
+def _social_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
+    pack = {"id": db.new_id("soc"), "created_at": time.time(), "platforms": list(a.get("platforms") or []),
+            "fit": a.get("fit") or "blur", "text": str(a.get("text") or ""), "language": a.get("language") or "en",
+            "exports": dict(a.get("exports") or {}), "warnings": list(a.get("warnings") or []), "approved_at": None}
+    pack["text_file"] = _social_text_file(p, pack)
+    p.setdefault("social", []).append(pack)
+    return {"id": pack["id"], "text_file": pack["text_file"]}
+
+
+@command("social.update", "Social-Paket ändern: id + text (Begleittext) und/oder approved (true = vom Nutzer "
+         "freigegeben, false = Freigabe zurücknehmen). Freigeben nur auf ausdrücklichen Wunsch des Nutzers; gepostet "
+         "wird nie automatisch")
+def _social_update(p: dict[str, Any], a: dict[str, Any]) -> None:
+    pack = _find(p.get("social") or [], a.get("id", ""), t("Paket", "package"))
+    if "text" in a:
+        pack["text"] = str(a.get("text") or "")
+    if "approved" in a:
+        pack["approved_at"] = time.time() if a.get("approved") else None
+    pack["text_file"] = _social_text_file(p, pack)
+    return None
+
+
+@command("social.delete", "Social-Paket aus der Liste nehmen: id (die Videos und die Textdatei bleiben im Projektordner)")
+def _social_delete(p: dict[str, Any], a: dict[str, Any]) -> None:
+    pack = _find(p.get("social") or [], a.get("id", ""), t("Paket", "package"))
+    p["social"] = [x for x in p.get("social") or [] if x is not pack]
+    return None
 
 
 @command("text.delete", "Textblöcke löschen: id oder ids")
@@ -2983,6 +3236,34 @@ def cast_start_refs(p: dict[str, Any], picks: list[dict[str, Any]], model_id: st
             "items": items, "missing": missing, "dropped": dropped}
 
 
+def _scene_cast(p: dict[str, Any], s: dict[str, Any], model_id: str | None) -> tuple[list[str], str]:
+    """Charakterkarten einer Bild- oder Videoszene (params.characters mit Bildern, seit 1.9.0) als Referenzbilder und
+    Sätze für ein Startbild oder Standbild: je Karte die Ansichten aus params.cast_views, sonst START_ROLES (nur
+    vorhandene). Nimmt das Modell keine Referenzbilder, nur die Beschreibungen. LoRAs und Trigger macht
+    _character_look wie bisher."""
+    params = s.get("params") or {}
+    chars = characters(p)
+    views = params.get("cast_views") or {}
+    picks = []
+    for cid in params.get("characters") or []:
+        c = chars.get(cid)
+        if not c or not c.get("images"):
+            continue
+        have = {i["role"] for i in c["images"]}
+        roles = [r for r in (views.get(cid) or START_ROLES.get(c.get("kind") or "person", ("main",))) if r in have]
+        if not roles:
+            roles = ["main"] if "main" in have else sorted(have)[:1]
+        picks.append({"character_id": cid, "roles": roles})
+    if not picks:
+        return [], ""
+    entry = registry.get_entry(model_id) if model_id else None
+    feats = registry.features_for(entry) if entry else {}
+    # Krea 2 nimmt Referenzen nur als Stilvorlage (reference_kind "style"): dort nur die Beschreibungen
+    limit = 0 if feats.get("reference_kind") == "style" else int(feats.get("references") or 0)
+    res = cast_start_refs(p, picks, None, limit)
+    return res["reference_asset_ids"], res["prompt"]
+
+
 def _characters_summary(p: dict[str, Any]) -> list[dict[str, Any]]:
     """Figuren und Karten kompakt für MCP: Art, Beschreibung, gewählte Bilder je Ansicht, laufende Aufträge."""
     out = []
@@ -3329,13 +3610,17 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
         return "txt2audio", {**req.model_dump(), "studio_project": p["id"]}
     if s["kind"] == "image":
         model_id = _known_model(s.get("model_id"), "image")
-        # Figuren im Bild (seit 0.5.24): ihre LoRAs, die zum Modell passen, und ihre Trigger-Wörter
-        look, prompt = _character_look(p, s, model_id, params)
+        # Figuren im Bild (seit 0.5.24): ihre LoRAs, die zum Modell passen, und ihre Trigger-Wörter; seit 1.9.0 dazu
+        # die Bilder ihrer Karten als Referenzen, wenn die Szene keine eigenen hat
+        refs, cast_text = ([], "") if params.get("reference_asset_ids") else _scene_cast(p, s, model_id)
+        look, prompt = _character_look(p, {**s, "prompt": f"{cast_text} {s['prompt']}".strip()} if cast_text else s,
+                                       model_id, params)
         req = GenerateImageRequest(prompt=prompt, model_id=model_id, **_image_size(p, params, model_id), loras=look,
                                    **{k: v for k, v in params.items() if k in ("seed", "steps", "cfg",
                                                                                "negative_prompt",
                                                                                "reference_asset_ids")
-                                      and v is not None})
+                                      and v is not None and not (k == "reference_asset_ids" and refs)},
+                                   **({"reference_asset_ids": refs} if refs else {}))
         return "txt2img", {**req.model_dump(), "studio_project": p["id"]}
     model_id = _known_model(s.get("model_id"), "video")
     entry = registry.get_entry(model_id) if model_id else None
@@ -3796,6 +4081,8 @@ async def face_fix(pid: str, scene_id: str, reference_asset_id: str | None = Non
     ref = reference_asset_id or await asyncio.to_thread(_face_photo, p, s)
     if not ref or db.get_asset(ref) is None:
         raise StudioError(t("Erst ein Originalfoto der Person wählen.", "Choose an original photo of the person first."))
+    if (small := await asyncio.to_thread(small_face_for_fix, s["take"], 0)) is not None:
+        raise StudioError(small_face_fix_message(small))
     job = await jobs.submit("face_fix", {"asset_id": s["take"], "reference_asset_id": ref, "studio_project": pid,
                                          "prompt": s.get("prompt") or "", "face_index": 0})
     with _lock:
@@ -4019,8 +4306,15 @@ PRESETS: dict[str, dict[str, Any]] = {
                       "width": 1920, "height": 1080, "bitrate": 24_000_000},
     "youtube-2160p": {"label": ("YouTube 4K (H.265)", "YouTube 4K (H.265)"), "codec": "hevc",
                       "width": 3840, "height": 2160, "bitrate": 40_000_000},
-    "shorts-1080x1920": {"label": ("Hochformat 1080 × 1920 (Shorts)", "Vertical 1080 × 1920 (Shorts)"),
-                         "codec": "h264", "width": 1080, "height": 1920, "bitrate": 10_000_000},
+    # Hochformat und Feed (seit 1.9.1 „blur“: ganzes Bild vor unscharfem Hintergrund statt schwarzer Balken)
+    "shorts-1080x1920": {"label": ("Hochformat 1080 × 1920 (Shorts, Reels, TikTok)",
+                                   "Vertical 1080 × 1920 (Shorts, Reels, TikTok)"),
+                         "codec": "h264", "width": 1080, "height": 1920, "bitrate": 10_000_000, "fit": "blur"},
+    "feed-1080x1350": {"label": ("Feed 1080 × 1350 (4:5, Instagram, Facebook)",
+                                 "Feed 1080 × 1350 (4:5, Instagram, Facebook)"),
+                       "codec": "h264", "width": 1080, "height": 1350, "bitrate": 10_000_000, "fit": "blur"},
+    "square-1080x1080": {"label": ("Quadratisch 1080 × 1080 (1:1)", "Square 1080 × 1080 (1:1)"),
+                         "codec": "h264", "width": 1080, "height": 1080, "bitrate": 10_000_000, "fit": "blur"},
     "project": {"label": ("Projektformat (H.264)", "Project format (H.264)"), "codec": "h264", "bitrate": None},
     "av1-1080p": {"label": ("AV1 1080p (klein)", "AV1 1080p (small)"), "codec": "av1", "width": 1920,
                   "height": 1080, "bitrate": 6_000_000},
@@ -4033,13 +4327,29 @@ PRESETS: dict[str, dict[str, Any]] = {
 }
 
 
+FITS = ("fit", "fill", "blur")  # Einpassen in ein anderes Seitenverhältnis (studio_render.py)
+# Sicherheitsränder für Texte in Fassungen fürs Social-Paket (seit 1.9.1): oben, rechts, unten, links als Anteil des
+# Ausgabebilds. Richtwerte nach den Vorlagen der Plattformen: Im Hochformat verdecken TikTok und Reels rechts die
+# Knöpfe (Gefällt mir, Kommentar, Teilen) und unten Konto, Begleittext und Ton, oben die Reiter.
+SAFE_AREAS: dict[str, tuple[float, float, float, float]] = {
+    "shorts-1080x1920": (0.08, 0.12, 0.20, 0.06),
+    "feed-1080x1350": (0.04, 0.04, 0.07, 0.04),
+    "square-1080x1080": (0.04, 0.04, 0.07, 0.04),
+    "youtube-1080p": (0.04, 0.04, 0.08, 0.04),
+}
+
+
 def presets() -> list[dict[str, Any]]:
-    return [{"id": k, "label": t(*v["label"]), "codec": v["codec"], "ext": v.get("ext", "mp4")}
-            for k, v in PRESETS.items()]
+    return [{"id": k, "label": t(*v["label"]), "codec": v["codec"], "ext": v.get("ext", "mp4"),
+             "fit": v.get("fit", "fit")} for k, v in PRESETS.items()]
 
 
-def render_plan(p: dict[str, Any], preset: str) -> dict[str, Any]:
-    """Was studio_render.py braucht: Dateipfade, Clips in Sekunden, Ausgabeformat."""
+def render_plan(p: dict[str, Any], preset: str, fit: str | None = None, safe: bool = False) -> dict[str, Any]:
+    """Was studio_render.py braucht: Dateipfade, Clips in Sekunden, Ausgabeformat. fit: Einpassen in ein anderes
+    Seitenverhältnis (fit, fill, blur; ohne Angabe die Vorgabe der Vorlage). safe: Texte bleiben in den
+    Sicherheitsrändern der Vorlage (SAFE_AREAS, Social-Paket)."""
+    if fit is not None and fit not in FITS:
+        raise StudioError(t(f"Unbekannte Art einzupassen: {fit}", f"Unknown fit: {fit}"))
     if preset not in PRESETS:
         raise StudioError(t(f"Unbekannte Vorlage: {preset}", f"Unknown preset: {preset}"))
     if not p["clips"]:
@@ -4084,7 +4394,9 @@ def render_plan(p: dict[str, Any], preset: str) -> dict[str, Any]:
             "sample_rate": s.get("sample_rate", 48000), "codec": pr["codec"], "bitrate": pr["bitrate"],
             "duration": seconds(edit_duration(p)), "tracks": visible, "clips": clips, "texts": texts,
             "loudness": -14.0, "ceiling_db": -1.0 if lossless_audio else -2.5,
-            "ducking": bool(s.get("ducking"))}
+            "ducking": bool(s.get("ducking")), "fit": fit or pr.get("fit", "fit"),
+            "project_size": [s["width"], s["height"]],
+            **({"safe_area": list(SAFE_AREAS[preset])} if safe and preset in SAFE_AREAS else {})}
 
 
 # Dateien, die kein Browser abspielt: Sie bekommen eine H.264-Vorschau (meta.preview)
@@ -4145,7 +4457,7 @@ async def _export(job: Job, ctx: jobs.JobContext) -> list[str]:
     pid = job.params["project_id"]
     preset = job.params.get("preset", "youtube-1080p")
     p = await asyncio.to_thread(load, pid)
-    plan = await asyncio.to_thread(render_plan, p, preset)
+    plan = await asyncio.to_thread(render_plan, p, preset, job.params.get("fit"), bool(job.params.get("safe")))
     stem = db.new_id("stx")
     name = f"{stem}.{PRESETS[preset].get('ext', 'mp4')}"
     out = config.ASSET_DIR / name
@@ -4225,7 +4537,9 @@ def subtitle_lines(p: dict[str, Any]) -> list[tuple[float, float, str]]:
     for c in sorted(p["clips"], key=lambda c: c["start"]):
         if c.get("track") in silent or c.get("muted"):
             continue
-        s = by_take.get(c.get("asset_id"))
+        # erst die Szene, mit der der Clip verbunden ist (seit 1.9.1: derselbe Take in zwei Szenen ordnete sonst den Satz
+        # der falschen zu), sonst die Szene, deren Take er ist
+        s = by_id.get(c.get("scene_id") or "") or by_take.get(c.get("asset_id"))
         if s is None:
             continue
         text = ""
@@ -4258,10 +4572,99 @@ def srt(lines: list[tuple[float, float, str]]) -> str:
     return "\n".join(f"{i}\n{stamp(a)} --> {stamp(b)}\n{text}\n" for i, (a, b, text) in enumerate(lines, 1))
 
 
-async def export(pid: str, preset: str) -> Job:
+async def export(pid: str, preset: str, fit: str | None = None, safe: bool = False) -> Job:
     p = await asyncio.to_thread(load, pid)
-    await asyncio.to_thread(render_plan, p, preset)  # Fehler sofort, nicht erst im Auftrag
-    return await jobs.submit("studio_export", {"project_id": pid, "preset": preset, "studio_project": pid})
+    await asyncio.to_thread(render_plan, p, preset, fit, safe)  # Fehler sofort, nicht erst im Auftrag
+    return await jobs.submit("studio_export", {"project_id": pid, "preset": preset, "studio_project": pid,
+                                               **({"fit": fit} if fit else {}), **({"safe": True} if safe else {})})
+
+
+# ------------------------------------------------------------------ Social-Paket (seit 1.9.1, Wunsch aus Issue #5)
+#
+# Aus einem Projekt die Fassungen je Plattform (gleiche Formate nur einmal), ein Begleittext mit Hashtags vom lokalen
+# Sprachmodell in der gewünschten Sprache und ein Freigabe-Vermerk. Gepostet wird nichts: Die Plattformen nehmen
+# Videos nur über eigene, geprüfte Entwickler-Apps an; das Paket lädt der Nutzer selbst hoch.
+
+SOCIAL_PLATFORMS: dict[str, dict[str, Any]] = {
+    "tiktok": {"label": "TikTok", "preset": "shorts-1080x1920", "max_s": 600},
+    "instagram_reels": {"label": "Instagram Reels", "preset": "shorts-1080x1920", "max_s": 180},
+    "instagram_feed": {"label": "Instagram Feed", "preset": "feed-1080x1350", "max_s": 60},
+    "facebook_reels": {"label": "Facebook Reels", "preset": "shorts-1080x1920", "max_s": 90},
+    "facebook_feed": {"label": "Facebook Feed", "preset": "feed-1080x1350", "max_s": 240},
+    # Querformat für Facebook-Videos (Wunsch aus #5: Fassungen 9:16, 4:5 bzw. 1:1 und 16:9)
+    "facebook_video": {"label": "Facebook Video 16:9", "preset": "youtube-1080p", "max_s": 14400},
+}
+SOCIAL_LANGS = {"de": "German", "en": "English", "tr": "Turkish", "fr": "French", "zh": "Chinese (simplified)",
+                "es": "Spanish", "it": "Italian"}
+
+
+def social_platforms() -> list[dict[str, Any]]:
+    return [{"id": k, "label": v["label"], "preset": v["preset"], "max_s": v["max_s"],
+             "size": f"{PRESETS[v['preset']]['width']} × {PRESETS[v['preset']]['height']}"}
+            for k, v in SOCIAL_PLATFORMS.items()]
+
+
+def social_message(p: dict[str, Any], language: str) -> str:
+    """Nachricht ans Sprachmodell (Ziel „social“): Sprache, Titel und was im Video passiert (Szenentitel und
+    Prompts der Bild- und Videoszenen der Reihe nach, gekürzt), dazu die Länge des Schnitts."""
+    lang = SOCIAL_LANGS.get(language, SOCIAL_LANGS["en"])
+    shots = []
+    for s in sorted((x for x in p["scenes"] if x.get("lane") == "video"), key=lambda x: x["start"]):
+        text = " ".join(str(s.get("prompt") or "").split())
+        if text:
+            shots.append(f"- {(s.get('title') or '').strip()}: {text[:220]}".replace(" : ", " "))
+    lines = [f"Language: {lang}", f"Title: {p.get('name') or ''}",
+             f"Length: {round(seconds(edit_duration(p)))} seconds", "What happens in the video:"]
+    lines += shots[:12] or ["- (no scene descriptions)"]
+    lines.append(f"Write the post text in {lang}: hook line, one or two sentences, one line of 4 to 6 hashtags.")
+    return "\n".join(lines)
+
+
+async def social_package(pid: str, platforms: list[str], fit: str, text: str, language: str,
+                         subtitles: bool = False) -> dict[str, Any]:
+    """Paket anlegen: je benötigtem Format ein Export (Warteschlange „render“), der Text als Datei im Projektordner,
+    der Eintrag in p["social"] (Befehl social.add, rückgängig machbar). Zu lange Schnitte je Plattform stehen in
+    warnings; der Export läuft trotzdem (die Plattform lehnt beim Hochladen ab). Texte bleiben in den
+    Sicherheitsrändern jeder Fassung (SAFE_AREAS). subtitles: vorher die gesprochenen Sätze als Untertitel auf die
+    Textspur legen (Befehl text.subtitles, ersetzt frühere; viele schauen ohne Ton)."""
+    chosen = [x for x in dict.fromkeys(platforms) if x in SOCIAL_PLATFORMS]
+    if not chosen:
+        raise StudioError(t("Mindestens eine Plattform wählen.", "Choose at least one platform."))
+    if fit not in FITS:
+        raise StudioError(t(f"Unbekannte Art einzupassen: {fit}", f"Unknown fit: {fit}"))
+    p = await asyncio.to_thread(load, pid)
+    length = seconds(edit_duration(p))
+    warnings = [t(f"{SOCIAL_PLATFORMS[x]['label']}: höchstens {SOCIAL_PLATFORMS[x]['max_s']} s, der Schnitt hat "
+                  f"{round(length)} s.", f"{SOCIAL_PLATFORMS[x]['label']}: at most {SOCIAL_PLATFORMS[x]['max_s']} s, "
+                  f"the edit has {round(length)} s.") for x in chosen if length > SOCIAL_PLATFORMS[x]["max_s"]]
+    if subtitles:
+        if subtitle_lines(p):
+            await asyncio.to_thread(apply, pid, "text.subtitles", {})
+        else:
+            warnings.append(t("Keine Untertitel: Im Schnitt spricht niemand (keine Sprecher-Szene, kein Video mit Satz).",
+                              "No subtitles: nobody speaks in the edit (no narrator scene, no video with a line)."))
+    exports: dict[str, str] = {}
+    for preset in dict.fromkeys(SOCIAL_PLATFORMS[x]["preset"] for x in chosen):
+        exports[preset] = (await export(pid, preset, fit, safe=True)).id
+    _p, result = await asyncio.to_thread(apply, pid, "social.add", {"platforms": chosen, "fit": fit,
+                                                                     "text": text.strip(), "language": language,
+                                                                     "exports": exports, "warnings": warnings})
+    return {**result, "exports": exports, "warnings": warnings}
+
+
+def _social_text_file(p: dict[str, Any], pack: dict[str, Any]) -> str:
+    """Begleittext als Datei im Projektordner (Social <Datum Uhrzeit>.txt), mit Plattformen und Freigabe."""
+    folder = project_folder(p)
+    stamp = time.strftime("%Y-%m-%d %H-%M", time.localtime(pack["created_at"]))
+    name = f"{folder}/Social {stamp}.txt"
+    path = db.asset_file(name)
+    if path is not None:
+        approved = (t(f"Freigegeben am {time.strftime('%d.%m.%Y %H:%M', time.localtime(pack['approved_at']))}",
+                      f"Approved on {time.strftime('%Y-%m-%d %H:%M', time.localtime(pack['approved_at']))}")
+                    if pack.get("approved_at") else t("Noch nicht freigegeben", "Not approved yet"))
+        labels = ", ".join(SOCIAL_PLATFORMS[x]["label"] for x in pack["platforms"] if x in SOCIAL_PLATFORMS)
+        path.write_text(f"{labels}\n{approved}\n\n{pack.get('text') or ''}\n", encoding="utf-8")
+    return name
 
 
 # ------------------------------------------------------------------------ Projekt als Paket (Nutzer 27.10.2026)
@@ -4518,6 +4921,14 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
                      "deutlich länger. Der Assistent nimmt hier 1280 × 704 (Projekt auf 1280 × 720 stellen).",
                      "This card has less than 15 GB: at 1080p LTX-2.5 reloads while it renders, which takes much "
                      "longer. The assistant uses 1280 × 704 here (set the project to 1280 × 720)."))
+    if params.get("image_asset_id") and s.get("kind") == "video":  # Gesichter im Startbild (seit 1.9.1)
+        start = db.get_asset(params["image_asset_id"])
+        if _is_image(start):
+            faces = image_faces_of(start)
+            if faces is None:
+                _measure_later(start.id, p["id"])
+            elif (hint := start_face_hint(faces)) is not None:
+                out.append(hint)
     chained = s.get("chain_from") or s.get("chain_marker")
     if params.get("characters") and not params.get("image_asset_id") and not chained:
         out.append(t("Figur ohne Startbild: Das Videomodell erfindet dann ein Gesicht. „Startbild erzeugen“ oder ein "
@@ -4599,9 +5010,13 @@ async def submit_start_image(pid: str, sid: str) -> Job:
         raise StudioError(t("Kein Bildmodell geladen (Modelle → Bild).",
                             "No image model is downloaded (Models → Image)."))
     params = dict(s.get("params") or {})
-    look, prompt = _character_look(p, {**s, "prompt": _still_prompt(s["prompt"])}, model_id, params)
+    # Charakterkarten der Szene (seit 1.9.0): ihre Ansichten als Referenzbilder, ihre Beschreibung vor den Prompt
+    refs, cast_text = _scene_cast(p, s, model_id)
+    still = _still_prompt(s["prompt"])
+    look, prompt = _character_look(p, {**s, "prompt": f"{cast_text} {still}".strip() if cast_text else still}, model_id,
+                                   params)
     req = GenerateImageRequest(prompt=prompt, model_id=model_id, **_image_size(p, {}, model_id), loras=look,
-                               batch_size=2)
+                               batch_size=2, **({"reference_asset_ids": refs} if refs else {}))
     return await jobs.submit("txt2img", {**req.model_dump(), "studio_project": p["id"]})
 
 

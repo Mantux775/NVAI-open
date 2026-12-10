@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 
 TARGETS = ("image", "video", "video_sound", "video_multishot", "video_start", "sfx", "music", "music_sa3", "3d",
-           "translate", "storyboard")
+           "translate", "storyboard", "social")
 # „music“ war das Ziel für ACE-Step (am 26.10.2026 entfernt); es bleibt für ältere Clients und meint jetzt Stable Audio 3
 ALIASES = {"music": "music_sa3"}
 
@@ -35,6 +35,14 @@ _NO_INVENT = (" Do not invent extra people, objects, text, clothing details or s
               "idea does not imply.")
 
 SYSTEM: dict[str, str] = {
+    # Social-Paket (seit 1.9.1): Begleittext für TikTok, Instagram und Facebook in der gewünschten Sprache
+    "social": (
+        "You write the post text for a short video on TikTok, Instagram and Facebook. You get the language, the "
+        "title and what happens in the video. Write in that language only. First a hook line of at most 12 words "
+        "that makes people stop scrolling, then one or two short sentences about the video, then one line of 4 to 6 "
+        "hashtags that fit the video (words joined, each starting with #). Describe only what the video shows; no "
+        "invented facts, no links, no emojis, no quotation marks, no heading. Output only the post text."
+    ),
     "image": (
         "You turn a short idea into a prompt for a text-to-image model that reads full "
         "English sentences (Qwen-Image, FLUX). Write 3 to 5 sentences, 40 to 80 words in "
@@ -187,8 +195,8 @@ FORMAT = {
 
 
 def user_text(target: str, prompt: str) -> str:
-    if target == "storyboard":
-        return prompt.strip()  # scenario.compose baut die ganze Nachricht
+    if target in ("storyboard", "social"):
+        return prompt.strip()  # scenario.compose bzw. studio.social_message baut die ganze Nachricht
     if target == "translate":
         return f"Text:\n{prompt.strip()}\nOutput only the English translation."
     return f"Idea: {prompt.strip()}\n{FORMAT.get(target, 'Output the prompt.')}"
@@ -261,11 +269,35 @@ def music_sa3(text: str) -> str:
     return f"{out} BPM: {m.group(1)}." if m else out
 
 
+# Etiketten, die das Modell vor eine Zeile setzt, auch übersetzt (gemessen 10.12.2026 auf Türkisch: „İnce başlık: …“ für
+# die verlangte „hook line“): bis zu zwei Wörter davor, dann eines dieser Wörter und ein Doppelpunkt
+_SOCIAL_LABEL = re.compile(
+    r"^(?:\S+\s+){0,2}(?:hook(?:\s+line)?|aufhänger|accroche|başlık|kanca|titel|title|gancho|titolo|标题|钩子|引子)"
+    r"\s*[:：]\s*", re.I)
+
+
+def social(text: str) -> str:
+    """Begleittext aufräumen: Überschrift, vorangestellte Etiketten („Hook:“, auch übersetzt), Anführungszeichen und
+    Markdown weg, Leerzeilen zusammen, höchstens 2200 Zeichen (Grenze von TikTok und Instagram)."""
+    lines = []
+    for line in text.replace("\r", "").split("\n"):
+        x = line.strip().strip("*").strip()
+        if not x or x.lower().rstrip(":") in ("post", "post text", "caption", "text", "hashtags"):
+            continue
+        x = _SOCIAL_LABEL.sub("", x, count=1).lstrip("* ").strip() or x
+        if len(x) > 1 and x[0] == x[-1] and x[0] in "\"'“”":
+            x = x[1:-1].strip()
+        lines.append(x)
+    return "\n".join(lines)[:2200].strip()
+
+
 def clean(target: str, text: str) -> str:
     """Anfuehrungszeichen und eine vorangestellte Ueberschrift entfernen, die das Modell
     trotz Anweisung gelegentlich schreibt."""
     if target == "storyboard":
         return text.strip()  # scenario.parse liest die Zeilen selbst
+    if target == "social":
+        return social(text)
     out = text.strip()
     for prefix in ("Prompt:", "Tags:", "Output:"):
         if out.lower().startswith(prefix.lower()):

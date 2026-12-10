@@ -136,6 +136,26 @@ def check_video(video: Path) -> dict[str, Any]:
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
+def image_faces(image: Path) -> dict[str, Any]:
+    """Gesichter eines Bildes mit Augenabstand (face_tools image-faces, seit 1.9.1; studio.check_image, synchron),
+    im Python der Gesichtswerkzeuge (der Server hat kein OpenCV). Rund 0,2–0,5 s je 2-MP-Bild."""
+    proc = subprocess.run([str(_opencv_python()), "-I", str(TOOLS), "image-faces", str(image)], capture_output=True,
+                          text=True, timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if proc.returncode != 0:
+        raise RuntimeError(t(f"Gesichtsmessung fehlgeschlagen: {proc.stderr[-400:]}",
+                             f"Measuring the faces failed: {proc.stderr[-400:]}"))
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def detect_faces(image: Path) -> list[dict[str, Any]]:
+    """Gesichter in der Reihenfolge, in der „Gesicht nachrechnen“ sie nimmt (face_tools detect, face_index)."""
+    proc = subprocess.run([str(_opencv_python()), "-I", str(TOOLS), "detect", str(image)], capture_output=True,
+                          text=True, timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if proc.returncode != 0:
+        return []
+    return json.loads(proc.stdout.strip().splitlines()[-1]).get("faces") or []
+
+
 def _opencv_python() -> Path:
     """Python der Gesichtswerkzeuge; fehlt dort OpenCV, wird es wie beim Nachrechnen einmal per uv eingerichtet."""
     py = face_python()

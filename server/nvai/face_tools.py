@@ -120,6 +120,43 @@ def _confirmed_first(img: np.ndarray, faces: list[dict[str, Any]]) -> list[dict[
     return good + extra + [f for f in faces if f not in good]
 
 
+IMAGE_FACES_MAX_SIDE = 2560  # größere Bilder für YuNet verkleinern (Zeit), Werte in Originalpixeln
+
+
+def image_faces(path: str | Path, limit: int = 8) -> dict[str, Any]:
+    """Gesichter eines Bildes für den Prüfschritt (seit 1.9.1): YuNet wie check() (Schwelle 0,7), je Gesicht Kasten
+    und Augenabstand in Pixeln, dazu auf 1080 Zeilen umgerechnet wie bei Videos; größtes zuerst. Anlass: Startbilder
+    mit 20–23 px Augenabstand gaben im Video defekte Augen, Nachrechnen machte sie schief (Music Clip, 9.12.2026).
+    Ohne YuNet-Datei bleibt faces leer ("yunet": False)."""
+    img = _imread(path)
+    if img is None:
+        raise ValueError(f"Bild nicht lesbar: {path}")
+    h, w = img.shape[:2]
+    out: dict[str, Any] = {"rows": int(h), "cols": int(w), "faces": []}
+    if not YUNET.exists():
+        return {**out, "yunet": False}
+    scale = min(1.0, IMAGE_FACES_MAX_SIDE / max(h, w))
+    small = img if scale >= 1.0 else cv2.resize(img, (max(1, round(w * scale)), max(1, round(h * scale))),
+                                                interpolation=cv2.INTER_AREA)
+    sh, sw = small.shape[:2]
+    try:
+        _, found = _yunet((sw, sh), 0.7).detect(small)
+    except cv2.error:
+        return {**out, "yunet": False}
+    faces = []
+    for r in found if found is not None else []:
+        eyes = float(np.hypot(r[4] - r[6], r[5] - r[7])) / scale
+        # Plausibel: Augenabstand 0,45–0,52 × Kastenbreite bei echten Gesichtern (acht FLUX-Bilder, 9.12.2026); eine
+        # Explosion (0,07) und eine Faust (0,27) kamen bei Schwelle 0,5 als „Gesicht“ durch, bei 0,7 nicht mehr
+        if not 0.3 <= eyes / max(float(r[2]) / scale, 1.0) <= 0.75:
+            continue
+        faces.append({"x": int(round(r[0] / scale)), "y": int(round(r[1] / scale)), "w": int(round(r[2] / scale)),
+                      "h": int(round(r[3] / scale)), "score": round(float(r[-1]), 3), "eyes": round(eyes, 1),
+                      "eyes_1080": round(eyes * 1080.0 / h, 1)})
+    faces.sort(key=lambda f: -f["w"] * f["h"])
+    return {**out, "faces": faces[:limit]}
+
+
 def detect(path: str | Path) -> list[dict[str, Any]]:
     """Frontale Gesichter, sicherste zuerst: [{x, y, w, h, score}]. Zwei Haar-Kaskaden; Gewicht der letzten Stufe
     statt Größe (große Kästen umfassten Helm und Schultern); von YuNet bestätigte Kästen vorn (_confirmed_first)."""
@@ -510,7 +547,9 @@ def check(video: str) -> dict[str, Any]:
     Gesichter). Ein Durchlauf:
     - Bewegung: optischer Fluss (Farnebäck) auf CHECK_WIDTH, Mitte (mittlere Hälfte, meist das Motiv) und Rand
       (Hintergrund) getrennt, je Drittel; rim_dx/rim_dy = mittlere Richtung des Rands (+ = nach rechts/unten);
-      frozen = Anteil der Bildwechsel ohne Bewegung (ganzes Bild unter 0,05 px).
+      frozen = Anteil der Bildwechsel ohne Bewegung (ganzes Bild unter 0,05 px); start_still_s = wie lange das Bild am
+      Anfang steht, bis die Bewegung des ganzen Bilds zum ersten Mal 40 % ihres Medians erreicht (mindestens 0,25 px;
+      seit 1.9.1: LTX-2.5 braucht nach dem Startbild bis 1,2 s, im Drittelmittel ging das unter).
     - Gesichter alle CHECK_FACE_EVERY s mit YuNet: Augenabstand des größten Gesichts, umgerechnet auf 1080 Zeilen.
     Die Bewertung (Schwellen, Hinweise) macht der Server (studio.take_check_flags)."""
     import av
@@ -519,6 +558,7 @@ def check(video: str) -> dict[str, Any]:
     rim_dx: list[float] = []
     rim_dy: list[float] = []
     frozen = 0
+    alls: list[float] = []
     eyes_px: list[float] = []
     samples = 0
     prev = None
@@ -543,6 +583,7 @@ def check(video: str) -> dict[str, Any]:
                 rim_dx.append(float(flow[..., 0][~box].mean()))
                 rim_dy.append(float(flow[..., 1][~box].mean()))
                 frozen += float(mag.mean()) < 0.05
+                alls.append(float(mag.mean()))
             prev = gray
             if i % step == 0 and YUNET.exists():
                 samples += 1
@@ -565,14 +606,17 @@ def check(video: str) -> dict[str, Any]:
         parts = [values[:k], values[k:n - k] or values[:k], values[n - k:]]
         return [round(float(np.mean(v)), 3) for v in parts]
 
+    level = max(0.25, 0.4 * float(np.median(alls)))
+    start_still = next((i for i, v in enumerate(alls) if v >= level), n)
     faces = {"samples": samples, "found": len(eyes_px)}
     if eyes_px:
         faces.update({"eyes_median": round(float(np.median(eyes_px)), 1), "eyes_min": round(min(eyes_px), 1),
                       "eyes_max": round(max(eyes_px), 1)})
-    return {"version": 1, "width": width, "height": height, "fps": fps, "frames": n + 1,
+    return {"version": 2, "width": width, "height": height, "fps": fps, "frames": n + 1,
             "motion": {"mid": round(float(np.mean(mids)), 3), "rim": round(float(np.mean(rims)), 3),
                        "rim_dx": round(float(np.mean(rim_dx)), 3), "rim_dy": round(float(np.mean(rim_dy)), 3),
-                       "mid_thirds": thirds(mids), "rim_thirds": thirds(rims), "frozen": round(frozen / n, 3)},
+                       "mid_thirds": thirds(mids), "rim_thirds": thirds(rims), "frozen": round(frozen / n, 3),
+                       "start_still_s": round(start_still / fps, 2)},
             "faces": faces}
 
 
@@ -594,6 +638,8 @@ def main(argv: list[str]) -> None:
         result = eyes(argv[1], json.loads(argv[2]))
     elif cmd == "check" and len(argv) == 2:
         result = check(argv[1])
+    elif cmd == "image-faces" and len(argv) == 2:
+        result = image_faces(argv[1])
     else:
         raise SystemExit(__doc__)
     print(json.dumps(result))

@@ -6,15 +6,15 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.9.0 is here:** text tracks in the Studio, character sheets as cards for characters, vehicles and props, start images from those cards, a take check before you choose, and reverse or mirror per clip ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.0)).
+**Version 1.9.1 is here:** versions for TikTok, Instagram and Facebook from a Studio edit, with subtitles from the spoken lines, texts inside each platform's safe area and a post text; nothing is posted without you ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.1)).
 
-> **Work in progress:** I'm building a one-minute music video right now, with the help of an AI agent. On the way I test every part of NVAI-open and fix and add whatever is missing. 1.9.0 is an interim release from that work.
+> **Work in progress:** I'm building a one-minute music video right now, with the help of an AI agent. On the way I test every part of NVAI-open and fix and add whatever is missing. 1.9.0 and 1.9.1 are interim releases from that work.
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.0/NVAI-open-Setup-1.9.0.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.1.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.1/NVAI-open-Setup-1.9.1.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
 Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
@@ -106,15 +106,16 @@ Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
 
 ## What's new
 
-December 2026: NVAI-open 1.9.0 for Windows, an interim release ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.0)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.9.1 for Windows, an interim release ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.1)); the Mac app stays at 1.8.4
 
+- **For social media** (1.9.1): versions for TikTok, Instagram and Facebook (9:16, 4:5, 16:9) with subtitles from the spoken lines and a post text, to approve and upload yourself; start images warn about small faces. [Studio](docs/STUDIO.md)
 - **Text, cards, take check** (1.9.0): titles and captions on text tracks with fonts, animation and keys; character sheets as cards that feed start images; every new take measured for motion and faces; reverse and mirror per clip. [Studio](docs/STUDIO.md)
 - **LoRA training with Smart App Control** (1.8.9): the trainer runs on the same Python and PyTorch files as images and video, so Windows Smart App Control judges it like them; an older trainer shows "Set up again" once. [LoRAs](docs/LORAS.md)
 - **Clean eyes, safe uninstall** (1.8.8): "Recompute face" from the photo is aligned by eyes, nose and mouth and fades back where the head turns away; uninstalling keeps the models unless you choose otherwise. [Eyes](docs/EYE_CORRECTION.md)
-- **Swap in the video** (1.8.7): other clothes, objects or a posture in a finished clip, or another person performing its movement; movement, camera and sound stay. Plus "Recompute face with sound" against mushy teeth. [How it works](docs/VIDEO_SWAP.md)
 
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **Swap in the video** (1.8.7): other clothes, objects or a posture in a finished clip, or another person performing its movement; movement, camera and sound stay. Plus "Recompute face with sound" against mushy teeth. [How it works](docs/VIDEO_SWAP.md)
 - **Blocking, easy to find** (1.8.6): its own tab in Generate and a fold at every Studio video scene, from the model download to an example blocking, the Blender script and a prompt template. [How it works](docs/BLOCKING.md)
 - **From grey blocking to film shot** (1.8.5): MiniMax H3 takes a blocking from Blender as `<Video 1>` for camera and motion; character sheets come with the small faces recomputed. [How it works](docs/BLOCKING.md)
 - **Import check, licenses, fixes** (1.8.1–1.8.4): imports are checked and repaired (Windows scenes on the Mac), the license of every part a model loads, INT8 attention proven per job. [Notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.4)
@@ -129,7 +130,6 @@ December 2026: NVAI-open 1.9.0 for Windows, an interim release ([release notes](
 - **Setup assistant** (1.5.0): "Set up …" in the menu of the memory display checks your computer, measures the drive of your models and sets up the right models per task; after an update it opens once by itself. [Details](docs/MODELS.md#setup-assistant-since-150)
 - **Agents direct the Studio** (1.5.0): over MCP an agent reads the guide, looks at its own results and estimates the time, from your idea to scenes, takes and the edit. [Details](docs/CLAUDE_CODE.md#from-an-idea-to-a-project)
 - **Türkçe** (1.5.0): Turkish joins Deutsch, 简体中文 and Français in the language list at the top right (Chinese and French are based on a contribution by NeoTiko, [#4](https://github.com/Mantux775/NVAI-open/pull/4)).
-- **Smaller and older Radeons** (1.5.0, experimental): LTX-2.5 with sound through Vulkan, a sharper Wan 2.2 TI2V, GGUF models also on Radeons with 8 GB and ROCm, a rough time on every model. [Which card gets which models](docs/CARDS.md)
 
 </details>
 
@@ -173,7 +173,7 @@ Step by step: [docs/STUDIO.md](docs/STUDIO.md)
 
 When a person is small in the picture (from the knees up or a whole figure), video models draw the eyes as blurry holes: MiniMax H3 turns 32 × 32 pixels into one unit, so in 1344 × 768 a face of about 105 px is only three units tall and an eye smaller than one. The pupils were gone from the first frame on, with every seed.
 
-1. **Closer framing:** from the waist up the face has 250 px and more.
+1. **Closer framing:** from the waist up the face has 250 px and more. NVAI measures the distance between the eyes in every new image and warns below about 30 px; such a still is better made again closer than recomputed.
 2. **Draft, then final:** check a take as a draft, then "⇧ Render final" (Generate) or "⇧ Final" (Studio) renders it again at 1920 × 1088 with the same seed. The pupils stayed in our test.
 3. **Recompute the face:** "☺ Recompute face" under a result (Generate) or under the takes of a scene (Studio) redraws the face from the original photo with FLUX 3 and lays it onto the moving head in every frame, about 75 s for 3 s of video. For clips without speech: mouth and eyelids no longer move afterwards.
 
@@ -277,6 +277,7 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 - **The way first:** text only, start image, start and end, loop, layout video or extend; only what fits the way is offered.
 - **Bodies in fast motion** (dance, sport, acrobatics): Wan 2.2 A14B, 720p. In a gymnastics test the body stayed anatomically right in every frame, where LTX-2.5 smeared it; 5 s in about 5 minutes. Name the number of people ("exactly one dancer").
 - **1080p is faster now:** on NVIDIA (RTX 20 and newer) LTX-2.5 computes its attention in INT8, preselected: 5 s in 1080p in about 160 instead of 209 s, best quality (DFR) in about 330 s, the same faces and sharpness. A draft at 720p takes about 75 s.
+- **A start that stands still:** after the start image LTX-2.5 stands still for up to 1.2 s. Generate about 1.4 s longer, start the clip after that in the edit, and write the action as already going ("is singing", not "starts to").
 - **1080p directly, not upscaled:** for 1080p, generate at 1080p (LTX-2.5 renders it in two stages itself). "⤡ Upscale" (RelayVSR) is still there but not recommended: with fast motion it rounded and oversharpened edges and invented content.
 - **On a Radeon:** LTX-2.5 starts at 1280 × 704; 1080p has not run safely there yet, and Generate warns when you pick it.
 - **Melted print on a product** (MiniMax H3 product replacement, LTX, Wan): "🏷 Restore print" puts the real print from a sharp picture of the same product side back onto the video, as soft as the video around it; for a photo, drag a rectangle over the label. Where a shot is not found (a small product next to a face), drag a rough box around the product on that shot. CPU only.
@@ -433,7 +434,7 @@ Das Update: das Studio für den Mac und neue lokale KI-Modelle, auf YouTube.<br>
 
 ## Deutsch
 
-> **Gerade in Arbeit:** Ich baue gerade mit Hilfe eines KI-Agenten ein einminütiges Musikvideo. Dabei teste ich jeden Teil von NVAI-open und korrigiere und ergänze, was fehlt. 1.9.0 ist ein Zwischenrelease aus dieser Arbeit.
+> **Gerade in Arbeit:** Ich baue gerade mit Hilfe eines KI-Agenten ein einminütiges Musikvideo. Dabei teste ich jeden Teil von NVAI-open und korrigiere und ergänze, was fehlt. 1.9.0 und 1.9.1 sind Zwischenreleases aus dieser Arbeit.
 
 ### Hallo
 
@@ -532,15 +533,16 @@ Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRE
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.9.0 für Windows, ein Zwischenrelease ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.0)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.9.1 für Windows, ein Zwischenrelease ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.1)); die Mac-App bleibt bei 1.8.4.
 
+- **Für soziale Netzwerke** (1.9.1): Fassungen für TikTok, Instagram und Facebook (9:16, 4:5, 16:9) mit Untertiteln aus den Sätzen und Begleittext, zum Freigeben und selbst Hochladen; Startbilder warnen vor kleinen Gesichtern. [Studio](docs/de/STUDIO.md)
 - **Text, Karten, Prüfschritt** (1.9.0): Titel auf Textspuren mit Schrift, Animation und Keys; Charakterblätter als Karten für Startbilder; jeder neue Take auf Bewegung und Gesichter gemessen; Rückwärts und Spiegeln je Clip. [Studio](docs/de/STUDIO.md)
 - **LoRA-Training mit Smart App Control** (1.8.9): Der Trainer nutzt dasselbe Python und dieselben PyTorch-Dateien wie Bild und Video, Smart App Control urteilt also gleich; ein älterer zeigt einmal „Neu einrichten“. [LoRAs](docs/de/LORAS.md)
 - **Klare Augen, sicheres Deinstallieren** (1.8.8): „Gesicht nachrechnen“ aus dem Foto richtet an Augen, Nase und Mund aus und blendet beim Wegdrehen zurück; Deinstallieren behält die Modelle, wenn nicht anders gewählt. [Augen](docs/de/AUGENKORREKTUR.md)
-- **Im Video tauschen** (1.8.7): andere Kleidung, Objekte oder Haltung in einem fertigen Clip, oder eine andere Person macht seine Bewegung; Kamera und Ton bleiben. Dazu „Gesicht mit Ton nachrechnen“ gegen breiige Zähne. [So geht's](docs/de/VIDEO_TAUSCHEN.md)
 
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **Im Video tauschen** (1.8.7): andere Kleidung, Objekte oder Haltung in einem fertigen Clip, oder eine andere Person macht seine Bewegung; Kamera und Ton bleiben. Dazu „Gesicht mit Ton nachrechnen“ gegen breiige Zähne. [So geht's](docs/de/VIDEO_TAUSCHEN.md)
 - **Blocking leicht zu finden** (1.8.6): eigener Reiter unter Generieren, Klappmenü an jeder Videoszene im Studio, vom Laden des Modells bis zu Beispiel-Blocking, Blender-Skript und Prompt-Vorlage. [So geht's](docs/de/BLOCKING.md)
 - **Vom grauen Blocking zur Filmszene** (1.8.5): MiniMax H3 nimmt ein Blocking aus Blender als `<Video 1>` für Kamera und Bewegung; Charakterblätter mit nachgerechneten Gesichtern. [So geht's](docs/de/BLOCKING.md)
 - **Import-Prüfung, Lizenzen, Korrekturen** (1.8.1–1.8.4): Importe werden geprüft und repariert (Windows-Szenen auf dem Mac), Lizenz jedes Teils, INT8-Beleg je Auftrag. [Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.4)
@@ -555,7 +557,6 @@ Dezember 2026: NVAI-open 1.9.0 für Windows, ein Zwischenrelease ([Release-Notiz
 - **Einrichtungsassistent** (1.5.0): „Einrichten …“ im Klappmenü der Speicher-Anzeige prüft den Rechner, misst das Modell-Laufwerk und richtet passende Modelle ein; nach einem Update öffnet er sich einmal. [Einzelheiten](docs/de/MODELLE.md#einrichtungsassistent-seit-150)
 - **Agenten führen das Studio** (1.5.0): Über MCP liest ein Agent die Anleitung, sieht seine Ergebnisse selbst an und schätzt die Zeit, von deiner Idee zu Szenen, Takes und Schnitt. [Einzelheiten](docs/CLAUDE_CODE.md#from-an-idea-to-a-project) (englisch)
 - **Türkçe** (1.5.0): Türkisch steht jetzt neben Deutsch, 简体中文 und Français in der Sprachliste oben rechts (Chinesisch und Französisch auf Grundlage eines Beitrags von NeoTiko, [#4](https://github.com/Mantux775/NVAI-open/pull/4)).
-- **Kleinere und ältere Radeons** (1.5.0, experimentell): LTX-2.5 mit Ton über Vulkan, schärferes Wan 2.2 TI2V, GGUF-Modelle auch auf Radeons mit 8 GB und ROCm, eine grobe Zeit an jedem Modell. [Welche Karte welche Modelle bekommt](docs/de/KARTEN.md)
 
 </details>
 
@@ -587,7 +588,7 @@ Schritt für Schritt: [docs/de/STUDIO.md](docs/de/STUDIO.md)
 
 Ist eine Person klein im Bild (ab den Knien oder ganz), malen Videomodelle die Augen als verschwommene Löcher: MiniMax H3 fasst je 32 × 32 Pixel zu einer Einheit zusammen, in 1344 × 768 ist ein Gesicht von rund 105 px nur drei Einheiten hoch und ein Auge kleiner als eine. Die Pupillen fehlten schon ab dem ersten Bild, mit jedem Seed.
 
-1. **Näher heran:** ab der Hüfte hat das Gesicht 250 px und mehr.
+1. **Näher heran:** ab der Hüfte hat das Gesicht 250 px und mehr. NVAI misst in jedem neuen Bild den Augenabstand und warnt unter etwa 30 px; ein solches Standbild besser näher neu erzeugen als nachrechnen.
 2. **Erst Entwurf, dann Final:** einen Take als Entwurf prüfen, dann rechnet „⇧ Final rechnen“ (Generieren) bzw. „⇧ Final“ (Studio) ihn mit demselben Seed in 1920 × 1088. Die Pupillen blieben im Test.
 3. **Gesicht nachrechnen:** „☺ Gesicht nachrechnen“ unter einem Ergebnis (Generieren) oder unter den Takes einer Szene (Studio) malt das Gesicht mit FLUX 3 aus dem Originalfoto neu und legt es in jedem Bild auf den laufenden Kopf, rund 75 s für 3 s Video. Für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.
 
@@ -691,6 +692,7 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 - **Zuerst der Weg:** nur Text, Startbild, Start und Ende, Schleife, Layout-Video oder Verlängern; angeboten wird nur, was zum Weg passt.
 - **Körper in schneller Bewegung** (Tanz, Sport, Akrobatik): Wan 2.2 A14B in 720p. Beim Turnen blieb der Körper in jedem Bild anatomisch richtig, wo LTX-2.5 ihn verschmierte; 5 s in rund 5 Minuten. Die Zahl der Personen nennen („exactly one dancer“).
 - **1080p ist schneller:** Auf NVIDIA (ab RTX 20) rechnet LTX-2.5 die Attention vorgewählt in INT8: 5 s in 1080p in rund 160 statt 209 s, höchste Qualität (DFR) in rund 330 s, dieselben Gesichter, gleich scharf. Ein Entwurf in 720p dauert rund 75 s.
+- **Ein Anfang, der steht:** Nach dem Startbild steht LTX-2.5 bis 1,2 s. Rund 1,4 s länger erzeugen, im Schnitt danach einsteigen und die Handlung als schon laufend schreiben („is singing“, nicht „starts to“).
 - **1080p direkt, nicht hochskaliert:** für 1080p gleich in 1080p erzeugen (LTX-2.5 rechnet dafür selbst in zwei Stufen). „⤡ Hochskalieren“ (RelayVSR) gibt es weiter, empfohlen ist es nicht: bei schneller Bewegung rundete es Kanten, schärfte sie zu stark und erfand Inhalte.
 - **Auf einer Radeon:** LTX-2.5 startet mit 1280 × 704; 1080p lief dort noch nicht sicher durch, Generieren warnt bei dieser Wahl.
 - **Zerlaufener Produktdruck** (MiniMax H3 beim Produktersatz, LTX, Wan): „🏷 Druck wiederherstellen“ legt den echten Druck aus einem scharfen Bild derselben Produktseite zurück aufs Video, so weich wie das Video ringsum; bei einem Foto das Etikett als Rechteck aufziehen. Wird eine Einstellung nicht gefunden (kleines Produkt neben einem Gesicht), dort ein grobes Rechteck um das Produkt ziehen. Nur CPU.

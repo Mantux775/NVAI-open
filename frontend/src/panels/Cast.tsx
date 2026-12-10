@@ -73,13 +73,18 @@ interface Props {
   studioEvent?: StudioChangedEvent | null
   onOpenStudio?: (projectId: string) => void
   onShowModels: () => void
+  /** aus dem Studio („Karte öffnen“, seit 1.9.1): diese Karte zeigen; n zählt je Klick hoch */
+  focusCard?: { id: string; n: number } | null
 }
 
 export function CastWorkspace({ modeBar, splitter, projects, projectId, onChooseProject, onProjectsChanged, models,
-  studioEvent, onOpenStudio, onShowModels }: Props) {
+  studioEvent, onOpenStudio, onShowModels, focusCard }: Props) {
   const [p, setP] = useState<StudioProject | null>(null)
   const [catalog, setCatalog] = useState<CastCatalog | null>(null)
-  const [cardId, setCardId] = useState('')
+  const [cardId, setCardId] = useState(focusCard?.id ?? '')
+  useEffect(() => {
+    if (focusCard?.id) setCardId(focusCard.id)
+  }, [focusCard?.n]) // eslint-disable-line react-hooks/exhaustive-deps -- nur bei einem neuen Klick
   const [error, setError] = useState<string | null>(null)
   const [zoom, setZoom] = useState<{ ids: string[]; index: number } | null>(null)
   const [newName, setNewName] = useState('')

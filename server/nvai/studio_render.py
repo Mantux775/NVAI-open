@@ -12,7 +12,10 @@ nur der Export selbst.
 
 Einpassen: Weicht das Seitenverhältnis höchstens 5 % ab, füllt das Bild den Rahmen und der Rand wird abgeschnitten
 (LTX-2.5 rechnet 1080p als 1920 × 1088: 8 Zeilen weg statt das ganze Bild um 0,7 % zu verkleinern und
-schwarze Ränder); sonst passt es mit schwarzen Rändern hinein.
+schwarze Ränder); sonst passt es mit schwarzen Rändern hinein. Seit 1.9.1 wählt der Plan die Art ("fit"): "fit" wie
+eben, "fill" füllt immer und schneidet ab (waagerechte Lage "fit_anchor_x", 0 links bis 1 rechts), "blur" zeigt das
+ganze Bild vor einer unscharfen, abgedunkelten Vergrößerung desselben Bildes statt schwarzer Balken (Social-Paket:
+16:9-Film im Hochformat).
 
 Bild: V1 unten, V2, V3 … darüber (deckend, ins Format eingepasst); ausgeblendete Spuren fehlen im Plan. Ein Übergang
 am Anfang eines Clips mischt ihn mit dem vorherigen Clip derselben Spur (ohne den mit dem Bild darunter bzw. Schwarz);
@@ -36,7 +39,7 @@ from typing import Any
 
 import av
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageFilter, ImageOps
 from scipy.signal import lfilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "comfy_nodes"))
@@ -118,10 +121,55 @@ def pick_encoder(codec: str, width: int, height: int, fps: Fraction, bitrate: in
 
 # -------------------------------------------------------------------------------------------- Bilder
 
+FIT_MODE = "fit"     # Art des Einpassens aus dem Plan (siehe Moduldoku)
+FIT_ANCHOR_X = 0.5   # bei "fill": waagerechte Lage des Ausschnitts
+PROJECT_SIZE = (0, 0)  # Format des Projekts: Texte laufen in seinem Bildbereich mit (Social-Paket, seit 1.9.1)
+SAFE_AREA = (0.0, 0.0, 0.0, 0.0)  # oben, rechts, unten, links: Texte bleiben dort heraus (Social-Paket, seit 1.9.1)
+
+
+def content_rect(w: int, h: int) -> tuple[float, float, float, float]:
+    """Wo ein Bild im Projektformat im Ausgabebild landet (wie fit): links, oben, Breite, Höhe. Texte der Textspur
+    werden darin gezeichnet, damit sie im Hoch- oder Feedformat so groß und so platziert sind wie im Film selbst."""
+    pw, ph = PROJECT_SIZE
+    if not pw or not ph:
+        return 0.0, 0.0, float(w), float(h)
+    cover = FIT_MODE == "fill" or abs((pw / ph) / (w / h) - 1.0) <= COVER_TOLERANCE
+    s = (max if cover else min)(w / pw, h / ph)
+    nw, nh = pw * s, ph * s
+    x = (w - nw) / 2 if nw <= w else -(nw - w) * FIT_ANCHOR_X
+    return x, (h - nh) / 2, nw, nh
+
+
+def text_frame(w: int, h: int) -> tuple[tuple[float, float, float, float], float]:
+    """Wohin Texte gezeichnet werden: Rahmen für die Lage (links, oben, Breite, Höhe) und die Bezugshöhe für ihre
+    Größe. Sonst der Bildbereich des Projekts (content_rect); bei „fill“ mit anderem Seitenverhältnis der sichtbare
+    Ausschnitt in der Größe wie bei „blur“, damit Titel nicht links und rechts abgeschnitten werden."""
+    pw, ph = PROJECT_SIZE
+    if pw and ph and FIT_MODE == "fill" and abs((pw / ph) / (w / h) - 1.0) > COVER_TOLERANCE:
+        rect, ref = (0.0, 0.0, float(w), float(h)), ph * min(w / pw, h / ph)
+    else:
+        rect = content_rect(w, h)
+        ref = rect[3]
+    return safe_rect(rect, w, h), ref
+
+
+def safe_rect(rect: tuple[float, float, float, float], w: int, h: int) -> tuple[float, float, float, float]:
+    """Textrahmen auf die Sicherheitsränder (SAFE_AREA) beschneiden: Die Lage der Texte bezieht sich dann auf den
+    sicheren Teil, ihre Größe bleibt. Liegt der Rahmen ganz außerhalb, bleibt er unverändert."""
+    top, right, bottom, left = SAFE_AREA
+    if not any(SAFE_AREA):
+        return rect
+    x0, y0 = max(rect[0], w * left), max(rect[1], h * top)
+    x1, y1 = min(rect[0] + rect[2], w * (1 - right)), min(rect[1] + rect[3], h * (1 - bottom))
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return rect
+    return x0, y0, x1 - x0, y1 - y0
+
+
 def target_size(w: int, h: int, width: int, height: int) -> tuple[int, int]:
-    """Größe, auf die ein Bild für das Ausgabeformat skaliert wird: füllend bei fast gleichem Seitenverhältnis,
-    sonst einpassend (siehe Moduldoku)."""
-    cover = abs((w / h) / (width / height) - 1.0) <= COVER_TOLERANCE
+    """Größe, auf die ein Bild für das Ausgabeformat skaliert wird: füllend bei fast gleichem Seitenverhältnis
+    (oder immer bei "fill"), sonst einpassend (siehe Moduldoku)."""
+    cover = FIT_MODE == "fill" or abs((w / h) / (width / height) - 1.0) <= COVER_TOLERANCE
     scale = (max if cover else min)(width / w, height / h)
     return max(2, int(round(w * scale))), max(2, int(round(h * scale)))
 
@@ -134,12 +182,28 @@ def fit(img: np.ndarray, width: int, height: int) -> np.ndarray:
     nw, nh = target_size(w, h, width, height)
     if (nw, nh) != (w, h):
         img = np.asarray(Image.fromarray(img).resize((nw, nh), Image.LANCZOS))
-    canvas = np.zeros((height, width, 3), np.uint8)
-    x, y = (width - nw) // 2, (height - nh) // 2
+    canvas = (blur_background(img, width, height) if FIT_MODE == "blur" and (nw < width or nh < height)
+              else np.zeros((height, width, 3), np.uint8))
+    x = (width - nw) // 2 if nw <= width else -int(round((nw - width) * FIT_ANCHOR_X))
+    y = (height - nh) // 2
     sx, sy, dx, dy = max(0, -x), max(0, -y), max(0, x), max(0, y)
     cw, ch = min(nw - sx, width - dx), min(nh - sy, height - dy)
     canvas[dy:dy + ch, dx:dx + cw] = img[sy:sy + ch, sx:sx + cw]
     return canvas
+
+
+def blur_background(img: np.ndarray, width: int, height: int) -> np.ndarray:
+    """Hintergrund für "blur": dasselbe Bild füllend, stark verkleinert, weichgezeichnet, wieder vergrößert und
+    abgedunkelt (rund 3 ms je 1080 × 1920; die Rechnung läuft in 1/16 der Größe)."""
+    h, w = img.shape[:2]
+    s = max(width / w, height / h) / 16.0
+    sw, sh = max(2, int(round(w * s))), max(2, int(round(h * s)))
+    small = Image.fromarray(img).resize((sw, sh), Image.BILINEAR)
+    cw, ch = min(sw, max(2, width // 16)), min(sh, max(2, height // 16))
+    left, top = (sw - cw) // 2, (sh - ch) // 2
+    small = small.crop((left, top, left + cw, top + ch)).filter(ImageFilter.GaussianBlur(1.5))
+    big = np.asarray(small.resize((width, height), Image.BILINEAR), dtype=np.float32)
+    return (big * 0.55).astype(np.uint8)
 
 
 class VideoSource:
@@ -620,9 +684,10 @@ def draw_texts(canvas: np.ndarray, texts: list[dict[str, Any]], t: float) -> np.
     if not active:
         return canvas
     h, w = canvas.shape[:2]
+    (rx, ry, rw, rh), size_h = text_frame(w, h)
     base = Image.fromarray(canvas).convert("RGBA")
     for x, st in sorted(active, key=lambda a: (int(a[0].get("layer") or 1), float(a[0]["start"]))):
-        img = render_text_block(x, h, st)
+        img = render_text_block(x, int(round(size_h)), st)
         if img is None:
             continue
         if st["rotation"]:
@@ -630,8 +695,8 @@ def draw_texts(canvas: np.ndarray, texts: list[dict[str, Any]], t: float) -> np.
         op = min(1.0, st["opacity"])
         if op < 1.0:
             img.putalpha(img.getchannel("A").point(lambda v: int(v * op)))
-        left = int(round(st["x"] * w - img.width / 2))
-        top = int(round(st["y"] * h - img.height / 2))
+        left = int(round(rx + st["x"] * rw - img.width / 2))
+        top = int(round(ry + st["y"] * rh - img.height / 2))
         l0, t0 = max(0, -left), max(0, -top)
         r0, b0 = min(img.width, w - left), min(img.height, h - top)
         if r0 <= l0 or b0 <= t0:
@@ -815,8 +880,13 @@ def main(argv: list[str]) -> None:
     if len(argv) not in (2, 3):
         raise SystemExit(__doc__)
     plan = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
-    global LANG
+    global LANG, FIT_MODE, FIT_ANCHOR_X, PROJECT_SIZE, SAFE_AREA
     LANG = "de" if plan.get("lang") == "de" else "en"
+    FIT_MODE = plan.get("fit") if plan.get("fit") in ("fit", "fill", "blur") else "fit"
+    FIT_ANCHOR_X = min(1.0, max(0.0, float(plan.get("fit_anchor_x", 0.5))))
+    PROJECT_SIZE = tuple(int(v) for v in (plan.get("project_size") or (0, 0)))[:2]
+    safe = plan.get("safe_area") or (0, 0, 0, 0)
+    SAFE_AREA = tuple(min(0.45, max(0.0, float(v))) for v in safe[:4]) if len(safe) >= 4 else (0.0, 0.0, 0.0, 0.0)
     emit(**render(plan, argv[1], argv[2] if len(argv) == 3 else None))
 
 

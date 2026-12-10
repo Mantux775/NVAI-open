@@ -43,6 +43,8 @@ import { SCALE_MAX, SCALE_MIN, clipEnd, clipLength, clipScaleAt, clipSpeed, deci
 import { ASSET_MIME, selIds, TRANSITION_LABEL, type Selection } from './Timelines'
 import { startImageUse } from '../videoStart'
 import { Section } from './Section'
+import { SceneCast, sceneCastSummary } from './SceneCast'
+import { bestStart } from './faces'
 import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
 import { BlockingGuide, takesBlocking } from '../components/BlockingGuide'
 import { VideoEditPanel } from '../components/VideoEdit'
@@ -67,6 +69,8 @@ interface Props {
   onPlayhead: (t: number) => void
   /** Reiter „Modelle“ öffnen, wenn ein Modell fehlt */
   onShowModels?: () => void
+  /** Generieren → Charakterblätter mit diesem Projekt öffnen, auf Wunsch bei einer Karte (seit 1.9.1) */
+  onOpenCast?: (cardId?: string) => void
   /** Konzept „NVAI im Fluss“, Bildschirm E (seit 0.5.42): Startbild-Aufträge, Fortschritt, Downloads und „In den Schnitt“
    *  vom Studio, damit der Zustand oben in der Szene stimmt */
   flow?: SceneFlow
@@ -194,7 +198,7 @@ function Seconds({ label, value, onCommit, min = 0, p }: {
   )
 }
 
-export function Inspector({ project, selection, models, active, onCommand, onGenerate, onSelect, asset, playhead, onDeleteAsset, onSpeed, onPlayhead, onShowModels, flow }: Props) {
+export function Inspector({ project, selection, models, active, onCommand, onGenerate, onSelect, asset, playhead, onDeleteAsset, onSpeed, onPlayhead, onShowModels, onOpenCast, flow }: Props) {
   const p = project
   if (!selection) return <ProjectProps p={p} models={models} onCommand={onCommand} onShowModels={onShowModels} />
   if (selection.type === 'asset') {
@@ -203,7 +207,7 @@ export function Inspector({ project, selection, models, active, onCommand, onGen
   if ((selection.ids?.length ?? 1) > 1) return <ManyProps p={p} selection={selection} onCommand={onCommand} onGenerate={onGenerate} onSelect={onSelect} />
   if (selection.type === 'scene') {
     const s = p.scenes.find((x) => x.id === selection.id)
-    return s ? <SceneProps key={s.id} p={p} s={s} models={models} active={active} onCommand={onCommand} onGenerate={onGenerate} onShowModels={onShowModels} flow={flow} /> : null
+    return s ? <SceneProps key={s.id} p={p} s={s} models={models} active={active} onCommand={onCommand} onGenerate={onGenerate} onShowModels={onShowModels} onOpenCast={onOpenCast} flow={flow} /> : null
   }
   if (selection.type === 'clip') {
     const c = p.clips.find((x) => x.id === selection.id)
@@ -309,7 +313,7 @@ const focusUsed = { n: 0 }
 /** Eigenschaften einer Szene. Konzept „NVAI im Fluss“, Bildschirm E (seit 0.5.42): oben Zustand und passender Knopf,
  * Modell, Weg (Videoszenen), Prompt, was das Modell dazu kann, Takes; Seltenes unter „Feineinstellung“; „Neu erzeugen“
  * und „In den Schnitt“ stehen fest unten. Vorher wanderten die Knöpfe mit langen Eigenschaften nach unten. */
-function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels, flow }: {
+function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels, onOpenCast, flow }: {
   p: StudioProject
   s: StudioScene
   models: ModelInfo[]
@@ -317,6 +321,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
   onCommand: Props['onCommand']
   onGenerate: Props['onGenerate']
   onShowModels?: () => void
+  onOpenCast?: (cardId?: string) => void
   flow?: SceneFlow
 }) {
   const update = (fields: Record<string, unknown>) => onCommand('scene.update', { id: s.id, ...fields })
@@ -418,6 +423,14 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
           onModelClick={openModel} onShowModels={onShowModels} />
         {blocked && <p className="warn-banner small">{blocked}</p>}
       </div>
+      {s.lane === 'video' && (
+        // Charakterkarten zuerst (Nutzer 9.12.2026: „gut zu finden … als aufklappmenü direkt als erstes“): ihre Ansichten
+        // gehen als Referenzen ins Startbild bzw. Standbild, ihre Beschreibung vor den Prompt
+        <Section id="scene.cast" className="st-sec-cast" defaultOpen
+          title={t('Charakterkarten', 'Character cards')} summary={sceneCastSummary(p, s)}>
+          <SceneCast p={p} s={s} update={update} onOpenCast={onOpenCast} />
+        </Section>
+      )}
       {video && (
         <div ref={wayBox} className="sf-stack">
           <WaySeg p={p} s={s} model={model} onWay={setWay} />
@@ -476,11 +489,6 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
           <SceneCharacters p={p} s={s} models={models} active={active} update={update} hint={false} />
         </Section>
       )}
-      {model && (
-        <Section id="scene.options" title={t('Optionen', 'Options')} summary={optionsSummary(p, s, model)}>
-          <SceneToggles p={p} s={s} model={model} models={models} update={update} />
-        </Section>
-      )}
       {s.lane === 'video' && s.take && (
         <Section id="scene.face" title={t('Gesicht nachrechnen', 'Recompute face')}
           summary={q.face_method === 'video' || s.face?.talking ? t('mit Ton', 'with sound')
@@ -499,6 +507,12 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
         <Section id="scene.print" title={t('Druck wiederherstellen', 'Restore print')} summary={printState.text}
           warn={printState.warn}>
           <SceneTextRestore p={p} s={s} busy={state.key === 'running' || state.key === 'waiting'} update={update} />
+        </Section>
+      )}
+      {/* Optionen (DFR, Zeitlupe …) unten vor der Feineinstellung: die Vorgaben passen meist (Nutzer 9.12.2026) */}
+      {model && (
+        <Section id="scene.options" title={t('Optionen', 'Options')} summary={optionsSummary(p, s, model)}>
+          <SceneToggles p={p} s={s} model={model} models={models} update={update} />
         </Section>
       )}
       <Section id="scene.fine" title={t('Feineinstellung', 'Advanced settings')} openSignal={fineSignal}
@@ -918,8 +932,8 @@ function refsSummary(p: StudioProject, s: StudioScene, model: ModelInfo | undefi
   const q = s.params ?? {}
   const refs: string[] = q.reference_asset_ids ?? []
   const maxRefs = Number(f?.references ?? 0)
-  const chars = p.characters ?? []
-  const chosen: string[] = q.characters ?? []
+  const chars = (p.characters ?? []).filter((c) => !(c.images ?? []).length) // Karten: eigener Abschnitt oben
+  const chosen: string[] = (q.characters ?? []).filter((id: string) => chars.some((c) => c.id === id))
   const sound = String(q.audio_prompt ?? '')
   const speaks = s.kind === 'video' && !!f?.audio_input
   const hasRefs = maxRefs > 0 || refs.length > 0
@@ -1234,7 +1248,9 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
       const variants = await api.jobAssets(job.id)
       // Startbild nur setzen, wenn inzwischen kein anderes gewählt wurde (vorher überschrieb das Ergebnis die Wahl)
       const now = latest.current.scenes.find((x) => x.id === s.id)
-      if (variants[0] && (!now || (now.params?.image_asset_id ?? null) === before)) set(variants[0].id)
+      // die Variante mit sauberem Gesicht (seit 1.9.1: die erste, außer ihr Gesicht ist zu klein)
+      const pick = bestStart(variants)
+      if (pick && (!now || (now.params?.image_asset_id ?? null) === before)) set(pick.id)
       setGen({ busy: false, error: null, variants })
     } catch (e) {
       setGen({ busy: false, error: e instanceof Error ? e.message : String(e), variants: [] })
@@ -1559,7 +1575,8 @@ function SceneCharacters({ p, s, models, active, update, hint = true }: {
   /** false: ohne Figuren nichts zeigen (der Hinweis steht dann unter „Feineinstellung“) */
   hint?: boolean
 }) {
-  const chars = p.characters ?? []
+  // Karten mit Bildern wählt der Abschnitt „Charakterkarten“ oben; hier nur Figuren aus LoRA und Stimme
+  const chars = (p.characters ?? []).filter((c) => !(c.images ?? []).length)
   const params = s.params || {}
   const chosen: string[] = params.characters ?? []
   const model = models.find((m) => m.id === (s.model_id || active?.[s.kind === 'image' ? 'image' : 'video']))

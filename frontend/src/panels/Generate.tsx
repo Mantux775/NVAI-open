@@ -198,7 +198,7 @@ interface Props {
    *  passend umschalten; n zählt bei jedem Klick hoch */
   focus?: { jobId: string; n: number } | null
   /** Willkommen-Bildschirm: mit diesem Reiter anfangen; n zählt bei jedem Klick hoch */
-  preset?: { mode: Mode; n: number } | null
+  preset?: { mode: Mode; n: number; projectId?: string; cardId?: string } | null
   /** „Ins Studio“ unter einem Ergebnis: das Projekt öffnen, die neue Szene gewählt */
   onOpenStudio?: (projectId: string, sceneId?: string | null) => void
   /** Studio-Projekt geändert (Charakterblätter laden ihre Karten neu) */
@@ -2303,6 +2303,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Willkommen-Bildschirm: mit diesem Reiter anfangen
   useEffect(() => {
     if (preset) setMode(preset.mode)
+    // aus dem Studio (Charakterkarten der Szene, seit 1.9.1): dieses Projekt wählen, Liste neu laden (neues Projekt)
+    if (preset?.projectId) {
+      chooseProject(preset.projectId)
+      refreshProjects()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nur bei einem neuen Klick
   }, [preset?.n])
   // Auftragsleiste „Zeigen“ (Bildschirm F): diesen Auftrag samt Ergebnis zeigen, den Reiter passend umschalten; läuft er
@@ -3912,7 +3917,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         style={leftWidth ? { gridTemplateColumns: `${leftWidth}px 9px minmax(0, 1fr)` } : undefined}>
         <CastWorkspace modeBar={modeBar} splitter={splitter} projects={projects} projectId={projectId}
           onChooseProject={chooseProject} onProjectsChanged={refreshProjects} models={models} studioEvent={studioEvent}
-          onOpenStudio={onOpenStudio ? (id) => onOpenStudio(id) : undefined} onShowModels={onShowModels} />
+          onOpenStudio={onOpenStudio ? (id) => onOpenStudio(id) : undefined} onShowModels={onShowModels}
+          focusCard={preset?.mode === 'cast' && preset.cardId ? { id: preset.cardId, n: preset.n } : null} />
       </div>
     )
   }

@@ -1058,7 +1058,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
                 <span>{t('Format', 'Format')}</span>
                 <div className="wz-chips">
                   <button className={`wz-chip${!portrait ? ' sel' : ''}`} onClick={() => setPortrait(false)}>{t('Quer 16:9 (YouTube)', 'Landscape 16:9 (YouTube)')}</button>
-                  <button className={`wz-chip${portrait ? ' sel' : ''}`} onClick={() => setPortrait(true)}>{t('Hochkant 9:16 (Shorts)', 'Portrait 9:16 (Shorts)')}</button>
+                  <button className={`wz-chip${portrait ? ' sel' : ''}`} onClick={() => setPortrait(true)}>{t('Hochkant 9:16 (Shorts, TikTok, Reels)', 'Portrait 9:16 (Shorts, TikTok, Reels)')}</button>
                 </div>
               </div>
             </div>
@@ -1522,6 +1522,8 @@ export function WizardCoach({ running, onClose }: { running: number; onClose: ()
         <li>{t('Takes prüfen: eine Szene anklicken, rechts unter „Takes“. Gefällt einer nicht: „Neu erzeugen“.', 'Check the takes: click a scene, see "Takes" on the right. Don\'t like one: "Generate again".')}</li>
         <li>{t('„Übernehmen ↓“ legt alles in den Schnitt.', '"Conform ↓" puts everything into the edit.')}</li>
         <li>{t('Format wählen und „Exportieren“.', 'Pick a format and "Export".')}</li>
+        <li>{t('Für TikTok, Instagram oder Facebook: „Social …“ neben „Exportieren“ macht die Fassungen je Plattform mit Untertiteln, Begleittext und deiner Freigabe.',
+          'For TikTok, Instagram or Facebook: "Social …" next to "Export" makes the versions per platform with subtitles, a post text and your approval.')}</li>
       </ol>
     </div>
   )

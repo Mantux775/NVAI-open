@@ -267,6 +267,19 @@ image: …") goes into the prompt with one click, and the LoRAs of the cards com
 video format shows up as a size (1920 × 1088 for 1080p, models with 2 MP such as FLUX 3), and the prompt then ends on
 "The picture fills the whole frame from edge to edge." "Recompute face" afterwards takes the close-up of the card.
 
+**Character cards in the scene (since 1.9.1):** select a picture or video scene; **Character cards** is the first
+section of its settings. Click the cards seen in the shot (point at a picture for a large preview next to the
+settings). Per chosen card the small pictures are its views; the marked ones go into "Generate start image" as
+reference images (a person: close-up and main image; for a side shot mark the side). The cards' descriptions come
+before the prompt, their LoRAs along. "Open card" and "Open character sheets" switch to Generate → Character sheets
+with this project. Choose only who is seen: every extra person costs face size.
+
+**Faces in start images are measured (since 1.9.1):** NVAI measures the faces in every new image (the distance between
+the eyes, converted to 1080 rows). Under about 30 px the eyes broke in the video, and recomputing such a face made it
+crooked; 33 px held. The scene then says "face too small", and of the two variants from "Generate start image" the
+Studio takes the one with the larger face. Create such a shot again closer (a medium shot or closer) instead of
+recomputing it; "☺ Recompute face" refuses faces that small in images.
+
 ## Tools, right-click and tracks
 
 - **Selection (V):** drag to move and trim, drag a box to select several; Shift- or Ctrl-click adds or removes one.
@@ -409,6 +422,11 @@ only one video model is downloaded.
   copy for editing" under "Generate → Video" turns it off.
 - **No needless rescaling:** clips within 5 % of the project's aspect ratio fill the frame (LTX-2.5 renders 1080p as
   1920 × 1088, and the export cuts off the 8 extra rows), others get black bars.
+- **Take check (since 1.9.0):** every new video take is measured right after it is made, and a mark at the take says
+  what it found: a picture that barely moves, frozen frame changes, a background that stands still, small faces, and
+  since 1.9.1 a start that stands still. After the start image LTX-2.5 stood still for 0.6–1.2 s before it moved
+  (measured on 21 clips); a clip that should move from its first frame on screen needs that much more length, cut off
+  at the start, and a prompt that describes the action as already going ("is singing", not "starts to").
 
 ## Keyboard
 
@@ -442,7 +460,9 @@ only one video model is downloaded.
 |---|---|
 | YouTube 1080p (H.264) | 1920 × 1080, 24 Mbit/s |
 | YouTube 4K (H.265) | 3840 × 2160, 40 Mbit/s |
-| Vertical 1080 × 1920 (Shorts) | H.264, 10 Mbit/s |
+| Vertical 1080 × 1920 (Shorts, Reels, TikTok) | H.264, 10 Mbit/s |
+| Feed 1080 × 1350 (4:5, Instagram, Facebook) | H.264, 10 Mbit/s (since 1.9.1) |
+| Square 1080 × 1080 (1:1) | H.264, 10 Mbit/s (since 1.9.1) |
 | AV1 1080p (small) | 6 Mbit/s |
 | Project format (H.264) | in the size of the project |
 | Lossless master (MKV, FFV1) | pixel-exact, for archiving and further work |
@@ -452,6 +472,33 @@ The export uses your card's video encoder (NVENC, AMF or Quick Sync, otherwise s
 the export says which one ran), mixes the sound to −14 LUFS, the loudness YouTube plays at, and runs in its own queue,
 so you can keep generating. More than 24 Mbit/s hardly helps at 1080p: 12, 24 and 40 Mbit/s measured 42.3, 42.8 and
 43.0 dB.
+
+**A landscape film in a vertical or feed format (since 1.9.1):** the whole picture over a blurred, darkened copy of
+itself instead of black bars. Over REST and MCP `fit` also chooses `fill` (fill the frame from the middle, cuts a lot off
+left and right) or `fit` (black bars as before). Text blocks of the text tracks stay with the film: as large and
+in the same place as in the film's own picture, and with `fill` inside the visible frame at the same size, so titles
+are not cut off.
+
+**For social media (since 1.9.1):** "Social …" next to Export opens versions for TikTok, Instagram Reels, Instagram
+Feed, Facebook Reels and Facebook Feed. Formats that platforms share are rendered once (TikTok, Reels: 1080 × 1920;
+both feeds: 1080 × 1350). Choose how the landscape film goes into the vertical frame and the language of the post
+text; "Suggest" lets the local language model write a hook line, one or two sentences and 4 to 6 hashtags from the
+project's title and scenes (about 15 s), which you can edit. "Create package" exports the versions and puts the text
+as "Social <date>.txt" into the project folder. Each package shows its progress, the videos, the text and "Approve".
+Nothing is posted: the platforms only accept uploads through their own reviewed developer apps, so you upload the
+package yourself; an edit longer than a platform allows is flagged. "Facebook Video 16:9" adds a landscape version
+(1920 × 1080). Texts stay inside each version's safe area: in 9:16 clear of the buttons on the right and the account
+and caption at the bottom, in the other formats a narrow margin. "Show the spoken lines as subtitles" (preselected as
+soon as someone speaks) first puts every spoken line on a text track of its own, so you can change them there.
+
+**Subtitles from the spoken lines (since 1.9.1):** many people watch without sound. Every line of a narrator scene and
+every line a video speaks (the quoted text in its prompt, `says "…"`) becomes a subtitle block with the "subtitle"
+preset, wrapped to the width of the picture; a long line runs as several subtitles in a row, at most two rows each.
+Running it again replaces the subtitles made that way and leaves your own text blocks alone. In the Social dialog, or
+for agents `text.subtitles` (optional `size`, `y`). The SRT file next to every export stays as before.
+
+**From an idea to a social video:** the assistant with a narrated or scenario path in "Portrait 9:16 (Shorts, TikTok,
+Reels)", generate, "Conform", then "Social …" with subtitles: versions per platform, post text, your approval.
 
 **Music lower under speech (ducking, since 1.7.0):** a project setting on the right (project panel, below the video
 scenes). On export the music, that is every sound clip on an audio track without a lane, drops by 10 dB under each

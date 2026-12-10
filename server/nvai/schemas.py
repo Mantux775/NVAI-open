@@ -510,7 +510,7 @@ class VhsRequest(BaseModel):
 
 
 ExpandTarget = Literal["image", "video", "video_sound", "video_multishot", "video_start", "sfx", "music",
-                       "music_sa3", "3d", "translate", "storyboard"]
+                       "music_sa3", "3d", "translate", "storyboard", "social"]
 
 
 class ScenarioPlanRequest(BaseModel):

@@ -275,6 +275,20 @@ gewähltem Projekt steht sein Videoformat unter den Größen (1920 × 1088 für 
 der Prompt endet dann auf „The picture fills the whole frame from edge to edge.“ „Gesicht nachrechnen“ nimmt danach die
 Nahaufnahme der Karte.
 
+**Charakterkarten in der Szene (seit 1.9.1):** Eine Bild- oder Videoszene wählen; **Charakterkarten** ist der erste
+Abschnitt ihrer Einstellungen. Die Karten anklicken, die in der Einstellung zu sehen sind (beim Zeigen auf ein Bild
+erscheint es groß neben den Einstellungen). Je gewählter Karte zeigen kleine Bilder ihre Ansichten; die markierten gehen
+bei „Startbild erzeugen“ als Referenzbilder mit (eine Person: Nahaufnahme und Hauptbild; für eine Seitenaufnahme die
+Seite markieren). Die Beschreibungen der Karten kommen vor den Prompt, ihre LoRAs gehen mit. „Karte öffnen“ und
+„Charakterblätter öffnen“ wechseln zu Generieren → Charakterblätter mit diesem Projekt. Nur wählen, wer zu sehen ist:
+Jede weitere Person kostet Gesichtsgröße.
+
+**Gesichter im Startbild werden gemessen (seit 1.9.1):** NVAI misst in jedem neuen Bild die Gesichter (Augenabstand,
+umgerechnet auf 1080 Zeilen). Unter etwa 30 px wurden die Augen im Video defekt, und Nachrechnen machte das Gesicht
+schief; 33 px hielten. Die Szene meldet dann „Gesicht zu klein“, und von den zwei Varianten bei „Startbild erzeugen“
+nimmt das Studio die mit dem größeren Gesicht. Solche Einstellungen näher neu erzeugen (halbnah oder näher), statt sie
+nachzurechnen; „☺ Gesicht nachrechnen“ lehnt so kleine Gesichter in Bildern ab.
+
 ## Werkzeuge, Rechtsklick und Spuren
 
 - **Auswahl (V):** Ziehen verschiebt und trimmt, ein Rahmen wählt mehrere; Umschalt- oder Strg-Klick nimmt einzelne
@@ -427,6 +441,11 @@ sich das Modell einer Videoszene jetzt auch ändern, wenn nur ein Videomodell ge
 - **Kein unnötiges Skalieren:** Clips, deren Seitenverhältnis höchstens 5 % vom Projekt abweicht, füllen den Rahmen
   (LTX-2.5 rechnet 1080p als 1920 × 1088, der Export schneidet die 8 Zeilen zu viel ab), andere bekommen schwarze
   Ränder.
+- **Prüfschritt (seit 1.9.0):** Jeder neue Video-Take wird gleich nach dem Erzeugen gemessen, eine Marke am Take sagt,
+  was gefunden wurde: ein Bild, das fast stillsteht, starre Bildwechsel, ein stehender Hintergrund, kleine Gesichter
+  und seit 1.9.1 ein Anfang, der steht. LTX-2.5 stand nach dem Startbild 0,6–1,2 s, bevor sich etwas bewegte (gemessen
+  an 21 Clips); soll ein Clip im Film vom ersten Bild an laufen, braucht er so viel mehr Länge, vorn abgeschnitten, und
+  einen Prompt, der die Handlung als schon laufend beschreibt („is singing“, nicht „starts to“).
 
 ## Tastatur
 
@@ -460,7 +479,9 @@ sich das Modell einer Videoszene jetzt auch ändern, wenn nur ein Videomodell ge
 |---|---|
 | YouTube 1080p (H.264) | 1920 × 1080, 24 Mbit/s |
 | YouTube 4K (H.265) | 3840 × 2160, 40 Mbit/s |
-| Hochformat 1080 × 1920 (Shorts) | H.264, 10 Mbit/s |
+| Hochformat 1080 × 1920 (Shorts, Reels, TikTok) | H.264, 10 Mbit/s |
+| Feed 1080 × 1350 (4:5, Instagram, Facebook) | H.264, 10 Mbit/s (seit 1.9.1) |
+| Quadratisch 1080 × 1080 (1:1) | H.264, 10 Mbit/s (seit 1.9.1) |
 | AV1 1080p (klein) | 6 Mbit/s |
 | Projektformat (H.264) | in der Größe des Projekts |
 | Master verlustfrei (MKV, FFV1) | pixelgenau, zum Archivieren und Weiterverarbeiten |
@@ -470,6 +491,35 @@ Der Export nimmt den Video-Encoder deiner Karte (NVENC, AMF oder Quick Sync, son
 Zeile nach dem Export, welcher lief), mischt den Ton auf −14 LUFS, die Lautheit, mit der YouTube abspielt, und läuft in
 einer eigenen Warteschlange, du kannst also weiter erzeugen. Mehr als 24 Mbit/s bringt bei 1080p kaum etwas: 12, 24 und
 40 Mbit/s kamen auf 42,3, 42,8 und 43,0 dB.
+
+**Ein Querformat-Film im Hoch- oder Feedformat (seit 1.9.1):** das ganze Bild vor einer unscharfen, abgedunkelten
+Vergrößerung seiner selbst statt schwarzer Balken. Über REST und MCP wählt `fit` außerdem `fill` (füllt von der Mitte
+aus, schneidet links und rechts viel ab) oder `fit` (schwarze Balken wie bisher). Textblöcke der Textspuren bleiben
+beim Film: so groß und an derselben Stelle wie in seinem Bild, bei `fill` im sichtbaren Ausschnitt in derselben Größe,
+damit Titel nicht abgeschnitten werden.
+
+**Für soziale Netzwerke (seit 1.9.1):** „Social …“ neben Exportieren öffnet Fassungen für TikTok, Instagram Reels,
+Instagram Feed, Facebook Reels und Facebook Feed. Formate, die Plattformen teilen, entstehen nur einmal (TikTok, Reels:
+1080 × 1920; beide Feeds: 1080 × 1350). Du wählst, wie der Querformat-Film ins Hochformat kommt, und die Sprache des
+Begleittexts; „Vorschlagen“ lässt das lokale Sprachmodell aus Titel und Szenen einen Aufhänger, ein, zwei Sätze und 4
+bis 6 Hashtags schreiben (rund 15 s), die du ändern kannst. „Paket erstellen“ exportiert die Fassungen und legt den Text
+als „Social <Datum>.txt“ in den Projektordner. Jedes Paket zeigt Fortschritt, Videos, Text und „Freigeben“. Gepostet
+wird nichts: Die Plattformen nehmen Videos nur über eigene, geprüfte Entwickler-Apps an, das Paket lädst du selbst
+hoch; ist der Schnitt länger, als eine Plattform erlaubt, steht das dabei. „Facebook Video 16:9“ ergänzt eine
+Querformat-Fassung (1920 × 1080). Texte bleiben in jeder Fassung im sicheren Bereich: im Hochformat frei von den Knöpfen
+rechts und Konto und Begleittext unten, in den übrigen Formaten mit schmalem Rand. „Untertitel aus den gesprochenen
+Sätzen einblenden“ (vorgewählt, sobald jemand spricht) legt vorher jeden gesprochenen Satz auf eine eigene Textspur, wo
+du ihn ändern kannst.
+
+**Untertitel aus den gesprochenen Sätzen (seit 1.9.1):** Viele schauen ohne Ton. Jeder Satz einer Sprecher-Szene und
+jeder Satz, den ein Video spricht (der zitierte Text im Prompt, `says "…"`), wird ein Untertitel-Block mit der Vorlage
+„subtitle“, umbrochen nach der Bildbreite; ein langer Satz läuft in mehreren Einblendungen nacheinander, je höchstens
+zwei Zeilen. Ein neuer Lauf ersetzt die so angelegten Untertitel, eigene Textblöcke bleiben. Im Social-Dialog oder für
+Agenten `text.subtitles` (wahlweise `size`, `y`). Die SRT-Datei neben jedem Export bleibt wie bisher.
+
+**Von der Idee zum Social-Video:** der Assistent mit einem Weg mit Sprecher oder aus einem Szenario in „Hochkant 9:16
+(Shorts, TikTok, Reels)“, erzeugen, „Übernehmen“, dann „Social …“ mit Untertiteln: Fassungen je Plattform,
+Begleittext, deine Freigabe.
 
 **Musik unter Sprache leiser (Ducking, seit 1.7.0):** eine Projekteinstellung rechts (Projektbereich, unter den
 Videoszenen). Beim Export wird die Musik, also jeder Tonclip auf einer Tonspur ohne Bahn, unter jedem Satz der Spur

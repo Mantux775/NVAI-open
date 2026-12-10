@@ -17,7 +17,7 @@ function loadOpen(): Record<string, boolean> {
 
 let opened: Record<string, boolean> = loadOpen()
 
-export function Section({ id, title, summary, warn = false, openSignal = 0, children }: {
+export function Section({ id, title, summary, warn = false, openSignal = 0, defaultOpen = false, className, children }: {
   /** Schlüssel für „bleibt offen“, z. B. "scene.print" */
   id: string
   title: ReactNode
@@ -27,9 +27,13 @@ export function Section({ id, title, summary, warn = false, openSignal = 0, chil
   warn?: boolean
   /** ändert sich die Zahl (über 0), klappt der Abschnitt auf, z. B. beim Klick auf das Modell oben */
   openSignal?: number
+  /** offen, solange der Nutzer den Abschnitt noch nie zugeklappt hat (Charakterkarten, seit 1.9.1) */
+  defaultOpen?: boolean
+  /** zusätzliche Klasse, z. B. für einen hervorgehobenen Abschnitt */
+  className?: string
   children: ReactNode
 }) {
-  const [open, setOpen] = useState(() => !!opened[id])
+  const [open, setOpen] = useState(() => opened[id] ?? defaultOpen)
   useEffect(() => {
     if (openSignal > 0) setOpen(true)
   }, [openSignal])
@@ -44,7 +48,7 @@ export function Section({ id, title, summary, warn = false, openSignal = 0, chil
     }
   }
   return (
-    <section className={`st-sec${open ? ' open' : ''}${warn ? ' warn' : ''}`}>
+    <section className={`st-sec${open ? ' open' : ''}${warn ? ' warn' : ''}${className ? ` ${className}` : ''}`}>
       <button type="button" className="st-sec-head" onClick={toggle} aria-expanded={open}>
         <span className="st-sec-title">{title}</span>
         {summary !== undefined && summary !== null && summary !== '' && (

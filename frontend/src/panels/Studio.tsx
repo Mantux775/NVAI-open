@@ -41,6 +41,8 @@ import { ConformDialog, type ConformPlan } from '../studio/ConformDialog'
 import { RepairDialog } from '../studio/RepairDialog'
 import { ContextMenu, type MenuItem, type MenuState } from '../studio/ContextMenu'
 import { Inspector, MARKER_LABEL } from '../studio/Inspector'
+import { bestStart } from '../studio/faces'
+import { SocialDialog } from '../studio/SocialDialog'
 import { Monitor, type MonitorHandle, type MonitorMenu } from '../studio/Monitor'
 import { linkedIds, selIds, Timelines, TRANSITION_LABEL, type MenuTarget, type Selection, type Tool } from '../studio/Timelines'
 import { keyedState } from '../studio/textRender'
@@ -152,7 +154,7 @@ function presetForFormat(w: number, h: number): string {
 /** Schmales Fenster (bis 900 px): ohne Materialspalte (wie styles.css) */
 const NARROW = '(max-width: 900px)'
 
-export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion = 0, visible = true, onShowModels, downloads, focus, wizard = 0 }: {
+export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion = 0, visible = true, onShowModels, onOpenCast, downloads, focus, wizard = 0 }: {
   event: ServerEvent | null
   studioEvent: StudioChangedEvent | null
   assetsVersion: number
@@ -162,6 +164,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   visible?: boolean
   /** Reiter „Modelle“ öffnen (fehlendes Modell einer Szene) */
   onShowModels?: () => void
+  /** Generieren → Charakterblätter mit einem Projekt öffnen, auf Wunsch bei einer Karte (seit 1.9.1) */
+  onOpenCast?: (projectId: string, cardId?: string) => void
   /** Downloads der App: Ein fehlendes Modell einer Szene lädt an Ort und Stelle (seit 0.5.42, ModelNeed) */
   downloads?: Downloads
   /** Projekt öffnen und Szene wählen (Auftragsleiste, „Ins Studio“ im Reiter Generieren); n zählt je Klick hoch */
@@ -205,6 +209,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   const [speedAsk, setSpeedAsk] = useState<SpeedAsk | null>(null)
   // Assistent (seit 0.5.28): Frage beim Start und bei neuen Projekten, der Assistent selbst, Hinweise danach
   const [askWizard, setAskWizard] = useState(false)
+  // Für soziale Netzwerke (seit 1.9.1): Dialog mit Plattformen, Text und Paketen
+  const [socialOpen, setSocialOpen] = useState(false)
   const [wizardOpen, setWizardOpen] = useState(false)
   // Rechtsklick „Szenario hier …“ in der Komposition (seit 1.6.0): Assistent im Szenario-Weg, Szenen ab dieser Stelle
   const [wizardAt, setWizardAt] = useState<number | null>(null)
@@ -662,8 +668,9 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         const variants = await api.jobAssets(r.job)
         const cur = projectRef.current
         const now = cur?.id === r.pid ? cur.scenes.find((x) => x.id === sceneId) : undefined
-        if (variants[0] && (!now || (now.params?.image_asset_id ?? null) === r.before)) {
-          const res = await api.studioCommand(r.pid, 'scene.update', { id: sceneId, params: { image_asset_id: variants[0].id } })
+        const pick = bestStart(variants) // seit 1.9.1: nicht die erste, wenn ihr Gesicht zu klein ist
+        if (pick && (!now || (now.params?.image_asset_id ?? null) === r.before)) {
+          const res = await api.studioCommand(r.pid, 'scene.update', { id: sceneId, params: { image_asset_id: pick.id } })
           accept(res.project)
         }
         setStartRuns((m) => (m[sceneId]?.job === r.job ? { ...m, [sceneId]: { ...r, status: 'done', variants } } : m))
@@ -1775,6 +1782,11 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         <button className="btn small" disabled={!project?.clips.length || exporting?.status === 'running'} onClick={startExport}>
           {t('Exportieren', 'Export')}
         </button>
+        <button className="btn small ghost" disabled={!project} onClick={() => setSocialOpen(true)}
+          title={t('Fassungen für TikTok, Instagram und Facebook mit Text und Hashtags, als Paket zur Freigabe (gepostet wird nichts)',
+            'Versions for TikTok, Instagram and Facebook with text and hashtags, as a package for approval (nothing is posted)')}>
+          {t('Social …', 'Social …')}
+        </button>
         {/* Die ganze Leiste mit dem nächsten Schritt ein- und ausklappen, mit demselben Zeichen wie ihre Kartenreihe;
             eingeklappt nimmt sie keinen Platz (Nutzer 26.11.2026: „es soll hinter dem export button sein“) */}
         <button type="button" className="btn small sf-fold" onClick={toggleFlow} aria-expanded={flowOpen}
@@ -1942,6 +1954,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
                   setPlayhead(x)
                 }}
                 onShowModels={onShowModels}
+                onOpenCast={onOpenCast ? (cardId) => onOpenCast(project.id, cardId) : undefined}
                 flow={sceneFlow}
               />
             </div>
@@ -1973,6 +1986,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       <ContextMenu menu={menu} onClose={closeMenu} />
       {conformPlan && <ConformDialog plan={conformPlan} onRun={runConform} onClose={() => setConformPlan(null)} />}
       {repair && <RepairDialog issues={repair} onRun={(ids) => { void runRepair(ids) }} onClose={() => setRepair(null)} />}
+      {socialOpen && project && <SocialDialog p={project} onCommand={run} onClose={() => setSocialOpen(false)} />}
       {speedAsk && (
         <div className="st-dialog-layer" onPointerDown={(e) => e.target === e.currentTarget && setSpeedAsk(null)}>
           <div className="st-dialog st-dialog-small" role="dialog">

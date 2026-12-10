@@ -209,6 +209,11 @@ API_FEATURES = [
     "cast_cards",      # Charakterblätter als Karten im Projekt (character.add kind, …/characters/{cid}/generate, 1.9.0)
     "studio_text",     # Textspuren: text.add/update/key/delete, GET /api/studio/fonts, Export zeichnet Text (1.9.0)
     "cast_start_refs", # POST /api/studio/projects/{pid}/cast/start-refs: Figuren für Startbilder (1.9.0)
+    "image_face_check",# Bilder: Gesichter gemessen (meta.faces), GET /api/assets/{id}/faces, Startbild-Hinweis (1.9.1)
+    "scene_cast",      # Studio-Szene: Charakterkarten params.characters + cast_views gehen ins Startbild (1.9.1)
+    "social_package",  # Studio: Fassungen 9:16/4:5/1:1 (fit fill/blur), Begleittext, Paket mit Freigabe (1.9.1)
+    "subtitles_track",  # Studio: text.subtitles legt die gesprochenen Sätze als Untertitel auf die Textspur (1.9.1);
+                        # Social-Paket mit Sicherheitsrändern je Format und 16:9-Fassung (facebook_video)
 ]
 
 
@@ -1249,6 +1254,24 @@ async def generate_talking_photo(req: TalkingPhotoRequest) -> Job:
     return await jobs.submit("talking_photo", {**_job_params(req), "prompt": req.text or ""})
 
 
+@app.get("/api/assets/{asset_id}/faces")
+async def asset_faces(asset_id: str) -> dict[str, Any]:
+    """Gesichter eines Bildes mit Augenabstand (Prüfschritt für Bilder, seit 1.9.1): Kasten, Augenabstand in Pixeln und
+    auf 1080 Zeilen umgerechnet, größtes zuerst, dazu die Hinweise (small_face, tight_face, side_faces) und die
+    Schwellen. Misst bei Bedarf und merkt es sich (meta.faces)."""
+    asset = db.get_asset(asset_id)
+    if asset is None:
+        raise HTTPException(404, t(f"Asset nicht gefunden: {asset_id}", f"Asset not found: {asset_id}"))
+    if not studio._is_image(asset):
+        raise HTTPException(422, t("Gesichter misst diese Abfrage nur in Bildern; Videos prüft der Prüfschritt.",
+                                   "This only measures faces in images; videos are covered by the take check."))
+    faces = studio.image_faces_of(asset) or await asyncio.to_thread(studio.check_image, asset_id)
+    if faces is None:
+        raise HTTPException(500, t("Die Gesichter ließen sich nicht messen.", "The faces could not be measured."))
+    return {"asset_id": asset_id, **faces, "flags": studio.image_face_flags(faces),
+            "limits": {"small": studio.CHECK_SMALL_FACE, "tight": studio.CHECK_TIGHT_FACE}}
+
+
 @app.get("/api/assets/{asset_id}/face-photo")
 async def asset_face_photo(asset_id: str) -> dict[str, Any]:
     """Originalfoto, aus dem ein Bild oder Video entstand (für „Gesicht nachrechnen“, seit 28.11.2026), rückwärts über
@@ -1276,6 +1299,9 @@ async def face_fix_job(req: FaceFixRequest) -> Job:
         return await jobs.submit("face_fix", {**_job_params(req), "prompt": asset.prompt or ""})
     if (asset.meta or {}).get("talking_photo"):
         raise HTTPException(409, studio.talking_face_fix_message())
+    # Zu kleine Gesichter in Bildern nicht nachrechnen (seit 1.9.1): das Ergebnis saß schief (Music Clip e09/e15)
+    if (small := await asyncio.to_thread(studio.small_face_for_fix, req.asset_id, req.face_index)) is not None:
+        raise HTTPException(422, studio.small_face_fix_message(small))
     ref_id = req.reference_asset_id or await asyncio.to_thread(studio._photo_of_asset, req.asset_id)
     ref = db.get_asset(ref_id) if ref_id and ref_id != req.asset_id else None
     if ref is None or comfy.kind_for(Path(ref.filename)) != "image":
@@ -1971,7 +1997,44 @@ async def studio_still(pid: str, body: dict[str, Any]) -> Asset:
 
 @app.post("/api/studio/projects/{pid}/export", response_model=Job)
 async def studio_export(pid: str, body: dict[str, Any] | None = None) -> Job:
-    return await studio.export(pid, str((body or {}).get("preset", "youtube-1080p")))
+    return await studio.export(pid, str((body or {}).get("preset", "youtube-1080p")), (body or {}).get("fit") or None)
+
+
+@app.get("/api/studio/social/platforms")
+async def studio_social_platforms() -> list[dict[str, Any]]:
+    """Plattformen des Social-Pakets (seit 1.9.1): Format, Vorlage, Höchstlänge."""
+    return studio.social_platforms()
+
+
+@app.post("/api/studio/projects/{pid}/social/text")
+async def studio_social_text(pid: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Begleittext mit Hashtags vorschlagen (seit 1.9.1): das lokale Sprachmodell (Upsampler von FLUX 3) schreibt
+    aus Titel und Szenen in der gewünschten Sprache (language: de, en, tr, fr, zh, es, it). Blockiert bis fertig."""
+    if jobs.prompt_upsampler() is None:
+        raise HTTPException(409, t(
+            "Den Text schreibt der Upsampler von FLUX 3 Image Klein. Bitte flux3-klein-nvfp4 (RTX 50) oder "
+            "flux3-klein-int8 herunterladen.",
+            "The text is written by the FLUX 3 Image Klein upsampler. Please download flux3-klein-nvfp4 (RTX 50) "
+            "or flux3-klein-int8."))
+    language = str(body.get("language") or "en")
+    p = await asyncio.to_thread(studio.load, pid)
+    text = await _expand_text({"prompt": studio.social_message(p, language), "target": "social", "width": 1024,
+                               "height": 1024, "reference_asset_ids": []}, limit=600.0)
+    return {"text": text, "language": language}
+
+
+@app.post("/api/studio/projects/{pid}/social")
+async def studio_social_package(pid: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Social-Paket anlegen (seit 1.9.1): {platforms, fit (fit|fill|blur), text, language, subtitles}. Exportiert je
+    benötigtem Format einmal (Texte in den Sicherheitsrändern der Plattform), legt den Text als Datei in den
+    Projektordner und den Eintrag unter social im Projekt an; subtitles=true legt vorher die gesprochenen Sätze als
+    Untertitel auf die Textspur. Gepostet wird nichts; freigeben (social.update approved=true) nur der Nutzer."""
+    platforms = body.get("platforms") or []
+    if not isinstance(platforms, list):
+        raise HTTPException(422, t("platforms muss eine Liste sein.", "platforms must be a list."))
+    return await studio.social_package(pid, [str(x) for x in platforms], str(body.get("fit") or "blur"),
+                                       str(body.get("text") or ""), str(body.get("language") or "en"),
+                                       bool(body.get("subtitles")))
 
 
 @app.get("/api/studio/commands")

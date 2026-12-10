@@ -127,7 +127,9 @@ server = MCPServer(
         "one as recommended): picture and sound in one pass, 5 s at 1280x704 "
         "in ~76 s, at 1920x1088 in ~160 s on an RTX 5060 Ti. FACES (measured): LTX has no "
         "identity lock and works on 32-px cells, so keep a person's face large (medium shot or "
-        "closer; faces of 100-200 px and running extras melted), make the start image with "
+        "closer; faces of 100-200 px and running extras melted; measured as the distance between the eyes at 1080 "
+        "rows, under 30 px the eyes broke and 33 px held: view_asset reports it for every image, and recomputing a "
+        "face that small made it crooked, so generate the shot again closer instead), make the start image with "
         "flux3-klein-* from a frontal, sharp reference, hold framing and face with an end image "
         "edited from the start image ('static camera' alone still pushed in, 3 of 3; for an action "
         "with objects fill only its result into the start image with a mask), never "
@@ -242,12 +244,19 @@ server = MCPServer(
         "on V1/V2/A1/A2. From an idea: ask only what changes the plan (length, format, look, who speaks, music), "
         "plan one scene of 4-5 s per shot (at 1080p on 16 GB, 6 s took 20 min) and show the plan; make start images first for people and recurring looks "
         "(FLUX 3 or Krea 2, batch_size=4, the same person via reference_asset_ids; photo-real ones end with 'The "
-        "picture fills the whole frame from edge to edge.') and let the user choose; video scenes get "
+        "picture fills the whole frame from edge to edge.'), or put the project's character cards on the scene "
+        "(params.characters, params.cast_views) and call studio_start_image, which sends their views as references "
+        "and keeps the variant with the clean face; only the people the shot needs (every extra person costs face "
+        "size), constructions named and then checked (a harness hanging next to a person is not 'strapped in'), and "
+        "let the user choose; video scenes get "
         "params.image_asset_id and a one-paragraph present-tense prompt that names the motion, every moving background "
         "element and loud sounds; chain_from joins shots that continue each other. Then studio_estimate, "
         "studio_generate (wait=False for long runs, poll studio_get), check every take with view_asset and the "
-        "take_checks in studio_get (motion and face size, since 1.9.0) and regenerate "
-        "misses with a new seed, edit.conform; export only when the user asks, many cut themselves. Voice scenes: the prompt is the spoken text, params voice (description), voice_from (a "
+        "take_checks in studio_get (motion and face size, since 1.9.0; slow_start since 1.9.1: the start stands still, "
+        "begin later in the edit or regenerate with a lead-in of about 1.4 s) and regenerate "
+        "misses with a new seed, edit.conform; export only when the user asks, many cut themselves; versions for TikTok, Instagram and Facebook with a post text: "
+        "studio_social_package (nothing is posted, only the user approves; subtitles from the spoken lines and the platforms' safe areas included, "
+        "or studio_command text.subtitles alone). Voice scenes: the prompt is the spoken text, params voice (description), voice_from (a "
         "scene id: same voice as its take; that scene is generated first), voice_asset_id/voice_text, language; "
         "a voice scene takes the length of its take. Characters (studio_command character.add): a LoRA for the look "
         "(e.g. one the user trained, added with add_lora) plus a voice; image/video scenes list them in "
@@ -2200,8 +2209,11 @@ async def guide(topic: str = "studio") -> dict[str, Any]:
 async def view_asset(asset_id: str, frames: int = 3, max_side: int = 1280) -> Any:
     """Shows an image, or frames spread over a video (start, middle, end), as pictures in this reply, so you can
     check a result yourself before you pass it on or build on it: faces and eyes, hands, lettering, whether the
-    action happened, whether the start image was kept, black bars. Works over a remote MCP connection too. Sound
-    cannot be checked this way: ask the user to listen to speech, music and sound effects.
+    action happened, whether the start image was kept, black bars. For images the text also gives the measured face
+    sizes (distance between the eyes at 1080 rows) with a verdict: under ~30 px the eyes break in a video and
+    recomputing the face makes it crooked, so generate the shot again closer instead (medium shot or closer, only the
+    people it needs). Works over a remote MCP connection too. Sound cannot be checked this way: ask the user to
+    listen to speech, music and sound effects.
 
     Args:
         asset_id: From generate_*, studio_get (a scene's take) or list_assets.
@@ -2238,7 +2250,39 @@ async def view_asset(asset_id: str, frames: int = 3, max_side: int = 1280) -> An
         head = (f"{shown} {asset_id} ({a['filename']}), {info.get('width')} × {info.get('height')}"
                 + (f", {info.get('duration')} s, frames at {times} s" if shown == "video" else "")
                 + f". Prompt: {(a.get('prompt') or '')[:300]}")
+        if shown == "image":  # gemessene Gesichtsgrößen (seit 1.9.1), damit zu kleine Gesichter auffallen
+            head += await _faces_note(asset_id)
         return [head] + [Image(data=Path(f["path"]).read_bytes(), format="jpeg") for f in info.get("frames", [])]
+
+
+async def _faces_note(asset_id: str) -> str:
+    """Satz zu den Gesichtern eines Bildes für view_asset (GET /api/assets/{id}/faces); leer, wenn die Messung fehlt."""
+    try:
+        async with await _client() as c:
+            r = await c.get(f"/api/assets/{asset_id}/faces", timeout=120.0)
+        if r.status_code >= 400:
+            return ""
+        d = r.json()
+    except Exception:  # noqa: BLE001 - ohne Messung nur das Bild
+        return ""
+    fs = d.get("faces") or []
+    if not fs:
+        return " Faces: none found (no people, turned away, or too small to detect)."
+    sizes = ", ".join(f"{round(f['eyes_1080'])} px" for f in fs[:4])
+    flags = {f["code"]: f for f in d.get("flags") or []}
+    small = (d.get("limits") or {}).get("small", 30)
+    if "small_face" in flags:
+        verdict = (f" WARNING: the main face is too small ({round(flags['small_face']['value'])} px; clean from about "
+                   f"{small + 3} px): its eyes will break in a video and recomputing makes it crooked. Generate the "
+                   "shot again closer (medium shot or closer, only the people it needs) instead of fixing it.")
+    elif "tight_face" in flags:
+        verdict = " The main face is on the small side: check the eyes closely."
+    elif "side_faces" in flags:
+        verdict = (f" {flags['side_faces']['count']} small faces besides the main one: their eyes often break in a "
+                   "video; fewer people, further away and turned away, or closer.")
+    else:
+        verdict = " Size ok for a start image."
+    return f" Faces (distance between the eyes at 1080 rows, largest first): {sizes}.{verdict}"
 
 
 @server.tool()
@@ -2590,6 +2634,65 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
 
 
 @server.tool()
+async def studio_start_image(project_id: str, scene_id: str, wait: bool = True,
+                             ctx: Context | None = None) -> dict[str, Any]:
+    """Makes the start image of a Studio video scene the way the app's "Generate start image" does (since 1.9.1): two
+    variants with the recommended image model in the project folder. The scene's character cards (params.characters
+    with pictures; params.cast_views {card id: [views]} picks the views, default close-up + main image for people)
+    go in as reference images with their descriptions, their LoRAs and trigger words too. When done, every variant is
+    measured (distance between the eyes at 1080 rows) and the one with the clean, larger face becomes the scene's
+    params.image_asset_id: the first, unless its main face is under 30 px. Check the result with view_asset. If every
+    face is too small, write the prompt closer (medium shot or closer, only the people the shot needs) and run it
+    again; never recompute faces that small (they come out crooked). wait=False returns the job_id at once.
+    """
+    async with await _client() as c:
+        r = await c.post(f"/api/studio/projects/{project_id}/scenes/{scene_id}/start-image")
+        if r.status_code >= 400:
+            return {"ok": False, "error": _detail(r)}
+        job_id = r.json()["id"]
+        before = None
+        pr = await c.get(f"/api/studio/projects/{project_id}")  # volle Ansicht: die Kurzfassung hat kein image_asset_id
+        if pr.status_code < 400:
+            sc = next((x for x in pr.json()["scenes"] if x["id"] == scene_id), None)
+            before = ((sc or {}).get("params") or {}).get("image_asset_id")
+    if not wait:
+        return {"ok": True, "job_id": job_id, "hint": "Poll job_status, then set params.image_asset_id yourself."}
+    job = await _wait_for_job(job_id, ctx)
+    if job["status"] != "done":
+        return {"ok": job["status"] not in ("error", "cancelled"), "job_id": job_id, "status": job["status"],
+                "error": job.get("error"), "pending": job["status"] in ("queued", "running")}
+    variants = []
+    async with await _client() as c:
+        for asset_id in job.get("asset_ids") or []:
+            fr = await c.get(f"/api/assets/{asset_id}/faces", timeout=120.0)
+            d = fr.json() if fr.status_code < 400 else {}
+            fs = d.get("faces") or []
+            variants.append({"asset_id": asset_id, "faces_eyes_px": [f["eyes_1080"] for f in fs[:4]],
+                             "flags": [f["code"] for f in d.get("flags") or []]})
+        pick = variants[0] if variants else None
+        main = lambda v: (v["faces_eyes_px"] or [None])[0]  # noqa: E731
+        if pick and main(pick) is not None and main(pick) < 30:
+            better = [v for v in variants[1:] if main(v) is not None and main(v) > main(pick)]
+            if better:
+                pick = max(better, key=main)
+        chosen = None
+        if pick:
+            # nur setzen, wenn inzwischen niemand ein anderes Startbild gewählt hat (wie in der Oberfläche)
+            pr = await c.get(f"/api/studio/projects/{project_id}")
+            sc = next((x for x in pr.json()["scenes"] if x["id"] == scene_id), None) if pr.status_code < 400 else None
+            if sc is not None and ((sc.get("params") or {}).get("image_asset_id")) == before:
+                cr = await c.post(f"/api/studio/projects/{project_id}/command",
+                                  json={"command": "scene.update",
+                                        "params": {"id": scene_id, "params": {"image_asset_id": pick["asset_id"]}}})
+                if cr.status_code < 400:
+                    chosen = pick["asset_id"]
+    small = all(main(v) is not None and main(v) < 30 for v in variants) if variants else False
+    return {"ok": True, "job_id": job_id, "variants": variants, "start_image": chosen,
+            **({"hint": "Every face is too small for clean eyes: write the shot closer and run it again."}
+               if small else {})}
+
+
+@server.tool()
 async def studio_generate(project_id: str, scene_ids: list[str] | None = None, wait: bool = True,
                           ctx: Context | None = None) -> dict[str, Any]:
     """Generates scenes with their own model. scene.add preselects the best downloaded one per lane (video LTX-2.5,
@@ -2639,6 +2742,51 @@ async def studio_generate(project_id: str, scene_ids: list[str] | None = None, w
         result["pending"] = [s["id"] for s in busy]
         result["hint"] = "These scenes are still generating; poll studio_get and conform once they have takes."
     return result
+
+
+@server.tool()
+async def studio_social_package(project_id: str, platforms: list[str], fit: str = "blur", text: str = "",
+                                language: str = "en", suggest_text: bool = True,
+                                subtitles: bool = True) -> dict[str, Any]:
+    """Versions of a finished Studio edit for social media (since 1.9.1), as a package for the user to review: one
+    export per needed format (TikTok, Instagram Reels and Facebook Reels share 1080 x 1920; Instagram Feed and Facebook
+    Feed share 1080 x 1350; Facebook Video is 1920 x 1080), a post text with hashtags and an approval flag. Texts stay
+    inside each platform's safe area (in 9:16 away from the buttons on the right and the caption at the bottom).
+    Nothing is ever posted: the platforms only accept uploads through their own reviewed developer apps, so the user
+    uploads the package. Never approve a package yourself (studio_command social.update approved=true) unless the user
+    explicitly tells you to.
+
+    The whole way from an idea: build the project with the Studio wizard steps (a narrated or scenario video in
+    portrait 9:16), generate it, conform it into the edit, then call this tool.
+
+    Args:
+        project_id: The Studio project with a finished edit.
+        platforms: Any of tiktok, instagram_reels, instagram_feed, facebook_reels, facebook_feed, facebook_video.
+        fit: How a film of another shape fills the frame: "blur" (whole picture over a blurred copy, default), "fill"
+            (crop the middle), "fit" (black bars).
+        text: The post text; empty with suggest_text=True lets the local language model write it (hook, one or two
+            sentences, 4 to 6 hashtags) in `language` (de, en, tr, fr, zh, es, it). Show it to the user.
+        suggest_text: Write the text with the local model when `text` is empty (about 15 s).
+        subtitles: Burn the spoken lines in as subtitles first (studio_command text.subtitles; replaces subtitles made
+            that way before, the user's own text blocks stay). Many people watch without sound.
+    """
+    async with await _client() as c:
+        if not text.strip() and suggest_text:
+            r = await c.post(f"/api/studio/projects/{project_id}/social/text", json={"language": language},
+                             timeout=700.0)
+            if r.status_code >= 400:
+                return {"ok": False, "error": _detail(r)}
+            text = r.json().get("text") or ""
+        r = await c.post(f"/api/studio/projects/{project_id}/social",
+                         json={"platforms": platforms, "fit": fit, "text": text, "language": language,
+                               "subtitles": subtitles}, timeout=120.0)
+        if r.status_code >= 400:
+            return {"ok": False, "error": _detail(r)}
+        out = r.json()
+    return {"ok": True, "package": out.get("id"), "exports": out.get("exports"), "text": text,
+            "text_file": out.get("text_file"), "warnings": out.get("warnings"),
+            "hint": "The exports run in the render queue; poll job_status for each job id, then show the user the "
+                    "videos and the text. Approval and uploading are the user's."}
 
 
 @server.tool()

@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "x-api-version": 1
  },
  "paths": {
@@ -5098,6 +5098,48 @@
     }
    }
   },
+  "/api/assets/{asset_id}/faces": {
+   "get": {
+    "summary": "Asset Faces",
+    "description": "Gesichter eines Bildes mit Augenabstand (Prüfschritt für Bilder, seit 1.9.1): Kasten, Augenabstand in Pixeln und\nauf 1080 Zeilen umgerechnet, größtes zuerst, dazu die Hinweise (small_face, tight_face, side_faces) und die\nSchwellen. Misst bei Bedarf und merkt es sich (meta.faces).",
+    "operationId": "asset_faces_api_assets__asset_id__faces_get",
+    "parameters": [
+     {
+      "name": "asset_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Asset Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Asset Faces Api Assets  Asset Id  Faces Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/assets/{asset_id}/face-photo": {
    "get": {
     "summary": "Asset Face Photo",
@@ -7723,6 +7765,138 @@
     }
    }
   },
+  "/api/studio/social/platforms": {
+   "get": {
+    "summary": "Studio Social Platforms",
+    "description": "Plattformen des Social-Pakets (seit 1.9.1): Format, Vorlage, Höchstlänge.",
+    "operationId": "studio_social_platforms_api_studio_social_platforms_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "type": "array",
+         "title": "Response Studio Social Platforms Api Studio Social Platforms Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/projects/{pid}/social/text": {
+   "post": {
+    "summary": "Studio Social Text",
+    "description": "Begleittext mit Hashtags vorschlagen (seit 1.9.1): das lokale Sprachmodell (Upsampler von FLUX 3) schreibt\naus Titel und Szenen in der gewünschten Sprache (language: de, en, tr, fr, zh, es, it). Blockiert bis fertig.",
+    "operationId": "studio_social_text_api_studio_projects__pid__social_text_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Social Text Api Studio Projects  Pid  Social Text Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/projects/{pid}/social": {
+   "post": {
+    "summary": "Studio Social Package",
+    "description": "Social-Paket anlegen (seit 1.9.1): {platforms, fit (fit|fill|blur), text, language, subtitles}. Exportiert je\nbenötigtem Format einmal (Texte in den Sicherheitsrändern der Plattform), legt den Text als Datei in den\nProjektordner und den Eintrag unter social im Projekt an; subtitles=true legt vorher die gesprochenen Sätze als\nUntertitel auf die Textspur. Gepostet wird nichts; freigeben (social.update approved=true) nur der Nutzer.",
+    "operationId": "studio_social_package_api_studio_projects__pid__social_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Social Package Api Studio Projects  Pid  Social Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/studio/commands": {
    "get": {
     "summary": "Studio Commands",
@@ -8818,7 +8992,8 @@
        "music_sa3",
        "3d",
        "translate",
-       "storyboard"
+       "storyboard",
+       "social"
       ],
       "title": "Target",
       "description": "Wofuer: image (Bildbeschreibung), video (Wan, LTX-Video), video_sound (LTX-2.5, mit Ton), video_multishot (LTX-2.5, 2-4 Einstellungen mit Schnitten und Ton), video_start (nur Bewegung, liest das Startbild in reference_asset_ids mit), sfx (Stable Audio), music (wie music_sa3), 3d (Bild fuer ein Mesh: ein Objekt, kein Boden, kein Schatten)",
