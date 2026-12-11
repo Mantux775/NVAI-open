@@ -637,7 +637,7 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
   const clipEl = (c: StudioClip, track: StudioTrack) => {
     const box = clipBox(c)
     const scene = c.scene_id ? p.scenes.find((s) => s.id === c.scene_id) : undefined
-    const label = scene?.title || p.assets[c.asset_id]?.prompt || c.asset_id
+    const label = scene?.title || p.assets[c.asset_id]?.prompt || p.assets[c.asset_id]?.name || c.asset_id
     const speed = clipSpeed(c)
     const off = c.muted || (track.kind === 'audio' && track.muted) || (track.kind === 'video' && track.hidden)
     return (

@@ -241,3 +241,11 @@
 @media (prefers-reduced-motion: no-preference) {
   .sf-toggle, .sf-cards .flow-card, .sf-flow .flow-rail .step { transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease; }
 }
+
+/* Musikvideo (seit 1.9.3): „Zum Song“ in der Szene, Bereich „Musikvideo“ in den Projekteinstellungen */
+.st-songsync { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; display: grid; gap: 6px; }
+.st-songsync.on { border-color: var(--accent-dim); background: rgba(118, 185, 0, 0.05); }
+.st-songsync p { margin: 0; }
+.st-songpanel { border: 1px solid var(--accent-dim); border-radius: 9px; padding: 8px 10px; margin: 6px 0 10px; display: grid; gap: 6px; }
+.st-songpanel h4 { margin: 0; }
+.st-songpanel p { margin: 0; }

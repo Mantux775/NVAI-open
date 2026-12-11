@@ -22,6 +22,7 @@ import { t } from '../i18n'
 import type { MenuItem } from './ContextMenu'
 import { ASSET_MIME } from './Timelines'
 import { decimal } from './time'
+import { TallButton } from './TallButton'
 
 type Filter = 'all' | 'image' | 'video' | 'audio'
 type View = 'list' | 'grid'
@@ -125,9 +126,12 @@ interface Props {
   /** Einträge des Rechtsklick-Menüs, die das Studio beisteuert (an eine Spur senden …) */
   menuItems: (a: Asset) => MenuItem[]
   onMenu: (e: { clientX: number; clientY: number }, items: MenuItem[]) => void
+  /** Kapsel-Knopf (seit 1.9.3): Material bis ganz nach unten, die Zeitleiste rückt zur Seite */
+  tall?: boolean
+  onTall?: () => void
 }
 
-export function Bin({ refreshKey, selectedId, usedIds, projectId, home, onOpen, onDeleted, menuItems, onMenu }: Props) {
+export function Bin({ refreshKey, selectedId, usedIds, projectId, home, onOpen, onDeleted, menuItems, onMenu, tall, onTall }: Props) {
   const [assets, setAssets] = useState<Asset[]>([])
   const [folders, setFolders] = useState<AssetFolder[]>([])
   // Material aus Modellen, deren Ergebnisse nicht veröffentlicht werden dürfen (output_badge): rote Marke
@@ -427,6 +431,7 @@ export function Bin({ refreshKey, selectedId, usedIds, projectId, home, onOpen, 
           {shown.length}{more ? '+' : ''}
         </span>
         <span className="st-spacer" />
+        {onTall && <TallButton what="bin" active={!!tall} onClick={onTall} />}
         <button className={`btn small ghost${view === 'list' ? ' active' : ''}`} onClick={() => switchView('list')} title={t('Liste', 'List')}>☰</button>
         <button className={`btn small ghost${view === 'grid' ? ' active' : ''}`} onClick={() => switchView('grid')} title={t('Kacheln', 'Tiles')}>▦</button>
         <button

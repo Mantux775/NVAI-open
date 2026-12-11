@@ -35,8 +35,10 @@ fragt einmal beim Start und bei jedem neuen Projekt („Nicht mehr anzeigen“ s
 
 ![Der erste Schritt des Assistenten: sechs Wege, von der durchgehenden Einstellung bis zur Animation](../images/studio-wizard-de.jpg)
 
-1. **Weg:** eine durchgehende Einstellung, ein Produkt mit echtem Druck, eine Kurzgeschichte in Szenen, ein langes
-   Video aus einem Szenario, mit Sprecher, eine Figur spricht, ein Gesicht aus einem Foto oder Animation.
+1. **Weg:** Musikvideo zu deinem Song, eine durchgehende Einstellung, ein Produkt mit echtem Druck, eine
+   Kurzgeschichte in Szenen, ein langes Video aus einem Szenario, mit Sprecher, eine Figur spricht, ein Gesicht aus
+   einem Foto oder Animation. **Musikvideo zu deinem Song** lädt deinen Song, misst Tempo und Takte, legt die Szenen
+   auf sein Raster und macht die Gesangsszenen lippensynchron zum echten Gesang: [MUSIKVIDEO.md](MUSIKVIDEO.md).
 2. **Idee:** ein, zwei Sätze, der Ort, ein Stil (Realfilm, 3D-Animation, Zeichentrick, Tusche, Anime), eine Stimmung
    (sie bestimmt Licht und Musik) und das Format (YouTube oder Shorts).
 3. **Figur:** beschreiben und einen von vier Entwürfen wählen, auf Wunsch aus deiner eigenen Skizze, oder „Ohne
@@ -176,7 +178,9 @@ Die Liste links zeigt dein Material, neueste zuerst, als Liste oder als Kacheln,
 Ordner. ◆ zeigt ein Video mit verlustfreier Kopie, ● Material, das im Schnitt liegt. Die Linie neben der Liste macht
 sie breiter, wenn du sie ziehst; die Eigenschaften rechts lassen sich genauso ziehen, ein Doppelklick stellt sie
 zurück. Seit 0.5.40 (Mac 0.5.15) gehen beide so weit, bis der Monitor noch 200 Pixel hat, die andere Spalte macht Platz;
-eine breite Liste zeigt mehrere Spalten.
+eine breite Liste zeigt mehrere Spalten. Der Kapsel-Knopf (seit 1.9.3; im Material direkt vor „Liste“, in den
+Eigenschaften immer ganz rechts oben) lässt Material bzw. Eigenschaften bis ganz nach unten reichen: Die Zeitleisten
+rücken zur Seite, die Spalte bekommt die volle Höhe. Ein zweiter Klick legt die Zeitleiste wieder darunter.
 
 **Jedes Projekt hat seinen eigenen Ordner** unter `assets\Studio\<Projektname>` im Datenordner. Takes, Exporte, die
 letzten Bilder für Anschlüsse und was du hochlädst, landen dort. Im Reiter „Generieren“ schickt „Ablegen in“ über dem
@@ -520,6 +524,16 @@ jeder Satz, den ein Video spricht (der zitierte Text im Prompt, `says "…"`), w
 zwei Zeilen. Ein neuer Lauf ersetzt die so angelegten Untertitel, eigene Textblöcke bleiben. Im Social-Dialog oder für
 Agenten `text.subtitles` (wahlweise `size`, `y`). Die SRT-Datei neben jedem Export bleibt wie bisher.
 
+**Untertitel aus der Originalaufnahme (seit 1.9.3):** für Dialog oder Sprechertext, den du selbst aufgenommen hast, in
+jeder Sprache, die Whisper kennt (Türkisch, Deutsch, Englisch, Arabisch …). Den Clip mit der Aufnahme wählen (ein
+Ton-Clip oder ein Video mit Ton), in seinen Eigenschaften „Untertitel aus dem Ton“ öffnen, die Sprache oder
+„Automatisch erkennen“ wählen und „Untertitel erkennen“ klicken. Whisper large-v3 aus dem Bereich „Audio“ hört ihn ab
+(rund 30 s für einen kurzen Clip, das Modell lädt einmal); jeder Satz kommt mit seiner Zeit auf die Untertitel-Spur, wird
+im Export eingebrannt und steht im SRT. Der Ton bleibt genau so, wie er aufgenommen ist. Whisper verhört sich manchmal
+bei Namen und seltenen Wörtern: Text auf der Textspur prüfen und dort korrigieren; Korrekturen bleiben, wenn die
+Untertitel nach dem Verschieben von Clips neu angelegt werden, und das SRT übernimmt den Text so, wie er im Bild steht.
+Braucht die Audio-Umgebung und „Whisper large-v3“ aus dem Bereich „Audio“. Für Agenten `studio_transcribe`.
+
 **Von der Idee zum Social-Video:** der Assistent mit einem Weg mit Sprecher oder aus einem Szenario in „Hochkant 9:16
 (Shorts, TikTok, Reels)“, erzeugen, „Übernehmen“, dann „Social …“ mit Untertiteln: Fassungen je Plattform,
 Begleittext, deine Freigabe.
@@ -620,11 +634,12 @@ Clips 8,5 min.
 
 ## Was noch fehlt
 
-Untertitel aus einer Sprecherspur, Schwenks, Wellenformen, Export als Einzelbilder oder WAV und der Austausch mit
-anderen Schnittprogrammen.
+Schwenks, Wellenformen, Export als Einzelbilder oder WAV und der Austausch mit anderen Schnittprogrammen.
 
 ## Making of
 
+Ein Musikvideo zu deinem eigenen Song, mit Lippensynchron, der Begleitung für Bandszenen und allen Einstellungen, die
+gehalten haben: [MUSIKVIDEO.md](MUSIKVIDEO.md).
 Wie das Video des Studios entstand, von der Anfrage in Claude Code bis zum Export: [MAKING_OF.md](MAKING_OF.md).
 Ein Kurzfilm mit einer gezeichneten Figur, von der Handskizze bis zum Export, Schritt für Schritt:
 [KURZFILM.md](KURZFILM.md).

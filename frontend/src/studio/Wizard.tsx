@@ -11,13 +11,13 @@
 // kein noch da anfragen zum herunterladen“).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api, SPEECH_LANGUAGES, type Asset, type SpeechLanguage, type StudioProject, type WizardModel, type WizardPlan, type WizardRole } from '../api'
+import { api, SPEECH_LANGUAGES, type Asset, type SongSeparation, type SpeechLanguage, type StudioProject, type WizardModel, type WizardPlan, type WizardRole } from '../api'
 import { hfGuideUrl } from '../components/GatedNotice'
 import { LabelRect, PrintTips } from '../components/PrintRestore'
 import { fmtDuration } from '../components/HardwareInfo'
 import { getLang, locale, t } from '../i18n'
 
-export type PathId = 'oneshot' | 'print' | 'story' | 'scenario' | 'narration' | 'character' | 'face' | 'animation'
+export type PathId = 'music' | 'oneshot' | 'print' | 'story' | 'scenario' | 'narration' | 'character' | 'face' | 'animation'
 type StyleId = 'film' | 'anim3d' | 'cartoon' | 'ink' | 'anime'
 type MoodId = 'dramatic' | 'happy' | 'cool' | 'calm' | 'tense'
 type FramingId = 'wide' | 'medium' | 'close' | 'detail' | 'behind'
@@ -38,6 +38,9 @@ interface SceneDraft {
   speaker?: string
   /** Szenario: Schnitt gegen Drift nach vier Anschlüssen (scenario.MAX_CONT), nicht aus dem Drehbuch */
   reanchor?: boolean
+  /** Musikvideo (seit 1.9.3): hier singt jemand mit sichtbarem Mund; die Szene bekommt den Song als Ton (die Lippen
+   *  folgen ihm), die übrigen nur die Begleitung (Song ohne Gesang), sonst singen fremde Münder mit */
+  sing?: boolean
 }
 
 interface PathDef {
@@ -62,6 +65,8 @@ interface PathDef {
   style: StyleId
   /** Gesicht aus einem Foto: das Porträt ist Referenz jedes Startbilds, jeder Clip endet wieder im Startbild */
   photo?: boolean
+  /** Musikvideo (seit 1.9.3): eigener Song auf A1, Szenen auf seinem Takt-Raster, Gesang lippensynchron */
+  song?: boolean
   /** Vorschläge für die Anzahl der Szenen: kurz, empfohlen (Vorgabe), länger */
   counts: [number, number, number]
   /** Szenen für eine Anzahl (ohne Angabe die empfohlene), mit passenden Hinweisen; cast false: Hinweise ohne Figur */
@@ -84,7 +89,41 @@ const arc = (n: number, a: { single: SceneDraft; first: SceneDraft; middle: Scen
   n <= 1 ? [a.single]
     : [a.first, ...Array.from({ length: n - 2 }, (_, k) => (k < a.middle.length ? { ...a.middle[k] } : a.more(k + 1))), a.last]
 
+/** Szene, in der jemand singt (Musikvideo) */
+const sing = (d: SceneDraft): SceneDraft => ({ ...d, sing: true })
+/** Musikvideo: Einstellungen 1,9 bis 4 s auf dem Raster des Songs. Das Studio rechnet 1,4 s Vorlauf dazu; ein 1080p-Clip
+ *  über rund 5 s läuft auf 16 GB über den Grafikspeicher hinaus (gemessen: 4 s Szene = 5,4 s Clip, mehrfache Zeit). Im
+ *  Music Clip waren die Einstellungen 2 bis 4 s lang */
+const SONG_MIN_S = 1.9
+const SONG_MAX_S = 4.05
+
 const PATHS: PathDef[] = [
+  {
+    // Seit 1.9.3 (Nutzer 11.12.2026: „dann auch in den assistenten als Musik Video gleich in der ersten stelle
+    // einbauen“): der Ablauf aus dem Music Clip, docs/MUSIC_VIDEO.md
+    id: 'music', icon: '🎸', character: 'usual', lines: 'none', chain: false, style: 'film', song: true,
+    title: t('Musikvideo zu deinem Song', 'A music video for your song'),
+    text: t('Du lädst deinen Song: Die Szenen liegen auf seinen Takten, wer singt, bewegt die Lippen zum echten Gesang, Band und Action laufen im Takt mit.',
+      'You load your song: the scenes sit on its bars, whoever sings moves their lips to the real vocals, band and action move in time.'),
+    idea: t('z. B. Eine Band spielt auf einem rostigen Truck, der durch die Wüste rast; die Sängerin singt am offenen Fenster.',
+      'e.g. A band plays on a rusty truck racing through the desert; the singer sings at the open window.'),
+    counts: [4, 8, 12],
+    scenes: (n = 8) => arc(n, {
+      single: sing(sc('close', 3, t('Die Figur singt den Song, nah aufs Gesicht: Wo ist sie, was passiert um sie herum?', 'The character sings the song, close on the face: where is it, what happens around it?'))),
+      first: sc('wide', 3, t('Intro: der Ort und die Stimmung, alles schon in Bewegung (Wind, Staub, Lichter).', 'Intro: the place and the mood, everything already moving (wind, dust, lights).')),
+      middle: [
+        sing(sc('close', 3, t('Strophe: Die Figur singt, das Gesicht groß im Bild.', 'Verse: the character sings, the face large in the frame.'))),
+        sc('medium', 3, t('Band oder Tanz: Hände an den Instrumenten, Bewegung im Takt.', 'Band or dance: hands on the instruments, motion in time.')),
+        sc('detail', 3, t('Detail im Takt: eine Hand auf den Saiten, ein Fuß auf dem Pedal, ein Rad im Staub.', 'Detail in time: a hand on the strings, a foot on the pedal, a wheel in the dust.')),
+        sing(sc('close', 3, t('Refrain: Die Figur singt mit voller Kraft.', 'Chorus: the character sings at full power.'))),
+        sc('wide', 3, t('Action: etwas Großes passiert (Fahrt, Feuer, Menge).', 'Action: something big happens (a ride, fire, a crowd).')),
+        sing(sc('medium', 3, t('Refrain halbnah: die Figur und die Band zusammen.', 'Chorus, medium shot: the character and the band together.'))),
+      ],
+      more: (k) => (k % 2 ? sing(sc('close', 3, t('Gesang: nah aufs Gesicht.', 'Vocals: close on the face.')))
+        : sc('medium', 3, t('Bild zur Musik: Was passiert?', 'Picture for the music: what happens?'))),
+      last: sc('wide', 3, t('Schluss: der letzte Akkord, ein Schlussbild.', 'Ending: the last chord, a final image.')),
+    }),
+  },
   {
     id: 'oneshot', icon: '🌅', character: 'optional', lines: 'none', chain: true, style: 'film',
     title: t('Eine durchgehende Einstellung', 'One continuous shot'),
@@ -359,6 +398,12 @@ const STEP_HELP: Record<StepId, string> = {
     'Start images first: they are quick and decide how each scene looks. If you don\'t like one, take the other.'),
 }
 
+const SONG_HELP = t('Dein Song ist der Ton des Videos: Er läuft im Schnitt auf A1, die Clips liegen stumm darüber. Wer singt, bekommt seinen Abschnitt, damit die Lippen passen.',
+  'Your song is the sound of the video: it plays on A1 in the edit, the clips lie muted above it. Whoever sings gets their part of it so the lips match.')
+
+const SONG_SCENES_HELP = t('Wie viele Szenen? Die Längen gehen in Schritten des Song-Rasters, 2 bis 4 Sekunden (dazu rechnet das Studio 1,4 s Vorlauf); ♪ singt, wo jemand mit sichtbarem Mund singt.',
+  'How many scenes? The lengths go in steps of the song grid, 2 to 4 seconds (the Studio renders a 1.4 s lead-in on top); ♪ sings where someone sings with the mouth visible.')
+
 const FACE_HELP = t('Ein Foto von Kopf und Schultern, frontal und gut beleuchtet, trifft das Gesicht am besten. Damit es im ganzen Clip gleich bleibt, endet jeder Clip wieder im Startbild; ein bewegter Hintergrund (Wasser, Rauch) steht dann eher still. Das Foto bleibt auf deinem Rechner.',
   'A head-and-shoulders photo, frontal and well lit, gets the face best. To keep it the same through the whole clip, every clip ends in its start image again; a moving background (water, smoke) then stays rather still. The photo stays on your computer.')
 
@@ -374,6 +419,10 @@ const ROLE_LABEL: Record<WizardRole, string> = {
 interface Fetch { job: string | null; progress: number; error: string | null; done: boolean }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** Sekunden mit einer Nachkommastelle in der Schreibweise der Oberfläche (16,2) */
+const secText = (x: number) => (Math.round(x * 10) / 10).toLocaleString(locale())
+/** Dauer als m:ss (2:33) */
+const mss = (x: number) => `${Math.floor(x / 60)}:${String(Math.round(x % 60)).padStart(2, '0')}`
 
 async function waitJob(id: string): Promise<Asset[]> {
   for (;;) {
@@ -464,6 +513,12 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
   const productInput = useRef<HTMLInputElement>(null)
   // Szenario (seit 1.6.0): gewünschte Länge und was das Drehbuch zuletzt lieferte
   const [targetSeconds, setTargetSeconds] = useState(60)
+  // Musikvideo (seit 1.9.3): Song (Upload), Tempo und Schnittraster, Einstieg im Song, Gesangstrennung
+  const [song, setSong] = useState<Asset | null>(null)
+  const [songInfo, setSongInfo] = useState<{ bpm: number; bpm_double: number; bar_s: number; grid_s: number; first_downbeat_s: number; duration_s: number } | null>(null)
+  const [songFrom, setSongFrom] = useState(0)
+  const [songSep, setSongSep] = useState<SongSeparation | null>(null)
+  const songInput = useRef<HTMLInputElement>(null)
   const [storyNote, setStoryNote] = useState<string | null>(null)
   const [voice, setVoice] = useState<VoiceId>('warm_female')
   // Sprache der Sätze: die der Oberfläche, wenn Qwen3-TTS sie spricht (Türkisch nicht), sonst automatisch
@@ -501,8 +556,23 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
   /** Szenen mit eigenem Startbild: bei einer durchgehenden Einstellung nur die erste, im Szenario jeder Schnitt */
   const startCount = (list: SceneDraft[]) => (path.chain ? 1 : list.filter((x, i) => !(x.cont && i > 0)).length)
   const startScenes = startCount(scenes)
-  const maxScenes = path.scenario ? MAX_SHOTS : MAX_SCENES
-  const totalSeconds = scenes.reduce((n, s) => n + s.seconds, 0)
+  const maxScenes = path.scenario ? MAX_SHOTS : path.song ? 48 : MAX_SCENES
+  /** Musikvideo: Schnittraster des Songs (ein Takt oder ein halber, 1 bis 2,2 s) */
+  const grid = path.song && songInfo ? songInfo.grid_s : null
+  /** Länge auf das Raster: ganze Einheiten, 1,9 bis 5 s (Studio-Hinweis: über 5 s in 1080p auf 16 GB rund 20 min je
+   *  Clip; im Music Clip waren Einstellungen 2 bis 4 s lang) */
+  const snapLen = (x: number) => {
+    if (!grid) return x
+    let n = Math.max(1, Math.round(x / grid))
+    while (n * grid > SONG_MAX_S && n > 1) n--
+    while (n * grid < SONG_MIN_S) n++
+    return Math.round(n * grid * 1000) / 1000
+  }
+  const fit = (list: SceneDraft[]) => (grid ? list.map((x) => ({ ...x, seconds: snapLen(x.seconds) })) : list)
+  /** Songs beginnen selten genau auf einer Eins: Startet das Video mit dem Song, ist die erste Szene so viel länger,
+   *  dann liegen alle Schnitte auf dem Raster */
+  const songLead = grid && songInfo && songFrom === 0 ? Math.round((songInfo.first_downbeat_s % grid) * 1000) / 1000 : 0
+  const totalSeconds = scenes.reduce((n, s) => n + s.seconds, 0) + songLead
   const steps: StepId[] = ['path', 'idea', 'character', 'scenes', 'sound', 'models', 'create']
   const at = steps.indexOf(step)
 
@@ -510,10 +580,10 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
   const planBody = useMemo(() => ({
     format: portrait ? 'portrait' : 'landscape', quality: best ? 'best' : 'fast',
     character: characterOn && !path.photo && drafts.length === 0, character_ref: !!refAsset || !!path.print, cast: characterOn || !!path.print,
-    start_images: startScenes, video_seconds: totalSeconds, voice_lines: lines.length, music, models: choice,
+    start_images: startScenes, video_seconds: totalSeconds, voice_lines: lines.length, music: music && !path.song, models: choice,
     // Gesicht aus einem Foto: Die Clips laufen als Schleife, DFR gilt dort nie; der Plan rechnet dann mit Standard
     photo: !!path.photo,
-  }), [portrait, best, characterOn, path.photo, path.print, drafts.length, refAsset, startScenes, totalSeconds, lines.length, music, choice])
+  }), [portrait, best, characterOn, path.photo, path.print, path.song, drafts.length, refAsset, startScenes, totalSeconds, lines.length, music, choice])
   // Wofür der Plan gerechnet ist: Er kommt etwas nach jeder Änderung, die Hochrechnung braucht seine eigene Grundlage
   const planFor = useRef(planBody)
   useEffect(() => {
@@ -527,7 +597,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
   }, [planBody, refresh])
 
   /** Aufgaben, die dieses Video braucht */
-  const usedRoles: WizardRole[] = ['image', 'video', ...(lines.length ? ['speech' as const] : []), ...(music ? ['music' as const] : [])]
+  const usedRoles: WizardRole[] = ['image', 'video', ...(lines.length ? ['speech' as const] : []), ...(music && !path.song ? ['music' as const] : [])]
   /** Gewählte Modelle dieser Aufgaben, die noch nicht geladen sind */
   const missing = (roles: WizardRole[]) => roles.map((r) => plan?.models[r]).filter((m): m is WizardModel => !!m && !m.installed)
   const gbText = (gb: number) => `${gb.toLocaleString(locale(), { maximumFractionDigits: 1 })} GB`
@@ -574,7 +644,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
   const [countNote, setCountNote] = useState<string | null>(null)
   const setCount = (n: number) => {
     const want = Math.max(1, Math.min(maxScenes, Math.round(n)))
-    const next = resizeScenes(scenes, want, path, characterOn)
+    const next = fit(resizeScenes(scenes, want, path, characterOn))
     setScenes(next)
     setCountNote(next.length <= want ? null : path.chain
       ? t('Teile mit Text bleiben stehen; entferne sie einzeln mit ✕.', 'Parts with text stay; remove them one by one with ✕.')
@@ -593,7 +663,38 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
     setScenes(p.scenes(undefined, cast))
     setCountNote(null)
     setUseCharacter(cast)
+    // Musikvideo: der Song ist die Musik, keine erzeugte dazu
+    setMusic(!p.song)
   }
+
+  /** Musikvideo: Song ins Projekt, Tempo und Raster messen, Gesang gleich im Hintergrund trennen (Begleitung für
+   *  Szenen ohne Sänger; fehlt die Audio-Umgebung, bekommen sie keinen Song-Ton) */
+  const uploadSong = (file?: File) => file && run('song', async () => {
+    const pid = await ensureProject()
+    const p = await api.studioProject(pid)
+    const a = await api.upload(file, p.folder || undefined)
+    setSong(a)
+    setSongInfo(null)
+    setSongSep(null)
+    setSongFrom(0)
+    const info = await api.studioSongAnalyze(a.id)
+    setSongInfo(info)
+    const unit = info.grid_s
+    setScenes((list) => list.map((x) => {
+      let n = Math.max(1, Math.round(x.seconds / unit))
+      while (n * unit > SONG_MAX_S && n > 1) n--
+      while (n * unit < SONG_MIN_S) n++
+      return { ...x, seconds: Math.round(n * unit * 1000) / 1000 }
+    }))
+    api.studioSongSeparate(a.id, pid).then(setSongSep).catch((e) => setSongSep({ status: 'error', error: String(e?.message ?? e) }))
+  })
+
+  // Gesangstrennung läuft: Stand alle 3 s
+  useEffect(() => {
+    if (!song || songSep?.status !== 'running') return
+    const timer = window.setTimeout(() => { api.studioSongSeparation(song.id).then(setSongSep).catch(() => {}) }, 3000)
+    return () => window.clearTimeout(timer)
+  }, [song, songSep])
 
   /** Mit oder ohne Figur: Die Hinweise der Szenen passen sich an, Geschriebenes bleibt */
   const setCast = (on: boolean) => {
@@ -731,7 +832,9 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
     const who = charName.trim() || 'the character'
     const char = characterOn && chosenDraft
       ? `The character is ${who} from the first image: the same face, the same body and the same clothes, in the same style. ` : ''
-    return `${STYLES[style].image} ${char}${frame(s.framing)}: ${action}.${setting} ${MOODS[mood].light}${full}`
+    // Musikvideo: wer singt, mit offenem Mund und großen, offenen Augen (Augen sind das Erste, was zerfällt)
+    const singing = path.song && s.sing ? ', singing with an open mouth, the eyes open and clearly visible' : ''
+    return `${STYLES[style].image} ${char}${frame(s.framing)}: ${action}${singing}.${setting} ${MOODS[mood].light}${full}`
   }
 
   /** lips: Das Videomodell nimmt den Satz als Ton, die Figur spricht ihn im Bild */
@@ -750,6 +853,18 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
       const quiet = lineMode !== 'none' && !!s.line.trim() && !says ? ' No speech.' : ''
       return `${STYLES[style].video} ${cap(dot(tx.actions[i] || tx.idea))}.${says}${quiet}`
     }
+    if (path.song) {
+      // Musikvideo: wer singt, singt mit vollem Einsatz, Augen offen mit Blick in die Kamera, die Kamera ruhig am Gesicht
+      // (A/B im Music Clip, gleicher Seed: ohne Wackeln und mit genanntem Blick blieben die Augen in 7 von 7 Nahaufnahmen
+      // klar, mit Wackeln verschwammen sie); sonst Bewegung im Takt, alles schon in Bewegung (LTX steht nach dem
+      // Startbild sonst kurz still). Der Ton kommt aus dem Song (song_sync)
+      const singer = charName.trim() || (characterOn ? 'The character' : 'The singer')
+      const singLine = s.sing ? ` ${cap(singer)} sings the song with full voice, the lips following every word, the eyes wide open and looking straight into the camera.` : ''
+      return [`${STYLES[style].video} ${frame(s.framing)}.`, dot(tx.place) ? `${cap(dot(tx.place))}.` : '', MOODS[mood].light,
+        `${cap(dot(tx.actions[i] || tx.idea))}.${singLine}`,
+        s.sing ? 'The camera stays close on the face and holds steady, so the face stays the same size in the same place.' : 'The camera moves with the rhythm of the music. Everything is already in motion in the first frame.',
+        'The music plays loud.'].filter(Boolean).join(' ')
+    }
     const speaks = lineMode === 'lipsync' && lips && s.line.trim() ? ` ${who} looks into the camera and says: "${s.line.trim()}"` : ''
     // Ein Satz ohne Lippen (Sprecher aus dem Off, Videomodell ohne Satz als Ton): Das Video bleibt leise, sonst spräche
     // es womöglich selbst etwas dazu
@@ -761,19 +876,20 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
 
   /** Was „Projekt anlegen“ schon angelegt hat. Scheitert es mittendrin, räumt ein zweiter Versuch das zuerst weg: vorher
    *  standen danach Szenen, Sätze, Musik und Figur doppelt im Projekt */
-  const made = useRef<{ scenes: string[]; characters: string[] }>({ scenes: [], characters: [] })
+  const made = useRef<{ scenes: string[]; characters: string[]; clips: string[] }>({ scenes: [], characters: [], clips: [] })
 
   /** Projekt füllen: Figur, Szenen, Sätze, Musik; dann die Startbilder anstoßen */
   const build = () => run('build', async () => {
     const pid = await ensureProject()
     const before = made.current
-    if (before.scenes.length || before.characters.length) {
+    if (before.scenes.length || before.characters.length || before.clips.length) {
       await cmd(pid, 'batch', { commands: [
         ...before.scenes.map((id) => ({ command: 'scene.delete', params: { id } })),
         ...before.characters.map((id) => ({ command: 'character.delete', params: { id } })),
+        ...(before.clips.length ? [{ command: 'clip.delete', params: { ids: before.clips } }] : []),
       ] })
     }
-    made.current = { scenes: [], characters: [] }
+    made.current = { scenes: [], characters: [], clips: [] }
     setStage(t('Texte werden ins Englische übertragen …', 'Translating the texts into English …'))
     // Der Musik-Prompt nur, wenn er nicht englisch aussieht (die Vorschläge sind englisch und bleiben wörtlich)
     const ownMusic = musicText?.trim() ?? ''
@@ -806,13 +922,26 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
     const ids: string[] = []
     let start = inserting ? Math.max(0, insertAt ?? 0) : 0
     let firstVoice: string | null = null
+    // Musikvideo: Song auf A1 (der Schnitt spielt ihn, die Clips liegen stumm darüber), Effekte unter der Musik
+    const backingOk = songSep?.status === 'done' || songSep?.status === 'running'
+    if (path.song && song) {
+      if (!inserting) await cmd(pid, 'project.update', { music_first: true })
+      const room = Math.max(1, (songInfo?.duration_s ?? totalSeconds + 1) - songFrom)
+      const c = await cmd(pid, 'clip.add', { track: 'A1', asset_id: song.id, start_s: start, in_s: songFrom,
+        duration_s: Math.min(totalSeconds + 0.5, room) })
+      if (c?.id) made.current.clips.push(c.id)
+    }
     for (const [i, s] of scenes.entries()) {
+      // Musikvideo: die erste Szene trägt den Vorlauf bis zur ersten Eins, danach liegt jeder Schnitt auf dem Raster
+      const seconds = s.seconds + (path.song && i === 0 ? songLead : 0)
       const r = await cmd(pid, 'scene.add', {
         lane: 'video', kind: 'video', model_id: p.models.video?.id ?? null,
-        title: path.scenario ? `${i + 1}${s.cont && i > 0 ? ' ↪' : ''}` : `${i + 1} ${FRAMINGS[s.framing].label}`,
-        prompt: videoPrompt(s, i, tx, lips), start_s: start, duration_s: s.seconds,
+        title: path.scenario ? `${i + 1}${s.cont && i > 0 ? ' ↪' : ''}` : path.song ? `${i + 1} ${s.sing ? '♪ ' : ''}${FRAMINGS[s.framing].label}` : `${i + 1} ${FRAMINGS[s.framing].label}`,
+        prompt: videoPrompt(s, i, tx, lips), start_s: start, duration_s: seconds,
         params: {
           characters: inPicture, ...(loop ? { loop: true } : {}), ...(small ? { width: p.width, height: p.height } : {}),
+          // Musikvideo: wer singt, bekommt den Song (die Lippen folgen ihm), die übrigen nur die Begleitung
+          ...(path.song && song && lips ? { song_sync: s.sing ? true : backingOk ? 'backing' : false } : {}),
           // Produkt mit echtem Druck: nach jedem fertigen Clip von selbst wiederherstellen (studio.py, print_auto)
           ...(path.print && product ? { print_auto: true, print_ref_asset_id: product.id, print_mask_asset_id: productMask } : {}),
         },
@@ -831,11 +960,11 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
         if (lineMode === 'lipsync' && lips) await cmd(pid, 'scene.update', { id: r.id, params: { audio_from: v.id } })
         firstVoice = firstVoice ?? v.id
       }
-      start += s.seconds
+      start += seconds
     }
     // Alle Sätze in derselben Stimme: der erste gibt sie vor (dieselbe Beschreibung klingt je Seed anders)
     if (cid && firstVoice && lines.length > 1) await cmd(pid, 'character.update', { id: cid, voice_from: firstVoice })
-    if (music) {
+    if (music && !path.song) {
       const m = await cmd(pid, 'scene.add', {
         lane: 'music', model_id: p.models.music?.id ?? null, title: t('Musik', 'Music'),
         prompt: musicPrompt, start_s: inserting ? Math.max(0, insertAt ?? 0) : 0, duration_s: totalSeconds + 0.5,
@@ -878,13 +1007,30 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
   const generateVideos = () => run('videos', async () => {
     const pid = pidRef.current
     if (!pid) return
+    // Musikvideo: Szenen mit „nur Begleitung“ brauchen den getrennten Song; läuft die Trennung noch, darauf warten
+    if (path.song && song && songSep?.status === 'running') {
+      setStage(t('Warte auf die Begleitung (der Gesang wird getrennt) …', 'Waiting for the backing track (the vocals are being separated) …'))
+      let st: SongSeparation = songSep
+      for (let k = 0; k < 400 && st.status === 'running'; k++) {
+        await sleep(3000)
+        st = await api.studioSongSeparation(song.id)
+      }
+      setSongSep(st)
+      setStage(null)
+      if (st.status !== 'done') {
+        // ohne Begleitung: diese Szenen nehmen ihren eigenen Ton (er liegt im Export unter der Musik)
+        const p = await api.studioProject(pid)
+        const off = p.scenes.filter((x) => x.params?.song_sync === 'backing')
+        if (off.length) await cmd(pid, 'batch', { commands: off.map((x) => ({ command: 'scene.update', params: { id: x.id, params: { song_sync: false } } })) })
+      }
+    }
     await api.studioGenerate(pid)
     onDone()
   })
 
   // ------------------------------------------------------------------------------------------- Prüfen und Weiter
   const canNext = (): boolean => {
-    if (step === 'idea') return path.scenario ? idea.trim().length >= 20 : idea.trim().length > 0
+    if (step === 'idea') return path.scenario ? idea.trim().length >= 20 : path.song ? !!song && !!songInfo && idea.trim().length > 0 : idea.trim().length > 0
     if (step === 'character') return path.print ? !!product : path.photo ? !!refAsset && look.trim().length > 0 : !characterOn || !!chosenDraft
     if (step === 'scenes') return scenes.every((s) => s.action.trim().length > 0)
     return true
@@ -989,7 +1135,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
           </ol>
           <button className="btn small ghost" onClick={onClose} title={t('Schließen; alles Angelegte bleibt im Studio', 'Close; everything created stays in the Studio')}>✕</button>
         </div>
-        <p className="wz-help">{step !== 'character' ? STEP_HELP[step] : path.print ? t('Zuerst das Produkt: Sein Foto ist Vorlage der Startbilder und Quelle des echten Drucks.', 'The product first: its photo is the reference for the start images and the source of the real print.') : path.photo ? FACE_HELP : path.character === 'required' ? STEP_HELP.character : CAST_HELP}</p>
+        <p className="wz-help">{step === 'sound' && path.song ? SONG_HELP : step === 'scenes' && path.song ? SONG_SCENES_HELP : step !== 'character' ? STEP_HELP[step] : path.print ? t('Zuerst das Produkt: Sein Foto ist Vorlage der Startbilder und Quelle des echten Drucks.', 'The product first: its photo is the reference for the start images and the source of the real print.') : path.photo ? FACE_HELP : path.character === 'required' ? STEP_HELP.character : CAST_HELP}</p>
 
         <div className="wz-body">
           {step === 'path' && (
@@ -1007,6 +1153,38 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
 
           {step === 'idea' && (
             <div className="wz-form">
+              {path.song && (
+                <div className="wz-field">
+                  <span>{t('Dein Song (MP3, WAV, FLAC …)', 'Your song (MP3, WAV, FLAC …)')}</span>
+                  <div className="wz-chips">
+                    <button className="wz-chip" disabled={!!busy} onClick={() => songInput.current?.click()}>
+                      {busy === 'song' ? t('Lädt und misst das Tempo …', 'Uploading and measuring the tempo …') : song ? t('Anderer Song …', 'Another song …') : t('Song wählen …', 'Choose a song …')}
+                    </button>
+                  </div>
+                  <input ref={songInput} type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a" hidden onChange={(e) => { uploadSong(e.target.files?.[0]); e.target.value = '' }} />
+                  {song && songInfo && (
+                    <span className="small">
+                      {t(`${song.meta?.original_name ?? song.filename}: ${mss(songInfo.duration_s)} min, ${Math.round(songInfo.bpm)} BPM${songInfo.bpm < 100 ? ` (oder ${Math.round(songInfo.bpm_double)})` : ''}, Schnittraster ${songInfo.grid_s.toLocaleString(locale(), { maximumFractionDigits: 2 })} s.`,
+                        `${song.meta?.original_name ?? song.filename}: ${mss(songInfo.duration_s)} min, ${Math.round(songInfo.bpm)} BPM${songInfo.bpm < 100 ? ` (or ${Math.round(songInfo.bpm_double)})` : ''}, cut grid ${songInfo.grid_s.toLocaleString(locale(), { maximumFractionDigits: 2 })} s.`)}
+                    </span>
+                  )}
+                  {song && songInfo && (
+                    <label className="wz-field wz-narrow">
+                      <span>{t('Video beginnt im Song bei (s)', 'The video starts in the song at (s)')}</span>
+                      <input type="number" min={0} max={Math.max(0, Math.floor(songInfo.duration_s - 5))} step={songInfo.grid_s} value={songFrom}
+                        onChange={(e) => {
+                          const x = Math.max(0, Number(e.target.value) || 0)
+                          // auf die nächste Linie des Rasters (erste Eins + ganze Einheiten), 0 bleibt 0
+                          const g = songInfo.grid_s
+                          const o = songInfo.first_downbeat_s % g
+                          setSongFrom(x < o / 2 ? 0 : Math.round((o + Math.round((x - o) / g) * g) * 1000) / 1000)
+                        }} />
+                    </label>
+                  )}
+                  <span className="muted small">{t('Nur Songs, die du verwenden darfst (eigene oder mit Lizenz für Videos). Der Song bleibt auf deinem Rechner.',
+                    'Only songs you may use (your own or licensed for videos). The song stays on your computer.')}</span>
+                </div>
+              )}
               <label className="wz-field">
                 <span>{path.scenario
                   ? t('Das ganze Szenario: Was passiert der Reihe nach? In jeder Sprache, gern mit Absätzen.', 'The whole scenario: what happens in order? In any language, paragraphs welcome.')
@@ -1227,7 +1405,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
                 <span>{path.chain ? t('Wie viele Teile?', 'How many parts?') : t('Wie viele Szenen?', 'How many scenes?')}</span>
                 <div className="wz-chips">
                   {path.counts.map((n, k) => {
-                    const list = resizeScenes(scenes, n, path, characterOn)
+                    const list = fit(resizeScenes(scenes, n, path, characterOn))
                     const est = estimateFor(list)
                     return (
                       <button key={n} className={`wz-chip wz-count${scenes.length === n ? ' sel' : ''}`} onClick={() => { setOwnCount(null); setCount(n) }}>
@@ -1267,8 +1445,17 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
                       </select>
                     )}
                     <select value={s.seconds} onChange={(e) => setScene(i, { seconds: Number(e.target.value) })} title={t('Länge', 'Length')}>
-                      {(path.scenario ? [3, 4, 5] : [4, 5, 6]).map((n) => <option key={n} value={n}>{n} s</option>)}
+                      {(grid ? [1, 2, 3, 4, 5].map((n) => Math.round(n * grid * 1000) / 1000).filter((x) => x >= SONG_MIN_S && x <= SONG_MAX_S)
+                        : path.scenario ? [3, 4, 5] : [4, 5, 6]).map((n) => (
+                        <option key={n} value={n}>{n.toLocaleString(locale(), { maximumFractionDigits: 1 })} s</option>
+                      ))}
                     </select>
+                    {path.song && (
+                      <label className="wz-cont" title={t('Hier singt jemand mit sichtbarem Mund: die Szene bekommt den Song als Ton, die Lippen folgen ihm. Ohne Haken bekommt sie nur die Begleitung.',
+                        'Someone sings here with their mouth visible: the scene gets the song as its sound and the lips follow it. Unticked it only gets the backing.')}>
+                        <input type="checkbox" checked={!!s.sing} onChange={(e) => setScene(i, { sing: e.target.checked, ...(e.target.checked && s.framing === 'wide' ? { framing: 'close' as FramingId } : {}) })} /> ♪ {t('singt', 'sings')}
+                      </label>
+                    )}
                     {scenes.length > 1 && (
                       <button className="btn small ghost" onClick={() => { setScenes((l) => l.filter((_, k) => k !== i)); setCountNote(null) }}
                         title={path.chain ? t('Teil entfernen', 'Remove part') : t('Szene entfernen', 'Remove scene')}>✕</button>
@@ -1285,13 +1472,15 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
               ))}
               {scenes.length < maxScenes && (
                 <button className="btn small ghost" onClick={() => {
-                  setScenes((l) => [...l, path.chain ? sc('wide', 5, t('Weiter: Was passiert dann?', 'Next: what happens then?')) : sc('medium', 5, t('Was passiert dann?', 'What happens then?'))])
+                  setScenes((l) => fit([...l, path.chain ? sc('wide', 5, t('Weiter: Was passiert dann?', 'Next: what happens then?')) : sc('medium', 5, t('Was passiert dann?', 'What happens then?'))]))
                   setCountNote(null)
                 }}>+ {path.chain ? t('Teil', 'Part') : t('Szene', 'Scene')}</button>
               )}
               <p className="muted small">
-                {t(`Zusammen ${totalSeconds} s Film`, `${totalSeconds} s of film in total`)}
+                {t(`Zusammen ${secText(totalSeconds)} s Film`, `${secText(totalSeconds)} s of film in total`)}
                 {estimateFor(scenes) != null ? t(`, Rechenzeit ${fmtDuration(estimateFor(scenes)!)}.`, `, computing time ${fmtDuration(estimateFor(scenes)!)}.`) : '.'}
+                {path.song ? ' ' + t(`Die Längen liegen auf dem Takt-Raster des Songs. ♪ singt: Gesicht groß (nah oder halbnah), die Lippen folgen dem Gesang; die übrigen Szenen laufen mit der Begleitung im Takt.`,
+                  `The lengths sit on the song's bar grid. ♪ sings: face large (close-up or medium), the lips follow the vocals; the other scenes move in time with the backing.`) : ''}
                 {lineMode === 'lipsync' ? ' ' + (lipsOk
                   ? t('Ein Satz wird gesprochen, die Lippen folgen ihm. Kurze Sätze wirken am besten.', 'A line is spoken and the lips follow it. Short lines work best.')
                   : t('Die Sätze liegen auf der Spur „Stimme“; das gewählte Videomodell bewegt die Lippen nicht dazu.', 'The lines go on the "Voice" track; the chosen video model does not move the lips to them.'))
@@ -1300,7 +1489,32 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
             </div>
           )}
 
-          {step === 'sound' && (
+          {step === 'sound' && path.song && (
+            <div className="wz-form">
+              <p className="small">
+                {song ? t(`Song: ${song.meta?.original_name ?? song.filename}. Er läuft im Schnitt auf A1 von ${songFrom.toLocaleString(locale())} s an; die Videos liegen stumm darüber, Effekte bleiben unter der Musik.`,
+                  `Song: ${song.meta?.original_name ?? song.filename}. It plays on A1 in the edit from ${songFrom.toLocaleString(locale())} s; the videos lie muted above it, effects stay under the music.`)
+                  : t('Noch kein Song gewählt (Schritt „Idee“).', 'No song chosen yet (step "Idea").')}
+              </p>
+              <ul className="small">
+                <li>{t(`♪ singt (Szenen: ${scenes.filter((x) => x.sing).length}): Die Szene bekommt ihren Abschnitt des Songs samt 1,4 s davor als Ton. LTX-2.5 bewegt Lippen, Atem und Kopf dazu.`,
+                  `♪ sings (scenes: ${scenes.filter((x) => x.sing).length}): the scene gets its part of the song plus 1.4 s before it as its sound. LTX-2.5 moves lips, breath and head to it.`)}</li>
+                <li>{t(`Übrige Szenen (${scenes.filter((x) => !x.sing).length}): nur die Begleitung, der Song ohne Gesang. Schläge und Bewegung sitzen im Takt, und kein fremder Mund singt mit.`,
+                  `Other scenes (${scenes.filter((x) => !x.sing).length}): only the backing, the song without vocals. Beats and motion sit in time, and no other mouth sings along.`)}</li>
+              </ul>
+              <p className={songSep?.status === 'error' || songSep?.missing ? 'warn-text small' : 'muted small'}>
+                {songSep?.status === 'done' ? '✓ ' + t('Begleitung ohne Gesang liegt bereit.', 'The backing track without vocals is ready.')
+                  : songSep?.status === 'running' ? t('Der Gesang wird getrennt (rund eine halbe Minute) …', 'The vocals are being separated (about half a minute) …')
+                    : songSep?.status === 'error' ? t(`Trennen ging nicht: ${songSep.error ?? ''} Die übrigen Szenen nehmen dann ihren eigenen Ton (im Export unter der Musik).`, `Separation failed: ${songSep.error ?? ''} The other scenes then use their own sound (under the music in the export).`)
+                      : songSep?.missing ? `${songSep.missing} ${t('Bis dahin nehmen die übrigen Szenen ihren eigenen Ton.', 'Until then the other scenes use their own sound.')}`
+                        : t('Die Begleitung entsteht nach dem Hochladen von selbst.', 'The backing track is made automatically after the upload.')}
+              </p>
+              <p className="muted small">{t('Danach im Studio: Projekteinstellungen (im Leeren klicken) → „Musikvideo“ → „Alle Clips an den Song angleichen“. Das misst jeden Clip gegen den Song und rückt seinen Einstieg, bis Lippen und Schläge sitzen.',
+                'Afterwards in the Studio: project settings (click an empty spot) → "Music video" → "Align all clips to the song". It measures every clip against the song and shifts its in-point until lips and beats line up.')}</p>
+            </div>
+          )}
+
+          {step === 'sound' && !path.song && (
             <div className="wz-form">
               {lines.length > 0 ? (
                 <>
@@ -1369,7 +1583,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
                       {modelRow(t(`Startbilder (${startScenes} × 2)`, `Start images (${startScenes} × 2)`), 'image', 'start_images', { select: !(characterOn && !drafts.length) })}
                       {lines.length > 0 && modelRow(lines.length === 1 ? t('Stimme (1 Satz)', 'Voice (1 line)') : t(`Stimme (${lines.length} Sätze)`, `Voice (${lines.length} lines)`), 'speech', 'voice', { select: true })}
                       {music && modelRow(t('Musik', 'Music'), 'music', 'music', { select: true })}
-                      {modelRow(t(`Videos (${totalSeconds} s)`, `Videos (${totalSeconds} s)`), 'video', 'videos', {
+                      {modelRow(t(`Videos (${secText(totalSeconds)} s)`, `Videos (${secText(totalSeconds)} s)`), 'video', 'videos', {
                         select: true,
                         extra: plan.quality === 'dfr' ? t('höchste Qualität (DFR), Bild in voller Größe', 'best quality (DFR), full-size picture') : `${plan.width} × ${plan.height}`,
                       })}
@@ -1398,8 +1612,8 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
               {board.length === 0 ? (
                 <>
                   <p className="small">
-                    {t(`${path.title}: ${scenes.length} Szenen, ${totalSeconds} s, ${portrait ? 'hochkant' : 'quer'}, ${STYLES[style].label}${characterOn && chosenDraft ? ', mit Figur' : !characterOn ? ', ohne Figur' : ''}${lines.length ? `, ${lines.length} ${lines.length === 1 ? 'Satz' : 'Sätze'}` : ''}${music ? ', mit Musik' : ''}.`,
-                      `${path.title}: ${scenes.length} scenes, ${totalSeconds} s, ${portrait ? t('hochkant', 'portrait') : t('quer', 'landscape')}, ${STYLES[style].label}${characterOn && chosenDraft ? t(', mit Figur', ', with a character') : !characterOn ? t(', ohne Figur', ', without a character') : ''}${lines.length === 1 ? t(', 1 Satz', ', 1 line') : lines.length ? t(`, ${lines.length} Sätze`, `, ${lines.length} lines`) : ''}${music ? t(', mit Musik', ', with music') : ''}.`)}
+                    {t(`${path.title}: ${scenes.length} Szenen, ${secText(totalSeconds)} s, ${portrait ? 'hochkant' : 'quer'}, ${STYLES[style].label}${characterOn && chosenDraft ? ', mit Figur' : !characterOn ? ', ohne Figur' : ''}${lines.length ? `, ${lines.length} ${lines.length === 1 ? 'Satz' : 'Sätze'}` : ''}${music ? ', mit Musik' : ''}.`,
+                      `${path.title}: ${scenes.length} scenes, ${secText(totalSeconds)} s, ${portrait ? t('hochkant', 'portrait') : t('quer', 'landscape')}, ${STYLES[style].label}${characterOn && chosenDraft ? t(', mit Figur', ', with a character') : !characterOn ? t(', ohne Figur', ', without a character') : ''}${lines.length === 1 ? t(', 1 Satz', ', 1 line') : lines.length ? t(`, ${lines.length} Sätze`, `, ${lines.length} lines`) : ''}${music ? t(', mit Musik', ', with music') : ''}.`)}
                   </p>
                   {fetchBox(usedRoles, t('Noch nicht geladen. Soll ich die Modelle jetzt laden?', 'Not downloaded yet. Shall I download the models now?'))}
                   <div className="wz-actions-left">

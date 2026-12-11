@@ -391,8 +391,9 @@ async def _transcribe(job: Job, ctx: jobs.JobContext) -> list[str]:
                 "tracks": tracks, "region": prm.get("region"), "out": str(out), "beams": 5,
                 "vad_dir": str(al.MODELS_DIR / "silero_vad") if al.model_installed(al.manifest("silero_vad")) else None,
                 "align_dir": str(al.MODELS_DIR / "omnilingual_ctc1b") if _installed("omnilingual_ctc1b") else None,
-                "language": "auto" if src in ("", "auto", "tl") else src,
-                # Tagalog-Mitschnitte enthalten viel Englisch: Whisper wählt je Abschnitt zwischen beiden
+                "language": "auto" if src in ("", "auto", "tl", "any") else src,
+                # Tagalog-Mitschnitte enthalten viel Englisch: Whisper wählt je Abschnitt zwischen beiden; „any“ (Untertitel
+                # im Studio, seit 1.9.3) lässt jede Sprache zu
                 "allowed": ["tl", "en"] if src in ("", "auto", "tl") else []}
     t0 = time.time()
     res = await al._run_tool("transcribe", settings, ctx, 0.1, 0.45, t("Sprache erkennen", "recognising speech"), tool=TOOL)

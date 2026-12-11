@@ -29,6 +29,7 @@ import os
 import re
 import subprocess
 import shutil
+import tempfile
 import threading
 import time
 import traceback
@@ -1409,7 +1410,10 @@ def _scene_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
          "[Layout-Video, LTX-2.5], audio_prompt [Kandinsky 6], quality [standard|dfr], temporal_upscale [48 fps, nur dfr], "
          "fast_decode [LTX-2.5: Faltungs-VAE, schneller, etwas kontrastreicher], "
          "motion_speed [Zeitlupe], loras [{model_id, strength}], seed, characters [Figuren-IDs im Bild], audio_from "
-         "[Sprecher-Szene, deren Take der Ton eines Videos wird], chain_keep [{take, source}: „So lassen“ für eine "
+         "[Sprecher-Szene, deren Take der Ton eines Videos wird], song_sync [true: LTX-2.5 bekommt den Song an der Stelle "
+         "der Szene samt Vorlauf als Ton, Lippen, Hände und Bewegung folgen ihm (wer singt, Mund sichtbar); \"backing\": "
+         "derselbe Ausschnitt ohne Gesang (Band, Action: Schläge im Takt, keine fremden Münder singen mit; vorher "
+         "Gesang trennen); Song als Audioclip auf einer Tonspur, seit 1.9.3], chain_keep [{take, source}: „So lassen“ für eine "
          "veraltete Anschluss-Szene, siehe stale], seam_keep [Take-ID: „So lassen“ für einen springenden Übergang, siehe seam]; "
          "Bahn voice: character [Figur, deren Stimme spricht], "
          "voice, voice_from, voice_asset_id, voice_text, language), start/start_s, duration/duration_s")
@@ -1887,6 +1891,12 @@ def _text_subtitles(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
     chars = max(12, int(s["width"] * 0.86 / (size * s["height"] * 0.52)))
     old = [x for x in p.get("texts") or [] if x.get("auto") == "subtitles"]
     track = old[0]["track"] if old else None
+    # Von Hand korrigierte Blöcke (seit 1.9.3, Untertitel aus der Originalaufnahme: Whisper verhört sich): gleicher
+    # Ausgangstext → die Korrektur kommt wieder an den neuen Block
+    fixed: dict[str, list[str]] = {}
+    for x in sorted(old, key=lambda o: o["start"]):
+        if x.get("auto_text") and x.get("text") != x["auto_text"]:
+            fixed.setdefault(x["auto_text"], []).append(x["text"])
     p["texts"] = [x for x in p.get("texts") or [] if x.get("auto") != "subtitles"]
     if track is None or any(x["track"] == track for x in p["texts"]):
         track = _track_add(p, {"kind": "text"})["id"]
@@ -1911,12 +1921,30 @@ def _text_subtitles(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
                                  "keys": [], "auto": "subtitles"}
             _text_fields(x, fields)
             x["text"] = part
+            x["auto_text"] = part
+            if fixed.get(part):
+                x["text"] = fixed[part].pop(0)
             made.append(x)
             at += span
     p["texts"].extend(made)
     count = len(made)
     p["texts"].sort(key=lambda o: (o["track"], o["start"]))
     return {"track": track, "count": count}
+
+
+@command("text.transcript", "Untertitel aus der Originalaufnahme eintragen (seit 1.9.3; legt REST POST …/transcribe an, "
+         "nicht direkt aufrufen): clip, language, lines [[Anfang_s, Ende_s, Text]] in der Zeit der Datei; ersetzt frühere "
+         "Sätze desselben Clips und baut die Untertitel-Textspur neu (wie text.subtitles)")
+def _text_transcript(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
+    cid = str(a.get("clip") or "")
+    _find(p["clips"], cid, t("Clip", "clip"))
+    lines = [[float(x[0]), float(x[1]), " ".join(str(x[2]).split())] for x in a.get("lines") or []
+             if isinstance(x, (list, tuple)) and len(x) == 3 and str(x[2]).strip()]
+    if not lines:
+        raise StudioError(t("Keine Sätze zum Eintragen.", "No lines to add."))
+    p.setdefault("transcripts", {})[cid] = {"language": str(a.get("language") or ""), "lines": lines,
+                                            "at": time.time()}
+    return _text_subtitles(p, {})
 
 
 @command("social.add", "Social-Paket eintragen (seit 1.9.1; legt REST POST …/social an, nicht direkt aufrufen): "
@@ -2717,6 +2745,75 @@ def _speaks(s: dict[str, Any]) -> bool:
             and _ltx25(_known_model(s.get("model_id"), "video")))
 
 
+def _sings(s: dict[str, Any]) -> bool:
+    """Eine Videoszene, die dem Song folgt (params.song_sync, seit 1.9.3, nur LTX-2.5): Sie bekommt den Song an ihrer
+    Stelle samt Vorlauf als Ton, Lippen und Bewegung folgen ihm; im Schnitt liegt ihr Clip stumm über dem Song."""
+    return (s["lane"] == "video" and s.get("kind") == "video" and bool((s.get("params") or {}).get("song_sync"))
+            and _ltx25(_known_model(s.get("model_id"), "video")))
+
+
+def _song_at(p: dict[str, Any], at: int) -> dict[str, Any] | None:
+    """Der Audioclip, der bei `at` (Ticks) läuft: Tonspuren der Reihe nach (A1 zuerst), zuerst reines Ton-Material (der
+    Song eines Musikvideos), sonst der Ton eines Videos auf einer Tonspur (seit 1.9.3: Originalton einer Dialogszene, per
+    „Ton trennen“ aus einer MOV-Aufnahme; ein Tester wollte die Lippen auf die unveränderte Aufnahme legen)."""
+    fallback = None
+    for tr in p["tracks"]:
+        if tr["kind"] != "audio":
+            continue
+        for c in p["clips"]:
+            if c["track"] == tr["id"] and c["start"] <= at < clip_end(c):
+                try:
+                    m = _media(p, c["asset_id"])
+                except StudioError:
+                    continue
+                if m["kind"] == "audio":
+                    return c
+                if m["kind"] == "video" and m.get("audio") and fallback is None and not c.get("muted"):
+                    fallback = c
+    return fallback
+
+
+def _song_excerpt(p: dict[str, Any], s: dict[str, Any], at: int, seconds: float) -> str:
+    """Ausschnitt des Songs ab `at` (Zeitleiste, Ticks; vor dem Songanfang Stille) für `seconds` als WAV im Projektordner
+    (seit 1.9.3). Der Song ist der Audioclip, der beim Anfang der Szene läuft."""
+    song = _song_at(p, s["start"])
+    if song is None:
+        raise StudioError(t("„Lippensynchron zum Song“ braucht den Song als Audioclip auf einer Tonspur an der Stelle "
+                            "der Szene (Song in die Medien laden und auf A1 ziehen).",
+                            "“Lip sync to the song” needs the song as an audio clip on a sound track where the scene "
+                            "is (load the song into the media and drag it onto A1)."))
+    start_s = _media_at(song, at - song["start"]) / TICKS_PER_SECOND
+    # „nur Begleitung“ (song_sync = "backing"): derselbe Ausschnitt aus dem Song ohne Gesang, damit keine fremden
+    # Münder mitsingen (Music Clip: Gesangseinstellungen den Song, alle übrigen das Instrumental)
+    backing = (s.get("params") or {}).get("song_sync") == "backing"
+    source = song["asset_id"]
+    if backing:
+        from . import music_video
+        source = music_video.backing_of(song["asset_id"]) or ""
+        if not source:
+            raise StudioError(t("Für „nur Begleitung“ fehlt der Song ohne Gesang: in den Projekteinstellungen unter "
+                                "„Musikvideo“ auf „Gesang trennen“ (rund 1 min).",
+                                "“Backing only” needs the song without vocals: in the project settings under “Music "
+                                "video”, click “Separate the vocals” (about 1 min)."))
+    folder = project_folder(p)
+    name = f"{folder}/{db.new_id('song')}.wav" if folder else f"{db.new_id('song')}.wav"
+    script = Path(__file__).with_name("music_tools.py")
+    proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "excerpt", str(_source_path(source)),
+                           str(config.ASSET_DIR / name), f"{start_s:.4f}", f"{seconds:.4f}"], capture_output=True,
+                          text=True, timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if proc.returncode != 0:
+        raise StudioError(t("Den Song-Ausschnitt konnte ich nicht schneiden.", "Could not cut the song excerpt.")
+                          + f" {(proc.stderr or '')[-300:]}")
+    label = (t(f"Begleitung für „{s.get('title') or ''}“ ab {start_s:.2f} s",
+               f"Backing for \"{s.get('title') or ''}\" from {start_s:.2f} s") if backing else
+             t(f"Song für „{s.get('title') or ''}“ ab {start_s:.2f} s",
+               f"Song for \"{s.get('title') or ''}\" from {start_s:.2f} s"))
+    badge = _publish_badge_model([song["asset_id"]])
+    meta = {"song_excerpt_of": song["asset_id"], "song_from_s": round(start_s, 3), "duration_s": round(seconds, 3),
+            "studio_scene": s["id"], **({"backing": True} if backing else {}), **({"badge_model": badge} if badge else {})}
+    return db.create_asset(kind="upload", filename=name, prompt=label, model_id=badge, meta=meta).id
+
+
 def _clip_length_for(p: dict[str, Any], s: dict[str, Any], start: int, at: int) -> int:
     """Länge des Clips einer Szene auf der Zeitleiste: bis zum Szenenende. Spricht die Szene einen Satz, der länger ist
     als sie, ist ihr Take länger (jobs: das Video folgt dem Ton); dann so lang wie der Take (docs/STUDIO.md: „the clip
@@ -2883,6 +2980,8 @@ def _conform(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
         carry = _carry_ticks(s["take"])
         at = _chain_start(p, track, s["take"], start)
         clip = _new_clip(p, track, s["take"], at, _clip_length_for(p, s, start, at), _lead_ticks(s["take"]), s["id"])
+        if _sings(s):
+            clip["muted"] = True  # sein Ton ist der nachgebaute Song; der echte läuft auf der Tonspur (seit 1.9.3)
         # Überdecken zählt erst ab dem Szenenanfang: die gewollte Überlappung ist kein Überschreiben
         covers = any(c["track"] == track and c["start"] < clip_end(clip) and clip_end(c) > start for c in p["clips"])
         if covers and only is not None and s["id"] not in allowed:
@@ -2900,6 +2999,97 @@ def _conform(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
             transitions += 1
     p["clips"].sort(key=lambda c: (c["track"], c["start"]))
     return {"created": created, "updated": updated, "transitions": transitions, "skipped": skipped}
+
+
+@command("edit.song_sync", "An den Song angleichen (seit 1.9.3): misst bei Videoclips mit eigenem Ton (ein Clip, der "
+         "dem Song folgt, trägt ihn nachgebaut) den Versatz gegen den Song auf der Tonspur und rückt den Einstieg so, "
+         "dass Lippen und Schläge auf dem Song sitzen; Start und Länge im Schnitt bleiben. clips [IDs]: genau diese; "
+         "ohne: alle, deren Einstieg noch vom Übernehmen stammt oder die schon angeglichen wurden (ein von Hand "
+         "verschobener Einstieg, etwa auf die Handlung statt auf den Gesang, bleibt: skip own_in_point). min_ms "
+         "(Vorgabe 21), min_score (0,8). Antwort: je Clip Versatz in ms und ob er gerückt wurde")
+def _song_sync_cmd(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
+    only = set(a["clips"]) if isinstance(a.get("clips"), list) else None
+    min_s = float(a.get("min_ms", 21)) / 1000.0
+    min_score = float(a.get("min_score", 0.8))
+    jobs: dict[str, dict[str, Any]] = {}
+    report: dict[str, Any] = {}
+    for c in p["clips"]:
+        tr = next((x for x in p["tracks"] if x["id"] == c["track"]), None)
+        if tr is None or tr["kind"] != "video" or (only is not None and c["id"] not in only):
+            continue
+        if c.get("reverse") or clip_speed(c) != 1.0:
+            continue  # rückwärts oder mit Tempo passt der eigene Ton nicht mehr zur Zeitleiste
+        try:
+            m = _media(p, c["asset_id"])
+        except StudioError:
+            continue
+        if m["kind"] != "video" or not m.get("audio"):
+            continue
+        song = _song_at(p, c["start"] + clip_length(c) // 2)
+        if song is None:
+            continue
+        if only is None and not c.get("song_synced") and abs(c["in"] - _lead_ticks(clip_source(c))) > frame_ticks(p):
+            # Einstieg von Hand gesetzt (Music Clip: Einstellungen ohne Gesang beginnen bewusst bei der Handlung);
+            # ausdrücklich gewählt (clips) wird auch er angeglichen
+            report[c["id"]] = {"lag_ms": None, "score": None, "skip": "own_in_point", "changed": False}
+            continue
+        job = jobs.setdefault(song["id"], {"song": str(_source_path(song["asset_id"])),
+                                           "song_start_s": song["start"] / TICKS_PER_SECOND,
+                                           "song_in_s": song["in"] / TICKS_PER_SECOND, "song_speed": clip_speed(song),
+                                           "clips": []})
+        job["clips"].append({"id": c["id"], "path": str(_source_path(c["asset_id"])), "start_s": c["start"] / TICKS_PER_SECOND,
+                             "in_s": c["in"] / TICKS_PER_SECOND, "out_s": c["out"] / TICKS_PER_SECOND})
+    if not jobs:
+        if report:
+            return {"changed": 0, "clips": report}
+        raise StudioError(t("Kein Videoclip mit eigenem Ton über einem Song auf einer Tonspur.",
+                            "No video clip with its own sound over a song on a sound track."))
+    script = Path(__file__).with_name("music_tools.py")
+    changed = 0
+    for job in jobs.values():
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
+            json.dump(job, f)
+            job_file = f.name
+        try:
+            proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "sync", job_file], capture_output=True,
+                                  text=True, timeout=1800, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        finally:
+            Path(job_file).unlink(missing_ok=True)
+        if proc.returncode != 0:
+            raise StudioError(t("Messen gegen den Song ging nicht.", "Measuring against the song failed.")
+                              + f" {(proc.stderr or '')[-300:]}")
+        result = json.loads(proc.stdout.strip().splitlines()[-1])["clips"]
+        for cid, r in result.items():
+            c = _find(p["clips"], cid, t("Clip", "clip"))
+            entry = {"lag_ms": round(1000 * r["lag_s"]) if "lag_s" in r else None, "score": r.get("score"),
+                     "skip": r.get("skip"), "changed": False}
+            if "lag_s" in r and abs(r["lag_s"]) > min_s and r["score"] >= min_score:
+                media = _media(p, c["asset_id"])
+                length = c["out"] - c["in"]
+                new_in = max(0, int(round(r["in_correct_s"] * TICKS_PER_SECOND)))
+                if media.get("duration"):
+                    new_in = min(new_in, max(0, int(media["duration"]) - length))
+                if new_in != c["in"]:
+                    c["in"], c["out"] = new_in, new_in + length
+                    entry["changed"] = True
+                    changed += 1
+            if "lag_s" in r and r["score"] >= min_score:
+                c["song_synced"] = True  # gemessen: weitere „alle angleichen“ dürfen ihn wieder rücken
+            report[cid] = entry
+    return {"changed": changed, "clips": report}
+
+
+def analyze_song(asset_id: str) -> dict[str, Any]:
+    """Tempo, Schläge und Takte eines Songs (seit 1.9.3, für den Assistenten „Musikvideo“ und MCP): music_tools.py im
+    Python von ComfyUI."""
+    script = Path(__file__).with_name("music_tools.py")
+    proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "analyze", str(_source_path(asset_id))],
+                          capture_output=True, text=True, timeout=900,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if proc.returncode != 0:
+        raise StudioError(t("Den Song konnte ich nicht analysieren.", "Could not analyze the song.")
+                          + f" {(proc.stderr or '')[-300:]}")
+    return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
 # --------------------------------------------------------------------------- Abgleich mit den Aufträgen
@@ -3740,6 +3930,10 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
         extra["quality"] = "dfr" if dfr else "standard"
     image_id = params.get("image_asset_id")
     chain_id = None
+    sings = _sings(s)
+    if sings and _speaks(s):
+        raise StudioError(t("Eine Szene folgt entweder dem Song oder einem gesprochenen Satz, nicht beidem.",
+                            "A scene follows either the song or a spoken line, not both."))
     if s.get("chain_from"):
         source = _find(p["scenes"], s["chain_from"], t("Szene", "scene"))
         if not source.get("take"):
@@ -3752,6 +3946,7 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
         # Startbild 1,9-2,5-fach. Sonst (anderes Modell, Endbild, Schleife, Ton, 48 fps) wie bisher das letzte Bild.
         latent = (entry is not None and entry.get("family") == "ltx25" and take is not None and take.kind == "video"
                   and float((take.meta or {}).get("fps") or 24) <= 30
+                  and not sings
                   and not any(extra.get(k) for k in ("end_image_asset_id", "loop", "audio_asset_id",
                                                      "temporal_upscale", "guide_asset_id")))
         if latent:
@@ -3772,6 +3967,13 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
         lead_frames = max(step, round(lead_s * fps / step) * step)
         frames = min(workflows.LTX25_MAX_FRAMES, frames + lead_frames)
         extra["lead_in_s"] = round(lead_frames / fps, 4)
+    if sings:
+        # Lippensynchron zum Song (seit 1.9.3; Music Clip: jede Einstellung bekam ihren Songabschnitt samt 1,4 s Song
+        # davor, LTX-2.5 baute ihn im Clip nach, Treffer 0,99, die Lippen saßen auf dem Gesang)
+        lead_ticks = ticks(float(extra.get("lead_in_s") or 0.0))
+        extra["audio_asset_id"] = ("dry" if dry else
+                                   _song_excerpt(p, s, s["start"] - lead_ticks, frames / fps))
+        extra.pop("audio_pad", None)
     req = GenerateVideoRequest(prompt=prompt, model_id=model_id, frames=frames, fps=fps,
                                image_asset_id=None if chain_id else image_id, chain_asset_id=chain_id,
                                **_video_size(model_id, p, params), **extra)
@@ -4567,7 +4769,7 @@ async def _export(job: Job, ctx: jobs.JobContext) -> list[str]:
     if preview is not None and preview.exists():
         meta["preview"] = preview.name
     # Untertitel (seit 1.6.0): jede gesprochene Zeile als SRT neben dem Film (YouTube und Player nehmen sie so)
-    lines = subtitle_lines(p)
+    lines = srt_lines(p)
     if lines:
         sub = config.ASSET_DIR / f"{stem}.srt"
         sub.write_text(srt(lines), encoding="utf-8")
@@ -4593,10 +4795,16 @@ def subtitle_lines(p: dict[str, Any]) -> list[tuple[float, float, str]]:
     by_take = {a: s for s in p["scenes"] for a in s.get("takes") or []}
     by_id = {s["id"]: s for s in p["scenes"]}
     silent = {tr["id"] for tr in p.get("tracks") or [] if tr.get("muted")}
+    # Clips mit Sätzen aus der Originalaufnahme (seit 1.9.3) und ihre verknüpften Partner: dort gilt das Gehörte, nicht
+    # der Satz der Szene (sonst stünde er doppelt da)
+    heard = set((p.get("transcripts") or {}))
+    heard_links = {c.get("link") for c in p["clips"] if c["id"] in heard and c.get("link")}
     out: list[tuple[float, float, str]] = []
     prev_clip_end = 0.0
     for c in sorted(p["clips"], key=lambda c: c["start"]):
         if c.get("track") in silent or c.get("muted"):
+            continue
+        if c["id"] in heard or (c.get("link") and c.get("link") in heard_links):
             continue
         # erst die Szene, mit der der Clip verbunden ist (seit 1.9.1: derselbe Take in zwei Szenen ordnete sonst den Satz
         # der falschen zu), sonst die Szene, deren Take er ist
@@ -4623,7 +4831,32 @@ def subtitle_lines(p: dict[str, Any]) -> list[tuple[float, float, str]]:
         else:
             out.append((start, end, text))
         prev_clip_end = clip_stop
+    # Untertitel aus der Originalaufnahme (seit 1.9.3, text.transcript): Sätze in der Zeit der Datei, mit dem jetzigen
+    # Stand des Clips auf die Zeitleiste umgerechnet; nur das genutzte Stück, stumme Clips und Spuren nicht
+    clips = {c["id"]: c for c in p["clips"]}
+    for cid, tr in (p.get("transcripts") or {}).items():
+        c = clips.get(cid)
+        if c is None or c.get("muted") or c.get("track") in silent:
+            continue
+        in_s, out_s, speed = seconds(c["in"]), seconds(c["out"]), clip_speed(c)
+        for a, b, text in tr.get("lines") or []:
+            a, b = max(float(a), in_s), min(float(b), out_s)
+            if b - a >= 0.2 and text:
+                out.append((seconds(c["start"]) + (a - in_s) / speed, seconds(c["start"]) + (b - in_s) / speed, text))
+    out.sort(key=lambda x: x[0])
     return out
+
+
+def srt_lines(p: dict[str, Any]) -> list[tuple[float, float, str]]:
+    """Zeilen fürs SRT (seit 1.9.3): die Untertitel-Blöcke einer sichtbaren Textspur, wie sie im Bild stehen (samt
+    Korrekturen von Hand), sonst die gesprochenen Sätze (subtitle_lines)."""
+    hidden = {tr["id"] for tr in p.get("tracks") or [] if tr["kind"] == "text" and tr.get("hidden")}
+    blocks = [x for x in p.get("texts") or [] if x.get("auto") == "subtitles" and x["track"] not in hidden
+              and str(x.get("text") or "").strip()]
+    if blocks:
+        return [(seconds(x["start"]), seconds(x["start"] + x["duration"]), str(x["text"]).strip())
+                for x in sorted(blocks, key=lambda o: o["start"])]
+    return subtitle_lines(p)
 
 
 def srt(lines: list[tuple[float, float, str]]) -> str:
@@ -5132,6 +5365,8 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
                                 "prompt": asset.prompt[:120]}
             if (asset.meta or {}).get("preview"):
                 assets[asset_id]["preview"] = db.file_url(asset.meta["preview"])
+            if (asset.meta or {}).get("original_name"):  # hochgeladene Dateien (Song im Musikvideo, seit 1.9.3)
+                assets[asset_id]["name"] = str(asset.meta["original_name"])[:120]
             # für die Suchbereiche beim Druck wiederherstellen (seit 3.12.2026): Größe und Bildrate des Videos, bei
             # einem wiederhergestellten Take Herkunft, Stand je Einstellung, Suchbereiche und die Verfolgung. Hochgeladene
             # Videos haben das nicht in meta: dann aus der Messung des Projekts (media, Dauer in Ticks); ohne Bildrate

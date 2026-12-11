@@ -62,7 +62,7 @@ _job_lang: dict[str, str] = {}
 
 IO_KINDS = {"download"}
 TEXT_KINDS = {"expand_prompt"}
-RENDER_KINDS = {"studio_export", "vhs_clean", "text_restore"}  # Render: laeuft neben GPU-Auftraegen (nur CPU)
+RENDER_KINDS = {"studio_export", "vhs_clean", "text_restore", "greenscreen"}  # Render: neben GPU-Auftraegen (nur CPU)
 # Kurze Auftraege zuerst (seit 1.9.2; Music Clip 10.12.2026: eine Korrektur am Startbild wartete hinter 26 Videos rund
 # drei Stunden): Bilder, Ton, Sprache, Prompt ausbauen, 3D und Charakterblaetter ziehen in der GPU-Schlange an Videos,
 # Training und allem anderen vorbei; innerhalb einer Stufe bleibt die Reihenfolge des Eingangs. Der laufende Auftrag

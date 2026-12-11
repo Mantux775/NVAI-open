@@ -14,6 +14,8 @@ JobKind = Literal["txt2img", "img2img", "txt2audio", "txt2video", "img2video", "
                   "video_edit",
                   # Produktdruck wiederherstellen (seit 2.12.2026, text_restore.py, nur CPU)
                   "text_restore",
+                  # Startbild aus Greenscreen (seit 1.9.3, greenscreen.py, nur CPU)
+                  "greenscreen",
                   # LoRA erstellen/Bearbeiten (seit 0.5.29, lora_train.py)
                   "lora_train", "lora_test", "lora_dataset", "lora_setup",
                   # Bereich „Audio“ (seit 17.11.2026, audio_lab.py)
@@ -409,6 +411,28 @@ class CharacterSheetRequest(BaseModel):
     model_id: str | None = Field(None, description="Bildmodell mit Referenzen; None = FLUX 3")
     seed: int | None = None
     project_id: str | None = Field(None, description="Studio-Projekt: Die Blätter kommen in seinen Ordner")
+
+
+class GreenscreenRequest(BaseModel):
+    """Startbild aus Greenscreen (seit 1.9.3, greenscreen.py): Aufnahme vor Grün (oder Blau) freistellen, auf einen
+    Hintergrund setzen, Licht angleichen. Nur CPU, keine Modelle; am Gesicht rechnet keine KI."""
+    source_asset_id: str = Field(..., description="Die Aufnahme vor dem Greenscreen: Bild oder Video")
+    time_s: float = Field(0.0, ge=0.0, description="Bei einem Video: das Bild zu dieser Zeit (Startbild, Einstellung)")
+    background_asset_id: str | None = Field(None, description="Hintergrund: Bild oder Video (erzeugt oder eigenes); "
+                                            "ohne: color")
+    color: str = Field("#202226", description="Hintergrundfarbe ohne background_asset_id")
+    width: int = Field(0, ge=0, le=4096, description="Bildgröße (0: wie der Hintergrund bzw. die Aufnahme); für "
+                       "LTX-2.5 Vielfache von 64, etwa 1088 × 1920")
+    height: int = Field(0, ge=0, le=4096)
+    key: dict[str, Any] = Field(default_factory=dict, description="Freistellen: color (\"auto\" oder \"#rrggbb\"), "
+                                "tolerance, softness, spill, choke (0-1), clean (bool), crop [links, oben, rechts, "
+                                "unten] (Anteile)")
+    place: dict[str, float] = Field(default_factory=dict, description="Platzierung: scale (1 = Höhe wie in der "
+                                    "Aufnahme), x, y (Anteile der Bildbreite/-höhe; unten mittig ist 0, 0)")
+    light: float = Field(0.5, ge=0.0, le=1.0, description="Licht und Farbstich des Hintergrunds übernehmen")
+    output: Literal["image", "video"] = Field("image", description="image = Startbild (PNG); video = das ganze Video "
+                                              "freigestellt, Ton bleibt")
+    project_id: str | None = Field(None, description="Studio-Projekt: Ergebnis in dessen Ordner")
 
 
 class TextRestoreRequest(BaseModel):

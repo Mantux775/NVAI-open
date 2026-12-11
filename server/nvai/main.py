@@ -19,7 +19,7 @@ from urllib.parse import urlparse
 
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 from starlette.requests import ClientDisconnect
@@ -61,6 +61,7 @@ from .schemas import (
     FaceFixRequest,
     VideoEditRequest,
     TextRestoreRequest,
+    GreenscreenRequest,
     VersionInfo,
     VhsAnalyzeRequest,
     VhsRequest,
@@ -70,6 +71,7 @@ from . import face_fix  # noqa: E402,F401  (Auftrag face_fix: Gesicht nachrechne
 from . import video_edit  # noqa: E402,F401  (Auftrag video_edit: Im Video tauschen, seit 1.8.7)
 from . import character_sheet  # noqa: E402,F401  (Auftrag character_sheet: Charakterblatt, seit 1.8.5)
 from . import text_restore  # noqa: E402,F401  (Auftrag text_restore: Produktdruck wiederherstellen, 2.12.2026)
+from . import greenscreen  # noqa: E402  (Auftrag greenscreen: Startbild aus Greenscreen, seit 1.9.3)
 from . import lora_train  # noqa: E402  (Bereich „LoRA erstellen/Bearbeiten“, Auftraege lora_*)
 from . import audio_lab  # noqa: E402  (Bereich „Audio“, Auftraege audio_*)
 from . import audio_forensic  # noqa: E402  (Ton-Forensik: Spektrogramm, Sprachaktivitaet, Transkript)
@@ -176,6 +178,8 @@ API_FEATURES = [
                           # characters, character, audio_from; Übernehmen-Plan mit spoken_in_video (seit 0.5.24)
     "audio_prompt",    # GenerateVideoRequest.audio_prompt: eigene Tonbeschreibung fuer Modelle mit
                        # features.audio_prompt (Kandinsky 6, seit 0.5.25); andere lehnen sie mit Hinweis ab
+    "studio_song",     # Musikvideo (seit 1.9.3): POST /api/studio/song/analyze, Szenen-Schalter song_sync, Befehl edit.song_sync
+    "studio_transcribe",  # Untertitel aus der Originalaufnahme (seit 1.9.3): POST/GET /api/studio/projects/{pid}/transcribe
     "studio_wizard",   # Assistent im Studio: POST /api/studio/wizard/plan (Karte aus dem Hardware-Katalog, Modelle je
                        # Aufgabe, geschätzte Rechenzeit; seit 0.5.28)
     "hardware_catalog",  # GET /api/hardware: erkannte Karte im Hardware-Katalog und typische Rechenzeit je Modell
@@ -193,6 +197,8 @@ API_FEATURES = [
     "face_fix",        # POST /api/generate/face-fix und /api/studio/projects/{pid}/face-fix: Gesicht nachrechnen
                        # aus einem Originalfoto, Bild und Video (Auftrag face_fix, seit 28.11.2026)
     "studio_still",    # POST /api/studio/projects/{pid}/still: Standbild eines Clips ins Material (seit 27.11.2026)
+    "greenscreen",     # Startbild aus Greenscreen (seit 1.9.3): POST /api/greenscreen/preview (JPEG), POST
+                       # /api/generate/greenscreen (Auftrag greenscreen, nur CPU; output image oder video)
     "text_restore",    # POST /api/generate/text-restore und /api/studio/projects/{pid}/text-restore: echten Produkt-
                        # druck aus einer Vorlage zurück aufs Video (Auftrag text_restore, nur CPU, seit 2.12.2026)
     "update_check",    # GET /api/update: neuere NVAI-open-Version auf GitHub, mit Link zur Release-Seite (3.12.2026)
@@ -1344,6 +1350,29 @@ async def character_sheet_job(req: CharacterSheetRequest) -> Job:
     return await jobs.submit("character_sheet", {**_job_params(req), "prompt": req.description})
 
 
+@app.post("/api/greenscreen/preview")
+async def greenscreen_preview(req: GreenscreenRequest, view: str = "composite") -> Response:
+    """Startbild aus Greenscreen (seit 1.9.3): Vorschau als JPEG (größte Seite 960), ohne Asset; view=matte zeigt die
+    Matte (weiß = Person)."""
+    try:
+        data = await greenscreen.preview({**req.model_dump(), "view": view})
+    except greenscreen.GreenscreenError as e:
+        raise HTTPException(422, str(e)) from e
+    return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/generate/greenscreen", response_model=Job)
+async def greenscreen_job(req: GreenscreenRequest) -> Job:
+    """Startbild aus Greenscreen (seit 1.9.3, greenscreen.py): Aufnahme freistellen, auf den Hintergrund setzen, Licht
+    angleichen; Startbild (PNG) oder das ganze Video mit Ton. Nur CPU (Warteschlange render)."""
+    try:
+        greenscreen.settings_for(req.model_dump())
+    except greenscreen.GreenscreenError as e:
+        raise HTTPException(422, str(e)) from e
+    src = db.get_asset(req.source_asset_id)
+    return await jobs.submit("greenscreen", {**_job_params(req), "prompt": (src.prompt if src else "") or ""})
+
+
 @app.post("/api/generate/text-restore", response_model=Job)
 async def text_restore_job(req: TextRestoreRequest) -> Job:
     """Produktdruck wiederherstellen (seit 2.12.2026, text_restore.py): den echten Druck aus einer scharfen Vorlage
@@ -2084,6 +2113,66 @@ async def studio_estimate(pid: str, body: dict[str, Any]) -> dict[str, Any]:
 async def studio_wizard_plan(body: dict[str, Any]) -> dict[str, Any]:
     """Assistent (seit 0.5.28): Karte, Modelle je Aufgabe, Bildgröße, Qualität und geschätzte Rechenzeit."""
     return await asyncio.to_thread(wizard.plan, body)
+
+
+@app.post("/api/studio/song/analyze")
+async def studio_song_analyze(body: dict[str, Any]) -> dict[str, Any]:
+    """Musikvideo (seit 1.9.3): Tempo, Schläge und Takte eines Songs aus den Medien ({asset_id}); der Assistent legt
+    die Szenen danach aufs Takt-Raster."""
+    try:
+        return await asyncio.to_thread(studio.analyze_song, str(body.get("asset_id") or ""))
+    except studio.StudioError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.post("/api/studio/song/separate")
+async def studio_song_separate(body: dict[str, Any]) -> dict[str, Any]:
+    """Musikvideo (seit 1.9.3): Gesang vom Song trennen ({asset_id, project_id?}), läuft im Hintergrund weiter. Die
+    Begleitung (Song ohne Gesang) kommt in den Projektordner und steht am Song; Szenen mit song_sync "backing" nehmen
+    sie. Antwort: Stand wie GET."""
+    from . import music_video
+    folder = ""
+    if body.get("project_id"):
+        try:
+            folder = studio.project_folder(studio.load(str(body["project_id"])))
+        except studio.StudioError as e:
+            raise HTTPException(404, str(e)) from e
+    try:
+        return await music_video.start(str(body.get("asset_id") or ""), folder)
+    except music_video.MusicVideoError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.get("/api/studio/song/separate")
+async def studio_song_separate_state(asset_id: str) -> dict[str, Any]:
+    """Stand der Trennung: done (backing_asset_id), running, error (error), none (missing: was fehlt)."""
+    from . import music_video
+    return await asyncio.to_thread(music_video.state, asset_id)
+
+
+@app.post("/api/studio/projects/{pid}/transcribe")
+async def studio_transcribe(pid: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Untertitel aus der Originalaufnahme (seit 1.9.3): Whisper large-v3 erkennt den Ton eines Clips ({clip_id,
+    language: "auto" | "tr" | "de" | …}); die Sätze kommen zeitgenau auf die Untertitel-Textspur (im Export
+    eingebrannt) und ins SRT. Läuft im Hintergrund weiter; Antwort: Stand wie GET."""
+    from . import music_video, transcript
+    try:
+        return await transcript.start(pid, str(body.get("clip_id") or ""), str(body.get("language") or "auto"))
+    except studio.StudioError as e:
+        raise HTTPException(404, str(e)) from e
+    except music_video.MusicVideoError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.get("/api/studio/projects/{pid}/transcribe")
+async def studio_transcribe_state(pid: str, clip_id: str) -> dict[str, Any]:
+    """Stand: running, done (lines, blocks, track), error (error), none. missing nennt, was für Whisper fehlt."""
+    from . import transcript
+    st = transcript.state(pid, clip_id)
+    if st.get("status") == "none":
+        st["missing"] = await asyncio.to_thread(transcript._ready)
+        st["languages"] = transcript.LANGUAGES
+    return st
 
 
 @app.get("/api/studio/projects/{pid}/conform")

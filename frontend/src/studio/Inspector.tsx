@@ -50,6 +50,8 @@ import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
 import { BlockingGuide, takesBlocking } from '../components/BlockingGuide'
 import { VideoEditPanel } from '../components/VideoEdit'
 import { TextProps } from './TextProps'
+import { SongPanel, SongSyncBox } from './Song'
+import { TranscribeBox, transcribeSummary } from './Transcribe'
 
 interface Props {
   project: StudioProject
@@ -429,6 +431,8 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
           <WaySeg p={p} s={s} model={model} onWay={setWay} />
           <WaySlots p={p} s={s} way={way!} model={model} models={models} active={active} update={update} flow={flow}
             startEta={startEta} earlier={earlier} />
+          {/* Musikvideo (seit 1.9.3): gleich unter dem Weg, nicht zugeklappt, sobald ein Song im Schnitt liegt */}
+          <SongSyncBox p={p} s={s} model={model} update={update} />
           {sheetsUp && <SceneRefs p={p} s={s} model={model} update={update} />}
         </div>
       )}
@@ -661,7 +665,7 @@ function WaySlots({ p, s, way, model, models, active, update, flow, startEta, ea
             : t('Video aus dem Material hierher ziehen', 'Drag a video from the media here')}
           onChange={(ids) => set({ guide_asset_id: ids[0] ?? null, ...(ids[0] ? { end_image_asset_id: null, loop: false, ...plain } : {}) })} />
         {guide && !ltx && !f?.guide_video && <p className="warn-text small">{t(`${name} nimmt kein Layout-Video; es bleibt hier unbenutzt.`, `${name} takes no layout video; it stays unused here.`)}</p>}
-        {guide && ltx && (q.audio_from || q.audio_asset_id) && (
+        {guide && ltx && (q.audio_from || q.audio_asset_id || q.song_sync) && (
           <p className="warn-text small">{t('Ein Layout geht nicht zusammen mit Ton aus einer Sprecher-Szene.', 'A layout does not combine with sound from a voice scene.')}</p>
         )}
         {ltx && f?.layout && (
@@ -1816,6 +1820,8 @@ function ProjectProps({ p, models, onCommand, onShowModels }: {
     <div className="st-inspector">
       <h3>{t('Projekt', 'Project')}</h3>
       <Field label={t('Name', 'Name')} value={p.name} onCommit={(v) => v.trim() && onCommand('project.update', { name: v.trim() })} />
+      {/* Musikvideo (seit 1.9.3): oben, sobald ein Song auf einer Tonspur liegt */}
+      <SongPanel p={p} onCommand={onCommand} />
       <div className="st-grid2">
         <label className="st-field">
           <span>{t('Format', 'Format')}</span>
@@ -2144,6 +2150,11 @@ function ClipProps({ p, c, onCommand, onSelect, onSpeed, playhead, onPlayhead }:
       {p.tracks.find((tr) => tr.id === c.track)?.kind === 'video' && (
         <Section id="clip.scale" title={t('Skalieren', 'Scale')} summary={scaleSummary(c)}>
           <ScaleSection p={p} c={c} playhead={playhead} onCommand={onCommand} onPlayhead={onPlayhead} />
+        </Section>
+      )}
+      {(media?.kind === 'audio' || (media?.kind === 'video' && media.audio)) && !c.reverse && (
+        <Section id="clip.transcribe" title={t('Untertitel aus dem Ton', 'Subtitles from the sound')} summary={transcribeSummary(p, c)}>
+          <TranscribeBox p={p} c={c} />
         </Section>
       )}
       <div className="st-actions">

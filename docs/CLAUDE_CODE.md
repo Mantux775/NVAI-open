@@ -72,6 +72,8 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `cast_sheet` | Composes one sheet from a card's chosen images without AI (1920 × 1280) as a reference for MiniMax H3 (`<Picture 1>`) |
 | `edit_video` | Video → clothes/objects/look changed (`mode="restyle"`), posture changed (`pose_edit`) or the movement performed by another person (`motion`, `image_asset_id`); FLUX 3 rebuilds frame 0, LTX-2.5 recomputes the clip following the original poses (SDPose + Union-Control), sound kept ([VIDEO_SWAP.md](VIDEO_SWAP.md)) |
 | `studio_start_image` | The start image of a Studio video scene like "Generate start image" (since 1.9.1): two variants; the scene's character cards (`params.characters`, `params.cast_views`) go in as references with their descriptions; the variant with the clean, larger face becomes `params.image_asset_id`, and every variant comes back with its measured face sizes |
+| `greenscreen` | A recording in front of green or blue (image or video) keyed onto a background (generated from `background_prompt`, or an image or video) with the light matched; CPU only, no AI on the face (since 1.9.3). `output="image"`: a start image for LTX-2.5 with the recording as `audio_asset_id`; `output="video"`: the whole clip keyed, its sound kept (exact likeness). Check hair edges with `view_asset` |
+| `studio_transcribe` | Subtitles from the original recording of a Studio clip (since 1.9.3): Whisper large-v3 from the Audio area, any language (`"tr"`, `"auto"` …), every sentence with its own timing on the subtitle text track (burned in) and in the SRT; the sound stays unchanged; check and correct the text with the user |
 | `studio_social_package` | Versions of a finished Studio edit for TikTok, Instagram and Facebook (since 1.9.1): one export per needed format (1080 × 1920, 1080 × 1350, 1920 × 1080 for `facebook_video`), `fit` blur/fill/fit for a film of another shape, texts inside each platform's safe area, `subtitles` puts the spoken lines on a text track first (`text.subtitles`), a post text with hashtags from the local language model in the chosen language, a package with an approval flag. Never posts; only the user approves |
 | `recompute_face` | Image or video + the person's original photo → the face redrawn from the photo (FLUX 3), in a video tracked onto the head in every frame; for clips without speech. `method="video"` (1.8.7): LTX-2.5 recomputes the face crop with the clip's own sound, for clips with speech, no photo |
 | `restore_product_text` | Video + a sharp picture of the product → the melted product print replaced by the real one (CPU only, since 2 Dec 2026) |
@@ -157,7 +159,9 @@ English page (since 1.7.0).
 | Small faces (a whole figure in 1080p) | a medium shot or closer, only the people the shot needs; keep the distance between the eyes at about 70 px or more at 1080 rows when the person sings, shouts or moves the head (`view_asset` measures it); under 40 px make the shot again closer instead of recomputing the face; measure every start image, also one taken over from an earlier shot | at 34 px the face fell apart as soon as the head moved (2 of 2, a guitarist banging his head); from 72 px it held in 9 of 9 singing and shouting clips; recomputed stills under 30 px sat crooked |
 | Eyes of a walking person (face 140–220 px) | LTX-2.5 with DFR, render several seeds and keep the cleanest; MiniMax H3 at 768p kept them clean over 5 s (mind its license) | the eyes varied strongly from seed to seed; the dev model with CFG and a single full-resolution stage, also with 20 steps, did not help |
 | Distance in a still | extend the image to move a figure away, crop to move it closer | "fills about half of the frame height" was ignored: 12 of 12 whole figures came out the same size |
-| LTX-2.5 videos from a start image with many moving things (vehicles, dust, background) | start image compression 33 (`img_compression`, the default since 1.9.2, before 18); 0 stays closest to the start image | measured on three vehicle shots with the same seeds: motion 1.3–2.7 times and background 1.4–3.5 times larger with 33 than with 18, faces equally stable, no new deformations, same time |
+| LTX-2.5 videos from a start image with many moving things (vehicles, dust, background) | start image compression 33 (`img_compression`, the default since 1.9.2, before 18); 0 stays closest to the start image | measured on three vehicle shots with the same seeds: motion 1.3–2.7 times and background 1.4–3.5 times larger with 33 than with 18, faces equally stable, no new deformations, same time; on five singing close-ups 18 gave no sharper eyes (median 0.97×) but a third less motion and up to 1 s more standstill at the start |
+| Singing close-ups with blurry eyes | keep shaking and bouncing out of the prompt, mount the camera on the vehicle ("moves rigidly with it"), and name the gaze: "His eyes stay wide open and he looks straight into the camera." | same seed and start image, only the prompt: 7 of 7 close-ups kept open eyes with iris and pupil, up to 2.5 times as sharp; the background moved 20–40 % less only where the shaking was the motion; start image compression 18 instead of 33 did not help (eyes 0.97×, a third less motion) |
+| Music video: lip sync to the user's song | the song on A1, `params.song_sync=true` only for shots where someone sings with the mouth visible, `"backing"` (vocals separated off) for band and action, `edit.song_sync` after conforming; see `guide("music_video")` | LTX-2.5 rebuilt the given song in its sound (match about 0.99), so each clip's offset can be measured; two clips were 0.29 and 0.42 s off and short pieces up to 0.9 s before aligning; with the full song in the sound every visible mouth sings along |
 | FLUX 3 start images from several references | references at 0.5 MP (`reference_megapixels`, preset since 1.9.2 for new images; editing, filling and extending keep 1 MP) | 1920 × 1088 with three references: 49 instead of 86 s for practically the same picture; drafts at 1024 × 576: 22 s |
 | Start images where direction and construction must be right (a chase, a figure strapped into a frame) | `minimax-h3-image-nvfp4` (only with a separate license in the EU, UK, South Korea and USA) with the card views as `<Picture 1>`, `<Picture 2>` …; 1920 × 1088 or 2880 × 1632; `batch_size` renders one picture after another | on two music-video shots direction and construction were right in 8 of 8 pictures, with FLUX 3 Klein in 1 of 4; faces and poses matched with both; two pictures in 149–165 s against 116–119 s (about 7 GB spill on 16 GB); colors and contrast stronger, with sharpening halos |
 | Replace a person in a finished picture with a card's character | `minimax-h3-image-nvfp4` with `loras=[{"model_id": "minimax-h3-image-character-swap-v1", "strength": 1.0}]`, the picture as `<Picture 1>`, the character as `<Picture 2>`, about 1 MP (1344 × 768) | face, mask and armor came from the card; pose, guitar, vehicle, light and camera angle stayed (two pictures in about 90 s) |
@@ -596,6 +600,14 @@ expression" became a grin ("stern, determined expression and does not smile" did
 lost a finger; thin props that cross people (rifles, flag poles) morph into each other, so keep them apart in the start
 image and don't move them all at once.
 
+**Showing that a vehicle drives:** what passes by has to be in the picture. "The camera is mounted rigidly on the car"
+or "flies backward in front of the truck at the same speed" gave parked-looking shots (0.3 px of motion per frame).
+Inside a car, a start image with plain sand behind the window stayed still even with "the desert rushes past" in the
+prompt; filling only the windows with motion-blurred desert (a mask, so the face stays pixel for pixel) made the
+landscape stream past (1.5x the motion in the window). Outside, name the bumps, the ground rushing beneath the vehicle
+and a camera that shakes with the ride. For a wheel, say where the sand goes ("a thin spray of sand flies backward
+off its tread, behind the wheel"): a spray in front of the tyre reads as a wheel turning the wrong way.
+
 **LoRAs** (`features.recommended_for` contains `ltx25`, `features.strength` is the suggested strength): Cinemagraph only
 with a start image and `loop=True` (6 % of the picture moved, the face stood still); Slow Motion as above; Fantasy Anime
 and Fantasy Painterly change the look clearly; Paper Cut-Out only at 1.5; Claymation and Transition hardly. Lightricks'
@@ -840,6 +852,15 @@ user sees every change live and can undo it.
 User guide: [STUDIO.md](STUDIO.md). NVAI-open for Mac has the same Studio, REST interface (`/api/studio/*`) and project
 format; there video scenes use the Mac's video model and a chain starts from the last frame.
 
+**Music video to the user's own song (since 1.9.3):** read `guide("music_video")` ([MUSIC_VIDEO.md](MUSIC_VIDEO.md))
+first. In short: `studio_song(action="add", project_id=…, path=…)` lays the song on A1, measures tempo and the cut grid
+and splits off the vocals; scenes on whole grid units of 2 to 4 s (plus the 1.4 s lead-in); `params.song_sync=true` for shots where someone sings
+with the mouth visible (LTX-2.5 gets that part of the song plus the 1.4 s lead-in as its sound, the lips follow it),
+`params.song_sync="backing"` for band, dance and action (the same excerpt without vocals, otherwise every visible
+mouth sings along); after `edit.conform` (those clips land muted over the song) run `edit.song_sync` once, which
+measures each clip's own sound against the song and shifts the in-point (offsets of 0.29 to 0.9 s were found). There is
+no singing model: the vocals always come from the user's song.
+
 | Tool | Purpose |
 |---|---|
 | `studio_projects` | Projects, newest first |
@@ -1024,6 +1045,19 @@ until the track's own ending falls on the end of the video and its full entry on
   rather than a separate image. `text.subtitles` (since 1.9.1) puts every spoken line of the edit (as in the SRT) on a
   text track of its own as `subtitle` blocks, wrapped to the picture width, long lines as several subtitles; running it
   again replaces only those.
+- **Green screen (since 1.9.3):** for people the user filmed in front of green, `greenscreen(...)` keys them (screen
+  colour from the picture edge, floor and wall separately, hair edges partly transparent, the screen light removed in
+  the direction of the screen colour, interior colours unchanged) and puts them on a background with its light. For an
+  exact likeness key the whole clip (`output="video"`, the sound stays); a start image plus the recording as
+  `audio_asset_id` gives LTX-2.5 lips that follow the line, but LTX draws the face anew. Describe the background with
+  the light and eye level of the recording. Green clothes in front of green are keyed out too. [GREENSCREEN.md](GREENSCREEN.md)
+- **Subtitles from the original recording (since 1.9.3):** `studio_transcribe(project_id, clip_id, language)` lets
+  Whisper large-v3 (Audio area) recognise the sound of one clip, for dialogue the user recorded in any language
+  (`"tr"` for Turkish, `"auto"` detects it). Each sentence gets its own timing from the word timestamps and lands as a
+  subtitle on the text track (burned in) and in the SRT; the sound stays untouched. Show the lines to the user and fix
+  mishearings with `text.update`: corrections survive `text.subtitles` and go into the SRT, which follows the subtitle
+  blocks as they appear in the picture. For lips that follow such a recording, give LTX-2.5 the recording as
+  `audio_asset_id`.
 - **Social media (since 1.9.1):** `studio_social_package` renders the versions per platform (9:16, 4:5, 16:9) with the
   texts inside each platform's safe area, optionally the subtitles first, and a post text from the local language
   model. It never posts; show the user the videos and the text, only the user approves. From an idea: a narrated or

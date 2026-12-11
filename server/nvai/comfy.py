@@ -41,8 +41,12 @@ _attention_reports: dict[str, list[dict[str, Any]]] = {}
 # Dateiendung -> Asset-Typ fuer die Library.
 EXT_KIND = {
     ".png": "image", ".jpg": "image", ".jpeg": "image", ".webp": "image",
-    ".mp3": "audio", ".flac": "audio", ".wav": "audio", ".opus": "audio", ".ogg": "audio",
+    ".mp3": "audio", ".flac": "audio", ".wav": "audio", ".opus": "audio", ".ogg": "audio", ".m4a": "audio", ".aac": "audio",
     ".webm": "video", ".mp4": "video", ".mkv": "video", ".gif": "video",
+    # Kamera- und Schnittformate (seit 1.9.3: eine hochgeladene MOV-Aufnahme galt sonst als Bild, Greenscreen und die
+    # anderen Video-Werkzeuge lehnten sie ab)
+    ".mov": "video", ".m4v": "video", ".avi": "video", ".mxf": "video", ".mts": "video", ".m2ts": "video",
+    ".mpg": "video", ".mpeg": "video", ".wmv": "video",
     ".glb": "mesh", ".gltf": "mesh", ".obj": "mesh", ".ply": "mesh", ".stl": "mesh",
 }
 

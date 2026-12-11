@@ -307,6 +307,22 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
+      // Musikvideo (seit 1.9.3; gemessen am Music Clip: 59 s, 43 Einstellungen)
+      head: t('Musikvideo: Lippen zum echten Song', 'Music video: lips to the real song'),
+      text: t(
+        'Song auf A1, dann je Szene „♪ Zum Song“: „Lippensynchron“ nur, wo jemand mit sichtbarem Mund singt (mit Gesang '
+          + 'im Ton singt jeder sichtbare Mund mit), sonst „Nur Begleitung“ (Song ohne Gesang, Schläge im Takt). Nach dem '
+          + 'Übernehmen „Alle Clips an den Song angleichen“: Clips lagen vorher bis 0,9 s daneben. Klare Augen beim Singen: '
+          + 'kein Rütteln im Prompt, Kamera fest, „His eyes stay wide open and he looks straight into the camera.“ (7 von 7 '
+          + 'Nahaufnahmen); Startbild-Kompression 18 statt 33 half dabei nicht.',
+        'Song on A1, then per scene “♪ To the song”: “Lip sync” only where someone sings with the mouth visible (with '
+          + 'vocals in the sound every visible mouth sings along), otherwise “Backing only” (the song without vocals, '
+          + 'beats in time). After conforming, “Align all clips to the song”: clips were up to 0.9 s off before. Clear '
+          + 'eyes while singing: no shaking in the prompt, the camera fixed, “His eyes stay wide open and he looks straight '
+          + 'into the camera.” (7 of 7 close-ups); start image compression 18 instead of 33 did not help.',
+      ),
+    },
+    {
       head: t('Prompt als ein Absatz im Präsens', 'Prompt as one paragraph in the present tense'),
       text: t(
         'Einstellung, Ort und Licht, Handlung, Kamera, dann der Ton; Gesprochenes in Anführungszeichen. Laute '

@@ -287,6 +287,35 @@ server = MCPServer(
         "Markers of kind 'ai' that are not done are tasks from the user: do them and mark them "
         "done. Ten minutes made only of LTX-2.5 clips take about 3 hours at 720p on an RTX 5060 Ti; still images "
         "(about 20 s each) are much cheaper for narrated explainer videos.\n\n"
+        "MUSIC VIDEO to the user's own song (read guide('music_video') first, the full recipe from a finished "
+        "clip): studio_song(action='add', project_id=..., path=<the user's audio file>) uploads the song, lays it on "
+        "A1, measures tempo, bars and the cut grid and starts splitting off the vocals; put every scene on whole grid "
+        "units of 2-4 s (the 1.4 s lead-in is rendered on top; over about 5 s at 1080p runs out of 16 GB). Scenes where someone sings with "
+        "the mouth visible get params.song_sync=true (LTX-2.5 receives that part of the song plus the 1.4 s lead-in "
+        "as its sound, lips, breath and head follow it; plan the face large: close-up or medium, eyes 70 px apart or "
+        "more at 1080 rows); band, dance and action scenes get params.song_sync='backing' (the same excerpt without "
+        "vocals: beats in time, and no other visible mouth sings along). Project setting music_first=true keeps "
+        "effects under the music. After edit.conform (song-synced clips land muted, the song on A1 plays) run "
+        "studio_command('edit.song_sync') once: it measures every clip's own sound against the song and shifts the "
+        "in-point until lips and beats line up (a clip that rebuilt the song scores about 0.99; an in-point set by "
+        "hand stays unless you pass clips=[id]). Use only songs "
+        "the user may use; there is no model that sings, so the vocals always come from the user's song.\n\n"
+        "GREEN SCREEN (since 1.9.3; settings and tips in guide('greenscreen')): for people the user filmed in front "
+        "of green (or blue), greenscreen(...) keys "
+        "them out and puts them on a background (generated from background_prompt with the active image model, or an "
+        "own picture or video) with the light matched; CPU only, no AI touches the face. output='image' gives a start "
+        "image (for LTX-2.5 with the original recording as audio_asset_id, lips follow it); output='video' keys the "
+        "whole clip and keeps its sound (the real performance, about 1 s per frame at 1080p, CPU). Describe the background with "
+        "the same light and eye level as the recording; check the result with view_asset (hair edges, feet). Green "
+        "clothes in front of green get keyed out too.\n\n"
+        "SUBTITLES FROM A RECORDING (since 1.9.3): when the user brings their own dialogue or narration (any "
+        "language, for example Turkish), lay the recording on an audio track (or use a video clip with sound) and call "
+        "studio_transcribe(project_id, clip_id, language='tr' or 'auto'): Whisper large-v3 from the Audio area "
+        "recognises it, every sentence goes with its own timing onto a subtitle text track (burned in on export) and "
+        "into the SRT next to the export; the sound itself stays unchanged. Whisper can mishear names and rare words: "
+        "show the lines to the user and fix them with text.update; corrections survive text.subtitles (rebuild after "
+        "moving clips) and go into the SRT. For lip sync to such a recording, give LTX-2.5 the recording as "
+        "audio_asset_id (the video follows the given sound, up to 20 s per clip).\n\n"
         "OWN LORAS: for a LoRA file the user trained or got elsewhere, add_lora(path) checks the .safetensors header "
         "(which model family it was trained on), copies the file into the model folder and assigns it, so it shows "
         "up for every model whose lora_bases contain its family; then pass it as loras=[{\"model_id\": ..., "
@@ -1491,6 +1520,93 @@ async def edit_video(
 
 
 @server.tool()
+async def greenscreen(
+    ctx: Context,
+    source_asset_id: str | None = None,
+    source_path: str | None = None,
+    time_s: float = 0.0,
+    background_prompt: str | None = None,
+    background_asset_id: str | None = None,
+    background_path: str | None = None,
+    width: int = 1088,
+    height: int = 1920,
+    output: str = "image",
+    light: float = 0.5,
+    tolerance: float = 0.5,
+    choke: float = 0.2,
+    scale: float = 1.0,
+    x: float = 0.0,
+    y: float = 0.0,
+    project_id: str | None = None,
+) -> dict[str, Any]:
+    """Start image from a green screen recording (since 1.9.3): key the person out (green or blue screen, found at the
+    picture edge), put them on a background, match the light. CPU only, no models; no AI touches the face.
+
+    Typical: the user filmed an actor in front of green and wants a music video or a dialogue scene. output='image'
+    gives a start image for generate_video (LTX-2.5) with the original recording as audio_asset_id; output='video'
+    keys the whole clip on the background and keeps its sound. Check the result with view_asset.
+
+    Args:
+        source_asset_id / source_path: the recording (image or video; a local file is uploaded first).
+        time_s: for a video, the frame used as the start image.
+        background_prompt: generate the background first with the active image model (2 MP, nearest format); name
+            the place, light, time of day and eye level as in the recording. Or background_asset_id /
+            background_path (image or video). Without any: a dark grey.
+        width, height: the size; 1088 x 1920 portrait or 1920 x 1088 landscape for LTX-2.5 at 1080p, 704 x 1280 /
+            1280 x 704 at 720p (Radeon cards).
+        output: 'image' (PNG start image) or 'video' (the whole clip keyed, sound kept).
+        light: 0-1, how much of the background light and colour cast the person takes on.
+        tolerance: 0-1, higher keys more of the screen (also shadows); choke: 0-1, shrinks the edge (removes a
+            green glow around hair).
+        scale, x, y: the person's size (1 = as tall as in the recording) and shift (fractions of width/height;
+            0, 0 = bottom centre).
+        project_id: Studio project: results go into its folder.
+    """
+    async with await _client() as c:
+        folder = ""
+        if project_id:
+            pr = await c.get(f"/api/studio/projects/{project_id}")
+            if pr.status_code >= 400:
+                return {"ok": False, "error": pr.text[:300]}
+            folder = pr.json().get("folder") or ""
+
+        async def up(path: str) -> str | None:
+            f = Path(path)
+            if not f.is_file():
+                return None
+            r = await c.post("/api/upload", files={"file": (f.name, f.read_bytes())}, data={"folder": folder},
+                             timeout=600.0)
+            return r.json()["id"] if r.status_code < 400 else None
+
+        if not source_asset_id and source_path:
+            source_asset_id = await up(source_path)
+        if not source_asset_id:
+            return {"ok": False, "error": "source_asset_id or an existing source_path is required"}
+        if not background_asset_id and background_path:
+            background_asset_id = await up(background_path)
+            if not background_asset_id:
+                return {"ok": False, "error": f"background file not found: {background_path}"}
+    background = None
+    if not background_asset_id and background_prompt:
+        made = await _generate("/api/generate/image", {
+            "prompt": background_prompt.strip().rstrip(".") + ". The place is empty, seen at eye level.",
+            "width": width if width >= height else 1152, "height": height if height > width else 1152,
+            "batch_size": 1, "project_id": project_id}, ctx)
+        if not made.get("ok", True) or not made.get("asset_ids"):
+            return {"ok": False, "error": "background generation failed", "background": made}
+        background_asset_id = made["asset_ids"][0]
+        background = made
+    payload = {"source_asset_id": source_asset_id, "time_s": time_s, "background_asset_id": background_asset_id,
+               "width": width, "height": height, "output": "video" if output == "video" else "image",
+               "light": light, "key": {"tolerance": tolerance, "choke": choke},
+               "place": {"scale": scale, "x": x, "y": y}, "project_id": project_id}
+    out = await _generate("/api/generate/greenscreen", payload, ctx)
+    if background:
+        out["background"] = {"asset_ids": background.get("asset_ids"), "files": background.get("files")}
+    return out
+
+
+@server.tool()
 async def restore_product_text(
     ctx: Context,
     asset_id: str,
@@ -2227,10 +2343,24 @@ async def guide(topic: str = "studio") -> dict[str, Any]:
     glance, guide("best") for the best settings by task (images, video, sound, Studio, hardware) in short tables.
 
     Args:
-        topic: studio, video, images, settings, best, workflow, audio, photos, 3d, hardware, licenses, errors;
-            "topics" lists them with their headings.
+        topic: studio, music_video, greenscreen, video, images, settings, best, workflow, audio, photos, 3d,
+            hardware, licenses, errors; "topics" lists them with their headings. music_video is the whole recipe for a
+            music video to the user's own song (lip sync, backing track, bar grid, eyes), with the MCP calls;
+            greenscreen the settings and tips for keying people filmed in front of green.
     """
-    key = (topic or "studio").strip().lower()
+    key = (topic or "studio").strip().lower().replace("-", "_").replace(" ", "_")
+    if key in ("music_video", "musicvideo", "music"):
+        # docs/MUSIC_VIDEO.md (seit 1.9.3): ganzer Ablauf eines Musikvideos, liegt wie CLAUDE_CODE.md im Programmordner
+        for path in (config.ROOT / "docs" / "MUSIC_VIDEO.md", Path(__file__).resolve().parents[2] / "docs" / "MUSIC_VIDEO.md"):
+            if path.exists():
+                return {"ok": True, "topic": "music_video", "text": path.read_text(encoding="utf-8")}
+        return {"ok": False, "error": "The music video guide is missing from this installation (docs/MUSIC_VIDEO.md)."}
+    if key in ("greenscreen", "green_screen", "keying"):
+        # docs/GREENSCREEN.md (seit 1.9.3): Einstellungen und Tipps zum Freistellen, liegt im Programmordner
+        for path in (config.ROOT / "docs" / "GREENSCREEN.md", Path(__file__).resolve().parents[2] / "docs" / "GREENSCREEN.md"):
+            if path.exists():
+                return {"ok": True, "topic": "greenscreen", "text": path.read_text(encoding="utf-8")}
+        return {"ok": False, "error": "The green screen page is missing from this installation (docs/GREENSCREEN.md)."}
     if key == "best":
         # docs/SETTINGS.md (seit 1.7.0): beste Einstellungen je Aufgabe, liegt wie CLAUDE_CODE.md im Programmordner
         for path in (config.ROOT / "docs" / "SETTINGS.md", Path(__file__).resolve().parents[2] / "docs" / "SETTINGS.md"):
@@ -2242,7 +2372,8 @@ async def guide(topic: str = "studio") -> dict[str, Any]:
         return {"ok": False, "error": "The guide is missing from this installation (docs/CLAUDE_CODE.md)."}
     if key not in GUIDE_TOPICS:
         return {"ok": True, "topics": {**{k: list(v) for k, v in GUIDE_TOPICS.items()},
-                                       "best": ["Best settings by task (docs/SETTINGS.md)"]}}
+                                       "best": ["Best settings by task (docs/SETTINGS.md)"],
+                                       "music_video": ["Music video to your own song (docs/MUSIC_VIDEO.md)"]}}
     return {"ok": True, "topic": key, "text": _guide_sections(text, GUIDE_TOPICS[key])}
 
 
@@ -2466,6 +2597,123 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
     if quality:
         out["quality"] = quality
     return out
+
+
+@server.tool()
+async def studio_song(asset_id: str | None = None, action: str = "analyze", project_id: str | None = None,
+                      path: str | None = None) -> dict[str, Any]:
+    """Music video (since 1.9.3): the user's song in a Studio project. Read guide('music_video') first.
+
+    action 'add' (start here): with project_id and either path (a local audio file, uploaded into the project
+    folder) or asset_id, lays the song on A1 from 0 s, sets music_first (effects stay under the music), measures
+    tempo and bars and starts separating the vocals. Returns song_asset_id, clip_id, the analysis and the
+    separation state.
+    action 'analyze': tempo (bpm, with bpm_double because rock is often found at half tempo), beat_s, bar_s,
+    grid_s (the cut grid: one bar or half a bar, 1-2.2 s; give scenes whole multiples of it, 2-4 s),
+    first_downbeat_s (the first grid line; if the video starts at song second 0, the first scene is that much
+    longer), duration_s, downbeats_first.
+    action 'separate': splits off the vocals (Mel-RoFormer from the Audio area, about 30 s for a 2.5 min song) and
+    puts the backing track into the project folder; scenes with params.song_sync='backing' use it. Runs in the
+    background: call action 'separation' until status is 'done'; 'missing' names what to set up in the Audio area.
+
+    Args:
+        asset_id: The song (an audio asset id); for 'add' alternatively path.
+        action: add, analyze, separate or separation.
+        project_id: Studio project ('add', 'separate').
+        path: Local audio file for 'add' (MP3, WAV, FLAC, OGG, M4A). Use only songs the user may use.
+    """
+    async with await _client() as c:
+        if action == "add":
+            if not project_id:
+                return {"ok": False, "error": "project_id is required for 'add'"}
+            pr = await c.get(f"/api/studio/projects/{project_id}")
+            if pr.status_code >= 400:
+                return {"ok": False, "error": pr.text[:300]}
+            folder = pr.json().get("folder") or ""
+            if not asset_id:
+                if not path or not Path(path).is_file():
+                    return {"ok": False, "error": f"file not found: {path}"}
+                f = Path(path)
+                up = await c.post("/api/upload", files={"file": (f.name, f.read_bytes())}, data={"folder": folder},
+                                  timeout=300.0)
+                if up.status_code >= 400:
+                    return {"ok": False, "error": up.text[:300]}
+                asset_id = up.json()["id"]
+            cmd = await c.post(f"/api/studio/projects/{project_id}/command", json={"command": "batch", "params": {
+                "commands": [{"command": "clip.add", "params": {"track": "A1", "asset_id": asset_id, "start_s": 0,
+                                                                "in_s": 0}},
+                             {"command": "project.update", "params": {"music_first": True}}]}})
+            if cmd.status_code >= 400:
+                return {"ok": False, "error": cmd.text[:300]}
+            res = cmd.json().get("result") or {}
+            results = res.get("results") if isinstance(res, dict) else None
+            clip_id = (results[0] or {}).get("id") if isinstance(results, list) and results else None
+            an = await c.post("/api/studio/song/analyze", json={"asset_id": asset_id}, timeout=900)
+            analysis = {k: v for k, v in an.json().items() if k not in ("beats", "downbeats")} \
+                if an.status_code < 400 else {"error": an.text[:300]}
+            if an.status_code < 400:
+                analysis["downbeats_first"] = (an.json().get("downbeats") or [])[:16]
+            sep = await c.post("/api/studio/song/separate", json={"asset_id": asset_id, "project_id": project_id})
+            separation = sep.json() if sep.status_code < 400 else {"status": "none", "missing": sep.text[:300]}
+            return {"ok": True, "song_asset_id": asset_id, "clip_id": clip_id, "analysis": analysis,
+                    "separation": separation}
+        if not asset_id:
+            return {"ok": False, "error": "asset_id is required"}
+        if action == "analyze":
+            r = await c.post("/api/studio/song/analyze", json={"asset_id": asset_id}, timeout=900)
+        elif action == "separate":
+            r = await c.post("/api/studio/song/separate", json={"asset_id": asset_id, "project_id": project_id})
+        elif action == "separation":
+            r = await c.get("/api/studio/song/separate", params={"asset_id": asset_id})
+        else:
+            return {"ok": False, "error": "action must be add, analyze, separate or separation"}
+        if r.status_code >= 400:
+            return {"ok": False, "error": r.text[:300]}
+        data = r.json()
+    if action == "analyze":
+        data = {k: v for k, v in data.items() if k not in ("beats", "downbeats")} | {
+            "downbeats_first": (data.get("downbeats") or [])[:16]}
+    return {"ok": True, **data}
+
+
+@server.tool()
+async def studio_transcribe(project_id: str, clip_id: str, language: str = "auto", wait: bool = True) -> dict[str, Any]:
+    """Subtitles from the original recording (since 1.9.3): Whisper large-v3 recognises the sound of one clip of the
+    edit (an audio clip or a video clip with sound) and puts every sentence with its timing onto a subtitle text track
+    (burned in on export) and into the SRT that the export writes next to the film. The sound stays unchanged.
+
+    Use it for dialogue or narration the user recorded (any language Whisper knows, e.g. 'tr' for Turkish); scenes
+    whose line is in the prompt already get subtitles from text.subtitles. Afterwards read the lines back
+    (studio_get, texts with auto='subtitles') and let the user check them: Whisper can mishear names and rare words;
+    fix a block with text.update, the correction survives a rebuild and goes into the SRT.
+
+    Args:
+        project_id: Studio project.
+        clip_id: The clip whose sound is recognised (not one that plays backwards).
+        language: 'auto' (Whisper detects it), or a code such as 'tr', 'de', 'en', 'fr', 'es', 'ar', 'fa', 'ru'.
+        wait: True blocks until done (about 30 s for a short clip, the model loads once); False returns at once,
+            then call again with wait=True or read status via studio_get.
+    """
+    async with await _client() as c:
+        r = await c.post(f"/api/studio/projects/{project_id}/transcribe", json={"clip_id": clip_id, "language": language})
+        if r.status_code >= 400:
+            return {"ok": False, "error": r.text[:300]}
+        st = r.json()
+        waited = 0.0
+        while wait and st.get("status") == "running" and waited < 1800:
+            await asyncio.sleep(3)
+            waited += 3
+            g = await c.get(f"/api/studio/projects/{project_id}/transcribe", params={"clip_id": clip_id})
+            if g.status_code >= 400:
+                return {"ok": False, "error": g.text[:300]}
+            st = g.json()
+        if st.get("status") != "done":
+            return {"ok": st.get("status") == "running", **st}
+        pr = await c.get(f"/api/studio/projects/{project_id}")
+        lines = ((pr.json().get("transcripts") or {}).get(clip_id) or {}).get("lines") if pr.status_code < 400 else None
+    return {"ok": True, **st, "sentences": lines,
+            "note": "Times are seconds in the clip's file; the subtitle blocks on the text track follow the clip. "
+                    "Show the text to the user and correct mistakes with text.update."}
 
 
 @server.tool()

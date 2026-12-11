@@ -6,15 +6,15 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.9.2 is here:** more motion from start images (compressed like video frames, adjustable), still pictures instead of video previews so the browser leaves the video memory to the render (the same 1080p clip in 164 instead of 328 s), and MiniMax H3-Image with up to 16 references ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)).
+**Version 1.9.3 is here:** music videos to your own song (lips follow the song, a backing track for band shots, every clip aligned to the beat), green screen (put people you filmed into generated scenes, no AI on the face) and subtitles from your own recording in any language ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.3)).
 
-> **Work in progress:** I'm building a one-minute music video right now, with the help of an AI agent. On the way I test every part of NVAI-open and fix and add whatever is missing. 1.9.0 to 1.9.2 are interim releases from that work.
+> **Work in progress:** I'm building a one-minute music video right now, with the help of an AI agent. On the way I test every part of NVAI-open and fix and add whatever is missing. 1.9.0 to 1.9.3 are interim releases from that work.
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.2.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.2/NVAI-open-Setup-1.9.2.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.3.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.3/NVAI-open-Setup-1.9.3.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
 Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
@@ -106,15 +106,15 @@ Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
 
 ## What's new
 
-December 2026: NVAI-open 1.9.2 for Windows, an interim release ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.9.3 for Windows, an interim release ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.3)); the Mac app stays at 1.8.4
 
+- **Music video, green screen, subtitles** (1.9.3): lips that follow your song, people filmed in front of green in new scenes with no AI on the face, subtitles from your recording. [Music video](docs/MUSIC_VIDEO.md) · [Green screen](docs/GREENSCREEN.md)
 - **More motion, free video memory** (1.9.2): more motion from start images, still previews so the browser no longer slows renders, MiniMax H3-Image. [Notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)
 - **For social media** (1.9.1): versions for TikTok, Instagram and Facebook (9:16, 4:5, 16:9) with subtitles from the spoken lines and a post text, to approve and upload yourself; start images warn about small faces. [Studio](docs/STUDIO.md)
 - **Text, cards, take check** (1.9.0): titles and captions on text tracks with fonts, animation and keys; character sheets as cards that feed start images; every new take measured for motion and faces; reverse and mirror per clip. [Studio](docs/STUDIO.md)
-- **LoRA training with Smart App Control** (1.8.9): the trainer runs on the same Python and PyTorch files as images and video, so Windows Smart App Control judges it like them; an older trainer shows "Set up again" once. [LoRAs](docs/LORAS.md)
-
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **LoRA training with Smart App Control** (1.8.9): the trainer runs on the same Python and PyTorch files as images and video, so Windows Smart App Control judges it like them; an older trainer shows "Set up again" once. [LoRAs](docs/LORAS.md)
 - **Clean eyes, safe uninstall** (1.8.8): "Recompute face" from the photo is aligned by eyes, nose and mouth and fades back where the head turns away; uninstalling keeps the models unless you choose otherwise. [Eyes](docs/EYE_CORRECTION.md)
 - **Swap in the video** (1.8.7): other clothes, objects or a posture in a finished clip, or another person performing its movement; movement, camera and sound stay. Plus "Recompute face with sound" against mushy teeth. [How it works](docs/VIDEO_SWAP.md)
 - **Blocking, easy to find** (1.8.6): its own tab in Generate and a fold at every Studio video scene, from the model download to an example blocking, the Blender script and a prompt template. [How it works](docs/BLOCKING.md)
@@ -129,7 +129,6 @@ December 2026: NVAI-open 1.9.2 for Windows, an interim release ([release notes](
 - **A product with its real print** (1.6.0): a guided path in the assistant from the product photo to the finished clips; after every clip the real print goes back on by itself. [Details](docs/STUDIO.md#the-assistant)
 - **INT8 attention switches** (1.6.0): for images on NVIDIA (7 to 21 % faster), experimental for videos on Radeon RDNA 3 and 4; Radeons now start with 720p and upscaling. [Which card gets which models](docs/CARDS.md)
 - **Setup assistant** (1.5.0): "Set up …" in the menu of the memory display checks your computer, measures the drive of your models and sets up the right models per task; after an update it opens once by itself. [Details](docs/MODELS.md#setup-assistant-since-150)
-- **Agents direct the Studio** (1.5.0): over MCP an agent reads the guide, looks at its own results and estimates the time, from your idea to scenes, takes and the edit. [Details](docs/CLAUDE_CODE.md#from-an-idea-to-a-project)
 
 </details>
 
@@ -277,7 +276,8 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 - **The way first:** text only, start image, start and end, loop, layout video or extend; only what fits the way is offered.
 - **Bodies in fast motion** (dance, sport, acrobatics): Wan 2.2 A14B, 720p. In a gymnastics test the body stayed anatomically right in every frame, where LTX-2.5 smeared it; 5 s in about 5 minutes. Name the number of people ("exactly one dancer").
 - **1080p is faster now:** on NVIDIA (RTX 20 and newer) LTX-2.5 computes its attention in INT8, preselected: 5 s in 1080p in about 160 instead of 209 s, best quality (DFR) in about 330 s, the same faces and sharpness. A draft at 720p takes about 75 s.
-- **More motion from a start image:** LTX-2.5 compresses the start image like a frame of a video, since 1.9.2 at 33 instead of 18: on three vehicle shots the picture moved 1.3 to 2.7 times as much, faces stayed as stable. The more should move, the more it helps; adjustable under "Advanced settings", 0 stays closest to the start image.
+- **More motion from a start image:** LTX-2.5 compresses the start image like a frame of a video, since 1.9.2 at 33 instead of 18: on three vehicle shots the picture moved 1.3 to 2.7 times as much, faces stayed as stable. The more should move, the more it helps; adjustable under "Advanced settings", 0 stays closest to the start image. Going back to 18 did not make eyes sharper (five singing close-ups, median 0.97×), it only took a third of the motion.
+- **Green screen:** Generate → Green screen keys a person filmed in front of green and puts them into a generated scene. For the likeness, key the whole video: the real performance with its own sound, nothing generated on the person. A start image for LTX-2.5 with your recording as its sound gives lips that follow the line, but a face drawn anew. [Green screen](docs/GREENSCREEN.md)
 - **Video memory during long renders:** keep browser tabs that show or play many videos closed. The same 1080p clip took 164 s with the card free and 328 s while the browser held 3 to 5 GB. Since 1.9.2 the Studio and History show still pictures instead of video previews.
 - **A start that stands still:** after the start image LTX-2.5 stands still for up to 1.2 s. The Studio generates 1.4 s more and starts the clip after that (project setting "Lead-in after the start image"); write the action as already going ("is singing", not "starts to").
 - **1080p directly, not upscaled:** for 1080p, generate at 1080p (LTX-2.5 renders it in two stages itself). "⤡ Upscale" (RelayVSR) is still there but not recommended: with fast motion it rounded and oversharpened edges and invented content.
@@ -287,6 +287,7 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 - **Stillness in one positive sentence** ("sits perfectly still like a statue"): with a short prompt the figure moved 38 to 49 % less. Don't mention what should not happen, not even negated.
 - **Calm voices:** "shouts" turns into a grimace, "says firmly in a rough, deep voice" stays calm.
 - **Faces:** keep the face large and make the start image with FLUX 3 from a frontal photo. For a camera that must not move, choose "Loop" (still camera) or "Start and end"; the price: water and smoke stand still too. Let people speak only with their face in the shot, about 2 words per second, and pick from a few variants by ear.
+- **Clear eyes while singing:** keep shaking and bouncing out of the prompt, fix the camera to the vehicle and name the gaze ("His eyes stay wide open and he looks straight into the camera."). With the same seed this kept the eyes open and sharp in 7 of 7 close-ups; start image compression 18 did not help.
 - **Moving background:** only what the prompt names moves. Describe water, smoke, rain, lights in puddles or a slow camera move explicitly; a night street with a locked-off camera and nothing named stood still.
 - **Rain from the first frame:** the video keeps the start image exactly, so put rain or snow into the start image first (FLUX 3 edit), then animate without a loop.
 - **Double eyes in a crossfade:** right-click the incoming clip in the Studio → "Align heads in the crossfade".
@@ -302,6 +303,8 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 
 <details><summary><b>Studio and sound</b></summary>
 
+- **Subtitles from your own recording:** select the clip, "Subtitles from the sound", choose the language (Turkish, German, Arabic …) or let Whisper detect it. Each sentence gets its own timing, is burned in and goes into the SRT; the sound stays untouched. Correct mishearings on the text track, the corrections stay. [Studio](docs/STUDIO.md)
+- **Music video to your own song:** the assistant's first path, or the song on A1 and "♪ To the song" per scene: "Lip sync" only where someone sings with the mouth visible (with vocals in the sound every visible mouth sings along), "Backing only" for band and action. After conforming, "Align all clips to the song" (clips were up to 0.9 s off before). Step by step: [docs/MUSIC_VIDEO.md](docs/MUSIC_VIDEO.md)
 - **Cut it yourself:** "Conform" only puts the chosen takes into the edit; trim and arrange them, then export. For clean cross dissolves every outgoing clip needs half a second of its own material.
 - **Sound effects:** describe the sound, not the scene ("heavy metal sword clash, single impact, bright metallic ring"); 3 to 8 seconds are enough.
 - **Music:** one sentence with genre, instruments, drums and mood, then "BPM: 100."; there are no vocals.
@@ -436,7 +439,7 @@ Das Update: das Studio für den Mac und neue lokale KI-Modelle, auf YouTube.<br>
 
 ## Deutsch
 
-> **Gerade in Arbeit:** Ich baue gerade mit Hilfe eines KI-Agenten ein einminütiges Musikvideo. Dabei teste ich jeden Teil von NVAI-open und korrigiere und ergänze, was fehlt. 1.9.0 bis 1.9.2 sind Zwischenreleases aus dieser Arbeit.
+> **Gerade in Arbeit:** Ich baue gerade mit Hilfe eines KI-Agenten ein einminütiges Musikvideo. Dabei teste ich jeden Teil von NVAI-open und korrigiere und ergänze, was fehlt. 1.9.0 bis 1.9.3 sind Zwischenreleases aus dieser Arbeit.
 
 ### Hallo
 
@@ -535,15 +538,15 @@ Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRE
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.9.2 für Windows, ein Zwischenrelease ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.9.3 für Windows, ein Zwischenrelease ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.3)); die Mac-App bleibt bei 1.8.4.
 
+- **Musikvideo, Greenscreen, Untertitel** (1.9.3): Lippen, die deinem Song folgen, vor Grün Gefilmte in neuen Szenen ohne KI am Gesicht, Untertitel aus deiner Aufnahme. [Musikvideo](docs/de/MUSIKVIDEO.md) · [Greenscreen](docs/de/GREENSCREEN.md)
 - **Mehr Bewegung, freier Grafikspeicher** (1.9.2): mehr Bewegung aus Startbildern, Standbilder als Vorschau, damit der Browser Videoläufe nicht mehr bremst, MiniMax H3-Image. [Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)
 - **Für soziale Netzwerke** (1.9.1): Fassungen für TikTok, Instagram und Facebook (9:16, 4:5, 16:9) mit Untertiteln aus den Sätzen und Begleittext, zum Freigeben und selbst Hochladen; Startbilder warnen vor kleinen Gesichtern. [Studio](docs/de/STUDIO.md)
 - **Text, Karten, Prüfschritt** (1.9.0): Titel auf Textspuren mit Schrift, Animation und Keys; Charakterblätter als Karten für Startbilder; jeder neue Take auf Bewegung und Gesichter gemessen; Rückwärts und Spiegeln je Clip. [Studio](docs/de/STUDIO.md)
-- **LoRA-Training mit Smart App Control** (1.8.9): Der Trainer nutzt dasselbe Python und dieselben PyTorch-Dateien wie Bild und Video, Smart App Control urteilt also gleich; ein älterer zeigt einmal „Neu einrichten“. [LoRAs](docs/de/LORAS.md)
-
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **LoRA-Training mit Smart App Control** (1.8.9): Der Trainer nutzt dasselbe Python und dieselben PyTorch-Dateien wie Bild und Video, Smart App Control urteilt also gleich; ein älterer zeigt einmal „Neu einrichten“. [LoRAs](docs/de/LORAS.md)
 - **Klare Augen, sicheres Deinstallieren** (1.8.8): „Gesicht nachrechnen“ aus dem Foto richtet an Augen, Nase und Mund aus und blendet beim Wegdrehen zurück; Deinstallieren behält die Modelle, wenn nicht anders gewählt. [Augen](docs/de/AUGENKORREKTUR.md)
 - **Im Video tauschen** (1.8.7): andere Kleidung, Objekte oder Haltung in einem fertigen Clip, oder eine andere Person macht seine Bewegung; Kamera und Ton bleiben. Dazu „Gesicht mit Ton nachrechnen“ gegen breiige Zähne. [So geht's](docs/de/VIDEO_TAUSCHEN.md)
 - **Blocking leicht zu finden** (1.8.6): eigener Reiter unter Generieren, Klappmenü an jeder Videoszene im Studio, vom Laden des Modells bis zu Beispiel-Blocking, Blender-Skript und Prompt-Vorlage. [So geht's](docs/de/BLOCKING.md)
@@ -558,7 +561,6 @@ Dezember 2026: NVAI-open 1.9.2 für Windows, ein Zwischenrelease ([Release-Notiz
 - **Produkt mit echtem Druck** (1.6.0): ein geführter Weg im Assistenten vom Produktfoto bis zu den fertigen Clips; nach jedem Clip kommt der echte Druck von selbst wieder drauf. [Einzelheiten](docs/de/STUDIO.md#der-assistent)
 - **Schalter für INT8-Attention** (1.6.0): für Bilder auf NVIDIA (7 bis 21 % schneller), experimentell für Videos auf Radeon RDNA 3 und 4; Radeons starten jetzt mit 720p und Hochskalieren. [Welche Karte welche Modelle bekommt](docs/de/KARTEN.md)
 - **Einrichtungsassistent** (1.5.0): „Einrichten …“ im Klappmenü der Speicher-Anzeige prüft den Rechner, misst das Modell-Laufwerk und richtet passende Modelle ein; nach einem Update öffnet er sich einmal. [Einzelheiten](docs/de/MODELLE.md#einrichtungsassistent-seit-150)
-- **Agenten führen das Studio** (1.5.0): Über MCP liest ein Agent die Anleitung, sieht seine Ergebnisse selbst an und schätzt die Zeit, von deiner Idee zu Szenen, Takes und Schnitt. [Einzelheiten](docs/CLAUDE_CODE.md#from-an-idea-to-a-project) (englisch)
 
 </details>
 
@@ -694,7 +696,8 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 - **Zuerst der Weg:** nur Text, Startbild, Start und Ende, Schleife, Layout-Video oder Verlängern; angeboten wird nur, was zum Weg passt.
 - **Körper in schneller Bewegung** (Tanz, Sport, Akrobatik): Wan 2.2 A14B in 720p. Beim Turnen blieb der Körper in jedem Bild anatomisch richtig, wo LTX-2.5 ihn verschmierte; 5 s in rund 5 Minuten. Die Zahl der Personen nennen („exactly one dancer“).
 - **1080p ist schneller:** Auf NVIDIA (ab RTX 20) rechnet LTX-2.5 die Attention vorgewählt in INT8: 5 s in 1080p in rund 160 statt 209 s, höchste Qualität (DFR) in rund 330 s, dieselben Gesichter, gleich scharf. Ein Entwurf in 720p dauert rund 75 s.
-- **Mehr Bewegung aus einem Startbild:** LTX-2.5 komprimiert das Startbild wie ein Videobild, seit 1.9.2 mit 33 statt 18: An drei Fahrzeug-Einstellungen bewegte sich das Bild 1,3- bis 2,7-mal so stark, Gesichter blieben gleich stabil. Je mehr sich bewegen soll, desto mehr hilft es; unter „Feineinstellung“ änderbar, 0 hält sich am engsten an das Startbild.
+- **Mehr Bewegung aus einem Startbild:** LTX-2.5 komprimiert das Startbild wie ein Videobild, seit 1.9.2 mit 33 statt 18: An drei Fahrzeug-Einstellungen bewegte sich das Bild 1,3- bis 2,7-mal so stark, Gesichter blieben gleich stabil. Je mehr sich bewegen soll, desto mehr hilft es; unter „Feineinstellung“ änderbar, 0 hält sich am engsten an das Startbild. Zurück auf 18 machte die Augen nicht schärfer (fünf Gesangs-Nahaufnahmen, Median 0,97×), es nahm nur ein Drittel der Bewegung.
+- **Greenscreen:** Generieren → Greenscreen stellt eine vor Grün gefilmte Person frei und setzt sie in eine erzeugte Szene. Für die Ähnlichkeit das ganze Video freistellen: das echte Spiel mit seinem Ton, an der Person wird nichts erzeugt. Ein Startbild für LTX-2.5 mit deiner Aufnahme als Ton gibt Lippen, die dem Satz folgen, aber ein neu gezeichnetes Gesicht. [Greenscreen](docs/de/GREENSCREEN.md)
 - **Grafikspeicher bei langen Läufen:** Browser-Tabs schließen, die viele Videos zeigen oder abspielen. Derselbe 1080p-Clip brauchte bei freier Karte 164 s, 328 s, solange der Browser 3 bis 5 GB hielt. Studio und Verlauf zeigen seit 1.9.2 Standbilder statt Video-Vorschauen.
 - **Ein Anfang, der steht:** Nach dem Startbild steht LTX-2.5 bis 1,2 s. Das Studio erzeugt 1,4 s mehr und steigt im Schnitt danach ein (Projekteinstellung „Vorlauf nach dem Startbild“); die Handlung als schon laufend schreiben („is singing“, nicht „starts to“).
 - **1080p direkt, nicht hochskaliert:** für 1080p gleich in 1080p erzeugen (LTX-2.5 rechnet dafür selbst in zwei Stufen). „⤡ Hochskalieren“ (RelayVSR) gibt es weiter, empfohlen ist es nicht: bei schneller Bewegung rundete es Kanten, schärfte sie zu stark und erfand Inhalte.
@@ -704,6 +707,7 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 - **Stillstand in einem positiven Satz** („sits perfectly still like a statue“): Mit kurzem Prompt bewegte sich die Figur 38 bis 49 % weniger. Was nicht passieren soll, gar nicht nennen, auch nicht verneint.
 - **Ruhige Stimmen:** „shouts“ wird zur Grimasse, „says firmly in a rough, deep voice“ bleibt ruhig.
 - **Gesichter:** das Gesicht groß halten und das Startbild mit FLUX 3 aus einem frontalen Foto machen. Darf sich die Kamera nicht bewegen, „Schleife“ (ruhige Kamera) oder „Start und Ende“ wählen; der Preis: Wasser und Rauch stehen dann auch still. Personen nur mit Gesicht im Bild sprechen lassen, rund 2 Wörter je Sekunde, und aus ein paar Varianten nach Gehör wählen.
+- **Klare Augen beim Singen:** Rütteln und Hüpfen aus dem Prompt lassen, die Kamera fest ans Fahrzeug und den Blick nennen („His eyes stay wide open and he looks straight into the camera.“). Mit gleichem Seed blieben die Augen so in 7 von 7 Nahaufnahmen offen und scharf; Startbild-Kompression 18 half nicht.
 - **Bewegung im Hintergrund:** Es bewegt sich nur, was der Prompt nennt. Wasser, Rauch, Regen, Lichter in Pfützen oder eine langsame Kamerafahrt ausdrücklich beschreiben; eine Nachtstraße mit fester Kamera und ohne einen solchen Satz stand still.
 - **Regen ab dem ersten Bild:** Das Video übernimmt das Startbild genau, also Regen oder Schnee erst ins Startbild setzen (Bearbeiten mit FLUX 3), dann ohne Schleife animieren.
 - **Doppelte Augen in der Überblendung:** im Studio Rechtsklick auf den einlaufenden Clip → „Köpfe in der Überblendung angleichen“.
@@ -719,6 +723,8 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 
 <details><summary><b>Studio und Ton</b></summary>
 
+- **Untertitel aus deiner eigenen Aufnahme:** den Clip wählen, „Untertitel aus dem Ton“, die Sprache wählen (Türkisch, Deutsch, Arabisch …) oder Whisper erkennen lassen. Jeder Satz bekommt seine eigene Zeit, wird eingebrannt und steht im SRT; der Ton bleibt unberührt. Verhörer auf der Textspur korrigieren, die Korrekturen bleiben. [Studio](docs/de/STUDIO.md)
+- **Musikvideo zu deinem eigenen Song:** der erste Weg im Assistenten, oder den Song auf A1 und je Szene „♪ Zum Song“: „Lippensynchron“ nur, wo jemand mit sichtbarem Mund singt (mit Gesang im Ton singt jeder sichtbare Mund mit), „Nur Begleitung“ für Band und Action. Nach dem Übernehmen „Alle Clips an den Song angleichen“ (vorher lagen Clips bis 0,9 s daneben). Schritt für Schritt: [docs/de/MUSIKVIDEO.md](docs/de/MUSIKVIDEO.md)
 - **Selbst schneiden:** „Übernehmen“ legt nur die gewählten Takes in den Schnitt; kürzen und anordnen, dann exportieren. Für saubere Überblendungen braucht jeder auslaufende Clip eine halbe Sekunde eigenes Material.
 - **Soundeffekte:** den Klang beschreiben, nicht die Szene („heavy metal sword clash, single impact, bright metallic ring“); 3 bis 8 Sekunden reichen.
 - **Musik:** ein Satz mit Gattung, Instrumenten, Schlagwerk und Stimmung, dann „BPM: 100.“; Gesang gibt es nicht.

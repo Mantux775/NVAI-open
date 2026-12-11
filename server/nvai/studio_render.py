@@ -833,6 +833,9 @@ def render(plan: dict[str, Any], out_path: str, preview_path: str | None = None)
         if f % 12 == 0:
             emit(progress=round(0.02 + 0.96 * (f + 1) / n_frames, 4), stage=L(f"Video mit {encoder}", f"video with {encoder}"),
                  frame=f + 1, frames=n_frames)
+    # Abschließen (Encoder leeren, Ton anfügen, MP4 für schnelles Abspielen umschreiben) meldete keinen Fortschritt: Bei
+    # 185 MB stand die Anzeige lange auf 97 % und sah abgestürzt aus (Nutzer 11.12.2026: „ist es abgestürzt?“)
+    emit(progress=0.99, stage=L("Datei wird abgeschlossen …", "finishing the file …"))
     for sink in sinks:
         sink.finish(audio)
     for s in sources.values():

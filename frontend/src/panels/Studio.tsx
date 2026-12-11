@@ -41,17 +41,22 @@ import { ConformDialog, type ConformPlan } from '../studio/ConformDialog'
 import { RepairDialog } from '../studio/RepairDialog'
 import { ContextMenu, type MenuItem, type MenuState } from '../studio/ContextMenu'
 import { Inspector, MARKER_LABEL } from '../studio/Inspector'
+import { TallButton } from '../studio/TallButton'
 import { bestStart } from '../studio/faces'
 import { SocialDialog } from '../studio/SocialDialog'
 import { Monitor, type MonitorHandle, type MonitorMenu } from '../studio/Monitor'
 import { linkedIds, selIds, Timelines, TRANSITION_LABEL, type MenuTarget, type Selection, type Tool } from '../studio/Timelines'
 import { keyedState } from '../studio/textRender'
 import { Wizard, WizardAsk, WizardCoach, wizardAskWanted } from '../studio/Wizard'
-import { clipEnd, clipSpeed, decimal, frameTicks, sec, snapFrame, trackKind, trackLabel, trackOrHighest, tracksOf } from '../studio/time'
+import { clipEnd, clipLength, clipSpeed, decimal, frameTicks, sec, snapFrame, trackKind, trackLabel, trackOrHighest, tracksOf } from '../studio/time'
+import { songClipAt } from '../studio/Song'
 
 const KEY_PROJECT = 'nvai-studio-project'
 const KEY_ZOOM = 'nvai-studio-zoom'
 const KEY_SPLIT = 'nvai-studio-split'
+// Kapsel-Knopf (seit 1.9.3): Material bzw. Eigenschaften bis ganz nach unten, die Zeitleiste rückt zur Seite
+const KEY_TALL_BIN = 'nvai-studio-tall-bin'
+const KEY_TALL_SIDE = 'nvai-studio-tall-side'
 const KEY_MAGNET = 'nvai-studio-magnet'
 const KEY_BIN = 'nvai-studio-bin-width'
 const BIN_WIDTH = 240
@@ -183,6 +188,16 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   const [split, setSplit] = useState(() => Number(stored(KEY_SPLIT)) || (window.innerHeight < 800 ? 38 : 44))
   const [binWidth, setBinWidth] = useState(() => Number(stored(KEY_BIN)) || BIN_WIDTH)
   const [sideWidth, setSideWidth] = useState(() => Number(stored(KEY_SIDE)) || SIDE_WIDTH)
+  const [tallBin, setTallBin] = useState(() => stored(KEY_TALL_BIN) === '1')
+  const [tallSide, setTallSide] = useState(() => stored(KEY_TALL_SIDE) === '1')
+  const toggleTallBin = () => {
+    store(KEY_TALL_BIN, tallBin ? '0' : '1')
+    setTallBin(!tallBin)
+  }
+  const toggleTallSide = () => {
+    store(KEY_TALL_SIDE, tallSide ? '0' : '1')
+    setTallSide(!tallSide)
+  }
   // Erzeugen: Fortschritt je Auftrag aus dem Live-Feed, Anzahl der Szenen dieses Laufs, Rückfrage beim Abbrechen
   const [jobProgress, setJobProgress] = useState<Record<string, { progress: number; stage: string }>>({})
   const [runTotal, setRunTotal] = useState(0)
@@ -222,7 +237,6 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   const [cardsOpen, setCardsOpen] = useState(() => stored(KEY_CARDS) === '1')
   const [focusField, setFocusField] = useState<{ scene: string; field: FocusField; n: number } | null>(null)
   const root = useRef<HTMLDivElement>(null)
-  const upper = useRef<HTMLDivElement>(null)
   const importInput = useRef<HTMLInputElement>(null)
   const pid = project?.id
 
@@ -248,6 +262,29 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       setPlayhead(0)
       setPlaying(false)
       store(KEY_PROJECT, id)
+      // Export dieses Projekts wieder aufnehmen (seit 1.9.3): Nach dem Neuladen der Seite oder einem Projektwechsel
+      // kannte die Ansicht einen laufenden Export nicht mehr, und seine Meldung mit dem Link kam nie (Nutzer 11.12.2026:
+      // „die meldung mit dem link nach dem export kam nicht“; neu geladen in der Abschlussphase bei 97 %). Läuft einer,
+      // folgt die Leiste ihm wieder; ist einer eben erst fertig geworden (2 min), kommt seine Meldung nachträglich.
+      void (async () => {
+        try {
+          const run = (await api.activeJobs('studio_export')).find((j) => j.params?.project_id === id)
+          if (seq !== openSeq.current) return
+          if (run) {
+            setExporting({ id: run.id, progress: run.progress ?? 0, stage: run.stage || t('läuft', 'running'), status: 'running', sig: editSig(p) })
+            return
+          }
+          const recent = (await api.jobs(30, 0)).find((j) => j.kind === 'studio_export' && j.params?.project_id === id
+            && j.status === 'done' && !!j.finished_at && Date.now() / 1000 - j.finished_at < 120)
+          if (!recent || seq !== openSeq.current) return
+          const a = await api.jobAssets(recent.id)
+          if (seq !== openSeq.current) return
+          setExporting((x) => x ?? { id: recent.id, progress: 1, stage: '', status: 'done', url: a[0]?.url, subtitles: subtitlesUrl(a[0]),
+            encoder: a[0]?.meta?.encoder as string | undefined, sig: editSig(p) })
+        } catch {
+          /* ohne Auftragsliste wie bisher: keine Anzeige */
+        }
+      })()
     } catch (e: any) {
       setNotice(String(e.message ?? e))
     }
@@ -392,6 +429,20 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       setNotice(t(`Köpfe angeglichen: im Mittel ${r.before_px} → ${r.after_px} px auseinander (Zoom ${zoom} % nur in der Überblendung). Strg+Z nimmt es zurück.`,
         `Heads aligned: ${r.before_px} → ${r.after_px} px apart on average (zoom ${zoom} % only in the crossfade). Ctrl+Z undoes it.`))
     }
+  }, [run])
+
+  // An den Song angleichen (seit 1.9.3, Befehl edit.song_sync): misst den Ton der gewählten Videoclips gegen den Song
+  // auf der Tonspur und rückt ihren Einstieg, bis Lippen und Schläge sitzen
+  const songSync = useCallback(async (clipIds: string[]) => {
+    setNotice(t('Misst den Ton gegen den Song …', 'Measuring the sound against the song …'))
+    const r = await run('edit.song_sync', { clips: clipIds }) as { changed?: number; clips?: Record<string, { lag_ms: number | null; changed: boolean; skip?: string | null }> } | undefined
+    if (!r) return
+    const rows = Object.values(r.clips ?? {})
+    const lags = rows.filter((x) => x.lag_ms != null).map((x) => Math.abs(x.lag_ms ?? 0))
+    setNotice(lags.length
+      ? t(`${lags.length} Clips gemessen, ${r.changed ?? 0} angeglichen (größter Versatz ${Math.max(...lags)} ms). Strg+Z nimmt es zurück.`,
+        `${lags.length} clips measured, ${r.changed ?? 0} aligned (largest offset ${Math.max(...lags)} ms). Ctrl+Z undoes it.`)
+      : t('Kein Clip mit eigenem Ton über dem Song gefunden.', 'No clip with its own sound over the song found.'))
   }, [run])
 
   // Von außen (seit 0.5.42): Projekt öffnen und Szene wählen, aus der Auftragsleiste („Zeigen“) oder nach „Ins Studio“
@@ -1231,6 +1282,12 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
             disabled: image || multi || c.transition?.kind !== 'dissolve',
             onClick: () => { void alignFaces(c.id) },
           },
+          {
+            // Musikvideo (seit 1.9.3): nur Videoclips mit eigenem Ton über einem Song auf einer Tonspur
+            label: t('An den Song angleichen', 'Align to the song'),
+            disabled: image || trackKind(p, c.track) !== 'video' || !p.media[c.asset_id]?.audio || !songClipAt(p, c.start + Math.round(clipLength(c) / 2)),
+            onClick: () => { void songSync(selIds(sel, 'clip')) },
+          },
           { label: t('Speicherort öffnen', 'Show in folder'), separator: true, onClick: () => reveal(c.asset_id) },
           { label: t('Löschen', 'Delete'), hint: t('Entf', 'Del'), danger: true, separator: true, onClick: () => removeSelection(sel) },
           { label: t('Löschen, Lücke schließen', 'Delete, close gap'), hint: t('Umschalt+Entf', 'Shift+Del'), danger: true, onClick: () => removeSelection(sel, true) },
@@ -1597,7 +1654,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   // Breite der Materialspalte ziehen (Nutzer 27.10.2026: „dann soll Material-Spalte breiter gemacht werden können“);
   // Doppelklick stellt sie zurück
   const dragBin = (e: RPointerEvent) => {
-    const box = upper.current?.getBoundingClientRect()
+    const box = root.current?.getBoundingClientRect()
     if (!box) return
     ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
     const side = sideWidth  // wird es eng, weicht die andere Spalte bis zu ihrer Mindestbreite, beim Zurückziehen zurück
@@ -1624,7 +1681,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
 
   // Breite der Eigenschaftenspalte rechts ziehen, wie die Materialspalte; Doppelklick stellt sie zurück
   const dragSide = (e: RPointerEvent) => {
-    const box = upper.current?.getBoundingClientRect()
+    const box = root.current?.getBoundingClientRect()
     if (!box) return
     ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
     const bin = binWidth
@@ -1686,10 +1743,23 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     setFlowOpen(!flowOpen)
   }
   const showFlow = !!project && !!exportInfo && flowOpen
+  // Raster des offenen Projekts als Bereiche (seit 1.9.3): so reichen Material (bin) bzw. Eigenschaften (side) per
+  // Kapsel-Knopf bis ganz nach unten, Trennlinie und Zeitleisten rücken zur Seite
+  const cols = narrow ? ['mon', 'vs2', 'side'] : ['bin', 'vs1', 'mon', 'vs2', 'side']
+  const lower = (name: string) => cols.map((c) => ((c === 'bin' || c === 'vs1') && tallBin) || ((c === 'side' || c === 'vs2') && tallSide) ? c : name).join(' ')
+  const areas = [cols.map(() => 'tool').join(' '), ...(showFlow ? [cols.map(() => 'flow').join(' ')] : []), cols.join(' '), lower('hs'), lower('tl')]
+    .map((row) => `"${row}"`).join(' ')
+  const columns = narrow
+    ? `minmax(${MONITOR_MIN}px, 1fr) 5px minmax(${SIDE_MIN}px, ${sideWidth}px)`
+    : `minmax(${BIN_MIN}px, ${binWidth}px) 5px minmax(${MONITOR_MIN}px, 1fr) 5px minmax(${SIDE_MIN}px, ${sideWidth}px)`
 
   return (
-    <div className="studio" ref={root}
-      style={{ gridTemplateRows: showFlow ? `auto auto 1fr 6px ${split}%` : `auto 1fr 6px ${split}%`, ...(visible ? {} : { display: 'none' }) }}>
+    <div className={`studio${project ? ' st-areas' : ''}`} ref={root}
+      style={{
+        gridTemplateRows: showFlow ? `auto auto 1fr 6px ${split}%` : `auto 1fr 6px ${split}%`,
+        ...(project ? { gridTemplateColumns: columns, gridTemplateAreas: areas } : {}),
+        ...(visible ? {} : { display: 'none' }),
+      }}>
       <div className="st-toolbar">
         <select
           value={pid ?? ''}
@@ -1890,11 +1960,10 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         </div>
       ) : (
         <>
-          <div className="st-upper" ref={upper} style={{ gridTemplateColumns: narrow
-            ? `minmax(${MONITOR_MIN}px, 1fr) 5px minmax(${SIDE_MIN}px, ${sideWidth}px)`
-            : `minmax(${BIN_MIN}px, ${binWidth}px) 5px minmax(${MONITOR_MIN}px, 1fr) 5px minmax(${SIDE_MIN}px, ${sideWidth}px)` }}>
-            {!narrow && (
+          {!narrow && (
               <Bin
+                tall={tallBin}
+                onTall={toggleTallBin}
                 refreshKey={binKey + assetsVersion}
                 selectedId={selection?.type === 'asset' ? selection.id : null}
                 usedIds={new Set(project.clips.map((c) => c.asset_id))}
@@ -1907,7 +1976,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
               />
             )}
             {!narrow && (
-              <div className="st-vsplit" onPointerDown={dragBin} onDoubleClick={resetBin}
+              <div className="st-vsplit st-vs-bin" onPointerDown={dragBin} onDoubleClick={resetBin}
                 title={t('Ziehen: Breite der Materialspalte; Doppelklick: zurücksetzen', 'Drag: width of the media column; double-click: reset')} />
             )}
             <Monitor
@@ -1934,9 +2003,11 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
               }}
               onTogglePlay={() => setPlaying((x) => !x)}
             />
-            <div className="st-vsplit" onPointerDown={dragSide} onDoubleClick={resetSide}
+            <div className="st-vsplit st-vs-side" onPointerDown={dragSide} onDoubleClick={resetSide}
               title={t('Ziehen: Breite der Eigenschaften; Doppelklick: zurücksetzen', 'Drag: width of the properties; double-click: reset')} />
-            <div className="st-side">
+            <div className={`st-side${tallSide ? ' st-tall-on' : ''}`}>
+              {/* Kapsel-Knopf immer ganz rechts oben, auch beim Scrollen */}
+              <div className="st-tall-dock"><TallButton what="side" active={tallSide} onClick={toggleTallSide} /></div>
               <Inspector
                 project={project}
                 selection={selection}
@@ -1958,7 +2029,6 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
                 flow={sceneFlow}
               />
             </div>
-          </div>
           <div className="st-splitter" onPointerDown={dragSplit} title={t('Ziehen: Höhe der Zeitleisten', 'Drag: height of the timelines')} />
           <Timelines
             project={project}

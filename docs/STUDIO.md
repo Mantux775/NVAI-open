@@ -34,8 +34,10 @@ Studio asks once when it starts and for every new project ("Don't show again" sw
 
 ![The assistant's first step: six paths, from one continuous shot to an animation](images/studio-wizard.jpg)
 
-1. **Path:** one continuous shot, a product with its real print, a short story in scenes, a long video from a
-   scenario, with a narrator, a character speaks, a face from a photo, or animation.
+1. **Path:** a music video for your song, one continuous shot, a product with its real print, a short story in
+   scenes, a long video from a scenario, with a narrator, a character speaks, a face from a photo, or animation.
+   **A music video for your song** loads your song, measures tempo and bars, lays the scenes on its grid and makes the
+   singing shots lip-synced to the real vocals: [MUSIC_VIDEO.md](MUSIC_VIDEO.md).
 2. **Idea:** one or two sentences, the place, a style (live action, 3D animation, cartoon, ink, anime), a mood (it
    sets the light and the music) and the format (YouTube or Shorts).
 3. **Character:** describe it and pick one of four drafts, optionally from your own sketch, or choose "Without a
@@ -173,7 +175,9 @@ The list on the left shows your media, newest first, as a list or as tiles, with
 folders. ◆ marks a video with a lossless copy, ● media that lies in the edit. Drag the line next to the list to make it
 wider; the properties on the right can be dragged the same way, and a double-click resets them. Since 0.5.40 (Mac
 0.5.15) both go as far as the monitor keeps 200 pixels, and the other column makes room; a wide list shows several
-columns.
+columns. The capsule button (since 1.9.3; in the media header right before "List", in the properties always in the top
+right corner) lets the media or the properties run all the way down: the timelines move aside and the column gets the
+full height. Click it again to put the timeline back underneath.
 
 **Every project has its own folder** under `assets\Studio\<project name>` in the data folder. Takes, exports, the
 last frames for chains and your uploads land there. In the Generate tab, "Save to" above the Generate button sends
@@ -500,6 +504,16 @@ preset, wrapped to the width of the picture; a long line runs as several subtitl
 Running it again replaces the subtitles made that way and leaves your own text blocks alone. In the Social dialog, or
 for agents `text.subtitles` (optional `size`, `y`). The SRT file next to every export stays as before.
 
+**Subtitles from the original recording (since 1.9.3):** for dialogue or narration you recorded yourself, in any
+language Whisper knows (Turkish, German, English, Arabic …). Select the clip with the recording (an audio clip or a video
+with sound), open "Subtitles from the sound" in its properties, choose the language or "Detect automatically" and click
+"Recognise subtitles". Whisper large-v3 from the "Audio" area listens to it (about 30 s for a short clip, the model loads
+once); every sentence goes onto the subtitle track with its own timing, is burned in on export and is in the SRT. The
+sound stays exactly as recorded. Whisper sometimes mishears names and rare words: check the text on the text track and
+correct it there; corrections stay when the subtitles are rebuilt after moving clips, and the SRT takes the text as it
+appears in the picture. Needs the audio environment and "Whisper large-v3" from the "Audio" area. For agents
+`studio_transcribe`.
+
 **From an idea to a social video:** the assistant with a narrated or scenario path in "Portrait 9:16 (Shorts, TikTok,
 Reels)", generate, "Conform", then "Social …" with subtitles: versions per platform, post text, your approval.
 
@@ -594,11 +608,12 @@ took 38 minutes on the same Mac: four drafts 14 min, six start images 15 min, th
 
 ## Not there yet
 
-Subtitles from a speech track, panning, waveforms, export as image sequence or WAV, and exchange with other editing
-software.
+Panning, waveforms, export as image sequence or WAV, and exchange with other editing software.
 
 ## Making of
 
+A music video to your own song, with lip sync, the backing track for band shots and every setting that held:
+[MUSIC_VIDEO.md](MUSIC_VIDEO.md).
 How the Studio's own video was made, from the request in Claude Code to the export: [MAKING_OF.md](MAKING_OF.md).
 A short film with a drawn character, from the hand sketch to the export, step by step:
 [SHORT_FILM.md](SHORT_FILM.md).

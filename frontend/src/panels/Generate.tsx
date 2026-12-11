@@ -30,6 +30,7 @@ import { ModelEstimate } from '../components/HardwareInfo'
 import { Lightbox } from '../components/Lightbox'
 import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
 import { CastWorkspace } from './Cast'
+import { GreenscreenWorkspace } from './Greenscreen'
 import { BLOCKING_WORKFLOW, BlockingGuide, blockingModel, takesBlocking } from '../components/BlockingGuide'
 import { PhotoCrop } from '../components/PhotoCrop'
 import { locale, t } from '../i18n'
@@ -62,7 +63,8 @@ const shortName = (m: ModelInfo) => m.name.split(' (')[0].split(', ')[0]
 
 // "restore" (seit 0.5.11) erzeugt nichts Neues, sondern bessert ein Foto aus: eigener Reiter, eigener Endpunkt.
 // "cast" (seit 1.9.0): Charakterblätter, eigener Reiter mit eigener Oberfläche (panels/Cast.tsx)
-type Mode = GenKind | 'restore' | 'cast'
+// "greenscreen" (seit 1.9.3): Startbild aus Greenscreen, eigener Reiter (panels/Greenscreen.tsx), nur CPU
+type Mode = GenKind | 'restore' | 'cast' | 'greenscreen'
 
 const MODES: { id: Mode; label: string; icon: string }[] = [
   { id: 'image', label: t('Bild', 'Image'), icon: '▣' },
@@ -70,6 +72,7 @@ const MODES: { id: Mode; label: string; icon: string }[] = [
   { id: 'speech', label: t('Sprache', 'Speech'), icon: '❝' },
   { id: 'cast', label: t('Charakterblätter', 'Character sheets'), icon: '☺' },
   { id: 'video', label: t('Video', 'Video'), icon: '▶' },
+  { id: 'greenscreen', label: t('Greenscreen', 'Green screen'), icon: '◧' },
   { id: '3d', label: '3D', icon: '◈' },
   { id: 'restore', label: t('Restaurieren', 'Restore'), icon: '✦' },
 ]
@@ -133,6 +136,7 @@ function personSize(w: number, h: number): { w: number; h: number } {
 
 const PLACEHOLDER: Record<Mode, string> = {
   cast: '',
+  greenscreen: '',
   image: 'stylized fantasy sword, game asset, orthographic, clean background',
   audio: 'footsteps on gravel, close mic, dry, no music',
   video: 'a torch flickering in a dark stone corridor, slow camera push in',
@@ -145,6 +149,7 @@ const PLACEHOLDER: Record<Mode, string> = {
 // Was "Prompt ausbauen" je Reiter daraus macht -- steht im Tooltip des Knopfs.
 const EXPAND_TIP: Record<Mode, string> = {
   cast: '',
+  greenscreen: '',
   image: t('Aus „a medieval blacksmith“ wird eine ganze Schmiede: Esse, Amboss, Funken, Licht.',
     'Turns “a medieval blacksmith” into a whole forge: hearth, anvil, sparks, light.'),
   video: t('Ergänzt Bewegung, Kamerafahrt, Ort und Licht; bei LTX-2.5 auch den Ton, mit Startbild nur die Bewegung.',
@@ -166,6 +171,7 @@ const MESH_NEGATIVE = 'cast shadow, drop shadow, floor, ground plane, table surf
 
 const HINT: Record<Mode, string> = {
   cast: '',
+  greenscreen: '',
   image: '',
   audio: t(
     'Stable Audio: Klang beschreiben (SFX). Stable Audio 3: Musik in einem Satz, ohne Gesang.',
@@ -209,6 +215,7 @@ interface Props {
 // Was nach dem ersten Auftrag nur noch rechnet (JobPhases: „… braucht nur die Rechenzeit“), je Reiter schon übersetzt
 const NEXT_TEXT: Record<Mode, string> = {
   cast: '',
+  greenscreen: '',
   image: t('das nächste Bild', 'the next image'),
   video: t('das nächste Video', 'the next video'),
   audio: t('der nächste Ton', 'the next sound'),
@@ -270,7 +277,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const videoBefore = useRef<{ model: string; way: VideoWay } | null>(null)
   const [models, setModels] = useState<ModelInfo[]>([])
   const [modelId, setModelId] = useState<Record<Mode, string>>({
-    image: '', audio: '', speech: '', video: '', '3d': '', restore: '', cast: '',
+    image: '', audio: '', speech: '', video: '', '3d': '', restore: '', cast: '', greenscreen: '',
   })
 
   const [prompt, setPrompt] = useState('')
@@ -312,6 +319,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [fastDecode, setFastDecode] = useState(false)
   const [audioId, setAudioId] = useState('')
   const [audioAssets, setAudioAssets] = useState<Asset[]>([])
+  // „Ton vorgeben“: eigene Aufnahme hochladen (seit 1.9.3; ein Tester fand für seine Originalaufnahme keinen Weg)
+  const soundInput = useRef<HTMLInputElement>(null)
+  const [soundBusy, setSoundBusy] = useState(false)
   // Sprecherstimme (seit 0.5.21): Stimme beschreiben oder aus einer Aufnahme übernehmen
   const [voiceMode, setVoiceMode] = useState<'design' | 'clone'>('design')
   const [voiceDesc, setVoiceDesc] = useState('')
@@ -585,7 +595,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         const next = { ...cur }
         for (const m of MODES) {
           if (next[m.id]) continue
-          if (m.id === 'cast') continue  // Charakterblätter wählen ihr Modell je Karte (Cast.tsx)
+          if (m.id === 'cast' || m.id === 'greenscreen') continue  // eigene Reiter ohne Modellwahl hier
           if (m.id === 'restore') {
             // Wie der Server ohne eigene Wahl: FLUX 3 (destilliert) zum Bearbeiten.
             next.restore = all.find((x) => x.kind === 'image' && x.runnable && x.workflow === 'flux3_klein')?.id ?? ''
@@ -857,7 +867,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Auftrag ging aber an das alte): dann das aktive, sonst das empfohlene, sonst das erste geladene
   useEffect(() => {
     if (!available.length || available.some((m) => m.id === modelId[mode])) return
-    const activeId = mode === 'restore' || mode === 'cast' ? undefined : health?.active_models?.[mode]
+    const activeId = mode === 'restore' || mode === 'cast' || mode === 'greenscreen' ? undefined : health?.active_models?.[mode]
     const pick = (blocking && mode === 'video' ? blockingModel(available) : undefined)
       ?? available.find((m) => m.id === activeId)
       ?? available.find((m) => (mode === 'restore' ? m.workflow === 'flux3_klein' : m.recommended))
@@ -1114,7 +1124,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     }
   }, [wayStart, sourceId, sourceImages])
   useEffect(() => {
-    if (isLtx25) api.assets('audio', 30).then(setAudioAssets).catch(() => setAudioAssets([]))
+    // auch hochgeladene Aufnahmen (WAV, MP3 …: kind upload, nach Endung; seit 1.9.3, vorher nur erzeugte Töne)
+    if (isLtx25) api.assetPage({ media: 'audio', limit: 60, offset: 0 }).then(setAudioAssets).catch(() => setAudioAssets([]))
     if (isLtx25) api.assets('video', 30).then(setVideoAssets).catch(() => setVideoAssets([]))
     if (isLtx25) {
       api.assets('upload', 60)
@@ -2208,7 +2219,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const missing = useMemo(() => (mode === '3d' && amdOnly ? []
     : blocking && mode === 'video'
       ? models.filter((m) => m.workflow === BLOCKING_WORKFLOW && !m.installed && m.usable !== false && !m.custom).slice(0, 1)
-      : mode === 'cast' ? [] : missingChoices(models, mode)), [models, mode, amdOnly, blocking])
+      : mode === 'cast' || mode === 'greenscreen' ? [] : missingChoices(models, mode)), [models, mode, amdOnly, blocking])
   const wantModel = want[mode] ? models.find((m) => m.id === want[mode] && !available.some((a) => a.id === m.id)) : undefined
   const need = mode === 'restore' && !restoreEdits ? undefined : wantModel ?? (noModel ? missing[0] : undefined)
   // Das empfohlene Modell fehlt, gewählt ist eins außerhalb der empfohlenen Familien (etwa Wan statt LTX-2.5): ModelNeed
@@ -2220,7 +2231,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       return {}
     }
   })
-  const recMissing = !need && !blocking && selected && mode !== 'cast' && !recDismissed[mode]
+  const recMissing = !need && !blocking && selected && mode !== 'cast' && mode !== 'greenscreen' && !recDismissed[mode]
     && !MODE_FAMILIES[mode].includes(selected.family)
     && !(mode === '3d' && amdOnly) && (mode !== 'restore' || restoreEdits)
     ? pickMissing(models, (m) => fitsMode(m, mode as GenMode), MODE_FAMILIES[mode as GenMode].slice(0, 1)) : undefined
@@ -2263,6 +2274,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   }
   const NEED_WHY: Record<Mode, string> = {
     cast: '',
+    greenscreen: '',
     image: t('für Bilder', 'for images'),
     video: t('für Video mit Ton', 'for video with sound'),
     audio: t('für Musik und Geräusche', 'for music and sound effects'),
@@ -3528,12 +3540,25 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       chips.push(
         <ChipSelect key="audio" className={audioId ? 'ok' : ''} label={t('Ton vorgeben', 'Given sound')} value={audioId}
           options={[{ value: '', label: t('— keiner, LTX-2.5 erzeugt den Ton —', '— none, LTX-2.5 creates the sound —') },
+            { value: '__upload__', label: soundBusy ? t('lädt hoch …', 'uploading …') : t('Eigene Aufnahme hochladen (WAV, MP3 …) …', 'Upload your own recording (WAV, MP3 …) …') },
             ...audioAssets.map((a) => ({
-              value: a.id, label: `${(a.prompt || a.filename).slice(0, 60)}${a.meta?.seconds ? ` (${a.meta.seconds} s)` : ''}`,
+              value: a.id, label: `${(a.prompt || a.meta?.original_name || a.filename).slice(0, 60)}${a.meta?.seconds ? ` (${a.meta.seconds} s)` : ''}`,
             }))]}
-          onChange={setAudioId}
-          display={audioId ? t(`Ton: ${(given?.prompt || given?.filename || '').slice(0, 24)}`, `Sound: ${(given?.prompt || given?.filename || '').slice(0, 24)}`)
+          onChange={(v) => { if (v === '__upload__') soundInput.current?.click(); else setAudioId(v) }}
+          display={audioId ? t(`Ton: ${(given?.prompt || given?.meta?.original_name || given?.filename || '').slice(0, 24)}`, `Sound: ${(given?.prompt || given?.meta?.original_name || given?.filename || '').slice(0, 24)}`)
             : t('Ton vorgeben', 'Given sound')} />,
+        <input key="audio-file" ref={soundInput} type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a" hidden
+          onChange={async (e) => {
+            const f = e.target.files?.[0]
+            e.target.value = ''
+            if (!f) return
+            setSoundBusy(true)
+            try {
+              const a = await api.upload(f)
+              setAudioAssets((list) => [a, ...list.filter((x) => x.id !== a.id)])
+              setAudioId(a.id)
+            } catch { /* Meldung zeigt der Verlauf */ } finally { setSoundBusy(false) }
+          }} />,
       )
       if (effAudio) {
         lines.push(t('Der Ton bleibt unverändert im Video, das Bild richtet sich nach ihm; er bestimmt die Länge (höchstens 20 s).',
@@ -3931,7 +3956,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   )
 
   const modeBar = (
-    <div className={'mode-switch eight' + (leftWidth && leftWidth < 600 ? ' narrow' : '')}>
+    <div className={'mode-switch nine' + (leftWidth && leftWidth < 600 ? ' narrow' : '')}>
       {MODES.map((m) => (
         <Fragment key={m.id}>
           <button
@@ -3960,6 +3985,27 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       title={t('Ziehen: Breite der Einstellungen · Doppelklick: zurücksetzen',
         'Drag: width of the settings · double-click: reset')} />
   )
+  // Startbild aus Greenscreen (seit 1.9.3): eigene Oberfläche in beiden Spalten (Greenscreen.tsx); „Als Startbild“
+  // springt nach Video mit dem Bild als Startbild, wie „▶ Video daraus“
+  if (mode === 'greenscreen' && !blocking) {
+    return (
+      <div className="split split-resizable" ref={splitRef}
+        style={leftWidth ? { gridTemplateColumns: `${leftWidth}px 9px minmax(0, 1fr)` } : undefined}>
+        <GreenscreenWorkspace modeBar={modeBar} splitter={splitter} models={models}
+          activeImageModel={health?.active_models?.image ?? undefined} projects={projects} projectId={projectId}
+          onChooseProject={chooseProject}
+          onUseAsStart={(a) => {
+            addSource(a)
+            setMode('video')
+            if (startModel) setModelId((c) => ({ ...c, video: startModel.id }))
+            setWay('start')
+            setSlotOpen(null)
+            pickSource(a.id)
+            setFocusPrompt((n) => n + 1)
+          }} />
+      </div>
+    )
+  }
   // Charakterblätter (seit 1.9.0): eigene Oberfläche in beiden Spalten, Projekt- und Kartenverwaltung in Cast.tsx
   if (mode === 'cast' && !blocking) {
     return (
@@ -4016,7 +4062,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           }} />
         {modeBar}
 
-        {!blocking && mode !== 'cast' && <Recommendations mode={mode} />}
+        {!blocking && mode !== 'cast' && mode !== 'greenscreen' && <Recommendations mode={mode} />}
         {blocking && mode === 'video' && (
           <BlockingGuide models={models} downloads={downloads} selected={selected} onShowModels={onShowModels}
             onPickModel={(id) => setModelId((cur) => ({ ...cur, video: id }))}
@@ -4166,7 +4212,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         </select>
         {(need ?? selected) && <p className="hint small">{(need ?? selected)?.best_for}</p>}
         {(need ?? selected)?.features?.tested && <p className="hint small tested">{(need ?? selected)?.features?.tested}</p>}
-        {mode !== 'cast' && <ModelTip mode={mode} model={need ?? selected} />}
+        {mode !== 'cast' && mode !== 'greenscreen' && <ModelTip mode={mode} model={need ?? selected} />}
         <ModelEstimate id={need?.id ?? selected?.id} />
         {/* Merkmale und Lizenz als Klappmenü unter dem Tipp, kompakt und standardmäßig zu (Nutzer 22.11.2026: „sollte als
             aufklappmenü unter tip sein (auch kompakter) mit icon model infos“); die harte Lizenzgrenze bleibt sichtbar */}

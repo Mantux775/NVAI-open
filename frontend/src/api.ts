@@ -1722,6 +1722,33 @@ export const api = {
       seconds: number; fallback: boolean; took_s: number; max_continuations: number }>('/api/studio/scenario/plan', { method: 'POST', body: JSON.stringify(body) }),
   studioWizardPlan: (body: Record<string, unknown>) =>
     req<WizardPlan>('/api/studio/wizard/plan', { method: 'POST', body: JSON.stringify(body) }),
+  /** Musikvideo (seit 1.9.3): Tempo, Schläge und Takte eines Songs aus den Medien */
+  studioSongAnalyze: (assetId: string) =>
+    req<{ bpm: number; bpm_half: number; bpm_double: number; beat_s: number; bar_s: number; grid_s: number; first_beat_s: number
+      first_downbeat_s: number; duration_s: number; beats: number[]; downbeats: number[] }>(
+      '/api/studio/song/analyze', { method: 'POST', body: JSON.stringify({ asset_id: assetId }) }),
+  /** Musikvideo (seit 1.9.3): Gesang vom Song trennen, die Begleitung (Song ohne Gesang) für Szenen ohne Sänger */
+  studioSongSeparate: (assetId: string, projectId?: string) =>
+    req<SongSeparation>('/api/studio/song/separate', { method: 'POST', body: JSON.stringify({ asset_id: assetId, project_id: projectId }) }),
+  studioSongSeparation: (assetId: string) =>
+    req<SongSeparation>(`/api/studio/song/separate?asset_id=${encodeURIComponent(assetId)}`),
+  /** Startbild aus Greenscreen (seit 1.9.3): Vorschau als JPEG (ohne Asset), signal bricht eine überholte ab */
+  greenscreenPreview: async (body: GreenscreenParams, view: 'composite' | 'matte', signal?: AbortSignal) => {
+    const res = await fetch(`/api/greenscreen/preview?view=${view}`, {
+      method: 'POST', body: JSON.stringify(body), signal,
+      headers: { 'Content-Type': 'application/json', 'Accept-Language': getLang() },
+    })
+    if (!res.ok) throw new Error(errorText(await res.text()))
+    return res.blob()
+  },
+  /** Startbild aus Greenscreen als Auftrag (CPU): output image = Startbild, video = ganzes Video mit Ton */
+  greenscreen: (body: GreenscreenParams) =>
+    req<Job>('/api/generate/greenscreen', { method: 'POST', body: JSON.stringify(body) }),
+  /** Untertitel aus der Originalaufnahme (seit 1.9.3): Whisper erkennt den Ton eines Clips, läuft im Hintergrund */
+  studioTranscribe: (projectId: string, clipId: string, language: string) =>
+    req<Transcription>(`/api/studio/projects/${projectId}/transcribe`, { method: 'POST', body: JSON.stringify({ clip_id: clipId, language }) }),
+  studioTranscription: (projectId: string, clipId: string) =>
+    req<Transcription>(`/api/studio/projects/${projectId}/transcribe?clip_id=${encodeURIComponent(clipId)}`),
   studioConformPlan: (id: string) =>
     req<{ items: StudioConformItem[]; without_take: number; transition_markers: number; spoken_in_video?: number }>(`/api/studio/projects/${id}/conform`),
   studioPackageInfo: (id: string) =>
@@ -2022,6 +2049,56 @@ export interface StudioConformItem {
   default: boolean
 }
 
+/** Stand der Gesangstrennung eines Songs (seit 1.9.3) */
+/** Startbild aus Greenscreen (seit 1.9.3, greenscreen.py) */
+export interface GreenscreenKey {
+  /** "auto" oder "#rrggbb" */
+  color: string
+  tolerance: number
+  softness: number
+  spill: number
+  /** Rand verkleinern, 0–1 (bis 2 % der Bildgröße) */
+  choke: number
+  clean: boolean
+  crop?: number[]
+}
+
+export interface GreenscreenParams {
+  source_asset_id: string
+  time_s?: number
+  background_asset_id?: string | null
+  color?: string
+  width?: number
+  height?: number
+  key?: Partial<GreenscreenKey>
+  place?: { scale: number; x: number; y: number }
+  light?: number
+  output?: 'image' | 'video'
+  project_id?: string | null
+}
+
+/** Stand der Untertitel aus dem Ton eines Clips (seit 1.9.3) */
+export interface Transcription {
+  status: 'none' | 'running' | 'done' | 'error'
+  language?: string
+  /** erkannte Sätze und daraus angelegte Einblendungen */
+  lines?: number
+  blocks?: number
+  track?: string
+  error?: string
+  /** was für Whisper fehlt (Audio-Umgebung, Modell), sonst null */
+  missing?: string | null
+  started?: number
+}
+
+export interface SongSeparation {
+  status: 'none' | 'running' | 'done' | 'error'
+  backing_asset_id?: string
+  error?: string
+  /** was für die Trennung fehlt (Audio-Umgebung, Modell), sonst null */
+  missing?: string | null
+}
+
 export interface StudioMedia {
   kind: 'video' | 'image' | 'audio'
   duration: number | null
@@ -2067,6 +2144,8 @@ export interface StudioProject {
    *  (für die Suchbereiche, seit 3.12.2026) */
   assets: Record<string, {
     url: string; kind: string; prompt: string; preview?: string
+    /** Originalname einer hochgeladenen Datei (seit 1.9.3) */
+    name?: string
     fps?: number; width?: number; height?: number; duration_s?: number
     print?: { source?: string | null; shots: { a: number; b: number; found: number; kept: boolean; box: boolean }[]
       boxes: Record<string, number[]>; restored?: number | null; track?: string | null }
@@ -2085,6 +2164,8 @@ export interface StudioProject {
   texts?: StudioText[]
   /** Social-Pakete (seit 1.9.1) */
   social?: SocialPackage[]
+  /** Untertitel aus der Originalaufnahme je Clip (seit 1.9.3): Sätze in der Zeit der Datei */
+  transcripts?: Record<string, { language: string; lines: [number, number, string][]; at: number }>
   updated_at: number
 }
 
