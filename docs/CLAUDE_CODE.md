@@ -154,11 +154,16 @@ English page (since 1.7.0).
 | Size | standing figure portrait (832 × 1216, Qwen 1056 × 1584), vehicle landscape (`features.sizes`) | in a square, figures lose their feet more often |
 | 1080p video | generate at 1080p directly (LTX-2.5 1920 × 1088, it renders in two stages itself; MiniMax H3 at 1920 × 1088 only for about 3 s on 16 GB); do not upscale | `upscale_video` (RelayVSR ×2) is not recommended: on a clip with fast motion it rounded edges, oversharpened them, blurred objects and invented content (plants on rubble) |
 | Melted print on a product (H3 product replacement, LTX, Wan) | `restore_product_text` with a sharp, straight-on picture of the same product side (a photo: plus a mask over the label); a small product next to a face: `search_boxes`, a rough box per shot | the real letters back, as soft as the clip around them, without jumping (0.1-0.2 px) or a light outline; 1344 × 768, 124 frames in about 2 min on the CPU; a 57 px label with a box in 25 s instead of 6-8 min |
-| Small faces (a whole figure in 1080p) | a medium shot or closer, only the people the shot needs; keep the distance between the eyes at 33 px or more at 1080 rows (`view_asset` measures it); under 30 px make the shot again closer instead of recomputing the face | with the head about 100–120 px, FLUX 3 and LTX-2.5 drew uneven or crooked eyes, LTX-2.5 also in DFR; recomputed stills under 30 px sat crooked |
+| Small faces (a whole figure in 1080p) | a medium shot or closer, only the people the shot needs; keep the distance between the eyes at about 70 px or more at 1080 rows when the person sings, shouts or moves the head (`view_asset` measures it); under 40 px make the shot again closer instead of recomputing the face; measure every start image, also one taken over from an earlier shot | at 34 px the face fell apart as soon as the head moved (2 of 2, a guitarist banging his head); from 72 px it held in 9 of 9 singing and shouting clips; recomputed stills under 30 px sat crooked |
 | Eyes of a walking person (face 140–220 px) | LTX-2.5 with DFR, render several seeds and keep the cleanest; MiniMax H3 at 768p kept them clean over 5 s (mind its license) | the eyes varied strongly from seed to seed; the dev model with CFG and a single full-resolution stage, also with 20 steps, did not help |
 | Distance in a still | extend the image to move a figure away, crop to move it closer | "fills about half of the frame height" was ignored: 12 of 12 whole figures came out the same size |
-| LTX-2.5 clips that stand still at the start | generate about 1.4 s longer (with given sound: the sound section starts 1.4 s earlier, silence before the song) and start the clip after that in the edit; write the action as already going ("is singing", "everything is already in motion in the first frame"), not "starts to" | after the start image LTX-2.5 took 0.6–1.2 s to move (measured frame by frame on 21 clips); with the old 0.5 s skip four singing close-ups stood still on screen for 0.3–0.7 s; the take check now reports `slow_start` |
+| LTX-2.5 videos from a start image with many moving things (vehicles, dust, background) | start image compression 33 (`img_compression`, the default since 1.9.2, before 18); 0 stays closest to the start image | measured on three vehicle shots with the same seeds: motion 1.3–2.7 times and background 1.4–3.5 times larger with 33 than with 18, faces equally stable, no new deformations, same time |
+| FLUX 3 start images from several references | references at 0.5 MP (`reference_megapixels`, preset since 1.9.2 for new images; editing, filling and extending keep 1 MP) | 1920 × 1088 with three references: 49 instead of 86 s for practically the same picture; drafts at 1024 × 576: 22 s |
+| Start images where direction and construction must be right (a chase, a figure strapped into a frame) | `minimax-h3-image-nvfp4` (only with a separate license in the EU, UK, South Korea and USA) with the card views as `<Picture 1>`, `<Picture 2>` …; 1920 × 1088 or 2880 × 1632; `batch_size` renders one picture after another | on two music-video shots direction and construction were right in 8 of 8 pictures, with FLUX 3 Klein in 1 of 4; faces and poses matched with both; two pictures in 149–165 s against 116–119 s (about 7 GB spill on 16 GB); colors and contrast stronger, with sharpening halos |
+| Replace a person in a finished picture with a card's character | `minimax-h3-image-nvfp4` with `loras=[{"model_id": "minimax-h3-image-character-swap-v1", "strength": 1.0}]`, the picture as `<Picture 1>`, the character as `<Picture 2>`, about 1 MP (1344 × 768) | face, mask and armor came from the card; pose, guitar, vehicle, light and camera angle stayed (two pictures in about 90 s) |
+| LTX-2.5 clips that stand still at the start | the Studio does it since 1.9.2: scenes with a start image are generated about 1.4 s longer and the clip starts after that (project setting `lead_in_s`, 0 = off; given sound gets silence before it); outside the Studio generate that much longer yourself; write the action as already going ("is singing", "everything is already in motion in the first frame"), not "starts to" | after the start image LTX-2.5 took 0.6–1.2 s to move (measured frame by frame on 21 clips); with the old 0.5 s skip four singing close-ups stood still on screen for 0.3–0.7 s; the take check now reports `slow_start` |
 | Removing something from a finished picture (mesh, glass, smoke) | FLUX 3 edit with the picture as the first reference; name what becomes visible behind it; check the edges at full size and fix leftovers with a mask (`mask_asset_id`) instead of a new full edit | without naming him the driver was missing (drone shot, 4 of 4 rear views); leftovers in 4 of 20 pictures, mask fills removed them 4 of 4; a studio picture as the second reference came back unchanged 2 of 20 times |
+| Filling an area with a mask (FLUX 3) | describe only what belongs in the masked area (material, shape, what lies behind it), nothing outside it; keep the mask tight | the server puts "Fill the flat grey area … Fill it with:" in front of the prompt: a prompt for the whole picture painted the whole scene in miniature into the area (2 of 2), a prompt for the area alone was clean (2 of 2); a large mask across several parts showed its edges in 1 of 2 |
 | Editing with FLUX 3 without changing the framing | the image itself as the only reference, the framing named ("framed from the knees up, exactly as large as in the image"), nothing outside the frame mentioned | "black boots" made FLUX zoom out to the whole body (2 of 2); a second reference image imposed its own framing |
 | Backlight in haze | the light low behind the legs ("the floodlight is low, close to the ground …; the haze around his head stays dark") | a light at head height glowed through hair and helmet |
 | Text in an image | check every letter, even with Qwen-Image-2512 | one billboard of four read "NVAI,open", two added a full stop |
@@ -167,11 +172,13 @@ English page (since 1.7.0).
 | Video | LTX-2.5, one present-tense paragraph of 4–8 sentences, loud sound sources named | sounds described as soft came out at −41 to −52 LUFS |
 | Bodies in fast motion (dance, sport, acrobatics) | `wan22-t2v-a14b`, or `wan22-i2v-a14b` with a start image; leave size, length, steps and `int8_attention` empty (1280 × 720, 5 s, Lightning 4 steps, INT8); name the count ("exactly one dancer") | in a gymnastics test (a cartwheel in the prompt) the body stayed anatomically right in every frame, LTX-2.5 smeared it; ~290 s (start image ~310 s) |
 | Faster LTX-2.5 decoding (drafts, long runs) | `fast_decode=True` when `features.fast_decode` is true (the convolutional VAE; missing: `features.missing.fast_decode`) | 5 s at 1080p decoded in 32.6 instead of 76.7 s, a whole 720p job 74 instead of 87 s; a little more contrast and colour (34 dB to the exact decoder), no seams; off by default |
+| Sound effects in a music video | `studio_command(pid, "project.update", {"music_first": true})` before the export (since 1.9.2) | the sound of the videos and the effects stay at least 6 dB under the music wherever it plays, with look-ahead; measured with test tones, bangs 14 dB above the music came out 6 dB under it |
 | Music under narration in the Studio | `studio_command(pid, "project.update", {"ducking": true})` before the export | the music (sound clips on audio tracks without a lane) drops by 10 dB under every line on the "Voice" track, with a 0.25 s lead; voice and sound effects unchanged |
 | Many DFR renders on a 16 GB card | `{"args": ["--vram-headroom", "2"]}` in `comfy_start.json` (data folder; restart), only if the user mostly renders DFR | 1080p DFR 5 s in 311–352 instead of 431 s, identical frames; Qwen-Image-2512 9 % slower |
 | Time before a long job | `estimate(kind, params)`; `health().hardware.time_basis` says how far to trust it | on the reference card within a few percent (MiniMax at 1080p 14 % low); on Radeons and through Vulkan "rough" |
 | LTX-2.5 on a Radeon | leave size and quality empty (1280 × 704 standard); `features.size_caution.max` names the largest size that ran safely | a 1080p run ended in a Windows crash on an RX 9060 XT |
 | Faster video in 1080p | leave `int8_attention` empty: preselected for LTX-2.5 on NVIDIA cards from the RTX 20 series | 1080p 5 s in 168 instead of 209 s, DFR from a start image 300 instead of 404 s, a loop 78 instead of 94 s; same faces, framing, sharpness and motion |
+| Video memory during a long render | keep browser tabs that play or show many videos closed (since 1.9.2 the Studio and History show still pictures instead of video previews) | the same 1080p DFR clip took 164 s with the card free and 328 s while a browser held 3–5 GB; one video preview held about 32 MB, 60 of them 2.4 GB |
 | Long video render | `generate_video(wait=False)`, then `job_status(job_id, wait_s=600)` | 1080p DFR: 5 s about 5–7 min on 16 GB; a blocking call returns `pending`, never resubmit |
 | Fixed framing | "Static camera, a locked-off medium shot; the framing stays exactly as in the first frame."; if it must hold, an end image too | "stays still" pushed in to an extreme close-up; the prompt alone pushed in 3 of 3 times |
 | Loop or end image | only with a still camera, and only if the background may stand still | water and smoke stood as still as the shore, even when the prompt asked them to move |
@@ -292,6 +299,22 @@ These read the prompt with a language model, not with CLIP, so the CLIP rules (7
   mask (`mask_asset_id`, white = new; FLUX 3 fills by reference and keeps everything outside pixel for pixel) instead
   of another full edit; that worked in 4 of 4 cases. Compare the result with every reference: with a studio picture of
   the car as the second reference, FLUX returned that picture unchanged 2 of 20 times.
+- **Mask prompts describe the masked area only.** The server puts "Fill the flat grey area … Fill it with:" in front of
+  your prompt. Describe what belongs there ("the rounded closed back of a low rusty air scoop, above it the orange sand
+  of the track"), not the whole picture: a whole-picture prompt came back as the entire scene in miniature inside the
+  area, 2 of 2 times. Keep masks tight; one large mask across bumper, light and wheel showed its edges in 1 of 2.
+- **Putting a person into a finished picture:** never describe them in words inside a mask: a driver described as
+  "a weathered man with goggles and a red scarf" came back as a stranger 2 of 2 times. Since 1.9.2 a FLUX 3 fill takes
+  further references: `image_asset_id` + `mask_asset_id` + the person's portrait in `reference_asset_ids` ("the man
+  from the second image sits behind the wheel …"): recognisable 2 of 2, everything outside the mask unchanged. With
+  the extra reference FLUX once left one of two mask areas grey; the server now measures leftover grey and redoes
+  such a fill once with another seed. A plain edit with [picture, portrait] also brought the right face, but moved
+  the framing closer in 3 of 4. In the web interface (since 1.9.2): Generate → Image → "Fill an area (rectangle)"
+  with a card from the project; `POST /api/studio/projects/{id}/cast/start-refs` with `offset: 1` numbers the cards
+  from "the second image". Leave room for what comes in: a standing person needs space above the head (a tight box
+  cut it off). The composite matches the colours of the area to a ring around it (a membrane over the difference,
+  `meta.inpaint_align[].tone`): without it a repainted sky stood out as a darker box, 5.6 levels off on average,
+  with it 1.7.
 - **A driver seen through the side windows from behind** landed on the near side in 5 of 6 attempts, even with "on the
   far side" and a mask that kept the near seat: a right-hand drive car for a left-hand drive one. Show such a shot from
   below (no view into the cabin) or from the driver's side.
@@ -312,8 +335,9 @@ These read the prompt with a language model, not with CLIP, so the CLIP rules (7
 - **People need pixels.** As soon as people are recognizable, use `hires=True` (against missing feet and broken
   faces); with FLUX 3 choose a larger size instead, it has no second pass.
 - **Faces are measured (since 1.9.1):** `view_asset` and `GET /api/assets/{id}/faces` give the distance between the
-  eyes at 1080 rows for every image. Under ~30 px the eyes broke in LTX-2.5 clips and recomputing such a face made it
-  crooked; 33 px held. Frame people as a medium shot or closer, with only the people the shot needs: with the whole
+  eyes at 1080 rows for every image. Under 40 px the face fell apart in LTX-2.5 clips as soon as the head moved (34 px:
+  2 of 2), from about 70 px it held even while singing and shouting (9 of 9); recomputing a face under 30 px made it
+  crooked. Frame people as a medium shot or closer, with only the people the shot needs: with the whole
   truck in the prompt FLUX 3 drew the full figure anyway (eyes 35–55 px), "a medium close-up from the chest up" gave
   100–110 px.
 - **Construction on the body:** say what the person wears and how it holds them ("He wears a black parachute harness:
@@ -639,9 +663,11 @@ Measured with one character over many comedy clips and an explainer video:
    Ingredients IC-LoRA (a reference sheet instead of a start image) never gave a recognizable face.
 2. **Face size:** 250 px or more (medium shot or closer), only the people the shot needs. At 100–200 px eyes blurred
    and running extras melted; LTX works on 32-px cells, so a 30-px eye is a single cell. Measured as the distance
-   between the eyes at 1080 rows: under 30 px the eyes broke, 33 px held (take check, 21 clips); NVAI measures every
-   image (`view_asset`), and the Studio takes the start image variant with the larger face. Do not recompute faces
-   that small in a still: the result sat crooked; make the shot again closer.
+   between the eyes at 1080 rows: under 40 px the face fell apart as soon as the head moved (34 px, 2 of 2), from
+   about 70 px it held even while singing and shouting (9 of 9); NVAI measures every image (`view_asset`), and the
+   Studio takes the start image variant with the larger face. Do not recompute faces under 30 px in a still: the
+   result sat crooked; make the shot again closer. A steep high angle with a 24 mm lens close to a figure on a vehicle
+   kept the face large (about 90–115 px) with the body, instrument and vehicle in the picture.
 3. **Hold camera and face with an end image** (edited from the start image with FLUX 3) or `loop=True`: similarity
    0.80–1.0 over 5 s, against 0.29–0.44 with the start image only. "Static camera" alone still pushed in (3 of 3).
 4. **Extending** used to see only the last frame, and a different man appeared; since 0.5.17 it carries the last
@@ -988,7 +1014,7 @@ until the track's own ending falls on the end of the video and its full entry on
   `params.cast_views` `{card id: [roles]}`; `studio_start_image` (REST `POST …/scenes/{sid}/start-image`) then sends
   their views as reference images (FLUX 3; Krea 2 gets only the descriptions, its references are style only) with the
   description sentences before the prompt and keeps the variant with the larger face. The scene hints warn when the
-  start image's main face is under 30 px.
+  start image's main face is under 40 px, and say "on the small side" under 70 px.
 - **Text (since 1.9.0):** text blocks lie on text tracks (T1, T2 …) above all video tracks: `text.add` with
   `start_s`, `duration_s`, `text`, a `preset` (`title`, `subtitle`, `lower_third`, `credits`, `typewriter`) and any
   style field (`font`, `size` as a share of the picture height, `color`, `stroke`, `shadow`, `box`, `anim_in`/`anim_out`),
@@ -1006,10 +1032,11 @@ until the track's own ending falls on the end of the video and its full entry on
   frozen frame changes, face size); `studio_get` lists `take_checks` per scene (`{take_id: [codes]}`), older takes
   get measured with `POST /api/studio/projects/{id}/check-takes`. Codes: `still`, `still_part` (a third barely
   moves), `frozen` (≥ 15 % of frame changes without motion), `rim_still` (background stands, only the middle moves),
-  `small_face` (eyes < 30 px apart at 1080 lines), `tight_face` (< 42 px), `slow_start` (since 1.9.1: the picture
-  stands still for `value` seconds after the start image; LTX-2.5 took 0.6–1.2 s in a music video, so clips cut at
-  0.5 s stood still on screen: start later in the edit, or generate with a lead-in of about 1.4 s and start the clip
-  after it, and write the action as already going, not "starts to"). Read them before you choose or present a
+  `small_face` (eyes < 40 px apart at 1080 lines), `tight_face` (< 70 px), `slow_start` (since 1.9.1: the picture
+  stands still for `value` seconds from the in-point; LTX-2.5 took 0.6–1.2 s in a music video, so clips cut at
+  0.5 s stood still on screen; since 1.9.2 the Studio generates a lead-in of about 1.4 s, `meta.lead_in_s`, and
+  starts the clip after it: start later in the edit or raise `settings.lead_in_s`, and write the action as
+  already going, not "starts to"). Read them before you choose or present a
   take; still frames do not show these faults (in a 21-clip test a four-frame review missed 10 of 13 faults the user
   noted, the check caught every "stands still" and both broken small faces without a false alarm). It does not see
   the driving direction: compare `rim_dx` (the background's direction) with the prompt yourself.
@@ -1237,7 +1264,9 @@ user to the license instead of generating silently.
 - **`… is an image-to-video model: please provide a start image`** → pass `image_asset_id` or choose a text-to-video
   model.
 - **Timeout while starting the backend** → `GET /api/backend/log` (or `?worker=triposg`) shows the real reason.
-- **Job stays `queued`** → another GPU job is running. Downloads don't block.
+- **Job stays `queued`** → another GPU job is running. Downloads don't block. Since 1.9.2 short jobs (images, photo
+  restoring, sound, voice, prompt expansion, 3D, character sheets) move ahead of queued videos and training; the running
+  job is never interrupted, and within each group the order of arrival holds.
 - **`No access to … the repo is gated`** → the license is not accepted yet, or with another account than the token's.
   Retrying does not help: point the user to [HUGGINGFACE.md](HUGGINGFACE.md).
 

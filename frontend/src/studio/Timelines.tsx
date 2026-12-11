@@ -12,6 +12,7 @@
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react'
 import { TPS, type StudioClip, type StudioLane, type StudioMarker, type StudioProject, type StudioScene, type StudioText, type StudioTrack } from '../api'
 import { t } from '../i18n'
+import { VideoStill } from '../components/VideoStill'
 import { clipEnd, clipLength, clipSpeed, decimal, frameTicks, keyTime, sec, shortTime, snapFrame, trackLabel, trackName, tracksOf } from './time'
 
 export type SelType = 'scene' | 'clip' | 'marker' | 'asset' | 'transition' | 'text'
@@ -587,7 +588,8 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
     const a = p.assets[assetId]
     if (!a) return null
     if (a.kind === 'image') return <img className="st-thumb" src={a.url} alt="" draggable={false} />
-    if (a.kind === 'video') return <video className="st-thumb" src={`${a.preview ?? a.url}#t=0.1`} preload="metadata" muted />
+    // Standbild statt <video>: jedes Video-Element hielt einen Dekoder im Grafikspeicher (VideoStill, seit 1.9.2)
+    if (a.kind === 'video') return <VideoStill className="st-thumb" url={a.preview ?? a.url} />
     return <span className="st-wave">∿∿∿</span>
   }
 

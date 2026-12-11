@@ -51,7 +51,8 @@ server = MCPServer(
         "back with resumable=true: resume_job(job_id) continues long videos after the last saved stage (LTX-2.5, "
         "Wan 2.2 A14B) and reruns anything else with the same settings and seed, instead of a new job. "
         "Call health() first: it shows the backend, the "
-        "active models and the queue. On a computer you have not used before, system_check() also shows the "
+        "active models and the queue (short jobs such as images, sound, voice and 3D move ahead of queued videos "
+        "since 1.9.2). On a computer you have not used before, system_check() also shows the "
         "card, driver, system RAM and how fast the model drive is, with findings to pass on and the model per task. "
         "On an AMD Radeon the -nvfp4 ids below are the wrong choice: use the "
         "versions list_models marks as recommended (FP8 or bf16 on a Radeon RX 9000, INT8 "
@@ -114,6 +115,21 @@ server = MCPServer(
         "(with the Wuli Turbo LoRA steps=4, cfg=1, ~22 s, 8 s when Qwen is still loaded): layout and "
         "light stayed, the angle in 4 of 6 images, 'SUPPLIES' was right in 5 of 6; at 0.70 a lid went "
         "missing, from 0.85 the angle changed.\n"
+        "START IMAGES WHERE DIRECTION AND CONSTRUCTION MATTER: minimax-h3-image-nvfp4 (MiniMax H3-Image, "
+        "since 1.9.2; LICENSE like MiniMax H3: prohibited in the EU, the UK, South Korea and the USA "
+        "without a separate license from MiniMax, private use included, never publish its pictures "
+        "without one; the user ticks 'I have obtained permission', never you). Up to 16 "
+        "reference_asset_ids, named <Picture 1>, <Picture 2> ... in the prompt (not 'the first "
+        "image'); 6 steps, cfg 1, no negative prompt; one picture per pass (batch_size works, the "
+        "pictures come one after another); working range 4-20 MP, up to 6272 px per side, 1920x1088 "
+        "was as accurate and not faster. On two music-video start images with four references it "
+        "kept the driving direction and the construction in 8 of 8 pictures, FLUX 3 in 1 of 4; both "
+        "matched the characters; two pictures 149-165 s against 116-119 s on 16 GB (about 7 GB spill), "
+        "stronger colors and contrast. Character swap: loras=[{'model_id': "
+        "'minimax-h3-image-character-swap-v1', 'strength': 1.0}], the picture as <Picture 1>, the "
+        "character as <Picture 2>, about 1 MP (1344x768), prompt 'Replace the <person> in <Picture 1> "
+        "with the character from <Picture 2>. Keep his position, pose and ... Preserve the background "
+        "and everyone else.': face and costume came from the card, pose, light and camera angle stayed.\n"
         "list_models(kind='image', detailed=True) returns 'features' for each model: which "
         "parameters have an effect, recommended sizes (sizes) and a prompt hint.\n\n"
         "SHORT PROMPTS: expand_prompt(prompt, width, height) turns a few words into a full "
@@ -128,8 +144,9 @@ server = MCPServer(
         "in ~76 s, at 1920x1088 in ~160 s on an RTX 5060 Ti. FACES (measured): LTX has no "
         "identity lock and works on 32-px cells, so keep a person's face large (medium shot or "
         "closer; faces of 100-200 px and running extras melted; measured as the distance between the eyes at 1080 "
-        "rows, under 30 px the eyes broke and 33 px held: view_asset reports it for every image, and recomputing a "
-        "face that small made it crooked, so generate the shot again closer instead), make the start image with "
+        "rows, under 40 px the face fell apart as soon as the head moved (34 px: 2 of 2) and from about 70 px it held "
+        "even while singing and shouting: view_asset reports it for every image, and recomputing a face under 30 px "
+        "made it crooked, so generate the shot again closer instead), make the start image with "
         "flux3-klein-* from a frontal, sharp reference, hold framing and face with an end image "
         "edited from the start image ('static camera' alone still pushed in, 3 of 3; for an action "
         "with objects fill only its result into the start image with a mask), never "
@@ -252,8 +269,9 @@ server = MCPServer(
         "params.image_asset_id and a one-paragraph present-tense prompt that names the motion, every moving background "
         "element and loud sounds; chain_from joins shots that continue each other. Then studio_estimate, "
         "studio_generate (wait=False for long runs, poll studio_get), check every take with view_asset and the "
-        "take_checks in studio_get (motion and face size, since 1.9.0; slow_start since 1.9.1: the start stands still, "
-        "begin later in the edit or regenerate with a lead-in of about 1.4 s) and regenerate "
+        "take_checks in studio_get (motion and face size, since 1.9.0; slow_start since 1.9.1: the start stands still "
+        "from the in-point, begin later in the edit; since 1.9.2 LTX-2.5 scenes with a start image get a lead-in of "
+        "about 1.4 s that the edit skips, project setting lead_in_s) and regenerate "
         "misses with a new seed, edit.conform; export only when the user asks, many cut themselves; versions for TikTok, Instagram and Facebook with a post text: "
         "studio_social_package (nothing is posted, only the user approves; subtitles from the spoken lines and the platforms' safe areas included, "
         "or studio_command text.subtitles alone). Voice scenes: the prompt is the spoken text, params voice (description), voice_from (a "
@@ -930,6 +948,7 @@ async def generate_image(
     mask_asset_id: str | None = None,
     outpaint: list[int] | None = None,
     reference_asset_ids: list[str] | None = None,
+    reference_megapixels: float | None = None,
     upsample_prompt: bool | None = None,
     controlnet_model_id: str | None = None,
     controlnet_image_asset_id: str | None = None,
@@ -983,6 +1002,16 @@ async def generate_image(
             prompt and puts back only the masked area, aligned (measured: a replaced sign kept
             its position and perspective, Qwen-Image-2512 painted it flat and frontal). With
             Qwen use the full model -- Lightning mostly just continues the surroundings.
+            The prompt describes only what belongs in the masked area (the server puts "Fill
+            the flat grey area ... Fill it with:" in front): a prompt for the whole picture
+            came back as the whole scene in miniature inside the area (2 of 2). Keep masks tight.
+            To put a person (or an object) into the area, add their portrait in
+            reference_asset_ids and call them "the man from the second image" (since 1.9.2):
+            described in words only, an inserted driver got a stranger's face 2 of 2 times; with
+            the portrait he was recognisable 2 of 2. A fill that leaves grey behind is redone
+            once with another seed. Leave room in the mask for what comes in: a standing person
+            needs space above the head, a tight box cut it off. Since 1.9.2 the inserted area is
+            matched to the colours around it (a repainted sky: 5.6 levels off without, 1.7 with).
         outpaint: Only with image_asset_id: extend the image beyond its edges,
             [left, top, right, bottom] in pixels (0-1024 each). width/height follow from
             image plus border; the server sets everything else. The prompt describes the
@@ -995,6 +1024,10 @@ async def generate_image(
             image into the trench from the second image" or "Replace the rope handles with
             iron handles; keep everything else unchanged". Qwen-Image 2.1 also takes up
             to 10; there they are called <image1>, <image2> (non-commercial license).
+        reference_megapixels: FLUX 3: size of each reference image in megapixels. None = the model's
+            preset: 0.5 for new images made from references (start images; measured at 1920x1088 with
+            three references 49 instead of 86 s for practically the same picture), 1.0 when editing,
+            filling or extending, where the source image itself is the first reference (since 1.9.2).
         upsample_prompt: FLUX 3 only. None/True = upsampler on (BFL's recommendation).
             False only if the prompt already is a full image description of 100-350 words.
             Bounding boxes: append a table to the end of the prompt, e.g. [{"id": "crate_1",
@@ -1028,6 +1061,7 @@ async def generate_image(
         "mask_asset_id": mask_asset_id,
         "outpaint": outpaint,
         "reference_asset_ids": reference_asset_ids or [],
+        "reference_megapixels": reference_megapixels,
         "upsample_prompt": upsample_prompt,
         "controlnet_model_id": controlnet_model_id,
         "controlnet_image_asset_id": controlnet_image_asset_id,
@@ -1653,6 +1687,7 @@ async def generate_video(
     auto_duration: bool = False,
     audio_asset_id: str | None = None,
     motion_speed: float = 1.0,
+    img_compression: int | None = None,
     crf: float | None = None,
     extend_asset_id: str | None = None,
     guide_asset_id: str | None = None,
@@ -1830,6 +1865,11 @@ async def generate_video(
             user already approved out of an earlier take, upload it as WAV and pass it here; the
             clip's sound then matched the given line exactly (correlation 1.000) and the lips moved
             to it. Give it a little extra tail if the clip needs material after the cut.
+        img_compression: LTX-2.5 with a start image: compression of the start image before generating
+            (0-100). None = 33 (since 1.9.2, before fixed 18). Higher detaches the video more from the
+            still: with 33 instead of 18, measured on three vehicle shots with the same seeds, motion was
+            1.3-2.7 times and the background 1.4-3.5 times larger, faces equally stable, same time.
+            Lower it only if the video must stay very close to the start image.
         motion_speed: LTX-2.5: slow motion, 1 = real time, 0.5 = 2x, 0.2 = 5x, 0.1 = 10x
             slower at the same playback fps. Reliable together with the Slow Motion
             Control LoRA and a start image: measured at 1920x1088 and 0.2, a wave's spray fell
@@ -1890,6 +1930,7 @@ async def generate_video(
         "quality": quality, "temporal_upscale": temporal_upscale, "fast_decode": fast_decode,
         "auto_duration": auto_duration, "audio_asset_id": audio_asset_id,
         "motion_speed": motion_speed, "crf": crf, "extend_asset_id": extend_asset_id,
+        "img_compression": img_compression,
         "guide_asset_id": guide_asset_id,
         "chain_asset_id": chain_asset_id, "master": master,
         "project_id": project_id, "audio_prompt": audio_prompt,
@@ -2210,9 +2251,9 @@ async def view_asset(asset_id: str, frames: int = 3, max_side: int = 1280) -> An
     """Shows an image, or frames spread over a video (start, middle, end), as pictures in this reply, so you can
     check a result yourself before you pass it on or build on it: faces and eyes, hands, lettering, whether the
     action happened, whether the start image was kept, black bars. For images the text also gives the measured face
-    sizes (distance between the eyes at 1080 rows) with a verdict: under ~30 px the eyes break in a video and
-    recomputing the face makes it crooked, so generate the shot again closer instead (medium shot or closer, only the
-    people it needs). Works over a remote MCP connection too. Sound cannot be checked this way: ask the user to
+    sizes (distance between the eyes at 1080 rows) with a verdict: under ~40 px the face falls apart in a video as
+    soon as the head moves (recomputing under 30 px makes it crooked), so generate the shot again closer instead
+    (medium shot or closer, only the people it needs); from about 70 px it held even while singing and shouting. Works over a remote MCP connection too. Sound cannot be checked this way: ask the user to
     listen to speech, music and sound effects.
 
     Args:
@@ -2270,13 +2311,16 @@ async def _faces_note(asset_id: str) -> str:
         return " Faces: none found (no people, turned away, or too small to detect)."
     sizes = ", ".join(f"{round(f['eyes_1080'])} px" for f in fs[:4])
     flags = {f["code"]: f for f in d.get("flags") or []}
-    small = (d.get("limits") or {}).get("small", 30)
+    small = (d.get("limits") or {}).get("small", 40)
+    tight = (d.get("limits") or {}).get("tight", 70)
     if "small_face" in flags:
-        verdict = (f" WARNING: the main face is too small ({round(flags['small_face']['value'])} px; clean from about "
-                   f"{small + 3} px): its eyes will break in a video and recomputing makes it crooked. Generate the "
-                   "shot again closer (medium shot or closer, only the people it needs) instead of fixing it.")
+        verdict = (f" WARNING: the main face is too small ({round(flags['small_face']['value'])} px; under {small} px "
+                   f"faces fell apart in a video as soon as the head moved, from about {tight} px they held while "
+                   "singing and shouting). Generate the shot again closer (medium shot or closer, only the people it "
+                   "needs) instead of fixing it.")
     elif "tight_face" in flags:
-        verdict = " The main face is on the small side: check the eyes closely."
+        verdict = (f" The main face is on the small side: it holds while the head stays calm; for singing, shouting or "
+                   f"head movement go closer (from about {tight} px).")
     elif "side_faces" in flags:
         verdict = (f" {flags['side_faces']['count']} small faces besides the main one: their eyes often break in a "
                    "video; fewer people, further away and turned away, or closer.")
@@ -2641,7 +2685,7 @@ async def studio_start_image(project_id: str, scene_id: str, wait: bool = True,
     with pictures; params.cast_views {card id: [views]} picks the views, default close-up + main image for people)
     go in as reference images with their descriptions, their LoRAs and trigger words too. When done, every variant is
     measured (distance between the eyes at 1080 rows) and the one with the clean, larger face becomes the scene's
-    params.image_asset_id: the first, unless its main face is under 30 px. Check the result with view_asset. If every
+    params.image_asset_id: the first, unless its main face is under 40 px. Check the result with view_asset. If every
     face is too small, write the prompt closer (medium shot or closer, only the people the shot needs) and run it
     again; never recompute faces that small (they come out crooked). wait=False returns the job_id at once.
     """

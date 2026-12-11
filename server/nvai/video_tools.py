@@ -13,7 +13,8 @@ Kein ffmpeg-Programm nötig; PyAV bringt ComfyUI für SaveVideo ohnehin mit. Aus
     python video_tools.py concat-xfade <erster> <zweiter> <ziel.mp4> <crf> <bilder>
     python video_tools.py concat-xfade-master <erster.mkv> <zweiter.mkv> <ziel.mkv> <bilder>
     python video_tools.py preview <video> <vorschau.mp4>   (H.264 für den Browser, höchstens 1920 breit)
-    python video_tools.py pad-audio <ton> <ziel.wav> <sekunden>   (mit Stille verlängern, seit 0.5.26)
+    python video_tools.py pad-audio <ton> <ziel.wav> <sekunden> [<vorlauf>]   (mit Stille verlängern, seit 0.5.26;
+        <vorlauf> Sekunden Stille davor seit 1.9.2)
     python video_tools.py seam <vorlage> <anschluss> <bilder> [<kettenanfang>]   (Übergang prüfen, seit 1.6.0)
     python video_tools.py portrait <foto> <ziel.png> <max_pixel>   (Foto fürs sprechende Foto, seit 1.8.0)
     python video_tools.py rgb-video <ordner> <breite> <höhe> <fps> <ton> <ziel.mp4> <ziel.mkv|""> <crf>
@@ -444,11 +445,12 @@ def preview(src: str, out: str) -> dict[str, Any]:
     return {"frames": count, "width": width, "height": height}
 
 
-def pad_audio(src: str, out: str, seconds: float) -> dict[str, Any]:
+def pad_audio(src: str, out: str, seconds: float, lead: float = 0.0) -> dict[str, Any]:
     """Ton auf `seconds` Sekunden mit Stille verlängern (seit 0.5.26), als WAV mit 16 bit, Rate und Kanälen der Quelle
     (mono bleibt mono, alles darüber wird Stereo). Ein vorgegebener Ton (audio_asset_id) bestimmt die Länge eines
     LTX-Videos; das 8n+1-Raster rundet jetzt auf, die Lücke bis zum Ende des Videos ist Stille. Ist der Ton schon so
-    lang, bleibt er unverändert (nur umgewandelt)."""
+    lang, bleibt er unverändert (nur umgewandelt). `lead` (seit 1.9.2): so viele Sekunden Stille davor, für den
+    Vorlauf, den das Studio nach dem Startbild rechnet und im Schnitt überspringt."""
     import wave
     with av.open(src) as c:
         if not c.streams.audio:
@@ -463,6 +465,8 @@ def pad_audio(src: str, out: str, seconds: float) -> dict[str, Any]:
         parts += [af.to_ndarray().reshape(-1) for af in resampler.resample(None)]
     channels = 1 if layout == "mono" else 2
     data = np.concatenate(parts).astype("<i2") if parts else np.zeros(0, "<i2")  # s16 ist verschränkt: L R L R …
+    if lead > 0:
+        data = np.concatenate([np.zeros(int(round(lead * rate)) * channels, "<i2"), data])
     have = data.size // channels
     want = max(have, int(round(seconds * rate)))
     data = np.concatenate([data, np.zeros((want - have) * channels, "<i2")])
@@ -963,8 +967,8 @@ def main(argv: list[str]) -> None:
         result = concat_xfade(argv[1], argv[2], argv[3], float(argv[4]), int(argv[5]))
     elif cmd == "concat-xfade-master" and len(argv) == 5:
         result = concat_xfade_master(argv[1], argv[2], argv[3], int(argv[4]))
-    elif cmd == "pad-audio" and len(argv) == 4:
-        result = pad_audio(argv[1], argv[2], float(argv[3]))
+    elif cmd == "pad-audio" and len(argv) in (4, 5):
+        result = pad_audio(argv[1], argv[2], float(argv[3]), float(argv[4]) if len(argv) == 5 else 0.0)
     elif cmd == "fit-image" and len(argv) == 6:
         result = fit_image(argv[1], argv[2], int(argv[3]), int(argv[4]), argv[5])
     elif cmd == "outpaint-image" and len(argv) == 11:

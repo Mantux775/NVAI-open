@@ -56,7 +56,7 @@ export function useSceneEstimate(c: FlowCtx, s: StudioScene): Estimate | null {
   // Was die Zeit ändert: Modell, Länge, Weg und Zusätze, Format des Projekts, die Vorlage eines Anschlusses
   const source = s.chain_from ? c.p.scenes.find((x) => x.id === s.chain_from)?.take : null
   const key = [s.id, s.model_id, s.duration, s.chain_from, source, s.kind, JSON.stringify(params), c.p.settings.width,
-    c.p.settings.height, c.p.settings.video_quality, c.models.length].join('|')
+    c.p.settings.height, c.p.settings.video_quality, c.p.settings.lead_in_s, c.models.length].join('|')
   const got = useStudioEstimates(c.p.id, [s.id], key)
   const e = got?.[s.id]
   return e && e.seconds != null ? e : null

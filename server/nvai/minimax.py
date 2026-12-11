@@ -969,3 +969,224 @@ def build_tiny(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any]
 FRAME_GRID = {WORKFLOW: (FRAME_STEP, FRAME_REST), WORKFLOW_REF: (FRAME_STEP, FRAME_REST),
               WORKFLOW_FAST: (FRAME_STEP, FRAME_REST), WORKFLOW_TINY: (FRAME_STEP, FRAME_REST)}
 BUILDERS = {WORKFLOW: build, WORKFLOW_REF: build_ref, WORKFLOW_FAST: build, WORKFLOW_TINY: build_tiny}
+
+
+# ------------------------------------------------------------------------------------------------ MiniMax-H3-Image
+# Seit 1.9.2: Bildmodell aus dem H3-Video (33 Mrd. Parameter, hier die beschnittene NVFP4-Fassung). Text zu Bild und
+# Bearbeiten mit bis zu 16 Referenzbildern, im Prompt <Picture 1>, <Picture 2> …; 6 Schritte euler/simple ohne CFG,
+# Arbeitsbereich laut Vorlage 4 bis 20 MP, am besten um 16 MP. Graph nach ComfyUIs Vorlagen image_minimax_h3_image_t2i/_edit ohne Prompt-Ausbauer (für
+# Figuren rät die Anleitung davon ab); der Bedingungsknoten skaliert die Referenzen selbst. Text-Encoder dieselbe
+# Datei wie beim H3-Video. Eigene Lizenz (MiniMax H3 Image Community License): rote Marken wie beim Video, den Haken
+# unter „Modelle“ setzt nur, wer eine Genehmigung hat. Dazu die LoRA „Character Swap“ von akatz-ai: <Picture 1> = Szene,
+# <Picture 2> = Figur, laut Karte 6 Schritte, CFG 1, Stärke 1,0, rund 1 MP, getestet mit der INT8-Fassung.
+IMAGE_REPO = "Comfy-Org/MiniMax-H3-Image"
+SWAP_REPO = "akatz-ai/MiniMax-H3-Image-Character-Swap-LoRA"
+WORKFLOW_IMAGE = "minimax_h3_image"
+MODEL_ID_IMAGE = "minimax-h3-image-nvfp4"
+LORA_ID_SWAP = "minimax-h3-image-character-swap-v1"
+LORA_IMAGE = "minimax_h3_image"
+IMAGE_LICENSE = "MiniMax H3 Image Community License"
+IMAGE_WORKFLOWS = {WORKFLOW_IMAGE}
+IMAGE_DEFAULTS = {WORKFLOW_IMAGE: {"steps": 6, "cfg": 1.0, "sampler": "euler", "scheduler": "simple"}}
+IMAGE_SIZE = 2048  # ohne Angabe: 2048² (4 MP), die untere Grenze des Arbeitsbereichs
+# Größer als andere Bildmodelle (jobs._txt2img prüft features.max_side): 16 MP in 21:9 sind 6272 × 2688
+IMAGE_MAX_SIDE = 6272
+LORA_BASES[WORKFLOW_IMAGE] = (LORA_IMAGE,)
+LORA_LABELS[LORA_IMAGE] = "MiniMax H3-Image"
+
+IMAGE_WARNING = ("Ohne eigene Lizenz von MiniMax in der EU, in Großbritannien, Südkorea und den USA nicht erlaubt, auch "
+                 "privat und für alles damit Erzeugte: nichts davon veröffentlichen. Lizenz bei MiniMax anfragen "
+                 "(Hinweis auf der Modellseite Comfy-Org/MiniMax-H3-Image bei Hugging Face). Mit Genehmigung unter "
+                 "„Modelle“ den Haken setzen.")
+IMAGE_WARNING_EN = ("Not allowed in the EU, the UK, South Korea or the USA without a license of your own from MiniMax, "
+                    "private use and everything made with it included: publish nothing from it. Request a license from "
+                    "MiniMax (see the model page Comfy-Org/MiniMax-H3-Image on Hugging Face). With a permission, tick "
+                    "the box under “Models”.")
+IMAGE_SIZES = [
+    {"label": "2048 × 2048 — 1:1, 4 MP, untere Grenze des Arbeitsbereichs", "w": 2048, "h": 2048},
+    {"label": "2880 × 1632 — 1,5 × Videoformat, 4,7 MP, Startbild fürs Video", "w": 2880, "h": 1632},
+    {"label": "1632 × 2880 — Hochformat, 4,7 MP", "w": 1632, "h": 2880},
+    {"label": "2368 × 1760 — 4:3, 4 MP", "w": 2368, "h": 1760},
+    {"label": "3840 × 2176 — 2 × Videoformat, 8,4 MP", "w": 3840, "h": 2176},
+    {"label": "1920 × 1088 — Videoformat, 2 MP (im Test genauso treffsicher, nicht schneller)", "w": 1920,
+     "h": 1088},
+    {"label": "1344 × 768 — 16:9, 1 MP, Character Swap laut LoRA", "w": 1344, "h": 768},
+]
+SIZE_LABELS.update({
+    IMAGE_SIZES[0]["label"]: "2048 × 2048 — 1:1, 4 MP, lower end of the working range",
+    IMAGE_SIZES[1]["label"]: "2880 × 1632 — 1.5 × video format, 4.7 MP, start image for a video",
+    IMAGE_SIZES[2]["label"]: "1632 × 2880 — portrait, 4.7 MP",
+    IMAGE_SIZES[3]["label"]: "2368 × 1760 — 4:3, 4 MP",
+    IMAGE_SIZES[4]["label"]: "3840 × 2176 — 2 × video format, 8.4 MP",
+    IMAGE_SIZES[5]["label"]: "1920 × 1088 — video format, 2 MP (as accurate in the test, not faster)",
+    IMAGE_SIZES[6]["label"]: "1344 × 768 — 16:9, 1 MP, character swap per the LoRA",
+})
+_IMAGE_HINT = ("Ganze englische Sätze, Stil und Bildart zuerst, dann Motiv, Anordnung, Licht. Referenzbilder heißen im "
+               "Prompt <Picture 1>, <Picture 2> … in ihrer Reihenfolge; beim Bearbeiten ist <Picture 1> das Bild selbst. "
+               "6 Schritte ohne CFG, der Negativprompt wirkt nicht. Arbeitsbereich 4 bis 20 MP (laut Anleitung am besten um "
+               "16 MP); darunter wird es schwächer. Character Swap (LoRA): <Picture 1> = Szene, <Picture 2> = Figur, etwa „Replace the man on "
+               "the left in <Picture 1> with the character from <Picture 2>. Keep his position, pose and expression. "
+               "Preserve the background and everyone else.“")
+_IMAGE_HINT_EN = ("Full English sentences, style and medium first, then subject, layout, light. Reference images are "
+                  "<Picture 1>, <Picture 2> … in their order; when editing, <Picture 1> is the image itself. 6 steps "
+                  "without CFG, the negative prompt has no effect. Working range 4 to 20 MP (best around 16 MP per the guide); "
+                  "smaller gets weaker. "
+                  "Character swap (LoRA): <Picture 1> = scene, <Picture 2> = character, e.g. “Replace the man on the "
+                  "left in <Picture 1> with the character from <Picture 2>. Keep his position, pose and expression. "
+                  "Preserve the background and everyone else.”")
+_IMAGE_PLACEHOLDER = ("A cinematic photo in harsh afternoon sunlight: the man from <Picture 1> stands on the hood of the "
+                      "car from <Picture 2>, which races across an orange desert towards the camera.")
+
+MODELS.append({
+    "id": MODEL_ID_IMAGE,
+    "name": "MiniMax H3-Image (NVFP4)",
+    "kind": "image",
+    "family": "minimax_h3_image",
+    "workflow": WORKFLOW_IMAGE,
+    "files": [
+        {"repo": IMAGE_REPO, "file": "diffusion_models/minimax_h3_image_pruned_nvfp4.safetensors",
+         "target": "diffusion_models"},
+        # dieselbe Datei wie beim H3-Video (byte-gleich in beiden Paketen von Comfy-Org)
+        {"repo": REPO, "file": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "target": "text_encoders"},
+        {"repo": IMAGE_REPO, "file": "vae/minimax_h3_image_vae_fp16.safetensors", "target": "vae"},
+    ],
+    "size_gb": 29.4,
+    "model_gb": 12.54,
+    "vram_gb": 14,
+    "license": IMAGE_LICENSE,
+    "commercial_ok": False,
+    "warning": IMAGE_WARNING,
+    "license_badge": LICENSE_BADGE,
+    "output_badge": OUTPUT_BADGE,
+    "best_for": "Bilder aus vielen Referenzen (bis 16): Figuren, Fahrzeuge und Orte in einem Bild, 4 MP in 6 Schritten",
+    "description": (
+        "MiniMax, November 2026. Bildmodell aus dem H3-Video: Text zu Bild und Bearbeiten mit bis zu 16 "
+        "Referenzbildern, im Prompt <Picture 1>, <Picture 2> … Eingebaut ist die beschnittene NVFP4-Fassung (12,5 GB, "
+        "für RTX 50). 6 Schritte euler/simple ohne CFG; Arbeitsbereich laut Anleitung 4 bis 20 MP, am besten um 16 MP. "
+        "Text-Encoder ist "
+        "Qwen3-VL-32B wie beim H3-Video (dieselbe Datei). Graph nach ComfyUIs Vorlagen ohne Prompt-Ausbauer. Mit der "
+        "LoRA „Character Swap“ (akatz-ai) tauscht es eine Person im fertigen Bild gegen eine Figur aus einer Referenz."),
+    "pros": ["Bis zu 16 Referenzbilder in einem Bild",
+             "Hält Fahrtrichtung und Bauweise genauer als FLUX 3 (Test mit zwei Startbildern: 8 von 8 gegen 1 von 4)",
+             "6 Schritte ohne CFG",
+             "Character-Swap-LoRA: eine Person im Bild gegen eine Figur tauschen, Pose und Licht bleiben"],
+    "cons": ["Lizenz: ohne eigene Lizenz von MiniMax in der EU, Großbritannien, Südkorea und den USA nicht erlaubt, "
+             "auch privat; Ergebnisse nicht veröffentlichen",
+             "Großer Download: Text-Encoder 15,7 GB (mit dem H3-Video geteilt), Modell 12,5 GB",
+             "Text-Encoder und Modell passen zusammen nicht in 16 GB: rund 7 GB weichen in den geteilten Speicher "
+             "aus, zwei Bilder in 1920 × 1088 brauchten 149–165 s (FLUX 3: 116–119 s)",
+             "Kräftige Farben und Kontrast mit Schärfesäumen, auch in 8 MP",
+             "Ein Bild je Durchgang: mehrere Bilder entstehen nacheinander"],
+    "features": {
+        "references": 16, "reference_label": "picture", "img2img": False, "mask": False, "outpaint": None,
+        "hires": False, "bbox": False, "text_rendering": False, "negative_prompt": False, "upsampler": False,
+        "sizes": IMAGE_SIZES, "prompt_hint": _IMAGE_HINT, "placeholder": _IMAGE_PLACEHOLDER,
+        "max_side": IMAGE_MAX_SIDE, "recommended": {"size": [IMAGE_SIZE, IMAGE_SIZE]},
+    },
+})
+MODELS.append({
+    "id": LORA_ID_SWAP, "name": "MiniMax H3-Image Character Swap v1 (akatz-ai)", "kind": "lora", "family": LORA_IMAGE,
+    "workflow": None,
+    "files": [{"repo": SWAP_REPO, "file": "h3_image_character_swap_v1.safetensors", "target": "loras"}],
+    "size_gb": 0.16, "vram_gb": 0, "trigger": "", "source_url": f"https://huggingface.co/{SWAP_REPO}",
+    "license": IMAGE_LICENSE, "commercial_ok": False, "warning": IMAGE_WARNING, "license_badge": LICENSE_BADGE,
+    "best_for": "Eine Person im fertigen Bild gegen eine Figur tauschen; Pose, Ausschnitt und Licht bleiben",
+    "description": (
+        "LoRA von akatz-ai (Rang 16) für MiniMax H3-Image: <Picture 1> ist die Szene, <Picture 2> die Figur (etwa ein "
+        "Charakterblatt). Laut Karte 6 Schritte, CFG 1, Stärke 1,0, Prompt-Ausbauer aus, rund 1 MP im Seitenverhältnis "
+        "der Szene. Beispiel: „Replace the woman in the dark jacket in <Picture 1> with the character from <Picture "
+        "2>. Keep her position, pose, and expression. Preserve the background and everyone else in the scene.“ "
+        "Bei mehreren Personen die gemeinte nach Ort, Kleidung oder Tun benennen."),
+    "pros": ["Übernimmt Gesicht, Kostüm und Stil der Figur, folgt Pose, Ausschnitt und Licht der Szene"],
+    "cons": ["Laut Karte nur mit der INT8-Fassung getestet",
+             "Kann Teile der alten Kleidung behalten oder die falsche Person nehmen (laut Karte; im Test blieb "
+             "einmal ein Rest der alten Frisur)"],
+    "features": {"strength": 1.0, "recommended_for": [MODEL_ID_IMAGE],
+                 "tested": "Auf H3-Image NVFP4 getestet: einen Gitarristen gegen die Figur einer Karte getauscht, "
+                           "Haltung, Licht und Kamerawinkel blieben; zwei Bilder 1344 × 768 in rund 90 s"},
+})
+
+EN[MODEL_ID_IMAGE] = {
+    "name": "MiniMax H3-Image (NVFP4)",
+    "best_for": "Images from many references (up to 16): characters, vehicles and places in one picture, 4 MP in 6 steps",
+    "description": (
+        "MiniMax, November 2026. Image model derived from the H3 video model: text to image and editing with up to 16 "
+        "reference images, referred to in the prompt as <Picture 1>, <Picture 2> … Built in is the pruned NVFP4 "
+        "version (12.5 GB, for RTX 50). 6 steps euler/simple without CFG; working range 4 to 20 MP per the guide, "
+        "best around 16 MP. "
+        "The text encoder is Qwen3-VL-32B as for the H3 video model (the same file). Graph after ComfyUI's templates "
+        "without the prompt expander. With the “Character Swap” LoRA (akatz-ai) it replaces a person in a finished "
+        "image with a character from a reference."),
+    "pros": ["Up to 16 reference images in one picture",
+             "Keeps driving direction and construction more exactly than FLUX 3 (test with two start images: 8 "
+             "of 8 against 1 of 4)",
+             "6 steps without CFG",
+             "Character swap LoRA: replace a person in a picture with a character, pose and light stay"],
+    "cons": ["License: not allowed in the EU, the UK, South Korea or the USA without a license of your own from "
+             "MiniMax, private use included; do not publish results",
+             "Large download: text encoder 15.7 GB (shared with the H3 video model), model 12.5 GB",
+             "Text encoder and model do not fit into 16 GB together: about 7 GB spill into shared memory, two "
+             "pictures at 1920 × 1088 took 149–165 s (FLUX 3: 116–119 s)",
+             "Strong colors and contrast with sharpening halos, also at 8 MP",
+             "One picture per pass: several pictures are made one after another"],
+    "warning": IMAGE_WARNING_EN, "license_badge": LICENSE_BADGE_EN, "output_badge": OUTPUT_BADGE_EN,
+    "features": {"prompt_hint": _IMAGE_HINT_EN},
+}
+EN[LORA_ID_SWAP] = {
+    "name": "MiniMax H3-Image Character Swap v1 (akatz-ai)",
+    "best_for": "Replace a person in a finished picture with a character; pose, framing and light stay",
+    "description": (
+        "LoRA by akatz-ai (rank 16) for MiniMax H3-Image: <Picture 1> is the scene, <Picture 2> the character (for "
+        "example a character sheet). Per the card 6 steps, CFG 1, strength 1.0, prompt expander off, about 1 MP in "
+        "the scene's aspect ratio. Example: “Replace the woman in the dark jacket in <Picture 1> with the character "
+        "from <Picture 2>. Keep her position, pose, and expression. Preserve the background and everyone else in the "
+        "scene.” With several people, name the one you mean by position, clothing or action."),
+    "pros": ["Carries over the character's face, costume and style, follows the scene's pose, framing and light"],
+    "cons": ["Tested on the INT8 version only, per its card",
+             "May keep pieces of the old outfit or pick the wrong person (per the card; in the test a rest of the "
+             "old hairstyle stayed once)"],
+    "warning": IMAGE_WARNING_EN, "license_badge": LICENSE_BADGE_EN,
+    "features": {"tested": "Tested on H3-Image NVFP4: replaced a guitarist with a card's character, pose, light "
+                           "and camera angle stayed; two pictures at 1344 × 768 in about 90 s"},
+}
+
+
+def build_image(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    """MiniMax-H3-Image nach ComfyUIs Vorlage: Lader, Bedingung mit den Referenzen (images.image_n, skaliert der Knoten
+    selbst), leere Gegenbedingung, KSampler 6 Schritte ohne CFG, Dekodieren, Speichern. Breite und Höhe auf dem
+    32er-Raster; ohne Angabe 2048². Mehrere Bilder nacheinander (Batch 1 je Kette)."""
+    from . import workflows as wf  # erst hier: workflows laedt diese Datei beim Import
+
+    seed = wf._seed(p)
+    d = IMAGE_DEFAULTS[WORKFLOW_IMAGE]
+    width = max(256, int(p.get("width") or IMAGE_SIZE) // 32 * 32)
+    height = max(256, int(p.get("height") or IMAGE_SIZE) // 32 * 32)
+    g: dict[str, Any] = {
+        "1": {"class_type": "UNETLoader", "inputs": {
+            "unet_name": wf._file_by_target(entry, "diffusion_models"), "weight_dtype": "default"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {
+            "clip_name": wf._file_by_target(entry, "text_encoders"), "type": "minimax"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": wf._file_by_target(entry, "vae")}},
+    }
+    cond: dict[str, Any] = {"clip": ["2", 0], "vae": ["3", 0], "prompt": p.get("prompt", ""),
+                            "width": width, "height": height}
+    for i, name in enumerate(p.get("reference_images") or []):
+        g[f"r{i + 1}"] = {"class_type": "LoadImage", "inputs": {"image": name}}
+        cond[f"images.image_{i + 1}"] = [f"r{i + 1}", 0]
+    g["5"] = {"class_type": "MiniMaxH3ImageConditioning", "inputs": cond}
+    g["6"] = {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["5", 0]}}
+    # Das Modell rechnet nur ein Bild je Durchgang (ComfyUI meldet sonst „MiniMax H3 supports batch size 1“):
+    # mehrere Bilder als eigene Ketten mit Seed, Seed + 1 … auf derselben Bedingung, der Text-Encoder läuft dabei nur
+    # einmal.
+    for k in range(max(1, min(8, int(p.get("batch_size") or 1)))):
+        g[f"8_{k}"] = {"class_type": "KSampler", "inputs": {
+            "model": ["1", 0], "positive": ["5", 0], "negative": ["6", 0], "latent_image": ["5", 1],
+            "seed": seed + k, "steps": int(p.get("steps") or d["steps"]), "cfg": float(p.get("cfg") or d["cfg"]),
+            "sampler_name": p.get("sampler") or d["sampler"], "scheduler": p.get("scheduler") or d["scheduler"],
+            "denoise": 1.0}}
+        g[f"9_{k}"] = {"class_type": "VAEDecode", "inputs": {"samples": [f"8_{k}", 0], "vae": ["3", 0]}}
+        g[f"10_{k}"] = {"class_type": "SaveImage", "inputs": {"filename_prefix": "nvai", "images": [f"9_{k}", 0]}}
+    return g, seed
+
+
+BUILDERS[WORKFLOW_IMAGE] = build_image

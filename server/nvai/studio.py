@@ -497,8 +497,13 @@ CHECK_STILL_PART = 0.2  # ein Drittel, in dem Mitte und Rand darunter bleiben (p
                         # kein Fehlalarm (nächster unauffälliger Clip 0,22)
 CHECK_STILL = 0.3       # ganzes Bild darunter: steht fast still
 CHECK_RIM_STILL = 0.15  # nur der Rand darunter, die Mitte bewegt sich: Hintergrund steht (bei Fahrten ein Mangel)
-CHECK_SMALL_FACE = 30   # Augenabstand in px bei 1080 Zeilen: darunter 2 von 2 Gesichtern defekt, 33 px war gut
-CHECK_TIGHT_FACE = 42   # bis hier knapp (Kopf rund 150 px, Regel aus notizen/video.md)
+CHECK_SMALL_FACE = 40   # Augenabstand in px bei 1080 Zeilen: darunter zerfiel das Gesicht, sobald sich der Kopf bewegte
+                        # (Music Clip 10.12.: 34 px, 2 von 2 beim Kopfschlagen; früher unter 30 px 2 von 2, 33 px ruhig gut)
+CHECK_TIGHT_FACE = 70   # bis hier knapp: ab 72 px hielten 9 von 9 Gesangs-Clips auch beim Singen und Brüllen
+FIX_SMALL_FACE = 30     # Nachrechnen erst ab hier: kleinere nachgerechnete Gesichter saßen schief (e09/e15)
+LEAD_IN_S = 1.4         # Vorlauf (seit 1.9.2): LTX-2.5-Szenen mit Startbild so viel länger rechnen, der Schnitt steigt
+                        # danach ein (settings.lead_in_s); Music Clip 10.12.: 30 Clips mit Vorlauf, Einstieg meist 1,4 s
+                        # (0,5-1,5 s), im fertigen Schnitt stand keiner mehr am Anfang still
 CHECK_SLOW_START = 0.5  # Sekunden, die der Anfang steht (seit 1.9.1, Music Clip 10.12.: LTX-2.5 lief nach dem Startbild
                         # 0,6–1,2 s an; im Schnitt standen e05, e13, e17, e21 0,3–0,7 s, der Nutzer: „viele clips stehen am
                         # anfang“): im Schnitt später einsteigen oder mit Vorlauf neu erzeugen
@@ -530,7 +535,7 @@ def check_take(asset_id: str) -> dict[str, Any] | None:
     return result
 
 
-def take_flags(check: dict[str, Any] | None) -> list[dict[str, Any]]:
+def take_flags(check: dict[str, Any] | None, lead_s: float = 0.0) -> list[dict[str, Any]]:
     """Hinweise aus meta.check (Schwellen CHECK_*). code: still (Bild steht fast still), still_part (Drittel parts
     0/1/2 = Anfang/Mitte/Ende stehen), frozen (Anteil starrer Bildwechsel), rim_still (Hintergrund steht, nur die Mitte
     bewegt sich), slow_start (der Anfang steht value Sekunden, seit 1.9.1), small_face/tight_face (Augenabstand bei
@@ -552,8 +557,10 @@ def take_flags(check: dict[str, Any] | None) -> list[dict[str, Any]]:
             flags.append({"code": "rim_still", "level": "info", "value": round(m["rim"], 2)})
     if float(m.get("frozen") or 0) >= CHECK_FROZEN:
         flags.append({"code": "frozen", "level": "warn", "value": round(float(m["frozen"]), 2)})
-    if float(m.get("start_still_s") or 0) >= CHECK_SLOW_START and not any(x["code"] == "still" for x in flags):
-        flags.append({"code": "slow_start", "level": "warn", "value": round(float(m["start_still_s"]), 2)})
+    # Mit Vorlauf (seit 1.9.2) zählt der Stillstand erst ab dem Einstieg: den Anfang überspringt der Schnitt
+    still_s = float(m.get("start_still_s") or 0) - lead_s
+    if still_s >= CHECK_SLOW_START and not any(x["code"] == "still" for x in flags):
+        flags.append({"code": "slow_start", "level": "warn", "value": round(still_s, 2)})
     eyes = f.get("eyes_median")
     if isinstance(eyes, (int, float)):
         if eyes < CHECK_SMALL_FACE:
@@ -624,12 +631,19 @@ def start_face_hint(faces: dict[str, Any] | None) -> str | None:
     flags = {f["code"]: f for f in image_face_flags(faces)}
     if "small_face" in flags:
         v = round(flags["small_face"]["value"])
-        return t(f"Startbild: Gesicht zu klein (Augenabstand {v} px, sauber ab etwa {CHECK_SMALL_FACE + 3} px). Im Video "
-                 "werden die Augen defekt, Nachrechnen macht das Gesicht schief. Die Einstellung näher neu erzeugen: "
-                 "halbnah oder näher, nur die Personen, die es braucht.",
-                 f"Start image: face too small ({v} px between the eyes, clean from about {CHECK_SMALL_FACE + 3} px). The "
-                 "eyes break in the video, and recomputing makes the face crooked. Create the shot again closer: medium "
-                 "shot or closer, only the people it needs.")
+        return t(f"Startbild: Gesicht zu klein (Augenabstand {v} px). Gemessen: unter {CHECK_SMALL_FACE} px zerfiel das "
+                 f"Gesicht im Video, sobald sich der Kopf bewegte; ab etwa {CHECK_TIGHT_FACE} px hielt es auch beim Singen "
+                 "und Brüllen. Die Einstellung näher neu erzeugen: halbnah oder näher, nur die Personen, die es braucht.",
+                 f"Start image: face too small ({v} px between the eyes). Measured: under {CHECK_SMALL_FACE} px the face "
+                 f"fell apart in the video as soon as the head moved; from about {CHECK_TIGHT_FACE} px it held even while "
+                 "singing and shouting. Create the shot again closer: medium shot or closer, only the people it needs.")
+    if "tight_face" in flags:
+        v = round(flags["tight_face"]["value"])
+        return t(f"Startbild: Gesicht knapp (Augenabstand {v} px). Das hält, wenn der Kopf ruhig bleibt; für Gesang, "
+                 f"Brüllen oder Kopfbewegung näher heran (ab etwa {CHECK_TIGHT_FACE} px hielt es in jedem gemessenen Clip).",
+                 f"Start image: face on the small side ({v} px between the eyes). It holds while the head stays calm; for "
+                 f"singing, shouting or head movement go closer (from about {CHECK_TIGHT_FACE} px it held in every "
+                 "measured clip).")
     if "side_faces" in flags:
         n = flags["side_faces"]["count"]
         return t(f"Startbild: {n} kleine Nebengesichter. Im Video werden ihre Augen oft defekt: weniger Personen, "
@@ -659,7 +673,7 @@ def _measure_later(asset_id: str, pid: str) -> None:
 
 def small_face_for_fix(asset_id: str, face_index: int = 0) -> float | None:
     """„Gesicht nachrechnen“ an einem Bild (seit 1.9.1): Augenabstand des Gesichts, das der Auftrag nähme
-    (face_tools.detect, face_index), wenn er unter CHECK_SMALL_FACE Pixeln liegt, sonst None. Nachgerechnete Gesichter
+    (face_tools.detect, face_index), wenn er unter FIX_SMALL_FACE Pixeln liegt, sonst None. Nachgerechnete Gesichter
     dieser Größe saßen schief (Music Clip e09/e15, Nutzer: „das funktioniert nicht mit kleinen korrekturen“)."""
     asset = db.get_asset(asset_id)
     if not _is_image(asset):
@@ -678,14 +692,14 @@ def small_face_for_fix(asset_id: str, face_index: int = 0) -> float | None:
     for f in faces["faces"]:
         cx, cy = f["x"] + f["w"] / 2, f["y"] + f["h"] / 2
         if box["x"] <= cx <= box["x"] + box["w"] and box["y"] <= cy <= box["y"] + box["h"]:
-            return float(f["eyes"]) if float(f["eyes"]) < CHECK_SMALL_FACE else None
+            return float(f["eyes"]) if float(f["eyes"]) < FIX_SMALL_FACE else None
     return None
 
 
 def small_face_fix_message(eyes: float) -> str:
-    return t(f"Das Gesicht ist zu klein zum Nachrechnen (Augenabstand {round(eyes)} px, ab {CHECK_SMALL_FACE} px): Das "
+    return t(f"Das Gesicht ist zu klein zum Nachrechnen (Augenabstand {round(eyes)} px, ab {FIX_SMALL_FACE} px): Das "
              "Ergebnis säße schief. Die Einstellung näher neu erzeugen, halbnah mit großem Gesicht.",
-             f"The face is too small to recompute ({round(eyes)} px between the eyes, from {CHECK_SMALL_FACE} px): the "
+             f"The face is too small to recompute ({round(eyes)} px between the eyes, from {FIX_SMALL_FACE} px): the "
              "result would sit crooked. Create the shot again closer, a medium shot with a large face.")
 
 
@@ -703,7 +717,8 @@ def take_check_view(asset: Any) -> dict[str, Any] | None:
     if not isinstance(check, dict) or not isinstance(check.get("motion"), dict):
         return None
     m, f = check["motion"], check.get("faces") or {}
-    return {"flags": take_flags(check), "mid": m["mid"], "rim": m["rim"], "rim_dx": m["rim_dx"],
+    lead = float((asset.meta or {}).get("lead_in_s") or 0.0)
+    return {"flags": take_flags(check, lead), "mid": m["mid"], "rim": m["rim"], "rim_dx": m["rim_dx"],
             "frozen": m.get("frozen"), "faces": f.get("found", 0), "samples": f.get("samples", 0),
             "eyes": f.get("eyes_median")}
 
@@ -1074,7 +1089,9 @@ def history(pid: str) -> dict[str, int]:
 
 
 @command("project.update", "Name oder Einstellungen: name, width, height, fps [num, den], video_quality (dfr|standard), "
-         "ducking (true: Musik unter den Sätzen der Spur „Stimme“ im Export leiser)")
+         "ducking (true: Musik unter den Sätzen der Spur „Stimme“ im Export leiser), music_first (true: Ton der Videos "
+         "und Geräusche bleibt im Export mindestens 6 dB unter der Musik, seit 1.9.2), lead_in_s (Vorlauf von "
+         "LTX-2.5-Szenen mit Startbild in Sekunden, 0 bis 3, Vorgabe 1.4, 0 = aus)")
 def _project_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     if "name" in a:
         p["name"] = str(a["name"]).strip() or p["name"]  # den Ordner benennt apply erst nach dem Speichern um
@@ -1096,6 +1113,13 @@ def _project_update(p: dict[str, Any], a: dict[str, Any]) -> None:
         s["video_quality"] = a["video_quality"]
     if "ducking" in a:
         s["ducking"] = bool(a["ducking"])
+    if "music_first" in a:
+        s["music_first"] = bool(a["music_first"])
+    if "lead_in_s" in a:
+        value = float(a["lead_in_s"] or 0)
+        if not 0 <= value <= 3:
+            raise StudioError(t("Vorlauf: 0 bis 3 Sekunden.", "Lead-in: 0 to 3 seconds."))
+        s["lead_in_s"] = round(value, 2)
 
 
 # ---------------------------------------------------------------------------------------- Figuren (seit 0.5.24)
@@ -2160,8 +2184,10 @@ def _transition(p: dict[str, Any], c: dict[str, Any], spec: dict[str, Any] | Non
          "wahlweise speed, gain_db, muted, transition, scale, anchor, scale_keys, scene_id (beim Einfügen eines "
          "ausgeschnittenen Clips)")
 def _clip_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
+    # Ohne eigenen Einstieg beginnt ein Take mit Vorlauf (seit 1.9.2) nach dem Vorlauf
     clip = _new_clip(p, a.get("track", "V1"), a.get("asset_id", ""), _time(a, "start", edit_duration(p)),
-                     _time(a, "duration"), _time(a, "in", 0), speed=a.get("speed", 1.0), out_point=_time(a, "out"))
+                     _time(a, "duration"), _time(a, "in", _lead_ticks(a.get("asset_id"))), speed=a.get("speed", 1.0),
+                     out_point=_time(a, "out"))
     if "gain_db" in a:
         clip["gain_db"] = max(-60.0, min(12.0, float(a["gain_db"])))
     if "muted" in a:
@@ -2702,8 +2728,15 @@ def _clip_length_for(p: dict[str, Any], s: dict[str, Any], start: int, at: int) 
         except StudioError:
             return length
         if media["kind"] == "video" and media["duration"]:
-            length = max(length, int(media["duration"]))
+            length = max(length, int(media["duration"]) - _lead_ticks(s["take"]))
     return length
+
+
+def _lead_ticks(asset_id: str | None) -> int:
+    """Vorlauf eines Takes (seit 1.9.2, meta.lead_in_s): so viel überspringt der Schnitt am Anfang."""
+    asset = db.get_asset(asset_id) if asset_id else None
+    lead = float(((asset.meta if asset is not None else None) or {}).get("lead_in_s") or 0.0)
+    return ticks(lead) if lead > 0 else 0
 
 
 def _conform_order(p: dict[str, Any], targets: dict[str, tuple[int, str]]) -> list[dict[str, Any]]:
@@ -2763,7 +2796,8 @@ def conform_plan(p: dict[str, Any]) -> dict[str, Any]:
             continue
         try:
             at = _chain_start({**q, "clips": q["clips"] + created}, track, s["take"], start)
-            clip = _new_clip(q, track, s["take"], at, _clip_length_for(q, s, start, at), 0, s["id"])
+            clip = _new_clip(q, track, s["take"], at, _clip_length_for(q, s, start, at), _lead_ticks(s["take"]),
+                             s["id"])
         except StudioError as exc:
             items.append({**base, "action": "error", "error": str(exc), "default": False})
             continue
@@ -2810,10 +2844,17 @@ def _conform(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
             for c in linked:
                 if clip_source(c) != s["take"]:
                     media = _media(p, s["take"])
+                    # Vorlauf (seit 1.9.2): Der Einstieg rückt um den Unterschied der Vorläufe von altem und neuem Take,
+                    # der eigene Schnitt (später einsteigen, früher enden) und die Länge im Schnitt bleiben
+                    shift = 0 if c.get("reverse") or media["kind"] != "video" else (
+                        _lead_ticks(s["take"]) - _lead_ticks(clip_source(c)))
                     c["asset_id"] = s["take"]
                     if c.get("reverse") or c.get("mirror"):  # seit 1.9.0: der neue Take läuft genauso
                         c["source_asset_id"] = s["take"]
                         c["asset_id"] = _derived_media(p, s["take"], bool(c.get("reverse")), bool(c.get("mirror")))
+                    moved = max(0, c["in"] + shift) - c["in"]
+                    c["in"] += moved
+                    c["out"] += moved
                     if media["kind"] != "image" and media["duration"]:
                         c["out"] = min(c["out"], media["duration"])
                         c["in"] = min(c["in"], max(0, c["out"] - frame_ticks(p)))
@@ -2825,6 +2866,9 @@ def _conform(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
                             # c["asset_id"]: bei „Rückwärts“ die umgedrehte Datei, deren Ton mit umgedreht ist
                             if d.get("detached_from") == c["id"] and d["asset_id"] != c["asset_id"]:
                                 d["asset_id"] = c["asset_id"]
+                                d_moved = max(0, d["in"] + moved) - d["in"]  # synchron mit dem Bild
+                                d["in"] += d_moved
+                                d["out"] += d_moved
                                 if media["duration"]:
                                     d["out"] = min(d["out"], media["duration"])
                                     d["in"] = min(d["in"], max(0, d["out"] - frame_ticks(p)))
@@ -2838,7 +2882,7 @@ def _conform(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
         # Clip davor wird dort gekürzt und läuft unter einer Überblendung genau dieser Länge aus (studio_render).
         carry = _carry_ticks(s["take"])
         at = _chain_start(p, track, s["take"], start)
-        clip = _new_clip(p, track, s["take"], at, _clip_length_for(p, s, start, at), 0, s["id"])
+        clip = _new_clip(p, track, s["take"], at, _clip_length_for(p, s, start, at), _lead_ticks(s["take"]), s["id"])
         # Überdecken zählt erst ab dem Szenenanfang: die gewollte Überlappung ist kein Überschreiben
         covers = any(c["track"] == track and c["start"] < clip_end(clip) and clip_end(c) > start for c in p["clips"])
         if covers and only is not None and s["id"] not in allowed:
@@ -3164,15 +3208,18 @@ def _ordinals(idx: list[int]) -> str:
 
 
 def cast_start_refs(p: dict[str, Any], picks: list[dict[str, Any]], model_id: str | None = None,
-                    limit: int | None = None) -> dict[str, Any]:
+                    limit: int | None = None, offset: int = 0) -> dict[str, Any]:
     """Figuren für ein Startbild (seit 1.9.0, Nutzer 9.12.2026: „unter generate image, muss ich ja den character für ein
     startbild auch auswählen können“): aus Karten und ihren Ansichten die Referenzbilder in Reihenfolge, je Karte ein
     Satz für den Prompt („The person from the first and second images: <Beschreibung>.“, FLUX 3 spricht Referenzen so
     an), die LoRAs der Karten, die zum Modell passen, samt Triggern, und je Person die Gesichtsvorlage (gewählte
     Nahaufnahme, sonst Hauptbild) für „Gesicht nachrechnen“. picks: [{character_id, roles?}] in der gewünschten
-    Reihenfolge; ohne roles START_ROLES. Je Ansicht das gewählte Bild, sonst das neueste dieser Ansicht."""
+    Reihenfolge; ohne roles START_ROLES. Je Ansicht das gewählte Bild, sonst das neueste dieser Ansicht. offset (seit
+    1.9.2, Fläche füllen): so viele Bilder stehen davor (das Ausgangsbild), Sätze und index zählen ab dort weiter."""
     chars = characters(p)
     entry = registry.get_entry(model_id) if model_id else None
+    # Wie das Modell Referenzen nennt: FLUX 3 „the first image“, MiniMax-H3-Image „<Picture 1>“ (seit 1.9.2)
+    pictures = entry is not None and registry.features_for(entry).get("reference_label") == "picture"
     refs: list[str] = []
     items: list[dict[str, Any]] = []
     missing: list[dict[str, Any]] = []
@@ -3204,11 +3251,13 @@ def cast_start_refs(p: dict[str, Any], picks: list[dict[str, Any]], model_id: st
             refs.append(img["asset_id"])
             idx.append(len(refs) - 1)
             items.append({"character_id": c["id"], "name": name, "kind": kind, "role": role,
-                          "asset_id": img["asset_id"], "index": len(refs) - 1})
+                          "asset_id": img["asset_id"], "index": len(refs) - 1 + offset})
         desc = (c.get("description") or "").strip().rstrip(".")
         if idx:
             subject = cast.SUBJECT.get(kind, "the person")
-            head = f"{subject} from {_ordinals(sorted(set(idx)))}"
+            nums = sorted({i + offset for i in idx})
+            where = " and ".join(f"<Picture {i + 1}>" for i in nums) if pictures else _ordinals(nums)
+            head = f"{subject} from {where}"
             head = head[0].upper() + head[1:]
             if desc.split(" ", 1)[0] in ("A", "An", "The"):  # nur den Artikel klein, Namen bleiben
                 desc = desc[0].lower() + desc[1:]
@@ -3539,7 +3588,7 @@ def _known_model(model_id: str | None, kind: str) -> str | None:
 # oder MiniMax umgestellt, bleibt es in ihren params, geht aber nicht mit in den Auftrag, wie Layout-Video und
 # Tonbeschreibung. Sonst scheiterte jeder Lauf an einer Wahl, die die Oberfläche bei diesen Modellen gar nicht zeigt.
 LTX25_ONLY = ("quality", "temporal_upscale", "motion_speed", "end_image_asset_id", "loop", "audio_asset_id",
-              "fast_decode")
+              "fast_decode", "img_compression")
 
 
 def _ltx25(model_id: str | None) -> bool:
@@ -3618,7 +3667,8 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
         req = GenerateImageRequest(prompt=prompt, model_id=model_id, **_image_size(p, params, model_id), loras=look,
                                    **{k: v for k, v in params.items() if k in ("seed", "steps", "cfg",
                                                                                "negative_prompt",
-                                                                               "reference_asset_ids")
+                                                                               "reference_asset_ids",
+                                                                               "reference_megapixels")
                                       and v is not None and not (k == "reference_asset_ids" and refs)},
                                    **({"reference_asset_ids": refs} if refs else {}))
         return "txt2img", {**req.model_dump(), "studio_project": p["id"]}
@@ -3645,6 +3695,7 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
     extra = {k: v for k, v in params.items() if k in ("seed", "steps", "cfg", "negative_prompt",
                                                       "end_image_asset_id", "quality", "motion_speed",
                                                       "audio_asset_id", "loop", "temporal_upscale", "crf",
+                                                      "img_compression",
                                                       "reference_asset_ids", "sparse_attention", "int8_attention",
                                                       "recommended", "fast_decode")
              and v is not None}  # zurückgesetzte Felder der Szene (null): die Vorgabe des Modells
@@ -3712,6 +3763,15 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
         else:
             image_id = (source["take"] if dry
                         else _last_frame_asset(source["take"], source.get("title") or "", project_folder(p)))
+    # Vorlauf (seit 1.9.2; Music Clip 10.12.2026: LTX-2.5 stand nach dem Startbild 0,6-1,2 s, im Film standen Clips
+    # 0,3-0,7 s): mit Startbild rund 1,4 s länger rechnen, der Schnitt steigt danach ein (meta.lead_in_s). Nicht mit
+    # Endbild, Schleife oder Layout-Video (dort zählt das Ende bzw. die Vorlage) und nicht in der Latent-Kette
+    lead_s = float(p["settings"].get("lead_in_s", LEAD_IN_S) or 0.0)
+    if (lead_s > 0 and _ltx25(model_id) and image_id and not chain_id
+            and not any(extra.get(k) for k in ("end_image_asset_id", "loop", "guide_asset_id"))):
+        lead_frames = max(step, round(lead_s * fps / step) * step)
+        frames = min(workflows.LTX25_MAX_FRAMES, frames + lead_frames)
+        extra["lead_in_s"] = round(lead_frames / fps, 4)
     req = GenerateVideoRequest(prompt=prompt, model_id=model_id, frames=frames, fps=fps,
                                image_asset_id=None if chain_id else image_id, chain_asset_id=chain_id,
                                **_video_size(model_id, p, params), **extra)
@@ -4394,7 +4454,8 @@ def render_plan(p: dict[str, Any], preset: str, fit: str | None = None, safe: bo
             "sample_rate": s.get("sample_rate", 48000), "codec": pr["codec"], "bitrate": pr["bitrate"],
             "duration": seconds(edit_duration(p)), "tracks": visible, "clips": clips, "texts": texts,
             "loudness": -14.0, "ceiling_db": -1.0 if lossless_audio else -2.5,
-            "ducking": bool(s.get("ducking")), "fit": fit or pr.get("fit", "fit"),
+            "ducking": bool(s.get("ducking")), "music_first": bool(s.get("music_first")),
+            "fit": fit or pr.get("fit", "fit"),
             "project_size": [s["width"], s["height"]],
             **({"safe_area": list(SAFE_AREAS[preset])} if safe and preset in SAFE_AREAS else {})}
 

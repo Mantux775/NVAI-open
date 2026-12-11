@@ -23,6 +23,7 @@ import {
   type ExpandTarget,
 } from '../api'
 import { ModelTip, type RecommendationMode } from '../components/Recommendations'
+import { VideoStill } from '../components/VideoStill'
 import {
   LabelRect, PrintOptions, PrintResult, PrintTips, SearchBoxes, printMissing,
   type PrintBoxes, type PrintInfo, type PrintReplace, type PrintVideo,
@@ -423,14 +424,6 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
           onModelClick={openModel} onShowModels={onShowModels} />
         {blocked && <p className="warn-banner small">{blocked}</p>}
       </div>
-      {s.lane === 'video' && (
-        // Charakterkarten zuerst (Nutzer 9.12.2026: „gut zu finden … als aufklappmenü direkt als erstes“): ihre Ansichten
-        // gehen als Referenzen ins Startbild bzw. Standbild, ihre Beschreibung vor den Prompt
-        <Section id="scene.cast" className="st-sec-cast" defaultOpen
-          title={t('Charakterkarten', 'Character cards')} summary={sceneCastSummary(p, s)}>
-          <SceneCast p={p} s={s} update={update} onOpenCast={onOpenCast} />
-        </Section>
-      )}
       {video && (
         <div ref={wayBox} className="sf-stack">
           <WaySeg p={p} s={s} model={model} onWay={setWay} />
@@ -487,6 +480,15 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
           {!sheetsUp && <SceneRefs p={p} s={s} model={model} update={update} />}
           {video && <SceneSound s={s} model={model} update={update} />}
           <SceneCharacters p={p} s={s} models={models} active={active} update={update} hint={false} />
+        </Section>
+      )}
+      {s.lane === 'video' && (
+        // Charakterkarten unter dem Prompt, direkt vor „Gesicht nachrechnen“ (Nutzer 11.12.2026: „es soll vor Recompute
+        // Face sein, unter promt“; vom 9.12. an stand der Abschnitt ganz oben): ihre Ansichten gehen als Referenzen ins
+        // Startbild bzw. Standbild, ihre Beschreibung vor den Prompt
+        <Section id="scene.cast" className="st-sec-cast" defaultOpen
+          title={t('Charakterkarten', 'Character cards')} summary={sceneCastSummary(p, s)}>
+          <SceneCast p={p} s={s} update={update} onOpenCast={onOpenCast} />
         </Section>
       )}
       {s.lane === 'video' && s.take && (
@@ -970,6 +972,7 @@ function optionsSummary(p: StudioProject, s: StudioScene, model: ModelInfo): str
   if (Number(q.motion_speed ?? 1) < 1) parts.push(t('Zeitlupe', 'slow motion'))
   if (q.temporal_upscale) parts.push('48 fps')
   if (q.fast_decode) parts.push(t('schnell dekodiert', 'fast decoding'))
+  if (q.img_compression != null) parts.push(t(`Kompression ${q.img_compression}`, `compression ${q.img_compression}`))
   const loras = (q.loras ?? []).length
   if (loras) parts.push(`${loras} LoRA`)
   if (q.seed != null) parts.push(t(`Seed ${q.seed}`, `seed ${q.seed}`))
@@ -1382,7 +1385,7 @@ function AssetPicker({ p, media, ids, max, label, empty, onChange }: {
     if (dropped.kind === media) add(dropped.id)
   }
   const picture = (x: { url: string; thumb_url?: string | null }) => media === 'video'
-    ? <video src={`${x.url}#t=0.1`} preload="metadata" muted />
+    ? <VideoStill url={x.url} />
     : <img src={x.thumb_url || x.url} alt="" loading="lazy" />
   return (
     <div className="st-field">
@@ -1492,6 +1495,17 @@ function SceneFine({ p, s, model, models, update }: {
               <span>{t('Schnell dekodieren (Faltungs-VAE, etwas kontrastreicher)', 'Fast decoding (convolutional VAE, a little more contrasty)')}</span>
             </label>
           )}
+          {f?.img_compression != null && (
+            <label className="st-field" title={t('Kompression des Startbilds, bevor LTX es animiert (0–100). Höher löst das Video stärker vom Startbild: Mit 33 statt 18 bewegte es sich an drei Fahrzeug-Einstellungen 1,3- bis 2,7-mal so stark, der Hintergrund bis 3,5-mal, ohne neue Verformungen. Hilft vor allem bei vielen bewegten Dingen im Bild. 0 hält sich am engsten an das Startbild.',
+              'Compression of the start image before LTX animates it (0–100). Higher detaches the video more from the start image: with 33 instead of 18 it moved 1.3 to 2.7 times as much on three vehicle shots, the background up to 3.5 times, without new deformations. Helps most with many moving things in the picture. 0 stays closest to the start image.')}>
+              <span>{t('Startbild-Kompression', 'Start image compression')}</span>
+              <input type="number" min={0} max={100} step={1} value={params.img_compression ?? f.img_compression}
+                onChange={(e) => {
+                  const v = e.target.value === '' ? null : Math.max(0, Math.min(100, Math.round(Number(e.target.value))))
+                  set({ img_compression: v == null || v === f.img_compression ? null : v })
+                }} />
+            </label>
+          )}
           {dfr && f?.temporal_upscale && (
             <label className="st-check">
               <input type="checkbox" checked={!!params.temporal_upscale}
@@ -1575,7 +1589,7 @@ function SceneCharacters({ p, s, models, active, update, hint = true }: {
   /** false: ohne Figuren nichts zeigen (der Hinweis steht dann unter „Feineinstellung“) */
   hint?: boolean
 }) {
-  // Karten mit Bildern wählt der Abschnitt „Charakterkarten“ oben; hier nur Figuren aus LoRA und Stimme
+  // Karten mit Bildern wählt der Abschnitt „Charakterkarten“ (unter dem Prompt); hier nur Figuren aus LoRA und Stimme
   const chars = (p.characters ?? []).filter((c) => !(c.images ?? []).length)
   const params = s.params || {}
   const chosen: string[] = params.characters ?? []
@@ -1835,10 +1849,26 @@ function ProjectProps({ p, models, onCommand, onShowModels }: {
           <option value="standard">{t('Standard, schneller', 'Standard, faster')}</option>
         </select>
       </label>
+      <label className="st-field" title={t('LTX-2.5 steht nach dem Startbild oft 0,6–1,2 s still. Szenen mit Startbild werden so viel länger erzeugt, der Schnitt steigt erst danach ein. Nicht bei Endbild, Schleife, Layout-Video und nahtlosem Anschluss.',
+        'After the start image LTX-2.5 often stands still for 0.6–1.2 s. Scenes with a start image are generated this much longer and the edit starts after it. Not with an end image, loop, layout video or seamless chain.')}>
+        <span>{t('Vorlauf nach dem Startbild', 'Lead-in after the start image')}</span>
+        <select value={String(s.lead_in_s ?? 1.4)} onChange={(e) => onCommand('project.update', { lead_in_s: Number(e.target.value) })}>
+          {![0, 0.7, 1.4, 2].includes(s.lead_in_s ?? 1.4) && <option value={String(s.lead_in_s)}>{decimal(String(s.lead_in_s))} s</option>}
+          <option value="1.4">{t('1,4 s (Vorgabe)', '1.4 s (default)')}</option>
+          <option value="2">2 s</option>
+          <option value="0.7">{t('0,7 s', '0.7 s')}</option>
+          <option value="0">{t('Aus', 'Off')}</option>
+        </select>
+      </label>
       <label className="st-check" title={t('Beim Export wird die Musik (Tonspuren ohne Bahn) unter jedem Satz der Spur „Stimme“ um 10 dB leiser, mit kurzem Vorlauf und weichem Übergang. Stimme, Geräusche und der Ton der Videos bleiben unverändert.',
         'On export, the music (audio tracks without a lane) drops by 10 dB under every line on the “Voice” track, with a short lead and a soft transition. Voice, sound effects and the sound of the videos stay unchanged.')}>
         <input type="checkbox" checked={!!s.ducking} onChange={(e) => onCommand('project.update', { ducking: e.target.checked })} />
         <span>{t('Musik unter Sprache leiser (Ducking, −10 dB)', 'Music lower under speech (ducking, −10 dB)')}</span>
+      </label>
+      <label className="st-check" title={t('Beim Export bleiben der Ton der Videos und die Geräusche überall, wo Musik läuft, mindestens 6 dB unter der Musik; nur Lauteres wird abgesenkt, mit kurzem Vorlauf und weicher Rückkehr. Für Musikvideos.',
+        'On export, the sound of the videos and the sound effects stay at least 6 dB under the music wherever music plays; only louder parts are lowered, with a short lead and a soft return. For music videos.')}>
+        <input type="checkbox" checked={!!s.music_first} onChange={(e) => onCommand('project.update', { music_first: e.target.checked })} />
+        <span>{t('Effekte unter der Musik halten (Musikvideo)', 'Keep effects under the music (music video)')}</span>
       </label>
       <p className="muted small">
         {t(`${p.scenes.length} Szenen, ${p.clips.length} Clips, Schnitt ${decimal(sec(p.edit_duration).toFixed(1))} s.`,

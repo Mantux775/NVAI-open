@@ -275,8 +275,8 @@ gewähltem Projekt steht sein Videoformat unter den Größen (1920 × 1088 für 
 der Prompt endet dann auf „The picture fills the whole frame from edge to edge.“ „Gesicht nachrechnen“ nimmt danach die
 Nahaufnahme der Karte.
 
-**Charakterkarten in der Szene (seit 1.9.1):** Eine Bild- oder Videoszene wählen; **Charakterkarten** ist der erste
-Abschnitt ihrer Einstellungen. Die Karten anklicken, die in der Einstellung zu sehen sind (beim Zeigen auf ein Bild
+**Charakterkarten in der Szene (seit 1.9.1):** Eine Bild- oder Videoszene wählen; **Charakterkarten** steht unter dem
+Prompt, direkt vor „Gesicht nachrechnen“. Die Karten anklicken, die in der Einstellung zu sehen sind (beim Zeigen auf ein Bild
 erscheint es groß neben den Einstellungen). Je gewählter Karte zeigen kleine Bilder ihre Ansichten; die markierten gehen
 bei „Startbild erzeugen“ als Referenzbilder mit (eine Person: Nahaufnahme und Hauptbild; für eine Seitenaufnahme die
 Seite markieren). Die Beschreibungen der Karten kommen vor den Prompt, ihre LoRAs gehen mit. „Karte öffnen“ und
@@ -284,8 +284,9 @@ Seite markieren). Die Beschreibungen der Karten kommen vor den Prompt, ihre LoRA
 Jede weitere Person kostet Gesichtsgröße.
 
 **Gesichter im Startbild werden gemessen (seit 1.9.1):** NVAI misst in jedem neuen Bild die Gesichter (Augenabstand,
-umgerechnet auf 1080 Zeilen). Unter etwa 30 px wurden die Augen im Video defekt, und Nachrechnen machte das Gesicht
-schief; 33 px hielten. Die Szene meldet dann „Gesicht zu klein“, und von den zwei Varianten bei „Startbild erzeugen“
+umgerechnet auf 1080 Zeilen). Unter 40 px zerfiel das Gesicht im Video, sobald sich der Kopf bewegte, ab etwa 70 px
+hielt es auch beim Singen und Brüllen, und Nachrechnen unter 30 px machte das Gesicht schief. Die Szene meldet dann
+„Gesicht zu klein“ (unter 40 px) oder „knapp“ (unter 70 px), und von den zwei Varianten bei „Startbild erzeugen“
 nimmt das Studio die mit dem größeren Gesicht. Solche Einstellungen näher neu erzeugen (halbnah oder näher), statt sie
 nachzurechnen; „☺ Gesicht nachrechnen“ lehnt so kleine Gesichter in Bildern ab.
 
@@ -444,8 +445,10 @@ sich das Modell einer Videoszene jetzt auch ändern, wenn nur ein Videomodell ge
 - **Prüfschritt (seit 1.9.0):** Jeder neue Video-Take wird gleich nach dem Erzeugen gemessen, eine Marke am Take sagt,
   was gefunden wurde: ein Bild, das fast stillsteht, starre Bildwechsel, ein stehender Hintergrund, kleine Gesichter
   und seit 1.9.1 ein Anfang, der steht. LTX-2.5 stand nach dem Startbild 0,6–1,2 s, bevor sich etwas bewegte (gemessen
-  an 21 Clips); soll ein Clip im Film vom ersten Bild an laufen, braucht er so viel mehr Länge, vorn abgeschnitten, und
-  einen Prompt, der die Handlung als schon laufend beschreibt („is singing“, nicht „starts to“).
+  an 21 Clips). Seit 1.9.2 erzeugt das Studio Szenen mit Startbild rund 1,4 s länger und steigt im Schnitt danach ein
+  (Projekteinstellung „Vorlauf nach dem Startbild“, „Aus“ schaltet ihn ab; ein vorgegebener Ton bekommt Stille
+  davor); der Prüfschritt zählt ab dort. Die Handlung als schon laufend beschreiben („is singing“, nicht
+  „starts to“).
 
 ## Tastatur
 
@@ -526,6 +529,13 @@ Videoszenen). Beim Export wird die Musik, also jeder Tonclip auf einer Tonspur o
 „Stimme“ um 10 dB leiser: eine Viertelsekunde vor dem Satz, danach über rund eine halbe Sekunde wieder lauter. Stimme,
 Geräusche und der Ton der Videos bleiben, wie sie sind. Gemessen in einem Export mit Testtönen: die Musik unter einem
 Satz genau 10 dB leiser, davor unverändert. Agenten: `project.update` mit `ducking: true`.
+
+**Effekte unter der Musik halten (seit 1.9.2, für Musikvideos):** die Projekteinstellung darunter. Beim Export
+bleiben der Ton der Videos und die Geräusche überall, wo Musik läuft, mindestens 6 dB unter der Musik
+(Kurzzeitpegel über 0,4 s); abgesenkt wird nur Lauteres, mit 0,15 s Vorschau, damit ein Knall nicht erst
+durchschlägt, und weicher Rückkehr. Ohne Musik ändert sich nichts. Gemessen mit Testtönen: Knalle 14 dB über der
+Musik lagen danach genau 6 dB darunter, auch in ihren ersten 50 ms; derselbe Knall ohne Musik unverändert.
+Agenten: `project.update` mit `music_first: true`.
 
 Wird im Schnitt gesprochen (Clips der Stimme oder Videos, die einen Satz sprechen), schreibt der Export die Sätze auch
 als Untertitel: eine SRT-Datei mit gleichem Namen neben dem Film, verlinkt nach dem Export („Untertitel (SRT)“). YouTube

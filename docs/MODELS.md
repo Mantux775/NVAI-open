@@ -7,7 +7,7 @@ Code with the `nvai` MCP server and to your own programs using the REST API. Eve
 with 16 GB unless stated otherwise; what comes from a vendor is marked as such. The four image models side by side,
 with the same prompts and seeds: [MODEL_COMPARISON.md](MODEL_COMPARISON.md).
 
-- [Images](#images): Qwen-Image-2512, FLUX 3 Image Klein, Krea 2, MOSS-Image
+- [Images](#images): Qwen-Image-2512, FLUX 3 Image Klein, Krea 2, MOSS-Image, MiniMax H3-Image
 - [Video](#video): LTX-2.5, MiniMax H3, others
 - [Sound](#sound), [3D](#3d), [Old photos](#old-photos)
 - [Censored or uncensored](#censored-or-uncensored), [On the Mac](#on-the-mac), [For programs](#for-programs)
@@ -45,6 +45,7 @@ in the EU, the UK and South Korea; the Kandinsky 6 sound VAE: non-commercial). L
 | Change part of an existing image, keep the rest | **FLUX 3** with the image as a reference |
 | The same character or object in several images | **FLUX 3** with a reference image |
 | Several objects at fixed positions | **FLUX 3** with bounding boxes |
+| Start images where direction and construction must be right (vehicles in a chase, a figure strapped into a frame) | **MiniMax H3-Image** (separate license in the EU, UK, South Korea and USA), the cards as `<Picture n>` |
 | Quick drafts | **Jeveration** (8 drafts in ~2.5 s, NVIDIA 16 GB, then "⇧ Finish"), FLUX 3 (13–16 s), Krea 2 (~20 s) or `qwen-image-2512-lightning` (~17 s) |
 | Only a few words of prompt | first **✨ Expand prompt**, then any model |
 | Video with sound | **LTX-2.5** |
@@ -227,6 +228,49 @@ POST /api/generate/image
  "loras": [{"model_id": "lora-qwen-image-2512-turbo-lora-wuli-qwen-image-2512-turbo-lora-4steps-v3.0-bf16", "strength": 1.0}]}
 ```
 
+### MiniMax H3-Image (`minimax-h3-image-nvfp4`, since 1.9.2)
+
+> **⚠️ Not allowed in the EU, the UK, South Korea or the USA without a separate license from MiniMax.** Like the video
+> model, the MiniMax H3 Image Community License excludes these territories, private use and the images included;
+> without such a license, do not publish its images. The app marks the model and every result in red until the box
+> "I have obtained permission" is ticked under "Models". NVAI-open filters nothing.
+
+The image model derived from the H3 video model (MiniMax, 33B parameters; built in is Comfy-Org's pruned NVFP4
+version, 12.5 GB, for RTX 50; the 15.7 GB text encoder is the same file as for the H3 video model). Text to image and
+new pictures from up to 16 reference images, named `<Picture 1>`, `<Picture 2>` … in the prompt; 6 steps, CFG 1,
+euler/simple, the negative prompt has no effect; graph after ComfyUI's templates without the prompt expander. Working
+range 4 to 20 MP according to the template (best around 16 MP); NVAI-open accepts up to 6272 pixels per side for it
+(other models 2560). It renders one picture per pass: `batch_size` works, the pictures are made one after another from
+the same conditioning.
+
+Measured on an RTX 5060 Ti 16 GB against FLUX 3 Klein on two start images of a music video (the same four references,
+prompts and seeds, two pictures each): the driving direction (a truck following a pickup) and the construction (a
+guitarist strapped into a steel frame with a harness) were right in 8 of 8 pictures, with FLUX 3 in 1 of 4; both
+matched the characters and their poses, FLUX 3 the face a touch more closely. Colors and contrast come out stronger,
+with sharpening halos, also at 8 MP. Two pictures took 149–165 s at 1920 × 1088 (FLUX 3: 116–119 s), about the same at
+2560 × 1440: about 7 GB spill into shared memory either way, since text encoder and model do not fit into 16 GB together.
+
+![The same start image with four references, prompt and seed: with FLUX 3 Klein the red truck drives towards the pickup in both pictures, with MiniMax H3-Image it follows it in both](images/h3-image-direction.jpg)
+
+**Character Swap LoRA** (`minimax-h3-image-character-swap-v1`, by akatz-ai, 155 MB): `<Picture 1>` is the scene,
+`<Picture 2>` the character; strength 1.0, about 1 MP in the scene's aspect ratio. In the test it replaced a guitarist
+with a different character from a card: face, mask and armor came from the card, pose, guitar, vehicle, light and
+camera angle stayed (two pictures in about 90 s at 1344 × 768). Its card says it was tested on the INT8 version; on
+NVFP4 it worked.
+
+```json
+POST /api/generate/image
+{"model_id": "minimax-h3-image-nvfp4", "width": 2880, "height": 1632, "batch_size": 2,
+ "reference_asset_ids": ["<pickup>", "<drummer>"],
+ "prompt": "A cinematic film still in harsh afternoon sunlight: the faded blue pickup from <Picture 1> races towards the camera across orange desert sand; on its cargo bed the man from <Picture 2> plays the drums …"}
+
+POST /api/generate/image
+{"model_id": "minimax-h3-image-nvfp4", "width": 1344, "height": 768,
+ "reference_asset_ids": ["<scene>", "<character>"],
+ "loras": [{"model_id": "minimax-h3-image-character-swap-v1", "strength": 1.0}],
+ "prompt": "Replace the man on the front bumper in <Picture 1> with the character from <Picture 2>. Keep his position, his pose and the guitar in his hands. Preserve the background and everything else in the scene."}
+```
+
 ### Fill and extend
 
 - **Fill** (`mask_asset_id`, white = new, black = keep, with `image_asset_id` and `denoise=1.0`): Qwen-Image-2512 turned
@@ -234,6 +278,12 @@ POST /api/generate/image
   FLUX 3 fills through a reference: NVAI-open greys the area, FLUX paints it, and only the area goes back in place. Good
   for removing and adding (crates removed, a seagull added, 60–70 s). To rewrite something that is already there, such
   as a sign, edit with a reference instead.
+- **Fill in the app** (since 1.9.2): Generate → Image → "Fill an area (rectangle)", choose the source image and drag
+  one or more rectangles on it. With FLUX 3 a character from the project's cards goes along as a further reference
+  ("the man from the second image …"): a wrong guitarist in a finished start image was replaced by the one from the
+  card, face and war paint included, the rest of the picture pixel for pixel unchanged. Leave room for what comes in:
+  a standing person needs space above the head, a tight box cut it off. The inserted area is matched to the colours
+  around it (in the test the repainted sky was 5.6 levels off on average without it, 1.7 with it).
 - **Extend** (`outpaint=[left, top, right, bottom]` in pixels): use FLUX 3. It continues the scene on a grey border;
   because it never returns the picture exactly in place (it zoomed in by 25–42 % with a border on all sides),
   NVAI-open extends one axis at a time, measures the offset, moves the result back and puts the original in pixel for

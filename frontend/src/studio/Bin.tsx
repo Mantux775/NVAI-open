@@ -16,6 +16,7 @@
 import { useEffect, useRef, useState, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent } from 'react'
 import { api, fileUrl, type Asset, type AssetFolder } from '../api'
 import { FolderIcon } from '../components/FolderIcon'
+import { VideoStill } from '../components/VideoStill'
 import { OutputBadge, badgeOf, useOutputBadges } from '../components/LicenseBadge'
 import { t } from '../i18n'
 import type { MenuItem } from './ContextMenu'
@@ -96,23 +97,10 @@ function store(key: string, value: string) {
   }
 }
 
-/** Vorschaubild eines Videos, erst geladen, wenn es sichtbar wird (die Liste kann Hunderte enthalten). */
+/** Vorschaubild eines Videos, erst geladen, wenn es sichtbar wird (die Liste kann Hunderte enthalten); als Standbild
+ *  statt <video>, das je Vorschau einen Dekoder im Grafikspeicher hielt (VideoStill, seit 1.9.2). */
 function VideoThumb({ url }: { url: string }) {
-  const ref = useRef<HTMLVideoElement>(null)
-  const [src, setSrc] = useState<string | undefined>(undefined)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        setSrc(`${url}#t=0.1`)
-        io.disconnect()
-      }
-    })
-    io.observe(el)
-    return () => io.disconnect()
-  }, [url])
-  return <video ref={ref} src={src} preload="metadata" muted playsInline />
+  return <VideoStill url={url} />
 }
 
 function Thumb({ a }: { a: Asset }) {

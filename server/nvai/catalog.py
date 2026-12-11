@@ -3645,9 +3645,11 @@ RECOMMENDED: dict[str, dict[str, Any]] = {
     "qwen-image-2512-nvfp4": {"size": [1328, 1328]},
     "qwen-image-2512-int8": {"size": [1328, 1328]},
     "qwen-image-2512-lightning": {"size": [1328, 1328]},
-    # FLUX 3 rechnet nativ bis 4K: 1440² in 26 statt 12 s; beim Restaurieren bekam ein Gesicht mit 1 MP fremde Züge
-    "flux3-klein-nvfp4": {"size": [1440, 1440]},
-    "flux3-klein-int8": {"size": [1440, 1440]},
+    # FLUX 3 rechnet nativ bis 4K: 1440² in 26 statt 12 s; beim Restaurieren bekam ein Gesicht mit 1 MP fremde Züge.
+    # Referenzen für neue Bilder (Startbilder) mit 0,5 MP (seit 1.9.2): 1920 × 1088 mit drei Referenzen 49 statt 86 s,
+    # praktisch dasselbe Bild; beim Bearbeiten, Füllen und Erweitern bleibt es bei 1 MP (jobs._txt2img)
+    "flux3-klein-nvfp4": {"size": [1440, 1440], "reference_megapixels": 0.5},
+    "flux3-klein-int8": {"size": [1440, 1440], "reference_megapixels": 0.5},
     # Krea 2 und MOSS-Image laut Hersteller 1 bis 2 MP; Krea 2 gemessen 1408² in 37 statt 20 s
     "krea2-turbo-nvfp4": {"size": [1408, 1408]},
     "krea2-turbo-int8": {"size": [1408, 1408]},

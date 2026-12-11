@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { LoraRef, ModelInfo, StudioProject, StudioScene, StudioTakeCheck } from '../../api'
 import { locale, t } from '../../i18n'
+import { VideoStill } from '../../components/VideoStill'
 import { currentPhase, isActive, remainingSeconds, useJob, useNow } from '../jobs'
 import { ModelNeed } from '../ModelNeed'
 import { fmtLeft } from '../time'
@@ -479,11 +480,11 @@ export function takeCheckLines(c: StudioTakeCheck): { warn: boolean; text: strin
     switch (f.code) {
       case 'still': return { warn, text: t(`Bild steht fast still (${n(f.value)} px/Bild)`, `The picture barely moves (${n(f.value)} px/frame)`) }
       case 'still_part': return { warn, text: t(`Steht ${where(f.parts, true)} fast still`, `Barely moves ${where(f.parts, false)}`) }
-      case 'slow_start': return { warn, text: t(`Steht die ersten ${n(f.value, 1)} s still: im Schnitt später einsteigen oder mit Vorlauf neu erzeugen`, `Stands still for the first ${n(f.value, 1)} s: start later in the edit or generate again with a lead-in`) }
+      case 'slow_start': return { warn, text: t(`Steht ab dem Einstieg ${n(f.value, 1)} s still: im Schnitt später einsteigen oder mit längerem Vorlauf neu erzeugen (Projekt)`, `Stands still for ${n(f.value, 1)} s from the in-point: start later in the edit or generate again with a longer lead-in (project)`) }
       case 'frozen': return { warn, text: t(`${Math.round((f.value ?? 0) * 100)} % der Bildwechsel ohne jede Bewegung (eingefroren)`, `${Math.round((f.value ?? 0) * 100)} % of the frame changes without any motion (frozen)`) }
       case 'rim_still': return { warn, text: t('Hintergrund steht, nur die Bildmitte bewegt sich', 'The background stands still, only the middle moves') }
-      case 'small_face': return { warn, text: t(`Gesicht klein (${n(f.value, 0)} px Augenabstand): Augen und Mund werden oft defekt`, `Small face (${n(f.value, 0)} px between the eyes): eyes and mouth often break`) }
-      case 'tight_face': return { warn, text: t(`Gesicht knapp (${n(f.value, 0)} px Augenabstand): Augen genau ansehen`, `Face on the small side (${n(f.value, 0)} px between the eyes): look closely at the eyes`) }
+      case 'small_face': return { warn, text: t(`Gesicht klein (${n(f.value, 0)} px Augenabstand): zerfällt oft, sobald sich der Kopf bewegt; näher neu erzeugen`, `Small face (${n(f.value, 0)} px between the eyes): often falls apart as soon as the head moves; make the shot again closer`) }
+      case 'tight_face': return { warn, text: t(`Gesicht knapp (${n(f.value, 0)} px Augenabstand): hält bei ruhigem Kopf, Augen genau ansehen`, `Face on the small side (${n(f.value, 0)} px between the eyes): holds while the head stays calm, look closely at the eyes`) }
       case 'side_faces': return { warn, text: t(`${f.count ?? 1} kleine Nebengesichter (ab ${n(f.value, 0)} px): im Video werden ihre Augen oft defekt`, `${f.count ?? 1} small faces besides the main one (from ${n(f.value, 0)} px): their eyes often break in a video`) }
       default: return { warn, text: f.code }
     }
@@ -521,7 +522,7 @@ export function SceneTakes({ p, s, attention, onPick, onCheck }: {
             return (
               <button key={id} type="button" className={`st-take${sel ? ' st-sel' : ''}`} onClick={() => onPick(id)}
                 title={[head, ...lines.map((l) => `${l.warn ? '⚠' : 'ⓘ'} ${l.text}`)].filter(Boolean).join('\n')}>
-                {a?.kind === 'image' ? <img src={a.url} alt="" /> : a?.kind === 'video' ? <video src={`${a.preview ?? a.url}#t=0.1`} preload="metadata" muted /> : <span>♪</span>}
+                {a?.kind === 'image' ? <img src={a.url} alt="" /> : a?.kind === 'video' ? <VideoStill url={a.preview ?? a.url} /> : <span>♪</span>}
                 <span className="small">{takeLetter(i)}{sel ? ` · ${t('gewählt', 'chosen')}` : ''}</span>
                 {a?.check && <span className={`st-take-check${warns ? ' warn' : ''}`}>{warns ? `⚠ ${warns}` : lines.length ? 'ⓘ' : '✓'}</span>}
               </button>

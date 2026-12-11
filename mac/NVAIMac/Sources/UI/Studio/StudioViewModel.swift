@@ -838,10 +838,15 @@ final class StudioModel: ObservableObject {
             return
         }
         let host = NSHostingController(rootView: StudioMonitor(model: self, fullscreen: true).background(Color.black))
-        let w = NSWindow(contentViewController: host)
+        // Die SwiftUI-Ansicht begrenzt das Fenster nicht: Mit einer Höchstgröße aus der Ansicht verweigert AppKit das
+        // Vollbild (Nutzer 10.12.2026: „bei mac os geht vollbild von vorschau nicht“)
+        host.sizingOptions = []
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 760),
+                         styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        w.contentViewController = host
         w.title = t("Vorschau", "Preview")
         w.setContentSize(NSSize(width: 1280, height: 760))
-        w.collectionBehavior = [.fullScreenPrimary]
+        w.collectionBehavior = [.fullScreenPrimary, .managed]
         w.isReleasedWhenClosed = false
         w.backgroundColor = .black
         NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: w, queue: .main) { _ in
@@ -857,7 +862,13 @@ final class StudioModel: ObservableObject {
         monitorFull = true
         w.center()
         w.makeKeyAndOrderFront(nil)
-        w.toggleFullScreen(nil)
+        // Erst im nächsten Durchlauf ins Vollbild: direkt nach makeKeyAndOrderFront ist das Fenster noch nicht auf dem
+        // Bildschirm, und toggleFullScreen blieb ohne Wirkung
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                if w.isVisible && !w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil) }
+            }
+        }
     }
 
     // MARK: Zwischenablage (eine Art)

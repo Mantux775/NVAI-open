@@ -10,6 +10,7 @@
 import { useState, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent } from 'react'
 import type { ModelInfo, StudioProject, StudioScene } from '../../api'
 import { t } from '../../i18n'
+import { VideoStill } from '../../components/VideoStill'
 import { isActive, remainingSeconds, useJobs, useNow, type TrackedJob } from '../jobs'
 import { fmtEta, fmtLeft } from '../time'
 import { useStartImageEstimate, useStudioEstimates } from './estimates'
@@ -186,15 +187,15 @@ export function FlowBar({ p, models, active, selectedId, startRuns, jobProgress,
   )
 }
 
-/** Bild der Karte: Take, sonst Startbild. Ein Video zeigt sein Startbild, wenn es eins hat (weniger Verbindungen zum
- *  Server als ein weiteres Video-Element), sonst sein erstes Bild. */
+/** Bild der Karte: Take, sonst Startbild. Ein Video zeigt sein Startbild, wenn es eins hat, sonst sein erstes Bild als
+ *  Standbild (VideoStill, seit 1.9.2: kein Video-Element und kein Dekoder im Grafikspeicher je Karte). */
 function CardPicture({ p, s }: { p: StudioProject; s: StudioScene }) {
   if (s.lane !== 'video') return <span aria-hidden="true">♪</span>
   const start = s.params?.image_asset_id ? p.assets[s.params.image_asset_id] : undefined
   const take = s.take ? p.assets[s.take] : undefined
   if (take?.kind === 'image') return <img src={take.url} alt="" loading="lazy" draggable={false} />
   if (start && (!take || take.kind === 'video')) return <img src={start.url} alt="" loading="lazy" draggable={false} />
-  if (take?.kind === 'video') return <video src={`${take.preview ?? take.url}#t=0.1`} preload="metadata" muted />
+  if (take?.kind === 'video') return <VideoStill url={take.preview ?? take.url} />
   return null
 }
 

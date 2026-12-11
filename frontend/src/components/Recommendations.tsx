@@ -69,6 +69,21 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
+      // Gemessen an zwei Startbildern eines Musikvideos gegen FLUX 3 (vier Referenzen, gleiche Prompts und Seeds)
+      head: t('MiniMax H3-Image: Richtung und Bauweise', 'MiniMax H3-Image: direction and construction'),
+      text: t(
+        'In EU, UK, Südkorea und USA nur mit eigener Lizenz. Bei zwei Startbildern mit vier Referenzen stimmten '
+          + 'Fahrtrichtung und Bauweise (Truck folgt, Gurtgeschirr im Rahmen) in 8 von 8 Bildern, bei FLUX 3 in 1 von 4; '
+          + 'Figuren trafen beide. Zwei Bilder 149–165 s statt 116–119 s, Farben kräftiger. Referenzen heißen '
+          + '<Picture 1>, <Picture 2> …; die Character-Swap-LoRA tauscht eine Person gegen eine Karte (rund 1 MP).',
+        'In the EU, UK, South Korea and USA only with a separate license. On two start images with four references, '
+          + 'driving direction and construction (the truck follows, a harness in the frame) were right in 8 of 8 '
+          + 'pictures, with FLUX 3 in 1 of 4; both matched the characters. Two pictures 149–165 s instead of 116–119 s, '
+          + 'stronger colors. References are <Picture 1>, <Picture 2> …; the Character Swap LoRA replaces a person '
+          + 'with a card (about 1 MP).',
+      ),
+    },
+    {
       head: t('Krea 2: Bildausschnitt nennen', 'Krea 2: state the framing'),
       text: t(
         'Ohne „medium shot from the waist up, his whole head inside the frame“ fehlte der Kopf in drei von drei '
@@ -91,12 +106,15 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       text: t(
         'Bei ganzen Figuren in 1920 × 1088 ist der Kopf rund 100 px groß; FLUX 3 malte die Augen dann schief oder '
           + 'ungleich (alle Kandidaten zweier Reihen). Ab den Knien oder näher zeigen und die Augen in voller Größe prüfen. '
-          + 'NVAI misst den Augenabstand jedes Bildes: Unter ~30 px (bei 1080 Zeilen) wurden die Augen im Video defekt, '
-          + 'und Nachrechnen machte das Gesicht schief; dann näher neu erzeugen, nur mit den Personen, die es braucht.',
+          + 'NVAI misst den Augenabstand jedes Bildes (bei 1080 Zeilen): Unter 40 px zerfiel das Gesicht im Video, sobald '
+          + 'sich der Kopf bewegte (34 px: 2 von 2), ab etwa 70 px hielt es auch beim Singen und Brüllen. Dann näher neu '
+          + 'erzeugen, nur mit den Personen, die es braucht; Nachrechnen unter 30 px machte das Gesicht schief.',
         'With whole figures in 1920 × 1088 the head is about 100 px; FLUX 3 then drew uneven or crooked eyes (every '
           + 'candidate in two batches). Show people from the knees up or closer and check the eyes at full size. '
-          + 'NVAI measures the distance between the eyes in every image: under ~30 px (at 1080 rows) the eyes broke in '
-          + 'the video and recomputing made the face crooked; then make the shot again closer, with only the people it needs.',
+          + 'NVAI measures the distance between the eyes in every image (at 1080 rows): under 40 px the face fell apart in '
+          + 'the video as soon as the head moved (34 px: 2 of 2), from about 70 px it held even while singing and '
+          + 'shouting. Then make the shot again closer, with only the people it needs; recomputing under 30 px made the '
+          + 'face crooked.',
       ),
     },
     {
@@ -119,6 +137,23 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
         'Name what becomes visible behind it (“the driver sits at the wheel”), otherwise the seats stay empty. Look at '
           + 'the edges of the removed part at full size: wires, a strut and a diamond pattern stayed in 4 of 20 pictures; '
           + 'fill leftovers with a mask (everything outside stays pixel for pixel), that worked 4 of 4.',
+      ),
+    },
+    {
+      head: t('Mit einer Maske füllen (FLUX 3)', 'Filling with a mask (FLUX 3)'),
+      text: t(
+        'Im Prompt nur beschreiben, was in die Fläche gehört (Material, Form, was dahinter liegt), nicht das ganze Bild: '
+          + 'ein Prompt fürs ganze Bild kam 2 von 2 Mal als ganze Szene im Kleinen in der Fläche zurück, nur die Fläche '
+          + 'beschrieben war 2 von 2 sauber. Die Maske eng halten, aber mit Platz für das Neue (eine stehende Person: bis '
+          + 'über den Kopf, sonst wird er abgeschnitten). Eine Person einsetzen: ihr Porträt als Referenz dazu („the man '
+          + 'from the second image …“), unter Generieren → Bild per „Fläche füllen (Rechteck)“ und Karte aus dem Projekt; '
+          + 'nur in Worten beschrieben kam 2 von 2 ein fremdes Gesicht.',
+        'Describe only what belongs in the area (material, shape, what lies behind it), not the whole picture: a prompt '
+          + 'for the whole picture came back as the entire scene in miniature inside the area 2 of 2 times, describing '
+          + 'the area alone was clean 2 of 2. Keep the mask tight, but leave room for what comes in (a standing person: '
+          + 'up to above the head, otherwise it gets cut off). To put a person in, add their portrait as a reference (“the '
+          + 'man from the second image …”), under Generate → Image with “Fill an area (rectangle)” and a card from the '
+          + 'project; described in words only, the face was a stranger’s 2 of 2 times.',
       ),
     },
     {
@@ -234,14 +269,41 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
+      head: t('LTX-2.5: Startbild-Kompression 33', 'LTX-2.5: start image compression 33'),
+      text: t(
+        'Je mehr sich bewegen soll (Fahrzeuge, Staub, Hintergrund), desto mehr hilft eine stärkere Kompression des '
+          + 'Startbilds: Mit 33 statt 18 bewegte sich das Bild an drei Fahrzeug-Einstellungen 1,3- bis 2,7-mal so stark, '
+          + 'der Hintergrund bis 3,5-mal, Gesichter blieben gleich stabil. Vorgabe seit 1.9.2, unter „Feineinstellung“ '
+          + 'änderbar; 0 hält sich am engsten an das Startbild.',
+        'The more should move (vehicles, dust, background), the more a stronger compression of the start image helps: '
+          + 'with 33 instead of 18 the picture moved 1.3 to 2.7 times as much on three vehicle shots, the background up '
+          + 'to 3.5 times, faces stayed equally stable. Default since 1.9.2, adjustable under “Advanced settings”; 0 '
+          + 'stays closest to the start image.',
+      ),
+    },
+    {
+      // Gemessen 11.12.2026 (notizen/gpu.md): derselbe 1080p-DFR-Clip 164 s ohne, 328 s mit 3–5 GB Browser-Last
+      head: t('Grafikspeicher: Video-Tabs zu', 'Video memory: close video tabs'),
+      text: t(
+        'Während langer Videoläufe keine Browser-Tabs offen halten, die viele Videos zeigen oder abspielen: Derselbe '
+          + '1080p-Clip brauchte bei freier Karte 164 s, 328 s, solange der Browser 3–5 GB hielt. Studio und Verlauf '
+          + 'zeigen seit 1.9.2 Standbilder statt Video-Vorschauen (vorher rund 32 MB je Vorschau).',
+        'Keep browser tabs that show or play many videos closed during long video renders: the same 1080p clip took '
+          + '164 s with the card free and 328 s while the browser held 3–5 GB. Since 1.9.2 the Studio and History show '
+          + 'still pictures instead of video previews (before: about 32 MB per preview).',
+      ),
+    },
+    {
       head: t('LTX-2.5: Anlauf nach dem Startbild', 'LTX-2.5: the ramp after the start image'),
       text: t(
-        'Nach dem Startbild steht das Bild 0,6–1,2 s, bevor es sich bewegt (gemessen an 21 Clips). Rund 1,4 s länger '
-          + 'erzeugen und im Schnitt danach einsteigen; die Handlung als schon laufend beschreiben („is singing“), nicht '
-          + '„starts to“. Der Prüfschritt meldet „steht die ersten … s still“.',
-        'After the start image the picture stands for 0.6–1.2 s before it moves (measured on 21 clips). Generate about '
-          + '1.4 s longer and start the clip after that in the edit; write the action as already going (“is singing”), '
-          + 'not “starts to”. The take check reports “stands still for the first … s”.',
+        'Nach dem Startbild steht das Bild 0,6–1,2 s, bevor es sich bewegt (gemessen an 21 Clips). Das Studio erzeugt '
+          + 'Szenen mit Startbild deshalb 1,4 s länger und steigt im Schnitt danach ein (Projekt: „Vorlauf nach dem '
+          + 'Startbild“); die Handlung als schon laufend beschreiben („is singing“), nicht „starts to“. Der Prüfschritt '
+          + 'meldet, was ab dem Einstieg noch steht.',
+        'After the start image the picture stands for 0.6–1.2 s before it moves (measured on 21 clips). The Studio '
+          + 'therefore generates scenes with a start image 1.4 s longer and starts the clip after that (project: '
+          + '“Lead-in after the start image”); write the action as already going (“is singing”), not “starts to”. The '
+          + 'take check reports what still stands from the in-point.',
       ),
     },
     {

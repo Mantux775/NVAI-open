@@ -283,6 +283,9 @@ def features_for(entry: dict[str, Any]) -> dict[str, Any]:
                               for s in feats["sizes"]]
         if feats.get("min_compute"):
             _hardware_limits(feats)
+        # LTX in ComfyUI: Kompression des Startbilds wählbar (seit 1.9.2), Vorgabe workflows.LTX_IMG_COMPRESSION
+        if wf in ("ltx25", "ltx23"):
+            feats.setdefault("img_compression", workflows.LTX_IMG_COMPRESSION)
         return _vulkan_presets(entry, _radeon_presets(entry, feats))
     d = workflows.defaults_for(wf)
     base: dict[str, Any] = {

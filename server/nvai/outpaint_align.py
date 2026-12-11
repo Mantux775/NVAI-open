@@ -173,6 +173,87 @@ INPAINT_GREY = (128, 128, 128)           # wie ImagePadForOutpaint beim Erweiter
 INPAINT_VEIL = 1.0                       # Deckkraft des Graus beim Füllen (1,0 = flach)
 INPAINT_MARGIN = 0.35                    # Umgebung um die Maske, Anteil ihrer längeren Seite
 INPAINT_SCALES = np.arange(0.92, 1.0901, 0.01)
+INPAINT_GREY_TOL = 6                     # so nah am Grau (je Kanal) und dabei flach: stehengebliebenes Grau
+INPAINT_TONE_RING = 3                    # Farbabgleich: Ring um die Fläche, so viele Säume breit
+INPAINT_TONE_CLIP = 48.0                 # größter Unterschied je Pixel, der zählt (Ausrichtungsfehler an Kanten)
+
+
+def _box_mean(a: np.ndarray, r: int) -> np.ndarray:
+    """Mittel über ein Quadrat mit Radius r (Integralbild), gleiche Größe wie a."""
+    pad = np.pad(a, r, mode="edge").astype(np.float64)
+    c = pad.cumsum(0).cumsum(1)
+    c = np.pad(c, ((1, 0), (1, 0)))
+    n = 2 * r + 1
+    h, w = a.shape
+    return (c[n:n + h, n:n + w] - c[:h, n:n + w] - c[n:n + h, :w] + c[:h, :w]) / (n * n)
+
+
+def grey_left(img: Image.Image, marked: Image.Image) -> float:
+    """Anteil der markierten Fläche, die nach dem Füllen noch flach grau ist (Music Clip 10.12.2026: mit einem
+    Porträt als zweiter Referenz ließ FLUX 3 eine von zwei Maskenflächen grau stehen, 1 von 2)."""
+    a = np.asarray(img.convert("RGB"), dtype=np.float32)
+    m = np.asarray(marked, dtype=np.uint8) > 127
+    if not m.any():
+        return 0.0
+    near = (np.abs(a - np.array(INPAINT_GREY, dtype=np.float32)) <= INPAINT_GREY_TOL).all(axis=2)
+    g = a.mean(axis=2)
+    var = _box_mean(g * g, 4) - _box_mean(g, 4) ** 2
+    flat = var < 4.0
+    return float((near & flat & m).sum()) / float(m.sum())
+
+
+def _membrane(values: np.ndarray, known: np.ndarray, iters: int) -> np.ndarray:
+    """Glatteste Fläche (Laplace, Jacobi-Schritte mit Randwerten wie am Rand): an `known` fest die Werte, dazwischen
+    das Mittel der Nachbarn. values: H × W × C, known: H × W."""
+    f = values.copy()
+    f[~known] = values[known].mean(axis=0)
+    free = ~known
+    for _ in range(iters):
+        q = np.pad(f, ((1, 1), (1, 1), (0, 0)), mode="edge")
+        avg = 0.25 * (q[:-2, 1:-1] + q[2:, 1:-1] + q[1:-1, :-2] + q[1:-1, 2:])
+        f[free] = avg[free]
+    return f
+
+
+def tone_field(orig: np.ndarray, aligned: np.ndarray, marked: np.ndarray, grow: int) -> np.ndarray:
+    """Glattes Feld (H × W × 3), um das das Ergebnis angehoben wird, damit es am Rand der Fläche die Farbe des
+    Originals trifft (seit 1.9.2). FLUX verschiebt im neu gemalten Ausschnitt Helligkeit und Farbe leicht, und nicht
+    überall gleich; auf glatten Flächen blieb so ein Rechteck sichtbar (Test 10.12.2026, Himmel hinter einer
+    eingesetzten Figur: oben innen 17 Stufen dunkler, links 14 heller). Gemessen wird Original − Ergebnis in einem Ring
+    um die Fläche, wo das Modell das Original sah; ruhige Stellen zählen, Kanten nicht (dort stecken
+    Ausrichtungsfehler). Auf einem groben Raster wird daraus eine Membran: am Ring dessen Unterschied, in der Fläche
+    glatt dazwischen (wie beim Produktdruck), dann weich auf volle Größe gebracht. Ein großes Weichzeichnen mischte
+    oben und links und traf keine Seite."""
+    m = marked > 127
+    if not m.any():
+        return np.zeros_like(orig)
+    h, w = m.shape
+    ring = (_box_mean(m.astype(np.float32), INPAINT_TONE_RING * grow) > 1e-6) & ~m
+    g = orig.mean(axis=2)
+    gy, gx = np.gradient(g)
+    weight = (ring * np.exp(-(gx * gx + gy * gy) / 36.0)).astype(np.float32)
+    if weight.sum() < 50:
+        return np.zeros_like(orig)
+    diff = np.clip(orig - aligned, -INPAINT_TONE_CLIP, INPAINT_TONE_CLIP).astype(np.float32)
+    cell = max(4, round(grow / 2))
+    gh, gw = -(-h // cell), -(-w // cell)
+    pad_w = np.zeros((gh * cell, gw * cell), np.float32)
+    pad_w[:h, :w] = weight
+    pad_d = np.zeros((gh * cell, gw * cell, 3), np.float32)
+    pad_d[:h, :w] = diff * weight[..., None]
+    sw = pad_w.reshape(gh, cell, gw, cell).sum(axis=(1, 3))
+    sd = pad_d.reshape(gh, cell, gw, cell, 3).sum(axis=(1, 3))
+    known = sw > 0.25 * cell * cell
+    if known.sum() < 4:
+        return np.zeros_like(orig)
+    coarse = np.zeros((gh, gw, 3), np.float32)
+    coarse[known] = sd[known] / sw[known][:, None]
+    field = _membrane(coarse, known, iters=max(200, 2 * (gh + gw) * 4))
+    out = np.empty((h, w, 3), np.float32)
+    for c in range(3):
+        big = Image.fromarray(field[..., c], mode="F").resize((gw * cell, gh * cell), Image.BILINEAR)
+        out[..., c] = np.asarray(big, dtype=np.float32)[:h, :w]
+    return out
 
 
 def _inpaint_masks(mask: Image.Image, size: tuple[int, int]) -> tuple[Image.Image, int]:
@@ -241,10 +322,16 @@ def inpaint_composite(result: Image.Image, original: Image.Image, mask: Image.Im
     outer = marked.filter(ImageFilter.GaussianBlur(grow / 4)).point(lambda v: 255 if v > 8 else 0)
     soft = np.asarray(outer.filter(ImageFilter.GaussianBlur(grow / 4)), dtype=np.float32) / 255.0
     k = np.maximum(np.asarray(marked, dtype=np.float32) / 255.0, soft)
-    out = k[..., None] * np.asarray(aligned, dtype=np.float32) + (1 - k[..., None]) * np.asarray(orig, dtype=np.float32)
+    o = np.asarray(orig, dtype=np.float32)
+    a = np.asarray(aligned, dtype=np.float32)
+    # Farbabgleich (seit 1.9.2): das Ergebnis am Rand der Fläche auf die Farbe des Originals bringen
+    tone = tone_field(o, a, np.asarray(marked), grow)
+    out = k[..., None] * (a + tone) + (1 - k[..., None]) * o
     full.paste(Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8)), box[:2])
+    inside = np.asarray(marked) > 127
     info = {"scale": round(float(s), 4), "dx": round(px, 1), "dy": round(py, 1), "score": round(score, 3),
-            "box": list(box)}
+            "box": list(box), "grey_left": round(grey_left(aligned, marked), 3),
+            "tone": round(float(np.abs(tone[inside]).mean()), 2) if inside.any() else 0.0}
     return full, info
 
 

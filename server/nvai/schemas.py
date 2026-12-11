@@ -46,8 +46,10 @@ class GenerateImageRequest(BaseModel):
                         "features.negative_prompt in /api/models sagt es je Modell"
     )
     model_id: str | None = Field(None, description="Modell aus der Registry; None = aktives")
-    width: int = Field(1024, ge=256, le=2560, multiple_of=8)
-    height: int = Field(1024, ge=256, le=2560, multiple_of=8)
+    # Bis 6272 je Seite (MiniMax-H3-Image, Arbeitsbereich 4 bis 20 MP); die Grenze je Modell prüft jobs._txt2img
+    # (features.max_side, sonst 2560 wie bisher)
+    width: int = Field(1024, ge=256, le=6272, multiple_of=8)
+    height: int = Field(1024, ge=256, le=6272, multiple_of=8)
     steps: int | None = Field(None, ge=1, le=150)
     cfg: float | None = Field(None, ge=0.0, le=30.0)
     seed: int | None = None
@@ -84,6 +86,11 @@ class GenerateImageRequest(BaseModel):
         None, description="Nur FLUX 3: den Prompt vorher vom mitgelieferten Upsampler zur vollen "
                           "Bildbeschreibung ausbauen lassen. None = Modellstandard (an)"
     )
+    reference_megapixels: float | None = Field(
+        None, gt=0.05, le=4.0, description="FLUX 3: Groesse je Referenzbild in Megapixeln (seit 1.9.2). Leer = Vorwahl "
+                                            "des Modells: 0.5 fuer neue Bilder aus Referenzen (1920 x 1088 mit drei "
+                                            "Referenzen 49 statt 86 s, praktisch gleiches Bild), 1.0 beim Bearbeiten, "
+                                            "Fuellen und Erweitern")
     reference_asset_ids: list[str] = Field(
         default_factory=list, max_length=10,
         description="Nur FLUX 3 und Qwen-Image 2.1: bis zu 10 Bild-Assets als Referenz -- zum "
@@ -263,6 +270,15 @@ class GenerateVideoRequest(BaseModel):
     audio_pad: bool = Field(
         False, description="Mit audio_asset_id: Ist frames laenger als der Ton, das Video nicht auf den Ton kuerzen, "
                            "sondern den Ton mit Stille auffuellen (das Studio gibt so die Laenge der Szene vor)")
+    img_compression: int | None = Field(
+        None, ge=0, le=100, description="LTX-2.5: Kompression des Startbilds (LTXVPreprocess), leer = 33 (seit 1.9.2, "
+                                        "vorher fest 18). Höher löst das Video stärker vom Startbild: mit 33 statt 18 "
+                                        "gemessen 1,3- bis 2,7-mal mehr Bewegung; 0 hält sich am engsten an das Bild")
+    lead_in_s: float = Field(
+        0.0, ge=0.0, le=3.0, description="Vorlauf in Sekunden (seit 1.9.2): frames enthaelt ihn schon; ein "
+                                         "vorgegebener Ton bekommt so viel Stille davor, und meta.lead_in_s sagt dem "
+                                         "Studio, ab wo der Schnitt einsteigt (LTX-2.5 steht nach dem Startbild "
+                                         "0,6-1,2 s still)")
     motion_speed: float = Field(
         1.0, gt=0.0, le=1.0, description="LTX-2.5: Zeitlupe, 1 = Echtzeit, 0.5 = 2x, 0.2 = 5x, 0.1 = 10x "
                                           "langsamer; verlaesslich mit der Slow-Motion-LoRA")

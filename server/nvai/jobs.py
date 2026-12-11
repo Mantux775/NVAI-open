@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import heapq
+import itertools
 import json
 import random
 import subprocess
@@ -31,7 +33,7 @@ Handler = Callable[[Job, "JobContext"], Awaitable[list[str]]]
 # Zwei getrennte Queues: die GPU traegt nur einen Job gleichzeitig, Downloads
 # sind reine Netzwerkarbeit. Wuerden sie sich eine Queue teilen, blockierte ein
 # 20-GB-Download jede Generierung.
-_gpu_queue: asyncio.Queue[str] | None = None
+_gpu_queue: _GpuQueue | None = None
 _io_queue: asyncio.Queue[str] | None = None
 # Experimentell seit 0.5: Liegen die Sprachmodelle auf einer eigenen Karte, laufen
 # Textjobs ("Prompt ausbauen") in einer eigenen Schlange neben den Bildjobs.
@@ -61,6 +63,33 @@ _job_lang: dict[str, str] = {}
 IO_KINDS = {"download"}
 TEXT_KINDS = {"expand_prompt"}
 RENDER_KINDS = {"studio_export", "vhs_clean", "text_restore"}  # Render: laeuft neben GPU-Auftraegen (nur CPU)
+# Kurze Auftraege zuerst (seit 1.9.2; Music Clip 10.12.2026: eine Korrektur am Startbild wartete hinter 26 Videos rund
+# drei Stunden): Bilder, Ton, Sprache, Prompt ausbauen, 3D und Charakterblaetter ziehen in der GPU-Schlange an Videos,
+# Training und allem anderen vorbei; innerhalb einer Stufe bleibt die Reihenfolge des Eingangs. Der laufende Auftrag
+# wird nie unterbrochen.
+# Größte Bildseite, wenn das Modell keine eigene nennt (features.max_side; MiniMax-H3-Image bis 6272)
+IMAGE_MAX_SIDE = 2560
+SHORT_KINDS = {"txt2img", "restore", "txt2audio", "tts", "expand_prompt", "img23d", "character_sheet"}
+
+
+class _GpuQueue(asyncio.Queue):
+    """asyncio.Queue mit zwei Stufen (SHORT_KINDS vorn), sonst gleich: put/get mit der Job-ID, qsize zaehlt alle."""
+
+    def _init(self, maxsize: int) -> None:
+        self._queue: list[tuple[int, int, str]] = []
+        self._seq = itertools.count()
+
+    def _put(self, item: str) -> None:
+        try:
+            job = db.get_job(item)
+            short = job is not None and job.kind in SHORT_KINDS
+        except Exception:  # noqa: BLE001 - im Zweifel hinten anstellen wie bisher
+            short = False
+        heapq.heappush(self._queue, (0 if short else 1, next(self._seq), item))
+
+    def _get(self) -> str:
+        return heapq.heappop(self._queue)[2]
+
 
 # Wohin die Dateien eines fertigen Auftrags gehören, bevor job.done rausgeht: Das Studio legt die seiner Projekte in
 # deren Ordner (seit 0.5.15; studio.py setzt den Haken, jobs.py kennt das Studio nicht). Läuft in einem Thread.
@@ -488,7 +517,7 @@ def dismiss_job(job_id: str) -> dict[str, Any]:
 async def start() -> None:
     global _gpu_queue, _io_queue, _text_queue, _render_queue, _loop
     _loop = asyncio.get_running_loop()
-    _gpu_queue = asyncio.Queue()
+    _gpu_queue = _GpuQueue()
     _io_queue = asyncio.Queue()
     _text_queue = asyncio.Queue()
     _render_queue = asyncio.Queue()
@@ -921,6 +950,7 @@ def master_path(asset: Any) -> Path | None:
 # Reserve beim Erweitern (Anteil der Bildseite) und Mindest-Korrelation, darunter wird neu gerechnet.
 OUTPAINT_RESERVE = 0.08
 OUTPAINT_MIN_SCORE = 0.9
+INPAINT_MAX_GREY = 0.08  # Füllen: mehr als 8 % der Fläche noch flach grau -> einmal mit anderem Seed (seit 1.9.2)
 
 
 async def _outpaint_passes(ctx: JobContext, entry: dict[str, Any], p: dict[str, Any],
@@ -1033,7 +1063,8 @@ async def _inpaint_by_reference(entry: dict[str, Any], p: dict[str, Any], graph:
                                 on_progress: Any) -> tuple[list[Path], dict[str, Any]]:
     """Fuellen per Referenzbild (_prepare_inpaint_reference): rechnen, jede Variante am Bild
     ausrichten und nur den Maskenbereich einsetzen. Wie beim Erweitern: stark umgebaut
-    (Korrelation unter 0,9) -> einmal mit anderem Seed neu, die bessere bleibt."""
+    (Korrelation unter 0,9) oder Grau stehen gelassen (ueber INPAINT_MAX_GREY der Flaeche) -> einmal
+    mit anderem Seed neu, die bessere bleibt."""
     input_dir = config.COMFY_ROOT / "input"
     fill = p["inpaint_reference"]
     original, mask = input_dir / fill["original"], input_dir / fill["mask"]
@@ -1044,18 +1075,25 @@ async def _inpaint_by_reference(entry: dict[str, Any], p: dict[str, Any], graph:
         tmp.replace(path)
         return info
 
+    def better(first: dict[str, Any], second: dict[str, Any]) -> bool:
+        """Ist die Wiederholung besser? Stehengebliebenes Grau zählt vor der Ausrichtung."""
+        g1, g2 = first.get("grey_left", 0.0), second.get("grey_left", 0.0)
+        if g1 > INPAINT_MAX_GREY or g2 > INPAINT_MAX_GREY:
+            return g2 < g1
+        return second["score"] > first["score"]
+
     outs = await comfy.run_workflow(graph, on_progress=on_progress, timeout=900.0)
     measured = []
     for k, out in enumerate(outs):
         info = await align(out)
-        if info["score"] < OUTPAINT_MIN_SCORE:
+        if info["score"] < OUTPAINT_MIN_SCORE or info.get("grey_left", 0.0) > INPAINT_MAX_GREY:
             retry_graph, _ = workflows.build(entry, {**p, "seed": seed + 1000 + k, "batch_size": 1})
             if lora_files:
                 loras.apply(retry_graph, lora_files)
             retry = await comfy.run_workflow(retry_graph, timeout=900.0)
             if retry:
                 second = await align(retry[0])
-                if second["score"] > info["score"]:
+                if better(info, second):
                     retry[0].replace(out)
                     info = {**second, "retried": True}
                 else:
@@ -1345,6 +1383,10 @@ async def _prepare_outpaint(p: dict[str, Any], entry: dict[str, Any], ref_ids: l
 INPAINT_INSTRUCTION = ("Fill the flat grey area with new content that blends seamlessly into the picture, "
                        "with the same light, perspective and style, and keep everything outside the grey "
                        "area unchanged.")
+# Mit weiteren Referenzen (seit 1.9.2): das graue Bild ist das erste, die anderen zeigen, was hineingehört
+INPAINT_INSTRUCTION_REFS = ("Fill the flat grey area in the first image with new content that blends seamlessly into "
+                            "it, with the same light, perspective and style, and keep everything outside the grey area "
+                            "unchanged. The other images show what belongs in it.")
 # So viele Pixel bekommt der Ausschnitt um die Maske beim Fuellen (FLUX 3 rechnet nativ bei 1 MP);
 # kleine Masken werden dafuer vergroessert, grosse verkleinert, eingesetzt wird in Originalgroesse.
 INPAINT_PIXELS = 1_000_000
@@ -1361,11 +1403,9 @@ async def _prepare_inpaint_reference(p: dict[str, Any], ref_ids: list[str]) -> N
     Moewe aufs Wasser gesetzt. Vorhandenes umschreiben (Schild) gelingt besser ohne Grau, als
     Bearbeitung mit Referenzbild ("Ueberarbeiten" im Add-on); grau malte FLUX ein neues Schild.
     """
-    if len(ref_ids) != 1 or p.get("image_asset_id"):
-        raise RuntimeError(t("Fuellen mit einer Maske nimmt genau ein Bild (image_asset_id), keine "
-                             "weiteren Referenzen.",
-                             "Filling with a mask takes exactly one image (image_asset_id), no further "
-                             "references."))
+    if not ref_ids or p.get("image_asset_id"):
+        raise RuntimeError(t("Fuellen mit einer Maske braucht das Ausgangsbild (image_asset_id).",
+                             "Filling with a mask needs the source image (image_asset_id)."))
     asset = db.get_asset(ref_ids[0])
     dims = imagesize.size(config.ASSET_DIR / asset.filename) if asset else None
     if dims is None:
@@ -1373,6 +1413,7 @@ async def _prepare_inpaint_reference(p: dict[str, Any], ref_ids: list[str]) -> N
                              "Cannot read the source image size (PNG, JPEG or WebP)."))
     mask = _stage_image(p["mask_asset_id"], t("Maske", "Mask"))
     original = p["reference_images"][0]
+    extras = p["reference_images"][1:]  # weitere Referenzen, z. B. das Porträt einer Figur, die hinein soll
     input_dir = config.COMFY_ROOT / "input"
     grey = input_dir / f"nvai_fill_{uuid.uuid4().hex[:8]}.png"
     try:
@@ -1386,12 +1427,13 @@ async def _prepare_inpaint_reference(p: dict[str, Any], ref_ids: list[str]) -> N
     scale = (INPAINT_PIXELS / (cw * ch)) ** 0.5
     p["width"] = min(2048, max(256, round(cw * scale / 16) * 16))
     p["height"] = min(2048, max(256, round(ch * scale / 16) * 16))
-    p["reference_images"] = [grey.name]
+    p["reference_images"] = [grey.name, *extras]
     p["inpaint_reference"] = {"original": original, "mask": mask, "size": list(dims)}
     prompt = p.get("prompt", "").strip()
-    if not prompt.startswith(INPAINT_INSTRUCTION):
-        p["prompt"] = (f"{INPAINT_INSTRUCTION} Fill it with: {prompt}" if prompt else
-                       f"{INPAINT_INSTRUCTION} Continue the surrounding scene so that the area fits in naturally.")
+    instruction = INPAINT_INSTRUCTION_REFS if extras else INPAINT_INSTRUCTION
+    if not prompt.startswith((INPAINT_INSTRUCTION, INPAINT_INSTRUCTION_REFS)):
+        p["prompt"] = (f"{instruction} Fill it with: {prompt}" if prompt else
+                       f"{instruction} Continue the surrounding scene so that the area fits in naturally.")
 
 
 @register("txt2img")
@@ -1407,9 +1449,30 @@ async def _txt2img(job: Job, ctx: JobContext) -> list[str]:
     # angerauschtes Startbild -- dafuer sind sie trainiert. Ein Startbild wird dort
     # deshalb zur ersten Referenz.
     feats = registry.features_for(entry)
+    # Größe je Modell (seit 1.9.2): Die Anfrage nimmt bis 6272 je Seite für MiniMax-H3-Image (features.max_side),
+    # alle anderen Modelle bleiben bei 2560 wie bisher
+    max_side = int(feats.get("max_side") or IMAGE_MAX_SIDE)
+    if max(int(p.get("width") or 0), int(p.get("height") or 0)) > max_side:
+        raise RuntimeError(t(
+            f"'{_name(entry)}' rechnet höchstens {max_side} Pixel je Seite. Bitte ein kleineres Format wählen.",
+            f"'{_name(entry)}' renders at most {max_side} pixels per side. Please choose a smaller size."))
     by_reference = feats.get("references", 0) > 0
     style_refs = feats.get("reference_kind") == "style"
     ref_ids = [a for a in (p.get("reference_asset_ids") or []) if a]
+    # Startbilder aus Referenzen (seit 1.9.2): Referenzen mit der Vorwahl des Modells (features.recommended, FLUX 3:
+    # 0,5 statt 1 MP); gemessen 1920 × 1088 mit drei Referenzen 49 statt 86 s bei praktisch gleichem Bild. Nicht beim
+    # Bearbeiten, Füllen und Erweitern: Dort ist das Ausgangsbild die erste Referenz, kleiner kostete es Detail.
+    rec_mp = (feats.get("recommended") or {}).get("reference_megapixels")
+    if (rec_mp and ref_ids and p.get("reference_megapixels") is None and not p.get("image_asset_id")
+            and not p.get("mask_asset_id") and not any(p.get("outpaint") or [])):
+        p["reference_megapixels"] = rec_mp
+    # Füllen mit Maske und Figur (seit 1.9.2; Music Clip 10.12.2026: eine Person, nur in Worten in eine Maske
+    # beschrieben, bekam 2 von 2 ein fremdes Gesicht): Ausgangsbild + Maske + weitere Referenzen (das Porträt der
+    # Figur). Das Ausgangsbild wird zur ersten Referenz, außerhalb der Maske bleibt es pixelgleich.
+    if (by_reference and not style_refs and p.get("image_asset_id") and ref_ids and p.get("mask_asset_id")
+            and feats.get("mask") == "reference"):
+        ref_ids = [p.pop("image_asset_id"), *ref_ids]
+        p["reference_asset_ids"] = ref_ids
     # Stil-Referenzen (Krea 2) bearbeiten nichts: Ein Startbild bleibt dort Bild-zu-Bild.
     if by_reference and not style_refs and p.get("image_asset_id") and not ref_ids:
         ref_ids = [p.pop("image_asset_id")]
@@ -1983,13 +2046,13 @@ def _stage_audio(asset_id: str) -> tuple[str, float | None]:
     return comfy.stage_input(src), float(seconds) if seconds else None
 
 
-async def _pad_staged_audio(name: str, seconds: float) -> str:
+async def _pad_staged_audio(name: str, seconds: float, lead: float = 0.0) -> str:
     """Den nach ComfyUIs input/ gelegten Ton (Name aus _stage_audio) als WAV mit Stille auf `seconds` Sekunden
     verlaengern, neben die Kopie (seit 0.5.26); liefert den Namen fuer LoadAudio. Das Aufraeumen in
     comfy.stage_input erfasst die Datei wie jede andere Kopie (Praefix nvai_)."""
     folder = config.COMFY_ROOT / "input"
     out = f"nvai_{uuid.uuid4().hex[:8]}.wav"
-    await _video_tool("pad-audio", folder / name, folder / out, f"{seconds:.4f}")
+    await _video_tool("pad-audio", folder / name, folder / out, f"{seconds:.4f}", f"{lead:.4f}")
     return out
 
 
@@ -2245,15 +2308,19 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
         p["end_image"] = _stage_image(p["end_image_asset_id"], t("Endbild", "End image"))
     if p.get("audio_asset_id"):
         p["audio_input"], seconds = _stage_audio(p["audio_asset_id"])
+        lead = float(p.get("lead_in_s") or 0.0)  # Vorlauf (seit 1.9.2): so viel Stille vor den Ton, frames hat ihn
         if seconds:
+            seconds += lead
             # Das Video ist mindestens so lang wie der Ton (hoechstens 20 s), auf das 8n+1-Raster aufgerundet; bis zum
             # Ende des Videos folgt Stille (seit 0.5.26: vorher abgerundet, dann fehlten bis zu 0,29 s vom Satzende,
             # und im Studio blieb nach dem Clip eine schwarze Luecke). audio_pad: eine laengere angegebene Laenge
             # behalten (das Studio gibt so die Laenge der Szene vor) und den Ton bis dahin mit Stille auffuellen.
             need = workflows.ltx_frames_for_seconds(min(seconds, workflows.LTX25_MAX_SECONDS), fps, at_least=True)
             frames = max(frames, need) if p.get("audio_pad") else need
-            if frames / fps > seconds + 0.001:
-                p["audio_input"] = await _pad_staged_audio(p["audio_input"], frames / fps)
+            if frames / fps > seconds + 0.001 or lead:
+                p["audio_input"] = await _pad_staged_audio(p["audio_input"], frames / fps, lead)
+        elif lead:  # Länge des Tons unbekannt: die Stille davor trotzdem, sonst schnitte der Einstieg den Anfang ab
+            p["audio_input"] = await _pad_staged_audio(p["audio_input"], frames / fps, lead)
         p["auto_duration"] = False
     p["frames"] = frames
 
@@ -2275,6 +2342,8 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
         # Latent-Kette: so viele Bilder am Anfang stammen vom Video chain_asset_id (das Studio blendet darueber)
         "chain_asset_id": p.get("chain_asset_id") if extension is None else None,
         "carry_frames": carry or None,
+        # Vorlauf (seit 1.9.2): so viele Sekunden am Anfang überspringt der Schnitt (das Studio rechnet sie mit)
+        "lead_in_s": round(float(p.get("lead_in_s") or 0.0), 4) or None,
         # MiniMax H3: Schritte, CFG und Beschleuniger, wie sie wirklich liefen; dazu, was die Empfehlung gesetzt hat
         **(minimax.run_meta(entry, p) if wf in minimax.BUILDERS else {}),
         # LTX-2.5 u. a.: INT8-Attention, wenn sie lief (MiniMax nennt sie in run_meta)

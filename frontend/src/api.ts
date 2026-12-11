@@ -643,8 +643,9 @@ export interface ModelFeatures {
   references: number
   bbox: boolean
   img2img: boolean
-  /** Maske (Inpainting) und damit auch Outpainting. */
-  mask: boolean
+  /** Maske (Inpainting) und damit auch Outpainting; 'reference': Bearbeitungsmodell (FLUX 3) füllt über ein grau
+   *  markiertes Referenzbild und nimmt dabei weitere Referenzen (registry.features_for) */
+  mask: boolean | 'reference'
   /** Erweitern: über ein Referenzbild (FLUX 3 u. a.), über eine Maske (Qwen) oder gar nicht. */
   outpaint: 'reference' | 'mask' | null
   hires: boolean
@@ -702,6 +703,10 @@ export interface ModelFeatures {
   // die Generieren-Seite beim Wechsel aufs Modell vorwählt (Studio und MCP bekommen sie vom Server).
   sparse_attention: SparseAttention[]
   int8_attention: boolean
+  /** LTX in ComfyUI (seit 1.9.2): Vorgabe der Startbild-Kompression (33), unter „Feineinstellung“ änderbar */
+  img_compression?: number
+  /** Wie der Prompt Referenzen nennt: 'picture' = <Picture 1> … (MiniMax-H3-Image), sonst „the first image“ */
+  reference_label?: 'picture'
   /** Vorwahl für das bestmögliche Ergebnis (seit 0.5.18): Format [w, h], Länge in s, Qualität; bei MiniMax H3 auch
    *  Turbo-LoRA, Sparse Attention und INT8-Attention */
   recommended: {
@@ -709,6 +714,8 @@ export interface ModelFeatures {
     loras?: LoraRef[]; sparse_attention?: SparseAttention; int8_attention?: boolean
     /** Bilder: Anzahl je Auftrag (Jeveration: 8 Entwürfe) */
     batch_size?: number
+    /** FLUX 3 (seit 1.9.2): Größe je Referenzbild für neue Bilder aus Referenzen (0,5 MP) */
+    reference_megapixels?: number
   }
   /** Größtes Format, das auf dieser Karte sicher durchlief (seit 1.6.2: LTX-2.5 auf Radeons 1280 × 704); darüber
    *  warnt Generieren unter der Formatwahl */
@@ -860,6 +867,10 @@ export interface ImageParams {
   /** Vorhandenes Bild ueberarbeiten statt neu wuerfeln */
   image_asset_id?: string | null
   denoise?: number
+  /** Fläche füllen (seit 1.9.2 in der Oberfläche): weiß = neu, in Größe des Ausgangsbilds */
+  mask_asset_id?: string | null
+  /** Größe je Referenzbild in MP; null = Vorwahl des Modells (FLUX 3: 0,5 für neue Bilder, 1 beim Bearbeiten) */
+  reference_megapixels?: number | null
   /** Bild über den Rand hinaus erweitern: [links, oben, rechts, unten] in Pixeln */
   outpaint?: number[] | null
   /** Nur FLUX 3: bis zu 10 Referenzbilder, im Prompt "the first image", ... */
@@ -1033,6 +1044,8 @@ export interface VideoParams {
   auto_duration?: boolean
   audio_asset_id?: string | null
   motion_speed?: number
+  /** LTX: Kompression des Startbilds 0–100, null = Vorgabe (33, seit 1.9.2) */
+  img_compression?: number | null
   /** Nur Modelle mit features.audio_prompt (Kandinsky 6): was zu hören ist, getrennt vom Bild */
   audio_prompt?: string
   /** verlustfreie Kopie (FFV1/MKV) neben dem MP4, Vorgabe an */
@@ -1614,7 +1627,9 @@ export const api = {
   /** Schriften, Vorlagen und Animationen der Textspur (seit 1.9.0) */
   studioFonts: (refresh = false) => req<StudioFonts>(`/api/studio/fonts${refresh ? '?refresh=true' : ''}`),
   /** Figuren für ein Startbild: Karten und Ansichten → Referenzbilder, Prompt-Sätze, LoRAs (seit 1.9.0) */
-  studioCastStartRefs: (pid: string, body: { picks: { character_id: string; roles?: string[] }[]; model_id?: string | null; limit?: number | null }) =>
+  studioCastStartRefs: (pid: string, body: { picks: { character_id: string; roles?: string[] }[]; model_id?: string | null; limit?: number | null
+    /** Bilder davor (seit 1.9.2): beim Füllen ist das Ausgangsbild das erste, die Figuren zählen ab dem zweiten */
+    offset?: number }) =>
     req<CastStartRefs>(`/api/studio/projects/${pid}/cast/start-refs`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   /** Charakterblätter (seit 1.9.0): Arten und Ansichten mit Format */
   studioCast: () => req<CastCatalog>('/api/studio/cast'),
@@ -2037,7 +2052,11 @@ export interface StudioProject {
   name: string
   settings: { width: number; height: number; fps: [number, number]; sample_rate: number; video_quality?: 'dfr' | 'standard'
     /** Musik unter den Sätzen der Spur „Stimme“ im Export leiser (seit 1.7.0) */
-    ducking?: boolean }
+    ducking?: boolean
+    /** Vorlauf von LTX-2.5-Szenen mit Startbild in Sekunden, der Schnitt steigt danach ein (seit 1.9.2, Vorgabe 1,4) */
+    lead_in_s?: number
+    /** Ton der Videos und Geräusche im Export mindestens 6 dB unter der Musik (seit 1.9.2) */
+    music_first?: boolean }
   scenes: StudioScene[]
   markers: StudioMarker[]
   tracks: StudioTrack[]

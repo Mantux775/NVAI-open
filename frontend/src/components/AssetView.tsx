@@ -1,5 +1,16 @@
 import type { Asset } from '../api'
 import { MeshView } from './MeshView'
+import { useRef } from 'react'
+import { useVideoStill } from './VideoStill'
+
+/** Abspieler im Verlauf und unter den Ergebnissen: lädt das Video erst beim Abspielen, bis dahin zeigt er sein
+ *  Standbild (VideoStill). Mit preload="metadata" hielt jedes Video im Raster einen Dekoder im Grafikspeicher
+ *  (seit 1.9.2; die Studio-Seite eines großen Projekts belegte so rund 4 GB). */
+function VideoPlayer({ url, poster }: { url: string; poster?: string | null }) {
+  const ref = useRef<HTMLVideoElement>(null)
+  const still = useVideoStill(poster ? null : url, ref)
+  return <video ref={ref} controls loop playsInline preload="none" src={url} poster={poster ?? still ?? undefined} />
+}
 
 /** Einheitliche Vorschau fuer alle Asset-Typen. Audio und Video bekommen
  *  native Player -- WEBM/VP9 und MP3 laufen in jedem aktuellen Browser. */
@@ -22,14 +33,7 @@ export function AssetView({ asset, compact = false }: { asset: Asset; compact?: 
     return (
       <div className="asset video">
         {/* Ohne muted: nichts spielt hier von selbst ab, und LTX-2.5 liefert Ton (stumm hielt man ihn für fehlend) */}
-        <video
-          controls
-          loop
-          playsInline
-          preload="metadata"
-          src={asset.url}
-          poster={asset.thumb_url ?? undefined}
-        />
+        <VideoPlayer url={asset.url} poster={asset.thumb_url} />
         {!compact && (
           <div className="muted small">
             {asset.meta.width}×{asset.meta.height} · {asset.meta.frames} Frames ·{' '}

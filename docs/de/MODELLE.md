@@ -7,7 +7,7 @@ Code mit dem MCP-Server `nvai` und für eigene Programme über die REST-API. Gem
 16 GB, wenn nichts anderes dasteht; was vom Hersteller stammt, ist so gekennzeichnet. Die vier Bildmodelle
 nebeneinander, mit denselben Prompts und Seeds: [MODEL_COMPARISON.md](../MODEL_COMPARISON.md) (englisch).
 
-- [Bilder](#bilder): Qwen-Image-2512, FLUX 3 Image Klein, Krea 2, MOSS-Image
+- [Bilder](#bilder): Qwen-Image-2512, FLUX 3 Image Klein, Krea 2, MOSS-Image, MiniMax H3-Image
 - [Video](#video): LTX-2.5, MiniMax H3, weitere
 - [Ton](#ton), [3D](#3d), [Alte Fotos](#alte-fotos)
 - [Zensiert oder unzensiert](#zensiert-oder-unzensiert), [Auf dem Mac](#auf-dem-mac), [Für Programme](#für-programme)
@@ -45,6 +45,7 @@ Gemma 4 (Apache-2.0), alle Teile von Wan 2.2 stehen unter Apache-2.0.
 | Einen Teil eines vorhandenen Bildes ändern, den Rest behalten | **FLUX 3** mit dem Bild als Referenz |
 | Dieselbe Figur oder dasselbe Objekt in mehreren Bildern | **FLUX 3** mit Referenzbild |
 | Mehrere Objekte an festen Positionen | **FLUX 3** mit Bounding-Boxen |
+| Startbilder, in denen Richtung und Bauweise stimmen müssen (Fahrzeuge in einer Verfolgung, eine Figur in einem Rahmen) | **MiniMax H3-Image** (in EU, UK, Südkorea und USA eigene Lizenz nötig), die Karten als `<Picture n>` |
 | Schnelle Entwürfe | **Jeveration** (8 Entwürfe in ~2,5 s, NVIDIA 16 GB, dann „⇧ Fertigstellen“), FLUX 3 (13–16 s), Krea 2 (~20 s) oder `qwen-image-2512-lightning` (~17 s) |
 | Nur ein paar Worte Prompt | erst **✨ Prompt ausbauen**, dann jedes Modell |
 | Video mit Ton | **LTX-2.5** |
@@ -232,6 +233,48 @@ POST /api/generate/image
  "loras": [{"model_id": "lora-qwen-image-2512-turbo-lora-wuli-qwen-image-2512-turbo-lora-4steps-v3.0-bf16", "strength": 1.0}]}
 ```
 
+### MiniMax H3-Image (`minimax-h3-image-nvfp4`, seit 1.9.2)
+
+> **⚠️ Ohne eigene Lizenz von MiniMax in der EU, in Großbritannien, Südkorea und den USA nicht erlaubt.** Wie beim
+> Videomodell schließt die MiniMax H3 Image Community License diese Gebiete aus, auch für private Nutzung und die
+> Bilder; ohne eine solche Lizenz die Bilder nicht veröffentlichen. Die App markiert das Modell und jedes Ergebnis rot,
+> bis unter „Modelle“ der Haken „Genehmigung erworben“ gesetzt ist. NVAI-open filtert nichts.
+
+Das Bildmodell aus dem H3-Video (MiniMax, 33 Mrd. Parameter; eingebaut ist die beschnittene NVFP4-Fassung von
+Comfy-Org, 12,5 GB, für RTX 50; der Text-Encoder mit 15,7 GB ist dieselbe Datei wie beim H3-Video). Text zu Bild und
+neue Bilder aus bis zu 16 Referenzbildern, im Prompt `<Picture 1>`, `<Picture 2>` …; 6 Schritte, CFG 1, euler/simple,
+der Negativprompt wirkt nicht; Graph nach den ComfyUI-Vorlagen ohne Prompt-Ausbauer. Arbeitsbereich laut Vorlage 4 bis
+20 MP (am besten um 16 MP); NVAI-open nimmt dafür bis 6272 Pixel je Seite (andere Modelle 2560). Es rechnet ein Bild je
+Durchgang: `batch_size` geht, die Bilder entstehen nacheinander aus derselben Bedingung.
+
+Gemessen auf einer RTX 5060 Ti mit 16 GB gegen FLUX 3 Klein an zwei Startbildern eines Musikvideos (dieselben vier
+Referenzen, Prompts und Seeds, je zwei Bilder): Fahrtrichtung (ein Truck folgt einem Pickup) und Bauweise (ein Gitarrist
+mit Gurtgeschirr in einem Stahlrahmen) stimmten in 8 von 8 Bildern, bei FLUX 3 in 1 von 4; Figuren und Haltung trafen
+beide, das Gesicht FLUX 3 eine Spur genauer. Farben und Kontrast fallen kräftiger aus, mit Schärfesäumen, auch in 8 MP.
+Zwei Bilder brauchten in 1920 × 1088 149–165 s (FLUX 3: 116–119 s), in 2560 × 1440 etwa gleich lang: Rund 7 GB weichen
+ohnehin in den geteilten Speicher aus, weil Text-Encoder und Modell zusammen nicht in 16 GB passen.
+
+![Dasselbe Startbild mit vier Referenzen, Prompt und Seed: Mit FLUX 3 Klein fährt der rote Laster dem Pickup in beiden Bildern entgegen, mit MiniMax H3-Image folgt er ihm in beiden](../images/h3-image-direction-de.jpg)
+
+**Character-Swap-LoRA** (`minimax-h3-image-character-swap-v1`, von akatz-ai, 155 MB): `<Picture 1>` ist die Szene,
+`<Picture 2>` die Figur; Stärke 1,0, rund 1 MP im Seitenverhältnis der Szene. Im Test ersetzte sie einen Gitarristen
+durch eine andere Figur aus einer Karte: Gesicht, Maske und Rüstung kamen aus der Karte, Haltung, Gitarre, Fahrzeug,
+Licht und Kamerawinkel blieben (zwei Bilder in rund 90 s bei 1344 × 768). Laut ihrer Karte nur mit der INT8-Fassung
+getestet; mit NVFP4 lief sie.
+
+```json
+POST /api/generate/image
+{"model_id": "minimax-h3-image-nvfp4", "width": 2880, "height": 1632, "batch_size": 2,
+ "reference_asset_ids": ["<pickup>", "<drummer>"],
+ "prompt": "A cinematic film still in harsh afternoon sunlight: the faded blue pickup from <Picture 1> races towards the camera across orange desert sand; on its cargo bed the man from <Picture 2> plays the drums …"}
+
+POST /api/generate/image
+{"model_id": "minimax-h3-image-nvfp4", "width": 1344, "height": 768,
+ "reference_asset_ids": ["<scene>", "<character>"],
+ "loras": [{"model_id": "minimax-h3-image-character-swap-v1", "strength": 1.0}],
+ "prompt": "Replace the man on the front bumper in <Picture 1> with the character from <Picture 2>. Keep his position, his pose and the guitar in his hands. Preserve the background and everything else in the scene."}
+```
+
 ### Füllen und erweitern
 
 - **Füllen** (`mask_asset_id`, weiß = neu, schwarz = behalten, mit `image_asset_id` und `denoise=1.0`): Qwen-Image-2512
@@ -239,6 +282,12 @@ POST /api/generate/image
   Bild, wie es war. FLUX 3 füllt über eine Referenz: NVAI-open graut den Bereich, FLUX malt ihn, und nur der Bereich
   kommt deckungsgleich zurück. Gut zum Entfernen und Hinzufügen (Kisten weg, eine Möwe dazu, 60–70 s). Um Vorhandenes
   umzuschreiben, etwa ein Schild, stattdessen mit Referenz bearbeiten.
+- **Füllen in der App** (seit 1.9.2): Generieren → Bild → „Fläche füllen (Rechteck)“, Ausgangsbild wählen und ein oder
+  mehrere Rechtecke darauf ziehen. Mit FLUX 3 geht eine Figur aus den Karten des Projekts als weitere Referenz mit
+  („the man from the second image …“): Ein falscher Gitarrist in einem fertigen Startbild wurde durch den der Karte
+  ersetzt, samt Gesicht und Bemalung, der Rest des Bildes pixelgleich. Platz für das Neue lassen: Eine stehende
+  Person braucht Luft über dem Kopf, ein knappes Rechteck schnitt ihn ab. Die eingesetzte Fläche wird an die Farben
+  ringsum angeglichen (im Test wich der neu gemalte Himmel ohne das im Mittel 5,6 Stufen ab, mit 1,7).
 - **Erweitern** (`outpaint=[links, oben, rechts, unten]` in Pixeln): FLUX 3 nehmen. Es setzt die Szene auf einem grauen
   Rand fort; weil es das Bild nie genau an derselben Stelle zurückgibt (mit Rand rundum zoomte es um 25–42 %),
   erweitert NVAI-open eine Achse nach der anderen, misst den Versatz, schiebt zurück und setzt das Original pixelgenau

@@ -416,9 +416,44 @@ def duck_gain(voice: np.ndarray, rate: int) -> np.ndarray:
     return np.interp(np.arange(mono.shape[0]) / hop, np.arange(n), g).astype(np.float32)
 
 
+UNDER_MUSIC_DB = 6.0     # Effekte unter der Musik: ihr Kurzzeitpegel bleibt so viel unter dem der Musik
+UNDER_MUSIC_MAX_DB = 24.0  # höchstens so weit absenken
+UNDER_MUSIC_ON_DB = -45.0  # Musik zählt ab −45 dBFS (Kurzzeitpegel)
+
+
+def under_music_gain(other: np.ndarray, music: np.ndarray, rate: int) -> np.ndarray:
+    """Verstärkung (0..1) je Sample für den Ton der Videos und die Geräusche (seit 1.9.2; Nutzer 9.12.2026 zum Music
+    Clip: „audio effekte dürfen die musik nicht überdecken“): Wo Musik läuft, bleibt ihr Kurzzeitpegel (RMS über
+    400 ms, je 50 ms) mindestens UNDER_MUSIC_DB unter dem der Musik; mit 150 ms Vorschau, damit ein Knall nicht erst
+    durchschlägt, und weicher Rückkehr. Ohne Musik und wo die Effekte ohnehin leiser sind: unverändert."""
+    hop = max(1, int(rate * 0.05))
+    n = int(np.ceil(other.shape[1] / hop))
+
+    def level(x: np.ndarray) -> np.ndarray:
+        power = np.zeros(n * hop, np.float32)
+        m = min(x.shape[1], n * hop)
+        power[:m] = (x[:, :m] ** 2).mean(axis=0)
+        e = power.reshape(n, hop).mean(axis=1)
+        return np.sqrt(np.convolve(e, np.ones(8, np.float32) / 8, mode="same")) + np.float32(1e-9)
+
+    lo, lm = level(other), level(music)
+    allowed = lm * np.float32(10 ** (-UNDER_MUSIC_DB / 20))
+    on = (lm > 10 ** (UNDER_MUSIC_ON_DB / 20)) & (lo > allowed)
+    target = np.where(on, np.maximum(allowed / lo, np.float32(10 ** (-UNDER_MUSIC_MAX_DB / 20))), np.float32(1.0))
+    ahead = np.lib.stride_tricks.sliding_window_view(np.concatenate([target, np.ones(3, np.float32)]), 4).min(axis=1)
+    g = np.empty(n, np.float32)
+    cur = 1.0
+    a_att, a_rel = 1 - np.exp(-0.05 / 0.05), 1 - np.exp(-0.05 / 0.5)
+    for i in range(n):
+        cur += (ahead[i] - cur) * (a_att if ahead[i] < cur else a_rel)
+        g[i] = cur
+    return np.interp(np.arange(other.shape[1]) / hop, np.arange(n), g).astype(np.float32)
+
+
 def mix_audio(plan: dict[str, Any], rate: int) -> np.ndarray:
     total = int(np.ceil(plan["duration"] * rate)) + 1
-    ducking = bool(plan.get("ducking"))
+    under = bool(plan.get("music_first"))
+    ducking = bool(plan.get("ducking")) or under
     # Mit Ducking getrennt mischen: Stimme, Musik, Rest; ohne alles in eine Summe wie bisher
     buses = {role: np.zeros((2, total), np.float32) for role in (("voice", "music", "other") if ducking else ("other",))}
     clips = [c for c in plan["clips"] if not c["muted"] and (c["media"] == "audio" or c["audio"])]
@@ -442,7 +477,9 @@ def mix_audio(plan: dict[str, Any], rate: int) -> np.ndarray:
         _add(mix, audio, int(round(c["start"] * rate)))
     if not ducking:
         return buses["other"]
-    if np.any(buses["voice"]) and np.any(buses["music"]):
+    if under and np.any(buses["other"]) and np.any(buses["music"]):
+        buses["other"] *= under_music_gain(buses["other"], buses["music"], rate)  # vor dem Ducking: an der vollen Musik
+    if plan.get("ducking") and np.any(buses["voice"]) and np.any(buses["music"]):
         buses["music"] *= duck_gain(buses["voice"], rate)
     return buses["voice"] + buses["music"] + buses["other"]
 

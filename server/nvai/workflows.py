@@ -1170,6 +1170,11 @@ LTX25_MAX_SECONDS = 20.0
 LTX25_CARRY_FRAMES = 25
 # Obergrenze der API (schemas.GenerateVideoRequest.frames): 20 s bei 24 fps, 16 s bei 30 fps.
 LTX25_MAX_FRAMES = 481
+# Kompression des Startbilds vor LTX (LTXVPreprocess), seit 1.9.2 33 wie der offizielle I2V-Workflow (vorher 18). Gemessen
+# an drei Fahrzeug-Einstellungen (gleiche Seeds): Bewegung im Bild 1,3- bis 2,7-mal, Hintergrund 1,4- bis 3,5-mal so groß,
+# ohne neue Verformungen, Gesicht gleich stabil, gleiche Rechenzeit. Höher löst das Video stärker vom Startbild, 0 hält
+# sich am engsten daran; je Auftrag wählbar (img_compression).
+LTX_IMG_COMPRESSION = 33
 # Detail-Keyframes im DFR-Weg: einer je 24 Frames (eine Sekunde bei 24 fps), wie in der Vorlage.
 LTX25_KEYFRAME_INTERVAL = 24
 # Gekacheltes Dekodieren (gemessen RTX 5060 Ti, 1080p, 121 Bilder): Kacheln 512, Blöcke 64 Bilder mit 16 Bildern
@@ -1419,13 +1424,20 @@ class _LTX:
         return [self.add("LTXVEmptyLatentAudio", frames_number=length, frame_rate=int(round(self.fps)),
                          batch_size=1, audio_vae=self.audio_vae), 0]
 
+    def img_compression(self) -> int:
+        """Kompression des Startbilds (LTXVPreprocess), seit 1.9.2 Vorgabe LTX_IMG_COMPRESSION (33, wie der offizielle
+        I2V-Workflow) statt fest 18 und je Auftrag wählbar (img_compression)."""
+        value = self.p.get("img_compression")
+        return LTX_IMG_COMPRESSION if value is None else max(0, min(100, int(value)))
+
     def image(self, name: str) -> Ref:
         """Bild auf Zielgroesse, mit der Kompression, auf die LTX trainiert ist (LTXVPreprocess)."""
         if name not in self._images:
             load = self.add("LoadImage", image=name)
             scale = self.add("ImageScale", image=[load, 0], upscale_method="lanczos",
                              width=self.w, height=self.h, crop="center")
-            self._images[name] = [self.add("LTXVPreprocess", image=[scale, 0], img_compression=18), 0]
+            self._images[name] = [self.add("LTXVPreprocess", image=[scale, 0],
+                                           img_compression=self.img_compression()), 0]
         return self._images[name]
 
     def carry(self) -> Ref | None:
@@ -1585,7 +1597,7 @@ class _LTX:
             load = self.add("LoadImage", image=start_image)
             small = [self.add("ImageScale", image=[load, 0], upscale_method="lanczos",
                               width=self.w, height=self.h, crop="center"), 0]
-            pre = [self.add("LTXVPreprocess", image=small, img_compression=18), 0]
+            pre = [self.add("LTXVPreprocess", image=small, img_compression=self.img_compression()), 0]
 
         # Stufe 1: halbe Aufloesung; leere Detail-Keyframes werden mit dem Video entrauscht.
         lat: Ref = [self.add("EmptyLTXVLatentVideo", width=self.w // 2, height=self.h // 2,
@@ -2377,7 +2389,8 @@ def build(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, int]:
     wf = entry.get("workflow")
     if wf in MODULE_BUILDERS:
         graph, seed = MODULE_BUILDERS[wf](entry, p)
-        return (add_master(graph) if p.get("master", True) else graph), seed
+        # Bildmodelle aus Modulen (MiniMax-H3-Image, seit 1.9.2) bekommen keine verlustfreie Videokopie
+        return (add_master(graph) if p.get("master", True) and wf not in IMAGE_WORKFLOWS else graph), seed
     if wf in IMAGE_WORKFLOWS:
         return build_image(entry, p)
     if wf in AUDIO_WORKFLOWS:
@@ -2407,6 +2420,8 @@ def build(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, int]:
 from . import minimax as _minimax  # noqa: E402
 FRAME_GRID.update(_minimax.FRAME_GRID)
 MODULE_BUILDERS.update(_minimax.BUILDERS)
+IMAGE_WORKFLOWS.update(_minimax.IMAGE_WORKFLOWS)  # MiniMax-H3-Image (seit 1.9.2)
+DEFAULTS.update(_minimax.IMAGE_DEFAULTS)
 # Kandinsky 6 (kandinsky6.py): 4n+1 Bilder, Builder fuer Lite und Pro (Knotenpaket Comfyui-Kandinsky-T8)
 from . import kandinsky6 as _kandinsky6  # noqa: E402
 FRAME_GRID.update(_kandinsky6.FRAME_GRID)

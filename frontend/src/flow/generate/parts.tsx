@@ -2,6 +2,7 @@
 // des Wegs, Chips mit Auswahl, Seed zum Kopieren, nächste Schritte unter einem Ergebnis, Restzeit am Knopf.
 import { useState, type DragEvent as RDragEvent, type ReactNode } from 'react'
 import { t } from '../../i18n'
+import { VideoStill } from '../../components/VideoStill'
 import { isActive, remainingSeconds, useJob, useNow } from '../jobs'
 import { fmtLeft } from '../time'
 
@@ -56,7 +57,7 @@ export function Slot({ label, asset, empty, required, open, onToggle, onClear, o
       onDrop={drop}>
       {asset?.url
         ? asset.video
-          ? <video src={`${asset.url}#t=0.1`} poster={asset.thumb ?? undefined} preload="metadata" muted />
+          ? (asset.thumb ? <img src={asset.thumb} alt="" /> : <VideoStill url={asset.url} />)
           : <img src={asset.thumb || asset.url} alt="" />
         : <span className="gen-slot-empty" aria-hidden="true">{asset ? '✓' : required ? '+' : '·'}</span>}
       <span className="gen-slot-text">

@@ -267,16 +267,17 @@ image: …") goes into the prompt with one click, and the LoRAs of the cards com
 video format shows up as a size (1920 × 1088 for 1080p, models with 2 MP such as FLUX 3), and the prompt then ends on
 "The picture fills the whole frame from edge to edge." "Recompute face" afterwards takes the close-up of the card.
 
-**Character cards in the scene (since 1.9.1):** select a picture or video scene; **Character cards** is the first
-section of its settings. Click the cards seen in the shot (point at a picture for a large preview next to the
+**Character cards in the scene (since 1.9.1):** select a picture or video scene; **Character cards** sits below the
+prompt, just before "Recompute face". Click the cards seen in the shot (point at a picture for a large preview next to the
 settings). Per chosen card the small pictures are its views; the marked ones go into "Generate start image" as
 reference images (a person: close-up and main image; for a side shot mark the side). The cards' descriptions come
 before the prompt, their LoRAs along. "Open card" and "Open character sheets" switch to Generate → Character sheets
 with this project. Choose only who is seen: every extra person costs face size.
 
 **Faces in start images are measured (since 1.9.1):** NVAI measures the faces in every new image (the distance between
-the eyes, converted to 1080 rows). Under about 30 px the eyes broke in the video, and recomputing such a face made it
-crooked; 33 px held. The scene then says "face too small", and of the two variants from "Generate start image" the
+the eyes, converted to 1080 rows). Under 40 px the face fell apart in the video as soon as the head moved, from about
+70 px it held even while singing and shouting, and recomputing a face under 30 px made it crooked. The scene then says
+"face too small" (under 40 px) or "on the small side" (under 70 px), and of the two variants from "Generate start image" the
 Studio takes the one with the larger face. Create such a shot again closer (a medium shot or closer) instead of
 recomputing it; "☺ Recompute face" refuses faces that small in images.
 
@@ -425,8 +426,10 @@ only one video model is downloaded.
 - **Take check (since 1.9.0):** every new video take is measured right after it is made, and a mark at the take says
   what it found: a picture that barely moves, frozen frame changes, a background that stands still, small faces, and
   since 1.9.1 a start that stands still. After the start image LTX-2.5 stood still for 0.6–1.2 s before it moved
-  (measured on 21 clips); a clip that should move from its first frame on screen needs that much more length, cut off
-  at the start, and a prompt that describes the action as already going ("is singing", not "starts to").
+  (measured on 21 clips). Since 1.9.2 the Studio generates scenes with a start image about 1.4 s longer and starts
+  their clips after that (project setting "Lead-in after the start image", "Off" turns it off; a given sound gets
+  silence before it); the check counts from there. Describe the action as already going ("is singing", not
+  "starts to").
 
 ## Keyboard
 
@@ -505,6 +508,13 @@ scenes). On export the music, that is every sound clip on an audio track without
 line on the "Voice" track: a quarter of a second before the line, back over about half a second after it. The voice,
 sound effects and the sound of the videos stay as they are. Measured in an export with test tones: the music under a
 line exactly 10 dB lower, before it unchanged. Agents: `project.update` with `ducking: true`.
+
+**Keep effects under the music (since 1.9.2, for music videos):** the project setting below it. On export the sound
+of the videos and the sound effects stay at least 6 dB under the music wherever music plays (short-term level over
+0.4 s); only louder parts are lowered, with 0.15 s look-ahead so a bang does not punch through first, and a soft
+return. Without music nothing changes. Measured with test tones: bangs 14 dB above the music came out exactly 6 dB
+under it, also in their first 50 ms; the same bang without music unchanged. Agents: `project.update` with
+`music_first: true`.
 
 When the edit contains spoken lines (voice clips, or videos that speak a line), the export also writes them as
 subtitles: an SRT file with the same name next to the film, linked after the export ("Subtitles (SRT)"). YouTube and

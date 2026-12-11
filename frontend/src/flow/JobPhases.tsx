@@ -17,6 +17,18 @@ interface Props {
 }
 
 const ORDER: PhaseKey[] = ['queue', 'prepare', 'start', 'load', 'run', 'save']
+/** Kurze Aufträge ziehen in der GPU-Schlange an langen vorbei (seit 1.9.2, wie jobs.SHORT_KINDS im Server) */
+const SHORT_KINDS = new Set(['txt2img', 'restore', 'txt2audio', 'tts', 'expand_prompt', 'img23d', 'character_sheet'])
+/** Laufen in eigenen Schlangen neben der GPU */
+const OTHER_QUEUES = new Set(['download', 'studio_export', 'vhs_clean', 'text_restore'])
+
+/** Aufträge, die vor `job` drankommen: der laufende, kurze vor langen, sonst nach Eingang */
+function jobsAhead<J extends { id: string; kind: string; status: string; created_at: number }>(job: J, all: J[], active: (j: J) => boolean): number {
+  const short = SHORT_KINDS.has(job.kind)
+  return all.filter((j) => j.id !== job.id && active(j) && !OTHER_QUEUES.has(j.kind) && (
+    j.status === 'running'
+    || (SHORT_KINDS.has(j.kind) ? (!short || j.created_at <= job.created_at) : (!short && j.created_at <= job.created_at)))).length
+}
 
 export function JobPhases({ jobId, modelName, modelGb, expected, next }: Props) {
   const job = useJob(jobId)
@@ -35,9 +47,7 @@ export function JobPhases({ jobId, modelName, modelGb, expected, next }: Props) 
     const s = phaseSeconds(job, k, now)
     return s == null ? '' : s < 1 ? '' : fmtClock(s)
   }
-  const ahead = phase === 'queue'
-    ? all.filter((j) => j.id !== job.id && isActive(j) && j.created_at <= job.created_at && j.kind !== 'download').length
-    : 0
+  const ahead = phase === 'queue' ? jobsAhead(job, all, isActive) : 0
   const left = remainingSeconds(job, expected, now)
   const pct = Math.max(0, Math.min(100, Math.round(((job.progress - 0.02) / 0.97) * 100)))
   const loadLabel = [modelName, modelGb ? fmtGb(modelGb) : ''].filter(Boolean).join(', ')

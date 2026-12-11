@@ -40,7 +40,8 @@ function thumbOf(p: StudioProject, c: StudioCharacter): string {
   return pick ? p.assets[pick.asset_id]?.url ?? '' : ''
 }
 
-export function CastPicker({ projectId, modelId, maxRefs, onChange, onFormat, onInsert }: {
+export function CastPicker({ projectId, modelId, maxRefs, onChange, onFormat, onInsert, offset = 0, fill = false,
+  pictures = false }: {
   /** Projekt aus „Ablegen in“ ('' = keins) */
   projectId: string
   modelId: string | null
@@ -51,6 +52,12 @@ export function CastPicker({ projectId, modelId, maxRefs, onChange, onFormat, on
   onFormat: (f: { width: number; height: number } | null) => void
   /** Sätze vorn in den Prompt */
   onInsert: (text: string) => void
+  /** Bilder vor den Figuren (seit 1.9.2): beim Füllen das Ausgangsbild, die Figuren sind dann „the second image“ … */
+  offset?: number
+  /** Fläche füllen (seit 1.9.2): Hinweise für eine Figur, die in die markierte Fläche kommt */
+  fill?: boolean
+  /** Das Modell nennt Referenzen <Picture 1>, <Picture 2> … (MiniMax-H3-Image, seit 1.9.2) statt „the first image“ */
+  pictures?: boolean
 }) {
   const [project, setProject] = useState<StudioProject | null>(null)
   const [picks, setPicks] = useState<Pick[]>([])
@@ -85,7 +92,7 @@ export function CastPicker({ projectId, modelId, maxRefs, onChange, onFormat, on
       return
     }
     const n = ++seq.current
-    api.studioCastStartRefs(projectId, { picks, model_id: modelId, limit: maxRefs })
+    api.studioCastStartRefs(projectId, { picks, model_id: modelId, limit: maxRefs, offset })
       .then((r) => {
         if (n !== seq.current) return
         setResult(r)
@@ -94,7 +101,7 @@ export function CastPicker({ projectId, modelId, maxRefs, onChange, onFormat, on
       })
       .catch((e) => n === seq.current && setError(String(e?.message ?? e)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, picks, modelId, maxRefs])
+  }, [projectId, picks, modelId, maxRefs, offset])
 
   const cards = useMemo(() => (project?.characters ?? []).filter((c) => (c.images ?? []).length > 0), [project])
   const toggle = (c: StudioCharacter) => {
@@ -188,9 +195,30 @@ export function CastPicker({ projectId, modelId, maxRefs, onChange, onFormat, on
               </button>
             </div>
           )}
-          {picks.length > 0 && (
+          {picks.length > 0 && fill && (
             <p className="hint small">
               {maxRefs > 0
+                ? t('Die Figur geht als weiteres Referenzbild mit: Das Ausgangsbild ist „the first image“, die Figuren folgen ab '
+                  + '„the second image“. Im Prompt nur die Fläche beschreiben, etwa „the man from the second image, standing on '
+                  + 'the bumper and playing his guitar“; nur in Worten beschrieben bekam eine Person 2 von 2 ein fremdes Gesicht.',
+                'The character goes along as another reference image: the source image is “the first image”, the characters '
+                  + 'follow from “the second image”. In the prompt describe only the area, for example “the man from the second '
+                  + 'image, standing on the bumper and playing his guitar”; described in words only, a person got a stranger’s '
+                  + 'face 2 of 2 times.')
+                : t('Dieses Modell füllt ohne Referenzbilder: Es gehen nur Beschreibung und LoRAs der Karte mit. Eine Person mit '
+                  + 'genau diesem Gesicht in die Fläche setzen geht mit FLUX 3.',
+                'This model fills without reference images: only the description and the LoRAs of the card go along. To put '
+                  + 'a person with exactly this face into the area, use FLUX 3.')}
+            </p>
+          )}
+          {picks.length > 0 && !fill && (
+            <p className="hint small">
+              {maxRefs > 0 && pictures
+                ? t('Die Figuren stehen als Referenzbilder vor deinen übrigen, im Prompt heißen sie <Picture 1>, <Picture 2> … '
+                  + 'Für ein Startbild den Moment vor der Handlung zeigen und Blickrichtung, Fahrtrichtung und sichtbare Seite nennen.',
+                'The characters come first among the reference images; in the prompt they are <Picture 1>, <Picture 2> … '
+                  + 'For a start image show the moment before the action and name the gaze, the driving direction and the visible side.')
+                : maxRefs > 0
                 ? t('Die Figuren stehen als Referenzbilder vor deinen übrigen, im Prompt heißen sie „the first image“, „the second image“ … '
                   + 'Für ein Startbild den Moment vor der Handlung zeigen und Blickrichtung, Fahrtrichtung und sichtbare Seite nennen.',
                 'The characters come first among the reference images; in the prompt they are “the first image”, “the second image” … '

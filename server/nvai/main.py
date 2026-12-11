@@ -128,6 +128,7 @@ API_FEATURES = [
     "model_features",  # GET /api/models: je Modell "features" (Regler, Formate, Faehigkeiten)
     "mask",            # generate/image: mask_asset_id (Inpainting)
     "mask_reference",  # ... auch mit Bearbeitungsmodellen (features.mask == "reference", FLUX 3)
+    "mask_references",  # ... dort mit weiteren Referenzen, z. B. dem Porträt einer Figur (seit 1.9.2)
     "outpaint",        # generate/image: outpaint=[links, oben, rechts, unten] (Bild erweitern)
     "references",      # generate/image: reference_asset_ids (FLUX 3)
     "upsampler",       # generate/image: upsample_prompt; Asset-meta "caption"
@@ -1962,13 +1963,15 @@ async def studio_cast_sheet(pid: str, cid: str) -> dict[str, Any]:
 
 @app.post("/api/studio/projects/{pid}/cast/start-refs")
 async def studio_cast_start_refs(pid: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Figuren für ein Startbild (seit 1.9.0): {picks: [{character_id, roles?}], model_id?, limit?} → Referenzbilder in
-    Reihenfolge, Prompt-Sätze („The person from the first image: …“), passende LoRAs samt Triggern, Gesichtsvorlagen."""
+    """Figuren für ein Startbild (seit 1.9.0): {picks: [{character_id, roles?}], model_id?, limit?, offset?} →
+    Referenzbilder in Reihenfolge, Prompt-Sätze („The person from the first image: …“), passende LoRAs samt Triggern,
+    Gesichtsvorlagen. offset (seit 1.9.2): Bilder davor, etwa das Ausgangsbild beim Füllen („… from the second image“)."""
     try:
         p = await asyncio.to_thread(studio.load, pid)
         limit = body.get("limit")
+        offset = max(0, min(9, int(body.get("offset") or 0)))
         return studio.cast_start_refs(p, list(body.get("picks") or []), body.get("model_id"),
-                                      int(limit) if limit is not None else None)
+                                      int(limit) if limit is not None else None, offset)
     except studio.NotFound as exc:
         raise HTTPException(404, str(exc)) from exc
 

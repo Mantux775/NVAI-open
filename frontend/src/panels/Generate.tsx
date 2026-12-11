@@ -20,6 +20,7 @@ function chainWheel(el: HTMLDivElement | null) {
 import { api, LORA_BASE_LABEL, SPEECH_LANGUAGES, type SpeechLanguage, type ExpandTarget, type LoraRef, type LoraUploadResult, type Asset, type GenKind, type Health, type Job, type Mesh3DParams, type ModelInfo, type RestoreMode, type ServerEvent, type SparseAttention, type StudioChangedEvent, type StudioProjectInfo, type CastStartRefs } from '../api'
 import { LoraUpload } from '../components/LoraFile'
 import { CastPicker } from '../components/CastPicker'
+import { FillRects } from '../components/FillRects'
 import { AssetView } from '../components/AssetView'
 import type { Downloads } from '../downloads'
 import { ContentBadge } from '../components/ContentBadge'
@@ -250,6 +251,8 @@ function bringIntoView(el: Element | null | undefined) {
 
 /** Hochgeladene Dateien, die als Quellbild taugen */
 const IMAGE_FILE = /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i
+/** Masken, die die Seite selbst hochlädt (Fläche füllen, Etikett beim Produktdruck): keine Ausgangsbilder (seit 1.9.2) */
+const APP_MASK = /^(fill|label)_mask\.png$/
 
 // Bild erweitern ohne eigenen Prompt (Nutzer 22.11.2026: „wenn ich nur extend will dann lieber neuen button
 // einblenden“): neutral, damit nichts erfunden wird; FLUX 3 ergaenzt die Beschreibung aus dem Vorlagenbild selbst
@@ -441,6 +444,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [useSource, setUseSource] = useState(false)
   const [denoise, setDenoise] = useState(0.5)
   const [outpaintOn, setOutpaintOn] = useState(false)
+  // Fläche füllen (seit 1.9.2): Rechtecke auf dem Ausgangsbild ergeben die Maske (weiß = neu)
+  const [fillOn, setFillOn] = useState(false)
+  const [fillMask, setFillMask] = useState<string | null>(null)
+  // Feineinstellung (seit 1.9.2): Startbild-Kompression für LTX (null = Vorgabe 33) und Größe der Referenzbilder
+  // (null = Vorwahl des Modells: FLUX 3 0,5 MP für neue Bilder, 1 MP beim Bearbeiten, Füllen, Erweitern)
+  const [imgComp, setImgComp] = useState<number | null>(null)
+  const [refMp, setRefMp] = useState<number | null>(null)
   const [pad, setPad] = useState({ left: 0, top: 0, right: 0, bottom: 0 })
   const [srcDims, setSrcDims] = useState<{ w: number; h: number } | null>(null)
   const [cnId, setCnId] = useState('')
@@ -598,7 +608,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     const limit = sourceLimit.current
     Promise.all([api.assets('image', limit + 1), api.assets('upload', limit + 1)]).then(([imgs, ups]) => {
       // Uploads sind auch Videos und Töne (VHS-Bänder, Studio-Material): als Quellbild nur Bilder
-      const pics = ups.filter((a) => IMAGE_FILE.test(a.filename))
+      const pics = ups.filter((a) => IMAGE_FILE.test(a.filename) && !APP_MASK.test(String(a.meta?.original_name ?? '')))
       const merged = [...imgs, ...pics].sort((a, b) => b.created_at - a.created_at)
       const all = merged.slice(0, limit)
       setSourceMore(merged.length > limit)
@@ -1138,6 +1148,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const canOutpaint = (canImg2img && feat?.mask !== false) || outpaintByRef
   const outpainting = mode === 'image' && useSource && canOutpaint && outpaintOn
     && pad.left + pad.top + pad.right + pad.bottom > 0
+  // Füllen: Maskenmodelle (Qwen) über die Maske, Bearbeitungsmodelle (FLUX 3) über ein grau markiertes Referenzbild;
+  // nur dort gehen Figuren als weitere Referenzen mit (das Ausgangsbild ist dann „the first image“)
+  const canFill = mode === 'image' && !!feat?.mask && !styleRefs
+  const fillByRef = feat?.mask === 'reference'
+  const filling = mode === 'image' && useSource && canFill && fillOn
   const maxRefs = (mode === 'image' ? feat?.references : vfeat?.references) ?? 0
   const castRefIds = mode === 'image' ? castRefs?.reference_asset_ids ?? [] : []
   const allRefIds = [...castRefIds, ...refIds.filter((id) => !castRefIds.includes(id))]
@@ -1336,6 +1351,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         ? !!prompt.trim() && wayReady
         : mode === 'image' && outpainting
           ? !!sourceId
+          : mode === 'image' && filling
+          ? !!sourceId && !!fillMask
           : mode === 'image' && useSource && (canImg2img || outpainting)
           ? !!prompt.trim() && !!sourceId
           : mode === 'image' && cnId
@@ -1349,6 +1366,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         'ControlNet is on but has no template: choose one under “Advanced settings” or switch it off.')
       : mode === 'image' && useSource && canOutpaint && outpaintOn && !outpainting
         ? t('Zum Erweitern erst einen Rand angeben, etwa „↔ breiter“.', 'To extend, set a border first, for example “↔ wider”.')
+      : mode === 'image' && filling && !(sourceId && fillMask)
+        ? t('Zum Füllen erst ein Ausgangsbild wählen und darauf ein Rechteck ziehen.',
+          'To fill, first choose a source image and drag a rectangle on it.')
         : mode === 'restore' && !restoreEdits && !(restoreSharpen && upscaler)
           ? t('Mindestens einen Schritt wählen.', 'Choose at least one step.')
           : mode === 'video' && !wayReady
@@ -1509,6 +1529,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         negative_prompt: '', model_id: personModel.id, steps: null, seed: seed ? Number(seed) : null,
         width: personWork.w, height: personWork.h, batch_size: 4,
         reference_asset_ids: [facePhoto?.id ?? personSrc ?? 'ref'],
+        // Das Gesicht zählt: Foto in voller Referenzgröße, nicht die 0,5 MP der Startbilder aus Karten (seit 1.9.2)
+        reference_megapixels: 1.0,
         project_id: projectId || null,
       },
     }
@@ -2063,10 +2085,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           scheduler: scheduler || null,
           hires: hires && canHires, hires_scale: hiresScale, hires_denoise: hiresDenoise,
           slg, slg_scale: slgScale,
-          image_asset_id: useSource && (canImg2img || outpainting) && sourceId ? sourceId : null,
-          denoise: outpainting ? 1.0 : useSource && canImg2img ? denoise : 1.0,
+          image_asset_id: filling ? sourceId || null
+            : useSource && (canImg2img || outpainting) && sourceId ? sourceId : null,
+          denoise: outpainting || filling ? 1.0 : useSource && canImg2img ? denoise : 1.0,
+          mask_asset_id: filling ? fillMask : null,
           outpaint: outpainting ? [pad.left, pad.top, pad.right, pad.bottom] : null,
-          reference_asset_ids: !outpainting ? refs : [],
+          reference_asset_ids: filling ? (fillByRef ? refs : []) : !outpainting ? refs : [],
+          reference_megapixels: refMp,
           upsample_prompt: feat?.upsampler ? upsample : null,
           controlnet_model_id: cnId || null,
           controlnet_image_asset_id: cnId ? cnImageId || null : null,
@@ -2152,6 +2177,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             auto_duration: effAuto,
             audio_asset_id: effAudio || null,
             motion_speed: effMotion,
+            img_compression: vfeat?.img_compression != null ? imgComp : null,
             extend_asset_id: effExtend || null,
           } : {}),
         },
@@ -2163,6 +2189,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Was der große Knopf tut, in Worten (Konzept „NVAI im Fluss“: „Ein Knopf nennt Aktion und Zeit“)
   const actionLabel = mode === 'image'
     ? (outpainting ? t('Bild erweitern', 'Extend image')
+      : filling ? t('Fläche füllen', 'Fill area')
       : useSource && canImg2img && sourceId ? t('Bild überarbeiten', 'Rework image')
         : batch > 1 ? t(`${batch} Bilder erzeugen`, `Create ${batch} images`) : t('Bild erzeugen', 'Create image'))
     : mode === 'video' ? (way === 'extend' ? t('Video verlängern', 'Extend video') : t('Video erzeugen', 'Create video'))
@@ -3808,6 +3835,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     mode === 'image' && scheduler ? scheduler : '',
     mode === 'image' && cnId ? 'ControlNet' : '',
     mode === 'video' && isLtx25 && ltxFps !== 24 ? `${ltxFps} fps` : '',
+    mode === 'video' && vfeat?.img_compression != null && imgComp != null && imgComp !== vfeat.img_compression
+      ? t(`Kompression ${imgComp}`, `compression ${imgComp}`) : '',
+    mode === 'image' && refMp != null ? t(`Referenzen ${String(refMp).replace('.', ',')} MP`, `references ${refMp} MP`) : '',
     mode === 'video' && !master ? t('ohne verlustfreie Kopie', 'no lossless copy') : '',
   ].filter(Boolean)
   const fineSettings = () => (
@@ -3845,6 +3875,26 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           )}
         </div>
         {mode === 'image' && imageFine()}
+        {mode === 'image' && maxRefs > 0 && (
+          <div className="row"><label title={t('Jedes Referenzbild verlängert die Rechnung; mit drei Referenzen in 1920 × 1088 dauerte es mit 1 MP je Bild 86 s, mit 0,5 MP 49 s bei praktisch gleichem Bild. Automatisch nimmt 0,5 MP für neue Bilder aus Referenzen und 1 MP beim Bearbeiten, Füllen und Erweitern, wo das Ausgangsbild selbst die erste Referenz ist.',
+            'Each reference image lengthens the computation; with three references at 1920 × 1088 it took 86 s at 1 MP each and 49 s at 0.5 MP for practically the same picture. Automatic uses 0.5 MP for new images made from references and 1 MP when editing, filling or extending, where the source image itself is the first reference.')}>
+            {t('Größe der Referenzbilder', 'Size of the reference images')}
+            <select value={refMp == null ? '' : String(refMp)} onChange={(e) => setRefMp(e.target.value === '' ? null : Number(e.target.value))}>
+              <option value="">{t('Automatisch (0,5 MP für neue Bilder, 1 MP beim Bearbeiten)', 'Automatic (0.5 MP for new images, 1 MP when editing)')}</option>
+              <option value="0.5">0,5 MP</option>
+              <option value="1">1 MP</option>
+              <option value="2">2 MP</option>
+            </select>
+          </label></div>
+        )}
+        {mode === 'video' && vfeat?.img_compression != null && (
+          <div className="row"><label title={t('Kompression des Startbilds, bevor LTX es animiert (0–100). Höher löst das Video stärker vom Startbild: Mit 33 statt 18 bewegte es sich an drei Fahrzeug-Einstellungen 1,3- bis 2,7-mal so stark, der Hintergrund bis 3,5-mal, ohne neue Verformungen. Hilft vor allem bei vielen bewegten Dingen im Bild (Fahrzeuge, Staub, Hintergrund). 0 hält sich am engsten an das Startbild.',
+            'Compression of the start image before LTX animates it (0–100). Higher detaches the video more from the start image: with 33 instead of 18 it moved 1.3 to 2.7 times as much on three vehicle shots, the background up to 3.5 times, without new deformations. Helps most with many moving things in the picture (vehicles, dust, background). 0 stays closest to the start image.')}>
+            {t('Startbild-Kompression', 'Start image compression')}
+            <input type="number" min={0} max={100} step={1} value={imgComp ?? vfeat.img_compression}
+              onChange={(e) => setImgComp(e.target.value === '' ? null : Math.max(0, Math.min(100, Math.round(Number(e.target.value)))))} />
+          </label></div>
+        )}
         {mode === 'video' && ((vfeat?.sparse_attention?.length ?? 0) > 0 || vfeat?.int8_attention) && (
           <div className="accel-row">
             <span className="muted small">{t('Beschleuniger', 'Speed-up')}</span>
@@ -4030,6 +4080,17 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               }}
             />
             {expandRow()}
+            {mode === 'image' && filling && (
+              <p className="hint small">
+                {t('Füllen: nur beschreiben, was in die Fläche gehört (Material, Form, was dahinter liegt), nicht das ganze '
+                  + 'Bild. Ein Prompt für das ganze Bild kam 2 von 2 als ganze Szene im Kleinen in der Fläche zurück, nur die '
+                  + 'Fläche beschrieben 2 von 2 sauber. Leer gelassen setzt das Modell die Umgebung fort (zum Entfernen).',
+                'Filling: describe only what belongs in the area (material, shape, what lies behind it), not the whole '
+                  + 'picture. A prompt for the whole picture came back as the entire scene in miniature inside the area 2 of 2 '
+                  + 'times, describing the area alone was clean 2 of 2. Left empty, the model continues the surroundings (to '
+                  + 'remove something).')}
+              </p>
+            )}
             {mode === 'video' && videoExtras()}
 
             {mode === 'video' && vfeat?.audio_prompt && (
@@ -4346,7 +4407,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               </label>
             )}
 
-            <CastPicker projectId={projectId} modelId={modelId.image || null} maxRefs={maxRefs}
+            <CastPicker projectId={projectId} modelId={modelId.image || null}
+              maxRefs={filling ? (fillByRef ? Math.max(0, maxRefs - 1) : 0) : maxRefs}
+              offset={filling && fillByRef ? 1 : 0} fill={filling} pictures={feat?.reference_label === 'picture'}
               onChange={setCastRefs} onFormat={setProjectFormat}
               onInsert={(text) => setPrompt((cur) => (cur.includes(text) ? cur : `${text}\n${cur}`.trim()))} />
 
@@ -4407,8 +4470,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
 
             {canImg2img && (
               <label className="check">
-                <input type="checkbox" checked={useSource && !outpaintOn}
-                  onChange={(e) => { setUseSource(e.target.checked); setOutpaintOn(false) }} />
+                <input type="checkbox" checked={useSource && !outpaintOn && !fillOn}
+                  onChange={(e) => { setUseSource(e.target.checked); setOutpaintOn(false); setFillOn(false) }} />
                 {t('Vorhandenes Bild überarbeiten', 'Rework an existing image')}{' '}
                 <span className="muted small">
                   {t('— statt neu zu würfeln.', '— instead of rolling a new one.')}
@@ -4420,17 +4483,42 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             {canOutpaint && (
               <label className="check">
                 <input type="checkbox" checked={useSource && outpaintOn}
-                  onChange={(e) => { setUseSource(e.target.checked); setOutpaintOn(e.target.checked) }} />
+                  onChange={(e) => { setUseSource(e.target.checked); setOutpaintOn(e.target.checked); setFillOn(false) }} />
                 {t('Bild erweitern (Outpainting)', 'Extend an image (outpainting)')}{' '}
                 <span className="muted small">
                   {t('— über den Rand hinaus, ein Prompt ist nicht nötig.', '— beyond its edges, no prompt needed.')}
                 </span>
               </label>
             )}
-            {(canImg2img || canOutpaint) && useSource && (
+            {canFill && (
+              <label className="check">
+                <input type="checkbox" checked={useSource && fillOn}
+                  onChange={(e) => { setUseSource(e.target.checked); setFillOn(e.target.checked); setOutpaintOn(false) }} />
+                {t('Fläche füllen (Rechteck)', 'Fill an area (rectangle)')}{' '}
+                <span className="muted small">
+                  {t('— nur im markierten Bereich neu malen, etwa eine falsche Person ersetzen.',
+                    '— paint anew only inside the marked area, for example to replace a wrong person.')}
+                </span>
+              </label>
+            )}
+            {(canImg2img || canOutpaint || canFill) && useSource && (
               <>
                 {sourcePicker(false)}
-                {canOutpaint && outpaintOn ? (
+                {filling ? (
+                  <div className="fill-area">
+                    {sourceUrl ? <FillRects src={sourceUrl} onMask={setFillMask} />
+                      : <p className="hint small">{t('Erst oben ein Ausgangsbild wählen.', 'First choose a source image above.')}</p>}
+                    <p className="hint small">
+                      {fillByRef
+                        ? t('Eine Person oder ein Fahrzeug aus einer Karte: unten bei „Figuren aus dem Projekt“ anklicken, sie geht '
+                          + 'als weiteres Referenzbild mit.',
+                          'A person or a vehicle from a card: click it below under “Characters from the project”, it goes along '
+                          + 'as another reference image.')
+                        : t('Dieses Modell füllt über die Maske. Am nahtlosesten und mit Figur aus einer Karte füllt FLUX 3.',
+                          'This model fills through the mask. FLUX 3 fills most seamlessly and can take a character from a card.')}
+                    </p>
+                  </div>
+                ) : canOutpaint && outpaintOn ? (
                   <div className="outpaint">
                     <div className="row">
                       {([
