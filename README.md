@@ -6,15 +6,15 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.9.3 is here:** music videos to your own song (lips follow the song, a backing track for band shots, every clip aligned to the beat), green screen (put people you filmed into generated scenes, no AI on the face) and subtitles from your own recording in any language ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.3)).
+**Version 1.9.4 is here:** music videos to your own song (lips follow the song, every clip aligned to the beat), green screen (put people you filmed into generated scenes; with MiniMax H3 the light of the scene carried over the whole clip), subtitles from your own recording in any language, versions for social media and text in the Studio ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.4)).
 
-> **Work in progress:** I'm building a one-minute music video right now, with the help of an AI agent. On the way I test every part of NVAI-open and fix and add whatever is missing. 1.9.0 to 1.9.3 are interim releases from that work.
+> **Work in progress:** I'm building a one-minute music video right now, with the help of an AI agent. On the way I test every part of NVAI-open and fix and add whatever is missing. 1.9.0 to 1.9.3 were interim releases from that work; 1.9.4 brings them together.
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.3.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.3/NVAI-open-Setup-1.9.3.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.4.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.4/NVAI-open-Setup-1.9.4.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
 Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
@@ -106,14 +106,15 @@ Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
 
 ## What's new
 
-December 2026: NVAI-open 1.9.3 for Windows, an interim release ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.3)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.9.4 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.4)); the Mac app stays at 1.8.4
 
+- **Green screen carried over with MiniMax H3** (1.9.4): the composite of one frame carried over the whole clip, the light of the scene on the person, motion and sound kept. [Green screen](docs/GREENSCREEN.md#carried-over-with-minimax-h3-ripple)
 - **Music video, green screen, subtitles** (1.9.3): lips that follow your song, people filmed in front of green in new scenes with no AI on the face, subtitles from your recording. [Music video](docs/MUSIC_VIDEO.md) · [Green screen](docs/GREENSCREEN.md)
 - **More motion, free video memory** (1.9.2): more motion from start images, still previews so the browser no longer slows renders, MiniMax H3-Image. [Notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)
 - **For social media** (1.9.1): versions for TikTok, Instagram and Facebook (9:16, 4:5, 16:9) with subtitles from the spoken lines and a post text, to approve and upload yourself; start images warn about small faces. [Studio](docs/STUDIO.md)
-- **Text, cards, take check** (1.9.0): titles and captions on text tracks with fonts, animation and keys; character sheets as cards that feed start images; every new take measured for motion and faces; reverse and mirror per clip. [Studio](docs/STUDIO.md)
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **Text, cards, take check** (1.9.0): titles and captions on text tracks with fonts, animation and keys; character sheets as cards that feed start images; every new take measured for motion and faces; reverse and mirror per clip. [Studio](docs/STUDIO.md)
 - **LoRA training with Smart App Control** (1.8.9): the trainer runs on the same Python and PyTorch files as images and video, so Windows Smart App Control judges it like them; an older trainer shows "Set up again" once. [LoRAs](docs/LORAS.md)
 - **Clean eyes, safe uninstall** (1.8.8): "Recompute face" from the photo is aligned by eyes, nose and mouth and fades back where the head turns away; uninstalling keeps the models unless you choose otherwise. [Eyes](docs/EYE_CORRECTION.md)
 - **Swap in the video** (1.8.7): other clothes, objects or a posture in a finished clip, or another person performing its movement; movement, camera and sound stay. Plus "Recompute face with sound" against mushy teeth. [How it works](docs/VIDEO_SWAP.md)
@@ -128,7 +129,6 @@ December 2026: NVAI-open 1.9.3 for Windows, an interim release ([release notes](
 - **A long video from a scenario** (1.6.0): write the story and the length, the assistant splits it into shots of 3 to 5 s, chains them seamlessly, checks every seam and puts the lines out as subtitles. [Details](docs/STUDIO.md#the-assistant)
 - **A product with its real print** (1.6.0): a guided path in the assistant from the product photo to the finished clips; after every clip the real print goes back on by itself. [Details](docs/STUDIO.md#the-assistant)
 - **INT8 attention switches** (1.6.0): for images on NVIDIA (7 to 21 % faster), experimental for videos on Radeon RDNA 3 and 4; Radeons now start with 720p and upscaling. [Which card gets which models](docs/CARDS.md)
-- **Setup assistant** (1.5.0): "Set up …" in the menu of the memory display checks your computer, measures the drive of your models and sets up the right models per task; after an update it opens once by itself. [Details](docs/MODELS.md#setup-assistant-since-150)
 
 </details>
 
@@ -439,7 +439,7 @@ Das Update: das Studio für den Mac und neue lokale KI-Modelle, auf YouTube.<br>
 
 ## Deutsch
 
-> **Gerade in Arbeit:** Ich baue gerade mit Hilfe eines KI-Agenten ein einminütiges Musikvideo. Dabei teste ich jeden Teil von NVAI-open und korrigiere und ergänze, was fehlt. 1.9.0 bis 1.9.3 sind Zwischenreleases aus dieser Arbeit.
+> **Gerade in Arbeit:** Ich baue gerade mit Hilfe eines KI-Agenten ein einminütiges Musikvideo. Dabei teste ich jeden Teil von NVAI-open und korrigiere und ergänze, was fehlt. 1.9.0 bis 1.9.3 waren Zwischenreleases aus dieser Arbeit; 1.9.4 fasst sie zusammen.
 
 ### Hallo
 
@@ -538,14 +538,15 @@ Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRE
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.9.3 für Windows, ein Zwischenrelease ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.3)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.9.4 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.4)); die Mac-App bleibt bei 1.8.4.
 
+- **Greenscreen mit MiniMax H3 übertragen** (1.9.4): die Montage eines Bildes über den ganzen Clip getragen, das Licht der Szene auf der Person, Bewegung und Ton bleiben. [Greenscreen](docs/de/GREENSCREEN.md#mit-minimax-h3-übertragen-ripple)
 - **Musikvideo, Greenscreen, Untertitel** (1.9.3): Lippen, die deinem Song folgen, vor Grün Gefilmte in neuen Szenen ohne KI am Gesicht, Untertitel aus deiner Aufnahme. [Musikvideo](docs/de/MUSIKVIDEO.md) · [Greenscreen](docs/de/GREENSCREEN.md)
 - **Mehr Bewegung, freier Grafikspeicher** (1.9.2): mehr Bewegung aus Startbildern, Standbilder als Vorschau, damit der Browser Videoläufe nicht mehr bremst, MiniMax H3-Image. [Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)
 - **Für soziale Netzwerke** (1.9.1): Fassungen für TikTok, Instagram und Facebook (9:16, 4:5, 16:9) mit Untertiteln aus den Sätzen und Begleittext, zum Freigeben und selbst Hochladen; Startbilder warnen vor kleinen Gesichtern. [Studio](docs/de/STUDIO.md)
-- **Text, Karten, Prüfschritt** (1.9.0): Titel auf Textspuren mit Schrift, Animation und Keys; Charakterblätter als Karten für Startbilder; jeder neue Take auf Bewegung und Gesichter gemessen; Rückwärts und Spiegeln je Clip. [Studio](docs/de/STUDIO.md)
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **Text, Karten, Prüfschritt** (1.9.0): Titel auf Textspuren mit Schrift, Animation und Keys; Charakterblätter als Karten für Startbilder; jeder neue Take auf Bewegung und Gesichter gemessen; Rückwärts und Spiegeln je Clip. [Studio](docs/de/STUDIO.md)
 - **LoRA-Training mit Smart App Control** (1.8.9): Der Trainer nutzt dasselbe Python und dieselben PyTorch-Dateien wie Bild und Video, Smart App Control urteilt also gleich; ein älterer zeigt einmal „Neu einrichten“. [LoRAs](docs/de/LORAS.md)
 - **Klare Augen, sicheres Deinstallieren** (1.8.8): „Gesicht nachrechnen“ aus dem Foto richtet an Augen, Nase und Mund aus und blendet beim Wegdrehen zurück; Deinstallieren behält die Modelle, wenn nicht anders gewählt. [Augen](docs/de/AUGENKORREKTUR.md)
 - **Im Video tauschen** (1.8.7): andere Kleidung, Objekte oder Haltung in einem fertigen Clip, oder eine andere Person macht seine Bewegung; Kamera und Ton bleiben. Dazu „Gesicht mit Ton nachrechnen“ gegen breiige Zähne. [So geht's](docs/de/VIDEO_TAUSCHEN.md)
@@ -560,7 +561,6 @@ Dezember 2026: NVAI-open 1.9.3 für Windows, ein Zwischenrelease ([Release-Notiz
 - **Langes Video aus einem Szenario** (1.6.0): Handlung und Länge schreiben, der Assistent teilt sie in Einstellungen von 3 bis 5 s, verbindet sie nahtlos, prüft jede Naht und gibt die Sätze als Untertitel aus. [Einzelheiten](docs/de/STUDIO.md#der-assistent)
 - **Produkt mit echtem Druck** (1.6.0): ein geführter Weg im Assistenten vom Produktfoto bis zu den fertigen Clips; nach jedem Clip kommt der echte Druck von selbst wieder drauf. [Einzelheiten](docs/de/STUDIO.md#der-assistent)
 - **Schalter für INT8-Attention** (1.6.0): für Bilder auf NVIDIA (7 bis 21 % schneller), experimentell für Videos auf Radeon RDNA 3 und 4; Radeons starten jetzt mit 720p und Hochskalieren. [Welche Karte welche Modelle bekommt](docs/de/KARTEN.md)
-- **Einrichtungsassistent** (1.5.0): „Einrichten …“ im Klappmenü der Speicher-Anzeige prüft den Rechner, misst das Modell-Laufwerk und richtet passende Modelle ein; nach einem Update öffnet er sich einmal. [Einzelheiten](docs/de/MODELLE.md#einrichtungsassistent-seit-150)
 
 </details>
 

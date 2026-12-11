@@ -116,7 +116,8 @@ time left; "Show" jumps to the result.
    English description. Notes under the properties name what often goes wrong: a clip longer than 6 s at 1080p on a
    card with 16 GB, a character without a start image, a prompt not in English, a voice line under a video that makes
    its own sound. A video scene can begin with a **start image** (since 0.5.27, Mac 0.5.6): drag an image
-   from the media list onto the field in the properties, or pick one with "Choose from the project folder …".
+   from the media list onto the field in the properties, or pick one with "Choose or upload …" (since 1.9.4 also
+   from other folders, by a search or as an upload into the project folder).
    "Generate start image" makes two from the prompt as the assistant does (with the characters of the scene, without
    black bars); the first becomes the start image, the other waits in the project folder. That keeps a character or a
    place the same across shots. A chain comes first: then the clip begins with the end of the scene

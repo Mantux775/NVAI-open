@@ -1741,6 +1741,10 @@ export const api = {
     if (!res.ok) throw new Error(errorText(await res.text()))
     return res.blob()
   },
+  /** H3 Ripple (seit 1.9.4): bearbeitete Bilder eines Clips auf den ganzen Clip übertragen (MiniMax H3 FL2VA) */
+  ripple: (body: { source_asset_id: string; anchors: { asset_id: string; time_s: number }[]; start_s?: number | null;
+    duration_s?: number; megapixels?: number; seed?: number | null; project_id?: string | null }) =>
+    req<Job>('/api/generate/ripple', { method: 'POST', body: JSON.stringify(body) }),
   /** Startbild aus Greenscreen als Auftrag (CPU): output image = Startbild, video = ganzes Video mit Ton */
   greenscreen: (body: GreenscreenParams) =>
     req<Job>('/api/generate/greenscreen', { method: 'POST', body: JSON.stringify(body) }),

@@ -62,6 +62,7 @@ from .schemas import (
     VideoEditRequest,
     TextRestoreRequest,
     GreenscreenRequest,
+    RippleRequest,
     VersionInfo,
     VhsAnalyzeRequest,
     VhsRequest,
@@ -197,6 +198,7 @@ API_FEATURES = [
     "face_fix",        # POST /api/generate/face-fix und /api/studio/projects/{pid}/face-fix: Gesicht nachrechnen
                        # aus einem Originalfoto, Bild und Video (Auftrag face_fix, seit 28.11.2026)
     "studio_still",    # POST /api/studio/projects/{pid}/still: Standbild eines Clips ins Material (seit 27.11.2026)
+    "ripple",          # H3 Ripple (seit 1.9.4): POST /api/generate/ripple, bearbeitete Bilder auf den ganzen Clip
     "greenscreen",     # Startbild aus Greenscreen (seit 1.9.3): POST /api/greenscreen/preview (JPEG), POST
                        # /api/generate/greenscreen (Auftrag greenscreen, nur CPU; output image oder video)
     "text_restore",    # POST /api/generate/text-restore und /api/studio/projects/{pid}/text-restore: echten Produkt-
@@ -1371,6 +1373,22 @@ async def greenscreen_job(req: GreenscreenRequest) -> Job:
         raise HTTPException(422, str(e)) from e
     src = db.get_asset(req.source_asset_id)
     return await jobs.submit("greenscreen", {**_job_params(req), "prompt": (src.prompt if src else "") or ""})
+
+
+@app.post("/api/generate/ripple", response_model=Job)
+async def ripple_job(req: RippleRequest) -> Job:
+    """H3 Ripple (seit 1.9.4, jobs._ripple): ein oder mehrere bearbeitete Bilder eines Clips auf den ganzen Clip
+    übertragen, mit MiniMax H3 FL2VA, der Pika-Flex- und der Ripple-LoRA. Bewegung, Timing und Ton bleiben."""
+    src = db.get_asset(req.source_asset_id)
+    if src is None or comfy.kind_for(Path(src.filename)) != "video":
+        raise HTTPException(404, t(f"Video nicht gefunden: {req.source_asset_id}",
+                                   f"Video not found: {req.source_asset_id}"))
+    for a in req.anchors:
+        img = db.get_asset(a.asset_id)
+        if img is None or comfy.kind_for(Path(img.filename)) != "image":
+            raise HTTPException(422, t(f"Bearbeitetes Bild nicht gefunden: {a.asset_id}",
+                                       f"Edited frame not found: {a.asset_id}"))
+    return await jobs.submit("ripple", {**_job_params(req), "prompt": src.prompt or ""})
 
 
 @app.post("/api/generate/text-restore", response_model=Job)

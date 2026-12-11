@@ -2,7 +2,7 @@
 
 import os
 
-__version__ = "1.9.3"
+__version__ = "1.9.4"
 
 # Downloads ueber klassisches HTTP statt Xet (huggingface_hub >= 1.0): Xet laedt in Rust und
 # meldet erst nach ~1 Minute und dann in 134-MB-Spruengen Fortschritt -- Fortschrittsbalken

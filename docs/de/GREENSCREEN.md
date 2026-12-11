@@ -15,6 +15,21 @@ auf dem Prozessor, also mit jeder Grafikkarte, auch mit Radeons.
   Spiel, an der Person wird nichts erzeugt: die Wahl, wenn die Ähnlichkeit am meisten zählt. Rund 1 s je Bild in
   1080p (Prozessor).
 
+## Mit MiniMax H3 übertragen (Ripple)
+
+Bei einem Video gibt es einen dritten Weg (seit 1.9.4): **Mit H3 übertragen** macht aus dem aktuellen Bild ein Startbild
+und lässt MiniMax H3 es auf den Clip um dieses Bild übertragen (3 oder 5 s). Bewegung, Timing und Ton der Aufnahme
+bleiben, und das Licht der Szene liegt in jedem Bild auf der Person. Anders als bei den beiden Ergebnissen oben rechnet
+H3 das ganze Bild neu, mit 1 MP (16:9: 1332 × 750), feine Details werden also weicher. Im Test blieben Gesicht und beide
+Hände wie aufgenommen, und der Ton lag auf 10 ms genau auf dem Bild; 5 s brauchten auf einer RTX 5060 Ti 16 GB rund
+11 min (6 Schritte, sol-attn und INT8-Attention, rund 12 GB Grafikspeicher).
+
+> **⚠️ In der EU, in Großbritannien, Südkorea und den USA ohne eigene Lizenz von MiniMax nicht erlaubt.** Die MiniMax H3
+> Community License gilt auch für diesen Weg und seine Ergebnisse.
+
+Er braucht MiniMax H3 (`minimax-h3-fl2va-int8`) mit der Pika-H3-Flex-LoRA und der Ripple-LoRA von WepeNerd (unter
+„Modelle“); der erste Lauf richtet WepeNerds Ripple-Knoten (MIT) in einer festen Fassung ein.
+
 ## Schritt für Schritt
 
 1. **Aufnahme:** ein Bild oder Video aus dem Verlauf oder hochladen. Bei einem Video dort anhalten, wo das Startbild
@@ -55,6 +70,7 @@ werden wieder grau, Haut bleibt, wie sie ist), Markierungskreuze und Flecken ent
 
 ## Für Agenten
 
-Über MCP `greenscreen(source_path=…, background_prompt=… oder background_path=…, output="image" oder "video")`; REST
-`POST /api/greenscreen/preview` (JPEG, ohne Asset) und `POST /api/generate/greenscreen` (Auftrag). English:
+Über MCP `greenscreen(source_path=…, background_prompt=… oder background_path=…, output="image", "video" oder
+"ripple")`; REST `POST /api/greenscreen/preview` (JPEG, ohne Asset), `POST /api/generate/greenscreen` (Auftrag) und
+`POST /api/generate/ripple` (`source_asset_id`, `anchors` mit `asset_id` und `time_s`, `duration_s`). English:
 [../GREENSCREEN.md](../GREENSCREEN.md)

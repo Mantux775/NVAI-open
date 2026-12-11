@@ -154,7 +154,7 @@ onto a scene becomes its take.
   stays still, the camera, the sound. Under **Characters in the picture**, Somi is ticked; the orange note only
   says that he has no LoRA for this model.
 - **The start image:** under **Start image** in the properties, drag the image from the media list onto the field
-  or pick it with **Choose from the project folder …**. For this film Claude set it over MCP (`studio_command`,
+  or pick it with **Choose or upload …**. For this film Claude set it over MCP (`studio_command`,
   `scene.update` with `params.image_asset_id`); the field came with NVAI-open 0.5.27.
 - **The spoken line:** a scene on the **Voice** lane with the line and Somi as speaker, placed under shot 4. In
   shot 4, **Sound from voice scene** points to it. The video follows the line with the lips and takes its length:

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, type Asset, type GreenscreenParams, type Job, type ModelInfo, type StudioProjectInfo } from '../api'
 import { t } from '../i18n'
+import { LicenseBadge } from '../components/LicenseBadge'
 
 /** Startbild aus Greenscreen (seit 1.9.3; ein Tester filmt Schauspieler vor Grün, hat eine Radeon mit 16 GB): Aufnahme
  * (Bild oder ein Bild aus einem Video) freistellen, auf einen Hintergrund setzen, Licht angleichen. Nur CPU, am Gesicht
@@ -211,6 +212,42 @@ export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageMod
     }
   }
 
+  // H3 Ripple (seit 1.9.4): die Montage dieses Bildes überträgt MiniMax H3 auf den ganzen Clip
+  const RIPPLE_NEEDS: [string, string, string][] = [
+    ['minimax-h3-fl2va-int8', 'MiniMax H3 (FL2VA)', 'MiniMax H3 (FL2VA)'],
+    ['minimax-h3-pika-flex-fl2va-v1', 'Pika-H3-Flex-LoRA', 'Pika H3 Flex LoRA'],
+    ['minimax-h3-ripple-v1', 'Ripple-LoRA', 'Ripple LoRA'],
+  ]
+  const rippleMissing = RIPPLE_NEEDS.filter(([id]) => !models.some((m) => m.id === id && m.installed))
+  const [rippleLen, setRippleLen] = useState(5)
+  const [rippleJob, setRippleJob] = useState<Job | null>(null)
+  const runRipple = async () => {
+    if (!params || !source) return
+    setError(null)
+    setResult(null)
+    try {
+      // 1. Montage dieses Bildes in der Größe der Aufnahme (passt genau auf das Bild im Clip)
+      const m = await api.greenscreen({ ...params, width: 0, height: 0, output: 'image' })
+      setRippleJob(m)
+      const md = await waitJob(m.id, setRippleJob)
+      if (md.status !== 'done') { setError(md.error || t('Montage nicht erzeugt.', 'Composite not created.')); return }
+      const anchor = (await api.jobAssets(m.id))[0]
+      if (!anchor) return
+      // 2. H3 überträgt sie auf das Fenster um dieses Bild
+      const r = await api.ripple({ source_asset_id: source.id, anchors: [{ asset_id: anchor.id, time_s: timeS }],
+        duration_s: rippleLen, megapixels: 1, project_id: projectId || null })
+      setRippleJob(r)
+      const rd = await waitJob(r.id, setRippleJob)
+      if (rd.status !== 'done') { setError(rd.error || t('Abgebrochen.', 'Cancelled.')); return }
+      const made = await api.jobAssets(r.id)
+      setResult(made[0] ?? null)
+      if (made[0]) setAssets((list) => [made[0], anchor, ...list])
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    }
+  }
+  const rippleRunning = rippleJob && (rippleJob.status === 'queued' || rippleJob.status === 'running')
+
   const running = job && (job.status === 'queued' || job.status === 'running')
   const bgRunning = bgJob && (bgJob.status === 'queued' || bgJob.status === 'running')
   const bgList = assets.filter((a) => a.id !== sourceId && (isImage(a) || isVideo(a)))
@@ -326,6 +363,33 @@ export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageMod
         )}
       </div>
       {running && <p className="muted small">{job?.stage || t('Wartet …', 'Waiting …')} {Math.round((job?.progress ?? 0) * 100)} %</p>}
+      {source && isVideo(source) && (
+        <div className="gs-ripple">
+          <h3>{t('Mit MiniMax H3 übertragen (Ripple)', 'Carry over with MiniMax H3 (Ripple)')} <LicenseBadge model={models.find((m) => m.id === 'minimax-h3-fl2va-int8')} /></h3>
+          <p className="muted small">
+            {t('H3 überträgt die Montage dieses Bildes auf den Clip um dieses Bild: Das Licht der Szene liegt auf der Person, Bewegung, Timing und Ton bleiben. H3 rechnet das Bild mit 1 MP neu (16:9: 1332 × 750), feine Details werden weicher; volle Auflösung gibt „Ganzes Video freistellen“. Grafikkarte, auf einer RTX 5060 Ti rund 11 min je 5 s.',
+              'H3 carries the composite of this frame over the clip around it: the light of the scene lies on the person, while motion, timing and sound stay. H3 computes the picture anew at 1 MP (16:9: 1332 × 750), fine detail gets softer; full resolution comes from “Key the whole video”. Graphics card, about 11 min per 5 s on an RTX 5060 Ti.')}
+          </p>
+          {rippleMissing.length > 0 ? (
+            <p className="warn-text small">
+              {t('Fehlt unter „Modelle“: ', 'Missing under “Models”: ')}{rippleMissing.map(([, de, en]) => t(de, en)).join(', ')}
+            </p>
+          ) : (
+            <div className="row-between">
+              <label className="st-field gs-inline">
+                <span>{t('Länge', 'Length')}</span>
+                <select value={rippleLen} onChange={(e) => setRippleLen(Number(e.target.value))} disabled={!!rippleRunning}>
+                  {[3, 5].map((s) => <option key={s} value={s}>{s} s</option>)}
+                </select>
+              </label>
+              <button type="button" className="btn" disabled={!params || !!rippleRunning || !!running} onClick={() => void runRipple()}>
+                {t('Mit H3 übertragen', 'Carry over with H3')}
+              </button>
+            </div>
+          )}
+          {rippleRunning && <p className="muted small">{rippleJob?.stage || t('Wartet …', 'Waiting …')} {Math.round((rippleJob?.progress ?? 0) * 100)} %</p>}
+        </div>
+      )}
       {error && <p className="warn-text small">{error}</p>}
     </section>
   )

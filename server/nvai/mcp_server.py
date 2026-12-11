@@ -307,7 +307,11 @@ server = MCPServer(
         "image (for LTX-2.5 with the original recording as audio_asset_id, lips follow it); output='video' keys the "
         "whole clip and keeps its sound (the real performance, about 1 s per frame at 1080p, CPU). Describe the background with "
         "the same light and eye level as the recording; check the result with view_asset (hair edges, feet). Green "
-        "clothes in front of green get keyed out too.\n\n"
+        "clothes in front of green get keyed out too. With MiniMax H3 and its Pika Flex and Ripple LoRAs installed, "
+        "output='ripple' (since 1.9.4) carries the composite of the frame at time_s over 3-5 s of the clip: the "
+        "scene's light on the person, motion, timing and sound kept; H3 computes the picture anew at 1 MP (fine "
+        "detail softer), about 11 min per 5 s on an RTX 5060 Ti; the H3 license applies (not in the EU, UK, South "
+        "Korea or USA without a license of one's own), so ask the user first.\n\n"
         "SUBTITLES FROM A RECORDING (since 1.9.3): when the user brings their own dialogue or narration (any "
         "language, for example Turkish), lay the recording on an audio track (or use a video clip with sound) and call "
         "studio_transcribe(project_id, clip_id, language='tr' or 'auto'): Whisper large-v3 from the Audio area "
@@ -1531,6 +1535,7 @@ async def greenscreen(
     width: int = 1088,
     height: int = 1920,
     output: str = "image",
+    duration_s: float = 5.0,
     light: float = 0.5,
     tolerance: float = 0.5,
     choke: float = 0.2,
@@ -1554,7 +1559,12 @@ async def greenscreen(
             background_path (image or video). Without any: a dark grey.
         width, height: the size; 1088 x 1920 portrait or 1920 x 1088 landscape for LTX-2.5 at 1080p, 704 x 1280 /
             1280 x 704 at 720p (Radeon cards).
-        output: 'image' (PNG start image) or 'video' (the whole clip keyed, sound kept).
+        output: 'image' (PNG start image), 'video' (the whole clip keyed, sound kept) or 'ripple' (MiniMax H3:
+            the composite of the frame at time_s carried over the clip around it, duration_s long, with the scene's
+            light on the person; motion, timing and sound stay, the person is computed anew; needs
+            minimax-h3-fl2va-int8, minimax-h3-pika-flex-fl2va-v1 and minimax-h3-ripple-v1, H3 license applies;
+            several minutes on the graphics card).
+        duration_s: for 'ripple', the length of the window (H3 grid of 17k+5 frames at 24 fps).
         light: 0-1, how much of the background light and colour cast the person takes on.
         tolerance: 0-1, higher keys more of the screen (also shadows); choke: 0-1, shrinks the edge (removes a
             green glow around hair).
@@ -1596,6 +1606,21 @@ async def greenscreen(
             return {"ok": False, "error": "background generation failed", "background": made}
         background_asset_id = made["asset_ids"][0]
         background = made
+    if output == "ripple":
+        # die Montage in der Größe der Aufnahme (passt genau auf das Bild im Clip), dann H3 Ripple
+        made = await _generate("/api/generate/greenscreen", {
+            "source_asset_id": source_asset_id, "time_s": time_s, "background_asset_id": background_asset_id,
+            "width": 0, "height": 0, "output": "image", "light": light, "key": {"tolerance": tolerance, "choke": choke},
+            "place": {"scale": scale, "x": x, "y": y}, "project_id": project_id}, ctx)
+        if not made.get("ok", True) or not made.get("asset_ids"):
+            return {"ok": False, "error": "composite failed", "composite": made}
+        out = await _generate("/api/generate/ripple", {
+            "source_asset_id": source_asset_id, "anchors": [{"asset_id": made["asset_ids"][0], "time_s": time_s}],
+            "duration_s": duration_s, "megapixels": 1.0, "project_id": project_id}, ctx)
+        out["composite"] = {"asset_ids": made.get("asset_ids"), "files": made.get("files")}
+        if background:
+            out["background"] = {"asset_ids": background.get("asset_ids"), "files": background.get("files")}
+        return out
     payload = {"source_asset_id": source_asset_id, "time_s": time_s, "background_asset_id": background_asset_id,
                "width": width, "height": height, "output": "video" if output == "video" else "image",
                "light": light, "key": {"tolerance": tolerance, "choke": choke},

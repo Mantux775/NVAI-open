@@ -21,6 +21,7 @@ import {
   type StudioScene,
   type StudioTransitionKind,
   type ExpandTarget,
+  type AssetFolder,
 } from '../api'
 import { ModelTip, type RecommendationMode } from '../components/Recommendations'
 import { VideoStill } from '../components/VideoStill'
@@ -1226,16 +1227,7 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
   const model = models.find((m) => m.id === (s.model_id || active?.video))
   const use = model ? startImageUse(model) : 'optional'
   const [open, setOpen] = useState(false)
-  const [images, setImages] = useState<Asset[] | null>(null)
   const [over, setOver] = useState(false)
-  useEffect(() => {
-    if (!open) return
-    let alive = true
-    api.assetPage({ media: 'image', folder: p.folder ?? '', limit: 60, offset: 0 })
-      .then((list) => alive && setImages(list))
-      .catch(() => alive && setImages([]))
-    return () => { alive = false }
-  }, [open, p.folder])
   const set = (v: string | null) => update({ params: { image_asset_id: v } })
   // „Startbild erzeugen“ (seit 0.5.30): zwei Varianten wie im Assistenten, die erste wird gleich das Startbild
   const [gen, setGen] = useState<{ busy: boolean; error: string | null; variants: Asset[] }>({ busy: false, error: null, variants: [] })
@@ -1300,7 +1292,7 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
       </div>
       <div className="st-start-actions">
         <button className="btn small ghost" onClick={() => setOpen((x) => !x)}>
-          {open ? t('Auswahl schließen', 'Close the selection') : t('Aus dem Projektordner wählen …', 'Choose from the project folder …')}
+          {open ? t('Auswahl schließen', 'Close the selection') : t('Auswählen oder hochladen …', 'Choose or upload …')}
         </button>
         {id && <button className="btn small ghost" onClick={() => set(null)}>{t('Entfernen', 'Remove')}</button>}
         {use !== null && !chained && (
@@ -1322,20 +1314,10 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
           ))}
         </div>
       )}
-      {open && (images === null
-        ? <span className="small">{t('Lädt …', 'Loading …')}</span>
-        : images.length === 0
-          ? <span className="small">{t('Im Projektordner liegen noch keine Bilder.', 'There are no images in the project folder yet.')}</span>
-          : (
-            <div className="st-takes st-start-grid">
-              {images.map((x) => (
-                <button key={x.id} className={`st-take${x.id === id ? ' st-sel' : ''}`} title={assetLabel(x)}
-                  onClick={() => { set(x.id); setOpen(false) }}>
-                  <img src={x.thumb_url || x.url} alt="" loading="lazy" />
-                </button>
-              ))}
-            </div>
-          ))}
+      {open && (
+        <FolderPick home={p.folder ?? ''} media="image" selected={id ? [id] : []} room={1}
+          onPick={(picked) => { if (picked.length) { set(picked[picked.length - 1]); setOpen(false) } }} />
+      )}
       {/* Die Erklärung des Wegs steht seit 0.5.42 am Knopf „Startbild“ der Wegwahl; hier nur, was nicht passt */}
       {(chained || use === null) && (
         <span className="small">
@@ -1348,8 +1330,137 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
   )
 }
 
-/** Bilder oder Videos des Projekts wählen: aus dem Material hierher ziehen oder aus dem Projektordner. Mit `max` 1 ersetzt
- * die neue Wahl die alte; 0 heißt, das Modell nimmt keine (dann nur noch entfernen). */
+/** Die Liste zum Wählen (seit 1.9.4; Nutzer: „ich will auch in anderen ordnern suchen oder hochladen können“): zuerst
+ * der Projektordner, dazu andere Ordner, der Verlauf oder alle, eine Suche über alles, Hochladen in den Projektordner
+ * und je 60 weitere. Ein Ladefehler steht da, statt als „nichts Passendes“ zu erscheinen. */
+function FolderPick({ home, media, selected, room, onPick }: {
+  /** Projektordner ('' = keiner) */
+  home: string
+  media: 'image' | 'video'
+  selected: string[]
+  /** so viele Dateien nimmt ein Hochladen höchstens; 0 = schon voll */
+  room: number
+  /** gewählte oder hochgeladene IDs, in dieser Reihenfolge */
+  onPick: (ids: string[]) => void
+}) {
+  const PAGE = 60
+  const ALL = '*'  // kein Ordnername (Windows erlaubt * nicht)
+  const [where, setWhere] = useState(home)
+  const [typed, setTyped] = useState('')
+  const [q, setQ] = useState('')
+  const [list, setList] = useState<Asset[] | null>(null)
+  const [more, setMore] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [folders, setFolders] = useState<AssetFolder[]>([])
+  const [uploading, setUploading] = useState(false)
+  useEffect(() => {
+    const id = window.setTimeout(() => setQ(typed.trim()), 300)
+    return () => window.clearTimeout(id)
+  }, [typed])
+  const page = (offset: number) => api.assetPage({ media, limit: PAGE, offset,
+    ...(q ? { q } : where === ALL ? {} : { folder: where }) })
+  useEffect(() => {
+    let alive = true
+    setList(null)
+    setError(null)
+    page(0)
+      .then((found) => { if (alive) { setList(found); setMore(found.length === PAGE) } })
+      .catch((e) => { if (alive) { setList([]); setMore(false); setError(String((e as Error)?.message ?? e)) } })
+    return () => { alive = false }
+  }, [media, where, q])
+  useEffect(() => {
+    let alive = true
+    api.assetFolders().then((f) => { if (alive) setFolders(f) }).catch(() => {})
+    return () => { alive = false }
+  }, [])
+  const loadMore = () => {
+    if (!list) return
+    page(list.length)
+      .then((found) => {
+        setList((l) => [...(l ?? []), ...found.filter((x) => !(l ?? []).some((y) => y.id === x.id))])
+        setMore(found.length === PAGE)
+      })
+      .catch((e) => setError(String((e as Error)?.message ?? e)))
+  }
+  const upload = async (files: FileList | null) => {
+    if (!files?.length) return
+    if (room < 1) {
+      setError(t('Schon voll: erst eines entfernen.', 'Already full: remove one first.'))
+      return
+    }
+    setUploading(true)
+    setError(null)
+    const got: string[] = []
+    try {
+      for (const file of Array.from(files).slice(0, room)) {
+        const a = await api.upload(file, home || undefined)
+        setList((l) => [a, ...(l ?? [])])
+        got.push(a.id)
+      }
+    } catch (err) {
+      setError(String((err as Error)?.message ?? err))
+    } finally {
+      setUploading(false)
+      if (got.length) onPick(got)
+    }
+  }
+  const others = folders.filter((f) => f.path !== home)
+  const nothing = q
+    ? t('Die Suche findet nichts Passendes.', 'The search finds nothing suitable.')
+    : where === home && home
+      ? t('Im Projektordner liegt noch nichts Passendes: oben einen anderen Ordner wählen, suchen oder hochladen.',
+          'There is nothing suitable in the project folder yet: pick another folder above, search or upload.')
+      : t('Hier liegt nichts Passendes.', 'There is nothing suitable here.')
+  const picture = (x: { url: string; thumb_url?: string | null }) => media === 'video'
+    ? <VideoStill url={x.url} />
+    : <img src={x.thumb_url || x.url} alt="" loading="lazy" />
+  return (
+    <>
+      <div className="st-pick-bar">
+        <select value={q ? '' : where} disabled={!!q} onChange={(e) => setWhere(e.target.value)}
+          title={t('Wo gesucht wird', 'Where to look')}>
+          {home && <option value={home}>{t('Projektordner', 'Project folder')}</option>}
+          <option value="">{t('Verlauf (oberste Ebene)', 'History (top level)')}</option>
+          {others.map((f) => <option key={f.path} value={f.path}>{f.project_name || f.name} ({f.items})</option>)}
+          <option value={ALL}>{t('Alle Ordner, neueste zuerst', 'All folders, newest first')}</option>
+        </select>
+        <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)}
+          placeholder={t('In allem suchen (Prompt, Dateiname) …', 'Search everything (prompt, file name) …')} />
+        <label className={`btn small ghost${uploading ? ' disabled' : ''}`}
+          title={t('In den Projektordner hochladen und gleich wählen', 'Upload into the project folder and pick it right away')}>
+          {uploading ? t('Lädt hoch …', 'Uploading …') : t('Hochladen …', 'Upload …')}
+          <input type="file" hidden multiple={room > 1} accept={media === 'video' ? 'video/*' : 'image/*'} disabled={uploading}
+            onChange={(e) => { void upload(e.target.files); e.target.value = '' }} />
+        </label>
+      </div>
+      {error && <span className="warn-text small">{t('Laden fehlgeschlagen: ', 'Loading failed: ')}{error}</span>}
+      {list === null
+        ? <span className="small">{t('Lädt …', 'Loading …')}</span>
+        : list.length === 0
+          ? (!error && <span className="small">{nothing}</span>)
+          : (
+            <>
+              <div className="st-takes st-start-grid">
+                {list.map((x) => (
+                  <button key={x.id} type="button" className={`st-take${selected.includes(x.id) ? ' st-sel' : ''}`}
+                    title={assetLabel(x)} onClick={() => onPick([x.id])}>
+                    {picture(x)}
+                  </button>
+                ))}
+              </div>
+              {more && (
+                <button type="button" className="btn small ghost" onClick={loadMore}>
+                  {t(`Weitere ${PAGE} laden`, `Load ${PAGE} more`)}
+                </button>
+              )}
+            </>
+          )}
+    </>
+  )
+}
+
+/** Bilder oder Videos wählen: aus dem Material hierher ziehen oder aus der Liste (FolderPick). Mit `max` 1 ersetzt die
+ * neue Wahl die alte; 0 heißt, das Modell nimmt keine (dann nur noch entfernen). */
 function AssetPicker({ p, media, ids, max, label, empty, onChange }: {
   p: StudioProject
   media: 'image' | 'video'
@@ -1360,19 +1471,13 @@ function AssetPicker({ p, media, ids, max, label, empty, onChange }: {
   onChange: (ids: string[]) => void
 }) {
   const [open, setOpen] = useState(false)
-  const [list, setList] = useState<Asset[] | null>(null)
   const [over, setOver] = useState(false)
-  useEffect(() => {
-    if (!open) return
-    let alive = true
-    api.assetPage({ media, folder: p.folder ?? '', limit: 60, offset: 0 })
-      .then((found) => alive && setList(found))
-      .catch(() => alive && setList([]))
-    return () => { alive = false }
-  }, [open, media, p.folder])
-  const add = (id: string) => {
-    if (max === 1) onChange([id])
-    else if (!ids.includes(id) && ids.length < max) onChange([...ids, id])
+  const add = (picked: string[]) => {
+    if (!picked.length) return
+    if (max === 1) {
+      onChange([picked[picked.length - 1]])
+      setOpen(false)
+    } else onChange([...ids, ...picked.filter((x) => !ids.includes(x))].slice(0, max))
   }
   const accept = (e: RDragEvent) => {
     if (max < 1 || !e.dataTransfer.types.includes(ASSET_MIME)) return
@@ -1386,7 +1491,7 @@ function AssetPicker({ p, media, ids, max, label, empty, onChange }: {
     if (!raw || max < 1) return
     e.preventDefault()
     const dropped = JSON.parse(raw) as { id: string; kind: string | null }
-    if (dropped.kind === media) add(dropped.id)
+    if (dropped.kind === media) add([dropped.id])
   }
   const picture = (x: { url: string; thumb_url?: string | null }) => media === 'video'
     ? <VideoStill url={x.url} />
@@ -1414,24 +1519,13 @@ function AssetPicker({ p, media, ids, max, label, empty, onChange }: {
       {max > 0 && (
         <div className="st-start-actions">
           <button type="button" className="btn small ghost" onClick={() => setOpen((x) => !x)}>
-            {open ? t('Auswahl schließen', 'Close the selection') : t('Aus dem Projektordner wählen …', 'Choose from the project folder …')}
+            {open ? t('Auswahl schließen', 'Close the selection') : t('Auswählen oder hochladen …', 'Choose or upload …')}
           </button>
         </div>
       )}
-      {open && max > 0 && (list === null
-        ? <span className="small">{t('Lädt …', 'Loading …')}</span>
-        : list.length === 0
-          ? <span className="small">{t('Im Projektordner liegt noch nichts Passendes.', 'There is nothing suitable in the project folder yet.')}</span>
-          : (
-            <div className="st-takes st-start-grid">
-              {list.map((x) => (
-                <button key={x.id} type="button" className={`st-take${ids.includes(x.id) ? ' st-sel' : ''}`} title={assetLabel(x)}
-                  onClick={() => { add(x.id); if (max === 1) setOpen(false) }}>
-                  {picture(x)}
-                </button>
-              ))}
-            </div>
-          ))}
+      {open && max > 0 && (
+        <FolderPick home={p.folder ?? ''} media={media} selected={ids} room={max === 1 ? 1 : max - ids.length} onPick={add} />
+      )}
     </div>
   )
 }

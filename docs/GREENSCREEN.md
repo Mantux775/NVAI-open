@@ -15,6 +15,21 @@ graphics card works, Radeons included.
   nothing generated on the person: the choice when the likeness matters most. About 1 s per frame at 1080p
   (processor).
 
+## Carried over with MiniMax H3 (Ripple)
+
+For a video there is a third way (since 1.9.4): **Carry over with H3** turns the current frame into a start image and
+lets MiniMax H3 carry it over the clip around it (3 or 5 s). The motion, timing and sound of the recording stay, and the
+light of the scene lies on the person in every frame. Unlike the two results above, H3 computes the whole picture anew,
+at 1 MP (16:9: 1332 × 750), so fine detail gets softer. In a test the face and both hands stayed as recorded and the
+sound lay on the picture to within 10 ms; 5 s took about 11 min on an RTX 5060 Ti 16 GB (6 steps, sol-attn and INT8
+attention, about 12 GB of graphics memory).
+
+> **⚠️ Not allowed in the EU, the UK, South Korea or the USA without a separate license from MiniMax.** The MiniMax H3
+> Community License covers this way and its results as well.
+
+It needs MiniMax H3 (`minimax-h3-fl2va-int8`) with the Pika H3 Flex LoRA and the Ripple LoRA by WepeNerd (under
+Models); the first run sets up WepeNerd's Ripple nodes (MIT) at a fixed version.
+
 ## Step by step
 
 1. **Recording:** an image or a video from the history, or upload one. For a video, pause it where the start image
@@ -54,6 +69,7 @@ turns grey again, skin stays as it is), tracking marks and specks removed.
 
 ## For agents
 
-Over MCP `greenscreen(source_path=…, background_prompt=… or background_path=…, output="image" or "video")`; REST
-`POST /api/greenscreen/preview` (JPEG, no asset) and `POST /api/generate/greenscreen` (job). Deutsch:
+Over MCP `greenscreen(source_path=…, background_prompt=… or background_path=…, output="image", "video" or "ripple")`;
+REST `POST /api/greenscreen/preview` (JPEG, no asset), `POST /api/generate/greenscreen` (job) and
+`POST /api/generate/ripple` (`source_asset_id`, `anchors` with `asset_id` and `time_s`, `duration_s`). Deutsch:
 [de/GREENSCREEN.md](de/GREENSCREEN.md)

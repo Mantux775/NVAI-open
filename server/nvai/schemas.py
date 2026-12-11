@@ -16,6 +16,8 @@ JobKind = Literal["txt2img", "img2img", "txt2audio", "txt2video", "img2video", "
                   "text_restore",
                   # Startbild aus Greenscreen (seit 1.9.3, greenscreen.py, nur CPU)
                   "greenscreen",
+                  # H3 Ripple: bearbeitete Bilder auf den ganzen Clip übertragen (seit 1.9.4, jobs._ripple)
+                  "ripple",
                   # LoRA erstellen/Bearbeiten (seit 0.5.29, lora_train.py)
                   "lora_train", "lora_test", "lora_dataset", "lora_setup",
                   # Bereich „Audio“ (seit 17.11.2026, audio_lab.py)
@@ -432,6 +434,23 @@ class GreenscreenRequest(BaseModel):
     light: float = Field(0.5, ge=0.0, le=1.0, description="Licht und Farbstich des Hintergrunds übernehmen")
     output: Literal["image", "video"] = Field("image", description="image = Startbild (PNG); video = das ganze Video "
                                               "freigestellt, Ton bleibt")
+    project_id: str | None = Field(None, description="Studio-Projekt: Ergebnis in dessen Ordner")
+
+
+class RippleAnchor(BaseModel):
+    asset_id: str = Field(..., description="Das bearbeitete Bild (etwa die Greenscreen-Montage dieses Bildes)")
+    time_s: float = Field(0.0, ge=0.0, description="Zeit dieses Bildes im Quellvideo")
+
+
+class RippleRequest(BaseModel):
+    """H3 Ripple (seit 1.9.4): bearbeitete Bilder eines Clips auf den ganzen Clip übertragen (MiniMax H3 FL2VA mit
+    Pika-Flex- und Ripple-LoRA). Bewegung, Timing und Ton bleiben; die rote H3-Lizenzmarke gilt auch hier."""
+    source_asset_id: str = Field(..., description="Das Quellvideo")
+    anchors: list[RippleAnchor] = Field(..., min_length=1, max_length=16)
+    start_s: float | None = Field(None, ge=0.0, description="Fensteranfang im Quellvideo; ohne: mittig um die Anker")
+    duration_s: float = Field(5.0, gt=0.0, le=20.0, description="Länge des Fensters (H3-Raster 17k+5 Bilder bei 24 fps)")
+    megapixels: float = Field(1.0, ge=0.1, le=4.0, description="Bildfläche der Rechnung")
+    seed: int | None = None
     project_id: str | None = Field(None, description="Studio-Projekt: Ergebnis in dessen Ordner")
 
 

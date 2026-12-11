@@ -5350,6 +5350,8 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
             | {c["voice_asset_id"] for c in p.get("characters") or [] if c.get("voice_asset_id")}
             | {(s.get("params") or {})[k] for s in p["scenes"]
                for k in ("image_asset_id", "end_image_asset_id", "guide_asset_id",
+                         # Foto der Person für „Im Video tauschen“ (seit 1.8.7; seit 1.9.4 auch aus anderen Ordnern)
+                         "edit_person_asset_id",
                          # Vorlage und Etikett-Maske für „Druck wiederherstellen“ (seit 2.12.2026)
                          "print_ref_asset_id", "print_mask_asset_id") if (s.get("params") or {}).get(k)}
             | {a for s in p["scenes"] for a in (s.get("params") or {}).get("reference_asset_ids") or [] if a}

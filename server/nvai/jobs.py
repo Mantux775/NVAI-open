@@ -11,6 +11,7 @@ import contextlib
 import heapq
 import itertools
 import json
+import math
 import random
 import subprocess
 import time
@@ -2385,6 +2386,92 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
         meta=meta,
     )
     return [combined.id, *ids]
+
+
+@register("ripple")
+async def _ripple(job: Job, ctx: JobContext) -> list[str]:
+    """H3 Ripple (seit 1.9.4): ein oder mehrere
+    bearbeitete Bilder eines Clips (etwa die Greenscreen-Montage eines Bildes) auf den ganzen Clip übertragen, mit
+    MiniMax H3 FL2VA, der Pika-Flex- und der Ripple-LoRA und WepeNerds Ripple-Knoten (nodepacks.py). Bewegung, Timing und
+    Ton der Quelle bleiben. Ein H3-Lauf: Das Ergebnis trägt dessen rote Lizenzmarke (model_id des FL2VA-Modells).
+
+    params: source_asset_id, anchors [{asset_id, time_s}] (Zeit im Quellvideo), start_s (Fensteranfang, sonst so, dass
+    die Anker hineinpassen), duration_s (Vorgabe 5 s, H3-Raster 17k+5 Bilder bei 24 fps), megapixels (Vorgabe 1)."""
+    p = job.params
+    p["model_id"] = minimax.MODEL_ID
+    entry = _resolve_model(p, "video")
+    for lid in (minimax.PIKA_FL2VA, minimax.RIPPLE_LORA):
+        e = registry.get_entry(lid)
+        if e is None or not registry.is_installed(e):
+            raise RuntimeError(t(f"Für Ripple fehlt „{e['name'] if e else lid}“: unter „Modelle“ laden.",
+                                 f"Ripple needs “{e['name'] if e else lid}”: download it under “Models”."))
+    src = db.get_asset(p.get("source_asset_id") or "")
+    path = (master_path(src) or config.ASSET_DIR / src.filename) if src else None
+    if path is None or not path.exists() or comfy.kind_for(config.ASSET_DIR / src.filename) != "video":
+        raise RuntimeError(t("Ripple braucht ein Video als Quelle.", "Ripple needs a video as its source."))
+    anchors = [a for a in (p.get("anchors") or []) if a.get("asset_id")]
+    if not anchors:
+        raise RuntimeError(t("Ripple braucht mindestens ein bearbeitetes Bild.", "Ripple needs at least one edited frame."))
+    info = await _video_tool("info", str(path))
+    fps_src = float(info.get("fps") or 24.0)
+    # MOV und manche MP4 nennen keine Bildanzahl: dann die Dauer des Containers
+    seconds = float(info.get("seconds") or 0.0) or float(info.get("frames") or 0) / max(fps_src, 1.0)
+    # Fenster wie der Knoten: Bilder auf dem 24-fps-Raster, Länge auf 17k+5 gerundet, am Ende zurückgerückt
+    # (ripple_core.grid_frame_count, duration_frames, fit_window); so liegen die Marken auch dann auf ihrem Bild
+    fps = float(minimax.FPS)
+    grid = math.floor(seconds * fps + 0.5)
+    if grid < 5:
+        raise RuntimeError(t("Das Video ist für H3 zu kurz.", "The video is too short for H3."))
+    want = float(p.get("duration_s") or 5.0)
+    length = max(5, 5 + 17 * math.floor((want * fps - 5) / 17 + 0.5))
+    if length > grid:
+        length = 17 * ((grid - 5) // 17) + 5
+    times = sorted(max(0.0, float(a.get("time_s") or 0.0)) for a in anchors)
+    start = p.get("start_s")
+    if start is None:  # die Anker ins Fenster: mittig um sie
+        start = (times[0] + times[-1]) / 2 - length / fps / 2
+    first = min(max(0, int(round(float(start) * fps))), grid - length)
+    duration = length / fps
+    start = first / fps
+    markers = []
+    for i, a in enumerate(sorted(anchors, key=lambda x: float(x.get("time_s") or 0.0)), 1):
+        frame = int(round(float(a.get("time_s") or 0.0) * fps)) - first
+        if frame < 0 or frame >= length:
+            raise RuntimeError(t(f"Das bearbeitete Bild bei {a.get('time_s')} s liegt außerhalb des Fensters "
+                                 f"({start:.2f}–{start + duration:.2f} s).",
+                                 f"The edited frame at {a.get('time_s')} s lies outside the window "
+                                 f"({start:.2f}–{start + duration:.2f} s)."))
+        markers.append({"id": i, "frame": frame, "edited": _stage_image(a["asset_id"], t("Bearbeitetes Bild",
+                                                                                          "Edited frame")),
+                        "edited_at": None})
+    ctx.progress(0.01, t("prüft die Ripple-Knoten", "checking the Ripple nodes"))
+    if await nodepacks.ensure_wepenerd_ripple():
+        await comfy.MAIN.shutdown()  # startet beim Auftrag mit den neuen Knoten
+    elif await comfy.MAIN.is_running(timeout=1.0) and not await comfy.has_node(nodepacks.WN_NODES[0]):
+        await comfy.MAIN.shutdown()  # lief schon, bevor die Knoten dalagen
+    p["ripple"] = {"video": comfy.stage_input(path), "duration": duration,
+                   "megapixels": float(p.get("megapixels") or 1.0),
+                   "window_start": first, "markers": markers}
+    p["fps"] = fps
+    recommended = _apply_recommended(p, entry)  # Beschleuniger wie sonst bei H3; Schritte legt Ripple fest
+    ids = await _run_generation(job, ctx, "video", {
+        "fps": fps, "duration_s": round(duration, 2), "source_asset_id": src.id,
+        "ripple": {"source_asset_id": src.id, "start_s": round(start, 3), "duration_s": round(duration, 2),
+                   "megapixels": p["ripple"]["megapixels"],
+                   "anchors": [{"asset_id": a["asset_id"], "time_s": a.get("time_s")} for a in anchors]},
+        "steps": minimax.RIPPLE_STEPS, "cfg": 1.0,
+        "sparse_attention": p.get("sparse_attention"), "int8_attention": bool(p.get("int8_attention")),
+        **({"recommended": recommended} if recommended else {}),
+    })
+    # Größe und Länge stehen erst nach dem Lauf fest (der Knoten rechnet sie aus Megapixeln und dem H3-Raster)
+    for asset_id in ids:
+        out = db.get_asset(asset_id)
+        if out is not None and out.kind == "video":
+            with contextlib.suppress(Exception):
+                done = await _video_tool("info", str(config.ASSET_DIR / out.filename))
+                db.update_asset_meta(asset_id, {k: done.get(k) for k in ("width", "height", "frames") if done.get(k)}
+                                     | ({"duration_s": done["seconds"]} if done.get("seconds") else {}))
+    return ids
 
 
 @register("video_upscale")

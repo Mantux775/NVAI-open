@@ -156,7 +156,7 @@ Szene gezogen, wird deren Take.
   Verben, was still bleibt, die Kamera, der Ton. Unter **Figuren im Bild** ist Somi angehakt; der orange Hinweis sagt
   nur, dass er für dieses Modell keine LoRA hat.
 - **Das Startbild:** in den Eigenschaften unter **Startbild** das Bild aus dem Material auf das Feld ziehen oder mit
-  **Aus dem Projektordner wählen …** aussuchen. Für diesen Film setzte Claude es über MCP (`studio_command`,
+  **Auswählen oder hochladen …** aussuchen. Für diesen Film setzte Claude es über MCP (`studio_command`,
   `scene.update` mit `params.image_asset_id`); das Feld kam mit NVAI-open 0.5.27.
 - **Der gesprochene Satz:** eine Szene in der Bahn **Sprecher** mit dem Satz und Somi als Sprecher, unter
   Einstellung 4. In Einstellung 4 zeigt **Ton aus Sprecher-Szene** auf sie. Das Video folgt dem Satz mit den Lippen und

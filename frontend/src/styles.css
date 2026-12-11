@@ -1110,6 +1110,16 @@ kbd {
 .st-tall.active { color: var(--accent); border-color: var(--accent-dim); }
 .st-tall-dock { position: sticky; top: 0; height: 0; z-index: 7; flex: none; }
 .st-tall-dock .st-tall { position: absolute; top: 6px; right: 8px; background: var(--panel); }
+/* Der Kapsel-Knopf schwebt oben rechts: Die erste Kopfzeile jeder Eigenschaften-Ansicht lässt ihm Platz, sonst lag er
+   über dem Zustand der gewählten Szene („im Schnitt“) oder den Marken von Material und Clip */
+.st-side .st-inspector > h3:first-child,
+.st-side .st-inspector > .sf-stack:first-child > h3:first-child { padding-right: 40px; }
+/* Auswahl in den Eigenschaften (seit 1.9.4): Ordner, Suche und Hochladen in einer Zeile, bricht bei schmaler Spalte um */
+.st-pick-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+.st-pick-bar select { flex: 1 1 150px; min-width: 0; }
+.st-pick-bar input[type="search"] { flex: 2 1 160px; min-width: 0; }
+.st-pick-bar label.btn { flex: none; cursor: pointer; }
+.st-pick-bar label.btn.disabled { opacity: 0.6; pointer-events: none; }
 .st-bin, .st-side { min-height: 0; overflow: auto; background: var(--panel); }
 .st-bin { display: flex; flex-direction: column; overflow-x: hidden; }
 /* Breite der Materialspalte (Nutzer 27.10.2026), wie die Trennlinie über den Zeitleisten */
@@ -2081,6 +2091,10 @@ kbd {
 .gs-preview.busy img { opacity: .6; }
 .gs-busy { position: absolute; top: 8px; right: 10px; font-size: 12px; color: var(--muted); background: rgba(0, 0, 0, .55); padding: 2px 8px; border-radius: 6px; }
 .gs-result img, .gs-result video { max-width: 100%; max-height: 50vh; border-radius: 8px; display: block; }
+.gs-ripple { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.gs-ripple h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.gs-inline { flex-direction: row; align-items: center; gap: 8px; }
+.gs-inline select { width: auto; }
 /* Charakterblätter (Generieren, seit 1.9.0, panels/Cast.tsx) */
 .cast-controls { display: flex; flex-direction: column; gap: 10px; }
 .st-character-thumb { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; vertical-align: middle; margin-right: 6px; }

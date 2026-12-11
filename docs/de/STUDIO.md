@@ -116,8 +116,8 @@ ist, mit Restzeit; „Zeigen“ springt zum Ergebnis.
    paar Worten eine volle englische Beschreibung. Hinweise unter den Eigenschaften nennen, was oft schiefgeht: ein Clip
    über 6 s in 1080p auf einer Karte mit 16 GB, eine Figur ohne Startbild, ein Prompt nicht auf Englisch, ein
    Sprechersatz unter einem Video, das eigenen Ton macht. Eine Videoszene kann mit einem **Startbild** beginnen (seit
-   0.5.27, Mac 0.5.6): ein Bild aus dem Material auf das Feld in den Eigenschaften ziehen oder mit „Aus dem
-   Projektordner wählen …“ aussuchen. „Startbild erzeugen“ macht wie der Assistent zwei aus dem Prompt (mit den Figuren
+   0.5.27, Mac 0.5.6): ein Bild aus dem Material auf das Feld in den Eigenschaften ziehen oder mit „Auswählen oder
+   hochladen …“ aussuchen (seit 1.9.4 auch aus anderen Ordnern, per Suche oder als Upload in den Projektordner). „Startbild erzeugen“ macht wie der Assistent zwei aus dem Prompt (mit den Figuren
    der Szene, ohne schwarze Balken); das erste wird das Startbild, das andere liegt im Projektordner. So bleiben eine
    Figur oder ein Ort über mehrere Einstellungen gleich. Ein Anschluss hat Vorrang: Dann
    beginnt der Clip mit dem Ende der Szene davor. Ein Bild, das du auf die Szene selbst ziehst, wird weiterhin ein Take.

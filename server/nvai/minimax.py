@@ -10,6 +10,7 @@ to Video (MiniMax H3)"), Knoten aus comfy_extras/nodes_minimax_h3.py (ComfyUI 0.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from . import config
@@ -890,6 +891,8 @@ def build(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int
     optionalem erstem Bild liefert Conditioning und das gemeinsame Bild-Ton-Latent."""
     from . import registry, workflows as wf
 
+    if p.get("ripple"):
+        return build_ripple(entry, p)
     g, v = _head(entry, p, WORKFLOW)
     # Die eingebaute Turbo-LoRA (ComfyUIs Vorlage) nur ohne am Auftrag gewaehlte Turbo-LoRA
     turbo = v["steps"] <= TURBO_STEPS and not v["turbo"]
@@ -914,6 +917,70 @@ def build(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int
     model = _sparse(g, _attention(g, _shift(g, model, v["turbo"]), p), p, v["turbo"])
     _tail(g, v, p, model, v["turbo"].get("scheduler") or "simple")
     return g, v["seed"]
+
+
+# H3 Ripple (seit 1.9.4): der Prompt aus WepeNerds Vorlage, wörtlich (ripple_core.DEFAULT_PROMPT). Die Änderung kommt aus
+# den bearbeiteten Bildern, nicht aus dem Text.
+RIPPLE_PROMPT = (
+    "Edit propagation: each edited frame shows exactly how that moment of the video should look after the edit. "
+    "Apply the same changes to every frame of the clip, before, between and after the edited frames, so the edit "
+    "stays consistent through the whole video. Keep the guide video's motion, timing, camera movement, composition "
+    "and all unedited content unchanged."
+)
+RIPPLE_STEPS = 6  # WepeNerds Vorlage: lcm, BasicScheduler simple, 6 Schritte, CFG 1, beide LoRAs mit Stärke 1
+
+
+def build_ripple(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    """H3 Ripple (seit 1.9.4): bearbeitete Bilder eines Clips auf den ganzen Clip übertragen.
+    WN_RippleClip lädt das Fenster aus dem Video (im Eingangsordner von ComfyUI) samt Marken mit den bearbeiteten
+    Bildern, WN_RippleApply baut daraus Conditioning und Bild-Ton-Latent für die FL2VA-Fassung mit der Pika-Flex- und
+    der Ripple-LoRA; WN_RippleOutput schneidet auf den Bildinhalt und gibt den Ton der Quelle, der unverändert ins MP4
+    geht (kein Limiter). Beschleuniger wie sonst bei H3 (INT8-Attention, sol-attn), wenn der Auftrag sie setzt."""
+    import json as _json
+
+    from . import registry, workflows as wf
+
+    r = p["ripple"]
+    seed = wf._seed(p)
+    pika = registry.get_entry(PIKA_FL2VA)
+    ripple = registry.get_entry(RIPPLE_LORA)
+    if not pika or not ripple:
+        raise ValueError(t("Für Ripple fehlen Katalogeinträge.", "Ripple catalog entries are missing."))
+    g: dict[str, Any] = {
+        "1": {"class_type": "UNETLoader", "inputs": {
+            "unet_name": wf._file_by_target(entry, "diffusion_models"), "weight_dtype": "default"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {
+            "clip_name": wf._file_by_target(entry, "text_encoders"), "type": "minimax"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": wf._file_by_target(entry, "vae", "video")}},
+        "5": {"class_type": "LoraLoaderModelOnly", "inputs": {
+            "model": ["1", 0], "lora_name": Path(pika["files"][0]["file"]).name, "strength_model": 1.0}},
+        "6": {"class_type": "LoraLoaderModelOnly", "inputs": {
+            "model": ["5", 0], "lora_name": Path(ripple["files"][0]["file"]).name, "strength_model": 1.0}},
+        "20": {"class_type": "WN_RippleClip", "inputs": {
+            "video": r["video"], "duration": float(r["duration"]), "megapixels": float(r["megapixels"]),
+            "window_start": int(r["window_start"]),
+            "markers": _json.dumps(r["markers"], separators=(",", ":")),
+            "crop": "", "allow_upscale": False, "resize_method": "lanczos", "output_width": 0, "output_height": 0}},
+        "8": {"class_type": "WN_RippleApply", "inputs": {
+            "clip": ["2", 0], "vae": ["3", 0], "ripple": ["20", 1], "prompt": RIPPLE_PROMPT}},
+    }
+    model = _sparse(g, _attention(g, ["6", 0], p), p, {})
+    g["9"] = {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}}
+    g["10"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "lcm"}}
+    g["11"] = {"class_type": "BasicScheduler", "inputs": {
+        "model": model, "scheduler": "simple", "steps": RIPPLE_STEPS, "denoise": 1.0}}
+    g["12"] = {"class_type": "BasicGuider", "inputs": {"model": model, "conditioning": ["8", 0]}}
+    g["13"] = {"class_type": "SamplerCustomAdvanced", "inputs": {
+        "noise": ["9", 0], "guider": ["12", 0], "sampler": ["10", 0], "sigmas": ["11", 0], "latent_image": ["8", 1]}}
+    g["14"] = {"class_type": "VAEDecode", "inputs": {"samples": ["13", 0], "vae": ["3", 0]}}
+    g["21"] = {"class_type": "WN_RippleOutput", "inputs": {"images": ["14", 0], "ripple": ["20", 1], "save": "nothing"}}
+    g["17"] = {"class_type": "CreateVideo", "inputs": {"images": ["21", 0], "fps": float(FPS), "audio": ["21", 1]}}
+    crf = p.get("crf")
+    g["18"] = {"class_type": "SaveVideo", "inputs": {
+        "video": ["17", 0], "filename_prefix": "nvai_video", "format": "mp4",
+        "format.codec": "h264", "format.codec.encoding": "re-encode",
+        "format.codec.encoding.crf": float(wf.VIDEO_CRF if crf is None else crf)}}
+    return g, seed
 
 
 def build_ref(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int]:
@@ -1106,6 +1173,46 @@ MODELS.append({
                            "Haltung, Licht und Kamerawinkel blieben; zwei Bilder 1344 × 768 in rund 90 s"},
 })
 
+# H3 Ripple (seit 1.9.4): LoRA von WepeNerd, die ein oder
+# mehrere bearbeitete Bilder eines Clips auf den ganzen Clip überträgt, mit der Pika-Flex-LoRA und den Ripple-Knoten
+# (nodepacks.ensure_wepenerd_ripple). Eigene Familie, damit sie nicht in der normalen LoRA-Wahl steht: ohne die
+# Ripple-Knoten tut sie nichts Sinnvolles. Die LoRA nennt keine eigene Lizenz; als Ableger von MiniMax H3 gilt dessen.
+RIPPLE_LORA = "minimax-h3-ripple-v1"
+RIPPLE_REPO = "WepeNerd/H3_Ripple"
+LORA_RIPPLE = "minimax_h3_ripple"
+MODELS.append({
+    "id": RIPPLE_LORA, "name": "MiniMax H3 Ripple v1 (WepeNerd)", "kind": "lora", "family": LORA_RIPPLE,
+    "workflow": None,
+    "files": [{"repo": RIPPLE_REPO, "file": "minimax_H3_Ripple-v1.safetensors", "target": "loras"}],
+    "size_gb": 0.3, "vram_gb": 0, "trigger": "", "source_url": f"https://huggingface.co/{RIPPLE_REPO}",
+    "license": "MiniMax H3 Community License (Ableger; die LoRA nennt keine eigene Lizenz)", "commercial_ok": False,
+    "warning": WARNING, "license_badge": LICENSE_BADGE,
+    "best_for": "Ein bearbeitetes Bild eines Clips auf den ganzen Clip übertragen, etwa den Greenscreen durch eine Szene "
+                "ersetzt; Bewegung, Timing und Ton bleiben",
+    "description": (
+        "LoRA von WepeNerd (Rang 16) für die FL2VA-Fassung von MiniMax H3, zusammen mit der Pika-Flex-LoRA und WepeNerds "
+        "Ripple-Knoten: Man bearbeitet ein oder zwei Bilder des Clips selbst, und H3 überträgt die Änderung auf jedes "
+        "Bild davor, dazwischen und danach. Nach WepeNerds Vorlage 6 Schritte, lcm, CFG 1, beide LoRAs mit Stärke 1."),
+    "pros": ["Ein bearbeitetes Bild genügt; Bewegung, Kamera und Ton des Clips bleiben"],
+    "cons": ["Nur mit der FL2VA-Fassung, der Pika-Flex-LoRA und den Ripple-Knoten",
+             "Lizenz: keine eigene Angabe; als Ableger von MiniMax H3 gilt dessen Lizenz",
+             "H3 rechnet das ganze Bild mit 1 MP neu; im Test blieb das Gesicht gleich, feine Details wurden weicher"],
+    "features": {"strength": 1.0, "recommended_for": [], "ripple": True},
+})
+EN[RIPPLE_LORA] = {
+    "name": "MiniMax H3 Ripple v1 (WepeNerd)",
+    "best_for": "Carry an edited frame of a clip over the whole clip, for example the green screen replaced with a "
+                "scene; motion, timing and sound stay",
+    "description": (
+        "LoRA by WepeNerd (rank 16) for the FL2VA version of MiniMax H3, together with the Pika Flex LoRA and WepeNerd's "
+        "Ripple nodes: you edit one or two frames of the clip yourself, and H3 carries the change over every frame "
+        "before, between and after them. Following WepeNerd's template: 6 steps, lcm, CFG 1, both LoRAs at strength 1."),
+    "pros": ["One edited frame is enough; the motion, camera and sound of the clip stay"],
+    "cons": ["Only with the FL2VA version, the Pika Flex LoRA and the Ripple nodes",
+             "License: none stated; as a derivative of MiniMax H3 its license applies",
+             "H3 computes the whole picture anew at 1 MP; in a test the face stayed the same, fine detail got softer"],
+    "warning": WARNING_EN, "license_badge": LICENSE_BADGE_EN,
+}
 EN[MODEL_ID_IMAGE] = {
     "name": "MiniMax H3-Image (NVFP4)",
     "best_for": "Images from many references (up to 16): characters, vehicles and places in one picture, 4 MP in 6 steps",

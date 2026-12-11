@@ -580,7 +580,10 @@ neben MiniMax H3 als LoRA wählen; er rechnet fest 6 Schritte und bewegt sich in
 864 × 480 in 100 s mit sol-attn und INT8-Attention). **H3-Tiny** (`minimax-h3-tiny-17b-fewstep-ref2va`) ist die
 Referenz-Fassung, auf 17 Milliarden Parameter beschnitten und auf fest 6 Schritte destilliert: Referenzbilder wie oben,
 keine LoRAs, 34 GB in bf16 (5,2 s in 864 × 480 mit einer Referenz in 140 s). Es bringt zwei eigene ComfyUI-Knoten mit
-(Apache-2.0), die NVAI-open einrichtet.
+(Apache-2.0), die NVAI-open einrichtet. Die **Ripple**-LoRA von WepeNerd (`minimax-h3-ripple-v1`, seit 1.9.4) überträgt
+ein oder zwei bearbeitete Bilder auf den ganzen Clip, zusammen mit der Pika-H3-Flex-LoRA und WepeNerds Ripple-Knoten
+(MIT), die NVAI-open einrichtet: unter Generieren → Greenscreen als „Mit H3 übertragen“ ([Greenscreen](GREENSCREEN.md)),
+REST `POST /api/generate/ripple`; 5,2 s in 1 MP (1332 × 750) in rund 11 min.
 
 ```
 curl -X POST http://127.0.0.1:8100/api/generate/video -H "Content-Type: application/json" -d '{"model_id": "minimax-h3-fl2va-int8", "prompt": "...", "fps": 24, "loras": [{"model_id": "minimax-h3-pika-flex-fl2va-v1", "strength": 1.0}]}'

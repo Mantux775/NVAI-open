@@ -72,7 +72,7 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `cast_sheet` | Composes one sheet from a card's chosen images without AI (1920 × 1280) as a reference for MiniMax H3 (`<Picture 1>`) |
 | `edit_video` | Video → clothes/objects/look changed (`mode="restyle"`), posture changed (`pose_edit`) or the movement performed by another person (`motion`, `image_asset_id`); FLUX 3 rebuilds frame 0, LTX-2.5 recomputes the clip following the original poses (SDPose + Union-Control), sound kept ([VIDEO_SWAP.md](VIDEO_SWAP.md)) |
 | `studio_start_image` | The start image of a Studio video scene like "Generate start image" (since 1.9.1): two variants; the scene's character cards (`params.characters`, `params.cast_views`) go in as references with their descriptions; the variant with the clean, larger face becomes `params.image_asset_id`, and every variant comes back with its measured face sizes |
-| `greenscreen` | A recording in front of green or blue (image or video) keyed onto a background (generated from `background_prompt`, or an image or video) with the light matched; CPU only, no AI on the face (since 1.9.3). `output="image"`: a start image for LTX-2.5 with the recording as `audio_asset_id`; `output="video"`: the whole clip keyed, its sound kept (exact likeness). Check hair edges with `view_asset` |
+| `greenscreen` | A recording in front of green or blue (image or video) keyed onto a background (generated from `background_prompt`, or an image or video) with the light matched; CPU only, no AI on the face (since 1.9.3). `output="image"`: a start image for LTX-2.5 with the recording as `audio_asset_id`; `output="video"`: the whole clip keyed, its sound kept (exact likeness); `output="ripple"` (MiniMax H3, since 1.9.4): the composite of the frame at `time_s` carried over 3 or 5 s of the clip (`duration_s`), the scene's light on the person, motion, timing and sound kept, 1 MP, about 11 min per 5 s on an RTX 5060 Ti, H3 license. Check hair edges with `view_asset` |
 | `studio_transcribe` | Subtitles from the original recording of a Studio clip (since 1.9.3): Whisper large-v3 from the Audio area, any language (`"tr"`, `"auto"` …), every sentence with its own timing on the subtitle text track (burned in) and in the SRT; the sound stays unchanged; check and correct the text with the user |
 | `studio_social_package` | Versions of a finished Studio edit for TikTok, Instagram and Facebook (since 1.9.1): one export per needed format (1080 × 1920, 1080 × 1350, 1920 × 1080 for `facebook_video`), `fit` blur/fill/fit for a film of another shape, texts inside each platform's safe area, `subtitles` puts the spoken lines on a text track first (`text.subtitles`), a post text with hashtags from the local language model in the chosen language, a package with an approval flag. Never posts; only the user approves |
 | `recompute_face` | Image or video + the person's original photo → the face redrawn from the photo (FLUX 3), in a video tracked onto the head in every frame; for clips without speech. `method="video"` (1.8.7): LTX-2.5 recomputes the face crop with the clip's own sound, for clips with speech, no photo |
@@ -742,7 +742,10 @@ Measured with one character over many comedy clips and an explainer video:
   time instead of slow motion; 5.2 s at 864 × 480 in 100 s with sol-attn and INT8 attention. **H3-Tiny**
   (`minimax-h3-tiny-17b-fewstep-ref2va`): Ref2VA pruned from 33 to 17 billion parameters and distilled to 6 fixed steps,
   reference images as above, no LoRAs, bf16 weights (34 GB) with offloading on 16 GB; 5.2 s at 864 × 480 with one
-  reference, sol-attn and INT8 attention in 140 s.
+  reference, sol-attn and INT8 attention in 140 s. The **Ripple** LoRA by WepeNerd (`minimax-h3-ripple-v1`, since
+  1.9.4) carries one or two edited frames over the whole clip with WepeNerd's Ripple nodes (MIT, set up by NVAI-open):
+  REST `POST /api/generate/ripple` (`source_asset_id`, `anchors` [{`asset_id`, `time_s`}], `duration_s`, `megapixels`
+  1), MCP `greenscreen(output="ripple")`; 5.2 s at 1 MP in about 11 min.
 
 ### Other video models
 
@@ -1050,7 +1053,11 @@ until the track's own ending falls on the end of the video and its full entry on
   the direction of the screen colour, interior colours unchanged) and puts them on a background with its light. For an
   exact likeness key the whole clip (`output="video"`, the sound stays); a start image plus the recording as
   `audio_asset_id` gives LTX-2.5 lips that follow the line, but LTX draws the face anew. Describe the background with
-  the light and eye level of the recording. Green clothes in front of green are keyed out too. [GREENSCREEN.md](GREENSCREEN.md)
+  the light and eye level of the recording. Green clothes in front of green are keyed out too. With MiniMax H3, the Pika
+  Flex and the Ripple LoRA installed, `output="ripple"` (since 1.9.4) carries the composite of one frame over 3 or 5 s
+  of the clip: the scene's light on the person in every frame, motion, timing and sound kept; H3 computes the picture
+  anew at 1 MP (fine detail softer), about 11 min per 5 s; the H3 license applies, so check it with the user first.
+  [GREENSCREEN.md](GREENSCREEN.md)
 - **Subtitles from the original recording (since 1.9.3):** `studio_transcribe(project_id, clip_id, language)` lets
   Whisper large-v3 (Audio area) recognise the sound of one clip, for dialogue the user recorded in any language
   (`"tr"` for Turkish, `"auto"` detects it). Each sentence gets its own timing from the word timestamps and lands as a
