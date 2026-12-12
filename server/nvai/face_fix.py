@@ -211,6 +211,12 @@ def _ltx_entry(src: Any) -> dict[str, Any]:
     return (rec or cands)[0]
 
 
+def _keep_timing(meta: dict[str, Any]) -> dict[str, Any]:
+    """Was die Zeitleiste eines Takes beschreibt und beim Nachrechnen gleich bleibt (seit 1.9.5): der Vorlauf, den der
+    Schnitt überspringt. Ohne ihn setzte das Übernehmen den Einstieg des nachgerechneten Takes um den Vorlauf früher."""
+    return {"lead_in_s": meta["lead_in_s"]} if meta.get("lead_in_s") else {}
+
+
 async def _face_pass(job: Job, ctx: JobContext, src: Any) -> list[str]:
     """Weg method="video": Ausschnitt, LTX-2.5 mit eingefrorenem Originalton, nur Mund oder ganzes Gesicht zurück."""
     p = job.params
@@ -277,6 +283,7 @@ async def _face_pass(job: Job, ctx: JobContext, src: Any) -> list[str]:
     asset = db.create_asset(
         kind="video", filename=out.name, job_id=job.id, prompt=src.prompt or "", model_id=entry["id"],
         meta={"source_asset_id": src.id, "model_name": _name(entry), "seed": seed, **_badge_meta(p),
+              **_keep_timing(meta_src),
               "width": int(meta_src.get("width") or crop.get("width") or 0) or None,
               "height": int(meta_src.get("height") or crop.get("height") or 0) or None,
               "fps": fps, "frames": crop["frames"], "duration_s": round(crop["frames"] / max(1.0, fps), 3),
@@ -393,7 +400,7 @@ async def _face_fix(job: Job, ctx: JobContext) -> list[str]:
         vinfo = await _run("video", source, key, keyfix, json.dumps([face]), WORK_WIDTH, out)
         asset = db.create_asset(
             kind="video", filename=out.name, job_id=job.id, prompt=src.prompt or "", model_id=entry["id"],
-            meta={**base, "width": vinfo["width"], "height": vinfo["height"], "fps": vinfo["fps"],
+            meta={**base, **_keep_timing(src.meta or {}), "width": vinfo["width"], "height": vinfo["height"], "fps": vinfo["fps"],
                   "frames": vinfo["frames"], "duration_s": round(vinfo["frames"] / max(1.0, vinfo["fps"]), 3),
                   "face_fix": {"face": face, "faces_found": len(faces), "align": info, "key": key_info,
                                "key_frame": vinfo["key_frame"], "track_misses": vinfo["track_misses"],

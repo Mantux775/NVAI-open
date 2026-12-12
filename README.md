@@ -6,7 +6,7 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.9.5 is here:** a portrait or square version of a finished project in one step (start images cut from the approved ones and sharpened), small faces in pictures recomputed over the whole person, takes and start images in full screen, and clips that follow your song no longer rendered 1.33 s too long ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.5)).
+**Version 1.9.6 is here:** reworked takes (a recomputed face, a restored print, an upscaled take) keep their place in the edit; with 1.9.5 came a portrait or square version of a finished project in one step (start images cut from the approved ones and sharpened), small faces in pictures recomputed over the whole person, takes and start images in full screen, and clips that follow your song no longer rendered 1.33 s too long ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.6)).
 
 > **Work in progress:** I'm building a one-minute music video right now, with the help of an AI agent. On the way I test every part of NVAI-open and fix and add whatever is missing. 1.9.0 to 1.9.3 were interim releases from that work; 1.9.4 brings them together.
 
@@ -14,7 +14,7 @@
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.5.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.5/NVAI-open-Setup-1.9.5.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.6.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.6/NVAI-open-Setup-1.9.6.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
 Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
@@ -96,7 +96,7 @@ Music: "Hanging Eleven" by echo_orbit (ccmixter.org/files/echo_orbit/65668), rem
 
 The quickest way to good videos with the same people and vehicles in every shot: make a character sheet first, then build every start image from it.
 
-<p align="center"><img src="docs/images/character-card-singer.jpg" width="100%" alt="The character sheet of the singer from the music video: a large close-up, then a three-quarter, a profile and a back view, all from the same card"></p>
+<p align="center"><img src="docs/images/character-card-singer.jpg" width="100%" alt="The character card of the singer from the music video: close-up, front, three-quarter, profile and back view side by side, all the same size"></p>
 <p align="center"><sub>The card of the singer in the music video I'm building right now: close-up, three-quarter, profile and back, each view painted on its own from the chosen main image.</sub></p>
 
 <details><summary><kbd>&nbsp;How it works&nbsp;▾&nbsp;</kbd></summary>
@@ -126,14 +126,15 @@ Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
 
 ## What's new
 
-December 2026: NVAI-open 1.9.5 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.5)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.9.6 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.6)); the Mac app stays at 1.8.4
 
+- **Reworked takes keep their place** (1.9.6): a recomputed face, a restored product print or an upscaled take keeps its in-point in the edit; conforming used to move it back by the lead-in. [Studio](docs/STUDIO.md)
 - **Another format, small faces** (1.9.5): a portrait version of a finished project from the approved start images, small faces recomputed over the whole person, song clips no longer rendered too long. [Studio](docs/STUDIO.md#version-in-another-format)
 - **Green screen carried over with MiniMax H3** (1.9.4): the composite of one frame carried over the whole clip, the light of the scene on the person, motion and sound kept. [Green screen](docs/GREENSCREEN.md#carried-over-with-minimax-h3-ripple)
 - **Music video, green screen, subtitles** (1.9.3): lips that follow your song, people filmed in front of green in new scenes with no AI on the face, subtitles from your recording. [Music video](docs/MUSIC_VIDEO.md) · [Green screen](docs/GREENSCREEN.md)
-- **More motion, free video memory** (1.9.2): more motion from start images, still previews so the browser no longer slows renders, MiniMax H3-Image. [Notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **More motion, free video memory** (1.9.2): more motion from start images, still previews so the browser no longer slows renders, MiniMax H3-Image. [Notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)
 - **For social media** (1.9.1): versions for TikTok, Instagram and Facebook (9:16, 4:5, 16:9) with subtitles from the spoken lines and a post text, to approve and upload yourself; start images warn about small faces. [Studio](docs/STUDIO.md)
 - **Text, cards, take check** (1.9.0): titles and captions on text tracks with fonts, animation and keys; character sheets as cards that feed start images; every new take measured for motion and faces; reverse and mirror per clip. [Studio](docs/STUDIO.md)
 - **LoRA training with Smart App Control** (1.8.9): the trainer runs on the same Python and PyTorch files as images and video, so Windows Smart App Control judges it like them; an older trainer shows "Set up again" once. [LoRAs](docs/LORAS.md)
@@ -148,7 +149,6 @@ December 2026: NVAI-open 1.9.5 for Windows ([release notes](https://github.com/M
 - **Cleaner LTX-2.5 videos** (1.6.1): no more soft, doubled frame and face change at 2.3 s and 4.7 s; NVAI-open now decodes each clip in one piece, in the same time. Render older clips again. [Details](docs/MODELS.md#ltx-25)
 - **Resume after a crash** (1.6.0): long videos save every finished stage; after a crash, a power cut or a stop, "↻ Resume" continues there with the same seed and gives the same video. [Details](docs/STUDIO.md#interrupted-jobs)
 - **A long video from a scenario** (1.6.0): write the story and the length, the assistant splits it into shots of 3 to 5 s, chains them seamlessly, checks every seam and puts the lines out as subtitles. [Details](docs/STUDIO.md#the-assistant)
-- **A product with its real print** (1.6.0): a guided path in the assistant from the product photo to the finished clips; after every clip the real print goes back on by itself. [Details](docs/STUDIO.md#the-assistant)
 
 </details>
 
@@ -548,7 +548,7 @@ Musik: „Hanging Eleven“ von echo_orbit (ccmixter.org/files/echo_orbit/65668)
 
 Der schnellste Weg zu guten Videos mit denselben Personen und Fahrzeugen in jeder Einstellung: zuerst ein Charakterblatt, dann jedes Startbild daraus.
 
-<p align="center"><img src="docs/images/character-card-singer.jpg" width="100%" alt="Das Charakterblatt des Sängers aus dem Musikvideo: groß die Nahaufnahme, daneben Dreiviertel-, Profil- und Rückenansicht, alle aus derselben Karte"></p>
+<p align="center"><img src="docs/images/character-card-singer-de.jpg" width="100%" alt="Die Charakterkarte des Sängers aus dem Musikvideo: Nahaufnahme, Vorne, Dreiviertel, Profil und Hinten nebeneinander, alle gleich groß"></p>
 <p align="center"><sub>Die Karte des Sängers im Musikvideo, das ich gerade baue: Nahaufnahme, Dreiviertel, Profil und Rücken, jede Ansicht einzeln aus dem gewählten Hauptbild gemalt.</sub></p>
 
 <details><summary><kbd>&nbsp;So geht's&nbsp;▾&nbsp;</kbd></summary>
@@ -578,14 +578,15 @@ Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRE
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.9.5 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.5)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.9.6 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.6)); die Mac-App bleibt bei 1.8.4.
 
+- **Nachbearbeitete Takes bleiben an ihrer Stelle** (1.9.6): Ein nachgerechnetes Gesicht, ein wiederhergestellter Druck oder ein hochskalierter Take behält im Schnitt seinen Einstieg; das Übernehmen rückte ihn um den Vorlauf vor. [Studio](docs/de/STUDIO.md)
 - **Anderes Format, kleine Gesichter** (1.9.5): Hochformat-Fassung eines Projekts aus den abgenommenen Startbildern, kleine Gesichter über die ganze Person nachgerechnet, Song-Clips nicht mehr zu lang. [Studio](docs/de/STUDIO.md#fassung-in-anderem-format)
 - **Greenscreen mit MiniMax H3 übertragen** (1.9.4): die Montage eines Bildes über den ganzen Clip getragen, das Licht der Szene auf der Person, Bewegung und Ton bleiben. [Greenscreen](docs/de/GREENSCREEN.md#mit-minimax-h3-übertragen-ripple)
 - **Musikvideo, Greenscreen, Untertitel** (1.9.3): Lippen, die deinem Song folgen, vor Grün Gefilmte in neuen Szenen ohne KI am Gesicht, Untertitel aus deiner Aufnahme. [Musikvideo](docs/de/MUSIKVIDEO.md) · [Greenscreen](docs/de/GREENSCREEN.md)
-- **Mehr Bewegung, freier Grafikspeicher** (1.9.2): mehr Bewegung aus Startbildern, Standbilder als Vorschau, damit der Browser Videoläufe nicht mehr bremst, MiniMax H3-Image. [Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **Mehr Bewegung, freier Grafikspeicher** (1.9.2): mehr Bewegung aus Startbildern, Standbilder als Vorschau, damit der Browser Videoläufe nicht mehr bremst, MiniMax H3-Image. [Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)
 - **Für soziale Netzwerke** (1.9.1): Fassungen für TikTok, Instagram und Facebook (9:16, 4:5, 16:9) mit Untertiteln aus den Sätzen und Begleittext, zum Freigeben und selbst Hochladen; Startbilder warnen vor kleinen Gesichtern. [Studio](docs/de/STUDIO.md)
 - **Text, Karten, Prüfschritt** (1.9.0): Titel auf Textspuren mit Schrift, Animation und Keys; Charakterblätter als Karten für Startbilder; jeder neue Take auf Bewegung und Gesichter gemessen; Rückwärts und Spiegeln je Clip. [Studio](docs/de/STUDIO.md)
 - **LoRA-Training mit Smart App Control** (1.8.9): Der Trainer nutzt dasselbe Python und dieselben PyTorch-Dateien wie Bild und Video, Smart App Control urteilt also gleich; ein älterer zeigt einmal „Neu einrichten“. [LoRAs](docs/de/LORAS.md)
@@ -600,7 +601,6 @@ Dezember 2026: NVAI-open 1.9.5 für Windows ([Release-Notizen](https://github.co
 - **Sauberere LTX-2.5-Videos** (1.6.1): kein weiches, doppeltes Bild und kein Gesichtswechsel mehr bei 2,3 s und 4,7 s; NVAI-open dekodiert jeden Clip in einem Stück, in derselben Zeit. Ältere Clips neu rechnen. [Einzelheiten](docs/de/MODELLE.md#ltx-25)
 - **Fortsetzen nach Absturz** (1.6.0): Lange Videos sichern jede fertige Stufe; nach Absturz, Stromausfall oder Stopp rechnet „↻ Fortsetzen“ dort weiter, mit demselben Seed und demselben Video. [Einzelheiten](docs/de/STUDIO.md#unterbrochene-aufträge)
 - **Langes Video aus einem Szenario** (1.6.0): Handlung und Länge schreiben, der Assistent teilt sie in Einstellungen von 3 bis 5 s, verbindet sie nahtlos, prüft jede Naht und gibt die Sätze als Untertitel aus. [Einzelheiten](docs/de/STUDIO.md#der-assistent)
-- **Produkt mit echtem Druck** (1.6.0): ein geführter Weg im Assistenten vom Produktfoto bis zu den fertigen Clips; nach jedem Clip kommt der echte Druck von selbst wieder drauf. [Einzelheiten](docs/de/STUDIO.md#der-assistent)
 
 </details>
 

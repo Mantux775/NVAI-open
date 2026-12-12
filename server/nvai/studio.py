@@ -2849,10 +2849,27 @@ def _clip_length_for(p: dict[str, Any], s: dict[str, Any], start: int, at: int) 
     return length
 
 
+def _timing_meta(asset_id: str | None, keys: tuple[str, ...] = ("lead_in_s",)) -> dict[str, Any]:
+    """Angaben zur Zeitleiste eines Takes: seine Meta, oder bei einer Nachbearbeitung ohne eigenen Vorlauf (Gesicht
+    nachrechnen, Produktdruck, Hochskalieren) die der Herkunft, solange die Bildzahl gleich bleibt. Bis 1.9.5 erbten
+    Nachbearbeitungen meta.lead_in_s nicht: Das Übernehmen setzte ihren Einstieg um den Vorlauf früher (Shorts
+    12.12.2026: 15 Clips von 1,333 auf 0 s, das stehende Startbild im Schnitt, der Song 1,33 s daneben)."""
+    asset = db.get_asset(asset_id) if asset_id else None
+    meta = (asset.meta if asset is not None else None) or {}
+    for _ in range(4):
+        if all(meta.get(k) for k in keys) or not meta.get("source_asset_id"):
+            break
+        src = db.get_asset(meta["source_asset_id"])
+        sm = (src.meta if src is not None else None) or {}
+        if meta.get("frames") and sm.get("frames") and int(meta["frames"]) != int(sm["frames"]):
+            break
+        meta = sm
+    return meta
+
+
 def _lead_ticks(asset_id: str | None) -> int:
     """Vorlauf eines Takes (seit 1.9.2, meta.lead_in_s): so viel überspringt der Schnitt am Anfang."""
-    asset = db.get_asset(asset_id) if asset_id else None
-    lead = float(((asset.meta if asset is not None else None) or {}).get("lead_in_s") or 0.0)
+    lead = float(_timing_meta(asset_id).get("lead_in_s") or 0.0)
     return ticks(lead) if lead > 0 else 0
 
 
@@ -2860,9 +2877,9 @@ def _double_lead_s(asset_id: str | None) -> float:
     """Vorlauf, den ein Song-Take aus 1.9.3/1.9.4 doppelt bekam (seit 1.9.5 behoben, jobs audio_lead_included): Der
     Songausschnitt enthielt den Vorlauf schon, der Auftrag setzte trotzdem Stille davor, das Video ist um den Vorlauf
     länger als der Ausschnitt und der Song darin um ihn verschoben. 0.0 für alle anderen Takes. edit.song_sync sucht bei
-    solchen zusätzlich um diesen Versatz (sein Fenster ±1 s reicht für 1,33 s nicht)."""
-    asset = db.get_asset(asset_id) if asset_id else None
-    meta = (asset.meta if asset is not None else None) or {}
+    solchen zusätzlich um diesen Versatz (sein Fenster ±1 s reicht für 1,33 s nicht). Nachbearbeitungen mit gleicher
+    Bildzahl tragen den Ton ihrer Herkunft und zählen wie sie."""
+    meta = _timing_meta(asset_id, ("lead_in_s", "audio_asset_id"))
     lead = float(meta.get("lead_in_s") or 0.0)
     excerpt = db.get_asset(meta["audio_asset_id"]) if lead > 0 and meta.get("audio_asset_id") else None
     em = (excerpt.meta if excerpt is not None else None) or {}
