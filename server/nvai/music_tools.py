@@ -146,8 +146,17 @@ def sync(job_path: str) -> dict:
             out[c["id"]] = {"skip": "too_short"}
             continue
         lag, score, second = best_lag(cm[f0:f1], song_m, s0)
+        double = False
+        alt = float(c.get("alt_s") or 0.0)
+        if alt > 0:
+            # Take aus 1.9.3/1.9.4 mit doppeltem Vorlauf (studio._double_lead_s): Der Song liegt dort um den Vorlauf
+            # (1,33 s) später als erwartet, außerhalb von ±SEARCH_S; zusätzlich um diesen Versatz suchen
+            lag2, score2, second2 = best_lag(cm[f0:f1], song_m, s0 - int(round(alt * SR / HOP)))
+            if score2 > score:
+                lag, score, second, double = lag2 - alt, score2, second2, True
         out[c["id"]] = {"lag_s": round(lag, 3), "score": round(score, 3), "second": round(second, 3),
-                        "in_s": round(i_s, 3), "in_correct_s": round(i_s - lag, 3), "whole_take": whole}
+                        "in_s": round(i_s, 3), "in_correct_s": round(i_s - lag, 3), "whole_take": whole,
+                        "double_lead": double}
     return {"clips": out}
 
 

@@ -8,7 +8,7 @@ u/Decent-Regret4159 on r/StableDiffusion: text alone missed the shot eight times
 with one character sheet per person got there.
 
 <p align="center">
-  <img src="images/folding-city.gif" width="640" alt="Left the grey blocking from Blender, right MiniMax H3: a couple walks down a Paris street that rolls up and hangs upside down above them">
+  <img src="images/folding-city.webp" width="640" alt="Left the grey blocking from Blender, right MiniMax H3: a couple walks down a Paris street that rolls up and hangs upside down above them">
 </p>
 <p align="center"><sub>Left the grey blocking, right MiniMax H3, 8 s</sub></p>
 

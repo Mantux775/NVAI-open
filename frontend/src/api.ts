@@ -41,6 +41,9 @@ export interface Job {
 export interface AttentionState {
   radeon: { supported: boolean; arch: string | null; label: string; on: boolean }
   images: { supported: boolean; on: boolean; available_with_radeon: boolean }
+  /** Speicherreserve (seit 1.9.5): --vram-headroom in comfy_start.json; pending = ComfyUI startet vor dem nächsten
+   *  GPU-Auftrag damit neu */
+  headroom?: { supported: boolean; on: boolean; gb: number; pending: boolean }
 }
 
 /** Fortsetzen eines Auftrags (seit 1.6.0): ohne stages von vorn mit denselben Einstellungen und demselben Seed */
@@ -1482,7 +1485,7 @@ export const api = {
   loraRunLog: (id: string, lines = 80) => req<{ path: string | null; lines: string[] }>(`/api/lora-train/runs/${encodeURIComponent(id)}/log?lines=${lines}`),
   loraRunStateDelete: (id: string) => req<LoraRun>(`/api/lora-train/runs/${encodeURIComponent(id)}/state`, { method: 'DELETE' }),
   attention: () => req<AttentionState>('/api/attention'),
-  setAttention: (body: { radeon?: boolean; images?: boolean }) =>
+  setAttention: (body: { radeon?: boolean; images?: boolean; headroom?: boolean }) =>
     req<AttentionState>('/api/attention', { method: 'PUT', body: JSON.stringify(body) }),
   /** Abgebrochenen oder abgestürzten Auftrag wieder anstellen (seit 1.6.0): mit Zwischenstand ab der letzten
    *  gesicherten Stufe, sonst von vorn mit denselben Einstellungen und demselben Seed */
@@ -1624,6 +1627,15 @@ export const api = {
   /** „Startbild erzeugen“ für eine Videoszene: zwei Varianten im Projektordner (seit 0.5.30) */
   studioStartImage: (id: string, sceneId: string) =>
     req<Job>(`/api/studio/projects/${id}/scenes/${sceneId}/start-image`, { method: 'POST' }),
+  /** Fassung in anderem Format (seit 1.9.5): neues Projekt, Startbilder als Ausschnitte der abgenommenen Startbilder */
+  studioReformat: (id: string, format: string, name = '') =>
+    req<{ project: string; name: string; width: number; height: number; scenes: number }>(
+      `/api/studio/projects/${id}/reformat`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ format, name }) }),
+  /** Ausschnitt einer Szene aus „Fassung in anderem Format“ neu setzen; center 0–1, null = automatisch */
+  studioReframe: (id: string, sceneId: string, center: number | null) =>
+    req<{ scene: string; strip: string; job: string | null }>(`/api/studio/projects/${id}/scenes/${sceneId}/reframe`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ center }) }),
   /** Schriften, Vorlagen und Animationen der Textspur (seit 1.9.0) */
   studioFonts: (refresh = false) => req<StudioFonts>(`/api/studio/fonts${refresh ? '?refresh=true' : ''}`),
   /** Figuren für ein Startbild: Karten und Ansichten → Referenzbilder, Prompt-Sätze, LoRAs (seit 1.9.0) */

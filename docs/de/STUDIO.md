@@ -104,6 +104,11 @@ klappt die ganze Leiste weg; die Kartenreihe startet zugeklappt.
 Während Aufträge laufen, zeigt die Auftragsleiste unten rechts in jedem Reiter, was läuft, was wartet und was fertig
 ist, mit Restzeit; „Zeigen“ springt zum Ergebnis.
 
+**Vollbild (seit 1.9.5):** „⛶ Vollbild“ neben „Takes (n)“ in der Szene oder ein Doppelklick auf einen Take zeigt die
+Takes groß, in Schleife mit Ton; ← und → blättern, Enter wählt den gezeigten, Esc schließt. Ein einfacher Klick auf
+einen Take wählt ihn wie bisher. Ein Klick auf das Startbild in den Eigenschaften zeigt es genauso groß, zusammen mit
+den Varianten von „Startbild erzeugen“; Enter macht das gezeigte zum Startbild.
+
 ## Schritt für Schritt
 
 1. **Neues Projekt:** oben links „+“ neben der Projektauswahl, dann „Neues Projekt“. Es beginnt mit 1920 × 1080 und
@@ -119,7 +124,16 @@ ist, mit Restzeit; „Zeigen“ springt zum Ergebnis.
    0.5.27, Mac 0.5.6): ein Bild aus dem Material auf das Feld in den Eigenschaften ziehen oder mit „Auswählen oder
    hochladen …“ aussuchen (seit 1.9.4 auch aus anderen Ordnern, per Suche oder als Upload in den Projektordner). „Startbild erzeugen“ macht wie der Assistent zwei aus dem Prompt (mit den Figuren
    der Szene, ohne schwarze Balken); das erste wird das Startbild, das andere liegt im Projektordner. So bleiben eine
-   Figur oder ein Ort über mehrere Einstellungen gleich. Ein Anschluss hat Vorrang: Dann
+   Figur oder ein Ort über mehrere Einstellungen gleich. Was der Clip zeigt, gehört ganz ins Startbild: Einen vom
+   Bildrand angeschnittenen Gegenstand erfindet das Videomodell, sobald er ins Bild kommt. Kamerasätze des Video-Prompts („the camera is mounted on a
+   steel arm …“) bleiben seit 1.9.5 aus dem Bild, weil FLUX die Halterung zeichnete. Zeigt eine Einstellung nur einen
+   Teil eines Fahrzeugs (Rad, Haube, Fenster, Fußraum), setzte FLUX eine Karte mit dem ganzen Fahrzeug als Miniatur ein,
+   und ohne Karte kam das Fahrzeug falsch heraus (Breite, Scheiben, Seite): Solche Startbilder aus einem abgenommenen
+   Bild ausschneiden oder mit ihm als Vorlage bearbeiten. Die Sitzseite so beschreiben, wie sie im Bild liegt („the
+   driver in the right half of the windscreen as seen from the camera“ bei einem Linkslenker, der auf die Kamera
+   zufährt). Seit 1.9.5 warnen die Hinweise der Szene, wenn eine Szene mit Fahrzeugkarte und ohne Startbild eine
+   Nahaufnahme eines Fahrzeugteils ist. Das Startbild einer Szene folgt ihrem gewählten Take, das Foto für „Gesicht nachrechnen“ kommt aus der
+   ersten Personenkarte der Szene (seit 1.9.5). Ein Anschluss hat Vorrang: Dann
    beginnt der Clip mit dem Ende der Szene davor. Ein Bild, das du auf die Szene selbst ziehst, wird weiterhin ein Take.
    „Vorlagen und Zusätze“ darunter (seit 0.5.40) bietet wie im Reiter „Generieren“ an, was das gewählte Modell kann:
    **Referenzbilder** (FLUX 3, Qwen-Image-Edit, Krea 2 als Stilvorlage, Wan VACE), **Endbild** oder Schleife und ein
@@ -434,6 +448,26 @@ Einstellungen, die dazu gehörten (Schritte, INT8, Format), fallen weg; was es n
 Schleife), fällt auf dem Mac weg; Verweise auf fehlendes Material, fehlende Takes und Clips ohne Material werden
 aufgeräumt. „Reparieren“ wendet die angehakten in einem Schritt an, Strg+Z (⌘Z) nimmt alles zurück. Auf dem Mac lässt
 sich das Modell einer Videoszene jetzt auch ändern, wenn nur ein Videomodell geladen ist.
+
+## Fassung in anderem Format
+
+![Unter dem Startbild einer 9:16-Fassung: das abgenommene Querformat-Bild mit dem grünen 9:16-Ausschnitt um das ganze Auto, der Regler und die Knöpfe „Hier neu schneiden“ und „Automatisch“](../images/reformat-de.jpg)
+
+„+“ → „Fassung in anderem Format“ macht aus einem abgenommenen Projekt eine Fassung in 9:16 (Shorts, Reels, TikTok),
+4:5, 1:1 oder 16:9 (seit 1.9.5). Das neue Projekt bekommt die Charakterkarten, die Szenen mit Zeiten, Prompts und
+Einstellungen (samt „♪ Zum Song“), den Ton auf den Tonspuren, die Texte (Größe ans neue Bild angepasst) und die Marker.
+Jede Videoszene bekommt als neues Startbild einen Ausschnitt ihres abgenommenen Bildes: das Startbild ihres gewählten
+Takes, sonst ein Bild aus dem Take. SeedVR2 schärft und vergrößert den Ausschnitt im Hintergrund auf das neue Format.
+Erfunden wird nichts: Neu erzeugte Startbilder im anderen Format erfanden die Fahrzeuge neu, und Erweitern einer
+Nahaufnahme wiederholte das Motiv.
+
+Die Lage jedes Ausschnitts wählt das Studio selbst (zuerst Gesichter, sonst die Stelle mit den meisten Details). Prüfe
+jeden, bevor du erzeugst: Unter dem Startbild in den Eigenschaften siehst du das abgenommene Bild mit dem Rahmen; der
+Regler und „Hier neu schneiden“ verschieben ihn, „Automatisch“ lässt das Studio neu wählen. Eine Warnung erscheint, wenn
+am Rand des Ausschnitts viel Bild liegt oder kein Gesicht ganz drin ist, denn Angeschnittenes erfindet das Videomodell,
+sobald es ins Bild kommt. Ist das Motiv breiter als das neue Format, so schneiden, dass es ganz bleibt, und dieses eine
+Startbild nötigenfalls neu machen. Das neue Projekt rechnet nichts von selbst; erzeuge die Szenen, wenn die Ausschnitte
+stimmen.
 
 ## Qualität
 

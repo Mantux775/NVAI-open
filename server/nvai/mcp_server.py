@@ -298,8 +298,23 @@ server = MCPServer(
         "effects under the music. After edit.conform (song-synced clips land muted, the song on A1 plays) run "
         "studio_command('edit.song_sync') once: it measures every clip's own sound against the song and shifts the "
         "in-point until lips and beats line up (a clip that rebuilt the song scores about 0.99; an in-point set by "
-        "hand stays unless you pass clips=[id]). Use only songs "
+        "hand stays unless you pass clips=[id]). With a start image the Studio renders 1.4 s more (the lead-in "
+        "the edit skips), and on cards with up to 16 GB a 1080p clip over about 5 s runs out of graphics memory (5.7 s "
+        "took 13-16 min, up to 5 s 3-5 min): keep scenes with a start image to about 3.6 s there; the scene hints "
+        "say so. On an AMD Radeon (health().hardware) make the project 1280x720 with video_quality 'standard' (the "
+        "assistant does both; 5 s at 720p took about 6 minutes on an RX 9060 XT, a 1080p run crashed Windows) and keep "
+        "the same scene lengths; estimate() is rough there, tell the user. Up to 1.9.4 song clips were rendered 1.33 s "
+        "too long (the lead-in twice), which cost Radeons the most time. Use only songs "
         "the user may use; there is no model that sings, so the vocals always come from the user's song.\n\n"
+        "WHOLE IN THE START IMAGE: everything the clip is about must be whole inside the start image; an object cut "
+        "off by the frame edge gets invented by the video model as soon as it moves into view.\n\n"
+        "START IMAGES WITH CARDS: give a scene only the cards of what is whole in the shot; for a close shot of a "
+        "wheel, a hood, a window or a footwell a whole-vehicle card got pasted in as a miniature, and without it the "
+        "vehicle was invented wrongly, so cut such start images from an approved picture or edit one with it as a "
+        "reference. Write seat sides and directions as picture sides ('in the right half of the windscreen as seen "
+        "from the camera'). For another format of an approved project (9:16 Shorts), cut a strip in the new aspect "
+        "ratio around the subject from each approved start image and sharpen it with restore_image(sharpen only, "
+        "scale 2) instead of generating anew; extending a close-up up and down repeated the subject.\n\n"
         "GREEN SCREEN (since 1.9.3; settings and tips in guide('greenscreen')): for people the user filmed in front "
         "of green (or blue), greenscreen(...) keys "
         "them out and puts them on a background (generated from background_prompt with the active image model, or an "
@@ -2948,6 +2963,54 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
             return {"ok": False, "error": r.text[:400]}
         body = r.json()
         return {"ok": True, "result": body["result"], "project": body["project"]}
+
+
+@server.tool()
+async def studio_reformat(project_id: str, format: str = "9:16", name: str = "", scene_id: str | None = None,
+                          center: float | None = None, wait: bool = True) -> dict[str, Any]:
+    """Version of an approved Studio project in another aspect ratio (since 1.9.5): "9:16" (Shorts, Reels, TikTok),
+    "4:5", "1:1" or "16:9". Copies the character cards, the scenes (timing, prompts, settings, ♪ To the song), the
+    sound, the texts and the markers into a new project; every video scene gets a crop of its approved picture (the
+    start image of its chosen take) as its new start image, sharpened and enlarged with SeedVR2, and stills get the crop
+    as their take. Nothing is invented: new start images in the other format made the vehicles up anew and extending
+    repeated the subject. It renders no videos. Check every crop with view_asset before you generate: the scene's
+    params.reframe.cut says when a face or a busy edge sits on the border or no face is whole in the crop (the video
+    model invents what is cut off as soon as it moves in). Move such a crop with scene_id and center (0 = left or top,
+    1 = right or bottom; leave center empty to let the Studio choose again). wait=True waits until all crops are in
+    (a few seconds per scene).
+    """
+    async with await _client() as c:
+        if scene_id:
+            r = await c.post(f"/api/studio/projects/{project_id}/scenes/{scene_id}/reframe", json={"center": center})
+            return {"ok": r.status_code < 400, **(r.json() if r.status_code < 400 else {"error": _detail(r)})}
+        r = await c.post(f"/api/studio/projects/{project_id}/reformat", json={"format": format, "name": name})
+        if r.status_code >= 400:
+            return {"ok": False, "error": _detail(r)}
+        made = r.json()
+        if not wait:
+            return {"ok": True, **made, "hint": "Crops are being made; poll studio_get and look at params.reframe."}
+        pid = made["project"]
+        scenes: list[dict[str, Any]] = []
+        for _ in range(240):  # bis 20 min: Zuschnitte sind schnell, SeedVR2 wartet hinter laufenden Videos
+            await asyncio.sleep(5)
+            pr = await c.get(f"/api/studio/projects/{pid}")
+            if pr.status_code >= 400:
+                break
+            proj = pr.json()
+            scenes = [s for s in proj["scenes"] if s.get("lane") == "video"]
+            pending = [s for s in scenes if (s.get("params") or {}).get("reframe", {}).get("source")
+                       and not (s.get("params") or {}).get("reframe", {}).get("sharp")]
+            if (proj.get("reformat_of") or {}).get("crops_done") and not pending:
+                break
+        rows = []
+        for s in scenes:
+            info = (s.get("params") or {}).get("reframe") or {}
+            rows.append({"scene_id": s["id"], "title": s.get("title", "")[:60],
+                         "image": (s.get("params") or {}).get("image_asset_id") or s.get("take"),
+                         "cut": {k: v for k, v in (info.get("cut") or {}).items() if v}, "error": info.get("error"),
+                         "skipped": not info})
+        return {"ok": True, **made, "scenes": rows,
+                "hint": "Look at every crop with view_asset; move the flagged ones with scene_id and center."}
 
 
 @server.tool()

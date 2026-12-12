@@ -1212,6 +1212,63 @@ function ExpandPrompt({ p, s, models, active, update, box }: {
   )
 }
 
+/** Startbild groß ansehen (seit 1.9.5; Nutzer 11.12.2026: „"Start Image" muss ich auch im vollbild anschauen können“):
+ * das Bild in voller Größe, mit ← → durch das Startbild und die erzeugten Varianten, „Als Startbild wählen“ (auch Enter),
+ * schließen mit Esc oder Klick daneben. */
+function ImageViewer({ items, index, chosen, onIndex, onPick, onClose }: {
+  items: { id: string; url: string; prompt?: string }[]
+  index: number
+  chosen: string | null
+  onIndex: (i: number) => void
+  onPick: (id: string) => void
+  onClose: () => void
+}) {
+  const x = items[index]
+  const last = items.length - 1
+  const sel = !!x && x.id === chosen
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); onClose() }
+      else if (e.key === 'ArrowRight' && index < last) { e.preventDefault(); onIndex(index + 1) }
+      else if (e.key === 'ArrowLeft' && index > 0) { e.preventDefault(); onIndex(index - 1) }
+      else if (e.key === 'Enter' && x && !sel) { e.preventDefault(); onPick(x.id) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [index, last, x, sel, onIndex, onPick, onClose])
+  if (!x) return null
+  return (
+    <div className="lightbox st-take-viewer" onClick={onClose}>
+      <div className="st-tv-stage" onClick={(e) => e.stopPropagation()}>
+        <img key={x.id} src={x.url} alt={x.prompt ?? ''} />
+      </div>
+      <div className="lightbox-meta" onClick={(e) => e.stopPropagation()}>
+        <p>
+          {sel ? t('Startbild', 'Start image') : t('Variante', 'Variant')}
+          {items.length > 1 && <span className="muted"> · {index + 1}/{items.length}</span>}
+          {sel && <span className="flow-chip ok st-tv-chip">{t('gewählt', 'chosen')}</span>}
+        </p>
+        {x.prompt && <p className="muted small st-tv-prompt">{x.prompt}</p>}
+        <div className="lightbox-actions">
+          {items.length > 1 && (
+            <button type="button" className="btn small ghost" disabled={index === 0} onClick={() => onIndex(index - 1)}
+              title={t('Vorheriges (Pfeil links)', 'Previous (left arrow)')}>←</button>
+          )}
+          <button type="button" className={sel ? 'btn small ghost' : 'btn small'} disabled={sel} onClick={() => onPick(x.id)}
+            title={t('Dieses Bild als Startbild der Szene (Enter)', 'Use this image as the start image of the scene (Enter)')}>
+            {sel ? t('Gewählt', 'Chosen') : t('Als Startbild wählen', 'Use as start image')}
+          </button>
+          {items.length > 1 && (
+            <button type="button" className="btn small ghost" disabled={index === last} onClick={() => onIndex(index + 1)}
+              title={t('Nächstes (Pfeil rechts)', 'Next (right arrow)')}>→</button>
+          )}
+          <button type="button" className="btn small ghost" onClick={onClose}>{t('Schließen (Esc)', 'Close (Esc)')}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function StartImage({ p, s, models, active, update, flow, eta }: {
   p: StudioProject
   s: StudioScene
@@ -1228,6 +1285,8 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
   const use = model ? startImageUse(model) : 'optional'
   const [open, setOpen] = useState(false)
   const [over, setOver] = useState(false)
+  // Vollbild (seit 1.9.5): welches Bild groß zu sehen ist, null = zu
+  const [viewAt, setViewAt] = useState<number | null>(null)
   const set = (v: string | null) => update({ params: { image_asset_id: v } })
   // „Startbild erzeugen“ (seit 0.5.30): zwei Varianten wie im Assistenten, die erste wird gleich das Startbild
   const [gen, setGen] = useState<{ busy: boolean; error: string | null; variants: Asset[] }>({ busy: false, error: null, variants: [] })
@@ -1280,13 +1339,17 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
   }
   const a = id ? p.assets[id] : undefined
   const chained = !!(s.chain_from || s.chain_marker)
+  // Im Vollbild: das Startbild und die erzeugten Varianten
+  const viewItems = [...(id && a ? [{ id, url: a.url, prompt: a.prompt }] : []),
+    ...variants.filter((v) => v.id !== id).map((v) => ({ id: v.id, url: v.url, prompt: v.prompt }))]
   return (
     <div className="st-field">
       <span>{t('Startbild', 'Start image')}{use === 'required' ? ` ${t('(nötig)', '(required)')}` : ''}</span>
       <div className={`st-start${over ? ' st-over' : ''}`} onDragOver={accept} onDragEnter={accept}
         onDragLeave={() => setOver(false)} onDrop={drop}>
         {id
-          ? (a ? <img src={a.url} alt="" title={a.prompt} />
+          ? (a ? <img src={a.url} alt="" className="st-start-zoom" onClick={() => setViewAt(0)}
+              title={t('Klick: groß ansehen', 'Click: view large')} />
             : <span className="warn-text small">{t('Das Bild fehlt (gelöscht?).', 'The image is missing (deleted?).')}</span>)
           : <span className="small">{t('Bild aus dem Material hierher ziehen', 'Drag an image from the media here')}</span>}
       </div>
@@ -1305,6 +1368,10 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
         )}
       </div>
       {error && <span className="warn-text small">{error}</span>}
+      {viewAt !== null && viewItems.length > 0 && (
+        <ImageViewer items={viewItems} index={Math.min(viewAt, viewItems.length - 1)} chosen={id} onIndex={setViewAt}
+          onPick={(v) => set(v)} onClose={() => setViewAt(null)} />
+      )}
       {variants.length > 1 && (
         <div className="st-takes st-start-grid">
           {variants.map((x) => (
@@ -1318,6 +1385,7 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
         <FolderPick home={p.folder ?? ''} media="image" selected={id ? [id] : []} room={1}
           onPick={(picked) => { if (picked.length) { set(picked[picked.length - 1]); setOpen(false) } }} />
       )}
+      {s.params?.reframe && <Reframe p={p} s={s} />}
       {/* Die Erklärung des Wegs steht seit 0.5.42 am Knopf „Startbild“ der Wegwahl; hier nur, was nicht passt */}
       {(chained || use === null) && (
         <span className="small">
@@ -1326,6 +1394,86 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
             : t('Dieses Modell nimmt kein Startbild; es bleibt hier unbenutzt.', 'This model takes no start image; it stays unused here.')}
         </span>
       )}
+    </div>
+  )
+}
+
+/** Ausschnitt aus dem abgenommenen Bild (seit 1.9.5, „Fassung in anderem Format“): das Quellbild mit dem Rahmen,
+ * ein Regler entlang der Schiebeachse; „Hier neu schneiden“ schärft wieder mit SeedVR2 und setzt das Ergebnis als
+ * Startbild ein. Warnt, wenn am Rand viel Bild liegt oder kein Gesicht ganz drin ist: Angeschnittenes erfindet das
+ * Videomodell, sobald es ins Bild kommt (Nutzer 11.12.2026: „es soll komplett zu sehen sein“). */
+function Reframe({ p, s }: { p: StudioProject; s: StudioScene }) {
+  const info = (s.params?.reframe ?? {}) as {
+    source?: string; box?: number[]; size?: number[]; axis?: string; center?: number | null
+    cut?: { start?: boolean; end?: boolean; faces_outside?: boolean }; sharp?: string | null; error?: string
+  }
+  const [pos, setPos] = useState(Math.round((info.center ?? 0.5) * 100))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => { setPos(Math.round((info.center ?? 0.5) * 100)) }, [info.center, s.id])
+  if (info.error) {
+    return <span className="warn-text small">{t('Ausschnitt nicht möglich: ', 'Crop failed: ')}{info.error}</span>
+  }
+  if (!info.source || !info.box || !info.size) return null
+  const [, , w, h] = info.box
+  const [cols, rows] = info.size
+  const axisX = info.axis !== 'y'
+  const span = axisX ? cols - w : rows - h
+  const start = Math.round((pos / 100) * Math.max(span, 0))
+  const frame = axisX
+    ? { left: `${(start / cols) * 100}%`, top: '0%', width: `${(w / cols) * 100}%`, height: '100%' }
+    : { left: '0%', top: `${(start / rows) * 100}%`, width: '100%', height: `${(h / rows) * 100}%` }
+  const src = p.assets[info.source]
+  const cut = info.cut ?? {}
+  const apply = async (center: number | null) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await api.studioReframe(p.id, s.id, center)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="st-reframe">
+      <span>{t('Ausschnitt aus dem abgenommenen Bild', 'Crop of the approved picture')}</span>
+      {src && (
+        <div className="st-reframe-src">
+          <img src={src.url} alt="" />
+          <div className="st-reframe-box" style={frame} />
+        </div>
+      )}
+      {span > 0 && (
+        <input type="range" min={0} max={100} value={pos} onChange={(e) => setPos(Number(e.target.value))}
+          aria-label={t('Lage des Ausschnitts', 'Position of the crop')} />
+      )}
+      <div className="st-start-actions">
+        <button className="btn small" disabled={busy || span <= 0} onClick={() => { void apply(pos / 100) }}
+          title={t('Schneidet an dieser Stelle neu, schärft mit SeedVR2 und setzt das Ergebnis als Startbild ein',
+            'Cuts again at this place, sharpens with SeedVR2 and sets the result as the start image')}>
+          {busy ? t('Schneidet …', 'Cutting …') : t('Hier neu schneiden', 'Cut here')}
+        </button>
+        <button className="btn small ghost" disabled={busy} onClick={() => { void apply(null) }}
+          title={t('Lage wieder selbst wählen lassen (Gesichter, sonst die Stelle mit den meisten Details)',
+            'Let the Studio choose the place again (faces, otherwise the spot with the most detail)')}>
+          {t('Automatisch', 'Automatic')}
+        </button>
+      </div>
+      {!info.sharp && <span className="small muted">{t('Wird mit SeedVR2 geschärft …', 'Being sharpened with SeedVR2 …')}</span>}
+      {(cut.start || cut.end) && (
+        <span className="warn-text small">
+          {t('Am Rand des Ausschnitts liegt viel Bild: Prüfe, ob das Motiv ganz drin ist. Angeschnittenes erfindet das Videomodell, sobald es ins Bild kommt.',
+            'A lot of picture sits on the edge of the crop: check that the subject is whole. The video model invents what is cut off as soon as it moves in.')}
+        </span>
+      )}
+      {cut.faces_outside && (
+        <span className="warn-text small">
+          {t('Kein Gesicht liegt ganz im Ausschnitt: den Rahmen auf die Person schieben.', 'No face is whole in the crop: move the frame onto the person.')}
+        </span>
+      )}
+      {error && <span className="warn-text small">{error}</span>}
     </div>
   )
 }

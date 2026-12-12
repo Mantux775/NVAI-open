@@ -309,6 +309,14 @@ async def _worker_loop(queue: asyncio.Queue[str], name: str) -> None:
     global _current_gpu_task
     while True:
         job_id = await queue.get()
+        if name == "gpu" and comfy.restart_pending:
+            # Neue Startoptionen (Speicherreserve, seit 1.9.5): ComfyUI hier zwischen zwei Aufträgen beenden, der
+            # nächste startet es mit ihnen neu (_ensure_backend); so bricht kein laufender Auftrag ab
+            comfy.restart_pending = False
+            try:
+                await comfy.MAIN.shutdown()
+            except Exception:  # noqa: BLE001 - dann gilt die Option eben erst nach einem Neustart von NVAI-open
+                traceback.print_exc()
         # Der Job laeuft als eigener Task, damit er einzeln abgebrochen werden
         # kann, ohne den Worker-Loop mitzureissen.
         task = asyncio.create_task(_run_one(job_id), name=f"nvai-job-{job_id}")
@@ -999,6 +1007,10 @@ async def _outpaint_passes(ctx: JobContext, entry: dict[str, Any], p: dict[str, 
                 # Eigener Cache-Schluessel je Randbild, sonst kaeme eine fremde Beschreibung zurueck.
                 await _flux3_caption(pp, entry, [f"outpaint:{ref}"], ctx)
                 caption = pp.get("caption") or caption
+                # Der Graph nimmt die ausgebaute Beschreibung statt des Prompts; die Anweisung fiel dabei weg und das
+                # Grau blieb oben zu 84 % stehen (seit 1.9.5 deshalb auch vor der Beschreibung)
+                if pp.get("caption") and not pp["caption"].startswith(OUTPAINT_INSTRUCTION):
+                    pp["caption"] = f"{OUTPAINT_INSTRUCTION} {pp['caption']}"
 
             async def render(n: int, s: int, done: int = done, pp: dict[str, Any] = pp) -> list[Path]:
                 graph, _ = workflows.build(entry, {**pp, "seed": s, "batch_size": n})
@@ -1309,10 +1321,14 @@ async def _expand_prompt(job: Job, ctx: JobContext) -> list[str]:
     return []
 
 
-# Bearbeitungsmodelle bekommen das Bild mit grauem Rand und diese Anweisung vor dem Prompt.
+# Bearbeitungsmodelle bekommen das Bild mit grauem Rand und diese Anweisung vor dem Prompt. Der zweite Satz seit 1.9.5:
+# Ohne ihn ließ FLUX 3 den grauen Rand stehen (Haken-Ausschnitt 896 × 928, Rand oben/unten je 256, Seed 7, 12.12.2026:
+# ohne Prompt-Ausbau 100 % Grau oben und unten, mit Ausbau oben 84 %; mit dem Satz ohne Ausbau 0,4 % und 0 %). „Keep the
+# existing picture unchanged“ allein las das Modell offenbar so, dass das Grau zum Bild gehört.
 OUTPAINT_INSTRUCTION = ("Extend the picture into the flat grey border: continue the scene seamlessly "
                         "with the same light, perspective and style, and keep the existing picture "
-                        "unchanged.")
+                        "unchanged. The flat grey border is not part of the picture: paint the scene over all of "
+                        "it, so the finished picture shows only the scene.")
 
 
 async def _prepare_outpaint(p: dict[str, Any], entry: dict[str, Any], ref_ids: list[str],
@@ -2309,7 +2325,11 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
         p["end_image"] = _stage_image(p["end_image_asset_id"], t("Endbild", "End image"))
     if p.get("audio_asset_id"):
         p["audio_input"], seconds = _stage_audio(p["audio_asset_id"])
-        lead = float(p.get("lead_in_s") or 0.0)  # Vorlauf (seit 1.9.2): so viel Stille vor den Ton, frames hat ihn
+        # Vorlauf (seit 1.9.2): so viel Stille vor den Ton, frames hat ihn. Ein Songausschnitt des Studios enthält den
+        # Vorlauf schon (audio_lead_included, seit 1.9.5): bis 1.9.4 kam die Stille trotzdem davor, jeder Song-Clip
+        # wurde 1,33 s länger (Shorts 12.12.2026: 4,04 s bestellt, 5,71 s gerechnet, über 16 GB, 13–16 statt ~3,5 min)
+        # und der Song lag 1,33 s verschoben
+        lead = 0.0 if p.get("audio_lead_included") else float(p.get("lead_in_s") or 0.0)
         if seconds:
             seconds += lead
             # Das Video ist mindestens so lang wie der Ton (hoechstens 20 s), auf das 8n+1-Raster aufgerundet; bis zum

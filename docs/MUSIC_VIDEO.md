@@ -36,6 +36,8 @@ the song** (see [step 9](#9-align-to-the-song)).
 
 ## Step by step in the Studio
 
+![The Studio with the portrait version of the music video: the step bar with 43 of 43 start images and videos, the scene cards, and on the right the "♪ Music video" section with the song on A1, 11 lip-synced scenes and 29 with the backing](images/music-video-studio-en.jpg)
+
 ### 1. Song on A1
 
 Load the song into the media and drag it onto **A1**, starting at 0 s. As soon as a song lies on a sound track, the
@@ -44,9 +46,11 @@ shows **♪ To the song** right under its path.
 
 ### 2. Tempo and bars
 
+![The "♪ Music video" section in the project settings: song, scenes with lip sync and with the backing, "Measure tempo and bars", the backing track ready, "Align all clips to the song"](images/music-video-settings-en.jpg)
+
 **Measure tempo and bars** in the panel gives the tempo, the bar length, the first downbeat and the **cut grid**: one
 bar or half a bar, between 1 and 2.2 s. Rock is often found at half tempo; both values are shown (for example
-90 BPM or 180). Put scene starts on grid lines and give scenes whole grid units of 2 to 4 s. The Studio renders the 1.4 s lead-in on top, and on 16 GB a 1080p clip longer than about 5 s runs out of graphics memory and takes several times as long. Cuts work best on a
+90 BPM or 180). Put scene starts on grid lines and give scenes whole grid units of 2 to 4 s. The Studio renders the 1.4 s lead-in on top, and on 16 GB a 1080p clip longer than about 5 s runs out of graphics memory and takes several times as long, so keep scenes with a start image to about 3.6 s there (see step 7). Cuts work best on a
 downbeat or one beat before a vocal entry.
 
 ### 3. Separate the vocals (once)
@@ -68,9 +72,13 @@ enlarged before a card becomes the reference of the start images.
 - **The moment before the action:** a flame not yet burning, a foot above the pedal. Otherwise it can only fade
   in the clip and looks reversed or frozen.
 - **Only the people the shot needs**, the picture filling the frame, direction of travel named.
+- **Whatever the clip shows, whole in the start image:** an object cut off by the frame edge (a hook in a 9:16
+  strip) gets invented by the video model as soon as it moves into view.
 - A singer with the mouth slightly open and the eyes open.
 
 ### 6. Scenes: ♪ To the song
+
+!["♪ To the song" in a scene: Off, "Lip sync (vocals)" chosen, "Backing only (band, action)", below it which part of the song LTX-2.5 gets as its sound](images/music-video-to-the-song-en.jpg)
 
 Every LTX-2.5 video scene has **♪ To the song** right under its path:
 
@@ -90,6 +98,15 @@ scene is rendered that much longer and the edit starts after it.
 
 Generate scene by scene or all at once (videos with start images first). Check every take before you choose it: the
 take checks under the take (motion, face size, slow start), the eyes enlarged, every visible hand.
+
+**On a 16 GB card, mind the length with the lead-in.** A scene with a start image is rendered 1.4 s longer (the
+lead-in the edit skips), and at 1080p 16 GB hold about 5 s: clips of 5.7 s took 13 to 16 minutes at full load and
+only 43 W, because the graphics driver moved memory out, clips up to 5 s took 3 to 5 minutes. So keep scenes with a
+start image to about 3.6 s at 1080p on 16 GB; the Studio warns at each longer one. Up to 1.9.4 clips that follow the
+song got the lead-in twice (1.33 s too long, the song in them 1.33 s late); 1.9.5 fixes it, and "Align to the song"
+finds clips made before too. The **Memory headroom** switch in the menu of the memory display helps a lot of DFR up
+to 5 s (5 s in 311–352 instead of 431 s, see [Settings](SETTINGS.md)), not clips over 5 s (5.7 s took 16.0 instead of
+12.8 minutes with it).
 
 ### 8. Conform
 
@@ -171,6 +188,8 @@ features, camera, sound.
 | Face size | eyes 70 px apart or more at 1080 rows for singing; under 40 px it falls apart |
 | Sound per shot | singer: song; band and action: backing; intro: own sound |
 | Mix | song on A1 untouched, clips muted, effects under the music |
+| 16 GB card at 1080p | scenes with a start image up to about 3.6 s (with the 1.4 s lead-in at most 5 s rendered; 5.7 s took 13–16 min) |
+| AMD Radeon (ROCm) | project 1280 × 720 with Standard quality, no DFR (the assistant picks both): 5 s took about 6 min on an RX 9060 XT, 1080p crashed; the same scene lengths |
 
 ## For agents: the whole thing over MCP
 

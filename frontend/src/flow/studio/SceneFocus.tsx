@@ -496,18 +496,101 @@ export function takeCheckLines(c: StudioTakeCheck): { warn: boolean; text: strin
   return out
 }
 
+/** Takes einer Szene groß ansehen (seit 1.9.5; Nutzer 11.12.2026: „unter szene choosen takes muss ich die takes auch in
+ *  vollbild anschauen und zwischen denen blättern können und auswählen können“): das Video mit Ton in Schleife, blättern
+ *  mit ← → (Knöpfe oder Tasten), „Diesen Take wählen“ (auch Enter), schließen mit Esc oder Klick daneben; darunter der
+ *  Prüfschritt. Es spielt immer nur ein Video (der Browser hält je Server nur wenige Verbindungen offen). */
+function TakeViewer({ p, s, index, onIndex, onPick, onClose }: {
+  p: StudioProject; s: StudioScene; index: number
+  onIndex: (i: number) => void; onPick: (assetId: string) => void; onClose: () => void
+}) {
+  const id = s.takes[index]
+  const a = id ? p.assets[id] : undefined
+  const sel = s.take === id
+  const lines = a?.check ? takeCheckLines(a.check) : []
+  const last = s.takes.length - 1
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); onClose() }
+      else if (e.key === 'ArrowRight' && index < last) { e.preventDefault(); onIndex(index + 1) }
+      else if (e.key === 'ArrowLeft' && index > 0) { e.preventDefault(); onIndex(index - 1) }
+      else if (e.key === 'Enter' && id && !sel) { e.preventDefault(); onPick(id) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [index, last, id, sel, onIndex, onPick, onClose])
+  if (!id) return null
+  const video = a?.kind === 'video' || (a?.kind === 'upload' && /\.(mp4|webm|mov|mkv|m4v)(\?|$)/i.test(a.url))
+  return (
+    <div className="lightbox st-take-viewer" onClick={onClose}>
+      <div className="st-tv-stage" onClick={(e) => e.stopPropagation()}>
+        {!a ? <span className="warn-text">{t('Die Datei fehlt (gelöscht?).', 'The file is missing (deleted?).')}</span>
+          : video ? <video key={id} src={a.url} controls autoPlay loop playsInline />
+            : a.kind === 'image' || a.kind === 'upload' ? <img key={id} src={a.url} alt={a.prompt} />
+              : <audio key={id} src={a.url} controls autoPlay />}
+      </div>
+      <div className="lightbox-meta" onClick={(e) => e.stopPropagation()}>
+        <p>
+          {t('Take', 'Take')} {takeLetter(index)}
+          <span className="muted"> · {index + 1}/{s.takes.length}</span>
+          {sel && <span className="flow-chip ok st-tv-chip">{t('gewählt', 'chosen')}</span>}
+        </p>
+        {lines.length > 0 && (
+          <ul className="st-take-lines small">
+            {lines.map((l) => <li key={l.text} className={l.warn ? 'warn' : 'muted'}>{l.warn ? '⚠' : 'ⓘ'} {l.text}</li>)}
+          </ul>
+        )}
+        <div className="lightbox-actions">
+          <button type="button" className="btn small ghost" disabled={index === 0} onClick={() => onIndex(index - 1)}
+            title={t('Vorheriger Take (Pfeil links)', 'Previous take (left arrow)')}>←</button>
+          <button type="button" className={sel ? 'btn small ghost' : 'btn small'} disabled={sel} onClick={() => onPick(id)}
+            title={t('Diesen Take für die Szene wählen (Enter)', 'Choose this take for the scene (Enter)')}>
+            {sel ? t('Gewählt', 'Chosen') : t('Diesen Take wählen', 'Choose this take')}
+          </button>
+          <button type="button" className="btn small ghost" disabled={index === last} onClick={() => onIndex(index + 1)}
+            title={t('Nächster Take (Pfeil rechts)', 'Next take (right arrow)')}>→</button>
+          <button type="button" className="btn small ghost" onClick={onClose}>{t('Schließen (Esc)', 'Close (Esc)')}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function SceneTakes({ p, s, attention, onPick, onCheck }: {
   p: StudioProject; s: StudioScene; attention: boolean; onPick: (assetId: string) => void
   /** Prüfschritt für Takes ohne Messung (seit 1.9.0, ältere Takes) */
   onCheck?: () => Promise<void>
 }) {
   const [checking, setChecking] = useState(false)
+  // Vollbild (seit 1.9.5): welcher Take groß zu sehen ist, null = zu
+  const [view, setView] = useState<number | null>(null)
+  // Ein Klick wählt, ein Doppelklick zeigt nur groß: der Klick wartet kurz, ob ein zweiter folgt (sonst wählte schon der
+  // erste Klick des Doppelklicks um)
+  const clickTimer = useRef<number | null>(null)
+  const pickSoon = (id: string) => {
+    if (clickTimer.current) window.clearTimeout(clickTimer.current)
+    clickTimer.current = window.setTimeout(() => { clickTimer.current = null; onPick(id) }, 220)
+  }
+  const viewNow = (i: number) => {
+    if (clickTimer.current) { window.clearTimeout(clickTimer.current); clickTimer.current = null }
+    setView(i)
+  }
   const unchecked = s.takes.some((id) => p.assets[id]?.kind === 'video' && !p.assets[id]?.check)
   const chosen = s.take ? p.assets[s.take]?.check : undefined
   const chosenLines = chosen ? takeCheckLines(chosen) : []
   return (
     <div className={`sf-takes${attention ? ' sf-attn' : ''}`}>
-      <span className="flow-label">{t('Takes', 'Takes')} ({s.takes.length})</span>
+      <div className="sf-takes-head">
+        <span className="flow-label">{t('Takes', 'Takes')} ({s.takes.length})</span>
+        {s.takes.length > 0 && (
+          <button type="button" className="btn small ghost"
+            title={t('Takes groß ansehen, mit ← → blättern und einen wählen (auch: Doppelklick auf einen Take)',
+              'View the takes large, page with ← → and choose one (also: double-click a take)')}
+            onClick={() => setView(Math.max(0, s.take ? s.takes.indexOf(s.take) : 0))}>
+            ⛶ {t('Vollbild', 'Full screen')}
+          </button>
+        )}
+      </div>
       {s.takes.length === 0 && (
         <p className="muted small">{t('Noch keine. Erzeugen oder ein Asset aus der Medienleiste auf die Szene ziehen.', 'None yet. Generate, or drag an asset from the media bin onto the scene.')}</p>
       )}
@@ -520,7 +603,8 @@ export function SceneTakes({ p, s, attention, onPick, onCheck }: {
             const warns = lines.filter((l) => l.warn).length
             const head = sel ? t('Gewählt. Klick bestätigt die Wahl.', 'Chosen. Click to confirm the choice.') : a?.prompt
             return (
-              <button key={id} type="button" className={`st-take${sel ? ' st-sel' : ''}`} onClick={() => onPick(id)}
+              <button key={id} type="button" className={`st-take${sel ? ' st-sel' : ''}`}
+                onClick={(e) => { if (e.detail < 2) pickSoon(id) }} onDoubleClick={() => viewNow(i)}
                 title={[head, ...lines.map((l) => `${l.warn ? '⚠' : 'ⓘ'} ${l.text}`)].filter(Boolean).join('\n')}>
                 {a?.kind === 'image' ? <img src={a.url} alt="" /> : a?.kind === 'video' ? <VideoStill url={a.preview ?? a.url} /> : <span>♪</span>}
                 <span className="small">{takeLetter(i)}{sel ? ` · ${t('gewählt', 'chosen')}` : ''}</span>
@@ -534,6 +618,9 @@ export function SceneTakes({ p, s, attention, onPick, onCheck }: {
         <ul className="st-take-lines small">
           {chosenLines.map((l) => <li key={l.text} className={l.warn ? 'warn' : 'muted'}>{l.warn ? '⚠' : 'ⓘ'} {l.text}</li>)}
         </ul>
+      )}
+      {view !== null && view < s.takes.length && (
+        <TakeViewer p={p} s={s} index={view} onIndex={setView} onPick={onPick} onClose={() => setView(null)} />
       )}
       {unchecked && onCheck && (
         <button type="button" className="btn small ghost" disabled={checking}

@@ -40,7 +40,8 @@ from typing import Any, Callable
 from . import cast, comfy, config, db, gpu, i18n, jobs, registry, workflows
 from .i18n import t
 from .loras import compatible as lora_fits
-from .schemas import GenerateAudioRequest, GenerateImageRequest, GenerateSpeechRequest, GenerateVideoRequest, Job
+from .schemas import (GenerateAudioRequest, GenerateImageRequest, GenerateSpeechRequest, GenerateVideoRequest, Job,
+                      RestoreImageRequest)
 
 log = logging.getLogger(__name__)
 
@@ -371,6 +372,8 @@ def _place_job_assets(job: Job, asset_ids: list[str]) -> None:
                 db.move_asset(asset_id, folder)
             except (OSError, ValueError):
                 traceback.print_exc()  # bleibt im Verlauf
+        if _reframe_done(p, job, asset_ids):  # Fassung in anderem Format (seit 1.9.5): geschärften Zuschnitt einsetzen
+            _save(p)
     if job.kind == "txt2video":
         for asset_id in asset_ids:
             try:
@@ -697,11 +700,15 @@ def small_face_for_fix(asset_id: str, face_index: int = 0) -> float | None:
     return None
 
 
+# Seit 1.9.5 rechnet face_fix Gesichter unter FIX_SMALL_FACE über die ganze Person nach; abgelehnt wird nur darunter
+FIX_TINY_FACE = 8
+
+
 def small_face_fix_message(eyes: float) -> str:
-    return t(f"Das Gesicht ist zu klein zum Nachrechnen (Augenabstand {round(eyes)} px, ab {FIX_SMALL_FACE} px): Das "
-             "Ergebnis säße schief. Die Einstellung näher neu erzeugen, halbnah mit großem Gesicht.",
-             f"The face is too small to recompute ({round(eyes)} px between the eyes, from {FIX_SMALL_FACE} px): the "
-             "result would sit crooked. Create the shot again closer, a medium shot with a large face.")
+    return t(f"Das Gesicht ist zu klein zum Nachrechnen (Augenabstand {round(eyes)} px, ab {FIX_TINY_FACE} px): Darin "
+             "steckt kein Gesicht mehr. Die Einstellung näher neu erzeugen, halbnah mit großem Gesicht.",
+             f"The face is too small to recompute ({round(eyes)} px between the eyes, from {FIX_TINY_FACE} px): there "
+             "is no face left in it. Create the shot again closer, a medium shot with a large face.")
 
 
 def take_check_view(asset: Any) -> dict[str, Any] | None:
@@ -1477,6 +1484,19 @@ def _scene_take(p: dict[str, Any], a: dict[str, Any]) -> None:
     s["error"] = None
     s.pop("cancelled", None)
     _fit_voice(p, s)
+    _start_from_take(s, asset_id)
+
+
+def _start_from_take(s: dict[str, Any], asset_id: str) -> None:
+    """Das Startbild der Szene folgt dem gewählten Take (seit 1.9.5): Entstand er aus einem anderen Startbild (Bild
+    nachgebessert, Take von außen übernommen), zeigte die Szene sonst ein veraltetes Bild; im Musikvideo bei 34 von 43
+    Szenen noch das alte Gitter, während die Takes aus den gitterfreien Fassungen stammten."""
+    if s.get("lane") != "video":
+        return
+    asset = db.get_asset(asset_id)
+    base = (asset.meta or {}).get("image_asset_id") if asset is not None else None
+    if base and db.get_asset(base) is not None:
+        s.setdefault("params", {})["image_asset_id"] = base
 
 
 def _fit_voice(p: dict[str, Any], s: dict[str, Any]) -> None:
@@ -2836,6 +2856,21 @@ def _lead_ticks(asset_id: str | None) -> int:
     return ticks(lead) if lead > 0 else 0
 
 
+def _double_lead_s(asset_id: str | None) -> float:
+    """Vorlauf, den ein Song-Take aus 1.9.3/1.9.4 doppelt bekam (seit 1.9.5 behoben, jobs audio_lead_included): Der
+    Songausschnitt enthielt den Vorlauf schon, der Auftrag setzte trotzdem Stille davor, das Video ist um den Vorlauf
+    länger als der Ausschnitt und der Song darin um ihn verschoben. 0.0 für alle anderen Takes. edit.song_sync sucht bei
+    solchen zusätzlich um diesen Versatz (sein Fenster ±1 s reicht für 1,33 s nicht)."""
+    asset = db.get_asset(asset_id) if asset_id else None
+    meta = (asset.meta if asset is not None else None) or {}
+    lead = float(meta.get("lead_in_s") or 0.0)
+    excerpt = db.get_asset(meta["audio_asset_id"]) if lead > 0 and meta.get("audio_asset_id") else None
+    em = (excerpt.meta if excerpt is not None else None) or {}
+    if not em.get("song_excerpt_of") or not em.get("duration_s") or not meta.get("duration_s"):
+        return 0.0
+    return round(lead, 4) if float(meta["duration_s"]) - float(em["duration_s"]) >= lead - 0.05 else 0.0
+
+
 def _conform_order(p: dict[str, Any], targets: dict[str, tuple[int, str]]) -> list[dict[str, Any]]:
     """Reihenfolge, in der das Übernehmen neue Clips legt (_conform, der Plan rechnet in derselben). Takes mit
     übernommenem Anfang (Latent-Kette) zuletzt und nach Zeit: Ihre Vorlage liegt dann schon im Schnitt, und eine später
@@ -3038,7 +3073,8 @@ def _song_sync_cmd(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
                                            "song_in_s": song["in"] / TICKS_PER_SECOND, "song_speed": clip_speed(song),
                                            "clips": []})
         job["clips"].append({"id": c["id"], "path": str(_source_path(c["asset_id"])), "start_s": c["start"] / TICKS_PER_SECOND,
-                             "in_s": c["in"] / TICKS_PER_SECOND, "out_s": c["out"] / TICKS_PER_SECOND})
+                             "in_s": c["in"] / TICKS_PER_SECOND, "out_s": c["out"] / TICKS_PER_SECOND,
+                             "alt_s": _double_lead_s(clip_source(c))})
     if not jobs:
         if report:
             return {"changed": 0, "clips": report}
@@ -3973,6 +4009,7 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
         lead_ticks = ticks(float(extra.get("lead_in_s") or 0.0))
         extra["audio_asset_id"] = ("dry" if dry else
                                    _song_excerpt(p, s, s["start"] - lead_ticks, frames / fps))
+        extra["audio_lead_included"] = True  # der Ausschnitt beginnt schon am Vorlauf (seit 1.9.5, vorher doppelt)
         extra.pop("audio_pad", None)
     req = GenerateVideoRequest(prompt=prompt, model_id=model_id, frames=frames, fps=fps,
                                image_asset_id=None if chain_id else image_id, chain_asset_id=chain_id,
@@ -4208,6 +4245,17 @@ def _face_photo(p: dict[str, Any], s: dict[str, Any], depth: int = 0) -> str | N
     ref = q.get("face_ref_asset_id")
     if ref and db.get_asset(ref) is not None:
         return str(ref)
+    # Karten der Szene (seit 1.9.5; Nutzer 11.12.2026: „teilweise falsche Bilder für die face korrektur“; die Ableitung
+    # nahm oft eine Fahrzeugkarte unter den Referenzen): die erste Person mit Foto entscheidet; sind Karten gewählt, aber
+    # keine Person, ist kein Gesicht zu sehen
+    chosen = [c for c in (characters(p).get(x) for x in q.get("characters") or []) if c]
+    people = [c for c in chosen if (c.get("kind") or "person") == "person"]
+    for c in people:
+        photo = _card_face(c)
+        if photo:
+            return photo
+    if chosen and not people:
+        return None
     found = _photo_of_asset(s.get("take"))
     if found:
         return found
@@ -4221,6 +4269,22 @@ def _face_photo(p: dict[str, Any], s: dict[str, Any], depth: int = 0) -> str | N
         src = next((x for x in p["scenes"] if x["id"] == s["chain_from"]), None)
         if src is not None:
             return _face_photo(p, src, depth + 1)
+    return None
+
+
+def _card_face(c: dict[str, Any]) -> str | None:
+    """Gesichtsfoto einer Personenkarte: die Vorlage (meist das echte Foto), sonst die gewählte Nahaufnahme, sonst
+    Vorder-, Dreiviertelansicht oder Hauptbild."""
+    for asset_id in c.get("refs") or []:
+        asset = db.get_asset(asset_id)
+        if asset is not None and comfy.kind_for(config.ASSET_DIR / asset.filename) == "image":
+            return str(asset_id)
+    images = [i for i in c.get("images") or [] if i.get("asset_id")]
+    for role in ("closeup", "front", "three_quarter", "main"):
+        hit = (next((i for i in images if i.get("role") == role and i.get("chosen")), None)
+               or next((i for i in images if i.get("role") == role), None))
+        if hit and db.get_asset(hit["asset_id"]) is not None:
+            return str(hit["asset_id"])
     return None
 
 
@@ -4343,7 +4407,8 @@ async def face_fix(pid: str, scene_id: str, reference_asset_id: str | None = Non
     ref = reference_asset_id or await asyncio.to_thread(_face_photo, p, s)
     if not ref or db.get_asset(ref) is None:
         raise StudioError(t("Erst ein Originalfoto der Person wählen.", "Choose an original photo of the person first."))
-    if (small := await asyncio.to_thread(small_face_for_fix, s["take"], 0)) is not None:
+    # Seit 1.9.5 rechnet face_fix kleine Gesichter in Bildern über die ganze Person nach; nur winzige bleiben abgelehnt
+    if (small := await asyncio.to_thread(small_face_for_fix, s["take"], 0)) is not None and small < FIX_TINY_FACE:
         raise StudioError(small_face_fix_message(small))
     job = await jobs.submit("face_fix", {"asset_id": s["take"], "reference_asset_id": ref, "studio_project": pid,
                                          "prompt": s.get("prompt") or "", "face_index": 0})
@@ -5184,6 +5249,14 @@ def _vram_gb() -> float | None:
         return None
 
 
+_PART_SHOT = re.compile(r"\b(?:close[- ]?ups?|close shot|extreme close|macro|detail shot)\b"
+                        r"|\bover (?:its|the) (?:\w+ ){0,3}(?:hood|bonnet)\b", re.IGNORECASE)
+_VEHICLE_PART = re.compile(r"\b(?:wheels?|tires?|tyres?|hubcaps?|hood|bonnet|bumpers?|grilles?|headlights?|mirrors?|"
+                           r"doors?|windows?|windscreen|windshield|dashboard|steering wheel|gear (?:lever|stick|knob)|"
+                           r"pedals?|footwell|radio|exhaust|fenders?|tailgate|trunk(?: lid)?|roof rack|scoop)\b",
+                           re.IGNORECASE)
+
+
 def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str]:
     out: list[str] = []
     if s["lane"] == "voice":  # der Text eines Sprechersatzes bleibt in seiner Sprache
@@ -5201,15 +5274,30 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
     family = str((registry.get_entry(model_id) or {}).get("family") or "") if model_id else ""
     size = _video_size(model_id, p, params)
     full_hd = family.startswith("ltx") and max(size["width"], size["height"]) >= 1900
-    if full_hd and vram and vram <= 16.5 and seconds(s["duration"]) > 5.05:
+    # Gerechnete Länge samt Vorlauf (seit 1.9.5; wie _job_request: LTX-2.5 mit Startbild, ohne Anschluss, Endbild,
+    # Schleife und Layout): Shorts 12.12.2026 rechneten 4-s-Szenen 5,4 s, über 5 s reichten 16 GB nicht mehr
+    lead = (float(p["settings"].get("lead_in_s", LEAD_IN_S) or 0.0)
+            if family == "ltx25" and params.get("image_asset_id") and not (s.get("chain_from") or s.get("chain_marker"))
+            and not any(params.get(k) for k in ("end_image_asset_id", "loop", "guide_asset_id")) else 0.0)
+    rendered = seconds(s["duration"]) + lead
+    if full_hd and vram and vram <= 16.5 and rendered > 5.05:
         # gemessen auf 16 GB: 6 s DFR in 1920 × 1088 21–25 min (4.12.2026 im Studio mit Startbild 1193 s, 4 s 228 s,
-        # 5 s ~330 s), 8 s in 1920 × 832 über eine Stunde; seit 1.5.0 schon ab mehr als 5 s
-        out.append(t("Länger als 5 s in 1080p: Auf Karten bis 16 GB dauern 6 s in höchster Qualität rund 20 Minuten "
-                     "(5 s rund 5), 8 s über eine Stunde. Besser in Szenen bis 5 s teilen und mit „Anschluss an“ "
-                     "verbinden.",
-                     "Longer than 5 s at 1080p: on cards with up to 16 GB, 6 s in the best quality take about 20 "
-                     "minutes (5 s about 5), 8 s over an hour. Better split it into scenes of up to 5 s and link them "
-                     "with “Chain to”."))
+        # 5 s ~330 s), 8 s in 1920 × 832 über eine Stunde; seit 1.5.0 schon ab mehr als 5 s; 12.12.2026 5,7 s in
+        # 1088 × 1920 12,8–16 min
+        if lead and seconds(s["duration"]) <= 5.05:
+            out.append(t(f"Mit dem Vorlauf rechnet diese Szene {rendered:.1f} s in 1080p (die Szene {seconds(s['duration']):.1f} s "
+                         f"plus {lead:.1f} s, die der Schnitt überspringt): Auf Karten bis 16 GB brauchten 5,7 s 13 bis 16 "
+                         "Minuten, Clips bis 5 s 3 bis 5. Die Szene bis 3,6 s kürzen oder teilen und mit „Anschluss an“ verbinden.",
+                         f"With the lead-in this scene renders {rendered:.1f} s at 1080p (the scene {seconds(s['duration']):.1f} s "
+                         f"plus {lead:.1f} s that the edit skips): on cards with up to 16 GB, 5.7 s took 13 to 16 minutes, "
+                         "clips up to 5 s 3 to 5. Shorten the scene to 3.6 s or split it and link the parts with “Chain to”."))
+        else:
+            out.append(t("Länger als 5 s in 1080p: Auf Karten bis 16 GB dauern 6 s in höchster Qualität rund 20 Minuten "
+                         "(5 s rund 5), 8 s über eine Stunde. Besser in Szenen bis 5 s teilen und mit „Anschluss an“ "
+                         "verbinden.",
+                         "Longer than 5 s at 1080p: on cards with up to 16 GB, 6 s in the best quality take about 20 "
+                         "minutes (5 s about 5), 8 s over an hour. Better split it into scenes of up to 5 s and link them "
+                         "with “Chain to”."))
     if full_hd and vram and vram < 15:
         out.append(t("Diese Karte hat weniger als 15 GB: Für 1080p lädt LTX-2.5 während des Rechnens nach, das dauert "
                      "deutlich länger. Der Assistent nimmt hier 1280 × 704 (Projekt auf 1280 × 720 stellen).",
@@ -5229,6 +5317,18 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
                      "Bild aus dem Material auf „Startbild“ ziehen.",
                      "Character without a start image: the video model then invents a face. Use “Generate start "
                      "image” or drag a picture from the media onto “Start image”."))
+    # Nahaufnahme eines Fahrzeugteils mit Fahrzeugkarte (seit 1.9.5; Musikvideo-Shorts 11.12.2026): „Startbild erzeugen“
+    # klebte das ganze Fahrzeug der Karte als Miniatur ein, ohne Karte stimmte das Fahrzeug nicht (Breite, Scheiben, Seite)
+    shot = re.split(r"(?<=[.!?:])\s+", text.strip(), maxsplit=1)[0] if text.strip() else ""
+    cards = characters(p)
+    if (not params.get("image_asset_id") and not chained and _PART_SHOT.search(shot) and _VEHICLE_PART.search(text)
+            and any((cards.get(c) or {}).get("kind") == "vehicle" for c in params.get("characters") or [])):
+        out.append(t("Nahaufnahme eines Fahrzeugteils mit Fahrzeugkarte: „Startbild erzeugen“ setzt das ganze Fahrzeug "
+                     "dann gern als Miniatur ein, ohne Karte stimmt das Fahrzeug nicht. Besser das Startbild aus einem "
+                     "abgenommenen Bild des Fahrzeugs schneiden oder mit ihm als Vorlage bearbeiten.",
+                     "Close shot of a vehicle part with a vehicle card: “Generate start image” then tends to paste the "
+                     "whole vehicle in as a miniature, and without the card the vehicle comes out wrong. Better cut the "
+                     "start image from an approved picture of the vehicle or edit one with it as the reference."))
     if family in SOUND_FAMILIES and not params.get("audio_from") and "no speech" not in text.lower():
         end = s["start"] + s["duration"]
         if any(v["lane"] == "voice" and v["start"] < end and v["start"] + v["duration"] > s["start"]
@@ -5253,11 +5353,19 @@ _SOUND_WORDS = re.compile(r"\b(sounds?|sounding|audio|hears?|heard|hearing|voice
                           r"singing|murmur\w*|rumbl\w*|narrator|narration|speech)\b", re.IGNORECASE)
 
 
+# Kamera- und Bewegungssätze eines Video-Prompts (seit 1.9.5): ins Standbild übernommen zeichnete FLUX „The camera is
+# mounted on a steel arm …“ als Halterung ins Bild; die Blickrichtung im ersten Satz („from a camera bolted to the hood“)
+# bleibt
+_MOTION_START = re.compile(r"^(?:The camera|Tracking shot|Everything is already in motion|The drone keeps)\b", re.I)
+
+
 def _still_prompt(text: str) -> str:
     """Video-Prompt als Bildbeschreibung: ohne die Sätze über Ton, Stimmen und Gesprochenes (Anführungszeichen landen
-    sonst als Schrift im Bild), dazu der Satz gegen schwarze Balken wie in den Startbildern des Assistenten."""
+    sonst als Schrift im Bild) und ohne Kamera- und Bewegungssätze, dazu der Satz gegen schwarze Balken wie in den
+    Startbildern des Assistenten."""
     sentences = re.split(r"(?<=[.!?])\s+", text.strip())
-    kept = [x for x in sentences if x and not _SOUND_WORDS.search(x) and not re.search(r"[\"“”„]", x)]
+    kept = [x for x in sentences if x and not _SOUND_WORDS.search(x) and not re.search(r"[\"“”„]", x)
+            and not _MOTION_START.match(x)]
     out = " ".join(kept) or text.strip()
     return out if FULL_FRAME in out else f"{out} {FULL_FRAME}"
 
@@ -5314,6 +5422,229 @@ async def submit_start_image(pid: str, sid: str) -> Job:
     return await jobs.submit("txt2img", {**req.model_dump(), "studio_project": p["id"]})
 
 
+# ----------------------------------------------------------------- Fassung in anderem Format (seit 1.9.5)
+
+# Nutzer 11.12.2026 (Musikvideo → Shorts): Neu erzeugte Hochformat-Startbilder erfanden die Fahrzeuge neu (Breite,
+# Scheiben, Seite), Erweitern wiederholte das Motiv (ein zweiter Kopf). Ein Ausschnitt aus dem abgenommenen Startbild,
+# mit SeedVR2 geschärft, erfindet nichts; so wurden 41 von 42 Einstellungen abgenommen. Die Lage wählt
+# reframe_tools.py (Gesichter, dann Kanten, Zug zur Mitte); liegt ein Gesicht oder viel Kante auf dem Rand, steht das in
+# params.reframe.cut, denn Angeschnittenes erfindet das Videomodell, sobald es ins Bild kommt.
+REFORMATS: dict[str, tuple[int, int]] = {"9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350),
+                                          "16:9": (1920, 1080)}
+# Was in der neuen Fassung nicht mehr passt: Bilder und Flächen im alten Format, feste Maße, Freigaben der alten Takes
+_REFRAME_DROP_PARAMS = ("image_asset_id", "end_image_asset_id", "guide_asset_id", "width", "height", "print_boxes",
+                        "print_mask_asset_id", "take_ok")
+
+
+def _reframe_tool(*args: Any) -> dict[str, Any]:
+    """reframe_tools.py im Python mit OpenCV (wie der Prüfschritt der Gesichter), eine JSON-Zeile zurück."""
+    from .face_fix import _opencv_python  # erst hier: face_fix zieht jobs und comfy nach
+    script = Path(__file__).with_name("reframe_tools.py")
+    proc = subprocess.run([str(_opencv_python()), "-I", str(script), *(str(a) for a in args)], capture_output=True,
+                          text=True, timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if proc.returncode != 0:
+        raise StudioError(t(f"Ausschnitt nicht möglich: {proc.stderr[-300:]}",
+                            f"Cannot cut the frame: {proc.stderr[-300:]}"))
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def _reframe_source(src: dict[str, Any], s: dict[str, Any], folder: str) -> str | None:
+    """Das abgenommene Bild einer Szene der Vorlage: bei Videoszenen das Startbild des gewählten Takes, sonst das der
+    Szene, sonst ein Bild des Takes an seinem Einstieg im Schnitt (als eigenes Bild im Zielordner); bei Standbildern der
+    Take selbst. None, wenn es nichts Abgenommenes gibt (die Szene bleibt dann ohne Startbild)."""
+    take = db.get_asset(s["take"]) if s.get("take") else None
+    if s.get("kind") == "image":
+        return s["take"] if _is_image(take) else None
+    base = (take.meta or {}).get("image_asset_id") if take is not None else None
+    if base and _is_image(db.get_asset(base)):
+        return base
+    img = (s.get("params") or {}).get("image_asset_id")
+    if img and _is_image(db.get_asset(img)):
+        return img
+    if take is None or not _is_video(take):
+        return None
+    clip = next((c for c in src["clips"] if c.get("scene_id") == s["id"] and c["asset_id"] == s["take"]
+                 and c["track"].startswith("V")), None)
+    sec = (clip["in"] / TICKS_PER_SECOND) if clip else float((take.meta or {}).get("lead_in_s") or 0.0)
+    name = f"{folder}/{db.new_id('upl')}.png" if folder else f"{db.new_id('upl')}.png"
+    script = Path(__file__).with_name("video_tools.py")
+    proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "frame-at", str(_source_path(s["take"])),
+                           str(config.ASSET_DIR / name), f"{sec:.4f}"], capture_output=True, text=True, timeout=300,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if proc.returncode != 0:
+        return None
+    badge = _publish_badge_model([s["take"]])
+    label = t(f"Bild bei {sec:.2f} s von „{s['title'][:40]}“".replace(".", ","), f'Frame at {sec:.2f} s of "{s["title"][:40]}"')
+    meta = {"studio_still_of": s["take"], "media_s": round(sec, 4), **({"badge_model": badge} if badge else {})}
+    return db.create_asset(kind="upload", filename=name, prompt=label, model_id=badge, meta=meta).id
+
+
+def _reframe_strip(src_id: str, width: int, height: int, folder: str, title: str,
+                   center: float | None = None) -> tuple[str, dict[str, Any]]:
+    """Ausschnitt im Seitenverhältnis width:height aus dem Bild src_id als neues Bild im Zielordner (ungeschärft)."""
+    _, path = _asset_path(src_id)
+    win = _reframe_tool("window", path, width, height, *(() if center is None else (f"{float(center):.4f}",)))
+    name = f"{folder}/{db.new_id('upl')}.png" if folder else f"{db.new_id('upl')}.png"
+    _reframe_tool("crop", path, config.ASSET_DIR / name, win["x0"], win["y0"], win["w"], win["h"])
+    badge = _publish_badge_model([src_id])
+    label = t(f"Ausschnitt {width} × {height} aus „{title[:40]}“", f'{width} × {height} crop of "{title[:40]}"')
+    meta = {"studio_reframe_of": src_id, "window": {k: win[k] for k in ("x0", "y0", "w", "h", "axis", "center", "cut")},
+            **({"badge_model": badge} if badge else {})}
+    return db.create_asset(kind="upload", filename=name, prompt=label, model_id=badge, meta=meta).id, win
+
+
+async def _reframe_apply(pid: str, sid: str, src_id: str, strip: str, win: dict[str, Any], sharpen: bool) -> dict[str, Any]:
+    """Zuschnitt in die Szene eintragen; mit sharpen einen SeedVR2-Auftrag auf das Zielformat, dessen Ergebnis
+    _place_job_assets einsetzt (nur das des letzten Zuschnitts: Marke token), sonst gleich den Zuschnitt."""
+    token = db.new_id("rf")
+    with _lock:
+        q = load(pid)
+        s = _find(q["scenes"], sid, t("Szene", "scene"))
+        width, height = int(q["settings"]["width"]), int(q["settings"]["height"])
+        prm = s.setdefault("params", {})
+        prm["reframe"] = {"source": src_id, "strip": strip, "token": token, "center": win.get("center"),
+                          "box": [win["x0"], win["y0"], win["w"], win["h"]], "size": [win["cols"], win["rows"]],
+                          "axis": win.get("axis"), "cut": win.get("cut") or {}, "auto": bool(win.get("auto")),
+                          "sharp": None}
+        if not sharpen:
+            _reframe_set(s, strip)
+        _save(q)
+    if not sharpen:
+        return {"scene": sid, "strip": strip, "job": None, **prm["reframe"]}
+    scale = round(min(4.0, max(1.0, width / max(win["w"], 1), height / max(win["h"], 1))), 3)
+    req = RestoreImageRequest(image_asset_id=strip, repair=False, colorize=False, sharpen=True, scale=scale)
+    job = await jobs.submit("restore", {**req.model_dump(), "studio_project": pid, "studio_reframe": sid,
+                                        "studio_reframe_token": token})
+    return {"scene": sid, "strip": strip, "job": job.id, "scale": scale, "cut": win.get("cut") or {}}
+
+
+def _reframe_set(s: dict[str, Any], asset_id: str) -> None:
+    """Ergebnis eines Zuschnitts einsetzen: bei Videoszenen als Startbild, bei Standbildern als Take."""
+    if s.get("kind") == "image":
+        s["takes"] = [x for x in s.get("takes") or [] if x != asset_id] + [asset_id]
+        s["take"] = asset_id
+    else:
+        s.setdefault("params", {})["image_asset_id"] = asset_id
+
+
+def _reframe_done(p: dict[str, Any], job: Job, asset_ids: list[str]) -> bool:
+    """Für _place_job_assets: Ergebnis eines Schärfe-Auftrags von „Fassung in anderem Format“ einsetzen."""
+    sid = (job.params or {}).get("studio_reframe")
+    if not sid or not asset_ids:
+        return False
+    s = next((x for x in p["scenes"] if x["id"] == sid), None)
+    info = ((s or {}).get("params") or {}).get("reframe") or {}
+    if s is None or info.get("token") != (job.params or {}).get("studio_reframe_token"):
+        return False  # inzwischen neu zugeschnitten: das ältere Ergebnis bleibt nur im Material
+    _reframe_set(s, asset_ids[0])
+    info["sharp"] = asset_ids[0]
+    return True
+
+
+async def reformat(pid: str, fmt: str = "9:16", name: str = "", sharpen: bool = True) -> dict[str, Any]:
+    """Fassung in anderem Format: neues Projekt mit Karten, Szenen (Zeiten, Prompts, Einstellungen), Ton, Texten und
+    Markern der Vorlage im Format fmt; Videoszenen bekommen als Startbild einen Ausschnitt ihres abgenommenen Bildes
+    (mit sharpen über SeedVR2 auf das Zielformat geschärft), Standbilder den Ausschnitt als Take. Videos rechnet es
+    nicht; die Szenen stehen danach bereit zum Prüfen und Erzeugen. Die Zuschnitte laufen im Hintergrund weiter."""
+    if fmt not in REFORMATS:
+        raise StudioError(t(f"Unbekanntes Format: {fmt} (möglich: {', '.join(REFORMATS)})",
+                            f"Unknown format: {fmt} (possible: {', '.join(REFORMATS)})"))
+    src = load(pid)
+    width, height = REFORMATS[fmt]
+    sw, sh = int(src["settings"]["width"]), int(src["settings"]["height"])
+    if abs(width / height - sw / sh) < 0.01:
+        raise StudioError(t("Das Projekt hat schon dieses Format.", "The project already has this format."))
+    fps = src["settings"].get("fps") or [24, 1]
+    q = create(name.strip() or f"{src['name']} · {fmt}", width, height, (int(fps[0]), int(fps[1])))
+    # Schrift ist ein Anteil der Bildhöhe: im Hochformat sonst dreimal so breit wie im Querformat
+    k = min(3.0, max(0.3, math.sqrt((width / height) / (sw / sh))))
+    with _lock:
+        q = load(q["id"])
+        q["settings"] = {**copy.deepcopy(src["settings"]), "width": width, "height": height}
+        q["characters"] = copy.deepcopy(src.get("characters") or [])
+        q["markers"] = copy.deepcopy(src.get("markers") or [])
+        q["tracks"] = copy.deepcopy(src["tracks"])
+        q["clips"] = [copy.deepcopy(c) for c in src["clips"] if not c["track"].startswith("V")]
+        for c in q["clips"]:
+            c.pop("link", None)
+        kept = {c["asset_id"] for c in q["clips"]}
+        q["media"] = {aid: copy.deepcopy(m) for aid, m in (src.get("media") or {}).items() if aid in kept}
+        texts = copy.deepcopy(src.get("texts") or [])
+        for x in texts:
+            x["size"] = round(min(0.5, max(0.004, float(x.get("size") or 0.05) * k)), 4)
+        q["texts"] = texts
+        scenes = copy.deepcopy(src["scenes"])
+        for s in scenes:
+            if s.get("lane") != "video":
+                continue  # Stimme, Musik, Klang behalten ihre Takes: Ton passt in jedes Format
+            s["take"], s["takes"], s["error"], s["jobs"] = None, [], None, []
+            for key in _REFRAME_DROP_PARAMS:
+                (s.get("params") or {}).pop(key, None)
+        q["scenes"] = scenes
+        q["reformat_of"] = {"project": src["id"], "format": fmt}
+        _save(q)
+    _soon(_reframe_all(src["id"], q["id"], sharpen))
+    todo = [s["id"] for s in q["scenes"] if s.get("lane") == "video"]
+    return {"project": q["id"], "name": q["name"], "width": width, "height": height, "scenes": len(todo)}
+
+
+async def _reframe_all(src_id: str, pid: str, sharpen: bool) -> None:
+    """Zuschnitte aller Videoszenen nacheinander (je Bild unter einer Sekunde, dazu SeedVR2 in der Warteschlange)."""
+    try:
+        src = load(src_id)
+        q = load(pid)
+    except NotFound:
+        return
+    width, height = int(q["settings"]["width"]), int(q["settings"]["height"])
+    folder = project_folder(q)
+    by_id = {s["id"]: s for s in src["scenes"]}
+    def mark(sid: str | None, info: dict[str, Any] | None) -> None:
+        """Ergebnis ohne Zuschnitt festhalten (übersprungen, Fehler) bzw. mit sid=None das Ende aller Zuschnitte, damit
+        MCP und Oberfläche „noch nicht dran“ von „übersprungen“ unterscheiden."""
+        with _lock:
+            try:
+                q2 = load(pid)
+            except NotFound:
+                return
+            if sid is None:
+                q2.setdefault("reformat_of", {})["crops_done"] = True
+            else:
+                sc = next((x for x in q2["scenes"] if x["id"] == sid), None)
+                if sc is None:
+                    return
+                sc.setdefault("params", {})["reframe"] = info
+            _save(q2)
+
+    for s in q["scenes"]:
+        if s.get("lane") != "video" or s["id"] not in by_id:
+            continue
+        try:
+            source = await asyncio.to_thread(_reframe_source, src, by_id[s["id"]], folder)
+            if source is None:
+                mark(s["id"], {"skipped": True})  # nichts Abgenommenes: bleibt ohne Startbild
+                continue
+            strip, win = await asyncio.to_thread(_reframe_strip, source, width, height, folder, s.get("title") or "")
+            await _reframe_apply(pid, s["id"], source, strip, win, sharpen)
+        except (StudioError, NotFound, OSError, ValueError, subprocess.SubprocessError) as e:
+            mark(s["id"], {"error": str(e)[:300]})
+    mark(None, None)
+
+
+async def reframe_scene(pid: str, sid: str, center: float | None = None, sharpen: bool = True) -> dict[str, Any]:
+    """Ausschnitt einer Szene aus „Fassung in anderem Format“ neu setzen: center 0–1 entlang der Schiebeachse
+    (0 = links bzw. oben), None = automatisch; danach wie beim Anlegen geschärft und eingesetzt."""
+    q = load(pid)
+    s = _find(q["scenes"], sid, t("Szene", "scene"))
+    source = ((s.get("params") or {}).get("reframe") or {}).get("source")
+    if not source:
+        raise StudioError(t("Diese Szene stammt nicht aus „Fassung in anderem Format“.",
+                            'This scene does not come from "Version in another format".'))
+    width, height = int(q["settings"]["width"]), int(q["settings"]["height"])
+    strip, win = await asyncio.to_thread(_reframe_strip, source, width, height, project_folder(q), s.get("title") or "",
+                                         center)
+    return await _reframe_apply(pid, sid, source, strip, win, sharpen)
+
+
 # --------------------------------------------------------------------------------------- Für die API
 
 def view(p: dict[str, Any]) -> dict[str, Any]:
@@ -5355,6 +5686,8 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
                          # Vorlage und Etikett-Maske für „Druck wiederherstellen“ (seit 2.12.2026)
                          "print_ref_asset_id", "print_mask_asset_id") if (s.get("params") or {}).get(k)}
             | {a for s in p["scenes"] for a in (s.get("params") or {}).get("reference_asset_ids") or [] if a}
+            # Fassung in anderem Format (seit 1.9.5): abgenommenes Quellbild für die Vorschau des Ausschnitts
+            | {((s.get("params") or {}).get("reframe") or {}).get("source") for s in p["scenes"]} - {None}
             | faces  # Fotos für „Gesicht nachrechnen“ (Vorschau im Feld „Originalfoto“)
             # Charakterblätter (seit 1.9.0): Bilder und Vorlagen der Karten
             | {i["asset_id"] for c in p.get("characters") or [] for i in c.get("images") or []}

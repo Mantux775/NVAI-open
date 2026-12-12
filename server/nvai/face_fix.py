@@ -65,6 +65,12 @@ PROMPT = ("Edit the first image, a close-up of a person's head. Replace the face
           "background. Both eyes are clear and natural, the same size, with the pupils centered, looking in the same "
           "direction as in the first image. The same expression as in the first image, the mouth as in the first "
           "image. Photorealistic, natural skin texture.")
+# Kleine Gesichter (seit 1.9.5): unter so viel Augenabstand (wie studio.FIX_SMALL_FACE) der Weg über die ganze Person
+PERSON_BELOW = 30.0
+PERSON_PROMPT = ("Edit the first image: the person in it becomes the person from the second image, with the same face, "
+                 "hair, facial hair and headwear, the same age and the same gender as in the second image. Keep "
+                 "everything else in the first image exactly as it is: the pose, the hands, the clothes below the neck, "
+                 "the surroundings, the framing, the colors and the light. Photorealistic, natural skin texture.")
 
 
 def face_python() -> Path:
@@ -315,19 +321,43 @@ async def _face_fix(job: Job, ctx: JobContext) -> list[str]:
         else:
             key, key_info = _path_of(src), {}
         faces = (await _run("detect", key))["faces"]
+        person = False
+        if not video:
+            # Kleine Gesichter (seit 1.9.5): YuNet findet sie auch unter 40 px; unter PERSON_BELOW Augenabstand geht es
+            # über die ganze Person statt über den Kopfausschnitt (der saß schief, deshalb lehnte 1.9.1–1.9.4 ab)
+            yu = (await _run("image-faces", key)).get("faces") or []
+            pick = None
+            if faces:
+                f0 = faces[min(int(p.get("face_index") or 0), len(faces) - 1)]
+                cx, cy = f0["x"] + f0["w"] / 2, f0["y"] + f0["h"] / 2
+                pick = next((y for y in yu if y["x"] <= cx <= y["x"] + y["w"] and y["y"] <= cy <= y["y"] + y["h"]), None)
+            elif yu:
+                pick = yu[min(int(p.get("face_index") or 0), len(yu) - 1)]
+            if pick is not None and float(pick["eyes"]) < PERSON_BELOW:
+                person = True
+                faces = [{k: pick[k] for k in ("x", "y", "w", "h")}]
         if not faces:
             raise RuntimeError(t("Kein Gesicht gefunden (frontal, ab rund 40 px Höhe).",
                                  "No face found (frontal, about 40 px tall or more)."))
-        face = faces[min(int(p.get("face_index") or 0), len(faces) - 1)]
+        face = faces[min(int(p.get("face_index") or 0), len(faces) - 1)] if not person else faces[0]
         crop, soft = tmp / "crop.png", tmp / "soft.png"
-        await _run("prepare", key, json.dumps(face), crop, soft)
+        if person:
+            work = (await _run("prepare-person", key, json.dumps(face), crop))["work"]
+        else:
+            await _run("prepare", key, json.dumps(face), crop, soft)
 
         entry = _restore_model({"model_id": p.get("model_id")})
         await _ensure_backend(ctx)
+        # Erste Referenz: der weiche Kopfausschnitt, im Personen-Weg der Personenausschnitt (dort gibt es kein soft.png;
+        # 1.9.5-Test: stage_input(soft) vor der Weiche brach mit FileNotFoundError ab)
         pp: dict[str, Any] = {"prompt": PROMPT, "negative_prompt": "",
-                              "reference_images": [comfy.stage_input(soft), comfy.stage_input(_path_of(ref))],
+                              "reference_images": [comfy.stage_input(crop if person else soft),
+                                                   comfy.stage_input(_path_of(ref))],
                               "width": 1024, "height": 1024, "batch_size": 1, "seed": seed,
                               "reference_megapixels": 1.0, "upsample_prompt": False}
+        if person:
+            pp.update({"prompt": PERSON_PROMPT, "width": int(work[0]), "height": int(work[1]),
+                       "reference_megapixels": 1.3})
         graph, _ = workflows.build(entry, pp)
         comfy.set_loaded_model(_name(entry))
         stage = t("Gesicht nachrechnen", "Recomputing the face")
@@ -344,7 +374,7 @@ async def _face_fix(job: Job, ctx: JobContext) -> list[str]:
                 **_badge_meta(p)}
         if not video:
             out = config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_face.png"
-            info = await _run("composite", key, outs[0], crop, json.dumps(face), out)
+            info = await _run("composite-person" if person else "composite", key, outs[0], crop, json.dumps(face), out)
             for f in outs:
                 Path(f).unlink(missing_ok=True)
             asset = db.create_asset(kind="image", filename=out.name, job_id=job.id, prompt=src.prompt or "",

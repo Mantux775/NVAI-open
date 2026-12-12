@@ -8,7 +8,7 @@ aus einem Beitrag von u/Decent-Regret4159 auf r/StableDiffusion: Text allein ver
 graues 3D-Blocking mit einem Charakterblatt je Person traf sie.
 
 <p align="center">
-  <img src="../images/folding-city.gif" width="640" alt="Links das graue Blocking aus Blender, rechts MiniMax H3: Ein Paar geht eine Pariser Straße entlang, die sich hochrollt und kopfüber über ihnen hängt">
+  <img src="../images/folding-city.webp" width="640" alt="Links das graue Blocking aus Blender, rechts MiniMax H3: Ein Paar geht eine Pariser Straße entlang, die sich hochrollt und kopfüber über ihnen hängt">
 </p>
 <p align="center"><sub>Links das graue Blocking, rechts MiniMax H3, 8 s</sub></p>
 

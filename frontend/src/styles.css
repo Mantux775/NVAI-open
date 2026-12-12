@@ -1120,6 +1120,21 @@ kbd {
 .st-pick-bar input[type="search"] { flex: 2 1 160px; min-width: 0; }
 .st-pick-bar label.btn { flex: none; cursor: pointer; }
 .st-pick-bar label.btn.disabled { opacity: 0.6; pointer-events: none; }
+/* Takes im Vollbild (seit 1.9.5): ein Video groß, darunter Take, Prüfschritt und Knöpfe */
+.sf-takes-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.st-take-viewer .st-tv-stage { display: flex; justify-content: center; }
+.st-take-viewer .st-tv-stage video, .st-take-viewer .st-tv-stage img { max-width: 90vw; max-height: 74vh; border-radius: var(--radius); background: #000; }
+.st-take-viewer .st-take-lines { text-align: left; display: inline-block; margin: 4px 0 0; }
+.st-tv-chip { margin-left: 8px; }
+.st-start img.st-start-zoom { cursor: zoom-in; }
+/* Fassung in anderem Format (seit 1.9.5): Quellbild mit dem Rahmen des Ausschnitts, außerhalb abgedunkelt */
+.st-reframe { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.st-reframe-src { position: relative; overflow: hidden; border-radius: 6px; line-height: 0; }
+.st-reframe-src img { width: 100%; height: auto; display: block; }
+.st-reframe-box { position: absolute; border: 2px solid var(--accent, #9ad30f); box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.5);
+  pointer-events: none; box-sizing: border-box; }
+.st-reframe input[type=range] { width: 100%; }
+.st-take-viewer .st-tv-prompt { max-width: 760px; margin: 2px auto 0; max-height: 4.5em; overflow: auto; }
 .st-bin, .st-side { min-height: 0; overflow: auto; background: var(--panel); }
 .st-bin { display: flex; flex-direction: column; overflow-x: hidden; }
 /* Breite der Materialspalte (Nutzer 27.10.2026), wie die Trennlinie über den Zeitleisten */

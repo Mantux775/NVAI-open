@@ -323,6 +323,20 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
+      // Gemessen 12.12.2026 (notizen/gpu.md, Musikvideo-Shorts in 1088 × 1920 mit DFR): 5,7 s 12,8–16,0 min, bis 5 s
+      // 2,8–4,8 min; der doppelte Vorlauf der Song-Clips (bis 1.9.4) machte 4-s-Bestellungen zu 5,7 s
+      head: t('Musikvideo auf 16 GB: Länge samt Vorlauf', 'Music video on 16 GB: length with the lead-in'),
+      text: t(
+        'Szenen mit Startbild rechnet das Studio 1,4 s länger (den Vorlauf überspringt der Schnitt). In 1080p tragen '
+          + '16 GB rund 5 s: 5,7 s brauchten 13–16 min, Clips bis 5 s 3–5 min. Szenen mit Startbild also bis rund 3,6 s. '
+          + 'Bis 1.9.4 bekamen Song-Clips den Vorlauf doppelt (seit 1.9.5 behoben; „An den Song angleichen“ findet auch '
+          + 'die alten).',
+        'The Studio renders scenes with a start image 1.4 s longer (the edit skips the lead-in). At 1080p, 16 GB hold '
+          + 'about 5 s: 5.7 s took 13–16 min, clips up to 5 s 3–5 min. So keep scenes with a start image to about 3.6 s. '
+          + 'Up to 1.9.4 song clips got the lead-in twice (fixed in 1.9.5; “Align to the song” finds the old ones too).',
+      ),
+    },
+    {
       head: t('Prompt als ein Absatz im Präsens', 'Prompt as one paragraph in the present tense'),
       text: t(
         'Einstellung, Ort und Licht, Handlung, Kamera, dann der Ton; Gesprochenes in Anführungszeichen. Laute '

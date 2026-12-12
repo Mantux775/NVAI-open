@@ -18,7 +18,7 @@ export function AttentionSwitches({ onChanged }: { onChanged: () => void }) {
     return () => { live = false }
   }, [])
 
-  const set = async (body: { radeon?: boolean; images?: boolean }) => {
+  const set = async (body: { radeon?: boolean; images?: boolean; headroom?: boolean }) => {
     setBusy(true)
     setError(null)
     try {
@@ -31,10 +31,31 @@ export function AttentionSwitches({ onChanged }: { onChanged: () => void }) {
     }
   }
 
-  if (!state || (!state.radeon.supported && !state.images.supported)) return null
+  const headroom = state?.headroom
+  if (!state || (!state.radeon.supported && !state.images.supported && !headroom?.supported)) return null
   return (
     <>
       <div className="gpu-pop-sep" />
+      {headroom?.supported && (
+        // Speicherreserve (seit 1.9.5): der Tipp „viel DFR: --vram-headroom 2“ als Schalter (notizen/video.md); Clips über
+        // 5 s in 1080p rettet sie nicht (Shorts 12.12.2026: 5,7 s mit Reserve 16,0 statt 12,8 min)
+        <label className="gpu-pop-switch">
+          <input type="checkbox" checked={headroom.on} disabled={busy} onChange={(e) => set({ headroom: e.target.checked })} />
+          <span>
+            <b>{t(`Speicherreserve ${headroom.gb} GB`, `Memory headroom ${headroom.gb} GB`)}</b>
+            <span className="muted small">
+              {t('Für viel DFR in 1080p: hält 2 GB Grafikspeicher für die Rechenspitzen frei (gemessen auf 16 GB: 5 s in 311–352 statt 431 s, bildgleich). Clips über 5 s passen trotzdem nicht in 16 GB. Qwen-Image rund 9 % langsamer.',
+                'For a lot of DFR at 1080p: keeps 2 GB of graphics memory free for the peaks (measured on 16 GB: 5 s in 311–352 instead of 431 s, identical frames). Clips over 5 s still do not fit in 16 GB. Qwen-Image about 9 % slower.')}
+            </span>
+            {headroom.pending && (
+              <span className="muted small">
+                {t('Gilt ab dem nächsten Auftrag (ComfyUI startet dafür neu, ein laufender rechnet zu Ende).',
+                  'Applies from the next job (ComfyUI restarts for it; a running job finishes first).')}
+              </span>
+            )}
+          </span>
+        </label>
+      )}
       {state.radeon.supported && (
         <label className="gpu-pop-switch">
           <input type="checkbox" checked={state.radeon.on} disabled={busy} onChange={(e) => set({ radeon: e.target.checked })} />

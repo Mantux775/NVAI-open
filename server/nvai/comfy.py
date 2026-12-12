@@ -124,6 +124,60 @@ def start_options() -> dict[str, Any]:
             "int8_attention": raw.get("int8_attention") is True}
 
 
+# Speicherreserve (seit 1.9.5, Schalter im Klappmenü der Speicher-Anzeige): --vram-headroom in comfy_start.json. Gemessen
+# auf 16 GB: DFR 1080p 5 s 311–352 statt 431 s, bildgleich. Clips über 5 s in 1080p rettet sie nicht (Shorts 12.12.2026:
+# 5,7 s mit Reserve 16,0 statt 12,8 min). Preis: Qwen-Image-2512 rund 9 % langsamer (notizen/video.md, notizen/gpu.md).
+HEADROOM_GB = 2
+# Neue Startoptionen: der GPU-Worker beendet ComfyUI vor dem nächsten Auftrag, der es dann mit ihnen neu startet
+# (jobs._worker_loop); so bricht kein laufender Auftrag ab.
+restart_pending = False
+
+
+def headroom_gb() -> float | None:
+    """Eingestellte Speicherreserve in GB (--vram-headroom N bzw. --vram-headroom=N in comfy_start.json), sonst None."""
+    args = start_options()["args"]
+    for i, a in enumerate(args):
+        value = a.split("=", 1)[1] if a.startswith("--vram-headroom=") else (
+            args[i + 1] if a == "--vram-headroom" and i + 1 < len(args) else None)
+        if value is not None:
+            try:
+                return float(value)
+            except ValueError:
+                return None
+    return None
+
+
+def set_headroom(on: bool) -> bool:
+    """Speicherreserve ein- oder ausschalten: schreibt --vram-headroom in <Daten>/comfy_start.json, alle übrigen
+    Einträge bleiben. True, wenn sich etwas geändert hat; dann ComfyUI vor dem nächsten Auftrag neu starten
+    (restart_pending)."""
+    global restart_pending
+    path = config.DATA_DIR / "comfy_start.json"
+    if (headroom_gb() is not None) == on:
+        return False
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+    args: list[str] = []
+    skip = False
+    for a in [str(x) for x in raw.get("args") or [] if isinstance(x, (str, int, float))]:
+        if skip:
+            skip = False
+        elif a == "--vram-headroom":
+            skip = True
+        elif not a.startswith("--vram-headroom="):
+            args.append(a)
+    if on:
+        args += ["--vram-headroom", str(HEADROOM_GB)]
+    raw["args"] = args
+    path.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding="utf-8")
+    restart_pending = True
+    return True
+
+
 def comfy_python() -> Path:
     """Interpreter des ComfyUI-venv (separat vom Server-venv, siehe Architektur)."""
     venv = config.COMFY_ROOT / ".venv"

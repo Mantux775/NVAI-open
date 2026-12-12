@@ -877,6 +877,21 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     }
   }
 
+  // Fassung in anderem Format (seit 1.9.5; Musikvideo → Shorts, Nutzer 11.12.2026): neues Projekt, Startbilder als
+  // Ausschnitte der abgenommenen Startbilder, im Hintergrund mit SeedVR2 geschärft
+  const reformat = async (format: string) => {
+    if (!pid) return
+    try {
+      const r = await api.studioReformat(pid, format)
+      setProjects(await api.studioProjects())
+      open(r.project)
+      setNotice(t(`Neues Projekt „${r.name}“ mit ${r.scenes} Szenen. Die Startbilder werden jetzt aus den abgenommenen Bildern zugeschnitten und mit SeedVR2 geschärft; prüfe jeden Ausschnitt in den Eigenschaften der Szene, bevor du Videos erzeugst.`,
+        `New project "${r.name}" with ${r.scenes} scenes. The start images are now being cut from the approved pictures and sharpened with SeedVR2; check every crop in the scene properties before you generate videos.`))
+    } catch (e: any) {
+      setNotice(String(e.message ?? e))
+    }
+  }
+
   // Paket herunterladen: der Server packt das ZIP, der Browser lädt es über einen Link
   const download = (masters: boolean) => {
     if (!pid) return
@@ -930,6 +945,18 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       },
       { label: t('Projekt importieren …', 'Import project …'), onClick: () => importInput.current?.click() },
       { label: t('Projekt prüfen …', 'Check project …'), disabled: !project, onClick: () => { void checkProject() } },
+      {
+        label: t('Fassung in anderem Format', 'Version in another format'),
+        disabled: !project,
+        items: ([
+          ['9:16', 9 / 16, t('Hochformat 9:16 (Shorts, Reels, TikTok)', 'Portrait 9:16 (Shorts, Reels, TikTok)')],
+          ['4:5', 4 / 5, t('4:5 (Instagram)', '4:5 (Instagram)')],
+          ['1:1', 1, t('Quadrat 1:1', 'Square 1:1')],
+          ['16:9', 16 / 9, t('Querformat 16:9', 'Landscape 16:9')],
+        ] as const)
+          .filter(([, ratio]) => !project || Math.abs(ratio - project.settings.width / project.settings.height) > 0.01)
+          .map(([format, , label]) => ({ label, onClick: () => { void reformat(format) } })),
+      },
     ]
     setMenu({ x: box.left, y: box.bottom + 4, items })
   }

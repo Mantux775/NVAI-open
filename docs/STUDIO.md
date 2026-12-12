@@ -104,6 +104,11 @@ starts folded.
 While jobs run, the job list at the bottom right of every tab shows what runs, what waits and what is done, with the
 time left; "Show" jumps to the result.
 
+**Full screen (since 1.9.5):** "⛶ Full screen" next to "Takes (n)" in the scene, or a double-click on a take, shows the
+takes large, playing in a loop with sound; ← and → page through them, Enter chooses the one on screen, Esc closes. A
+single click on a take still chooses it. A click on the start image in the properties shows it large the same way,
+together with the variants "Generate start image" made; Enter makes the one on screen the start image.
+
 ## Step by step
 
 1. **New project:** "+" next to the project list at the top left, then "New project". It starts at 1920 × 1080 and
@@ -120,7 +125,16 @@ time left; "Show" jumps to the result.
    from other folders, by a search or as an upload into the project folder).
    "Generate start image" makes two from the prompt as the assistant does (with the characters of the scene, without
    black bars); the first becomes the start image, the other waits in the project folder. That keeps a character or a
-   place the same across shots. A chain comes first: then the clip begins with the end of the scene
+   place the same across shots. Everything the clip is about belongs whole inside the start image: an object cut
+   off by the frame edge gets invented by the video model as it moves into view. Camera sentences of the video prompt ("the camera is mounted on a steel arm …") stay
+   out of the picture since 1.9.5, because FLUX drew the mount. For a shot that shows only part of a vehicle (a wheel,
+   the hood, the window, the footwell), a card with the whole vehicle was pasted in as a miniature, and without the card
+   the vehicle came out wrong (width, glass, driving side): cut such start images from an approved picture or edit one
+   with it as a reference instead. Describe the seat side as seen in the picture ("the driver in the right half of the
+   windscreen as seen from the camera" for a left-hand drive car coming toward the camera). Since 1.9.5 the scene
+   hints warn when a scene with a vehicle card and no start image is a close shot of a vehicle part. The start image of a scene
+   follows its chosen take, and the photo for "Recompute face" comes from the first person card of the scene (since
+   1.9.5). A chain comes first: then the clip begins with the end of the scene
    before. An image dropped onto the scene itself still becomes a take. "References and extras" below it (since 0.5.40)
    offers what the chosen model can do, as under Generate: **reference images** (FLUX 3, Qwen-Image-Edit, Krea 2 as a
    style template, Wan VACE), an **end image** or a loop and a **layout video** with LTX-2.5 or (since 1.8.5) MiniMax H3
@@ -417,6 +431,24 @@ and the settings that belonged to it (steps, INT8, size) go; options only Window
 Mac; references to missing media, missing takes and clips without media are tidied up. "Repair" applies the ticked
 ones in one step, Ctrl+Z (⌘Z) takes it all back. On the Mac the model of a video scene can now also be changed when
 only one video model is downloaded.
+
+## Version in another format
+
+![Under the start image of a 9:16 version: the approved landscape picture with the green 9:16 crop around the whole car, the slider and the buttons "Cut here" and "Automatic"](images/reformat-en.jpg)
+
+"+" → "Version in another format" turns an approved project into a 9:16 (Shorts, Reels, TikTok), 4:5, 1:1 or 16:9
+version (since 1.9.5). The new project gets the character cards, the scenes with their timing, prompts and settings
+(♪ To the song included), the sound on the audio tracks, the texts (sizes adjusted to the new picture) and the markers.
+Every video scene gets a crop of its approved picture as the new start image: the start image of its chosen take,
+otherwise a frame of the take. SeedVR2 sharpens and enlarges the crop to the new size in the background. Nothing is
+invented: new start images in the other format made vehicles up anew, and extending a close-up repeated the subject.
+
+The Studio places each crop itself (faces first, otherwise the spot with the most detail). Check every one before you
+generate: under the start image in the properties you see the approved picture with the frame; the slider and "Cut
+here" move it, "Automatic" lets the Studio choose again. A warning appears when a lot of picture sits on the edge of
+the crop or no face is whole in it, because the video model invents whatever is cut off as soon as it moves in. If the
+subject is wider than the new format, cut it so it stays whole and make that one start image anew if needed. The new
+project renders nothing by itself; generate the scenes when the crops are right.
 
 ## Quality
 

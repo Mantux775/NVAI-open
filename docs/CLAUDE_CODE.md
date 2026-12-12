@@ -178,7 +178,9 @@ English page (since 1.7.0).
 | Faster LTX-2.5 decoding (drafts, long runs) | `fast_decode=True` when `features.fast_decode` is true (the convolutional VAE; missing: `features.missing.fast_decode`) | 5 s at 1080p decoded in 32.6 instead of 76.7 s, a whole 720p job 74 instead of 87 s; a little more contrast and colour (34 dB to the exact decoder), no seams; off by default |
 | Sound effects in a music video | `studio_command(pid, "project.update", {"music_first": true})` before the export (since 1.9.2) | the sound of the videos and the effects stay at least 6 dB under the music wherever it plays, with look-ahead; measured with test tones, bangs 14 dB above the music came out 6 dB under it |
 | Music under narration in the Studio | `studio_command(pid, "project.update", {"ducking": true})` before the export | the music (sound clips on audio tracks without a lane) drops by 10 dB under every line on the "Voice" track, with a 0.25 s lead; voice and sound effects unchanged |
-| Many DFR renders on a 16 GB card | `{"args": ["--vram-headroom", "2"]}` in `comfy_start.json` (data folder; restart), only if the user mostly renders DFR | 1080p DFR 5 s in 311–352 instead of 431 s, identical frames; Qwen-Image-2512 9 % slower |
+| Many DFR renders on a 16 GB card | the **Memory headroom** switch in the menu of the memory display (since 1.9.5: `PUT /api/attention {"headroom": true}`, ComfyUI restarts before the next GPU job; before 1.9.5 `{"args": ["--vram-headroom", "2"]}` in `comfy_start.json`, restart), only if the user mostly renders DFR | 1080p DFR 5 s in 311–352 instead of 431 s, identical frames; Qwen-Image-2512 9 % slower; no help for clips over 5 s (5.7 s: 16.0 with, 12.8 min without) |
+| Scenes with a start image at 1080p on 16 GB | at most about 3.6 s: the Studio renders the 1.4 s lead-in on top (a 4 s scene renders 5.4 s; the scene hint says so) | rendered 5.7 s took 13–16 min at full load and 43 W (swapped), up to 5 s 3–5 min. Up to 1.9.4 song clips got the lead-in twice (fixed in 1.9.5, `audio_lead_included`; `edit.song_sync` finds the old ones) |
+| Music video on an AMD Radeon (ROCm) | project 1280 × 720, `video_quality` standard (the wizard picks both), scenes with a start image up to about 3.6 s; the Memory headroom switch is hidden there (unmeasured) | LTX-2.5 5 s at 720p about 6 min on an RX 9060 XT, 1080p crashed Windows; estimates on Radeons are rough |
 | Time before a long job | `estimate(kind, params)`; `health().hardware.time_basis` says how far to trust it | on the reference card within a few percent (MiniMax at 1080p 14 % low); on Radeons and through Vulkan "rough" |
 | LTX-2.5 on a Radeon | leave size and quality empty (1280 × 704 standard); `features.size_caution.max` names the largest size that ran safely | a 1080p run ended in a Windows crash on an RX 9060 XT |
 | Faster video in 1080p | leave `int8_attention` empty: preselected for LTX-2.5 on NVIDIA cards from the RTX 20 series | 1080p 5 s in 168 instead of 209 s, DFR from a start image 300 instead of 404 s, a loop 78 instead of 94 s; same faces, framing, sharpness and motion |
@@ -1039,6 +1041,25 @@ until the track's own ending falls on the end of the video and its full entry on
   their views as reference images (FLUX 3; Krea 2 gets only the descriptions, its references are style only) with the
   description sentences before the prompt and keeps the variant with the larger face. The scene hints warn when the
   start image's main face is under 40 px, and say "on the small side" under 70 px.
+- **Whole in the start image:** everything the clip is about must be whole inside the start image. An object cut
+  off by the frame edge (a hook in a 9:16 strip) gets invented by the video model as soon as it moves into view, and
+  it rarely matches the rest of the film.
+- **Cards only for what is whole in the shot:** a vehicle card in a shot of a wheel, the hood, a window or the
+  footwell came out as a pasted miniature; without the card the vehicle was invented wrongly (width, glass, side). For
+  such shots cut the start image from an approved picture or edit one with it as a reference. Write the seat side and
+  the driving direction as picture sides ("the driver in the right half of the windscreen as seen from the camera").
+  Since 1.9.5 the start image leaves out camera sentences of the video prompt (FLUX drew the steel arm), the scene's
+  start image follows its chosen take, and the face photo comes from the first person card of the scene.
+- **Another format of an approved project** (for example a 9:16 version for Shorts): new start images in the new
+  format invented the vehicles again, and extending a close-up upward and downward repeated the subject (a second
+  head). What works: cut a strip in the new aspect ratio around the subject from the approved start image of each take
+  and sharpen and enlarge it with SeedVR2: nothing is invented. Since 1.9.5 `studio_reformat(project_id, format)` (REST
+  `POST /api/studio/projects/{pid}/reformat`) does all of it: a new project with cards, scenes, sound, texts and
+  markers, every video scene with a sharpened crop as its start image. The placement is automatic (faces, then detail,
+  pulled to the middle; measured against 41 hand-set strips: 116 px off on average, 9 over 200 px), so look at every
+  crop; `params.reframe.cut` flags a busy edge or no face inside, and `studio_reformat(project_id, scene_id=…,
+  center=0…1)` moves one. Scenes with "backing" need "Separate the vocals" once for the song of the new project. If the main object is wider than the strip, cut wider and continue only the plain sky or ground
+  above and below it, so the object stays whole.
 - **Text (since 1.9.0):** text blocks lie on text tracks (T1, T2 …) above all video tracks: `text.add` with
   `start_s`, `duration_s`, `text`, a `preset` (`title`, `subtitle`, `lower_third`, `credits`, `typewriter`) and any
   style field (`font`, `size` as a share of the picture height, `color`, `stroke`, `shadow`, `box`, `anim_in`/`anim_out`),

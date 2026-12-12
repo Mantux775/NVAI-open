@@ -1193,10 +1193,12 @@ def ltx_frames_for_seconds(seconds: float, fps: float, at_least: bool = False) -
 
     Der naechste Wert (5 s bei 24 fps = 121 Frames, wie die Weboberflaeche); mit at_least mindestens so lang
     (frames / fps >= seconds), fuer einen vorgegebenen Ton, der ganz hineinpassen soll (seit 0.5.26; vorher
-    hoechstens so lang, dann fehlten bis zu 7 Bilder, also bis 0,29 s vom Satzende).
+    hoechstens so lang, dann fehlten bis zu 7 Bilder, also bis 0,29 s vom Satzende). Bis 20 ms Ueberhang zaehlen
+    nicht (seit 1.9.5): Ein Songausschnitt von 49 Bildern hatte 2 Samples mehr (98002 statt 98000 bei 48 kHz), und das
+    Aufrunden machte 57 Bilder daraus, jeder Song-Clip 0,33 s zu lang.
     """
     steps = (seconds * fps - 1) / 8
-    n = math.ceil(steps - 1e-6) if at_least else int(steps + 0.5)
+    n = math.ceil(steps - 0.02 * fps / 8) if at_least else int(steps + 0.5)
     return max(9, min(LTX25_MAX_FRAMES, 1 + n * 8))
 
 

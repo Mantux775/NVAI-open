@@ -6,7 +6,7 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.9.4 is here:** music videos to your own song (lips follow the song, every clip aligned to the beat), green screen (put people you filmed into generated scenes; with MiniMax H3 the light of the scene carried over the whole clip), subtitles from your own recording in any language, versions for social media and text in the Studio ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.4)).
+**Version 1.9.5 is here:** a portrait or square version of a finished project in one step (start images cut from the approved ones and sharpened), small faces in pictures recomputed over the whole person, takes and start images in full screen, and clips that follow your song no longer rendered 1.33 s too long ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.5)).
 
 > **Work in progress:** I'm building a one-minute music video right now, with the help of an AI agent. On the way I test every part of NVAI-open and fix and add whatever is missing. 1.9.0 to 1.9.3 were interim releases from that work; 1.9.4 brings them together.
 
@@ -14,7 +14,7 @@
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.4.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.4/NVAI-open-Setup-1.9.4.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.5.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.5/NVAI-open-Setup-1.9.5.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
 Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
@@ -47,7 +47,7 @@ Install, open, pick what you want to make: NVAI-open downloads exactly the model
 
 ### From a portrait to a video
 
-<p align="center"><img src="docs/images/photo-to-video-captain.gif" width="420" alt="A generated photo becomes a ship captain in a storm who says his line"></p>
+<p align="center"><img src="docs/images/photo-to-video-captain.webp" width="420" alt="A generated photo becomes a ship captain in a storm who says his line"></p>
 <p align="center"><sub>Made with NVAI-open: a generated photo becomes a ship captain who speaks in a storm. <a href="docs/videos/photo-to-video-captain.mp4">With sound</a></sub></p>
 
 ![A photo, the start image from FLUX 3 and two frames of the video from LTX-2.5](docs/images/photo-to-video-captain.jpg)
@@ -68,9 +68,29 @@ Step by step with screenshots: [docs/PHOTO_TO_VIDEO.md](docs/PHOTO_TO_VIDEO.md)
 
 A rough grey animation from Blender sets the camera and the motion, one character sheet per person sets who is seen, and MiniMax H3 turns it into the shot. The blocking on the left, the result on the right.
 
-<p align="center"><img src="docs/images/folding-city.gif" width="100%" alt="Left the grey blocking from Blender, right MiniMax H3: a couple walks down a Paris street that rolls up and hangs upside down above them"></p>
+<p align="center"><img src="docs/images/folding-city.webp" width="100%" alt="Left the grey blocking from Blender, right MiniMax H3: a couple walks down a Paris street that rolls up and hangs upside down above them"></p>
 
 Choose Generate → Blocking: it sets up MiniMax H3 Reference and leads through the model, the blocking (an example and a Blender script are included), the character sheets and the prompt; in the Studio the same guide is the fold "Blocking" of every video scene. "＋ Create character sheet" paints the people with clean eyes in every view. MiniMax H3 needs its own license in the EU, the UK, South Korea and the USA. The Blender script and file, the prompt and the times: [From a grey blocking to a film shot](docs/BLOCKING.md); how the example was made: [Folding City](docs/FOLDING_CITY.md).
+
+### A music video, made in the Studio
+
+<p align="center"><a href="https://www.youtube.com/watch?v=El3eQ-veftU"><img src="docs/images/hanging-eleven.webp" width="100%" alt="Seconds 6 to 12 of the music video Hanging Eleven: the driver sings behind the open windscreen of a rusty car in the desert, a truck wheel throws up sand, a guitarist plays a flaming guitar strapped to the front of a truck"></a></p>
+<p align="center"><sub>Seconds 6 to 12 · <a href="https://www.youtube.com/watch?v=El3eQ-veftU">watch the whole preview on YouTube</a> (work in progress)</sub></p>
+
+"Hanging Eleven" is a 59-second music video I'm building in the Studio, all of it on my own PC with an RTX 5060 Ti: 43 shots cut to the bars of the song, the lips of the singer follow the vocals, and every person and vehicle stays the same from shot to shot because each one has a character sheet. The preview on YouTube is still work in progress. How it is made, step by step: [Making-of: a music video to your song](docs/MUSIC_VIDEO.md).
+
+<details><summary><kbd>&nbsp;How it was made&nbsp;▾&nbsp;</kbd></summary>
+
+- **Song and grid:** the song lies on A1, the Studio measured tempo and bars and separated the vocals once; every shot starts on the bar grid.
+- **Character sheets first:** 19 cards (6 people, 4 props, 9 vehicles). Every start image is built from the cards of what is whole in the shot, and I picked each one on a selection page before any video was made.
+- **Lip sync:** "♪ To the song" gives LTX-2.5 the song at the place of the scene; lips, hands and motion follow it.
+- **Video:** LTX-2.5 in DFR at 1920 × 1088, start image compression 33, a lead-in the edit skips; faces with at least 70 px between the eyes, "Recompute face" where they came out small.
+- **Models:** LTX-2.5 for all 42 video shots with sound; start images from FLUX 3 Image Klein (most), Qwen-Image-2512 (three) and MiniMax H3-Image (two); SeedVR2 for sharpening.
+- **Next:** a 9:16 version for Shorts, cut from the approved start images instead of making them anew.
+
+Music: "Hanging Eleven" by echo_orbit (ccmixter.org/files/echo_orbit/65668), remix of "Hanging Eleven" by Kara Square feat. Blue Wave Theory, licensed under CC BY 3.0.
+
+</details>
 
 ### Consistency with character sheets
 
@@ -91,7 +111,7 @@ Never paint all views in one picture: there the heads came out 90 to 140 px tall
 
 ### A photo that speaks
 
-<p align="center"><img src="docs/images/talking-photo.gif" width="420" alt="A generated photo of a baker speaks a line; lips, head and eyelids move with the voice"></p>
+<p align="center"><img src="docs/images/talking-photo.webp" width="420" alt="A generated photo of a baker speaks a line; lips, head and eyelids move with the voice"></p>
 <p align="center"><sub>Made with NVAI-open: a generated photo of a baker says good morning. With sound: <a href="docs/videos/talking-photo-en.mp4">English</a> · <a href="docs/videos/talking-photo-de.mp4">German</a></sub></p>
 
 <details><summary><kbd>&nbsp;How it works&nbsp;▾&nbsp;</kbd></summary>
@@ -106,14 +126,15 @@ Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
 
 ## What's new
 
-December 2026: NVAI-open 1.9.4 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.4)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.9.5 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.5)); the Mac app stays at 1.8.4
 
+- **Another format, small faces** (1.9.5): a portrait version of a finished project from the approved start images, small faces recomputed over the whole person, song clips no longer rendered too long. [Studio](docs/STUDIO.md#version-in-another-format)
 - **Green screen carried over with MiniMax H3** (1.9.4): the composite of one frame carried over the whole clip, the light of the scene on the person, motion and sound kept. [Green screen](docs/GREENSCREEN.md#carried-over-with-minimax-h3-ripple)
 - **Music video, green screen, subtitles** (1.9.3): lips that follow your song, people filmed in front of green in new scenes with no AI on the face, subtitles from your recording. [Music video](docs/MUSIC_VIDEO.md) · [Green screen](docs/GREENSCREEN.md)
 - **More motion, free video memory** (1.9.2): more motion from start images, still previews so the browser no longer slows renders, MiniMax H3-Image. [Notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)
-- **For social media** (1.9.1): versions for TikTok, Instagram and Facebook (9:16, 4:5, 16:9) with subtitles from the spoken lines and a post text, to approve and upload yourself; start images warn about small faces. [Studio](docs/STUDIO.md)
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **For social media** (1.9.1): versions for TikTok, Instagram and Facebook (9:16, 4:5, 16:9) with subtitles from the spoken lines and a post text, to approve and upload yourself; start images warn about small faces. [Studio](docs/STUDIO.md)
 - **Text, cards, take check** (1.9.0): titles and captions on text tracks with fonts, animation and keys; character sheets as cards that feed start images; every new take measured for motion and faces; reverse and mirror per clip. [Studio](docs/STUDIO.md)
 - **LoRA training with Smart App Control** (1.8.9): the trainer runs on the same Python and PyTorch files as images and video, so Windows Smart App Control judges it like them; an older trainer shows "Set up again" once. [LoRAs](docs/LORAS.md)
 - **Clean eyes, safe uninstall** (1.8.8): "Recompute face" from the photo is aligned by eyes, nose and mouth and fades back where the head turns away; uninstalling keeps the models unless you choose otherwise. [Eyes](docs/EYE_CORRECTION.md)
@@ -128,7 +149,6 @@ December 2026: NVAI-open 1.9.4 for Windows ([release notes](https://github.com/M
 - **Resume after a crash** (1.6.0): long videos save every finished stage; after a crash, a power cut or a stop, "↻ Resume" continues there with the same seed and gives the same video. [Details](docs/STUDIO.md#interrupted-jobs)
 - **A long video from a scenario** (1.6.0): write the story and the length, the assistant splits it into shots of 3 to 5 s, chains them seamlessly, checks every seam and puts the lines out as subtitles. [Details](docs/STUDIO.md#the-assistant)
 - **A product with its real print** (1.6.0): a guided path in the assistant from the product photo to the finished clips; after every clip the real print goes back on by itself. [Details](docs/STUDIO.md#the-assistant)
-- **INT8 attention switches** (1.6.0): for images on NVIDIA (7 to 21 % faster), experimental for videos on Radeon RDNA 3 and 4; Radeons now start with 720p and upscaling. [Which card gets which models](docs/CARDS.md)
 
 </details>
 
@@ -186,7 +206,7 @@ Generate an image of an object and turn it into a GLB model. TripoSG, which the 
 
 <p align="center">
   <img src="docs/images/image-to-3d-source.jpg" width="400" alt="Weathered wooden crate with iron handles, generated with FLUX 3">
-  <img src="docs/images/image-to-3d-turntable.gif" width="400" alt="The same crate as a textured 3D model, turning">
+  <img src="docs/images/image-to-3d-turntable.webp" width="400" alt="The same crate as a textured 3D model, turning">
 </p>
 
 Lettering gets lost on the way to the mesh. "Take the front from the image" puts the source image onto the front of the model:
@@ -479,7 +499,7 @@ Die Downloads für Windows und Mac stehen [oben](#download). Installieren, öffn
 
 ### Vom Porträt zum Video
 
-<p align="center"><img src="docs/images/photo-to-video-captain.gif" width="420" alt="Ein erzeugtes Foto wird zum Schiffskapitän im Sturm, der seinen Satz sagt"></p>
+<p align="center"><img src="docs/images/photo-to-video-captain.webp" width="420" alt="Ein erzeugtes Foto wird zum Schiffskapitän im Sturm, der seinen Satz sagt"></p>
 <p align="center"><sub>Mit NVAI-open gemacht: Aus einem erzeugten Foto wird ein Schiffskapitän, der im Sturm spricht. <a href="docs/videos/photo-to-video-captain.mp4">Mit Ton</a></sub></p>
 
 ![Ein Foto, das Startbild von FLUX 3 und zwei Bilder aus dem Video von LTX-2.5](docs/images/photo-to-video-captain-de.jpg)
@@ -500,9 +520,29 @@ Schritt für Schritt mit Screenshots: [docs/de/FOTO_ZU_VIDEO.md](docs/de/FOTO_ZU
 
 Eine grobe graue Animation aus Blender gibt Kamera und Bewegung vor, je Person ein Charakterblatt, wer zu sehen ist, und MiniMax H3 macht daraus die Szene. Links das Blocking, rechts das Ergebnis.
 
-<p align="center"><img src="docs/images/folding-city.gif" width="100%" alt="Links das graue Blocking aus Blender, rechts MiniMax H3: Ein Paar geht eine Pariser Straße entlang, die sich hochrollt und kopfüber über ihnen hängt"></p>
+<p align="center"><img src="docs/images/folding-city.webp" width="100%" alt="Links das graue Blocking aus Blender, rechts MiniMax H3: Ein Paar geht eine Pariser Straße entlang, die sich hochrollt und kopfüber über ihnen hängt"></p>
 
 Generieren → Blocking wählen: Es stellt MiniMax H3 Referenz ein und führt durch Modell, Blocking (ein Beispiel und ein Blender-Skript sind dabei), Charakterblätter und Prompt; im Studio ist dieselbe Hilfe das Klappmenü „Blocking“ jeder Videoszene. „＋ Charakterblatt erstellen“ malt die Personen mit sauberen Augen in jeder Ansicht. MiniMax H3 braucht in der EU, in Großbritannien, Südkorea und den USA eine eigene Lizenz. Blender-Skript und -Datei, Prompt und Zeiten: [Vom grauen Blocking zur Filmszene](docs/de/BLOCKING.md); wie das Beispiel entstand: [Faltende Stadt](docs/de/FALTENDE_STADT.md).
+
+### Ein Musikvideo aus dem Studio
+
+<p align="center"><a href="https://www.youtube.com/watch?v=El3eQ-veftU"><img src="docs/images/hanging-eleven.webp" width="100%" alt="Sekunde 6 bis 12 des Musikvideos Hanging Eleven: Der Fahrer singt hinter der offenen Windschutzscheibe eines rostigen Autos in der Wüste, ein Lasterrad wirft Sand auf, ein Gitarrist spielt eine brennende Gitarre, festgeschnallt vorn an einem Laster"></a></p>
+<p align="center"><sub>Sekunde 6 bis 12 · <a href="https://www.youtube.com/watch?v=El3eQ-veftU">die ganze Vorschau auf YouTube</a> (noch in Arbeit)</sub></p>
+
+„Hanging Eleven“ ist ein Musikvideo von 59 Sekunden, das ich gerade im Studio baue, komplett auf meinem eigenen PC mit einer RTX 5060 Ti: 43 Einstellungen im Takt des Songs geschnitten, die Lippen des Sängers folgen dem Gesang, und jede Person und jedes Fahrzeug bleibt von Einstellung zu Einstellung gleich, weil jede ein eigenes Charakterblatt hat. Die Vorschau auf YouTube ist noch in Arbeit. Wie es entsteht, Schritt für Schritt: [Making-of: Musikvideo zu deinem Song](docs/de/MUSIKVIDEO.md).
+
+<details><summary><kbd>&nbsp;So entstand es&nbsp;▾&nbsp;</kbd></summary>
+
+- **Song und Raster:** Der Song liegt auf A1, das Studio hat Tempo und Takte gemessen und den Gesang einmal getrennt; jede Einstellung beginnt auf dem Taktraster.
+- **Zuerst die Charakterblätter:** 19 Karten (6 Personen, 4 Requisiten, 9 Fahrzeuge). Jedes Startbild entsteht aus den Karten dessen, was ganz im Bild ist, und ich habe jedes auf einer Auswahlseite gewählt, bevor ein Video entstand.
+- **Lippensynchron:** „♪ Zum Song“ gibt LTX-2.5 den Song an der Stelle der Szene; Lippen, Hände und Bewegung folgen ihm.
+- **Video:** LTX-2.5 als DFR in 1920 × 1088, Startbild-Kompression 33, ein Vorlauf, den der Schnitt überspringt; Gesichter mit mindestens 70 px Augenabstand, „Gesicht nachrechnen“, wo sie klein gerieten.
+- **Modelle:** LTX-2.5 für alle 42 Videoeinstellungen samt Ton; Startbilder aus FLUX 3 Image Klein (die meisten), Qwen-Image-2512 (drei) und MiniMax H3-Image (zwei); SeedVR2 zum Schärfen.
+- **Als Nächstes:** eine Fassung in 9:16 für Shorts, aus den abgenommenen Startbildern geschnitten statt neu erzeugt.
+
+Musik: „Hanging Eleven“ von echo_orbit (ccmixter.org/files/echo_orbit/65668), Remix von „Hanging Eleven“ von Kara Square feat. Blue Wave Theory, lizenziert unter CC BY 3.0.
+
+</details>
 
 ### Konsistenz mit Charakterblättern
 
@@ -523,7 +563,7 @@ Nie alle Ansichten in einem Bild: Dort wurden die Köpfe nur 90 bis 140 px groß
 
 ### Ein Foto, das spricht
 
-<p align="center"><img src="docs/images/talking-photo.gif" width="420" alt="Ein erzeugtes Foto einer Bäckerin spricht einen Satz; Lippen, Kopf und Lider bewegen sich mit der Stimme"></p>
+<p align="center"><img src="docs/images/talking-photo.webp" width="420" alt="Ein erzeugtes Foto einer Bäckerin spricht einen Satz; Lippen, Kopf und Lider bewegen sich mit der Stimme"></p>
 <p align="center"><sub>Mit NVAI-open gemacht: Ein erzeugtes Foto einer Bäckerin sagt guten Morgen. Mit Ton: <a href="docs/videos/talking-photo-de.mp4">Deutsch</a> · <a href="docs/videos/talking-photo-en.mp4">Englisch</a></sub></p>
 
 <details><summary><kbd>&nbsp;So geht's&nbsp;▾&nbsp;</kbd></summary>
@@ -538,14 +578,15 @@ Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRE
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.9.4 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.4)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.9.5 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.5)); die Mac-App bleibt bei 1.8.4.
 
+- **Anderes Format, kleine Gesichter** (1.9.5): Hochformat-Fassung eines Projekts aus den abgenommenen Startbildern, kleine Gesichter über die ganze Person nachgerechnet, Song-Clips nicht mehr zu lang. [Studio](docs/de/STUDIO.md#fassung-in-anderem-format)
 - **Greenscreen mit MiniMax H3 übertragen** (1.9.4): die Montage eines Bildes über den ganzen Clip getragen, das Licht der Szene auf der Person, Bewegung und Ton bleiben. [Greenscreen](docs/de/GREENSCREEN.md#mit-minimax-h3-übertragen-ripple)
 - **Musikvideo, Greenscreen, Untertitel** (1.9.3): Lippen, die deinem Song folgen, vor Grün Gefilmte in neuen Szenen ohne KI am Gesicht, Untertitel aus deiner Aufnahme. [Musikvideo](docs/de/MUSIKVIDEO.md) · [Greenscreen](docs/de/GREENSCREEN.md)
 - **Mehr Bewegung, freier Grafikspeicher** (1.9.2): mehr Bewegung aus Startbildern, Standbilder als Vorschau, damit der Browser Videoläufe nicht mehr bremst, MiniMax H3-Image. [Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)
-- **Für soziale Netzwerke** (1.9.1): Fassungen für TikTok, Instagram und Facebook (9:16, 4:5, 16:9) mit Untertiteln aus den Sätzen und Begleittext, zum Freigeben und selbst Hochladen; Startbilder warnen vor kleinen Gesichtern. [Studio](docs/de/STUDIO.md)
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **Für soziale Netzwerke** (1.9.1): Fassungen für TikTok, Instagram und Facebook (9:16, 4:5, 16:9) mit Untertiteln aus den Sätzen und Begleittext, zum Freigeben und selbst Hochladen; Startbilder warnen vor kleinen Gesichtern. [Studio](docs/de/STUDIO.md)
 - **Text, Karten, Prüfschritt** (1.9.0): Titel auf Textspuren mit Schrift, Animation und Keys; Charakterblätter als Karten für Startbilder; jeder neue Take auf Bewegung und Gesichter gemessen; Rückwärts und Spiegeln je Clip. [Studio](docs/de/STUDIO.md)
 - **LoRA-Training mit Smart App Control** (1.8.9): Der Trainer nutzt dasselbe Python und dieselben PyTorch-Dateien wie Bild und Video, Smart App Control urteilt also gleich; ein älterer zeigt einmal „Neu einrichten“. [LoRAs](docs/de/LORAS.md)
 - **Klare Augen, sicheres Deinstallieren** (1.8.8): „Gesicht nachrechnen“ aus dem Foto richtet an Augen, Nase und Mund aus und blendet beim Wegdrehen zurück; Deinstallieren behält die Modelle, wenn nicht anders gewählt. [Augen](docs/de/AUGENKORREKTUR.md)
@@ -560,7 +601,6 @@ Dezember 2026: NVAI-open 1.9.4 für Windows ([Release-Notizen](https://github.co
 - **Fortsetzen nach Absturz** (1.6.0): Lange Videos sichern jede fertige Stufe; nach Absturz, Stromausfall oder Stopp rechnet „↻ Fortsetzen“ dort weiter, mit demselben Seed und demselben Video. [Einzelheiten](docs/de/STUDIO.md#unterbrochene-aufträge)
 - **Langes Video aus einem Szenario** (1.6.0): Handlung und Länge schreiben, der Assistent teilt sie in Einstellungen von 3 bis 5 s, verbindet sie nahtlos, prüft jede Naht und gibt die Sätze als Untertitel aus. [Einzelheiten](docs/de/STUDIO.md#der-assistent)
 - **Produkt mit echtem Druck** (1.6.0): ein geführter Weg im Assistenten vom Produktfoto bis zu den fertigen Clips; nach jedem Clip kommt der echte Druck von selbst wieder drauf. [Einzelheiten](docs/de/STUDIO.md#der-assistent)
-- **Schalter für INT8-Attention** (1.6.0): für Bilder auf NVIDIA (7 bis 21 % schneller), experimentell für Videos auf Radeon RDNA 3 und 4; Radeons starten jetzt mit 720p und Hochskalieren. [Welche Karte welche Modelle bekommt](docs/de/KARTEN.md)
 
 </details>
 
@@ -606,7 +646,7 @@ Ein Bild eines Objekts erzeugen und daraus ein GLB-Modell machen. TripoSG, das d
 
 <p align="center">
   <img src="docs/images/image-to-3d-source.jpg" width="400" alt="Verwitterte Holzkiste mit Eisengriffen, erzeugt mit FLUX 3">
-  <img src="docs/images/image-to-3d-turntable.gif" width="400" alt="Dieselbe Kiste als texturiertes 3D-Modell, drehend">
+  <img src="docs/images/image-to-3d-turntable.webp" width="400" alt="Dieselbe Kiste als texturiertes 3D-Modell, drehend">
 </p>
 
 Schrift geht auf dem Weg zum Mesh verloren. „Vorderseite aus dem Bild übernehmen“ legt das Quellbild auf die Vorderseite des Modells:

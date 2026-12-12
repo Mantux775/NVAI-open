@@ -283,6 +283,10 @@ class GenerateVideoRequest(BaseModel):
                                          "vorgegebener Ton bekommt so viel Stille davor, und meta.lead_in_s sagt dem "
                                          "Studio, ab wo der Schnitt einsteigt (LTX-2.5 steht nach dem Startbild "
                                          "0,6-1,2 s still)")
+    audio_lead_included: bool = Field(
+        False, description="Mit audio_asset_id und lead_in_s: Der Ton enthaelt den Vorlauf schon (Songausschnitt des "
+                           "Studios ab dem Vorlauf), also keine Stille davor und keine Verlaengerung (seit 1.9.5; bis "
+                           "1.9.4 bekamen Song-Clips den Vorlauf doppelt: 1,33 s zu lang, der Song 1,33 s verschoben)")
     motion_speed: float = Field(
         1.0, gt=0.0, le=1.0, description="LTX-2.5: Zeitlupe, 1 = Echtzeit, 0.5 = 2x, 0.2 = 5x, 0.1 = 10x "
                                           "langsamer; verlaesslich mit der Slow-Motion-LoRA")

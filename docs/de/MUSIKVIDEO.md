@@ -36,6 +36,8 @@ angleichen** (siehe [Schritt 9](#9-an-den-song-angleichen)).
 
 ## Schritt für Schritt im Studio
 
+![Das Studio mit der Hochformat-Fassung des Musikvideos: die Schrittleiste mit 43 von 43 Startbildern und Videos, die Szenenkarten und rechts der Bereich „♪ Musikvideo“ mit dem Song auf A1, 11 lippensynchronen Szenen und 29 mit der Begleitung](../images/music-video-studio-de.jpg)
+
 ### 1. Song auf A1
 
 Song in die Medien laden und auf **A1** ziehen, Start bei 0 s. Sobald ein Song auf einer Tonspur liegt, zeigen die
@@ -44,11 +46,14 @@ gleich unter ihrem Weg **♪ Zum Song**.
 
 ### 2. Tempo und Takte
 
+![Der Bereich „♪ Musikvideo“ in den Projekteinstellungen: Song, Szenen mit Lippensynchron und mit Begleitung, „Tempo und Takte messen“, die Begleitung ohne Gesang bereit, „Alle Clips an den Song angleichen“](../images/music-video-settings-de.jpg)
+
 **Tempo und Takte messen** im Bereich liefert Tempo, Taktlänge, erste Eins und das **Schnittraster**: ein Takt oder
 ein halber, zwischen 1 und 2,2 s. Rock wird oft im halben Tempo erkannt; beide Werte stehen da (etwa 90 BPM oder
 180). Szenen auf Linien des Rasters beginnen lassen und ganze Einheiten lang machen, 2 bis 4 s. Das Studio rechnet den
 Vorlauf von 1,4 s dazu, und auf 16 GB läuft ein 1080p-Clip über rund 5 s über den Grafikspeicher hinaus und braucht ein
-Mehrfaches der Zeit. Schnitte sitzen am besten auf einer Eins oder einen Schlag vor einem
+Mehrfaches der Zeit, Szenen mit Startbild dort also bis rund 3,6 s (siehe Schritt 7). Schnitte sitzen am besten auf
+einer Eins oder einen Schlag vor einem
 Gesangseinsatz.
 
 ### 3. Gesang trennen (einmal)
@@ -70,9 +75,13 @@ jede Hand vergrößert prüfen, bevor eine Karte Vorlage der Startbilder wird.
 - **Der Moment vor der Handlung:** die Flamme noch nicht da, der Fuß über dem Pedal. Sonst kann sie im Clip nur
   abklingen und wirkt rückwärts oder eingefroren.
 - **Nur die Personen, die die Einstellung braucht**, das Bild randvoll, die Fahrtrichtung genannt.
+- **Was der Clip zeigt, ganz ins Startbild:** Einen vom Bildrand angeschnittenen Gegenstand (einen Haken im
+  Hochformat-Streifen) erfindet das Videomodell, sobald er ins Bild kommt.
 - Wer singt: Mund leicht offen, Augen offen.
 
 ### 6. Szenen: ♪ Zum Song
+
+![„♪ Zum Song“ in einer Szene: Aus, „Lippensynchron (Gesang)“ gewählt, „Nur Begleitung (Band, Action)“, darunter, welchen Teil des Songs LTX-2.5 als Ton bekommt](../images/music-video-to-the-song-de.jpg)
 
 Jede Videoszene mit LTX-2.5 hat gleich unter ihrem Weg **♪ Zum Song**:
 
@@ -92,6 +101,15 @@ deshalb so viel länger gerechnet, und der Schnitt steigt erst danach ein.
 
 Szene für Szene oder alle auf einmal erzeugen (Videos mit Startbild zuerst). Jeden Take prüfen, bevor du ihn wählst:
 die Prüfung unter dem Take (Bewegung, Gesichtsgröße, stehender Anfang), die Augen vergrößert, jede sichtbare Hand.
+
+**Auf einer Karte mit 16 GB auf die Länge samt Vorlauf achten.** Eine Szene mit Startbild rechnet 1,4 s länger (den
+Vorlauf überspringt der Schnitt), und in 1080p tragen 16 GB rund 5 s: Clips mit 5,7 s brauchten 13 bis 16 Minuten bei
+voller Last und nur 43 W, weil der Grafiktreiber Speicher auslagerte, Clips bis 5 s 3 bis 5 Minuten. Szenen mit
+Startbild in 1080p auf 16 GB also bis rund 3,6 s; das Studio warnt an jeder längeren. Bis 1.9.4 bekamen Clips, die dem
+Song folgen, den Vorlauf doppelt (1,33 s zu lang, der Song darin 1,33 s zu spät); 1.9.5 behebt das, und „An den Song
+angleichen“ findet auch vorher gerechnete Clips. Der Schalter **Speicherreserve** im Klappmenü der Speicher-Anzeige
+hilft bei viel DFR bis 5 s (5 s in 311–352 statt 431 s, siehe [Einstellungen](EINSTELLUNGEN.md)), nicht bei Clips über
+5 s (5,7 s brauchten damit 16,0 statt 12,8 Minuten).
 
 ### 8. Übernehmen
 
@@ -176,6 +194,8 @@ Kamera, Ton.
 | Gesichtsgröße | ab 70 px Augenabstand bei 1080 Zeilen für Gesang; unter 40 px zerfällt es |
 | Ton je Einstellung | Gesang: Song; Band und Action: Begleitung; Intro: eigener Ton |
 | Mischung | Song auf A1 unangetastet, Clips stumm, Effekte unter der Musik |
+| Karte mit 16 GB in 1080p | Szenen mit Startbild bis rund 3,6 s (mit 1,4 s Vorlauf höchstens 5 s gerechnet; 5,7 s brauchten 13–16 min) |
+| AMD Radeon (ROCm) | Projekt 1280 × 720 in Standardqualität, ohne DFR (wählt der Assistent): 5 s brauchten auf einer RX 9060 XT rund 6 min, 1080p stürzte ab; dieselben Szenenlängen |
 
 ## Für Agenten: alles über MCP
 

@@ -6,7 +6,7 @@ Gib NVAI-open ein Porträt und einen Satz, und die Person auf dem Foto sagt ihn:
 dann bewegt TalkingHead Lippen, Kopf und Lider passend zur Stimme. Das Gesicht kommt zurück ins Originalfoto, der Rest
 des Bildes bleibt genau, wie er war.
 
-<p align="center"><img src="../images/talking-photo.gif" width="420" alt="Ein erzeugtes Foto einer Bäckerin spricht einen Satz; Lippen, Kopf und Lider bewegen sich mit der Stimme"></p>
+<p align="center"><img src="../images/talking-photo.webp" width="420" alt="Ein erzeugtes Foto einer Bäckerin spricht einen Satz; Lippen, Kopf und Lider bewegen sich mit der Stimme"></p>
 <p align="center"><sub>Das Beispiel als GIF, ohne Ton. MP4 mit Ton: <a href="../videos/talking-photo-de.mp4">Deutsch</a> (1 MB) · <a href="../videos/talking-photo-en.mp4">Englisch</a> (1 MB).</sub></p>
 
 ![Das Foto und vier Momente, in denen es spricht: Der Mund öffnet und schließt sich mit den Worten](../images/talking-photo-de.jpg)

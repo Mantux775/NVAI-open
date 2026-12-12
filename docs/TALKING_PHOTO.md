@@ -6,7 +6,7 @@ Give NVAI-open a portrait and a sentence, and the person in the photo says it: t
 then TalkingHead moves lips, head and eyelids to the voice. The face goes back into the original photo, so the rest of
 the picture stays exactly as it was.
 
-<p align="center"><img src="images/talking-photo.gif" width="420" alt="A generated photo of a baker speaks a line; lips, head and eyelids move with the voice"></p>
+<p align="center"><img src="images/talking-photo.webp" width="420" alt="A generated photo of a baker speaks a line; lips, head and eyelids move with the voice"></p>
 <p align="center"><sub>The example as a GIF, without sound. MP4 with sound: <a href="videos/talking-photo-en.mp4">English</a> (1 MB) · <a href="videos/talking-photo-de.mp4">German</a> (1 MB).</sub></p>
 
 ![The photo and four moments of it speaking: the mouth opens and closes with the words](images/talking-photo.jpg)

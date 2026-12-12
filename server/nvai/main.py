@@ -223,6 +223,9 @@ API_FEATURES = [
     "social_package",  # Studio: Fassungen 9:16/4:5/1:1 (fit fill/blur), Begleittext, Paket mit Freigabe (1.9.1)
     "subtitles_track",  # Studio: text.subtitles legt die gesprochenen Sätze als Untertitel auf die Textspur (1.9.1);
                         # Social-Paket mit Sicherheitsrändern je Format und 16:9-Fassung (facebook_video)
+    "studio_reformat",  # Studio: Fassung in anderem Format, POST …/reformat und …/scenes/{sid}/reframe (1.9.5)
+    "face_fix_person",  # Gesicht nachrechnen in Bildern unter 30 px Augenabstand über die ganze Person (1.9.5)
+    "vram_headroom",    # Speicherreserve: PUT /api/attention {"headroom": bool}, Zustand in GET /api/attention (1.9.5)
 ]
 
 
@@ -747,10 +750,14 @@ async def get_attention() -> dict[str, Any]:
 
 @app.put("/api/attention")
 async def put_attention(body: dict[str, Any]) -> dict[str, Any]:
-    """{"radeon": bool?, "images": bool?}. Gilt ab dem nächsten Auftrag, ohne Neustart."""
+    """{"radeon": bool?, "images": bool?, "headroom": bool?}. Die beiden ersten gelten ab dem nächsten Auftrag, ohne
+    Neustart; headroom (Speicherreserve, seit 1.9.5) schreibt comfy_start.json, ComfyUI startet vor dem nächsten
+    GPU-Auftrag damit neu (ein laufender rechnet zu Ende)."""
     from . import attention
     radeon = body.get("radeon")
     images = body.get("images")
+    if isinstance(body.get("headroom"), bool):
+        await asyncio.to_thread(comfy.set_headroom, body["headroom"])
     await asyncio.to_thread(attention.save, radeon if isinstance(radeon, bool) else None,
                             images if isinstance(images, bool) else None)
     jobs.publish({"type": "models.changed"})  # Fähigkeiten und Vorwahl der Videomodelle hängen am Radeon-Schalter
@@ -1308,8 +1315,10 @@ async def face_fix_job(req: FaceFixRequest) -> Job:
         return await jobs.submit("face_fix", {**_job_params(req), "prompt": asset.prompt or ""})
     if (asset.meta or {}).get("talking_photo"):
         raise HTTPException(409, studio.talking_face_fix_message())
-    # Zu kleine Gesichter in Bildern nicht nachrechnen (seit 1.9.1): das Ergebnis saß schief (Music Clip e09/e15)
-    if (small := await asyncio.to_thread(studio.small_face_for_fix, req.asset_id, req.face_index)) is not None:
+    # Kleine Gesichter in Bildern (seit 1.9.5): face_fix nimmt unter 30 px Augenabstand die ganze Person statt des
+    # Kopfausschnitts (der saß schief, Music Clip e09/e15; 1.9.1–1.9.4 lehnte deshalb ab). Nur winzige bleiben abgelehnt.
+    if (small := await asyncio.to_thread(studio.small_face_for_fix, req.asset_id, req.face_index)) is not None \
+            and small < studio.FIX_TINY_FACE:
         raise HTTPException(422, studio.small_face_fix_message(small))
     ref_id = req.reference_asset_id or await asyncio.to_thread(studio._photo_of_asset, req.asset_id)
     ref = db.get_asset(ref_id) if ref_id and ref_id != req.asset_id else None
@@ -1893,6 +1902,25 @@ async def studio_start_image(pid: str, sid: str) -> Job:
     """„Startbild erzeugen“ für eine Videoszene (seit 0.5.30): zwei Varianten im Projektordner, wie die Startbilder
     des Assistenten (Bildmodell nach den LoRAs der Figuren, Sätze über Ton weggelassen, Satz gegen Balken)."""
     return await studio.submit_start_image(pid, sid)
+
+
+@app.post("/api/studio/projects/{pid}/reformat")
+async def studio_reformat(pid: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Fassung in anderem Format (seit 1.9.5): neues Projekt im Format body.format ("9:16", "1:1", "4:5", "16:9") mit
+    Karten, Szenen, Ton und Texten; Startbilder als Ausschnitte der abgenommenen Startbilder, mit SeedVR2 geschärft
+    (body.sharpen, Vorgabe an). Die Zuschnitte laufen danach im Hintergrund; Videos rechnet es nicht."""
+    b = body or {}
+    return await studio.reformat(pid, str(b.get("format") or "9:16"), str(b.get("name") or ""),
+                                 bool(b.get("sharpen", True)))
+
+
+@app.post("/api/studio/projects/{pid}/scenes/{sid}/reframe")
+async def studio_reframe(pid: str, sid: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Ausschnitt einer Szene aus „Fassung in anderem Format“ neu setzen: body.center 0–1 (0 = links bzw. oben),
+    fehlt er, wählt das Studio selbst; danach geschärft und als Startbild eingesetzt."""
+    b = body or {}
+    center = b.get("center")
+    return await studio.reframe_scene(pid, sid, None if center is None else float(center), bool(b.get("sharpen", True)))
 
 
 @app.post("/api/studio/projects/{pid}/cancel")

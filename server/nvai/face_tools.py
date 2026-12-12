@@ -376,6 +376,65 @@ def composite(image: str, result: str, crop_path: str, face: dict[str, Any], out
     return info
 
 
+# Kleine Gesichter (seit 1.9.5, unter 30 px Augenabstand): Statt des Kopfausschnitts (2,4 × Gesichtsbreite, auf 1024 px
+# gut zwölffach vergrößert, das Ergebnis saß schief) die ganze Person mit Umfeld, auf rund 1,3 MP. Gemessen am
+# Musikvideo (Fahrer hinter der Scheibe, 14 px Augenabstand): Ausschnitt ×4 mit FLUX 3 und dem Foto als zweiter
+# Referenz, zurückgesetzt nur um die Person, 2 von 2 sauber und erkennbar.
+PERSON_W, PERSON_UP, PERSON_DOWN = 7.0, 1.2, 4.5   # Breite, Raum über und unter dem Gesicht, in Gesichtsgrößen
+PERSON_PIXELS = 1_300_000
+
+
+def person_box(face: dict[str, Any], size: tuple[int, int]) -> tuple[int, int, int, int]:
+    W, H = size
+    fw, fh = face["w"], face["h"]
+    w = min(W, int(round(fw * PERSON_W)))
+    h = min(H, int(round(fh * (PERSON_UP + 1.0 + PERSON_DOWN))))
+    x0 = max(0, min(W - w, int(round(face["x"] + fw / 2 - w / 2))))
+    y0 = max(0, min(H - h, int(round(face["y"] - fh * PERSON_UP))))
+    return x0, y0, w, h
+
+
+def prepare_person(image: str, face: dict[str, Any], crop_out: str) -> dict[str, Any]:
+    """Ausschnitt um die Person, auf rund PERSON_PIXELS vergrößert (Kanten Vielfache von 16), ohne Weichzeichnen: Bei so
+    kleinen Gesichtern steckt in den Zügen ohnehin nichts, das Modell soll Haltung und Umfeld sehen."""
+    orig = Image.open(image).convert("RGB")
+    x0, y0, w, h = person_box(face, orig.size)
+    k = (PERSON_PIXELS / max(w * h, 1)) ** 0.5
+    tw, th = max(256, int(round(w * k / 16)) * 16), max(256, int(round(h * k / 16)) * 16)
+    orig.crop((x0, y0, x0 + w, y0 + h)).resize((tw, th), Image.LANCZOS).save(crop_out)
+    return {"box": [x0, y0, w, h], "work": [tw, th]}
+
+
+def composite_person(image: str, result: str, crop_path: str, face: dict[str, Any], out: str) -> dict[str, Any]:
+    """Ergebnis am Ausschnitt ausrichten (Korrelation, Maßstab und Versatz) und nur Kopf und Schultern weich einsetzen;
+    außerhalb bleibt jedes Pixel."""
+    orig = Image.open(image).convert("RGB")
+    x0, y0, w, h = person_box(face, orig.size)
+    crop = Image.open(crop_path).convert("RGB")
+    res = Image.open(result).convert("RGB").resize(crop.size, Image.LANCZOS)
+    # Ausgerichtet über den ganzen Ausschnitt (Korrelation): FLUX malt hier auch Umfeld neu (Scheibe, Lenkrad, Sitz), das
+    # muss deckungsgleich bleiben. An den Gesichtspunkten ausgerichtet (1.9.5-Test, Maßstab 0,82 und 119 px) standen
+    # Rahmen und Lenkrad doppelt im Bild
+    s, px, py, v = measure(res, crop, 0, 0)
+    s, px, py, v = refine(res, crop, s, px, py)
+    aligned = res.transform(crop.size, Image.AFFINE, (s, 0, px, 0, s, py), resample=Image.BICUBIC)
+    info = {"method": "person", "align": "ncc", "scale": round(float(s), 4), "dx": round(float(px), 1),
+            "dy": round(float(py), 1), "ncc": round(float(v), 4)}
+    small = aligned.resize((w, h), Image.LANCZOS)
+    fw, fh = face["w"], face["h"]
+    # Kopf und Schultern, nach oben nur bis knapp über die Stirn: Mit 0,7 Gesichtshöhen darüber (1.9.5-Test) lagen Haare
+    # und Brille des größer gemalten Kopfes über Scheibenrahmen und Dach; was darüber liegt, bleibt vom Original
+    cx, cy = face["x"] + fw / 2 - x0, face["y"] + fh * 1.0 - y0
+    rx, ry = fw * 1.4, fh * 1.3
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).ellipse((cx - rx, cy - ry, cx + rx, cy + ry), fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(max(1.5, fw * 0.12)))
+    region = orig.crop((x0, y0, x0 + w, y0 + h))
+    orig.paste(Image.composite(small, region, mask), (x0, y0))
+    orig.save(out)
+    return {**info, "box": [x0, y0, w, h]}
+
+
 def _size(w: int, h: int, width: int) -> tuple[int, int]:
     """Arbeitsbreite: kleinere Videos auf `width` vergrößern (Lanczos; das Gesicht bekommt mehr Pixel), größere bleiben."""
     if width and w < width:
@@ -640,6 +699,10 @@ def main(argv: list[str]) -> None:
         result = check(argv[1])
     elif cmd == "image-faces" and len(argv) == 2:
         result = image_faces(argv[1])
+    elif cmd == "prepare-person" and len(argv) == 4:
+        result = prepare_person(argv[1], json.loads(argv[2]), argv[3])
+    elif cmd == "composite-person" and len(argv) == 6:
+        result = composite_person(argv[1], argv[2], argv[3], json.loads(argv[4]), argv[5])
     else:
         raise SystemExit(__doc__)
     print(json.dumps(result))
