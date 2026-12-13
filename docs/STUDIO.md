@@ -107,7 +107,10 @@ time left; "Show" jumps to the result.
 **Full screen (since 1.9.5):** "⛶ Full screen" next to "Takes (n)" in the scene, or a double-click on a take, shows the
 takes large, playing in a loop with sound; ← and → page through them, Enter chooses the one on screen, Esc closes. A
 single click on a take still chooses it. A click on the start image in the properties shows it large the same way,
-together with the variants "Generate start image" made; Enter makes the one on screen the start image.
+together with the variants "Generate start image" made; Enter makes the one on screen the start image. In the list
+under "Choose or upload …", a double-click or ⛶ in the corner of a picture shows it large, ← → page through the list.
+Takes, variants and the list show each picture whole in the project's format, upright in a portrait project. While a
+large view is open, the keys only act there: Esc no longer deselects the scene, ← → leave the playhead alone.
 
 ## Step by step
 

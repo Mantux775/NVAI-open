@@ -10,6 +10,7 @@ import { VideoStill } from '../../components/VideoStill'
 import { currentPhase, isActive, remainingSeconds, useJob, useNow } from '../jobs'
 import { ModelNeed } from '../ModelNeed'
 import { fmtLeft } from '../time'
+import { useViewerKeys } from '../../studio/viewerKeys'
 import { takeSeed } from './estimates'
 import {
   chainApart, loadedAlternative, missingModel, noDfrWay, sceneBefore, sceneFacts, sceneModel, sceneNum, sceneRef, startImageNeed,
@@ -509,20 +510,19 @@ function TakeViewer({ p, s, index, onIndex, onPick, onClose }: {
   const sel = s.take === id
   const lines = a?.check ? takeCheckLines(a.check) : []
   const last = s.takes.length - 1
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose() }
-      else if (e.key === 'ArrowRight' && index < last) { e.preventDefault(); onIndex(index + 1) }
-      else if (e.key === 'ArrowLeft' && index > 0) { e.preventDefault(); onIndex(index - 1) }
-      else if (e.key === 'Enter' && id && !sel) { e.preventDefault(); onPick(id) }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [index, last, id, sel, onIndex, onPick, onClose])
+  // Tasten zuerst hier, nicht ans Studio dahinter (13.12.2026: Esc wählte sonst auch die Szene ab, ← → schoben den
+  // Abspielkopf)
+  const box = useRef<HTMLDivElement>(null)
+  useViewerKeys(box, {
+    close: onClose,
+    prev: () => { if (index > 0) onIndex(index - 1) },
+    next: () => { if (index < last) onIndex(index + 1) },
+    pick: () => { if (id && !sel) onPick(id) },
+  })
   if (!id) return null
   const video = a?.kind === 'video' || (a?.kind === 'upload' && /\.(mp4|webm|mov|mkv|m4v)(\?|$)/i.test(a.url))
   return (
-    <div className="lightbox st-take-viewer" onClick={onClose}>
+    <div className="lightbox st-take-viewer" onClick={onClose} ref={box} tabIndex={-1}>
       <div className="st-tv-stage" onClick={(e) => e.stopPropagation()}>
         {!a ? <span className="warn-text">{t('Die Datei fehlt (gelöscht?).', 'The file is missing (deleted?).')}</span>
           : video ? <video key={id} src={a.url} controls autoPlay loop playsInline />

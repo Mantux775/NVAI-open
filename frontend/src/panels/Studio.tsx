@@ -12,7 +12,7 @@
 // Eigenschaften einer Szene zeigen oben ihren Zustand mit dem passenden Knopf (Bildschirm E). Die Knöpfe der Leiste
 // bleiben, treten aber hinter den einen Knopf zurück.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent } from 'react'
 import {
   api,
   TPS,
@@ -1779,14 +1779,22 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   const columns = narrow
     ? `minmax(${MONITOR_MIN}px, 1fr) 5px minmax(${SIDE_MIN}px, ${sideWidth}px)`
     : `minmax(${BIN_MIN}px, ${binWidth}px) 5px minmax(${MONITOR_MIN}px, 1fr) 5px minmax(${SIDE_MIN}px, ${sideWidth}px)`
+  // Hochformat-Projekte (Shorts) zeigen Takes und Bilder hochkant statt als 16:9-Streifen (Nutzer 13.12.2026: „die
+  // auswahl Liste qwetscht die vorschau Bilder vertikal zusammen, das ist schlecht, so sehe ich es schlecht“)
+  const fw = project?.settings?.width ?? 0
+  const fh = project?.settings?.height ?? 0
+  const thumbRatio = fw > 0 && fh > 0 ? `${fw} / ${fh}` : null
+  const portrait = fh > fw && fw > 0
 
   return (
-    <div className={`studio${project ? ' st-areas' : ''}`} ref={root}
+    <div className={`studio${project ? ' st-areas' : ''}${portrait ? ' st-portrait' : ''}`} ref={root}
       style={{
         gridTemplateRows: showFlow ? `auto auto 1fr 6px ${split}%` : `auto 1fr 6px ${split}%`,
         ...(project ? { gridTemplateColumns: columns, gridTemplateAreas: areas } : {}),
         ...(visible ? {} : { display: 'none' }),
-      }}>
+        // Vorschaubilder (Takes, Varianten, Auswahlliste) im Seitenverhältnis des Projekts (13.12.2026)
+        ...(thumbRatio ? { ['--st-thumb-ar' as string]: thumbRatio } : {}),
+      } as CSSProperties}>
       <div className="st-toolbar">
         <select
           value={pid ?? ''}

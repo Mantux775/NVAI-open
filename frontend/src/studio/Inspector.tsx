@@ -47,6 +47,7 @@ import { startImageUse } from '../videoStart'
 import { Section } from './Section'
 import { SceneCast, sceneCastSummary } from './SceneCast'
 import { bestStart } from './faces'
+import { useViewerKeys } from './viewerKeys'
 import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
 import { BlockingGuide, takesBlocking } from '../components/BlockingGuide'
 import { VideoEditPanel } from '../components/VideoEdit'
@@ -1215,36 +1216,57 @@ function ExpandPrompt({ p, s, models, active, update, box }: {
 /** Startbild groß ansehen (seit 1.9.5; Nutzer 11.12.2026: „"Start Image" muss ich auch im vollbild anschauen können“):
  * das Bild in voller Größe, mit ← → durch das Startbild und die erzeugten Varianten, „Als Startbild wählen“ (auch Enter),
  * schließen mit Esc oder Klick daneben. */
-function ImageViewer({ items, index, chosen, onIndex, onPick, onClose }: {
-  items: { id: string; url: string; prompt?: string }[]
+/** Ein Klick wählt, ein Doppelklick zeigt nur groß: der Klick wartet kurz, ob ein zweiter folgt (sonst wählte schon
+ * der erste Klick des Doppelklicks um; wie bei den Takes) */
+function useClickOrDouble<T>(onClick: (v: T) => void, onDouble: (v: T) => void) {
+  const timer = useRef<number | null>(null)
+  useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current) }, [])
+  return {
+    click: (e: { detail: number }, v: T) => {
+      if (e.detail >= 2) return
+      if (timer.current) window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => { timer.current = null; onClick(v) }, 220)
+    },
+    double: (v: T) => {
+      if (timer.current) { window.clearTimeout(timer.current); timer.current = null }
+      onDouble(v)
+    },
+  }
+}
+
+function ImageViewer({ items, index, chosen, onIndex, onPick, onClose, pickLabel, heading }: {
+  items: { id: string; url: string; prompt?: string; video?: boolean }[]
   index: number
-  chosen: string | null
+  /** die gewählten IDs */
+  chosen: string[]
   onIndex: (i: number) => void
   onPick: (id: string) => void
   onClose: () => void
+  /** Knopf zum Wählen (Vorgabe: „Als Startbild wählen“); seit 13.12.2026 auch aus der Auswahlliste */
+  pickLabel?: string
+  /** Überschrift (Vorgabe: „Startbild“ bzw. „Variante“) */
+  heading?: (sel: boolean) => string
 }) {
   const x = items[index]
   const last = items.length - 1
-  const sel = !!x && x.id === chosen
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose() }
-      else if (e.key === 'ArrowRight' && index < last) { e.preventDefault(); onIndex(index + 1) }
-      else if (e.key === 'ArrowLeft' && index > 0) { e.preventDefault(); onIndex(index - 1) }
-      else if (e.key === 'Enter' && x && !sel) { e.preventDefault(); onPick(x.id) }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [index, last, x, sel, onIndex, onPick, onClose])
+  const sel = !!x && chosen.includes(x.id)
+  const box = useRef<HTMLDivElement>(null)
+  useViewerKeys(box, {
+    close: onClose,
+    prev: () => { if (index > 0) onIndex(index - 1) },
+    next: () => { if (index < last) onIndex(index + 1) },
+    pick: () => { if (x && !sel) onPick(x.id) },
+  })
   if (!x) return null
   return (
-    <div className="lightbox st-take-viewer" onClick={onClose}>
+    <div className="lightbox st-take-viewer" onClick={onClose} ref={box} tabIndex={-1}>
       <div className="st-tv-stage" onClick={(e) => e.stopPropagation()}>
-        <img key={x.id} src={x.url} alt={x.prompt ?? ''} />
+        {x.video ? <video key={x.id} src={x.url} controls autoPlay loop playsInline />
+          : <img key={x.id} src={x.url} alt={x.prompt ?? ''} />}
       </div>
       <div className="lightbox-meta" onClick={(e) => e.stopPropagation()}>
         <p>
-          {sel ? t('Startbild', 'Start image') : t('Variante', 'Variant')}
+          {heading ? heading(sel) : sel ? t('Startbild', 'Start image') : t('Variante', 'Variant')}
           {items.length > 1 && <span className="muted"> · {index + 1}/{items.length}</span>}
           {sel && <span className="flow-chip ok st-tv-chip">{t('gewählt', 'chosen')}</span>}
         </p>
@@ -1255,8 +1277,8 @@ function ImageViewer({ items, index, chosen, onIndex, onPick, onClose }: {
               title={t('Vorheriges (Pfeil links)', 'Previous (left arrow)')}>←</button>
           )}
           <button type="button" className={sel ? 'btn small ghost' : 'btn small'} disabled={sel} onClick={() => onPick(x.id)}
-            title={t('Dieses Bild als Startbild der Szene (Enter)', 'Use this image as the start image of the scene (Enter)')}>
-            {sel ? t('Gewählt', 'Chosen') : t('Als Startbild wählen', 'Use as start image')}
+            title={pickLabel ? `${pickLabel} (Enter)` : t('Dieses Bild als Startbild der Szene (Enter)', 'Use this image as the start image of the scene (Enter)')}>
+            {sel ? t('Gewählt', 'Chosen') : pickLabel ?? t('Als Startbild wählen', 'Use as start image')}
           </button>
           {items.length > 1 && (
             <button type="button" className="btn small ghost" disabled={index === last} onClick={() => onIndex(index + 1)}
@@ -1288,6 +1310,10 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
   // Vollbild (seit 1.9.5): welches Bild groß zu sehen ist, null = zu
   const [viewAt, setViewAt] = useState<number | null>(null)
   const set = (v: string | null) => update({ params: { image_asset_id: v } })
+  // Varianten: Klick wählt, Doppelklick zeigt groß (viewItems: das Startbild vorn, dann die übrigen Varianten; erst
+  // beim Doppelklick gelesen, also nach dem Rendern)
+  const variantClick = useClickOrDouble<string>((v) => set(v),
+    (v) => setViewAt(Math.max(0, viewItems.findIndex((x) => x.id === v))))
   // „Startbild erzeugen“ (seit 0.5.30): zwei Varianten wie im Assistenten, die erste wird gleich das Startbild
   const [gen, setGen] = useState<{ busy: boolean; error: string | null; variants: Asset[] }>({ busy: false, error: null, variants: [] })
   const latest = useRef(p)  // der neueste Stand des Projekts, wenn die Bilder nach rund einer Minute kommen
@@ -1345,11 +1371,13 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
   return (
     <div className="st-field">
       <span>{t('Startbild', 'Start image')}{use === 'required' ? ` ${t('(nötig)', '(required)')}` : ''}</span>
-      <div className={`st-start${over ? ' st-over' : ''}`} onDragOver={accept} onDragEnter={accept}
-        onDragLeave={() => setOver(false)} onDrop={drop}>
+      {/* Großansicht per Klick auf die Fläche: das Bild selbst hat pointer-events: none (Ziehen und Ablegen), daher
+          wirkte ein Klick darauf nie (Nutzer 13.12.2026: „start image soll auch gross angeschaut werden können“) */}
+      <div className={`st-start${over ? ' st-over' : ''}${a ? ' st-start-has' : ''}`} onDragOver={accept} onDragEnter={accept}
+        onDragLeave={() => setOver(false)} onDrop={drop} onClick={a ? () => setViewAt(0) : undefined}
+        title={a ? t('Klick: groß ansehen', 'Click: view large') : undefined}>
         {id
-          ? (a ? <img src={a.url} alt="" className="st-start-zoom" onClick={() => setViewAt(0)}
-              title={t('Klick: groß ansehen', 'Click: view large')} />
+          ? (a ? <><img src={a.url} alt="" /><span className="st-take-zoom" aria-hidden="true">⛶</span></>
             : <span className="warn-text small">{t('Das Bild fehlt (gelöscht?).', 'The image is missing (deleted?).')}</span>)
           : <span className="small">{t('Bild aus dem Material hierher ziehen', 'Drag an image from the media here')}</span>}
       </div>
@@ -1369,20 +1397,25 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
       </div>
       {error && <span className="warn-text small">{error}</span>}
       {viewAt !== null && viewItems.length > 0 && (
-        <ImageViewer items={viewItems} index={Math.min(viewAt, viewItems.length - 1)} chosen={id} onIndex={setViewAt}
+        <ImageViewer items={viewItems} index={Math.min(viewAt, viewItems.length - 1)} chosen={id ? [id] : []} onIndex={setViewAt}
           onPick={(v) => set(v)} onClose={() => setViewAt(null)} />
       )}
       {variants.length > 1 && (
         <div className="st-takes st-start-grid">
           {variants.map((x) => (
-            <button key={x.id} className={`st-take${x.id === id ? ' st-sel' : ''}`} title={assetLabel(x)} onClick={() => set(x.id)}>
+            <button key={x.id} className={`st-take${x.id === id ? ' st-sel' : ''}`}
+              title={`${assetLabel(x)}\n${t('Klick wählt, Doppelklick zeigt es groß', 'Click to choose, double-click to view it large')}`}
+              onClick={(e) => variantClick.click(e, x.id)} onDoubleClick={() => variantClick.double(x.id)}>
               <img src={x.thumb_url || x.url} alt="" />
+              <span className="st-take-zoom" title={t('Groß ansehen (auch: Doppelklick)', 'View large (also: double-click)')}
+                onClick={(e) => { e.stopPropagation(); variantClick.double(x.id) }}>⛶</span>
             </button>
           ))}
         </div>
       )}
       {open && (
         <FolderPick home={p.folder ?? ''} media="image" selected={id ? [id] : []} room={1}
+          pickLabel={t('Als Startbild wählen', 'Use as start image')}
           onPick={(picked) => { if (picked.length) { set(picked[picked.length - 1]); setOpen(false) } }} />
       )}
       {s.params?.reframe && <Reframe p={p} s={s} />}
@@ -1481,7 +1514,7 @@ function Reframe({ p, s }: { p: StudioProject; s: StudioScene }) {
 /** Die Liste zum Wählen (seit 1.9.4; Nutzer: „ich will auch in anderen ordnern suchen oder hochladen können“): zuerst
  * der Projektordner, dazu andere Ordner, der Verlauf oder alle, eine Suche über alles, Hochladen in den Projektordner
  * und je 60 weitere. Ein Ladefehler steht da, statt als „nichts Passendes“ zu erscheinen. */
-function FolderPick({ home, media, selected, room, onPick }: {
+function FolderPick({ home, media, selected, room, onPick, pickLabel }: {
   /** Projektordner ('' = keiner) */
   home: string
   media: 'image' | 'video'
@@ -1490,6 +1523,8 @@ function FolderPick({ home, media, selected, room, onPick }: {
   room: number
   /** gewählte oder hochgeladene IDs, in dieser Reihenfolge */
   onPick: (ids: string[]) => void
+  /** Knopf in der Großansicht (Vorgabe „Wählen“) */
+  pickLabel?: string
 }) {
   const PAGE = 60
   const ALL = '*'  // kein Ordnername (Windows erlaubt * nicht)
@@ -1501,6 +1536,10 @@ function FolderPick({ home, media, selected, room, onPick }: {
   const [error, setError] = useState<string | null>(null)
   const [folders, setFolders] = useState<AssetFolder[]>([])
   const [uploading, setUploading] = useState(false)
+  // Groß ansehen (Nutzer 13.12.2026: „die auswahl Liste qwetscht die vorschau Bilder vertikal zusammen … so sehe ich es
+  // schlecht“): Doppelklick oder ⛶, blättern mit ← →, wählen mit Enter
+  const [view, setView] = useState<number | null>(null)
+  const itemClick = useClickOrDouble<number>((i) => { const x = list?.[i]; if (x) onPick([x.id]) }, (i) => setView(i))
   useEffect(() => {
     const id = window.setTimeout(() => setQ(typed.trim()), 300)
     return () => window.clearTimeout(id)
@@ -1589,10 +1628,13 @@ function FolderPick({ home, media, selected, room, onPick }: {
           : (
             <>
               <div className="st-takes st-start-grid">
-                {list.map((x) => (
+                {list.map((x, i) => (
                   <button key={x.id} type="button" className={`st-take${selected.includes(x.id) ? ' st-sel' : ''}`}
-                    title={assetLabel(x)} onClick={() => onPick([x.id])}>
+                    title={`${assetLabel(x)}\n${t('Klick wählt, Doppelklick zeigt es groß', 'Click to choose, double-click to view it large')}`}
+                    onClick={(e) => itemClick.click(e, i)} onDoubleClick={() => itemClick.double(i)}>
                     {picture(x)}
+                    <span className="st-take-zoom" title={t('Groß ansehen (auch: Doppelklick)', 'View large (also: double-click)')}
+                      onClick={(e) => { e.stopPropagation(); itemClick.double(i) }}>⛶</span>
                   </button>
                 ))}
               </div>
@@ -1603,6 +1645,12 @@ function FolderPick({ home, media, selected, room, onPick }: {
               )}
             </>
           )}
+      {view !== null && list && view < list.length && (
+        <ImageViewer items={list.map((x) => ({ id: x.id, url: x.url, prompt: assetLabel(x), video: media === 'video' }))}
+          index={view} chosen={selected} onIndex={setView} onClose={() => setView(null)} onPick={(v) => onPick([v])}
+          pickLabel={pickLabel ?? t('Wählen', 'Choose')}
+          heading={() => (media === 'video' ? t('Video', 'Video') : t('Bild', 'Image'))} />
+      )}
     </>
   )
 }
@@ -1672,7 +1720,8 @@ function AssetPicker({ p, media, ids, max, label, empty, onChange }: {
         </div>
       )}
       {open && max > 0 && (
-        <FolderPick home={p.folder ?? ''} media={media} selected={ids} room={max === 1 ? 1 : max - ids.length} onPick={add} />
+        <FolderPick home={p.folder ?? ''} media={media} selected={ids} room={max === 1 ? 1 : max - ids.length} onPick={add}
+          pickLabel={max === 1 ? t('Wählen', 'Choose') : t('Hinzufügen', 'Add')} />
       )}
     </div>
   )

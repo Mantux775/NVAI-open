@@ -107,7 +107,10 @@ ist, mit Restzeit; „Zeigen“ springt zum Ergebnis.
 **Vollbild (seit 1.9.5):** „⛶ Vollbild“ neben „Takes (n)“ in der Szene oder ein Doppelklick auf einen Take zeigt die
 Takes groß, in Schleife mit Ton; ← und → blättern, Enter wählt den gezeigten, Esc schließt. Ein einfacher Klick auf
 einen Take wählt ihn wie bisher. Ein Klick auf das Startbild in den Eigenschaften zeigt es genauso groß, zusammen mit
-den Varianten von „Startbild erzeugen“; Enter macht das gezeigte zum Startbild.
+den Varianten von „Startbild erzeugen“; Enter macht das gezeigte zum Startbild. In der Liste unter „Auswählen oder
+hochladen …“ zeigt ein Doppelklick oder ⛶ in der Ecke ein Bild groß, ← → blättern durch die Liste. Takes, Varianten und
+Liste zeigen jedes Bild ganz im Format des Projekts, im Hochformat-Projekt hochkant. Solange eine Großansicht offen ist,
+wirken die Tasten nur dort: Esc wählt die Szene nicht mehr ab, ← → lassen den Abspielkopf stehen.
 
 ## Schritt für Schritt
 

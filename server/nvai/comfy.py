@@ -583,6 +583,41 @@ async def run_text_workflow(workflow: dict[str, Any], timeout: float = 600.0) ->
 STEP_NODES = ("KSampler", "KSamplerAdvanced", "SamplerCustom", "SamplerCustomAdvanced", "Kandinsky6Sampler")
 
 
+# Zeitgrenze mit Fortschritt (13.12.2026): `timeout` gilt für einen Lauf ohne Lebenszeichen. Meldet ComfyUI danach
+# noch etwas zu diesem Lauf (Schritte, Knoten), rechnet er weiter, bis STALL_S lang nichts mehr kommt (höchstens so
+# lang wie `timeout`) oder HARD_CAP_S erreicht ist. Vorher brach ein Hauptbild einer Charakterkarte auf einer
+# RX 9060 XT nach 1244 s hart ab, obwohl ComfyUI weiterrechnete (die Schätzung war zu niedrig); 20 Minuten Rechnung
+# waren verloren, die GPU danach leer.
+STALL_S = 20 * 60.0
+HARD_CAP_S = 6 * 3600.0
+
+
+class _Deadline:
+    """Wann ein Lauf als hängend gilt. Zeiten in Sekunden der Ereignisschleife."""
+
+    def __init__(self, timeout: float, now: float, stall: float = STALL_S, cap: float = HARD_CAP_S) -> None:
+        self.start = self.seen = now
+        self.soft = now + timeout
+        self.hard = now + max(timeout, cap)
+        self.stall = min(stall, timeout)
+
+    def alive(self, now: float) -> None:
+        self.seen = now
+
+    def wait(self, now: float) -> float | None:
+        """Sekunden bis zur nächsten Prüfung; None = abgelaufen."""
+        if now >= self.hard or (now >= self.soft and now - self.seen >= self.stall):
+            return None
+        until = self.soft if now < self.soft else self.seen + self.stall
+        return max(0.5, min(until, self.hard) - now)
+
+    def reason(self, now: float) -> str:
+        if now >= self.hard:
+            return t("Obergrenze", "upper limit")
+        mins = f"{self.stall / 60:.0f}"
+        return t(f"{mins} min ohne Fortschritt", f"{mins} min without progress")
+
+
 async def _execute(
     workflow: dict[str, Any],
     on_progress: ProgressCb | None,
@@ -621,43 +656,55 @@ async def _execute(
 
         outputs: list[dict[str, Any]] = []
         texts: list[str] = []
+        loop = asyncio.get_running_loop()
+        deadline = _Deadline(timeout, loop.time())
         try:
-            async with asyncio.timeout(timeout):
-                while True:
-                    raw = await ws.recv()
-                    if isinstance(raw, bytes):
-                        continue  # Preview-Frames ignorieren wir
-                    msg = json.loads(raw)
-                    mtype, data = msg.get("type"), msg.get("data", {})
-                    if data.get("prompt_id") not in (None, prompt_id):
-                        continue
+            while True:
+                wait = deadline.wait(loop.time())
+                if wait is None:
+                    raise TimeoutError
+                try:
+                    raw = await asyncio.wait_for(ws.recv(), timeout=wait)
+                except TimeoutError:
+                    continue  # nur prüfen, ob die Zeit abgelaufen ist (recv lässt sich gefahrlos abbrechen)
+                if isinstance(raw, bytes):
+                    continue  # Preview-Frames ignorieren wir
+                msg = json.loads(raw)
+                mtype, data = msg.get("type"), msg.get("data", {})
+                if data.get("prompt_id") not in (None, prompt_id):
+                    continue
+                if data.get("prompt_id") == prompt_id:
+                    deadline.alive(loop.time())  # Lebenszeichen dieses Laufs (nicht fremde Monitor-Meldungen)
 
-                    if mtype == "progress" and on_progress:
-                        mx = max(1, data.get("max", 1))
-                        val = data.get("value", 0)
-                        node = str(data.get("node"))
-                        # Fortschritt anderer Knoten (etwa gekacheltes Dekodieren) gehört zur laufenden Stufe
-                        idx = sampler_ids.index(node) if node in sampler_ids else last_idx
-                        last_idx = idx
-                        stage = t(f"Schritt {val}/{mx}", f"Step {val}/{mx}")
-                        if stages > 1:
-                            stage = t(f"Durchgang {idx + 1}/{stages} · {stage}",
-                                      f"Pass {idx + 1}/{stages} · {stage}")
-                        on_progress((idx + val / mx) / stages, stage)
-                    elif mtype == "executed":
-                        outputs.extend(_files_from_output(data.get("output") or {}))
-                        texts.extend(_texts_from_output(data.get("output") or {}))
-                    elif mtype == "nvai_attention":
-                        _attention_reports.setdefault(str(data.get("tag") or ""), []).append(data)
-                    elif mtype == "execution_error":
-                        raise RuntimeError(_explain(data.get(
-                            "exception_message", t("ComfyUI-Fehler", "ComfyUI error"))))
-                    elif mtype == "executing" and data.get("node") is None:
-                        break
+                if mtype == "progress" and on_progress:
+                    mx = max(1, data.get("max", 1))
+                    val = data.get("value", 0)
+                    node = str(data.get("node"))
+                    # Fortschritt anderer Knoten (etwa gekacheltes Dekodieren) gehört zur laufenden Stufe
+                    idx = sampler_ids.index(node) if node in sampler_ids else last_idx
+                    last_idx = idx
+                    stage = t(f"Schritt {val}/{mx}", f"Step {val}/{mx}")
+                    if stages > 1:
+                        stage = t(f"Durchgang {idx + 1}/{stages} · {stage}",
+                                  f"Pass {idx + 1}/{stages} · {stage}")
+                    on_progress((idx + val / mx) / stages, stage)
+                elif mtype == "executed":
+                    outputs.extend(_files_from_output(data.get("output") or {}))
+                    texts.extend(_texts_from_output(data.get("output") or {}))
+                elif mtype == "nvai_attention":
+                    _attention_reports.setdefault(str(data.get("tag") or ""), []).append(data)
+                elif mtype == "execution_error":
+                    raise RuntimeError(_explain(data.get(
+                        "exception_message", t("ComfyUI-Fehler", "ComfyUI error"))))
+                elif mtype == "executing" and data.get("node") is None:
+                    break
         except TimeoutError as exc:
             # Sonst rechnete ComfyUI weiter: die GPU bliebe belegt, und der naechste Auftrag stuende unsichtbar dahinter
             await _drop_prompt(base_url, prompt_id)
-            raise RuntimeError(t(f"Timeout nach {timeout}s", f"Timeout after {timeout}s")) from exc
+            now = loop.time()
+            why = deadline.reason(now)
+            took = now - deadline.start
+            raise RuntimeError(t(f"Timeout nach {took:.0f} s ({why})", f"Timeout after {took:.0f} s ({why})")) from exc
         except asyncio.CancelledError:
             await _drop_prompt(base_url, prompt_id)  # auch ein noch wartender Lauf soll nicht spaeter rechnen
             raise

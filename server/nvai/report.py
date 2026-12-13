@@ -92,10 +92,20 @@ _ACCESS_FILES = re.compile(r"(\"[A-Z]+ /files/)[^\" ]*")
 _ACCESS_QUERY = re.compile(r"(\"[A-Z]+ /[^\" ?]*)\?[^\" ]*")
 
 
+# Nur das Ende einer Logdatei lesen (13.12.2026): Die Logs wachsen über Wochen (nvai-server.log 67 MB, comfyui.log 46 MB
+# auf der Referenzinstallation; auf einer Radeon schreibt ROCm mehr), vorher las der Bericht jede ganz ein.
+_TAIL_BYTES = 2 * 1024 * 1024
+
+
 def _tail(path: Path, lines: int) -> list[str]:
     if not path.exists():
         return []
-    content = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    with path.open("rb") as f:
+        size = f.seek(0, 2)
+        f.seek(max(0, size - _TAIL_BYTES))
+        content = f.read().decode("utf-8", errors="replace").splitlines()
+    if size > _TAIL_BYTES and content:
+        content = content[1:]  # die erste Zeile ist angeschnitten
     out = []
     for line in content[-lines:]:
         if _TRANSCRIPT_HEADER.match(line):
@@ -279,6 +289,21 @@ def _windows_events() -> list[str]:
     return out or ["(none in the last 30 days)"]
 
 
+def _job_lines(j: Any) -> list[str]:
+    """Zeile eines Auftrags samt Einstellungen und Fehler (ohne Prompt)."""
+    params = j.params or {}
+    took = f"{(j.finished_at - j.started_at):.0f} s" if j.finished_at and j.started_at else "-"
+    model = params.get("model_id") or "-"
+    size = f"{params.get('width')}x{params.get('height')}" if params.get("width") else ""
+    out = [f"{_fmt_time(j.created_at)}  {str(j.kind):<14} {str(j.status):<9} {took:>6}  {model} {size}".rstrip()]
+    detail = _job_detail(j)
+    if detail:
+        out.append("    " + detail)
+    if j.error:
+        out.append("    error: " + str(j.error).strip().replace("\n", "\n    "))
+    return out
+
+
 def _job_detail(j: Any) -> str:
     """Einstellungen eines Auftrags ohne Prompt und ohne Dateien: Länge, Weg, Vorlagen ja/nein, Beschleuniger, Seed,
     und ob er unterbrochen wurde oder Zwischenstände hat."""
@@ -319,7 +344,72 @@ def _job_detail(j: Any) -> str:
 
 
 def build(description: str) -> dict[str, Any]:
-    """Bericht als Text plus Kurzangaben fuer den Issue-Text."""
+    """Bericht als Text plus Kurzangaben fuer den Issue-Text. Scheitert er (13.12.2026: „Internal Server Error“ auf
+    einer Radeon direkt nach einem abgebrochenen Auftrag, Grund unbekannt), kommt ein kurzer Bericht mit dem Grund,
+    statt dass der Nutzer gar nichts in der Hand hat."""
+    try:
+        return _build(description)
+    except Exception as exc:  # noqa: BLE001 - der kurze Bericht nennt den Fehler
+        return _fallback(description, exc)
+
+
+def _safe(what: str, fn: Any, problems: list[str], default: Any) -> Any:
+    """Einen Teil des Berichts holen; scheitert er, steht der Grund unter „Report problems“ und es geht weiter."""
+    try:
+        return fn()
+    except Exception as exc:  # noqa: BLE001 - der Bericht entsteht auch ohne diesen Teil
+        problems.append(f"{what}: {type(exc).__name__}: {exc}")
+        return default
+
+
+def _fallback(description: str, exc: BaseException) -> dict[str, Any]:
+    """Kurzer Bericht, wenn der volle scheitert: Version, System, der Fehler samt Aufrufstelle, die letzten Fehler der
+    Aufträge und das Ende des Server-Logs. Jeder Teil abgesichert."""
+    import traceback
+    problems: list[str] = []
+    now = time.time()
+    local = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now))
+    offset = time.strftime("%z", time.localtime(now))
+    graphics = _safe("graphics", lambda: "; ".join(str(g.get("name") or "?") for g in gpu.list_gpus()) or "none found",
+                     problems, "?")
+    vendor = _safe("vendor", lambda: gpu.vendor() or "?", problems, "?")
+    driver = _safe("driver", _driver, problems, "?")
+    torch_version = _safe("torch", _torch_version, problems, "?")
+    trace = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)).strip().splitlines()[-40:]
+    out = ["NVAI-open problem report (short: the full report failed)", "=" * 56,
+           f"Created:      {local} (UTC{offset[:3]}:{offset[3:]})", "", "Description", "-----------",
+           description.strip() or "(none)", "", "System", "------",
+           f"NVAI-open:    {__version__}", f"OS:           {platform.platform()}",
+           f"Python:       {platform.python_version()}", f"Graphics:     {graphics}", f"Vendor:       {vendor}",
+           f"Driver:       {driver}", f"PyTorch:      {torch_version}", "",
+           "Why the full report failed", "--------------------------", *trace, ""]
+    errors = _safe("jobs", lambda: [f"{_fmt_time(j.created_at)}  {j.kind}  {(j.error or '').strip()[:400]}"
+                                    for j in db.list_jobs(limit=25) if j.status == "error"][:8], problems, [])
+    out += ["Recent job errors", "-----------------", *(errors or ["(none)"]), ""]
+    tail = _safe("nvai-server.log", lambda: _tail(config.DATA_DIR / "nvai-server.log", 150), problems, [])
+    if tail:
+        out += [f"nvai-server.log (last {len(tail)} lines)", "-" * 38, *tail, ""]
+    if problems:
+        out += ["Report problems", "---------------", *problems]
+    try:
+        text = anonymize("\n".join(out)) + "\n"
+    except Exception:  # noqa: BLE001 - dann eben ohne Anonymisieren der Namen, nur die Muster
+        text = "\n".join(out) + "\n"
+        for pattern, label in _PATTERNS:
+            text = pattern.sub(label, text)
+    return {
+        "filename": f"nvai-report-{time.strftime('%Y%m%d-%H%M%S', time.localtime(now))}.txt",
+        "text": text,
+        "created_at": now,
+        "summary": {"version": __version__, "os": platform.platform(), "graphics": graphics, "driver": driver,
+                    "torch": torch_version, "last_error": f"report failed: {type(exc).__name__}: {exc}"[:600],
+                    "time": f"{local} (UTC{offset[:3]}:{offset[3:]})"},
+        "issues_url": ISSUES_URL,
+    }
+
+
+def _build(description: str) -> dict[str, Any]:
+    problems: list[str] = []
     now = time.time()
     local = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now))
     utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
@@ -392,27 +482,22 @@ def build(description: str) -> dict[str, Any]:
         "-------------------------------------------",
     ]
     for j in jobs:
-        took = f"{(j.finished_at - j.started_at):.0f} s" if j.finished_at and j.started_at else "-"
-        model = j.params.get("model_id") or "-"
-        size = f"{j.params.get('width')}x{j.params.get('height')}" if j.params.get("width") else ""
-        line = f"{_fmt_time(j.created_at)}  {j.kind:<14} {j.status:<9} {took:>6}  {model} {size}".rstrip()
-        out.append(line)
-        detail = _job_detail(j)
-        if detail:
-            out.append("    " + detail)
-        if j.error:
-            out.append("    error: " + j.error.strip().replace("\n", "\n    "))
+        out += _safe(f"job {getattr(j, 'id', '?')}", lambda j=j: _job_lines(j), problems,
+                     [f"{_fmt_time(getattr(j, 'created_at', None))}  {getattr(j, 'kind', '?')} (not readable)"])
     if not jobs:
         out.append("(none)")
-    events = _windows_events()
+    events = _safe("windows events", _windows_events, problems, [])
     if events:
         out += ["", "Windows: crashes, power loss, driver resets (last 30 days)",
                 "---------------------------------------------------------", *events]
     for name, lines in LOGS:
-        tail = _tail(config.DATA_DIR / name, lines)
+        tail = _safe(name, lambda name=name, lines=lines: _tail(config.DATA_DIR / name, lines), problems, [])
         if not tail:
             continue
         out += ["", f"{name} (last {len(tail)} lines)", "-" * (len(name) + 20), *tail]
+    if problems:
+        out += ["", "Report problems (these parts are missing above)", "-----------------------------------------------",
+                *problems]
     text = anonymize("\n".join(out)) + "\n"
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
     return {

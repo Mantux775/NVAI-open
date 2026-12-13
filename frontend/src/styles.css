@@ -1126,7 +1126,15 @@ kbd {
 .st-take-viewer .st-tv-stage video, .st-take-viewer .st-tv-stage img { max-width: 90vw; max-height: 74vh; border-radius: var(--radius); background: #000; }
 .st-take-viewer .st-take-lines { text-align: left; display: inline-block; margin: 4px 0 0; }
 .st-tv-chip { margin-left: 8px; }
-.st-start img.st-start-zoom { cursor: zoom-in; }
+.st-take-viewer:focus { outline: none; }
+/* Startbild groß (13.12.2026): die ganze Fläche nimmt den Klick, das Bild lässt Mausereignisse fürs Ablegen durch */
+.st-start.st-start-has { cursor: zoom-in; position: relative; }
+.st-start > span.st-take-zoom { padding: 0 4px; }
+/* ⛶ unten rechts in einem Vorschaubild: groß ansehen (oben rechts lag der Kapsel-Knopf der Eigenschaften darüber) */
+.st-take-zoom { position: absolute; bottom: 3px; right: 3px; min-width: 20px; height: 20px; padding: 0 4px; display: grid;
+  place-items: center; border-radius: 4px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 12px; line-height: 1;
+  cursor: zoom-in; opacity: 0.8; }
+.st-take-zoom:hover, .st-take:hover .st-take-zoom, .st-start-has:hover .st-take-zoom { opacity: 1; background: rgba(0, 0, 0, 0.8); }
 /* Fassung in anderem Format (seit 1.9.5): Quellbild mit dem Rahmen des Ausschnitts, außerhalb abgedunkelt */
 .st-reframe { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .st-reframe-src { position: relative; overflow: hidden; border-radius: 6px; line-height: 0; }
@@ -1265,7 +1273,11 @@ kbd {
 .st-check { font-size: 12px; display: flex; gap: 6px; align-items: center; justify-content: flex-start; cursor: pointer; }
 .st-check input { width: auto; flex: 0 0 auto; margin: 0; }
 .st-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.st-takes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(86px, 100%), 1fr)); gap: 6px; }
+/* grid-auto-rows: max-content (13.12.2026): Die Vorschauen haben overflow: hidden, damit ist ihre Mindesthöhe 0; mit
+   der Höchsthöhe der Auswahlliste stauchte das Raster alle Reihen auf diese Höhe (20 Reihen in 230 px), statt zu
+   scrollen. Nutzer: „die auswahl Liste qwetscht die vorschau Bilder vertikal zusammen“ */
+.st-takes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--st-thumb-min, 86px), 100%), 1fr));
+  grid-auto-rows: max-content; gap: 6px; }
 .st-take-x { position: absolute; top: 2px; right: 4px; color: #fff; font-size: 11px; text-shadow: 0 0 3px #000; }
 .st-chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 6px; align-items: start; }
 .st-chars:empty { display: none; }
@@ -1277,8 +1289,10 @@ kbd {
 .st-drop .st-takes { width: 100%; }
 .st-drop.st-over { border-color: var(--accent); border-style: solid; }
 .st-take { position: relative; padding: 0; border: 2px solid var(--line); border-radius: 6px; background: #000; overflow: hidden; cursor: pointer; color: var(--muted); }
-.st-take img, .st-take video { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; pointer-events: none; }
-.st-take > span:first-child { display: grid; place-items: center; aspect-ratio: 16 / 9; }
+/* Seitenverhältnis des Projekts (--st-thumb-ar am Studio, 13.12.2026; vorher fest 16:9 und beschnitten: Hochformat-Bilder
+   wurden zu flachen Streifen, Nutzer: „qwetscht die vorschau Bilder vertikal zusammen“); ganz zu sehen, auch fremde Formate */
+.st-take img, .st-take video { width: 100%; aspect-ratio: var(--st-thumb-ar, 16 / 9); object-fit: contain; display: block; pointer-events: none; }
+.st-take > span:first-child { display: grid; place-items: center; aspect-ratio: var(--st-thumb-ar, 16 / 9); }
 .st-take .small { position: absolute; left: 4px; bottom: 2px; color: #fff; text-shadow: 0 0 3px #000; }
 .st-take.st-sel { border-color: var(--accent); }
 .st-take-check { position: absolute; top: 2px; left: 4px; color: #fff; font-size: 11px; text-shadow: 0 0 3px #000; }
@@ -1289,9 +1303,12 @@ kbd {
 .st-start { display: grid; place-items: center; min-height: 58px; border: 1px dashed var(--line); border-radius: 6px; background: var(--panel-2); color: var(--muted); overflow: hidden; text-align: center; padding: 0; }
 .st-start > span { padding: 10px; }
 .st-start img { display: block; width: auto; height: auto; max-width: 100%; max-height: 150px; margin: 0 auto; pointer-events: none; }
+.st-portrait .st-start img { max-height: 240px; }
 .st-start.st-over { border-color: var(--accent); border-style: solid; }
 .st-start-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-.st-start-grid { max-height: 230px; overflow-y: auto; margin-top: 4px; }
+/* Auswahlliste und Varianten größer (13.12.2026): quer zwei Spalten, hochkant drei; höher, damit mehrere Reihen passen */
+.st-start-grid { --st-thumb-min: 140px; max-height: min(64vh, 560px); overflow-y: auto; margin-top: 4px; }
+.st-portrait .st-start-grid { --st-thumb-min: 92px; }
 .st-source-tag { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #111; background: #f2c94c; border-radius: 3px; padding: 1px 5px; }
 .st-source-name { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
 .st-source video, .st-source img { object-fit: contain; }
@@ -2169,6 +2186,8 @@ kbd {
 .blocking-guide { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
 .blocking-guide.compact { padding: 0; border: none; margin: 0; }
 .blocking-lead { margin: 0; }
+.blocking-more > summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 12.5px; }
+.blocking-more[open] > summary { margin-bottom: 8px; }
 .blocking-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
 .blocking-steps > li > b { display: block; margin-bottom: 2px; }
 .blocking-steps ul { margin: 4px 0 0; padding-left: 16px; }

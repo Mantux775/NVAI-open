@@ -130,22 +130,55 @@ def _video_factor(p: dict[str, Any]) -> tuple[float, bool]:
     return f, rough
 
 
-def _image_factor(p: dict[str, Any]) -> float:
+# Referenzen als Bild-Token (13.12.2026): Bei diesen Familien rechnen die Vorlagen in derselben Folge wie das Bild mit,
+# die Zeit wächst mit der Gesamtfläche und über die Attention fast quadratisch. Gemessen mit FLUX 3 auf der
+# Referenzkarte (bekannter Prompt): 1 MP ohne Referenz 14 s, 1440² 26 s, 1920 × 1088 mit drei Referenzen zu 0,5 MP
+# 49 s, zu 1 MP 86 s; das trifft t ≈ 7,6 + 4,1·T + 2,3·T² (T = Bild plus Referenzen in MP). Vorher pauschal +50 %:
+# Ein Hauptbild mit fünf Referenzen und zwei Kandidaten schätzte eine RX 9060 XT auf rund 5 min, die Zeitgrenze
+# (das Dreifache) brach es nach 20 min ab.
+_REF_TOKEN_FAMILIES = {"flux3", "flux3_gguf", "flux2_klein", "qwenimage21", "qwenimageedit", "minimax_h3_image",
+                       "hidream_o1", "boogu"}
+
+
+def _area_time(mp: float) -> float:
+    return 7.6 + 4.1 * mp + 2.3 * mp * mp
+
+
+def _ref_mp(p: dict[str, Any], entry: dict[str, Any] | None) -> float:
+    """Fläche je Referenz wie in jobs._txt2img: eigene Angabe, sonst die Vorwahl des Modells (nicht beim Bearbeiten,
+    Füllen und Erweitern), sonst 1 MP."""
+    try:
+        if p.get("reference_megapixels"):
+            return float(p["reference_megapixels"])
+    except (TypeError, ValueError):
+        pass
+    rec = (((entry or {}).get("features") or {}).get("recommended") or {}).get("reference_megapixels")
+    if rec and not p.get("image_asset_id") and not p.get("mask_asset_id") and not any(p.get("outpaint") or []):
+        return float(rec)
+    return 1.0
+
+
+def _image_factor(p: dict[str, Any], entry: dict[str, Any] | None = None) -> float:
     f = 1.0
     if p.get("hires"):
         f *= 1.5          # ~50 % mehr Zeit (CLAUDE.md, Schalter)
-    if p.get("reference_asset_ids"):
-        f *= 1.5          # FLUX 3 mit Referenz ~45 s statt ~30 s
+    refs = [a for a in (p.get("reference_asset_ids") or []) if a]
+    if refs:
+        if (entry or {}).get("family") in _REF_TOKEN_FAMILIES:
+            main = _mp(p) or 1.0
+            f *= max(1.5, _area_time(main + len(refs) * _ref_mp(p, entry)) / _area_time(main))
+        else:
+            f *= 1.5      # andere Wege (Stil-Referenzen): FLUX 3 mit einer Referenz ~45 s statt ~30 s
     if p.get("outpaint") and any(p.get("outpaint") or []):
         f *= 2.0          # zwei Durchgänge mit Ausrichten
     return f
 
 
-def _units(kind: str, p: dict[str, Any]) -> float | None:
+def _units(kind: str, p: dict[str, Any], entry: dict[str, Any] | None = None) -> float | None:
     """Wie viele Einheiten ein Auftrag umfasst: Bilder × MP, Clip-Sekunden × MP × Weg, Ton-Sekunden, Sätze."""
     if kind == "txt2img":
         mp = _mp(p) or 1.0
-        return max(1, int(p.get("batch_size") or 1)) * mp * _image_factor(p)
+        return max(1, int(p.get("batch_size") or 1)) * mp * _image_factor(p, entry)
     if kind == "txt2video":
         mp = _mp(p) or 0.9
         return _clip_seconds(p) * mp * _video_factor(p)[0]
@@ -180,6 +213,7 @@ def _history(kind: str, model_id: str, p: dict[str, Any]) -> tuple[float | None,
     sig = _signature(kind, p)
     mp = _mp(p)
     secs = _clip_seconds(p) if kind == "txt2video" else 0.0
+    entry = registry.get_entry(model_id) if kind == "txt2img" else None
     samples: list[float] = []
     for _k, params, started, finished in db.recent_done_jobs(kind, 300):
         if (params.get("model_id") or "") != model_id or not started or not finished:
@@ -192,7 +226,7 @@ def _history(kind: str, model_id: str, p: dict[str, Any]) -> tuple[float | None,
             # zu andere Länge: Laden, Text und Speichern wiegen bei kurzen Clips schwer. Aus Testclips von 1 bis 2 s
             # wurden für 5 s in 1280 × 704 so 175 s statt der gemessenen 76 s.
             continue
-        n = _units(kind, params)
+        n = _units(kind, params, entry)
         if n:
             samples.append((finished - started) / n)
         if len(samples) >= 12:
@@ -218,7 +252,7 @@ def _vulkan(kind: str, entry: dict[str, Any], p: dict[str, Any], prof: dict[str,
     size = _TASK.get(info["task"], {})
     scale = (_mp(p) or size.get("mp", 1.0)) / size.get("mp", 1.0)
     if kind == "txt2img":
-        return seconds * max(1, int(p.get("batch_size") or 1)) * scale * _image_factor(p)
+        return seconds * max(1, int(p.get("batch_size") or 1)) * scale * _image_factor(p, entry)
     frames = float(p.get("frames") or info.get("frames") or 33)
     return seconds * frames / float(info.get("frames") or 33) * scale
 
@@ -254,7 +288,7 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
     size = _TASK.get(task, {})
     if kind == "txt2img":
         scale = (_mp(p) or size.get("mp", 1.0)) / size.get("mp", 1.0)
-        seconds *= max(1, int(p.get("batch_size") or 1)) * scale * _image_factor(p)
+        seconds *= max(1, int(p.get("batch_size") or 1)) * scale * _image_factor(p, entry)
     elif kind == "txt2video":
         scale = (_mp(p) or size.get("mp", 1.0)) / size.get("mp", 1.0)
         f, rough = _video_factor(p)
@@ -405,7 +439,7 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
         return {"seconds": None, "source": "unknown", "runs": 0, "cold": {}, "model_id": model_id, "unusable": True}
     seconds: float | None = None
     source, runs = "unknown", 0
-    units = _units(kind, p)
+    units = _units(kind, p, entry)
     # Jeveration ohne Verlauf: Die Laufzeit eines Auftrags enthält das Laden (kalt 30 s für acht Entwürfe von je
     # 0,2 s) und verzerrte den Median; das Laden steht ohnehin getrennt unter cold.
     if model_id and units and (entry or {}).get("family") != "jeveration":

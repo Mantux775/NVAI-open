@@ -3650,6 +3650,10 @@ RECOMMENDED: dict[str, dict[str, Any]] = {
     # praktisch dasselbe Bild; beim Bearbeiten, Füllen und Erweitern bleibt es bei 1 MP (jobs._txt2img)
     "flux3-klein-nvfp4": {"size": [1440, 1440], "reference_megapixels": 0.5},
     "flux3-klein-int8": {"size": [1440, 1440], "reference_megapixels": 0.5},
+    # Die bf16-Fassung für Radeons hatte keine Vorwahl, ihre Referenzen gingen mit 1 MP hinein: Ein Hauptbild einer
+    # Charakterkarte mit fünf Referenzen lief bei einem Tester auf der RX 9060 XT über 20 min (13.12.2026). Nur die
+    # Referenzgröße; das Format bleibt, bis es auf einer Radeon gemessen ist.
+    "flux3-klein-bf16": {"reference_megapixels": 0.5},
     # Krea 2 und MOSS-Image laut Hersteller 1 bis 2 MP; Krea 2 gemessen 1408² in 37 statt 20 s
     "krea2-turbo-nvfp4": {"size": [1408, 1408]},
     "krea2-turbo-int8": {"size": [1408, 1408]},
