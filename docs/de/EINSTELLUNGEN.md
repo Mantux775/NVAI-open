@@ -58,6 +58,8 @@ für Agenten: [CLAUDE_CODE.md](../CLAUDE_CODE.md#recommended-settings-at-a-glanc
 | Soundeffekt | Stable Audio Open; den Klang selbst beschreiben („heavy metal sword clash, single impact, bright metallic ring“), 3–8 s | rund 12 s für 6 s |
 | Musik | Stable Audio 3 Medium; ein Satz mit Gattung, Instrumenten, Stimmung, dann „BPM: 100.“; 30–120 s; kein Gesang | 60 s in rund 9–12 s |
 | Sprecherstimme über viele Sätze | Qwen3-TTS: die Stimme in einem Satz beschreiben, den besten Satz behalten und als Vorlage für die übrigen nehmen | übernommene Sätze blieben bei 0,99 Ähnlichkeit |
+| Stimme einer echten Person (auch Türkisch und 18 weitere Sprachen) | Chatterbox: eine Aufnahme der Person (8–10 s Sprache, ein Video geht) und die Sprache; Ausdruck ruhig, bei lauten Sätzen angespannt; drei Takes, die ersten zwei anhören | 0,90–0,96 Ähnlichkeit zum echten Sprecher (Qwen3-TTS 0,47–0,95); falsche Wörter nach hinten |
+| Echte Person spricht im Video | LTX-2.5: ein echtes Einzelbild der Person als Startbild und ein zweites als Endbild (halbnah, Augenabstand mindestens 70 px in der Videogröße), der gewählte Satz als Ton (`audio_asset_id`); nie „subtitles“ oder „no music“ in den Prompt | Gesichtsähnlichkeit 0,77 im Mittel und 0,84 am Ende statt 0,34 im Ganzkörperbild; „No cuts, music, or subtitles.“ gab eingebrannte Untertitel mit Fehlern |
 | Ein Foto, das spricht | Reiter Sprache: ein Foto unter „Foto, das spricht“, ein Gesicht von vorn mit geschlossenem Mund; „Genau“ für das Ergebnis, „Schnell“ zum Ausprobieren | 7,8 s Sprache in 42 s (Genau) bzw. 17 s (Schnell); trainiert auf Englisch und Nepali; bei Deutsch die Lippen ansehen |
 
 ## Studio

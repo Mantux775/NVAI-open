@@ -3174,7 +3174,7 @@ def _collect_jobs(p: dict[str, Any], s: dict[str, Any], choose: bool) -> bool:
                 if asset_id not in s["takes"]:
                     s["takes"].append(asset_id)
             if job.asset_ids and choose:
-                s["take"] = job.asset_ids[-1]
+                s["take"] = _best_of(job.asset_ids)
                 s["error"] = None
                 _fit_voice(p, s)
             s.pop("cancelled", None)
@@ -3818,6 +3818,16 @@ def _publish_badge_model(asset_ids: list[str]) -> str:
     return ""
 
 
+def _best_of(asset_ids: list[str]) -> str:
+    """Der Take, den eine Szene nach einem Auftrag bekommt: bewertete Takes (Chatterbox, seit 1.9.8: meta.rank 1 = richtige
+    Wörter und ähnlichste Stimme) den besten, sonst wie bisher den letzten."""
+    for asset_id in asset_ids:
+        asset = db.get_asset(asset_id)
+        if asset is not None and (asset.meta or {}).get("rank") == 1:
+            return asset_id
+    return asset_ids[-1]
+
+
 def _known_model(model_id: str | None, kind: str) -> str | None:
     """Das Modell der Szene, wenn es es noch gibt und zur Art passt (nach einem Wechsel der Art stand sonst ein
     Videomodell an einer Standbild-Szene), sonst das aktive (etwa nach dem Entfernen von ACE-Step)."""
@@ -3858,11 +3868,18 @@ def _voice_request(p: dict[str, Any], s: dict[str, Any], params: dict[str, Any])
     (gleiche Stimme wie eine andere Sprecher-Szene: deren gewählter Take mit seinem Text als Vorlage) oder
     params.voice_asset_id (eine Aufnahme, mit params.voice_text wortgenau); mit params.character aus der Figur
     (_voice_settings). Ohne Angabe wählt das Modell selbst."""
-    model_id = _known_model(s.get("model_id"), "speech")
-    if not model_id:
-        raise StudioError(t("Kein Sprachmodell installiert: unter „Modelle“ Qwen3-TTS laden.",
-                            "No speech model installed: download Qwen3-TTS under “Models”."))
+    if not registry.get_active_model("speech"):
+        raise StudioError(t("Kein Sprachmodell installiert: unter „Modelle“ Qwen3-TTS (Stimme aus einer Beschreibung) "
+                            "oder Chatterbox (Stimme aus einer Aufnahme, 19 Sprachen) laden.",
+                            "No speech model installed: download Qwen3-TTS (a voice from a description) or Chatterbox "
+                            "(a voice from a recording, 19 languages) under “Models”."))
     voice = _voice_settings(p, s)
+    # Seit 1.9.8: das Modell der Szene nur, wenn es ihre Sprache spricht; sonst wählt jobs._tts nach Sprache und Stimme
+    # (Türkisch, Stimme aus einer echten Aufnahme: Chatterbox)
+    lang = str(voice.get("language") or "auto").lower()
+    own = registry.get_entry(s["model_id"]) if s.get("model_id") else None
+    model_id = s["model_id"] if (own is not None and own.get("kind") == "speech"
+                                 and (lang == "auto" or lang in registry.speech_languages(own))) else None
     voice_asset, voice_text = voice.get("voice_asset_id") or None, str(voice.get("voice_text") or "")
     if voice.get("voice_from"):
         source = _find(p["scenes"], voice["voice_from"], t("Szene", "scene"))
@@ -3878,9 +3895,18 @@ def _voice_request(p: dict[str, Any], s: dict[str, Any], params: dict[str, Any])
         # Wortgenau nur, wenn die Vorlage selbst gesprochen wurde (meta.text); bei einer fremden Aufnahme der Text,
         # den ihre Szene dafür nennt, sonst nur der Stimmklang
         voice_text = meta.get("text") if meta.get("speech") else str((source.get("params") or {}).get("voice_text") or "")
+    if model_id and voice_asset and lang != "auto":
+        # Stimme aus einer echten Aufnahme (kein Take von Qwen3-TTS): das Modell wählt jobs._tts nach Messung
+        # (Chatterbox), auch wenn die Szene noch das Modell trägt, das bei ihrem Anlegen aktiv war
+        ref = db.get_asset(voice_asset)
+        ref_family = str((registry.get_entry(ref.model_id) or {}).get("family") or "") if ref and ref.model_id else ""
+        if not (ref is not None and (ref.meta or {}).get("speech") and ref_family == "qwen3_tts"):
+            model_id = None
+    extra = {k: params[k] for k in ("takes", "exaggeration", "cfg_weight", "voice_start_s", "voice_end_s")
+             if params.get(k) is not None}
     req = GenerateSpeechRequest(text=s["prompt"], voice=str(voice.get("voice") or ""), voice_asset_id=voice_asset,
                                 voice_text=voice_text or "", language=voice.get("language") or "auto",
-                                seed=params.get("seed"), model_id=model_id)
+                                seed=params.get("seed"), model_id=model_id, **extra)
     return {**req.model_dump(), "studio_project": p["id"]}
 
 

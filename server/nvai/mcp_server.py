@@ -151,8 +151,14 @@ server = MCPServer(
         "edited from the start image ('static camera' alone still pushed in, 3 of 3; for an action "
         "with objects fill only its result into the start image with a mask), never "
         "extend a clip whose face matters, and keep 1920x832 to 6 s on 16 GB (8 s with dfr: "
-        "20-60 min). VOICES: the voice changes per clip; let people speak only with their face in "
-        "the shot and the same voice description, and offer 2-3 variants per line to listen to. "
+        "20-60 min). VOICES: LTX-2.5 invents a new voice per clip (measured for a real person: 0.76 "
+        "similarity, a line an octave too low). For a REAL person, speak the lines first with "
+        "generate_speech(voice_asset_id=<recording of them>, language=...) (Chatterbox, 0.92-0.96) or use their own "
+        "recording, let the user pick a take, then pass it as audio_asset_id: the lips follow it. Otherwise let "
+        "people speak only with their face in the shot and the same voice description, and offer 2-3 variants per "
+        "line to listen to. Never write subtitles, captions, text or music into an LTX prompt, not even negated "
+        "('No subtitles' made LTX burn misspelled subtitles into the picture; at CFG 1 the negative prompt does "
+        "nothing). "
         "Details in generate_video. Prompt as one present-tense "
         "paragraph of 4-8 sentences (a prompt grown to 14 sentences about a person made him move "
         "38-49 % more than 8 sentences; say stillness in one positive sentence, rewrite instead of "
@@ -245,12 +251,15 @@ server = MCPServer(
         "at most 1920x1088, 1080p clips at most 5 s per run. In the Studio POST "
         "/api/studio/projects/{pid}/upscale with {scene_id} makes the upscaled version the chosen take (the old "
         "one stays).\n\n"
-        "NARRATOR VOICE: generate_speech(text, voice=...) speaks a text with Qwen3-TTS (Apache-2.0, 10 languages "
-        "incl. German and English). Describe the voice in one sentence (gender, age, pitch, pace, mood) or take it "
-        "over from a recording (voice_asset_id, with voice_text = what is said in it, word for word). A described "
-        "voice differs per seed: for one speaker over several lines, make the first line, then use its asset id "
-        "and text as voice_asset_id/voice_text for the others. You cannot listen: say so and let the user judge "
-        "the voice. Only take voices over from recordings whose speakers agreed.\n\n"
+        "NARRATOR VOICE: generate_speech picks the model by language and voice. A described voice (voice='a calm, deep "
+        "male voice, about fifty ...') comes from Qwen3-TTS (Apache-2.0, 10 languages incl. German and English); it "
+        "differs per seed: make the first line, then use its asset id and text as voice_asset_id/voice_text for the "
+        "others. A voice from a RECORDING of a real person (voice_asset_id + language) comes from Chatterbox "
+        "Multilingual (MIT, since 1.9.8, 19 languages incl. Turkish, Dutch, Polish, Arabic, Hindi): measured 0.90-0.96 "
+        "similar where Qwen3-TTS gave 0.47-0.95; it finds the best 10 s of the recording, renders 3 takes and returns "
+        "them ranked (right words first, then similarity). You cannot listen: say so, let the user (a native speaker "
+        "for a foreign language) pick among the first two takes. Only take voices over from recordings whose speakers "
+        "agreed; Chatterbox marks every output with an inaudible watermark.\n\n"
         "TALKING PHOTO: talking_photo(image_asset_id, text=..., voice=...) or with audio_asset_id makes a portrait "
         "speak (TalkingHead through audio.cpp/Vulkan, any card, Apache-2.0): lips, head and blinking, the face put "
         "back into the photo, 25 fps with the sound. One face from the front, mouth closed; at most 30 s; 7.8 s of "
@@ -542,6 +551,16 @@ async def _job_output(job: dict[str, Any]) -> dict[str, Any]:
     # INT8-Attention mit Beleg (seit 1.8.3): ran, int8_calls (Aufrufe des Kerns), pytorch_calls, errors, error
     if meta.get("int8_attention_check"):
         out["int8_attention"] = meta["int8_attention_check"]
+    # Bewertete Takes (Chatterbox, seit 1.9.8): der beste zuerst, mit Stimmähnlichkeit und Wortprüfung
+    if meta.get("rank") is not None:
+        paths = out["files"]
+        ranked = sorted(zip(assets, paths), key=lambda ap: (ap[0].get("meta") or {}).get("rank") or 99)
+        out["takes"] = [{"asset_id": a["id"], "file": f, **{k: (a.get("meta") or {}).get(k) for k in (
+            "rank", "similarity", "words_ok", "heard", "seconds", "seed")}} for a, f in ranked]
+        if meta.get("voice_reference"):
+            out["voice_reference"] = meta["voice_reference"]
+        out["hint"] = ("takes[0] measured best (right words first, then the most similar voice); let the user listen "
+                       "to the first two before using one")
     return out
 
 
@@ -736,7 +755,7 @@ async def list_models(kind: str | None = None, detailed: bool = False) -> list[d
     """All known models with installation status, size, VRAM requirement and license.
 
     Args:
-        kind: 'image', 'audio', 'video', '3d', 'lora', 'speech' (Qwen3-TTS for generate_speech), 'talking_photo'
+        kind: 'image', 'audio', 'video', '3d', 'lora', 'speech' (Qwen3-TTS and Chatterbox for generate_speech), 'talking_photo'
             (TalkingHead for talking_photo), 'upscale' (SeedVR2 for restore_image) or 'video_upscale' (RelayVSR
             for upscale_video);
             None = all. LoRAs carry their family (which models they fit) and 'trigger' words for the prompt;
@@ -1223,8 +1242,9 @@ async def upscale_video(
     Needs relayvsr-x2-int8 (list_models(kind='video_upscale'), 5.3 GB, ask before downloading) and ComfyUI 0.45 or
     later. Reads the lossless copy of a generated video when there is one. Measured on an RTX 5060 Ti, 5 s at 24 fps:
     1024x576 -> 2048x1152 in 38 s, 1920x1088 -> 3840x2176 (4K) in 104 s at up to 14.5 GB of video memory. About four
-    times as sharp as plain enlarging, faces stayed the same; LTX-2.5 generated directly at 1080p was still a little
-    finer. Still surfaces can twitch slightly every 15 frames (the model computes every 15th frame).
+    times as sharp as plain enlarging; LTX-2.5 generated directly at 1080p was still a little finer. A real person's
+    face lost likeness (720p clip upscaled: 0.70 SFace similarity, plain enlarging 0.75, native 1080p 0.77): for
+    recognizable people render natively, or enlarge plainly. Still surfaces can twitch slightly every 15 frames (the model computes every 15th frame).
     Not recommended: on a clip with fast motion it rounded edges, oversharpened them, blurred objects and invented
     content. Do not offer it as the way to 1080p (generate at 1080p directly); run it only when the user asks for it.
     Limits per run: input at most 1920x1088; output pixels x frames at most 4K x 121 (1080p: 5 s, 1024x576: 17 s);
@@ -1309,7 +1329,8 @@ async def talking_photo(
         head_motion: 0 to 2, how much the head moves; None = 1.
         gestures: True adds nods and tilts from the stress of the recording.
         seed: For reproducible motion (default 42).
-        speech_model_id: With text: the speech model (None = the active one, Qwen3-TTS).
+        speech_model_id: With text: the speech model (None = the right one for language and voice: Qwen3-TTS for a
+            description, Chatterbox for a recording or Turkish & co.).
         model_id: The TalkingHead model (None = the active one).
         project_id: A Studio project: the result goes into its folder. Without it the video lands next to the photo.
         wait: False returns the job_id at once; then job_status(job_id, wait_s=600).
@@ -1790,30 +1811,58 @@ async def generate_speech(
     model_id: str | None = None,
     seed: int | None = None,
     project_id: str | None = None,
+    takes: int | None = None,
+    exaggeration: float | None = None,
+    cfg_weight: float | None = None,
+    voice_start_s: float | None = None,
+    voice_end_s: float | None = None,
 ) -> dict[str, Any]:
-    """Speaks a text with a narrator voice (Qwen3-TTS, Apache-2.0) and returns the path of the WAV file.
+    """Speaks a text and returns the path of the WAV file(s). Two models, picked for you by language and voice:
 
-    The voice comes from a description (`voice`) or from a recording (`voice_asset_id`). A described voice comes out
-    differently with every seed: to keep one speaker over several lines, generate the first line, then pass its
-    asset id as voice_asset_id and its text as voice_text for every further line. Measured on an RTX 5060 Ti: 5.8 s
-    of German speech in 2.3 s, plus 5-15 s to load the model once. No singing.
+    - Qwen3-TTS (Apache-2.0): a voice from a description (`voice`); de, en, fr, es, it, pt, ru, zh, ja, ko. A described
+      voice comes out differently with every seed: generate the first line, let the user listen, then pass its asset id
+      as voice_asset_id and its text as voice_text for every further line (Qwen3-TTS then keeps it).
+    - Chatterbox Multilingual V3 (MIT, since 1.9.8): a voice from a RECORDING (voice_asset_id: audio or video of the
+      person) in 19 languages, among them the ones Qwen lacks: ar, da, el, fi, hi, ms, nl, no, pl, sv, sw, tr (Turkish),
+      plus de, en, es, fr, it, ko, pt. Picked automatically for a real recording with a language, and for Turkish & co.
+      Measured: a real Turkish voice 0.92-0.96 similar (his own recordings among each other 0.93-0.99; the voice LTX-2.5
+      invents 0.76); the same voice in English and German 0.90-0.96 with Chatterbox, 0.47-0.95 with Qwen3-TTS.
+      It finds the best 10 s of the recording itself, renders `takes` takes (default 3 with a recording), measures each
+      for voice similarity and, if the Audio area has Whisper large-v3, for the right words, and returns the best first
+      (result `takes`: rank, similarity, words_ok, heard). Takes with wrong words (names!) move to the back. Every output
+      carries an inaudible AI watermark (Perth). About 5 s per take on an RTX 5060 Ti, 11 s to load once.
+
+    Best results: for a real person, pass a recording of them (8-10 s of continuous speech, no music) plus `language`;
+    let the user listen to takes[0] and takes[1] (you cannot hear: the user judges pronunciation and intonation, a
+    native speaker for a foreign language). Then lock the chosen line into a video with generate_video(audio_asset_id=...)
+    instead of letting LTX-2.5 invent a voice. Clone only voices whose speakers agreed. No singing.
 
     Args:
-        text: What is said, up to 1500 characters, written as it should be spoken; punctuation sets the pauses.
-        voice: The voice in one sentence: gender, age, pitch, pace and mood, e.g. "a calm, deep male voice, about
-            fifty, warm and slightly rough". Ignored with voice_asset_id. Empty and no recording: the model chooses.
-        voice_asset_id: Take the voice over from a recording: an audio, video or uploaded asset (the first 20 s are
-            used, 3 s and more work). Only recordings whose speakers agreed.
-        voice_text: What is said in that recording, word for word; then the way of speaking is taken over too.
-            Empty: only the sound of the voice.
-        language: auto, de, en, fr, es, it, pt, ru, zh, ja or ko.
-        model_id: Force a model; otherwise the active speech model (qwen3-tts-1.7b).
-        seed: For reproducible results (same seed and input give the same recording).
+        text: What is said (Qwen3-TTS up to 1500 characters, Chatterbox up to 300 per line: one or two sentences per
+            call), written as it should be spoken; punctuation sets the pauses.
+        voice: Qwen3-TTS: the voice in one sentence: gender, age, pitch, pace and mood, e.g. "a calm, deep male voice,
+            about fifty, warm and slightly rough". Ignored with voice_asset_id. Chatterbox ignores it.
+        voice_asset_id: Take the voice over from a recording: an audio, video or uploaded asset. Only recordings whose
+            speakers agreed.
+        voice_text: Qwen3-TTS: what is said in that recording, word for word (then the way of speaking is taken over
+            too). Chatterbox does not need it.
+        language: The language of the text: auto (Qwen3-TTS only), de, en, fr, es, it, pt, ru, zh, ja, ko, ar, da, el,
+            fi, hi, ms, nl, no, pl, sv, sw, tr. Always give it with a recording: it selects Chatterbox.
+        model_id: Force a model (qwen3-tts-1.7b, chatterbox-multilingual-v3); empty = the right one for language and
+            voice.
+        seed: For reproducible results (Chatterbox: takes use seed, seed+1, ...).
         project_id: A Studio project: the recording goes straight into its folder instead of the History.
+        takes: Chatterbox: number of takes, 1-6 (default 3 with a recording).
+        exaggeration: Chatterbox: expression, 0.5 calm (default), 0.7 tense or loud (then cfg_weight 0.3).
+        cfg_weight: Chatterbox: how closely it follows the sample and its pace, 0.5 (default), 0.3 with more expression.
+        voice_start_s, voice_end_s: Chatterbox: use this excerpt of the recording instead of the automatically found
+            best 10 s (e.g. a calm passage for a calm line).
     """
     payload = {
         "text": text, "voice": voice, "voice_asset_id": voice_asset_id, "voice_text": voice_text,
-        "language": language, "model_id": model_id, "seed": seed, "project_id": project_id,
+        "language": language, "model_id": model_id, "seed": seed, "project_id": project_id, "takes": takes,
+        "exaggeration": exaggeration, "cfg_weight": cfg_weight, "voice_start_s": voice_start_s,
+        "voice_end_s": voice_end_s,
     }
     return await _generate("/api/generate/speech", payload, ctx)
 
@@ -2091,7 +2140,10 @@ async def generate_video(
         "chain_asset_id": chain_asset_id, "master": master,
         "project_id": project_id, "audio_prompt": audio_prompt,
     }
-    return await _generate("/api/generate/video", payload, ctx, wait=wait)
+    out = await _generate("/api/generate/video", payload, ctx, wait=wait)
+    # Seit 1.9.8: Prompt-Fallen (Untertitel, verneinte Musik/Schnitte) melden, damit der nächste Take sie nicht hat
+    from .prompt_check import warnings_payload
+    return {**out, **warnings_payload(prompt)}
 
 
 # Zusaetze, die ein Bild fuer die 3D-Rekonstruktion brauchbar machen. Ohne sie

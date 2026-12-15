@@ -185,7 +185,11 @@ def _units(kind: str, p: dict[str, Any], entry: dict[str, Any] | None = None) ->
     if kind == "txt2audio":
         return float(p.get("seconds") or 10.0)
     if kind == "tts":
-        return 1.0
+        # Chatterbox (seit 1.9.8) rechnet mehrere Takes in einem Auftrag, rund 5 s je Take; mit einer Aufnahme sind es
+        # ohne Angabe drei (jobs._tts_chatterbox)
+        takes = p.get("takes") or (3 if p.get("voice_asset_id") and str(p.get("model_id") or "").startswith(
+            "chatterbox") else 1)
+        return float(takes)
     if kind in ("img23d", "restore", "video_upscale", "expand_prompt"):
         return 1.0
     return None

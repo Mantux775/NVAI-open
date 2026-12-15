@@ -134,6 +134,32 @@ Copy-Tree (Join-Path $jsrc "jeveration") (Join-Path $jdest "jeveration")
 foreach ($item in @("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md")) { Copy-Item (Join-Path $jsrc $item) $jdest }
 Remove-Item -Recurse -Force $jtmp
 
+# Chatterbox Multilingual (since 1.9.8, MIT) and its watermark Perth (MIT): their code, unmodified, pinned to the
+# reviewed commits (14.12.2026: no subprocess/exec/eval, network only hf_hub_download from its own repo, every
+# torch.load with weights_only), for server\workers\chatterbox_worker.py. PyPI has neither the V3 model code
+# (chatterbox-tts 0.1.7) nor Perth 1.1.0; a small dist-info lets `importlib.metadata.version("chatterbox-tts")` work.
+$cbCommit = "ab55923c27757c90cfcc407baa57dc25a7d25217"
+$perthCommit = "ff1c8ac55a976971245cdd53c18d6131ca00d993"
+$cbdest = Join-Path $app "external\chatterbox\code"
+foreach ($pair in @(@("resemble-ai/chatterbox", $cbCommit, "chatterbox", "LICENSE-chatterbox"),
+                    @("resemble-ai/Perth", $perthCommit, "perth", "LICENSE-perth"))) {
+    $zip = Join-Path $build "$($pair[2])-$($pair[1].Substring(0, 12)).zip"
+    if (-not (Test-Path $zip)) {
+        Invoke-WebRequest "https://github.com/$($pair[0])/archive/$($pair[1]).zip" -OutFile $zip
+    }
+    $tmp = Join-Path $build "$($pair[2])-extract"
+    if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
+    Expand-Archive $zip $tmp
+    $src = (Get-ChildItem $tmp -Directory | Select-Object -First 1).FullName
+    Copy-Tree (Join-Path $src "src\$($pair[2])") (Join-Path $cbdest $pair[2])
+    Copy-Item (Join-Path $src "LICENSE") (Join-Path $cbdest $pair[3])
+    Remove-Item -Recurse -Force $tmp
+}
+Get-ChildItem $cbdest -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
+$cbmeta = Join-Path $cbdest "chatterbox_tts-0.1.7.dist-info"
+New-Item -ItemType Directory -Force $cbmeta | Out-Null
+Set-Content -Path (Join-Path $cbmeta "METADATA") -Value "Metadata-Version: 2.1`nName: chatterbox-tts`nVersion: 0.1.7`n" -Encoding ascii -NoNewline
+
 # uv, package lists, scripts, texts, licenses
 New-Item -ItemType Directory -Force "$app\tools", "$app\locks", "$app\licenses" | Out-Null
 Copy-Item $uvExe "$app\tools\uv.exe"

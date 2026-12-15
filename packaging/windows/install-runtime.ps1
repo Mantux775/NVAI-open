@@ -437,6 +437,12 @@ try {
     Step (L "Sprecherstimme (Qwen3-TTS)" "Narrator voice (Qwen3-TTS)")
     New-Venv (Join-Path $App "external\qwen3tts\.venv") (Join-Path $App "locks\qwen3tts.lock") | Out-Null
 
+    # Voices from recordings in 23 languages (Chatterbox Multilingual, since 1.9.8; Turkish and the others Qwen3-TTS
+    # lacks): its own venv without PyTorch like the narrator voice (torchaudio 2.11.1 inside runs with ComfyUI's
+    # PyTorch). The code of Chatterbox and Perth comes with the setup (external\chatterbox\code). About 0.5 GB.
+    Step (L "Stimmen aus Aufnahmen (Chatterbox)" "Voices from recordings (Chatterbox)")
+    New-Venv (Join-Path $App "external\chatterbox\.venv") (Join-Path $App "locks\chatterbox.lock") | Out-Null
+
     # Jeveration (since 1.2.0): drafts in one forward pass. Its own venv without PyTorch like the voice (about 0.3 GB:
     # transformers 5.12.1, flash-linear-attention, triton-windows 3.8 to match ComfyUI's PyTorch); NVIDIA only, its
     # kernels need CUDA and Triton. The code of Jeveration itself comes with the setup (external\jeveration\code).

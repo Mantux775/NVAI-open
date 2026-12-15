@@ -41,6 +41,17 @@ Narrator voice (Qwen3-TTS, since 0.5.21)
   https://github.com/QwenLM/Qwen3-TTS), transformers (Apache-2.0) and others; exact versions in
   locks\qwen3tts.lock. It uses the PyTorch of the ComfyUI environment.
 
+Chatterbox Multilingual (since 1.9.8) - MIT, Copyright (c) 2025 Resemble AI
+  https://github.com/resemble-ai/chatterbox - its code, unmodified, at a pinned commit in
+  external\chatterbox\code\chatterbox with LICENSE-chatterbox; Perth audio watermarking - MIT,
+  Copyright (c) Resemble AI, https://github.com/resemble-ai/Perth, its code and pretrained watermark
+  model, unmodified, at a pinned commit in external\chatterbox\code\perth with LICENSE-perth.
+  Its Python environment is downloaded during setup into external\chatterbox: transformers
+  (Apache-2.0), diffusers (Apache-2.0), torchaudio (BSD-2-Clause), s3tokenizer (Apache-2.0), librosa
+  (ISC), conformer (MIT) and others; exact versions in locks\chatterbox.lock. It uses the PyTorch of
+  the ComfyUI environment. The models (Chatterbox, MIT; WavLM-base-plus-sv for rating takes, CC BY-SA
+  3.0) are downloaded on request and keep their own licenses (see the model list).
+
 Jeveration (since 1.2.0) - Apache-2.0, Copyright 2026 The Jeveration Authors
   https://github.com/Carol-lyh/Jeveration - its inference code, unmodified, at a pinned commit in
   external\jeveration\code together with its LICENSE, NOTICE and THIRD_PARTY_NOTICES.md files.
@@ -70,8 +81,8 @@ Python (python-build-standalone) - Python Software Foundation License
 
 Python packages (PyTorch, FastAPI, uvicorn, Pillow, huggingface_hub and others)
   Downloaded from PyPI and the PyTorch index during setup, not shipped with the setup.
-  Exact versions: locks\server.lock, locks\comfyui.lock, locks\qwen3tts.lock and
-  locks\jeveration.lock. Each
+  Exact versions: locks\server.lock, locks\comfyui.lock, locks\qwen3tts.lock,
+  locks\chatterbox.lock and locks\jeveration.lock. Each
   package's license is
   in its *.dist-info folder after installation.
 

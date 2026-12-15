@@ -1,5 +1,5 @@
 """Clients fuer die Worker-Prozesse: Mesh-Worker (TripoSG, TRELLIS.2) und seit 0.5.21 die Sprecherstimme
-(Qwen3-TTS).
+(Qwen3-TTS, seit 1.9.8 dazu Chatterbox fuer Stimmen aus Aufnahmen in 19 Sprachen).
 
 Alle laufen als eigener Prozess mit eigenem venv und sprechen dieselbe kleine
 HTTP-Schnittstelle (/health, /generate, /unload; Qwen3-TTS dazu /cancel). Deshalb eine Klasse statt
@@ -300,11 +300,33 @@ JEVERATION = MeshWorker(
     extra_env=_jeveration_env,
 )
 
+def _chatterbox_env() -> dict[str, str]:
+    """Wie bei Qwen3-TTS: PyTorch aus dem venv von ComfyUI; der Worker haengt den Pfad hinten an sys.path."""
+    import os
+
+    # NVAI_CHATTERBOX_TORCH_SITE: nur für Testserver ohne eigenes ComfyUI-venv (der Pfad wird bloß gelesen)
+    site = os.environ.get("NVAI_CHATTERBOX_TORCH_SITE") or str(_site_packages(config.COMFY_ROOT / ".venv"))
+    return {"CHATTERBOX_TORCH_SITE": site}
+
+
+CHATTERBOX = MeshWorker(
+    key="chatterbox",
+    name="Chatterbox",
+    repo_root=config.CHATTERBOX_ROOT,
+    script="chatterbox_worker.py",
+    port=config.CHATTERBOX_PORT,
+    env_prefix="CHATTERBOX",
+    package_dir="code/chatterbox",
+    role="image",
+    extra_env=_chatterbox_env,
+)
+
 # Zuordnung workflow-Schluessel aus catalog.py -> Worker
 BY_WORKFLOW: dict[str, MeshWorker] = {
     "triposg": TRIPOSG,
     "trellis2": TRELLIS2,
     "qwen3tts": QWEN3TTS,
+    "chatterbox": CHATTERBOX,
     "jeveration": JEVERATION,
 }
 

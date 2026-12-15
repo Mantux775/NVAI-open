@@ -634,6 +634,10 @@ export interface ModelSize {
 }
 
 export interface ModelFeatures {
+  /** Sprecherstimme: Sprachen des Modells (seit 1.9.8 wählt NVAI-open danach das Modell) */
+  languages?: string[]
+  voice_design?: boolean
+  voice_clone?: boolean
   steps: number
   cfg: number
   /** Wirkt der negative Prompt? Nur bei CFG > 1. */
@@ -919,9 +923,18 @@ export interface SpeechParams {
   model_id?: string | null
   seed?: number | null
   project_id?: string | null
+  /** Chatterbox (seit 1.9.8): so viele Takes, bewertet (Stimmähnlichkeit, Wörter), der beste zuerst */
+  takes?: number | null
+  /** Chatterbox: Ausdruck 0,5 ruhig … 0,7 angespannt */
+  exaggeration?: number | null
+  /** Chatterbox: Bindung an Stimmprobe und Tempo, 0,5 … 0,3 bei mehr Ausdruck */
+  cfg_weight?: number | null
+  voice_start_s?: number | null
+  voice_end_s?: number | null
 }
 
 export type SpeechLanguage = 'auto' | 'de' | 'en' | 'fr' | 'es' | 'it' | 'pt' | 'ru' | 'zh' | 'ja' | 'ko'
+  | 'ar' | 'da' | 'el' | 'fi' | 'hi' | 'ms' | 'nl' | 'no' | 'pl' | 'sv' | 'sw' | 'tr'
 
 /** Sprechendes Foto (seit 1.8.0, server: TalkingPhotoRequest): ein Porträt spricht eine Aufnahme oder einen Text, den
  *  die Sprecherstimme im selben Auftrag vorher spricht. */
@@ -943,12 +956,25 @@ export interface TalkingPhotoParams {
   project_id?: string | null
 }
 
-/** Sprachen von Qwen3-TTS, jeweils in ihrer eigenen Schreibweise (nur „Automatisch“ übersetzt). */
+/** Sprachen der Sprecherstimme, jeweils in ihrer eigenen Schreibweise (nur „Automatisch“ übersetzt): Qwen3-TTS und seit
+ *  1.9.8 Chatterbox (ab „Türkçe“ in dieser Liste nur Chatterbox). */
 export const SPEECH_LANGUAGES: { id: SpeechLanguage; label: string }[] = [
   { id: 'auto', label: t('Automatisch', 'Automatic') },
   { id: 'de', label: 'Deutsch' }, { id: 'en', label: 'English' }, { id: 'fr', label: 'Français' },
   { id: 'es', label: 'Español' }, { id: 'it', label: 'Italiano' }, { id: 'pt', label: 'Português' },
   { id: 'ru', label: 'Русский' }, { id: 'zh', label: '中文' }, { id: 'ja', label: '日本語' }, { id: 'ko', label: '한국어' },
+  { id: 'tr', label: 'Türkçe' }, { id: 'nl', label: 'Nederlands' }, { id: 'pl', label: 'Polski' },
+  { id: 'sv', label: 'Svenska' }, { id: 'da', label: 'Dansk' }, { id: 'no', label: 'Norsk' }, { id: 'fi', label: 'Suomi' },
+  { id: 'el', label: 'Ελληνικά' }, { id: 'ar', label: 'العربية' }, { id: 'hi', label: 'हिन्दी' },
+  { id: 'ms', label: 'Bahasa Melayu' }, { id: 'sw', label: 'Kiswahili' },
+]
+
+/** Ausdruck für Chatterbox (seit 1.9.8), gemessen an türkischen Takes: ruhig 0,5/0,5, lebhaft 0,6/0,4, angespannt 0,7/0,3
+ *  (exaggeration/cfg_weight) gaben je 0,95 Stimmähnlichkeit. */
+export const SPEECH_EXPRESSION: { id: 'calm' | 'lively' | 'tense'; label: string; exaggeration: number; cfg_weight: number }[] = [
+  { id: 'calm', label: t('ruhig', 'calm'), exaggeration: 0.5, cfg_weight: 0.5 },
+  { id: 'lively', label: t('lebhaft', 'lively'), exaggeration: 0.6, cfg_weight: 0.4 },
+  { id: 'tense', label: t('angespannt, laut', 'tense, loud'), exaggeration: 0.7, cfg_weight: 0.3 },
 ]
 
 /** Hardware-Katalog (seit 0.5.28): die rechnende Karte und typische Rechenzeit je Modell für sie */

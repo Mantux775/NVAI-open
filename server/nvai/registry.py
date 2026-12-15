@@ -1689,6 +1689,55 @@ def get_active_model(kind: str = "image") -> str | None:
         return runnable[0].id if runnable else None
 
 
+def speech_languages(entry: dict[str, Any] | None) -> list[str]:
+    return list(((entry or {}).get("features") or {}).get("languages") or [])
+
+
+def pick_speech_model(language: str | None, model_id: str | None = None, clone_meta: dict[str, Any] | None = None,
+                      described: bool = False) -> str | None:
+    """Das Sprachmodell für einen Auftrag (seit 1.9.8), damit ohne Suchen das beste Ergebnis herauskommt:
+
+    - ausdrücklich gewählt (model_id): dieses;
+    - Stimme aus einer echten Aufnahme (clone_meta: Meta der Aufnahme, kein Take von Qwen3-TTS) und eine Sprache, die
+      Chatterbox spricht: Chatterbox (gemessen 14.12.2026: dieselbe Stimme 0,90-0,96 ähnlich, Qwen3-TTS 0,47-0,95);
+    - sonst das aktive, wenn es die Sprache spricht (bei einer beschriebenen Stimme Qwen3-TTS, Chatterbox kann keine
+      Beschreibung);
+    - sonst ein installiertes, das die Sprache spricht (Türkisch: Chatterbox).
+    Spricht keines die Sprache, das aktive; der Auftrag meldet dann, welches Modell fehlt."""
+    if model_id:
+        return model_id
+    lang = (language or "auto").lower()
+    active = get_active_model("speech")
+    usable = [m.id for m in installed_models("speech") if usable_here(get_entry(m.id) or {"id": m.id})]
+
+    def speaks(mid: str | None) -> bool:
+        return bool(mid) and (lang == "auto" or lang in speech_languages(get_entry(mid)))
+
+    def family(mid: str | None) -> str:
+        return str((get_entry(mid) or {}).get("family") or "") if mid else ""
+
+    chatterbox = next((m for m in usable if family(m) == "chatterbox"), None)
+    qwen = next((m for m in usable if family(m) == "qwen3_tts"), None)
+    if clone_meta is not None and lang != "auto" and speaks(chatterbox):
+        from_qwen = bool(clone_meta.get("speech")) and family(clone_meta.get("model_id")) == "qwen3_tts"
+        if not from_qwen:
+            return chatterbox
+    if speaks(active) and not (described and clone_meta is None and family(active) == "chatterbox" and speaks(qwen)):
+        return active
+    order = ([qwen, chatterbox] if clone_meta is None else [chatterbox, qwen]) + usable
+    return next((m for m in order if speaks(m)), active)
+
+
+def speech_missing_hint(language: str | None) -> str:
+    """Hinweis, wenn kein installiertes Sprachmodell die Sprache spricht."""
+    lang = (language or "").lower()
+    for e in all_entries():
+        if e.get("kind") == "speech" and lang in speech_languages(e) and not is_installed(e):
+            return t(f"Für diese Sprache ({lang}) unter „Modelle“ {e['name']} laden.",
+                     f"For this language ({lang}) download {e['name']} under “Models”.")
+    return t(f"Kein Sprachmodell spricht {lang}.", f"No speech model speaks {lang}.")
+
+
 def get_active_models() -> dict[str, str | None]:
     return {k: get_active_model(k) for k in ("image", "audio", "speech", "video", "3d")}
 

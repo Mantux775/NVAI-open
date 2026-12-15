@@ -17,7 +17,7 @@ function chainWheel(el: HTMLDivElement | null) {
     page.scrollBy({ top: e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? page.clientHeight : 1) })
   }, { passive: false })
 }
-import { api, LORA_BASE_LABEL, SPEECH_LANGUAGES, type SpeechLanguage, type ExpandTarget, type LoraRef, type LoraUploadResult, type Asset, type GenKind, type Health, type Job, type Mesh3DParams, type ModelInfo, type RestoreMode, type ServerEvent, type SparseAttention, type StudioChangedEvent, type StudioProjectInfo, type CastStartRefs } from '../api'
+import { api, LORA_BASE_LABEL, SPEECH_LANGUAGES, SPEECH_EXPRESSION, type SpeechLanguage, type ExpandTarget, type LoraRef, type LoraUploadResult, type Asset, type GenKind, type Health, type Job, type Mesh3DParams, type ModelInfo, type RestoreMode, type ServerEvent, type SparseAttention, type StudioChangedEvent, type StudioProjectInfo, type CastStartRefs } from '../api'
 import { LoraUpload } from '../components/LoraFile'
 import { CastPicker } from '../components/CastPicker'
 import { FillRects } from '../components/FillRects'
@@ -60,6 +60,18 @@ const dec = (n: number, digits: number) =>
 // Modellname ohne die Fassung: „Qwen-Image-2512 (NVFP4, volle 50 Schritte)“ → „Qwen-Image-2512“,
 // „Kandinsky 6 Pro, destilliert (INT8, mit Ton)“ → „Kandinsky 6 Pro“
 const shortName = (m: ModelInfo) => m.name.split(' (')[0].split(', ')[0]
+
+/** Prompt-Fallen für LTX-2.5 (seit 1.9.8, wie server prompt_check.py): Untertitel immer, Musik, Text und Schnitte nur
+ *  verneint (gewollte Musik oder Schnitte in Prosa bleiben erlaubt). Gibt die gefundenen Stellen zurück. */
+const videoPromptTraps = (prompt: string): string[] => {
+  const found: string[] = []
+  for (const m of prompt.matchAll(/\b(sub-?titles?|captions?|closed[- ]captions?|untertitel\w*)\b/gi)) found.push(m[0])
+  const neg = /\b(no|not|never|without|none|kein\w*|ohne|nie)\b[^.;!?\n]{0,40}?\b(music|soundtrack|songs?|text|lettering|logos?|watermarks?|cuts?|transitions?|musik|text\w*|schnitt\w*|logo\w*)\b/gi
+  for (const m of prompt.matchAll(neg)) {
+    if (!/sub-?titles?|captions?|untertitel/i.test(m[0])) found.push(m[0])
+  }
+  return [...new Set(found)]
+}
 
 // "restore" (seit 0.5.11) erzeugt nichts Neues, sondern bessert ein Foto aus: eigener Reiter, eigener Endpunkt.
 // "cast" (seit 1.9.0): Charakterblätter, eigener Reiter mit eigener Oberfläche (panels/Cast.tsx)
@@ -328,6 +340,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [voiceAsset, setVoiceAsset] = useState('')
   const [voiceText, setVoiceText] = useState('')
   const [speechLang, setSpeechLang] = useState<SpeechLanguage>('auto')
+  // Chatterbox (seit 1.9.8): Takes und Ausdruck
+  const [speechTakes, setSpeechTakes] = useState(3)
+  const [speechExpr, setSpeechExpr] = useState<'calm' | 'lively' | 'tense'>('calm')
   const [voiceRefs, setVoiceRefs] = useState<Asset[]>([])
   const voiceFileRef = useRef<HTMLInputElement>(null)
   // Video verlängern (seit 0.5.10): ein vorhandenes Video fortsetzen, sein letzter Frame wird Startbild
@@ -850,6 +865,30 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   )
   const selected = available.find((m) => m.id === modelId[mode])
   const noModel = available.length === 0
+  // Sprecherstimme (seit 1.9.8): das Modell nach Sprache und Stimme, wie registry.pick_speech_model. Stimme aus einer
+  // echten Aufnahme mit Sprache: Chatterbox (gemessen 0,90–0,96 ähnlich, Qwen3-TTS 0,47–0,95); beschriebene Stimme:
+  // Qwen3-TTS; Türkisch u. a.: das Modell, das die Sprache spricht.
+  const speechModels = useMemo(() => models.filter((m) => m.kind === 'speech' && m.runnable && m.usable !== false),
+    [models])
+  const speaks = (m: ModelInfo | undefined, lang: string) =>
+    !!m && (lang === 'auto' || (m.features?.languages ?? []).includes(lang))
+  const chatterboxModel = speechModels.find((m) => m.family === 'chatterbox')
+  const qwenSpeech = speechModels.find((m) => m.family === 'qwen3_tts')
+  const voiceRef = voiceRefs.find((a) => a.id === voiceAsset)
+  const refFromQwen = !!voiceRef?.meta?.speech && models.find((m) => m.id === voiceRef?.model_id)?.family === 'qwen3_tts'
+  const cloneReal = voiceMode === 'clone' && !!voiceAsset && !refFromQwen
+  const chosenSpeech = speechModels.find((m) => m.id === modelId.speech)
+  const speechPick: ModelInfo | undefined = mode !== 'speech' ? undefined
+    : cloneReal && speechLang !== 'auto' && speaks(chatterboxModel, speechLang) ? chatterboxModel
+      : speaks(chosenSpeech, speechLang)
+        && !(voiceMode === 'design' && chosenSpeech?.family === 'chatterbox' && speaks(qwenSpeech, speechLang))
+        ? chosenSpeech
+        : [...(voiceMode === 'design' ? [qwenSpeech, chatterboxModel] : [chatterboxModel, qwenSpeech]), ...speechModels]
+          .find((m) => speaks(m, speechLang))
+  const isChatterbox = speechPick?.family === 'chatterbox'
+  // Spricht kein geladenes Modell die Sprache: das Modell aus dem Katalog, das sie spricht (zum Laden)
+  const speechNeed = mode === 'speech' && !speechPick
+    ? models.find((m) => m.kind === 'speech' && m.usable !== false && speaks(m, speechLang)) : undefined
   const modeLabel = MODES.find((m) => m.id === mode)?.label ?? ''
   // TRELLIS.2 liefert PBR-Texturen; TripoSG nur Geometrie.
   const isTextured = selected?.workflow === 'trellis2'
@@ -875,6 +914,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     setModelId((cur) => ({ ...cur, [mode]: pick.id }))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- activeKey steht für health.active_models
   }, [available, mode, modelId, activeKey])
+  // Sprecherstimme: die Auswahl folgt dem passenden Modell (Sprache, Stimme), damit Chip und Auftrag übereinstimmen
+  useEffect(() => {
+    if (mode === 'speech' && speechPick && modelId.speech !== speechPick.id) {
+      setModelId((cur) => ({ ...cur, speech: speechPick.id }))
+    }
+  }, [mode, speechPick, modelId.speech])
   // Ein ControlNet, das nicht zum gewählten Modell passt (andere Familie, gelöscht), fällt weg; es wirkte sonst unsichtbar
   // weiter, und der Auftrag scheiterte
   useEffect(() => {
@@ -1913,19 +1958,26 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               }
             }} />
           </div>
-          <textarea
-            value={voiceText}
-            onChange={(e) => setVoiceText(e.target.value)}
-            rows={2}
-            maxLength={2000}
-            placeholder={t('Was in der Aufnahme gesagt wird, wortgenau (optional)',
-              'What is said in the recording, word for word (optional)')}
-          />
+          {!isChatterbox && (
+            <textarea
+              value={voiceText}
+              onChange={(e) => setVoiceText(e.target.value)}
+              rows={2}
+              maxLength={2000}
+              placeholder={t('Was in der Aufnahme gesagt wird, wortgenau (optional)',
+                'What is said in the recording, word for word (optional)')}
+            />
+          )}
           <p className="hint small">
-            {t('Genutzt werden die ersten 20 s, drei Sekunden reichen. Mit dem Text übernimmt das Modell auch '
-              + 'Sprechweise und Betonung, ohne ihn nur den Stimmklang. Nur Aufnahmen, deren Sprecher zugestimmt haben.',
-              'The first 20 s are used, three seconds are enough. With the text the model also takes over the way of '
-              + 'speaking, without it only the sound of the voice. Only recordings whose speakers agreed.')}
+            {isChatterbox
+              ? t('Am besten 8–10 s durchgehend gesprochen, ohne Musik; ein Video mit Ton geht auch. Den Text der '
+                + 'Aufnahme braucht Chatterbox nicht. Nur Aufnahmen, deren Sprecher zugestimmt haben.',
+                'Ideally 8–10 s of continuous speech, no music; a video with sound works too. Chatterbox does not need '
+                + 'the text of the recording. Only recordings whose speakers agreed.')
+              : t('Genutzt werden die ersten 20 s, drei Sekunden reichen. Mit dem Text übernimmt das Modell auch '
+                + 'Sprechweise und Betonung, ohne ihn nur den Stimmklang. Nur Aufnahmen, deren Sprecher zugestimmt haben.',
+                'The first 20 s are used, three seconds are enough. With the text the model also takes over the way of '
+                + 'speaking, without it only the sound of the voice. Only recordings whose speakers agreed.')}
           </p>
         </>
       )}
@@ -1934,6 +1986,57 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       <select value={speechLang} onChange={(e) => setSpeechLang(e.target.value as SpeechLanguage)}>
         {SPEECH_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
       </select>
+      {voiceMode === 'clone' && speechLang === 'auto' && chatterboxModel && (
+        <p className="hint small">
+          {t('Tipp: Die Sprache des Textes wählen. Dann spricht Chatterbox, das eine echte Stimme gemessen treuer '
+            + 'trifft (0,90–0,96 statt 0,47–0,95), mit drei bewerteten Takes.',
+            'Tip: choose the language of the text. Then Chatterbox speaks, which measurably matches a real voice more '
+            + 'closely (0.90–0.96 instead of 0.47–0.95), with three rated takes.')}
+        </p>
+      )}
+      {speechNeed && (
+        <p className="hint warn small">
+          {t(`Diese Sprache spricht ${speechNeed.name}. `, `${speechNeed.name} speaks this language. `)}
+          <button type="button" className="link-btn" onClick={onShowModels}>
+            {t('Unter „Modelle“ laden', 'Download it under “Models”')}
+          </button>
+        </p>
+      )}
+      {isChatterbox && (
+        <>
+          <p className="hint small">
+            {cloneReal
+              ? t(`Spricht mit ${speechPick?.name}: übernimmt die Stimme aus der Aufnahme (das beste 10-s-Stück sucht `
+                + 'es selbst), misst jeden Take auf Ähnlichkeit und richtige Wörter und legt den besten nach vorn.',
+                `Speaks with ${speechPick?.name}: takes the voice over from the recording (it finds the best 10 s itself), `
+                + 'measures every take for similarity and the right words and puts the best one first.')
+              : t(`Spricht mit ${speechPick?.name} (diese Sprache kann Qwen3-TTS nicht). Ohne Aufnahme spricht eine `
+                + 'eingebaute Stimme; eine Beschreibung wirkt hier nicht.',
+                `Speaks with ${speechPick?.name} (Qwen3-TTS cannot do this language). Without a recording a built-in `
+                + 'voice speaks; a description has no effect here.')}
+          </p>
+          <div className="row">
+            <label>
+              {t('Ausdruck', 'Expression')}{' '}
+              <select value={speechExpr} onChange={(e) => setSpeechExpr(e.target.value as 'calm' | 'lively' | 'tense')}>
+                {SPEECH_EXPRESSION.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+              </select>
+            </label>
+            <label>
+              {t('Takes', 'Takes')}{' '}
+              <select value={speechTakes} onChange={(e) => setSpeechTakes(Number(e.target.value))}>
+                {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </label>
+          </div>
+          <p className="hint small">
+            {t('Rund 5 s je Take. Anhören: Aussprache und Betonung kann nur ein Mensch beurteilen, bei einer fremden '
+              + 'Sprache am besten jemand, der sie spricht. Jede Ausgabe trägt ein unhörbares Wasserzeichen (KI-Stimme).',
+              'About 5 s per take. Listen: only a person can judge pronunciation and intonation, for a foreign language '
+              + 'ideally someone who speaks it. Every output carries an inaudible watermark (AI voice).')}
+          </p>
+        </>
+      )}
       </>)}
     </>
   )
@@ -2141,7 +2244,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           voice: voiceMode === 'design' ? voiceDesc : '',
           voice_asset_id: voiceMode === 'clone' ? voiceAsset || null : null,
           voice_text: voiceMode === 'clone' ? voiceText : '',
-          language: speechLang, speech_model_id: common.model_id, quality: talkQuality,
+          language: speechLang, speech_model_id: speechPick?.id ?? common.model_id, quality: talkQuality,
           seed: common.seed, project_id: common.project_id,
         },
       }
@@ -2153,9 +2256,14 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           text: prompt,
           voice: voiceMode === 'design' ? voiceDesc : '',
           voice_asset_id: voiceMode === 'clone' ? voiceAsset || null : null,
-          voice_text: voiceMode === 'clone' ? voiceText : '',
+          voice_text: voiceMode === 'clone' && !isChatterbox ? voiceText : '',
           language: speechLang,
-          model_id: common.model_id, seed: common.seed, project_id: common.project_id,
+          model_id: speechPick?.id ?? common.model_id, seed: common.seed, project_id: common.project_id,
+          ...(isChatterbox ? {
+            takes: speechTakes,
+            exaggeration: (SPEECH_EXPRESSION.find((x) => x.id === speechExpr) ?? SPEECH_EXPRESSION[0]).exaggeration,
+            cfg_weight: (SPEECH_EXPRESSION.find((x) => x.id === speechExpr) ?? SPEECH_EXPRESSION[0]).cfg_weight,
+          } : {}),
         },
       }
     }
@@ -4126,6 +4234,18 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               }}
             />
             {expandRow()}
+            {mode === 'video' && isLtx25 && videoPromptTraps(prompt).map((w) => (
+              <p key={w} className="hint warn small">
+                {t(`„${w}“ im Prompt: Was der Prompt nennt, bringt LTX-2.5 hinein, auch verneint (ein Test mit „No cuts, `
+                  + 'music, or subtitles.“ bekam eingebrannte Untertitel mit Schreibfehlern); bei CFG 1 wirkt kein '
+                  + 'Negativprompt. Den Satz streichen und positiv sagen, was zu hören ist („Only his voice is heard in '
+                  + 'the quiet studio.“). Echte Untertitel kommen aus der Textspur des Studios.',
+                `“${w}” in the prompt: whatever the prompt names, LTX-2.5 brings in, even negated (a test with “No cuts, `
+                  + 'music, or subtitles.” got misspelled subtitles burned in); at CFG 1 no negative prompt works. Delete '
+                  + 'the sentence and say positively what is heard (“Only his voice is heard in the quiet studio.”). Real '
+                  + 'subtitles come from the Studio\'s text track.')}
+              </p>
+            ))}
             {mode === 'image' && filling && (
               <p className="hint small">
                 {t('Füllen: nur beschreiben, was in die Fläche gehört (Material, Form, was dahinter liegt), nicht das ganze '
@@ -4856,7 +4976,17 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                       {resultSeeds.length > 1 && a.meta.seed != null && <><SeedCopy seed={a.meta.seed} />{' · '}</>}
                       <a href={a.url} download>{t('Download', 'Download')}</a>
                       {/* Mehrere Bilder: Mit welchem es weitergeht, wählt man hier (Vorgabe das erste) */}
-                      {results.length > 1 && a.kind === 'image' && (
+                      {typeof a.meta.rank === 'number' && (
+                        <span className={a.meta.words_ok === false ? 'warn-text' : ''}>
+                          {' · '}{t(`Take ${a.meta.rank}`, `Take ${a.meta.rank}`)}
+                          {typeof a.meta.similarity === 'number'
+                            && t(` · Stimme ${String(a.meta.similarity).replace('.', ',')}`, ` · voice ${a.meta.similarity}`)}
+                          {a.meta.words_ok === true && t(' · Wörter ✓', ' · words ✓')}
+                          {a.meta.words_ok === false && t(` · gehört: „${String(a.meta.heard ?? '')}“`,
+                            ` · heard: “${String(a.meta.heard ?? '')}”`)}{' '}
+                        </span>
+                      )}
+                      {results.length > 1 && (a.kind === 'image' || !!a.meta?.speech) && (
                         <button type="button" className={isPicked ? 'btn small primary gen-pick-btn' : 'btn small ghost gen-pick-btn'}
                           aria-pressed={isPicked} onClick={() => {
                             setPickedId(a.id)

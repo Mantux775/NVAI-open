@@ -58,6 +58,8 @@ Details and test series: [MODELS.md](MODELS.md), the Studio: [STUDIO.md](STUDIO.
 | Sound effect | Stable Audio Open; describe the sound itself ("heavy metal sword clash, single impact, bright metallic ring"), 3–8 s | about 12 s for 6 s |
 | Music | Stable Audio 3 Medium; one sentence with genre, instruments, mood, then "BPM: 100."; 30–120 s; no vocals | 60 s in about 9–12 s |
 | Narrator voice over many lines | Qwen3-TTS: describe the voice in one sentence, keep the best line and use it as the reference for the rest | lines taken over stayed at 0.99 similarity |
+| A real person's voice (also Turkish and 18 more languages) | Chatterbox: a recording of the person (8–10 s of speech, a video works) plus the language; expression calm, or tense for loud lines; three takes, listen to the first two | 0.90–0.96 similarity to the real speaker (Qwen3-TTS 0.47–0.95); wrong words moved to the back |
+| A real person speaking in a video | LTX-2.5: a real frame of the person as start image and a second one as end image (medium shot, eyes at least 70 px apart at the video size), the chosen voice line as the sound (`audio_asset_id`); never write "subtitles" or "no music" into the prompt | face similarity 0.77 on average and 0.84 at the end instead of 0.34 for a full-body shot; "No cuts, music, or subtitles." got misspelled subtitles burned in |
 | A photo that speaks | Speech tab: a photo under "Photo that speaks", one face from the front with the mouth closed; "Exact" for the final, "Fast" for trying | 7.8 s of speech in 42 s (exact) or 17 s (fast); trained on English and Nepali; with German, check the lips |
 
 ## Studio

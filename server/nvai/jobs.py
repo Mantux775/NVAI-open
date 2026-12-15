@@ -394,8 +394,9 @@ async def cancel_current() -> dict[str, Any]:
     elif job and job.kind in ("tts", "talking_photo"):
         # Der Stimm-Worker kennt /cancel: Er haelt nach dem naechsten Ton-Frame an und bleibt geladen. Das sprechende
         # Foto spricht seinen Text im selben Auftrag (seit 1.8.1 hier mit); audio.cpp beendet der Abbruch des Tasks.
-        if await mesh_workers.QWEN3TTS.cancel():
-            stopped.append(mesh_workers.QWEN3TTS.name)
+        for speaker in (mesh_workers.QWEN3TTS, mesh_workers.CHATTERBOX):  # Chatterbox hält zwischen zwei Takes an
+            if await speaker.cancel():
+                stopped.append(speaker.name)
     elif await comfy.interrupt():
         stopped.append("ComfyUI")
 
@@ -753,6 +754,9 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     else:
         # INT8-Attention mit Beleg (seit 1.8.3): der zählende Knoten meldet, wie oft der Kern wirklich rechnete
         counted = await comfy.tag_attention(graph, job.id)
+        # Seit 1.9.8: auf Radeons maskierte Attention (Endbild, Schleife) in Stücken, unter 2^31 Elementen je Aufruf
+        if await comfy.chunk_masked_attention(graph):
+            extra_meta = {**extra_meta, "masked_attention_chunks": True}
         paths = await comfy.run_workflow(graph, on_progress=on_progress, timeout=timeout, masters=masters)
         if counted:
             extra_meta = {**extra_meta, **comfy.attention_meta(job.id)}
@@ -2633,7 +2637,7 @@ async def _talking_photo(job: Job, ctx: JobContext) -> list[str]:
     # Seit 1.8.1 auch die Worker (3D, Jeveration): Neben TRELLIS.2 (14 GB) brach audio.cpp ab oder lagerte aus. Die
     # Sprecherstimme bleibt auf großen Karten geladen (gleich wieder gebraucht), unter 12 GB geht auch sie.
     small = (gpu.vram_gb() or 0) < 12
-    await _unload_workers(part, keep=() if small else (mesh_workers.QWEN3TTS.name,))
+    await _unload_workers(part, keep=() if small else (mesh_workers.QWEN3TTS.name, mesh_workers.CHATTERBOX.name))
     # Eine 16-GB-Karte trägt nur ein großes Modell: ComfyUI räumen; TalkingHead selbst braucht rund 1,5 GB
     if await comfy.is_running():
         part.progress(0.01, t("gebe VRAM von ComfyUI frei", "freeing ComfyUI's VRAM"))
@@ -2661,7 +2665,20 @@ async def _tts(job: Job, ctx: JobContext) -> list[str]:
     20 s, mit voice_text auch Sprechweise und Betonung), sonst macht VoiceDesign sie aus der Beschreibung `voice`.
     Gemessen auf der RTX 5060 Ti: 5,8 s deutsche Sprache in 2,3 s, Laden mit CUDA-Graphen rund 5-15 s."""
     p = job.params
+    clone_meta: dict[str, Any] | None = None
+    if p.get("voice_asset_id"):
+        ref_asset = db.get_asset(p["voice_asset_id"])
+        if ref_asset is not None:
+            clone_meta = {**(ref_asset.meta or {}), "model_id": ref_asset.model_id}
+    # Seit 1.9.8 nach Sprache und Stimme gewählt (Studio und sprechendes Foto kommen nicht über /api/generate/speech)
+    p = {**p, "model_id": registry.pick_speech_model(p.get("language"), p.get("model_id"), clone_meta,
+                                                     bool(str(p.get("voice") or "").strip()))}
     entry = _resolve_model(p, "speech")
+    lang = str(p.get("language") or "auto").lower()
+    if lang != "auto" and lang not in registry.speech_languages(entry):
+        raise RuntimeError(f"{entry['name']}: " + registry.speech_missing_hint(lang))
+    if entry.get("workflow") == "chatterbox":
+        return await _tts_chatterbox(job, ctx, entry, p)
     from . import audiocpp
     if audiocpp.handles(entry, "speech"):
         return await _tts_vulkan(job, ctx, entry)
@@ -2680,17 +2697,7 @@ async def _tts(job: Job, ctx: JobContext) -> list[str]:
                                  f"Recording not found: {p['voice_asset_id']}"))
     mode = "clone" if ref_path is not None else "design"
 
-    # Eine Karte traegt nur ein grosses Modell: ComfyUI und die anderen Worker raeumen, wenn sie auf derselben liegen.
-    if _same_gpu(worker.role, "image") and await comfy.is_running():
-        ctx.progress(0.02, t("gebe VRAM von ComfyUI frei", "freeing ComfyUI's VRAM"))
-        await comfy.MAIN.free_memory()
-    if (gpu.separate_text_backend() and _same_gpu(worker.role, "text")
-            and await comfy.TEXT.is_running(timeout=1.0)):
-        await comfy.TEXT.free_memory()
-    for other in mesh_workers.all_workers():
-        if other is not worker and _same_gpu(other.role, worker.role) and await other.is_running():
-            ctx.progress(0.03, t(f"entlade {other.name}", f"unloading {other.name}"))
-            await other.unload()
+    await _make_room_for(worker, ctx)
 
     ctx.progress(0.05, t(f"starte {worker.name}", f"starting {worker.name}"))
     worker.start(dirs[mode])
@@ -2724,6 +2731,110 @@ async def _tts(job: Job, ctx: JobContext) -> list[str]:
     asset = db.create_asset(kind="audio", filename=out_name, job_id=job.id, prompt=p["text"], model_id=entry["id"],
                             meta=meta)
     return [asset.id]
+
+
+async def _make_room_for(worker: mesh_workers.MeshWorker, ctx: JobContext) -> None:
+    """Eine Karte trägt nur ein großes Modell: ComfyUI und die anderen Worker räumen, wenn sie auf derselben liegen."""
+    if _same_gpu(worker.role, "image") and await comfy.is_running():
+        ctx.progress(0.02, t("gebe VRAM von ComfyUI frei", "freeing ComfyUI's VRAM"))
+        await comfy.MAIN.free_memory()
+    if (gpu.separate_text_backend() and _same_gpu(worker.role, "text")
+            and await comfy.TEXT.is_running(timeout=1.0)):
+        await comfy.TEXT.free_memory()
+    for other in mesh_workers.all_workers():
+        if other is not worker and _same_gpu(other.role, worker.role) and await other.is_running():
+            ctx.progress(0.03, t(f"entlade {other.name}", f"unloading {other.name}"))
+            await other.unload()
+
+
+def _whisper_dir() -> Path | None:
+    """Whisper large-v3 aus dem Bereich „Audio“, wenn eingerichtet: Chatterbox prüft damit die Wörter jedes Takes."""
+    try:
+        from . import audio_forensic, audio_lab
+        folder = audio_lab.MODELS_DIR / audio_forensic.ASR_MODEL
+    except Exception:  # noqa: BLE001 - der Bereich „Audio“ ist optional
+        return None
+    return folder if (folder / "model.safetensors").exists() and (folder / "config.json").exists() else None
+
+
+async def _tts_chatterbox(job: Job, ctx: JobContext, entry: dict[str, Any], p: dict[str, Any]) -> list[str]:
+    """Stimme aus einer Aufnahme mit Chatterbox Multilingual V3 (seit 1.9.8), 19 Sprachen, auch Türkisch.
+
+    Der Worker sucht in der Aufnahme das beste 10-s-Stück (oder nimmt voice_start_s..voice_end_s), rechnet `takes`
+    Takes (Vorgabe 3 mit Aufnahme) und misst jeden: Stimmähnlichkeit zur Stimmprobe (WavLM-SV) und, wenn der Bereich
+    „Audio“ Whisper large-v3 hat, die Wörter. Die Assets kommen in dieser Reihenfolge, der beste zuerst; das Studio
+    nimmt den ersten als Take. Gemessen 14.12.2026 (RTX 5060 Ti): rund 5 s je Take, Laden 11 s, mit Whisper und
+    WavLM rund 7 GB Spitze."""
+    worker = mesh_workers.CHATTERBOX
+    if not worker.is_set_up():
+        raise RuntimeError(t("Chatterbox ist nicht eingerichtet: „NVAI-open reparieren“ im Startmenü ausführen.",
+                             "Chatterbox is not set up: run “Repair NVAI-open” from the Start menu."))
+    lang = str(p.get("language") or "auto").lower()
+    if lang == "auto":
+        raise RuntimeError(t("Chatterbox braucht die Sprache des Textes (language, etwa tr, de oder en).",
+                             "Chatterbox needs the language of the text (language, e.g. tr, de or en)."))
+    model_dir = registry.file_path(entry["files"][0])
+    sv_dir = registry.file_path(entry["files"][1]) if len(entry["files"]) > 1 else None
+    ref_path: Path | None = None
+    if p.get("voice_asset_id"):
+        ref = db.get_asset(p["voice_asset_id"])
+        ref_path = db.asset_file(ref.filename) if ref is not None else None
+        if ref_path is None or not ref_path.exists():
+            raise RuntimeError(t(f"Aufnahme nicht gefunden: {p['voice_asset_id']}",
+                                 f"Recording not found: {p['voice_asset_id']}"))
+    rec = (entry.get("features") or {}).get("recommended") or {}
+    takes = int(p.get("takes") or (rec.get("takes", 3) if ref_path is not None else 1))
+    whisper = _whisper_dir() if takes > 1 else None
+
+    await _make_room_for(worker, ctx)
+    ctx.progress(0.05, t(f"starte {worker.name}", f"starting {worker.name}"))
+    worker.start(model_dir)
+    if not await worker.wait_until_ready():
+        raise RuntimeError(t(f"{worker.name} nicht gestartet (Timeout). Details: /api/backend/log?worker={worker.key}",
+                             f"{worker.name} did not start (timeout). Details: /api/backend/log?worker={worker.key}"))
+    ctx.progress(0.15, t(f"spricht {takes} Take(s)", f"speaking {takes} take(s)"))
+    out_name = f"{db.new_id('tts')}.wav"
+    payload: dict[str, Any] = {
+        "model_path": str(model_dir), "text": p["text"], "language": lang, "takes": takes,
+        "seed": p.get("seed"), "output_path": str(config.ASSET_DIR / out_name), "lang": i18n.lang(),
+        "exaggeration": float(p.get("exaggeration") or rec.get("exaggeration", 0.5)),
+        "cfg_weight": float(p["cfg_weight"] if p.get("cfg_weight") is not None else rec.get("cfg_weight", 0.5)),
+        "work_dir": str(config.DATA_DIR / "tmp" / "tts"),
+    }
+    if ref_path is not None:
+        payload |= {"ref_audio_path": str(ref_path), "ref_start_s": p.get("voice_start_s"),
+                    "ref_end_s": p.get("voice_end_s")}
+        if sv_dir is not None and sv_dir.exists():
+            payload["sv_model_path"] = str(sv_dir)
+    if whisper is not None:
+        payload["asr_model_path"] = str(whisper)
+    try:
+        result = await worker.generate(payload, timeout=300.0 + 90.0 * takes)
+    except RuntimeError as exc:
+        if "abgebrochen" in str(exc):
+            raise asyncio.CancelledError() from exc
+        raise
+    created: list[str] = []
+    for take in result.get("takes") or []:
+        meta: dict[str, Any] = {
+            "speech": True, "text": p["text"], "voice": "", "mode": "clone" if ref_path is not None else "builtin",
+            "language": result.get("language"), "seed": take.get("seed"), "seconds": take.get("seconds"),
+            "sample_rate": result.get("sample_rate"), "gen_s": take.get("gen_s"), "rank": take.get("rank"),
+            "takes": len(result.get("takes") or []), "exaggeration": result.get("exaggeration"),
+            "cfg_weight": result.get("cfg_weight"), "watermark": result.get("watermark"),
+        }
+        for key in ("similarity", "heard", "word_errors", "words_ok"):
+            if key in take:
+                meta[key] = take[key]
+        if ref_path is not None:
+            meta |= {"voice_asset_id": p["voice_asset_id"], "voice_reference": result.get("reference")}
+        name = Path(take["output_path"]).name
+        asset = db.create_asset(kind="audio", filename=name, job_id=job.id, prompt=p["text"], model_id=entry["id"],
+                                meta=meta)
+        created.append(asset.id)
+    if not created:
+        raise RuntimeError(t("Chatterbox lieferte keinen Take.", "Chatterbox returned no take."))
+    return created
 
 
 async def _jeveration(job: Job, ctx: JobContext, entry: dict[str, Any]) -> list[str]:

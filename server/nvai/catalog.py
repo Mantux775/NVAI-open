@@ -1602,6 +1602,12 @@ AUDIO_MODELS: list[dict[str, Any]] = [
 
 QWEN3TTS_ALLOW = ["*.json", "*.safetensors", "*.txt"]
 QWEN3TTS_LANGUAGES = ["auto", "de", "en", "fr", "es", "it", "pt", "ru", "zh", "ja", "ko"]
+# Chatterbox: die Sprachen, für die das venv alles mitbringt (Chinesisch, Japanisch, Russisch und Hebräisch bräuchten
+# eigene Pakete für Silbentrennung, Lesung und Betonung; die spricht Qwen3-TTS)
+CHATTERBOX_LANGUAGES = ["ar", "da", "de", "el", "en", "es", "fi", "fr", "hi", "it", "ko", "ms", "nl", "no", "pl", "pt",
+                        "sv", "sw", "tr"]
+CHATTERBOX_ALLOW = ["t3_mtl23ls_v3.safetensors", "s3gen.pt", "ve.pt", "conds.pt", "grapheme_mtl_merged_expanded_v1.json",
+                    "Cangjie5_TC.json", "README.md"]
 SPEECH_MODELS: list[dict[str, Any]] = [
     {
         "id": "qwen3-tts-1.7b",
@@ -1654,6 +1660,72 @@ SPEECH_MODELS: list[dict[str, Any]] = [
                 "Die Stimme in einem Satz beschreiben: Geschlecht, Alter, Tonlage, Tempo und Stimmung, etwa "
                 "„eine ruhige, tiefe Männerstimme, etwa fünfzig, warm und leicht rau“. Der Text wird so "
                 "gesprochen, wie er dasteht; Satzzeichen setzen Pausen."
+            ),
+            "best_for_task": "voice_design",
+        },
+    },
+    {
+        # Chatterbox Multilingual V3 (seit 1.9.8, Resemble AI, MIT): Stimme aus einer Aufnahme in 19 Sprachen, auch die,
+        # die Qwen3-TTS fehlen (Türkisch u. a.). Worker server/workers/chatterbox_worker.py im eigenen venv; die zweite
+        # Datei (WavLM-SV) misst nur, wie ähnlich jeder Take der Stimmprobe ist, und sortiert danach.
+        # Gemessen 14.12.2026 (RTX 5060 Ti): eine echte türkische Stimme 0,92-0,96 WavLM-Ähnlichkeit, LTX-Stimme 0,76; dieselbe
+        # Stimme auf Englisch und Deutsch 0,90-0,96 gegen 0,47-0,95 mit Qwen3-TTS (notizen/audio.md).
+        "id": "chatterbox-multilingual-v3",
+        "name": "Chatterbox Multilingual V3",
+        "kind": "speech",
+        "family": "chatterbox",
+        "workflow": "chatterbox",
+        "files": [
+            {"repo": "ResembleAI/chatterbox", "revision": "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18", "snapshot": True,
+             "target": "chatterbox/multilingual-v3", "check": "t3_mtl23ls_v3.safetensors",
+             "allow_patterns": CHATTERBOX_ALLOW},
+            {"repo": "microsoft/wavlm-base-plus-sv", "revision": "feb593a6c23c1cc3d9510425c29b0a14d2b07b1e",
+             "snapshot": True, "target": "chatterbox/wavlm-base-plus-sv", "check": "pytorch_model.bin",
+             "allow_patterns": ["config.json", "preprocessor_config.json", "pytorch_model.bin", "README.md"]},
+        ],
+        "size_gb": 3.61,
+        "vram_gb": 4,
+        "license": "MIT",
+        "commercial_ok": True,
+        "best_for": "Stimme aus einer Aufnahme, in 19 Sprachen, auch Türkisch",
+        "description": (
+            "Chatterbox Multilingual V3 von Resemble AI übernimmt eine Stimme aus rund zehn Sekunden Aufnahme, ohne "
+            "Training, und spricht damit 19 Sprachen: neben Deutsch und Englisch auch die, die Qwen3-TTS fehlen, etwa "
+            "Türkisch, Niederländisch, Polnisch, Schwedisch, Arabisch und Hindi. NVAI-open sucht aus der Aufnahme "
+            "selbst das beste Stück, rechnet auf Wunsch mehrere Takes, misst jeden auf Stimmähnlichkeit und richtige "
+            "Wörter (mit Whisper aus dem Bereich „Audio“, wenn eingerichtet) und legt den besten nach vorn. Jede "
+            "Ausgabe trägt ein unhörbares Wasserzeichen (Perth), das sie als KI-Stimme ausweist."
+        ),
+        "pros": [
+            "MIT: kommerziell ohne Umsatzgrenze",
+            "Gemessen: eine echte türkische Stimme 0,92–0,96 ähnlich (so nah wie seine eigenen Aufnahmen "
+            "untereinander, 0,93–0,99); dieselbe Stimme auf Englisch und Deutsch 0,90–0,96 (Qwen3-TTS 0,47–0,95)",
+            "Trifft die Tonlage: 139–162 Hz bei einem Sprecher mit 152 Hz (Qwen3-TTS auf Deutsch 200–218 Hz)",
+            "Rund 5 s je Satz auf der RTX 5060 Ti, 3,6 GB Grafikspeicher",
+            "Mehrere Takes in einem Auftrag, der beste zuerst; falsche Wörter (oft Namen) rutschen nach hinten",
+        ],
+        "cons": [
+            "Keine Stimme aus einer Beschreibung: ohne Aufnahme spricht eine eingebaute Stimme (dafür Qwen3-TTS)",
+            "Kein Gesang",
+            "Ausdruck nur grob steuerbar (exaggeration 0,5 ruhig, 0,7 angespannt); die Betonung anhören",
+            "Chinesisch, Japanisch, Russisch und Hebräisch hier nicht eingerichtet: dafür Qwen3-TTS",
+            "Auf Radeons (ROCm) noch nicht gemessen",
+            "Stimmen nur aus Aufnahmen übernehmen, deren Sprecher zugestimmt haben",
+            "Das Messmodell WavLM-SV (0,4 GB) steht unter CC BY-SA 3.0; es bewertet nur, die Stimme kommt von "
+            "Chatterbox",
+        ],
+        "features": {
+            "languages": CHATTERBOX_LANGUAGES,
+            "voice_design": False,
+            "voice_clone": True,
+            "takes": 6,
+            "max_chars": 300,
+            "recommended": {"takes": 3, "exaggeration": 0.5, "cfg_weight": 0.5},
+            "best_for_task": "voice_clone",
+            "prompt_hint": (
+                "Eine Aufnahme der Stimme wählen (Ton oder Video, am besten 8–10 s durchgehend gesprochen, ohne Musik); "
+                "NVAI-open nimmt das beste Stück selbst. Die Sprache des Textes angeben. Ruhige Sätze mit Ausdruck "
+                "0,5, angespannte oder laute mit 0,7 und Bindung 0,3. Drei Takes rechnen und anhören."
             ),
         },
     },
@@ -3692,9 +3764,11 @@ KIND_LABELS = {"image": "Bild", "audio": "Audio", "speech": "Sprache", "video": 
 # INT8-Fassungen, die ab RTX 20 nativ laufen.
 # LTX-2.5 ist das empfohlene Videomodell (Nutzerwunsch 24.10.2026).
 RECOMMENDED_FP4 = ["qwen-image-2512-nvfp4", "flux3-klein-nvfp4", "krea2-turbo-nvfp4", "moss-image-sft-int8",
-                   "ltx25-distilled-nvfp4", "seedvr2-7b-nvfp4", "talkinghead-ampixa"]
+                   "ltx25-distilled-nvfp4", "seedvr2-7b-nvfp4", "talkinghead-ampixa",
+                   "qwen3-tts-1.7b", "chatterbox-multilingual-v3"]
 RECOMMENDED_OLDER = ["qwen-image-2512-int8", "flux3-klein-int8", "krea2-turbo-int8", "moss-image-sft-int8",
-                     "z-image-int8", "ltx25-distilled-int8", "seedvr2-7b-int8", "talkinghead-ampixa"]
+                     "z-image-int8", "ltx25-distilled-int8", "seedvr2-7b-int8", "talkinghead-ampixa",
+                     "qwen3-tts-1.7b", "chatterbox-multilingual-v3"]
 # W4A8 statt INT8 (seit 1.8.0) auf RTX 30/40 (ab compute capability 8.0, ohne FP4), wenn die INT8-Fassung nicht in den
 # Grafikspeicher passt (registry._w4a8_swap): 4-Bit-Gewichte, gerechnet mit denselben INT8-Kernen. Gemessen auf der RTX
 # 5060 Ti: LTX-2.5 W4A8 so schnell wie NVFP4 (720p 60 statt 62 s, 1080p 170 statt 172 s), gleichwertiges Bild; laut
@@ -3703,7 +3777,8 @@ W4A8_TWINS = {"ltx25-distilled-int8": "ltx25-distilled-w4a8"}
 # Radeon RX 9000 (RDNA4) ab 16 GB: FP8 in Hardware, bf16 wo es kein FP8 gibt (siehe „Fassungen für AMD Radeon“).
 # Z-Image in bf16 (12,3 GB) statt INT8; LTX-2.5 gibt es offiziell nur in bf16 (42 GB), INT8 und NVFP4 -- INT8 bleibt.
 RECOMMENDED_AMD_RDNA4 = ["qwen-image-2512-fp8", "flux3-klein-bf16", "krea2-turbo-fp8", "moss-image-sft-bf16",
-                         "z-image", "ltx25-distilled-int8", "seedvr2-7b-fp8", "talkinghead-ampixa"]
+                         "z-image", "ltx25-distilled-int8", "seedvr2-7b-fp8", "talkinghead-ampixa",
+                         "qwen3-tts-1.7b", "chatterbox-multilingual-v3"]
 
 # Karten ohne CUDA und ROCm (aeltere Radeons RX 5000/Vega/Polaris, Intel; GitHub-Issue #3, registry._no_rocm_advice).
 # Seit 0.5.35 rechnen Bilder (SDXL) und Videos (Wan 2.1 1.3B) ueber die Vulkan-Engine (sdcpp.py); DirectML (0.5.33,

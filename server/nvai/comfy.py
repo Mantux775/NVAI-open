@@ -806,6 +806,44 @@ async def tag_attention(graph: dict[str, Any], tag: str) -> bool:
     return True
 
 
+MASK_CHUNK_NODE = "NVAIMaskedAttentionChunks"
+_GUIDERS = ("LTXVDualCFGGuider", "CFGGuider", "BasicGuider")
+
+
+def _needs_mask_chunks() -> bool:
+    """Radeons (ROCm) bekommen den Knoten; NVAI_MASK_CHUNKS=1 erzwingt ihn zum Testen, =0 schaltet ihn ab."""
+    import os
+
+    forced = os.getenv("NVAI_MASK_CHUNKS")
+    if forced in ("0", "1"):
+        return forced == "1"
+    return gpu.vendor() == "amd" and not gpu.cpu_mode()
+
+
+async def chunk_masked_attention(graph: dict[str, Any]) -> bool:
+    """Seit 1.9.8: In Graphen mit Guide-Maske (LTXVAddGuide mit Stärke ungleich 1: Endbild, Schleife) auf Radeons den
+    Knoten setzen, der maskierte Attention in Stücke teilt (comfy_nodes/nvai_mask_chunks.py). Grund: Auf einer RX
+    9060 XT brach die Schleife in `_attention_with_guide_mask` ab (#5), bei 704 x 1280 mit 193 Bildern wären es 16,7 Mrd.
+    Maskenelemente je Aufruf. Ohne Guide-Maske, auf NVIDIA und mit einem ComfyUI ohne den Knoten bleibt der Graph."""
+    if not _needs_mask_chunks():
+        return False
+    guides = [n for n in graph.values() if n.get("class_type") == "LTXVAddGuide"
+              and float((n.get("inputs") or {}).get("strength", 1.0)) != 1.0]
+    guiders = [n for n in graph.values() if n.get("class_type") in _GUIDERS and "model" in (n.get("inputs") or {})]
+    if not guides or not guiders or not await has_node(MASK_CHUNK_NODE):
+        return False
+    done: dict[str, str] = {}
+    for g in guiders:
+        src = g["inputs"]["model"]
+        key = repr(src)
+        if key not in done:
+            nid = str(max(int(k) for k in graph if str(k).isdigit()) + 1)
+            graph[nid] = {"class_type": MASK_CHUNK_NODE, "inputs": {"model": src, "max_elements": 2 ** 30}}
+            done[key] = nid
+        g["inputs"]["model"] = [done[key], 0]
+    return True
+
+
 def attention_meta(tag: str) -> dict[str, Any]:
     """Was der zählende Knoten gemeldet hat, zusammengefasst über alle Durchgänge (LTX-2.5 zwei Stufen, Wan 2.2 A14B
     zwei Experten): {"int8_attention_check": {"ran", "int8_calls", "pytorch_calls", "errors", "error", "passes",

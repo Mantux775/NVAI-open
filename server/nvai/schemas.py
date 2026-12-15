@@ -180,7 +180,10 @@ class GenerateAudioRequest(BaseModel):
                           "(assets/Studio/<Name>) statt in den Verlauf, etwa Start- oder Referenzbilder fuer das Projekt")
 
 
-SpeechLanguage = Literal["auto", "de", "en", "fr", "es", "it", "pt", "ru", "zh", "ja", "ko"]
+# Qwen3-TTS: auto, de, en, fr, es, it, pt, ru, zh, ja, ko; Chatterbox (seit 1.9.8) dazu ar, da, el, fi, hi, ms, nl, no,
+# pl, sv, sw, tr (registry.pick_speech_model wählt das Modell, das die Sprache spricht)
+SpeechLanguage = Literal["auto", "de", "en", "fr", "es", "it", "pt", "ru", "zh", "ja", "ko", "ar", "da", "el", "fi", "hi",
+                         "ms", "nl", "no", "pl", "sv", "sw", "tr"]
 
 
 class GenerateSpeechRequest(BaseModel):
@@ -196,11 +199,24 @@ class GenerateSpeechRequest(BaseModel):
     voice_text: str = Field("", max_length=2000, description=(
         "Was in der Aufnahme gesagt wird, wortgenau: dann übernimmt das Modell auch Sprechweise und Betonung. "
         "Leer: nur der Stimmklang"))
-    language: SpeechLanguage = Field("auto", description="Sprache des Textes; auto erkennt sie selbst")
-    model_id: str | None = None
+    language: SpeechLanguage = Field("auto", description=(
+        "Sprache des Textes; auto erkennt sie selbst (nur Qwen3-TTS). Mit einer Aufnahme und einer Sprache wählt "
+        "NVAI-open Chatterbox, für Türkisch u. a. ebenso"))
+    model_id: str | None = Field(None, description="Leer = das passende Modell für Sprache und Stimme")
     seed: int | None = None
     project_id: str | None = Field(
         None, description="Studio-Projekt: Die Aufnahme kommt gleich in seinen Ordner statt in den Verlauf")
+    # Chatterbox (seit 1.9.8)
+    takes: int | None = Field(None, ge=1, le=6, description=(
+        "Chatterbox: so viele Takes (Seed, Seed+1 ...), gemessen auf Stimmähnlichkeit und richtige Wörter, der beste "
+        "zuerst. Leer = 3 mit einer Aufnahme, sonst 1"))
+    exaggeration: float | None = Field(None, ge=0.25, le=2.0, description=(
+        "Chatterbox: Ausdruck, 0,5 ruhig (Vorgabe), 0,7 angespannt oder laut"))
+    cfg_weight: float | None = Field(None, ge=0.0, le=1.0, description=(
+        "Chatterbox: Bindung an Stimmprobe und Tempo, 0,5 (Vorgabe); mit mehr Ausdruck 0,3"))
+    voice_start_s: float | None = Field(None, ge=0, description=(
+        "Chatterbox: Ausschnitt der Aufnahme (Start in s); leer = NVAI-open sucht das beste 10-s-Stück"))
+    voice_end_s: float | None = Field(None, ge=0, description="Chatterbox: Ende des Ausschnitts in s")
 
 
 class GenerateVideoRequest(BaseModel):

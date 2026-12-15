@@ -1,0 +1,25 @@
+# Chatterbox Multilingual (seit 1.9.8): eigenes venv ohne PyTorch, der Worker nimmt PyTorch aus dem venv von ComfyUI.
+# Der Code von Chatterbox selbst kommt mit dem Setup (external\chatterbox\code, Commit in build-setup.ps1).
+# Erzeugen: uv pip compile chatterbox.in --python-version 3.12 --python-platform windows --generate-hashes
+#           --no-emit-package torch --no-emit-package torchaudio -o chatterbox.lock
+numpy>=2.0,<2.6
+librosa==0.11.0
+s3tokenizer==0.3.0
+transformers==5.2.0
+diffusers==0.29.0
+conformer==0.3.2
+safetensors==0.5.3
+# Perth (Wasserzeichen) kommt wie Chatterbox als Code mit dem Setup (PyPI hat nur 1.0.1); seine Pakete:
+pyyaml
+pydub
+# torchaudio 2.11.1 laeuft mit dem PyTorch 2.14 von ComfyUI (Resample, kaldi.fbank, Spectrogram gemessen 14.12.2026)
+torchaudio==2.11.1
+pyloudnorm==0.2.0
+omegaconf==2.4.0
+einops
+tqdm
+huggingface-hub
+fastapi
+uvicorn
+soundfile
+pydantic

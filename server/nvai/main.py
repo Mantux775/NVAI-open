@@ -226,6 +226,8 @@ API_FEATURES = [
     "studio_reformat",  # Studio: Fassung in anderem Format, POST …/reformat und …/scenes/{sid}/reframe (1.9.5)
     "face_fix_person",  # Gesicht nachrechnen in Bildern unter 30 px Augenabstand über die ganze Person (1.9.5)
     "vram_headroom",    # Speicherreserve: PUT /api/attention {"headroom": bool}, Zustand in GET /api/attention (1.9.5)
+    "speech_clone",     # Chatterbox (1.9.8): Stimme aus Aufnahme in 19 Sprachen, takes/exaggeration/cfg_weight, Modell nach Sprache
+    "masked_attention_chunks",  # Endbild/Schleife auf Radeons: maskierte Attention in Stücken (1.9.8)
 ]
 
 
@@ -1249,15 +1251,7 @@ async def generate_talking_photo(req: TalkingPhotoRequest) -> Job:
     else:
         # Mit Text spricht erst die Sprecherstimme: seit 1.8.1 vorab geprüft wie /api/generate/speech (vorher scheiterte
         # der Auftrag erst nach der Warteschlange)
-        speech_id = req.speech_model_id or registry.get_active_model("speech")
-        speech = registry.get_entry(speech_id) if speech_id else None
-        if speech is None or speech.get("kind") != "speech":
-            raise HTTPException(409, t("Kein Sprachmodell installiert. Unter „Modelle“ Qwen3-TTS laden.",
-                                       "No speech model installed. Download Qwen3-TTS under “Models”."))
-        if not audiocpp.handles(speech, "speech") and not mesh_workers.get(speech["workflow"]).is_set_up():
-            raise HTTPException(409, t("Die Sprecherstimme ist nicht eingerichtet: „NVAI-open reparieren“ im "
-                                       "Startmenü ausführen.", "The narrator voice is not set up: run “Repair "
-                                       "NVAI-open” from the Start menu."))
+        _check_speech(req.language, req.speech_model_id, req.voice_asset_id, req.voice)
     from . import talkinghead
     photo = db.asset_file(image.filename)
     if photo is None or not talkinghead.photo_readable(photo):
@@ -1451,23 +1445,45 @@ async def generate_audio(req: GenerateAudioRequest) -> Job:
     return await jobs.submit("txt2audio", _job_params(req))
 
 
+def _check_speech(language: str | None, model_id: str | None, voice_asset_id: str | None, voice: str) -> str:
+    """Prüft vorab, ob ein Sprachmodell den Auftrag sprechen kann, und gibt seine ID zurück (seit 1.9.8 gewählt nach
+    Sprache und Stimme, registry.pick_speech_model: Türkisch und Stimmen aus echten Aufnahmen mit Chatterbox)."""
+    clone_meta: dict[str, Any] | None = None
+    if voice_asset_id:
+        ref = db.get_asset(voice_asset_id)
+        if ref is None:
+            raise HTTPException(404, t(f"Aufnahme nicht gefunden: {voice_asset_id}",
+                                       f"Recording not found: {voice_asset_id}"))
+        clone_meta = {**(ref.meta or {}), "model_id": ref.model_id}
+    mid = registry.pick_speech_model(language, model_id, clone_meta, bool((voice or "").strip()))
+    entry = registry.get_entry(mid) if mid else None
+    if entry is None or entry.get("kind") != "speech":
+        raise HTTPException(409, t("Kein Sprachmodell installiert. Unter „Modelle“ Qwen3-TTS (Stimme aus einer "
+                                   "Beschreibung) oder Chatterbox (Stimme aus einer Aufnahme, 19 Sprachen) laden.",
+                                   "No speech model installed. Download Qwen3-TTS (a voice from a description) or "
+                                   "Chatterbox (a voice from a recording, 19 languages) under “Models”."))
+    lang = (language or "auto").lower()
+    if lang != "auto" and lang not in registry.speech_languages(entry):
+        raise HTTPException(409, f"{entry['name']}: " + registry.speech_missing_hint(lang))
+    if entry.get("family") == "chatterbox" and lang == "auto":
+        raise HTTPException(422, t("Chatterbox braucht die Sprache des Textes (language, etwa tr, de oder en).",
+                                   "Chatterbox needs the language of the text (language, e.g. tr, de or en)."))
+    # Karten ohne CUDA/ROCm sprechen ueber audio.cpp (Vulkan, seit 0.5.35) und brauchen den Worker nicht
+    if not audiocpp.handles(entry, "speech") and not mesh_workers.get(entry["workflow"]).is_set_up():
+        raise HTTPException(409, t(f"{entry['name']} ist nicht eingerichtet: „NVAI-open reparieren“ im Startmenü "
+                                   "ausführen.", f"{entry['name']} is not set up: run “Repair NVAI-open” from the "
+                                   "Start menu."))
+    return mid
+
+
 @app.post("/api/generate/speech", response_model=Job)
 async def generate_speech(req: GenerateSpeechRequest) -> Job:
-    """Sprecherstimme (seit 0.5.21): Text zu Sprache mit Qwen3-TTS, Stimme aus einer Beschreibung oder Aufnahme."""
-    if req.voice_asset_id and db.get_asset(req.voice_asset_id) is None:
-        raise HTTPException(404, t(f"Aufnahme nicht gefunden: {req.voice_asset_id}",
-                                   f"Recording not found: {req.voice_asset_id}"))
-    model_id = req.model_id or registry.get_active_model("speech")
-    entry = registry.get_entry(model_id) if model_id else None
-    if entry is None or entry.get("kind") != "speech":
-        raise HTTPException(409, t("Kein Sprachmodell installiert. Unter „Modelle“ Qwen3-TTS laden.",
-                                   "No speech model installed. Download Qwen3-TTS under “Models”."))
-    # Karten ohne CUDA/ROCm sprechen ueber audio.cpp (Vulkan, seit 0.5.35) und brauchen den Qwen3-TTS-Worker nicht
-    if not audiocpp.handles(entry, "speech") and not mesh_workers.get(entry["workflow"]).is_set_up():
-        raise HTTPException(409, t("Die Sprecherstimme ist nicht eingerichtet: „NVAI-open reparieren“ im Startmenü "
-                                   "ausführen.", "The narrator voice is not set up: run “Repair NVAI-open” from the "
-                                   "Start menu."))
-    return await jobs.submit("tts", _job_params(req))
+    """Sprecherstimme (seit 0.5.21): Text zu Sprache mit Qwen3-TTS (Stimme aus einer Beschreibung oder Aufnahme) oder
+    seit 1.9.8 Chatterbox (Stimme aus einer Aufnahme in 19 Sprachen, mehrere Takes, der beste zuerst)."""
+    model_id = _check_speech(req.language, req.model_id, req.voice_asset_id, req.voice)
+    params = _job_params(req)
+    params["model_id"] = model_id  # die Wahl festhalten: Verlauf und „Wiederholen“ zeigen, welches Modell sprach
+    return await jobs.submit("tts", params)
 
 
 @app.post("/api/generate/video", response_model=Job)

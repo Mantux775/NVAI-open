@@ -50,7 +50,7 @@ Gemma 4 (Apache-2.0), alle Teile von Wan 2.2 stehen unter Apache-2.0.
 | Nur ein paar Worte Prompt | erst **✨ Prompt ausbauen**, dann jedes Modell |
 | Video mit Ton | **LTX-2.5** |
 | Instrumentalmusik / Soundeffekte | **Stable Audio 3** / **Stable Audio Open** |
-| Sprecherstimme, Dialogzeilen | **Qwen3-TTS** |
+| Sprecherstimme, Dialogzeilen | **Qwen3-TTS** (beschriebene Stimme), **Chatterbox** (Stimme einer echten Person aus einer Aufnahme, Türkisch und 18 weitere Sprachen) |
 | 3D-Modell aus einem Bild | **TripoSG** (Form) oder **TRELLIS.2** (mit Texturen) |
 | Altes Foto restaurieren oder einfärben | Reiter **„Restaurieren“**: FLUX 3 und SeedVR2 |
 | Historisch genaue Fahrzeuge (Panzer IV, Kübelwagen …) | **keins**, siehe [Bekannte Fallen](#bekannte-fallen) |
@@ -693,9 +693,21 @@ curl -X POST http://127.0.0.1:8100/api/generate/text-restore -H "Content-Type: a
 
 | Modell | Wofür | Gemessen | Lizenz |
 |---|---|---|---|
-| Qwen3-TTS 1.7B (`qwen3-tts-1.7b`) | Sprecherstimme und Dialogzeilen in 10 Sprachen, darunter Deutsch und Englisch | 5,8 s Sprache in 2,3 s; eine übernommene Stimme in 2 s | Apache-2.0 |
+| Qwen3-TTS 1.7B (`qwen3-tts-1.7b`) | eine Stimme aus einer Beschreibung; 10 Sprachen, darunter Deutsch und Englisch | 5,8 s Sprache in 2,3 s; eine übernommene Stimme in 2 s | Apache-2.0 |
+| Chatterbox Multilingual V3 (`chatterbox-multilingual-v3`, seit 1.9.8) | eine Stimme aus der Aufnahme einer echten Person; 19 Sprachen, darunter Türkisch, Niederländisch, Polnisch, Schwedisch, Dänisch, Norwegisch, Finnisch, Griechisch, Arabisch, Hindi, Malaiisch, Suaheli | 3 s Sprache in rund 5 s je Take; Ähnlichkeit zum echten Sprecher 0,90–0,96 | MIT (Bewertungsmodell WavLM-SV: CC BY-SA 3.0) |
 
-Die Stimme kommt aus einer Beschreibung oder aus einer Aufnahme:
+**Welches?** NVAI-open wählt selbst nach Sprache und Stimme: beschriebene Stimme → Qwen3-TTS; Aufnahme einer echten
+Person mit Sprache → Chatterbox; eine Sprache, die nur Chatterbox spricht (Türkisch …) → Chatterbox. Gemessen: Dieselbe
+echte Stimme auf Englisch und Deutsch kam mit Chatterbox auf 0,90–0,96 Ähnlichkeit, mit Qwen3-TTS auf 0,47–0,95, und
+Chatterbox traf die Tonlage (139–162 Hz bei einem Sprecher mit 152 Hz; Qwen3-TTS auf Deutsch 200–218 Hz).
+
+**Chatterbox** sucht sich das beste 10-s-Stück der Aufnahme selbst (ein Video mit Ton geht auch), rechnet drei Takes,
+bewertet jeden auf Stimmähnlichkeit und, wenn der Bereich „Audio“ Whisper large-v3 hat, auf die richtigen Wörter, und
+zeigt den besten zuerst; Takes mit einem falschen Wort (oft ein Name) rutschen nach hinten. „Ausdruck“: ruhig,
+lebhaft oder angespannt. Eine Stimme aus einer Beschreibung kann es nicht, und jede Ausgabe trägt ein unhörbares
+Wasserzeichen (Perth), das sie als KI-Stimme ausweist. Auf Radeons noch nicht gemessen.
+
+**Qwen3-TTS:** Die Stimme kommt aus einer Beschreibung oder aus einer Aufnahme:
 
 - **Beschreiben** in einem Satz: Geschlecht, Alter, Tonlage, Tempo und Stimmung, etwa „eine ruhige, tiefe
   Männerstimme, etwa fünfzig, warm und leicht rau“. Dieselbe Beschreibung klingt mit jedem Seed anders: Im Test lag die
@@ -719,6 +731,9 @@ curl -X POST http://127.0.0.1:8100/api/generate/speech -H "Content-Type: applica
 curl -X POST http://127.0.0.1:8100/api/generate/speech -H "Content-Type: application/json" -d '{
   "text": "Morgen früh geht es weiter, dann zeige ich euch den Keller.", "voice_asset_id": "<Asset-ID der ersten Zeile>",
   "voice_text": "Willkommen in der alten Mühle. Hier wurde früher Korn gemahlen, heute erzählt sie Geschichten.", "language": "de"}'
+# Stimme einer echten Person aus einer Aufnahme (Video oder Ton), Türkisch, drei bewertete Takes, der beste zuerst
+curl -X POST http://127.0.0.1:8100/api/generate/speech -H "Content-Type: application/json" -d '{
+  "text": "Bunu bir daha asla yapma!", "voice_asset_id": "ast_...", "language": "tr", "exaggeration": 0.7, "cfg_weight": 0.3}'
 ```
 
 Aus Claude Code geht dasselbe mit dem MCP-Werkzeug `generate_speech`.

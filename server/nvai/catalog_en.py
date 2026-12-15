@@ -986,6 +986,40 @@ EN: dict[str, dict[str, Any]] = {
             "pauses."
         )},
     },
+    "chatterbox-multilingual-v3": {
+        "best_for": "A voice from a recording, in 19 languages, Turkish included",
+        "description": (
+            "Chatterbox Multilingual V3 by Resemble AI takes a voice over from about ten seconds of recording, without "
+            "training, and speaks 19 languages with it: besides English and German also those Qwen3-TTS lacks, such "
+            "as Turkish, Dutch, Polish, Swedish, Arabic and Hindi. NVAI-open picks the best stretch of the recording "
+            "itself, renders several takes on request, measures each for voice similarity and the right words (with "
+            "Whisper from the \"Audio\" area, if set up) and puts the best one first. Every output carries an "
+            "inaudible watermark (Perth) that marks it as an AI voice."
+        ),
+        "pros": [
+            "MIT: commercial use without a revenue cap",
+            "Measured: a real Turkish voice at 0.92-0.96 similarity (as close as his own recordings to each other, "
+            "0.93-0.99); the same voice in English and German 0.90-0.96 (Qwen3-TTS 0.47-0.95)",
+            "Hits the pitch: 139-162 Hz for a speaker at 152 Hz (Qwen3-TTS in German 200-218 Hz)",
+            "About 5 s per sentence on an RTX 5060 Ti, 3.6 GB of graphics memory",
+            "Several takes in one job, the best first; wrong words (often names) move to the back",
+        ],
+        "cons": [
+            "No voice from a description: without a recording a built-in voice speaks (use Qwen3-TTS for that)",
+            "No singing",
+            "Expression only roughly adjustable (exaggeration 0.5 calm, 0.7 tense); listen to the intonation",
+            "Chinese, Japanese, Russian and Hebrew are not set up here: use Qwen3-TTS for those",
+            "Not measured on Radeons (ROCm) yet",
+            "Only take voices over from recordings whose speakers agreed",
+            "The measuring model WavLM-SV (0.4 GB) is under CC BY-SA 3.0; it only rates, the voice comes from "
+            "Chatterbox",
+        ],
+        "features": {"prompt_hint": (
+            "Pick a recording of the voice (audio or video, ideally 8-10 s of continuous speech, no music); NVAI-open "
+            "takes the best stretch itself. Give the language of the text. Calm lines with expression 0.5, tense or "
+            "loud ones with 0.7 and pace 0.3. Render three takes and listen."
+        )},
+    },
     # ------------------------------------------------------------ VIDEO
     "wan21-t2v-1.3b": {
         "best_for": "The entry point to video — runs comfortably on 16 GB",

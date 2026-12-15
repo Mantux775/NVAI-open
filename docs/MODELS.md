@@ -50,7 +50,7 @@ in the EU, the UK and South Korea; the Kandinsky 6 sound VAE: non-commercial). L
 | Only a few words of prompt | first **✨ Expand prompt**, then any model |
 | Video with sound | **LTX-2.5** |
 | Instrumental music / sound effects | **Stable Audio 3** / **Stable Audio Open** |
-| Narrator voice, dialogue lines | **Qwen3-TTS** |
+| Narrator voice, dialogue lines | **Qwen3-TTS** (described voice), **Chatterbox** (a real person's voice from a recording, Turkish and 18 more languages) |
 | 3D model from an image | **TripoSG** (shape) or **TRELLIS.2** (with textures) |
 | Restore or colorize an old photo | the **Restore** tab: FLUX 3 and SeedVR2 |
 | Historically accurate vehicles (Panzer IV, Kübelwagen …) | **none**, see [Known pitfalls](#known-pitfalls) |
@@ -687,9 +687,21 @@ curl -X POST http://127.0.0.1:8100/api/generate/text-restore -H "Content-Type: a
 
 | Model | Use for | Measured | License |
 |---|---|---|---|
-| Qwen3-TTS 1.7B (`qwen3-tts-1.7b`) | narrator voice and dialogue lines in 10 languages, including English and German | 5.8 s of speech in 2.3 s; a voice taken over in 2 s | Apache-2.0 |
+| Qwen3-TTS 1.7B (`qwen3-tts-1.7b`) | a voice from a description; 10 languages, including English and German | 5.8 s of speech in 2.3 s; a voice taken over in 2 s | Apache-2.0 |
+| Chatterbox Multilingual V3 (`chatterbox-multilingual-v3`, since 1.9.8) | a voice from a recording of a real person; 19 languages, among them Turkish, Dutch, Polish, Swedish, Danish, Norwegian, Finnish, Greek, Arabic, Hindi, Malay, Swahili | 3 s of speech in about 5 s per take; similarity to the real speaker 0.90–0.96 | MIT (the rating model WavLM-SV: CC BY-SA 3.0) |
 
-The voice comes from a description or from a recording:
+**Which one?** NVAI-open picks it for you by language and voice: a described voice → Qwen3-TTS; a recording of a real
+person with a language → Chatterbox; a language only Chatterbox speaks (Turkish …) → Chatterbox. Measured: the same real
+voice speaking English and German came out 0.90–0.96 similar with Chatterbox and 0.47–0.95 with Qwen3-TTS, and
+Chatterbox kept the speaker's pitch (139–162 Hz for a speaker at 152 Hz; Qwen3-TTS in German 200–218 Hz).
+
+**Chatterbox** picks the best 10 s of the recording itself (a video with sound works too), renders three takes, rates
+each for voice similarity and, if the Audio area has Whisper large-v3, for the right words, and shows the best first;
+takes with a wrong word (often a name) move to the back. "Expression": calm, lively or tense. It cannot make a voice
+from a description, and every output carries an inaudible watermark (Perth) marking it as AI-generated. Not yet
+measured on Radeons.
+
+**Qwen3-TTS:** the voice comes from a description or from a recording:
 
 - **Describe it** in one sentence: gender, age, pitch, pace and mood, for example "a calm, deep male voice, about fifty,
   warm and slightly rough". The same description sounds different with every seed: in our test the deep male voice
@@ -713,6 +725,9 @@ curl -X POST http://127.0.0.1:8100/api/generate/speech -H "Content-Type: applica
 curl -X POST http://127.0.0.1:8100/api/generate/speech -H "Content-Type: application/json" -d '{
   "text": "Tomorrow morning we go on to the cellar.", "voice_asset_id": "<asset id of the first line>",
   "voice_text": "Welcome to the old mill. Grain used to be ground here, today it tells stories.", "language": "en"}'
+# a real person's voice from a recording (video or audio), Turkish, three rated takes, the best first
+curl -X POST http://127.0.0.1:8100/api/generate/speech -H "Content-Type: application/json" -d '{
+  "text": "Bunu bir daha asla yapma!", "voice_asset_id": "ast_...", "language": "tr", "exaggeration": 0.7, "cfg_weight": 0.3}'
 ```
 
 From Claude Code the same works with the MCP tool `generate_speech`.

@@ -110,6 +110,12 @@ QWEN3TTS_PORT = int(os.getenv("NVAI_QWEN3TTS_PORT", "8202"))
 JEVERATION_ROOT = Path(os.getenv("NVAI_JEVERATION_ROOT", ROOT / "external" / "jeveration"))
 JEVERATION_PORT = int(os.getenv("NVAI_JEVERATION_PORT", "8203"))
 
+# Chatterbox Multilingual (seit 1.9.8): Stimme aus einer Aufnahme in 19 Sprachen, vor allem die, die Qwen3-TTS fehlen
+# (Türkisch u. a.). Eigenes venv ohne PyTorch (das kommt aus dem venv von ComfyUI), der unveränderte Code von Chatterbox
+# und Perth unter code/ (mesh_workers.CHATTERBOX)
+CHATTERBOX_ROOT = Path(os.getenv("NVAI_CHATTERBOX_ROOT", ROOT / "external" / "chatterbox"))
+CHATTERBOX_PORT = int(os.getenv("NVAI_CHATTERBOX_PORT", "8204"))
+
 
 MODELS_UNREACHABLE: str | None = None  # Grund, wenn der Modellordner fehlt (externe Platte nicht angeschlossen)
 

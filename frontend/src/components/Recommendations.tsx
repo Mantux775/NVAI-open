@@ -186,6 +186,28 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
   ],
   speech: [
     {
+      head: t('Stimme einer echten Person: Chatterbox', 'A real person\'s voice: Chatterbox'),
+      text: t(
+        '„aus einer Aufnahme“ und die Sprache wählen (auch Türkisch und 18 weitere): Chatterbox sucht das beste 10-s-Stück '
+          + 'selbst, rechnet drei Takes und legt den besten nach vorn. Gemessen: 0,90–0,96 Ähnlichkeit zum echten '
+          + 'Sprecher, Qwen3-TTS 0,47–0,95; falsche Wörter (oft Namen) rutschen nach hinten. Am besten 8–10 s '
+          + 'durchgehend gesprochen, ohne Musik. Ausdruck „angespannt“ für laute Sätze.',
+        'Choose “from a recording” and the language (Turkish and 18 more too): Chatterbox finds the best 10 s itself, '
+          + 'renders three takes and puts the best first. Measured: 0.90–0.96 similarity to the real speaker, Qwen3-TTS '
+          + '0.47–0.95; wrong words (often names) move to the back. Ideally 8–10 s of continuous speech, no music. '
+          + 'Expression “tense” for loud lines.',
+      ),
+    },
+    {
+      head: t('Für Videos mit echten Personen', 'For videos with real people'),
+      text: t(
+        'LTX-2.5 erfindet jede Stimme neu (gemessen 0,76 zu einem echten Sprecher). Erst den Satz hier sprechen, den '
+          + 'besten Take wählen, dann unter Video „Ton vorgeben“: Die Lippen folgen ihm.',
+        'LTX-2.5 invents every voice anew (measured 0.76 to a real speaker). Speak the line here first, pick the best '
+          + 'take, then use it under Video as “Given sound”: the lips follow it.',
+      ),
+    },
+    {
       head: t('Stimme beschreiben: Qwen3-TTS', 'Describe the voice: Qwen3-TTS'),
       text: t(
         'Ein Satz mit Geschlecht, Alter, Tonlage, Tempo und Stimmung („eine ruhige, tiefe Männerstimme, etwa fünfzig, '
@@ -1157,8 +1179,8 @@ const TIP_BY_MODE: Partial<Record<RecommendationMode, string>> = {
     'Erste Wahl LTX-2.5: Bild und Ton in einem Durchgang, 5 s in rund 1,5 min.',
     'First choice LTX-2.5: picture and sound in one pass, 5 s in about 1.5 min.'),
   audio: t('Effekte mit Stable Audio Open, Musik mit Stable Audio 3.', 'Effects with Stable Audio Open, music with Stable Audio 3.'),
-  speech: t('Sprecherstimme mit Qwen3-TTS: Stimme beschreiben oder aus einer Aufnahme übernehmen.',
-    'Narrator voice with Qwen3-TTS: describe the voice or take it over from a recording.'),
+  speech: t('Stimme beschreiben mit Qwen3-TTS, Stimme einer echten Person aus einer Aufnahme mit Chatterbox (auch Türkisch).',
+    'Describe a voice with Qwen3-TTS, a real person\'s voice from a recording with Chatterbox (Turkish too).'),
   '3d': t(
     'Erst ein freigestelltes Bild ohne Boden und Schatten, dann das Mesh.',
     'First a cut-out image without floor and shadow, then the mesh.'),

@@ -9,6 +9,7 @@ import {
   fileUrl,
   LORA_BASE_LABEL,
   SPEECH_LANGUAGES,
+  SPEECH_EXPRESSION,
   TPS,
   type Asset,
   type ModelInfo,
@@ -1122,8 +1123,12 @@ function VoiceProps({ p, s, update }: { p: StudioProject; s: StudioScene; update
               'word for word; then also the way of speaking, otherwise only the sound of the voice')}
             onCommit={(v) => update({ params: { voice_text: v } })}
           />
-          <p className="muted small">{t('Die ersten 20 s zählen. Nur Aufnahmen, deren Sprecher zugestimmt haben.',
-            'The first 20 s count. Only recordings whose speakers agreed.')}</p>
+          <p className="muted small">{t('Mit einer Sprache spricht Chatterbox (seit 1.9.8): trifft eine echte Stimme gemessen '
+            + 'treuer, sucht das beste 10-s-Stück selbst, rechnet drei Takes und nimmt den besten; den Text der Aufnahme '
+            + 'braucht es nicht. Nur Aufnahmen, deren Sprecher zugestimmt haben.',
+            'With a language Chatterbox speaks (since 1.9.8): it matches a real voice measurably more closely, finds the '
+            + 'best 10 s itself, renders three takes and keeps the best; it does not need the text of the recording. Only '
+            + 'recordings whose speakers agreed.')}</p>
         </>
       )}
       {!character && (
@@ -1131,6 +1136,18 @@ function VoiceProps({ p, s, update }: { p: StudioProject; s: StudioScene; update
           <span>{t('Sprache', 'Language')}</span>
           <select value={params.language ?? 'auto'} onChange={(e) => update({ params: { language: e.target.value } })}>
             {SPEECH_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+          </select>
+        </label>
+      )}
+      {source === 'asset' && (params.language ?? 'auto') !== 'auto' && (
+        <label className="st-field">
+          <span>{t('Ausdruck', 'Expression')}</span>
+          <select value={String(SPEECH_EXPRESSION.find((x) => x.exaggeration === params.exaggeration)?.id ?? 'calm')}
+            onChange={(e) => {
+              const x = SPEECH_EXPRESSION.find((y) => y.id === e.target.value) ?? SPEECH_EXPRESSION[0]
+              update({ params: { exaggeration: x.exaggeration, cfg_weight: x.cfg_weight } })
+            }}>
+            {SPEECH_EXPRESSION.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
           </select>
         </label>
       )}

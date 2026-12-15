@@ -59,7 +59,7 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `generate_image` | Image → file paths |
 | `expand_prompt` | A few words → a full prompt; `target` = `image`, `video`, `video_sound`, `video_start`, `video_multishot`, `sfx`, `music_sa3` or `3d` (needs FLUX 3 downloaded) |
 | `generate_audio` | Sound effect or music → file paths |
-| `generate_speech` | Spoken text with a described voice or a voice taken over from a recording → WAV path |
+| `generate_speech` | Spoken text with a described voice (Qwen3-TTS) or a voice taken over from a recording (Chatterbox, 19 languages incl. Turkish, several rated takes, since 1.9.8) → WAV paths |
 | `talking_photo` | Portrait photo + a recording or a text (spoken by the narrator voice first) → the photo speaks: lips, head and blinking with TalkingHead (since 1.8.0) |
 | `generate_video` | Clip → file paths; `wait=False` returns the `job_id` at once |
 | `job_status` | State of a job; `wait_s` up to 600 waits for it; once done, the same result as the `generate_*` call |
@@ -182,7 +182,7 @@ English page (since 1.7.0).
 | Scenes with a start image at 1080p on 16 GB | at most about 3.6 s: the Studio renders the 1.4 s lead-in on top (a 4 s scene renders 5.4 s; the scene hint says so) | rendered 5.7 s took 13–16 min at full load and 43 W (swapped), up to 5 s 3–5 min. Up to 1.9.4 song clips got the lead-in twice (fixed in 1.9.5, `audio_lead_included`; `edit.song_sync` finds the old ones) |
 | Music video on an AMD Radeon (ROCm) | project 1280 × 720, `video_quality` standard (the wizard picks both), scenes with a start image up to about 3.6 s; the Memory headroom switch is hidden there (unmeasured) | LTX-2.5 5 s at 720p about 6 min on an RX 9060 XT, 1080p crashed Windows; estimates on Radeons are rough |
 | Time before a long job | `estimate(kind, params)`; `health().hardware.time_basis` says how far to trust it | on the reference card within a few percent (MiniMax at 1080p 14 % low); on Radeons and through Vulkan "rough" |
-| LTX-2.5 on a Radeon | leave size and quality empty (1280 × 704 standard); `features.size_caution.max` names the largest size that ran safely | a 1080p run ended in a Windows crash on an RX 9060 XT |
+| LTX-2.5 on a Radeon | leave size and quality empty (1280 × 704 standard); `features.size_caution.max` names the largest size that ran safely; with an end image or a loop NVAI-open splits the masked attention (since 1.9.8, result meta `masked_attention_chunks`) | a 1080p run ended in a Windows crash on an RX 9060 XT; a loop there stopped with "CUDA error: invalid argument" in the masked attention (9.7 billion mask elements per call, over 2³¹); split into pieces under 2³⁰ it is the same result (checked against the unsplit call: bf16 rounding only), not yet measured on a Radeon |
 | Faster video in 1080p | leave `int8_attention` empty: preselected for LTX-2.5 on NVIDIA cards from the RTX 20 series | 1080p 5 s in 168 instead of 209 s, DFR from a start image 300 instead of 404 s, a loop 78 instead of 94 s; same faces, framing, sharpness and motion |
 | Video memory during a long render | keep browser tabs that play or show many videos closed (since 1.9.2 the Studio and History show still pictures instead of video previews) | the same 1080p DFR clip took 164 s with the card free and 328 s while a browser held 3–5 GB; one video preview held about 32 MB, 60 of them 2.4 GB |
 | Long video render | `generate_video(wait=False)`, then `job_status(job_id, wait_s=600)` | 1080p DFR: 5 s about 5–7 min on 16 GB; a blocking call returns `pending`, never resubmit |
@@ -194,6 +194,7 @@ English page (since 1.7.0).
 | A person who should stay still | a short prompt (4–8 sentences), the stillness in one positive sentence ("sits perfectly still like a statue …"), the small reaction named exactly; rewrite instead of appending | 8 instead of 14 sentences: 38–49 % less motion with the same seeds |
 | A small reaction (a start, a glance) | small and physical, say what does not move; avoid "fright", "flinch", "jerk" | "flinches briefly … jerk back" looked like a sneeze |
 | A recognizable person in video | start image with FLUX 3 from a frontal, sharp reference, face 250 px or more, few extras, an end image or `loop=True`, no extending; most faithful: the real photo outpainted to the video size | face similarity 0.80–1.0 over 5 s with start = end image, 0.29–0.44 with the start image only |
+| Hands in a video with an end image | keep the hands visible in start and end image (at the sides, clasped, holding something); no hands going into pockets during the clip | in a test with real start and end frames (LTX-2.5, 704 × 1280) the hand going into a trouser pocket left the trousers shifted and oddly creased |
 | A small face in video (under ~150 px) | closer framing; or a draft, then the final size with the same seed (MiniMax H3 1920 × 1088 only for clips up to about 3 s on 16 GB, LTX-2.5 1080p DFR); or `recompute_face` with the original photo, for clips without speech ([EYE_CORRECTION.md](EYE_CORRECTION.md)) | at 1344 × 768 a 105 px face lost its pupils from the first frame on with every seed (32 px per token); at 1920 × 1088 they stayed; recomputed, the pupils were clean in every frame (3 s in 75 s); upscaling only sharpened the holes |
 | Rain, snow or smoke from the very first frame | put it into the start image first (FLUX 3 edit, quote the sign's text in the prompt), then animate without a loop; name it "from the first moment to the last" | LTX-2.5 keeps frame 0 exactly: with a dry start image the rain only built up after the first frames, and a loop ended on the dry image again; with rain in the start image it fell for all 5 s (2 of 2 seeds), the text stayed letter-perfect (4 of 4 edits) and sharp while the camera pushed in |
 | Double eyes in a crossfade between two clips of the same person | Studio: right-click the incoming clip → "Align heads in the crossfade" (`clip.align_faces`); by hand: scale only the outgoing clip's tail (`scale_keys` after its end, 1.00 → ~1.03) with the anchor at the frame edge at eye height | the heads drifted apart in the 0.4 s dissolve (one +15 px right, the other −25 px left) while the size differed only ~4 %; eye centres 22 → 3 px apart. Measure sizes by the eye distance: face boxes said 26 % because of the caps |
@@ -209,6 +210,7 @@ English page (since 1.7.0).
 | Kandinsky 6 (NVIDIA; sound non-commercial, video VAE not licensed in the EU) | Pro when LTX-2.5 misses the action; picture in the prompt with spoken words as `<S>…<E>`, the sound in `audio_prompt` with loud sources named; a start image in the video format | Pro kept action and face, about 9 min for 5 s at 864 × 480 with the preselected INT8 attention, black bars without a start image; Lite about 5 min, objects fell apart |
 | Sound effects / music | Stable Audio Open / Stable Audio 3 Medium | describe the sound for effects; music as one sentence with BPM, up to 5 minutes, no vocals |
 | Narrator voice, one speaker over many lines | `generate_speech` with `voice` (one sentence: gender, age, pitch, pace, mood) for the first line, then that line as `voice_asset_id` with its exact text as `voice_text`; Studio: `voice_from` | lines taken over stayed at 0.99 similarity to the reference, another seed of the same description 0.97–0.98; the same "deep male voice" description gave 102–175 Hz depending on the seed |
+| A real person's voice, any of 19 languages (Turkish, Dutch, Polish, Arabic, Hindi … and German, English) | `generate_speech(text, voice_asset_id=<a recording of the person: audio or video, ideally 8–10 s of continuous speech>, language=…)`; leave `model_id` empty (Chatterbox is picked), takes 3 (default), `exaggeration` 0.5 calm / 0.7 tense with `cfg_weight` 0.3; then the chosen take as `audio_asset_id` of the video | a real Turkish voice 0.92–0.96 similar (WavLM-SV; his own recordings among each other 0.93–0.99, the voice LTX-2.5 invented 0.76); the same voice in English and German 0.90–0.96 with Chatterbox, 0.47–0.95 with Qwen3-TTS; wrong words (names) caught by the Whisper check |
 | A photo that speaks | `talking_photo(image_asset_id, text=…, voice=…)` or with `audio_asset_id`; one face from the front, mouth closed; `quality="fast"` for drafts | TalkingHead through audio.cpp/Vulkan on any card: 7.8 s of German speech in 42 s (exact) or 17 s (fast) on an RTX 5060 Ti; trained on English and Nepali; with other languages the user judges the lips |
 | LTX-2.5 on RTX 30/40 with up to 16 GB | the model list marks `ltx25-distilled-w4a8` as recommended there (since 1.8.0); on RTX 50 `ltx25-distilled-nvfp4`, on RTX 20 and with 24 GB `ltx25-distilled-int8` | W4A8 on an RTX 5060 Ti: as fast as NVFP4 (720p 60 instead of 62 s), equivalent picture, 11.3 instead of 15.8 GB system memory; the INT8 transformer (21.5 GB) does not fit into 16 GB |
 | 3D source image | one object, plain background, no floor, no cast shadow; `project_front=True` for lettering | floor and shadow become a plate; lettering became a distorted relief |
@@ -229,6 +231,7 @@ Measured on an RTX 5060 Ti 16 GB (PCIe 4.0 x8) with a Ryzen 7 5700X and 64 GB of
 | 8 drafts 512² / first after a start / finish one at 1024² with Wuli Turbo | Jeveration → Qwen-Image-2512 NVFP4 | ~2.5 s / 30–58 s / ~22 s (8 s with Qwen still loaded) |
 | Sound effect 6 s / music 60 s / 300 s | Stable Audio Open / Stable Audio 3 | ~12 s / 9–12 s / ~64 s |
 | Speech 5.8 s / voice taken over 3 s (first job of a session +20–65 s loading) | Qwen3-TTS 1.7B | ~2.3 s / ~2 s |
+| A line from a recording, per take (first job +11 s loading, Whisper check +~15 s once) | Chatterbox Multilingual V3 | ~5 s per 3 s of speech; 3 takes with rating ~60 s cold, ~20 s warm |
 | Video with sound 1280 × 704, 5 s; with a start image (INT8 attention) | LTX-2.5 NVFP4 | ~76 s; ~86 s |
 | Start and end image 5 s / loop 4 s, 1280 × 704 | LTX-2.5 NVFP4 | ~104 s / ~78 s |
 | Video 1920 × 1088, 5 s, standard / DFR (INT8 attention) | LTX-2.5 NVFP4 | ~160 s / ~330 s |
@@ -480,9 +483,29 @@ with at most two lines of 42 characters.
 
 ### Narrator voice (since 0.5.21)
 
-`generate_speech(text, voice=…)` speaks a text with **Qwen3-TTS 1.7B** (Apache-2.0, 10 languages including English
-and German; `language` takes a code: `auto` (detects), `de`, `en`, `fr`, `es`, `it`, `pt`, `ru`, `zh`, `ja` or `ko`). Two
-ways to get a voice:
+`generate_speech` picks the model by language and voice (since 1.9.8; leave `model_id` empty):
+
+| Voice | Model | Why |
+|---|---|---|
+| Described in `voice` (one sentence) | **Qwen3-TTS 1.7B** (Apache-2.0; `auto`, `de`, `en`, `fr`, `es`, `it`, `pt`, `ru`, `zh`, `ja`, `ko`) | Chatterbox cannot make a voice from a description |
+| From a recording of a real person (`voice_asset_id`) with a `language` | **Chatterbox Multilingual V3** (MIT; `ar`, `da`, `de`, `el`, `en`, `es`, `fi`, `fr`, `hi`, `it`, `ko`, `ms`, `nl`, `no`, `pl`, `pt`, `sv`, `sw`, `tr`) | measured closer to the person and to their pitch (below) |
+| A language only Chatterbox speaks (Turkish …), even without a recording | Chatterbox | then its built-in voice speaks |
+| A take of Qwen3-TTS as the reference (`voice_from` in the Studio) | Qwen3-TTS | it keeps its own voices at 0.99 |
+
+**Chatterbox** finds the best 10 s of the recording itself (most speech, starting at a pause; `voice_start_s` /
+`voice_end_s` pick an excerpt instead), renders `takes` takes (default 3 with a recording; seed, seed+1 …), measures
+each for voice similarity to the sample (WavLM-base-plus-sv) and, if the Audio area has Whisper large-v3, for the right
+words, and returns them best first: the result has `takes` with `rank`, `similarity`, `words_ok`, `heard`. Measured
+on 14 Dec 2026 (RTX 5060 Ti): a real Turkish speaker 0.92–0.96 (his own recordings among each other 0.93–0.99, the
+voice LTX-2.5 invented for him 0.76 with one line an octave too low); his voice speaking English and German 0.90–0.96
+with Chatterbox and 0.47–0.95 with Qwen3-TTS, pitch 139–162 Hz (his 152 Hz) against 200–218 Hz for Qwen3-TTS in German;
+in a test of three takes the one with a misread name was put last by the word check. `exaggeration` 0.5 for
+calm lines, 0.7 with `cfg_weight` 0.3 for tense or loud ones. About 5 s per take, 3.6 GB (7 GB with the Whisper check),
+11 s to load once. Every output carries Resemble's inaudible Perth watermark. Not yet measured on Radeons (ROCm).
+For a video of a real person, speak the lines first, let the user pick a take, then lock it with
+`generate_video(audio_asset_id=…)`: LTX-2.5 has no voice input and invents a new voice per clip.
+
+**Qwen3-TTS** gets a voice in two ways:
 
 - **Describe it** in `voice`, one sentence: gender, age, pitch, pace, mood ("a calm, deep male voice, about fifty, warm
   and slightly rough"). The same description sounds different per seed: measured median pitch 102–132 Hz with seeds
@@ -705,6 +728,16 @@ Measured with one character over many comedy clips and an explainer video:
 10. **Name what must be seen** with size and place (the incoming shell), say where the person does not look, and pin
     down counts ("exactly one fish … there is no second fish").
 
+- **A real person speaking (since 1.9.8):** LTX-2.5 invents the voice (a real speaker measured 0.76 similar, a line an
+  octave too low). Speak the lines first with `generate_speech(voice_asset_id=<recording of them>, language=…)` or use
+  their own recording, then pass the chosen take as `audio_asset_id`; the lips follow it. Keep the face large (medium
+  shot, eyes ≥ 70 px apart at the video size: a full-body shot had 51 px and similarity 0.34) and hold it with an end
+  image made from a real frame (0.77 on average, 0.84 at the end; without end image 0.53–0.66 at the end).
+- **Never name subtitles, captions, text, music or cuts in the prompt, not even negated:** a prompt ending in "No cuts,
+  music, or subtitles." got misspelled subtitles burned into the picture; at CFG 1 the negative prompt does nothing.
+  `generate_video` returns `prompt_warnings` when it finds such words; say positively what is heard ("Only his voice is
+  heard in the quiet studio.").
+
 ### MiniMax H3
 
 > **License:** The MiniMax H3 Community License excludes the EU, the UK, South Korea and the USA, private use and the
@@ -802,6 +835,10 @@ and the result lands next to the source (a Studio take stays in its project fold
   renders it in two stages itself); offer `upscale_video` only when the user asks for it. The app no longer suggests
   it. `POST /api/studio/projects/{pid}/upscale` with `{"scene_id": …}` still makes the upscaled version the chosen
   take (the old one stays, chains treat both as the same take).
+
+- For a recognizable person, measured on 14 Dec 2026: a 704 × 1280 clip upscaled with RelayVSR came out 0.70 similar to
+  the real face (SFace), plainly enlarged 0.75, the same clip rendered natively at 1088 × 1920 0.77. RelayVSR sharpens
+  wrinkles and skin into something new; render natively, or enlarge plainly where 1080p is not safe (Radeons).
 
 ### Restoring melted product print (since 2 Dec 2026)
 

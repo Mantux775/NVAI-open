@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.9.1",
+  "version": "1.9.8",
   "x-api-version": 1
  },
  "paths": {
@@ -3871,7 +3871,7 @@
    },
    "put": {
     "summary": "Put Attention",
-    "description": "{\"radeon\": bool?, \"images\": bool?}. Gilt ab dem nächsten Auftrag, ohne Neustart.",
+    "description": "{\"radeon\": bool?, \"images\": bool?, \"headroom\": bool?}. Die beiden ersten gelten ab dem nächsten Auftrag, ohne\nNeustart; headroom (Speicherreserve, seit 1.9.5) schreibt comfy_start.json, ComfyUI startet vor dem nächsten\nGPU-Auftrag damit neu (ein laufender rechnet zu Ende).",
     "operationId": "put_attention_api_attention_put",
     "requestBody": {
      "content": {
@@ -5299,6 +5299,133 @@
     }
    }
   },
+  "/api/greenscreen/preview": {
+   "post": {
+    "summary": "Greenscreen Preview",
+    "description": "Startbild aus Greenscreen (seit 1.9.3): Vorschau als JPEG (größte Seite 960), ohne Asset; view=matte zeigt die\nMatte (weiß = Person).",
+    "operationId": "greenscreen_preview_api_greenscreen_preview_post",
+    "parameters": [
+     {
+      "name": "view",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "composite",
+       "title": "View"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GreenscreenRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/generate/greenscreen": {
+   "post": {
+    "summary": "Greenscreen Job",
+    "description": "Startbild aus Greenscreen (seit 1.9.3, greenscreen.py): Aufnahme freistellen, auf den Hintergrund setzen, Licht\nangleichen; Startbild (PNG) oder das ganze Video mit Ton. Nur CPU (Warteschlange render).",
+    "operationId": "greenscreen_job_api_generate_greenscreen_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GreenscreenRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Job"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/generate/ripple": {
+   "post": {
+    "summary": "Ripple Job",
+    "description": "H3 Ripple (seit 1.9.4, jobs._ripple): ein oder mehrere bearbeitete Bilder eines Clips auf den ganzen Clip\nübertragen, mit MiniMax H3 FL2VA, der Pika-Flex- und der Ripple-LoRA. Bewegung, Timing und Ton bleiben.",
+    "operationId": "ripple_job_api_generate_ripple_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RippleRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Job"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/generate/text-restore": {
    "post": {
     "summary": "Text Restore Job",
@@ -5459,7 +5586,7 @@
   "/api/generate/speech": {
    "post": {
     "summary": "Generate Speech",
-    "description": "Sprecherstimme (seit 0.5.21): Text zu Sprache mit Qwen3-TTS, Stimme aus einer Beschreibung oder Aufnahme.",
+    "description": "Sprecherstimme (seit 0.5.21): Text zu Sprache mit Qwen3-TTS (Stimme aus einer Beschreibung oder Aufnahme) oder\nseit 1.9.8 Chatterbox (Stimme aus einer Aufnahme in 19 Sprachen, mehrere Takes, der beste zuerst).",
     "operationId": "generate_speech_api_generate_speech_post",
     "requestBody": {
      "content": {
@@ -6956,6 +7083,135 @@
     }
    }
   },
+  "/api/studio/projects/{pid}/reformat": {
+   "post": {
+    "summary": "Studio Reformat",
+    "description": "Fassung in anderem Format (seit 1.9.5): neues Projekt im Format body.format (\"9:16\", \"1:1\", \"4:5\", \"16:9\") mit\nKarten, Szenen, Ton und Texten; Startbilder als Ausschnitte der abgenommenen Startbilder, mit SeedVR2 geschärft\n(body.sharpen, Vorgabe an). Die Zuschnitte laufen danach im Hintergrund; Videos rechnet es nicht.",
+    "operationId": "studio_reformat_api_studio_projects__pid__reformat_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "type": "object",
+          "additionalProperties": true
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Reformat Api Studio Projects  Pid  Reformat Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/projects/{pid}/scenes/{sid}/reframe": {
+   "post": {
+    "summary": "Studio Reframe",
+    "description": "Ausschnitt einer Szene aus „Fassung in anderem Format“ neu setzen: body.center 0–1 (0 = links bzw. oben),\nfehlt er, wählt das Studio selbst; danach geschärft und als Startbild eingesetzt.",
+    "operationId": "studio_reframe_api_studio_projects__pid__scenes__sid__reframe_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     },
+     {
+      "name": "sid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Sid"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "type": "object",
+          "additionalProperties": true
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Reframe Api Studio Projects  Pid  Scenes  Sid  Reframe Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/studio/projects/{pid}/cancel": {
    "post": {
     "summary": "Studio Cancel",
@@ -7563,7 +7819,7 @@
   "/api/studio/projects/{pid}/cast/start-refs": {
    "post": {
     "summary": "Studio Cast Start Refs",
-    "description": "Figuren für ein Startbild (seit 1.9.0): {picks: [{character_id, roles?}], model_id?, limit?} → Referenzbilder in\nReihenfolge, Prompt-Sätze („The person from the first image: …“), passende LoRAs samt Triggern, Gesichtsvorlagen.",
+    "description": "Figuren für ein Startbild (seit 1.9.0): {picks: [{character_id, roles?}], model_id?, limit?, offset?} →\nReferenzbilder in Reihenfolge, Prompt-Sätze („The person from the first image: …“), passende LoRAs samt Triggern,\nGesichtsvorlagen. offset (seit 1.9.2): Bilder davor, etwa das Ausgangsbild beim Füllen („… from the second image“).",
     "operationId": "studio_cast_start_refs_api_studio_projects__pid__cast_start_refs_post",
     "parameters": [
      {
@@ -8089,6 +8345,235 @@
          "additionalProperties": true,
          "type": "object",
          "title": "Response Studio Wizard Plan Api Studio Wizard Plan Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/song/analyze": {
+   "post": {
+    "summary": "Studio Song Analyze",
+    "description": "Musikvideo (seit 1.9.3): Tempo, Schläge und Takte eines Songs aus den Medien ({asset_id}); der Assistent legt\ndie Szenen danach aufs Takt-Raster.",
+    "operationId": "studio_song_analyze_api_studio_song_analyze_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "type": "object",
+        "title": "Body"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Studio Song Analyze Api Studio Song Analyze Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/song/separate": {
+   "post": {
+    "summary": "Studio Song Separate",
+    "description": "Musikvideo (seit 1.9.3): Gesang vom Song trennen ({asset_id, project_id?}), läuft im Hintergrund weiter. Die\nBegleitung (Song ohne Gesang) kommt in den Projektordner und steht am Song; Szenen mit song_sync \"backing\" nehmen\nsie. Antwort: Stand wie GET.",
+    "operationId": "studio_song_separate_api_studio_song_separate_post",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Song Separate Api Studio Song Separate Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "get": {
+    "summary": "Studio Song Separate State",
+    "description": "Stand der Trennung: done (backing_asset_id), running, error (error), none (missing: was fehlt).",
+    "operationId": "studio_song_separate_state_api_studio_song_separate_get",
+    "parameters": [
+     {
+      "name": "asset_id",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Asset Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Song Separate State Api Studio Song Separate Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/projects/{pid}/transcribe": {
+   "post": {
+    "summary": "Studio Transcribe",
+    "description": "Untertitel aus der Originalaufnahme (seit 1.9.3): Whisper large-v3 erkennt den Ton eines Clips ({clip_id,\nlanguage: \"auto\" | \"tr\" | \"de\" | …}); die Sätze kommen zeitgenau auf die Untertitel-Textspur (im Export\neingebrannt) und ins SRT. Läuft im Hintergrund weiter; Antwort: Stand wie GET.",
+    "operationId": "studio_transcribe_api_studio_projects__pid__transcribe_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Transcribe Api Studio Projects  Pid  Transcribe Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "get": {
+    "summary": "Studio Transcribe State",
+    "description": "Stand: running, done (lines, blocks, track), error (error), none. missing nennt, was für Whisper fehlt.",
+    "operationId": "studio_transcribe_state_api_studio_projects__pid__transcribe_get",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     },
+     {
+      "name": "clip_id",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Clip Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Transcribe State Api Studio Projects  Pid  Transcribe Get"
         }
        }
       }
@@ -9522,7 +10007,7 @@
      "width": {
       "type": "integer",
       "multipleOf": 8.0,
-      "maximum": 2560.0,
+      "maximum": 6272.0,
       "minimum": 256.0,
       "title": "Width",
       "default": 1024
@@ -9530,7 +10015,7 @@
      "height": {
       "type": "integer",
       "multipleOf": 8.0,
-      "maximum": 2560.0,
+      "maximum": 6272.0,
       "minimum": 256.0,
       "title": "Height",
       "default": 1024
@@ -9663,6 +10148,20 @@
       ],
       "title": "Upsample Prompt",
       "description": "Nur FLUX 3: den Prompt vorher vom mitgelieferten Upsampler zur vollen Bildbeschreibung ausbauen lassen. None = Modellstandard (an)"
+     },
+     "reference_megapixels": {
+      "anyOf": [
+       {
+        "type": "number",
+        "maximum": 4.0,
+        "exclusiveMinimum": 0.05
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reference Megapixels",
+      "description": "FLUX 3: Groesse je Referenzbild in Megapixeln (seit 1.9.2). Leer = Vorwahl des Modells: 0.5 fuer neue Bilder aus Referenzen (1920 x 1088 mit drei Referenzen 49 statt 86 s, praktisch gleiches Bild), 1.0 beim Bearbeiten, Fuellen und Erweitern"
      },
      "reference_asset_ids": {
       "items": {
@@ -9888,10 +10387,22 @@
        "ru",
        "zh",
        "ja",
-       "ko"
+       "ko",
+       "ar",
+       "da",
+       "el",
+       "fi",
+       "hi",
+       "ms",
+       "nl",
+       "no",
+       "pl",
+       "sv",
+       "sw",
+       "tr"
       ],
       "title": "Language",
-      "description": "Sprache des Textes; auto erkennt sie selbst",
+      "description": "Sprache des Textes; auto erkennt sie selbst (nur Qwen3-TTS). Mit einer Aufnahme und einer Sprache wählt NVAI-open Chatterbox, für Türkisch u. a. ebenso",
       "default": "auto"
      },
      "model_id": {
@@ -9903,7 +10414,8 @@
         "type": "null"
        }
       ],
-      "title": "Model Id"
+      "title": "Model Id",
+      "description": "Leer = das passende Modell für Sprache und Stimme"
      },
      "seed": {
       "anyOf": [
@@ -9927,6 +10439,74 @@
       ],
       "title": "Project Id",
       "description": "Studio-Projekt: Die Aufnahme kommt gleich in seinen Ordner statt in den Verlauf"
+     },
+     "takes": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 6.0,
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Takes",
+      "description": "Chatterbox: so viele Takes (Seed, Seed+1 ...), gemessen auf Stimmähnlichkeit und richtige Wörter, der beste zuerst. Leer = 3 mit einer Aufnahme, sonst 1"
+     },
+     "exaggeration": {
+      "anyOf": [
+       {
+        "type": "number",
+        "maximum": 2.0,
+        "minimum": 0.25
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Exaggeration",
+      "description": "Chatterbox: Ausdruck, 0,5 ruhig (Vorgabe), 0,7 angespannt oder laut"
+     },
+     "cfg_weight": {
+      "anyOf": [
+       {
+        "type": "number",
+        "maximum": 1.0,
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cfg Weight",
+      "description": "Chatterbox: Bindung an Stimmprobe und Tempo, 0,5 (Vorgabe); mit mehr Ausdruck 0,3"
+     },
+     "voice_start_s": {
+      "anyOf": [
+       {
+        "type": "number",
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Voice Start S",
+      "description": "Chatterbox: Ausschnitt der Aufnahme (Start in s); leer = NVAI-open sucht das beste 10-s-Stück"
+     },
+     "voice_end_s": {
+      "anyOf": [
+       {
+        "type": "number",
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Voice End S",
+      "description": "Chatterbox: Ende des Ausschnitts in s"
      }
     },
     "type": "object",
@@ -10177,6 +10757,34 @@
       "description": "Mit audio_asset_id: Ist frames laenger als der Ton, das Video nicht auf den Ton kuerzen, sondern den Ton mit Stille auffuellen (das Studio gibt so die Laenge der Szene vor)",
       "default": false
      },
+     "img_compression": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 100.0,
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Img Compression",
+      "description": "LTX-2.5: Kompression des Startbilds (LTXVPreprocess), leer = 33 (seit 1.9.2, vorher fest 18). Höher löst das Video stärker vom Startbild: mit 33 statt 18 gemessen 1,3- bis 2,7-mal mehr Bewegung; 0 hält sich am engsten an das Bild"
+     },
+     "lead_in_s": {
+      "type": "number",
+      "maximum": 3.0,
+      "minimum": 0.0,
+      "title": "Lead In S",
+      "description": "Vorlauf in Sekunden (seit 1.9.2): frames enthaelt ihn schon; ein vorgegebener Ton bekommt so viel Stille davor, und meta.lead_in_s sagt dem Studio, ab wo der Schnitt einsteigt (LTX-2.5 steht nach dem Startbild 0,6-1,2 s still)",
+      "default": 0.0
+     },
+     "audio_lead_included": {
+      "type": "boolean",
+      "title": "Audio Lead Included",
+      "description": "Mit audio_asset_id und lead_in_s: Der Ton enthaelt den Vorlauf schon (Songausschnitt des Studios ab dem Vorlauf), also keine Stille davor und keine Verlaengerung (seit 1.9.5; bis 1.9.4 bekamen Song-Clips den Vorlauf doppelt: 1,33 s zu lang, der Song 1,33 s verschoben)",
+      "default": false
+     },
      "motion_speed": {
       "type": "number",
       "maximum": 1.0,
@@ -10260,6 +10868,105 @@
     ],
     "title": "GenerateVideoRequest"
    },
+   "GreenscreenRequest": {
+    "properties": {
+     "source_asset_id": {
+      "type": "string",
+      "title": "Source Asset Id",
+      "description": "Die Aufnahme vor dem Greenscreen: Bild oder Video"
+     },
+     "time_s": {
+      "type": "number",
+      "minimum": 0.0,
+      "title": "Time S",
+      "description": "Bei einem Video: das Bild zu dieser Zeit (Startbild, Einstellung)",
+      "default": 0.0
+     },
+     "background_asset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Background Asset Id",
+      "description": "Hintergrund: Bild oder Video (erzeugt oder eigenes); ohne: color"
+     },
+     "color": {
+      "type": "string",
+      "title": "Color",
+      "description": "Hintergrundfarbe ohne background_asset_id",
+      "default": "#202226"
+     },
+     "width": {
+      "type": "integer",
+      "maximum": 4096.0,
+      "minimum": 0.0,
+      "title": "Width",
+      "description": "Bildgröße (0: wie der Hintergrund bzw. die Aufnahme); für LTX-2.5 Vielfache von 64, etwa 1088 × 1920",
+      "default": 0
+     },
+     "height": {
+      "type": "integer",
+      "maximum": 4096.0,
+      "minimum": 0.0,
+      "title": "Height",
+      "default": 0
+     },
+     "key": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Key",
+      "description": "Freistellen: color (\"auto\" oder \"#rrggbb\"), tolerance, softness, spill, choke (0-1), clean (bool), crop [links, oben, rechts, unten] (Anteile)"
+     },
+     "place": {
+      "additionalProperties": {
+       "type": "number"
+      },
+      "type": "object",
+      "title": "Place",
+      "description": "Platzierung: scale (1 = Höhe wie in der Aufnahme), x, y (Anteile der Bildbreite/-höhe; unten mittig ist 0, 0)"
+     },
+     "light": {
+      "type": "number",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Light",
+      "description": "Licht und Farbstich des Hintergrunds übernehmen",
+      "default": 0.5
+     },
+     "output": {
+      "type": "string",
+      "enum": [
+       "image",
+       "video"
+      ],
+      "title": "Output",
+      "description": "image = Startbild (PNG); video = das ganze Video freigestellt, Ton bleibt",
+      "default": "image"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id",
+      "description": "Studio-Projekt: Ergebnis in dessen Ordner"
+     }
+    },
+    "type": "object",
+    "required": [
+     "source_asset_id"
+    ],
+    "title": "GreenscreenRequest",
+    "description": "Startbild aus Greenscreen (seit 1.9.3, greenscreen.py): Aufnahme vor Grün (oder Blau) freistellen, auf einen\nHintergrund setzen, Licht angleichen. Nur CPU, keine Modelle; am Gesicht rechnet keine KI."
+   },
    "HTTPValidationError": {
     "properties": {
      "detail": {
@@ -10329,6 +11036,8 @@
        "character_sheet",
        "video_edit",
        "text_restore",
+       "greenscreen",
+       "ripple",
        "lora_train",
        "lora_test",
        "lora_dataset",
@@ -11591,6 +12300,104 @@
     "type": "object",
     "title": "ResumeRequest"
    },
+   "RippleAnchor": {
+    "properties": {
+     "asset_id": {
+      "type": "string",
+      "title": "Asset Id",
+      "description": "Das bearbeitete Bild (etwa die Greenscreen-Montage dieses Bildes)"
+     },
+     "time_s": {
+      "type": "number",
+      "minimum": 0.0,
+      "title": "Time S",
+      "description": "Zeit dieses Bildes im Quellvideo",
+      "default": 0.0
+     }
+    },
+    "type": "object",
+    "required": [
+     "asset_id"
+    ],
+    "title": "RippleAnchor"
+   },
+   "RippleRequest": {
+    "properties": {
+     "source_asset_id": {
+      "type": "string",
+      "title": "Source Asset Id",
+      "description": "Das Quellvideo"
+     },
+     "anchors": {
+      "items": {
+       "$ref": "#/components/schemas/RippleAnchor"
+      },
+      "type": "array",
+      "maxItems": 16,
+      "minItems": 1,
+      "title": "Anchors"
+     },
+     "start_s": {
+      "anyOf": [
+       {
+        "type": "number",
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start S",
+      "description": "Fensteranfang im Quellvideo; ohne: mittig um die Anker"
+     },
+     "duration_s": {
+      "type": "number",
+      "maximum": 20.0,
+      "exclusiveMinimum": 0.0,
+      "title": "Duration S",
+      "description": "Länge des Fensters (H3-Raster 17k+5 Bilder bei 24 fps)",
+      "default": 5.0
+     },
+     "megapixels": {
+      "type": "number",
+      "maximum": 4.0,
+      "minimum": 0.1,
+      "title": "Megapixels",
+      "description": "Bildfläche der Rechnung",
+      "default": 1.0
+     },
+     "seed": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seed"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id",
+      "description": "Studio-Projekt: Ergebnis in dessen Ordner"
+     }
+    },
+    "type": "object",
+    "required": [
+     "source_asset_id",
+     "anchors"
+    ],
+    "title": "RippleRequest",
+    "description": "H3 Ripple (seit 1.9.4): bearbeitete Bilder eines Clips auf den ganzen Clip übertragen (MiniMax H3 FL2VA mit\nPika-Flex- und Ripple-LoRA). Bewegung, Timing und Ton bleiben; die rote H3-Lizenzmarke gilt auch hier."
+   },
    "ScenarioPlanRequest": {
     "properties": {
      "scenario": {
@@ -11708,7 +12515,19 @@
        "ru",
        "zh",
        "ja",
-       "ko"
+       "ko",
+       "ar",
+       "da",
+       "el",
+       "fi",
+       "hi",
+       "ms",
+       "nl",
+       "no",
+       "pl",
+       "sv",
+       "sw",
+       "tr"
       ],
       "title": "Language",
       "description": "Sprache des Textes",
