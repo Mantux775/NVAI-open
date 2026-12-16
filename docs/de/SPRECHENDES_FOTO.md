@@ -20,7 +20,7 @@ Menschen, die damit einverstanden sind, und übernimm Stimmen nur aus Aufnahmen,
 |---|---|
 | TalkingHead (`talkinghead-ampixa`) | bewegt das Gesicht; 0,4 GB Download unter „Modelle“, Apache-2.0 |
 | Qwen3-TTS (Sprecherstimme) | spricht den Text; nicht nötig, wenn du eine Aufnahme mitbringst |
-| audio.cpp | rechnet TalkingHead über Vulkan; 88 MB, lädt sich beim ersten Mal selbst |
+| audio.cpp | rechnet TalkingHead über Vulkan; 58 MB, lädt sich beim ersten Mal selbst |
 | Zeit | gemessen auf einer RTX 5060 Ti: ein Satz von 6,4 s in 41 s samt Stimme; der erste Auftrag einer Sitzung dauert länger (Laden) |
 
 Es läuft auf jeder Grafikkarte, die NVAI-open unterstützt, NVIDIA, AMD Radeon und Intel, ohne ComfyUI.

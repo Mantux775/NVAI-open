@@ -16,7 +16,8 @@ und Intel Arc. Stand: Dezember 2026.
   Wechsel zum zweiten Experten ab, LTX-2.5 mit einem Speicherfehler von ComfyUI. Jetzt startet NVAI-open ComfyUI auf AMD
   mit `--disable-pinned-memory`. Später dort vom Tester gemessen (Modelle auf interner NVMe, noch mit 1.2.3 und eigenen
   Startoptionen): LTX-2.5 INT8 in 1280 × 704, 5 s mit Ton und Startbild, rund 6 Minuten samt Laden; Wan 2.2 I2V A14B in
-  720p, 5 s, rund 24 Minuten. Ein 1080p-Clip endete in einem Windows-Absturz. Seit 1.6.0 startet LTX-2.5 auf einer Radeon
+  720p, 5 s, rund 24 Minuten. Ein 1080p-Clip endete in einem Windows-Absturz (der Rechner war damals übertaktet und läuft
+  seitdem ohne stabil; 1080p nicht erneut getestet). Seit 1.6.0 startet LTX-2.5 auf einer Radeon
   deshalb mit 1280 × 704 in Standardqualität, und „⤡ Hochskalieren“ verdoppelt den fertigen Clip (1080p bleibt wählbar);
   die Zeitschätzung rechnet dort nicht mehr mit INT8-Attention. Seit 1.6.2 warnt Generieren unter der Formatwahl,
   sobald auf einer Radeon ein größeres Format gewählt ist, und bietet den Weg zurück an:
@@ -102,6 +103,13 @@ eine RX 5700 XT oder Vega 64 etwa doppelt so lange (geschätzt).
 - **SDXL** passt auch ohne Flash Attention, mit ihr ist es 9–15 % schneller.
 - **Am schnellsten** ist FLUX.2 Klein 4B: ein Bild in rund 20 s, mit Referenzbild in 32–38 s.
 - **Video mit Ton:** Auch LTX-2.5 läuft über Vulkan. Mit den Grenzen einer RX 580 brauchten 2 Sekunden in 832 × 480 mit Ton 7,3 min, Wan 2.2 TI2V 10 min ohne Ton. Es braucht rund 26 GB Arbeitsspeicher, und sein Text-Encoder kommt aus einem gesperrten Repo auf Hugging Face ([Anleitung](HUGGINGFACE.md)).
+- **LTX-2.5 folgt dem Prompt seit 1.9.9 besser:** Mit stable-diffusion.cpp master-1247 (es skaliert unter anderem die
+  Zeitschritte der Attention zwischen Bild und Ton richtig) ergaben derselbe Prompt und Seed einen roten Fuchs, der durch
+  den Schnee trabt, statt eines kojotenartigen Tiers mit kleinen Füchsen drumherum; im Ton sind jetzt einzelne Knirscher
+  im Takt der Schritte und ein Ruf, vorher vor allem Rauschen (im Spektrogramm gesehen). Alle anderen Modelle geben
+  pixelgleich dieselben Bilder wie vorher und sind gleich schnell oder schneller.
+
+  ![LTX-2.5 über Vulkan, gleicher Prompt und Seed: vorher ein kojotenartiges Tier mit kleinen Füchsen, jetzt ein roter Fuchs](../images/ltx-vulkan-1247-de.jpg)
 
 Zeiten auf der RTX 5060 Ti mit den Grenzen der Klasse, je Auftrag samt Start des Programms, Bilder in 1024 × 1024,
 Video 2 s in 832 × 480:
@@ -181,7 +189,7 @@ Diese Punkte kamen bei den Tests heraus. Die meisten sind inzwischen gelöst, de
 | RX 9060 XT mit ROCm, gemessen von einem Tester (NVAI-open 1.8.1, INT8-Attention an): LTX-2.5 in 1280 × 704, 5 s mit Ton, 409 s je Auftrag (in ComfyUI 349 s: Abtasten rund 73 s, Dekodieren rund 212 s); Wan 2.2 A14B in 1280 × 720, 5 s, 489 s; kein Absturz | seit 1.8.3 rechnen die Zeitschätzungen für diese Karte mit diesen Werten (vorher LTX-2.5 235 s, Wan rund 890 s) |
 | Dekodieren von LTX-2.5 braucht auf RDNA 4 die halbe Zeit des Auftrags: ComfyUIs Prüfung der Flash Attention scheitert dort, der Diffusions-Decoder nimmt eine langsamere Attention | offen: „Schnell dekodieren“ kommt ohne Attention aus; Werte von einer Radeon sind willkommen |
 | INT8-Attention auf einer Radeon: kein Beleg, dass der Kern lief | gelöst in 1.8.3: Jedes Ergebnis zählt die Aufrufe des Kerns (`int8_attention_check`); scheitert er, rechnet der Auftrag mit PyTorch-Attention weiter und nennt den Grund |
-| 1080p auf einer Radeon mit 16 GB | noch nicht sicher (ein Lauf brachte Windows bei 66 % zum Absturz); wer es versucht: Schnell dekodieren, Standard statt DFR, höchstens 4 s, vorher alles speichern |
+| 1080p auf einer Radeon mit 16 GB | noch nicht sicher (ein Lauf brachte Windows bei 66 % zum Absturz, der Rechner war damals übertaktet); wer es versucht: Schnell dekodieren, Standard statt DFR, höchstens 4 s, vorher alles speichern |
 | Echte Karten: RX 580, RX 5700 XT, RX 9060 XT, Intel Arc | Berichte willkommen, am einfachsten mit „Problem melden“ in der App |
 
 Zwei der gelösten Punkte, vorher und nachher (Grenzen einer RX 580 auf der RTX 5060 Ti):

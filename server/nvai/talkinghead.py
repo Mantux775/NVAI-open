@@ -110,7 +110,7 @@ def audiocpp_ready() -> bool:
 
 
 async def ensure_audiocpp(on_progress: Callable[[float, str], None]) -> None:
-    """audio.cpp bei Bedarf laden (NVIDIA-Installationen haben es nicht) oder auf 0.9.7 erneuern (ältere Fassung)."""
+    """audio.cpp bei Bedarf laden (NVIDIA-Installationen haben es nicht) oder erneuern (ältere Fassung als 0.9.7)."""
     from . import engine
     if audiocpp_ready():
         return
@@ -120,7 +120,7 @@ async def ensure_audiocpp(on_progress: Callable[[float, str], None]) -> None:
                              "braucht eine (Grafiktreiber aktualisieren).",
                              "audio.cpp sees no graphics card through Vulkan on this computer; the talking photo "
                              "needs one (update the graphics driver)."))
-    on_progress(0.02, t("lädt audio.cpp (88 MB, einmalig)", "downloading audio.cpp (88 MB, once)"))
+    on_progress(0.02, t("lädt audio.cpp (58 MB, einmalig)", "downloading audio.cpp (58 MB, once)"))
     # Über die Download-Aufgabe der Engines (seit 1.8.1): vorher rief das engine.install direkt auf, und die Anzeige
     # „Lädt …“ blieb bis zum Neustart stehen; eine ältere Fassung ersetzt sie genauso
     await engine.ensure("audio", ready=audiocpp_ready)

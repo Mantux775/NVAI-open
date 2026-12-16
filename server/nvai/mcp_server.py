@@ -1309,7 +1309,7 @@ async def talking_photo(
     voice description, or voice_asset_id + voice_text to keep a voice), in the same job; the voice line is a result too.
     Best: one face, from the front, mouth closed, the face not tiny. Trained on English and Nepali; with other
     languages check the result (the user judges the lip sync; you cannot hear it). Needs talkinghead-ampixa
-    (list_models(kind='talking_photo'), 0.4 GB, ask before downloading); audio.cpp (88 MB) loads itself the first time.
+    (list_models(kind='talking_photo'), 0.4 GB, ask before downloading); audio.cpp (58 MB) loads itself the first time.
     Measured on an RTX 5060 Ti, photo 1920x1088: 7.8 s of speech in 42 s (quality "full") or 17 s ("fast"), plus about
     6 s per 5 s for the MP4 and the lossless copy.
 

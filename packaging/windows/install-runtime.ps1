@@ -184,8 +184,8 @@ function New-Venv($dir, $lock, [string[]]$extra = @()) {
 # card of its own counts (uma: 0); integrated graphics stay on the processor. Returns the note for gpu_mode.json
 # ("vulkan": {"ok", "device", "index"}); the index is the card's Vulkan number, which the engines use
 # (GGML_VK_VISIBLE_DEVICES), so a machine with integrated graphics plus a Radeon computes on the Radeon.
-$SdcppUrl = "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1199-6f3aac6/sd-master-6f3aac6-bin-win-vulkan-x64.zip"
-$SdcppSha256 = "EEDE8C37F9D9131BB84AF81B16B6DBC8444668E593DB9B53701249712B2A9869"
+$SdcppUrl = "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1247-bb5af6a/sd-master-bb5af6a-bin-win-vulkan-x64.zip"
+$SdcppSha256 = "E7EB629D08BA95CB8352E4262E6C11F9151DB61631C83619287DC916CA7CB59E"
 
 # Device list of sd.cpp or audio.cpp as plain text. Both write it to stderr, and Windows PowerShell 5.1 turns every
 # redirected stderr line into an error record: with $ErrorActionPreference = "Stop" the first one ended the call. So
@@ -240,8 +240,8 @@ function Install-VulkanEngine([switch]$RocmReady) {
 # Sound and voice through Vulkan (since 0.5.35): audio.cpp (Apache-2.0, ShugoAI LLC) from the project's GitHub release,
 # checked against this SHA-256 and unpacked to external\audiocpp. Stable Audio 3 (GGUF) and Qwen3-TTS then compute on the
 # card instead of the processor; the server uses it when it exists (nvai\audiocpp.py).
-$AudiocppUrl = "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/audio-v0.9.7-bin-windows-x64-vulkan.zip"
-$AudiocppSha256 = "CB0BA56EC98371C535703A1F2B86EA295A1298EDFCD6AADB3D6D1FD468D992BE"
+$AudiocppUrl = "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.8-mr3-acemusic/audio-v0.9.8-mr3-acemusic-bin-windows-x64-vulkan-portable.zip"
+$AudiocppSha256 = "654CA7DE4F4B1BA484F3EC2A097971F419C1174AE7CBE361C56F0DC9B3B4D17F"
 
 function Install-AudioEngine {
     Step (L "audio.cpp fuer Ton und Sprache ueber Vulkan (experimentell)" "audio.cpp for sound and voice through Vulkan (experimental)")

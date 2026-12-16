@@ -738,7 +738,7 @@ TalkingHead by Ampixa (`talkinghead-ampixa`, Apache-2.0, 0.4 GB) makes a portrai
 recording it makes a video with matching lips, a slight head movement and blinking. The face goes back into the
 original photo, 25 frames per second with the sound of the recording. It is a distilled version of Ditto with the
 LivePortrait renderer and runs through audio.cpp and Vulkan on every card, without ComfyUI; on NVIDIA audio.cpp
-(88 MB) loads itself the first time. Step by step with screenshots: [TALKING_PHOTO.md](TALKING_PHOTO.md)
+(58 MB) loads itself the first time. Step by step with screenshots: [TALKING_PHOTO.md](TALKING_PHOTO.md)
 
 - **Where:** Generate → Speech: put a photo into "Photo that speaks", write the text and choose the voice as usual; the
   voice is made first, then the face moves. Under every image there is the next step "🗣 Make it speak", under a voice

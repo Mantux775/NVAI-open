@@ -16,7 +16,8 @@ and Intel Arc. Status: December 2026.
   switching to the second expert, LTX-2.5 with a memory error from ComfyUI. NVAI-open now starts ComfyUI on AMD with
   `--disable-pinned-memory`. Measured there later by the tester (models on an internal NVMe, still with 1.2.3 and his own
   start options): LTX-2.5 INT8 at 1280 × 704, 5 s with sound and a start image, about 6 minutes including loading; Wan 2.2
-  I2V A14B at 720p, 5 s, about 24 minutes. A 1080p clip ended in a Windows crash. Since 1.6.0 LTX-2.5 on a Radeon
+  I2V A14B at 720p, 5 s, about 24 minutes. A 1080p clip ended in a Windows crash (the PC was overclocked then and has
+  run stably since without it; 1080p not retested). Since 1.6.0 LTX-2.5 on a Radeon
   therefore starts at 1280 × 704 in the standard quality, and "⤡ Upscale" doubles the finished clip (1080p stays
   selectable), and the time estimates no longer count on INT8 attention there. Since 1.6.2 Generate warns below the
   size when a larger one is chosen on a Radeon and offers to switch back:
@@ -102,6 +103,13 @@ an RX 5700 XT or Vega 64 about twice as long (estimated).
 - **SDXL** fits even without flash attention; with it, it is 9–15 % faster.
 - **The fastest** is FLUX.2 Klein 4B: an image in about 20 s, with a reference image in 32–38 s.
 - **Video with sound:** LTX-2.5 runs through Vulkan too. With the limits of an RX 580, 2 seconds at 832 × 480 with sound took 7.3 min, Wan 2.2 TI2V 10 min without sound. It needs about 26 GB of system memory, and its text encoder comes from a gated repository on Hugging Face ([guide](HUGGINGFACE.md)).
+- **LTX-2.5 follows the prompt better since 1.9.9:** with stable-diffusion.cpp master-1247 (it scales the timesteps of the
+  attention between picture and sound correctly, among other fixes) the same prompt and seed gave one red fox trotting
+  through the snow instead of a coyote-like animal with small foxes around it; the sound got distinct crunches in the
+  rhythm of the steps and a call, where it was mostly hiss before (seen in the spectrogram). All other models give the
+  same pictures as before, pixel for pixel, and are as fast or faster.
+
+  ![LTX-2.5 through Vulkan, same prompt and seed: before a coyote-like animal with small foxes, now one red fox](images/ltx-vulkan-1247-en.jpg)
 
 Times on the RTX 5060 Ti with the limits of the class, per job including the program start, images at 1024 × 1024,
 video 2 s at 832 × 480:
@@ -181,7 +189,7 @@ These points came up in the tests. Most of them are solved now; the rest follows
 | RX 9060 XT with ROCm, measured by a tester (NVAI-open 1.8.1, INT8 attention on): LTX-2.5 at 1280 × 704, 5 s with sound, 409 s per job (in ComfyUI 349 s: sampling about 73 s, decoding about 212 s); Wan 2.2 A14B at 1280 × 720, 5 s, 489 s; no crash | since 1.8.3 the time estimates for this card use these numbers (before: LTX-2.5 235 s, Wan about 890 s) |
 | Decoding LTX-2.5 takes half of the job on RDNA 4: ComfyUI's flash attention check fails there, so the diffusion decoder uses slower attention | open: "Fast decoding" decodes without attention; numbers from a Radeon are welcome |
 | INT8 attention on a Radeon: no proof that the kernel ran | solved in 1.8.3: every result counts the kernel's calls (`int8_attention_check`); if the kernel fails, the job continues with PyTorch attention and names the reason |
-| 1080p on a 16 GB Radeon | not safe yet (one run crashed Windows at 66 %); if you try: Fast decoding, Standard instead of DFR, at most 4 s, save your work first |
+| 1080p on a 16 GB Radeon | not safe yet (one run crashed Windows at 66 %, the PC was overclocked then); if you try: Fast decoding, Standard instead of DFR, at most 4 s, save your work first |
 | Real cards: RX 580, RX 5700 XT, RX 9060 XT, Intel Arc | reports welcome, easiest with "Report a problem" in the app |
 
 Two of the solved points, before and after (RX 580 limits on the RTX 5060 Ti):

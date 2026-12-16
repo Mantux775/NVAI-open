@@ -80,6 +80,6 @@ für Agenten: [CLAUDE_CODE.md](../CLAUDE_CODE.md#recommended-settings-at-a-glanc
 |---|---|---|
 | RTX 50 | NVFP4-Fassungen, INT8-Attention für Video | die Referenzkarte aller Zeiten hier |
 | RTX 20, 30, 40 | INT8-Fassungen, INT8-Attention für Video; LTX-2.5 auf RTX 30/40 bis 16 GB als W4A8 (seit 1.8.0) | NVFP4 würde Schicht für Schicht entpackt, viel langsamer; W4A8 passt in 16 GB und rechnete auf einer RTX 50 so schnell wie NVFP4 |
-| Radeon RX 7000/9000 (ROCm, experimentell) | LTX-2.5 mit 1280 × 704 vorgewählt; Generieren warnt über diesem Format; INT8-Attention für Video als Schalter auf RDNA 3 und 4 | ein 1080p-Lauf endete auf einer RX 9060 XT mit einem Absturz von Windows; [KARTEN.md](KARTEN.md) |
+| Radeon RX 7000/9000 (ROCm, experimentell) | LTX-2.5 mit 1280 × 704 vorgewählt; Generieren warnt über diesem Format; INT8-Attention für Video als Schalter auf RDNA 3 und 4 | ein 1080p-Lauf endete auf einer RX 9060 XT mit einem Absturz von Windows (der Rechner war damals übertaktet und läuft seitdem ohne stabil; 1080p nicht erneut getestet); [KARTEN.md](KARTEN.md) |
 | Ältere Radeons und Intel Arc (Vulkan) | GGUF-Modelle über stable-diffusion.cpp | [KARTEN.md](KARTEN.md) |
 | Jede Karte, Agenten | `estimate(kind, params)` vor einem langen Auftrag; `health().hardware` sagt, wie verlässlich Zeiten auf dieser Karte sind | auf der Referenzkarte trafen die Schätzungen die gemessenen Zeiten bis auf wenige Prozent |

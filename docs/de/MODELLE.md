@@ -744,7 +744,7 @@ TalkingHead von Ampixa (`talkinghead-ampixa`, Apache-2.0, 0,4 GB) lässt ein Por
 Sprachaufnahme entsteht ein Video mit passenden Lippen, leichter Kopfbewegung und Blinzeln. Das Gesicht kommt zurück ins
 Originalfoto, 25 Bilder je Sekunde mit dem Ton der Aufnahme. Es ist eine destillierte Fassung von Ditto mit dem Renderer
 von LivePortrait und rechnet über audio.cpp und Vulkan auf jeder Karte, ohne ComfyUI; auf NVIDIA lädt sich audio.cpp
-(88 MB) beim ersten Mal selbst. Schritt für Schritt mit Screenshots: [SPRECHENDES_FOTO.md](SPRECHENDES_FOTO.md)
+(58 MB) beim ersten Mal selbst. Schritt für Schritt mit Screenshots: [SPRECHENDES_FOTO.md](SPRECHENDES_FOTO.md)
 
 - **Wo:** Generieren → Sprache: ein Foto in „Foto, das spricht“ legen, Text und Stimme wie gewohnt; erst entsteht die
   Stimme, dann bewegt sich das Gesicht. Unter jedem Bild steht der nächste Schritt „🗣 Sprechen lassen“, unter einer

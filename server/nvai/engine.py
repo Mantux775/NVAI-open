@@ -51,27 +51,30 @@ from .i18n import t
 FILE = config.DATA_DIR / "engine.json"
 ENGINES = ("auto", "comfyui", "sdcpp")
 BACKENDS = ("auto", "cuda", "vulkan")
-RELEASE = "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1199-6f3aac6/"
+RELEASE = "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1247-bb5af6a/"
 # Je Modus: Ordner unter external/ und die Dateien des Releases (Name, SHA-256, Bytes)
 PACKAGES: dict[str, dict[str, Any]] = {
-    "vulkan": {"dir": "sdcpp", "exe_size": 1946624, "files": [
-        ("sd-master-6f3aac6-bin-win-vulkan-x64.zip",
-         "eede8c37f9d9131bb84af81b16b6dbc8444668e593db9b53701249712b2a9869", 32507865)]},
-    "cuda": {"dir": "sdcpp-cuda", "exe_size": 1946624, "files": [
-        ("sd-master-6f3aac6-bin-win-cuda12-x64.zip",
-         "a90bcee62d686bc1c00863085ad007b638fe9ec2d2dd666e1ef2dcedfbac22fb", 429637785),
+    "vulkan": {"dir": "sdcpp", "exe_size": 1984000, "files": [
+        ("sd-master-bb5af6a-bin-win-vulkan-x64.zip",
+         "e7eb629d08ba95cb8352e4262e6c11f9151db61631c83619287dc916ca7cb59e", 32690540)]},
+    "cuda": {"dir": "sdcpp-cuda", "exe_size": 1984000, "files": [
+        ("sd-master-bb5af6a-bin-win-cuda12-x64.zip",
+         "e230487167ff7accbfdbe93dd905f5ffe2dda1b5d20151802b16c18d75fd8a32", 443914093),
         ("cudart-sd-bin-win-cu12-x64.zip",
          "fe20366827d357c00797eebb58244dddab7fd9a348d70090c3871004c320f38d", 563452046)]},
     # audio.cpp (Apache-2.0) fuer Ton und Stimme ohne CUDA/ROCm, dieselbe Datei wie im Setup; Reparatur und, seit
     # 1.8.0, das sprechende Foto auf jeder Karte (TalkingHead gibt es ab 0.9.7, talkinghead.ensure_audiocpp)
-    "audio": {"dir": "audiocpp", "exe": "audiocpp_cli.exe", "exe_size": 92821504,
-              "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/", "files": [
-        ("audio-v0.9.7-bin-windows-x64-vulkan.zip",
-         "cb0ba56ec98371c535703a1f2b86ea295a1298edfcd6aadb3d6d1fd468d992be", 88370681)]},
+    # Seit 1.9.9 die portable Fassung: das normale Vulkan-Paket von 0.9.8-mr3 enthält AVX-512 und brach auf einem
+    # Ryzen 7 5700X (Zen 3) mit 0xC000001D ab (wie audio.cpp #908); portable wählt die CPU-Befehle zur Laufzeit
+    "audio": {"dir": "audiocpp", "exe": "audiocpp_cli.exe", "exe_size": 36844032,
+              "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.8-mr3-acemusic/", "files": [
+        ("audio-v0.9.8-mr3-acemusic-bin-windows-x64-vulkan-portable.zip",
+         "654ca7de4f4b1ba484f3ec2a097971f419c1174ae7cbe361c56f0dc9b3b4d17f", 58397746)]},
 }
 # Fassung einer Engine (seit 1.8.1, current): engine.install und das Setup schreiben den Namen des ersten Pakets
-# hierher; ohne die Datei (Installationen bis 1.8.0) zählt die Größe des Programms (exe_size: sd-cli master-1199,
-# audio.cpp 0.9.7). Vorher reichte die Datei, und selbst geladene Engines blieben für immer auf ihrem Stand.
+# hierher; ohne die Datei (Installationen bis 1.8.0) zählt die Größe des Programms (exe_size: sd-cli master-1247,
+# audio.cpp 0.9.8-mr3, seit 1.9.9). Vorher reichte die Datei, und selbst geladene Engines blieben für immer auf
+# ihrem Stand. Ein neuer Paketname hier erneuert die Engine bestehender Installationen beim nächsten Start.
 STAMP = "nvai_package.txt"
 # Tests: Programme ausserhalb der Installation
 OVERRIDES = {"vulkan": "NVAI_SDCPP", "cuda": "NVAI_SDCPP_CUDA", "audio": "NVAI_AUDIOCPP"}
@@ -342,7 +345,7 @@ async def ensure(backend: str, ready: Callable[[], bool] | None = None) -> None:
         if _task is not None:
             await asyncio.shield(_task)
         if own and _install.get("error"):
-            break  # der eigene Download scheiterte: nicht gleich noch einmal (vorher zweimal 88 MB)
+            break  # der eigene Download scheiterte: nicht gleich noch einmal (vorher zweimal 88 MB, seit 1.9.9 58 MB)
     if not ok():
         name = {"audio": "audio.cpp", "cuda": "CUDA"}.get(backend, "Vulkan")
         raise RuntimeError((_install or {}).get("error") or t(

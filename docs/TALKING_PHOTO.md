@@ -20,7 +20,7 @@ who agreed to it, and only take voices over from recordings whose speakers agree
 |---|---|
 | TalkingHead (`talkinghead-ampixa`) | moves the face; 0.4 GB download under "Models", Apache-2.0 |
 | Qwen3-TTS (narrator voice) | speaks the text; not needed if you bring a recording |
-| audio.cpp | runs TalkingHead through Vulkan; 88 MB, loads itself the first time |
+| audio.cpp | runs TalkingHead through Vulkan; 58 MB, loads itself the first time |
 | Time | measured on an RTX 5060 Ti: a 6.4-second line in 41 s, voice included; the first job of a session takes longer (loading) |
 
 It runs on every graphics card NVAI-open supports, NVIDIA, AMD Radeon and Intel, without ComfyUI.
