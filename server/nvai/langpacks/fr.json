@@ -1668,6 +1668,7 @@
  "{0} There is no model for it in the catalog.": "{0} Le catalogue ne contient aucun modèle pour cela.",
  "{0} already has a text there: choose another time or text track.": "{0} a déjà un texte à cet endroit : choisissez un autre moment ou une autre piste de texte.",
  "{0} cannot do that ({1}) — LTX-2.5 can.": "{0} ne sait pas faire cela ({1}) — LTX-2.5 oui.",
+ "{0} crashed while computing (code {1}). Last log lines:\n{2}": "{0} a planté pendant le calcul (code {1}). Dernières lignes du journal :\n{2}",
  "{0} damaged spots in the source could not be decoded; they are silence of the same length in the track.": "{0} passages endommagés de la source n’ont pas pu être décodés ; dans la piste, ils sont remplacés par un silence de même durée.",
  "{0} detected.": "{0} détectée.",
  "{0} did not start (timeout). Details: /api/backend/log?worker={1}": "{0} n’a pas démarré (délai dépassé). Détails : /api/backend/log?worker={1}",

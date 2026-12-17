@@ -603,13 +603,22 @@ def look(src: str, outdir: str, n: int, max_side: int) -> dict[str, Any]:
     return {"width": width, "height": height, "duration": round(duration, 2), "frames": frames}
 
 
-def finish_video(src: str, out: str, ceiling_db: float) -> dict[str, Any]:
+def finish_video(src: str, out: str, ceiling_db: float, min_lufs: float | None = None,
+                 max_lift_db: float = 36.0) -> dict[str, Any]:
     """Video von stable-diffusion.cpp mit Ton (LTX-2.5 über Vulkan, seit 1.5.0): das Bild unverändert übernehmen, den
-    Ton (PCM im WebM, das Browser nicht abspielen) wie im ComfyUI-Weg begrenzen (Spitzen höchstens `ceiling_db`, ganzes
-    Stück leiser, keine Kompression) und als Opus mit 192 kbit/s in eine neue WebM-Datei legen."""
+    Ton (PCM im WebM, das Browser nicht abspielen) wie im ComfyUI-Weg behandeln und als Opus mit 192 kbit/s in eine
+    neue WebM-Datei legen: mit `min_lufs` leise Stücke als Ganzes auf diese Mindestlautheit heben (NVAIAudioLift,
+    höchstens `max_lift_db`, Spitzen bis `ceiling_db`), dann Spitzen höchstens `ceiling_db` (ganzes Stück leiser,
+    keine Kompression)."""
     rate = 48000
     audio = _audio_all(src, rate)
     peak = 0.0
+    lift_db, lufs = 0.0, None
+    if min_lufs is not None and audio is not None and audio.size:
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "comfy_nodes"))
+        import nvai_audio
+        audio, lift_db, lufs = nvai_audio.lift_quiet(audio, rate, float(min_lufs), float(ceiling_db),
+                                                     float(max_lift_db))
     with av.open(src) as inp, av.open(out, "w", format="webm") as c:
         vin = inp.streams.video[0]
         vout = c.add_stream_from_template(vin)
@@ -636,7 +645,8 @@ def finish_video(src: str, out: str, ceiling_db: float) -> dict[str, Any]:
                 c.mux(packet)
             for packet in aout.encode(None):
                 c.mux(packet)
-    return {"audio": aout is not None, "peak_db": round(20 * float(np.log10(max(peak, 1e-9))), 2)}
+    return {"audio": aout is not None, "peak_db": round(20 * float(np.log10(max(peak, 1e-9))), 2),
+            "lift_db": round(lift_db, 2), "lufs": round(lufs, 1) if lufs is not None else None}
 
 
 SEAM_SIZE = (96, 54)  # klein genug, dass Rauschen und Kompression kaum zählen; groß genug für Formen und Farbe
@@ -978,8 +988,8 @@ def main(argv: list[str]) -> None:
         result = to_wav(argv[1], argv[2], float(argv[3]))
     elif cmd == "look" and len(argv) == 5:
         result = look(argv[1], argv[2], int(argv[3]), int(argv[4]))
-    elif cmd == "finish-video" and len(argv) == 4:
-        result = finish_video(argv[1], argv[2], float(argv[3]))
+    elif cmd == "finish-video" and len(argv) in (4, 6):
+        result = finish_video(argv[1], argv[2], float(argv[3]), *(float(v) for v in argv[4:6]))
     elif cmd == "finish-audio" and len(argv) == 4:
         result = finish_audio(argv[1], argv[2], float(argv[3]))
     elif cmd == "portrait" and len(argv) == 4:

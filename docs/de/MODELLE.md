@@ -434,7 +434,9 @@ RTX 20 (sie entpackte W4A8 Schicht für Schicht), auf RTX 50 NVFP4.
   Der Preis: Was in beiden Bildern gleich ist, steht dazwischen still, auch Wasser und Rauch, selbst wenn der Prompt sie
   bewegen will. Für bewegten Hintergrund nur ein Startbild geben.
 - **Ton:** so laut beschreiben, wie er sein soll. Sprache und eine Schmiede kamen mit −14 bis −18 LUFS, ein Lagerfeuer,
-  das „leise knistert“, mit −41 bis −52. Der Ton jedes Videos läuft durch einen Limiter bei −2,5 dBFS.
+  das „leise knistert“, mit −41 bis −52. Der Ton jedes Videos läuft durch einen Limiter bei −2,5 dBFS; ist er leiser als −23 LUFS,
+  hebt NVAI-open ihn vorher als Ganzes auf −23 LUFS an (höchstens +36 dB, ohne Kompression), damit leise Szenen
+  hörbar bleiben.
 - **LoRAs** („Empfohlene LoRAs“ unter dem Videomodell): Cinemagraph nur zusammen mit „Schleife“ (6 % des Bildes
   bewegten sich, das Gesicht stand still); Slow Motion gibt echte Zeitlupe (Gischt fiel über 5 statt 1,5 s);
   `motion_speed` allein tut das nicht. Fantasy Anime und Painterly ändern den Look deutlich, Paper Cut-Out mit Stärke 1,5.
@@ -705,7 +707,8 @@ Chatterbox traf die Tonlage (139–162 Hz bei einem Sprecher mit 152 Hz; Qwen3-T
 bewertet jeden auf Stimmähnlichkeit und, wenn der Bereich „Audio“ Whisper large-v3 hat, auf die richtigen Wörter, und
 zeigt den besten zuerst; Takes mit einem falschen Wort (oft ein Name) rutschen nach hinten. „Ausdruck“: ruhig,
 lebhaft oder angespannt. Eine Stimme aus einer Beschreibung kann es nicht, und jede Ausgabe trägt ein unhörbares
-Wasserzeichen (Perth), das sie als KI-Stimme ausweist. Auf Radeons noch nicht gemessen.
+Wasserzeichen (Perth), das sie als KI-Stimme ausweist. Auf einer Radeon mit ROCm braucht es NVAI-open 1.9.10 oder neuer
+(vorher brach es mit `miopenStatusUnknownError` ab); Zeiten dort sind noch nicht gemessen.
 
 **Qwen3-TTS:** Die Stimme kommt aus einer Beschreibung oder aus einer Aufnahme:
 

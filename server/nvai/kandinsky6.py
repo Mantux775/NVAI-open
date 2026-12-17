@@ -277,8 +277,9 @@ def build(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int
         joint = ["13", 0]
     g["14"] = {"class_type": "VAEDecodeTiled", "inputs": {"samples": joint, "vae": ["3", 0], **DECODE_TILE}}
     g["15"] = {"class_type": "Kandinsky6AudioVAEDecode", "inputs": {"audio_vae": ["4", 0], "joint_latent": joint}}
+    g["15l"] = wfm.video_audio_lift(["15", 0])  # leise Szenen auf die Mindestlautheit
     g["16"] = {"class_type": "NVAIAudioLimiter", "inputs": {
-        "audio": ["15", 0], "ceiling_db": wfm.VIDEO_AUDIO_CEILING_DB, "lookahead_ms": 5.0, "release_ms": 80.0}}
+        "audio": ["15l", 0], "ceiling_db": wfm.VIDEO_AUDIO_CEILING_DB, "lookahead_ms": 5.0, "release_ms": 80.0}}
     g["17"] = {"class_type": "CreateVideo", "inputs": {"images": ["14", 0], "fps": float(FPS), "audio": ["16", 0]}}
     crf = p.get("crf")
     g["18"] = {"class_type": "SaveVideo", "inputs": {

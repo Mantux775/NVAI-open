@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import __version__, comfy, config, db, gpu, registry
+from . import __version__, comfy, config, db, gpu, logtail, registry
 
 ISSUES_URL = "https://github.com/Mantux775/NVAI-open/issues/new"
 
@@ -29,6 +29,9 @@ LOGS = [
     ("comfyui-text.log", 100),
     ("triposg.log", 80),
     ("trellis2.log", 80),
+    ("chatterbox.log", 120),  # Sprach-Worker (seit 1.9.10 dabei): Ladezeiten, Takes, Fehler mit Ablauf; keine Texte
+    ("qwen3tts.log", 80),
+    ("jeveration.log", 60),
     ("sdcpp.log", 80),  # Vulkan-Engine (stable-diffusion.cpp, seit 0.5.34): Aufrufe, Fehler, Zeiten
     ("audiocpp.log", 80),  # Ton und Sprache ueber Vulkan (audio.cpp, seit 0.5.35)
     ("install.log", 120),
@@ -92,22 +95,9 @@ _ACCESS_FILES = re.compile(r"(\"[A-Z]+ /files/)[^\" ]*")
 _ACCESS_QUERY = re.compile(r"(\"[A-Z]+ /[^\" ?]*)\?[^\" ]*")
 
 
-# Nur das Ende einer Logdatei lesen (13.12.2026): Die Logs wachsen über Wochen (nvai-server.log 67 MB, comfyui.log 46 MB
-# auf der Referenzinstallation; auf einer Radeon schreibt ROCm mehr), vorher las der Bericht jede ganz ein.
-_TAIL_BYTES = 2 * 1024 * 1024
-
-
 def _tail(path: Path, lines: int) -> list[str]:
-    if not path.exists():
-        return []
-    with path.open("rb") as f:
-        size = f.seek(0, 2)
-        f.seek(max(0, size - _TAIL_BYTES))
-        content = f.read().decode("utf-8", errors="replace").splitlines()
-    if size > _TAIL_BYTES and content:
-        content = content[1:]  # die erste Zeile ist angeschnitten
     out = []
-    for line in content[-lines:]:
+    for line in logtail.tail(path, lines):
         if _TRANSCRIPT_HEADER.match(line):
             continue
         line = re.sub(r"\x1b\[[0-9;]*m", "", line)  # ANSI-Farben aus ComfyUI-Logs, auf GitHub unlesbar

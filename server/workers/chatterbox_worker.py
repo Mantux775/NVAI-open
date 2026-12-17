@@ -12,6 +12,11 @@ sys.path, wie bei Qwen3-TTS), der Code von Chatterbox und Perth unverändert aus
 packaging/windows/build-setup.ps1). torchaudio 2.11.1 im eigenen venv läuft mit PyTorch 2.14 (Resample, kaldi.fbank,
 Spectrogram geprüft); gespeichert wird mit soundfile (torchaudio.save bräuchte torchcodec).
 
+Auf einer Radeon (seit 1.9.10, torch_guard.py): ohne MIOpen und ohne Flash-Attention, sonst scheiterte schon die
+Stimmprobe im Sprecher-Encoder („miopenStatusUnknownError“). Kann die Karte trotzdem einen Schritt nicht rechnen oder
+reicht ihr Speicher nicht, rechnet der Auftrag auf dem Prozessor weiter: gleiches Modell, gemessen 21 statt 5 s je Take
+(6 Threads eines Ryzen 7 5700X); das Ergebnis trägt dann computed_on = "cpu" und den Grund.
+
 Ablauf eines Auftrags:
 1. Stimmprobe: aus der Aufnahme (Ton oder Video) das 10-s-Fenster mit dem meisten Sprechen, an einer Pause begonnen,
    auf -20 LUFS (Chatterbox nimmt für den Klang die ersten 10 s, für die Sprechweise die ersten 6 s). Oder der
@@ -39,6 +44,7 @@ import re
 import sys
 import threading
 import time
+import traceback
 import unicodedata
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -66,13 +72,18 @@ if perth.PerthImplicitWatermarker is None:  # Perth schluckt Importfehler; ohne 
 
 from chatterbox.mtl_tts import SUPPORTED_LANGUAGES, ChatterboxMultilingualTTS, Conditionals  # noqa: E402
 
+import torch_guard  # noqa: E402  - liegt neben diesem Skript
+
 app = FastAPI(title="NVAI-open Chatterbox-Worker")
 
 _lock = threading.Lock()
 _cancel = threading.Event()
 _ui = {"lang": "en"}
+torch_guard.report_errors(app, "chatterbox.log", lambda: _ui["lang"])
 _model: ChatterboxMultilingualTTS | None = None
 _model_path: str | None = None
+_model_device: str | None = None
+_cpu_reason: str | None = None  # gesetzt = dieser Prozess rechnet auf dem Prozessor, weil die Karte versagt hat
 _default_conds: Conditionals | None = None
 _load_s = 0.0
 _sv: dict[str, Any] = {}    # path, extractor, model (WavLM-SV)
@@ -94,6 +105,8 @@ def _t(de: str, en: str) -> str:
 # ----------------------------------------------------------------------------------------------------- Modelle
 
 def _device() -> str:
+    if _cpu_reason is not None:
+        return "cpu"
     if not torch.cuda.is_available():
         raise HTTPException(503, _t("Chatterbox braucht eine NVIDIA- oder AMD-Grafikkarte (CUDA/ROCm).",
                                     "Chatterbox needs an NVIDIA or AMD graphics card (CUDA/ROCm)."))
@@ -101,8 +114,8 @@ def _device() -> str:
 
 
 def _load(path: str) -> ChatterboxMultilingualTTS:
-    global _model, _model_path, _default_conds, _load_s
-    if _model is not None and _model_path == path:
+    global _model, _model_path, _model_device, _default_conds, _load_s
+    if _model is not None and _model_path == path and _model_device == _device():
         return _model
     _unload_all()
     folder = Path(path)
@@ -112,22 +125,27 @@ def _load(path: str) -> ChatterboxMultilingualTTS:
         raise HTTPException(404, _t(f"Modellordner unvollständig: {path} (fehlt: {', '.join(missing)})",
                                     f"Model folder incomplete: {path} (missing: {', '.join(missing)})"))
     device = _device()
+    if device == "cuda":
+        torch_guard.prepare("chatterbox")
     t0 = time.time()
     model = ChatterboxMultilingualTTS.from_local(folder, device, t3_model="v3")
-    _model, _model_path, _load_s = model, path, time.time() - t0
+    _model, _model_path, _model_device, _load_s = model, path, device, time.time() - t0
     _default_conds = model.conds  # die eingebaute Stimme, wenn keine Aufnahme kommt
-    print(f"[chatterbox] geladen in {_load_s:.1f} s: {path}", flush=True)
+    print(f"[chatterbox] geladen in {_load_s:.1f} s ({device}): {path}", flush=True)
     return model
 
 
 def _unload_all() -> None:
-    global _model, _model_path, _default_conds
-    _model, _model_path, _default_conds = None, None, None
+    global _model, _model_path, _model_device, _default_conds
+    _model, _model_path, _model_device, _default_conds = None, None, None, None
     _sv.clear()
     _asr.clear()
     gc.collect()
     if torch.cuda.is_available():
-        torch.cuda.empty_cache()
+        try:
+            torch.cuda.empty_cache()
+        except RuntimeError:  # nach einem schweren Fehler der Karte; der Prozessor rechnet trotzdem weiter
+            traceback.print_exc()
 
 
 def _seed(seed: int) -> None:
@@ -278,8 +296,9 @@ def _load_asr(path: str | None) -> bool:
     from transformers import WhisperForConditionalGeneration, WhisperProcessor  # noqa: PLC0415
 
     device = _device()
-    _asr.update(path=path, device=device, processor=WhisperProcessor.from_pretrained(path),
-                model=WhisperForConditionalGeneration.from_pretrained(path, dtype=torch.float16).to(device).eval())
+    dtype = torch.float16 if device == "cuda" else torch.float32
+    _asr.update(path=path, device=device, dtype=dtype, processor=WhisperProcessor.from_pretrained(path),
+                model=WhisperForConditionalGeneration.from_pretrained(path, dtype=dtype).to(device).eval())
     return True
 
 
@@ -288,7 +307,7 @@ def _transcribe(wav: np.ndarray, sr: int, language: str) -> str:
 
     y = librosa.resample(np.asarray(wav, dtype=np.float32), orig_sr=sr, target_sr=16000)
     proc, model = _asr["processor"], _asr["model"]
-    feats = proc(y, sampling_rate=16000, return_tensors="pt").input_features.to(_asr["device"], torch.float16)
+    feats = proc(y, sampling_rate=16000, return_tensors="pt").input_features.to(_asr["device"], _asr["dtype"])
     with torch.no_grad():
         ids = model.generate(feats, language=language, task="transcribe", max_new_tokens=220)
     return proc.batch_decode(ids, skip_special_tokens=True)[0].strip()
@@ -359,6 +378,7 @@ def health() -> dict[str, Any]:
         "ok": True, "loaded": _model_path, "torch": torch.__version__, "cuda": torch.cuda.is_available(),
         "torch_from": str(Path(torch.__file__).parent.parent), "languages": sorted(SUPPORTED_LANGUAGES),
         "rank_model": _sv.get("path"), "asr_model": _asr.get("path"),
+        "computes_on": _model_device, "cpu_reason": _cpu_reason, "radeon": torch_guard.state(),
     }
     if torch.cuda.is_available():
         info["device"] = torch.cuda.get_device_name(0)
@@ -379,8 +399,86 @@ def cancel() -> dict[str, bool]:
     return {"ok": True}
 
 
+def _speak(req: GenerateRequest, language: str, seed: int) -> dict[str, Any]:
+    """Laden, Stimmprobe, Takes und Bewertung auf dem Gerät, das gerade gilt (_device)."""
+    model = _load(req.model_path)
+    on_gpu = _model_device == "cuda"
+    if on_gpu:
+        torch.cuda.reset_peak_memory_stats()
+    ref_info: dict[str, Any] | None = None
+    ref_emb = None
+    if req.ref_audio_path:
+        if not Path(req.ref_audio_path).exists():
+            raise HTTPException(422, _t(f"Aufnahme fehlt: {req.ref_audio_path}",
+                                        f"Recording missing: {req.ref_audio_path}"))
+        ref_path, ref_info = _prepare_reference(
+            req.ref_audio_path, req.ref_start_s, req.ref_end_s,
+            Path(req.work_dir or Path(req.output_path).parent / ".tts-ref"))
+        model.prepare_conditionals(ref_path, exaggeration=req.exaggeration)
+        ranked = _load_sv(req.sv_model_path)
+        ref_emb = _sv_embed(ref_path) if ranked else None
+    else:
+        model.conds = _default_conds
+    check_words = _load_asr(req.asr_model_path)
+
+    out0 = Path(req.output_path)
+    out0.parent.mkdir(parents=True, exist_ok=True)
+    takes: list[dict[str, Any]] = []
+    t_all = time.time()
+    for k in range(req.takes):
+        if _cancel.is_set():
+            raise _Cancelled()
+        _seed(seed + k)
+        t0 = time.time()
+        wav_t = model.generate(req.text, language_id=language, exaggeration=req.exaggeration,
+                               cfg_weight=req.cfg_weight, temperature=req.temperature)
+        gen_s = time.time() - t0
+        wav = wav_t.squeeze(0).detach().cpu().numpy().astype(np.float32)
+        if wav.size == 0 or not np.isfinite(wav).all():
+            raise HTTPException(500, _t("Das Modell lieferte keinen gültigen Ton.",
+                                        "The model returned no valid audio."))
+        wav, gain_db = _tidy(wav, model.sr, req.peak_dbfs)
+        out = out0 if k == 0 else out0.with_name(f"{out0.stem}_{k + 1}{out0.suffix}")
+        tmp = out.with_name(out.name + ".part")
+        sf.write(str(tmp), wav, model.sr, subtype="PCM_16", format="WAV")
+        os.replace(tmp, out)
+        take: dict[str, Any] = {"output_path": str(out), "seed": seed + k, "gen_s": round(gen_s, 2),
+                                "seconds": round(wav.shape[0] / model.sr, 3), "gain_db": gain_db}
+        if ref_emb is not None:
+            e = _sv_embed(wav, model.sr)
+            take["similarity"] = round(float(e @ ref_emb), 3)
+        if check_words:
+            heard = _transcribe(wav, model.sr, language)
+            take["heard"] = heard
+            take["word_errors"] = _word_errors(req.text, heard)
+            take["words_ok"] = take["word_errors"] <= 0.15
+        takes.append(take)
+        print(f"[chatterbox] {language} Take {k + 1}/{req.takes}: {take['seconds']:.1f} s Ton in "
+              f"{gen_s:.1f} s, Ähnlichkeit {take.get('similarity')}, Wortfehler {take.get('word_errors')}",
+              flush=True)
+    # Reihenfolge: richtige Wörter vor falschen, dann die ähnlichste Stimme
+    order = sorted(range(len(takes)), key=lambda i: (not takes[i].get("words_ok", True),
+                                                      -(takes[i].get("similarity") or 0.0), i))
+    ranked_takes = [takes[i] | {"rank": r + 1} for r, i in enumerate(order)]
+    result: dict[str, Any] = {
+        "takes": ranked_takes, "sample_rate": int(model.sr), "language": language, "seed": seed,
+        "gen_s": round(time.time() - t_all, 2), "load_s": round(_load_s, 2),
+        "ranked_by": [x for x, on in (("words", check_words), ("similarity", ref_emb is not None)) if on],
+        "exaggeration": req.exaggeration, "cfg_weight": req.cfg_weight, "temperature": req.temperature,
+        "watermark": "perth",
+    }
+    if ref_info is not None:
+        result["reference"] = ref_info
+    if on_gpu:
+        result["vram_peak_mb"] = round(torch.cuda.max_memory_allocated() / 2**20)
+    else:
+        result |= {"computed_on": "cpu", "computed_on_reason": _cpu_reason}
+    return result
+
+
 @app.post("/generate")
 def generate(req: GenerateRequest) -> dict[str, Any]:
+    global _cpu_reason
     with _lock:
         _ui["lang"] = "de" if req.lang == "de" else "en"
         _cancel.clear()
@@ -390,82 +488,27 @@ def generate(req: GenerateRequest) -> dict[str, Any]:
                                         f"{', '.join(sorted(SUPPORTED_LANGUAGES))}",
                                         f"Language not supported: {req.language}. Possible: "
                                         f"{', '.join(sorted(SUPPORTED_LANGUAGES))}"))
-        model = _load(req.model_path)
-        if torch.cuda.is_available():
-            torch.cuda.reset_peak_memory_stats()
-        ref_info: dict[str, Any] | None = None
-        ref_emb = None
-        if req.ref_audio_path:
-            if not Path(req.ref_audio_path).exists():
-                raise HTTPException(422, _t(f"Aufnahme fehlt: {req.ref_audio_path}",
-                                            f"Recording missing: {req.ref_audio_path}"))
-            ref_path, ref_info = _prepare_reference(
-                req.ref_audio_path, req.ref_start_s, req.ref_end_s,
-                Path(req.work_dir or Path(req.output_path).parent / ".tts-ref"))
-            model.prepare_conditionals(ref_path, exaggeration=req.exaggeration)
-            ranked = _load_sv(req.sv_model_path)
-            ref_emb = _sv_embed(ref_path) if ranked else None
-        else:
-            model.conds = _default_conds
-        check_words = _load_asr(req.asr_model_path)
-
         seed = req.seed if req.seed is not None else random.randrange(2**31)
-        out0 = Path(req.output_path)
-        out0.parent.mkdir(parents=True, exist_ok=True)
-        takes: list[dict[str, Any]] = []
-        t_all = time.time()
+        no_memory = False
         try:
-            for k in range(req.takes):
-                if _cancel.is_set():
-                    raise _Cancelled()
-                _seed(seed + k)
-                t0 = time.time()
-                wav_t = model.generate(req.text, language_id=language, exaggeration=req.exaggeration,
-                                       cfg_weight=req.cfg_weight, temperature=req.temperature)
-                gen_s = time.time() - t0
-                wav = wav_t.squeeze(0).detach().cpu().numpy().astype(np.float32)
-                if wav.size == 0 or not np.isfinite(wav).all():
-                    raise HTTPException(500, _t("Das Modell lieferte keinen gültigen Ton.",
-                                                "The model returned no valid audio."))
-                wav, gain_db = _tidy(wav, model.sr, req.peak_dbfs)
-                out = out0 if k == 0 else out0.with_name(f"{out0.stem}_{k + 1}{out0.suffix}")
-                tmp = out.with_name(out.name + ".part")
-                sf.write(str(tmp), wav, model.sr, subtype="PCM_16", format="WAV")
-                os.replace(tmp, out)
-                take: dict[str, Any] = {"output_path": str(out), "seed": seed + k, "gen_s": round(gen_s, 2),
-                                        "seconds": round(wav.shape[0] / model.sr, 3), "gain_db": gain_db}
-                if ref_emb is not None:
-                    e = _sv_embed(wav, model.sr)
-                    take["similarity"] = round(float(e @ ref_emb), 3)
-                if check_words:
-                    heard = _transcribe(wav, model.sr, language)
-                    take["heard"] = heard
-                    take["word_errors"] = _word_errors(req.text, heard)
-                    take["words_ok"] = take["word_errors"] <= 0.15
-                takes.append(take)
-                print(f"[chatterbox] {language} Take {k + 1}/{req.takes}: {take['seconds']:.1f} s Ton in "
-                      f"{gen_s:.1f} s, Ähnlichkeit {take.get('similarity')}, Wortfehler {take.get('word_errors')}",
-                      flush=True)
+            try:
+                return _speak(req, language, seed)
+            except RuntimeError as exc:
+                if _cpu_reason is not None or not torch_guard.gpu_failed(exc):
+                    raise
+                traceback.print_exc()
+                reason, no_memory = torch_guard.short(exc), isinstance(exc, torch.cuda.OutOfMemoryError)
+            # Erst hier, nach dem except: So lange die Ausnahme lebt, hält sie das Modell auf der Karte fest
+            _unload_all()
+            _cpu_reason = reason
+            print(f"[chatterbox] Die Grafikkarte konnte das nicht rechnen ({reason}); weiter auf dem Prozessor", flush=True)
+            return _speak(req, language, seed)
         except _Cancelled:
             raise HTTPException(409, "abgebrochen") from None
         finally:
             _cancel.clear()
-        # Reihenfolge: richtige Wörter vor falschen, dann die ähnlichste Stimme
-        order = sorted(range(len(takes)), key=lambda i: (not takes[i].get("words_ok", True),
-                                                          -(takes[i].get("similarity") or 0.0), i))
-        ranked_takes = [takes[i] | {"rank": r + 1} for r, i in enumerate(order)]
-        result: dict[str, Any] = {
-            "takes": ranked_takes, "sample_rate": int(model.sr), "language": language, "seed": seed,
-            "gen_s": round(time.time() - t_all, 2), "load_s": round(_load_s, 2),
-            "ranked_by": [x for x, on in (("words", check_words), ("similarity", ref_emb is not None)) if on],
-            "exaggeration": req.exaggeration, "cfg_weight": req.cfg_weight, "temperature": req.temperature,
-            "watermark": "perth",
-        }
-        if ref_info is not None:
-            result["reference"] = ref_info
-        if torch.cuda.is_available():
-            result["vram_peak_mb"] = round(torch.cuda.max_memory_allocated() / 2**20)
-        return result
+            if no_memory:  # nur gerade kein Platz auf der Karte: der nächste Auftrag versucht sie wieder
+                _cpu_reason = None
 
 
 if __name__ == "__main__":

@@ -23,7 +23,7 @@ import websockets
 
 from urllib.parse import urlparse
 
-from . import config, gpu
+from . import config, gpu, logtail
 from .i18n import t
 
 ProgressCb = Callable[[float, str], None]
@@ -337,10 +337,7 @@ class Backend:
         return self._proc
 
     def log_tail(self, lines: int = 40) -> str:
-        if not self.log_path.exists():
-            return ""
-        content = self.log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        return "\n".join(content[-lines:])
+        return "\n".join(logtail.tail(self.log_path, lines))
 
     def stop(self) -> None:
         self.loaded = None

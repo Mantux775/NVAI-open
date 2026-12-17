@@ -571,13 +571,18 @@ async def run_video(entry: dict[str, Any], p: dict[str, Any],
         out.unlink(missing_ok=True)
         raise _failed(tail)
     if meta.get("sound"):
-        # sd.cpp legt den Ton als PCM ins WebM, das Browser nicht abspielen: begrenzen wie im ComfyUI-Weg, als Opus
+        # sd.cpp legt den Ton als PCM ins WebM, das Browser nicht abspielen: wie im ComfyUI-Weg leise Szenen auf die
+        # Mindestlautheit heben und begrenzen, als Opus
         fin = out.with_name(out.stem + "_fin.webm")
         try:
             info = await asyncio.to_thread(_tool, "finish-video", str(out), str(fin),
-                                           str(workflows.VIDEO_AUDIO_CEILING_DB))
+                                           str(workflows.VIDEO_AUDIO_CEILING_DB), str(workflows.VIDEO_AUDIO_MIN_LUFS),
+                                           str(workflows.VIDEO_AUDIO_MAX_LIFT_DB))
             fin.replace(out)
             meta["audio_peak_db"] = info.get("peak_db")
+            if info.get("lift_db"):
+                meta["audio_lift_db"] = info["lift_db"]  # Anhebung leiser Szenen (Lautheit vorher: audio_lufs)
+                meta["audio_lufs"] = info.get("lufs")
         except Exception as exc:  # noqa: BLE001 - lieber das Video mit dem Rohton als nach Minuten gar keins
             meta["audio_finish_error"] = str(exc)[-300:]
         finally:

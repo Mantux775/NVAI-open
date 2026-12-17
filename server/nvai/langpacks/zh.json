@@ -1668,6 +1668,7 @@
  "{0} There is no model for it in the catalog.": "{0} 目录中没有适用于它的模型。",
  "{0} already has a text there: choose another time or text track.": "{0} 在该处已有文字：请选择其他时间或文字轨道。",
  "{0} cannot do that ({1}) — LTX-2.5 can.": "{0} 无法做到（{1}）— LTX-2.5 可以。",
+ "{0} crashed while computing (code {1}). Last log lines:\n{2}": "{0} 在计算时崩溃（代码 {1}）。最后几行日志：\n{2}",
  "{0} damaged spots in the source could not be decoded; they are silence of the same length in the track.": "源文件中有 {0} 处损坏无法解码；它们在轨道中以等长的静音代替。",
  "{0} detected.": "已检测到 {0}。",
  "{0} did not start (timeout). Details: /api/backend/log?worker={1}": "{0} 未能启动（超时）。详情：/api/backend/log?worker={1}",

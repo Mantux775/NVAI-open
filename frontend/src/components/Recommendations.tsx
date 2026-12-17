@@ -362,9 +362,11 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       head: t('Prompt als ein Absatz im Präsens', 'Prompt as one paragraph in the present tense'),
       text: t(
         'Einstellung, Ort und Licht, Handlung, Kamera, dann der Ton; Gesprochenes in Anführungszeichen. Laute '
-          + 'Geräuschquellen ausdrücklich nennen: leise beschriebene Umgebung kam fast unhörbar (−41 bis −52 LUFS).',
+          + 'Geräuschquellen ausdrücklich nennen: leise beschriebene Umgebung kam fast unhörbar (−41 bis −52 LUFS); '
+          + 'solchen Ton hebt NVAI-open auf −23 LUFS an.',
         'Shot, place and light, action, camera, then the sound; spoken lines in quotation marks. Name loud sound '
-          + 'sources explicitly: surroundings described as soft came out almost inaudible (−41 to −52 LUFS).',
+          + 'sources explicitly: surroundings described as soft came out almost inaudible (−41 to −52 LUFS); '
+          + 'NVAI-open raises such sound to −23 LUFS.',
       ),
     },
     {

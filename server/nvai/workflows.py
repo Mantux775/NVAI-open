@@ -1043,11 +1043,24 @@ AUDIO_CEILING_DB = -1.0
 # als MP3: Schrei und jubelnde Menge (-7,5 LUFS) lagen mit -1 dB nach dem Dekodieren bei +0,7 dBFS
 # (24.10.). Deshalb fuer Video mehr Abstand.
 VIDEO_AUDIO_CEILING_DB = -2.5
+# Mindestlautheit fuer erzeugten Videoton (NVAIAudioLift, nvai/comfy_nodes/nvai_audio.py; 16.12.2026): Leiser als
+# -23 LUFS (EBU R128) hebt NVAI-open das ganze Stueck an, hoechstens um 36 dB und nur bis die Spitzen an
+# VIDEO_AUDIO_CEILING_DB stossen. LTX-2.5 gab leise beschriebenen Szenen -35 bis -56 LUFS (kaum hoerbar), ueber
+# ComfyUI wie ueber stable-diffusion.cpp; laute Szenen lagen bei -13 bis -20 LUFS und bleiben unveraendert.
+VIDEO_AUDIO_MIN_LUFS = -23.0
+VIDEO_AUDIO_MAX_LIFT_DB = 36.0
 # H.264-Qualitaet der LTX-Videos (CRF, Preset medium). ComfyUIs SaveVideo nimmt ohne Angabe 18;
 # das ergab bei 1080p nur 6 bis 13 Mbit/s (Nutzer, 24.10.: "8 Mbit, das ist zu wenig").
 # Per Auftrag ueberschreibbar (GenerateVideoRequest.crf).
 VIDEO_CRF = 12.0
 _LIMITER_ID = "90"
+
+
+def video_audio_lift(audio: list[Any]) -> dict[str, Any]:
+    """Knoten fuer die Mindestlautheit von erzeugtem Videoton, vor den Limiter zu setzen (VIDEO_AUDIO_MIN_LUFS)."""
+    return {"class_type": "NVAIAudioLift", "inputs": {
+        "audio": audio, "min_lufs": VIDEO_AUDIO_MIN_LUFS, "ceiling_db": VIDEO_AUDIO_CEILING_DB,
+        "max_gain_db": VIDEO_AUDIO_MAX_LIFT_DB}}
 
 
 def build_audio(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, int]:
@@ -1513,7 +1526,9 @@ class _LTX:
             # Wie jede Audioausgabe durch den Limiter: Der Ton von LTX-2.5 erreichte gemessen
             # bis +1,7 dBTP (24.10., Schmiede-Prompt), das AAC im MP4 uebersteuert dann.
             raw = self.add("LTXVAudioVAEDecode", samples=audio_latent, audio_vae=self.audio_vae)
-            audio = [self.add("NVAIAudioLimiter", audio=[raw, 0], ceiling_db=VIDEO_AUDIO_CEILING_DB,
+            # Leise Szenen vorher auf die Mindestlautheit; der verlustfreie Master nimmt den Ton nach dieser Stufe
+            lifted = self.add("NVAIAudioLift", **video_audio_lift([raw, 0])["inputs"])
+            audio = [self.add("NVAIAudioLimiter", audio=[lifted, 0], ceiling_db=VIDEO_AUDIO_CEILING_DB,
                               lookahead_ms=5.0, release_ms=80.0), 0]
         vid = self.add("CreateVideo", images=[dec, 0], fps=fps_out, audio=audio)
         crf = self.p.get("crf")
@@ -2335,7 +2350,8 @@ def resumed_stages(graph: Graph) -> int:
 
 def add_master(graph: Graph) -> Graph:
     """Haengt an jedes SaveVideo und SaveWEBM einen NVAISaveMaster mit denselben Bildern und derselben Bildrate.
-    Der Ton kommt von vor dem Limiter: Float-PCM uebersteuert nicht, der Master behaelt die Modellausgabe."""
+    Der Ton kommt von vor dem Limiter: Float-PCM uebersteuert nicht, der Master behaelt die Modellausgabe (bei
+    leisem Videoton nach der Mindestlautheit, NVAIAudioLift, wie das MP4)."""
     for node_id, node in list(graph.items()):
         inputs = node.get("inputs", {})
         if node.get("class_type") == "SaveVideo":

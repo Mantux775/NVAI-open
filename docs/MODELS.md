@@ -428,7 +428,9 @@ too (it would unpack W4A8 layer by layer), on RTX 50 NVFP4.
   0.3–0.4). The price: whatever is the same in both images stands still in between, water and smoke included, even if
   the prompt asks them to move. For a moving background give only a start image.
 - **Sound:** describe it as loud as it should be. Speech and a forge came out at −14 to −18 LUFS, a campfire that
-  "crackles softly" at −41 to −52. Every video's sound goes through a limiter at −2.5 dBFS.
+  "crackles softly" at −41 to −52. Every video's sound goes through a limiter at −2.5 dBFS; a track quieter
+  than −23 LUFS is first raised as a whole to −23 LUFS (at most +36 dB, without compression), so quiet scenes stay
+  audible.
 - **LoRAs** ("Recommended LoRAs" under the video model): Cinemagraph only together with "Loop" (6 % of the picture
   moved, the face stood still); Slow Motion gives real slow motion (spray fell over 5 s instead of 1.5 s);
   `motion_speed` alone does not. Fantasy Anime and Painterly change the look clearly, Paper Cut-Out at strength 1.5.
@@ -698,8 +700,9 @@ Chatterbox kept the speaker's pitch (139–162 Hz for a speaker at 152 Hz; Qwen3
 **Chatterbox** picks the best 10 s of the recording itself (a video with sound works too), renders three takes, rates
 each for voice similarity and, if the Audio area has Whisper large-v3, for the right words, and shows the best first;
 takes with a wrong word (often a name) move to the back. "Expression": calm, lively or tense. It cannot make a voice
-from a description, and every output carries an inaudible watermark (Perth) marking it as AI-generated. Not yet
-measured on Radeons.
+from a description, and every output carries an inaudible watermark (Perth) marking it as AI-generated. On a Radeon
+with ROCm it needs NVAI-open 1.9.10 or later (before, it stopped with `miopenStatusUnknownError`); times there are not
+measured yet.
 
 **Qwen3-TTS:** the voice comes from a description or from a recording:
 

@@ -6,13 +6,13 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.9.9 is here:** newer engines for Radeon, Intel and older cards, with LTX-2.5 on the Vulkan engine following the prompt much more closely in picture and sound, and a voice engine that also runs on processors without AVX-512; with 1.9.8 came a real person's voice from a recording in 19 languages, Turkish among them, with three takes checked for likeness and words ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.9)).
+**Version 1.9.10 is here:** a fix for voices on Radeons with ROCm, where a voice from a recording stopped with an error, and quiet scenes from the video models are audible now; with 1.9.8 came a real person's voice from a recording in 19 languages, Turkish among them, with three takes checked for likeness and words ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.10)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.9.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.9/NVAI-open-Setup-1.9.9.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.10.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.10/NVAI-open-Setup-1.9.10.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
 Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
@@ -124,14 +124,15 @@ Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
 
 ## What's new
 
-December 2026: NVAI-open 1.9.9 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.9)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.9.10 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.10)); the Mac app stays at 1.8.4
 
+- **Voices on Radeons, audible quiet scenes** (1.9.10): two ROCm errors that stopped a voice from a recording and the Audio area are worked around, and very quiet video sound is raised to −23 LUFS. [Cards](docs/CARDS.md#what-can-still-get-better)
 - **LTX-2.5 on older cards** (1.9.9): on the Vulkan engine the video follows the prompt much more closely, in picture and sound; newer stable-diffusion.cpp and audio.cpp, also for processors without AVX-512. [Cards](docs/CARDS.md#results)
 - **A real voice in 19 languages** (1.9.8): Generate → Speech takes a voice over from a recording, Turkish included; three takes checked for likeness and words, the best one first. [Speech](docs/MODELS.md#speech)
 - **Start images large, whole previews** (1.9.7): click the start image or double-click a picture in the list to see it large; previews show the whole picture, upright in portrait projects; long jobs that make progress go on. [Studio](docs/STUDIO.md)
-- **Reworked takes keep their place** (1.9.6): a recomputed face, a restored product print or an upscaled take keeps its in-point in the edit; conforming used to move it back by the lead-in. [Studio](docs/STUDIO.md)
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **Reworked takes keep their place** (1.9.6): a recomputed face, a restored product print or an upscaled take keeps its in-point in the edit; conforming used to move it back by the lead-in. [Studio](docs/STUDIO.md)
 - **Another format, small faces** (1.9.5): a portrait version of a finished project from the approved start images, small faces recomputed over the whole person, song clips no longer rendered too long. [Studio](docs/STUDIO.md#version-in-another-format)
 - **Green screen carried over with MiniMax H3** (1.9.4): the composite of one frame carried over the whole clip, the light of the scene on the person, motion and sound kept. [Green screen](docs/GREENSCREEN.md#carried-over-with-minimax-h3-ripple)
 - **Music video, green screen, subtitles** (1.9.3): lips that follow your song, people filmed in front of green in new scenes with no AI on the face, subtitles from your recording. [Music video](docs/MUSIC_VIDEO.md) · [Green screen](docs/GREENSCREEN.md)
@@ -146,7 +147,6 @@ December 2026: NVAI-open 1.9.9 for Windows ([release notes](https://github.com/M
 - **Import check, licenses, fixes** (1.8.1–1.8.4): imports are checked and repaired (Windows scenes on the Mac), the license of every part a model loads, INT8 attention proven per job. [Notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.4)
 - **A photo that speaks** (1.8.0): in Generate → Speech a portrait speaks a line of the narrator voice, lips, head and eyelids move with it, on any card. Plus LTX-2.5 in 4 bits for RTX 30/40. [Step by step](docs/TALKING_PHOTO.md)
 - **MiniMax H3 with 20 steps** (1.7.1): the turbo LoRA is no longer preselected; at 1080p it lost side action and much of the sound. [Comparison](docs/MODELS.md#minimax-h3-since-0518)
-- **Fast decoding and ducking** (1.7.0): "Fast decoding" decodes an LTX-2.5 clip in less than half the time; in the Studio the music drops under every spoken line. What works best for what: [Settings](docs/SETTINGS.md)
 
 </details>
 
@@ -301,7 +301,7 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 - **1080p directly, not upscaled:** for 1080p, generate at 1080p (LTX-2.5 renders it in two stages itself). "⤡ Upscale" (RelayVSR) is still there but not recommended: with fast motion it rounded and oversharpened edges and invented content.
 - **On a Radeon:** LTX-2.5 starts at 1280 × 704; 1080p has not run safely there yet, and Generate warns when you pick it.
 - **Melted print on a product** (MiniMax H3 product replacement, LTX, Wan): "🏷 Restore print" puts the real print from a sharp picture of the same product side back onto the video, as soft as the video around it; for a photo, drag a rectangle over the label. Where a shot is not found (a small product next to a face), drag a rough box around the product on that shot. CPU only.
-- **A short prompt:** 4 to 8 sentences in the present tense: shot, place and light, action, people, camera, sound. Name loud sounds explicitly; sounds described as soft come out almost inaudible.
+- **A short prompt:** 4 to 8 sentences in the present tense: shot, place and light, action, people, camera, sound. Name loud sounds explicitly; sounds described as soft come out quiet (NVAI-open raises them to −23 LUFS).
 - **Stillness in one positive sentence** ("sits perfectly still like a statue"): with a short prompt the figure moved 38 to 49 % less. Don't mention what should not happen, not even negated.
 - **Calm voices:** "shouts" turns into a grimace, "says firmly in a rough, deep voice" stays calm.
 - **Faces:** keep the face large and make the start image with FLUX 3 from a frontal photo. For a camera that must not move, choose "Loop" (still camera) or "Start and end"; the price: water and smoke stand still too. Let people speak only with their face in the shot, about 2 words per second, and pick from a few variants by ear.
@@ -575,14 +575,15 @@ Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRE
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.9.9 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.9)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.9.10 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.10)); die Mac-App bleibt bei 1.8.4.
 
+- **Stimmen auf Radeons, leise Szenen hörbar** (1.9.10): Zwei ROCm-Fehler, an denen Stimmen aus Aufnahmen und der Bereich „Audio“ abbrachen, sind umgangen; sehr leiser Videoton wird auf −23 LUFS gehoben. [Karten](docs/de/KARTEN.md#was-noch-besser-werden-kann)
 - **LTX-2.5 auf älteren Karten** (1.9.9): Über die Vulkan-Engine folgt das Video dem Prompt viel genauer, in Bild und Ton; neuere stable-diffusion.cpp und audio.cpp, auch für Prozessoren ohne AVX-512. [Karten](docs/de/KARTEN.md#ergebnisse)
 - **Echte Stimme in 19 Sprachen** (1.9.8): Generieren → Sprache übernimmt eine Stimme aus einer Aufnahme, auch Türkisch; drei Takes auf Ähnlichkeit und Wörter geprüft, der beste zuerst. [Sprache](docs/de/MODELLE.md#sprache)
 - **Startbilder groß, ganze Vorschauen** (1.9.7): Klick aufs Startbild oder Doppelklick in der Liste zeigt es groß; Vorschauen zeigen das ganze Bild, im Hochformat hochkant; lange Aufträge mit Fortschritt laufen weiter. [Studio](docs/de/STUDIO.md)
-- **Nachbearbeitete Takes bleiben an ihrer Stelle** (1.9.6): Ein nachgerechnetes Gesicht, ein wiederhergestellter Druck oder ein hochskalierter Take behält im Schnitt seinen Einstieg; das Übernehmen rückte ihn um den Vorlauf vor. [Studio](docs/de/STUDIO.md)
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **Nachbearbeitete Takes bleiben an ihrer Stelle** (1.9.6): Ein nachgerechnetes Gesicht, ein wiederhergestellter Druck oder ein hochskalierter Take behält im Schnitt seinen Einstieg; das Übernehmen rückte ihn um den Vorlauf vor. [Studio](docs/de/STUDIO.md)
 - **Anderes Format, kleine Gesichter** (1.9.5): Hochformat-Fassung eines Projekts aus den abgenommenen Startbildern, kleine Gesichter über die ganze Person nachgerechnet, Song-Clips nicht mehr zu lang. [Studio](docs/de/STUDIO.md#fassung-in-anderem-format)
 - **Greenscreen mit MiniMax H3 übertragen** (1.9.4): die Montage eines Bildes über den ganzen Clip getragen, das Licht der Szene auf der Person, Bewegung und Ton bleiben. [Greenscreen](docs/de/GREENSCREEN.md#mit-minimax-h3-übertragen-ripple)
 - **Musikvideo, Greenscreen, Untertitel** (1.9.3): Lippen, die deinem Song folgen, vor Grün Gefilmte in neuen Szenen ohne KI am Gesicht, Untertitel aus deiner Aufnahme. [Musikvideo](docs/de/MUSIKVIDEO.md) · [Greenscreen](docs/de/GREENSCREEN.md)
@@ -597,7 +598,6 @@ Dezember 2026: NVAI-open 1.9.9 für Windows ([Release-Notizen](https://github.co
 - **Import-Prüfung, Lizenzen, Korrekturen** (1.8.1–1.8.4): Importe werden geprüft und repariert (Windows-Szenen auf dem Mac), Lizenz jedes Teils, INT8-Beleg je Auftrag. [Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.4)
 - **Ein Foto, das spricht** (1.8.0): Unter Generieren → Sprache spricht ein Porträt einen Satz der Sprecherstimme; Lippen, Kopf und Lider bewegen sich mit. Dazu LTX-2.5 in 4 Bit für RTX 30/40. [Schritt für Schritt](docs/de/SPRECHENDES_FOTO.md)
 - **MiniMax H3 mit 20 Schritten** (1.7.1): Die Turbo-LoRA ist nicht mehr vorgewählt; in 1080p fehlten damit Nebenhandlung und viel vom Ton. [Vergleich](docs/de/MODELLE.md#minimax-h3-seit-0518)
-- **Schnell dekodieren und Ducking** (1.7.0): „Schnell dekodieren“ braucht für einen LTX-2.5-Clip weniger als die halbe Zeit; im Studio wird die Musik unter jedem Satz leiser. Was wofür passt: [Einstellungen](docs/de/EINSTELLUNGEN.md)
 
 </details>
 
@@ -740,7 +740,7 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 - **1080p direkt, nicht hochskaliert:** für 1080p gleich in 1080p erzeugen (LTX-2.5 rechnet dafür selbst in zwei Stufen). „⤡ Hochskalieren“ (RelayVSR) gibt es weiter, empfohlen ist es nicht: bei schneller Bewegung rundete es Kanten, schärfte sie zu stark und erfand Inhalte.
 - **Auf einer Radeon:** LTX-2.5 startet mit 1280 × 704; 1080p lief dort noch nicht sicher durch, Generieren warnt bei dieser Wahl.
 - **Zerlaufener Produktdruck** (MiniMax H3 beim Produktersatz, LTX, Wan): „🏷 Druck wiederherstellen“ legt den echten Druck aus einem scharfen Bild derselben Produktseite zurück aufs Video, so weich wie das Video ringsum; bei einem Foto das Etikett als Rechteck aufziehen. Wird eine Einstellung nicht gefunden (kleines Produkt neben einem Gesicht), dort ein grobes Rechteck um das Produkt ziehen. Nur CPU.
-- **Ein kurzer Prompt:** 4 bis 8 Sätze im Präsens: Einstellung, Ort und Licht, Handlung, Personen, Kamera, Ton. Laute Geräusche ausdrücklich nennen; leise beschriebene kommen fast unhörbar.
+- **Ein kurzer Prompt:** 4 bis 8 Sätze im Präsens: Einstellung, Ort und Licht, Handlung, Personen, Kamera, Ton. Laute Geräusche ausdrücklich nennen; leise beschriebene kommen leise (NVAI-open hebt sie auf −23 LUFS an).
 - **Stillstand in einem positiven Satz** („sits perfectly still like a statue“): Mit kurzem Prompt bewegte sich die Figur 38 bis 49 % weniger. Was nicht passieren soll, gar nicht nennen, auch nicht verneint.
 - **Ruhige Stimmen:** „shouts“ wird zur Grimasse, „says firmly in a rough, deep voice“ bleibt ruhig.
 - **Gesichter:** das Gesicht groß halten und das Startbild mit FLUX 3 aus einem frontalen Foto machen. Darf sich die Kamera nicht bewegen, „Schleife“ (ruhige Kamera) oder „Start und Ende“ wählen; der Preis: Wasser und Rauch stehen dann auch still. Personen nur mit Gesicht im Bild sprechen lassen, rund 2 Wörter je Sekunde, und aus ein paar Varianten nach Gehör wählen.

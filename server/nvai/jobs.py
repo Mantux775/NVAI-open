@@ -2716,8 +2716,8 @@ async def _tts(job: Job, ctx: JobContext) -> list[str]:
                     "work_dir": str(config.DATA_DIR / "tmp" / "tts")}
     try:
         result = await worker.generate(payload, timeout=900.0)
-    except RuntimeError as exc:
-        if "abgebrochen" in str(exc):
+    except mesh_workers.WorkerError as exc:
+        if exc.status == 409:  # der Worker hat nach /cancel angehalten
             raise asyncio.CancelledError() from exc
         raise
     meta = {
@@ -2809,9 +2809,11 @@ async def _tts_chatterbox(job: Job, ctx: JobContext, entry: dict[str, Any], p: d
     if whisper is not None:
         payload["asr_model_path"] = str(whisper)
     try:
-        result = await worker.generate(payload, timeout=300.0 + 90.0 * takes)
-    except RuntimeError as exc:
-        if "abgebrochen" in str(exc):
+        # Reichlich bemessen: Versagt die Karte, rechnet der Worker auf dem Prozessor weiter (seit 1.9.10; 3 Takes samt
+        # Bewertung 160 s mit 6 Threads eines Ryzen 7 5700X, auf kleineren Prozessoren entsprechend länger)
+        result = await worker.generate(payload, timeout=600.0 + 180.0 * takes)
+    except mesh_workers.WorkerError as exc:
+        if exc.status == 409:  # der Worker hat nach /cancel angehalten
             raise asyncio.CancelledError() from exc
         raise
     created: list[str] = []
@@ -2828,6 +2830,8 @@ async def _tts_chatterbox(job: Job, ctx: JobContext, entry: dict[str, Any], p: d
                 meta[key] = take[key]
         if ref_path is not None:
             meta |= {"voice_asset_id": p["voice_asset_id"], "voice_reference": result.get("reference")}
+        if result.get("computed_on") == "cpu":  # die Karte hat versagt (seit 1.9.10), gleiches Modell, nur langsamer
+            meta |= {"computed_on": "cpu", "computed_on_reason": str(result.get("computed_on_reason") or "")[:300]}
         name = Path(take["output_path"]).name
         asset = db.create_asset(kind="audio", filename=name, job_id=job.id, prompt=p["text"], model_id=entry["id"],
                                 meta=meta)

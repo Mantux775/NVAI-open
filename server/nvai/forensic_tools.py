@@ -2030,6 +2030,8 @@ def cmd_transcribe(s: dict[str, Any]) -> dict[str, Any]:
         import torch
         if not torch.cuda.is_available():
             device = "cpu"   # ohne nutzbare Karte (gpu.cpu_mode): Whisper rechnet auf dem Prozessor, in float32
+        else:
+            at.guard_gpu()
     bundle = adapter.load(Path(s["weights_dir"]), device, {})
     # Zweitmeinung und Wortzeiten mit Omnilingual CTC 1B (Apache-2.0, 2 % der Rechenzeit von Whisper): Whispers Text
     # wird am Ton ausgerichtet, je Wort p = min(Whisper-Token, ausgerichtet), dazu „bestätigt“, wenn Omnilingual selbst

@@ -165,7 +165,7 @@ server = MCPServer(
         "appending corrections, never name a forbidden action, not even negated): shot, setting and "
         "light, the action with verbs, camera movement, then the sound; spoken lines in "
         "quotation marks; name loud sound sources explicitly (sounds described as soft came out "
-        "very quiet). generate_video takes, for LTX-2.5 only: a start image, end_image_asset_id "
+        "very quiet; NVAI-open raises video sound quieter than -23 LUFS to -23 LUFS). generate_video takes, for LTX-2.5 only: a start image, end_image_asset_id "
         "or loop=True (seamless loop; keep the camera still; both freeze whatever is the same in "
         "both images: water and smoke stood as still as the shore, so for a moving background "
         "give only a start image), quality='dfr' (more detail, "
@@ -559,6 +559,8 @@ async def _job_output(job: dict[str, Any]) -> dict[str, Any]:
             "rank", "similarity", "words_ok", "heard", "seconds", "seed")}} for a, f in ranked]
         if meta.get("voice_reference"):
             out["voice_reference"] = meta["voice_reference"]
+        if meta.get("computed_on"):  # seit 1.9.10: die Karte konnte einen Schritt nicht rechnen
+            out["computed_on"], out["computed_on_reason"] = meta["computed_on"], meta.get("computed_on_reason")
         out["hint"] = ("takes[0] measured best (right words first, then the most similar voice); let the user listen "
                        "to the first two before using one")
     return out
@@ -1830,7 +1832,9 @@ async def generate_speech(
       It finds the best 10 s of the recording itself, renders `takes` takes (default 3 with a recording), measures each
       for voice similarity and, if the Audio area has Whisper large-v3, for the right words, and returns the best first
       (result `takes`: rank, similarity, words_ok, heard). Takes with wrong words (names!) move to the back. Every output
-      carries an inaudible AI watermark (Perth). About 5 s per take on an RTX 5060 Ti, 11 s to load once.
+      carries an inaudible AI watermark (Perth). About 5 s per take on an RTX 5060 Ti, 11 s to load once. If the card
+      cannot compute a step or has too little free memory, the job finishes on the processor (same model, 20-30 s per
+      take): the result then has computed_on="cpu" with the reason; tell the user and suggest "Report a problem".
 
     Best results: for a real person, pass a recording of them (8-10 s of continuous speech, no music) plus `language`;
     let the user listen to takes[0] and takes[1] (you cannot hear: the user judges pronunciation and intonation, a

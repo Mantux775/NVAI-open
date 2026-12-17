@@ -83,7 +83,10 @@ for _name in ("sox", "onnxruntime"):
 import faster_qwen3_tts.generate as _fast_generate  # noqa: E402
 from faster_qwen3_tts import FasterQwen3TTS  # noqa: E402
 
+import torch_guard  # noqa: E402  - liegt neben diesem Skript
+
 app = FastAPI(title="NVAI-open Qwen3-TTS-Worker")
+torch_guard.report_errors(app, "qwen3tts.log", lambda: _ui["lang"])
 
 _lock = threading.Lock()          # ein Auftrag zur Zeit (der Server schickt ohnehin nacheinander)
 _cancel = threading.Event()
@@ -127,6 +130,7 @@ def _load(path: str) -> FasterQwen3TTS:
     if not torch.cuda.is_available():
         raise HTTPException(503, _t("Qwen3-TTS braucht eine NVIDIA- oder AMD-Grafikkarte (CUDA/ROCm).",
                                     "Qwen3-TTS needs an NVIDIA or AMD graphics card (CUDA/ROCm)."))
+    torch_guard.prepare("qwen3tts")  # Radeon: ohne MIOpen und Flash-Attention (seit 1.9.10); NVIDIA unverändert
     t0 = time.time()
     model = FasterQwen3TTS.from_pretrained(path, device="cuda", dtype=torch.bfloat16, attn_implementation="sdpa",
                                            local_files_only=True)

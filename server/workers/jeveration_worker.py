@@ -66,6 +66,8 @@ from fastapi import FastAPI, HTTPException  # noqa: E402
 from PIL import Image  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
+import torch_guard  # noqa: E402  - liegt neben diesem Skript
+
 # Freier Grafikspeicher, den Laden und Zurückholen brauchen (nvidia-smi, GiB). Gemessen 29.11.2026 am Prozess selbst
 # (gputaskman), Kopf und Decoder in bfloat16, Worttabelle im Arbeitsspeicher: Spitze 11,24 GiB samt CUDA-Kontext, geparkt
 # 0,18 GiB; dazu 0,4 GiB Puffer, denn mit 0,1 GiB Puffer lief er neben einem Browser mit 1,7 GB über (1,2 statt 0,2 s
@@ -371,6 +373,7 @@ def _draw(model_dir: Path, prompt: str, seeds: list[int], out_dir: Path, prefix:
 
 
 app = FastAPI(title="NVAI-open Jeveration worker")
+torch_guard.report_errors(app, "jeveration.log", lambda: _ui["lang"])
 
 
 class GenerateRequest(BaseModel):

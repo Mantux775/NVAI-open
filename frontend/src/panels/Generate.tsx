@@ -4986,6 +4986,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                             ` · heard: “${String(a.meta.heard ?? '')}”`)}{' '}
                         </span>
                       )}
+                      {/* Seit 1.9.10: Die Karte konnte einen Schritt nicht rechnen, der Worker hat auf dem Prozessor beendet */}
+                      {a.meta.computed_on === 'cpu' && (
+                        <span title={t(`Gleiches Modell, nur langsamer. Die Grafikkarte meldete: ${String(a.meta.computed_on_reason ?? '')}`,
+                          `Same model, just slower. The graphics card reported: ${String(a.meta.computed_on_reason ?? '')}`)}>
+                          {t('· auf dem Prozessor gerechnet', '· computed on the processor')}{' '}
+                        </span>
+                      )}
                       {results.length > 1 && (a.kind === 'image' || !!a.meta?.speech) && (
                         <button type="button" className={isPicked ? 'btn small primary gen-pick-btn' : 'btn small ghost gen-pick-btn'}
                           aria-pressed={isPicked} onClick={() => {

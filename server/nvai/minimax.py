@@ -876,8 +876,9 @@ def _tail(g: dict[str, Any], v: dict[str, Any], p: dict[str, Any], model: list[A
         "latent_image": ["8", 1]}}
     g["14"] = {"class_type": "VAEDecode", "inputs": {"samples": ["13", 0], "vae": ["3", 0]}}
     g["15"] = {"class_type": "VAEDecodeAudio", "inputs": {"samples": ["13", 0], "vae": ["4", 0]}}
+    g["15l"] = wf.video_audio_lift(["15", 0])  # leise Szenen auf die Mindestlautheit
     g["16"] = {"class_type": "NVAIAudioLimiter", "inputs": {
-        "audio": ["15", 0], "ceiling_db": wf.VIDEO_AUDIO_CEILING_DB, "lookahead_ms": 5.0, "release_ms": 80.0}}
+        "audio": ["15l", 0], "ceiling_db": wf.VIDEO_AUDIO_CEILING_DB, "lookahead_ms": 5.0, "release_ms": 80.0}}
     g["17"] = {"class_type": "CreateVideo", "inputs": {"images": ["14", 0], "fps": v["fps"], "audio": ["16", 0]}}
     crf = p.get("crf")
     g["18"] = {"class_type": "SaveVideo", "inputs": {

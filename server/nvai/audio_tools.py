@@ -689,6 +689,14 @@ def _adapter(name: str) -> Any:
     return importlib.import_module(f"audio_models.{name}")
 
 
+def guard_gpu() -> None:
+    """Vor dem ersten Netz auf der Karte (seit 1.9.10, workers/torch_guard.py): Auf einer Radeon rechnen LSTM und GRU ohne
+    MIOpen und Attention ohne AOTriton, wenn der dort falsch rechnet oder scheitert. Auf NVIDIA ohne Wirkung."""
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "workers"))
+    import torch_guard
+    torch_guard.prepare("audio", attention="probe")
+
+
 def _resample(x: np.ndarray, sr_from: int, sr_to: int) -> np.ndarray:
     if sr_from == sr_to:
         return x
@@ -733,6 +741,8 @@ def cmd_ai(s: dict[str, Any]) -> dict[str, Any]:
     device = "cuda" if torch.cuda.is_available() and s.get("device", "cuda") == "cuda" else "cpu"
     model = None
     t_model = 0.0
+    if device == "cuda":
+        guard_gpu()
     torch.backends.cuda.matmul.allow_tf32 = True
     for k in range(n_win):
         done_files = [work / f"w{k:05d}_{st}.flac" for st in want]
@@ -850,6 +860,8 @@ def cmd_learn(s: dict[str, Any]) -> dict[str, Any]:
     n_val = max(1, len(clean) // 5)
     val_clean, train_clean = clean[:n_val], clean[n_val:] or clean
     dev = "cuda" if torch.cuda.is_available() else "cpu"
+    if dev == "cuda":
+        guard_gpu()
     net = learned.build().to(dev)
     steps = int(s.get("steps") or 3000)
     opt = torch.optim.AdamW(net.parameters(), lr=1e-3, weight_decay=1e-4)

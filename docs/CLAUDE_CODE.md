@@ -173,7 +173,7 @@ English page (since 1.7.0).
 | Text in an image | check every letter, even with Qwen-Image-2512 | one billboard of four read "NVAI,open", two added a full stop |
 | Animating a sign | start image only, a locked-off camera | the lettering stayed sharp over 4 s; a cinemagraph loop barely moved the rain |
 | Choosing | `batch_size=4`, compare at full resolution | one model load instead of four; anatomy errors are a failure rate |
-| Video | LTX-2.5, one present-tense paragraph of 4–8 sentences, loud sound sources named | sounds described as soft came out at −41 to −52 LUFS |
+| Video | LTX-2.5, one present-tense paragraph of 4–8 sentences, loud sound sources named | sounds described as soft came out at −41 to −52 LUFS; NVAI-open raises such tracks to −23 LUFS |
 | Bodies in fast motion (dance, sport, acrobatics) | `wan22-t2v-a14b`, or `wan22-i2v-a14b` with a start image; leave size, length, steps and `int8_attention` empty (1280 × 720, 5 s, Lightning 4 steps, INT8); name the count ("exactly one dancer") | in a gymnastics test (a cartwheel in the prompt) the body stayed anatomically right in every frame, LTX-2.5 smeared it; ~290 s (start image ~310 s) |
 | Faster LTX-2.5 decoding (drafts, long runs) | `fast_decode=True` when `features.fast_decode` is true (the convolutional VAE; missing: `features.missing.fast_decode`) | 5 s at 1080p decoded in 32.6 instead of 76.7 s, a whole 720p job 74 instead of 87 s; a little more contrast and colour (34 dB to the exact decoder), no seams; off by default |
 | Sound effects in a music video | `studio_command(pid, "project.update", {"music_first": true})` before the export (since 1.9.2) | the sound of the videos and the effects stay at least 6 dB under the music wherever it plays, with look-ahead; measured with test tones, bangs 14 dB above the music came out 6 dB under it |
@@ -501,7 +501,11 @@ voice LTX-2.5 invented for him 0.76 with one line an octave too low); his voice 
 with Chatterbox and 0.47–0.95 with Qwen3-TTS, pitch 139–162 Hz (his 152 Hz) against 200–218 Hz for Qwen3-TTS in German;
 in a test of three takes the one with a misread name was put last by the word check. `exaggeration` 0.5 for
 calm lines, 0.7 with `cfg_weight` 0.3 for tense or loud ones. About 5 s per take, 3.6 GB (7 GB with the Whisper check),
-11 s to load once. Every output carries Resemble's inaudible Perth watermark. Not yet measured on Radeons (ROCm).
+11 s to load once. Every output carries Resemble's inaudible Perth watermark. On a Radeon (ROCm) it needs 1.9.10 or
+later: before, the voice sample stopped there with `miopenStatusUnknownError` (see the AMD section below); times on a
+real Radeon are not measured yet. If a card still cannot compute a step, or has too little free memory, the job finishes
+on the processor (same model, 20–30 s per take) and the result carries `computed_on: "cpu"` with the reason in
+`computed_on_reason`: tell the user, and suggest "Report a problem".
 For a video of a real person, speak the lines first, let the user pick a take, then lock it with
 `generate_video(audio_asset_id=…)`: LTX-2.5 has no voice input and invents a new voice per clip.
 
@@ -561,7 +565,10 @@ from parts.
 light → the action with verbs → people by physical cues instead of emotion words → camera → sound. Spoken lines in
 quotation marks with the voice; pacing and pauses written out ("For the first two seconds nothing happens: …"; timing
 words are followed only roughly). **Name loud sound sources explicitly**: sounds described as soft came out at −41 to
-−52 LUFS, speech and a forge at −14 to −18. Keep it short and rewrite instead of appending corrections: 8 instead of 14
+−52 LUFS, speech and a forge at −14 to −18. NVAI-open raises generated video sound that is quieter than
+−23 LUFS as a whole to −23 LUFS (at most +36 dB and only as far as the peaks stay below −2.5 dBFS, no compression),
+through ComfyUI and stable-diffusion.cpp alike; louder tracks stay as they are. A fox in the snow came out at −35
+to −56 LUFS on both ways before, a barking dog and a forge at −13 to −20. Keep it short and rewrite instead of appending corrections: 8 instead of 14
 sentences gave 38–49 % less motion where a person should stay still. Say stillness in one positive sentence ("sits
 perfectly still like a statue … through everything that happens") and don't name what must not happen, not even
 negated: "does not reach into the bucket" was ignored twice.
@@ -987,7 +994,7 @@ the measurements behind them are in the sections below and in [Video](#video).
    asking often missed what the user had in mind.
 5. **Video scenes** get the chosen picture as `params.image_asset_id`. Prompt as in [LTX-2.5](#ltx-25-the-first-choice):
    one paragraph in the present tense, 4 to 8 sentences: shot, place and light, the action with verbs, people, the
-   camera, the sound last. Name loud sounds explicitly (soft ones came out barely audible) and every moving background
+   camera, the sound last. Name loud sounds explicitly (soft ones came out barely audible; NVAI-open now raises them to −23 LUFS) and every moving background
    element: water, smoke, rain, lights, wind in trees, otherwise the background stands still. Say what stays still in
    one positive sentence and never mention what must not happen, not even negated. Spoken words in quotation marks with
    the voice, about 2 words per second.
@@ -1294,6 +1301,15 @@ INT8 attention for video is an experimental switch on RDNA 3 and 4 (the menu of 
 memory display, `GET`/`PUT /api/attention` with `radeon`; `{"int8_attention": true}` in `comfy_start.json` does the
 same for a test), and `scripts/amd_measure.py` times the same short jobs with several start configurations
 and puts your own file back afterwards.
+
+The voices and the Audio area compute outside ComfyUI. Since 1.9.10 they avoid two errors of the ROCm packages for
+Windows on every Radeon, as ComfyUI does for itself: MIOpen cannot build batch norm, LSTM and GRU there (a C++ header is
+missing in the packages up to ROCm 10.0, PyTorch only says `miopenStatusUnknownError`,
+[ROCm/MIOpen#3956](https://github.com/ROCm/MIOpen/issues/3956)), so PyTorch computes them with its own kernels; and
+flash attention fails on some cards only once it runs (seen on an RX 9060 XT, `hipErrorInvalidValue`), so the voices do
+without it there and the Audio area tries it out first. The log names both in one line starting with `Radeon:`. Checked with both errors
+simulated on an RTX 5060 Ti: voices just as similar and about 10 % slower, separated tracks equal down to rounding, the
+same transcript; only learning a noise from examples takes about seven times as long. "Report a problem" now includes the voice logs.
 
 **Proof that INT8 attention ran (since 1.8.3):** every result computed with INT8 attention carries
 `int8_attention_check` in its details, and `generate_*` and `job_status` return it as `int8_attention`: `ran`,

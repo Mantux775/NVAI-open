@@ -20,7 +20,7 @@ from typing import Any, Callable
 
 import httpx
 
-from . import config, gpu
+from . import config, gpu, logtail
 from .i18n import t
 
 WORKER_DIR = Path(__file__).resolve().parent.parent / "workers"
@@ -184,10 +184,7 @@ class MeshWorker:
         self._started_at = None
 
     def log_tail(self, lines: int = 40) -> str:
-        if not self.log_path.exists():
-            return ""
-        content = self.log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        return "\n".join(content[-lines:])
+        return "\n".join(logtail.tail(self.log_path, lines))
 
     async def wait_until_ready(self, timeout: float = 420.0) -> bool:
         """Erster Start dauert: Torch-Import plus mehrere GB Modell von Platte."""
@@ -224,9 +221,34 @@ class MeshWorker:
 
     # ---------------------------------------------------------- Generierung
 
+    async def _crash_text(self) -> str | None:
+        """Riss die Verbindung ab, weil der Prozess abgestürzt ist (Treiber, Grafikkarte)? Dann eine Meldung mit den
+        letzten Logzeilen statt „Server disconnected“; None, wenn er noch läuft oder absichtlich beendet wurde."""
+        proc = self._proc
+        if proc is None:
+            return None
+        for _ in range(20):  # das Prozessende kommt manchmal kurz nach dem Abriss
+            if proc.poll() is not None:
+                break
+            await asyncio.sleep(0.1)
+        await asyncio.sleep(0.3)  # beim Abbrechen setzt stop() _proc gleich nach dem Prozessende auf None
+        if self._proc is not proc or proc.poll() is None:
+            return None
+        lines = logtail.tail(self.log_path, 200)
+        starts = [i for i, line in enumerate(lines) if line.startswith("Start 20")]
+        tail = "\n".join(lines[starts[-1] + 1 if starts else 0:][-12:])  # nur dieser Lauf, nicht der davor
+        return t(f"{self.name} ist beim Rechnen abgestürzt (Code {proc.returncode}). Letzte Logzeilen:\n{tail}",
+                 f"{self.name} crashed while computing (code {proc.returncode}). Last log lines:\n{tail}")
+
     async def generate(self, payload: dict[str, Any], timeout: float = 2400.0) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=timeout) as c:
-            r = await c.post(f"{self.url}/generate", json=payload)
+            try:
+                r = await c.post(f"{self.url}/generate", json=payload)
+            except httpx.TransportError as exc:
+                crash = None if isinstance(exc, httpx.TimeoutException) else await self._crash_text()
+                if crash is None:
+                    raise
+                raise WorkerError(crash, 500) from exc
             if r.status_code >= 400:
                 detail = r.text
                 if r.headers.get("content-type", "").startswith("application/json"):

@@ -1668,6 +1668,7 @@
  "{0} There is no model for it in the catalog.": "{0} Katalogda bunun için bir model yok.",
  "{0} already has a text there: choose another time or text track.": "{0} üzerinde orada zaten bir metin var: başka bir zaman veya metin izi seçin.",
  "{0} cannot do that ({1}) — LTX-2.5 can.": "{0} bunu yapamaz ({1}) — LTX-2.5 yapabilir.",
+ "{0} crashed while computing (code {1}). Last log lines:\n{2}": "{0} hesaplama sırasında çöktü (kod {1}). Son günlük satırları:\n{2}",
  "{0} damaged spots in the source could not be decoded; they are silence of the same length in the track.": "Kaynaktaki {0} hasarlı yerin kodu çözülemedi; bunlar izde aynı uzunlukta sessizlik olarak yer alır.",
  "{0} detected.": "{0} algılandı.",
  "{0} did not start (timeout). Details: /api/backend/log?worker={1}": "{0} başlamadı (zaman aşımı). Ayrıntılar: /api/backend/log?worker={1}",
