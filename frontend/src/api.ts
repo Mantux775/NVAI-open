@@ -817,6 +817,10 @@ export interface MinimaxEngineState {
   /** NVFP4-Fassung für tela (seit 1.9.11, empfohlen auf RTX 50); null auf anderen Karten */
   nvfp4?: { recommended: boolean; models: { model_id: string; name: string; installed: boolean }[]; missing: string[];
     download_gb: number } | null
+  /** INT4-Fassung (W4A8) für tela (seit 1.9.12, empfohlen auf RTX 30/40 mit höchstens 32 GB Arbeitsspeicher);
+   *  null, wo sie nicht gilt. ram_gb: erkannter Arbeitsspeicher für den Hinweis */
+  int4?: { recommended: boolean; models: { model_id: string; name: string; installed: boolean }[]; missing: string[];
+    download_gb: number; ram_gb: number | null } | null
 }
 
 export type GpuRole = 'image' | 'text' | 'mesh'
@@ -1058,6 +1062,8 @@ export interface WizardPlan {
   /** seconds null: keine Messung für das gewählte Modell (source 'unknown'); 'rough' = aus einem anderen Modell hochgerechnet */
   steps: { key: string; seconds: number | null; source: 'history' | 'estimate' | 'rough' | 'unknown'; runs: number }[]
   total_seconds: number
+  /** geladene Videomodelle, die erst mit bestätigter Lizenz zur Wahl stehen (MiniMax H3, seit 1.9.12) */
+  license_hidden?: string[]
   notes: string[]
 }
 

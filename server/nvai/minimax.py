@@ -23,6 +23,15 @@ REPO = "Comfy-Org/MiniMax-H3"
 TELA_NVFP4_REPO = "sfumato-ai/MiniMax-H3-NVFP4"
 TELA_NVFP4_REV = "35c176c2770d47b11598f28b639203665d6769e4"
 TELA_NVFP4 = "tela_nvfp4"
+# INT4-Fassung (W4A8) für tela (seit 1.9.12, empfohlen auf RTX 30/40 mit höchstens 32 GB Arbeitsspeicher): von tela aus
+# der offiziellen Basis nachkalibriert (Full-Hessian GPTQ, Audio und Video ausgewogen), 11,8 statt 21 GB, dieselben
+# INT8-Kerne, MiniMax-Lizenz. tela hält unter Windows höchstens die Hälfte des Arbeitsspeichers fest
+# (H3_HOST_PIN_LIMIT_MB), INT8 passt bei 32 GB dann nicht ganz hinein. Bei uns nicht gemessen (keine RTX 30/40);
+# mit mehr Arbeitsspeicher bleibt INT8 die Qualitätsreferenz, Karten mit 24 GB halten INT8 fast ganz im Grafikspeicher.
+TELA_INT4_REPO = "sfumato-ai/MiniMax-H3-INT4"
+TELA_INT4_REV = "8d84e5ea06fcb341efb78478c2f5a947452f34d9"
+TELA_INT4 = "tela_int4"
+TELA_INT4_LIMITS = {"min_compute": 8.6, "max_compute": 12.0, "max_ram_gb": 40.0, "max_vram_gb": 20.0}
 WORKFLOW = "minimax_h3"
 MODEL_ID = "minimax-h3-fl2va-int8"
 # Die offenen Gewichte rechnen mit 24 fps; der Ton entsteht fuer genau diese Laenge.
@@ -376,6 +385,8 @@ MODELS: list[dict[str, Any]] = [
             {"repo": REPO, "file": "vae/minimax_h3_audio_vae_fp32.safetensors", "target": "vae"},
             {"repo": TELA_NVFP4_REPO, "file": "dit/minimax-h3-fl2va-nvfp4.safetensors", "target": "diffusion_models",
              "revision": TELA_NVFP4_REV, "optional": TELA_NVFP4, "min_compute": 12.0},
+            {"repo": TELA_INT4_REPO, "file": "dit/minimax-h3-fl2va-int4.safetensors", "target": "diffusion_models",
+             "revision": TELA_INT4_REV, "optional": TELA_INT4, **TELA_INT4_LIMITS},
             # Die Turbo-LoRA v1.0 aus Comfy-Orgs Paket lädt das Modell seit 1.7.1 nicht mehr mit (nicht empfohlen: in
             # 1080p fehlten Nebenhandlung und Ton); wer sie will, lädt sie als eigene LoRA.
         ],
@@ -431,6 +442,8 @@ MODELS: list[dict[str, Any]] = [
             {"repo": REPO, "file": "vae/minimax_h3_audio_vae_fp32.safetensors", "target": "vae"},
             {"repo": TELA_NVFP4_REPO, "file": "dit/minimax-h3-ref2va-nvfp4.safetensors", "target": "diffusion_models",
              "revision": TELA_NVFP4_REV, "optional": TELA_NVFP4, "min_compute": 12.0},
+            {"repo": TELA_INT4_REPO, "file": "dit/minimax-h3-ref2va-int4.safetensors", "target": "diffusion_models",
+             "revision": TELA_INT4_REV, "optional": TELA_INT4, **TELA_INT4_LIMITS},
         ],
         "size_gb": 37.32,
         "model_gb": 19.53,

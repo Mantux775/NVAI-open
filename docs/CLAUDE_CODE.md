@@ -208,7 +208,7 @@ English page (since 1.7.0).
 | A character from one image on a small or non-NVIDIA card | `wan21-vace-1.3b` with one `reference_asset_ids` image, 832 × 480 | 2 s in 207 s with ComfyUI, 276 s through Vulkan; the rabbit from the reference kept his grin and blue nose |
 | Zoom on a clip | `clip.update` with `anchor` [x, y] on the subject, then `clip.key` at the start (1.0) and the end (e.g. 1.5) | the focus point stayed within 0.5 px in the export |
 | Quality through editing | leave `master` on (default); YouTube 1080p at 24 Mbit/s | export from the lossless copy 42.3 dB instead of 37.7 from the MP4 |
-| MiniMax H3 (only with a separate license in the EU, UK, South Korea and USA; never publish its results) | the preselection: 20 steps + `sparse_attention="sol-attn"` + `int8_attention=True`, no turbo LoRA; on NVIDIA RTX 30/40/50 it computes with tela (since 1.9.11: Spark + LiteCa); describe the pace of every movement; `steps=16` saves 20 % | tela: 5.2 s at 1344 × 768 in 266 s with NVFP4 (recommended on RTX 50) or 306 s with INT8 instead of 532 s in ComfyUI; ComfyUI: 3 s at 1080p in 672 s; the turbo LoRA (8 steps, 269/356 s) lost side action and much of the sound at 1080p; it moves about half as much as LTX-2.5 |
+| MiniMax H3 (only with a separate license in the EU, UK, South Korea and USA; never publish its results) | the preselection: 20 steps + `sparse_attention="sol-attn"` + `int8_attention=True`, no turbo LoRA; on NVIDIA RTX 30/40/50 it computes with tela (since 1.9.11: Spark + LiteCa; on RTX 30/40 with 32 GB of system RAM or less with tela's INT4 version `tela_int4`, unmeasured); describe the pace of every movement; `steps=16` saves 20 % | tela: 5.2 s at 1344 × 768 in 266 s with NVFP4 (recommended on RTX 50) or 306 s with INT8 instead of 532 s in ComfyUI; ComfyUI: 3 s at 1080p in 672 s; the turbo LoRA (8 steps, 269/356 s) lost side action and much of the sound at 1080p; it moves about half as much as LTX-2.5 |
 | Is the GPU free? | `health()` and its `gpu_busy` before any GPU work; tell the user about other programs and ask | a browser tab playing video (video decoder 4.7 %, 3D 4 %) was enough to halve LTX-2.5 earlier; a resting AI worker of another project held 0.23 GB during a comparison |
 | Kandinsky 6 (NVIDIA; sound non-commercial, video VAE not licensed in the EU) | Pro when LTX-2.5 misses the action; picture in the prompt with spoken words as `<S>…<E>`, the sound in `audio_prompt` with loud sources named; a start image in the video format | Pro kept action and face, about 9 min for 5 s at 864 × 480 with the preselected INT8 attention, black bars without a start image; Lite about 5 min, objects fell apart |
 | Sound effects / music | Stable Audio Open / Stable Audio 3 Medium | describe the sound for effects; music as one sentence with BPM, up to 5 minutes, no vocals |
@@ -776,7 +776,9 @@ Measured with one character over many comedy clips and an explainer video:
   (sfumato-ai/tela, C++/CUDA, BUSL-1.1: free for private use and below USD 1M in revenue) instead of ComfyUI; it
   downloads once on the first MiniMax job (about 600 MB with ffmpeg), uses the installed model files and plans the
   graphics memory itself. With the preselection it uses Spark and the LiteCa step cache, on an RTX 50 with its own
-  recalibrated NVFP4 version when downloaded (optional file `tela_nvfp4`, 12.8 GB per version, offered only on RTX 50):
+  recalibrated NVFP4 version when downloaded (optional file `tela_nvfp4`, 12.8 GB per version, offered only on RTX 50;
+  on RTX 30/40 with 32 GB of system RAM or less and under 24 GB of VRAM its INT4 version `tela_int4`, 11.8 GB, because
+  tela pins at most half of the RAM on Windows and INT8 then does not fit entirely; unmeasured):
   5.2 s at 1344 × 768 in 266 s (NVFP4) or 306 s (INT8) instead of 532 s in ComfyUI on an RTX 5060 Ti 16 GB, GPU checked
   free before each run; without speed-ups it computes dense (607 s). Ripple, Veda, FastH3, H3-Tiny and H3-Image stay in ComfyUI (tela cannot read the ComfyUI NVFP4 file of H3-Image). `compute_engine()` shows `minimax`
   (choice, what computes, installed); `compute_engine(minimax_engine="comfyui")` switches back, only on the user's
@@ -944,7 +946,8 @@ repaired scene computes with the active model of this computer.
 
 For people, the web interface has an assistant (**✨ Assistant** next to "Conform") that builds a project in seven
 steps. Its building blocks are a good model for your own prompts; `POST /api/studio/wizard/plan` returns the models it
-would pick and the expected time, and `GET /api/hardware` the detected graphics card with the typical time per model
+would pick and the expected time (MiniMax H3 only once the user has confirmed its license; until then `license_hidden`
+names an installed one), and `GET /api/hardware` the detected graphics card with the typical time per model
 (estimated from the hardware catalog, or measured once jobs have run). Tell the user these times before long runs.
 `POST /api/estimate` with `{"items": [{"kind": "txt2video", "params": {...}}]}` estimates any job with the parameters
 you would send (`seconds`, `source` = `history` when measured on this machine, and `cold` for starting the engine and

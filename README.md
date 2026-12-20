@@ -6,13 +6,13 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.9.11 is here:** MiniMax H3 computes up to twice as fast on NVIDIA RTX 30, 40 and 50 with the engine tela, long runs first check that no other program uses the graphics card, and AI agents let you pick between their candidates in a window of NVAI-open ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.11)).
+**Version 1.9.12 is here:** the Studio assistant can use MiniMax H3 once you have confirmed its license, and NVIDIA RTX 30 and 40 cards with up to 32 GB of system memory get a smaller INT4 version of MiniMax for tela ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.12)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.11.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.11/NVAI-open-Setup-1.9.11.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.12.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.12/NVAI-open-Setup-1.9.12.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
 Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
@@ -124,14 +124,15 @@ Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
 
 ## What's new
 
-December 2026: NVAI-open 1.9.11 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.11)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.9.12 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.12)); the Mac app stays at 1.8.4
 
+- **MiniMax H3 in the Studio assistant** (1.9.12): selectable as the video model once its license is confirmed; RTX 30/40 with up to 32 GB of RAM get an INT4 version for tela. [Studio](docs/STUDIO.md#the-assistant)
 - **MiniMax H3 up to twice as fast** (1.9.11): with tela on NVIDIA RTX 30/40/50, 5.2 s at 1344 × 768 in 4.5 to 5 instead of 9 min; long runs first check that no other program uses the card. [Models](docs/MODELS.md#minimax-h3-since-0518)
 - **Voices on Radeons, audible quiet scenes** (1.9.10): two ROCm errors that stopped a voice from a recording and the Audio area are worked around, and very quiet video sound is raised to −23 LUFS. [Cards](docs/CARDS.md#what-can-still-get-better)
 - **LTX-2.5 on older cards** (1.9.9): on the Vulkan engine the video follows the prompt much more closely, in picture and sound; newer stable-diffusion.cpp and audio.cpp, also for processors without AVX-512. [Cards](docs/CARDS.md#results)
-- **A real voice in 19 languages** (1.9.8): Generate → Speech takes a voice over from a recording, Turkish included; three takes checked for likeness and words, the best one first. [Speech](docs/MODELS.md#speech)
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **A real voice in 19 languages** (1.9.8): Generate → Speech takes a voice over from a recording, Turkish included; three takes checked for likeness and words, the best one first. [Speech](docs/MODELS.md#speech)
 - **Start images large, whole previews** (1.9.7): click the start image or double-click a picture in the list to see it large; previews show the whole picture, upright in portrait projects; long jobs that make progress go on. [Studio](docs/STUDIO.md)
 - **Reworked takes keep their place** (1.9.6): a recomputed face, a restored product print or an upscaled take keeps its in-point in the edit; conforming used to move it back by the lead-in. [Studio](docs/STUDIO.md)
 - **Another format, small faces** (1.9.5): a portrait version of a finished project from the approved start images, small faces recomputed over the whole person, song clips no longer rendered too long. [Studio](docs/STUDIO.md#version-in-another-format)
@@ -146,7 +147,6 @@ December 2026: NVAI-open 1.9.11 for Windows ([release notes](https://github.com/
 - **Blocking, easy to find** (1.8.6): its own tab in Generate and a fold at every Studio video scene, from the model download to an example blocking, the Blender script and a prompt template. [How it works](docs/BLOCKING.md)
 - **From grey blocking to film shot** (1.8.5): MiniMax H3 takes a blocking from Blender as `<Video 1>` for camera and motion; character sheets come with the small faces recomputed. [How it works](docs/BLOCKING.md)
 - **Import check, licenses, fixes** (1.8.1–1.8.4): imports are checked and repaired (Windows scenes on the Mac), the license of every part a model loads, INT8 attention proven per job. [Notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.4)
-- **A photo that speaks** (1.8.0): in Generate → Speech a portrait speaks a line of the narrator voice, lips, head and eyelids move with it, on any card. Plus LTX-2.5 in 4 bits for RTX 30/40. [Step by step](docs/TALKING_PHOTO.md)
 
 </details>
 
@@ -585,14 +585,15 @@ Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRE
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.9.11 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.11)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.9.12 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.12)); die Mac-App bleibt bei 1.8.4.
 
+- **MiniMax H3 im Studio-Assistenten** (1.9.12): als Videomodell wählbar, sobald seine Lizenz bestätigt ist; RTX 30/40 mit bis zu 32 GB RAM bekommen eine INT4-Fassung für tela. [Studio](docs/de/STUDIO.md#der-assistent)
 - **MiniMax H3 bis doppelt so schnell** (1.9.11): mit tela auf NVIDIA RTX 30/40/50, 5,2 s in 1344 × 768 in 4,5 bis 5 statt 9 min; lange Läufe prüfen vorher, ob die Karte frei ist. [Modelle](docs/de/MODELLE.md#minimax-h3-seit-0518)
 - **Stimmen auf Radeons, leise Szenen hörbar** (1.9.10): Zwei ROCm-Fehler, an denen Stimmen aus Aufnahmen und der Bereich „Audio“ abbrachen, sind umgangen; sehr leiser Videoton wird auf −23 LUFS gehoben. [Karten](docs/de/KARTEN.md#was-noch-besser-werden-kann)
 - **LTX-2.5 auf älteren Karten** (1.9.9): Über die Vulkan-Engine folgt das Video dem Prompt viel genauer, in Bild und Ton; neuere stable-diffusion.cpp und audio.cpp, auch für Prozessoren ohne AVX-512. [Karten](docs/de/KARTEN.md#ergebnisse)
-- **Echte Stimme in 19 Sprachen** (1.9.8): Generieren → Sprache übernimmt eine Stimme aus einer Aufnahme, auch Türkisch; drei Takes auf Ähnlichkeit und Wörter geprüft, der beste zuerst. [Sprache](docs/de/MODELLE.md#sprache)
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **Echte Stimme in 19 Sprachen** (1.9.8): Generieren → Sprache übernimmt eine Stimme aus einer Aufnahme, auch Türkisch; drei Takes auf Ähnlichkeit und Wörter geprüft, der beste zuerst. [Sprache](docs/de/MODELLE.md#sprache)
 - **Startbilder groß, ganze Vorschauen** (1.9.7): Klick aufs Startbild oder Doppelklick in der Liste zeigt es groß; Vorschauen zeigen das ganze Bild, im Hochformat hochkant; lange Aufträge mit Fortschritt laufen weiter. [Studio](docs/de/STUDIO.md)
 - **Nachbearbeitete Takes bleiben an ihrer Stelle** (1.9.6): Ein nachgerechnetes Gesicht, ein wiederhergestellter Druck oder ein hochskalierter Take behält im Schnitt seinen Einstieg; das Übernehmen rückte ihn um den Vorlauf vor. [Studio](docs/de/STUDIO.md)
 - **Anderes Format, kleine Gesichter** (1.9.5): Hochformat-Fassung eines Projekts aus den abgenommenen Startbildern, kleine Gesichter über die ganze Person nachgerechnet, Song-Clips nicht mehr zu lang. [Studio](docs/de/STUDIO.md#fassung-in-anderem-format)
@@ -607,7 +608,6 @@ Dezember 2026: NVAI-open 1.9.11 für Windows ([Release-Notizen](https://github.c
 - **Blocking leicht zu finden** (1.8.6): eigener Reiter unter Generieren, Klappmenü an jeder Videoszene im Studio, vom Laden des Modells bis zu Beispiel-Blocking, Blender-Skript und Prompt-Vorlage. [So geht's](docs/de/BLOCKING.md)
 - **Vom grauen Blocking zur Filmszene** (1.8.5): MiniMax H3 nimmt ein Blocking aus Blender als `<Video 1>` für Kamera und Bewegung; Charakterblätter mit nachgerechneten Gesichtern. [So geht's](docs/de/BLOCKING.md)
 - **Import-Prüfung, Lizenzen, Korrekturen** (1.8.1–1.8.4): Importe werden geprüft und repariert (Windows-Szenen auf dem Mac), Lizenz jedes Teils, INT8-Beleg je Auftrag. [Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.8.4)
-- **Ein Foto, das spricht** (1.8.0): Unter Generieren → Sprache spricht ein Porträt einen Satz der Sprecherstimme; Lippen, Kopf und Lider bewegen sich mit. Dazu LTX-2.5 in 4 Bit für RTX 30/40. [Schritt für Schritt](docs/de/SPRECHENDES_FOTO.md)
 
 </details>
 

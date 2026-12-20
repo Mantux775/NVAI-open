@@ -51,7 +51,9 @@ Studio asks once when it starts and for every new project ("Don't show again" sw
    field to change it or write your own.
 6. **Models:** the best models for your graphics card are preselected, with the expected time from the
    [hardware catalog](MODELS.md#your-hardware); you can pick another one for each task. If a model is missing, the
-   assistant asks whether to download it. "Best quality" is on by default; it takes longer.
+   assistant asks whether to download it. "Best quality" is on by default; it takes longer. MiniMax H3 is offered too
+   once you have confirmed its license under Models; it makes its own sound, but the lips do not follow spoken lines,
+   which stay on the "Voice" track.
 7. **Go:** the assistant sets up a normal Studio project, makes two start images per scene to choose from, and then
    the videos. A small card says what comes next (check the takes, Conform, Export).
 

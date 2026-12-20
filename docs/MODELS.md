@@ -522,6 +522,11 @@ On an RTX 50 tela uses its own recalibrated **NVFP4 version** when it is downloa
 MiniMax version, offered only on RTX 50: Models → Your hardware, "Download NVFP4"); otherwise INT8. ComfyUI always
 computes INT8.
 
+On an RTX 30 or 40 with 32 GB of system memory or less (and less than 24 GB of graphics memory) tela uses its **INT4
+version** (W4A8, 11.8 instead of 21 GB per MiniMax version; Models → Your hardware, "Download INT4"): on Windows tela
+pins at most half of the system memory, so INT8 does not fit entirely. Not measured; with more memory INT8 stays the
+quality reference.
+
 | A far face (45 px) and a near one, 5.2 s at 1344 × 768, start image, 20 steps, RTX 5060 Ti 16 GB, GPU checked free before each run | Time |
 |---|---|
 | ComfyUI with sol-attn + INT8 attention (preselection until 1.9.10) | 532 s |

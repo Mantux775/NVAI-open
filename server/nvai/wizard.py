@@ -6,7 +6,9 @@ laufen, quallität zählt“).
   (NVFP4 auf RTX 50, INT8 auf älteren, AMD-Fassungen auf Radeon), auch wenn sie langsamer ist. Daneben stehen die
   anderen Modelle, die den Ablauf tragen, zur Wahl (Nutzer 14.11.: „der assistent soll auch model auswählen lassen,
   aber der beste ist vorgewählt, und wenn kein noch da anfragen zum herunterladen“); fehlende lädt die Oberfläche
-  nach Rückfrage über den normalen Download.
+  nach Rückfrage über den normalen Download. Modelle mit harter Lizenzgrenze (MiniMax H3) stehen erst zur Wahl, wenn
+  der Nutzer ihre Lizenz unter „Modelle“ bestätigt hat (seit 1.9.12; Nutzer: „es soll möglich sein minimax in
+  filmassistent auszuwählen“); LTX-2.5 bleibt vorgewählt.
 - **Zeiten:** zuerst aus eigenen Läufen auf diesem Rechner (Median, je Bild, je Clip-Sekunde, je Satz), sonst aus
   Referenzmessungen auf einer RTX 5060 Ti 16 GB geteilt durch die geschätzte Geschwindigkeit der Karte
   (Hardware-Katalog, hardware.py). Reicht der Grafikspeicher nicht (gpu.fits „nein“) und ist er kleiner als bei der
@@ -43,26 +45,32 @@ REF = {
 ROLES = {
     # dahinter die GGUF-Modelle der Vulkan-Karten (seit 1.5.0; dort laufen die vier großen nicht)
     "image": ("image", ("flux3", "qwenimage", "krea2", "moss_image", "flux2_klein", "zimage_turbo", "flux3_gguf")),
-    "video": ("video", ("ltx25", "ltx25_gguf")),
+    # Video: LTX-2.5 vorn (an ihr sind die Zeiten in REF gemessen), MiniMax H3 gleich dahinter (seit 1.9.12, nur mit
+    # bestätigter Lizenz, siehe _fits)
+    "video": ("video", ("ltx25", "ltx25_gguf", "minimax_h3", "minimax_h3_fast")),
     "speech": ("speech", ("qwen3_tts",)),
     "music": ("audio", ("stable_audio3",)),
 }
 # Base-Fassung von FLUX 3 (brachte nichts) und Qwens Lightning-Fassung (nur für Entwürfe)
 SKIP = ("flux3-klein-base", "qwen-image-2512-lightning")
-# Videomodelle, die den Ton mit dem Bild erzeugen
-SOUND_FAMILIES = {"ltx25", "ltx23", "kandinsky6", "ltx25_gguf"}
+# Videomodelle, die den Ton mit dem Bild erzeugen (MiniMax H3 seit 1.9.12: Stereoton, wie studio.SOUND_FAMILIES)
+SOUND_FAMILIES = {"ltx25", "ltx23", "kandinsky6", "ltx25_gguf", "minimax_h3", "minimax_h3_fast", "minimax_h3_ref2va",
+                  "minimax_h3_tiny"}
 # Fassungen desselben Modells (NVFP4, INT8 …) stehen nur einmal zur Wahl
 # w4a8 seit 1.8.1: LTX-2.5 W4A8 gehört zur Gruppe von NVFP4 und INT8 (sonst schlug der Assistent auf RTX 30/40 die
 # NVFP4-Fassung vor, weil dort weder NVFP4 noch INT8 empfohlen sind)
 _QUANT = re.compile(r"-(nvfp4|int8|w4a8|fp8|bf16|fp16)$")
 
 
-def _fits(role: str, m: Any, feats: dict[str, Any], refs: bool) -> bool:
+def _fits(role: str, m: Any, feats: dict[str, Any], refs: bool, ignore_license: bool = False) -> bool:
     """Trägt das Modell den Ablauf des Assistenten? `refs`: Die Startbilder entstehen aus einem Entwurf oder Porträt
-    als Referenzbild (mit Figur)."""
+    als Referenzbild (mit Figur). `ignore_license`: ohne die Lizenzgrenze prüfen (license_hidden)."""
     kind, families = ROLES[role]
-    # Harte Lizenzgrenze (MiniMax: ganze Länder ausgeschlossen, auch die EU) gehört nicht in einen Assistenten
-    if m.kind != kind or m.id.startswith(SKIP) or m.license_badge:
+    if m.kind != kind or m.id.startswith(SKIP):
+        return False
+    # Harte Lizenzgrenze (MiniMax: ganze Länder ausgeschlossen, auch die EU): nur, wenn der Nutzer die Lizenz unter
+    # „Modelle“ bestätigt hat (seit 1.9.12; bis 1.9.11 nie, auch nicht mit bestätigter Lizenz)
+    if m.license_badge and not getattr(m, "license_confirmed", False) and not ignore_license:
         return False
     # Was auf dieser Karte nicht rechnet, nie vorschlagen (seit 1.5.0: auf einer RX 580 stand sonst LTX-2.5 in NVFP4
     # vorn, das dort nicht läuft, statt der Vulkan-Fassung)
@@ -113,6 +121,21 @@ def options(role: str, refs: bool = False) -> list[dict[str, Any]]:
     return out
 
 
+def license_hidden(role: str, refs: bool = False) -> list[str]:
+    """Namen geladener Modelle, die nur fehlen, weil ihre Lizenz noch nicht bestätigt ist (MiniMax H3, seit 1.9.12).
+    Der Assistent sagt dazu, wo man sie bestätigt (Anlass eine Frage auf Reddit: MiniMax war geladen, der Assistent
+    schlug trotzdem LTX-2.5 zum Herunterladen vor, ohne zu sagen, warum)."""
+    kind, _families = ROLES[role]
+    names: dict[str, str] = {}
+    for m in registry.list_models(kind):
+        if not m.license_badge or m.license_confirmed or not (m.installed or m.partially_installed):
+            continue
+        entry = registry.get_entry(m.id) or {}
+        if _fits(role, m, registry.features_for(entry) if entry else {}, refs, ignore_license=True):
+            names.setdefault(_QUANT.sub("", m.id), m.name)
+    return list(names.values())
+
+
 def _factor(role: str, model: dict[str, Any] | None) -> float | None:
     """Wie lange dieses Modell gegenüber der Familie braucht, an der REF gemessen ist (1.0 für sie selbst); None = keine
     Schätzung. Bildmodelle grob aus den Referenzzeiten je Modell (alle um 1 MP mit ihren Standardschritten gemessen).
@@ -149,13 +172,34 @@ def _mp(p: dict[str, Any]) -> float:
     return float(p.get("width") or 0) * float(p.get("height") or 0) / 1e6
 
 
+def _raster_time(video: dict[str, Any], feats: dict[str, Any], secs: float, portrait: bool,
+                 prof: dict[str, Any]) -> tuple[float | None, str, int]:
+    """Zeit für Videomodelle mit eigenem Bilderraster (features.frame_rule, MiniMax H3; seit 1.9.12), wie das Studio sie
+    rechnet: im Entwurfsformat (studio._video_size) mit der Vorwahl des Modells, auf dieser Karte und ihrem Rechenweg
+    (tela oder ComfyUI, estimate.one); geschätzt für einen Clip der Vorgabelänge und auf die Summe der Szenen
+    umgerechnet. Aus REF (LTX-2.5 in 1080p) wäre sie geraten."""
+    from . import estimate
+    draft = (feats.get("draft_final") or {}).get("draft") or {}
+    w, h = int(draft.get("w") or 1344), int(draft.get("h") or 768)
+    if portrait:
+        w, h = h, w
+    fps = float(feats.get("fps") or 24)
+    frames = int(feats.get("default_frames") or 121)
+    r = estimate.one("txt2video", {"model_id": video["id"], "width": w, "height": h, "frames": frames, "fps": fps},
+                     True, prof)
+    if r.get("seconds") is None:
+        return None, "unknown", 0
+    return float(r["seconds"]) * secs / (frames / fps), str(r.get("source") or "rough"), int(r.get("runs") or 0)
+
+
 def plan(req: dict[str, Any]) -> dict[str, Any]:
     """Modelle, Bildgröße, Qualität und geschätzte Rechenzeit für ein Vorhaben des Assistenten.
     req: format ('landscape'|'portrait'), quality ('best'|'fast'), character (bool: Entwürfe kommen noch),
     character_ref (bool), cast (bool: Startbilder mit Figur oder Porträt als Referenz), start_images (Anzahl),
     video_seconds (Summe), voice_lines (Anzahl), music (bool), models ({Aufgabe: Modell-ID}, eigene Wahl; was nicht
     passt, fällt auf die beste zurück), photo (bool: Weg mit Foto, die Szenen laufen dann als Schleife, wenn das
-    Videomodell das kann). Antwort: models (gewählt), options (zur Wahl), best (vorgewählt)."""
+    Videomodell das kann). Antwort: models (gewählt), options (zur Wahl), best (vorgewählt), license_hidden
+    (geladene Videomodelle, die erst mit bestätigter Lizenz zur Wahl stehen)."""
     prof = hardware.profile()
     refs = bool(req.get("cast") or req.get("character") or req.get("character_ref"))
     wanted = req.get("models") if isinstance(req.get("models"), dict) else {}
@@ -226,7 +270,11 @@ def plan(req: dict[str, Any]) -> dict[str, Any]:
     if req.get("music"):
         add("music", *est("music", 1, "music", "txt2audio", lambda p: 1))
     secs = float(req.get("video_seconds") or 0)
-    if secs:
+    feats_v = registry.features_for(entry_v) if entry_v else {}
+    if secs and feats_v.get("frame_rule") and _factor("video", video) is None:
+        add("videos", *_raster_time(video, feats_v, secs, portrait, prof))
+        add("export", REF["export"] * secs, "estimate", 0)
+    elif secs:
         key = {"dfr": "video_dfr", "standard": "video_standard"}[quality] if tier == "1080p" else "video_720"
         add("videos", *est(key, secs, "video", "txt2video",
                            lambda p: ((p.get("frames") or 0) / float(p.get("fps") or 24)) * (_mp(p) / (w * h / 1e6))
@@ -238,4 +286,5 @@ def plan(req: dict[str, Any]) -> dict[str, Any]:
     return {"device": prof, "models": models, "options": opts,
             "best": {role: lst[0]["id"] if lst else None for role, lst in opts.items()},
             "width": w, "height": h, "tier": tier, "quality": quality, "steps": steps,
-            "total_seconds": sum(x["seconds"] or 0 for x in steps), "notes": notes}
+            "total_seconds": sum(x["seconds"] or 0 for x in steps), "notes": notes,
+            "license_hidden": license_hidden("video", refs)}

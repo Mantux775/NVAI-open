@@ -919,6 +919,9 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
     // Karten unter 15 GB: Der Plan rechnet in 1280 × 704 (Zeitschätzung, Startbilder); die Videos auch, sonst nähme der
     // Server für ein 1080p-Projekt 1920 × 1088 (seit 0.5.30)
     const small = Math.max(p.width, p.height) < 1900 && (p.models.video?.family ?? '').startsWith('ltx')
+    // MiniMax H3 (seit 1.9.12 wählbar) neigt zu Zeitlupe; Tempo im Prompt hob die Bewegung um 30–55 % (minimax.TEMPO_HINT).
+    // Nicht beim Produkt mit echtem Druck, dort bleibt die Bewegung absichtlich langsam
+    const pace = (p.models.video?.family ?? '').startsWith('minimax') && !path.print ? ' Every movement happens at full real-time speed.' : ''
     const ids: string[] = []
     let start = inserting ? Math.max(0, insertAt ?? 0) : 0
     let firstVoice: string | null = null
@@ -937,7 +940,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
       const r = await cmd(pid, 'scene.add', {
         lane: 'video', kind: 'video', model_id: p.models.video?.id ?? null,
         title: path.scenario ? `${i + 1}${s.cont && i > 0 ? ' ↪' : ''}` : path.song ? `${i + 1} ${s.sing ? '♪ ' : ''}${FRAMINGS[s.framing].label}` : `${i + 1} ${FRAMINGS[s.framing].label}`,
-        prompt: videoPrompt(s, i, tx, lips), start_s: start, duration_s: seconds,
+        prompt: videoPrompt(s, i, tx, lips) + pace, start_s: start, duration_s: seconds,
         params: {
           characters: inPicture, ...(loop ? { loop: true } : {}), ...(small ? { width: p.width, height: p.height } : {}),
           // Musikvideo: wer singt, bekommt den Song (die Lippen folgen ihm), die übrigen nur die Begleitung
@@ -1054,6 +1057,8 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
     const m = plan?.models[role] ?? null
     const list = plan?.options?.[role] ?? []
     const f = m ? fetches[m.id] : undefined
+    /** Geladene Videomodelle, die erst mit bestätigter Lizenz zur Wahl stehen (MiniMax H3, seit 1.9.12) */
+    const hidden = role === 'video' ? plan?.license_hidden ?? [] : []
     return (
       <tr>
         <td>{label}</td>
@@ -1075,6 +1080,10 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
           )}
           {m && !m.commercial_ok && <div className="warn-text small">{t('Lizenz: nicht für kommerzielle Nutzung', 'License: not for commercial use')}</div>}
           {opts.select && role === 'video' && m && videoLacks(m).map((x) => <div key={x} className="warn-text small">{x}</div>)}
+          {hidden.length > 0 && (
+            <div className="muted small">{t(`Zur Wahl, sobald du unter „Modelle“ die Lizenz bestätigst („Ich habe eine Genehmigung erworben“): ${hidden.join(', ')}.`,
+              `Available once you confirm the license under Models ("I have obtained permission"): ${hidden.join(', ')}.`)}</div>
+          )}
           {opts.extra && <div className="muted small">{opts.extra}</div>}
         </td>
         <td className="wz-time">{st?.seconds != null ? fmtDuration(st.seconds) : '–'}
@@ -1479,8 +1488,11 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
               <p className="muted small">
                 {t(`Zusammen ${secText(totalSeconds)} s Film`, `${secText(totalSeconds)} s of film in total`)}
                 {estimateFor(scenes) != null ? t(`, Rechenzeit ${fmtDuration(estimateFor(scenes)!)}.`, `, computing time ${fmtDuration(estimateFor(scenes)!)}.`) : '.'}
-                {path.song ? ' ' + t(`Die Längen liegen auf dem Takt-Raster des Songs. ♪ singt: Gesicht groß (nah oder halbnah), die Lippen folgen dem Gesang; die übrigen Szenen laufen mit der Begleitung im Takt.`,
-                  `The lengths sit on the song's bar grid. ♪ sings: face large (close-up or medium), the lips follow the vocals; the other scenes move in time with the backing.`) : ''}
+                {path.song ? ' ' + (lipsOk
+                  ? t(`Die Längen liegen auf dem Takt-Raster des Songs. ♪ singt: Gesicht groß (nah oder halbnah), die Lippen folgen dem Gesang; die übrigen Szenen laufen mit der Begleitung im Takt.`,
+                    `The lengths sit on the song's bar grid. ♪ sings: face large (close-up or medium), the lips follow the vocals; the other scenes move in time with the backing.`)
+                  : t(`Die Längen liegen auf dem Takt-Raster des Songs. Das gewählte Videomodell nimmt den Song nicht als Ton: Die Lippen folgen dem Gesang nicht.`,
+                    `The lengths sit on the song's bar grid. The chosen video model does not take the song as its sound: the lips do not follow the vocals.`)) : ''}
                 {lineMode === 'lipsync' ? ' ' + (lipsOk
                   ? t('Ein Satz wird gesprochen, die Lippen folgen ihm. Kurze Sätze wirken am besten.', 'A line is spoken and the lips follow it. Short lines work best.')
                   : t('Die Sätze liegen auf der Spur „Stimme“; das gewählte Videomodell bewegt die Lippen nicht dazu.', 'The lines go on the "Voice" track; the chosen video model does not move the lips to them.'))
@@ -1496,12 +1508,17 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
                   `Song: ${song.meta?.original_name ?? song.filename}. It plays on A1 in the edit from ${songFrom.toLocaleString(locale())} s; the videos lie muted above it, effects stay under the music.`)
                   : t('Noch kein Song gewählt (Schritt „Idee“).', 'No song chosen yet (step "Idea").')}
               </p>
-              <ul className="small">
-                <li>{t(`♪ singt (Szenen: ${scenes.filter((x) => x.sing).length}): Die Szene bekommt ihren Abschnitt des Songs samt 1,4 s davor als Ton. LTX-2.5 bewegt Lippen, Atem und Kopf dazu.`,
-                  `♪ sings (scenes: ${scenes.filter((x) => x.sing).length}): the scene gets its part of the song plus 1.4 s before it as its sound. LTX-2.5 moves lips, breath and head to it.`)}</li>
-                <li>{t(`Übrige Szenen (${scenes.filter((x) => !x.sing).length}): nur die Begleitung, der Song ohne Gesang. Schläge und Bewegung sitzen im Takt, und kein fremder Mund singt mit.`,
-                  `Other scenes (${scenes.filter((x) => !x.sing).length}): only the backing, the song without vocals. Beats and motion sit in time, and no other mouth sings along.`)}</li>
-              </ul>
+              {lipsOk ? (
+                <ul className="small">
+                  <li>{t(`♪ singt (Szenen: ${scenes.filter((x) => x.sing).length}): Die Szene bekommt ihren Abschnitt des Songs samt 1,4 s davor als Ton. LTX-2.5 bewegt Lippen, Atem und Kopf dazu.`,
+                    `♪ sings (scenes: ${scenes.filter((x) => x.sing).length}): the scene gets its part of the song plus 1.4 s before it as its sound. LTX-2.5 moves lips, breath and head to it.`)}</li>
+                  <li>{t(`Übrige Szenen (${scenes.filter((x) => !x.sing).length}): nur die Begleitung, der Song ohne Gesang. Schläge und Bewegung sitzen im Takt, und kein fremder Mund singt mit.`,
+                    `Other scenes (${scenes.filter((x) => !x.sing).length}): only the backing, the song without vocals. Beats and motion sit in time, and no other mouth sings along.`)}</li>
+                </ul>
+              ) : (
+                <p className="warn-text small">{t('Das gewählte Videomodell nimmt den Song nicht als Ton: Die Lippen folgen dem Gesang nicht, die Bewegung nicht dem Takt; nur die Schnitte liegen auf dem Raster. Für ein Musikvideo LTX-2.5 wählen.',
+                  'The chosen video model does not take the song as its sound: the lips do not follow the vocals and the motion does not follow the beat; only the cuts sit on the grid. For a music video choose LTX-2.5.')}</p>
+              )}
               <p className={songSep?.status === 'error' || songSep?.missing ? 'warn-text small' : 'muted small'}>
                 {songSep?.status === 'done' ? '✓ ' + t('Begleitung ohne Gesang liegt bereit.', 'The backing track without vocals is ready.')
                   : songSep?.status === 'running' ? t('Der Gesang wird getrennt (rund eine halbe Minute) …', 'The vocals are being separated (about half a minute) …')

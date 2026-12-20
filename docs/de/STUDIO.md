@@ -52,7 +52,9 @@ fragt einmal beim Start und bei jedem neuen Projekt („Nicht mehr anzeigen“ s
    Prompt-Feld, um ihn zu ändern oder einen eigenen zu schreiben.
 6. **Modelle:** Vorgewählt sind die besten Modelle für deine Grafikkarte, mit der zu erwartenden Zeit aus dem
    [Hardware-Katalog](MODELLE.md#deine-hardware); je Aufgabe lässt sich ein anderes wählen. Fehlt ein Modell, fragt
-   der Assistent, ob er es laden soll. „Beste Qualität“ ist vorgewählt; das dauert länger.
+   der Assistent, ob er es laden soll. „Beste Qualität“ ist vorgewählt; das dauert länger. MiniMax H3 steht ebenfalls
+   zur Wahl, sobald du seine Lizenz unter „Modelle“ bestätigt hast; es macht den Ton selbst, die Lippen folgen
+   gesprochenen Sätzen aber nicht, die bleiben auf der Spur „Stimme“.
 7. **Los:** Der Assistent legt ein normales Studio-Projekt an, erzeugt je Szene zwei Startbilder zur Auswahl und
    danach die Videos. Eine kleine Karte sagt, wie es weitergeht (Takes prüfen, Übernehmen, Exportieren).
 

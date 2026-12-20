@@ -56,6 +56,8 @@ const EXTRAS: Record<string, string> = {
   style_reference: t('Stil-Referenz', 'Style reference'),
   layout: t('Layout-Video (Layout to Render)', 'Layout video (layout to render)'),
   fast: t('Schnell (kleinerer Renderer)', 'Fast (smaller renderer)'),
+  tela_nvfp4: t('NVFP4-Fassung für tela', 'NVFP4 version for tela'),
+  tela_int4: t('INT4-Fassung für tela', 'INT4 version for tela'),
 }
 
 /** Lizenzen der mitgeladenen Teile (seit 1.8.3, server components.py): Für den kommerziellen Einsatz zählt jede, nicht

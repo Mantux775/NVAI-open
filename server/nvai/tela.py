@@ -80,22 +80,50 @@ def active() -> bool:
     return choice() != "comfyui" and card_ok()
 
 
-def nvfp4_file(entry: dict[str, Any]) -> Path | None:
-    """Die nachkalibrierte NVFP4-Fassung von tela (minimax.TELA_NVFP4), wenn sie auf dieser Karte gilt (Blackwell) und
-    da ist; sonst None."""
-    from . import minimax, registry
+def _optional_file(entry: dict[str, Any], name: str) -> Path | None:
+    """Optionale Datei `name` des Eintrags, wenn sie auf diesem Rechner gilt (registry.file_relevant) und da ist."""
+    from . import registry
     for f in entry.get("files") or []:
-        if f.get("optional") == minimax.TELA_NVFP4 and registry.file_relevant(f):
+        if f.get("optional") == name and registry.file_relevant(f):
             path = registry.file_path(f)
             return path if path.exists() else None
     return None
 
 
+def nvfp4_file(entry: dict[str, Any]) -> Path | None:
+    """Die nachkalibrierte NVFP4-Fassung von tela (minimax.TELA_NVFP4), wenn sie auf dieser Karte gilt (Blackwell) und
+    da ist; sonst None."""
+    from . import minimax
+    return _optional_file(entry, minimax.TELA_NVFP4)
+
+
+def int4_file(entry: dict[str, Any]) -> Path | None:
+    """Die INT4-Fassung (W4A8) von tela (minimax.TELA_INT4, seit 1.9.12), wenn sie hier gilt (RTX 30/40 mit höchstens
+    32 GB Arbeitsspeicher und weniger als 20 GB Grafikspeicher) und da ist; sonst None."""
+    from . import minimax
+    return _optional_file(entry, minimax.TELA_INT4)
+
+
+def int4_note(entry: dict[str, Any]) -> str:
+    """Kurzer Hinweis unter dem Modell (Modelle, gpu_note, seit 1.9.12): Wo die INT4-Fassung gilt und tela rechnet, sie
+    aber fehlt, empfehlen; sonst leer. Ein neuer Download des Modells lädt sie ohnehin mit."""
+    from . import minimax, registry
+    f = next((f for f in entry.get("files") or [] if f.get("optional") == minimax.TELA_INT4), None)
+    if (f is None or not active() or not registry.is_installed(entry) or not registry.file_relevant(f)
+            or registry.file_path(f).exists()):
+        return ""
+    ram = round(gpu.ram_gb() or 32)
+    return t(f"Bei {ram} GB Arbeitsspeicher empfohlen: die INT4-Fassung für tela (11,8 statt 21 GB), über "
+             "„Zusätze laden“.",
+             f"Recommended with {ram} GB of system memory: the INT4 version for tela (11.8 instead of 21 GB), via "
+             "“Download extras”.")
+
+
 def _checkpoint(entry: dict[str, Any]) -> Path:
-    """Auf RTX 50 die NVFP4-Fassung von tela, wenn sie da ist (seit 1.9.11 empfohlen: 266 statt 306 s),
-    sonst der INT8-Checkpoint des Eintrags."""
+    """Auf RTX 50 die NVFP4-Fassung von tela, wenn sie da ist (seit 1.9.11 empfohlen: 266 statt 306 s), auf RTX 30/40
+    mit höchstens 32 GB Arbeitsspeicher seine INT4-Fassung (seit 1.9.12), sonst der INT8-Checkpoint des Eintrags."""
     from . import sdcpp
-    return nvfp4_file(entry) or sdcpp.model_file(entry, "diffusion_models")
+    return nvfp4_file(entry) or int4_file(entry) or sdcpp.model_file(entry, "diffusion_models")
 
 
 def handles(entry: dict[str, Any], kind: str, p: dict[str, Any] | None = None) -> bool:
@@ -192,7 +220,9 @@ def render_args(entry: dict[str, Any], p: dict[str, Any], out: Path, tmp: Path) 
     args += sched
     if "nvfp4" in ckpt.name.lower() and wf != "image":
         args += ["--quant", "dit=nvfp4"]  # gemessen schneller als nvfp4a8 (266 statt 343 s)
-    meta["dit"] = "nvfp4" if "nvfp4" in ckpt.name.lower() else "int8"
+    elif "int4" in ckpt.name.lower():
+        args += ["--quant", "dit=w4a8"]  # tela-Vorgabe für seine INT4-Fassung, hier ausdrücklich
+    meta["dit"] = "nvfp4" if "nvfp4" in ckpt.name.lower() else "w4a8" if "int4" in ckpt.name.lower() else "int8"
     lora_args, loras = _lora_args(p, entry, four_bit)
     args += lora_args
     if wf == "image":

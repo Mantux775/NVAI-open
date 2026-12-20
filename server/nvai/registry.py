@@ -149,14 +149,27 @@ def file_path(f: dict[str, Any]) -> Path:
 
 
 def file_relevant(f: dict[str, Any]) -> bool:
-    """Gilt diese Datei auf dieser Karte? "min_compute" (seit 1.9.11) beschränkt eine optionale Datei auf NVIDIA ab
-    dieser Rechenfähigkeit, etwa die NVFP4-Fassung von MiniMax für tela auf Blackwell (12.0): Auf anderen Karten lädt
-    der Download sie nicht, und sie fehlt dort auch nicht als Zusatzfunktion."""
-    need = f.get("min_compute")
-    if not need:
-        return True
-    cap = gpu.compute_cap()
-    return gpu.vendor() == "nvidia" and cap is not None and cap >= float(need)
+    """Gilt diese Datei auf diesem Rechner? "min_compute"/"max_compute" (seit 1.9.11 bzw. 1.9.12) beschränken eine
+    optionale Datei auf NVIDIA in diesem Bereich der Rechenfähigkeit, "max_ram_gb"/"max_vram_gb" (1.9.12) auf Rechner
+    mit höchstens so viel Arbeits- bzw. Grafikspeicher: etwa die NVFP4-Fassung von MiniMax für tela auf Blackwell (12.0)
+    und seine INT4-Fassung auf RTX 30/40 mit höchstens 32 GB Arbeitsspeicher (minimax.TELA_INT4_LIMITS). Wo sie nicht
+    gilt, lädt der Download sie nicht, sie fehlt nicht als Zusatzfunktion, und tela nimmt sie nicht."""
+    lo, hi = f.get("min_compute"), f.get("max_compute")
+    if lo or hi:
+        cap = gpu.compute_cap()
+        if gpu.vendor() != "nvidia" or cap is None:
+            return False
+        if (lo and cap < float(lo)) or (hi and cap >= float(hi)):
+            return False
+    if f.get("max_ram_gb"):
+        ram = gpu.ram_gb()
+        if ram is None or ram > float(f["max_ram_gb"]):
+            return False
+    if f.get("max_vram_gb"):
+        vram = (gpu.detect() or {}).get("vram_total_gb")
+        if not vram or float(vram) > float(f["max_vram_gb"]):
+            return False
+    return True
 
 
 def _file_installed(f: dict[str, Any]) -> bool:
@@ -182,6 +195,8 @@ def entry_files(entry: dict[str, Any]) -> list[ModelFile]:
     for f in entry["files"]:
         p = file_path(f)
         installed = _file_installed(f)
+        if f.get("optional") and not installed and not file_relevant(f):
+            continue  # gilt hier nicht (seit 1.9.12): sonst bot „Zusätze laden“ eine Datei an, die hier nie lädt
         out.append(ModelFile(
             repo=f["repo"], file=f.get("file") or f"{f['target']}/ (ganzes Repo)",
             target=f["target"],
@@ -620,8 +635,10 @@ def prefetch_access() -> None:
 
 def _precision(entry: dict[str, Any]) -> str | None:
     """Rechenformat des Hauptmodells, aus den Dateinamen: nvfp4, fp8 oder int8."""
+    # Optionale Dateien zählen nicht (seit 1.9.12): Die NVFP4-Fassung von tela im MiniMax-Eintrag machte dessen INT8
+    # sonst zu „NVFP4“, und RTX 30/40 bekamen den falschen Hinweis „keine FP4-Einheiten“.
     names = " ".join(f["file"].lower() for f in entry.get("files", [])
-                     if f.get("target") in ("diffusion_models", "checkpoints"))
+                     if f.get("target") in ("diffusion_models", "checkpoints") and not f.get("optional"))
     for fmt in ("nvfp4", "fp8", "int8"):
         if fmt in names:
             return fmt
@@ -713,6 +730,10 @@ def gpu_advice(entry: dict[str, Any]) -> dict[str, Any]:
                  "62 s) und 11 GB kleiner; wer NVFP4 schon hat, braucht sie nicht.",
                  "On RTX 50 as fast as the NVFP4 version (measured on an RTX 5060 Ti: 5 s at 720p in 60 instead of "
                  "62 s) and 11 GB smaller; if you already have NVFP4, you do not need it.")
+    from . import tela
+    hint = tela.int4_note(entry)  # MiniMax auf RTX 30/40 mit höchstens 32 GB Arbeitsspeicher (seit 1.9.12)
+    if hint:
+        note = f"{note} {hint}".strip()
     return {"recommended": entry["id"] in picks, "gpu_note": note}
 
 
@@ -1170,10 +1191,10 @@ def download(
             on_progress(i * span, f"{label}: startet")
 
         if f.get("optional") and not file_relevant(f):
-            # Nur für andere Karten (min_compute, seit 1.9.11): nicht laden
+            # Gilt auf diesem Rechner nicht (min_compute seit 1.9.11; max_compute, max_ram_gb, max_vram_gb seit 1.9.12)
             if on_progress:
-                on_progress((i + 1) * span, i18n.t(f"{label}: nur für neuere Karten, übersprungen",
-                                                   f"{label}: only for newer cards, skipped"))
+                on_progress((i + 1) * span, i18n.t(f"{label}: gilt auf diesem Rechner nicht, übersprungen",
+                                                   f"{label}: does not apply to this computer, skipped"))
             continue
         if f.get("optional"):
             # Optionale Dateien (eigene Freigabe auf Hugging Face, etwa das Detail-IC-LoRA von

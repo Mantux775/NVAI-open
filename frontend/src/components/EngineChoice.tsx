@@ -191,6 +191,19 @@ export function EngineChoice({ onChanged }: { onChanged?: () => void }) {
     : inst.backend === 'tela' ? 'tela (MiniMax H3)'
     : `stable-diffusion.cpp (${inst.backend === 'cuda' ? 'CUDA' : 'Vulkan'})`
   const mm = st.minimax
+  const int4Ram = Math.round(mm?.int4?.ram_gb ?? 32)
+  // Optionale tela-Fassungen (NVFP4, INT4) für alle installierten MiniMax-Einträge nachladen
+  const loadMissing = async (ids: string[]) => {
+    setBusy(true)
+    setErr(null)
+    try {
+      for (const id of ids) await api.downloadModel(id)
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <div className="engine-choice">
@@ -229,21 +242,24 @@ export function EngineChoice({ onChanged }: { onChanged?: () => void }) {
               <span>{t(`Empfohlen: die NVFP4-Fassung für tela (${mm.nvfp4.download_gb} GB je MiniMax-Fassung, rund 13 % schneller als INT8).`,
                 `Recommended: the NVFP4 version for tela (${mm.nvfp4.download_gb} GB per MiniMax version, about 13 % faster than INT8).`)}</span>
               <button type="button" className="btn small" disabled={busy}
-                onClick={async () => {
-                  setBusy(true)
-                  setErr(null)
-                  try {
-                    for (const id of mm.nvfp4?.missing ?? []) await api.downloadModel(id)
-                  } catch (e) {
-                    setErr(e instanceof Error ? e.message : String(e))
-                  } finally {
-                    setBusy(false)
-                  }
-                }}>{t('NVFP4 laden', 'Download NVFP4')}</button>
+                onClick={() => loadMissing(mm.nvfp4?.missing ?? [])}>{t('NVFP4 laden', 'Download NVFP4')}</button>
             </div>
           ) : (
             <p className="engine-tip muted small">{t('NVFP4-Fassung für tela ist da und wird genutzt (empfohlen).',
               'The NVFP4 version for tela is installed and used (recommended).')}</p>
+          ))}
+          {/* RTX 30/40 mit höchstens 32 GB Arbeitsspeicher (seit 1.9.12): tela hält unter Windows höchstens die Hälfte
+              des Arbeitsspeichers fest, INT8 (21 GB) passt dann nicht ganz hinein; ungemessen (minimax.TELA_INT4) */}
+          {mm.int4 && (mm.int4.missing.length > 0 ? (
+            <div className="engine-install">
+              <span>{t(`Empfohlen bei ${int4Ram} GB Arbeitsspeicher: die INT4-Fassung für tela (${mm.int4.download_gb.toLocaleString('de-DE')} statt 21 GB je MiniMax-Fassung), weil INT8 dann nicht ganz in den Arbeitsspeicher passt. Ungemessen; INT8 bleibt die Qualitätsreferenz.`,
+                `Recommended with ${int4Ram} GB of system memory: the INT4 version for tela (${mm.int4.download_gb} instead of 21 GB per MiniMax version), because INT8 then does not fit entirely into system memory. Not measured; INT8 remains the quality reference.`)}</span>
+              <button type="button" className="btn small" disabled={busy}
+                onClick={() => loadMissing(mm.int4?.missing ?? [])}>{t('INT4 laden', 'Download INT4')}</button>
+            </div>
+          ) : (
+            <p className="engine-tip muted small">{t(`INT4-Fassung für tela ist da und wird genutzt (empfohlen bei ${int4Ram} GB Arbeitsspeicher).`,
+              `The INT4 version for tela is installed and used (recommended with ${int4Ram} GB of system memory).`)}</p>
           ))}
         </>
       )}

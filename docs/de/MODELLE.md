@@ -527,6 +527,11 @@ Auf einer RTX 50 nimmt tela seine eigene, nachkalibrierte **NVFP4-Fassung**, wen
 12,8 GB je MiniMax-Fassung, angeboten nur auf RTX 50: Modelle → Deine Hardware, „NVFP4 laden“), sonst INT8. ComfyUI
 rechnet immer INT8.
 
+Auf einer RTX 30 oder 40 mit höchstens 32 GB Arbeitsspeicher (und weniger als 24 GB Grafikspeicher) nimmt tela seine
+**INT4-Fassung** (W4A8, 11,8 statt 21 GB je MiniMax-Fassung; Modelle → Deine Hardware, „INT4 laden“): tela hält unter
+Windows höchstens die Hälfte des Arbeitsspeichers fest, INT8 passt dann nicht ganz hinein. Ungemessen; mit mehr
+Arbeitsspeicher bleibt INT8 die Qualitätsreferenz.
+
 | Ein fernes Gesicht (45 px) und ein nahes, 5,2 s in 1344 × 768, Startbild, 20 Schritte, RTX 5060 Ti 16 GB, GPU vor jedem Lauf geprüft frei | Zeit |
 |---|---|
 | ComfyUI mit sol-attn + INT8-Attention (Vorwahl bis 1.9.10) | 532 s |

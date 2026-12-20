@@ -232,6 +232,8 @@ API_FEATURES = [
     "selection_rounds",  # Auswahlrunden für Agenten: POST/GET /api/selection, …/{rid}/answer, DELETE (1.9.11)
     "gpu_busy",          # GET /api/gpu/check; Video und Studio antworten 409 detail.code "gpu_busy", ignore_busy_gpu (1.9.11)
     "minimax_engine",    # PUT /api/engine {"minimax_engine": "auto"|"tela"|"comfyui"}, Zustand GET /api/engine → minimax (1.9.11)
+    "tela_int4",         # INT4-Fassung (W4A8) für tela auf RTX 30/40 mit höchstens 32 GB RAM, optionale Datei tela_int4 (1.9.12)
+    "wizard_licensed",   # Assistent: Modelle mit Lizenzgrenze (MiniMax H3) mit bestätigter Lizenz, sonst license_hidden (1.9.12)
 ]
 
 

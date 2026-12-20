@@ -344,23 +344,38 @@ def _minimax_state(s: dict[str, Any]) -> dict[str, Any] | None:
     return {"choice": choice, "choices": list(tela.ENGINES), "effective": "tela" if tela.active() else "comfyui",
             "installed": installed("tela") and current("tela"), "version": tela.VERSION, "license": tela.LICENSE,
             "download_mb": round(sum(f[2] for f in PACKAGES["tela"]["files"]) / 1e6),
-            "nvfp4": _nvfp4_state()}
+            "nvfp4": _nvfp4_state(), "int4": _int4_state()}
 
 
-def _nvfp4_state() -> dict[str, Any] | None:
-    """NVFP4-Fassung für tela (seit 1.9.11, empfohlen auf RTX 50): je installiertem MiniMax-Eintrag, ob sie da ist.
-    None auf Karten, für die sie nicht gilt."""
-    from . import minimax, registry, tela
+def _tela_file_state(optional: str, download_gb: float) -> dict[str, Any] | None:
+    """Optionale tela-Fassung (minimax.TELA_NVFP4, TELA_INT4): je installiertem MiniMax-Eintrag, ob sie da ist. None,
+    wo sie auf diesem Rechner nicht gilt (registry.file_relevant)."""
+    from . import registry, tela
     rows = []
     for e in registry.all_entries():
-        f = next((f for f in e.get("files") or [] if f.get("optional") == minimax.TELA_NVFP4), None)
+        f = next((f for f in e.get("files") or [] if f.get("optional") == optional), None)
         if f is None or not registry.file_relevant(f) or not registry.is_installed(e):
             continue
-        rows.append({"model_id": e["id"], "name": e.get("name"), "installed": tela.nvfp4_file(e) is not None})
+        rows.append({"model_id": e["id"], "name": e.get("name"),
+                     "installed": tela._optional_file(e, optional) is not None})
     if not rows:
         return None
     return {"recommended": True, "models": rows, "missing": [r["model_id"] for r in rows if not r["installed"]],
-            "download_gb": 12.8}
+            "download_gb": download_gb}
+
+
+def _nvfp4_state() -> dict[str, Any] | None:
+    """NVFP4-Fassung für tela (seit 1.9.11, empfohlen auf RTX 50)."""
+    from . import minimax
+    return _tela_file_state(minimax.TELA_NVFP4, 12.8)
+
+
+def _int4_state() -> dict[str, Any] | None:
+    """INT4-Fassung für tela (seit 1.9.12, empfohlen auf RTX 30/40 mit höchstens 32 GB Arbeitsspeicher), dazu der
+    erkannte Arbeitsspeicher für den Hinweis."""
+    from . import minimax
+    state = _tela_file_state(minimax.TELA_INT4, 11.8)
+    return {**state, "ram_gb": gpu.ram_gb()} if state else None
 
 
 def ffmpeg_tool(name: str) -> Path | None:
