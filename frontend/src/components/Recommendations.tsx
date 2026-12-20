@@ -742,14 +742,18 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('MiniMax H3: Lizenz, Tempo, Zeitlupe', 'MiniMax H3: license, speed, slow motion'),
       text: t(
-        'In EU, UK, Südkorea und USA ohne eigene Lizenz verboten, Ergebnisse nicht veröffentlichen. Vorgewählt sind 20 '
-          + 'Schritte mit sol-attn und INT8-Attention: 5,2 s in 1344 × 768 in rund 8 min, 3 s in 1920 × 1088 in rund '
-          + '11 min (16 GB; mehr Grafikspeicher trägt längere Clips). Von den Turbo-LoRAs wird abgeraten: In 1080p fehlten '
+        'In EU, UK, Südkorea und USA ohne eigene Lizenz verboten, Ergebnisse nicht veröffentlichen. Auf NVIDIA RTX '
+          + '30/40/50 rechnet seit 1.9.11 tela statt ComfyUI (Spark + LiteCa), auf RTX 50 mit seiner NVFP4-Fassung: 5,2 s in '
+          + '1344 × 768 in rund 4,5 statt 9 min; einmal rund 600 MB laden, wählbar unter Modelle → Deine Hardware. '
+          + 'Vorgewählt sind 20 Schritte; 3 s in 1920 × 1088 in rund 11 min (16 GB; mehr Grafikspeicher trägt längere '
+          + 'Clips). Von den Turbo-LoRAs wird abgeraten: In 1080p fehlten '
           + 'damit Nebenhandlung (kein Dampf) und viel vom Ton. Es neigt zu Zeitlupe (24 fps, aber halb so viel Bewegung '
           + 'wie LTX-2.5): Tempo in den Prompt hob die Explosion um 30–55 %; FastH3 bewegt sich fast wie LTX.',
-        'Prohibited in the EU, UK, South Korea and USA without a separate license; do not publish results. Preselected '
-          + 'are 20 steps with sol-attn and INT8 attention: 5.2 s at 1344 × 768 in about 8 min, 3 s at 1920 × 1088 in '
-          + 'about 11 min (16 GB; more video memory carries longer clips). The turbo LoRAs are not recommended: at 1080p '
+        'Prohibited in the EU, UK, South Korea and USA without a separate license; do not publish results. On NVIDIA '
+          + 'RTX 30/40/50 tela computes instead of ComfyUI since 1.9.11 (Spark + LiteCa), on RTX 50 with its NVFP4 version: '
+          + '5.2 s at 1344 × 768 in about 4.5 instead of 9 min; downloads about 600 MB once, selectable under Models → '
+          + 'Your hardware. Preselected are 20 steps; 3 s at 1920 × 1088 in about 11 min (16 GB; more video memory '
+          + 'carries longer clips). The turbo LoRAs are not recommended: at 1080p '
           + 'they lost side action (no steam) and much of the sound. It tends to slow motion (24 fps, but half the motion '
           + 'of LTX-2.5): pace in the prompt raised the explosion by 30–55 %; FastH3 moves almost like LTX.',
       ),

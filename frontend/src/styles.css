@@ -2198,3 +2198,49 @@ kbd {
   background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); }
 .controls .gen-submit .btn.primary { margin-top: 0; }
 .lora-fold summary .h3-note { margin-left: 4px; }
+
+/* Auswahlrunde eines Agenten (seit 1.9.11, SelectionDialog.tsx): Vorbild die Auswahlseite auf Port 8131 */
+.sel-chip { border-color: var(--accent); color: var(--accent); white-space: nowrap; }
+.sel-backdrop { padding: 3vh 16px; }
+.sel-dialog { width: min(1500px, 100%); max-height: 94vh; gap: 8px; }
+.sel-intro { margin: 0; white-space: pre-line; }
+.sel-hint, .sel-text { margin: 0; color: var(--muted); font-size: 13px; white-space: pre-line; }
+.sel-done { margin: 0; color: #ffb347; }
+.sel-group { background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px 12px; }
+.sel-group h4 { margin: 0 0 4px; font-size: 16px; }
+.sel-compare { display: flex; gap: 10px; flex-wrap: wrap; margin: 6px 0 10px; }
+.sel-compare figure { margin: 0; width: min(100%, 320px); }
+.sel-compare img, .sel-compare video { width: 100%; display: block; border-radius: 6px; border: 2px dashed #5a6470; }
+.sel-compare figcaption { color: var(--muted); font-size: 12px; padding-top: 3px; }
+.sel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 12px; margin-top: 6px; }
+.sel-cand { position: relative; border: 3px solid transparent; border-radius: 8px; background: #0b0d10; cursor: pointer; overflow: hidden; }
+.sel-cand.chosen { border-color: var(--accent); }
+.sel-cand img, .sel-cand video { display: block; width: 100%; height: auto; }
+.sel-cand video { margin-top: 28px; }
+.sel-tick { position: absolute; top: 6px; left: 6px; z-index: 2; background: var(--accent); color: #0b1a00; font-weight: 700;
+  border-radius: 12px; padding: 1px 10px; font-size: 12px; }
+.sel-cap { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 8px; font-size: 12px;
+  color: var(--muted); background: #08090b; }
+.sel-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sel-note { padding: 4px 8px 6px; font-size: 12px; color: #ffcf7a; background: #08090b; }
+.sel-audio { padding: 32px 10px 10px; }
+.sel-audio audio { width: 100%; }
+.sel-missing { padding: 30px; color: var(--danger); }
+.sel-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.sel-row textarea { flex: 1 1 420px; min-height: 34px; resize: vertical; font: inherit; background: var(--bg); color: var(--text);
+  border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+.sel-redo { color: #ffb347; white-space: nowrap; }
+.sel-footer { position: sticky; bottom: -16px; display: flex; gap: 10px; align-items: center; padding: 10px 0 2px;
+  background: var(--panel); border-top: 1px solid var(--line); }
+.sel-status { color: var(--muted); }
+.sel-lens { position: fixed; display: none; border-radius: 50%; border: 2px solid #fff8; pointer-events: none; z-index: 120;
+  background-repeat: no-repeat; box-shadow: 0 6px 24px #000a; }
+.sel-big { position: fixed; inset: 0; z-index: 130; background: #000e; overflow: auto; cursor: zoom-out; }
+.sel-big img { display: block; margin: 0 auto; }
+.sel-big-hint { position: fixed; top: 8px; right: 16px; color: #ccc; background: #000a; padding: 4px 10px; border-radius: 6px; }
+
+/* GPU nicht frei (seit 1.9.11, api.withGpuCheck) */
+.gpu-busy-dialog { width: min(560px, 100%); }
+.gpu-busy-dialog ul { margin: 0; padding-left: 20px; }
+.gpu-busy-dialog li { font-variant-numeric: tabular-nums; }
+.gpu-busy-actions { gap: 8px; }

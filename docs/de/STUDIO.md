@@ -284,7 +284,8 @@ Einstellungen, mit denen es entstand (ⓘ unter dem Bild); die Dateien liegen im
    eine Figur aus einem Bild lernen (MiniMax H3, `<Picture 1>`).
 
 Jedes Merkmal gehört in die Beschreibung (Lenkradseite, Gitter vor der Scheibe, Hutze …): Was dort fehlt, erfindet das
-Modell in jeder Ansicht neu. Unter „Prompt“ zeigt jede Ansicht ihren Prompt; ein eigener lässt sich merken. Per MCP:
+Modell in jeder Ansicht neu (was bei den 19 Karten eines Musikvideos schiefging und hielt, dazu LoRAs als Alternative:
+[CHARAKTERKARTEN.md](CHARAKTERKARTEN.md)). Unter „Prompt“ zeigt jede Ansicht ihren Prompt; ein eigener lässt sich merken. Per MCP:
 `cast_generate`, `cast_sheet` und `character.image`.
 
 **Startbilder mit den Karten:** Unter Generieren → **Bild** oben bei „Ablegen in“ das Projekt wählen; „Figuren aus dem
@@ -616,6 +617,12 @@ Idee in drei Sätzen den Film unten: Startbilder mit FLUX 3 (das beste von vier 
 Referenzbild gleich gehalten, seinen Satz mit passenden Lippen, eine misslungene Szene neu gerechnet, alles in den
 Schnitt übernommen, in 53 Minuten. Einzelheiten (englisch):
 [CLAUDE_CODE.md](../CLAUDE_CODE.md#from-an-idea-to-a-project)
+
+**Auswählen, was der Agent gemacht hat (seit 1.9.11):** Hat Claude Kandidaten erzeugt (Startbilder, Takes, Stimmen),
+wählt es nicht selbst. NVAI-open öffnet ein Fenster mit allen Gruppen nebeneinander: Klick auf ein Bild wählt es, mit der
+Maus darüber zeigt eine Lupe die volle Auflösung, „Groß“ die volle Größe, dazu eine Anmerkung je Gruppe oder „Keins
+passt, neu machen“. „Auswahl abschicken“ trägt die Wahl ein (Startbilder gleich in die Szenen), und Claude macht weiter;
+„Später“ lässt die Runde hinter „Auswahl offen“ in der Kopfzeile stehen.
 
 ![Drei Szenen des Leuchtturm-Films, den ein eigener Agent per MCP gemacht hat, je zwei Bilder](../images/agent-film.jpg)
 

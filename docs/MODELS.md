@@ -506,6 +506,34 @@ for the start image version and another 19.5 GB for the reference version; while
 were in use and free system memory stayed above 31.8 GB of 64, so less than 64 GB of RAM is tight. MiniMax is not part
 of NVAI-open for Mac.
 
+**Compute engine tela (since 1.9.11):** on NVIDIA RTX 30, 40 and 50 MiniMax H3 computes with
+[tela](https://github.com/sfumato-ai/tela) by default instead of ComfyUI: a C++/CUDA program that plans the graphics
+memory itself (on 16 GB it keeps 19 to 27 of the 50 blocks on the card and streams the rest, without Windows swapping).
+NVAI-open downloads it once on the first MiniMax job (about 600 MB including ffmpeg) and uses the model files you
+already have (on an RTX 50 its own NVFP4 version, see below). With the preselection it computes with Spark sparse attention and the LiteCa step cache; without
+speed-ups it computes dense. Choose under Models → Your hardware ("MiniMax H3": Auto, tela, ComfyUI) or with
+`compute_engine(minimax_engine=…)`. The program is under BUSL-1.1: free for private use and for individuals or
+companies below USD 1M in revenue, and each release becomes Apache-2.0 four years later; the MiniMax license above
+stays as it is. Ripple, Veda, FastH3, H3-Tiny and H3-Image stay in ComfyUI (tela cannot read the ComfyUI NVFP4 file
+of H3-Image). On its first start tela writes a repacked text
+encoder of 15 GB to its cache in the data folder. Measured on an RTX 5060 Ti only; RTX 30 and 40 are unmeasured.
+
+On an RTX 50 tela uses its own recalibrated **NVFP4 version** when it is downloaded (recommended; 12.8 GB per
+MiniMax version, offered only on RTX 50: Models → Your hardware, "Download NVFP4"); otherwise INT8. ComfyUI always
+computes INT8.
+
+| A far face (45 px) and a near one, 5.2 s at 1344 × 768, start image, 20 steps, RTX 5060 Ti 16 GB, GPU checked free before each run | Time |
+|---|---|
+| ComfyUI with sol-attn + INT8 attention (preselection until 1.9.10) | 532 s |
+| tela INT8, dense | 607 s |
+| tela INT8, Spark + LiteCa | 306 s |
+| tela NVFP4 (A8 activations), Spark + LiteCa | 343 s |
+| **tela NVFP4, Spark + LiteCa (preselection on RTX 50)** | **266 s** |
+
+NVFP4 does not quite fit into 16 GB together with the
+working memory of a 5 s clip either: tela still streams 20 of the 50 blocks, so it is 13 % faster than INT8 rather than
+twice as fast. The two programs draw their noise differently, so the same seed gives different clips.
+
 <details>
 <summary>The full test series (23 runs)</summary>
 

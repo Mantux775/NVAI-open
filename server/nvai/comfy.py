@@ -211,6 +211,9 @@ class Backend:
         # nicht ueber die API, also fuehren wir Buch: gesetzt beim Start eines Jobs,
         # geloescht beim Freigeben oder Beenden.
         self.loaded: str | None = None
+        # Welche Modelle dieser Prozess seit seinem Start gerechnet hat (seit 1.9.11): vram_guard startet ComfyUI vor
+        # einem langen Video frisch, wenn andere darunter sind
+        self.ran: set[str] = set()
         # Womit NVAI-open ihn zuletzt gestartet hat (Argumente, geänderte Umgebung), für „Problem melden“
         self.launch: dict[str, Any] | None = None
 
@@ -334,6 +337,7 @@ class Backend:
             # Ohne das oeffnet sich unter pythonw (installierte Fassung) ein Konsolenfenster.
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
+        self.ran = set()
         return self._proc
 
     def log_tail(self, lines: int = 40) -> str:
@@ -341,6 +345,7 @@ class Backend:
 
     def stop(self) -> None:
         self.loaded = None
+        self.ran = set()
         if self._proc is not None and self._proc.poll() is None:
             self._proc.terminate()
         self._proc = None
@@ -441,6 +446,8 @@ async def wait_until_ready(timeout: float = 180.0) -> bool:
 
 def set_loaded_model(name: str | None) -> None:
     MAIN.loaded = name
+    if name:
+        MAIN.ran.add(name)
 
 
 def loaded_model() -> str | None:
@@ -510,6 +517,9 @@ async def run_workflow(
     """Schickt einen Graphen an ComfyUI, verfolgt den Fortschritt und kopiert die
     Ergebnisse nach data/assets/. Gibt die lokalen Pfade zurueck; verlustfreie Master
     landen in `masters` (in derselben Reihenfolge wie die Videos)."""
+    # Für vram_guard (seit 1.9.11): Ohne Modellnamen (Pfade, die set_loaded_model(None) setzen) zählt der Lauf als
+    # „anderes Modell“
+    MAIN.ran.add(MAIN.loaded or "?")
     files, _ = await _execute(_fresh_outputs(workflow), on_progress, timeout, MAIN.url)
     paths = await _collect([f for f in files if not f.get("master")])
     extra = [f for f in files if f.get("master")]
@@ -572,6 +582,7 @@ async def run_text_workflow(workflow: dict[str, Any], timeout: float = 600.0) ->
     backend = text_backend()
     await backend.ensure()
     backend.loaded = "Prompt-Upsampler"
+    backend.ran.add("Prompt-Upsampler")
     _, texts = await _execute(workflow, None, timeout, backend.url)
     return texts
 

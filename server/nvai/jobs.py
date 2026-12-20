@@ -22,7 +22,7 @@ from typing import Any, Awaitable, Callable
 
 from . import nodepacks  # noqa: E402  (Layout-To-Render: Knoten bei Bedarf von GitHub)
 from . import (attention, comfy, config, db, flux3_prompt, gpu, i18n, imagesize, kandinsky6, loras, mesh_workers,
-               minimax, prompt_targets, registry, resume, sdcpp, workflows)
+               minimax, prompt_targets, registry, resume, sdcpp, vram_guard, workflows)
 
 # Modellname in der Sprache der Anfrage (catalog_en.py), fuer Meldungen und Asset-Meta.
 _name = registry.display_name
@@ -677,6 +677,18 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     from . import audiocpp
     if audiocpp.handles(entry, kind):
         return await _run_audiocpp(job, ctx, entry, extra_meta)
+    if kind == "video":
+        # Ist die GPU frei? (seit 1.9.11, gpu_busy.py): fremde Last steht in der Fortschrittszeile und am Ergebnis,
+        # damit niemand eine langsame Zeit dem Modell anlastet. Abgelehnt wird beim Abschicken (main._require_free_gpu).
+        from . import gpu_busy
+        busy = await asyncio.to_thread(gpu_busy.check, True)
+        if not busy["free"]:
+            ctx.progress(0.0, busy["text"])
+            extra_meta = {**extra_meta, "gpu_busy": [
+                {k: r[k] for k in ("name", "pid", "load_pct", "vram_mb")} for r in busy["busy"]]}
+    from . import tela
+    if tela.handles(entry, kind, p):
+        return await _run_tela(job, ctx, entry, kind, extra_meta)
     if sdcpp.handles(entry, kind, job.params):
         return await _run_sdcpp(job, ctx, entry, kind, extra_meta)
     if entry.get("engine") == "sdcpp":
@@ -684,6 +696,11 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
         raise RuntimeError(t(
             f"„{_name(entry)}“ rechnet nur über die Vulkan-Engine (stable-diffusion.cpp), und die ist hier nicht aktiv.",
             f"“{_name(entry)}” only computes through the Vulkan engine (stable-diffusion.cpp), which is not active here."))
+    # Lange Videos auf Karten bis 16 GB (seit 1.9.11, vram_guard): ruhende Worker beenden, den Speicher vorher gerechneter
+    # Modelle freigeben; währenddessen messen, ob Windows auslagert
+    guard = vram_guard.applies(entry, kind)
+    if guard:
+        extra_meta = {**extra_meta, **await vram_guard.before(ctx, entry, _name(entry))}
     await _ensure_backend(ctx)
     if kind == "video" and p.get("master", True) and not await comfy.has_node(workflows.MASTER_NODE):
         # ComfyUI lief schon, bevor der Knoten dazukam: diesmal nur das MP4, ab dem naechsten Start mit Master
@@ -757,7 +774,9 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
         # Seit 1.9.8: auf Radeons maskierte Attention (Endbild, Schleife) in Stücken, unter 2^31 Elementen je Aufruf
         if await comfy.chunk_masked_attention(graph):
             extra_meta = {**extra_meta, "masked_attention_chunks": True}
-        paths = await comfy.run_workflow(graph, on_progress=on_progress, timeout=timeout, masters=masters)
+        async with vram_guard.SwapMeter(guard) as meter:
+            paths = await comfy.run_workflow(graph, on_progress=on_progress, timeout=timeout, masters=masters)
+        extra_meta = {**extra_meta, **meter.meta()}
         if counted:
             extra_meta = {**extra_meta, **comfy.attention_meta(job.id)}
     ctx.progress(0.99, t("speichert", "saving"), phase="save")
@@ -769,6 +788,42 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     if p.get("resume_dir"):
         await asyncio.to_thread(resume.discard, job.id)  # fertig: die Zwischenstände braucht niemand mehr
     return ids
+
+
+async def _run_tela(job: Job, ctx: JobContext, entry: dict[str, Any], kind: str,
+                    extra_meta: dict[str, Any]) -> list[str]:
+    """MiniMax H3 über tela (seit 1.9.11, tela.py) statt über ComfyUI, auf NVIDIA RTX 30/40/50. Fehlt das Programm
+    (rund 600 MB samt ffmpeg), kommt es jetzt. ComfyUI und die Worker geben vorher den Grafikspeicher frei: tela plant
+    ihn selbst und streamt, was nicht passt (tela #171: neben fremder Belegung hängt es sonst)."""
+    from . import engine, tela
+    p = dict(job.params)
+    if not (engine.installed("tela") and engine.current("tela")):
+        mb = round(sum(f[2] for f in engine.PACKAGES["tela"]["files"]) / 1e6)
+        ctx.progress(0.01, t(f"lädt tela (einmalig, rund {mb} MB)", f"downloading tela (once, about {mb} MB)"),
+                     phase="load")
+        await engine.ensure("tela")
+    await _unload_workers(ctx)
+    await comfy.free_memory()
+    await asyncio.sleep(1.5)  # ComfyUI gibt nach /free mit kurzer Verzögerung frei
+    # Fortsetzen und „Neu starten“ rechnen mit dem Seed des ersten Laufs; ohne Vorgabe einmal würfeln und merken
+    if p.get("seed") is None:
+        p["seed"] = int(job.params["run_seed"]) if job.params.get("run_seed") is not None else workflows._seed(p)
+    # run_engine: die Schätzung (estimate._history) vergleicht nur Läufe desselben Rechenwegs
+    stored = (db.get_job(job.id) or job).params
+    extra = {"run_engine": "tela"}
+    if job.params.get("seed") is None and job.params.get("run_seed") != p["seed"]:
+        extra["run_seed"] = p["seed"]
+    db.update_job(job.id, params={**stored, **extra})
+    job.params.update(extra)
+    ctx.progress(0.02, t("generiert (tela)", "generating (tela)"), phase="load")
+
+    def on_progress(frac: float, stage: str) -> None:
+        ctx.progress(0.02 + frac * 0.96, stage)
+
+    async with vram_guard.SwapMeter(vram_guard.applies(entry, kind)) as meter:
+        paths, masters, meta = await tela.run(entry, p, on_progress)
+    ctx.progress(0.99, t("speichert", "saving"), phase="save")
+    return _store_assets(job, entry, paths, meta["seed"], masters, {**extra_meta, **meta, **meter.meta()})
 
 
 async def _run_sdcpp(job: Job, ctx: JobContext, entry: dict[str, Any], kind: str,

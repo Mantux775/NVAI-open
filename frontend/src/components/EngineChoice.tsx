@@ -5,7 +5,7 @@
 // das Programm von stable-diffusion.cpp beim ersten Wechsel. Seit 0.5.38 (Nutzer 24.11.2026: „bau ROCm für RX 5000 und
 // 6000 so ein. keine zluda.“) auf RX 5000 und RX 6500/6400 zusätzlich „ComfyUI (ROCm, experimentell)“ neben Vulkan.
 import { useCallback, useEffect, useState } from 'react'
-import { api, type EngineId, type EngineState, type SdcppBackend } from '../api'
+import { api, type EngineId, type EngineState, type MinimaxEngine, type MinimaxEngineState, type SdcppBackend } from '../api'
 import { t } from '../i18n'
 
 type BackendChoice = 'auto' | SdcppBackend
@@ -129,6 +129,32 @@ function nowText(st: EngineState): string {
     : t(`Gerade rechnet ${name} SDXL und Wan 2.1 1.3B, ComfyUI den Rest.`, `${name} is computing SDXL and Wan 2.1 1.3B now, ComfyUI the rest.`)
 }
 
+/** MiniMax H3 über tela (seit 1.9.11). Gemessen auf der RTX 5060 Ti 16 GB, Sekunden je Auftrag (5,2 s
+ *  Video in 1344 × 768, 20 Schritte, mit Startbild, GPU vorher geprüft frei; ComfyUI mit sol-attn + INT8-Attention, tela
+ *  mit Spark + LiteCa, INT8 bzw. NVFP4; notizen/video.md, „tela“) */
+export const TELA_MEASURED = { comfyui: 532, tela: 306, nvfp4: 266 }
+
+function minimaxLabel(id: MinimaxEngine, m: MinimaxEngineState): string {
+  const dl = m.installed ? '' : t(` · lädt ${m.download_mb} MB`, ` · downloads ${m.download_mb} MB`)
+  if (id === 'auto') return t('Auto (empfohlen): tela', 'Auto (recommended): tela') + dl
+  if (id === 'tela') return `tela ${m.version}` + dl
+  return 'ComfyUI'
+}
+
+function minimaxTip(m: MinimaxEngineState): string {
+  const m8 = TELA_MEASURED
+  const measured = t(
+    ` Gemessen auf der RTX 5060 Ti (5,2 s Video, 1344 × 768): ComfyUI ${sec(m8.comfyui)}, tela ${sec(m8.tela)}, tela mit NVFP4 ${sec(m8.nvfp4)}.`,
+    ` Measured on the RTX 5060 Ti (5.2 s of video, 1344 × 768): ComfyUI ${sec(m8.comfyui)}, tela ${sec(m8.tela)}, tela with NVFP4 ${sec(m8.nvfp4)}.`)
+  const base = t(
+    'tela rechnet MiniMax H3 als eigenes Programm ohne ComfyUI und teilt den Grafikspeicher selbst ein, statt Windows auslagern zu lassen.',
+    'tela computes MiniMax H3 as a program of its own without ComfyUI and divides the graphics memory itself instead of letting Windows swap.')
+  const lic = t(
+    ` Lizenz ${m.license}: frei privat und für Einzelpersonen oder Firmen unter 1 Mio. US-$ Umsatz. Ripple, Veda, FastH3, H3-Tiny und H3-Image rechnet weiter ComfyUI.`,
+    ` License ${m.license}: free for private use and for individuals or companies below USD 1M in revenue. Ripple, Veda, FastH3, H3-Tiny and H3-Image stay in ComfyUI.`)
+  return base + measured + lic
+}
+
 /** Kurzform für Zusammenfassungen („Deine Hardware“, Kopfleiste) */
 export function engineShort(st: EngineState | null): string {
   if (!st) return ''
@@ -143,7 +169,7 @@ export function EngineChoice({ onChanged }: { onChanged?: () => void }) {
   const [err, setErr] = useState<string | null>(null)
   if (!st || st.engines.length < 2) return null
 
-  const set = async (a: { engine?: EngineId; sdcpp_backend?: BackendChoice }) => {
+  const set = async (a: { engine?: EngineId; sdcpp_backend?: BackendChoice; minimax_engine?: MinimaxEngine }) => {
     setBusy(true)
     setErr(null)
     try {
@@ -162,7 +188,9 @@ export function EngineChoice({ onChanged }: { onChanged?: () => void }) {
   const inst = st.install
   // Ohne CUDA/ROCm lädt der Server auch audio.cpp nach, wenn das Setup die Vulkan-Engines nicht einrichten konnte
   const instName = !inst ? '' : inst.backend === 'audio' ? 'audio.cpp (Vulkan)'
+    : inst.backend === 'tela' ? 'tela (MiniMax H3)'
     : `stable-diffusion.cpp (${inst.backend === 'cuda' ? 'CUDA' : 'Vulkan'})`
+  const mm = st.minimax
 
   return (
     <div className="engine-choice">
@@ -184,6 +212,39 @@ export function EngineChoice({ onChanged }: { onChanged?: () => void }) {
             </select>
           </label>
           <p className="engine-tip muted small">{backendTip(backend, st)}</p>
+        </>
+      )}
+      {mm && (
+        <>
+          <label className="engine-row">
+            <span>MiniMax H3</span>
+            <select value={mm.choice} disabled={busy}
+              onChange={(e) => set({ minimax_engine: e.target.value as MinimaxEngine })}>
+              {mm.choices.map((id) => <option key={id} value={id}>{minimaxLabel(id, mm)}</option>)}
+            </select>
+          </label>
+          <p className="engine-tip muted small">{minimaxTip(mm)}</p>
+          {mm.nvfp4 && (mm.nvfp4.missing.length > 0 ? (
+            <div className="engine-install">
+              <span>{t(`Empfohlen: die NVFP4-Fassung für tela (${mm.nvfp4.download_gb} GB je MiniMax-Fassung, rund 13 % schneller als INT8).`,
+                `Recommended: the NVFP4 version for tela (${mm.nvfp4.download_gb} GB per MiniMax version, about 13 % faster than INT8).`)}</span>
+              <button type="button" className="btn small" disabled={busy}
+                onClick={async () => {
+                  setBusy(true)
+                  setErr(null)
+                  try {
+                    for (const id of mm.nvfp4?.missing ?? []) await api.downloadModel(id)
+                  } catch (e) {
+                    setErr(e instanceof Error ? e.message : String(e))
+                  } finally {
+                    setBusy(false)
+                  }
+                }}>{t('NVFP4 laden', 'Download NVFP4')}</button>
+            </div>
+          ) : (
+            <p className="engine-tip muted small">{t('NVFP4-Fassung für tela ist da und wird genutzt (empfohlen).',
+              'The NVFP4 version for tela is installed and used (recommended).')}</p>
+          ))}
         </>
       )}
       {inst && !inst.error && (

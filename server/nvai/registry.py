@@ -148,6 +148,17 @@ def file_path(f: dict[str, Any]) -> Path:
     return config.COMFY_MODEL_DIR / f["target"] / name
 
 
+def file_relevant(f: dict[str, Any]) -> bool:
+    """Gilt diese Datei auf dieser Karte? "min_compute" (seit 1.9.11) beschränkt eine optionale Datei auf NVIDIA ab
+    dieser Rechenfähigkeit, etwa die NVFP4-Fassung von MiniMax für tela auf Blackwell (12.0): Auf anderen Karten lädt
+    der Download sie nicht, und sie fehlt dort auch nicht als Zusatzfunktion."""
+    need = f.get("min_compute")
+    if not need:
+        return True
+    cap = gpu.compute_cap()
+    return gpu.vendor() == "nvidia" and cap is not None and cap >= float(need)
+
+
 def _file_installed(f: dict[str, Any]) -> bool:
     p = file_path(f)
     if f.get("snapshot"):
@@ -192,7 +203,7 @@ def optional_status(entry: dict[str, Any]) -> dict[str, bool]:
     """Je Zusatzfunktion: sind ihre optionalen Dateien da?"""
     out: dict[str, bool] = {}
     for f in entry["files"]:
-        if f.get("optional"):
+        if f.get("optional") and file_relevant(f):
             out[f["optional"]] = out.get(f["optional"], True) and _file_installed(f)
     return out
 
@@ -1158,6 +1169,12 @@ def download(
         if on_progress:
             on_progress(i * span, f"{label}: startet")
 
+        if f.get("optional") and not file_relevant(f):
+            # Nur für andere Karten (min_compute, seit 1.9.11): nicht laden
+            if on_progress:
+                on_progress((i + 1) * span, i18n.t(f"{label}: nur für neuere Karten, übersprungen",
+                                                   f"{label}: only for newer cards, skipped"))
+            continue
         if f.get("optional"):
             # Optionale Dateien (eigene Freigabe auf Hugging Face, etwa das Detail-IC-LoRA von
             # LTX-2.5) duerfen fehlen: der Rest des Modells laeuft, die Funktion bleibt aus.

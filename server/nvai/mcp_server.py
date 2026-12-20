@@ -32,7 +32,9 @@ server = MCPServer(
         "Before you build a video in the Studio from an idea, read guide('studio') and guide('video'), and "
         "guide('images') before making start images: they hold the measured rules behind every recommendation. "
         "Check every image or video you generate with view_asset before you build on it, and tell the user the "
-        "time from studio_estimate before a long run. "
+        "time from studio_estimate before a long run. Let the user choose between candidates (start images before "
+        "every video run, takes, voices) with ask_user_choice, which opens a window in NVAI-open, and read the "
+        "answer with choice_result(round_id, wait_s=600); do not pick yourself. "
         "To judge time and quality before you generate: health().hardware names the card that computes, how it "
         "computes (NVFP4 or INT8 on NVIDIA, ROCm on a Radeon RX 7000/9000, the Vulkan engine on older cards) and "
         "how reliable times are there. estimate(kind, params) gives the seconds for exactly the planned call on "
@@ -50,6 +52,19 @@ server = MCPServer(
         "generate_video(wait=False) and job_status. A job that was stopped, crashed or cut off by a restart comes "
         "back with resumable=true: resume_job(job_id) continues long videos after the last saved stage (LTX-2.5, "
         "Wan 2.2 A14B) and reruns anything else with the same settings and seed, instead of a new job. "
+        "Graphics memory: before a long video on a card with up to 16 GB, NVAI-open stops idle voice and 3D workers "
+        "and frees the memory of models that ran before (since 1.9.11; after start images the first 1080p clip "
+        "otherwise took 12.7 instead of about 9 minutes, because Windows moved graphics memory into system RAM). "
+        "health().gpu_now shows load and power right now: swapping=true (full load at low power) means the running "
+        "job crawls; finished jobs carry meta.gpu_swap_s. Call free_vram() before a long run you start after other "
+        "work on the card. "
+        "IS THE GPU FREE? Before any GPU work look at health().gpu_busy (checked fresh by health): free=false lists "
+        "other programs computing on the card or holding much of its memory (a game, a browser with video, another AI "
+        "tool); tell the user and ask before you start anything, never end those programs yourself. Long video and "
+        "Studio runs answer gpu_busy=true then; pass ignore_busy_gpu=True only after the user agreed (since 1.9.11). "
+        "MiniMax H3 computes with tela on NVIDIA RTX 30/40/50 by default (since 1.9.11, compute_engine(minimax_engine=...)): "
+        "measured on an RTX 5060 Ti 5.2 s at 1344 x 768 in 266 s with its NVFP4 version (recommended on RTX 50, optional "
+        "file tela_nvfp4) or 306 s with INT8 instead of 532 s in ComfyUI. "
         "Call health() first: it shows the backend, the "
         "active models and the queue (short jobs such as images, sound, voice and 3D move ahead of queued videos "
         "since 1.9.2). On a computer you have not used before, system_check() also shows the "
@@ -491,11 +506,31 @@ async def _video_defaults(model_id: str | None) -> dict[str, Any]:
     return {"width": 832, "height": 480, "frames": 49, "fps": 16, "quality": "standard"}
 
 
+def _gpu_busy(r: httpx.Response) -> dict[str, Any] | None:
+    """409 gpu_busy (seit 1.9.11): ein fremdes Programm belegt die GPU. Der Agent soll den Nutzer fragen, nicht selbst
+    entscheiden."""
+    if r.status_code != 409:
+        return None
+    try:
+        detail = r.json().get("detail")
+    except ValueError:
+        return None
+    if not isinstance(detail, dict) or detail.get("code") != "gpu_busy":
+        return None
+    return {"ok": False, "gpu_busy": True, "error": detail.get("message"), "busy": detail.get("busy") or [],
+            "hint": "Tell the user which program uses the GPU (name, PID, load, memory) and ask whether to close it "
+                    "or to compute anyway. Only after the user agrees call again with ignore_busy_gpu=True. Never "
+                    "end other programs yourself."}
+
+
 async def _generate(path: str, payload: dict[str, Any], ctx: Context | None, wait: bool = True) -> dict[str, Any]:
     """Job absetzen, auf das Ende warten, Ergebnispfade zurueckgeben.
     Gemeinsamer Kern von generate_image / _audio / _video. wait=False gibt gleich die job_id zurueck."""
     async with await _client() as c:
         r = await c.post(path, json=payload)
+        busy = _gpu_busy(r)
+        if busy is not None:
+            return busy
         if r.status_code >= 400:
             return {"ok": False, "error": r.text[:500]}
         job = r.json()
@@ -652,9 +687,15 @@ async def health() -> dict[str, Any]:
     """NVAI-open status: is the GPU backend running, which model is active, how full is the queue. 'hardware' names
     the card that computes, how it computes (computes), its speed against the reference card the times were measured
     on (speed_vs_reference; 1 = the same), whether it has INT8 attention, and how reliable time figures are there
-    (time_basis: measured, scaled, rough or none, with time_note). For the time of a planned call use estimate()."""
+    (time_basis: measured, scaled, rough or none, with time_note). For the time of a planned call use estimate().
+    'gpu_now' (since 1.9.11, NVIDIA): load, power and memory right now; swapping=true means full load at low power,
+    i.e. Windows has moved graphics memory into system RAM and the running job crawls (see free_vram).
+    'gpu_busy' (since 1.9.11, checked fresh here, about 3 s): is the GPU free? free=false lists other programs that
+    compute on the card or hold much of its memory (busy: name, pid, load_pct, vram_mb); 'others' also lists smaller
+    users. Check it FIRST before any GPU work and tell the user when it is not free; NVAI-open itself refuses long
+    video and Studio runs then (gpu_busy) until the user says to compute anyway."""
     async with await _client() as c:
-        out = (await c.get("/api/health")).json()
+        out = (await c.get("/api/health", params={"gpu": 1}, timeout=40.0)).json()
         try:
             out["hardware"] = _hardware_brief(((await c.get("/api/hardware")).json()).get("device") or {})
         except (httpx.HTTPError, ValueError):
@@ -663,11 +704,32 @@ async def health() -> dict[str, Any]:
 
 
 @server.tool()
-async def compute_engine(engine: str | None = None, sdcpp_backend: str | None = None) -> dict[str, Any]:
+async def free_vram(restart: bool = False) -> dict[str, Any]:
+    """Frees graphics memory like "Free VRAM" in the web interface: ComfyUI and the voice, 3D and Jeveration workers
+    unload their models. restart=True (since 1.9.11) also ends ComfyUI and the worker processes, so the next job starts
+    fresh; if a GPU job is running, that happens between it and the next one (restart = "after_current_job").
+
+    NVAI-open frees the memory of earlier models and stops idle workers by itself before a long video on cards with up
+    to 16 GB. Call it by hand before a long run you start after other work on the card, or when health().gpu_now shows
+    swapping between your own jobs (a fresh process alone did not stop the swapping in our measurements)."""
+    async with await _client() as c:
+        r = await c.post("/api/backend/free", json={"restart": bool(restart)})
+        r.raise_for_status()
+        return r.json()
+
+
+@server.tool()
+async def compute_engine(engine: str | None = None, sdcpp_backend: str | None = None,
+                         minimax_engine: str | None = None) -> dict[str, Any]:
     """Reads or sets what computes images and videos (since 0.5.35; the same choice as Models -> Your hardware and
     the memory bar in the web interface). Call it without arguments to read the state.
 
     Args:
+        minimax_engine: what computes MiniMax H3 (since 1.9.11): "auto" (tela on NVIDIA RTX 30/40/50, otherwise
+            ComfyUI), "tela" or "comfyui". tela (sfumato-ai/tela, BUSL-1.1: free for private use and below USD 1M)
+            is a C++/CUDA program that plans the graphics memory itself; it downloads once on the first MiniMax job
+            (about 600 MB with ffmpeg). Ripple, Veda, FastH3, H3-Tiny and H3-Image stay in ComfyUI. `minimax` in the state shows
+            the choice and what computes; it is missing on cards where tela does not run.
         engine: "auto" (ComfyUI where PyTorch runs on the card, i.e. NVIDIA or a Radeon with ROCm, otherwise
             stable-diffusion.cpp through Vulkan), "comfyui" or "sdcpp". With "sdcpp" the SDXL models and
             wan21-t2v-1.3b compute in stable-diffusion.cpp; every other model, and jobs with ControlNet, reference
@@ -683,9 +745,10 @@ async def compute_engine(engine: str | None = None, sdcpp_backend: str | None = 
     unless the user wants to compare; the choice is the user's, so ask before switching.
     """
     async with await _client() as c:
-        if engine is None and sdcpp_backend is None:
+        if engine is None and sdcpp_backend is None and minimax_engine is None:
             return (await c.get("/api/engine")).json()
-        body = {k: v for k, v in (("engine", engine), ("sdcpp_backend", sdcpp_backend)) if v is not None}
+        body = {k: v for k, v in (("engine", engine), ("sdcpp_backend", sdcpp_backend),
+                                  ("minimax_engine", minimax_engine)) if v is not None}
         r = await c.put("/api/engine", json=body)
         if r.status_code >= 400:
             return {"ok": False, "error": r.json().get("detail", r.text)}
@@ -1905,8 +1968,13 @@ async def generate_video(
     project_id: str | None = None,
     audio_prompt: str = "",
     wait: bool = True,
+    ignore_busy_gpu: bool = False,
 ) -> dict[str, Any]:
     """Generates a short video locally on the GPU and returns the file paths.
+
+    Since 1.9.11 the server first checks whether the GPU is free: if another program computes on it or holds a lot of
+    graphics memory, the call returns gpu_busy=true with the programs instead of starting. Tell the user and ask;
+    ignore_busy_gpu=True computes anyway (only after the user agreed).
 
     Takes one to several minutes, depending on the model. The frame count is rounded to the
     grid the model requires (Wan 4n+1, LTX 8n+1). Blocks until done (up to 65 min of render time;
@@ -2142,7 +2210,7 @@ async def generate_video(
         "img_compression": img_compression,
         "guide_asset_id": guide_asset_id,
         "chain_asset_id": chain_asset_id, "master": master,
-        "project_id": project_id, "audio_prompt": audio_prompt,
+        "project_id": project_id, "audio_prompt": audio_prompt, "ignore_busy_gpu": ignore_busy_gpu,
     }
     out = await _generate("/api/generate/video", payload, ctx, wait=wait)
     # Seit 1.9.8: Prompt-Fallen (Untertitel, verneinte Musik/Schnitte) melden, damit der nächste Take sie nicht hat
@@ -2471,6 +2539,76 @@ async def guide(topic: str = "studio") -> dict[str, Any]:
                                        "best": ["Best settings by task (docs/SETTINGS.md)"],
                                        "music_video": ["Music video to your own song (docs/MUSIC_VIDEO.md)"]}}
     return {"ok": True, "topic": key, "text": _guide_sections(text, GUIDE_TOPICS[key])}
+
+
+@server.tool()
+async def ask_user_choice(title: str, groups: list[dict[str, Any]], intro: str = "",
+                          project_id: str | None = None) -> dict[str, Any]:
+    """Lets the user choose between candidates you made (since 1.9.11): NVAI-open opens a window with every group side
+    by side, a magnifier at full resolution, a large view, a note per group and "None fits". Use it before every video
+    run for start and end images, and for anything else the user should pick (character pictures, takes, voices,
+    music). Picks made by an agent alone often missed what the user had in mind (crossed eyes, wrong details), so do
+    not choose yourself; look at the candidates with view_asset first and put what you noticed into each note.
+
+    Then call choice_result(round_id, wait_s=600) until status is "answered" (the user may take a while; keep
+    waiting, do not ask again). The answer lists per group the chosen asset ids, the user's note and whether the group
+    should be made again ("redo": then change the prompt or seed as the note says and offer a new round).
+
+    Args:
+        title: Heading of the window, e.g. "Arctic storm, round 1: start images".
+        groups: One per decision: {"id": "s1", "title": "Scene 1 · Calm before the storm", "text": optional hint,
+            "candidates": [asset ids, or {"asset_id", "label", "note"}], "compare": optional pictures shown for
+            comparison only (the current start image, the shot before), "multi": true to allow several picks,
+            "scene_id" + "apply": "start_image" (set the pick as the scene's start image) or "take" (choose the pick as
+            the scene's take) to enter the pick in the Studio project right away}.
+        intro: A few sentences above the groups: what to choose and what happens next.
+        project_id: The Studio project, needed for "apply".
+    """
+    async with await _client() as c:
+        r = await c.post("/api/selection", json={"title": title, "groups": groups, "intro": intro,
+                                                 "project_id": project_id})
+        if r.status_code >= 400:
+            return {"ok": False, "error": (r.json() or {}).get("detail") if r.headers.get("content-type", "").startswith(
+                "application/json") else r.text}
+        rnd = r.json()
+    return {"ok": True, "round_id": rnd["id"], "url": f"{API}/#auswahl={rnd['id']}",
+            "groups": [{"id": g["id"], "candidates": [x.get("filename") for x in g["candidates"]]} for g in rnd["groups"]],
+            "hint": "NVAI-open shows the round as a window; the user can also open the url. Wait with "
+                    "choice_result(round_id, wait_s=600)."}
+
+
+@server.tool()
+async def choice_result(round_id: str, wait_s: int = 0) -> dict[str, Any]:
+    """The user's answer to ask_user_choice (since 1.9.11). status "open" means not answered yet: call again with
+    wait_s (at most 600). For each group: picks (asset ids with their file names), note, redo. With "apply" the picks
+    are already in the Studio project (applied).
+
+    Args:
+        round_id: From ask_user_choice.
+        wait_s: Wait up to this many seconds (at most 600) for the answer; 0 = answer at once.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + min(max(wait_s, 0), 600)
+    async with await _client() as c:
+        while True:
+            r = await c.get(f"/api/selection/{round_id}")
+            if r.status_code == 404:
+                return {"ok": False, "error": f"unknown round: {round_id}"}
+            rnd = r.json()
+            if rnd["status"] != "open" or loop.time() >= deadline:
+                break
+            await asyncio.sleep(POLL_INTERVAL)
+    out: dict[str, Any] = {"ok": True, "round_id": round_id, "status": rnd["status"]}
+    ans = rnd.get("answer") or {}
+    if rnd["status"] == "answered":
+        names = {x["asset_id"]: x.get("filename") for g in rnd["groups"] for x in g["candidates"]}
+        out["groups"] = [{"id": g["id"], "title": g["title"],
+                          "picks": [{"asset_id": a, "filename": names.get(a)} for a in (ans.get("picks") or {}).get(
+                              g["id"], [])],
+                          "note": (ans.get("notes") or {}).get(g["id"], ""),
+                          "redo": g["id"] in (ans.get("redo") or [])} for g in rnd["groups"]]
+        out["applied"] = rnd.get("applied") or {}
+    return out
 
 
 @server.tool()
@@ -3130,7 +3268,7 @@ async def studio_start_image(project_id: str, scene_id: str, wait: bool = True,
 
 @server.tool()
 async def studio_generate(project_id: str, scene_ids: list[str] | None = None, wait: bool = True,
-                          ctx: Context | None = None) -> dict[str, Any]:
+                          ignore_busy_gpu: bool = False, ctx: Context | None = None) -> dict[str, Any]:
     """Generates scenes with their own model. scene.add preselects the best downloaded one per lane (video LTX-2.5,
     voice Qwen3-TTS, music Stable Audio 3, sound Stable Audio Open); still images and scenes with model_id null use
     the active model of their kind. LTX-2.5: frames from the duration at 24 fps, 1280 x 704 or 1920 x 1088 depending
@@ -3149,9 +3287,17 @@ async def studio_generate(project_id: str, scene_ids: list[str] | None = None, w
         wait: Block until all scenes are finished, chained ones included (video takes about 60-250 s per clip on an
             RTX 5060 Ti), for at most an hour; scenes still running then come back under 'pending'. For long runs
             (several dfr scenes) use wait=False and poll studio_get.
+        ignore_busy_gpu: Since 1.9.11 the server first checks whether the GPU is free and answers gpu_busy=true with
+            the programs on the card instead of starting. Ask the user; True computes anyway (only after they agreed).
     """
     async with await _client() as c:
-        r = await c.post(f"/api/studio/projects/{project_id}/generate", json={"scene_ids": scene_ids} if scene_ids else {})
+        body: dict[str, Any] = {"scene_ids": scene_ids} if scene_ids else {}
+        if ignore_busy_gpu:
+            body["ignore_busy_gpu"] = True
+        r = await c.post(f"/api/studio/projects/{project_id}/generate", json=body)
+        busy = _gpu_busy(r)
+        if busy is not None:
+            return busy
         if r.status_code >= 400:
             return {"ok": False, "error": r.text[:400]}
         out = r.json()

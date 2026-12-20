@@ -278,7 +278,8 @@ with (ⓘ under the picture), and the files land in the project folder.
    character from a single picture (MiniMax H3, `<Picture 1>`).
 
 Put every feature into the description (steering wheel side, a mesh guard, a scoop on the hood …): whatever is missing
-there, the model invents anew in every view. Under "Prompt" each view shows the prompt it will use; you can keep
+there, the model invents anew in every view. What went wrong and what held with the 19 cards of a music video, and
+LoRAs as the alternative: [CHARACTER_CARDS.md](CHARACTER_CARDS.md). Under "Prompt" each view shows the prompt it will use; you can keep
 your own. Over MCP: `cast_generate`, `cast_sheet` and `character.image`.
 
 **Start images with the cards:** under Generate → **Image**, pick the project under "Save to"; "Characters from the
@@ -592,6 +593,12 @@ Claude agent with nothing but this connection made the film below from a three-s
 (it picked the best of four), the keeper kept the same with a reference image, his line spoken with the lips following,
 one failed scene generated again, everything conformed into the edit, in 53 minutes. Details:
 [CLAUDE_CODE.md](CLAUDE_CODE.md#from-an-idea-to-a-project)
+
+**Choosing what the agent made (since 1.9.11):** when Claude has made candidates (start images, takes, voices), it does
+not pick for you. NVAI-open opens a window with every group side by side: click a picture to choose it, hover for a
+magnifier at full resolution, "Large" for full size, a note per group, or "None fits, make it again". "Send choice"
+enters the picks (start images straight into the scenes) and Claude carries on; "Later" keeps the round open behind the
+"Choice open" chip in the header.
 
 ![Three scenes of the lighthouse film a separate agent made over MCP, two frames each](images/agent-film.jpg)
 

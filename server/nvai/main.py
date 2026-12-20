@@ -35,6 +35,7 @@ from . import scenario
 from .i18n import t
 from . import gpu as gpu_info
 from . import audiocpp, engine, sdcpp, update
+from . import gpu_busy, selection, vram_guard
 from .schemas import (
     Asset,
     DeleteResult,
@@ -228,6 +229,9 @@ API_FEATURES = [
     "vram_headroom",    # Speicherreserve: PUT /api/attention {"headroom": bool}, Zustand in GET /api/attention (1.9.5)
     "speech_clone",     # Chatterbox (1.9.8): Stimme aus Aufnahme in 19 Sprachen, takes/exaggeration/cfg_weight, Modell nach Sprache
     "masked_attention_chunks",  # Endbild/Schleife auf Radeons: maskierte Attention in Stücken (1.9.8)
+    "selection_rounds",  # Auswahlrunden für Agenten: POST/GET /api/selection, …/{rid}/answer, DELETE (1.9.11)
+    "gpu_busy",          # GET /api/gpu/check; Video und Studio antworten 409 detail.code "gpu_busy", ignore_busy_gpu (1.9.11)
+    "minimax_engine",    # PUT /api/engine {"minimax_engine": "auto"|"tela"|"comfyui"}, Zustand GET /api/engine → minimax (1.9.11)
 ]
 
 
@@ -512,7 +516,7 @@ async def shutdown(request: Request) -> dict[str, Any]:
 
 
 @app.get("/api/health")
-async def health() -> dict[str, Any]:
+async def health(gpu: bool = False) -> dict[str, Any]:
     # Die Statusabfragen gehen an Dienste, die meist gar nicht laufen -- ComfyUI und
     # die beiden Mesh-Worker. Nacheinander liefen sie jeweils in ihren Timeout und
     # summierten sich auf ueber acht Sekunden, waehrend das Frontend beim Start
@@ -568,6 +572,12 @@ async def health() -> dict[str, Any]:
         # Auch ein lebender Prozess, der unter Last gerade nicht antwortet (seit 1.6.0, sonst stand „Backend starten“ da)
         "comfy_running": stats is not None or comfy.MAIN.process_alive(),
         "gpu": gpu,
+        # Last, Leistung und Speicher jetzt (seit 1.9.11, nur NVIDIA): swapping = volle Last bei wenig Leistung, Windows
+        # lagert Grafikspeicher aus (vram_guard)
+        "gpu_now": await asyncio.to_thread(vram_guard.sample),
+        # Fremde Prozesse auf der GPU (seit 1.9.11): ?gpu=1 prüft neu (rund 3 s), sonst das letzte Ergebnis
+        "gpu_busy": await asyncio.to_thread(gpu_busy.check, False) if gpu else gpu_busy.last(),
+        "comfy_restart_pending": comfy.restart_pending,
         "active_models": await asyncio.to_thread(registry.get_active_models),  # kann Hugging Face fragen, s. o.
         "queue_depth": jobs.queue_depth(),
         "current_job": jobs.current_job_id(),
@@ -688,9 +698,12 @@ async def get_engine() -> dict[str, Any]:
 
 @app.put("/api/engine")
 async def put_engine(body: dict[str, Any]) -> dict[str, Any]:
-    """Wahl speichern ({"engine": "auto"|"comfyui"|"sdcpp", "sdcpp_backend": "auto"|"cuda"|"vulkan"}, Teilangaben
-    genuegen). Gilt ab dem naechsten Auftrag; fehlt das Programm, laedt der Server es (state()["install"])."""
-    for key, allowed in (("engine", engine.ENGINES), ("sdcpp_backend", engine.BACKENDS)):
+    """Wahl speichern ({"engine": "auto"|"comfyui"|"sdcpp", "sdcpp_backend": "auto"|"cuda"|"vulkan",
+    "minimax_engine": "auto"|"tela"|"comfyui"}, Teilangaben genuegen). Gilt ab dem naechsten Auftrag; fehlt das
+    Programm, laedt der Server es (state()["install"]). minimax_engine (seit 1.9.11, tela.py): Rechenweg fuer MiniMax H3."""
+    from . import tela
+    for key, allowed in (("engine", engine.ENGINES), ("sdcpp_backend", engine.BACKENDS),
+                         ("minimax_engine", tela.ENGINES)):
         if body.get(key) is not None and body[key] not in allowed:
             raise HTTPException(400, f"{key}: {body[key]}")
     # RX 5000, RX 6500/6400 (seit 0.5.38, gpu.rocm_optional): Der Wechsel zwischen ComfyUI mit ROCm und Vulkan aendert, ob
@@ -701,7 +714,7 @@ async def put_engine(body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(409, t("Gerade läuft ein Job. Danach noch einmal versuchen.",
                                    "A job is running. Please try again afterwards."))
     try:
-        state = engine.set_choice(body.get("engine"), body.get("sdcpp_backend"))
+        state = engine.set_choice(body.get("engine"), body.get("sdcpp_backend"), body.get("minimax_engine"))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     if restart:
@@ -714,15 +727,28 @@ async def put_engine(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/api/backend/free")
-async def backend_free() -> dict[str, Any]:
-    """Gibt den VRAM frei: ComfyUI entladen, Mesh-Worker entladen."""
+async def backend_free(body: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Gibt den VRAM frei: ComfyUI entladen, Mesh-Worker entladen. {"restart": true} (seit 1.9.11) beendet ComfyUI und
+    die Worker-Prozesse ganz, damit der nächste Auftrag frisch startet; läuft gerade ein GPU-Auftrag, geschieht das
+    zwischen ihm und dem nächsten (vram_guard: im selben Prozess lagerte Windows auch nach dem Entladen aus)."""
+    restart = bool((body or {}).get("restart"))
     await comfy.free_memory()
     freed = ["ComfyUI"]
     for w in mesh_workers.all_workers():
         if await w.is_running():
             await w.unload()
+            if restart:
+                await asyncio.to_thread(w.stop)
             freed.append(w.name)
-    return {"ok": True, "freed": freed}
+    out: dict[str, Any] = {"ok": True, "freed": freed}
+    if restart:
+        if jobs.current_job_id():
+            comfy.restart_pending = True
+            out["restart"] = "after_current_job"
+        else:
+            await comfy.MAIN.shutdown()
+            out["restart"] = "done"
+    return out
 
 
 # Vor /api/jobs/{job_id}/cancel: Routen gelten in der Reihenfolge ihrer Deklaration, sonst fing {job_id} „current“ ab
@@ -1486,9 +1512,33 @@ async def generate_speech(req: GenerateSpeechRequest) -> Job:
     return await jobs.submit("tts", params)
 
 
+async def _require_free_gpu(ignore: bool) -> None:
+    """Vor langen GPU-Aufträgen (seit 1.9.11, gpu_busy.py; Nutzer 19.12.2026: „GPU FREI? AUCH IM STUDIO!!!!!“): Belegt
+    ein fremdes Programm die Karte, 409 mit detail = {code: "gpu_busy", message, busy, others}; die Oberfläche fragt
+    nach, MCP gibt es an den Agenten weiter. ignore = trotzdem rechnen."""
+    if ignore:
+        return
+    state = await asyncio.to_thread(gpu_busy.check, True)
+    if not state["free"]:
+        raise HTTPException(409, {"code": "gpu_busy", "message": state["text"] + t(
+            ". Erst das Programm beenden oder trotzdem rechnen (ignore_busy_gpu).",
+            ". Close the program first or compute anyway (ignore_busy_gpu)."),
+            "busy": state["busy"], "others": state["others"]})
+
+
+@app.get("/api/gpu/check")
+async def gpu_check(force: bool = True) -> dict[str, Any]:
+    """Ist die GPU frei? (seit 1.9.11) Fremde Prozesse mit Last oder Speicher auf der Karte; force=false nimmt das
+    Ergebnis der letzten 10 s."""
+    return await asyncio.to_thread(gpu_busy.check, force)
+
+
 @app.post("/api/generate/video", response_model=Job)
 async def generate_video(req: GenerateVideoRequest) -> Job:
-    return await jobs.submit("txt2video", _job_params(req))
+    await _require_free_gpu(req.ignore_busy_gpu)
+    params = _job_params(req)
+    params.pop("ignore_busy_gpu", None)
+    return await jobs.submit("txt2video", params)
 
 
 @app.post("/api/generate/3d", response_model=Job)
@@ -1909,7 +1959,9 @@ async def studio_redo(pid: str) -> dict[str, Any]:
 
 @app.post("/api/studio/projects/{pid}/generate")
 async def studio_generate(pid: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Auftraege fuer die genannten Szenen (scene_ids), sonst fuer alle ohne Take."""
+    """Auftraege fuer die genannten Szenen (scene_ids), sonst fuer alle ohne Take. Seit 1.9.11 vorher die Frage, ob die
+    GPU frei ist (409 gpu_busy, body.ignore_busy_gpu = trotzdem)."""
+    await _require_free_gpu(bool((body or {}).get("ignore_busy_gpu")))
     return await studio.generate(pid, (body or {}).get("scene_ids"))
 
 
@@ -2129,6 +2181,55 @@ async def studio_social_package(pid: str, body: dict[str, Any]) -> dict[str, Any
     return await studio.social_package(pid, [str(x) for x in platforms], str(body.get("fit") or "blur"),
                                        str(body.get("text") or ""), str(body.get("language") or "en"),
                                        bool(body.get("subtitles")))
+
+
+# ------------------------------------------------------------------ Auswahlrunden (seit 1.9.11, selection.py)
+
+@app.post("/api/selection")
+async def selection_create(body: dict[str, Any]) -> dict[str, Any]:
+    """Neue Auswahlrunde für den Nutzer (MCP ask_user_choice): Gruppen mit Kandidaten (Asset-IDs), optional mit Studio-
+    Szene und apply (start_image, take). Die Oberfläche öffnet sie als Fenster (Ereignis selection.created)."""
+    try:
+        rnd = await asyncio.to_thread(selection.create, body)
+    except selection.SelectionError as exc:
+        raise HTTPException(422, str(exc)) from None
+    jobs.publish({"type": "selection.created", "id": rnd["id"]})
+    return selection.view(rnd)
+
+
+@app.get("/api/selection")
+async def selection_list(status: str | None = None) -> list[dict[str, Any]]:
+    """Runden, neueste zuerst; status=open nur die offenen."""
+    return await asyncio.to_thread(selection.list_rounds, status)
+
+
+@app.get("/api/selection/{rid}")
+async def selection_get(rid: str) -> dict[str, Any]:
+    try:
+        return selection.view(await asyncio.to_thread(selection.load, rid))
+    except selection.SelectionError as exc:
+        raise HTTPException(404, str(exc)) from None
+
+
+@app.post("/api/selection/{rid}/answer")
+async def selection_answer(rid: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Antwort der Oberfläche: {"picks": {gruppe: asset_id}, "notes": {gruppe: text}, "redo": [gruppen]}."""
+    try:
+        rnd = await asyncio.to_thread(selection.answer, rid, body)
+    except selection.SelectionError as exc:
+        raise HTTPException(422, str(exc)) from None
+    jobs.publish({"type": "selection.answered", "id": rid})  # das Studio meldet seine Änderung selbst (studio._save)
+    return selection.view(rnd)
+
+
+@app.delete("/api/selection/{rid}")
+async def selection_cancel(rid: str) -> dict[str, Any]:
+    try:
+        rnd = await asyncio.to_thread(selection.cancel, rid)
+    except selection.SelectionError as exc:
+        raise HTTPException(404, str(exc)) from None
+    jobs.publish({"type": "selection.answered", "id": rid})
+    return selection.brief(rnd)
 
 
 @app.get("/api/studio/commands")

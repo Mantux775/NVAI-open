@@ -20,6 +20,8 @@ Kein ffmpeg-Programm nötig; PyAV bringt ComfyUI für SaveVideo ohnehin mit. Aus
     python video_tools.py rgb-video <ordner> <breite> <höhe> <fps> <ton> <ziel.mp4> <ziel.mkv|""> <crf>
     python video_tools.py transform <video> <ziel> <rückwärts 0|1> <spiegeln 0|1> <crf> <mp4|master>   (seit 1.9.0)
     python video_tools.py compose-sheet <{Ansicht: Bild} als JSON> <Art> <ziel.png> <breite> <höhe>   (seit 1.9.0)
+    python video_tools.py finish-tela <roh.mp4> <ziel.mp4> <ziel.mkv> <crf> <decke_db> <min_lufs> <max_hub_db>
+        (Ausgabe von tela zu MP4 und Master wie im ComfyUI-Weg, seit 1.9.11)
 
 Beim Anhängen fällt der erste Frame des zweiten Clips weg (er ist der letzte des ersten, das Startbild), samt
 dem Ton dieser Bilddauer, damit Bild und Ton synchron bleiben. Kodiert wird wie SaveVideo: H.264, CRF, AAC;
@@ -791,6 +793,85 @@ def rgb_video(frames_dir: str, width: int, height: int, fps: float, audio_src: s
             "audio": audio is not None, "master": master is not None}
 
 
+def finish_tela(src: str, out_mp4: str, out_master: str, crf: float, ceiling_db: float, min_lufs: float,
+                max_lift_db: float) -> dict[str, Any]:
+    """Ausgabe von tela (seit 1.9.11; H.264 verlustfrei in 4:4:4 mit dem Ton des Modells) wie im ComfyUI-Weg: leise
+    Szenen als Ganzes auf `min_lufs` heben (NVAIAudioLift), Master als FFV1/MKV mit diesem Ton als Float-PCM
+    (NVAISaveMaster nimmt ihn vor dem Limiter), MP4 mit H.264 (CRF `crf`, 4:2:0) und AAC, Spitzen höchstens
+    `ceiling_db` (ganzes Stück leiser, keine Kompression). Bild für Bild gestreamt."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "comfy_nodes"))
+    import nvai_audio
+    import nvai_video
+
+    rate_a = 48000
+    with av.open(src) as probe_c:
+        vin = probe_c.streams.video[0]
+        rate = Fraction(vin.average_rate or vin.guessed_rate or 24).limit_denominator(1001)
+        w, h = vin.codec_context.width, vin.codec_context.height
+        n_frames = vin.frames or 0
+    audio = _audio_all(src, rate_a)
+    lift_db, lufs, peak = 0.0, None, 0.0
+    if audio is not None and audio.size:
+        audio, lift_db, lufs = nvai_audio.lift_quiet(audio, rate_a, float(min_lufs), float(ceiling_db),
+                                                     float(max_lift_db))
+        audio = np.ascontiguousarray(audio, dtype=np.float32)
+        peak = float(np.max(np.abs(audio)))
+        limit = 10 ** (float(ceiling_db) / 20)
+        limited = audio * (limit / peak) if peak > limit else audio
+    else:
+        audio = limited = None
+    ew, eh = w - w % 2, h - h % 2
+    master = nvai_video.MasterWriter(out_master, ew, eh, rate, rate_a if audio is not None else 0,
+                                     2 if audio is not None else 0) if out_master else None
+    done_samples, i = 0, 0
+    with av.open(src) as inp, av.open(out_mp4, "w", options={"movflags": "+faststart"}) as dst:
+        vs = dst.add_stream("libx264", rate=rate)
+        vs.width, vs.height, vs.pix_fmt = ew, eh, "yuv420p"
+        vs.options = {"crf": f"{float(crf):g}", "preset": "medium"}
+        ast = dst.add_stream("aac", rate=rate_a, layout="stereo") if limited is not None else None
+
+        def put_audio(upto: int) -> None:
+            nonlocal done_samples
+            while ast is not None and done_samples < upto:
+                part = np.ascontiguousarray(limited[:, done_samples:min(upto, done_samples + 1024)])
+                af = av.AudioFrame.from_ndarray(part, format="fltp", layout="stereo")
+                af.sample_rate = rate_a
+                af.pts = done_samples
+                af.time_base = Fraction(1, rate_a)
+                done_samples += part.shape[1]
+                for packet in ast.encode(af):
+                    dst.mux(packet)
+
+        stream = inp.streams.video[0]
+        stream.thread_type = "AUTO"
+        for frame in inp.decode(stream):
+            rgb = np.ascontiguousarray(frame.to_ndarray(format="rgb24")[:eh, :ew])
+            if master is not None:
+                master.add_frame(rgb)
+            out = av.VideoFrame.from_ndarray(rgb, format="rgb24").reformat(format="yuv420p")
+            out.pts = i
+            out.time_base = 1 / rate
+            for packet in vs.encode(out):
+                dst.mux(packet)
+            i += 1
+            if limited is not None:
+                put_audio(min(limited.shape[1], int(round(i / float(rate) * rate_a))))
+        for packet in vs.encode(None):
+            dst.mux(packet)
+        if limited is not None:
+            put_audio(limited.shape[1])
+            for packet in ast.encode(None):
+                dst.mux(packet)
+    if master is not None:
+        if audio is not None:
+            master.add_audio(audio[:, : int(round(i / float(rate) * rate_a))])
+        master.close()
+    return {"frames": i or n_frames, "fps": float(rate), "width": ew, "height": eh, "audio": audio is not None,
+            "peak_db": round(20 * float(np.log10(max(peak, 1e-9))), 2) if audio is not None else None,
+            "lift_db": round(lift_db, 2), "lufs": round(lufs, 1) if lufs is not None else None,
+            "master": master is not None}
+
+
 def fonts() -> dict[str, Any]:
     """Installierte Schriften für die Textspur des Studios (seit 1.9.0, fonts.py): Familie und Schnitt aus der Datei
     (Pillow), Sammlungen (.ttc) je Schnitt mit index. Ordner von Windows, macOS und Linux."""
@@ -990,6 +1071,9 @@ def main(argv: list[str]) -> None:
         result = look(argv[1], argv[2], int(argv[3]), int(argv[4]))
     elif cmd == "finish-video" and len(argv) in (4, 6):
         result = finish_video(argv[1], argv[2], float(argv[3]), *(float(v) for v in argv[4:6]))
+    elif cmd == "finish-tela" and len(argv) == 8:
+        result = finish_tela(argv[1], argv[2], argv[3], float(argv[4]), float(argv[5]), float(argv[6]),
+                             float(argv[7]))
     elif cmd == "finish-audio" and len(argv) == 4:
         result = finish_audio(argv[1], argv[2], float(argv[3]))
     elif cmd == "portrait" and len(argv) == 4:

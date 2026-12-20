@@ -53,6 +53,8 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `estimate` | Time and quality of a planned call on this card before you start it: seconds, where the figure comes from (measured here, scaled from the reference card, or rough), the model's recommended settings and what a deviation costs (since 1.6.1) |
 | `guide` | This guide by topic (`studio`, `video`, `images`, `settings`, `best` …): read `guide("studio")` and `guide("video")` before building a video from an idea |
 | `compute_engine` | Read or set what computes images and videos: ComfyUI or stable-diffusion.cpp through CUDA or Vulkan (since 0.5.35) |
+| `ask_user_choice` / `choice_result` | Let the user pick between candidates (start images, takes, voices) in a window of NVAI-open, then read the answer (since 1.9.11, see [Letting the user choose](#letting-the-user-choose)) |
+| `free_vram` | Unload ComfyUI and the workers; `restart=True` also ends their processes so the next job starts fresh (since 1.9.11) |
 | `list_models` | Catalog; `kind=` filters, `detailed=true` adds pros, cons and `features` |
 | `download_model` / `delete_model` / `set_active_model` | Model management |
 | `add_lora` / `update_lora` | Add a LoRA file from this computer (e.g. one the user trained) and assign it to its models; change the assignment (since 0.5.24) |
@@ -206,7 +208,8 @@ English page (since 1.7.0).
 | A character from one image on a small or non-NVIDIA card | `wan21-vace-1.3b` with one `reference_asset_ids` image, 832 × 480 | 2 s in 207 s with ComfyUI, 276 s through Vulkan; the rabbit from the reference kept his grin and blue nose |
 | Zoom on a clip | `clip.update` with `anchor` [x, y] on the subject, then `clip.key` at the start (1.0) and the end (e.g. 1.5) | the focus point stayed within 0.5 px in the export |
 | Quality through editing | leave `master` on (default); YouTube 1080p at 24 Mbit/s | export from the lossless copy 42.3 dB instead of 37.7 from the MP4 |
-| MiniMax H3 (only with a separate license in the EU, UK, South Korea and USA; never publish its results) | the preselection: 20 steps + `sparse_attention="sol-attn"` + `int8_attention=True`, no turbo LoRA; describe the pace of every movement; `steps=16` saves 20 % | 5.2 s at 1344 × 768 in 483 s, 3 s at 1080p in 672 s; the turbo LoRA (8 steps, 269/356 s) lost side action and much of the sound at 1080p; it moves about half as much as LTX-2.5; 16 steps: at 1080p practically the same video (one scene) |
+| MiniMax H3 (only with a separate license in the EU, UK, South Korea and USA; never publish its results) | the preselection: 20 steps + `sparse_attention="sol-attn"` + `int8_attention=True`, no turbo LoRA; on NVIDIA RTX 30/40/50 it computes with tela (since 1.9.11: Spark + LiteCa); describe the pace of every movement; `steps=16` saves 20 % | tela: 5.2 s at 1344 × 768 in 266 s with NVFP4 (recommended on RTX 50) or 306 s with INT8 instead of 532 s in ComfyUI; ComfyUI: 3 s at 1080p in 672 s; the turbo LoRA (8 steps, 269/356 s) lost side action and much of the sound at 1080p; it moves about half as much as LTX-2.5 |
+| Is the GPU free? | `health()` and its `gpu_busy` before any GPU work; tell the user about other programs and ask | a browser tab playing video (video decoder 4.7 %, 3D 4 %) was enough to halve LTX-2.5 earlier; a resting AI worker of another project held 0.23 GB during a comparison |
 | Kandinsky 6 (NVIDIA; sound non-commercial, video VAE not licensed in the EU) | Pro when LTX-2.5 misses the action; picture in the prompt with spoken words as `<S>…<E>`, the sound in `audio_prompt` with loud sources named; a start image in the video format | Pro kept action and face, about 9 min for 5 s at 864 × 480 with the preselected INT8 attention, black bars without a start image; Lite about 5 min, objects fell apart |
 | Sound effects / music | Stable Audio Open / Stable Audio 3 Medium | describe the sound for effects; music as one sentence with BPM, up to 5 minutes, no vocals |
 | Narrator voice, one speaker over many lines | `generate_speech` with `voice` (one sentence: gender, age, pitch, pace, mood) for the first line, then that line as `voice_asset_id` with its exact text as `voice_text`; Studio: `voice_from` | lines taken over stayed at 0.99 similarity to the reference, another seed of the same description 0.97–0.98; the same "deep male voice" description gave 102–175 Hz depending on the seed |
@@ -769,8 +772,17 @@ Measured with one character over many comedy clips and an explainer video:
   longer clips, not measured). At 1080p the turbo take had fewer side actions and much quieter sound. The final take is similar, not identical.
   The model works in units of 32 × 32 pixels: a face of about 105 px (from the knees up at 768p) lost its pupils from
   the first frame on with every seed; at 1080p they stayed. See [EYE_CORRECTION.md](EYE_CORRECTION.md).
+- **Compute engine tela (since 1.9.11):** on NVIDIA RTX 30, 40 and 50 MiniMax H3 computes with tela
+  (sfumato-ai/tela, C++/CUDA, BUSL-1.1: free for private use and below USD 1M in revenue) instead of ComfyUI; it
+  downloads once on the first MiniMax job (about 600 MB with ffmpeg), uses the installed model files and plans the
+  graphics memory itself. With the preselection it uses Spark and the LiteCa step cache, on an RTX 50 with its own
+  recalibrated NVFP4 version when downloaded (optional file `tela_nvfp4`, 12.8 GB per version, offered only on RTX 50):
+  5.2 s at 1344 × 768 in 266 s (NVFP4) or 306 s (INT8) instead of 532 s in ComfyUI on an RTX 5060 Ti 16 GB, GPU checked
+  free before each run; without speed-ups it computes dense (607 s). Ripple, Veda, FastH3, H3-Tiny and H3-Image stay in ComfyUI (tela cannot read the ComfyUI NVFP4 file of H3-Image). `compute_engine()` shows `minimax`
+  (choice, what computes, installed); `compute_engine(minimax_engine="comfyui")` switches back, only on the user's
+  wish. Results carry `meta.engine = "tela"`. RTX 30/40 are unmeasured.
 - **Preselection:** 20 steps with `sparse_attention="sol-attn"` and `int8_attention=True` (5.2 s at 1344 × 768 in
-  483 s); do not add a turbo LoRA (at 1080p it lost side action and much of the sound). Earlier preselection, for
+  483–532 s in ComfyUI, 266–306 s with tela); do not add a turbo LoRA (at 1080p it lost side action and much of the sound). Earlier preselection, for
   comparison: turbo LoRA 8 steps v1.1 with both switches, 9.4 s at
   1344 × 576 in 6.6–6.9 instead of 37 minutes. `recommended=True` (default) fills what a call leaves open,
   `recommended=False` takes the call literally. Fastest: turbo 4 + sol-attn (4.5–4.8 min).
@@ -920,6 +932,7 @@ no singing model: the vocals always come from the user's song.
 | `studio_export(project_id, preset)` | Renders the edit, returns the file path |
 | `studio_estimate(project_id, scene_ids=None)` | Estimated time per scene and in total before generating |
 | `view_asset(asset_id, frames=3)` | Shows an image or frames of a video as pictures, also over a remote MCP connection |
+| `ask_user_choice(title, groups, intro, project_id)` / `choice_result(round_id, wait_s)` | The user picks between candidates in a window of NVAI-open; with `scene_id` + `apply` the pick lands in the scene (since 1.9.11) |
 | `guide(topic)` | This guide, by topic (`studio`, `video`, `images`, `settings` …), shipped with NVAI-open |
 
 **Imported projects:** `POST /api/studio/import` returns the project with `issues`, and
@@ -975,7 +988,11 @@ the measurements behind them are in the sections below and in [Video](#video).
 1. **Ask only what changes the plan:** length, format (16:9 for YouTube, 9:16 for Shorts), look (photo-real film,
    animation, painting), who appears and whether anyone speaks, music or not. Decide the rest sensibly and say what you
    chose.
-2. **Check the machine:** `health()`, then `list_models(kind="video")` and `kind="image"`, and take what is
+2. **Check the machine:** `health()` first, and look at `gpu_busy` before anything else: when `free` is false,
+   another program computes on the card or holds much of its memory (a game, a browser playing video, another AI
+   tool); name it to the user and ask before starting any GPU work, and never end it yourself (since 1.9.11 long video
+   and Studio runs answer `gpu_busy=true` then; `ignore_busy_gpu=True` only after the user agreed). Then
+   `list_models(kind="video")` and `kind="image"`, and take what is
    `recommended` and installed. Cards without CUDA and ROCm (older Radeons, Intel Arc) compute through Vulkan: video
    with `ltx25-distilled-gguf` (with sound, needs about 26 GB of system RAM) or `wan22-ti2v-5b-gguf` at 832 × 480,
    start images with `flux2-klein-4b-gguf`; there a 2 s clip takes 10 to 30 minutes. Before generating, call
@@ -990,8 +1007,9 @@ the measurements behind them are in the sections below and in [Video](#video).
    photographs, `batch_size=4`. For the same person in more shots, pass the chosen image as `reference_asset_ids`.
    Photo-real start images end with "The picture fills the whole frame from edge to edge." (without it 4 of 12 had black
    bars). Whatever the shot is about (the joke, the product, the danger) must already be visible in the start image;
-   the video only moves it. Check the candidates with `view_asset` and **let the user choose**: picks made without
-   asking often missed what the user had in mind.
+   the video only moves it. Check the candidates with `view_asset` and **let the user choose** with
+   `ask_user_choice` (one group per scene, `scene_id` and `apply: "start_image"`), then wait with
+   `choice_result(round_id, wait_s=600)`: picks made without asking often missed what the user had in mind.
 5. **Video scenes** get the chosen picture as `params.image_asset_id`. Prompt as in [LTX-2.5](#ltx-25-the-first-choice):
    one paragraph in the present tense, 4 to 8 sentences: shot, place and light, the action with verbs, people, the
    camera, the sound last. Name loud sounds explicitly (soft ones came out barely audible; NVAI-open now raises them to −23 LUFS) and every moving background
@@ -1194,6 +1212,29 @@ within 5 % of the project's aspect ratio fill the frame (LTX's 1920 × 1088 lose
 
 Be honest about the cost: 10 minutes made only of LTX-2.5 clips are 120 clips of 5 s, about 2½ hours at 720p, 5½
 hours at 1080p and 11 hours with DFR. Still images with music and voice are much cheaper.
+
+### Letting the user choose
+
+Since 1.9.11 the user picks between your candidates in a window of NVAI-open instead of you picking: before every
+video run for start and end images, and for anything else that is a matter of taste (character pictures, takes,
+voices, music). Picks made by an agent alone often missed what the user had in mind (crossed eyes, a wrong detail).
+
+1. Make the candidates (`batch_size=2` to `4`) and look at each with `view_asset` at full size: faces and eyes,
+   hands, construction, lettering. Write what you noticed into the candidate's `note` ("face partly visible under the
+   goggles", "built wrong: single spinning discs instead of a cup star"); the user reads it next to the picture.
+2. `ask_user_choice(title, groups, intro, project_id)`: one group per decision, `candidates` as asset ids or
+   `{"asset_id", "label", "note"}`, optional `compare` (pictures shown only for comparison, such as the shot before),
+   `multi: true` for several picks. With `scene_id` and `apply: "start_image"` (or `"take"`) the pick is entered in
+   the Studio scene right away. NVAI-open opens the window by itself (header chip "Choice open"), with a magnifier at
+   full resolution, a large view, a note per group and "None fits, make it again"; the returned `url`
+   (`…/#auswahl=<id>`) opens it too.
+3. `choice_result(round_id, wait_s=600)` until `status` is `answered` (or `cancelled` when the user discarded it).
+   Per group: `picks`, `note`, `redo`. For a group with `redo`, change the prompt or seed as the note says and offer a
+   new round; carry out notes on chosen pictures before you build on them.
+
+REST: `POST /api/selection` (create), `GET /api/selection?status=open`, `GET /api/selection/{id}`,
+`POST /api/selection/{id}/answer` (`{picks: {group: [asset ids]}, notes, redo}`), `DELETE /api/selection/{id}`;
+events `selection.created` and `selection.answered`.
 
 ### Recipe: an explainer video with a presenter
 

@@ -91,6 +91,10 @@ MINIMAX_REF_STEPS = 20
 # Mit LoRA kostet jeder Schritt mehr (dünner Schritt 23,4 statt 19 s: ComfyUI rechnet sie bei jedem Aufruf auf die
 # nachgeladenen Gewichte): Abtasten mit Turbo-LoRA 8 Schritte 209 bis 225 s.
 MINIMAX_LORA = 1.19
+# tela (seit 1.9.11, tela.py), gemessen auf der RTX 5060 Ti, GPU vorher geprüft frei (5,2 s, 1344 × 768,
+# 20 Schritte, Startbild, Prompt neu): INT8 mit Spark und LiteCa (Vorwahl) 306 s, NVFP4 266 s, INT8 dicht 607 s;
+# gegenüber der Referenz 483 s (ComfyUI, sol-attn + INT8-Attention) also 0,63, 0,55 und 1,26.
+TELA_ACCEL, TELA_NVFP4, TELA_DENSE = 0.63, 0.55, 1.26
 
 
 def int8_attention_here() -> bool:
@@ -151,6 +155,12 @@ def minimax_factor(entry: dict[str, Any], p: dict[str, Any]) -> float:
     has_int8 = bool(meta.get("int8_attention")) and bool(feats.get("int8_attention"))
     steps = max(1, int(meta.get("steps") or MINIMAX_REF_STEPS))
     lora = MINIMAX_LORA if p.get("loras") or (steps <= 8 and not feats.get("distilled")) else 1.0
+    from . import tela
+    if tela.handles(entry, "video", p):
+        # tela plant den Speicher selbst und faltet LoRAs ein (kein Aufpreis je Schritt); NVFP4 nur mit Beschleunigern
+        # gemessen, dicht wie INT8 dicht gerechnet
+        accel = TELA_NVFP4 if tela.nvfp4_file(entry) is not None else TELA_ACCEL
+        return (0.1 + 0.9 * steps / MINIMAX_REF_STEPS) * (accel if sparse else TELA_DENSE)
     return (0.1 + 0.9 * steps / MINIMAX_REF_STEPS * lora) * MINIMAX_ACCEL[(has_int8, has_sparse)]
 
 

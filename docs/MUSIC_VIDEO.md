@@ -63,7 +63,8 @@ and the model **Separate voice** from the Audio area; the button says what is mi
 
 Make the people and recurring vehicles as character cards first (Generate → Character sheets): a large main picture,
 you choose, then every view on its own from that choice. Never all views in one picture. Check every face and hand
-enlarged before a card becomes the reference of the start images.
+enlarged before a card becomes the reference of the start images. The cards of this video in detail:
+[CHARACTER_CARDS.md](CHARACTER_CARDS.md).
 
 ### 5. Start images
 

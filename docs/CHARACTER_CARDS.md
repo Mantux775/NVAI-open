@@ -1,0 +1,128 @@
+# Character cards: the same people and vehicles in every shot
+
+*Deutsch: [de/CHARAKTERKARTEN.md](de/CHARAKTERKARTEN.md)*
+
+Video models draw every clip anew. Without a fixed reference the singer gets a different nose in the next shot, the car
+loses a wheel, the guitar changes its tape. A **character card** is that reference: one main picture and every view
+painted on its own from it, saved in the Studio project, and every start image is built from the cards of what is in
+the shot. A **LoRA** is the alternative when a character has to come back across many projects (below).
+
+The example on this page is the music video **"Hanging Eleven"**: 59 seconds, 43 shots, made in the Studio on one
+RTX 5060 Ti with **19 cards** (6 people, 4 props, 9 vehicles) and no LoRA. [Watch it on YouTube](https://www.youtube.com/watch?v=El3eQ-veftU);
+how the whole video is made: [Making-of: a music video to your song](MUSIC_VIDEO.md).
+
+![The character card of the singer from the music video: close-up, front, three-quarter, profile and back view side by side, all the same size](images/character-card-singer.jpg)
+
+## How a card is made
+
+Generate → **Character sheets** (next to Video) holds the cast of a project. Every card has a kind (character,
+vehicle, prop, group), an English description and pictures; every picture keeps the prompt and settings it was made
+with. A card is also one of the Studio's [characters](STUDIO.md#characters), so a LoRA and a voice can sit on it.
+
+1. **Main picture first, large:** several candidates from the description (a person as a portrait in which the head
+   fills the picture, a vehicle from the front three-quarter side). Choose one.
+2. **Then each view on its own,** with the chosen picture as the reference: for a person close-up, front,
+   three-quarter, profile and back; for a vehicle side, front, rear and interior; for a prop side and detail. The front
+   view then becomes the second reference of the others.
+3. **Faces in full-body views are recomputed** from the close-up by themselves (☺ does it by hand).
+4. **Compose sheet** puts the chosen pictures side by side without AI, for models that learn a person from one picture
+   (MiniMax H3, `<Picture 1>`).
+
+## What went wrong first in "Hanging Eleven", and what held
+
+- **Never all views in one picture.** The first round painted the five views of each card into one 1920 × 1280
+  picture. The heads came out 90 to 140 px tall and the faces fell apart, recomputed too; worse, the views did not know
+  each other: a tire vanished, the bumper changed from view to view. The whole round was rejected. From round two on
+  each view was its own picture with the chosen main picture as the reference, and the faces, clothes and parts held.
+- **Full-body views need their faces recomputed.** At 1152 × 1728 the heads were about 180 px tall, and the eyes were
+  still defective in every full-body picture. Recomputed from the portrait (about 48 s per picture) they were clear and
+  even. For full bodies from a portrait add the proportions, or the heads sit too low and come out too big: "Natural
+  adult proportions: his head is about one eighth of his body height and sits on a clearly visible neck between the
+  chin and the collar."
+- **Props get cards of their own.** The two guitars (with a fixed pattern of gaffer tape) and a tank became cards and
+  the second reference of every view. Without them the guitar pipe, the jacket buttons and the canteen changed in
+  every view; with them the guitars kept shape and pattern.
+- **What a view hides is only described, not given as a reference.** With the tank card as a reference, the front
+  view put the tank on the drummer's belly in two of two pictures. Described instead ("the tank is strapped flat to
+  the middle of his back, so it stays behind his body in this front view"), and the card only for profile and back,
+  it stayed on his back.
+- **Put every feature into the description once,** for a vehicle the side of the steering wheel, a mesh guard, a scoop,
+  "exactly four identical tires, all four on the ground", the bumper as "one single heavy, straight, horizontal steel
+  beam with five spikes". Whatever is missing there, the model invents anew in every view. The band car has no glass
+  at all, so "no glass" went into every prompt, and when FLUX still painted a windscreen behind the grille, the card
+  was made again with every window open.
+- **Nothing in the prompt that is not part of the character.** A canteen I added to one prompt ended up stuck through
+  the clothing.
+- **Rear views say what faces the camera:** "the open flatbed with its tailgate, rear lights and dual rear wheels
+  faces the camera, the spiked front bumper is hidden behind the truck". Otherwise the "rear view" came out as the
+  front at an angle. Parts at the rear are changed by editing only where the template shows them there: asked to put
+  a spare tire on the trunk lid, FLUX put it on the hood in two of three cars.
+- **Extras as single portraits, not as one group picture.** A group card with five pursuers had broken eyes and
+  costumes that looked like fancy dress. Twelve raiders, each first as a portrait with practical clothing (variety
+  through color, cut and headgear), then in full body, were all usable.
+- **Check every face and hand enlarged** before a card becomes a reference. Every round went to a selection page, and
+  only chosen pictures became references.
+
+## From the card to the start image
+
+1. Generate → **Image**, the project under "Save to": "Characters from the project" lists its cards. Click the cards
+   of what is whole in the shot and the views that fit the camera (a person brings close-up and main picture, a
+   vehicle its main picture, add the side view for a side shot). They go in first as reference images, and one click
+   puts "The person from the first image: …" into the prompt. In the Studio the same sits below the prompt of a scene
+   as **Character cards**.
+2. **Describe the shot:** the moment just before the action, the direction of travel, which side is seen, the
+   ground. Choose only who is seen: every extra person costs face size.
+3. **Faces are measured** in every start image: at least 70 px between the eyes at 1080 rows for a face that moves;
+   under 40 px it falls apart as soon as the head turns. Too small: frame closer, or "Recompute face" with the card's
+   close-up.
+4. **Choose before any video.** In "Hanging Eleven" every start image was picked on a selection page first.
+
+Most start images came from FLUX 3 Image Klein, three from Qwen-Image-2512, two from **MiniMax H3-Image**, which held
+direction and construction with four references in 8 of 8 pictures where FLUX 3 managed 1 of 4 (it needs its own
+license in the EU, the UK, South Korea and the USA, see [MODELS.md](MODELS.md#minimax-h3-image-minimax-h3-image-nvfp4-since-192)):
+
+![The same start image with four references, prompt and seed: with FLUX 3 Klein the red truck drives towards the pickup in both pictures, with MiniMax H3-Image it follows it in both](images/h3-image-direction.jpg)
+
+## In the video
+
+- **LTX-2.5** carries the person from the start image: the card's work is done once the start image is right. All 42
+  video shots of "Hanging Eleven" are LTX-2.5 at 1920 × 1088 with DFR.
+- **MiniMax H3** (reference version) takes the composed sheet as `<Picture 1>` and keeps the face over the whole clip,
+  also with a grey blocking as `<Video 1>` ([BLOCKING.md](BLOCKING.md)).
+- **Small faces stay the weak point** with every model: under a head height of about 150 px the eyes come out
+  defective in FLUX 3, LTX-2.5 and MiniMax H3 alike. Frame people closer, or recompute the face afterwards
+  ([EYE_CORRECTION.md](EYE_CORRECTION.md)). The take check measures faces in every new clip before you choose.
+
+## LoRAs as the alternative
+
+A LoRA teaches the model the character itself, so it appears from the trigger word alone, without reference images.
+NVAI-open trains LoRAs for Qwen-Image-2512 on your own PC (Create/Edit LoRA, [LORAS.md](LORAS.md#training-your-own-lora)),
+and a Studio character can bundle LoRAs with a voice. For video the LoRA works through the start image: Qwen-Image-2512
+with the LoRA paints the start image, LTX-2.5 animates it.
+
+| | Character cards | LoRA |
+|---|---|---|
+| Time | about a minute per picture on an RTX 5060 Ti (a view 50–70 s, a recomputed face about 48 s) | about 2 h 10 min per character (24 images, 20 epochs, RTX 5060 Ti), graphics card busy |
+| Setup | nothing extra | the trainer (about 6.5 GB) and Qwen-Image-2512 in bf16 for training (57.5 GB) |
+| Works with | every model that takes reference images (FLUX 3, MiniMax H3-Image, Qwen-Image-Edit) | the model it was trained for (Qwen-Image-2512); clips via the start image |
+| Reuse | per project | in every project, also in other styles |
+| Best for | one video with many realistic people, vehicles and props | a recurring character (a series, a mascot), unusual designs that reference editing does not keep |
+
+**Licenses decide the dataset:** pictures from FLUX 3 must not train another image model (FLUX Kommunity License
+4(b)), and results of MiniMax H3 must not improve other AI models (MiniMax H3 Community License V.3). Cards made with
+them are fine as references, not as training data. Train from Qwen-Image-Edit-2511 drawings of your template, from your
+own photos or drawings: the rabbit Somi of the [short film](SHORT_FILM.md) started again from a hand sketch for that
+reason ([how the Somi LoRAs were made](LORAS.md#how-the-somi-loras-were-made)).
+
+Both together work too: a LoRA for the face, cards for vehicles and props.
+
+## For agents over MCP
+
+`studio_command` with `character.add` (kind and an English description with every feature), then `cast_generate`
+role `main`, let the user choose (`ask_user_choice`), then each view; `cast_sheet` composes the sheet for MiniMax H3.
+Start images take the chosen views as `reference_asset_ids`. Details: [CLAUDE_CODE.md](CLAUDE_CODE.md).
+
+---
+
+Music in the example: "Hanging Eleven" by echo_orbit (ccmixter.org/files/echo_orbit/65668), remix of "Hanging Eleven"
+by Kara Square feat. Blue Wave Theory, licensed under CC BY 3.0.

@@ -257,6 +257,9 @@ class GenerateVideoRequest(BaseModel):
         True, description="Empfohlene Einstellungen des Modells (features.recommended, auf die Grafikkarte "
                           "zugeschnitten) fuer alles, was der Auftrag offen laesst: LoRAs (nur ohne eigene LoRAs und "
                           "ohne steps), sparse_attention, int8_attention. False = genau das, was der Auftrag sagt")
+    ignore_busy_gpu: bool = Field(
+        False, description="Seit 1.9.11: auch rechnen, wenn ein fremdes Programm die GPU belegt (sonst 409 mit "
+                           "detail.code = gpu_busy und der Liste der Prozesse; erst nach Rückfrage beim Nutzer setzen)")
 
     loras: list[LoraRef] = Field(
         default_factory=list, max_length=8,

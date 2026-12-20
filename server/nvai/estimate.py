@@ -218,9 +218,16 @@ def _history(kind: str, model_id: str, p: dict[str, Any]) -> tuple[float | None,
     mp = _mp(p)
     secs = _clip_seconds(p) if kind == "txt2video" else 0.0
     entry = registry.get_entry(model_id) if kind == "txt2img" else None
+    # MiniMax rechnet seit 1.9.11 wahlweise mit tela: nur Läufe desselben Rechenwegs zählen (jobs._run_tela merkt
+    # run_engine; ältere Läufe ohne die Angabe waren ComfyUI)
+    from . import tela
+    model = registry.get_entry(model_id) or {}
+    engine_now = "tela" if model and tela.handles(model, "image" if kind == "txt2img" else "video", p) else "comfyui"
     samples: list[float] = []
     for _k, params, started, finished in db.recent_done_jobs(kind, 300):
         if (params.get("model_id") or "") != model_id or not started or not finished:
+            continue
+        if (params.get("run_engine") or "comfyui") != engine_now:
             continue
         if _signature(kind, params) != sig:
             continue

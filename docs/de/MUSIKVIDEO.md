@@ -66,7 +66,8 @@ Audio-Umgebung und das Modell **Stimme trennen** aus dem Bereich „Audio“; de
 
 Personen und wiederkehrende Fahrzeuge zuerst als Charakterkarten anlegen (Generieren → Charakterblätter): ein großes
 Hauptbild, du wählst, dann jede Ansicht einzeln aus dieser Wahl. Nie alle Ansichten in einem Bild. Jedes Gesicht und
-jede Hand vergrößert prüfen, bevor eine Karte Vorlage der Startbilder wird.
+jede Hand vergrößert prüfen, bevor eine Karte Vorlage der Startbilder wird. Die Karten dieses Videos im Einzelnen:
+[CHARAKTERKARTEN.md](CHARAKTERKARTEN.md).
 
 ### 5. Startbilder
 

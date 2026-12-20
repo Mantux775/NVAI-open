@@ -70,6 +70,16 @@ PACKAGES: dict[str, dict[str, Any]] = {
               "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.8-mr3-acemusic/", "files": [
         ("audio-v0.9.8-mr3-acemusic-bin-windows-x64-vulkan-portable.zip",
          "654ca7de4f4b1ba484f3ec2a097971f419c1174ae7cbe361c56f0dc9b3b4d17f", 58397746)]},
+    # tela (seit 1.9.11, tela.py): MiniMax H3 ohne ComfyUI auf NVIDIA RTX 30/40/50, BUSL-1.1, das feste Release mit der
+    # SHA-256 von GitHub; dazu ffmpeg und ffprobe (Gyan 9.1, GPL), die tela für MP4 und Referenzvideos aufruft. Der
+    # Paketaufbau bleibt (bin/, assets/, presets/): tela sucht seine Vorgaben neben bin/.
+    "tela": {"dir": "tela", "exe": "bin/tela.exe", "keep_layout": True, "exe_size": 0,
+             "url": "https://github.com/sfumato-ai/tela/releases/download/v0.5.25/", "files": [
+        ("tela-windows-x86_64-cu134.zip",
+         "615f7e5f58e0d6904fac2bbacbe83673f0e14868e56e6690ee2eb0c481d4b80f", 482604509),
+        ("ffmpeg-9.1-essentials_build.zip",
+         "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd", 119467219,
+         "https://github.com/GyanD/codexffmpeg/releases/download/9.1/")]},
 }
 # Fassung einer Engine (seit 1.8.1, current): engine.install und das Setup schreiben den Namen des ersten Pakets
 # hierher; ohne die Datei (Installationen bis 1.8.0) zählt die Größe des Programms (exe_size: sd-cli master-1247,
@@ -77,7 +87,7 @@ PACKAGES: dict[str, dict[str, Any]] = {
 # ihrem Stand. Ein neuer Paketname hier erneuert die Engine bestehender Installationen beim nächsten Start.
 STAMP = "nvai_package.txt"
 # Tests: Programme ausserhalb der Installation
-OVERRIDES = {"vulkan": "NVAI_SDCPP", "cuda": "NVAI_SDCPP_CUDA", "audio": "NVAI_AUDIOCPP"}
+OVERRIDES = {"vulkan": "NVAI_SDCPP", "cuda": "NVAI_SDCPP_CUDA", "audio": "NVAI_AUDIOCPP", "tela": "NVAI_TELA"}
 # Was das Setup sicher weiss: keine eigene Karte (install-runtime.ps1, Install-VulkanEngine). Jeder andere Fehler dort
 # heisst nur „nicht geprueft“.
 SETUP_NO_CARD = ("only integrated graphics", "no Vulkan device")
@@ -87,12 +97,13 @@ _task: asyncio.Task[None] | None = None
 
 
 def load() -> dict[str, Any]:
-    s: dict[str, Any] = {"engine": "auto", "sdcpp_backend": "auto"}
+    s: dict[str, Any] = {"engine": "auto", "sdcpp_backend": "auto", "minimax_engine": "auto"}
     try:
         saved = json.loads(FILE.read_text(encoding="utf-8"))
         if isinstance(saved, dict):
             s.update({k: v for k, v in saved.items()
-                      if k in ("engine", "sdcpp_backend", "vulkan_index", "vulkan_no_card", "audio_no_card")})
+                      if k in ("engine", "sdcpp_backend", "minimax_engine", "vulkan_index", "vulkan_no_card",
+                               "audio_no_card")})
     except (OSError, ValueError):
         pass
     return s
@@ -239,7 +250,7 @@ def exe(backend: str) -> Path:
     override = os.getenv(OVERRIDES.get(backend, ""), "") if backend in OVERRIDES else ""
     if override:
         return Path(override)
-    return config.ROOT / "external" / PACKAGES[backend]["dir"] / PACKAGES[backend].get("exe", "sd-cli.exe")
+    return config.ROOT / "external" / PACKAGES[backend]["dir"] / Path(PACKAGES[backend].get("exe", "sd-cli.exe"))
 
 
 def installed(backend: str) -> bool:
@@ -271,11 +282,17 @@ def vulkan_index() -> int | None:
     return int(idx) if isinstance(idx, int) else None
 
 
-def set_choice(engine: str | None, backend: str | None) -> dict[str, Any]:
+def set_choice(engine: str | None, backend: str | None, minimax: str | None = None) -> dict[str, Any]:
     """Wahl speichern; was hier nicht laeuft, lehnt sie ab (ValueError). Fehlt das Programm des neuen Wegs, startet der
-    Download (start_install)."""
+    Download (start_install). minimax (seit 1.9.11): Rechenweg fuer MiniMax H3, "auto" | "tela" | "comfyui"."""
     c = compatible()
     s = load()
+    if minimax is not None:
+        from . import tela
+        if minimax not in tela.ENGINES or (minimax == "tela" and not tela.card_ok()):
+            raise ValueError(t(f"„{minimax}“ läuft für MiniMax auf dieser Karte nicht.",
+                               f"“{minimax}” does not run for MiniMax on this card."))
+        s["minimax_engine"] = minimax
     if engine is not None:
         if engine not in c["engines"]:
             raise ValueError(t(f"„{engine}“ läuft auf dieser Karte nicht.", f"“{engine}” does not run on this card."))
@@ -291,6 +308,8 @@ def set_choice(engine: str | None, backend: str | None) -> dict[str, Any]:
         start_repair()
     elif eff["engine"] == "sdcpp" and not (installed(eff["backend"]) and current(eff["backend"])):
         start_install(eff["backend"])
+    elif minimax == "tela" and not (installed("tela") and current("tela")):
+        start_install("tela")  # ausdrücklich gewählt: gleich laden; Auto lädt beim ersten MiniMax-Auftrag
     elif _install.get("error") and (_task is None or _task.done()):
         _install.clear()  # „Erneut versuchen“, ohne dass etwas zu laden ist: die alte Fehlermeldung weg (seit 1.8.1)
     return state()
@@ -311,7 +330,47 @@ def state() -> dict[str, Any]:
         # RX 5000, RX 6500/6400 (seit 0.5.38): ROCm eingerichtet, Auto = Vulkan, „ComfyUI (ROCm, experimentell)“ waehlbar
         "rocm_optional": gpu.rocm_optional() is not None,
         "install": dict(_install) if _install else None,
+        "minimax": _minimax_state(s),
     }
+
+
+def _minimax_state(s: dict[str, Any]) -> dict[str, Any] | None:
+    """Rechenweg fuer MiniMax H3 (seit 1.9.11): Wahl, was hier laeuft, ob tela da ist und was es laedt. None, wo tela
+    nicht laeuft (dann rechnet ComfyUI)."""
+    from . import tela
+    if not tela.card_ok():
+        return None
+    choice = s.get("minimax_engine") if s.get("minimax_engine") in tela.ENGINES else "auto"
+    return {"choice": choice, "choices": list(tela.ENGINES), "effective": "tela" if tela.active() else "comfyui",
+            "installed": installed("tela") and current("tela"), "version": tela.VERSION, "license": tela.LICENSE,
+            "download_mb": round(sum(f[2] for f in PACKAGES["tela"]["files"]) / 1e6),
+            "nvfp4": _nvfp4_state()}
+
+
+def _nvfp4_state() -> dict[str, Any] | None:
+    """NVFP4-Fassung für tela (seit 1.9.11, empfohlen auf RTX 50): je installiertem MiniMax-Eintrag, ob sie da ist.
+    None auf Karten, für die sie nicht gilt."""
+    from . import minimax, registry, tela
+    rows = []
+    for e in registry.all_entries():
+        f = next((f for f in e.get("files") or [] if f.get("optional") == minimax.TELA_NVFP4), None)
+        if f is None or not registry.file_relevant(f) or not registry.is_installed(e):
+            continue
+        rows.append({"model_id": e["id"], "name": e.get("name"), "installed": tela.nvfp4_file(e) is not None})
+    if not rows:
+        return None
+    return {"recommended": True, "models": rows, "missing": [r["model_id"] for r in rows if not r["installed"]],
+            "download_gb": 12.8}
+
+
+def ffmpeg_tool(name: str) -> Path | None:
+    """ffmpeg bzw. ffprobe fuer tela: aus dem tela-Paket (Gyan), sonst aus dem PATH."""
+    root = config.ROOT / "external" / PACKAGES["tela"]["dir"]
+    found = next(iter(sorted(root.glob(f"ffmpeg-*/bin/{name}.exe"))), None) if root.is_dir() else None
+    if found is not None:
+        return found
+    which = shutil.which(name)
+    return Path(which) if which else None
 
 
 def start_install(backend: str) -> None:
@@ -365,10 +424,12 @@ async def install(backend: str) -> None:
     new.mkdir(parents=True)
     try:
         async with httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(60.0, connect=30.0)) as client:
-            for name, sha, size in pkg["files"]:
+            for spec in pkg["files"]:
+                name, sha = spec[0], spec[1]
                 part = tmp_dir / name
                 h = hashlib.sha256()
-                async with client.stream("GET", pkg.get("url", RELEASE) + name) as r:
+                url = spec[3] if len(spec) > 3 else pkg.get("url", RELEASE)
+                async with client.stream("GET", url + name) as r:
                     r.raise_for_status()
                     with part.open("wb") as f:
                         async for chunk in r.aiter_bytes(1 << 20):
@@ -379,13 +440,19 @@ async def install(backend: str) -> None:
                     raise RuntimeError(t(f"{name}: Prüfsumme stimmt nicht", f"{name}: checksum mismatch"))
                 await asyncio.to_thread(_unzip, part, new)
                 part.unlink(missing_ok=True)
-        cli = next(new.rglob(cli_name), None)
-        if cli is None:
-            raise RuntimeError(t(f"{cli_name} fehlt im Paket", f"{cli_name} is missing from the package"))
-        if cli.parent != new:  # Paket mit Unterordner: Inhalt nach oben holen
-            for item in cli.parent.iterdir():
-                shutil.move(str(item), new / item.name)
-        out = await asyncio.to_thread(_list_devices, new / cli_name)
+        if pkg.get("keep_layout"):
+            cli = new / Path(cli_name)  # tela: bin/tela.exe, Vorgaben und Tokenizer daneben
+            if not cli.exists():
+                raise RuntimeError(t(f"{cli_name} fehlt im Paket", f"{cli_name} is missing from the package"))
+        else:
+            cli = next(new.rglob(cli_name), None)
+            if cli is None:
+                raise RuntimeError(t(f"{cli_name} fehlt im Paket", f"{cli_name} is missing from the package"))
+            if cli.parent != new:  # Paket mit Unterordner: Inhalt nach oben holen
+                for item in cli.parent.iterdir():
+                    shutil.move(str(item), new / item.name)
+            cli = new / cli_name
+        out = await asyncio.to_thread(_doctor if backend == "tela" else _list_devices, cli)
         if backend == "vulkan":
             m = re.search(r"(?m)^ggml_vulkan: (\d+) = (.+?) \| uma: 0 ", out)
             if not m:
@@ -405,9 +472,13 @@ async def install(backend: str) -> None:
                 s = load()
                 s["vulkan_index"] = int(m.group(1))
                 _save(s)
+        elif backend == "tela":
+            if not re.search(r"\bsupported\b", out) or re.search(r"\bunsupported\b", out):
+                raise RuntimeError(t("tela findet keine passende NVIDIA-Karte.",
+                                     "tela finds no suitable NVIDIA card.") + "\n" + out[-400:])
         elif not re.search(r"found \d+ CUDA devices|CUDA[0-9]?\s*:|Device 0:", out):
             raise RuntimeError(t("Die CUDA-Fassung findet keine NVIDIA-Karte.", "The CUDA build finds no NVIDIA card."))
-        (new / STAMP).write_text(pkg["files"][0][0], encoding="utf-8")  # Fassung (seit 1.8.1, current)
+        (cli.parent / STAMP).write_text(pkg["files"][0][0], encoding="utf-8")  # Fassung (seit 1.8.1, current)
         shutil.rmtree(dest, ignore_errors=True)
         new.rename(dest)
     finally:
@@ -424,6 +495,20 @@ def _unzip(archive: Path, target: Path) -> None:
             if root != out and root not in out.parents:
                 raise RuntimeError(f"{archive.name}: {info.filename}")
         z.extractall(target)
+
+
+def _doctor(cli: Path) -> str:
+    """tela doctor: sieht tela die Karte (GPU-Zeile mit „supported“)? ffmpeg aus dem Paket wie beim Rechnen."""
+    env = {**os.environ, "NO_COLOR": "1", "COMFYUI_MODELS": "off", "HF_HUB_CACHE": "off", "TELA_OFFLINE": "1"}
+    root = cli.parent.parent
+    for name in ("ffmpeg", "ffprobe"):
+        found = next(iter(sorted(root.glob(f"ffmpeg-*/bin/{name}.exe"))), None)
+        if found is not None:
+            env[f"TELA_{name.upper()}"] = str(found)
+    r = subprocess.run([str(cli), "doctor"], capture_output=True, text=True, timeout=120, encoding="utf-8",
+                       errors="replace", cwd=str(cli.parent), env=env,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return (r.stdout or "") + (r.stderr or "")
 
 
 def _list_devices(cli: Path) -> str:

@@ -17,6 +17,12 @@ from . import config
 from .i18n import t
 
 REPO = "Comfy-Org/MiniMax-H3"
+# NVFP4-Fassung für tela (seit 1.9.11, empfohlen auf RTX 50): von tela selbst nachkalibriert (Full-Hessian GPTQ +
+# Rang-32-SVDQuant), 12,8 GB statt 21 GB, MiniMax-Lizenz. Gemessen auf der RTX 5060 Ti (5,2 s in 1344 × 768, Spark +
+# LiteCa): 266 statt 306 s mit INT8 (tela) bzw. 532 s (ComfyUI). Nur tela rechnet sie; ComfyUI bleibt bei INT8.
+TELA_NVFP4_REPO = "sfumato-ai/MiniMax-H3-NVFP4"
+TELA_NVFP4_REV = "35c176c2770d47b11598f28b639203665d6769e4"
+TELA_NVFP4 = "tela_nvfp4"
 WORKFLOW = "minimax_h3"
 MODEL_ID = "minimax-h3-fl2va-int8"
 # Die offenen Gewichte rechnen mit 24 fps; der Ton entsteht fuer genau diese Laenge.
@@ -368,6 +374,8 @@ MODELS: list[dict[str, Any]] = [
              "target": "text_encoders"},
             {"repo": REPO, "file": "vae/minimax_h3_video_vae_int8_convrot.safetensors", "target": "vae"},
             {"repo": REPO, "file": "vae/minimax_h3_audio_vae_fp32.safetensors", "target": "vae"},
+            {"repo": TELA_NVFP4_REPO, "file": "dit/minimax-h3-fl2va-nvfp4.safetensors", "target": "diffusion_models",
+             "revision": TELA_NVFP4_REV, "optional": TELA_NVFP4, "min_compute": 12.0},
             # Die Turbo-LoRA v1.0 aus Comfy-Orgs Paket lädt das Modell seit 1.7.1 nicht mehr mit (nicht empfohlen: in
             # 1080p fehlten Nebenhandlung und Ton); wer sie will, lädt sie als eigene LoRA.
         ],
@@ -421,6 +429,8 @@ MODELS: list[dict[str, Any]] = [
              "target": "text_encoders"},
             {"repo": REPO, "file": "vae/minimax_h3_video_vae_int8_convrot.safetensors", "target": "vae"},
             {"repo": REPO, "file": "vae/minimax_h3_audio_vae_fp32.safetensors", "target": "vae"},
+            {"repo": TELA_NVFP4_REPO, "file": "dit/minimax-h3-ref2va-nvfp4.safetensors", "target": "diffusion_models",
+             "revision": TELA_NVFP4_REV, "optional": TELA_NVFP4, "min_compute": 12.0},
         ],
         "size_gb": 37.32,
         "model_gb": 19.53,

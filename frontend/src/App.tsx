@@ -1,8 +1,9 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
-import { api, connectEvents, type Health, type ServerEvent, type StudioChangedEvent, type UpdateInfo } from './api'
+import { api, connectEvents, type Health, type SelectionBrief, type ServerEvent, type StudioChangedEvent, type UpdateInfo } from './api'
 import { GpuChip } from './components/GpuChip'
 import { VramChip } from './components/VramChip'
 import { ReportDialog } from './components/ReportDialog'
+import { SelectionDialog } from './components/SelectionDialog'
 import { useDownloads } from './downloads'
 import { getLang, setLang, t, type Lang } from './i18n'
 import { GeneratePanel } from './panels/Generate'
@@ -78,6 +79,29 @@ export function App() {
   }, [tab, kept])
   const [health, setHealth] = useState<Health | null>(null)
   const [events, setEvents] = useState<ServerEvent | null>(null)
+  // Auswahlrunden eines Agenten (seit 1.9.11, MCP ask_user_choice): offen = noch nicht abgeschickt; eine neue öffnet sich
+  // von selbst, „#auswahl=<id>“ in der Adresse ebenso
+  const [openRounds, setOpenRounds] = useState<SelectionBrief[]>([])
+  const [shownRound, setShownRound] = useState<string | null>(() => {
+    const m = /auswahl=(sel_[0-9a-f]+)/.exec(window.location.hash)
+    return m ? m[1] : null
+  })
+  const refreshRounds = useCallback(() => {
+    api.selections('open').then(setOpenRounds).catch(() => {})
+  }, [])
+  useEffect(() => {
+    refreshRounds()
+    const onHash = () => {
+      const m = /auswahl=(sel_[0-9a-f]+)/.exec(window.location.hash)
+      if (m) setShownRound(m[1])
+    }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [refreshRounds])
+  const closeRound = () => {
+    setShownRound(null)
+    if (/auswahl=/.test(window.location.hash)) history.replaceState(null, '', window.location.pathname + window.location.search)
+  }
   // Eigener Platz: Studio speichert oft, das darf ein job.done im gemeinsamen Platz nicht verdrängen
   const [studioEvent, setStudioEvent] = useState<StudioChangedEvent | null>(null)
   // Material gelöscht oder hochgeladen: zählt hoch, das Studio lädt seine Medienleiste neu
@@ -143,7 +167,13 @@ export function App() {
       // Auftragsliste mit Phasen (seit 0.5.42): jedes Ereignis einzeln, auch wenn React mehrere bündelt
       applyJobEvent(e)
       if (e.type === 'studio.changed') setStudioEvent(e)
-      else if (e.type === 'assets.changed') setAssetsVersion((v) => v + 1)
+      else if (e.type === 'selection.created') {
+        refreshRounds()
+        setShownRound(e.id)
+      } else if (e.type === 'selection.answered') {
+        refreshRounds()
+        setShownRound((cur) => (cur === e.id ? null : cur))
+      } else if (e.type === 'assets.changed') setAssetsVersion((v) => v + 1)
       else if (e.type === 'models.changed') setModelsVersion((v) => v + 1)
       else if (e.type !== 'ping') setEvents(e)
     })
@@ -323,6 +353,12 @@ export function App() {
         </nav>
 
         <div className="status">
+          {openRounds.length > 0 && (
+            <button type="button" className="btn small sel-chip" onClick={() => setShownRound(openRounds[0].id)}
+              title={t('Ein Agent wartet auf deine Auswahl: anklicken öffnet sie', 'An agent is waiting for your choice: click to open it')}>
+              {t(`Auswahl offen (${openRounds.length})`, `Choice open (${openRounds.length})`)}
+            </button>
+          )}
           <JobsChip open={dockOpen} pinned={dockPinned} onToggle={(shown) => { setDockOpen(!shown); setDockPinned(!shown) }} />
           {health?.cpu_mode && <CpuModeChip mode={health.cpu_mode} vulkan={!!health.vulkan_engine} audio={!!health.vulkan_audio} />}
           <span className={health?.comfy_running ? 'dot ok' : 'dot off'} />
@@ -419,6 +455,7 @@ export function App() {
       </header>
 
       {reporting && <ReportDialog onClose={() => setReporting(false)} />}
+      {shownRound && <SelectionDialog roundId={shownRound} onClose={closeRound} onDone={() => { closeRound(); refreshRounds() }} />}
       {setupOpen && (
         <SetupAssistant downloads={downloads} onClose={() => { setSetupOpen(false); setSetupDue(false) }}
           onOpenModels={() => setTab('models')} onCreate={(video) => startIntent(video ? 'video' : 'image')} />

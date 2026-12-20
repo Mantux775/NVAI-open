@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.9.10",
+  "version": "1.9.11",
   "x-api-version": 1
  },
  "paths": {
@@ -3550,15 +3550,37 @@
    "get": {
     "summary": "Health",
     "operationId": "health_api_health_get",
+    "parameters": [
+     {
+      "name": "gpu",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Gpu"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
-         "additionalProperties": true,
          "type": "object",
+         "additionalProperties": true,
          "title": "Response Health Api Health Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
         }
        }
       }
@@ -3725,7 +3747,7 @@
    },
    "put": {
     "summary": "Put Engine",
-    "description": "Wahl speichern ({\"engine\": \"auto\"|\"comfyui\"|\"sdcpp\", \"sdcpp_backend\": \"auto\"|\"cuda\"|\"vulkan\"}, Teilangaben\ngenuegen). Gilt ab dem naechsten Auftrag; fehlt das Programm, laedt der Server es (state()[\"install\"]).",
+    "description": "Wahl speichern ({\"engine\": \"auto\"|\"comfyui\"|\"sdcpp\", \"sdcpp_backend\": \"auto\"|\"cuda\"|\"vulkan\",\n\"minimax_engine\": \"auto\"|\"tela\"|\"comfyui\"}, Teilangaben genuegen). Gilt ab dem naechsten Auftrag; fehlt das\nProgramm, laedt der Server es (state()[\"install\"]). minimax_engine (seit 1.9.11, tela.py): Rechenweg fuer MiniMax H3.",
     "operationId": "put_engine_api_engine_put",
     "requestBody": {
      "content": {
@@ -3768,8 +3790,26 @@
   "/api/backend/free": {
    "post": {
     "summary": "Backend Free",
-    "description": "Gibt den VRAM frei: ComfyUI entladen, Mesh-Worker entladen.",
+    "description": "Gibt den VRAM frei: ComfyUI entladen, Mesh-Worker entladen. {\"restart\": true} (seit 1.9.11) beendet ComfyUI und\ndie Worker-Prozesse ganz, damit der nächste Auftrag frisch startet; läuft gerade ein GPU-Auftrag, geschieht das\nzwischen ihm und dem nächsten (vram_guard: im selben Prozess lagerte Windows auch nach dem Entladen aus).",
     "operationId": "backend_free_api_backend_free_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "description": "Successful Response",
@@ -3779,6 +3819,16 @@
          "additionalProperties": true,
          "type": "object",
          "title": "Response Backend Free Api Backend Free Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
         }
        }
       }
@@ -5622,6 +5672,49 @@
     }
    }
   },
+  "/api/gpu/check": {
+   "get": {
+    "summary": "Gpu Check",
+    "description": "Ist die GPU frei? (seit 1.9.11) Fremde Prozesse mit Last oder Speicher auf der Karte; force=false nimmt das\nErgebnis der letzten 10 s.",
+    "operationId": "gpu_check_api_gpu_check_get",
+    "parameters": [
+     {
+      "name": "force",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": true,
+       "title": "Force"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Gpu Check Api Gpu Check Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/generate/video": {
    "post": {
     "summary": "Generate Video",
@@ -6977,7 +7070,7 @@
   "/api/studio/projects/{pid}/generate": {
    "post": {
     "summary": "Studio Generate",
-    "description": "Auftraege fuer die genannten Szenen (scene_ids), sonst fuer alle ohne Take.",
+    "description": "Auftraege fuer die genannten Szenen (scene_ids), sonst fuer alle ohne Take. Seit 1.9.11 vorher die Frage, ob die\nGPU frei ist (409 gpu_busy, body.ignore_busy_gpu = trotzdem).",
     "operationId": "studio_generate_api_studio_projects__pid__generate_post",
     "parameters": [
      {
@@ -8136,6 +8229,233 @@
          "type": "object",
          "additionalProperties": true,
          "title": "Response Studio Social Package Api Studio Projects  Pid  Social Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/selection": {
+   "post": {
+    "summary": "Selection Create",
+    "description": "Neue Auswahlrunde für den Nutzer (MCP ask_user_choice): Gruppen mit Kandidaten (Asset-IDs), optional mit Studio-\nSzene und apply (start_image, take). Die Oberfläche öffnet sie als Fenster (Ereignis selection.created).",
+    "operationId": "selection_create_api_selection_post",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Selection Create Api Selection Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "get": {
+    "summary": "Selection List",
+    "description": "Runden, neueste zuerst; status=open nur die offenen.",
+    "operationId": "selection_list_api_selection_get",
+    "parameters": [
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "additionalProperties": true
+         },
+         "title": "Response Selection List Api Selection Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/selection/{rid}": {
+   "get": {
+    "summary": "Selection Get",
+    "operationId": "selection_get_api_selection__rid__get",
+    "parameters": [
+     {
+      "name": "rid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Rid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Selection Get Api Selection  Rid  Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Selection Cancel",
+    "operationId": "selection_cancel_api_selection__rid__delete",
+    "parameters": [
+     {
+      "name": "rid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Rid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Selection Cancel Api Selection  Rid  Delete"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/selection/{rid}/answer": {
+   "post": {
+    "summary": "Selection Answer",
+    "description": "Antwort der Oberfläche: {\"picks\": {gruppe: asset_id}, \"notes\": {gruppe: text}, \"redo\": [gruppen]}.",
+    "operationId": "selection_answer_api_selection__rid__answer_post",
+    "parameters": [
+     {
+      "name": "rid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Rid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Selection Answer Api Selection  Rid  Answer Post"
         }
        }
       }
@@ -10675,6 +10995,12 @@
       "title": "Recommended",
       "description": "Empfohlene Einstellungen des Modells (features.recommended, auf die Grafikkarte zugeschnitten) fuer alles, was der Auftrag offen laesst: LoRAs (nur ohne eigene LoRAs und ohne steps), sparse_attention, int8_attention. False = genau das, was der Auftrag sagt",
       "default": true
+     },
+     "ignore_busy_gpu": {
+      "type": "boolean",
+      "title": "Ignore Busy Gpu",
+      "description": "Seit 1.9.11: auch rechnen, wenn ein fremdes Programm die GPU belegt (sonst 409 mit detail.code = gpu_busy und der Liste der Prozesse; erst nach Rückfrage beim Nutzer setzen)",
+      "default": false
      },
      "loras": {
       "items": {

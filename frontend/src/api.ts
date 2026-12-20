@@ -797,8 +797,26 @@ export interface EngineState {
   cpu_mode: boolean
   /** RX 5000, RX 6500/6400 (seit 0.5.38): ROCm eingerichtet und geprüft, Auto = Vulkan, „ComfyUI (ROCm)“ wählbar */
   rocm_optional?: boolean
-  /** Laufender oder gescheiterter Download; "audio" = audio.cpp aus der Reparatur ohne CUDA/ROCm (seit 0.5.37) */
-  install: { backend: SdcppBackend | 'audio'; done: number; total: number; error: string | null } | null
+  /** Laufender oder gescheiterter Download; "audio" = audio.cpp aus der Reparatur ohne CUDA/ROCm (seit 0.5.37),
+   *  "tela" = tela für MiniMax H3 (seit 1.9.11) */
+  install: { backend: SdcppBackend | 'audio' | 'tela'; done: number; total: number; error: string | null } | null
+  /** Rechenweg für MiniMax H3 (seit 1.9.11, tela.py); fehlt auf Karten, auf denen tela nicht läuft */
+  minimax?: MinimaxEngineState | null
+}
+
+export type MinimaxEngine = 'auto' | 'tela' | 'comfyui'
+
+export interface MinimaxEngineState {
+  choice: MinimaxEngine
+  choices: MinimaxEngine[]
+  effective: 'tela' | 'comfyui'
+  installed: boolean
+  version: string
+  license: string
+  download_mb: number
+  /** NVFP4-Fassung für tela (seit 1.9.11, empfohlen auf RTX 50); null auf anderen Karten */
+  nvfp4?: { recommended: boolean; models: { model_id: string; name: string; installed: boolean }[]; missing: string[];
+    download_gb: number } | null
 }
 
 export type GpuRole = 'image' | 'text' | 'mesh'
@@ -1209,8 +1227,103 @@ export async function req<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {}),
     },
   })
-  if (!res.ok) throw new Error(errorText(await res.text()))
+  if (!res.ok) {
+    const body = await res.text()
+    if (res.status === 409) {
+      let detail: { code?: string; message?: string; busy?: GpuProcess[]; others?: GpuProcess[] } | null = null
+      try { detail = JSON.parse(body).detail } catch { /* kein JSON */ }
+      if (detail && typeof detail === 'object' && detail.code === 'gpu_busy') {
+        throw new GpuBusyError(String(detail.message ?? ''), detail.busy ?? [], detail.others ?? [])
+      }
+    }
+    throw new Error(errorText(body))
+  }
   return res.json() as Promise<T>
+}
+
+/** Ein Prozess auf der GPU (seit 1.9.11, gpu_busy.py) */
+export interface GpuProcess { pid: number; name: string; load_pct: number; vram_mb: number; engines?: Record<string, number> }
+
+/** 409 gpu_busy (seit 1.9.11; Nutzer 19.12.2026: „GPU FREI? AUCH IM STUDIO!!!!!“): ein fremdes Programm rechnet auf
+ *  der Grafikkarte oder belegt viel Grafikspeicher. */
+export class GpuBusyError extends Error {
+  busy: GpuProcess[]
+  others: GpuProcess[]
+  constructor(message: string, busy: GpuProcess[], others: GpuProcess[]) {
+    super(message)
+    this.busy = busy
+    this.others = others
+  }
+}
+
+/** Fragt, ob trotz belegter GPU gerechnet werden soll (eigenes Fenster, ohne React, damit jeder Aufrufer es bekommt). */
+function confirmGpuBusy(e: GpuBusyError): Promise<boolean> {
+  return new Promise((resolve) => {
+    const back = document.createElement('div')
+    back.className = 'modal-backdrop'
+    const box = document.createElement('div')
+    box.className = 'modal gpu-busy-dialog'
+    box.setAttribute('role', 'dialog')
+    box.setAttribute('aria-modal', 'true')
+    const h = document.createElement('h3')
+    h.textContent = t('Die GPU ist nicht frei', 'The GPU is not free')
+    const p = document.createElement('p')
+    p.className = 'small'
+    p.textContent = t(
+      'Diese Programme rechnen gerade auf der Grafikkarte oder belegen viel Grafikspeicher. Daneben wird der Auftrag langsamer, und Windows kann Grafikspeicher auslagern.',
+      'These programs are computing on the graphics card or hold much of its memory. Next to them the job runs slower, and Windows may swap graphics memory.')
+    const ul = document.createElement('ul')
+    for (const r of e.busy) {
+      const li = document.createElement('li')
+      const bits = [`PID ${r.pid}`]
+      if (r.load_pct >= 1) bits.push(t(`${Math.round(r.load_pct)} % Last`, `${Math.round(r.load_pct)} % load`))
+      if (r.vram_mb >= 100) bits.push(`${(r.vram_mb / 1024).toFixed(1)} GB`)
+      li.textContent = `${r.name} · ${bits.join(' · ')}`
+      ul.appendChild(li)
+    }
+    const hint = document.createElement('p')
+    hint.className = 'small muted'
+    hint.textContent = t('Am besten das Programm beenden und dann noch einmal erzeugen.',
+      'Best close the program and then generate again.')
+    const row = document.createElement('div')
+    row.className = 'modal-close gpu-busy-actions'
+    const cancel = document.createElement('button')
+    cancel.type = 'button'
+    cancel.className = 'btn'
+    cancel.textContent = t('Abbrechen', 'Cancel')
+    const go = document.createElement('button')
+    go.type = 'button'
+    go.className = 'btn primary'
+    go.textContent = t('Trotzdem rechnen', 'Compute anyway')
+    row.append(cancel, go)
+    box.append(h, p, ul, hint, row)
+    back.appendChild(box)
+    const done = (ok: boolean) => {
+      window.removeEventListener('keydown', onKey, true)
+      back.remove()
+      resolve(ok)
+    }
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') { ev.stopPropagation(); done(false) }
+    }
+    cancel.onclick = () => done(false)
+    go.onclick = () => done(true)
+    back.onmousedown = (ev) => { if (ev.target === back) done(false) }
+    window.addEventListener('keydown', onKey, true)
+    document.body.appendChild(back)
+    cancel.focus()
+  })
+}
+
+/** Langer GPU-Auftrag mit Rückfrage, wenn die GPU belegt ist: erst ohne, nach „Trotzdem rechnen“ mit ignore_busy_gpu. */
+export async function withGpuCheck<T>(run: (ignoreBusyGpu: boolean) => Promise<T>): Promise<T> {
+  try {
+    return await run(false)
+  } catch (e) {
+    if (!(e instanceof GpuBusyError)) throw e
+    if (await confirmGpuBusy(e)) return run(true)
+    throw new Error(t('Nicht gestartet: Die GPU ist nicht frei.', 'Not started: the GPU is not free.'))
+  }
 }
 
 /** Fehlertext einer Serverantwort: FastAPI schickt {detail: "…"}, bei ungültigen Feldern (422) aber eine Liste
@@ -1271,6 +1384,12 @@ export const api = {
     req<SetupState>('/api/setup', { method: 'PUT', body: JSON.stringify({ mode, tasks }) }),
   startBackend: () => req<{ started: boolean }>('/api/backend/start', { method: 'POST' }),
   freeVram: () => req<{ ok: boolean; freed: string[] }>('/api/backend/free', { method: 'POST' }),
+  /** Auswahlrunden (seit 1.9.11): ein Agent legt Kandidaten vor, der Nutzer wählt im Fenster */
+  selections: (status?: 'open') => req<SelectionBrief[]>(`/api/selection${status ? `?status=${status}` : ''}`),
+  selection: (id: string) => req<SelectionRound>(`/api/selection/${id}`),
+  answerSelection: (id: string, body: { picks: Record<string, string[]>; notes: Record<string, string>; redo: string[] }) =>
+    req<SelectionRound>(`/api/selection/${id}/answer`, { method: 'POST', body: JSON.stringify(body) }),
+  cancelSelection: (id: string) => req<SelectionBrief>(`/api/selection/${id}`, { method: 'DELETE' }),
   gpus: () =>
     req<{ gpus: GpuInfo[]; assignment: Record<GpuRole, number>; vendor: 'nvidia' | 'amd' | null;
       separate_text_backend: boolean; recommended?: Record<GpuRole, number>; auto?: boolean
@@ -1282,7 +1401,7 @@ export const api = {
     ),
   /** Rechenweg für Bilder und Videos (seit 0.5.35) */
   engine: () => req<EngineState>('/api/engine'),
-  setEngine: (a: { engine?: EngineId; sdcpp_backend?: 'auto' | SdcppBackend }) =>
+  setEngine: (a: { engine?: EngineId; sdcpp_backend?: 'auto' | SdcppBackend; minimax_engine?: MinimaxEngine }) =>
     req<EngineState>('/api/engine', { method: 'PUT', body: JSON.stringify(a) }),
   /** Stoppt den laufenden GPU-Job (Generierung), nicht die Downloads. */
   cancelCurrentJob: () =>
@@ -1581,7 +1700,8 @@ export const api = {
   generateSpeech: (p: SpeechParams) =>
     req<Job>('/api/generate/speech', { method: 'POST', body: JSON.stringify(p) }),
   generateVideo: (p: VideoParams) =>
-    req<Job>('/api/generate/video', { method: 'POST', body: JSON.stringify(p) }),
+    withGpuCheck((ignore) => req<Job>('/api/generate/video',
+      { method: 'POST', body: JSON.stringify(ignore ? { ...p, ignore_busy_gpu: true } : p) })),
   generate3D: (p: Mesh3DParams) =>
     req<Job>('/api/generate/3d', { method: 'POST', body: JSON.stringify(p) }),
   /** Foto restaurieren (seit 0.5.11): Schäden entfernen, einfärben, schärfen. */
@@ -1646,10 +1766,12 @@ export const api = {
   studioUndo: (id: string) => req<StudioProject>(`/api/studio/projects/${id}/undo`, { method: 'POST' }),
   studioRedo: (id: string) => req<StudioProject>(`/api/studio/projects/${id}/redo`, { method: 'POST' }),
   studioGenerate: (id: string, scene_ids?: string[]) =>
-    req<{ jobs: Record<string, string>; waiting: Record<string, string>; errors: Record<string, string> }>(`/api/studio/projects/${id}/generate`, {
+    withGpuCheck((ignore) => req<{ jobs: Record<string, string>; waiting: Record<string, string>; errors: Record<string, string> }>(`/api/studio/projects/${id}/generate`, {
       method: 'POST',
-      body: JSON.stringify(scene_ids ? { scene_ids } : {}),
-    }),
+      body: JSON.stringify({ ...(scene_ids ? { scene_ids } : {}), ...(ignore ? { ignore_busy_gpu: true } : {}) }),
+    })),
+  /** Ist die GPU frei? (seit 1.9.11) */
+  gpuCheck: () => req<{ free: boolean; busy: GpuProcess[]; others: GpuProcess[]; text: string; supported: boolean }>('/api/gpu/check'),
   /** „Startbild erzeugen“ für eine Videoszene: zwei Varianten im Projektordner (seit 0.5.30) */
   studioStartImage: (id: string, sceneId: string) =>
     req<Job>(`/api/studio/projects/${id}/scenes/${sceneId}/start-image`, { method: 'POST' }),
@@ -1844,6 +1966,46 @@ export type ServerEvent =
   | { type: 'audio.changed'; project_id?: string }
   /** Ton-Forensik: Übersetzer-Spur geändert */
   | { type: 'audio.transcript'; project_id: string; client?: string }
+  /** Seit 1.9.11: Auswahlrunde angelegt (Agent per MCP ask_user_choice) bzw. beantwortet oder verworfen */
+  | { type: 'selection.created'; id: string }
+  | { type: 'selection.answered'; id: string }
+
+/** Auswahlrunde (seit 1.9.11, server/nvai/selection.py) */
+export type SelectionItem = {
+  asset_id: string
+  label: string
+  note: string
+  url?: string
+  thumb_url?: string | null
+  filename?: string
+  media?: 'image' | 'video' | 'audio' | 'other'
+  width?: number | null
+  height?: number | null
+  lead_in_s?: number | null
+  missing?: boolean
+}
+export type SelectionGroup = {
+  id: string
+  title: string
+  text: string
+  candidates: SelectionItem[]
+  compare: SelectionItem[]
+  scene_id: string | null
+  apply: 'start_image' | 'take' | null
+  multi: boolean
+}
+export type SelectionRound = {
+  id: string
+  title: string
+  intro: string
+  project_id: string | null
+  groups: SelectionGroup[]
+  status: 'open' | 'answered' | 'cancelled'
+  created_at: number
+  answer: { picks: Record<string, string[]>; notes: Record<string, string>; redo: string[]; at: number } | null
+  applied: Record<string, unknown>
+}
+export type SelectionBrief = { id: string; title: string; status: string; created_at: number; groups: number; project_id: string | null }
 
 /** Ein Studio-Projekt wurde gespeichert (Befehl, Claude per MCP, fertiger Auftrag, startender Anschluss). */
 export type StudioChangedEvent = { type: 'studio.changed'; project_id: string; updated_at: number | null }

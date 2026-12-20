@@ -1,0 +1,399 @@
+"""MiniMax H3 ueber tela (seit 1.9.11): ein C++20/CUDA-Programm ohne Python (sfumato-ai/tela), das MiniMax H3 (FL2VA,
+Ref2VA) mit eigener Speicherplanung rechnet, statt ueber ComfyUI. Der Bildweg (H3-Image) ist vorbereitet, greift aber
+erst mit einer Datei, die tela lesen kann (handles).
+
+Lizenz BUSL-1.1 (ScrapeGraphAI Inc., d/b/a Sfumato AI) mit Zusatz: frei fuer private Nutzung und fuer Einzelpersonen
+oder Firmen unter 1 Mio. US-$ „Total Finances“ (hoechster Wert aus Umsatz, eingesammeltem Kapital und Jahresbudget),
+Einbau in ein eigenes Programm erlaubt, nicht als allgemeiner gehosteter Dienst; jede Fassung wird vier Jahre nach
+ihrem Erscheinen Apache-2.0. NVAI-open liefert tela nicht mit: engine.install laedt das feste Release mit der SHA-256
+von GitHub beim ersten MiniMax-Auftrag nach external/tela (wie sd.cpp), dazu ffmpeg und ffprobe (Gyan, GPL), die tela
+fuer MP4 und Referenzvideos aufruft.
+
+Rechenweg in <Daten>/engine.json, "minimax_engine": "auto" | "tela" | "comfyui". Auto rechnet mit tela, wo die
+Release-Programme laufen (NVIDIA RTX 30, 40 und 50: sm_86, sm_89, sm_120/121; RTX 20, A100 und Radeons nicht), sonst
+mit ComfyUI. Was tela nicht kann, bleibt bei ComfyUI: Ripple, Veda, FastH3, H3-Tiny, NVFP4-Checkpoints auf Karten vor
+Blackwell.
+
+Ein Auftrag = ein Aufruf von `tela render` (kein dauerhafter Server: der hielte Grafikspeicher neben ComfyUI, und
+`tela serve` haengt auf 16 GB, solange ein anderer Prozess Speicher haelt, tela #171). Vorher gibt ComfyUI den
+Speicher frei (jobs._run_tela). tela schreibt verlustfrei (H.264, CRF 0, 4:4:4); video_tools.finish-tela macht daraus
+wie der ComfyUI-Weg den Master (FFV1/MKV, Ton als Float-PCM) und das MP4 (CRF 12) mit gehobenem und begrenztem Ton.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+import subprocess
+import tempfile
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Callable
+
+from . import config, gpu, workflows
+from .i18n import t
+
+VERSION = "0.5.25"
+LICENSE = "BUSL-1.1 (Sfumato AI)"
+LOG = config.DATA_DIR / "tela.log"
+# Unsere Workflows -> tela-Fassung. FastH3 (eigene PDD-Köpfe, VSA) und H3-Tiny (eigener Lader) bleiben bei ComfyUI.
+WORKFLOWS = {"minimax_h3": "fl2va", "minimax_h3_ref2va": "ref2va", "minimax_h3_image": "image"}
+ENGINES = ("auto", "tela", "comfyui")
+# Release-Programme von tela: Fatbins fuer sm_86, sm_89 und sm_120 (CUDA-Binaerkompatibilitaet innerhalb der
+# Hauptnummer: 8.6 bis 8.9 und 12.x). sm_75 ginge nur selbst gebaut, sm_80 (A100) unterstuetzt tela nicht.
+CAPS = ((8.6, 9.0), (12.0, 13.0))
+NVFP4_MIN_CAP = 12.0  # NVFP4-Checkpoints rechnet tela nur auf Blackwell
+SAMPLER, SHIFT = "res_multistep", "12/3"  # wie der ComfyUI-Weg (minimax._tail, Vorgabe des Modells)
+IMAGE_DEFAULTS = {"steps": 6, "sampler": "euler", "shift": "3/3"}  # H3-Image wie ComfyUIs Vorlage (euler, 6 Schritte)
+# LiteCa (tela: „10+ step un-distilled base schedules“ mit festem ODE-Sampler; bei lcm der Turbo-LoRAs ohnehin aus)
+LITECA_MIN_STEPS = 10
+LITECA_SAMPLERS = ("res_multistep", "euler", "dpmpp_2m", "piflow")
+# Fortschritt: Ohne Terminal schreibt tela nichts je Schritt; mit --preview on zeichnet es seine Anzeige trotzdem (mit
+# NO_COLOR als ASCII, ohne Vorschaubild, weil TELA_OFFLINE den kleinen Vorschau-Decoder nicht lädt) und nennt darin
+# „step i/n“ (native/apps/tela/preview.cpp). Abtasten 2..90 %, danach Dekodieren.
+_STEP = re.compile(r"\bstep[s]?\s*[:=]?\s*(\d+)\s*/\s*(\d+)", re.I)
+_DECODE = re.compile(r"\b(decod|vae[_ ]dec)", re.I)
+# Die Anzeige zeichnet ein Vorschaubild aus Halbblöcken und eine Ladeleiste und wiederholt sich mehrmals je Sekunde
+# (rund 6 MB je Clip): ins Protokoll kommen nur die übrigen Zeilen und je Schritt eine
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b_G[^\x1b]*\x1b\\|\x1b\][^\x07]*\x07")
+_HUD = re.compile(r"[▀▄█▓▒░]")
+
+
+def card_ok() -> bool:
+    """Laeuft ein Release-Programm von tela auf der Bildkarte? Nur NVIDIA mit passender Rechenfaehigkeit."""
+    if gpu.vendor() != "nvidia" or gpu.cpu_mode() is not None:
+        return False
+    cap = gpu.compute_cap("image") or 0.0
+    return any(lo <= cap < hi for lo, hi in CAPS)
+
+
+def choice() -> str:
+    from . import engine
+    value = str(engine.load().get("minimax_engine") or "auto")
+    return value if value in ENGINES else "auto"
+
+
+def active() -> bool:
+    """Rechnet MiniMax gerade mit tela? Auto und "tela" nur auf passenden Karten (eine Wahl, die hier nicht laeuft,
+    gilt als Auto, also ComfyUI)."""
+    return choice() != "comfyui" and card_ok()
+
+
+def nvfp4_file(entry: dict[str, Any]) -> Path | None:
+    """Die nachkalibrierte NVFP4-Fassung von tela (minimax.TELA_NVFP4), wenn sie auf dieser Karte gilt (Blackwell) und
+    da ist; sonst None."""
+    from . import minimax, registry
+    for f in entry.get("files") or []:
+        if f.get("optional") == minimax.TELA_NVFP4 and registry.file_relevant(f):
+            path = registry.file_path(f)
+            return path if path.exists() else None
+    return None
+
+
+def _checkpoint(entry: dict[str, Any]) -> Path:
+    """Auf RTX 50 die NVFP4-Fassung von tela, wenn sie da ist (seit 1.9.11 empfohlen: 266 statt 306 s),
+    sonst der INT8-Checkpoint des Eintrags."""
+    from . import sdcpp
+    return nvfp4_file(entry) or sdcpp.model_file(entry, "diffusion_models")
+
+
+def handles(entry: dict[str, Any], kind: str, p: dict[str, Any] | None = None) -> bool:
+    """Nimmt tela diesen Auftrag? MiniMax FL2VA und Ref2VA, wenn tela aktiv ist und der Auftrag nichts braucht, was tela
+    fehlt; sonst rechnet ComfyUI wie bisher. H3-Image bleibt vorerst bei ComfyUI: tela 0.5.25 liest dessen
+    ComfyUI-NVFP4-Datei nicht (siehe unten)."""
+    wf = WORKFLOWS.get(str(entry.get("workflow") or ""))
+    if not wf or not active():
+        return False
+    if (kind == "image") != (wf == "image"):
+        return False
+    p = p or {}
+    if p.get("ripple") or p.get("sparse_attention") == "veda" or p.get("resume_dir"):
+        return False
+    ckpt = _checkpoint(entry)
+    if "nvfp4" in ckpt.name.lower() and ckpt != nvfp4_file(entry):
+        # ComfyUI-NVFP4-Dateien (H3-Image minimax_h3_image_pruned_nvfp4) lehnt tela ab: „unsupported ComfyUI NVFP4
+        # checkpoint (… CUTLASS 128x4 swizzled scales …)“. Lesen kann es nur seine eigene NVFP4-Fassung
+        # (minimax.TELA_NVFP4) und INT8.
+        return False
+    if "nvfp4" in ckpt.name.lower() and (gpu.compute_cap("image") or 0.0) < NVFP4_MIN_CAP:
+        return False
+    return True
+
+
+def exe() -> Path:
+    from . import engine
+    return engine.exe("tela")
+
+
+def _input(name: str | None, tmp: Path, alias: str) -> str:
+    """Datei, die jobs.py fuer ComfyUI in dessen input/ gelegt hat (Startbild, Endbild, Referenzen, Vorlagenvideo), als
+    Kopie mit einfachem Namen im Arbeitsordner; tela bekommt den relativen Pfad (./ref0.png). Ein Windows-Pfad mit
+    „C:“ kollidierte mit den Doppelpunkt-Angaben von --ref (Datei:Groesse)."""
+    path = config.COMFY_ROOT / "input" / str(name)
+    if not name or not path.exists():
+        raise RuntimeError(t(f"Eingabedatei fehlt: {path}", f"Input file missing: {path}"))
+    target = tmp / f"{alias}{path.suffix.lower()}"
+    target.unlink(missing_ok=True)
+    try:
+        os.link(path, target)
+    except OSError:
+        import shutil
+        shutil.copyfile(path, target)
+    return "./" + target.name
+
+
+def _lora_args(p: dict[str, Any], entry: dict[str, Any], four_bit: bool) -> tuple[list[str], list[dict[str, Any]]]:
+    """LoRAs des Auftrags als --lora Datei:Stärke:Modus; auf INT8 eingefaltet (fold, 0 ms je Schritt), auf
+    4-Bit-Checkpoints als Zweig (branch), wie tela es verlangt."""
+    from . import jobs
+    files = jobs._resolve_loras(p, entry)
+    out: list[str] = ["--lora", "none"]
+    for lo in files:
+        # Bloßer Dateiname: tela sucht ihn in COMFYUI_MODELS/loras; ein Windows-Pfad mit „C:“ kollidierte mit den
+        # Doppelpunkten der Angabe
+        out += ["--lora", f"{Path(lo['file']).name}:{float(lo['strength']):g}:{'branch' if four_bit else 'fold'}"]
+    return out, files
+
+
+def _schedule(entry: dict[str, Any], p: dict[str, Any], wf: str) -> tuple[list[str], dict[str, Any]]:
+    """Schritte, Sampler, Shift und feste Stufen wie im ComfyUI-Weg (minimax._turbo/_steps/_tail)."""
+    from . import minimax
+    if wf == "image":
+        steps = int(p.get("steps") or IMAGE_DEFAULTS["steps"])
+        return (["--steps", str(steps), "--sampler", str(p.get("sampler") or IMAGE_DEFAULTS["sampler"]),
+                 "--shift", IMAGE_DEFAULTS["shift"], "--cfg", f"{float(p.get('cfg') or 1.0):g}"],
+                {"steps": steps})
+    turbo = minimax._turbo(entry, p)
+    steps = minimax._steps(turbo, p)
+    args = ["--cfg", "1.0", "--sampler", str(turbo.get("sampler") or SAMPLER)]
+    if turbo.get("sigmas"):
+        knots = ",".join(s.strip() for s in str(turbo["sigmas"]).split(","))
+        args += ["--knots", knots]
+        steps = len(knots.split(",")) - 1
+    else:
+        args += ["--steps", str(steps)]
+    shift = turbo.get("shift")
+    args += ["--shift", f"{shift[0]:g}/{shift[1]:g}" if shift else SHIFT]
+    return args, {"steps": steps}
+
+
+def render_args(entry: dict[str, Any], p: dict[str, Any], out: Path, tmp: Path) -> tuple[list[str], dict[str, Any]]:
+    """Befehlszeile fuer `tela render` aus den Auftragsparametern (nach jobs._video bzw. _image vorbereitet)."""
+    wf = WORKFLOWS[str(entry["workflow"])]
+    ckpt = _checkpoint(entry)
+    four_bit = any(k in ckpt.name.lower() for k in ("nvfp4", "int4"))
+    prompt_file = tmp / "prompt.txt"
+    prompt_file.write_text(str(p.get("prompt") or ""), encoding="utf-8")
+    seed = workflows._seed(p)
+    args = [str(exe()), "render", "--checkpoint", ckpt.name, "--prompt", "@" + prompt_file.name,
+            "--seed", str(seed), "--preview", "on", "--metadata", "none", "--device", str(gpu.device_for("image"))]
+    sched, meta = _schedule(entry, p, wf)
+    args += sched
+    if "nvfp4" in ckpt.name.lower() and wf != "image":
+        args += ["--quant", "dit=nvfp4"]  # gemessen schneller als nvfp4a8 (266 statt 343 s)
+    meta["dit"] = "nvfp4" if "nvfp4" in ckpt.name.lower() else "int8"
+    lora_args, loras = _lora_args(p, entry, four_bit)
+    args += lora_args
+    if wf == "image":
+        width = max(256, int(p.get("width") or 2048) // 32 * 32)
+        height = max(256, int(p.get("height") or 2048) // 32 * 32)
+        args += ["--frames", "1", "--size", f"{width}x{height}", "--image-vae", "auto"]
+        for i, name in enumerate(p.get("reference_images") or []):
+            args += ["--ref", _input(name, tmp, f"ref{i}")]
+    else:
+        from . import minimax
+        width = max(256, int(p.get("width") or 864) // 32 * 32)
+        height = max(256, int(p.get("height") or 480) // 32 * 32)
+        frames = workflows.normalize_frames(int(p.get("frames") or minimax.DEFAULT_FRAMES), str(entry["workflow"]))
+        # Beschleuniger der Vorwahl (sparse_attention, im ComfyUI-Weg sol-attn): Spark und, bei mindestens 10 Schritten
+        # mit einem festen ODE-Sampler, der Schritt-Cache LiteCa. Gemessen auf einer RTX 5060 Ti: 308 statt 437 s
+        # (Spark allein), PSNR 33,5 dB / SSIM 0,965 gegen Spark allein. Ohne Beschleuniger rechnet tela dicht.
+        accel = p.get("sparse_attention") == "sol-attn"
+        args += ["--size", f"{width}x{height}", "--frames", str(frames), "--audio", "generate",
+                 "--crf", "0", "--pix-fmt", "yuv444p", "--spark", "on" if accel else "off"]
+        if accel and meta["steps"] >= LITECA_MIN_STEPS and args[args.index("--sampler") + 1] in LITECA_SAMPLERS:
+            args += ["--step-cache", "liteca"]
+            meta["step_cache"] = "liteca"
+        if wf == "fl2va":
+            if p.get("start_image"):
+                args += ["--first-frame", _input(p["start_image"], tmp, "first")]
+            if p.get("end_image"):
+                args += ["--last-frame", _input(p["end_image"], tmp, "last")]
+        else:
+            size = minimax._turbo(entry, p).get("ref_image_size") or minimax.REF_IMAGE_SIZE
+            for i, name in enumerate(p.get("reference_images") or []):
+                args += ["--ref", f"{_input(name, tmp, f'ref{i}')}:{size}"]
+            if p.get("guide_video"):
+                scale = float(p.get("guide_scale") or minimax.GUIDE_SCALE)
+                gw, gh = (p.get("guide_size") or [0, 0])[:2]
+                spec = _input(p["guide_video"], tmp, "guide")
+                if scale < 1.0 and gw and gh:
+                    spec += f":{gw * gh * scale * scale / 1e6:.3f}mp"
+                args += ["--ref", spec]
+        meta.update({"frames": frames, "spark": accel})
+    args += ["-o", str(out)]
+    meta.update({"engine": "tela", "engine_version": VERSION, "seed": seed, "width": width, "height": height})
+    if loras:
+        meta["loras"] = [{"model_id": lo["model_id"], "strength": lo["strength"]} for lo in loras]
+    return args, meta
+
+
+def _env() -> dict[str, str]:
+    """Modelle aus dem NVAI-Modellordner (nur lesend), Schreibziel und Zwischenspeicher im Datenordner, nichts aus dem
+    Netz, ffmpeg aus external/tela."""
+    from . import engine
+    home = config.DATA_DIR / "tela"
+    (home / "models").mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "TELA_MODELS": str(home / "models"), "COMFYUI_MODELS": str(config.COMFY_MODEL_DIR),
+           "HF_HUB_CACHE": "off", "HF_HOME": "off", "TELA_CACHE": str(home / "cache"), "TELA_OFFLINE": "1",
+           "NO_COLOR": "1", "TELA_OVERWRITE": "1", "CUDA_DEVICE_ORDER": "PCI_BUS_ID"}
+    for tool in ("ffmpeg", "ffprobe"):
+        path = engine.ffmpeg_tool(tool)
+        if path is not None:
+            env[f"TELA_{tool.upper()}"] = str(path)
+    return env
+
+
+async def _run(args: list[str], cwd: Path, on_progress: Callable[[float, str], None], label: str,
+               cleanup: Callable[[], None]) -> tuple[int, list[str], dict[str, Any]]:
+    """tela ausfuehren, Schritte als Fortschritt melden (2..90 %), Protokoll nach <Daten>/tela.log; Abbrechen beendet
+    den Prozess. Gibt Rueckgabewert, letzte Zeilen und gelesene Angaben (Zeiten, Speicherplan) zurueck."""
+    t0 = time.monotonic()
+    info: dict[str, Any] = {}
+    with LOG.open("a", encoding="utf-8", errors="replace") as log:
+        shown = args[1:]
+        log.write(f"\n{'=' * 60}\nStart {time.strftime('%Y-%m-%d %H:%M:%S')} tela {VERSION}\nArgs: {' '.join(shown)}\n")
+        log.flush()
+        proc = await asyncio.create_subprocess_exec(
+            *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, cwd=str(cwd),
+            env=_env(), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        tail: list[str] = []
+        buf = b""
+        sampled = False
+        last_step = (0, 0)
+        try:
+            assert proc.stdout is not None
+            while True:
+                chunk = await proc.stdout.read(4096)
+                buf += chunk
+                # Zeilen an \r, \n und am Ende der Anzeige (Cursor wieder sichtbar, ESC[?25h): tela schreibt eine
+                # Fehlermeldung ohne Umbruch direkt hinter die letzte Anzeigezeile mit ihren Blockzeichen, der
+                # Anzeige-Filter verwarf sie mit („tela stopped. Last lines:“ ohne Zeilen, gesehen an H3-Image mit
+                # ComfyUI-NVFP4). Am Ende kommt auch die letzte Zeile ohne Umbruch dran.
+                parts = re.split(rb"[\r\n]|\x1b\[\?25h", buf)
+                buf = parts.pop() if chunk else b""
+                for raw in parts:
+                    line = _ANSI.sub("", raw.decode("utf-8", "replace")).strip()
+                    if not line:
+                        continue
+                    m = _STEP.search(line)
+                    if m and int(m.group(2)) > 0:
+                        step = (int(m.group(1)), int(m.group(2)))
+                        if step != last_step:
+                            last_step = step
+                            sampled = True
+                            log.write(f"step {step[0]}/{step[1]} nach {time.monotonic() - t0:.1f} s\n")
+                            # „step i/n“ nennt den laufenden Schritt (1-basiert): fertig sind i - 1
+                            on_progress(0.9 * min(1.0, (step[0] - 1) / step[1]), label)
+                        continue
+                    if _HUD.search(line):
+                        continue
+                    log.write(line + "\n")
+                    tail = (tail + [line])[-14:]
+                    _collect(line, info)
+                    if sampled and _DECODE.search(line):
+                        on_progress(0.92, t("dekodiert (tela)", "decoding (tela)"))
+                if not chunk:
+                    break
+            rc = await proc.wait()
+        except asyncio.CancelledError:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+            cleanup()
+            log.write(f"abgebrochen nach {time.monotonic() - t0:.1f} s\n")
+            raise
+        log.write(f"Ende rc={rc} nach {time.monotonic() - t0:.1f} s\n")
+    return rc, tail, info
+
+
+def _collect(line: str, info: dict[str, Any]) -> None:
+    """Angaben aus dem Protokoll: Zeiten der Zusammenfassung und der Speicherplan (fuer meta und Problemberichte)."""
+    m = re.search(r"render\b.*?([\d.]+)\s*s\s*\(DiT\s*([\d.]+).*?encode\s*([\d.]+).*?decode\s*([\d.]+)", line)
+    if m:
+        info.update({"tela_total_s": float(m.group(1)), "tela_dit_s": float(m.group(2)),
+                     "tela_encode_s": float(m.group(3)), "tela_decode_s": float(m.group(4))})
+    m = re.search(r"resident=(\d+)/(\d+)", line)
+    if m:
+        info["tela_resident"] = f"{m.group(1)}/{m.group(2)}"
+
+
+def _finish(*argv: str) -> dict[str, Any]:
+    """video_tools.py finish-tela im ComfyUI-venv (PyAV); lange 1080p-Clips brauchen mehr als die 120 s von
+    sdcpp._tool."""
+    import json
+    from . import comfy
+    script = Path(__file__).with_name("video_tools.py")
+    proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "finish-tela", *argv], capture_output=True,
+                          text=True, timeout=1800, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if proc.returncode != 0:
+        raise RuntimeError((proc.stderr or proc.stdout).strip()[-600:])
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def _failed(tail: list[str]) -> RuntimeError:
+    return RuntimeError(t("tela brach ab. Letzte Zeilen:\n", "tela stopped. Last lines:\n") + "\n".join(tail))
+
+
+async def run(entry: dict[str, Any], p: dict[str, Any],
+              on_progress: Callable[[float, str], None]) -> tuple[list[Path], list[Path], dict[str, Any]]:
+    """Rechnet einen MiniMax-Auftrag mit tela. Video: MP4 (CRF 12) plus verlustfreier Master; Bild: PNG je Seed.
+    Rückgabe (Dateien, Master, meta)."""
+    config.ensure_dirs()
+    wf = WORKFLOWS[str(entry["workflow"])]
+    label = t("generiert (tela)", "generating (tela)")
+    t0 = time.monotonic()
+    if wf == "image":
+        files: list[Path] = []
+        meta: dict[str, Any] = {}
+        count = max(1, min(8, int(p.get("batch_size") or 1)))
+        base_seed = workflows._seed(p)
+        for k in range(count):
+            out = config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_tela.png"
+            with tempfile.TemporaryDirectory(prefix="nvai-tela-") as tmp:
+                args, meta = await asyncio.to_thread(render_args, entry, {**p, "seed": base_seed + k}, out, Path(tmp))
+
+                def part(frac: float, stage: str, k: int = k) -> None:
+                    on_progress((k + frac) / count, stage)
+                rc, tail, info = await _run(args, Path(tmp), part, label, lambda: out.unlink(missing_ok=True))
+            if rc != 0 or not out.exists() or out.stat().st_size == 0:
+                out.unlink(missing_ok=True)
+                for f in files:
+                    f.unlink(missing_ok=True)
+                raise _failed(tail)
+            files.append(out)
+            meta.update(info)
+        meta.update({"seed": base_seed, "engine_s": round(time.monotonic() - t0, 1)})
+        return files, [], meta
+    stem = f"{uuid.uuid4().hex[:12]}_nvai_video_tela"
+    out = config.ASSET_DIR / f"{stem}.mp4"
+    master = config.ASSET_DIR / f"{stem}_master.mkv"
+    with tempfile.TemporaryDirectory(prefix="nvai-tela-") as tmp:
+        raw = Path(tmp) / "raw.mp4"
+        args, meta = await asyncio.to_thread(render_args, entry, p, raw, Path(tmp))
+        rc, tail, info = await _run(args, Path(tmp), on_progress, label, lambda: raw.unlink(missing_ok=True))
+        if rc != 0 or not raw.exists() or raw.stat().st_size == 0:
+            raise _failed(tail)
+        meta.update(info)
+        on_progress(0.95, t("speichert (Master und MP4)", "saving (master and MP4)"))
+        fin = await asyncio.to_thread(
+            _finish, str(raw), str(out), str(master), str(workflows.VIDEO_CRF),
+            str(workflows.VIDEO_AUDIO_CEILING_DB), str(workflows.VIDEO_AUDIO_MIN_LUFS),
+            str(workflows.VIDEO_AUDIO_MAX_LIFT_DB))
+    meta["audio_peak_db"] = fin.get("peak_db")
+    if fin.get("lift_db"):
+        meta["audio_lift_db"] = fin["lift_db"]
+        meta["audio_lufs"] = fin.get("lufs")
+    meta["engine_s"] = round(time.monotonic() - t0, 1)
+    return [out], [master] if master.exists() else [], meta

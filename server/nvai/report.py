@@ -34,6 +34,7 @@ LOGS = [
     ("jeveration.log", 60),
     ("sdcpp.log", 80),  # Vulkan-Engine (stable-diffusion.cpp, seit 0.5.34): Aufrufe, Fehler, Zeiten
     ("audiocpp.log", 80),  # Ton und Sprache ueber Vulkan (audio.cpp, seit 0.5.35)
+    ("tela.log", 80),  # MiniMax H3 ueber tela (seit 1.9.11): Befehlszeilen ohne Prompt (@prompt.txt), Schritte, Fehler
     ("install.log", 120),
 ]
 
