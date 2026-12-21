@@ -28,7 +28,7 @@ from starlette.routing import Route
 import httpx
 
 from . import __version__, civitai, comfy, config, db, folders, hfsearch, i18n, jobs, loras, mesh_workers, registry, report, studio, wizard, hardware
-from . import cast
+from . import cast, video_stills
 from . import estimate
 from . import setup_assistant
 from . import scenario
@@ -234,6 +234,7 @@ API_FEATURES = [
     "minimax_engine",    # PUT /api/engine {"minimax_engine": "auto"|"tela"|"comfyui"}, Zustand GET /api/engine → minimax (1.9.11)
     "tela_int4",         # INT4-Fassung (W4A8) für tela auf RTX 30/40 mit höchstens 32 GB RAM, optionale Datei tela_int4 (1.9.12)
     "wizard_licensed",   # Assistent: Modelle mit Lizenzgrenze (MiniMax H3) mit bestätigter Lizenz, sonst license_hidden (1.9.12)
+    "reference_stills",  # Standbilder aus einem Video als Referenzbilder: POST /api/video/reference-stills (1.9.14)
 ]
 
 
@@ -1243,6 +1244,21 @@ async def restore_image(req: RestoreImageRequest) -> Job:
                                    "Schärfen.", "Please choose at least one step: remove damage, colorize or "
                                    "sharpen."))
     return await jobs.submit("restore", _job_params(req))
+
+
+@app.post("/api/video/reference-stills")
+async def video_reference_stills(body: dict[str, Any]) -> dict[str, Any]:
+    """Standbilder aus einem Video als Referenzbilder (seit 1.9.14): asset_id (Video, auch hochgeladen), count (1–9,
+    Vorgabe 4), project_id (optional: Ablage im Projektordner). Wählt Bilder mit gut sichtbarem, scharfem Gesicht,
+    verschieden in Zeit, Kopfdrehung und Ausschnitt, ohne Gesicht die schärfsten (nur CPU, video_stills). Für MiniMax H3
+    Referenz: Aussehen aus dem Video, Bewegung aus dem Prompt (das Vorlagenvideo <Video 1> gibt dagegen die Bewegung
+    vor). Antwort: assets (neue Bilder, das beste frontale zuerst), stills (Zeit, Augenabstand, Kopfdrehung je Bild)."""
+    try:
+        return await asyncio.to_thread(video_stills.reference_stills, str(body.get("asset_id") or ""),
+                                       int(body.get("count") or video_stills.DEFAULT_COUNT),
+                                       str(body.get("project_id") or "") or None)
+    except video_stills.StillsError as e:
+        raise HTTPException(422, str(e)) from e
 
 
 @app.post("/api/video/upscale", response_model=Job)

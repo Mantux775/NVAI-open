@@ -17,7 +17,7 @@ export interface LoraRef {
 /** Die vier Modi, die wirklich etwas erzeugen. */
 export type GenKind = 'image' | 'audio' | 'speech' | 'video' | '3d'
 // Wofür "Prompt ausbauen" schreibt (server/nvai/prompt_targets.py)
-export type ExpandTarget = 'image' | 'video' | 'video_sound' | 'video_multishot' | 'video_start' | 'sfx' | 'music' | 'music_sa3' | '3d' | 'translate'
+export type ExpandTarget = 'image' | 'video' | 'video_sound' | 'video_multishot' | 'video_start' | 'sfx' | 'music' | 'music_sa3' | '3d' | 'translate' | 'minimax'
 
 export interface Job {
   id: string
@@ -55,6 +55,18 @@ export interface JobResume {
   label?: string
   at?: number
   bytes?: number
+}
+
+/** Antwort von api.referenceStills (seit 1.9.14) */
+export interface ReferenceStills {
+  assets: Asset[]
+  stills: { asset_id: string; time: number; eyes?: number | null; yaw?: number | null; frontal?: boolean | null
+    eyes_open?: boolean | null }[]
+  with_face: number
+  looked: number
+  duration?: number | null
+  width?: number
+  height?: number
 }
 
 export interface Asset {
@@ -1087,6 +1099,8 @@ export interface VideoParams {
   // ergänzt der Server die Empfehlung des Modells.
   sparse_attention?: SparseAttention | null
   int8_attention?: boolean | null
+  /** MiniMax H3 FL2VA (seit 1.9.14): false = Prompt nicht ins MiniMax-Format bringen; null = an */
+  minimax_format?: boolean | null
   recommended?: boolean
   // Nur LTX-2.5 (features des Modells)
   end_image_asset_id?: string | null
@@ -1846,6 +1860,10 @@ export const api = {
     req<Job>('/api/generate/face-fix', { method: 'POST', body: JSON.stringify(body) }),
   /** Charakterblatt (seit 1.8.5, Auftrag character_sheet): Nahaufnahme und vier Ansichten, kleine Gesichter
    *  nachgerechnet; als Referenz fürs Video */
+  /** Standbilder aus einem Video als Referenzbilder (seit 1.9.14, nur CPU): Aussehen aus dem Video, Bewegung aus dem
+   *  Prompt (MiniMax H3 Referenz); das beste frontale Bild zuerst */
+  referenceStills: (body: { asset_id: string; count?: number; project_id?: string | null }) =>
+    req<ReferenceStills>('/api/video/reference-stills', { method: 'POST', body: JSON.stringify(body) }),
   characterSheet: (body: { description: string; photo_asset_id?: string | null; count?: number;
     project_id?: string | null; seed?: number | null }) =>
     req<Job>('/api/generate/character-sheet', { method: 'POST', body: JSON.stringify(body) }),

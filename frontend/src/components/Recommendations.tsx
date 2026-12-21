@@ -745,17 +745,33 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
         'In EU, UK, Südkorea und USA ohne eigene Lizenz verboten, Ergebnisse nicht veröffentlichen. Auf NVIDIA RTX '
           + '30/40/50 rechnet seit 1.9.11 tela statt ComfyUI (Spark + LiteCa), auf RTX 50 mit seiner NVFP4-Fassung: 5,2 s in '
           + '1344 × 768 in rund 4,5 statt 9 min; einmal rund 600 MB laden, wählbar unter Modelle → Deine Hardware. '
-          + 'Vorgewählt sind 20 Schritte; 3 s in 1920 × 1088 in rund 11 min (16 GB; mehr Grafikspeicher trägt längere '
-          + 'Clips). Von den Turbo-LoRAs wird abgeraten: In 1080p fehlten '
+          + 'Vorgewählt sind 20 Schritte; 5,2 s in 1920 × 1088 in rund 11 min (16 GB, am Stück bis 7,3 s). Von den '
+          + 'Turbo-LoRAs wird abgeraten: In 1080p fehlten '
           + 'damit Nebenhandlung (kein Dampf) und viel vom Ton. Es neigt zu Zeitlupe (24 fps, aber halb so viel Bewegung '
           + 'wie LTX-2.5): Tempo in den Prompt hob die Explosion um 30–55 %; FastH3 bewegt sich fast wie LTX.',
         'Prohibited in the EU, UK, South Korea and USA without a separate license; do not publish results. On NVIDIA '
           + 'RTX 30/40/50 tela computes instead of ComfyUI since 1.9.11 (Spark + LiteCa), on RTX 50 with its NVFP4 version: '
           + '5.2 s at 1344 × 768 in about 4.5 instead of 9 min; downloads about 600 MB once, selectable under Models → '
-          + 'Your hardware. Preselected are 20 steps; 3 s at 1920 × 1088 in about 11 min (16 GB; more video memory '
-          + 'carries longer clips). The turbo LoRAs are not recommended: at 1080p '
+          + 'Your hardware. Preselected are 20 steps; 5.2 s at 1920 × 1088 in about 11 min (16 GB, in one pass up to '
+          + '7.3 s). The turbo LoRAs are not recommended: at 1080p '
           + 'they lost side action (no steam) and much of the sound. It tends to slow motion (24 fps, but half the motion '
           + 'of LTX-2.5): pace in the prompt raised the explosion by 30–55 %; FastH3 moves almost like LTX.',
+      ),
+    },
+    {
+      head: t('MiniMax H3: Bildqualität', 'MiniMax H3: picture quality'),
+      text: t(
+        'Am meisten bringt das Prompt-Format von MiniMax (drei Felder, Sprecher als (S1), Gesprochenes in '
+          + '<d>[English] …</d>): Schärfe im Gesicht +14 bis +32 %, ohne Mehrzeit. Seit 1.9.14 wandelt NVAI-open einen '
+          + 'Fließtext selbst um (Schalter „Prompt im MiniMax-Format senden“), „Prompt ausbauen“ schreibt es aus einer '
+          + 'Idee. Gesichter ab rund 200 px, schnelle Bewegung meiden. Ohne sichtbaren Gewinn blieben INT8 statt NVFP4, '
+          + 'ohne Spark/LiteCa, mehr Schritte, CFG über 1, der fp16-VAE und das volle Modell. 2,3 s in 1920 × 1088: '
+          + '3:28 min (NVFP4) bzw. 4:14 min (INT8).',
+        'MiniMax’s prompt format helps most (three fields, speakers as (S1), spoken words in <d>[English] …</d>): '
+          + 'face sharpness +14 to +32 %, no extra time. Since 1.9.14 NVAI-open converts plain prose by itself (switch '
+          + '“Send the prompt in the MiniMax format”), “Expand prompt” writes it from an idea. Keep faces about 200 px '
+          + 'or larger, avoid fast motion. No visible gain from INT8 instead of NVFP4, no Spark/LiteCa, more steps, CFG '
+          + 'above 1, the fp16 VAE or the full model. 2.3 s at 1920 × 1088: 3:28 min (NVFP4) or 4:14 min (INT8).',
       ),
     },
     {
@@ -769,6 +785,20 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
           + 'person (“＋ Create character sheet”, small faces recomputed automatically) the character. Bind each person '
           + 'to a mannequin color (“the woman from <Picture 1> is the red figure in <Video 1>”) and say “exactly two '
           + 'people”. 8 s at 1344 × 768 in about 31 min on 16 GB.',
+      ),
+    },
+    {
+      // seit 1.9.14 (Standbilder aus einem Video, gemessen 21.12.2026 auf 16 GB über tela)
+      head: t('MiniMax H3 Referenz: Aussehen aus einem Video', 'MiniMax H3 Reference: the look from a video'),
+      text: t(
+        '„＋ Standbilder aus einem Video“ unter den Referenzbildern zieht scharfe Bilder der Person aus einem Clip; alle '
+          + 'im Prompt als dieselbe Person ansprechen, die Bewegung beschreibt der Prompt. Gemessen: Vier Standbilder aus '
+          + 'einem Clip bis zur Hüfte gaben einen Gang in ganzer Figur, 5,2 s in 768 × 1344 in 5 min (tela, NVFP4). Was '
+          + 'die Person in den Standbildern hält, nimmt sie mit: sagen, was die Hände tun.',
+        '“＋ Stills from a video” below the reference images pulls sharp frames of the person out of a clip; address them '
+          + 'all as the same person, the prompt describes the motion. Measured: four stills from a waist-up clip gave a '
+          + 'full-body walk, 5.2 s at 768 × 1344 in 5 min (tela, NVFP4). What the person holds in the stills comes along: '
+          + 'say what the hands do.',
       ),
     },
     {

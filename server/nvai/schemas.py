@@ -253,6 +253,11 @@ class GenerateVideoRequest(BaseModel):
         None, description="Nur Videomodelle mit features.int8_attention: dichte Attention in INT8 (comfy-kitchen, "
                           "ComfyUIs „Model Attention Backend“), mit Sparse Attention fuer deren dichte Teile; "
                           "None = laut Empfehlung")
+    minimax_format: bool | None = Field(
+        None, description="Seit 1.9.14, nur MiniMax H3 FL2VA: Prompt vor dem Rechnen ins Format von MiniMax bringen (drei "
+                          "Felder, Sprecher (S1), Gesprochenes in <d>[Sprache] ...</d>; gemessen schärfere Gesichter, keine "
+                          "Mehrzeit). None = an; False = den Prompt genau so senden. Ein Prompt, der schon "
+                          "integrated_multimodal_description enthält, bleibt immer, wie er ist")
     recommended: bool = Field(
         True, description="Empfohlene Einstellungen des Modells (features.recommended, auf die Grafikkarte "
                           "zugeschnitten) fuer alles, was der Auftrag offen laesst: LoRAs (nur ohne eigene LoRAs und "
@@ -592,7 +597,7 @@ class VhsRequest(BaseModel):
 
 
 ExpandTarget = Literal["image", "video", "video_sound", "video_multishot", "video_start", "sfx", "music",
-                       "music_sa3", "3d", "translate", "storyboard", "social"]
+                       "music_sa3", "3d", "translate", "storyboard", "social", "minimax"]
 
 
 class ScenarioPlanRequest(BaseModel):
@@ -611,7 +616,8 @@ class ExpandPromptRequest(BaseModel):
                     "(LTX-2.5, mit Ton), video_multishot (LTX-2.5, 2-4 Einstellungen mit Schnitten "
                     "und Ton), video_start (nur Bewegung, liest das Startbild in "
                     "reference_asset_ids mit), sfx (Stable Audio), music (wie music_sa3), "
-                    "3d (Bild fuer ein Mesh: ein Objekt, kein Boden, kein Schatten)",
+                    "3d (Bild fuer ein Mesh: ein Objekt, kein Boden, kein Schatten), minimax (MiniMax H3: drei Felder "
+                    "im Format von MiniMax, Sprecher (S1), Gesprochenes in <d>[Sprache] ...</d>)",
     )
     width: int = Field(1024, ge=256, le=2560, multiple_of=8,  # wie GenerateImageRequest (HiDream-O1 bis 2560)
                        description="Geplantes Format -- der Upsampler richtet den Bildaufbau danach")

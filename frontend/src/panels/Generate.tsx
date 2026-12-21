@@ -29,6 +29,7 @@ import { ModelTip, Recommendations } from '../components/Recommendations'
 import { ModelEstimate } from '../components/HardwareInfo'
 import { Lightbox } from '../components/Lightbox'
 import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
+import { VideoStillsMaker } from '../components/VideoStillsMaker'
 import { CastWorkspace } from './Cast'
 import { GreenscreenWorkspace } from './Greenscreen'
 import { BLOCKING_WORKFLOW, BlockingGuide, blockingModel, takesBlocking } from '../components/BlockingGuide'
@@ -496,6 +497,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [loraPicks, setLoraPicks] = useState<LoraRef[]>([])
   // Beschleuniger für Videomodelle, die sie kennen (MiniMax H3); beim Wechsel aufs Modell mit dessen Empfehlung belegt
   const [sparse, setSparse] = useState<SparseAttention | ''>('')
+  // MiniMax H3 FL2VA (seit 1.9.14): Prompt im Format von MiniMax senden (minimax_prompt.py); gemessen schärfere Gesichter
+  const [mmFormat, setMmFormat] = useState(true)
   const [int8, setInt8] = useState(false)
   // "Prompt ausbauen": vorheriger Prompt zum Zurücknehmen, Laufzeit der letzten Runde
   const [expanding, setExpanding] = useState(false)
@@ -1168,16 +1171,19 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       alive = false
     }
   }, [wayStart, sourceId, sourceImages])
+  // Videos zur Auswahl auch für MiniMax H3 Referenz (Layout-Video, Standbilder aus einem Video; seit 1.9.14): vorher nur
+  // für LTX-2.5 geladen, die Auswahl des Layout-Videos bot dort nur frisch hochgeladene an
+  const wantVideos = isLtx25 || !!vfeat?.guide_video || (mode === 'video' && (vfeat?.references ?? 0) > 0)
   useEffect(() => {
     // auch hochgeladene Aufnahmen (WAV, MP3 …: kind upload, nach Endung; seit 1.9.3, vorher nur erzeugte Töne)
     if (isLtx25) api.assetPage({ media: 'audio', limit: 60, offset: 0 }).then(setAudioAssets).catch(() => setAudioAssets([]))
-    if (isLtx25) api.assets('video', 30).then(setVideoAssets).catch(() => setVideoAssets([]))
-    if (isLtx25) {
+    if (wantVideos) api.assets('video', 30).then(setVideoAssets).catch(() => setVideoAssets([]))
+    if (wantVideos) {
       api.assets('upload', 60)
         .then((up) => setLayoutUploads(up.filter((a) => /\.(mp4|mov|mkv|webm|avi)$/i.test(a.filename))))
         .catch(() => setLayoutUploads([]))
     }
-  }, [isLtx25, results])
+  }, [isLtx25, wantVideos, results])
   // Aufnahmen, aus denen sich eine Stimme übernehmen lässt: Ton (auch eigene Sprecherzeilen), Videos mit Ton, Uploads
   useEffect(() => {
     if (mode !== 'speech') return
@@ -1440,10 +1446,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
 
   // Prompt ausbauen geht mit jedem Modell, braucht aber die Upsampler-Datei von FLUX 3.
   const canExpand = models.some((m) => m.files.some((f) => f.installed && f.file.includes('upsampler')))
+  const mmFl2va = selected?.family === 'minimax_h3' || selected?.family === 'minimax_h3_fast'
   const expandTarget: ExpandTarget =
     mode === 'image' ? 'image'
       : mode === '3d' ? '3d'
         : mode === 'audio' ? (selected?.family === 'stable_audio3' ? 'music_sa3' : 'sfx')
+          : mmFl2va ? 'minimax'
           : effMultishot ? 'video_multishot'
             : effStart ? 'video_start'
               : selected?.family === 'ltx25' || selected?.family === 'ltx23' ? 'video_sound' : 'video'
@@ -2283,6 +2291,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           loras: activeLoras,
           sparse_attention: sparse && vfeat?.sparse_attention?.includes(sparse) ? sparse : null,
           int8_attention: vfeat?.int8_attention ? int8 : null,
+          // MiniMax-Format (seit 1.9.14): nur ausdrücklich aus schicken, sonst wandelt der Server um
+          minimax_format: mmFl2va && !mmFormat ? false : null,
           // Alles steht ausdrücklich da (die Empfehlung ist oben vorgewählt), der Server ergänzt nichts
           recommended: false,
           master,
@@ -3285,6 +3295,19 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           if (ids.length === 1) setRefIds((r) => (r.includes(ids[0]) || r.length >= maxRefs ? r : [...r, ids[0]]))
         }} />
       )}
+      {mode === 'video' && (
+        // Standbilder aus einem Video (seit 1.9.14): Aussehen aus dem Video, Bewegung aus dem Prompt; kommen gleich in
+        // die Auswahl, der Satz mit ihren <Picture n> auf Wunsch vorn in den Prompt
+        <VideoStillsMaker projectId={projectId || null} used={refIds.length} room={maxRefs - refIds.length}
+          uploadFolder={projects.find((x) => x.id === projectId)?.folder ?? undefined}
+          videos={[...layoutUploads, ...videoAssets].map((a) => ({ id: a.id,
+            label: String(a.meta?.original_name || a.prompt || a.filename).slice(0, 60) }))}
+          onDone={(ids) => {
+            loadSources()
+            setRefIds((r) => [...r, ...ids.filter((x) => !r.includes(x))].slice(0, maxRefs))
+          }}
+          onSentence={(text) => setPrompt((cur) => (cur.includes(text) ? cur : cur.trim() ? `${text} ${cur.trim()}` : text))} />
+      )}
       <div className="row-between source-actions">
         <button className="btn small ghost" onClick={() => fileInput.current?.click()}>
           {t('Bild hochladen', 'Upload image')}
@@ -4048,6 +4071,16 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               </label>
             )}
           </div>
+        )}
+        {mode === 'video' && mmFl2va && (
+          <label className="check" title={t('Bringt den Prompt vor dem Rechnen in das Format, das MiniMax vorgibt: drei Felder (Bild, Geräusche, Musik), Sprecher als (S1), Gesprochenes in <d>[English] …</d>. Gemessen: Gesichter schärfer (+26 % bei der automatischen Umwandlung), keine Mehrzeit. Ein Prompt, der schon so geschrieben ist, bleibt, wie er ist.',
+            'Brings the prompt into the format MiniMax specifies before rendering: three fields (picture, sounds, music), speakers as (S1), spoken words in <d>[English] …</d>. Measured: sharper faces (+26 % with the automatic conversion), no extra time. A prompt already written that way stays as it is.')}>
+            <input type="checkbox" checked={mmFormat} onChange={(e) => setMmFormat(e.target.checked)} />
+            <span>
+              {t('Prompt im MiniMax-Format senden', 'Send the prompt in the MiniMax format')}{' '}
+              <span className="muted small">{t('— empfohlen, schärfere Gesichter', '— recommended, sharper faces')}</span>
+            </span>
+          </label>
         )}
         {mode === 'video' && (
           <label className="check" title={t('Speichert das Video zusätzlich Bild für Bild ohne Kompression (FFV1, Ton als Float-PCM). Das Studio schneidet und exportiert daraus: gemessen 42,3 statt 37,7 dB PSNR beim YouTube-Export, Anschluss-Startbilder pixelgenau. Kostet Platz: rund 32 MB je Sekunde bei 1080p, 16 MB bei 720p (5 s 1080p: 162 statt 10 MB).',

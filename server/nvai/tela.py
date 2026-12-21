@@ -345,6 +345,8 @@ async def _run(args: list[str], cwd: Path, on_progress: Callable[[float, str], N
             log.write(f"abgebrochen nach {time.monotonic() - t0:.1f} s\n")
             raise
         log.write(f"Ende rc={rc} nach {time.monotonic() - t0:.1f} s\n")
+    if last_step[1]:
+        info["tela_steps_total"] = last_step[1]  # Schritte aller Fenster zusammen (20 je Fenster bei 20 Schritten)
     return rc, tail, info
 
 
@@ -416,6 +418,10 @@ async def run(entry: dict[str, Any], p: dict[str, Any],
         if rc != 0 or not raw.exists() or raw.stat().st_size == 0:
             raise _failed(tail)
         meta.update(info)
+        if info.get("tela_steps_total") and meta.get("steps"):
+            # Fenster (seit 1.9.14 in der Clip-Info): passt ein Clip nicht am Stück, rechnet tela in Fenstern mit
+            # möglichen Sprüngen an den Grenzen (docs/MINIMAX_LONG_CLIPS.md)
+            meta["tela_windows"] = max(1, round(int(info["tela_steps_total"]) / int(meta["steps"])))
         on_progress(0.95, t("speichert (Master und MP4)", "saving (master and MP4)"))
         fin = await asyncio.to_thread(
             _finish, str(raw), str(out), str(master), str(workflows.VIDEO_CRF),

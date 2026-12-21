@@ -8,6 +8,7 @@
     python face_tools.py frame <video> <sekunden> <breite> <ziel.png>
     python face_tools.py video <video> <schlüsselbild.png> <schlüssel_neu.png> <gesichter-json> <breite> <ziel.mp4>
     python face_tools.py eyes <video> <zeiten-json>
+    python face_tools.py stills <video> <ordner> <anzahl>   (Standbilder als Referenzbilder, seit 1.9.14)
 
 Hintergrund: In 1344 × 768 hatte ein Gesicht ab den Knien rund 105 px,
 ein Auge 10 px; das Videomodell rechnet in Einheiten von 32 × 32 px und verlor die Pupillen ab dem ersten Bild, jeder
@@ -21,6 +22,7 @@ Ausgabe: eine JSON-Zeile.
 from __future__ import annotations
 
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -679,6 +681,172 @@ def check(video: str) -> dict[str, Any]:
             "faces": faces}
 
 
+STILLS_LOOK = 160         # höchstens so viele Bilder eines Videos ansehen, gleichmäßig verteilt
+STILLS_SCAN_S = 300.0     # längere Videos nur bis hier durchsehen
+STILLS_WORK = 960         # längere Seite für YuNet und die Schärfe
+STILLS_MAX_SHORT = 2048   # gespeichert höchstens so groß (kurze Seite); mehr nimmt MiniMax H3 auch mit "max" nicht
+STILLS_MIN_EYES = 12.0    # Augenabstand in Pixeln des Videos, darunter taugt ein Gesicht nicht als Vorlage
+STILLS_FRONTAL = 0.12     # |Nase − Augenmitte| / Augenabstand, darunter gilt ein Gesicht als frontal
+STILLS_OPEN_EYES = 25.0   # erst ab diesem Augenabstand (Arbeitsgröße) findet die Augen-Kaskade offene Augen sicher
+
+
+def _upright(fr: Any) -> np.ndarray:
+    """Ein Bild des Videos in BGR, aufrecht: Handyvideos tragen die Drehung nur als Anzeigematrix. PyAV liefert sie als
+    rotation (Grad gegen den Uhrzeigersinn wie av_display_rotation_get), ffmpeg dreht beim Abspielen um das Negative."""
+    img = fr.to_ndarray(format="bgr24")
+    k = int(round(float(getattr(fr, "rotation", 0) or 0) / 90.0)) % 4
+    return np.ascontiguousarray(np.rot90(img, k)) if k else img
+
+
+def stills(video: str, out_dir: str, count: int) -> dict[str, Any]:
+    """Standbilder eines Videos als Referenzbilder (seit 1.9.14). Anlass: Ein Tester wollte wie bei Cloud-Diensten einen
+    Clip als Referenz geben, aus dem nur das Aussehen der Person kommt; die Bewegung sollte neu aus dem Prompt entstehen.
+    Das Vorlagenvideo von MiniMax H3 Referenz (<Video 1>) gibt dagegen Kamera und Bewegung vor.
+    Erster Durchgang über höchstens STILLS_LOOK Bilder: das größte plausible Gesicht (YuNet wie image_faces), Schärfe im
+    Gesicht (Laplace-Varianz auf 128 × 128, sonst gewönnen große Gesichter allein durch ihre Größe), Kopfdrehung aus den
+    Gesichtspunkten (Nase gegen Augenmitte), offene Augen (Augen-Kaskade, nur bei großen Gesichtern). Gewählt wird zuerst
+    das beste frontale Bild, dann jeweils das beste, das sich in der Zeit (Abstand gegen Länge / Anzahl), in der
+    Kopfdrehung oder in der Gesichtsgröße (nah: Gesicht, weit: Kleidung) von den gewählten unterscheidet; fast gleiche
+    fallen weg. Ohne Gesicht: die schärfsten Bilder, über die
+    Länge verteilt. Zweiter Durchgang: die gewählten Bilder in voller Größe als PNG (das Video wird nicht im Speicher
+    gehalten). Reihenfolge: das frontale zuerst, die übrigen nach der Zeit."""
+    import av
+    count = max(1, min(9, int(count)))
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    cands: list[dict[str, Any]] = []
+    det, det_size = None, (0, 0)
+    with av.open(video) as c:
+        st = c.streams.video[0]
+        st.thread_type = "AUTO"
+        fps = float(st.average_rate or 24)
+        if st.duration and st.time_base:
+            dur = float(st.duration * st.time_base)
+        else:
+            dur = float(c.duration) / av.time_base if c.duration else 0.0
+        total = int(st.frames or round(min(dur, STILLS_SCAN_S) * fps) or 0)
+        step = max(1, min(total, int(STILLS_SCAN_S * fps)) // STILLS_LOOK) if total else max(1, int(round(fps / 4)))
+        for i, fr in enumerate(c.decode(video=0)):
+            t = float(fr.time) if fr.time is not None else i / fps
+            if t > STILLS_SCAN_S:
+                break
+            if i % step:
+                continue
+            img = _upright(fr)
+            h, w = img.shape[:2]
+            s = min(1.0, STILLS_WORK / max(h, w))
+            small = img if s >= 1.0 else cv2.resize(img, (max(1, round(w * s)), max(1, round(h * s))),
+                                                    interpolation=cv2.INTER_AREA)
+            sh, sw = small.shape[:2]
+            gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+            cand: dict[str, Any] = {"index": i, "time": t, "w": w, "h": h,
+                                    "sharp_all": float(cv2.Laplacian(gray, cv2.CV_64F).var())}
+            cands.append(cand)
+            if not YUNET.exists():
+                continue
+            if det is None or det_size != (sw, sh):
+                det, det_size = _yunet((sw, sh), 0.7), (sw, sh)
+            try:
+                _, found = det.detect(small)
+            except cv2.error:
+                found = None
+            best = None
+            for r in found if found is not None else []:
+                if not 0.3 <= float(np.hypot(r[4] - r[6], r[5] - r[7])) / max(float(r[2]), 1.0) <= 0.75:
+                    continue  # wie image_faces: Explosionen und Fäuste kamen sonst als Gesicht durch
+                if best is None or r[2] * r[3] > best[2] * best[3]:
+                    best = r
+            if best is None:
+                continue
+            x, y, bw, bh = (float(v) for v in best[:4])
+            x0, y0 = max(0, int(x)), max(0, int(y))
+            roi = gray[y0:max(y0 + 1, int(y + bh)), x0:max(x0 + 1, int(x + bw))]
+            if roi.size < 16:
+                continue
+            eyes = float(np.hypot(best[4] - best[6], best[5] - best[7]))
+            cand.update(
+                face={"x": round(x / s), "y": round(y / s), "w": round(bw / s), "h": round(bh / s)},
+                eyes=eyes / s,
+                face_sharp=float(cv2.Laplacian(cv2.resize(roi, (128, 128), interpolation=cv2.INTER_AREA),
+                                               cv2.CV_64F).var()),
+                yaw=float((best[8] - (best[4] + best[6]) / 2) / max(eyes, 1.0)))
+            if eyes >= STILLS_OPEN_EYES:
+                cand["eyes_open"] = _eye_pair(gray, {"x": x0, "y": y0, "w": int(bw), "h": int(bh)}) is not None
+    if not cands:
+        raise SystemExit("Video ohne Bild")
+    faces = [k for k in cands if k.get("face") and k["eyes"] >= STILLS_MIN_EYES]
+    pool = faces or cands
+    if faces:
+        med = float(np.median([k["face_sharp"] for k in faces])) or 1.0
+        top = max(k["eyes"] for k in faces)
+        for k in faces:
+            # oben angeschnittener Kopf (Gesichtskasten fast am Rand): Haare und Kopfform fehlen in der Vorlage
+            cut = 0.85 if k["face"]["y"] < 0.15 * k["face"]["h"] else 1.0
+            k["quality"] = min(k["face_sharp"] / med, 2.0) * (k["eyes"] / top) ** 0.5 * cut * (
+                1.15 if k.get("eyes_open") else 1.0)
+    else:
+        med = float(np.median([k["sharp_all"] for k in cands])) or 1.0
+        for k in cands:
+            k["quality"] = min(k["sharp_all"] / med, 2.0)
+    span = max(dur, cands[-1]["time"] - cands[0]["time"], 1e-3)
+    gap = span / count
+    frontal = [k for k in pool if k.get("face") and abs(k["yaw"]) < STILLS_FRONTAL]
+    picked = [max(frontal or pool, key=lambda k: k["quality"])]
+    while len(picked) < count:
+        best_k, best_v = None, 0.0
+        for k in pool:
+            if any(k is p for p in picked):
+                continue
+            d_t = min(abs(k["time"] - p["time"]) for p in picked) / gap
+            d_y = d_s = 0.0
+            if k.get("face"):
+                d_y = min(abs(k["yaw"] - p.get("yaw", 0.0)) for p in picked) / 0.3
+                # andere Gesichtsgröße = anderer Ausschnitt: nah zeigt das Gesicht, weit die Kleidung
+                d_s = min(abs(math.log(k["eyes"] / p["eyes"])) for p in picked if p.get("face")) / math.log(1.6) \
+                    if any(p.get("face") for p in picked) else 0.0
+            div = min(1.0, max(d_t, d_y, d_s))
+            if div < 0.25:
+                continue  # fast dasselbe Bild
+            v = k["quality"] * (0.4 + 0.6 * div)
+            if v > best_v:
+                best_k, best_v = k, v
+        if best_k is None:
+            break
+        picked.append(best_k)
+    picked = picked[:1] + sorted(picked[1:], key=lambda k: k["time"])
+    want = {k["index"]: n for n, k in enumerate(picked)}
+    files: dict[int, str] = {}
+    with av.open(video) as c:
+        c.streams.video[0].thread_type = "AUTO"
+        for i, fr in enumerate(c.decode(video=0)):
+            if i in want:
+                img = _upright(fr)
+                h, w = img.shape[:2]
+                s = min(1.0, STILLS_MAX_SHORT / min(h, w))
+                if s < 1.0:
+                    img = cv2.resize(img, (round(w * s), round(h * s)), interpolation=cv2.INTER_AREA)
+                path = out / f"still_{want[i] + 1}.png"
+                ok, buf = cv2.imencode(".png", img)
+                if not ok:
+                    raise SystemExit("PNG nicht schreibbar")
+                buf.tofile(str(path))  # tofile statt imwrite: Pfade mit Umlauten
+                files[i] = str(path)
+                if len(files) == len(want):
+                    break
+    result = []
+    for k in picked:
+        if k["index"] not in files:
+            continue
+        item: dict[str, Any] = {"file": files[k["index"]], "time": round(k["time"], 3),
+                                "quality": round(k["quality"], 3)}
+        if k.get("face"):
+            item.update(face=k["face"], eyes=round(k["eyes"], 1), yaw=round(k["yaw"], 3),
+                        frontal=abs(k["yaw"]) < STILLS_FRONTAL, eyes_open=k.get("eyes_open"))
+        result.append(item)
+    return {"duration": round(span, 3), "fps": round(fps, 3), "width": cands[0]["w"], "height": cands[0]["h"],
+            "looked": len(cands), "with_face": len(faces), "stills": result}
+
+
 def main(argv: list[str]) -> None:
     cmd = argv[0] if argv else ""
     if cmd == "detect" and len(argv) == 2:
@@ -699,6 +867,8 @@ def main(argv: list[str]) -> None:
         result = check(argv[1])
     elif cmd == "image-faces" and len(argv) == 2:
         result = image_faces(argv[1])
+    elif cmd == "stills" and len(argv) == 4:
+        result = stills(argv[1], argv[2], int(argv[3]))
     elif cmd == "prepare-person" and len(argv) == 4:
         result = prepare_person(argv[1], json.loads(argv[2]), argv[3])
     elif cmd == "composite-person" and len(argv) == 6:

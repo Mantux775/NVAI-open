@@ -57,6 +57,8 @@ Copy-Item "$repo\docs\SETTINGS.md" "$app\docs\"
 # ... since 1.9.3 the music video recipe, guide("music_video"), and the green screen page, guide("greenscreen")
 Copy-Item "$repo\docs\MUSIC_VIDEO.md" "$app\docs\"
 Copy-Item "$repo\docs\GREENSCREEN.md" "$app\docs\"
+# ... since 1.9.14 the MiniMax H3 page with the overview for agents, guide("minimax")
+Copy-Item "$repo\docs\MINIMAX_QUALITY.md" "$app\docs\"
 
 # Web interface - must be built beforehand (npm run build); testers need no Node
 if (-not (Test-Path "$repo\frontend\dist\index.html")) { throw "frontend\dist missing: run 'cd frontend; npm run build' first." }

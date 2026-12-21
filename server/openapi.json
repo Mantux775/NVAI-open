@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.9.11",
+  "version": "1.9.14",
   "x-api-version": 1
  },
  "paths": {
@@ -5070,6 +5070,49 @@
     }
    }
   },
+  "/api/video/reference-stills": {
+   "post": {
+    "summary": "Video Reference Stills",
+    "description": "Standbilder aus einem Video als Referenzbilder (seit 1.9.14): asset_id (Video, auch hochgeladen), count (1–9,\nVorgabe 4), project_id (optional: Ablage im Projektordner). Wählt Bilder mit gut sichtbarem, scharfem Gesicht,\nverschieden in Zeit, Kopfdrehung und Ausschnitt, ohne Gesicht die schärfsten (nur CPU, video_stills). Für MiniMax H3\nReferenz: Aussehen aus dem Video, Bewegung aus dem Prompt (das Vorlagenvideo <Video 1> gibt dagegen die Bewegung\nvor). Antwort: assets (neue Bilder, das beste frontale zuerst), stills (Zeit, Augenabstand, Kopfdrehung je Bild).",
+    "operationId": "video_reference_stills_api_video_reference_stills_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "type": "object",
+        "title": "Body"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Video Reference Stills Api Video Reference Stills Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/video/upscale": {
    "post": {
     "summary": "Upscale Video",
@@ -9798,10 +9841,11 @@
        "3d",
        "translate",
        "storyboard",
-       "social"
+       "social",
+       "minimax"
       ],
       "title": "Target",
-      "description": "Wofuer: image (Bildbeschreibung), video (Wan, LTX-Video), video_sound (LTX-2.5, mit Ton), video_multishot (LTX-2.5, 2-4 Einstellungen mit Schnitten und Ton), video_start (nur Bewegung, liest das Startbild in reference_asset_ids mit), sfx (Stable Audio), music (wie music_sa3), 3d (Bild fuer ein Mesh: ein Objekt, kein Boden, kein Schatten)",
+      "description": "Wofuer: image (Bildbeschreibung), video (Wan, LTX-Video), video_sound (LTX-2.5, mit Ton), video_multishot (LTX-2.5, 2-4 Einstellungen mit Schnitten und Ton), video_start (nur Bewegung, liest das Startbild in reference_asset_ids mit), sfx (Stable Audio), music (wie music_sa3), 3d (Bild fuer ein Mesh: ein Objekt, kein Boden, kein Schatten), minimax (MiniMax H3: drei Felder im Format von MiniMax, Sprecher (S1), Gesprochenes in <d>[Sprache] ...</d>)",
       "default": "image"
      },
      "width": {
@@ -10989,6 +11033,18 @@
       ],
       "title": "Int8 Attention",
       "description": "Nur Videomodelle mit features.int8_attention: dichte Attention in INT8 (comfy-kitchen, ComfyUIs „Model Attention Backend“), mit Sparse Attention fuer deren dichte Teile; None = laut Empfehlung"
+     },
+     "minimax_format": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Minimax Format",
+      "description": "Seit 1.9.14, nur MiniMax H3 FL2VA: Prompt vor dem Rechnen ins Format von MiniMax bringen (drei Felder, Sprecher (S1), Gesprochenes in <d>[Sprache] ...</d>; gemessen schärfere Gesichter, keine Mehrzeit). None = an; False = den Prompt genau so senden. Ein Prompt, der schon integrated_multimodal_description enthält, bleibt immer, wie er ist"
      },
      "recommended": {
       "type": "boolean",

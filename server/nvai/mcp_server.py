@@ -66,7 +66,14 @@ server = MCPServer(
         "measured on an RTX 5060 Ti 5.2 s at 1344 x 768 in 266 s with its NVFP4 version (recommended on RTX 50, optional "
         "file tela_nvfp4) or 306 s with INT8 instead of 532 s in ComfyUI. On RTX 30/40 with 32 GB of system RAM or less "
         "it uses tela's INT4 (W4A8) version when downloaded (optional file tela_int4, 11.8 instead of 21 GB, recommended "
-        "there, not measured). "
+        "there, not measured). Before a MiniMax H3 clip read guide(\"minimax\"): it suits calm shots with large faces "
+        "(about 200 px and up) and speech; its prompt goes out in MiniMax's own format (integrated_multimodal_description "
+        "with [Shot 1], speakers as (S1), spoken words in <d>[English] ...</d>, overall_soundscape, non_diegetic_music): "
+        "since 1.9.14 generate_video converts a plain prompt by itself (minimax_format), expand_prompt(target='minimax') "
+        "writes it from an idea; that gave sharper faces at no extra time; dense attention, more steps, CFG above 1, the FP16 VAE and the full "
+        "model brought nothing visible. "
+        "When you plan a job, call recommend(task) first (since 1.9.14): it names the measured best way for the task "
+        "on this computer (model, settings, limits, what to avoid, time on this card) and the alternatives. "
         "Call health() first: it shows the backend, the "
         "active models and the queue (short jobs such as images, sound, voice and 3D move ahead of queued videos "
         "since 1.9.2). On a computer you have not used before, system_check() also shows the "
@@ -1627,6 +1634,58 @@ async def edit_video(
 
 
 @server.tool()
+async def reference_stills(
+    asset_id: str | None = None,
+    video_path: str | None = None,
+    count: int = 4,
+    project_id: str | None = None,
+) -> dict[str, Any]:
+    """Takes stills of a person out of a video to use as reference images (since 1.9.14), so the appearance comes from
+    the video while the motion comes new from the prompt. CPU only, a few seconds.
+
+    Picks frames with a clearly visible, sharp face, as large as possible and different in time, head turn and framing
+    (close: the face, wide: the clothes); the best frontal one comes first, the rest in time order. Without any face:
+    the sharpest frames spread over the video. Check every still with view_asset and drop ones with a hand or an
+    object in front of the face, a blink or a cut-off head before you use them.
+
+    Main use: MiniMax H3 Reference (generate_video with reference_asset_ids). Address all stills in the prompt as the
+    same person ("the man from <Picture 1>, <Picture 2> and <Picture 3>, the same man seen at different moments, with
+    exactly his face and clothes"), then describe the new scene and motion. A sharp portrait photo of the person works
+    best as <Picture 1> before the stills. The guide video (guide_asset_id, <Video 1>) is the other way round: it
+    hands over camera and motion. Stills also work as references for image models such as FLUX 3.
+
+    Args:
+        asset_id: The video as an asset (list_assets, a generate_video result, an upload).
+        video_path: Or a local video file; it is uploaded first.
+        count: How many stills, 1 to 9 (default 4). MiniMax H3 Reference takes nine references in all.
+        project_id: A Studio project: the stills go into its folder.
+
+    Returns:
+        asset_ids and files of the new images, with time (s), eye distance (px) and head turn per still.
+    """
+    if not asset_id and not video_path:
+        return {"ok": False, "error": "asset_id or video_path is required"}
+    async with await _client() as c:
+        if video_path and not asset_id:
+            path = Path(video_path)
+            if not path.is_file():
+                return {"ok": False, "error": f"file not found: {video_path}"}
+            r = await c.post("/api/upload", files={"file": (path.name, path.read_bytes())}, timeout=600.0)
+            if r.status_code >= 400:
+                return {"ok": False, "error": r.text[:500]}
+            asset_id = r.json()["id"]
+        r = await c.post("/api/video/reference-stills",
+                         json={"asset_id": asset_id, "count": count, "project_id": project_id}, timeout=900.0)
+        if r.status_code >= 400:
+            return {"ok": False, "error": _detail(r)}
+        d = r.json()
+    files = await _asset_paths(d.get("assets") or [])
+    return {"ok": True, "asset_ids": [a["id"] for a in d.get("assets") or []], "files": files,
+            "stills": d.get("stills") or [], "with_face": d.get("with_face"), "video_asset_id": asset_id,
+            "hint": "Address all stills as the same person; check each with view_asset first."}
+
+
+@server.tool()
 async def greenscreen(
     ctx: Context,
     source_asset_id: str | None = None,
@@ -1813,8 +1872,11 @@ async def expand_prompt(
             video: motion only, reads the start image), 'sfx' (Stable Audio: sound
             tags), 'music_sa3' (Stable Audio 3: one
             sentence plus BPM, wordless choir at most; the length is added on generating)
-            or '3d' (an image prompt for one object without floor or shadow, then
-            image_to_3d). Measured 3-12 s each.
+            '3d' (an image prompt for one object without floor or shadow, then
+            image_to_3d) or 'minimax' (MiniMax H3: its own three fields integrated_multimodal_description,
+            overall_soundscape, non_diegetic_music, speakers as (S1), spoken words in <d>[English] ...</d>; since 1.9.14
+            generate_video also converts a plain MiniMax prompt by itself unless minimax_format=False). Measured 3-12 s
+            each.
 
     Returns:
         prompt (as given), expanded (the full description), seconds.
@@ -1952,6 +2014,7 @@ async def generate_video(
     loras: list[dict[str, Any]] | None = None,
     sparse_attention: str | None = None,
     int8_attention: bool | None = None,
+    minimax_format: bool | None = None,
     recommended: bool = True,
     end_image_asset_id: str | None = None,
     loop: bool = False,
@@ -2097,6 +2160,10 @@ async def generate_video(
         sparse_attention: 'sol-attn' (or 'veda' where the model lists it) for models with
             features.sparse_attention; empty = the model's recommendation.
         int8_attention: INT8 attention for models with features.int8_attention; empty = the recommendation.
+        minimax_format: MiniMax H3 FL2VA only (since 1.9.14): bring a plain prompt into MiniMax's own format before
+            rendering (three fields, speaker (S1), spoken words in <d>[English] ...</d>; measured sharper faces at no
+            extra time). Empty = on; False = send the prompt exactly as written. A prompt that already contains
+            integrated_multimodal_description is never changed; the sent form is in meta.prompt_sent.
         recommended: True (default) fills what the call leaves open with the model's measured recommendation
             (features.recommended; its LoRAs only when no loras and no steps are given, and only downloaded
             ones). False = exactly what the call says. The result's meta.recommended lists what was added.
@@ -2204,7 +2271,7 @@ async def generate_video(
         "fps": fps or d["fps"],
         "model_id": model_id, "seed": seed, "image_asset_id": image_asset_id,
         "reference_asset_ids": reference_asset_ids or [], "sparse_attention": sparse_attention,
-        "int8_attention": int8_attention, "recommended": recommended,
+        "int8_attention": int8_attention, "minimax_format": minimax_format, "recommended": recommended,
         "loras": loras or [], "end_image_asset_id": end_image_asset_id, "loop": loop,
         "quality": quality, "temporal_upscale": temporal_upscale, "fast_decode": fast_decode,
         "auto_duration": auto_duration, "audio_asset_id": audio_asset_id,
@@ -2506,10 +2573,11 @@ async def guide(topic: str = "studio") -> dict[str, Any]:
     """The detailed guide for agents, with the rules and measurements behind every recommendation (the same text as
     docs/CLAUDE_CODE.md on GitHub). Read guide("studio") and guide("video") before you build a Studio project from an
     idea, guide("images") before start images or other pictures, guide("settings") for the measured settings at a
-    glance, guide("best") for the best settings by task (images, video, sound, Studio, hardware) in short tables.
+    glance, guide("best") for the best settings by task (images, video, sound, Studio, hardware) in short tables,
+    guide("minimax") before a MiniMax H3 clip (what it is good for, its prompt format, measured settings and times).
 
     Args:
-        topic: studio, music_video, greenscreen, video, images, settings, best, workflow, audio, photos, 3d,
+        topic: studio, music_video, greenscreen, minimax, video, images, settings, best, workflow, audio, photos, 3d,
             hardware, licenses, errors; "topics" lists them with their headings. music_video is the whole recipe for a
             music video to the user's own song (lip sync, backing track, bar grid, eyes), with the MCP calls;
             greenscreen the settings and tips for keying people filmed in front of green.
@@ -2527,6 +2595,14 @@ async def guide(topic: str = "studio") -> dict[str, Any]:
             if path.exists():
                 return {"ok": True, "topic": "greenscreen", "text": path.read_text(encoding="utf-8")}
         return {"ok": False, "error": "The green screen page is missing from this installation (docs/GREENSCREEN.md)."}
+    if key in ("minimax", "minimax_h3", "minimax_quality", "h3"):
+        # docs/MINIMAX_QUALITY.md (seit 1.9.14, Nutzer: „dieses dokument soll am ende auch hilfe für die MCP
+        # Bots bieten. was ist gut für was.“): gemessene Einstellungen, Prompt-Format von MiniMax, Abschnitt für Agenten
+        for path in (config.ROOT / "docs" / "MINIMAX_QUALITY.md",
+                     Path(__file__).resolve().parents[2] / "docs" / "MINIMAX_QUALITY.md"):
+            if path.exists():
+                return {"ok": True, "topic": "minimax", "text": path.read_text(encoding="utf-8")}
+        return {"ok": False, "error": "The MiniMax page is missing from this installation (docs/MINIMAX_QUALITY.md)."}
     if key == "best":
         # docs/SETTINGS.md (seit 1.7.0): beste Einstellungen je Aufgabe, liegt wie CLAUDE_CODE.md im Programmordner
         for path in (config.ROOT / "docs" / "SETTINGS.md", Path(__file__).resolve().parents[2] / "docs" / "SETTINGS.md"):
@@ -2539,7 +2615,9 @@ async def guide(topic: str = "studio") -> dict[str, Any]:
     if key not in GUIDE_TOPICS:
         return {"ok": True, "topics": {**{k: list(v) for k, v in GUIDE_TOPICS.items()},
                                        "best": ["Best settings by task (docs/SETTINGS.md)"],
-                                       "music_video": ["Music video to your own song (docs/MUSIC_VIDEO.md)"]}}
+                                       "music_video": ["Music video to your own song (docs/MUSIC_VIDEO.md)"],
+                                       "minimax": ["MiniMax H3: what is good for what, prompt format, measured "
+                                                   "settings (docs/MINIMAX_QUALITY.md)"]}}
     return {"ok": True, "topic": key, "text": _guide_sections(text, GUIDE_TOPICS[key])}
 
 
@@ -2834,6 +2912,69 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
         out["quality"] = quality
     return out
 
+
+
+@server.tool()
+async def recommend(task: str, seconds: float | None = None, max_minutes: float | None = None) -> dict[str, Any]:
+    """Orientation before you plan a job (since 1.9.14): for a task, the measured best way on THIS computer with the
+    best quality in an acceptable time, the alternatives with the reason they come second, what to avoid, and the time
+    of each suggested call on this card (the same figure estimate() gives). Call it first when you plan images, video,
+    sound, voices or 3D, follow 'best' unless the user wants otherwise, then read guide(<guide>) for the details.
+
+    Args:
+        task: talking_closeup (calm close-up with speech, MiniMax H3 when licensed), scene_with_people (LTX-2.5 with a
+            start image), fast_body_motion (Wan 2.2 A14B), long_take (cuts and chains instead of one long take),
+            image_final, image_text, image_photo, image_edit, sound_effect, music, voice, mesh; an unknown task lists
+            them all. Simple synonyms work (dialogue, dance, poster, sfx, 3d ...).
+        seconds: Planned clip or sound length; the time estimates use it.
+        max_minutes: Time budget per call. If the best way takes longer, within_budget names the best alternative
+            that fits, and over_budget is true.
+
+    Returns:
+        best (model_id, name, installed, tool, suggested_params, settings, measured, limits, estimate), alternatives
+        (the same, with why_not_first when a way is blocked on this computer: no license, no NVIDIA card),
+        avoid, guide (the guide() topic to read), card.
+    """
+    from . import orientation
+    async with await _client() as c:
+        models = (await c.get("/api/models")).json()
+        device = ((await c.get("/api/hardware")).json()).get("device") or {}
+        out = orientation.pick(task, models, device)
+        if not out.get("ok"):
+            return out
+        for row in [out["best"], *out["alternatives"]]:
+            if not row or not row.get("model_id"):
+                continue
+            # Wege aus mehreren Clips (lange Einstellung): die Länge je Clip bleibt, gezählt werden die Clips
+            clip = row.get("clip_s")
+            p = {**row["suggested_params"], **({"seconds": seconds} if seconds and not clip else {})}
+            row["suggested_params"] = p
+            kind = _JOB_KIND.get(row["kind"])
+            try:
+                r = await c.post("/api/estimate", json={"items": [{"kind": kind, "params": p}]})
+                est = (r.json().get("items") or [{}])[0]
+            except (httpx.HTTPError, ValueError, IndexError):
+                est = {}
+            row["estimate"] = {"seconds": est.get("seconds"), "source": est.get("source"), "cold": est.get("cold") or {}}
+            if clip and seconds and est.get("seconds") is not None:
+                n = max(1, -(-int(round(float(seconds) * 10)) // int(clip * 10)))
+                row["estimate"].update({"clips": n, "per_clip_seconds": est["seconds"],
+                                        "seconds": round(est["seconds"] * n, 1)})
+    if max_minutes and out.get("best"):
+        limit = float(max_minutes) * 60
+
+        def secs(row: dict[str, Any]) -> float | None:
+            return (row.get("estimate") or {}).get("seconds")
+
+        if (secs(out["best"]) or 0) > limit:
+            out["over_budget"] = True
+            fits = [a for a in out["alternatives"] if not a.get("why_not_first") and secs(a) is not None
+                    and secs(a) <= limit]
+            if fits:
+                out["within_budget"] = fits[0]
+    if out.get("best") is None:
+        out["note"] = "No way for this task works on this computer yet; see why_not_first in the alternatives."
+    return out
 
 @server.tool()
 async def studio_song(asset_id: str | None = None, action: str = "analyze", project_id: str | None = None,

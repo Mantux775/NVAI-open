@@ -717,6 +717,13 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     if kind == "video" and entry.get("workflow") == "ltx25" and await comfy.has_node(workflows.LTX_DECODE_NODE):
         p = {**p, "seamless_decode": True}
 
+    if kind == "video":
+        # MiniMax H3 FL2VA: Prompt im MiniMax-Format wie beim tela-Weg (seit 1.9.14, minimax_prompt.py)
+        from . import minimax_prompt
+        sent, fmt_meta = minimax_prompt.for_job(entry, p)
+        if sent:
+            p = {**p, "prompt": sent}
+        extra_meta = {**extra_meta, **fmt_meta}
     graph, seed = workflows.build(entry, p)
     if job.params.get("seed") is None and job.params.get("run_seed") != seed:
         # Aus der Datenbank, nicht aus p: Handler schreiben dort abgeleitete Werte hinein (Kopien, Anweisungen)
@@ -774,9 +781,12 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
         # Seit 1.9.8: auf Radeons maskierte Attention (Endbild, Schleife) in Stücken, unter 2^31 Elementen je Aufruf
         if await comfy.chunk_masked_attention(graph):
             extra_meta = {**extra_meta, "masked_attention_chunks": True}
+        t_run = time.monotonic()
         async with vram_guard.SwapMeter(guard) as meter:
             paths = await comfy.run_workflow(graph, on_progress=on_progress, timeout=timeout, masters=masters)
-        extra_meta = {**extra_meta, **meter.meta()}
+        # Rechenweg und Rechenzeit für die Clip-Info (seit 1.9.14; tela schreibt beides selbst)
+        extra_meta = {**extra_meta, **meter.meta(), "engine": "comfyui",
+                      "engine_s": round(time.monotonic() - t_run, 1)}
         if counted:
             extra_meta = {**extra_meta, **comfy.attention_meta(job.id)}
     ctx.progress(0.99, t("speichert", "saving"), phase="save")
@@ -815,6 +825,13 @@ async def _run_tela(job: Job, ctx: JobContext, entry: dict[str, Any], kind: str,
         extra["run_seed"] = p["seed"]
     db.update_job(job.id, params={**stored, **extra})
     job.params.update(extra)
+    # Prompt im MiniMax-Format (seit 1.9.14, minimax_prompt.py): gemessen schärfere Gesichter ohne Mehrzeit; der Auftrag
+    # behält den Prompt des Nutzers, die gesendete Form steht im Asset (prompt_sent)
+    from . import minimax_prompt
+    sent, fmt_meta = minimax_prompt.for_job(entry, p)
+    if sent:
+        p["prompt"] = sent
+    extra_meta = {**extra_meta, **fmt_meta}
     ctx.progress(0.02, t("generiert (tela)", "generating (tela)"), phase="load")
 
     def on_progress(frac: float, stage: str) -> None:
@@ -1332,6 +1349,8 @@ async def _expand_other(p: dict[str, Any], upsampler: dict[str, Any], ref_images
     images = ref_images[:1] if target in prompt_targets.WITH_IMAGE else []
     cache_key = flux3_prompt.cache_key(upsampler_file, target, user, p.get("reference_asset_ids") or [])
     text = flux3_prompt.cache_get(cache_key)
+    if text is not None and target == "minimax":
+        text = prompt_targets.clean(target, text)  # Nachbearbeitung kann neuer sein als der Zwischenspeicher
     if text is None:
         if comfy.text_backend() is comfy.MAIN:
             await _ensure_backend(ctx)

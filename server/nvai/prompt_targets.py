@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 
 TARGETS = ("image", "video", "video_sound", "video_multishot", "video_start", "sfx", "music", "music_sa3", "3d",
-           "translate", "storyboard", "social")
+           "translate", "storyboard", "social", "minimax")
 # „music“ war das Ziel für ACE-Step (am 26.10.2026 entfernt); es bleibt für ältere Clients und meint jetzt Stable Audio 3
 ALIASES = {"music": "music_sa3"}
 
@@ -74,6 +74,27 @@ SYSTEM: dict[str, str] = {
         "last one sentence about what can be heard: the sounds of the actions, the ambience, "
         "music only if the idea asks for it, and spoken words in quotation marks only if the "
         "idea contains dialogue. Describe a single continuous shot, no cuts. " + _COMMON + _NO_INVENT
+    ),
+    # MiniMax H3 (seit 1.9.14): das Format aus MiniMax' Leitfaden zur Prompt-Aufbereitung (H3-Context-IR) in eigenen
+    # Worten, drei Felder; gemessen schärfere Gesichter als mit Fließtext (docs/MINIMAX_QUALITY.md)
+    "minimax": (
+        "You turn a short video idea into a prompt for the MiniMax H3 video model, which creates picture and sound "
+        "together. Write exactly three fields, each starting on its own line with its name, separated by one blank "
+        "line. integrated_multimodal_description: begins with [Shot 1], then in time order the visual style and the "
+        "shot size (for example: Live-action, cinematic, a medium close-up frames ...), the place, light and time of "
+        "day, every person with age, hair, eyes and clothing, what happens with a clear verb in every sentence, and "
+        "the camera movement (type, and amplitude or speed only when they matter). When someone speaks, name the "
+        "speaker once with a short voice description and an ID, for example: the woman with a calm, warm voice (S1) "
+        "says: <d>[English] Yes, I'm already here.</d> The spoken words stay exactly as the user wrote them, inside "
+        "<d>[Language] ...</d> with the language of the words; a second speaker is (S2). Describe one continuous shot "
+        "unless the idea asks for cuts; a later shot begins with: At 00:03.500, the camera cuts to ... with a cut "
+        "time inside the clip. Visible lettering goes in double quotation marks. overall_soundscape: one to four "
+        "sentences about the ambient sound, the sounds of the actions and non-verbal human sounds over the whole "
+        "clip, without the dialogue. non_diegetic_music: one to three sentences about music only the audience hears "
+        "(instruments, tempo, rhythm, changes), or N/A when the idea has no score. Output only the three fields in "
+        "English, no heading, no lists, no explanation. Keep every detail the user gave; translate the user's "
+        "description into English but keep the spoken words as written. Invent only what is needed to make the "
+        "scene concrete, and nothing that contradicts the idea." + _NO_INVENT
     ),
     "video_multishot": (
         "You turn a short idea into a multi-shot prompt for a video model that creates picture "
@@ -191,6 +212,8 @@ FORMAT = {
     "video_multishot": ("Write one paragraph of 90 to 160 words with two to four shots; describe every "
                         "cut in words, no list."),
     "3d": "Write 40 to 70 words, no more.",
+    "minimax": ("Write the three fields integrated_multimodal_description, overall_soundscape and non_diegetic_music, "
+                "120 to 260 words in total."),
 }
 
 
@@ -291,11 +314,43 @@ def social(text: str) -> str:
     return "\n".join(lines)[:2200].strip()
 
 
+def minimax_fields(text: str) -> str:
+    """Antwort des Sprachmodells für MiniMax H3 in die Form des Leitfadens bringen: drei Felder je auf eigener Zeile,
+    die Beschreibung mit [Shot 1], Gesprochenes in <d>[Sprache] …</d> (das Modell schreibt Rede gern in
+    Anführungszeichen), „No music“ als N/A. Fehlt die Form ganz (Fließtext), bringt minimax_prompt.to_h3 sie ohne
+    Erfundenes in die drei Felder. Ein zweites Mal angewandt ändert sie nichts (Zwischenspeicher)."""
+    from . import minimax_prompt as mp
+    out = text.strip().strip('"“”').strip()
+    for prefix in ("Prompt:", "Output:"):
+        if out.lower().startswith(prefix.lower()):
+            out = out[len(prefix):].strip()
+    if not mp.is_h3(out):
+        return mp.to_h3(out)
+    names = (mp.FIELD, mp.SOUND, mp.MUSIC)
+    head, rest = out.split(mp.FIELD, 1)
+    parts = re.split("(" + "|".join(re.escape(n) for n in names[1:]) + ")", rest)
+    fields = {mp.FIELD: parts[0]}
+    for k in range(1, len(parts) - 1, 2):
+        fields[parts[k]] = parts[k + 1]
+    desc = " ".join(fields[mp.FIELD].split())
+    if not desc.startswith("[Shot"):
+        desc = "[Shot 1] " + desc
+    desc = mp.speech_tags(desc)
+    sound = " ".join((fields.get(mp.SOUND) or "").split()) or mp.NEUTRAL_SOUND
+    music = " ".join((fields.get(mp.MUSIC) or "").split())
+    if not music or re.match(r"(?i)^(no music|no score|none|n/?a)\b", music):
+        music = "N/A"
+    head = head.strip()
+    return (head + "\n\n" if head else "") + f"{mp.FIELD} {desc}\n\n{mp.SOUND} {sound}\n\n{mp.MUSIC} {music}"
+
+
 def clean(target: str, text: str) -> str:
     """Anfuehrungszeichen und eine vorangestellte Ueberschrift entfernen, die das Modell
     trotz Anweisung gelegentlich schreibt."""
     if target == "storyboard":
         return text.strip()  # scenario.parse liest die Zeilen selbst
+    if target == "minimax":
+        return minimax_fields(text)
     if target == "social":
         return social(text)
     out = text.strip()

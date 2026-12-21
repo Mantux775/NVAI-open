@@ -1,9 +1,10 @@
 """ComfyUI-Knoten, die NVAI-open bei Bedarf von GitHub nachlaedt, statt sie mitzuliefern (seit 0.5.36).
 
-Nutzer 22.11.2026: „lade das knotenpaket bei bedarf von github nach“. Layout-To-Render (IC-LoRA fuer LTX-2.5) braucht
-die Knoten LTXICLoRALoaderModelOnly und LTXAddVideoICLoRAGuide aus Lightricks' ComfyUI-LTXVideo. Das Paket steht unter
-der LTX-2 Community License, nicht MIT, deshalb liegt es weder im Setup noch im oeffentlichen Repo: Der erste
-Layout-To-Render-Auftrag laedt die noetigen Dateien vom festen Commit, prueft jede gegen ihre SHA-256 und legt sie mit
+Nutzer 22.11.2026: „lade das knotenpaket bei bedarf von github nach“. Layout-To-Render (IC-LoRA fuer LTX-2.5) und seit
+1.9.13 auch „Im Video tauschen“ (Aussehen aendern, Bewegung uebernehmen: Union-Control) brauchen die Knoten
+LTXICLoRALoaderModelOnly und LTXAddVideoICLoRAGuide aus Lightricks' ComfyUI-LTXVideo. Das Paket steht unter der LTX-2
+Community License, nicht MIT, deshalb liegt es weder im Setup noch im oeffentlichen Repo: Der erste Auftrag, der sie
+braucht, laedt die noetigen Dateien vom festen Commit, prueft jede gegen ihre SHA-256 und legt sie mit
 der Lizenzdatei nach custom_nodes/nvai_ltxv_iclora. Nur diese Dateien, mit eigener __init__.py: Das ganze Paket laedt
 beim Start Module, die colour-science, kornia, openimageio und diffusers brauchen, die im ComfyUI-venv fehlen.
 """

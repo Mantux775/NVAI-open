@@ -50,6 +50,7 @@ import { SceneCast, sceneCastSummary } from './SceneCast'
 import { bestStart } from './faces'
 import { useViewerKeys } from './viewerKeys'
 import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
+import { VideoStillsMaker } from '../components/VideoStillsMaker'
 import { BlockingGuide, takesBlocking } from '../components/BlockingGuide'
 import { VideoEditPanel } from '../components/VideoEdit'
 import { TextProps } from './TextProps'
@@ -1013,6 +1014,17 @@ function SceneRefs({ p, s, model, update }: {
           if (ids.length === 1 && refs.length < maxRefs) update({ params: { reference_asset_ids: [...refs, ids[0]] } })
         }} />
       )}
+      {!still && f?.reference_kind !== 'style' && maxRefs > 0 && (
+        // Standbilder aus einem Video (seit 1.9.14): Aussehen aus dem Video, Bewegung aus dem Prompt
+        <VideoStillsMaker projectId={p.id} used={refs.length} room={maxRefs - refs.length}
+          uploadFolder={p.folder ?? undefined}
+          videos={Object.entries(p.assets).filter(([, a]) => a.kind === 'video')
+            .map(([id, a]) => ({ id, label: String(a.name || a.prompt || id).slice(0, 60) }))}
+          onDone={(ids) => update({ params: { reference_asset_ids:
+            [...refs, ...ids.filter((x) => !refs.includes(x))].slice(0, maxRefs) } })}
+          onSentence={(text) => update({ prompt: (s.prompt ?? '').includes(text) ? s.prompt
+            : (s.prompt ?? '').trim() ? `${text} ${(s.prompt ?? '').trim()}` : text })} />
+      )}
       {maxRefs === 0 || refs.length > maxRefs
         ? <p className="warn-text small">{maxRefs === 0
           ? t(`${name} nimmt keine Referenzbilder: entfernen oder ein anderes Modell wählen.`, `${name} takes no reference images: remove them or choose another model.`)
@@ -1189,6 +1201,8 @@ function ExpandPrompt({ p, s, models, active, update, box }: {
   const video = models.find((m) => m.id === (s.model_id || active?.video))
   const image: string | null = s.params?.image_asset_id || null
   const target: ExpandTarget = s.lane === 'music' ? 'music_sa3' : s.lane === 'sfx' ? 'sfx' : s.kind === 'image' ? 'image'
+    // MiniMax H3 FL2VA (seit 1.9.14): sein eigenes Format, auch mit Startbild (die erste Zeile setzt der Server)
+    : video && (video.family === 'minimax_h3' || video.family === 'minimax_h3_fast') ? 'minimax'
     : image || s.chain_from || s.chain_marker ? 'video_start'
       : video && SOUND_FAMILIES.includes(video.family) ? 'video_sound' : 'video'
   const run = async () => {
@@ -2210,6 +2224,53 @@ function ProjectProps({ p, models, onCommand, onShowModels }: {
   )
 }
 
+/** Wie ein Video entstand (seit 1.9.14, Nutzer: „in der Clip-Info … nur dass es MiniMax H3 INT8 war, obwohl auch andere
+ *  Faktoren waren“): Rechenweg, Gewichte, Beschleuniger, Schritte, LoRAs, Fenster von tela, Speicherplan, Rechenzeit und
+ *  ob Windows auslagerte. Nur was in meta steht; ältere Assets zeigen weniger. */
+function generationRows(m: Record<string, any>): [string, string][] {
+  const rows: [string, string][] = []
+  const engine = String(m.engine || '')
+  if (engine === 'tela') rows.push([t('Rechenweg', 'Engine'), `tela ${m.engine_version || ''}`.trim()])
+  else if (engine === 'comfyui') rows.push([t('Rechenweg', 'Engine'), 'ComfyUI'])
+  else if (engine) rows.push([t('Rechenweg', 'Engine'), engine])
+  if (m.dit) rows.push([t('Gewichte (DiT)', 'Weights (DiT)'), String(m.dit).toUpperCase()])
+  const acc: string[] = []
+  if (engine === 'tela') {
+    if (m.spark) acc.push('Spark')
+    if (m.step_cache) acc.push(String(m.step_cache) === 'liteca' ? t('LiteCa (Schritt-Cache)', 'LiteCa (step cache)') : String(m.step_cache))
+  } else {
+    if (m.sparse_attention) acc.push(String(m.sparse_attention))
+    if (m.int8_attention) acc.push(t('INT8-Attention', 'INT8 attention'))
+  }
+  if (m.steps && (engine || acc.length)) rows.push([t('Beschleuniger', 'Accelerators'), acc.length ? acc.join(' + ') : t('keine', 'none')])
+  if (m.steps) rows.push([t('Schritte', 'Steps'), m.cfg !== undefined && m.cfg !== null ? `${m.steps} · CFG ${decimal(String(m.cfg))}` : String(m.steps)])
+  if (Array.isArray(m.loras) && m.loras.length) {
+    rows.push(['LoRAs', m.loras.map((l: { model_id?: string; strength?: number }) =>
+      `${l.model_id ?? '?'}${l.strength !== undefined ? ` (${decimal(String(l.strength))})` : ''}`).join(', ')])
+  }
+  if (engine === 'tela' && m.tela_windows) {
+    rows.push([t('Fenster', 'Windows'), Number(m.tela_windows) > 1
+      ? t(`${m.tela_windows} (an den Grenzen sind Sprünge möglich)`, `${m.tela_windows} (jumps possible at the borders)`)
+      : t('1 (am Stück)', '1 (one pass)')])
+  }
+  if (m.prompt_format === 'minimax') {
+    rows.push([t('Prompt-Format', 'Prompt format'), m.prompt_sent
+      ? t('MiniMax-Format (von NVAI-open umgewandelt)', 'MiniMax format (converted by NVAI-open)')
+      : t('MiniMax-Format', 'MiniMax format')])
+  } else if (m.prompt_format === 'plain') {
+    rows.push([t('Prompt-Format', 'Prompt format'), t('Fließtext (Umwandlung aus)', 'plain prose (conversion off)')])
+  }
+  if (m.tela_resident) rows.push([t('Speicherplan', 'Memory plan'), t(`${m.tela_resident} Blöcke im Grafikspeicher`, `${m.tela_resident} blocks in video memory`)])
+  const secs = Number(m.engine_s || m.tela_total_s || 0)
+  if (secs > 0) {
+    const mm = Math.floor(secs / 60)
+    const ss = Math.round(secs % 60)
+    rows.push([t('Rechenzeit', 'Compute time'), mm ? `${mm}:${String(ss).padStart(2, '0')} min` : `${ss} s`])
+  }
+  if (Number(m.gpu_swap_s) > 0) rows.push([t('Ausgelagert', 'Swapped out'), t(`${m.gpu_swap_s} s (Windows lagerte Grafikspeicher aus)`, `${m.gpu_swap_s} s (Windows swapped video memory)`)])
+  return rows
+}
+
 function AssetProps({ p, a, model, playhead, onCommand, onDelete }: {
   p: StudioProject
   a: Asset
@@ -2228,6 +2289,7 @@ function AssetProps({ p, a, model, playhead, onCommand, onDelete }: {
   const created = new Date(a.created_at * 1000).toLocaleString(t('de-DE', 'en-GB'), { dateStyle: 'short', timeStyle: 'short' })
   const rows: [string, string][] = []
   if (m.model_name) rows.push([t('Modell', 'Model'), String(m.model_name)])
+  rows.push(...generationRows(m))
   const facts = assetFacts(a)
   if (facts.length) rows.push([t('Länge, Größe', 'Length, size'), facts.join(' · ')])
   // Exporte melden die Bildrate als [Zähler, Nenner], erzeugte Videos als Zahl

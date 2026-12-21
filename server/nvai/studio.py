@@ -3966,7 +3966,7 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
                                                       "audio_asset_id", "loop", "temporal_upscale", "crf",
                                                       "img_compression",
                                                       "reference_asset_ids", "sparse_attention", "int8_attention",
-                                                      "recommended", "fast_decode")
+                                                      "recommended", "fast_decode", "minimax_format")
              and v is not None}  # zurückgesetzte Felder der Szene (null): die Vorgabe des Modells
     if not _ltx25(model_id):
         for key in LTX25_ONLY:
