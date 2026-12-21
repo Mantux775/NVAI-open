@@ -37,9 +37,9 @@ Für Agenten steht unten eine Übersicht „Was ist gut wofür“; über MCP lie
 
 ## Ergebnisse auf einen Blick
 
-![Stufe 1: Rechenzeit und Schärfe, 2,3 s in 1344 × 768](../images/minimax-quality-stage1.png)
+![Stufe 1: Rechenzeit und Schärfe, 2,3 s in 1344 × 768](../images/minimax-quality-stage1-de.png)
 
-![Stufe 2: Rechenzeit und Schärfe, 2,3 s in 1920 × 1088](../images/minimax-quality-stage2.png)
+![Stufe 2: Rechenzeit und Schärfe, 2,3 s in 1920 × 1088](../images/minimax-quality-stage2-de.png)
 
 „Schärfe Gesicht“ ist die Laplace-Varianz im Gesichtsausschnitt, auf 256 × 256 Pixel gebracht und damit über
 Auflösungen hinweg vergleichbar. „Schärfe gesamt“ misst das ganze Bild in Originalgröße: Vergleichbar sind nur Clips
@@ -70,11 +70,11 @@ heißt: Dort fand die Gesichtserkennung kein Gesicht (Kopf abgewandt) und schnit
 
 **Stufe 1 (1344 × 768):**
 
-![Gesichter Stufe 1](../images/minimax-quality-faces-stage1.jpg)
+![Gesichter Stufe 1](../images/minimax-quality-faces-stage1-de.jpg)
 
 **Stufe 2 (1920 × 1088):**
 
-![Gesichter Stufe 2](../images/minimax-quality-faces-stage2.jpg)
+![Gesichter Stufe 2](../images/minimax-quality-faces-stage2-de.jpg)
 
 ## Die Szene
 
@@ -108,7 +108,7 @@ non_diegetic_music: N/A
 
 Beide Prompts der Messung stehen unten zum Aufklappen.
 
-![Gesichter: Fließtext (S0), MiniMax-Format von Hand (S1), Fließtext von NVAI-open umgewandelt (S6)](../images/minimax-quality-format-faces.jpg)
+![Gesichter: Fließtext (S0), MiniMax-Format von Hand (S1), Fließtext von NVAI-open umgewandelt (S6)](../images/minimax-quality-format-faces-de.jpg)
 
 <sub>Zeilen: S0 Fließtext, S1 das MiniMax-Format von Hand, S6 derselbe Fließtext, von NVAI-open umgewandelt. Quelle: MiniMax H3.</sub>
 
