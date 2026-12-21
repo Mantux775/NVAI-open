@@ -11,6 +11,45 @@ anderen, alles andere bleibt gleich. Die langen Clips stehen in [MINIMAX_LANGE_C
 
 Für Agenten steht unten eine Übersicht „Was ist gut wofür“; über MCP liefert sie `guide("minimax")`.
 
+## Bestes Bild: Startbild und zwei Durchgänge
+
+Die klarsten Gesichter und Strukturen kamen aus einem **scharfen Startbild** zusammen mit **zwei Durchgängen** in tela
+0.5.26. Ohne Startbild muss das Modell das Gesicht erfinden, und keine der übrigen Einstellungen auf dieser Seite
+veränderte das Bild sichtbar.
+
+| 5,2 s (124 Bilder) auf der RTX 5060 Ti | Weg | Zeit |
+|---|---|---|
+| **MiniMax H3, Startbild, zwei Durchgänge** | Durchgang 1 in 1280 × 704 aus dem Startbild, 20 Schritte; Latent-Upscaler ×1,5; Durchgang 2 in 1920 × 1056 mit der Turbo-LoRA, 4 Schritte, Denoise 0,3 | **6:24 min** (zwei tela-Aufrufe: 4:02 und 2:05) |
+| LTX-2.5 DFR 1080p, dasselbe Startbild | Vorwahl von NVAI-open | 6:45 min |
+| MiniMax H3 in 1920 × 1088 in einem Durchgang, ohne Startbild | tela INT8, 20 Schritte | 12:32 min |
+
+- **Startbild:** ein Standbild mit großem Gesicht (Krea 2 Turbo in 1920 × 1088, rund 40 s). Der Prompt im Format von
+  MiniMax beginnt mit der festen Zeile für ein Startbild: `For the target video, at 0.00 seconds into the target video,
+  <Picture 1> (from [Shot 1]) is fully referenced.`
+- **Länge:** 5,2 s (124 Bilder) oder mehr. MiniMax H3 ist auf 124 bis 362 Bilder trainiert; die 2,3-s-Clips weiter
+  unten sind kürzer.
+- **Ohne Startbild kein sichtbarer Gewinn** durch zwei Durchgänge allein, mehr Schritte im zweiten Durchgang, ein
+  feinabgestimmtes Modell (Singularity v1.3: härteres Licht), die Turbo-LoRA (nur schneller) oder einen
+  selbstkorrigierenden Sampler (weicher, blasser).
+- **Spitzenlast:** 14,2 GB Grafikspeicher, 30 GB Arbeitsspeicher, 421 GB über PCIe.
+- **Noch nicht in NVAI-open,** das tela 0.5.25 mitbringt: Mehrere Schritte im zweiten Durchgang und die Übergabe als
+  Latent-Datei brauchen tela 0.5.26 auf der Kommandozeile. Dateien: der Latent-Upscaler
+  `minimax_h3_latent_upscaler_3d_conv_v1_bf16` (LBH-123-AI, Apache-2.0) in `latent_upscale_models/`, die Turbo-LoRA
+  `minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16` (lightx2v, im Katalog von NVAI-open) in `loras/`.
+
+```bash
+# Durchgang 1: Startbild, 1280 × 704, 20 Schritte, Latents ×1,5 gehoben, ohne Dekodieren gespeichert
+tela render --checkpoint minimax_h3_fl2va_pruned_int8_convrot.safetensors --quant dit=int8 --cfg 1.0 --shift 12/3 \
+  --spark on --step-cache liteca --sampler res_multistep --steps 20 --seed 42 --prompt @prompt.txt \
+  --first-frame start.png --size 1280x704 --frames 124 --audio generate \
+  --latent-upscaler minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors:size=1920x1056 --decode=off -o pass1.safetensors
+# Durchgang 2: 1920 × 1056, Turbo-LoRA, 4 Schritte, Denoise 0,3
+tela render --checkpoint minimax_h3_fl2va_pruned_int8_convrot.safetensors --quant dit=int8 --cfg 1.0 --shift 12/3 \
+  --spark on --sampler res_multistep --steps 4 --seed 42 --prompt @prompt.txt \
+  --lora minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors:1.0:fold \
+  --first-frame start.png --canvas pass1.safetensors --denoise 0.3 --audio generate -o clip.mp4
+```
+
 ## Kurz gesagt
 
 <!-- kurz -->
@@ -224,6 +263,7 @@ Arbeitsspeicher; auf anderen Karten nennt `estimate()` die Zeit.
 
 | Aufgabe | Nimm | Hinweise |
 |---|---|---|
+| Bestes Bild, ruhige Einstellung mit Gesicht, 5 s oder länger | Startbild mit großem Gesicht + MiniMax H3 FL2VA in zwei Durchgängen mit tela 0.5.26 (Kommandozeile, siehe [Bestes Bild](#bestes-bild-startbild-und-zwei-durchgänge)) | 5,2 s in 1920 × 1056 in 6:24 min; noch nicht über MCP; sonst LTX-2.5 DFR aus demselben Startbild (6:45 min) |
 | Ruhige Nahaufnahme mit Sprache, 2 bis 7 s, Endfassung | MiniMax H3 FL2VA in 1920 × 1088, Prompt im MiniMax-Format | Gesicht ab rund 200 px breit (halbnah oder näher); 2,3 s in 3:28 min (NVFP4) bzw. 4:14 min (INT8) |
 | Dasselbe als Entwurf oder bis 13,7 s am Stück | MiniMax H3 in 1344 × 768 | 2,3 s in 1:32 min |
 | Zwei Sprecher im Bild | MiniMax H3, Sprecher `(S1)` und `(S2)` | nicht gemessen |

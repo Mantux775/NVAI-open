@@ -11,6 +11,43 @@ same. Long clips are covered in [MINIMAX_LONG_CLIPS.md](MINIMAX_LONG_CLIPS.md).
 
 For agents there is an overview “what is good for what” below; over MCP, `guide("minimax")` returns it.
 
+## Best picture: start image and two passes
+
+The clearest faces and textures came from a **sharp start image** combined with **two passes** in tela 0.5.26. Without a
+start image the model has to invent the face, and none of the other settings on this page changed the picture visibly.
+
+| 5.2 s (124 frames) on the RTX 5060 Ti | Way | Time |
+|---|---|---|
+| **MiniMax H3, start image, two passes** | pass 1 at 1280 × 704 from the start image, 20 steps; latent upscaler ×1.5; pass 2 at 1920 × 1056 with the turbo LoRA, 4 steps, denoise 0.3 | **6:24 min** (two tela calls: 4:02 and 2:05) |
+| LTX-2.5 DFR 1080p, same start image | NVAI-open's preselection | 6:45 min |
+| MiniMax H3 at 1920 × 1088 in one pass, no start image | tela INT8, 20 steps | 12:32 min |
+
+- **Start image:** a still with a large face (Krea 2 Turbo at 1920 × 1088, about 40 s). The prompt in MiniMax's format
+  begins with the fixed line for a start image: `For the target video, at 0.00 seconds into the target video,
+  <Picture 1> (from [Shot 1]) is fully referenced.`
+- **Length:** 5.2 s (124 frames) or more. MiniMax H3 was trained on 124 to 362 frames; the 2.3 s clips further down
+  are shorter than that.
+- **Without a start image no visible gain** from two passes alone, more steps in the second pass, a fine-tuned
+  checkpoint (Singularity v1.3: harder light), the turbo LoRA (only faster) or a self-refining sampler (softer, paler).
+- **Peak load:** 14.2 GB of graphics memory, 30 GB of system RAM, 421 GB over PCIe.
+- **Not yet in NVAI-open,** which ships tela 0.5.25: several steps in the second pass and the hand-over as a latent
+  file need tela 0.5.26 on the command line. Files: the latent upscaler `minimax_h3_latent_upscaler_3d_conv_v1_bf16`
+  (LBH-123-AI, Apache-2.0) in `latent_upscale_models/`, the turbo LoRA
+  `minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16` (lightx2v, in NVAI-open's catalog) in `loras/`.
+
+```bash
+# Pass 1: start image, 1280 × 704, 20 steps, latents lifted ×1.5, saved without decoding
+tela render --checkpoint minimax_h3_fl2va_pruned_int8_convrot.safetensors --quant dit=int8 --cfg 1.0 --shift 12/3 \
+  --spark on --step-cache liteca --sampler res_multistep --steps 20 --seed 42 --prompt @prompt.txt \
+  --first-frame start.png --size 1280x704 --frames 124 --audio generate \
+  --latent-upscaler minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors:size=1920x1056 --decode=off -o pass1.safetensors
+# Pass 2: 1920 × 1056, turbo LoRA, 4 steps, denoise 0.3
+tela render --checkpoint minimax_h3_fl2va_pruned_int8_convrot.safetensors --quant dit=int8 --cfg 1.0 --shift 12/3 \
+  --spark on --sampler res_multistep --steps 4 --seed 42 --prompt @prompt.txt \
+  --lora minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors:1.0:fold \
+  --first-frame start.png --canvas pass1.safetensors --denoise 0.3 --audio generate -o clip.mp4
+```
+
 ## In short
 
 <!-- kurz -->
@@ -224,6 +261,7 @@ on other cards `estimate()` gives the time.
 
 | Task | Use | Notes |
 |---|---|---|
+| Best picture, a calm shot with a face, 5 s or more | a start image with a large face + MiniMax H3 FL2VA in two passes with tela 0.5.26 (command line, see [Best picture](#best-picture-start-image-and-two-passes)) | 5.2 s at 1920 × 1056 in 6:24 min; not yet over MCP; otherwise LTX-2.5 DFR from the same start image (6:45 min) |
 | Calm close-up with speech, 2 to 7 s, final version | MiniMax H3 FL2VA at 1920 × 1088, prompt in the MiniMax format | face about 200 px wide or more (medium close-up or closer); 2.3 s in 3:28 min (NVFP4) or 4:14 min (INT8) |
 | The same as a draft or up to 13.7 s in one pass | MiniMax H3 at 1344 × 768 | 2.3 s in 1:32 min |
 | Two speakers in the picture | MiniMax H3, speakers `(S1)` and `(S2)` | not measured |

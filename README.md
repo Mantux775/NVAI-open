@@ -22,6 +22,9 @@ MiniMax H3 (picture and sound in one pass) computes with [tela](https://github.c
 - Sharper faces come from MiniMax's own prompt format (+14 to +32 % face sharpness, no extra time); since 1.9.14
   NVAI-open converts plain prompts by itself. More steps, dense attention, CFG, the FP16 VAE or the full 33B model
   brought nothing visible.
+- **Best picture:** a sharp start image plus two passes (tela 0.5.26 on the command line): 5.2 s at 1920 × 1056 in
+  6:24 min, LTX-2.5 DFR from the same start image 6:45 min. Without a start image no setting changed the picture
+  visibly. [Details](docs/MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes)
 - In one pass on 16 GB up to 13.7 s at 768p and 7.3 s at 1080p; best for calm shots with faces of about 200 px and up.
 
 Measurements, face sheets and what is good for what: [Picture quality](docs/MINIMAX_QUALITY.md) ·
@@ -312,7 +315,7 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 <details><summary><b>Video</b></summary>
 
 - **The way first:** text only, start image, start and end, loop, layout video or extend; only what fits the way is offered.
-- **MiniMax H3 picture quality:** plan calm shots with large faces (about 200 px and up); NVAI-open sends the prompt in MiniMax's own format, measured sharper faces at no extra time. [What is good for what](docs/MINIMAX_QUALITY.md#for-agents-mcp-what-is-good-for-what)
+- **MiniMax H3 picture quality:** start from a sharp start image with a large face and render 5 s or more; NVAI-open sends the prompt in MiniMax's own format. The best picture came from two passes with tela 0.5.26. [What is good for what](docs/MINIMAX_QUALITY.md#for-agents-mcp-what-is-good-for-what)
 - **Bodies in fast motion** (dance, sport, acrobatics): Wan 2.2 A14B, 720p. In a gymnastics test the body stayed anatomically right in every frame, where LTX-2.5 smeared it; 5 s in about 5 minutes. Name the number of people ("exactly one dancer").
 - **1080p is faster now:** on NVIDIA (RTX 20 and newer) LTX-2.5 computes its attention in INT8, preselected: 5 s in 1080p in about 160 instead of 209 s, best quality (DFR) in about 330 s, the same faces and sharpness. A draft at 720p takes about 75 s.
 - **More motion from a start image:** LTX-2.5 compresses the start image like a frame of a video, since 1.9.2 at 33 instead of 18: on three vehicle shots the picture moved 1.3 to 2.7 times as much, faces stayed as stable. The more should move, the more it helps; adjustable under "Advanced settings", 0 stays closest to the start image. Going back to 18 did not make eyes sharper (five singing close-ups, median 0.97×), it only took a third of the motion.
@@ -513,6 +516,9 @@ MiniMax H3 (Bild und Ton in einem Durchgang) rechnet auf NVIDIA RTX 30/40/50 mit
 - Schärfere Gesichter bringt das Prompt-Format von MiniMax (+14 bis +32 % Schärfe im Gesicht, ohne Mehrzeit); seit
   1.9.14 wandelt NVAI-open normale Prompts selbst um. Mehr Schritte, dichte Attention, CFG, der FP16-VAE oder das volle
   33-Mrd.-Modell brachten nichts Sichtbares.
+- **Bestes Bild:** ein scharfes Startbild plus zwei Durchgänge (tela 0.5.26 auf der Kommandozeile): 5,2 s in
+  1920 × 1056 in 6:24 min, LTX-2.5 DFR aus demselben Startbild 6:45 min. Ohne Startbild veränderte keine Einstellung
+  das Bild sichtbar. [Einzelheiten](docs/de/MINIMAX_QUALITAET.md#bestes-bild-startbild-und-zwei-durchgänge)
 - Am Stück auf 16 GB bis 13,7 s in 768p und 7,3 s in 1080p; am besten für ruhige Einstellungen mit Gesichtern ab rund
   200 px.
 
@@ -783,7 +789,7 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 <details><summary><b>Video</b></summary>
 
 - **Zuerst der Weg:** nur Text, Startbild, Start und Ende, Schleife, Layout-Video oder Verlängern; angeboten wird nur, was zum Weg passt.
-- **MiniMax H3, Bildqualität:** ruhige Einstellungen mit großen Gesichtern planen (ab rund 200 px); NVAI-open schickt den Prompt im Format von MiniMax, gemessen schärfere Gesichter ohne Mehrzeit. [Was ist gut wofür](docs/de/MINIMAX_QUALITAET.md#für-agenten-mcp-was-ist-gut-wofür)
+- **MiniMax H3, Bildqualität:** von einem scharfen Startbild mit großem Gesicht ausgehen und 5 s oder länger rechnen; NVAI-open schickt den Prompt im Format von MiniMax. Das beste Bild kam aus zwei Durchgängen mit tela 0.5.26. [Was ist gut wofür](docs/de/MINIMAX_QUALITAET.md#für-agenten-mcp-was-ist-gut-wofür)
 - **Körper in schneller Bewegung** (Tanz, Sport, Akrobatik): Wan 2.2 A14B in 720p. Beim Turnen blieb der Körper in jedem Bild anatomisch richtig, wo LTX-2.5 ihn verschmierte; 5 s in rund 5 Minuten. Die Zahl der Personen nennen („exactly one dancer“).
 - **1080p ist schneller:** Auf NVIDIA (ab RTX 20) rechnet LTX-2.5 die Attention vorgewählt in INT8: 5 s in 1080p in rund 160 statt 209 s, höchste Qualität (DFR) in rund 330 s, dieselben Gesichter, gleich scharf. Ein Entwurf in 720p dauert rund 75 s.
 - **Mehr Bewegung aus einem Startbild:** LTX-2.5 komprimiert das Startbild wie ein Videobild, seit 1.9.2 mit 33 statt 18: An drei Fahrzeug-Einstellungen bewegte sich das Bild 1,3- bis 2,7-mal so stark, Gesichter blieben gleich stabil. Je mehr sich bewegen soll, desto mehr hilft es; unter „Feineinstellung“ änderbar, 0 hält sich am engsten an das Startbild. Zurück auf 18 machte die Augen nicht schärfer (fünf Gesangs-Nahaufnahmen, Median 0,97×), es nahm nur ein Drittel der Bewegung.
