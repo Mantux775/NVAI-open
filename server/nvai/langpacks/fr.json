@@ -1511,6 +1511,7 @@
  "cfg 1: the negative prompt has no effect": "cfg 1 : le prompt négatif n’a aucun effet",
  "changing the first frame": "modification de la première image",
  "character": "personnage",
+ "checking the Lightricks IC-LoRA nodes": "vérification des nœuds IC-LoRA de Lightricks",
  "checking the Lightricks layout nodes": "vérification des nœuds de mise en page Lightricks",
  "checking the Ripple nodes": "vérification des nœuds Ripple",
  "checksum of the source": "somme de contrôle de la source",

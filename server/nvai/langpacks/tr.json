@@ -1511,6 +1511,7 @@
  "cfg 1: the negative prompt has no effect": "cfg 1: negatif istemin etkisi yok",
  "changing the first frame": "ilk kare değiştiriliyor",
  "character": "karakter",
+ "checking the Lightricks IC-LoRA nodes": "Lightricks IC-LoRA düğümleri denetleniyor",
  "checking the Lightricks layout nodes": "Lightricks yerleşim düğümleri denetleniyor",
  "checking the Ripple nodes": "Ripple düğümleri denetleniyor",
  "checksum of the source": "kaynağın sağlama toplamı",

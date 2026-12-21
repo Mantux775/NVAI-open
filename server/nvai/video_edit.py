@@ -26,7 +26,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import comfy, config, db, registry, workflows
+from . import comfy, config, db, nodepacks, registry, workflows
 from .face_fix import PASS_TOOLS, _ensure_opencv, _is_video, _ltx_entry, _next_to_source, _path_of, _run
 from .i18n import t
 from .jobs import JobContext, _badge_meta, _ensure_backend, _name, _restore_model, master_path, register
@@ -135,6 +135,16 @@ async def _video_edit(job: Job, ctx: JobContext) -> list[str]:
                                  "schneiden, dann je Abschnitt tauschen.",
                                  f"The clip is too long for one run (up to about {secs} s at this size): cut it first, "
                                  "then swap each part."))
+        if mode != "pose_edit":
+            # Union-Control läuft über die IC-LoRA-Knoten von Lightricks (nodepacks, bei Bedarf von GitHub). Bis 1.9.12
+            # lud sie nur Layout-To-Render: Wer das nie benutzt hatte, bekam bei 25 % „Node 'LTXICLoRALoaderModelOnly'
+            # not found“ (Meldung eines Testers auf einer Radeon RX 9060 XT)
+            ctx.progress(0.03, f"{label} · " + t("prüft die IC-LoRA-Knoten von Lightricks",
+                                                 "checking the Lightricks IC-LoRA nodes"))
+            if await nodepacks.ensure_ltxv_iclora():
+                await comfy.MAIN.shutdown()  # startet gleich mit den neuen Knoten
+            elif await comfy.MAIN.is_running(timeout=1.0) and not await comfy.has_node(nodepacks.LTXV_NODES[0]):
+                await comfy.MAIN.shutdown()  # lief schon, bevor die Knoten dalagen
         await _ensure_backend(ctx)
 
         # 1. Erstes Bild umbauen (FLUX 3)

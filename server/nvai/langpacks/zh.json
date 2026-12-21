@@ -1511,6 +1511,7 @@
  "cfg 1: the negative prompt has no effect": "cfg 1：负面提示词不起作用",
  "changing the first frame": "修改第一帧",
  "character": "角色",
+ "checking the Lightricks IC-LoRA nodes": "正在检查 Lightricks 的 IC-LoRA 节点",
  "checking the Lightricks layout nodes": "正在检查 Lightricks 的布局节点",
  "checking the Ripple nodes": "正在检查 Ripple 节点",
  "checksum of the source": "源的校验和",

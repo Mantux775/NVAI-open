@@ -6,13 +6,13 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.9.12 is here:** the Studio assistant can use MiniMax H3 once you have confirmed its license, and NVIDIA RTX 30 and 40 cards with up to 32 GB of system memory get a smaller INT4 version of MiniMax for tela ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.12)).
+**Version 1.9.13 is here:** "Take over the movement" and "Change the look" in Swap in the video fetch the nodes they need by themselves; before, they could stop at 25 % ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.13)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.12.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.12/NVAI-open-Setup-1.9.12.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.13.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.13/NVAI-open-Setup-1.9.13.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
 Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
@@ -124,7 +124,7 @@ Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
 
 ## What's new
 
-December 2026: NVAI-open 1.9.12 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.12)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.9.13 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.13)); the Mac app stays at 1.8.4
 
 - **MiniMax H3 in the Studio assistant** (1.9.12): selectable as the video model once its license is confirmed; RTX 30/40 with up to 32 GB of RAM get an INT4 version for tela. [Studio](docs/STUDIO.md#the-assistant)
 - **MiniMax H3 up to twice as fast** (1.9.11): with tela on NVIDIA RTX 30/40/50, 5.2 s at 1344 × 768 in 4.5 to 5 instead of 9 min; long runs first check that no other program uses the card. [Models](docs/MODELS.md#minimax-h3-since-0518)
@@ -585,7 +585,7 @@ Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRE
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.9.12 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.12)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.9.13 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.13)); die Mac-App bleibt bei 1.8.4.
 
 - **MiniMax H3 im Studio-Assistenten** (1.9.12): als Videomodell wählbar, sobald seine Lizenz bestätigt ist; RTX 30/40 mit bis zu 32 GB RAM bekommen eine INT4-Fassung für tela. [Studio](docs/de/STUDIO.md#der-assistent)
 - **MiniMax H3 bis doppelt so schnell** (1.9.11): mit tela auf NVIDIA RTX 30/40/50, 5,2 s in 1344 × 768 in 4,5 bis 5 statt 9 min; lange Läufe prüfen vorher, ob die Karte frei ist. [Modelle](docs/de/MODELLE.md#minimax-h3-seit-0518)
