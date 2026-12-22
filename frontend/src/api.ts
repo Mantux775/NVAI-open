@@ -643,6 +643,8 @@ export interface ModelSize {
   label: string
   w: number
   h: number
+  /** MiniMax H3 (seit 1.9.15): dieses Format rechnet „Bestes Bild“ (features.refine), die anderen einen Durchgang */
+  quality?: 'refine'
 }
 
 export interface ModelFeatures {
@@ -729,7 +731,7 @@ export interface ModelFeatures {
   /** Vorwahl für das bestmögliche Ergebnis (seit 0.5.18): Format [w, h], Länge in s, Qualität; bei MiniMax H3 auch
    *  Turbo-LoRA, Sparse Attention und INT8-Attention */
   recommended: {
-    size?: [number, number]; seconds?: number; quality?: 'standard' | 'dfr'
+    size?: [number, number]; seconds?: number; quality?: 'standard' | 'dfr' | 'refine'
     loras?: LoraRef[]; sparse_attention?: SparseAttention; int8_attention?: boolean
     /** Bilder: Anzahl je Auftrag (Jeveration: 8 Entwürfe) */
     batch_size?: number
@@ -741,12 +743,15 @@ export interface ModelFeatures {
   size_caution?: { max: [number, number] }
   /** Turbo-LoRAs (MiniMax H3): Schritte, Shift, Sampler; immer nur eine aktiv */
   turbo: { steps: number; shift?: number[]; sampler?: string; scheduler?: string; ref_image_size?: string }
+  /** MiniMax H3 mit tela (seit 1.9.15): „Bestes Bild“, zwei Durchgänge mit NVIDIAs Refiner (quality "refine"); fehlen
+   *  seine zwei Dateien, steht es unter missing.refine */
+  refine?: boolean
   /** Entwurf und Final (seit 27.11.2026): erst schnell im Entwurfsformat, den besten Take dann mit gleichem Seed im
    *  Finalformat (MiniMax H3: 1344 × 768 → 1920 × 1088, auf 16 GB gemessen bis final_max_frames; LTX-2.5: 1280 × 704
    *  Standard → 1920 × 1088 DFR). Kleine Gesichter brauchen das Finalformat (in 768p fehlten die Pupillen). */
   draft_final?: {
-    draft: { w: number; h: number; quality?: 'standard' | 'dfr' }
-    final: { w: number; h: number; quality?: 'standard' | 'dfr' }
+    draft: { w: number; h: number; quality?: 'standard' | 'dfr' | 'refine' }
+    final: { w: number; h: number; quality?: 'standard' | 'dfr' | 'refine' }
     final_max_frames?: number
   }
   /** Nur die Formate aus sizes, keine allgemeinen (Jeveration: 512 × 512) */
@@ -782,9 +787,13 @@ export interface Health {
   /** Keine Karte, auf der PyTorch rechnet: ComfyUI läuft auf dem Prozessor (GitHub-Issue #3). "rocm_optional" (seit
    * 0.5.38): RX 5000 oder RX 6500/6400 mit eingerichtetem ROCm, gewählt ist aber Vulkan (Auto). */
   cpu_mode?: {
-    reason: 'amd_unsupported' | 'no_gpu_compute' | 'no_cuda_rocm' | 'rocm_optional' | string
+    reason: 'amd_unsupported' | 'no_gpu_compute' | 'no_cuda_rocm' | 'rocm_optional' | 'needs_setup' | string
     cards: string[]
   } | null
+  /** Andere Grafikkarte als bei der Einrichtung (seit 1.9.15) */
+  card_setup?: CardSetup | null
+  /** Startzeit des Servers (seit 1.9.15): ändert sich, sobald er neu gestartet ist */
+  started_at?: number
   /** seit 0.5.34 Video, seit 0.5.35 auch Bilder über die Vulkan-Engine (stable-diffusion.cpp), Karten ohne CUDA/ROCm */
   vulkan_engine?: boolean
   /** seit 0.5.35: Ton und Sprecherstimme über audio.cpp (Vulkan) auf Karten ohne CUDA/ROCm */
@@ -814,6 +823,21 @@ export interface EngineState {
   install: { backend: SdcppBackend | 'audio' | 'tela'; done: number; total: number; error: string | null } | null
   /** Rechenweg für MiniMax H3 (seit 1.9.11, tela.py); fehlt auf Karten, auf denen tela nicht läuft */
   minimax?: MinimaxEngineState | null
+  /** Grafikspeicher für Vulkan (seit 1.9.15, sdcpp.vram_plan); fehlt, wo nichts über Vulkan rechnet */
+  vulkan_vram?: VulkanVram | null
+}
+
+export interface VulkanVram {
+  total_gb: number
+  /** Was andere Programme gerade belegen; null, wenn Windows es nicht nennt */
+  used_gb: number | null
+  reserve_gb: number
+  /** Ermittelt: gesamt minus andere Programme minus Reserve */
+  recommended_gb: number
+  /** Eigene Grenze; null = automatisch, vor jedem Auftrag neu ermittelt */
+  choice_gb: number | null
+  limit_gb: number
+  min_gb: number
 }
 
 export type MinimaxEngine = 'auto' | 'tela' | 'comfyui'
@@ -870,9 +894,25 @@ export interface ProblemReport {
   issues_url: string
 }
 
+/** Eine Karte für „Auf welcher Karte rechnen?“ (seit 1.9.15): alle eigenen im Rechner, auch anderer Hersteller */
+export interface GpuChoice {
+  vendor: 'nvidia' | 'amd' | 'intel'
+  index: number
+  name: string
+  vram_gb: number | null
+  /** rechnet hier (oder ist dafür gewählt) */
+  active: boolean
+  compute: 'cuda' | 'rocm' | 'vulkan'
+  /** die Einrichtung passt schon; sonst lädt das Umstellen download_gb */
+  ready: boolean
+  download_gb: number | null
+  /** NVAI-open aus dem Quellcode stellt sich nicht selbst um: was stattdessen zu tun ist */
+  by_hand: string | null
+}
+
 export interface GpuInfo {
   index: number
-  vendor: 'nvidia' | 'amd'
+  vendor: 'nvidia' | 'amd' | 'intel'
   name: string
   vram_total_mb: number
   vram_used_mb: number | null
@@ -1068,6 +1108,8 @@ export interface WizardPlan {
   height: number
   tier: string
   quality: 'dfr' | 'standard'
+  /** höchste Qualität heißt hier MiniMax „Bestes Bild“ (zwei Durchgänge, seit 1.9.15) */
+  refine?: boolean
   /** zur Wahl je Aufgabe, die beste zuerst; best = vorgewählt */
   options: Record<WizardRole, WizardModel[]>
   best: Record<WizardRole, string | null>
@@ -1105,7 +1147,8 @@ export interface VideoParams {
   // Nur LTX-2.5 (features des Modells)
   end_image_asset_id?: string | null
   loop?: boolean
-  quality?: 'standard' | 'dfr'
+  /** „dfr“: LTX-2.5; „refine“: MiniMax H3 in zwei Durchgängen (seit 1.9.15) */
+  quality?: 'standard' | 'dfr' | 'refine' | null
   temporal_upscale?: boolean
   fast_decode?: boolean
   auto_duration?: boolean
@@ -1400,8 +1443,12 @@ export const api = {
   setup: (analyze = true) => req<SetupData>(`/api/setup?analyze=${analyze}`),
   /** nur der Stand (nach einem Update noch nicht geöffnet?), ohne Modellplan und Prüfung */
   setupState: () => req<{ state: SetupState }>('/api/setup?analyze=false&plan=false'),
-  setupSave: (mode: 'auto' | 'expert', tasks: string[]) =>
-    req<SetupState>('/api/setup', { method: 'PUT', body: JSON.stringify({ mode, tasks }) }),
+  setupSave: (mode: 'auto' | 'expert', tasks: string[], later = false) =>
+    req<SetupState>('/api/setup', { method: 'PUT', body: JSON.stringify({ mode, tasks, later }) }),
+  /** Auf die neue oder eine gewählte Grafikkarte umstellen (seit 1.9.15): das Setup-Skript beendet NVAI-open, lädt und
+   *  startet es neu */
+  setupRuntime: (pick?: Pick<GpuChoice, 'vendor' | 'index'>) =>
+    req<{ ok: boolean }>('/api/setup/runtime', { method: 'POST', body: pick && JSON.stringify(pick) }),
   startBackend: () => req<{ started: boolean }>('/api/backend/start', { method: 'POST' }),
   freeVram: () => req<{ ok: boolean; freed: string[] }>('/api/backend/free', { method: 'POST' }),
   /** Auswahlrunden (seit 1.9.11): ein Agent legt Kandidaten vor, der Nutzer wählt im Fenster */
@@ -1411,18 +1458,23 @@ export const api = {
     req<SelectionRound>(`/api/selection/${id}/answer`, { method: 'POST', body: JSON.stringify(body) }),
   cancelSelection: (id: string) => req<SelectionBrief>(`/api/selection/${id}`, { method: 'DELETE' }),
   gpus: () =>
-    req<{ gpus: GpuInfo[]; assignment: Record<GpuRole, number>; vendor: 'nvidia' | 'amd' | null;
+    req<{ gpus: GpuInfo[]; assignment: Record<GpuRole, number>; vendor: GpuInfo['vendor'] | null; cards?: GpuChoice[];
       separate_text_backend: boolean; recommended?: Record<GpuRole, number>; auto?: boolean
       upsampler?: UpsamplerFit | null }>('/api/gpus'),
-  /** Teilangaben verschieben einzelne Aufgaben; {auto: true} stellt die automatische Verteilung her. */
-  setGpus: (a: Partial<Record<GpuRole, number>> | { auto: true }) =>
+  /** Teilangaben verschieben einzelne Aufgaben; {auto: true} stellt die automatische Verteilung her; {vendor, index} (seit
+   *  1.9.15) nimmt alles auf diese Karte. Danach laden die Anzeigen neu (useGpusChanged). */
+  setGpus: (a: Partial<Record<GpuRole, number>> | { auto: true } | Pick<GpuChoice, 'vendor' | 'index'>) =>
     req<{ assignment: Record<GpuRole, number>; separate_text_backend: boolean; auto?: boolean }>(
       '/api/gpus', { method: 'PUT', body: JSON.stringify(a) },
-    ),
+    ).then((r) => { window.dispatchEvent(new Event('nvai-gpus')); return r }),
   /** Rechenweg für Bilder und Videos (seit 0.5.35) */
   engine: () => req<EngineState>('/api/engine'),
-  setEngine: (a: { engine?: EngineId; sdcpp_backend?: 'auto' | SdcppBackend; minimax_engine?: MinimaxEngine }) =>
-    req<EngineState>('/api/engine', { method: 'PUT', body: JSON.stringify(a) }),
+  /** vulkan_vram_gb (seit 1.9.15): null = automatisch */
+  setEngine: (a: { engine?: EngineId; sdcpp_backend?: 'auto' | SdcppBackend; minimax_engine?: MinimaxEngine;
+    vulkan_vram_gb?: number | null }) =>
+    req<EngineState>('/api/engine', { method: 'PUT', body: JSON.stringify(a) })
+      // Menü der Speicher-Anzeige und „Deine Hardware“ können zugleich offen sein: beide zeigen den neuen Stand (useEngine)
+      .then((r) => { window.dispatchEvent(new CustomEvent('nvai-engine', { detail: r })); return r }),
   /** Stoppt den laufenden GPU-Job (Generierung), nicht die Downloads. */
   cancelCurrentJob: () =>
     req<{ ok: boolean; job_id?: string; stopped?: string[]; reason?: string }>(
@@ -1733,6 +1785,9 @@ export const api = {
   /** Video hochskalieren (seit 0.5.23): RelayVSR verdoppelt Breite und Höhe, Ton und Bildrate bleiben. */
   upscaleVideo: (p: { asset_id: string; detail?: number; model_id?: string | null; project_id?: string | null }) =>
     req<Job>('/api/video/upscale', { method: 'POST', body: JSON.stringify(p) }),
+  /** MiniMax-Clip aus „Bestes Bild“ finalisieren (seit 1.9.15): nur der zweite Durchgang neu, mit den vollen Stufen */
+  finalizeVideo: (p: { asset_id: string; lips?: boolean; project_id?: string | null }) =>
+    req<Job>('/api/video/finalize', { method: 'POST', body: JSON.stringify(p) }),
   vhsAnalyze: (asset_id: string) =>
     req<VhsAnalysis>('/api/vhs/analyze', { method: 'POST', body: JSON.stringify({ asset_id }) }),
   vhsProcess: (p: VhsParams) => req<Job>('/api/vhs/process', { method: 'POST', body: JSON.stringify(p) }),
@@ -1840,6 +1895,9 @@ export const api = {
   /** Take einer Szene hochskalieren (seit 1.2.3, RelayVSR ×2): neuer, gewählter Take, der alte bleibt */
   studioUpscale: (id: string, sceneId: string) =>
     req<{ job: string }>(`/api/studio/projects/${id}/upscale`, { method: 'POST', body: JSON.stringify({ scene_id: sceneId }) }),
+  /** MiniMax-Take einer Szene finalisieren (seit 1.9.15): neuer, gewählter Take, der alte bleibt */
+  studioFinalize: (id: string, sceneId: string) =>
+    req<{ job: string }>(`/api/studio/projects/${id}/finalize`, { method: 'POST', body: JSON.stringify({ scene_id: sceneId }) }),
   /** Gesicht nachrechnen am Take einer Szene (seit 28.11.2026): neuer Take; Foto sonst das gemerkte der Szene */
   studioFaceFix: (id: string, sceneId: string, referenceAssetId?: string | null, method: 'photo' | 'video' = 'photo',
     region: 'auto' | 'mouth' | 'face' = 'auto') =>
@@ -2006,6 +2064,7 @@ export type SelectionItem = {
   width?: number | null
   height?: number | null
   lead_in_s?: number | null
+  fps?: number | null
   missing?: boolean
 }
 export type SelectionGroup = {
@@ -2084,7 +2143,7 @@ export const LORA_BASE_LABEL: Record<string, string> = {
   'wan-1.3b': 'Wan 2.1 1.3B',
   'wan-5b': 'Wan 2.2 TI2V 5B',
   'wan-14b': 'Wan 14B (2.1, 2.2 A14B)',
-  ltx2: 'LTX-2 / 2.3',
+  ltx2: 'LTX-2 / 2.3 / 2.5',
   ltxv: 'LTX-Video 0.9',
   minimax_h3_fl2va: 'MiniMax H3 FL2VA',
   minimax_h3_ref2va: 'MiniMax H3 Ref2VA',
@@ -2105,7 +2164,7 @@ export interface UpdateInfo {
 }
 
 /** Einrichtungsassistent (seit 1.5.0): Befund der Prüfung; action: folders = Speicherorte, repair = Reparatur */
-export interface SetupFinding { level: 'ok' | 'info' | 'warn' | 'bad'; area: string; text: string; action?: string }
+export interface SetupFinding { level: 'ok' | 'info' | 'warn' | 'bad'; area: string; text: string; action?: string; url?: string }
 export interface SetupDrive {
   letter: string; bus?: string; media?: string; model?: string; free_gb?: number; total_gb?: number
   path?: string; read_mb_s?: number | null; sample?: string | null
@@ -2116,14 +2175,33 @@ export interface SetupModel {
   estimate?: { seconds: number; task: string; measured: boolean; rough?: boolean } | null
 }
 export interface SetupTask { task: string; title: string; with?: string | null; model: SetupModel | null; alternatives?: SetupModel[]; reason?: string }
-export interface SetupState { current: string; done_version: string | null; mode: 'auto' | 'expert'; tasks: string[]; after_update: boolean }
+export interface SetupState {
+  current: string; done_version: string | null; mode: 'auto' | 'expert'; tasks: string[]; after_update: boolean; card?: CardSetup | null
+}
+/** Andere Grafikkarte als bei der Einrichtung (seit 1.9.15, server/nvai/card_change.py). setup: umstellen nötig; missing: die
+ *  Karte, für die eingerichtet ist, fehlt; driver: Treiber fehlt; new: Einrichtung passt, andere Modelle sind besser */
+export interface CardSetup {
+  kind: 'setup' | 'missing' | 'driver' | 'new'
+  card: string | null; vendor: string | null; vram_gb: number | null; before: string | null
+  needs: 'cuda' | 'rocm' | 'vulkan' | null; download_gb: number | null
+  /** can_run: die Setup-Fassung stellt sich selbst um; later: „Später“ gewählt, öffnet sich nicht mehr von selbst */
+  can_run: boolean; later: boolean; title: string; text: string; action: string | null; error: string | null
+  /** Treiberseite des Herstellers (kind driver) */
+  url: string | null
+}
 export interface SetupAnalysis {
   version: string; os: string; torch: string; comfyui: string | null; ram_gb: number | null
   cpu: { name: string; threads: number }; cpu_mode: boolean
   gpu: { name: string | null; vram_gb: number | null; arch?: string | null; catalog_name?: string | null; path?: string | null; driver?: string }
   models_drive: SetupDrive; drives: SetupDrive[]; findings: SetupFinding[]
 }
-export interface SetupData { state: SetupState; plan: { tasks: SetupTask[]; auto: string[] }; analysis?: SetupAnalysis }
+/** Neuer Zusatz für ein schon geladenes Modell (seit 1.9.15), geladen über dessen „Zusätze laden“ */
+export interface SetupUpgrade { id: string; name: string; title: string; text: string; ready: boolean; size_gb: number }
+export interface SetupData {
+  state: SetupState
+  plan: { tasks: SetupTask[]; auto: string[]; upgrades?: SetupUpgrade[] }
+  analysis?: SetupAnalysis
+}
 
 export type StudioLane = 'video' | 'voice' | 'music' | 'sfx'
 export type StudioMarkerKind = 'place' | 'transition' | 'chain' | 'audio' | 'ai' | 'note'
@@ -2168,6 +2246,9 @@ export interface StudioScene {
    *  Herkunft des Startbilds, Anschluss; null = unbekannt), done = der gewählte Take ist schon nachgerechnet */
   /** talking (seit 1.8.1): der Take ist ein sprechendes Foto; kein Gesicht-Nachrechnen, kein Druck */
   face?: { photo: string | null; done: boolean; talking?: boolean }
+  /** Nur bei MiniMax-Takes aus „Bestes Bild“ (seit 1.9.15, studio.scene_finalize): done = schon finalisiert, why = warum es
+   *  gerade nicht geht */
+  finalize?: { done: boolean; why?: string }
 }
 
 export interface StudioMarker {
@@ -2248,7 +2329,7 @@ export interface StudioTrack {
  *  Material; can_fix: project.repair kann es beheben, sonst nur ein Hinweis */
 export interface StudioIssue {
   id: string
-  scope: 'scene' | 'clip'
+  scope: 'scene' | 'clip' | 'project'
   target: string
   title: string
   problem: string
@@ -2361,7 +2442,10 @@ export interface StudioProject {
     /** Vorlauf von LTX-2.5-Szenen mit Startbild in Sekunden, der Schnitt steigt danach ein (seit 1.9.2, Vorgabe 1,4) */
     lead_in_s?: number
     /** Ton der Videos und Geräusche im Export mindestens 6 dB unter der Musik (seit 1.9.2) */
-    music_first?: boolean }
+    music_first?: boolean
+    /** Aussehen des Projekts (seit 1.9.15): gilt in jeder Bild- und Videoszene, zu deren Modell es passt, auch in ihrem
+     *  Startbild; eine Szene schaltet es mit params.loras_off ab */
+    loras?: LoraRef[] }
   scenes: StudioScene[]
   markers: StudioMarker[]
   tracks: StudioTrack[]
@@ -2375,6 +2459,8 @@ export interface StudioProject {
     /** Originalname einer hochgeladenen Datei (seit 1.9.3) */
     name?: string
     fps?: number; width?: number; height?: number; duration_s?: number
+    /** Vorlauf, den der Schnitt überspringt, und Seed (seit 1.9.15, Vergleichsfenster) */
+    lead_in_s?: number; seed?: number
     print?: { source?: string | null; shots: { a: number; b: number; found: number; kept: boolean; box: boolean }[]
       boxes: Record<string, number[]>; restored?: number | null; track?: string | null }
     /** Prüfschritt (seit 1.9.0): Bewegung in px/Bild bei 480 px Breite, Augenabstand bei 1080 Zeilen, Hinweise */
@@ -2491,6 +2577,10 @@ export interface CastStartRefs {
   items: { character_id: string; name: string; kind: CastKind; role: string; asset_id: string; index: number }[]
   missing: { character_id: string; name: string; role: string }[]
   dropped: { character_id: string; name: string; role: string }[]
+  /** Karten, deren Aussehen das Modell weder über Bilder noch über eine LoRA hält (seit 1.9.15) */
+  unheld?: { character_id: string; name: string; kind: CastKind; loras: boolean; images: boolean }[]
+  /** Figuren aus verschiedenen LoRAs ohne Bild im Auftrag: Sie vermischen sich in einem Bild (seit 1.9.15) */
+  mixed?: { character_id: string; name: string; images: boolean }[]
 }
 
 export interface CastCatalog {
@@ -2506,4 +2596,6 @@ export interface StudioProjectInfo {
   clips: number
   duration_s: number
   folder?: string | null
+  /** Aussehen des Projekts (settings.loras, seit 1.9.15) */
+  loras?: LoraRef[]
 }

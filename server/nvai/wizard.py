@@ -172,8 +172,13 @@ def _mp(p: dict[str, Any]) -> float:
     return float(p.get("width") or 0) * float(p.get("height") or 0) / 1e6
 
 
+def _refines(feats: dict[str, Any]) -> bool:
+    """MiniMax H3 mit „Bestes Bild“ als Vorwahl (seit 1.9.15): dann rechnet das Studio es bei „Höchste Qualität“."""
+    return bool(feats.get("refine")) and (feats.get("recommended") or {}).get("quality") == "refine"
+
+
 def _raster_time(video: dict[str, Any], feats: dict[str, Any], secs: float, portrait: bool,
-                 prof: dict[str, Any]) -> tuple[float | None, str, int]:
+                 prof: dict[str, Any], best: bool = False) -> tuple[float | None, str, int]:
     """Zeit für Videomodelle mit eigenem Bilderraster (features.frame_rule, MiniMax H3; seit 1.9.12), wie das Studio sie
     rechnet: im Entwurfsformat (studio._video_size) mit der Vorwahl des Modells, auf dieser Karte und ihrem Rechenweg
     (tela oder ComfyUI, estimate.one); geschätzt für einen Clip der Vorgabelänge und auf die Summe der Szenen
@@ -181,12 +186,14 @@ def _raster_time(video: dict[str, Any], feats: dict[str, Any], secs: float, port
     from . import estimate
     draft = (feats.get("draft_final") or {}).get("draft") or {}
     w, h = int(draft.get("w") or 1344), int(draft.get("h") or 768)
+    if best and _refines(feats):
+        w, h = (feats["recommended"].get("size") or [1920, 1056])[:2]
     if portrait:
         w, h = h, w
     fps = float(feats.get("fps") or 24)
     frames = int(feats.get("default_frames") or 121)
-    r = estimate.one("txt2video", {"model_id": video["id"], "width": w, "height": h, "frames": frames, "fps": fps},
-                     True, prof)
+    r = estimate.one("txt2video", {"model_id": video["id"], "width": w, "height": h, "frames": frames, "fps": fps,
+                                   "quality": "refine" if best and _refines(feats) else "standard"}, True, prof)
     if r.get("seconds") is None:
         return None, "unknown", 0
     return float(r["seconds"]) * secs / (frames / fps), str(r.get("source") or "rough"), int(r.get("runs") or 0)
@@ -218,8 +225,14 @@ def plan(req: dict[str, Any]) -> dict[str, Any]:
     # Weg mit Foto: Jede Szene läuft als Schleife, wenn das Videomodell das kann (Wizard.tsx), und eine Schleife geht nur
     # ohne DFR (studio._job_request). Dann weder DFR versprechen noch mit den Zeiten von DFR rechnen.
     looped = bool(req.get("photo")) and bool(video.get("loop"))
-    quality = ("dfr" if req.get("quality", "best") == "best" and tier == "1080p" and video.get("dfr") and not looped
-               else "standard")
+    # quality ist die Einstellung des Projekts (video_quality): „dfr“ = höchste Qualität, bei LTX-2.5 DFR, bei MiniMax H3
+    # „Bestes Bild“ (seit 1.9.15, features.refine)
+    entry_q = registry.get_entry(video["id"]) if video.get("id") else None
+    refine = bool(entry_q) and _refines(registry.features_for(entry_q))
+    quality = ("dfr" if req.get("quality", "best") == "best" and tier == "1080p" and (video.get("dfr") or refine)
+               and not looped else "standard")
+    if refine and quality == "dfr":
+        w, h = (1056, 1920) if portrait else (1920, 1056)
     notes: list[str] = []
     # Nachladen kostet nur gegenüber der Referenz Zeit: dort ist es in den Messwerten schon enthalten (LTX-2.5 meldet auch
     # auf 16 GB „nein“ und wurde so gemessen)
@@ -233,7 +246,7 @@ def plan(req: dict[str, Any]) -> dict[str, Any]:
     # Entwurf und Final (Nutzer 27.11.2026: „so anpassen, dass es dem user vorgeschlagen wird“): Kennt das Videomodell
     # beides, rät der Assistent, erst Entwürfe zu prüfen und die guten Szenen final zu rechnen (Studio „⇧ Final“)
     entry_v = registry.get_entry(video["id"]) if video.get("id") else None
-    if entry_v and (registry.features_for(entry_v).get("draft_final")):
+    if entry_v and (registry.features_for(entry_v).get("draft_final")) and not (refine and quality == "dfr"):
         notes.append("draft_final")
 
     def est(ref_key: str, n: float, role: str, hist_kind: str | None = None, unit=None):
@@ -272,7 +285,7 @@ def plan(req: dict[str, Any]) -> dict[str, Any]:
     secs = float(req.get("video_seconds") or 0)
     feats_v = registry.features_for(entry_v) if entry_v else {}
     if secs and feats_v.get("frame_rule") and _factor("video", video) is None:
-        add("videos", *_raster_time(video, feats_v, secs, portrait, prof))
+        add("videos", *_raster_time(video, feats_v, secs, portrait, prof, quality == "dfr"))
         add("export", REF["export"] * secs, "estimate", 0)
     elif secs:
         key = {"dfr": "video_dfr", "standard": "video_standard"}[quality] if tier == "1080p" else "video_720"
@@ -286,5 +299,6 @@ def plan(req: dict[str, Any]) -> dict[str, Any]:
     return {"device": prof, "models": models, "options": opts,
             "best": {role: lst[0]["id"] if lst else None for role, lst in opts.items()},
             "width": w, "height": h, "tier": tier, "quality": quality, "steps": steps,
+            "refine": bool(refine and quality == "dfr"),
             "total_seconds": sum(x["seconds"] or 0 for x in steps), "notes": notes,
             "license_hidden": license_hidden("video", refs)}

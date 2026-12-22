@@ -312,6 +312,12 @@ def metadata_base_hint(header: dict[str, Any]) -> str | None:
     return None
 
 
+def trained_strength(settings: dict[str, Any] | None) -> float:
+    """Stärke für eine hier trainierte LoRA (gemessen mit den Figuren-LoRAs, notizen/loras.md): mit alpha = Rang, der
+    Vorgabe des Bereichs, trifft 1,0; die ersten Läufe setzten kein alpha (Wirkung 1/16) und brauchten 2,5."""
+    return 1.0 if (settings or {}).get("alpha") else 2.5
+
+
 def bases_for(entry: dict[str, Any]) -> tuple[str, ...]:
     """LoRA-Basen, die ein Katalogmodell nimmt (leer = keine LoRAs)."""
     wf = entry.get("workflow") or ""

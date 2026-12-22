@@ -7,7 +7,6 @@ import { Fragment, useEffect, useRef, useState, type DragEvent as RDragEvent } f
 import {
   api,
   fileUrl,
-  LORA_BASE_LABEL,
   SPEECH_LANGUAGES,
   SPEECH_EXPRESSION,
   TPS,
@@ -26,6 +25,7 @@ import {
 } from '../api'
 import { ModelTip, type RecommendationMode } from '../components/Recommendations'
 import { VideoStill } from '../components/VideoStill'
+import { NumSlider } from '../components/NumSlider'
 import {
   LabelRect, PrintOptions, PrintResult, PrintTips, SearchBoxes, printMissing,
   type PrintBoxes, type PrintInfo, type PrintReplace, type PrintVideo,
@@ -34,7 +34,8 @@ import { OutputBadge, licenseBlocked } from '../components/LicenseBadge'
 import { totalSeconds } from '../flow/estimate'
 import { useSceneEstimate, useStartImageEstimate } from '../flow/studio/estimates'
 import {
-  missingModel, modelKindOf, sceneModel, sceneNum, sceneRef, sceneState, spokenInVideo, usesDfr, wayChange, wayOf,
+  keptStart, missingModel, modelKindOf, projectLooks, sceneModel, sceneNum, sceneRef, sceneState, spokenInVideo, usesDfr, usesRefine, wayChange,
+  wayOf,
   withSources,
   type FlowCtx, type SceneFlow, type Way,
 } from '../flow/studio/logic'
@@ -47,6 +48,8 @@ import { ASSET_MIME, selIds, TRANSITION_LABEL, type Selection } from './Timeline
 import { startImageUse } from '../videoStart'
 import { Section } from './Section'
 import { SceneCast, sceneCastSummary } from './SceneCast'
+import { Field, StrengthInput, recordingsOf } from './fields'
+import { ProjectProps } from './Project'
 import { bestStart } from './faces'
 import { useViewerKeys } from './viewerKeys'
 import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
@@ -54,7 +57,7 @@ import { VideoStillsMaker } from '../components/VideoStillsMaker'
 import { BlockingGuide, takesBlocking } from '../components/BlockingGuide'
 import { VideoEditPanel } from '../components/VideoEdit'
 import { TextProps } from './TextProps'
-import { SongPanel, SongSyncBox } from './Song'
+import { SongSyncBox } from './Song'
 import { TranscribeBox, transcribeSummary } from './Transcribe'
 
 interface Props {
@@ -78,19 +81,14 @@ interface Props {
   onShowModels?: () => void
   /** Generieren → Charakterblätter mit diesem Projekt öffnen, auf Wunsch bei einer Karte (seit 1.9.1) */
   onOpenCast?: (cardId?: string) => void
+  /** Generieren → Blocking mit diesem Projekt öffnen (seit 1.9.15) */
+  onOpenBlocking?: () => void
+  /** markierte Clips im Vergleichsfenster übereinanderlegen (seit 1.9.15); fehlt, wenn es weniger als zwei Bild- oder Videoclips sind */
+  onCompare?: () => void
   /** Konzept „NVAI im Fluss“, Bildschirm E (seit 0.5.42): Startbild-Aufträge, Fortschritt, Downloads und „In den Schnitt“
    *  vom Studio, damit der Zustand oben in der Szene stimmt */
   flow?: SceneFlow
 }
-
-/** Formate für bestehende Projekte (neue beginnen mit 1920 × 1080) */
-export const FORMATS: { label: string; w: number; h: number }[] = [
-  { label: t('Querformat 1920 × 1080 (YouTube)', 'Landscape 1920 × 1080 (YouTube)'), w: 1920, h: 1080 },
-  { label: t('Hochformat 1080 × 1920 (Shorts)', 'Portrait 1080 × 1920 (Shorts)'), w: 1080, h: 1920 },
-  { label: t('Querformat 1280 × 720', 'Landscape 1280 × 720'), w: 1280, h: 720 },
-  { label: t('4K 3840 × 2160', '4K 3840 × 2160'), w: 3840, h: 2160 },
-]
-const FRAME_RATES = [24, 25, 30, 50, 60]
 
 export const LANE_LABEL: Record<StudioLane, string> = {
   video: t('Bild/Video', 'Picture'),
@@ -132,58 +130,6 @@ function sceneName(p: StudioProject, id?: string | null): string {
   return s ? s.title || s.prompt.slice(0, 40) || s.id : '?'
 }
 
-function Field({ label, value, onCommit, area = false, rows = 4, placeholder, prompt = false }: {
-  label: string
-  value: string
-  onCommit: (v: string) => void
-  area?: boolean
-  rows?: number
-  placeholder?: string
-  /** Prompt-Feld: etwas höher (st-prompt) */
-  prompt?: boolean
-}) {
-  const [v, setV] = useState(value)
-  // Zuletzt abgeschickter Text: verhindert, dass Verlassen und Verschwinden ihn doppelt schicken, solange die Antwort
-  // aussteht. Kommt ein neuer Stand (Antwort, Rückgängig, Änderung per MCP), gilt er nicht mehr: Vorher ließ sich nach
-  // Strg+Z derselbe Text nicht noch einmal speichern
-  const committed = useRef<string | null>(null)
-  useEffect(() => {
-    setV(value)
-    committed.current = null
-  }, [value])
-  const commit = () => {
-    if (v !== value && v !== committed.current) {
-      committed.current = v
-      onCommit(v)
-    }
-  }
-  // Verschwindet das Feld, bevor es den Fokus verliert (anderes Objekt angeklickt), den getippten Wert noch an sein
-  // eigenes Objekt geben; sonst landete er im neu gewählten oder ging verloren
-  const latest = useRef({ v, value, onCommit })
-  latest.current = { v, value, onCommit }
-  useEffect(() => () => {
-    const { v: cur, value: orig, onCommit: commitTo } = latest.current
-    if (cur !== orig && cur !== committed.current) commitTo(cur)
-  }, [])
-  return (
-    <label className="st-field">
-      <span>{label}</span>
-      {area ? (
-        <textarea className={prompt ? 'st-prompt' : undefined} value={v} rows={rows} placeholder={placeholder}
-          onChange={(e) => setV(e.target.value)} onBlur={commit} />
-      ) : (
-        <input
-          value={v}
-          placeholder={placeholder}
-          onChange={(e) => setV(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-        />
-      )}
-    </label>
-  )
-}
-
 /** Zahl in Sekunden (Komma oder Punkt nach Sprache, beides wird gelesen), intern Ticks. Mit `p` rastet der Wert aufs
  * Bildraster des Projekts ein wie beim Ziehen: Die Anzeige rundet auf 0,01 s, und „2,96“ hinter einen Clip bis Bild 71
  * (2,958 s) gesetzt ließ sonst ein Bild Lücke, im Export schwarz. */
@@ -205,13 +151,16 @@ function Seconds({ label, value, onCommit, min = 0, p }: {
   )
 }
 
-export function Inspector({ project, selection, models, active, onCommand, onGenerate, onSelect, asset, playhead, onDeleteAsset, onSpeed, onPlayhead, onShowModels, onOpenCast, flow }: Props) {
+export function Inspector({ project, selection, models, active, onCommand, onGenerate, onSelect, asset, playhead, onDeleteAsset, onSpeed, onPlayhead, onShowModels, onOpenCast, onOpenBlocking, onCompare, flow }: Props) {
   const p = project
-  if (!selection) return <ProjectProps p={p} models={models} onCommand={onCommand} onShowModels={onShowModels} />
+  if (!selection) {
+    return <ProjectProps p={p} models={models} active={active} onCommand={onCommand} onSelect={onSelect} onShowModels={onShowModels}
+      onOpenCast={onOpenCast} onOpenBlocking={onOpenBlocking} />
+  }
   if (selection.type === 'asset') {
     return asset ? <AssetProps key={asset.id} p={p} a={asset} model={models.find((m) => m.id === asset.model_id)} playhead={playhead} onCommand={onCommand} onDelete={onDeleteAsset} /> : null
   }
-  if ((selection.ids?.length ?? 1) > 1) return <ManyProps p={p} selection={selection} onCommand={onCommand} onGenerate={onGenerate} onSelect={onSelect} />
+  if ((selection.ids?.length ?? 1) > 1) return <ManyProps p={p} selection={selection} onCommand={onCommand} onGenerate={onGenerate} onSelect={onSelect} onCompare={onCompare} />
   if (selection.type === 'scene') {
     const s = p.scenes.find((x) => x.id === selection.id)
     return s ? <SceneProps key={s.id} p={p} s={s} models={models} active={active} onCommand={onCommand} onGenerate={onGenerate} onShowModels={onShowModels} onOpenCast={onOpenCast} flow={flow} /> : null
@@ -233,12 +182,13 @@ export function Inspector({ project, selection, models, active, onCommand, onGen
 }
 
 /** Mehrere Objekte derselben Art (Rahmen oder Umschalt-Klick): was für alle gilt. */
-function ManyProps({ p, selection, onCommand, onGenerate, onSelect }: {
+function ManyProps({ p, selection, onCommand, onGenerate, onSelect, onCompare }: {
   p: StudioProject
   selection: NonNullable<Selection>
   onCommand: Props['onCommand']
   onGenerate: Props['onGenerate']
   onSelect: Props['onSelect']
+  onCompare: Props['onCompare']
 }) {
   const ids = selIds(selection, selection.type)
   const batch = (command: string, items: Record<string, unknown>[]) =>
@@ -256,6 +206,12 @@ function ManyProps({ p, selection, onCommand, onGenerate, onSelect }: {
             `From ${decimal(sec(from).toFixed(2))} to ${decimal(sec(to).toFixed(2))} s. Dragging moves them all together, also to another track.`)}
         </p>
         <div className="st-actions">
+          {onCompare && (
+            <button className="btn small" onClick={onCompare}
+              title={t('Übereinanderlegen und mit den Zifferntasten umschalten, im selben Moment und in voller Auflösung', 'Put them on top of each other and switch with the number keys, at the same moment and at full resolution')}>
+              ⇄ {t('Vergleichen', 'Compare')}
+            </button>
+          )}
           <button className="btn small ghost" onClick={() => batch('clip.update', clips.map((c) => ({ id: c.id, muted: !allMuted })))}>
             {allMuted ? t('Ton an', 'Unmute') : t('Stumm schalten', 'Mute')}
           </button>
@@ -359,6 +315,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
       : way === 'layout' && !q.guide_asset_id ? t('Erst ein Layout-Video wählen', 'Choose a layout video first') : undefined
   // Klick auf das Modell oben klappt „Feineinstellung“ auf und holt die Modellwahl in den Blick
   const [fineSignal, setFineSignal] = useState(0)
+  const [finalizeError, setFinalizeError] = useState<string | null>(null)
   const modelSelect = useRef<HTMLSelectElement>(null)
   const topBox = useRef<HTMLDivElement>(null)
   const wayBox = useRef<HTMLDivElement>(null)
@@ -395,23 +352,31 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
     { command: 'scene.take', params: { id: s.id, asset_id: id } },
     { command: 'scene.update', params: { id: s.id, params: { take_ok: id } } },
   ] })
-  const setWay = (w: Way, chainTo: string | null) => update(wayChange(s, w, chainTo))
+  const setWay = (w: Way, chainTo: string | null) => update(wayChange(p, s, w, chainTo))
   // ⇧ Final (Nutzer 27.11.2026: „schnell 768, dann 1080 final rechnen, als empfehlung“): Kennt das Modell Entwurf und
   // Final und rechnet die Szene noch im Entwurf, dieselbe Szene im Finalformat mit dem Seed des gewählten Takes; der
   // Entwurf bleibt als Take daneben
   const df = video ? model?.features?.draft_final : undefined
-  const isFinal = !!df && Number(q.width) >= df.final.w
+  // MiniMax H3 (seit 1.9.15): final ist „Bestes Bild“ im Format des Projekts
+  const refines = df?.final.quality === 'refine'
+  const isFinal = !!df && (refines ? usesRefine(p, s, model) : Number(q.width) >= df.final.w)
   const renderFinal = df && s.take && !isFinal ? async () => {
     const a = await api.asset(s.take!).catch(() => null)
     const quality = df.final.quality === 'dfr' && !model?.features?.dfr ? 'standard' : df.final.quality
     await onCommand('scene.update', { id: s.id, params: {
-      width: df.final.w, height: df.final.h, seed: a?.meta?.seed ?? q.seed ?? null, ...(quality ? { quality } : {}),
+      width: refines ? null : df.final.w, height: refines ? null : df.final.h, seed: a?.meta?.seed ?? q.seed ?? null,
+      ...(quality ? { quality } : {}),
     } })
     generate()
   } : undefined
+  // ◆ Finalisieren (seit 1.9.15): der Server hängt den Auftrag an die Szene, das Ergebnis wird der gewählte Take
+  const runFinalize = () => {
+    setFinalizeError(null)
+    api.studioFinalize(p.id, s.id).catch((e) => setFinalizeError(e instanceof Error ? e.message : String(e)))
+  }
   // Harte Lizenzgrenze des gewählten Modells: Warnung sichtbar, bis eine Genehmigung bestätigt ist
   const blocked = licenseBlocked(model) && model?.warning ? model.warning : null
-  const refsGroup = s.lane === 'video' ? refsSummary(p, s, model, models) : null
+  const refsGroup = s.lane === 'video' ? refsSummary(p, s, model) : null
   // Referenz-Videomodelle (MiniMax H3 Referenz): die Charakterblätter gehören zum Weg, nicht in den zugeklappten Teil
   const sheetsUp = video && !!model && Number(model.features?.references ?? 0) > 0 && startImageUse(model) === null
   const takeRef = s.take ? p.assets[s.take] : undefined
@@ -443,15 +408,15 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
       {video && (
         // Blocking als Klappmenü in der Szene (Nutzer 6.12.2026: „im studio genau so in der szene als klapp menü“):
         // Modell wählen oder laden, Beispiel-Blocking, Blender-Skript, Prompt-Vorlage und Tipps
-        <Section id="scene.blocking" title={t('Blocking: Kamera und Bewegung aus Blender', 'Blocking: camera and motion from Blender')}
+        <Section id="scene.blocking" title={t('Blocking', 'Blocking')}
           summary={takesBlocking(model)
             ? (way === 'layout' && q.guide_asset_id ? t('Blocking gewählt', 'blocking chosen') : t('Modell nimmt ein Blocking', 'model takes a blocking'))
             : t('graues Blocking, Charakterblätter, MiniMax H3', 'grey blocking, character sheets, MiniMax H3')}>
           <BlockingGuide compact models={models} downloads={flow?.downloads} selected={model} onShowModels={onShowModels}
             folder={p.folder}
-            onPickModel={(id) => update({ model_id: id, ...(way === 'layout' ? {} : wayChange(s, 'layout', null)) })}
+            onPickModel={(id) => update({ model_id: id, ...(way === 'layout' ? {} : wayChange(p, s, 'layout', null)) })}
             onGuide={(a) => {
-              const fields = wayChange(s, 'layout', null)
+              const fields = wayChange(p, s, 'layout', null)
               update({ ...fields, params: { ...(fields.params as Record<string, unknown>), guide_asset_id: a.id } })
             }}
             hasPrompt={!!s.prompt.trim()}
@@ -483,11 +448,11 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
       </div>
       {/* Seltener Gebrauchtes zugeklappt, je mit einer Zeile Stand (Nutzer 3.12.2026); was man öffnet, bleibt offen */}
       {refsGroup && (
-        <Section id="scene.refs" title={t('Vorlagen und Figuren', 'References and characters')}
+        <Section id="scene.refs" title={t('Vorlagen und Ton', 'References and sound')}
           summary={refsGroup.summary} warn={refsGroup.warn}>
           {!sheetsUp && <SceneRefs p={p} s={s} model={model} update={update} />}
           {video && <SceneSound s={s} model={model} update={update} />}
-          <SceneCharacters p={p} s={s} models={models} active={active} update={update} hint={false} />
+          <SceneSpeech p={p} s={s} model={model} update={update} />
         </Section>
       )}
       {s.lane === 'video' && (
@@ -496,7 +461,8 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
         // Startbild bzw. Standbild, ihre Beschreibung vor den Prompt
         <Section id="scene.cast" className="st-sec-cast" defaultOpen
           title={t('Charakterkarten', 'Character cards')} summary={sceneCastSummary(p, s)}>
-          <SceneCast p={p} s={s} update={update} onOpenCast={onOpenCast} />
+          <SceneCast p={p} s={s} models={models} model={model} activeImage={active?.image} update={update} onOpenCast={onOpenCast}
+            onAddLora={(id) => onCommand('character.add', { from_lora: id, scene: s.id })} />
         </Section>
       )}
       {s.lane === 'video' && s.take && (
@@ -521,7 +487,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
       )}
       {/* Optionen (DFR, Zeitlupe …) unten vor der Feineinstellung: die Vorgaben passen meist (Nutzer 9.12.2026) */}
       {model && (
-        <Section id="scene.options" title={t('Optionen', 'Options')} summary={optionsSummary(p, s, model)}>
+        <Section id="scene.options" title={t('Optionen', 'Options')} summary={optionsSummary(p, s, model, models)}>
           <SceneToggles p={p} s={s} model={model} models={models} update={update} />
         </Section>
       )}
@@ -570,19 +536,14 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
             return <ModelTip mode={mode} model={chosen ?? null} />
           })()}
           <SceneFine p={p} s={s} model={model} models={models} update={update} />
-          {s.lane === 'video' && !(p.characters ?? []).length && (
-            <p className="muted small">
-              {t('Figuren (Aussehen per LoRA, eigene Stimme) legst du in den Projekteinstellungen an: dafür im Leeren klicken.',
-                'Characters (look via LoRA, their own voice) are set up in the project settings: click an empty spot.')}
-            </p>
-          )}
           <div className="st-actions">
             <button className="btn small ghost" onClick={() => onCommand('scene.delete', { id: s.id })}>{t('Szene löschen', 'Delete scene')}</button>
           </div>
       </Section>
       <SceneFoot p={p} s={s} state={state} eta={eta} missing={missing} lacks={lacks} also={alsoNames} spoken={spokenInVideo(c, s)} onGenerate={generate}
         onConform={() => flow?.onConform([s.id])}
-        final={renderFinal && df ? { run: renderFinal, label: `${df.final.w} × ${df.final.h}`, maxFrames: df.final_max_frames } : undefined} />
+        onFinalize={runFinalize} problem={finalizeError}
+        final={renderFinal && df ? { run: renderFinal, label: refines ? t('(Bestes Bild)', '(best picture)') : `${df.final.w} × ${df.final.h}`, maxFrames: df.final_max_frames } : undefined} />
     </div>
   )
 }
@@ -605,13 +566,25 @@ function WaySlots({ p, s, way, model, models, active, update, flow, startEta, ea
   const f = model?.features
   const ltx = model?.family === 'ltx25'
   const name = model?.name ?? t('Dieses Modell', 'This model')
-  const plain = { quality: null, temporal_upscale: null }
+  // DFR und 48 fps gehen nicht mit Endbild und Layout; eine andere Wahl (MiniMax „Entwurf“) bleibt
+  const plain = { ...(q.quality === 'dfr' ? { quality: null } : {}), temporal_upscale: null }
   const set = (fields: Record<string, unknown>) => update({ params: fields })
   const end: string | null = q.end_image_asset_id || null
   const guide: string | null = q.guide_asset_id || null
   const start = <StartImage p={p} s={s} models={models} active={active} update={update} flow={flow} eta={startEta} />
   if (way === 'text') {
-    return <p className="muted small">{t('Kein Bild nötig: Das Modell erfindet den Anfang aus dem Prompt.', 'No image needed: the model invents the beginning from the prompt.')}</p>
+    const kept = keptStart(p, s)
+    return (
+      <>
+        <p className="muted small">{t('Kein Bild nötig: Das Modell erfindet den Anfang aus dem Prompt.', 'No image needed: the model invents the beginning from the prompt.')}</p>
+        {kept && (
+          <p className="sf-kept small">
+            <img src={p.assets[kept].url} alt="" />
+            <span>{t('Dein Startbild ist gemerkt, wird aber nicht benutzt. „Startbild“ holt es zurück.', 'Your start image is kept but not used. "Start image" brings it back.')}</span>
+          </p>
+        )}
+      </>
+    )
   }
   if (way === 'chain') {
     if (s.chain_marker) {
@@ -926,7 +899,7 @@ function SceneTextRestore({ p, s, busy, update }: {
         <button type="button" className="btn small primary" disabled={busy || sending || !ref} onClick={run}
           title={t('Videomodelle lassen kleinen Produktdruck zerlaufen. Der echte Druck der Vorlage kommt auf die eigene Fläche des gewählten Takes, so weich wie der Clip ringsum; es werden keine Buchstaben erfunden, Hände davor bleiben davor. Neuer Take, der alte bleibt.',
             'Video models melt small product print. The real print of the reference goes onto the chosen take\'s own surface, as soft as the clip around it; no letters are invented, hands in front stay in front. A new take; the old one stays.')}>
-          🏷 {t('Druck wiederherstellen', 'Restore print')}
+          🏷️ {t('Druck wiederherstellen', 'Restore print')}
         </button>
         <span className="muted small">{t('rund 2 min je 5 s in 720p, nur CPU', 'about 2 min per 5 s at 720p, CPU only')}</span>
       </div>
@@ -937,43 +910,31 @@ function SceneTextRestore({ p, s, busy, update }: {
 
 /** Kopfzeile „Vorlagen und Figuren“: Referenzbilder, Figuren, Ton; null, wenn nichts davon zur Szene passt. ⚠, wenn
  *  das Modell ein Referenzbild braucht, zu viele gewählt sind oder einer Figur die passende LoRA fehlt. */
-function refsSummary(p: StudioProject, s: StudioScene, model: ModelInfo | undefined, models: ModelInfo[]): { summary: string; warn: boolean } | null {
+function refsSummary(p: StudioProject, s: StudioScene, model: ModelInfo | undefined): { summary: string; warn: boolean } | null {
   const f = model?.features
   const q = s.params ?? {}
   const refs: string[] = q.reference_asset_ids ?? []
   const maxRefs = Number(f?.references ?? 0)
-  const chars = (p.characters ?? []).filter((c) => !(c.images ?? []).length) // Karten: eigener Abschnitt oben
-  const chosen: string[] = (q.characters ?? []).filter((id: string) => chars.some((c) => c.id === id))
   const sound = String(q.audio_prompt ?? '')
   const speaks = s.kind === 'video' && !!f?.audio_input
   const hasRefs = maxRefs > 0 || refs.length > 0
-  const hasChars = chars.length > 0 || (speaks && !!q.audio_from)
+  const hasVoice = speaks && (!!q.audio_from || p.scenes.some((x) => x.lane === 'voice'))
   const hasSound = s.kind === 'video' && (!!f?.audio_prompt || !!sound)
-  if (!hasRefs && !hasChars && !hasSound) return null
+  if (!hasRefs && !hasVoice && !hasSound) return null
   const still = s.kind === 'image'
   const needs = maxRefs > 0 && refs.length === 0
     && (still ? model?.workflow === 'qwen_image_edit' : !!model && startImageUse(model) === null)
-  const bases = model?.lora_bases ?? []
-  const noLora = chosen.some((id) => {
-    const c = chars.find((x) => x.id === id)
-    return !!c && !c.loras.some((l) => {
-      const m = models.find((x) => x.id === l.model_id)
-      return !!m && m.installed && bases.includes(m.family)
-    })
-  })
-  const warn = (maxRefs === 0 && refs.length > 0) || refs.length > maxRefs || needs || noLora
+  const warn = (maxRefs === 0 && refs.length > 0) || refs.length > maxRefs || needs
   const parts: string[] = []
   if (refs.length) parts.push(refs.length > 1 ? t(`${refs.length} Referenzbilder`, `${refs.length} reference images`) : t('1 Referenzbild', '1 reference image'))
   else if (needs) parts.push(t('braucht ein Referenzbild', 'needs a reference image'))
-  const names = chosen.map((id) => chars.find((c) => c.id === id)?.name).filter(Boolean)
-  if (names.length) parts.push(t(`Figuren: ${names.join(', ')}`, `Characters: ${names.join(', ')}`))
   if (speaks && q.audio_from) parts.push(t(`spricht: ${sceneName(p, q.audio_from)}`, `speaks: ${sceneName(p, q.audio_from)}`))
   if (sound) parts.push(t('Ton beschrieben', 'sound described'))
   return { summary: parts.join(' · ') || t('keine', 'none'), warn }
 }
 
 /** Kopfzeile „Optionen“: was davon an ist (DFR, Zeitlupe, 48 fps, LoRAs, fester Seed) */
-function optionsSummary(p: StudioProject, s: StudioScene, model: ModelInfo): string {
+function optionsSummary(p: StudioProject, s: StudioScene, model: ModelInfo, models: ModelInfo[]): string {
   const q = s.params ?? {}
   const parts: string[] = []
   if (s.lane === 'video' && s.kind === 'video' && model.family === 'ltx25' && usesDfr(p, s, model)) parts.push('DFR')
@@ -981,7 +942,7 @@ function optionsSummary(p: StudioProject, s: StudioScene, model: ModelInfo): str
   if (q.temporal_upscale) parts.push('48 fps')
   if (q.fast_decode) parts.push(t('schnell dekodiert', 'fast decoding'))
   if (q.img_compression != null) parts.push(t(`Kompression ${q.img_compression}`, `compression ${q.img_compression}`))
-  const loras = (q.loras ?? []).length
+  const loras = (q.loras ?? []).length + (s.lane === 'video' ? projectLooks(p, s, model, models).filter((l) => l.on).length : 0)
   if (loras) parts.push(`${loras} LoRA`)
   if (q.seed != null) parts.push(t(`Seed ${q.seed}`, `seed ${q.seed}`))
   return parts.join(' · ') || t('Standard', 'default')
@@ -1215,7 +1176,8 @@ function ExpandPrompt({ p, s, models, active, update, box }: {
     try {
       const r = await api.expandPrompt({
         prompt: sent, target, ...expandSize(p.settings.width, p.settings.height),
-        ...(image && target === 'video_start' ? { reference_asset_ids: [image] }
+        ...(image && (target === 'video_start' || target === 'minimax')
+          ? { reference_asset_ids: [image, ...(target === 'minimax' && s.params?.end_image_asset_id ? [s.params.end_image_asset_id] : [])] }
           : target === 'image' && s.params?.reference_asset_ids?.length ? { reference_asset_ids: s.params.reference_asset_ids } : {}),
       })
       // Nur übernehmen, wenn der Prompt inzwischen nicht geändert wurde (vorher ersetzte das Ergebnis neue Eingaben)
@@ -1510,8 +1472,8 @@ function Reframe({ p, s }: { p: StudioProject; s: StudioScene }) {
         </div>
       )}
       {span > 0 && (
-        <input type="range" min={0} max={100} value={pos} onChange={(e) => setPos(Number(e.target.value))}
-          aria-label={t('Lage des Ausschnitts', 'Position of the crop')} />
+        <NumSlider name={t('Lage des Ausschnitts', 'Position of the crop')} value={pos} min={0} max={100} step={1} unit=" %" live
+          reset={Math.round((info.center ?? 0.5) * 100)} onChange={setPos} />
       )}
       <div className="st-start-actions">
         <button className="btn small" disabled={busy || span <= 0} onClick={() => { void apply(pos / 100) }}
@@ -1785,10 +1747,26 @@ function SceneFine({ p, s, model, models, update }: {
   const loras: { model_id: string; strength: number }[] = params.loras ?? []
   const fitting = picture ? models.filter((m) => m.kind === 'lora' && m.installed && (model?.lora_bases ?? []).includes(m.family)) : []
   const loraName = (id: string) => models.find((m) => m.id === id)?.name ?? id
+  // Aussehen des Projekts (seit 1.9.15): gilt hier von selbst, je Szene abschaltbar
+  const looks = picture ? projectLooks(p, s, model, models) : []
+  const looksOff: string[] = params.loras_off ?? []
   const seed = params.seed ?? null
   const set = (fields: Record<string, unknown>) => update({ params: fields })
+  const mmBest = picture && !still && !!f?.refine
+  const projectBest = (p.settings.video_quality ?? 'dfr') === 'dfr' && f?.recommended?.quality === 'refine'
   return (
     <>
+      {mmBest && (
+        <label className="st-field">
+          <span>{t('Qualität', 'Quality')}</span>
+          <select value={quality === 'refine' || quality === 'standard' ? quality : ''}
+            onChange={(e) => set({ quality: e.target.value || null, width: null, height: null })}>
+            <option value="">{projectBest ? t('wie im Projekt (Bestes Bild)', 'as in the project (best picture)') : t('wie im Projekt (Entwurf)', 'as in the project (draft)')}</option>
+            <option value="refine">{t('Bestes Bild (zwei Durchgänge, 1080p)', 'Best picture (two passes, 1080p)')}</option>
+            <option value="standard">{t('Entwurf (ein Durchgang)', 'Draft (one pass)')}</option>
+          </select>
+        </label>
+      )}
       {ltx && (
         <>
           <div className="st-grid2">
@@ -1850,6 +1828,13 @@ function SceneFine({ p, s, model, models, update }: {
       {(fitting.length > 0 || loras.length > 0) && (
         <div className="st-field">
           <span>{t('LoRAs dieser Szene', 'LoRAs of this scene')}</span>
+          {looks.map((l) => (
+            <label key={l.model_id} className="st-check">
+              <input type="checkbox" checked={l.on}
+                onChange={() => set({ loras_off: l.on ? [...looksOff, l.model_id] : looksOff.filter((x) => x !== l.model_id) })} />
+              <span>{loraName(l.model_id)} <span className="muted small">{t(`vom Projekt, Stärke ${decimal(String(l.strength))}`, `from the project, strength ${l.strength}`)}</span></span>
+            </label>
+          ))}
           {loras.map((l) => {
             const m = models.find((x) => x.id === l.model_id)
             const fits = fitting.some((x) => x.id === l.model_id)
@@ -1868,7 +1853,7 @@ function SceneFine({ p, s, model, models, update }: {
           })}
           <select value="" onChange={(e) => e.target.value && set({ loras: [...loras, { model_id: e.target.value, strength: models.find((m) => m.id === e.target.value)?.features?.strength ?? 0.8 }] })}>
             <option value="">{t('+ LoRA hinzufügen …', '+ Add LoRA …')}</option>
-            {fitting.filter((m) => !loras.some((l) => l.model_id === m.id)).map((m) => (
+            {fitting.filter((m) => !loras.some((l) => l.model_id === m.id) && !looks.some((l) => l.model_id === m.id)).map((m) => (
               <option key={m.id} value={m.id}>{loraName(m.id)}</option>
             ))}
           </select>
@@ -1880,12 +1865,6 @@ function SceneFine({ p, s, model, models, update }: {
       )}
     </>
   )
-}
-
-/** Aufnahmen im Projekt, die als Stimmvorlage taugen (Ton, Video, hochgeladene Ton- und Videodateien) */
-function recordingsOf(p: StudioProject) {
-  return Object.entries(p.assets).filter(([, a]) => a.kind === 'audio' || a.kind === 'video'
-    || (a.kind === 'upload' && /\.(wav|mp3|flac|ogg|m4a|aac|opus|mp4|mov|mkv|webm)$/i.test(a.url)))
 }
 
 /** Woher die Stimme einer Figur kommt, in einem Satz */
@@ -1903,324 +1882,34 @@ function voiceSummary(p: StudioProject, c: StudioCharacter, sceneId?: string): s
     : t('Ohne Beschreibung: das Modell wählt eine Stimme.', 'No description: the model picks a voice.')
 }
 
-/** Figuren im Bild (seit 0.5.24): ihre LoRAs, die zum Modell der Szene passen, und deren Trigger-Wörter kommen in den
- * Auftrag. Videoszenen mit LTX-2.5 können dazu den Satz einer Sprecher-Szene als Ton nehmen: Er wird zuerst in der
- * Stimme seiner Figur gesprochen, das Video folgt ihm mit den Lippen. */
-function SceneCharacters({ p, s, models, active, update, hint = true }: {
+/** „Ton aus Sprecher-Szene“: Das Video spricht den Satz mit den Lippen. Wer zu sehen ist, steht seit 1.9.15 ganz unter
+ *  „Charakterkarten“, auch Figuren aus LoRA. */
+function SceneSpeech({ p, s, model, update }: {
   p: StudioProject
   s: StudioScene
-  models: ModelInfo[]
-  active: Props['active']
+  model: ModelInfo | undefined
   update: (fields: Record<string, unknown>) => void
-  /** false: ohne Figuren nichts zeigen (der Hinweis steht dann unter „Feineinstellung“) */
-  hint?: boolean
 }) {
-  // Karten mit Bildern wählt der Abschnitt „Charakterkarten“ (unter dem Prompt); hier nur Figuren aus LoRA und Stimme
-  const chars = (p.characters ?? []).filter((c) => !(c.images ?? []).length)
   const params = s.params || {}
-  const chosen: string[] = params.characters ?? []
-  const model = models.find((m) => m.id === (s.model_id || active?.[s.kind === 'image' ? 'image' : 'video']))
-  const bases = model?.lora_bases ?? []
-  const fits = (c: StudioCharacter) => c.loras.some((l) => {
-    const m = models.find((x) => x.id === l.model_id)
-    return !!m && m.installed && bases.includes(m.family)
-  })
   const voices = p.scenes.filter((x) => x.lane === 'voice')
-  const speaks = s.kind === 'video' && !!model?.features?.audio_input
-  const nameOf = (id?: string) => chars.find((c) => c.id === id)?.name
-  if (chars.length === 0 && !(speaks && params.audio_from)) {
-    if (!hint) return null
-    return (
-      <p className="muted small">
-        {t('Figuren (Aussehen per LoRA, eigene Stimme) legst du in den Projekteinstellungen an: dafür im Leeren klicken.',
-          'Characters (look via LoRA, their own voice) are set up in the project settings: click an empty spot.')}
-      </p>
-    )
-  }
+  if (s.kind !== 'video' || !model?.features?.audio_input || (!voices.length && !params.audio_from)) return null
+  const nameOf = (id?: string) => (p.characters ?? []).find((c) => c.id === id)?.name
   return (
-    <>
-      {chars.length > 0 && (
-        <div className="st-field">
-          <span>{t('Figuren im Bild', 'Characters in the picture')}</span>
-          {chars.map((c) => (
-            <label key={c.id} className="st-check">
-              <input type="checkbox" checked={chosen.includes(c.id)}
-                onChange={(e) => update({ params: { characters: e.target.checked ? [...chosen, c.id] : chosen.filter((x) => x !== c.id) } })} />
-              <span>{c.name}</span>
-              {chosen.includes(c.id) && !fits(c) && (
-                <span className="warn-text small">{model
-                  ? t(`keine LoRA für ${model.name}`, `no LoRA for ${model.name}`)
-                  : t('keine passende LoRA', 'no matching LoRA')}</span>
-              )}
-            </label>
-          ))}
-        </div>
-      )}
-      {speaks && (
-        <label className="st-field">
-          <span>{t('Ton aus Sprecher-Szene', 'Sound from voice scene')}</span>
-          <select value={params.audio_from ?? ''} onChange={(e) => update({ params: { audio_from: e.target.value || null } })}>
-            <option value="">{t('keiner, LTX macht den Ton', 'none, LTX makes the sound')}</option>
-            {voices.map((x) => (
-              <option key={x.id} value={x.id}>
-                {(x.title || x.prompt.slice(0, 40) || x.id) + (nameOf(x.params?.character) ? ` (${nameOf(x.params?.character)})` : '')}
-              </option>
-            ))}
-          </select>
-          <span className="small">
-            {t('Der Satz wird zuerst gesprochen, in der Stimme seiner Figur; das Video folgt ihm mit den Lippen und wird so lang wie er. Beim Übernehmen kommt er nicht noch einmal in den Schnitt.',
-              'The line is spoken first, in its character\'s voice; the video follows it with the lips and takes its length. Conform does not add it to the edit a second time.')}
-          </span>
-        </label>
-      )}
-    </>
-  )
-}
-
-/** Stärke einer LoRA: gilt beim Verlassen des Feldes oder mit Enter (jede Änderung ist ein Befehl mit Rückgängig) */
-function StrengthInput({ value, onCommit }: { value: number; onCommit: (v: number) => void }) {
-  const [text, setText] = useState(decimal(String(value)))
-  useEffect(() => setText(decimal(String(value))), [value])
-  const commit = () => {
-    const v = Number(text.replace(',', '.'))
-    if (Number.isFinite(v) && v >= 0 && v <= 3 && v !== value) onCommit(Math.round(v * 100) / 100)
-    else setText(decimal(String(value)))
-  }
-  return (
-    <input className="st-strength" value={text} inputMode="decimal" title={t('Stärke 0 bis 3, meist 0,6 bis 1', 'Strength 0 to 3, usually 0.6 to 1')}
-      onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />
-  )
-}
-
-/** Eine Figur in den Projekteinstellungen: Name, Aussehen (LoRAs), Stimme */
-function CharacterEditor({ p, c, models, onCommand, onShowModels }: {
-  p: StudioProject
-  c: StudioCharacter
-  models: ModelInfo[]
-  onCommand: Props['onCommand']
-  onShowModels?: () => void
-}) {
-  const update = (fields: Record<string, unknown>) => onCommand('character.update', { id: c.id, ...fields })
-  const loraModels = models.filter((m) => m.kind === 'lora' && m.installed)
-  const voiceScenes = p.scenes.filter((x) => x.lane === 'voice')
-  const recordings = recordingsOf(p)
-  const source = c.voice_from ? 'scene' : c.voice_asset_id ? 'asset' : 'describe'
-  const setSource = (v: string) => update({
-    voice_from: v === 'scene' ? (voiceScenes.find((x) => x.params?.character === c.id)?.id ?? voiceScenes[0]?.id ?? null) : null,
-    voice_asset_id: v === 'asset' ? (recordings[0]?.[0] ?? null) : null,
-  })
-  const label = (id: string) => {
-    const m = models.find((x) => x.id === id)
-    return m ? m.name.replace(/^.*\//, '').replace(/\.safetensors$/, '') : id
-  }
-  // Charakterblätter (seit 1.9.0): gewähltes Hauptbild und Art; Fahrzeuge, Requisiten und Gruppen sprechen nicht
-  const kind = c.kind ?? 'person'
-  const main = (c.images ?? []).find((i) => i.role === 'main' && i.chosen)
-  const kindLabel = kind === 'vehicle' ? t('Fahrzeug', 'Vehicle') : kind === 'prop' ? t('Requisit', 'Prop')
-    : kind === 'group' ? t('Gruppe', 'Group') : ''
-  return (
-    <details className="st-character">
-      <summary>
-        {main && p.assets[main.asset_id] && <img className="st-character-thumb" src={p.assets[main.asset_id].url} alt="" />}
-        <strong>{c.name}</strong>
-        <span className="muted small">
-          {kindLabel ? `${kindLabel} · ` : ''}
-          {c.loras.length ? c.loras.map((l) => label(l.model_id)).join(', ') : t('ohne LoRA', 'no LoRA')}
-        </span>
-      </summary>
-      <Field label={t('Name', 'Name')} value={c.name} onCommit={(v) => v.trim() && update({ name: v.trim() })} />
-      <div className="st-field">
-        <span>{t('Aussehen (LoRAs; je Szene gilt, was zum Modell passt)', 'Look (LoRAs; each scene uses those that fit its model)')}</span>
-        {c.loras.map((l) => {
-          const m = models.find((x) => x.id === l.model_id)
-          return (
-            <div key={l.model_id} className="st-lora-row">
-              <span className="st-lora-name" title={m?.trigger ? t(`Trigger: ${m.trigger}`, `Trigger: ${m.trigger}`) : ''}>
-                <span>{label(l.model_id)}</span>
-                <span className={m?.installed ? 'muted small' : 'warn-text small'}>
-                  {m ? (m.installed ? (LORA_BASE_LABEL[m.family] ?? m.family) : t('nicht geladen', 'not downloaded')) : t('fehlt', 'missing')}
-                </span>
-              </span>
-              <StrengthInput value={l.strength}
-                onCommit={(v) => update({ loras: c.loras.map((x) => (x.model_id === l.model_id ? { ...x, strength: v } : x)) })} />
-              <button className="btn small ghost" title={t('LoRA entfernen', 'Remove LoRA')}
-                onClick={() => update({ loras: c.loras.filter((x) => x.model_id !== l.model_id) })}>✕</button>
-            </div>
-          )
-        })}
-        <select value="" onChange={(e) => e.target.value && update({ loras: [...c.loras, { model_id: e.target.value, strength: 0.8 }] })}>
-          <option value="">{t('+ LoRA hinzufügen …', '+ Add LoRA …')}</option>
-          {loraModels.filter((m) => !c.loras.some((l) => l.model_id === m.id)).map((m) => (
-            <option key={m.id} value={m.id}>{label(m.id)} ({LORA_BASE_LABEL[m.family] ?? m.family})</option>
-          ))}
-        </select>
-        {loraModels.length === 0 && (
-          <span className="small">{t('Noch keine LoRA geladen: unter „Modelle“ suchen oder eine eigene LoRA-Datei hinzufügen.',
-            'No LoRA downloaded yet: search under "Models" or add your own LoRA file.')}
-          {onShowModels && (
-            <>{' '}<button className="link-btn small" onClick={onShowModels}>{t('Unter „Modelle“ suchen', 'Search under “Models”')}</button></>
-          )}</span>
-        )}
-      </div>
-      {kind !== 'person' && (
-        <p className="muted small">{t('Bilder und Ansichten dieser Karte: Generieren → Charakterblätter.', 'Pictures and views of this card: Generate → Character sheets.')}</p>
-      )}
-      {kind === 'person' && <>
-      <label className="st-field">
-        <span>{t('Stimme', 'Voice')}</span>
-        <select value={source} onChange={(e) => setSource(e.target.value)}>
-          <option value="describe">{t('beschreiben', 'describe')}</option>
-          <option value="scene" disabled={voiceScenes.length === 0}>{t('wie der Take einer Sprecher-Szene …', 'like the take of a voice scene …')}</option>
-          <option value="asset" disabled={recordings.length === 0}>{t('aus einer Aufnahme', 'from a recording')}</option>
-        </select>
-      </label>
-      {source === 'describe' && (
-        <Field
-          label={t('Beschreibung der Stimme', 'Description of the voice')}
-          value={c.voice}
-          area
-          rows={3}
-          placeholder={t('z. B. eine tiefe, raue Männerstimme, etwa sechzig. Dieselbe Beschreibung klingt je Satz etwas anders: ist ein Satz gut, ihn als Vorlage wählen.',
-            'e.g. a deep, rough male voice, about sixty. The same description sounds a little different per line: once a line is good, choose it as the reference.')}
-          onCommit={(v) => update({ voice: v })}
-        />
-      )}
-      {source === 'scene' && (
-        <label className="st-field">
-          <span>{t('Vorlage', 'Reference')}</span>
-          <select value={c.voice_from ?? ''} onChange={(e) => update({ voice_from: e.target.value || null })}>
-            {voiceScenes.map((x) => <option key={x.id} value={x.id}>{x.title || x.prompt.slice(0, 40) || x.id}</option>)}
-          </select>
-          <span className="small">{t('Deren gewählter Take gibt die Stimme für alle Sätze der Figur vor; ohne Take wird sie zuerst erzeugt (nach der Beschreibung).',
-            'Its chosen take sets the voice for all of the character\'s lines; without a take it is generated first (from the description).')}</span>
-        </label>
-      )}
-      {source === 'asset' && (
-        <>
-          <label className="st-field">
-            <span>{t('Aufnahme', 'Recording')}</span>
-            <select value={c.voice_asset_id ?? ''} onChange={(e) => update({ voice_asset_id: e.target.value || null })}>
-              {recordings.map(([id, a]) => (
-                <option key={id} value={id}>{a.kind === 'video' ? '▶ ' : '♪ '}{(a.prompt || id).slice(0, 50)}</option>
-              ))}
-            </select>
-          </label>
-          <Field
-            label={t('Was darin gesagt wird (optional)', 'What is said in it (optional)')}
-            value={c.voice_text}
-            area
-            rows={2}
-            placeholder={t('wortgenau; dann auch Sprechweise und Betonung, sonst nur der Stimmklang',
-              'word for word; then also the way of speaking, otherwise only the sound of the voice')}
-            onCommit={(v) => update({ voice_text: v })}
-          />
-        </>
-      )}
-      <label className="st-field">
-        <span>{t('Sprache', 'Language')}</span>
-        <select value={c.language || 'auto'} onChange={(e) => update({ language: e.target.value })}>
-          {SPEECH_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
-        </select>
-      </label>
-      </>}
-      <div className="st-actions">
-        <button className="btn small ghost danger-text" onClick={() => onCommand('character.delete', { id: c.id })}>
-          {t('Figur löschen', 'Delete character')}
-        </button>
-      </div>
-    </details>
-  )
-}
-
-function ProjectProps({ p, models, onCommand, onShowModels }: {
-  p: StudioProject; models: ModelInfo[]; onCommand: Props['onCommand']; onShowModels?: () => void
-}) {
-  const s = p.settings
-  const fps = s.fps[0] / s.fps[1]
-  const format = FORMATS.findIndex((f) => f.w === s.width && f.h === s.height)
-  return (
-    <div className="st-inspector">
-      <h3>{t('Projekt', 'Project')}</h3>
-      <Field label={t('Name', 'Name')} value={p.name} onCommit={(v) => v.trim() && onCommand('project.update', { name: v.trim() })} />
-      {/* Musikvideo (seit 1.9.3): oben, sobald ein Song auf einer Tonspur liegt */}
-      <SongPanel p={p} onCommand={onCommand} />
-      <div className="st-grid2">
-        <label className="st-field">
-          <span>{t('Format', 'Format')}</span>
-          <select
-            value={format}
-            onChange={(e) => {
-              const f = FORMATS[Number(e.target.value)]
-              if (f) onCommand('project.update', { width: f.w, height: f.h })
-            }}
-          >
-            {format < 0 && <option value={-1}>{s.width} × {s.height}</option>}
-            {FORMATS.map((f, i) => (
-              <option key={f.label} value={i}>{f.label}</option>
-            ))}
-          </select>
-        </label>
-        <label className="st-field">
-          <span>{t('Bildrate', 'Frame rate')}</span>
-          <select value={FRAME_RATES.includes(fps) ? fps : ''} onChange={(e) => onCommand('project.update', { fps: [Number(e.target.value), 1] })}>
-            {!FRAME_RATES.includes(fps) && <option value="">{decimal(fps.toFixed(3))}</option>}
-            {FRAME_RATES.map((r) => (
-              <option key={r} value={r}>{r} fps</option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <label className="st-field">
-        <span>{t('Videoszenen (LTX-2.5)', 'Video scenes (LTX-2.5)')}</span>
-        <select value={s.video_quality ?? 'dfr'} onChange={(e) => onCommand('project.update', { video_quality: e.target.value })}>
-          <option value="dfr">{t('Höchste Qualität (DFR), rund 3× so lang', 'Best quality (DFR), about 3× as long')}</option>
-          <option value="standard">{t('Standard, schneller', 'Standard, faster')}</option>
-        </select>
-      </label>
-      <label className="st-field" title={t('LTX-2.5 steht nach dem Startbild oft 0,6–1,2 s still. Szenen mit Startbild werden so viel länger erzeugt, der Schnitt steigt erst danach ein. Nicht bei Endbild, Schleife, Layout-Video und nahtlosem Anschluss.',
-        'After the start image LTX-2.5 often stands still for 0.6–1.2 s. Scenes with a start image are generated this much longer and the edit starts after it. Not with an end image, loop, layout video or seamless chain.')}>
-        <span>{t('Vorlauf nach dem Startbild', 'Lead-in after the start image')}</span>
-        <select value={String(s.lead_in_s ?? 1.4)} onChange={(e) => onCommand('project.update', { lead_in_s: Number(e.target.value) })}>
-          {![0, 0.7, 1.4, 2].includes(s.lead_in_s ?? 1.4) && <option value={String(s.lead_in_s)}>{decimal(String(s.lead_in_s))} s</option>}
-          <option value="1.4">{t('1,4 s (Vorgabe)', '1.4 s (default)')}</option>
-          <option value="2">2 s</option>
-          <option value="0.7">{t('0,7 s', '0.7 s')}</option>
-          <option value="0">{t('Aus', 'Off')}</option>
-        </select>
-      </label>
-      <label className="st-check" title={t('Beim Export wird die Musik (Tonspuren ohne Bahn) unter jedem Satz der Spur „Stimme“ um 10 dB leiser, mit kurzem Vorlauf und weichem Übergang. Stimme, Geräusche und der Ton der Videos bleiben unverändert.',
-        'On export, the music (audio tracks without a lane) drops by 10 dB under every line on the “Voice” track, with a short lead and a soft transition. Voice, sound effects and the sound of the videos stay unchanged.')}>
-        <input type="checkbox" checked={!!s.ducking} onChange={(e) => onCommand('project.update', { ducking: e.target.checked })} />
-        <span>{t('Musik unter Sprache leiser (Ducking, −10 dB)', 'Music lower under speech (ducking, −10 dB)')}</span>
-      </label>
-      <label className="st-check" title={t('Beim Export bleiben der Ton der Videos und die Geräusche überall, wo Musik läuft, mindestens 6 dB unter der Musik; nur Lauteres wird abgesenkt, mit kurzem Vorlauf und weicher Rückkehr. Für Musikvideos.',
-        'On export, the sound of the videos and the sound effects stay at least 6 dB under the music wherever music plays; only louder parts are lowered, with a short lead and a soft return. For music videos.')}>
-        <input type="checkbox" checked={!!s.music_first} onChange={(e) => onCommand('project.update', { music_first: e.target.checked })} />
-        <span>{t('Effekte unter der Musik halten (Musikvideo)', 'Keep effects under the music (music video)')}</span>
-      </label>
-      <p className="muted small">
-        {t(`${p.scenes.length} Szenen, ${p.clips.length} Clips, Schnitt ${decimal(sec(p.edit_duration).toFixed(1))} s.`,
-          `${p.scenes.length} scenes, ${p.clips.length} clips, edit ${decimal(sec(p.edit_duration).toFixed(1))} s.`)}{' '}
-        {t('LTX-2.5 rechnet mit 24 fps, 1080p als 1920 × 1088; den Rand schneidet der Export ab. Gemessen 5 s 1080p: DFR rund 330 s, Standard rund 160 s. DFR braucht das Detail-IC-LoRA (unter „Modelle“), sonst gilt Standard.',
-          'LTX-2.5 renders at 24 fps, 1080p as 1920 × 1088; the export crops the edge. Measured 5 s at 1080p: DFR about 330 s, standard about 160 s. DFR needs the detail IC-LoRA (under "Models"), otherwise standard applies.')}
-      </p>
-      <h4>{t('Figuren', 'Characters')}</h4>
-      <p className="muted small">
-        {t('Eine Figur bündelt Aussehen (LoRA, etwa selbst trainiert) und Stimme. Bild- und Videoszenen wählen unter „Figuren im Bild“, wer zu sehen ist, Sprecher-Szenen unter „Stimme“, wer spricht. Eine Videoszene mit „Ton aus Sprecher-Szene“ spricht deren Satz mit den Lippen.',
-          'A character bundles a look (LoRA, e.g. one you trained) and a voice. Picture scenes choose under "Characters in the picture" who is seen, voice scenes under "Voice" who speaks. A video scene with "Sound from voice scene" speaks that line with its lips.')}
-      </p>
-      <div className="st-chars">
-        {(p.characters ?? []).map((c) => <CharacterEditor key={c.id} p={p} c={c} models={models} onCommand={onCommand} onShowModels={onShowModels} />)}
-      </div>
-      <div className="st-actions">
-        <button className="btn small" onClick={() => onCommand('character.add', {})}>{t('+ Figur', '+ Character')}</button>
-      </div>
-      <h4>{t('So geht es', 'How it works')}</h4>
-      <p className="muted small">
-        {t('Eine Szene, einen Clip, einen Marker oder links Material anklicken; Rechtsklick zeigt überall, was geht. Werkzeuge links oben: Auswahl (V), Schneiden (C), Magnet (S, ohne Magnet andocken mit Umschalt). Mehrere Objekte: Rahmen im Leeren aufziehen oder Umschalt-Klick. Leertaste spielt ab, Strg+K schneidet am Abspielkopf, Strg+C/X/V kopiert, schneidet aus, fügt am Abspielkopf ein, Strg+D setzt eine Überblendung, Entf löscht, Esc zeigt wieder den Schnitt. Spuren: Rechtsklick auf V1, A1 … fügt hinzu oder entfernt, Auge und Lautsprecher schalten Bild und Ton (auch im Export).',
-          'Click a scene, a clip, a marker or media on the left; right-click anywhere shows what you can do. Tools at the top left: Selection (V), Razor (C), Magnet (S; without it, hold Shift to dock). Several objects: drag a box in empty space or Shift-click. Space plays, Ctrl+K cuts at the playhead, Ctrl+C/X/V copies, cuts, pastes at the playhead, Ctrl+D adds a dissolve, Del deletes, Esc shows the edit again. Tracks: right-click V1, A1 … to add or remove, the eye and speaker switch picture and sound (also in the export).')}
-      </p>
-    </div>
+    <label className="st-field">
+      <span>{t('Ton aus Sprecher-Szene', 'Sound from voice scene')}</span>
+      <select value={params.audio_from ?? ''} onChange={(e) => update({ params: { audio_from: e.target.value || null } })}>
+        <option value="">{t('keiner, LTX macht den Ton', 'none, LTX makes the sound')}</option>
+        {voices.map((x) => (
+          <option key={x.id} value={x.id}>
+            {(x.title || x.prompt.slice(0, 40) || x.id) + (nameOf(x.params?.character) ? ` (${nameOf(x.params?.character)})` : '')}
+          </option>
+        ))}
+      </select>
+      <span className="small">
+        {t('Der Satz wird zuerst gesprochen, in der Stimme seiner Figur; das Video folgt ihm mit den Lippen und wird so lang wie er. Beim Übernehmen kommt er nicht noch einmal in den Schnitt.',
+          'The line is spoken first, in its character\'s voice; the video follows it with the lips and takes its length. Conform does not add it to the edit a second time.')}
+      </span>
+    </label>
   )
 }
 
@@ -2458,7 +2147,7 @@ function ClipProps({ p, c, onCommand, onSelect, onSpeed, playhead, onPlayhead }:
   return (
     <div className="st-inspector">
       <h3>{t('Clip', 'Clip')} · {c.track}</h3>
-      <p className="muted small">{p.assets[c.asset_id]?.prompt || c.asset_id}</p>
+      <p className="muted small st-clip-source">{p.assets[c.asset_id]?.prompt || p.assets[c.asset_id]?.name || c.asset_id}</p>
       {scene && (
         <button className="link-btn small" onClick={() => onSelect({ type: 'scene', id: scene.id })}>
           {t('aus Szene', 'from scene')}: {scene.title || scene.prompt.slice(0, 40)}
@@ -2472,7 +2161,8 @@ function ClipProps({ p, c, onCommand, onSelect, onSpeed, playhead, onPlayhead }:
       </div>
       {media?.kind !== 'image' && (
         <>
-          <VolumeRange value={c.gain_db} onCommit={(v) => update({ gain_db: v })} />
+          <NumSlider label={t('Lautstärke', 'Volume')} value={c.gain_db} min={-30} max={12} hardMin={-60} step={1} digits={1}
+            unit=" dB" signed reset={0} onChange={(v) => update({ gain_db: v })} />
           <label className="st-check">
             <input type="checkbox" checked={c.muted} onChange={(e) => update({ muted: e.target.checked })} />
             <span>{t('Stumm', 'Muted')}</span>
@@ -2537,37 +2227,6 @@ function ClipProps({ p, c, onCommand, onSelect, onSpeed, playhead, onPlayhead }:
   )
 }
 
-/** Regler, der erst beim Loslassen meldet: ein Schritt im Rückgängig statt eines je Pixel. */
-/** Lautstärke: der Wert zieht beim Schieben mit, gespeichert wird beim Loslassen (vorher je Schritt ein clip.update:
- * bis zu 42 Einträge auf dem Rückgängig-Stapel, und ein Zwischenwert konnte als letzter gespeichert bleiben) */
-function VolumeRange({ value, onCommit }: { value: number; onCommit: (v: number) => void }) {
-  const [draft, setDraft] = useState<number | null>(null)
-  const v = draft ?? value
-  const commit = () => {
-    if (draft !== null && draft !== value) onCommit(draft)
-    setDraft(null)
-  }
-  return (
-    <label className="st-field">
-      <span>{t('Lautstärke', 'Volume')}: {v > 0 ? '+' : ''}{v} dB</span>
-      <input type="range" min={-30} max={12} step={1} value={v}
-        onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
-    </label>
-  )
-}
-
-function CommitRange({ value, min, max, onCommit }: { value: number; min: number; max: number; onCommit: (v: number) => void }) {
-  const [draft, setDraft] = useState<number | null>(null)
-  const commit = () => {
-    if (draft !== null && draft !== value) onCommit(draft)
-    setDraft(null)
-  }
-  return (
-    <input type="range" min={min} max={max} step={1} value={draft ?? value}
-      onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
-  )
-}
-
 /** Kopfzeile „Skalieren“: Größe, Fokuspunkt oder Keyframes */
 function scaleSummary(c: StudioClip): string {
   const keys = c.scale_keys ?? []
@@ -2606,26 +2265,28 @@ function ScaleSection({ p, c, playhead, onCommand, onPlayhead }: {
     a[i] = percent / 100
     onCommand('clip.update', { id: c.id, anchor: a })
   }
+  // Alles auf Anfang (Nutzer 22.12.2026: „komme ich kaum wieder zurück auf 100%“): Keyframes weg, 100 %, Fokus in der Mitte
+  const plain = !keys.length && (c.scale ?? 1) === 1 && anchor[0] === 0.5 && anchor[1] === 0.5
+  const resetAll = () => onCommand('batch', { commands: [
+    ...(keys.length ? [{ command: 'clip.key', params: { id: c.id, clear: true } }] : []),
+    { command: 'clip.update', params: { id: c.id, scale: 1, anchor: [0.5, 0.5] } },
+  ] })
   return (
     <>
-      <label className="st-field">
-        <span>
-          {t('Skalierung', 'Scale')}: {Math.round(value * 100)} %
-          {keys.length > 0 && (keyHere ? ' ◆' : inside ? t(' (zwischen Keyframes)', ' (between keyframes)') : t(' (Abspielkopf außerhalb)', ' (playhead outside)'))}
-        </span>
-        <CommitRange value={Math.round(value * 100)} min={10} max={400} onCommit={setValue} />
-      </label>
+      <NumSlider name={t('Skalierung', 'Scale')} value={value * 100} min={10} max={400} hardMax={SCALE_MAX * 100} step={1} digits={1} unit=" %"
+        reset={100} disabled={keys.length > 0 && !inside} onChange={setValue}
+        label={<>{t('Skalierung', 'Scale')}{keys.length > 0 && (keyHere ? ' ◆' : inside ? t(' (zwischen Keyframes)', ' (between keyframes)') : t(' (Abspielkopf außerhalb)', ' (playhead outside)'))}</>} />
       <div className="st-grid2">
-        <label className="st-field">
-          <span>{t('Fokuspunkt X', 'Focus point X')}: {Math.round(anchor[0] * 100)} %</span>
-          <CommitRange value={Math.round(anchor[0] * 100)} min={0} max={100} onCommit={(v) => setAnchor(0, v)} />
-        </label>
-        <label className="st-field">
-          <span>{t('Fokuspunkt Y', 'Focus point Y')}: {Math.round(anchor[1] * 100)} %</span>
-          <CommitRange value={Math.round(anchor[1] * 100)} min={0} max={100} onCommit={(v) => setAnchor(1, v)} />
-        </label>
+        <NumSlider label={t('Fokus X', 'Focus X')} value={anchor[0] * 100} min={0} max={100} step={1} digits={1} unit=" %" reset={50}
+          onChange={(v) => setAnchor(0, v)} />
+        <NumSlider label={t('Fokus Y', 'Focus Y')} value={anchor[1] * 100} min={0} max={100} step={1} digits={1} unit=" %" reset={50}
+          onChange={(v) => setAnchor(1, v)} />
       </div>
       <div className="st-actions">
+        <button className="btn small ghost" disabled={plain} onClick={resetAll}
+          title={t('100 %, Fokus in der Mitte, ohne Keyframes', '100 %, focus in the middle, no keyframes')}>
+          ↺ {t('Zurücksetzen', 'Reset')}
+        </button>
         <button className="btn small" disabled={!inside} onClick={() => onCommand('clip.key', { id: c.id, at, value })}
           title={t('Keyframe mit dem jetzigen Wert am Abspielkopf', 'Keyframe with the current value at the playhead')}>
           ◆ {t('Keyframe setzen', 'Set keyframe')}

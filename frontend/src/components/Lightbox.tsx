@@ -45,11 +45,11 @@ export function Lightbox({ assets, index, onIndex, onClose }: {
     <div className="lightbox" onClick={onClose}>
       <img src={shown.url} alt={shown.prompt} />
       <div className="lightbox-meta" onClick={(e) => e.stopPropagation()}>
-        <p>
+        <div className="lightbox-text" tabIndex={0}>
           {showOriginal && original ? t('Original', 'Original') : asset.prompt}
-          {assets.length > 1 && <span className="muted"> · {index + 1}/{assets.length}</span>}
-        </p>
+        </div>
         <p className="muted small">
+          {assets.length > 1 && `${index + 1}/${assets.length} · `}
           {asset.model_id} · seed {String(asset.meta.seed ?? '?')}
           {asset.meta.width ? ` · ${asset.meta.width} × ${asset.meta.height}` : ''}
         </p>

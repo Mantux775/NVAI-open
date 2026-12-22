@@ -60,18 +60,21 @@ The setup checks the graphics card and the driver and warns if it finds no suita
   was fast through Vulkan, and after more tries Vulkan was the best of the ways tested there (DirectML, processor), so
   far without timings. ROCm and video have not been tried on that card yet, so reports help a lot.
   ![The choice at the memory display on a Radeon RX 5700 XT: ComfyUI (ROCm, experimental)](images/rocm-choice.jpg)
-- **Older Radeons and Intel cards** (Vega, Radeon VII, Polaris RX 400/500 and older; Intel Arc) have no PyTorch
-  with CUDA or ROCm on Windows. Since 0.5.35 the setup gives them Vulkan instead (experimental):
+- **Older Radeons and Intel cards** (Vega, Radeon VII, Polaris RX 400/500 and older; Intel Arc) work with neither CUDA nor
+  ROCm. Since 0.5.35 the setup gives them Vulkan instead (experimental):
   stable-diffusion.cpp computes images and videos, audio.cpp sound and the narrator voice, the top bar says "Vulkan
   (experimental)", and Generate and the Studio pick the models that run on the card. Details and measurements:
   [DIRECTML.md](DIRECTML.md). If Vulkan does not see a card of its own (only integrated graphics, for example),
   NVAI-open computes on the processor and warns at the top of the window ("Running on the CPU", the tooltip explains
   it): images take very long, the narrator voice and 3D do not work, Studio editing and export work normally. With a
   supported card or a current driver, "Repair NVAI-open" sets up the graphics card again.
-- **Several NVIDIA cards:** everything runs on the strongest card. Under "Models" → "Graphics cards" (or with a click on
-  a card in the header) you can give image models, language models and 3D a card of their own; the choice is stored in
-  `gpus.json` in the data folder. In our test with two cards, splitting the work brought no gain
-  ([issue #1](https://github.com/Mantux775/NVAI-open/issues/1#issuecomment-6373776729)).
+- **Several cards:** everything runs on the strongest card, or on the one you choose under "Which card should compute?" (menu
+  of the memory display, "Models" → "Your hardware" and the setup assistant; since 1.9.15 also between a GeForce, a Radeon
+  and an Arc in the same computer, [details](CARDS.md#another-card-or-several)). With several cards of one maker, "Models" →
+  "Graphics cards" can give image models, language models and 3D a card of their own. In our test with two cards, splitting
+  the work brought no gain ([issue #1](https://github.com/Mantux775/NVAI-open/issues/1#issuecomment-6373776729)).
+- **Another card later:** since 1.9.15 NVAI-open notices it at the next start and offers to set itself up for it; a new
+  installation is not needed ([details](CARDS.md#another-card-or-several)).
 
 ### Windows SmartScreen
 
@@ -328,7 +331,7 @@ docs/               documentation
 
 ```powershell
 cd frontend; npm install; npm run build; cd ..
-packaging\windows\build-setup.ps1 [-Addon <folder>]
+packaging\windows\build-setup.ps1 [-Addon <folder> | -WithoutAddon]
 ```
 
 You need Inno Setup 6 (`winget install JRSoftware.InnoSetup --scope user`), uv and Python 3 on the `PATH`, and the

@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Health } from '../api'
+import type { CardSetup, Health } from '../api'
 import { t } from '../i18n'
 import { AttentionSwitches } from './AttentionSwitches'
+import { CardChangeBox } from './CardChange'
 import { EngineChoice } from './EngineChoice'
+import { GpuPicker, popHeight } from './GpuPicker'
 
 /**
  * Speicher-Anzeige in der Kopfleiste bei einer Karte (seit 0.5.35; Nutzer 22.11.2026: „genau so beim anklicken auf die
  * ram anzeige (wie beim multigpu)“): Balken und Belegung wie bisher, ein Klick öffnet die Wahl des Rechenwegs. Rechnet
  * stable-diffusion.cpp, steht das vor dem Balken.
  */
-export function VramChip({ name, label, pct, engine, onChanged, onSetup, setupDue = false }: {
+export function VramChip({ name, label, pct, engine, onChanged, onSetup, setupDue = false, card, onSwitching }: {
   name?: string
   label: string
   pct: number
@@ -19,6 +21,9 @@ export function VramChip({ name, label, pct, engine, onChanged, onSetup, setupDu
   onSetup?: () => void
   /** nach einem Update noch nicht eingerichtet: Eintrag hervorgehoben */
   setupDue?: boolean
+  /** andere Grafikkarte als bei der Einrichtung (seit 1.9.15): Hinweis ganz oben im Menü */
+  card?: CardSetup | null
+  onSwitching?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLSpanElement>(null)
@@ -52,11 +57,17 @@ export function VramChip({ name, label, pct, engine, onChanged, onSetup, setupDu
           <span className={pct > 85 ? 'vram-fill high' : 'vram-fill'} style={{ width: `${pct}%` }} />
         </span>
         <span className="muted small">{label}</span>
-        <span className={setupDue ? 'gpu-chip-caret due' : 'gpu-chip-caret'}>▾</span>
+        <span className={setupDue || card ? 'gpu-chip-caret due' : 'gpu-chip-caret'}>▾</span>
       </button>
       {open && (
-        <div className="gpu-pop" role="dialog">
+        <div className="gpu-pop" role="dialog" style={popHeight(ref.current)}>
           <div className="gpu-pop-title">{name ?? 'GPU'}</div>
+          {card && (
+            <CardChangeBox card={card} onSwitching={() => { setOpen(false); onSwitching?.() }}
+              onAssistant={onSetup && (() => { setOpen(false); onSetup() })} />
+          )}
+          {/* nur bei mehreren Karten; rechnen andere als die gezeigte mit, etwa eine Arc neben der GeForce */}
+          <GpuPicker onSwitching={() => { setOpen(false); onSwitching?.() }} />
           <EngineChoice onChanged={onChanged} />
           {onSetup && (
             <>

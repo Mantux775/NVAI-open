@@ -17,7 +17,7 @@ function chainWheel(el: HTMLDivElement | null) {
     page.scrollBy({ top: e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? page.clientHeight : 1) })
   }, { passive: false })
 }
-import { api, LORA_BASE_LABEL, SPEECH_LANGUAGES, SPEECH_EXPRESSION, type SpeechLanguage, type ExpandTarget, type LoraRef, type LoraUploadResult, type Asset, type GenKind, type Health, type Job, type Mesh3DParams, type ModelInfo, type RestoreMode, type ServerEvent, type SparseAttention, type StudioChangedEvent, type StudioProjectInfo, type CastStartRefs } from '../api'
+import { api, LORA_BASE_LABEL, SPEECH_LANGUAGES, SPEECH_EXPRESSION, type ModelSize, type SpeechLanguage, type ExpandTarget, type LoraRef, type LoraUploadResult, type Asset, type GenKind, type Health, type Job, type Mesh3DParams, type ModelInfo, type RestoreMode, type ServerEvent, type SparseAttention, type StudioChangedEvent, type StudioProjectInfo, type CastStartRefs } from '../api'
 import { LoraUpload } from '../components/LoraFile'
 import { CastPicker } from '../components/CastPicker'
 import { FillRects } from '../components/FillRects'
@@ -27,7 +27,9 @@ import { ContentBadge } from '../components/ContentBadge'
 import { LicenseBadge, OutputBadge, licenseBlocked } from '../components/LicenseBadge'
 import { ModelTip, Recommendations } from '../components/Recommendations'
 import { ModelEstimate } from '../components/HardwareInfo'
+import { CompareButton } from '../components/CompareStage'
 import { Lightbox } from '../components/Lightbox'
+import { NumSlider } from '../components/NumSlider'
 import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
 import { VideoStillsMaker } from '../components/VideoStillsMaker'
 import { CastWorkspace } from './Cast'
@@ -43,6 +45,7 @@ import { isActive, trackJob, useJob } from '../flow/jobs'
 import { JobPhases } from '../flow/JobPhases'
 import { ModelNeed } from '../flow/ModelNeed'
 import { fmtClock, fmtEta } from '../flow/time'
+import { loraShort } from '../flow/studio/logic'
 import { MODE_FAMILIES, MODE_OF_KIND, fitsMode, missingChoices, pickMissing, pickRunnable, type GenMode } from '../flow/generate/models'
 import { ChipNumber, ChipSelect, NextSteps, RunningEta, SeedCopy, Slot, type NextStep, type SlotAsset } from '../flow/generate/parts'
 import { PrintRestorePanel, printInfoOf, printVideoOf, type PrintBoxes, type PrintReplace } from '../components/PrintRestore'
@@ -74,20 +77,58 @@ const videoPromptTraps = (prompt: string): string[] => {
   return [...new Set(found)]
 }
 
+/** Hinweise zu einem MiniMax-Prompt (wie server prompt_check.minimax_prompt_warnings): Rede ohne Worte, Verneintes,
+ *  knappe Beschreibung, sonst fehlende Kamera (der Ausbau ergänzt sie). Nur die Bildbeschreibung zählt, nicht Gesprochenes, Schrift, Ton und Musik. */
+const minimaxPromptHints = (prompt: string): string[] => {
+  const picture = prompt.replace(/<d>[\s\S]*?<\/d>/g, ' ').replace(/["“„][^"“”\n]{1,300}["“”]/g, ' ')
+    .split(/overall_soundscape:|non_diegetic_music:/)[0].split('integrated_multimodal_description:').pop() ?? ''
+  const words = (picture.match(/[\p{L}\p{N}_]+/gu) ?? []).length
+  if (words < 4) return []
+  const out: string[] = []
+  if (/\b(says|said|speaks?|talks?|talking|speaking|shouts?|shouting|yells?|whispers?|whispering|sings?|singing|replies|exclaims|mutters|sagt|spricht|ruft|schreit|flüstert|singt|fragt|antwortet)\b/i.test(picture)
+    && !/<d>|["“„«「]/.test(prompt)) {
+    out.push(t('Jemand spricht oder singt, aber die Worte fehlen: MiniMax macht daraus unverständliche Laute. Die Worte in '
+      + 'Anführungszeichen dazuschreiben, z. B.: He says: "Good morning."',
+    'Someone speaks or sings but the words are missing: MiniMax turns that into unintelligible sounds. Add the words in '
+      + 'quotation marks, e.g. He says: "Good morning."'))
+  }
+  const neg = picture.match(/\b(?:no|not|never|without|nobody|nothing|kein\w*|ohne|nicht|nie)\b[^.;:!?<\n]{0,45}/i)
+  if (neg) {
+    out.push(t(`„${neg[0].trim()}“: MiniMax H3 rechnet ohne Negativprompt, Genanntes kommt eher ins Bild. Lieber beschreiben, `
+      + 'was stattdessen zu sehen ist.',
+    `“${neg[0].trim()}”: MiniMax H3 has no negative prompt, whatever is named tends to appear. Better describe what is there `
+      + 'instead.'))
+  }
+  if (words >= 60 && !/\b(camera|static shot|tracking shot|arc shot|zooms?|push(?:es)? in|pulls? out|pans?|tilts?|drone|pov|handheld|kamera\w*|schwenk\w*)\b/i.test(picture)) {
+    out.push(t('Die Kamera ist nicht genannt, MiniMax wählt dann selbst. Ruhig: „The camera holds a static shot.“ Mitfahrend: '
+      + '„… moves rigidly with the car, so the driver stays the same size in the same place for the whole shot.“',
+    'The camera is not named, so MiniMax decides. Calm: “The camera holds a static shot.” Travelling: “… moves rigidly with '
+      + 'the car, so the driver stays the same size in the same place for the whole shot.”'))
+  }
+  if (words < 60) {
+    out.push(t(`Knappe Bildbeschreibung (${words} Wörter): Was offen bleibt, erfindet MiniMax. „Prompt ausbauen“ beschreibt `
+      + 'Szene oder Startbild ausführlich im MiniMax-Format (rund 15 s).',
+    `Short picture description (${words} words): MiniMax invents what is left open. “Expand prompt” describes the scene or the `
+      + 'start image in detail in the MiniMax format (about 15 s).'))
+  }
+  return out
+}
+
 // "restore" (seit 0.5.11) erzeugt nichts Neues, sondern bessert ein Foto aus: eigener Reiter, eigener Endpunkt.
 // "cast" (seit 1.9.0): Charakterblätter, eigener Reiter mit eigener Oberfläche (panels/Cast.tsx)
 // "greenscreen" (seit 1.9.3): Startbild aus Greenscreen, eigener Reiter (panels/Greenscreen.tsx), nur CPU
 type Mode = GenKind | 'restore' | 'cast' | 'greenscreen'
 
-const MODES: { id: Mode; label: string; icon: string }[] = [
+// Erst, was entsteht, dann die Werkzeuge dafür (tool); „Blocking“ kommt in der Leiste als weiteres Werkzeug dazu
+const MODES: { id: Mode; label: string; icon: string; tool?: boolean }[] = [
   { id: 'image', label: t('Bild', 'Image'), icon: '▣' },
+  { id: 'video', label: t('Video', 'Video'), icon: '▶' },
   { id: 'audio', label: t('Audio', 'Audio'), icon: '♪' },
   { id: 'speech', label: t('Sprache', 'Speech'), icon: '❝' },
-  { id: 'cast', label: t('Charakterblätter', 'Character sheets'), icon: '☺' },
-  { id: 'video', label: t('Video', 'Video'), icon: '▶' },
-  { id: 'greenscreen', label: t('Greenscreen', 'Green screen'), icon: '◧' },
   { id: '3d', label: '3D', icon: '◈' },
-  { id: 'restore', label: t('Restaurieren', 'Restore'), icon: '✦' },
+  { id: 'cast', label: t('Charakterblätter', 'Character sheets'), icon: '☺', tool: true },
+  { id: 'greenscreen', label: t('Greenscreen', 'Green screen'), icon: '◧', tool: true },
+  { id: 'restore', label: t('Restaurieren', 'Restore'), icon: '✦', tool: true },
 ]
 
 // Bildauswahl: so viele Bilder und Uploads zeigen und je Klick auf „Weitere laden“ dazunehmen.
@@ -218,11 +259,13 @@ interface Props {
    *  passend umschalten; n zählt bei jedem Klick hoch */
   focus?: { jobId: string; n: number } | null
   /** Willkommen-Bildschirm: mit diesem Reiter anfangen; n zählt bei jedem Klick hoch */
-  preset?: { mode: Mode; n: number; projectId?: string; cardId?: string } | null
+  preset?: { mode: Mode | 'blocking'; n: number; projectId?: string; cardId?: string } | null
   /** „Ins Studio“ unter einem Ergebnis: das Projekt öffnen, die neue Szene gewählt */
   onOpenStudio?: (projectId: string, sceneId?: string | null) => void
   /** Studio-Projekt geändert (Charakterblätter laden ihre Karten neu) */
   studioEvent?: StudioChangedEvent | null
+  /** Der Reiter bleibt beim Wechsel bestehen: Beim Zurückkommen die Projekte samt ihrem Aussehen neu laden */
+  visible?: boolean
 }
 
 // Was nach dem ersten Auftrag nur noch rechnet (JobPhases: „… braucht nur die Rechenzeit“), je Reiter schon übersetzt
@@ -280,7 +323,7 @@ const EXTEND_PROMPT = 'The same scene continues seamlessly beyond the edges, in 
   + 'and the same perspective.'
 
 export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onShowModels, focus, preset, onOpenStudio,
-  studioEvent }: Props) {
+  studioEvent, visible = true }: Props) {
   const [mode, setModeRaw] = useState<Mode>('image')
   // Eigener Eintrag „Blocking“ (Nutzer 6.12.2026: „der Block feature ist ein bisschen zu versteckt … unter generieren es
   // als eigenen topic eintrag eintragen mit allen hilfe tools dafür und tipps“): rechnet wie Video, zeigt aber nur
@@ -313,7 +356,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [way, setWay] = useState<VideoWay>('text')
   // Welche Auswahl unter den Plätzen des Wegs offen ist
   const [slotOpen, setSlotOpen] = useState<'start' | 'end' | 'layout' | 'extend' | 'talk' | null>(null)
-  // 🗣 Sprechendes Foto (seit 1.8.0): mit einem Foto wird aus „Text sprechen“ ein sprechendes Foto; talkAudio = eine
+  // 🗣️ Sprechendes Foto (seit 1.8.0): mit einem Foto wird aus „Text sprechen“ ein sprechendes Foto; talkAudio = eine
   // vorhandene Aufnahme statt eines neuen Textes (nächster Schritt unter einer Sprachaufnahme)
   const [talkPhoto, setTalkPhoto] = useState('')
   const [talkAudio, setTalkAudio] = useState<{ id: string; name: string } | null>(null)
@@ -419,8 +462,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     api.studioProjects().then(setProjects).catch(() => {})
   }
   useEffect(() => {
-    refreshProjects()
-  }, [])
+    if (visible) refreshProjects()
+  }, [visible])
   const projectId = projects.some((x) => x.id === target) ? target : ''
   const chooseProject = (id: string) => {
     setTarget(id)
@@ -558,7 +601,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [pickedId, setPickedId] = useState<string | null>(null)
   // Ein nächster Schritt braucht ein Modell, das noch fehlt: dann steht ModelNeed unter den Schritten
   const [nextNeed, setNextNeed] = useState<{ step: string; model: ModelInfo; alternative?: ModelInfo; alt?: () => void } | null>(null)
-  // 🏷 Produktdruck wiederherstellen (2.12.2026): offen für welches Ergebnis, Vorlage und Maske (Etikett-Rechteck)
+  // 🏷️ Produktdruck wiederherstellen (2.12.2026): offen für welches Ergebnis, Vorlage und Maske (Etikett-Rechteck)
   const [printFor, setPrintFor] = useState<string | null>(null)
   // Im Video tauschen (seit 1.8.7): unter welchem Video die Eingabe offen ist, und die gewählte Person (Bewegung)
   const [editFor, setEditFor] = useState<string | null>(null)
@@ -868,6 +911,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   )
   const selected = available.find((m) => m.id === modelId[mode])
   const noModel = available.length === 0
+  const modelsLoading = models.length === 0  // der Katalog ist nie leer: solange nichts da ist, lädt die Liste noch
   // Sprecherstimme (seit 1.9.8): das Modell nach Sprache und Stimme, wie registry.pick_speech_model. Stimme aus einer
   // echten Aufnahme mit Sprache: Chatterbox (gemessen 0,90–0,96 ähnlich, Qwen3-TTS 0,47–0,95); beschriebene Stimme:
   // Qwen3-TTS; Türkisch u. a.: das Modell, das die Sprache spricht.
@@ -996,6 +1040,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     toggleLora(l.id, strength)
   }
 
+  // Aussehen des Projekts aus „Ablegen in“ (settings.loras, seit 1.9.15): im Studio gilt es von selbst, hier mit einem
+  // Klick, soweit es zum gewählten Modell passt
+  const projectLooks = (projects.find((x) => x.id === projectId)?.loras ?? [])
+    .flatMap((l) => { const m = loraChoices.find((x) => x.id === l.model_id); return m ? [{ ref: l, model: m }] : [] })
+
   // Eigene LoRA-Datei direkt in der Auswahl hinzufügen (seit 0.5.24); passt sie zum gewählten Modell, gleich anhaken
   const [loraUploadOpen, setLoraUploadOpen] = useState(false)
   const [loraNote, setLoraNote] = useState<string | null>(null)
@@ -1046,6 +1095,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const dfrWay = isLtx25 && rules.dfr
   const effQuality: 'standard' | 'dfr' = dfrWay && dfrReady && quality === 'dfr' ? 'dfr' : 'standard'
   const effTemporal = effQuality === 'dfr' && temporal && !!vfeat?.temporal_upscale
+  // MiniMax H3 „Bestes Bild“ (seit 1.9.15): zwei Durchgänge, wenn das gewählte Format eines davon ist (features.sizes mit
+  // quality „refine“); der Umschalter „Qualität“ wechselt nur das Format
+  const refineSizes = vfeat?.refine ? (vfeat.sizes ?? []).filter((s) => s.quality === 'refine') : []
+  const effRefine = refineSizes.some((s) => s.w === vidSize.w && s.h === vidSize.h)
   const effFastDecode = isLtx25 && fastDecode && !!vfeat?.fast_decode
   const effAuto = isLtx25 && !!vfeat?.auto_duration && rules.auto && autoDuration && !effAudio
   const effMultishot = isLtx25 && !!vfeat?.multishot && rules.multishot && multishot
@@ -1445,8 +1498,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             : null
 
   // Prompt ausbauen geht mit jedem Modell, braucht aber die Upsampler-Datei von FLUX 3.
-  const canExpand = models.some((m) => m.files.some((f) => f.installed && f.file.includes('upsampler')))
   const mmFl2va = selected?.family === 'minimax_h3' || selected?.family === 'minimax_h3_fast'
+  // MiniMax schreibt mit dem unveränderten Qwen3.5-9B (jobs.minimax_writer), sonst auch mit dem Upsampler
+  const canExpand = models.some((m) => m.files.some((f) => f.installed
+    && (f.file.includes('upsampler') || (mode === 'video' && mmFl2va && f.file.includes('qwen3.5_9b_w4a8')))))
   const expandTarget: ExpandTarget =
     mode === 'image' ? 'image'
       : mode === '3d' ? '3d'
@@ -1462,7 +1517,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     setError(null)
     try {
       const refs = expandTarget === 'image' && maxRefs > 0 ? await liveRefs()
-        : expandTarget === 'video_start' ? [effStart] : []
+        : expandTarget === 'video_start' ? [effStart]
+          // MiniMax: Startbild und Endbild mitlesen; ein Endbild allein beschreibt der Text
+          : expandTarget === 'minimax' && effStart ? [effStart, ...(effEnd ? [effEnd] : [])] : []
       const sent = prompt
       const r = await api.expandPrompt({
         prompt: sent, width: imgSize.w, height: imgSize.h, target: expandTarget,
@@ -1821,7 +1878,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     // vorher blieb der Text der vorigen Aufnahme stehen und verdarb das Übernehmen der Stimme)
     setVoiceText(ref?.meta?.speech && typeof ref.meta.text === 'string' ? ref.meta.text : '')
   }
-  // 🗣 Sprechendes Foto (seit 1.8.0): optionales Foto über dem Text; TalkingHead bewegt danach das Gesicht
+  // 🗣️ Sprechendes Foto (seit 1.8.0): optionales Foto über dem Text; TalkingHead bewegt danach das Gesicht
   const talkSection = () => (
     <div className="talk-photo">
       <h3>{t('Foto, das spricht (optional)', 'Photo that speaks (optional)')}</h3>
@@ -2057,8 +2114,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         disabled={!canExpand || expanding || busy || !prompt.trim()}
         title={canExpand
           ? EXPAND_TIP[mode]
-          : t('Braucht den Upsampler von FLUX 3 Image Klein — das Modell unter „Modelle“ laden',
-            'Needs the FLUX 3 Image Klein upsampler — download that model under “Models”')}
+          : mode === 'video' && mmFl2va
+            ? t('Braucht die „Prompt-Aufbereitung (Qwen3.5-9B)“, einen Zusatz von MiniMax H3 (7,3 GB) unter „Modelle“',
+              'Needs “Prompt preparation (Qwen3.5-9B)”, an optional file of MiniMax H3 (7.3 GB) under “Models”')
+            : t('Braucht den Upsampler von FLUX 3 Image Klein — das Modell unter „Modelle“ laden',
+              'Needs the FLUX 3 Image Klein upsampler — download that model under “Models”')}
       >
         {expanding ? t('Baut aus …', 'Expanding …') : t('✨ Prompt ausbauen', '✨ Expand prompt')}
       </button>
@@ -2067,17 +2127,20 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           {t('Zurück zum eigenen Prompt', 'Back to my prompt')}
         </button>
       )}
-      {(expanding || promptBefore !== null || !canExpand) && (
+      {(expanding || promptBefore !== null || (!canExpand && !modelsLoading)) && (
         <span className="muted small">
           {expanding
             ? t('meist 3–40 s', 'usually 3–40 s')
             : promptBefore !== null
               ? t(`ausgebaut in ${expandSecs} s — lesen und streichen, was nicht stimmt`,
                 `expanded in ${expandSecs} s — read it and remove what is wrong`)
-              : t('Braucht FLUX 3 Image Klein (Upsampler).', 'Needs FLUX 3 Image Klein (upsampler).')}
+              : mode === 'video' && mmFl2va
+                ? t('Braucht den Zusatz „Prompt-Aufbereitung“ von MiniMax H3 (7,3 GB).',
+                  'Needs the optional file “Prompt preparation” of MiniMax H3 (7.3 GB).')
+                : t('Braucht FLUX 3 Image Klein (Upsampler).', 'Needs FLUX 3 Image Klein (upsampler).')}
         </span>
       )}
-      {!canExpand && !expanding && promptBefore === null && (
+      {!canExpand && !modelsLoading && !expanding && promptBefore === null && (
         <button className="link-btn small" onClick={onShowModels}>{t('unter „Modelle“ laden', 'download it under “Models”')}</button>
       )}
     </div>
@@ -2293,6 +2356,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           int8_attention: vfeat?.int8_attention ? int8 : null,
           // MiniMax-Format (seit 1.9.14): nur ausdrücklich aus schicken, sonst wandelt der Server um
           minimax_format: mmFl2va && !mmFormat ? false : null,
+          ...(vfeat?.refine ? { quality: effRefine ? 'refine' as const : 'standard' as const } : {}),
           // Alles steht ausdrücklich da (die Empfehlung ist oben vorgewählt), der Server ergänzt nichts
           recommended: false,
           master,
@@ -2419,6 +2483,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Video: dieselbe Einstellung mit der anderen Qualität, für „Standard · DFR ≈ 13 min“
   const altPlan: Plan | null = mainPlan.kind === 'txt2video' && dfrWay && dfrReady
     ? { kind: 'txt2video', params: { ...mainPlan.params, quality: effQuality === 'dfr' ? 'standard' : 'dfr', temporal_upscale: false } }
+    // MiniMax „Bestes Bild“ gegen den Entwurf in einem Durchgang (seit 1.9.15)
+    : mainPlan.kind === 'txt2video' && refineSizes.length > 0 && vfeat?.draft_final
+      ? { kind: 'txt2video', params: { ...mainPlan.params, quality: effRefine ? 'standard' : 'refine',
+        width: effRefine ? vfeat.draft_final.draft.w : vfeat.draft_final.final.w,
+        height: effRefine ? vfeat.draft_final.draft.h : vfeat.draft_final.final.h } }
     : null
   const meshPlanNow = mode === '3d' && imageModel ? meshImagePlan() : null
   const personPlanNow = mode === 'image' || wayStart ? personPlan() : null
@@ -2459,7 +2528,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // ---------------------------------------------- Willkommen und Auftragsleiste
   // Willkommen-Bildschirm: mit diesem Reiter anfangen
   useEffect(() => {
-    if (preset) setMode(preset.mode)
+    if (preset?.mode === 'blocking') enterBlocking()
+    else if (preset) setMode(preset.mode)
     // aus dem Studio (Charakterkarten der Szene, seit 1.9.1): dieses Projekt wählen, Liste neu laden (neues Projekt)
     if (preset?.projectId) {
       chooseProject(preset.projectId)
@@ -2672,6 +2742,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const finalModel = picked?.kind === 'video' ? models.find((m) => m.id === picked.model_id) : undefined
   const final = viewJob?.status === 'done' && picked?.kind === 'video'
     ? finalPlan(viewJob, picked, finalModel, health?.gpu?.vram_total_mb ?? 0) : null
+  // ◆ Finalisieren (MiniMax „Bestes Bild“, seit 1.9.15): nur der zweite Durchgang neu, mit den vollen Stufen
+  const finalizePlan: Plan | null = picked?.kind === 'video' && !!picked.meta?.latent
+    && (picked.meta?.refine as { way?: string } | undefined)?.way !== 'full'
+    ? { kind: 'video_finalize', params: { asset_id: picked.id, project_id: projectId || null } } : null
   // ☺ Gesicht nachrechnen (Nutzer 28.11.2026): Bild oder Video mit Person, das Gesicht neu aus dem Originalfoto
   // (Referenz des Auftrags, sonst das Foto unter „Person aus einem Foto“)
   // Vorrang hat die Herkunft des Ergebnisses (der Server folgt Startbild und Standbild bis zum Foto), dann die
@@ -2711,7 +2785,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const finishP: Plan | null = isDraft && finishModel && picked && viewJob
     ? finishPlan(viewJob, picked, finishModel, finishLora, projectId || null) : null
   const nextPlans = [videoFromPlan, meshNextPlan, outPlan, variantPlan, editPlan, extendPlan, upscalePlan,
-    final?.plan ?? null, facePlan, finishP, faceSoundPlan]
+    final?.plan ?? null, facePlan, finishP, faceSoundPlan, finalizePlan]
   const nextItems = results.length ? nextPlans.map(estimateItem) : null
   const nextEsts = useEstimates(nextItems, JSON.stringify(nextItems) + loadedKey)
   const nextEta = (i: number) => fmtEta(totalSeconds(fitEst(nextEsts?.[i], nextPlans[i])))
@@ -2955,12 +3029,24 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         onClick: () => runNext(final.plan, 'video', t('Final rechnen', 'Render final'), finalModel, 7),
       })
     }
-    // 🏷 Produktdruck wiederherstellen (Nutzer 2.12.2026): unter jedem Video; die Vorlage wählt man im Feld darunter
+    if (finalizePlan) {
+      nextSteps.push({
+        key: 'finalize', icon: '◆', label: t('Finalisieren', 'Finalize'), primary: true,
+        small: [t('feinere Zeichnung, gleiche Bewegung', 'finer detail, same motion'), nextEta(11)].filter(Boolean).join(', '),
+        title: t('Für den besten Clip: Der zweite Durchgang läuft noch einmal mit den vollen Stufen von NVIDIAs Refiner. Haut, '
+          + 'Haare, Stoffe und Hintergrund werden feiner, Lippen, Augen und Ton kommen aus diesem Clip. Er bleibt.',
+        'For the best clip: the second pass runs again with the full steps of NVIDIA’s refiner. Skin, hair, fabric and '
+          + 'background get finer; lips, eyes and sound come from this clip. It stays.'),
+        disabled: busy,
+        onClick: () => runNext(finalizePlan, 'video', t('Finalisieren', 'Finalize'), models.find((m) => m.id === picked.model_id), 11),
+      })
+    }
+    // 🏷️ Produktdruck wiederherstellen (Nutzer 2.12.2026): unter jedem Video; die Vorlage wählt man im Feld darunter
     // (vorgewählt: die Referenz oder das Startbild des Auftrags, da steht das Produkt meist drauf)
     if (picked.kind === 'video' && !talkingResult) {
       const open = printFor === picked.id
       nextSteps.push({
-        key: 'print', icon: '🏷', label: t('Druck wiederherstellen', 'Restore print'), primary: true,  // erzeugt etwas: grün (Nutzer 5.12.2026)
+        key: 'print', icon: '🏷️', label: t('Druck wiederherstellen', 'Restore print'), primary: true,  // erzeugt etwas: grün (Nutzer 5.12.2026)
         small: t('echter Produktdruck aus einer Vorlage, nur CPU', 'the real product print from a reference, CPU only'),
         title: t('Videomodelle lassen kleinen Produktdruck zerlaufen (MiniMax H3 beim Produktersatz, LTX, Wan). Hier kommt der echte Druck aus einem scharfen Bild des Produkts zurück aufs Video, so weich wie das Video ringsum. Es werden keine Buchstaben erfunden. Neues Ergebnis, das alte bleibt.',
           'Video models melt small product print (MiniMax H3 product replacement, LTX, Wan). This puts the real print from a sharp picture of the product back onto the video, as soft as the video around it. No letters are invented. A new result; the old one stays.'),
@@ -3050,10 +3136,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         },
       })
     }
-    // 🗣 Sprechendes Foto (seit 1.8.0): ein Bild spricht einen Text, eine Sprachaufnahme kommt in ein Foto
+    // 🗣️ Sprechendes Foto (seit 1.8.0): ein Bild spricht einen Text, eine Sprachaufnahme kommt in ein Foto
     if (picked.kind === 'image') {
       nextSteps.push({
-        key: 'talk', icon: '🗣', label: t('Sprechen lassen', 'Make it speak'),
+        key: 'talk', icon: '🗣️', label: t('Sprechen lassen', 'Make it speak'),
         small: t('Text und Stimme wählen, TalkingHead bewegt das Gesicht', 'choose text and voice, TalkingHead moves the face'),
         title: t('Das Bild spricht einen Text: erst entsteht die Stimme, dann bewegt TalkingHead Lippen, Kopf und Lider. Am besten '
           + 'ein Gesicht von vorn mit geschlossenem Mund.',
@@ -3070,7 +3156,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     }
     if (picked.kind === 'audio' && picked.meta?.speech) {
       nextSteps.push({
-        key: 'talk-audio', icon: '🗣', label: t('Foto sprechen lassen', 'Make a photo speak it'),
+        key: 'talk-audio', icon: '🗣️', label: t('Foto sprechen lassen', 'Make a photo speak it'),
         small: t('ein Foto wählen, das diese Aufnahme spricht', 'choose a photo that speaks this recording'),
         onClick: () => {
           setNextNeed(null)
@@ -3126,6 +3212,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             .filter(Boolean).join(' · ')}
         </span>
         {resultSeeds.length === 1 && <SeedCopy seed={resultSeeds[0]} />}
+        <CompareButton key={viewId ?? ''} assets={results} chosen={results.length > 1 && picked ? [picked.id] : undefined}
+          chooseLabel={t('Weiter damit', 'Continue with this')}
+          onChoose={results.length > 1 ? (id) => { setPickedId(id); setNextNeed(null) } : undefined} />
       </div>
     )
   }
@@ -3287,28 +3376,29 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               + 'and what stays the same. Several images combine figures, objects and style.',
           )}
       </p>
-      {mode === 'video' && (
-        // Charakterblätter fürs Video (seit 1.8.5): ein einzelnes Blatt wird gleich gewählt, mehrere stehen oben im
-        // Raster zur Auswahl
-        <CharacterSheetMaker projectId={projectId || null} photos={sourceImages} onDone={(ids) => {
-          loadSources()
-          if (ids.length === 1) setRefIds((r) => (r.includes(ids[0]) || r.length >= maxRefs ? r : [...r, ids[0]]))
-        }} />
-      )}
-      {mode === 'video' && (
-        // Standbilder aus einem Video (seit 1.9.14): Aussehen aus dem Video, Bewegung aus dem Prompt; kommen gleich in
-        // die Auswahl, der Satz mit ihren <Picture n> auf Wunsch vorn in den Prompt
-        <VideoStillsMaker projectId={projectId || null} used={refIds.length} room={maxRefs - refIds.length}
-          uploadFolder={projects.find((x) => x.id === projectId)?.folder ?? undefined}
-          videos={[...layoutUploads, ...videoAssets].map((a) => ({ id: a.id,
-            label: String(a.meta?.original_name || a.prompt || a.filename).slice(0, 60) }))}
-          onDone={(ids) => {
+      {/* Alles zum Hinzufügen in einer Reihe, geöffnete Formulare in voller Breite (seit 1.9.15) */}
+      <div className="ref-actions">
+        {mode === 'video' && (
+          // Charakterblätter fürs Video (seit 1.8.5): ein einzelnes Blatt wird gleich gewählt, mehrere stehen oben im
+          // Raster zur Auswahl
+          <CharacterSheetMaker projectId={projectId || null} photos={sourceImages} onDone={(ids) => {
             loadSources()
-            setRefIds((r) => [...r, ...ids.filter((x) => !r.includes(x))].slice(0, maxRefs))
-          }}
-          onSentence={(text) => setPrompt((cur) => (cur.includes(text) ? cur : cur.trim() ? `${text} ${cur.trim()}` : text))} />
-      )}
-      <div className="row-between source-actions">
+            if (ids.length === 1) setRefIds((r) => (r.includes(ids[0]) || r.length >= maxRefs ? r : [...r, ids[0]]))
+          }} />
+        )}
+        {mode === 'video' && (
+          // Standbilder aus einem Video (seit 1.9.14): Aussehen aus dem Video, Bewegung aus dem Prompt; kommen gleich in
+          // die Auswahl, der Satz mit ihren <Picture n> auf Wunsch vorn in den Prompt
+          <VideoStillsMaker projectId={projectId || null} used={refIds.length} room={maxRefs - refIds.length}
+            uploadFolder={projects.find((x) => x.id === projectId)?.folder ?? undefined}
+            videos={[...layoutUploads, ...videoAssets].map((a) => ({ id: a.id,
+              label: String(a.meta?.original_name || a.prompt || a.filename).slice(0, 60) }))}
+            onDone={(ids) => {
+              loadSources()
+              setRefIds((r) => [...r, ...ids.filter((x) => !r.includes(x))].slice(0, maxRefs))
+            }}
+            onSentence={(text) => setPrompt((cur) => (cur.includes(text) ? cur : cur.trim() ? `${text} ${cur.trim()}` : text))} />
+        )}
         <button className="btn small ghost" onClick={() => fileInput.current?.click()}>
           {t('Bild hochladen', 'Upload image')}
         </button>
@@ -3330,22 +3420,24 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       <div className="restore-steps">
         <label className="check">
           <input type="checkbox" checked={restoreRepair} onChange={(e) => setRestoreRepair(e.target.checked)} />
-          {t('Schäden entfernen', 'Remove damage')}{' '}
-          <span className="muted small">{t('(Kratzer, Staub, Risse, Flecken)', '(scratches, dust, tears, stains)')}</span>
+          <span>
+            {t('Schäden entfernen', 'Remove damage')}{' '}
+            <span className="muted small">{t('(Kratzer, Staub, Risse, Flecken)', '(scratches, dust, tears, stains)')}</span>
+          </span>
         </label>
         {restoreRepair && (
           <div className="restore-sub">
-            <span className="seg">
+            <div className="flow-seg" role="group" aria-label={t('Schäden entfernen', 'Remove damage')}>
               {([
                 ['auto', t('Automatisch', 'Automatic')],
                 ['thorough', t('Gründlich', 'Thorough')],
                 ['gentle', t('Schonend', 'Gentle')],
               ] as const).map(([id, label]) => (
-                <button key={id} className={restoreMode === id ? 'on' : ''} onClick={() => setRestoreMode(id)}>
+                <button key={id} type="button" aria-pressed={restoreMode === id} onClick={() => setRestoreMode(id)}>
                   {label}
                 </button>
               ))}
-            </span>
+            </div>
             <span className="muted small">
               {restoreMode === 'auto'
                 ? t('das Bildmodell sieht sich das Foto an: Wasserflecken oder Rissnetze → gründlich, sonst schonend (bei 20 von 21 Testfotos die bessere Wahl)',
@@ -3360,24 +3452,28 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         )}
         <label className="check">
           <input type="checkbox" checked={restoreColorize} onChange={(e) => setRestoreColorize(e.target.checked)} />
-          {t('Einfärben', 'Colorize')}{' '}
-          <span className="muted small">
-            {t('(Farbe von FLUX 3, Helligkeit und Gesichter vom Foto)', '(color from FLUX 3, brightness and faces from the photo)')}
+          <span>
+            {t('Einfärben', 'Colorize')}{' '}
+            <span className="muted small">
+              {t('(Farbe von FLUX 3, Helligkeit und Gesichter vom Foto)', '(color from FLUX 3, brightness and faces from the photo)')}
+            </span>
           </span>
         </label>
         <label className="check" title={upscaler ? '' : t('Braucht SeedVR2', 'Needs SeedVR2')}>
           <input type="checkbox" checked={restoreSharpen && !!upscaler} disabled={!upscaler}
             onChange={(e) => setRestoreSharpen(e.target.checked)} />
-          {t('Schärfen und vergrößern', 'Sharpen and enlarge')}{' '}
-          <span className="muted small">(SeedVR2)</span>
+          <span>
+            {t('Schärfen und vergrößern', 'Sharpen and enlarge')}{' '}
+            <span className="muted small">(SeedVR2)</span>
+          </span>
         </label>
         {restoreSharpen && upscaler && (
           <div className="restore-sub">
-            <span className="seg">
+            <div className="flow-seg" role="group" aria-label={t('Vergrößerung', 'Upscale')}>
               {[1, 2, 4].map((f) => (
-                <button key={f} className={restoreScale === f ? 'on' : ''} onClick={() => setRestoreScale(f)}>{f}×</button>
+                <button key={f} type="button" aria-pressed={restoreScale === f} onClick={() => setRestoreScale(f)}>{f}×</button>
               ))}
-            </span>
+            </div>
             <span className="muted small">
               {restoreScale === 1 ? t('gleiche Größe, nur schärfen', 'same size, sharpen only')
                 : t(`${restoreScale}× so groß, höchstens 16 Megapixel`, `${restoreScale}× the size, at most 16 megapixels`)}
@@ -3393,7 +3489,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         )}
       </div>
       <h3>
-        {t('Hinweise', 'Hints')} <span className="muted small">{t('optional, am besten englisch', 'optional')}</span>
+        {t('Hinweise', 'Hints')} <span className="h3-note">{t('optional, am besten englisch', 'optional')}</span>
       </h3>
       <textarea
         value={restoreNotes}
@@ -3458,8 +3554,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       </div>
     )
   )
-  // Fehlende Zusätze von LTX-2.5, die dieser Weg nutzen würde: an Ort und Stelle nachladen (lädt nur, was fehlt)
-  const extrasMissing = !isLtx25 || !selected ? [] : [
+  // Fehlende Zusätze von LTX-2.5, die dieser Weg nutzen würde: an Ort und Stelle nachladen (lädt nur, was fehlt); bei
+  // MiniMax H3 die zwei Dateien von „Bestes Bild“ (seit 1.9.15)
+  const extrasMissing = !selected ? [] : !isLtx25 ? [
+    vfeat?.missing?.refine ? t('Bestes Bild (NVIDIA-Refiner und Latent-Upscaler, 4,5 GB, empfohlen)',
+      'Best picture (NVIDIA refiner and a latent upscaler, 4.5 GB, recommended)') : '',
+  ].filter(Boolean) : [
     rules.dfr && vfeat?.missing?.dfr ? t('Höchste Qualität (DFR)', 'Best quality (DFR)') : '',
     rules.dfr && vfeat?.missing?.temporal_upscale ? '48 fps' : '',
     rules.auto && vfeat?.missing?.auto_duration ? t('Länge automatisch', 'Automatic length') : '',
@@ -3468,7 +3568,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const extrasLine = () => {
     if (!selected || !extrasMissing.length) return null
     const dl = downloads.active[selected.id]
-    const url = vfeat?.missing?.[way === 'layout' && vfeat?.missing?.layout ? 'layout' : 'dfr']
+    const url = !isLtx25 ? vfeat?.missing?.refine : vfeat?.missing?.[way === 'layout' && vfeat?.missing?.layout ? 'layout' : 'dfr']
       ?? Object.values(vfeat?.missing ?? {})[0]
     return (
       <p className="gen-muted-line">
@@ -3478,11 +3578,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         ) : (
           <>
             {url && (
-              <><a href={url} target="_blank" rel="noreferrer">{t('Freigabe auf Hugging Face', 'access on Hugging Face')}</a>{', '}</>
+              <><a href={url} target="_blank" rel="noreferrer">{isLtx25 ? t('Freigabe auf Hugging Face', 'access on Hugging Face') : t('Seite auf Hugging Face', 'page on Hugging Face')}</a>{', '}</>
             )}
             <button type="button" className="link-btn"
-              title={t('Lädt nur die fehlenden Zusatzdateien von LTX-2.5; gesperrte Repos brauchen vorher die Freigabe.',
-                'Downloads only the missing extra files of LTX-2.5; gated repos need access first.')}
+              title={isLtx25 ? t('Lädt nur die fehlenden Zusatzdateien von LTX-2.5; gesperrte Repos brauchen vorher die Freigabe.',
+                'Downloads only the missing extra files of LTX-2.5; gated repos need access first.')
+                : t('Lädt nur die fehlenden Zusatzdateien von MiniMax H3; sie stehen unter derselben Lizenz.',
+                  'Downloads only the missing extra files of MiniMax H3; they are under the same license.')}
               onClick={() => downloads.start(selected.id).catch((e) => setError(e instanceof Error ? e.message : String(e)))}>
               {t('Zusätze laden', 'Download extras')}
             </button>
@@ -3539,7 +3641,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     }
     return (
       <div className="gen-way">
-        <span className="flow-label">{t('Weg', 'Path')}</span>
+        <h3>{t('Weg', 'Path')}</h3>
         {ways.length > 1 && (
           <div className="flow-seg" role="group" aria-label={t('Weg', 'Path')}>
             {ways.map((w) => (
@@ -3613,7 +3715,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               'The layout video needs the Layout-To-Render LoRA, an extra for LTX-2.5.')}
           </p>
         ) : (
-          <p className="flow-note small" title={wayDetail(way, isLtx25) || undefined}>{wayNote(way, { ltx: isLtx25, dfr: dfrReady })}</p>
+          <p className="flow-note small" title={wayDetail(way, isLtx25) || undefined}>{wayNote(way, { ltx: isLtx25, dfr: dfrReady, minimax: mmFl2va })}</p>
         )}
         {way === 'layout' && vfeat?.layout && (
           <p className="gen-muted-line">
@@ -3725,7 +3827,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     if (!chips.length) return null
     return (
       <div className="gen-extras">
-        <span className="flow-label">{t('Zusätze', 'Extras')}</span>
+        <h3>{t('Zusätze', 'Extras')}</h3>
         <div className="gen-chips">{chips}</div>
         {lines.map((l) => <p key={l} className="gen-muted-line">{l}</p>)}
       </div>
@@ -3865,6 +3967,35 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             display={<>
               {effQuality === 'dfr' ? (effTemporal ? 'DFR · 48 fps' : 'DFR') : t('Standard', 'Standard')}
               {altTime && <span className="gen-chip-alt"> · {effQuality === 'dfr' ? t('Standard', 'Standard') : 'DFR'} {altTime}</span>}
+            </>} />,
+        )
+      } else if (refineSizes.length > 0) {
+        const altTime = fmtEta(totalSeconds(altEst))
+        const upright = vidSize.h > vidSize.w
+        const draft = vfeat?.draft_final?.draft
+        const pick = (best: boolean) => {
+          const list = best ? refineSizes : (videoSizes as ModelSize[]).filter((s) => s.quality !== 'refine'
+            && (!draft || Math.max(s.w, s.h) === Math.max(draft.w, draft.h)))
+          const next = list.find((s) => (s.h > s.w) === upright) ?? list[0]
+          if (next) setVidSize(next)
+        }
+        chips.push(
+          <ChipSelect key="quality" label={t('Qualität', 'Quality')} value={effRefine ? 'refine' : 'standard'}
+            options={[
+              { value: 'refine', label: t('Bestes Bild (zwei Durchgänge, 1080p)', 'Best picture (two passes, 1080p)') },
+              { value: 'standard', label: t('Entwurf (ein Durchgang)', 'Draft (one pass)') },
+            ]}
+            onChange={(v) => pick(v === 'refine')}
+            className={effRefine ? 'ok' : ''}
+            title={t('Bestes Bild: Bewegung und Ton entstehen in 1280 × 704, danach zeichnet NVIDIAs Refiner das Bild in rund 2 MP nach. '
+              + 'Gemessen auf der RTX 5060 Ti: 5,2 s in 6:35 Minuten, Gesichter, Haare und Stoffe deutlich schärfer als in einem '
+              + 'Durchgang. Den besten Clip danach „Finalisieren“.',
+            'Best picture: motion and sound are made at 1280 × 704, then NVIDIA’s refiner redraws the picture at about 2 MP. '
+              + 'Measured on an RTX 5060 Ti: 5.2 s in 6:35 minutes, faces, hair and fabric clearly sharper than in one pass. '
+              + 'Then “Finalize” the best clip.')}
+            display={<>
+              {effRefine ? t('Bestes Bild', 'Best picture') : t('Entwurf', 'Draft')}
+              {altTime && <span className="gen-chip-alt"> · {effRefine ? t('Entwurf', 'Draft') : t('Bestes Bild', 'Best picture')} {altTime}</span>}
             </>} />,
         )
       } else if (isLtx25) {
@@ -4096,28 +4227,29 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     </details>
   )
 
+  // Zwei Gruppen in natürlicher Breite: So bleibt jede Beschriftung ganz lesbar; wird es eng, rutscht die zweite Gruppe
+  // als Ganzes in die nächste Reihe
+  const modeButton = (key: string, label: string, icon: string, on: boolean, open: () => void, title = label) => (
+    <button key={key} type="button" className={on ? 'mode active' : 'mode'} aria-pressed={on} onClick={open}
+      disabled={busy} title={title}>
+      <span className="icon" aria-hidden="true">{icon}</span>
+      {label}
+    </button>
+  )
   const modeBar = (
-    <div className={'mode-switch nine' + (leftWidth && leftWidth < 600 ? ' narrow' : '')}>
-      {MODES.map((m) => (
-        <Fragment key={m.id}>
-          <button
-            className={mode === m.id && !blocking ? 'mode active' : 'mode'}
-            onClick={() => setMode(m.id)}
-            disabled={busy}
-            title={m.label}
-          >
-            <span className="icon">{m.icon}</span>
-            {m.label}
-          </button>
-          {m.id === 'video' && (
-            <button className={blocking ? 'mode active' : 'mode'} onClick={enterBlocking} disabled={busy}
-              title={t('Vom grauen Blocking zur Filmszene: Kamera und Bewegung aus Blender, Figuren aus Charakterblättern',
-                'From a grey blocking to a film shot: camera and motion from Blender, characters from character sheets')}>
-              <span className="icon">▦</span>
-              Blocking
-            </button>
-          )}
-        </Fragment>
+    <div className="mode-switch">
+      {[false, true].map((tools) => (
+        <div key={tools ? 'tools' : 'make'} className="mode-group" role="group"
+          aria-label={tools ? t('Werkzeuge', 'Tools') : t('Erzeugen', 'Create')}>
+          {MODES.filter((m) => !!m.tool === tools).map((m) => (
+            <Fragment key={m.id}>
+              {modeButton(m.id, m.label, m.icon, mode === m.id && !blocking, () => setMode(m.id))}
+              {m.id === 'cast' && modeButton('blocking', 'Blocking', '▦', blocking, enterBlocking,
+                t('Vom grauen Blocking zur Filmszene: Kamera und Bewegung aus Blender, Figuren aus Charakterblättern',
+                  'From a grey blocking to a film shot: camera and motion from Blender, characters from character sheets'))}
+            </Fragment>
+          ))}
+        </div>
       ))}
     </div>
   )
@@ -4267,6 +4399,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               }}
             />
             {expandRow()}
+            {mode === 'video' && mmFl2va && minimaxPromptHints(prompt).map((h) => (
+              <p key={h} className="hint small">{h}</p>
+            ))}
             {mode === 'video' && isLtx25 && videoPromptTraps(prompt).map((w) => (
               <p key={w} className="hint warn small">
                 {t(`„${w}“ im Prompt: Was der Prompt nennt, bringt LTX-2.5 hinein, auch verneint (ein Test mit „No cuts, `
@@ -4290,8 +4425,6 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                   + 'remove something).')}
               </p>
             )}
-            {mode === 'video' && videoExtras()}
-
             {mode === 'video' && vfeat?.audio_prompt && (
               <>
                 <h3>{t('Ton', 'Sound')}</h3>
@@ -4336,6 +4469,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               }
             />
             </>)}
+            {mode === 'video' && videoExtras()}
           </>
         )}
 
@@ -4347,7 +4481,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           onChange={(e) => chooseModel(e.target.value)}
           disabled={noModel && missing.length === 0}
         >
-          {noModel && missing.length === 0 && <option>{t(`— kein ${modeLabel}-Modell —`, `— no ${modeLabel} model —`)}</option>}
+          {noModel && missing.length === 0 && <option>{modelsLoading ? t('lädt …', 'loading …') : t(`— kein ${modeLabel}-Modell —`, `— no ${modeLabel} model —`)}</option>}
           {available.map((m) => (
             <option key={m.id} value={m.id}>
               {m.favorite ? '★ ' : ''}
@@ -4481,9 +4615,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                           </label>
                           {pick && (
                             <>
-                              <input type="range" min={0} max={1.5} step={0.05} value={pick.strength}
-                                onChange={(e) => setLoraStrength(l.id, Number(e.target.value))} />
-                              <span className="muted small">{pick.strength.toFixed(2)}</span>
+                              <NumSlider name={t('Stärke', 'Strength')} value={pick.strength} min={0} max={1.5} step={0.05} live reset={0.8}
+                                onChange={(v) => setLoraStrength(l.id, v)} />
                               {l.trigger && !prompt.includes(l.trigger) && (
                                 <button className="btn small ghost" title={l.trigger}
                                   onClick={() => setPrompt((p) => (p.trim() ? `${l.trigger}, ${p}` : l.trigger!))}>
@@ -4582,9 +4715,55 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           </details>
         )}
 
+        {mode !== '3d' && projects.length > 0 && (
+          <label className="gen-target"
+            title={t('Verlauf oder der Ordner eines Studio-Projekts: Was du für ein Projekt erzeugst (etwa Start- oder '
+              + 'Referenzbilder), liegt dann gleich in seinem Ordner, im Studio wie im Verlauf.',
+              'History or the folder of a Studio project: what you make for a project (start or reference images, '
+              + 'say) goes straight into its folder, in the Studio and in the history.')}>
+            <span>{t('Ablegen in', 'Save to')}</span>
+            <select value={projectId} onPointerDown={refreshProjects} onChange={(e) => chooseProject(e.target.value)}>
+              <option value="">{t('Verlauf', 'History')}</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>{t('Studio-Projekt', 'Studio project')}: {p.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {(mode === 'image' || mode === 'video') && projectLooks.length > 0 && (
+          <div className="gen-looks" title={t('LoRAs, die in den Szenen dieses Projekts von selbst gelten. Hier mit einem Klick dazunehmen, damit Bild oder Clip zum Projekt passt.',
+            'LoRAs that are used in this project\'s scenes by default. Add them here with one click so the picture or clip matches the project.')}>
+            <span>{t('Aussehen des Projekts', 'Look of the project')}</span>
+            <div className="flow-row">
+              {projectLooks.map(({ ref, model: m }) => {
+                const on = loraPicks.some((x) => x.model_id === m.id)
+                return (
+                  <button key={m.id} type="button" className={`sf-toggle${on ? ' on' : ''}`} aria-pressed={on} onClick={() => pickLora(m, ref.strength)}>
+                    {loraShort(m.name)}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
         {mode === 'image' && (
           <>
             {/* Format und Anzahl stehen als Chips über dem Knopf (Konzept „NVAI im Fluss“, Bildschirm B) */}
+            <CastPicker projectId={projectId} modelId={modelId.image || null} models={models}
+              onPickModel={(id) => setModelId((m) => ({ ...m, image: id }))}
+              maxRefs={filling ? (fillByRef ? Math.max(0, maxRefs - 1) : 0) : maxRefs}
+              offset={filling && fillByRef ? 1 : 0} fill={filling} pictures={feat?.reference_label === 'picture'}
+              onChange={setCastRefs} onFormat={setProjectFormat}
+              onInsert={(text) => setPrompt((cur) => (cur.includes(text) ? cur : `${text}\n${cur}`.trim()))} />
+
+            {maxRefs > 0 && refPicker()}
+
+            {personSection()}
+
+            {(!!feat?.upsampler || canHires || isSD3 || canImg2img || canOutpaint || canFill) && (
+              <h3>{t('Zusätze', 'Extras')}</h3>
+            )}
             {feat?.upsampler && (
               <label className="check" title={t(
                 'Der mitgelieferte Upsampler schreibt aus dem Prompt die lange Bildbeschreibung, auf die das Modell '
@@ -4606,25 +4785,17 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               </label>
             )}
 
-            <CastPicker projectId={projectId} modelId={modelId.image || null}
-              maxRefs={filling ? (fillByRef ? Math.max(0, maxRefs - 1) : 0) : maxRefs}
-              offset={filling && fillByRef ? 1 : 0} fill={filling} pictures={feat?.reference_label === 'picture'}
-              onChange={setCastRefs} onFormat={setProjectFormat}
-              onInsert={(text) => setPrompt((cur) => (cur.includes(text) ? cur : `${text}\n${cur}`.trim()))} />
-
-            {maxRefs > 0 && refPicker()}
-
-            {personSection()}
-
             {canHires && (
               <label className="check">
                 <input type="checkbox" checked={hires} onChange={(e) => setHires(e.target.checked)} />
-                {t('Zweiter Durchgang', 'Second pass')}{' '}
-                <span className="muted small">
-                  {t(
-                    '— rechnet Hände, Gesichter und feine Technik nach. Dauert etwa die Hälfte länger.',
-                    '— re-renders hands, faces and fine technical detail. Takes about 50 % longer.',
-                  )}
+                <span>
+                  {t('Zweiter Durchgang', 'Second pass')}{' '}
+                  <span className="muted small">
+                    {t(
+                      '— rechnet Hände, Gesichter und feine Technik nach. Dauert etwa die Hälfte länger.',
+                      '— re-renders hands, faces and fine technical detail. Takes about 50 % longer.',
+                    )}
+                  </span>
                 </span>
               </label>
             )}
@@ -4647,12 +4818,14 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               <>
                 <label className="check">
                   <input type="checkbox" checked={slg} onChange={(e) => setSlg(e.target.checked)} />
-                  Skip Layer Guidance{' '}
-                  <span className="muted small">
-                    {t(
-                      '— Stabilitys Eingriff für stabilere Anatomie, kostet ~7 % Zeit.',
-                      '— Stability’s tweak for more stable anatomy, costs ~7 % more time.',
-                    )}
+                  <span>
+                    Skip Layer Guidance{' '}
+                    <span className="muted small">
+                      {t(
+                        '— Stabilitys Eingriff für stabilere Anatomie, kostet ~7 % Zeit.',
+                        '— Stability’s tweak for more stable anatomy, costs ~7 % more time.',
+                      )}
+                    </span>
                   </span>
                 </label>
                 {slg && (
@@ -4671,9 +4844,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               <label className="check">
                 <input type="checkbox" checked={useSource && !outpaintOn && !fillOn}
                   onChange={(e) => { setUseSource(e.target.checked); setOutpaintOn(false); setFillOn(false) }} />
-                {t('Vorhandenes Bild überarbeiten', 'Rework an existing image')}{' '}
-                <span className="muted small">
-                  {t('— statt neu zu würfeln.', '— instead of rolling a new one.')}
+                <span>
+                  {t('Vorhandenes Bild überarbeiten', 'Rework an existing image')}{' '}
+                  <span className="muted small">
+                    {t('— statt neu zu würfeln.', '— instead of rolling a new one.')}
+                  </span>
                 </span>
               </label>
             )}
@@ -4683,9 +4858,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               <label className="check">
                 <input type="checkbox" checked={useSource && outpaintOn}
                   onChange={(e) => { setUseSource(e.target.checked); setOutpaintOn(e.target.checked); setFillOn(false) }} />
-                {t('Bild erweitern (Outpainting)', 'Extend an image (outpainting)')}{' '}
-                <span className="muted small">
-                  {t('— über den Rand hinaus, ein Prompt ist nicht nötig.', '— beyond its edges, no prompt needed.')}
+                <span>
+                  {t('Bild erweitern (Outpainting)', 'Extend an image (outpainting)')}{' '}
+                  <span className="muted small">
+                    {t('— über den Rand hinaus, ein Prompt ist nicht nötig.', '— beyond its edges, no prompt needed.')}
+                  </span>
                 </span>
               </label>
             )}
@@ -4693,10 +4870,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               <label className="check">
                 <input type="checkbox" checked={useSource && fillOn}
                   onChange={(e) => { setUseSource(e.target.checked); setFillOn(e.target.checked); setOutpaintOn(false) }} />
-                {t('Fläche füllen (Rechteck)', 'Fill an area (rectangle)')}{' '}
-                <span className="muted small">
-                  {t('— nur im markierten Bereich neu malen, etwa eine falsche Person ersetzen.',
-                    '— paint anew only inside the marked area, for example to replace a wrong person.')}
+                <span>
+                  {t('Fläche füllen (Rechteck)', 'Fill an area (rectangle)')}{' '}
+                  <span className="muted small">
+                    {t('— nur im markierten Bereich neu malen, etwa eine falsche Person ersetzen.',
+                      '— paint anew only inside the marked area, for example to replace a wrong person.')}
+                  </span>
                 </span>
               </label>
             )}
@@ -4709,9 +4888,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                       : <p className="hint small">{t('Erst oben ein Ausgangsbild wählen.', 'First choose a source image above.')}</p>}
                     <p className="hint small">
                       {fillByRef
-                        ? t('Eine Person oder ein Fahrzeug aus einer Karte: unten bei „Figuren aus dem Projekt“ anklicken, sie geht '
+                        ? t('Eine Person oder ein Fahrzeug aus einer Karte: oben bei „Figuren aus dem Projekt“ anklicken, sie geht '
                           + 'als weiteres Referenzbild mit.',
-                          'A person or a vehicle from a card: click it below under “Characters from the project”, it goes along '
+                          'A person or a vehicle from a card: click it above under “Characters from the project”, it goes along '
                           + 'as another reference image.')
                         : t('Dieses Modell füllt über die Maske. Am nahtlosesten und mit Figur aus einer Karte füllt FLUX 3.',
                           'This model fills through the mask. FLUX 3 fills most seamlessly and can take a character from a card.')}
@@ -4867,17 +5046,19 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             <label className="check">
               <input type="checkbox" checked={projectFront}
                 onChange={(e) => setProjectFront(e.target.checked)} />
-              {t('Vorderseite aus dem Bild übernehmen', 'Take the front from the image')}{' '}
-              <span className="muted small">
-                {isTextured
-                  ? t('— legt das Quellbild auf die sichtbare Vorderseite, damit Schrift und Aufkleber lesbar '
-                      + 'bleiben; der Rest behält die Textur von TRELLIS.2.',
-                    '— puts the source image onto the visible front so lettering and stickers stay readable; '
-                      + 'the rest keeps the TRELLIS.2 texture.')
-                  : t('— legt das Quellbild auf die sichtbare Vorderseite, damit Schrift und Aufkleber lesbar '
-                      + 'bleiben; der Rest bekommt Farben aus dem Bild.',
-                    '— puts the source image onto the visible front so lettering and stickers stay readable; '
-                      + 'the rest gets colors from the image.')}
+              <span>
+                {t('Vorderseite aus dem Bild übernehmen', 'Take the front from the image')}{' '}
+                <span className="muted small">
+                  {isTextured
+                    ? t('— legt das Quellbild auf die sichtbare Vorderseite, damit Schrift und Aufkleber lesbar '
+                        + 'bleiben; der Rest behält die Textur von TRELLIS.2.',
+                      '— puts the source image onto the visible front so lettering and stickers stay readable; '
+                        + 'the rest keeps the TRELLIS.2 texture.')
+                    : t('— legt das Quellbild auf die sichtbare Vorderseite, damit Schrift und Aufkleber lesbar '
+                        + 'bleiben; der Rest bekommt Farben aus dem Bild.',
+                      '— puts the source image onto the visible front so lettering and stickers stay readable; '
+                        + 'the rest gets colors from the image.')}
+                </span>
               </span>
             </label>
           </>
@@ -4885,22 +5066,6 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
 
         {/* Schritte, Seed, Sampler, Bildrate … unter einer Klappe (Konzept: „nur nicht mehr im Weg“) */}
         {fineSettings()}
-
-        {mode !== '3d' && projects.length > 0 && (
-          <label className="gen-target"
-            title={t('Verlauf oder der Ordner eines Studio-Projekts: Was du für ein Projekt erzeugst (etwa Start- oder '
-              + 'Referenzbilder), liegt dann gleich in seinem Ordner, im Studio wie im Verlauf.',
-              'History or the folder of a Studio project: what you make for a project (start or reference images, '
-              + 'say) goes straight into its folder, in the Studio and in the history.')}>
-            {t('Ablegen in', 'Save to')}
-            <select value={projectId} onPointerDown={refreshProjects} onChange={(e) => chooseProject(e.target.value)}>
-              <option value="">{t('Verlauf', 'History')}</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>{t('Studio-Projekt', 'Studio project')}: {p.name}</option>
-              ))}
-            </select>
-          </label>
-        )}
 
         {mode === '3d' && selected && meshWorker && !meshWorker.ready && (
           <p className="hint warn">
@@ -4944,7 +5109,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             <ModelNeed model={recMissing} why={NEED_WHY[mode]} downloads={downloads} compact
               alternative={selected} onUseAlternative={dismissRec} onShowModels={onShowModels} />
           )}
-          {!need && noModel && (mode !== 'restore' || restoreEdits) && (
+          {!need && noModel && !modelsLoading && (mode !== 'restore' || restoreEdits) && (
             <p className="hint warn small">
               {mode === 'restore'
                 ? t('Schäden entfernen und Einfärben brauchen FLUX 3 Image Klein:', 'Removing damage and colorizing need FLUX 3 Image Klein:')

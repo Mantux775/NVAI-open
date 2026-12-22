@@ -167,10 +167,17 @@ Gemessen auf einer RTX 5060 Ti mit 16 GB:
 
 ## Figuren im Studio
 
+**„+ Figur aus LoRA …“** (seit 1.9.15; Projekteinstellungen im Studio, eine Szene oder Generieren → Charakterblätter)
+macht aus einer LoRA eine Figur. Eine hier trainierte bringt Bild, Beschreibung und Stärke mit.
+
 Im Studio bündelt eine Figur eine oder mehrere LoRAs mit einer Stimme. Jede Szene nimmt die LoRAs, die zu ihrem Modell
 passen; eine Figur kann also eine für Standbilder (Qwen-Image) und eine für Clips (LTX-2) haben, und ihre
 Trigger-Wörter kommen von selbst vorn in den Prompt. In einem Clip, der einen vorgegebenen Satz spricht, war Fantasy
 Anime mit 0,8 nicht zu sehen. So richtest du sie ein: [STUDIO.md](STUDIO.md#figuren).
+
+**Ein Aussehen fürs ganze Projekt (seit 1.9.15):** Eine LoRA unter „Aussehen (LoRAs)“ in den Projekteinstellungen wirkt
+in jeder Szene und jedem Startbild, deren Modell sie nimmt; eine Szene kann sie abschalten. Siehe
+[STUDIO.md](STUDIO.md#projekteinstellungen).
 
 ## Auf dem Mac
 

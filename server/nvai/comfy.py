@@ -292,11 +292,11 @@ class Backend:
             # Unter Windows macht ComfyUI ohne Vorgabe Gerät 0 sichtbar. Auf AMD kann das die Radeon im Prozessor
             # sein; deshalb die HIP-Nummer der größten Karte (gpu.hip_devices fragt ROCm selbst).
             args += ["--cuda-device", str(hip)]
-        if not mode and gpu.vendor() == "amd" and not os.getenv("NVAI_SIMULATE_AMD"):
+        if not mode and gpu.vendor() == "amd" and not gpu.simulated_card():
             # Radeon mit ROCm: ComfyUI 0.46 pinnt unter Windows bis zu 40 % des Arbeitsspeichers und schaltet ab HIP 7.14
             # (ROCm 10) seine dynamische VRAM-Verwaltung (comfy-aimdo) ein. Auf einer RX 9060 XT brach Wan 2.2 A14B damit
             # beim Wechsel zum zweiten Experten ab („HostBuffer.read_file_slice failed“, GitHub-Issue #5, wie ComfyUI
-            # #14250); ohne gepinnten Speicher lief derselbe Auftrag durch. Mit NVAI_SIMULATE_AMD rechnet ComfyUI auf der
+            # #14250); ohne gepinnten Speicher lief derselbe Auftrag durch. Mit NVAI_SIMULATE_GPU rechnet ComfyUI auf der
             # echten NVIDIA-Karte und bleibt deshalb ohne den Schalter.
             args.append("--disable-pinned-memory")
             if start_options()["amd_defaults"]:
@@ -376,6 +376,9 @@ class Backend:
         """Laeuft er nicht, starten und warten. Wirft mit dem Log-Ende, wenn er nicht kommt."""
         if await self.is_running():
             return
+        from . import card_change
+        if reason := await asyncio.to_thread(card_change.blocker):  # andere Karte als bei der Einrichtung (seit 1.9.15)
+            raise RuntimeError(reason)
         self.start()
         ready = await self.wait_until_ready()
         if not ready:

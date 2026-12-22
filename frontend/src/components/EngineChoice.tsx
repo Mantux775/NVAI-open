@@ -5,8 +5,11 @@
 // das Programm von stable-diffusion.cpp beim ersten Wechsel. Seit 0.5.38 (Nutzer 24.11.2026: „bau ROCm für RX 5000 und
 // 6000 so ein. keine zluda.“) auf RX 5000 und RX 6500/6400 zusätzlich „ComfyUI (ROCm, experimentell)“ neben Vulkan.
 import { useCallback, useEffect, useState } from 'react'
-import { api, type EngineId, type EngineState, type MinimaxEngine, type MinimaxEngineState, type SdcppBackend } from '../api'
-import { t } from '../i18n'
+import { api, type EngineId, type EngineState, type MinimaxEngine, type MinimaxEngineState, type SdcppBackend,
+  type VulkanVram } from '../api'
+import { getLang, t } from '../i18n'
+import { useGpusChanged } from './GpuPicker'
+import { NumSlider } from './NumSlider'
 
 type BackendChoice = 'auto' | SdcppBackend
 
@@ -23,6 +26,12 @@ export function useEngine(): [EngineState | null, (s: EngineState) => void] {
     api.engine().then(setSt).catch(() => { /* älterer Server ohne /api/engine */ })
   }, [])
   useEffect(load, [load])
+  useGpusChanged(load)
+  useEffect(() => {  // an anderer Stelle geändert (api.setEngine)
+    const on = (e: Event) => setSt((e as CustomEvent<EngineState>).detail)
+    window.addEventListener('nvai-engine', on)
+    return () => window.removeEventListener('nvai-engine', on)
+  }, [])
   const loading = !!st?.install && !st.install.error
   useEffect(() => {
     if (!loading) return
@@ -67,15 +76,15 @@ function measuredLine(): string {
 function optionalTip(id: EngineId, st: EngineState): string {
   const vulkan = st.engines.includes('sdcpp')
   if (id === 'comfyui') {
-    return t('ComfyUI rechnet alles mit AMDs ROCm auf der Karte: alle Modelle, die in den Grafikspeicher passen, nicht nur SDXL und Wan 2.1 1.3B. Experimentell: AMDs Pakete für diese Karte sind neu und hier ungemessen, auf der RX 5000 berichten Nutzer anderer Programme von schwacher Leistung. Läuft etwas nicht, zurück auf Auto und bitte über „Problem melden“ berichten. Beim Wechsel startet ComfyUI neu.',
-      'ComfyUI computes everything with AMD\'s ROCm on the card: every model that fits into the graphics memory, not just SDXL and Wan 2.1 1.3B. Experimental: AMD\'s packages for this card are new and unmeasured here; on the RX 5000, users of other programs report weak performance. If something does not work, go back to Auto and please tell us via "Report a problem". ComfyUI restarts when you switch.')
+    return t('ComfyUI rechnet alles mit AMDs ROCm auf der Karte: alle Modelle, die in den Grafikspeicher passen. Experimentell: AMDs Pakete für diese Karte sind neu und hier ungemessen, auf der RX 5000 berichten Nutzer anderer Programme von schwacher Leistung. Läuft etwas nicht, zurück auf Auto und bitte über „Problem melden“ berichten. Beim Wechsel startet ComfyUI neu.',
+      'ComfyUI computes everything with AMD\'s ROCm on the card: every model that fits into the graphics memory. Experimental: AMD\'s packages for this card are new and unmeasured here; on the RX 5000, users of other programs report weak performance. If something does not work, go back to Auto and please tell us via "Report a problem". ComfyUI restarts when you switch.')
   }
   if (id === 'auto' && !vulkan) {
     return t('Vulkan sieht diese Karte nicht: ComfyUI rechnet über ROCm (experimentell).',
       'Vulkan does not see this card: ComfyUI computes through ROCm (experimental).')
   }
-  const vk = t('Bilder (SDXL) und Videos (Wan 2.1 1.3B) über stable-diffusion.cpp mit Vulkan, Ton und Stimme über audio.cpp, alles andere auf dem Prozessor.',
-    'Images (SDXL) and videos (Wan 2.1 1.3B) through stable-diffusion.cpp with Vulkan, sound and voice through audio.cpp, everything else on the processor.')
+  const vk = t('Bilder (FLUX.2 Klein 4B, Z-Image Turbo, FLUX 3, SDXL) und Videos (LTX-2.5, Wan 2.2 TI2V 5B, Wan 2.1 1.3B) über stable-diffusion.cpp mit Vulkan, Ton und Stimme über audio.cpp, alles andere auf dem Prozessor.',
+    'Images (FLUX.2 Klein 4B, Z-Image Turbo, FLUX 3, SDXL) and videos (LTX-2.5, Wan 2.2 TI2V 5B, Wan 2.1 1.3B) through stable-diffusion.cpp with Vulkan, sound and voice through audio.cpp, everything else on the processor.')
   if (id === 'sdcpp') return t('Wie Auto: ', 'Same as Auto: ') + vk
   return vk + ' ' + t('Die Vorgabe, bis ROCm auf dieser Karte gemessen ist.', 'The default until ROCm is measured on this card.')
 }
@@ -84,8 +93,8 @@ function engineTip(id: EngineId, st: EngineState): string {
   if (st.rocm_optional) return optionalTip(id, st)
   if (id === 'auto') {
     return st.cpu_mode
-      ? t('Bilder (SDXL) und Videos (Wan 2.1 1.3B) über stable-diffusion.cpp mit Vulkan, Ton und Stimme über audio.cpp, alles andere auf dem Prozessor.',
-        'Images (SDXL) and videos (Wan 2.1 1.3B) through stable-diffusion.cpp with Vulkan, sound and voice through audio.cpp, everything else on the processor.')
+      ? t('Bilder (FLUX.2 Klein 4B, Z-Image Turbo, FLUX 3, SDXL) und Videos (LTX-2.5, Wan 2.2 TI2V 5B, Wan 2.1 1.3B) über stable-diffusion.cpp mit Vulkan, Ton und Stimme über audio.cpp, alles andere auf dem Prozessor.',
+        'Images (FLUX.2 Klein 4B, Z-Image Turbo, FLUX 3, SDXL) and videos (LTX-2.5, Wan 2.2 TI2V 5B, Wan 2.1 1.3B) through stable-diffusion.cpp with Vulkan, sound and voice through audio.cpp, everything else on the processor.')
       : t('ComfyUI rechnet alles: auf dieser Karte am schnellsten, mit allen Modellen und Funktionen.',
         'ComfyUI computes everything: the fastest on this card, with all models and features.')
   }
@@ -97,8 +106,8 @@ function engineTip(id: EngineId, st: EngineState): string {
         'All models with all features: NVFP4 on RTX 50, video with sound, 3D, restoring. The first choice on NVIDIA.')
   }
   if (st.cpu_mode) {
-    return t('Der Weg auf die Karte, wenn PyTorch sie nicht kennt: SDXL-Bilder und Wan 2.1 1.3B über Vulkan.',
-      'The way onto the card when PyTorch does not know it: SDXL images and Wan 2.1 1.3B through Vulkan.')
+    return t('Der Weg auf die Karte ohne CUDA und ROCm: Bilder und Videos mit den GGUF- und SDXL-Modellen über Vulkan.',
+      'The way onto the card without CUDA and ROCm: images and videos with the GGUF and SDXL models through Vulkan.')
   }
   return t('Ein kleines Programm ohne PyTorch rechnet SDXL-Bilder und Wan 2.1 1.3B. Alle anderen Modelle und was sd.cpp fehlt (ControlNet, Referenzbilder, Video-LoRAs) rechnet weiter ComfyUI.',
     'A small program without PyTorch computes SDXL images and Wan 2.1 1.3B. All other models and what sd.cpp lacks (ControlNet, reference images, video LoRAs) stay with ComfyUI.') + measuredLine()
@@ -155,6 +164,41 @@ function minimaxTip(m: MinimaxEngineState): string {
   return base + measured + lic
 }
 
+const gb = (n: number) => {
+  const s = String(Math.round(n * 10) / 10)
+  return getLang() === 'de' || getLang() === 'fr' ? s.replace('.', ',') : s
+}
+
+/** Grafikspeicher für die Vulkan-Engine (seit 1.9.15). Nutzer 22.12.2026: „es soll die grenze anhand der verfügbarem gpu
+ *  vram ermitteln“, „einstellen können, die empfohlene größe ist markiert (ermittelt)“. Automatisch folgt vor jedem Auftrag
+ *  dem freien Speicher; wer den Regler bewegt, legt eine eigene Grenze fest, die Markierung oder ↺ stellt zurück. */
+function VulkanMemory({ v, busy, onChange }: { v: VulkanVram; busy: boolean; onChange: (gb: number | null) => void }) {
+  const own = v.choice_gb !== null
+  const from = v.used_gb !== null
+    ? t(`Ermittelt: ${gb(v.total_gb)} GB hat die Karte, ${gb(v.used_gb)} GB belegen andere Programme, ${gb(v.reserve_gb)} GB bleibt als Reserve frei.`,
+      `Worked out: the card has ${gb(v.total_gb)} GB, other programs hold ${gb(v.used_gb)} GB, ${gb(v.reserve_gb)} GB stays free as a reserve.`)
+    : t(`Ermittelt aus den ${gb(v.total_gb)} GB der Karte; 2 GB bleiben für andere Programme frei.`,
+      `Worked out from the card's ${gb(v.total_gb)} GB; 2 GB stay free for other programs.`)
+  const note = !own
+    ? t('Automatisch, vor jedem Auftrag neu ermittelt.', 'Automatic, worked out again before every job.')
+    : v.limit_gb > v.recommended_gb
+      ? t('Eigene Grenze über der Empfehlung: Wird der Speicher knapp, lagert Windows ihn in den Arbeitsspeicher aus, und der Auftrag wird sehr viel langsamer.',
+        'Your own limit above the recommendation: when memory runs short, Windows moves it into system RAM and the job becomes much slower.')
+      : v.limit_gb < v.recommended_gb
+        ? t('Eigene Grenze unter der Empfehlung: Mehr vom Modell liegt im Arbeitsspeicher. Das lässt Platz für andere Programme und rechnet langsamer.',
+          'Your own limit below the recommendation: more of the model stays in system RAM. That leaves room for other programs and computes more slowly.')
+        : t('Eigene Grenze, gleich der Empfehlung.', 'Your own limit, equal to the recommendation.')
+  return (
+    <div className="engine-memory">
+      <NumSlider label={t('Grafikspeicher für Vulkan', 'Graphics memory for Vulkan')} value={v.limit_gb} min={v.min_gb}
+        max={v.total_gb} step={0.5} unit=" GB" digits={1} disabled={busy} reset={v.recommended_gb}
+        mark={{ value: v.recommended_gb, text: t(`empfohlen ${gb(v.recommended_gb)} GB`, `recommended ${gb(v.recommended_gb)} GB`) }}
+        onChange={(n) => onChange(Math.abs(n - v.recommended_gb) < 0.05 ? null : n)} />
+      <p className="engine-tip muted small">{note} {from}</p>
+    </div>
+  )
+}
+
 /** Kurzform für Zusammenfassungen („Deine Hardware“, Kopfleiste) */
 export function engineShort(st: EngineState | null): string {
   if (!st) return ''
@@ -169,7 +213,8 @@ export function EngineChoice({ onChanged }: { onChanged?: () => void }) {
   const [err, setErr] = useState<string | null>(null)
   if (!st || st.engines.length < 2) return null
 
-  const set = async (a: { engine?: EngineId; sdcpp_backend?: BackendChoice; minimax_engine?: MinimaxEngine }) => {
+  const set = async (a: { engine?: EngineId; sdcpp_backend?: BackendChoice; minimax_engine?: MinimaxEngine;
+    vulkan_vram_gb?: number | null }) => {
     setBusy(true)
     setErr(null)
     try {
@@ -227,6 +272,7 @@ export function EngineChoice({ onChanged }: { onChanged?: () => void }) {
           <p className="engine-tip muted small">{backendTip(backend, st)}</p>
         </>
       )}
+      {st.vulkan_vram && <VulkanMemory v={st.vulkan_vram} busy={busy} onChange={(n) => set({ vulkan_vram_gb: n })} />}
       {mm && (
         <>
           <label className="engine-row">

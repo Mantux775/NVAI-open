@@ -108,16 +108,41 @@ def _tail(path: Path, lines: int) -> list[str]:
 
 
 def _driver() -> str:
-    try:
-        out = subprocess.run(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
-                             capture_output=True, text=True, timeout=8,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        if out.returncode == 0 and out.stdout.strip():
-            return "NVIDIA " + out.stdout.strip().splitlines()[0]
-    except (OSError, subprocess.SubprocessError):
-        pass
+    """Treiber der Karte, auf der NVAI-open rechnet. nvidia-smi nur bei NVIDIA (seit 1.9.15): neben einer Arc oder Radeon
+    kann eine kleine GeForce stecken, deren Treiber sagt hier nichts."""
+    if gpu.vendor() in (None, "", "nvidia"):
+        try:
+            out = subprocess.run(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+                                 capture_output=True, text=True, timeout=8,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if out.returncode == 0 and out.stdout.strip():
+                return "NVIDIA " + out.stdout.strip().splitlines()[0]
+        except (OSError, subprocess.SubprocessError):
+            pass
     cards = [c for c in gpu.list_gpus() if c.get("driver")]
-    return f"AMD {cards[0]['driver']}" if cards else "?"
+    maker = {"intel": "Intel", "nvidia": "NVIDIA"}.get(str(cards[0].get("vendor")), "AMD") if cards else ""
+    return f"{maker} {cards[0]['driver']}" if cards else "?"
+
+
+def _card_lines() -> list[str]:
+    """Alle Grafikgeräte, die Windows meldet, was ausgebaute Karten hinterließen, und ob die Einrichtung passt (seit
+    1.9.15). In GitHub-Issue #10 stand nur die längst ausgebaute Radeon im Bericht."""
+    from . import card_change, display
+    if sys.platform != "win32":
+        return []
+    present = display.adapters()
+    names = {a["name"] for a in present}
+    out = ["Adapters:     " + ("; ".join(f"{a['name']} (driver {a['driver'] or 'missing'})" for a in present) or "none")]
+    gone = sorted({a["name"] for a in display._registered() if a["driver"] and a["name"] not in names})
+    if gone:
+        out.append("Removed:      " + "; ".join(gone))
+    change = card_change.status()
+    if change:
+        build = card_change.installed_build()
+        out.append(f"Card change:  {change['kind']}, set up for {build['kind']}"
+                   + (f" ({', '.join(sorted(build['targets']))})" if build["targets"] else "")
+                   + (f", needs {change['needs']}" if change["needs"] else "") + (", later chosen" if change["later"] else ""))
+    return out
 
 
 def _torch_version() -> str:
@@ -437,6 +462,10 @@ def _build(description: str) -> dict[str, Any]:
         models_drive = _models_drive()
     except Exception as exc:  # noqa: BLE001 - der Bericht entsteht auch ohne diese Zeile
         models_drive = f"? ({type(exc).__name__})"
+    try:
+        out += _card_lines()
+    except Exception as exc:  # noqa: BLE001 - der Bericht entsteht auch ohne diese Zeilen
+        out.append(f"Adapters:     ? ({type(exc).__name__})")
     out.append(f"Models:       {models_drive}")
     out += _comfy_launch()
     if len(gpus) > 1:
@@ -450,6 +479,14 @@ def _build(description: str) -> dict[str, Any]:
         compute += ("; sound and voice through audio.cpp (Vulkan)" if audiocpp.active() else
                     "; sound on the processor")
         out.append(f"Compute:      {compute} (reason: {mode.get('reason')})")
+        plan = sdcpp.vram_plan() if sdcpp.active() else None
+        if plan:
+            # Grenze der Vulkan-Engine (GitHub-Issue #10, seit 1.9.15): woraus sie ermittelt ist, eigene Wahl, Treibergrenze
+            own = plan["choice_gb"] is not None
+            used = "?" if plan["used_gb"] is None else f"{plan['used_gb']:g}"
+            out.append(f"Vulkan memory: {plan['limit_gb']:g} GB ({'own setting, ' if own else 'automatic, '}"
+                       f"recommended {plan['recommended_gb']:g}; card {plan['total_gb']:g}, other programs {used}), "
+                       f"largest tensor {gpu.vulkan_tensor_limit() >> 30} GiB")
     optional = gpu.rocm_optional()
     if optional is not None:
         # RX 5000, RX 6500/6400 (seit 0.5.38): ROCm eingerichtet und geprueft, gewaehlt oder nicht

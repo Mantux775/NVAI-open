@@ -16,6 +16,7 @@ export type Plan =
   | { kind: 'txt2video'; params: VideoParams }
   | { kind: 'img23d'; params: Mesh3DParams }
   | { kind: 'video_upscale'; params: { asset_id: string; model_id?: string | null; project_id?: string | null } }
+  | { kind: 'video_finalize'; params: { asset_id: string; lips?: boolean; project_id?: string | null } }
   | { kind: 'face_fix'; params: { asset_id: string; reference_asset_id?: string | null; project_id?: string | null
       method?: 'photo' | 'video'; region?: 'auto' | 'mouth' | 'face' } }
   | { kind: 'video_edit'; params: VideoEditBody }
@@ -32,6 +33,7 @@ export function sendPlan(p: Plan): Promise<Job> {
     case 'txt2video': return api.generateVideo(p.params)
     case 'img23d': return api.generate3D(p.params)
     case 'video_upscale': return api.upscaleVideo(p.params)
+    case 'video_finalize': return api.finalizeVideo(p.params)
     case 'face_fix': return api.faceFix(p.params)
     case 'text_restore': return api.textRestore(p.params)
     case 'video_edit': return api.videoEdit(p.params)
@@ -96,13 +98,17 @@ export function finalPlan(job: Job, asset: Asset, model: ModelInfo | undefined, 
   { plan: Plan; capped: number | null } | null {
   const df = model?.features?.draft_final
   const w = Number(asset.meta?.width) || 0
-  if (!df || job.kind !== 'txt2video' || !w || w >= df.final.w) return null
+  if (!df || job.kind !== 'txt2video' || !w || Math.max(w, Number(asset.meta?.height) || 0) >= df.final.w) return null
   const frames = Number(job.params?.frames) || 0
   const limit = vramMb / 1024 >= FINAL_FULL_LENGTH_GB ? 0 : df.final_max_frames ?? 0
   const capped = limit && frames > limit ? limit : null
   const quality = df.final.quality === 'dfr' && !model?.features?.dfr ? 'standard' : df.final.quality
+  // MiniMax „Bestes Bild“ (seit 1.9.15) rechnet jedes Seitenverhältnis: das des Entwurfs behalten (hochkant blieb quer)
+  const h = Number(asset.meta?.height) || 0
+  const turned = df.final.quality === 'refine' && h > w
   const params = rerunParams(job, {
-    width: df.final.w, height: df.final.h, seed: asset.meta?.seed ?? null, recommended: false,
+    width: turned ? df.final.h : df.final.w, height: turned ? df.final.w : df.final.h,
+    seed: asset.meta?.seed ?? null, recommended: false,
     ...(quality ? { quality } : {}), ...(capped ? { frames: capped } : {}),
   })
   return { plan: { kind: 'txt2video', params: params as unknown as VideoParams }, capped }

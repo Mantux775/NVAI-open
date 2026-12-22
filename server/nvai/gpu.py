@@ -6,13 +6,14 @@ auf diese Karte passt. nvidia-smi liegt auf jedem NVIDIA-System im Systempfad
 und antwortet in Millisekunden.
 
 Seit 0.5 (experimentell): alle Karten statt nur der ersten, und AMD-Karten (ROCm).
-AMD liest die Windows-Treiberdaten aus der Registry -- dort steht der echte
-Grafikspeicher (qwMemorySize), WMI meldet hoechstens 4 GB.
+Seit 1.9.15 zaehlen Radeon und Intel Arc nur, wenn sie wirklich im Rechner stecken
+(display.py); bis dahin blieb eine ausgebaute Radeon in der Liste.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,13 +22,14 @@ from typing import Any
 
 from pathlib import Path
 
-from . import config
+from . import config, display
 from .i18n import t
 
 # Ergebnis kurz halten: die Karte wechselt nicht waehrend der Laufzeit, aber ein
 # Prozessaufruf pro Health-Abfrage waere trotzdem Verschwendung.
 _cache: list[dict[str, Any]] | None = None
 _cached_at = 0.0
+_choices: tuple[float, list[dict[str, Any]]] = (0.0, [])
 _TTL = 300.0
 
 ROLES = ("image", "text", "mesh")
@@ -179,13 +181,20 @@ def cpu_mode() -> dict[str, Any] | None:
     (ohne eigene: alle) sind ohne ROCm unter Windows und es steckt keine NVIDIA im Rechner; "no_gpu_compute": das Setup
     fand keine Karte, auf der PyTorch rechnet, und richtete PyTorch fuer den Prozessor ein (DATA_DIR/gpu_mode.json);
     "no_cuda_rocm" (seit 0.5.35): eine Karte ohne CUDA und ROCm, etwa Intel Arc; "rocm_optional" (seit 0.5.38): RX 5000
-    oder RX 6500/6400 mit eingerichtetem ROCm, das unter „Deine Hardware“ nicht gewaehlt ist (rocm_optional).
+    oder RX 6500/6400 mit eingerichtetem ROCm, das unter „Deine Hardware“ nicht gewaehlt ist (rocm_optional);
+    "needs_setup" (seit 1.9.15): Im Rechner steckt eine andere Karte als bei der Einrichtung, PyTorch passt nicht zu ihr
+    (card_change.py). Liegt die Vulkan-Engine schon da, rechnet sie bis zur Umstellung.
 
     Bilder (SDXL) und Videos (Wan 2.1 1.3B) rechnen dann ueber die Vulkan-Engine auf der Karte, wenn das Setup sie
     einrichten konnte (sdcpp.py; DirectML ist seit 0.5.35 raus), alles andere aus ComfyUI auf dem Prozessor."""
     mode: dict[str, Any] | None = None
     cards = list_gpus()
     saved = _gpu_mode_note()
+    if cards and cards[0]["vendor"] == "intel":
+        return {"reason": "no_cuda_rocm", "cards": [str(c["name"]) for c in cards]}
+    from . import card_change
+    if card_change.pending():
+        return {"reason": "needs_setup", "cards": [str(c["name"]) for c in cards]}
     if cards and all(c.get("vendor") == "amd" for c in cards):
         names = [str(c.get("name") or "") for c in cards]
         own = [n for n in names if _is_discrete(n)] or names
@@ -242,61 +251,62 @@ def rdna(arch: str | None) -> int | None:
     return None
 
 
-def _amd_windows() -> list[dict[str, Any]]:
-    """Radeon-Karten aus der Klasse "Display" der Geraeteverwaltung.
+def _windows_cards() -> list[dict[str, Any]]:
+    """Karten ohne Antwort von nvidia-smi, aus den Treiberdaten der vorhandenen Geraete (display.py), je Rechner nur ein
+    Hersteller: eigene Radeon mit ROCm, eigene Intel Arc, andere eigene Radeon, zuletzt die Radeon im Prozessor (eine APU
+    allein, etwa Ryzen AI Max, bleibt). Eingebaute Intel-Grafik steht nie hier, auf ihr rechnet NVAI-open nicht.
 
-    Die Reihenfolge entspricht der, in der ROCm die Karten zaehlt, nur wenn keine
-    anderen Grafikkarten dazwischenliegen; integrierte Radeon-Grafik (APU) zaehlt mit.
-    Fuer die Zuordnung reicht das -- mehrere AMD-Karten sind ohnehin ungetestet.
-    """
-    if sys.platform != "win32":
-        return []
-    import winreg
+    Die eigene Karte geht vor, weil ein Ryzen 7000/9000 eine kleine Radeon mitbringt: ComfyUI soll nicht dort rechnen,
+    und comfy-kitchen schaltet seine schnellen Kernel ab, sobald eine RDNA2-Karte sichtbar ist. Neben einer Arc hielt
+    NVAI-open bis 1.9.14 diese Radeon fuer die Karte. Die Reihenfolge entspricht der, in der ROCm zaehlt, nur wenn keine
+    anderen Grafikkarten dazwischenliegen."""
+    found = [a for a in display.adapters() if a["usable"]]
+    nvidia = [a for a in found if a["vendor"] == "nvidia"]
+    if nvidia:
+        # nvidia-smi antwortet gerade nicht (Zeitueberschreitung, Treiber frisch eingespielt), die Karte steckt aber:
+        # nie auf die Radeon im Prozessor ausweichen
+        if _cache and _cache[0].get("vendor") == "nvidia":
+            return _cache
+        return [_card(i, a) for i, a in enumerate(nvidia)]
+    amd = [a for a in found if a["vendor"] == "amd"]
+    own = [a for a in amd if _is_discrete(a["name"])]
+    rocm = [a for a in own if not amd_unsupported(a["name"]) and amd_arch(a["name"]) not in AMD_EXPERIMENTAL]
+    arc = [a for a in found if a["vendor"] == "intel" and is_arc(a["name"])]
+    return [_card(i, a) for i, a in enumerate(own if rocm else arc or own or amd)]
 
-    base = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
-    cards = []
-    try:
-        root = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base)
-    except OSError:
-        return []
-    with root:
-        i = 0
-        while True:
-            try:
-                sub = winreg.EnumKey(root, i)
-            except OSError:
-                break
-            i += 1
-            if not sub.isdigit():
-                continue
-            try:
-                with winreg.OpenKey(root, sub) as k:
-                    def val(name: str) -> Any:
-                        try:
-                            return winreg.QueryValueEx(k, name)[0]
-                        except OSError:
-                            return None
-                    provider = str(val("ProviderName") or "")
-                    desc = str(val("DriverDesc") or "")
-                    mem = val("HardwareInformation.qwMemorySize")
-                    driver = str(val("DriverVersion") or "")
-            except OSError:
-                continue
-            if "Advanced Micro Devices" not in provider and "AMD" not in provider and "Radeon" not in desc:
-                continue
-            if isinstance(mem, bytes):
-                mem = int.from_bytes(mem[:8], "little")
-            total_mb = int(mem) // (1024 * 1024) if isinstance(mem, int) and mem > 0 else 0
-            cards.append({"index": len(cards), "vendor": "amd", "name": desc or "AMD Radeon",
-                          "vram_total_mb": total_mb, "vram_total_gb": round(total_mb / 1024, 1),
-                          "compute_cap": None, "driver": driver or None, "arch": amd_arch(desc)})
-    # Ryzen 7000/9000 haben eine kleine Radeon im Prozessor ("AMD Radeon(TM) Graphics", RDNA2). Steckt daneben eine
-    # eigene Karte, zählt nur sie: ComfyUI soll dort rechnen, und comfy-kitchen schaltet seine schnellen Kernel ab,
-    # sobald eine RDNA2-Karte sichtbar ist. Eine APU allein (etwa Ryzen AI Max) bleibt.
-    discrete = [c for c in cards if _is_discrete(c["name"])]
-    if discrete and len(discrete) < len(cards):
-        cards = [{**c, "index": i} for i, c in enumerate(discrete)]
-    return cards
+
+def _card(index: int, a: dict[str, Any]) -> dict[str, Any]:
+    """Kartenzeile aus den Treiberdaten (display.adapters) oder einem Testschalter."""
+    total_mb, name = int(a.get("vram_total_mb") or 0), str(a.get("name") or "")
+    amd = a["vendor"] == "amd"
+    return {"index": index, "vendor": a["vendor"], "name": name or ("AMD Radeon" if amd else display.VENDOR_NAMES[a["vendor"]]),
+            "vram_total_mb": total_mb, "vram_total_gb": round(total_mb / 1024, 1),
+            "compute_cap": _cap_by_name(name) if a["vendor"] == "nvidia" else None,
+            "driver": a.get("driver"), "arch": amd_arch(name) if amd else None}
+
+
+def _cap_by_name(name: str) -> float | None:
+    """CUDA compute capability nach der Reihe, wenn nvidia-smi sie nicht nennt."""
+    import re
+    series = re.search(r"\b(?:RTX|GTX)\s*(?:PRO\s*)?(\d{2})\d{2}\b", name, re.IGNORECASE)
+    return {"50": 12.0, "40": 8.9, "30": 8.6, "20": 7.5, "16": 7.5, "10": 6.1}.get(series.group(1)) if series else None
+
+
+def is_arc(name: str) -> bool:
+    """Eigene Intel-Arc-Karte (A310 bis B580, Pro A40 bis Pro B70, auch fuer Laptops)? Die Grafik in Core-Ultra-
+    Prozessoren heisst ebenfalls Arc: „Arc(TM) Graphics“, „Arc(TM) 140V GPU“, „Arc(TM) B390 GPU“ (Panther Lake). Dieselbe
+    Regel steht in packaging/windows/install-runtime.ps1."""
+    import re
+    return bool(re.search(r"\bArc\b.*\b[A-E]\d{2,3}M?\b", name or "", re.IGNORECASE)
+                and not re.search(r"\bB3[79]0\b", name or "", re.IGNORECASE))
+
+
+def is_integrated(name: str) -> bool:
+    """Radeon im Prozessor: Ryzen 7000/9000 („AMD Radeon(TM) Graphics“), 610M bis 890M, 8040S bis 8060S, Vega 3 bis 11.
+    _is_discrete kennt dagegen nur die Namen neuerer eigener Karten, nicht etwa Vega 64 oder R9 390."""
+    import re
+    return bool(re.search(r"Vega\s*(?:3|6|7|8|9|10|11)\b|\b[6-8]\d0M\b|\b80[4-6]0S\b|^AMD Radeon(?:\s*\(TM\))? Graphics$",
+                          (name or "").strip(), re.IGNORECASE))
 
 
 def _is_discrete(name: str) -> bool:
@@ -324,12 +334,12 @@ def hip_devices(python: str | None = None) -> dict[str, Any] | None:
     kein venv, Abfrage fehlgeschlagen). Der Import von torch mit ROCm dauert einige Sekunden; das Ergebnis gilt,
     solange Treiber und Karten gleich bleiben."""
     global _hip_cache
-    if vendor() != "amd" or os.getenv("NVAI_SIMULATE_AMD") or cpu_mode():
+    if vendor() != "amd" or simulated_card() or cpu_mode():
         # ohne nutzbare Karte ROCm gar nicht erst fragen (auf einer RX 5700 XT stuerzte schon die Abfrage ab)
         return None
     if _hip_cache is not None:
         return _hip_cache
-    stamp = ";".join(f"{c['name']}|{c.get('driver')}" for c in _amd_windows())
+    stamp = ";".join(f"{c['name']}|{c.get('driver')}" for c in list_gpus())
     path = config.DATA_DIR / "hip_devices.json"
     try:
         saved = json.loads(path.read_text(encoding="utf-8"))
@@ -368,13 +378,22 @@ def hip_main_device() -> int | None:
 
 
 def list_gpus(force: bool = False) -> list[dict[str, Any]]:
-    """Alle nutzbaren Karten. NVIDIA hat Vorrang: steckt eine NVIDIA-Karte im Rechner,
-    rechnet NVAI-open mit CUDA, und eine zusaetzliche Radeon (etwa die integrierte Grafik)
-    spielt keine Rolle."""
-    global _cache, _cached_at
+    """Alle nutzbaren Karten eines Herstellers. NVIDIA hat Vorrang: steckt eine NVIDIA-Karte im
+    Rechner, rechnet NVAI-open mit CUDA, und eine zusaetzliche Radeon (etwa die integrierte
+    Grafik) spielt keine Rolle. Danach Radeon und Intel Arc (_windows_cards). Seit 1.9.15 geht die eigene
+    Wahl vor (chosen_vendor), solange eine Karte dieses Herstellers im Rechner steckt."""
+    global _cache, _cached_at, _choices
     if not force and _cache is not None and time.time() - _cached_at < _TTL:
         return _cache
-    cards = _simulated_amd() or _nvidia() or _amd_windows()
+    if force:
+        _choices = (0.0, [])
+    want = chosen_vendor()
+    if simulated_card() or (want and want != "nvidia"):
+        every = choices()
+        cards = [c for c in every if c["vendor"] == want] or (_first_vendor(every) if simulated_card() else
+                                                              _nvidia() or _windows_cards())
+    else:
+        cards = _nvidia() or _windows_cards()
     sim = _simulated()
     if sim and cards:
         # Testschalter: die erste Karte mehrfach melden, damit sich die Mehrkarten-Pfade
@@ -384,22 +403,61 @@ def list_gpus(force: bool = False) -> list[dict[str, Any]]:
     return cards
 
 
-def _simulated_amd() -> list[dict[str, Any]]:
-    """Testschalter NVAI_SIMULATE_AMD="AMD Radeon RX 9070 XT:16": meldet statt der echten Karte eine Radeon
-    mit diesem Namen und Speicher in GB. Nur fuer Empfehlungen, Hinweise und Anzeige; ComfyUI rechnet weiter auf
-    der echten Karte."""
-    spec = os.getenv("NVAI_SIMULATE_AMD", "").strip()
-    if not spec:
-        return []
-    name, _, gb = spec.rpartition(":")
-    try:
-        total_mb = int(float(gb) * 1024)
-    except ValueError:
-        name, total_mb = spec, 16 * 1024
-    name = name or "AMD Radeon"
-    return [{"index": 0, "vendor": "amd", "name": name, "vram_total_mb": total_mb,
-             "vram_total_gb": round(total_mb / 1024, 1), "compute_cap": None, "driver": "simulated",
-             "arch": amd_arch(name)}]
+def choices() -> list[dict[str, Any]]:
+    """Alle eigenen Karten im Rechner, auch von verschiedenen Herstellern, fuer „Auf welcher Karte rechnen?“ (seit 1.9.15;
+    Nutzer 22.12.2026: „bei multi gpu soll ich auch auswählen können auf welchem“). index zaehlt je Hersteller wie in
+    list_gpus. Die Grafik im Prozessor fehlt, auf ihr rechnet NVAI-open nur, wenn es nichts anderes gibt."""
+    global _choices
+    if _choices[0] and time.time() - _choices[0] < _TTL:
+        return _choices[1]
+    if simulated_card():
+        cards = _simulated_cards()
+    elif sys.platform != "win32":
+        cards = _nvidia()
+    else:
+        found = [a for a in display.adapters() if a["usable"]]
+        by = {v: [a for a in found if a["vendor"] == v] for v in ("nvidia", "amd", "intel")}
+        cards = _nvidia() or [_card(i, a) for i, a in enumerate(by["nvidia"])]
+        own = [a for a in by["amd"] if _is_discrete(a["name"])] or by["amd"]
+        cards = cards + [_card(i, a) for i, a in enumerate(own) if not is_integrated(a["name"])]
+        cards = cards + [_card(i, a) for i, a in enumerate(a for a in by["intel"] if is_arc(a["name"]))]
+    _choices = (time.time(), cards)
+    return cards
+
+
+def chosen_vendor() -> str | None:
+    """Eigene Wahl bei Karten mehrerer Hersteller (gpus.json "vendor", seit 1.9.15); None = die Reihenfolge oben. Das
+    Setup-Skript liest sie ebenfalls, sonst richtete ein Update den Rechner wieder fuer die andere Karte ein."""
+    v = _stored().get("vendor")
+    return v if v in display.VENDOR_NAMES else None
+
+
+def _first_vendor(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Die Reihenfolge von list_gpus und _windows_cards auf nachgestellte Karten angewandt."""
+    rocm = [c for c in cards if c["vendor"] == "amd" and not amd_unsupported(c["name"]) and c["arch"] not in AMD_EXPERIMENTAL]
+    order = ("nvidia", "amd", "intel") if rocm else ("nvidia", "intel", "amd")
+    return next((mine for v in order if (mine := [c for c in cards if c["vendor"] == v])), [])
+
+
+def simulated_card() -> str:
+    """Testschalter NVAI_SIMULATE_GPU="Intel(R) Arc(TM) Pro B70 Graphics:32" (seit 1.9.15, jeder Hersteller, mehrere Karten
+    durch Strichpunkt getrennt; bis dahin NVAI_SIMULATE_AMD, gilt weiter): meldet statt der echten Karte eine mit diesem
+    Namen und Speicher in GB. Nur fuer Empfehlungen, Hinweise und Anzeige; ComfyUI rechnet weiter auf der echten Karte."""
+    return (os.getenv("NVAI_SIMULATE_GPU") or os.getenv("NVAI_SIMULATE_AMD") or "").strip()
+
+
+def _simulated_cards() -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for spec in filter(None, (x.strip() for x in simulated_card().split(";"))):
+        name, _, gb = spec.rpartition(":")
+        try:
+            total_mb = int(float(gb) * 1024)
+        except ValueError:
+            name, total_mb = spec, 16 * 1024
+        vendor_id = "intel" if "Intel" in name or "Arc" in name else "nvidia" if "NVIDIA" in name or "GeForce" in name else "amd"
+        out.append(_card(sum(c["vendor"] == vendor_id for c in out),
+                         {"vendor": vendor_id, "name": name, "vram_total_mb": total_mb, "driver": "simulated"}))
+    return out
 
 
 def _simulated() -> int:
@@ -416,8 +474,11 @@ def device_for(role: str) -> int:
 
 
 def usage() -> dict[int, int]:
-    """Belegter Videospeicher je Karte in MB (nur NVIDIA; AMD meldet das unter Windows
-    nicht ohne Weiteres). Ohne Zwischenspeicher -- das aendert sich staendig."""
+    """Belegter Videospeicher je Karte in MB. Ohne Zwischenspeicher -- das aendert sich staendig. NVIDIA ueber
+    nvidia-smi, Radeon und Intel Arc seit 1.9.15 ueber Windows (display.memory_used_mb, der Wert im Task-Manager); bis
+    dahin blieb die Speicher-Anzeige auf ihnen leer."""
+    if simulated_card() or vendor() != "nvidia":
+        return {c["index"]: used for c in list_gpus() if (used := _windows_used_mb(c)) is not None}
     exe = shutil.which("nvidia-smi")
     if not exe:
         return {}
@@ -437,8 +498,25 @@ def usage() -> dict[int, int]:
     return used
 
 
+def _windows_used_mb(card: dict[str, Any], without: int | None = None) -> int | None:
+    if sys.platform != "win32":
+        return None
+    name = str(card.get("name") or "")
+    if simulated_card():  # Testschalter: belegt ist, was die echte Karte hält
+        name = next((a["name"] for a in display.adapters() if a["usable"]), "")
+    return display.memory_used_mb(name=name, without=without)
+
+
+def used_by_others_gb(card: dict[str, Any] | None = None) -> float | None:
+    """Was andere Programme auf der Karte belegen (Desktop, Browser, Spiele), in GB: ohne den Server und alles, was er
+    gestartet hat (ComfyUI, sd.cpp, Worker). None, wenn Windows es nicht nennt (zwei gleiche Karten, anderes System)."""
+    card = card or detect()
+    used = _windows_used_mb(card, without=os.getpid()) if card else None
+    return None if used is None else round(used / 1024, 1)
+
+
 def vendor() -> str | None:
-    """"nvidia", "amd" oder None (keine Karte erkannt)."""
+    """"nvidia", "amd", "intel" (eigene Arc, seit 1.9.15) oder None (keine Karte erkannt)."""
     cards = list_gpus()
     return cards[0]["vendor"] if cards else None
 
@@ -520,10 +598,25 @@ def assignment() -> dict[str, int]:
 
 
 def set_assignment(values: dict[str, Any]) -> dict[str, int]:
-    """Eigene Verteilung speichern; {"auto": true} schaltet zur Automatik zurueck."""
+    """Eigene Verteilung speichern; {"auto": true} schaltet zur Automatik zurueck. {"vendor": "intel", "index": 0} (seit
+    1.9.15) laesst alles auf dieser Karte rechnen, auch neben einer GeForce; {"vendor": "auto"} nimmt das zurueck."""
+    old = _stored()
+    keep = {"vendor": old["vendor"]} if old.get("vendor") else {}
+    if "vendor" in values:
+        want, index = values["vendor"], values.get("index")
+        mine = [c for c in choices() if c["vendor"] == want]
+        if want in (None, "", "auto"):
+            _store_assignment({"auto": True})
+        elif not mine or (index is not None and index not in [c["index"] for c in mine]):
+            raise ValueError(t(f"Diese Grafikkarte steckt nicht im Rechner: {want} {index if index is not None else ''}",
+                               f"This graphics card is not in the computer: {want} {index if index is not None else ''}"))
+        elif index is None or len(mine) == 1:
+            _store_assignment({"auto": True, "vendor": want})
+        else:
+            _store_assignment({**{role: index for role in ROLES}, "auto": False, "vendor": want})
+        return assignment()
     if values.get("auto") is True:
-        config.ensure_dirs()
-        ASSIGNMENT_FILE.write_text(json.dumps({"auto": True}, indent=2), encoding="utf-8")
+        _store_assignment({"auto": True, **keep})
         return assignment()
     count = len(list_gpus(force=True))
     for role, v in values.items():
@@ -537,9 +630,15 @@ def set_assignment(values: dict[str, Any]) -> dict[str, int]:
                                f"No graphics card {v} (found: {count})"))
     current = assignment()
     current.update({k: v for k, v in values.items() if k != "auto"})
-    config.ensure_dirs()
-    ASSIGNMENT_FILE.write_text(json.dumps({**current, "auto": False}, indent=2), encoding="utf-8")
+    _store_assignment({**current, "auto": False, **keep})
     return current
+
+
+def _store_assignment(data: dict[str, Any]) -> None:
+    """gpus.json schreiben und die Kartenliste neu lesen (eine andere Herstellerwahl aendert sie)."""
+    config.ensure_dirs()
+    ASSIGNMENT_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    list_gpus(force=True)
 
 
 def multi_gpu() -> bool:
@@ -603,6 +702,29 @@ def ram_gb() -> float | None:
         return round(m.ullTotalPhys / 1024 ** 3, 1)
     except (OSError, AttributeError):
         return None
+
+
+# Intels Vulkan-Treiber unter Windows: Bis 32.0.101.8864 darf ein einzelner Baustein (Tensor) höchstens 1 GiB groß sein,
+# ab 32.0.101.8974 (September 2026) 4 GiB, wie bei NVIDIA und AMD (maxStorageBufferRange, Arc B580 unter Windows 11:
+# vulkan.gpuinfo.org, Berichte 50933 und 51647). Was größer ist, rechnet ggml ohne Meldung auf dem Prozessor.
+INTEL_BIG_TENSOR_DRIVER = 8974
+
+
+def intel_driver_build(card: dict[str, Any] | None = None) -> int | None:
+    """Letzte Zahl des Intel-Treibers (32.0.101.8974 -> 8974) oder None (andere Karte, unbekannt)."""
+    card = card if card is not None else detect()
+    if not card or card.get("vendor") != "intel":
+        return None
+    m = re.search(r"\.(\d+)$", str(card.get("driver") or ""))
+    return int(m.group(1)) if m else None
+
+
+def vulkan_tensor_limit() -> int:
+    """Größter einzelner Baustein in Byte, den die Karte über Vulkan rechnet; Intel ohne bekannten Treiber: vorsichtig."""
+    card = detect()
+    if card and card.get("vendor") == "intel" and (intel_driver_build(card) or 0) < INTEL_BIG_TENSOR_DRIVER:
+        return 1 << 30
+    return 4 << 30
 
 
 def vram_gb() -> float | None:

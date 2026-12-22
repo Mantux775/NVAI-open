@@ -17,7 +17,9 @@ import {
   type StudioProject,
   type StudioProjectInfo,
 } from '../api'
+import { AddLoraCharacter, CardLoras } from '../components/LoraCharacter'
 import { isActive, trackJob, useJob } from '../flow/jobs'
+import { cardMainModel, loraShort } from '../flow/studio/logic'
 import { t } from '../i18n'
 
 const KINDS: { id: CastKind; label: string; add: string; icon: string }[] = [
@@ -170,10 +172,14 @@ export function CastWorkspace({ modeBar, splitter, projects, projectId, onChoose
             {KINDS.map((k) => (
               <button key={k.id} type="button" className="btn small" onClick={() => void addCard(k.id)}>{k.add}</button>
             ))}
+            <AddLoraCharacter cards={cards} models={models} onAdd={async (id) => {
+              const r = await run('character.add', { from_lora: id })
+              if (r?.id) setCardId(r.id)
+            }} />
           </div>
           {cards.length === 0 && (
-            <p className="muted small">{t('Noch keine Karten. Lege Figuren, Fahrzeuge, Requisiten oder eine Gruppe an; im Studio sind sie dieselben Figuren (mit LoRA und Stimme).',
-              'No cards yet. Add characters, vehicles, props or a group; in the Studio they are the same characters (with LoRA and voice).')}</p>
+            <p className="muted small">{t('Noch keine Karten. Lege Figuren, Fahrzeuge, Requisiten oder eine Gruppe an, oder eine Figur aus einer LoRA; im Studio sind es dieselben Karten.',
+              'No cards yet. Add characters, vehicles, props or a group, or a character from a LoRA; in the Studio they are the same cards.')}</p>
           )}
           <div className="cast-list">
             {KINDS.map((k) => {
@@ -254,6 +260,9 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
   const others = cards.filter((c) => c.id !== card.id).map((c) => ({ c, img: (c.images ?? []).find((i) => i.role === 'main' && i.chosen) }))
     .filter((x) => x.img && !refs.includes(x.img.asset_id))
   const hasImages = (card.images ?? []).length > 0
+  // Karte mit LoRA (seit 1.9.15): das Hauptbild rechnet ein Modell, das sie nimmt, die Ansichten wie immer FLUX 3 daraus
+  const withLora = card.loras.length > 0
+  const mainModel = withLora ? cardMainModel(card, models) : undefined
 
   const upload = async (f: File) => {
     try {
@@ -285,10 +294,13 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
           onBlur={() => { if (desc !== (card.description ?? '')) save({ description: desc }) }} />
       </label>
       <details className="cast-style">
-        <summary>{t('Eigener Stil (sonst Studiofoto auf grauem Grund)', 'Own style (otherwise a studio photo on grey)')}</summary>
+        <summary>{withLora ? t('Eigener Stil (sonst der Stil der LoRA auf grauem Grund)', 'Own style (otherwise the style of the LoRA on grey)')
+          : t('Eigener Stil (sonst Studiofoto auf grauem Grund)', 'Own style (otherwise a studio photo on grey)')}</summary>
         <textarea rows={3} value={style} placeholder={t('z. B. „A painted illustration in a soft watercolour style, plain paper background.“', 'e.g. “A painted illustration in a soft watercolour style, plain paper background.”')}
           onChange={(e) => setStyle(e.target.value)} onBlur={() => { if (style !== (card.style ?? '')) save({ style }) }} />
       </details>
+
+      <CardLoras c={card} models={models} onChange={(loras) => save({ loras })} onShowModels={onShowModels} />
 
       <div className="st-field">
         <span>{t('Vorlagen (gehen bei jedem Bild mit): Foto der Person, Requisiten', 'References (sent with every image): a photo of the person, props')}</span>
@@ -313,12 +325,19 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
       <details className="cast-settings" open>
         <summary>{t('Einstellungen der Karte', 'Card settings')}</summary>
         <label className="st-field">
-          <span>{t('Bildmodell (braucht Referenzbilder für die Ansichten)', 'Image model (needs reference images for the views)')}</span>
+          <span>{withLora ? t('Bildmodell der Ansichten (braucht Referenzbilder)', 'Image model for the views (needs reference images)')
+            : t('Bildmodell (braucht Referenzbilder für die Ansichten)', 'Image model (needs reference images for the views)')}</span>
           <select value={settings.model_id ?? ''} onChange={(e) => save({ settings: { model_id: e.target.value || null } })}>
             <option value="">{t('Empfohlen (FLUX 3 Klein)', 'Recommended (FLUX 3 Klein)')}</option>
             {refModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
         </label>
+        {withLora && (mainModel
+          ? <p className="muted small">{t(`Hauptbild: ${loraShort(mainModel.name)} mit der LoRA.`, `Main image: ${loraShort(mainModel.name)} with the LoRA.`)}</p>
+          : (
+            <p className="hint warn small">{t('Kein geladenes Bildmodell nimmt diese LoRA: Das Hauptbild entsteht dann nur nach der Beschreibung. ', 'No downloaded image model takes this LoRA: the main image then follows the description only. ')}
+              <button type="button" className="btn tiny" onClick={onShowModels}>{t('Modelle', 'Models')}</button></p>
+          ))}
         {refModels.length === 0 && (
           <p className="hint warn small">{t('Kein Bildmodell mit Referenzbildern geladen. ', 'No image model with reference images downloaded. ')}
             <button type="button" className="btn tiny" onClick={onShowModels}>{t('Modelle', 'Models')}</button></p>
@@ -345,11 +364,14 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
 
       {kind === 'person' && (
         <p className="muted small">
-          {t('LoRA und Stimme dieser Figur stellst du im Studio unter „Figuren“ ein; dort ist es dieselbe Karte.', 'LoRA and voice of this character are set in the Studio under “Characters”; it is the same card there.')}
+          {t('Die Stimme dieser Figur stellst du im Studio unter „Charakterkarten“ ein; dort ist es dieselbe Karte.', 'The voice of this character is set in the Studio under “Character cards”; it is the same card there.')}
           {onOpenStudio && <> <button type="button" className="btn tiny ghost" onClick={() => onOpenStudio(p.id)}>{t('Studio öffnen', 'Open Studio')}</button></>}
         </p>
       )}
-      <p className="hint small">{HINT[kind]}</p>
+      <p className="hint small">{withLora
+        ? t('Figur aus LoRA: Das Hauptbild entsteht mit der LoRA, Nahaufnahme und Ansichten danach einzeln mit ihm als Vorlage. Mit Bildern hält auch FLUX 3 die Figur, etwa zusammen mit Karten ohne LoRA. Farben in die Beschreibung schreiben: Was dort fehlt, rät die LoRA.',
+          'Character from a LoRA: the main image is made with the LoRA, close-up and views then one by one with it as the reference. With pictures FLUX 3 keeps the character too, for example together with cards without a LoRA. Put colors into the description: whatever is missing there, the LoRA guesses.')
+        : HINT[kind]}</p>
       <div className="row-between">
         {!sure
           ? <button type="button" className="btn small ghost danger" onClick={() => setSure(true)}>{t('Karte löschen', 'Delete card')}</button>
@@ -384,6 +406,8 @@ function CardViews({ p, card, catalog, run, urlOf, onZoom, onError, reload }: {
   const roles = catalog.kinds[kind] ?? []
   const images = card.images ?? []
   const mainChosen = images.some((i) => i.role === 'main' && i.chosen)
+  // Links auf dem Blatt steht bei Personen die Nahaufnahme, sonst das Hauptbild; eins davon genügt
+  const sheetHero = mainChosen || ((card.kind || 'person') === 'person' && images.some((i) => i.role === 'closeup' && i.chosen))
   const chosenViews = images.filter((i) => i.chosen && i.role !== 'sheet').length
   const [sheetBusy, setSheetBusy] = useState(false)
   return (
@@ -401,7 +425,7 @@ function CardViews({ p, card, catalog, run, urlOf, onZoom, onError, reload }: {
         <div className="cast-role-head">
           <h3>{ROLE.sheet}</h3>
           <span className="muted small">{catalog.sheet.width} × {catalog.sheet.height}</span>
-          <button type="button" className="btn small" disabled={!mainChosen || chosenViews < 2 || sheetBusy}
+          <button type="button" className="btn small" disabled={!sheetHero || chosenViews < 2 || sheetBusy}
             title={t('Setzt die gewählten Bilder ohne KI zu einem Blatt zusammen: Referenz für Videomodelle, die eine Figur aus einem Bild lernen (MiniMax H3).',
               'Puts the chosen images together into one sheet without AI: a reference for video models that learn a character from one picture (MiniMax H3).')}
             onClick={async () => {
@@ -561,6 +585,7 @@ function settingsText(s: Record<string, any>, name: (assetId: string) => string)
   const parts: string[] = []
   if (s.face_fix) parts.push(t('Gesicht nachgerechnet', 'face recomputed') + (s.reference_asset_id ? ` (${t('Vorlage', 'reference')}: ${name(s.reference_asset_id)})` : ''))
   if (s.added) parts.push(t('übernommen', 'added'))
+  if (s.from_training) parts.push(t('Trainingsbild der LoRA', 'training picture of the LoRA'))
   if (s.composed_from) parts.push(t('zusammengesetzt aus', 'composed from') + ' ' + Object.keys(s.composed_from).map((r) => ROLE[r] ?? r).join(', '))
   if (s.model_id) parts.push(String(s.model_id))
   if (s.width && s.height) parts.push(`${s.width} × ${s.height}`)

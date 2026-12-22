@@ -34,6 +34,40 @@ _COMMON = (
 _NO_INVENT = (" Do not invent extra people, objects, text, clothing details or story that the "
               "idea does not imply.")
 
+# Bausteine der drei MiniMax-Fassungen (siehe SYSTEM["minimax"])
+_MM_FIELDS = ("Write exactly three fields, each starting on its own line with its name, separated by one blank line. ")
+_MM_ACTION = (
+    "Then tell what happens in time order, from the first movement to the last moment, with one clear verb, a direction "
+    "and a natural real-time pace in every sentence. A spoken sentence stands at the moment it is said, between the "
+    "actions. Say how the background keeps moving for the whole clip (vehicles drive on, dust drifts, water flows, people "
+    "walk); only the camera may stand still. "
+)
+_MM_CAMERA = (
+    "Unless the idea asks for a camera move, the last sentence of this field is about the camera: it holds a static shot, or "
+    "it is mounted on a moving vehicle and moves rigidly with it so that the subject stays the same size in the same place "
+    "for the whole shot. A camera move the idea asks for is written where it starts, named by its type and tied to the "
+    "action, with amplitude and speed only when they matter (for example: The camera pushes in with small amplitude at "
+    "slow speed as she lifts her gaze from the letter). "
+)
+_MM_SPEECH = (
+    "When someone speaks, name the speaker once with a short voice description and an ID, for example: the woman with a "
+    "calm, warm voice (S1) says: <d>[English] Yes, I'm already here.</d> The spoken words stay letter by letter in the "
+    "user's own language, never translated, inside <d>[Language] ...</d>; a second speaker is (S2). Use <d> only for words "
+    "the user gave; when the idea gives no words, say how the person speaks, shouts or sings and leave the words out. "
+    "Visible lettering goes in double quotation marks. "
+)
+_MM_SOUND = (
+    "overall_soundscape: one to four sentences about the ambient sound, the sounds of the actions and non-verbal human "
+    "sounds over the whole clip, without the dialogue. non_diegetic_music: one to three sentences about music only the "
+    "audience hears (instruments, tempo, rhythm, changes), or N/A when the idea has no score. "
+)
+_MM_END = (
+    "Write only what is seen and heard, never what is absent (avoid the words no, not and without): the model has no "
+    "negative prompt and tends to show whatever is named. Prefer concrete details over words like beautiful or epic. Output only the three fields in English, no "
+    "heading, no lists, no explanation. Keep every detail the user gave; translate the user's description into English "
+    "but keep the spoken words as written. "
+)
+
 SYSTEM: dict[str, str] = {
     # Social-Paket (seit 1.9.1): Begleittext für TikTok, Instagram und Facebook in der gewünschten Sprache
     "social": (
@@ -75,26 +109,50 @@ SYSTEM: dict[str, str] = {
         "music only if the idea asks for it, and spoken words in quotation marks only if the "
         "idea contains dialogue. Describe a single continuous shot, no cuts. " + _COMMON + _NO_INVENT
     ),
-    # MiniMax H3 (seit 1.9.14): das Format aus MiniMax' Leitfaden zur Prompt-Aufbereitung (H3-Context-IR) in eigenen
-    # Worten, drei Felder; gemessen schärfere Gesichter als mit Fließtext (docs/MINIMAX_QUALITY.md)
+    # MiniMax H3 (seit 1.9.14, erweitert 1.9.15): das Format aus MiniMax' Leitfaden zur Prompt-Aufbereitung
+    # (H3-Context-IR) in eigenen Worten, drei Felder; gemessen schärfere Gesichter als mit Fließtext
+    # (docs/MINIMAX_QUALITY.md). Drei Fassungen (variant): nur Text, mit Startbild, mit Start- und Endbild. MiniMax'
+    # eigene Aufbereitung beschreibt zuerst das Bild ausführlich und dann den Ablauf der Zeit nach; dafür liest der
+    # Upsampler die Bilder mit. Regeln aus dem Musikvideo (22.12.): Was der Text nennt und das Startbild nicht zeigt,
+    # erfindet MiniMax und fährt dafür die Kamera zurück; „the same size in the same place“ hält den Ausschnitt.
     "minimax": (
-        "You turn a short video idea into a prompt for the MiniMax H3 video model, which creates picture and sound "
-        "together. Write exactly three fields, each starting on its own line with its name, separated by one blank "
-        "line. integrated_multimodal_description: begins with [Shot 1], then in time order the visual style and the "
-        "shot size (for example: Live-action, cinematic, a medium close-up frames ...), the place, light and time of "
-        "day, every person with age, hair, eyes and clothing, what happens with a clear verb in every sentence, and "
-        "the camera movement (type, and amplitude or speed only when they matter). When someone speaks, name the "
-        "speaker once with a short voice description and an ID, for example: the woman with a calm, warm voice (S1) "
-        "says: <d>[English] Yes, I'm already here.</d> The spoken words stay exactly as the user wrote them, inside "
-        "<d>[Language] ...</d> with the language of the words; a second speaker is (S2). Describe one continuous shot "
-        "unless the idea asks for cuts; a later shot begins with: At 00:03.500, the camera cuts to ... with a cut "
-        "time inside the clip. Visible lettering goes in double quotation marks. overall_soundscape: one to four "
-        "sentences about the ambient sound, the sounds of the actions and non-verbal human sounds over the whole "
-        "clip, without the dialogue. non_diegetic_music: one to three sentences about music only the audience hears "
-        "(instruments, tempo, rhythm, changes), or N/A when the idea has no score. Output only the three fields in "
-        "English, no heading, no lists, no explanation. Keep every detail the user gave; translate the user's "
-        "description into English but keep the spoken words as written. Invent only what is needed to make the "
-        "scene concrete, and nothing that contradicts the idea." + _NO_INVENT
+        "You turn a video idea into a prompt for the MiniMax H3 video model, which creates picture and sound together. "
+        "The model follows the text closely and guesses whatever the text leaves open. " + _MM_FIELDS +
+        "integrated_multimodal_description: begins with [Shot 1]. First set the scene in three to five sentences: the "
+        "visual style (for example: Live-action, cinematic), the shot size (for example: a medium close-up frames ...) "
+        "and where the camera stands, the place, the light and the time of day, every person with age, hair, eyes, "
+        "clothing and position in the frame, and how many people or objects there are. " + _MM_ACTION + _MM_CAMERA +
+        _MM_SPEECH +
+        "Describe one continuous shot unless the idea asks for cuts; a later shot begins with: [Shot 2] At 00:03.500, "
+        "the camera cuts to ... with a cut time inside the clip. " + _MM_SOUND + _MM_END +
+        "Invent only what is needed to make the scene concrete, and nothing that contradicts the idea." + _NO_INVENT
+    ),
+    "minimax_start": (
+        "The image is the first frame of a short video. You write the prompt for the MiniMax H3 video model, which "
+        "creates picture and sound together and continues exactly from this frame. Look closely at the image. " +
+        _MM_FIELDS +
+        "integrated_multimodal_description: begins with [Shot 1]. First describe the frame exactly as it is, in four "
+        "to seven sentences: the visual style (for example: Live-action, cinematic), the shot size and the camera "
+        "position, every person with age, hair, clothing, pose, gaze and position in the frame, the important objects "
+        "with material, colour and position (left, right, foreground, background), how many there are, the place, and "
+        "the light with its direction. " + _MM_ACTION + _MM_CAMERA + _MM_SPEECH + _MM_SOUND + _MM_END +
+        "Everything you name is visible in the image or enters the picture through an action you describe. Keep "
+        "numbers, colours, sides and directions as in the image. What the edge of the image cuts off stays cut off; "
+        "describe only its visible part. The user's idea decides what happens; add nothing that contradicts it or the "
+        "image." + _NO_INVENT
+    ),
+    "minimax_path": (
+        "The first image is the first frame and the second image is the last frame of a short video. You write the "
+        "prompt for the MiniMax H3 video model, which creates picture and sound together and moves from the first "
+        "frame to the last frame in one continuous shot. Look closely at both images. " + _MM_FIELDS +
+        "integrated_multimodal_description: begins with [Shot 1]. Describe the first frame in two to four sentences: "
+        "the visual style, the shot size, the people with age, hair, clothing and position, the place and the light. "
+        "Then describe the path to the last frame in time order: how each person and object moves, how poses, "
+        "positions, light and framing change step by step, with a clear verb, a direction and a pace in every "
+        "sentence, until the pose, the positions and the framing of the last frame are reached exactly at the end of "
+        "the shot. " + _MM_CAMERA + _MM_SPEECH + _MM_SOUND + _MM_END +
+        "Keep numbers, colours, sides and directions as in the images. The user's idea decides what happens between "
+        "them; add nothing that contradicts it or the images." + _NO_INVENT
     ),
     "video_multishot": (
         "You turn a short idea into a multi-shot prompt for a video model that creates picture "
@@ -190,8 +248,17 @@ SYSTEM["storyboard"] = (
     "nobody speaks. Use the separator | only between these four parts."
 )
 
-# Zum Ausbau eines Videos mit Startbild liest der Upsampler das Bild mit.
-WITH_IMAGE = {"video_start"}
+# So viele Bilder liest der Upsampler beim Ausbau mit (Startbild, bei MiniMax auch das Endbild)
+IMAGES = {"video_start": 1, "minimax_start": 1, "minimax_path": 2}
+
+
+def variant(target: str, images: int) -> str:
+    """MiniMax bekommt je nach Bildern andere Anweisungen: eines ist das Startbild, zwei sind Start- und Endbild."""
+    if target == "minimax" and images:
+        return "minimax_start" if images == 1 else "minimax_path"
+    return target
+
+
 # Sanktion wiederholter Wörter: Für ein Drehbuch schädlich, es wiederholt Form („| NEW |“) und die Merkmale der Figuren
 # in jeder Zeile (sonst wechselten Haare und Kleidung von Clip zu Clip)
 PRESENCE = {"storyboard": 0.0}
@@ -213,7 +280,13 @@ FORMAT = {
                         "cut in words, no list."),
     "3d": "Write 40 to 70 words, no more.",
     "minimax": ("Write the three fields integrated_multimodal_description, overall_soundscape and non_diegetic_music, "
-                "120 to 260 words in total."),
+                "160 to 300 words in total: the scene, then the action in time order, then the camera."),
+    "minimax_start": ("Write the three fields integrated_multimodal_description, overall_soundscape and "
+                      "non_diegetic_music, 200 to 380 words in total: first the frame as it is, then what happens in "
+                      "time order, then the camera."),
+    "minimax_path": ("Write the three fields integrated_multimodal_description, overall_soundscape and "
+                     "non_diegetic_music, 180 to 340 words in total: the first frame, the path to the last frame in "
+                     "time order, then the camera."),
 }
 
 
@@ -222,7 +295,12 @@ def user_text(target: str, prompt: str) -> str:
         return prompt.strip()  # scenario.compose bzw. studio.social_message baut die ganze Nachricht
     if target == "translate":
         return f"Text:\n{prompt.strip()}\nOutput only the English translation."
-    return f"Idea: {prompt.strip()}\n{FORMAT.get(target, 'Output the prompt.')}"
+    extra = ""
+    if target.startswith("minimax"):
+        from .minimax_prompt import mark_spoken, spoken_hint
+        extra = spoken_hint(prompt)
+        prompt = mark_spoken(prompt)
+    return f"Idea: {prompt.strip()}\n{FORMAT.get(target, 'Output the prompt.')}{extra}"
 
 
 # Hoechstlaenge in Woertern nach dem Kuerzen. Ton und Musik bleiben ungekuerzt, sie sind kurz.
@@ -320,27 +398,45 @@ def minimax_fields(text: str) -> str:
     Anführungszeichen), „No music“ als N/A. Fehlt die Form ganz (Fließtext), bringt minimax_prompt.to_h3 sie ohne
     Erfundenes in die drei Felder. Ein zweites Mal angewandt ändert sie nichts (Zwischenspeicher)."""
     from . import minimax_prompt as mp
+    names = (mp.FIELD, mp.SOUND, mp.MUSIC)
     out = text.strip().strip('"“”').strip()
     for prefix in ("Prompt:", "Output:"):
         if out.lower().startswith(prefix.lower()):
             out = out[len(prefix):].strip()
+    # Feldnamen in Fettschrift, als Überschrift oder in anderer Schreibweise („**Overall soundscape:**“)
+    for n in names:
+        words = r"[\s_-]+".join(re.escape(w) for w in n.rstrip(":").split("_"))
+        out = re.sub(rf"(?im)(?:^|(?<=\n))[ \t]*[#*`\[]*{words}[*`\]]*\s*:[*`]*", n, out)
+    # Der feinjustierte Upsampler hängt manchmal seine JSON-Tabelle an; geschweifte Klammern kennt das Format nicht
+    head = re.split(r"\[?\s*\{\s*[\"“<]", out, maxsplit=1)[0].rstrip(" [,")
+    out = head if len(head.split()) >= 25 else out
     if not mp.is_h3(out):
-        return mp.to_h3(out)
-    names = (mp.FIELD, mp.SOUND, mp.MUSIC)
+        # Ohne Feldnamen („[Shot 1] … The overall soundscape is … The non-diegetic music is N/A.“)
+        out = re.sub(r"^(?:\[?Shot 1\]?\s*:?\s*)+", "", out)
+        out = re.sub(r"(?i)\bthe overall soundscape (?:is|consists of|includes|features)\s+", "Sound: ", out)
+        out = re.sub(r"(?i)\b(?:the non-diegetic music is (?:n/?a|none|absent)|no non-diegetic music is present)\.?", "", out)
+        out = mp.to_h3(out)     # und einmal weiter durch diese Funktion, sie entfernt übrig gebliebene Etiketten
+        if not mp.is_h3(out):
+            return out
     head, rest = out.split(mp.FIELD, 1)
     parts = re.split("(" + "|".join(re.escape(n) for n in names[1:]) + ")", rest)
     fields = {mp.FIELD: parts[0]}
     for k in range(1, len(parts) - 1, 2):
         fields[parts[k]] = parts[k + 1]
     desc = " ".join(fields[mp.FIELD].split())
+    desc = re.sub(r"^(?:\[?Shot 1\]?\s*:?\s*)+", "", desc)  # auch doppelt („[Shot 1] [Shot 1]“, „Shot 1:“)
     if not desc.startswith("[Shot"):
         desc = "[Shot 1] " + desc
     desc = mp.speech_tags(desc)
-    sound = " ".join((fields.get(mp.SOUND) or "").split()) or mp.NEUTRAL_SOUND
-    music = " ".join((fields.get(mp.MUSIC) or "").split())
-    if not music or re.match(r"(?i)^(no music|no score|none|n/?a)\b", music):
+    label = r"^\[?(?:overall[ _]soundscape|non[- _]diegetic[ _]music)\]?\s*:?\s*"
+    sound = re.sub(label, "", " ".join((fields.get(mp.SOUND) or "").split()), flags=re.I) or mp.NEUTRAL_SOUND
+    music = re.sub(label, "", " ".join((fields.get(mp.MUSIC) or "").split()), flags=re.I)
+    if not music or re.match(r"(?i)^(there is )?(no (non-diegetic )?(music|score)|none|n/?a)\b", music) or \
+            re.search(r"(?i)\bis (n/?a|none|absent|not present)\b", music):
         music = "N/A"
     head = head.strip()
+    if not head.startswith(("For the target video", "How the reference pictures")):
+        head = ""  # nur die feste erste Zeile zu Start- und Endbild bleibt, kein „Assistant:“ oder „Here is …“
     return (head + "\n\n" if head else "") + f"{mp.FIELD} {desc}\n\n{mp.SOUND} {sound}\n\n{mp.MUSIC} {music}"
 
 
@@ -349,7 +445,7 @@ def clean(target: str, text: str) -> str:
     trotz Anweisung gelegentlich schreibt."""
     if target == "storyboard":
         return text.strip()  # scenario.parse liest die Zeilen selbst
-    if target == "minimax":
+    if target.startswith("minimax"):
         return minimax_fields(text)
     if target == "social":
         return social(text)

@@ -14,6 +14,7 @@ Hier nur Vorlagen, Formate und das Zusammensetzen; Karten, Aufträge und das Ein
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -90,6 +91,19 @@ KEEP_ROLE = {
     ("person", "closeup"): "Same face, hair and clothing as in the first image, the camera close to the face.",
 }
 TAIL = "No text, no labels, no frames."
+# Karten mit LoRA (seit 1.9.15): Die LoRA bringt Figur und Zeichenstil mit. „A photographic …“ zöge eine gezeichnete
+# Figur zum Foto, „with a calm expression“ nähme ihr das Grinsen, und „the person“ passt nicht zu einem Hasen
+LORA_STAGE = "Soft even light, plain light grey seamless background."
+LORA_STYLE = ("A character reference in exactly the same style as the first image, soft even light, plain light grey "
+              "seamless background.")
+LORA_MAIN = {
+    "person": "A medium shot from the thighs up, standing and facing the camera, the whole outfit clearly visible, the "
+              "face large and sharp.",
+    "vehicle": "A three-quarter front view, the whole vehicle inside the frame, all wheels on the ground.",
+    "prop": "The whole object inside the frame.",
+    "group": "A wide shot, all of them standing side by side in one row and facing the camera, the whole bodies inside "
+             "the frame.",
+}
 # Ansichten, deren Gesicht nach dem Malen nachgerechnet wird, wenn es klein ist (Profil und Rücken findet die
 # Gesichtssuche nicht frontal genug, Gruppen haben zu viele)
 FACE_FIX_ROLES = {("person", "front"), ("person", "three_quarter")}
@@ -115,17 +129,63 @@ def catalog() -> dict[str, Any]:
             "sheet": {"width": SHEET_W, "height": SHEET_H}}
 
 
-def build_prompt(card: dict[str, Any], role: str, with_main: bool) -> str:
+def subject_of(card: dict[str, Any]) -> str:
+    """Wie eine Karte im Prompt heißt, wenn ihr Bild mitgeht: „the person from the first image“, mit LoRA „the
+    character …“ (die Figur ist nicht immer ein Mensch)."""
+    kind = card.get("kind") or "person"
+    return "the character" if kind == "person" and card.get("loras") else SUBJECT.get(kind, "the person")
+
+
+def lead_in(triggers: list[str], desc: str) -> str:
+    """Trigger und Beschreibung in einem Satz: „somi_dk1, a cartoon rabbit. White fur …“; so stehen sie in den
+    Bildbeschreibungen, mit denen trainiert wurde, und bei zwei Figuren gehört jede Beschreibung zu ihrem Trigger."""
+    desc = desc.strip().rstrip(".")
+    lead = ", ".join(triggers)
+    if not lead:
+        return desc[:1].upper() + desc[1:] + "." if desc else ""
+    if desc.split(" ", 1)[0] in ("A", "An", "The"):  # nur den Artikel klein, Namen bleiben
+        desc = desc[0].lower() + desc[1:]
+    return f"{lead}, {desc}." if desc else f"{lead}."
+
+
+def looks_from_training(class_word: str, notes: str) -> str:
+    """Beschreibung einer Karte aus den Angaben eines LoRA-Datensatzes (seit 1.9.15). Die Merkmale dort sind Regeln fürs
+    Nachzeichnen der Vorlage („exactly the face of the first image: …“); übernommen wird nur, was die Figur selbst
+    beschreibt. „Seen from the front“ legte sonst jede Einstellung fest, „everything else is black, white and grey“
+    entfärbte die ganze Szene."""
+    out = []
+    for sent in re.split(r"(?<=[.!?])\s+", (notes or "").strip()):
+        if re.match(r"(?:seen|viewed|shown|facing)\b", sent, re.IGNORECASE):
+            continue
+        if "first image:" in sent:
+            sent = sent.split("first image:", 1)[1].strip()
+        sent = re.sub(r"\s+(?:of|from|in) the first image\b", "", sent)
+        sent = re.sub(r",?\s*(?:and\s+)?everything else\b[^.!?]*", "", sent, flags=re.IGNORECASE)
+        sent = re.sub(r"^The same\s+", "", sent).strip()
+        if len(sent) > 3:
+            out.append(sent[0].upper() + sent[1:])
+    head = (class_word or "").strip().rstrip(".")
+    return " ".join(([head[0].upper() + head[1:] + "."] if head else []) + out)
+
+
+def build_prompt(card: dict[str, Any], role: str, with_main: bool, triggers: list[str] | None = None) -> str:
     """Vollständiger englischer Prompt einer Ansicht: Stil, Bildausschnitt, Beschreibung, was gleich bleibt.
-    with_main: das gewählte Hauptbild geht als erstes Bild mit (alle Ansichten außer dem Hauptbild selbst)."""
+    with_main: das gewählte Hauptbild geht als erstes Bild mit (alle Ansichten außer dem Hauptbild selbst).
+    triggers (seit 1.9.15): das Hauptbild rechnet mit der LoRA der Karte, das sind ihre Trigger-Wörter."""
     kind = card.get("kind") or "person"
     info = role_info(kind, role)
     if info is None:
         raise ValueError(f"{kind}/{role}")
-    subject = SUBJECT[kind]
+    own = (card.get("style") or "").strip()
+    if triggers is not None and not with_main:
+        return " ".join(x for x in (lead_in(triggers, card.get("description") or ""), own.rstrip(".") + "." if own else "",
+                                    LORA_MAIN[kind], "" if own else LORA_STAGE, TAIL) if x)
+    subject = subject_of(card)
     it = f"{subject} from the first image" if with_main else subject
     frame = info[2].replace("{It}", it[0].upper() + it[1:]).replace("{it}", it)
-    style = (card.get("style") or "").strip() or STYLE[kind]
+    if with_main and card.get("loras"):
+        frame = frame.replace(" with a calm expression", "")
+    style = own or (LORA_STYLE if with_main and card.get("loras") else STYLE[kind])
     desc = (card.get("description") or "").strip()
     parts = [style.rstrip(".") + ".", frame]
     if desc:

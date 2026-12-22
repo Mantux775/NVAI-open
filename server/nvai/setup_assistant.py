@@ -189,9 +189,9 @@ def _os() -> str:
     return platform.platform()
 
 
-def _finding(level: str, area: str, text: str, action: str | None = None) -> dict[str, Any]:
-    """level: ok, info, warn, bad; action: was die Oberfläche anbietet (folders = Speicherorte, repair)."""
-    return {"level": level, "area": area, "text": text, **({"action": action} if action else {})}
+def _finding(level: str, area: str, text: str, action: str | None = None, url: str | None = None) -> dict[str, Any]:
+    """level: ok, info, warn, bad; action: was die Oberfläche anbietet (folders = Speicherorte, repair); url: Treiberseite."""
+    return {"level": level, "area": area, "text": text, **({"action": action} if action else {}), **({"url": url} if url else {})}
 
 
 def analyze() -> dict[str, Any]:
@@ -205,9 +205,18 @@ def analyze() -> dict[str, Any]:
     drives = _drives()
     findings: list[dict[str, Any]] = []
 
+    # Andere Grafikkarte als bei der Einrichtung (seit 1.9.15): das zuerst; bis zum Umstellen gilt das Übrige noch nicht
+    from . import card_change
+    change = card_change.status()
+    if change:
+        findings.append(_finding("info" if change["kind"] == "new" else "bad", "gpu", f"{change['title']}. {change['text']}", "card"))
+    switch = bool(change) and change["kind"] in ("setup", "missing")
+
     # Karte und Rechenweg
     name, vram = prof.get("name"), prof.get("vram_gb") or 0
-    if not name:
+    if switch:
+        pass
+    elif not name:
         findings.append(_finding("bad", "gpu", t(
             "Keine Grafikkarte erkannt: Bilder und Videos rechnen auf dem Prozessor und dauern sehr lange.",
             "No graphics card detected: images and videos compute on the processor and take very long.")))
@@ -269,7 +278,7 @@ def analyze() -> dict[str, Any]:
                                  "repair"))
     else:
         findings.append(_finding("ok", "software", f"PyTorch {torch}, ComfyUI {comfy_version or '?'}."))
-    if mode and name and not engine.installed("vulkan"):
+    if mode and name and not switch and not engine.installed("vulkan"):
         findings.append(_finding("warn", "software", t(
             "Die Vulkan-Engine fehlt: Bilder und Videos rechnen auf dem Prozessor. Unter „Modelle“ → „Deine Hardware“ "
             "lädt „Erneut versuchen“ sie nach.",
@@ -288,6 +297,17 @@ def analyze() -> dict[str, Any]:
                     "(nvidia.com/drivers).")))
         except (IndexError, ValueError):
             pass
+    build = gpu.intel_driver_build()
+    if build is not None and build < gpu.INTEL_BIG_TENSOR_DRIVER:
+        # GitHub-Issue #10: ältere Intel-Treiber rechnen einen Baustein über Vulkan nur bis 1 GiB
+        from .card_change import DRIVER_PAGES
+        need = f"32.0.101.{gpu.INTEL_BIG_TENSOR_DRIVER}"
+        findings.append(_finding("warn", "driver", t(
+            f"Der Intel-Treiber (…{build}) ist älter als {need}. Er lässt auf der Karte nur Datenblöcke bis 1 GB zu, deshalb "
+            "dekodiert NVAI-open größere Bilder und lange Videos in Stücken. Mit dem aktuellen Treiber geht es am Stück.",
+            f"The Intel driver (…{build}) is older than {need}. It only allows blocks of data up to 1 GB on the card, so NVAI-open "
+            "decodes larger images and long videos in pieces. With the current driver they decode in one go."),
+            url=DRIVER_PAGES["intel"]))
 
     # Arbeitsspeicher
     if ram:
@@ -446,7 +466,28 @@ def plan() -> dict[str, Any]:
             continue
         out.append({"task": task, "title": _title(task), "with": spec.get("with"),
                     "model": _model(cands[0], est), "alternatives": [_model(m, est) for m in cands[1:6]]})
-    return {"tasks": out, "auto": list(AUTO_TASKS)}
+    return {"tasks": out, "auto": list(AUTO_TASKS), "upgrades": _upgrades()}
+
+
+def _upgrades() -> list[dict[str, Any]]:
+    """Zusätze, die ein schon geladenes Modell deutlich besser machen (seit 1.9.15): zurzeit NVIDIAs Refiner samt
+    Latent-Upscaler für MiniMax H3. Nur, wenn sie hier rechnen (tela, genug Arbeitsspeicher) und die Lizenz des
+    Modells bestätigt ist. MiniMax H3 selbst schlägt der Assistent nicht vor (Lizenz mit gesperrten Regionen)."""
+    from . import minimax, tela
+
+    out = []
+    for entry in registry.all_entries():
+        files = [f for f in entry.get("files") or [] if f.get("optional") == minimax.REFINE]
+        if (not files or not registry.is_installed(entry) or entry.get("license", "") not in registry.get_licenses()
+                or not tela.active() or not tela.handles(entry, "video")
+                or not all(registry.file_relevant(f) for f in files)):
+            continue
+        ready = bool(tela.refine_files(entry))
+        out.append({"id": entry["id"], "name": entry["name"], "ready": ready,
+                    "size_gb": minimax.REFINE_GB, "title": t("MiniMax H3: Bestes Bild", "MiniMax H3: best picture"),
+                    "text": t("NVIDIAs Refiner und Latent-Upscaler: zwei Durchgänge, 1920 × 1056",
+                              "NVIDIA's refiner and a latent upscaler: two passes, 1920 × 1056")})
+    return out
 
 
 def _model(m: Any, est: dict[str, Any]) -> dict[str, Any]:
@@ -472,14 +513,18 @@ def state() -> dict[str, Any]:
         # noch nie gelaufen: nach dem Update auf die erste Version mit Assistent (Modelle sind schon da) einmal öffnen;
         # beim allerersten Start ohne Modelle übernimmt das Willkommen
         after = any(registry.installed_models(k) for k in ("image", "video", "audio", "speech"))
+    from . import card_change
     return {"current": __version__, "done_version": done, "mode": saved.get("mode") or "auto",
-            "tasks": saved.get("tasks") or list(AUTO_TASKS), "after_update": after}
+            "tasks": saved.get("tasks") or list(AUTO_TASKS), "after_update": after,
+            # andere Grafikkarte als bei der Einrichtung (seit 1.9.15, card_change.status)
+            "card": card_change.status()}
 
 
-def save(mode: str | None, tasks: list[str] | None) -> dict[str, Any]:
+def save(mode: str | None, tasks: list[str] | None, later: bool = False) -> dict[str, Any]:
+    """Assistent geschlossen oder abgeschlossen. later: „Später“ bei einer Karte, für die umzustellen wäre."""
+    from . import card_change
     cur = state()
-    data = {"version": __version__, "mode": mode if mode in ("auto", "expert") else cur["mode"],
-            "tasks": [x for x in (tasks or cur["tasks"]) if x in TASKS], "at": int(time.time())}
-    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    STATE_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    card_change.acknowledge(later)
+    card_change._save({"version": __version__, "mode": mode if mode in ("auto", "expert") else cur["mode"],
+                       "tasks": [x for x in (tasks or cur["tasks"]) if x in TASKS], "at": int(time.time())})
     return state()

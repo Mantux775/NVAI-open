@@ -114,6 +114,12 @@ hochladen …“ zeigt ein Doppelklick oder ⛶ in der Ecke ein Bild groß, ← 
 Liste zeigen jedes Bild ganz im Format des Projekts, im Hochformat-Projekt hochkant. Solange eine Großansicht offen ist,
 wirken die Tasten nur dort: Esc wählt die Szene nicht mehr ab, ← → lassen den Abspielkopf stehen.
 
+**Vergleichen (seit 1.9.15):** „⇄ Vergleichen“ neben den Takes legt sie übereinander. Die Zifferntasten schalten an
+derselben Stelle und im selben Moment um, Leertaste spielt ab, ← → gehen Bild für Bild, Z wechselt zwischen Einpassen,
+100 % und 200 %, ein Klick vergrößert die Stelle, Enter nimmt die gezeigte Fassung. Dasselbe Fenster öffnet sich bei
+mehreren Ergebnissen unter „Generieren“, im Verlauf (mit „⇄ Vormerken“ auch über Aufträge hinweg) und für markierte
+Clips im Schnitt („⇄ Vergleichen“ rechts oder im Rechtsklick-Menü).
+
 ## Schritt für Schritt
 
 1. **Neues Projekt:** oben links „+“ neben der Projektauswahl, dann „Neues Projekt“. Es beginnt mit 1920 × 1080 und
@@ -127,7 +133,8 @@ wirken die Tasten nur dort: Esc wählt die Szene nicht mehr ab, ← → lassen d
    über 6 s in 1080p auf einer Karte mit 16 GB, eine Figur ohne Startbild, ein Prompt nicht auf Englisch, ein
    Sprechersatz unter einem Video, das eigenen Ton macht. Eine Videoszene kann mit einem **Startbild** beginnen (seit
    0.5.27, Mac 0.5.6): ein Bild aus dem Material auf das Feld in den Eigenschaften ziehen oder mit „Auswählen oder
-   hochladen …“ aussuchen (seit 1.9.4 auch aus anderen Ordnern, per Suche oder als Upload in den Projektordner). „Startbild erzeugen“ macht wie der Assistent zwei aus dem Prompt (mit den Figuren
+   hochladen …“ aussuchen (seit 1.9.4 auch aus anderen Ordnern, per Suche oder als Upload in den Projektordner). Beim Wechsel auf „Nur Text“, Schleife oder Anschluss bleibt es
+   gemerkt und ist unter „Startbild“ wieder da (seit 1.9.15). „Startbild erzeugen“ macht wie der Assistent zwei aus dem Prompt (mit den Figuren
    der Szene, ohne schwarze Balken); das erste wird das Startbild, das andere liegt im Projektordner. So bleiben eine
    Figur oder ein Ort über mehrere Einstellungen gleich. Was der Clip zeigt, gehört ganz ins Startbild: Einen vom
    Bildrand angeschnittenen Gegenstand erfindet das Videomodell, sobald er ins Bild kommt. Kamerasätze des Video-Prompts („the camera is mounted on a
@@ -244,11 +251,36 @@ auf eine eigene Tonspur „Stimme“ (auf dem Mac ab 0.5.4), die es beim ersten 
 teilten sie A2 mit der Musik und schnitten ein Loch hinein). Der Export bringt die Mischung auf −14 LUFS. Im Test brauchten drei Zeilen samt Laden
 des Modells 30 s.
 
+## Projekteinstellungen
+
+Ein Klick ins Leere zeigt rechts das Projekt. Was hier steht, gilt als Vorgabe für alle Szenen; eine einzelne Szene kann
+unter „Optionen“ davon abweichen.
+
+- **Qualität der Videoszenen:** „Beste“ oder „Schneller“, für die Videomodelle, die beide Wege haben. Das Feld nennt die,
+  die deine Szenen benutzen: LTX-2.5 mit oder ohne DFR, MiniMax H3 in zwei Durchgängen in 1080p oder als Entwurf in einem
+  Durchgang in 1344 × 768. Modelle ohne diese Wahl, etwa Wan oder Kandinsky, rechnen immer gleich.
+- **Aussehen (LoRAs), seit 1.9.15:** LoRAs, die dem ganzen Film einen Stil geben. Jede wirkt in jeder Bild- und
+  Videoszene, deren Modell sie nimmt, und in den Startbildern; ihre Trigger-Wörter kommen von selbst vorn in den Prompt.
+  Eine LoRA für LTX-2 prägt die Clips, eine für Qwen-Image die Bilder, ein Film braucht also oft von beiden eine. Eine
+  Szene schaltet ein Aussehen unter „Optionen“ ab, und eine LoRA, die die Szene selbst hat, behält ihre eigene Stärke.
+  Szenen mit Charakterkarten bekommen ihr Startbild von dem Modell, das die Karten hält (über ihre LoRA oder ihre
+  Bilder, siehe [Figuren](#figuren)); ein Aussehen für ein anderes Modell wirkt dort nicht. Je Szene gehen höchstens 8
+  LoRAs.
+- **Charakterkarten:** Figuren, Fahrzeuge, Requisiten und Gruppen mit Bild, LoRA und Stimme, siehe unten.
+- **Blocking:** die Szenen, die einer grauen Animation folgen, und der Weg zu [Blocking](BLOCKING.md) unter „Generieren“.
+- **Ton im Export:** Musik unter den Sätzen, Musik vor den Geräuschen.
+
 ## Figuren
 
 Eine Figur bündelt Aussehen und Stimme, etwa eine Person, die du als LoRA trainiert hast. Ein Klick ins Leere zeigt die
-Projekteinstellungen; unter „Figuren“ legt „+ Figur“ eine an:
+Projekteinstellungen; unter „Charakterkarten“ legt „+ Karte“ eine an, „+ Figur aus LoRA …“ macht eine aus einer LoRA,
+ein Klick auf eine Karte öffnet sie:
 
+- **Aus einer LoRA (seit 1.9.15):** LoRA wählen, die Figur ist da. Eine in NVAI-open trainierte bringt ihren Namen, ein
+  Bild aus ihrem Datensatz als Hauptbild, eine Beschreibung und die passende Stärke mit (1, bei älteren mit alpha 1
+  sind es 2,5). Bei jeder anderen die Beschreibung selbst schreiben und die Farben nennen: Was dort fehlt, rät die
+  LoRA. Dieselbe Liste steht in jeder Szene unter „Charakterkarten“ und setzt die neue Figur gleich in diese Szene, und
+  unter Generieren → Charakterblätter.
 - **Aussehen:** eine oder mehrere LoRAs (eigene Dateien unter „Modelle“ → „LoRA-Datei hinzufügen“, siehe
   [LORAS.md](LORAS.md)). Jede Szene nimmt die, die zu ihrem Modell passen; eine Figur kann also eine LoRA für
   Standbilder (Qwen-Image) und eine für Clips (LTX-2) haben. Die Trigger-Wörter kommen von selbst vorn in den Prompt.
@@ -259,7 +291,10 @@ Projekteinstellungen; unter „Figuren“ legt „+ Figur“ eine an:
 
 Danach die Figur in den Szenen zuordnen:
 
-- **Bildszenen:** unter „Figuren im Bild“ anhaken. Passt keine ihrer LoRAs zum Modell der Szene, steht das dabei.
+- **Bild- und Videoszenen:** ihre Karte unter „Charakterkarten“ anklicken. Eine Zeile auf der Karte sagt, was das
+  Aussehen hält: ihre LoRA, ihre Bilder oder nur die Beschreibung. Im letzten Fall bietet eine Bildszene das Modell an,
+  das die Figur kennt. Der Haken „LoRA: …“ schaltet die LoRA für diese Szene ab; das Startbild richtet sich dann nach
+  den Bildern.
 - **Sprecher-Szenen:** unter „Stimme“ „einer Figur …“ wählen; der Satz wird mit der Stimme der Figur gesprochen.
 - **Videoszenen, die sprechen (LTX-2.5):** „Ton aus Sprecher-Szene“ nimmt deren Satz als Ton des Clips. Der Satz
   entsteht zuerst, das Video folgt ihm mit den Lippen und füllt die Szene (ist der Satz länger als die Szene, wird der
@@ -308,6 +343,13 @@ bei „Startbild erzeugen“ als Referenzbilder mit (eine Person: Nahaufnahme un
 Seite markieren). Die Beschreibungen der Karten kommen vor den Prompt, ihre LoRAs gehen mit. „Karte öffnen“ und
 „Charakterblätter öffnen“ wechseln zu Generieren → Charakterblätter mit diesem Projekt. Nur wählen, wer zu sehen ist:
 Jede weitere Person kostet Gesichtsgröße.
+
+**Welches Modell das Startbild malt (seit 1.9.15):** das, das die meisten der gewählten Karten hält. Figuren aus einer
+LoRA für Qwen-Image kommen von Qwen-Image-2512 mit der LoRA, Karten nur mit Bildern von FLUX 3 mit den Bildern als
+Referenz. Sind beide Arten im Bild oder zwei Figuren aus zwei verschiedenen LoRAs, übernimmt FLUX 3 und zeichnet sie nach
+ihren Bildern, deshalb auch jeder LoRA-Figur Bilder geben. Der Grund: Zwei LoRAs in einem Bild vermischten die Merkmale
+beider Figuren in 2 von 2 Testbildern, FLUX 3 traf beide in 2 von 2, in 100 statt 465 s. Eine LoRA-Figur allein stimmte in
+2 von 2. Fehlen Bilder, sagt die Szene, was zu tun ist.
 
 **Gesichter im Startbild werden gemessen (seit 1.9.1):** NVAI misst in jedem neuen Bild die Gesichter (Augenabstand,
 umgerechnet auf 1080 Zeilen). Unter 40 px zerfiel das Gesicht im Video, sobald sich der Kopf bewegte, ab etwa 70 px
@@ -389,6 +431,9 @@ Mit dem **Werkzeug Skalieren (Z)** im Monitor nach oben oder unten ziehen; beim 
 **Keyframe**. Ein Klick setzt den Fokuspunkt, das Mausrad skaliert fein. Zwischen zwei Keyframes ändert sich die
 Skalierung gleichmäßig. Keyframes stehen als Rauten auf dem Clip und hängen am Material: Schneidest du den Clip oder
 änderst das Tempo, bleibt der Zoom an derselben Stelle.
+
+Der Regler rechts zeigt die Skalierung als Zahl, die du eintippen kannst; ↺ daneben geht zurück auf 100 %. Seit 1.9.15
+arbeitet jeder Regler in NVAI-open so.
 
 ## Text: Titel, Einblendungen, Abspann
 
@@ -480,8 +525,8 @@ stimmen.
 ## Qualität
 
 - **Höchste Qualität (DFR):** Ist das Detail-IC-LoRA installiert, behalten LTX-2.5-Szenen ihre Details über den ganzen
-  Clip, dafür in rund doppelter Zeit (5 s in 1080p: rund 330 statt 160 s). Die Projekteinstellung „Videoszenen“ stellt auf
-  „Standard, schneller“.
+  Clip, dafür in rund doppelter Zeit (5 s in 1080p: rund 330 statt 160 s). Die Projekteinstellung „Qualität der
+  Videoszenen“ stellt auf „Schneller“.
 - **Verlustfreie Kopie:** Jedes KI-Video wird zusätzlich ohne Kompression gespeichert, und das Studio schneidet und
   exportiert daraus. Ein YouTube-Export daraus kam auf 42,3 statt 37,7 dB PSNR. Das kostet rund 32 MB je Sekunde bei
   1080p; „Verlustfreie Kopie für den Schnitt“ unter „Generieren → Video“ schaltet sie ab.

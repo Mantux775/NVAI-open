@@ -69,6 +69,10 @@ def breaking(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
             if np is None:
                 found.append(f"{name}.{field} fehlt")
             elif _type(np) != _type(prop):
+                # Eine Anfrage darf mehr annehmen als bisher (quality auch leer, seit 1.9.15): Was Clients heute schicken,
+                # gilt weiter. In Antworten bräche dasselbe die Clients.
+                if name in requests and set(_type(prop).split("|")) <= set(_type(np).split("|")):
+                    continue
                 found.append(f"{name}.{field}: Typ {_type(prop)} -> {_type(np)}")
         if name in requests:
             for field in sorted(set(n.get("required", [])) - set(o.get("required", []))):

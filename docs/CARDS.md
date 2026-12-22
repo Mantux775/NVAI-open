@@ -28,6 +28,63 @@ and Intel Arc. Status: December 2026.
   attention of a 2-second clip alone needs about 9 GB. It is now always on for the video models, and four new models fit
   such cards.
 
+- **[#10](https://github.com/Mantux775/NVAI-open/issues/10), a Radeon replaced by an Intel Arc:** NVAI-open kept showing the
+  old card and went on with its setup. Since 1.9.15 it notices the change and offers to switch
+  ([below](#another-card-or-several)); with several cards you choose the one that computes.
+
+## Another card, or several
+
+Since 1.9.15 NVAI-open checks at every start whether the card it was set up for is still the one in the computer.
+
+- **Another card is installed:** the setup assistant opens and says what has to be loaded for it. **Switch now** opens a
+  window with the progress: NVAI-open closes, loads PyTorch or the Vulkan engines for this card (about 2.5 GB for NVIDIA,
+  1.3 GB for a Radeon with ROCm, 0.3 GB for Vulkan) and starts again. Projects, models, images and settings stay. Until then
+  the note is also in the menu of the memory display at the top and under "Models" → "Your hardware".
+- **The new card needs no other setup** (an RTX 3060 replaced by an RTX 5090): nothing has to be loaded; the assistant opens
+  once and shows the models for it.
+- **The card is missing or has no driver:** NVAI-open says so instead of quietly computing on the processor, with a link to
+  the maker's driver page.
+- **Several cards:** "Which card should compute?" in the same three places lists every card with its memory and the way it
+  computes (CUDA, ROCm or Vulkan), also when they come from different makers, such as a GeForce next to an Arc. If the setup
+  already fits, one click switches at once, otherwise NVAI-open asks before it loads anything. Without your own choice an
+  NVIDIA card comes first, then a Radeon with ROCm, then an Arc, then older Radeons; graphics inside the processor never
+  comes before a card of its own. The choice is stored in `gpus.json` in the data folder, and updates and "Repair NVAI-open"
+  keep it.
+- **A new installation** follows the same order.
+
+NVAI-open always computes on cards of one maker. Two cards do not pool their memory for one model.
+
+![Which card should compute? A GeForce next to an Intel Arc, before switching (recreated computer)](images/card-choice.jpg)
+
+## Graphics memory through Vulkan
+
+On cards that compute through Vulkan, NVAI-open works out before every video how much graphics memory the job may use (since
+1.9.15): the memory of the card, minus what other programs hold right now, minus 1 GB. Until 1.9.14 every video got 7 GB,
+even on a card with 32 GB.
+
+The menu of the memory display at the top and "Models" → "Your hardware" show the limit as **Graphics memory for Vulkan**.
+The recommended value is marked; you can drag, type a number or go back to automatic with ↺. Your own limit applies to
+images and videos. Less leaves room for other programs and takes longer. More than recommended makes Windows move memory
+into system RAM, and the job crawls.
+
+| Video on the RTX 5060 Ti through Vulkan | 7 GB (until 1.9.14) | worked out (13.4 GB) | 5 GB |
+|---|---|---|---|
+| LTX-2.5, 2 s at 832 × 480 with sound | 86 s | 59 s | 67 s |
+| Wan 2.1 T2V 1.3B, 2 s, 8 steps | 72 s | 49 s | 61 s |
+| Wan 2.2 TI2V 5B, 2 s, 8 steps | 81 s | 50 s | 97 s |
+
+The old limit was a workaround. With Resizable BAR, Windows moved large blocks of the engine's memory into system RAM
+although the card had 8 GB free, and decoding stood still at 100 % load and 38 W. NVAI-open now asks for graphics memory that
+only the card can reach, so everything stays on the card. That alone took LTX-2.5 from 86 to 66 s. The rest comes from the
+larger limit: Wan decodes in one piece instead of nine tiles. The table times the engine with the old way of saving. In
+NVAI-open 1.9.15, from the click to the finished video, 2 s of LTX-2.5 took 56 s and 5 s at 1280 × 704 took 3:50 min.
+
+**Intel Arc: use driver 32.0.101.8974 or newer.** Up to 32.0.101.8864 a single block of data on the card may be 1 GB large, since
+then 4 GB, as on other cards. What is larger would compute on the processor: with that limit recreated, a 4-second LTX-2.5 clip was
+not finished after 100 s of decoding, SDXL decoded in 13 s, FLUX.2 Klein crashed at 1024 × 1024 and so did Wan 2.2 TI2V. With an
+older driver NVAI-open therefore decodes such images and all Wan videos in tiles and such LTX-2.5 clips in pieces of time (the same
+clip then took 7 s, without a visible seam). FLUX.2 Klein then took 8 s, and the setup assistant links to the new driver.
+
 ## Which card gets which models
 
 | Card | Computes with | Images | Video |
@@ -63,8 +120,10 @@ I have no Radeon, so I recreated the cards on my RTX 5060 Ti:
   confirms it, for example "fp16: 0 | int dot: 0 | matrix cores: none" as on an RX 580.
 - **Memory limited:** `--max-vram` frees only as much graphics memory as the card has with the Windows desktop running:
   6.8 GiB for 8 GB cards, 5.3 for 6 GB, 3.5 for 4 GB.
-- **The app as a Radeon:** `NVAI_SIMULATE_AMD` reports an RX 580 with 8 GB to the app, with the setup note. That way I
-  could check which models it shows, recommends and preselects.
+- **The app as a Radeon:** `NVAI_SIMULATE_GPU` (until 1.9.14 `NVAI_SIMULATE_AMD`) reports an RX 580 with 8 GB to the app, with
+  the setup note. That way I could check which models it shows, recommends and preselects. The change of cards and the choice
+  between several were tested the same way (an Arc Pro B70, a GeForce next to an Arc, two GeForce cards), with real clicks but
+  without a real Arc.
 
 For every run I measured the time, the load and power of the card and the graphics memory of the process (with a GPU
 monitor that shows each process), system memory and CPU load, plus the memory plan stable-diffusion.cpp logs: what sits on the
@@ -102,7 +161,7 @@ an RX 5700 XT or Vega 64 about twice as long (estimated).
   models and their 4 to 8 steps that costs hardly any time.
 - **SDXL** fits even without flash attention; with it, it is 9–15 % faster.
 - **The fastest** is FLUX.2 Klein 4B: an image in about 20 s, with a reference image in 32–38 s.
-- **Video with sound:** LTX-2.5 runs through Vulkan too. With the limits of an RX 580, 2 seconds at 832 × 480 with sound took 7.3 min, Wan 2.2 TI2V 10 min without sound. It needs about 26 GB of system memory, and its text encoder comes from a gated repository on Hugging Face ([guide](HUGGINGFACE.md)).
+- **Video with sound:** LTX-2.5 runs through Vulkan too. With the limits of an RX 580, 2 seconds at 832 × 480 with sound took 2.5 min, Wan 2.2 TI2V 10 min without sound. It needs about 26 GB of system memory, and its text encoder comes from a gated repository on Hugging Face ([guide](HUGGINGFACE.md)).
 - **LTX-2.5 follows the prompt better since 1.9.9:** with stable-diffusion.cpp master-1247 (it scales the timesteps of the
   attention between picture and sound correctly, among other fixes) the same prompt and seed gave one red fox trotting
   through the snow instead of a coyote-like animal with small foxes around it; the sound got distinct crunches in the
@@ -124,6 +183,7 @@ video 2 s at 832 × 480:
 | SDXL (28 steps) | 60 s | 60 s | 66 s | 65 s | – |
 | Wan 2.1 T2V 1.3B (33 frames, 16 fps) | 16 min | 14 min | 13.5 min | 13.5 min | 20.5 min |
 | Wan 2.2 TI2V 5B with a start image (49 frames, 24 fps) | 10 min | 12 min | 11.5 min | 11.5 min | – |
+| LTX-2.5 with sound (49 frames, 24 fps) | 2.5 min | 2 min | – | – | – |
 
 – not measured. With FP16 (RX 5000, Vega, RX 6500), about half of the video time goes into decoding (see "What can
 still get better"); that is why Wan 2.2 TI2V is fastest with the limits of an RX 580. On smaller cards
@@ -147,6 +207,7 @@ Video measured with 8 steps and scaled to 30, except Polaris 8 GB (full runs). "
 | Polaris 8 GB | FLUX 3 Klein + reference | 16 | 236 s | 14.4 s | 2 s | card | 6.4 GB | 98 % |
 | Polaris 8 GB | Wan 2.1 1.3B | 30 | 975 s | 30.5 s | 51 s | card | 4.7 GB | 94 % |
 | Polaris 8 GB | Wan 2.2 TI2V 5B | 30 | 589 s | 16.0 s | 94 s | system memory | 6.5 GB | 96 % |
+| Polaris 8 GB | LTX-2.5 with sound | 8 | 147 s | 10.6 s | 7 s | system memory | 7.2 GB | – |
 | RX 5000/Vega 8 GB | SDXL | 28 | 60 s | 1.7 s | 6 s | system memory | 6.2 GB | 71 % |
 | RX 5000/Vega 8 GB | FLUX.2 Klein 4B | 4 | 21 s | 3.4 s | 3 s | card | 5.2 GB | 64 % |
 | RX 5000/Vega 8 GB | FLUX.2 Klein 4B + reference | 4 | 32 s | 6.3 s | 3 s | card | 6.0 GB | 87 % |
@@ -154,6 +215,7 @@ Video measured with 8 steps and scaled to 30, except Polaris 8 GB (full runs). "
 | RX 5000/Vega 8 GB | FLUX 3 Klein | 16 | 65 s | 3.7 s | 3 s | card | 3.9 GB | 93 % |
 | RX 5000/Vega 8 GB | Wan 2.1 1.3B | 8 | 388 s (→ 30 steps ≈ 14.2 min) | 21.1 s | 206 s | card | 6.8 GB | 93 % |
 | RX 5000/Vega 8 GB | Wan 2.2 TI2V 5B | 8 | 478 s (→ 30 steps ≈ 11.9 min) | 10.7 s | 375 s | system memory | 6.4 GB | 94 % |
+| RX 5000/Vega 8 GB | LTX-2.5 with sound | 8 | 125 s | 7.6 s | 7 s | system memory | 7.4 GB | – |
 | 6 GB | FLUX.2 Klein 4B | 4 | 18 s | 2.9 s | 3 s | system memory | 5.2 GB | 78 % |
 | 6 GB | Z-Image Turbo | 8 | 43 s | 4.6 s | 3 s | system memory | 4.5 GB | 92 % |
 | 6 GB | SDXL | 28 | 66 s | 2.1 s | 4 s | system memory | 5.3 GB | 76 % |
@@ -191,6 +253,9 @@ These points came up in the tests. Most of them are solved now; the rest follows
 | Voices from a recording (Chatterbox) and most of the Audio area stop on a Radeon with ROCm: `miopenStatusUnknownError` or `hipErrorInvalidValue` | solved in 1.9.10: these parts now compute without MIOpen, and without flash attention where it fails. If a card still cannot do a step, the voice is computed on the processor (20–30 s per take instead of about 5 s on an RTX 5060 Ti). Numbers from a Radeon are welcome |
 | INT8 attention on a Radeon: no proof that the kernel ran | solved in 1.8.3: every result counts the kernel's calls (`int8_attention_check`); if the kernel fails, the job continues with PyTorch attention and names the reason |
 | 1080p on a 16 GB Radeon | not safe yet (one run crashed Windows at 66 %, the PC was overclocked then); if you try: Fast decoding, Standard instead of DFR, at most 4 s, save your work first |
+| A video through Vulkan got 7 GB of graphics memory, even on a card with 32 GB | solved in 1.9.15: the limit follows the free memory and can be set by hand ([Graphics memory through Vulkan](#graphics-memory-through-vulkan)) |
+| LTX-2.5 with sound through Vulkan stopped at the very end with "WebM audio encoding requires FFmpeg" (1.9.9 to 1.9.14, on computers without `ffmpeg`) | solved in 1.9.15: NVAI-open saves the video itself. Until you update, installing ffmpeg helps |
+| Intel Arc: the engine's fast attention kernel for Intel only works with a mask, and image and video models compute without one, so attention runs through a slow general kernel | open: it has to be solved in the engine. PyTorch for Intel (XPU) would be faster; it is not built in yet |
 | Real cards: RX 580, RX 5700 XT, RX 9060 XT, Intel Arc | reports welcome, easiest with "Report a problem" in the app |
 
 Two of the solved points, before and after (RX 580 limits on the RTX 5060 Ti):

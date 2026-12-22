@@ -9,9 +9,27 @@
   --accent-dim: #5c8f00;
   --danger: #ff6b6b;
   --radius: 10px;
+  /* Regler, Häkchen und Zahlenfelder des Browsers dunkel und im Grün der App (vorher weiß und blau) */
+  color-scheme: dark;
+  accent-color: var(--accent);
 }
 
 * { box-sizing: border-box; }
+
+/* Rollbalken im Design der App (Nutzer 22.12.2026: „die Vertikalen schmaller um 30% und passend zum design, den unteren nur
+   passend zum design aber es kann genau so breit bleiben“). Der Browser malt sie sonst weiß, 15 px breit. Wer
+   scrollbar-width oder scrollbar-color setzt, schaltet diese Regeln in Chrome ab; schmalere Balken deshalb auch hier. */
+::-webkit-scrollbar { width: 10.5px; height: 15px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { min-width: 36px; min-height: 36px; background: #46525e; background-clip: padding-box; border: 2px solid transparent; border-radius: 8px; }
+::-webkit-scrollbar-thumb:horizontal { border-width: 3px; }
+::-webkit-scrollbar-thumb:hover { background-color: #5f6d7b; }
+::-webkit-scrollbar-thumb:active { background-color: var(--accent-dim); }
+::-webkit-scrollbar-corner { background: var(--bg); }
+/* der Griff zum Aufziehen der Textfelder: der des Browsers ist auf dunklem Grund kaum zu sehen */
+::-webkit-resizer { background: linear-gradient(135deg, transparent 0 52%, #7b8996 52% 60%, transparent 60% 74%, #7b8996 74% 82%, transparent 82%); }
+textarea::-webkit-scrollbar-track, textarea::-webkit-scrollbar-corner { background: transparent; }
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-color: #46525e var(--bg); } }
 
 body {
   margin: 0;
@@ -143,7 +161,6 @@ a:hover { color: #b6e35f; }
 }
 
 .controls h2 { margin: 0 0 10px; font-size: 15px; }
-.controls h3 { margin: 12px 0 5px; font-size: 12px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.6px; }
 
 textarea, input, select {
   width: 100%;
@@ -183,6 +200,8 @@ input[type="checkbox"], input[type="radio"] { width: auto; flex: none; padding: 
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #0b0e11; font-weight: 600; }
 .btn.primary:hover:not(:disabled) { background: #86d000; }
+/* gesperrt noch lesbar (vorher dunkle Schrift, halb durchsichtig auf dunklem Grün) */
+.btn.primary:disabled { opacity: 1; background: #26340f; border-color: #35490f; color: #93a876; }
 .btn.small { padding: 5px 10px; font-size: 12px; }
 .btn.ghost { background: none; }
 .controls .btn.primary { width: 100%; margin-top: 18px; }
@@ -244,7 +263,7 @@ kbd {
 .run-head .prompt[role='button']:hover { color: var(--accent); }
 /* Aufgeklappt: ganzer Prompt mit Umbruch; Kopfzeile oben bündig, damit Status und Datum oben bleiben. */
 .run-head:has(.prompt.open) { align-items: flex-start; }
-.run-head .prompt.open { white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; color: var(--text); }
+.run-head .prompt.open { white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; max-height: 40vh; color: var(--text); }
 
 .badge {
   font-size: 11px;
@@ -282,21 +301,20 @@ kbd {
   z-index: 100;
 }
 .lightbox img { max-width: 85vw; max-height: 75vh; object-fit: contain; border-radius: var(--radius); }
-.lightbox-meta { text-align: center; max-width: 700px; }
+/* Das Bild gibt nach, ein langer Prompt rollt für sich: Die Knöpfe bleiben immer im Fenster (Nutzer 22.12.2026:
+   „sonst sehe ich download button gar nicht“) */
+.lightbox > img { flex: 0 1 auto; min-height: 0; }
+.lightbox-meta { flex: none; text-align: center; max-width: min(820px, 90vw); }
+.lightbox-text {
+  width: fit-content; max-width: 100%; margin: 0 auto 8px; padding-right: 8px; max-height: min(24vh, 210px); overflow: auto;
+  text-align: left; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.lightbox-text:empty { display: none; }
+.lightbox-text:focus { outline: none; }
+.lightbox-meta p { margin: 0 0 8px; }
 
 /* ------------------------------------------------ Modus-Umschalter */
 
-.mode-switch.four { grid-template-columns: repeat(4, 1fr); }
-.mode-switch.four .mode { padding: 8px 2px; font-size: 13px; gap: 4px; }
-/* Gleich breit, solange Platz ist; wird es eng (halber Bildschirm), behält „Restaurieren“ seine Textbreite
-   (gemessen 930 px Fenster: 74/74/74/74/87 px statt fünfmal 77 px mit abgeschnittenem Text). */
-.mode-switch.five { grid-template-columns: repeat(5, minmax(max-content, 1fr)); }
-.mode-switch.five .mode { padding: 8px 2px; font-size: 12.5px; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Seit 0.5.21 sechs Reiter (Sprache dazu): zwei Reihen zu drei, so bleibt jede Beschriftung lesbar */
-/* Sechs Modi in einer Reihe (kompakter, Nutzer 22.11.2026); schmal wieder drei Spalten */
-.mode-switch.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.mode-switch.six .mode { padding: 7px 2px; font-size: 12.5px; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 1100px) { .mode-switch.six { grid-template-columns: repeat(3, 1fr); } }
 /* Sprecherstimme: Stimme beschreiben oder aus einer Aufnahme */
 .voice-mode { display: flex; gap: 16px; margin: 2px 0 6px; }
 .voice-mode label { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; flex: none; width: auto; }
@@ -332,34 +350,42 @@ kbd {
 .vhs-compare-pair video, .vhs-single { width: 100%; border-radius: 6px; background: #000; }
 @media (max-width: 900px) { .vhs-compare-pair { grid-template-columns: 1fr; } .vhs-hint { margin-left: 0; } }
 
+/* Reiter in zwei Gruppen: was entsteht | Werkzeuge dafür. Jeder so breit wie sein Wort, der Rest verteilt sich; wird es
+   eng, rutscht die zweite Gruppe in die nächste Reihe (der Strich davor liegt dann außerhalb und wird abgeschnitten) */
 .mode-switch {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 13px;
+  overflow: hidden;
   background: var(--panel-2);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 4px;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
+.mode-group { position: relative; display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 2px; }
+.mode-group + .mode-group::before { content: ""; position: absolute; left: -7px; top: 6px; bottom: 6px; width: 1px; background: var(--line); }
 
 .mode {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
+  flex: 1 1 auto;
   background: none;
   border: 0;
   color: var(--muted);
-  padding: 8px 6px;
+  padding: 7px 11px;
   border-radius: 7px;
   cursor: pointer;
   font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
 }
 .mode:hover:not(:disabled) { color: var(--text); }
 .mode.active { background: var(--accent); color: #0b0e11; font-weight: 600; }
 .mode:disabled { opacity: 0.5; cursor: not-allowed; }
-.mode .icon { font-size: 13px; }
+.mode .icon { font-size: 12px; line-height: 1; }
 
 /* ------------------------------------------------- Audio und Video */
 
@@ -744,6 +770,8 @@ kbd {
   padding: 10px 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   display: flex; flex-direction: column; gap: 6px; text-align: left;
 }
+.gpu-pop { overflow-y: auto; overscroll-behavior: contain; }  /* Höhe: popHeight in GpuPicker.tsx */
+.gpu-pop > * { flex-shrink: 0; }
 .gpu-pop-title { font-weight: 600; font-size: 13px; }
 .gpu-pop { width: 350px; }  /* seit 0.5.38 breiter: „ComfyUI (ROCm, experimentell)“ passt ganz hinein */
 .gpu-pop-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -756,6 +784,7 @@ kbd {
 .engine-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
 .engine-row select { flex: 0 1 250px; min-width: 0; }
 .engine-tip { margin: 0; line-height: 1.4; }
+.engine-memory { display: flex; flex-direction: column; gap: 4px; margin: 2px 0; font-size: 13px; }
 .engine-now { margin: 0; line-height: 1.4; color: var(--accent); }
 .engine-install { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .engine-install .vram-bar { width: 100%; }
@@ -783,6 +812,17 @@ kbd {
 .gpu-role.on .gpu-role-text .small { color: #1f2a10; }
 .gpu-role-state { font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--accent); }
 .gpu-role.on .gpu-role-state { color: #0b0e11; }
+
+/* „Auf welcher Karte rechnen?“ (seit 1.9.15): Zeilen wie die Aufgaben, darunter die Rückfrage vor dem Umstellen */
+.gpu-picker { display: flex; flex-direction: column; gap: 6px; }
+.hw-settings .gpu-picker { max-width: 560px; margin-bottom: 12px; }
+.gpu-pick-ask {
+  display: grid; gap: 8px; margin: -2px 0 4px; padding: 8px 10px; line-height: 1.45;
+  border-left: 2px solid var(--accent); background: rgba(118, 185, 0, 0.06); border-radius: 0 8px 8px 0;
+}
+.gpu-tasks > summary { cursor: pointer; font-size: 12px; color: var(--muted); user-select: none; }
+.gpu-tasks > summary:hover { color: var(--text); }
+.gpu-tasks[open] > summary { margin-bottom: 6px; }
 
 /* Modellseite: Aufgaben als Zeilen, Karten als Spalten */
 .gpu-matrix { display: grid; gap: 8px; margin: 10px 0; align-items: stretch; }
@@ -1073,6 +1113,8 @@ kbd {
 .studio { position: relative; flex: 1; display: grid; grid-template-rows: auto 1fr 6px 44%; min-height: 0; min-width: 0; height: 100%; }
 .st-toolbar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
 .st-toolbar select, .st-toolbar input, .st-newproject input, .st-newproject select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit; font-size: 12px; }
+/* so hoch und so rund wie die Knöpfe daneben (28 gegen 30 px) */
+.st-toolbar select { height: 30px; border-radius: 8px; padding-left: 8px; }
 .st-name { width: 140px; }
 .st-sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
 .st-spacer { flex: 1; }
@@ -1151,6 +1193,12 @@ kbd {
 .st-side { border-left: 1px solid var(--line); display: flex; flex-direction: column; }
 .st-bin-head { display: flex; align-items: center; gap: 4px; padding: 8px 10px 4px; min-width: 0; }
 .st-bin-head .btn { flex: none; }
+/* schmale Materialspalte (Vorgabe 240 px): Der fünfte Knopf war abgeschnitten */
+.st-bin { container: bin / inline-size; }
+@container bin (max-width: 262px) {
+  .st-bin-head { gap: 3px; padding-left: 8px; padding-right: 8px; }
+  .st-bin-head .btn { width: 26px; padding-left: 0; padding-right: 0; }
+}
 .st-bin-head .btn.active { color: var(--accent); border-color: var(--accent-dim); }
 /* Ordner im Material (seit 0.5.15): Kopfzeile Material › Ordner, „..“, Projektordner über dem Verlauf */
 .st-folder-icon { display: inline-block; vertical-align: -2px; flex: none; }
@@ -1171,7 +1219,7 @@ kbd {
 .st-bin-section { grid-column: 1 / -1; padding: 7px 6px 2px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); border-top: 1px solid var(--line); margin-top: 4px; }
 .st-bin-where { margin-left: 6px; }
 /* Verlauf mit den Projektordnern, Generator „Ablegen in“ (seit 0.5.15) */
-.history-folder { margin-left: 10px; max-width: 280px; }
+.history-folder { max-width: 280px; }
 .history-folder-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--accent); white-space: nowrap; }
 .gen-target { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); margin: 2px 0 10px; }
 .st-bin-search { width: auto; margin: 0 8px 6px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 7px; font: inherit; font-size: 12px; }
@@ -1257,13 +1305,7 @@ kbd {
 /* Prompt-Felder etwas größer und mit der Spalte nach unten ziehbar */
 .st-field textarea.st-prompt { min-height: 9.5em; max-height: 70vh; }
 .st-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; }
-/* Figuren im Studio (seit 0.5.24): Editor in den Projekteinstellungen, Auswahl an den Szenen */
-.st-character { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; display: flex; flex-direction: column; gap: 6px; }
-.st-character[open] { padding-bottom: 8px; }
-.st-character > summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
-.st-character > summary .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.st-character[open] > summary { margin-bottom: 4px; }
-.st-character > *:not(summary) + * { margin-top: 6px; }
+/* LoRAs mit Stärke: Szene, Projekt (Aussehen) und Charakterkarten */
 .st-lora-row { display: grid; grid-template-columns: minmax(0, 1fr) 52px auto; gap: 6px; align-items: center; color: var(--text); }
 .st-lora-name { display: flex; flex-direction: column; min-width: 0; font-size: 12.5px; line-height: 1.3; }
 .st-lora-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1279,8 +1321,6 @@ kbd {
 .st-takes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--st-thumb-min, 86px), 100%), 1fr));
   grid-auto-rows: max-content; gap: 6px; }
 .st-take-x { position: absolute; top: 2px; right: 4px; color: #fff; font-size: 11px; text-shadow: 0 0 3px #000; }
-.st-chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 6px; align-items: start; }
-.st-chars:empty { display: none; }
 /* Vorlagen und Zusätze einer Szene (0.5.40) */
 .lora-picker.st-extras { margin: 4px 0; }
 .st-extras p { margin: 2px 0 6px; }
@@ -1403,8 +1443,8 @@ kbd {
 @media (max-width: 900px) { .st-bin { display: none; } }
 
 /* Schnittwerkzeuge (27.10.2026): Werkzeuge im freien Feld links oben, Spurköpfe mit Auge und Lautsprecher */
-.st-tools { display: flex; align-items: center; gap: 3px; padding: 0 4px; }
-.st-tool { position: relative; width: 25px; height: 21px; padding: 0; display: grid; place-items: center; background: transparent; border: 1px solid transparent; border-radius: 4px; color: var(--muted); cursor: pointer; }
+.st-tools { display: flex; align-items: center; gap: 0; padding: 0 1px; }
+.st-tool { position: relative; flex: 1 1 0; min-width: 0; height: 21px; padding: 0; display: grid; place-items: center; background: transparent; border: 1px solid transparent; border-radius: 4px; color: var(--muted); cursor: pointer; }
 .st-tool:hover { color: var(--text); background: var(--panel-2); }
 .st-tool.active { color: var(--accent); border-color: var(--accent-dim); background: var(--panel-2); }
 .st-tool kbd { position: absolute; right: 1px; bottom: 1px; padding: 0; border: 0; background: none; font: 600 7px/1 system-ui, sans-serif; color: inherit; opacity: .85; }
@@ -2067,6 +2107,19 @@ kbd {
   cursor: help;
 }
 
+.topbar button.cpu-mode { font-family: inherit; line-height: 1.5; cursor: pointer; }
+.topbar button.cpu-mode:hover { background: rgba(255, 209, 102, 0.18); }
+/* Andere Grafikkarte als bei der Einrichtung (seit 1.9.15): im Assistenten, im Speicher-Menü und unter „Deine Hardware“ */
+.card-change {
+  display: grid; gap: 6px; border: 1px solid #8a6d1f; background: rgba(255, 209, 102, 0.08); border-radius: 8px;
+  padding: 10px 12px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.card-change b { color: #ffd166; }
+.card-change-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.card-change-actions a.btn { text-decoration: none; }
+.gpu-pop .card-change { font-size: 12px; padding: 8px 10px; }
+.hw-settings > .card-change { margin: 8px 0 4px; }
+
 /* Generieren: Modell-Infos als Klappmenü unter dem Tipp (Nutzer 22.11.2026), kompakter als die freien Plaketten */
 .model-info { margin: 4px 0 8px; }
 .model-info > summary { cursor: pointer; font-size: 12px; color: var(--muted); user-select: none; }
@@ -2087,24 +2140,7 @@ kbd {
   .split.split-resizable { grid-template-columns: 1fr !important; }
   .gen-vsplit { display: none; }
 }
-.mode-switch.six.narrow { grid-template-columns: repeat(3, 1fr); }
-/* Seit dem Eintrag „Blocking“ (6.12.2026) sieben Reiter in einer Reihe; schmal vier Spalten */
-.mode-switch.seven { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.mode-switch.seven .mode { padding: 7px 2px; font-size: 12px; gap: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 1100px) { .mode-switch.seven { grid-template-columns: repeat(4, 1fr); } }
-.mode-switch.seven.narrow { grid-template-columns: repeat(4, 1fr); }
-/* acht Knöpfe seit 1.9.0 (Charakterblätter) */
-.mode-switch.eight { grid-template-columns: repeat(8, minmax(0, 1fr)); }
-.mode-switch.eight .mode { padding: 7px 2px; font-size: 12px; gap: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 1250px) { .mode-switch.eight { grid-template-columns: repeat(4, 1fr); } }
-.mode-switch.eight.narrow { grid-template-columns: repeat(4, 1fr); }
-/* Neun Reiter seit 1.9.3 (Greenscreen): breit in einer Reihe, schmal 5 + 4 */
-.mode-switch.nine { grid-template-columns: repeat(9, minmax(0, 1fr)); }
-.mode-switch.nine .mode { padding: 7px 2px; font-size: 12px; gap: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 1350px) { .mode-switch.nine { grid-template-columns: repeat(5, 1fr); } }
-.mode-switch.nine.narrow { grid-template-columns: repeat(5, 1fr); }
 /* Startbild aus Greenscreen (seit 1.9.3, panels/Greenscreen.tsx) */
-.gs-controls h3 { margin: 12px 0 4px; font-size: 13px; }
 .gs-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; max-height: 210px; overflow: auto; padding: 2px; }
 .gs-thumb { position: relative; padding: 0; border: 2px solid transparent; border-radius: 6px; background: var(--panel-2); aspect-ratio: 1; overflow: hidden; cursor: pointer; }
 .gs-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -2129,7 +2165,6 @@ kbd {
 .gs-inline select { width: auto; }
 /* Charakterblätter (Generieren, seit 1.9.0, panels/Cast.tsx) */
 .cast-controls { display: flex; flex-direction: column; gap: 10px; }
-.st-character-thumb { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; vertical-align: middle; margin-right: 6px; }
 .cast-project { display: flex; flex-direction: column; gap: 6px; }
 .cast-new-project input { flex: 1; min-width: 0; }
 .cast-add { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -2143,6 +2178,7 @@ kbd {
 .cast-pick img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; }
 .cast-pick-icon { display: grid; place-items: center; aspect-ratio: 1; font-size: 22px; color: var(--muted); }
 .cast-pick-name { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cast-pick-lora { font-size: 10px; line-height: 1.1; color: var(--muted); }
 .cast-pick.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .cast-pick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
 .cast-pick-row-name { font-size: 12px; font-weight: 600; margin-right: 4px; }
@@ -2239,8 +2275,81 @@ kbd {
 .sel-big img { display: block; margin: 0 auto; }
 .sel-big-hint { position: fixed; top: 8px; right: 16px; color: #ccc; background: #000a; padding: 4px 10px; border-radius: 6px; }
 
+.sel-group h4 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sel-group h4 .sel-cmp { font-weight: 400; }
+
+/* Vergleichsfenster (seit 1.9.15, components/CompareStage.tsx): Fassungen übereinander, über allen anderen Fenstern */
+.cmp { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: #050607; color: var(--text); outline: none; }
+.cmp-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.cmp-bar.bottom { border-bottom: 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.cmp-title { flex: 0 1 auto; max-width: 26vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.cmp-tabs { flex: 1 1 0; min-width: 0; display: flex; gap: 5px; overflow-x: auto; }
+.cmp-tabs::-webkit-scrollbar { height: 7px; }
+.cmp-tab { flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 260px; padding: 4px 9px; font: inherit; font-size: 12.5px; cursor: pointer;
+  color: var(--muted); background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; }
+.cmp-tab > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-tab kbd { font: inherit; font-size: 11px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--text); }
+.cmp-tab:hover { color: var(--text); }
+.cmp-tab.on { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--panel-2)); }
+.cmp-tab.chosen { color: #9be39b; }
+.cmp-stage { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; background: #000; cursor: zoom-in; touch-action: none; user-select: none; }
+.cmp-stage.zoomed { cursor: grab; }
+.cmp-stage.zoomed:active { cursor: grabbing; }
+.cmp-layer { position: absolute; left: 0; top: 0; max-width: none; max-height: none; transform-origin: 0 0; opacity: 0; pointer-events: none; }
+.cmp-layer.on { opacity: 1; }
+.cmp-cap { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 4px 9px; font-size: 12.5px;
+  color: #e8ecf0; background: rgba(0, 0, 0, 0.66); border-radius: 6px; pointer-events: none; overflow-wrap: anywhere; }
+.cmp-cap > span { color: #b9c2cb; }
+.cmp-bar input[type="range"] { flex: 1 1 140px; min-width: 90px; width: auto; margin: 0; padding: 0; background: none; border: 0; }
+.cmp-clock { flex: none; min-width: 52px; text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.cmp-zoom { flex: none; display: inline-flex; gap: 4px; }
+.cmp-hint { flex: 0 1 auto; min-width: 0; margin-left: auto; }
+@media (max-width: 760px) { .cmp-hint, .cmp-title { display: none; } }
+
+/* Verlauf: Fassungen aus verschiedenen Einträgen zum Vergleich vormerken */
+.hist-cell { position: relative; min-width: 0; display: flex; }
+.hist-cell > .card { flex: 1 1 auto; min-width: 0; width: 100%; }
+.hist-cmp { position: absolute; top: 6px; right: 6px; width: 28px; height: 26px; padding: 0; font-size: 14px; line-height: 1; cursor: pointer; opacity: 0.72;
+  color: #fff; background: rgba(0, 0, 0, 0.62); border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 6px; }
+.hist-cmp:hover, .hist-cmp:focus-visible { opacity: 1; }
+.hist-cmp.on { opacity: 1; background: var(--accent); border-color: var(--accent); color: #08110a; }
+.hist-versus { position: sticky; bottom: 10px; z-index: 20; align-self: center; display: flex; align-items: center; gap: 12px; margin: 0 auto; padding: 8px 12px;
+  background: var(--panel-2); border: 1px solid var(--accent-dim); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); }
+
 /* GPU nicht frei (seit 1.9.11, api.withGpuCheck) */
 .gpu-busy-dialog { width: min(560px, 100%); }
 .gpu-busy-dialog ul { margin: 0; padding-left: 20px; }
 .gpu-busy-dialog li { font-variant-numeric: tabular-nums; }
 .gpu-busy-actions { gap: 8px; }
+
+/* Regler mit eintippbarer Zahl und ↺ (seit 1.9.15, components/NumSlider.tsx): der einzige Regler der App */
+.ns { display: flex; flex-direction: column; gap: 1px; min-width: 0; font-size: 11.5px; color: var(--muted); }
+.ns-head { display: flex; align-items: center; gap: 4px; min-height: 22px; }
+.ns-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ns input[type="range"] { width: 100%; min-width: 0; margin: 0; padding: 0; background: none; border: 0; }
+.ns-value { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--text); }
+.ns input.ns-num { width: 46px; min-width: 0; padding: 1px 4px; font: inherit; font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums;
+  color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; }
+.ns input.ns-num:focus { border-color: var(--accent); outline: none; }
+.ns-unit { color: var(--muted); font-size: 11.5px; }
+.ns-reset { flex: none; width: 20px; height: 20px; padding: 0; line-height: 1; font-size: 13px; cursor: pointer; color: var(--accent);
+  background: none; border: 1px solid transparent; border-radius: 4px; }
+.ns-reset:hover, .ns-reset:focus-visible { border-color: var(--accent-dim); }
+.ns-reset:disabled { visibility: hidden; }
+.ns-off { opacity: 0.5; }
+/* Markierung unter dem Regler (empfohlener Wert): Strich an der Stelle, Wort darunter, bleibt am Rand im Kasten */
+.ns-mark { position: relative; height: 24px; margin-top: -4px; }
+.ns-tick { position: absolute; top: 0; width: 2px; height: 7px; margin-left: -1px; border-radius: 1px; background: var(--accent); }
+.ns-mark-text { position: absolute; top: 7px; padding: 0 2px; border: 0; background: none; font: inherit; font-size: 11px; line-height: 16px;
+  white-space: nowrap; cursor: pointer; color: var(--muted); }
+.ns-mark-text:hover, .ns-mark-text:focus-visible { color: var(--text); text-decoration: underline; }
+.ns-mark-text.on { color: var(--accent); cursor: default; text-decoration: none; }
+.ns-row { flex-direction: row; align-items: center; gap: 5px; }
+.ns-row input[type="range"] { flex: 1 1 60px; min-width: 44px; }
+.ns-row .ns-name { flex: 0 1 auto; }
+.lora-row .ns-row { flex: 1 1 200px; max-width: 280px; }
+.au-tl-ctl .ns-row { flex: 1; gap: 3px; }
+.au-tl-ctl .ns input.ns-num { width: 38px; font-size: 11.5px; padding: 0 3px; }
+.print-scrub .ns-row { flex: 1; }
+/* Quelle eines Clips: ein langer Prompt schiebt die Regler nicht aus dem Fenster */
+.st-clip-source { max-height: 5.6em; overflow: auto; overflow-wrap: anywhere; }

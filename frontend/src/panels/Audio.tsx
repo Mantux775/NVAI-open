@@ -302,7 +302,7 @@ export function AudioPanel({ event, active }: { event: ServerEvent | null; activ
                 {job && progress[job.id] && <span className="lt-mini"><span style={{ width: `${Math.round(progress[job.id].progress * 100)}%` }} /></span>}
               </button>
               <button className="au-case-del" title={t('Fall löschen …', 'Delete case …')} aria-label={t('Fall löschen', 'Delete case')}
-                onClick={() => setAskDelete(p)}>🗑</button>
+                onClick={() => setAskDelete(p)}>🗑️</button>
             </div>
           )
         })}

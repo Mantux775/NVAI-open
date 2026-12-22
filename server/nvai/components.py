@@ -74,12 +74,21 @@ _RULES: list[tuple[str, str, Any, str, Any, str, Any]] = [
      "https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B", None),
     (r"^wan2\.2_.*lightx2v.*lora", "lora", "Wan 2.2 Lightning (LightX2V)", "Apache-2.0", True,
      "https://huggingface.co/lightx2v/Wan2.2-Lightning", None),
+    # Geprüft: NVIDIAs Modellkarte nennt die MiniMax H3 Community License und eingerechnete Teile von
+    # LightX2V und LMS Sharp mit eigenen Lizenzen („not covered by a single blanket license“)
+    (r"^open_h3_regenerate_2k", "lora", "Open-H3-Regenerate-2K (NVIDIA)", "MiniMax H3 Community License + LightX2V + LMS Sharp",
+     False, "https://huggingface.co/Efficient-Large-Model/Open-H3-Regenerate-2K",
+     lambda: t("Ableger von MiniMax H3; enthält Teile von LightX2V und LMS Sharp mit eigenen Lizenzen",
+               "a derivative of MiniMax H3; contains parts by LightX2V and LMS Sharp under licenses of their own")),
+    (r"^minimax_h3_latent_upscaler", "upscaler", lambda: t("Latent-Upscaler für MiniMax H3 (LBH-123-AI)",
+                                                          "latent upscaler for MiniMax H3 (LBH-123-AI)"), "Apache-2.0", True,
+     "https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler", None),
 ]
 _COMPILED = [(re.compile(r[0], re.I), r[1:]) for r in _RULES]
 
 _PART = {"text_encoder": lambda: t("Text-Encoder", "text encoder"), "vae": lambda: "VAE",
          "audio_vae": lambda: t("Ton-VAE", "audio VAE"), "vocoder": lambda: "Vocoder", "lora": lambda: "LoRA",
-         "clip_vision": lambda: t("Bild-Encoder", "image encoder")}
+         "clip_vision": lambda: t("Bild-Encoder", "image encoder"), "upscaler": lambda: "Upscaler"}
 
 
 def _norm(lic: str) -> str:

@@ -97,10 +97,12 @@ en.DirModels=Models:
 de.DirModels=Modelle:
 en.DirInside=Data and model folders must not be inside the program folder (%1).%n%nUninstalling removes the program folder; models and images should survive that. Please choose a folder outside.
 de.DirInside=Daten- und Modellordner dürfen nicht im Programmordner liegen (%1).%n%nDie Deinstallation entfernt den Programmordner; Modelle und Bilder sollen dabei erhalten bleiben. Bitte einen Ordner außerhalb wählen.
-en.NoGpu=No NVIDIA or AMD Radeon graphics card with a driver was found.%n%nNVAI-open computes on an NVIDIA or AMD Radeon card. Without one it installs, but cannot generate anything.%n%nInstall anyway?
-de.NoGpu=Es wurde keine NVIDIA- oder AMD-Radeon-Grafikkarte mit Treiber gefunden.%n%nNVAI-open rechnet auf einer NVIDIA- oder AMD-Radeon-Karte. Ohne sie lässt es sich installieren, erzeugt aber nichts.%n%nTrotzdem installieren?
+en.NoGpu=No NVIDIA, AMD Radeon or Intel Arc graphics card with a driver was found.%n%nNVAI-open computes on an NVIDIA, AMD Radeon or Intel Arc card. Without one it installs, but cannot generate anything.%n%nInstall anyway?
+de.NoGpu=Es wurde keine NVIDIA-, AMD-Radeon- oder Intel-Arc-Grafikkarte mit Treiber gefunden.%n%nNVAI-open rechnet auf einer NVIDIA-, AMD-Radeon- oder Intel-Arc-Karte. Ohne sie lässt es sich installieren, erzeugt aber nichts.%n%nTrotzdem installieren?
 en.AmdGpu=Found: %1%n%nNVAI-open sets up PyTorch with ROCm for AMD Radeon (experimental). It needs a current AMD driver (AMD Software: Adrenalin Edition). The models recommended for this card are marked under "Models"; 3D needs an NVIDIA card.%n%nFLUX 3 and LTX-2.5 need a free Hugging Face account and accepting their license on Hugging Face - the app links to an illustrated guide.
 de.AmdGpu=Gefunden: %1%n%nNVAI-open richtet PyTorch mit ROCm für AMD Radeon ein (experimentell). Nötig ist ein aktueller AMD-Treiber (AMD Software: Adrenalin Edition). Unter „Modelle“ sind die für diese Karte empfohlenen Modelle markiert; 3D braucht eine NVIDIA-Karte.%n%nFLUX 3 und LTX-2.5 brauchen ein kostenloses Hugging-Face-Konto und die Annahme ihrer Lizenz auf Hugging Face - die App verlinkt eine bebilderte Anleitung.
+en.ArcGpu=Found: %1%n%nNVAI-open computes images, videos and sound on Intel Arc through Vulkan (experimental). It needs a current Intel driver (intel.com, "Intel Arc Graphics Windows"). "Models" shows what runs on this card; 3D needs an NVIDIA card.
+de.ArcGpu=Gefunden: %1%n%nNVAI-open rechnet Bilder, Videos und Ton auf Intel Arc über Vulkan (experimentell). Nötig ist ein aktueller Intel-Treiber (intel.com, „Intel Arc Graphics Windows“). Unter „Modelle“ steht, was auf dieser Karte läuft; 3D braucht eine NVIDIA-Karte.
 en.OldDriver=Found: %1%n%nThe graphics driver %2 is too old. NVAI-open needs at least version %3.%nPlease update first via https://www.nvidia.com/drivers%n%nInstall anyway?
 de.OldDriver=Gefunden: %1%n%nDer Grafiktreiber %2 ist zu alt. NVAI-open braucht mindestens Version %3.%nBitte zuerst über https://www.nvidia.com/drivers aktualisieren.%n%nTrotzdem installieren?
 en.NoPhotoCraft=The add-on needs PhotoCraft (tested with 0.23.1), which is not installed here yet.%n%nOpen the download page now?
@@ -158,7 +160,7 @@ Root: HKCU; Subkey: "Software\NV-AI"; ValueType: dword; ValueName: "Port"; Value
 [Icons]
 Name: "{group}\NVAI-open"; Filename: "{app}\server\.venv\Scripts\pythonw.exe"; Parameters: "-m nvai.launcher --open"; WorkingDir: "{app}\server"; IconFilename: "{app}\nvai.ico"
 Name: "{group}\{cm:IconStop}"; Filename: "{app}\server\.venv\Scripts\pythonw.exe"; Parameters: "-m nvai.launcher --stop"; WorkingDir: "{app}\server"; IconFilename: "{app}\nvai.ico"
-Name: "{group}\{cm:IconRepair}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install-runtime.ps1"" -App ""{app}"" -DataDir ""{code:GetDataDir}"" {code:RuntimeSwitches}"; WorkingDir: "{app}"
+Name: "{group}\{cm:IconRepair}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install-runtime.ps1"" -App ""{app}"" -DataDir ""{code:GetDataDir}"" {code:RuntimeSwitches|repair}"; WorkingDir: "{app}"
 Name: "{group}\{cm:IconFirstSteps}"; Filename: "{app}\{cm:FirstStepsFile}"
 #if WithAddon == "1"
 Name: "{group}\{cm:IconAddon}"; Filename: "{app}\addon\.venv\Scripts\pythonw.exe"; Parameters: "-m bridge --launch"; WorkingDir: "{app}\addon"; IconFilename: "{app}\addon\panel\icon.ico"; AppUserModelID: "NVAI.PhotoCraft"; Components: addon
@@ -224,6 +226,9 @@ function RuntimeSwitches(Param: String): String;
 begin
   { The console speaks the language of the setup, the Repair shortcut too (install-runtime.ps1 -Lang). }
   Result := ' -Lang ' + ActiveLanguage;
+  { "Repair NVAI-open": stop NVAI-open while its packages change, and start it again afterwards if it was running. }
+  if Param = 'repair' then
+    Result := Result + ' -Relaunch';
   if WizardIsComponentSelected('mesh3d') then
     Result := Result + ' -With3D';
 #if WithAddon == "1"
@@ -263,15 +268,48 @@ begin
   Result := (Major > {#MinDriverMajor}) or ((Major = {#MinDriverMajor}) and (Minor >= {#MinDriverMinor}));
 end;
 
-{ The Radeon to compute on (a card of its own before the Radeon inside a Ryzen processor), or ''. Asked via WMI,
-  like install-runtime.ps1 does. }
-function AmdCardName: String;
+{ An Intel Arc card of its own: "Arc" and a model number such as A770, B580 or B70. The graphics inside Core Ultra
+  processors are called Arc too: "Arc(TM) Graphics", "Arc(TM) 140V GPU", "Arc(TM) B390 GPU". Same rule as Test-Arc in
+  install-runtime.ps1. }
+function IsArcCard(const Name: String): Boolean;
+var
+  Rest, Token: String;
+  P, I, Digits: Integer;
+begin
+  Result := False;
+  P := Pos('Arc', Name);
+  if P = 0 then
+    exit;
+  Rest := Copy(Name, P + 3, Length(Name)) + ' ';
+  Token := '';
+  for I := 1 to Length(Rest) do
+  begin
+    if ((Rest[I] >= 'A') and (Rest[I] <= 'Z')) or ((Rest[I] >= 'a') and (Rest[I] <= 'z')) or
+       ((Rest[I] >= '0') and (Rest[I] <= '9')) then
+      Token := Token + Rest[I]
+    else
+    begin
+      Digits := 0;
+      while (Digits + 2 <= Length(Token)) and (Token[Digits + 2] >= '0') and (Token[Digits + 2] <= '9') do
+        Digits := Digits + 1;
+      if (Digits >= 2) and (Digits <= 3) and (Token[1] >= 'A') and (Token[1] <= 'E') and
+         ((Length(Token) = Digits + 1) or ((Length(Token) = Digits + 2) and (Token[Length(Token)] = 'M'))) then
+        Result := (Token <> 'B370') and (Token <> 'B390');
+      Token := '';
+    end;
+  end;
+end;
+
+{ The card to compute on without NVIDIA, or '': a Radeon of its own, then an Intel Arc of its own, then the Radeon inside a
+  Ryzen processor. Asked via WMI, like install-runtime.ps1 does. }
+function OtherCardName: String;
 var
   Locator, Service, Items, Item: Variant;
-  I: Integer;
+  I, Rank, Best: Integer;
   Name: String;
 begin
   Result := '';
+  Best := 0;
   try
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
     Service := Locator.ConnectServer('.', 'root\CIMV2');
@@ -280,9 +318,20 @@ begin
     begin
       Item := Items.ItemIndex(I);
       Name := Item.Name;
+      Rank := 0;
       if (Pos('Radeon', Name) > 0) or (Pos('AMD', Name) > 0) then
-        if (Result = '') or (Pos(' RX ', ' ' + Name + ' ') > 0) then
-          Result := Name;
+      begin
+        Rank := 1;
+        if (Pos(' RX ', ' ' + Name + ' ') > 0) or (Pos(' PRO W', Uppercase(Name)) > 0) or (Pos('AI PRO', Uppercase(Name)) > 0) then
+          Rank := 3;
+      end
+      else if IsArcCard(Name) then
+        Rank := 2;
+      if Rank > Best then
+      begin
+        Best := Rank;
+        Result := Name;
+      end;
     end;
   except
     Result := '';
@@ -292,7 +341,7 @@ end;
 function InitializeSetup: Boolean;
 var
   ResultCode: Integer;
-  Version, AmdName: String;
+  Version, OtherName, Text: String;
 begin
   Result := True;
   GpuLine := '';
@@ -300,18 +349,24 @@ begin
     ExecAndLogOutput(ExpandConstant('{sys}\nvidia-smi.exe'),
       '--query-gpu=name,driver_version --format=csv,noheader', '',
       SW_HIDE, ewWaitUntilTerminated, ResultCode, @CaptureFirstLine);
+    { nvidia-smi stays behind when a card was removed without its driver; it then prints an error instead of a card. }
+    if ResultCode <> 0 then
+      GpuLine := '';
   except
     GpuLine := '';
   end;
   if GpuLine = '' then
   begin
-    { No NVIDIA card: an AMD Radeon is supported too (ROCm, install-runtime.ps1). }
-    AmdName := AmdCardName;
-    if AmdName <> '' then
+    { No NVIDIA card: AMD Radeon (ROCm) and Intel Arc (Vulkan, since 1.9.15 named here) work too, install-runtime.ps1. }
+    OtherName := OtherCardName;
+    if OtherName <> '' then
     begin
-      Log('GPU: ' + AmdName + ' (AMD, ROCm)');
-      Result := SuppressibleMsgBox(FmtMessage(CustomMessage('AmdGpu'), [AmdName]),
-        mbInformation, MB_OKCANCEL, IDOK) = IDOK;
+      Log('GPU: ' + OtherName);
+      if IsArcCard(OtherName) then
+        Text := CustomMessage('ArcGpu')
+      else
+        Text := CustomMessage('AmdGpu');
+      Result := SuppressibleMsgBox(FmtMessage(Text, [OtherName]), mbInformation, MB_OKCANCEL, IDOK) = IDOK;
     end
     else
       Result := SuppressibleMsgBox(CustomMessage('NoGpu'), mbConfirmation, MB_YESNO, IDYES) = IDYES;

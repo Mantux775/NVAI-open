@@ -114,11 +114,16 @@ them are fine as references, not as training data. Train from Qwen-Image-Edit-25
 own photos or drawings: the rabbit Somi of the [short film](SHORT_FILM.md) started again from a hand sketch for that
 reason ([how the Somi LoRAs were made](LORAS.md#how-the-somi-loras-were-made)).
 
-Both together work too: a LoRA for the face, cards for vehicles and props.
+**A LoRA as a card (since 1.9.15):** "+ Character from LoRA …" (in the project settings, in a scene, or under Generate →
+Character sheets) makes a card from a LoRA, with name, main image, description and strength if it was trained in
+NVAI-open. Its main image comes from Qwen-Image-2512 with the LoRA, the other views from FLUX 3 with that image as the
+reference. So both kinds sit side by side in one project, and with pictures on the card FLUX 3 keeps the character too,
+for example next to vehicles and props that only have pictures.
 
 ## For agents over MCP
 
-`studio_command` with `character.add` (kind and an English description with every feature), then `cast_generate`
+`studio_command` with `character.add` (kind and an English description with every feature; or `from_lora` with the id of
+a LoRA, and `scene` to put the character into a scene at once), then `cast_generate`
 role `main`, let the user choose (`ask_user_choice`), then each view; `cast_sheet` composes the sheet for MiniMax H3.
 Start images take the chosen views as `reference_asset_ids`. Details: [CLAUDE_CODE.md](CLAUDE_CODE.md).
 

@@ -148,7 +148,7 @@ onto a scene becomes its take.
 
 ![The project in the Studio: the shots on the Picture lane, the voice line below shot 4, the music across the whole film; below, the edit with the chosen takes](images/short-film-studio.jpg)
 
-- **Project:** 1920 × 1080 at 24 fps. Video scenes on **Standard, faster**: the flat drawing style was already sharp
+- **Project:** 1920 × 1080 at 24 fps. Quality of the video scenes: **Faster**; the flat drawing style was already sharp
   in standard quality, and DFR takes about three times as long.
 - **One video scene per shot** with LTX-2.5 and one paragraph of prompt: style, framing, the action with verbs, what
   stays still, the camera, the sound. Under **Characters in the picture**, Somi is ticked; the orange note only

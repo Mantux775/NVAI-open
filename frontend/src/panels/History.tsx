@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Asset, type AssetFolder, type Job, type ModelInfo, type ServerEvent } from '../api'
 import { AssetView } from '../components/AssetView'
+import { CompareButton, CompareStage, comparableMedia, compareItems } from '../components/CompareStage'
 import { FolderIcon } from '../components/FolderIcon'
 import { OutputBadge, badgeOf, useOutputBadges } from '../components/LicenseBadge'
 import { againLabel } from '../flow/JobDock'
@@ -52,6 +53,13 @@ export function HistoryPanel({ event }: Props) {
   const badges = useOutputBadges()
   // Aufgeklappte Prompts (Job-IDs): lange Video-Prompts passen nicht in eine Zeile.
   const [openPrompts, setOpenPrompts] = useState<Set<string>>(() => new Set())
+  // Vergleich über Aufträge hinweg (seit 1.9.15): anderer Seed, andere Einstellung, anderes Modell
+  const [versus, setVersus] = useState<Asset[]>([])
+  const [versusOpen, setVersusOpen] = useState(false)
+  const inVersus = (a: Asset) => versus.some((x) => x.id === a.id)
+  const toggleVersus = (a: Asset) => setVersus((list) => (list.some((x) => x.id === a.id) ? list.filter((x) => x.id !== a.id) : [...list, a]))
+  const versusTitle = (a: Asset) => (inVersus(a) ? t('Aus dem Vergleich nehmen', 'Take out of the comparison')
+    : t('Zum Vergleich vormerken, auch aus verschiedenen Einträgen', 'Mark for comparison, also across entries'))
   const togglePrompt = (id: string) => {
     // Beim Markieren von Text nicht zuklappen.
     if (window.getSelection()?.toString()) return
@@ -68,6 +76,7 @@ export function HistoryPanel({ event }: Props) {
   const [limit, setLimit] = useState(PAGE)
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
+  const [ready, setReady] = useState(false)  // vor der ersten Antwort „lädt“ statt „Noch nichts generiert“
 
   const ask = useRef(0)  // seit 1.8.2: nur die Antwort auf die letzte Anfrage zählt (wie Bin.load)
   const load = useCallback(async () => {
@@ -83,6 +92,7 @@ export function HistoryPanel({ event }: Props) {
     setHasMore(js.length > limit)
     const list = js.slice(0, limit)
     setJobs(list)
+    setReady(true)
     // Dateien nur für Einträge holen, die neu sind oder sich geändert haben (beim Weiterblättern sonst
     // jedes Mal für alle bis zu einige hundert Anfragen).
     const done = list.filter((j) => j.status === 'done' && j.asset_ids.length)
@@ -97,8 +107,21 @@ export function HistoryPanel({ event }: Props) {
   }, [limit, folder])
 
   useEffect(() => {
-    load()
+    load().catch((e) => {
+      setReady(true)
+      setError(e instanceof Error ? e.message : String(e))
+    })
   }, [load])
+
+  // Vorschau mit Esc schließen, wie die große Ansicht unter „Generieren“ (seit 1.9.15)
+  useEffect(() => {
+    if (!selected) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelected(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selected])
 
   const loadMore = async () => {
     setLoadingMore(true)
@@ -157,6 +180,23 @@ export function HistoryPanel({ event }: Props) {
     }
   }
 
+  // MiniMax-Clip aus „Bestes Bild“ finalisieren (seit 1.9.15): nur der zweite Durchgang neu, mit den vollen Stufen
+  const canFinalize = (a: Asset) => a.kind === 'video' && !!a.meta?.latent
+    && (a.meta?.refine as { way?: string } | undefined)?.way !== 'full'
+  const finalize = async (asset: Asset) => {
+    setError(null)
+    try {
+      await api.finalizeVideo({ asset_id: asset.id })
+      setMessage(t('Finalisieren läuft: Das Ergebnis erscheint oben im Verlauf, im selben Ordner wie der Clip (5 s rund '
+          + '4 Minuten auf einer RTX 5060 Ti). Der Clip bleibt.',
+        'Finalizing is running: the result shows up at the top of the History, in the same folder as the clip (5 s take '
+          + 'about 4 minutes on an RTX 5060 Ti). The clip stays.'))
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
   const removeAsset = async (asset: Asset) => {
     setBusy(true)
     setError(null)
@@ -166,6 +206,7 @@ export function HistoryPanel({ event }: Props) {
         t(`Datei gelöscht — ${res.freed_mb} MB frei`, `File deleted — ${res.freed_mb} MB freed`),
       )
       setSelected(null)
+      setVersus((list) => list.filter((x) => x.id !== asset.id))
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -268,7 +309,7 @@ export function HistoryPanel({ event }: Props) {
       {message && <div className="notice">{message}</div>}
 
       {!jobs.length && (
-        <div className="placeholder">{t('Noch nichts generiert.', 'Nothing generated yet.')}</div>
+        <div className="placeholder">{ready ? t('Noch nichts generiert.', 'Nothing generated yet.') : t('lädt …', 'loading …')}</div>
       )}
 
       {shown.map((job) => {
@@ -327,6 +368,7 @@ export function HistoryPanel({ event }: Props) {
                   <FolderIcon size={12} /> {inFolder.split('/').pop()}
                 </span>
               )}
+              <CompareButton assets={list} title={prompt || undefined} />
               <span className="muted small">
                 {new Date(job.created_at * 1000).toLocaleString(locale())}
               </span>
@@ -361,15 +403,20 @@ export function HistoryPanel({ event }: Props) {
               <div className="asset-mix">
                 {list.map((a) =>
                   a.kind === 'image' || a.kind === 'upload' ? (
-                    <button
-                      key={a.id}
-                      className="card as-button"
-                      onClick={() => setSelected(a)}
-                      title={a.prompt}
-                    >
-                      <img src={a.url} alt="" loading="lazy" />
-                      <OutputBadge model={badgeOf(badges, a)} />
-                    </button>
+                    <div key={a.id} className="hist-cell">
+                      <button
+                        className="card as-button"
+                        onClick={() => setSelected(a)}
+                        title={a.prompt}
+                      >
+                        <img src={a.url} alt="" loading="lazy" />
+                        <OutputBadge model={badgeOf(badges, a)} />
+                      </button>
+                      {comparableMedia(a) && (
+                        <button type="button" className={`hist-cmp${inVersus(a) ? ' on' : ''}`} aria-pressed={inVersus(a)} title={versusTitle(a)}
+                          aria-label={versusTitle(a)} onClick={() => toggleVersus(a)}>⇄</button>
+                      )}
+                    </div>
                   ) : (
                     <div key={a.id} className="card result wide">
                       <AssetView asset={a} compact />
@@ -381,6 +428,28 @@ export function HistoryPanel({ event }: Props) {
                           <a href={a.url} download>
                             {t('Download', 'Download')}
                           </a>
+                          {comparableMedia(a) && (
+                            <>
+                              {' · '}
+                              <button className="link-btn" aria-pressed={inVersus(a)} onClick={() => toggleVersus(a)} title={versusTitle(a)}>
+                                {inVersus(a) ? t('✓ im Vergleich', '✓ in comparison') : t('⇄ Vormerken', '⇄ Mark')}
+                              </button>
+                            </>
+                          )}
+                          {canFinalize(a) && (
+                            <>
+                              {' · '}
+                              <button
+                                className="link-btn"
+                                onClick={() => finalize(a)}
+                                disabled={busy}
+                                title={t('Zweiter Durchgang noch einmal mit den vollen Stufen von NVIDIAs Refiner: feinere Haut, Haare und Stoffe; Lippen, Augen und Ton bleiben',
+                                  'The second pass again with the full steps of NVIDIA’s refiner: finer skin, hair and fabric; lips, eyes and sound stay')}
+                              >
+                                {t('Finalisieren', 'Finalize')}
+                              </button>
+                            </>
+                          )}
                           {canUpscale(a) && (
                             <>
                               {' · '}
@@ -425,11 +494,31 @@ export function HistoryPanel({ event }: Props) {
         </div>
       )}
 
+      {versus.length > 0 && (
+        <div className="hist-versus" role="status">
+          <span>
+            <b>{t('Vergleich', 'Comparison')}: {versus.length}</b>{' '}
+            <span className="muted small">
+              {versus.length < 2 ? t('noch eine Fassung vormerken (⇄)', 'mark one more version (⇄)')
+                : new Set(versus.map(comparableMedia)).size > 1 ? t('Bilder und Videos zusammen: Ein Bild steht still', 'Pictures and videos together: a picture stands still')
+                  : t('in der Reihenfolge des Vormerkens', 'in the order you marked them')}
+            </span>
+          </span>
+          <button type="button" className="btn small primary" disabled={versus.length < 2} onClick={() => setVersusOpen(true)}>
+            ⇄ {t('Vergleichen', 'Compare')}
+          </button>
+          <button type="button" className="btn small ghost" onClick={() => setVersus([])}>{t('Leeren', 'Clear')}</button>
+        </div>
+      )}
+      {versusOpen && versus.length > 1 && (
+        <CompareStage title={t('Vergleich', 'Comparison')} items={compareItems(versus)} onClose={() => setVersusOpen(false)} />
+      )}
+
       {selected && (
         <div className="lightbox" onClick={() => setSelected(null)}>
           <img src={selected.url} alt={selected.prompt} />
           <div className="lightbox-meta" onClick={(e) => e.stopPropagation()}>
-            <p>{selected.prompt}</p>
+            <div className="lightbox-text" tabIndex={0}>{selected.prompt}</div>
             <p className="muted small">
               <OutputBadge model={badgeOf(badges, selected)} />{' '}
               {selected.model_id} · seed {String(selected.meta.seed ?? '?')} · {selected.filename}
@@ -438,6 +527,11 @@ export function HistoryPanel({ event }: Props) {
               <a className="btn small" href={selected.url} download>
                 {t('Herunterladen', 'Download')}
               </a>
+              {comparableMedia(selected) && (
+                <button className="btn small ghost" aria-pressed={inVersus(selected)} title={versusTitle(selected)} onClick={() => toggleVersus(selected)}>
+                  {inVersus(selected) ? t('✓ im Vergleich', '✓ in comparison') : t('⇄ Vormerken', '⇄ Mark')}
+                </button>
+              )}
               <button
                 className="btn small ghost danger-text"
                 onClick={() => removeAsset(selected)}

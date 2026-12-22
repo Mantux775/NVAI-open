@@ -423,7 +423,8 @@ def delete_later_files() -> int:
 # Angaben in meta, die eine Datei neben dem Asset nennen (relativ zum Asset-Ordner wie filename): verlustfreie Kopie,
 # Browser-Vorschau, Vergleichsclip einer VHS-Vorschau, Verfolgungs-Vorschau von „Produktdruck wiederherstellen“.
 # Löschen, Verschieben und Umbenennen nehmen sie mit.
-FILE_KEYS = ("master", "preview", "vhs_before", "print_track", "subtitles")  # subtitles: SRT eines Exports (1.6.0)
+# latent: Latent des ersten Durchgangs von MiniMax „Bestes Bild“ (seit 1.9.15), daraus rechnet „Finalisieren“
+FILE_KEYS = ("master", "preview", "vhs_before", "print_track", "subtitles", "latent")  # subtitles: SRT eines Exports
 
 
 def _asset_files(asset: Asset) -> list[str]:

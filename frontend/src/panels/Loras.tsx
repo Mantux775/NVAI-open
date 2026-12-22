@@ -145,6 +145,10 @@ function OwnLoras({ models, onChanged }: { models: ModelInfo[]; onChanged: () =>
           </div>
         ))}
       </div>
+      {own.length > 0 && (
+        <p className="hint small">{t('Als Figur nutzen: im Studio unter „Charakterkarten“, im Projekt oder in einer Szene, „+ Figur aus LoRA“ wählen. Bei hier trainierten kommen Bild, Beschreibung und Stärke mit.',
+          'Use one as a character: in the Studio under “Character cards”, in the project or in a scene, choose “+ Character from LoRA”. For LoRAs trained here, picture, description and strength come along.')}</p>
+      )}
       {error && <p className="error">{error}</p>}
       <LoraUpload catalog={models} onDone={onChanged} />
     </section>

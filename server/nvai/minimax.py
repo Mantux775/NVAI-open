@@ -32,6 +32,28 @@ TELA_INT4_REPO = "sfumato-ai/MiniMax-H3-INT4"
 TELA_INT4_REV = "8d84e5ea06fcb341efb78478c2f5a947452f34d9"
 TELA_INT4 = "tela_int4"
 TELA_INT4_LIMITS = {"min_compute": 8.6, "max_compute": 12.0, "max_ram_gb": 40.0, "max_vram_gb": 20.0}
+# Schreibt „Prompt ausbauen“ im MiniMax-Format (seit 1.9.15, jobs.minimax_writer): das unveränderte Qwen3.5-9B aus dem Paket
+# von MOSS-Image, Apache-2.0; liest das Startbild mit
+WRITER, WRITER_FILE = "minimax_writer", "qwen3.5_9b_w4a8_gptq.safetensors"
+WRITER_ENTRY = {"repo": "Comfy-Org/MOSS-Image", "file": f"text_encoders/{WRITER_FILE}", "target": "text_encoders",
+                "optional": WRITER}
+# „Bestes Bild“ (seit 1.9.15, tela.REFINE_WAYS): zwei Durchgänge mit tela. Der erste rechnet 1280 × 704 und vergrößert das
+# Latent mit dem Latent-Upscaler von LBH-123-AI (3D v1, Apache-2.0) um 1,5, der zweite zeichnet mit NVIDIAs Refiner
+# (Open-H3-Regenerate-2K; hier die verkleinerte LoRA von sandpies, Rang 256) feine Details nach. Gemessen auf der
+# RTX 5060 Ti: 5,2 s in 1920 × 1056 in rund 6,6 min statt 12,5 min in einem Durchgang.
+REFINE = "refine"
+REFINER_REPO, REFINER_REV = "sandpies/ComfyUI-H3-Video-Upsampler", "974827403a27eb5bc29904d2fa07b78c59b05ab6"
+REFINER_FILE = "open_h3_regenerate_2k_r256pp_bf16.safetensors"
+UPSCALER_REPO, UPSCALER_REV = "LBH-123-AI/Minimax_h3_latent_Upscaler", "ac1ced10fad08fc720546129b2470cbc1d9979dc"
+UPSCALER_FILE = "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"
+REFINE_FILES = [
+    {"repo": REFINER_REPO, "file": f"lora/{REFINER_FILE}", "target": "loras", "revision": REFINER_REV,
+     "optional": REFINE, "min_compute": 8.6},
+    {"repo": UPSCALER_REPO, "file": f"minimax_h3_latent_upscaler_3d_conv_v1/{UPSCALER_FILE}",
+     "target": "latent_upscale_models", "revision": UPSCALER_REV, "optional": REFINE, "min_compute": 8.6},
+]
+REFINE_GB = 4.5            # beide Dateien zusammen
+REFINE_MIN_RAM_GB = 40.0   # vorgewählt nur mit mehr als 32 GB: im Lauf waren 30 bis 35 GB belegt
 WORKFLOW = "minimax_h3"
 MODEL_ID = "minimax-h3-fl2va-int8"
 # Die offenen Gewichte rechnen mit 24 fps; der Ton entsteht fuer genau diese Laenge.
@@ -59,28 +81,37 @@ SPARSE_METHODS = ["sol-attn"] + (["veda"] if (config.COMFY_ROOT / "custom_nodes"
 # (und auf AMD) aus Auswahl und Empfehlung.
 MIN_COMPUTE = {"sol-attn": 8.0, "veda": 8.0, "int8_attention": 7.5}
 
+# Reihenfolge (22.12.2026): Das erste Format gilt, wenn niemand eines wählt (Generieren, MCP). Bis 1.9.14 stand 864 × 480
+# vorn, obwohl H3 für 768p gebaut ist (Modellkarte: „native 768p“); darüber kommt laut ComfyUIs Anleitung kein Detail dazu.
+# Eigene Messung zu 1080p: je 32 x 32 Pixel ein Token; ein Gesicht ab den Knien (~105 px in 768p) verlor die Pupillen schon
+# in Bild 0, in 1080p blieben sie. Zeit mit tela INT8 für 5,2 s: 306 s in 768p, 752 s in 1080p (RTX 5060 Ti).
 SIZES = [
-    {"label": "864 × 480 — 16:9, am schnellsten (fremd gemessen: 5 s in rund 10,5 min)", "w": 864, "h": 480},
-    {"label": "960 × 544 — 16:9 (fremd gemessen: 5 s in rund 13,5 min)", "w": 960, "h": 544},
-    {"label": "1344 × 768 — 16:9, natives 768p, Entwurf (gemessen, 20 Schritte: 5,2 s in rund 8 min)", "w": 1344, "h": 768},
-    # Final: je 32 x 32 Pixel ein Token; ein Gesicht ab den Knien (~105 px in 768p) verlor die Pupillen
-    # schon in Bild 0, in 1080p blieben sie (RTX 5060 Ti, 73 Bilder, 20 Schritte: 1090 s mit sol-attn allein,
-    # 672 s mit der Vorwahl sol-attn + INT8-Attention, 15,1 GB von 16 GB; 768p entsprechend 653 und 483 s)
-    {"label": "1920 × 1088 — 16:9, final 1080p (gemessen, 20 Schritte: 3 s in rund 11 min, 15,1 GB)", "w": 1920, "h": 1088},
-    {"label": "480 × 864 — 9:16, hochkant, am schnellsten", "w": 480, "h": 864},
-    {"label": "768 × 1344 — 9:16, hochkant, natives 768p (nicht gemessen)", "w": 768, "h": 1344},
+    {"label": "1344 × 768 — 16:9, empfohlen: dafür ist H3 gebaut", "w": 1344, "h": 768},
+    {"label": "1920 × 1088 — 16:9, 1080p: hält auch kleinere Gesichter, rund 2,5-mal so lang", "w": 1920, "h": 1088},
+    {"label": "960 × 544 — 16:9, Entwurf", "w": 960, "h": 544},
+    {"label": "864 × 480 — 16:9, schneller Entwurf", "w": 864, "h": 480},
+    {"label": "768 × 1344 — 9:16, hochkant, empfohlen", "w": 768, "h": 1344},
+    {"label": "480 × 864 — 9:16, hochkant, schneller Entwurf", "w": 480, "h": 864},
+]
+# Formate von „Bestes Bild“ (features.refine): Größe des Ergebnisses, der erste Durchgang rechnet zwei Drittel davon
+REFINE_SIZES = [
+    {"label": "1920 × 1056 — 16:9, Bestes Bild (zwei Durchgänge), empfohlen", "w": 1920, "h": 1056, "quality": REFINE},
+    {"label": "1056 × 1920 — 9:16, hochkant, Bestes Bild (zwei Durchgänge)", "w": 1056, "h": 1920, "quality": REFINE},
 ]
 SIZE_LABELS = {
-    SIZES[0]["label"]: "864 × 480 — 16:9, fastest (measured by others: 5 s in about 10.5 min)",
-    SIZES[1]["label"]: "960 × 544 — 16:9 (measured by others: 5 s in about 13.5 min)",
-    SIZES[2]["label"]: "1344 × 768 — 16:9, native 768p, draft (measured, 20 steps: 5.2 s in about 8 min)",
-    SIZES[3]["label"]: "1920 × 1088 — 16:9, final 1080p (measured, 20 steps: 3 s in about 11 min, 15.1 GB)",
-    SIZES[4]["label"]: "480 × 864 — 9:16, portrait, fastest",
-    SIZES[5]["label"]: "768 × 1344 — 9:16, portrait, native 768p (not measured)",
+    REFINE_SIZES[0]["label"]: "1920 × 1056 — 16:9, best picture (two passes), recommended",
+    REFINE_SIZES[1]["label"]: "1056 × 1920 — 9:16, portrait, best picture (two passes)",
+    SIZES[0]["label"]: "1344 × 768 — 16:9, recommended: what H3 is built for",
+    SIZES[1]["label"]: "1920 × 1088 — 16:9, 1080p: keeps smaller faces too, takes about 2.5 times as long",
+    SIZES[2]["label"]: "960 × 544 — 16:9, draft",
+    SIZES[3]["label"]: "864 × 480 — 16:9, quick draft",
+    SIZES[4]["label"]: "768 × 1344 — 9:16, portrait, recommended",
+    SIZES[5]["label"]: "480 × 864 — 9:16, portrait, quick draft",
 }
-# Entwurf und Final (seit 1.1.0): erst im Entwurf rechnen, den besten Take mit gleichem Seed final; länger als 73
-# Bilder in 1080p ist auf 16 GB
-# nicht gemessen
+BEST_SIZE = [1344, 768]
+# Entwurf und Final (seit 1.1.0): erst im Entwurf rechnen, den besten Take mit gleichem Seed final. final_max_frames gilt
+# auf Karten unter 24 GB: 73 Bilder mit ComfyUI, mit tela TELA_FINAL_FRAMES (1080p am Stück bis 7,3 s; registry setzt es)
+TELA_FINAL_FRAMES = 175
 DRAFT_FINAL = {"draft": {"w": 1344, "h": 768}, "final": {"w": 1920, "h": 1088}, "final_max_frames": 73}
 
 # Lizenz I.3/I.5 und V.4 sichtbar machen; das Antragsformular gilt laut MiniMax' Modellkarte "only for USA/EU/UK/South
@@ -113,21 +144,25 @@ TEMPO_NOTE_EN = " · tends to slow motion: describe the pace in the prompt"
 
 FEATURES: dict[str, Any] = {
     "start_image": "optional",
+    "negative_prompt": False,       # rechnet bei CFG 1 ohne Negativprompt, das Feld täuschte eine Wirkung vor
     "fps": FPS, "max_seconds": 15,
     "default_frames": DEFAULT_FRAMES, "min_frames": FRAME_REST, "max_frames": MAX_FRAMES,
     "frame_step": FRAME_STEP, "frame_rule": "17k+5",
     "sparse_attention": SPARSE_METHODS, "int8_attention": True, "min_compute": MIN_COMPUTE,
     "sizes": SIZES, "draft_final": DRAFT_FINAL,
     "prompt_hint": (
-        "Ein Block in ganzen englischen Sätzen: zuerst Stil und Look, dann die Szene; mehrere Einstellungen als "
-        "Zeitleiste („[0s-2s] Shot 1: …“) mit der Kamera; zuletzt der Ton: Dialog in Anführungszeichen mit "
-        "Sprecher, Geräusche, Musik. Mit Startbild beschreiben, was ab dem Bild geschieht. Vorgewählt sind 20 "
-        "Schritte (16 sparen ein Fünftel); von den Turbo-LoRAs wird abgeraten." + TEMPO_HINT),
+        "Der Prompt entscheidet hier am meisten. Ganze englische Sätze in dieser Reihenfolge: Stil und "
+        "Einstellungsgröße, dann das Startbild, wie es ist (Personen, Gegenstände, Anzahl, Licht), dann der Zeit nach, was "
+        "geschieht, zuletzt die Kamera („The camera holds a static shot.“). Nur nennen, was im Startbild ganz zu sehen "
+        "ist, nichts verneinen. Gesprochenes wörtlich in Anführungszeichen, Geräusche als „Audio: …“. „Prompt ausbauen“ "
+        "schreibt das aus einer Idee und liest das Startbild mit. Mehrere Einstellungen: „[0s-3s] … [3s-5s] …“. "
+        "Vorgewählt sind 20 Schritte (16 sparen ein Fünftel); von den Turbo-LoRAs wird abgeraten." + TEMPO_HINT),
     "placeholder": (
-        "Cinematic live-action look, overcast morning light. A fisherman in a yellow raincoat hauls a wet net into "
-        "a small wooden boat while gulls circle above. [0s-3s] Medium shot from the side, the camera slowly pushes "
-        "in. [3s-5s] Close-up of his hands pulling the net over the gunwale. Audio: waves slapping the hull, crying "
-        "gulls, gusting wind, the creak of the boat."),
+        "Live-action, cinematic. A medium close-up frames an old fisherman with a short white beard, a navy wool cap and "
+        "a yellow oilskin jacket, seated on a crate with a green net across his knees. Behind him the white hull of a "
+        "moored boat, out of focus; low morning sun comes from the right. He pulls the net tight, ties a quick knot, "
+        "looks up at the camera and says in a deep, calm voice: \"Tomorrow we go out again.\" Steam drifts from a tin cup, "
+        "the boat rocks gently. The camera holds a static shot. Audio: water against the hull, creaking rope, gulls."),
 }
 
 # Ref2VA: eigene Gewichte (minimax_h3_ref2va_*), bis zu 9 Referenzbilder; im Prompt <Picture 1>, <Picture 2> … in der
@@ -182,7 +217,14 @@ TESTED_EN: dict[str, str] = {
     "minimax-h3-tiny-17b-fewstep-ref2va": "Measured (5.2 s at 864 × 480, one reference, with sol-attn + INT8): 140 s",
 }
 # </messreihe>
-FEATURES["tested"] = TESTED.get(MODEL_ID, "")
+# Die Reihe oben lief über ComfyUI; auf RTX 30/40/50 rechnet tela (seit 1.9.11), dessen Zeiten stehen unter dem Modell
+TELA_TESTED = ("Gemessen auf einer RTX 5060 Ti, 5,2 s: Bestes Bild (zwei Durchgänge, 1920 × 1056) in 6,6 min, danach "
+               "Finalisieren in 4,3 min · 1344 × 768 in 4,4 min (NVFP4) oder 5,1 min (INT8), mit ComfyUI in 8,1 min · "
+               "Turbo-LoRAs nicht empfohlen")
+TELA_TESTED_EN = ("Measured on an RTX 5060 Ti, 5.2 s: best picture (two passes, 1920 × 1056) in 6.6 min, then finalizing in "
+                  "4.3 min · 1344 × 768 in 4.4 min (NVFP4) or 5.1 min (INT8), with ComfyUI in 8.1 min · turbo LoRAs not "
+                  "recommended")
+FEATURES["tested"] = TELA_TESTED
 # Vorgewaehlt (features.recommended, seit 1.7.1): 20 Schritte mit sol-attn + INT8-Attention, keine Turbo-LoRA. Gemessen
 # auf einer RTX 5060 Ti: 5,2 s in 1344 × 768 in 483 s, 3 s in 1920 × 1088 in 672 s. Bis 1.7.0 war Turbo 8 v1.1
 # vorgewaehlt (269 s): in 1080p fehlten damit Nebenhandlung (kein Dampf) und viel vom Ton, mit einem NVFP4-Transformer
@@ -190,11 +232,12 @@ FEATURES["tested"] = TESTED.get(MODEL_ID, "")
 # Studio und MCP bekommen sie vom Server (GenerateVideoRequest.recommended), solange der Auftrag nichts anderes sagt.
 TURBO_FL2V = "minimax-h3-turbo-fl2v-8step-v1.1-768p"
 TURBO_REF2V = "minimax-h3-turbo-ref2v-8step-v1.1-768p"
-FEATURES["recommended"] = {"sparse_attention": "sol-attn", "int8_attention": True}
+FEATURES["recommended"] = {"size": BEST_SIZE, "sparse_attention": "sol-attn", "int8_attention": True}
 
 FEATURES_REF: dict[str, Any] = {
+    "negative_prompt": False,
     "tested": TESTED.get(MODEL_ID_REF, ""),
-    "recommended": {"sparse_attention": "sol-attn", "int8_attention": True},
+    "recommended": {"size": BEST_SIZE, "sparse_attention": "sol-attn", "int8_attention": True},
     "references": REF_LIMIT,
     "fps": FPS, "max_seconds": 15,
     "default_frames": DEFAULT_FRAMES, "min_frames": FRAME_REST, "max_frames": MAX_FRAMES,
@@ -247,7 +290,7 @@ FEATURES_TINY: dict[str, Any] = {
     **FEATURES_REF,
     "distilled": {"steps": TINY_STEPS, "fixed": True, "sampler": "euler", "sigmas_node": "H3TinyFewStepSigmas"},
     "sparse_attention": ["sol-attn"],
-    "recommended": {},
+    "recommended": {"size": [864, 480]},
     # Kein Vorlagenvideo: jobs._prepare_layout reicht es nur bei der Referenz-Fassung weiter, H3-Tiny lehnte es ab
     # (gefunden 6.12.2026 beim Eintrag „Blocking“); ungetestet, deshalb aus statt freigeschaltet
     "guide_video": False,
@@ -387,6 +430,8 @@ MODELS: list[dict[str, Any]] = [
              "revision": TELA_NVFP4_REV, "optional": TELA_NVFP4, "min_compute": 12.0},
             {"repo": TELA_INT4_REPO, "file": "dit/minimax-h3-fl2va-int4.safetensors", "target": "diffusion_models",
              "revision": TELA_INT4_REV, "optional": TELA_INT4, **TELA_INT4_LIMITS},
+            *REFINE_FILES,
+            WRITER_ENTRY,
             # Die Turbo-LoRA v1.0 aus Comfy-Orgs Paket lädt das Modell seit 1.7.1 nicht mehr mit (nicht empfohlen: in
             # 1080p fehlten Nebenhandlung und Ton); wer sie will, lädt sie als eigene LoRA.
         ],
@@ -414,15 +459,17 @@ MODELS: list[dict[str, Any]] = [
             "LTX-2.5. Fremd gemessen: 5 s in 864 × 480 rund 633 s, in 960 × 544 rund 809 s. Berichte: Gesichter "
             "zerfallen in weiten Einstellungen; nach jeder Prompt-Änderung lädt ComfyUI das Modell neu von der Platte."
         ),
-        "pros": ["Video mit Stereoton (Stimmen, Geräusche, Musik) in einem Durchgang",
+        "pros": ["Video mit Stereoton (Stimmen, Geräusche, Musik)",
+                 "Bestes Bild in 1080p: zwei Durchgänge mit NVIDIAs Refiner, 5,2 s in 6,6 min (RTX 5060 Ti, mit tela)",
                  "5 bis 15 s am Stück, 24 fps", "Startbild als erstes Bild",
                  "Folgte im Test der Beschreibung genauer als LTX-2.5",
                  "16 statt 20 Schritte sparen ein Fünftel (in 1080p praktisch dasselbe Video)"],
         "cons": ["Lizenz: ohne eigene Lizenz von MiniMax in der EU, Großbritannien, Südkorea und den USA verboten, "
                  "auch privat; Ergebnisse nicht veröffentlichen",
                  "Rund 37 GB Download",
-                 "Langsam: 37 min für 9,4 s in 1344 × 576 (LTX-2.5: rund 7 min in 1920 × 832)",
-                 "Höchstens 768p",
+                 "In ComfyUI langsam (8 statt 4 bis 5 min für 5,2 s in 1344 × 768)",
+                 "Ein Durchgang trägt nur bis 768p; „Bestes Bild“ braucht zwei Zusatzdateien (4,5 GB) und tela",
+                 "Ruhiger als LTX-2.5: Köpfe, Körper und Mimik bewegen sich deutlich weniger",
                  "Gesichter zerfallen in weiten Einstellungen (Bericht)"],
         "features": FEATURES,
     },
@@ -582,25 +629,29 @@ EN: dict[str, dict[str, Any]] = {
             "Reports: faces fall apart in wide shots; after every prompt change ComfyUI loads the model from disk "
             "again."
         ),
-        "pros": ["Video with stereo sound (voices, effects, music) in one pass",
+        "pros": ["Video with stereo sound (voices, effects, music)",
+                 "Best picture in 1080p: two passes with NVIDIA's refiner, 5.2 s in 6.6 min (RTX 5060 Ti, with tela)",
                  "5 to 15 s in one go, 24 fps", "Start image as the first frame",
                  "Followed the description more closely than LTX-2.5 in the test",
                  "16 instead of 20 steps save a fifth (at 1080p practically the same video)"],
         "cons": ["License: prohibited in the EU, the UK, South Korea and the USA without a separate license from "
                  "MiniMax, private use included; do not publish results",
                  "About 37 GB download",
-                 "Slow: 37 min for 9.4 s at 1344 × 576 (LTX-2.5: about 7 min at 1920 × 832)",
-                 "768p at most",
+                 "Slow in ComfyUI (8 instead of 4 to 5 min for 5.2 s at 1344 × 768)",
+                 "One pass is only enough up to 768p; “Best picture” needs two extra files (4.5 GB) and tela",
+                 "Calmer than LTX-2.5: heads, bodies and faces move clearly less",
                  "Faces fall apart in wide shots (report)"],
         "warning": WARNING_EN,
         "license_badge": LICENSE_BADGE_EN,
         "output_badge": OUTPUT_BADGE_EN,
         "features": {
             "prompt_hint": (
-                "One block of full English sentences: style and look first, then the scene; several shots as a "
-                "timeline (\"[0s-2s] Shot 1: …\") with the camera; the sound last: dialogue in quotation marks "
-                "with the speaker, effects, music. With a start image, describe what happens from that frame on. "
-                "20 steps are preselected (16 save a fifth); the turbo LoRAs are not recommended." + TEMPO_HINT_EN),
+                "The prompt decides most here. Full English sentences in this order: style and shot size, then the start "
+                "image as it is (people, objects, how many, light), then what happens in time order, the camera last "
+                "(\"The camera holds a static shot.\"). Name only what the start image shows completely, negate nothing. "
+                "Spoken words word for word in quotation marks, sounds as \"Audio: …\". “Expand prompt” writes this from "
+                "an idea and reads the start image. Several shots: \"[0s-3s] … [3s-5s] …\". 20 steps are preselected (16 "
+                "save a fifth); the turbo LoRAs are not recommended." + TEMPO_HINT_EN),
         },
     },
     MODEL_ID_REF: {
@@ -770,6 +821,7 @@ EN[MODEL_ID_TINY] = {
 # Gemessene Zeiten auch auf Englisch (registry.localized fuehrt features zusammen)
 for _id in [MODEL_ID, MODEL_ID_REF, MODEL_ID_FAST, MODEL_ID_TINY] + [e["id"] for e in TURBO_LORAS]:
     EN[_id].setdefault("features", {})["tested"] = TESTED_EN.get(_id, "")
+EN[MODEL_ID]["features"]["tested"] = TELA_TESTED_EN
 
 
 def _turbo(entry: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
@@ -860,8 +912,8 @@ def _head(entry: dict[str, Any], p: dict[str, Any], workflow: str) -> tuple[dict
                            f"MiniMax H3 runs at {FPS} fps; please pass fps={FPS}."))
     turbo = _turbo(entry, p)
     v = {"seed": wf._seed(p), "fps": fps,
-         "width": max(256, int(p.get("width") or 864) // 32 * 32),
-         "height": max(256, int(p.get("height") or 480) // 32 * 32),
+         "width": max(256, int(p.get("width") or BEST_SIZE[0]) // 32 * 32),
+         "height": max(256, int(p.get("height") or BEST_SIZE[1]) // 32 * 32),
          "frames": wf.normalize_frames(int(p.get("frames") or DEFAULT_FRAMES), workflow),
          "steps": _steps(turbo, p), "turbo": turbo}
     g: dict[str, Any] = {

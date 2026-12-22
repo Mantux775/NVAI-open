@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AudioMarker, AudioTrack } from '../api'
+import { NumSlider } from '../components/NumSlider'
 import { t } from '../i18n'
 import type { Peaks } from './peaks'
 
@@ -177,9 +178,8 @@ export function Timeline({ tracks, peaks, sr, duration, view, setView, selection
               <div className="au-tl-ctl">
                 <button className={`au-ms${tr.mute ? ' on' : ''}`} title={t('stumm', 'mute')} onClick={() => onTrack(tr.id, { mute: !tr.mute })}>M</button>
                 <button className={`au-ms solo${tr.solo ? ' on' : ''}`} title={t('nur diese', 'solo')} onClick={() => onTrack(tr.id, { solo: !tr.solo })}>S</button>
-                <input type="range" min={-30} max={12} step={0.5} value={tr.gain_db} title={`${tr.gain_db.toFixed(1)} dB`}
-                  onChange={(e) => onTrack(tr.id, { gain_db: Number(e.target.value) })} />
-                <span className="muted small au-db">{tr.gain_db > 0 ? '+' : ''}{tr.gain_db.toFixed(1)}</span>
+                <NumSlider name={t('Pegel in dB', 'Level in dB')} title={t('Pegel in dB', 'Level in dB')} value={tr.gain_db} min={-30} max={12}
+                  step={0.5} signed live reset={0} onChange={(v) => onTrack(tr.id, { gain_db: v })} />
                 {tr.kind !== 'original' && (
                   <button className="au-x" title={t('Spur löschen', 'delete track')} onClick={() => onTrackDelete(tr.id)}>✕</button>
                 )}

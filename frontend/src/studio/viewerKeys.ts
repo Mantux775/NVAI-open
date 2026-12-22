@@ -6,6 +6,8 @@ export interface ViewerKeys {
   prev?: () => void
   next?: () => void
   pick?: () => void
+  /** eigene Tasten der Ansicht (Vergleichsfenster, seit 1.9.15), vor den übrigen; true = verarbeitet */
+  other?: (e: KeyboardEvent) => boolean
 }
 
 /**
@@ -28,6 +30,7 @@ export function useViewerKeys(root: RefObject<HTMLElement | null>, keys: ViewerK
       const el = e.target instanceof HTMLElement ? e.target : null
       const own = !!el && !!root.current?.contains(el) && ['BUTTON', 'VIDEO', 'AUDIO'].includes(el.tagName)
       if (e.key === 'Escape') { e.preventDefault(); k.close() }
+      else if (!(own && (e.key === 'Enter' || e.key === ' ')) && k.other?.(e)) e.preventDefault()
       else if (own && (e.key === 'Enter' || e.key === ' ')) return
       else if (e.key === 'ArrowLeft') { e.preventDefault(); k.prev?.() }
       else if (e.key === 'ArrowRight') { e.preventDefault(); k.next?.() }

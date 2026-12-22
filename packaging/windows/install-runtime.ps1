@@ -2,8 +2,8 @@
   Sets up the Python environments of the installed NVAI-open.
   Called by the setup after copying the files; also runs on its own as "Repair NVAI-open".
 
-    install-runtime.ps1 -App <install folder> -DataDir <data folder> [-With3D] [-WithAddon] [-Gpu auto|nvidia|amd]
-                       [-Rocm auto|10.0|7.2] [-Lang de|en]
+    install-runtime.ps1 -App <install folder> -DataDir <data folder> [-With3D] [-WithAddon] [-Relaunch]
+                       [-Gpu auto|nvidia|amd|intel] [-Rocm auto|10.0|7.2] [-Lang de|en]
 
   Everything comes from the pinned package lists in locks\ (with sha256 hashes): the same
   versions that were tested. NVIDIA: PyTorch with CUDA 13 (comfyui.lock). AMD Radeon
@@ -16,7 +16,9 @@
   up and checked the same way, but images and videos compute through Vulkan by default and ComfyUI with ROCm is a
   choice in the app (gpu_mode.json "rocm_optional"); if the check fails, they go straight to Vulkan (ROCm 7.2.1 has no
   kernels for them).
-  3D is skipped on AMD because TripoSG needs CUDA. uv fetches Python itself as a standalone build into <App>\python,
+  Intel Arc and Radeons without ROCm: PyTorch for the processor plus the Vulkan engines (Install-NoCudaRocm).
+  3D is skipped on AMD and Intel because TripoSG needs CUDA. -Relaunch (since 1.9.15: "Switch now" after a graphics card
+  change, "Repair NVAI-open"): stops NVAI-open first and starts it again at the end if it was running. uv fetches Python itself as a standalone build into <App>\python,
   nothing has to be preinstalled. Log: <DataDir>\install.log
   Messages are German or English: the language chosen in the setup (-Lang; the setup and the "Repair" shortcut
   pass it), otherwise the Windows display language. ASCII only: Windows PowerShell 5.1 reads scripts without BOM
@@ -27,7 +29,8 @@ param(
     [Parameter(Mandatory)] [string]$DataDir,
     [switch]$WithAddon,
     [switch]$With3D,
-    [ValidateSet("auto", "nvidia", "amd")] [string]$Gpu = "auto",
+    [switch]$Relaunch,
+    [ValidateSet("auto", "nvidia", "amd", "intel")] [string]$Gpu = "auto",
     [ValidateSet("auto", "10.0", "7.2")] [string]$Rocm = "auto",
     [ValidateSet("", "de", "en")] [string]$Lang = ""
 )
@@ -54,11 +57,57 @@ $env:UV_LINK_MODE = "copy"
 
 function Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
 
-# Which PyTorch build: NVIDIA wins if both are present (an integrated Radeon next to a GeForce
-# must not switch the whole installation to ROCm).
+# Names of the graphics cards in this computer. Test switch as in the server: NVAI_SIMULATE_GPU="Intel(R) Arc(TM) Pro B70
+# Graphics:32" pretends this card instead, several separated by semicolons (NVAI_SIMULATE_AMD does the same, the only one
+# until 1.9.14).
+$SimulatedGpu = if ($env:NVAI_SIMULATE_GPU) { $env:NVAI_SIMULATE_GPU } else { $env:NVAI_SIMULATE_AMD }
+function Get-CardNames {
+    if ($SimulatedGpu) { return @($SimulatedGpu -split ';' | ForEach-Object { ($_ -split ':')[0].Trim() } | Where-Object { $_ }) }
+    return @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } | Where-Object { $_ })
+}
+
+# A card of its own, not the graphics inside the processor: the same rules as _is_discrete, is_integrated and is_arc in
+# server\nvai\gpu.py.
+# The graphics of Core Ultra processors are called Arc as well: "Arc(TM) Graphics", "Arc(TM) 140V GPU", "Arc(TM) B390 GPU".
+function Test-OwnRadeon([string]$name) { return $name -match "\bRX\b|\bPRO\s*W|AI\s*PRO|R9700" }
+function Test-IntegratedRadeon([string]$name) {
+    return $name.Trim() -match "Vega\s*(?:3|6|7|8|9|10|11)\b|\b[6-8]\d0M\b|\b80[4-6]0S\b|^AMD Radeon(?:\s*\(TM\))? Graphics$"
+}
+function Test-Arc([string]$name) { return ($name -match "\bArc\b.*\b[A-E]\d{2,3}M?\b") -and ($name -notmatch "\bB3[79]0\b") }
+
+# nvidia-smi alone proves nothing: it stays behind when the card was removed but not its driver. It has to list a card.
+function Test-NvidiaSmi {
+    if ($SimulatedGpu -or -not (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) { return $false }
+    $ErrorActionPreference = "Continue"
+    $out = @(& nvidia-smi -L 2>&1 | ForEach-Object { "$_" }) -join "`n"
+    return ($LASTEXITCODE -eq 0) -and ($out -match "(?m)^GPU \d+:")
+}
+
+# Cards of several makers in one computer: the one chosen in the app ("Which card should compute?", gpus.json, since 1.9.15).
+# Read here so that updates and repairs keep it. Without a card of that maker the usual order applies.
+function Get-ChosenVendor([string[]]$names) {
+    try { $v = [string]([IO.File]::ReadAllText((Join-Path $DataDir "gpus.json")) | ConvertFrom-Json).vendor } catch { return $null }
+    $there = switch ($v) {
+        "nvidia" { [bool]($names -match "NVIDIA") -or (Test-NvidiaSmi) }
+        "amd" { @($names | Where-Object { $_ -match "Radeon|AMD" -and -not (Test-IntegratedRadeon $_) }).Count -gt 0 }
+        "intel" { @($names | Where-Object { Test-Arc $_ }).Count -gt 0 }
+        default { $false }
+    }
+    if ($there) { return $v }
+    return $null
+}
+
+# Which setup, in the order of _windows_cards in server\nvai\gpu.py: NVIDIA wins (an integrated Radeon next to a GeForce must
+# not switch the whole installation to ROCm), then a Radeon of its own with ROCm, an Intel Arc of its own (since 1.9.15 before
+# the small Radeon inside a Ryzen processor), other Radeons, integrated Intel graphics.
 function Get-GpuVendor {
-    $names = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
-    if (($names -match "NVIDIA") -or (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) { return "nvidia" }
+    $names = @(Get-CardNames)
+    $chosen = Get-ChosenVendor $names
+    if ($chosen) { return $chosen }
+    if (($names -match "NVIDIA") -or (Test-NvidiaSmi)) { return "nvidia" }
+    $own = @($names | Where-Object { Test-OwnRadeon $_ })
+    if (@($own | Where-Object { -not (Test-AmdUnsupported $_) -and $AmdExperimental -notcontains (Get-AmdTarget $_) }).Count) { return "amd" }
+    if (@($names | Where-Object { Test-Arc $_ }).Count) { return "intel" }
     if ($names -match "Radeon|AMD") { return "amd" }
     # Intel (Arc and integrated graphics, since 0.5.35): no CUDA, no ROCm; images and videos through Vulkan
     if ($names -match "Intel") { return "intel" }
@@ -109,11 +158,8 @@ function Test-AmdUnsupported([string]$name) {
 
 # The Radeons that count: a card of its own wins over the Radeon inside a Ryzen processor.
 function Get-AmdCards {
-    # Test switch as in the server: NVAI_SIMULATE_AMD="AMD Radeon RX 9070 XT:16" pretends this card.
-    if ($env:NVAI_SIMULATE_AMD) { return @(($env:NVAI_SIMULATE_AMD -split ':')[0]) }
-    $names = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue |
-        ForEach-Object { $_.Name } | Where-Object { $_ -match "Radeon|AMD" })
-    $discrete = @($names | Where-Object { $_ -match "\bRX\b|PRO\s*W|AI\s*PRO|R9700" })
+    $names = @(Get-CardNames | Where-Object { $_ -match "Radeon|AMD" })
+    $discrete = @($names | Where-Object { Test-OwnRadeon $_ })
     if ($discrete.Count -gt 0) { return $discrete }
     return $names
 }
@@ -155,9 +201,9 @@ function Test-Torch($py) {
     & $py $probe | Out-Host
     $ok = $LASTEXITCODE -eq 0
     Remove-Item $probe -ErrorAction SilentlyContinue
-    # Test switch, only together with NVAI_SIMULATE_AMD: pretend the check computed, to walk through the path of a card
+    # Test switch, only together with NVAI_SIMULATE_GPU: pretend the check computed, to walk through the path of a card
     # that is not in this machine (RX 5000 with ROCm, since 0.5.38)
-    if (-not $ok -and $env:NVAI_SIMULATE_AMD -and $env:NVAI_SIMULATE_ROCM_OK) {
+    if (-not $ok -and $SimulatedGpu -and $env:NVAI_SIMULATE_ROCM_OK) {
         Write-Host "  (NVAI_SIMULATE_ROCM_OK: check counted as passed)"
         $ok = $true
     }
@@ -197,8 +243,27 @@ function Get-DeviceList([string]$exe) {
     return ($lines -join "`n")
 }
 
+# The Vulkan device of the card NVAI-open computes on (since 1.9.15, like pick_vulkan in server\nvai\engine.py): the same
+# maker, then the most words of the name in common. Until 1.9.14 simply the first one; next to a GeForce that is not the Arc.
+function Select-VulkanDevice([string]$listing, [string[]]$cards) {
+    $best = $null; $score = -1
+    foreach ($m in [regex]::Matches($listing, "(?m)^ggml_vulkan: (\d+) = (.+?) \| uma: 0 ")) {
+        $name = $m.Groups[2].Value.Trim()
+        $words = @([regex]::Matches($name.ToLower(), "[a-z0-9]+") | ForEach-Object { $_.Value })
+        $n = 0
+        foreach ($card in $cards) {
+            $maker = if ($card -match "NVIDIA|GeForce") { "NVIDIA|GeForce" } elseif ($card -match "Intel|\bArc\b") { "Intel|\bArc\b" } else { "AMD|Radeon" }
+            $same = @([regex]::Matches($card.ToLower(), "[a-z0-9]+") | ForEach-Object { $_.Value } | Select-Object -Unique |
+                      Where-Object { ($words -contains $_) -and ("r", "tm", "series", "graphics" -notcontains $_) }).Count
+            $n = [Math]::Max($n, $same + $(if ($name -match $maker) { 100 } else { 0 }))
+        }
+        if ($n -gt $score) { $score = $n; $best = @{ index = [int]$m.Groups[1].Value; name = $name } }
+    }
+    return $best
+}
+
 # -RocmReady: ROCm computes on this card too (RX 5000, RX 6500/6400), so without Vulkan ComfyUI takes over, not the processor.
-function Install-VulkanEngine([switch]$RocmReady) {
+function Install-VulkanEngine([string[]]$Cards, [switch]$RocmReady) {
     Step (L "Vulkan-Engine fuer Bilder und Video (stable-diffusion.cpp, experimentell)" "Vulkan engine for images and video (stable-diffusion.cpp, experimental)")
     $dest = Join-Path $App "external\sdcpp"
     $zip = Join-Path $env:TEMP "nvai-sdcpp-$PID.zip"
@@ -213,12 +278,12 @@ function Install-VulkanEngine([switch]$RocmReady) {
         # Version stamp (since 1.8.1): the server compares it with its own package list and updates older engines
         Set-Content -Path (Join-Path $dest "nvai_package.txt") -Value ([IO.Path]::GetFileName($SdcppUrl)) -Encoding ascii
         $out = Get-DeviceList (Join-Path $dest "sd-cli.exe")
-        $dev = [regex]::Match($out, "(?m)^ggml_vulkan: (\d+) = (.+?) \| uma: 0 ")
-        if ($dev.Success) {
-            $name = $dev.Groups[2].Value.Trim()
+        $dev = Select-VulkanDevice $out $Cards
+        if ($dev) {
+            $name = $dev.name
             Write-Host (L "Vulkan sieht die Karte ($name); Bilder und Videos rechnen darueber." `
                           "Vulkan sees the card ($name); images and videos compute through it.")
-            return [ordered]@{ ok = $true; device = $name; index = [int]$dev.Groups[1].Value }
+            return [ordered]@{ ok = $true; device = $name; index = $dev.index }
         }
         if ($out -match "(?m)^ggml_vulkan: \d+ = .*\| uma: 1 ") { throw "only integrated graphics" }
         throw "no Vulkan device"
@@ -278,12 +343,12 @@ function Install-AudioEngine {
 # 0.5.34) is gone since 0.5.35: about 6 minutes per SDXL image on an RX 5700 XT, no video, PyTorch 2.4.1 and patches
 # inside ComfyUI. Writes gpu_mode.json, which the server reads (gpu.cpu_mode); returns the ComfyUI python.
 function Install-NoCudaRocm([string]$reason, [string[]]$cards, [string]$locks) {
-    Step (L "ComfyUI mit PyTorch 2.14 fuer den Prozessor (ohne Grafikkarte)" `
-            "ComfyUI with PyTorch 2.14 for the processor (without graphics card)")
+    Step (L "ComfyUI mit PyTorch 2.14 fuer den Prozessor (die Karte rechnet ueber Vulkan, naechster Schritt)" `
+            "ComfyUI with PyTorch 2.14 for the processor (the card computes through Vulkan, next step)")
     # pip sync with the base list removes the ROCm packages first; PyTorch from PyPI is a CPU build on Windows.
     $py = New-Venv (Join-Path $App "external\comfyui\.venv") (Join-Path $locks "comfyui-amd-base.lock")
     Uv pip install --python $py --require-hashes --no-deps -r (Join-Path $locks "comfyui-cpu.lock")
-    $vulkan = Install-VulkanEngine
+    $vulkan = Install-VulkanEngine $cards
     $audio = if ($vulkan.ok) { Install-AudioEngine } else { $false }
     $note = [ordered]@{ mode = "cpu"; reason = $reason; cards = @($cards); vulkan = $vulkan; audio = $audio } | ConvertTo-Json -Compress
     [System.IO.File]::WriteAllText($gpuModeFile, $note, (New-Object System.Text.UTF8Encoding $false))
@@ -305,7 +370,7 @@ function Install-NoCudaRocm([string]$reason, [string[]]$cards, [string]$locks) {
 # measured on these cards. gpu_mode.json "rocm_optional" tells the server (gpu.rocm_optional): Auto = Vulkan with ComfyUI
 # on the processor, "ComfyUI (ROCm, experimental)" under Models -> Your hardware computes everything on the card.
 function Install-RocmOptional([string[]]$cards, [string[]]$targets) {
-    $vulkan = Install-VulkanEngine -RocmReady
+    $vulkan = Install-VulkanEngine $cards -RocmReady
     $audio = if ($vulkan.ok) { Install-AudioEngine } else { $false }
     $note = [ordered]@{ mode = "rocm_optional"; cards = @($cards); targets = @($targets); vulkan = $vulkan; audio = $audio } | ConvertTo-Json -Compress
     [System.IO.File]::WriteAllText($gpuModeFile, $note, (New-Object System.Text.UTF8Encoding $false))
@@ -318,7 +383,36 @@ function Install-RocmOptional([string[]]$cards, [string[]]$targets) {
     }
 }
 
+# -Relaunch: NVAI-open must not run while its packages change (Windows locks loaded DLLs, the sync would stop halfway).
+$wasRunning = $false
+function Stop-Nvai {
+    $root = (Resolve-Path $App).Path.TrimEnd('\') + '\'
+    $script:wasRunning = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) -and
+        $_.CommandLine -match "nvai\.serve" }).Count -gt 0
+    & (Join-Path $PSHOME "powershell.exe") -NoProfile -ExecutionPolicy Bypass -File (Join-Path $App "stop-all.ps1") -App $App | Out-Host
+}
+
+# At the end, also after an error: notes the outcome for the app (card_change.py) and starts NVAI-open again if it ran before.
+function Complete-Relaunch([string]$problem) {
+    if (-not $Relaunch) { return }
+    try {
+        $result = [ordered]@{ ok = -not $problem; error = $problem; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() } | ConvertTo-Json -Compress
+        [System.IO.File]::WriteAllText((Join-Path $DataDir "setup_result.json"), $result, (New-Object System.Text.UTF8Encoding $false))
+    } catch { Write-Host $_.Exception.Message }   # NVAI-open has to come back in any case
+    $starter = Join-Path $App "server\.venv\Scripts\pythonw.exe"
+    if (-not $wasRunning -or -not (Test-Path $starter)) { return }
+    "UV_PYTHON_INSTALL_DIR", "UV_CACHE_DIR", "UV_NO_CONFIG", "UV_PYTHON_PREFERENCE", "UV_LINK_MODE" |
+        ForEach-Object { Remove-Item "Env:$_" -ErrorAction SilentlyContinue }
+    Write-Host (L "NVAI-open startet wieder." "NVAI-open is starting again.")
+    Start-Process $starter -ArgumentList "-m", "nvai.launcher", "--quiet" -WorkingDirectory (Join-Path $App "server")
+}
+
 try {
+    if ($Relaunch) {
+        Step (L "NVAI-open beenden (startet am Ende von selbst wieder)" "Stopping NVAI-open (it starts again by itself at the end)")
+        Stop-Nvai
+    }
     Write-Host (L "NVAI-open wird eingerichtet. Beim ersten Mal laedt das rund 3 GB (vor allem PyTorch)." `
                   "Setting up NVAI-open. The first time this downloads about 3 GB (mostly PyTorch).")
     Write-Host (L "Je nach Leitung dauert das 5 bis 20 Minuten. Dieses Fenster schliesst sich am Ende selbst." `
@@ -341,14 +435,22 @@ try {
     # ComfyUI with --cpu and warns at the top of the window. Determined anew on every setup and repair.
     $gpuModeFile = Join-Path $DataDir "gpu_mode.json"
     Remove-Item $gpuModeFile -ErrorAction SilentlyContinue
+    # NVAI-open asks ROCm again at startup which card to use (gpu.hip_devices); drop the old answer.
+    Remove-Item (Join-Path $DataDir "hip_devices.json"), (Join-Path $DataDir "setup_result.json") -ErrorAction SilentlyContinue
     $cpuOnly = $null
     # DirectML (0.5.33, 0.5.34) is gone: its second venv with PyTorch 2.4.1 is not needed any more
     Remove-Item (Join-Path $App "external\comfyui\.venv-directml") -Recurse -Force -ErrorAction SilentlyContinue
     if ($vendor -eq "intel") {
-        $cards = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue |
-                   Where-Object { $_.Name -match "Intel" } | ForEach-Object { $_.Name })
-        Write-Warning (L "Intel-Grafik erkannt: $($cards -join ', '). PyTorch rechnet unter Windows nur mit CUDA (NVIDIA) oder ROCm (Radeon); NVAI-open rechnet Bilder und Videos deshalb ueber Vulkan, wenn Vulkan eine eigene Intel-Karte sieht, sonst auf dem Prozessor." `
-                         "Intel graphics detected: $($cards -join ', '). On Windows, PyTorch computes only with CUDA (NVIDIA) or ROCm (Radeon); NVAI-open therefore computes images and videos through Vulkan if Vulkan sees an Intel card of its own, otherwise on the processor.")
+        $intel = @(Get-CardNames | Where-Object { $_ -match "Intel|\bArc\b" })
+        $arc = @($intel | Where-Object { Test-Arc $_ })
+        $cards = @(if ($arc.Count) { $arc } else { $intel })
+        if ($arc.Count) {
+            Write-Host (L "Intel Arc erkannt: $($cards -join ', '). NVAI-open rechnet Bilder, Videos und Ton auf ihr ueber Vulkan (experimentell); noetig ist ein aktueller Intel-Treiber." `
+                          "Intel Arc detected: $($cards -join ', '). NVAI-open computes images, videos and sound on it through Vulkan (experimental); this needs a current Intel driver.")
+        } else {
+            Write-Warning (L "Nur eingebaute Intel-Grafik gefunden: $($cards -join ', '). NVAI-open rechnet auf dem Prozessor, wenn Vulkan keine eigene Karte sieht." `
+                             "Only integrated Intel graphics found: $($cards -join ', '). NVAI-open computes on the processor unless Vulkan sees a card of its own.")
+        }
         $comfyPy = Install-NoCudaRocm "no_cuda_rocm" $cards (Join-Path $App "locks")
         $torchChecked = $true
     } elseif ($vendor -eq "amd") {
@@ -424,8 +526,6 @@ try {
         } elseif ($rocmOptional) {
             Install-RocmOptional $cards $targets
         }
-        # NVAI-open asks ROCm again at startup which card to use (gpu.hip_devices); drop the old answer.
-        Remove-Item (Join-Path $DataDir "hip_devices.json") -ErrorAction SilentlyContinue
     } else {
         Step (L "ComfyUI mit PyTorch (CUDA 13) - der grosse Teil" "ComfyUI with PyTorch (CUDA 13) - the big part")
         $comfyPy = New-Venv (Join-Path $App "external\comfyui\.venv") (Join-Path $App "locks\comfyui.lock") `
@@ -451,7 +551,7 @@ try {
         New-Venv (Join-Path $App "external\jeveration\.venv") (Join-Path $App "locks\jeveration.lock") | Out-Null
     }
 
-    if ($With3D -and $vendor -eq "amd") {
+    if ($With3D -and $vendor -ne "nvidia") {
         Step (L "3D (TripoSG)" "3D (TripoSG)")
         Write-Host (L "Uebersprungen: 3D braucht derzeit eine NVIDIA-Karte (CUDA-Erweiterungen)." `
                       "Skipped: 3D currently needs an NVIDIA card (CUDA extensions).")
@@ -481,6 +581,7 @@ try {
     }
 
     Write-Host "`n$(L 'Fertig.' 'Done.')" -ForegroundColor Green
+    Complete-Relaunch
     Stop-Transcript | Out-Null
     exit 0
 } catch {
@@ -488,6 +589,7 @@ try {
     Write-Host "$(L 'Protokoll' 'Log'): $(Join-Path $DataDir 'install.log')"
     Write-Host (L "Das Setup laesst sich spaeter ueber 'NVAI-open reparieren' im Startmenue wiederholen." `
                   "You can repeat the setup later via 'Repair NVAI-open' in the Start menu.")
+    Complete-Relaunch $_.Exception.Message
     Stop-Transcript | Out-Null
     Start-Sleep -Seconds 15
     exit 1

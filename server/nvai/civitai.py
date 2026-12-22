@@ -98,11 +98,12 @@ async def check(url: str, civitai_base: str = "") -> dict[str, Any]:
         return {**result, "verdict": t("Keine Civitai-Download-Adresse.", "Not a Civitai download address.")}
     if not token:
         ok = bool(base_hint and result["catalog"])
+        runs = ", ".join(result["catalog"] or [])
         return {**result, "ok": ok, "verdict": t(
-            "Ohne Civitai-Schlüssel nur nach Civitais Angabe geprüft"
-            + (f": läuft mit {', '.join(result['catalog'])}." if ok else ": dafür gibt es kein Modell."),
-            "Checked only by Civitai's label without a Civitai key"
-            + (f": runs with {', '.join(result['catalog'])}." if ok else ": there is no model for it."))}
+            f"Ohne Civitai-Schlüssel nur nach Civitais Angabe geprüft: läuft mit {runs}.",
+            f"Checked only by Civitai's label without a Civitai key: runs with {runs}.") if ok else t(
+            "Ohne Civitai-Schlüssel nur nach Civitais Angabe geprüft: dafür gibt es kein Modell.",
+            "Checked only by Civitai's label without a Civitai key: there is no model for it.")}
     try:
         async with httpx.AsyncClient(timeout=30, follow_redirects=True,
                                      headers={"Authorization": f"Bearer {token}"}) as c:

@@ -2,6 +2,8 @@ import { Fragment, useCallback, useEffect, useState } from 'react'
 import { api, connectEvents, type Health, type SelectionBrief, type ServerEvent, type StudioChangedEvent, type UpdateInfo } from './api'
 import { GpuChip } from './components/GpuChip'
 import { VramChip } from './components/VramChip'
+import { useGpusChanged } from './components/GpuPicker'
+import { cardShort, SwitchOverlay } from './components/CardChange'
 import { ReportDialog } from './components/ReportDialog'
 import { SelectionDialog } from './components/SelectionDialog'
 import { useDownloads } from './downloads'
@@ -121,6 +123,8 @@ export function App() {
   const refreshHealth = useCallback(() => {
     api.health().then(setHealth).catch(() => setHealth(null))
   }, [])
+  // Auf einer anderen Karte rechnen (seit 1.9.15): Empfehlungen und Hinweise an den Modellen gelten dann für sie
+  useGpusChanged(() => { refreshHealth(); setModelsVersion((v) => v + 1) })
 
   // Versionen neben dem Logo: einmal beim Laden, sie ändern sich nur mit einem Update.
   useEffect(() => {
@@ -143,8 +147,12 @@ export function App() {
   // (setup.json merkt sich die Version, mit der er zuletzt lief; beim allerersten Start übernimmt das Willkommen)
   const [setupOpen, setSetupOpen] = useState(false)
   const [setupDue, setSetupDue] = useState(false)
+  // Andere Grafikkarte als bei der Einrichtung (seit 1.9.15, GitHub-Issue #10): Der Assistent öffnet sich beim Start und
+  // bietet das Umstellen an; bis das erledigt ist, steht es auch im Klappmenü der Speicher-Anzeige und unter „Deine Hardware“
+  const [switching, setSwitching] = useState(false)
   useEffect(() => {
     api.setupState().then((d) => {
+      if (d.state.card && !d.state.card.later) setSetupOpen(true)
       if (d.state.after_update) {
         setSetupDue(true)
         setSetupOpen(true)
@@ -211,7 +219,7 @@ export function App() {
   const [studioFocus, setStudioFocus] = useState<{ projectId: string; sceneId?: string | null; n: number } | null>(null)
   const [wizardN, setWizardN] = useState(0)
   const [genFocus, setGenFocus] = useState<{ jobId: string; n: number } | null>(null)
-  const [genPreset, setGenPreset] = useState<{ mode: 'image' | 'video' | 'audio' | 'speech' | '3d' | 'restore' | 'cast'; n: number; projectId?: string; cardId?: string } | null>(null)
+  const [genPreset, setGenPreset] = useState<{ mode: 'image' | 'video' | 'audio' | 'speech' | '3d' | 'restore' | 'cast' | 'blocking'; n: number; projectId?: string; cardId?: string } | null>(null)
 
   const openStudio = (projectId: string, sceneId?: string | null) => {
     setTab('studio')
@@ -222,6 +230,12 @@ export function App() {
   const openCast = (projectId: string, cardId?: string) => {
     setTab('generate')
     setGenPreset({ mode: 'cast', n: Date.now(), projectId, cardId })
+  }
+
+  // Studio → Blocking (seit 1.9.15): Generieren im Reiter „Blocking“ mit diesem Projekt
+  const openBlocking = (projectId: string) => {
+    setTab('generate')
+    setGenPreset({ mode: 'blocking', n: Date.now(), projectId })
   }
 
   // „Zeigen“ aus der Auftragsleiste: in den Reiter des Auftrags, im Studio gleich zur Szene
@@ -268,6 +282,7 @@ export function App() {
   const vram = health?.gpu ? `${freeMb != null ? usedGb.toFixed(1) : '–'} / ${totalGb.toFixed(0)} GB` : '–'
   const vramPct = totalGb > 0 ? Math.min(100, (usedGb / totalGb) * 100) : 0
   const multiGpu = (health?.gpus?.length ?? 0) > 1
+  const cardDue = health?.card_setup && health.card_setup.kind !== 'new' && !health.card_setup.later ? health.card_setup : null
   const loaded = [
     ...(health?.vram_loaded ?? []),
     // Eigenes ComfyUI für Sprachmodelle (mehrere Karten): was dort geladen ist.
@@ -360,7 +375,9 @@ export function App() {
             </button>
           )}
           <JobsChip open={dockOpen} pinned={dockPinned} onToggle={(shown) => { setDockOpen(!shown); setDockPinned(!shown) }} />
-          {health?.cpu_mode && <CpuModeChip mode={health.cpu_mode} vulkan={!!health.vulkan_engine} audio={!!health.vulkan_audio} />}
+          {cardDue ? (
+            <button type="button" className="cpu-mode" onClick={() => setSetupOpen(true)} title={cardDue.text}>⚠ {cardShort(cardDue)}</button>
+          ) : health?.cpu_mode && <CpuModeChip mode={health.cpu_mode} vulkan={!!health.vulkan_engine} audio={!!health.vulkan_audio} />}
           <span className={health?.comfy_running ? 'dot ok' : 'dot off'} />
 
           {/* Was liegt im VRAM? Wichtiger als der GPU-Name, deshalb zuerst. */}
@@ -369,12 +386,13 @@ export function App() {
             // wählt, was die Karte macht.
             health!.gpus!.map((g) => (
               <GpuChip key={g.index} gpu={g} onChanged={refreshHealth} onError={setNotice}
-                onSetup={() => setSetupOpen(true)} setupDue={setupDue} />
+                onSetup={() => setSetupOpen(true)} setupDue={setupDue} card={health?.card_setup} onSwitching={() => setSwitching(true)} />
             ))
           ) : (
             // Eine Karte: Balken und Belegung; ein Klick wählt den Rechenweg (ComfyUI oder stable-diffusion.cpp)
             <VramChip name={health?.gpu?.name} label={vram} pct={vramPct} engine={health?.engine}
-              onChanged={refreshHealth} onSetup={() => setSetupOpen(true)} setupDue={setupDue} />
+              onChanged={refreshHealth} onSetup={() => setSetupOpen(true)} setupDue={setupDue}
+              card={health?.card_setup} onSwitching={() => setSwitching(true)} />
           )}
 
           {loaded.length > 0 && (
@@ -457,9 +475,12 @@ export function App() {
       {reporting && <ReportDialog onClose={() => setReporting(false)} />}
       {shownRound && <SelectionDialog roundId={shownRound} onClose={closeRound} onDone={() => { closeRound(); refreshRounds() }} />}
       {setupOpen && (
-        <SetupAssistant downloads={downloads} onClose={() => { setSetupOpen(false); setSetupDue(false) }}
+        <SetupAssistant downloads={downloads} onClose={() => { setSetupOpen(false); setSetupDue(false); refreshHealth() }}
+          onSwitching={() => { setSetupOpen(false); setSwitching(true) }}
           onOpenModels={() => setTab('models')} onCreate={(video) => startIntent(video ? 'video' : 'image')} />
       )}
+
+      {switching && <SwitchOverlay startedAt={health?.started_at} onClose={() => setSwitching(false)} />}
 
       {notice && (
         <div
@@ -521,7 +542,7 @@ export function App() {
           <div hidden={tab !== 'generate'}>
             <GeneratePanel health={health} event={events} downloads={downloads} modelsVersion={modelsVersion}
               onShowModels={() => setTab('models')} focus={genFocus} preset={genPreset} onOpenStudio={openStudio}
-              studioEvent={studioEvent} />
+              studioEvent={studioEvent} visible={tab === 'generate'} />
           </div>
         )}
         {(tab === 'vhs' || kept.vhs) && (
@@ -543,12 +564,13 @@ export function App() {
         {tab === 'models' && (
           // Ein gelöschtes Modell: Generieren und Studio lesen ihre Modellliste neu (der Server meldet nur LoRAs)
           <ModelsPanel event={events} onChanged={refreshHealth} downloads={downloads} modelsVersion={modelsVersion}
-            onDeleted={() => setModelsVersion((v) => v + 1)} />
+            onDeleted={() => setModelsVersion((v) => v + 1)}
+            card={health?.card_setup} onSwitching={() => setSwitching(true)} onSetup={() => setSetupOpen(true)} />
         )}
         {/* Das Studio bleibt wie die anderen bestehen; ausgeblendet blendet es sich selbst aus (seine Wurzel ist ein Grid) */}
         {(tab === 'studio' || kept.studio) && (
           <StudioPanel event={events} studioEvent={studioEvent} assetsVersion={assetsVersion} modelsVersion={modelsVersion}
-            visible={tab === 'studio'} onShowModels={() => setTab('models')} onOpenCast={openCast} downloads={downloads}
+            visible={tab === 'studio'} onShowModels={() => setTab('models')} onOpenCast={openCast} onOpenBlocking={openBlocking} downloads={downloads}
             focus={studioFocus} wizard={wizardN} />
         )}
       </main>
@@ -568,8 +590,8 @@ function CpuModeChip({ mode, vulkan, audio }: {
     ? t(`${cards} wird von AMDs PyTorch für Windows (ROCm) nicht unterstützt.`,
       `${cards} is not supported by AMD's PyTorch for Windows (ROCm).`)
     : mode.reason === 'no_cuda_rocm'
-      ? t(`PyTorch rechnet unter Windows nur auf NVIDIA-Karten (CUDA) und neueren Radeons (ROCm), nicht auf ${cards}.`,
-        `On Windows, PyTorch computes only on NVIDIA cards (CUDA) and newer Radeons (ROCm), not on ${cards}.`)
+      ? t(`${cards}: NVAI-open nutzt PyTorch unter Windows nur auf NVIDIA-Karten (CUDA) und neueren Radeons (ROCm).`,
+        `${cards}: on Windows, NVAI-open uses PyTorch only on NVIDIA cards (CUDA) and newer Radeons (ROCm).`)
       : t(`PyTorch konnte beim Einrichten nicht auf ${cards} rechnen.`,
         `PyTorch could not compute on ${cards} during setup.`)
   const report = t('Läuft etwas nicht oder ist es sehr langsam: bitte über „Problem melden“ (oben rechts) berichten, der Bericht enthält die Zeiten.',
@@ -594,12 +616,12 @@ function CpuModeChip({ mode, vulkan, audio }: {
     const how = t('Deshalb rechnet NVAI-open Bilder und Videos über Vulkan auf der Karte (stable-diffusion.cpp, experimentell).',
       'NVAI-open therefore computes images and videos through Vulkan on the card (stable-diffusion.cpp, experimental).')
     const sound = audio
-      ? t('Ton (Stable Audio 3) und Sprecherstimme (Qwen3-TTS) rechnen über audio.cpp ebenfalls auf der Karte. Große Modelle wie Qwen-Image, Krea 2 oder LTX-2.5, Fotos restaurieren und 3D gehen auf dieser Karte nicht.',
-        'Sound (Stable Audio 3) and the narrator voice (Qwen3-TTS) also compute on the card through audio.cpp. Large models such as Qwen-Image, Krea 2 or LTX-2.5, restoring photos and 3D do not work on this card.')
-      : t('Ton rechnet auf dem Prozessor und braucht länger. Große Modelle wie Qwen-Image, Krea 2 oder LTX-2.5, Fotos restaurieren, die Sprecherstimme und 3D gehen auf dieser Karte nicht.',
-        'Sound computes on the processor and takes longer. Large models such as Qwen-Image, Krea 2 or LTX-2.5, restoring photos, the narrator voice and 3D do not work on this card.')
-    const means = t('Was das heißt: Gedacht sind die Modelle, die unter „Modelle“ als empfohlen markiert sind: FLUX.2 Klein 4B (schnell, auch mit Referenzbildern) und Z-Image Turbo für Bilder mit Schrift, dazu SDXL-Modelle wie Juggernaut XL, Pony oder Illustrious; für Videos Wan 2.1 T2V 1.3B und Wan 2.2 TI2V 5B mit Startbild (langsam).',
-      'What this means: the models marked as recommended under "Models" are meant for it: FLUX.2 Klein 4B (fast, also with reference images) and Z-Image Turbo for images with text, plus SDXL models such as Juggernaut XL, Pony or Illustrious; for videos Wan 2.1 T2V 1.3B and Wan 2.2 TI2V 5B with a start image (slow).') + ' ' + sound + ' ' + t('Studio-Schnitt und Export laufen normal.', 'Studio editing and export work normally.')
+      ? t('Ton (Stable Audio 3) und Sprecherstimme (Qwen3-TTS) rechnen über audio.cpp ebenfalls auf der Karte. Qwen-Image, Krea 2, Fotos restaurieren und 3D gehen auf dieser Karte nicht.',
+        'Sound (Stable Audio 3) and the narrator voice (Qwen3-TTS) also compute on the card through audio.cpp. Qwen-Image, Krea 2, restoring photos and 3D do not work on this card.')
+      : t('Ton rechnet auf dem Prozessor und braucht länger. Qwen-Image, Krea 2, Fotos restaurieren, die Sprecherstimme und 3D gehen auf dieser Karte nicht.',
+        'Sound computes on the processor and takes longer. Qwen-Image, Krea 2, restoring photos, the narrator voice and 3D do not work on this card.')
+    const means = t('Was das heißt: Gedacht sind die Modelle, die unter „Modelle“ als empfohlen markiert sind: FLUX.2 Klein 4B (schnell, auch mit Referenzbildern) und Z-Image Turbo für Bilder mit Schrift, dazu SDXL-Modelle wie Juggernaut XL, Pony oder Illustrious; für Videos LTX-2.5 mit Ton (GGUF, ab 32 GB Arbeitsspeicher), Wan 2.2 TI2V 5B mit Startbild und Wan 2.1 T2V 1.3B (alle langsam).',
+      'What this means: the models marked as recommended under "Models" are meant for it: FLUX.2 Klein 4B (fast, also with reference images) and Z-Image Turbo for images with text, plus SDXL models such as Juggernaut XL, Pony or Illustrious; for videos LTX-2.5 with sound (GGUF, from 32 GB of system RAM), Wan 2.2 TI2V 5B with a start image and Wan 2.1 T2V 1.3B (all slow).') + ' ' + sound + ' ' + t('Studio-Schnitt und Export laufen normal.', 'Studio editing and export work normally.')
     return (
       <span className="cpu-mode" title={`${why} ${how}\n\n${means}\n\n${report}`}>
         ⚠ {t('Vulkan (experimentell)', 'Vulkan (experimental)')}

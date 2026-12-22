@@ -80,7 +80,7 @@ export function wayLabel(w: VideoWay): string {
 }
 
 /** Kurzer Hinweis je Weg (Texte aus dem Konzept); ausführlich steht es im Tooltip (wayDetail) */
-export function wayNote(w: VideoWay, opts: { ltx: boolean; dfr: boolean }): string {
+export function wayNote(w: VideoWay, opts: { ltx: boolean; dfr: boolean; minimax?: boolean }): string {
   switch (w) {
     case 'text':
       return opts.ltx && opts.dfr
@@ -90,6 +90,12 @@ export function wayNote(w: VideoWay, opts: { ltx: boolean; dfr: boolean }): stri
       return t('Die Referenzbilder geben Figur, Gesicht oder Stil vor; die Szene entsteht aus dem Text, ohne Startbild.',
         'The reference images set the character, face or style; the scene comes from the text, without a start image.')
     case 'start':
+      if (opts.minimax) {
+        return t('Bei MiniMax erst das Startbild beschreiben, dann die Handlung mit Tempo und zuletzt die Kamera; „Prompt '
+          + 'ausbauen“ macht das aus einer Idee. Das Format folgt dem Startbild.',
+          'With MiniMax, describe the start image first, then the action with its pace, the camera last; “Expand prompt” '
+            + 'does this from an idea. The format follows the start image.')
+      }
       return t('Im Prompt nur die Bewegung beschreiben, auch die im Hintergrund (Wasser, Rauch, Lichter), sonst steht er '
         + 'still; das Format folgt dem Startbild.',
         'Describe only the motion in the prompt, including the background (water, smoke, lights), or it stands still; '

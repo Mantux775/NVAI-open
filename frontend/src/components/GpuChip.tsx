@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type GpuInfo, type GpuRole } from '../api'
+import { api, type CardSetup, type GpuInfo, type GpuRole } from '../api'
 import { t } from '../i18n'
 import { AttentionSwitches } from './AttentionSwitches'
+import { CardChangeBox } from './CardChange'
 import { EngineChoice } from './EngineChoice'
+import { GpuPicker, popHeight } from './GpuPicker'
 
 const ROLE_LABEL: Record<GpuRole, string> = {
   image: t('Bild', 'Image'),
@@ -22,13 +24,16 @@ export const GPU_ROLES: { id: GpuRole; label: string; hint: string }[] = [
  * holen“ nimmt sie der anderen Karte ab. Vorher war das ein kleines, ausgegrautes Kästchen, das
  * kaum zu erkennen war (Nutzerrückmeldung 23.10.2026) -- jetzt ganze, eingefärbte Zeilen.
  */
-export function GpuChip({ gpu, onChanged, onError, onSetup, setupDue = false }: {
+export function GpuChip({ gpu, onChanged, onError, onSetup, setupDue = false, card, onSwitching }: {
   gpu: GpuInfo
   onChanged: () => void
   onError: (msg: string) => void
   /** Einrichtungsassistent öffnen (Eintrag unter dem Rechenweg) */
   onSetup?: () => void
   setupDue?: boolean
+  /** andere Grafikkarte als bei der Einrichtung (seit 1.9.15): Hinweis ganz oben im Menü */
+  card?: CardSetup | null
+  onSwitching?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -72,7 +77,7 @@ export function GpuChip({ gpu, onChanged, onError, onSetup, setupDue = false }: 
         onClick={() => setOpen(!open)}
         aria-expanded={open}
         title={`GPU ${gpu.index}: ${gpu.name} · ${used.toFixed(1)} / ${total.toFixed(0)} GB · `
-          + t('Klicken: Aufgaben dieser Karte wählen', 'Click: choose what this card does')}
+          + t('Klicken: Karte und Aufgaben wählen', 'Click: choose the card and its tasks')}
       >
         <span className="gpu-roles">
           {gpu.roles.map((r) => ROLE_LABEL[r]).join(' + ') || `GPU ${gpu.index}`}
@@ -83,15 +88,23 @@ export function GpuChip({ gpu, onChanged, onError, onSetup, setupDue = false }: 
         <span className="muted small">
           {gpu.vram_used_mb == null ? `${total.toFixed(0)} GB` : `${used.toFixed(1)} / ${total.toFixed(0)} GB`}
         </span>
-        <span className="gpu-chip-caret">▾</span>
+        <span className={setupDue || card ? 'gpu-chip-caret due' : 'gpu-chip-caret'}>▾</span>
       </button>
 
       {open && (
-        <div className="gpu-pop" role="dialog">
+        <div className="gpu-pop" role="dialog" style={popHeight(ref.current)}>
           <div className="gpu-pop-title">
             GPU {gpu.index}: {gpu.name} · {total.toFixed(0)} GB
             {gpu.strongest && <span className="badge ok">{t('stärkste Karte', 'strongest card')}</span>}
           </div>
+          {card && (
+            <CardChangeBox card={card} onSwitching={() => { setOpen(false); onSwitching?.() }}
+              onAssistant={onSetup && (() => { setOpen(false); onSetup() })} />
+          )}
+          <GpuPicker onSwitching={() => { setOpen(false); onSwitching?.() }} />
+          {/* Aufgaben auf zwei Karten verteilen brachte gemessen nichts (Issue #1): zugeklappt, solange alles auf einer liegt */}
+          <details className="gpu-tasks" open={gpu.roles.length % GPU_ROLES.length !== 0}>
+          <summary>{t('Aufgaben einzeln verteilen', 'Assign tasks individually')}</summary>
           <div className="muted small">{t('Was rechnet diese Karte?', 'What does this card compute?')}</div>
           <div className="gpu-role-list">
             {GPU_ROLES.map((r) => {
@@ -127,6 +140,7 @@ export function GpuChip({ gpu, onChanged, onError, onSetup, setupDue = false }: 
               'Each task runs on exactly one card. Switching is not possible while a job is running.',
             )}
           </div>
+          </details>
           {/* Rechenweg (seit 0.5.35), wie an der Speicher-Anzeige bei einer Karte */}
           <div className="gpu-pop-sep" />
           <EngineChoice onChanged={onChanged} />

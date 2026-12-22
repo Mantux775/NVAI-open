@@ -1,7 +1,7 @@
 <#
   Builds packaging\windows\build\NVAI-open-Setup-<version>.exe.
 
-    packaging\windows\build-setup.ps1 [-Addon <folder>]
+    packaging\windows\build-setup.ps1 [-Addon <folder> | -WithoutAddon]
 
   Assembles build\stage - only what belongs into the setup - and runs Inno Setup:
     app\server            NVAI-open code (without venv), pyproject.toml, openapi.json
@@ -15,9 +15,10 @@
   Requirements on the build machine: Inno Setup 6 (winget install JRSoftware.InnoSetup),
   uv on PATH, Python 3 for the notices generator.
   Add-on folder: -Addon, otherwise $env:NVAI_ADDON_DIR, otherwise photocraft-addon\dist\addon
-  in this repository (built with photocraft-addon\tools\build_addon.py).
+  in this repository (built with photocraft-addon\tools\build_addon.py). A missing add-on stops the
+  build at once; -WithoutAddon builds the setup without the PhotoCraft component on purpose.
 #>
-param([string]$Addon = "")
+param([string]$Addon = "", [switch]$WithoutAddon)
 $ErrorActionPreference = "Stop"
 
 $here = $PSScriptRoot
@@ -28,6 +29,9 @@ $app = Join-Path $stage "app"
 $comfyTag = "v0.46.0"
 if (-not $Addon) {
     $Addon = if ($env:NVAI_ADDON_DIR) { $env:NVAI_ADDON_DIR } else { Join-Path $repo "photocraft-addon\dist\addon" }
+}
+if (-not $WithoutAddon -and -not (Test-Path (Join-Path $Addon "requirements.lock"))) {
+    throw "No PhotoCraft add-on in $Addon - pass -Addon <folder>, or -WithoutAddon to build the setup without it."
 }
 
 $version = (Select-String -Path "$repo\server\nvai\__init__.py" -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
@@ -61,8 +65,20 @@ Copy-Item "$repo\docs\GREENSCREEN.md" "$app\docs\"
 Copy-Item "$repo\docs\MINIMAX_QUALITY.md" "$app\docs\"
 
 # Web interface - must be built beforehand (npm run build); testers need no Node
-if (-not (Test-Path "$repo\frontend\dist\index.html")) { throw "frontend\dist missing: run 'cd frontend; npm run build' first." }
+# A plain `vite build` empties dist, and the check player goes missing with it: only `npm run build` makes both
+foreach ($page in "index.html", "NVAI-Pruefer.html") {
+    if (-not (Test-Path "$repo\frontend\dist\$page")) { throw "frontend\dist\$page missing: run 'cd frontend; npm run build' first." }
+}
 Copy-Tree "$repo\frontend\dist" "$app\frontend\dist"
+
+# Source archives are kept in the build folder under their tag or commit: GitHub limits requests per network (22 Dec
+# 2026: "429 rate-limited", the build stopped). Downloaded next to the target and renamed, so a broken-off download
+# never counts as complete.
+function Get-Archive([string]$url, [string]$file) {
+    if (Test-Path $file) { Write-Host "  reusing $(Split-Path $file -Leaf)"; return }
+    Invoke-WebRequest $url -OutFile "$file.part"
+    Move-Item -Force "$file.part" $file
+}
 
 # ComfyUI from the tag, not from a working tree: no models, no venv, no outputs
 $zip = Join-Path $build "comfyui-$comfyTag.zip"
@@ -72,7 +88,7 @@ if (Test-Path "$repo\external\comfyui\.git") {
     if ($LASTEXITCODE -ne 0) { throw "git archive $comfyTag failed" }
     Expand-Archive $zip $comfyDest
 } else {
-    Invoke-WebRequest "https://github.com/comfyanonymous/ComfyUI/archive/refs/tags/$comfyTag.zip" -OutFile $zip
+    Get-Archive "https://github.com/comfyanonymous/ComfyUI/archive/refs/tags/$comfyTag.zip" $zip
     $tmp = Join-Path $build "comfyui-extract"
     if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
     Expand-Archive $zip $tmp
@@ -86,13 +102,13 @@ if (Test-Path "$repo\external\comfyui\.git") {
 # TripoSG (image to 3D, MIT) for the optional 3D component - same pinned commit as tested
 $triposgCommit = "fc5c40990181e2a756c4e0b1c2f4d6b5202faf8c"
 $triposgDest = Join-Path $stage "triposg"
-$tzip = Join-Path $build "triposg.zip"
+$tzip = Join-Path $build "triposg-$($triposgCommit.Substring(0, 12)).zip"
 if (Test-Path "$repo\external\triposg\.git") {
     git -C "$repo\external\triposg" archive --format=zip -o $tzip $triposgCommit
     if ($LASTEXITCODE -ne 0) { throw "git archive TripoSG failed" }
     Expand-Archive $tzip $triposgDest
 } else {
-    Invoke-WebRequest "https://github.com/VAST-AI-Research/TripoSG/archive/$triposgCommit.zip" -OutFile $tzip
+    Get-Archive "https://github.com/VAST-AI-Research/TripoSG/archive/$triposgCommit.zip" $tzip
     $tmp = Join-Path $build "triposg-extract"
     if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
     Expand-Archive $tzip $tmp
@@ -180,7 +196,7 @@ foreach ($ps1 in Get-ChildItem "$app\*.ps1") {
 # Add-on (optional)
 $withAddon = 0
 $addonNotices = $null
-if (Test-Path (Join-Path $Addon "requirements.lock")) {
+if (-not $WithoutAddon) {
     Copy-Tree $Addon (Join-Path $stage "addon")
     $withAddon = 1
     # The build output (<add-on source>\dist\addon) carries no notices; they sit in the source root.
@@ -191,7 +207,7 @@ if (Test-Path (Join-Path $Addon "requirements.lock")) {
     if (-not $addonNotices) { Write-Warning "No THIRD_PARTY.md found for the add-on - its notices are missing." }
     Write-Host "Add-on: $Addon" -ForegroundColor Cyan
 } else {
-    Write-Warning "No add-on in $Addon - building the setup without the PhotoCraft component."
+    Write-Warning "Building the setup without the PhotoCraft component (-WithoutAddon)."
 }
 
 # Third-party notices from what is actually shipped

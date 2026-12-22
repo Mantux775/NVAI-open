@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type AttentionState } from '../api'
 import { t } from '../i18n'
+import { useGpusChanged } from './GpuPicker'
 
 /**
  * Schalter für INT8-Attention unten im Klappmenü der Speicher-Anzeige (seit 1.6.0; Nutzer 5.12.2026: „baue "RDNA 4"
@@ -12,6 +13,7 @@ export function AttentionSwitches({ onChanged }: { onChanged: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  useGpusChanged(() => { api.attention().then(setState).catch(() => {}) })
   useEffect(() => {
     let live = true
     api.attention().then((s) => { if (live) setState(s) }).catch(() => { /* ohne Server: keine Schalter */ })

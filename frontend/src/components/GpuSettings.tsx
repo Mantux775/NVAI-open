@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, type GpuInfo, type GpuRole, type UpsamplerFit } from '../api'
 import { t } from '../i18n'
 import { GPU_ROLES } from './GpuChip'
+import { useGpusChanged } from './GpuPicker'
 
 const ISSUES = 'https://github.com/Mantux775/NVAI-open/issues'
 // Messwerte mit zwei Karten (RTX 5060 Ti + RTX 4060), seit 0.5.6 nicht mehr im README
@@ -17,7 +18,8 @@ const MEASURED = 'https://github.com/Mantux775/NVAI-open/issues/1#issuecomment-6
 export function GpuSettings() {
   const [open, setOpen] = useState(false)
   const [gpus, setGpus] = useState<GpuInfo[]>([])
-  const [vendor, setVendor] = useState<'nvidia' | 'amd' | null>(null)
+  // Radeon mit ROCm; ältere rechnen über Vulkan, das steht schon unter „Deine Hardware“
+  const [rocm, setRocm] = useState(false)
   const [assign, setAssign] = useState<Record<GpuRole, number> | null>(null)
   const [auto, setAuto] = useState(false)
   const [upsampler, setUpsampler] = useState<UpsamplerFit | null>(null)
@@ -26,16 +28,17 @@ export function GpuSettings() {
 
   const load = () => api.gpus().then((r) => {
     setGpus(r.gpus)
-    setVendor(r.vendor)
+    setRocm(r.vendor === 'amd' && (r.cards ?? []).every((c) => !c.active || c.compute === 'rocm'))
     setAssign(r.assignment)
     setAuto(Boolean(r.auto))
     setUpsampler(r.upsampler ?? null)
   }).catch(() => { /* älterer Server ohne /api/gpus */ })
 
   useEffect(() => { load() }, [])
+  useGpusChanged(load)
 
   const multi = gpus.length > 1
-  if (!multi && vendor !== 'amd') return null
+  if (!multi && !rocm) return null
   const split = assign ? new Set(Object.values(assign)).size > 1 : false
 
   const apply = async (body: Partial<Record<GpuRole, number>> | { auto: true }) => {
@@ -43,7 +46,6 @@ export function GpuSettings() {
     setMsg(null)
     try {
       await api.setGpus(body)
-      await load()
       setMsg(t('Gespeichert. Die Backends starten beim nächsten Auftrag auf der neuen Karte.',
         'Saved. The backends start on the new card with the next job.'))
     } catch (e) {
@@ -79,7 +81,7 @@ export function GpuSettings() {
 
       {open && (
         <div className="folder-body">
-          {vendor === 'amd' && (
+          {rocm && (
             <p className="hint small">
               {t(
                 'AMD Radeon erkannt. NVAI-open rechnet hier mit ROCm. Das ist neu und von uns noch nicht '

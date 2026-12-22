@@ -687,12 +687,12 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('Zerlaufener Produktdruck', 'Melted product print'),
       text: t(
-        'Videomodelle lassen kleinen Druck auf Produkten zerlaufen (MiniMax H3 beim Produktersatz, LTX, Wan). „🏷 Druck '
+        'Videomodelle lassen kleinen Druck auf Produkten zerlaufen (MiniMax H3 beim Produktersatz, LTX, Wan). „🏷️ Druck '
           + 'wiederherstellen“ legt den echten Druck aus einem scharfen Bild derselben Produktseite zurück aufs Video, so '
           + 'weich wie das Video ringsum; bei einem Foto das Etikett als Rechteck aufziehen. Erst ohne Suchbereich '
           + 'rechnen, dann nur in Einstellungen, in denen der Druck nicht gefunden wurde, ein Rechteck um das Produkt '
           + 'ziehen; kleine Produkte neben einem Gesicht gleich so. Nur CPU, 5 s in 720p in rund 2 min.',
-        'Video models melt small print on products (MiniMax H3 product replacement, LTX, Wan). “🏷 Restore print” puts '
+        'Video models melt small print on products (MiniMax H3 product replacement, LTX, Wan). “🏷️ Restore print” puts '
           + 'the real print from a sharp picture of the same product side back onto the video, as soft as the video '
           + 'around it; for a photo, drag a rectangle over the label. Run it without a search box first, then drag a '
           + 'rectangle around the product only in shots where the print was not found; small products next to a face '
@@ -745,17 +745,34 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
         'In EU, UK, Südkorea und USA ohne eigene Lizenz verboten, Ergebnisse nicht veröffentlichen. Auf NVIDIA RTX '
           + '30/40/50 rechnet seit 1.9.11 tela statt ComfyUI (Spark + LiteCa), auf RTX 50 mit seiner NVFP4-Fassung: 5,2 s in '
           + '1344 × 768 in rund 4,5 statt 9 min; einmal rund 600 MB laden, wählbar unter Modelle → Deine Hardware. '
-          + 'Vorgewählt sind 20 Schritte; 5,2 s in 1920 × 1088 in rund 11 min (16 GB, am Stück bis 7,3 s). Von den '
+          + 'Vorgewählt sind 20 Schritte. Von den '
           + 'Turbo-LoRAs wird abgeraten: In 1080p fehlten '
           + 'damit Nebenhandlung (kein Dampf) und viel vom Ton. Es neigt zu Zeitlupe (24 fps, aber halb so viel Bewegung '
           + 'wie LTX-2.5): Tempo in den Prompt hob die Explosion um 30–55 %; FastH3 bewegt sich fast wie LTX.',
         'Prohibited in the EU, UK, South Korea and USA without a separate license; do not publish results. On NVIDIA '
           + 'RTX 30/40/50 tela computes instead of ComfyUI since 1.9.11 (Spark + LiteCa), on RTX 50 with its NVFP4 version: '
           + '5.2 s at 1344 × 768 in about 4.5 instead of 9 min; downloads about 600 MB once, selectable under Models → '
-          + 'Your hardware. Preselected are 20 steps; 5.2 s at 1920 × 1088 in about 11 min (16 GB, in one pass up to '
-          + '7.3 s). The turbo LoRAs are not recommended: at 1080p '
+          + 'Your hardware. Preselected are 20 steps. The turbo LoRAs are not recommended: at 1080p '
           + 'they lost side action (no steam) and much of the sound. It tends to slow motion (24 fps, but half the motion '
           + 'of LTX-2.5): pace in the prompt raised the explosion by 30–55 %; FastH3 moves almost like LTX.',
+      ),
+    },
+    {
+      head: t('MiniMax H3: Bestes Bild und Finalisieren', 'MiniMax H3: best picture and finalizing'),
+      text: t(
+        'Seit 1.9.15 rechnet MiniMax H3 (FL2VA) in zwei Durchgängen: Bewegung und Ton in 1280 × 704, danach zeichnet NVIDIAs '
+          + 'Refiner in 1920 × 1056 nach. 5,2 s in 6:35 min (RTX 5060 Ti), Bart, Haut, Zähne und Stoffe deutlich feiner als '
+          + 'in einem Durchgang, Lippen und Blinzeln bleiben. Dafür die zwei Zusatzdateien laden (4,5 GB, Knopf unter den '
+          + 'Einstellungen oder unter „Modelle“); ab 40 GB Arbeitsspeicher ist es vorgewählt. Mit einem scharfen Startbild '
+          + 'anfangen, das ein großes Gesicht zeigt. Zum Ausprobieren „Entwurf“ (1344 × 768, rund 4,5 min). Den besten Clip '
+          + 'danach „Finalisieren“ (rund 4:20 min): Haut, Haare und Stoffe werden noch feiner, Mund, Augen und Ton kommen aus '
+          + 'dem Clip. Gemessen bis 5,2 s in 16:9.',
+        'Since 1.9.15 MiniMax H3 (FL2VA) renders in two passes: motion and sound at 1280 × 704, then NVIDIA’s refiner redraws '
+          + 'at 1920 × 1056. 5.2 s in 6:35 min (RTX 5060 Ti), beard, skin, teeth and fabric clearly finer than in one pass, lips '
+          + 'and blinks stay. Download the two extra files for it (4.5 GB, button below the settings or under “Models”); with 40 GB '
+          + 'of system RAM or more it is preselected. Begin with a sharp start image that shows a large face. To try things out '
+          + 'use “Draft” (1344 × 768, about 4.5 min). Then “Finalize” the best clip (about 4:20 min): skin, hair and fabric get '
+          + 'finer still, mouth, eyes and sound come from the clip. Measured up to 5.2 s at 16:9.',
       ),
     },
     {
@@ -764,13 +781,21 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
         'Am meisten bringt das Prompt-Format von MiniMax (drei Felder, Sprecher als (S1), Gesprochenes in '
           + '<d>[English] …</d>): Schärfe im Gesicht +14 bis +32 %, ohne Mehrzeit. Seit 1.9.14 wandelt NVAI-open einen '
           + 'Fließtext selbst um (Schalter „Prompt im MiniMax-Format senden“), „Prompt ausbauen“ schreibt es aus einer '
-          + 'Idee. Gesichter ab rund 200 px, schnelle Bewegung meiden. Ohne sichtbaren Gewinn blieben INT8 statt NVFP4, '
+          + 'Idee und liest dabei Startbild und Endbild mit. Nur nennen, was im Startbild ganz zu sehen ist (sonst '
+          + 'fährt die Kamera zurück und MiniMax erfindet den Rest), in ruhigen Szenen die Kamera festlegen („stays the '
+          + 'same size in the same place for the whole shot“), nichts verneinen. Für lebhafte Szenen LTX-2.5 nehmen: '
+          + 'MiniMax bewegte Kopf, Körper und Gesicht nur 21 bis 47 % so stark. '
+          + 'Gesichter ab rund 200 px, schnelle Bewegung meiden. Ohne sichtbaren Gewinn blieben INT8 statt NVFP4, '
           + 'ohne Spark/LiteCa, mehr Schritte, CFG über 1, der fp16-VAE und das volle Modell. 2,3 s in 1920 × 1088: '
           + '3:28 min (NVFP4) bzw. 4:14 min (INT8).',
         'MiniMax’s prompt format helps most (three fields, speakers as (S1), spoken words in <d>[English] …</d>): '
           + 'face sharpness +14 to +32 %, no extra time. Since 1.9.14 NVAI-open converts plain prose by itself (switch '
-          + '“Send the prompt in the MiniMax format”), “Expand prompt” writes it from an idea. Keep faces about 200 px '
-          + 'or larger, avoid fast motion. No visible gain from INT8 instead of NVFP4, no Spark/LiteCa, more steps, CFG '
+          + '“Send the prompt in the MiniMax format”), “Expand prompt” writes it from an idea and reads the start and end '
+          + 'image. Name only what the start image shows completely (otherwise the camera pulls back and MiniMax invents '
+          + 'the rest), in calm scenes fix the camera (“stays the same size in the same place for the whole shot”), '
+          + 'negate nothing. For lively scenes take LTX-2.5: MiniMax moved head, body and face only 21 to 47 % as much. '
+          + 'Keep faces about 200 px '
+          + 'or larger, avoid fast motion. No visible gain from INT8 instead of NVFP4, leaving out Spark/LiteCa, more steps, CFG '
           + 'above 1, the fp16 VAE or the full model. 2.3 s at 1920 × 1088: 3:28 min (NVFP4) or 4:14 min (INT8).',
       ),
     },
@@ -1169,10 +1194,11 @@ const TIP_BY_FAMILY: Record<string, string> = {
       + 'explicitly; an end '
       + 'image holds face and camera. On 16 GB at 1920 × 832 at most 6 s.'),
   minimax_h3: t(
-    'Vorgewählt: 20 Schritte + sol-attn + INT8 (gemessen 5,2 s in 1344 × 768 in 8,1 min, 3 s in 1080p in 11,2 min). '
-      + 'Neigt zu Zeitlupe: jede Bewegung mit Tempo beschreiben.',
-    'Preselected: 20 steps + sol-attn + INT8 (measured 5.2 s at 1344 × 768 in 8.1 min, 3 s at 1080p in 11.2 min). '
-      + 'Tends to slow motion: describe the pace of every movement.'),
+    'Bestes Bild: zwei Durchgänge in 1080p, 5,2 s in rund 6,5 min (mit den zwei Zusatzdateien vorgewählt); Entwurf: '
+      + '1344 × 768 in rund 4,5 min. Der Prompt entscheidet: erst das Startbild beschreiben, dann die Handlung mit Tempo, '
+      + 'dann die Kamera.',
+    'Best picture: two passes at 1080p, 5.2 s in about 6.5 min (preselected with the two extra files); draft: 1344 × 768 in '
+      + 'about 4.5 min. The prompt decides: describe the start image first, then the action with its pace, then the camera.'),
   minimax_h3_ref2va: t(
     'Vorgewählt: 20 Schritte + sol-attn + INT8. Referenzen als <Picture 1> … ansprechen, Bewegung mit Tempo beschreiben. '
       + 'Mit Layout-Video (<Video 1>): 8 s in 768p in rund 31 min.',

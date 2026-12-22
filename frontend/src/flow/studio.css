@@ -35,8 +35,8 @@
 
 .sf-cards {
   display: flex; gap: 6px; align-items: stretch; overflow-x: auto; overflow-y: hidden; padding-bottom: 2px;
-  scrollbar-width: thin;
 }
+.sf-cards::-webkit-scrollbar { height: 9px; }
 .sf-cards .flow-card {
   flex: 0 0 auto; width: 188px; grid-template-columns: 56px minmax(0, 1fr); align-items: center;
 }
@@ -85,6 +85,9 @@
 /* ---------------------------------------------------------------------- E: Szene im Fokus (Eigenschaften) */
 .st-side > .sf-scene { flex: 1 0 auto; padding-bottom: 0; }
 .sf-stack { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* Gemerktes Startbild unter dem Weg „Nur Text“ */
+.sf-kept { display: flex; align-items: center; gap: 8px; margin: 0; }
+.sf-kept img { width: 72px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; opacity: .65; flex: none; }
 .st-inspector .sf-head { justify-content: flex-start; gap: 6px; min-width: 0; }
 .sf-head .sf-num { flex: none; color: var(--muted); font-weight: 600; white-space: nowrap; }
 .sf-head .flow-chip { flex: none; margin-left: auto; }
@@ -126,7 +129,7 @@
   color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0;
 }
 .st-sec-title {
-  flex: none; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
+  flex: 0 1 auto; min-width: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
 }
 .st-sec-head:hover .st-sec-title { color: var(--text); }
 .st-sec-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
@@ -215,6 +218,8 @@
 }
 .sc-view:hover { opacity: .9; border-color: var(--accent-dim); }
 .sc-view.on { opacity: 1; border-color: var(--accent); color: var(--text); }
+.sc-view.idle, .sc-view.idle.on { opacity: .6; border-color: var(--line); color: var(--muted); } /* Modell ohne Referenzbilder */
+.sc-view.idle.on { border-style: dashed; border-color: var(--accent-dim); }
 .sc-view img { width: 100%; aspect-ratio: 1; object-fit: cover; object-position: 50% 25%; border-radius: 4px; display: block; }
 .sc-view span { font-size: 10px; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-more {
@@ -229,6 +234,35 @@
 }
 .sc-peek img { width: 100%; max-height: 300px; object-fit: contain; border-radius: 6px; background: #0b0e11; }
 .sc-peek span { font-size: 12px; color: var(--muted); }
+/* Karte ohne Bild (nur LoRA oder Stimme): Anfangsbuchstabe */
+.sc-noimg { display: grid; place-items: center; font-size: 22px; font-weight: 600; color: var(--muted); }
+/* Figuren aus LoRA (seit 1.9.15): Auswahl neben den Knöpfen, LoRA je Szene abschaltbar, woher das Aussehen kommt */
+.sc-add-lora { width: auto; max-width: 100%; min-width: 0; padding: 4px 8px; font-size: 12px; }
+.sc-lora { color: var(--text); }
+.sc-lora span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-lora .warn-text { flex: none; }
+.sc-from { margin: 0; }
+.sc-better { justify-self: start; }
+.sc-has { font-size: 10px; line-height: 1.2; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Projektbereich (seit 1.9.15, studio/Project.tsx): Qualität mit einer Zeile je Videomodell, Aussehen, Karten, Blocking */
+.pp-seg { align-self: flex-start; }
+.pp-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin: 3px 0 1px; font-size: 12px; line-height: 1.4; }
+.pp-rows dt { color: var(--text); }
+.pp-rows dd { margin: 0; }
+.st-project .st-sec-body > p, .sc > p, .pp-card > p { margin: 0; }
+.pp-link { align-self: flex-start; }
+.link-btn.pp-link { text-align: left; }
+.pp-card { gap: 8px; }
+.pp-scenes { display: grid; gap: 4px; }
+.pp-scene {
+  display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 9px; align-items: center; padding: 3px; font: inherit;
+  font-size: 12.5px; text-align: left; color: var(--text); background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 8px; cursor: pointer;
+}
+.pp-scene:hover { border-color: var(--accent-dim); }
+.pp-scene img, .pp-scene .sc-noimg { width: 64px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 5px; display: block; background: #0b0e11; }
+.pp-scene-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-project-stats { margin: 0; padding-top: 6px; border-top: 1px solid var(--line); }
 /* Aktionen fest unten in der Spalte, statt mit langen Eigenschaften nach unten zu wandern */
 .sf-foot {
   position: sticky; bottom: 0; z-index: 3; margin: auto -10px 0; padding: 8px 10px; display: grid;

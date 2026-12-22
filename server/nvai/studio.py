@@ -39,7 +39,7 @@ from typing import Any, Callable
 
 from . import cast, comfy, config, db, gpu, i18n, jobs, registry, workflows
 from .i18n import t
-from .loras import compatible as lora_fits
+from .loras import BASES as LORA_BASES, bases_for as lora_bases_for, compatible as lora_fits
 from .schemas import (GenerateAudioRequest, GenerateImageRequest, GenerateSpeechRequest, GenerateVideoRequest, Job,
                       RestoreImageRequest)
 
@@ -170,7 +170,8 @@ def list_projects() -> list[dict[str, Any]]:
             continue
         out.append({"id": p["id"], "name": p["name"], "updated_at": p.get("updated_at"),
                     "scenes": len(p.get("scenes", [])), "clips": len(p.get("clips", [])),
-                    "duration_s": round(seconds(edit_duration(p)), 2), "folder": p.get("folder")})
+                    "duration_s": round(seconds(edit_duration(p)), 2), "folder": p.get("folder"),
+                    "loras": p.get("settings", {}).get("loras") or []})
     return out
 
 
@@ -1096,10 +1097,13 @@ def history(pid: str) -> dict[str, int]:
     return {"undo": len(_undo.get(pid) or []), "redo": len(_redo.get(pid) or [])}
 
 
-@command("project.update", "Name oder Einstellungen: name, width, height, fps [num, den], video_quality (dfr|standard), "
+@command("project.update", "Name oder Einstellungen: name, width, height, fps [num, den], video_quality (dfr = höchste Qualität: "
+         "LTX-2.5 mit DFR, MiniMax H3 mit zwei Durchgängen | standard = schneller), "
          "ducking (true: Musik unter den Sätzen der Spur „Stimme“ im Export leiser), music_first (true: Ton der Videos "
          "und Geräusche bleibt im Export mindestens 6 dB unter der Musik, seit 1.9.2), lead_in_s (Vorlauf von "
-         "LTX-2.5-Szenen mit Startbild in Sekunden, 0 bis 3, Vorgabe 1.4, 0 = aus)")
+         "LTX-2.5-Szenen mit Startbild in Sekunden, 0 bis 3, Vorgabe 1.4, 0 = aus), loras [{model_id, strength}] "
+         "(Aussehen des Projekts, seit 1.9.15: gelten in jeder Bild- und Videoszene, zu deren Modell sie passen, auch "
+         "in ihren Startbildern; ersetzt die Liste; eine Szene schaltet sie mit params.loras_off [model_id] ab)")
 def _project_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     if "name" in a:
         p["name"] = str(a["name"]).strip() or p["name"]  # den Ordner benennt apply erst nach dem Speichern um
@@ -1128,6 +1132,8 @@ def _project_update(p: dict[str, Any], a: dict[str, Any]) -> None:
         if not 0 <= value <= 3:
             raise StudioError(t("Vorlauf: 0 bis 3 Sekunden.", "Lead-in: 0 to 3 seconds."))
         s["lead_in_s"] = round(value, 2)
+    if "loras" in a:
+        s["loras"] = _character_loras(a["loras"])
 
 
 # ---------------------------------------------------------------------------------------- Figuren (seit 0.5.24)
@@ -1222,15 +1228,59 @@ def _character_fields(p: dict[str, Any], c: dict[str, Any], a: dict[str, Any]) -
          "Charakterblätter (seit 1.9.0): kind (person|vehicle|prop|group), description (englisch: Aussehen, Bauweise, "
          "Merkmale), style (eigener Stil statt Studiofoto), refs [asset ids] (Vorlagen: Foto, Requisit), settings "
          "{model_id, count, seed, face_fix}, prompts {Ansicht: eigener Prompt}; Bilder erzeugt "
-         "POST /api/studio/projects/{id}/characters/{cid}/generate")
+         "POST /api/studio/projects/{id}/characters/{cid}/generate. Figur aus einer LoRA (seit 1.9.15): from_lora "
+         "[LoRA-ID] füllt Name, LoRA samt passender Stärke und, bei hier trainierten, Beschreibung und Bild aus dem "
+         "Datensatz; was sonst angegeben ist, geht vor. scene [Szenen-ID] nimmt die neue Figur gleich in diese Bild- oder "
+         "Videoszene")
 def _character_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
     chars = p.setdefault("characters", [])
     c = {"id": db.new_id("chr"), "name": "", "loras": [], "voice": "", "voice_from": None, "voice_asset_id": None,
          "voice_text": "", "language": "auto"}
+    scene = _find(p["scenes"], str(a["scene"]), t("Szene", "scene")) if a.get("scene") else None
+    if scene is not None and scene["lane"] != "video":
+        raise StudioError(t("Figuren im Bild gibt es nur in Bild- und Videoszenen.",
+                            "Only image and video scenes show characters."))
+    lora = str(a.get("from_lora") or "")
+    given, picture = _lora_card(lora) if lora else ({}, None)
+    a = {**given, **{k: v for k, v in a.items() if k not in ("from_lora", "scene")}}
     _character_fields(p, c, {"name": a.get("name") or t(f"Figur {len(chars) + 1}", f"Character {len(chars) + 1}"),
                              **{k: v for k, v in a.items() if k != "name"}})
+    if picture is not None:
+        _training_picture(p, c, *picture)
     chars.append(c)
+    if scene is not None:
+        params = scene.setdefault("params", {})
+        params["characters"] = [*(params.get("characters") or []), c["id"]]
     return {"id": c["id"]}
+
+
+def _lora_card(model_id: str) -> tuple[dict[str, Any], tuple[Path, str] | None]:
+    """Angaben einer Karte aus einer LoRA (seit 1.9.15; Nutzer 22.12.2026: „ein character soll auch als lora eingebunden
+    werden können“, „bei einer szene auch“): Name, LoRA mit ihrer Stärke, bei hier trainierten dazu die Beschreibung
+    (ohne sie kamen die Ohren rosa statt blau) und das Bild, das der Nutzer beim Training behalten hat."""
+    from . import lora_train  # erst hier: zieht den Trainer und jobs nach
+    entry = registry.get_entry(model_id)
+    if entry is None or entry.get("kind") != "lora":
+        raise StudioError(t(f"Unbekannte LoRA: {model_id}", f"Unknown LoRA: {model_id}"))
+    known = lora_train.character_of(entry)
+    name = re.sub(r"\s*\([^()]*\)\s*$", "", str(entry.get("name") or "")).strip() or model_id
+    strength = float(registry.features_for(entry).get("strength") or 0.8)
+    fields = {"name": name, "loras": [{"model_id": model_id, "strength": strength}],
+              "description": cast.looks_from_training(known["class_word"], known["notes"])}
+    return fields, (known["picture"], known["picture_model"]) if known["picture"] else None
+
+
+def _training_picture(p: dict[str, Any], c: dict[str, Any], path: Path, model_id: str) -> None:
+    """Das Trainingsbild als Hauptbild der Karte, kopiert in den Projektordner. Damit halten auch Modelle mit
+    Referenzbildern (FLUX 3) die Figur, etwa zusammen mit Karten ohne LoRA."""
+    name = f"{project_folder(p)}/{db.new_id('upl')}{path.suffix.lower() or '.png'}"
+    try:
+        shutil.copyfile(path, config.ASSET_DIR / name)
+    except OSError:
+        return  # ohne Bild bleibt die Karte eine reine LoRA-Figur
+    asset = db.create_asset(kind="upload", filename=name, prompt=c["name"], model_id=model_id,
+                            meta={"original_name": path.name, "from_training": True})
+    c["images"] = [{**_cast_record("main", asset, "", {"from_training": True}), "chosen": True}]
 
 
 @command("character.update", "Figur ändern: id + name, loras (ersetzt die Liste), voice, voice_from, voice_asset_id, "
@@ -1294,28 +1344,80 @@ def _voice_settings(p: dict[str, Any], s: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _character_look(p: dict[str, Any], s: dict[str, Any], model_id: str | None,
-                    params: dict[str, Any]) -> tuple[list[dict[str, Any]], str]:
-    """LoRAs und Prompt einer Bild- oder Videoszene samt ihren Figuren (params.characters): je Figur die geladenen
-    LoRAs, die zum Modell passen, und deren Trigger-Wörter vorn in den Prompt, wenn er sie noch nicht enthält.
-    Eigene LoRAs der Szene (params.loras) bleiben und gehen vor."""
+# So viele LoRAs nimmt ein Auftrag (schemas.GenerateImageRequest/GenerateVideoRequest.loras)
+MAX_LORAS = 8
+
+
+def _lora_usable(model_id: str, entry: dict[str, Any]) -> dict[str, Any] | None:
+    """Der Katalogeintrag einer LoRA, wenn sie geladen ist und zum Modell `entry` passt."""
+    lora = registry.get_entry(model_id)
+    return lora if lora is not None and registry.is_installed(lora) and lora_fits(lora, entry) else None
+
+
+def _card_loras(c: dict[str, Any], entry: dict[str, Any] | None, off: set[str] | tuple[str, ...] = ()) -> list[
+        tuple[dict[str, Any], str]]:
+    """LoRAs einer Karte, die geladen sind und zum Modell passen, je mit ihrem Trigger-Wort; off: in dieser Szene
+    abgeschaltet (params.loras_off)."""
+    out = []
+    for ref in c.get("loras") or []:
+        lora = _lora_usable(ref["model_id"], entry) if entry is not None and ref["model_id"] not in off else None
+        if lora is not None:
+            out.append((ref, str(lora.get("trigger") or "").strip()))
+    return out
+
+
+def _takes_references(entry: dict[str, Any] | None) -> int:
+    """Wie viele Referenzbilder ein Bildmodell als Vorlage nimmt; Krea 2 nimmt sie nur als Stil, das zählt nicht."""
+    feats = registry.features_for(entry) if entry else {}
+    return 0 if feats.get("reference_kind") == "style" else int(feats.get("references") or 0)
+
+
+def _cards_held(cards: list[dict[str, Any]], entry: dict[str, Any] | None, off: set[str] | tuple[str, ...] = (),
+                pictures: bool = True) -> list[dict[str, Any]]:
+    """Karten, deren Aussehen dieses Modell zusammen in einem Bild hält: über ihre Bilder beliebig viele, über LoRAs nur
+    die mit derselben LoRA (die größte Gruppe, bei Gleichstand die erste). Figuren aus zwei verschiedenen LoRAs vermischten sich (22.12.2026,
+    Qwen-Image-2512: In beiden Testbildern bekam die zweite Zähne und Brauen der ersten; FLUX 3 hielt beide nach den
+    Bildern der Karten auseinander und brauchte 100 statt 465 s)."""
+    shown = [bool(pictures and c.get("images") and _takes_references(entry)) for c in cards]
+    ids = [set() if by_pic else {ref["model_id"] for ref, _ in _card_loras(c, entry, off)} for c, by_pic in zip(cards, shown)]
+    group = max(ids, key=lambda g: sum(1 for x in ids if x and x <= g), default=set())
+    return [c for c, by_pic, own in zip(cards, shown, ids) if by_pic or (own and own <= group)]
+
+
+def _character_look(p: dict[str, Any], s: dict[str, Any], model_id: str | None, params: dict[str, Any],
+                    start: bool = False) -> tuple[list[dict[str, Any]], str]:
+    """LoRAs und Prompt einer Bild- oder Videoszene: erst ihre eigenen (params.loras), dann das Aussehen des Projekts
+    (settings.loras, seit 1.9.15; Nutzer 22.12.2026: „in den clips default“), dann die ihrer Figuren
+    (params.characters). Von Projekt und Figuren gelten nur geladene, die zum Modell passen; ihre Trigger-Wörter kommen
+    vorn in den Prompt, wenn er sie noch nicht enthält. Was die Szene in params.loras_off nennt, fällt weg.
+    `start`: für das Startbild einer Videoszene; ihre eigenen LoRAs gehören zum Videomodell und gehen nur mit, wenn sie
+    auch zum Bildmodell passen (bis 1.9.14 brach „Startbild erzeugen“ dann mit „passt nicht zu …“ ab)."""
     out = [dict(x) for x in params.get("loras") or []]
     prompt = s["prompt"]
     entry = registry.get_entry(model_id) if model_id else None
     if entry is None:
-        return out, prompt
+        return ([] if start else out), prompt
+    if start:
+        out = [x for x in out if _lora_usable(str(x.get("model_id") or ""), entry)]
     triggers: list[str] = []
     chars = characters(p)
+    off = set(params.get("loras_off") or [])
+    refs = [r for r in p["settings"].get("loras") or [] if r["model_id"] not in off]
     for cid in params.get("characters") or []:
-        for ref in (chars.get(cid) or {}).get("loras") or []:
-            lora = registry.get_entry(ref["model_id"])
-            if (lora is None or not registry.is_installed(lora) or not lora_fits(lora, entry)
-                    or any(x.get("model_id") == ref["model_id"] for x in out)):
-                continue
-            out.append({"model_id": ref["model_id"], "strength": float(ref.get("strength", 0.8))})
-            trigger = str(lora.get("trigger") or "").strip()
-            if trigger and trigger.lower() not in prompt.lower() and trigger not in triggers:
-                triggers.append(trigger)
+        refs += [r for r in (chars.get(cid) or {}).get("loras") or [] if r["model_id"] not in off]
+    for ref in refs:
+        lora = _lora_usable(ref["model_id"], entry)
+        if lora is None or any(x.get("model_id") == ref["model_id"] for x in out):
+            continue
+        out.append({"model_id": ref["model_id"], "strength": float(ref.get("strength", 0.8))})
+        trigger = str(lora.get("trigger") or "").strip()
+        if trigger and trigger.lower() not in prompt.lower() and trigger not in triggers:
+            triggers.append(trigger)
+    if len(out) > MAX_LORAS:
+        raise StudioError(t(f"{len(out)} LoRAs in dieser Szene (eigene, Projekt und Figuren zusammen); möglich sind "
+                            f"{MAX_LORAS}. In der Szene welche abschalten.",
+                            f"{len(out)} LoRAs in this scene (its own, the project's and the characters'); the limit "
+                            f"is {MAX_LORAS}. Switch some off in the scene."))
     if triggers:
         prompt = f"{', '.join(triggers)}, {prompt}"
     return out, prompt
@@ -1376,6 +1478,11 @@ def _best_model(lane: str, kind: str) -> str | None:
     return best.id if best else None
 
 
+def _model_slot(lane: str, kind: str) -> str:
+    """Wofür ein Modell gilt: Video und Standbild der Bildbahn getrennt, sonst die Bahn (Musik, Geräusche, Sprecher)."""
+    return kind if lane == "video" else lane
+
+
 @command("scene.add", "Szene anlegen: lane (video|voice|music|sfx), prompt, title, kind (video|image|audio), "
          "model_id (ohne Angabe die beste geladene Fassung der Bahn: LTX-2.5, Qwen3-TTS, Stable Audio 3, Stable Audio "
          "Open; sonst das aktive Modell), start/start_s (sonst hinten an der Bahn), duration/duration_s (Vorgabe 5 s, "
@@ -1416,7 +1523,9 @@ def _scene_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
          "(wird zusammengeführt, z. B. image_asset_id, reference_asset_ids, end_image_asset_id, loop, guide_asset_id "
          "[Layout-Video, LTX-2.5], audio_prompt [Kandinsky 6], quality [standard|dfr], temporal_upscale [48 fps, nur dfr], "
          "fast_decode [LTX-2.5: Faltungs-VAE, schneller, etwas kontrastreicher], "
-         "motion_speed [Zeitlupe], loras [{model_id, strength}], seed, characters [Figuren-IDs im Bild], audio_from "
+         "motion_speed [Zeitlupe], loras [{model_id, strength}], loras_off [LoRAs des Projekts oder einer Figur, die hier "
+         "nicht gelten; eine Figur mit LoRA und Bildern kommt dann aus ihren Bildern], "
+         "seed, characters [Figuren-IDs im Bild], audio_from "
          "[Sprecher-Szene, deren Take der Ton eines Videos wird], song_sync [true: LTX-2.5 bekommt den Song an der Stelle "
          "der Szene samt Vorlauf als Ton, Lippen, Hände und Bewegung folgen ihm (wer singt, Mund sichtbar); \"backing\": "
          "derselbe Ausschnitt ohne Gesang (Band, Action: Schläge im Takt, keine fremden Münder singen mit; vorher "
@@ -1434,8 +1543,16 @@ def _scene_update(p: dict[str, Any], a: dict[str, Any]) -> None:
         raise StudioError(t(f"Bahn {s['lane']} gibt es nicht.", f"No lane {s['lane']}."))
     if (s["lane"], s["kind"]) != before and "model_id" not in a:
         # Art oder Bahn gewechselt (Video → Standbild, Musik → Geräusch): Das vorgewählte Modell passt nicht mehr (ein
-        # Bildauftrag mit LTX-2.5 scheiterte); wie beim Anlegen das beste der neuen Art, sonst das aktive
-        s["model_id"] = _best_model(s["lane"], s["kind"])
+        # Bildauftrag mit LTX-2.5 scheiterte). Seit 1.9.15 merkt sich die Szene das Modell je Art: Wer zurückwechselt,
+        # bekommt seine Wahl wieder; sonst wie beim Anlegen das beste der neuen Art, sonst das aktive
+        kept = dict(s["params"].get("model_kept") or {})
+        if s.get("model_id"):
+            kept[_model_slot(*before)] = s["model_id"]
+        back = kept.pop(_model_slot(s["lane"], s["kind"]), None)
+        entry = registry.get_entry(str(back)) if back else None
+        s["model_id"] = (back if entry is not None and registry.is_installed(entry)
+                         else _best_model(s["lane"], s["kind"]))
+        s["params"]["model_kept"] = kept or None
     if isinstance(a.get("params"), dict):
         s["params"].update(a["params"])
     start = _time(a, "start")
@@ -2483,7 +2600,7 @@ def _derived_media(p: dict[str, Any], src_id: str, reverse: bool, mirror: bool) 
 
     rel = f"{folder}/{stem}.mp4"
     run(path, rel, "mp4")
-    meta = {k: v for k, v in (asset.meta or {}).items() if k not in ("master", "derived", "check")}
+    meta = {k: v for k, v in (asset.meta or {}).items() if k not in ("master", "derived", "check", "latent")}
     master = jobs.master_path(asset)
     if master is not None:
         master_rel = f"{folder}/{stem}_master.mkv"
@@ -3304,12 +3421,31 @@ def _chosen_cast(c: dict[str, Any], role: str) -> dict[str, Any] | None:
     return next((i for i in c.get("images") or [] if i["role"] == role and i.get("chosen")), None)
 
 
+def _card_look(c: dict[str, Any], model_id: str | None = None) -> tuple[str | None, list[dict[str, Any]], list[str]]:
+    """Womit das Hauptbild einer Karte mit LoRA entsteht (seit 1.9.15): Bildmodell, LoRAs, Trigger. Das eigene Modell
+    der Karte gilt, wenn eine ihrer LoRAs dazu passt, sonst (es rechnet dann nur die Ansichten) das geladene, zu dem die
+    meisten passen. Passt keins, (None, [], []): Dann rechnet die Karte wie eine ohne LoRA."""
+    if not c.get("loras"):
+        return None, [], []
+    best, best_fit = None, []
+    own = registry.get_entry(model_id) if model_id else None
+    if own is not None and (fit := _card_loras(c, own)):
+        best, best_fit = model_id, fit
+    else:
+        for mid, entry in _start_candidates([c]):
+            if len(fit := _card_loras(c, entry)) > len(best_fit):
+                best, best_fit = mid, fit
+    return (best, [{"model_id": r["model_id"], "strength": float(r.get("strength", 0.8))} for r, _ in best_fit],
+            list(dict.fromkeys(tr for _, tr in best_fit if tr)))
+
+
 def cast_prompt(c: dict[str, Any], role: str) -> str:
     """Prompt, mit dem die Ansicht gerechnet würde: eigener Prompt der Karte, sonst die Vorlage (cast.py)."""
     own = (c.get("prompts") or {}).get(role)
     if own:
         return own
-    return cast.build_prompt(c, role, with_main=role != "main")
+    model, _, triggers = _card_look(c, (c.get("settings") or {}).get("model_id")) if role == "main" else (None, [], [])
+    return cast.build_prompt(c, role, with_main=role != "main", triggers=triggers if model else None)
 
 
 async def cast_generate(pid: str, cid: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -3334,17 +3470,27 @@ async def cast_generate(pid: str, cid: str, body: dict[str, Any]) -> dict[str, A
         raise StudioError(t("Erst ein Hauptbild erzeugen und wählen: Die Ansichten entstehen mit ihm als Vorlage.",
                             "Generate and choose a main image first: the views use it as their reference."))
     refs = ([main["asset_id"]] if role != "main" else []) + [x for x in c.get("refs") or [] if db.get_asset(x)]
-    model_id = await asyncio.to_thread(_cast_model, settings.get("model_id"), bool(refs))
-    if not (c.get("description") or "").strip() and not refs and not body.get("prompt"):
+    # Karte mit LoRA (seit 1.9.15): das Hauptbild rechnet das Modell der LoRA mit ihr und ihrem Trigger; die Ansichten
+    # danach wie immer aus dem Hauptbild. Vorlagen gehen nur mit, wenn dieses Modell welche nimmt
+    model_id, look, triggers = (await asyncio.to_thread(_card_look, c, settings.get("model_id")) if role == "main"
+                                else (None, [], []))
+    if model_id:
+        refs = refs[:_takes_references(registry.get_entry(model_id))]
+    else:
+        model_id = await asyncio.to_thread(_cast_model, settings.get("model_id"), bool(refs))
+    if not (c.get("description") or "").strip() and not refs and not look and not body.get("prompt"):
         raise StudioError(t("Beschreibe die Karte (Aussehen, Bauweise, Merkmale) oder gib eine Vorlage an.",
                             "Describe the card (looks, construction, features) or add a reference."))
     prompt = str(body.get("prompt") or "").strip() or cast_prompt(c, role)
+    absent = [tr for tr in triggers if tr.lower() not in prompt.lower()]  # eigener Prompt ohne das Trigger-Wort
+    if absent:
+        prompt = f"{', '.join(absent)}, {prompt}"
     width, height = int(body.get("width") or info[0]), int(body.get("height") or info[1])
     count = max(1, min(4, int(settings.get("count") or 2)))
     seed = settings.get("seed")
     req = GenerateImageRequest(prompt=prompt, model_id=model_id, width=width, height=height, batch_size=count,
                                seed=int(seed) if seed not in (None, "") else None, upsample_prompt=False,
-                               reference_asset_ids=refs)
+                               reference_asset_ids=refs, loras=look)
     params = {**req.model_dump(), "studio_project": pid, "cast": {"character_id": cid, "role": role}}
     params.pop("project_id", None)
     job = await jobs.submit("txt2img", params)
@@ -3358,7 +3504,7 @@ async def cast_generate(pid: str, cid: str, body: dict[str, Any]) -> dict[str, A
         _save(p)
     jobs.publish({"type": "studio.changed", "project_id": pid, "updated_at": time.time()})
     return {"job": job.id, "role": role, "prompt": prompt, "model_id": model_id, "width": width, "height": height,
-            "count": count, "references": refs, "face_fix": face}
+            "count": count, "references": refs, "loras": look, "face_fix": face}
 
 
 async def cast_face(pid: str, cid: str, image_id: str) -> dict[str, Any]:
@@ -3417,7 +3563,8 @@ def cast_sheet(pid: str, cid: str) -> dict[str, Any]:
         asset = db.get_asset(img["asset_id"])
         if asset is not None and (config.ASSET_DIR / asset.filename).exists():
             paths[role] = config.ASSET_DIR / asset.filename
-    if "main" not in paths:
+    person = (c.get("kind") or "person") == "person"
+    if "main" not in paths and not (person and "closeup" in paths):  # Personen zeigen links die Nahaufnahme
         raise StudioError(t("Erst ein Hauptbild wählen.", "Choose a main image first."))
     rel = f"{folder}/{db.new_id('sh').split('_', 1)[1]}_nvai_cast_sheet.png"
     info = cast.compose_sheet(paths, c.get("kind") or "person", config.ASSET_DIR / rel)
@@ -3451,15 +3598,20 @@ def _ordinals(idx: list[int]) -> str:
 
 
 def cast_start_refs(p: dict[str, Any], picks: list[dict[str, Any]], model_id: str | None = None,
-                    limit: int | None = None, offset: int = 0) -> dict[str, Any]:
+                    limit: int | None = None, offset: int = 0, off: Any = ()) -> dict[str, Any]:
     """Figuren für ein Startbild (seit 1.9.0, Nutzer 9.12.2026: „unter generate image, muss ich ja den character für ein
     startbild auch auswählen können“): aus Karten und ihren Ansichten die Referenzbilder in Reihenfolge, je Karte ein
     Satz für den Prompt („The person from the first and second images: <Beschreibung>.“, FLUX 3 spricht Referenzen so
     an), die LoRAs der Karten, die zum Modell passen, samt Triggern, und je Person die Gesichtsvorlage (gewählte
     Nahaufnahme, sonst Hauptbild) für „Gesicht nachrechnen“. picks: [{character_id, roles?}] in der gewünschten
     Reihenfolge; ohne roles START_ROLES. Je Ansicht das gewählte Bild, sonst das neueste dieser Ansicht. offset (seit
-    1.9.2, Fläche füllen): so viele Bilder stehen davor (das Ausgangsbild), Sätze und index zählen ab dort weiter."""
+    1.9.2, Fläche füllen): so viele Bilder stehen davor (das Ausgangsbild), Sätze und index zählen ab dort weiter.
+    Seit 1.9.15 auch Karten ohne Bild (Figur aus LoRA, nur Beschreibung): Ihr Trigger steht mit der Beschreibung in einem
+    Satz. unheld nennt die Karten, deren Aussehen dieses Modell weder über Bilder noch über eine LoRA hält, mixed die aus
+    verschiedenen LoRAs, die sich in einem Bild vermischen (_cards_held). off: LoRAs, die in der Szene abgeschaltet
+    sind."""
     chars = characters(p)
+    off = set(off)
     entry = registry.get_entry(model_id) if model_id else None
     # Wie das Modell Referenzen nennt: FLUX 3 „the first image“, MiniMax-H3-Image „<Picture 1>“ (seit 1.9.2)
     pictures = entry is not None and registry.features_for(entry).get("reference_label") == "picture"
@@ -3470,7 +3622,10 @@ def cast_start_refs(p: dict[str, Any], picks: list[dict[str, Any]], model_id: st
     sentences: list[str] = []
     loras: list[dict[str, Any]] = []
     triggers: list[str] = []
+    front: list[str] = []  # Trigger von Karten, deren Bilder mitgehen: vorn im Prompt
     faces: list[dict[str, Any]] = []
+    unheld: list[dict[str, Any]] = []
+    by_lora: list[dict[str, Any]] = []  # ohne Bild im Auftrag, das Aussehen kommt nur aus der LoRA
     for pick in picks:
         c = chars.get(str(pick.get("character_id") or ""))
         if c is None:
@@ -3478,6 +3633,8 @@ def cast_start_refs(p: dict[str, Any], picks: list[dict[str, Any]], model_id: st
         kind = c.get("kind") or "person"
         name = c.get("name") or ""
         roles = [r for r in (pick.get("roles") or START_ROLES.get(kind, ("main",))) if isinstance(r, str)]
+        if not c.get("images") and (c.get("loras") or (c.get("description") or "").strip()):
+            roles = []  # Figur aus LoRA oder nur beschrieben: kein Bild, das fehlen könnte
         idx: list[int] = []
         for role in dict.fromkeys(roles):
             img = _chosen_cast(c, role) or max((i for i in c.get("images") or [] if i["role"] == role),
@@ -3496,8 +3653,18 @@ def cast_start_refs(p: dict[str, Any], picks: list[dict[str, Any]], model_id: st
             items.append({"character_id": c["id"], "name": name, "kind": kind, "role": role,
                           "asset_id": img["asset_id"], "index": len(refs) - 1 + offset})
         desc = (c.get("description") or "").strip().rstrip(".")
+        fit = [(ref, tr) for ref, tr in _card_loras(c, entry, off) if all(x["model_id"] != ref["model_id"] for x in loras)]
+        loras += [{"model_id": ref["model_id"], "strength": float(ref.get("strength", 0.8))} for ref, _ in fit]
+        own = list(dict.fromkeys(tr for _, tr in fit if tr and tr not in triggers))
+        triggers += own
+        if entry is not None and not idx and not _card_loras(c, entry, off):
+            unheld.append({"character_id": c["id"], "name": name, "kind": kind, "loras": bool(c.get("loras")),
+                           "images": bool(c.get("images"))})
+        elif _card_loras(c, entry, off) and not (idx and _takes_references(entry)):
+            by_lora.append(c)
         if idx:
-            subject = cast.SUBJECT.get(kind, "the person")
+            front += own
+            subject = cast.subject_of(c)
             nums = sorted({i + offset for i in idx})
             where = " and ".join(f"<Picture {i + 1}>" for i in nums) if pictures else _ordinals(nums)
             head = f"{subject} from {where}"
@@ -3505,54 +3672,48 @@ def cast_start_refs(p: dict[str, Any], picks: list[dict[str, Any]], model_id: st
             if desc.split(" ", 1)[0] in ("A", "An", "The"):  # nur den Artikel klein, Namen bleiben
                 desc = desc[0].lower() + desc[1:]
             sentences.append(f"{head}: {desc}." if desc else f"{head}.")
-        elif limit == 0 and desc:  # Modell ohne Referenzbilder: nur die Beschreibung (dazu die LoRAs der Karte)
-            sentences.append(desc[0].upper() + desc[1:] + ".")
+        elif own or desc:  # ohne Bild: die Beschreibung, mit dem Trigger ihrer LoRA in einem Satz
+            sentences.append(cast.lead_in(own, desc))
         if kind == "person":
             face = _chosen_cast(c, "closeup") or _chosen_cast(c, "main")
             if face is not None:
                 faces.append({"character_id": c["id"], "name": name, "asset_id": face["asset_id"]})
-        if entry is not None:
-            for ref in c.get("loras") or []:
-                lora = registry.get_entry(ref["model_id"])
-                if (lora is None or not registry.is_installed(lora) or not lora_fits(lora, entry)
-                        or any(x["model_id"] == ref["model_id"] for x in loras)):
-                    continue
-                loras.append({"model_id": ref["model_id"], "strength": float(ref.get("strength", 0.8))})
-                trigger = str(lora.get("trigger") or "").strip()
-                if trigger and trigger not in triggers:
-                    triggers.append(trigger)
     prompt = " ".join(sentences)
-    if triggers:
-        prompt = f"{', '.join(triggers)}. {prompt}".strip()
+    if front:
+        prompt = f"{', '.join(front)}. {prompt}".strip()
+    mixed = by_lora if len(_cards_held(by_lora, entry, off, pictures=False)) < len(by_lora) else []
     return {"reference_asset_ids": refs, "prompt": prompt, "loras": loras, "triggers": triggers, "faces": faces,
-            "items": items, "missing": missing, "dropped": dropped}
+            "items": items, "missing": missing, "dropped": dropped, "unheld": unheld,
+            "mixed": [{"character_id": c["id"], "name": c.get("name") or "", "images": bool(c.get("images"))} for c in mixed]}
 
 
 def _scene_cast(p: dict[str, Any], s: dict[str, Any], model_id: str | None) -> tuple[list[str], str]:
-    """Charakterkarten einer Bild- oder Videoszene (params.characters mit Bildern, seit 1.9.0) als Referenzbilder und
-    Sätze für ein Startbild oder Standbild: je Karte die Ansichten aus params.cast_views, sonst START_ROLES (nur
-    vorhandene). Nimmt das Modell keine Referenzbilder, nur die Beschreibungen. LoRAs und Trigger macht
-    _character_look wie bisher."""
+    """Charakterkarten einer Bild- oder Videoszene (params.characters, seit 1.9.0) als Referenzbilder und Sätze für ein
+    Startbild oder Standbild: je Karte die Ansichten aus params.cast_views, sonst START_ROLES (nur vorhandene). Nimmt
+    das Modell keine Referenzbilder oder hat die Karte keine (Figur aus LoRA, seit 1.9.15), nur die Beschreibung, mit dem
+    Trigger ihrer LoRA in einem Satz. Die LoRAs selbst hängt _character_look an."""
     params = s.get("params") or {}
     chars = characters(p)
     views = params.get("cast_views") or {}
     picks = []
     for cid in params.get("characters") or []:
         c = chars.get(cid)
-        if not c or not c.get("images"):
+        if not c:
             continue
-        have = {i["role"] for i in c["images"]}
+        have = {i["role"] for i in c.get("images") or []}
+        if not have:
+            if c.get("loras") or (c.get("description") or "").strip():
+                picks.append({"character_id": cid, "roles": []})
+            continue
         roles = [r for r in (views.get(cid) or START_ROLES.get(c.get("kind") or "person", ("main",))) if r in have]
         if not roles:
             roles = ["main"] if "main" in have else sorted(have)[:1]
         picks.append({"character_id": cid, "roles": roles})
     if not picks:
         return [], ""
-    entry = registry.get_entry(model_id) if model_id else None
-    feats = registry.features_for(entry) if entry else {}
-    # Krea 2 nimmt Referenzen nur als Stilvorlage (reference_kind "style"): dort nur die Beschreibungen
-    limit = 0 if feats.get("reference_kind") == "style" else int(feats.get("references") or 0)
-    res = cast_start_refs(p, picks, None, limit)
+    # Krea 2 nimmt Referenzen nur als Stilvorlage: dort nur die Beschreibungen
+    limit = _takes_references(registry.get_entry(model_id) if model_id else None)
+    res = cast_start_refs(p, picks, model_id, limit, off=params.get("loras_off") or ())
     return res["reference_asset_ids"], res["prompt"]
 
 
@@ -3651,13 +3812,14 @@ def _origin(asset_id: str | None) -> str | None:
     Asset selbst. Seit 1.2.3: Hochskalieren macht einen neuen Take, der für Anschlüsse derselbe ist wie sein Quellvideo
     (gleiche Bilder, nur größer), sonst gälte die Folgeszene als veraltet und die Naht fände ihre Vorlage nicht mehr.
     Ebenso ein Take mit wiederhergestelltem Produktdruck (meta.text_restore, seit 2.12.2026): gleiche Bilder, nur der
-    Druck ist der echte."""
+    Druck ist der echte. Und ein finalisierter MiniMax-Take (meta.finalized_from, seit 1.9.15): gleiche Bewegung."""
     seen: set[str] = set()
     while asset_id and asset_id not in seen:
         seen.add(asset_id)
         a = db.get_asset(asset_id)
         meta = (a.meta or {}) if a is not None else {}
-        if not ((meta.get("upscale") or meta.get("text_restore")) and meta.get("source_asset_id")):
+        if not ((meta.get("upscale") or meta.get("text_restore") or meta.get("finalized_from"))
+                and meta.get("source_asset_id")):
             break
         asset_id = str(meta["source_asset_id"])
     return asset_id
@@ -3714,6 +3876,20 @@ def scene_carry(p: dict[str, Any], s: dict[str, Any]) -> str | None:
 
 # ------------------------------------------------------------------------------------------- Erzeugen
 
+def _refined(p: dict[str, Any], params: dict[str, Any], feats: dict[str, Any]) -> bool:
+    """Rechnet eine MiniMax-Szene in „Bestes Bild“ (features.refine, seit 1.9.15: zwei Durchgänge)? Zuerst zählt die Szene
+    (params.quality), sonst das Projekt: „Höchste Qualität“ nimmt es, wo es vorgewählt ist. Mit einem eigenen kleineren
+    Format (1344 × 768 und darunter) bleibt es ein Durchgang."""
+    if not feats.get("refine"):
+        return False
+    if params.get("quality") in ("refine", "standard"):
+        return params["quality"] == "refine"
+    if params.get("width") and max(int(params["width"]), int(params.get("height") or 0)) <= 1344:
+        return False
+    return (p["settings"].get("video_quality", "dfr") == "dfr"
+            and (feats.get("recommended") or {}).get("quality") == "refine")
+
+
 def _video_size(model_id: str | None, p: dict[str, Any], params: dict[str, Any]) -> dict[str, int]:
     """LTX-2.5 rechnet in Vielfachen von 64: 1080p als 1920 × 1088, sonst 1280 × 704 (Hochformat gedreht). Modelle
     mit eigenem Bilderraster (features.frame_rule, MiniMax H3): die lange Seite ihres größten Formats (1344), die kurze
@@ -3725,6 +3901,13 @@ def _video_size(model_id: str | None, p: dict[str, Any], params: dict[str, Any])
     w, h = p["settings"]["width"], p["settings"]["height"]
     entry = registry.get_entry(model_id) if model_id else None
     feats = registry.features_for(entry) if entry else {}
+    if _refined(p, params, feats):
+        # „Bestes Bild“ von MiniMax (seit 1.9.15): rund 2 MP im Seitenverhältnis des Projekts (16:9: 1920 × 1056); für die
+        # Anfrage höchstens 1920 je Seite, der Auftrag rechnet daraus wieder dieselbe Größe
+        from . import tela
+        a, b = tela.refine_sizes(w, h)[1]
+        k = min(1.0, 1920 / max(a, b))
+        return {"width": int(a * k) // 16 * 16, "height": int(b * k) // 16 * 16}
     if feats.get("frame_rule") and feats.get("sizes"):
         # Vorgabe ist der Entwurf (features.draft_final, seit 27.11.2026); das Finalformat (MiniMax 1920 × 1088)
         # rechnet erst „Final“ (params width/height)
@@ -3971,6 +4154,8 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
     if not _ltx25(model_id):
         for key in LTX25_ONLY:
             extra.pop(key, None)
+        if feats.get("refine"):  # MiniMax H3 (seit 1.9.15): „Bestes Bild“ oder ein Durchgang, ausdrücklich
+            extra["quality"] = "refine" if _refined(p, params, feats) else "standard"
     # Figuren im Bild (seit 0.5.24): ihre LoRAs, die zum Modell passen, und ihre Trigger-Wörter
     look, prompt = _character_look(p, s, model_id, params)
     if look:
@@ -4398,6 +4583,49 @@ async def upscale(pid: str, scene_id: str) -> dict[str, Any]:
     take = db.get_asset(s["take"])
     job = await jobs.submit("video_upscale", {"asset_id": s["take"], "model_id": model_id, "studio_project": pid,
                                               "prompt": (take.prompt if take else "") or s.get("prompt") or ""})
+    with _lock:
+        p = load(pid)
+        s = _find(p["scenes"], scene_id, t("Szene", "scene"))
+        s.setdefault("jobs", []).append(job.id)
+        s["error"] = None
+        p["updated_at"] = time.time()
+        _save(p)
+    return {"job": job.id}
+
+
+def scene_finalize(s: dict[str, Any]) -> dict[str, Any] | None:
+    """„Finalisieren“ (seit 1.9.15), nur abgeleitet: Der gewählte Take ist ein MiniMax-Clip aus „Bestes Bild“. done = er ist
+    schon finalisiert; why = warum es gerade nicht geht (Latent oder Startbild fehlt …). None für alle anderen Takes."""
+    if s.get("lane") != "video" or s.get("kind") != "video" or not s.get("take"):
+        return None
+    take = db.get_asset(s["take"])
+    way = ((take.meta or {}).get("refine") or {}).get("way") if take is not None else None
+    if not way:
+        return None
+    if way == "full":
+        return {"done": True}
+    from . import finalize  # erst hier: finalize zieht jobs und comfy nach
+    why = finalize.problem(take)
+    return {"done": False, "why": why} if why else {"done": False}
+
+
+async def finalize_take(pid: str, scene_id: str, lips: bool = True) -> dict[str, Any]:
+    """Finalisieren am gewählten Take einer Szene (seit 1.9.15, finalize.py): nur der zweite Durchgang neu, mit den vollen
+    Stufen von NVIDIAs Refiner. Der Auftrag hängt an der Szene, das Ergebnis wird beim Abgleich ein neuer, gewählter Take,
+    der alte bleibt."""
+    from . import finalize
+    p = await asyncio.to_thread(refresh, pid)
+    s = _find(p["scenes"], scene_id, t("Szene", "scene"))
+    if s.get("jobs"):
+        raise StudioError(t("Die Szene rechnet gerade.", "The scene is computing right now."))
+    if not s.get("take"):
+        raise StudioError(t("Die Szene hat noch keinen Take.", "The scene has no take yet."))
+    take = db.get_asset(s["take"])
+    why = finalize.problem(take)
+    if why:
+        raise StudioError(why)
+    job = await jobs.submit("video_finalize", {"asset_id": s["take"], "lips": bool(lips), "studio_project": pid,
+                                               "model_id": take.model_id, "prompt": take.prompt or s.get("prompt") or ""})
     with _lock:
         p = load(pid)
         s = _find(p["scenes"], scene_id, t("Szene", "scene"))
@@ -5082,6 +5310,14 @@ PACKAGE_MANIFEST = "nvai-studio.json"
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$")
 
 
+def _way_kept(params: dict[str, Any]) -> list[str]:
+    """Start- und Endbild oder Layout-Video, die ein Wechsel des Wegs aus der Szene nahm (params.way_kept, seit 1.9.15):
+    Sie rechnen nicht mit, kommen aber beim Zurückwechseln wieder und gehören deshalb weiter zum Projekt."""
+    kept = params.get("way_kept")
+    return [str(kept[k]) for k in ("image_asset_id", "end_image_asset_id", "guide_asset_id")
+            if kept.get(k)] if isinstance(kept, dict) else []
+
+
 def _source_assets(p: dict[str, Any]) -> set[str]:
     """Vorlagen der Szenen und Figuren: Start- und Endbild, vorgegebener Ton, Aufnahme für die Stimme, Layout-Video,
     Referenzen und die Stimmen der Figuren aus einer Aufnahme (seit 0.5.24; die LoRA-Dateien selbst sind Modelle)."""
@@ -5091,6 +5327,7 @@ def _source_assets(p: dict[str, Any]) -> set[str]:
         ids.update(params[k] for k in ("image_asset_id", "end_image_asset_id", "audio_asset_id", "voice_asset_id",
                                        "guide_asset_id", "print_ref_asset_id", "print_mask_asset_id") if params.get(k))
         ids.update(params.get("reference_asset_ids") or [])
+        ids.update(_way_kept(params))
     ids.update(c["voice_asset_id"] for c in p.get("characters") or [] if c.get("voice_asset_id"))
     for c in p.get("characters") or []:  # Charakterblätter (seit 1.9.0): Bilder und Vorlagen der Karten
         ids.update(i["asset_id"] for i in c.get("images") or [])
@@ -5113,14 +5350,15 @@ def _package_files(p: dict[str, Any], masters: bool) -> tuple[list[dict[str, Any
             continue  # gelöscht: im Projekt steht der Clip dann als fehlend
         meta = dict(asset.meta or {})
         names = [asset.filename] + [meta[k] for k in ("preview",) if meta.get(k)]
-        if masters and meta.get("master"):
-            names.append(meta["master"])
-        elif "master" in meta:
-            meta.pop("master")
+        for key in ("master", "latent"):  # latent: MiniMax „Bestes Bild“, daraus finalisiert auch ein anderer Rechner
+            if masters and meta.get(key):
+                names.append(meta[key])
+            else:
+                meta.pop(key, None)
         names = [n for n in names if (config.ASSET_DIR / n).exists()]
         if meta.get("preview") not in names:
             meta.pop("preview", None)
-        for key in ("preview", "master"):  # im ZIP liegen alle Dateien unter files/<Name>, ohne Projektordner
+        for key in ("preview", "master", "latent"):  # im ZIP liegen alle Dateien unter files/<Name>, ohne Projektordner
             if meta.get(key):
                 meta[key] = Path(meta[key]).name
         assets.append({"id": asset.id, "kind": asset.kind, "filename": Path(asset.filename).name,
@@ -5229,7 +5467,7 @@ def _import_asset(z: zipfile.ZipFile, members: set[str], a: dict[str, Any], fold
         return
     meta = dict(a.get("meta") or {})
     renamed: dict[str, str] = {}
-    for key in ("filename", "preview", "master"):
+    for key in ("filename", "preview", "master", "latent"):
         name = a.get("filename") if key == "filename" else meta.get(key)
         if not name:
             continue
@@ -5242,7 +5480,7 @@ def _import_asset(z: zipfile.ZipFile, members: set[str], a: dict[str, Any], fold
         with z.open(f"files/{name}") as src, open(config.ASSET_DIR / target, "wb") as dst:
             shutil.copyfileobj(src, dst, 1 << 20)
         renamed[key] = target
-    for key in ("preview", "master"):
+    for key in ("preview", "master", "latent"):
         if key in renamed:
             meta[key] = renamed[key]
     meta["imported"] = True
@@ -5255,7 +5493,7 @@ def _import_extras(z: zipfile.ZipFile, members: set[str], a: dict[str, Any], exi
     ohne Kopien importiert, später eins mit)."""
     have = existing.meta or {}
     changes = {}
-    for key in ("master", "preview"):
+    for key in ("master", "preview", "latent"):
         name = (a.get("meta") or {}).get(key)
         if not name or (have.get(key) and (config.ASSET_DIR / have[key]).exists()):
             continue
@@ -5311,6 +5549,8 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
                      "ausbauen“ übersetzt und ergänzt ihn.",
                      "The prompt is not in English. The models understand whole English sentences best: “Expand "
                      "prompt” translates and completes it."))
+    if s["lane"] == "video" and s.get("kind") == "image" and (hint := _look_hint(p, s)):
+        out.append(hint)
     if s["lane"] != "video" or s.get("kind") != "video":
         return out
     model_id = _known_model(s.get("model_id"), "video")
@@ -5355,7 +5595,14 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
             elif (hint := start_face_hint(faces)) is not None:
                 out.append(hint)
     chained = s.get("chain_from") or s.get("chain_marker")
-    if params.get("characters") and not params.get("image_asset_id") and not chained:
+    # Figur ohne Startbild, außer das Videomodell kennt jede über ihre LoRA (seit 1.9.15)
+    shown = [c for c in _picked_cards(p, params) if c.get("images") or c.get("loras") or (c.get("description") or "").strip()]
+    own = registry.get_entry(model_id) if shown and model_id else None
+    known = bool(shown) and own is not None and len(
+        _cards_held(shown, own, set(params.get("loras_off") or []), pictures=False)) == len(shown)
+    if not params.get("image_asset_id") and not chained and not known and (hint := _look_hint(p, s)):
+        out.append(hint)
+    if params.get("characters") and not params.get("image_asset_id") and not chained and not known:
         out.append(t("Figur ohne Startbild: Das Videomodell erfindet dann ein Gesicht. „Startbild erzeugen“ oder ein "
                      "Bild aus dem Material auf „Startbild“ ziehen.",
                      "Character without a start image: the video model then invents a face. Use “Generate start "
@@ -5413,31 +5660,122 @@ def _still_prompt(text: str) -> str:
     return out if FULL_FRAME in out else f"{out} {FULL_FRAME}"
 
 
+_candidates: tuple[float, list[tuple[str, dict[str, Any]]]] = (0.0, [])
+
+
+def _start_candidates(cards: list[dict[str, Any]] | tuple[()] = ()) -> list[tuple[str, dict[str, Any]]]:
+    """Geladene Bildmodelle für Startbilder und Karten: je Familie des Assistenten die empfohlene Fassung, in deren
+    Reihenfolge. Kurz gemerkt: Die Projektansicht fragt je Szene mit Figuren danach. Nimmt keins davon die LoRA einer
+    Karte (SDXL, Z-Image, FLUX.1 …), kommt ein geladenes Bildmodell dieser Basis dazu, das aktive zuerst."""
+    global _candidates
+    now = time.monotonic()
+    if not _candidates[1] or now - _candidates[0] >= 3.0:
+        out = []
+        models = registry.list_models("image")
+        for family in START_IMAGE_FAMILIES:
+            cands = [m for m in models if m.family == family and m.installed and m.runnable
+                     and not m.id.startswith(("flux3-klein-base", "qwen-image-2512-lightning"))]
+            m = next((x for x in cands if x.recommended), None) or (cands[0] if cands else None)
+            entry = registry.get_entry(m.id) if m is not None else None
+            if entry is not None:
+                out.append((m.id, entry))
+        _candidates = (now, out)
+    out = list(_candidates[1])
+    bases = {str(x.get("family")) for c in cards for r in c.get("loras") or []
+             if (x := registry.get_entry(r["model_id"])) is not None and registry.is_installed(x)}
+    for base in sorted(bases - {b for _, e in out for b in lora_bases_for(e)}):
+        fits = [(m.id, e) for m in registry.list_models("image") if m.installed and m.runnable
+                and (e := registry.get_entry(m.id)) is not None and base in lora_bases_for(e)]
+        active = registry.get_active_model("image")
+        if fits:
+            out.append(next((x for x in fits if x[0] == active), fits[0]))
+    return out
+
+
+def _picked_cards(p: dict[str, Any], params: dict[str, Any]) -> list[dict[str, Any]]:
+    chars = characters(p)
+    return [chars[cid] for cid in params.get("characters") or [] if cid in chars]
+
+
 def _start_image_model(p: dict[str, Any], s: dict[str, Any]) -> str | None:
     """Bildmodell für ein Startbild: die empfohlene geladene Fassung der ersten Familie des Assistenten (FLUX 3,
-    Qwen-Image-2512, Krea 2, MOSS-Image); haben die Figuren der Szene LoRAs, die, zu der die meisten davon passen."""
-    chars = characters(p)
-    refs = [r["model_id"] for cid in (s.get("params") or {}).get("characters") or []
-            for r in (chars.get(cid) or {}).get("loras") or []]
-    loras = [x for x in (registry.get_entry(r) for r in refs) if x is not None and registry.is_installed(x)]
+    Qwen-Image-2512, Krea 2, MOSS-Image). Mit Karten in der Szene das, das die meisten von ihnen hält (über eine LoRA oder
+    ihre Bilder als Referenz, seit 1.9.15; Figuren aus verschiedenen LoRAs vermischen sich, _cards_held); bei Gleichstand
+    das, zu dem mehr ihrer LoRAs passen. Ohne Karten entscheidet das Aussehen des Projekts (settings.loras, seit
+    1.9.15)."""
     if gpu.cpu_mode():
         # Karte ohne CUDA/ROCm: das hier lauffaehige Bildmodell (SDXL ueber die Vulkan-Engine, registry.get_active_model)
         return registry.get_active_model("image")
-    best, best_fit = None, -1
-    models = registry.list_models("image")
-    for family in START_IMAGE_FAMILIES:
-        cands = [m for m in models if m.family == family and m.installed and m.runnable
-                 and not m.id.startswith(("flux3-klein-base", "qwen-image-2512-lightning"))]
-        m = next((x for x in cands if x.recommended), None) or (cands[0] if cands else None)
-        if m is None:
-            continue
-        entry = registry.get_entry(m.id)
-        fit = sum(1 for lo in loras if entry is not None and lora_fits(lo, entry))
+    params = s.get("params") or {}
+    off = set(params.get("loras_off") or [])
+    picked = [c for c in _picked_cards(p, params) if c.get("images") or any(r["model_id"] not in off for r in c.get("loras") or [])]
+    looks = {"loras": p["settings"].get("loras") or []}
+    best, best_fit = None, (-1, -1)
+    for mid, entry in _start_candidates(picked):
+        fit = ((len(_cards_held(picked, entry, off)), sum(len(_card_loras(c, entry, off)) for c in picked))
+               if picked else (0, len(_card_loras(looks, entry, off))))
         if fit > best_fit:
-            best, best_fit = m.id, fit
-        if fit == len(loras):  # ohne LoRAs: das erste geladene
-            break
+            best, best_fit = mid, fit
     return best or registry.get_active_model("image")
+
+
+def _look_hint(p: dict[str, Any], s: dict[str, Any]) -> str | None:
+    """Karten mit LoRA, deren Aussehen das Bild dieser Szene nicht hält oder vermischt (seit 1.9.15), samt dem, was
+    hilft."""
+    params = s.get("params") or {}
+    off = set(params.get("loras_off") or [])
+    cards = [c for c in _picked_cards(p, params) if c.get("loras") or c.get("images")]
+    if not any(c.get("loras") for c in cards) or gpu.cpu_mode():
+        return None
+    still = s.get("kind") == "image"
+    mid = _known_model(s.get("model_id"), "image") if still else _start_image_model(p, s)
+    entry = registry.get_entry(mid) if mid else None
+    held = _cards_held(cards, entry, off)
+    lost = [c for c in cards if c not in held]
+    if entry is None or not lost:
+        return None
+
+    def plain(e: dict[str, Any]) -> str:  # ohne den deutschen Zusatz in Klammern („volle 50 Schritte“)
+        return re.sub(r"\s*\([^()]*\)\s*$", "", str(e.get("name") or e["id"]))
+    names, model, cands = ", ".join(c["name"] for c in lost), plain(entry), _start_candidates(cards)
+    better = next((e for _, e in cands if len(_cards_held(cards, e, off)) == len(cards)), None)
+    if any(_card_loras(c, entry, off) for c in lost):
+        mixed = ", ".join(c["name"] for c in cards if _card_loras(c, entry, off))
+        if still and better is not None:
+            return t(f"{mixed} kommen aus verschiedenen LoRAs, {model} vermischt sie in einem Bild. {plain(better)} hält "
+                     "sie nach den Bildern der Karten auseinander: besser dieses Modell wählen.",
+                     f"{mixed} come from different LoRAs, and {model} mixes them in one picture. {plain(better)} keeps "
+                     "them apart using the pictures on the cards: better choose that model.")
+        return t(f"{mixed} kommen aus verschiedenen LoRAs und vermischen sich in einem Bild. Hat jede Karte ein Hauptbild "
+                 "(Generieren → Charakterblätter), hält FLUX 3 sie auseinander. Sonst nur eine davon je Bild zeigen.",
+                 f"{mixed} come from different LoRAs and mix in one picture. Once every card has a main image (Generate → "
+                 "Character sheets), FLUX 3 keeps them apart. Otherwise show only one of them per picture.")
+    if still and better is not None:
+        return t(f"{model} kennt {names} nur aus der Beschreibung, {plain(better)} hält das Aussehen: besser dieses Modell "
+                 "wählen.",
+                 f"{model} knows {names} only from the description, {plain(better)} keeps the look: better choose that "
+                 "model.")
+    alone = [c for c in lost if not c.get("images") and not any(_card_loras(c, e) for _, e in cands)]
+    if alone:
+        names = ", ".join(c["name"] for c in alone)
+        bases = list(dict.fromkeys(str(x.get("family")) for c in alone for r in c["loras"]
+                                   if (x := registry.get_entry(r["model_id"])) is not None))
+        label = ", ".join(LORA_BASES.get(b, b) for b in bases)
+        if any(b in lora_bases_for(e) for b in bases for e in registry.all_entries() if e.get("kind") == "image"):
+            return t(f"Kein geladenes Bildmodell nimmt die LoRA von {names} (Basis {label}): Bilder entstehen dann nur nach "
+                     "der Beschreibung. Ein passendes Modell unter „Modelle“ laden oder der Karte ein Hauptbild geben.",
+                     f"No downloaded image model takes the LoRA of {names} (base {label}): pictures then follow the "
+                     "description only. Download a fitting model under “Models” or give the card a main image.")
+        return t(f"Die LoRA von {names} gehört zu einem Videomodell ({label}): Bilder entstehen nur nach der Beschreibung. "
+                 "Ein Hauptbild auf der Karte hält das Aussehen auch dort.",
+                 f"The LoRA of {names} belongs to a video model ({label}): pictures follow the description only. A main "
+                 "image on the card keeps the look there too.")
+    return t(f"Kein geladenes Bildmodell hält alle Figuren dieser Szene: {model} kennt {names} nur aus der Beschreibung. "
+             "Hat jede Karte ein Hauptbild (Generieren → Charakterblätter, bei einer LoRA-Figur entsteht es mit der "
+             "LoRA), hält FLUX 3 alle über ihre Bilder.",
+             f"No downloaded image model keeps every character of this scene: {model} knows {names} only from the "
+             "description. Once every card has a main image (Generate → Character sheets; for a LoRA character it is made "
+             "with the LoRA), FLUX 3 keeps all of them through their pictures.")
 
 
 async def submit_start_image(pid: str, sid: str) -> Job:
@@ -5459,7 +5797,7 @@ async def submit_start_image(pid: str, sid: str) -> Job:
     refs, cast_text = _scene_cast(p, s, model_id)
     still = _still_prompt(s["prompt"])
     look, prompt = _character_look(p, {**s, "prompt": f"{cast_text} {still}".strip() if cast_text else still}, model_id,
-                                   params)
+                                   params, start=True)
     req = GenerateImageRequest(prompt=prompt, model_id=model_id, **_image_size(p, {}, model_id), loras=look,
                                batch_size=2, **({"reference_asset_ids": refs} if refs else {}))
     return await jobs.submit("txt2img", {**req.model_dump(), "studio_project": p["id"]})
@@ -5475,8 +5813,8 @@ async def submit_start_image(pid: str, sid: str) -> Job:
 REFORMATS: dict[str, tuple[int, int]] = {"9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350),
                                           "16:9": (1920, 1080)}
 # Was in der neuen Fassung nicht mehr passt: Bilder und Flächen im alten Format, feste Maße, Freigaben der alten Takes
-_REFRAME_DROP_PARAMS = ("image_asset_id", "end_image_asset_id", "guide_asset_id", "width", "height", "print_boxes",
-                        "print_mask_asset_id", "take_ok")
+_REFRAME_DROP_PARAMS = ("image_asset_id", "end_image_asset_id", "guide_asset_id", "way_kept", "width", "height",
+                        "print_boxes", "print_mask_asset_id", "take_ok")
 
 
 def _reframe_tool(*args: Any) -> dict[str, Any]:
@@ -5710,6 +6048,9 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
         face = scene_face(out, s)  # Foto der Person, Take schon nachgerechnet (seit 28.11.2026), nur abgeleitet
         if face:
             s["face"] = face
+        fin = scene_finalize(s)  # MiniMax-Take aus „Bestes Bild“: „Finalisieren“ möglich (seit 1.9.15), nur abgeleitet
+        if fin:
+            s["finalize"] = fin
         # Kein abgeleitetes „upscale“ mehr (seit 7.12.2026, Nutzer: „hochskalieren keine gute lösung“): die
         # Empfehlung vom 30.11. ist zurückgenommen; POST …/upscale bleibt als Werkzeug (prüft scene_upscale selbst).
     faces = {s["face"]["photo"] for s in out["scenes"] if (s.get("face") or {}).get("photo")}
@@ -5729,6 +6070,7 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
                          # Vorlage und Etikett-Maske für „Druck wiederherstellen“ (seit 2.12.2026)
                          "print_ref_asset_id", "print_mask_asset_id") if (s.get("params") or {}).get(k)}
             | {a for s in p["scenes"] for a in (s.get("params") or {}).get("reference_asset_ids") or [] if a}
+            | {a for s in p["scenes"] for a in _way_kept(s.get("params") or {})}
             # Fassung in anderem Format (seit 1.9.5): abgenommenes Quellbild für die Vorschau des Ausschnitts
             | {((s.get("params") or {}).get("reframe") or {}).get("source") for s in p["scenes"]} - {None}
             | faces  # Fotos für „Gesicht nachrechnen“ (Vorschau im Feld „Originalfoto“)
@@ -5756,6 +6098,9 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
                 fps = fps[0] / fps[1]
             if isinstance(fps, (int, float)) and fps > 0:
                 assets[asset_id]["fps"] = float(fps)
+            for k in ("lead_in_s", "seed"):  # Vergleichsfenster (seit 1.9.15): Takes beginnen beim gleichen Moment
+                if isinstance(m.get(k), (int, float)) and not isinstance(m.get(k), bool):
+                    assets[asset_id][k] = m[k]
             w_, h_ = (m.get("width"), m.get("height")) if m.get("width") and m.get("height") else (med.get("width"),
                                                                                                     med.get("height"))
             if w_ and h_:
@@ -5924,6 +6269,15 @@ def _active_name(kind: str) -> str:
 def _issues(p: dict[str, Any]) -> list[dict[str, Any]]:
     """Alle Befunde mit der Reparatur (_action); check() gibt sie ohne _action heraus."""
     out: list[dict[str, Any]] = []
+    # Aussehen des Projekts (seit 1.9.15): unbekannte LoRAs übergehen die Szenen still, deshalb hier nennen
+    unknown = [str(lo.get("model_id")) for lo in p["settings"].get("loras") or []
+               if registry.get_entry(str(lo.get("model_id") or "")) is None]
+    if unknown:
+        out.append({"id": f"{p['id']}:loras", "scope": "project", "target": p["id"], "title": p["name"],
+                    "problem": t(f"LoRA des Projekts gibt es auf diesem Rechner nicht: {', '.join(unknown)}.",
+                                 f"A LoRA of the project does not exist on this computer: {', '.join(unknown)}."),
+                    "fix": t("Aus dem Projekt nehmen.", "Remove it from the project."), "can_fix": True,
+                    "_action": {"type": "project_loras", "ids": unknown}})
     for s in p.get("scenes") or []:
         params = dict(s.get("params") or {})
         title = _check_title(p, s)
@@ -5989,7 +6343,7 @@ def _issues(p: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def check(p: dict[str, Any]) -> list[dict[str, Any]]:
-    """Was in diesem Projekt auf diesem Rechner nicht rechnet oder ins Leere zeigt: je Befund id, scope (scene|clip),
+    """Was in diesem Projekt auf diesem Rechner nicht rechnet oder ins Leere zeigt: je Befund id, scope (scene|clip|project),
     target, title, problem, fix und can_fix. project.repair wendet die gewählten an."""
     return [{k: v for k, v in i.items() if k != "_action"} for i in _issues(p)]
 
@@ -6019,6 +6373,9 @@ def _repair(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
                     params.pop("reference_asset_ids", None)
             else:
                 params.pop(act["key"], None)
+        elif act["type"] == "project_loras":
+            p["settings"]["loras"] = [lo for lo in p["settings"].get("loras") or []
+                                      if str(lo.get("model_id")) not in act["ids"]]
         elif act["type"] == "loras" and s is not None:
             left = [lo for lo in params.get("loras") or []
                     if not (isinstance(lo, dict) and str(lo.get("model_id")) in act["ids"])]

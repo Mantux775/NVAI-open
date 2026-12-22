@@ -6,6 +6,7 @@ import {
 import { loadPeaks, type Peaks } from '../audio/peaks'
 import { MultiPlayer } from '../audio/player'
 import { fmtClock } from '../audio/Timeline'
+import { NumSlider } from '../components/NumSlider'
 import { t } from '../i18n'
 import { ContextMenu, type MenuItem, type MenuState } from '../studio/ContextMenu'
 import { ExportDialog, ExportPanel, parseClock, type ExportSection } from './Export'
@@ -653,12 +654,12 @@ export function Workspace({ st, proj, running, progress, paused, active, mode: i
             </>
           )}
           <h4>{t('Darstellung', 'Display')}</h4>
-          <label className="lr-inline small">{t('Spurhöhe', 'Track height')}
-            <input type="range" min={28} max={140} step={4} value={lanes.height} onChange={(e) => setLanes((l) => ({ ...l, height: Number(e.target.value) }))} /></label>
-          <label className="lr-inline small">{t('Spektrogramm unten', 'Spectrogram floor')}
-            <input type="range" min={-120} max={-40} step={1} value={lanes.specLo} onChange={(e) => setLanes((l) => ({ ...l, specLo: Math.min(Number(e.target.value), l.specHi - 10) }))} />{lanes.specLo} dB</label>
-          <label className="lr-inline small">{t('oben', 'top')}
-            <input type="range" min={-80} max={0} step={1} value={lanes.specHi} onChange={(e) => setLanes((l) => ({ ...l, specHi: Math.max(Number(e.target.value), l.specLo + 10) }))} />{lanes.specHi} dB</label>
+          <NumSlider label={t('Spurhöhe', 'Track height')} value={lanes.height} min={28} max={140} step={4} unit=" px" live reset={isVdr ? 44 : 64}
+            onChange={(v) => setLanes((l) => ({ ...l, height: v }))} />
+          <NumSlider label={t('Spektrogramm unten', 'Spectrogram floor')} value={lanes.specLo} min={-120} max={-40} step={1} unit=" dB" live reset={-95}
+            onChange={(v) => setLanes((l) => ({ ...l, specLo: Math.min(v, l.specHi - 10) }))} />
+          <NumSlider label={t('Spektrogramm oben', 'Spectrogram top')} value={lanes.specHi} min={-80} max={0} step={1} unit=" dB" live reset={-20}
+            onChange={(v) => setLanes((l) => ({ ...l, specHi: Math.max(v, l.specLo + 10) }))} />
           <label className="lr-inline small">{t('bis', 'up to')}
             <select value={lanes.specFmax} onChange={(e) => setLanes((l) => ({ ...l, specFmax: Number(e.target.value) }))}>
               {[2000, 4000, 6000, 8000, 12000].map((f) => <option key={f} value={f}>{f / 1000} kHz</option>)}

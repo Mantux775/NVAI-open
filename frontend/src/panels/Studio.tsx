@@ -35,6 +35,7 @@ import '../flow/studio.css'
 import { FlowBar, FoldChevron } from '../flow/studio/FlowBar'
 import { isActive, trackJob, useJobs } from '../flow/jobs'
 import { presetShort, reorderStarts, sceneOrder, type ExportInfo, type FocusField, type Next, type SceneFlow, type StartRun } from '../flow/studio/logic'
+import { CompareStage, comparableMedia, type CompareItem } from '../components/CompareStage'
 import { t } from '../i18n'
 import { Bin, mediaKind } from '../studio/Bin'
 import { ConformDialog, type ConformPlan } from '../studio/ConformDialog'
@@ -159,7 +160,7 @@ function presetForFormat(w: number, h: number): string {
 /** Schmales Fenster (bis 900 px): ohne Materialspalte (wie styles.css) */
 const NARROW = '(max-width: 900px)'
 
-export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion = 0, visible = true, onShowModels, onOpenCast, downloads, focus, wizard = 0 }: {
+export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion = 0, visible = true, onShowModels, onOpenCast, onOpenBlocking, downloads, focus, wizard = 0 }: {
   event: ServerEvent | null
   studioEvent: StudioChangedEvent | null
   assetsVersion: number
@@ -171,6 +172,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   onShowModels?: () => void
   /** Generieren → Charakterblätter mit einem Projekt öffnen, auf Wunsch bei einer Karte (seit 1.9.1) */
   onOpenCast?: (projectId: string, cardId?: string) => void
+  /** Generieren → Blocking mit einem Projekt öffnen (seit 1.9.15) */
+  onOpenBlocking?: (projectId: string) => void
   /** Downloads der App: Ein fehlendes Modell einer Szene lädt an Ort und Stelle (seit 0.5.42, ModelNeed) */
   downloads?: Downloads
   /** Projekt öffnen und Szene wählen (Auftragsleiste, „Ins Studio“ im Reiter Generieren); n zählt je Klick hoch */
@@ -1240,6 +1243,21 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       ? t('Einfügen', 'Paste')
       : t(`Einfügen (${clipboard.items.length})`, `Paste (${clipboard.items.length})`)
 
+  // Markierte Clips vergleichen (seit 1.9.15): ab ihrem In-Punkt, benannt nach der Beschriftung auf der Textspur
+  const [versus, setVersus] = useState<CompareItem[] | null>(null)
+  const versionsOf = (ids: string[]): CompareItem[] => {
+    const p = project!
+    return ids.flatMap((id) => p.clips.find((x) => x.id === id) ?? []).sort((a, b) => a.start - b.start).flatMap((c) => {
+      const a = p.assets[c.asset_id]
+      const media = comparableMedia(a)
+      if (!a || !media || trackKind(p, c.track) !== 'video') return []
+      const text = (p.texts ?? []).find((x) => x.start < clipEnd(c) && x.start + x.duration > c.start && x.start > c.start - TPS / 2)
+      const scene = c.scene_id ? p.scenes.find((s) => s.id === c.scene_id) : undefined
+      const name = a.name || a.url.split('?')[0].split('/').pop() || c.id
+      return [{ id: c.id, url: a.url, media, lead: sec(c.in), fps: a.fps, label: text?.text.split('\n')[0].trim() || scene?.title || name, note: name }]
+    })
+  }
+
   const menuFor = (target: MenuTarget): MenuItem[] => {
     const p = project!
     switch (target.kind) {
@@ -1255,6 +1273,10 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
           { label: t('Ausschneiden', 'Cut'), hint: t('Strg+X', 'Ctrl+X'), onClick: () => cut(sel) },
           { label: t('Kopieren', 'Copy'), hint: t('Strg+C', 'Ctrl+C'), onClick: () => copy(sel) },
           { label: clipboardLabel('clip'), hint: t('Strg+V', 'Ctrl+V'), disabled: clipboard?.type !== 'clip', onClick: () => paste(playhead) },
+          ...(versionsOf(selIds(sel, 'clip')).length > 1 ? [{
+            label: t(`${versionsOf(selIds(sel, 'clip')).length} Clips vergleichen`, `Compare ${versionsOf(selIds(sel, 'clip')).length} clips`),
+            separator: true, onClick: () => setVersus(versionsOf(selIds(sel, 'clip'))),
+          }] : []),
           { label: t('Hier schneiden', 'Cut here'), separator: true, disabled: !(c.start < target.at && target.at < clipEnd(c)), onClick: () => run('clip.razor', { at: target.at, track: c.track }) },
           {
             label: t('Übergang am Anfang', 'Transition at the start'),
@@ -1403,7 +1425,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
             ...addTracks(),
             { label: tr.hidden ? t(`${tr.id} einblenden`, `Show ${tr.id}`) : t(`${tr.id} ausblenden`, `Hide ${tr.id}`), separator: true, onClick: () => run('track.update', { id: tr.id, hidden: !tr.hidden }) },
             {
-              label: t(`Spur ${tr.id} entfernen${nt ? ` (${nt} Textblöcke)` : ''}`, `Remove track ${tr.id}${nt ? ` (${nt} text blocks)` : ''}`),
+              label: t(`Spur ${tr.id} entfernen`, `Remove track ${tr.id}`) + (nt ? t(` (${nt} Textblöcke)`, ` (${nt} text blocks)`) : ''),
               separator: true,
               danger: true,
               onClick: () => run('track.delete', { id: tr.id }),
@@ -2061,6 +2083,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
                 }}
                 onShowModels={onShowModels}
                 onOpenCast={onOpenCast ? (cardId) => onOpenCast(project.id, cardId) : undefined}
+                onOpenBlocking={onOpenBlocking ? () => onOpenBlocking(project.id) : undefined}
+                onCompare={selection?.type === 'clip' && versionsOf(selIds(selection, 'clip')).length > 1 ? () => setVersus(versionsOf(selIds(selection, 'clip'))) : undefined}
                 flow={sceneFlow}
               />
             </div>
@@ -2089,6 +2113,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       )}
 
       <ContextMenu menu={menu} onClose={closeMenu} />
+      {versus && <CompareStage title={t('Clips vergleichen', 'Compare clips')} items={versus} onClose={() => setVersus(null)} />}
       {conformPlan && <ConformDialog plan={conformPlan} onRun={runConform} onClose={() => setConformPlan(null)} />}
       {repair && <RepairDialog issues={repair} onRun={(ids) => { void runRepair(ids) }} onClose={() => setRepair(null)} />}
       {socialOpen && project && <SocialDialog p={project} onCommand={run} onClose={() => setSocialOpen(false)} />}

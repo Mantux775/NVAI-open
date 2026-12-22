@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.9.14",
+  "version": "1.9.15",
   "x-api-version": 1
  },
  "paths": {
@@ -3442,7 +3442,7 @@
    },
    "put": {
     "summary": "Setup Put",
-    "description": "Assistent abgeschlossen: Modus (auto, expert) und Aufgaben mit der laufenden Version merken.",
+    "description": "Assistent abgeschlossen: Modus (auto, expert) und Aufgaben mit der laufenden Version merken. later (seit 1.9.15):\n„Später“, wenn für eine neue Grafikkarte umzustellen wäre; der Hinweis bleibt, öffnet sich aber nicht mehr.",
     "operationId": "setup_put_api_setup_put",
     "requestBody": {
      "required": true,
@@ -3465,6 +3465,55 @@
          "type": "object",
          "additionalProperties": true,
          "title": "Response Setup Put Api Setup Put"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/setup/runtime": {
+   "post": {
+    "summary": "Setup Runtime",
+    "description": "Auf die neue Grafikkarte umstellen (seit 1.9.15, card_change.py; GitHub-Issue #10): startet das Setup-Skript in\neinem eigenen Fenster. Es beendet NVAI-open, lädt PyTorch bzw. die Vulkan-Engines für diese Karte und startet\nNVAI-open neu. {\"vendor\": \"intel\", \"index\": 0}: vorher diese Karte wählen (GET /api/gpus → cards). Nur vom eigenen\nRechner; 409, solange ein Auftrag oder ein Download läuft.",
+    "operationId": "setup_runtime_api_setup_runtime_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Setup Runtime Api Setup Runtime Post"
         }
        }
       }
@@ -3685,7 +3734,7 @@
    },
    "put": {
     "summary": "Put Gpus",
-    "description": "Neue Zuordnung speichern ({\"image\": 1, ...}, Teilangaben genuegen) oder mit\n{\"auto\": true} zur automatischen Verteilung zurueck. Laufende Backends werden beendet und\nstarten beim naechsten Job auf der neuen Karte -- deshalb nur, wenn gerade nichts rechnet.",
+    "description": "Neue Zuordnung speichern ({\"image\": 1, ...}, Teilangaben genuegen) oder mit\n{\"auto\": true} zur automatischen Verteilung zurueck. {\"vendor\": \"intel\", \"index\": 0} (seit 1.9.15) nimmt alles auf\ndiese Karte; braucht sie eine andere Einrichtung, geht das nur mit POST /api/setup/runtime (409). Laufende Backends\nwerden beendet und starten beim naechsten Job auf der neuen Karte -- deshalb nur, wenn gerade nichts rechnet.",
     "operationId": "put_gpus_api_gpus_put",
     "requestBody": {
      "content": {
@@ -3747,7 +3796,7 @@
    },
    "put": {
     "summary": "Put Engine",
-    "description": "Wahl speichern ({\"engine\": \"auto\"|\"comfyui\"|\"sdcpp\", \"sdcpp_backend\": \"auto\"|\"cuda\"|\"vulkan\",\n\"minimax_engine\": \"auto\"|\"tela\"|\"comfyui\"}, Teilangaben genuegen). Gilt ab dem naechsten Auftrag; fehlt das\nProgramm, laedt der Server es (state()[\"install\"]). minimax_engine (seit 1.9.11, tela.py): Rechenweg fuer MiniMax H3.",
+    "description": "Wahl speichern ({\"engine\": \"auto\"|\"comfyui\"|\"sdcpp\", \"sdcpp_backend\": \"auto\"|\"cuda\"|\"vulkan\",\n\"minimax_engine\": \"auto\"|\"tela\"|\"comfyui\", \"vulkan_vram_gb\": Zahl|null}, Teilangaben genuegen). Gilt ab dem naechsten\nAuftrag; fehlt das Programm, laedt der Server es (state()[\"install\"]). minimax_engine (seit 1.9.11, tela.py): Rechenweg\nfuer MiniMax H3. vulkan_vram_gb (seit 1.9.15): wie viel Grafikspeicher sd.cpp ueber Vulkan belegen darf, null oder 0 =\nautomatisch (state()[\"vulkan_vram\"][\"recommended_gb\"], aus dem freien Speicher ermittelt).",
     "operationId": "put_engine_api_engine_put",
     "requestBody": {
      "content": {
@@ -5096,6 +5145,45 @@
          "additionalProperties": true,
          "type": "object",
          "title": "Response Video Reference Stills Api Video Reference Stills Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/video/finalize": {
+   "post": {
+    "summary": "Finalize Video",
+    "description": "MiniMax-Clip finalisieren (seit 1.9.15, finalize.py): nur der zweite Durchgang neu, mit den vollen Stufen von NVIDIAs\nRefiner, Lippen und Augen aus dem Clip.",
+    "operationId": "finalize_video_api_video_finalize_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FinalizeVideoRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Job"
         }
        }
       }
@@ -7552,6 +7640,60 @@
     }
    }
   },
+  "/api/studio/projects/{pid}/finalize": {
+   "post": {
+    "summary": "Studio Finalize",
+    "description": "MiniMax-Take einer Szene finalisieren (seit 1.9.15, finalize.py): scene_id, wahlweise lips (Vorgabe true) und\nignore_busy_gpu. Nur Takes aus „Bestes Bild“ (scenes[].finalize); das Ergebnis wird ein neuer, gewählter Take.",
+    "operationId": "studio_finalize_api_studio_projects__pid__finalize_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Finalize Api Studio Projects  Pid  Finalize Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/studio/projects/{pid}/upscale": {
    "post": {
     "summary": "Studio Upscale",
@@ -9845,7 +9987,7 @@
        "minimax"
       ],
       "title": "Target",
-      "description": "Wofuer: image (Bildbeschreibung), video (Wan, LTX-Video), video_sound (LTX-2.5, mit Ton), video_multishot (LTX-2.5, 2-4 Einstellungen mit Schnitten und Ton), video_start (nur Bewegung, liest das Startbild in reference_asset_ids mit), sfx (Stable Audio), music (wie music_sa3), 3d (Bild fuer ein Mesh: ein Objekt, kein Boden, kein Schatten), minimax (MiniMax H3: drei Felder im Format von MiniMax, Sprecher (S1), Gesprochenes in <d>[Sprache] ...</d>)",
+      "description": "Wofuer: image (Bildbeschreibung), video (Wan, LTX-Video), video_sound (LTX-2.5, mit Ton), video_multishot (LTX-2.5, 2-4 Einstellungen mit Schnitten und Ton), video_start (nur Bewegung, liest das Startbild in reference_asset_ids mit), sfx (Stable Audio), music (wie music_sa3), 3d (Bild fuer ein Mesh: ein Objekt, kein Boden, kein Schatten), minimax (MiniMax H3: drei Felder im Format von MiniMax, Sprecher (S1), Gesprochenes in <d>[Sprache] ...</d>; liest das Startbild und ein Endbild in reference_asset_ids mit)",
       "default": "image"
      },
      "width": {
@@ -9872,7 +10014,7 @@
       "type": "array",
       "maxItems": 10,
       "title": "Reference Asset Ids",
-      "description": "Optional: Bilder, die der Upsampler mitliest (Bearbeiten mit FLUX 3, Startbild bei video_start)"
+      "description": "Optional: Bilder, die der Upsampler mitliest (Bearbeiten mit FLUX 3, Startbild bei video_start, Startbild und Endbild bei minimax)"
      }
     },
     "type": "object",
@@ -10076,6 +10218,45 @@
     ],
     "title": "FaceFixRequest",
     "description": "Gesicht nachrechnen (seit 28.11.2026, face_fix.py): das Gesicht einer Person in einem Bild oder Video aus einem\nOriginalfoto neu malen (FLUX 3), im Video in jedem Bild auf den laufenden Kopf gelegt. Für kleine Gesichter\n(unter ~150 px: Pupillen fehlen) und Gesichter, die vom Original abweichen."
+   },
+   "FinalizeVideoRequest": {
+    "properties": {
+     "asset_id": {
+      "type": "string",
+      "title": "Asset Id",
+      "description": "Der Clip: ein Video-Asset mit meta.latent"
+     },
+     "lips": {
+      "type": "boolean",
+      "title": "Lips",
+      "description": "Mund und Augen aus dem Clip uebernehmen (nur CPU, rund 30 s je 5 s). False = alles aus dem neuen Durchgang, etwa ohne Gesicht oder ohne Sprache",
+      "default": true
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id",
+      "description": "Studio-Projekt: Das Ergebnis kommt in seinen Ordner. Ohne Angabe liegt es im Ordner des Clips"
+     },
+     "ignore_busy_gpu": {
+      "type": "boolean",
+      "title": "Ignore Busy Gpu",
+      "description": "Auch rechnen, wenn ein fremdes Programm die GPU belegt",
+      "default": false
+     }
+    },
+    "type": "object",
+    "required": [
+     "asset_id"
+    ],
+    "title": "FinalizeVideoRequest",
+    "description": "MiniMax-Clip finalisieren (seit 1.9.15, finalize.py): Ein Clip aus „Bestes Bild“ (quality=refine) behaelt das Latent\nseines ersten Durchgangs (meta.latent). Daraus rechnet nur der zweite Durchgang neu, mit den vollen Stufen von NVIDIAs\nRefiner: schaerfer, aber Mund und Lider bewegen sich weniger. Deshalb kommen Lippen und Augen aus dem Clip selbst."
    },
    "FolderAdd": {
     "properties": {
@@ -11093,15 +11274,22 @@
       "default": false
      },
      "quality": {
-      "type": "string",
-      "enum": [
-       "standard",
-       "full",
-       "dfr"
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "standard",
+         "full",
+         "dfr",
+         "refine"
+        ]
+       },
+       {
+        "type": "null"
+       }
       ],
       "title": "Quality",
-      "description": "LTX-2.5: dfr = Diffusion Fidelity Rendering, mehr Detail, langsamer; full = Versuch, eine Stufe in voller Aufloesung (gemessen nicht durchgehend schaerfer, 56 % laenger)",
-      "default": "standard"
+      "description": "LTX-2.5: dfr = Diffusion Fidelity Rendering, mehr Detail, langsamer; full = Versuch, eine Stufe in voller Aufloesung (gemessen nicht durchgehend schaerfer, 56 % laenger). MiniMax H3 (features.refine, seit 1.9.15): refine = zwei Durchgaenge mit NVIDIAs Refiner, 1920 x 1056 bzw. 1056 x 1920. Ohne Angabe: standard, bei MiniMax die Vorwahl des Modells, wenn width/height fehlen oder zu refine passen"
      },
      "temporal_upscale": {
       "type": "boolean",
@@ -11417,6 +11605,7 @@
        "face_fix",
        "character_sheet",
        "video_edit",
+       "video_finalize",
        "text_restore",
        "greenscreen",
        "ripple",

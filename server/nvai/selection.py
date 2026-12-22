@@ -61,8 +61,12 @@ def _item(raw: Any, where: str) -> dict[str, Any]:
 
 def create(spec: dict[str, Any]) -> dict[str, Any]:
     """Neue Runde aus {"title", "intro"?, "project_id"?, "groups": [{"id"?, "title", "text"?, "candidates": [...],
-    "compare"?: [...], "scene_id"?, "apply"?: "start_image"|"take", "multi"?: bool}]}."""
+    "compare"?: [...], "scene_id"?, "apply"?: "start_image"|"take", "multi"?: bool}]}. Kurzform für eine einzige
+    Entscheidung (seit 1.9.15): "groups" ist einfach die Liste der Kandidaten."""
     groups_in = spec.get("groups")
+    if isinstance(groups_in, list) and groups_in and all(
+            isinstance(g, str) or (isinstance(g, dict) and g.get("asset_id") and "candidates" not in g) for g in groups_in):
+        groups_in = [{"title": str(spec.get("title") or t("Auswahl", "Choice")), "candidates": groups_in}]
     if not isinstance(groups_in, list) or not groups_in:
         raise SelectionError(t("Mindestens eine Gruppe mit Kandidaten angeben.", "Give at least one group with candidates."))
     if len(groups_in) > MAX_GROUPS:
@@ -136,7 +140,7 @@ def view(rnd: dict[str, Any]) -> dict[str, Any]:
         return {**c, "url": a.url, "thumb_url": a.thumb_url, "filename": Path(a.filename).name,
                 "media": _media(a.filename), "width": (a.meta or {}).get("width"),
                 "height": (a.meta or {}).get("height"), "duration": (a.meta or {}).get("duration"),
-                "lead_in_s": (a.meta or {}).get("lead_in_s")}
+                "lead_in_s": (a.meta or {}).get("lead_in_s"), "fps": (a.meta or {}).get("fps")}
     return {**rnd, "groups": [{**g, "candidates": [item(c) for c in g["candidates"]],
                                "compare": [item(c) for c in g.get("compare") or []]} for g in rnd["groups"]]}
 

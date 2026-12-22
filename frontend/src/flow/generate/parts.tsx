@@ -128,15 +128,24 @@ export function ChipNumber({ value, onChange, min, max, step = 1, unit, label, t
   disabled?: boolean
   className?: string
 }) {
+  // − und + statt der Pfeilchen des Browsers: Die sah man erst unter der Maus, ihr Platz stand aber leer zwischen Zahl
+  // und Einheit
+  const to = (v: number) => onChange(Math.min(max, Math.max(min, v)))
   return (
-    <label className={`flow-chip gen-chip-num ${className}`.trim()} title={title}>
-      <input type="number" value={value} min={min} max={max} step={step} disabled={disabled} aria-label={label}
-        onChange={(e) => {
-          const v = Number(e.target.value)
-          if (Number.isFinite(v)) onChange(v)
-        }} />
-      <span>{unit}</span>
-    </label>
+    <span className={`flow-chip gen-chip-num ${className}`.trim()} title={title}>
+      <button type="button" disabled={disabled || value <= min} onClick={() => to(value - step)}
+        aria-label={t(`${label}: weniger`, `${label}: less`)}>−</button>
+      <label>
+        <input type="number" value={value} min={min} max={max} step={step} disabled={disabled} aria-label={label}
+          onChange={(e) => {
+            const v = Number(e.target.value)
+            if (Number.isFinite(v)) onChange(v)
+          }} />
+        <span>{unit}</span>
+      </label>
+      <button type="button" disabled={disabled || value >= max} onClick={() => to(value + step)}
+        aria-label={t(`${label}: mehr`, `${label}: more`)}>+</button>
+    </span>
   )
 }
 

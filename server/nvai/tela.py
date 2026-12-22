@@ -18,12 +18,19 @@ Ein Auftrag = ein Aufruf von `tela render` (kein dauerhafter Server: der hielte 
 `tela serve` haengt auf 16 GB, solange ein anderer Prozess Speicher haelt, tela #171). Vorher gibt ComfyUI den
 Speicher frei (jobs._run_tela). tela schreibt verlustfrei (H.264, CRF 0, 4:4:4); video_tools.finish-tela macht daraus
 wie der ComfyUI-Weg den Master (FFV1/MKV, Ton als Float-PCM) und das MP4 (CRF 12) mit gehobenem und begrenztem Ton.
+
+„Bestes Bild“ (quality=refine, seit 1.9.15): zwei Aufrufe. Der erste rechnet Bewegung, Lippen und Ton in 1280 × 704 und
+vergrößert das Latent um 1,5, der zweite zeichnet in 1920 × 1056 mit NVIDIAs Refiner feine Details nach (REFINE_WAYS). Das
+Latent des ersten bleibt neben dem Clip (meta.latent, rund 28 MB je 5 s); daraus rechnet „Finalisieren“ (finalize.py) nur
+den zweiten Durchgang neu, mit NVIDIAs vollen Stufen.
 """
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -34,7 +41,7 @@ from typing import Any, Callable
 from . import config, gpu, workflows
 from .i18n import t
 
-VERSION = "0.5.25"
+VERSION = "0.5.26"
 LICENSE = "BUSL-1.1 (Sfumato AI)"
 LOG = config.DATA_DIR / "tela.log"
 # Unsere Workflows -> tela-Fassung. FastH3 (eigene PDD-Köpfe, VSA) und H3-Tiny (eigener Lader) bleiben bei ComfyUI.
@@ -49,6 +56,16 @@ IMAGE_DEFAULTS = {"steps": 6, "sampler": "euler", "shift": "3/3"}  # H3-Image wi
 # LiteCa (tela: „10+ step un-distilled base schedules“ mit festem ODE-Sampler; bei lcm der Turbo-LoRAs ohnehin aus)
 LITECA_MIN_STEPS = 10
 LITECA_SAMPLERS = ("res_multistep", "euler", "dpmpp_2m", "piflow")
+# Zweiter Durchgang mit NVIDIAs Refiner (Open-H3-Regenerate-2K). tela schneidet mit --denoise den Rauschplan ab, --knots
+# nennt die Stufen darin (1 = Anfang des zweiten Durchgangs). „soft“ ist die Vorgabe (vom Nutzer im Vergleich gewählt, 2:21
+# min je 5,2 s auf der RTX 5060 Ti): zwei Stufen bei wenig Rauschen, Lippen und Lider bewegen sich wie im ersten Durchgang.
+# „full“ sind NVIDIAs Stufen (3:48 min): deutlich feiner gezeichnet, aber Mund und Lider stehen fast still, deshalb holt
+# „Finalisieren“ sie aus dem Clip (lips_tool.py). Messwerte: docs/MINIMAX_QUALITY.md.
+REFINE_WAYS: dict[str, dict[str, Any]] = {
+    "soft": {"denoise": "0.6", "knots": "1.0,0.4,0.0", "strength": 0.8, "warmup": 0},
+    "full": {"denoise": "0.909375", "knots": "1.0,0.857143,0.666667,0.0", "strength": 1.0},
+}
+REFINE_AREA = 1920 * 1056   # Fläche des Ergebnisses; der erste Durchgang rechnet zwei Drittel der Seiten
 # Fortschritt: Ohne Terminal schreibt tela nichts je Schritt; mit --preview on zeichnet es seine Anzeige trotzdem (mit
 # NO_COLOR als ASCII, ohne Vorschaubild, weil TELA_OFFLINE den kleinen Vorschau-Decoder nicht lädt) und nennt darin
 # „step i/n“ (native/apps/tela/preview.cpp). Abtasten 2..90 %, danach Dekodieren.
@@ -119,6 +136,70 @@ def int4_note(entry: dict[str, Any]) -> str:
              "“Download extras”.")
 
 
+def refine_files(entry: dict[str, Any]) -> list[Path]:
+    """Refiner und Latent-Upscaler für „Bestes Bild“ (minimax.REFINE_FILES), wenn beide hier gelten und da sind; sonst
+    leer. Reihenfolge wie im Katalog: LoRA, Upscaler."""
+    from . import minimax, registry
+    files = [f for f in entry.get("files") or [] if f.get("optional") == minimax.REFINE]
+    if not files or not all(registry.file_relevant(f) for f in files):
+        return []
+    paths = [registry.file_path(f) for f in files]
+    return paths if all(p.exists() for p in paths) else []
+
+
+def refine_ok(entry: dict[str, Any]) -> bool:
+    """Kann dieser Eintrag hier „Bestes Bild“ rechnen? Nur mit tela, nur FL2VA (Text oder Startbild)."""
+    return (WORKFLOWS.get(str(entry.get("workflow") or "")) == "fl2va" and handles(entry, "video")
+            and bool(refine_files(entry)))
+
+
+def refine_note(entry: dict[str, Any]) -> str:
+    """Kurzer Hinweis unter dem Modell (gpu_note, seit 1.9.15): die Dateien für „Bestes Bild“ empfehlen, solange sie
+    fehlen; sonst leer."""
+    from . import minimax, registry
+    files = [f for f in entry.get("files") or [] if f.get("optional") == minimax.REFINE]
+    if (not files or not active() or not registry.is_installed(entry) or refine_files(entry)
+            or not all(registry.file_relevant(f) for f in files)):
+        return ""
+    gb = f"{minimax.REFINE_GB:g}"
+    return t(f"Empfohlen für das beste Bild: NVIDIAs Refiner und der Latent-Upscaler ({gb.replace('.', ',')} GB), über "
+             "„Zusätze laden“. Damit rechnet MiniMax in zwei Durchgängen in 1920 × 1056.",
+             f"Recommended for the best picture: NVIDIA's refiner and the latent upscaler ({gb} GB), via “Download "
+             "extras”. With them MiniMax computes in two passes at 1920 × 1056.")
+
+
+def refine_sizes(width: int | None, height: int | None) -> tuple[tuple[int, int], tuple[int, int]]:
+    """(erster Durchgang, Ergebnis) von „Bestes Bild“. Breite und Höhe geben nur das Seitenverhältnis vor: Der erste
+    Durchgang liegt auf Vielfachen von 64 bei rund 0,9 MP (dem Format, auf das H3 trainiert ist), das Ergebnis ist das
+    1,5-fache. 16:9 und 9:16 rechnen immer 1920 × 1056 bzw. 1056 × 1920 (so gemessen)."""
+    w, h = max(1, int(width or 1920)), max(1, int(height or 1056))
+    ratio = w / h
+    if 1.69 <= max(ratio, 1 / ratio) <= 1.87:
+        a, b = (20, 11) if ratio > 1 else (11, 20)
+    else:
+        best = None
+        for i in range(4, 41):
+            for j in range(4, 41):
+                area = i * j * 96 * 96 / REFINE_AREA
+                if 0.84 <= area <= 1.06:
+                    score = abs(math.log(i / j / ratio)) + 0.15 * abs(math.log(area))
+                    if best is None or score < best[0]:
+                        best = (score, i, j)
+        a, b = best[1:] if best else (20, 11)
+    return (a * 64, b * 64), (a * 96, b * 96)
+
+
+def _refine_checkpoint(entry: dict[str, Any]) -> Path:
+    """Beide Durchgänge rechnen mit INT8, so ist der Weg gemessen; bei wenig Arbeitsspeicher (im Lauf waren 30 bis 35 GB
+    belegt) oder ohne INT8-Datei mit der 4-Bit-Fassung der Karte (ungemessen)."""
+    from . import minimax, sdcpp
+    full = sdcpp.model_file(entry, "diffusion_models")
+    ram = gpu.ram_gb()
+    if full.exists() and (ram is None or ram >= minimax.REFINE_MIN_RAM_GB):
+        return full
+    return _checkpoint(entry)
+
+
 def _checkpoint(entry: dict[str, Any]) -> Path:
     """Auf RTX 50 die NVFP4-Fassung von tela, wenn sie da ist (seit 1.9.11 empfohlen: 266 statt 306 s), auf RTX 30/40
     mit höchstens 32 GB Arbeitsspeicher seine INT4-Fassung (seit 1.9.12), sonst der INT8-Checkpoint des Eintrags."""
@@ -166,16 +247,20 @@ def _input(name: str | None, tmp: Path, alias: str) -> str:
     try:
         os.link(path, target)
     except OSError:
-        import shutil
         shutil.copyfile(path, target)
     return "./" + target.name
 
 
-def _lora_args(p: dict[str, Any], entry: dict[str, Any], four_bit: bool) -> tuple[list[str], list[dict[str, Any]]]:
+def _lora_args(p: dict[str, Any], entry: dict[str, Any], four_bit: bool,
+               turbo: bool = True) -> tuple[list[str], list[dict[str, Any]]]:
     """LoRAs des Auftrags als --lora Datei:Stärke:Modus; auf INT8 eingefaltet (fold, 0 ms je Schritt), auf
-    4-Bit-Checkpoints als Zweig (branch), wie tela es verlangt."""
-    from . import jobs
+    4-Bit-Checkpoints als Zweig (branch), wie tela es verlangt. turbo=False lässt die Turbo-LoRAs weg (zweiter
+    Durchgang: der Refiner hat seine eigenen Stufen)."""
+    from . import jobs, registry
     files = jobs._resolve_loras(p, entry)
+    if not turbo:
+        files = [lo for lo in files
+                 if not ((registry.get_entry(lo["model_id"]) or {}).get("features") or {}).get("turbo")]
     out: list[str] = ["--lora", "none"]
     for lo in files:
         # Bloßer Dateiname: tela sucht ihn in COMFYUI_MODELS/loras; ein Windows-Pfad mit „C:“ kollidierte mit den
@@ -206,10 +291,12 @@ def _schedule(entry: dict[str, Any], p: dict[str, Any], wf: str) -> tuple[list[s
     return args, {"steps": steps}
 
 
-def render_args(entry: dict[str, Any], p: dict[str, Any], out: Path, tmp: Path) -> tuple[list[str], dict[str, Any]]:
-    """Befehlszeile fuer `tela render` aus den Auftragsparametern (nach jobs._video bzw. _image vorbereitet)."""
+def render_args(entry: dict[str, Any], p: dict[str, Any], out: Path, tmp: Path,
+                upscale_to: tuple[int, int] | None = None) -> tuple[list[str], dict[str, Any]]:
+    """Befehlszeile fuer `tela render` aus den Auftragsparametern (nach jobs._video bzw. _image vorbereitet).
+    upscale_to: erster Durchgang von „Bestes Bild“, schreibt das auf diese Größe gehobene Latent statt eines Videos."""
     wf = WORKFLOWS[str(entry["workflow"])]
-    ckpt = _checkpoint(entry)
+    ckpt = _refine_checkpoint(entry) if upscale_to else _checkpoint(entry)
     four_bit = any(k in ckpt.name.lower() for k in ("nvfp4", "int4"))
     prompt_file = tmp / "prompt.txt"
     prompt_file.write_text(str(p.get("prompt") or ""), encoding="utf-8")
@@ -233,15 +320,20 @@ def render_args(entry: dict[str, Any], p: dict[str, Any], out: Path, tmp: Path) 
             args += ["--ref", _input(name, tmp, f"ref{i}")]
     else:
         from . import minimax
-        width = max(256, int(p.get("width") or 864) // 32 * 32)
-        height = max(256, int(p.get("height") or 480) // 32 * 32)
+        width = max(256, int(p.get("width") or minimax.BEST_SIZE[0]) // 32 * 32)
+        height = max(256, int(p.get("height") or minimax.BEST_SIZE[1]) // 32 * 32)
         frames = workflows.normalize_frames(int(p.get("frames") or minimax.DEFAULT_FRAMES), str(entry["workflow"]))
         # Beschleuniger der Vorwahl (sparse_attention, im ComfyUI-Weg sol-attn): Spark und, bei mindestens 10 Schritten
         # mit einem festen ODE-Sampler, der Schritt-Cache LiteCa. Gemessen auf einer RTX 5060 Ti: 308 statt 437 s
         # (Spark allein), PSNR 33,5 dB / SSIM 0,965 gegen Spark allein. Ohne Beschleuniger rechnet tela dicht.
         accel = p.get("sparse_attention") == "sol-attn"
         args += ["--size", f"{width}x{height}", "--frames", str(frames), "--audio", "generate",
-                 "--crf", "0", "--pix-fmt", "yuv444p", "--spark", "on" if accel else "off"]
+                 "--spark", "on" if accel else "off"]
+        if upscale_to:
+            args += ["--latent-upscaler", f"{refine_files(entry)[1].name}:size={upscale_to[0]}x{upscale_to[1]}",
+                     "--decode=off"]
+        else:
+            args += ["--crf", "0", "--pix-fmt", "yuv444p"]
         if accel and meta["steps"] >= LITECA_MIN_STEPS and args[args.index("--sampler") + 1] in LITECA_SAMPLERS:
             args += ["--step-cache", "liteca"]
             meta["step_cache"] = "liteca"
@@ -267,6 +359,34 @@ def render_args(entry: dict[str, Any], p: dict[str, Any], out: Path, tmp: Path) 
     if loras:
         meta["loras"] = [{"model_id": lo["model_id"], "strength": lo["strength"]} for lo in loras]
     return args, meta
+
+
+def refine_args(entry: dict[str, Any], p: dict[str, Any], canvas: Path, out: Path, tmp: Path, way: str,
+                size: tuple[int, int], frames: int, seed: int) -> tuple[list[str], dict[str, Any]]:
+    """Befehlszeile des zweiten Durchgangs (REFINE_WAYS): gleiches Startbild, gleicher Prompt und Seed, das Latent des
+    ersten als Vorlage. Der Ton bleibt der des ersten Durchgangs (--audio forced: nur dekodiert, nicht neu gerechnet)."""
+    w = REFINE_WAYS[way]
+    ckpt = _refine_checkpoint(entry)
+    four_bit = any(k in ckpt.name.lower() for k in ("nvfp4", "int4"))
+    dit = "nvfp4" if "nvfp4" in ckpt.name.lower() else "w4a8" if "int4" in ckpt.name.lower() else "int8"
+    (tmp / "prompt.txt").write_text(str(p.get("prompt") or ""), encoding="utf-8")
+    accel = p.get("sparse_attention") == "sol-attn"
+    mode = "branch" if four_bit else "fold"
+    args = [str(exe()), "render", "--checkpoint", ckpt.name, "--quant", f"dit={dit}", "--prompt", "@prompt.txt",
+            "--seed", str(seed), "--preview", "on", "--metadata", "none", "--device", str(gpu.device_for("image")),
+            "--cfg", "1.0", "--shift", SHIFT, "--sampler", "euler", "--denoise", w["denoise"], "--knots", w["knots"],
+            "--spark", "on" if accel else "off"]
+    if accel and "warmup" in w:
+        args += ["--spark-warmup", str(w["warmup"])]
+    own, loras = _lora_args(p, entry, four_bit, turbo=False)
+    args += own + ["--lora", f"{refine_files(entry)[0].name}:{w['strength']:g}:{mode}"]
+    if p.get("start_image"):
+        args += ["--first-frame", _input(p["start_image"], tmp, "first")]
+    if p.get("end_image"):
+        args += ["--last-frame", _input(p["end_image"], tmp, "last")]
+    args += ["--size", f"{size[0]}x{size[1]}", "--frames", str(frames), "--canvas", str(canvas), "--audio", "forced",
+             "--crf", "0", "--pix-fmt", "yuv444p", "-o", str(out)]
+    return args, {"way": way, "steps": len(w["knots"].split(",")) - 1, "strength": w["strength"], "dit": dit}
 
 
 def _env() -> dict[str, str]:
@@ -374,6 +494,133 @@ def _finish(*argv: str) -> dict[str, Any]:
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
+def _part(on_progress: Callable[[float, str], None], start: float, end: float) -> Callable[[float, str], None]:
+    """Fortschritt eines Teilschritts auf den Bereich start..end des Auftrags umrechnen."""
+    return lambda frac, stage: on_progress(start + (end - start) * min(1.0, max(0.0, frac)), stage)
+
+
+async def _run_refine(entry: dict[str, Any], p: dict[str, Any],
+                      on_progress: Callable[[float, str], None]) -> tuple[list[Path], list[Path], dict[str, Any]]:
+    """„Bestes Bild“ (quality=refine): erster Durchgang bis zum vergrößerten Latent, zweiter mit NVIDIAs Refiner in den
+    sanften Stufen. Das Latent bleibt neben dem Clip (meta.latent)."""
+    t0 = time.monotonic()
+    draft, final = refine_sizes(p.get("width"), p.get("height"))
+    stem = f"{uuid.uuid4().hex[:12]}_nvai_video_tela"
+    out, master = config.ASSET_DIR / f"{stem}.mp4", config.ASSET_DIR / f"{stem}_master.mkv"
+    latent = config.ASSET_DIR / f"{stem}_latent.safetensors"
+    with tempfile.TemporaryDirectory(prefix="nvai-tela-") as tmp:
+        first, raw = Path(tmp) / "pass1.safetensors", Path(tmp) / "raw.mp4"
+        args, meta = await asyncio.to_thread(render_args, entry, {**p, "width": draft[0], "height": draft[1]}, first,
+                                             Path(tmp), final)
+        t1 = time.monotonic()
+        rc, tail, info = await _run(args, Path(tmp), _part(on_progress, 0.0, 0.64),
+                                    t("Durchgang 1 von 2: Bewegung (tela)", "pass 1 of 2: motion (tela)"), lambda: None)
+        if rc != 0 or not first.exists() or first.stat().st_size == 0:
+            raise _failed(tail)
+        meta.update(info)
+        if info.get("tela_steps_total") and meta.get("steps"):
+            meta["tela_windows"] = max(1, round(int(info["tela_steps_total"]) / int(meta["steps"])))
+        t2 = time.monotonic()
+        args, way = await asyncio.to_thread(refine_args, entry, p, first, raw, Path(tmp), "soft", final, meta["frames"],
+                                            meta["seed"])
+        rc, tail, info = await _run(args, Path(tmp), _part(on_progress, 0.64, 0.96),
+                                    t("Durchgang 2 von 2: Details (tela)", "pass 2 of 2: detail (tela)"), lambda: None)
+        if rc != 0 or not raw.exists() or raw.stat().st_size == 0:
+            raise _failed(tail)
+        t3 = time.monotonic()
+        on_progress(0.97, t("speichert (Master und MP4)", "saving (master and MP4)"))
+        fin = await asyncio.to_thread(save_video, raw, out, master)
+        await asyncio.to_thread(shutil.move, str(first), str(latent))
+    meta.update({"width": final[0], "height": final[1], "quality": "refine", "latent": latent.name,
+                 "refine": {**way, "draft": list(draft), "pass1_s": round(t2 - t1, 1), "pass2_s": round(t3 - t2, 1),
+                            **({"pass2_dit_s": info["tela_dit_s"]} if info.get("tela_dit_s") else {})},
+                 **fin, "engine_s": round(time.monotonic() - t0, 1)})
+    return [out], [master] if master.exists() else [], meta
+
+
+async def finalize(entry: dict[str, Any], p: dict[str, Any], canvas: Path, clip: Path, lips: bool,
+                   on_progress: Callable[[float, str], None]) -> tuple[list[Path], list[Path], dict[str, Any]]:
+    """„Finalisieren“ (finalize.py): zweiter Durchgang aus dem behaltenen Latent `canvas` mit NVIDIAs vollen Stufen, danach
+    Mund und Augen aus dem Clip selbst (`clip`, seine verlustfreie Kopie). p: prompt, seed, frames, width, height,
+    start_image, end_image, loras, sparse_attention des Clips."""
+    t0 = time.monotonic()
+    size = (int(p["width"]), int(p["height"]))
+    stem = f"{uuid.uuid4().hex[:12]}_nvai_video_tela"
+    out, master = config.ASSET_DIR / f"{stem}.mp4", config.ASSET_DIR / f"{stem}_master.mkv"
+    share = 0.84 if lips else 0.96
+    with tempfile.TemporaryDirectory(prefix="nvai-tela-") as tmp:
+        raw = Path(tmp) / "raw.mp4"
+        args, way = await asyncio.to_thread(refine_args, entry, p, canvas, raw, Path(tmp), "full", size, int(p["frames"]),
+                                            int(p["seed"]))
+        rc, tail, info = await _run(args, Path(tmp), _part(on_progress, 0.0, share),
+                                    t("finalisiert (tela)", "finalizing (tela)"), lambda: None)
+        if rc != 0 or not raw.exists() or raw.stat().st_size == 0:
+            raise _failed(tail)
+        t1 = time.monotonic()
+        src, face = raw, {"faces": 0}
+        if lips:
+            merged = Path(tmp) / "lips.mkv"
+            face = await _lips(raw, clip, merged, _part(on_progress, share, 0.96))
+            if merged.exists() and face.get("faces"):
+                src = merged
+        t2 = time.monotonic()
+        on_progress(0.97, t("speichert (Master und MP4)", "saving (master and MP4)"))
+        fin = await asyncio.to_thread(save_video, src, out, master)
+    meta = {**info, "engine": "tela", "engine_version": VERSION, "seed": int(p["seed"]), "steps": way["steps"], "cfg": 1.0,
+            "width": size[0], "height": size[1], "frames": int(p["frames"]), "quality": "refine",
+            "refine": {**way, "pass2_s": round(t1 - t0, 1), "lips": bool(src is not raw), "lips_s": round(t2 - t1, 1),
+                       **{k: face[k] for k in ("faces", "eyes_px", "lips_error") if face.get(k)}},
+            **fin, "engine_s": round(time.monotonic() - t0, 1)}
+    return [out], [master] if master.exists() else [], meta
+
+
+async def _lips(new: Path, clip: Path, out: Path, on_progress: Callable[[float, str], None]) -> dict[str, Any]:
+    """lips_tool.py im ComfyUI-venv (OpenCV, PyAV). Scheitert es, bleibt der neue Durchgang, wie er ist: Er hat Minuten
+    gekostet; der Grund steht in meta.refine.lips_error."""
+    import json
+    from .face_fix import _opencv_python
+    label = t("Lippen und Augen aus dem Clip", "lips and eyes from the clip")
+    on_progress(0.0, label)
+    proc = None
+    try:
+        py = await asyncio.to_thread(_opencv_python)
+        proc = await asyncio.create_subprocess_exec(
+            str(py), "-I", str(Path(__file__).with_name("lips_tool.py")), str(new), str(clip), str(out),
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        last: list[str] = []
+        assert proc.stdout is not None
+        async for raw_line in proc.stdout:
+            line = raw_line.decode("utf-8", "replace").strip()
+            if line.startswith("P "):
+                on_progress(float(line[2:]), label)
+            elif line:
+                last = (last + [line])[-6:]
+        if await proc.wait() != 0:
+            raise RuntimeError(" | ".join(last)[-400:])
+        return json.loads(last[-1])
+    except asyncio.CancelledError:
+        if proc is not None and proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+        raise
+    except Exception as exc:  # noqa: BLE001 - siehe oben
+        with LOG.open("a", encoding="utf-8", errors="replace") as log:
+            log.write(f"lips_tool: {exc}\n")
+        out.unlink(missing_ok=True)
+        return {"faces": 0, "lips_error": str(exc)[:300]}
+
+
+def save_video(raw: Path, out: Path, master: Path | None, fps: float | None = None) -> dict[str, Any]:
+    """Rohausgabe zu MP4 und Master (finish-tela; auch sdcpp.run_video); gibt die Angaben zum Ton für meta zurück."""
+    fin = _finish(str(raw), str(out), str(master or ""), str(workflows.VIDEO_CRF), str(workflows.VIDEO_AUDIO_CEILING_DB),
+                  str(workflows.VIDEO_AUDIO_MIN_LUFS), str(workflows.VIDEO_AUDIO_MAX_LIFT_DB), *([f"{fps:g}"] if fps else []))
+    meta = {"audio_peak_db": fin.get("peak_db")}
+    if fin.get("lift_db"):
+        meta.update({"audio_lift_db": fin["lift_db"], "audio_lufs": fin.get("lufs")})
+    return meta
+
+
 def _failed(tail: list[str]) -> RuntimeError:
     return RuntimeError(t("tela brach ab. Letzte Zeilen:\n", "tela stopped. Last lines:\n") + "\n".join(tail))
 
@@ -408,6 +655,8 @@ async def run(entry: dict[str, Any], p: dict[str, Any],
             meta.update(info)
         meta.update({"seed": base_seed, "engine_s": round(time.monotonic() - t0, 1)})
         return files, [], meta
+    if p.get("quality") == "refine" and refine_ok(entry):
+        return await _run_refine(entry, p, on_progress)
     stem = f"{uuid.uuid4().hex[:12]}_nvai_video_tela"
     out = config.ASSET_DIR / f"{stem}.mp4"
     master = config.ASSET_DIR / f"{stem}_master.mkv"
@@ -423,13 +672,6 @@ async def run(entry: dict[str, Any], p: dict[str, Any],
             # möglichen Sprüngen an den Grenzen (docs/MINIMAX_LONG_CLIPS.md)
             meta["tela_windows"] = max(1, round(int(info["tela_steps_total"]) / int(meta["steps"])))
         on_progress(0.95, t("speichert (Master und MP4)", "saving (master and MP4)"))
-        fin = await asyncio.to_thread(
-            _finish, str(raw), str(out), str(master), str(workflows.VIDEO_CRF),
-            str(workflows.VIDEO_AUDIO_CEILING_DB), str(workflows.VIDEO_AUDIO_MIN_LUFS),
-            str(workflows.VIDEO_AUDIO_MAX_LIFT_DB))
-    meta["audio_peak_db"] = fin.get("peak_db")
-    if fin.get("lift_db"):
-        meta["audio_lift_db"] = fin["lift_db"]
-        meta["audio_lufs"] = fin.get("lufs")
+        meta.update(await asyncio.to_thread(save_video, raw, out, master))
     meta["engine_s"] = round(time.monotonic() - t0, 1)
     return [out], [master] if master.exists() else [], meta

@@ -63,18 +63,22 @@ Das Setup prüft Grafikkarte und Treiber und warnt, wenn es keine passende Karte
   getesteten Wege (DirectML, Prozessor), bisher ohne Zeiten. ROCm und Video sind auf dieser Karte noch nicht
   ausprobiert, Berichte helfen deshalb sehr.
   ![Die Wahl an der Speicher-Anzeige auf einer Radeon RX 5700 XT: ComfyUI (ROCm, experimentell)](../images/rocm-choice-de.jpg)
-- **Ältere Radeons und Intel-Karten** (Vega, Radeon VII, Polaris RX 400/500 und älter; Intel Arc) haben unter
-  Windows kein PyTorch mit CUDA oder ROCm. Seit 0.5.35 richtet das Setup für sie Vulkan ein (experimentell):
+- **Ältere Radeons und Intel-Karten** (Vega, Radeon VII, Polaris RX 400/500 und älter; Intel Arc) rechnen weder mit CUDA
+  noch mit ROCm. Seit 0.5.35 richtet das Setup für sie Vulkan ein (experimentell):
   stable-diffusion.cpp rechnet Bilder und Videos, audio.cpp Ton und Sprecherstimme, oben steht „Vulkan
   (experimentell)“, und Generieren und Studio wählen die Modelle, die auf der Karte laufen. Einzelheiten und Messungen:
   [DIRECTML.md](DIRECTML.md). Sieht Vulkan keine eigene Grafikkarte (etwa nur eine Prozessorgrafik), rechnet NVAI-open
   auf dem Prozessor und warnt oben im Fenster („Rechnet auf dem Prozessor“, der Tooltip erklärt es): Bilder dauern sehr
   lange, Sprecherstimme und 3D gehen nicht, Studio-Schnitt und Export laufen normal.
   Mit einer unterstützten Karte oder einem aktuellen Treiber richtet „NVAI-open reparieren“ die Grafikkarte wieder ein.
-- **Mehrere NVIDIA-Karten:** Alles rechnet auf der stärksten Karte. Unter „Modelle“ → „Grafikkarten“ (oder per Klick
-  auf eine Karte in der Kopfzeile) bekommen Bildmodelle, Sprachmodelle und 3D auf Wunsch eine eigene Karte; die Wahl
-  steht in `gpus.json` im Datenordner. In unserem Test mit zwei Karten brachte das Aufteilen keinen Gewinn
+- **Mehrere Karten:** Alles rechnet auf der stärksten Karte oder auf der, die du unter „Auf welcher Karte rechnen?“ wählst
+  (Menü der Speicher-Anzeige, „Modelle“ → „Deine Hardware“ und Einrichtungsassistent; seit 1.9.15 auch zwischen GeForce,
+  Radeon und Arc im selben Rechner, [Einzelheiten](KARTEN.md#andere-karte-oder-mehrere)). Bei mehreren Karten eines
+  Herstellers bekommen Bildmodelle, Sprachmodelle und 3D unter „Modelle“ → „Grafikkarten“ auf Wunsch eine eigene Karte. In
+  unserem Test mit zwei Karten brachte das Aufteilen keinen Gewinn
   ([Issue #1](https://github.com/Mantux775/NVAI-open/issues/1#issuecomment-6373776729)).
+- **Später eine andere Karte:** Seit 1.9.15 merkt NVAI-open das beim nächsten Start und bietet an, sich dafür umzustellen;
+  eine Neuinstallation ist nicht nötig ([Einzelheiten](KARTEN.md#andere-karte-oder-mehrere)).
 
 ### Windows SmartScreen
 
@@ -341,7 +345,7 @@ docs/               Dokumentation
 
 ```powershell
 cd frontend; npm install; npm run build; cd ..
-packaging\windows\build-setup.ps1 [-Addon <Ordner>]
+packaging\windows\build-setup.ps1 [-Addon <Ordner> | -WithoutAddon]
 ```
 
 Dazu braucht es Inno Setup 6 (`winget install JRSoftware.InnoSetup --scope user`), uv und Python 3 im `PATH` und die

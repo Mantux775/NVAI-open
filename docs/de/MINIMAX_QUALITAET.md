@@ -13,42 +13,143 @@ Für Agenten steht unten eine Übersicht „Was ist gut wofür“; über MCP lie
 
 ## Bestes Bild: Startbild und zwei Durchgänge
 
-Die klarsten Gesichter und Strukturen kamen aus einem **scharfen Startbild** zusammen mit **zwei Durchgängen** in tela
-0.5.26. Ohne Startbild muss das Modell das Gesicht erfinden, und keine der übrigen Einstellungen auf dieser Seite
-veränderte das Bild sichtbar.
+Die klarsten Gesichter und Strukturen kamen aus einem **scharfen Startbild** zusammen mit **zwei Durchgängen**: Der erste
+rechnet die Einstellung in 1280 × 704, der zweite zeichnet das vergrößerte Ergebnis in 1920 × 1056 mit NVIDIAs
+Refiner-LoRA für MiniMax H3 neu. Ohne Startbild muss das Modell das Gesicht erfinden, und keine der übrigen Einstellungen
+auf dieser Seite veränderte das Bild sichtbar.
 
-| 5,2 s (124 Bilder) auf der RTX 5060 Ti | Weg | Zeit |
+**In NVAI-open** ist das seit 1.9.15 die Vorwahl von MiniMax H3 FL2VA auf einer NVIDIA RTX 30, 40 oder 50 mit mindestens
+40 GB Arbeitsspeicher, sobald seine zwei Zusatzdateien da sind (4,5 GB; der Knopf zum Laden steht beim Modell):
+
+| Schritt | Wo |
+|---|---|
+| **Bestes Bild**, zwei Durchgänge | Generieren: Qualität → Bestes Bild · Studio: der Schalter an der Szene oder „Höchste Qualität“ für das ganze Projekt · MCP und REST: `quality="refine"` |
+| **Entwurf**, ein Durchgang in 1344 × 768 | Qualität → Entwurf · `width=1344, height=768` |
+| **Finalisieren**, für den Clip, der bleibt | „Finalisieren“ unter dem Clip, im Verlauf und an der Studio-Szene · MCP `finalize_video` · `POST /api/video/finalize` |
+
+| Zweiter Durchgang in 1920 × 1056 | Zeit für 5,2 s | Bild |
 |---|---|---|
-| **MiniMax H3, Startbild, zwei Durchgänge** | Durchgang 1 in 1280 × 704 aus dem Startbild, 20 Schritte; Latent-Upscaler ×1,5; Durchgang 2 in 1920 × 1056 mit der Turbo-LoRA, 4 Schritte, Denoise 0,3 | **6:24 min** (zwei tela-Aufrufe: 4:02 und 2:05) |
-| LTX-2.5 DFR 1080p, dasselbe Startbild | Vorwahl von NVAI-open | 6:45 min |
-| MiniMax H3 in 1920 × 1088 in einem Durchgang, ohne Startbild | tela INT8, 20 Schritte | 12:32 min |
+| **Refiner, sanft (empfohlen):** LoRA 0,8, Start 0,6, 2 Schritte | **6:35 min** (4:14 + 2:21) | Bart, Poren, Zähne und Stoff feiner als mit der Turbo-LoRA, rosa und grünliche Flecken auf Bart und Kleidung weg; Lippen und Blinzeln wie im ersten Durchgang |
+| Dasselbe mit 3 Schritten | 7:58 min | kein sichtbarer Unterschied |
+| **Refiner wie veröffentlicht:** LoRA 1,0, Start 0,91, 3 Schritte | 8:02 min | am schärfsten, zeichnet aber das Gesicht neu: Beim Singen bleibt der Mund halb geschlossen, ein Blinzeln verschwindet; für Einstellungen, in denen niemand spricht oder singt |
+| **Finalisieren:** wie veröffentlicht, Mund und Augen aus der sanften Fassung | rund 4:20 min zusätzlich zum fertigen Clip | Haut, Haare, Stoff und Hintergrund wie veröffentlicht; Lippen und Blinzeln sind wieder da, Mund, Bart und Augen nur so scharf wie in der sanften Fassung |
+| Turbo-LoRA 1,0, Start 0,84, 4 Schritte | 8:39 min | feiner als mit einem Schritt, nicht schärfer als der sanfte Refiner |
+| Turbo-LoRA 1,0, `--steps 4 --denoise 0.3` (ein Schritt, siehe unten) | 6:24 min | weicher |
+| Zum Vergleich: LTX-2.5 DFR in 1920 × 1088, dasselbe Startbild | 6:45 min | mehr Bewegung und Ausdruck; beim Singen verzerrt sich der Mund stellenweise |
+| Zum Vergleich: MiniMax H3 in 1920 × 1088 in einem Durchgang, ohne Startbild | 12:32 min | kein besseres Gesicht |
+
+RTX 5060 Ti, 124 Bilder, vom Start bis zur fertigen Datei samt Laden. Die ersten drei vollen Zeiten und die mit 4 Schritten
+sind das Mittel aus zwei Einstellungen, einer ruhigen Nahaufnahme und einer singenden Person; die übrigen gelten für die
+Nahaufnahme allein.
+
+![Dasselbe Gesicht im selben Moment: ein Durchgang in 1344 × 768 und das beste Bild in 1920 × 1056](../images/minimax-best-picture-de.jpg)
 
 - **Startbild:** ein Standbild mit großem Gesicht (Krea 2 Turbo in 1920 × 1088, rund 40 s). Der Prompt im Format von
   MiniMax beginnt mit der festen Zeile für ein Startbild: `For the target video, at 0.00 seconds into the target video,
   <Picture 1> (from [Shot 1]) is fully referenced.`
 - **Länge:** 5,2 s (124 Bilder) oder mehr. MiniMax H3 ist auf 124 bis 362 Bilder trainiert; die 2,3-s-Clips weiter
   unten sind kürzer.
+- **„Denoise“ bedeutet in tela etwas anderes als in ComfyUI.** tela schneidet den Stufenplan bei diesem Wert ab: Mit
+  `--steps 4` und Shift 12 beginnen die Schritte bei 1,0, 0,973, 0,923 und 0,8, bei `--denoise 0.3` bleibt also ein
+  einziger Schritt. „Denoise 0,30“ mit 4 Schritten heißt in ComfyUI: die letzten 4 von 13 Schritten, Start bei 0,842. In
+  tela ist das `--denoise 0.842105 --knots 1.0,0.782609,0.685714,0.5,0.0`; `--knots` legt die Stufen direkt fest.
+- **`--spark-warmup 0`** lässt auch den ersten Schritt mit sparsamer Attention rechnen: 45 statt 88 s für diesen Schritt.
+- **So behält Finalisieren die Lippen:** Beide Fassungen stammen aus demselben ersten Durchgang und liegen fast
+  deckungsgleich. Die sanfte wird je Bild an das Gesicht der anderen angepasst, fein nur auf der Haut neben Mund und Augen,
+  danach werden der Mund samt Kinn und beide Augen mit einer Laplace-Pyramide eingesetzt (rund 26 s auf der CPU). Mund und
+  Augen wandern im Mittel um 0,1 bis 0,3 % des Augenabstands.
+- **Was auf der Platte bleibt:** das vergrößerte Latent des ersten Durchgangs (28 MB für 5,2 s) neben dem Clip, damit
+  Finalisieren später geht. Es verschwindet mit dem Clip.
+- **Ton:** Der erste Durchgang erzeugt ihn, der zweite behält ihn Bit für Bit (`--audio forced`).
 - **Ohne Startbild kein sichtbarer Gewinn** durch zwei Durchgänge allein, mehr Schritte im zweiten Durchgang, ein
   feinabgestimmtes Modell (Singularity v1.3: härteres Licht), die Turbo-LoRA (nur schneller) oder einen
   selbstkorrigierenden Sampler (weicher, blasser).
-- **Spitzenlast:** 14,2 GB Grafikspeicher, 30 GB Arbeitsspeicher, 421 GB über PCIe.
-- **Noch nicht in NVAI-open,** das tela 0.5.25 mitbringt: Mehrere Schritte im zweiten Durchgang und die Übergabe als
-  Latent-Datei brauchen tela 0.5.26 auf der Kommandozeile. Dateien: der Latent-Upscaler
-  `minimax_h3_latent_upscaler_3d_conv_v1_bf16` (LBH-123-AI, Apache-2.0) in `latent_upscale_models/`, die Turbo-LoRA
-  `minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16` (lightx2v, im Katalog von NVAI-open) in `loras/`.
+- **Spitzenlast:** 15,3 GB Grafikspeicher samt Desktop, 32 GB Arbeitsspeicher, 343 GB über PCIe.
+- **Dateien:** der Latent-Upscaler `minimax_h3_latent_upscaler_3d_conv_v1_bf16` (LBH-123-AI, Apache-2.0) in
+  `latent_upscale_models/`; der Refiner `open_h3_regenerate_2k_r256pp_bf16` (3,8 GB) in `loras/`, eine
+  [kleinere Fassung](https://huggingface.co/sandpies/ComfyUI-H3-Video-Upsampler) von NVIDIAs
+  [Open-H3-Regenerate-2K](https://huggingface.co/Efficient-Large-Model/Open-H3-Regenerate-2K).
+- **Lizenz des Refiners:** MiniMax H3 Community License. NVIDIA hat zwei weitere LoRAs eingerechnet (LightX2V Turbo und
+  LMS Sharp), die eigenen Lizenzen folgen; vor kommerziellem Einsatz prüfen.
+- **Grenzen:** gemessen bis 5,2 s, in 16:9 und mit INT8 in beiden Durchgängen. Andere Formate behalten rund 2 Megapixel in
+  ihrem Seitenverhältnis, ungemessen. Mit weniger als 40 GB Arbeitsspeicher bleibt ein Durchgang vorgewählt.
+
+<details>
+<summary>Dasselbe mit tela 0.5.26 auf der Kommandozeile</summary>
 
 ```bash
 # Durchgang 1: Startbild, 1280 × 704, 20 Schritte, Latents ×1,5 gehoben, ohne Dekodieren gespeichert
 tela render --checkpoint minimax_h3_fl2va_pruned_int8_convrot.safetensors --quant dit=int8 --cfg 1.0 --shift 12/3 \
   --spark on --step-cache liteca --sampler res_multistep --steps 20 --seed 42 --prompt @prompt.txt \
-  --first-frame start.png --size 1280x704 --frames 124 --audio generate \
+  --first-frame start.png --size 1280x704 --frames 124 --audio sound.wav \
   --latent-upscaler minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors:size=1920x1056 --decode=off -o pass1.safetensors
-# Durchgang 2: 1920 × 1056, Turbo-LoRA, 4 Schritte, Denoise 0,3
+# Durchgang 2: 1920 × 1056, NVIDIAs Refiner, sanft: Start 0,6, 2 Schritte, LoRA 0,8
 tela render --checkpoint minimax_h3_fl2va_pruned_int8_convrot.safetensors --quant dit=int8 --cfg 1.0 --shift 12/3 \
-  --spark on --sampler res_multistep --steps 4 --seed 42 --prompt @prompt.txt \
-  --lora minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors:1.0:fold \
-  --first-frame start.png --canvas pass1.safetensors --denoise 0.3 --audio generate -o clip.mp4
+  --spark on --spark-warmup 0 --sampler euler --denoise 0.6 --knots 1.0,0.4,0.0 --seed 42 --prompt @prompt.txt \
+  --lora open_h3_regenerate_2k_r256pp_bf16.safetensors:0.8:fold \
+  --first-frame start.png --canvas pass1.safetensors --audio sound.wav -o clip.mp4
+# Wie veröffentlicht: LoRA 1,0, ohne --spark-warmup,
+#   --denoise 0.909375 --knots 1.0,0.857143,0.666667,0.0
 ```
+
+</details>
+
+## Den Prompt schreiben
+
+Der Prompt entscheidet mehr als jede andere Einstellung auf dieser Seite. MiniMax nennt die eigene Aufbereitung
+entscheidend für die Qualität und gibt sie nicht heraus, veröffentlicht aber einen
+[Leitfaden](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/docs/VIDEO_PROMPT_WRITING_GUIDE_base_en.md). Die Beispiele
+dort beschreiben das Bild ausführlich, bevor sich etwas bewegt. Ein knapper Prompt, den NVAI-open nur in die drei Felder
+sortiert, hat die richtige Form, aber nicht diese Einzelheiten.
+
+**Reihenfolge in `integrated_multimodal_description`**, 200 bis 350 Wörter für 5 s:
+
+1. **Das Startbild, wie es ist:** Bildstil, Einstellungsgröße, Standort der Kamera, jede Person (Alter, Haare, Kleidung,
+   Haltung, Blick, Platz im Bild), die wichtigen Gegenstände (Material, Farbe, links oder rechts, vorn oder hinten),
+   ihre Anzahl, der Ort, das Licht und seine Richtung.
+2. **Was geschieht, der Zeit nach:** je Satz ein Verb, eine Richtung und ein Tempo, von der ersten Bewegung bis zum
+   letzten Moment; auch, was sich im Hintergrund bewegt.
+3. **Die Kamera:** Steht sie still oder ist sie an einem Fahrzeug befestigt, sagt das der letzte Satz und hält den
+   Ausschnitt fest. Bewegt sie sich, schreibt MiniMax die Bewegung in die Handlung, mit Art und, wenn nötig, Weite und
+   Tempo (`The camera pushes in with small amplitude at slow speed as she lifts her gaze from the letter.`).
+
+| Regel | Was sonst geschah |
+|---|---|
+| Nur nennen, was das Startbild ganz zeigt; Anzahl und Richtungen wie im Bild | Der Prompt nannte eine Person auf einem Laster, den das Bild nur angeschnitten und ohne sie zeigte: Die Kamera fuhr zurück, obwohl sie laut Prompt am Auto befestigt war, MiniMax erfand die Person und veränderte Teile des Autos |
+| In ruhigen Einstellungen den Ausschnitt halten: `the driver stays the same size in the same place for the whole shot` | In 7 von 7 Clips war das Gesicht am Ende so hoch wie am Anfang (91 bis 106 %); im Clip aus der Zeile darüber, der nur `stays in the same place` sagte und dazu die Person außerhalb des Bildes nannte, schrumpfte es auf 47 % |
+| In lebhaften Einstellungen das Spiel beschreiben (Kopf, Brauen, Mund, Schultern, ab dem ersten Bild) und die Kamera rütteln lassen; der Leitfaden von MiniMax kennt dafür `Shake Slightly` und `Shake Strongly` | Sechs Einstellungen, deren Prompts den Ausschnitt festhielten und das Spiel kaum beschrieben, bewegten sich viel weniger als LTX-2.5 aus denselben Startbildern: Kopf 32 %, Körper 21 %, Gesicht 47 % (Median). Die Beschleuniger von tela dämpften die Bewegung nicht. Ob ein lebhafterer Prompt den Abstand schließt, ist nicht gemessen |
+| Explosionen `burst` und `turn into black smoke` | `orange fireballs rise far away` gab einen roten Fleck, der in der Luft hing; mit demselben Startbild zündete `two explosions burst out of focus`, wuchs und wurde zu Rauch |
+| Jedes gesprochene oder gesungene Wort in Anführungszeichen ausschreiben | `she talks to the camera` ohne Worte gibt laut der Anleitung von tela unverständliche Laute. MiniMax nennt 11 Sprachen als stabil: Arabisch, Chinesisch, Deutsch, Englisch, Französisch, Italienisch, Japanisch, Koreanisch, Portugiesisch, Russisch und Spanisch; andere gelingen unterschiedlich gut |
+| Nichts verneinen | Die Gewichte rechnen bei CFG 1 ohne Negativprompt, Genanntes kommt eher ins Bild |
+| Jeder Bewegung ein Tempo geben | MiniMax neigt zu Zeitlupe |
+| Höchstens zwei bis drei gesprochene Wörter je Sekunde, also 10 bis 15 Wörter in 5 s | Diese Grenze nennt die Anleitung von tela, hier nicht gemessen |
+
+Gemessen mit Clips von 5,2 s in 1920 × 1056, je ein Startbild.
+
+```text
+For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.
+
+integrated_multimodal_description: [Shot 1] Live-action, cinematic, photorealistic with natural lighting. A medium
+close-up from the front frames an old fisherman in his seventies with a short white beard, deep wrinkles and a navy
+wool cap. He wears a yellow oilskin jacket over a grey sweater and sits on an upturned crate in the centre of the frame,
+a green net across his knees, his eyes on the camera. Behind him on the left the white hull of one moored boat, on the
+right a stack of three orange buoys, both out of focus. Low morning sun comes from the right and draws a warm edge along
+his cheek. He pulls the net tight with both hands and ties a quick knot. His gaze drops to the knot, then rises to the
+camera again, and one corner of his mouth lifts. Steam drifts to the left from a tin cup beside him, the boat rocks
+gently at natural speed and small waves glitter behind it. The camera holds a static shot, so he stays the same size in
+the same place for the whole shot.
+
+overall_soundscape: Water laps against the hull, rope creaks, the net rustles in his hands and gulls call in the distance.
+
+non_diegetic_music: N/A
+```
+
+**„Prompt ausbauen“ nimmt dir das ab** (im Test 5 bis 18 s): Es liest das Startbild, für einen Übergang auch das
+Endbild, und schreibt die drei Felder. Worte in Anführungszeichen bleiben wörtlich in ihrer Sprache, Dialoge und Musik, die
+die Idee nicht nennt, bleiben weg. Es nutzt Qwen3.5-9B (Apache-2.0, 7,3 GB, kommt mit MOSS-Image oder als Zusatz
+„Prompt-Aufbereitung“ von MiniMax H3); ohne es springt der Upsampler von FLUX 3 ein, der die Form weniger zuverlässig hält.
+Über MCP: `expand_prompt(prompt, target="minimax", reference_asset_ids=[Startbild])`. Ein Agent, der gut schreibt, ist besser
+beraten, den Prompt nach diesem Abschnitt selbst zu schreiben, denn er weiß, worum es in der Szene geht.
 
 ## Kurz gesagt
 
@@ -263,8 +364,10 @@ Arbeitsspeicher; auf anderen Karten nennt `estimate()` die Zeit.
 
 | Aufgabe | Nimm | Hinweise |
 |---|---|---|
-| Bestes Bild, ruhige Einstellung mit Gesicht, 5 s oder länger | Startbild mit großem Gesicht + MiniMax H3 FL2VA in zwei Durchgängen mit tela 0.5.26 (Kommandozeile, siehe [Bestes Bild](#bestes-bild-startbild-und-zwei-durchgänge)) | 5,2 s in 1920 × 1056 in 6:24 min; noch nicht über MCP; sonst LTX-2.5 DFR aus demselben Startbild (6:45 min) |
-| Ruhige Nahaufnahme mit Sprache, 2 bis 7 s, Endfassung | MiniMax H3 FL2VA in 1920 × 1088, Prompt im MiniMax-Format | Gesicht ab rund 200 px breit (halbnah oder näher); 2,3 s in 3:28 min (NVFP4) bzw. 4:14 min (INT8) |
+| Bestes Bild, ruhige Einstellung mit Gesicht, 5 s | Startbild mit großem Gesicht + `generate_video(model_id="minimax-h3-fl2va-int8", image_asset_id=…)`; `quality="refine"` ist vorgewählt, wo `features.refine` wahr ist ([Bestes Bild](#bestes-bild-startbild-und-zwei-durchgänge)) | 5,2 s in 1920 × 1056 in 6:35 min; `features.missing.refine`: dem Nutzer die zwei Zusatzdateien anbieten (4,5 GB) |
+| Der Take, den der Nutzer abgenommen hat | `finalize_video(asset_id)` | rund 4:20 min für 5,2 s: feinere Haut, Haare und Stoffe, gleiche Bewegung, Lippen und Ton; der Clip bleibt |
+| Lebhafte Einstellung: Schreien, große Gesten, rüttelndes Auto | LTX-2.5 DFR aus dem Startbild | MiniMax bewegte Kopf, Körper und Gesicht in sechs Einstellungen nur 21 bis 47 % so stark |
+| Ruhige Nahaufnahme mit Sprache, ohne die zwei Zusatzdateien | MiniMax H3 FL2VA in 1920 × 1088 in einem Durchgang, `quality="standard"` | Gesicht ab rund 200 px breit (halbnah oder näher); 2,3 s in 3:28 min (NVFP4) bzw. 4:14 min (INT8) |
 | Dasselbe als Entwurf oder bis 13,7 s am Stück | MiniMax H3 in 1344 × 768 | 2,3 s in 1:32 min |
 | Zwei Sprecher im Bild | MiniMax H3, Sprecher `(S1)` und `(S2)` | nicht gemessen |
 | Weite Einstellung mit kleinen Gesichtern, Verfolgung | nicht MiniMax auf 16 GB | unter rund 150 px Kopfhöhe werden die Augen bei jedem Modell fehlerhaft; näher planen, in Einstellungen schneiden |
@@ -308,8 +411,9 @@ Drehungen, Augen und Hände prüfen; bei unförmigem Gesicht näher planen statt
 <!-- nicht -->
 - BF16-Gewichte des DiT (40 bzw. 66 GB) und der Text-Encoder in INT8 (27 GB) statt NVFP4-AWQ.
 - telas `--facefix` (Gesicht in höherer Auflösung neu gerechnet) und der 2K-Durchgang von MiniMax (nur über deren API).
-- Turbo-LoRAs mit dem MiniMax-Format, Clips über 2,3 s mit dem MiniMax-Format, bewegte Szenen mit kleinen Gesichtern,
-  Startbild und Ref2VA.
+- Der Refiner bei Einstellungen ohne Gesicht, bei Clips über 5,2 s, in anderen Formaten als 16:9 und mit NVFP4 im ersten
+  Durchgang.
+- Lebhaftere Prompts für Action, Clips über 5,2 s mit dem MiniMax-Format, bewegte Szenen mit kleinen Gesichtern, Ref2VA.
 <!-- /nicht -->
 
 <details>

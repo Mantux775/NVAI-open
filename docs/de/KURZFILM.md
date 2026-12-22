@@ -150,7 +150,7 @@ Szene gezogen, wird deren Take.
 
 ![Das Projekt im Studio: die Einstellungen in der Bahn Bild/Video, der Satz unter Einstellung 4, die Musik über den ganzen Film; darunter der Schnitt mit den gewählten Takes](../images/short-film-studio-de.jpg)
 
-- **Projekt:** 1920 × 1080 bei 24 fps. Videoszenen auf **Standard, schneller**: Der flache Zeichenstil war schon in
+- **Projekt:** 1920 × 1080 bei 24 fps. Qualität der Videoszenen: **Schneller**; der flache Zeichenstil war schon in
   Standardqualität scharf, und DFR dauert rund dreimal so lang.
 - **Eine Videoszene je Einstellung** mit LTX-2.5 und einem Absatz Prompt: Stil, Bildausschnitt, die Handlung mit
   Verben, was still bleibt, die Kamera, der Ton. Unter **Figuren im Bild** ist Somi angehakt; der orange Hinweis sagt

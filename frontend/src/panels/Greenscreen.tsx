@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, type Asset, type GreenscreenParams, type Job, type ModelInfo, type StudioProjectInfo } from '../api'
 import { t } from '../i18n'
 import { LicenseBadge } from '../components/LicenseBadge'
+import { NumSlider } from '../components/NumSlider'
 
 /** Startbild aus Greenscreen (seit 1.9.3; ein Tester filmt Schauspieler vor Grün, hat eine Radeon mit 16 GB): Aufnahme
  * (Bild oder ein Bild aus einem Video) freistellen, auf einen Hintergrund setzen, Licht angleichen. Nur CPU, am Gesicht
@@ -54,15 +55,9 @@ function Thumbs({ items, selected, onPick, empty }: { items: Asset[]; selected: 
   )
 }
 
-function Slider({ label, value, min, max, step, onChange, show }: {
-  label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void; show: (v: number) => string
-}) {
-  return (
-    <label className="st-field gs-slider">
-      <span>{label}: {show(value)}</span>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
-    </label>
-  )
+/** Anteil als Prozent, die Vorschau folgt schon beim Ziehen */
+function Slider(props: { label: string; value: number; min: number; max: number; step: number; reset: number; onChange: (v: number) => void }) {
+  return <NumSlider {...props} live factor={100} unit=" %" />
 }
 
 interface Props {
@@ -251,7 +246,6 @@ export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageMod
   const running = job && (job.status === 'queued' || job.status === 'running')
   const bgRunning = bgJob && (bgJob.status === 'queued' || bgJob.status === 'running')
   const bgList = assets.filter((a) => a.id !== sourceId && (isImage(a) || isVideo(a)))
-  const pct = (v: number) => `${Math.round(v * 100)} %`
 
   const left = (
     <section className="panel controls gs-controls">
@@ -328,10 +322,10 @@ export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageMod
       </select>
 
       <h3>4. {t('Freistellen', 'Keying')}</h3>
-      <Slider label={t('Toleranz', 'Tolerance')} value={tolerance} min={0} max={1} step={0.05} onChange={setTolerance} show={pct} />
-      <Slider label={t('Weiche Kante', 'Soft edge')} value={softness} min={0} max={1} step={0.05} onChange={setSoftness} show={pct} />
-      <Slider label={t('Grün aus den Kanten nehmen', 'Remove green from the edges')} value={spill} min={0} max={1} step={0.05} onChange={setSpill} show={pct} />
-      <Slider label={t('Rand verkleinern', 'Shrink the edge')} value={choke} min={0} max={1} step={0.05} onChange={setChoke} show={pct} />
+      <Slider label={t('Toleranz', 'Tolerance')} value={tolerance} min={0} max={1} step={0.05} onChange={setTolerance} reset={0.5} />
+      <Slider label={t('Weiche Kante', 'Soft edge')} value={softness} min={0} max={1} step={0.05} onChange={setSoftness} reset={0.5} />
+      <Slider label={t('Grün aus den Kanten nehmen', 'Remove green from the edges')} value={spill} min={0} max={1} step={0.05} onChange={setSpill} reset={0.6} />
+      <Slider label={t('Rand verkleinern', 'Shrink the edge')} value={choke} min={0} max={1} step={0.05} onChange={setChoke} reset={0.2} />
       <label className="st-check"><input type="checkbox" checked={clean} onChange={(e) => setClean(e.target.checked)} />
         <span>{t('Markierungskreuze und Flecken entfernen', 'Remove tracking marks and specks')}</span></label>
       <label className="st-check"><input type="checkbox" checked={keyColor !== 'auto'} onChange={(e) => setKeyColor(e.target.checked ? '#3cb043' : 'auto')} />
@@ -339,10 +333,10 @@ export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageMod
       {keyColor !== 'auto' && <input type="color" value={keyColor} onChange={(e) => setKeyColor(e.target.value)} />}
 
       <h3>5. {t('Platzierung und Licht', 'Placement and light')}</h3>
-      <Slider label={t('Größe', 'Size')} value={scale} min={0.4} max={1.6} step={0.02} onChange={setScale} show={pct} />
-      <Slider label={t('Links / rechts', 'Left / right')} value={px} min={-0.5} max={0.5} step={0.01} onChange={setPx} show={(v) => `${Math.round(v * 100)} %`} />
-      <Slider label={t('Hoch / runter', 'Up / down')} value={py} min={-0.4} max={0.4} step={0.01} onChange={setPy} show={(v) => `${Math.round(v * 100)} %`} />
-      <Slider label={t('Licht des Hintergrunds übernehmen', 'Take on the background light')} value={light} min={0} max={1} step={0.05} onChange={setLight} show={pct} />
+      <Slider label={t('Größe', 'Size')} value={scale} min={0.4} max={1.6} step={0.02} onChange={setScale} reset={1} />
+      <Slider label={t('Links / rechts', 'Left / right')} value={px} min={-0.5} max={0.5} step={0.01} onChange={setPx} reset={0} />
+      <Slider label={t('Hoch / runter', 'Up / down')} value={py} min={-0.4} max={0.4} step={0.01} onChange={setPy} reset={0} />
+      <Slider label={t('Licht des Hintergrunds übernehmen', 'Take on the background light')} value={light} min={0} max={1} step={0.05} onChange={setLight} reset={0.5} />
 
       <h3>6. {t('Projekt (wahlweise)', 'Project (optional)')}</h3>
       <select value={projectId} onChange={(e) => onChooseProject(e.target.value)}>

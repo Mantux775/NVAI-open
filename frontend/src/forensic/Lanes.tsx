@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { AudioMarker, AudioTrack, TranscriptSegment, VdrEvent, VdrSeries } from '../api'
 import { fmtClock } from '../audio/Timeline'
 import type { Peaks } from '../audio/peaks'
+import { NumSlider } from '../components/NumSlider'
 import { t } from '../i18n'
 import { loadActivity, paintSpec, specColumns } from './spectro'
 
@@ -624,9 +625,8 @@ export function ForensicLanes({ pid, tracks, peaks, sr, duration, view, setView,
                     const cur = l.pan?.[tr.id] ?? 0
                     return { ...l, pan: { ...(l.pan ?? {}), [tr.id]: cur === 0 ? -1 : cur < 0 ? 1 : 0 } }
                   })}>{(lanes.pan?.[tr.id] ?? 0) < 0 ? 'L' : (lanes.pan?.[tr.id] ?? 0) > 0 ? 'R' : 'C'}</button>
-                <input type="range" min={-30} max={24} step={0.5} value={tr.gain_db} title={`${tr.gain_db.toFixed(1)} dB`}
-                  onChange={(e) => onTrack(tr.id, { gain_db: Number(e.target.value) })} />
-                <span className="muted small au-db">{tr.gain_db > 0 ? '+' : ''}{tr.gain_db.toFixed(1)}</span>
+                <NumSlider name={t('Pegel in dB', 'Level in dB')} title={t('Pegel in dB', 'Level in dB')} value={tr.gain_db} min={-30} max={24}
+                  step={0.5} signed live reset={0} onChange={(v) => onTrack(tr.id, { gain_db: v })} />
                 <select className="fx-viewsel" value={mode} title={t('Darstellung', 'Display')}
                   onChange={(e) => {
                     const v = e.target.value as TrackView

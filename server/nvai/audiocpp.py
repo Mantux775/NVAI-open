@@ -57,9 +57,8 @@ def handles(entry: dict[str, Any], kind: str) -> bool:
 
 
 def _env() -> dict[str, str] | None:
-    from . import engine  # Vulkan-Nummer vom Setup, sonst aus der Reparatur des Servers (engine.json)
-    device = engine.vulkan_index()
-    return {**os.environ, "GGML_VK_VISIBLE_DEVICES": str(device)} if device is not None else None
+    from . import engine  # gewählte Karte und Grafikspeicher ohne Umweg über den Arbeitsspeicher (engine.vulkan_env)
+    return engine.vulkan_env()
 
 
 def _model_path(entry: dict[str, Any]) -> Path:

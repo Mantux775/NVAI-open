@@ -5,7 +5,8 @@
 // Karten und die Gesichtsvorlage fürs Nachrechnen (POST …/cast/start-refs). Erprobt im Music Clip: Startbilder aus
 // Porträt, Profil und Fahrzeugseite trafen Figur und Auto, wenn der Prompt jedes Bild beim Namen nennt.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api, type CastKind, type CastStartRefs, type StudioCharacter, type StudioProject } from '../api'
+import { api, type CastKind, type CastStartRefs, type ModelInfo, type StudioCharacter, type StudioProject, type StudioScene } from '../api'
+import { cardVisible, loraShort, startImageModel } from '../flow/studio/logic'
 import { t } from '../i18n'
 
 const ROLE: Record<string, string> = {
@@ -40,11 +41,12 @@ function thumbOf(p: StudioProject, c: StudioCharacter): string {
   return pick ? p.assets[pick.asset_id]?.url ?? '' : ''
 }
 
-export function CastPicker({ projectId, modelId, maxRefs, onChange, onFormat, onInsert, offset = 0, fill = false,
-  pictures = false }: {
+export function CastPicker({ projectId, modelId, models, maxRefs, onChange, onFormat, onInsert, onPickModel, offset = 0,
+  fill = false, pictures = false }: {
   /** Projekt aus „Ablegen in“ ('' = keins) */
   projectId: string
   modelId: string | null
+  models: ModelInfo[]
   /** Referenzbilder, die das Modell nimmt (0: nur Beschreibung und LoRAs) */
   maxRefs: number
   onChange: (r: CastStartRefs | null) => void
@@ -52,6 +54,8 @@ export function CastPicker({ projectId, modelId, maxRefs, onChange, onFormat, on
   onFormat: (f: { width: number; height: number } | null) => void
   /** Sätze vorn in den Prompt */
   onInsert: (text: string) => void
+  /** anderes Bildmodell wählen (seit 1.9.15: das, das die gewählten Figuren hält) */
+  onPickModel: (id: string) => void
   /** Bilder vor den Figuren (seit 1.9.2): beim Füllen das Ausgangsbild, die Figuren sind dann „the second image“ … */
   offset?: number
   /** Fläche füllen (seit 1.9.2): Hinweise für eine Figur, die in die markierte Fläche kommt */
@@ -103,7 +107,8 @@ export function CastPicker({ projectId, modelId, maxRefs, onChange, onFormat, on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, picks, modelId, maxRefs, offset])
 
-  const cards = useMemo(() => (project?.characters ?? []).filter((c) => (c.images ?? []).length > 0), [project])
+  // Seit 1.9.15 auch Karten ohne Bild: Figuren aus einer LoRA oder nur beschriebene
+  const cards = useMemo(() => (project?.characters ?? []).filter(cardVisible), [project])
   const toggle = (c: StudioCharacter) => {
     setPicks((list) => {
       if (list.some((x) => x.character_id === c.id)) return list.filter((x) => x.character_id !== c.id)
@@ -116,11 +121,16 @@ export function CastPicker({ projectId, modelId, maxRefs, onChange, onFormat, on
     setPicks((list) => list.map((x) => x.character_id !== cid ? x
       : { ...x, roles: x.roles.includes(role) ? x.roles.filter((r) => r !== role) : [...x.roles, role] }))
   }
+  // Hält das gewählte Modell eine Figur weder über Bilder noch über ihre LoRA: das Modell, das alle hält, falls es eins gibt
+  const unheld = result?.unheld ?? []
+  const mixed = result?.mixed ?? [] // aus verschiedenen LoRAs: vermischen sich in einem Bild
+  const better = project && (unheld.length || mixed.length)
+    ? startImageModel(models, project, { params: { characters: picks.map((x) => x.character_id) } } as unknown as StudioScene) : undefined
   const numberOf = (cid: string, role: string) => result?.items.find((i) => i.character_id === cid && i.role === role)?.index
 
   const summary = picks.length
-    ? t(`— ${picks.length} gewählt${result ? `, ${result.reference_asset_ids.length} Referenzbild(er)` : ''}`,
-      `— ${picks.length} chosen${result ? `, ${result.reference_asset_ids.length} reference image(s)` : ''}`)
+    ? t(`— ${picks.length} gewählt`, `— ${picks.length} chosen`)
+      + (result ? t(`, ${result.reference_asset_ids.length} Referenzbild(er)`, `, ${result.reference_asset_ids.length} reference image(s)`) : '')
     : ''
 
   return (
@@ -138,8 +148,8 @@ export function CastPicker({ projectId, modelId, maxRefs, onChange, onFormat, on
       )}
       {project && cards.length === 0 && (
         <p className="hint small">
-          {t('Dieses Projekt hat noch keine Charakterblätter mit Bildern. Anlegen unter „Charakterblätter“.',
-            'This project has no character sheets with images yet. Create them under “Character sheets”.')}
+          {t('Dieses Projekt hat noch keine Figuren. Unter „Charakterblätter“ anlegen, mit Bildern oder aus einer LoRA.',
+            'This project has no characters yet. Create them under “Character sheets”, with pictures or from a LoRA.')}
         </p>
       )}
       {project && cards.length > 0 && (
@@ -153,13 +163,14 @@ export function CastPicker({ projectId, modelId, maxRefs, onChange, onFormat, on
                   title={c.description || c.name}>
                   {url ? <img src={url} alt="" /> : <span className="cast-pick-icon">{KIND_ICON[c.kind ?? 'person']}</span>}
                   <span className="cast-pick-name">{c.name || t('Ohne Namen', 'Unnamed')}</span>
+                  {c.loras.length > 0 && <span className="cast-pick-lora">LoRA</span>}
                 </button>
               )
             })}
           </div>
           {picks.map((pk) => {
             const c = cards.find((x) => x.id === pk.character_id)
-            if (!c) return null
+            if (!c || !rolesOf(c).length) return null
             return (
               <div key={pk.character_id} className="cast-pick-row">
                 <span className="cast-pick-row-name">{c.name}</span>
@@ -178,11 +189,25 @@ export function CastPicker({ projectId, modelId, maxRefs, onChange, onFormat, on
               </div>
             )
           })}
-          {result && (result.missing.length > 0 || result.dropped.length > 0) && (
+          {(unheld.length > 0 || mixed.length > 0) && (
+            <p className="hint small warn">
+              {unheld.length > 0 && t(`Dieses Modell kennt ${unheld.map((u) => u.name).join(', ')} nur aus der Beschreibung. `,
+                `This model knows ${unheld.map((u) => u.name).join(', ')} only from the description. `)}
+              {mixed.length > 0 && t(`${mixed.map((u) => u.name).join(', ')} kommen aus verschiedenen LoRAs und vermischen sich in einem Bild.`,
+                `${mixed.map((u) => u.name).join(', ')} come from different LoRAs and mix in one picture.`)}
+              {mixed.some((u) => !u.images) && t(' Mit einem Hauptbild je Karte hält FLUX 3 sie auseinander.',
+                ' With a main image on each card FLUX 3 keeps them apart.')}
+              {better && better.id !== modelId && (
+                <> <button type="button" className="btn tiny" onClick={() => onPickModel(better.id)}>
+                  {t(`${loraShort(better.name)} nehmen`, `Use ${loraShort(better.name)}`)}</button></>
+              )}
+            </p>
+          )}
+          {result && (result.missing.length > 0 || (maxRefs > 0 && result.dropped.length > 0)) && (
             <p className="hint small warn">
               {result.missing.length > 0 && t(`Ohne Bild: ${result.missing.map((m) => `${m.name} (${ROLE[m.role] ?? m.role})`).join(', ')}. `,
                 `No image: ${result.missing.map((m) => `${m.name} (${ROLE[m.role] ?? m.role})`).join(', ')}. `)}
-              {result.dropped.length > 0 && t(`Das Modell nimmt höchstens ${maxRefs} Referenzbilder, ohne: ${result.dropped.map((m) => `${m.name} (${ROLE[m.role] ?? m.role})`).join(', ')}.`,
+              {maxRefs > 0 && result.dropped.length > 0 && t(`Das Modell nimmt höchstens ${maxRefs} Referenzbilder, ohne: ${result.dropped.map((m) => `${m.name} (${ROLE[m.role] ?? m.role})`).join(', ')}.`,
                 `The model takes at most ${maxRefs} reference images, left out: ${result.dropped.map((m) => `${m.name} (${ROLE[m.role] ?? m.role})`).join(', ')}.`)}
             </p>
           )}
@@ -223,10 +248,10 @@ export function CastPicker({ projectId, modelId, maxRefs, onChange, onFormat, on
                   + 'Für ein Startbild den Moment vor der Handlung zeigen und Blickrichtung, Fahrtrichtung und sichtbare Seite nennen.',
                 'The characters come first among the reference images; in the prompt they are “the first image”, “the second image” … '
                   + 'For a start image show the moment before the action and name the gaze, the driving direction and the visible side.')
-                : t('Dieses Modell nimmt keine Referenzbilder: Es gehen nur die Beschreibungen und die LoRAs der Karten mit. '
-                  + 'Für Startbilder mit genau dieser Figur FLUX 3 wählen.',
-                'This model takes no reference images: only the descriptions and the LoRAs of the cards go along. '
-                  + 'For start images with exactly this character choose FLUX 3.')}
+                : t('Dieses Modell nimmt keine Referenzbilder: Es gehen die Beschreibungen und die LoRAs der Karten mit. '
+                  + '„In den Prompt“ setzt auch die Trigger-Wörter ein.',
+                'This model takes no reference images: the descriptions and the LoRAs of the cards go along. '
+                  + '“Into the prompt” also puts in the trigger words.')}
               {result && result.loras.length > 0 && t(` LoRAs der Karten: ${result.loras.length}.`, ` LoRAs from the cards: ${result.loras.length}.`)}
             </p>
           )}

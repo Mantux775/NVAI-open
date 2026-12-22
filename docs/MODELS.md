@@ -325,7 +325,8 @@ jobs, the assistant uses your real times instead.
 **Older Radeons and Intel cards** (RX 5000, Vega, Polaris, Intel Arc) compute through Vulkan since 0.5.35: FLUX.2
 Klein 4B, Z-Image Turbo, FLUX 3 Image Klein (all three as GGUF) and the SDXL models for images, LTX-2.5 with sound
 (GGUF, from 32 GB of system memory), Wan 2.1 T2V 1.3B and Wan 2.2 TI2V 5B (start image) for video, Stable Audio 3 (Vulkan) for sound and Qwen3-TTS for the voice; Generate and
-the Studio pick them by themselves. On the RTX 5060 Ti limited to an 8 GB card and without its matrix
+the Studio pick them by themselves. How much graphics memory they may use follows the free memory of the card, adjustable
+since 1.9.15 ([CARDS.md](CARDS.md#graphics-memory-through-vulkan)). On the RTX 5060 Ti limited to an 8 GB card and without its matrix
 units, like an RX 5700 XT: SDXL 1024² with 28 steps in 57 s (CUDA 16 s, DirectML until 0.5.34: 83 s), 30 s of music in
 8 s. Details: [DIRECTML.md](DIRECTML.md). On the RX 5000 and RX 6500/6400, ComfyUI with ROCm can be chosen instead
 since 0.5.38 (experimental, [INSTALL.md](INSTALL.md#amd-radeon-and-several-graphics-cards-experimental)); then the
@@ -485,9 +486,9 @@ without the video). In the test the camera path, the couple walking away and the
 
 **Long clips on 16 GB:** tela renders in one pass up to 13.7 s at 1344 × 768 and 7.3 s at 1920 × 1088; longer clips run in windows, and the picture can jump at their borders. ComfyUI renders in one pass but needs far more system RAM. In a fast chase with wide shots the faces stayed small and soft; MiniMax H3 suits calm close-ups on 16 GB. Measurements: [MINIMAX_LONG_CLIPS.md](MINIMAX_LONG_CLIPS.md).
 
-**Prompt format and picture quality (since 1.9.14):** MiniMax H3 expects its prompt in three fields (`integrated_multimodal_description: [Shot 1] …`, `overall_soundscape:`, `non_diegetic_music:`), speakers as `(S1)`, spoken words in `<d>[English] …</d>`. NVAI-open converts a plain prompt by itself before rendering (switch "Send the prompt in the MiniMax format", REST and MCP `minimax_format`, on by default; the sent form is in `meta.prompt_sent`), and "Expand prompt" writes the format from an idea (`expand_prompt(target="minimax")`). Measured: +14 to +32 % face sharpness at no extra time; INT8 instead of NVFP4, no Spark/LiteCa, more steps, CFG above 1, the FP16 VAE and the full model brought nothing visible. Measurements, face sheets and what is good for what: [MINIMAX_QUALITY.md](MINIMAX_QUALITY.md).
+**Prompt format and picture quality (since 1.9.14):** MiniMax H3 expects its prompt in three fields (`integrated_multimodal_description: [Shot 1] …`, `overall_soundscape:`, `non_diegetic_music:`), speakers as `(S1)`, spoken words in `<d>[English] …</d>`. NVAI-open converts a plain prompt by itself before rendering (switch "Send the prompt in the MiniMax format", REST and MCP `minimax_format`, on by default; the sent form is in `meta.prompt_sent`), and "Expand prompt" writes the format from an idea and reads the start image for it (`expand_prompt(target="minimax")`, best with the optional file "Prompt preparation", Qwen3.5-9B, 7.3 GB). The prompt decides more than any other setting: [how to write it](MINIMAX_QUALITY.md#writing-the-prompt). Measured: +14 to +32 % face sharpness at no extra time; INT8 instead of NVFP4, no Spark/LiteCa, more steps, CFG above 1, the FP16 VAE and the full model brought nothing visible. Measurements, face sheets and what is good for what: [MINIMAX_QUALITY.md](MINIMAX_QUALITY.md).
 
-**Preselected** are 20 steps with sol-attn and INT8 attention; the turbo LoRAs are no longer recommended (see
+**Preselected** are 1344 × 768, what H3 is built for, and 20 steps with sol-attn and INT8 attention; the turbo LoRAs are no longer recommended (see
 below). The app, the Studio and MCP use it unless a job says otherwise. On cards older than RTX 30 sol-attn drops
 out, older than RTX 20 also INT8 attention, and on AMD both.
 

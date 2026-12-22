@@ -114,6 +114,12 @@ under "Choose or upload …", a double-click or ⛶ in the corner of a picture s
 Takes, variants and the list show each picture whole in the project's format, upright in a portrait project. While a
 large view is open, the keys only act there: Esc no longer deselects the scene, ← → leave the playhead alone.
 
+**Compare (since 1.9.15):** "⇄ Compare" next to the takes puts them on top of each other. The number keys switch between
+them at the same spot and the same moment, Space plays, ← → go frame by frame, Z goes through fit, 100 % and 200 %, a
+click enlarges the spot, Enter takes the version on screen. The same window opens for several results under Generate, in
+the History (across jobs too, with "⇄ Mark") and for clips you select in the edit ("⇄ Compare" on the right or in the
+right-click menu).
+
 ## Step by step
 
 1. **New project:** "+" next to the project list at the top left, then "New project". It starts at 1920 × 1080 and
@@ -127,7 +133,8 @@ large view is open, the keys only act there: Esc no longer deselects the scene, 
    card with 16 GB, a character without a start image, a prompt not in English, a voice line under a video that makes
    its own sound. A video scene can begin with a **start image** (since 0.5.27, Mac 0.5.6): drag an image
    from the media list onto the field in the properties, or pick one with "Choose or upload …" (since 1.9.4 also
-   from other folders, by a search or as an upload into the project folder).
+   from other folders, by a search or as an upload into the project folder). Switching the scene to "Text only", a loop
+   or a connection keeps it: back on "Start image" it is there again (since 1.9.15).
    "Generate start image" makes two from the prompt as the assistant does (with the characters of the scene, without
    black bars); the first becomes the start image, the other waits in the project folder. That keeps a character or a
    place the same across shots. Everything the clip is about belongs whole inside the start image: an object cut
@@ -237,11 +244,35 @@ on their own audio track "Voice" (on the Mac since 0.5.4), which it adds the fir
 brings it back. Sound effects get their own track "Sounds" the same way (since 0.5.31, Mac 0.5.12; before, they shared
 A2 with the music and cut a hole into it). The export brings the mix to −14 LUFS. In our test three lines took 30 s including loading the model.
 
+## Project settings
+
+A click on an empty spot shows the project on the right. What is set here is the default for all scenes; a single scene
+can deviate under "Options".
+
+- **Quality of the video scenes:** "Best" or "Faster", for the video models that have both ways. The panel names the ones
+  your scenes use: LTX-2.5 with or without DFR, MiniMax H3 in two passes at 1080p or in one pass at 1344 × 768 as a
+  draft. Models without this choice, such as Wan or Kandinsky, always compute the same way.
+- **Look (LoRAs), since 1.9.15:** LoRAs that give the whole film one style. Each one works in every image and video scene
+  whose model takes it, and in the start images; its trigger words go in front of the prompt by themselves. A LoRA for
+  LTX-2 styles the clips, one for Qwen-Image the pictures, so a film often needs one of each. A scene switches a look off
+  under "Options", and a LoRA the scene has itself keeps its own strength. Scenes with character cards get their start
+  image from the model that keeps the cards (their LoRA or their pictures, see [Characters](#characters)); a look for
+  another model has no effect there. At most 8 LoRAs work in one scene.
+- **Character cards:** characters, vehicles, props and groups with picture, LoRA and voice, see below.
+- **Blocking:** the scenes that follow a grey animation, and the way to [Blocking](BLOCKING.md) under Generate.
+- **Sound in the export:** music under the lines, music in front of the sounds.
+
 ## Characters
 
 A character bundles a look and a voice, for example a person you trained as a LoRA. Click an empty spot to see the
-project settings; under "Characters", "+ Character" adds one:
+project settings; under "Character cards", "+ Card" adds one, "+ Character from LoRA …" makes one from a LoRA, and a
+click on a card opens it:
 
+- **From a LoRA (since 1.9.15):** choose the LoRA and the character is there. A LoRA trained in NVAI-open brings its
+  name, a picture from its training set as the main image, a description and the fitting strength (1, or 2.5 for older
+  ones with alpha 1). For any other LoRA write the description yourself and name the colors in it: whatever is missing
+  there, the LoRA guesses. The same list sits in every scene under "Character cards" and puts the new character into
+  that scene right away, and under Generate → Character sheets.
 - **Look:** one or more LoRAs (add your own file under "Models" → "Add LoRA file", see [LORAS.md](LORAS.md)). Each
   scene uses the ones that fit its model, so a character can have one LoRA for still images (Qwen-Image) and one for
   clips (LTX-2); the trigger words go in front of the prompt by themselves.
@@ -252,8 +283,9 @@ project settings; under "Characters", "+ Character" adds one:
 
 Then assign the character in the scenes:
 
-- **Picture scenes:** tick it under "Characters in the picture". If none of its LoRAs fits the scene's model, the
-  scene says so.
+- **Picture and video scenes:** click its card under "Character cards". A line on the card says what keeps the look: its
+  LoRA, its pictures, or only the description. In the last case a picture scene offers the model that knows the
+  character. The check mark "LoRA: …" switches the LoRA off for this scene; the start image then follows the pictures.
 - **Voice scenes:** under "Voice" choose "of a character …"; the line is spoken with the character's voice.
 - **Video scenes that speak (LTX-2.5):** "Sound from voice scene" takes that line as the clip's sound. The line is made
   first, the video follows it with the lips and fills the scene (if the line is longer than the scene, the clip gets
@@ -300,6 +332,13 @@ settings). Per chosen card the small pictures are its views; the marked ones go 
 reference images (a person: close-up and main image; for a side shot mark the side). The cards' descriptions come
 before the prompt, their LoRAs along. "Open card" and "Open character sheets" switch to Generate → Character sheets
 with this project. Choose only who is seen: every extra person costs face size.
+
+**Which model paints the start image (since 1.9.15):** the one that keeps most of the chosen cards. Characters from a
+LoRA for Qwen-Image come from Qwen-Image-2512 with the LoRA, cards with pictures only from FLUX 3 with the pictures as
+references. With both kinds in one shot, or with two characters from two different LoRAs, FLUX 3 takes over and draws them
+from their pictures, so give every LoRA character pictures as well. The reason: two LoRAs in one picture mixed the features
+of both characters in 2 of 2 test pictures, while FLUX 3 drew both right in 2 of 2, in 100 instead of 465 s. One LoRA
+character alone was right in 2 of 2. Without pictures the scene tells you what is missing.
 
 **Faces in start images are measured (since 1.9.1):** NVAI measures the faces in every new image (the distance between
 the eyes, converted to 1080 rows). Under 40 px the face fell apart in the video as soon as the head moved, from about
@@ -375,6 +414,9 @@ With the **Scale tool (Z)** drag up or down in the monitor; letting go sets a **
 sets the focus point, the mouse wheel scales finely. Between two keyframes the scale changes evenly. Keyframes show as
 diamonds on the clip and stick to the material: cut the clip or change its speed, and the zoom stays on the same
 moment.
+
+The slider on the right shows the scale as a number you can type; ↺ next to it goes back to 100 %. Since 1.9.15 every
+slider in NVAI-open works this way.
 
 ## Text: titles, captions, credits
 
@@ -461,8 +503,8 @@ project renders nothing by itself; generate the scenes when the crops are right.
 ## Quality
 
 - **Best quality (DFR):** with the detail IC-LoRA installed, LTX-2.5 scenes keep their detail over the whole clip, at
-  about twice the time (5 s at 1080p: about 330 instead of 160 s). The project setting "Video scenes" switches to
-  "Standard, faster".
+  about twice the time (5 s at 1080p: about 330 instead of 160 s). The project setting "Quality of the video
+  scenes" switches to "Faster".
 - **Lossless copy:** every AI video is also stored without compression, and the Studio cuts and exports from it. A
   YouTube export made from it reached 42.3 instead of 37.7 dB PSNR. It costs about 32 MB per second at 1080p; "Lossless
   copy for editing" under "Generate → Video" turns it off.

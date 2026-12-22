@@ -40,9 +40,14 @@ def _version(text: str | None) -> tuple[int, int, int] | None:
     return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)) if m else None
 
 
+def _candidate(text: str | None) -> bool:
+    """„1.9.15-rc1“: ein Release-Kandidat, älter als die fertige Fassung mit derselben Nummer (seit 1.9.15)."""
+    return re.search(r"\d-(?:rc|beta|alpha)", text or "", re.I) is not None
+
+
 def newer(latest: str | None, current: str = __version__) -> bool:
     a, b = _version(latest), _version(current)
-    return bool(a and b and a > b)
+    return bool(a and b and (a > b or (a == b and _candidate(current) and not _candidate(latest))))
 
 
 def enabled() -> bool:

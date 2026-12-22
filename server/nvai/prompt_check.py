@@ -1,4 +1,6 @@
-"""Prompt-Fallen für Videos mit LTX-2.5 (seit 1.9.8): Was der Prompt nennt, zeigt oder spielt LTX, auch verneint.
+"""Prompt-Fallen für Videos mit LTX-2.5 (seit 1.9.8) und MiniMax H3 (minimax_prompt_warnings, seit 1.9.15).
+
+LTX-2.5: Was der Prompt nennt, zeigt oder spielt LTX, auch verneint.
 
 Gemessen (Test eines Nutzers mit 1.9.7, Dezember 2026): Ein Prompt, der auf „No cuts, music, or subtitles.“ endete,
 bekam eingebrannte Untertitel mit Schreibfehlern. Bei CFG 1 (LTX-2.5 distilled) wirkt der Negativprompt nicht; der
@@ -49,6 +51,64 @@ def video_prompt_warnings(prompt: str) -> list[dict[str, str]]:
     return out
 
 
-def warnings_payload(prompt: str) -> dict[str, Any]:
-    found = video_prompt_warnings(prompt)
+# MiniMax H3 rechnet bei CFG 1 ohne Negativprompt; MiniMax und ComfyUI raten, nur Vorhandenes zu beschreiben
+_MM_NEGATED = re.compile(r"\b(?:no|not|never|without|nobody|nothing|kein\w*|ohne|nicht|nie)\b[^.;:!?<\n]{0,45}", re.I)
+_MM_CAMERA = re.compile(r"\b(camera|static shot|tracking shot|arc shot|zooms?|push(?:es)? in|pulls? out|pans?|tilts?|"
+                        r"drone|pov|handheld|kamera\w*|schwenk\w*)\b", re.I)
+# Sprechen ohne vorgegebene Worte gibt laut tela unverständliche Laute (skills/tela/models/minimax-h3.md: „produces gibberish audio“)
+_MM_TALKS = re.compile(r"\b(says|said|speaks?|talks?|talking|speaking|shouts?|shouting|yells?|whispers?|whispering|sings?|"
+                       r"singing|replies|exclaims|mutters|sagt|spricht|ruft|schreit|flüstert|singt|fragt|antwortet)\b", re.I)
+MM_SHORT = 60  # Wörter der Bildbeschreibung; MiniMax' eigene Aufbereitung schreibt 200 bis 500
+
+
+def _mm_picture(prompt: str) -> str:
+    """Nur die Bildbeschreibung, ohne Gesprochenes, Schrift in Anführungszeichen und die Felder für Ton und Musik."""
+    text = re.sub(r"<d>.*?</d>", " ", prompt or "", flags=re.S)
+    text = re.sub(r"[\"“„][^\"“”\n]{1,300}[\"“”]", " ", text)
+    text = re.split(r"overall_soundscape:|non_diegetic_music:", text)[0]
+    return text.split("integrated_multimodal_description:", 1)[-1]
+
+
+def minimax_prompt_warnings(prompt: str) -> list[dict[str, str]]:
+    """Hinweise zu einem MiniMax-Prompt: Rede ohne Worte, Verneintes, fehlende Kamera, knappe Beschreibung. Ändert nichts
+    am Prompt."""
+    picture = _mm_picture(prompt)
+    words = len(re.findall(r"\w+", picture))
+    if not words:
+        return []
+    out: list[dict[str, str]] = []
+    talks = _MM_TALKS.search(picture)
+    if talks and "<d>" not in prompt and not re.search(r"[\"“„«「]", prompt):
+        out.append({"word": talks.group(0), "kind": "speech", "message": t(
+            "Jemand spricht oder singt, aber die Worte fehlen: MiniMax macht daraus unverständliche Laute. Die Worte in "
+            "Anführungszeichen dazuschreiben, z. B.: He says: \"Good morning.\"",
+            "Someone speaks or sings but the words are missing: MiniMax turns that into unintelligible sounds. Add the words "
+            "in quotation marks, e.g. He says: \"Good morning.\"")})
+    for phrase in list(dict.fromkeys(m.group(0).strip() for m in _MM_NEGATED.finditer(picture)))[:3]:
+        out.append({"word": phrase, "kind": "negated", "message": t(
+            f"„{phrase}“: MiniMax H3 rechnet ohne Negativprompt (CFG 1), Genanntes kommt eher ins Bild. Lieber "
+            "beschreiben, was stattdessen zu sehen ist.",
+            f"“{phrase}”: MiniMax H3 has no negative prompt (CFG 1), whatever is named tends to appear. Better describe "
+            "what is there instead.")})
+    if not _MM_CAMERA.search(picture):
+        out.append({"word": "", "kind": "camera", "message": t(
+            "Die Kamera ist nicht genannt, MiniMax wählt dann selbst. Ruhig: „The camera holds a static shot.“ Mitfahrend: "
+            "„The camera moves rigidly with the car, so the driver stays the same size in the same place for the whole "
+            "shot.“",
+            "The camera is not named, so MiniMax decides. Calm: “The camera holds a static shot.” Travelling: “The camera "
+            "moves rigidly with the car, so the driver stays the same size in the same place for the whole shot.”")})
+    if words < MM_SHORT:
+        out.append({"word": "", "kind": "short", "message": t(
+            f"Knappe Bildbeschreibung ({words} Wörter): Was offen bleibt, erfindet MiniMax. „Prompt ausbauen“ beschreibt "
+            "Szene oder Startbild ausführlich im MiniMax-Format (rund 15 s).",
+            f"Short picture description ({words} words): MiniMax invents what is left open. “Expand prompt” describes the "
+            "scene or the start image in detail in the MiniMax format (about 15 s).")})
+    return out
+
+
+MINIMAX_FAMILIES = ("minimax_h3", "minimax_h3_fast")
+
+
+def warnings_payload(prompt: str, family: str | None = None) -> dict[str, Any]:
+    found = minimax_prompt_warnings(prompt) if family in MINIMAX_FAMILIES else video_prompt_warnings(prompt)
     return {"prompt_warnings": found} if found else {}

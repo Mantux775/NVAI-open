@@ -1,6 +1,7 @@
 import { type MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type SelectionItem, type SelectionRound } from '../api'
 import { t } from '../i18n'
+import { CompareStage, type CompareItem } from './CompareStage'
 
 /**
  * Auswahlrunde (seit 1.9.11, server/nvai/selection.py): Ein Agent legt Kandidaten vor (MCP ask_user_choice), der Nutzer
@@ -29,6 +30,18 @@ function storeDraft(id: string, d: Draft | null): void {
   } catch { /* ohne Speicher */ }
 }
 
+/** Bilder und Videos einer Gruppe für das Vergleichsfenster: erst die Kandidaten, dann das Bisherige (nicht wählbar) */
+function comparables(candidates: SelectionItem[], compare: SelectionItem[]): CompareItem[] {
+  const seen = new Set<string>()
+  return [...candidates.map((c) => ({ c, fixed: false })), ...compare.map((c) => ({ c, fixed: true }))].flatMap(({ c, fixed }) => {
+    if (c.missing || !c.url || (c.media !== 'image' && c.media !== 'video') || seen.has(c.asset_id)) return []
+    seen.add(c.asset_id)
+    const name = c.filename?.split('/').pop() ?? c.asset_id
+    return [{ id: c.asset_id, url: c.url, media: c.media, fps: c.fps ?? undefined, lead: c.lead_in_s ?? undefined, fixed,
+      label: c.label || (fixed ? t('Bisher', 'Previous version') : name), note: [c.label ? name : '', c.note].filter(Boolean).join(' · ') }]
+  })
+}
+
 export function SelectionDialog({ roundId, onClose, onDone }: {
   roundId: string
   onClose: () => void
@@ -39,6 +52,8 @@ export function SelectionDialog({ roundId, onClose, onDone }: {
   const [draft, setDraft] = useState<Draft>(() => loadDraft(roundId))
   const [sending, setSending] = useState(false)
   const [big, setBig] = useState<string | null>(null)
+  /** Vergleichsfenster einer Gruppe, `start` ist die zuerst gezeigte Fassung */
+  const [stage, setStage] = useState<{ gid: string; start: number } | null>(null)
   const lensRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -52,13 +67,13 @@ export function SelectionDialog({ roundId, onClose, onDone }: {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || stage) return  // das Vergleichsfenster schließt sich selbst
       if (big) setBig(null)
       else onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [big, onClose])
+  }, [big, stage, onClose])
 
   const update = (fn: (d: Draft) => Draft) => {
     setDraft((d) => {
@@ -130,7 +145,7 @@ export function SelectionDialog({ roundId, onClose, onDone }: {
   const media = (c: SelectionItem, selectable: boolean) => {
     if (c.missing || !c.url) return <div className="sel-missing">{t('Datei fehlt', 'File missing')}</div>
     if (c.media === 'video') {
-      return <video src={c.url} poster={c.thumb_url ?? undefined} controls loop playsInline preload="none" />
+      return <video src={c.url} poster={c.thumb_url ?? undefined} controls loop playsInline preload={c.thumb_url ? 'none' : 'metadata'} />
     }
     if (c.media === 'audio') return <div className="sel-audio"><audio src={c.url} controls preload="none" /></div>
     return (
@@ -148,8 +163,12 @@ export function SelectionDialog({ roundId, onClose, onDone }: {
             <h3 id="sel-title">{round.title}</h3>
             {round.intro && <p className="sel-intro">{round.intro}</p>}
             <p className="sel-hint">
-              {t('Klick auf ein Bild wählt es. Mit der Maus darüber zeigt die Lupe die volle Auflösung (doppelt vergrößert, gut für die Augen); „Groß“ zeigt das Bild in voller Größe.',
-                'Click a picture to choose it. Hovering shows a magnifier at full resolution (twice enlarged, good for the eyes); “Large” shows the picture at full size.')}
+              {round.groups.some((g) => g.candidates.some((c) => c.media === 'image'))
+                && t('Klick auf ein Bild wählt es. Mit der Maus darüber zeigt die Lupe die volle Auflösung (doppelt vergrößert, gut für die Augen); „Groß“ zeigt das Bild in voller Größe. ',
+                  'Click a picture to choose it. Hovering shows a magnifier at full resolution (twice enlarged, good for the eyes); “Large” shows the picture at full size. ')}
+              {round.groups.some((g) => comparables(g.candidates, g.compare).length > 1)
+                && t('„Vergleichen“ legt die Fassungen übereinander: Die Zifferntasten schalten an derselben Stelle um, Videos im selben Moment.',
+                  '“Compare” puts the versions on top of each other: the number keys switch at the same spot, videos at the same moment.')}
             </p>
             {round.status !== 'open' && (
               <p className="sel-done">{round.status === 'answered' ? t('Diese Auswahl ist schon abgeschickt.', 'This choice was already sent.')
@@ -157,7 +176,15 @@ export function SelectionDialog({ roundId, onClose, onDone }: {
             )}
             {round.groups.map((g) => (
               <section key={g.id} className="sel-group">
-                <h4>{g.title}</h4>
+                <h4>
+                  {g.title}
+                  {comparables(g.candidates, g.compare).length > 1 && (
+                    <button type="button" className="btn small sel-cmp" onClick={() => setStage({ gid: g.id, start: 0 })}
+                      title={t('Übereinander legen und mit den Zifferntasten umschalten, in voller Auflösung', 'Put them on top of each other and switch with the number keys, at full resolution')}>
+                      ⇄ {t('Vergleichen', 'Compare')}
+                    </button>
+                  )}
+                </h4>
                 {g.text && <p className="sel-text">{g.text}</p>}
                 {g.compare.length > 0 && (
                   <div className="sel-compare">
@@ -185,6 +212,13 @@ export function SelectionDialog({ roundId, onClose, onDone }: {
                           <span className="sel-name" title={c.filename}>{c.label ? `${c.label} · ` : ''}{c.filename}</span>
                           {c.media === 'image' && c.url && (
                             <button type="button" className="btn small" onClick={() => setBig(c.url!)}>{t('Groß', 'Large')}</button>
+                          )}
+                          {/* ein Klick auf Video oder Ton bedient den Spieler, gewählt wird deshalb mit einem Knopf */}
+                          {(c.media === 'video' || c.media === 'audio') && c.url && round.status === 'open' && (
+                            <button type="button" className={chosen ? 'btn small' : 'btn small primary'} aria-pressed={chosen}
+                              onClick={() => pick(g.id, g.multi, c.asset_id)}>
+                              {chosen ? t('✓ Gewählt', '✓ Chosen') : t('Wählen', 'Choose')}
+                            </button>
                           )}
                         </div>
                         {c.note && <div className="sel-note">{c.note}</div>}
@@ -232,6 +266,14 @@ export function SelectionDialog({ roundId, onClose, onDone }: {
         </div>
       </div>
       <div ref={lensRef} className="sel-lens" style={{ width: LENS, height: LENS }} />
+      {stage && round && (() => {
+        const g = round.groups.find((x) => x.id === stage.gid)
+        if (!g) return null
+        return (
+          <CompareStage title={g.title} items={comparables(g.candidates, g.compare)} start={stage.start} chosen={draft.picks[g.id] ?? []}
+            onChoose={round.status === 'open' ? (id) => pick(g.id, g.multi, id) : undefined} onClose={() => setStage(null)} />
+        )
+      })()}
       {big && (
         <div className="sel-big" onClick={() => setBig(null)}>
           <span className="sel-big-hint">{t('Klick oder Esc schließt', 'Click or Esc closes')}</span>

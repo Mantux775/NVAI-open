@@ -142,7 +142,7 @@ const PATHS: PathDef[] = [
   {
     // Seit 1.6.0 (Nutzer 5.12.2026: „einen kompletten ablauf für restore print anbieten mit allen einzelnen schritten
     // und tipps … direkt nach one continuous shot“)
-    id: 'print', icon: '🏷', character: 'optional', lines: 'none', chain: false, style: 'film', print: true,
+    id: 'print', icon: '🏷️', character: 'optional', lines: 'none', chain: false, style: 'film', print: true,
     title: t('Produkt mit echtem Druck', 'A product with its real print'),
     text: t('Dein Produkt im Video, Schrift und Logo so scharf wie auf dem Foto. Videomodelle verwischen kleinen Druck; nach jedem Clip legt NVAI den echten Druck aus deinem Produktfoto wieder auf.',
       'Your product in a video, lettering and logo as sharp as in the photo. Video models smear small print; after every clip NVAI puts the real print from your product photo back on.'),
@@ -194,7 +194,7 @@ const PATHS: PathDef[] = [
       : t('Was passiert dann?', 'What happens then?'))),
   },
   {
-    id: 'narration', icon: '🎙', character: 'optional', lines: 'narration', chain: false, style: 'film',
+    id: 'narration', icon: '🎙️', character: 'optional', lines: 'narration', chain: false, style: 'film',
     title: t('Mit Sprecher', 'With a narrator'),
     text: t('Eine Stimme erzählt, dazu passende Bilder in Bewegung. Gut für Erklärvideos und kleine Dokus.', 'A voice tells the story over matching moving pictures. Good for explainers and small documentaries.'),
     idea: t('z. B. Wie aus einer Kaffeebohne ein Espresso wird.', 'e.g. How a coffee bean becomes an espresso.'),
@@ -208,7 +208,7 @@ const PATHS: PathDef[] = [
     }),
   },
   {
-    id: 'character', icon: '🗣', character: 'required', lines: 'lipsync', chain: false, style: 'anim3d',
+    id: 'character', icon: '🗣️', character: 'required', lines: 'lipsync', chain: false, style: 'anim3d',
     title: t('Figur spricht', 'A character speaks'),
     text: t('Eine Figur spricht in die Kamera, die Lippen folgen jedem Satz. Gut für Begrüßungen und kurze Botschaften.', 'A character talks into the camera, the lips follow every line. Good for greetings and short messages.'),
     counts: [1, 3, 5],
@@ -1284,8 +1284,8 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
                 <li>{t('Videos: Das Produkt bleibt groß im Bild, das Etikett zur Kamera, die Bewegung ruhig. Nichts verdeckt das Etikett.', 'Videos: the product stays large in the frame, the label towards the camera, the movement calm. Nothing covers the label.')}</li>
                 <li>{t('Druck: Nach jedem Clip legt NVAI den echten Druck auf (nur Prozessor, rund 2 min je 5 s in 720p). Der Clip mit Druck wird der gewählte Take, der alte bleibt.',
                   'Print: after every clip NVAI puts the real print on (processor only, about 2 min per 5 s in 720p). The clip with the print becomes the chosen take, the old one stays.')}</li>
-                <li>{t('Prüfen: Im Studio zeigt die Leiste über dem Video je Einstellung grün (gefunden), orange (unsicher) oder rot (nicht gefunden). Bei Rot am Take „🏷 Druck wiederherstellen“: ein grobes Rechteck um das Produkt ziehen, neu rechnen.',
-                  'Check: in the Studio the bar above the video shows per shot green (found), orange (unsure) or red (not found). On red, use "🏷 Restore print" at the take: drag a rough rectangle around the product and run it again.')}</li>
+                <li>{t('Prüfen: Im Studio zeigt die Leiste über dem Video je Einstellung grün (gefunden), orange (unsicher) oder rot (nicht gefunden). Bei Rot am Take „🏷️ Druck wiederherstellen“: ein grobes Rechteck um das Produkt ziehen, neu rechnen.',
+                  'Check: in the Studio the bar above the video shows per shot green (found), orange (unsure) or red (not found). On red, use "🏷️ Restore print" at the take: drag a rough rectangle around the product and run it again.')}</li>
                 <li>{t('Erst danach exportieren.', 'Only then export.')}</li>
               </ol>
               <PrintTips />
@@ -1602,7 +1602,8 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
                       {music && modelRow(t('Musik', 'Music'), 'music', 'music', { select: true })}
                       {modelRow(t(`Videos (${secText(totalSeconds)} s)`, `Videos (${secText(totalSeconds)} s)`), 'video', 'videos', {
                         select: true,
-                        extra: plan.quality === 'dfr' ? t('höchste Qualität (DFR), Bild in voller Größe', 'best quality (DFR), full-size picture') : `${plan.width} × ${plan.height}`,
+                        extra: plan.refine ? t('Bestes Bild (zwei Durchgänge, 1080p)', 'best picture (two passes, 1080p)')
+                          : plan.quality === 'dfr' ? t('höchste Qualität (DFR), Bild in voller Größe', 'best quality (DFR), full-size picture') : `${plan.width} × ${plan.height}`,
                       })}
                     </tbody>
                     <tfoot><tr><td colSpan={2}>{t('Zusammen', 'Total')}</td><td className="wz-time">{fmtDuration(plan.total_seconds)}{plan.notes.includes('time_unknown') ? ' +' : ''}</td></tr></tfoot>
@@ -1666,8 +1667,8 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
                     ))}
                   </div>
                   {path.print && (
-                    <p className="muted small">{t('Nach jedem fertigen Clip legt NVAI den echten Druck auf; der Clip mit Druck wird der gewählte Take. Danach im Studio die Leiste über dem Video prüfen: Rot heißt nicht gefunden, dann am Take „🏷 Druck wiederherstellen“ mit Suchbereich.',
-                      'After every finished clip NVAI puts the real print on; the clip with the print becomes the chosen take. Then check the bar above the video in the Studio: red means not found, then use "🏷 Restore print" at the take with a search box.')}</p>
+                    <p className="muted small">{t('Nach jedem fertigen Clip legt NVAI den echten Druck auf; der Clip mit Druck wird der gewählte Take. Danach im Studio die Leiste über dem Video prüfen: Rot heißt nicht gefunden, dann am Take „🏷️ Druck wiederherstellen“ mit Suchbereich.',
+                      'After every finished clip NVAI puts the real print on; the clip with the print becomes the chosen take. Then check the bar above the video in the Studio: red means not found, then use "🏷️ Restore print" at the take with a search box.')}</p>
                   )}
                   {fetchBox(usedRoles, t('Für die Videos fehlt noch etwas. Soll ich es jetzt laden?', 'Something is still missing for the videos. Shall I download it now?'))}
                   <div className="wz-actions-left">

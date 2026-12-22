@@ -163,10 +163,16 @@ Measured on an RTX 5060 Ti with 16 GB:
 
 ## Characters in the Studio
 
+**"+ Character from LoRA …"** (since 1.9.15; Studio project settings, a scene, or Generate → Character sheets) turns a
+LoRA into a character. One trained here brings its picture, description and strength along.
+
 In the Studio a character bundles one or more LoRAs with a voice. Each scene uses the LoRAs that fit its model, so a
 character can have one for still images (Qwen-Image) and one for clips (LTX-2), and their trigger words go in front of
 the prompt by themselves. In a clip that speaks a given voice line, Fantasy Anime at 0.8 showed no visible effect.
 How to set it up: [STUDIO.md](STUDIO.md#characters).
+
+**One look for the whole project (since 1.9.15):** a LoRA under "Look (LoRAs)" in the project settings works in every
+scene and start image whose model takes it; a scene can switch it off. See [STUDIO.md](STUDIO.md#project-settings).
 
 ## On the Mac
 

@@ -159,7 +159,9 @@ def minimax_factor(entry: dict[str, Any], p: dict[str, Any]) -> float:
     if tela.handles(entry, "video", p):
         # tela plant den Speicher selbst und faltet LoRAs ein (kein Aufpreis je Schritt); NVFP4 nur mit Beschleunigern
         # gemessen, dicht wie INT8 dicht gerechnet
-        accel = TELA_NVFP4 if tela.nvfp4_file(entry) is not None else TELA_ACCEL
+        # „Bestes Bild“ (seit 1.9.15) rechnet beide Durchgänge mit INT8 (tela._refine_checkpoint)
+        nvfp4 = tela.nvfp4_file(entry) is not None and p.get("quality") != "refine"
+        accel = TELA_NVFP4 if nvfp4 else TELA_ACCEL
         return (0.1 + 0.9 * steps / MINIMAX_REF_STEPS) * (accel if sparse else TELA_DENSE)
     return (0.1 + 0.9 * steps / MINIMAX_REF_STEPS * lora) * MINIMAX_ACCEL[(has_int8, has_sparse)]
 
@@ -189,8 +191,11 @@ VULKAN_REF: dict[str, dict[str, Any]] = {
     "wan": {"polaris": 975, "fp16": 852, "task": "video_2s_480", "frames": 33},
     "wan_vace": {"polaris": 975, "fp16": 852, "task": "video_2s_480", "frames": 33},
     "wan22-ti2v-5b-gguf": {"polaris": 589, "fp16": 714, "task": "video_2s_480", "frames": 49},
-    # LTX-2.5 mit Ton (seit 1.5.0): RX-580-Grenzen 437 s; mit FP16 841 s, die Schritte schwankten stark (gestört?)
-    "ltx25-distilled-gguf": {"polaris": 437, "fp16": 841, "task": "video_2s_480", "frames": 49},
+    # LTX-2.5 mit Ton, neu gemessen am 22.12.2026 (am 3.12. lief ein Spiel mit: 437 und 841 s, die Schritte schwankten)
+    # Gemessen 147 und 125,5 s mit dem alten Speichern, das neue (sdcpp.run_video) spart rund 3 s. Die Schritte wachsen
+    # linear mit Bildern und Fläche (ganze Karte: 25, 63 und 151 s bei 832 x 480 x 49, x 121 und 1280 x 704 x 121), gut
+    # ein Viertel bleibt fest.
+    "ltx25-distilled-gguf": {"polaris": 144, "fp16": 122, "task": "video_2s_480", "frames": 49, "fixed": 0.28},
 }
 # Eine echte Karte braucht länger als die nachgestellte Klasse, grob im Verhältnis ihrer FP32-Leistung (die Shader der
 # Vulkan-Engine rechnen ohne Matrix-Einheiten): Referenz 23,7 TFLOPS. Datenblattwerte beim Boost-Takt, RDNA 3 ohne
@@ -204,6 +209,8 @@ VULKAN_FP32: list[tuple[str, float]] = [
     (r"RX\s*7600", 10.9),
     (r"Arc.*A380", 4.1), (r"Arc.*A580", 12.3), (r"Arc.*A750", 17.2), (r"Arc.*A770", 19.7), (r"Arc.*B570", 11.5),
     (r"Arc.*B580", 13.7),
+    # Arc Pro (seit 1.9.15, GitHub-Issue #10): Intels Datenblätter; B50 aus Takt und Kernen gerechnet (2,6 GHz × 16 × 256)
+    (r"Arc.*B70\b", 22.9), (r"Arc.*B65\b", 12.3), (r"Arc.*B60\b", 12.3), (r"Arc.*B50\b", 10.6),
 ]
 
 
@@ -295,12 +302,11 @@ def speed(dev: dict[str, Any] | None) -> float | None:
 
 
 def profile() -> dict[str, Any]:
-    """Die rechnende Karte (die stärkste; so rechnet NVAI-open ohne eigene Zuordnung) mit Katalogeintrag."""
-    cards = gpu.list_gpus()
-    if not cards:
+    """Die rechnende Karte (die für Bilder und Videos; ohne eigene Zuordnung die stärkste) mit Katalogeintrag."""
+    card = gpu.detect()
+    if card is None:
         return {"name": None, "vendor": None, "vram_gb": None, "catalog_id": None, "arch": None, "speed": None,
                 "path": None, "uncertain": False, "reference": REFERENCE_NAME}
-    card = max(cards, key=gpu.strength)
     vram = card.get("vram_total_gb")
     dev = match_device(card.get("name") or "", vram)
     cpu = bool(gpu.cpu_mode())

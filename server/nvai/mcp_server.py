@@ -29,12 +29,15 @@ server = MCPServer(
     version="0.2.0",
     instructions=(
         "Local asset generation on the user's own GPU (NVIDIA; AMD Radeon experimental). "
+        "Before a MiniMax H3 clip read guide('minimax'): there the prompt decides the quality. "
         "Before you build a video in the Studio from an idea, read guide('studio') and guide('video'), and "
         "guide('images') before making start images: they hold the measured rules behind every recommendation. "
         "Check every image or video you generate with view_asset before you build on it, and tell the user the "
-        "time from studio_estimate before a long run. Let the user choose between candidates (start images before "
-        "every video run, takes, voices) with ask_user_choice, which opens a window in NVAI-open, and read the "
-        "answer with choice_result(round_id, wait_s=600); do not pick yourself. "
+        "time from studio_estimate before a long run. As soon as there are two or more versions of something (start "
+        "images before every video run, drafts, takes, another seed, setting or model, before and after a change, "
+        "voices), show them with ask_user_choice instead of sending file paths: it opens a window in NVAI-open that "
+        "puts pictures and videos on top of each other, switched with the number keys at the same spot and the same "
+        "moment, up to 200 %. Read the answer with choice_result(round_id, wait_s=600); do not pick yourself. "
         "To judge time and quality before you generate: health().hardware names the card that computes, how it "
         "computes (NVFP4 or INT8 on NVIDIA, ROCm on a Radeon RX 7000/9000, the Vulkan engine on older cards) and "
         "how reliable times are there. estimate(kind, params) gives the seconds for exactly the planned call on "
@@ -62,16 +65,25 @@ server = MCPServer(
         "other programs computing on the card or holding much of its memory (a game, a browser with video, another AI "
         "tool); tell the user and ask before you start anything, never end those programs yourself. Long video and "
         "Studio runs answer gpu_busy=true then; pass ignore_busy_gpu=True only after the user agreed (since 1.9.11). "
-        "MiniMax H3 computes with tela on NVIDIA RTX 30/40/50 by default (since 1.9.11, compute_engine(minimax_engine=...)): "
-        "measured on an RTX 5060 Ti 5.2 s at 1344 x 768 in 266 s with its NVFP4 version (recommended on RTX 50, optional "
-        "file tela_nvfp4) or 306 s with INT8 instead of 532 s in ComfyUI. On RTX 30/40 with 32 GB of system RAM or less "
-        "it uses tela's INT4 (W4A8) version when downloaded (optional file tela_int4, 11.8 instead of 21 GB, recommended "
-        "there, not measured). Before a MiniMax H3 clip read guide(\"minimax\"): it suits calm shots with large faces "
+        "MiniMax H3 computes with tela on NVIDIA RTX 30/40/50 by default (compute_engine(minimax_engine=...)). Best picture "
+        "since 1.9.15: quality='refine', preselected where features.refine is true: motion and sound at 1280x704, then "
+        "NVIDIA's refiner at 1920x1056, 5.2 s in 6:35 min on an RTX 5060 Ti (features.missing.refine: offer its two extra "
+        "files, 4.5 GB). Draft: width=1344, height=768, one pass, 4:26 min with NVFP4 (optional file tela_nvfp4, RTX 50) or "
+        "5:06 min with INT8; RTX 30/40 with 32 GB of system RAM or less: optional file tela_int4 (not measured). A take the "
+        "user approved: finalize_video(asset_id), finer skin, hair and fabric with the same motion, lips and sound, about "
+        "4:20 min. It suits calm shots with large faces "
         "(about 200 px and up) and speech; its prompt goes out in MiniMax's own format (integrated_multimodal_description "
         "with [Shot 1], speakers as (S1), spoken words in <d>[English] ...</d>, overall_soundscape, non_diegetic_music): "
-        "since 1.9.14 generate_video converts a plain prompt by itself (minimax_format), expand_prompt(target='minimax') "
-        "writes it from an idea; that gave sharper faces at no extra time; dense attention, more steps, CFG above 1, the FP16 VAE and the full "
-        "model brought nothing visible. "
+        "since 1.9.14 generate_video converts a plain prompt by itself (minimax_format); that gave sharper faces at no extra "
+        "time. THE PROMPT DECIDES THE QUALITY (MiniMax calls its preparation critical): write it yourself, 200 to 350 words: "
+        "first the start image as it is (style, shot size, people, objects, positions, counts, light), then what happens in "
+        "time order; a still camera gets the last sentence, a move is tied to the action ('The camera pushes in with small "
+        "amplitude at slow speed as she lifts her gaze'). Name only what the start image shows completely (a person on a truck that the image "
+        "showed cut off made the camera pull back and invent the person), in a calm shot fix the framing ('stays the same "
+        "size in the same place for the whole shot'), for a lively one describe the acting and let the camera shake, or use "
+        "LTX-2.5, which moves two to five times as much; negate nothing (CFG 1). expand_prompt(target='minimax', reference_asset_ids=[start "
+        "image]) does it from an idea and looks at the image. Dense attention, more steps, CFG above 1, the FP16 VAE and the "
+        "full model brought nothing visible. "
         "When you plan a job, call recommend(task) first (since 1.9.14): it names the measured best way for the task "
         "on this computer (model, settings, limits, what to avoid, time on this card) and the alternatives. "
         "Call health() first: it shows the backend, the "
@@ -239,12 +251,13 @@ server = MCPServer(
         "the UK, South Korea and the USA without a separate license from MiniMax, private use included, and "
         "nothing made with it may be published; tell the user before using it unless the model shows "
         "license_confirmed=true. Leave width, height, frames and fps empty to get the model's own values; the "
-        "measured settings are applied by default (20 steps with sol-attn and INT8 attention: 5.2 s at 1344x768 in "
-        "about 8 min, 3 s at 1920x1088 in about 11 min, but already 15.1 GB on a 16 GB card). Longer clips or a guide "
-        "video: stay at 1344x768 (8 s with a guide video measured in 31 min, 9.4 s in 48 min); never render a long "
-        "clip at 1920x1088 on 16 GB, and do not upscale the take (on a fast-moving H3 clip RelayVSR rounded and "
-        "oversharpened edges and invented content). For 1080p keep MiniMax shots to about 3 s, or use LTX-2.5, which "
-        "renders 1080p itself in two stages. Do not add a turbo LoRA: at 1080p it lost side action and "
+        "measured settings are applied by default: with tela and its two extra files quality='refine' (two passes, 5.2 s at "
+        "1920x1056 in 6:35 min; longer clips and formats other than 16:9 or 9:16 are not measured), otherwise one pass at "
+        "1344x768 (5.2 s in about 5 min with tela, 8 min in ComfyUI). Longer clips or a guide video: 1344x768 (one take up "
+        "to 13.7 s with tela on 16 GB; 8 s with a guide video in ComfyUI 31 min); never render a long clip at 1920x1088 in "
+        "one pass on 16 GB, and do not upscale the take (on a fast-moving H3 clip RelayVSR rounded and "
+        "oversharpened edges and invented content). H3 clips are calmer than LTX-2.5 clips of the same scene and keep faces "
+        "cleaner; LTX-2.5 moves more but smears fast hands. Do not add a turbo LoRA: at 1080p it lost side action and "
         "much of the sound. It tends to slow motion: describe the pace of every movement. Derivatives under the same license: the Pika H3 Flex adapter for minimax-h3-fl2va-int8 "
         "(loras=[{'model_id': 'minimax-h3-pika-flex-fl2va-v1'}]: 6 fixed steps, motion in real time; 5.2 s at "
         "864x480 in 100 s) and minimax-h3-tiny-17b-fewstep-ref2va (pruned to 17B, 6 fixed steps, reference images "
@@ -295,7 +308,8 @@ server = MCPServer(
         "plan one scene of 4-5 s per shot (at 1080p on 16 GB, 6 s took 20 min) and show the plan; make start images first for people and recurring looks "
         "(FLUX 3 or Krea 2, batch_size=4, the same person via reference_asset_ids; photo-real ones end with 'The "
         "picture fills the whole frame from edge to edge.'), or put the project's character cards on the scene "
-        "(params.characters, params.cast_views) and call studio_start_image, which sends their views as references "
+        "(params.characters, params.cast_views) and call studio_start_image, which picks the model that keeps them "
+        "(their LoRA in Qwen-Image-2512, or their views as references in FLUX 3) "
         "and keeps the variant with the clean face; only the people the shot needs (every extra person costs face "
         "size), constructions named and then checked (a harness hanging next to a person is not 'strapped in'), and "
         "let the user choose; video scenes get "
@@ -310,7 +324,8 @@ server = MCPServer(
         "or studio_command text.subtitles alone). Voice scenes: the prompt is the spoken text, params voice (description), voice_from (a "
         "scene id: same voice as its take; that scene is generated first), voice_asset_id/voice_text, language; "
         "a voice scene takes the length of its take. Characters (studio_command character.add): a LoRA for the look "
-        "(e.g. one the user trained, added with add_lora) plus a voice; image/video scenes list them in "
+        "(from_lora=<LoRA id> makes one from a LoRA the user trained or added, with its picture, description and "
+        "strength) plus a voice; image/video scenes list them in "
         "params.characters, voice scenes speak with params.character, and a video scene with params.audio_from "
         "(a voice scene) speaks that line with the character's voice while LTX-2.5 moves the lips. "
         "A scene added without model_id gets the best downloaded model of its lane (LTX-2.5, Qwen3-TTS, Stable "
@@ -497,6 +512,18 @@ async def _model_features(kind: str, model_id: str | None) -> dict[str, Any]:
     return next((m.get("features") or {} for m in models if m["id"] == model_id), {})
 
 
+async def _model_family(kind: str, model_id: str | None) -> str | None:
+    """Familie des gewählten, sonst des aktiven Modells (für die Prompt-Hinweise); None, wenn sie sich nicht klären lässt."""
+    try:
+        async with await _client() as c:
+            if not model_id:
+                model_id = ((await c.get("/api/health")).json().get("active_models") or {}).get(kind)
+            models = (await c.get("/api/models", params={"kind": kind})).json() if model_id else []
+        return next((m.get("family") for m in models if m["id"] == model_id), None)
+    except Exception:  # noqa: BLE001 -- nur ein Hinweis, der Clip ist schon fertig
+        return None
+
+
 async def _video_defaults(model_id: str | None) -> dict[str, Any]:
     """Format, Laenge, Bildrate und Qualitaet, wenn generate_video sie offen laesst: Modelle mit eigenem Bilderraster
     (features.frame_rule, MiniMax H3) nach ihrem Katalog, Modelle mit Vorwahl (features.recommended, LTX-2.5: 1080p,
@@ -505,8 +532,11 @@ async def _video_defaults(model_id: str | None) -> dict[str, Any]:
     rec = f.get("recommended") or {}
     if f.get("frame_rule"):
         size = (f.get("sizes") or [{"w": 832, "h": 480}])[0]
-        return {"width": size["w"], "height": size["h"], "frames": f.get("default_frames") or 49,
-                "fps": f.get("fps") or 16, "quality": "standard"}
+        w, h = rec.get("size") or (size["w"], size["h"])
+        # quality None: MiniMax H3 with features.refine then gets "refine" from the server's preselection unless the call
+        # asks for a draft size (jobs._apply_recommended, since 1.9.15)
+        return {"width": w, "height": h, "frames": f.get("default_frames") or 49,
+                "fps": f.get("fps") or 16, "quality": None if f.get("refine") else "standard"}
     if rec.get("size"):
         fps = int(f.get("fps") or 24)
         return {"width": rec["size"][0], "height": rec["size"][1], "fps": fps,
@@ -607,6 +637,15 @@ async def _job_output(job: dict[str, Any]) -> dict[str, Any]:
             out["computed_on"], out["computed_on_reason"] = meta["computed_on"], meta.get("computed_on_reason")
         out["hint"] = ("takes[0] measured best (right words first, then the most similar voice); let the user listen "
                        "to the first two before using one")
+    # Mehrere Fassungen: der Nutzer wählt im Vergleichsfenster (seit 1.9.15; Nutzer 22.12.2026: „es soll auch für die mcp
+    # agents vorgeschlagen werden“); eine nachbearbeitete Fassung gegen ihr Original
+    seen = [a for a in assets if a.get("kind") in ("image", "video") and not (a.get("meta") or {}).get("cutout_for")]
+    if len(seen) > 1:
+        out["hint"] = ("several versions: look at each with view_asset, then let the user compare and choose with "
+                       "ask_user_choice(title, groups=asset_ids) before you build on one")
+    elif seen and meta.get("source_asset_id") and "hint" not in out:
+        out["hint"] = (f"let the user compare it with the version before: ask_user_choice(title, groups=[{{'candidates': "
+                       f"['{seen[0]['id']}'], 'compare': ['{meta['source_asset_id']}']}}])")
     return out
 
 
@@ -702,7 +741,12 @@ async def health() -> dict[str, Any]:
     'gpu_busy' (since 1.9.11, checked fresh here, about 3 s): is the GPU free? free=false lists other programs that
     compute on the card or hold much of its memory (busy: name, pid, load_pct, vram_mb); 'others' also lists smaller
     users. Check it FIRST before any GPU work and tell the user when it is not free; NVAI-open itself refuses long
-    video and Studio runs then (gpu_busy) until the user says to compute anyway."""
+    video and Studio runs then (gpu_busy) until the user says to compute anyway.
+    'card_setup' (since 1.9.15): not null = the graphics card is another one than NVAI-open was set up for (kind setup),
+    is no longer found (missing), has no driver (driver) or is new and already works (new: other models may suit it
+    better, see list_models recommended). Pass 'title' and 'text' on to the user before any GPU work: with setup and
+    missing, ComfyUI does not start until the user presses "Switch now" in the web interface (setup assistant, GPU menu
+    or Models > Your hardware). Only the user starts that; it downloads up to 2.5 GB and restarts NVAI-open."""
     async with await _client() as c:
         out = (await c.get("/api/health", params={"gpu": 1}, timeout=40.0)).json()
         try:
@@ -729,7 +773,7 @@ async def free_vram(restart: bool = False) -> dict[str, Any]:
 
 @server.tool()
 async def compute_engine(engine: str | None = None, sdcpp_backend: str | None = None,
-                         minimax_engine: str | None = None) -> dict[str, Any]:
+                         minimax_engine: str | None = None, vulkan_vram_gb: float | None = None) -> dict[str, Any]:
     """Reads or sets what computes images and videos (since 0.5.35; the same choice as Models -> Your hardware and
     the memory bar in the web interface). Call it without arguments to read the state.
 
@@ -746,18 +790,22 @@ async def compute_engine(engine: str | None = None, sdcpp_backend: str | None = 
             0.5.38) auto stays Vulkan with ComfyUI on the processor, and "comfyui" computes everything with ROCm on
             the card (experimental, unmeasured on these cards; ComfyUI restarts on the switch).
         sdcpp_backend: "auto" (CUDA on NVIDIA, otherwise Vulkan), "cuda" or "vulkan".
+        vulkan_vram_gb: how much graphics memory stable-diffusion.cpp may use through Vulkan (since 1.9.15). 0 = automatic,
+            the default: `vulkan_vram.recommended_gb` in the state, worked out before every job from the card's memory minus
+            what other programs hold minus a reserve. A smaller number leaves room for other programs and makes large or
+            long videos slower. `vulkan_vram` is null on cards where nothing computes through Vulkan.
 
     Only the options listed in `engines` and `backends` run on this card. A missing program downloads on the first
     switch (Vulkan 30 MB, CUDA about 1 GB with its runtime): `install` shows the progress and `ready` turns true when
     it is done; until then ComfyUI computes. Measured on an RTX 5060 Ti 16 GB: SDXL 1024² ComfyUI 14-16 s, sd.cpp CUDA
-    23 s, Vulkan 23-24 s; Wan 2.1 1.3B, 2 s of video, ComfyUI 122-128 s, CUDA 168 s, Vulkan 182 s. Leave it on auto
+    23 s, Vulkan 21 s; Wan 2.1 1.3B, 2 s of video, ComfyUI 122-128 s, CUDA 168 s, Vulkan 145 s. Leave it on auto
     unless the user wants to compare; the choice is the user's, so ask before switching.
     """
     async with await _client() as c:
-        if engine is None and sdcpp_backend is None and minimax_engine is None:
-            return (await c.get("/api/engine")).json()
         body = {k: v for k, v in (("engine", engine), ("sdcpp_backend", sdcpp_backend),
-                                  ("minimax_engine", minimax_engine)) if v is not None}
+                                  ("minimax_engine", minimax_engine), ("vulkan_vram_gb", vulkan_vram_gb)) if v is not None}
+        if not body:
+            return (await c.get("/api/engine")).json()
         r = await c.put("/api/engine", json=body)
         if r.status_code >= 400:
             return {"ok": False, "error": r.json().get("detail", r.text)}
@@ -1301,6 +1349,42 @@ async def restore_image(
 
 
 @server.tool()
+async def finalize_video(
+    ctx: Context,
+    asset_id: str,
+    lips: bool = True,
+    project_id: str | None = None,
+    wait: bool = True,
+    ignore_busy_gpu: bool = False,
+) -> dict[str, Any]:
+    """Finalizes a MiniMax H3 clip made with quality='refine' (since 1.9.15): the best picture for a take that is
+    already approved.
+
+    Such a clip keeps the latent of its first pass (meta.latent). This runs only the second pass again, with the full
+    steps of NVIDIA's refiner: finer skin, hair, fabric and background than the default. Motion, timing and sound stay.
+    The full steps nearly freeze the mouth and the eyelids, so both are taken from the clip itself (lips=True, CPU only).
+    Measured on an RTX 5060 Ti, 5.2 s at 1920x1056: 3:48 min for the pass and about 30 s for the lips.
+    Workflow: render drafts and takes with quality='refine', let the user choose with ask_user_choice, finalize only the
+    chosen ones, then show the clip before and after the same way.
+
+    Args:
+        asset_id: The clip (a generate_video result, a Studio take). In the Studio, scenes[].finalize tells whether the
+            chosen take can be finalized; POST /api/studio/projects/{pid}/finalize with {scene_id} makes the result the
+            chosen take (the old one stays).
+        lips: Take mouth and eyes from the clip. False only for clips without a visible face.
+        project_id: A Studio project: the result goes into its folder. Without it, it lands next to the clip.
+        wait: False returns the job_id at once; then job_status(job_id, wait_s=600).
+        ignore_busy_gpu: True only after the user agreed although another program uses the GPU.
+
+    Returns:
+        files (MP4), asset_ids; the source clip stays. meta.refine.way is 'full'; meta.refine.lips_error names the reason
+        if the lips could not be carried over (the picture is still finished).
+    """
+    return await _generate("/api/video/finalize", {"asset_id": asset_id, "lips": lips, "project_id": project_id,
+                                                   "ignore_busy_gpu": ignore_busy_gpu}, ctx, wait=wait)
+
+
+@server.tool()
 async def upscale_video(
     ctx: Context,
     asset_id: str | None = None,
@@ -1490,7 +1574,9 @@ async def cast_generate(
     """Character sheets as cards in a Studio project (since 1.9.0; Generate -> "Character sheets" in the app): makes
     the images of one view of a card. A card is a Studio character with a kind: create it with studio_command
     "character.add" {name, kind: person|vehicle|prop|group, description (English: looks, construction, every
-    feature)}, optional refs [asset ids] (a photo of the person, the chosen main image of a prop card).
+    feature)}, optional refs [asset ids] (a photo of the person, the chosen main image of a prop card), or from_lora
+    <LoRA id> (since 1.9.15): then the main image is made with that LoRA in the model it fits (Qwen-Image-2512) and the
+    other views in FLUX 3 from it.
     Flow measured in a music video: role "main" first (several candidates, choose one with studio_command
     "character.image" {id, image_id, chosen: true}); then each other view on its own with the chosen main image as the
     first reference, never all views in one picture (heads came out 90-140 px there and the eyes broke). Roles:
@@ -1504,7 +1590,8 @@ async def cast_generate(
         character_id: The card (characters[].id from studio_get).
         role: The view, see above; views other than "main" need a chosen main image.
         count: Candidates (1-4); default the card's setting, else 2.
-        model_id: Image model with reference images; default FLUX 3 Klein (recommended version on this card).
+        model_id: Image model with reference images; default FLUX 3 Klein (recommended version on this card), for the
+            main image of a card with a LoRA the model that takes the LoRA.
         seed: Fixed seed; default random.
         prompt: Own prompt for this run only; default the card's own prompt for the view or the template.
         wait: False returns the job_id at once; then job_status(job_id, wait_s=600).
@@ -1865,7 +1952,7 @@ async def expand_prompt(
         prompt: The short prompt, preferably in English.
         width, height: The planned image size -- the upsampler composes for it.
         reference_asset_ids: Optional images the upsampler looks at (FLUX 3 editing,
-            or the start image with target 'video_start').
+            the start image with target 'video_start' or 'minimax', for 'minimax' also the end image as the second one).
         target: 'image' (default), 'video' (Wan, LTX-Video: motion and camera),
             'video_sound' (LTX-2.5: also describes the sound), 'video_multishot' (LTX-2.5:
             2-4 shots in one clip, every cut written out, sound across the cuts), 'video_start' (image to
@@ -1874,9 +1961,11 @@ async def expand_prompt(
             sentence plus BPM, wordless choir at most; the length is added on generating)
             '3d' (an image prompt for one object without floor or shadow, then
             image_to_3d) or 'minimax' (MiniMax H3: its own three fields integrated_multimodal_description,
-            overall_soundscape, non_diegetic_music, speakers as (S1), spoken words in <d>[English] ...</d>; since 1.9.14
-            generate_video also converts a plain MiniMax prompt by itself unless minimax_format=False). Measured 3-12 s
-            each.
+            overall_soundscape, non_diegetic_music, speakers as (S1), spoken words in <d>[English] ...</d>. Pass the start
+            image: it is described first, then the action in time order, then the camera; quoted words stay verbatim in
+            their language, dialogue and music the idea does not name are left out. Since 1.9.14
+            generate_video also converts a plain MiniMax prompt by itself unless minimax_format=False, but that only
+            sorts the sentences and adds no detail). Measured 3-16 s each.
 
     Returns:
         prompt (as given), expanded (the full description), seconds.
@@ -2128,7 +2217,8 @@ async def generate_video(
 
     Args:
         prompt: What should be visible -- describe it in detail, including motion.
-            For image-to-video, describe only the motion; don't retell the image. Name what moves
+            For image-to-video, describe only the motion; don't retell the image (MiniMax H3 is the
+            exception: first the start image as it is, then the action, see guide('minimax')). Name what moves
             in the background too (water, smoke, rain, haze, lights; the street on a camera move):
             only what the prompt names moves, a night street with a locked-off camera stood still.
             LTX-2.5: one present-tense paragraph of 4-8 sentences (see the instructions:
@@ -2137,11 +2227,11 @@ async def generate_video(
             shots: write each cut out in prose ("A hard cut transitions to a close-up of
             ..."), 2-4 shots; expand_prompt(target='video_multishot') writes that form.
         width, height: Resolution. Empty = the model's preselection for the best result (LTX-2.5: 1920x1088;
-            MiniMax H3: its first size), otherwise 832x480, the cheapest Wan default. For image-to-video, match
+            MiniMax H3: 1920x1056 with quality='refine' where available), otherwise 832x480, the cheapest Wan default. For image-to-video, match
             the start image's aspect ratio where possible. Draft, then final (features.draft_final): check a take
             at the draft size and render the best one again with the same seed at the final size (MiniMax H3
-            1344x768 -> 1920x1088, on 16 GB measured for 73 frames with 20 steps in ~11 min and 15.1 GB, so only for
-            short clips; longer MiniMax clips or ones with a guide video stay at 1344x768 (do not upscale them); LTX-2.5 1280x704
+            1344x768 with quality='standard' -> 1920x1056 with quality='refine'; clips with a guide video stay at
+            1344x768 (do not upscale them); LTX-2.5 1280x704
             standard ->
             1920x1088 dfr). Faces under ~150 px lose their pupils at 768p (32 px per token); the final size keeps them,
             or recompute_face with the original photo (3 s in ~75 s; clips without speech only); with speech
@@ -2196,6 +2286,12 @@ async def generate_video(
             about twice the time (5 s: about 330 instead of 160 s). Empty = 'dfr' when the model preselects
             it and features.dfr is true, else 'standard'; tell the user the time. Not with an end image, a
             loop or guide_asset_id (empty then means 'standard').
+            MiniMax H3 FL2VA with tela: 'refine' (since 1.9.15, features.refine; "Best picture"): two passes, motion
+            and sound at 1280x704, then NVIDIA's refiner at about 2 MP (width/height only set the aspect ratio).
+            Measured on an RTX 5060 Ti: 5.2 s at 1920x1056 in 6:35 min, clearly sharper faces, hair and fabric than one
+            pass at 1080p (12:32 min) or 1344x768 (5:06 min). Empty = 'refine' when the model preselects it and no
+            smaller size is given; 'standard' = one pass, the draft. Needs two extra files (features.missing.refine,
+            about 4.5 GB, ask first). Then finalize_video for the chosen take.
         temporal_upscale: LTX-2.5 with quality='dfr': double frame rate at the same
             duration (24 -> 48 fps).
         fast_decode: LTX-2.5: decode with the convolutional VAE (features.fast_decode), measured 5 s at 1080p in
@@ -2263,8 +2359,9 @@ async def generate_video(
     """
     d = await _video_defaults(model_id)
     if quality is None:
-        # DFR geht nicht mit Endbild, Schleife oder Layout-Video; wer eines gibt, bekommt Standard (wie im Studio)
-        quality = "standard" if end_image_asset_id or loop or guide_asset_id else d["quality"]
+        # DFR geht nicht mit Endbild, Schleife oder Layout-Video; wer eines gibt, bekommt Standard (wie im Studio).
+        # None (MiniMax H3) ergänzt der Server; das Endbild geht dort auch in „Bestes Bild“
+        quality = "standard" if d["quality"] and (end_image_asset_id or loop or guide_asset_id) else d["quality"]
     payload = {
         "prompt": prompt, "negative_prompt": negative_prompt,
         "width": width or d["width"], "height": height or d["height"], "frames": frames or d["frames"],
@@ -2282,9 +2379,10 @@ async def generate_video(
         "project_id": project_id, "audio_prompt": audio_prompt, "ignore_busy_gpu": ignore_busy_gpu,
     }
     out = await _generate("/api/generate/video", payload, ctx, wait=wait)
-    # Seit 1.9.8: Prompt-Fallen (Untertitel, verneinte Musik/Schnitte) melden, damit der nächste Take sie nicht hat
+    # Seit 1.9.8: Prompt-Fallen (Untertitel, verneinte Musik/Schnitte) melden, damit der nächste Take sie nicht hat; für
+    # MiniMax H3 eigene Hinweise (Verneintes, fehlende Kamera, knappe Beschreibung)
     from .prompt_check import warnings_payload
-    return {**out, **warnings_payload(prompt)}
+    return {**out, **warnings_payload(prompt, await _model_family("video", model_id))}
 
 
 # Zusaetze, die ein Bild fuer die 3D-Rekonstruktion brauchbar machen. Ohne sie
@@ -2622,13 +2720,19 @@ async def guide(topic: str = "studio") -> dict[str, Any]:
 
 
 @server.tool()
-async def ask_user_choice(title: str, groups: list[dict[str, Any]], intro: str = "",
+async def ask_user_choice(title: str, groups: list[dict[str, Any] | str], intro: str = "",
                           project_id: str | None = None) -> dict[str, Any]:
-    """Lets the user choose between candidates you made (since 1.9.11): NVAI-open opens a window with every group side
-    by side, a magnifier at full resolution, a large view, a note per group and "None fits". Use it before every video
-    run for start and end images, and for anything else the user should pick (character pictures, takes, voices,
-    music). Picks made by an agent alone often missed what the user had in mind (crossed eyes, wrong details), so do
-    not choose yourself; look at the candidates with view_asset first and put what you noticed into each note.
+    """Lets the user compare and choose between versions you made (since 1.9.11): NVAI-open opens a window with every
+    group side by side, a magnifier at full resolution, a large view, a note per group and "None fits". "Compare" (since
+    1.9.15) puts pictures or videos on top of each other: number keys switch at the same spot and, for videos, at the
+    same moment, at 100 or 200 % -- the way to judge drafts, takes and settings.
+
+    Use it whenever there are two or more versions of something: start and end images before every video run, drafts,
+    takes, the same clip with another seed, setting or model, before and after a change (put the old version into
+    "compare"), character pictures, voices, music. Do not send the user a list of file paths or a page of your own
+    instead. Picks made by an agent alone often missed what the user had in mind (crossed eyes, wrong details), so do
+    not choose yourself; look at the candidates with view_asset first and put what you noticed into each note. For a
+    fair comparison change one thing at a time and name it in the label ("seed 7", "with start image", "refine").
 
     Then call choice_result(round_id, wait_s=600) until status is "answered" (the user may take a while; keep
     waiting, do not ask again). The answer lists per group the chosen asset ids, the user's note and whether the group
@@ -2637,10 +2741,11 @@ async def ask_user_choice(title: str, groups: list[dict[str, Any]], intro: str =
     Args:
         title: Heading of the window, e.g. "Arctic storm, round 1: start images".
         groups: One per decision: {"id": "s1", "title": "Scene 1 · Calm before the storm", "text": optional hint,
-            "candidates": [asset ids, or {"asset_id", "label", "note"}], "compare": optional pictures shown for
-            comparison only (the current start image, the shot before), "multi": true to allow several picks,
+            "candidates": [asset ids, or {"asset_id", "label", "note"}], "compare": optional pictures or clips shown for
+            comparison only (the current start image, the version before), "multi": true to allow several picks,
             "scene_id" + "apply": "start_image" (set the pick as the scene's start image) or "take" (choose the pick as
-            the scene's take) to enter the pick in the Studio project right away}.
+            the scene's take) to enter the pick in the Studio project right away}. For a single decision a plain list
+            of asset ids is enough (since 1.9.15).
         intro: A few sentences above the groups: what to choose and what happens next.
         project_id: The Studio project, needed for "apply".
     """
@@ -3275,11 +3380,21 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
                     first edit.conform and again after it was deleted
       track.update  id, hidden (video picture off), muted (sound off) -- both also apply to the export
       batch         commands=[{command, params}] as one undo step
-      project.update name, width, height, fps
+      project.update name, width, height, fps, video_quality ("dfr" = best: LTX-2.5 with DFR, MiniMax H3 in two
+                    passes at 1080p; "standard" = faster; a scene differs with params.quality), loras
+                    [{model_id, strength}] = the look of the whole project (replaces the list): used by default in
+                    every image and video scene whose model they fit, also in its start image; a scene switches one
+                    off with params.loras_off [model_id]
       character.add name, loras [{model_id, strength}] (the character's look; per scene the LoRAs that fit the
                     scene's model are used and their trigger words go in front of the prompt), and a voice like a
                     voice scene: voice (description), voice_from (a voice scene whose take is the reference),
                     voice_asset_id + voice_text (a recording), language. Returns its id.
+                    from_lora <LoRA id> (since 1.9.15) makes the character from a LoRA: name, strength and, if it was
+                    trained in NVAI-open, main image and description; add a description with the colors otherwise.
+                    scene <scene id> puts it into that scene. A scene switches a card's LoRA off with
+                    params.loras_off; the start image then follows the card's pictures. Two characters from two
+                    LoRAs mix in one picture (2 of 2 measured): give both cards a main image, FLUX 3 then draws
+                    them from the pictures.
                     character.update id + any of these (loras replaces the list); character.delete id
                     Assign it: image/video scenes params.characters=[ids] (who is in the picture), voice scenes
                     params.character=id (who speaks, with the character's voice), video scenes
@@ -3354,9 +3469,10 @@ async def studio_reformat(project_id: str, format: str = "9:16", name: str = "",
 async def studio_start_image(project_id: str, scene_id: str, wait: bool = True,
                              ctx: Context | None = None) -> dict[str, Any]:
     """Makes the start image of a Studio video scene the way the app's "Generate start image" does (since 1.9.1): two
-    variants with the recommended image model in the project folder. The scene's character cards (params.characters
-    with pictures; params.cast_views {card id: [views]} picks the views, default close-up + main image for people)
-    go in as reference images with their descriptions, their LoRAs and trigger words too. When done, every variant is
+    variants in the project folder, with the image model that keeps most of the scene's character cards
+    (params.characters): Qwen-Image-2512 for a card with a LoRA it takes, FLUX 3 with the pictures as references
+    otherwise, also for two cards with different LoRAs, which would mix (params.cast_views {card id: [views]} picks the views, default close-up + main image for people). Their
+    descriptions and trigger words go in front of the prompt. When done, every variant is
     measured (distance between the eyes at 1080 rows) and the one with the clean, larger face becomes the scene's
     params.image_asset_id: the first, unless its main face is under 40 px. Check the result with view_asset. If every
     face is too small, write the prompt closer (medium shot or closer, only the people the shot needs) and run it

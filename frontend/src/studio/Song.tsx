@@ -119,8 +119,8 @@ export function SongSyncBox({ p, s, model, update }: {
       </div>
       {mode !== 'off' && song && from != null && (
         <p className="small">
-          {t(`LTX-2.5 bekommt ${mode === 'backing' ? 'die Begleitung von ' : ''}„${songName(p, song)}“ ab ${decimal(Math.max(0, from - lead).toFixed(1))} s als Ton (${decimal(lead.toFixed(1))} s Vorlauf vor der Szene). Im Schnitt liegt der Clip stumm über dem Song.`,
-            `LTX-2.5 gets ${mode === 'backing' ? 'the backing of ' : ''}"${songName(p, song)}" from ${decimal(Math.max(0, from - lead).toFixed(1))} s as its sound (${decimal(lead.toFixed(1))} s lead-in before the scene). In the edit the clip lies muted over the song.`)}
+          {t(`LTX-2.5 bekommt ${mode === 'backing' ? t('die Begleitung von ', 'the backing of ') : ''}„${songName(p, song)}“ ab ${decimal(Math.max(0, from - lead).toFixed(1))} s als Ton (${decimal(lead.toFixed(1))} s Vorlauf vor der Szene). Im Schnitt liegt der Clip stumm über dem Song.`,
+            `LTX-2.5 gets ${mode === 'backing' ? t('die Begleitung von ', 'the backing of ') : ''}"${songName(p, song)}" from ${decimal(Math.max(0, from - lead).toFixed(1))} s as its sound (${decimal(lead.toFixed(1))} s lead-in before the scene). In the edit the clip lies muted over the song.`)}
         </p>
       )}
       {mode === 'backing' && (song ?? anySong) && sep?.status !== 'done' && (

@@ -1,9 +1,32 @@
 /* Reiter „Generieren“ im Konzept „NVAI im Fluss“ (Bildschirme B und C): Weg mit seinen Feldern, Chips mit Auswahl,
    Knopfleiste mit Zeit, Phasen und nächste Schritte. Gemeinsame Bausteine stehen in flow.css, Farben in styles.css. */
 
+/* ---------------------------------------------------------------- Ein Rhythmus für die ganze Spalte
+   Überschriften und Klappen sehen gleich aus und haben denselben Abstand, Erklärungen stehen dicht an ihrem Feld (Nutzer
+   22.12.2026: „spacing ist komisch und layout und sortierung ein bisschen durcheinander“). Reihenfolge: Weg, Prompt,
+   Negativ, Zusätze · Modell, LoRAs · Ablegen in, Figuren, Person, Zusätze · Feineinstellung · Knopf */
+.controls h3, .controls .gen-target > span,
+.controls .lora-picker > summary, .controls .flow-fine > summary, .controls .mesh-from-text > summary {
+  margin: 0; font-size: 12px; font-weight: 600; line-height: 18px; text-transform: uppercase; letter-spacing: 0.6px;
+  color: var(--muted);
+}
+.controls h3 { margin: 16px 0 6px; font-size: 12px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.6px; }
+.controls h3 .h3-note, .controls summary .muted, .controls summary .h3-note, .controls summary .gen-fine-set { font-weight: 400; }
+.controls .lora-picker, .controls .flow-fine, .controls .mesh-from-text { margin: 12px 0 0; }
+.controls .lora-picker[open] > summary, .controls .flow-fine[open] > summary, .controls .mesh-from-text[open] > summary { margin-bottom: 6px; }
+.controls summary:hover { color: var(--text); }
+.controls .gen-target { margin: 16px 0 0; gap: 6px; font-size: inherit; }
+.controls .hint { margin: 6px 0; }
+.controls .model-tip { margin: 8px 0; }
+.controls .model-info { margin: 6px 0 0; }
+.controls .recommend { margin: 0 0 12px; }
+
 /* ---------------------------------------------------------------- Weg und seine Felder */
-.gen-way { display: grid; gap: 8px; margin: 2px 0 8px; }
-.gen-way .flow-seg { justify-self: start; max-width: 100%; }
+.gen-way { display: grid; gap: 8px; margin: 16px 0 0; }
+.controls .gen-way > h3, .controls .gen-extras > h3 { margin: 0; }
+.gen-way .flow-seg, .gen-way > .flow-chip { justify-self: start; max-width: 100%; }
+.ref-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.ref-actions > .sheet-form { flex: 1 0 100%; }
 .gen-slots { display: grid; gap: 6px; }
 .gen-slot { min-height: 60px; padding: 4px 8px; }
 .gen-slot.filled { border-style: solid; border-color: var(--line); }
@@ -37,15 +60,26 @@
 .gen-chip-pick:focus-within, .gen-chip-num:focus-within { outline: 2px solid var(--accent-dim); outline-offset: 1px; }
 .gen-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 24em; }
 .gen-chip-caret { font-size: 10px; opacity: 0.8; }
+.gen-chips .gen-chip-num { gap: 3px; padding: 3px 4px; }
+.gen-chip-num label { display: inline-flex; align-items: baseline; gap: 4px; cursor: text; }
 .gen-chip-num input {
-  width: 3.6em; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: right;
+  width: auto; field-sizing: content; min-width: 1.1em; max-width: 4em; padding: 0; border: 0; background: none;
+  color: inherit; font: inherit; text-align: right; appearance: textfield;
 }
+.gen-chip-num input::-webkit-inner-spin-button { display: none; }
+@supports not (field-sizing: content) { .gen-chip-num input { width: 2.2em; } }
+.gen-chip-num button {
+  display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: var(--muted); font: 600 14px/1 'Segoe UI', system-ui, sans-serif; cursor: pointer;
+}
+.gen-chip-num button:hover:not(:disabled) { background: var(--line); color: var(--text); }
+.gen-chip-num button:disabled { opacity: 0.35; cursor: default; }
 .gen-chip-num input:focus { outline: none; border: 0; }
 .gen-chip-alt { color: var(--muted); }
 .gen-chip-pick.ok .gen-chip-alt, .gen-chip-pick.info .gen-chip-alt { color: var(--muted); }
 
 /* Zusätze, die zum Weg passen (Zeitlupe, Ton vorgeben, Länge automatisch, Multishot) */
-.gen-extras { display: grid; gap: 6px; margin: 12px 0 2px; }
+.gen-extras { display: grid; gap: 6px; margin: 16px 0 0; }
 .gen-extras button.flow-chip[aria-pressed="true"] { border-color: var(--accent-dim); color: #b6e35f; }
 .gen-extras .gen-muted-line { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
 
@@ -88,3 +122,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .gen-slot { transition: border-color 0.15s ease, background-color 0.15s ease; }
 }
+/* Aussehen des Projekts aus „Ablegen in“ (seit 1.9.15): seine LoRAs, die zum Modell passen, mit einem Klick */
+.gen-looks { display: grid; gap: 5px; margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.gen-looks .flow-row { gap: 5px; }

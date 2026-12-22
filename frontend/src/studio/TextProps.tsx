@@ -4,6 +4,7 @@
 // Keys für Lage, Größe, Deckkraft und Drehung am Abspielkopf.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, TPS, type StudioFonts, type StudioProject, type StudioText } from '../api'
+import { NumSlider } from '../components/NumSlider'
 import { t } from '../i18n'
 import { Section } from './Section'
 import { decimal, frameTicks, sec, snapFrame } from './time'
@@ -23,25 +24,12 @@ type Command = (command: string, params: Record<string, unknown>) => Promise<any
 const label = (pair: [string, string] | undefined, fallback: string) => (pair ? t(pair[0], pair[1]) : fallback)
 const r3 = (v: number) => Math.round(v * 1000) / 1000
 
-/** Schieberegler mit Zahl; schickt erst beim Loslassen. `factor` zeigt Anteile als Prozent. */
-function NumRange({ name, value, min, max, step, factor = 1, unit = '', onCommit, disabled = false }: {
-  name: string; value: number; min: number; max: number; step: number; factor?: number; unit?: string
+/** Regler der Texteigenschaften; `reset` ist die Vorgabe eines neuen Textes (studio.TEXT_DEFAULTS) */
+function NumRange({ name, onCommit, ...rest }: {
+  name: string; value: number; min: number; max: number; step: number; reset: number; factor?: number; unit?: string
   onCommit: (v: number) => void; disabled?: boolean
 }) {
-  const [draft, setDraft] = useState<number | null>(null)
-  const v = draft ?? value
-  const commit = () => {
-    if (draft !== null && Math.abs(draft - value) > 1e-9) onCommit(r3(draft))
-    setDraft(null)
-  }
-  const shown = decimal(String(Math.round(v * factor * 10) / 10))
-  return (
-    <label className={`st-field st-num-range${disabled ? ' st-disabled' : ''}`}>
-      <span>{name}: {shown}{unit}</span>
-      <input type="range" min={min} max={max} step={step} value={v} disabled={disabled}
-        onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
-    </label>
-  )
+  return <div className="st-num-range"><NumSlider label={name} onChange={(v) => onCommit(r3(v))} {...rest} /></div>
 }
 
 /** Farbwahl: schickt erst, wenn der Wähler eine Weile ruht (sonst ein Befehl je Mausbewegung). */
@@ -159,7 +147,7 @@ export function TextProps({ p, x, playhead, onCommand, onPlayhead }: {
             {kinds.map((k) => <option key={k} value={k}>{label(TEXT_ANIM_LABEL[k], k)}</option>)}
           </select>
         </label>
-        <NumRange name={t('Dauer', 'Length')} value={an.seconds} min={0} max={3} step={0.05} unit=" s" disabled={an.kind === 'none'}
+        <NumRange name={t('Dauer', 'Length')} value={an.seconds} min={0} max={3} step={0.05} reset={0.4} unit=" s" disabled={an.kind === 'none'}
           onCommit={(v) => update({ [which]: { kind: an.kind, seconds: v } })} />
       </div>
     )
@@ -211,7 +199,7 @@ export function TextProps({ p, x, playhead, onCommand, onPlayhead }: {
         <Toggle on={x.uppercase} title={t('Großbuchstaben', 'Upper case')} onClick={() => update({ uppercase: !x.uppercase })}>AA</Toggle>
       </div>
       <div className="st-grid2">
-        <NumRange name={t('Größe', 'Size')} value={x.size} min={0.01} max={0.3} step={0.005} factor={100} unit=" %"
+        <NumRange name={t('Größe', 'Size')} value={x.size} min={0.01} max={0.3} step={0.005} reset={0.08} factor={100} unit=" %"
           onCommit={(v) => update({ size: v })} />
         <ColorField name={t('Farbe', 'Colour')} value={x.color} onCommit={(v) => update({ color: v })} />
       </div>
@@ -226,15 +214,15 @@ export function TextProps({ p, x, playhead, onCommand, onPlayhead }: {
             </svg>
           </Toggle>
         ))}
-        <NumRange name={t('Zeilenabstand', 'Line height')} value={x.line_height} min={0.6} max={2.5} step={0.05} onCommit={(v) => update({ line_height: v })} />
-        <NumRange name={t('Laufweite', 'Tracking')} value={x.letter_spacing} min={-0.1} max={0.6} step={0.01} factor={100} unit=" %"
+        <NumRange name={t('Zeilenabstand', 'Line height')} value={x.line_height} min={0.6} max={2.5} step={0.05} reset={1.15} onCommit={(v) => update({ line_height: v })} />
+        <NumRange name={t('Laufweite', 'Tracking')} value={x.letter_spacing} min={-0.1} max={0.6} step={0.01} reset={0} factor={100} unit=" %"
           onCommit={(v) => update({ letter_spacing: v })} />
       </div>
 
       <Section id="text.look" title={t('Kontur, Schatten, Kasten', 'Outline, shadow, box')}
         summary={[x.stroke?.width > 0 && t('Kontur', 'outline'), x.shadow?.on && t('Schatten', 'shadow'), x.box?.on && t('Kasten', 'box')].filter(Boolean).join(', ') || t('nichts', 'none')}>
         <div className="st-grid2">
-          <NumRange name={t('Kontur', 'Outline')} value={x.stroke.width} min={0} max={0.3} step={0.005} factor={100} unit=" %"
+          <NumRange name={t('Kontur', 'Outline')} value={x.stroke.width} min={0} max={0.3} step={0.005} reset={0} factor={100} unit=" %"
             onCommit={(v) => update({ stroke: { width: v } })} />
           <ColorField name={t('Konturfarbe', 'Outline colour')} value={x.stroke.color} onCommit={(v) => update({ stroke: { color: v } })} />
         </div>
@@ -244,9 +232,9 @@ export function TextProps({ p, x, playhead, onCommand, onPlayhead }: {
         {x.shadow.on && (
           <div className="st-grid2">
             <ColorField name={t('Schattenfarbe', 'Shadow colour')} value={x.shadow.color} onCommit={(v) => update({ shadow: { color: v } })} />
-            <NumRange name={t('Deckkraft', 'Opacity')} value={x.shadow.opacity} min={0} max={1} step={0.05} factor={100} unit=" %" onCommit={(v) => update({ shadow: { opacity: v } })} />
-            <NumRange name={t('Weichheit', 'Blur')} value={x.shadow.blur} min={0} max={0.5} step={0.01} factor={100} unit=" %" onCommit={(v) => update({ shadow: { blur: v } })} />
-            <NumRange name={t('Versatz unten', 'Offset down')} value={x.shadow.dy} min={-0.3} max={0.3} step={0.01} factor={100} unit=" %" onCommit={(v) => update({ shadow: { dy: v } })} />
+            <NumRange name={t('Deckkraft', 'Opacity')} value={x.shadow.opacity} min={0} max={1} step={0.05} reset={0.6} factor={100} unit=" %" onCommit={(v) => update({ shadow: { opacity: v } })} />
+            <NumRange name={t('Weichheit', 'Blur')} value={x.shadow.blur} min={0} max={0.5} step={0.01} reset={0.08} factor={100} unit=" %" onCommit={(v) => update({ shadow: { blur: v } })} />
+            <NumRange name={t('Versatz unten', 'Offset down')} value={x.shadow.dy} min={-0.3} max={0.3} step={0.01} reset={0.05} factor={100} unit=" %" onCommit={(v) => update({ shadow: { dy: v } })} />
           </div>
         )}
         <label className="st-check">
@@ -255,9 +243,9 @@ export function TextProps({ p, x, playhead, onCommand, onPlayhead }: {
         {x.box.on && (
           <div className="st-grid2">
             <ColorField name={t('Kastenfarbe', 'Box colour')} value={x.box.color} onCommit={(v) => update({ box: { color: v } })} />
-            <NumRange name={t('Deckkraft', 'Opacity')} value={x.box.opacity} min={0} max={1} step={0.05} factor={100} unit=" %" onCommit={(v) => update({ box: { opacity: v } })} />
-            <NumRange name={t('Rand', 'Padding')} value={x.box.pad} min={0} max={1.5} step={0.05} factor={100} unit=" %" onCommit={(v) => update({ box: { pad: v } })} />
-            <NumRange name={t('Ecken', 'Corners')} value={x.box.radius} min={0} max={1} step={0.05} factor={100} unit=" %" onCommit={(v) => update({ box: { radius: v } })} />
+            <NumRange name={t('Deckkraft', 'Opacity')} value={x.box.opacity} min={0} max={1} step={0.05} reset={0.55} factor={100} unit=" %" onCommit={(v) => update({ box: { opacity: v } })} />
+            <NumRange name={t('Rand', 'Padding')} value={x.box.pad} min={0} max={1.5} step={0.05} reset={0.35} factor={100} unit=" %" onCommit={(v) => update({ box: { pad: v } })} />
+            <NumRange name={t('Ecken', 'Corners')} value={x.box.radius} min={0} max={1} step={0.05} reset={0.2} factor={100} unit=" %" onCommit={(v) => update({ box: { radius: v } })} />
           </div>
         )}
         <p className="muted small">{t('Maße in Prozent der Schriftgröße.', 'Sizes in percent of the font size.')}</p>
@@ -284,15 +272,15 @@ export function TextProps({ p, x, playhead, onCommand, onPlayhead }: {
           </p>
         )}
         <div className="st-grid2">
-          <NumRange name={t('Waagerecht', 'Horizontal')} value={st.x} min={-0.2} max={1.2} step={0.005} factor={100} unit=" %"
+          <NumRange name={t('Waagerecht', 'Horizontal')} value={st.x} min={-0.2} max={1.2} step={0.005} reset={0.5} factor={100} unit=" %"
             disabled={keyed(x, 'x') && !inside} onCommit={(v) => setValue('x', v)} />
-          <NumRange name={t('Senkrecht', 'Vertical')} value={st.y} min={-0.2} max={1.2} step={0.005} factor={100} unit=" %"
+          <NumRange name={t('Senkrecht', 'Vertical')} value={st.y} min={-0.2} max={1.2} step={0.005} reset={0.5} factor={100} unit=" %"
             disabled={keyed(x, 'y') && !inside} onCommit={(v) => setValue('y', v)} />
-          <NumRange name={t('Skalierung', 'Scale')} value={st.scale} min={0.1} max={4} step={0.05} factor={100} unit=" %"
+          <NumRange name={t('Skalierung', 'Scale')} value={st.scale} min={0.1} max={4} step={0.05} reset={1} factor={100} unit=" %"
             disabled={!inside} onCommit={(v) => setValue('scale', v)} />
-          <NumRange name={t('Deckkraft', 'Opacity')} value={st.opacity} min={0} max={1} step={0.05} factor={100} unit=" %"
+          <NumRange name={t('Deckkraft', 'Opacity')} value={st.opacity} min={0} max={1} step={0.05} reset={1} factor={100} unit=" %"
             disabled={keyed(x, 'opacity') && !inside} onCommit={(v) => setValue('opacity', v)} />
-          <NumRange name={t('Drehung', 'Rotation')} value={st.rotation} min={-180} max={180} step={1} unit=" °"
+          <NumRange name={t('Drehung', 'Rotation')} value={st.rotation} min={-180} max={180} step={1} reset={0} unit=" °"
             disabled={!inside} onCommit={(v) => setValue('rotation', v)} />
         </div>
         <p className="muted small">

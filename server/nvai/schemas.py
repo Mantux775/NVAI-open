@@ -10,8 +10,8 @@ JobKind = Literal["txt2img", "img2img", "txt2audio", "txt2video", "img2video", "
                   "expand_prompt", "restore", "studio_export", "vhs", "vhs_clean", "tts", "video_upscale",
                   # Gesicht nachrechnen (seit 28.11.2026, face_fix.py), Charakterblatt (seit 1.8.5, character_sheet.py)
                   "face_fix", "character_sheet",
-                  # Im Video tauschen (seit 1.8.7, video_edit.py)
-                  "video_edit",
+                  # Im Video tauschen (seit 1.8.7, video_edit.py), MiniMax-Clip finalisieren (seit 1.9.15, finalize.py)
+                  "video_edit", "video_finalize",
                   # Produktdruck wiederherstellen (seit 2.12.2026, text_restore.py, nur CPU)
                   "text_restore",
                   # Startbild aus Greenscreen (seit 1.9.3, greenscreen.py, nur CPU)
@@ -281,10 +281,12 @@ class GenerateVideoRequest(BaseModel):
     end_image_asset_id: str | None = Field(
         None, description="LTX-2.5: Endbild (letzter Frame); mit image_asset_id ein Uebergang")
     loop: bool = Field(False, description="LTX-2.5: Schleife -- das Startbild ist auch das Endbild")
-    quality: Literal["standard", "full", "dfr"] = Field(
-        "standard", description="LTX-2.5: dfr = Diffusion Fidelity Rendering, mehr Detail, langsamer; "
-                                "full = Versuch, eine Stufe in voller Aufloesung (gemessen nicht "
-                                "durchgehend schaerfer, 56 % laenger)")
+    quality: Literal["standard", "full", "dfr", "refine"] | None = Field(
+        None, description="LTX-2.5: dfr = Diffusion Fidelity Rendering, mehr Detail, langsamer; "
+                          "full = Versuch, eine Stufe in voller Aufloesung (gemessen nicht "
+                          "durchgehend schaerfer, 56 % laenger). MiniMax H3 (features.refine, seit 1.9.15): refine = "
+                          "zwei Durchgaenge mit NVIDIAs Refiner, 1920 x 1056 bzw. 1056 x 1920. Ohne Angabe: standard, bei "
+                          "MiniMax die Vorwahl des Modells, wenn width/height fehlen oder zu refine passen")
     temporal_upscale: bool = Field(
         False, description="LTX-2.5 mit quality=dfr: doppelte Bildrate bei gleicher Dauer (24 -> 48 fps)")
     fast_decode: bool = Field(
@@ -504,6 +506,18 @@ class TextRestoreRequest(BaseModel):
                                    "liegt es im Ordner des Quellvideos")
 
 
+class FinalizeVideoRequest(BaseModel):
+    """MiniMax-Clip finalisieren (seit 1.9.15, finalize.py): Ein Clip aus „Bestes Bild“ (quality=refine) behaelt das Latent
+    seines ersten Durchgangs (meta.latent). Daraus rechnet nur der zweite Durchgang neu, mit den vollen Stufen von NVIDIAs
+    Refiner: schaerfer, aber Mund und Lider bewegen sich weniger. Deshalb kommen Lippen und Augen aus dem Clip selbst."""
+    asset_id: str = Field(..., description="Der Clip: ein Video-Asset mit meta.latent")
+    lips: bool = Field(True, description="Mund und Augen aus dem Clip uebernehmen (nur CPU, rund 30 s je 5 s). False = "
+                                         "alles aus dem neuen Durchgang, etwa ohne Gesicht oder ohne Sprache")
+    project_id: str | None = Field(
+        None, description="Studio-Projekt: Das Ergebnis kommt in seinen Ordner. Ohne Angabe liegt es im Ordner des Clips")
+    ignore_busy_gpu: bool = Field(False, description="Auch rechnen, wenn ein fremdes Programm die GPU belegt")
+
+
 class UpscaleVideoRequest(BaseModel):
     """Video hochskalieren (seit 0.5.23): RelayVSR verdoppelt Breite und Hoehe eines fertigen Videos, Ton und
     Bildrate bleiben (jobs._video_upscale). Gelesen wird die verlustfreie Kopie, wenn das Video eine hat."""
@@ -617,7 +631,8 @@ class ExpandPromptRequest(BaseModel):
                     "und Ton), video_start (nur Bewegung, liest das Startbild in "
                     "reference_asset_ids mit), sfx (Stable Audio), music (wie music_sa3), "
                     "3d (Bild fuer ein Mesh: ein Objekt, kein Boden, kein Schatten), minimax (MiniMax H3: drei Felder "
-                    "im Format von MiniMax, Sprecher (S1), Gesprochenes in <d>[Sprache] ...</d>)",
+                    "im Format von MiniMax, Sprecher (S1), Gesprochenes in <d>[Sprache] ...</d>; liest das Startbild "
+                    "und ein Endbild in reference_asset_ids mit)",
     )
     width: int = Field(1024, ge=256, le=2560, multiple_of=8,  # wie GenerateImageRequest (HiDream-O1 bis 2560)
                        description="Geplantes Format -- der Upsampler richtet den Bildaufbau danach")
@@ -625,7 +640,7 @@ class ExpandPromptRequest(BaseModel):
     reference_asset_ids: list[str] = Field(
         default_factory=list, max_length=10,
         description="Optional: Bilder, die der Upsampler mitliest (Bearbeiten mit FLUX 3, "
-                    "Startbild bei video_start)",
+                    "Startbild bei video_start, Startbild und Endbild bei minimax)",
     )
 
 

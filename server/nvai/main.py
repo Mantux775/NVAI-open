@@ -35,7 +35,7 @@ from . import scenario
 from .i18n import t
 from . import gpu as gpu_info
 from . import audiocpp, engine, sdcpp, update
-from . import gpu_busy, selection, vram_guard
+from . import card_change, gpu_busy, selection, vram_guard
 from .schemas import (
     Asset,
     DeleteResult,
@@ -52,6 +52,7 @@ from .schemas import (
     GenerateAudioRequest,
     GenerateImageRequest,
     GenerateSpeechRequest,
+    FinalizeVideoRequest,
     GenerateVideoRequest,
     Job,
     ModelInfo,
@@ -70,6 +71,7 @@ from .schemas import (
 )
 from . import vhs  # noqa: E402  (registriert die Auftraege vhs und vhs_clean)
 from . import face_fix  # noqa: E402,F401  (Auftrag face_fix: Gesicht nachrechnen, seit 28.11.2026)
+from . import finalize  # noqa: E402  (Auftrag video_finalize: MiniMax-Clip finalisieren, seit 1.9.15)
 from . import video_edit  # noqa: E402,F401  (Auftrag video_edit: Im Video tauschen, seit 1.8.7)
 from . import character_sheet  # noqa: E402,F401  (Auftrag character_sheet: Charakterblatt, seit 1.8.5)
 from . import text_restore  # noqa: E402,F401  (Auftrag text_restore: Produktdruck wiederherstellen, 2.12.2026)
@@ -101,8 +103,12 @@ async def lifespan(app: FastAPI):
         traceback.print_exc()
     await jobs.start()
     lora_train.start_scheduler()  # vorgemerkte LoRA-Trainings zur Startzeit einreihen
-    # Ohne CUDA/ROCm: Vulkan-Engines nachladen, die das Setup nicht einrichten konnte (GitHub-Issue #3)
+    # Andere Grafikkarte als bei der Einrichtung (seit 1.9.15, card_change.py): beim ersten Start die Karte merken, bei
+    # einer neuen die Vulkan-Nummer neu bestimmen. Danach ohne CUDA/ROCm: Vulkan-Engines nachladen, die das Setup nicht
+    # einrichten konnte (GitHub-Issue #3)
     try:
+        await asyncio.to_thread(engine.recheck_card)
+        await asyncio.to_thread(card_change.remember)
         engine.start_repair()
     except Exception:  # noqa: BLE001 - der Server soll trotzdem starten
         traceback.print_exc()
@@ -235,6 +241,10 @@ API_FEATURES = [
     "tela_int4",         # INT4-Fassung (W4A8) für tela auf RTX 30/40 mit höchstens 32 GB RAM, optionale Datei tela_int4 (1.9.12)
     "wizard_licensed",   # Assistent: Modelle mit Lizenzgrenze (MiniMax H3) mit bestätigter Lizenz, sonst license_hidden (1.9.12)
     "reference_stills",  # Standbilder aus einem Video als Referenzbilder: POST /api/video/reference-stills (1.9.14)
+    "card_change",       # Andere Grafikkarte als bei der Einrichtung: health.card_setup, GET /api/setup → state.card,
+                         # POST /api/setup/runtime (umstellen), PUT /api/setup {"later": true} (1.9.15)
+    "minimax_refine",    # MiniMax H3 „Bestes Bild“: quality "refine" (features.refine), zwei Durchgänge mit NVIDIAs Refiner;
+                         # POST /api/video/finalize (Auftrag video_finalize), auch …/studio/projects/{pid}/finalize (1.9.15)
 ]
 
 
@@ -490,10 +500,28 @@ async def setup_get(analyze: bool = True, plan: bool = True) -> dict[str, Any]:
 
 @app.put("/api/setup")
 async def setup_put(body: dict[str, Any]) -> dict[str, Any]:
-    """Assistent abgeschlossen: Modus (auto, expert) und Aufgaben mit der laufenden Version merken."""
+    """Assistent abgeschlossen: Modus (auto, expert) und Aufgaben mit der laufenden Version merken. later (seit 1.9.15):
+    „Später“, wenn für eine neue Grafikkarte umzustellen wäre; der Hinweis bleibt, öffnet sich aber nicht mehr."""
     tasks = body.get("tasks")
     return await asyncio.to_thread(setup_assistant.save, body.get("mode"),
-                                   [str(x) for x in tasks] if isinstance(tasks, list) else None)
+                                   [str(x) for x in tasks] if isinstance(tasks, list) else None, bool(body.get("later")))
+
+
+@app.post("/api/setup/runtime")
+async def setup_runtime(request: Request, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Auf die neue Grafikkarte umstellen (seit 1.9.15, card_change.py; GitHub-Issue #10): startet das Setup-Skript in
+    einem eigenen Fenster. Es beendet NVAI-open, lädt PyTorch bzw. die Vulkan-Engines für diese Karte und startet
+    NVAI-open neu. {"vendor": "intel", "index": 0}: vorher diese Karte wählen (GET /api/gpus → cards). Nur vom eigenen
+    Rechner; 409, solange ein Auftrag oder ein Download läuft."""
+    if not _is_local(request.headers, request.client):
+        raise HTTPException(403, t("Umstellen geht nur vom eigenen Rechner aus.", "Switching is only allowed from this computer."))
+    if any(j.status in ("running", "queued") for j in db.list_jobs(limit=1000, active=True)):
+        raise HTTPException(409, t("Gerade läuft oder wartet ein Auftrag oder ein Download. Danach noch einmal versuchen.",
+                                   "A job or a download is running or waiting. Please try again afterwards."))
+    try:
+        return await asyncio.to_thread(card_change.start_setup, (body or {}).get("vendor"), (body or {}).get("index"))
+    except (ValueError, OSError) as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.get("/api/update")
@@ -518,8 +546,14 @@ async def shutdown(request: Request) -> dict[str, Any]:
     return {"ok": True}
 
 
+_STARTED = round(time.time(), 1)
+
+
 @app.get("/api/health")
 async def health(gpu: bool = False) -> dict[str, Any]:
+    # ?gpu=1 merken, bevor gpu unten die Karte heißt: Von 1.9.11 bis 1.9.14 war es dadurch immer wahr, und bei offener
+    # Seite zählte ein PowerShell-Aufruf alle 10 s die GPU-Prozesse (3 bis 4 s; so lange blieb die Leiste beim Laden leer)
+    fresh = gpu
     # Die Statusabfragen gehen an Dienste, die meist gar nicht laufen -- ComfyUI und
     # die beiden Mesh-Worker. Nacheinander liefen sie jeweils in ihren Timeout und
     # summierten sich auf ueber acht Sekunden, waehrend das Frontend beim Start
@@ -579,7 +613,9 @@ async def health(gpu: bool = False) -> dict[str, Any]:
         # lagert Grafikspeicher aus (vram_guard)
         "gpu_now": await asyncio.to_thread(vram_guard.sample),
         # Fremde Prozesse auf der GPU (seit 1.9.11): ?gpu=1 prüft neu (rund 3 s), sonst das letzte Ergebnis
-        "gpu_busy": await asyncio.to_thread(gpu_busy.check, False) if gpu else gpu_busy.last(),
+        "gpu_busy": await asyncio.to_thread(gpu_busy.check, False) if fresh else gpu_busy.last(),
+        # Startzeit dieses Servers (seit 1.9.15): Die Oberfläche erkennt daran nach dem Umstellen den neuen
+        "started_at": _STARTED,
         "comfy_restart_pending": comfy.restart_pending,
         "active_models": await asyncio.to_thread(registry.get_active_models),  # kann Hugging Face fragen, s. o.
         "queue_depth": jobs.queue_depth(),
@@ -592,6 +628,8 @@ async def health(gpu: bool = False) -> dict[str, Any]:
         # Keine Karte, auf der PyTorch rechnet: ComfyUI laeuft auf dem Prozessor (GitHub-Issue #3); die Oberflaeche warnt
         # oben in der Leiste. {"reason": "amd_unsupported" | "no_gpu_compute", "cards": [...]} oder None.
         "cpu_mode": await asyncio.to_thread(gpu_info.cpu_mode),
+        # Andere Grafikkarte als bei der Einrichtung (seit 1.9.15): kind setup | missing | driver | new, title, text, action
+        "card_setup": await asyncio.to_thread(card_change.status),
         # Karten ohne CUDA/ROCm: Bilder und Videos ueber die Vulkan-Engine (stable-diffusion.cpp, Video seit 0.5.34,
         # Bilder seit 0.5.35), Ton und Sprache ueber audio.cpp (seit 0.5.35)
         "vulkan_engine": await asyncio.to_thread(lambda: sdcpp.backend() == "vulkan"),
@@ -623,8 +661,8 @@ async def backend_start() -> dict[str, Any]:
     try:
         # ensure() statt start(): wartet, bis ComfyUI antwortet, und meldet sonst das Ende des Logs
         await comfy.MAIN.ensure()
-    except RuntimeError:
-        return {"started": False}
+    except RuntimeError as exc:
+        return {"started": False, "reason": str(exc)}
     return {"started": True}
 
 
@@ -667,6 +705,8 @@ async def get_gpus() -> dict[str, Any]:
     return {"gpus": _gpus_overview(), "assignment": gpu_info.assignment(),
             "recommended": gpu_info.recommended(), "auto": gpu_info.is_auto(),
             "vendor": gpu_info.vendor(),
+            # Alle eigenen Karten im Rechner, auch anderer Hersteller (seit 1.9.15): „Auf welcher Karte rechnen?“
+            "cards": await asyncio.to_thread(card_change.options), "chosen_vendor": gpu_info.chosen_vendor(),
             "separate_text_backend": gpu_info.separate_text_backend(),
             "upsampler": jobs.upsampler_fit()}
 
@@ -674,15 +714,26 @@ async def get_gpus() -> dict[str, Any]:
 @app.put("/api/gpus")
 async def put_gpus(body: dict[str, Any]) -> dict[str, Any]:
     """Neue Zuordnung speichern ({"image": 1, ...}, Teilangaben genuegen) oder mit
-    {"auto": true} zur automatischen Verteilung zurueck. Laufende Backends werden beendet und
-    starten beim naechsten Job auf der neuen Karte -- deshalb nur, wenn gerade nichts rechnet."""
+    {"auto": true} zur automatischen Verteilung zurueck. {"vendor": "intel", "index": 0} (seit 1.9.15) nimmt alles auf
+    diese Karte; braucht sie eine andere Einrichtung, geht das nur mit POST /api/setup/runtime (409). Laufende Backends
+    werden beendet und starten beim naechsten Job auf der neuen Karte -- deshalb nur, wenn gerade nichts rechnet."""
     if jobs.current_job_id():
         raise HTTPException(409, t("Gerade läuft ein Job. Danach noch einmal versuchen.",
                                    "A job is running. Please try again afterwards."))
+    want = body.get("vendor")
+    card = next((c for c in await asyncio.to_thread(card_change.options)
+                 if c["vendor"] == want and c["index"] == (body.get("index") or 0)), None)
+    if card is not None and not card["ready"]:
+        raise HTTPException(409, t(f"Für {card['name']} muss NVAI-open zuerst umgestellt werden.",
+                                   f"NVAI-open has to be switched to {card['name']} first."))
     try:
-        new = gpu_info.set_assignment(body)
+        new = await asyncio.to_thread(gpu_info.set_assignment, body)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    card_change.refresh()
+    if want is not None:
+        await asyncio.to_thread(card_change.acknowledge)  # selbst gewählt: die Karten im Rechner sind bekannt
+    await asyncio.to_thread(engine.recheck_card)  # Vulkan rechnet auf derselben Karte
     comfy.stop()
     for w in mesh_workers.all_workers():
         if await w.is_running():
@@ -702,13 +753,22 @@ async def get_engine() -> dict[str, Any]:
 @app.put("/api/engine")
 async def put_engine(body: dict[str, Any]) -> dict[str, Any]:
     """Wahl speichern ({"engine": "auto"|"comfyui"|"sdcpp", "sdcpp_backend": "auto"|"cuda"|"vulkan",
-    "minimax_engine": "auto"|"tela"|"comfyui"}, Teilangaben genuegen). Gilt ab dem naechsten Auftrag; fehlt das
-    Programm, laedt der Server es (state()["install"]). minimax_engine (seit 1.9.11, tela.py): Rechenweg fuer MiniMax H3."""
+    "minimax_engine": "auto"|"tela"|"comfyui", "vulkan_vram_gb": Zahl|null}, Teilangaben genuegen). Gilt ab dem naechsten
+    Auftrag; fehlt das Programm, laedt der Server es (state()["install"]). minimax_engine (seit 1.9.11, tela.py): Rechenweg
+    fuer MiniMax H3. vulkan_vram_gb (seit 1.9.15): wie viel Grafikspeicher sd.cpp ueber Vulkan belegen darf, null oder 0 =
+    automatisch (state()["vulkan_vram"]["recommended_gb"], aus dem freien Speicher ermittelt)."""
     from . import tela
     for key, allowed in (("engine", engine.ENGINES), ("sdcpp_backend", engine.BACKENDS),
                          ("minimax_engine", tela.ENGINES)):
         if body.get(key) is not None and body[key] not in allowed:
             raise HTTPException(400, f"{key}: {body[key]}")
+    if "vulkan_vram_gb" in body:
+        gb = body["vulkan_vram_gb"]
+        if gb is not None and (isinstance(gb, bool) or not isinstance(gb, (int, float)) or not 0 <= gb <= 1024):
+            raise HTTPException(400, f"vulkan_vram_gb: {gb}")
+        await asyncio.to_thread(engine.set_vulkan_vram, gb)
+        if not any(body.get(k) is not None for k in ("engine", "sdcpp_backend", "minimax_engine")):
+            return await asyncio.to_thread(engine.state)
     # RX 5000, RX 6500/6400 (seit 0.5.38, gpu.rocm_optional): Der Wechsel zwischen ComfyUI mit ROCm und Vulkan aendert, ob
     # ComfyUI und die Worker auf der Karte oder dem Prozessor rechnen; sie starten danach neu (wie PUT /api/gpus).
     restart = (body.get("engine") is not None and await asyncio.to_thread(gpu_info.rocm_optional) is not None
@@ -1261,6 +1321,22 @@ async def video_reference_stills(body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(422, str(e)) from e
 
 
+@app.post("/api/video/finalize", response_model=Job)
+async def finalize_video(req: FinalizeVideoRequest) -> Job:
+    """MiniMax-Clip finalisieren (seit 1.9.15, finalize.py): nur der zweite Durchgang neu, mit den vollen Stufen von NVIDIAs
+    Refiner, Lippen und Augen aus dem Clip."""
+    asset = db.get_asset(req.asset_id)
+    if asset is None:
+        raise HTTPException(404, t(f"Video nicht gefunden: {req.asset_id}", f"Video not found: {req.asset_id}"))
+    why = finalize.problem(asset)
+    if why:
+        raise HTTPException(409, why)
+    await _require_free_gpu(req.ignore_busy_gpu)
+    params = _job_params(req)
+    params.pop("ignore_busy_gpu", None)
+    return await jobs.submit("video_finalize", {**params, "prompt": asset.prompt or "", "model_id": asset.model_id})
+
+
 @app.post("/api/video/upscale", response_model=Job)
 async def upscale_video(req: UpscaleVideoRequest) -> Job:
     """Video hochskalieren (seit 0.5.23): RelayVSR verdoppelt Breite und Hoehe, Ton und Bildrate bleiben
@@ -1556,6 +1632,13 @@ async def generate_video(req: GenerateVideoRequest) -> Job:
     await _require_free_gpu(req.ignore_busy_gpu)
     params = _job_params(req)
     params.pop("ignore_busy_gpu", None)
+    entry = registry.get_entry(req.model_id or registry.get_active_model("video") or "")
+    if not {"width", "height"} & req.model_fields_set:
+        jobs.fill_recommended_size(params, entry)
+    if "fps" not in req.model_fields_set and entry is not None:
+        # Die 16 des Schemas gilt nur für Wan; LTX-2.5, Wan 2.2 TI2V u. a. rechnen mit 24 (bis 1.9.14 kam ohne Angabe
+        # auch dort ein Video mit 16 Bildern je Sekunde heraus)
+        params["fps"] = int(registry.features_for(entry).get("fps") or params["fps"])
     return await jobs.submit("txt2video", params)
 
 
@@ -1645,7 +1728,7 @@ async def expand_prompt(req: ExpandPromptRequest) -> ExpandPromptResult:
     Blockiert bis fertig. Laeuft in der GPU-Queue, wartet also hinter einem laufenden
     Bild. Der Job wird danach geloescht, damit der Verlauf nur Bilder zeigt.
     """
-    if jobs.prompt_upsampler() is None:
+    if jobs.prompt_upsampler() is None and not (req.target == "minimax" and jobs.minimax_writer()):
         raise HTTPException(409, t(
             "Prompt ausbauen braucht den Upsampler von FLUX 3 Image Klein. Bitte "
             "flux3-klein-nvfp4 (RTX 50) oder flux3-klein-int8 herunterladen.",
@@ -2042,6 +2125,14 @@ async def studio_text_restore(pid: str, body: dict[str, Any]) -> dict[str, Any]:
                                      body.get("mask_asset_id") or None,
                                      search_boxes=boxes if isinstance(boxes, dict) else None,
                                      soften=body.get("soften"), replace=body.get("replace") or None)
+
+
+@app.post("/api/studio/projects/{pid}/finalize")
+async def studio_finalize(pid: str, body: dict[str, Any]) -> dict[str, Any]:
+    """MiniMax-Take einer Szene finalisieren (seit 1.9.15, finalize.py): scene_id, wahlweise lips (Vorgabe true) und
+    ignore_busy_gpu. Nur Takes aus „Bestes Bild“ (scenes[].finalize); das Ergebnis wird ein neuer, gewählter Take."""
+    await _require_free_gpu(bool(body.get("ignore_busy_gpu")))
+    return await studio.finalize_take(pid, str(body.get("scene_id", "")), body.get("lips") is not False)
 
 
 @app.post("/api/studio/projects/{pid}/upscale")

@@ -4,11 +4,16 @@
 // unter der Modellwahl beim Generieren). Daten: GET /api/hardware (server/nvai/hardware.py, hardware.json).
 
 import { useEffect, useState } from 'react'
-import { api, type HardwareInfo } from '../api'
+import { api, type CardSetup, type HardwareInfo } from '../api'
+import { CardChangeBox } from './CardChange'
 import { EngineChoice, engineShort, useEngine } from './EngineChoice'
+import { GpuPicker, useGpusChanged } from './GpuPicker'
 import { t } from '../i18n'
 
 let cache: Promise<HardwareInfo | null> | null = null
+
+// Andere Karte gewählt (seit 1.9.15): beim nächsten Lesen neu holen, vor den Anzeigen angemeldet
+window.addEventListener('nvai-gpus', () => { cache = null })
 
 /** Einmal je Seitenaufruf laden; ein älterer Server ohne /api/hardware gibt null */
 export function loadHardware(): Promise<HardwareInfo | null> {
@@ -18,6 +23,7 @@ export function loadHardware(): Promise<HardwareInfo | null> {
 
 export function useHardware(): HardwareInfo | null {
   const [hw, setHw] = useState<HardwareInfo | null>(null)
+  useGpusChanged(() => { loadHardware().then(setHw) })
   useEffect(() => {
     let alive = true
     loadHardware().then((h) => alive && setHw(h))
@@ -69,8 +75,13 @@ function pathText(path: string | null): string {
     'The card is not in the catalog: recommendations follow memory and architecture, the times are for an RTX 5060 Ti.')
 }
 
-/** Abschnitt „Deine Hardware“ unter „Modelle“, zugeklappt wie die Speicherorte */
-export function HardwareSection() {
+/** Abschnitt „Deine Hardware“ unter „Modelle“, zugeklappt wie die Speicherorte. Steckt eine andere Karte im Rechner als bei
+ *  der Einrichtung (card, seit 1.9.15), steht das auch zugeklappt darunter. */
+export function HardwareSection({ card, onSwitching, onSetup }: {
+  card?: CardSetup | null
+  onSwitching?: () => void
+  onSetup?: () => void
+}) {
   const hw = useHardware()
   const [engine] = useEngine()
   const [open, setOpen] = useState(false)
@@ -87,8 +98,10 @@ export function HardwareSection() {
         <span className="muted small folder-summary">{summary}</span>
         <span className="muted">{open ? '▴' : '▾'}</span>
       </button>
+      {card && <CardChangeBox card={card} onSwitching={() => onSwitching?.()} onAssistant={onSetup} />}
       {open && (
         <div className="folder-body small">
+          <GpuPicker onSwitching={() => onSwitching?.()} />
           {/* Rechenweg (seit 0.5.35): ComfyUI oder stable-diffusion.cpp über CUDA/Vulkan, nur was hier läuft */}
           <EngineChoice />
           <p>{d.name

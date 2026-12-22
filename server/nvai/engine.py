@@ -73,16 +73,17 @@ PACKAGES: dict[str, dict[str, Any]] = {
     # tela (seit 1.9.11, tela.py): MiniMax H3 ohne ComfyUI auf NVIDIA RTX 30/40/50, BUSL-1.1, das feste Release mit der
     # SHA-256 von GitHub; dazu ffmpeg und ffprobe (Gyan 9.1, GPL), die tela für MP4 und Referenzvideos aufruft. Der
     # Paketaufbau bleibt (bin/, assets/, presets/): tela sucht seine Vorgaben neben bin/.
-    "tela": {"dir": "tela", "exe": "bin/tela.exe", "keep_layout": True, "exe_size": 0,
-             "url": "https://github.com/sfumato-ai/tela/releases/download/v0.5.25/", "files": [
+    # stamp: Fassung, wenn der Paketname in jedem Release gleich heißt (seit 1.9.15, sonst bliebe 0.5.25 liegen)
+    "tela": {"dir": "tela", "exe": "bin/tela.exe", "keep_layout": True, "exe_size": 0, "stamp": "tela-0.5.26",
+             "url": "https://github.com/sfumato-ai/tela/releases/download/v0.5.26/", "files": [
         ("tela-windows-x86_64-cu134.zip",
-         "615f7e5f58e0d6904fac2bbacbe83673f0e14868e56e6690ee2eb0c481d4b80f", 482604509),
+         "2c7bd3c4231fe8b67dcc29606f2ab6118b900084d6b5ede31d9263126f03fd8e", 485257715),
         ("ffmpeg-9.1-essentials_build.zip",
          "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd", 119467219,
          "https://github.com/GyanD/codexffmpeg/releases/download/9.1/")]},
 }
-# Fassung einer Engine (seit 1.8.1, current): engine.install und das Setup schreiben den Namen des ersten Pakets
-# hierher; ohne die Datei (Installationen bis 1.8.0) zählt die Größe des Programms (exe_size: sd-cli master-1247,
+# Fassung einer Engine (seit 1.8.1, current): engine.install und das Setup schreiben den Namen des ersten Pakets (bei
+# tela „stamp“) hierher; ohne die Datei (Installationen bis 1.8.0) zählt die Größe des Programms (exe_size: sd-cli master-1247,
 # audio.cpp 0.9.8-mr3, seit 1.9.9). Vorher reichte die Datei, und selbst geladene Engines blieben für immer auf
 # ihrem Stand. Ein neuer Paketname hier erneuert die Engine bestehender Installationen beim nächsten Start.
 STAMP = "nvai_package.txt"
@@ -103,7 +104,7 @@ def load() -> dict[str, Any]:
         if isinstance(saved, dict):
             s.update({k: v for k, v in saved.items()
                       if k in ("engine", "sdcpp_backend", "minimax_engine", "vulkan_index", "vulkan_no_card",
-                               "audio_no_card")})
+                               "audio_no_card", "vulkan_vram_gb")})
     except (OSError, ValueError):
         pass
     return s
@@ -202,6 +203,67 @@ def start_repair() -> None:
     _task = asyncio.get_running_loop().create_task(_repair_task(todo))
 
 
+def pick_vulkan(listing: str, card: dict[str, Any] | None) -> tuple[int, str] | None:
+    """Vulkan-Nummer und -Name der rechnenden Karte aus der Geräteliste von sd.cpp oder audio.cpp (seit 1.9.15): nach dem
+    Namen, sonst nach dem Hersteller, sonst die erste eigene Karte (uma: 0). Bis 1.9.14 immer die erste; neben einer
+    GeForce war das nicht die Arc oder Radeon."""
+    found = [(int(i), n.strip()) for i, n in re.findall(r"(?m)^ggml_vulkan: (\d+) = (.+?) \| uma: 0 ", listing)]
+    if not found or card is None:
+        return found[0] if found else None
+    maker = {"nvidia": r"nvidia|geforce", "amd": r"amd|radeon", "intel": r"intel|\barc\b"}[card["vendor"]]
+    mine = [x for x in found if re.search(maker, x[1], re.I)] or found
+    # Windows und Vulkan schreiben denselben Namen manchmal anders („Radeon RX 580 Series“, „AMD Radeon RX 580“)
+    words = lambda s: set(re.findall(r"[a-z0-9]+", s.lower())) - {"r", "tm", "series", "graphics"}
+    best = max(len(words(card["name"]) & words(x[1])) for x in mine)
+    same = [x for x in mine if len(words(card["name"]) & words(x[1])) == best]
+    twins = [c for c in gpu.choices() if c["vendor"] == card["vendor"] and c["name"] == card["name"]]
+    place = next((n for n, c in enumerate(twins) if c["index"] == card["index"]), 0)  # mehrere gleiche Karten
+    return same[place] if place < len(same) else same[0]
+
+
+def _vulkan_device(cli: Path, card: dict[str, Any]) -> tuple[int, str] | None:
+    """Nummer für GGML_VK_VISIBLE_DEVICES und Name. Die Variable zählt alle Vulkan-Geräte, die Liste nur die brauchbaren ohne
+    Doppelte (Microsofts Kompatibilitätspaket meldet jede Karte noch einmal); deshalb nachsehen, wer sich dort meldet."""
+    dev = pick_vulkan(_list_devices(cli), card)
+    if dev is None:
+        return None
+    for i in [dev[0], *[n for n in range(8) if n != dev[0]]]:
+        only = pick_vulkan(_list_devices(cli, i), None)
+        if only and only[1] == dev[1]:
+            return i, dev[1]
+    return dev
+
+
+def recheck_card() -> None:
+    """Beim Serverstart und nach einer anderen Kartenwahl (seit 1.9.15, in einem Thread): Rechnet eine andere Karte als beim
+    Setup und liegt die Vulkan-Engine schon da, ihre Vulkan-Nummer neu bestimmen, sonst rechnete die Engine auf der alten
+    Nummer, womöglich auf der Grafik im Prozessor. Rechnet die neue Karte ebenfalls über Vulkan (Radeon RX 580 → Intel
+    Arc), ist sie damit eingerichtet: Der Vermerk des Setups (gpu_mode.json) nennt dann sie."""
+    from . import card_change
+    card, note = card_change.main_card(), gpu._gpu_mode_note()
+    if sys.platform != "win32" or gpu.simulated_card() or card is None:
+        return
+    several = len(gpu.choices()) > 1  # dann immer nachsehen, auch die Reihenfolge der Treiber kann sich ändern
+    tool = next((b for b in ("vulkan", "audio") if installed(b)), None)
+    if tool is None or not (several or (note.get("mode") == "cpu" and not card_change._judged(card))):
+        return
+    dev = _vulkan_device(exe(tool), card)
+    if dev is None:
+        return
+    if "vulkan" not in note:  # CUDA oder ROCm: Vulkan rechnet nur das sprechende Foto oder auf eigene Wahl
+        s = load()
+        if s.get("vulkan_index") != dev[0]:
+            _save({**s, "vulkan_index": dev[0]})
+        return
+    note["vulkan"] = {"ok": True, "device": dev[1], "index": dev[0]}
+    if note.get("mode") == "cpu" and card_change.needed(card) == "vulkan":
+        note.update(cards=[card["name"]], reason="no_cuda_rocm" if card["vendor"] == "intel" else "amd_unsupported")
+    (config.DATA_DIR / "gpu_mode.json").write_text(json.dumps(note, ensure_ascii=False), encoding="utf-8")
+    s = load()
+    if any(s.pop(k, None) is not None for k in ("vulkan_index", "vulkan_no_card", "audio_no_card")):
+        _save(s)
+
+
 async def _repair_task(todo: list[str]) -> None:
     try:
         for backend in todo:
@@ -257,6 +319,10 @@ def installed(backend: str) -> bool:
     return backend in PACKAGES and exe(backend).exists()
 
 
+def _stamp(pkg: dict[str, Any]) -> str:
+    return str(pkg.get("stamp") or pkg["files"][0][0])
+
+
 def current(backend: str) -> bool:
     """Ist das vorhandene Programm die Fassung dieser Version (seit 1.8.1)? Stempel von engine.install bzw. dem Setup,
     ohne ihn die Programmgröße. Ein Programm ausserhalb der Installation (Tests) gilt als aktuell."""
@@ -264,7 +330,7 @@ def current(backend: str) -> bool:
         return True
     pkg = PACKAGES[backend]
     try:
-        return (exe(backend).parent / STAMP).read_text(encoding="utf-8").strip() == pkg["files"][0][0]
+        return (exe(backend).parent / STAMP).read_text(encoding="utf-8").strip() == _stamp(pkg)
     except OSError:
         pass
     try:
@@ -280,6 +346,45 @@ def vulkan_index() -> int | None:
         return device
     idx = load().get("vulkan_index")
     return int(idx) if isinstance(idx, int) else None
+
+
+def vulkan_env() -> dict[str, str]:
+    """Umgebung für sd-cli und audiocpp_cli über Vulkan: die gewählte Karte, und Speicher ohne Zugriff vom Prozessor (seit
+    1.9.15). Mit Resizable BAR legt ggml seine Puffer sonst in Grafikspeicher, den auch der Prozessor sieht. Davon hielt
+    Windows auf einer RTX 5060 Ti nur einen Teil auf der Karte und schob große Blöcke in den Arbeitsspeicher, obwohl 8 GB
+    frei waren: Wan 2.1 stand beim Dekodieren am Stück bei 100 % Last und 38 W, mit dem Schalter dauerte es 9,8 s. Das war
+    auch der Grund der alten festen Grenze von 7 GiB für Videos. NVAI_VULKAN_REBAR=1 stellt ggmls Vorgabe wieder her."""
+    env = dict(os.environ)
+    if env.get("NVAI_VULKAN_REBAR") != "1":
+        env["GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM"] = "1"  # schon das Vorhandensein schaltet, der Wert zählt nicht
+    device = vulkan_index()
+    if device is not None:
+        env["GGML_VK_VISIBLE_DEVICES"] = str(device)
+    return env
+
+
+def vulkan_vram_choice() -> float | None:
+    """Eigene Grenze fuer den Grafikspeicher der Vulkan-Engine in GB (seit 1.9.15), None = automatisch (sdcpp.vram_plan)."""
+    v = load().get("vulkan_vram_gb")
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+
+
+def set_vulkan_vram(gb: float | None) -> None:
+    """Grenze speichern; None oder 0 = automatisch. Gilt ab dem naechsten Auftrag."""
+    s = load()
+    s.pop("vulkan_vram_gb", None)
+    if gb:
+        s["vulkan_vram_gb"] = round(float(gb), 1)
+    _save(s)
+
+
+def _vulkan_vram_state() -> dict[str, Any] | None:
+    """Fuer den Regler im Klappmenue der Speicher-Anzeige und unter „Deine Hardware“: nur, wo Bilder oder Videos ueber
+    Vulkan rechnen (auch die GGUF-Modelle auf Radeons mit ROCm und 8 GB)."""
+    from . import sdcpp
+    if effective()["backend"] != "vulkan" and not sdcpp.gguf_card():
+        return None
+    return sdcpp.vram_plan()
 
 
 def set_choice(engine: str | None, backend: str | None, minimax: str | None = None) -> dict[str, Any]:
@@ -331,6 +436,8 @@ def state() -> dict[str, Any]:
         "rocm_optional": gpu.rocm_optional() is not None,
         "install": dict(_install) if _install else None,
         "minimax": _minimax_state(s),
+        # Grafikspeicher fuer Vulkan (seit 1.9.15): ermittelte Empfehlung und eigene Grenze; None, wo nichts ueber Vulkan rechnet
+        "vulkan_vram": _vulkan_vram_state(),
     }
 
 
@@ -468,24 +575,23 @@ async def install(backend: str) -> None:
                     shutil.move(str(item), new / item.name)
             cli = new / cli_name
         out = await asyncio.to_thread(_doctor if backend == "tela" else _list_devices, cli)
+        dev = pick_vulkan(out, gpu.detect()) if backend in ("vulkan", "audio") else None
         if backend == "vulkan":
-            m = re.search(r"(?m)^ggml_vulkan: (\d+) = (.+?) \| uma: 0 ", out)
-            if not m:
+            if dev is None:
                 _no_card("vulkan_no_card")
                 raise RuntimeError(t("Vulkan sieht keine eigene Grafikkarte.", "Vulkan sees no dedicated graphics card."))
             if gpu.vulkan_device() is None:
                 s = load()
-                s["vulkan_index"] = int(m.group(1))
+                s["vulkan_index"] = dev[0]
                 _save(s)
         elif backend == "audio":
             if not re.search(r"(?m)^Vulkan:\d", out):
                 _no_card("audio_no_card")
                 raise RuntimeError(t("audio.cpp sieht keine Karte über Vulkan.", "audio.cpp sees no card through Vulkan."))
             # Seit 1.8.0 auch auf NVIDIA (sprechendes Foto): die eigene Karte merken, nicht die Grafik im Prozessor
-            m = re.search(r"(?m)^ggml_vulkan: (\d+) = (.+?) \| uma: 0 ", out)
-            if m and gpu.vulkan_device() is None and load().get("vulkan_index") is None:
+            if dev and gpu.vulkan_device() is None and load().get("vulkan_index") is None:
                 s = load()
-                s["vulkan_index"] = int(m.group(1))
+                s["vulkan_index"] = dev[0]
                 _save(s)
         elif backend == "tela":
             if not re.search(r"\bsupported\b", out) or re.search(r"\bunsupported\b", out):
@@ -493,7 +599,7 @@ async def install(backend: str) -> None:
                                      "tela finds no suitable NVIDIA card.") + "\n" + out[-400:])
         elif not re.search(r"found \d+ CUDA devices|CUDA[0-9]?\s*:|Device 0:", out):
             raise RuntimeError(t("Die CUDA-Fassung findet keine NVIDIA-Karte.", "The CUDA build finds no NVIDIA card."))
-        (cli.parent / STAMP).write_text(pkg["files"][0][0], encoding="utf-8")  # Fassung (seit 1.8.1, current)
+        (cli.parent / STAMP).write_text(_stamp(pkg), encoding="utf-8")  # Fassung (seit 1.8.1, current)
         shutil.rmtree(dest, ignore_errors=True)
         new.rename(dest)
     finally:
@@ -526,8 +632,10 @@ def _doctor(cli: Path) -> str:
     return (r.stdout or "") + (r.stderr or "")
 
 
-def _list_devices(cli: Path) -> str:
-    r = subprocess.run([str(cli), "--list-devices"], capture_output=True, text=True, timeout=120,
+def _list_devices(cli: Path, only: int | None = None) -> str:
+    """Geräteliste von sd.cpp oder audio.cpp; only: als sähe das Programm nur dieses Vulkan-Gerät."""
+    env = None if only is None else {**os.environ, "GGML_VK_VISIBLE_DEVICES": str(only)}
+    r = subprocess.run([str(cli), "--list-devices"], capture_output=True, text=True, timeout=120, env=env,
                        encoding="utf-8", errors="replace", cwd=str(cli.parent),
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return (r.stdout or "") + (r.stderr or "")

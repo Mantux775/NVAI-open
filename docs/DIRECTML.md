@@ -3,8 +3,8 @@
 [Deutsch](de/DIRECTML.md)
 
 AMD's PyTorch for Windows (ROCm) does not support Vega, Radeon VII or Polaris (RX 400/500) and has supported the Radeon
-RX 5000 only recently, and on Windows PyTorch has neither CUDA nor ROCm for Intel cards. Since 0.5.35 NVAI-open
-computes on these cards through **Vulkan**, which all of them speak: images and videos with **stable-diffusion.cpp**,
+RX 5000 only recently; for Intel Arc there is a PyTorch of its own (XPU), which NVAI-open does not use yet. Since 0.5.35
+NVAI-open computes on these cards through **Vulkan**, which all of them speak: images and videos with **stable-diffusion.cpp**,
 sound and the narrator voice with **audio.cpp**. Both are small programs without PyTorch. On the RX 5000 and
 RX 6500/6400, ComfyUI with ROCm can be chosen instead since 0.5.38
 ([details](INSTALL.md#amd-radeon-and-several-graphics-cards-experimental)). This is experimental: the timings below come from an NVIDIA
@@ -51,7 +51,7 @@ card the same way and shows the progress under Models → Your hardware.
 
 ## Which models
 
-Generate and the Studio pick the models that run on the card by themselves, with sizes that fit into 8 GB. Under
+Generate and the Studio pick the models that run on the card by themselves, with sizes that fit the card. Under
 "Models" they are marked as recommended, and every other model says why it does not run.
 
 - **Images:** FLUX.2 Klein 4B (fast, text, reference images: so also "a person from a photo") and Z-Image Turbo (the
@@ -59,13 +59,12 @@ Generate and the Studio pick the models that run on the card by themselves, with
   (Juggernaut XL v9, SDXL base, Pony V6 XL, Illustrious XL, NoobAI XL). The three new ones come as GGUF and so fit cards
   without FP16 and without 8-bit units. SDXL takes LoRAs, a start image, masks, extending and the second pass, the FLUX
   models take reference images; masks and extending do not work with them yet.
-- **Video:** LTX-2.5 with sound (GGUF, from 32 GB of system memory, text encoder from a gated repository: [guide](HUGGINGFACE.md)), 2 s in about 7 min with the limits of an RX 580. Wan 2.1 T2V 1.3B, preset to 832 × 480 and 2 s, marked as slow. Wan 2.2 TI2V 5B (GGUF) takes a start image
+- **Video:** LTX-2.5 with sound (GGUF, from 32 GB of system memory, text encoder from a gated repository: [guide](HUGGINGFACE.md)), 2 s in about 2.5 min with the limits of an RX 580, the fastest video model on these cards. Wan 2.1 T2V 1.3B, preset to 832 × 480 and 2 s, marked as slow. Wan 2.2 TI2V 5B (GGUF) takes a start image
   and is even faster; with flow shift 8 moving figures stay sharp. Since 0.5.36 also Wan 2.1 VACE 1.3B, which puts the
   character of a reference image into the scene of the prompt.
 - **Sound:** Stable Audio 3 Small SFX (Vulkan) for sound effects, Stable Audio 3 Medium (Vulkan) for music.
 - **Narrator voice:** Qwen3-TTS, from a description or from a recording, with the same model as on NVIDIA.
-- **Not yet:** large models such as Qwen-Image, Krea 2 or LTX-2.5 (too large for 8 GB or dependent on NVIDIA or ROCm
-  kernels), restoring photos and "Recompute face" (both run through ComfyUI) and 3D, which needs CUDA or ROCm.
+- **Not yet:** Qwen-Image, Krea 2 and MOSS-Image (their versions here need NVIDIA's or ROCm's kernels), restoring photos and "Recompute face" (both run through ComfyUI) and 3D, which needs CUDA or ROCm.
 
 ![Models page: Juggernaut XL and Stable Audio 3 (Vulkan) recommended, Qwen-Image not for this card](images/vulkan-models.jpg)
 
@@ -73,8 +72,9 @@ Generate and the Studio pick the models that run on the card by themselves, with
 
 DirectML's plugin for PyTorch only handled tensors with up to five dimensions, and video models need more in a few
 places: Wan 2.1 rebuilds its frames in eight. stable-diffusion.cpp computes directly through Vulkan, with the same model
-files as ComfyUI (Wan 2.1 T2V 1.3B with its text encoder and VAE), and keeps the text encoder and the VAE in system RAM,
-the video model on the card. Wan 2.1 VACE 1.3B (since 0.5.36) takes a reference image as well; it encodes its context in
+files as ComfyUI (Wan 2.1 T2V 1.3B with its text encoder and VAE). How much of it stays on the card depends on the free
+graphics memory: NVAI-open works out a limit before every video, and you can set your own
+([Graphics memory through Vulkan](CARDS.md#graphics-memory-through-vulkan)). What does not fit waits in system RAM. Wan 2.1 VACE 1.3B (since 0.5.36) takes a reference image as well; it encodes its context in
 tiles, otherwise the VAE would need about 10 GB for it.
 
 The video model computes its attention with flash attention. Without it, the attention of a 2-second clip at 832 × 480
@@ -119,8 +119,10 @@ CUDA or ROCm.
 
 | Job (RTX 5060 Ti 16 GB, model loading included) | ComfyUI | sd.cpp CUDA | sd.cpp Vulkan |
 |---|---|---|---|
-| SDXL (Juggernaut XL v9), 1024 × 1024, 28 steps | 14–16 s | 23 s | 23–24 s |
-| Wan 2.1 T2V 1.3B, 832 × 480, 33 frames (2 s) | 122–128 s | 168 s | 182 s |
+| SDXL (Juggernaut XL v9), 1024 × 1024, 28 steps | 14–16 s | 23 s | 21 s |
+| Wan 2.1 T2V 1.3B, 832 × 480, 33 frames (2 s) | 122–128 s | 168 s | 145 s |
+
+<sub>Vulkan measured again with 1.9.15 (before: 23–24 and 182 s), CUDA with 0.5.35.</sub>
 
 On NVIDIA, ComfyUI stays the fastest. stable-diffusion.cpp is there to compare, and through Vulkan an NVIDIA card shows
 how a job runs on a Radeon or Intel card.
@@ -128,8 +130,12 @@ how a job runs on a Radeon or Intel card.
 ## How it works
 
 - Each image or video is one run of stable-diffusion.cpp (`external\sdcpp\sd-cli.exe`) with the model files from the
-  model list. Above about 1 megapixel the VAE decodes in tiles: in one piece, 1728 × 960 needed 4 GB and 127 s for
-  decoding alone; in tiles the whole job took 40 s.
+  model list. Large images decode in one piece when the card has room for it, otherwise in tiles: 1728 × 960 takes 5 GB and
+  1.4 s in one piece, 3.1 s in tiles.
+- Videos are saved as MP4 plus a lossless copy for editing, like on NVIDIA. **NVAI-open 1.9.9 to 1.9.14 needed an `ffmpeg` in
+  the search path for LTX-2.5 with sound**; without it the job stopped at the very end with "WebM audio encoding requires
+  FFmpeg". Since 1.9.15 no `ffmpeg` is needed, and the picture is
+  saved more sharply: 41 instead of 39 dB in the MP4, and the copy is almost what the engine computed (50 dB).
 - Sound and voice are one run of audio.cpp (`external\audiocpp\audiocpp_cli.exe`). Music and sound effects go into the
   history as MP3 with peaks at most −1 dB, like on NVIDIA.
 - ComfyUI stays on the processor for prompt expansion and the audio tools.

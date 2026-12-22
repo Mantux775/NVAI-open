@@ -309,6 +309,16 @@ def features_for(entry: dict[str, Any]) -> dict[str, Any]:
                               for s in feats["sizes"]]
         if feats.get("min_compute"):
             _hardware_limits(feats)
+        if entry.get("kind") == "lora" and entry.get("trained"):  # Vorgabe der Regler überall (seit 1.9.15)
+            feats.setdefault("strength", loras.trained_strength(entry["trained"].get("settings")))
+        # MiniMax „Final“ (1080p) auf Karten unter 24 GB: mit tela bis 7,3 s am Stück statt 3 s mit ComfyUI. Gemessen mit
+        # der Startbild-Fassung; bei der Referenz-Fassung verlängern die Bilder die Folge, dort bleibt die alte Grenze
+        if (feats.get("draft_final") or {}).get("final_max_frames"):
+            from . import minimax, tela
+            if tela.handles(entry, "video") and not feats.get("references"):
+                feats["draft_final"] = feats["draft_final"] | {"final_max_frames": minimax.TELA_FINAL_FRAMES}
+        if "refine" in feats:
+            _minimax_refine(entry, feats)
         # LTX in ComfyUI: Kompression des Startbilds wählbar (seit 1.9.2), Vorgabe workflows.LTX_IMG_COMPRESSION
         if wf in ("ltx25", "ltx23"):
             feats.setdefault("img_compression", workflows.LTX_IMG_COMPRESSION)
@@ -348,6 +358,27 @@ def features_for(entry: dict[str, Any]) -> dict[str, Any]:
     return _vulkan_presets(entry, merged)
 
 
+def _minimax_refine(entry: dict[str, Any], feats: dict[str, Any]) -> None:
+    """„Bestes Bild“ von MiniMax H3 (seit 1.9.15): rechnet nur mit tela und nur mit beiden Zusatzdateien (oben in
+    features_for schon geprüft). Dann stehen seine Formate vorn, „Final“ nimmt es, und vorgewählt ist es, wenn der
+    Arbeitsspeicher reicht (im Lauf waren 30 bis 35 GB belegt)."""
+    from . import minimax, tela
+    if not tela.handles(entry, "video"):
+        feats["refine"] = False
+        feats["missing"] = {k: v for k, v in (feats.get("missing") or {}).items() if k != "refine"}
+    if not feats["refine"]:
+        return
+    labels = [s if i18n.lang() == "de" else s | {"label": i18n.tr_en(_SIZE_LABELS.get(s["label"], s["label"]))}
+              for s in minimax.REFINE_SIZES]
+    feats["sizes"] = labels + list(feats.get("sizes") or [])
+    best = minimax.REFINE_SIZES[0]
+    if feats.get("draft_final"):
+        feats["draft_final"] = feats["draft_final"] | {"final": {"w": best["w"], "h": best["h"], "quality": "refine"}}
+    ram = gpu.ram_gb()
+    if ram is None or ram >= minimax.REFINE_MIN_RAM_GB:
+        feats["recommended"] = {**(feats.get("recommended") or {}), "size": [best["w"], best["h"]], "quality": "refine"}
+
+
 def _vulkan_presets(entry: dict[str, Any], feats: dict[str, Any]) -> dict[str, Any]:
     """Karten ohne CUDA/ROCm mit Vulkan-Engine: eigene Vorgaben (catalog.VULKAN_RECOMMENDED; Generieren setzt sie beim
     Modellwechsel, Studio und MCP fuer offene Angaben), und was die Engine nicht kann, faellt aus der Auswahl. Auf NVIDIA
@@ -363,6 +394,9 @@ def _vulkan_presets(entry: dict[str, Any], feats: dict[str, Any]) -> dict[str, A
         return feats
     feats = dict(feats)
     preset = dict(rec)
+    large = catalog.VULKAN_LARGE.get(entry["id"])
+    if large and (gpu.vram_gb() or 0) >= large[0]:
+        preset.update(large[1])
     frames = preset.pop("frames", None)
     if frames:
         feats["default_frames"] = frames
@@ -731,9 +765,10 @@ def gpu_advice(entry: dict[str, Any]) -> dict[str, Any]:
                  "On RTX 50 as fast as the NVFP4 version (measured on an RTX 5060 Ti: 5 s at 720p in 60 instead of "
                  "62 s) and 11 GB smaller; if you already have NVFP4, you do not need it.")
     from . import tela
-    hint = tela.int4_note(entry)  # MiniMax auf RTX 30/40 mit höchstens 32 GB Arbeitsspeicher (seit 1.9.12)
-    if hint:
-        note = f"{note} {hint}".strip()
+    # MiniMax: INT4 auf RTX 30/40 mit höchstens 32 GB Arbeitsspeicher (seit 1.9.12), „Bestes Bild“ (seit 1.9.15)
+    for hint in (tela.int4_note(entry), tela.refine_note(entry)):
+        if hint:
+            note = f"{note} {hint}".strip()
     return {"recommended": entry["id"] in picks, "gpu_note": note}
 
 
@@ -998,9 +1033,9 @@ def list_models(kind: str | None = None) -> list[ModelInfo]:
     # Favoriten einmal laden statt je Eintrag von der Platte lesen.
     favs = get_favorites()
     shared = installed_files()
-    infos = [to_info(e, favs, shared) for e in all_entries() if _visible(e)]
-    if kind:
-        infos = [m for m in infos if m.kind == kind]
+    # Seit 1.9.15 zuerst nach der Art filtern: Die Seite fragt beim Laden acht Arten einzeln ab, und jede Abfrage baute
+    # den ganzen Katalog auf (je 0,15 s, zusammen über eine Sekunde Wartezeit für alles dahinter).
+    infos = [to_info(e, favs, shared) for e in all_entries() if (not kind or e["kind"] == kind) and _visible(e)]
     # Favoriten nach oben, sonst Reihenfolge des Katalogs beibehalten.
     return sorted(infos, key=lambda m: not m.favorite)
 

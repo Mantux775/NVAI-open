@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -158,10 +159,17 @@ def model_file(entry: dict[str, Any], target: str) -> Path:
     raise RuntimeError(t(f"{entry['id']}: keine Datei für {target}", f"{entry['id']}: no file for {target}"))
 
 
-# Video ueber Vulkan mit festem Budget: Ohne holt sd.cpp den Text-Encoder (umt5-xxl, 6,4 GB) mit auf die Karte, und Wan
-# 2.1 1.3B kam auf der RTX 5060 Ti (16 GB) in 17 min nicht ueber den ersten Schritt, mit 12 GiB auch nicht in 5 min; mit
-# 7 GiB liegt der Text-Encoder im Arbeitsspeicher: 182 s fuer 2 s Video (22.11.2026). Ueber CUDA lief es ohne Budget.
-VULKAN_VIDEO_MAX_VRAM = "7"
+# Grafikspeicher fuer die Vulkan-Engine (seit 1.9.15, GitHub-Issue #10; Nutzer 22.12.2026: „es soll die grenze anhand der
+# verfügbarem gpu vram ermitteln“, „einstellen können, die empfohlene größe ist markiert (ermittelt)“). Bis dahin bekamen
+# Videos auf jeder Karte fest 7 GiB, auch auf 32 GB: Mit mehr blieb Wan 2.1 1.3B auf der RTX 5060 Ti stehen. Schuld waren
+# grosse Puffer, die Windows bei Resizable BAR in den Arbeitsspeicher schob; das verhindert jetzt engine.vulkan_env. Mit
+# 7 GiB musste sd.cpp das Video in 9 Kacheln dekodieren (30,6 statt 9,8 s am Stueck) und das Modell je Schritt nachladen.
+# Empfohlen ist, was andere Programme frei lassen, abzueglich einer Reserve; sd.cpp kappt eine Zahl darueber selbst auf
+# den freien Speicher, den der Treiber nennt. Messung: notizen/gpu.md.
+VRAM_RESERVE_GB = 1.0      # Rechenpuffer ausserhalb des Plans, und Platz fuer einen Browser, der zwischendurch waechst
+VRAM_MIN_GB = 4.0          # darunter passt der Rechenpuffer eines Videoschritts nicht
+VRAM_GUESS_USED_GB = 1.0   # nennt Windows den belegten Speicher nicht: ein Desktop mit Browser
+VAE_GB_PER_MP = 3.1        # Bild am Stueck dekodieren: 1728 x 960 nahm 5,1 GB und 1,4 s (in Kacheln 3,1 s; 22.12.2026)
 
 # Flash Attention fuer das Diffusionsmodell fest an (GitHub-Issue #6, RX 580): Bei "auto" schaltet sd.cpp sie nur fuer
 # CUDA, HIP und NVIDIA RTX ueber Vulkan fest ein; auf anderen Vulkan-Karten entscheidet ein Probelauf mit 512 und 1024
@@ -227,11 +235,63 @@ def _fallback_label(found: dict[str, Any]) -> str:
              " · computing on the CPU instead of the card (very slow)")
 
 
+def recommend_vram(total_gb: float, used_gb: float | None) -> float:
+    """Empfohlene Grenze in GB, auf halbe GB abgerundet: gesamt minus andere Programme minus Reserve."""
+    free = total_gb - (VRAM_GUESS_USED_GB if used_gb is None else used_gb) - VRAM_RESERVE_GB
+    return max(min(VRAM_MIN_GB, total_gb), int(free * 2) / 2)
+
+
+def vram_plan() -> dict[str, Any] | None:
+    """Grafikspeicher der Vulkan-Engine auf dieser Karte: total_gb, used_gb (andere Programme, None = unbekannt),
+    recommended_gb (ermittelt), choice_gb (eigene Grenze oder None = automatisch), limit_gb (gilt jetzt), min_gb. None ohne
+    erkannte Karte. Neu ermittelt bei jedem Aufruf, also vor jedem Auftrag."""
+    from . import engine
+    card = gpu.detect()
+    total = float((card or {}).get("vram_total_gb") or 0)
+    if not card or total < 1:
+        return None
+    used = gpu.used_by_others_gb(card)
+    best, choice = recommend_vram(total, used), engine.vulkan_vram_choice()
+    if choice is not None:
+        choice = min(max(choice, min(VRAM_MIN_GB, total)), total)  # Karte gewechselt: nie ueber ihren Speicher
+    return {"total_gb": round(total, 1), "used_gb": used, "reserve_gb": VRAM_RESERVE_GB, "recommended_gb": best,
+            "choice_gb": choice, "limit_gb": choice if choice is not None else best, "min_gb": min(VRAM_MIN_GB, total)}
+
+
+def image_tiles(pixels: float) -> bool:
+    """Ein Bild mit so vielen Bildpunkten in Kacheln dekodieren? Bis 1.9.14 ab gut 1 MP immer: 1728 x 960 brauchte am Stueck
+    127 s, weil Windows den Speicher auslagerte (engine.vulkan_env verhindert das jetzt). Ueber Vulkan nur noch, wenn
+    1. der groesste Baustein (256 Kanaele in f32 bei voller Aufloesung) nicht auf die Karte darf: aeltere Intel-Treiber ab
+       1024 x 1024 (gpu.vulkan_tensor_limit). ggml legt ihn sonst still auf den Prozessor; nachgestellt dekodierte SDXL in
+       12,9 statt 1,7 s, FLUX.2 stuerzte ab (22.12.2026),
+    2. oder der Grafikspeicher fuers Dekodieren am Stueck nicht reicht."""
+    if backend() == "vulkan":
+        if pixels * 1024 >= gpu.vulkan_tensor_limit():
+            return True
+        plan = vram_plan()
+        if plan:
+            return pixels > 1.1e6 and plan["limit_gb"] < pixels / 1e6 * VAE_GB_PER_MP + 1.0
+    return pixels > 1.1e6
+
+
 def _budget(args: list[str], video: bool = False) -> list[str]:
-    budget = os.getenv("NVAI_SDCPP_MAX_VRAM")  # Tests: so viel Grafikspeicher wie eine kleinere Karte (GiB)
-    if not budget and video and backend() == "vulkan":
-        budget = VULKAN_VIDEO_MAX_VRAM
+    """--max-vram: Testschalter (GiB, so viel wie eine kleinere Karte), sonst ueber Vulkan die eigene Grenze fuer Bilder und
+    Videos, fuer Videos ohne sie die ermittelte. Bilder rechnen ohne eigene Grenze weiter mit allem freien Speicher."""
+    budget = os.getenv("NVAI_SDCPP_MAX_VRAM")
+    if not budget and backend() == "vulkan" and (plan := vram_plan()):
+        limit = plan["limit_gb"] if video else plan["choice_gb"]
+        budget = f"{limit:g}" if limit else None
     return args + (["--max-vram", budget] if budget else [])
+
+
+def _used_budget(args: list[str]) -> dict[str, Any]:
+    """Die Grenze dieses Auftrags fuer die Metadaten (meta.vram_limit_gb)."""
+    if "--max-vram" not in args:
+        return {}
+    try:
+        return {"vram_limit_gb": float(args[args.index("--max-vram") + 1])}
+    except (ValueError, IndexError):
+        return {}
 
 
 def video_args(entry: dict[str, Any], p: dict[str, Any], out: Path,
@@ -271,7 +331,12 @@ def video_args(entry: dict[str, Any], p: dict[str, Any], out: Path,
         # memory available“); in Kacheln liefen 33 Bilder in 276 s über Vulkan (22.11.2026)
         args += ["--vae-tiling"]
         meta["vae_tiling"] = True
-    elif wf == "wan22_ti2v_sdcpp" and p.get("image_asset_id"):
+    elif backend() == "vulkan" and gpu.vulkan_tensor_limit() < 2 << 30:
+        # Aeltere Intel-Treiber (Baustein hoechstens 1 GiB): am Stueck dekodiert gingen Teile des Wan-VAE auf den Prozessor,
+        # Wan 2.2 TI2V stuerzte in der Nachstellung dabei ab; in Kacheln 79 s, Wan 2.1 54 statt 65 s (22.12.2026)
+        args += ["--vae-tiling"]
+        meta["vae_tiling"] = True
+    if wf == "wan22_ti2v_sdcpp" and p.get("image_asset_id"):
         if tmp is None:
             raise RuntimeError("video_args: tmp fehlt")
         start = _asset_file(p["image_asset_id"], ("Startbild", "Start image"))
@@ -286,6 +351,11 @@ def _vae_file(entry: dict[str, Any], audio: bool) -> Path:
         if f["target"] == "vae" and ("audio" in workflows.file_name(f)) == audio:
             return config.COMFY_MODEL_DIR / "vae" / workflows.file_name(f)
     raise RuntimeError(t(f"{entry['id']}: VAE fehlt", f"{entry['id']}: VAE missing"))
+
+
+def ltx_tensor_bytes(width: int, height: int, frames: int) -> int:
+    """Größter Baustein beim Dekodieren von LTX-2.5: 128 Kanäle in f32 bei einem Viertel der Breite und Höhe, alle Bilder."""
+    return width * height * frames * 32
 
 
 def _ltx_args(entry: dict[str, Any], p: dict[str, Any], out: Path,
@@ -319,6 +389,12 @@ def _ltx_args(entry: dict[str, Any], p: dict[str, Any], out: Path,
         start = _asset_file(p["image_asset_id"], ("Startbild", "Start image"))
         args += ["-i", str(_fit(start, width, height, tmp / "start.png"))]
         meta["start_image"] = True
+    # Lange oder große Clips in Zeitstücken dekodieren, sobald ein Baustein größer würde, als die Karte ihn über Vulkan
+    # rechnet: Den Rest übernähme sonst ohne Meldung der Prozessor, und sd.cpp kachelt nur bei vollem Speicher von selbst.
+    # Der Decoder reicht den Zusammenhang von Stück zu Stück weiter; gemessen ohne Naht und 2,2 s länger (832 x 480, 49
+    # Bilder). Nur für LTX-2.5: Der Wan-Decoder braucht in Zeitstücken mehr Speicher statt weniger (16,6 statt 10,2 GB).
+    if backend() == "vulkan" and ltx_tensor_bytes(width, height, frames) >= gpu.vulkan_tensor_limit():
+        args.append("--temporal-tiling")
     return _budget(args, video=True), meta
 
 
@@ -409,9 +485,7 @@ def image_args(entry: dict[str, Any], p: dict[str, Any], loras: list[dict[str, A
             mask = _fit(_asset_file(p["mask_asset_id"], ("Maske", "Mask")), width, height, tmp / "mask.png", mode="L")
             args += ["--mask", str(mask)]
     final = width * height * (float(p.get("hires_scale", 1.25)) ** 2 if p.get("hires") else 1.0)
-    if final > 1.1e6:
-        # VAE in Kacheln ab gut 1 MP: 1344 x 768 mit zweitem Durchgang (1728 x 960) brauchte am Stueck 4 GB und 127 s
-        # zum Dekodieren, in Kacheln war der ganze Auftrag in 40 s fertig (RTX 5060 Ti, Budget 7 GiB)
+    if image_tiles(final):
         args += ["--vae-tiling"]
         meta["vae_tiling"] = True
     if p.get("hires"):
@@ -461,8 +535,7 @@ def _dit_image_args(entry: dict[str, Any], p: dict[str, Any], out: Path) -> tupl
         for asset_id in refs[:limit]:
             args += ["-r", str(_asset_file(asset_id, ("Referenzbild", "Reference image")))]
         meta["references"] = len(refs[:limit])
-    if width * height > 1.1e6:
-        # VAE in Kacheln ab gut 1 MP: am Stueck brauchte es bei 1024 x 1024 schon 2,6 GB (gemessen 3.12.2026)
+    if image_tiles(width * height):
         args += ["--vae-tiling"]
         meta["vae_tiling"] = True
     return _budget(args), meta
@@ -487,8 +560,8 @@ async def _run(args: list[str], entry: dict[str, Any], label: str, passes: int,
         if backend() == "cuda":
             if gpu.multi_gpu():  # dieselbe Karte wie ComfyUIs Bilder (nvidia-smi zaehlt nach PCI-Bus)
                 env = {**os.environ, "CUDA_DEVICE_ORDER": "PCI_BUS_ID", "CUDA_VISIBLE_DEVICES": str(gpu.device_for("image"))}
-        elif (device := engine.vulkan_index()) is not None:
-            env = {**os.environ, "GGML_VK_VISIBLE_DEVICES": str(device)}
+        else:
+            env = engine.vulkan_env()
         proc = await asyncio.create_subprocess_exec(
             *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, cwd=str(config.ASSET_DIR),
             env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -523,6 +596,8 @@ async def _run(args: list[str], entry: dict[str, Any], label: str, passes: int,
                     if (last_done > 0 and "decode" in line and "completed" not in line and "phase " not in line
                             and "decoder:" not in line):
                         on_progress(0.92, t(f"dekodiert ({backend_label()})", f"decoding ({backend_label()})"))
+                    elif "DGL execution completed" in line:  # Bilder und Ton stehen, WebP schreiben dauert bis 30 s
+                        on_progress(0.96, t("speichert", "saving"))
                     found = cpu_fallback(line)
                     level = 0 if not found else 1 if _is_vae(found) else 2
                     if level > flagged:
@@ -556,39 +631,50 @@ def _failed(tail: list[str]) -> RuntimeError:
 
 
 async def run_video(entry: dict[str, Any], p: dict[str, Any],
-                    on_progress: Callable[[float, str], None]) -> tuple[list[Path], dict[str, Any]]:
-    """Rechnet einen Clip und legt ihn in den Asset-Ordner. Rueckgabe wie comfy.run_workflow plus Metadaten."""
+                    on_progress: Callable[[float, str], None]) -> tuple[list[Path], list[Path], dict[str, Any]]:
+    """Rechnet einen Clip und legt ihn in den Asset-Ordner: MP4 plus verlustfreie Kopie. Rueckgabe (Dateien, Kopien, meta).
+
+    sd-cli gibt die Bilder als animiertes WebP in Qualitaet 100 ab (gemessen 50 dB) und legt den Ton als WAV daneben;
+    video_tools.finish-tela macht daraus wie im ComfyUI-Weg das MP4 (CRF 12, leise Szenen gehoben, Ton begrenzt) und die Kopie.
+    Bis 1.9.14 schrieb sd-cli WebM: Seit master-1247 (1.9.9) ruft es dafuer bei Videos mit Ton ein ffmpeg aus dem Suchpfad
+    auf; ohne ffmpeg brach LTX-2.5 nach der ganzen Rechnung ab. AVI kann sd-cli auch ohne, aber nur als JPEG 90 (40 dB, das
+    MP4 daraus 37 statt 41 dB); das bleibt der Weg fuer eine aeltere Fassung des Programms."""
+    from . import engine, tela
     config.ensure_dirs()
-    out = config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_video_{backend() or 'vulkan'}.webm"
+    stem = f"{uuid.uuid4().hex[:12]}_nvai_video_{backend() or 'vulkan'}"
+    out, master = config.ASSET_DIR / f"{stem}.mp4", config.ASSET_DIR / f"{stem}_master.mkv"
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="nvai-sdcpp-") as tmp:
-        args, meta = await asyncio.to_thread(video_args, entry, p, out, Path(tmp))
+        raw = Path(tmp) / ("raw.webp" if engine.current(backend() or "vulkan") else "raw.avi")
+        args, meta = await asyncio.to_thread(video_args, entry, p, raw, Path(tmp))
+        args += ["--compression-quality", "100"]
         notes: dict[str, Any] = {}
         rc, tail = await _run(args, entry, t(f"generiert ({backend_label()})", f"generating ({backend_label()})"), 1,
-                              on_progress, lambda: out.unlink(missing_ok=True), notes)
-    meta.update(notes)
-    if rc != 0 or not out.exists() or out.stat().st_size == 0:
-        out.unlink(missing_ok=True)
-        raise _failed(tail)
-    if meta.get("sound"):
-        # sd.cpp legt den Ton als PCM ins WebM, das Browser nicht abspielen: wie im ComfyUI-Weg leise Szenen auf die
-        # Mindestlautheit heben und begrenzen, als Opus
-        fin = out.with_name(out.stem + "_fin.webm")
+                              on_progress, lambda: None, notes)
+        meta.update(notes)
+        meta.update(_used_budget(args))
+        if rc != 0 or not raw.exists() or raw.stat().st_size == 0:
+            raise _failed(tail)
+        on_progress(0.98, t("speichert (Master und MP4)", "saving (master and MP4)"))
         try:
-            info = await asyncio.to_thread(_tool, "finish-video", str(out), str(fin),
-                                           str(workflows.VIDEO_AUDIO_CEILING_DB), str(workflows.VIDEO_AUDIO_MIN_LUFS),
-                                           str(workflows.VIDEO_AUDIO_MAX_LIFT_DB))
-            fin.replace(out)
-            meta["audio_peak_db"] = info.get("peak_db")
-            if info.get("lift_db"):
-                meta["audio_lift_db"] = info["lift_db"]  # Anhebung leiser Szenen (Lautheit vorher: audio_lufs)
-                meta["audio_lufs"] = info.get("lufs")
-        except Exception as exc:  # noqa: BLE001 - lieber das Video mit dem Rohton als nach Minuten gar keins
-            meta["audio_finish_error"] = str(exc)[-300:]
-        finally:
-            fin.unlink(missing_ok=True)
+            meta.update(await asyncio.to_thread(tela.save_video, raw, out, master if p.get("master", True) else None,
+                                                float(meta.get("fps") or p.get("fps") or 24)))
+        except Exception as exc:  # noqa: BLE001 - die Rechnung hat Minuten gekostet: Rohdateien behalten und nennen
+            out.unlink(missing_ok=True)
+            master.unlink(missing_ok=True)
+            kept = config.ASSET_DIR / f"{stem}_raw{raw.suffix}"
+            await asyncio.to_thread(shutil.move, str(raw), str(kept))
+            if raw.with_suffix(".wav").exists():
+                await asyncio.to_thread(shutil.move, str(raw.with_suffix(".wav")), str(kept.with_suffix(".wav")))
+            with LOG.open("a", encoding="utf-8", errors="replace") as log:
+                log.write(f"NVAI: saving failed: {str(exc)[-600:]}\n")
+            why = (str(exc).strip().splitlines() or [type(exc).__name__])[-1][:300]
+            raise RuntimeError(t(f"Das Video ist gerechnet, ließ sich aber nicht speichern: {why}\nBilder und Ton liegen "
+                                 f"unbearbeitet hier: {kept}",
+                                 f"The video is computed but could not be saved: {why}\nPictures and sound are kept "
+                                 f"unprocessed here: {kept}")) from exc
     meta["engine_s"] = round(time.monotonic() - t0, 1)
-    return [out], meta
+    return [out], [master] if master.exists() else [], meta
 
 
 async def run_image(entry: dict[str, Any], p: dict[str, Any], loras: list[dict[str, Any]],
@@ -616,6 +702,7 @@ async def run_image(entry: dict[str, Any], p: dict[str, Any], loras: list[dict[s
         rc, tail = await _run(args, entry, t(f"generiert ({backend_label()})", f"generating ({backend_label()})"), passes, on_progress,
                               cleanup, notes)
     meta.update(notes)
+    meta.update(_used_budget(args))
     files = [q for q in produced() if q.stat().st_size > 0]
     if rc != 0 or not files:
         cleanup()

@@ -1794,6 +1794,17 @@ LTX25_SIZES = [
     {"label": "1024 × 1024 — quadratisch", "w": 1024, "h": 1024},
 ]
 
+# LTX-2.5 über die Vulkan-Engine (Vielfache von 32, einstufig). Vorwahl je nach Grafikspeicher: VULKAN_RECOMMENDED.
+LTX25_GGUF_SIZES = [
+    {"label": "1280 × 704 — 16:9, 720p, beste Qualität", "w": 1280, "h": 704},
+    {"label": "704 × 1280 — 9:16, hochkant, beste Qualität", "w": 704, "h": 1280},
+    {"label": "1024 × 576 — 16:9", "w": 1024, "h": 576},
+    {"label": "576 × 1024 — 9:16, hochkant", "w": 576, "h": 1024},
+    {"label": "832 × 480 — am schnellsten", "w": 832, "h": 480},
+    {"label": "480 × 832 — hochkant, am schnellsten", "w": 480, "h": 832},
+    {"label": "640 × 640 — quadratisch", "w": 640, "h": 640},
+]
+
 # Was die Generieren-Seite und Claude (list_models) anbieten. auto_duration, dfr und temporal_upscale
 # setzt registry.features_for auf False, solange die optionalen Dateien fehlen.
 LTX25_FEATURES: dict[str, Any] = {
@@ -3587,7 +3598,7 @@ VULKAN_IMAGE_MODELS: list[dict[str, Any]] = [
 VULKAN_VIDEO_MODELS: list[dict[str, Any]] = [
     {
         # LTX-2.5 über sd.cpp (seit 1.5.0; Nutzer 3.12.2026: „Einbauen, gated GGUF“). Gemessen mit RX-580-Grenzen:
-        # 2 s mit Ton in 437 s, Arbeitsspeicher 25,2 GB (notizen/gpu.md). Eigene Familie: LoRAs, DFR, Endbild und
+        # 2 s mit Ton in 147 s (22.12.2026), Arbeitsspeicher 25,2 GB (notizen/gpu.md). Eigene Familie: LoRAs, DFR, Endbild und
         # Schleife des ComfyUI-Wegs gibt es hier nicht.
         "id": "ltx25-distilled-gguf",
         "name": "LTX-2.5 (Vulkan, mit Ton)",
@@ -3611,8 +3622,9 @@ VULKAN_VIDEO_MODELS: list[dict[str, Any]] = [
         "best_for": "Video mit Ton aus einem Startbild oder aus Text",
         "description": (
             "LTX-2.5 destilliert als GGUF (Q4_K_M) über stable-diffusion.cpp und Vulkan: dasselbe Modell wie auf NVIDIA, "
-            "Bild und Ton in einem Durchgang, aus Text oder mit Startbild, einstufig in 832 × 480. Der Text-Encoder "
-            "(Gemma 4 mit Projektion, GGUF) rechnet auf der Karte. 2 s (49 Bilder, 24 fps) mit Ton in rund 7 min auf "
+            "Bild und Ton in einem Durchgang, aus Text oder mit Startbild, einstufig in 832 × 480, ab 15 GB Grafikspeicher "
+            "auch 5 s in 1280 × 704. Der Text-Encoder "
+            "(Gemma 4 mit Projektion, GGUF) rechnet auf der Karte. 2 s (49 Bilder, 24 fps) mit Ton in rund 2½ min auf "
             "einer Vergleichskarte mit den Grenzen einer RX 580 (Wan 2.2 TI2V: 10 min ohne Ton); eine RX 580 braucht "
             "grob viermal so lange.\n\n"
             "Braucht rund 26 GB Arbeitsspeicher, empfohlen ab 32 GB. Der Text-Encoder liegt gesperrt bei elix3r auf "
@@ -3620,7 +3632,7 @@ VULKAN_VIDEO_MODELS: list[dict[str, Any]] = [
         ),
         "pros": [
             "Video mit Ton auf Karten ohne CUDA und ROCm",
-            "Schneller als Wan 2.2 TI2V",
+            "Rund viermal so schnell wie Wan 2.2 TI2V",
             "Dasselbe Modell und dieselben Prompts wie auf NVIDIA",
         ],
         "cons": [
@@ -3629,7 +3641,7 @@ VULKAN_VIDEO_MODELS: list[dict[str, Any]] = [
             "Kein Endbild, keine Schleife, keine höchste Qualität (DFR)",
         ],
         "features": {
-            "start_image": "optional", "fps": 24,
+            "start_image": "optional", "fps": 24, "sizes": LTX25_GGUF_SIZES,
             "prompt_hint": (
                 "Ein Absatz im Präsens, 4 bis 8 Sätze: Einstellung, Ort und Licht, die Handlung mit Verben, Figuren, die "
                 "Kamerabewegung, zuletzt der Ton; laute Geräusche ausdrücklich nennen, leise kommen kaum hörbar. Mit "
@@ -3806,6 +3818,11 @@ VULKAN_RECOMMENDED: dict[str, dict[str, Any]] = {
     "wan22-ti2v-5b-gguf": {"size": [832, 480], "frames": 49},
     "ltx25-distilled-gguf": {"size": [832, 480], "frames": 49},
 }
+# Ab so viel Grafikspeicher (GB) die größere Vorwahl über die Vulkan-Engine (seit 1.9.15, GitHub-Issue #10: Arc Pro B70 mit
+# 32 GB; Nutzer 22.12.2026: „vor allem quallität und länge ist interesant“). Bis dahin bekam jede Karte die Vorwahl für 8 GB.
+VULKAN_LARGE: dict[str, tuple[float, dict[str, Any]]] = {
+    "ltx25-distilled-gguf": (15.0, {"size": [1280, 704], "frames": 121}),
+}
 # Modelle über die Vulkan-Engine, die viel Arbeitsspeicher brauchen: auf Rechnern mit weniger (GB) nicht vorgeschlagen.
 # LTX-2.5 hielt mit RX-580-Grenzen 25,2 GB (Diffusionsmodell, Text-Encoder und VAE liegen im Arbeitsspeicher).
 VULKAN_MIN_RAM_GB: dict[str, int] = {"ltx25-distilled-gguf": 32}
@@ -3839,10 +3856,10 @@ VULKAN_SDCPP_ADVICE: dict[str, tuple[str, str, bool]] = {
         True),
     "ltx25-distilled-gguf": (
         "Video mit Ton über die Vulkan-Engine (stable-diffusion.cpp), mit Startbild oder aus Text: 2 s in 832 × 480 in "
-        "rund 7 min auf einer Vergleichskarte ohne Matrix-Einheiten und FP16; ältere Radeons brauchen länger. Braucht "
+        "rund 2½ min auf einer Vergleichskarte ohne Matrix-Einheiten und FP16; ältere Radeons brauchen länger. Braucht "
         "rund 26 GB Arbeitsspeicher.",
         "Video with sound through the Vulkan engine (stable-diffusion.cpp), from a start image or text: 2 s at "
-        "832 × 480 in about 7 min on a comparison card without matrix units and FP16; older Radeons take longer. Needs "
+        "832 × 480 in about 2½ min on a comparison card without matrix units and FP16; older Radeons take longer. Needs "
         "about 26 GB of system RAM.", True),
 }
 

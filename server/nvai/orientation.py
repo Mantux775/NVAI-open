@@ -20,14 +20,21 @@ TASKS: dict[str, dict[str, Any]] = {
         "aliases": ("closeup", "close_up", "talking", "dialogue", "interview", "speech_video", "talking_head"),
         "paths": [
             {"family": "minimax_h3", "kind": "video", "tool": "generate_video", "needs_license": True, "nvidia": True,
-             "params": {"width": 1920, "height": 1088, "seconds": 5},
-             "settings": "Keep the preselection: tela (Auto), NVFP4 on RTX 50 or INT8, Spark + LiteCa, res_multistep 20, "
-                         "shift 12/3, CFG 1. The prompt goes out in MiniMax's own format (minimax_format, automatic). "
+             "params": {"width": 1344, "height": 768, "seconds": 5},
+             "refine": {"params": {"width": 1920, "height": 1056, "seconds": 5, "quality": "refine"},
+                        "measured": "RTX 5060 Ti 16 GB, 5.2 s: two passes at 1920 x 1056 in 6:35 min (one pass at 1344 x 768 "
+                                    "4:26 min with NVFP4, 5:06 min with INT8), then finalize_video for the approved take "
+                                    "about 4:20 min. Skin, beard, teeth and fabric clearly finer than in one pass."},
+             "settings": "Keep the preselection: tela (Auto), quality='refine' where features.refine is true (two passes "
+                         "with NVIDIA's refiner), Spark + LiteCa, 20 steps, CFG 1. The prompt decides the quality: write MiniMax's three fields yourself, first the "
+                         "start image as it is, then the action in time order, then the camera (guide('minimax')), or let "
+                         "expand_prompt(target='minimax', reference_asset_ids=[start image]) do it. "
                          "Frame the face at about 200 px wide or more (medium close-up or closer).",
-             "measured": "RTX 5060 Ti 16 GB, 2.3 s at 1920 x 1088: 3:28 min (NVFP4), 4:14 min (INT8); ComfyUI 6:55 min "
-                         "for the same picture. MiniMax format: +14 to +32 % face sharpness at no extra time.",
-             "limits": "In one pass on 16 GB up to 7.3 s at 1080p and 13.7 s at 768p; longer clips run in windows and "
-                       "the picture jumps at 5.9 s."},
+             "measured": "RTX 5060 Ti 16 GB, 5.2 s at 1344 x 768: 4:26 min (NVFP4), 5:06 min (INT8), 8:52 min in ComfyUI. "
+                         "With the two extra files of quality='refine' (features.missing.refine, 4.5 GB) sharper at 1080p "
+                         "in 6:35 min: offer the download.",
+             "limits": "quality='refine' is measured up to 5.2 s. One take on 16 GB up to 13.7 s at 768p; longer clips run "
+                       "in windows and the picture jumps at the borders."},
             {"family": "ltx25", "kind": "video", "tool": "generate_video",
              "params": {"width": 1920, "height": 1088, "seconds": 5, "quality": "dfr"},
              "settings": "LTX-2.5 with sound, DFR at 1920 x 1088 (INT8 attention preselected). Prompt: one paragraph, "
@@ -37,7 +44,7 @@ TASKS: dict[str, dict[str, Any]] = {
         ],
         "avoid": ["faces below about 150 to 200 px (eyes go wrong with every model): plan closer",
                   "fast head turns and jumping cameras (eyes smear)",
-                  "upscaling a 768p clip as the way to 1080p: render 1080p natively",
+                  "upscaling a 768p clip as the way to 1080p: quality='refine' (MiniMax) or DFR (LTX-2.5)",
                   "turning up steps, dense attention, CFG, the FP16 VAE or the full MiniMax model: no visible gain"],
         "guide": "minimax",
     },
@@ -53,9 +60,12 @@ TASKS: dict[str, dict[str, Any]] = {
              "measured": "RTX 5060 Ti 16 GB: 5 s at 1080p DFR about 330 s; with a start image about 242 s at 1920 x 832.",
              "limits": "Per clip on 16 GB 5 s at 1080p or 6 s at 1920 x 832; chain clips for longer action."},
             {"family": "minimax_h3", "kind": "video", "tool": "generate_video", "needs_license": True, "nvidia": True,
-             "params": {"width": 1920, "height": 1088, "seconds": 5},
-             "settings": "Only for calm shots with large faces; the prompt goes out in MiniMax's format automatically.",
-             "measured": "RTX 5060 Ti 16 GB, 2.3 s at 1080p in 3:28 min (NVFP4).",
+             "params": {"width": 1344, "height": 768, "seconds": 5},
+             "refine": {"params": {"width": 1920, "height": 1056, "seconds": 5, "quality": "refine"},
+                        "measured": "RTX 5060 Ti 16 GB, 5.2 s at 1920 x 1056 in two passes in 6:35 min."},
+             "settings": "Only for calm shots with large faces; describe the start image first, name only what it shows "
+                         "completely and fix the camera (guide('minimax')).",
+             "measured": "RTX 5060 Ti 16 GB, 5.2 s at 1344 x 768 in 4:26 min (NVFP4).",
              "limits": "Small faces and fast motion stayed soft in a chase test on 16 GB."},
         ],
         "avoid": ["small faces in wide shots", "thin objects crossing people (they merge)",
@@ -98,7 +108,7 @@ TASKS: dict[str, dict[str, Any]] = {
                          "and jumped at 5.9 s.",
              "limits": "Beyond the one-pass length the picture jumps at the window borders."},
         ],
-        "avoid": ["one long MiniMax take beyond 7.3 s at 1080p on 16 GB (window jump)"],
+        "avoid": ["one long MiniMax take at 1080p in one pass on 16 GB (window jump from 5.9 s)"],
         "guide": "studio",
     },
     "image_final": {
@@ -244,6 +254,9 @@ def pick(task: str, models: list[dict[str, Any]], device: dict[str, Any]) -> dic
             blocked = "needs an NVIDIA RTX 30/40/50 for the measured engine (tela)"
         elif path.get("needs_license") and not model.get("license_confirmed"):
             blocked = "its license is not confirmed (only the user can confirm it under Models)"
+        # MiniMax H3 mit den Dateien von „Bestes Bild“ (seit 1.9.15): dessen Format und Zeit statt des einen Durchgangs
+        if path.get("refine") and ((model or {}).get("features") or {}).get("refine"):
+            path = {**path, **path["refine"]}
         row = {"model_id": model["id"] if model else None, "name": model.get("name") if model else None,
                "installed": bool(model and model.get("installed")), "tool": path["tool"],
                "suggested_params": {**path["params"], **({"model_id": model["id"]} if model else {})},

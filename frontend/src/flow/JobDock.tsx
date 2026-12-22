@@ -22,7 +22,8 @@ export function originTab(j: { kind: string; params: Record<string, any> }): Job
 
 /** Rechnen auf der Grafikkarte (für „GPU frei in …“); Export und Ton-Forensik laufen in eigenen Schlangen */
 const GPU_KINDS = new Set(['txt2img', 'txt2video', 'txt2audio', 'tts', 'img23d', 'restore', 'video_upscale',
-  'expand_prompt', 'vhs', 'lora_train', 'lora_test', 'lora_dataset', 'face_fix', 'talking_photo', 'character_sheet'])
+  'expand_prompt', 'vhs', 'lora_train', 'lora_test', 'lora_dataset', 'face_fix', 'talking_photo', 'character_sheet',
+  'video_finalize'])
 
 const KIND_LABEL: Record<string, [string, string]> = {
   txt2img: ['Bild', 'Image'],
@@ -32,6 +33,7 @@ const KIND_LABEL: Record<string, [string, string]> = {
   img23d: ['3D-Modell', '3D model'],
   restore: ['Foto restaurieren', 'Restore photo'],
   video_upscale: ['Video hochskalieren', 'Upscale video'],
+  video_finalize: ['Video finalisieren', 'Finalize video'],
   talking_photo: ['Sprechendes Foto', 'Talking photo'],
   face_fix: ['Gesicht nachrechnen', 'Recompute face'],
   character_sheet: ['Charakterblatt', 'Character sheet'],

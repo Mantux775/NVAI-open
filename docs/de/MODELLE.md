@@ -330,7 +330,8 @@ wurde mit FLUX 3 3,2-mal. Sobald du ein paar Aufträge gerechnet hast, nimmt der
 **Ältere Radeons und Intel-Karten** (RX 5000, Vega, Polaris, Intel Arc) rechnen seit 0.5.35 über Vulkan: FLUX.2 Klein
 4B, Z-Image Turbo, FLUX 3 Image Klein (alle drei als GGUF) und SDXL-Modelle für Bilder, LTX-2.5 mit Ton (GGUF, ab
 32 GB Arbeitsspeicher), Wan 2.1 T2V 1.3B und Wan 2.2 TI2V 5B (Startbild) für Video, Stable Audio 3 (Vulkan) für Ton und Qwen3-TTS für die Stimme; Generieren und Studio
-wählen sie von selbst. Auf der RTX 5060 Ti mit dem Speicher einer 8-GB-Karte und ohne ihre Matrix-Einheiten,
+wählen sie von selbst. Wie viel Grafikspeicher sie nehmen dürfen, richtet sich nach dem freien Speicher der Karte,
+seit 1.9.15 einstellbar ([KARTEN.md](KARTEN.md#grafikspeicher-über-vulkan)). Auf der RTX 5060 Ti mit dem Speicher einer 8-GB-Karte und ohne ihre Matrix-Einheiten,
 wie bei einer RX 5700 XT: SDXL 1024² mit 28 Schritten in 57 s (CUDA 16 s, DirectML bis 0.5.34: 83 s), 30 s Musik in
 8 s. Einzelheiten: [DIRECTML.md](DIRECTML.md). Auf der RX 5000 und RX 6500/6400 lässt sich seit 0.5.38 stattdessen
 ComfyUI mit ROCm wählen (experimentell, [INSTALL.md](INSTALL.md#amd-radeon-und-mehrere-grafikkarten-experimentell));
@@ -491,9 +492,9 @@ Charakterblättern und dem Blocking in 31 min (rund 84 s je Schritt statt 19 s o
 
 **Lange Clips auf 16 GB:** tela rechnet am Stück bis 13,7 s in 1344 × 768 und 7,3 s in 1920 × 1088; längere Clips laufen in Fenstern, und an deren Grenzen kann das Bild springen. ComfyUI rechnet am Stück, braucht aber viel mehr Arbeitsspeicher. In einer schnellen Verfolgung mit Totalen blieben die Gesichter klein und weich; MiniMax H3 eignet sich auf 16 GB für ruhige Nahaufnahmen. Messungen: [MINIMAX_LANGE_CLIPS.md](MINIMAX_LANGE_CLIPS.md).
 
-**Prompt-Format und Bildqualität (seit 1.9.14):** MiniMax H3 erwartet seinen Prompt in drei Feldern (`integrated_multimodal_description: [Shot 1] …`, `overall_soundscape:`, `non_diegetic_music:`), Sprecher als `(S1)`, Gesprochenes in `<d>[English] …</d>`. NVAI-open wandelt einen normalen Prompt vor dem Rechnen selbst um (Schalter „Prompt im MiniMax-Format senden“, REST und MCP `minimax_format`, Vorgabe an; die gesendete Form steht in `meta.prompt_sent`), und „Prompt ausbauen“ schreibt das Format aus einer Idee (`expand_prompt(target="minimax")`). Gemessen: +14 bis +32 % Schärfe im Gesicht ohne Mehrzeit; INT8 statt NVFP4, ohne Spark/LiteCa, mehr Schritte, CFG über 1, der FP16-VAE und das volle Modell brachten nichts Sichtbares. Messungen, Gesichtsbögen und was wofür gut ist: [MINIMAX_QUALITAET.md](MINIMAX_QUALITAET.md).
+**Prompt-Format und Bildqualität (seit 1.9.14):** MiniMax H3 erwartet seinen Prompt in drei Feldern (`integrated_multimodal_description: [Shot 1] …`, `overall_soundscape:`, `non_diegetic_music:`), Sprecher als `(S1)`, Gesprochenes in `<d>[English] …</d>`. NVAI-open wandelt einen normalen Prompt vor dem Rechnen selbst um (Schalter „Prompt im MiniMax-Format senden“, REST und MCP `minimax_format`, Vorgabe an; die gesendete Form steht in `meta.prompt_sent`), und „Prompt ausbauen“ schreibt das Format aus einer Idee und liest dafür das Startbild (`expand_prompt(target="minimax")`, am besten mit der optionalen Datei „Prompt-Aufbereitung“, Qwen3.5-9B, 7,3 GB). Der Prompt entscheidet mehr als jede andere Einstellung: [so schreibst du ihn](MINIMAX_QUALITAET.md#den-prompt-schreiben). Gemessen: +14 bis +32 % Schärfe im Gesicht ohne Mehrzeit; INT8 statt NVFP4, ohne Spark/LiteCa, mehr Schritte, CFG über 1, der FP16-VAE und das volle Modell brachten nichts Sichtbares. Messungen, Gesichtsbögen und was wofür gut ist: [MINIMAX_QUALITAET.md](MINIMAX_QUALITAET.md).
 
-**Vorgewählt** sind 20 Schritte mit sol-attn und INT8-Attention; die Turbo-LoRAs werden nicht mehr empfohlen
+**Vorgewählt** sind 1344 × 768, dafür ist H3 gebaut, und 20 Schritte mit sol-attn und INT8-Attention; die Turbo-LoRAs werden nicht mehr empfohlen
 (siehe unten). App, Studio und MCP nehmen das, solange ein Auftrag nichts anderes sagt. Auf Karten älter als RTX 30
 fällt sol-attn weg, älter als RTX 20 auch die INT8-Attention, auf AMD beides.
 

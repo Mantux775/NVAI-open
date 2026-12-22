@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   api, KIND_LABEL, LORA_BASE_LABEL, type LoraUploadResult, type ModelInfo, type ModelKind, type ServerEvent,
 } from '../api'
+import type { CardSetup } from '../api'
 import type { Downloads } from '../downloads'
 import { t } from '../i18n'
 import { GpuSettings } from '../components/GpuSettings'
@@ -25,6 +26,10 @@ interface Props {
   modelsVersion?: number
   /** Modelldateien gelöscht oder Unfertiges aufgeräumt: die anderen Reiter lesen ihre Modellliste neu */
   onDeleted?: () => void
+  /** Andere Grafikkarte als bei der Einrichtung (seit 1.9.15): Hinweis unter „Deine Hardware“ */
+  card?: CardSetup | null
+  onSwitching?: () => void
+  onSetup?: () => void
 }
 
 type Filter = ModelKind | 'all' | 'fav' | 'rec' | 'uncensored'
@@ -57,7 +62,9 @@ const EXTRAS: Record<string, string> = {
   layout: t('Layout-Video (Layout to Render)', 'Layout video (layout to render)'),
   fast: t('Schnell (kleinerer Renderer)', 'Fast (smaller renderer)'),
   tela_nvfp4: t('NVFP4-Fassung für tela', 'NVFP4 version for tela'),
+  minimax_writer: t('Prompt-Aufbereitung (Qwen3.5-9B)', 'Prompt preparation (Qwen3.5-9B)'),
   tela_int4: t('INT4-Fassung für tela', 'INT4 version for tela'),
+  refine: t('Bestes Bild (NVIDIA-Refiner und Latent-Upscaler, empfohlen)', 'Best picture (NVIDIA refiner and a latent upscaler, recommended)'),
 }
 
 /** Lizenzen der mitgeladenen Teile (seit 1.8.3, server components.py): Für den kommerziellen Einsatz zählt jede, nicht
@@ -102,7 +109,7 @@ function extrasLabel(m: ModelInfo): string {
   return [...names].map((n) => EXTRAS[n] ?? n).join(', ')
 }
 
-export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVersion = 0, onDeleted }: Props) {
+export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVersion = 0, onDeleted, card, onSwitching, onSetup }: Props) {
   const [models, setModels] = useState<ModelInfo[]>([])
   const [active, setActive] = useState<Record<string, string | null>>({})
   const [filter, setFilter] = useState<Filter>('all')
@@ -350,7 +357,7 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
   return (
     <div className="models">
       <FolderSettings />
-      <HardwareSection />
+      <HardwareSection card={card} onSwitching={onSwitching} onSetup={onSetup} />
       <GpuSettings />
       <AgentAccess />
       <div className="model-toolbar">

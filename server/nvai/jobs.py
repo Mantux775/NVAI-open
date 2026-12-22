@@ -800,13 +800,11 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     return ids
 
 
-async def _run_tela(job: Job, ctx: JobContext, entry: dict[str, Any], kind: str,
-                    extra_meta: dict[str, Any]) -> list[str]:
-    """MiniMax H3 über tela (seit 1.9.11, tela.py) statt über ComfyUI, auf NVIDIA RTX 30/40/50. Fehlt das Programm
-    (rund 600 MB samt ffmpeg), kommt es jetzt. ComfyUI und die Worker geben vorher den Grafikspeicher frei: tela plant
-    ihn selbst und streamt, was nicht passt (tela #171: neben fremder Belegung hängt es sonst)."""
-    from . import engine, tela
-    p = dict(job.params)
+async def _prepare_tela(ctx: JobContext) -> None:
+    """Vor einem Lauf mit tela: Fehlt das Programm in dieser Fassung (rund 600 MB samt ffmpeg), kommt es jetzt. ComfyUI
+    und die Worker geben den Grafikspeicher frei: tela plant ihn selbst und streamt, was nicht passt (tela #171: neben
+    fremder Belegung hängt es sonst)."""
+    from . import engine
     if not (engine.installed("tela") and engine.current("tela")):
         mb = round(sum(f[2] for f in engine.PACKAGES["tela"]["files"]) / 1e6)
         ctx.progress(0.01, t(f"lädt tela (einmalig, rund {mb} MB)", f"downloading tela (once, about {mb} MB)"),
@@ -815,6 +813,14 @@ async def _run_tela(job: Job, ctx: JobContext, entry: dict[str, Any], kind: str,
     await _unload_workers(ctx)
     await comfy.free_memory()
     await asyncio.sleep(1.5)  # ComfyUI gibt nach /free mit kurzer Verzögerung frei
+
+
+async def _run_tela(job: Job, ctx: JobContext, entry: dict[str, Any], kind: str,
+                    extra_meta: dict[str, Any]) -> list[str]:
+    """MiniMax H3 über tela (seit 1.9.11, tela.py) statt über ComfyUI, auf NVIDIA RTX 30/40/50."""
+    from . import tela
+    p = dict(job.params)
+    await _prepare_tela(ctx)
     # Fortsetzen und „Neu starten“ rechnen mit dem Seed des ersten Laufs; ohne Vorgabe einmal würfeln und merken
     if p.get("seed") is None:
         p["seed"] = int(job.params["run_seed"]) if job.params.get("run_seed") is not None else workflows._seed(p)
@@ -892,10 +898,11 @@ async def _run_sdcpp_inner(job: Job, ctx: JobContext, entry: dict[str, Any], kin
 
     if kind == "image":
         paths, meta = await sdcpp.run_image(entry, p, lora_files, on_progress)
+        masters: list[Path] = []
     else:
-        paths, meta = await sdcpp.run_video(entry, p, on_progress)
+        paths, masters, meta = await sdcpp.run_video(entry, p, on_progress)
     ctx.progress(0.99, t("speichert", "saving"))
-    return _store_assets(job, entry, paths, meta["seed"], [], {**extra_meta, **meta})
+    return _store_assets(job, entry, paths, meta["seed"], masters, {**extra_meta, **meta})
 
 
 async def _run_audiocpp(job: Job, ctx: JobContext, entry: dict[str, Any], extra_meta: dict[str, Any]) -> list[str]:
@@ -1241,6 +1248,19 @@ def prompt_upsampler() -> dict[str, Any] | None:
     return found.get("w4a8") or found.get("int8") or next(iter(found.values()))
 
 
+def minimax_writer() -> dict[str, Any] | None:
+    """Unverändertes Qwen3.5-9B (W4A8, Apache-2.0; kommt mit MOSS-Image oder als Zusatz von MiniMax H3) für „Prompt
+    ausbauen“ im MiniMax-Format. Gemessen auf einer RTX 5060 Ti: Es hält die drei Felder ein und beschreibt das
+    Startbild richtig (5 bis 16 s). Der auf FLUX-Bildbeschreibungen feinjustierte Upsampler ließ die Feldnamen weg und
+    hängte seine JSON-Tabelle an; er bleibt der Ersatz, minimax_fields räumt seine Antwort auf."""
+    from . import minimax
+    for entry in registry.all_entries():
+        for f in entry.get("files", []):
+            if Path(f.get("file", "")).name == minimax.WRITER_FILE and registry.file_path(f).exists():
+                return f
+    return None
+
+
 def upsampler_fit() -> dict[str, Any] | None:
     """Welche Upsampler-Fassung die Karte der Sprachmodelle bekommt und ob sie ganz hineinpasst
     (Hinweis unter "Grafikkarten"). None, wenn kein Upsampler geladen ist."""
@@ -1342,14 +1362,14 @@ async def _expand_other(p: dict[str, Any], upsampler: dict[str, Any], ref_images
                         ctx: JobContext) -> str:
     """Prompt ausbauen fuer Video, Ton und 3D: derselbe Upsampler mit NVAI-opens eigenen
     Systemprompts (prompt_targets.py)."""
-    target = prompt_targets.ALIASES.get(p["target"], p["target"])
+    target = prompt_targets.variant(prompt_targets.ALIASES.get(p["target"], p["target"]), len(ref_images))
     upsampler_file = workflows.file_name(upsampler)
     system = prompt_targets.SYSTEM[target]
     user = prompt_targets.user_text(target, p["prompt"])
-    images = ref_images[:1] if target in prompt_targets.WITH_IMAGE else []
+    images = ref_images[:prompt_targets.IMAGES.get(target, 0)]
     cache_key = flux3_prompt.cache_key(upsampler_file, target, user, p.get("reference_asset_ids") or [])
     text = flux3_prompt.cache_get(cache_key)
-    if text is not None and target == "minimax":
+    if text is not None and target.startswith("minimax"):
         text = prompt_targets.clean(target, text)  # Nachbearbeitung kann neuer sein als der Zwischenspeicher
     if text is None:
         if comfy.text_backend() is comfy.MAIN:
@@ -1362,6 +1382,9 @@ async def _expand_other(p: dict[str, Any], upsampler: dict[str, Any], ref_images
         if not text:
             raise RuntimeError(t("Der Upsampler lieferte keinen Text.", "The upsampler returned no text."))
         flux3_prompt.cache_put(cache_key, text)
+    if target.startswith("minimax"):
+        from . import minimax_prompt
+        text = minimax_prompt.bind_idea(p["prompt"], text)
     return text
 
 
@@ -1370,7 +1393,7 @@ async def _expand_prompt(job: Job, ctx: JobContext) -> list[str]:
     """"Prompt ausbauen" fuer jedes Modell: nur Text, kein Bild. Das Ergebnis steht
     danach in job.params["expanded"]. target waehlt Bild, Video, Ton oder 3D."""
     p = job.params
-    upsampler = prompt_upsampler()
+    upsampler = (minimax_writer() if p.get("target") == "minimax" else None) or prompt_upsampler()
     if upsampler is None:
         raise RuntimeError(t(
             "Prompt ausbauen braucht den Upsampler von FLUX 3 Image Klein. Bitte "
@@ -2046,6 +2069,18 @@ async def _txt2audio(job: Job, ctx: JobContext) -> list[str]:
     })
 
 
+def fill_recommended_size(p: dict[str, Any], entry: dict[str, Any] | None) -> None:
+    """MiniMax H3 ohne Größe (seit 1.9.15): die Vorwahl des Modells samt Qualität statt der allgemeinen 832 × 480 des
+    Schemas. Für den Auftrag (main.generate_video) und seine Schätzung (estimate.one)."""
+    if entry is None or p.get("recommended") is False or not str(entry.get("family") or "").startswith("minimax_h3"):
+        return
+    rec = registry.features_for(entry).get("recommended") or {}
+    if rec.get("size"):
+        p["width"], p["height"] = rec["size"]
+        if p.get("quality") is None and rec.get("quality"):
+            p["quality"] = rec["quality"]
+
+
 def _apply_recommended(p: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
     """Empfohlene Einstellungen des Modells (features.recommended, auf die Grafikkarte zugeschnitten) fuer alles, was
     der Auftrag offen laesst; so bekommen Studio und MCP dieselbe Vorwahl wie die Generieren-Seite, die alles
@@ -2064,6 +2099,11 @@ def _apply_recommended(p: dict[str, Any], entry: dict[str, Any]) -> dict[str, An
         p["sparse_attention"] = applied["sparse_attention"] = rec["sparse_attention"]
     if rec.get("int8_attention") and p.get("int8_attention") is None:
         p["int8_attention"] = applied["int8_attention"] = True
+    # „Bestes Bild“ (MiniMax H3, seit 1.9.15): ohne eigene Angabe, wenn das verlangte Format nicht ausdrücklich ein
+    # kleineres ist (1344 × 768 bleibt der Entwurf); über 1344 war es bisher ein Durchgang, langsamer und weicher
+    if (rec.get("quality") == "refine" and p.get("quality") is None and not p.get("ripple")
+            and (not p.get("width") or max(int(p["width"]), int(p.get("height") or 0)) > max(minimax.BEST_SIZE))):
+        p["quality"] = applied["quality"] = "refine"
     return applied
 
 
@@ -2074,6 +2114,7 @@ def _check_video_options(p: dict[str, Any], entry: dict[str, Any]) -> None:
     asked = [k for k, v in (("end_image", p.get("end_image_asset_id")),
                             ("loop", p.get("loop")),
                             ("dfr", p.get("quality") == "dfr"),
+                            ("refine", p.get("quality") == "refine"),
                             ("temporal_upscale", p.get("temporal_upscale")),
                             ("fast_decode", p.get("fast_decode")),
                             ("auto_duration", p.get("auto_duration")),
@@ -2082,6 +2123,17 @@ def _check_video_options(p: dict[str, Any], entry: dict[str, Any]) -> None:
     # LTX-2.5 kennt alle Wege (fehlende optionale Dateien meldet der Teil darunter); andere Modelle nur, was ihre
     # features nennen (seit 1.2.3: Wan 2.2 Rapid AIO Mega mit Endbild über VACE; vorher lehnte das jedes Nicht-LTX ab)
     unsupported = [k for k in asked if not feats.get(k)] if entry.get("family") != "ltx25" else []
+    if "refine" in asked and not feats.get("refine"):
+        # „Bestes Bild“ (seit 1.9.15): MiniMax H3 FL2VA mit tela und den zwei Zusatzdateien
+        if "refine" in (feats.get("missing") or {}):
+            raise RuntimeError(t(
+                "Für „Bestes Bild“ fehlen NVIDIAs Refiner und der Latent-Upscaler: unter „Modelle“ bei MiniMax H3 "
+                "„Zusätze laden“ (rund 4,5 GB).",
+                "“Best picture” needs NVIDIA's refiner and the latent upscaler: use “Download extras” for MiniMax H3 "
+                "under “Models” (about 4.5 GB)."))
+        raise RuntimeError(t(
+            f"„Bestes Bild“ (zwei Durchgänge) rechnet nur MiniMax H3 FL2VA mit tela, {_name(entry)} hier nicht.",
+            f"“Best picture” (two passes) only works with MiniMax H3 FL2VA computed with tela, not with {_name(entry)} here."))
     if unsupported:
         raise RuntimeError(t(
             f"{_name(entry)} kann das nicht ({', '.join(unsupported)}) — das geht mit LTX-2.5.",
@@ -2380,6 +2432,14 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
                 f"{_name(entry)} takes {limit} reference images."))
         p["reference_images"] = [_stage_image(a, t("Referenzbild", "Reference image")) for a in refs]
     recommended = _apply_recommended(p, entry)
+    if p.get("quality") == "refine":
+        # Breite und Höhe geben das Seitenverhältnis vor, das Ergebnis hat rund 2 MP (tela.refine_sizes)
+        from . import tela
+        if not tela.refine_ok(entry):
+            p["quality"] = None  # Vorwahl aus einer älteren Modellliste; eine eigene Angabe fing die Prüfung oben ab
+            recommended.pop("quality", None)
+        else:
+            p["width"], p["height"] = tela.refine_sizes(p.get("width"), p.get("height"))[1]
     if entry.get("workflow") in ("wan22_i2v", "wan22_t2v"):
         # Wan 2.2 A14B (seit 1.2.2): mit den Lightning-LoRAs (optionale Dateien) 4 Schritte mit cfg 1 statt 20 mit 3,5
         p["lightning"] = bool(registry.features_for(entry).get("lightning"))
@@ -2955,8 +3015,8 @@ async def _jeveration(job: Job, ctx: JobContext, entry: dict[str, Any]) -> list[
                              f"{worker.name} did not start (timeout). Details: /api/backend/log?worker={worker.key}"))
     where = ((await worker.health()) or {}).get("where")
     if where != "gpu":
-        ctx.progress(0.05, t("Jeveration lädt" if where is None else "Jeveration kommt aus dem Arbeitsspeicher",
-                             "loading Jeveration" if where is None else "Jeveration comes back from system RAM"),
+        ctx.progress(0.05, t("Jeveration lädt", "loading Jeveration") if where is None
+                     else t("Jeveration kommt aus dem Arbeitsspeicher", "Jeveration comes back from system RAM"),
                      phase="load")
     n = max(1, min(int(p.get("batch_size") or 1), 8))
     seed = workflows._seed(p)

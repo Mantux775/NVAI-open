@@ -1856,6 +1856,14 @@ SIZE_LABELS: dict[str, str] = {
     "832 × 480 — 480p, am schnellsten": "832 × 480 — 480p, fastest",
     "1280 × 704 — 16:9, 720p, schneller": "1280 × 704 — 16:9, 720p, faster",
     "704 × 1280 — 9:16, hochkant, schneller": "704 × 1280 — 9:16, portrait, faster",
+    # LTX25_GGUF_SIZES
+    "1280 × 704 — 16:9, 720p, beste Qualität": "1280 × 704 — 16:9, 720p, best quality",
+    "704 × 1280 — 9:16, hochkant, beste Qualität": "704 × 1280 — 9:16, portrait, best quality",
+    "1024 × 576 — 16:9": "1024 × 576 — 16:9",
+    "576 × 1024 — 9:16, hochkant": "576 × 1024 — 9:16, portrait",
+    "832 × 480 — am schnellsten": "832 × 480 — fastest",
+    "480 × 832 — hochkant, am schnellsten": "480 × 832 — portrait, fastest",
+    "640 × 640 — quadratisch": "640 × 640 — square",
     "1024 × 576 — 16:9, am schnellsten": "1024 × 576 — 16:9, fastest",
     "1024 × 1024 — quadratisch": "1024 × 1024 — square",
     # HIDREAM_O1_SIZES
@@ -1960,12 +1968,13 @@ EN.update({
         "best_for": "Video with sound from a start image or from text",
         "description": (
             "LTX-2.5 distilled as GGUF (Q4_K_M) through stable-diffusion.cpp and Vulkan: the same model as on NVIDIA, "
-            "picture and sound in one pass, from text or with a start image, in one stage at 832 × 480. The text encoder "
-            "(Gemma 4 with projection, GGUF) computes on the card. 2 s (49 frames, 24 fps) with sound in about 7 min on "
+            "picture and sound in one pass, from text or with a start image, in one stage at 832 × 480, from 15 GB of graphics "
+            "memory also 5 s at 1280 × 704. The text encoder "
+            "(Gemma 4 with projection, GGUF) computes on the card. 2 s (49 frames, 24 fps) with sound in about 2½ min on "
             "a comparison card with the limits of an RX 580 (Wan 2.2 TI2V: 10 min without sound); an RX 580 takes "
             "roughly four times as long.\n\nNeeds about 26 GB of system RAM, recommended from 32 GB. The text encoder "
             "is gated at elix3r on Hugging Face: accept the license once and store a token (guide under \"Models\")."),
-        "pros": ["Video with sound on cards without CUDA and ROCm", "Faster than Wan 2.2 TI2V",
+        "pros": ["Video with sound on cards without CUDA and ROCm", "About four times as fast as Wan 2.2 TI2V",
                  "The same model and the same prompts as on NVIDIA"],
         "cons": ["Needs about 26 GB of system RAM", "Gated text encoder: account and token at Hugging Face",
                  "No end image, no loop, no best quality (DFR)"],

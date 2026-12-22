@@ -71,6 +71,11 @@ _LAYOUT = 1.4            # eine Stufe in voller Auflösung, nicht gemessen
 # wächst fast quadratisch. Gemessen 6.12.: 8 s in 1344 × 768, Vorlage halbe Größe, zwei Blätter: 1860 s statt
 # 748 s geschätzt ohne Vorlage (110 statt 19 s je Schritt)
 _MINIMAX_GUIDE = 2.49
+# MiniMax H3 „Bestes Bild“ (seit 1.9.15, zwei Durchgänge mit tela, beide INT8): 5,17 s in 1920 × 1056 in 395 s; ein
+# Durchgang wüchse aus 306 s in 1344 × 768 linear auf 601 s (gemessen sogar 752 s)
+_REFINE = 0.657
+# „Finalisieren“: nur der zweite Durchgang mit den vollen Stufen (228 s) und die Lippen (31 s), je 5,17 s in 2,03 MP
+FINALIZE_S, FINALIZE_LIPS_S = 228.0, 34.0
 _EXTEND = 1.15           # die letzte Sekunde läuft als Vorlage mit, nicht gemessen
 # DFR, das nicht mehr in 16 GB passt: 1920 × 1088 mit Startbild, 6 s (145 Bilder) brauchte 4.12.2026 rund 1200 s statt
 # der linear geschätzten 394 s (4 s: 228 s, 5 s 1080p: ~330 s; 1920 × 832 6 s: 305–326 s passt noch). Grenze zwischen
@@ -95,6 +100,11 @@ def _models() -> dict[str, Any]:
 
 
 def _mp(p: dict[str, Any]) -> float:
+    if p.get("quality") == "refine" and p.get("width") and p.get("height"):
+        # „Bestes Bild“ (MiniMax H3): die Angabe nennt nur das Seitenverhältnis, gerechnet werden rund 2 MP
+        from . import tela
+        w, h = tela.refine_sizes(p["width"], p["height"])[1]
+        return w * h / 1e6
     return float(p.get("width") or 0) * float(p.get("height") or 0) / 1e6
 
 
@@ -113,6 +123,8 @@ def _video_factor(p: dict[str, Any]) -> tuple[float, bool]:
             vram = hardware.profile().get("vram_gb") or 0
             if vram and vram <= 16.5:
                 f *= _DFR_SPILL
+    if p.get("quality") == "refine":
+        f *= _REFINE
     if p.get("end_image_asset_id") or p.get("loop"):
         f *= _ENDS
     if p.get("temporal_upscale"):
@@ -265,7 +277,8 @@ def _vulkan(kind: str, entry: dict[str, Any], p: dict[str, Any], prof: dict[str,
     if kind == "txt2img":
         return seconds * max(1, int(p.get("batch_size") or 1)) * scale * _image_factor(p, entry)
     frames = float(p.get("frames") or info.get("frames") or 33)
-    return seconds * frames / float(info.get("frames") or 33) * scale
+    fixed = float(info.get("fixed") or 0.0)  # Anteil, der nicht mit Format und Länge wächst: laden, Prompt, Ton, speichern
+    return seconds * (fixed + (1 - fixed) * frames / float(info.get("frames") or 33) * scale)
 
 
 def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], prof: dict[str, Any]
@@ -430,6 +443,18 @@ def _video_edit(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> dict
             "model_id": None}
 
 
+def _video_finalize(p: dict[str, Any], prof: dict[str, Any]) -> dict[str, Any]:
+    """MiniMax-Clip finalisieren: zweiter Durchgang und Lippen nach Fläche und Länge des Clips."""
+    asset = db.get_asset(str(p.get("asset_id") or "")) if p.get("asset_id") else None
+    meta = (asset.meta or {}) if asset is not None else {}
+    mpf = float(meta.get("width") or 1920) * float(meta.get("height") or 1056) * float(meta.get("frames") or 124)
+    scale = mpf / (1920 * 1056 * 124)
+    speed = prof.get("speed")
+    secs = FINALIZE_S * scale / float(speed or 1.0) + (FINALIZE_LIPS_S * scale if p.get("lips", True) else 0.0)
+    return {"seconds": round(secs, 1), "source": "estimate" if speed else "rough", "runs": 0, "cold": {},
+            "model_id": (asset.model_id if asset is not None else None)}
+
+
 def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] | None = None) -> dict[str, Any]:
     """Schätzung für einen Auftrag, wie ihn /api/generate/* bekäme. Antwort: seconds (Rechenzeit, None = unbekannt),
     source, runs (eigene Läufe in der Schätzung), cold (Sekunden für Start und Laden, nur wenn sie anfallen)."""
@@ -441,6 +466,8 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
         return _face_fix(p, comfy_up, prof)
     if kind == "video_edit":
         return _video_edit(p, comfy_up, prof)
+    if kind == "video_finalize":
+        return _video_finalize(p, prof)
     kind_of_model = {"txt2img": "image", "txt2video": "video", "txt2audio": "audio", "tts": "speech",
                      "img23d": "3d"}.get(kind)
     model_id = p.get("model_id") or (registry.get_active_model(kind_of_model) if kind_of_model else None) or ""
@@ -448,6 +475,10 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
     if entry is not None and not hardware.computes_here(entry.get("kind") or "", entry.get("family") or ""):
         # rechnet auf dieser Karte nicht (Radeon mit ROCm: 3D und Kandinsky 6 brauchen NVIDIA): keine Zeit vortäuschen
         return {"seconds": None, "source": "unknown", "runs": 0, "cold": {}, "model_id": model_id, "unusable": True}
+    if kind == "txt2video" and not p.get("width") and not p.get("height"):
+        from . import jobs
+        p = dict(p)
+        jobs.fill_recommended_size(p, entry)
     seconds: float | None = None
     source, runs = "unknown", 0
     units = _units(kind, p, entry)
@@ -470,7 +501,10 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
             except Exception:  # noqa: BLE001 - dann eben ohne Vorwahl
                 ref_p = p
         seconds, source = _reference(kind, entry or {"id": "", "family": ""}, _models().get(model_id), ref_p, prof)
-    cold = _cold(kind, entry, comfy_up)
+    from . import tela
+    # tela startet kein ComfyUI, und seine Zeiten enthalten das Laden schon
+    own = kind == "txt2video" and entry is not None and tela.handles(entry, "video", p)
+    cold = {} if own else _cold(kind, entry, comfy_up)
     return {"seconds": round(seconds, 1) if seconds is not None else None, "source": source, "runs": runs,
             "cold": cold, "model_id": model_id or None}
 

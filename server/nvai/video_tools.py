@@ -20,8 +20,9 @@ Kein ffmpeg-Programm nötig; PyAV bringt ComfyUI für SaveVideo ohnehin mit. Aus
     python video_tools.py rgb-video <ordner> <breite> <höhe> <fps> <ton> <ziel.mp4> <ziel.mkv|""> <crf>
     python video_tools.py transform <video> <ziel> <rückwärts 0|1> <spiegeln 0|1> <crf> <mp4|master>   (seit 1.9.0)
     python video_tools.py compose-sheet <{Ansicht: Bild} als JSON> <Art> <ziel.png> <breite> <höhe>   (seit 1.9.0)
-    python video_tools.py finish-tela <roh.mp4> <ziel.mp4> <ziel.mkv> <crf> <decke_db> <min_lufs> <max_hub_db>
-        (Ausgabe von tela zu MP4 und Master wie im ComfyUI-Weg, seit 1.9.11)
+    python video_tools.py finish-tela <roh.mp4> <ziel.mp4> <ziel.mkv> <crf> <decke_db> <min_lufs> <max_hub_db> [<fps>]
+        (Ausgabe von tela zu MP4 und Master wie im ComfyUI-Weg, seit 1.9.11; seit 1.9.15 auch die von sd.cpp:
+        WebP mit gleichnamigem WAV, dann mit <fps>)
 
 Beim Anhängen fällt der erste Frame des zweiten Clips weg (er ist der letzte des ersten, das Startbild), samt
 dem Ton dieser Bilddauer, damit Bild und Ton synchron bleiben. Kodiert wird wie SaveVideo: H.264, CRF, AAC;
@@ -793,23 +794,59 @@ def rgb_video(frames_dir: str, width: int, height: int, fps: float, audio_src: s
             "audio": audio is not None, "master": master is not None}
 
 
+def _webp_frames(src: str, rate: Fraction) -> Any:
+    """Bilder eines animierten WebP von sd.cpp (RGB). libwebp fasst gleiche Bilder hintereinander zu einem mit laengerer
+    Dauer zusammen; jedes kommt so oft, wie seine Zeitspanne Bilder der Bildrate enthaelt (Zeiten auf Millisekunden
+    gerundet wie in encode_animated_webp)."""
+    from PIL import Image, ImageSequence
+    i = 0
+    with Image.open(src) as img:
+        for frame in ImageSequence.Iterator(img):
+            rgb = np.asarray(frame.convert("RGB"))
+            end = frame.info.get("timestamp", 0) + frame.info.get("duration", 0)
+            while int(i * 1000 / rate + Fraction(1, 2)) < end:
+                yield rgb
+                i += 1
+
+
 def finish_tela(src: str, out_mp4: str, out_master: str, crf: float, ceiling_db: float, min_lufs: float,
-                max_lift_db: float) -> dict[str, Any]:
+                max_lift_db: float, fps: float | None = None) -> dict[str, Any]:
     """Ausgabe von tela (seit 1.9.11; H.264 verlustfrei in 4:4:4 mit dem Ton des Modells) wie im ComfyUI-Weg: leise
     Szenen als Ganzes auf `min_lufs` heben (NVAIAudioLift), Master als FFV1/MKV mit diesem Ton als Float-PCM
     (NVAISaveMaster nimmt ihn vor dem Limiter), MP4 mit H.264 (CRF `crf`, 4:2:0) und AAC, Spitzen höchstens
-    `ceiling_db` (ganzes Stück leiser, keine Kompression). Bild für Bild gestreamt."""
+    `ceiling_db` (ganzes Stück leiser, keine Kompression). Bild für Bild gestreamt. Seit 1.9.15 auch für sd.cpp:
+    animiertes WebP mit dem Ton als WAV daneben (`fps`: WebP kennt nur Millisekunden) oder AVI."""
     sys.path.insert(0, str(Path(__file__).resolve().parent / "comfy_nodes"))
     import nvai_audio
     import nvai_video
 
     rate_a = 48000
-    with av.open(src) as probe_c:
-        vin = probe_c.streams.video[0]
-        rate = Fraction(vin.average_rate or vin.guessed_rate or 24).limit_denominator(1001)
-        w, h = vin.codec_context.width, vin.codec_context.height
-        n_frames = vin.frames or 0
-    audio = _audio_all(src, rate_a)
+    webp = src.lower().endswith(".webp")
+    if webp:
+        from PIL import Image
+        with Image.open(src) as img:
+            w, h = img.size
+            n_frames = getattr(img, "n_frames", 1)
+        rate = Fraction(fps or 24).limit_denominator(1001)
+        wav = Path(src).with_suffix(".wav")
+        audio = _audio_all(str(wav), rate_a) if wav.exists() else None
+    else:
+        with av.open(src) as probe_c:
+            vin = probe_c.streams.video[0]
+            rate = Fraction(vin.average_rate or vin.guessed_rate or 24).limit_denominator(1001)
+            w, h = vin.codec_context.width, vin.codec_context.height
+            n_frames = vin.frames or 0
+        audio = _audio_all(src, rate_a)
+
+    def frames() -> Any:
+        if webp:
+            yield from _webp_frames(src, rate)
+            return
+        with av.open(src) as inp:
+            stream = inp.streams.video[0]
+            stream.thread_type = "AUTO"
+            for frame in inp.decode(stream):
+                yield frame.to_ndarray(format="rgb24")
     lift_db, lufs, peak = 0.0, None, 0.0
     if audio is not None and audio.size:
         audio, lift_db, lufs = nvai_audio.lift_quiet(audio, rate_a, float(min_lufs), float(ceiling_db),
@@ -824,7 +861,7 @@ def finish_tela(src: str, out_mp4: str, out_master: str, crf: float, ceiling_db:
     master = nvai_video.MasterWriter(out_master, ew, eh, rate, rate_a if audio is not None else 0,
                                      2 if audio is not None else 0) if out_master else None
     done_samples, i = 0, 0
-    with av.open(src) as inp, av.open(out_mp4, "w", options={"movflags": "+faststart"}) as dst:
+    with av.open(out_mp4, "w", options={"movflags": "+faststart"}) as dst:
         vs = dst.add_stream("libx264", rate=rate)
         vs.width, vs.height, vs.pix_fmt = ew, eh, "yuv420p"
         vs.options = {"crf": f"{float(crf):g}", "preset": "medium"}
@@ -842,10 +879,8 @@ def finish_tela(src: str, out_mp4: str, out_master: str, crf: float, ceiling_db:
                 for packet in ast.encode(af):
                     dst.mux(packet)
 
-        stream = inp.streams.video[0]
-        stream.thread_type = "AUTO"
-        for frame in inp.decode(stream):
-            rgb = np.ascontiguousarray(frame.to_ndarray(format="rgb24")[:eh, :ew])
+        for picture in frames():
+            rgb = np.ascontiguousarray(picture[:eh, :ew])
             if master is not None:
                 master.add_frame(rgb)
             out = av.VideoFrame.from_ndarray(rgb, format="rgb24").reformat(format="yuv420p")
@@ -1071,9 +1106,8 @@ def main(argv: list[str]) -> None:
         result = look(argv[1], argv[2], int(argv[3]), int(argv[4]))
     elif cmd == "finish-video" and len(argv) in (4, 6):
         result = finish_video(argv[1], argv[2], float(argv[3]), *(float(v) for v in argv[4:6]))
-    elif cmd == "finish-tela" and len(argv) == 8:
-        result = finish_tela(argv[1], argv[2], argv[3], float(argv[4]), float(argv[5]), float(argv[6]),
-                             float(argv[7]))
+    elif cmd == "finish-tela" and len(argv) in (8, 9):
+        result = finish_tela(argv[1], argv[2], argv[3], *(float(v) for v in argv[4:9]))
     elif cmd == "finish-audio" and len(argv) == 4:
         result = finish_audio(argv[1], argv[2], float(argv[3]))
     elif cmd == "portrait" and len(argv) == 4:

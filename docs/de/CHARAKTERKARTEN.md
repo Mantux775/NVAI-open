@@ -119,11 +119,16 @@ License V.3). Damit gemachte Karten taugen als Vorlage, nicht als Trainingsdaten
 Vorlage von Qwen-Image-Edit-2511, aus eigenen Fotos oder Zeichnungen: Der Hase Somi aus dem [Kurzfilm](KURZFILM.md)
 fing deshalb noch einmal bei der Handskizze an ([wie die Somi-LoRAs entstanden sind](LORAS.md#wie-die-somi-loras-entstanden-sind)).
 
-Beides zusammen geht auch: eine LoRA fürs Gesicht, Karten für Fahrzeuge und Requisiten.
+**Eine LoRA als Karte (seit 1.9.15):** „+ Figur aus LoRA …“ (in den Projekteinstellungen, in einer Szene oder unter
+Generieren → Charakterblätter) macht aus einer LoRA eine Karte, mit Name, Hauptbild, Beschreibung und Stärke, wenn sie in
+NVAI-open trainiert wurde. Ihr Hauptbild kommt von Qwen-Image-2512 mit der LoRA, die übrigen Ansichten von FLUX 3 mit
+diesem Bild als Vorlage. Beide Arten stehen so nebeneinander in einem Projekt, und mit Bildern an der Karte hält auch
+FLUX 3 die Figur, etwa neben Fahrzeugen und Requisiten, die nur Bilder haben.
 
 ## Für Agenten über MCP
 
-`studio_command` mit `character.add` (Art und eine englische Beschreibung mit jedem Merkmal), dann `cast_generate` mit
+`studio_command` mit `character.add` (Art und eine englische Beschreibung mit jedem Merkmal; oder `from_lora` mit der ID
+einer LoRA, dazu `scene`, um die Figur gleich in eine Szene zu setzen), dann `cast_generate` mit
 Rolle `main`, den Nutzer wählen lassen (`ask_user_choice`), dann jede Ansicht; `cast_sheet` setzt das Blatt für MiniMax H3
 zusammen. Startbilder nehmen die gewählten Ansichten als `reference_asset_ids`. Einzelheiten:
 [CLAUDE_CODE.md](../CLAUDE_CODE.md) (englisch).

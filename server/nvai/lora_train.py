@@ -1382,10 +1382,10 @@ async def _train(job: Job, ctx: jobs.JobContext) -> list[str]:
         if stopped:
             _update_run(run_id, loss=loss_pts[-LOSS_MAX:])
             st = load_run(run_id).get("state")
-            return await paused(t(f"Angehalten nach Epoche {st['epoch']}; Fortsetzen macht dort weiter."
-                                  if st else "Angehalten vor dem ersten Haltepunkt; Fortsetzen beginnt von vorn.",
-                                  f"Paused after epoch {st['epoch']}; resume continues there."
-                                  if st else "Paused before the first checkpoint; resume starts over."))
+            return await paused(t(f"Angehalten nach Epoche {st['epoch']}; Fortsetzen macht dort weiter.",
+                                  f"Paused after epoch {st['epoch']}; resume continues there.") if st
+                                else t("Angehalten vor dem ersten Haltepunkt; Fortsetzen beginnt von vorn.",
+                                       "Paused before the first checkpoint; resume starts over."))
         run = _update_run(run_id, status="done", finished=time.time(), loss=loss_pts[-LOSS_MAX:], live=None,
                           pause=None, note=None)
         jobs.publish({"type": "lora.changed", "run_id": run_id})
@@ -1725,6 +1725,31 @@ async def _test(job: Job, ctx: jobs.JobContext) -> list[str]:
         return []
     await _test_run(run, ctx, job.params.get("prompts"))
     return []
+
+
+def character_of(entry: dict[str, Any]) -> dict[str, Any]:
+    """Was eine hier trainierte LoRA über ihre Figur mitbringt (seit 1.9.15, „+ Figur aus LoRA“ im Studio): Gattung und
+    Merkmale aus dem Datensatz und ein Bild von ihr. Das Bild ist ein behaltenes Trainingsbild, am liebsten ganze Figur
+    vor schlichtem Grund: Es zeigt sie, wie sie sein soll. Die Probebilder taugen dafür nicht, deren Prompts nennen
+    keine Farben (die Somi-LoRAs malten dort rosa statt blauer Ohren). Leer bei geladenen und hochgeladenen LoRAs und
+    wenn Lauf oder Datensatz gelöscht sind."""
+    out: dict[str, Any] = {"class_word": "", "notes": "", "picture": None, "picture_model": ""}
+    try:
+        run = load_run(str((entry.get("trained") or {}).get("run_id") or ""))
+        out["class_word"] = str(run.get("class_word") or "")
+        ds = load_dataset(str(run.get("dataset_id") or ""))
+    except (LookupError, OSError, ValueError, KeyError):
+        return out
+    out["class_word"] = out["class_word"] or str(ds.get("class_word") or "")
+    out["notes"] = str(ds.get("notes") or "")
+    keep = [im for im in ds["images"] if im.get("status") != "reject"]
+    whole = [im for im in keep if re.search(r"\bfull[- ]body\b", str(im.get("caption") or ""), re.IGNORECASE)]
+    plain = [im for im in whole if re.search(r"\bplain\b", str(im.get("caption") or ""), re.IGNORECASE)]
+    best = next(iter(plain or whole or keep), None)
+    if best is not None:
+        out["picture"] = DATASETS / ds["id"] / best["file"]
+        out["picture_model"] = str(best.get("model_id") or "")
+    return out
 
 
 def adopt(run_id: str, checkpoint: str, name: str = "") -> dict[str, Any]:

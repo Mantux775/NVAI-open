@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type AudioMarker, type AudioModel, type AudioProject, type AudioStatus, type AudioTrack } from '../api'
 import { fmtClock } from '../audio/Timeline'
+import { NumSlider } from '../components/NumSlider'
 import { t } from '../i18n'
 
 // Werkzeuge der Ton-Forensik (bis 17.11.2026 abends in panels/Audio.tsx): KI-Trennen und Entrauschen, Filter,
@@ -142,9 +143,8 @@ export function AiTool({ st, proj, tool, tracks, selection, span, busy, setupBus
             </select></label>
         )}
         {m?.id === 'deepfilternet3' && (
-          <label className="lr-inline">{t('höchstens absenken um', 'attenuate at most')}
-            <input type="range" min={6} max={100} step={1} value={atten} onChange={(e) => setAtten(Number(e.target.value))} />
-            <span className="small">{atten >= 100 ? t('voll', 'full') : `${atten} dB`}</span></label>
+          <NumSlider inline label={t('höchstens absenken um', 'attenuate at most')} value={atten} min={6} max={100} step={1} unit=" dB" live reset={100}
+            words={(v) => (v >= 100 ? t('voll', 'full') : null)} onChange={setAtten} />
         )}
       </div>
       <RegionToggle selection={selection} value={onlySel} onChange={setOnlySel} />
@@ -390,7 +390,7 @@ export function LearnTool({ st, proj, tracks, selection, busy, markers, onAddMar
           <h4>{t('Gelernte Geräusche', 'Learned sounds')}</h4>
           <div className="lt-toolbar">
             <SourcePick tracks={tracks} value={applyTrack} onChange={setApplyTrack} />
-            <label className="lr-inline">{t('Stärke', 'Strength')}<input type="range" min={0.3} max={1} step={0.05} value={strength} onChange={(e) => setStrength(Number(e.target.value))} />{Math.round(strength * 100)} %</label>
+            <NumSlider inline label={t('Stärke', 'Strength')} value={strength} min={0.3} max={1} step={0.05} factor={100} unit=" %" live reset={1} onChange={setStrength} />
           </div>
           <RegionToggle selection={selection} value={onlySel} onChange={setOnlySel} />
           {[...profiles].reverse().map((pr) => (

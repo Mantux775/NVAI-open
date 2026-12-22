@@ -4,7 +4,9 @@
 // modelle ist und auch empfehlungen aussprechen können.“). Regelbasiert (setup_assistant.py): Rechner prüfen, je Aufgabe
 // das Modell für diese Karte, mit Zustimmung laden und setzen, ein kurzer Testlauf. Ein KI-Optimierer kommt später.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api, type SetupData, type SetupFinding, type SetupModel, type SetupTask } from '../api'
+import { api, type SetupData, type SetupFinding, type SetupModel, type SetupState, type SetupTask, type SetupUpgrade } from '../api'
+import { CardChangeBox } from '../components/CardChange'
+import { GpuPicker, useGpusChanged } from '../components/GpuPicker'
 import { fmtDuration } from '../components/HardwareInfo'
 import { hfGuideUrl } from '../components/GatedNotice'
 import type { Downloads } from '../downloads'
@@ -22,9 +24,11 @@ function missingGb(m: SetupModel): number {
   return m.installed ? 0 : m.missing_gb
 }
 
-export function SetupAssistant({ downloads, onClose, onOpenModels, onCreate }: {
+export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, onCreate }: {
   downloads: Downloads
   onClose: () => void
+  /** Umstellen auf eine andere Grafikkarte läuft (seit 1.9.15) */
+  onSwitching: () => void
   /** Modelle → Speicherorte (langsames oder volles Laufwerk) */
   onOpenModels: () => void
   /** Loslegen: Video ins Studio, sonst Generieren */
@@ -36,29 +40,54 @@ export function SetupAssistant({ downloads, onClose, onOpenModels, onCreate }: {
   const [mode, setMode] = useState<'auto' | 'expert'>('auto')
   const [tasks, setTasks] = useState<string[]>([])
   const [choice, setChoice] = useState<Record<string, string>>({})
+  // Neue Zusätze für vorhandene Modelle (seit 1.9.15) sind vorgewählt; hier stehen die abgewählten
+  const [noUpgrade, setNoUpgrade] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [test, setTest] = useState<{ state: 'running' | 'done' | 'error'; seconds?: number; text?: string } | null>(null)
   const saved = useRef(false)
   const dataRef = useRef<SetupData | null>(null)
   dataRef.current = data
-  // Schließen ohne Einrichten nach einem Update: Version trotzdem merken, sonst öffnete er bei jedem Laden wieder
+  // Stand beim Öffnen. Steckt eine andere Grafikkarte im Rechner als bei der Einrichtung (seit 1.9.15), zuerst das klären:
+  // Prüfung und Modellvorschläge wären bis zum Umstellen noch die der alten Einrichtung
+  const [state, setState] = useState<SetupState | null>(null)
+  const card = state?.card ?? null
+  const askCard = !!card && card.kind !== 'new' && !card.later
+  // Schließen ohne Einrichten nach einem Update oder Kartenwechsel: trotzdem merken, sonst öffnete er bei jedem Laden wieder
   const close = useRef(onClose)
   close.current = () => {
-    const d = dataRef.current
-    if (!saved.current && d?.state.after_update) {
+    if (!saved.current && state && (state.after_update || card)) {
       saved.current = true
-      api.setupSave(d.state.mode, d.state.tasks).catch(() => {})
+      api.setupSave(state.mode, state.tasks, !!card && card.kind !== 'new').catch(() => {})
     }
     onClose()
   }
 
-  useEffect(() => {
-    api.setup(true).then((d) => {
-      setData(d)
-      setMode(d.state.mode)
-      setTasks(d.state.done_version ? d.state.tasks : d.plan.auto)
-    }).catch((e) => setError(e instanceof Error ? e.message : String(e)))
-  }, [])
+  const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e))
+  const load = () => api.setup(true).then((d) => {
+    setData(d)
+    setMode(d.state.mode)
+    setTasks(d.state.done_version ? d.state.tasks : d.plan.auto)
+  }).catch(fail)
+  const start = () => {
+    setData(null)
+    api.setupState().then(({ state: s }) => {
+      setState(s)
+      if (!s.card || s.card.kind === 'new' || s.card.later) load()
+    }).catch(fail)
+  }
+  useEffect(start, [])
+  useGpusChanged(start)  // andere Karte gewählt: Prüfung und Modelle gelten für sie
+  // „Später“: merken; nach einem Update geht es mit dem normalen Assistenten weiter
+  const later = () => {
+    if (!state || !card) return
+    if (!state.after_update) {
+      close.current()
+      return
+    }
+    saved.current = true
+    api.setupSave(state.mode, state.tasks, true).catch(() => {}).finally(load)
+    setState({ ...state, card: { ...card, later: true } })
+  }
   useEffect(() => {
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current() }
     window.addEventListener('keydown', esc)
@@ -90,10 +119,12 @@ export function SetupAssistant({ downloads, onClose, onOpenModels, onCreate }: {
   }
   const toLoad = [...unique.values()].filter((m) => !m.installed && !downloads.active[m.id])
   const gated = toLoad.filter((m) => m.gated.length > 0)
-  const gb = toLoad.reduce((s, m) => s + missingGb(m), 0)
+  const upgrades = data?.plan.upgrades ?? []
+  const newExtras = upgrades.filter((u) => !u.ready && !noUpgrade.includes(u.id) && !downloads.active[u.id])
+  const gb = toLoad.reduce((s, m) => s + missingGb(m), 0) + newExtras.reduce((s, u) => s + u.size_gb, 0)
   const free = data?.analysis?.models_drive.free_gb ?? null
   const a = data?.analysis
-  const afterUpdate = !!data?.state.after_update
+  const afterUpdate = !!state?.after_update
 
   const apply = async () => {
     if (!data) return
@@ -101,6 +132,7 @@ export function SetupAssistant({ downloads, onClose, onOpenModels, onCreate }: {
     setError(null)
     try {
       for (const m of toLoad.filter((x) => x.gated.length === 0)) await downloads.start(m.id)
+      for (const u of newExtras) await downloads.start(u.id)
       // Aktive Modelle setzen; ein noch ladendes wird aktiv, sobald es da ist (registry.get_active_model)
       const set = new Set<string>()
       for (const x of chosen) {
@@ -160,6 +192,7 @@ export function SetupAssistant({ downloads, onClose, onOpenModels, onCreate }: {
           <> <button type="button" className="btn small" onClick={() => { onOpenModels(); close.current() }}>
             {t('Speicherorte öffnen', 'Open storage locations')}</button></>
         )}
+        {f.url && <> <a className="btn small" href={f.url} target="_blank" rel="noreferrer">{t('Zum Treiber ↗', 'Get the driver ↗')}</a></>}
       </span>
     </div>
   )
@@ -200,6 +233,28 @@ export function SetupAssistant({ downloads, onClose, onOpenModels, onCreate }: {
     )
   }
 
+  const upgradeRow = (u: SetupUpgrade) => {
+    const dl = downloads.active[u.id]
+    const on = u.ready || !noUpgrade.includes(u.id)
+    return (
+      <div key={u.id} className={`setup-task${on ? '' : ' off'}`}>
+        <label className="setup-task-name">
+          <input type="checkbox" checked={on} disabled={u.ready || !!dl}
+            onChange={(e) => setNoUpgrade((p) => (e.target.checked ? p.filter((k) => k !== u.id) : [...p, u.id]))} />
+          <b>{u.title}</b>
+        </label>
+        <span className="setup-task-model">
+          {u.text}
+          {!u.ready && <span className="flow-chip info" style={{ marginLeft: 6 }}>{t('neu empfohlen', 'newly recommended')}</span>}
+        </span>
+        <span className="setup-task-size">
+          {u.ready ? <span className="ok-text">✓ {t('geladen', 'downloaded')}</span>
+            : dl ? `${Math.round(dl.progress * 100)} %` : fmtGb(u.size_gb)}
+        </span>
+      </div>
+    )
+  }
+
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close.current() }}>
       <div className="modal setup-dialog" role="dialog" aria-modal="true" aria-labelledby="setup-title">
@@ -207,21 +262,25 @@ export function SetupAssistant({ downloads, onClose, onOpenModels, onCreate }: {
           <h3 id="setup-title">{t('Einrichtungsassistent', 'Setup assistant')}</h3>
           <button type="button" className="btn small ghost" onClick={() => close.current()} aria-label={t('Schließen', 'Close')}>✕</button>
         </div>
+        {card && (askCard || step === 'check') && (
+          <CardChangeBox card={card} onSwitching={onSwitching} onLater={askCard ? later : undefined} />
+        )}
+        {(askCard || step === 'check') && <GpuPicker onSwitching={onSwitching} />}
         {afterUpdate && data && (
           <p className="hint small" style={{ margin: 0 }}>
             {t(`NVAI-open wurde auf ${data.state.current} aktualisiert. Der Assistent prüft, ob für deinen Rechner etwas Neues empfohlen ist.`,
               `NVAI-open was updated to ${data.state.current}. The assistant checks whether anything new is recommended for your computer.`)}
           </p>
         )}
-        <div className="setup-steps">
+        {!askCard && <div className="setup-steps">
           {(['check', 'setup', 'done'] as Step[]).map((s, i) => (
             <span key={s} className={`setup-step${step === s ? ' on' : ''}`}>
               {i + 1}. {s === 'check' ? t('Dein Rechner', 'Your computer') : s === 'setup' ? t('Einrichten', 'Set up') : t('Testen und loslegen', 'Test and start')}
             </span>
           ))}
-        </div>
+        </div>}
 
-        {!data && !error && <p className="muted">{t('Prüfe den Rechner und messe das Laufwerk der Modelle …', 'Checking the computer and measuring the model drive …')}</p>}
+        {!data && !error && !askCard && <p className="muted">{t('Prüfe den Rechner und messe das Laufwerk der Modelle …', 'Checking the computer and measuring the model drive …')}</p>}
         {error && <p className="error small">{error}</p>}
 
         {data && a && step === 'check' && (
@@ -237,7 +296,7 @@ export function SetupAssistant({ downloads, onClose, onOpenModels, onCreate }: {
                 {a.models_drive.read_mb_s ? ` · ${t('gelesen', 'read')} ${a.models_drive.read_mb_s} MB/s` : ''}
                 {a.models_drive.free_gb != null ? ` · ${Math.round(a.models_drive.free_gb)} GB ${t('frei', 'free')}` : ''}</span>
             </div>
-            <div className="setup-findings">{a.findings.map(finding)}</div>
+            <div className="setup-findings">{a.findings.filter((f) => f.action !== 'card').map(finding)}</div>
             <div className="flow-row" style={{ justifyContent: 'flex-end' }}>
               <button type="button" className="btn small primary" onClick={() => setStep('setup')}>{t('Weiter: einrichten', 'Next: set up')}</button>
             </div>
@@ -258,8 +317,14 @@ export function SetupAssistant({ downloads, onClose, onOpenModels, onCreate }: {
             </div>
             <span className="flow-label">{t('Was möchtest du machen?', 'What would you like to make?')}</span>
             <div className="setup-tasks">{data.plan.tasks.map(taskRow)}</div>
+            {upgrades.length > 0 && (
+              <>
+                <span className="flow-label">{t('Zusätze für deine Modelle', 'Extras for your models')}</span>
+                <div className="setup-tasks">{upgrades.map(upgradeRow)}</div>
+              </>
+            )}
             <p className="muted small" style={{ margin: 0 }}>
-              {toLoad.length === 0 ? t('Alles da, nichts zu laden.', 'Everything is there, nothing to download.')
+              {toLoad.length + newExtras.length === 0 ? t('Alles da, nichts zu laden.', 'Everything is there, nothing to download.')
                 : t(`Zu laden: ${fmtGb(gb)}, bei 100 MBit/s rund ${fmtSpan(downloadSeconds(gb))}. Die Downloads laufen im Hintergrund.`,
                   `To download: ${fmtGb(gb)}, about ${fmtSpan(downloadSeconds(gb))} at 100 Mbit/s. Downloads run in the background.`)}
               {free != null && gb > free - 10 && (
@@ -272,7 +337,7 @@ export function SetupAssistant({ downloads, onClose, onOpenModels, onCreate }: {
             <div className="flow-row" style={{ justifyContent: 'space-between' }}>
               <button type="button" className="btn small" onClick={() => setStep('check')}>{t('Zurück', 'Back')}</button>
               <button type="button" className="btn small primary" disabled={busy || tasks.length === 0} onClick={apply}>
-                {toLoad.length - gated.length > 0 ? t('Laden und einrichten', 'Download and set up') : t('Einrichten', 'Set up')}
+                {toLoad.length - gated.length + newExtras.length > 0 ? t('Laden und einrichten', 'Download and set up') : t('Einrichten', 'Set up')}
               </button>
             </div>
           </>

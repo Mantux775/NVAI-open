@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { createPortal } from 'react-dom'
 import { api, fileUrl, type Asset } from '../api'
 import { t } from '../i18n'
+import { NumSlider } from './NumSlider'
 
 type Rect = { x0: number; y0: number; x1: number; y1: number }
 
@@ -286,11 +287,10 @@ export function SearchBoxes({ video, boxes, onChange, shots = [] }: {
       <div className="print-scrub">
         <button type="button" className="btn small ghost" disabled={frame <= 0} onClick={() => seek(frame - 1)}
           title={t('Ein Bild zurück', 'One frame back')}>◀</button>
-        <input type="range" min={0} max={total - 1} value={frame} onChange={(e) => seek(Number(e.target.value))}
-          aria-label={t('Bild im Video', 'Frame in the video')} />
+        <NumSlider name={t('Bild im Video', 'Frame in the video')} title={t('Bild im Video', 'Frame in the video')} value={frame} min={0} max={total - 1}
+          step={1} live onChange={seek} />
         <button type="button" className="btn small ghost" disabled={frame >= total - 1} onClick={() => seek(frame + 1)}
           title={t('Ein Bild weiter', 'One frame on')}>▶</button>
-        <span className="muted small print-frame">{t(`Bild ${frame}`, `Frame ${frame}`)}</span>
       </div>
       {entries.length > 0 ? (
         <ul className="print-box-list small">
@@ -517,7 +517,7 @@ export function PrintRestorePanel({ images, refId, onRef, maskId, onMask, onUplo
       <PrintTips />
       <div className="flow-row">
         <button type="button" className="btn primary" disabled={busy || !refId} onClick={onRun}>
-          🏷 {t('Druck wiederherstellen', 'Restore the print')}
+          🏷️ {t('Druck wiederherstellen', 'Restore the print')}
         </button>
         <span className="muted small">{t('rund 2 min je 5 s Video in 720p', 'about 2 min per 5 s of 720p video')}</span>
       </div>
