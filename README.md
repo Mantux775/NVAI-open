@@ -8,31 +8,6 @@
 
 **Version 1.9.15 is here:** MiniMax H3 in two passes at 1080p, NVAI-open notices a new graphics card and sets itself up for it, faster video on Intel Arc and older Radeons, characters from a LoRA in the Studio ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.15)).
 
-## Tela and MiniMax acceleration
-
-MiniMax H3 (picture and sound in one pass) computes with [tela](https://github.com/sfumato-ai/tela) on NVIDIA RTX
-30/40/50. Measured on an RTX 5060 Ti with 16 GB, 2.3 s clips:
-
-| | tela NVFP4 | tela INT8 | ComfyUI INT8 |
-|---|---|---|---|
-| 1344 × 768 | 1:32 min | 1:47 min | – |
-| 1920 × 1088 | 3:28 min | 4:14 min | 6:55 min |
-
-- Same picture through tela and ComfyUI, tela 1.6 to 2 times faster; NVFP4 on RTX 50, INT8 on RTX 30/40.
-- Sharper faces come from MiniMax's own prompt format (+14 to +32 % face sharpness, no extra time); since 1.9.14
-  NVAI-open converts plain prompts by itself. More steps, dense attention, CFG, the FP16 VAE or the full 33B model
-  brought nothing visible.
-- **Best picture** (since 1.9.15, preselected): a sharp start image plus two passes, the second with NVIDIA's refiner:
-  5.2 s at 1920 × 1056 in 6:35 min. **Finalize** the clip you keep: finer skin, hair and fabric in about 4:20 min more.
-  LTX-2.5 DFR from the same start image takes 6:45 min and moves more. Without a start image no setting changed the
-  picture visibly.
-  [Details](docs/MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes)
-- In one pass on 16 GB up to 13.7 s at 768p and 7.3 s at 1080p; best for calm shots with faces of about 200 px and up.
-
-Measurements, face sheets and what is good for what: [Picture quality](docs/MINIMAX_QUALITY.md) ·
-[Long clips](docs/MINIMAX_LONG_CLIPS.md). MiniMax H3 needs a license of your own in the EU, the UK, South Korea and the
-USA ([Models](docs/MODELS.md)).
-
 ## Download
 
 | | |
@@ -151,7 +126,7 @@ Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
 
 December 2026: NVAI-open 1.9.15 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.15)); the Mac app stays at 1.8.4
 
-- **MiniMax H3 at 1080p in two passes** (1.9.15): motion first, then NVIDIA's refiner: 5.2 s at 1920 × 1056 in 6:35 min; "Finalize" makes the clip you keep finer still. [Best picture](docs/MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes)
+- **MiniMax H3 at 1080p in two passes** (1.9.15): motion first, then NVIDIA's refiner; "Finalize" makes the clip you keep finer still. [Times](#tela-and-minimax-acceleration)
 - **New graphics card, or several** (1.9.15): NVAI-open notices the change, sets itself up at a click and lets you choose the card; video through Vulkan (Intel Arc, older Radeons) takes a third less time. [Cards](docs/CARDS.md#another-card-or-several)
 - **Characters from a LoRA, one look** (1.9.15): a trained character as a card in the Studio, style LoRAs for the whole project, versions compared on top of each other with the number keys. [Studio](docs/STUDIO.md#characters)
 - **Sharper MiniMax faces** (1.9.14): prompts go out in MiniMax's own format, converted automatically; stills from a video as references; the clip info shows engine, weights, accelerators and time of every take. [Measurements](docs/MINIMAX_QUALITY.md)
@@ -176,6 +151,30 @@ December 2026: NVAI-open 1.9.15 for Windows ([release notes](https://github.com/
 </details>
 
 **Deutsch:** [Was gibt's Neues?](#was-gibts-neues) (Neuigkeiten im deutschen Teil)
+
+## Tela and MiniMax acceleration
+
+MiniMax H3 makes picture and sound in one go. On NVIDIA RTX 30/40/50 NVAI-open computes it with [tela](https://github.com/sfumato-ai/tela) instead of ComfyUI: the same model and picture quality in about half the time. A clip of 5.2 s on an RTX 5060 Ti with 16 GB, loading included:
+
+| Step | Size | Time | What for |
+|---|---|---|---|
+| **Draft**, one pass | 1344&nbsp;×&nbsp;768 | 4:26 min (NVFP4)<br>5:06 min (INT8) | try out prompts |
+| **Best picture**, two passes | 1920&nbsp;×&nbsp;1056 | 6:35 min (INT8) | the finished shot: finer skin, teeth, hair and fabric |
+| **Finalize** | 1920&nbsp;×&nbsp;1056 | about 4:20 min more | the clip you keep: finer still, lips and sound stay |
+
+**The start image matters most:** a sharp one with a large face. Settings cannot make up for it: more steps, CFG or the full 33B model brought nothing visible.
+
+<details><summary><kbd>&nbsp;Good to know&nbsp;▾&nbsp;</kbd></summary>
+
+- **Prompt:** NVAI-open sends it in MiniMax's own format, which gave 14 to 32 % sharper faces at no extra time.
+- **Best picture** needs two extra files (4.5 GB, "Download extras"). Once they are there, it is preselected with 40 GB of system RAM or more.
+- **Suits** speech and calm shots with faces of about 200 px and up. For lively scenes take LTX-2.5: 6:45 min in DFR at 1920 × 1088 from the same start image, with more movement.
+- **Length on 16 GB:** one pass makes up to 13.7 s at 768p or 7.3 s at 1080p without a jump; the best picture is measured up to 5.2 s.
+- **Where the speed comes from:** ComfyUI takes 8:52 min for the draft (INT8, sparse and INT8 attention). tela saves time with Spark (sparse attention) and LiteCa (a step cache); without both it takes 10:07 min (INT8). RTX 50 computes the draft with NVFP4, RTX 30/40 with INT8 (not measured there yet).
+
+</details>
+
+[Best picture in detail](docs/MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes) · [All measurements](docs/MINIMAX_QUALITY.md) · [Long clips](docs/MINIMAX_LONG_CLIPS.md) · [Speed comparison](docs/MODELS.md#minimax-h3-since-0518). MiniMax H3 needs a [license of your own](docs/MODELS.md#minimax-h3-since-0518) in the EU, the UK, South Korea and the USA.
 
 ---
 
@@ -504,32 +503,6 @@ Getestet ist sie auf meiner eigenen Hardware: Windows mit RTX 5060 Ti (16 GB) un
 
 Die Downloads für Windows und Mac stehen [oben](#download). Installieren, öffnen, wählen, was du machen willst: NVAI-open lädt genau die Modelle dafür, das Setup bringt alles Weitere mit. Weitere Modelle stehen unter „Modelle“, mit Größe, Lizenz und Zeit. Das Windows-Setup ist nicht signiert: Zeigt Windows „Der Computer wurde durch Windows geschützt“, auf „Weitere Informationen“ und dann „Trotzdem ausführen“ klicken. [Installation im Detail](docs/de/INSTALL.md) · [Voraussetzungen](#voraussetzungen)
 
-### Tela und MiniMax: Beschleunigung
-
-MiniMax H3 (Bild und Ton in einem Durchgang) rechnet auf NVIDIA RTX 30/40/50 mit
-[tela](https://github.com/sfumato-ai/tela). Gemessen auf einer RTX 5060 Ti mit 16 GB, Clips von 2,3 s:
-
-| | tela NVFP4 | tela INT8 | ComfyUI INT8 |
-|---|---|---|---|
-| 1344 × 768 | 1:32 min | 1:47 min | – |
-| 1920 × 1088 | 3:28 min | 4:14 min | 6:55 min |
-
-- Gleiches Bild über tela und ComfyUI, tela 1,6- bis 2-mal schneller; NVFP4 auf RTX 50, INT8 auf RTX 30/40.
-- Schärfere Gesichter bringt das Prompt-Format von MiniMax (+14 bis +32 % Schärfe im Gesicht, ohne Mehrzeit); seit
-  1.9.14 wandelt NVAI-open normale Prompts selbst um. Mehr Schritte, dichte Attention, CFG, der FP16-VAE oder das volle
-  33-Mrd.-Modell brachten nichts Sichtbares.
-- **Bestes Bild** (seit 1.9.15 vorgewählt): ein scharfes Startbild plus zwei Durchgänge, der zweite mit NVIDIAs Refiner:
-  5,2 s in 1920 × 1056 in 6:35 min. Den Clip, der bleibt, **Finalisieren**: feinere Haut, Haare und Stoffe in rund 4:20 min
-  dazu. LTX-2.5 DFR braucht aus demselben Startbild 6:45 min und bewegt sich mehr. Ohne Startbild veränderte keine
-  Einstellung das Bild sichtbar.
-  [Einzelheiten](docs/de/MINIMAX_QUALITAET.md#bestes-bild-startbild-und-zwei-durchgänge)
-- Am Stück auf 16 GB bis 13,7 s in 768p und 7,3 s in 1080p; am besten für ruhige Einstellungen mit Gesichtern ab rund
-  200 px.
-
-Messungen, Gesichtsbögen und was wofür gut ist: [Bildqualität](docs/de/MINIMAX_QUALITAET.md) ·
-[Lange Clips](docs/de/MINIMAX_LANGE_CLIPS.md). MiniMax H3 braucht in der EU, in Großbritannien, Südkorea und den USA
-eine eigene Lizenz ([Modelle](docs/de/MODELLE.md)).
-
 ### Was geht damit?
 
 ![Das Studio: oben die Schrittleiste mit dem nächsten Schritt und die Szenenkarten, links das Material, in der Mitte der Monitor, rechts die gewählte Szene, unten Komposition und Schnitt](docs/images/studio-de.jpg)
@@ -639,7 +612,7 @@ Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRE
 
 Dezember 2026: NVAI-open 1.9.15 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.15)); die Mac-App bleibt bei 1.8.4.
 
-- **MiniMax H3 in 1080p, zwei Durchgänge** (1.9.15): erst die Bewegung, dann NVIDIAs Refiner: 5,2 s in 1920 × 1056 in 6:35 min; „Finalisieren“ macht den besten Clip feiner. [Bestes Bild](docs/de/MINIMAX_QUALITAET.md#bestes-bild-startbild-und-zwei-durchgänge)
+- **MiniMax H3 in 1080p, zwei Durchgänge** (1.9.15): erst die Bewegung, dann NVIDIAs Refiner; „Finalisieren“ macht den Clip, den du behältst, noch feiner. [Zeiten](#tela-und-minimax-beschleunigung)
 - **Neue Grafikkarte oder mehrere** (1.9.15): NVAI-open merkt den Wechsel, stellt sich auf Klick um und lässt dich die Karte wählen; Video über Vulkan (Arc, ältere Radeons) braucht ein Drittel weniger Zeit. [Karten](docs/de/KARTEN.md#andere-karte-oder-mehrere)
 - **Figuren aus LoRAs, ein Look** (1.9.15): eine trainierte Figur als Karte im Studio, Stil-LoRAs fürs ganze Projekt, Fassungen übereinander vergleichen per Zifferntaste. [Studio](docs/de/STUDIO.md#figuren)
 - **Schärfere MiniMax-Gesichter** (1.9.14): Prompts gehen automatisch im Format von MiniMax raus; Standbilder aus einem Video als Vorlagen; die Clip-Info zeigt, wie jeder Take entstand. [Messungen](docs/de/MINIMAX_QUALITAET.md)
@@ -662,6 +635,30 @@ Dezember 2026: NVAI-open 1.9.15 für Windows ([Release-Notizen](https://github.c
 - **Im Video tauschen** (1.8.7): andere Kleidung, Objekte oder Haltung in einem fertigen Clip, oder eine andere Person macht seine Bewegung; Kamera und Ton bleiben. Dazu „Gesicht mit Ton nachrechnen“ gegen breiige Zähne. [So geht's](docs/de/VIDEO_TAUSCHEN.md)
 
 </details>
+
+### Tela und MiniMax: Beschleunigung
+
+MiniMax H3 macht Bild und Ton in einem. Auf NVIDIA RTX 30/40/50 rechnet NVAI-open es mit [tela](https://github.com/sfumato-ai/tela) statt mit ComfyUI: dasselbe Modell in gleicher Bildqualität, in rund der halben Zeit. Ein Clip von 5,2 s auf einer RTX 5060 Ti mit 16 GB, samt Laden:
+
+| Schritt | Größe | Zeit | Wofür |
+|---|---|---|---|
+| **Entwurf**, ein Durchgang | 1344&nbsp;×&nbsp;768 | 4:26 min (NVFP4)<br>5:06 min (INT8) | Prompts ausprobieren |
+| **Bestes Bild**, zwei Durchgänge | 1920&nbsp;×&nbsp;1056 | 6:35 min (INT8) | die fertige Einstellung: feinere Haut, Zähne, Haare und Stoffe |
+| **Finalisieren** | 1920&nbsp;×&nbsp;1056 | rund 4:20 min dazu | der Clip, den du behältst: noch feiner, Lippen und Ton bleiben |
+
+**Am wichtigsten ist das Startbild:** scharf und mit großem Gesicht. Einstellungen ersetzen es nicht: Mehr Schritte, CFG oder das volle 33-Mrd.-Modell brachten nichts Sichtbares.
+
+<details><summary><kbd>&nbsp;Gut zu wissen&nbsp;▾&nbsp;</kbd></summary>
+
+- **Prompt:** NVAI-open schickt ihn im Format von MiniMax, das gab 14 bis 32 % schärfere Gesichter ohne Mehrzeit.
+- **„Bestes Bild“** braucht zwei Zusatzdateien (4,5 GB, „Zusätze laden“). Sind sie da, ist es ab 40 GB Arbeitsspeicher vorgewählt.
+- **Geeignet für** Sprache und ruhige Einstellungen mit Gesichtern ab rund 200 px. Für lebhafte Szenen LTX-2.5 nehmen: mit DFR in 1920 × 1088 aus demselben Startbild 6:45 min, mit mehr Bewegung.
+- **Länge auf 16 GB:** ein Durchgang schafft bis 13,7 s in 768p oder 7,3 s in 1080p ohne Sprung; „Bestes Bild“ ist bis 5,2 s gemessen.
+- **Woher das Tempo kommt:** ComfyUI braucht für den Entwurf 8:52 min (INT8, mit Sparse- und INT8-Attention). tela spart Zeit mit Spark (dünn besetzte Attention) und LiteCa (Zwischenspeicher für Schritte); ohne beide braucht es 10:07 min (INT8). RTX 50 rechnet den Entwurf mit NVFP4, RTX 30/40 mit INT8 (dort noch nicht gemessen).
+
+</details>
+
+[Bestes Bild im Einzelnen](docs/de/MINIMAX_QUALITAET.md#bestes-bild-startbild-und-zwei-durchgänge) · [Alle Messungen](docs/de/MINIMAX_QUALITAET.md) · [Lange Clips](docs/de/MINIMAX_LANGE_CLIPS.md) · [Tempo-Vergleich](docs/de/MODELLE.md#minimax-h3-seit-0518). MiniMax H3 braucht in der EU, in Großbritannien, Südkorea und den USA eine [eigene Lizenz](docs/de/MODELLE.md#minimax-h3-seit-0518).
 
 ### Studio: ganze Videos aus Szenen
 
