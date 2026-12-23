@@ -8,25 +8,33 @@ import { api, type Asset } from '../api'
 import { t } from '../i18n'
 
 /** „<Picture 2>, <Picture 3> and <Picture 4>“ */
-function tags(first: number, n: number): string {
-  const list = Array.from({ length: n }, (_, i) => `<Picture ${first + i}>`)
+function tags(numbers: number[]): string {
+  const list = numbers.map((k) => `<Picture ${k}>`)
   return list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0] ?? ''
 }
 
 /** Der Satz für den Prompt: alle Standbilder zeigen dieselbe Person (englisch, wie die übrigen Prompt-Hilfen) */
-export function stillsSentence(first: number, n: number): string {
-  return n > 1
-    ? `The person in ${tags(first, n)} is one and the same person seen at different moments; keep exactly their face, hair and clothes.`
-    : `The person from ${tags(first, n)}, with exactly their face, hair and clothes.`
+export function stillsSentence(numbers: number[]): string {
+  return numbers.length > 1
+    ? `The person in ${tags(numbers)} is one and the same person seen at different moments; keep exactly their face, hair and clothes.`
+    : `The person from ${tags(numbers)}, with exactly their face, hair and clothes.`
 }
 
-export function VideoStillsMaker({ projectId, videos, used, room, uploadFolder, onDone, onSentence }: {
+const SENTENCE = /The person (?:in|from) <Picture \d+>(?:(?:, | and )<Picture \d+>)*(?: is one and the same person seen at different moments; keep|, with) exactly their face, hair and clothes\.\s*/g
+
+/** Der Prompt mit dem Satz davor; ein früherer mit anderen Nummern fällt weg */
+export function withStillsSentence(prompt: string, sentence: string): string {
+  const rest = prompt.replace(SENTENCE, '').trim()
+  return rest ? `${sentence} ${rest}` : sentence
+}
+
+export function VideoStillsMaker({ projectId, videos, refs, room, uploadFolder, onDone, onSentence }: {
   /** Studio-Projekt: die Standbilder kommen in seinen Ordner */
   projectId?: string | null
   /** wählbare Videos (Verlauf, Uploads, Projektmaterial) */
   videos: { id: string; label: string }[]
-  /** schon gewählte Referenzen: die Standbilder bekommen die Nummern danach */
-  used: number
+  /** die gewählten Referenzen in ihrer Reihenfolge: daraus die Nummern der Standbilder, auch nach dem Abwählen */
+  refs: string[]
   /** noch freie Plätze für Referenzen */
   room: number
   /** Ordner für ein hochgeladenes Video (Projektordner), sonst oberste Ebene */
@@ -41,7 +49,7 @@ export function VideoStillsMaker({ projectId, videos, used, room, uploadFolder, 
   const [count, setCount] = useState(4)
   const [busy, setBusy] = useState<'' | 'upload' | 'stills'>('')
   const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<{ first: number; n: number; times: number[]; faces: boolean } | null>(null)
+  const [result, setResult] = useState<{ ids: string[]; times: number[]; faces: boolean } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const max = Math.max(0, Math.min(9, room))
   const n = Math.min(count, max)
@@ -70,7 +78,7 @@ export function VideoStillsMaker({ projectId, videos, used, room, uploadFolder, 
     try {
       const r = await api.referenceStills({ asset_id: videoId, count: n, project_id: projectId ?? null })
       const ids = r.assets.map((a) => a.id)
-      setResult({ first: used + 1, n: ids.length, times: r.stills.map((s) => s.time), faces: r.with_face > 0 })
+      setResult({ ids, times: r.stills.map((s) => s.time), faces: r.with_face > 0 })
       onDone(ids)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -80,18 +88,19 @@ export function VideoStillsMaker({ projectId, videos, used, room, uploadFolder, 
   }
 
   const fmt = (s: number) => t(s.toFixed(1).replace('.', ','), s.toFixed(1))
+  const numbers = refs.flatMap((id, i) => (result?.ids.includes(id) ? [i + 1] : []))
   const done = result && (
     <p className="muted small">
       {result.faces
-        ? t(`${result.n} Standbilder bei ${result.times.map(fmt).join(' · ')} s, das frontale zuerst. Bilder mit Hand vor dem Gesicht, geschlossenen Augen oder angeschnittenem Kopf oben abwählen.`,
-          `${result.n} stills at ${result.times.map(fmt).join(' · ')} s, the frontal one first. Deselect pictures above with a hand in front of the face, closed eyes or a cut-off head.`)
-        : t(`Kein Gesicht gefunden: ${result.n} der schärfsten Bilder, über das Video verteilt.`,
-          `No face found: ${result.n} of the sharpest frames, spread over the video.`)}
-      {onSentence && result.n > 0 && (
+        ? t(`${result.ids.length} Standbilder bei ${result.times.map(fmt).join(' · ')} s, das frontale zuerst. Bilder mit Hand vor dem Gesicht, geschlossenen Augen oder angeschnittenem Kopf oben abwählen.`,
+          `${result.ids.length} stills at ${result.times.map(fmt).join(' · ')} s, the frontal one first. Deselect pictures above with a hand in front of the face, closed eyes or a cut-off head.`)
+        : t(`Kein Gesicht gefunden: ${result.ids.length} der schärfsten Bilder, über das Video verteilt.`,
+          `No face found: ${result.ids.length} of the sharpest frames, spread over the video.`)}
+      {onSentence && numbers.length > 0 && (
         <>
           {' '}
-          <button type="button" className="btn small ghost" onClick={() => onSentence(stillsSentence(result.first, result.n))}
-            title={stillsSentence(result.first, result.n)}>
+          <button type="button" className="btn small ghost" onClick={() => onSentence(stillsSentence(numbers))}
+            title={stillsSentence(numbers)}>
             {t('Satz in den Prompt', 'Add the sentence to the prompt')}
           </button>
         </>

@@ -153,7 +153,7 @@ Szene gezogen, wird deren Take.
 - **Projekt:** 1920 × 1080 bei 24 fps. Qualität der Videoszenen: **Schneller**; der flache Zeichenstil war schon in
   Standardqualität scharf, und DFR dauert rund dreimal so lang.
 - **Eine Videoszene je Einstellung** mit LTX-2.5 und einem Absatz Prompt: Stil, Bildausschnitt, die Handlung mit
-  Verben, was still bleibt, die Kamera, der Ton. Unter **Figuren im Bild** ist Somi angehakt; der orange Hinweis sagt
+  Verben, was still bleibt, die Kamera, der Ton. Unter **Charakterkarten** ist Somi gewählt; der orange Hinweis sagt
   nur, dass er für dieses Modell keine LoRA hat.
 - **Das Startbild:** in den Eigenschaften unter **Startbild** das Bild aus dem Material auf das Feld ziehen oder mit
   **Auswählen oder hochladen …** aussuchen. Für diesen Film setzte Claude es über MCP (`studio_command`,

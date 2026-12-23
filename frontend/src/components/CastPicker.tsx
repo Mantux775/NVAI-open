@@ -6,28 +6,17 @@
 // Porträt, Profil und Fahrzeugseite trafen Figur und Auto, wenn der Prompt jedes Bild beim Namen nennt.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type CastKind, type CastStartRefs, type ModelInfo, type StudioCharacter, type StudioProject, type StudioScene } from '../api'
-import { cardVisible, loraShort, startImageModel } from '../flow/studio/logic'
+import { VIEW_LABEL as ROLE, cardVisible, loraShort, startImageModel } from '../flow/studio/logic'
 import { t } from '../i18n'
 
-const ROLE: Record<string, string> = {
-  main: t('Hauptbild', 'Main image'),
-  closeup: t('Nahaufnahme', 'Close-up'),
-  front: t('Vorn', 'Front'),
-  three_quarter: t('Dreiviertel', 'Three-quarter'),
-  profile: t('Profil', 'Profile'),
-  back: t('Rücken', 'Back'),
-  side: t('Seite', 'Side'),
-  rear: t('Hinten', 'Rear'),
-  interior: t('Innenraum', 'Interior'),
-  detail: t('Detail', 'Detail'),
-  sheet: t('Blatt', 'Sheet'),
-}
 const KIND_ICON: Record<CastKind, string> = { person: '☺', vehicle: '🚙', prop: '◆', group: '☺☺' }
 const ORDER = ['closeup', 'main', 'front', 'three_quarter', 'profile', 'side', 'rear', 'back', 'interior', 'detail', 'sheet']
 /** Vorgabe beim Anklicken einer Karte: Person mit Gesicht und Körper, alles andere das Hauptbild */
 const DEFAULT_ROLES: Record<CastKind, string[]> = { person: ['closeup', 'main'], vehicle: ['main'], prop: ['main'], group: ['main'] }
 
-interface Pick { character_id: string; roles: string[] }
+/** Eine gewählte Figur mit den Ansichten, die mitgehen. Die Wahl liegt je Projekt in Generieren (seit 1.9.16; vorher hier,
+ *  und jeder Wechsel des Reiters leerte sie). */
+export interface CastPick { character_id: string; roles: string[] }
 
 /** Ansichten einer Karte, für die es ein Bild gibt (gewählt oder nicht), in sinnvoller Reihenfolge */
 function rolesOf(c: StudioCharacter): string[] {
@@ -41,10 +30,13 @@ function thumbOf(p: StudioProject, c: StudioCharacter): string {
   return pick ? p.assets[pick.asset_id]?.url ?? '' : ''
 }
 
-export function CastPicker({ projectId, modelId, models, maxRefs, onChange, onFormat, onInsert, onPickModel, offset = 0,
-  fill = false, pictures = false }: {
+export function CastPicker({ projectId, picks, onPicks, modelId, models, maxRefs, onChange, onFormat, onInsert, onPickModel,
+  offset = 0, fill = false, refName }: {
   /** Projekt aus „Ablegen in“ ('' = keins) */
   projectId: string
+  /** Gewählte Figuren dieses Projekts */
+  picks: CastPick[]
+  onPicks: (change: (list: CastPick[]) => CastPick[]) => void
   modelId: string | null
   models: ModelInfo[]
   /** Referenzbilder, die das Modell nimmt (0: nur Beschreibung und LoRAs) */
@@ -60,21 +52,20 @@ export function CastPicker({ projectId, modelId, models, maxRefs, onChange, onFo
   offset?: number
   /** Fläche füllen (seit 1.9.2): Hinweise für eine Figur, die in die markierte Fläche kommt */
   fill?: boolean
-  /** Das Modell nennt Referenzen <Picture 1>, <Picture 2> … (MiniMax-H3-Image, seit 1.9.2) statt „the first image“ */
-  pictures?: boolean
+  /** Wie das Modell das n-te Referenzbild nennt (ab 0): „the first image“, <Picture 1> (MiniMax-H3-Image) … */
+  refName: (i: number) => string
 }) {
   const [project, setProject] = useState<StudioProject | null>(null)
-  const [picks, setPicks] = useState<Pick[]>([])
+  const setPicks = onPicks
   const [result, setResult] = useState<CastStartRefs | null>(null)
   const [error, setError] = useState<string | null>(null)
   const seq = useRef(0)
 
   useEffect(() => {
-    setPicks([])
     setResult(null)
-    onChange(null)
+    setError(null)
+    setProject((p) => (p && p.id === projectId ? p : null))
     if (!projectId) {
-      setProject(null)
       onFormat(null)
       return
     }
@@ -83,6 +74,9 @@ export function CastPicker({ projectId, modelId, models, maxRefs, onChange, onFo
       if (!alive) return
       setProject(p)
       onFormat({ width: p.settings.width, height: p.settings.height })
+      // unter „Charakterblätter“ oder im Studio gelöschte Karten fallen aus der Wahl
+      const there = (x: CastPick) => (p.characters ?? []).some((c) => c.id === x.character_id)
+      if (!picks.every(there)) setPicks((list) => list.filter(there))
     }).catch((e) => alive && setError(String(e?.message ?? e)))
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -104,6 +98,8 @@ export function CastPicker({ projectId, modelId, models, maxRefs, onChange, onFo
         onChange(r)
       })
       .catch((e) => n === seq.current && setError(String(e?.message ?? e)))
+    // eine Antwort, die nach dem nächsten Wechsel kommt (anderes Projekt, anderer Reiter), zählt nicht mehr
+    return () => { seq.current++ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, picks, modelId, maxRefs, offset])
 
@@ -126,6 +122,8 @@ export function CastPicker({ projectId, modelId, models, maxRefs, onChange, onFo
   const mixed = result?.mixed ?? [] // aus verschiedenen LoRAs: vermischen sich in einem Bild
   const better = project && (unheld.length || mixed.length)
     ? startImageModel(models, project, { params: { characters: picks.map((x) => x.character_id) } } as unknown as StudioScene) : undefined
+  // Der Stil des Projekts steht vorn, wie im Studio; beim Füllen gibt das Ausgangsbild den Look vor
+  const sentences = [fill ? '' : result?.style, result?.prompt].filter(Boolean).join(' ')
   const numberOf = (cid: string, role: string) => result?.items.find((i) => i.character_id === cid && i.role === role)?.index
 
   const summary = picks.length
@@ -213,8 +211,8 @@ export function CastPicker({ projectId, modelId, models, maxRefs, onChange, onFo
           )}
           {result?.prompt && (
             <div className="cast-pick-prompt">
-              <p className="small">{result.prompt}</p>
-              <button type="button" className="btn small" onClick={() => onInsert(result.prompt)}
+              <p className="small">{sentences}</p>
+              <button type="button" className="btn small" onClick={() => onInsert(sentences)}
                 title={t('Die Sätze vorn in den Prompt setzen; danach die Szene beschreiben', 'Put these sentences at the start of the prompt, then describe the scene')}>
                 {t('In den Prompt', 'Into the prompt')}
               </button>
@@ -223,13 +221,12 @@ export function CastPicker({ projectId, modelId, models, maxRefs, onChange, onFo
           {picks.length > 0 && fill && (
             <p className="hint small">
               {maxRefs > 0
-                ? t('Die Figur geht als weiteres Referenzbild mit: Das Ausgangsbild ist „the first image“, die Figuren folgen ab '
-                  + '„the second image“. Im Prompt nur die Fläche beschreiben, etwa „the man from the second image, standing on '
+                ? t(`Die Figur geht als weiteres Referenzbild mit: Das Ausgangsbild ist „${refName(0)}“, die Figuren folgen ab `
+                  + `„${refName(offset)}“. Im Prompt nur die Fläche beschreiben, etwa „the man from ${refName(offset)}, standing on `
                   + 'the bumper and playing his guitar“; nur in Worten beschrieben bekam eine Person 2 von 2 ein fremdes Gesicht.',
-                'The character goes along as another reference image: the source image is “the first image”, the characters '
-                  + 'follow from “the second image”. In the prompt describe only the area, for example “the man from the second '
-                  + 'image, standing on the bumper and playing his guitar”; described in words only, a person got a stranger’s '
-                  + 'face 2 of 2 times.')
+                `The character goes along as another reference image: the source image is “${refName(0)}”, the characters `
+                  + `follow from “${refName(offset)}”. In the prompt describe only the area, for example “the man from ${refName(offset)}, `
+                  + 'standing on the bumper and playing his guitar”; described in words only, a person got a stranger’s face 2 of 2 times.')
                 : t('Dieses Modell füllt ohne Referenzbilder: Es gehen nur Beschreibung und LoRAs der Karte mit. Eine Person mit '
                   + 'genau diesem Gesicht in die Fläche setzen geht mit FLUX 3.',
                 'This model fills without reference images: only the description and the LoRAs of the card go along. To put '
@@ -238,15 +235,10 @@ export function CastPicker({ projectId, modelId, models, maxRefs, onChange, onFo
           )}
           {picks.length > 0 && !fill && (
             <p className="hint small">
-              {maxRefs > 0 && pictures
-                ? t('Die Figuren stehen als Referenzbilder vor deinen übrigen, im Prompt heißen sie <Picture 1>, <Picture 2> … '
+              {maxRefs > 0
+                ? t(`Die Figuren stehen als Referenzbilder vor deinen übrigen, im Prompt heißen sie „${refName(offset)}“, „${refName(offset + 1)}“ … `
                   + 'Für ein Startbild den Moment vor der Handlung zeigen und Blickrichtung, Fahrtrichtung und sichtbare Seite nennen.',
-                'The characters come first among the reference images; in the prompt they are <Picture 1>, <Picture 2> … '
-                  + 'For a start image show the moment before the action and name the gaze, the driving direction and the visible side.')
-                : maxRefs > 0
-                ? t('Die Figuren stehen als Referenzbilder vor deinen übrigen, im Prompt heißen sie „the first image“, „the second image“ … '
-                  + 'Für ein Startbild den Moment vor der Handlung zeigen und Blickrichtung, Fahrtrichtung und sichtbare Seite nennen.',
-                'The characters come first among the reference images; in the prompt they are “the first image”, “the second image” … '
+                `The characters come before your other reference images; in the prompt they are “${refName(offset)}”, “${refName(offset + 1)}” … `
                   + 'For a start image show the moment before the action and name the gaze, the driving direction and the visible side.')
                 : t('Dieses Modell nimmt keine Referenzbilder: Es gehen die Beschreibungen und die LoRAs der Karten mit. '
                   + '„In den Prompt“ setzt auch die Trigger-Wörter ein.',

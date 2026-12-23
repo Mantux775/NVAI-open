@@ -64,8 +64,8 @@ export function AttentionSwitches({ onChanged }: { onChanged: () => void }) {
           <span>
             <b>{t(`INT8-Attention · ${state.radeon.label}`, `INT8 attention · ${state.radeon.label}`)}</b>
             <span className="muted small">
-              {t('Experimentell: LTX-2.5 und Wan 2.2 rechnen die Attention in INT8 wie auf NVIDIA (dort 1,3- bis 1,85-mal so schnell). Auf Radeons noch ungemessen; bei Fehlern wieder aus.',
-                'Experimental: LTX-2.5 and Wan 2.2 compute their attention in INT8 as on NVIDIA (1.3 to 1.85 times as fast there). Not measured on Radeons yet; switch it off again if errors appear.')}
+              {t('Experimentell: LTX-2.5 und Wan 2.2 rechnen die Attention in INT8 wie auf NVIDIA (dort 1,3- bis 1,85-mal so schnell). Auf einer RX 9060 XT liefen beide damit durch, den Gewinn hat auf Radeons noch niemand gemessen; bei Fehlern wieder aus.',
+                'Experimental: LTX-2.5 and Wan 2.2 compute their attention in INT8 as on NVIDIA (1.3 to 1.85 times as fast there). On an RX 9060 XT both ran through with it, the gain has not been measured on Radeons yet; switch it off again if errors appear.')}
             </span>
           </span>
         </label>

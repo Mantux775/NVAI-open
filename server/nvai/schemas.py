@@ -52,8 +52,9 @@ class GenerateImageRequest(BaseModel):
     model_id: str | None = Field(None, description="Modell aus der Registry; None = aktives")
     # Bis 6272 je Seite (MiniMax-H3-Image, Arbeitsbereich 4 bis 20 MP); die Grenze je Modell prüft jobs._txt2img
     # (features.max_side, sonst 2560 wie bisher)
-    width: int = Field(1024, ge=256, le=6272, multiple_of=8)
-    height: int = Field(1024, ge=256, le=6272, multiple_of=8)
+    # Leer (seit 1.9.16, preselect.py): die Vorwahl des Modells, mit image_asset_id im Seitenverhältnis dieses Bildes
+    width: int | None = Field(None, ge=256, le=6272, multiple_of=8)
+    height: int | None = Field(None, ge=256, le=6272, multiple_of=8)
     steps: int | None = Field(None, ge=1, le=150)
     cfg: float | None = Field(None, ge=0.0, le=30.0)
     seed: int | None = None
@@ -85,6 +86,14 @@ class GenerateImageRequest(BaseModel):
                     "Maskenmodelle (Qwen-Image-2512) lassen oft eine Kante am alten Bildrand",
     )
 
+    # --- Ohne Wirkung seit 1.9.16 (galten nur für SD 3.5, das es hier nicht mehr gibt); sie stehen noch im API-Vertrag, damit
+    # ältere Clients keinen Fehler bekommen, und gehen nicht mit in den Auftrag ---
+    slg: bool = Field(False, deprecated=True, exclude=True, description="Ohne Wirkung seit 1.9.16 (galt nur für SD 3.5)")
+    slg_scale: float = Field(3.0, ge=0.0, le=10.0, deprecated=True, exclude=True)
+    slg_layers: str = Field("7, 8, 9", deprecated=True, exclude=True)
+    slg_start: float = Field(0.01, ge=0.0, le=1.0, deprecated=True, exclude=True)
+    slg_end: float = Field(0.15, ge=0.0, le=1.0, deprecated=True, exclude=True)
+
     # --- FLUX 3: Prompt-Upsampler und Referenzbilder ---
     upsample_prompt: bool | None = Field(
         None, description="Nur FLUX 3: den Prompt vorher vom mitgelieferten Upsampler zur vollen "
@@ -96,11 +105,12 @@ class GenerateImageRequest(BaseModel):
                                             "Referenzen 49 statt 86 s, praktisch gleiches Bild), 1.0 beim Bearbeiten, "
                                             "Fuellen und Erweitern")
     reference_asset_ids: list[str] = Field(
-        default_factory=list, max_length=10,
-        description="Nur FLUX 3 und Qwen-Image 2.1: bis zu 10 Bild-Assets als Referenz -- zum "
-                    "Bearbeiten, fuer gleichbleibende Figuren oder zum Kombinieren. Im Prompt "
-                    "als 'the first image', 'the second image' ansprechen (Qwen-Image 2.1: "
-                    "'<image1>', '<image2>')",
+        default_factory=list, max_length=16,
+        description="Bild-Assets als Referenz, hoechstens so viele, wie features.references des Modells nennt (FLUX 3 und "
+                    "Qwen-Image 2.1: 10, MiniMax-H3-Image: 16) -- zum Bearbeiten, fuer gleichbleibende Figuren oder zum "
+                    "Kombinieren. Im Prompt als 'the first image', 'the second image' ansprechen (Qwen-Image 2.1: "
+                    "'<image1>', '<image2>'; MiniMax-H3-Image: '<Picture 1>'). Mit image_asset_id ist das Ausgangsbild "
+                    "das erste",
     )
 
     # --- Zweiter Durchgang (Hires-Fix) ---
@@ -117,17 +127,8 @@ class GenerateImageRequest(BaseModel):
         None, ge=1, le=150, description="Schritte im zweiten Durchgang; None = die Haelfte"
     )
 
-    # --- Skip Layer Guidance (nur SD3) ---
-    slg: bool = Field(
-        False, description="SkipLayerGuidanceSD3: Stabilitys Eingriff fuer stabilere Anatomie. "
-                           "Wirkt nur bei SD3-Modellen, kostet ~7 Prozent Laufzeit"
-    )
-    slg_scale: float = Field(3.0, ge=0.0, le=10.0)
-    slg_layers: str = Field("7, 8, 9", description="Zu ueberspringende Bloecke")
-    slg_start: float = Field(0.01, ge=0.0, le=1.0)
-    slg_end: float = Field(0.15, ge=0.0, le=1.0)
-
-    # --- ControlNet: Form aus einem Referenzbild erzwingen ---
+    # --- ControlNet: Form aus einem Referenzbild erzwingen. Der Katalog hat derzeit kein Bildmodell dafür (die beiden
+    # ControlNets sind für SD 3.5, das nicht mehr dabei ist); seit 1.9.16 nur noch über REST ---
     controlnet_model_id: str | None = Field(
         None, description="ControlNet-Eintrag aus dem Katalog, z. B. sd35-controlnet-depth"
     )
@@ -161,13 +162,14 @@ class GenerateImageRequest(BaseModel):
 class GenerateAudioRequest(BaseModel):
     prompt: str = Field(..., description="Klangbeschreibung (SFX) oder ein Satz zur Musik (Stable Audio 3)")
     negative_prompt: str = Field("", description="Was vermieden werden soll")
-    lyrics: str = Field("", description="Ohne Wirkung seit 0.5.13 (ACE-Step entfernt); bleibt für ältere Clients")
+    lyrics: str = Field("", description="Ohne Wirkung seit 0.5.13; bleibt für ältere Clients")
     model_id: str | None = None
-    seconds: float = Field(10.0, gt=0, le=300, description="Laenge in Sekunden")
+    seconds: float | None = Field(None, gt=0, le=300, description="Laenge in Sekunden; leer = Vorwahl des Modells "
+                                                                  "(seit 1.9.16), sonst 10")
     steps: int | None = Field(None, ge=1, le=200)
     cfg: float | None = Field(None, ge=0.0, le=30.0)
     seed: int | None = None
-    # Ohne Wirkung seit 0.5.13 (waren für ACE-Step 1.5); bleiben für ältere Clients
+    # Ohne Wirkung seit 0.5.13; bleiben für ältere Clients
     bpm: int | None = Field(None, ge=40, le=240)
     time_signature: Literal["2", "3", "4", "6"] | None = Field(
         None, description="Time signature: 2 = 2/4, 3 = 3/4, 4 = 4/4, 6 = 6/8. Empty = 4/4")
@@ -227,11 +229,13 @@ class GenerateVideoRequest(BaseModel):
     model_id: str | None = None
     # Bis 1920: LTX-2.5 rechnet 1080p (features.sizes des Modells); die anderen Modelle bleiben
     # bei ihren eigenen Formaten.
-    width: int = Field(832, ge=256, le=1920, multiple_of=16)
-    height: int = Field(480, ge=256, le=1920, multiple_of=16)
-    frames: int = Field(49, ge=9, le=481,
-                        description="Anzahl Frames; Wan 4n+1, LTX 8n+1 (481 = 20 s bei 24 fps)")
-    fps: int = Field(16, ge=1, le=60)
+    # Leer (seit 1.9.16, preselect.py): die Vorwahl des Modells, mit Startbild in dessen Seitenverhältnis; bis 1.9.15 galten
+    # für jedes Modell 832 × 480, 49 Bilder und 16 fps
+    width: int | None = Field(None, ge=256, le=1920, multiple_of=16)
+    height: int | None = Field(None, ge=256, le=1920, multiple_of=16)
+    frames: int | None = Field(None, ge=9, le=481, description="Anzahl Frames; Wan 4n+1, LTX 8n+1 (481 = 20 s bei 24 fps); "
+                                                               "leer = Vorwahl des Modells")
+    fps: int | None = Field(None, ge=1, le=60, description="Bilder je Sekunde; leer = die des Modells")
     steps: int | None = Field(None, ge=1, le=100)
     cfg: float | None = Field(None, ge=0.0, le=30.0)
     seed: int | None = None
@@ -285,8 +289,9 @@ class GenerateVideoRequest(BaseModel):
         None, description="LTX-2.5: dfr = Diffusion Fidelity Rendering, mehr Detail, langsamer; "
                           "full = Versuch, eine Stufe in voller Aufloesung (gemessen nicht "
                           "durchgehend schaerfer, 56 % laenger). MiniMax H3 (features.refine, seit 1.9.15): refine = "
-                          "zwei Durchgaenge mit NVIDIAs Refiner, 1920 x 1056 bzw. 1056 x 1920. Ohne Angabe: standard, bei "
-                          "MiniMax die Vorwahl des Modells, wenn width/height fehlen oder zu refine passen")
+                          "zwei Durchgaenge mit NVIDIAs Refiner, 1920 x 1056 bzw. 1056 x 1920. Ohne Angabe die Vorwahl des "
+                          "Modells auf dieser Karte (LTX-2.5: dfr, wo es geht, seit 1.9.16 auch ueber REST; MiniMax: "
+                          "refine, wenn width/height fehlen oder dazu passen); mit recommended=false standard")
     temporal_upscale: bool = Field(
         False, description="LTX-2.5 mit quality=dfr: doppelte Bildrate bei gleicher Dauer (24 -> 48 fps)")
     fast_decode: bool = Field(
@@ -345,6 +350,18 @@ class GenerateVideoRequest(BaseModel):
                           "(assets/Studio/<Name>) statt in den Verlauf, etwa Start- oder Referenzbilder fuer das Projekt")
 
 
+class StartImageRequest(BaseModel):
+    """„Startbild erzeugen“ mit fertigem Bild-Prompt (Assistent, seit 1.9.16); ohne Angaben baut der Server ihn aus Prompt
+    und Figuren der Szene."""
+    prompt: str | None = None
+    model_id: str | None = None
+    width: int | None = Field(default=None, ge=256, le=4096)
+    height: int | None = Field(default=None, ge=256, le=4096)
+    reference_asset_ids: list[str] | None = None
+    upsample_prompt: bool | None = None
+    batch_size: int = Field(default=2, ge=1, le=4)
+
+
 class RestoreImageRequest(BaseModel):
     """Foto restaurieren und einfaerben (seit 0.5.11): Schaeden entfernen, einfaerben, schaerfen --
     in dieser Reihenfolge, jeder Schritt einzeln schaltbar (jobs._restore)."""
@@ -399,6 +416,8 @@ class FaceFixRequest(BaseModel):
     reference_asset_id: str | None = Field(None, description="Originalfoto der Person (frontal, scharf); None = über die "
                                            "Herkunft gesucht (Person aus einem Foto, Startbild, Standbild)")
     face_index: int = Field(0, ge=0, description="Welches Gesicht (0 = das sicherste); vorerst eins je Auftrag")
+    face_from_left: int | None = Field(None, ge=0, le=19, description="Bei mehreren Personen im Bild (seit 1.9.16): das "
+                                       "Gesicht von links gezählt, 0 = ganz links; geht vor face_index")
     key_seconds: float | None = Field(None, ge=0.0, description="Video: Zeit des Schlüsselbilds (Vorgabe 0,5 s)")
     model_id: str | None = Field(None, description="Bearbeitungsmodell; None = FLUX 3")
     seed: int | None = None
@@ -610,15 +629,24 @@ class VhsRequest(BaseModel):
     project_id: str | None = Field(None, description="Studio-Projekt: Ergebnis gleich in seinen Ordner")
 
 
-ExpandTarget = Literal["image", "video", "video_sound", "video_multishot", "video_start", "sfx", "music",
-                       "music_sa3", "3d", "translate", "storyboard", "social", "minimax"]
+ExpandTarget = Literal["image", "video", "video_sound", "video_multishot", "video_start", "scene", "scene_silent", "sfx",
+                       "music", "music_sa3", "3d", "translate", "storyboard", "social", "minimax", "describe", "style"]
+
+
+class CastDraftRequest(BaseModel):
+    """Prompt für das Hauptbild einer Figur, bevor es die Karte gibt (seit 1.9.16, Entwürfe des Assistenten)."""
+    kind: Literal["person", "vehicle", "prop", "group"] = "person"
+    description: str = Field("", max_length=4000, description="Aussehen, englisch; mit Foto freiwillig")
+    style: str = Field("", max_length=40, description="Stil aus GET /api/studio/cast (styles[].id), leer = Studiofoto")
+    style_text: str = Field("", max_length=2000, description="Stil in eigenen Worten: ergänzt style oder ist der Stil")
+    photo: bool = Field(False, description="Ein Foto der Figur geht als erstes Bild mit")
 
 
 class ScenarioPlanRequest(BaseModel):
     """Langes Video aus einem Szenario (seit 1.6.0, scenario.py): Handlung und Länge -> Einstellungen von 3 bis 5 s."""
     scenario: str = Field(..., min_length=10, max_length=20000, description="Die ganze Handlung, in jeder Sprache")
     seconds: float = Field(60.0, ge=3.0, le=300.0, description="Gewünschte Länge des Films in Sekunden")
-    style: str = Field("", max_length=400, description="Bildstil für jede Einstellung (englisch), leer = offen")
+    style: str = Field("", max_length=3000, description="Bildstil und Licht für jede Einstellung (englisch), leer = offen")
     character: str = Field("", max_length=600, description="Aussehen der Hauptfigur, gleich in jeder Einstellung")
 
 
@@ -629,17 +657,25 @@ class ExpandPromptRequest(BaseModel):
         description="Wofuer: image (Bildbeschreibung), video (Wan, LTX-Video), video_sound "
                     "(LTX-2.5, mit Ton), video_multishot (LTX-2.5, 2-4 Einstellungen mit Schnitten "
                     "und Ton), video_start (nur Bewegung, liest das Startbild in "
-                    "reference_asset_ids mit), sfx (Stable Audio), music (wie music_sa3), "
+                    "reference_asset_ids mit), scene (seit 1.9.16, Studio: ein Text fuer Startbild und Clip, erst was zu "
+                    "sehen ist, dann Then ..., The camera ..., Sound: ...), scene_silent (dasselbe ohne Ton), sfx (Stable Audio), music (wie music_sa3), "
                     "3d (Bild fuer ein Mesh: ein Objekt, kein Boden, kein Schatten), minimax (MiniMax H3: drei Felder "
                     "im Format von MiniMax, Sprecher (S1), Gesprochenes in <d>[Sprache] ...</d>; liest das Startbild "
-                    "und ein Endbild in reference_asset_ids mit)",
+                    "und ein Endbild in reference_asset_ids mit), describe (seit 1.9.16: das Motiv des Fotos in "
+                    "reference_asset_ids beschreiben, prompt nennt es: the person, the vehicle, the object), style (den "
+                    "Zeichenstil eines Bilds beschreiben, prompt beliebig)",
     )
-    width: int = Field(1024, ge=256, le=2560, multiple_of=8,  # wie GenerateImageRequest (HiDream-O1 bis 2560)
+    style: str = Field("", max_length=2000, description="Stil, der spaeter vor den Prompt kommt (seit 1.9.16, Studio): Der "
+                       "ausgebaute Text passt dazu und wiederholt ihn nicht")
+    people: str = Field("", max_length=1500, description="Nur scene: Karten der Szene, deren Aussehen ihre Bilder zeigen, "
+                        "z. B. „Ben = a boy around seven; Lena = a girl around six“. Der Text nennt sie the boy, the girl "
+                        "und beschreibt sie nicht")
+    width: int = Field(1024, ge=256, le=6272, multiple_of=8,  # wie GenerateImageRequest (MiniMax-H3-Image bis 6272)
                        description="Geplantes Format -- der Upsampler richtet den Bildaufbau danach")
-    height: int = Field(1024, ge=256, le=2560, multiple_of=8)
+    height: int = Field(1024, ge=256, le=6272, multiple_of=8)
     reference_asset_ids: list[str] = Field(
-        default_factory=list, max_length=10,
-        description="Optional: Bilder, die der Upsampler mitliest (Bearbeiten mit FLUX 3, "
+        default_factory=list, max_length=16,
+        description="Optional: Bilder, die der Upsampler mitliest, hoechstens die ersten 10 (Bearbeiten mit FLUX 3, "
                     "Startbild bei video_start, Startbild und Endbild bei minimax)",
     )
 
@@ -748,6 +784,7 @@ class Asset(BaseModel):
     model_id: str = ""
     meta: dict[str, Any] = {}
     created_at: float
+    missing: bool = False  # in Listen: Die Datei gibt es nicht mehr (im Explorer gelöscht oder verschoben, seit 1.9.16)
 
 
 # -------------------------------------------------------------- Modelle
@@ -806,6 +843,11 @@ class ModelInfo(BaseModel):
     # nicht ueber Vulkan oder den Prozessor geht, und fuer 3D auf AMD. Die Modellseite blendet es mit „Nur kompatible
     # anzeigen“ aus, Generieren bietet es nicht an.
     usable: bool = True
+    # Rang je Zweck (catalog.PREFERRED: image, start_images, video, music, sfx, speech, 3d, photo), je kleiner, desto eher
+    # nimmt NVAI-open das Modell von selbst; auto_for = die Zwecke, für die es das überhaupt tut (registry.set_ranks, seit
+    # 1.9.16). Die Oberfläche sortiert danach, statt eine eigene Liste zu führen.
+    rank: dict[str, int] = {}
+    auto_for: list[str] = []
     # Zensiert oder nicht (Bild und Video): "uncensored" | "partial" | "censored", None = unbekannt.
     # Mit Beleg und Quelle -- siehe content.py
     content: str | None = None

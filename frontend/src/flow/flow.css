@@ -118,6 +118,12 @@ button.flow-chip { cursor: pointer; font: inherit; font-size: 12px; }
   background: var(--panel); border: 1px solid #36414c; border-radius: 12px;
   box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45); overflow: hidden;
 }
+/* Die Leiste schwebt unten rechts: So weit lässt sich der Inhalt unter ihr hervorscrollen (bis 1.9.15 blieben bei den
+   Charakterblättern die untersten „Erzeugen“-Knöpfe verdeckt, solange etwas rechnete). Als eigener Block, nicht als
+   Innenabstand: Der hob auch den unten haftenden Knopf von „Generieren“ an, mitten ins Formular. --dock-h misst JobDock. */
+body:has(.flow-dock) .content:not(.studio-mode)::after { content: ''; display: block; height: var(--dock-h, 0px); }
+/* einspaltig läge die Leiste auf dem Knopf: dort haftet er über ihr */
+@media (max-width: 900px) { body:has(.flow-dock) .controls .gen-submit { bottom: calc(var(--dock-h, 0px) - 18px); } }
 .flow-dock-head {
   padding: 9px 12px; background: var(--panel-2); display: flex; justify-content: space-between; gap: 8px;
   align-items: center; border-bottom: 1px solid var(--line);
@@ -126,7 +132,7 @@ button.flow-chip { cursor: pointer; font: inherit; font-size: 12px; }
 .flow-dock li {
   display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; padding: 6px 12px; align-items: center;
 }
-.flow-dock li .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-dock li .label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flow-dock li .sub {
   display: block; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap;

@@ -251,20 +251,21 @@ def eyes(video: str, times: list[float]) -> dict[str, Any]:
     beginnt, das Gesicht nahe dem vorigen (anfangs das sicherste), darin Augenmitte und -abstand. Koordinaten in
     Pixeln des Videos. {width, height, fps, frames: [{t, face, eyes: [x, y, abstand] | null}]}."""
     import av
+    import upright as up
     want = sorted(float(v) for v in times)
     frames: list[dict[str, Any]] = []
     last = None
     with av.open(video) as c:
         st = c.streams.video[0]
         fps = float(st.average_rate or 24)
-        width, height = st.codec_context.width, st.codec_context.height
+        width, height = up.size(video)
         i = 0
         for fr in c.decode(video=0):
             if i >= len(want):
                 break
             ft = float(fr.time or 0.0)
             while i < len(want) and ft >= want[i] - 0.5 / fps:
-                gray = cv2.equalizeHist(cv2.cvtColor(fr.to_ndarray(format="bgr24"), cv2.COLOR_BGR2GRAY))
+                gray = cv2.equalizeHist(cv2.cvtColor(_upright(fr), cv2.COLOR_BGR2GRAY))
                 # Vorrang: Gesichter mit Augenpaar; anfangs das größte (die sicherste Haar-Erkennung war im
                 # Test-Clip ein Licht im Hintergrund, 89 statt 229 px), danach das dem vorigen nächste
                 cands = [(f, _eye_pair(gray, f)) for f in _faces(gray)]
@@ -457,7 +458,7 @@ def frame(video: str, seconds: float, width: int, out: str) -> dict[str, Any]:
             n += 1
         if pick is None:
             raise SystemExit("Video ohne Bild")
-        img = pick.to_image()
+        img = Image.fromarray(cv2.cvtColor(_upright(pick), cv2.COLOR_BGR2RGB))
         W, H = _size(img.width, img.height, width)
         if (W, H) != img.size:
             img = img.resize((W, H), Image.LANCZOS)
@@ -470,6 +471,7 @@ def video(src: str, key_png: str, key_fixed_png: str, faces: list[dict[str, Any]
     Fassung mit derselben affinen Abbildung einsetzen; Licht über den Lab-Mittelwert (wie hat sich das Originalgesicht
     gegenüber dem Schlüsselbild verändert); weicher Rand. Ton bleibt (neu kodiert als AAC)."""
     import av
+    import video_color as vc
     key = _imread(key_png)
     fixed = _imread(key_fixed_png)
     if key is None or fixed is None or key.shape != fixed.shape:
@@ -496,7 +498,7 @@ def video(src: str, key_png: str, key_fixed_png: str, faces: list[dict[str, Any]
         """Zweiter Durchgang: Farbbilder einzeln (bei 15 s in 1080p sonst über 2 GB im Speicher)."""
         with av.open(src) as cc:
             for fr in cc.decode(video=0):
-                arr = fr.to_ndarray(format="bgr24")
+                arr = _upright(fr)
                 if arr.shape[1] != W or arr.shape[0] != H:
                     arr = cv2.resize(arr, (W, H), interpolation=cv2.INTER_LANCZOS4)
                 yield arr
@@ -555,6 +557,7 @@ def video(src: str, key_png: str, key_fixed_png: str, faces: list[dict[str, Any]
     vs = out_c.add_stream("libx264", rate=fps)
     vs.width, vs.height, vs.pix_fmt = W, H, "yuv420p"
     vs.options = {"crf": "12", "preset": "medium"}
+    yuv = vc.Yuv709(vs)
     # Tonspur vor dem ersten Paket anlegen (danach lehnt der Container neue Spuren ab)
     ast = out_c.add_stream("aac", rate=audio[0].sample_rate) if audio else None
     ones = None
@@ -582,7 +585,7 @@ def video(src: str, key_png: str, key_fixed_png: str, faces: list[dict[str, Any]
                 wf = cv2.cvtColor(np.clip(lab_x, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR).astype(np.float32)
             o = o * (1 - m[..., None]) + wf * m[..., None]
         vf = av.VideoFrame.from_ndarray(np.clip(o + 0.5, 0, 255).astype(np.uint8), format="bgr24")
-        for pkt in vs.encode(vf):
+        for pkt in vs.encode(yuv(vf)):
             out_c.mux(pkt)
     for pkt in vs.encode():
         out_c.mux(pkt)
@@ -614,6 +617,7 @@ def check(video: str) -> dict[str, Any]:
     - Gesichter alle CHECK_FACE_EVERY s mit YuNet: Augenabstand des größten Gesichts, umgerechnet auf 1080 Zeilen.
     Die Bewertung (Schwellen, Hinweise) macht der Server (studio.take_check_flags)."""
     import av
+    import upright as up
     mids: list[float] = []
     rims: list[float] = []
     rim_dx: list[float] = []
@@ -627,13 +631,13 @@ def check(video: str) -> dict[str, Any]:
     with av.open(video) as c:
         st = c.streams.video[0]
         fps = float(st.average_rate or 24)
-        width, height = st.codec_context.width, st.codec_context.height
+        width, height = up.size(video)
         small_h = max(2, int(round(height * CHECK_WIDTH / width)))
         box = np.zeros((small_h, CHECK_WIDTH), bool)
         box[small_h // 4: 3 * small_h // 4, CHECK_WIDTH // 4: 3 * CHECK_WIDTH // 4] = True
         step = max(1, int(round(fps * CHECK_FACE_EVERY)))
         for i, fr in enumerate(c.decode(video=0)):
-            bgr = fr.to_ndarray(format="bgr24")
+            bgr = _upright(fr)
             gray = cv2.resize(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY), (CHECK_WIDTH, small_h),
                               interpolation=cv2.INTER_AREA)
             if prev is not None:
@@ -691,10 +695,10 @@ STILLS_OPEN_EYES = 25.0   # erst ab diesem Augenabstand (Arbeitsgröße) findet 
 
 
 def _upright(fr: Any) -> np.ndarray:
-    """Ein Bild des Videos in BGR, aufrecht: Handyvideos tragen die Drehung nur als Anzeigematrix. PyAV liefert sie als
-    rotation (Grad gegen den Uhrzeigersinn wie av_display_rotation_get), ffmpeg dreht beim Abspielen um das Negative."""
+    """Ein Bild des Videos in BGR, aufrecht: Handyvideos tragen die Drehung nur als Anzeigematrix (upright.py)."""
+    import upright as up
     img = fr.to_ndarray(format="bgr24")
-    k = int(round(float(getattr(fr, "rotation", 0) or 0) / 90.0)) % 4
+    k = up.turns(fr)
     return np.ascontiguousarray(np.rot90(img, k)) if k else img
 
 

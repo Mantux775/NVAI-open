@@ -20,7 +20,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import comfy, config, db
+from . import cleanup, comfy, config, db
 from .face_fix import _ensure_opencv, _is_video, _path_of, face_python
 from .i18n import t
 from .jobs import JobContext, master_path, register
@@ -99,7 +99,7 @@ async def _run_tool(cmd: str, settings: dict[str, Any], ctx: JobContext | None =
             code = await proc.wait()
         finally:
             if proc.returncode is None:
-                proc.kill()
+                await cleanup.stop(proc)
         if code != 0 or not result:
             if "no screen" in error:
                 raise GreenscreenError(t("Kein Greenscreen erkannt: Am Bildrand ist keine kräftig gefärbte Fläche. Die "
@@ -140,14 +140,13 @@ async def _greenscreen(job: Job, ctx: JobContext) -> list[str]:
                              "Keying a whole video needs a video recording."))
     await _ensure_opencv(ctx)
     stem = uuid.uuid4().hex[:12]
-    out = config.ASSET_DIR / (f"{stem}_nvai_greenscreen.mp4" if video else f"{stem}_nvai_greenscreen.png")
+    out = cleanup.expect(config.ASSET_DIR / (f"{stem}_nvai_greenscreen.mp4" if video else f"{stem}_nvai_greenscreen.png"))
     settings.update({"out": str(out), "output": "video" if video else "image"})
     label = t("Greenscreen · freistellen und einsetzen", "Green screen · keying and compositing")
     ctx.progress(0.03, label)
     try:
         info = await _run_tool("run", settings, ctx, label)
     except GreenscreenError as e:
-        out.unlink(missing_ok=True)
         raise RuntimeError(str(e)) from e
     meta: dict[str, Any] = {
         "width": info["width"], "height": info["height"],

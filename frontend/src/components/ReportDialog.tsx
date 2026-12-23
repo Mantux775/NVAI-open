@@ -40,8 +40,9 @@ function issueUrl(report: ProblemReport, description: string): string {
  * Aufträge ohne Prompts, Logenden). Herunterladen und als GitHub-Issue melden; hochgeladen wird
  * nichts von selbst -- der Nutzer sieht vorher, was drinsteht.
  */
-export function ReportDialog({ onClose }: { onClose: () => void }) {
-  const [description, setDescription] = useState('')
+/** initial: Fehlertext aus einer Fehlergrenze (ErrorBoundary) */
+export function ReportDialog({ onClose, initial = '' }: { onClose: () => void; initial?: string }) {
+  const [description, setDescription] = useState(initial)
   const [report, setReport] = useState<ProblemReport | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)

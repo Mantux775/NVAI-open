@@ -38,7 +38,7 @@ def catalog(refresh: bool = False) -> list[dict[str, Any]]:
             except (OSError, ValueError, KeyError):
                 pass
         script = Path(__file__).with_name("video_tools.py")
-        proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "fonts"], capture_output=True, text=True,
+        proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "fonts"], capture_output=True, text=True, errors="replace",
                               timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if proc.returncode != 0 or not proc.stdout.strip():
             _cache = []

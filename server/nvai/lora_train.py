@@ -283,7 +283,7 @@ def status() -> dict[str, Any]:
     entry = inference_entry()
     return {
         "root": str(ROOT),
-        "nvidia": vendor == "nvidia",
+        "nvidia": gpu.has_cuda(),
         "vendor": vendor,
         "vram_gb": vram,
         "free_gb": free_gb,
@@ -349,9 +349,9 @@ def _rmtree_force(path: Path) -> None:
 
 async def _install_tool(ctx: jobs.JobContext, base: float, span: float) -> None:
     """musubi-tuner (Stand MUSUBI_TAG) als ZIP von GitHub, dann uv sync mit PyTorch für CUDA 13.0."""
-    if gpu.vendor() != "nvidia":
-        raise LoraTrainError(t("Das Training läuft nur auf NVIDIA-Karten (musubi-tuner mit CUDA).",
-                               "Training runs on NVIDIA cards only (musubi-tuner with CUDA)."))
+    if not gpu.has_cuda():
+        raise LoraTrainError(t("Das Training läuft nur auf NVIDIA-Karten ab GTX 16 und RTX 20 (musubi-tuner mit CUDA).",
+                               "Training runs on NVIDIA cards from the GTX 16 and RTX 20 on only (musubi-tuner with CUDA)."))
     uv = _uv()
     if not uv:
         raise LoraTrainError(t("uv fehlt (gehört zur Installation von NVAI-open, Ordner tools).",
@@ -1014,6 +1014,20 @@ async def _scheduler_loop() -> None:
         except Exception:  # noqa: BLE001 - der Planer soll weiterlaufen
             traceback.print_exc()
         await asyncio.sleep(20)
+
+
+def job_cancelled(run_id: str | None) -> None:
+    """Der wartende Auftrag eines Laufs wurde abgebrochen (✕ in der Auftragsleiste, seit 1.9.16): Vorher blieb der Lauf auf
+    „wartet“ und ließ sich weder fortsetzen noch löschen."""
+    try:
+        run = load_run(str(run_id or ""))
+    except Exception:  # noqa: BLE001 - Lauf inzwischen gelöscht
+        return
+    if run.get("status") == "queued":
+        _update_run(run["id"], status="cancelled", finished=time.time(), live=None, pause=None,
+                    note=t("Abgebrochen, bevor es anfing; Fortsetzen startet es wieder.",
+                           "Cancelled before it started; resume starts it again."))
+        jobs.publish({"type": "lora.changed", "run_id": run["id"]})
 
 
 def _reconcile_runs() -> None:
@@ -1929,8 +1943,9 @@ async def api_status() -> dict[str, Any]:
 
 @router.post("/setup", response_model=Job)
 async def api_setup(req: SetupRequest) -> Job:
-    if gpu.vendor() != "nvidia" and "tool" in req.parts:
-        raise HTTPException(400, t("Das Training läuft nur auf NVIDIA-Karten.", "Training runs on NVIDIA cards only."))
+    if not gpu.has_cuda() and "tool" in req.parts:
+        raise HTTPException(400, t("Das Training läuft nur auf NVIDIA-Karten ab GTX 16 und RTX 20.",
+                                   "Training runs on NVIDIA cards from the GTX 16 and RTX 20 on only."))
     parts = [p for p in req.parts if p in ("tool", "weights", "edit")]
     return await jobs.submit("lora_setup", {"parts": parts})
 

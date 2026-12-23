@@ -18,7 +18,7 @@ das Studio ([Auf dem Mac](#auf-dem-mac)).
 | Bahn | Was sie erzeugt |
 |---|---|
 | Bild/Video | Videoclips mit Ton (LTX-2.5) oder Standbilder (jedes Bildmodell) |
-| Sprecher | Gesprochene Zeilen mit einer beschriebenen oder übernommenen Stimme (Qwen3-TTS), siehe [Sprecherstimme](#sprecherstimme) |
+| Sprecher | Gesprochene Zeilen mit einer beschriebenen Stimme (Qwen3-TTS) oder der aus einer Aufnahme (Chatterbox), siehe [Sprecherstimme](#sprecherstimme) |
 | Musik | Instrumentalmusik bis 5 Minuten (Stable Audio 3) |
 | Klang | Geräusche und Atmosphäre (Stable Audio Open) |
 
@@ -128,14 +128,18 @@ Clips im Schnitt („⇄ Vergleichen“ rechts oder im Rechtsklick-Menü).
 2. **Szenen anlegen:** Doppelklick auf eine Bahn und in den Eigenschaften den Prompt schreiben. Eine Szene verschiebst
    du durch Ziehen, ihre Länge am rechten Rand. Eine neue Szene beginnt wie eine aus dem Assistenten (seit 0.5.30, Mac
    0.5.11): mit dem besten geladenen Modell ihrer Bahn (LTX-2.5 für Video, Qwen3-TTS für Stimmen, Stable Audio 3 für
-   Musik, Stable Audio Open für Geräusche), Musik so lang wie der Film, Geräusche 4 s. „Prompt ausbauen“ macht aus ein
-   paar Worten eine volle englische Beschreibung. Hinweise unter den Eigenschaften nennen, was oft schiefgeht: ein Clip
+   Musik, Stable Audio Open für Geräusche), Musik so lang wie der Film, Geräusche 4 s. „Prompt ausbauen“ macht aus deiner
+   Idee, in jeder Sprache, den englischen Text der Szene: erst was zu sehen ist, dann „Then …“ für das, was später
+   geschieht, die Kamera und der Ton; gewählte Charakterkarten heißen darin „the boy“ oder „the mother“, ihr Aussehen
+   kommt von den Karten (seit 1.9.16). Hinweise unter den Eigenschaften nennen, was oft schiefgeht: ein Clip
    über 6 s in 1080p auf einer Karte mit 16 GB, eine Figur ohne Startbild, ein Prompt nicht auf Englisch, ein
    Sprechersatz unter einem Video, das eigenen Ton macht. Eine Videoszene kann mit einem **Startbild** beginnen (seit
    0.5.27, Mac 0.5.6): ein Bild aus dem Material auf das Feld in den Eigenschaften ziehen oder mit „Auswählen oder
    hochladen …“ aussuchen (seit 1.9.4 auch aus anderen Ordnern, per Suche oder als Upload in den Projektordner). Beim Wechsel auf „Nur Text“, Schleife oder Anschluss bleibt es
    gemerkt und ist unter „Startbild“ wieder da (seit 1.9.15). „Startbild erzeugen“ macht wie der Assistent zwei aus dem Prompt (mit den Figuren
-   der Szene, ohne schwarze Balken); das erste wird das Startbild, das andere liegt im Projektordner. So bleiben eine
+   der Szene, ohne schwarze Balken); das bessere wird das Startbild, das andere ist einen Klick entfernt. Es zeigt den
+   Anfang des Clips: Was erst später geschieht, kommt in einen Satz, der mit „Then …“ beginnt; den lässt das Bild weg
+   (seit 1.9.16), wie die Sätze über Kamera und Ton. So bleiben eine
    Figur oder ein Ort über mehrere Einstellungen gleich. Was der Clip zeigt, gehört ganz ins Startbild: Einen vom
    Bildrand angeschnittenen Gegenstand erfindet das Videomodell, sobald er ins Bild kommt. Kamerasätze des Video-Prompts („the camera is mounted on a
    steel arm …“) bleiben seit 1.9.5 aus dem Bild, weil FLUX die Halterung zeichnete. Zeigt eine Einstellung nur einen
@@ -147,7 +151,7 @@ Clips im Schnitt („⇄ Vergleichen“ rechts oder im Rechtsklick-Menü).
    Nahaufnahme eines Fahrzeugteils ist. Das Startbild einer Szene folgt ihrem gewählten Take, das Foto für „Gesicht nachrechnen“ kommt aus der
    ersten Personenkarte der Szene (seit 1.9.5). Ein Anschluss hat Vorrang: Dann
    beginnt der Clip mit dem Ende der Szene davor. Ein Bild, das du auf die Szene selbst ziehst, wird weiterhin ein Take.
-   „Vorlagen und Zusätze“ darunter (seit 0.5.40) bietet wie im Reiter „Generieren“ an, was das gewählte Modell kann:
+   Der Weg und „Feineinstellung“ darunter bieten wie im Reiter „Generieren“ an, was das gewählte Modell kann:
    **Referenzbilder** (FLUX 3, Qwen-Image-Edit, Krea 2 als Stilvorlage, Wan VACE), **Endbild** oder Schleife und ein
    **Layout-Video** mit LTX-2.5 oder (seit 1.8.5) MiniMax H3 Referenz, dort im Prompt `<Video 1>`, eine
    Tonbeschreibung mit Kandinsky 6. Seit 0.5.41 auch Qualität, 48 fps und Zeitlupe
@@ -162,7 +166,7 @@ Clips im Schnitt („⇄ Vergleichen“ rechts oder im Rechtsklick-Menü).
    speichert das Blender-Skript und setzt eine Prompt-Vorlage ein, mit den Tipps; dieselbe Hilfe wie Generieren →
    Blocking.
 
-   ![Vorlagen und Zusätze einer Szene mit FLUX 3](../images/studio-extras-de.jpg)
+   ![Referenzbilder und Zusätze einer Szene mit FLUX 3](../images/studio-extras-de.jpg)
 
 3. **Marker setzen:** Doppelklick auf die Markerzeile oder M für eine Notiz am Abspielkopf.
 4. **Szenen erzeugen:** erzeugt alle Szenen ohne Take. Ton und Standbilder kommen zuerst, dann die Videos; eine
@@ -179,7 +183,8 @@ Clips im Schnitt („⇄ Vergleichen“ rechts oder im Rechtsklick-Menü).
    „☺ Gesicht nachrechnen“ in den Eigenschaften der Szene das Gesicht aus dem Originalfoto neu, als neuer Take; das
    Foto findet das
    Studio meist selbst ([AUGENKORREKTUR.md](AUGENKORREKTUR.md); nur für Clips ohne Sprechen, der Mund bewegt sich
-   danach nicht). Bei breiigen Zähnen oder unruhigem Mund in einem Take mit Sprechen bietet derselbe Abschnitt „Mit
+   danach nicht). Bei mehreren Personen im Bild zuerst anklicken, wessen Gesicht gemeint ist.
+   Bei breiigen Zähnen oder unruhigem Mund in einem Take mit Sprechen bietet derselbe Abschnitt „Mit
    Ton“: LTX-2.5 rechnet den Gesichtsausschnitt mit dem eigenen Ton des Takes nach, ohne Foto. „Im Video tauschen“
    ändert Kleidung, Objekte oder die Haltung eines Takes oder lässt eine andere Person seine Bewegung ausführen
    ([VIDEO_TAUSCHEN.md](VIDEO_TAUSCHEN.md)); das Ergebnis ist ein neuer Take. Hat das Videomodell den kleinen Druck auf einem Produkt zerlaufen
@@ -210,6 +215,10 @@ eine breite Liste zeigt mehrere Spalten. Der Kapsel-Knopf (seit 1.9.3; im Materi
 Eigenschaften immer ganz rechts oben) lässt Material bzw. Eigenschaften bis ganz nach unten reichen: Die Zeitleisten
 rücken zur Seite, die Spalte bekommt die volle Höhe. Ein zweiter Klick legt die Zeitleiste wieder darunter.
 
+Wurde die Datei eines Takes oder Clips außerhalb von NVAI-open gelöscht oder verschoben, sagt das Studio es: Der Clip
+wird in der Zeitleiste rot, die Szene zeigt „Take fehlt“, und der Export nennt die Clips, die er nicht findet. Dann
+einen anderen Take wählen, die Szene neu erzeugen oder den Clip löschen.
+
 **Jedes Projekt hat seinen eigenen Ordner** unter `assets\Studio\<Projektname>` im Datenordner. Takes, Exporte, die
 letzten Bilder für Anschlüsse und was du hochlädst, landen dort. Im Reiter „Generieren“ schickt „Ablegen in“ über dem
 Generieren-Knopf Bilder, Videos und Ton direkt in den Ordner eines Projekts. Der Ordner-Knopf neben dem
@@ -231,8 +240,8 @@ dafür eine H.264-Vorschau zum Ansehen. Export und Download nehmen das Original.
 
 ## Sprecherstimme
 
-Sprecher-Szenen sprechen ihren Text mit Qwen3-TTS (Apache-2.0, 10 Sprachen, darunter Deutsch und Englisch). Den Text
-schreibst du in das Feld, in dem andere Szenen ihren Prompt haben; Satzzeichen setzen die Pausen. Unter „Stimme“
+Sprecher-Szenen sprechen ihren Text mit Qwen3-TTS (Apache-2.0, 10 Sprachen, darunter Deutsch und Englisch), eine Stimme
+aus einer Aufnahme mit Chatterbox (MIT, 19 Sprachen, seit 1.9.8). Den Text schreibst du in das Feld, in dem andere Szenen ihren Prompt haben; Satzzeichen setzen die Pausen. Unter „Stimme“
 wählst du, woher die Stimme kommt:
 
 - **beschreiben:** ein Satz mit Geschlecht, Alter, Tonlage, Tempo und Stimmung, etwa „eine ruhige, tiefe
@@ -241,9 +250,10 @@ wählst du, woher die Stimme kommt:
 - **gleich wie Szene …:** Der gewählte Take einer anderen Sprecher-Szene ist die Vorlage, samt seinem Text. Die Szene
   wartet, bis jene einen Take hat. So bleibt ein Sprecher über viele Zeilen gleich: Im Test lagen die Zeilen bei einer
   Ähnlichkeit von 0,99 zu ihrer Vorlage.
-- **aus einer Aufnahme:** eine Ton- oder Videodatei des Projekts; die ersten 20 s zählen, drei Sekunden reichen. Mit
-  dem genauen Wortlaut der Aufnahme wird auch die Sprechweise übernommen. Nur Aufnahmen nehmen, deren Sprecher
-  zugestimmt haben.
+- **aus einer Aufnahme:** eine Ton- oder Videodatei des Projekts und die Sprache. Chatterbox sucht die besten 10
+  Sekunden selbst, macht drei Takes und legt den besten nach vorn. Ohne Chatterbox nimmt Qwen3-TTS die ersten 20 s (drei
+  Sekunden reichen) und übernimmt mit dem genauen Wortlaut der Aufnahme auch die Sprechweise. Nur Aufnahmen nehmen,
+  deren Sprecher zugestimmt haben.
 
 Eine Sprecher-Szene wird so lang wie ihr Take, so schneidet Übernehmen nie das Satzende ab. Übernehmen legt die Zeilen
 auf eine eigene Tonspur „Stimme“ (auf dem Mac ab 0.5.4), die es beim ersten Mal anlegt; sie lässt sich wie jede Spur entfernen, das nächste
@@ -259,6 +269,15 @@ unter „Optionen“ davon abweichen.
 - **Qualität der Videoszenen:** „Beste“ oder „Schneller“, für die Videomodelle, die beide Wege haben. Das Feld nennt die,
   die deine Szenen benutzen: LTX-2.5 mit oder ohne DFR, MiniMax H3 in zwei Durchgängen in 1080p oder als Entwurf in einem
   Durchgang in 1344 × 768. Modelle ohne diese Wahl, etwa Wan oder Kandinsky, rechnen immer gleich.
+- **„Entwurf“ (seit 1.9.16),** die dritte Stufe daneben, ist für lange Filme und langsamere Karten: Alle Clips kommen
+  zuerst klein und schnell (LTX-2.5 in 1280 × 704, MiniMax H3 in 1344 × 768). Ansehen, Misslungenes neu erzeugen, in den
+  Schnitt legen und den ganzen Film anschauen. Dann rechnet der grüne Knopf oben die Entwürfe im Finalformat, jeden mit
+  seinem Seed; eine einzelne Szene macht das mit „⇧ Final“. Im Schnitt tritt jedes Final von selbst an die Stelle seines
+  Entwurfs, dein Schnitt bleibt. Die Bewegung wird ähnlich, nicht gleich, also die fertigen Clips vor dem Export noch
+  einmal ansehen.
+- **Stil (seit 1.9.16):** wie der ganze Film gezeichnet ist, vom Realfilm über 3D-Trickfilm, Anime und Comic bis
+  Stop-Motion. Karten, Startbilder und Clips bekommen ihn von selbst, siehe
+  [Stile](#stile-ein-aussehen-für-figuren-und-film).
 - **Aussehen (LoRAs), seit 1.9.15:** LoRAs, die dem ganzen Film einen Stil geben. Jede wirkt in jeder Bild- und
   Videoszene, deren Modell sie nimmt, und in den Startbildern; ihre Trigger-Wörter kommen von selbst vorn in den Prompt.
   Eine LoRA für LTX-2 prägt die Clips, eine für Qwen-Image die Bilder, ein Film braucht also oft von beiden eine. Eine
@@ -323,7 +342,7 @@ Einstellungen, mit denen es entstand (ⓘ unter dem Bild); die Dateien liegen im
    eine Figur aus einem Bild lernen (MiniMax H3, `<Picture 1>`).
 
 Jedes Merkmal gehört in die Beschreibung (Lenkradseite, Gitter vor der Scheibe, Hutze …): Was dort fehlt, erfindet das
-Modell in jeder Ansicht neu (was bei den 19 Karten eines Musikvideos schiefging und hielt, dazu LoRAs als Alternative:
+Modell in jeder Ansicht neu, bei Personen oft Hose und Schuhe (was bei den 19 Karten eines Musikvideos schiefging und hielt, dazu LoRAs als Alternative:
 [CHARAKTERKARTEN.md](CHARAKTERKARTEN.md)). Unter „Prompt“ zeigt jede Ansicht ihren Prompt; ein eigener lässt sich merken. Per MCP:
 `cast_generate`, `cast_sheet` und `character.image`.
 
@@ -331,7 +350,8 @@ Modell in jeder Ansicht neu (was bei den 19 Karten eines Musikvideos schiefging 
 Projekt“ zeigt dann seine Karten. Die Figuren, Fahrzeuge und Requisiten anklicken, die ins Startbild sollen, und je
 Karte die Ansichten, die mitgehen (eine Person bringt Nahaufnahme und Hauptbild mit, ein Fahrzeug sein Hauptbild; für
 eine Seitenaufnahme die Seite dazunehmen). Sie stehen vorn unter den Referenzbildern und behalten ihre Nummern, ein Block
-Sätze („The person from the first image: …“) kommt mit einem Klick in den Prompt, die LoRAs der Karten gehen mit. Mit
+Sätze („The person from the first image: …“) kommt mit einem Klick in den Prompt, vorn der Stil des Projekts, und die
+LoRAs der Karten gehen mit. Mit
 gewähltem Projekt steht sein Videoformat unter den Größen (1920 × 1088 für 1080p, bei Modellen mit 2 MP wie FLUX 3),
 der Prompt endet dann auf „The picture fills the whole frame from edge to edge.“ „Gesicht nachrechnen“ nimmt danach die
 Nahaufnahme der Karte.
@@ -357,6 +377,34 @@ hielt es auch beim Singen und Brüllen, und Nachrechnen unter 30 px machte das G
 „Gesicht zu klein“ (unter 40 px) oder „knapp“ (unter 70 px), und von den zwei Varianten bei „Startbild erzeugen“
 nimmt das Studio die mit dem größeren Gesicht. Solche Einstellungen näher neu erzeugen (halbnah oder näher), statt sie
 nachzurechnen; „☺ Gesicht nachrechnen“ lehnt so kleine Gesichter in Bildern ab.
+
+### Stile: ein Aussehen für Figuren und Film
+
+Ein Stil legt fest, wie der Film gezeichnet ist (seit 1.9.16): Realfilm, 3D-Trickfilm, 3D-Märchen, 3D-Komödie, gemalter
+Trickfilm, Anime, Zeichentrick, Comic, Aquarell, Stop-Motion, halb echte CGI oder Tusche. Er wird einmal in den
+Projekteinstellungen unter „Aussehen“ gewählt; der Assistent fragt am Anfang danach. Jede Charakterkarte, jedes Startbild
+und jeder Clip bekommt ihn von selbst, in die Prompts gehört er also nicht. Eine Karte kann ihren eigenen Stil haben, und
+eine Szene nimmt unter „Optionen“ einen anderen oder keinen.
+
+- **Eigene Worte** ergänzen eine Kachel („Pastel colors, soft morning light“) oder gelten allein („A pencil sketch on
+  yellow paper.“).
+- **Stil aus einem Bild …** fasst in Worte, wie ein Bild gezeichnet ist, und der Text lässt sich ändern (rund 10 s,
+  braucht FLUX 3 Image Klein mit Prompt-Upsampler). Ein Bild mit einer anderen Person nicht als Vorlage für den Stil
+  dazugeben: In 3 von 3 Tests kam dann diese Person heraus.
+
+**Eine Person aus einem Foto als Trickfilmfigur:**
+
+1. Im Projekt den Stil wählen, zum Beispiel „3D-Trickfilm“.
+2. Generieren → Charakterblätter: eine neue Karte „Figur“ mit einem scharfen Foto, Gesicht von vorn und unverdeckt.
+3. „Aus dem Foto beschreiben“ schreibt die Beschreibung mit der ganzen Kleidung. Was das Foto nicht zeigt, meist Hose und
+   Schuhe, ergänzt es passend: Text lesen und korrigieren.
+4. Das Hauptbild erzeugen und die beste Ähnlichkeit wählen, dann die Nahaufnahme und die übrigen Ansichten. Sie richten
+   sich nach dem Hauptbild.
+5. In den Szenen die Karten wählen, „Startbild erzeugen“, dann das Video.
+
+Gemessen auf einer RTX 5060 Ti mit FLUX 3 Image Klein und Fotos von zwei erfundenen Kindern: rund 30 s je Bild, und beide
+blieben in allen fünf Ansichten und zusammen in einer Szene erkennbar. Der ganze Weg von drei Fotos zum fertigen Film mit
+Erzählstimme und Musik, Schritt für Schritt mit Bildern: [Von Fotos zum Trickfilm](TRICKFILM.md).
 
 ## Werkzeuge, Rechtsklick und Spuren
 
@@ -484,7 +532,8 @@ mit der übernommenen Sekunde lief sie weiter.
 Würde Übernehmen etwas überdecken oder ändern, zeigt „Übernehmen“ vorher eine Liste: neue Clips (mit Warnung, wenn
 einer einen vorhandenen überdecken würde) und Clips, deren Szene einen neuen Take hat. Vorgewählt ist nur, was deinen
 eigenen Schnitt in Ruhe lässt: Ein Clip, der noch so lang ist wie seine Szene, bekommt den neuen Take, ein gekürzter
-oder geteilter nur, wenn du ihn ankreuzt.
+oder geteilter nur, wenn du ihn ankreuzt. Ist der neue Take länger oder kürzer, nennt die Liste die neue Länge, und sie
+warnt, wenn der nächste Clip sein Ende abschneiden würde.
 
 ![Vor dem erneuten Übernehmen: ein unveränderter Clip, der den neuen Take seiner Szene bekommt (mit Häkchen); der Satz klingt schon in seinem Video](../images/studio-conform-de.jpg)
 
@@ -492,7 +541,8 @@ oder geteilter nur, wenn du ihn ankreuzt.
 
 „+“ → „Projekt exportieren“ packt das Projekt mit allem Material in eine ZIP-Datei, auf Wunsch mit den verlustfreien
 Kopien (in 1080p rund 32 MB je Sekunde). „Projekt importieren“ öffnet so ein Paket oder eine Projektdatei (.json), auch
-auf einem anderen Rechner, NVAI-open für Mac eingeschlossen.
+auf einem anderen Rechner, NVAI-open für Mac eingeschlossen. Im Paket liegen alle Startbilder, die für eine Szene
+entstanden sind, nicht nur das gewählte; dort lässt sich also noch ein anderes nehmen.
 
 **Prüfen und reparieren:** Gleich nach dem Import und jederzeit unter „+“ → „Projekt prüfen …“ listet NVAI-open, was
 auf diesem Rechner nicht rechnet oder ins Leere zeigt, je mit Vorschlag: Ein Modell der anderen Plattform (ein
@@ -530,6 +580,9 @@ stimmen.
 - **Verlustfreie Kopie:** Jedes KI-Video wird zusätzlich ohne Kompression gespeichert, und das Studio schneidet und
   exportiert daraus. Ein YouTube-Export daraus kam auf 42,3 statt 37,7 dB PSNR. Das kostet rund 32 MB je Sekunde bei
   1080p; „Verlustfreie Kopie für den Schnitt“ unter „Generieren → Video“ schaltet sie ab.
+- **Gleiche Farben:** Ein fertiger Clip und der exportierte Film zeigen die Farben des Bildes, aus dem sie entstanden
+  sind. Clips aus NVAI-open 1.9.15 und älter tragen keine Farbkennung und sehen in der Vorschau etwas anders aus; ein
+  Export daraus stimmt.
 - **Kein unnötiges Skalieren:** Clips, deren Seitenverhältnis höchstens 5 % vom Projekt abweicht, füllen den Rahmen
   (LTX-2.5 rechnet 1080p als 1920 × 1088, der Export schneidet die 8 Zeilen zu viel ab), andere bekommen schwarze
   Ränder.
@@ -629,7 +682,8 @@ Begleittext, deine Freigabe.
 Videoszenen). Beim Export wird die Musik, also jeder Tonclip auf einer Tonspur ohne Bahn, unter jedem Satz der Spur
 „Stimme“ um 10 dB leiser: eine Viertelsekunde vor dem Satz, danach über rund eine halbe Sekunde wieder lauter. Stimme,
 Geräusche und der Ton der Videos bleiben, wie sie sind. Gemessen in einem Export mit Testtönen: die Musik unter einem
-Satz genau 10 dB leiser, davor unverändert. Agenten: `project.update` mit `ducking: true`.
+Satz genau 10 dB leiser, davor unverändert. In neuen Projekten seit 1.9.16 an, ältere behalten ihre Einstellung.
+Agenten: `project.update` mit `ducking: true` oder `false`.
 
 **Effekte unter der Musik halten (seit 1.9.2, für Musikvideos):** die Projekteinstellung darunter. Beim Export
 bleiben der Ton der Videos und die Geräusche überall, wo Musik läuft, mindestens 6 dB unter der Musik
@@ -654,10 +708,15 @@ gleichem Prompt, Seed und gleichen Einstellungen an; der Verlauf hat denselben K
 unterbrochenen Clip fort, statt ihn neu zu beginnen, wenn sich die Szene nicht geändert hat. „✕“ verwirft die
 gesicherten Stufen.
 
+Solange ein Auftrag rechnet, geht der Rechner nicht in den Ruhezustand. Verliert die Seite den Server (Neustart,
+Update), steht oben ein Hinweis, und was du währenddessen im Studio geändert hast, wird gespeichert, sobald er wieder
+da ist.
+
 ## Mit Claude Code
 
-Der MCP-Server hat sechs Studio-Werkzeuge: `studio_projects`, `studio_create`, `studio_get`, `studio_command`,
-`studio_generate` und `studio_export`. Bitte Claude um eine Geschichte, und es schreibt die Szenen, erzeugt sie,
+Der MCP-Server hat 13 Studio-Werkzeuge: `studio_projects`, `studio_create`, `studio_get`, `studio_command`,
+`studio_start_image`, `studio_estimate`, `studio_generate` und `studio_export`, für besondere Aufgaben dazu
+`studio_plan_scenario`, `studio_song`, `studio_transcribe`, `studio_reformat` und `studio_social_package`. Bitte Claude um eine Geschichte, und es schreibt die Szenen, erzeugt sie,
 übernimmt, schneidet und exportiert, während das Studio jede Änderung live zeigt. Ein „KI-Auftrag“-Marker hinterlässt
 Claude eine Notiz direkt in der Zeitleiste. Seit 1.5.0 bekommt auch ein Agent auf einem anderen Rechner per MCP, was er
 braucht: `guide` liest die Anleitung der App, `view_asset` zeigt ihm seine eigenen Bilder und Videobilder,

@@ -1,3 +1,4 @@
+import type { ModelInfo } from '../api'
 import { t } from '../i18n'
 
 export type RecommendationMode = 'image' | 'audio' | 'speech' | 'video' | '3d' | 'restore' | 'vhs' | 'lora' | 'audiolab'
@@ -115,6 +116,20 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
           + 'the video as soon as the head moved (34 px: 2 of 2), from about 70 px it held even while singing and '
           + 'shouting. Then make the shot again closer, with only the people it needs; recomputing under 30 px made the '
           + 'face crooked.',
+      ),
+    },
+    {
+      // seit 1.9.16 (Stile, gemessen 23.12.2026 mit FLUX 3 Klein)
+      head: t('Person aus einem Foto als Trickfilmfigur', 'A person from a photo as an animated character'),
+      text: t(
+        'Im Studio unter Projekt → Aussehen einen Stil wählen, dann unter „Charakterblätter“ eine Karte mit dem Foto. „Aus '
+          + 'dem Foto beschreiben“ nennt die ganze Kleidung bis zu den Schuhen, sonst sieht sie in jeder Ansicht anders aus. '
+          + 'Erst das Hauptbild, dann die Ansichten, rund 30 s je Bild (FLUX 3 Klein). Zwei Testkinder blieben in allen '
+          + 'Ansichten und zusammen in einer Szene erkennbar. Den Stil nicht in die Prompts schreiben, er kommt von selbst.',
+        'In the Studio choose a style under Project → Look, then make a card with the photo under “Character sheets”. '
+          + '“Describe from the photo” names the whole outfit down to the shoes, otherwise it looks different in every view. '
+          + 'Main image first, then the views, about 30 s per picture (FLUX 3 Klein). Two test children stayed recognizable '
+          + 'in all views and in a scene together. Leave the style out of the prompts, it is added by itself.',
       ),
     },
     {
@@ -592,13 +607,13 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
-      head: t('Gesichter: nicht verlängern, höchstens 6 s', 'Faces: no extending, 6 s at most'),
+      head: t('Gesichter: kurze Abschnitte, höchstens 6 s', 'Faces: short parts, 6 s at most'),
       text: t(
-        'Verlängern kennt nur das letzte Bild; im angehängten Teil kam mehrfach ein anderer Mann. Längere Szenen aus '
-          + 'Abschnitten mit Start- und Endbild. 8 s in 1920 × 832 mit DFR passen nicht in 16 GB (20–60 statt 6,5 min).',
-        'Extending only sees the last frame; the appended part showed a different man several times. Build longer '
-          + 'scenes from parts with start and end images. 8 s at 1920 × 832 with DFR does not fit in 16 GB (20–60 '
-          + 'instead of 6.5 min).',
+        'Längere Szenen aus Abschnitten bauen: mit „Anschluss an“ ohne sichtbare Naht, oder je Abschnitt ein eigenes '
+          + 'Startbild mit großem Gesicht und ein Schnitt. 8 s in 1920 × 832 mit DFR passen nicht in 16 GB (20–60 statt '
+          + '6,5 min).',
+        'Build longer scenes from parts: with “Chain to” without a visible seam, or with a start image of its own (large '
+          + 'face) and a cut for every part. 8 s at 1920 × 832 with DFR does not fit in 16 GB (20–60 instead of 6.5 min).',
       ),
     },
     {
@@ -722,10 +737,10 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('Studio: Musik unter Sprache leiser', 'Studio: music lower under speech'),
       text: t(
-        'Projekteinstellung „Musik unter Sprache leiser (Ducking)“: Beim Export wird die Musik unter jedem Satz der Spur '
+        'Projekteinstellung „Musik unter Sprache leiser (Ducking)“, in neuen Projekten an: Beim Export wird die Musik unter jedem Satz der Spur '
           + '„Stimme“ um 10 dB leiser, eine Viertelsekunde vorher und weich zurück; Stimme und Geräusche bleiben. Nach '
           + 'dem Export steht, welcher Encoder lief (NVIDIA, AMD, Intel oder Software).',
-        'Project setting “Music lower under speech (ducking)”: on export the music drops by 10 dB under every line on '
+        'Project setting “Music lower under speech (ducking)”, on in new projects: on export the music drops by 10 dB under every line on '
           + 'the “Voice” track, a quarter of a second ahead and softly back; voice and sound effects stay. After the '
           + 'export it says which encoder ran (NVIDIA, AMD, Intel or software).',
       ),
@@ -742,14 +757,14 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('MiniMax H3: Lizenz, Tempo, Zeitlupe', 'MiniMax H3: license, speed, slow motion'),
       text: t(
-        'In EU, UK, Südkorea und USA ohne eigene Lizenz verboten, Ergebnisse nicht veröffentlichen. Auf NVIDIA RTX '
+        'In der EU, Großbritannien, Südkorea und den USA nur mit eigener Lizenz von MiniMax erlaubt, auch privat und samt der Ergebnisse. Auf NVIDIA RTX '
           + '30/40/50 rechnet seit 1.9.11 tela statt ComfyUI (Spark + LiteCa), auf RTX 50 mit seiner NVFP4-Fassung: 5,2 s in '
           + '1344 × 768 in rund 4,5 statt 9 min; einmal rund 600 MB laden, wählbar unter Modelle → Deine Hardware. '
           + 'Vorgewählt sind 20 Schritte. Von den '
           + 'Turbo-LoRAs wird abgeraten: In 1080p fehlten '
           + 'damit Nebenhandlung (kein Dampf) und viel vom Ton. Es neigt zu Zeitlupe (24 fps, aber halb so viel Bewegung '
           + 'wie LTX-2.5): Tempo in den Prompt hob die Explosion um 30–55 %; FastH3 bewegt sich fast wie LTX.',
-        'Prohibited in the EU, UK, South Korea and USA without a separate license; do not publish results. On NVIDIA '
+        'In the EU, the UK, South Korea and the USA only allowed with a license of your own from MiniMax, private use and the results included. On NVIDIA '
           + 'RTX 30/40/50 tela computes instead of ComfyUI since 1.9.11 (Spark + LiteCa), on RTX 50 with its NVFP4 version: '
           + '5.2 s at 1344 × 768 in about 4.5 instead of 9 min; downloads about 600 MB once, selectable under Models → '
           + 'Your hardware. Preselected are 20 steps. The turbo LoRAs are not recommended: at 1080p '
@@ -805,11 +820,11 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
         'Ein graues Blocking (Weg „Layout/Blocking“, im Prompt <Video 1>) gibt Kamera und Bewegung vor, je Person ein '
           + 'Charakterblatt („＋ Charakterblatt erstellen“, kleine Gesichter automatisch nachgerechnet) die Figur. Jede '
           + 'Person an eine Puppenfarbe binden („the woman from <Picture 1> is the red figure in <Video 1>“) und '
-          + '„exactly two people“ sagen. 8 s in 1344 × 768 in rund 31 min auf 16 GB.',
+          + '„exactly two people“ sagen. Das Blocking rechnet mit und braucht gut doppelt so lange wie ein Clip ohne.',
         'A grey blocking (path “Layout/Blocking”, <Video 1> in the prompt) sets camera and motion, a character sheet per '
           + 'person (“＋ Create character sheet”, small faces recomputed automatically) the character. Bind each person '
           + 'to a mannequin color (“the woman from <Picture 1> is the red figure in <Video 1>”) and say “exactly two '
-          + 'people”. 8 s at 1344 × 768 in about 31 min on 16 GB.',
+          + 'people”. The blocking is computed along and takes a good twice as long as a clip without it.',
       ),
     },
     {
@@ -1134,112 +1149,164 @@ export function Recommendations({ mode }: { mode: RecommendationMode }) {
 
 // Kurzer Tipp unter der Modellwahl, immer sichtbar (Nutzer 31.10.2026: „im generieren berreich soll es immer "Hints"
 // geben, was am besten funktioniert. kurz und klar.“ / „bei fotos auch.“). Ein bis zwei Sätze, nur Gemessenes (RTX 5060 Ti);
-// je Modell, sonst je Modellfamilie, sonst je Reiter. Ausführlich steht es im Kasten „Empfohlene Einstellungen“.
-const TIP_BY_ID: Record<string, string> = {
-  // LTX-2.5 W4A8 (seit 1.8.0): RTX 5060 Ti, 5 s aus Text, INT8-Attention, gemessen 5.12.2026 gegen NVFP4
-  'ltx25-distilled-w4a8': t(
-    'Für RTX 30/40 bis 16 GB: Die INT8-Fassung passt dort nicht in den Grafikspeicher, diese schon. Auf einer RTX 50 '
-      + 'so schnell wie NVFP4 (720p 60 statt 62 s), gleichwertiges Bild, 4,5 GB weniger Arbeitsspeicher.',
-    'For RTX 30/40 with up to 16 GB: the INT8 version does not fit into the graphics memory there, this one does. On '
-      + 'an RTX 50 as fast as NVFP4 (720p 60 instead of 62 s), an equivalent picture, 4.5 GB less system memory.'),
+// je Modell, sonst je Modellfamilie, sonst je Reiter. Was vorgewählt ist, steht in features.recommended und hängt von Karte und
+// Fassung ab: Bis 1.9.15 stand überall „1080p mit DFR“ oder „1328²“, auch auf Radeons und bei Fassungen ohne Vorwahl. Zeiten
+// nennt der Knopf „Generieren“ für diese Karte. Ausführlich steht es im Kasten „Empfohlene Einstellungen“.
+type TipModel = Pick<ModelInfo, 'id' | 'family' | 'gpu_note' | 'features'>
+type TipText = string | ((m: TipModel) => string)
+const rec = (m: TipModel) => m.features?.recommended
+/** Format der Vorwahl: „1328²“ oder „1920 × 1088“; leer = keine */
+const presetSize = (m: TipModel) => {
+  const s = rec(m)?.size
+  return !s ? '' : s[0] === s[1] ? `${s[0]}²` : `${s[0]} × ${s[1]}`
+}
+/** Bildmodelle mit gemessener Vorwahl um 2 MP, sonst dasselbe als Rat */
+const twoMp = (m: TipModel, side: string) => (presetSize(m)
+  ? t(`Vorgewählt: 2 MP (${presetSize(m)}, feinere Details als 1 MP bei doppelter Zeit).`,
+    `Preselected: 2 MP (${presetSize(m)}, finer detail than 1 MP at twice the time).`)
+  : t(`Bis 2 MP (${side}²) gibt es feinere Details als mit 1 MP, bei doppelter Zeit.`,
+    `Up to 2 MP (${side}²) gives finer detail than 1 MP, at twice the time.`))
+const TIP_BY_ID: Record<string, TipText> = {
   'qwen-image-2512-lightning': t(
-    'Nur für Entwürfe (8 Schritte, rund 17 s). Endassets mit der vollen Fassung und 50 Schritten.',
-    'For drafts only (8 steps, about 17 s). Final assets with the full version and 50 steps.'),
-  // Kandinsky 6 (seit 0.5.25): RTX 5060 Ti, 864 × 480, 5 s mit Ton; Pro gemessen 5.12.2026 mit INT8-Attention, Lite 12.11.
+    'Nur für Entwürfe (8 Schritte). Endassets mit der vollen Fassung und 50 Schritten.',
+    'For drafts only (8 steps). Final assets with the full version and 50 steps.'),
+  // Kandinsky 6 (seit 0.5.25): Pro gemessen 5.12.2026 mit INT8-Attention, Lite 12.11.
   'kandinsky6-pro-distill-int8': t(
-    'Für Szenen, bei denen LTX-2.5 die Handlung nicht trifft: rund 9 min für 5 s. Sätze als <S>…<E> in den Prompt, '
+    'Für Szenen, bei denen LTX-2.5 die Handlung nicht trifft, deutlich langsamer. Sätze als <S>…<E> in den Prompt, '
       + 'den Klang ins Feld „Ton“. Mit Startbild (im Videoformat), sonst setzt Pro schwarze Balken oben und unten.',
-    'For scenes where LTX-2.5 misses the action: about 9 min for 5 s. Spoken lines as <S>…<E> in the prompt, the '
+    'For scenes where LTX-2.5 misses the action, clearly slower. Spoken lines as <S>…<E> in the prompt, the '
       + 'sound in the “Sound” field. Use a start image (in the video format), otherwise Pro adds black bars top and '
       + 'bottom.'),
   'kandinsky6-lite-distill-int8': t(
-    'Nur für Entwürfe (rund 5 min für 5 s): Im Test hielt der Schmied das glühende Eisen mit bloßer Hand. Das Ergebnis mit Kandinsky 6 Pro rechnen.',
-    'For drafts only (about 5 min for 5 s): in the test the blacksmith held the glowing iron with his bare hand. '
-      + 'Render the result with Kandinsky 6 Pro.'),
+    'Nur für Entwürfe: Im Test hielt der Schmied das glühende Eisen mit bloßer Hand. Das Ergebnis mit Kandinsky 6 Pro rechnen.',
+    'For drafts only: in the test the blacksmith held the glowing iron with his bare hand. Render the result with '
+      + 'Kandinsky 6 Pro.'),
+  'wan21-t2v-1.3b': t(
+    'Klein und leicht, nur aus Text und ohne Ton. Die Bewegung ausdrücklich beschreiben.',
+    'Small and light, from text only and without sound. Describe the motion explicitly.'),
+  'wan22-ti2v-5b': t(
+    'Kleiner als Wan 2.2 A14B: aus Text oder mit Startbild, ohne Ton. Die Bewegung ausdrücklich beschreiben; für Körper in '
+      + 'schneller Bewegung ist A14B besser.',
+    'Smaller than Wan 2.2 A14B: from text or with a start image, without sound. Describe the motion explicitly; for bodies '
+      + 'in fast motion A14B is better.'),
 }
-const TIP_BY_FAMILY: Record<string, string> = {
+const TIP_BY_FAMILY: Record<string, TipText> = {
   jeveration: t(
-    'Acht Entwürfe in 512 × 512 in rund 2 s. Den besten anklicken, dann „⇧ Fertigstellen“: Qwen-Image-2512 zeichnet ihn '
-      + 'in 1024² neu, Anordnung und Licht bleiben, Schrift kommt erst dabei.',
-    'Eight drafts at 512 × 512 in about 2 s. Click the best one, then “⇧ Finish”: Qwen-Image-2512 redraws it at 1024², '
+    'Acht Entwürfe in 512 × 512 in wenigen Sekunden. Den besten anklicken, dann „⇧ Fertigstellen“: Qwen-Image-2512 zeichnet '
+      + 'ihn in 1024² neu, Anordnung und Licht bleiben, Schrift kommt erst dabei.',
+    'Eight drafts at 512 × 512 in a few seconds. Click the best one, then “⇧ Finish”: Qwen-Image-2512 redraws it at 1024², '
       + 'layout and light stay, lettering only comes then.'),
-  qwenimage: t(
-    'Vorgewählt: natives 1328² mit 50 Schritten (rund 200 statt 100 s, feinere Details). Stehende Figuren 1056 × 1584, '
-      + 'Schrift in Anführungszeichen.',
-    'Preselected: native 1328² with 50 steps (about 200 instead of 100 s, finer detail). Standing figures 1056 × 1584, '
-      + 'text in quotation marks.'),
+  qwenimage: (m) => `${presetSize(m)
+    ? t(`Vorgewählt: natives ${presetSize(m)} mit 50 Schritten (feinere Details als 1024² bei doppelter Zeit).`,
+      `Preselected: native ${presetSize(m)} with 50 steps (finer detail than 1024² at twice the time).`)
+    : t('Am besten im nativen 1328² mit 50 Schritten (feinere Details als 1024² bei doppelter Zeit).',
+      'Best at the native 1328² with 50 steps (finer detail than 1024² at twice the time).')} ${t(
+    'Stehende Figuren 1056 × 1584, Schrift in Anführungszeichen.', 'Standing figures 1056 × 1584, text in quotation marks.')}`,
   qwenimage21: t(
     'Nur nicht kommerziell. Bis zehn Referenzen, im Prompt als <image1>, <image2> … ansprechen.',
     'Non-commercial only. Up to ten references, addressed in the prompt as <image1>, <image2> …'),
-  flux3: t(
-    'Vorgewählt: 2 MP (1440², Bild rund 26 statt 12 s). Bearbeiten und Figuren halten mit Referenzbild; Stil zuerst '
-      + 'nennen, müssen Anzahl oder Bauweise stimmen, „Prompt ausbauen“ abschalten.',
-    'Preselected: 2 MP (1440², image about 26 instead of 12 s). Editing and keeping characters with a reference image; '
-      + 'name the style first, if counts or construction must be exact, switch off “Expand the prompt”.'),
-  krea2: t(
-    'Vorgewählt: 2 MP (1408², rund 37 statt 20 s). Fotografisch mit wenig KI-Look; Bildausschnitt nennen („medium shot '
-      + 'from the waist up“), sonst fehlt oft der Kopf.',
-    'Preselected: 2 MP (1408², about 37 instead of 20 s). Photographic with little AI look; state the framing (“medium '
-      + 'shot from the waist up”), otherwise the head is often cut off.'),
-  moss_image: t(
-    'Vorgewählt: 2 MP (1408², laut OpenMOSS das obere Ende). Plakate und Schilder: das fertige Bild beschreiben, Schrift '
-      + 'wörtlich in Anführungszeichen mit Ort und Schriftart.',
-    'Preselected: 2 MP (1408², the top end according to OpenMOSS). Posters and signs: describe the finished picture, text '
-      + 'word for word in quotation marks with position and typeface.'),
-  ltx25: t(
-    'Vorgewählt: 1080p mit DFR und INT8-Attention, 5 s (rund 6 min). Ein Absatz mit 4–8 Sätzen, laute Geräusche '
-      + 'ausdrücklich nennen; ein '
-      + 'Endbild hält Gesicht und Kamera. Auf 16 GB in 1920 × 832 höchstens 6 s.',
-    'Preselected: 1080p with DFR and INT8 attention, 5 s (about 6 min). One paragraph of 4–8 sentences, name loud sounds '
-      + 'explicitly; an end '
-      + 'image holds face and camera. On 16 GB at 1920 × 832 at most 6 s.'),
-  minimax_h3: t(
-    'Bestes Bild: zwei Durchgänge in 1080p, 5,2 s in rund 6,5 min (mit den zwei Zusatzdateien vorgewählt); Entwurf: '
-      + '1344 × 768 in rund 4,5 min. Der Prompt entscheidet: erst das Startbild beschreiben, dann die Handlung mit Tempo, '
-      + 'dann die Kamera.',
-    'Best picture: two passes at 1080p, 5.2 s in about 6.5 min (preselected with the two extra files); draft: 1344 × 768 in '
-      + 'about 4.5 min. The prompt decides: describe the start image first, then the action with its pace, then the camera.'),
-  minimax_h3_ref2va: t(
-    'Vorgewählt: 20 Schritte + sol-attn + INT8. Referenzen als <Picture 1> … ansprechen, Bewegung mit Tempo beschreiben. '
-      + 'Mit Layout-Video (<Video 1>): 8 s in 768p in rund 31 min.',
-    'Preselected: 20 steps + sol-attn + INT8. Address references as <Picture 1> …, describe the pace of every movement. '
-      + 'With a layout video (<Video 1>): 8 s at 768p in about 31 min.'),
+  flux3: (m) => `${twoMp(m, '1440')} ${t(
+    'Bearbeiten und Figuren halten mit Referenzbild; Stil zuerst nennen, müssen Anzahl oder Bauweise stimmen, „Prompt '
+      + 'ausbauen“ abschalten.',
+    'Editing and keeping characters with a reference image; name the style first, if counts or construction must be exact, '
+      + 'switch off “Expand the prompt”.')}`,
+  krea2: (m) => `${twoMp(m, '1408')} ${t(
+    'Fotografisch mit wenig KI-Look; Bildausschnitt nennen („medium shot from the waist up“), sonst fehlt oft der Kopf.',
+    'Photographic with little AI look; state the framing (“medium shot from the waist up”), otherwise the head is often cut '
+      + 'off.')}`,
+  moss_image: (m) => `${twoMp(m, '1408')} ${t(
+    'Plakate und Schilder: das fertige Bild beschreiben, Schrift wörtlich in Anführungszeichen mit Ort und Schriftart.',
+    'Posters and signs: describe the finished picture, text word for word in quotation marks with position and typeface.')}`,
+  // Vulkan-Engine (ältere Radeons und GeForce, Intel Arc)
+  flux3_gguf: t(
+    'Die feinsten Details auf dieser Karte, bis vier Referenzbilder. Ganze Sätze schreiben: Ein eigener Ausbau des Prompts '
+      + 'läuft hier nicht mit.',
+    'The finest detail on this card, up to four reference images. Write full sentences: the prompt is not expanded by '
+      + 'itself here.'),
+  flux2_klein: t(
+    'Schnell, nimmt bis vier Referenzbilder. Ganze Sätze schreiben.',
+    'Fast, takes up to four reference images. Write full sentences.'),
+  zimage_turbo: t(
+    'Für Bilder mit Schrift: den Text in Anführungszeichen mit Ort und Art nennen. Nur aus Text, ohne Referenzbilder.',
+    'For images with lettering: give the text in quotation marks with place and kind. From text only, no reference images.'),
+  ltx25: (m) => {
+    const best = m.features?.dfr && rec(m)?.quality !== 'standard'
+    const first = best
+      ? t('Vorgewählt: 1080p mit DFR, 5 s (Details über die ganze Länge, etwa doppelte Zeit).',
+        'Preselected: 1080p with DFR, 5 s (detail over the whole clip, about twice the time).')
+      : m.features?.dfr_caution
+        ? t(`Vorgewählt: ${presetSize(m)} ohne DFR, 5 s; DFR in 1080p braucht 16 GB Grafikspeicher.`,
+          `Preselected: ${presetSize(m)} without DFR, 5 s; DFR at 1080p needs 16 GB of graphics memory.`)
+        : rec(m)?.quality === 'standard'
+          ? t(`Vorgewählt: ${presetSize(m)} ohne DFR, 5 s; größer lief auf Radeons noch nicht sicher.`,
+            `Preselected: ${presetSize(m)} without DFR, 5 s; larger has not run safely on Radeons yet.`)
+          : ''
+    return `${first} ${t(
+      'Ein Absatz mit 4–8 Sätzen, laute Geräusche ausdrücklich nennen; ein Endbild hält Gesicht und Kamera.',
+      'One paragraph of 4–8 sentences, name loud sounds explicitly; an end image holds face and camera.')}`.trim()
+  },
+  ltx25_gguf: (m) => `${presetSize(m) ? t(`Vorgewählt: ${presetSize(m)}, kurze Clips.`, `Preselected: ${presetSize(m)}, short clips.`) : ''} ${t(
+    'Mit Ton, aus Text oder mit Startbild; ohne DFR, Endbild und Anschluss. Laute Geräusche und die Bewegung im Hintergrund '
+      + 'ausdrücklich nennen.',
+    'With sound, from text or with a start image; no DFR, end image or chain. Name loud sounds and the motion in the '
+      + 'background explicitly.')}`.trim(),
+  minimax_h3: (m) => `${m.features?.refine
+    ? rec(m)?.quality === 'refine'
+      ? t('Vorgewählt: „Bestes Bild“, zwei Durchgänge in 1080p. Entwurf: ein Durchgang in 1344 × 768 in zwei Dritteln der Zeit.',
+        'Preselected: “Best picture”, two passes at 1080p. Draft: one pass at 1344 × 768 in two thirds of the time.')
+      : t('Vorgewählt: ein Durchgang in 1344 × 768. „Bestes Bild“ (zwei Durchgänge in 1080p) braucht viel Arbeitsspeicher.',
+        'Preselected: one pass at 1344 × 768. “Best picture” (two passes at 1080p) needs a lot of system RAM.')
+    : m.features?.missing?.refine
+      ? t('Für „Bestes Bild“ (zwei Durchgänge in 1080p) fehlen zwei Zusatzdateien, oben „Zusätze laden“.',
+        'For “Best picture” (two passes at 1080p) two extra files are missing, see “Download extras” above.')
+      : t('Vorgewählt: ein Durchgang in 1344 × 768.', 'Preselected: one pass at 1344 × 768.')} ${t(
+    'Der Prompt entscheidet: erst das Startbild beschreiben, dann die Handlung mit Tempo, dann die Kamera.',
+    'The prompt decides: describe the start image first, then the action with its pace, then the camera.')}`,
+  minimax_h3_ref2va: (m) => {
+    const extras = [rec(m)?.sparse_attention, rec(m)?.int8_attention ? 'INT8' : ''].filter(Boolean).join(' + ')
+    return `${extras ? t(`Vorgewählt: 20 Schritte + ${extras}.`, `Preselected: 20 steps + ${extras}.`) : ''} ${t(
+      'Referenzen als <Picture 1> … ansprechen, Bewegung mit Tempo beschreiben. Ein Layout-Video (<Video 1>) braucht gut '
+        + 'doppelt so lange.',
+      'Address references as <Picture 1> …, describe the pace of every movement. A layout video (<Video 1>) takes a good '
+        + 'twice as long.')}`.trim()
+  },
   minimax_h3_fast: t(
-    'Fest 8 Schritte (7,9 min) und kaum Zeitlupe: bewegt sich fast wie LTX-2.5. Nur Text und Startbild.',
-    'Fixed 8 steps (7.9 min) and hardly any slow motion: moves almost like LTX-2.5. Text and start image only.'),
+    'Fest 8 Schritte und kaum Zeitlupe: bewegt sich fast wie LTX-2.5. Nur Text und Startbild.',
+    'Fixed 8 steps and hardly any slow motion: moves almost like LTX-2.5. Text and start image only.'),
   wan: t(
-    'Bewegung ausdrücklich beschreiben. Auf 16 GB langsam; LTX-2.5 ist der schnellere Weg mit Ton.',
-    'Describe the motion explicitly. Slow on 16 GB; LTX-2.5 is the faster way, with sound.'),
-  wan22: t(
-    'Für Körper in schneller Bewegung. Vorgewählt 720p, 5 s mit Lightning und INT8 (rund 5 min); die Bewegung '
-      + 'Schritt für Schritt beschreiben, Personen zählen.',
-    'For bodies in fast motion. Preselected 720p, 5 s with Lightning and INT8 (about 5 min); describe the motion '
-      + 'step by step, count the people.'),
+    'Bewegung ausdrücklich beschreiben, ohne Ton. LTX-2.5 ist der schnellere Weg mit Ton.',
+    'Describe the motion explicitly, no sound. LTX-2.5 is the faster way, with sound.'),
+  wan22: (m) => `${rec(m)?.size
+    ? rec(m)?.int8_attention
+      ? t('Vorgewählt: 720p, 5 s mit INT8-Attention.', 'Preselected: 720p, 5 s with INT8 attention.')
+      : t('Vorgewählt: 720p, 5 s.', 'Preselected: 720p, 5 s.')
+    : ''} ${t(
+    'Für Körper in schneller Bewegung, ohne Ton: die Bewegung Schritt für Schritt beschreiben, Personen zählen.',
+    'For bodies in fast motion, without sound: describe the motion step by step, count the people.')}`.trim(),
+  wan22_gguf: t(
+    'Aus Text oder mit Startbild, ohne Ton. Die Bewegung ausdrücklich beschreiben.',
+    'From text or with a start image, without sound. Describe the motion explicitly.'),
   stable_audio: t(
-    'Vorgewählt: 6 s (kurze Effekte 3–8 s). Den Klang beschreiben („heavy metal sword clash, single impact, dry“).',
-    'Preselected: 6 s (short effects 3–8 s). Describe the sound (“heavy metal sword clash, single impact, dry”).'),
-  stable_audio3: t(
-    'Vorgewählt: 60 s (rund 10 s Rechenzeit). Musik ohne Gesang: ein Satz mit Gattung, Instrumenten und Stimmung, dann '
-      + '„BPM: 100.“',
-    'Preselected: 60 s (about 10 s to render). Music without vocals: one sentence with genre, instruments and mood, then '
-      + '“BPM: 100.”'),
+    'Kurze Effekte 3–8 s. Den Klang beschreiben („heavy metal sword clash, single impact, dry“).',
+    'Short effects 3–8 s. Describe the sound (“heavy metal sword clash, single impact, dry”).'),
+  stable_audio3: (m) => `${rec(m)?.seconds ? t(`Vorgewählt: ${rec(m)?.seconds} s.`, `Preselected: ${rec(m)?.seconds} s.`) : ''} ${t(
+    'Musik ohne Gesang: ein Satz mit Gattung, Instrumenten und Stimmung, dann „BPM: 100.“',
+    'Music without vocals: one sentence with genre, instruments and mood, then “BPM: 100.”')}`.trim(),
   qwen3_tts: t(
     'Stimme in einem Satz beschreiben. Für dieselbe Stimme über viele Sätze eine gelungene Probe als Aufnahme wählen.',
     'Describe the voice in one sentence. For the same voice over many sentences, choose a good take as the recording.'),
   triposg: t(
-    'Freigestelltes Objekt ohne Boden und Schatten. Nur Geometrie (rund 60 s); vor dem Einsatz im Spiel retopologisieren.',
-    'Cut-out object without floor and shadow. Geometry only (about 60 s); retopologize before using it in a game.'),
+    'Freigestelltes Objekt ohne Boden und Schatten. Nur Geometrie; vor dem Einsatz im Spiel retopologisieren.',
+    'Cut-out object without floor and shadow. Geometry only; retopologize before using it in a game.'),
   trellis2: t(
-    'Freigestelltes Objekt ohne Boden und Schatten. Mit PBR-Texturen (rund 75 s); gemalte Schrift wird nicht lesbar.',
-    'Cut-out object without floor and shadow. With PBR textures (about 75 s); painted text does not become readable.'),
+    'Freigestelltes Objekt ohne Boden und Schatten. Mit PBR-Texturen; gemalte Schrift wird nicht lesbar.',
+    'Cut-out object without floor and shadow. With PBR textures; painted text does not become readable.'),
 }
 const TIP_BY_MODE: Partial<Record<RecommendationMode, string>> = {
   image: t(
     'Endassets mit Qwen-Image-2512, Bearbeiten mit FLUX 3, Fotos mit Krea 2, Schrift und Plakate mit MOSS-Image.',
     'Final assets with Qwen-Image-2512, editing with FLUX 3, photos with Krea 2, text and posters with MOSS-Image.'),
-  video: t(
-    'Erste Wahl LTX-2.5: Bild und Ton in einem Durchgang, 5 s in rund 1,5 min.',
-    'First choice LTX-2.5: picture and sound in one pass, 5 s in about 1.5 min.'),
+  video: t('Erste Wahl LTX-2.5: Bild und Ton in einem Durchgang.', 'First choice LTX-2.5: picture and sound in one pass.'),
   audio: t('Effekte mit Stable Audio Open, Musik mit Stable Audio 3.', 'Effects with Stable Audio Open, music with Stable Audio 3.'),
   speech: t('Stimme beschreiben mit Qwen3-TTS, Stimme einer echten Person aus einer Aufnahme mit Chatterbox (auch Türkisch).',
     'Describe a voice with Qwen3-TTS, a real person\'s voice from a recording with Chatterbox (Turkish too).'),
@@ -1252,14 +1319,19 @@ const TIP_BY_MODE: Partial<Record<RecommendationMode, string>> = {
     '“Automatic” detects water stains and cracks (20 of 21 photos right) and picks thorough or gentle. Compare two '
       + 'variants at full size; color hints cut color errors by about 40 %.'),
 }
+const tipText = (x: TipText | undefined, m: TipModel) => (typeof x === 'function' ? x(m) : x)
+
+/** Der Tipp für dieses Modell auf dieser Karte, sonst der allgemeine des Reiters. Der nennt Modelle, die auf Karten ohne CUDA und
+ *  ROCm nicht laufen: dort (gpu_note) nur der eigene Hinweis */
+export const tipFor = (mode: RecommendationMode, model?: TipModel | null): string | undefined => (mode === 'restore' ? TIP_BY_MODE.restore
+  : (model && tipText(TIP_BY_ID[model.id] ?? TIP_BY_FAMILY[model.family], model)) || (model?.gpu_note ? undefined : TIP_BY_MODE[mode]))
 
 /** Kurzer Tipp, was am besten funktioniert, immer sichtbar unter der Modellwahl (beim Restaurieren immer der Fotos-Tipp). */
 export function ModelTip({ mode, model }: {
   mode: RecommendationMode
-  model?: { id: string; family: string; gpu_note?: string } | null
+  model?: TipModel | null
 }) {
-  const text = mode === 'restore' ? TIP_BY_MODE.restore
-    : (model && (TIP_BY_ID[model.id] ?? TIP_BY_FAMILY[model.family])) || TIP_BY_MODE[mode]
+  const text = tipFor(mode, model)
   // Hinweis zur eigenen Karte (registry.gpu_advice): z. B. ältere Radeons „läuft über Vulkan, langsam“ oder
   // „Video nur mit Wan 2.1 1.3B“, Karten ohne FP4-Einheiten; steht so auch unter „Modelle“.
   const note = model?.gpu_note

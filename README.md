@@ -6,13 +6,13 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.9.15 is here:** MiniMax H3 in two passes at 1080p, NVAI-open notices a new graphics card and sets itself up for it, faster video on Intel Arc and older Radeons, characters from a LoRA in the Studio ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.15)).
+**Version 1.9.16 is here:** photos become characters of an animated film in twelve ready-made styles, the whole film as a quick draft before the final render, pictures and videos on GeForce GTX 900 and 1000, and many fixes ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.16)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.15.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.15/NVAI-open-Setup-1.9.15.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.16.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.16/NVAI-open-Setup-1.9.16.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
 Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
@@ -27,6 +27,7 @@ Install, open, pick what you want to make: NVAI-open downloads exactly the model
 
 - **[Studio](#studio-whole-videos-from-scenes):** build a whole video from scenes, cut it and export it with your graphics card's encoder.
 - **[Swap in a face](#from-a-portrait-to-a-video):** a person from a photo (someone who agreed to it) in a new role, as a start image from FLUX 3 and a video with sound from LTX-2.5.
+- **[Photos to an animated film](#from-photos-to-an-animated-film):** one photo per person, twelve styles, a narrator and music.
 - **[Camera and motion from a blocking](#from-a-grey-blocking-to-a-film-shot):** a grey animation from Blender sets the camera and the motion, one character sheet per person sets who is seen, and MiniMax H3 makes the shot.
 - **[Swap in the video](docs/VIDEO_SWAP.md):** other clothes, objects or a posture in a finished clip, or the movement of one clip performed by another person; movement, camera and sound stay.
 - **[A photo that speaks](#a-photo-that-speaks):** a portrait speaks a line of the narrator voice; lips, head and eyelids move with it, on any card.
@@ -61,6 +62,17 @@ Install, open, pick what you want to make: NVAI-open downloads exactly the model
 </details>
 
 Step by step with screenshots: [docs/PHOTO_TO_VIDEO.md](docs/PHOTO_TO_VIDEO.md)
+
+### From photos to an animated film
+
+One photo per person becomes a 3D animated character you still recognize, and the characters act in a small film with a narrator and music. In "The Storybook" a mother reads to her two children, and the old book begins to glow.
+
+![Three photos, the three characters made from them and four pictures of the film](docs/images/animated-film-chain.jpg)
+
+<p align="center"><img src="docs/images/animated-film.gif" width="480" alt="The film: the mother reads, the book glows, a castle of light, all three asleep"></p>
+<p align="center"><sub>14 seconds, production time 1 hour 10 minutes in the Studio on an RTX 5060 Ti: <a href="docs/videos/animated-film.mp4">with narrator and music</a>. The photos are generated too, this family does not exist.</sub></p>
+
+Choose one of twelve styles for the project, make a card per person from a photo, write the scenes, check everything as a draft, then render it in 1080p. Step by step with screenshots, times and tips for a laptop: [docs/ANIMATED_FILM.md](docs/ANIMATED_FILM.md)
 
 ### From a grey blocking to a film shot
 
@@ -124,29 +136,29 @@ Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
 
 ## What's new
 
-December 2026: NVAI-open 1.9.15 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.15)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.9.16 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.16)); the Mac app stays at 1.8.4
 
+- **Photos become an animated film** (1.9.16): twelve styles with a preview, from 3D fairy tale to stop motion, for the whole project; one photo per person is enough. [Step by step](docs/ANIMATED_FILM.md)
+- **The whole film as a draft first** (1.9.16): all clips small in a third of the time, then the ones you keep in 1080p, in the same place in the edit. [Studio](docs/STUDIO.md#project-settings)
+- **GeForce GTX 900, 1000 and 16** (1.9.16): pictures and videos through Vulkan; after a card change, projects go on with the models of the new card. [Cards](docs/CARDS.md#which-card-gets-which-models)
 - **MiniMax H3 at 1080p in two passes** (1.9.15): motion first, then NVIDIA's refiner; "Finalize" makes the clip you keep finer still. [Times](#tela-and-minimax-acceleration)
+<details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
+
 - **New graphics card, or several** (1.9.15): NVAI-open notices the change, sets itself up at a click and lets you choose the card; video through Vulkan (Intel Arc, older Radeons) takes a third less time. [Cards](docs/CARDS.md#another-card-or-several)
 - **Characters from a LoRA, one look** (1.9.15): a trained character as a card in the Studio, style LoRAs for the whole project, versions compared on top of each other with the number keys. [Studio](docs/STUDIO.md#characters)
 - **Sharper MiniMax faces** (1.9.14): prompts go out in MiniMax's own format, converted automatically; stills from a video as references; the clip info shows engine, weights, accelerators and time of every take. [Measurements](docs/MINIMAX_QUALITY.md)
-<details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
-
 - **MiniMax H3 in the Studio assistant** (1.9.12): selectable as the video model once its license is confirmed; RTX 30/40 with up to 32 GB of RAM get an INT4 version for tela. [Studio](docs/STUDIO.md#the-assistant)
 - **MiniMax H3 up to twice as fast** (1.9.11): with tela on NVIDIA RTX 30/40/50, 5.2 s at 1344 × 768 in 4.5 to 5 instead of 9 min; long runs first check that no other program uses the card. [Models](docs/MODELS.md#minimax-h3-since-0518)
 - **Voices on Radeons, audible quiet scenes** (1.9.10): two ROCm errors that stopped a voice from a recording and the Audio area are worked around, and very quiet video sound is raised to −23 LUFS. [Cards](docs/CARDS.md#what-can-still-get-better)
 - **LTX-2.5 on older cards** (1.9.9): on the Vulkan engine the video follows the prompt much more closely, in picture and sound; newer stable-diffusion.cpp and audio.cpp, also for processors without AVX-512. [Cards](docs/CARDS.md#results)
 - **A real voice in 19 languages** (1.9.8): Generate → Speech takes a voice over from a recording, Turkish included; three takes checked for likeness and words, the best one first. [Speech](docs/MODELS.md#speech)
 - **Start images large, whole previews** (1.9.7): click the start image or double-click a picture in the list to see it large; previews show the whole picture, upright in portrait projects; long jobs that make progress go on. [Studio](docs/STUDIO.md)
-- **Reworked takes keep their place** (1.9.6): a recomputed face, a restored product print or an upscaled take keeps its in-point in the edit; conforming used to move it back by the lead-in. [Studio](docs/STUDIO.md)
 - **Another format, small faces** (1.9.5): a portrait version of a finished project from the approved start images, small faces recomputed over the whole person, song clips no longer rendered too long. [Studio](docs/STUDIO.md#version-in-another-format)
 - **Green screen carried over with MiniMax H3** (1.9.4): the composite of one frame carried over the whole clip, the light of the scene on the person, motion and sound kept. [Green screen](docs/GREENSCREEN.md#carried-over-with-minimax-h3-ripple)
 - **Music video, green screen, subtitles** (1.9.3): lips that follow your song, people filmed in front of green in new scenes with no AI on the face, subtitles from your recording. [Music video](docs/MUSIC_VIDEO.md) · [Green screen](docs/GREENSCREEN.md)
 - **More motion, free video memory** (1.9.2): more motion from start images, still previews so the browser no longer slows renders, MiniMax H3-Image. [Notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)
 - **For social media** (1.9.1): versions for TikTok, Instagram and Facebook (9:16, 4:5, 16:9) with subtitles from the spoken lines and a post text, to approve and upload yourself; start images warn about small faces. [Studio](docs/STUDIO.md)
 - **Text, cards, take check** (1.9.0): titles and captions on text tracks with fonts, animation and keys; character sheets as cards that feed start images; every new take measured for motion and faces; reverse and mirror per clip. [Studio](docs/STUDIO.md)
-- **Clean eyes, safe uninstall** (1.8.8): "Recompute face" from the photo is aligned by eyes, nose and mouth and fades back where the head turns away; uninstalling keeps the models unless you choose otherwise. [Eyes](docs/EYE_CORRECTION.md)
-- **Swap in the video** (1.8.7): other clothes, objects or a posture in a finished clip, or another person performing its movement; movement, camera and sound stay. Plus "Recompute face with sound" against mushy teeth. [How it works](docs/VIDEO_SWAP.md)
 
 </details>
 
@@ -197,7 +209,7 @@ The Studio is the first tab when NVAI-open starts. At the top you compose: scene
 - **Editing:** selection, razor and magnet with their keys, right-click menus, speed in percent, cross dissolve, dips and wipes, zoom with keyframes, video and audio tracks with eye and mute.
 - **Seamless shots:** "Chain to" makes a clip continue the one before it, so two shots join without a jump.
 - **References and extras:** depending on the model, a scene takes reference images, an end image or a loop, a rough layout video for camera and motion, or a description of the sound.
-- **Voices and characters:** voice scenes speak their text with Qwen3-TTS, and one speaker keeps the same voice over all lines. A character bundles a look from a LoRA (also one you trained) and a voice; a video scene can speak a line with its lips.
+- **Voices and characters:** voice scenes speak their text with Qwen3-TTS, a voice from a recording with Chatterbox (19 languages), and one speaker keeps the same voice over all lines. A character bundles a look from a LoRA (also one you trained) and a voice; a video scene can speak a line with its lips.
 - **Media and quality:** every project has its own folder and can be packed into a ZIP file for another computer. Video scenes are also kept losslessly, only the export compresses (42.3 instead of 37.7 dB PSNR for a YouTube export).
 - **Export:** YouTube 1080p and 4K, Shorts, AV1, a lossless master (MKV) or ProRes 4444 for other editing software.
 - **Claude Code** can build the whole video for you over MCP while you watch. NVAI-open for Mac has the Studio too, with the same project format.
@@ -294,7 +306,7 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 <details><summary><b>Getting started</b></summary>
 
 - **Follow the green button:** in Generate and in the Studio it names the next step and how long it takes on your card. The first job after a start also starts the engine and loads the model (about a minute); after that only the computing time counts.
-- **Models on an internal SSD:** on a USB drive or a hard disk a large model takes minutes to load. "Set up" at the top measures the drive of your models and suggests a faster one.
+- **Models on an internal SSD:** on a USB drive or a hard disk a large model takes minutes to load. "Set up …" in the menu of the memory display at the top measures the drive of your models and suggests a faster one.
 - **FLUX 3 and LTX-2.5:** accept the license on Hugging Face and store a read token under "Models". Step by step: [docs/HUGGINGFACE.md](docs/HUGGINGFACE.md)
 
 </details>
@@ -316,6 +328,7 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 <details><summary><b>Video</b></summary>
 
 - **The way first:** text only, start image, start and end, loop, layout video or extend; only what fits the way is offered.
+- **Your own photos as an animated film:** choose a style such as "3D animated film" for the project, make a character card from one sharp photo per person, then start images and clips; the style comes along by itself. Step by step with screenshots: [docs/ANIMATED_FILM.md](docs/ANIMATED_FILM.md)
 - **MiniMax H3 picture quality:** the prompt decides most: first the start image as it is, then the action with its pace, the camera last ([how to write it](docs/MINIMAX_QUALITY.md#writing-the-prompt)); "Expand prompt" does it from an idea. Start from a sharp start image with a large face and render 5 s or more. "Best picture" renders two passes, the second with NVIDIA's refiner; "Finalize" the clip you keep. For lively shots take LTX-2.5. [What is good for what](docs/MINIMAX_QUALITY.md#for-agents-mcp-what-is-good-for-what)
 - **Bodies in fast motion** (dance, sport, acrobatics): Wan 2.2 A14B, 720p. In a gymnastics test the body stayed anatomically right in every frame, where LTX-2.5 smeared it; 5 s in about 5 minutes. Name the number of people ("exactly one dancer").
 - **1080p is faster now:** on NVIDIA (RTX 20 and newer) LTX-2.5 computes its attention in INT8, preselected: 5 s in 1080p in about 160 instead of 209 s, best quality (DFR) in about 330 s, the same faces and sharpness. A draft at 720p takes about 75 s.
@@ -341,7 +354,7 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 - **Backlight:** put a light in haze low behind the legs; at head height it glows through hair and helmet.
 - **Same person, a new outfit in each clip:** take the frame where you cut a clip, change only the outfit (edit it with FLUX 3 and name the framing) and use it as the start image of the next clip; a short crossfade then looks like a morph. Start the next clip a few frames in, after its slow start, or the eyes double in the crossfade. If the person walks toward the camera, cut each clip early (about 1.25 s), or they come too close by the last outfit. End images made from the next clip's start image change the helmet and the street in the middle of a clip.
 - **Length:** on a 16 GB card keep wide 1080p clips to 6 seconds (8 seconds took over an hour); make longer scenes from several clips.
-- **MiniMax H3:** only with a separate license from MiniMax in the EU, the UK, South Korea and the USA, and never publish what it makes. It tends to slow motion, so describe the pace of every movement. Keep the preselected 20 steps (16 save a fifth); with the turbo LoRA side action and sound went missing.
+- **MiniMax H3:** in the EU, the UK, South Korea and the USA only with a license of your own from MiniMax, private use and the results included. It tends to slow motion, so describe the pace of every movement. Keep the preselected 20 steps (16 save a fifth); with the turbo LoRA side action and sound went missing.
 - **Camera and motion from a blocking:** a grey animation from Blender as the layout video (LTX-2.5, or MiniMax H3 Reference as `<Video 1>`); with MiniMax one character sheet per person, each bound to a mannequin color. [Example](docs/BLOCKING.md)
 
 </details>
@@ -419,6 +432,7 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 - [docs/SETTINGS.md](docs/SETTINGS.md): the best settings for each task, measured, also for AI agents
 - [docs/MODELS.md](docs/MODELS.md): the models in detail, prompt tips, test results
 - [docs/PHOTO_TO_VIDEO.md](docs/PHOTO_TO_VIDEO.md): from a photo to a video, step by step
+- [docs/ANIMATED_FILM.md](docs/ANIMATED_FILM.md): from photos of people to a small animated film, step by step with screenshots
 - [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md): a photo that speaks, step by step
 - [docs/STUDIO.md](docs/STUDIO.md): the Studio, whole videos from scenes
 - [docs/CLAUDE_CODE.md](docs/CLAUDE_CODE.md): using NVAI-open from Claude Code and other AI agents
@@ -513,6 +527,7 @@ Die Downloads für Windows und Mac stehen [oben](#download). Installieren, öffn
 
 - **[Studio](#studio-ganze-videos-aus-szenen):** ein ganzes Video aus Szenen bauen, schneiden und mit dem Encoder der Grafikkarte exportieren.
 - **[Gesicht tauschen](#vom-porträt-zum-video):** eine Person aus einem Foto (die damit einverstanden ist) in einer neuen Rolle, als Startbild von FLUX 3 und als Video mit Ton von LTX-2.5.
+- **[Fotos zum Trickfilm](#von-fotos-zum-trickfilm):** ein Foto je Person, zwölf Stile, Erzählstimme und Musik.
 - **[Kamera und Bewegung aus einem Blocking](#vom-grauen-blocking-zur-filmszene):** Eine graue Animation aus Blender gibt Kamera und Bewegung vor, je Person ein Charakterblatt, wer zu sehen ist, und MiniMax H3 macht daraus die Szene.
 - **[Im Video tauschen](docs/de/VIDEO_TAUSCHEN.md):** andere Kleidung, Objekte oder eine Haltung in einem fertigen Clip, oder eine andere Person führt seine Bewegung aus; Bewegung, Kamera und Ton bleiben.
 - **[Ein Foto, das spricht](#ein-foto-das-spricht):** Ein Porträt spricht einen Satz der Sprecherstimme; Lippen, Kopf und Lider bewegen sich mit, auf jeder Karte.
@@ -547,6 +562,17 @@ Die Downloads für Windows und Mac stehen [oben](#download). Installieren, öffn
 </details>
 
 Schritt für Schritt mit Screenshots: [docs/de/FOTO_ZU_VIDEO.md](docs/de/FOTO_ZU_VIDEO.md)
+
+### Von Fotos zum Trickfilm
+
+Aus einem Foto je Person wird eine 3D-Trickfigur, in der man den Menschen wiedererkennt, und die Figuren spielen in einem kleinen Film mit Erzählstimme und Musik. In „Das Märchenbuch“ liest eine Mutter ihren zwei Kindern vor, und das alte Buch beginnt zu leuchten.
+
+![Drei Fotos, die drei Figuren daraus und vier Bilder des Films](docs/images/animated-film-chain-de.jpg)
+
+<p align="center"><img src="docs/images/animated-film.gif" width="480" alt="Der Film: Die Mutter liest vor, das Buch leuchtet, ein Schloss aus Licht, alle drei schlafen"></p>
+<p align="center"><sub>14 Sekunden, Produktionszeit 1 Stunde 10 Minuten im Studio auf einer RTX 5060 Ti: <a href="docs/videos/animated-film-de.mp4">mit Erzählstimme und Musik</a>. Auch die Fotos sind erzeugt, diese Familie gibt es nicht.</sub></p>
+
+Einen von zwölf Stilen fürs Projekt wählen, je Person aus einem Foto eine Karte machen, die Szenen schreiben, alles als Entwurf ansehen, dann in 1080p rechnen. Schritt für Schritt mit Screenshots, Zeiten und Tipps für einen Laptop: [docs/de/TRICKFILM.md](docs/de/TRICKFILM.md)
 
 ### Vom grauen Blocking zur Filmszene
 
@@ -610,29 +636,29 @@ Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRE
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.9.15 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.15)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.9.16 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.16)); die Mac-App bleibt bei 1.8.4.
 
+- **Aus Fotos wird ein Trickfilm** (1.9.16): zwölf Stile mit Vorschau, vom 3D-Märchen bis Stop-Motion, fürs ganze Projekt; ein Foto je Person genügt. [Schritt für Schritt](docs/de/TRICKFILM.md)
+- **Erst der ganze Film als Entwurf** (1.9.16): alle Clips klein in einem Drittel der Zeit, dann die, die du behältst, in 1080p, an derselben Stelle im Schnitt. [Studio](docs/de/STUDIO.md#projekteinstellungen)
+- **GeForce GTX 900, 1000 und 16** (1.9.16): Bilder und Videos über Vulkan; nach einem Kartenwechsel gehen Projekte mit den Modellen der neuen Karte weiter. [Karten](docs/de/KARTEN.md#welche-karte-welche-modelle-bekommt)
 - **MiniMax H3 in 1080p, zwei Durchgänge** (1.9.15): erst die Bewegung, dann NVIDIAs Refiner; „Finalisieren“ macht den Clip, den du behältst, noch feiner. [Zeiten](#tela-und-minimax-beschleunigung)
+<details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
+
 - **Neue Grafikkarte oder mehrere** (1.9.15): NVAI-open merkt den Wechsel, stellt sich auf Klick um und lässt dich die Karte wählen; Video über Vulkan (Arc, ältere Radeons) braucht ein Drittel weniger Zeit. [Karten](docs/de/KARTEN.md#andere-karte-oder-mehrere)
 - **Figuren aus LoRAs, ein Look** (1.9.15): eine trainierte Figur als Karte im Studio, Stil-LoRAs fürs ganze Projekt, Fassungen übereinander vergleichen per Zifferntaste. [Studio](docs/de/STUDIO.md#figuren)
 - **Schärfere MiniMax-Gesichter** (1.9.14): Prompts gehen automatisch im Format von MiniMax raus; Standbilder aus einem Video als Vorlagen; die Clip-Info zeigt, wie jeder Take entstand. [Messungen](docs/de/MINIMAX_QUALITAET.md)
-<details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
-
 - **MiniMax H3 im Studio-Assistenten** (1.9.12): als Videomodell wählbar, sobald seine Lizenz bestätigt ist; RTX 30/40 mit bis zu 32 GB RAM bekommen eine INT4-Fassung für tela. [Studio](docs/de/STUDIO.md#der-assistent)
 - **MiniMax H3 bis doppelt so schnell** (1.9.11): mit tela auf NVIDIA RTX 30/40/50, 5,2 s in 1344 × 768 in 4,5 bis 5 statt 9 min; lange Läufe prüfen vorher, ob die Karte frei ist. [Modelle](docs/de/MODELLE.md#minimax-h3-seit-0518)
 - **Stimmen auf Radeons, leise Szenen hörbar** (1.9.10): Zwei ROCm-Fehler, an denen Stimmen aus Aufnahmen und der Bereich „Audio“ abbrachen, sind umgangen; sehr leiser Videoton wird auf −23 LUFS gehoben. [Karten](docs/de/KARTEN.md#was-noch-besser-werden-kann)
 - **LTX-2.5 auf älteren Karten** (1.9.9): Über die Vulkan-Engine folgt das Video dem Prompt viel genauer, in Bild und Ton; neuere stable-diffusion.cpp und audio.cpp, auch für Prozessoren ohne AVX-512. [Karten](docs/de/KARTEN.md#ergebnisse)
 - **Echte Stimme in 19 Sprachen** (1.9.8): Generieren → Sprache übernimmt eine Stimme aus einer Aufnahme, auch Türkisch; drei Takes auf Ähnlichkeit und Wörter geprüft, der beste zuerst. [Sprache](docs/de/MODELLE.md#sprache)
 - **Startbilder groß, ganze Vorschauen** (1.9.7): Klick aufs Startbild oder Doppelklick in der Liste zeigt es groß; Vorschauen zeigen das ganze Bild, im Hochformat hochkant; lange Aufträge mit Fortschritt laufen weiter. [Studio](docs/de/STUDIO.md)
-- **Nachbearbeitete Takes bleiben an ihrer Stelle** (1.9.6): Ein nachgerechnetes Gesicht, ein wiederhergestellter Druck oder ein hochskalierter Take behält im Schnitt seinen Einstieg; das Übernehmen rückte ihn um den Vorlauf vor. [Studio](docs/de/STUDIO.md)
 - **Anderes Format, kleine Gesichter** (1.9.5): Hochformat-Fassung eines Projekts aus den abgenommenen Startbildern, kleine Gesichter über die ganze Person nachgerechnet, Song-Clips nicht mehr zu lang. [Studio](docs/de/STUDIO.md#fassung-in-anderem-format)
 - **Greenscreen mit MiniMax H3 übertragen** (1.9.4): die Montage eines Bildes über den ganzen Clip getragen, das Licht der Szene auf der Person, Bewegung und Ton bleiben. [Greenscreen](docs/de/GREENSCREEN.md#mit-minimax-h3-übertragen-ripple)
 - **Musikvideo, Greenscreen, Untertitel** (1.9.3): Lippen, die deinem Song folgen, vor Grün Gefilmte in neuen Szenen ohne KI am Gesicht, Untertitel aus deiner Aufnahme. [Musikvideo](docs/de/MUSIKVIDEO.md) · [Greenscreen](docs/de/GREENSCREEN.md)
 - **Mehr Bewegung, freier Grafikspeicher** (1.9.2): mehr Bewegung aus Startbildern, Standbilder als Vorschau, damit der Browser Videoläufe nicht mehr bremst, MiniMax H3-Image. [Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)
 - **Für soziale Netzwerke** (1.9.1): Fassungen für TikTok, Instagram und Facebook (9:16, 4:5, 16:9) mit Untertiteln aus den Sätzen und Begleittext, zum Freigeben und selbst Hochladen; Startbilder warnen vor kleinen Gesichtern. [Studio](docs/de/STUDIO.md)
 - **Text, Karten, Prüfschritt** (1.9.0): Titel auf Textspuren mit Schrift, Animation und Keys; Charakterblätter als Karten für Startbilder; jeder neue Take auf Bewegung und Gesichter gemessen; Rückwärts und Spiegeln je Clip. [Studio](docs/de/STUDIO.md)
-- **Klare Augen, sicheres Deinstallieren** (1.8.8): „Gesicht nachrechnen“ aus dem Foto richtet an Augen, Nase und Mund aus und blendet beim Wegdrehen zurück; Deinstallieren behält die Modelle, wenn nicht anders gewählt. [Augen](docs/de/AUGENKORREKTUR.md)
-- **Im Video tauschen** (1.8.7): andere Kleidung, Objekte oder Haltung in einem fertigen Clip, oder eine andere Person macht seine Bewegung; Kamera und Ton bleiben. Dazu „Gesicht mit Ton nachrechnen“ gegen breiige Zähne. [So geht's](docs/de/VIDEO_TAUSCHEN.md)
 
 </details>
 
@@ -671,7 +697,7 @@ Das Studio ist der erste Reiter, wenn NVAI-open startet. Oben komponierst du: Sz
 - **Schneiden:** Auswahl, Schneiden und Magnet mit ihren Tasten, Rechtsklick-Menüs, Geschwindigkeit in Prozent, Überblendung, Abblende und Wischblende, Zoomen mit Keyframes, Video- und Tonspuren mit Auge und Stummschalter.
 - **Nahtlose Einstellungen:** „Anschluss an“ lässt einen Clip den vorigen fortsetzen, so gehen zwei Einstellungen ohne Sprung ineinander über.
 - **Vorlagen und Zusätze:** Je nach Modell nimmt eine Szene Referenzbilder, ein Endbild oder eine Schleife, ein grobes Layout-Video für Kamera und Bewegung oder eine Beschreibung des Tons.
-- **Stimmen und Figuren:** Sprecher-Szenen sprechen ihren Text mit Qwen3-TTS, und ein Sprecher behält über alle Zeilen dieselbe Stimme. Eine Figur bündelt Aussehen aus einer LoRA (auch einer selbst trainierten) und Stimme; eine Videoszene spricht einen Satz mit den Lippen.
+- **Stimmen und Figuren:** Sprecher-Szenen sprechen ihren Text mit Qwen3-TTS, eine Stimme aus einer Aufnahme mit Chatterbox (19 Sprachen), und ein Sprecher behält über alle Zeilen dieselbe Stimme. Eine Figur bündelt Aussehen aus einer LoRA (auch einer selbst trainierten) und Stimme; eine Videoszene spricht einen Satz mit den Lippen.
 - **Material und Qualität:** Jedes Projekt hat einen eigenen Ordner und lässt sich als ZIP-Datei für einen anderen Rechner packen. Videoszenen werden zusätzlich verlustfrei aufbewahrt, komprimiert wird erst beim Export (42,3 statt 37,7 dB PSNR bei einem YouTube-Export).
 - **Export:** YouTube 1080p und 4K, Shorts, AV1, ein verlustfreier Master (MKV) oder ProRes 4444 für andere Schnittprogramme.
 - **Claude Code** baut dir auf Wunsch das ganze Video per MCP, während du zusiehst. NVAI-open für Mac hat das Studio auch, mit demselben Projektformat.
@@ -768,7 +794,7 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 <details><summary><b>Loslegen</b></summary>
 
 - **Dem grünen Knopf folgen:** Unter Generieren und im Studio nennt er den nächsten Schritt und wie lange er auf deiner Karte dauert. Der erste Auftrag nach dem Start startet zusätzlich den Rechner und lädt das Modell (rund eine Minute), danach zählt nur die Rechenzeit.
-- **Modelle auf eine interne SSD:** Auf einem USB-Laufwerk oder einer Festplatte dauert das Laden eines großen Modells Minuten. „Einrichten“ oben misst das Laufwerk deiner Modelle und schlägt ein schnelleres vor.
+- **Modelle auf eine interne SSD:** Auf einem USB-Laufwerk oder einer Festplatte dauert das Laden eines großen Modells Minuten. „Einrichten …“ im Klappmenü der Speicher-Anzeige oben misst das Laufwerk deiner Modelle und schlägt ein schnelleres vor.
 - **FLUX 3 und LTX-2.5:** die Lizenz auf Hugging Face annehmen und unter „Modelle“ einen Token mit Leserecht eintragen. Schritt für Schritt: [docs/de/HUGGINGFACE.md](docs/de/HUGGINGFACE.md)
 
 </details>
@@ -790,6 +816,7 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 <details><summary><b>Video</b></summary>
 
 - **Zuerst der Weg:** nur Text, Startbild, Start und Ende, Schleife, Layout-Video oder Verlängern; angeboten wird nur, was zum Weg passt.
+- **Eigene Fotos als Trickfilm:** im Projekt einen Stil wie „3D-Trickfilm“ wählen, je Person aus einem scharfen Foto eine Charakterkarte machen, dann Startbilder und Clips; der Stil geht von selbst mit. Schritt für Schritt mit Bildern: [docs/de/TRICKFILM.md](docs/de/TRICKFILM.md)
 - **MiniMax H3, Bildqualität:** Der Prompt entscheidet am meisten: erst das Startbild, wie es ist, dann die Handlung mit Tempo, zuletzt die Kamera ([so schreibst du ihn](docs/de/MINIMAX_QUALITAET.md#den-prompt-schreiben)); „Prompt ausbauen“ macht das aus einer Idee. Von einem scharfen Startbild mit großem Gesicht ausgehen und 5 s oder länger rechnen. „Bestes Bild“ rechnet zwei Durchgänge, der zweite mit NVIDIAs Refiner; den Clip, der bleibt, „Finalisieren“. Für lebhafte Szenen LTX-2.5 nehmen. [Was ist gut wofür](docs/de/MINIMAX_QUALITAET.md#für-agenten-mcp-was-ist-gut-wofür)
 - **Körper in schneller Bewegung** (Tanz, Sport, Akrobatik): Wan 2.2 A14B in 720p. Beim Turnen blieb der Körper in jedem Bild anatomisch richtig, wo LTX-2.5 ihn verschmierte; 5 s in rund 5 Minuten. Die Zahl der Personen nennen („exactly one dancer“).
 - **1080p ist schneller:** Auf NVIDIA (ab RTX 20) rechnet LTX-2.5 die Attention vorgewählt in INT8: 5 s in 1080p in rund 160 statt 209 s, höchste Qualität (DFR) in rund 330 s, dieselben Gesichter, gleich scharf. Ein Entwurf in 720p dauert rund 75 s.
@@ -815,7 +842,7 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 - **Gegenlicht:** Licht im Dunst tief hinter die Beine setzen; auf Kopfhöhe leuchtet es durch Haar und Helm.
 - **Gleiche Person, neue Kleidung je Clip:** das Bild nehmen, an dem ein Clip geschnitten wird, darin nur die Kleidung ändern (mit FLUX 3 bearbeiten, den Bildausschnitt nennen) und als Startbild des nächsten Clips setzen; eine kurze Überblendung wirkt dann wie ein Morph. Den nächsten Clip erst einige Bilder nach seinem Anlauf einsetzen, sonst doppeln sich in der Überblendung die Augen. Geht die Person auf die Kamera zu, jeden Clip früh schneiden (nach etwa 1,25 s), sonst ist sie bei der letzten Kleidung zu nah. Endbilder aus dem Startbild des nächsten Clips ändern Helm und Straße mitten im Clip.
 - **Länge:** Auf einer Karte mit 16 GB breite 1080p-Clips auf 6 Sekunden halten (8 Sekunden liefen über eine Stunde); längere Szenen aus mehreren Clips bauen.
-- **MiniMax H3:** in der EU, in Großbritannien, Südkorea und den USA nur mit eigener Lizenz von MiniMax, und nichts damit Erzeugtes veröffentlichen. Es neigt zu Zeitlupe, also jede Bewegung mit Tempo beschreiben. Bei den vorgewählten 20 Schritten bleiben (16 sparen ein Fünftel); mit der Turbo-LoRA fehlten Nebenhandlung und Ton.
+- **MiniMax H3:** in der EU, in Großbritannien, Südkorea und den USA nur mit eigener Lizenz von MiniMax, auch privat und samt der Ergebnisse. Es neigt zu Zeitlupe, also jede Bewegung mit Tempo beschreiben. Bei den vorgewählten 20 Schritten bleiben (16 sparen ein Fünftel); mit der Turbo-LoRA fehlten Nebenhandlung und Ton.
 - **Kamera und Bewegung aus einem Blocking:** eine graue Animation aus Blender als Layout-Video (LTX-2.5, oder MiniMax H3 Referenz als `<Video 1>`); bei MiniMax je Person ein Charakterblatt, jede an eine Puppenfarbe gebunden. [Beispiel](docs/de/BLOCKING.md)
 
 </details>
@@ -893,6 +920,7 @@ Der Code steht unter der [MIT-Lizenz](LICENSE): Jeder darf damit machen, was er 
 - [docs/de/EINSTELLUNGEN.md](docs/de/EINSTELLUNGEN.md): die besten Einstellungen je Aufgabe, gemessen, auch für KI-Agenten
 - [docs/de/MODELLE.md](docs/de/MODELLE.md): die Modelle im Detail, Prompt-Tipps, Testergebnisse
 - [docs/de/FOTO_ZU_VIDEO.md](docs/de/FOTO_ZU_VIDEO.md): vom Foto zum Video, Schritt für Schritt
+- [docs/de/TRICKFILM.md](docs/de/TRICKFILM.md): von Fotos zum kleinen Trickfilm, Schritt für Schritt mit Bildern
 - [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRECHENDES_FOTO.md): ein Foto, das spricht, Schritt für Schritt
 - [docs/de/STUDIO.md](docs/de/STUDIO.md): das Studio, ganze Videos aus Szenen
 - [docs/CLAUDE_CODE.md](docs/CLAUDE_CODE.md): NVAI-open aus Claude Code und anderen KI-Agenten nutzen (englisch)

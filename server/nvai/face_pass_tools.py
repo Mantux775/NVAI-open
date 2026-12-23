@@ -24,15 +24,15 @@ YUNET = Path(__file__).with_name("face_detection_yunet_2023mar.onnx")
 
 
 def read_frames(path: str) -> tuple[list[np.ndarray], float]:
-    cap = cv2.VideoCapture(path)
-    fps = cap.get(cv2.CAP_PROP_FPS) or 24.0
-    out = []
-    while True:
-        ok, f = cap.read()
-        if not ok:
-            break
-        out.append(cv2.cvtColor(f, cv2.COLOR_BGR2RGB))
-    cap.release()
+    """Alle Bilder in RGB, aufrecht. Mit PyAV statt cv2.VideoCapture (seit 1.9.16): OpenCV übergeht die Farbangabe der
+    Datei und las HD-Clips nach BT.601 (Abweichung bis 20 von 255)."""
+    import av
+    import upright as up
+    with av.open(path) as c:
+        stream = c.streams.video[0]
+        stream.thread_type = "AUTO"
+        fps = float(stream.average_rate or 24)
+        out = [f.to_ndarray(format="rgb24") for f in up.frames(c)]
     if not out:
         raise SystemExit(f"keine Bilder in {path}")
     return out, float(fps)
@@ -43,6 +43,7 @@ def write_video(frames: list[np.ndarray], fps: float, out: str, lossless: bool, 
     """RGB-Bilder als H.264-MP4 über PyAV (seit 1.8.7 statt ffmpeg im Suchpfad, das nicht jeder Rechner hat);
     verlustfrei als yuv444p mit CRF 0. Ton aus `audio_from`: AAC und MP3 werden kopiert, alles andere zu AAC."""
     import av
+    import video_color as vc
     from fractions import Fraction
     h, w = frames[0].shape[:2]
     w2, h2 = w - w % 2, h - h % 2
@@ -52,6 +53,7 @@ def write_video(frames: list[np.ndarray], fps: float, out: str, lossless: bool, 
         vs.width, vs.height = w2, h2
         vs.pix_fmt = "yuv444p" if lossless else "yuv420p"
         vs.options = {"crf": "0" if lossless else str(crf), "preset": "veryfast" if lossless else "medium"}
+        yuv = vc.Yuv709(vs)
         src = av.open(audio_from) if audio_from else None
         a_in = src.streams.audio[0] if src is not None and src.streams.audio else None
         a_out, resampler = None, None
@@ -64,7 +66,7 @@ def write_video(frames: list[np.ndarray], fps: float, out: str, lossless: bool, 
                 resampler = av.AudioResampler(format="fltp", layout="stereo", rate=48000)
         for f in frames:
             frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(f[:h2, :w2]), format="rgb24")
-            for pkt in vs.encode(frame):
+            for pkt in vs.encode(yuv(frame)):
                 box.mux(pkt)
         for pkt in vs.encode():
             box.mux(pkt)
@@ -333,7 +335,13 @@ def auto_choice(face_px: float) -> tuple[float, int, str]:
     return factor, size, ("face" if face_px < SMALL_FACE_PX else "mouth")
 
 
-def cmd_crop(video: str, out_dir: str, size: int = 0, factor: float = 0.0, face: int = 0, every: int = 3) -> dict:
+def _middle(track: dict) -> float:
+    """Waagerechte Mitte eines Gesichts am Anfang seiner Spur (dort zählt der Nutzer von links)"""
+    return float(np.median([track[i]["cx"] for i in sorted(track)[:3]]))
+
+
+def cmd_crop(video: str, out_dir: str, size: int = 0, factor: float = 0.0, face: int = 0, every: int = 3,
+             from_left: int | None = None) -> dict:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     frames, fps = read_frames(video)
@@ -341,6 +349,13 @@ def cmd_crop(video: str, out_dir: str, size: int = 0, factor: float = 0.0, face:
     seg = _segments(frames)
     tracks = _link(_detect_all(frames, every), n, seg, every)
     tracks.sort(key=lambda t: (len(t), np.median([d["size"] for d in t.values()])), reverse=True)
+    if from_left is not None and tracks:
+        # von links gezählt (seit 1.9.16): nur Gesichter, die einen guten Teil des Clips zu sehen sind; kurze Fehltreffer
+        # im Hintergrund verschöben sonst die Zählung
+        long = [t for t in tracks if len(t) * 3 >= len(tracks[0])]
+        long.sort(key=_middle)
+        tracks = [long[min(max(0, from_left), len(long) - 1)]]
+        face = 0
     if face >= len(tracks):
         return {"error": "no_face", "faces": len(tracks)}
     median = float(np.median([d["size"] for d in tracks[face].values()]))
@@ -427,6 +442,7 @@ def main(argv: list[str]) -> None:
     c.add_argument("video"), c.add_argument("out_dir")
     c.add_argument("--size", type=int, default=0), c.add_argument("--factor", type=float, default=0.0)
     c.add_argument("--face", type=int, default=0), c.add_argument("--every", type=int, default=3)
+    c.add_argument("--from-left", type=int, default=None)
     p = sub.add_parser("paste")
     p.add_argument("video"), p.add_argument("crops_new"), p.add_argument("track"), p.add_argument("out")
     p.add_argument("--opacity", default="auto"), p.add_argument("--smoothing", type=int, default=2)
@@ -442,7 +458,7 @@ def main(argv: list[str]) -> None:
     f.add_argument("audio"), f.add_argument("out"), f.add_argument("--frames", type=int, default=0)
     a = ap.parse_args(argv)
     if a.cmd == "crop":
-        res = cmd_crop(a.video, a.out_dir, a.size, a.factor, a.face, a.every)
+        res = cmd_crop(a.video, a.out_dir, a.size, a.factor, a.face, a.every, a.from_left)
     elif a.cmd == "probe":
         res = cmd_probe(a.video)
     elif a.cmd == "wav":

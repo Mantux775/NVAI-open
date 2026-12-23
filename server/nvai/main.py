@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from fastapi import FastAPI, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -27,16 +27,17 @@ from starlette.routing import Route
 
 import httpx
 
-from . import __version__, civitai, comfy, config, db, folders, hfsearch, i18n, jobs, loras, mesh_workers, registry, report, studio, wizard, hardware
-from . import cast, video_stills
+from . import __version__, civitai, comfy, config, db, folders, hfsearch, i18n, imagesize, jobs, loras, mesh_workers, registry, report, studio, wizard, hardware
+from . import cast, failure, scene_values, styles, video_stills
 from . import estimate
 from . import setup_assistant
 from . import scenario
 from .i18n import t
 from . import gpu as gpu_info
 from . import audiocpp, engine, sdcpp, update
-from . import card_change, gpu_busy, selection, vram_guard
+from . import card_change, gpu_busy, preselect, selection, vram_guard
 from .schemas import (
+    CastDraftRequest,
     Asset,
     DeleteResult,
     DownloadRequest,
@@ -57,6 +58,7 @@ from .schemas import (
     Job,
     ModelInfo,
     RestoreImageRequest,
+    StartImageRequest,
     TalkingPhotoRequest,
     UpscaleVideoRequest,
     CharacterSheetRequest,
@@ -182,6 +184,8 @@ API_FEATURES = [
     "lora_upload",     # eigene LoRA-Dateien: POST /api/loras/inspect (nur der Kopf) und /api/loras/upload (die Datei),
                        # PUT /api/loras/{id} (Zuordnung: family, trigger, name, expert); custom/uploaded/expert an
                        # Modellen, Ereignis models.changed (seit 0.5.24)
+    "styles",          # Stile fuer Karten, Projekt und Szenen (style, style_text, style_id, params.style), Liste in
+                       # GET /api/studio/cast; expand_prompt mit style und den Zielen describe, style (seit 1.9.16)
     "studio_characters",  # Studio-Figuren: Befehle character.add/update/delete (LoRAs + Stimme), Szenen-params
                           # characters, character, audio_from; Übernehmen-Plan mit spoken_in_video (seit 0.5.24)
     "audio_prompt",    # GenerateVideoRequest.audio_prompt: eigene Tonbeschreibung fuer Modelle mit
@@ -648,7 +652,8 @@ async def health(gpu: bool = False) -> dict[str, Any]:
         # Eine Antwort des Workers heisst: er laeuft. Eine zweite Anfrage dafuer
         # waere nur ein weiterer Timeout.
         "mesh_workers": {
-            w.key: {"name": w.name, "ready": w.is_set_up(), "running": h is not None}
+            w.key: {"name": w.name, "ready": (ready := w.is_set_up()), "running": h is not None,
+                    "hint": "" if ready else w.setup_hint()}
             for w, h in zip(workers, worker_health)
         },
     }
@@ -1205,7 +1210,12 @@ async def cancel_downloads() -> dict[str, Any]:
 @app.post("/api/models/cleanup")
 async def cleanup_partial() -> dict[str, Any]:
     """Loescht unvollstaendige Modellinstallationen samt Fragmenten und HF-Cache."""
-    active = list(jobs.models_downloading())
+    # eigener Faden: Die Modellliste fragt für gesperrte Modelle Hugging Face und stand ohne Netz bis zu 10 s, der ganze
+    # Server mit ihr
+    return await asyncio.to_thread(_cleanup_partial, list(jobs.models_downloading()))
+
+
+def _cleanup_partial(active: list[str]) -> dict[str, Any]:
     cleaned = []
     for info in registry.list_models():
         if not info.partially_installed or info.id in active:
@@ -1276,6 +1286,11 @@ async def comfy_checkpoints() -> dict[str, Any]:
 
 # --------------------------------------------------------- Generieren
 
+async def _gpu_free(ignore_busy_gpu: bool = False) -> None:
+    """Für lange GPU-Aufträge ohne eigenes Feld (seit 1.9.16, Depends): ?ignore_busy_gpu=true rechnet trotzdem."""
+    await _require_free_gpu(ignore_busy_gpu)
+
+
 def _job_params(req: Any) -> dict[str, Any]:
     """Parameter eines Auftrags. Mit project_id kommen die Ergebnisse gleich in den Ordner des Studio-Projekts statt in
     den Verlauf (seit 0.5.15): Der Auftrag traegt dann studio_project wie die des Studios, jobs.place_assets legt die
@@ -1290,7 +1305,9 @@ def _job_params(req: Any) -> dict[str, Any]:
 
 @app.post("/api/generate/image", response_model=Job)
 async def generate_image(req: GenerateImageRequest) -> Job:
-    return await jobs.submit("txt2img", _job_params(req))
+    params = _job_params(req)
+    await asyncio.to_thread(preselect.fill, "txt2img", params)
+    return await jobs.submit("txt2img", params)
 
 
 @app.post("/api/image/restore", response_model=Job)
@@ -1337,7 +1354,7 @@ async def finalize_video(req: FinalizeVideoRequest) -> Job:
     return await jobs.submit("video_finalize", {**params, "prompt": asset.prompt or "", "model_id": asset.model_id})
 
 
-@app.post("/api/video/upscale", response_model=Job)
+@app.post("/api/video/upscale", response_model=Job, dependencies=[Depends(_gpu_free)])
 async def upscale_video(req: UpscaleVideoRequest) -> Job:
     """Video hochskalieren (seit 0.5.23): RelayVSR verdoppelt Breite und Hoehe, Ton und Bildrate bleiben
     (jobs._video_upscale)."""
@@ -1355,7 +1372,7 @@ async def upscale_video(req: UpscaleVideoRequest) -> Job:
     return await jobs.submit("video_upscale", {**_job_params(req), "prompt": asset.prompt or ""})
 
 
-@app.post("/api/generate/talking-photo", response_model=Job)
+@app.post("/api/generate/talking-photo", response_model=Job, dependencies=[Depends(_gpu_free)])
 async def generate_talking_photo(req: TalkingPhotoRequest) -> Job:
     """Sprechendes Foto (seit 1.8.0, jobs._talking_photo): ein Porträt spricht eine Aufnahme oder einen Text."""
     image = db.get_asset(req.image_asset_id)
@@ -1413,7 +1430,7 @@ async def asset_face_photo(asset_id: str) -> dict[str, Any]:
     return {"photo": photo if photo != asset_id else None}
 
 
-@app.post("/api/generate/face-fix", response_model=Job)
+@app.post("/api/generate/face-fix", response_model=Job, dependencies=[Depends(_gpu_free)])
 async def face_fix_job(req: FaceFixRequest) -> Job:
     """Gesicht nachrechnen (seit 28.11.2026, face_fix.py): Bild oder Video, Originalfoto als Vorlage. Ohne Foto sucht
     der Server es über die Herkunft (studio._photo_of_asset: Person aus einem Foto, Startbild, Standbild)."""
@@ -1431,7 +1448,8 @@ async def face_fix_job(req: FaceFixRequest) -> Job:
         raise HTTPException(409, studio.talking_face_fix_message())
     # Kleine Gesichter in Bildern (seit 1.9.5): face_fix nimmt unter 30 px Augenabstand die ganze Person statt des
     # Kopfausschnitts (der saß schief, Music Clip e09/e15; 1.9.1–1.9.4 lehnte deshalb ab). Nur winzige bleiben abgelehnt.
-    if (small := await asyncio.to_thread(studio.small_face_for_fix, req.asset_id, req.face_index)) is not None \
+    if (small := await asyncio.to_thread(studio.small_face_for_fix, req.asset_id, req.face_index,
+                                         req.face_from_left)) is not None \
             and small < studio.FIX_TINY_FACE:
         raise HTTPException(422, studio.small_face_fix_message(small))
     ref_id = req.reference_asset_id or await asyncio.to_thread(studio._photo_of_asset, req.asset_id)
@@ -1443,7 +1461,7 @@ async def face_fix_job(req: FaceFixRequest) -> Job:
                                           "prompt": asset.prompt or ""})
 
 
-@app.post("/api/generate/video-edit", response_model=Job)
+@app.post("/api/generate/video-edit", response_model=Job, dependencies=[Depends(_gpu_free)])
 async def video_edit_job(req: VideoEditRequest) -> Job:
     """Im Video tauschen (seit 1.8.7, video_edit.py): restyle, pose_edit oder motion."""
     asset = db.get_asset(req.asset_id)
@@ -1460,7 +1478,7 @@ async def video_edit_job(req: VideoEditRequest) -> Job:
                                             "prompt": req.instruction or req.prompt or asset.prompt or ""})
 
 
-@app.post("/api/generate/character-sheet", response_model=Job)
+@app.post("/api/generate/character-sheet", response_model=Job, dependencies=[Depends(_gpu_free)])
 async def character_sheet_job(req: CharacterSheetRequest) -> Job:
     """Charakterblatt (seit 1.8.5, character_sheet.py): Nahaufnahme und vier Ansichten einer Figur mit FLUX 3, die
     kleinen Gesichter mit der Nahaufnahme nachgerechnet; als Referenz fürs Video (<Picture 1> …)."""
@@ -1498,7 +1516,7 @@ async def greenscreen_job(req: GreenscreenRequest) -> Job:
     return await jobs.submit("greenscreen", {**_job_params(req), "prompt": (src.prompt if src else "") or ""})
 
 
-@app.post("/api/generate/ripple", response_model=Job)
+@app.post("/api/generate/ripple", response_model=Job, dependencies=[Depends(_gpu_free)])
 async def ripple_job(req: RippleRequest) -> Job:
     """H3 Ripple (seit 1.9.4, jobs._ripple): ein oder mehrere bearbeitete Bilder eines Clips auf den ganzen Clip
     übertragen, mit MiniMax H3 FL2VA, der Pika-Flex- und der Ripple-LoRA. Bewegung, Timing und Ton bleiben."""
@@ -1545,7 +1563,7 @@ async def vhs_analyze(req: VhsAnalyzeRequest) -> dict[str, Any]:
         raise HTTPException(422, str(exc))
 
 
-@app.post("/api/vhs/process", response_model=Job)
+@app.post("/api/vhs/process", response_model=Job, dependencies=[Depends(_gpu_free)])
 async def vhs_process(req: VhsRequest) -> Job:
     """VHS-Video aufwerten: klassisch (Auftrag vhs_clean) oder mit KI (Auftrag vhs, SeedVR2)."""
     asset = db.get_asset(req.asset_id)
@@ -1562,7 +1580,13 @@ async def vhs_process(req: VhsRequest) -> Job:
 
 @app.post("/api/generate/audio", response_model=Job)
 async def generate_audio(req: GenerateAudioRequest) -> Job:
-    return await jobs.submit("txt2audio", _job_params(req))
+    p = _job_params(req)
+    await asyncio.to_thread(preselect.fill, "txt2audio", p)
+    try:
+        await asyncio.to_thread(jobs.check_audio_length, p)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return await jobs.submit("txt2audio", p)
 
 
 def _check_speech(language: str | None, model_id: str | None, voice_asset_id: str | None, voice: str) -> str:
@@ -1590,9 +1614,7 @@ def _check_speech(language: str | None, model_id: str | None, voice_asset_id: st
                                    "Chatterbox needs the language of the text (language, e.g. tr, de or en)."))
     # Karten ohne CUDA/ROCm sprechen ueber audio.cpp (Vulkan, seit 0.5.35) und brauchen den Worker nicht
     if not audiocpp.handles(entry, "speech") and not mesh_workers.get(entry["workflow"]).is_set_up():
-        raise HTTPException(409, t(f"{entry['name']} ist nicht eingerichtet: „NVAI-open reparieren“ im Startmenü "
-                                   "ausführen.", f"{entry['name']} is not set up: run “Repair NVAI-open” from the "
-                                   "Start menu."))
+        raise HTTPException(409, mesh_workers.get(entry["workflow"]).setup_hint())
     return mid
 
 
@@ -1632,13 +1654,7 @@ async def generate_video(req: GenerateVideoRequest) -> Job:
     await _require_free_gpu(req.ignore_busy_gpu)
     params = _job_params(req)
     params.pop("ignore_busy_gpu", None)
-    entry = registry.get_entry(req.model_id or registry.get_active_model("video") or "")
-    if not {"width", "height"} & req.model_fields_set:
-        jobs.fill_recommended_size(params, entry)
-    if "fps" not in req.model_fields_set and entry is not None:
-        # Die 16 des Schemas gilt nur für Wan; LTX-2.5, Wan 2.2 TI2V u. a. rechnen mit 24 (bis 1.9.14 kam ohne Angabe
-        # auch dort ein Video mit 16 Bildern je Sekunde heraus)
-        params["fps"] = int(registry.features_for(entry).get("fps") or params["fps"])
+    await asyncio.to_thread(preselect.fill, "txt2video", params)
     return await jobs.submit("txt2video", params)
 
 
@@ -1657,11 +1673,7 @@ async def generate_3d(req: Generate3DRequest) -> Job:
     except RuntimeError as exc:
         raise HTTPException(409, str(exc)) from exc
     if not worker.is_set_up():
-        raise HTTPException(
-            409,
-            t(f"{worker.name}-Worker ist nicht eingerichtet: scripts/setup_{worker.key}.ps1 ausführen.",
-              f"The {worker.name} worker is not set up: run scripts/setup_{worker.key}.ps1."),
-        )
+        raise HTTPException(409, worker.setup_hint())
     return await jobs.submit("img23d", req.model_dump())
 
 
@@ -1728,13 +1740,8 @@ async def expand_prompt(req: ExpandPromptRequest) -> ExpandPromptResult:
     Blockiert bis fertig. Laeuft in der GPU-Queue, wartet also hinter einem laufenden
     Bild. Der Job wird danach geloescht, damit der Verlauf nur Bilder zeigt.
     """
-    if jobs.prompt_upsampler() is None and not (req.target == "minimax" and jobs.minimax_writer()):
-        raise HTTPException(409, t(
-            "Prompt ausbauen braucht den Upsampler von FLUX 3 Image Klein. Bitte "
-            "flux3-klein-nvfp4 (RTX 50) oder flux3-klein-int8 herunterladen.",
-            "Expanding a prompt needs the FLUX 3 Image Klein upsampler. Please download "
-            "flux3-klein-nvfp4 (RTX 50) or flux3-klein-int8.",
-        ))
+    if jobs.text_writer(req.target) is None:
+        raise HTTPException(409, jobs.needs_flux3("„Prompt ausbauen“", "“Expand prompt”"))
     for asset_id in req.reference_asset_ids:
         if db.get_asset(asset_id) is None:
             raise HTTPException(404, t(f"Bild-Asset nicht gefunden: {asset_id}",
@@ -1807,11 +1814,7 @@ async def studio_scenario_plan(req: ScenarioPlanRequest) -> dict[str, Any]:
     mit neuem Startbild gegen Drift. Liefert das Modell nichts Lesbares, verteilt es die Sätze (fallback=true). Der
     Assistent im Studio legt daraus die Szenen an. Blockiert bis fertig (je Teil von rund einer Minute 1-3 min)."""
     if jobs.prompt_upsampler() is None:
-        raise HTTPException(409, t(
-            "Das Drehbuch schreibt der Upsampler von FLUX 3 Image Klein. Bitte flux3-klein-nvfp4 (RTX 50) oder "
-            "flux3-klein-int8 herunterladen.",
-            "The storyboard is written by the FLUX 3 Image Klein upsampler. Please download flux3-klein-nvfp4 "
-            "(RTX 50) or flux3-klein-int8."))
+        raise HTTPException(409, jobs.needs_flux3("Das Drehbuch aus einem Szenario", "The storyboard from a scenario"))
     started = time.monotonic()
     shots: list[dict[str, Any]] = []
     fallback = False
@@ -1833,15 +1836,17 @@ async def studio_scenario_plan(req: ScenarioPlanRequest) -> dict[str, Any]:
 
 @app.get("/api/jobs", response_model=list[Job])
 async def get_jobs(limit: int = 50, offset: int = 0, exclude: str | None = None, folder: str | None = None,
-                   kind: str | None = None, active: bool = False, interrupted: bool = False) -> list[Job]:
+                   kind: str | None = None, active: bool = False, interrupted: bool = False,
+                   asset_kind: str | None = None) -> list[Job]:
     """Neueste zuerst. `exclude=download` laesst Downloads weg (Verlauf, laedt in 50er-Schritten). `folder` (seit
     0.5.15): ohne die Angabe alles samt den Projektordnern des Studios, leer nur der allgemeine Verlauf,
     `Studio/<Name>` die Aufträge mit Dateien in diesem Projektordner. `kind` nur diese Art, `active=true` nur
     wartende und laufende Aufträge (etwa alle offenen Downloads). `interrupted=true` (seit 1.6.0) nur die von einem
-    Absturz oder Neustart unterbrochenen, die noch nicht fortgesetzt oder verworfen sind. Abgebrochene und
-    fehlgeschlagene tragen `resume` (Fortsetzen mit Zwischenstand oder Neu starten)."""
+    Absturz oder Neustart unterbrochenen, die noch nicht fortgesetzt oder verworfen sind. `asset_kind` (seit 1.9.16):
+    nur Aufträge mit Ergebnissen dieser Art (image, video, audio, mesh). Abgebrochene und fehlgeschlagene tragen
+    `resume` (Fortsetzen mit Zwischenstand oder Neu starten)."""
     found = db.list_jobs(limit=limit, offset=offset, exclude=exclude, folder=folder, kind=kind, active=active,
-                         interrupted=interrupted)
+                         interrupted=interrupted, asset_kind=asset_kind)
     return [jobs.with_resume(j) for j in found]
 
 
@@ -1860,22 +1865,27 @@ async def get_job_assets(job_id: str) -> list[Asset]:
     assets = db.assets_for_job(job_id)
     job = db.get_job(job_id)
     order = {aid: i for i, aid in enumerate(job.asset_ids if job else [])}
-    return sorted(assets, key=lambda a: order.get(a.id, len(order)))
+    return sorted(await asyncio.to_thread(db.mark_missing, assets), key=lambda a: order.get(a.id, len(order)))
 
 
 # ------------------------------------------------------------- Assets
 
 @app.get("/api/assets", response_model=list[Asset])
 async def get_assets(kind: str | None = None, limit: int = 100, offset: int = 0, media: str | None = None,
-                     q: str | None = None, folder: str | None = None) -> list[Asset]:
+                     q: str | None = None, folder: str | None = None, present: bool = False) -> list[Asset]:
     """Verlauf, neueste zuerst; `media` (image|video|audio|all) nimmt Uploads nach Endung dazu, `q` sucht in allen
     Assets (Prompt, Dateiname, Angaben). Das Material des Studios lädt so je 100 und sucht über alles. `folder`: nur
-    dieser Ordner (leer = oberste Ebene, Studio/<Projekt> = ein Projektordner); ohne die Angabe alle."""
-    return db.list_assets(kind=kind, limit=max(1, limit), offset=max(0, offset), media=media, query=q, folder=folder)
+    dieser Ordner (leer = oberste Ebene, Studio/<Projekt> = ein Projektordner); ohne die Angabe alle. `present`: nur
+    Einträge, deren Datei es noch gibt; sonst steht an den anderen `missing` (seit 1.9.16)."""
+    where = dict(kind=kind, media=media, query=q, folder=folder)
+    limit, offset = max(1, limit), max(0, offset)
+    if present:
+        return await asyncio.to_thread(lambda: db.present_assets(limit, offset, **where))
+    return await asyncio.to_thread(lambda: db.mark_missing(db.list_assets(limit=limit, offset=offset, **where)))
 
 
 @app.get("/api/folders")
-async def get_folders() -> list[dict[str, Any]]:
+async def studio_folders() -> list[dict[str, Any]]:
     """Die Projektordner des Studios (Studio/<Name>) mit Projekt und Zahl der Dateien, auch leere und die gelöschter
     Projekte."""
     return await asyncio.to_thread(studio.folder_list)
@@ -1920,6 +1930,10 @@ async def delete_asset(asset_id: str) -> dict[str, Any]:
             "Layout oder Stimme). Erst dort entfernen.",
             f"The Studio project \"{user}\" uses it in a scene or character (start or end image, reference, sound, "
             "layout or voice). Remove it there first."))
+    if asset_id in await asyncio.to_thread(db.needed_by_jobs):  # seit 1.9.16; „Verlauf leeren“ schützte es schon
+        raise HTTPException(409, t("Ein wartender oder laufender Auftrag braucht es noch. Erst den Auftrag abwarten oder "
+                                   "abbrechen.", "A waiting or running job still needs it. Wait for the job or cancel it "
+                                   "first."))
     ok, freed = db.delete_asset(asset_id)
     if not ok:
         raise HTTPException(404, t("Asset nicht gefunden", "Asset not found"))
@@ -1938,7 +1952,8 @@ async def delete_job(job_id: str) -> dict[str, Any]:
                                    "This job is running right now. Cancel it first, then delete it."))
     # Was ein Studio-Projekt benutzt, bleibt (als Asset ohne Auftrag), sonst fehlte dort der Clip; sonst wird auch im
     # Projektordner gelöscht, der Verlauf zeigt die Ordner seit 0.5.15 mit
-    ok, count, freed = db.delete_job(job_id, await asyncio.to_thread(studio.used_asset_ids))
+    keep = await asyncio.to_thread(studio.used_asset_ids) | await asyncio.to_thread(db.needed_by_jobs)
+    ok, count, freed = db.delete_job(job_id, keep)
     if not ok:
         raise HTTPException(404, t("Job nicht gefunden", "Job not found"))
     jobs.publish({"type": "assets.changed"})
@@ -1964,6 +1979,31 @@ async def clear_history(kind: str | None = None) -> dict[str, Any]:
     }
 
 
+async def _measured(asset: Asset) -> Asset:
+    """Größe und Länge eines Uploads an den Eintrag (seit 1.9.16), wie bei erzeugten: Auswahllisten nennen die Dauer, die
+    Zeitangabe stimmt, Greenscreen erkennt Hochkant. Was sich nicht messen lässt, bleibt einfach ohne Angaben."""
+    path = config.ASSET_DIR / asset.filename
+    art = comfy.kind_for(path)
+    found: dict[str, Any] = {}
+    try:
+        if art == "image":
+            if dims := await asyncio.to_thread(imagesize.size, path):
+                found = {"width": dims[0], "height": dims[1]}
+        elif art in ("video", "audio"):
+            info = await asyncio.wait_for(jobs._video_tool("probe", path), 20)
+            secs = round(float(info.get("seconds") or 0), 2)
+            if info.get("video"):
+                num, den = info.get("fps") or (0, 1)
+                found = {"width": info.get("width"), "height": info.get("height"), "frames": info.get("frames"),
+                         "fps": round(num / (den or 1), 3), "duration_s": secs, "audio": bool(info.get("audio"))}
+            else:
+                found = {"seconds": secs}
+    except Exception as exc:  # noqa: BLE001 - nur Beiwerk, der Upload selbst steht schon
+        print(f"[nvai] Upload {asset.filename} nicht gemessen: {(str(exc).strip().splitlines() or [''])[-1][:200]}", flush=True)
+    found = {k: v for k, v in found.items() if v not in (None, 0)}
+    return (db.update_asset_meta(asset.id, found) or asset) if found else asset
+
+
 @app.post("/api/upload", response_model=Asset)
 async def upload(file: UploadFile, folder: str = Form("")) -> Asset:
     """Bild-Upload -- Grundlage fuer den spaeteren Bild-zu-3D-Pfad. `folder`: ein Projektordner (Studio/<Name>),
@@ -1972,17 +2012,26 @@ async def upload(file: UploadFile, folder: str = Form("")) -> Asset:
     suffix = Path(file.filename or "upload.png").suffix or ".png"
     folder = folder.replace("\\", "/").strip("/")
     target = db.asset_file(folder) if folder else config.ASSET_DIR
-    if target is None or not target.is_dir():
+    if target is None or (not target.is_dir() and not studio.restore_folder(folder)):
         raise HTTPException(404, t(f"Ordner nicht gefunden: {folder}", f"Folder not found: {folder}"))
     name = f"{folder}/{db.new_id('upl')}{suffix}" if folder else f"{db.new_id('upl')}{suffix}"
     dest = config.ASSET_DIR / name
 
     def _copy() -> None:  # im Thread: ein Band von mehreren GB fröre sonst den Server ein
-        with dest.open("wb") as fh:
-            shutil.copyfileobj(file.file, fh)
+        try:
+            with dest.open("wb") as fh:
+                shutil.copyfileobj(file.file, fh)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                dest.unlink(missing_ok=True)  # kein Platz mehr: keine halbe Datei ohne Eintrag liegen lassen
+            raise
 
-    await asyncio.to_thread(_copy)
-    asset = db.create_asset(kind="upload", filename=name, meta={"original_name": file.filename})
+    try:
+        await asyncio.to_thread(_copy)
+    except OSError as exc:
+        raise HTTPException(507, t(f"Die Datei ließ sich nicht speichern: {exc.strerror or exc}",
+                                   f"The file could not be saved: {exc.strerror or exc}")) from exc
+    asset = await _measured(db.create_asset(kind="upload", filename=name, meta={"original_name": file.filename}))
     jobs.publish({"type": "assets.changed"})
     if suffix.lower() in studio.NO_BROWSER:
         asyncio.create_task(studio.make_preview(asset.id))  # MKV, MOV, AVI …: Vorschau für den Browser
@@ -2001,8 +2050,20 @@ async def asset_preview(asset_id: str) -> dict[str, Any]:
 
 # ---------------------------------------------------------- Studio
 
+@app.exception_handler(Exception)
+async def _unexpected(request: Any, exc: Exception) -> JSONResponse:
+    """Platte voll, kein Zugriff, Fehler im Programm: ein lesbarer Satz statt „Internal Server Error“ (seit 1.9.16). Den
+    Traceback schreibt der Server wie bisher ins Log; diese Antwort entsteht außerhalb der Middleware, deshalb die Sprache
+    hier."""
+    i18n.set_lang(request.query_params.get("lang") or i18n.from_header(request.headers.get("accept-language")))
+    return JSONResponse({"detail": failure.text(exc)}, status_code=500)
+
+
+@app.exception_handler(scene_values.BadValue)
+@app.exception_handler(jobs.MissingFile)
+@app.exception_handler(jobs.WrongCard)
 @app.exception_handler(studio.StudioError)
-async def _studio_error(request: Any, exc: studio.StudioError) -> JSONResponse:
+async def _studio_error(request: Any, exc: ValueError) -> JSONResponse:
     return JSONResponse({"detail": str(exc)}, status_code=404 if isinstance(exc, studio.NotFound) else 422)
 
 
@@ -2016,7 +2077,7 @@ async def studio_create(body: dict[str, Any]) -> dict[str, Any]:
     fps = body.get("fps") or [24, 1]
     p = await asyncio.to_thread(studio.create, str(body.get("name", "")), int(body.get("width", 1920)),
                                 int(body.get("height", 1080)), (int(fps[0]), int(fps[1])))
-    return studio.view(p)
+    return await asyncio.to_thread(studio.view, p)
 
 
 @app.get("/api/studio/projects/{pid}")
@@ -2024,20 +2085,26 @@ async def studio_get(pid: str, format: str = "full") -> dict[str, Any]:
     """Das Projekt; fertige Erzeugungsauftraege sind dabei schon als Takes eingetragen. format=summary: kompakt,
     Zeiten in Sekunden (fuer MCP)."""
     p = await asyncio.to_thread(studio.refresh, pid)
-    return studio.summary(p) if format == "summary" else studio.view(p)
+    return await asyncio.to_thread(studio.summary if format == "summary" else studio.view, p)
 
 
 @app.delete("/api/studio/projects/{pid}")
 async def studio_delete(pid: str) -> dict[str, Any]:
+    """Projekt in den Papierkorb; seine wartenden und laufenden Aufträge enden mit (seit 1.9.16: Vorher rechnete die Karte
+    stundenlang für ein Projekt weiter, das es nicht mehr gab)."""
     await asyncio.to_thread(studio.delete, pid)
-    return {"ok": True}
+    stopped = 0
+    for job in await asyncio.to_thread(lambda: db.list_jobs(limit=1000, active=True)):
+        if job.status in ("queued", "running") and (job.params or {}).get("studio_project") == pid:
+            stopped += bool((await jobs.cancel_job(job.id)).get("ok"))
+    return {"ok": True, "jobs_cancelled": stopped}
 
 
 @app.post("/api/studio/projects/{pid}/command")
 async def studio_command(pid: str, body: dict[str, Any], format: str = "full") -> dict[str, Any]:
     """Ein Befehl wie in GET /api/studio/commands, etwa {"command": "clip.razor", "params": {"at_s": 4.5}}."""
     p, result = await asyncio.to_thread(studio.apply, pid, str(body.get("command", "")), body.get("params") or {})
-    return {"project": studio.summary(p) if format == "summary" else studio.view(p), "result": result}
+    return {"project": await asyncio.to_thread(studio.summary if format == "summary" else studio.view, p), "result": result}
 
 
 @app.get("/api/studio/projects/{pid}/check")
@@ -2050,27 +2117,30 @@ async def studio_check(pid: str) -> dict[str, Any]:
 
 @app.post("/api/studio/projects/{pid}/undo")
 async def studio_undo(pid: str) -> dict[str, Any]:
-    return studio.view(await asyncio.to_thread(studio.undo, pid))
+    return await asyncio.to_thread(lambda: studio.view(studio.undo(pid)))
 
 
 @app.post("/api/studio/projects/{pid}/redo")
 async def studio_redo(pid: str) -> dict[str, Any]:
-    return studio.view(await asyncio.to_thread(studio.redo, pid))
+    return await asyncio.to_thread(lambda: studio.view(studio.redo(pid)))
 
 
 @app.post("/api/studio/projects/{pid}/generate")
 async def studio_generate(pid: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
     """Auftraege fuer die genannten Szenen (scene_ids), sonst fuer alle ohne Take. Seit 1.9.11 vorher die Frage, ob die
-    GPU frei ist (409 gpu_busy, body.ignore_busy_gpu = trotzdem)."""
+    GPU frei ist (409 gpu_busy, body.ignore_busy_gpu = trotzdem). body.final (seit 1.9.16): statt dessen die Entwuerfe im
+    Finalformat ihres Modells mit dem Seed des gewaehlten Takes (Szenen mit final in GET …/projects/{pid})."""
     await _require_free_gpu(bool((body or {}).get("ignore_busy_gpu")))
-    return await studio.generate(pid, (body or {}).get("scene_ids"))
+    return await studio.generate(pid, (body or {}).get("scene_ids"), bool((body or {}).get("final")))
 
 
 @app.post("/api/studio/projects/{pid}/scenes/{sid}/start-image", response_model=Job)
-async def studio_start_image(pid: str, sid: str) -> Job:
+async def studio_start_image(pid: str, sid: str, body: StartImageRequest | None = None) -> Job:
     """„Startbild erzeugen“ für eine Videoszene (seit 0.5.30): zwei Varianten im Projektordner, wie die Startbilder
-    des Assistenten (Bildmodell nach den LoRAs der Figuren, Sätze über Ton weggelassen, Satz gegen Balken)."""
-    return await studio.submit_start_image(pid, sid)
+    des Assistenten (Bildmodell nach den LoRAs der Figuren, Sätze über Ton weggelassen, Satz gegen Balken). Seit 1.9.16
+    setzt der Server das bessere von selbst als Startbild ein (scene.start_run: job, variants, picked, error), wenn
+    inzwischen kein anderes gewählt wurde."""
+    return await studio.submit_start_image(pid, sid, body.model_dump(exclude_none=True) if body else None)
 
 
 @app.post("/api/studio/projects/{pid}/reformat")
@@ -2098,7 +2168,7 @@ async def studio_cancel(pid: str) -> dict[str, Any]:
     return await studio.cancel(pid)
 
 
-@app.post("/api/studio/projects/{pid}/video-edit")
+@app.post("/api/studio/projects/{pid}/video-edit", dependencies=[Depends(_gpu_free)])
 async def studio_video_edit(pid: str, body: dict[str, Any]) -> dict[str, Any]:
     """Im Video tauschen am Take einer Szene (seit 1.8.7): scene_id, mode (restyle | pose_edit | motion), instruction,
     image_asset_id (motion), match_pose, keep_audio. Das Ergebnis wird ein neuer Take."""
@@ -2107,12 +2177,18 @@ async def studio_video_edit(pid: str, body: dict[str, Any]) -> dict[str, Any]:
                                    body.get("match_pose") is not False, body.get("keep_audio") is not False)
 
 
-@app.post("/api/studio/projects/{pid}/face-fix")
+@app.post("/api/studio/projects/{pid}/face-fix", dependencies=[Depends(_gpu_free)])
 async def studio_face_fix(pid: str, body: dict[str, Any]) -> dict[str, Any]:
     """Gesicht nachrechnen am Take einer Szene (seit 28.11.2026): scene_id, reference_asset_id (sonst das gemerkte
-    Foto der Szene bzw. ihre erste Referenz). Das Ergebnis wird ein neuer Take."""
+    Foto der Szene bzw. ihre erste Referenz), face_from_left (bei mehreren Personen: das Gesicht von links gezählt,
+    0 = ganz links; seit 1.9.16). Das Ergebnis wird ein neuer Take."""
+    left = body.get("face_from_left")
+    if left is not None and (not isinstance(left, int) or isinstance(left, bool) or not 0 <= left <= 19):
+        raise HTTPException(422, t("face_from_left: eine Zahl von 0 (ganz links) bis 19.",
+                                   "face_from_left: a number from 0 (far left) to 19."))
     return await studio.face_fix(pid, str(body.get("scene_id", "")), body.get("reference_asset_id") or None,
-                                 method=str(body.get("method") or "photo"), region=str(body.get("region") or "auto"))
+                                 method=str(body.get("method") or "photo"), region=str(body.get("region") or "auto"),
+                                 face_from_left=left)
 
 
 @app.post("/api/studio/projects/{pid}/text-restore")
@@ -2135,7 +2211,7 @@ async def studio_finalize(pid: str, body: dict[str, Any]) -> dict[str, Any]:
     return await studio.finalize_take(pid, str(body.get("scene_id", "")), body.get("lips") is not False)
 
 
-@app.post("/api/studio/projects/{pid}/upscale")
+@app.post("/api/studio/projects/{pid}/upscale", dependencies=[Depends(_gpu_free)])
 async def studio_upscale(pid: str, body: dict[str, Any]) -> dict[str, Any]:
     """Take einer Szene hochskalieren (seit 1.2.3, RelayVSR ×2): scene_id. Nur für Videos unter 1080p, die in einem
     Durchgang passen; das Ergebnis wird ein neuer, gewählter Take, der alte bleibt. Seit 7.12.2026 nur noch Werkzeug,
@@ -2164,8 +2240,16 @@ async def studio_fonts(refresh: bool = False) -> dict[str, Any]:
 
 @app.get("/api/studio/cast")
 async def studio_cast_catalog() -> dict[str, Any]:
-    """Charakterblätter (seit 1.9.0): Arten (person, vehicle, prop, group) mit ihren Ansichten und Formaten."""
-    return cast.catalog()
+    """Charakterblätter (seit 1.9.0): Arten (person, vehicle, prop, group) mit ihren Ansichten und Formaten; seit 1.9.16
+    dazu die Stile für Karten, Projekt und Szenen (styles: id, label, preview, image, video)."""
+    return {**cast.catalog(), "styles": styles.catalog()}
+
+
+@app.post("/api/studio/cast/prompt")
+async def studio_cast_draft(req: CastDraftRequest) -> dict[str, str]:
+    """Prompt für das Hauptbild einer Figur ohne Karte (seit 1.9.16): derselbe wie in den Charakterblättern."""
+    return {"prompt": cast.build_prompt({"kind": req.kind, "description": req.description}, "main", False,
+                                        style=styles.resolve(req.style, req.style_text), mine=[0] if req.photo else [])}
 
 
 @app.post("/api/studio/projects/{pid}/characters/{cid}/prompt")
@@ -2181,7 +2265,8 @@ async def studio_cast_prompt(pid: str, cid: str, body: dict[str, Any]) -> dict[s
     role = str(body.get("role") or "main")
     if cast.role_info(c.get("kind") or "person", role) is None:
         raise HTTPException(422, t(f"Ansicht {role} gibt es bei dieser Art nicht.", f"No view {role} for this kind."))
-    return {"role": role, "prompt": studio.cast_prompt(c, role), "own": bool((c.get("prompts") or {}).get(role))}
+    return {"role": role, "prompt": await asyncio.to_thread(studio.cast_prompt, p, c, role),
+            "own": bool((c.get("prompts") or {}).get(role))}
 
 
 @app.post("/api/studio/projects/{pid}/characters/{cid}/generate")
@@ -2217,11 +2302,12 @@ async def studio_cast_sheet(pid: str, cid: str) -> dict[str, Any]:
 async def studio_cast_start_refs(pid: str, body: dict[str, Any]) -> dict[str, Any]:
     """Figuren für ein Startbild (seit 1.9.0): {picks: [{character_id, roles?}], model_id?, limit?, offset?} →
     Referenzbilder in Reihenfolge, Prompt-Sätze („The person from the first image: …“), passende LoRAs samt Triggern,
-    Gesichtsvorlagen. offset (seit 1.9.2): Bilder davor, etwa das Ausgangsbild beim Füllen („… from the second image“)."""
+    Gesichtsvorlagen, dazu style (seit 1.9.16): der Stil des Projekts als erster Satz. offset (seit 1.9.2): Bilder davor,
+    etwa das Ausgangsbild beim Füllen („… from the second image“)."""
     try:
         p = await asyncio.to_thread(studio.load, pid)
         limit = body.get("limit")
-        offset = max(0, min(9, int(body.get("offset") or 0)))
+        offset = max(0, min(15, int(body.get("offset") or 0)))
         return studio.cast_start_refs(p, list(body.get("picks") or []), body.get("model_id"),
                                       int(limit) if limit is not None else None, offset)
     except studio.NotFound as exc:
@@ -2266,11 +2352,7 @@ async def studio_social_text(pid: str, body: dict[str, Any]) -> dict[str, Any]:
     """Begleittext mit Hashtags vorschlagen (seit 1.9.1): das lokale Sprachmodell (Upsampler von FLUX 3) schreibt
     aus Titel und Szenen in der gewünschten Sprache (language: de, en, tr, fr, zh, es, it). Blockiert bis fertig."""
     if jobs.prompt_upsampler() is None:
-        raise HTTPException(409, t(
-            "Den Text schreibt der Upsampler von FLUX 3 Image Klein. Bitte flux3-klein-nvfp4 (RTX 50) oder "
-            "flux3-klein-int8 herunterladen.",
-            "The text is written by the FLUX 3 Image Klein upsampler. Please download flux3-klein-nvfp4 (RTX 50) "
-            "or flux3-klein-int8."))
+        raise HTTPException(409, jobs.needs_flux3("Der Textvorschlag", "The suggested text"))
     language = str(body.get("language") or "en")
     p = await asyncio.to_thread(studio.load, pid)
     text = await _expand_text({"prompt": studio.social_message(p, language), "target": "social", "width": 1024,
@@ -2374,11 +2456,11 @@ async def estimate_jobs(body: dict[str, Any]) -> dict[str, Any]:
 @app.post("/api/studio/projects/{pid}/estimate")
 async def studio_estimate(pid: str, body: dict[str, Any]) -> dict[str, Any]:
     """Geschätzte Rechenzeit je Szene (seit 0.5.42), aus derselben Anfrage wie beim Erzeugen; ohne scene_ids alle
-    Szenen ohne Take."""
+    Szenen ohne Take. final (seit 1.9.16) = die Entwürfe, wie …/generate mit final sie rechnen würde."""
     ids = body.get("scene_ids")
     ids = [str(x) for x in ids] if isinstance(ids, list) else None
     up = await comfy.is_running(timeout=1.0)
-    return {"scenes": await asyncio.to_thread(studio.estimate_scenes, pid, ids, up)}
+    return {"scenes": await asyncio.to_thread(studio.estimate_scenes, pid, ids, up, bool(body.get("final")))}
 
 
 @app.post("/api/studio/wizard/plan")
@@ -2482,7 +2564,7 @@ async def studio_import(file: UploadFile) -> dict[str, Any]:
     jobs.publish({"type": "assets.changed"})
     # Prüfbericht gleich mit: was hier nicht rechnet oder ins Leere zeigt (etwa ein Projekt aus der Mac-Fassung),
     # samt Vorschlag; der Befehl project.repair wendet ihn an
-    return {**studio.view(p), "issues": await asyncio.to_thread(studio.check, p)}
+    return {**await asyncio.to_thread(studio.view, p), "issues": await asyncio.to_thread(studio.check, p)}
 
 
 @app.post("/api/assets/{asset_id}/reveal")

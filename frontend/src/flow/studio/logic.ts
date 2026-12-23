@@ -3,8 +3,9 @@
 // Anschlüsse, Clips im Schnitt, Export). Reine Funktionen; die Oberfläche steht in FlowBar.tsx und SceneFocus.tsx.
 // Jeder Bildschirm beantwortet „Was passiert gerade? Was fehlt noch? Was kommt als Nächstes?“.
 
-import { TPS, type Asset, type ModelInfo, type StudioCharacter, type StudioProject, type StudioScene } from '../../api'
+import { TPS, type ModelInfo, type StudioCharacter, type StudioProject, type StudioScene } from '../../api'
 import type { Downloads } from '../../downloads'
+import { autoFor, byPreference, rankOf, type Purpose } from '../../families'
 import { t } from '../../i18n'
 import { decimal, sec, snapFrame } from '../../studio/time'
 import { startImageUse } from '../../videoStart'
@@ -12,16 +13,27 @@ import type { Estimate } from '../estimate'
 
 export type Tone = 'ok' | 'info' | 'warn' | 'err' | ''
 
-/** „Startbild erzeugen“ einer Szene: zwei Varianten, die erste wird das Startbild (studio.submit_start_image). Gehört
- *  dem Studio, nicht den Eigenschaften: Der Auftrag läuft weiter, wenn man eine andere Szene wählt. */
+/** „Startbild erzeugen“ einer Szene: zwei Varianten, die bessere wird das Startbild. Der Lauf steht am Projekt
+ *  (scene.start_run, seit 1.9.16): Er übersteht Neuladen und Projektwechsel, das Bild setzt der Server ein. */
 export interface StartRun {
-  pid: string
   job: string
-  /** Startbild beim Abschicken: ersetzt wird nur, wenn inzwischen kein anderes gewählt wurde */
-  before: string | null
   status: 'running' | 'done' | 'error'
-  variants: Asset[]
+  variants: { id: string; url: string; prompt: string }[]
   error?: string
+}
+
+/** Die Startbild-Läufe eines Projekts je Szene; Varianten, die es nicht mehr gibt, fallen weg */
+export function startRunsOf(p: StudioProject | null): Record<string, StartRun> {
+  const out: Record<string, StartRun> = {}
+  for (const s of p?.scenes ?? []) {
+    const r = s.start_run
+    if (!r) continue
+    out[s.id] = {
+      job: r.job ?? '', status: r.error ? 'error' : r.done ? 'done' : 'running', error: r.error,
+      variants: (r.variants ?? []).flatMap((id) => (p?.assets[id] ? [{ id, url: p.assets[id].url, prompt: p.assets[id].prompt }] : [])),
+    }
+  }
+  return out
 }
 
 /** Was das Studio den Eigenschaften einer Szene mitgibt (Bildschirm E) */
@@ -77,6 +89,37 @@ export function sceneRef(p: StudioProject, id: string | null | undefined): strin
   return s.lane === 'video' ? t(`Szene ${num}`, `Scene ${num}`) : num
 }
 
+/** Ansichten der Charakterkarten (server/nvai/cast.py ROLES) */
+export const VIEW_LABEL: Record<string, string> = {
+  main: t('Hauptbild', 'Main image'),
+  closeup: t('Nahaufnahme', 'Close-up'),
+  front: t('Vorn', 'Front'),
+  three_quarter: t('Dreiviertel', 'Three-quarter'),
+  profile: t('Profil', 'Profile'),
+  back: t('Rücken', 'Back'),
+  side: t('Seite', 'Side'),
+  rear: t('Hinten', 'Rear'),
+  interior: t('Innenraum', 'Interior'),
+  detail: t('Detail', 'Detail'),
+  sheet: t('Blatt', 'Sheet'),
+}
+
+/** Wie ein Bild oder Clip des Projekts heißt: „Ben · Rücken“ (Karte), „Szene 1 · Startbild“, „Szene 1 · Video“; sonst
+ *  null. Seit 1.9.16, weil der Prompt mit dem Stil beginnt und dann alle Bilder und Clips gleich anfangen */
+export function pictureName(p: StudioProject | null | undefined, assetId: string): string | null {
+  for (const c of p?.characters ?? []) {
+    const i = c.images?.find((x) => x.asset_id === assetId)
+    if (i) return cardView(c, i.role)
+  }
+  const s = p?.scenes.find((x) => x.params?.image_asset_id === assetId || x.start_run?.variants?.includes(assetId) || x.start_made?.includes(assetId))
+  if (p && s) return `${sceneRef(p, s.id)} · ${t('Startbild', 'Start image')}`
+  const made = p?.scenes.find((x) => x.lane === 'video' && x.takes.includes(assetId))
+  return p && made ? `${sceneRef(p, made.id)} · ${made.kind === 'image' ? t('Bild', 'Image') : t('Video', 'Video')}` : null
+}
+export function cardView(c: StudioCharacter | undefined, role: string): string {
+  return `${c?.name || t('Karte', 'Card')} · ${VIEW_LABEL[role] ?? role}`
+}
+
 /** Titel einer Szene; ohne Titel der Anfang des Prompts */
 export function sceneTitle(s: StudioScene): string {
   return s.title || s.prompt.slice(0, 40) || t('ohne Titel', 'untitled')
@@ -96,49 +139,55 @@ export function modelKindOf(s: StudioScene): ModelKindOf {
   return s.lane === 'video' ? (s.kind === 'image' ? 'image' : 'video') : s.lane === 'voice' ? 'speech' : 'audio'
 }
 
-/** Das Modell, mit dem die Szene rechnet: ihr eigenes, wenn es zur Art passt, sonst das aktive (wie
- *  studio._known_model) */
+/** Das Modell, mit dem die Szene rechnet: ihr eigenes, wenn es zur Art passt und auf dieser Karte rechnet, sonst das
+ *  aktive (wie studio._known_model) */
 export function sceneModel(s: StudioScene, models: ModelInfo[], active?: Partial<Record<string, string | null>>): ModelInfo | undefined {
   const kind = modelKindOf(s)
-  const own = s.model_id ? models.find((m) => m.id === s.model_id && m.kind === kind) : undefined
+  const own = s.model_id ? models.find((m) => m.id === s.model_id && m.kind === kind && m.usable !== false) : undefined
   return own ?? models.find((m) => m.id === active?.[kind] && m.kind === kind)
 }
 
-// Beste Familie je Bahn wie studio.BEST_FAMILY; Standbilder wie der Assistent (Qwen-Image-2512 zuerst: Apache-2.0)
-const BEST_FAMILY: Record<string, string[]> = {
-  video: ['ltx25'], speech: ['qwen3_tts'], music: ['stable_audio3'], sfx: ['stable_audio'],
-  image: ['qwenimage', 'flux3', 'krea2', 'moss_image'],
+/** Das Modell, das an der Szene steht, auf dieser Karte aber nicht rechnet (Karte getauscht, Projekt von einem anderen
+ *  Rechner): Dann nimmt sie das aktive, und die Oberfläche sagt es */
+export function modelNotHere(s: StudioScene, models: ModelInfo[]): ModelInfo | undefined {
+  const m = s.model_id ? models.find((x) => x.id === s.model_id && x.kind === modelKindOf(s)) : undefined
+  return m?.usable === false ? m : undefined
+}
+
+/** Wofür die Bahn der Szene ein Modell sucht (families.ts, wie studio.BEST_PURPOSE); Standbilder wie der Assistent
+ *  (Qwen-Image-2512 zuerst: Apache-2.0) */
+function purposeFor(s: StudioScene): Purpose {
+  const kind = modelKindOf(s)
+  return (kind === 'audio' ? s.lane : kind) as Purpose
 }
 
 /** Das empfohlene Modell der Art, das man laden müsste, wenn keins da ist */
 export function bestModelFor(s: StudioScene, models: ModelInfo[]): ModelInfo | undefined {
   const kind = modelKindOf(s)
-  const families = BEST_FAMILY[kind === 'audio' ? s.lane : kind] ?? []
-  const ofKind = models.filter((m) => m.kind === kind && !/lightning|klein-base/i.test(m.id))
-  for (const fam of families) {
-    const cands = ofKind.filter((m) => m.family === fam)
-    const m = cands.find((x) => x.recommended) ?? cands[0]
-    if (m) return m
-  }
-  return ofKind.find((m) => m.recommended)
+  const purpose = purposeFor(s)
+  return models.filter((m) => m.kind === kind && m.usable !== false && !m.custom && (m.recommended || autoFor(m, purpose)))
+    .sort(byPreference(purpose))[0]
 }
 
 /** Fehlt das Modell der Szene? Das fehlende Modell (zum Laden), sonst null. Solange die Liste lädt: null. */
 export function missingModel(s: StudioScene, models: ModelInfo[], active?: Partial<Record<string, string | null>>): ModelInfo | null {
   if (!models.length) return null
   const m = sceneModel(s, models, active)
-  if (m) return m.installed ? null : m
+  if (m && m.usable !== false) return m.installed ? null : m
   const kind = modelKindOf(s)
-  if (models.some((x) => x.kind === kind && x.installed)) return null // aktives Modell noch nicht gemeldet
+  if (models.some((x) => x.kind === kind && x.installed && x.usable !== false)) return null // aktives Modell noch nicht gemeldet
   return bestModelFor(s, models) ?? null
 }
 
 /** Ein geladenes Modell, das es auch tut (für „Lieber … (geladen)“) */
 export function loadedAlternative(s: StudioScene, models: ModelInfo[], missing: ModelInfo): ModelInfo | undefined {
   const kind = modelKindOf(s)
-  const loaded = models.filter((m) => m.kind === kind && m.installed && m.id !== missing.id)
-  return loaded.find((m) => m.family === missing.family && m.recommended) ?? loaded.find((m) => m.family === missing.family)
-    ?? loaded.find((m) => m.recommended) ?? loaded[0]
+  const purpose = purposeFor(s)
+  // zuerst eine andere Fassung derselben Familie, aber nicht deren Entwurfsfassung (Qwen-Image Lightning)
+  const near = (m: ModelInfo) => (m.family === missing.family && (autoFor(m, purpose) || !autoFor(missing, purpose))
+    ? -1 : rankOf(m, purpose))
+  return models.filter((m) => m.kind === kind && m.installed && m.usable !== false && m.id !== missing.id)
+    .sort((a, b) => near(a) - near(b))[0]
 }
 
 // ------------------------------------------------------------------------------------------- Weg (Video)
@@ -160,6 +209,13 @@ export function wayOf(s: StudioScene, model?: ModelInfo): Way {
   if (q.image_asset_id) return 'start'
   if (q.way === 'text' && use !== 'required') return 'text'
   return use === null ? 'text' : 'start'
+}
+
+/** Vorlauf in s, den die Szene rechnet und der Schnitt überspringt: nur LTX-2.5 mit Startbild, wie studio._job_request */
+export function leadIn(p: StudioProject, s: StudioScene, model?: ModelInfo): number {
+  const q = s.params ?? {}
+  if (model?.family !== 'ltx25' || !q.image_asset_id || s.chain_from || s.chain_marker) return 0
+  return q.end_image_asset_id || q.loop || q.guide_asset_id ? 0 : Number(p.settings.lead_in_s ?? 1.4)
 }
 
 /** Was das Modell kann (features); die aktuelle Wahl zeigt die Oberfläche zusätzlich, auch wenn es sie nicht kann */
@@ -285,27 +341,15 @@ export function wayChange(p: StudioProject, s: StudioScene, way: Way, chainTo: s
 /** Endbild, Schleife und Layout rechnet LTX-2.5 ohne DFR */
 export const noDfrWay = (way: Way) => way === 'ends' || way === 'loop' || way === 'layout'
 
-/** Rechnet die Videoszene mit DFR (eigene Wahl, sonst das Projekt), wie studio._job_request */
-export function usesDfr(p: StudioProject, s: StudioScene, model: ModelInfo | undefined): boolean {
-  if (model?.family !== 'ltx25' || !model.features?.dfr) return false
-  const q = s.params ?? {}
-  if (q.guide_asset_id || q.end_image_asset_id || q.loop) return false
-  return q.quality ? q.quality === 'dfr' : (p.settings.video_quality ?? 'dfr') === 'dfr'
-}
-
-/** Rechnet die MiniMax-Szene in „Bestes Bild“ (zwei Durchgänge, seit 1.9.15), wie studio._refined: eigene Wahl, sonst das
- *  Projekt; mit einem eigenen kleineren Format nicht */
-export function usesRefine(p: StudioProject, s: StudioScene, model: ModelInfo | undefined): boolean {
-  const f = model?.features
-  if (!f?.refine) return false
-  const q = s.params ?? {}
-  if (q.quality === 'refine' || q.quality === 'standard') return q.quality === 'refine'
-  if (q.width && Math.max(Number(q.width), Number(q.height ?? 0)) <= 1344) return false
-  return (p.settings.video_quality ?? 'dfr') === 'dfr' && f.recommended?.quality === 'refine'
-}
+/** Rechnet die Videoszene mit DFR bzw. in „Bestes Bild“ (MiniMax H3, zwei Durchgänge)? Das sagt der Server (s.render,
+ *  studio._video_quality): eigene Wahl, sonst das Projekt, und nur, wo Modell, Karte und Weg es können */
+export const usesDfr = (s: StudioScene): boolean => s.render?.quality === 'dfr'
+export const usesRefine = (s: StudioScene): boolean => s.render?.quality === 'refine'
 
 /** „Slow Motion Control (LTX-2.5, Lightricks)“ → „Slow Motion Control“, Dateiname ohne Ordner und Endung */
-export const loraShort = (name: string) => name.replace(/^.*\//, '').replace(/\.safetensors$/, '').replace(/\s*\([^)]*\)\s*$/, '').trim()
+// Die Klammer zuerst: „FLUX 3 Image Klein (INT8, für RTX 20/30/40)“ hieß sonst „40)“
+export const loraShort = (name?: string | null) => (name || '?').replace(/\s*\([^)]*\)\s*$/, '').replace(/^.*\//, '').replace(/\.safetensors$/, '')
+  .replace(/\s*\([^)]*\)\s*$/, '').trim()
 
 /** Taugt eine LoRA fürs Aussehen des Projekts (seit 1.9.15)? Geladen, nicht fürs Tempo (Turbo, Lightning) und nicht an
  *  eine Funktion gebunden (Schleife, Zeitlupe, Montage tragen, Figur tauschen) */
@@ -326,43 +370,35 @@ export function projectLooks(p: StudioProject, s: StudioScene, model: ModelInfo 
     .map((l) => ({ ...l, on: !off.includes(l.model_id) }))
 }
 
-/** Auflösung des Clips wie studio._video_size: „1080p“, „720p“ … */
-export function videoRes(p: StudioProject, s: StudioScene, model: ModelInfo | undefined): string {
-  const q = s.params ?? {}
-  if (usesRefine(p, s, model)) return '1080p'
-  if (q.width && q.height) return `${Math.min(Number(q.width), Number(q.height))}p`
-  const { width: w, height: h } = p.settings
-  const f = model?.features
-  if (f?.frame_rule && f.sizes?.length) {
-    // Vorgabe ist der Entwurf (features.draft_final), wie im Server; das Finalformat rechnet erst „Final“. Vorher stand
-    // bei MiniMax H3 in einem 1080p-Projekt „1088p“, gerechnet wurde 768p.
-    const base = f.draft_final?.draft ? [f.draft_final.draft] : f.sizes
-    const long = Math.max(...base.map((z) => Math.max(z.w, z.h)))
-    const cap = Math.max(...base.map((z) => Math.min(z.w, z.h)))
-    return `${Math.max(256, Math.min(cap, Math.round((long * Math.min(w, h)) / Math.max(w, h) / 32) * 32))}p`
-  }
-  if (!(model?.id ?? '').startsWith('ltx')) return '480p'
-  return Math.max(w, h) >= 1900 ? '1080p' : '720p'
+/** Auflösung des Clips, wie der Server sie rechnet (s.render): „1080p“, „720p“; andere Seitenverhältnisse in Pixeln */
+export function videoRes(s: StudioScene): string {
+  const r = s.render
+  if (!r) return ''
+  const long = Math.max(r.width, r.height)
+  const short = Math.min(r.width, r.height)
+  if (Math.abs(long / short / (16 / 9) - 1) > 0.06) return `${r.width} × ${r.height}`
+  return `${long >= 1900 ? 1080 : short >= 700 && short <= 720 ? 720 : short}p`
 }
 
 /** „5 s · 1080p · Standard“ unter dem Modell-Chip */
-export function sceneFacts(p: StudioProject, s: StudioScene, model: ModelInfo | undefined): string {
+export function sceneFacts(s: StudioScene, model: ModelInfo | undefined): string {
   const len = `${decimal(String(Math.round(sec(s.duration) * 10) / 10))} s`
   if (s.lane === 'voice') return t('Länge folgt dem Satz', 'length follows the line')
   if (s.lane !== 'video') return len
   if (s.kind === 'image') return t(`Standbild · ${len}`, `still image · ${len}`)
-  const parts = [len, videoRes(p, s, model)]
-  if (model?.family === 'ltx25') parts.push(usesDfr(p, s, model) ? 'DFR' : t('Standard', 'standard'))
-  if (model?.features?.refine) parts.push(usesRefine(p, s, model) ? t('Bestes Bild', 'best picture') : t('Entwurf', 'draft'))
-  if (s.params?.temporal_upscale && usesDfr(p, s, model)) parts.push('48 fps')
-  return parts.join(' · ')
+  const parts = [len, videoRes(s)]
+  if (model?.family === 'ltx25') parts.push(usesDfr(s) ? 'DFR' : t('Standard', 'standard'))
+  if (model?.features?.refine) parts.push(usesRefine(s) ? t('Bestes Bild', 'best picture') : t('Entwurf', 'draft'))
+  if (s.params?.temporal_upscale && usesDfr(s)) parts.push('48 fps')
+  return parts.filter(Boolean).join(' · ')
 }
 
 // ------------------------------------------------------------------------------------------ Zustand je Szene
 
 /** Der gewählte Take liegt als Clip im Schnitt */
 export function inEdit(p: StudioProject, s: StudioScene): boolean {
-  return !!s.take && p.clips.some((c) => c.scene_id === s.id && c.asset_id === s.take)
+  // rückwärts oder gespiegelt (seit 1.9.0) spielt der Clip eine abgeleitete Datei; das Original zählt
+  return !!s.take && p.clips.some((c) => c.scene_id === s.id && (c.source_asset_id ?? c.asset_id) === s.take)
 }
 
 /** Mehrere Takes, keiner bestätigt (Klick auf einen Take oder „Diesen behalten“ setzt params.take_ok), und noch nicht
@@ -394,8 +430,12 @@ export interface SceneState {
 function doneLabel(s: StudioScene): string {
   if (s.lane === 'voice') return t('Satz fertig', 'line done')
   if (s.lane !== 'video') return t('Ton fertig', 'sound done')
-  return s.kind === 'image' ? t('Bild fertig', 'image done') : t('Video fertig', 'video done')
+  if (s.kind === 'image') return t('Bild fertig', 'image done')
+  return isDraft(s) ? t('Entwurf fertig', 'draft done') : t('Video fertig', 'video done')
 }
+
+/** Der gewählte Take ist ein Entwurf, den „⇧ Final“ größer rechnen kann (s.final vom Server) */
+export const isDraft = (s: StudioScene): boolean => !!s.final && !s.final.why
 
 /** Zustand einer Szene als Chip: was gerade passiert, was fehlt, was als Nächstes kommt */
 export function sceneState(c: FlowCtx, s: StudioScene): SceneState {
@@ -408,7 +448,11 @@ export function sceneState(c: FlowCtx, s: StudioScene): SceneState {
     return { key: 'waiting', tone: '', label: t(`wartet auf ${sceneRef(p, s.waiting_for)}`, `waits for ${sceneRef(p, s.waiting_for)}`) }
   }
   if (c.startRuns[s.id]?.status === 'running') return { key: 'start_running', tone: 'info', label: t('Startbild entsteht', 'start image in progress') }
-  if (s.status === 'error') return { key: 'error', tone: 'err', label: t('Fehler', 'error') }
+  // Scheitert ein weiterer Versuch, bleibt der gute Take: Die Szene ist weiter fertig, der Fehler steht in ihren
+  // Eigenschaften (bis 1.9.15 hielt er den geführten Weg vor „In den Schnitt übernehmen“ an)
+  if (s.status === 'error' && !s.take) return { key: 'error', tone: 'err', label: t('Fehler', 'error') }
+  // Datei des gewählten Takes gelöscht oder verschoben (der Server lässt sie dann aus p.assets)
+  if (s.take && !p.assets[s.take]) return { key: 'error', tone: 'err', label: t('Take fehlt', 'take missing') }
   if (s.stale && s.take) return { key: 'stale', tone: 'warn', label: t('veraltet', 'outdated') }
   // Übergang springt sichtbar (seit 1.6.0, gemessen nach jedem Anschluss-Take)
   if (s.seam && s.take === s.seam.take) return { key: 'seam', tone: 'warn', label: t('Übergang springt', 'seam jumps') }
@@ -416,7 +460,7 @@ export function sceneState(c: FlowCtx, s: StudioScene): SceneState {
   if (s.take && chainApart(p, s)) return apart
   if (s.take) {
     if (needsChoice(p, s)) return { key: 'choose', tone: 'info', label: t(`Take wählen (${s.takes.length})`, `choose a take (${s.takes.length})`) }
-    if (inEdit(p, s)) return { key: 'in_edit', tone: 'ok', label: t('im Schnitt', 'in the edit') }
+    if (inEdit(p, s)) return { key: 'in_edit', tone: 'ok', label: isDraft(s) ? t('Entwurf im Schnitt', 'draft in the edit') : t('im Schnitt', 'in the edit') }
     return { key: 'done', tone: 'ok', label: doneLabel(s) }
   }
   if (s.cancelled) return { key: 'cancelled', tone: 'warn', label: t('abgebrochen', 'cancelled') }
@@ -432,11 +476,12 @@ export function sceneState(c: FlowCtx, s: StudioScene): SceneState {
         ? { key: 'chain_wait', tone: '', label: t(`wartet auf ${sceneRef(p, src.id)}`, `waits for ${sceneRef(p, src.id)}`) }
         : { key: 'ready', tone: '', label: t(`Anschluss an ${sceneNum(p, s.chain_from)}`, `chained to ${sceneNum(p, s.chain_from)}`) }
     }
-    if (way === 'layout' && !q.guide_asset_id) return { key: 'layout_missing', tone: 'warn', label: t('Layout fehlt', 'layout missing') }
-    if ((way === 'start' || way === 'loop' || way === 'ends') && !q.image_asset_id) {
+    if (way === 'layout' && !(q.guide_asset_id && p.assets[q.guide_asset_id])) return { key: 'layout_missing', tone: 'warn', label: t('Layout fehlt', 'layout missing') }
+    const has = (id: unknown): id is string => typeof id === 'string' && !!id && !!p.assets[id]
+    if ((way === 'start' || way === 'loop' || way === 'ends') && !has(q.image_asset_id)) {
       return { key: 'start_missing', tone: 'warn', label: t('Startbild fehlt', 'start image missing') }
     }
-    if (way === 'ends' && !q.end_image_asset_id) return { key: 'end_missing', tone: 'warn', label: t('Endbild fehlt', 'end image missing') }
+    if (way === 'ends' && !has(q.end_image_asset_id)) return { key: 'end_missing', tone: 'warn', label: t('Endbild fehlt', 'end image missing') }
     if (q.image_asset_id) return { key: 'start_set', tone: '', label: t('Startbild gewählt', 'start image chosen') }
     return { key: 'ready', tone: '', label: way === 'text' ? t('nur Text', 'text only') : t('bereit', 'ready') }
   }
@@ -486,7 +531,7 @@ export interface ExportInfo {
 }
 
 export type NextKind = 'wizard' | 'model' | 'prompt' | 'start' | 'pick' | 'choose' | 'stale' | 'generate' | 'busy'
-  | 'error' | 'conform' | 'export' | 'exporting' | 'done' | 'idle'
+  | 'error' | 'conform' | 'final' | 'export' | 'exporting' | 'done' | 'idle'
 
 // Kein Schritt „Hochskalieren“ mehr (seit 7.12.2026; Nutzer: „hochskalieren keine gute lösung“, „nimm die empfehlung
 // fürs skalieren raus“): RelayVSR rundete im Test Kanten, schärfte sie zu stark und erfand bei Bewegung Inhalte. Für
@@ -534,7 +579,8 @@ export function nextStep(c: FlowCtx, ex: ExportInfo): Next {
   if (model) {
     const m = missingModel(model, c.models, c.active)
     return { kind: 'model', step: 3, scenes: [model], field: 'model',
-      label: t(`${m?.name ?? 'Modell'} für ${sceneRef(p, model.id)} laden`, `Download ${m?.name ?? 'the model'} for ${sceneRef(p, model.id)}`),
+      label: m ? t(`${m.name} für ${sceneRef(p, model.id)} laden`, `Download ${m.name} for ${sceneRef(p, model.id)}`)
+        : t(`Modell für ${sceneRef(p, model.id)} laden`, `Download the model for ${sceneRef(p, model.id)}`),
       note: t('Größe und Lizenz ansehen', 'see size and license') }
   }
   const prompt = first('prompt')
@@ -551,7 +597,7 @@ export function nextStep(c: FlowCtx, ex: ExportInfo): Next {
         : t(`Startbilder für ${f.de} entstehen`, `Start images for ${f.en} in progress`) }
   }
   const starts = of('start_missing')
-  if (starts.length && c.models.length && !startImageModel(c.models)) {
+  if (starts.length && c.models.length && !startImageModel(c.models, undefined, undefined, c.active?.image)) {
     // Ohne Bildmodell gibt es kein Startbild: erst das Modell, an Ort und Stelle in der Szene
     return { kind: 'model', step: 2, scenes: [starts[0]], field: 'state',
       label: t('Bildmodell für die Startbilder laden', 'Download an image model for the start images'),
@@ -623,6 +669,15 @@ export function nextStep(c: FlowCtx, ex: ExportInfo): Next {
   }
   if (!p.clips.length) {
     return { kind: 'idle', step: 4, scenes: [], label: t('Der Schnitt ist leer', 'The edit is empty'), disabled: true }
+  }
+  // Projekt auf „Entwurf“ (seit 1.9.16): Der ganze Film liegt klein im Schnitt, jetzt die Clips groß rechnen
+  const drafts = p.settings.video_quality === 'draft' && ex.status !== 'running' ? all.filter((s) => s.lane === 'video' && isDraft(s)) : []
+  if (drafts.length) {
+    const f = drafts[0].final!
+    return { kind: 'final', step: 3, scenes: drafts,
+      label: drafts.length === 1 ? t(`Entwurf von ${sceneRef(p, drafts[0].id)} final rechnen`, `Render the draft of ${sceneRef(p, drafts[0].id)} as final`)
+        : t(`${drafts.length} Entwürfe final rechnen`, `Render ${drafts.length} drafts as final`),
+      note: `${f.width} × ${f.height}` }
   }
   if (ex.status === 'running') {
     return { kind: 'exporting', step: 5, scenes: [], disabled: true,
@@ -710,8 +765,6 @@ export function presetShort(id: string, label: string, p: StudioProject): string
 
 // ------------------------------------------------------------------------------------------------- Zeiten
 
-const START_FAMILIES = ['flux3', 'qwenimage', 'krea2', 'moss_image']
-
 /** Geladene LoRAs einer Karte, die zum Modell passen (wie studio._card_loras); off: in der Szene abgeschaltet */
 export function cardLoras(c: { loras: { model_id: string }[] }, model: ModelInfo | undefined, models: ModelInfo[], off: string[] = []): ModelInfo[] {
   const bases = model?.lora_bases ?? []
@@ -751,11 +804,12 @@ export const cardVisible = (c: StudioCharacter): boolean =>
 /** Geladene Bildmodelle für Startbilder in der Reihenfolge des Servers (studio._start_candidates): je Familie die
  *  empfohlene Fassung, dazu eins für LoRAs anderer Basen (SDXL, Z-Image …), das aktive zuerst */
 export function startCandidates(models: ModelInfo[], cards: StudioCharacter[] = [], active?: string | null): ModelInfo[] {
-  const out = START_FAMILIES.flatMap((fam) => {
-    const cands = models.filter((m) => m.kind === 'image' && m.family === fam && m.installed && m.runnable
-      && !m.id.startsWith('flux3-klein-base') && !m.id.startsWith('qwen-image-2512-lightning'))
-    const m = cands.find((x) => x.recommended) ?? cands[0]
-    return m ? [m] : []
+  const seen = new Set<string>()
+  const out = models.filter((m) => m.kind === 'image' && autoFor(m, 'start_images') && m.installed && m.runnable
+    && m.usable !== false).sort(byPreference('start_images')).filter((m) => {
+    if (seen.has(m.family)) return false
+    seen.add(m.family)
+    return true
   })
   const bases = new Set(cards.flatMap((c) => c.loras.flatMap((l) => {
     const m = models.find((x) => x.id === l.model_id)
@@ -763,7 +817,7 @@ export function startCandidates(models: ModelInfo[], cards: StudioCharacter[] = 
   })))
   for (const base of [...bases].sort()) {
     if (out.some((m) => (m.lora_bases ?? []).includes(base))) continue
-    const fits = models.filter((m) => m.kind === 'image' && m.installed && m.runnable && (m.lora_bases ?? []).includes(base))
+    const fits = models.filter((m) => m.kind === 'image' && m.installed && m.runnable && m.usable !== false && (m.lora_bases ?? []).includes(base))
     if (fits.length) out.push(fits.find((m) => m.id === active) ?? fits[0])
   }
   return out
@@ -772,7 +826,7 @@ export function startCandidates(models: ModelInfo[], cards: StudioCharacter[] = 
 /** Womit das Hauptbild einer Karte mit LoRA entsteht (wie studio._card_look): ihr eigenes Modell, wenn eine LoRA passt,
  *  sonst das geladene, zu dem die meisten passen; keins: undefined */
 export function cardMainModel(c: StudioCharacter, models: ModelInfo[], active?: string | null): ModelInfo | undefined {
-  const own = models.find((m) => m.id === c.settings?.model_id)
+  const own = models.find((m) => m.id === c.settings?.model_id && m.usable !== false)
   if (own && cardLoras(c, own, models).length) return own
   let best: ModelInfo | undefined
   let bestFit = 0
@@ -788,13 +842,14 @@ export function cardMainModel(c: StudioCharacter, models: ModelInfo[], active?: 
 
 /** Fehlt jedes Bildmodell für Startbilder: das, das man laden sollte (Qwen-Image-2512 zuerst, Apache-2.0 und ohne
  *  Freigabe auf Hugging Face) */
-export function startImageNeed(models: ModelInfo[]): ModelInfo | undefined {
-  if (!models.length || startImageModel(models)) return undefined
+export function startImageNeed(models: ModelInfo[], active?: string | null): ModelInfo | undefined {
+  if (!models.length || startImageModel(models, undefined, undefined, active)) return undefined
   return bestModelFor({ lane: 'video', kind: 'image' } as StudioScene, models)
 }
 /** Bildmodell für „Startbild erzeugen“ wie studio._start_image_model: mit Karten in der Szene das, das die meisten
  *  zusammen hält (LoRA oder Bilder), bei Gleichstand das, zu dem mehr ihrer LoRAs passen; ohne Karten entscheidet das Aussehen des
- *  Projekts, ohne p und s das erste geladene der Familien */
+ *  Projekts, ohne p und s das erste geladene der Familien. Ist keine davon da (nur SDXL, Z-Image …), rechnet der Server mit dem
+ *  aktiven Bildmodell; bis 1.9.15 verlangte der große Knopf dann trotzdem erst einen Download */
 export function startImageModel(models: ModelInfo[], p?: StudioProject, s?: StudioScene, active?: string | null): ModelInfo | undefined {
   const off: string[] = s?.params?.loras_off ?? []
   const cards = (p?.characters ?? []).filter((c) => (s?.params?.characters ?? []).includes(c.id)
@@ -812,22 +867,22 @@ export function startImageModel(models: ModelInfo[], p?: StudioProject, s?: Stud
       bestFit = fit
     }
   }
-  return best
+  return best ?? models.find((m) => m.id === active && m.kind === 'image' && m.installed && m.runnable && m.usable !== false)
 }
 
-/** Bildgröße im Seitenverhältnis des Projekts wie studio._image_size */
+/** Bildgröße im Seitenverhältnis des Projekts wie studio._image_size (preselect.image_size) */
 export function imageSize(p: StudioProject, model: ModelInfo | undefined): { width: number; height: number } {
   const rec = model?.features?.recommended?.size
   const target = rec ? rec[0] * rec[1] : 1_048_576
   const { width: w, height: h } = p.settings
-  const scale = Math.sqrt(target / (w * h))
-  const fit = (x: number) => Math.min(2048, Math.max(256, Math.floor((x * scale) / 16) * 16))
+  const scale = Math.min(Math.sqrt(target / (w * h)), (model?.features?.max_side ?? 2048) / Math.max(w, h))
+  const fit = (x: number) => Math.max(256, Math.floor((x * scale + 1e-6) / 16) * 16)
   return { width: fit(w), height: fit(h) }
 }
 
 /** Schätzanfragen für „Startbild erzeugen“ (zwei Varianten je Szene) */
-export function startImageItems(p: StudioProject, models: ModelInfo[], scenes: StudioScene[]) {
-  const picks = scenes.map((s) => startImageModel(models, p, s))
+export function startImageItems(p: StudioProject, models: ModelInfo[], scenes: StudioScene[], active?: string | null) {
+  const picks = scenes.map((s) => startImageModel(models, p, s, active))
   if (!scenes.length || picks.some((m) => !m)) return null
   return picks.map((m) => ({ kind: 'txt2img', params: { model_id: m!.id, ...imageSize(p, m), batch_size: 2 } }))
 }

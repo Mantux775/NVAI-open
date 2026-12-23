@@ -28,8 +28,8 @@ Measured with a man walking toward the camera, face about 105 px at 1344 × 768:
    for the eyes. This is the most reliable fix when the shot allows it.
 2. **Draft, then final.** Check a take quickly as a draft and render the best one again at the final size with the
    same seed. In NVAI-open: under a finished video "⇧ Render final" (Generate), or "⇧ Final" at the scene (Studio).
-   MiniMax H3: draft 1344 × 768, final 1920 × 1088 (on a 16 GB card measured for 3 s in about 11 minutes with the preselected
-   20 steps, 15.1 GB of video memory; cards with more memory carry longer clips, not measured). LTX-2.5: draft 1280 × 704 in the standard
+   MiniMax H3: draft 1344 × 768, final 1920 × 1056 as "Best picture" (two passes; 5.2 s in about 6½ minutes on a 16 GB
+   card, up to 7.3 s in one piece). LTX-2.5: draft 1280 × 704 in the standard
    way (5 s in about 75 s), final 1920 × 1088 with best quality (DFR, 5 s in about 5½ minutes). The final take is
    similar to the draft, not identical: the noise changes with the size.
 3. **Recompute the face.** Under a finished image or video "☺ Recompute face" (Generate), or under the takes of a
@@ -98,8 +98,8 @@ only the clothes and the tool change. Everything works in the NVAI-open interfac
    each role uses a little more than one second.
 5. **Generate scene 1** at the draft size (MiniMax 1344 × 768) and check it: walk, face, motion. If the take fits,
    "☺ Recompute face" under the takes, with the photo from step 1 (the field usually fills itself). The new take has
-   clean eyes and the face of the photo. Put the take into the edit. (Instead of recomputing, "⇧ Final" at
-   1920 × 1088 with the same seed also works, but takes about 18 instead of 1 to 2 minutes.)
+   clean eyes and the face of the photo. Put the take into the edit. (Instead of recomputing, "⇧ Final" with the
+   same seed also works, but takes several minutes instead of 1 to 2.)
 6. **Cut point.** Trim the clip in the edit to its length, about 1.0 s. If the person comes toward the camera fast,
    rather shorter, or they are too close by the last role. Right-click the last frame of the clip → "Still image here
    into the media".

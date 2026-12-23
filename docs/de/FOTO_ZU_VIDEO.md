@@ -100,7 +100,7 @@ jeder neue Versuch das Foto. Vier Bilder in 896 × 1152 dauerten mit FLUX 3 83 s
 
 ## Tipps aus unseren Tests
 
-- **Das Gesicht mit einem Endbild halten.** „Schleife: das Startbild ist auch das Endbild“ anhaken und die
+- **Das Gesicht mit einem Endbild halten.** Den Weg „Schleife“ wählen (das Startbild ist auch das Endbild) und die
   Kamera ruhig lassen, oder ein Endbild mitgeben, das FLUX 3 aus dem Startbild bearbeitet hat. In einer
   Nahaufnahme blieb das Gesicht so die ganzen 5 s das der Person; nur mit Startbild fuhr die Kamera nach einer
   Sekunde heran, und LTX-2.5 zeichnete das Gesicht neu. Der Preis: Was in beiden Bildern gleich ist, steht still,

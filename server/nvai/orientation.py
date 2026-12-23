@@ -3,17 +3,55 @@ usen in der nvai integrieren, was die möglichst beste quallität auf vorhandene
 Zeit“): je Aufgabe die gemessenen Wege in der Reihenfolge der Qualität, mit Einstellungen, Grenzen und Fallen.
 
 `pick` wählt daraus den besten Weg, der auf dieser Karte geht: Modellfamilie vorhanden oder ladbar, Lizenz bestätigt,
-Rechenweg verfügbar (tela nur auf NVIDIA RTX 30/40/50). Die Zeit für genau diesen Aufruf liefert danach estimate.one,
-damit sie auf jeder Karte stimmt. Alle Texte hier sind gemessen (notizen/, docs/SETTINGS.md, docs/MINIMAX_QUALITY.md);
-was ungemessen ist, sagt der Text. Die Ausgabe geht an Agenten, darum englisch.
+Rechenweg verfügbar (tela nur auf NVIDIA RTX 30/40/50). Größe, Länge und Qualität kommen aus der Vorwahl des Modells für
+diese Karte (features.recommended, seit 1.9.16; vorher nannte sie auch einer Radeon 1080p mit DFR). Die Zeit für genau
+diesen Aufruf liefert danach estimate.one, damit sie auf jeder Karte stimmt. Alle Texte hier sind gemessen (notizen/,
+docs/SETTINGS.md, docs/MINIMAX_QUALITY.md); was ungemessen ist, sagt der Text. Die Ausgabe geht an Agenten, darum
+englisch.
 """
 from __future__ import annotations
 
 from typing import Any
 
 # path: family (Modellfamilie im Katalog), kind, tool (MCP-Werkzeug), params (Vorschlag für den Aufruf), settings, measured
-# (Bezug RTX 5060 Ti 16 GB), limits; needs_license (Lizenz des Modells muss bestätigt sein), nvidia (nur NVIDIA, Rechenweg
-# tela bzw. NVFP4/INT8-Kerne).
+# (Bezug RTX 5060 Ti 16 GB), limits; needs_license (Lizenz des Modells muss bestätigt sein), nvidia (nur RTX 30/40/50,
+# Rechenweg tela); vulkan (seit 1.9.16: Weg für Karten ohne CUDA und ROCm; wo es das Modell nicht gibt, fällt er weg, und
+# vorn steht er nur, wenn es auf der Karte empfohlen ist).
+_VK_LTX = {"family": "ltx25_gguf", "vulkan": True, "kind": "video", "tool": "generate_video",
+           "params": {"width": 832, "height": 480, "seconds": 2},
+           "settings": "LTX-2.5 with sound through the Vulkan engine, for cards without CUDA or ROCm: from text or a start "
+                       "image; no DFR, no end image, no chain. suggested_params hold the preselection for this card. Name "
+                       "loud sound sources and the background motion.",
+           "measured": "RTX 5060 Ti through Vulkan: 2 s at 832 x 480 in 56 s; other cards see estimate.",
+           "limits": "Needs about 26 GB of system RAM."}
+_VK_WAN22 = {"family": "wan22_gguf", "vulkan": True, "kind": "video", "tool": "generate_video",
+             "params": {"width": 832, "height": 480, "seconds": 2},
+             "settings": "Wan 2.2 TI2V 5B through the Vulkan engine, from text or a start image, without sound. Describe the "
+                         "motion explicitly.",
+             "measured": "RTX 5060 Ti through Vulkan: 2 s at 832 x 480 with 8 steps in 50 s; the default steps take "
+                         "longer, see estimate.", "limits": "No sound."}
+_VK_WAN = {"family": "wan", "ids": ("wan21-t2v-1.3b",), "vulkan": True, "kind": "video", "tool": "generate_video",
+           "params": {"width": 832, "height": 480, "seconds": 2},
+           "settings": "Wan 2.1 T2V 1.3B through the Vulkan engine: small and light, text only.",
+           "measured": "RTX 5060 Ti through Vulkan: 2 s at 832 x 480 in about 3 min.", "limits": "No start image, no sound."}
+_VK_FLUX3 = {"family": "flux3_gguf", "vulkan": True, "kind": "image", "tool": "generate_image",
+             "params": {"width": 1024, "height": 1024},
+             "settings": "FLUX 3 Klein through the Vulkan engine: the most detail on these cards, up to four reference "
+                         "images. No prompt upsampler here: write full sentences.",
+             "measured": "Comparison card without matrix units and FP16: 1024 x 1024 in 91 s, with a reference in 4 min.",
+             "limits": "License: commercial only below 5 million USD revenue, check every image."}
+_VK_FLUX2 = {"family": "flux2_klein", "vulkan": True, "kind": "image", "tool": "generate_image",
+             "params": {"width": 1024, "height": 1024},
+             "settings": "FLUX.2 Klein 4B through the Vulkan engine: fast, takes reference images. Full sentences.",
+             "measured": "Comparison card without matrix units and FP16: 1024 x 1024 in 20 s, with a reference in 38 s.",
+             "limits": ""}
+_VK_ZIMAGE = {"family": "zimage_turbo", "vulkan": True, "kind": "image", "tool": "generate_image",
+              "params": {"width": 1024, "height": 1024},
+              "settings": "Z-Image Turbo through the Vulkan engine: photographs and lettering. Text in quotation marks with "
+                          "place and kind.",
+              "measured": "Comparison card without matrix units and FP16: 1024 x 1024 in 59 s.",
+              "limits": "Text to image only."}
+_STYLED = {"kind": "image", "tool": "cast_generate", "params": {"role": "main", "count": 2}}
 TASKS: dict[str, dict[str, Any]] = {
     "talking_closeup": {
         "title": "Calm close-up or medium shot with speech and sound, 2 to 7 s",
@@ -37,10 +75,12 @@ TASKS: dict[str, dict[str, Any]] = {
                        "in windows and the picture jumps at the borders."},
             {"family": "ltx25", "kind": "video", "tool": "generate_video",
              "params": {"width": 1920, "height": 1088, "seconds": 5, "quality": "dfr"},
-             "settings": "LTX-2.5 with sound, DFR at 1920 x 1088 (INT8 attention preselected). Prompt: one paragraph, "
+             "settings": "LTX-2.5 with sound at the preselected size and quality (NVIDIA with 16 GB: 1920 x 1088 with DFR; "
+                         "INT8 attention preselected). Prompt: one paragraph, "
                          "shot, place and light, action, people, camera, then the sound; spoken words in quotes.",
              "measured": "RTX 5060 Ti 16 GB, 5 s at 1920 x 1088: standard about 160 s, DFR about 330 s.",
              "limits": "On 16 GB up to 5 s at 1080p or 6 s at 1920 x 832 per clip; join clips with chain_asset_id."},
+            _VK_LTX,
         ],
         "avoid": ["faces below about 150 to 200 px (eyes go wrong with every model): plan closer",
                   "fast head turns and jumping cameras (eyes smear)",
@@ -54,7 +94,8 @@ TASKS: dict[str, dict[str, Any]] = {
         "paths": [
             {"family": "ltx25", "kind": "video", "tool": "generate_video",
              "params": {"width": 1920, "height": 1088, "seconds": 5, "quality": "dfr"},
-             "settings": "LTX-2.5 DFR at 1920 x 1088 with a start image that already shows everything the clip shows "
+             "settings": "LTX-2.5 at the preselected size and quality (NVIDIA with 16 GB: 1920 x 1088 with DFR) with a "
+                         "start image that already shows everything the clip shows "
                          "(make it with flux3 or qwenimage, let the user choose). Name loud sound sources and the "
                          "background motion (water, smoke, people), otherwise it stands still.",
              "measured": "RTX 5060 Ti 16 GB: 5 s at 1080p DFR about 330 s; with a start image about 242 s at 1920 x 832.",
@@ -67,6 +108,7 @@ TASKS: dict[str, dict[str, Any]] = {
                          "completely and fix the camera (guide('minimax')).",
              "measured": "RTX 5060 Ti 16 GB, 5.2 s at 1344 x 768 in 4:26 min (NVFP4).",
              "limits": "Small faces and fast motion stayed soft in a chase test on 16 GB."},
+            _VK_LTX, _VK_WAN22, _VK_WAN,
         ],
         "avoid": ["small faces in wide shots", "thin objects crossing people (they merge)",
                   "flags and rifles moving at the same time"],
@@ -87,6 +129,7 @@ TASKS: dict[str, dict[str, Any]] = {
              "params": {"width": 1920, "height": 1088, "seconds": 5, "quality": "dfr"},
              "settings": "Fallback with sound; keep the motion moderate.",
              "measured": "Smeared bodies in fast gymnastics in the test.", "limits": ""},
+            _VK_WAN22, _VK_LTX, _VK_WAN,
         ],
         "avoid": ["MiniMax H3 for fast turns (slow-motion tendency, smearing)"],
         "guide": "video",
@@ -107,6 +150,8 @@ TASKS: dict[str, dict[str, Any]] = {
              "measured": "10 s at 1344 x 768 in one pass in 11:16 min (tela NVFP4); 10 s at 1080p ran in two windows "
                          "and jumped at 5.9 s.",
              "limits": "Beyond the one-pass length the picture jumps at the window borders."},
+            {**_VK_LTX, "settings": "Several clips cut together: the Vulkan engine has no chain (no frames carried over), so "
+                                    "change the framing at every cut."},
         ],
         "avoid": ["one long MiniMax take at 1080p in one pass on 16 GB (window jump from 5.9 s)"],
         "guide": "studio",
@@ -119,6 +164,7 @@ TASKS: dict[str, dict[str, Any]] = {
              "settings": "Qwen-Image-2512, 50 steps, CFG 4; native formats (1328 x 1328, 1056 x 1584, 1584 x 1056); "
                          "name construction explicitly; hires=True for hands and faces.",
              "measured": "RTX 5060 Ti: 1024 x 1024 about 98 s, 1328 x 1328 about 197 s.", "limits": "Apache-2.0."},
+            _VK_FLUX3, _VK_FLUX2, _VK_ZIMAGE,
         ],
         "avoid": ["weight brackets (no CLIP model)", "counting objects instead of arranging them"],
         "guide": "images",
@@ -133,6 +179,7 @@ TASKS: dict[str, dict[str, Any]] = {
             {"family": "moss_image", "kind": "image", "tool": "generate_image", "params": {"width": 1024, "height": 1024},
              "settings": "Posters and layouts; describe the finished picture, set line breaks yourself.",
              "measured": "1 MP in about 51 s.", "limits": "Text to image only."},
+            _VK_ZIMAGE, _VK_FLUX3,
         ],
         "avoid": [], "guide": "images",
     },
@@ -147,6 +194,7 @@ TASKS: dict[str, dict[str, Any]] = {
              "limits": "License: commercial only below 1 million USD revenue, check every image."},
             {"family": "qwenimage", "kind": "image", "tool": "generate_image", "params": {"width": 1328, "height": 1328},
              "settings": "With hires=True for people.", "measured": "about 197 s at 1328 x 1328.", "limits": ""},
+            _VK_FLUX3, _VK_ZIMAGE, _VK_FLUX2,
         ],
         "avoid": ["leaving the framing open (the head was cut off in 3 of 3)"], "guide": "images",
     },
@@ -158,8 +206,30 @@ TASKS: dict[str, dict[str, Any]] = {
              "settings": "FLUX 3 Klein with reference_asset_ids; say what changes and what stays.",
              "measured": "Editing with a reference about 45 s at 1 MP.",
              "limits": "License: commercial only below 5 million USD revenue, check every image."},
+            _VK_FLUX3, _VK_FLUX2,
         ],
         "avoid": ["results as the template for the next image: always the original photo"], "guide": "images",
+    },
+    "animated_character": {
+        "title": "A person from a photo as a drawn or 3D animated character, one look in every view and scene of a film",
+        "aliases": ("cartoon_character", "animated_film", "animation", "cartoon", "art_style", "style", "stylize"),
+        "paths": [
+            {"family": "flux3", **_STYLED,
+             "settings": "In a Studio project: studio_command project.update {style: 'anim3d'} (ids: cast_generate), "
+                         "character.add {name, kind: 'person', refs: [photo], description}, the description from "
+                         "expand_prompt(target='describe', reference_asset_ids=[photo]). cast_generate role main (let the "
+                         "user choose), then closeup, front, three_quarter, profile, back. Scenes: params.characters, "
+                         "studio_start_image, then LTX-2.5; the style goes into every prompt by itself.",
+             "measured": "RTX 5060 Ti 16 GB, FLUX 3 Klein NVFP4: about 30 s per picture; two children from photos stayed "
+                         "recognizable in all five views and in a scene together (four references).",
+             "limits": "License: commercial only below 5 million USD revenue, check every image."},
+            {**_VK_FLUX3, **_STYLED},
+        ],
+        "avoid": ["a picture of another person as the style reference (3 of 3 came out as that person): put its style into "
+                  "words with expand_prompt(target='style')",
+                  "naming features that may not be there (glasses, beard): they get drawn",
+                  "names of studios, artists or films in prompts"],
+        "guide": "images",
     },
     "sound_effect": {
         "title": "Sound effect or ambience",
@@ -220,19 +290,61 @@ def task_key(task: str) -> str | None:
     return None
 
 
-def _best_in_family(models: list[dict[str, Any]], family: str, ids: tuple[str, ...] = ()) -> dict[str, Any] | None:
-    """Die Fassung einer Familie für diese Karte: installiert und empfohlen, sonst empfohlen, sonst installiert. Nennt
-    der Weg Modelle ausdrücklich (`ids`, etwa Wan 2.2 A14B statt einer Mischung derselben Familie), nur diese."""
-    rows = [m for m in models if m.get("family") == family and m.get("kind") != "lora"]
+def _family_rows(models: list[dict[str, Any]], path: dict[str, Any]) -> list[dict[str, Any]]:
+    """Die Modelle eines Weges. Nennt er welche ausdrücklich (`ids`, etwa Wan 2.2 A14B statt einer Mischung derselben
+    Familie), nur diese, geladene zuerst."""
+    rows = [m for m in models if m.get("family") == path["family"] and m.get("kind") != "lora"]
+    ids = path.get("ids") or ()
     if ids:
-        named = [m for i in ids for m in rows if m["id"] == i]
-        rows = sorted(named, key=lambda m: not m.get("installed"))
+        rows = sorted((m for i in ids for m in rows if m["id"] == i), key=lambda m: not m.get("installed"))
+    return rows
+
+
+def _best_in_family(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Die Fassung für diese Karte: installiert und empfohlen, sonst empfohlen, sonst installiert, sonst die erste; None,
+    wenn hier keine rechnet."""
+    rows = [m for m in rows if m.get("usable", True) is not False]
     for test in (lambda m: m.get("installed") and m.get("recommended"), lambda m: m.get("recommended"),
-                 lambda m: m.get("installed") and m.get("runnable", True), lambda m: m.get("usable", True)):
+                 lambda m: m.get("installed") and m.get("runnable", True), lambda m: True):
         hit = [m for m in rows if test(m)]
         if hit:
             return hit[0]
     return None
+
+
+def _preselected(path: dict[str, Any], model: dict[str, Any]) -> dict[str, Any]:
+    """Größe, Länge und Qualität aus der Vorwahl des Modells für diese Karte statt der Werte der Tabelle."""
+    feats = model.get("features") or {}
+    rec = feats.get("recommended") or {}
+    p = dict(path["params"])
+    if rec.get("size") and "width" in p:
+        p["width"], p["height"] = rec["size"]
+    if path["kind"] == "video":
+        if rec.get("quality") or not feats.get("dfr"):
+            p.pop("quality", None)
+        if rec.get("quality") and rec["quality"] != "standard":
+            p["quality"] = rec["quality"]
+        if rec.get("seconds"):
+            p["seconds"] = rec["seconds"]
+        elif feats.get("default_frames") and feats.get("fps"):
+            p["seconds"] = round((feats["default_frames"] - 1) / feats["fps"], 1)
+    return p
+
+
+def _card_note(path: dict[str, Any], model: dict[str, Any]) -> str:
+    """Warum die Vorwahl auf dieser Karte unter der Tabelle liegt (LTX-2.5 mit DFR in 1080p)."""
+    feats = model.get("features") or {}
+    p = path["params"]
+    if path["family"] != "ltx25" or not p.get("width"):
+        return ""
+    size = f"{p['width']} x {p['height']}"
+    if feats.get("size_caution"):
+        return (f"This card: {size} in standard quality is the largest that ran safely on a Radeon; a 1080p run ended in a "
+                "Windows crash. Leave size and quality open.")
+    if feats.get("dfr_caution"):
+        return (f"This card: {size} in standard quality. DFR at 1080p needs 16 GB of graphics memory; with 8 and 12 GB a 5 s "
+                "clip was not finished after 15 minutes. Leave size and quality open.")
+    return ""
 
 
 def pick(task: str, models: list[dict[str, Any]], device: dict[str, Any]) -> dict[str, Any]:
@@ -242,21 +354,32 @@ def pick(task: str, models: list[dict[str, Any]], device: dict[str, Any]) -> dic
         return {"ok": False, "error": f"unknown task: {task}",
                 "tasks": {k: v["title"] for k, v in TASKS.items()}}
     spec = TASKS[key]
-    nvidia = (device.get("vendor") or "").lower() == "nvidia"
+    tela = device["tela"] if "tela" in device else (device.get("vendor") or "").lower() == "nvidia"
+    vulkan = device.get("path") == "vulkan"
     chosen: dict[str, Any] | None = None
     alternatives: list[dict[str, Any]] = []
     for path in spec["paths"]:
-        model = _best_in_family(models, path["family"], tuple(path.get("ids") or ()))
+        rows = _family_rows(models, path)
+        model = _best_in_family(rows)
+        # Vulkan-Wege nur, wo es ihre Modelle gibt; Wan 2.1 rechnet auf anderen Karten auch, ist dort aber kein Weg
+        if path.get("vulkan") and (model is None or not (vulkan or model.get("workflow", "").endswith("_sdcpp"))):
+            continue
         blocked = ""
         if model is None:
-            blocked = "no model of this family in the catalog"
-        elif path.get("nvidia") and not nvidia:
+            note = (rows[0].get("gpu_note") or "") if rows else ""
+            blocked = (note if "not compute" in note.lower() else f"does not compute on this card: {note}") if note else (
+                "does not compute on this card" if rows else "no model of this family in the catalog")
+        elif path.get("nvidia") and not tela:
             blocked = "needs an NVIDIA RTX 30/40/50 for the measured engine (tela)"
         elif path.get("needs_license") and not model.get("license_confirmed"):
             blocked = "its license is not confirmed (only the user can confirm it under Models)"
+        elif path.get("vulkan") and not model.get("recommended"):
+            blocked = "not recommended on this computer (see gpu_note)"
         # MiniMax H3 mit den Dateien von „Bestes Bild“ (seit 1.9.15): dessen Format und Zeit statt des einen Durchgangs
         if path.get("refine") and ((model or {}).get("features") or {}).get("refine"):
             path = {**path, **path["refine"]}
+        elif model is not None and not path.get("nvidia"):
+            path = {**path, "params": _preselected(path, model)}
         row = {"model_id": model["id"] if model else None, "name": model.get("name") if model else None,
                "installed": bool(model and model.get("installed")), "tool": path["tool"],
                "suggested_params": {**path["params"], **({"model_id": model["id"]} if model else {})},
@@ -264,6 +387,8 @@ def pick(task: str, models: list[dict[str, Any]], device: dict[str, Any]) -> dic
                "kind": path["kind"], **({"clip_s": path["clip_s"]} if path.get("clip_s") else {})}
         if model and model.get("gpu_note"):
             row["gpu_note"] = model["gpu_note"]
+        if model and (note := _card_note(path, model)):
+            row["card_note"] = note
         if chosen is None and not blocked:
             chosen = row
         else:

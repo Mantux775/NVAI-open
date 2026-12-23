@@ -13,12 +13,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, SPEECH_LANGUAGES, type Asset, type SongSeparation, type SpeechLanguage, type StudioProject, type WizardModel, type WizardPlan, type WizardRole } from '../api'
 import { hfGuideUrl } from '../components/GatedNotice'
+import { StylePicker, projectStyle, useStyles } from '../components/StylePicker'
+import { NumSlider } from '../components/NumSlider'
 import { LabelRect, PrintTips } from '../components/PrintRestore'
 import { fmtDuration } from '../components/HardwareInfo'
+import type { DlState, Downloads } from '../downloads'
+import { startRunsOf } from '../flow/studio/logic'
+import { errorParts } from '../components/ErrorText'
 import { getLang, locale, t } from '../i18n'
 
 export type PathId = 'music' | 'oneshot' | 'print' | 'story' | 'scenario' | 'narration' | 'character' | 'face' | 'animation'
-type StyleId = 'film' | 'anim3d' | 'cartoon' | 'ink' | 'anime'
+/** Stil aus der Liste des Servers (server/nvai/styles.py); 'film' ist der einzige, der Menschen fotografiert zeigt */
+type StyleId = string
 type MoodId = 'dramatic' | 'happy' | 'cool' | 'calm' | 'tense'
 type FramingId = 'wide' | 'medium' | 'close' | 'detail' | 'behind'
 type VoiceId = 'warm_female' | 'calm_male' | 'old_rough' | 'young_bright'
@@ -255,11 +261,32 @@ const PATHS: PathDef[] = [
   },
 ]
 
+const filled = (s: SceneDraft) => !!(s.action.trim() || s.line.trim())
+
+/** Geschriebenes in die Szenen eines anderen Wegs mitnehmen (seit 1.9.16). Drehbuch-Texte nicht: Sie sind fertige
+ *  Bild-Prompts, die anderen Wege bauen Ausschnitt, Ort und Licht selbst davor. */
+function carry(from: SceneDraft[], was: PathDef, p: PathDef, cast: boolean): SceneDraft[] {
+  if (was.scenario || p.scenario || !from.some(filled)) return p.scenes(undefined, cast)
+  return p.scenes(from.length, cast).map((x, i) => ({
+    ...x, action: from[i].action, line: p.lines === 'none' ? '' : from[i].line, framing: from[i].framing,
+    ...(was.song || p.song ? {} : { seconds: from[i].seconds }),
+  }))
+}
+
+/** Länge auf das Raster des Songs: ganze Einheiten, 1,9 bis 4 s (Studio-Hinweis: über 5 s in 1080p auf 16 GB rund 20 min
+ *  je Clip; im Music Clip waren Einstellungen 2 bis 4 s lang) */
+function snapTo(x: number, unit: number): number {
+  let n = Math.max(1, Math.round(x / unit))
+  while (n * unit > SONG_MAX_S && n > 1) n--
+  while (n * unit < SONG_MIN_S) n++
+  return Math.round(n * unit * 1000) / 1000
+}
+const onGrid = (list: SceneDraft[], unit: number | null) => (unit ? list.map((x) => ({ ...x, seconds: snapTo(x.seconds, unit) })) : list)
+
 /** Anzahl ändern, ohne Geschriebenes zu verlieren: Ist noch nichts geschrieben, passen die Hinweise neu zur Anzahl;
  *  sonst kommen neue Szenen vor die letzte (das Ende bleibt das Ende), und entfernt werden nur leere, zuerst aus der
  *  Mitte von hinten. Sind zu viele beschrieben, bleibt die Liste länger als gewünscht. */
 function resizeScenes(list: SceneDraft[], n: number, p: PathDef, cast: boolean): SceneDraft[] {
-  const filled = (s: SceneDraft) => !!(s.action.trim() || s.line.trim())
   const tpl = p.scenes(n, cast)
   if (!list.some(filled)) return tpl
   if (list.length === 1 && n > 1) return [list[0], ...tpl.slice(1)]
@@ -272,35 +299,6 @@ function resizeScenes(list: SceneDraft[], n: number, p: PathDef, cast: boolean):
     out.splice(i, 1)
   }
   return out
-}
-
-const STYLES: Record<StyleId, { label: string; image: string; video: string }> = {
-  film: {
-    label: t('Realfilm', 'Live action'),
-    image: 'Cinematic film still, photographed with natural light, realistic detail.',
-    video: 'A cinematic live-action shot with natural light and realistic detail.',
-  },
-  anim3d: {
-    label: t('3D-Animation', '3D animation'),
-    image: '3D animated film still in the style of a modern animated feature film, soft warm lighting, rich colors.',
-    video: 'A 3D animated film scene in the style of a modern animated feature film, soft warm lighting.',
-  },
-  cartoon: {
-    label: t('Zeichentrick', 'Cartoon'),
-    image: 'Hand-drawn 2D cartoon frame with clean black ink lines and flat colors, simple and expressive. No glossy highlights, no lens flare.',
-    video: 'A hand-drawn 2D cartoon animation with clean black ink lines and flat colors.',
-  },
-  // Tusche: der Look des Kurzfilms (docs/SHORT_FILM.md), schwarz-weiß mit grauer Schraffur auf dunklem Grund
-  ink: {
-    label: t('Tusche', 'Ink'),
-    image: 'Hand-drawn 2D cartoon frame, mostly black and white, with imperfect, slightly wobbly black ink lines and a few loose grey hatching strokes, on a diffuse black background with a faint grey glow.',
-    video: 'A hand-drawn 2D cartoon animation, mostly black and white, with imperfect, slightly wobbly black ink lines and flat grey shading on a diffuse black background.',
-  },
-  anime: {
-    label: t('Anime', 'Anime'),
-    image: 'Anime illustration with clean line art and soft cel shading.',
-    video: 'An anime-style animation with clean line art and soft cel shading.',
-  },
 }
 
 const MOODS: Record<MoodId, { label: string; light: string; music: string; musicLabel: string }> = {
@@ -394,8 +392,8 @@ const STEP_HELP: Record<StepId, string> = {
     'Voice and music are made on your computer. The video model makes the sounds by itself.'),
   models: t('Vorgewählt sind die besten Modelle für deine Karte; je Aufgabe kannst du ein anderes wählen. Die besten brauchen länger, sehen aber am besten aus.',
     'The best models for your card are preselected; you can pick another one for each task. The best ones take longer but look best.'),
-  create: t('Zuerst die Startbilder: Sie gehen schnell und legen fest, wie jede Szene aussieht. Gefällt eins nicht, nimm das andere.',
-    'Start images first: they are quick and decide how each scene looks. If you don\'t like one, take the other.'),
+  create: t('Zuerst die Startbilder: Sie gehen schnell und legen fest, wie jede Szene aussieht. Gefällt eins nicht, nimm das andere; „↻ Neu“ rechnet zwei neue.',
+    'Start images first: they are quick and decide how each scene looks. If you don\'t like one, take the other; "↻ New" makes two new ones.'),
 }
 
 const SONG_HELP = t('Dein Song ist der Ton des Videos: Er läuft im Schnitt auf A1, die Clips liegen stumm darüber. Wer singt, bekommt seinen Abschnitt, damit die Lippen passen.',
@@ -415,14 +413,15 @@ const ROLE_LABEL: Record<WizardRole, string> = {
   image: t('Bilder', 'Images'), video: t('Videos', 'Videos'), speech: t('Stimme', 'Voice'), music: t('Musik', 'Music'),
 }
 
-/** Ein Download aus dem Assistenten: Auftrag, Fortschritt (0 bis 1), Fehler */
-interface Fetch { job: string | null; progress: number; error: string | null; done: boolean }
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 /** Sekunden mit einer Nachkommastelle in der Schreibweise der Oberfläche (16,2) */
 const secText = (x: number) => (Math.round(x * 10) / 10).toLocaleString(locale())
 /** Dauer als m:ss (2:33) */
 const mss = (x: number) => `${Math.floor(x / 60)}:${String(Math.round(x % 60)).padStart(2, '0')}`
+
+/** Welche dieser Szenen noch nichts haben und auf nichts warten */
+const openScenes = (p: StudioProject, ids: string[]) =>
+  p.scenes.filter((x) => ids.includes(x.id) && !x.take && !x.jobs.length && !x.waiting_for).map((x) => x.id)
 
 async function waitJob(id: string): Promise<Asset[]> {
   for (;;) {
@@ -465,83 +464,298 @@ async function toEnglish(texts: string[]): Promise<string[]> {
   return out
 }
 
+/** Eine Zeile im letzten Schritt. own = fertige Angaben fürs Startbild, null = die Szene setzt die vorige fort. Stand,
+ *  Varianten und Wahl stehen am Projekt (scene.start_run, seit 1.9.16): Sie überstehen Schließen und Neuladen. */
 interface BoardItem {
   sceneId: string
-  /** null: diese Szene bekommt kein eigenes Startbild (setzt die vorige fort) */
-  job: string | null
-  variants: Asset[]
-  chosen: string | null
-  error: string | null
+  own: NonNullable<Parameters<typeof api.studioStartImage>[2]> | null
 }
 
-export function Wizard({ project, onClose, onOpenProject, onDone, startPath, insertAt }: {
+// ------------------------------------------------------------------------------------------- Eingaben merken
+interface SongInfo { bpm: number; bpm_double: number; bar_s: number; grid_s: number; first_downbeat_s: number; duration_s: number }
+/** Was der Assistent im Projekt angelegt hat. Scheitert „Projekt anlegen“ mittendrin, räumt der nächste Versuch das zuerst
+ *  weg: vorher standen danach Szenen, Sätze, Musik und Figur doppelt im Projekt */
+interface Made { scenes: string[]; characters: string[]; clips: string[] }
+const NOTHING_MADE: Made = { scenes: [], characters: [], clips: [] }
+/** Szenen und Schalter eines Wegs, während ein anderer gewählt ist */
+interface Parked { scenes: SceneDraft[]; style: StyleId; useCharacter: boolean; music: boolean; storyNote: string | null }
+
+/** Alles, was im Assistenten eingegeben wurde oder entstanden ist (seit 1.9.16). Es liegt im Browser, bis die Videos
+ *  laufen: Vorher waren zwanzig Szenentexte weg, sobald jemand neben das Fenster klickte. */
+interface Entries {
+  step: StepId
+  pathId: PathId
+  idea: string
+  place: string
+  style: StyleId
+  mood: MoodId
+  portrait: boolean
+  useCharacter: boolean
+  charName: string
+  look: string
+  refAsset: Asset | null
+  drafts: Asset[]
+  chosenDraft: string | null
+  /** laufende Aufträge der Figur-Entwürfe */
+  draftJobs: string[]
+  scenes: SceneDraft[]
+  product: Asset | null
+  productMask: string | null
+  productName: string
+  targetSeconds: number
+  song: Asset | null
+  songInfo: SongInfo | null
+  songFrom: number
+  songSep: SongSeparation | null
+  storyNote: string | null
+  voice: VoiceId
+  lang: SpeechLanguage
+  music: boolean
+  musicPick: MusicId | null
+  musicText: string | null
+  best: boolean
+  choice: Partial<Record<WizardRole, string>>
+  board: BoardItem[]
+  /** Projekt, in dem schon etwas angelegt ist */
+  project: string | null
+  made: Made
+  parked: Partial<Record<PathId, Parked>>
+}
+
+function fresh(pathId: PathId, step: StepId, portrait: boolean): Entries {
+  const p = PATHS.find((x) => x.id === pathId) ?? PATHS[0]
+  const cast = p.character !== 'optional'
+  return {
+    step, pathId: p.id, idea: '', place: '', style: p.style, mood: 'dramatic', portrait,
+    useCharacter: cast, charName: '', look: '', refAsset: null, drafts: [], chosenDraft: null, draftJobs: [],
+    scenes: p.scenes(undefined, cast), product: null, productMask: null, productName: '', targetSeconds: 60,
+    song: null, songInfo: null, songFrom: 0, songSep: null, storyNote: null,
+    // Sprache der Sätze: die der Oberfläche (Türkisch spricht Chatterbox, der Plan schlägt es dann vor)
+    voice: 'warm_female', lang: SPEECH_LANGUAGES.find((l) => l.id === getLang())?.id ?? 'auto',
+    // Musikvideo: der Song ist die Musik, keine erzeugte dazu
+    music: !p.song, musicPick: null, musicText: null, best: true, choice: {},
+    board: [], project: null, made: NOTHING_MADE, parked: {},
+  }
+}
+
+/** Steht etwas darin, das man nicht noch einmal eintippen will? */
+const worthKeeping = (e: Entries) => !!(e.idea.trim() || e.place.trim() || e.look.trim() || e.charName.trim() || e.productName.trim()
+  || e.musicText !== null || e.refAsset || e.product || e.song || e.drafts.length || e.draftJobs.length || e.board.length
+  || e.made.scenes.length || e.scenes.some(filled) || Object.values(e.parked).some((p) => p?.scenes.some(filled)))
+
+/** owner: Projekt, in das eingefügt wird; für ein anderes gelten die Eingaben nicht */
+function recall(slot: string, owner: string | null): Entries | null {
+  try {
+    const d = JSON.parse(localStorage.getItem(slot) ?? 'null') as { v: number; owner: string | null; entries: Partial<Entries> } | null
+    if (!d || d.v !== 1 || (d.owner ?? null) !== owner || !PATHS.some((x) => x.id === d.entries.pathId)) return null
+    return { ...fresh(d.entries.pathId!, 'path', false), ...d.entries }
+  } catch {
+    return null
+  }
+}
+function remember(slot: string, owner: string | null, entries: Entries | null) {
+  try {
+    if (entries) localStorage.setItem(slot, JSON.stringify({ v: 1, owner, entries }))
+    else localStorage.removeItem(slot)
+  } catch {
+    /* Speicher voll oder gesperrt: dann bleibt es bei diesem Fenster */
+  }
+}
+const SLOT = 'nvai-wizard-draft'
+const SLOT_INSERT = 'nvai-wizard-draft-insert'
+
+/** Liegen Eingaben vom letzten Mal bereit? */
+export function wizardKept(): boolean {
+  const e = recall(SLOT, null)
+  return !!e && worthKeeping(e)
+}
+
+/** Läufe, die weitergehen, wenn man den Assistenten schließt (Entwürfe, Drehbuch, Upload, Projekt anlegen): Beim
+ *  Wiederöffnen wartet er darauf und übernimmt, was sie geändert haben */
+interface Working { name: string; changed: Partial<Entries>; error: string | null; done: Promise<void> }
+const working: Record<string, Working | undefined> = {}
+
+const loadText = (d: DlState) => (d.status === 'queued' ? t('wartet auf den Download', 'waiting to download')
+  : t(`lädt … ${Math.round(d.progress * 100)} %`, `downloading … ${Math.round(d.progress * 100)} %`))
+
+export function Wizard({ project, downloads, onClose, onOpenProject, onDone, startPath, insertAt }: {
   /** offenes Projekt: Ist es leer, baut der Assistent darin, sonst legt er ein neues an */
   project: StudioProject | null
+  /** Downloads der ganzen App: Ein laufender ist auch nach Schließen und Öffnen zu sehen */
+  downloads?: Downloads
   /** gleich mit diesem Weg beginnen (Schritt „Idee“), etwa „scenario“ vom Rechtsklick in der Komposition (seit 1.6.0) */
   startPath?: PathId
   /** Szenen ab dieser Stelle (Sekunden) ins offene Projekt legen, statt ein neues anzulegen (seit 1.6.0) */
   insertAt?: number | null
   onClose: () => void
   onOpenProject: (id: string) => void
-  /** Videos laufen: Assistent zu, Hinweise im Studio zeigen */
-  onDone: () => void
+  /** Videos laufen: Assistent zu, Hinweise im Studio zeigen; problem = was nicht gestartet ist */
+  onDone: (problem?: string) => void
 }) {
-  const [step, setStep] = useState<StepId>(startPath ? 'idea' : 'path')
-  const [pathId, setPathId] = useState<PathId>(startPath ?? 'story')
   /** Einfügen an einer Stelle des offenen Projekts (Rechtsklick „Szenario hier …“) */
   const inserting = insertAt != null && !!project
+  const slot = inserting ? SLOT_INSERT : SLOT
+  const owner = inserting && project ? project.id : null
+  // Beim Einfügen gilt zuerst der Stil, den das Projekt schon hat ('' = wie das Projekt)
+  const hasLook = inserting && !!(project?.settings.style || project?.settings.style_text)
+  const blank = () => {
+    const x = fresh(startPath ?? 'story', startPath ? 'idea' : 'path',
+      inserting && project ? project.settings.height > project.settings.width : false)
+    return hasLook && !PATHS.find((p) => p.id === x.pathId)?.photo ? { ...x, style: '' } : x
+  }
+  const [kept] = useState(() => recall(slot, owner))
+  const [init] = useState(() => kept ?? blank())
+  const [step, setStep] = useState<StepId>(init.step)
+  const [pathId, setPathId] = useState<PathId>(init.pathId)
   const path = PATHS.find((x) => x.id === pathId)!
   // Idee
-  const [idea, setIdea] = useState('')
-  const [place, setPlace] = useState('')
-  const [style, setStyle] = useState<StyleId>('film')
-  const [mood, setMood] = useState<MoodId>('dramatic')
-  const [portrait, setPortrait] = useState(() => (insertAt != null && project ? project.settings.height > project.settings.width : false))
+  const [idea, setIdea] = useState(init.idea)
+  const [place, setPlace] = useState(init.place)
+  const [style, setStyle] = useState<StyleId>(init.style)
+  const styles = useStyles()
+  const projectLook = hasLook && project ? projectStyle(styles, project.settings) : undefined
+  const filmStyle = styles.find((x) => x.id === style) ?? projectLook
+  const filmText = styles.find((x) => x.id === filmStyle?.id)?.video ?? project?.settings.style_text ?? ''
+  const photographed = filmStyle?.id === 'film' || !filmStyle
+  const [mood, setMood] = useState<MoodId>(init.mood)
+  const [portrait, setPortrait] = useState(init.portrait)
   // Figur
-  const [useCharacter, setUseCharacter] = useState(true)
-  const [charName, setCharName] = useState('')
-  const [look, setLook] = useState('')
-  const [refAsset, setRefAsset] = useState<Asset | null>(null)
-  const [drafts, setDrafts] = useState<Asset[]>([])
-  const [chosenDraft, setChosenDraft] = useState<string | null>(null)
+  const [useCharacter, setUseCharacter] = useState(init.useCharacter)
+  const [charName, setCharName] = useState(init.charName)
+  const [look, setLook] = useState(init.look)
+  const [refAsset, setRefAsset] = useState<Asset | null>(init.refAsset)
+  const [drafts, setDrafts] = useState<Asset[]>(init.drafts)
+  const [chosenDraft, setChosenDraft] = useState<string | null>(init.chosenDraft)
+  const [draftJobs, setDraftJobs] = useState<string[]>(init.draftJobs)
   // Szenen und Ton
-  const [scenes, setScenes] = useState<SceneDraft[]>(() => (PATHS.find((x) => x.id === (startPath ?? 'story')) ?? PATHS[0]).scenes())
+  const [scenes, setScenes] = useState<SceneDraft[]>(init.scenes)
   // Produkt mit echtem Druck (seit 1.6.0): Foto des Produkts (Vorlage), Rechteck ums Etikett (Maske), Name
-  const [product, setProduct] = useState<Asset | null>(null)
-  const [productMask, setProductMask] = useState<string | null>(null)
-  const [productName, setProductName] = useState('')
+  const [product, setProduct] = useState<Asset | null>(init.product)
+  const [productMask, setProductMask] = useState<string | null>(init.productMask)
+  const [productName, setProductName] = useState(init.productName)
   const productInput = useRef<HTMLInputElement>(null)
   // Szenario (seit 1.6.0): gewünschte Länge und was das Drehbuch zuletzt lieferte
-  const [targetSeconds, setTargetSeconds] = useState(60)
+  const [targetSeconds, setTargetSeconds] = useState(init.targetSeconds)
   // Musikvideo (seit 1.9.3): Song (Upload), Tempo und Schnittraster, Einstieg im Song, Gesangstrennung
-  const [song, setSong] = useState<Asset | null>(null)
-  const [songInfo, setSongInfo] = useState<{ bpm: number; bpm_double: number; bar_s: number; grid_s: number; first_downbeat_s: number; duration_s: number } | null>(null)
-  const [songFrom, setSongFrom] = useState(0)
-  const [songSep, setSongSep] = useState<SongSeparation | null>(null)
+  const [song, setSong] = useState<Asset | null>(init.song)
+  const [songInfo, setSongInfo] = useState<SongInfo | null>(init.songInfo)
+  const [songFrom, setSongFrom] = useState(init.songFrom)
+  const [songSep, setSongSep] = useState<SongSeparation | null>(init.songSep)
   const songInput = useRef<HTMLInputElement>(null)
-  const [storyNote, setStoryNote] = useState<string | null>(null)
-  const [voice, setVoice] = useState<VoiceId>('warm_female')
-  // Sprache der Sätze: die der Oberfläche, wenn Qwen3-TTS sie spricht (Türkisch nicht), sonst automatisch
-  const [lang, setLang] = useState<SpeechLanguage>(() => (['de', 'en', 'fr', 'zh'] as string[]).includes(getLang()) ? getLang() as SpeechLanguage : 'auto')
-  const [music, setMusic] = useState(true)
+  const [storyNote, setStoryNote] = useState<string | null>(init.storyNote)
+  const [voice, setVoice] = useState<VoiceId>(init.voice)
+  const [lang, setLang] = useState<SpeechLanguage>(init.lang)
+  const [music, setMusic] = useState(init.music)
   // Musik: ohne eigene Wahl der Vorschlag der Stimmung; musicText = eigener oder geänderter Prompt
-  const [musicPick, setMusicPick] = useState<MusicId | null>(null)
-  const [musicText, setMusicText] = useState<string | null>(null)
-  const [best, setBest] = useState(true)
-  // Modelle: eigene Wahl je Aufgabe (sonst die beste), Downloads aus dem Assistenten
-  const [choice, setChoice] = useState<Partial<Record<WizardRole, string>>>({})
-  const [fetches, setFetches] = useState<Record<string, Fetch>>({})
-  const [refresh, setRefresh] = useState(0)
-  const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
+  const [musicPick, setMusicPick] = useState<MusicId | null>(init.musicPick)
+  const [musicText, setMusicText] = useState<string | null>(init.musicText)
+  const [best, setBest] = useState(init.best)
+  // Modelle: eigene Wahl je Aufgabe (sonst die beste)
+  const [choice, setChoice] = useState<Partial<Record<WizardRole, string>>>(init.choice)
+  const [loadErrors, setLoadErrors] = useState<Record<string, string>>({})
   // Server und Ablauf
   const [plan, setPlan] = useState<WizardPlan | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [stage, setStage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [board, setBoard] = useState<BoardItem[]>([])
-  const pidRef = useRef<string | null>(null)
+  const [board, setBoard] = useState<BoardItem[]>(init.board)
+  /** Gewählte Variante je Szene, bis das Projekt neu geladen ist */
+  const [picked, setPicked] = useState<Record<string, string>>({})
+  /** Eben abgeschickte Startbild-Läufe (Szene → Auftrag), bis das Projekt sie zeigt */
+  const [sent, setSent] = useState<Record<string, string>>({})
+  const pidRef = useRef<string | null>(init.project)
+  const made = useRef<Made>(init.made)
+  const parked = useRef<Entries['parked']>(init.parked)
   const fileInput = useRef<HTMLInputElement>(null)
+
+  // Eingaben merken (seit 1.9.16): jede Änderung geht in den Browser-Speicher, bis die Videos laufen
+  const now: Entries = {
+    step, pathId, idea, place, style, mood, portrait, useCharacter, charName, look, refAsset, drafts, chosenDraft, draftJobs,
+    scenes, product, productMask, productName, targetSeconds, song, songInfo, songFrom, songSep, storyNote, voice, lang, music,
+    musicPick, musicText, best, choice, board, project: pidRef.current, made: made.current, parked: parked.current,
+  }
+  const setters: { [K in keyof Entries]: (v: Entries[K]) => void } = {
+    step: setStep, pathId: setPathId, idea: setIdea, place: setPlace, style: setStyle, mood: setMood, portrait: setPortrait,
+    useCharacter: setUseCharacter, charName: setCharName, look: setLook, refAsset: setRefAsset, drafts: setDrafts,
+    chosenDraft: setChosenDraft, draftJobs: setDraftJobs, scenes: setScenes, product: setProduct, productMask: setProductMask,
+    productName: setProductName, targetSeconds: setTargetSeconds, song: setSong, songInfo: setSongInfo, songFrom: setSongFrom,
+    songSep: setSongSep, storyNote: setStoryNote, voice: setVoice, lang: setLang, music: setMusic, musicPick: setMusicPick,
+    musicText: setMusicText, best: setBest, choice: setChoice, board: setBoard,
+    project: (v) => { pidRef.current = v }, made: (v) => { made.current = v }, parked: (v) => { parked.current = v },
+  }
+  const apply = (x: Partial<Entries>) => {
+    for (const k of Object.keys(x) as (keyof Entries)[]) (setters[k] as (v: unknown) => void)(x[k])
+  }
+  const latest = useRef(now)
+  latest.current = now
+  const alive = useRef(true)
+  /** Die Videos laufen: ab jetzt nichts mehr merken */
+  const finished = useRef(false)
+  const keep = worthKeeping(now)
+  const wrote = useRef(!!kept)
+  useEffect(() => {
+    if (finished.current || (!keep && !wrote.current)) return
+    remember(slot, owner, keep ? now : null)
+    wrote.current = keep
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(now)])
+  /** Ergebnis eines Laufs eintragen, auch wenn das Fenster inzwischen zu ist */
+  const put = (x: Partial<Entries>) => {
+    latest.current = { ...latest.current, ...x }
+    if (alive.current) apply(x)
+    else Object.assign(working[slot]?.changed ?? {}, x)
+    if (!finished.current) remember(slot, owner, alive.current ? latest.current : { ...(recall(slot, owner) ?? latest.current), ...x })
+  }
+  useEffect(() => {
+    alive.current = true
+    const going = working[slot]
+    if (going) {
+      setBusy(going.name)
+      going.done.then(() => {
+        if (!alive.current) return
+        apply(going.changed)
+        setError(going.error)
+        setBusy(null)
+      })
+    } else if (init.draftJobs.length) run('drafts', () => collectDrafts(init.draftJobs))
+    if (init.project) void checkKept(init.project)
+    return () => { alive.current = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  /** Eingaben zu einem schon angelegten Projekt: Gibt es das noch? Sind seine Szenen längst erzeugt (im Studio
+   *  weitergemacht), beginnt der Assistent von vorn. */
+  const checkKept = async (pid: string) => {
+    try {
+      const there = (await api.studioProjects()).some((x) => x.id === pid)
+      if (!alive.current) return
+      if (!there) {
+        apply({ project: null, made: NOTHING_MADE, board: [], refAsset: null, drafts: [], chosenDraft: null, draftJobs: [], product: null,
+          productMask: null, song: null, songInfo: null, songSep: null, step: init.step === 'path' ? 'path' : 'idea' })
+        return
+      }
+      if (!init.board.length) return
+      const p = await api.studioProject(pid)
+      if (!alive.current) return
+      if (!openScenes(p, init.board.map((b) => b.sceneId)).length) startOver(false)
+      else if (project?.id !== pid) onOpenProject(pid)
+    } catch {
+      /* Server gerade nicht erreichbar: alles lassen, wie es ist */
+    }
+  }
+  const [restored, setRestored] = useState(!!kept)
+  /** Für „Eingaben zurückholen“ nach „Neu beginnen“ */
+  const [before, setBefore] = useState<Entries | null>(null)
+  const startOver = (undo = true) => {
+    setBefore(undo ? latest.current : null)
+    setRestored(false)
+    setPicked({})
+    setError(null)
+    apply(blank())
+  }
+  const bringBack = () => {
+    if (before) apply(before)
+    setBefore(null)
+  }
 
   const characterOn = path.character === 'required' || useCharacter
   /** Wie die Sätze klingen: Ohne Figur spricht niemand im Bild, dann liest sie ein Sprecher aus dem Off */
@@ -551,6 +765,8 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
   /** Bildausschnitt im Prompt: ohne Figur ohne Körperteile */
   const frame = (f: FramingId) => (characterOn ? FRAMINGS[f].p : FRAMINGS[f].n)
   const musicId: MusicId = musicPick ?? mood
+  /** Chatterbox spricht Sprachen, die Qwen3-TTS fehlen (Türkisch …), aber keine beschriebene Stimme */
+  const builtInVoice = plan?.models.speech?.family === 'chatterbox'
   const musicPreset = MUSIC.find((x) => x.id === musicId) ?? MUSIC[0]
   const lines = path.lines === 'none' ? [] : scenes.map((s) => s.line.trim()).filter(Boolean)
   /** Szenen mit eigenem Startbild: bei einer durchgehenden Einstellung nur die erste, im Szenario jeder Schnitt */
@@ -559,16 +775,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
   const maxScenes = path.scenario ? MAX_SHOTS : path.song ? 48 : MAX_SCENES
   /** Musikvideo: Schnittraster des Songs (ein Takt oder ein halber, 1 bis 2,2 s) */
   const grid = path.song && songInfo ? songInfo.grid_s : null
-  /** Länge auf das Raster: ganze Einheiten, 1,9 bis 5 s (Studio-Hinweis: über 5 s in 1080p auf 16 GB rund 20 min je
-   *  Clip; im Music Clip waren Einstellungen 2 bis 4 s lang) */
-  const snapLen = (x: number) => {
-    if (!grid) return x
-    let n = Math.max(1, Math.round(x / grid))
-    while (n * grid > SONG_MAX_S && n > 1) n--
-    while (n * grid < SONG_MIN_S) n++
-    return Math.round(n * grid * 1000) / 1000
-  }
-  const fit = (list: SceneDraft[]) => (grid ? list.map((x) => ({ ...x, seconds: snapLen(x.seconds) })) : list)
+  const fit = (list: SceneDraft[]) => onGrid(list, grid)
   /** Songs beginnen selten genau auf einer Eins: Startet das Video mit dem Song, ist die erste Szene so viel länger,
    *  dann liegen alle Schnitte auf dem Raster */
   const songLead = grid && songInfo && songFrom === 0 ? Math.round((songInfo.first_downbeat_s % grid) * 1000) / 1000 : 0
@@ -581,9 +788,10 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
     format: portrait ? 'portrait' : 'landscape', quality: best ? 'best' : 'fast',
     character: characterOn && !path.photo && drafts.length === 0, character_ref: !!refAsset || !!path.print, cast: characterOn || !!path.print,
     start_images: startScenes, video_seconds: totalSeconds, voice_lines: lines.length, music: music && !path.song, models: choice,
+    language: lines.length ? lang : null,
     // Gesicht aus einem Foto: Die Clips laufen als Schleife, DFR gilt dort nie; der Plan rechnet dann mit Standard
     photo: !!path.photo,
-  }), [portrait, best, characterOn, path.photo, path.print, path.song, drafts.length, refAsset, startScenes, totalSeconds, lines.length, music, choice])
+  }), [portrait, best, characterOn, path.photo, path.print, path.song, drafts.length, refAsset, startScenes, totalSeconds, lines.length, lang, music, choice])
   // Wofür der Plan gerechnet ist: Er kommt etwas nach jeder Änderung, die Hochrechnung braucht seine eigene Grundlage
   const planFor = useRef(planBody)
   useEffect(() => {
@@ -594,7 +802,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
       setPlan(p)
     }).catch(() => {})
     return () => { live = false }
-  }, [planBody, refresh])
+  }, [planBody, downloads?.finished])
 
   /** Aufgaben, die dieses Video braucht */
   const usedRoles: WizardRole[] = ['image', 'video', ...(lines.length ? ['speech' as const] : []), ...(music && !path.song ? ['music' as const] : [])]
@@ -602,27 +810,12 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
   const missing = (roles: WizardRole[]) => roles.map((r) => plan?.models[r]).filter((m): m is WizardModel => !!m && !m.installed)
   const gbText = (gb: number) => `${gb.toLocaleString(locale(), { maximumFractionDigits: 1 })} GB`
 
-  /** Fehlende Modelle laden, wenn der Nutzer Ja sagt: der normale Download-Auftrag (eigene Warteschlange), Fortschritt
-   *  hier; danach den Plan neu holen, er meldet das Modell dann als geladen */
+  /** Fehlende Modelle laden, wenn der Nutzer Ja sagt: der normale Download-Auftrag; ist er fertig, kommt der Plan neu */
   const fetchModels = (ids: string[]) => {
     for (const id of ids) {
-      const f = fetches[id]
-      if (f && !f.error) continue
-      setFetches((x) => ({ ...x, [id]: { job: null, progress: 0, error: null, done: false } }))
-      api.downloadModel(id).then(async (job) => {
-        for (;;) {
-          if (!alive.current) return
-          const j = await api.job(job.id)
-          if (j.status === 'done') {
-            setFetches((x) => ({ ...x, [id]: { job: job.id, progress: 1, error: null, done: true } }))
-            setRefresh((r) => r + 1)
-            return
-          }
-          if (j.status === 'error' || j.status === 'cancelled') throw new Error(j.error || j.status)
-          setFetches((x) => ({ ...x, [id]: { job: job.id, progress: j.progress || 0, error: null, done: false } }))
-          await sleep(2000)
-        }
-      }).catch((e) => setFetches((x) => ({ ...x, [id]: { job: null, progress: 0, error: String(e?.message ?? e), done: false } })))
+      if (!downloads || downloads.active[id]) continue
+      setLoadErrors(({ [id]: _old, ...rest }) => rest)
+      downloads.start(id).catch((e) => setLoadErrors((x) => ({ ...x, [id]: String(e?.message ?? e) })))
     }
   }
 
@@ -655,16 +848,23 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
     : t(`${n} ${n === 1 ? 'Szene' : 'Szenen'}`, `${n} ${n === 1 ? 'scene' : 'scenes'}`)
   const COUNT_TAGS = [t('kurz', 'short'), t('empfohlen', 'recommended'), t('länger', 'longer')]
 
+  /** Weg wechseln (seit 1.9.16 ohne Verlust): Der alte behält seine Szenen, bis man zurückkommt; der neue übernimmt beim
+   *  ersten Mal, was schon geschrieben ist. Ein Klick auf den gewählten Weg ändert nichts. */
   const choosePath = (id: PathId) => {
+    if (id === pathId) return
     const p = PATHS.find((x) => x.id === id)!
-    const cast = p.character !== 'optional'
-    setPathId(id)
-    setStyle(p.style)
-    setScenes(p.scenes(undefined, cast))
+    const back = parked.current[id]
+    const cast = back ? back.useCharacter : p.character !== 'optional'
+    parked.current = { ...parked.current, [pathId]: { scenes, style, useCharacter, music, storyNote } }
+    // Der gewählte Stil bleibt beim Wechsel, auch beim Zurückwechseln; nur wer keinen gewählt hat, bekommt den üblichen
+    const picked = !path.photo && style !== path.style ? style : undefined
+    apply({
+      pathId: id, style: p.photo ? p.style : picked ?? back?.style ?? (hasLook ? '' : p.style), useCharacter: cast, storyNote: back?.storyNote ?? null,
+      scenes: onGrid(back?.scenes ?? carry(scenes, path, p, cast), p.song && songInfo ? songInfo.grid_s : null),
+      // Musikvideo: der Song ist die Musik, keine erzeugte dazu
+      music: back?.music ?? !p.song,
+    })
     setCountNote(null)
-    setUseCharacter(cast)
-    // Musikvideo: der Song ist die Musik, keine erzeugte dazu
-    setMusic(!p.song)
   }
 
   /** Musikvideo: Song ins Projekt, Tempo und Raster messen, Gesang gleich im Hintergrund trennen (Begleitung für
@@ -673,20 +873,10 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
     const pid = await ensureProject()
     const p = await api.studioProject(pid)
     const a = await api.upload(file, p.folder || undefined)
-    setSong(a)
-    setSongInfo(null)
-    setSongSep(null)
-    setSongFrom(0)
+    put({ song: a, songInfo: null, songSep: null, songFrom: 0 })
     const info = await api.studioSongAnalyze(a.id)
-    setSongInfo(info)
-    const unit = info.grid_s
-    setScenes((list) => list.map((x) => {
-      let n = Math.max(1, Math.round(x.seconds / unit))
-      while (n * unit > SONG_MAX_S && n > 1) n--
-      while (n * unit < SONG_MIN_S) n++
-      return { ...x, seconds: Math.round(n * unit * 1000) / 1000 }
-    }))
-    api.studioSongSeparate(a.id, pid).then(setSongSep).catch((e) => setSongSep({ status: 'error', error: String(e?.message ?? e) }))
+    put({ songInfo: info, scenes: onGrid(latest.current.scenes, info.grid_s) })
+    put({ songSep: await api.studioSongSeparate(a.id, pid).catch((e) => ({ status: 'error' as const, error: String(e?.message ?? e) })) })
   })
 
   // Gesangstrennung läuft: Stand alle 3 s
@@ -711,16 +901,18 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
     setStage(t('Die KI schreibt das Drehbuch (je Minute Film rund 1 bis 3 Minuten) …', 'The AI is writing the storyboard (about 1 to 3 minutes per minute of film) …'))
     try {
       const who = characterOn ? [charName.trim(), look.trim()].filter(Boolean).join(': ') : ''
-      const r = await api.studioScenarioPlan({ scenario: idea, seconds: targetSeconds, style: STYLES[style].video, character: who })
-      setScenes(r.shots.map((x) => ({
+      const r = await api.studioScenarioPlan({ scenario: idea, seconds: targetSeconds, character: who,
+        // Die Stimmung heißt „Licht und Musik“, das Licht kam im Drehbuch aber nie an
+        style: [filmText, `Light, unless the scenario names another: ${MOODS[mood].light}`].filter(Boolean).join(' ') })
+      const shots = r.shots.map((x) => ({
         framing: 'medium' as FramingId, action: x.prompt, line: x.line, seconds: x.seconds, hint: '', cont: x.continues,
         ready: !r.fallback, speaker: x.speaker, reanchor: !!x.reanchor,
-      })))
+      }))
       const cuts = r.shots.filter((x, i) => !(x.continues && i > 0)).length
-      setStoryNote(r.fallback
+      put({ scenes: shots, storyNote: r.fallback
         ? t('Die KI lieferte kein lesbares Drehbuch; die Sätze sind gleichmäßig verteilt. Bitte jede Einstellung prüfen.', 'The AI did not return a readable storyboard; the sentences are spread evenly. Please check every shot.')
         : t(`${r.shots.length} Einstellungen, ${r.seconds} s, ${cuts} mit eigenem Startbild, der Rest schließt an. Alles lässt sich unten ändern.`,
-          `${r.shots.length} shots, ${r.seconds} s, ${cuts} with their own start image, the rest continue. Everything can be changed below.`))
+          `${r.shots.length} shots, ${r.seconds} s, ${cuts} with their own start image, the rest continue. Everything can be changed below.`) })
     } finally {
       setStage(null)
     }
@@ -736,7 +928,10 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
 
   /** Projekt erst beim ersten Rechenschritt anlegen: das offene, wenn es leer ist, sonst ein neues */
   const ensureProject = async (): Promise<string> => {
-    if (pidRef.current) return pidRef.current
+    if (latest.current.project) {
+      if (project?.id !== latest.current.project) onOpenProject(latest.current.project)
+      return latest.current.project
+    }
     const [w, h] = portrait ? [1080, 1920] : [1920, 1080]
     let id: string
     if (inserting && project) {
@@ -747,7 +942,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
     } else {
       id = (await api.studioCreate(projectName(), w, h)).id
     }
-    pidRef.current = id
+    put({ project: id })
     onOpenProject(id)
     return id
   }
@@ -758,83 +953,94 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
   const run = async (name: string, fn: () => Promise<void>) => {
     setBusy(name)
     setError(null)
-    try {
-      await fn()
-    } catch (e: any) {
-      setError(String(e?.message ?? e))
-    } finally {
-      setBusy(null)
-    }
+    const w: Working = { name, changed: {}, error: null, done: Promise.resolve() }
+    working[slot] = w
+    w.done = fn().catch((e: any) => { w.error = String(e?.message ?? e) })
+    await w.done
+    if (working[slot] === w) delete working[slot]
+    setStage(null)
+    setError(w.error)
+    setBusy(null)
   }
 
   const uploadRef = (file?: File) => file && run('upload', async () => {
     const pid = await ensureProject()
     const p = await api.studioProject(pid)
-    setRefAsset(await api.upload(file, p.folder || undefined))
+    put({ refAsset: await api.upload(file, p.folder || undefined) })
   })
 
   /** Produktfoto (Packshot) ins Projekt: Vorlage der Startbilder und des echten Drucks */
   const uploadProduct = (file?: File) => file && run('product', async () => {
     const pid = await ensureProject()
     const p = await api.studioProject(pid)
-    setProduct(await api.upload(file, p.folder || undefined))
-    setProductMask(null)
+    put({ product: await api.upload(file, p.folder || undefined), productMask: null })
   })
 
   const makeDrafts = () => run('drafts', async () => {
     const pid = await ensureProject()
-    const who = charName.trim() || 'the main character'
-    const prompt = refAsset
-      ? `${STYLES[style].image} Character design of ${who}, based on the first image: ${look.trim() || 'the same character'}. Full body, standing upright, facing the viewer, plain neutral background, nothing else in the picture.`
-      : `${STYLES[style].image} Character design of ${who}: ${look.trim()}. Full body, standing upright, facing the viewer, plain neutral background, nothing else in the picture.`
+    // Seit 1.9.16 der Prompt der Charakterkarten: Aus einem Foto wird die Figur im Stil neu gezeichnet und bleibt
+    // erkennbar (vorher „based on the first image“, dabei blieb FLUX 3 beim Foto)
+    const [en] = await toEnglish([look])
+    // '' = wie das Projekt, in das eingefügt wird: dessen Kachel und Worte
+    const look0 = style || !inserting ? { style } : { style: project?.settings.style ?? '', style_text: project?.settings.style_text ?? '' }
+    const { prompt } = await api.castDraftPrompt({ description: dot(en) || (refAsset ? '' : charName.trim()), ...look0, photo: !!refAsset })
     const jobs = await Promise.all([0, 1].map(() => api.generateImage({
       prompt, model_id: plan?.models.image?.id ?? null, width: 896, height: 1152, batch_size: 2,
-      reference_asset_ids: refAsset ? [refAsset.id] : [], project_id: pid,
+      reference_asset_ids: refAsset ? [refAsset.id] : [], upsample_prompt: false, project_id: pid,
     })))
-    const out = (await Promise.all(jobs.map((j) => waitJob(j.id)))).flat()
-    setDrafts(out)
-    setChosenDraft(out[0]?.id ?? null)
+    const ids = jobs.map((j) => j.id)
+    put({ draftJobs: ids })
+    await collectDrafts(ids)
   })
+  /** Auf die Entwürfe warten, auch nach dem Neuladen der Seite; scheitert ein Auftrag, zählen die übrigen */
+  const collectDrafts = async (ids: string[]) => {
+    const all = await Promise.allSettled(ids.map(waitJob))
+    const out = all.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
+    put({ draftJobs: [], ...(out.length ? { drafts: out, chosenDraft: out[0].id } : {}) })
+    const failed = all.find((r) => r.status === 'rejected')
+    if (failed && !out.length) throw (failed as PromiseRejectedResult).reason
+  }
 
   /** Texte für die Prompts, schon ins Englische übertragen (toEnglish) */
-  interface Tx { idea: string; place: string; look: string; actions: string[] }
+  interface Tx { idea: string; place: string; look: string; product: string; actions: string[] }
   const dot = (x: string) => x.trim().replace(/[ .]+$/, '')
   /** Eigene Sätze im Video-Prompt groß beginnen („Wide shot. A dark empty stage …“ statt „… a dark …“) */
   const cap = (x: string) => (x ? x[0].toUpperCase() + x.slice(1) : x)
 
+  // Der Stil steht nicht in den Prompts: Das Projekt trägt ihn (eingefügte Szenen selbst), der Server setzt ihn davor
   const startPrompt = (s: SceneDraft, i: number, tx: Tx) => {
     const action = dot(tx.actions[i] || tx.idea)
     if (path.print) {
       // Das Produktfoto ist die erste Referenz: Form, Farben und Etikett wie dort; der Druck kommt nach dem Video echt
-      const what = productName.trim() ? `the product (${productName.trim()})` : 'the product'
+      const what = dot(tx.product) ? `the product (${dot(tx.product)})` : 'the product'
       const setting = dot(tx.place) ? ` Setting: ${dot(tx.place)}.` : ''
-      const full = style === 'film' ? ' The picture fills the whole frame from edge to edge.' : ''
-      return `${STYLES[style].image} ${cap(what)} from the first image with exactly the same shape, colors and label, large in the frame, the label facing the camera. ${FRAMINGS[s.framing].n}: ${action}.${setting} ${MOODS[mood].light}${full}`
+      const full = photographed ? ' The picture fills the whole frame from edge to edge.' : ''
+      return `${cap(what)} from the first image with exactly the same shape, colors and label, large in the frame, the label facing the camera. ${FRAMINGS[s.framing].n}: ${action}.${setting} ${MOODS[mood].light}${full}`
     }
     if (path.scenario) {
       // Drehbuch: Ausschnitt, Ort und Licht stehen schon im Bild-Prompt
       const who = charName.trim() || 'the character'
       const char = characterOn && chosenDraft
         ? `The character is ${who} from the first image: the same face, the same body and the same clothes, in the same style. ` : ''
-      const full = style === 'film' ? ' The picture fills the whole frame from edge to edge.' : ''
-      return `${STYLES[style].image} ${char}${cap(action)}.${full}`
+      const full = photographed ? ' The picture fills the whole frame from edge to edge.' : ''
+      return `${char}${cap(action)}.${full}`
     }
     const setting = dot(tx.place) ? ` Setting: ${dot(tx.place)}.` : ''
     // „Cinematic film still“ gab FLUX 3 schwarze Balken oben und unten (gemessen 14.11. ohne Figur, gleiche Seeds:
     // 4 von 12 Startbildern, mit diesem Satz 0 von 12; 21.11. ruhigerer Prompt: 1 von 6, mit Satz 0 von 6). Der Satz
     // gehört zum Prompt: Aufbau und Motiv bleiben meist, Einzelheiten wie einzelne Häuser können sich ändern
     // (Vergleichsbild docs/images/wizard-full-frame.jpg: gleicher Seed, dieselbe Häuserzeile)
-    const full = style === 'film' ? ' The picture fills the whole frame from edge to edge.' : ''
+    const full = photographed ? ' The picture fills the whole frame from edge to edge.' : ''
     if (path.photo) {
       // wie „Person aus einem Foto“ im Reiter Generieren (gemessen 24.10.: Gesicht gehalten), dazu Ausschnitt und Ort
-      return `${STYLES[style].image} The person from the first image, with exactly the same face, eyes, nose, mouth and hair color: ${dot(tx.look)}. ${frame(s.framing)}: ${action}, the face clearly visible.${setting} ${MOODS[mood].light}${full}`
+      return `The person from the first image, with exactly the same face, eyes, nose, mouth and hair color: ${dot(tx.look)}. ${frame(s.framing)}: ${action}, the face clearly visible.${setting} ${MOODS[mood].light}${full}`
     }
     const who = charName.trim() || 'the character'
     const char = characterOn && chosenDraft
       ? `The character is ${who} from the first image: the same face, the same body and the same clothes, in the same style. ` : ''
     // Musikvideo: wer singt, mit offenem Mund und großen, offenen Augen (Augen sind das Erste, was zerfällt)
     const singing = path.song && s.sing ? ', singing with an open mouth, the eyes open and clearly visible' : ''
-    return `${STYLES[style].image} ${char}${frame(s.framing)}: ${action}${singing}.${setting} ${MOODS[mood].light}${full}`
+    return `${char}${frame(s.framing)}: ${action}${singing}.${setting} ${MOODS[mood].light}${full}`
   }
 
   /** lips: Das Videomodell nimmt den Satz als Ton, die Figur spricht ihn im Bild */
@@ -842,7 +1048,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
     const who = charName.trim() || 'The character'
     if (path.print) {
       // Etikett zur Kamera, nichts davor, langsame Bewegung: sonst findet die Verfolgung den Druck nicht
-      return [`${STYLES[style].video} ${FRAMINGS[s.framing].n}.`, dot(tx.place) ? `${cap(dot(tx.place))}.` : '', MOODS[mood].light,
+      return [`${FRAMINGS[s.framing].n}.`, dot(tx.place) ? `${cap(dot(tx.place))}.` : '', MOODS[mood].light,
         `${cap(dot(tx.actions[i] || tx.idea))}.`, 'The product label stays turned towards the camera and nothing covers it.',
         'The camera moves slowly and smoothly.', 'Natural sounds of the scene.'].filter(Boolean).join(' ')
     }
@@ -851,7 +1057,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
       const speaker = cap((s.speaker || '').trim()) || who
       const says = lineMode === 'lipsync' && lips && s.line.trim() ? ` ${speaker} says: "${s.line.trim()}"` : ''
       const quiet = lineMode !== 'none' && !!s.line.trim() && !says ? ' No speech.' : ''
-      return `${STYLES[style].video} ${cap(dot(tx.actions[i] || tx.idea))}.${says}${quiet}`
+      return `${cap(dot(tx.actions[i] || tx.idea))}.${says}${quiet}`
     }
     if (path.song) {
       // Musikvideo: wer singt, singt mit vollem Einsatz, Augen offen mit Blick in die Kamera, die Kamera ruhig am Gesicht
@@ -860,7 +1066,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
       // Startbild sonst kurz still). Der Ton kommt aus dem Song (song_sync)
       const singer = charName.trim() || (characterOn ? 'The character' : 'The singer')
       const singLine = s.sing ? ` ${cap(singer)} sings the song with full voice, the lips following every word, the eyes wide open and looking straight into the camera.` : ''
-      return [`${STYLES[style].video} ${frame(s.framing)}.`, dot(tx.place) ? `${cap(dot(tx.place))}.` : '', MOODS[mood].light,
+      return [`${frame(s.framing)}.`, dot(tx.place) ? `${cap(dot(tx.place))}.` : '', MOODS[mood].light,
         `${cap(dot(tx.actions[i] || tx.idea))}.${singLine}`,
         s.sing ? 'The camera stays close on the face and holds steady, so the face stays the same size in the same place.' : 'The camera moves with the rhythm of the music. Everything is already in motion in the first frame.',
         'The music plays loud.'].filter(Boolean).join(' ')
@@ -870,55 +1076,79 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
     // es womöglich selbst etwas dazu
     const quiet = path.lines === 'narration' || (lineMode !== 'none' && !!s.line.trim() && !speaks)
     const sound = quiet ? 'Quiet ambient sound, no speech.' : speaks ? '' : 'Natural sounds of the scene.'
-    return [`${STYLES[style].video} ${frame(s.framing)}.`, dot(tx.place) ? `${cap(dot(tx.place))}.` : '', MOODS[mood].light,
+    return [`${frame(s.framing)}.`, dot(tx.place) ? `${cap(dot(tx.place))}.` : '', MOODS[mood].light,
       `${cap(dot(tx.actions[i] || tx.idea))}.${speaks}`, 'The camera holds steady.', sound].filter(Boolean).join(' ')
   }
-
-  /** Was „Projekt anlegen“ schon angelegt hat. Scheitert es mittendrin, räumt ein zweiter Versuch das zuerst weg: vorher
-   *  standen danach Szenen, Sätze, Musik und Figur doppelt im Projekt */
-  const made = useRef<{ scenes: string[]; characters: string[]; clips: string[] }>({ scenes: [], characters: [], clips: [] })
 
   /** Projekt füllen: Figur, Szenen, Sätze, Musik; dann die Startbilder anstoßen */
   const build = () => run('build', async () => {
     const pid = await ensureProject()
-    const before = made.current
-    if (before.scenes.length || before.characters.length || before.clips.length) {
-      await cmd(pid, 'batch', { commands: [
-        ...before.scenes.map((id) => ({ command: 'scene.delete', params: { id } })),
-        ...before.characters.map((id) => ({ command: 'character.delete', params: { id } })),
-        ...(before.clips.length ? [{ command: 'clip.delete', params: { ids: before.clips } }] : []),
-      ] })
+    const old = latest.current.made
+    if (old.scenes.length || old.characters.length || old.clips.length) {
+      const was = await api.studioProject(pid)
+      const still = (ids: string[], list: { id: string }[]) => ids.filter((id) => list.some((x) => x.id === id))
+      const clips = still(old.clips, was.clips)
+      const commands = [
+        ...still(old.scenes, was.scenes).map((id) => ({ command: 'scene.delete', params: { id } })),
+        ...still(old.characters, was.characters ?? []).map((id) => ({ command: 'character.delete', params: { id } })),
+        ...(clips.length ? [{ command: 'clip.delete', params: { ids: clips } }] : []),
+      ]
+      if (commands.length) await cmd(pid, 'batch', { commands })
     }
-    made.current = { scenes: [], characters: [], clips: [] }
+    put({ made: NOTHING_MADE })
+    // Jedes Stück gleich merken: Bricht es ab oder lädt jemand die Seite neu, räumt der nächste Versuch es zuerst weg
+    const note = (kind: keyof Made, id?: string | null) => {
+      const m = latest.current.made
+      if (id) put({ made: { ...m, [kind]: [...m[kind], id] } })
+    }
     setStage(t('Texte werden ins Englische übertragen …', 'Translating the texts into English …'))
     // Der Musik-Prompt nur, wenn er nicht englisch aussieht (die Vorschläge sind englisch und bleiben wörtlich)
     const ownMusic = musicText?.trim() ?? ''
     const musicIn = ownMusic && NON_EN.test(ownMusic) ? ownMusic : ''
-    const en = await toEnglish([idea, path.scenario ? '' : place, look, musicIn, ...scenes.map((s) => (s.ready ? '' : s.action))])
-    const tx: Tx = { idea: en[0], place: en[1], look: en[2], actions: en.slice(4).map((x, i) => (scenes[i].ready ? scenes[i].action : x)) }
+    const en = await toEnglish([idea, path.scenario ? '' : place, look, musicIn, path.print ? productName : '', ...scenes.map((s) => (s.ready ? '' : s.action))])
+    const tx: Tx = { idea: en[0], place: en[1], look: en[2], product: en[4], actions: en.slice(5).map((x, i) => (scenes[i].ready ? scenes[i].action : x)) }
     const musicPrompt = musicIn ? en[3] : ownMusic || musicPreset.p
     setStage(t('Szenen werden angelegt …', 'Setting up the scenes …'))
     const p = plan ?? (await api.studioWizardPlan(planBody))
     const [w, h] = portrait ? [1080, 1920] : [1920, 1080]
-    if (!inserting) await cmd(pid, 'project.update', { name: projectName(), width: w, height: h, video_quality: p.quality })
+    if (!inserting) await cmd(pid, 'project.update', { name: projectName(), width: w, height: h, video_quality: p.quality, style })
+    // Eingefügt gilt der Stil des Projekts; weicht die Wahl davon ab, tragen ihn die Szenen und die Karte selbst
+    const ownStyle = inserting && !!style && (project?.settings.style ?? '') !== style
     const voiceNeeded = lines.length > 0
+    // Karte mit Bild und Beschreibung (seit 1.9.16; vorher nur Name und Stimme): Startbilder, die später im Studio
+    // entstehen, zeigen sonst eine fremde Figur
     let cid: string | null = null
-    if ((characterOn && (chosenDraft || (path.photo && refAsset))) || voiceNeeded) {
+    const picture = !characterOn ? null : path.photo ? refAsset?.id ?? null : chosenDraft
+    if (picture || voiceNeeded) {
       const r = await cmd(pid, 'character.add', {
-        name: charName.trim() || (lineMode === 'narration' ? t('Sprecher', 'Narrator') : t('Figur', 'Character')),
-        voice: VOICES[voice].p, language: lang,
+        name: charName.trim() || (picture ? t('Figur', 'Character') : t('Sprecher', 'Narrator')),
+        voice: p.models.speech?.family === 'chatterbox' ? '' : VOICES[voice].p, language: lang,
+        ...(picture ? {
+          kind: 'person', description: dot(tx.look),
+          // das echte Foto ist auch die Vorlage fürs Nachrechnen des Gesichts und für neue Bilder der Karte
+          ...(refAsset ? { refs: [refAsset.id] } : {}), ...(ownStyle ? { style_id: style } : {}),
+        } : {}),
       })
       cid = r?.id ?? null
-      if (cid) made.current.characters.push(cid)
+      note('characters', cid)
+      if (cid && picture) await cmd(pid, 'character.image', { id: cid, asset_id: picture, role: 'main' })
     }
-    const inPicture = cid && characterOn && (chosenDraft || path.photo) ? [cid] : []
+    let inPicture = cid && picture ? [cid] : []
+    if (path.print && product) {
+      const r = await cmd(pid, 'character.add', { name: productName.trim() || t('Produkt', 'Product'), kind: 'prop', description: dot(tx.product), refs: [product.id] })
+      if (r?.id) {
+        note('characters', r.id)
+        await cmd(pid, 'character.image', { id: r.id, asset_id: product.id, role: 'main' })
+        inPicture = [...inPicture, r.id]
+      }
+    }
     const faceRef = path.print && product ? [product.id] : path.photo && refAsset ? [refAsset.id] : characterOn && chosenDraft ? [chosenDraft] : []
     // Was das gewählte Videomodell nicht kann, wird nicht verlangt (sonst bricht die Szene mit einer Meldung ab)
     const lips = p.models.video?.lipsync !== false
     const loop = path.photo && p.models.video?.loop !== false
-    // Karten unter 15 GB: Der Plan rechnet in 1280 × 704 (Zeitschätzung, Startbilder); die Videos auch, sonst nähme der
-    // Server für ein 1080p-Projekt 1920 × 1088 (seit 0.5.30)
-    const small = Math.max(p.width, p.height) < 1900 && (p.models.video?.family ?? '').startsWith('ltx')
+    // Eingefügt gilt die Qualität des Projekts; weicht die Wahl hier davon ab, steht sie an jeder Szene
+    const quality = inserting && project && project.settings.video_quality !== p.quality
+      ? p.quality === 'draft' ? { quality: 'standard', width: p.width, height: p.height } : { quality: p.refine ? 'refine' : p.quality } : {}
     // MiniMax H3 (seit 1.9.12 wählbar) neigt zu Zeitlupe; Tempo im Prompt hob die Bewegung um 30–55 % (minimax.TEMPO_HINT).
     // Nicht beim Produkt mit echtem Druck, dort bleibt die Bewegung absichtlich langsam
     const pace = (p.models.video?.family ?? '').startsWith('minimax') && !path.print ? ' Every movement happens at full real-time speed.' : ''
@@ -932,7 +1162,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
       const room = Math.max(1, (songInfo?.duration_s ?? totalSeconds + 1) - songFrom)
       const c = await cmd(pid, 'clip.add', { track: 'A1', asset_id: song.id, start_s: start, in_s: songFrom,
         duration_s: Math.min(totalSeconds + 0.5, room) })
-      if (c?.id) made.current.clips.push(c.id)
+      note('clips', c?.id)
     }
     for (const [i, s] of scenes.entries()) {
       // Musikvideo: die erste Szene trägt den Vorlauf bis zur ersten Eins, danach liegt jeder Schnitt auf dem Raster
@@ -942,7 +1172,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
         title: path.scenario ? `${i + 1}${s.cont && i > 0 ? ' ↪' : ''}` : path.song ? `${i + 1} ${s.sing ? '♪ ' : ''}${FRAMINGS[s.framing].label}` : `${i + 1} ${FRAMINGS[s.framing].label}`,
         prompt: videoPrompt(s, i, tx, lips) + pace, start_s: start, duration_s: seconds,
         params: {
-          characters: inPicture, ...(loop ? { loop: true } : {}), ...(small ? { width: p.width, height: p.height } : {}),
+          characters: inPicture, ...(loop ? { loop: true } : {}), ...quality, ...(ownStyle ? { style } : {}),
           // Musikvideo: wer singt, bekommt den Song (die Lippen folgen ihm), die übrigen nur die Begleitung
           ...(path.song && song && lips ? { song_sync: s.sing ? true : backingOk ? 'backing' : false } : {}),
           // Produkt mit echtem Druck: nach jedem fertigen Clip von selbst wiederherstellen (studio.py, print_auto)
@@ -951,7 +1181,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
         chain_from: (path.chain || s.cont) && i > 0 ? ids[i - 1] : null,
       })
       ids.push(r.id)
-      made.current.scenes.push(r.id)
+      note('scenes', r.id)
       if (path.lines !== 'none' && s.line.trim()) {
         const words = s.line.trim().split(/\s+/).length
         const v = await cmd(pid, 'scene.add', {
@@ -959,7 +1189,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
           prompt: s.line.trim(), start_s: start + (lineMode === 'narration' ? 0.3 : 0.2),
           duration_s: Math.min(s.seconds, 0.6 + words / 2.4), params: cid ? { character: cid } : {},
         })
-        made.current.scenes.push(v.id)
+        note('scenes', v.id)
         if (lineMode === 'lipsync' && lips) await cmd(pid, 'scene.update', { id: r.id, params: { audio_from: v.id } })
         firstVoice = firstVoice ?? v.id
       }
@@ -972,43 +1202,63 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
         lane: 'music', model_id: p.models.music?.id ?? null, title: t('Musik', 'Music'),
         prompt: musicPrompt, start_s: inserting ? Math.max(0, insertAt ?? 0) : 0, duration_s: totalSeconds + 0.5,
       })
-      if (m?.id) made.current.scenes.push(m.id)
+      note('scenes', m?.id)
     }
-    // Startbilder: je Szene zwei zum Auswählen (bei einer durchgehenden Einstellung nur für den Anfang)
-    const items: BoardItem[] = []
-    for (const [i, s] of scenes.entries()) {
-      if ((path.chain || s.cont) && i > 0) {
-        items.push({ sceneId: ids[i], job: null, variants: [], chosen: null, error: null })
-        continue
-      }
-      const job = await api.generateImage({
-        prompt: startPrompt(s, i, tx), model_id: p.models.image?.id ?? null, width: p.width, height: p.height, batch_size: 2,
-        reference_asset_ids: faceRef, upsample_prompt: false, project_id: pid,
-      })
-      items.push({ sceneId: ids[i], job: job.id, variants: [], chosen: null, error: null })
-    }
-    setBoard(items)
-    setStage(null)
-    items.forEach((it, i) => {
-      if (!it.job) return
-      waitJob(it.job).then(async (variants) => {
-        setBoard((b) => b.map((x, k) => (k === i ? { ...x, variants, chosen: variants[0]?.id ?? null } : x)))
-        if (variants[0]) await cmd(pid, 'scene.update', { id: it.sceneId, params: { image_asset_id: variants[0].id } })
-      }).catch((e) => setBoard((b) => b.map((x, k) => (k === i ? { ...x, error: String(e?.message ?? e) } : x))))
-    })
+    // Startbilder: je Szene zwei zum Auswählen (bei einer durchgehenden Einstellung nur für den Anfang). Seit 1.9.16 über
+    // das Studio: Es gibt das Aussehen des Projekts dazu und setzt das bessere Bild auch ohne offenes Fenster ein.
+    const items: BoardItem[] = scenes.map((s, i) => ({
+      sceneId: ids[i],
+      own: (path.chain || s.cont) && i > 0 ? null : {
+        prompt: startPrompt(s, i, tx), ...(p.models.image ? { model_id: p.models.image.id } : {}),
+        // eingefügt im Format des Projekts, das auch quadratisch sein kann
+        ...(inserting ? {} : { width: p.width, height: p.height }), reference_asset_ids: faceRef, upsample_prompt: false,
+      },
+    }))
+    const jobs: Record<string, string> = {}
+    for (const it of items) if (it.own) jobs[it.sceneId] = (await api.studioStartImage(pid, it.sceneId, it.own)).id
+    setPicked({})
+    setSent(jobs)
+    put({ board: items })
   })
 
-  const pick = async (i: number, assetId: string) => {
-    const pid = pidRef.current
-    if (!pid) return
-    setBoard((b) => b.map((x, k) => (k === i ? { ...x, chosen: assetId } : x)))
-    await cmd(pid, 'scene.update', { id: board[i].sceneId, params: { image_asset_id: assetId } }).catch(() => {})
+  // Stand der Startbilder: aus dem offenen Projekt, das sich nach jedem fertigen Bild neu lädt
+  const shown = project && project.id === pidRef.current ? project : null
+  const runs = useMemo(() => startRunsOf(shown), [shown])
+  useEffect(() => setSent((x) => {
+    const open = Object.entries(x).filter(([id, job]) => runs[id]?.job !== job)
+    return open.length === Object.keys(x).length ? x : Object.fromEntries(open)
+  }), [runs])
+  const boardRow = (it: BoardItem) => {
+    const r = runs[it.sceneId]
+    const chosen = picked[it.sceneId] ?? shown?.scenes.find((x) => x.id === it.sceneId)?.params?.image_asset_id ?? null
+    const variants = r?.variants.length ? r.variants : chosen && shown?.assets[chosen] ? [{ id: chosen, url: shown.assets[chosen].url }] : []
+    return { chosen, variants, making: !shown || !!sent[it.sceneId] || r?.status === 'running',
+      error: r?.status === 'error' ? r.error || t('Abgebrochen.', 'Cancelled.')
+        : variants.length ? null : t('Noch kein Startbild; ohne entsteht die Szene nur aus dem Text.', 'No start image yet; without one the scene is made from the text only.') }
   }
 
-  const boardReady = board.length > 0 && board.every((x) => !x.job || x.variants.length > 0 || x.error)
+  const pick = async (sceneId: string, assetId: string) => {
+    if (!shown) return
+    setPicked((x) => ({ ...x, [sceneId]: assetId }))
+    await cmd(shown.id, 'scene.update', { id: sceneId, params: { image_asset_id: assetId } }).catch((e) => setError(String(e?.message ?? e)))
+  }
+  /** Zwei neue Startbilder für eine Szene; das bessere ersetzt das gewählte, sobald es fertig ist */
+  const again = async (it: BoardItem) => {
+    if (!shown || !it.own) return
+    setError(null)
+    try {
+      const job = await api.studioStartImage(shown.id, it.sceneId, it.own)
+      setPicked(({ [it.sceneId]: _old, ...rest }) => rest)
+      setSent((x) => ({ ...x, [it.sceneId]: job.id }))
+    } catch (e: any) {
+      setError(String(e?.message ?? e))
+    }
+  }
+
+  const boardReady = board.length > 0 && !!shown && board.every((x) => !x.own || !boardRow(x).making)
 
   const generateVideos = () => run('videos', async () => {
-    const pid = pidRef.current
+    const pid = latest.current.project
     if (!pid) return
     // Musikvideo: Szenen mit „nur Begleitung“ brauchen den getrennten Song; läuft die Trennung noch, darauf warten
     if (path.song && song && songSep?.status === 'running') {
@@ -1018,7 +1268,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
         await sleep(3000)
         st = await api.studioSongSeparation(song.id)
       }
-      setSongSep(st)
+      put({ songSep: st })
       setStage(null)
       if (st.status !== 'done') {
         // ohne Begleitung: diese Szenen nehmen ihren eigenen Ton (er liegt im Export unter der Musik)
@@ -1027,8 +1277,12 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
         if (off.length) await cmd(pid, 'batch', { commands: off.map((x) => ({ command: 'scene.update', params: { id: x.id, params: { song_sync: false } } })) })
       }
     }
-    await api.studioGenerate(pid)
-    onDone()
+    // Nur die Szenen des Assistenten: An einer Stelle eingefügt rechnete er bis 1.9.15 auch alle offenen des Projekts
+    const open = openScenes(await api.studioProject(pid), latest.current.made.scenes)
+    const problems = open.length ? Object.values((await api.studioGenerate(pid, open)).errors ?? {}) : []
+    finished.current = true
+    remember(slot, owner, null)
+    onDone(problems.length ? t(`${problems.length} Szene(n) sind nicht gestartet: ${problems[0]}`, `${problems.length} scene(s) did not start: ${problems[0]}`) : undefined)
   })
 
   // ------------------------------------------------------------------------------------------- Prüfen und Weiter
@@ -1056,7 +1310,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
     const st = key ? planStep(key) : undefined
     const m = plan?.models[role] ?? null
     const list = plan?.options?.[role] ?? []
-    const f = m ? fetches[m.id] : undefined
+    const dl = m ? downloads?.active[m.id] : undefined
     /** Geladene Videomodelle, die erst mit bestätigter Lizenz zur Wahl stehen (MiniMax H3, seit 1.9.12) */
     const hidden = role === 'video' ? plan?.license_hidden ?? [] : []
     return (
@@ -1073,9 +1327,8 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
             </select>
           ) : m ? m.name : t('kein Modell', 'no model')}
           {m && !m.installed && (
-            <div className={f?.error ? 'warn-text small' : 'muted small'}>
-              {f?.error ? f.error : f ? t(`lädt … ${Math.round(f.progress * 100)} %`, `downloading … ${Math.round(f.progress * 100)} %`)
-                : t(`noch nicht geladen (${gbText(m.size_gb)})`, `not downloaded yet (${gbText(m.size_gb)})`)}
+            <div className={loadErrors[m.id] ? 'warn-text small' : 'muted small'}>
+              {loadErrors[m.id] ?? (dl ? loadText(dl) : t(`noch nicht geladen (${gbText(m.size_gb)})`, `not downloaded yet (${gbText(m.size_gb)})`))}
             </div>
           )}
           {m && !m.commercial_ok && <div className="warn-text small">{t('Lizenz: nicht für kommerzielle Nutzung', 'License: not for commercial use')}</div>}
@@ -1100,20 +1353,20 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
   const fetchBox = (roles: WizardRole[], why: string) => {
     const list = missing(roles)
     if (!list.length) return null
-    const open = list.filter((m) => !fetches[m.id] || fetches[m.id].error)
+    const open = list.filter((m) => !downloads?.active[m.id])
     const gb = open.reduce((n, m) => n + (m.size_gb || 0), 0)
     return (
       <div className="wz-fetch">
         <p className="small"><strong>{why}</strong></p>
         <ul>
           {list.map((m) => {
-            const f = fetches[m.id]
+            const dl = downloads?.active[m.id]
             return (
               <li key={m.id} className="small">
                 {ROLE_LABEL[roles.find((r) => plan?.models[r]?.id === m.id) ?? 'image']}: {m.name} ({gbText(m.size_gb)})
-                {f && !f.error && <span className="muted"> · {f.done ? '✓' : t(`lädt … ${Math.round(f.progress * 100)} %`, `downloading … ${Math.round(f.progress * 100)} %`)}</span>}
-                {f?.error && <span className="warn-text"> · {f.error}</span>}
-                {m.gated.length > 0 && !f?.done && (
+                {dl && <span className="muted"> · {loadText(dl)} <button className="link-button" onClick={() => downloads?.cancel(m.id)}>{t('Abbrechen', 'Cancel')}</button></span>}
+                {loadErrors[m.id] && <span className="warn-text"> · {loadErrors[m.id]}</span>}
+                {m.gated.length > 0 && !dl && (
                   <div className="muted">
                     {t('Gesperrtes Repo: vorher auf Hugging Face die Lizenz annehmen und unter „Modelle“ einen Token hinterlegen. ', 'Gated repo: first accept the license on Hugging Face and store a token under "Models". ')}
                     <a href={hfGuideUrl()} target="_blank" rel="noreferrer">{t('Anleitung', 'Guide')}</a>
@@ -1133,7 +1386,8 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
   }
 
   return (
-    <div className="wz-layer" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+    // Danebenklicken schließt nur, solange nichts eingegeben ist
+    <div className="wz-layer" onPointerDown={(e) => e.target === e.currentTarget && !busy && !keep && onClose()}>
       <div className="wz" role="dialog" aria-label={t('Assistent', 'Assistant')}>
         <div className="wz-head">
           <strong>✨ {t('Assistent', 'Assistant')}</strong>
@@ -1142,9 +1396,18 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
               <li key={s} className={i === at ? 'now' : i < at ? 'done' : ''}>{s === 'character' && path.print ? t('Produkt', 'Product') : STEP_LABEL[s]}</li>
             ))}
           </ol>
-          <button className="btn small ghost" onClick={onClose} title={t('Schließen; alles Angelegte bleibt im Studio', 'Close; everything created stays in the Studio')}>✕</button>
+          <button className="btn small ghost" onClick={onClose} title={t('Schließen. Deine Eingaben bleiben gemerkt, Angelegtes bleibt im Studio.', 'Close. Your entries are kept, everything created stays in the Studio.')}>✕</button>
         </div>
         <p className="wz-help">{step === 'sound' && path.song ? SONG_HELP : step === 'scenes' && path.song ? SONG_SCENES_HELP : step !== 'character' ? STEP_HELP[step] : path.print ? t('Zuerst das Produkt: Sein Foto ist Vorlage der Startbilder und Quelle des echten Drucks.', 'The product first: its photo is the reference for the start images and the source of the real print.') : path.photo ? FACE_HELP : path.character === 'required' ? STEP_HELP.character : CAST_HELP}</p>
+
+        {(restored || before) && (
+          <p className="wz-kept small">
+            {before ? t('Neu begonnen.', 'Started over.') : t('Deine Eingaben vom letzten Mal sind noch da.', 'Your entries from last time are still here.')}{' '}
+            <button className="link-button" disabled={!!busy} onClick={before ? bringBack : () => startOver()}>
+              {before ? t('Eingaben zurückholen', 'Bring my entries back') : t('Neu beginnen', 'Start over')}
+            </button>
+          </p>
+        )}
 
         <div className="wz-body">
           {step === 'path' && (
@@ -1178,17 +1441,16 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
                     </span>
                   )}
                   {song && songInfo && (
-                    <label className="wz-field wz-narrow">
-                      <span>{t('Video beginnt im Song bei (s)', 'The video starts in the song at (s)')}</span>
-                      <input type="number" min={0} max={Math.max(0, Math.floor(songInfo.duration_s - 5))} step={songInfo.grid_s} value={songFrom}
-                        onChange={(e) => {
-                          const x = Math.max(0, Number(e.target.value) || 0)
+                    <div className="wz-narrow">
+                      <NumSlider label={t('Video beginnt im Song bei', 'The video starts in the song at')} min={0} max={Math.max(1, Math.floor(songInfo.duration_s - 5))}
+                        step={0.1} unit=" s" reset={0} value={songFrom} title={t('Rastet auf den nächsten Takt ein', 'Snaps to the nearest bar')}
+                        onChange={(x) => {
                           // auf die nächste Linie des Rasters (erste Eins + ganze Einheiten), 0 bleibt 0
                           const g = songInfo.grid_s
                           const o = songInfo.first_downbeat_s % g
                           setSongFrom(x < o / 2 ? 0 : Math.round((o + Math.round((x - o) / g) * g) * 1000) / 1000)
                         }} />
-                    </label>
+                    </div>
                   )}
                   <span className="muted small">{t('Nur Songs, die du verwenden darfst (eigene oder mit Lizenz für Videos). Der Song bleibt auf deinem Rechner.',
                     'Only songs you may use (your own or licensed for videos). The song stays on your computer.')}</span>
@@ -1210,11 +1472,9 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
                         {n < 60 ? `${n} s` : t(`${n / 60} min`, `${n / 60} min`)}
                       </button>
                     ))}
-                    <label className={`wz-chip wz-count-own${SCENARIO_LENGTHS.includes(targetSeconds) ? '' : ' sel'}`}>
-                      {t('Sekunden', 'Seconds')}
-                      <input type="number" min={6} max={300} value={targetSeconds}
-                        onChange={(e) => { const n = Math.round(Number(e.target.value)); if (n >= 6 && n <= 300) setTargetSeconds(n) }} />
-                    </label>
+                  </div>
+                  <div className="wz-narrow">
+                    <NumSlider name={t('Länge des Films', 'Length of the film')} min={6} max={300} step={1} unit=" s" value={targetSeconds} onChange={(x) => setTargetSeconds(Math.round(x))} />
                   </div>
                   <span className="muted small">{t(`Rund ${Math.max(1, Math.round(targetSeconds / 4))} Clips. Jeder fertige Clip bleibt im Projekt; nach einem Absturz rechnet „Erzeugen“ nur, was fehlt.`,
                     `About ${Math.max(1, Math.round(targetSeconds / 4))} clips. Every finished clip stays in the project; after a crash "Generate" renders only what is missing.`)}</span>
@@ -1227,11 +1487,10 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
               </label>)}
               <div className="wz-field">
                 <span>{t('Stil', 'Style')}</span>
-                <div className="wz-chips">
-                  {(Object.keys(STYLES) as StyleId[]).map((k) => (
-                    <button key={k} className={`wz-chip${style === k ? ' sel' : ''}`} onClick={() => setStyle(k)}>{STYLES[k].label}</button>
-                  ))}
-                </div>
+                {path.photo
+                  ? <span className="muted small">{t('Realfilm: Hier bleibt das Gesicht echt. Als Trickfigur geht es auch: „Animation“, „Figur spricht“ oder „Kurzgeschichte“ wählen und das Foto dort als Vorlage nehmen.', 'Live action: the face stays real here. As a cartoon character: choose "Animation", "A character speaks" or "A short story" and use the photo as the reference there.')}</span>
+                  : <StylePicker value={style} onChange={setStyle} first={projectLook && {
+                    label: t(`Wie das Projekt: ${projectLook.label}`, `As the project: ${projectLook.label}`), preview: projectLook.preview, hint: projectLook.text }} />}
               </div>
               <div className="wz-field">
                 <span>{t('Stimmung (Licht und Musik)', 'Mood (light and music)')}</span>
@@ -1241,13 +1500,13 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
                   ))}
                 </div>
               </div>
-              <div className="wz-field">
+              {!inserting && <div className="wz-field">
                 <span>{t('Format', 'Format')}</span>
                 <div className="wz-chips">
                   <button className={`wz-chip${!portrait ? ' sel' : ''}`} onClick={() => setPortrait(false)}>{t('Quer 16:9 (YouTube)', 'Landscape 16:9 (YouTube)')}</button>
                   <button className={`wz-chip${portrait ? ' sel' : ''}`} onClick={() => setPortrait(true)}>{t('Hochkant 9:16 (Shorts, TikTok, Reels)', 'Portrait 9:16 (Shorts, TikTok, Reels)')}</button>
                 </div>
-              </div>
+              </div>}
             </div>
           )}
 
@@ -1350,7 +1609,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
                       <input value={charName} onChange={(e) => setCharName(e.target.value)} placeholder={t('z. B. Somi', 'e.g. Somi')} />
                     </label>
                     <div className="wz-field">
-                      <span>{t('Eigene Vorlage (freiwillig)', 'Your own template (optional)')}</span>
+                      <span>{t('Foto oder Skizze als Vorlage (freiwillig)', 'Photo or sketch as a reference (optional)')}</span>
                       <div className="wz-chips">
                         <button className="wz-chip" disabled={!!busy} onClick={() => fileInput.current?.click()}>
                           {busy === 'upload' ? t('Lädt …', 'Uploading …') : refAsset ? t('Andere Vorlage hochladen …', 'Upload another template …') : t('Skizze oder Foto …', 'Sketch or photo …')}
@@ -1535,18 +1794,21 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
             <div className="wz-form">
               {lines.length > 0 ? (
                 <>
-                  <div className="wz-field">
+                  {builtInVoice ? (
+                    <p className="muted small">{t('Diese Sprache spricht Chatterbox mit seiner eingebauten Stimme. Eine andere Stimme bekommst du danach im Studio: an der Sprecher-Szene eine Aufnahme wählen.',
+                      'Chatterbox speaks this language with its built-in voice. You get another voice in the Studio afterwards: choose a recording at the voice scene.')}</p>
+                  ) : <div className="wz-field">
                     <span>{t('Stimme', 'Voice')}</span>
                     <div className="wz-chips">
                       {(Object.keys(VOICES) as VoiceId[]).map((k) => (
                         <button key={k} className={`wz-chip${voice === k ? ' sel' : ''}`} onClick={() => setVoice(k)}>{VOICES[k].label}</button>
                       ))}
                     </div>
-                  </div>
+                  </div>}
                   <label className="wz-field wz-narrow">
                     <span>{t('Sprache der Sätze', 'Language of the lines')}</span>
                     <select value={lang} onChange={(e) => setLang(e.target.value as SpeechLanguage)}>
-                      {SPEECH_LANGUAGES.filter((l) => l.id !== 'auto').map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+                      {SPEECH_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
                     </select>
                   </label>
                   <p className="muted small">{t('Der erste Satz gibt die Stimme vor, alle weiteren klingen genauso. Hör sie dir im Studio an; gefällt sie nicht, erzeuge den ersten Satz neu.', 'The first line sets the voice, all others sound the same. Listen to it in the Studio; if you don\'t like it, generate the first line again.')}</p>
@@ -1603,7 +1865,8 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
                       {modelRow(t(`Videos (${secText(totalSeconds)} s)`, `Videos (${secText(totalSeconds)} s)`), 'video', 'videos', {
                         select: true,
                         extra: plan.refine ? t('Bestes Bild (zwei Durchgänge, 1080p)', 'best picture (two passes, 1080p)')
-                          : plan.quality === 'dfr' ? t('höchste Qualität (DFR), Bild in voller Größe', 'best quality (DFR), full-size picture') : `${plan.width} × ${plan.height}`,
+                          : plan.quality === 'dfr' ? t('höchste Qualität (DFR), Bild in voller Größe', 'best quality (DFR), full-size picture')
+            : plan.quality === 'draft' ? t(`Entwurf in ${plan.width} × ${plan.height}, die guten danach groß`, `draft at ${plan.width} × ${plan.height}, the good ones large afterwards`) : `${plan.width} × ${plan.height}`,
                       })}
                     </tbody>
                     <tfoot><tr><td colSpan={2}>{t('Zusammen', 'Total')}</td><td className="wz-time">{fmtDuration(plan.total_seconds)}{plan.notes.includes('time_unknown') ? ' +' : ''}</td></tr></tfoot>
@@ -1614,7 +1877,7 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
                     <span>{t('Beste Qualität (empfohlen, dauert länger)', 'Best quality (recommended, takes longer)')}</span>
                   </label>
                   {plan.notes.includes('vram_video') && <p className="warn-text small">{t('Das Videomodell passt nicht ganz in den Grafikspeicher und wird je Schritt nachgeladen; das kostet Zeit.', 'The video model does not quite fit into the graphics memory and is reloaded for each step; that costs time.')}</p>}
-                  {plan.notes.includes('unknown_gpu') && <p className="muted small">{t('Deine Karte steht noch nicht im Hardware-Katalog; die Zeiten gelten für eine RTX 5060 Ti.', 'Your card is not in the hardware catalog yet; the times are for an RTX 5060 Ti.')}</p>}
+                  {plan.notes.includes('unknown_gpu') && <p className="muted small">{t('Deine Karte steht noch nicht im Hardware-Katalog; die Zeiten sind vorsichtig nach ihrer Generation geschätzt.', 'Your card is not in the hardware catalog yet; the times are cautious estimates from its generation.')}</p>}
                   {plan.notes.includes('amd_rough') && <p className="muted small">{t('Radeon: grobe Schätzung, gemessen ist bisher nur NVIDIA.', 'Radeon: rough estimate, so far only NVIDIA has been measured.')}</p>}
                   {plan.notes.includes('draft_final') && <p className="muted small">{t('Tipp: Szenen erst als Entwurf rechnen und prüfen, die guten dann im Studio mit „⇧ Final“ in 1080p (gleicher Seed). Kleine Gesichter brauchen das Finalformat.', 'Tip: render scenes as drafts first and check them, then render the good ones with "⇧ Final" in the Studio at 1080p (same seed). Small faces need the final size.')}</p>}
                   <p className="muted small">{t('Die Zeiten sind Schätzungen; nach den ersten Läufen rechnet der Assistent mit deinen echten Zeiten.', 'The times are estimates; after your first runs the assistant uses your real times.')}</p>
@@ -1630,8 +1893,8 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
               {board.length === 0 ? (
                 <>
                   <p className="small">
-                    {t(`${path.title}: ${scenes.length} Szenen, ${secText(totalSeconds)} s, ${portrait ? 'hochkant' : 'quer'}, ${STYLES[style].label}${characterOn && chosenDraft ? ', mit Figur' : !characterOn ? ', ohne Figur' : ''}${lines.length ? `, ${lines.length} ${lines.length === 1 ? 'Satz' : 'Sätze'}` : ''}${music ? ', mit Musik' : ''}.`,
-                      `${path.title}: ${scenes.length} scenes, ${secText(totalSeconds)} s, ${portrait ? t('hochkant', 'portrait') : t('quer', 'landscape')}, ${STYLES[style].label}${characterOn && chosenDraft ? t(', mit Figur', ', with a character') : !characterOn ? t(', ohne Figur', ', without a character') : ''}${lines.length === 1 ? t(', 1 Satz', ', 1 line') : lines.length ? t(`, ${lines.length} Sätze`, `, ${lines.length} lines`) : ''}${music ? t(', mit Musik', ', with music') : ''}.`)}
+                    {t(`${path.title}: ${scenes.length} Szenen, ${secText(totalSeconds)} s, ${portrait ? 'hochkant' : 'quer'}, ${filmStyle?.label ?? ''}${characterOn && chosenDraft ? ', mit Figur' : !characterOn ? ', ohne Figur' : ''}${lines.length ? `, ${lines.length} ${lines.length === 1 ? 'Satz' : 'Sätze'}` : ''}${music ? ', mit Musik' : ''}.`,
+                      `${path.title}: ${scenes.length} scenes, ${secText(totalSeconds)} s, ${portrait ? t('hochkant', 'portrait') : t('quer', 'landscape')}, ${filmStyle?.label ?? ''}${characterOn && chosenDraft ? t(', mit Figur', ', with a character') : !characterOn ? t(', ohne Figur', ', without a character') : ''}${lines.length === 1 ? t(', 1 Satz', ', 1 line') : lines.length ? t(`, ${lines.length} Sätze`, `, ${lines.length} lines`) : ''}${music ? t(', mit Musik', ', with music') : ''}.`)}
                   </p>
                   {fetchBox(usedRoles, t('Noch nicht geladen. Soll ich die Modelle jetzt laden?', 'Not downloaded yet. Shall I download the models now?'))}
                   <div className="wz-actions-left">
@@ -1645,26 +1908,35 @@ export function Wizard({ project, onClose, onOpenProject, onDone, startPath, ins
               ) : (
                 <>
                   <div className="wz-board">
-                    {board.map((it, i) => (
-                      <div key={it.sceneId} className="wz-board-row">
-                        <span className="wz-board-num">{i + 1}</span>
-                        {!it.job ? (
-                          <span className="muted small">{t('setzt die Szene davor nahtlos fort', 'continues the scene before seamlessly')}</span>
-                        ) : it.error ? (
-                          <span className="warn-text small">{it.error}</span>
-                        ) : it.variants.length === 0 ? (
-                          <span className="muted small">{t('Startbild entsteht …', 'Making the start image …')}</span>
-                        ) : (
-                          <div className="wz-pick wz-pick-2">
-                            {it.variants.map((a) => (
-                              <button key={a.id} className={`wz-pick-item${a.id === it.chosen ? ' sel' : ''}`} onClick={() => pick(i, a.id)}>
-                                <img src={a.thumb_url || a.url} alt="" />
+                    {board.map((it, i) => {
+                      const row = boardRow(it)
+                      return (
+                        <div key={it.sceneId} className="wz-board-row">
+                          <span className="wz-board-num">{i + 1}</span>
+                          {!it.own ? (
+                            <span className="muted small">{t('setzt die Szene davor nahtlos fort', 'continues the scene before seamlessly')}</span>
+                          ) : row.making ? (
+                            <span className="muted small">{t('Startbild entsteht …', 'Making the start image …')}</span>
+                          ) : (
+                            <>
+                              {row.variants.length > 0 && (
+                                <div className="wz-pick wz-pick-2">
+                                  {row.variants.map((a) => (
+                                    <button key={a.id} className={`wz-pick-item${a.id === row.chosen ? ' sel' : ''}`} onClick={() => pick(it.sceneId, a.id)}>
+                                      <img src={a.url} alt="" />
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                              {row.error && <span className="warn-text small" title={row.error}>{errorParts(row.error)[0]}</span>}
+                              <button className="btn small ghost" onClick={() => again(it)} title={t('Zwei neue Startbilder für diese Szene rechnen', 'Make two new start images for this scene')}>
+                                ↻ {row.error ? t('Noch einmal', 'Try again') : t('Neu', 'New')}
                               </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                            </>
+                          )}
+                        </div>
+                      )
+                    })}
                   </div>
                   {path.print && (
                     <p className="muted small">{t('Nach jedem fertigen Clip legt NVAI den echten Druck auf; der Clip mit Druck wird der gewählte Take. Danach im Studio die Leiste über dem Video prüfen: Rot heißt nicht gefunden, dann am Take „🏷️ Druck wiederherstellen“ mit Suchbereich.',
@@ -1710,6 +1982,7 @@ export function wizardAskWanted(): boolean {
 /** Frage beim Start des Studios und bei einem neuen Projekt: geführt werden oder nicht */
 export function WizardAsk({ onStart, onClose }: { onStart: () => void; onClose: (never: boolean) => void }) {
   const [never, setNever] = useState(false)
+  const [kept] = useState(wizardKept)
   const close = (start: boolean) => {
     if (never) {
       try {
@@ -1724,8 +1997,9 @@ export function WizardAsk({ onStart, onClose }: { onStart: () => void; onClose: 
   return (
     <div className="st-dialog-layer">
       <div className="st-dialog st-dialog-small wz-ask" role="dialog" aria-label={t('Assistent', 'Assistant')}>
-        <h3>✨ {t('Soll ich dich durch dein Video führen?', 'Shall I guide you through your video?')}</h3>
-        <p className="small">{t('In sieben kurzen Schritten: Idee, Szenen und, wenn du willst, eine Figur wählst du; Modelle und Prompts schlägt der Assistent vor.', 'In seven short steps: you choose the idea, the scenes and, if you like, a character; the assistant suggests the models and prompts.')}</p>
+        <h3>✨ {kept ? t('Weitermachen, wo du warst?', 'Carry on where you left off?') : t('Soll ich dich durch dein Video führen?', 'Shall I guide you through your video?')}</h3>
+        <p className="small">{kept ? t('Deine Eingaben im Assistenten sind noch da.', 'Your entries in the assistant are still here.')
+          : t('In sieben kurzen Schritten: Idee, Szenen und, wenn du willst, eine Figur wählst du; Modelle und Prompts schlägt der Assistent vor.', 'In seven short steps: you choose the idea, the scenes and, if you like, a character; the assistant suggests models and prompts.')}</p>
         <label className="st-check">
           <input type="checkbox" checked={never} onChange={(e) => setNever(e.target.checked)} />
           <span>{t('Nicht mehr anzeigen', 'Don\'t show again')}</span>

@@ -140,7 +140,7 @@ def status() -> dict[str, Any]:
     with contextlib.suppress(OSError):
         ROOT.mkdir(parents=True, exist_ok=True)
     return {"root": str(ROOT), "models_dir": str(MODELS_DIR), "env_ready": env_ready(), "env": str(ENV),
-            "nvidia": gpu.vendor() == "nvidia", "free_gb": round(shutil.disk_usage(ROOT).free / 1024**3, 1),
+            "nvidia": gpu.has_cuda(), "free_gb": round(shutil.disk_usage(ROOT).free / 1024**3, 1),
             "models": models_info(), "recommended": RECOMMENDED, "projects": list_projects(),
             "tasks": {k: {"label": t(*v), "stems": TASK_STEMS[k]} for k, v in TASK_LABEL.items()},
             "stem_labels": {k: t(*v) for k, v in STEM_LABEL.items()}}

@@ -8,33 +8,39 @@ import { t } from '../i18n'
 
 interface Box { x0: number; y0: number; x1: number; y1: number }
 
+/** Rechtecke auf einem Ausgangsbild und die Maske daraus (null: noch keine). Liegt in Generieren (seit 1.9.16; vorher hier,
+ *  und jeder Wechsel des Reiters verwarf sie). */
+export interface Fill { src: string; boxes: Box[]; mask: string | null }
+
+const NO_BOXES: Box[] = []
 const style = (b: Box) => ({
   left: `${Math.min(b.x0, b.x1) * 100}%`, top: `${Math.min(b.y0, b.y1) * 100}%`,
   width: `${Math.abs(b.x1 - b.x0) * 100}%`, height: `${Math.abs(b.y1 - b.y0) * 100}%`,
 })
 
-/** Rechtecke auf dem Ausgangsbild; nach jeder Änderung die neue Maske hochladen (onMask mit ihrer Asset-ID, null ohne
- *  Rechteck). Ein anderes Ausgangsbild verwirft die Rechtecke. */
-export function FillRects({ src, onMask, folder }: {
-  src: string; onMask: (id: string | null) => void; folder?: string
+/** Rechtecke auf dem Ausgangsbild; nach jeder Änderung die neue Maske hochladen. Ein anderes Ausgangsbild beginnt ohne
+ *  Rechtecke. */
+export function FillRects({ src, fill, onFill, folder }: {
+  src: string; fill: Fill | null; onFill: (change: (cur: Fill | null) => Fill | null) => void; folder?: string
 }) {
   const img = useRef<HTMLImageElement>(null)
   // während des Ziehens in einer Referenz: die Ereignisse lesen sie sofort, nicht erst nach dem nächsten Zeichnen
   const dragRef = useRef<Box | null>(null)
   const [drag, setDragState] = useState<Box | null>(null)
   const setDrag = (b: Box | null) => { dragRef.current = b; setDragState(b) }
-  const [boxes, setBoxes] = useState<Box[]>([])
+  const boxes = fill?.src === src ? fill.boxes : NO_BOXES
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const seq = useRef(0)  // nur die Antwort der letzten Änderung zählt
 
+  // Die Maske gehört zu genau diesen Rechtecken auf diesem Bild; eine verspätete Antwort zu älteren ändert nichts
+  const setMask = (list: Box[], id: string) => onFill((cur) => (cur && cur.src === src && cur.boxes === list ? { ...cur, mask: id } : cur))
+
   useEffect(() => {
     seq.current++
-    setBoxes([])
     setDrag(null)
     setBusy(false)
     setError(null)
-    onMask(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src])
 
@@ -42,7 +48,6 @@ export function FillRects({ src, onMask, folder }: {
     const n = ++seq.current
     if (!list.length) {
       setBusy(false)
-      onMask(null)
       return
     }
     const el = img.current
@@ -64,18 +69,15 @@ export function FillRects({ src, onMask, folder }: {
       const blob = await new Promise<Blob | null>((res) => c.toBlob(res, 'image/png'))
       if (!blob) throw new Error(t('Maske ließ sich nicht erzeugen.', 'Could not create the mask.'))
       const a = await api.upload(new File([blob], 'fill_mask.png', { type: 'image/png' }), folder)
-      if (n === seq.current) onMask(a.id)
+      setMask(list, a.id)
     } catch (e) {
-      if (n === seq.current) {
-        setError(e instanceof Error ? e.message : String(e))
-        onMask(null)
-      }
+      if (n === seq.current) setError(e instanceof Error ? e.message : String(e))
     } finally {
       if (n === seq.current) setBusy(false)
     }
   }
   const change = (list: Box[]) => {
-    setBoxes(list)
+    onFill(() => ({ src, boxes: list, mask: null }))
     void upload(list)
   }
   const pos = (e: ReactPointerEvent) => {
@@ -110,7 +112,8 @@ export function FillRects({ src, onMask, folder }: {
           setDrag(null)
           finish({ ...d, x1: p.x, y1: p.y })
         }}>
-        <img ref={img} src={src} alt="" draggable={false} />
+        {/* Rechtecke ohne Maske (Reiter gewechselt, bevor sie hochgeladen war): jetzt nachholen */}
+        <img ref={img} src={src} alt="" draggable={false} onLoad={() => { if (boxes.length && !fill?.mask) void upload(boxes) }} />
         {boxes.map((b, i) => (
           <div key={`${i}-${b.x0}-${b.y0}`} className="print-rect-box fill-rect-box" style={style(b)}>
             <button type="button" className="fill-rect-x" title={t('Diese Fläche entfernen', 'Remove this area')}

@@ -17,10 +17,10 @@ function chainWheel(el: HTMLDivElement | null) {
     page.scrollBy({ top: e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? page.clientHeight : 1) })
   }, { passive: false })
 }
-import { api, LORA_BASE_LABEL, SPEECH_LANGUAGES, SPEECH_EXPRESSION, type ModelSize, type SpeechLanguage, type ExpandTarget, type LoraRef, type LoraUploadResult, type Asset, type GenKind, type Health, type Job, type Mesh3DParams, type ModelInfo, type RestoreMode, type ServerEvent, type SparseAttention, type StudioChangedEvent, type StudioProjectInfo, type CastStartRefs } from '../api'
+import { api, LORA_BASE_LABEL, SPEECH_LANGUAGES, SPEECH_EXPRESSION, type ModelFeatures, type ModelSize, type SpeechLanguage, type ExpandTarget, type LoraRef, type LoraUploadResult, type Asset, type GenKind, type Health, type Job, type Mesh3DParams, type ModelInfo, type RestoreMode, type ServerEvent, type SparseAttention, type StudioChangedEvent, type StudioProjectInfo, type CastStartRefs } from '../api'
 import { LoraUpload } from '../components/LoraFile'
-import { CastPicker } from '../components/CastPicker'
-import { FillRects } from '../components/FillRects'
+import { CastPicker, type CastPick } from '../components/CastPicker'
+import { FillRects, type Fill } from '../components/FillRects'
 import { AssetView } from '../components/AssetView'
 import type { Downloads } from '../downloads'
 import { ContentBadge } from '../components/ContentBadge'
@@ -31,13 +31,15 @@ import { CompareButton } from '../components/CompareStage'
 import { Lightbox } from '../components/Lightbox'
 import { NumSlider } from '../components/NumSlider'
 import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
-import { VideoStillsMaker } from '../components/VideoStillsMaker'
+import { VideoStillsMaker, withStillsSentence } from '../components/VideoStillsMaker'
+import { FaceChoice } from '../components/FaceChoice'
 import { CastWorkspace } from './Cast'
 import { GreenscreenWorkspace } from './Greenscreen'
 import { BLOCKING_WORKFLOW, BlockingGuide, blockingModel, takesBlocking } from '../components/BlockingGuide'
 import { PhotoCrop } from '../components/PhotoCrop'
+import { ErrorText } from '../components/ErrorText'
 import { locale, t } from '../i18n'
-import { I2V_WORKFLOWS, OPTIONAL_START_WORKFLOWS, startImageUse } from '../videoStart'
+import { startImageUse } from '../videoStart'
 // Konzept „NVAI im Fluss“ (seit 0.5.42), Bildschirme B und C: Weg statt Klappen, Modell-Chip, Knopf mit Zeit, Phasen,
 // nächste Schritte unter dem Ergebnis
 import { sourceText, totalSeconds, useEstimates, type Estimate } from '../flow/estimate'
@@ -46,13 +48,15 @@ import { JobPhases } from '../flow/JobPhases'
 import { ModelNeed } from '../flow/ModelNeed'
 import { fmtClock, fmtEta } from '../flow/time'
 import { loraShort } from '../flow/studio/logic'
-import { MODE_FAMILIES, MODE_OF_KIND, fitsMode, missingChoices, pickMissing, pickRunnable, type GenMode } from '../flow/generate/models'
+import { autoFor, byPreference, canExpandPrompt, makesSound } from '../families'
+import { MODEL_ACTIVATED, MODE_PURPOSES, fitsMode, missingChoices, modeOfJob, pickMissing, pickRunnable, type GenMode } from '../flow/generate/models'
 import { ChipNumber, ChipSelect, NextSteps, RunningEta, SeedCopy, Slot, type NextStep, type SlotAsset } from '../flow/generate/parts'
 import { PrintRestorePanel, printInfoOf, printVideoOf, type PrintBoxes, type PrintReplace } from '../components/PrintRestore'
-import { VideoEditPanel, videoEditModel } from '../components/VideoEdit'
-import { estimateItem, finalPlan, finishPlan, rerunPlan, sendPlan, type Plan } from '../flow/generate/plan'
+import { VideoEditPanel, videoEditModel, type VideoEditChoice } from '../components/VideoEdit'
+import { estimateItem, FINAL_FULL_LENGTH_GB, finalPlan, finishPlan, rerunPlan, sendPlan, type Plan } from '../flow/generate/plan'
 import {
-  aspectDiffers, closestSize, ltxFramesFor, padToAspect, videoWays, wayDetail, wayLabel, wayNote, wayRules,
+  aspectDiffers, closestSize, ltxFramesFor, padToAspect, sameQuality, sizeInShape, videoWays, wayDetail, wayLabel, wayNote,
+  wayRules,
   type VideoWay,
 } from '../flow/generate/ways'
 import '../flow/generate.css'
@@ -133,6 +137,24 @@ const MODES: { id: Mode; label: string; icon: string; tool?: boolean }[] = [
 
 // Bildauswahl: so viele Bilder und Uploads zeigen und je Klick auf „Weitere laden“ dazunehmen.
 const SOURCE_PAGE = 50
+/** Videos zum Verlängern, als Layout und für die Person: je Seite */
+const VIDEO_PAGE = 40
+const NO_PICKS: CastPick[] = []
+/** Je Reiter das empfohlene Modell, das der Knopf dort gerade lädt: lesen (ohne id), merken, löschen (null) */
+function recLoading(mode: string, id?: string | null): string | undefined {
+  try {
+    const all = (JSON.parse(sessionStorage.getItem('nvai-generate-rec-loading') || '{}') ?? {}) as Record<string, string>
+    if (id === undefined) return all[mode]
+    if (id) all[mode] = id
+    else delete all[mode]
+    sessionStorage.setItem('nvai-generate-rec-loading', JSON.stringify(all))
+  } catch {
+    /* privates Fenster: dann bleibt die bisherige Wahl */
+  }
+  return undefined
+}
+/** Wie FLUX 3 & Co. Referenzbilder im Prompt nennen (Zwilling: cast.ORDINALS) */
+const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']
 
 // Allgemeine Formate, alle rund 1 Megapixel. Das Format folgt der Silhouette: ein
 // stehender Mensch im Quadrat verliert eher Beine und bekommt weniger Pixel für die
@@ -248,6 +270,16 @@ const HINT: Record<Mode, string> = {
   restore: '',
 }
 
+/** Was an einem Modell eingestellt war; Generieren merkt es sich je Reiter und Modell, solange die Seite offen ist */
+interface Kept {
+  imgSize?: ModelSize; batch?: number; cfg?: string; sampler?: string; scheduler?: string
+  seconds?: number
+  vidSize?: ModelSize; ltxSeconds?: number; ltxFps?: number; fps?: number; frames?: number
+  sparse?: SparseAttention | ''; int8?: boolean
+  /** Das Format wurde selbst gewählt (nicht von der Vorwahl des Modells) */
+  chosen?: boolean
+}
+
 interface Props {
   health: Health | null
   event: ServerEvent | null
@@ -330,7 +362,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Modelle, die ein Blocking nehmen, nur den Weg „Layout/Blocking“ und die Hilfe (BlockingGuide) darüber. Modell und Weg
   // von Video kommen beim Verlassen zurück.
   const [blocking, setBlocking] = useState(false)
-  const videoBefore = useRef<{ model: string; way: VideoWay } | null>(null)
+  const videoBefore = useRef<{ model: string; way: VideoWay; size: ModelSize } | null>(null)
   const [models, setModels] = useState<ModelInfo[]>([])
   const [modelId, setModelId] = useState<Record<Mode, string>>({
     image: '', audio: '', speech: '', video: '', '3d': '', restore: '', cast: '', greenscreen: '',
@@ -341,8 +373,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Kandinsky 6 (seit 0.5.25): was zu hören ist, getrennt von der Bildbeschreibung (features.audio_prompt)
   const [audioPrompt, setAudioPrompt] = useState('')
   const [seconds, setSeconds] = useState(10)
-  const [imgSize, setImgSize] = useState(IMAGE_SIZES[0])
-  const [vidSize, setVidSize] = useState(VIDEO_SIZES[0])
+  const [imgSize, setImgSize] = useState<ModelSize>(IMAGE_SIZES[0])
+  const [vidSize, setVidSize] = useState<ModelSize>(VIDEO_SIZES[0])
   const [frames, setFrames] = useState(49)
   const [fps, setFps] = useState(16)
   // LTX-2.5: Länge in Sekunden statt Frames, und die Zusatzwege (features des Modells)
@@ -395,6 +427,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [guideId, setGuideId] = useState('')
   const [layoutUploads, setLayoutUploads] = useState<Asset[]>([])
   const videoInput = useRef<HTMLInputElement>(null)
+  /** Wohin das hochgeladene Video kommt: Layout-Video oder Video zum Verlängern */
+  const videoTo = useRef<'layout' | 'extend'>('layout')
   // Endbild des Wegs „Start und Ende“ hochladen
   const endFileRef = useRef<HTMLInputElement>(null)
   // Breite der Einstellungen ziehen wie die Spalten im Studio (Nutzer 22.11.2026: „den abstand zwischen linken und
@@ -490,9 +524,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Unter Bild hat der Abschnitt eine eigene Fotoauswahl: Das Quellbild dort gehört zum Überarbeiten (img2img)
   const [personPhotoId, setPersonPhotoId] = useState('')
   const personFileRef = useRef<HTMLInputElement>(null)
-  const [steps, setSteps] = useState('')
+  // „Schritte“ gelten für das Modell, bei dem sie eingetragen sind (bis 1.9.15 gingen sie in jedes Modell und jeden Reiter
+  // mit: 30 Schritte für ein Bild machten aus einem Video mit 4 Schritten eins mit 30)
+  const [stepsBy, setStepsBy] = useState<Record<string, string>>({})
   const [seed, setSeed] = useState('')
   const [batch, setBatch] = useState(1)
+  // Varianten beim Restaurieren, getrennt von der Anzahl der Bilder (acht Entwürfe wurden sonst vier Restaurierungen)
+  const [variants, setVariants] = useState(1)
   // Foto restaurieren: Schritte (Schäden, Farbe, Schärfe) und Hinweise an FLUX 3
   const [restoreRepair, setRestoreRepair] = useState(true)
   const [restoreMode, setRestoreMode] = useState<RestoreMode>('auto')
@@ -508,31 +546,28 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [hires, setHires] = useState(false)
   const [hiresScale, setHiresScale] = useState(1.25)
   const [hiresDenoise, setHiresDenoise] = useState(0.45)
-  const [slg, setSlg] = useState(false)
-  const [slgScale, setSlgScale] = useState(3.0)
   const [useSource, setUseSource] = useState(false)
   const [denoise, setDenoise] = useState(0.5)
   const [outpaintOn, setOutpaintOn] = useState(false)
-  // Fläche füllen (seit 1.9.2): Rechtecke auf dem Ausgangsbild ergeben die Maske (weiß = neu)
+  // Fläche füllen (seit 1.9.2): Rechtecke auf dem Ausgangsbild ergeben die Maske (weiß = neu); beide bleiben beim Wechsel
+  // des Reiters stehen und gelten nur für dieses Ausgangsbild
   const [fillOn, setFillOn] = useState(false)
-  const [fillMask, setFillMask] = useState<string | null>(null)
+  const [fill, setFill] = useState<Fill | null>(null)
   // Feineinstellung (seit 1.9.2): Startbild-Kompression für LTX (null = Vorgabe 33) und Größe der Referenzbilder
   // (null = Vorwahl des Modells: FLUX 3 0,5 MP für neue Bilder, 1 MP beim Bearbeiten, Füllen, Erweitern)
   const [imgComp, setImgComp] = useState<number | null>(null)
   const [refMp, setRefMp] = useState<number | null>(null)
   const [pad, setPad] = useState({ left: 0, top: 0, right: 0, bottom: 0 })
-  const [srcDims, setSrcDims] = useState<{ w: number; h: number } | null>(null)
-  const [cnId, setCnId] = useState('')
-  const [cnImageId, setCnImageId] = useState('')
-  const [cnStrength, setCnStrength] = useState(0.7)
-  const [cnEnd, setCnEnd] = useState(0.8)
-  const [cnPre, setCnPre] = useState<'none' | 'canny'>('none')
+  const [srcDims, setSrcDims] = useState<{ w: number; h: number; url: string } | null>(null)
   const [advanced, setAdvanced] = useState(false)
   // FLUX 3: Upsampler und Referenzbilder (Reihenfolge = "the first image", ...)
   const [upsample, setUpsample] = useState(true)
   const [refIds, setRefIds] = useState<string[]>([])
-  // Figuren aus dem Projekt (seit 1.9.0): ihre Referenzen stehen vor den übrigen, dazu LoRAs und Gesichtsvorlagen
-  const [castRefs, setCastRefs] = useState<CastStartRefs | null>(null)
+  // Figuren aus dem Projekt (seit 1.9.0): ihre Referenzen stehen vor den übrigen, dazu LoRAs und Gesichtsvorlagen. Die Wahl
+  // merkt sich Generieren je Projekt (seit 1.9.16), was der Server daraus macht, gilt nur für das Projekt der Anfrage
+  const [castPicks, setCastPicks] = useState<Record<string, CastPick[]>>({})
+  const [castFound, setCastFound] = useState<{ project: string; refs: CastStartRefs } | null>(null)
+  const castRefs = castFound && castFound.project === projectId ? castFound.refs : null
   const [projectFormat, setProjectFormat] = useState<{ width: number; height: number } | null>(null)
   // Für loadSources, das auch aus älteren Effekten heraus läuft: die aktuelle Auswahl
   const refIdsRef = useRef(refIds)
@@ -549,6 +584,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Was zuletzt ausgebaut wurde und wofür (seit 1.8.1): Das 3D-Quellbild lässt seinen Zusatz nur bei einem für 3D
   // ausgebauten, unveränderten Prompt weg; vorher galt jeder einmal ausgebaute Prompt, bis „Zurück“
   const [expandedAs, setExpandedAs] = useState<{ text: string; target: string } | null>(null)
+  // Nach „Zurück zum eigenen Prompt“ der ausgebaute Text, auch ein schon bearbeiteter: ein Klick holt ihn wieder
+  const [promptAfter, setPromptAfter] = useState<string | null>(null)
   const promptNow = useRef(prompt)  // der aktuelle Prompt für Antworten, die erst später kommen
   promptNow.current = prompt
   const [expandSecs, setExpandSecs] = useState<number | null>(null)
@@ -570,6 +607,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [projectFront, setProjectFront] = useState(false)
   const [confirmClearSources, setConfirmClearSources] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
+  // Wohin das hochgeladene Bild kommt, je nachdem, welcher Knopf es war (bis 1.9.15 wurde ein Quellbild auch zur Referenz
+  // und eine Referenz auch zum Quellbild)
+  const uploadTo = useRef<'source' | 'ref'>('source')
+  const pickFile = (to: 'source' | 'ref') => {
+    uploadTo.current = to
+    fileInput.current?.click()
+  }
 
   const [jobId, setJobId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -605,8 +649,14 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [printFor, setPrintFor] = useState<string | null>(null)
   // Im Video tauschen (seit 1.8.7): unter welchem Video die Eingabe offen ist, und die gewählte Person (Bewegung)
   const [editFor, setEditFor] = useState<string | null>(null)
+  // Weg, Anweisung und Haken je Video: Nach dem Lauf oder einem anderen Schritt stand das Feld sonst leer da
+  const [editDrafts, setEditDrafts] = useState<Record<string, Partial<VideoEditChoice>>>({})
+  // ☺ mit mehreren Personen im Bild: erst wählen, wessen Gesicht und welches (seit 1.9.16)
+  const [faceFor, setFaceFor] = useState<{ id: string; who: string; left: number | null } | null>(null)
+  const [countingFaces, setCountingFaces] = useState(false)
   const [editPerson, setEditPerson] = useState<string | null>(null)
   const [printRef, setPrintRef] = useState('')
+  const printOwn = useRef(false)  // Vorlage selbst gewählt, nicht vorgeschlagen
   const [printMask, setPrintMask] = useState<string | null>(null)
   // Suchbereiche je Einstellung, Art des Ersetzens, Schärfe (seit 3.12.2026)
   const [printBoxes, setPrintBoxes] = useState<PrintBoxes>({})
@@ -624,6 +674,14 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const controlsRef = useRef<HTMLElement>(null)
   const promptRef = useRef<HTMLTextAreaElement>(null)
 
+  const gsOpen = mode === 'greenscreen' && !blocking
+  const castOpen = mode === 'cast' && !blocking
+  const visited = useRef({ gs: false, cast: false })
+  // Ein laufendes Video in einem versteckten Werkzeug wäre weiter zu hören
+  useEffect(() => {
+    document.querySelectorAll<HTMLVideoElement>('.gen-tool[style*="none"] video').forEach((v) => v.pause())
+  }, [gsOpen, castOpen])
+
   // Jeder Wechsel des Reiters verlässt „Blocking“ und gibt Video sein Modell und seinen Weg zurück
   const setMode = (m: Mode) => {
     if (blocking) {
@@ -633,12 +691,14 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       if (before) {
         if (before.model) setModelId((cur) => ({ ...cur, video: before.model }))
         setWay(before.way)
+        // Stand dort schon dasselbe Modell, bringt kein Modellwechsel sein Format zurück
+        if (before.model === modelId.video) setVidSize(before.size)
       }
     }
     setModeRaw(m)
   }
   const enterBlocking = () => {
-    if (!blocking) videoBefore.current = { model: modelId.video, way }
+    if (!blocking) videoBefore.current = { model: modelId.video, way, size: vidSize }
     setBlocking(true)
     setModeRaw('video')
     const m = blockingModel(models)
@@ -650,25 +710,41 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // die ganze Modellliste (samt Fragen an Hugging Face) zu holen belastete den Server
   const activeKey = JSON.stringify(health?.active_models ?? {})
   useEffect(() => {
-    api.models().then((all) => {
-      setModels(all)
-      setModelId((cur) => {
-        const next = { ...cur }
-        for (const m of MODES) {
-          if (next[m.id]) continue
-          if (m.id === 'cast' || m.id === 'greenscreen') continue  // eigene Reiter ohne Modellwahl hier
-          if (m.id === 'restore') {
-            // Wie der Server ohne eigene Wahl: FLUX 3 (destilliert) zum Bearbeiten.
-            next.restore = all.find((x) => x.kind === 'image' && x.runnable && x.workflow === 'flux3_klein')?.id ?? ''
-            continue
-          }
-          next[m.id] = health?.active_models?.[m.id] ?? all.find((x) => x.kind === m.id && x.runnable)?.id ?? ''
-        }
-        return next
-      })
-    }).catch((e) => setError(String((e as Error).message ?? e)))
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- activeKey steht für health.active_models
+    api.models().then(setModels).catch((e) => setError(String((e as Error).message ?? e)))
   }, [activeKey, downloads.finished, modelsVersion])
+  // Vorwahl je Reiter: das aktive Modell, sonst das beste geladene. Erst wenn Liste und Status da sind (seit 1.9.16): Kam die
+  // Liste zuerst, blieb das erste im Katalog gewählt (SDXL neben Qwen-Image), und der Status änderte daran nichts mehr
+  const known = !!health
+  useEffect(() => {
+    if (!known || !models.length) return
+    setModelId((cur) => {
+      const next = { ...cur }
+      for (const m of MODES) {
+        if (next[m.id] || m.id === 'cast' || m.id === 'greenscreen') continue  // eigene Reiter ohne Modellwahl hier
+        next[m.id] = bestFor(models, m.id) ?? ''
+      }
+      return next
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- activeKey steht für health.active_models
+  }, [models, activeKey, known])
+  /** Vorwahl eines Reiters. Restaurieren kennt kein aktives Modell: wie der Server zuerst FLUX 3 (destilliert). */
+  const bestFor = (list: ModelInfo[], m: GenMode) =>
+    (m === 'restore'
+      ? pickRunnable(list, (x) => fitsMode(x, m) && x.workflow === 'flux3_klein')
+      : list.find((x) => x.id === health?.active_models?.[m] && x.runnable && x.usable !== false)
+    )?.id ?? pickRunnable(list, (x) => fitsMode(x, m), MODE_PURPOSES[m][0])?.id
+  const blockingRef = useRef(false)
+  blockingRef.current = blocking
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { kind, id } = (e as CustomEvent<{ kind: string; id: string }>).detail
+      // Unter „Blocking“ steht das Videomodell fest: Das aktivierte gilt, sobald man den Reiter verlässt
+      if (kind === 'video' && blockingRef.current && videoBefore.current) videoBefore.current = { ...videoBefore.current, model: id }
+      else setModelId((cur) => (kind in cur ? { ...cur, [kind]: id } : cur))
+    }
+    window.addEventListener(MODEL_ACTIVATED, on)
+    return () => window.removeEventListener(MODEL_ACTIVATED, on)
+  }, [])
 
   // Bildauswahl (Quell-, Start-, Referenzbild, Foto): die neuesten Bilder und Uploads, mit „Weitere 50 laden“
   // wie der Verlauf (Nutzerwunsch 25.10.2026, vorher fest 40 Bilder und 20 Uploads). Die Grenze steht in einem
@@ -677,12 +753,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [sourceMore, setSourceMore] = useState(false)
   const loadSources = () => {
     const limit = sourceLimit.current
-    Promise.all([api.assets('image', limit + 1), api.assets('upload', limit + 1)]).then(([imgs, ups]) => {
-      // Uploads sind auch Videos und Töne (VHS-Bänder, Studio-Material): als Quellbild nur Bilder
-      const pics = ups.filter((a) => IMAGE_FILE.test(a.filename) && !APP_MASK.test(String(a.meta?.original_name ?? '')))
-      const merged = [...imgs, ...pics].sort((a, b) => b.created_at - a.created_at)
-      const all = merged.slice(0, limit)
-      setSourceMore(merged.length > limit)
+    // Der Server lässt Videos und Töne unter den Uploads schon weg (seit 1.9.16; vorher zählten sie mit, und nach einem
+    // Abend mit vielen Clips fehlten hochgeladene Fotos in der Auswahl)
+    api.assetPage({ media: 'image', limit: limit + 1, offset: 0 }).then((page) => {
+      const all = page.slice(0, limit).filter((a) => a.kind !== 'upload'
+        || (IMAGE_FILE.test(a.filename) && !APP_MASK.test(String(a.meta?.original_name ?? ''))))
+      setSourceMore(page.length > limit)
       setSourceImages(all)
       // Unter Video ohne eigene Wahl kein Startbild (reines Text-zu-Video, „Person aus einem Foto“ leer); sonst das
       // neueste Bild als automatische Wahl
@@ -714,7 +790,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   )
 
   // Bilder werden überall gebraucht: als Mesh-Quelle, als Video-Startbild, als
-  // Vorlage zum Überarbeiten und als ControlNet-Referenz.
+  // Vorlage zum Überarbeiten.
   useEffect(() => {
     // Ein in einem anderen Modus automatisch vorgewähltes Bild ist unter Video kein Startbild
     if (mode === 'video' && sourceAuto.current) {
@@ -902,14 +978,20 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Restaurieren nimmt Bildmodelle, die per Referenzbild bearbeiten (FLUX 3); Stilvorlagen (Krea 2) zählen nicht.
   const available = useMemo(
     () => mode === 'restore'
-      ? models.filter((m) => m.kind === 'image' && m.runnable && (m.features?.references ?? 0) > 0
-        && m.features?.reference_kind !== 'style' && m.features?.restore !== false)
+      ? models.filter((m) => fitsMode(m, 'restore') && m.runnable && m.usable !== false)
       // nur, was auf dieser Karte rechnet (usable, seit 0.5.35; auf NVIDIA alles)
       : models.filter((m) => m.kind === mode && m.runnable && m.usable !== false
-        && (!blocking || mode !== 'video' || takesBlocking(m))),
+        && (!blocking || mode !== 'video' || takesBlocking(m)))
+        // Favoriten (★), dann das für den Zweck Beste, wie die Vorwahl (seit 1.9.16; vorher wie im Katalog, SDXL ganz oben)
+        .sort((a, b) => Number(b.favorite) - Number(a.favorite) || byPreference(MODE_PURPOSES[mode as GenMode]?.[0])(a, b)),
     [models, mode, blocking],
   )
   const selected = available.find((m) => m.id === modelId[mode])
+  const stepsFor = (m: Mode, id: string | undefined) => stepsBy[`${m}:${id ?? ''}`] ?? ''
+  const steps = stepsFor(mode, selected?.id)
+  const setSteps = (v: string) => setStepsBy((by) => ({ ...by, [`${mode}:${selected?.id ?? ''}`]: v }))
+  // Wie lang ein Ton höchstens wird, sagt das Modell (Stable Audio Open 47 s, Stable Audio 3 Small 120 s); ohne Angabe 300 s
+  const audioMax = mode === 'audio' ? Number(selected?.features?.max_seconds ?? 300) : 300
   const noModel = available.length === 0
   const modelsLoading = models.length === 0  // der Katalog ist nie leer: solange nichts da ist, lädt die Liste noch
   // Sprecherstimme (seit 1.9.8): das Modell nach Sprache und Stimme, wie registry.pick_speech_model. Stimme aus einer
@@ -917,15 +999,21 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Qwen3-TTS; Türkisch u. a.: das Modell, das die Sprache spricht.
   const speechModels = useMemo(() => models.filter((m) => m.kind === 'speech' && m.runnable && m.usable !== false),
     [models])
+  // „Automatisch“ erkennt nur Qwen3-TTS; Chatterbox braucht die Sprache (Zwilling: registry.pick_speech_model)
   const speaks = (m: ModelInfo | undefined, lang: string) =>
-    !!m && (lang === 'auto' || (m.features?.languages ?? []).includes(lang))
+    !!m && (lang === 'auto' ? m.family !== 'chatterbox' : (m.features?.languages ?? []).includes(lang))
   const chatterboxModel = speechModels.find((m) => m.family === 'chatterbox')
   const qwenSpeech = speechModels.find((m) => m.family === 'qwen3_tts')
   const voiceRef = voiceRefs.find((a) => a.id === voiceAsset)
   const refFromQwen = !!voiceRef?.meta?.speech && models.find((m) => m.id === voiceRef?.model_id)?.family === 'qwen3_tts'
   const cloneReal = voiceMode === 'clone' && !!voiceAsset && !refFromQwen
   const chosenSpeech = speechModels.find((m) => m.id === modelId.speech)
+  // Selbst gewählt (seit 1.9.16): gilt, solange Stimme, Aufnahme und Sprache dieselben bleiben. Vorher sprang die Auswahl
+  // still auf das andere Modell zurück, etwa bei Qwen3-TTS mit einer echten Aufnahme
+  const [speechOwn, setSpeechOwn] = useState('')
+  useEffect(() => setSpeechOwn(''), [voiceMode, voiceAsset, speechLang])
   const speechPick: ModelInfo | undefined = mode !== 'speech' ? undefined
+    : speechOwn && chosenSpeech?.id === speechOwn && speaks(chosenSpeech, speechLang) ? chosenSpeech
     : cloneReal && speechLang !== 'auto' && speaks(chatterboxModel, speechLang) ? chatterboxModel
       : speaks(chosenSpeech, speechLang)
         && !(voiceMode === 'design' && chosenSpeech?.family === 'chatterbox' && speaks(qwenSpeech, speechLang))
@@ -936,61 +1024,34 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Spricht kein geladenes Modell die Sprache: das Modell aus dem Katalog, das sie spricht (zum Laden)
   const speechNeed = mode === 'speech' && !speechPick
     ? models.find((m) => m.kind === 'speech' && m.usable !== false && speaks(m, speechLang)) : undefined
+  // Nur Chatterbox geladen und die Sprache steht auf „Automatisch“: Es fehlt kein Modell, nur die Angabe
+  const speechNeedsLang = mode === 'speech' && !speechPick && speechLang === 'auto' && !!chatterboxModel
   const modeLabel = MODES.find((m) => m.id === mode)?.label ?? ''
   // TRELLIS.2 liefert PBR-Texturen; TripoSG nur Geometrie.
   const isTextured = selected?.workflow === 'trellis2'
-  // Skip Layer Guidance und die SD3-ControlNets gelten nur für diese Familie.
-  const isSD3 = selected?.workflow === 'sd3'
-  // Nur ControlNets derselben Architektur — ein SD3-Netz an Chroma oder FLUX
-  // liefert Matsch statt Führung.
-  const controlnets = useMemo(
-    () => models.filter(
-      (m) => m.kind === 'controlnet' && m.installed && m.family === selected?.family,
-    ),
-    [models, selected],
-  )
   // Ein gelöschtes oder hier nicht lauffähiges Modell bleibt nicht gewählt (die Auswahl zeigte sonst ein anderes, der
   // Auftrag ging aber an das alte): dann das aktive, sonst das empfohlene, sonst das erste geladene
   useEffect(() => {
-    if (!available.length || available.some((m) => m.id === modelId[mode])) return
-    const activeId = mode === 'restore' || mode === 'cast' || mode === 'greenscreen' ? undefined : health?.active_models?.[mode]
-    const pick = (blocking && mode === 'video' ? blockingModel(available) : undefined)
-      ?? available.find((m) => m.id === activeId)
-      ?? available.find((m) => (mode === 'restore' ? m.workflow === 'flux3_klein' : m.recommended))
-      ?? available[0]
-    setModelId((cur) => ({ ...cur, [mode]: pick.id }))
+    if (!known || !available.length || available.some((m) => m.id === modelId[mode])) return
+    const id = (blocking && mode === 'video' ? blockingModel(available)?.id : undefined)
+      ?? (mode === 'cast' || mode === 'greenscreen' ? undefined : bestFor(available, mode)) ?? available[0].id
+    setModelId((cur) => ({ ...cur, [mode]: id }))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- activeKey steht für health.active_models
-  }, [available, mode, modelId, activeKey])
+  }, [available, mode, modelId, activeKey, known])
   // Sprecherstimme: die Auswahl folgt dem passenden Modell (Sprache, Stimme), damit Chip und Auftrag übereinstimmen
   useEffect(() => {
     if (mode === 'speech' && speechPick && modelId.speech !== speechPick.id) {
       setModelId((cur) => ({ ...cur, speech: speechPick.id }))
     }
   }, [mode, speechPick, modelId.speech])
-  // Ein ControlNet, das nicht zum gewählten Modell passt (andere Familie, gelöscht), fällt weg; es wirkte sonst unsichtbar
-  // weiter, und der Auftrag scheiterte
-  useEffect(() => {
-    if (mode === 'image' && cnId && !controlnets.some((m) => m.id === cnId)) setCnId('')
-  }, [mode, cnId, controlnets])
-  // Eigene CFG, Sampler und Scheduler gehören zum Modell, für das sie eingestellt wurden: Beim Wechsel gelten wieder die
-  // Vorgaben des neuen, solange die Feineinstellung zugeklappt ist (sonst wirkten sie dort ungesehen weiter)
-  const tunedFor = useRef<string | undefined>(undefined)
-  useEffect(() => {
-    if (mode !== 'image' || !selected) return
-    if (tunedFor.current && tunedFor.current !== selected.id && !advanced) {
-      setCfg('')
-      setSampler('')
-      setScheduler('')
-    }
-    tunedFor.current = selected.id
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- nur beim Wechsel des Modells
-  }, [mode, selected?.id])
   // Bild-zu-Video: diese Modelle brauchen zwingend ein Startbild, Wan 2.2 TI2V
   // kann beides. Reine Text-zu-Video-Modelle bekommen die Auswahl gar nicht erst.
-  const needsStart = mode === 'video' && I2V_WORKFLOWS.has(selected?.workflow ?? '')
-  const usesStart = needsStart || (mode === 'video' && (OPTIONAL_START_WORKFLOWS.has(selected?.workflow ?? '')
-    || selected?.features?.start_image === 'optional'))
+  const startUse = mode === 'video' && selected ? startImageUse(selected) : null
+  const usesStart = startUse !== null
   const meshWorker = selected?.workflow ? health?.mesh_workers?.[selected.workflow] : undefined
+  // 3D-Programm nicht eingerichtet (Setup ohne 3D): das zuerst sagen, statt 7 GB Modell anzubieten, die dann nicht rechnen
+  const mesh3d = mode === '3d' ? meshWorker ?? health?.mesh_workers?.[models.find((m) => m.kind === '3d' && m.usable !== false)?.workflow ?? ''] : undefined
+  const meshHint = mesh3d && !mesh3d.ready ? mesh3d.hint || t('Das 3D-Programm ist nicht eingerichtet.', 'The 3D program is not set up.') : ''
 
   // LoRAs, die zum gewählten Modell passen (Basis in lora_bases). Die Auswahl gilt je Modell;
   // was nicht passt, fällt beim Wechsel weg.
@@ -1030,7 +1091,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // LoRAs mit features.use "loop" (Cinemagraph) wirken nur mit Schleife: gemessen 25.10. bewegten sich
   // ohne Schleife 82–89 % des Bildes, mit Schleife 6 %. Beim Einschalten deshalb den Weg „Schleife“ wählen (DFR,
   // Endbild und Layout gelten dort nicht).
-  const pickLora = (l: ModelInfo, strength?: number) => {
+  const pickLora = (l: ModelInfo, strength = l.features?.strength) => {
     const on = !loraPicks.some((p) => p.model_id === l.id)
     if (on && l.features?.use === 'loop' && sourceId && ways.includes('loop')) setWay('loop')
     // Turbo-LoRAs (MiniMax H3) legen Schritte und Shift fest: immer nur eine
@@ -1053,7 +1114,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     setModels((list) => [...list.filter((x) => x.id !== m.id), m])
     setLoraUploadOpen(false)
     const fits = (selected?.lora_bases ?? []).includes(m.family)
-    if (fits && !loraPicks.some((p) => p.model_id === m.id)) toggleLora(m.id)
+    if (fits && !loraPicks.some((p) => p.model_id === m.id)) toggleLora(m.id, m.features?.strength)
     const base = LORA_BASE_LABEL[m.family] ?? m.family
     setLoraNote(
       (r.existing
@@ -1083,8 +1144,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const rules = wayRules(way)
   const wayStart = mode === 'video' && usesStart && rules.start !== 'none'
   const effStart = wayStart ? sourceId : ''
-  const effEnd = isLtx25 && way === 'ends' ? endId : ''
-  const effLoop = isLtx25 && way === 'loop' && !!sourceId
+  const effEnd = vfeat?.end_image && way === 'ends' ? endId : ''
+  const effLoop = !!vfeat?.loop && way === 'loop' && !!sourceId
   // Layout-Video: LTX-2.5 mit der Layout-LoRA, MiniMax H3 Ref2VA als Vorlagenvideo <Video 1> (seit 1.8.5)
   const guideReady = isLtx25 ? !!vfeat?.layout : !!vfeat?.guide_video
   const effGuide = way === 'layout' && guideReady ? guideId : ''
@@ -1106,14 +1167,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // DFR ist die Vorgabe, sobald das Detail-LoRA da ist, bis jemand die Qualität selbst umstellt; ob der Weg DFR
   // erlaubt, entscheidet effQuality. Nur unter Video: sonst fiel eine eigene DFR-Wahl bei jedem Reiterwechsel weg.
   // Wählt der Server für diese Karte ausdrücklich „standard“ vor (Radeon mit ROCm, seit 1.6.0), bleibt es dabei.
+  // Eine eigene Wahl bleibt auch nach einem Modell ohne DFR (bis 1.9.15 stand danach „Standard“ da).
   const recStandard = vfeat?.recommended?.quality === 'standard'
   useEffect(() => {
-    if (mode !== 'video') return
-    if (!dfrReady) {
-      if (quality === 'dfr') setQuality('standard')
-    } else if (!qualityTouched.current && quality !== 'dfr' && !recStandard) {
-      setQuality('dfr')
-    }
+    if (mode !== 'video' || !dfrReady || qualityTouched.current) return
+    const want = recStandard ? 'standard' : 'dfr'
+    if (quality !== want) setQuality(want)
   }, [mode, dfrReady, quality, recStandard])
   // Ein Weg, den das gewählte Modell nicht kann, fällt auf den naheliegenden zurück: mit gewähltem Startbild (oder bei
   // reinen Bild-zu-Video-Modellen) „Mit Startbild“, sonst den ersten
@@ -1131,20 +1190,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           : w === 'extend' && !extendId ? 'extend' : null)
   }
   const videoSizes = vfeat?.sizes?.length ? vfeat.sizes : VIDEO_SIZES
-  // Blocking mit MiniMax H3 Referenz: ihr eigenes 768p-Format vorwählen (so gemessen: 8 s in rund 31 min)
+  // Blocking mit MiniMax H3 Referenz: ihr eigenes 768p-Format vorwählen (so gemessen, 8 s in ComfyUI rund 31 min)
   useEffect(() => {
     if (!blocking || selected?.workflow !== BLOCKING_WORKFLOW) return
     const z = (vfeat?.sizes ?? []).find((x) => x.w === 1344 && x.h === 768)
     if (z && (vidSize.w !== z.w || vidSize.h !== z.h)) setVidSize(z)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nur beim Betreten und beim Wechsel des Modells
   }, [blocking, selected?.id])
-  // Andere Videomodelle mit festen Angaben im Katalog (features.fps, default_frames): Bildrate und Länge des Modells
-  // statt der Wan-Vorgaben, sobald es gewählt wird.
-  useEffect(() => {
-    if (isLtx25) return
-    if (vfeat?.fps) setFps(vfeat.fps)
-    if (vfeat?.default_frames) setFrames(vfeat.default_frames)
-  }, [isLtx25, vfeat?.fps, vfeat?.default_frames])
   // 8n+1 Frames, der nächste Wert zu ltxSeconds (wie workflows.ltx_frames_for_seconds: 5 s = 121).
   // Höchstens 481 Frames (API-Grenze): 20 s bei 24 fps, 19 s bei 25, 16 s bei 30.
   const ltxMaxSeconds = Math.min(vfeat?.max_seconds ?? 20, Math.floor(480 / ltxFps))
@@ -1163,28 +1215,68 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Je Reiter das zuletzt vorgewählte Modell: Kehrt man nur aus einem anderen Reiter zurück, bleibt, was man eingestellt
   // hatte (vorher kamen Format, Länge und DFR wieder, der nächste Lauf dauerte dann 13 statt gut 1 Minute)
   const presetFor = useRef<Record<string, string>>({})
-  useEffect(() => {
-    if (!recFor || !selected) return
-    if (presetFor.current[mode] === selected.id) return
-    presetFor.current[mode] = selected.id
-    const rec = selected.features?.recommended
+  // Eigene Einstellungen gehören zu ihrem Modell (seit 1.9.16): Kommt man zu ihm zurück, stehen sie wieder da. Bis 1.9.15
+  // kam jedes Mal die Vorwahl, und Bildrate und Länge von MiniMax H3 blieben bei Wan stehen.
+  const keptFor = useRef<Record<string, Kept>>({})
+  // Format selbst gewählt: Das nächste Modell behält wenigstens das Seitenverhältnis (hochkant bleibt hochkant)
+  const sizeChosen = useRef<{ image?: boolean; video?: boolean }>({})
+  /** Einstellungen für ein Modell holen: beim ersten Mal seine Vorwahl, danach das, was man dort eingestellt hatte. Was am
+   *  bisherigen Modell stand, wird vorher gemerkt. DFR stellt der Effekt oben. */
+  const settleModel = (m: 'image' | 'audio' | 'video', next: ModelInfo) => {
+    const last = presetFor.current[m]
+    if (last === next.id) return
+    if (last) {
+      keptFor.current[`${m}:${last}`] = m === 'image'
+        ? { imgSize, batch, cfg, sampler, scheduler, chosen: sizeChosen.current.image }
+        : m === 'audio' ? { seconds }
+          : { vidSize, ltxSeconds, ltxFps, fps, frames, sparse, int8, chosen: sizeChosen.current.video }
+    }
+    presetFor.current[m] = next.id
+    const own = keptFor.current[`${m}:${next.id}`]
+    const f = next.features
+    const rec = f?.recommended
     const [w, h] = rec?.size ?? [0, 0]
-    if (mode === 'image') {
-      const size = sizes.find((s) => s.w === w && s.h === h)
+    if (m === 'image') {
+      const list = imageSizesFor(next)
+      const preset = list.find((s) => s.w === w && s.h === h)
+      const shaped = !own && last && sizeChosen.current.image
+        ? sizeInShape(list, imgSize.w / imgSize.h, preset ?? imgSize) : undefined
+      const size = own?.imgSize ?? shaped ?? preset
       if (size) setImgSize(size)
-      if (rec?.batch_size) setBatch(rec.batch_size)  // Jeveration: acht Entwürfe auf einmal
+      sizeChosen.current.image = own ? own.chosen : !!shaped
+      // Jeveration: acht Entwürfe auf einmal; das nächste Modell rechnet dann nicht auch acht
+      const drafts = models.find((x) => x.id === last)?.features?.recommended?.batch_size
+      setBatch(own?.batch ?? rec?.batch_size ?? (drafts && batch === drafts ? 1 : batch))
+      setCfg(own?.cfg ?? '')
+      setSampler(own?.sampler ?? '')
+      setScheduler(own?.scheduler ?? '')
       return
     }
-    if (mode === 'audio') {
-      if (rec?.seconds) setSeconds(rec.seconds)
+    if (m === 'audio') {
+      const secs = own?.seconds ?? rec?.seconds
+      if (secs) setSeconds(secs)
       return
     }
-    const size = videoSizes.find((s) => s.w === w && s.h === h)
+    const list = f?.sizes?.length ? f.sizes : VIDEO_SIZES
+    const preset = list.find((s) => s.w === w && s.h === h)
+    const near = preset ?? vidSize
+    const shaped = !own && last && sizeChosen.current.video && !blocking
+      ? sizeInShape(sameQuality(list, near), vidSize.w / vidSize.h, near) : undefined
+    // Blocking nimmt immer sein gemessenes Format
+    const size = (blocking ? undefined : own?.vidSize) ?? shaped ?? preset
     if (size) setVidSize(size)
-    if (rec?.seconds) setLtxSeconds(rec.seconds)
-    if (rec?.quality && !qualityTouched.current) setQuality(rec.quality === 'dfr' && dfrReady ? 'dfr' : 'standard')
-    setSparse(rec?.sparse_attention ?? '')
-    setInt8(!!rec?.int8_attention)
+    sizeChosen.current.video = own ? own.chosen : !!shaped
+    const secs = own?.ltxSeconds ?? rec?.seconds
+    if (secs) setLtxSeconds(secs)
+    if (next.family === 'ltx25') {
+      if (own?.ltxFps) setLtxFps(own.ltxFps)
+    } else {
+      setFps(own?.fps ?? f?.fps ?? 16)
+      setFrames(own?.frames ?? f?.default_frames ?? 49)
+    }
+    setSparse(own ? own.sparse ?? '' : rec?.sparse_attention ?? '')
+    setInt8(own ? !!own.int8 : !!rec?.int8_attention)
+    if (own) return
     const picks = (rec?.loras ?? []).filter((r) => loraChoices.some((l) => l.id === r.model_id))
     if (picks.length) {
       setLoraPicks((list) => [
@@ -1193,56 +1285,70 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         ...picks,
       ])
     }
+  }
+  useEffect(() => {
+    if (recFor && selected) settleModel(mode as 'image' | 'audio' | 'video', selected)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nur beim Wechsel des Modells
   }, [recFor])
+  // Ein Format, das dieses Modell nicht kennt, fällt auf seine Vorwahl. Nur unter Video: In den anderen Reitern gibt es keine
+  // Formate, dort ging das eingestellte bei jedem Wechsel verloren. Läuft nach der Vorwahl oben und sieht deren Wert (cur).
   useEffect(() => {
-    if (videoSizes.some((s) => s.label === vidSize.label)) return
-    // läuft nach der Blocking-Vorwahl oben und würde sie sonst beim Modellwechsel überschreiben
-    const [w, h] = blocking && selected?.workflow === BLOCKING_WORKFLOW ? [1344, 768] : vfeat?.recommended?.size ?? [0, 0]
-    setVidSize(videoSizes.find((s) => s.w === w && s.h === h) ?? videoSizes[0])
-  }, [videoSizes, vidSize.label])
+    if (mode !== 'video' || !selected) return
+    const [w, h] = blocking && selected.workflow === BLOCKING_WORKFLOW ? [1344, 768] : vfeat?.recommended?.size ?? [0, 0]
+    setVidSize((cur) => (videoSizes.some((s) => s.label === cur.label) ? cur
+      : videoSizes.find((s) => s.w === cur.w && s.h === cur.h) ?? videoSizes.find((s) => s.w === w && s.h === h) ?? videoSizes[0]))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- vfeat und blocking gehören zum gewählten Modell
+  }, [mode, selected?.id, videoSizes, vidSize.label])
   // „Das Format folgt dem Startbild“ (Konzept, Weg „Mit Startbild“; CLAUDE.md: Seitenverhältnis des Startbilds treffen):
   // Wird ein Startbild gewählt, stellt sich das Format auf das nächste passende Seitenverhältnis, bei gleich gutem auf
-  // die Größe nahe der bisherigen. Einmal je Startbild; ein danach selbst gewähltes Format bleibt.
+  // die Größe nahe der bisherigen, in derselben Qualität. Einmal je Startbild und Modell; ein danach selbst gewähltes Format
+  // bleibt.
   const videoSizesRef = useRef(videoSizes)
   videoSizesRef.current = videoSizes
-  const startAspectFor = useRef('')
+  const startAspectFor = useRef<Record<string, string>>({})
   useEffect(() => {
-    if (!wayStart || !sourceId || startAspectFor.current === sourceId) return
+    const model = selected?.id ?? ''
+    if (!wayStart || !sourceId || !model || startAspectFor.current[model] === sourceId) return
     const url = sourceImages.find((a) => a.id === sourceId)?.url
     if (!url) return
     let alive = true
     const img = new Image()
     img.onload = () => {
       if (!alive || !img.naturalWidth || !img.naturalHeight) return
-      startAspectFor.current = sourceId
+      startAspectFor.current[model] = sourceId
       const aspect = img.naturalWidth / img.naturalHeight
-      setVidSize((cur) => (aspectDiffers(cur, aspect) ? closestSize(videoSizesRef.current, aspect, cur) ?? cur : cur))
+      setVidSize((cur) => (aspectDiffers(cur, aspect)
+        ? closestSize(sameQuality(videoSizesRef.current, cur), aspect, cur) ?? cur : cur))
     }
     img.src = url
     return () => {
       alive = false
     }
-  }, [wayStart, sourceId, sourceImages])
+  }, [wayStart, sourceId, sourceImages, selected?.id])
   // Videos zur Auswahl auch für MiniMax H3 Referenz (Layout-Video, Standbilder aus einem Video; seit 1.9.14): vorher nur
   // für LTX-2.5 geladen, die Auswahl des Layout-Videos bot dort nur frisch hochgeladene an
-  const wantVideos = isLtx25 || !!vfeat?.guide_video || (mode === 'video' && (vfeat?.references ?? 0) > 0)
+  const wantVideos = isLtx25 || !!vfeat?.guide_video || (mode === 'video' && (vfeat?.references ?? 0) > 0) || editFor !== null
+  const [videoLimit, setVideoLimit] = useState(VIDEO_PAGE)
+  const [videoMore, setVideoMore] = useState(false)
   useEffect(() => {
     // auch hochgeladene Aufnahmen (WAV, MP3 …: kind upload, nach Endung; seit 1.9.3, vorher nur erzeugte Töne)
     if (isLtx25) api.assetPage({ media: 'audio', limit: 60, offset: 0 }).then(setAudioAssets).catch(() => setAudioAssets([]))
-    if (wantVideos) api.assets('video', 30).then(setVideoAssets).catch(() => setVideoAssets([]))
     if (wantVideos) {
-      api.assets('upload', 60)
-        .then((up) => setLayoutUploads(up.filter((a) => /\.(mp4|mov|mkv|webm|avi)$/i.test(a.filename))))
-        .catch(() => setLayoutUploads([]))
+      // Eine Seite aus erzeugten und hochgeladenen Videos (seit 1.9.16; vorher 30 erzeugte und was unter den letzten 60
+      // Uploads ein Video war), „Weitere laden“ steht unter der Auswahl
+      api.assetPage({ media: 'video', limit: videoLimit + 1, offset: 0 }).then((page) => {
+        const list = page.slice(0, videoLimit).filter((a) => !/\.gif$/i.test(a.filename)) // kein Video, aus dem ein Clip wird
+        setVideoMore(page.length > videoLimit)
+        setVideoAssets(list.filter((a) => a.kind === 'video'))
+        setLayoutUploads(list.filter((a) => a.kind !== 'video'))
+      }).catch(() => { /* die Listen bleiben, wie sie waren */ })
     }
-  }, [isLtx25, wantVideos, results])
+  }, [isLtx25, wantVideos, videoLimit, results])
   // Aufnahmen, aus denen sich eine Stimme übernehmen lässt: Ton (auch eigene Sprecherzeilen), Videos mit Ton, Uploads
   useEffect(() => {
     if (mode !== 'speech') return
-    Promise.all([api.assets('audio', 60), api.assets('video', 30), api.assets('upload', 60)])
-      .then(([aud, vid, up]) => setVoiceRefs([...aud, ...vid,
-        ...up.filter((a) => /\.(wav|mp3|flac|ogg|m4a|aac|opus|mp4|mov|mkv|webm)$/i.test(a.filename))]))
+    Promise.all([api.assetPage({ media: 'audio', limit: 60, offset: 0 }), api.assetPage({ media: 'video', limit: 30, offset: 0 })])
+      .then(([aud, vid]) => setVoiceRefs([...aud, ...vid]))
       .catch(() => setVoiceRefs([]))
   }, [mode, results])
   // Fehlt eine optionale Datei (eigene Freigabe auf Hugging Face), nennt der Weg sie mit „Zusätze laden“ (extrasLine)
@@ -1253,7 +1359,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // das alte Verhalten: alles anbieten.
   const feat = mode === 'image' ? selected?.features : undefined
   // Bildmodelle melden es über features.negative_prompt, destillierte Videomodelle (Kandinsky 6) ebenso
-  const negWorks = (feat ?? vfeat)?.negative_prompt !== false
+  const negWorks = selected?.features?.negative_prompt !== false
+  // Was das Modell fest vorgibt, hat kein Feld und geht nicht in den Auftrag (seit 1.9.16; „Schritte“ stand bei LTX-2.5,
+  // ohne etwas zu ändern)
+  const isFixed = (key: string) => !!selected?.features?.fixed?.includes(key)
   const canImg2img = feat?.img2img !== false
   const canHires = feat?.hires !== false
   // Erweitern geht über Masken (Qwen) oder über ein Referenzbild (FLUX 3 und andere
@@ -1261,28 +1370,41 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const styleRefs = feat?.reference_kind === 'style'
   const outpaintByRef = (feat?.references ?? 0) > 0 && feat?.outpaint === 'reference'
   const canOutpaint = (canImg2img && feat?.mask !== false) || outpaintByRef
-  const outpainting = mode === 'image' && useSource && canOutpaint && outpaintOn
-    && pad.left + pad.top + pad.right + pad.bottom > 0
+  // „Bild erweitern“ angehakt, auch noch ohne Rand (dann wartet der Knopf)
+  const extending = mode === 'image' && useSource && canOutpaint && outpaintOn
+  const outpainting = extending && pad.left + pad.top + pad.right + pad.bottom > 0
+  // „Vorhandenes Bild überarbeiten“ mit Rauschen auf dem Bild (Qwen & Co.) oder über das Bild als erste Referenz (FLUX 3 &
+  // Co., seit 1.9.16 am selben Haken; vorher fehlte er dort, und das weiter gewählte Bild ging still nicht mit)
+  const editByRefs = mode === 'image' && (feat?.references ?? 0) > 0 && !styleRefs && !canImg2img
+  const canRework = mode === 'image' && (canImg2img || editByRefs)
+  const reworking = canRework && useSource && !outpaintOn && !fillOn
   // Füllen: Maskenmodelle (Qwen) über die Maske, Bearbeitungsmodelle (FLUX 3) über ein grau markiertes Referenzbild;
   // nur dort gehen Figuren als weitere Referenzen mit (das Ausgangsbild ist dann „the first image“)
   const canFill = mode === 'image' && !!feat?.mask && !styleRefs
   const fillByRef = feat?.mask === 'reference'
-  const filling = mode === 'image' && useSource && canFill && fillOn
+  const filling = mode === 'image' && useSource && canFill && fillOn && !outpaintOn
   const maxRefs = (mode === 'image' ? feat?.references : vfeat?.references) ?? 0
+  // Beim Überarbeiten und Füllen über Referenzen ist das Ausgangsbild „the first image“ (so reiht es der Server ein), Figuren
+  // und Referenzbilder zählen ab dem zweiten. Erweitern und eine Stilvorlage zum Ausgangsbild nehmen keine weiteren.
+  const sourceFirst = (reworking && editByRefs) || (filling && fillByRef)
+  const refOffset = sourceFirst ? 1 : 0
+  const noRefs = extending || (filling && !fillByRef) || (reworking && styleRefs)
+  const refRoom = noRefs ? 0 : Math.max(0, maxRefs - refOffset)
   const castRefIds = mode === 'image' ? castRefs?.reference_asset_ids ?? [] : []
   const allRefIds = [...castRefIds, ...refIds.filter((id) => !castRefIds.includes(id))]
+    .filter((id) => !(sourceFirst && id === sourceId))
+  // Wie der Prompt ein Bild nennt
+  const refName = (i: number) => (feat?.reference_label === 'picture' ? `<Picture ${i + 1}>`
+    : feat?.reference_label === 'image' ? `<image${i + 1}>` : `the ${ORDINAL[i] ?? `${i + 1}th`} image`)
   // MiniMax H3 Referenz: Referenzbilder statt Startbild, mindestens eins (im Prompt <Picture 1> …); seit dem Konzept
   // „NVAI im Fluss“ der Weg „Mit Referenzbildern“ (videoWays)
   const videoRefs = mode === 'video' ? refIds.slice(0, maxRefs) : []
-  // Nimmt das neue Modell weniger Referenzen, gilt seine Grenze auch in der Auswahl (sonst „5 von 4“, und der Auftrag
-  // scheiterte mit „höchstens 4 Referenzbilder“)
-  useEffect(() => {
-    if (maxRefs > 0) setRefIds((list) => (list.length > maxRefs ? list.slice(0, maxRefs) : list))
-  }, [maxRefs])
+  // Nimmt das neue Modell weniger Referenzen, bleiben die übrigen gewählt und blass markiert, sie gehen nur nicht mit (bis
+  // 1.9.15 fielen sie aus der Auswahl und fehlten auch wieder zurück beim alten Modell)
   /** Die gewählten Referenzen, die es noch gibt (anderswo gelöschte fallen aus der Auswahl), höchstens so viele, wie
    *  das Modell nimmt; auch solche, die nicht mehr unter den neuesten Bildern stehen */
   const liveRefs = async (): Promise<string[]> => {
-    const ids = allRefIds.slice(0, maxRefs)
+    const ids = allRefIds.slice(0, refRoom)
     const ok = await Promise.all(ids.map((id) => api.asset(id).then(() => true, () => false)))
     const gone = ids.filter((_, i) => !ok[i])
     if (gone.length) setRefIds((list) => list.filter((id) => !gone.includes(id)))
@@ -1291,16 +1413,22 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Modelle mit festen Formaten (Jeveration: nur 512 × 512) zeigen nur ihre eigenen. Mit einem Studio-Projekt unter
   // „Ablegen in“ kommt dessen Videoformat als Startbild-Größe dazu (auf Vielfache von 16, 1920 × 1080 → 1920 × 1088),
   // wenn das Modell 2 MP kann (FLUX 3 bis 2048²); kleinere Modelle malen Startbilder in ihren eigenen Formaten
-  const startSize = useMemo(() => {
-    if (!projectFormat || !feat?.sizes?.some((x) => x.w * x.h >= 1.9e6)) return null
+  const startSizeFor = (f: Partial<ModelFeatures> | undefined): ModelSize | null => {
+    if (!projectFormat || !f?.sizes?.some((x) => x.w * x.h >= 1.9e6)) return null
     const w = Math.ceil(projectFormat.width / 16) * 16
     const h = Math.ceil(projectFormat.height / 16) * 16
     return { label: t(`${w} × ${h} — Projektformat (Startbild)`, `${w} × ${h} — project format (start image)`), w, h }
-  }, [projectFormat, feat])
-  const sizes = useMemo(() => {
-    const base = feat?.sizes_only && feat.sizes?.length ? feat.sizes : [...IMAGE_SIZES, ...(feat?.sizes ?? [])]
-    return startSize && !base.some((x) => x.w === startSize.w && x.h === startSize.h) ? [startSize, ...base] : base
-  }, [feat, startSize])
+  }
+  const imageSizesFor = (m: ModelInfo | undefined): ModelSize[] => {
+    const f = m?.features
+    const base = f?.sizes_only && f.sizes?.length ? f.sizes : [...IMAGE_SIZES, ...(f?.sizes ?? [])]
+    const start = startSizeFor(f)
+    return start && !base.some((x) => x.w === start.w && x.h === start.h) ? [start, ...base] : base
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- startSizeFor hängt nur an projectFormat
+  const startSize = useMemo(() => startSizeFor(feat), [projectFormat, feat])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- imageSizesFor hängt nur an projectFormat
+  const sizes = useMemo(() => imageSizesFor(mode === 'image' ? selected : undefined), [projectFormat, feat])
   // Startbild im Projektformat: der Satz gegen Balken kommt ans Ende des Prompts (sichtbar im Hinweis unter dem Format)
   const startFrame = mode === 'image' && !!startSize && imgSize.w === startSize.w && imgSize.h === startSize.h
   const chips = useMemo(() => {
@@ -1339,16 +1467,19 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     ? selected.warning ?? '' : ''
 
   // Ein modelleigenes Format gilt nach dem Wechsel nicht mehr -- zurück auf die Vorwahl des neuen Modells, sonst das
-  // erste. Läuft nach dem Vorwahl-Effekt oben und darf ihn nicht überschreiben (FLUX 3 1440² -> Qwen stand sonst auf 832 × 1216).
+  // erste. Läuft nach der Vorwahl oben und sieht deren Wert (cur). Nur unter Bild: Die anderen Reiter kennen die Formate des
+  // Bildmodells nicht, dort wurde aus 1440 × 1440 bei jedem Wechsel 832 × 1216.
   useEffect(() => {
-    if (sizes.some((s) => s.label === imgSize.label)) return
+    if (mode !== 'image' || !selected) return
     const [w, h] = feat?.recommended?.size ?? [0, 0]
-    setImgSize(sizes.find((s) => s.w === w && s.h === h) ?? sizes[0])
-  }, [sizes, imgSize.label])
+    setImgSize((cur) => (sizes.some((s) => s.label === cur.label) ? cur
+      : sizes.find((s) => s.w === cur.w && s.h === cur.h) ?? sizes.find((s) => s.w === w && s.h === h) ?? sizes[0]))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- feat gehört zum gewählten Modell
+  }, [mode, selected?.id, sizes, imgSize.label])
 
   const toggleRef = (id: string) =>
     setRefIds((list) =>
-      list.includes(id) ? list.filter((x) => x !== id) : list.length < maxRefs - castRefIds.length ? [...list, id] : list,
+      list.includes(id) ? list.filter((x) => x !== id) : list.length < refRoom - castRefIds.length ? [...list, id] : list,
     )
 
   const removeSource = async (asset: Asset) => {
@@ -1394,15 +1525,18 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     }
   }
 
-  const upload = async (file: File) => {
+  const upload = async (file: File, to: 'source' | 'ref' = 'source') => {
     setError(null)
     try {
       const asset = await api.upload(file)
       setSourceImages((s) => [asset, ...s])
-      pickSource(asset.id)
-      // Bei FLUX 3 und der Referenz-Fassung von MiniMax ist ein hochgeladenes Bild fast immer als Referenz gemeint.
-      if ((mode === 'image' || mode === 'video') && maxRefs > 0) {
-        setRefIds((r) => (r.length < maxRefs ? [...r, asset.id] : r))
+      if (to === 'source') {
+        pickSource(asset.id)
+        setSlotOpen((o) => (o === 'start' ? null : o))  // wie nach einem Klick in die Liste
+      } else if (refIds.length < refRoom - castRefIds.length) setRefIds((r) => [...r, asset.id])
+      else {
+        setError(t(`Das Bild steht jetzt in der Auswahl, ist aber nicht angehakt: Mehr als ${refRoom} Referenzbilder nimmt das Modell hier nicht.`,
+          `The image is in the selection now but not ticked: the model takes no more than ${refRoom} reference images here.`))
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -1423,13 +1557,34 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
 
   // Größe des Quellbilds, damit das Outpainting das Zielformat vorher anzeigen kann.
   const sourceUrl = sourceImages.find((a) => a.id === sourceId)?.url
+  const fillMask = fill && fill.src === sourceUrl ? fill.mask : null
   useEffect(() => {
     setSrcDims(null)
     if (!sourceUrl) return
     const img = new Image()
-    img.onload = () => setSrcDims({ w: img.naturalWidth, h: img.naturalHeight })
+    img.onload = () => setSrcDims({ w: img.naturalWidth, h: img.naturalHeight, url: sourceUrl })
     img.src = sourceUrl
   }, [sourceUrl])
+  // Überarbeiten im Seitenverhältnis des Ausgangsbilds, je Bild und Modell einmal, danach gilt die eigene Wahl: Ein anderes
+  // Format setzte FLUX 3 neu zusammen, Qwen schnitt zu. Haken wieder weg: das Format von vorher
+  const reworkFormat = useRef<{ key: string; before: ModelSize; set: ModelSize } | null>(null)
+  useEffect(() => {
+    if (mode !== 'image' || !selected) return
+    const done = reworkFormat.current
+    if (!reworking) {
+      reworkFormat.current = null
+      if (done?.key.startsWith(`${selected.id} `) && imgSize.w === done.set.w && imgSize.h === done.set.h) setImgSize(done.before)
+      return
+    }
+    const key = `${selected.id} ${sourceId}`
+    if (!srcDims || srcDims.url !== sourceUrl || done?.key === key) return
+    const fit = closestSize(sizes, srcDims.w / srcDims.h, imgSize)
+    if (!fit) return
+    const before = done?.key.startsWith(`${selected.id} `) ? done.before : imgSize
+    reworkFormat.current = { key, before, set: fit }
+    if (fit.w !== imgSize.w || fit.h !== imgSize.h) setImgSize(fit)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- das Format selbst löst nichts aus, sonst ginge die eigene Wahl verloren
+  }, [mode, reworking, srcDims, sourceUrl, selected?.id])
   const padTo = srcDims && {
     w: Math.round((srcDims.w + pad.left + pad.right) / 16) * 16,
     h: Math.round((srcDims.h + pad.top + pad.bottom) / 16) * 16,
@@ -1438,9 +1593,14 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     setPad({ left, top, right, bottom })
 
   // Schärfen beim Restaurieren: SeedVR2 (Art "upscale"), die für die Karte empfohlene Fassung zuerst.
-  const upscalers = models.filter((m) => m.kind === 'upscale' && m.runnable)
+  const upscalers = models.filter((m) => m.kind === 'upscale' && m.runnable && m.usable !== false)
   const upscaler = upscalers.find((m) => m.recommended) ?? upscalers[0]
-  const seedvr2 = models.find((m) => m.kind === 'upscale' && m.recommended) ?? models.find((m) => m.kind === 'upscale')
+  const seedvr2 = models.find((m) => m.kind === 'upscale' && m.usable !== false && m.recommended)
+    ?? models.find((m) => m.kind === 'upscale' && m.usable !== false)
+  // 3D braucht CUDA-Erweiterungen (Radeon, Arc, ältere GeForce: nein): dann kein Laden anbieten, textureNotice sagt es
+  const no3d = models.some((m) => m.kind === '3d') && !models.some((m) => m.kind === '3d' && m.usable !== false)
+  const nothingHere = models.length > 0 && mode !== 'cast' && mode !== 'greenscreen'
+    && !models.some((m) => fitsMode(m, mode as GenMode) && m.usable !== false)
   const restoreEdits = restoreRepair || restoreColorize
   const restoreReady = !!sourceId && (restoreEdits ? available.length > 0 : restoreSharpen && !!upscaler)
   // Hat der Video-Weg, was er braucht (Startbild, Endbild, Layout-Video, Video zum Verlängern, Referenzbilder)?
@@ -1457,30 +1617,38 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     mode === 'speech'
       ? (talkPhoto && !talkModel ? false
         : talkPhoto && talkAudio ? true
-          : !!prompt.trim() && (voiceMode === 'design' || !!voiceAsset))
+          : !!prompt.trim() && !!speechPick && (voiceMode === 'design' || !!voiceAsset))
       : mode === 'restore'
       ? restoreReady
       : mode === '3d'
-      ? !!sourceId
+      ? !!sourceId && (!meshWorker || meshWorker.ready)
       : mode === 'video'
         ? !!prompt.trim() && wayReady
-        : mode === 'image' && outpainting
-          ? !!sourceId
-          : mode === 'image' && filling
+        : extending
+          ? outpainting && !!sourceId
+          : filling
           ? !!sourceId && !!fillMask
-          : mode === 'image' && useSource && (canImg2img || outpainting)
+          : reworking
           ? !!prompt.trim() && !!sourceId
-          : mode === 'image' && cnId
-            ? !!prompt.trim() && !!cnImageId
-            : !!prompt.trim()
+          : !!prompt.trim()
   // Warum „Generieren“ gesperrt ist (oder nicht erweitert), wenn es sonst nirgends zu sehen ist, etwa bei zugeklappter
   // Feineinstellung
   const blockedHint = busy ? null
-    : mode === 'image' && cnId && !cnImageId
-      ? t('ControlNet ist an, aber ohne Vorlage: unter „Feineinstellung“ eine wählen oder das ControlNet ausschalten.',
-        'ControlNet is on but has no template: choose one under “Advanced settings” or switch it off.')
-      : mode === 'image' && useSource && canOutpaint && outpaintOn && !outpainting
+    : extending && !outpainting
         ? t('Zum Erweitern erst einen Rand angeben, etwa „↔ breiter“.', 'To extend, set a border first, for example “↔ wider”.')
+      : reworking && !sourceId
+        ? t('Zum Überarbeiten erst ein Ausgangsbild wählen.', 'To rework, first choose a source image.')
+      : speechNeedsLang && !talkAudio
+        ? t('Erst die Sprache des Textes wählen: Chatterbox erkennt sie nicht selbst.',
+          'First choose the language of the text: Chatterbox does not detect it by itself.')
+      : mode === 'speech' && voiceMode === 'clone' && !voiceAsset && !(talkPhoto && talkAudio)
+        ? t('Erst eine Aufnahme der Stimme wählen oder hochladen.', 'First choose or upload a recording of the voice.')
+      : nothingHere ? null
+      : mode === 'restore' && !sourceId
+        ? t('Erst ein Foto wählen oder hochladen.', 'First choose or upload a photo.')
+      : meshHint ? meshHint
+      : mode === '3d' && !sourceId
+        ? t('Erst ein Bild wählen oder hochladen.', 'First choose or upload an image.')
       : mode === 'image' && filling && !(sourceId && fillMask)
         ? t('Zum Füllen erst ein Ausgangsbild wählen und darauf ein Rechteck ziehen.',
           'To fill, first choose a source image and drag a rectangle on it.')
@@ -1496,12 +1664,15 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                   : way === 'extend' ? t('Für diesen Weg fehlt noch: das Video zum Verlängern.', 'This path still needs: the video to extend.')
                     : t('Für diesen Weg fehlt noch: das Startbild.', 'This path still needs: the start image.'))
             : null
+  // Sonst fehlt nur noch der Text: leiser gesagt, denn so beginnt jeder Auftrag
+  const emptyHint = busy || canGenerate || blockedHint || prompt.trim() || mode === '3d' || mode === 'restore' || (mode === 'speech' && !speechPick) ? null
+    : mode === 'speech' ? t('Noch leer: der Text, der gesprochen wird.', 'Still empty: the text to be spoken.')
+      : t('Noch leer: der Prompt.', 'Still empty: the prompt.')
 
   // Prompt ausbauen geht mit jedem Modell, braucht aber die Upsampler-Datei von FLUX 3.
   const mmFl2va = selected?.family === 'minimax_h3' || selected?.family === 'minimax_h3_fast'
-  // MiniMax schreibt mit dem unveränderten Qwen3.5-9B (jobs.minimax_writer), sonst auch mit dem Upsampler
-  const canExpand = models.some((m) => m.files.some((f) => f.installed
-    && (f.file.includes('upsampler') || (mode === 'video' && mmFl2va && f.file.includes('qwen3.5_9b_w4a8')))))
+  // Videos schreibt ein unverändertes Sprachmodell (jobs.text_writer), das mit FLUX 3, Krea 2 oder MOSS-Image schon da ist
+  const canExpand = canExpandPrompt(models, mode !== 'video' ? 'image' : mmFl2va ? 'minimax' : 'video')
   const expandTarget: ExpandTarget =
     mode === 'image' ? 'image'
       : mode === '3d' ? '3d'
@@ -1509,20 +1680,26 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           : mmFl2va ? 'minimax'
           : effMultishot ? 'video_multishot'
             : effStart ? 'video_start'
-              : selected?.family === 'ltx25' || selected?.family === 'ltx23' ? 'video_sound' : 'video'
+              : makesSound(selected) ? 'video_sound' : 'video'
 
   const expandPrompt = async () => {
     if (expanding || busy || !prompt.trim()) return
     setExpanding(true)
     setError(null)
     try {
-      const refs = expandTarget === 'image' && maxRefs > 0 ? await liveRefs()
+      // Was der Auftrag als „the first image“ … sieht, liest auch der Ausbauer in dieser Reihenfolge; eine Stilvorlage nicht:
+      // Ihr Inhalt gehört nicht in den Text
+      const refs = expandTarget === 'image' && maxRefs > 0
+        ? styleRefs ? [] : extending ? (outpaintByRef && sourceId ? [sourceId] : [])
+          : [...(sourceFirst && sourceId ? [sourceId] : []), ...await liveRefs()]
         : expandTarget === 'video_start' ? [effStart]
           // MiniMax: Startbild und Endbild mitlesen; ein Endbild allein beschreibt der Text
           : expandTarget === 'minimax' && effStart ? [effStart, ...(effEnd ? [effEnd] : [])] : []
       const sent = prompt
       const r = await api.expandPrompt({
-        prompt: sent, width: imgSize.w, height: imgSize.h, target: expandTarget,
+        prompt: sent, target: expandTarget,
+        // Das Format zählt nur für Bilder (den Aufbau); das zuletzt eingestellte Bildformat sagt über ein Video nichts
+        ...(expandTarget === 'image' ? { width: imgSize.w, height: imgSize.h } : {}),
         ...(refs.length ? { reference_asset_ids: refs } : {}),
       })
       // Inzwischen weitergetippt (seit 1.8.1, wie im Studio): nichts überschreiben
@@ -1532,6 +1709,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         return
       }
       setPromptBefore(sent)
+      setPromptAfter(null)
       setExpandedAs({ text: r.expanded, target: expandTarget })
       setPrompt(r.expanded)
       setExpandSecs(r.seconds)
@@ -1544,17 +1722,31 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     }
   }
 
+  /** Zwischen eigenem und ausgebautem Prompt wechseln; der andere bleibt mit seinen Änderungen gemerkt (bis 1.9.15 war der
+   *  ausgebaute nach „Zurück“ weg) */
   const undoExpand = () => {
     if (promptBefore === null) return
+    setPromptAfter(prompt)
     setPrompt(promptBefore)
     setPromptBefore(null)
-    setExpandedAs(null)
-    setExpandSecs(null)
     if (mode === 'image' && feat?.upsampler) setUpsample(true)
   }
+  const redoExpand = () => {
+    if (promptAfter === null) return
+    setPromptBefore(prompt)
+    setPrompt(promptAfter)
+    setPromptAfter(null)
+    if (mode === 'image' && feat?.upsampler) setUpsample(false)
+  }
+  // Prompt geleert: ein neuer Einfall, die Knöpfe zum vorigen verschwinden mit ihm
+  useEffect(() => {
+    if (prompt.trim()) return
+    setPromptBefore(null)
+    setPromptAfter(null)
+  }, [prompt])
 
   // 3D aus Text: erst ein Bild mit dem aktiven Bildmodell, das dann als Quellbild dient.
-  const imageModel = models.find((m) => m.kind === 'image' && m.runnable && m.id === modelId.image)
+  const imageModel = models.find((m) => m.kind === 'image' && m.runnable && m.usable !== false && m.id === modelId.image)
   // Der Auftrag „Quellbild erzeugen“ (auch für seine Zeit am Knopf)
   const meshImagePlan = (): Plan => ({
     kind: 'txt2img',
@@ -1587,7 +1779,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // ~95 s für vier Bilder bei 1280 × 704, 242–247 s bei 1920 × 1088 (mit zwei Referenzen); das Gesicht trifft es
   // besser, wenn das Foto nur Kopf und Schultern zeigt (dafür „Zuschneiden“). Stilvorlagen (Krea 2) halten kein Gesicht.
   const personModels = models
-    .filter((m) => m.kind === 'image' && m.runnable && (m.features?.references ?? 0) > 0
+    .filter((m) => m.kind === 'image' && m.runnable && m.usable !== false && (m.features?.references ?? 0) > 0
       && m.features?.reference_kind !== 'style')
     .sort((a, b) => Number(b.recommended) - Number(a.recommended) || Number(b.family === 'flux3') - Number(a.family === 'flux3'))
   const personModel = personModels.find((m) => m.id === personModelId) ?? personModels[0]
@@ -1601,7 +1793,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   }
   // Weitere geeignete Modelle, die noch fehlen: je Familie eines, als Hinweis auf „Modelle“
   const morePersonModels = [...new Map(models
-    .filter((m) => m.kind === 'image' && !m.installed && (m.features?.references ?? 0) > 0
+    .filter((m) => m.kind === 'image' && !m.installed && m.usable !== false && (m.features?.references ?? 0) > 0
       && m.features?.reference_kind !== 'style' && !personModels.some((p) => p.family === m.family))
     .map((m) => [m.family, m.name.replace(/\s*\(.*\)\s*$/, '')])).values()]
   // Zielformat: unter Video das Videoformat, unter Bild das gewählte Bildformat
@@ -2059,7 +2251,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             + 'closely (0.90–0.96 instead of 0.47–0.95), with three rated takes.')}
         </p>
       )}
-      {speechNeed && (
+      {speechNeedsLang && (
+        <p className="hint warn small">
+          {t('Chatterbox erkennt die Sprache nicht selbst: bitte die des Textes wählen.',
+            'Chatterbox does not detect the language by itself: please choose the one of the text.')}
+        </p>
+      )}
+      {speechNeed && !speechNeedsLang && (
         <p className="hint warn small">
           {t(`Diese Sprache spricht ${speechNeed.name}. `, `${speechNeed.name} speaks this language. `)}
           <button type="button" className="link-btn" onClick={onShowModels}>
@@ -2070,17 +2268,28 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       {isChatterbox && (
         <>
           <p className="hint small">
-            {cloneReal
+            {voiceMode === 'clone' && !voiceAsset
+              ? t(`Spricht mit ${speechPick?.name} und übernimmt die Stimme aus der Aufnahme, die du oben wählst.`,
+                `Speaks with ${speechPick?.name} and takes over the voice from the recording you choose above.`)
+              : cloneReal && talkPhoto
+              ? t(`Spricht mit ${speechPick?.name} und übernimmt die Stimme aus der Aufnahme.`,
+                `Speaks with ${speechPick?.name} and takes the voice over from the recording.`)
+              : cloneReal
               ? t(`Spricht mit ${speechPick?.name}: übernimmt die Stimme aus der Aufnahme (das beste 10-s-Stück sucht `
                 + 'es selbst), misst jeden Take auf Ähnlichkeit und richtige Wörter und legt den besten nach vorn.',
                 `Speaks with ${speechPick?.name}: takes the voice over from the recording (it finds the best 10 s itself), `
                 + 'measures every take for similarity and the right words and puts the best one first.')
-              : t(`Spricht mit ${speechPick?.name} (diese Sprache kann Qwen3-TTS nicht). Ohne Aufnahme spricht eine `
-                + 'eingebaute Stimme; eine Beschreibung wirkt hier nicht.',
-                `Speaks with ${speechPick?.name} (Qwen3-TTS cannot do this language). Without a recording a built-in `
-                + 'voice speaks; a description has no effect here.')}
+              : voiceMode === 'clone'
+              ? t(`Spricht mit ${speechPick?.name} und übernimmt die Stimme aus der Aufnahme.`,
+                `Speaks with ${speechPick?.name} and takes the voice over from the recording.`)
+              : <>
+                {t(`Spricht mit ${speechPick?.name}. Ohne Aufnahme spricht eine eingebaute Stimme; eine Beschreibung wirkt hier nicht.`,
+                  `Speaks with ${speechPick?.name}. Without a recording a built-in voice speaks; a description has no effect here.`)}
+                {qwenSpeech && ` ${t('Qwen3-TTS kann diese Sprache nicht.', 'Qwen3-TTS cannot do this language.')}`}
+              </>}
           </p>
-          <div className="row">
+          {/* Das sprechende Foto rechnet einen Satz mit der Vorgabe: Ausdruck und Takes gingen dort nicht mit */}
+          {!talkPhoto && <div className="row">
             <label>
               {t('Ausdruck', 'Expression')}{' '}
               <select value={speechExpr} onChange={(e) => setSpeechExpr(e.target.value as 'calm' | 'lively' | 'tense')}>
@@ -2093,11 +2302,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                 {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
             </label>
-          </div>
+          </div>}
           <p className="hint small">
-            {t('Rund 5 s je Take. Anhören: Aussprache und Betonung kann nur ein Mensch beurteilen, bei einer fremden '
+            {!talkPhoto && t('Rund 5 s je Take. ', 'About 5 s per take. ')}
+            {t('Anhören: Aussprache und Betonung kann nur ein Mensch beurteilen, bei einer fremden '
               + 'Sprache am besten jemand, der sie spricht. Jede Ausgabe trägt ein unhörbares Wasserzeichen (KI-Stimme).',
-              'About 5 s per take. Listen: only a person can judge pronunciation and intonation, for a foreign language '
+              'Listen: only a person can judge pronunciation and intonation, for a foreign language '
               + 'ideally someone who speaks it. Every output carries an inaudible watermark (AI voice).')}
           </p>
         </>
@@ -2127,6 +2337,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           {t('Zurück zum eigenen Prompt', 'Back to my prompt')}
         </button>
       )}
+      {promptAfter !== null && promptBefore === null && !expanding && (
+        <button className="btn small ghost" onClick={redoExpand}>
+          {t('Wieder zum ausgebauten Prompt', 'Back to the expanded prompt')}
+        </button>
+      )}
       {(expanding || promptBefore !== null || (!canExpand && !modelsLoading)) && (
         <span className="muted small">
           {expanding
@@ -2152,27 +2367,40 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [dlError, setDlError] = useState<string | null>(null)
 
   const textureNotice = () => {
-    // Auf AMD läuft 3D nicht (TripoSG und TRELLIS.2 brauchen CUDA-Erweiterungen, das Setup lässt es weg):
+    // Ohne CUDA läuft 3D nicht (TripoSG und TRELLIS.2 brauchen CUDA-Erweiterungen, das Setup lässt es weg):
     // dann keine Werbung für 16 GB TRELLIS.2, sondern ein kurzer Hinweis.
-    if (health?.gpus?.some((g) => g.vendor === 'amd') && !health.gpus.some((g) => g.vendor === 'nvidia')) {
+    if (no3d) {
       return (
         <div className="texture-note important">
           <p>
-            <strong>{t('3D braucht derzeit eine NVIDIA-Karte.', '3D currently needs an NVIDIA card.')}</strong>{' '}
-            {t('TripoSG und TRELLIS.2 nutzen CUDA-Erweiterungen, auf AMD Radeon laufen sie nicht.',
-              'TripoSG and TRELLIS.2 use CUDA extensions; they do not run on AMD Radeon.')}
+            <strong>{t('3D braucht derzeit eine NVIDIA-Karte ab GTX 16 oder RTX 20.', '3D currently needs an NVIDIA card, GTX 16, RTX 20 or newer.')}</strong>{' '}
+            {t('TripoSG und TRELLIS.2 nutzen CUDA-Erweiterungen, auf dieser Karte laufen sie nicht.',
+              'TripoSG and TRELLIS.2 use CUDA extensions; they do not run on this card.')}
           </p>
         </div>
       )
     }
     if (!trellis) return null
+    // In der installierten Fassung gibt es den TRELLIS.2-Worker nicht: kein Laden von 16 GB anbieten, die nie rechnen
+    if (trellis.usable === false) {
+      return meshHint ? null : (
+        <div className="texture-note">
+          <strong>{t('Ohne Texturen: ', 'No textures: ')}</strong>
+          {t('TripoSG baut nur die Form. Farbe bringt „Vorderseite aus dem Bild übernehmen“, den Rest eine 3D-Software.',
+            'TripoSG only builds the shape. “Take the front from the image” brings color, a 3D program the rest.')}
+        </div>
+      )
+    }
     if (trellis.installed && trellis.runnable) {
       if (modelId['3d'] === trellis.id) return null
       return (
         <div className="texture-note">
           <strong>{t('Ohne Texturen: ', 'No textures: ')}</strong>
-          {t('das gewählte Modell baut nur die Form, das Mesh bleibt grau. ',
-            'the selected model only builds the shape, the mesh stays grey. ')}
+          {projectFront
+            ? t('das gewählte Modell baut nur die Form; Farbe kommt allein aus deinem Bild. ',
+              'the selected model only builds the shape; color comes from your image alone. ')
+            : t('das gewählte Modell baut nur die Form, das Mesh bleibt grau. ',
+              'the selected model only builds the shape, the mesh stays grey. ')}
           <button className="link-btn" onClick={() => setModelId((c) => ({ ...c, '3d': trellis.id }))}>
             {t('Auf TRELLIS.2 mit Texturen wechseln', 'Switch to TRELLIS.2 with textures')}
           </button>
@@ -2217,7 +2445,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                 }
               }}
             >
-              {t(`⬇ TRELLIS.2 herunterladen (${trellis.size_gb} GB)`, `⬇ Download TRELLIS.2 (${trellis.size_gb} GB)`)}
+              {t(`⬇ TRELLIS.2 herunterladen (${dec(trellis.size_gb, 1)} GB)`, `⬇ Download TRELLIS.2 (${dec(trellis.size_gb, 1)} GB)`)}
             </button>
             <button className="link-btn" onClick={onShowModels}>
               {t('Alle 3D-Modelle ansehen', 'See all 3D models')}
@@ -2235,7 +2463,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     return {
       image_asset_id: imageId,
       model_id: m?.id ?? (modelId['3d'] || null),
-      steps: steps ? Number(steps) : 50,
+      steps: Number(stepsFor('3d', m?.id ?? modelId['3d'])) || 50,
       seed: seed ? Number(seed) : null,
       faces: faces ? Number(faces) : textured ? 100000 : -1,
       remove_background: bgMode !== 'alpha',
@@ -2252,10 +2480,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       // Bild erweitern ohne eigenen Prompt (Nutzer 22.11.2026): ein neutraler Satz; FLUX 3 beschreibt das Vorlagenbild
       // dazu selbst (Upsampler), die Maskenmodelle bekommen wenigstens Stil, Licht und Perspektive vorgegeben
       prompt: mode === 'image' && outpainting && !prompt.trim() ? EXTEND_PROMPT
-        : startFrame && !/fills the whole frame/i.test(prompt) ? `${prompt.trim()} ${FILL_FRAME}` : prompt,
-      negative_prompt: negative,
+        : startFrame && !filling && !extending && !/fills the whole frame/i.test(prompt) ? `${prompt.trim()} ${FILL_FRAME}` : prompt,
+      negative_prompt: negWorks ? negative : '',
       model_id: modelId[mode] || null,
-      steps: steps ? Number(steps) : null,
+      steps: steps && !isFixed('steps') ? Number(steps) : null,
       seed: seed ? Number(seed) : null,
       project_id: projectId || null,
     }
@@ -2265,25 +2493,19 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         params: {
           ...common,
           width: imgSize.w, height: imgSize.h, batch_size: batch,
-          cfg: cfg ? Number(cfg) : null,
-          sampler: sampler || null,
-          scheduler: scheduler || null,
+          cfg: cfg && !isFixed('cfg') ? Number(cfg) : null,
+          sampler: !isFixed('sampler') && sampler || null,
+          scheduler: !isFixed('scheduler') && scheduler || null,
           hires: hires && canHires, hires_scale: hiresScale, hires_denoise: hiresDenoise,
-          slg, slg_scale: slgScale,
-          image_asset_id: filling ? sourceId || null
-            : useSource && (canImg2img || outpainting) && sourceId ? sourceId : null,
-          denoise: outpainting || filling ? 1.0 : useSource && canImg2img ? denoise : 1.0,
+          image_asset_id: filling || reworking || outpainting ? sourceId || null : null,
+          denoise: reworking && canImg2img ? denoise : 1.0,
           mask_asset_id: filling ? fillMask : null,
           outpaint: outpainting ? [pad.left, pad.top, pad.right, pad.bottom] : null,
-          reference_asset_ids: filling ? (fillByRef ? refs : []) : !outpainting ? refs : [],
+          reference_asset_ids: noRefs ? [] : refs,
           reference_megapixels: refMp,
           upsample_prompt: feat?.upsampler ? upsample : null,
-          controlnet_model_id: cnId || null,
-          controlnet_image_asset_id: cnId ? cnImageId || null : null,
-          controlnet_strength: cnStrength,
-          controlnet_end: cnEnd,
-          controlnet_preprocess: cnPre,
-          loras: [...activeLoras, ...(castRefs?.loras ?? []).filter((l) => !activeLoras.some((a) => a.model_id === l.model_id))],
+          // Beim Erweitern gehen Figuren nicht mit, auch nicht ihre LoRAs
+          loras: [...activeLoras, ...(extending ? [] : castRefs?.loras ?? []).filter((l) => !activeLoras.some((a) => a.model_id === l.model_id))],
         },
       }
     }
@@ -2298,7 +2520,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           sharpen: restoreSharpen && !!upscaler,
           scale: restoreScale,
           notes: restoreNotes,
-          batch_size: Math.min(4, batch),
+          batch_size: variants,
           model_id: restoreEdits ? modelId.restore || null : null,
           upscale_model_id: restoreSharpen && upscaler ? upscaler.id : null,
           seed: seed ? Number(seed) : null,
@@ -2338,7 +2560,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         },
       }
     }
-    if (mode === 'audio') return { kind: 'txt2audio', params: { ...common, seconds } }
+    if (mode === 'audio') return { kind: 'txt2audio', params: { ...common, seconds: Math.min(seconds, audioMax) } }
     if (mode === 'video') {
       return {
         kind: 'txt2video',
@@ -2361,9 +2583,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           recommended: false,
           master,
           ...(vfeat?.audio_prompt ? { audio_prompt: audioPrompt } : {}),
+          // Endbild und Schleife kennen auch MiniMax H3 und Wan 2.2 AIO (bis 1.9.15 standen sie nur im LTX-Teil: Der Weg
+          // „Start und Ende“ rechnete dort ohne das Endbild)
+          ...(vfeat?.end_image ? { end_image_asset_id: effEnd || null } : {}),
+          ...(vfeat?.loop ? { loop: effLoop } : {}),
           ...(isLtx25 ? {
-            loop: effLoop,
-            end_image_asset_id: effEnd || null,
             quality: effQuality,
             temporal_upscale: effTemporal,
             fast_decode: effFastDecode,
@@ -2381,9 +2605,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
 
   // Was der große Knopf tut, in Worten (Konzept „NVAI im Fluss“: „Ein Knopf nennt Aktion und Zeit“)
   const actionLabel = mode === 'image'
-    ? (outpainting ? t('Bild erweitern', 'Extend image')
+    ? (extending ? t('Bild erweitern', 'Extend image')
       : filling ? t('Fläche füllen', 'Fill area')
-      : useSource && canImg2img && sourceId ? t('Bild überarbeiten', 'Rework image')
+      : reworking && sourceId ? t('Bild überarbeiten', 'Rework image')
         : batch > 1 ? t(`${batch} Bilder erzeugen`, `Create ${batch} images`) : t('Bild erzeugen', 'Create image'))
     : mode === 'video' ? (way === 'extend' ? t('Video verlängern', 'Extend video') : t('Video erzeugen', 'Create video'))
       : mode === 'audio' ? (selected?.family === 'stable_audio3' ? t('Musik erzeugen', 'Create music') : t('Ton erzeugen', 'Create sound'))
@@ -2396,36 +2620,41 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // (ModelNeed), danach ist es gewählt. Ohne geladenes Modell der Art steht das empfohlene da. Vorher stand „Kein
   // Bild-Modell installiert“ unter dem Knopf außer Sicht und führte nirgends hin.
   const [want, setWant] = useState<Partial<Record<Mode, string>>>({})
-  // Auf Radeon allein läuft 3D nicht (CUDA-Erweiterungen): dann kein Laden anbieten, textureNotice sagt es
-  const amdOnly = !!health?.gpus?.some((g) => g.vendor === 'amd') && !health?.gpus?.some((g) => g.vendor === 'nvidia')
-  const missing = useMemo(() => (mode === '3d' && amdOnly ? []
+  // Warum hier nichts rechnet. Bis 1.9.15 hieß es immer „braucht eine Grafikkarte“, auch auf Rechnern mit einer.
+  const nothingWhy = !(health?.cpu_mode?.cards ?? []).length && !health?.gpu
+    ? t('Dafür braucht NVAI-open eine Grafikkarte: Auf diesem Rechner rechnet kein Modell dieser Art.',
+      'NVAI-open needs a graphics card for this: no model of this kind computes on this computer.')
+    : health?.cpu_mode && !health.vulkan_engine && (mode === 'image' || mode === 'video')
+      ? t('Auf dieser Karte rechnen Bilder und Videos über die Vulkan-Engine, und die fehlt noch. „NVAI-open reparieren“ im Startmenü richtet sie ein.',
+        'On this card images and videos compute through the Vulkan engine, which is still missing. “Repair NVAI-open” in the Start menu sets it up.')
+      : t('Das geht auf dieser Karte noch nicht. Es braucht eine NVIDIA-Karte ab GTX 16 oder RTX 20 oder eine Radeon ab RX 6600.',
+        'This does not work on this card yet. It needs an NVIDIA card, GTX 16, RTX 20 or newer, or a Radeon from the RX 6600.')
+  const missing = useMemo(() => (mode === '3d' && (no3d || meshHint) ? []
     : blocking && mode === 'video'
       ? models.filter((m) => m.workflow === BLOCKING_WORKFLOW && !m.installed && m.usable !== false && !m.custom).slice(0, 1)
-      : mode === 'cast' || mode === 'greenscreen' ? [] : missingChoices(models, mode)), [models, mode, amdOnly, blocking])
+      : mode === 'cast' || mode === 'greenscreen' ? [] : missingChoices(models, mode)), [models, mode, no3d, blocking, meshHint])
   const wantModel = want[mode] ? models.find((m) => m.id === want[mode] && !available.some((a) => a.id === m.id)) : undefined
   const need = mode === 'restore' && !restoreEdits ? undefined : wantModel ?? (noModel ? missing[0] : undefined)
-  // Das empfohlene Modell fehlt, gewählt ist eins außerhalb der empfohlenen Familien (etwa Wan statt LTX-2.5): ModelNeed
-  // bietet es an, ohne das Erzeugen zu sperren; „Lieber … (geladen)“ blendet den Hinweis für diesen Reiter aus (gemerkt)
+  // Kein hier empfohlenes Modell geladen, gewählt ist ein anderes (etwa Wan statt LTX-2.5): ModelNeed bietet das empfohlene
+  // an, ohne das Erzeugen zu sperren; „Lieber … (geladen)“ blendet den Hinweis für diesen Reiter aus (gemerkt)
   const [recDismissed, setRecDismissed] = useState<Partial<Record<Mode, boolean>>>(() => {
     try {
-      return JSON.parse(localStorage.getItem('nvai-generate-rec-ok') || '{}') as Partial<Record<Mode, boolean>>
+      return (JSON.parse(localStorage.getItem('nvai-generate-rec-ok') || '{}') ?? {}) as Partial<Record<Mode, boolean>>
     } catch {
       return {}
     }
   })
-  const recMissing = !need && !blocking && selected && mode !== 'cast' && mode !== 'greenscreen' && !recDismissed[mode]
-    && !MODE_FAMILIES[mode].includes(selected.family)
-    && !(mode === '3d' && amdOnly) && (mode !== 'restore' || restoreEdits)
-    ? pickMissing(models, (m) => fitsMode(m, mode as GenMode), MODE_FAMILIES[mode as GenMode].slice(0, 1)) : undefined
-  // Hier geladen: danach gleich dieses Modell wählen
-  const recLoading = useRef<Partial<Record<Mode, string>>>({})
+  const recOffer = !need && !blocking && selected && mode !== 'cast' && mode !== 'greenscreen' && !recDismissed[mode]
+    && (mode === 'restore' ? restoreEdits && !autoFor(selected, 'start_images') : !available.some((m) => m.recommended))
+    ? pickMissing(models, (m) => fitsMode(m, mode as GenMode), MODE_PURPOSES[mode as GenMode][0]) : undefined
+  const recMissing = recOffer?.recommended ? recOffer : undefined
+  // Mit dem Knopf hier geladen: danach gleich dieses Modell wählen (auch nach einem Neuladen der Seite). Was unter
+  // „Modelle“ lädt, ändert die Wahl nicht; dort gibt es „Aktivieren“
+  const recDownloads: Downloads = { ...downloads, start: (id, clean) => { recLoading(mode, id); return downloads.start(id, clean) } }
   useEffect(() => {
-    if (recMissing && downloads.active[recMissing.id]) recLoading.current[mode] = recMissing.id
-  }, [recMissing, downloads.active, mode])
-  useEffect(() => {
-    const id = recLoading.current[mode]
+    const id = recLoading(mode)
     if (id && available.some((m) => m.id === id)) {
-      recLoading.current[mode] = undefined
+      recLoading(mode, null)
       setModelId((cur) => ({ ...cur, [mode]: id }))
     }
   }, [available, mode])
@@ -2450,6 +2679,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     if (available.some((m) => m.id === id)) {
       setModelId((cur) => ({ ...cur, [mode]: id }))
       setWant((w) => ({ ...w, [mode]: undefined }))
+      if (mode === 'speech') {
+        // Chatterbox übernimmt Stimmen aus Aufnahmen; eine Beschreibung wirkt dort nicht
+        if (id === chatterboxModel?.id && voiceMode === 'design' && speaks(qwenSpeech, speechLang)) setVoiceMode('clone')
+        else setSpeechOwn(id)
+      }
     } else {
       setWant((w) => ({ ...w, [mode]: id }))
     }
@@ -2479,7 +2713,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   }
 
   // ---------------------------------------------- Zeit am Knopf (Konzept „NVAI im Fluss“: „Ehrliche Zeit“)
-  const mainPlan = plan(mode === 'image' ? allRefIds.slice(0, maxRefs) : mode === 'video' && refsWay ? videoRefs : [])
+  /** Der große Knopf und Strg+Enter */
+  const blocked = busy || !!need || (mode !== 'restore' && noModel) || !canGenerate
+  const mainPlan = plan(mode === 'image' ? allRefIds.slice(0, refRoom) : mode === 'video' && refsWay ? videoRefs : [])
   // Video: dieselbe Einstellung mit der anderen Qualität, für „Standard · DFR ≈ 13 min“
   const altPlan: Plan | null = mainPlan.kind === 'txt2video' && dfrWay && dfrReady
     ? { kind: 'txt2video', params: { ...mainPlan.params, quality: effQuality === 'dfr' ? 'standard' : 'dfr', temporal_upscale: false } }
@@ -2508,7 +2744,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const personEst = fitEst(ests?.[3], personPlanNow)
 
   const generate = async () => {
-    if (busy || !canGenerate || need || sending.current) return
+    if (blocked || sending.current) return
     sending.current = true
     setError(null)
     try {
@@ -2543,10 +2779,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     if (!focus) return
     let alive = true
     const id = focus.jobId
-    api.job(id).then((j) => {
+    api.job(id).then(async (j) => {
+      // „Gesicht nachrechnen“ gibt es für Bild und Video: Solange das Ergebnis fehlt, sagt es die Vorlage
+      const src = j.kind === 'face_fix' && j.params?.asset_id ? await api.asset(String(j.params.asset_id)).catch(() => undefined) : undefined
       if (!alive) return
       trackJob(j)
-      const m = MODE_OF_KIND[j.kind] as Mode | undefined
+      const m = modeOfJob(j, src) as Mode | undefined
       if (m) setMode(m)
       viewRef.current = j.id
       setViewId(j.id)
@@ -2563,7 +2801,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         })
       }
       if (j.status === 'done') {
-        api.jobAssets(j.id).then((assets) => { if (alive) showResults(j.id, assets) }).catch(() => {})
+        api.jobAssets(j.id).then((assets) => {
+          if (!alive) return
+          const byResult = modeOfJob(j, assets[0]) as Mode | undefined
+          if (byResult && byResult !== m) setMode(byResult)
+          showResults(j.id, assets)
+        }).catch(() => {})
       } else {
         loadedFor.current = null
         setResults([])
@@ -2622,53 +2865,57 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
    *  solange sie noch nicht gesetzt ist, sonst die eigene Einstellung */
   const videoSetupFor = (m: ModelInfo) => {
     const f = m.features ?? {}
-    const sizes = f.sizes?.length ? f.sizes : VIDEO_SIZES
-    const applied = presetFor.current.video === m.id
+    const sizes: ModelSize[] = f.sizes?.length ? f.sizes : VIDEO_SIZES
+    const own: Kept | undefined = presetFor.current.video === m.id ? { vidSize, ltxSeconds, fps, frames } : keptFor.current[`video:${m.id}`]
     const rec = f.recommended ?? {}
     const rs = rec.size
     const recSize = rs ? sizes.find((s) => s.w === rs[0] && s.h === rs[1]) : undefined
-    const size = (applied && sizes.some((s) => s.label === vidSize.label) ? vidSize : recSize) ?? sizes[0]
+    const size: ModelSize = (own?.vidSize && sizes.some((s) => s.label === own.vidSize?.label) ? own.vidSize : recSize) ?? sizes[0]
     const ltx = m.family === 'ltx25'
-    const secs = applied ? ltxSeconds : rec.seconds ?? ltxSeconds
+    const secs = own?.ltxSeconds ?? rec.seconds ?? ltxSeconds
     const wantDfr = qualityTouched.current ? quality === 'dfr' : (rec.quality ?? 'dfr') === 'dfr'
     return {
       size, sizes, ltx,
       quality: (ltx && f.dfr && wantDfr ? 'dfr' : 'standard') as 'standard' | 'dfr',
-      fps: ltx ? ltxFps : f.fps ?? fps,
-      frames: ltx ? ltxFramesFor(secs, ltxFps, f.max_seconds ?? 20) : f.default_frames ?? frames,
+      fps: ltx ? ltxFps : own?.fps ?? f.fps ?? 16,
+      frames: ltx ? ltxFramesFor(secs, ltxFps, f.max_seconds ?? 20) : own?.frames ?? f.default_frames ?? 49,
     }
   }
   const addSource = (a: Asset) => setSourceImages((list) => (list.some((x) => x.id === a.id) ? list : [a, ...list]))
   const curVideoModel = models.find((m) => m.id === modelId.video && m.runnable && m.usable !== false)
   const takesStart = (m: ModelInfo) => m.kind === 'video' && !!startImageUse(m)
-  // ▶ Video daraus: das gewählte Videomodell, wenn es ein Startbild nimmt, sonst LTX-2.5
-  const startModel = curVideoModel && startImageUse(curVideoModel) ? curVideoModel : pickRunnable(models, takesStart, ['ltx25'])
-  const startNeed = startModel ? undefined : pickMissing(models, takesStart, ['ltx25'])
+  // ▶ Video daraus: das gewählte Videomodell, wenn es ein Startbild nimmt, sonst das beste hier (LTX-2.5)
+  const startModel = curVideoModel && startImageUse(curVideoModel) ? curVideoModel : pickRunnable(models, takesStart, 'video')
+  const startNeed = startModel ? undefined : pickMissing(models, takesStart, 'video')
   const startTarget = startModel ?? startNeed
   const videoFromPlan: Plan | null = picked?.kind === 'image' && startTarget ? (() => {
     const s = videoSetupFor(startTarget)
-    const size = dims && aspectDiffers(s.size, dims.w / dims.h) ? closestSize(s.sizes, dims.w / dims.h, s.size) ?? s.size : s.size
+    const size: ModelSize = dims && aspectDiffers(s.size, dims.w / dims.h)
+      ? closestSize(sameQuality(s.sizes, s.size), dims.w / dims.h, s.size) ?? s.size : s.size
+    // MiniMax „Bestes Bild“ hängt am Format; ohne Angabe schätzte der Server einen einzigen Durchgang
+    const best = s.sizes.some((x) => x.quality === 'refine' && x.w === size.w && x.h === size.h)
     return {
       kind: 'txt2video' as const,
       params: {
         prompt: '', model_id: startTarget.id, width: size.w, height: size.h, frames: s.frames, fps: s.fps,
-        image_asset_id: picked.id, recommended: false, ...(s.ltx ? { quality: s.quality } : {}),
+        image_asset_id: picked.id, recommended: false,
+        ...(s.ltx ? { quality: s.quality } : startTarget.features?.refine ? { quality: best ? 'refine' as const : 'standard' as const } : {}),
       },
     }
   })() : null
-  // ◈ 3D-Modell: das gewählte 3D-Modell, sonst TripoSG; auf Radeon gibt es kein 3D
+  // ◈ 3D-Modell: das gewählte 3D-Modell, sonst das beste, das passt; ohne CUDA gibt es kein 3D
   const meshOnly = (m: ModelInfo) => m.kind === '3d'
   const meshNext = models.find((m) => m.id === modelId['3d'] && m.runnable && m.usable !== false)
-    ?? pickRunnable(models, meshOnly, ['triposg', 'trellis2'])
-  const meshNeed = meshNext ? undefined : pickMissing(models, meshOnly, ['triposg', 'trellis2'])
-  const meshNextPlan: Plan | null = picked?.kind === 'image' && !amdOnly && (meshNext ?? meshNeed)
+    ?? pickRunnable(models, meshOnly, '3d')
+  const meshNeed = meshNext ? undefined : pickMissing(models, meshOnly, '3d')
+  const meshNextPlan: Plan | null = picked?.kind === 'image' && !no3d && (meshNext ?? meshNeed)
     ? { kind: 'img23d', params: meshParams(meshNext ?? meshNeed, picked.id) } : null
   // ⤢ Erweitern ins Videoformat: per Referenz (FLUX 3), nahtloser als über eine Maske
   const outByRef = (m: ModelInfo) => m.kind === 'image' && m.features?.outpaint === 'reference' && (m.features?.references ?? 0) > 0
-  const outModel = pickRunnable(models, outByRef, ['flux3'])
-  const outNeed = outModel ? undefined : pickMissing(models, outByRef, ['flux3'])
+  const outModel = pickRunnable(models, outByRef, 'start_images')
+  const outNeed = outModel ? undefined : pickMissing(models, outByRef, 'start_images')
   const outMask = outModel ? undefined : pickRunnable(models, (m) => m.kind === 'image' && m.features?.img2img !== false
-    && m.features?.mask !== false, ['qwenimage'])
+    && m.features?.mask !== false, 'image')
   const outSize = startTarget ? videoSetupFor(startTarget).size : vidSize
   const outPad = picked?.kind === 'image' && dims ? padToAspect(dims.w, dims.h, outSize.w / outSize.h) : null
   const outPlanFor = (m: ModelInfo | undefined): Plan | null => (outPad && dims && picked ? {
@@ -2686,9 +2933,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const variantPlan: Plan | null = viewJob?.status === 'done' && results.length > 0 ? rerunPlan(viewJob, 4) : null
   // ✎ Überarbeiten: Bearbeiten mit diesem Bild als Referenz (FLUX 3), im Format des Bildes
   const editByRef = (m: ModelInfo) => m.kind === 'image' && (m.features?.references ?? 0) > 0 && m.features?.reference_kind !== 'style'
-  const editModel = pickRunnable(models, editByRef, ['flux3'])
-  const editNeed = editModel ? undefined : pickMissing(models, editByRef, ['flux3'])
-  const editImg2img = editModel ? undefined : pickRunnable(models, (m) => m.kind === 'image' && m.features?.img2img !== false, ['qwenimage'])
+  const editModel = pickRunnable(models, editByRef, 'start_images')
+  const editNeed = editModel ? undefined : pickMissing(models, editByRef, 'start_images')
+  const editImg2img = editModel ? undefined : pickRunnable(models, (m) => m.kind === 'image' && m.features?.img2img !== false, 'image')
   const editSizeFor = (m: ModelInfo) => {
     const list = [...IMAGE_SIZES, ...(m.features?.sizes ?? [])]
     const rs = m.features?.recommended?.size
@@ -2701,13 +2948,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     kind: 'txt2img',
     params: {
       prompt: '', model_id: editTarget.id, width: editSizeFor(editTarget).w, height: editSizeFor(editTarget).h,
-      batch_size: 1, reference_asset_ids: [picked.id],
+      batch_size: 1, image_asset_id: picked.id,
     },
   } : null
   // Video: ⇥ Verlängern (LTX-2.5) und ⤡ Hochskalieren (RelayVSR, Eingang bis 1920 × 1088)
   const ltxOnly = (m: ModelInfo) => m.kind === 'video' && m.family === 'ltx25'
-  const ltxNext = (curVideoModel?.family === 'ltx25' ? curVideoModel : undefined) ?? pickRunnable(models, ltxOnly, ['ltx25'])
-  const ltxNeed = ltxNext ? undefined : pickMissing(models, ltxOnly, ['ltx25'])
+  const ltxNext = (curVideoModel?.family === 'ltx25' ? curVideoModel : undefined) ?? pickRunnable(models, ltxOnly, 'video')
+  const ltxNeed = ltxNext ? undefined : pickMissing(models, ltxOnly, 'video')
   // Ein sprechendes Foto (TalkingHead, seit 1.8.0) verlängert, druckt oder rechnet sein Gesicht nicht nach: die Lippen
   // gingen verloren (Gesicht nachrechnen ist nur für Clips ohne Sprechen) bzw. es ergäbe keinen Sinn
   const talkingResult = !!picked?.meta?.talking_photo
@@ -2756,8 +3003,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const fromLineage = picked && lineagePhoto?.id === picked.id ? lineagePhoto.photo : null
   // Entstand das Bild mit Figuren aus dem Projekt, ist die Vorlage deren Nahaufnahme (sonst Hauptbild), nicht die
   // letzte Referenz (das wäre etwa die Fahrzeugseite)
-  const castFace = castRefs?.faces.find((f) => castRefs.items.some((it) => it.character_id === f.character_id
-    && jobRefs.includes(it.asset_id)))?.asset_id
+  const facePeople = (castRefs?.faces ?? []).filter((f) => castRefs!.items.some((it) => it.character_id === f.character_id
+    && jobRefs.includes(it.asset_id)))
+  const castFace = facePeople[0]?.asset_id
   const faceRef = fromLineage || castFace || jobRefs[jobRefs.length - 1] || personPhotoId || ''
   const faceRefName = sourceImages.find((a) => a.id === faceRef)?.filename.split('/').pop()
   const facePlan: Plan | null = picked && (picked.kind === 'image' || picked.kind === 'video') && !talkingResult && faceRef && faceRef !== picked.id
@@ -2862,6 +3110,27 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     }
   }
 
+  /** Ein Gesicht im Bild: gleich nachrechnen. Mehrere: Sonst bekäme das deutlichste die Vorlage, womöglich die falsche Person */
+  const runFace = (extra: Record<string, unknown> = {}) => {
+    if (!facePlan || !picked) return
+    setFaceFor(null)
+    void runNext({ ...facePlan, params: { ...facePlan.params, ...extra } }, picked.kind === 'video' ? 'video' : 'image',
+      t('Gesicht nachrechnen', 'Recompute face'), undefined, 8)
+  }
+  const startFace = async () => {
+    if (!picked || !facePlan || countingFaces) return
+    if (faceFor?.id === picked.id) { setFaceFor(null); return }
+    let n = facePeople.length
+    if (n < 2 && picked.kind === 'image') {
+      setCountingFaces(true)
+      n = await api.assetFaces(picked.id).then((r) => r.faces.length).catch(() => 1)
+      setCountingFaces(false)
+    }
+    // Bei mehreren Karten ist keine Person vorgewählt: Vorlage und Gesicht im Bild müssen zusammenpassen
+    if (n > 1) setFaceFor({ id: picked.id, who: facePeople.length > 1 ? '' : faceRef, left: null })
+    else runFace()
+  }
+
   const nextSteps: NextStep[] = []
   // Unter 3D (Quellbild aus Text) ist das Mesh der naheliegende Schritt, sonst das Video
   const meshFirst = mode === '3d'
@@ -2927,6 +3196,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         setModelId((c) => ({ ...c, image: use.id }))
         setUseSource(true)
         setOutpaintOn(true)
+        setFillOn(false)
         pickSource(picked.id)
         setPad({ left: outPad[0], top: outPad[1], right: outPad[2], bottom: outPad[3] })
         runNext(p, 'image', t('Bild erweitern', 'Extend image'), use, 2)
@@ -2944,7 +3214,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     }
     if (variantPlan && viewJob) {
       const four = variantPlan.kind === 'txt2img' || variantPlan.kind === 'restore'
-      const vm = (MODE_OF_KIND[viewJob.kind] ?? mode) as Mode
+      const vm = (modeOfJob(viewJob, picked) ?? mode) as Mode
       nextSteps.push({
         key: 'variants', icon: '⟳', label: four ? t('4 Varianten', '4 variants') : t('Noch eine Variante', 'One more variant'),
         small: [variantPlan.kind === 'tts' ? t('gleicher Text, neuer Seed', 'same text, new seed')
@@ -2964,12 +3234,15 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         addSource(picked)
         setMode('image')
         setModelId((c) => ({ ...c, image: use.id }))
-        // Format wie das Bild, sonst schnitte das Bearbeiten es neu zu; die Vorwahl des Modells gilt damit als gesetzt
-        presetFor.current.image = use.id
-        setImgSize(editSizeFor(use))
-        setUseSource(false)
+        // „Vorhandenes Bild überarbeiten“ mit diesem Bild (seit 1.9.16; vorher als erste Referenz, mit gewählten Figuren
+        // davor): allein, ohne die Referenzen des letzten Bilds. Das Format folgt ihm von selbst.
+        settleModel('image', use)
+        setUseSource(true)
         setOutpaintOn(false)
-        setRefIds([picked.id])
+        setFillOn(false)
+        pickSource(picked.id)
+        setRefIds([])
+        setCastPicks((all) => ({ ...all, [projectId]: NO_PICKS }))
         setFocusPrompt((n) => n + 1)
       }
       // Ohne Bearbeitungsmodell: „Vorhandenes Bild überarbeiten“ mit dem geladenen Bildmodell
@@ -2979,13 +3252,14 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         setMode('image')
         setModelId((c) => ({ ...c, image: use.id }))
         setOutpaintOn(false)
+        setFillOn(false)
         setUseSource(true)
         pickSource(picked.id)
         setFocusPrompt((n) => n + 1)
       } : undefined
       nextSteps.push({
         key: 'edit', icon: '✎', label: t('Überarbeiten', 'Rework'),
-        small: [t('mit Referenz', 'with reference'), shortName(editTarget) + (editModel ? '' : t(' fehlt', ' missing'))].join(', '),
+        small: [t('sagen, was sich ändert', 'say what changes'), shortName(editTarget) + (editModel ? '' : t(' fehlt', ' missing'))].join(', '),
         title: nextTitle(4),
         onClick: needOr('edit', editModel, editNeed, () => run(editModel!), editImg2img, viaImg2img),
       })
@@ -3054,13 +3328,20 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         onClick: () => {
           if (open) { setPrintFor(null); return }
           // die Vorlage eines schon wiederhergestellten Videos, sonst die Referenzen, sonst das Startbild des Auftrags
-          const prior = viewJob?.params?.reference_asset_id as string | undefined
+          const prior = viewJob?.kind === 'text_restore' ? viewJob.params.reference_asset_id as string | undefined : undefined
           const refs = (viewJob?.params?.reference_asset_ids ?? []) as string[]
           const start = viewJob?.params?.image_asset_id as string | undefined
           const known = (id?: string) => !!id && sourceImages.some((a) => a.id === id)
           const guess = (known(prior) ? prior : undefined) ?? [...refs].reverse().find((id) => known(id))
             ?? (known(start) ? start : '') ?? ''
-          setPrintRef((cur) => cur && sourceImages.some((a) => a.id === cur) ? cur : guess)
+          // Selbst gewählt (ein Packshot für mehrere Takes) bleibt sie, sonst gehört sie zu diesem Video; die Markierung
+          // des Etiketts gilt nur für ihr Bild
+          const keep = printOwn.current && !known(prior) && known(printRef)
+          if (!keep) {
+            printOwn.current = false
+            setPrintRef(guess)
+            setPrintMask(known(prior) ? (viewJob?.params.mask_asset_id as string | undefined) ?? null : null)
+          }
           // ein schon wiederhergestelltes Video: seine Suchbereiche und Einstellungen wieder vorlegen (es rechnet vom
           // Original aus, die Bilder sind dieselben)
           const tr = picked.meta?.text_restore
@@ -3088,12 +3369,14 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     if (facePlan) {
       nextSteps.push({
         key: 'face', icon: '☺', label: t('Gesicht nachrechnen', 'Recompute face'),
-        small: faceRefName ? t(`aus ${faceRefName}, neues Ergebnis`, `from ${faceRefName}, a new result`)
-          : t('aus dem Originalfoto, neues Ergebnis', 'from the original photo, a new result'),
+        small: countingFaces ? t('zählt die Gesichter …', 'counting the faces …')
+          : facePeople.length > 1 ? t(`${facePeople.map((f) => f.name).join(', ')}, neues Ergebnis`, `${facePeople.map((f) => f.name).join(', ')}, a new result`)
+            : faceRefName ? t(`aus ${faceRefName}, neues Ergebnis`, `from ${faceRefName}, a new result`)
+              : t('aus dem Originalfoto, neues Ergebnis', 'from the original photo, a new result'),
         title: t('Das Gesicht kommt neu aus dem Originalfoto (FLUX 3), im Video auf jedes Bild gelegt. Für kleine Gesichter (unter rund 150 px fehlen die Pupillen) und Gesichter, die vom Foto abweichen. Im Video nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.',
           'The face is redrawn from the original photo (FLUX 3), in a video placed on every frame. For small faces (under about 150 px the pupils go missing) and faces that drift from the photo. In a video only for clips without speech: the mouth and eyelids no longer move afterwards.'),
-        disabled: busy,
-        onClick: () => runNext(facePlan, picked.kind === 'video' ? 'video' : 'image', t('Gesicht nachrechnen', 'Recompute face'), undefined, 8),
+        disabled: busy || countingFaces,
+        onClick: () => void startFace(),
       })
     }
     if (faceSoundPlan) {
@@ -3299,7 +3582,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           </div>
         </>
       )}
-      <button className="btn small ghost full" onClick={() => fileInput.current?.click()}>
+      <button className="btn small ghost full" onClick={() => pickFile('source')}>
         {t('Bild hochladen', 'Upload image')}
       </button>
     </>
@@ -3314,8 +3597,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       <summary>
         {styleRefs ? t('Stil-Referenz', 'Style reference') : t('Referenzbilder', 'Reference images')}{' '}
         <span className="muted small">
-          {t(`— ${mode === 'image' ? Math.min(allRefIds.length, maxRefs) : refIds.length} von ${maxRefs}`,
-            `— ${mode === 'image' ? Math.min(allRefIds.length, maxRefs) : refIds.length} of ${maxRefs}`)}
+          {t(`— ${Math.min(allRefIds.length, refRoom)} von ${refRoom}`, `— ${Math.min(allRefIds.length, refRoom)} of ${refRoom}`)}
         </span>
       </summary>
       {sourceImages.length === 0 ? (
@@ -3328,19 +3610,36 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       ) : (
         <div className="source-grid" ref={chainWheel}>
           {sourceImages.map((a) => {
-            const idx = mode === 'image' ? allRefIds.indexOf(a.id) : refIds.indexOf(a.id)
+            // Das Ausgangsbild steht mit seiner Nummer dabei und lässt sich hier nicht abwählen
+            const isSource = sourceFirst && a.id === sourceId
+            const idx = isSource ? 0 : allRefIds.indexOf(a.id)
+            const over = idx >= 0 && !isSource && idx >= refRoom
             return (
               <div
                 key={a.id}
-                className={idx >= 0 ? 'source selected' : 'source'}
-                title={a.prompt || a.filename}
+                className={`source${idx >= 0 ? ' selected' : ''}${over ? ' over' : ''}`}
+                title={isSource ? t('Das Ausgangsbild von „Zusätze“ geht von selbst als erstes mit', 'The source image from “Extras” goes along first by itself')
+                  : over ? t('Geht nicht mit: mehr Referenzbilder nimmt das Modell hier nicht', 'Does not go along: the model takes no more reference images here')
+                    : a.prompt || a.filename}
               >
-                <img src={a.url} alt={a.prompt} loading="lazy" onClick={() => toggleRef(a.id)} />
-                {idx >= 0 && <span className="ref-no">{idx + 1}</span>}
+                <img src={a.url} alt={a.prompt} loading="lazy" onClick={() => { if (!isSource) toggleRef(a.id) }} />
+                {idx >= 0 && <span className="ref-no">{over ? '–' : isSource ? 1 : idx + 1 + refOffset}</span>}
               </div>
             )
           })}
         </div>
+      )}
+      {reworking && styleRefs && refIds.length > 0 && (
+        <p className="hint warn small">
+          {t('Zum Überarbeiten eines vorhandenen Bilds nimmt dieses Modell keine Stilvorlage. Die Auswahl bleibt für neue Bilder gemerkt.',
+            'This model takes no style reference when reworking an existing image. The selection is kept for new images.')}
+        </p>
+      )}
+      {allRefIds.length > refRoom && !noRefs && (
+        <p className="hint warn small">
+          {t(`${allRefIds.length - refRoom} gewählte(s) Bild(er) gehen nicht mit (blass): Dieses Modell nimmt hier ${refRoom}. Sie bleiben für ein anderes Modell gemerkt.`,
+            `${allRefIds.length - refRoom} chosen image(s) do not go along (faded): this model takes ${refRoom} here. They are kept for another model.`)}
+        </p>
       )}
       <p className="hint small">
         {mode === 'video' && way === 'layout'
@@ -3368,12 +3667,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               + 'not their content. What should be in the picture is up to the prompt.',
           )
           : t(
-            'Optional. Im Prompt heißen sie „the first image“, „the second image“ … in der '
-              + 'Reihenfolge der Nummern. Mit einem Bild wird bearbeitet: sagen, was sich ändert '
-              + 'und was gleich bleibt. Mehrere kombinieren Figuren, Objekte und Stil.',
-            'Optional. In the prompt they are called “the first image”, “the second image” … '
-              + 'in the order of their numbers. With one image you edit it: say what changes '
-              + 'and what stays the same. Several images combine figures, objects and style.',
+            `Optional. Im Prompt heißen sie „${refName(refOffset)}“, „${refName(refOffset + 1)}“ … in der Reihenfolge der `
+              + 'Nummern: Figuren, Objekte oder ein Stil für das neue Bild. Ein vorhandenes Bild ändern: unter „Zusätze“ '
+              + '„Vorhandenes Bild überarbeiten“.',
+            `Optional. In the prompt they are called “${refName(refOffset)}”, “${refName(refOffset + 1)}” … in the order of `
+              + 'their numbers: figures, objects or a style for the new image. To change an existing image: “Rework an '
+              + 'existing image” under “Extras”.',
           )}
       </p>
       {/* Alles zum Hinzufügen in einer Reihe, geöffnete Formulare in voller Breite (seit 1.9.15) */}
@@ -3381,7 +3680,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         {mode === 'video' && (
           // Charakterblätter fürs Video (seit 1.8.5): ein einzelnes Blatt wird gleich gewählt, mehrere stehen oben im
           // Raster zur Auswahl
-          <CharacterSheetMaker projectId={projectId || null} photos={sourceImages} onDone={(ids) => {
+          <CharacterSheetMaker owner="generate" projectId={projectId || null} photos={sourceImages} onDone={(ids) => {
             loadSources()
             if (ids.length === 1) setRefIds((r) => (r.includes(ids[0]) || r.length >= maxRefs ? r : [...r, ids[0]]))
           }} />
@@ -3389,7 +3688,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         {mode === 'video' && (
           // Standbilder aus einem Video (seit 1.9.14): Aussehen aus dem Video, Bewegung aus dem Prompt; kommen gleich in
           // die Auswahl, der Satz mit ihren <Picture n> auf Wunsch vorn in den Prompt
-          <VideoStillsMaker projectId={projectId || null} used={refIds.length} room={maxRefs - refIds.length}
+          <VideoStillsMaker projectId={projectId || null} refs={refIds} room={maxRefs - refIds.length}
             uploadFolder={projects.find((x) => x.id === projectId)?.folder ?? undefined}
             videos={[...layoutUploads, ...videoAssets].map((a) => ({ id: a.id,
               label: String(a.meta?.original_name || a.prompt || a.filename).slice(0, 60) }))}
@@ -3397,9 +3696,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               loadSources()
               setRefIds((r) => [...r, ...ids.filter((x) => !r.includes(x))].slice(0, maxRefs))
             }}
-            onSentence={(text) => setPrompt((cur) => (cur.includes(text) ? cur : cur.trim() ? `${text} ${cur.trim()}` : text))} />
+            onSentence={(text) => setPrompt((cur) => withStillsSentence(cur, text))} />
         )}
-        <button className="btn small ghost" onClick={() => fileInput.current?.click()}>
+        <button className="btn small ghost" onClick={() => pickFile('ref')}>
           {t('Bild hochladen', 'Upload image')}
         </button>
         {moreSourcesButton}
@@ -3483,7 +3782,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         {!upscaler && seedvr2 && (
           <div className="restore-sub">
             <button className="btn small" onClick={() => downloads.start(seedvr2.id).catch((e) => setError(String(e)))}>
-              {t(`⬇ SeedVR2 laden (${seedvr2.size_gb} GB) zum Schärfen`, `⬇ Download SeedVR2 (${seedvr2.size_gb} GB) for sharpening`)}
+              {t(`⬇ SeedVR2 laden (${dec(seedvr2.size_gb, 1)} GB) zum Schärfen`, `⬇ Download SeedVR2 (${dec(seedvr2.size_gb, 1)} GB) for sharpening`)}
             </button>
           </div>
         )}
@@ -3500,9 +3799,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       />
       <p className="hint small">
         {t('Bekannte Farben treffen genauer: Bei einem Foto mit bekannten Farben sank die Farbabweichung damit um 40 %. '
-          + 'Dauer je Variante: Schäden rund 35–75 s, Einfärben rund 40 s, Schärfen 6–20 s.',
+          + 'Dauer je Variante auf einer RTX 5060 Ti: Schäden rund 35–75 s, Einfärben rund 40 s, Schärfen 6–20 s.',
         'Known colors come out more accurately: on a photo with known colors the color error fell by 40 %. '
-          + 'Time per variant: damage about 35–75 s, colorizing about 40 s, sharpening 6–20 s.')}
+          + 'Time per variant on an RTX 5060 Ti: damage about 35–75 s, colorizing about 40 s, sharpening 6–20 s.')}
       </p>
     </>
   )
@@ -3532,6 +3831,22 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       setError(e instanceof Error ? e.message : String(e))
       return null
     }
+  }
+  const uploadVideo = async (f: File, to: 'layout' | 'extend') => {
+    setError(null)
+    try {
+      const a = await api.upload(f)
+      setLayoutUploads((list) => [a, ...list.filter((x) => x.id !== a.id)])
+      if (to === 'extend') setExtendId(a.id)
+      else setGuideId(a.id)
+      setSlotOpen(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+  const pickVideoFile = (to: 'layout' | 'extend') => {
+    videoTo.current = to
+    videoInput.current?.click()
   }
   const dropImage = (set: (id: string) => void) => ({
     onDropFile: (f: File) => { uploadImage(f).then((a) => a && set(a.id)) },
@@ -3618,25 +3933,16 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         <Slot key="layout" label={t('Layout-Video', 'Layout video')} asset={slotVideo(guideId)} required accept="video"
           empty={t('grobe Animation wählen oder hochladen', 'choose or upload a rough animation')}
           open={slotOpen === 'layout'} onToggle={() => setSlotOpen((o) => (o === 'layout' ? null : 'layout'))}
-          onClear={() => setGuideId('')}
-          onDropFile={async (f) => {
-            try {
-              const a = await api.upload(f)
-              setLayoutUploads((list) => [a, ...list])
-              setGuideId(a.id)
-            } catch (e) {
-              setError(e instanceof Error ? e.message : String(e))
-            }
-          }} />,
+          onClear={() => setGuideId('')} onDropFile={(f) => void uploadVideo(f, 'layout')} />,
       )
       if (isLtx25) slots.push(startSlot(t('Erstes Bild', 'First image'), false))
     }
     if (way === 'extend') {
       slots.push(
-        <Slot key="extend" label={t('Video', 'Video')} asset={slotVideo(extendId)} required
-          empty={t('das Video wählen, das weitergehen soll', 'choose the video to continue')}
+        <Slot key="extend" label={t('Video', 'Video')} asset={slotVideo(extendId)} required accept="video"
+          empty={t('das Video wählen oder hochladen, das weitergehen soll', 'choose or upload the video to continue')}
           open={slotOpen === 'extend'} onToggle={() => setSlotOpen((o) => (o === 'extend' ? null : 'extend'))}
-          onClear={() => setExtendId('')} />,
+          onClear={() => setExtendId('')} onDropFile={(f) => void uploadVideo(f, 'extend')} />,
       )
     }
     return (
@@ -3684,7 +3990,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                   <option key={a.id} value={a.id}>{String(a.meta?.original_name || a.prompt || a.filename).slice(0, 60)}</option>
                 ))}
               </select>
-              <button type="button" className="btn small ghost" onClick={() => videoInput.current?.click()}>
+              <button type="button" className="btn small ghost" onClick={() => pickVideoFile('layout')}>
                 {t('Video hochladen', 'Upload video')}
               </button>
             </div>
@@ -3692,20 +3998,25 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         )}
         {slotOpen === 'extend' && way === 'extend' && (
           <div className="gen-pick">
-            <select value={extendId} onChange={(e) => {
-              setExtendId(e.target.value)
-              if (e.target.value) setSlotOpen(null)
-            }}>
-              <option value="">{t('Video wählen …', 'Choose a video …')}</option>
-              {videoAssets.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {(a.prompt || a.filename).slice(0, 60)}
-                  {a.meta?.seconds || a.meta?.duration_s ? ` (${a.meta?.seconds ?? a.meta?.duration_s} s)` : ''}
-                </option>
-              ))}
-            </select>
-            {videoAssets.length === 0 && (
-              <p className="hint small">{t('Noch kein Video da. Erst eines erzeugen.', 'No video yet. Create one first.')}</p>
+            <div className="row">
+              <select value={extendId} onChange={(e) => {
+                setExtendId(e.target.value)
+                if (e.target.value) setSlotOpen(null)
+              }}>
+                <option value="">{t('Video wählen …', 'Choose a video …')}</option>
+                {allVideos.map((a) => <option key={a.id} value={a.id}>{videoOption(a)}</option>)}
+              </select>
+              <button type="button" className="btn small ghost" onClick={() => pickVideoFile('extend')}>
+                {t('Video hochladen', 'Upload video')}
+              </button>
+            </div>
+            {videoMore && (
+              <button type="button" className="btn small ghost" onClick={() => setVideoLimit((n) => n + VIDEO_PAGE)}>
+                {t('Ältere Videos laden', 'Load older videos')}
+              </button>
+            )}
+            {videoAssets.length + layoutUploads.length === 0 && (
+              <p className="hint small">{t('Noch kein Video da. Eines erzeugen oder hochladen.', 'No video yet. Create or upload one.')}</p>
             )}
           </div>
         )}
@@ -3727,6 +4038,18 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         {wayStart && personSection()}
       </div>
     )
+  }
+
+  /** Erzeugte und hochgeladene Videos, neueste zuerst, und ihre Zeile in den Auswahlen */
+  const allVideos = [...videoAssets, ...layoutUploads].sort((a, b) => b.created_at - a.created_at)
+  const videoOption = (a: Asset) => {
+    const s = a.meta?.seconds ?? a.meta?.duration_s
+    return `${String(a.meta?.original_name || a.prompt || a.filename).slice(0, 60)}${s ? ` (${s} s)` : ''}`
+  }
+  /** Bei Uploads gemessen (seit 1.9.16), bei erzeugten Videos nach dem Modell; im Zweifel ja, der Server sagt es sonst */
+  const mayHaveSound = (a: Asset) => {
+    const m = models.find((x) => x.id === a.model_id)
+    return a.meta?.audio !== false && (m?.kind !== 'video' || makesSound(m))
   }
 
   // Zusätze, die zum Weg passen (LTX-2.5): Zeitlupe, Ton vorgeben, Länge automatisch, mehrere Einstellungen
@@ -3769,7 +4092,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       )
     }
     if (vfeat?.audio_input && rules.audio) {
-      const given = audioAssets.find((a) => a.id === audioId)
+      const given = [...audioAssets, ...allVideos].find((a) => a.id === audioId)
       chips.push(
         <ChipSelect key="audio" className={audioId ? 'ok' : ''} label={t('Ton vorgeben', 'Given sound')} value={audioId}
           options={[{ value: '', label: t('— keiner, LTX-2.5 erzeugt den Ton —', '— none, LTX-2.5 creates the sound —') },
@@ -3777,6 +4100,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             ...audioAssets.map((a) => ({
               value: a.id, label: `${(a.prompt || a.meta?.original_name || a.filename).slice(0, 60)}${a.meta?.seconds ? ` (${a.meta.seconds} s)` : ''}`,
             }))]}
+          groups={[{ label: t('Ton aus einem Video', 'Sound from a video'), options: allVideos.filter(mayHaveSound).map((a) => ({ value: a.id, label: videoOption(a) })) }]}
           onChange={(v) => { if (v === '__upload__') soundInput.current?.click(); else setAudioId(v) }}
           display={audioId ? t(`Ton: ${(given?.prompt || given?.meta?.original_name || given?.filename || '').slice(0, 24)}`, `Sound: ${(given?.prompt || given?.meta?.original_name || given?.filename || '').slice(0, 24)}`)
             : t('Ton vorgeben', 'Given sound')} />,
@@ -3790,7 +4114,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               const a = await api.upload(f)
               setAudioAssets((list) => [a, ...list.filter((x) => x.id !== a.id)])
               setAudioId(a.id)
-            } catch { /* Meldung zeigt der Verlauf */ } finally { setSoundBusy(false) }
+            } catch (err) {
+              setError(err instanceof Error ? err.message : String(err))
+            } finally { setSoundBusy(false) }
           }} />,
       )
       if (effAudio) {
@@ -3837,6 +4163,47 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Über dem größten sicheren Format der Karte (features.size_caution, seit 1.6.2: LTX-2.5 auf Radeons 1280 × 704)
   // ein Hinweis unter den Chips, mit Knopf zurück aufs sichere Format
   const sizeCaution = () => {
+    // Karten unter 16 GB (seit 1.9.16): DFR in 1080p lagert aus
+    if (mode === 'video' && vfeat?.dfr_caution && effQuality === 'dfr' && vidSize.w * vidSize.h > 1280 * 704) {
+      return (
+        <p className="hint warn small">
+          {t('DFR in 1080p braucht 16 GB Grafikspeicher: Auf 8 und 12 GB begrenzt war ein Clip von 5 s im Test nach 15 '
+            + 'Minuten nicht fertig. Standard läuft auch in 1080p.',
+          'DFR at 1080p needs 16 GB of graphics memory: limited to 8 and 12 GB, a 5 s clip was not finished after 15 '
+            + 'minutes in the test. Standard runs at 1080p too.')}{' '}
+          <button className="link-btn" onClick={() => {
+            chooseQuality('standard')
+            setTemporal(false)
+          }}>
+            {t('Auf Standard stellen', 'Switch to Standard')}
+          </button>
+        </p>
+      )
+    }
+    // Zu lang für 16 GB, wie die Hinweise an der Szene im Studio (studio._hints)
+    const vram = (health?.gpu?.vram_total_mb ?? 0) / 1024
+    const most = effRefine ? vfeat?.draft_final?.final_max_frames ?? 0 : 0
+    if (mode === 'video' && most && frames > most && vram > 0 && vram < FINAL_FULL_LENGTH_GB) {
+      const s = dec(most / Math.max(fps, 1), 1)
+      return (
+        <p className="hint warn small">
+          {t(`„Bestes Bild“ läuft auf Karten bis 16 GB bis ${s} s am Stück, darüber kann das Bild mittendrin springen.`,
+            `“Best picture” runs up to ${s} s in one go on cards with up to 16 GB; beyond that the picture can jump midway.`)}{' '}
+          <button className="link-btn" onClick={() => setFrames(most)}>{t(`Auf ${s} s kürzen`, `Shorten to ${s} s`)}</button>
+        </p>
+      )
+    }
+    if (mode === 'video' && isLtx25 && effQuality === 'dfr' && vidSize.w * vidSize.h >= 1920 * 1080 && vram >= 15 && vram <= 16.5
+      && ltxFrames / ltxFps > 5.1) {
+      return (
+        <p className="hint warn small">
+          {t('Länger als 5 s in 1080p: Auf Karten mit 16 GB dauern 6 s in höchster Qualität rund 20 Minuten (5 s rund 5), 8 s über '
+            + 'eine Stunde. Besser 5 s rechnen und danach verlängern.',
+          'Longer than 5 s at 1080p: on cards with 16 GB, 6 s in the best quality take about 20 minutes (5 s about 5), 8 s '
+            + 'over an hour. Better compute 5 s and extend the clip afterwards.')}
+        </p>
+      )
+    }
     const max = vfeat?.size_caution?.max
     if (mode !== 'video' || way === 'extend' || !max || vidSize.w * vidSize.h <= max[0] * max[1]) return null
     const safe = videoSizes.find((s) => s.w === max[0] && s.h === max[1])
@@ -3880,7 +4247,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       ) : (
         <ChipSelect key="size" label={t('Format', 'Size')} value={imgSize.label}
           options={sizes.map((s) => ({ value: s.label, label: s.label }))}
-          onChange={(v) => setImgSize(sizes.find((s) => s.label === v) ?? sizes[0])}
+          onChange={(v) => { sizeChosen.current.image = true; setImgSize(sizes.find((s) => s.label === v) ?? sizes[0]) }}
           display={`${imgSize.w} × ${imgSize.h}${startFrame ? t(' · Startbild', ' · start image') : ''}`}
           title={(startFrame
             ? t('Projektformat als Startbild: ans Ende des Prompts kommt „The picture fills the whole frame from edge to edge.“ '
@@ -3900,15 +4267,15 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     }
     if (mode === 'restore') {
       chips.push(
-        <ChipNumber key="count" label={t('Varianten', 'Variants')} value={Math.min(4, batch)} min={1} max={4}
-          onChange={setBatch}
-          unit={Math.min(4, batch) === 1 ? t('Variante', 'variant') : t('Varianten', 'variants')} />,
+        <ChipNumber key="count" label={t('Varianten', 'Variants')} value={variants} min={1} max={4}
+          onChange={setVariants}
+          unit={variants === 1 ? t('Variante', 'variant') : t('Varianten', 'variants')} />,
       )
     }
     if (mode === 'audio') {
       chips.push(
-        <ChipNumber key="len" label={t('Länge in Sekunden', 'Length in seconds')} value={seconds} min={1} max={300}
-          onChange={setSeconds} unit="s" />,
+        <ChipNumber key="len" label={t('Länge in Sekunden', 'Length in seconds')} value={Math.min(seconds, audioMax)}
+          min={1} max={audioMax} onChange={setSeconds} unit="s" />,
       )
     }
     if (mode === 'video') {
@@ -3919,7 +4286,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       ) : (
         <ChipSelect key="size" label={t('Format', 'Size')} value={vidSize.label}
           options={videoSizes.map((s) => ({ value: s.label, label: s.label }))}
-          onChange={(v) => setVidSize(videoSizes.find((s) => s.label === v) ?? videoSizes[0])}
+          onChange={(v) => { sizeChosen.current.video = true; setVidSize(videoSizes.find((s) => s.label === v) ?? videoSizes[0]) }}
           display={`${vidSize.w} × ${vidSize.h}`} />
       ))
       if (isLtx25) {
@@ -3960,9 +4327,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             }}
             className={effQuality === 'dfr' ? 'ok' : ''}
             title={t('DFR rechnet Detail-Keyframes mit und eine zweite Stufe mit einem Detail-IC-LoRA: Gesicht und Stoffe '
-              + 'bleiben über die ganze Länge scharf (gemessen 5 s in 1080p: 13 statt 4 Minuten).',
+              + 'bleiben über die ganze Länge scharf. Gemessen auf der RTX 5060 Ti: 5 s in 1080p in 5:30 statt 2:40 Minuten.',
             'DFR computes detail keyframes and a second stage with a detail IC-LoRA: faces and fabric stay sharp over the '
-              + 'whole clip (measured 5 s at 1080p: 13 instead of 4 minutes).')
+              + 'whole clip. Measured on an RTX 5060 Ti: 5 s at 1080p in 5:30 instead of 2:40 minutes.')
               + (dfrReady ? '' : t(' Das Detail-IC-LoRA fehlt noch (oben „Zusätze laden“).', ' The detail IC-LoRA is still missing (“Download extras” above).'))}
             display={<>
               {effQuality === 'dfr' ? (effTemporal ? 'DFR · 48 fps' : 'DFR') : t('Standard', 'Standard')}
@@ -4009,29 +4376,35 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     return <div className="gen-chips">{chips}</div>
   }
 
-  // Bild: CFG, Sampler, Scheduler und ControlNet (vorher eigener Knopf „Feineinstellung“ im Bild-Reiter)
+  // Bild: CFG, Sampler und Scheduler (vorher eigener Knopf „Feineinstellung“ im Bild-Reiter)
   const imageFine = () => (
     <>
       <div className="row">
-        <label>
-          CFG
-          <input value={cfg} onChange={(e) => setCfg(e.target.value)}
-            placeholder={feat?.cfg !== undefined ? String(feat.cfg) : 'auto'} inputMode="decimal" />
-        </label>
-        <label>
-          Sampler
-          <select value={sampler} onChange={(e) => setSampler(e.target.value)}>
-            <option value="">{t('Standard', 'Default')}</option>
-            {SAMPLERS.map((s) => <option key={s}>{s}</option>)}
-          </select>
-        </label>
-        <label>
-          Scheduler
-          <select value={scheduler} onChange={(e) => setScheduler(e.target.value)}>
-            <option value="">{t('Standard', 'Default')}</option>
-            {SCHEDULERS.map((s) => <option key={s}>{s}</option>)}
-          </select>
-        </label>
+        {!isFixed('cfg') && (
+          <label>
+            CFG
+            <input value={cfg} onChange={(e) => setCfg(e.target.value)}
+              placeholder={feat?.cfg !== undefined ? String(feat.cfg) : 'auto'} inputMode="decimal" />
+          </label>
+        )}
+        {!isFixed('sampler') && (
+          <label>
+            Sampler
+            <select value={sampler} onChange={(e) => setSampler(e.target.value)}>
+              <option value="">{t('Standard', 'Default')}</option>
+              {SAMPLERS.map((s) => <option key={s}>{s}</option>)}
+            </select>
+          </label>
+        )}
+        {!isFixed('scheduler') && (
+          <label>
+            Scheduler
+            <select value={scheduler} onChange={(e) => setScheduler(e.target.value)}>
+              <option value="">{t('Standard', 'Default')}</option>
+              {SCHEDULERS.map((s) => <option key={s}>{s}</option>)}
+            </select>
+          </label>
+        )}
       </div>
       <p className="hint small">
         {t(
@@ -4046,81 +4419,17 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           '. karras and exponential are deliberately not offered.',
         )}
       </p>
-
-      <h3>{t('Form vorgeben (ControlNet)', 'Guide the shape (ControlNet)')}</h3>
-      {controlnets.length === 0 ? (
-        <p className="hint small">
-          {t(
-            `Für ${selected?.name ?? 'dieses Modell'} ist kein passendes ControlNet `
-              + 'installiert. ControlNets gelten immer nur für die Architektur, für die sie '
-              + 'trainiert wurden.',
-            `No matching ControlNet is installed for ${selected?.name ?? 'this model'}. `
-              + 'ControlNets only ever work with the architecture they were trained for.',
-          )}
-        </p>
-      ) : (
-        <>
-          <select value={cnId} onChange={(e) => setCnId(e.target.value)}>
-            <option value="">{t('— aus —', '— off —')}</option>
-            {controlnets.map((m) => (
-              <option key={m.id} value={m.id}>{m.name}</option>
-            ))}
-          </select>
-          {cnId && (
-            <>
-              <p className="hint small">{t('Vorlage wählen:', 'Choose a template:')}</p>
-              <div className="source-grid" ref={chainWheel}>
-                {sourceImages.map((a) => (
-                  <div key={a.id}
-                    className={cnImageId === a.id ? 'source selected' : 'source'}
-                    title={a.prompt || a.filename}>
-                    <img src={a.url} alt={a.prompt} loading="lazy"
-                      onClick={() => setCnImageId(a.id)} />
-                  </div>
-                ))}
-              </div>
-              <div className="row">
-                <label>
-                  {t('Stärke', 'Strength')}
-                  <input type="number" min={0} max={2} step={0.05} value={cnStrength}
-                    onChange={(e) => setCnStrength(Number(e.target.value))} />
-                </label>
-                <label>
-                  {t('Loslassen ab', 'Release at')}
-                  <input type="number" min={0} max={1} step={0.05} value={cnEnd}
-                    onChange={(e) => setCnEnd(Number(e.target.value))} />
-                </label>
-                <label>
-                  {t('Vorlage', 'Template')}
-                  <select value={cnPre}
-                    onChange={(e) => setCnPre(e.target.value as 'none' | 'canny')}>
-                    <option value="none">{t('unverändert', 'unchanged')}</option>
-                    <option value="canny">{t('Kanten daraus', 'extract edges')}</option>
-                  </select>
-                </label>
-              </div>
-              <p className="hint small">
-                {t(
-                  '„unverändert" für fertige Tiefenkarten, „Kanten daraus" für Fotos und Skizzen.',
-                  '“unchanged” for finished depth maps, “extract edges” for photos and sketches.',
-                )}
-              </p>
-            </>
-          )}
-        </>
-      )}
     </>
   )
 
   // Feineinstellung (Konzept: „Schritte, Seed, Sampler und Formate bleiben unter „Feineinstellung“, nur nicht mehr im
   // Weg“); die Zeile sagt, was davon gesetzt ist
   const fineSet = [
-    steps && mode !== 'restore' && mode !== 'speech' ? t(`${steps} Schritte`, `${steps} steps`) : '',
+    steps && !isFixed('steps') && mode !== 'restore' && mode !== 'speech' ? t(`${steps} Schritte`, `${steps} steps`) : '',
     seed ? `Seed ${seed}` : '',
-    mode === 'image' && cfg ? `CFG ${cfg}` : '',
-    mode === 'image' && sampler ? sampler : '',
-    mode === 'image' && scheduler ? scheduler : '',
-    mode === 'image' && cnId ? 'ControlNet' : '',
+    mode === 'image' && cfg && !isFixed('cfg') ? `CFG ${cfg}` : '',
+    mode === 'image' && sampler && !isFixed('sampler') ? sampler : '',
+    mode === 'image' && scheduler && !isFixed('scheduler') ? scheduler : '',
     mode === 'video' && isLtx25 && ltxFps !== 24 ? `${ltxFps} fps` : '',
     mode === 'video' && vfeat?.img_compression != null && imgComp != null && imgComp !== vfeat.img_compression
       ? t(`Kompression ${imgComp}`, `compression ${imgComp}`) : '',
@@ -4135,7 +4444,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       </summary>
       <div className="advanced">
         <div className="row">
-          {mode !== 'restore' && mode !== 'speech' && (
+          {mode !== 'restore' && mode !== 'speech' && !isFixed('steps') && (
             <label>
               {t('Schritte', 'Steps')}
               <input value={steps} onChange={(e) => setSteps(e.target.value)}
@@ -4168,7 +4477,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             {t('Größe der Referenzbilder', 'Size of the reference images')}
             <select value={refMp == null ? '' : String(refMp)} onChange={(e) => setRefMp(e.target.value === '' ? null : Number(e.target.value))}>
               <option value="">{t('Automatisch (0,5 MP für neue Bilder, 1 MP beim Bearbeiten)', 'Automatic (0.5 MP for new images, 1 MP when editing)')}</option>
-              <option value="0.5">0,5 MP</option>
+              <option value="0.5">{dec(0.5, 1)} MP</option>
               <option value="1">1 MP</option>
               <option value="2">2 MP</option>
             </select>
@@ -4244,7 +4553,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           {MODES.filter((m) => !!m.tool === tools).map((m) => (
             <Fragment key={m.id}>
               {modeButton(m.id, m.label, m.icon, mode === m.id && !blocking, () => setMode(m.id))}
-              {m.id === 'cast' && modeButton('blocking', 'Blocking', '▦', blocking, enterBlocking,
+              {m.id === 'cast' && modeButton('blocking', t('Blocking', 'Blocking'), '▦', blocking, enterBlocking,
                 t('Vom grauen Blocking zur Filmszene: Kamera und Bewegung aus Blender, Figuren aus Charakterblättern',
                   'From a grey blocking to a film shot: camera and motion from Blender, characters from character sheets'))}
             </Fragment>
@@ -4258,43 +4567,50 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       title={t('Ziehen: Breite der Einstellungen · Doppelklick: zurücksetzen',
         'Drag: width of the settings · double-click: reset')} />
   )
-  // Startbild aus Greenscreen (seit 1.9.3): eigene Oberfläche in beiden Spalten (Greenscreen.tsx); „Als Startbild“
-  // springt nach Video mit dem Bild als Startbild, wie „▶ Video daraus“
-  if (mode === 'greenscreen' && !blocking) {
-    return (
-      <div className="split split-resizable" ref={splitRef}
-        style={leftWidth ? { gridTemplateColumns: `${leftWidth}px 9px minmax(0, 1fr)` } : undefined}>
-        <GreenscreenWorkspace modeBar={modeBar} splitter={splitter} models={models}
-          activeImageModel={health?.active_models?.image ?? undefined} projects={projects} projectId={projectId}
-          onChooseProject={chooseProject}
-          onUseAsStart={(a) => {
-            addSource(a)
-            setMode('video')
-            if (startModel) setModelId((c) => ({ ...c, video: startModel.id }))
-            setWay('start')
-            setSlotOpen(null)
-            pickSource(a.id)
-            setFocusPrompt((n) => n + 1)
-          }} />
-      </div>
-    )
-  }
-  // Charakterblätter (seit 1.9.0): eigene Oberfläche in beiden Spalten, Projekt- und Kartenverwaltung in Cast.tsx
-  if (mode === 'cast' && !blocking) {
-    return (
-      <div className="split split-resizable" ref={splitRef}
-        style={leftWidth ? { gridTemplateColumns: `${leftWidth}px 9px minmax(0, 1fr)` } : undefined}>
-        <CastWorkspace modeBar={modeBar} splitter={splitter} projects={projects} projectId={projectId}
-          onChooseProject={chooseProject} onProjectsChanged={refreshProjects} models={models} studioEvent={studioEvent}
-          onOpenStudio={onOpenStudio ? (id) => onOpenStudio(id) : undefined} onShowModels={onShowModels}
-          focusCard={preset?.mode === 'cast' && preset.cardId ? { id: preset.cardId, n: preset.n } : null} />
-      </div>
-    )
-  }
+  // Beide Werkzeuge bleiben nach dem ersten Besuch bestehen und werden nur versteckt (seit 1.9.16): Aufnahme, Hintergrund und
+  // Regler oder die offene Karte sind nach einem Abstecher in einen anderen Reiter noch da
+  if (gsOpen) visited.current.gs = true
+  if (castOpen) visited.current.cast = true
+  const columns = leftWidth ? { gridTemplateColumns: `${leftWidth}px 9px minmax(0, 1fr)` } : undefined
+  const tools = (
+    <>
+      {/* Startbild aus Greenscreen (seit 1.9.3): eigene Oberfläche in beiden Spalten (Greenscreen.tsx); „Als Startbild“
+          springt nach Video mit dem Bild als Startbild, wie „▶ Video daraus“ */}
+      {visited.current.gs && (
+        <div key="gs" className="split split-resizable gen-tool" ref={gsOpen ? splitRef : undefined} style={gsOpen ? columns : { display: 'none' }}>
+          <GreenscreenWorkspace modeBar={gsOpen ? modeBar : null} splitter={gsOpen ? splitter : null} models={models} visible={gsOpen && visible}
+            activeImageModel={health?.active_models?.image ?? undefined} projects={projects} projectId={projectId}
+            onChooseProject={chooseProject}
+            onUseAsStart={(a, soundId) => {
+              const use = soundId && startModel?.family !== 'ltx25' ? ltxNext ?? startModel : startModel
+              addSource(a)
+              setMode('video')
+              if (use) setModelId((c) => ({ ...c, video: use.id }))
+              if (soundId && use?.family === 'ltx25') setAudioId(soundId)
+              setWay('start')
+              setSlotOpen(null)
+              pickSource(a.id)
+              setFocusPrompt((n) => n + 1)
+            }} />
+        </div>
+      )}
+      {/* Charakterblätter (seit 1.9.0): eigene Oberfläche in beiden Spalten, Projekt- und Kartenverwaltung in Cast.tsx */}
+      {visited.current.cast && (
+        <div key="cast" className="split split-resizable gen-tool" ref={castOpen ? splitRef : undefined} style={castOpen ? columns : { display: 'none' }}>
+          <CastWorkspace modeBar={castOpen ? modeBar : null} splitter={castOpen ? splitter : null} projects={projects} projectId={projectId}
+            onChooseProject={chooseProject} onProjectsChanged={refreshProjects} models={models} studioEvent={studioEvent}
+            onOpenStudio={onOpenStudio ? (id) => onOpenStudio(id) : undefined} onShowModels={onShowModels}
+            focusCard={preset?.mode === 'cast' && preset.cardId ? { id: preset.cardId, n: preset.n } : null} />
+        </div>
+      )}
+    </>
+  )
+  if (gsOpen || castOpen) return <>{tools}{null}</>
 
   return (
-    <div className="split split-resizable" ref={splitRef}
-      style={leftWidth ? { gridTemplateColumns: `${leftWidth}px 9px minmax(0, 1fr)` } : undefined}>
+    <>
+    {tools}
+    <div className="split split-resizable" ref={splitRef} style={columns}>
       <section className="panel controls" ref={controlsRef}>
         {/* Einmal für alle Auswahlen: Quellbild, Startbild und Referenzbilder. */}
         <input
@@ -4304,7 +4620,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           style={{ display: 'none' }}
           onChange={(e) => {
             const f = e.target.files?.[0]
-            if (f) upload(f)
+            if (f) void upload(f, uploadTo.current)
             e.target.value = ''
           }}
         />
@@ -4320,18 +4636,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             })
           }} />
         <input ref={videoInput} type="file" accept="video/*" style={{ display: 'none' }}
-          onChange={async (e) => {
+          onChange={(e) => {
             const f = e.target.files?.[0]
             e.target.value = ''
-            if (!f) return
-            try {
-              const a = await api.upload(f)
-              setLayoutUploads((list) => [a, ...list])
-              setGuideId(a.id)
-              setSlotOpen(null)
-            } catch (err) {
-              setError(err instanceof Error ? err.message : String(err))
-            }
+            if (f) void uploadVideo(f, videoTo.current)
           }} />
         {modeBar}
 
@@ -4615,7 +4923,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                           </label>
                           {pick && (
                             <>
-                              <NumSlider name={t('Stärke', 'Strength')} value={pick.strength} min={0} max={1.5} step={0.05} live reset={0.8}
+                              <NumSlider name={t('Stärke', 'Strength')} value={pick.strength} min={0}
+                                max={Math.max(2, Math.ceil(l.features?.strength ?? 1))} step={0.05} live
+                                reset={l.features?.strength ?? 0.8}
                                 onChange={(v) => setLoraStrength(l.id, v)} />
                               {l.trigger && !prompt.includes(l.trigger) && (
                                 <button className="btn small ghost" title={l.trigger}
@@ -4750,18 +5060,21 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         {mode === 'image' && (
           <>
             {/* Format und Anzahl stehen als Chips über dem Knopf (Konzept „NVAI im Fluss“, Bildschirm B) */}
-            <CastPicker projectId={projectId} modelId={modelId.image || null} models={models}
-              onPickModel={(id) => setModelId((m) => ({ ...m, image: id }))}
-              maxRefs={filling ? (fillByRef ? Math.max(0, maxRefs - 1) : 0) : maxRefs}
-              offset={filling && fillByRef ? 1 : 0} fill={filling} pictures={feat?.reference_label === 'picture'}
-              onChange={setCastRefs} onFormat={setProjectFormat}
-              onInsert={(text) => setPrompt((cur) => (cur.includes(text) ? cur : `${text}\n${cur}`.trim()))} />
+            {/* Beim Erweitern gehen weder Figuren noch Referenzen mit: Auswahl versteckt, nicht vergessen */}
+            <div hidden={extending}>
+              <CastPicker projectId={projectId} picks={castPicks[projectId] ?? NO_PICKS} modelId={modelId.image || null} models={models}
+                onPicks={(change) => setCastPicks((all) => ({ ...all, [projectId]: change(all[projectId] ?? NO_PICKS) }))}
+                onPickModel={(id) => setModelId((m) => ({ ...m, image: id }))}
+                maxRefs={noRefs && !filling ? maxRefs : refRoom} offset={refOffset} fill={filling} refName={refName}
+                onChange={(refs) => setCastFound(refs ? { project: projectId, refs } : null)} onFormat={setProjectFormat}
+                onInsert={(text) => setPrompt((cur) => (cur.includes(text) ? cur : `${text}\n${cur}`.trim()))} />
+            </div>
 
-            {maxRefs > 0 && refPicker()}
+            {maxRefs > 0 && !extending && refPicker()}
 
             {personSection()}
 
-            {(!!feat?.upsampler || canHires || isSD3 || canImg2img || canOutpaint || canFill) && (
+            {(!!feat?.upsampler || canHires || canRework || canOutpaint || canFill) && (
               <h3>{t('Zusätze', 'Extras')}</h3>
             )}
             {feat?.upsampler && (
@@ -4814,35 +5127,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               </div>
             )}
 
-            {isSD3 && (
-              <>
-                <label className="check">
-                  <input type="checkbox" checked={slg} onChange={(e) => setSlg(e.target.checked)} />
-                  <span>
-                    Skip Layer Guidance{' '}
-                    <span className="muted small">
-                      {t(
-                        '— Stabilitys Eingriff für stabilere Anatomie, kostet ~7 % Zeit.',
-                        '— Stability’s tweak for more stable anatomy, costs ~7 % more time.',
-                      )}
-                    </span>
-                  </span>
-                </label>
-                {slg && (
-                  <div className="row">
-                    <label>
-                      {t('Stärke', 'Strength')}
-                      <input type="number" min={0} max={10} step={0.1} value={slgScale}
-                        onChange={(e) => setSlgScale(Number(e.target.value))} />
-                    </label>
-                  </div>
-                )}
-              </>
-            )}
-
-            {canImg2img && (
+            {canRework && (
               <label className="check">
-                <input type="checkbox" checked={useSource && !outpaintOn && !fillOn}
+                <input type="checkbox" checked={reworking}
                   onChange={(e) => { setUseSource(e.target.checked); setOutpaintOn(false); setFillOn(false) }} />
                 <span>
                   {t('Vorhandenes Bild überarbeiten', 'Rework an existing image')}{' '}
@@ -4856,7 +5143,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                 solange ich nicht den checkbox für extend image ausgewählt habe“): Bildauswahl und Rand erst danach */}
             {canOutpaint && (
               <label className="check">
-                <input type="checkbox" checked={useSource && outpaintOn}
+                <input type="checkbox" checked={extending}
                   onChange={(e) => { setUseSource(e.target.checked); setOutpaintOn(e.target.checked); setFillOn(false) }} />
                 <span>
                   {t('Bild erweitern (Outpainting)', 'Extend an image (outpainting)')}{' '}
@@ -4868,7 +5155,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             )}
             {canFill && (
               <label className="check">
-                <input type="checkbox" checked={useSource && fillOn}
+                <input type="checkbox" checked={filling}
                   onChange={(e) => { setUseSource(e.target.checked); setFillOn(e.target.checked); setOutpaintOn(false) }} />
                 <span>
                   {t('Fläche füllen (Rechteck)', 'Fill an area (rectangle)')}{' '}
@@ -4879,12 +5166,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                 </span>
               </label>
             )}
-            {(canImg2img || canOutpaint || canFill) && useSource && (
+            {(reworking || extending || filling) && (
               <>
                 {sourcePicker(false)}
                 {filling ? (
                   <div className="fill-area">
-                    {sourceUrl ? <FillRects src={sourceUrl} onMask={setFillMask} />
+                    {sourceUrl ? <FillRects src={sourceUrl} fill={fill} onFill={setFill} />
                       : <p className="hint small">{t('Erst oben ein Ausgangsbild wählen.', 'First choose a source image above.')}</p>}
                     <p className="hint small">
                       {fillByRef
@@ -4896,7 +5183,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                           'This model fills through the mask. FLUX 3 fills most seamlessly and can take a character from a card.')}
                     </p>
                   </div>
-                ) : canOutpaint && outpaintOn ? (
+                ) : extending ? (
                   <div className="outpaint">
                     <div className="row">
                       {([
@@ -4950,7 +5237,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                       )}
                     </p>
                   </div>
-                ) : canImg2img && (
+                ) : !canImg2img ? (
+                  <p className="hint small">
+                    {t(`Im Prompt sagen, was sich ändert und was bleibt, etwa „replace the red hat with a blue cap, keep everything else unchanged“. Dieses Bild heißt dort „${refName(0)}“, weitere Referenzbilder folgen ab „${refName(1)}“.`,
+                      `Say in the prompt what changes and what stays, for example “replace the red hat with a blue cap, keep everything else unchanged”. There this image is “${refName(0)}”; more reference images follow from “${refName(1)}”.`)}
+                  </p>
+                ) : (
                   <>
                     <div className="row">
                       <label>
@@ -5067,16 +5359,6 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         {/* Schritte, Seed, Sampler, Bildrate … unter einer Klappe (Konzept: „nur nicht mehr im Weg“) */}
         {fineSettings()}
 
-        {mode === '3d' && selected && meshWorker && !meshWorker.ready && (
-          <p className="hint warn">
-            {t(
-              `${meshWorker.name}-Worker nicht eingerichtet: `,
-              `${meshWorker.name} worker not set up: run `,
-            )}
-            <code>scripts\setup_{selected.workflow}.ps1</code>
-            {t(' ausführen.', '.')}
-          </p>
-        )}
         {/* Nur, wenn gerade ein anderes Modell den Grafikspeicher belegt (dieselbe Angabe wie oben in der Leiste); liegt
             genau dieses schon dort, gibt es nichts zu leeren */}
         {selected && selected.vram_gb > 13
@@ -5106,10 +5388,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               onShowModels={onShowModels} />
           )}
           {recMissing && selected && (
-            <ModelNeed model={recMissing} why={NEED_WHY[mode]} downloads={downloads} compact
+            <ModelNeed model={recMissing} why={NEED_WHY[mode]} downloads={recDownloads} compact
               alternative={selected} onUseAlternative={dismissRec} onShowModels={onShowModels} />
           )}
-          {!need && noModel && !modelsLoading && (mode !== 'restore' || restoreEdits) && (
+          {!need && noModel && !meshHint && !modelsLoading && nothingHere && mode !== '3d' && (
+            <p className="hint warn small">{nothingWhy}</p>
+          )}
+          {!need && noModel && !meshHint && !modelsLoading && !nothingHere && (mode !== 'restore' || restoreEdits) && (
             <p className="hint warn small">
               {mode === 'restore'
                 ? t('Schäden entfernen und Einfärben brauchen FLUX 3 Image Klein:', 'Removing damage and colorizing need FLUX 3 Image Klein:')
@@ -5118,7 +5403,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             </p>
           )}
           <button className="btn primary flow-big" onClick={generate}
-            disabled={busy || !!need || (mode === 'restore' ? false : noModel) || !canGenerate}
+            disabled={blocked}
             title={[sourceText(mainEst), mode !== '3d' ? t('Strg+Enter', 'Ctrl+Enter') : ''].filter(Boolean).join(' · ') || undefined}>
             <span>{busy ? t('Läuft …', 'Running …') : actionLabel}</span>
             {busy && jobId
@@ -5126,6 +5411,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               : <span className="flow-eta">{fmtEta(totalSeconds(mainEst))}</span>}
           </button>
           {blockedHint && <p className="hint warn small">{blockedHint}</p>}
+          {emptyHint && !need && !noModel && <p className="hint small">{emptyHint}</p>}
         </div>
       </section>
 
@@ -5149,7 +5435,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           </div>
         )}
 
-        {error && <div className="error">{error}</div>}
+        {error && <div className="error"><ErrorText text={error} /></div>}
 
         {results.length > 0 ? (
           <div className="gen-result" ref={resultRef}>
@@ -5214,7 +5500,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             {/* Jedes Ergebnis führt weiter: die naheliegenden nächsten Schritte mit Modell und Zeit */}
             <NextSteps heading={nextHeading} steps={nextSteps}>
               {picked && picked.kind === 'video' && printFor === picked.id && (
-                <PrintRestorePanel images={sourceImages} refId={printRef} onRef={setPrintRef}
+                <PrintRestorePanel images={sourceImages} refId={printRef} onRef={(id) => { printOwn.current = true; setPrintRef(id) }}
                   maskId={printMask} onMask={setPrintMask} onUpload={addSource} busy={busy}
                   video={printVideoOf(picked)} boxes={printBoxes} onBoxes={setPrintBoxes}
                   shots={printInfoOf(picked)?.shots ?? []} result={printInfoOf(picked)}
@@ -5229,14 +5515,25 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                   }} />
               )}
               {picked && picked.kind === 'video' && editFor === picked.id && (
-                <VideoEditPanel assetId={picked.id} models={models} images={sourceImages} personId={editPerson}
+                <VideoEditPanel assetId={picked.id} models={models} images={sourceImages}
+                  videos={[...videoAssets, ...layoutUploads].filter((a) => a.id !== picked.id)} personId={editPerson}
                   onPerson={setEditPerson} busy={busy} onShowModels={onShowModels}
+                  initial={editDrafts[picked.id]} onDraft={(d) => setEditDrafts((all) => ({ ...all, [picked.id]: d }))}
                   onRun={(c) => {
                     const plan: Plan = { kind: 'video_edit', params: { asset_id: picked.id, ...c,
                       project_id: projectId || null } }
                     setEditFor(null)
                     void runNext(plan, 'video', t('Im Video tauschen', 'Swap in the video'), videoEditModel(models), -1)
                   }} />
+              )}
+              {picked && facePlan && faceFor?.id === picked.id && (
+                <div className="print-panel gen-face">
+                  <FaceChoice people={facePeople.length > 1 ? facePeople : []} who={faceFor.who} onWho={(who) => setFaceFor({ ...faceFor, who })}
+                    left={faceFor.left} onLeft={(left) => setFaceFor({ ...faceFor, left })} />
+                  <button type="button" className="btn small primary" disabled={busy || !faceFor.who || (facePeople.length > 1 && faceFor.left === null)}
+                    onClick={() => runFace({ reference_asset_id: faceFor.who, face_from_left: faceFor.left })}>
+                    {t('Gesicht nachrechnen', 'Recompute face')} {nextEta(8)}</button>
+                </div>
               )}
               {nextNeed && (
                 <ModelNeed model={models.find((m) => m.id === nextNeed.model.id) ?? nextNeed.model}
@@ -5260,5 +5557,6 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         )}
       </section>
     </div>
+    </>
   )
 }

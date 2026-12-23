@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { getLang, t } from '../i18n'
 
 /**
@@ -45,6 +45,8 @@ export function NumSlider({ label, name, value, min, max, step, onChange, live =
   const [draft, setDraft] = useState<number | null>(null)
   const [text, setText] = useState<string | null>(null)
   const dragging = useRef(false)
+  /** Text beim Hineinklicken: Unverändert schickt das Verlassen nichts (die Anzeige ist gerundet) */
+  const typed = useRef('')
   const v = draft ?? value
   const lo = hardMin ?? min
   const hi = hardMax ?? max
@@ -74,8 +76,13 @@ export function NumSlider({ label, name, value, min, max, step, onChange, live =
     if (text === null) return
     const n = parseFloat(text.replace(/\s/g, '').replace(',', '.').replace(/^\+/, ''))
     setText(null)
-    if (Number.isFinite(n)) put(n / factor)
+    if (text !== typed.current && Number.isFinite(n)) put(n / factor)
   }
+  // Verschwindet der Regler mit einer getippten Zahl (Klick auf einen anderen Clip: Die Zeitleiste wählt schon beim Drücken
+  // aus, das Feld wird nie „verlassen“), gilt sie trotzdem, und zwar für ihren eigenen Clip
+  const leave = useRef(type)
+  leave.current = type
+  useEffect(() => () => leave.current(), [])
   const word = text === null ? words?.(v) ?? null : null
   const spoken = name ?? (typeof label === 'string' ? label : undefined)
   const number = (
@@ -83,16 +90,17 @@ export function NumSlider({ label, name, value, min, max, step, onChange, live =
       <input type="text" inputMode="decimal" className="ns-num" size={5} disabled={disabled} value={text ?? word ?? fmt(v)}
         aria-label={spoken ? t(`${spoken}, Zahl`, `${spoken}, number`) : t('Zahl', 'Number')}
         title={t('Zahl eintippen, Eingabetaste übernimmt', 'Type a number, Enter applies it')}
-        onFocus={(e) => { setText(fmt(value)); const el = e.currentTarget; requestAnimationFrame(() => el.select()) }}
+        onFocus={(e) => { typed.current = fmt(value); setText(typed.current); const el = e.currentTarget; requestAnimationFrame(() => el.select()) }}
         onChange={(e) => setText(e.target.value)} onBlur={type}
         onKeyDown={(e) => {
           e.stopPropagation()  // Kürzel des Studios (V, Z, Entf …) gelten beim Tippen nicht
-          if (e.key === 'Enter') { type(); e.currentTarget.blur() }
+          if (e.key === 'Enter') e.currentTarget.blur()  // das Verlassen übernimmt
           else if (e.key === 'Escape') { setText(null); const el = e.currentTarget; requestAnimationFrame(() => el.blur()) }
           else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
             e.preventDefault()
             const next = round(Math.min(hi, Math.max(lo, value + step * (e.shiftKey ? 10 : 1) * (e.key === 'ArrowUp' ? 1 : -1))))
-            setText(fmt(next))
+            typed.current = fmt(next)
+            setText(typed.current)
             put(next)
           }
         }} />

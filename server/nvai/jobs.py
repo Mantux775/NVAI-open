@@ -20,9 +20,12 @@ import uuid
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+import httpx
+
 from . import nodepacks  # noqa: E402  (Layout-To-Render: Knoten bei Bedarf von GitHub)
-from . import (attention, comfy, config, db, flux3_prompt, gpu, i18n, imagesize, kandinsky6, loras, mesh_workers,
-               minimax, prompt_targets, registry, resume, sdcpp, vram_guard, workflows)
+from . import (attention, awake, cleanup, comfy, config, db, failure, flux3_prompt, gpu, i18n, imagesize, kandinsky6, logtail,
+               loras, mesh_workers,
+               minimax, preselect, prompt_targets, registry, resume, sdcpp, vram_guard, workflows)
 
 # Modellname in der Sprache der Anfrage (catalog_en.py), fuer Meldungen und Asset-Meta.
 _name = registry.display_name
@@ -184,9 +187,70 @@ def _queue_for(kind: str) -> asyncio.Queue[str]:
     return q
 
 
+class MissingFile(ValueError):
+    """Eine Eingangsdatei eines Auftrags gibt es nicht mehr. In der API eine 422 mit lesbarem Satz."""
+
+
+class WrongCard(ValueError):
+    """Das verlangte Modell rechnet auf dieser Karte nicht. In der API eine 422 mit lesbarem Satz."""
+
+
+def check_model(params: dict[str, Any]) -> None:
+    """Rechnet das verlangte Modell auf dieser Karte? Sonst WrongCard, sofort beim Absenden. Nach einem Kartenwechsel steht
+    in Projekten und Einstellungen noch das Modell der alten Karte; bis 1.9.15 rechnete es dann auf dem Prozessor, Stunden
+    je Bild, oder scheiterte tief in ComfyUI."""
+    for key in ("model_id", "upscale_model_id"):
+        entry = registry.get_entry(str(params.get(key) or "")) if params.get(key) else None
+        if entry is not None and not registry.usable_here(entry):
+            raise WrongCard(registry.not_here(entry))
+
+
+# Wie die Eingangsdateien eines Auftrags in Meldungen heißen (check_inputs, Prüfbericht des Studios)
+_INPUT_NAMES: dict[str, tuple[str, str]] = {
+    "image_asset_id": ("Startbild", "Start image"), "end_image_asset_id": ("Endbild", "End image"),
+    "guide_asset_id": ("Layout-Video", "Layout video"), "audio_asset_id": ("Ton", "Sound"),
+    "voice_asset_id": ("Aufnahme der Stimme", "Voice recording"), "extend_asset_id": ("Video zum Verlängern", "Video to extend"),
+    "chain_asset_id": ("Clip der vorherigen Szene", "Clip of the previous scene"),
+    "reference_asset_ids": ("Referenzbild", "Reference image"), "reference_asset_id": ("Vorlage", "Reference"),
+    "mask_asset_id": ("Maske", "Mask"), "photo_asset_id": ("Foto", "Photo"), "asset_id": ("Quelldatei", "Source file"),
+    "source_asset_id": ("Quelldatei", "Source file"), "background_asset_id": ("Hintergrund", "Background"),
+    "controlnet_image_asset_id": ("Vorlage für ControlNet", "ControlNet image"), "anchors": ("Bearbeitetes Bild", "Edited frame"),
+    "face_ref_asset_id": ("Originalfoto fürs Gesicht", "Original photo for the face"),
+    "edit_person_asset_id": ("Foto der Person", "Photo of the person"),
+    "print_ref_asset_id": ("Vorlage für den Druck", "Print reference"), "print_mask_asset_id": ("Maske für den Druck", "Print mask"),
+}
+_PHOTO_KINDS = {"restore", "talking_photo"}   # dort ist image_asset_id ein Foto, kein Startbild
+
+
+def input_name(key: str, kind: str = "") -> str:
+    if key == "image_asset_id" and kind in _PHOTO_KINDS:
+        key = "photo_asset_id"
+    elif key == "image_asset_id" and kind in ("txt2img", "img23d"):
+        return t("Ausgangsbild", "Source image")
+    return t(*_INPUT_NAMES.get(key, ("Eingangsdatei", "Input file")))
+
+
+def check_inputs(kind: str, params: dict[str, Any]) -> None:
+    """Alle Eingangsdateien eines Auftrags da? Sonst MissingFile, sofort beim Absenden. Bis 1.9.15 ging der Auftrag in die
+    Schlange und scheiterte erst, wenn er dran war: Wer abends zehn Szenen startete, sah es am Morgen."""
+    for key, asset_id in db.input_ids(params):
+        asset = db.get_asset(asset_id)
+        if asset is not None and (config.ASSET_DIR / asset.filename).exists():
+            continue
+        name = input_name(key, kind)
+        if asset is None:
+            raise MissingFile(t(f"{name} fehlt: Es wurde gelöscht. Bitte neu wählen.",
+                                f"{name} is missing: it was deleted. Please choose another one."))
+        file = str((asset.meta or {}).get("original_name") or Path(asset.filename).name)
+        raise MissingFile(t(f"{name} fehlt: Die Datei „{file}“ wurde gelöscht oder verschoben. Bitte neu wählen.",
+                            f'{name} is missing: the file "{file}" was deleted or moved. Please choose another one.'))
+
+
 async def submit(kind: str, params: dict[str, Any]) -> Job:
     if kind not in _handlers:
         raise ValueError(t(f"Unbekannter Job-Typ: {kind}", f"Unknown job type: {kind}"))
+    check_model(params)
+    check_inputs(kind, params)
     job = db.create_job(kind, params)
     _job_lang[job.id] = i18n.lang()
     await _queue_for(kind).put(job.id)
@@ -234,11 +298,36 @@ def model_in_use(model_id: str) -> str | None:
         if job.kind == "download":
             if (job.params.get("entry") or {}).get("id") == model_id:
                 return job.id
-        elif job.params.get("model_id") == model_id:
+        elif model_id in _job_models(job):
             return job.id
         elif job.kind == "talking_photo" and model_id in _talking_models(job.params):
             return job.id
     return None
+
+
+# Auftragsarten, die ohne model_id das aktive Modell ihrer Art nehmen
+_JOB_MODEL_KIND = {"txt2img": "image", "txt2video": "video", "txt2audio": "audio", "tts": "speech", "img23d": "3d",
+                   "video_upscale": "video_upscale"}
+
+
+def _job_models(job: Job) -> set[str]:
+    """Alle Modelle, die ein offener Auftrag nennt oder von selbst nehmen wird (seit 1.9.16: auch LoRAs, ControlNet,
+    Schärfen und das aktive Modell; vorher ließen sie sich löschen, und der Auftrag scheiterte)."""
+    p = job.params or {}
+    out = {str(v) for k, v in p.items() if k.endswith("model_id") and v}
+    out |= {str(lo.get("model_id")) for lo in p.get("loras") or [] if isinstance(lo, dict)}
+    if not p.get("model_id") and job.kind in _JOB_MODEL_KIND:
+        kind = _JOB_MODEL_KIND[job.kind]
+        out.add(str(registry.audio_model_for(p.get("seconds")) if kind == "audio" else registry.get_active_model(kind)))
+    if job.kind == "restore":
+        if p.get("sharpen") and not p.get("upscale_model_id"):
+            out.add(str(registry.get_active_model("upscale")))
+        if (p.get("repair") or p.get("colorize")) and not p.get("model_id"):
+            try:
+                out.add(str(_restore_model(p)["id"]))
+            except RuntimeError:  # keins geladen: der Auftrag sagt es selbst
+                pass
+    return out
 
 
 def _talking_models(p: dict[str, Any]) -> set[str]:
@@ -262,6 +351,15 @@ def _set_current(job_kind: str, job_id: str | None) -> None:
         _current_job_id = job_id
 
 
+def _engine_log(exc: BaseException) -> list[str]:
+    """Die letzten Logzeilen von ComfyUI, wenn die Verbindung zu ihm abriss und es nicht mehr läuft."""
+    if type(exc).__name__.startswith("ConnectionClosed") or isinstance(exc, (httpx.TransportError, ConnectionError)):
+        proc = comfy.MAIN._proc
+        if proc is not None and proc.poll() is not None:
+            return logtail.last_run(comfy.MAIN.log_path)
+    return []
+
+
 async def _run_one(job_id: str) -> None:
     i18n.set_lang(_job_lang.pop(job_id, "en"))
     job = db.get_job(job_id)
@@ -275,39 +373,79 @@ async def _run_one(job_id: str) -> None:
                   stage=t("startet", "starting"))
     _publish({"type": "job.started", "job_id": job_id})
     ctx = JobContext(job, asyncio.get_running_loop())
+    _keep_seed(job)
+    cleanup.begin()
     try:
         asset_ids = await _handlers[job.kind](job, ctx)
         if place_assets is not None and asset_ids:
-            try:
-                await asyncio.to_thread(place_assets, job, asset_ids)
-            except Exception:  # noqa: BLE001 - dann bleibt das Material eben im Verlauf
-                traceback.print_exc()
+            await _place(job, asset_ids)
         db.update_job(
             job_id, status="done", progress=1.0, stage=t("fertig", "done"),
             asset_ids=asset_ids, finished_at=time.time(),
         )
         _publish({"type": "job.done", "job_id": job_id, "asset_ids": asset_ids})
     except asyncio.CancelledError:
-        db.update_job(job_id, status="cancelled", finished_at=time.time())
+        # NVAI-open wurde beendet, während der Auftrag lief (seit 1.9.16 mit demselben Merker wie nach einem Absturz):
+        # Beim nächsten Start bietet die Auftragsleiste „Fortsetzen“ an
+        db.update_job(job_id, status="cancelled", finished_at=time.time(),
+                      **(_interrupted(db.get_job(job_id)) if _stopping else {}))
         _publish({"type": "job.cancelled", "job_id": job_id})
+        await asyncio.to_thread(cleanup.settle)
         raise
     except registry.DownloadCancelled:
         db.update_job(job_id, status="cancelled", finished_at=time.time(),
                       stage=t("vom Nutzer abgebrochen", "cancelled by the user"))
         _publish({"type": "job.cancelled", "job_id": job_id})
     except Exception as exc:  # noqa: BLE001 - Fehler gehoert in den Job, nicht in den Worker
-        detail = f"{type(exc).__name__}: {exc}"
         traceback.print_exc()
+        detail = failure.text(exc, job.kind, await asyncio.to_thread(_engine_log, exc))
         db.update_job(job_id, status="error", error=detail, finished_at=time.time())
         _publish({"type": "job.error", "job_id": job_id, "error": detail})
+        await asyncio.to_thread(cleanup.settle)
     finally:
         _set_current(job.kind, None)
         _cancel_requested.discard(job_id)
 
 
+# Aufträge, die ohne vorgegebenen Seed jedes Mal anders ausfallen; Hochskalieren, VHS und das sprechende Foto rechnen ohne
+# Vorgabe absichtlich mit einem festen Seed
+_RANDOM_SEED = {"txt2img", "txt2video", "txt2audio", "tts", "restore", "face_fix", "video_edit", "character_sheet"}
+
+
+def _keep_seed(job: Job) -> None:
+    """Ohne vorgegebenen Seed einmal würfeln und am Auftrag merken (run_seed): „Fortsetzen“ und „Neu starten“ rechnen damit
+    auf jedem Weg dasselbe noch einmal, wie es dort steht (seit 1.9.16; bis dahin nur über ComfyUI und tela, über Vulkan, beim
+    Restaurieren, Einfärben und Tauschen kam ein anderes Ergebnis). In der Datenbank bleibt seed leer."""
+    p = job.params
+    if job.kind not in _RANDOM_SEED or p.get("seed") is not None:
+        return
+    if p.get("run_seed") is None:
+        seed = random.randint(0, 2 ** 31 - 1)  # passt in jedes Programm (sd.cpp, audio.cpp: 32 Bit)
+        db.update_job(job.id, params={**p, "run_seed": seed})
+        p["run_seed"] = seed
+    p["seed"] = int(p["run_seed"])
+
+
+async def _place(job: Job, asset_ids: list[str]) -> None:
+    """Fertiges ins Projekt legen. Gerechnet ist es schon: Ein „Abbrechen“ in diesem Augenblick macht daraus keinen
+    abgebrochenen Auftrag mehr (bis 1.9.15 stand der Clip im Projekt und der Auftrag als „abgebrochen“ da)."""
+    placing = asyncio.create_task(asyncio.to_thread(place_assets, job, asset_ids))
+    while not placing.done():
+        try:
+            await asyncio.shield(placing)
+        except asyncio.CancelledError:
+            if placing.cancelled():
+                raise
+            task = asyncio.current_task()
+            if task is not None:
+                task.uncancel()  # der Auftrag läuft zu Ende
+        except Exception:  # noqa: BLE001 - dann bleibt das Material eben im Verlauf
+            traceback.print_exc()
+
+
 async def _worker_loop(queue: asyncio.Queue[str], name: str) -> None:
     global _current_gpu_task
-    while True:
+    while not _stopping:
         job_id = await queue.get()
         if name == "gpu" and comfy.restart_pending:
             # Neue Startoptionen (Speicherreserve, seit 1.9.5): ComfyUI hier zwischen zwei Aufträgen beenden, der
@@ -324,7 +462,8 @@ async def _worker_loop(queue: asyncio.Queue[str], name: str) -> None:
         if name == "gpu":
             _current_gpu_task = task
         try:
-            await task
+            with awake.hold():  # Windows schläft sonst auch mitten im Rechnen ein (seit 1.9.16)
+                await task
         except asyncio.CancelledError:
             # Wurde der Loop selbst abgebrochen (Shutdown)? Dann durchreichen. Beim Shutdown reicht asyncio den
             # Abbruch an den Job-Task weiter, task.cancelled() ist dann auch wahr; ohne den Merker liefe die Schleife
@@ -353,6 +492,9 @@ async def cancel_job(job_id: str) -> dict[str, Any]:
     if job.status == "queued":
         db.update_job(job_id, status="cancelled", finished_at=time.time(),
                       stage=t("vom Nutzer abgebrochen", "cancelled by the user"))
+        if job.kind == "lora_train":
+            from . import lora_train
+            await asyncio.to_thread(lora_train.job_cancelled, (job.params or {}).get("run_id"))
         _publish({"type": "job.cancelled", "job_id": job_id})
         return {"ok": True, "job_id": job_id, "stopped": []}
     if job_id == _current_job_id:
@@ -374,7 +516,7 @@ async def cancel_current() -> dict[str, Any]:
     job_id = _current_job_id
     if job_id is None:
         return {"ok": False,
-                "reason": t("Es laeuft gerade kein Job.", "No job is running right now.")}
+                "reason": t("Es läuft gerade kein Job.", "No job is running right now.")}
     # Task jetzt festhalten: Waehrend das Backend unten anhaelt (ein Mesh-Worker braucht Sekunden), kann der Job schon
     # enden und die Schleife den naechsten starten, der sonst mit abgebrochen wuerde
     task = _current_gpu_task
@@ -416,6 +558,17 @@ async def cancel_current() -> dict[str, Any]:
     return {"ok": True, "job_id": job_id, "stopped": stopped}
 
 
+def _interrupted(job: Job | None) -> dict[str, Any]:
+    """Merker und Text für einen Auftrag, den das Ende des Servers unterbrach. Der Merker nur, wo eine Wahl hilft: laufende
+    Aufträge und wartende außerhalb des Studios (dessen wartende Szenen holt „Erzeugen“ ohnehin nach, sonst stünden nach
+    einem Absturz 20 Zeilen da); nie Downloads, LoRA-Training und Prompt-Ausbau (dessen Anfrage ist mit dem Neustart weg)."""
+    flag = job is not None and job.kind not in NO_RETRY and job.kind not in TEXT_KINDS and not (
+        job.status == "queued" and (job.params or {}).get("studio_project"))
+    return {"interrupted": 1 if flag else 0,
+            "stage": t("durch Serverneustart unterbrochen - nicht automatisch fortgesetzt",
+                       "interrupted by a server restart - not resumed automatically")}
+
+
 async def _requeue_orphans() -> None:
     """Nach einem Serverneustart haengen Jobs in der DB auf 'queued'/'running',
     obwohl die Queues leer sind.
@@ -430,16 +583,7 @@ async def _requeue_orphans() -> None:
     for job in db.list_jobs(limit=100000, active=True):
         if job.status not in ("queued", "running"):
             continue
-        # Merker nur, wo eine Wahl hilft: laufende Aufträge und wartende außerhalb des Studios (dessen wartende Szenen
-        # holt „Erzeugen“ ohnehin nach, sonst stünden nach einem Absturz 20 Zeilen da); nie Downloads, LoRA-Training
-        # und Prompt-Ausbau (dessen Anfrage ist mit dem Neustart weg)
-        flag = job.kind not in NO_RETRY and job.kind not in TEXT_KINDS and not (
-            job.status == "queued" and (job.params or {}).get("studio_project"))
-        db.update_job(
-            job.id, status="cancelled", finished_at=time.time(), interrupted=1 if flag else 0,
-            stage=t("durch Serverneustart unterbrochen - nicht automatisch fortgesetzt",
-                    "interrupted by a server restart - not resumed automatically"),
-        )
+        db.update_job(job.id, status="cancelled", finished_at=time.time(), **_interrupted(job))
 
     def keep(job_id: str) -> bool:
         job = db.get_job(job_id)
@@ -493,6 +637,11 @@ async def resume_job(job_id: str) -> Job:
         job = db.get_job(job_id) or job
         if job.status in ("queued", "running", "done"):
             raise ResumeError(t("Der Auftrag ist nicht mehr abgebrochen.", "The job is no longer cancelled."))
+    try:
+        await asyncio.to_thread(check_model, job.params)  # die Karte kann seitdem eine andere sein
+        await asyncio.to_thread(check_inputs, job.kind, job.params)  # und eine Vorlage gelöscht
+    except (MissingFile, WrongCard) as exc:
+        raise ResumeError(str(exc)) from exc
     saved = resume.info(job.id)
     stage = (t(f"wartet, setzt nach Stufe {saved['label']} fort", f"queued, resumes after stage {saved['label']}")
              if saved and saved.get("label") else
@@ -525,7 +674,8 @@ def dismiss_job(job_id: str) -> dict[str, Any]:
 
 
 async def start() -> None:
-    global _gpu_queue, _io_queue, _text_queue, _render_queue, _loop
+    global _gpu_queue, _io_queue, _text_queue, _render_queue, _loop, _stopping
+    _stopping = False
     _loop = asyncio.get_running_loop()
     _gpu_queue = _GpuQueue()
     _io_queue = asyncio.Queue()
@@ -591,19 +741,22 @@ async def _ensure_backend(ctx: JobContext) -> None:
     await _unload_workers(ctx)
 
     if not await comfy.is_running():
+        # Andere Karte als bei der Einrichtung (seit 1.9.16 auch hier, vorher nur in comfy.ensure): ComfyUI stürzte sonst
+        # beim Start ab oder rechnete stundenlang auf dem Prozessor
+        from . import card_change
+        if reason := await asyncio.to_thread(card_change.blocker):
+            raise RuntimeError(reason)
         # Nur melden, wenn es wirklich startet (seit 0.5.42): Vorher stand die Meldung bei jedem Auftrag kurz da, und die
         # Anzeige in Phasen hätte jedes Mal einen Start gezeigt
         ctx.progress(0.0, t("GPU-Backend wird gestartet", "starting GPU backend"), phase="start")
         comfy.start()
         if not await comfy.wait_until_ready():
-            raise RuntimeError(t(
-                "ComfyUI ist nicht gestartet (Timeout). Details: /api/backend/log",
-                "ComfyUI did not start (timeout). Details: /api/backend/log",
-            ))
+            raise comfy.MAIN.not_started()
 
 
 def _resolve_model(p: dict[str, Any], kind: str) -> dict[str, Any]:
-    model_id = p.get("model_id") or registry.get_active_model(kind)
+    model_id = (registry.audio_model_for(p.get("seconds"), p.get("model_id")) if kind == "audio"
+                else p.get("model_id") or registry.get_active_model(kind))
     if not model_id:
         label = {"image": t("Bild", "image"), "video": t("Video", "video"), "audio": t("Ton", "audio"),
                  "3d": "3D", "speech": t("Sprach", "speech")}.get(kind, kind)
@@ -619,14 +772,16 @@ def _resolve_model(p: dict[str, Any], kind: str) -> dict[str, Any]:
         missing = [f.get("file") or f["repo"] for f in entry["files"]
                    if not f.get("optional") and not registry.file_path(f).exists()]
         raise RuntimeError(t(
-            f"Modell '{model_id}' unvollstaendig. Fehlt: {', '.join(missing)}",
+            f"Modell '{model_id}' unvollständig. Fehlt: {', '.join(missing)}",
             f"Model '{model_id}' is incomplete. Missing: {', '.join(missing)}",
         ))
     if entry.get("workflow") is None:
         raise RuntimeError(t(
-            f"Fuer '{model_id}' gibt es noch keinen Workflow-Builder.",
+            f"Für '{model_id}' gibt es noch keinen Workflow-Builder.",
             f"There is no workflow builder for '{model_id}' yet.",
         ))
+    if not registry.usable_here(entry):  # das aktive, wenn keins der geladenen auf dieser Karte rechnet
+        raise RuntimeError(registry.not_here(entry))
     return entry
 
 
@@ -705,9 +860,6 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     if kind == "video" and p.get("master", True) and not await comfy.has_node(workflows.MASTER_NODE):
         # ComfyUI lief schon, bevor der Knoten dazukam: diesmal nur das MP4, ab dem naechsten Start mit Master
         p = {**p, "master": False}
-    # Fortsetzen und „Neu starten“ (seit 1.6.0) rechnen mit dem Seed des ersten Laufs, auch wenn keiner vorgegeben war
-    if p.get("seed") is None and job.params.get("run_seed") is not None:
-        p = {**p, "seed": int(job.params["run_seed"])}
     # Zwischenstände nach jeder Stufe (LTX-2.5, Wan 2.2 A14B): ein abgebrochener Auftrag setzt dort wieder an
     if kind == "video" and entry.get("workflow") in workflows.RESUME_WORKFLOWS \
             and await comfy.has_node(workflows.CHECKPOINT_NODE):
@@ -725,11 +877,6 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
             p = {**p, "prompt": sent}
         extra_meta = {**extra_meta, **fmt_meta}
     graph, seed = workflows.build(entry, p)
-    if job.params.get("seed") is None and job.params.get("run_seed") != seed:
-        # Aus der Datenbank, nicht aus p: Handler schreiben dort abgeleitete Werte hinein (Kopien, Anweisungen)
-        stored = (db.get_job(job.id) or job).params
-        db.update_job(job.id, params={**stored, "run_seed": seed})
-        job.params["run_seed"] = seed
     # Fortgesetzt: Der Vorsatz bleibt über den ganzen Lauf stehen (Schritte zählen nur die verbleibenden Stufen)
     resumed = workflows.resumed_stages(graph)
     lead = t(f"fortgesetzt nach {resumed} Stufe(n) · ", f"resumed after {resumed} stage(s) · ") if resumed else ""
@@ -792,7 +939,7 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     ctx.progress(0.99, t("speichert", "saving"), phase="save")
 
     if not paths:
-        raise RuntimeError(t("ComfyUI lieferte keine Ausgabedatei zurueck.",
+        raise RuntimeError(t("ComfyUI lieferte keine Ausgabedatei zurück.",
                              "ComfyUI returned no output file."))
     ids = _store_assets(job, entry, paths, seed, masters, extra_meta)
     if p.get("resume_dir"):
@@ -821,16 +968,11 @@ async def _run_tela(job: Job, ctx: JobContext, entry: dict[str, Any], kind: str,
     from . import tela
     p = dict(job.params)
     await _prepare_tela(ctx)
-    # Fortsetzen und „Neu starten“ rechnen mit dem Seed des ersten Laufs; ohne Vorgabe einmal würfeln und merken
-    if p.get("seed") is None:
-        p["seed"] = int(job.params["run_seed"]) if job.params.get("run_seed") is not None else workflows._seed(p)
-    # run_engine: die Schätzung (estimate._history) vergleicht nur Läufe desselben Rechenwegs
+    # run_engine: die Schätzung (estimate._history) vergleicht nur Läufe desselben Rechenwegs. Aus der Datenbank ergänzt,
+    # nicht aus p: Handler schreiben dort abgeleitete Werte hinein (Kopien, Anweisungen, den gemerkten Seed)
     stored = (db.get_job(job.id) or job).params
-    extra = {"run_engine": "tela"}
-    if job.params.get("seed") is None and job.params.get("run_seed") != p["seed"]:
-        extra["run_seed"] = p["seed"]
-    db.update_job(job.id, params={**stored, **extra})
-    job.params.update(extra)
+    db.update_job(job.id, params={**stored, "run_engine": "tela"})
+    job.params["run_engine"] = "tela"
     # Prompt im MiniMax-Format (seit 1.9.14, minimax_prompt.py): gemessen schärfere Gesichter ohne Mehrzeit; der Auftrag
     # behält den Prompt des Nutzers, die gesendete Form steht im Asset (prompt_sent)
     from . import minimax_prompt
@@ -1006,14 +1148,18 @@ def _store_assets(job: Job, entry: dict[str, Any], paths: list[Path], seed: int,
     """Ergebnisse als Assets eintragen (ComfyUI- und Vulkan-Weg)."""
     p = job.params
     d = workflows.defaults_for(entry["workflow"])
+    fixed = workflows.FIXED_SETTINGS.get(entry["workflow"], ())
+    ignored = workflows.ignored_settings(entry["workflow"], p)
     badge = _badge_meta(p)
     asset_ids = []
     for i, path in enumerate(paths):
         meta = {
             "seed": seed,
-            "steps": p.get("steps") or d["steps"],
-            "cfg": p.get("cfg") if p.get("cfg") is not None else d["cfg"],
+            # was wirklich lief: fest vorgegebene Werte nicht aus dem Auftrag (seit 1.9.16)
+            "steps": d["steps"] if "steps" in fixed else p.get("steps") or d["steps"],
+            "cfg": d["cfg"] if "cfg" in fixed or p.get("cfg") is None else p["cfg"],
             "negative_prompt": p.get("negative_prompt", ""),
+            **({"ignored": ignored} if ignored else {}),
             "model_name": _name(entry),
             **extra_meta,
             **badge,
@@ -1134,10 +1280,11 @@ async def _outpaint_passes(ctx: JobContext, entry: dict[str, Any], p: dict[str, 
 async def _align_script(target: Path, *args: Any) -> dict[str, Any]:
     """outpaint_align.py im ComfyUI-venv (numpy, Pillow) aufrufen; `target` muss danach existieren."""
     script = Path(__file__).with_name("outpaint_align.py")
+    cleanup.expect(target)
     proc = await asyncio.create_subprocess_exec(
         str(comfy.comfy_python()), "-I", str(script), *(str(a) for a in args),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    out, err = await proc.communicate()
+    out, err = await cleanup.communicate(proc)
     if proc.returncode != 0 or not target.exists():
         raise RuntimeError(t(f"Ausrichten fehlgeschlagen: {err.decode(errors='replace')[-300:]}",
                              f"Aligning failed: {err.decode(errors='replace')[-300:]}"))
@@ -1234,6 +1381,10 @@ def prompt_upsampler() -> dict[str, Any] | None:
     erneut ueber PCIe holen musste; mit w4a8 7,5-8,6 s (RTX 5060 Ti mit int8: 10,8-11,0 s).
     """
     found: dict[str, dict[str, Any]] = {}
+    if gpu.cpu_mode():
+        # Karten, die ueber Vulkan rechnen: Das Sprachmodell liefe in ComfyUI auf dem Prozessor. Nach einem Kartenwechsel
+        # (Radeon gegen Arc) liegen die Dateien noch da, bis 1.9.15 stand der Knopf deshalb trotzdem bereit.
+        return None
     for entry in registry.all_entries():
         for f in entry.get("files", []):
             if "upsampler" in f.get("file", "") and registry.file_path(f).exists():
@@ -1259,6 +1410,53 @@ def minimax_writer() -> dict[str, Any] | None:
             if Path(f.get("file", "")).name == minimax.WRITER_FILE and registry.file_path(f).exists():
                 return f
     return None
+
+
+def small_writer() -> dict[str, Any] | None:
+    """Qwen3-VL-4B (Apache-2.0), der Text-Encoder von FLUX 3 Image Klein und Krea 2, als ganzes Sprachmodell."""
+    for entry in registry.all_entries():
+        for f in entry.get("files", []):
+            name = Path(f.get("file", "")).name
+            if name.startswith("qwen3vl_4b") and name.endswith(".safetensors") and registry.file_path(f).exists():
+                return f
+    return None
+
+
+def text_writer(target: str) -> tuple[dict[str, Any], str] | None:
+    """Welches Sprachmodell „Prompt ausbauen“ fuer dieses Ziel schreibt: (Datei, CLIPLoader-Typ), None = keins geladen.
+
+    Video-Prompts (prompt_targets.PLAIN, seit 1.9.16) schreibt ein unveraendertes Modell: Qwen3.5-9B, wenn es geladen ist
+    und in die Karte passt, sonst Qwen3-VL-4B, das mit FLUX 3 und Krea 2 schon da ist. Der auf Bildbeschreibungen
+    feinjustierte Upsampler hielt weder Laenge noch Reihenfolge ein (Gemessenes: notizen/video.md); er bleibt fuer
+    Bilder, Ton und 3D und als Ersatz."""
+    target = prompt_targets.ALIASES.get(target, target)
+    if gpu.cpu_mode():
+        return None
+    big = minimax_writer() if target == "minimax" or target in prompt_targets.PLAIN else None
+    small = small_writer() if target in prompt_targets.PLAIN else None
+    if big is not None and small is not None:
+        vram = gpu.card_vram_gb(gpu.assignment()["text"])
+        if vram is not None and vram < UPSAMPLER_NEED_GB["w4a8"]:
+            big = None
+    if big is not None:
+        return big, "flux3"
+    if small is not None:
+        return small, "stable_diffusion"
+    up = prompt_upsampler()
+    return (up, "flux3") if up is not None else None
+
+
+def needs_flux3(what_de: str, what_en: str) -> str:
+    """Meldung, wenn fuer eine Aufgabe FLUX 3 fehlt: mit der Fassung fuer diese Karte; auf Karten, die ueber Vulkan rechnen,
+    dass es hier nicht geht. Bis 1.9.15 hiess es ueberall „flux3-klein-nvfp4 (RTX 50) oder flux3-klein-int8“."""
+    entry = registry.card_version("flux3")
+    if entry is None:
+        return t(f"{what_de} geht auf dieser Karte noch nicht: Es rechnet über ComfyUI, und das braucht CUDA oder ROCm.",
+                 f"{what_en} does not work on this card yet: it computes in ComfyUI, which needs CUDA or ROCm.")
+    return t(f"{what_de} braucht FLUX 3 Image Klein: bitte unter „Modelle“ laden, für diese Karte „{_name(entry)}“ "
+             f"({entry['id']}).",
+             f"{what_en} needs FLUX 3 Image Klein: please download it under “Models”, for this card “{_name(entry)}” "
+             f"({entry['id']}).")
 
 
 def upsampler_fit() -> dict[str, Any] | None:
@@ -1359,26 +1557,28 @@ async def _moss_caption(p: dict[str, Any], entry: dict[str, Any], ctx: JobContex
 
 
 async def _expand_other(p: dict[str, Any], upsampler: dict[str, Any], ref_images: list[str],
-                        ctx: JobContext) -> str:
-    """Prompt ausbauen fuer Video, Ton und 3D: derselbe Upsampler mit NVAI-opens eigenen
-    Systemprompts (prompt_targets.py)."""
+                        ctx: JobContext, clip_type: str = "flux3") -> str:
+    """Prompt ausbauen fuer Video, Ton und 3D mit NVAI-opens eigenen Systemprompts (prompt_targets.py); welches
+    Sprachmodell schreibt, sagt text_writer."""
     target = prompt_targets.variant(prompt_targets.ALIASES.get(p["target"], p["target"]), len(ref_images))
     upsampler_file = workflows.file_name(upsampler)
+    plain = "upsampler" not in upsampler_file and target in prompt_targets.PLAIN
     system = prompt_targets.SYSTEM[target]
-    user = prompt_targets.user_text(target, p["prompt"])
+    user = prompt_targets.user_text(target, p["prompt"], p.get("style") or "", p.get("people") or "", plain)
     images = ref_images[:prompt_targets.IMAGES.get(target, 0)]
     cache_key = flux3_prompt.cache_key(upsampler_file, target, user, p.get("reference_asset_ids") or [])
     text = flux3_prompt.cache_get(cache_key)
-    if text is not None and target.startswith("minimax"):
+    if text is not None and (target.startswith("minimax") or target in ("describe", "style")):
         text = prompt_targets.clean(target, text)  # Nachbearbeitung kann neuer sein als der Zwischenspeicher
     if text is None:
         if comfy.text_backend() is comfy.MAIN:
             await _ensure_backend(ctx)
         ctx.progress(0.0, t("Upsampler baut den Prompt aus", "upsampler is expanding the prompt"))
-        graph = flux3_prompt.build_graph(upsampler_file, "i2i" if images else "t2i", user, images,
-                                         system_text=system, presence_penalty=prompt_targets.PRESENCE.get(target))
+        graph = flux3_prompt.build_graph(upsampler_file, "i2i" if images else "t2i", user, images, system_text=system,
+                                         presence_penalty=0.0 if plain else prompt_targets.PRESENCE.get(target),
+                                         clip_type=clip_type)
         texts = await comfy.run_text_workflow(graph)
-        text = prompt_targets.clean(target, texts[-1] if texts else "")
+        text = prompt_targets.clean(target, texts[-1], p["prompt"], plain, p.get("people") or "") if texts and texts[-1].strip() else ""
         if not text:
             raise RuntimeError(t("Der Upsampler lieferte keinen Text.", "The upsampler returned no text."))
         flux3_prompt.cache_put(cache_key, text)
@@ -1393,18 +1593,12 @@ async def _expand_prompt(job: Job, ctx: JobContext) -> list[str]:
     """"Prompt ausbauen" fuer jedes Modell: nur Text, kein Bild. Das Ergebnis steht
     danach in job.params["expanded"]. target waehlt Bild, Video, Ton oder 3D."""
     p = job.params
-    upsampler = (minimax_writer() if p.get("target") == "minimax" else None) or prompt_upsampler()
-    if upsampler is None:
-        raise RuntimeError(t(
-            "Prompt ausbauen braucht den Upsampler von FLUX 3 Image Klein. Bitte "
-            "flux3-klein-nvfp4 (RTX 50) oder flux3-klein-int8 herunterladen.",
-            "Expanding a prompt needs the FLUX 3 Image Klein upsampler. Please download "
-            "flux3-klein-nvfp4 (RTX 50) or flux3-klein-int8.",
-        ))
-    ref_ids = [a for a in (p.get("reference_asset_ids") or []) if a]
-    if len(ref_ids) > flux3_prompt.MAX_REFERENCES:
-        raise RuntimeError(t(f"Hoechstens {flux3_prompt.MAX_REFERENCES} Referenzbilder.",
-                             f"At most {flux3_prompt.MAX_REFERENCES} reference images."))
+    writer = text_writer(p.get("target") or "image")
+    if writer is None:
+        raise RuntimeError(needs_flux3("„Prompt ausbauen“", "“Expand prompt”"))
+    upsampler, clip_type = writer
+    # Mehr liest der Upsampler nicht mit; MiniMax-H3-Image nimmt bis 16 Referenzen (seit 1.9.16 hier kein Fehler mehr)
+    ref_ids = [a for a in (p.get("reference_asset_ids") or []) if a][:flux3_prompt.MAX_REFERENCES]
     ref_images = [_stage_image(a, t(f"Referenzbild {i + 1}", f"Reference image {i + 1}"))
                   for i, a in enumerate(ref_ids)]
     target = p.get("target", "image")
@@ -1414,10 +1608,16 @@ async def _expand_prompt(job: Job, ctx: JobContext) -> list[str]:
         p["target"] = target
         p["expanded"] = await _expand_other(p, upsampler, [], ctx)
     elif target != "image":
-        p["expanded"] = await _expand_other(p, upsampler, ref_images, ctx)
+        p["expanded"] = await _expand_other(p, upsampler, ref_images, ctx, clip_type)
     else:
-        p["expanded"] = await _upsample(p["prompt"], upsampler, ref_ids, ref_images,
+        # mit Stil der Szene davor (seit 1.9.16, Studio): sonst wird aus dem Trickfilm ein Foto
+        p["expanded"] = await _upsample(f"{p.get('style') or ''} {p['prompt']}".strip(), upsampler, ref_ids, ref_images,
                                         int(p.get("width", 1024)), int(p.get("height", 1024)), ctx)
+        # Der Upsampler sagt „the first image“; wer <Picture 1> oder <image1> schrieb, bekommt seine Schreibweise zurück
+        own = prompt_targets.refs(p["prompt"])
+        if own:
+            p["expanded"] = prompt_targets.keep_refs(prompt_targets.name_refs(
+                p["expanded"], "picture" if own[0].lower().startswith("<picture") else "image", len(ref_ids)), p["prompt"])
     db.update_job(job.id, params=p)
     return []
 
@@ -1451,8 +1651,8 @@ async def _prepare_outpaint(p: dict[str, Any], entry: dict[str, Any], ref_ids: l
     by_reference = feats.get("references", 0) > 0 and feats.get("reference_kind") != "style"
     if not by_reference and not feats.get("mask"):
         raise RuntimeError(t(
-            f"'{_name(entry)}' kann nicht erweitern. FLUX 3 liefert dafuer die nahtlosesten "
-            "Uebergaenge, Qwen-Image-2512 voll geht auch.",
+            f"'{_name(entry)}' kann nicht erweitern. FLUX 3 liefert dafür die nahtlosesten "
+            "Übergänge, Qwen-Image-2512 voll geht auch.",
             f"'{_name(entry)}' cannot extend images. FLUX 3 gives the most seamless transitions; "
             "the full Qwen-Image-2512 works too.",
         ))
@@ -1469,7 +1669,7 @@ async def _prepare_outpaint(p: dict[str, Any], entry: dict[str, Any], ref_ids: l
     asset = db.get_asset(source_id)
     dims = imagesize.size(config.ASSET_DIR / asset.filename) if asset else None
     if dims is None:
-        raise RuntimeError(t("Groesse des Ausgangsbildes nicht lesbar (PNG, JPEG oder WebP).",
+        raise RuntimeError(t("Größe des Ausgangsbildes nicht lesbar (PNG, JPEG oder WebP).",
                              "Cannot read the source image size (PNG, JPEG or WebP)."))
     left, top, right, bottom = (int(v) for v in p["outpaint"])
     # Auf Vielfache von 16 runden: das verlangen FLUX-artige Latents, und die paar
@@ -1478,8 +1678,8 @@ async def _prepare_outpaint(p: dict[str, Any], entry: dict[str, Any], ref_ids: l
     height = max(256, round((dims[1] + top + bottom) / 16) * 16)
     if width > 2560 or height > 2560:
         raise RuntimeError(t(
-            f"Erweitert waere das Bild {width} x {height} px, erlaubt sind hoechstens 2560. "
-            "Weniger Rand waehlen oder das Bild vorher verkleinern.",
+            f"Erweitert wäre das Bild {width} x {height} px, erlaubt sind höchstens 2560. "
+            "Weniger Rand wählen oder das Bild vorher verkleinern.",
             f"Extended, the image would be {width} x {height} px; at most 2560 is allowed. "
             "Choose a smaller border or scale the image down first.",
         ))
@@ -1527,7 +1727,7 @@ async def _prepare_inpaint_reference(p: dict[str, Any], ref_ids: list[str]) -> N
     asset = db.get_asset(ref_ids[0])
     dims = imagesize.size(config.ASSET_DIR / asset.filename) if asset else None
     if dims is None:
-        raise RuntimeError(t("Groesse des Ausgangsbildes nicht lesbar (PNG, JPEG oder WebP).",
+        raise RuntimeError(t("Größe des Ausgangsbildes nicht lesbar (PNG, JPEG oder WebP).",
                              "Cannot read the source image size (PNG, JPEG or WebP)."))
     mask = _stage_image(p["mask_asset_id"], t("Maske", "Mask"))
     original = p["reference_images"][0]
@@ -1538,7 +1738,7 @@ async def _prepare_inpaint_reference(p: dict[str, Any], ref_ids: list[str]) -> N
         prep = await _align_script(grey, "--inpaint-prepare", input_dir / original, input_dir / mask, grey)
     except RuntimeError as exc:
         if "Maske ist leer" in str(exc):
-            raise RuntimeError(t("Die Maske ist leer: weiss markiert, was neu entstehen soll.",
+            raise RuntimeError(t("Die Maske ist leer: weiß markiert, was neu entstehen soll.",
                                  "The mask is empty: white marks what should be created anew.")) from exc
         raise
     cw, ch = prep["size"]
@@ -1558,6 +1758,7 @@ async def _prepare_inpaint_reference(p: dict[str, Any], ref_ids: list[str]) -> N
 async def _txt2img(job: Job, ctx: JobContext) -> list[str]:
     p = job.params
     entry = _resolve_model(p, "image")
+    preselect.fill("txt2img", p, entry)
     wf = entry["workflow"]
     if wf == "jeveration":
         return await _jeveration(job, ctx, entry)
@@ -1576,20 +1777,31 @@ async def _txt2img(job: Job, ctx: JobContext) -> list[str]:
             f"'{_name(entry)}' renders at most {max_side} pixels per side. Please choose a smaller size."))
     by_reference = feats.get("references", 0) > 0
     style_refs = feats.get("reference_kind") == "style"
+    if p.get("hires") and (not feats.get("hires") or (style_refs and p.get("reference_asset_ids"))):
+        p["hires"] = False  # kennt das Modell nicht (features.hires): sonst stand „hires“ am Ergebnis, ohne gelaufen zu sein
     ref_ids = [a for a in (p.get("reference_asset_ids") or []) if a]
     # Startbilder aus Referenzen (seit 1.9.2): Referenzen mit der Vorwahl des Modells (features.recommended, FLUX 3:
     # 0,5 statt 1 MP); gemessen 1920 × 1088 mit drei Referenzen 49 statt 86 s bei praktisch gleichem Bild. Nicht beim
     # Bearbeiten, Füllen und Erweitern: Dort ist das Ausgangsbild die erste Referenz, kleiner kostete es Detail.
     rec_mp = (feats.get("recommended") or {}).get("reference_megapixels")
-    if (rec_mp and ref_ids and p.get("reference_megapixels") is None and not p.get("image_asset_id")
-            and not p.get("mask_asset_id") and not any(p.get("outpaint") or [])):
-        p["reference_megapixels"] = rec_mp
+    if rec_mp and p.get("reference_megapixels") is None and (ref_ids or p.get("image_asset_id")):
+        # Beim Bearbeiten steht 1 MP ausdrücklich im Auftrag (seit 1.9.16): Das Ausgangsbild wird gleich zur ersten Referenz,
+        # und „4 Varianten“ davon rechneten sonst mit 0,5 MP
+        editing = p.get("image_asset_id") or p.get("mask_asset_id") or any(p.get("outpaint") or [])
+        p["reference_megapixels"] = 1.0 if editing else rec_mp
     # Füllen mit Maske und Figur (seit 1.9.2; Music Clip 10.12.2026: eine Person, nur in Worten in eine Maske
     # beschrieben, bekam 2 von 2 ein fremdes Gesicht): Ausgangsbild + Maske + weitere Referenzen (das Porträt der
     # Figur). Das Ausgangsbild wird zur ersten Referenz, außerhalb der Maske bleibt es pixelgleich.
     if (by_reference and not style_refs and p.get("image_asset_id") and ref_ids and p.get("mask_asset_id")
             and feats.get("mask") == "reference"):
         ref_ids = [p.pop("image_asset_id"), *ref_ids]
+        p["reference_asset_ids"] = ref_ids
+    elif (by_reference and not style_refs and p.get("image_asset_id") and ref_ids and not p.get("mask_asset_id")
+          and not any(p.get("outpaint") or [])):
+        # Ausgangsbild und weitere Referenzen ohne Maske (seit 1.9.16): Diese Modelle kennen kein angerauschtes Startbild,
+        # bis 1.9.15 fiel es ohne Hinweis weg. Es ist jetzt das erste Bild („the first image“).
+        first = p.pop("image_asset_id")
+        ref_ids = [first, *(r for r in ref_ids if r != first)]
         p["reference_asset_ids"] = ref_ids
     # Stil-Referenzen (Krea 2) bearbeiten nichts: Ein Startbild bleibt dort Bild-zu-Bild.
     if by_reference and not style_refs and p.get("image_asset_id") and not ref_ids:
@@ -1606,16 +1818,17 @@ async def _txt2img(job: Job, ctx: JobContext) -> list[str]:
         ))
     if ref_ids and not by_reference:
         raise RuntimeError(t(
-            f"Referenzbilder verarbeiten nur Modelle mit Referenzbild-Unterstuetzung (FLUX 3, "
+            f"Referenzbilder verarbeiten nur Modelle mit Referenzbild-Unterstützung (FLUX 3, "
             f"Qwen-Image 2.1, Boogu-Image Edit, HiDream-O1; Krea 2 als Stilvorlage), nicht '{_name(entry)}'. "
-            "Fuer ein vorhandenes Bild als Ausgangspunkt: image_asset_id mit denoise.",
+            "Für ein vorhandenes Bild als Ausgangspunkt: image_asset_id mit denoise.",
             f"Only models with reference support (FLUX 3, Qwen-Image 2.1, Boogu-Image Edit, "
             f"HiDream-O1; Krea 2 as a style template) process reference images, not '{_name(entry)}'. "
             "To start from an existing image: image_asset_id with denoise.",
         ))
-    max_refs = min(flux3_prompt.MAX_REFERENCES, feats.get("references") or flux3_prompt.MAX_REFERENCES)
+    # so viele, wie das Modell nimmt (MiniMax-H3-Image 16; bis 1.9.15 war bei allen nach 10 Schluss)
+    max_refs = int(feats.get("references") or flux3_prompt.MAX_REFERENCES)
     if len(ref_ids) > max_refs:
-        raise RuntimeError(t(f"Hoechstens {max_refs} Referenzbilder.",
+        raise RuntimeError(t(f"Höchstens {max_refs} Referenzbilder.",
                              f"At most {max_refs} reference images."))
     if style_refs and ref_ids and (p.get("image_asset_id") or p.get("outpaint")):
         # Der Graph mit Stilvorlage rechnet aus einem leeren Bild: ein Startbild oder Erweitern wuerde still ignoriert
@@ -1629,7 +1842,16 @@ async def _txt2img(job: Job, ctx: JobContext) -> list[str]:
             _stage_image(a, t(f"Referenzbild {i + 1}", f"Reference image {i + 1}"))
             for i, a in enumerate(ref_ids)
         ]
+        if not style_refs:  # Referenzen heißen im Prompt so, wie dieses Modell sie kennt (seit 1.9.16)
+            p["prompt"] = prompt_targets.name_refs(p["prompt"], feats.get("reference_label"), len(ref_ids))
 
+    if (p.get("image_asset_id") and not by_reference and feats.get("img2img") is False and not p.get("mask_asset_id")
+            and not any(p.get("outpaint") or [])):
+        raise RuntimeError(t(
+            f"'{_name(entry)}' rechnet nur aus Text und nimmt kein Ausgangsbild. Zum Bearbeiten FLUX 3 nehmen, zum "
+            "Überarbeiten etwa Qwen-Image-2512.",
+            f"'{_name(entry)}' works from text only and takes no source image. Use FLUX 3 to edit, or Qwen-Image-2512 to "
+            "rework an image."))
     if p.get("image_asset_id"):
         p["start_image"] = _stage_image(p["image_asset_id"], t("Startbild", "Start image"))
 
@@ -1694,7 +1916,7 @@ async def _txt2img(job: Job, ctx: JobContext) -> list[str]:
         if cn_entry.get("family") != img_entry.get("family"):
             raise RuntimeError(t(
                 f"'{_name(cn_entry)}' passt nicht zu '{_name(img_entry)}': "
-                f"ControlNets funktionieren nur mit der Modellfamilie, fuer die sie "
+                f"ControlNets funktionieren nur mit der Modellfamilie, für die sie "
                 f"trainiert wurden ({cn_entry.get('family')} statt "
                 f"{img_entry.get('family')}).",
                 f"'{_name(cn_entry)}' does not match '{_name(img_entry)}': "
@@ -1703,7 +1925,7 @@ async def _txt2img(job: Job, ctx: JobContext) -> list[str]:
             ))
         if not p.get("controlnet_image_asset_id"):
             raise RuntimeError(t(
-                "Fuer ein ControlNet wird ein Referenzbild gebraucht "
+                "Für ein ControlNet wird ein Referenzbild gebraucht "
                 "(controlnet_image_asset_id).",
                 "A ControlNet needs a reference image (controlnet_image_asset_id).",
             ))
@@ -1719,8 +1941,6 @@ async def _txt2img(job: Job, ctx: JobContext) -> list[str]:
         "hires": bool(p.get("hires")),
         "hires_scale": p.get("hires_scale") if p.get("hires") else None,
         "hires_denoise": p.get("hires_denoise") if p.get("hires") else None,
-        "slg": bool(p.get("slg")),
-        "slg_scale": p.get("slg_scale") if p.get("slg") else None,
         "image_asset_id": p.get("image_asset_id"),
         "denoise": p.get("denoise") if p.get("image_asset_id") else None,
         "mask_asset_id": p.get("mask_asset_id"),
@@ -1785,13 +2005,10 @@ def _restore_model(p: dict[str, Any]) -> dict[str, Any]:
                 "images, ideally FLUX 3."))
         return entry
     candidates = [e for e in registry.all_entries()
-                  if e.get("kind") == "image" and e.get("workflow") and registry.is_installed(e) and edits(e)]
+                  if e.get("kind") == "image" and e.get("workflow") and registry.is_installed(e) and edits(e)
+                  and registry.usable_here(e)]
     if not candidates:
-        raise RuntimeError(t(
-            "Restaurieren und Einfärben brauchen ein Bearbeitungsmodell: bitte FLUX 3 Image Klein laden "
-            "(flux3-klein-nvfp4 auf RTX 50, sonst flux3-klein-int8).",
-            "Restoring and colorizing need an editing model: please download FLUX 3 Image Klein "
-            "(flux3-klein-nvfp4 on RTX 50, otherwise flux3-klein-int8)."))
+        raise RuntimeError(needs_flux3("Restaurieren und Einfärben", "Restoring and colorizing"))
     active = registry.get_active_model("image")
     candidates.sort(key=lambda e: (e["workflow"] != "flux3_klein", e["workflow"] not in workflows.FLUX3_WORKFLOWS,
                                    e["id"] != active, not registry.gpu_advice(e).get("recommended")))
@@ -1809,10 +2026,11 @@ def _restore_size(dims: tuple[int, int], megapixels: float) -> tuple[int, int]:
 async def _restore_script(target: Path, *args: Any) -> dict[str, Any]:
     """restore_tools.py im ComfyUI-venv aufrufen (numpy, Pillow, scipy); `target` muss danach existieren."""
     script = Path(__file__).with_name("restore_tools.py")
+    cleanup.expect(target)
     proc = await asyncio.create_subprocess_exec(
         str(comfy.comfy_python()), "-I", str(script), *(str(a) for a in args),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    out, err = await proc.communicate()
+    out, err = await cleanup.communicate(proc)
     if proc.returncode != 0 or not target.exists():
         raise RuntimeError(t(f"Bildbearbeitung fehlgeschlagen: {err.decode(errors='replace')[-300:]}",
                              f"Image processing failed: {err.decode(errors='replace')[-300:]}"))
@@ -2061,24 +2279,26 @@ async def _restore(job: Job, ctx: JobContext) -> list[str]:
     return asset_ids
 
 
+def check_audio_length(p: dict[str, Any]) -> None:
+    """Ist das Stück länger, als das Modell kann? Dann eine Meldung mit dem Ausweg statt eines Tons, der nach 47 s zerfällt."""
+    model_id, secs = registry.audio_model_for(p.get("seconds"), p.get("model_id")), float(p.get("seconds") or 0)
+    limit = registry.audio_limit(model_id)
+    if model_id and secs > limit:
+        name = _name(registry.get_entry(model_id) or {"name": model_id})
+        raise ValueError(t(f"{name} schafft höchstens {limit:g} s, verlangt sind {secs:g} s. Kürzer wählen oder Stable Audio 3 "
+                           "Medium nehmen (bis 300 s).",
+                           f"{name} does at most {limit:g} s, {secs:g} s were requested. Choose a shorter length or use "
+                           "Stable Audio 3 Medium (up to 300 s)."))
+
+
 @register("txt2audio")
 async def _txt2audio(job: Job, ctx: JobContext) -> list[str]:
     p = job.params
+    preselect.fill("txt2audio", p)
+    check_audio_length(p)
     return await _run_generation(job, ctx, "audio", {
         "seconds": p.get("seconds"), "lyrics": p.get("lyrics", ""), "bpm": p.get("bpm"),
     })
-
-
-def fill_recommended_size(p: dict[str, Any], entry: dict[str, Any] | None) -> None:
-    """MiniMax H3 ohne Größe (seit 1.9.15): die Vorwahl des Modells samt Qualität statt der allgemeinen 832 × 480 des
-    Schemas. Für den Auftrag (main.generate_video) und seine Schätzung (estimate.one)."""
-    if entry is None or p.get("recommended") is False or not str(entry.get("family") or "").startswith("minimax_h3"):
-        return
-    rec = registry.features_for(entry).get("recommended") or {}
-    if rec.get("size"):
-        p["width"], p["height"] = rec["size"]
-        if p.get("quality") is None and rec.get("quality"):
-            p["quality"] = rec["quality"]
 
 
 def _apply_recommended(p: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
@@ -2173,23 +2393,35 @@ def _check_video_options(p: dict[str, Any], entry: dict[str, Any]) -> None:
 AUDIO_UPLOAD_SUFFIXES = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".opus"}
 
 
-def _stage_audio(asset_id: str) -> tuple[str, float | None]:
-    """Ton-Asset nach ComfyUIs input/ (LoadAudio) und seine Laenge in Sekunden, soweit bekannt:
-    aus den Metadaten der Erzeugung, bei WAV aus dem Dateikopf. Auch ein hochgeladener Ton geht (Nutzer 27.10.:
-    eine schon abgenommene Stimme einem neuen Clip vorgeben, damit sie gleich klingt)."""
+async def _stage_audio(asset_id: str) -> tuple[str, float | None]:
+    """Ton-Asset nach ComfyUIs input/ (LoadAudio) und seine Laenge in Sekunden: aus den Metadaten der Erzeugung, bei WAV
+    aus dem Dateikopf, sonst gemessen (seit 1.9.16; bei MP3, FLAC, OGG und M4A war sie unbekannt, und der Clip behielt
+    die eingestellte Laenge). Auch ein hochgeladener Ton geht (Nutzer 27.10.: eine schon abgenommene Stimme einem neuen
+    Clip vorgeben, damit sie gleich klingt), seit 1.9.16 auch der Ton eines Videos."""
     asset = db.get_asset(asset_id)
     uploaded_audio = (asset is not None and asset.kind == "upload"
                       and Path(asset.filename).suffix.lower() in AUDIO_UPLOAD_SUFFIXES)
-    if asset is None or not (asset.kind == "audio" or uploaded_audio):
+    if asset is None or not (asset.kind == "audio" or uploaded_audio or db.is_video(asset)):
         raise RuntimeError(t(f"Ton nicht gefunden: {asset_id}", f"Audio not found: {asset_id}"))
     src = config.ASSET_DIR / asset.filename
     if not src.exists():
         raise RuntimeError(t(f"Tondatei fehlt: {src}", f"Audio file missing: {src}"))
+    if db.is_video(asset):
+        info = await _video_tool("probe", src)
+        if not info.get("audio"):
+            raise RuntimeError(t("Dieses Video hat keinen Ton, dem das Bild folgen könnte.",
+                                 "This video has no sound the picture could follow."))
+        out = f"nvai_{uuid.uuid4().hex[:8]}.wav"
+        wav = await _video_tool("pad-audio", src, config.COMFY_ROOT / "input" / out, "0", "0")
+        return out, float(wav["seconds"]) or None
     seconds = (asset.meta or {}).get("seconds")
     if seconds is None and src.suffix.lower() == ".wav":
         import wave
         with contextlib.suppress(wave.Error, OSError), wave.open(str(src)) as w:
             seconds = w.getnframes() / float(w.getframerate())
+    if not seconds:
+        with contextlib.suppress(RuntimeError):
+            seconds = (await _video_tool("probe", src)).get("seconds")
     return comfy.stage_input(src), float(seconds) if seconds else None
 
 
@@ -2209,7 +2441,7 @@ async def _video_tool(*args: Any) -> dict[str, Any]:
     proc = await asyncio.create_subprocess_exec(
         str(comfy.comfy_python()), "-I", str(script), *(str(a) for a in args),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    out, err = await proc.communicate()
+    out, err = await cleanup.communicate(proc)
     if proc.returncode != 0:
         raise RuntimeError(t(f"Videowerkzeug fehlgeschlagen: {err.decode(errors='replace')[-300:]}",
                              f"Video tool failed: {err.decode(errors='replace')[-300:]}"))
@@ -2229,7 +2461,7 @@ async def _prepare_extension(job: Job, p: dict[str, Any], entry: dict[str, Any])
             "When extending, the end of the video is the beginning; your own start image, a loop or a given sound "
             "cannot be used with it."))
     source = db.get_asset(p["extend_asset_id"])
-    if source is None or source.kind != "video":
+    if not db.is_video(source):  # seit 1.9.16 auch ein hochgeladenes Video
         raise RuntimeError(t(f"Video nicht gefunden: {p['extend_asset_id']}",
                              f"Video not found: {p['extend_asset_id']}"))
     path = config.ASSET_DIR / source.filename
@@ -2247,12 +2479,11 @@ async def _prepare_extension(job: Job, p: dict[str, Any], entry: dict[str, Any])
         p["fps"] = info["fps"] / 2
     else:
         p["fps"] = info["fps"]
-    p["width"] = max(256, int(info["width"]) // 64 * 64)
-    p["height"] = max(256, int(info["height"]) // 64 * 64)
+    p["width"], p["height"] = preselect.clip_size(int(info["width"]), int(info["height"]), entry)
     if _carry_possible(p):
         await _stage_carry(job, p, source, path)  # seit 0.5.17: die letzte Sekunde statt des letzten Bildes
         return source, path
-    frame = config.DATA_DIR / "tmp" / f"{job.id}_last_frame.png"
+    frame = cleanup.expect(config.DATA_DIR / "tmp" / f"{job.id}_last_frame.png")
     frame.parent.mkdir(parents=True, exist_ok=True)
     # Startbild aus dem verlustfreien Master, sonst wanderten die H.264-Fehler ins neue Stueck
     await _video_tool("last-frame", master_path(source) or path, frame)
@@ -2274,7 +2505,7 @@ async def _stage_carry(job: Job, p: dict[str, Any], source: Any, path: Path) -> 
     """Die letzten LTX25_CARRY_FRAMES Bilder aus dem verlustfreien Master (sonst aus dem MP4) als verlustfreies MP4 in
     ComfyUIs input/; workflows._LTX.carry schreibt sie als erste Latent-Bilder fest."""
     n = workflows.LTX25_CARRY_FRAMES
-    tmp = config.DATA_DIR / "tmp" / f"{job.id}_carry.mp4"
+    tmp = cleanup.expect(config.DATA_DIR / "tmp" / f"{job.id}_carry.mp4")
     tmp.parent.mkdir(parents=True, exist_ok=True)
     await _video_tool("last-frames", master_path(source) or path, tmp, n)
     try:
@@ -2301,7 +2532,7 @@ async def _prepare_chain(job: Job, p: dict[str, Any], entry: dict[str, Any]) -> 
         raise RuntimeError(t("Anschließen geht nicht mit 48 fps, automatischer Länge oder dem Versuchsweg „full“.",
                              "Chaining does not work with 48 fps, automatic length or the experimental “full” path."))
     source = db.get_asset(p["chain_asset_id"])
-    if source is None or source.kind != "video":
+    if not db.is_video(source):
         raise RuntimeError(t(f"Video nicht gefunden: {p['chain_asset_id']}",
                              f"Video not found: {p['chain_asset_id']}"))
     path = config.ASSET_DIR / source.filename
@@ -2312,8 +2543,7 @@ async def _prepare_chain(job: Job, p: dict[str, Any], entry: dict[str, Any]) -> 
         raise RuntimeError(t(f"Das Video hat {info['fps']:g} fps; anschließen geht bis 30 fps.",
                              f"The video has {info['fps']:g} fps; chaining works up to 30 fps."))
     p["fps"] = info["fps"]
-    p["width"] = max(256, int(info["width"]) // 64 * 64)
-    p["height"] = max(256, int(info["height"]) // 64 * 64)
+    p["width"], p["height"] = preselect.clip_size(int(info["width"]), int(info["height"]), entry)
     await _stage_carry(job, p, source, path)
     return source
 
@@ -2333,7 +2563,7 @@ async def _prepare_guide_minimax(ctx: JobContext, p: dict[str, Any], frames: int
     if abs(float(info.get("fps") or 0) - minimax.FPS) > 0.01:
         ctx.progress(0.01, t(f"rechnet das Vorlagenvideo auf {minimax.FPS} fps um",
                              f"converting the guide video to {minimax.FPS} fps"))
-        tmp = config.DATA_DIR / "tmp" / f"guide_{uuid.uuid4().hex[:10]}.mp4"
+        tmp = cleanup.expect(config.DATA_DIR / "tmp" / f"guide_{uuid.uuid4().hex[:10]}.mp4")
         tmp.parent.mkdir(parents=True, exist_ok=True)
         info = await _video_tool("retime", str(path), str(tmp), str(minimax.FPS))
     try:
@@ -2395,7 +2625,9 @@ async def _prepare_layout(ctx: JobContext, p: dict[str, Any], entry: dict[str, A
 async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
     p = job.params
     entry = _resolve_model(p, "video")
+    preselect.fill("txt2video", p, entry)
     wf = entry["workflow"]
+    p["width"], p["height"] = workflows.snap_size(p["width"], wf), workflows.snap_size(p["height"], wf)
     _check_video_options(p, entry)
     if wf in kandinsky6.BUILDERS:
         kandinsky6.prepare(p)  # fest 24 fps, 49 bis 121 Bilder, 10 Schritte
@@ -2412,6 +2644,18 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
 
     # Bild-zu-Video: das Startbild muss in ComfyUIs input/ liegen, damit LoadImage
     # es findet. Der Workflow-Builder bekommt nur den Dateinamen.
+    use = workflows.start_use(entry)
+    if (p.get("image_asset_id") or p.get("start_image")) and use is None:
+        # Bis 1.9.15 rechnete ein reines Text-zu-Video-Modell einfach ohne das Startbild, auch bei „Verlängern“ und
+        # „Anschluss“: ein ganz anderer Clip ohne jeden Hinweis
+        raise RuntimeError(t(
+            f"{_name(entry)} nimmt kein Startbild. Das Bild als Referenz übergeben oder ein Modell mit Startbild wählen.",
+            f"{_name(entry)} takes no start image. Pass the image as a reference or choose a model with a start image.")
+            if registry.features_for(entry).get("references") else t(
+            f"{_name(entry)} rechnet nur aus Text und nimmt kein Startbild. Das Startbild weglassen oder ein Modell mit "
+            "Startbild wählen, etwa LTX-2.5.",
+            f"{_name(entry)} works from text only and takes no start image. Leave the start image out or choose a model "
+            "with a start image, such as LTX-2.5."))
     if p.get("image_asset_id"):
         p["start_image"] = _stage_image(p["image_asset_id"], t("Startbild", "Start image"))
     elif wf in workflows.I2V_WORKFLOWS:
@@ -2431,10 +2675,15 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
                 f"{_name(entry)} nimmt {limit} Referenzbilder.",
                 f"{_name(entry)} takes {limit} reference images."))
         p["reference_images"] = [_stage_image(a, t("Referenzbild", "Reference image")) for a in refs]
+        p["prompt"] = prompt_targets.name_refs(p["prompt"], "picture", len(refs))  # auch „the first image“ (seit 1.9.16)
     recommended = _apply_recommended(p, entry)
     if p.get("quality") == "refine":
         # Breite und Höhe geben das Seitenverhältnis vor, das Ergebnis hat rund 2 MP (tela.refine_sizes)
         from . import tela
+        if p.get("sparse_attention") == "veda":
+            # Bis 1.9.15 rechnete ComfyUI dann einen Durchgang, und am Clip stand „Bestes Bild“
+            raise RuntimeError(t("„Bestes Bild“ rechnet tela, Veda gibt es nur mit ComfyUI: eins von beiden abwählen.",
+                                 "“Best picture” is computed with tela, Veda only works with ComfyUI: deselect one of them."))
         if not tela.refine_ok(entry):
             p["quality"] = None  # Vorwahl aus einer älteren Modellliste; eine eigene Angabe fing die Prüfung oben ab
             recommended.pop("quality", None)
@@ -2462,7 +2711,7 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
     elif p.get("end_image_asset_id"):
         p["end_image"] = _stage_image(p["end_image_asset_id"], t("Endbild", "End image"))
     if p.get("audio_asset_id"):
-        p["audio_input"], seconds = _stage_audio(p["audio_asset_id"])
+        p["audio_input"], seconds = await _stage_audio(p["audio_asset_id"])
         # Vorlauf (seit 1.9.2): so viel Stille vor den Ton, frames hat ihn. Ein Songausschnitt des Studios enthält den
         # Vorlauf schon (audio_lead_included, seit 1.9.5): bis 1.9.4 kam die Stille trotzdem davor, jeder Song-Clip
         # wurde 1,33 s länger (Shorts 12.12.2026: 4,04 s bestellt, 5,71 s gerechnet, über 16 GB, 13–16 statt ~3,5 min)
@@ -2519,6 +2768,7 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
     segment = db.get_asset(ids[0])
     ctx.progress(0.995, t("fügt an", "joining"))
     out_name = f"{Path(segment.filename).stem}_extended.mp4"
+    cleanup.expect(config.ASSET_DIR / out_name)
     crf = p.get("crf") if p.get("crf") is not None else workflows.VIDEO_CRF
     if carry:
         joined = await _video_tool("concat-xfade", source_path, config.ASSET_DIR / segment.filename,
@@ -2533,6 +2783,7 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
     first_master, second_master = master_path(source), master_path(segment)
     if first_master and second_master:
         master_name = f"{Path(segment.filename).stem}_extended_master.mkv"
+        cleanup.expect(config.ASSET_DIR / master_name)
         if carry:
             await _video_tool("concat-xfade-master", first_master, second_master, config.ASSET_DIR / master_name,
                               carry)
@@ -2762,7 +3013,7 @@ async def _talking_photo(job: Job, ctx: JobContext) -> list[str]:
         # Seit 1.8.1 in den Parametern festhalten: Scheitert TalkingHead oder bricht der Nutzer ab, nimmt „Fortsetzen“
         # dieselbe Stimme, statt eine zweite (andere) zu sprechen, die dann neben der ersten am Auftrag hing
         p["audio_asset_id"] = audio_id
-        db.update_job(job.id, params=p)
+        db.update_job(job.id, params={**(db.get_job(job.id) or job).params, "audio_asset_id": audio_id})
     audio = db.get_asset(audio_id)
     audio_path = db.asset_file(audio.filename) if audio is not None else None
     if audio is None or audio_path is None or not audio_path.exists():
@@ -2818,9 +3069,7 @@ async def _tts(job: Job, ctx: JobContext) -> list[str]:
         return await _tts_vulkan(job, ctx, entry)
     worker = mesh_workers.get(entry["workflow"])
     if not worker.is_set_up():
-        raise RuntimeError(t("Die Sprecherstimme ist nicht eingerichtet: „NVAI-open reparieren“ im Startmenü "
-                             "ausführen.", "The narrator voice is not set up: run “Repair NVAI-open” from the "
-                             "Start menu."))
+        raise RuntimeError(worker.setup_hint())
     dirs = {("design" if "VoiceDesign" in f["repo"] else "clone"): registry.file_path(f) for f in entry["files"]}
     ref_path: Path | None = None
     if p.get("voice_asset_id"):
@@ -2836,13 +3085,13 @@ async def _tts(job: Job, ctx: JobContext) -> list[str]:
     ctx.progress(0.05, t(f"starte {worker.name}", f"starting {worker.name}"))
     worker.start(dirs[mode])
     if not await worker.wait_until_ready():
-        raise RuntimeError(t(f"{worker.name} nicht gestartet (Timeout). Details: /api/backend/log?worker={worker.key}",
-                             f"{worker.name} did not start (timeout). Details: /api/backend/log?worker={worker.key}"))
+        raise worker.not_started()
     ctx.progress(0.15, t("spricht", "speaking"))
     out_name = f"{db.new_id('tts')}.wav"
     payload: dict[str, Any] = {
         "mode": mode, "model_path": str(dirs[mode]), "text": p["text"], "language": p.get("language") or "auto",
-        "instruct": p.get("voice") or "", "seed": p.get("seed"), "output_path": str(config.ASSET_DIR / out_name),
+        "instruct": p.get("voice") or "", "seed": p.get("seed"),
+        "output_path": str(cleanup.expect(config.ASSET_DIR / out_name)),
         "lang": i18n.lang(),  # Meldungen des Workers in der Sprache des Auftrags
     }
     if ref_path is not None:
@@ -2901,8 +3150,7 @@ async def _tts_chatterbox(job: Job, ctx: JobContext, entry: dict[str, Any], p: d
     WavLM rund 7 GB Spitze."""
     worker = mesh_workers.CHATTERBOX
     if not worker.is_set_up():
-        raise RuntimeError(t("Chatterbox ist nicht eingerichtet: „NVAI-open reparieren“ im Startmenü ausführen.",
-                             "Chatterbox is not set up: run “Repair NVAI-open” from the Start menu."))
+        raise RuntimeError(worker.setup_hint())
     lang = str(p.get("language") or "auto").lower()
     if lang == "auto":
         raise RuntimeError(t("Chatterbox braucht die Sprache des Textes (language, etwa tr, de oder en).",
@@ -2924,13 +3172,14 @@ async def _tts_chatterbox(job: Job, ctx: JobContext, entry: dict[str, Any], p: d
     ctx.progress(0.05, t(f"starte {worker.name}", f"starting {worker.name}"))
     worker.start(model_dir)
     if not await worker.wait_until_ready():
-        raise RuntimeError(t(f"{worker.name} nicht gestartet (Timeout). Details: /api/backend/log?worker={worker.key}",
-                             f"{worker.name} did not start (timeout). Details: /api/backend/log?worker={worker.key}"))
+        raise worker.not_started()
     ctx.progress(0.15, t(f"spricht {takes} Take(s)", f"speaking {takes} take(s)"))
     out_name = f"{db.new_id('tts')}.wav"
+    for k in range(1, takes):  # weitere Takes heißen _2, _3 …
+        cleanup.expect(config.ASSET_DIR / f"{Path(out_name).stem}_{k + 1}.wav")
     payload: dict[str, Any] = {
         "model_path": str(model_dir), "text": p["text"], "language": lang, "takes": takes,
-        "seed": p.get("seed"), "output_path": str(config.ASSET_DIR / out_name), "lang": i18n.lang(),
+        "seed": p.get("seed"), "output_path": str(cleanup.expect(config.ASSET_DIR / out_name)), "lang": i18n.lang(),
         "exaggeration": float(p.get("exaggeration") or rec.get("exaggeration", 0.5)),
         "cfg_weight": float(p["cfg_weight"] if p.get("cfg_weight") is not None else rec.get("cfg_weight", 0.5)),
         "work_dir": str(config.DATA_DIR / "tmp" / "tts"),
@@ -2991,10 +3240,7 @@ async def _jeveration(job: Job, ctx: JobContext, entry: dict[str, Any]) -> list[
             "To finish a draft, give it as the start image to another image model."))
     worker = mesh_workers.get(entry["workflow"])
     if not worker.is_set_up():
-        raise RuntimeError(t("Jeveration ist nicht eingerichtet: „NVAI-open reparieren“ im Startmenü ausführen "
-                             "(braucht eine NVIDIA-Karte).",
-                             "Jeveration is not set up: run “Repair NVAI-open” from the Start menu (needs an NVIDIA "
-                             "card)."))
+        raise RuntimeError(worker.setup_hint() + t(" (Es braucht eine NVIDIA-Karte ab RTX 30.)", " (It needs an NVIDIA card, RTX 30 or newer.)"))
     model_dir = registry.file_path(entry["files"][0]).parent  # <Modelle>/jeveration mit den vier Unterordnern
 
     # Eine 16-GB-Karte trägt nur ein großes Modell: ComfyUI und die anderen Worker räumen, wenn sie auf derselben liegen
@@ -3011,8 +3257,7 @@ async def _jeveration(job: Job, ctx: JobContext, entry: dict[str, Any]) -> list[
 
     worker.start(model_dir)
     if not await worker.wait_until_ready():
-        raise RuntimeError(t(f"{worker.name} nicht gestartet (Timeout). Details: /api/backend/log?worker={worker.key}",
-                             f"{worker.name} did not start (timeout). Details: /api/backend/log?worker={worker.key}"))
+        raise worker.not_started()
     where = ((await worker.health()) or {}).get("where")
     if where != "gpu":
         ctx.progress(0.05, t("Jeveration lädt", "loading Jeveration") if where is None
@@ -3022,6 +3267,8 @@ async def _jeveration(job: Job, ctx: JobContext, entry: dict[str, Any]) -> list[
     seed = workflows._seed(p)
     seeds = [(seed + i) % 2**53 for i in range(n)]
     prefix = db.new_id("jev")
+    for i in range(n):
+        cleanup.expect(config.ASSET_DIR / f"{prefix}_{i + 1}.png")
     payload = {"prompt": p.get("prompt") or "", "seeds": seeds, "output_dir": str(config.ASSET_DIR),
                "prefix": prefix, "model_dir": str(model_dir), "lang": i18n.lang()}
     try:
@@ -3070,12 +3317,7 @@ async def _img23d(job: Job, ctx: JobContext) -> list[str]:
         raise RuntimeError(t(f"Bilddatei fehlt: {src}", f"Image file missing: {src}"))
 
     if not worker.is_set_up():
-        raise RuntimeError(t(
-            f"{worker.name}-Worker ist nicht eingerichtet. "
-            f"scripts/setup_{worker.key}.ps1 ausfuehren.",
-            f"{worker.name} worker is not set up. "
-            f"Run scripts/setup_{worker.key}.ps1.",
-        ))
+        raise RuntimeError(worker.setup_hint())
 
     # 16 GB tragen nur ein Modell -- auf derselben Karte. Mit eigener 3D-Karte bleibt
     # das Bildmodell geladen.
@@ -3094,15 +3336,12 @@ async def _img23d(job: Job, ctx: JobContext) -> list[str]:
     model_dir = registry.file_path(entry["files"][0])
     worker.start(model_dir)
     if not await worker.wait_until_ready():
-        raise RuntimeError(t(
-            f"{worker.name} nicht gestartet (Timeout). "
-            f"Details: /api/backend/log?worker={worker.key}",
-            f"{worker.name} did not start (timeout). "
-            f"Details: /api/backend/log?worker={worker.key}",
-        ))
+        raise worker.not_started()
 
     ctx.progress(0.15, t("erzeuge Mesh", "generating mesh"))
     out_name = f"{db.new_id('msh')}.glb"
+    cleanup.expect(config.ASSET_DIR / out_name)
+    cleanup.expect(config.ASSET_DIR / f"{Path(out_name).stem}_cutout.png")
     payload: dict[str, Any] = {
         "image_path": str(src),
         "output_path": str(config.ASSET_DIR / out_name),
@@ -3114,7 +3353,8 @@ async def _img23d(job: Job, ctx: JobContext) -> list[str]:
         payload |= {
             "resolution": int(p.get("resolution") or 512),
             "texture_size": int(p.get("texture_size") or 2048),
-            "faces": int(p.get("faces") or 100_000),
+            # -1 heißt „volles Mesh“ und gilt nur für TripoSG; TRELLIS.2 bekam sie über REST als Zielzahl
+            "faces": int(p["faces"]) if int(p.get("faces") or 0) > 0 else 100_000,
             "background_mode": p.get("background_mode") or "birefnet",
             "clean_specks": bool(p.get("clean_specks", True)),
             "speck_ratio": float(p.get("speck_ratio", 0.02)),
@@ -3139,7 +3379,7 @@ async def _img23d(job: Job, ctx: JobContext) -> list[str]:
             kind="image",
             filename=Path(cutout).name,
             job_id=job.id,
-            prompt=t(f"Freistellung fuer {asset.filename}", f"Cutout for {asset.filename}"),
+            prompt=t(f"Freistellung für {asset.filename}", f"Cutout for {asset.filename}"),
             model_id=entry["id"],
             meta={"cutout_for": asset.id, "background_mode": result.get("background_mode")},
         )

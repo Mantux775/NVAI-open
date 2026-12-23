@@ -10,23 +10,10 @@
 import { useState, type MouseEvent } from 'react'
 import { type ModelInfo, type StudioCharacter, type StudioProject, type StudioScene } from '../api'
 import { AddLoraCharacter } from '../components/LoraCharacter'
-import { cardLoras, cardsHeld, cardVisible, loraShort, startCandidates, startImageModel, takesPictures } from '../flow/studio/logic'
+import { VIEW_LABEL as ROLE, cardLoras, cardsHeld, cardVisible, loraShort, startCandidates, startImageModel, takesPictures } from '../flow/studio/logic'
 import { t } from '../i18n'
 import { decimal } from './time'
 
-const ROLE: Record<string, string> = {
-  main: t('Hauptbild', 'Main image'),
-  closeup: t('Nahaufnahme', 'Close-up'),
-  front: t('Vorn', 'Front'),
-  three_quarter: t('Dreiviertel', 'Three-quarter'),
-  profile: t('Profil', 'Profile'),
-  back: t('Rücken', 'Back'),
-  side: t('Seite', 'Side'),
-  rear: t('Hinten', 'Rear'),
-  interior: t('Innenraum', 'Interior'),
-  detail: t('Detail', 'Detail'),
-  sheet: t('Blatt', 'Sheet'),
-}
 /** passt unter das kleine Bild (56 px) */
 const SHORT: Record<string, string> = { main: t('Hauptbild', 'Main'), closeup: t('Nah', 'Close-up'), three_quarter: t('Dreiviertel', '3/4') }
 export const KINDS: { kind: string; label: string }[] = [

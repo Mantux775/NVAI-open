@@ -26,9 +26,9 @@ export interface EstimateItem {
 export const estimateApi = {
   many: (items: EstimateItem[]) =>
     req<{ items: Estimate[] }>('/api/estimate', { method: 'POST', body: JSON.stringify({ items }) }),
-  studio: (projectId: string, sceneIds?: string[] | null) =>
+  studio: (projectId: string, sceneIds?: string[] | null, final = false) =>
     req<{ scenes: Record<string, Estimate> }>(`/api/studio/projects/${projectId}/estimate`, {
-      method: 'POST', body: JSON.stringify({ scene_ids: sceneIds ?? null }),
+      method: 'POST', body: JSON.stringify({ scene_ids: sceneIds ?? null, ...(final ? { final: true } : {}) }),
     }),
 }
 

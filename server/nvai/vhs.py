@@ -28,7 +28,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from . import comfy, config, db, jobs, registry, workflows
+from . import cleanup, comfy, config, db, jobs, registry, workflows
 from .i18n import t
 from .schemas import Job
 
@@ -45,7 +45,7 @@ RIFE_ID = "rife-4.26"   # Takt glaetten (catalog.INTERPOLATE_MODELS)
 # Kodieren (ComfyUI je Abschnitt rund 11 s, RIFE selbst rund 30 Mitten/s); mit KI kommt es zu SeedVR2 dazu
 SMOOTH_SECONDS_PER_FRAME = 0.3
 SMOOTH_WITH_AI_SECONDS_PER_FRAME = 0.05  # mit KI 720p gemessen 1,29 statt 1,26 s je Bild
-PREFERRED_UPSCALE = ("seedvr2-7b-nvfp4", "seedvr2-7b-int8", "seedvr2-3b-nvfp4")
+PREFERRED_UPSCALE = ("seedvr2-7b-nvfp4", "seedvr2-7b-int8", "seedvr2-7b-fp8", "seedvr2-3b-nvfp4", "seedvr2-3b-int8")
 # Steht im Schluessel des Arbeitsordners: Aendert sich die Aufbereitung (Filter, Umrechnung), setzt ein Auftrag nicht
 # mit Teilen der alten fort. 2: Helligkeitsbereich auf Video umgerechnet; 3: Entrauschen nur Helligkeit, neue
 # Farbstufe, Entblocken (28.10. abends)
@@ -94,7 +94,7 @@ async def _run_tool(cmd: str, *args: str, ctx: jobs.JobContext | None = None, ba
                                  f"VHS tool ({cmd}) failed: {err[-500:]}"))
     finally:
         if proc.returncode is None:
-            proc.kill()
+            await cleanup.stop(proc)
     return result
 
 
@@ -324,10 +324,10 @@ async def _clean(job: Job, ctx: jobs.JobContext) -> list[str]:
 def _upscale_entry(p: dict[str, Any]) -> dict[str, Any]:
     if p.get("upscale_model_id"):
         return jobs._resolve_model({"model_id": p["upscale_model_id"]}, "upscale")
-    for mid in PREFERRED_UPSCALE:
-        entry = registry.get_entry(mid)
-        if entry and registry.is_installed(entry):
-            return entry
+    here = [e for e in (registry.get_entry(mid) for mid in PREFERRED_UPSCALE) if e and registry.is_installed(e)]
+    if here:
+        # erst die Fassung, die für diese Karte empfohlen ist (INT8 auf RTX 20-40, FP8 auf RDNA 4)
+        return next((e for e in here if registry.gpu_advice(e).get("recommended")), here[0])
     return jobs._resolve_model({}, "upscale")
 
 

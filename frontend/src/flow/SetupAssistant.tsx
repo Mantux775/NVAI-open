@@ -162,7 +162,7 @@ export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, 
     if (!imageModel) return
     setTest({ state: 'running' })
     try {
-      const job = await api.generateImage({ model_id: imageModel.id, prompt: 'A photograph of a red apple on a wooden table in soft morning light.', seed: 1, batch_size: 1 })
+      const job = await api.generateImage({ model_id: imageModel.id, prompt: 'A photograph of a red apple on a wooden table in soft morning light.', width: 1024, height: 1024, seed: 1, batch_size: 1 })
       const t0 = Date.now()
       for (;;) {
         await new Promise((r) => setTimeout(r, 2000))

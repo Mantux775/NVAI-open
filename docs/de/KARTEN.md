@@ -18,7 +18,7 @@ und Intel Arc. Stand: Dezember 2026.
   Startoptionen): LTX-2.5 INT8 in 1280 × 704, 5 s mit Ton und Startbild, rund 6 Minuten samt Laden; Wan 2.2 I2V A14B in
   720p, 5 s, rund 24 Minuten. Ein 1080p-Clip endete in einem Windows-Absturz (der Rechner war damals übertaktet und läuft
   seitdem ohne stabil; 1080p nicht erneut getestet). Seit 1.6.0 startet LTX-2.5 auf einer Radeon
-  deshalb mit 1280 × 704 in Standardqualität, und „⤡ Hochskalieren“ verdoppelt den fertigen Clip (1080p bleibt wählbar);
+  deshalb mit 1280 × 704 in Standardqualität (1080p bleibt wählbar);
   die Zeitschätzung rechnet dort nicht mehr mit INT8-Attention. Seit 1.6.2 warnt Generieren unter der Formatwahl,
   sobald auf einer Radeon ein größeres Format gewählt ist, und bietet den Weg zurück an:
 
@@ -43,6 +43,8 @@ Seit 1.9.15 prüft NVAI-open bei jedem Start, ob die Karte, für die es eingeric
   „Deine Hardware“.
 - **Die neue Karte braucht keine andere Einrichtung** (RTX 3060 gegen RTX 5090): Es ist nichts zu laden, der Assistent öffnet
   sich einmal und zeigt die Modelle für sie.
+- **Deine Projekte gehen weiter** (seit 1.9.16): Eine Szene oder Charakterkarte mit einem Modell der alten Karte nimmt das
+  Modell der neuen und sagt das dazu; ihre eigene Wahl bleibt gespeichert.
 - **Die Karte fehlt oder hat keinen Treiber:** NVAI-open sagt das, statt still auf dem Prozessor zu rechnen, mit einem Link
   auf die Treiberseite des Herstellers.
 - **Mehrere Karten:** „Auf welcher Karte rechnen?“ an denselben drei Stellen zeigt jede Karte mit ihrem Speicher und ihrem
@@ -91,11 +93,13 @@ Einrichtungsassistent verlinkt den neuen Treiber.
 | Karte | Rechnet mit | Bilder | Video |
 |---|---|---|---|
 | NVIDIA RTX 50 | ComfyUI (CUDA) | Qwen-Image-2512, FLUX 3 Klein, Krea 2 Turbo, MOSS-Image (NVFP4) | LTX-2.5 mit Ton, Wan 2.2 A14B für schnelle Bewegung |
-| NVIDIA RTX 20 bis 40 | ComfyUI (CUDA) | dieselben als INT8 | dieselben |
+| NVIDIA RTX 20 bis 40 | ComfyUI (CUDA) | dieselben als INT8 | dieselben; LTX-2.5 auf RTX 30/40 bis 16 GB als W4A8, sonst INT8 |
 | Radeon RX 9000 mit 16 GB | ComfyUI (ROCm 10) | Qwen-Image (FP8), FLUX 3 Klein (bf16), Krea 2 (FP8), MOSS-Image (bf16), Z-Image (bf16) | LTX-2.5 (INT8) |
 | Radeon RX 9000 mit 8 GB, RX 7000, RX 6600 bis 6950 | ComfyUI (ROCm) | die INT8-Fassungen; mit 8 GB auch die GGUF-Modelle der Vulkan-Karten | LTX-2.5 (INT8); mit 8 GB auch die Videomodelle der Vulkan-Karten |
-| Radeon RX 5000, RX 6500/6400 | Vulkan, ROCm wählbar | **FLUX.2 Klein 4B**, **Z-Image Turbo**, SDXL; FLUX 3 Klein auf Wunsch | **LTX-2.5** mit Ton (ab 32 GB Arbeitsspeicher), Wan 2.1 T2V 1.3B, **Wan 2.2 TI2V 5B** (Startbild), Wan 2.1 VACE 1.3B |
-| Radeon Vega, RX 400/500 (Polaris), Intel Arc | Vulkan | dieselben | dieselben |
+| Radeon RX 5000, RX 6500/6400 | Vulkan, ROCm wählbar | **FLUX.2 Klein 4B**, **Z-Image Turbo**, SDXL; FLUX 3 Klein auf Wunsch (langsam) | **LTX-2.5** mit Ton (ab 32 GB Arbeitsspeicher), Wan 2.1 T2V 1.3B, **Wan 2.2 TI2V 5B** (Startbild), Wan 2.1 VACE 1.3B |
+| Radeon Vega, RX 400/500 (Polaris), Intel Arc | Vulkan | dieselben; ab 15 GB (Arc A770, Arc Pro B70) ist FLUX 3 Klein empfohlen (seit 1.9.16) | dieselben |
+| GeForce GTX 900 und 1000, Titan X/Xp/V (seit 1.9.16) | Vulkan, weil PyTorch sie nicht mehr unterstützt | dieselben | dieselben |
+| GeForce GTX 16 (seit 1.9.16) | Bilder und Videos über Vulkan, Ton und Sprache mit CUDA | dieselben | dieselben |
 
 Fett: neu für diese Karten, als GGUF über stable-diffusion.cpp. Ton und Sprecherstimme laufen auf allen Karten, auf den
 Vulkan-Karten über audio.cpp. 3D braucht NVIDIA, Fotos restaurieren und „Gesicht nachrechnen“ brauchen CUDA oder ROCm.
@@ -103,7 +107,8 @@ Außer den zwei Zeiten oben ist auf Radeons mit ROCm nichts auf echter Hardware 
 
 **INT8-Attention auf Radeon RDNA 3 und 4 (seit 1.6.0, experimentell):** ComfyUIs comfy-kitchen bringt einen eigenen
 INT8-Attention-Kern für Radeons mit Matrix-Einheiten mit. Auf NVIDIA macht er LTX-2.5 1,3-mal und Wan 2.2 A14B 1,75- bis
-1,85-mal so schnell bei gleichwertigem Bild; auf einer Radeon hat ihn in NVAI-open noch niemand gemessen. Auf solchen
+1,85-mal so schnell bei gleichwertigem Bild; auf einer RX 9060 XT liefen beide damit durch, an und aus verglichen hat es
+auf einer Radeon noch niemand. Auf solchen
 Karten zeigt das Klappmenü der Speicher-Anzeige oben einen Schalter „INT8-Attention · RDNA 4“ (bzw. RDNA 3); treten
 Fehler auf, wieder ausschalten. Tester können die Startoptionen ihrer Karte mit
 [scripts/amd_measure.py](../../scripts/amd_measure.py) messen: Es rechnet dieselben kurzen Aufträge mit jeder Variante,

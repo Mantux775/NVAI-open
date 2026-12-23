@@ -4,7 +4,7 @@
 // unter der Modellwahl beim Generieren). Daten: GET /api/hardware (server/nvai/hardware.py, hardware.json).
 
 import { useEffect, useState } from 'react'
-import { api, type CardSetup, type HardwareInfo } from '../api'
+import { api, type CardSetup, type HardwareDevice, type HardwareInfo } from '../api'
 import { CardChangeBox } from './CardChange'
 import { EngineChoice, engineShort, useEngine } from './EngineChoice'
 import { GpuPicker, useGpusChanged } from './GpuPicker'
@@ -62,17 +62,23 @@ const TASK: Record<string, string> = {
   upscale_5s: t('je 5-s-Video', 'per 5 s video'),
 }
 
-function pathText(path: string | null): string {
+function pathText(path: string | null, d: HardwareDevice): string {
   if (path === 'fp4') return t('RTX 50 mit FP4-Einheiten: Die NVFP4-Fassungen sind hier am schnellsten und deshalb empfohlen.',
     'RTX 50 with FP4 units: the NVFP4 versions are fastest here and therefore recommended.')
   if (path === 'int8' || path === 'fp16') return t('Ohne FP4-Einheiten: Die INT8-Fassungen sind auf dieser Karte am schnellsten und deshalb empfohlen.',
     'No FP4 units: the INT8 versions are fastest on this card and therefore recommended.')
+  if (path === 'fp32') return t('Ohne Tensor-Einheiten (GTX 16): Bilder und Videos rechnen am besten mit den GGUF-Modellen über Vulkan, Ton und Sprache mit CUDA.',
+    'No tensor cores (GTX 16): images and videos compute best with the GGUF models through Vulkan, sound and speech with CUDA.')
   if (path === 'vulkan') return t('Ohne CUDA und ROCm rechnen Bilder und Videos hier über die Vulkan-Engine. Die Zeiten sind aus Messungen der Kartenklasse grob geschätzt.',
     'Without CUDA and ROCm, images and videos compute through the Vulkan engine here. The times are rough estimates from measurements of the card class.')
-  if (path === 'amd') return t('Radeon mit ROCm: Empfohlen sind die FP8-Fassungen (RDNA 4) bzw. bf16 (RDNA 3). Die Zeiten sind grob geschätzt.',
-    'Radeon with ROCm: the FP8 versions (RDNA 4) or bf16 (RDNA 3) are recommended. The times are rough estimates.')
-  return t('Die Karte steht nicht im Katalog: Empfohlen wird nach Speicher und Architektur, die Zeiten gelten für eine RTX 5060 Ti.',
-    'The card is not in the catalog: recommendations follow memory and architecture, the times are for an RTX 5060 Ti.')
+  // wie registry._amd_advice: FP8 und bf16 nur auf RDNA 4 ab 15 GB, alle anderen Radeons INT8
+  if (path === 'amd') return (d.arch ?? '').startsWith('RDNA 4') && (d.vram_gb ?? 0) >= 15
+    ? t('Radeon mit ROCm (RDNA 4): Empfohlen sind bei Bildern die FP8- bzw. bf16-Fassungen, bei Videos INT8. Die Zeiten sind grob geschätzt.',
+      'Radeon with ROCm (RDNA 4): the FP8 or bf16 versions are recommended for images, INT8 for videos. The times are rough estimates.')
+    : t('Radeon mit ROCm: Empfohlen sind die INT8-Fassungen. Die Zeiten sind grob geschätzt.',
+      'Radeon with ROCm: the INT8 versions are recommended. The times are rough estimates.')
+  return t('Die Karte steht nicht im Katalog: Empfohlen wird nach Speicher und Architektur, die Zeiten sind nach der Bauart vorsichtig geschätzt.',
+    'The card is not in the catalog: recommendations follow memory and architecture, the times are cautious estimates by card generation.')
 }
 
 /** Abschnitt „Deine Hardware“ unter „Modelle“, zugeklappt wie die Speicherorte. Steckt eine andere Karte im Rechner als bei
@@ -107,15 +113,15 @@ export function HardwareSection({ card, onSwitching, onSetup }: {
           <p>{d.name
             ? <>{d.name}{d.vram_gb ? `, ${Math.round(d.vram_gb)} GB` : ''}{d.catalog_id ? ` (${t('im Hardware-Katalog', 'in the hardware catalog')}: ${d.arch}${d.laptop ? t(', Laptop', ', laptop') : ''})` : ` (${t('nicht im Katalog', 'not in the catalog')})`}.</>
             : t('Es wurde keine Grafikkarte erkannt.', 'No graphics card was detected.')}</p>
-          <p>{pathText(d.catalog_id || d.path === 'vulkan' ? d.path : null)}</p>
+          <p>{pathText(d.catalog_id || d.path === 'vulkan' ? d.path : null, d)}</p>
           {d.speed && !isRef && (
             <p>{t(`Geschätzt etwa ${d.speed.toLocaleString('de-DE')}-mal so schnell wie die RTX 5060 Ti 16 GB, auf der die Zeiten gemessen sind.`,
               `Estimated at about ${d.speed}× the speed of the RTX 5060 Ti 16 GB the times were measured on.`)}</p>
           )}
           {isRef && <p>{t('Auf genau dieser Karte sind die Zeiten gemessen.', 'The times were measured on exactly this card.')}</p>}
           {d.uncertain && <p className="muted">{t('Einige Werte dieser Karte sind im Katalog als unsicher markiert.', 'Some values of this card are marked as uncertain in the catalog.')}</p>}
-          <p className="muted">{t(`Die Zeiten an den Modellen gelten für einen typischen Auftrag. Der Katalog kennt ${hw.catalog.devices} Grafikkarten und Chips (NVIDIA RTX 20 bis 50, AMD Radeon, Apple Silicon), mit Quellen.`,
-            `The times on the models are for a typical job. The catalog knows ${hw.catalog.devices} graphics cards and chips (NVIDIA RTX 20 to 50, AMD Radeon, Apple silicon), with sources.`)}</p>
+          <p className="muted">{t(`Die Zeiten an den Modellen gelten für einen typischen Auftrag. Der Katalog kennt ${hw.catalog.devices} Grafikkarten und Chips (NVIDIA GTX 900 bis RTX 50, AMD Radeon, Apple Silicon), mit Quellen.`,
+            `The times on the models are for a typical job. The catalog knows ${hw.catalog.devices} graphics cards and chips (NVIDIA GTX 900 to RTX 50, AMD Radeon, Apple silicon), with sources.`)}</p>
         </div>
       )}
     </section>

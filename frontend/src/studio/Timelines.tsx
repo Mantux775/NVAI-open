@@ -75,6 +75,8 @@ export const TRANSITION_LABEL: Record<string, string> = {
   wipe: t('Wischblende', 'Wipe'),
 }
 
+/** Wo der Rahmen beginnt, bestimmt, was er wählt */
+type MarqueeArea = 'edit' | 'text' | 'lanes' | 'markers'
 type DragKind = 'scene-move' | 'scene-end' | 'clip-move' | 'clip-start' | 'clip-end' | 'marker' | 'playhead' | 'marquee' | 'transition-end'
   | 'text-move' | 'text-start' | 'text-end'
 interface Drag {
@@ -88,7 +90,7 @@ interface Drag {
   shift: number // Spurversatz beim Verschieben von Clips
   moved: boolean
   snapAt: number | null
-  area?: 'edit' | 'lanes' | 'markers'
+  area?: MarqueeArea
   additive?: boolean
   x1?: number
   y1?: number
@@ -365,7 +367,8 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
     } else if (drag.kind === 'clip-start') {
       const c = p.clips.find((x) => x.id === drag.id)!
       ;({ delta, at: snapAt } = settle([c.start]))
-      const earliest = c.start - Math.floor(c.in / clipSpeed(c)) // nicht vor den Anfang des Materials
+      // nicht vor den Anfang des Materials; ein Standbild hat keinen
+      const earliest = media(c)?.kind === 'image' ? 0 : c.start - Math.floor(c.in / clipSpeed(c))
       delta = Math.max(earliest - c.start, Math.min(delta, clipLength(c) - frame))
     } else if (drag.kind === 'clip-end') {
       const c = p.clips.find((x) => x.id === drag.id)!
@@ -489,7 +492,7 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
 
   // ------------------------------------------------------------------------------- Rahmen aufziehen
 
-  const startMarquee = (e: RPointerEvent, area: 'edit' | 'lanes' | 'markers') => {
+  const startMarquee = (e: RPointerEvent, area: MarqueeArea) => {
     if (e.target !== e.currentTarget || e.button !== 0 || tool !== 'select') return
     begin(e, 'marquee', '', [], { area, additive: e.shiftKey || e.ctrlKey || e.metaKey, x1: e.clientX, y1: e.clientY })
   }
@@ -500,7 +503,8 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
       return
     }
     const box = { l: Math.min(d.x0, d.x1!), r: Math.max(d.x0, d.x1!), t: Math.min(d.y0, d.y1!), b: Math.max(d.y0, d.y1!) }
-    const [type, attr]: [SelType, string] = d.area === 'edit' ? ['clip', 'clipId'] : d.area === 'lanes' ? ['scene', 'sceneId'] : ['marker', 'markerId']
+    const [type, attr]: [SelType, string] = d.area === 'edit' ? ['clip', 'clipId'] : d.area === 'text' ? ['text', 'textId']
+      : d.area === 'lanes' ? ['scene', 'sceneId'] : ['marker', 'markerId']
     let hits: string[] = []
     scroll.current?.querySelectorAll<HTMLElement>(`[data-${attr.replace(/[A-Z]/g, (x) => '-' + x.toLowerCase())}]`).forEach((el) => {
       const r = el.getBoundingClientRect()
@@ -570,8 +574,9 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
 
   const addScene = async (e: RMouseEvent, lane: StudioLane) => {
     if (e.target !== e.currentTarget) return
-    // Musik und Geräusche ohne Länge: Der Server nimmt die Filmlänge bzw. 4 s (seit 0.5.30)
-    const duration_s = lane === 'video' ? 5 : lane === 'voice' ? 10 : undefined
+    // Ton ohne Länge: Der Server nimmt für Musik die Filmlänge, für Geräusche 4 s (seit 0.5.30), für einen Satz den Rest
+    // der Videoszene darüber (seit 1.9.16)
+    const duration_s = lane === 'video' ? 5 : undefined
     const r = await onCommand('scene.add', { lane, start: snapPoint(timeAt(e.clientX), magnet || e.shiftKey), duration_s })
     if (r?.id) onSelect({ type: 'scene', id: r.id })
   }
@@ -625,7 +630,8 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
       onDragOver={acceptAsset}
       onDrop={(e) => dropOnScene(e, s)}
     >
-      {s.lane === 'video' && thumb(s.take)}
+      {/* ohne Take das Startbild (seit 1.9.16), wie auf der Szenenkarte */}
+      {s.lane === 'video' && thumb(s.take ?? s.params?.image_asset_id)}
       <span className="st-label">
         <b>{s.title || t('Szene', 'Scene')}</b> {s.prompt}
       </span>
@@ -908,7 +914,7 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
             {
               className: `st-body st-track st-text-track${tr.hidden ? ' st-hidden' : ''}`,
               'data-track': tr.id,
-              onPointerDown: (e: RPointerEvent) => startMarquee(e, 'edit'),
+              onPointerDown: (e: RPointerEvent) => startMarquee(e, 'text'),
               onDoubleClick: (e: RMouseEvent) => e.target === e.currentTarget && addText(e, tr.id),
               onContextMenu: (e: RMouseEvent) => e.target === e.currentTarget && menuAt(e, { kind: 'track', track: tr.id, at: snapFrame(p, timeAt(e.clientX)) }),
               title: t('Doppelklick: Textblock einfügen · Rechtsklick: Menü', 'Double-click: add a text block · Right-click: menu'),

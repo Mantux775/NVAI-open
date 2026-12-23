@@ -73,7 +73,8 @@ Der Prompt:
 
 Einstellungen: 1344 × 768, 192 Bilder (8 s), die vorgewählten 20 Schritte mit sol-attn und INT8-Attention. Das Blocking
 geht in halber Größe ein (672 × 384); in voller Größe wäre die Sequenz fast doppelt so lang. **31 min auf 16 GB**,
-danach verdoppelt „⤡ Hochskalieren“ auf 2688 × 1536 in rund 2 min.
+gemessen in ComfyUI (tela, die Vorgabe auf RTX 30/40/50, ist mit Blocking noch nicht gemessen). „⤡ Hochskalieren“ würde
+auf 2688 × 1536 verdoppeln (rund 2 min), rundete an einem schnell bewegten Clip aber Kanten und erfand Inhalte.
 
 ![Oben das graue Blocking, unten MiniMax H3 mit dem Blocking als Video 1 und zwei Charakterblättern, fünf Momente der 8 s](../images/minimax-blocking.jpg)
 

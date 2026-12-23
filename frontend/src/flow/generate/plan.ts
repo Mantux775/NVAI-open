@@ -90,6 +90,18 @@ export function finishPlan(job: Job, asset: Asset, model: ModelInfo, lora: Model
  *  (MiniMax H3 in 1080p auf 16 GB: 73 Bilder in 1090 s, 15,3 GB). Größere Karten sind nicht gemessen. */
 export const FINAL_FULL_LENGTH_GB = 23
 
+/** Finalformat im Seitenverhältnis des Entwurfs (seit 1.9.16; vorher wurde hochkant und quadratisch bei LTX-2.5 quer):
+ *  16:9 und 9:16 das Format des Modells, sonst so viele Bildpunkte auf seinem Raster von 64. MiniMax „Bestes Bild“ nimmt
+ *  die Größe nur als Seitenverhältnis und rechnet rund 2 MP. */
+export function finalSize(w: number, h: number, final: { w: number; h: number; quality?: string }): { width: number; height: number } {
+  const ratio = Math.max(w, h) / Math.max(1, Math.min(w, h))
+  if (!h || Math.abs(ratio / (final.w / final.h) - 1) < 0.06) return h > w ? { width: final.h, height: final.w } : { width: final.w, height: final.h }
+  if (final.quality === 'refine') return { width: w, height: h }
+  const k = Math.min(final.w / Math.max(w, h), Math.sqrt((final.w * final.h) / (w * h)))
+  const side = (x: number) => Math.max(256, Math.floor((x * k + 1) / 64) * 64)
+  return { width: side(w), height: side(h) }
+}
+
 /** „⇧ Final“ (Nutzer 27.11.2026: „schnell 768, dann 1080 final rechnen, als empfehlung“): derselbe Auftrag im
  *  Finalformat des Modells (features.draft_final) mit dem Seed des Entwurfs; DFR nur, wenn das Modell es gerade kann.
  *  Gibt null zurück, wenn das Video schon im Finalformat ist oder das Modell kein Entwurf/Final kennt; `capped` nennt
@@ -99,15 +111,20 @@ export function finalPlan(job: Job, asset: Asset, model: ModelInfo | undefined, 
   const df = model?.features?.draft_final
   const w = Number(asset.meta?.width) || 0
   if (!df || job.kind !== 'txt2video' || !w || Math.max(w, Number(asset.meta?.height) || 0) >= df.final.w) return null
+  // Ein verlängertes Video behält das Format seiner Vorlage: Ein zweiter Lauf käme genauso heraus
+  if (job.params?.extend_asset_id) return null
+  // Über dem, was auf dieser Karte sicher läuft (Radeons: LTX-2.5 bis 1280 × 704), nicht anbieten
+  const max = model?.features?.size_caution?.max
+  if (max && df.final.w * df.final.h > max[0] * max[1]) return null
   const frames = Number(job.params?.frames) || 0
   const limit = vramMb / 1024 >= FINAL_FULL_LENGTH_GB ? 0 : df.final_max_frames ?? 0
   const capped = limit && frames > limit ? limit : null
-  const quality = df.final.quality === 'dfr' && !model?.features?.dfr ? 'standard' : df.final.quality
-  // MiniMax „Bestes Bild“ (seit 1.9.15) rechnet jedes Seitenverhältnis: das des Entwurfs behalten (hochkant blieb quer)
-  const h = Number(asset.meta?.height) || 0
-  const turned = df.final.quality === 'refine' && h > w
+  // Endbild, Schleife, Layout und Anschluss rechnet LTX-2.5 ohne DFR (bis 1.9.15 brach „⇧ Final“ dort ab)
+  const plain = ['loop', 'end_image_asset_id', 'guide_asset_id'].some((k) => job.params?.[k])
+  const quality = df.final.quality === 'dfr' && (!model?.features?.dfr || plain) ? 'standard' : df.final.quality
+  const size = finalSize(w, Number(asset.meta?.height) || 0, df.final)
   const params = rerunParams(job, {
-    width: turned ? df.final.h : df.final.w, height: turned ? df.final.w : df.final.h,
+    ...size,
     seed: asset.meta?.seed ?? null, recommended: false,
     ...(quality ? { quality } : {}), ...(capped ? { frames: capped } : {}),
   })

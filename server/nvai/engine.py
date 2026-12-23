@@ -45,7 +45,7 @@ from typing import Any, Callable
 
 import httpx
 
-from . import config, gpu
+from . import config, gpu, memo
 from .i18n import t
 
 FILE = config.DATA_DIR / "engine.json"
@@ -98,6 +98,10 @@ _task: asyncio.Task[None] | None = None
 
 
 def load() -> dict[str, Any]:
+    return dict(memo.value("engine.load", _load))  # Kopie: Aufrufer ändern und speichern sie
+
+
+def _load() -> dict[str, Any]:
     s: dict[str, Any] = {"engine": "auto", "sdcpp_backend": "auto", "minimax_engine": "auto"}
     try:
         saved = json.loads(FILE.read_text(encoding="utf-8"))
@@ -116,7 +120,7 @@ def _save(s: dict[str, Any]) -> None:
 
 
 def compatible() -> dict[str, list[str]]:
-    """Was auf diesem Rechner laeuft. ComfyUI rechnet auf der Karte nur mit CUDA (NVIDIA) oder ROCm (Radeon ab RX 6000,
+    """Was auf diesem Rechner laeuft. ComfyUI rechnet auf der Karte nur mit CUDA (NVIDIA ab GTX 16) oder ROCm (Radeon ab RX 6000,
     seit 0.5.38 auch RX 5000 und RX 6500/6400 als Wahl neben Vulkan); sd.cpp gibt es fuer Windows als CUDA- (nur NVIDIA)
     und Vulkan-Programm. Ohne Karte, die Vulkan kann, bleibt nur Auto (ComfyUI auf dem Prozessor)."""
     if sys.platform != "win32":
@@ -257,7 +261,8 @@ def recheck_card() -> None:
         return
     note["vulkan"] = {"ok": True, "device": dev[1], "index": dev[0]}
     if note.get("mode") == "cpu" and card_change.needed(card) == "vulkan":
-        note.update(cards=[card["name"]], reason="no_cuda_rocm" if card["vendor"] == "intel" else "amd_unsupported")
+        note.update(cards=[card["name"]], reason={"intel": "no_cuda_rocm", "nvidia": "nvidia_unsupported"}.get(
+            card["vendor"], "amd_unsupported"))
     (config.DATA_DIR / "gpu_mode.json").write_text(json.dumps(note, ensure_ascii=False), encoding="utf-8")
     s = load()
     if any(s.pop(k, None) is not None for k in ("vulkan_index", "vulkan_no_card", "audio_no_card")):

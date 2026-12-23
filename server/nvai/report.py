@@ -113,7 +113,7 @@ def _driver() -> str:
     if gpu.vendor() in (None, "", "nvidia"):
         try:
             out = subprocess.run(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
-                                 capture_output=True, text=True, timeout=8,
+                                 capture_output=True, text=True, errors="replace", timeout=8,
                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if out.returncode == 0 and out.stdout.strip():
                 return "NVIDIA " + out.stdout.strip().splitlines()[0]
@@ -274,7 +274,7 @@ def _windows_events() -> list[str]:
         return []
     try:
         proc = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _EVENTS_PS],
-                              capture_output=True, text=True, timeout=25,
+                              capture_output=True, text=True, errors="replace", timeout=25,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         import json
         data = json.loads(proc.stdout.strip() or "[]")

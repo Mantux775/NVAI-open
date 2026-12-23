@@ -75,6 +75,13 @@ class MeshWorker:
     def is_set_up(self) -> bool:
         return self.python().exists() and (self.repo_root / self.package_dir).is_dir()
 
+    def setup_hint(self) -> str:
+        """Der Satz, wenn der Worker fehlt: was fehlt und wie man es einrichtet."""
+        from . import folders
+        hint = folders.setup_hint(self.key)
+        return hint if self.name in hint or hint.startswith("3D") else t(
+            f"{self.name} ist nicht eingerichtet. {hint}", f"{self.name} is not set up. {hint}")
+
     async def _port_open(self, timeout: float = 0.25) -> bool:
         """Schneller Portcheck. Unter Windows wartet ein Verbindungsversuch auf einen geschlossenen Port rund 2 s
         (gemessen 2.11.2026: 2,0-2,1 s je Worker); _ensure_backend fragt vor jedem Bild-, Video- und Tonauftrag alle
@@ -136,10 +143,7 @@ class MeshWorker:
                 return self._proc
         py = self.python()
         if not py.exists():
-            raise RuntimeError(t(
-                f"{self.name}-venv fehlt: {py}\nBitte scripts/setup_{self.key}.ps1 ausfuehren.",
-                f"{self.name} venv missing: {py}\nPlease run scripts/setup_{self.key}.ps1.",
-            ))
+            raise RuntimeError(self.setup_hint())
         config.ensure_dirs()
         # Ausgabe in eine Datei, nicht in eine Pipe: die liefe sonst voll und
         # der Prozess blockierte beim Schreiben.
@@ -194,15 +198,14 @@ class MeshWorker:
             if await self.is_running():
                 return True
             if self._proc is not None and self._proc.poll() is not None:
-                code, tail = self._proc.returncode, self.log_tail(15)
-                raise RuntimeError(t(
-                    f"{self.name}-Worker beendet (Code {code}).\n"
-                    f"Letzte Logzeilen:\n{tail}",
-                    f"{self.name} worker exited (code {code}).\n"
-                    f"Last log lines:\n{tail}",
-                ))
+                raise self.not_started()
             await asyncio.sleep(2.0)
         return False
+
+    def not_started(self) -> RuntimeError:
+        from . import failure
+        ended = self._proc is None or self._proc.poll() is not None
+        return failure.Explained(failure.not_started(self.name, logtail.last_run(self.log_path), ended))
 
     async def unload(self) -> None:
         try:
@@ -234,11 +237,8 @@ class MeshWorker:
         await asyncio.sleep(0.3)  # beim Abbrechen setzt stop() _proc gleich nach dem Prozessende auf None
         if self._proc is not proc or proc.poll() is None:
             return None
-        lines = logtail.tail(self.log_path, 200)
-        starts = [i for i, line in enumerate(lines) if line.startswith("Start 20")]
-        tail = "\n".join(lines[starts[-1] + 1 if starts else 0:][-12:])  # nur dieser Lauf, nicht der davor
-        return t(f"{self.name} ist beim Rechnen abgestürzt (Code {proc.returncode}). Letzte Logzeilen:\n{tail}",
-                 f"{self.name} crashed while computing (code {proc.returncode}). Last log lines:\n{tail}")
+        from . import failure
+        return failure.crashed(self.name, logtail.last_run(self.log_path))  # nur dieser Lauf, nicht der davor
 
     async def generate(self, payload: dict[str, Any], timeout: float = 2400.0) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=timeout) as c:
@@ -248,7 +248,9 @@ class MeshWorker:
                 crash = None if isinstance(exc, httpx.TimeoutException) else await self._crash_text()
                 if crash is None:
                     raise
-                raise WorkerError(crash, 500) from exc
+                err = WorkerError(crash, 500)
+                err.explained = True  # der Text sagt schon, was los ist (failure.text)
+                raise err from exc
             if r.status_code >= 400:
                 detail = r.text
                 if r.headers.get("content-type", "").startswith("application/json"):
@@ -356,7 +358,7 @@ BY_WORKFLOW: dict[str, MeshWorker] = {
 def get(workflow: str) -> MeshWorker:
     worker = BY_WORKFLOW.get(workflow)
     if worker is None:
-        raise RuntimeError(t(f"Kein Mesh-Worker fuer Workflow '{workflow}'",
+        raise RuntimeError(t(f"Kein Mesh-Worker für Workflow '{workflow}'",
                              f"No mesh worker for workflow '{workflow}'"))
     return worker
 

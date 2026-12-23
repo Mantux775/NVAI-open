@@ -211,18 +211,19 @@ def reconcile(text: str, locked: list[dict]) -> str:
 
 def build_graph(upsampler_file: str, system_key: str, user_text: str,
                 ref_images: list[str], system_text: str | None = None,
-                presence_penalty: float | None = None) -> dict[str, Any]:
+                presence_penalty: float | None = None, clip_type: str = "flux3") -> dict[str, Any]:
     """ComfyUI-Graph, der nur die Beschreibung erzeugt. PreviewAny liefert den Text
     als UI-Ausgabe zurueck (comfy.run_text_workflow).
 
     Nachgebaut nach ComfyUIs Vorlagen image_flux3_klein_*: CLIPLoader Typ "flux3"
     laedt auch den Upsampler, TextGenerate traegt den Systemprompt. system_text ersetzt
-    BFLs Systemprompt (Video, Audio, 3D: prompt_targets.py).
+    BFLs Systemprompt (Video, Audio, 3D: prompt_targets.py). clip_type: Qwen3-VL-4B braucht "stable_diffusion", damit
+    ComfyUI seine eigene Chat-Vorlage nimmt; mit "flux3" kam in 4 von 5 Faellen nichts zurueck.
     """
     task = "i2i" if ref_images else "t2i"
     graph: dict[str, Any] = {
         "1": {"class_type": "CLIPLoader", "inputs": {
-            "clip_name": upsampler_file, "type": "flux3", "device": "default"}},
+            "clip_name": upsampler_file, "type": clip_type, "device": "default"}},
         "2": {"class_type": "PrimitiveStringMultiline", "inputs": {"value": system_text or PROMPTS[system_key]}},
         "3": {"class_type": "TextGenerate", "inputs": {
             "clip": ["1", 0], "prompt": user_text, "max_length": MAX_TOKENS,

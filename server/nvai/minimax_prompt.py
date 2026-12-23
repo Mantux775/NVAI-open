@@ -110,6 +110,21 @@ _SIGN = re.compile(r"\b(signs?|signboard|labels?|labell?ed|lettering|letters|ban
                    r"(?:招牌|标牌|牌子|海报|标语|写着|写有)[^。！？“”「」]{0,20}$", re.I)
 
 
+def lettering(sentence: str) -> bool:
+    """Steht alles in Anführungszeichen in diesem Satz als Schrift im Bild (Schild, Etikett), nicht als Rede?"""
+    found = list(_QUOTE.finditer(sentence))
+    return bool(found) and all(_SIGN.search(sentence[max(0, m.start() - 70):m.start()]) for m in found)
+
+
+def first_shot(text: str) -> str:
+    """Die erste Einstellung eines Prompts im MiniMax-Format als Fließtext, für ein Startbild (seit 1.9.16): ohne
+    Feldnamen, Ton und Musik, ohne Sprecherkennung; für Gesprochenes steht nur noch „“.“, der Satz fällt damit weg."""
+    body = text.split(FIELD, 1)[-1].lstrip(" :")
+    body = re.split(r"(?:overall_soundscape|non_diegetic_music)\s*:", body, maxsplit=1)[0]
+    shot = re.split(r"\[Shot\s*(?:[2-9]|1\d)\]", re.sub(r"^\s*\[Shot\s*1\]\s*", "", body), maxsplit=1)[0]
+    return " ".join(re.sub(r"\s*\(S\d\)", "", _D_BLOCK.sub("“.” ", shot)).split())
+
+
 def _sentences(text: str) -> tuple[list[str], list[str]]:
     """Sätze, mit Gesprochenem als Platzhalter \\x00n\\x00 und Schrift im Bild als \\x02n\\x02 (Satzzeichen darin trennen sonst
     mitten im Zitat)."""
@@ -400,7 +415,7 @@ def for_job(entry: dict[str, Any], p: dict[str, Any]) -> tuple[str | None, dict[
     if p.get("ripple") or not prompt.strip() or " || " in prompt:
         return None, {}
     first = bool(p.get("start_image") or p.get("image_asset_id"))
-    last = bool(p.get("end_image") or p.get("end_image_asset_id"))
+    last = bool(p.get("end_image") or p.get("end_image_asset_id") or p.get("loop"))
     frames = int(p.get("frames") or getattr(minimax, "DEFAULT_FRAMES", 124))
     seconds = frames / float(p.get("fps") or 24)
     if is_h3(prompt):

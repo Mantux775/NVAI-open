@@ -31,6 +31,10 @@ import av
 import cv2
 import numpy as np
 
+sys.path.append(str(Path(__file__).resolve().parent))   # -I lässt den eigenen Ordner weg; upright liegt hier
+import upright as up  # noqa: E402
+import video_color as vc  # noqa: E402
+
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".mxf", ".mts"}
 
 
@@ -85,7 +89,7 @@ def video_frame(path: str, t: float) -> tuple[np.ndarray, float]:
                 break
         if last is None:
             raise ValueError("video without frames")
-        return last.to_ndarray(format="rgb24"), dur
+        return up.upright(last).to_ndarray(format="rgb24"), dur
 
 
 def hex_rgb(value: str) -> tuple[int, int, int]:
@@ -528,11 +532,12 @@ def run_video(s: dict[str, Any]) -> dict[str, Any]:
         total = int(vin.frames or round(dur * float(fps))) or 1
         ain = c.streams.audio[0] if c.streams.audio else None
         bgc = av.open(bg_path) if bg_still is None else None
-        bg_iter = bgc.decode(video=0) if bgc is not None else None
+        bg_iter = up.frames(bgc) if bgc is not None else None
         with av.open(s["out"], "w", options={"movflags": "+faststart"}) as dst:
             vs = dst.add_stream("libx264", rate=fps)
             vs.width, vs.height, vs.pix_fmt = width, height, "yuv420p"
             vs.options = {"crf": f"{float(s.get('crf', 12)):g}", "preset": "medium"}
+            yuv = vc.Yuv709(vs)
             ast = resampler = None
             acount = 0
             rate = 48000
@@ -557,7 +562,7 @@ def run_video(s: dict[str, Any]) -> dict[str, Any]:
                         return last_bg[0]
                     bgc.close()
                     bgc = av.open(bg_path)
-                    bg_iter = bgc.decode(video=0)
+                    bg_iter = up.frames(bgc)
                 return last_bg[0]
 
             def put_audio(frames: list[Any]) -> None:
@@ -574,7 +579,7 @@ def run_video(s: dict[str, Any]) -> dict[str, Any]:
             def flush() -> None:
                 nonlocal n
                 for out in pool.map(_work, batch):
-                    vf = av.VideoFrame.from_ndarray(out, format="rgb24").reformat(format="yuv420p")
+                    vf = yuv(av.VideoFrame.from_ndarray(out, format="rgb24"))
                     vf.pts = n
                     vf.time_base = 1 / fps
                     n += 1
@@ -587,7 +592,7 @@ def run_video(s: dict[str, Any]) -> dict[str, Any]:
             for packet in c.demux(*streams):
                 for frame in packet.decode():
                     if isinstance(frame, av.VideoFrame):
-                        batch.append((frame.to_ndarray(format="rgb24"), next_bg()))
+                        batch.append((up.upright(frame).to_ndarray(format="rgb24"), next_bg()))
                         if len(batch) >= workers * 3:
                             flush()
                     elif ast is not None:

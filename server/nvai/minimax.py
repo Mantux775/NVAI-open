@@ -61,6 +61,7 @@ FPS = 24
 # MiniMaxH3ImageToVideo: 17k+5 Bilder, trainiert auf rund 124 bis 362 (5 bis 15 s bei 24 fps).
 FRAME_STEP, FRAME_REST = 17, 5
 DEFAULT_FRAMES, MAX_FRAMES = 124, 362
+MIN_FRAMES = FRAME_STEP + FRAME_REST  # 22; 5 nahm die API nie an (mindestens 9), kurze Szenen im Studio scheiterten daran
 # Vorlage: res_multistep, simple, 20 Schritte ohne CFG (das Modell ist CFG-destilliert); mit der Turbo-LoRA 8.
 STEPS, TURBO_STEPS = 20, 8
 TURBO = "turbo"
@@ -144,9 +145,12 @@ TEMPO_NOTE_EN = " · tends to slow motion: describe the pace in the prompt"
 
 FEATURES: dict[str, Any] = {
     "start_image": "optional",
+    # FL2VA heißt „first and last frame to video and audio“: Endbild und Schleife (das Startbild auch als Endbild), seit
+    # 1.9.16 angeschlossen
+    "end_image": True, "loop": True,
     "negative_prompt": False,       # rechnet bei CFG 1 ohne Negativprompt, das Feld täuschte eine Wirkung vor
     "fps": FPS, "max_seconds": 15,
-    "default_frames": DEFAULT_FRAMES, "min_frames": FRAME_REST, "max_frames": MAX_FRAMES,
+    "default_frames": DEFAULT_FRAMES, "min_frames": MIN_FRAMES, "max_frames": MAX_FRAMES,
     "frame_step": FRAME_STEP, "frame_rule": "17k+5",
     "sparse_attention": SPARSE_METHODS, "int8_attention": True, "min_compute": MIN_COMPUTE,
     "sizes": SIZES, "draft_final": DRAFT_FINAL,
@@ -240,7 +244,7 @@ FEATURES_REF: dict[str, Any] = {
     "recommended": {"size": BEST_SIZE, "sparse_attention": "sol-attn", "int8_attention": True},
     "references": REF_LIMIT,
     "fps": FPS, "max_seconds": 15,
-    "default_frames": DEFAULT_FRAMES, "min_frames": FRAME_REST, "max_frames": MAX_FRAMES,
+    "default_frames": DEFAULT_FRAMES, "min_frames": MIN_FRAMES, "max_frames": MAX_FRAMES,
     "frame_step": FRAME_STEP, "frame_rule": "17k+5",
     "sparse_attention": SPARSE_METHODS, "int8_attention": True, "min_compute": MIN_COMPUTE,
     "sizes": SIZES, "draft_final": DRAFT_FINAL,
@@ -448,16 +452,17 @@ MODELS: list[dict[str, Any]] = [
             "MiniMax, Juli 2026. Ein Transformer erzeugt Bild und Stereoton (32 kHz) in einem Durchgang: Stimmen, "
             "Geräusche und Musik. Das volle Modell hat 33 Mrd. Parameter; eingebaut ist die beschnittene Fassung "
             "(pruned, laut Dateigröße rund 20 Mrd.) in INT8. Text-Encoder ist Qwen3-VL-32B (NVFP4). Die offenen "
-            "Gewichte rechnen bis 768p (kurze Seite), 5 bis 15 s, 24 fps; 2K gibt es nur über MiniMax' API. Diese "
-            "Fassung (FL2VA) nimmt Text und auf Wunsch ein Startbild.\n\n"
+            "Gewichte sind auf 768p (kurze Seite) trainiert, 5 bis 15 s, 24 fps. Diese Fassung (FL2VA) nimmt Text und "
+            "auf Wunsch ein Startbild und ein Endbild.\n\n"
+            "„Bestes Bild“ (vorgewählt, sobald die zwei Zusatzdateien da sind) rechnet einen Entwurf in 1280 × 704 und "
+            "danach NVIDIAs Refiner in 1920 × 1056. Gemessen mit tela auf einer RTX 5060 Ti 16 GB, 5,2 s: 6:35 min, ein "
+            "Durchgang in 1344 × 768 266 s (NVFP4) bzw. 306 s (INT8), in ComfyUI 532 s.\n\n"
             "Graph nach ComfyUIs Vorlage video_minimax_h3_t2v: 20 Schritte res_multistep ohne CFG. Die Turbo-LoRAs "
             "(8 Schritte) rechnen doppelt so schnell, werden aber nicht empfohlen: In 1080p fehlten damit "
             "Nebenhandlung und viel vom Ton. Länge auf dem Raster 17k+5 Bilder (124 = 5,2 s).\n\n"
-            "Gemessen auf einer RTX 5060 Ti 16 GB: 9,4 s in 1344 × 576 mit 20 Schritten in 37 min, rund 107 s "
-            "je Schritt, Grafikspeicher 14,9 GB, freier Arbeitsspeicher nie unter 31,8 GB (von 64). LTX-2.5 brauchte "
-            "für dieselbe Szene in 1920 × 832 rund 7 min. Im Test folgte MiniMax der Beschreibung genauer als "
-            "LTX-2.5. Fremd gemessen: 5 s in 864 × 480 rund 633 s, in 960 × 544 rund 809 s. Berichte: Gesichter "
-            "zerfallen in weiten Einstellungen; nach jeder Prompt-Änderung lädt ComfyUI das Modell neu von der Platte."
+            "Im Test folgte MiniMax der Beschreibung genauer als LTX-2.5. Gesichter zerfallen in weiten Einstellungen: "
+            "Köpfe ab rund 200 Pixeln Breite planen. In ComfyUI (Karten ohne tela) brauchten 9,4 s in 1344 × 576 auf der "
+            "RTX 5060 Ti 37 min, und nach jeder Prompt-Änderung lädt ComfyUI das Modell neu von der Platte."
         ),
         "pros": ["Video mit Stereoton (Stimmen, Geräusche, Musik)",
                  "Bestes Bild in 1080p: zwei Durchgänge mit NVIDIAs Refiner, 5,2 s in 6,6 min (RTX 5060 Ti, mit tela)",
@@ -465,10 +470,11 @@ MODELS: list[dict[str, Any]] = [
                  "Folgte im Test der Beschreibung genauer als LTX-2.5",
                  "16 statt 20 Schritte sparen ein Fünftel (in 1080p praktisch dasselbe Video)"],
         "cons": ["Lizenz: ohne eigene Lizenz von MiniMax in der EU, Großbritannien, Südkorea und den USA verboten, "
-                 "auch privat; Ergebnisse nicht veröffentlichen",
+                 "auch privat und samt der Ergebnisse",
                  "Rund 37 GB Download",
                  "In ComfyUI langsam (8 statt 4 bis 5 min für 5,2 s in 1344 × 768)",
-                 "Ein Durchgang trägt nur bis 768p; „Bestes Bild“ braucht zwei Zusatzdateien (4,5 GB) und tela",
+                 "„Bestes Bild“ braucht zwei Zusatzdateien (4,5 GB) und tela; ein Durchgang in 1080p bringt kaum mehr "
+                 "Detail als 768p",
                  "Ruhiger als LTX-2.5: Köpfe, Körper und Mimik bewegen sich deutlich weniger",
                  "Gesichter zerfallen in weiten Einstellungen (Bericht)"],
         "features": FEATURES,
@@ -511,7 +517,8 @@ MODELS: list[dict[str, Any]] = [
             "Seit 1.8.5 nimmt sie dazu ein Vorlagenvideo (Weg „Layout/Blocking“): Ein graues Blocking, etwa aus Blender, "
             "gibt Kamera, Timing und Bewegung vor, die Referenzbilder Figuren und Look; im Prompt heißt es <Video 1>. "
             "Andere Bildraten rechnet NVAI-open auf 24 fps um, der Clip ist höchstens so lang wie das Video.\n\n"
-            "Gemessen auf einer RTX 5060 Ti 16 GB: 9,4 s in 1344 × 576 in 37 min. Ein Gesicht aus zwei Referenzbildern "
+            "Gemessen auf einer RTX 5060 Ti 16 GB: 5,2 s in 768 × 1344 mit vier Referenzbildern in 300 s (tela, "
+            "NVFP4); in ComfyUI 9,4 s in 1344 × 576 in 37 min. Ein Gesicht aus zwei Referenzbildern "
             "blieb im Test über den ganzen Clip gleich; der Hintergrund einer Referenz wanderte ins Bild. "
             "Text-Encoder und VAEs teilt sie mit der FL2VA-Fassung; geladen wird nur der eigene Transformer (21 GB)."
         ),
@@ -520,8 +527,8 @@ MODELS: list[dict[str, Any]] = [
                  "Video mit Stereoton in einem Durchgang", "Bis zu 9 Referenzbilder",
                  "Kamera und Bewegung aus einem Vorlagenvideo (graues Blocking)"],
         "cons": ["Lizenz: ohne eigene Lizenz von MiniMax in der EU, Großbritannien, Südkorea und den USA verboten, "
-                 "auch privat; Ergebnisse nicht veröffentlichen",
-                 "Weitere 21 GB", "Langsam: 37 min für 9,4 s in 1344 × 576",
+                 "auch privat und samt der Ergebnisse",
+                 "Weitere 21 GB", "In ComfyUI langsam: 37 min für 9,4 s in 1344 × 576",
                  "Reagiert stark auf die Wortwahl (laut Vorlage)",
                  "Hintergrund einer Referenz kann ins Bild wandern (Test)"],
         "features": FEATURES_REF,
@@ -559,7 +566,7 @@ MODELS: list[dict[str, Any]] = [
         ),
         "pros": ["8 Schritte und Video Sparse Attention fest eingebaut", "Video mit Stereoton in einem Durchgang"],
         "cons": ["Lizenz: ohne eigene Lizenz von MiniMax in der EU, Großbritannien, Südkorea und den USA verboten, "
-                 "auch privat; Ergebnisse nicht veröffentlichen",
+                 "auch privat und samt der Ergebnisse",
                  "Weitere 22 GB", "Etwas schwächere Bewegung und schwächerer Ton (laut ComfyUI)",
                  "Keine Referenzbilder"],
         "features": FEATURES_FAST,
@@ -602,7 +609,7 @@ MODELS: list[dict[str, Any]] = [
         "pros": ["6 Schritte statt 20, ohne Turbo-LoRA", "Figur oder Gesicht aus bis zu 9 Referenzbildern",
                  "Video mit Stereoton in einem Durchgang"],
         "cons": ["Lizenz: ohne eigene Lizenz von MiniMax in der EU, Großbritannien, Südkorea und den USA verboten, "
-                 "auch privat; Ergebnisse nicht veröffentlichen",
+                 "auch privat und samt der Ergebnisse",
                  "Weitere 34 GB (bf16)", "Version 0.1, keine LoRAs"],
         "features": FEATURES_TINY,
     },
@@ -616,18 +623,18 @@ EN: dict[str, dict[str, Any]] = {
         "description": (
             "MiniMax, July 2026. A transformer makes picture and stereo sound (32 kHz) in one pass: voices, sound "
             "effects and music. The full model has 33B parameters; built in is the pruned version (about 20B going "
-            "by the file size) in INT8. The text encoder is Qwen3-VL-32B (NVFP4). The open weights go up to 768p "
-            "(short side), 5 to 15 s, 24 fps; 2K only through MiniMax' API. This version (FL2VA) takes text and "
-            "optionally a start image.\n\n"
+            "by the file size) in INT8. The text encoder is Qwen3-VL-32B (NVFP4). The open weights are trained at 768p "
+            "(short side), 5 to 15 s, 24 fps. This version (FL2VA) takes text and optionally a start image and an end "
+            "image.\n\n"
+            "“Best picture” (preselected once its two extra files are there) computes a draft at 1280 × 704 and then "
+            "NVIDIA's refiner at 1920 × 1056. Measured with tela on an RTX 5060 Ti 16 GB, 5.2 s: 6:35 min, one pass at "
+            "1344 × 768 266 s (NVFP4) or 306 s (INT8), in ComfyUI 532 s.\n\n"
             "Graph after ComfyUI's template video_minimax_h3_t2v: 20 steps of res_multistep without CFG. The turbo "
             "LoRAs (8 steps) render twice as fast but are not recommended: at 1080p they lost side action and much "
             "of the sound. Length on the 17k+5 frame grid (124 = 5.2 s).\n\n"
-            "Measured on an RTX 5060 Ti 16 GB: 9.4 s at 1344 × 576 with 20 steps in 37 min, about "
-            "107 s per step, 14.9 GB of graphics memory, free system memory never below 31.8 GB (of 64). LTX-2.5 "
-            "took about 7 min for the same scene at 1920 × 832. In the test MiniMax followed the description more "
-            "closely than LTX-2.5. Measured by others: 5 s at 864 × 480 about 633 s, at 960 × 544 about 809 s. "
-            "Reports: faces fall apart in wide shots; after every prompt change ComfyUI loads the model from disk "
-            "again."
+            "In the test MiniMax followed the description more closely than LTX-2.5. Faces fall apart in wide shots: "
+            "plan heads about 200 pixels wide or more. In ComfyUI (cards without tela) 9.4 s at 1344 × 576 took 37 min "
+            "on the RTX 5060 Ti, and after every prompt change ComfyUI loads the model from disk again."
         ),
         "pros": ["Video with stereo sound (voices, effects, music)",
                  "Best picture in 1080p: two passes with NVIDIA's refiner, 5.2 s in 6.6 min (RTX 5060 Ti, with tela)",
@@ -635,10 +642,11 @@ EN: dict[str, dict[str, Any]] = {
                  "Followed the description more closely than LTX-2.5 in the test",
                  "16 instead of 20 steps save a fifth (at 1080p practically the same video)"],
         "cons": ["License: prohibited in the EU, the UK, South Korea and the USA without a separate license from "
-                 "MiniMax, private use included; do not publish results",
+                 "MiniMax, private use and the results included",
                  "About 37 GB download",
                  "Slow in ComfyUI (8 instead of 4 to 5 min for 5.2 s at 1344 × 768)",
-                 "One pass is only enough up to 768p; “Best picture” needs two extra files (4.5 GB) and tela",
+                 "“Best picture” needs two extra files (4.5 GB) and tela; one pass at 1080p brings hardly more detail "
+                 "than 768p",
                  "Calmer than LTX-2.5: heads, bodies and faces move clearly less",
                  "Faces fall apart in wide shots (report)"],
         "warning": WARNING_EN,
@@ -668,7 +676,8 @@ EN: dict[str, dict[str, Any]] = {
             "Blender, sets the camera, timing and motion, the reference images the characters and the look; the "
             "prompt calls it <Video 1>. NVAI-open converts other frame rates to 24 fps; the clip is at most as long "
             "as the video.\n\n"
-            "Measured on an RTX 5060 Ti 16 GB: 9.4 s at 1344 × 576 in 37 min. A face from two reference images "
+            "Measured on an RTX 5060 Ti 16 GB: 5.2 s at 768 × 1344 with four reference images in 300 s (tela, NVFP4); in "
+            "ComfyUI 9.4 s at 1344 × 576 in 37 min. A face from two reference images "
             "stayed the same through the whole clip in the test; the background of one reference moved into the "
             "picture. It shares the text encoder and the VAEs with the FL2VA version; only its own transformer "
             "(21 GB) is downloaded."
@@ -678,8 +687,8 @@ EN: dict[str, dict[str, Any]] = {
                  "Video with stereo sound in one pass", "Up to 9 reference images",
                  "Camera and motion from a guide video (grey blocking)"],
         "cons": ["License: prohibited in the EU, the UK, South Korea and the USA without a separate license from "
-                 "MiniMax, private use included; do not publish results",
-                 "Another 21 GB", "Slow: 37 min for 9.4 s at 1344 × 576",
+                 "MiniMax, private use and the results included",
+                 "Another 21 GB", "Slow in ComfyUI: 37 min for 9.4 s at 1344 × 576",
                  "Reacts strongly to wording (says the template)",
                  "The background of a reference can move into the picture (test)"],
         "warning": WARNING_EN,
@@ -711,7 +720,7 @@ EN[MODEL_ID_FAST] = {
     ),
     "pros": ["8 steps and video sparse attention built in", "Video with stereo sound in one pass"],
     "cons": ["License: prohibited in the EU, the UK, South Korea and the USA without a separate license from MiniMax, "
-             "private use included; do not publish results",
+             "private use and the results included",
              "Another 22 GB", "Slightly weaker motion and sound (says ComfyUI)", "No reference images"],
     "warning": WARNING_EN, "license_badge": LICENSE_BADGE_EN, "output_badge": OUTPUT_BADGE_EN,
     "features": {"prompt_hint": (
@@ -810,13 +819,13 @@ EN[MODEL_ID_TINY] = {
     "pros": ["6 steps instead of 20, without a turbo LoRA", "A character or face from up to 9 reference images",
              "Video with stereo sound in one pass"],
     "cons": ["License: prohibited in the EU, the UK, South Korea and the USA without a separate license from MiniMax, "
-             "private use included; do not publish results",
+             "private use and the results included",
              "Another 34 GB (bf16)", "Version 0.1, no LoRAs"],
     "features": {"prompt_hint": (
         "As with the reference version: address the references in the prompt as <Picture 1>, <Picture 2> … and say "
         "what each one sets; then scene, action, camera and sound. No start image. The steps are fixed at 6 (the "
         "checkpoint is distilled to them)." + TEMPO_HINT_EN)},
-    "warning": WARNING_EN, "license_badge": LICENSE_BADGE_EN,
+    "warning": WARNING_EN, "license_badge": LICENSE_BADGE_EN, "output_badge": OUTPUT_BADGE_EN,
 }
 # Gemessene Zeiten auch auf Englisch (registry.localized fuehrt features zusammen)
 for _id in [MODEL_ID, MODEL_ID_REF, MODEL_ID_FAST, MODEL_ID_TINY] + [e["id"] for e in TURBO_LORAS]:
@@ -902,16 +911,39 @@ def _sparse(g: dict[str, Any], model: list[Any], p: dict[str, Any], turbo: dict[
     return ["1a", 0]
 
 
-def _head(entry: dict[str, Any], p: dict[str, Any], workflow: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Gemeinsamer Anfang beider Wege: Pruefungen, Format auf dem 32er-Raster, Laenge auf 17k+5, die vier Lader."""
-    from . import workflows as wf  # erst hier: workflows laedt diese Datei beim Import
+def check(entry: dict[str, Any], p: dict[str, Any]) -> None:
+    """Prüfungen vor der Rechnung, gemeinsam für ComfyUI und tela (seit 1.9.16): tela rechnete bis dahin mit 16 fps
+    bestellte Clips mit 24, 8 Schritte ohne Turbo-LoRA und die Referenz-Fassung ohne Referenz, ohne etwas zu sagen."""
+    from . import registry
 
     fps = float(p.get("fps") or FPS)
     if abs(fps - FPS) > 0.01:
         raise ValueError(t(f"MiniMax H3 rechnet mit {FPS} fps; bitte fps={FPS} angeben.",
                            f"MiniMax H3 runs at {FPS} fps; please pass fps={FPS}."))
+    if entry.get("workflow") in (WORKFLOW_REF, WORKFLOW_TINY):
+        if not p.get("reference_images") and not p.get("guide_video"):
+            raise ValueError(t("Die Referenz-Fassung braucht mindestens ein Referenzbild (reference_asset_ids) oder ein "
+                               "Vorlagenvideo (guide_asset_id).",
+                               "The reference version needs at least one reference image (reference_asset_ids) or a "
+                               "guide video (guide_asset_id)."))
+        if p.get("start_image"):
+            raise ValueError(t("Die Referenz-Fassung nimmt kein Startbild; das Bild als Referenz übergeben.",
+                               "The reference version takes no start image; pass the image as a reference."))
+        return
     turbo = _turbo(entry, p)
-    v = {"seed": wf._seed(p), "fps": fps,
+    steps = _steps(turbo, p)
+    if steps <= TURBO_STEPS and not turbo and not registry.optional_status(entry).get(TURBO):
+        raise ValueError(t(f"Für {steps} Schritte fehlt die Turbo-LoRA; ohne sie {STEPS} Schritte.",
+                           f"{steps} steps need the turbo LoRA; without it use {STEPS} steps."))
+
+
+def _head(entry: dict[str, Any], p: dict[str, Any], workflow: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Gemeinsamer Anfang beider Wege: Pruefungen, Format auf dem 32er-Raster, Laenge auf 17k+5, die vier Lader."""
+    from . import workflows as wf  # erst hier: workflows laedt diese Datei beim Import
+
+    check(entry, p)
+    turbo = _turbo(entry, p)
+    v = {"seed": wf._seed(p), "fps": FPS,
          "width": max(256, int(p.get("width") or BEST_SIZE[0]) // 32 * 32),
          "height": max(256, int(p.get("height") or BEST_SIZE[1]) // 32 * 32),
          "frames": wf.normalize_frames(int(p.get("frames") or DEFAULT_FRAMES), workflow),
@@ -972,9 +1004,6 @@ def build(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int
     g, v = _head(entry, p, WORKFLOW)
     # Die eingebaute Turbo-LoRA (ComfyUIs Vorlage) nur ohne am Auftrag gewaehlte Turbo-LoRA
     turbo = v["steps"] <= TURBO_STEPS and not v["turbo"]
-    if turbo and not registry.optional_status(entry).get(TURBO):
-        raise ValueError(t(f"Für {v['steps']} Schritte fehlt die Turbo-LoRA; ohne sie {STEPS} Schritte.",
-                           f"{v['steps']} steps need the turbo LoRA; without it use {STEPS} steps."))
     model: list[Any] = ["1", 0]
     if turbo:
         g["5"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
@@ -989,6 +1018,12 @@ def build(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int
             "image": ["6", 0], "upscale_method": "lanczos", "width": v["width"], "height": v["height"],
             "crop": "center"}}
         cond["first_frame"] = ["7", 0]
+    if p.get("end_image"):
+        g["6e"] = {"class_type": "LoadImage", "inputs": {"image": p["end_image"]}}
+        g["7e"] = {"class_type": "ImageScale", "inputs": {
+            "image": ["6e", 0], "upscale_method": "lanczos", "width": v["width"], "height": v["height"],
+            "crop": "center"}}
+        cond["last_frame"] = ["7e", 0]
     g["8"] = {"class_type": "MiniMaxH3ImageToVideo", "inputs": cond}
     model = _sparse(g, _attention(g, _shift(g, model, v["turbo"]), p), p, v["turbo"])
     _tail(g, v, p, model, v["turbo"].get("scheduler") or "simple")
@@ -1065,14 +1100,6 @@ def build_ref(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any],
     dazu ein Vorlagenvideo als ref_videos.ref_video_0 (<Video 1>), das Kamera und Bewegung vorgibt."""
     refs = p.get("reference_images") or []
     guide = p.get("guide_video")
-    if not refs and not guide:
-        raise ValueError(t("Die Referenz-Fassung braucht mindestens ein Referenzbild (reference_asset_ids) oder ein "
-                           "Vorlagenvideo (guide_asset_id).",
-                           "The reference version needs at least one reference image (reference_asset_ids) or a "
-                           "guide video (guide_asset_id)."))
-    if p.get("start_image"):
-        raise ValueError(t("Die Referenz-Fassung nimmt kein Startbild; das Bild als Referenz übergeben.",
-                           "The reference version takes no start image; pass the image as a reference."))
     g, v = _head(entry, p, WORKFLOW_REF)
     turbo = v["turbo"]
     # Mit Turbo-LoRA die Referenzgroesse ihres Trainings ("match"), sonst volle Groesse fuer staerkere Identitaet
@@ -1214,7 +1241,7 @@ MODELS.append({
              "6 Schritte ohne CFG",
              "Character-Swap-LoRA: eine Person im Bild gegen eine Figur tauschen, Pose und Licht bleiben"],
     "cons": ["Lizenz: ohne eigene Lizenz von MiniMax in der EU, Großbritannien, Südkorea und den USA nicht erlaubt, "
-             "auch privat; Ergebnisse nicht veröffentlichen",
+             "auch privat und samt der Ergebnisse",
              "Großer Download: Text-Encoder 15,7 GB (mit dem H3-Video geteilt), Modell 12,5 GB",
              "Text-Encoder und Modell passen zusammen nicht in 16 GB: rund 7 GB weichen in den geteilten Speicher "
              "aus, zwei Bilder in 1920 × 1088 brauchten 149–165 s (FLUX 3: 116–119 s)",
@@ -1306,7 +1333,7 @@ EN[MODEL_ID_IMAGE] = {
              "6 steps without CFG",
              "Character swap LoRA: replace a person in a picture with a character, pose and light stay"],
     "cons": ["License: not allowed in the EU, the UK, South Korea or the USA without a license of your own from "
-             "MiniMax, private use included; do not publish results",
+             "MiniMax, private use and the results included",
              "Large download: text encoder 15.7 GB (shared with the H3 video model), model 12.5 GB",
              "Text encoder and model do not fit into 16 GB together: about 7 GB spill into shared memory, two "
              "pictures at 1920 × 1088 took 149–165 s (FLUX 3: 116–119 s)",

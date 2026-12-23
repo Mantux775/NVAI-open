@@ -43,6 +43,9 @@ from PIL import Image, ImageFilter, ImageOps
 from scipy.signal import lfilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "comfy_nodes"))
+sys.path.append(str(Path(__file__).resolve().parent))   # -I lässt den eigenen Ordner weg; upright liegt hier
+import upright as up  # noqa: E402
+import video_color as vc  # noqa: E402
 import nvai_audio  # noqa: E402  (Limiter, gleiche Kurve wie beim Erzeugen)
 
 ENCODERS = {
@@ -229,6 +232,7 @@ class VideoSource:
         self.position = t
 
     def _convert(self, frame: av.VideoFrame) -> np.ndarray:
+        frame = up.upright(frame)
         nw, nh = target_size(frame.width, frame.height, self.width, self.height)
         if (nw, nh) == (frame.width, frame.height):
             img = frame.to_ndarray(format="rgb24")  # nur abschneiden, kein Neuabtasten
@@ -391,6 +395,22 @@ DUCK_DB = -10.0          # Musik unter Sprache: um 10 dB leiser
 DUCK_THRESHOLD_DB = -40.0  # Sprache zählt ab −40 dBFS (Spitze je 20 ms)
 DUCK_LEAD, DUCK_HOLD = 0.25, 0.35  # so viel früher absenken, so lange nach dem Satz halten (s)
 DUCK_ATTACK, DUCK_RELEASE = 0.12, 0.6  # Zeitkonstanten der Absenkung und der Rückkehr (s)
+
+
+# So kurze Lücken zwischen zwei Clips einer Spur sind nie gewollt (seit 1.9.16): Das letzte Bild bleibt stehen, statt ein
+# schwarzes aufblitzen zu lassen, etwa bei einer 5,2-s-Szene mit den 124 Bildern (5,167 s) von MiniMax H3.
+HOLD_S = 0.06
+
+
+def end_frames(clips: list[dict[str, Any]], fps: Any) -> list[int]:
+    """Bild, vor dem jeder Clip endet; über eine Lücke bis HOLD_S reicht er bis zum nächsten Clip seiner Spur."""
+    out = []
+    for c in clips:
+        end = c["start"] + length_of(c)
+        after = min((o["start"] for o in clips if o is not c and o["track"] == c["track"] and o["start"] > end - 1e-6),
+                    default=None)
+        out.append(round((after if after is not None and after - end <= HOLD_S else end) * fps))
+    return out
 
 
 def duck_gain(voice: np.ndarray, rate: int) -> np.ndarray:
@@ -771,13 +791,15 @@ def render(plan: dict[str, Any], out_path: str, preview_path: str | None = None)
             sources[i] = (ImageSource if c["media"] == "image" else VideoSource)(c["path"], width, height)
         return sources[i]
 
+    ends = end_frames(plan["clips"], fps)
+
     def active(track: str, t: float) -> int | None:
         # bildgenau: Ein Clip deckt die Bilder round(start · fps) bis vor round(ende · fps). Ein Start, der nicht aufs
         # Bildraster fällt (clip.move start_s=2.96 hinter einem Clip, der bei Bild 71 = 2,958 s endet), gab vorher ein
         # schwarzes Bild
         n = round(t * fps)
         for i, c in enumerate(plan["clips"]):
-            if c["track"] == track and round(c["start"] * fps) <= n < round((c["start"] + length_of(c)) * fps):
+            if c["track"] == track and round(c["start"] * fps) <= n < ends[i]:
                 return i
         return None
 
@@ -807,6 +829,8 @@ def render(plan: dict[str, Any], out_path: str, preview_path: str | None = None)
             c = plan["clips"][i]
             local = max(0.0, t - c["start"])  # bis zu einem halben Bild vor einem krummen Start: erstes Bild
             media_t = c["in"] + local * speed_of(c)
+            if local >= length_of(c):  # gehaltenes Bild (end_frames): nichts hinter dem Schnitt zeigen
+                media_t = max(c["in"], c["out"] - 0.5 * speed_of(c) / float(fps))
             img = source(i).frame_at(media_t)
             if img is None:
                 continue
@@ -861,6 +885,7 @@ class Sink:
                            options={"movflags": "+faststart"} if container in ("mp4", "mov") else {})
         self.vs = self.dst.add_stream(encoder, rate=fps)
         self.vs.width, self.vs.height, self.vs.pix_fmt = width, height, PIX_FMT.get(codec, "yuv420p")
+        self.yuv = vc.Yuv709(self.vs) if self.vs.pix_fmt.startswith("yuv") else None  # FFV1 bleibt RGB
         if bitrate:
             self.vs.bit_rate = int(bitrate)
         self.vs.options = _encoder_options(encoder, bitrate)
@@ -898,6 +923,8 @@ class Sink:
 
     def video(self, rgb: np.ndarray, index: int) -> None:
         frame = av.VideoFrame.from_ndarray(rgb, format="rgb24")
+        if self.yuv is not None:
+            frame = self.yuv(frame)
         frame.pts = index
         frame.time_base = 1 / self.fps
         for pkt in self.vs.encode(frame):

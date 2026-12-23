@@ -29,6 +29,21 @@ def managed() -> bool:
     return bool(config._INSTALLED)  # noqa: SLF001 - bewusst dieselbe Quelle wie config
 
 
+def setup_hint(key: str) -> str:
+    """Wie man einen fehlenden Baustein einrichtet (triposg, trellis2, comfyui, qwen3tts, chatterbox, jeveration). Bis
+    1.9.15 nannte die installierte Fassung Skripte, die es nur im Quelltext gibt."""
+    script = config.ROOT / "scripts" / f"setup_{key}.ps1"
+    if not managed() and script.exists():
+        return t(f"scripts\\{script.name} ausführen.", f"Run scripts\\{script.name}.")
+    if key == "trellis2":
+        return t("TRELLIS.2 (mit Texturen) rechnet nur in einer Installation aus dem Quelltext. Das Setup bringt TripoSG mit.",
+                 "TRELLIS.2 (with textures) only computes in an installation from source. The setup brings TripoSG along.")
+    if key == "triposg" and not (config.TRIPOSG_ROOT / "triposg").is_dir():
+        return t("3D ist hier nicht installiert: Das Setup von NVAI-open noch einmal ausführen und „Vollständige Installation“ "
+                 "wählen.", "3D is not installed here: run the NVAI-open setup again and choose \"Full installation\".")
+    return t("„NVAI-open reparieren“ im Startmenü ausführen.", "Run \"Repair NVAI-open\" from the Start menu.")
+
+
 def env_override() -> list[str]:
     """Gesetzte Umgebungsvariablen gehen der Registry vor -- dann hilft hier kein Speichern."""
     reg = config._INSTALLED  # noqa: SLF001
@@ -119,7 +134,7 @@ def browse(initial: str | None) -> str | None:
     )
     try:
         out = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script],
-                             capture_output=True, text=True, encoding="utf-8", timeout=600,
+                             capture_output=True, text=True, errors="replace", encoding="utf-8", timeout=600,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.SubprocessError):
         return None

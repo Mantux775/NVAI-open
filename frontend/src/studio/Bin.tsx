@@ -106,6 +106,7 @@ function VideoThumb({ url }: { url: string }) {
 
 function Thumb({ a }: { a: Asset }) {
   const kind = mediaKind(a)
+  if (a.missing) return <span className="st-bin-audio st-bin-gone">{t('Datei fehlt', 'File missing')}</span>
   if (kind === 'image') return <img src={a.thumb_url ?? a.url} alt="" draggable={false} loading="lazy" />
   const url = previewUrl(a)
   if (kind === 'video' && !url) return <span className="st-bin-audio st-bin-ext">{a.filename.split('.').pop()?.toUpperCase()}</span>
@@ -121,6 +122,8 @@ interface Props {
   /** Das offene Projekt und sein Ordner: Beim Wechsel öffnet die Liste diesen Ordner */
   projectId: string
   home?: string
+  /** Eigener Name eines Bilds im Projekt („Ben · Rücken“), sonst gilt der Prompt */
+  nameOf?: (id: string) => string | null
   onOpen: (a: Asset) => void
   onDeleted: (id: string) => void
   /** Einträge des Rechtsklick-Menüs, die das Studio beisteuert (an eine Spur senden …) */
@@ -131,7 +134,7 @@ interface Props {
   onTall?: () => void
 }
 
-export function Bin({ refreshKey, selectedId, usedIds, projectId, home, onOpen, onDeleted, menuItems, onMenu, tall, onTall }: Props) {
+export function Bin({ refreshKey, selectedId, usedIds, projectId, home, nameOf, onOpen, onDeleted, menuItems, onMenu, tall, onTall }: Props) {
   const [assets, setAssets] = useState<Asset[]>([])
   const [folders, setFolders] = useState<AssetFolder[]>([])
   // Material aus Modellen, deren Ergebnisse nicht veröffentlicht werden dürfen (output_badge): rote Marke
@@ -165,7 +168,7 @@ export function Bin({ refreshKey, selectedId, usedIds, projectId, home, onOpen, 
       api.assetFolders().then((list) => my === ask.current && setFolders(list)).catch(() => {})
     }
     api
-      .assetPage({ media: filter, q: search || undefined, folder: search ? undefined : cwd, limit, offset })
+      .assetPage({ media: filter, q: search || undefined, folder: search ? undefined : cwd, limit, offset, gone: true })
       .then((list) => {
         if (my !== ask.current) return
         const next = append ? [...assets, ...list.filter((a) => !assets.some((x) => x.id === a.id))] : list
@@ -356,9 +359,10 @@ export function Bin({ refreshKey, selectedId, usedIds, projectId, home, onOpen, 
         {asking ? t('Löschen?', 'Delete?') : '✕'}
       </button>
     )
+    const named = nameOf?.(a.id)
     const common = {
       draggable: true,
-      title: assetLabel(a) + (a.folder ? `\n${t('Ordner', 'Folder')}: ${folderName(a.folder)}` : ''),
+      title: (named ? `${named}\n` : '') + assetLabel(a) + (a.folder ? `\n${t('Ordner', 'Folder')}: ${folderName(a.folder)}` : ''),
       onClick: () => {
         setPicked(null)
         onOpen(a)
@@ -388,7 +392,7 @@ export function Bin({ refreshKey, selectedId, usedIds, projectId, home, onOpen, 
       return (
         <div key={a.id} {...common} className={`st-bin-item${sel}`}>
           <Thumb a={a} />
-          <span className="st-bin-label small"><OutputBadge model={badgeOf(badges, a)} />{assetLabel(a)}</span>
+          <span className="st-bin-label small"><OutputBadge model={badgeOf(badges, a)} />{named ?? assetLabel(a)}</span>
           {lossless && <span className="st-bin-flag" title={t('Verlustfreie Fassung vorhanden', 'Lossless copy available')}>◆</span>}
           {del}
         </div>
@@ -400,7 +404,7 @@ export function Bin({ refreshKey, selectedId, usedIds, projectId, home, onOpen, 
           <Thumb a={a} />
         </span>
         <span className="st-bin-text">
-          <span className="st-bin-name"><OutputBadge model={badgeOf(badges, a)} />{assetLabel(a)}</span>
+          <span className="st-bin-name"><OutputBadge model={badgeOf(badges, a)} />{named ?? assetLabel(a)}</span>
           <span className="st-bin-meta">
             {kind && KIND_ICON[kind]} {assetFacts(a).join(' · ')}
             {lossless && <span className="st-bin-mark" title={t('Verlustfreie Kopie (FFV1) für Schnitt und Export', 'Lossless copy (FFV1) for editing and export')}>◆</span>}

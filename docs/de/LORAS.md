@@ -19,8 +19,8 @@ deshalb den Kopf jeder LoRA-Datei und bietet sie nur bei den Modellen an, zu den
 | FLUX.1 / Chroma | FLUX.1 schnell, Chroma1-HD | |
 | LTX-2 / 2.3 | LTX-2.5, LTX-2.3 | die meisten LTX-LoRAs sind für LTX-2.3 gemacht und laufen auch mit LTX-2.5 |
 | LTX-Video 0.9 | LTX-Video 2B | |
-| Wan | Wan 2.1 T2V 1.3B, Wan 2.2 TI2V 5B, Wan 2.2 I2V A14B, Wan 2.1 I2V 14B | jede Größe nimmt nur ihre eigenen LoRAs; für A14B kommen sie meist als Paar (High- und Low-Noise) |
-| MiniMax H3 | MiniMax H3, MiniMax H3 Referenz | nur die eigenen Turbo-LoRAs, schon vorgewählt |
+| Wan | Wan 2.1 T2V 1.3B, Wan 2.2 TI2V 5B, Wan 2.2 T2V und I2V A14B, Wan 2.1 I2V 14B | jede Größe nimmt nur ihre eigenen LoRAs; für A14B kommen sie meist als Paar (High- und Low-Noise) |
+| MiniMax H3 | MiniMax H3, MiniMax H3 Referenz, MiniMax H3-Image | nur die eigenen: Pika Flex (mehr Bewegung), die Turbo-LoRAs (schneller, aber Nebenhandlung und Ton fehlten; nicht vorgewählt), für H3-Image der Character Swap |
 
 Keine LoRAs: FLUX 3 Klein, Krea 2 (bis auf die Stil-LoRA von ostris für Stilvorlagen unter „Modelle“ → „Zusätze
 laden“), MOSS-Image, Qwen-Image 2.1 und die übrigen hier nicht genannten Bildmodelle. Auf dem Mac nimmt nur FLUX.2

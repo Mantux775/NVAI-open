@@ -139,7 +139,9 @@ def view(rnd: dict[str, Any]) -> dict[str, Any]:
             return {**c, "missing": True}
         return {**c, "url": a.url, "thumb_url": a.thumb_url, "filename": Path(a.filename).name,
                 "media": _media(a.filename), "width": (a.meta or {}).get("width"),
-                "height": (a.meta or {}).get("height"), "duration": (a.meta or {}).get("duration"),
+                "height": (a.meta or {}).get("height"),
+                # erzeugte Videos und Uploads nennen ihre Länge duration_s, Töne seconds (bis 1.9.15 stand hier nie eine)
+                "duration": next(((a.meta or {}).get(k) for k in ("duration_s", "seconds", "duration") if (a.meta or {}).get(k)), None),
                 "lead_in_s": (a.meta or {}).get("lead_in_s"), "fps": (a.meta or {}).get("fps")}
     return {**rnd, "groups": [{**g, "candidates": [item(c) for c in g["candidates"]],
                                "compare": [item(c) for c in g.get("compare") or []]} for g in rnd["groups"]]}

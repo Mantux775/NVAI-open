@@ -14,14 +14,20 @@ Die Laenge ist dem feinjustierten Modell antrainiert: Wortgrenzen im Systempromp
 und selbst eine geaenderte Zahl in BFLs eigenem Systemprompt ("Typical length is 100 to 350
 words") liess es gemessen unbeeindruckt (130-260 Woerter). shorten() kuerzt deshalb danach,
 satzweise und nach Wichtigkeit.
+
+Video-Prompts schreibt seit 1.9.16 ein unveraendertes Sprachmodell (jobs.text_writer): Der Upsampler beschreibt auch dort
+ein Standbild in 180 bis 220 Woertern, und beim Kuerzen fiel gerade die Handlung weg (aus "sie blaettert um und die Kinder
+lachen" blieb "Keep the camera fixed"). Qwen3.5-9B und Qwen3-VL-4B halten sich an Laenge und Aufbau (2 bis 7 s).
 """
 from __future__ import annotations
 
 import re
 
-TARGETS = ("image", "video", "video_sound", "video_multishot", "video_start", "sfx", "music", "music_sa3", "3d",
-           "translate", "storyboard", "social", "minimax")
-# „music“ war das Ziel für ACE-Step (am 26.10.2026 entfernt); es bleibt für ältere Clients und meint jetzt Stable Audio 3
+TARGETS = ("image", "video", "video_sound", "video_multishot", "video_start", "scene", "scene_silent", "sfx", "music",
+           "music_sa3", "3d", "translate", "storyboard", "social", "minimax", "describe", "style")
+# Diese Ziele schreibt ein unverändertes Sprachmodell statt des Upsamplers, wenn eins geladen ist (jobs.text_writer)
+PLAIN = ("scene", "scene_silent", "video", "video_sound", "video_multishot", "video_start")
+# „music“ gehörte zu einem am 26.10.2026 entfernten Modell; es bleibt für ältere Clients und meint jetzt Stable Audio 3
 ALIASES = {"music": "music_sa3"}
 
 _COMMON = (
@@ -68,7 +74,30 @@ _MM_END = (
     "but keep the spoken words as written. "
 )
 
+def _scene_system(sound: bool) -> str:
+    """Text einer Studio-Szene (seit 1.9.16): Er macht erst das Startbild und dann den Clip, deshalb diese Reihenfolge.
+    studio._still_prompt nimmt fürs Startbild die Sätze ohne „Then“, „The camera“ und „Sound:“."""
+    return (
+        "You turn a short idea into the text of one film scene. The same text first makes the start image and then the clip "
+        "that continues from it" + (" with picture and sound" if sound else "") + ", so the order matters. Write one paragraph "
+        "of 60 to 130 words in plain English in the present tense, in exactly this order:\n"
+        "1. The first moment as a still picture, two to four sentences: the shot size, who or what is where in the picture, "
+        "what they do with their hands and eyes, the place and the light. It already shows the situation the idea begins with.\n"
+        "2. What happens next, one to three sentences, each beginning with the word \"Then\": every event of the idea in its "
+        "order, with clear verbs, calm enough for about four seconds. If the idea names no event, one small natural movement "
+        "(someone smiles, looks up or turns a page, leaves move in the wind).\n"
+        "3. One sentence beginning with \"The camera\": the move the idea asks for, otherwise \"The camera stays still.\"\n"
+        + ("4. One sentence beginning with \"Sound:\": what can be heard, ending with \"no speech.\" if nobody speaks.\n" if sound else "")
+        + "Everything the idea says must appear and nothing may contradict it. Show only who and what the idea names: when it "
+        "names no people, there are none. Things that only appear later stand only in part 2. Do not mention an art style. " + ("Words that are spoken stand in part 2 with who says them, in quotation marks, letter by "
+                                    "letter as the idea gives them and in its language. " if sound else "")
+        + "Write short, simple sentences. Output only the paragraph, no numbers, no headings, no explanation."
+    )
+
+
 SYSTEM: dict[str, str] = {
+    "scene": _scene_system(True),
+    "scene_silent": _scene_system(False),
     # Social-Paket (seit 1.9.1): Begleittext für TikTok, Instagram und Facebook in der gewünschten Sprache
     "social": (
         "You write the post text for a short video on TikTok, Instagram and Facebook. You get the language, the "
@@ -102,7 +131,7 @@ SYSTEM: dict[str, str] = {
     "video_sound": (
         "You turn a short idea into a prompt for a video model that creates picture and "
         "sound together (LTX-2.5). Write one flowing paragraph of 50 to 90 words in the "
-        "present tense, in this order: the shot and visual style, the setting and lighting, "
+        "present tense, in this order: the shot (and the visual style if the idea names one), the setting and lighting, "
         "the action from beginning to end with a verb in every sentence, the people with "
         "visible physical cues instead of named emotions, one explicit camera movement, and "
         "last one sentence about what can be heard: the sounds of the actions, the ambience, "
@@ -159,7 +188,7 @@ SYSTEM: dict[str, str] = {
         "and sound together (LTX-2.5) and cuts between shots within one clip. Write one "
         "chronological paragraph of 90 to 160 words in the present tense with two to four shots, "
         "for example a wide establishing shot, then a medium shot, then a close-up. Open with "
-        "the visual style. At every cut name the transition in words (\"A hard cut transitions "
+        "the visual style if the idea names one, otherwise with the first shot. At every cut name the transition in words (\"A hard cut transitions "
         "to ...\", \"The view cuts to a close-up of ...\"), re-establish the new shot with its "
         "scale, angle and who or what is in frame, call recurring people and objects by the same "
         "words, and state what happens to the sound across the cut (\"the music continues\", "
@@ -248,8 +277,34 @@ SYSTEM["storyboard"] = (
     "nobody speaks. Use the separator | only between these four parts."
 )
 
+# Charakterkarten (seit 1.9.16): ein Foto bzw. einen Zeichenstil in Worte fassen. Ein Stilbild als zweite Referenz neben
+# dem Foto gab bei FLUX 3 die Person des Stilbilds statt der eigenen (2 von 2, 23.12.2026); als Text überträgt sich nur der
+# Stil. „Was fehlt, nicht nennen“: sonst malt das Bildmodell es dazu (styles.LIKENESS)
+SYSTEM["describe"] = (
+    "You describe the main subject of a photo for an artist who draws it again without seeing the photo. Output two to "
+    "four plain English sentences and nothing else, at most 70 words. Begin with what it is, for a person with age and "
+    "gender (\"A boy of about six\"). Then only what can be seen and belongs to the subject: for a person hair color, "
+    "hair length and hairstyle, eye color, skin tone, face shape, striking features and every piece of clothing with "
+    "color and material; for a vehicle or an object its type, shape, colors, materials, parts and wear. Never mention "
+    "the background, the light, the pose, the facial expression, the camera, the crop or the picture itself, never say "
+    "what is missing or outside, never guess names, origin or character."
+)
+SYSTEM["style"] = (
+    "You describe the art style of a picture so that an artist can redesign a completely different person in exactly the "
+    "same style. Output exactly three plain English sentences and nothing else, at most 80 words.\n"
+    "Sentence 1 names the kind of work and begins with \"A\" or \"An\": \"A modern 3D animated family film.\", \"A "
+    "hand-painted 2D animated film.\", \"An illustrated watercolor picture book.\", \"A grainy black-and-white "
+    "photograph.\"\n"
+    "Sentence 2 is the technique: how it is made (computer-generated render, ink, gouache, clay …), outlines, shapes, "
+    "surface texture, shading, color palette, light.\n"
+    "Sentence 3 is how faces are designed in this style compared with a real face: how much larger and how the eyes are "
+    "drawn, the nose, the mouth, the skin, the strands of the hair.\n"
+    "Name only what every character of this work would share. Never mention who is shown, age, gender, hair color, "
+    "hairstyle, glasses, clothes, objects or the place. No names of artists, studios, films or brands."
+)
+
 # So viele Bilder liest der Upsampler beim Ausbau mit (Startbild, bei MiniMax auch das Endbild)
-IMAGES = {"video_start": 1, "minimax_start": 1, "minimax_path": 2}
+IMAGES = {"video_start": 1, "minimax_start": 1, "minimax_path": 2, "describe": 1, "style": 1}
 
 
 def variant(target: str, images: int) -> str:
@@ -261,7 +316,7 @@ def variant(target: str, images: int) -> str:
 
 # Sanktion wiederholter Wörter: Für ein Drehbuch schädlich, es wiederholt Form („| NEW |“) und die Merkmale der Figuren
 # in jeder Zeile (sonst wechselten Haare und Kleidung von Clip zu Clip)
-PRESENCE = {"storyboard": 0.0}
+PRESENCE = {"storyboard": 0.0, "scene": 0.0, "scene_silent": 0.0}
 
 
 # Das feinjustierte Modell neigt zu langen Bildbeschreibungen; die Form steht deshalb
@@ -290,16 +345,193 @@ FORMAT = {
 }
 
 
-def user_text(target: str, prompt: str) -> str:
+# Namen von Figuren, die schon sagen, wer es ist, und Hauptwörter aus deutschen Beschreibungen
+_ROLES = {"mama": "mother", "mutti": "mother", "mutter": "mother", "mom": "mother", "mommy": "mother", "mum": "mother", "maman": "mother",
+          "papa": "father", "vati": "father", "vater": "father", "dad": "father", "daddy": "father", "baba": "father",
+          "oma": "grandmother", "großmutter": "grandmother", "grandma": "grandmother", "opa": "grandfather",
+          "großvater": "grandfather", "grandpa": "grandfather"}
+_NOUNS = {"junge": "boy", "mädchen": "girl", "frau": "woman", "mann": "man", "kind": "child", "kinder": "children", "hund": "dog",
+          "katze": "cat", "pferd": "horse", "auto": "car", "wagen": "car", "schiff": "ship", "boot": "boat", "flugzeug": "plane", **_ROLES}
+
+
+def _noun(name: str, look: str) -> str:
+    """Wie eine Figur im Text heißt: „a young white boy around seven years old“ → „boy“; Mama → „mother“."""
+    if name.lower() in _ROLES:
+        return _ROLES[name.lower()]
+    head = re.split(r"[,.;:(]|\b(?:with|in|on|at|of|from|who|that|which|wearing|around|about|aged|mit|im|in|auf|aus|von|der|die|das|etwa|"
+                    r"ca|um)\b", look.strip(), maxsplit=1)[0].split()
+    word = head[-1].lower() if head else ""
+    return _NOUNS.get(word, word) if len(head) > 1 and word.isalpha() else ""
+
+
+def cast_names(idea: str, people: str) -> tuple[str, list[str]]:
+    """Namen der Karten in der Idee durch „the boy“, „the mother“ ersetzen. Bild- und Videomodell kennen „Lena“ nicht,
+    und mit den Namen verwechselte das Sprachmodell die Figuren (aus „Lena spielt mit dem Hund“ wurden Junge und Frau).
+    people: „Ben = a boy around seven; Lena = a girl“. Zwei gleiche heißen „the first boy“, „the second boy“, in der
+    Reihenfolge ihrer Karten. Gibt den Text und die Bezeichnungen zurück."""
+    pairs = [(n.strip(), look.strip()) for n, _, look in (x.partition("=") for x in people.split(";")) if n.strip()]
+    nouns = [_noun(n, look) for n, look in pairs]
+    names = []
+    for i, ((name, _), noun) in enumerate(zip(pairs, nouns)):
+        if not noun:
+            continue
+        same = nouns.count(noun)
+        which = ("first ", "second ", "third ", "fourth ", "fifth ")[min(nouns[:i].count(noun), 4)] if same > 1 else ""
+        label = f"the {which}{noun}"
+        names.append(label)
+        idea = re.sub(rf"(?<!\w){re.escape(name)}(['’]?s)?(?!\w)", lambda m, x=label: x + ("'s" if m.group(1) else ""), idea, flags=re.I)
+    return idea, names
+
+
+def _listed(names: list[str]) -> str:
+    return " and ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else names[0]
+
+
+# Kennungen, unter denen MiniMax H3 (Referenz, H3-Image) und Qwen-Image 2.1 ihre Referenzen im Prompt finden. Ohne Ansage
+# ließ das Sprachmodell sie in 6 von 6 Proben weg (23.12.2026): Im Clip wäre irgendeine Frau statt der vom Bild gewesen.
+_REF = re.compile(r"<\s*(picture|video|image)\s*(\d+)\s*>", re.I)
+_REF_LOOSE = re.compile(r"(?:<\s*)?\b(picture|video|image)\s*(\d+)\b(?:\s*>)?", re.I)
+_ARTICLE = r"(?:the|an?|one|his|her|their|der|die|das|den|dem|des|eine?[mnrs]?)"
+# „the old fisherman from“, „der Hund“ am Ende dessen, was vor der Kennung steht
+_REF_NOUN = re.compile(rf"(?i)\b{_ARTICLE}\s+(?:[\w-]+\s+){{0,3}}?([\w-]+)(?:\s+(?:from|in|of|on|aus|von|vom|im|auf|as|like|wie))?\s*$")
+
+
+def refs(text: str) -> list[str]:
+    """„<Picture 1>“, „<Video 1>“, „<image2>“ in der Reihenfolge des Textes, jede einmal."""
+    return list(dict.fromkeys(m.group() for m in _REF.finditer(text)))
+
+
+_ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh",
+             "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth")
+_ORD = "|".join(_ORDINALS)
+_ORD_MANY = re.compile(rf"\bthe\s+((?:{_ORD})(?:\s*,\s*(?:{_ORD}))*,?\s+and\s+(?:{_ORD}))\s+(?:(?:reference|input)\s+)?"
+                       r"(?:images|pictures|photos)\b", re.I)
+_ORD_ONE = re.compile(rf"\bthe\s+({_ORD})\s+(?:(?:reference|input)\s+)?(?:image|picture|photo)\b", re.I)
+_ORD_NUM = re.compile(r"(?<!<)\b(?:the\s+)?(?:(?:reference|input)\s+)?(?:image|picture)\s+(\d{1,2})\b(?!\s*>)", re.I)
+
+
+def name_refs(text: str, label: str | None, count: int) -> str:
+    """Die count Referenzbilder so nennen, wie das Modell sie kennt (seit 1.9.16): label „picture“ → <Picture 1> (MiniMax),
+    „image“ → <image1> (Qwen-Image 2.1), sonst „the first image“ (FLUX 3). So trifft ein Prompt auch nach einem Wechsel des
+    Modells und nach „Prompt ausbauen“ die richtigen Bilder."""
+    name = {"picture": "<Picture {}>", "image": "<image{}>"}.get(label or "")
+    if name is None:
+        return _REF.sub(lambda m: f"the {_ORDINALS[int(m[2]) - 1]} image" if m[1].lower() != "video"
+                        and 1 <= int(m[2]) <= min(count, len(_ORDINALS)) else m.group(), text)
+    one = lambda n, m: name.format(n) if 1 <= n <= count else m.group()  # noqa: E731
+    text = _REF.sub(lambda m: m.group() if m[1].lower() == "video" else one(int(m[2]), m), text)
+    text = _ORD_MANY.sub(lambda m: re.sub(rf"(?i)\b(?:{_ORD})\b", lambda x: one(_ORDINALS.index(x.group().lower()) + 1, x), m[1]), text)
+    text = _ORD_ONE.sub(lambda m: one(_ORDINALS.index(m[1].lower()) + 1, m), text)
+    return _ORD_NUM.sub(lambda m: one(int(m[1]), m), text)
+
+
+def _bound(idea: str) -> str:
+    """„im Boot <Picture 3>“ → „im Boot from <Picture 3>“: Ohne das Wort machte das Sprachmodell daraus einen dritten Mann.
+    Steht gar kein Wort davor („<Picture 1> und <Picture 2> tanzen“), riet es Frau und Mann: „the subject from <Picture 1>“."""
+    def put(m: re.Match[str]) -> str:
+        before = re.split(r"[.,;:!?]", idea[:m.start()])[-1].rstrip()
+        last = re.search(r"[\w-]+$", before)
+        word = last.group().lower() if last else ""
+        if word in ("from", "in", "of", "on", "as", "like", "aus", "von", "vom", "im", "auf", "als", "wie"):
+            return m.group()
+        if word in ("", "and", "or", "und", "oder", "with", "mit", "to", "zu", "zum", "zur"):
+            return m.group() if m[1].lower() == "video" else f"the subject from {m.group()}"
+        noun = re.search(rf"(?i)\b(?:{_ARTICLE}|im|am|vom|zum|zur|ins|beim)\s+(?:[\w-]+\s+){{0,2}}[\w-]+$", before)
+        return f"from {m.group()}" if noun else m.group()  # „Put <Picture 2> on the hood“: davor steht ein Verb
+    return _REF.sub(put, idea)
+
+
+def _refs_rule(idea: str) -> str:
+    labels = refs(idea)
+    if not labels:
+        return ""
+    return (f"\nThe idea points to reference files: {_listed(labels)}. The model finds each file only by its label. Write every "
+            "label into the paragraph, letter by letter with its angle brackets, right after the person or thing it shows, for "
+            f"example: the woman from {labels[0]}. If the idea does not say what a file shows, write: the subject from "
+            f"{labels[0]}. Do not describe how these people and things look, the files show it.")
+
+
+def keep_refs(text: str, idea: str) -> str:
+    """Jede Kennung der Idee steht auch im fertigen Text, in ihrer Schreibweise, und keine erfundene. Eine vergessene kommt
+    hinter das Wort, bei dem sie in der Idee stand, sonst in einen kurzen Satz davor."""
+    want = refs(idea)
+    if not want:
+        return text
+    by = {tuple(x.lower() for x in _REF.match(label).groups()): label for label in want}
+    text = _REF_LOOSE.sub(lambda m: by.get((m[1].lower(), m[2]), "\0" if m.group().startswith("<") else m.group()), text)
+    text = re.sub(r"\s+(?:(?:from|in|of|on|as)\s+)?\0", "", text).replace("\0", "")
+    front = []
+    for label in (x for x in want if x not in text):
+        before = _REF.split(re.split(r"[.!?;:\"“”„]", idea.split(label, 1)[0])[-1])[-1]
+        found = _REF_NOUN.search(before.strip(" ,"))
+        noun = found.group(1).lower() if found else ""
+        noun = _NOUNS.get(noun, noun)
+        spot = re.search(rf"(?i)\b{_ARTICLE}\s+(?:[\w-]+\s+){{0,3}}?{re.escape(noun)}\b(?!\s+from\s+<)", text) if noun else None
+        if spot:
+            text = f"{text[:spot.end()]} from {label}{text[spot.end():]}"
+        else:
+            front.append(f"{label} shows the {noun}." if noun else f"{label} is in the scene.")
+    return " ".join([*front, text])
+
+
+def _scene_user(target: str, idea: str, people: str, plain: bool) -> str:
+    """Nachricht für den Szenentext. Ein Beispiel hält die Form besser als jede Regel; der FLUX-Upsampler schrieb die
+    Angler daraus in fremde Szenen, er bekommt keins. people: Karten der Szene („Ben = a boy around seven“), ihr
+    Aussehen kommt aus ihren Bildern und stünde sonst zweimal und widersprüchlich im Auftrag."""
+    sound = target == "scene"
+    idea, names = cast_names(idea, people)
+    old, girl = ("the grandfather", "the girl") if names else ("a grandfather with a white beard and a straw hat",
+                                                               "a girl with a blonde braid and a red raincoat")
+    who = "the grandfather und the girl" if names else "Opa und Mia"
+    example = (
+        f"Example idea: {who} angeln am See, dann beißt ein riesiger Fisch an\n"
+        f"Example answer: Medium shot of {old} on the right and {girl} on the left, sitting side by side at the end of a wooden "
+        "pier. Both hold a fishing rod and look at the water in front of them. Behind them lies a calm lake with reeds and low "
+        "morning mist in soft golden light. Then the girl's rod bends sharply, she leans back and the grandfather grabs the rod "
+        "with her. Then a huge fish jumps out of the water. The camera stays still."
+        + (" Sound: water lapping, a reel whirring and a big splash, no speech." if sound else "") + "\n\n"
+        # ohne dieses zweite Beispiel stand auch vor „ein Drache“ und „Bergsee“ immer jemand im Bild
+        + "Example idea: Leuchtturm im Sturm\n"
+        "Example answer: Wide shot of a white lighthouse on a rocky cliff on the right, dark waves break at its foot. Heavy "
+        "clouds cover the evening sky and the lamp at the top glows yellow. Then a high wave crashes against the rocks and "
+        "white spray flies up. The camera stays still." + (" Sound: roaring waves and wind, no speech." if sound else "") + "\n\n"
+        ) if plain else ""
+    look = "a short look (age, hair and clothing in a few words)"
+    rule = (f"In the picture: {_listed(names)}. They are already designed: call them exactly that and never describe their face, "
+            f"hair, clothing, age or colour. Anyone else the idea names gets {look}."
+            if names else f"If the idea names a person, that person gets {look}. If it names no person, show no person.")
+    return f"{example}Idea: {idea}\n{rule}"
+
+
+def user_text(target: str, prompt: str, style: str = "", people: str = "", plain: bool = False) -> str:
     if target in ("storyboard", "social"):
         return prompt.strip()  # scenario.compose bzw. studio.social_message baut die ganze Nachricht
     if target == "translate":
         return f"Text:\n{prompt.strip()}\nOutput only the English translation."
+    if target == "describe":
+        return f"Describe {prompt.strip()} in the image in 2 to 4 sentences, at most 70 words, only what belongs to it."
+    if target == "style":
+        return ("Describe the art style of the image in the three sentences: kind of work, technique, how faces are designed. "
+                "Not what it shows.")
     extra = ""
     if target.startswith("minimax"):
         from .minimax_prompt import mark_spoken, spoken_hint
         extra = spoken_hint(prompt)
         prompt = mark_spoken(prompt)
+    style = "" if target in ("scene", "scene_silent") else " ".join(style.split())  # sonst stand er halb im Szenentext
+    if style and target not in ("sfx", "music_sa3", "translate", "storyboard", "social"):
+        # Der Stil des Films steht schon vor dem Prompt; ohne den Hinweis schrieb das Modell „A cinematic photograph of …“
+        extra += (f"\nThe finished work has this art style: {style} Write nothing that contradicts it (no photograph, no "
+                  "camera or lens if it is drawn) and do not describe the art style yourself, it is already set.")
+    if target in PLAIN or target == "image":
+        extra += _refs_rule(prompt)
+        prompt = _bound(prompt)
+    if target in ("scene", "scene_silent"):
+        return (f"{_scene_user(target, prompt.strip(), ' '.join(people.split()), plain)}\nWrite the paragraph, 60 to 130 words."
+                f"{_refs_rule(prompt)}")
+    if plain and target in PLAIN:
+        extra = (" Write in English, whatever the language of the idea. Invent no visual style, no names and no spoken words that "
+                 "the idea does not give.") + extra
     return f"Idea: {prompt.strip()}\n{FORMAT.get(target, 'Output the prompt.')}{extra}"
 
 
@@ -308,6 +540,129 @@ BUDGET = {"image": 75, "video": 70, "video_sound": 90, "video_multishot": 170, "
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z\"“])")
 _SOUND = re.compile(r"\b(sounds?|hear|heard|audible|audio|noise|creak\w*|rattl\w*|thud\w*|echo\w*|"
                     r"music|voices?|says?|whisper\w*|hum\w*|roar\w*|clang\w*)\b", re.I)
+
+
+# Sätze, die etwas nicht Sichtbares nennen („No written words or signs appear anywhere.“): Die Videomodelle zeigen eher,
+# was dasteht, und „subtitles“ brachte sogar verneint welche
+_ABSENT = re.compile(r"\b(?:no|without any)\b(?!\s+spoken)[^.]*\b(?:text|words?|letters?|lettering|signs?(?! of)|captions?|subtitles?|watermarks?|logos?)\b|"
+                     r"\bsubtitles?\b|^(?:no|there (?:is|are) no)\b[^.]*\b(?:visible|appears?|present|seen|in (?:the )?(?:frame|picture|scene|view))\b", re.I)
+_SILENCE = re.compile(r"(?:,?\s*(?:and|but|with)?\s*\bno (?:other )?(?:speech|spoken words?|dialogue|talking|voices?)\b)", re.I)
+_LATER = re.compile(r"^(?:Then|After that|Afterwards|A moment later|Next|Finally)\b,?\s*", re.I)
+_QUOTE = re.compile(r"[\"“”„«»]")
+# Nennt die Idee eine Kamerabewegung oder eine Fahrt? Sonst steht die Kamera: Ein erfundener Schwenk zeigt etwas, das im
+# Startbild fehlt, und das Videomodell erfindet es dazu
+_CAMERA_IDEA = re.compile(r"\b(?:camera|kamera\w*|caméra|zoom\w*|pan(?:s|ning)?|tilts?|dolly|orbit\w*|crane|drone|drohne\w*|tracking|"
+                          r"push(?:es)? in|pull(?:s)? (?:back|out)|flies|fly|flying|flight|flieg\w*|flug\w*|drives?|driving|fährt|"
+                          r"fahren|fahrt|rides?|riding|reitet|rennt|runs|running|schwenk\w*|umkreis\w*|kreist|travelling|uç\w*|sür\w*)\b|"
+                          r"镜头|摄像机|相机|航拍|飞|驾", re.I)
+_AFTER = re.compile(r"(?:(?<=[.!?])|(?<=[.!?][\"”]))\s+(?=[A-Z\"“])")  # auch nach „…!“ endet ein Satz
+_LABEL = re.compile(r"^(?:assistant|answer|example answer|paragraph|prompt|output|scene)\s*:\s*", re.I)
+
+
+def _present(sentence: str) -> str:
+    """Einen Satz ohne das, was es nicht gibt: „No people are visible.“ fällt weg, aus „Only rain is heard, no text or
+    words.“ bleibt „Only rain is heard.“"""
+    if not _ABSENT.search(sentence) or _QUOTE.search(sentence):
+        return sentence
+    if re.match(r"(?:no|without|there (?:is|are) no)\b", sentence, re.I):
+        return ""
+    rest = re.sub(r",?\s*(?:(?:and|but|with)\s+)?\b(?:no|without any)\b(?!\s+spoken)[^.,;]*", "", sentence).rstrip(" .,;")
+    return "" if len(rest.split()) < 2 or _ABSENT.search(rest) else f"{rest}."
+
+
+def _unsaid(sentence: str) -> str:
+    """Einen Satz mit erfundener Rede (sie steht als \0) ohne sie: „Then it bellows \0 and spits fire.“ -> „Then it spits
+    fire.“, „The music swells as the chef says, \0 and the scene ends.“ -> „The music swells and the scene ends.“; bleibt
+    nichts Eigenes übrig, fällt der Satz weg."""
+    left, right = sentence.split("\0", 1)
+    left = re.sub(r"[,;]\s*(?:saying|calling(?: out)?|adding|asking|shouting|whispering)\b[^,;]*,?\s*$", " ", left)
+    right = re.sub(r"\0", "", right).strip()
+    more = re.match(r"[,.!]?\s*(?:and|then|while|as|before)\s+(?=\w)", right)
+    clause = re.sub(r"(?:^|[,;]?\s*\b(?:as|while|and|then|before)\b)(?:(?!\b(?:as|while|and|then|before)\b)[^,;])*,?\s*$", "", left.rstrip(" ,:"), flags=re.I)
+    if not more:
+        if not left.strip():  # „"Hello," she says and the door opens.“
+            rest = re.sub(r"^[,.!]?\s*(?:the\s+)?\w+\s+\w+(?:s|ed)\b[\s,.]*(?:and\s+|as\s+|while\s+)?", "", right)
+            return rest[:1].upper() + rest[1:] if len(rest.split()) > 2 else ""
+        return f"{clause.rstrip(' ,')}." if len(clause.split()) > 2 else ""
+    rest = right[more.end():]
+    if re.match(r"(?:the|a|an|he|she|they|it|his|her|their|its|both|two|\w+'s)\b", rest, re.I):  # neuer Teilsatz mit eigenem Subjekt
+        return f"{clause.rstrip(' ,')} {right.lstrip(' ,')}" if len(clause.split()) > 2 else rest[:1].upper() + rest[1:]
+    subject = re.sub(r"\s+\w+(?:s|ed|ing)\b(?:(?!\s\w+(?:s|ed|ing)\b)[^,;])*$", "", left.rstrip(" ,:"))
+    return f"{subject} {rest}"
+
+
+def spoken(text: str, idea: str) -> str:
+    """Rede an die Idee binden wie bei MiniMax (minimax_prompt.bind_idea): was der Nutzer in Anführungszeichen schrieb, steht
+    wörtlich und in seiner Sprache da (ein Modell übersetzte „Kinder, es schneit!“, eins vergaß den Satz), erfundene Rede
+    fällt weg. Schrift im Bild („a sign reading "Open"“) bleibt."""
+    from . import minimax_prompt as mp
+
+    def mark(m: re.Match) -> str:
+        words = next(g for g in m.groups() if g is not None).strip()
+        return m.group() if mp.lettering(text[max(0, m.start() - 70):m.end()]) else f"<d>[x] {words}</d>"
+    if not any(not mp.lettering(x) for x in _AFTER.split(idea) if mp._QUOTE.search(x)):
+        bare = mp._QUOTE.sub(lambda m: m.group() if mark(m) == m.group() else "\0", text)
+        return " ".join(x for x in (_unsaid(x) if "\0" in x else x for x in re.split(r"(?<=[.!?\0])\s+(?=[A-Z\0])", bare)) if x)
+    bound = mp.bind_idea(idea, mp._QUOTE.sub(mark, text))
+    bound = re.sub(r"<d>\[[^\]]*\]\s*(.*?)\s*</d>", r'"\1"', bound)
+    return " ".join(re.sub(r"\s*\(S\d\)", "", bound).split()).replace("The person in the picture says", "The person says")
+
+
+def _no_words(sound: str) -> str:
+    """„Sound: wind, and her voice saying“ -> „Sound: wind“: Die Rede steht schon im Satz mit der Figur."""
+    parts = [x.strip(" .!") for x in re.split(r",\s*(?:and\s+)?|\s+and\s+(?=[^,]*\bsay)", sound)]
+    return ", ".join(x for x in parts if x and not re.search(r"\b(?:say(?:s|ing)|calls?(?: out)?|calling(?: out)?|"
+                                                             r"shout(?:s|ing)|speak(?:s|ing)|ask(?:s|ing))$", x, re.I))
+
+
+def scene_text(text: str, idea: str = "", sound: bool = True, people: str = "") -> str:
+    """Szenentext in Form bringen: ein Absatz ohne Nummern; was auf das erste „Then“ folgt, beginnt auch mit „Then“
+    (sonst stünde es schon im Startbild); genau ein Satz zur Kamera, bei Ton am Ende „Sound: …“ mit „no speech“, wenn
+    niemand spricht."""
+    from .minimax_prompt import _QUOTE as WORDS, lettering
+    lines = [re.sub(r"^\s*(?:[-*•]|\(?\d{1,2}[.)])\s+", "", x) for x in text.replace("\r", "").split("\n")]
+    named, labels = cast_names(idea, people)
+    flat = _LABEL.sub("", " ".join(" ".join(lines).split())).strip(" *")
+    # Der Ton-Satz bleibt davor weg: Stand die Rede nur dort („her voice saying "…"“), sagte sie im Bild niemand
+    cut = re.search(r"(?:^|(?<=[.!?\"”] ))Sounds?\s*:", flat)
+    flat, tail = (flat[:cut.start()].strip(), WORDS.sub("", flat[cut.start():])) if cut else (flat, "")
+    flat = spoken(flat, named)
+    said = [m.group() for x in _AFTER.split(named) for m in WORDS.finditer(x) if not lettering(x)]
+    if said and labels:  # eine vergessene Rede sagt die Karte, die in der Idee zuletzt davor steht
+        before = named.split(said[0], 1)[0].lower()
+        who = max((x for x in labels if x in before), key=before.rfind, default="")
+        flat = flat.replace("The person says", f"{who[:1].upper()}{who[1:]} says") if who else flat
+    flat = f"{flat} {tail}".strip()
+    first, later, camera, heard = [], [], [], []
+    for x in (x.strip() for x in _AFTER.split(flat)):
+        x = x if x.lower().startswith("sound") else _present(x)
+        if not x:
+            continue
+        if re.match(r"(?:Sounds?|Audio)\s*:|The (?:only )?sounds?\b", x, re.I):
+            heard.append(x)
+        elif re.match(r"The camera\b", x, re.I):
+            camera.append(x)
+        elif later or _LATER.match(x):
+            rest = _LATER.sub("", x)
+            if re.match(r"the camera\b", rest, re.I):  # „Then the camera glides forward“: Das ist der Kamerasatz
+                camera.append(rest[:1].upper() + rest[1:])
+                continue
+            word = re.match(r"\w*", rest).group()
+            # Namen behalten ihren großen Buchstaben: Sie stehen auch mitten in einem Satz groß
+            named = word == "I" or word and re.search(rf"[\w,;:] {re.escape(word)}\b", f"{flat} {idea}")
+            later.append("Then " + (rest if named else rest[:1].lower() + rest[1:]))
+        else:
+            first.append(x)
+    heard = [_no_words(x) for x in heard]
+    speech = bool(said) or any(_QUOTE.search(x) and not lettering(x) for x in first + later)
+    out = first + later + [camera[0] if camera and _CAMERA_IDEA.search(idea) else "The camera stays still."]
+    if sound:
+        s = " ".join(heard).strip()
+        s = _SILENCE.sub("", s).rstrip(" .,;") if s else ""
+        if s and not re.match(r"Sounds?\s*:", s, re.I):
+            s = "Sound: " + re.sub(r"^The (?:only )?sounds?(?: of| is| are)?\s*", "", s, flags=re.I)
+        out.append(f"{s}{'' if speech else ', no speech'}." if s else "Sound: quiet ambience." if speech else "Sound: quiet ambience, no speech.")
+    return " ".join(out)
 
 
 def shorten(target: str, text: str) -> str:
@@ -440,9 +795,109 @@ def minimax_fields(text: str) -> str:
     return (head + "\n\n" if head else "") + f"{mp.FIELD} {desc}\n\n{mp.SOUND} {sound}\n\n{mp.MUSIC} {music}"
 
 
-def clean(target: str, text: str) -> str:
+# Trotz Verbot beschreibt das Modell gern auch Haltung und Bildaufbau („faces the camera directly in a centered portrait“,
+# „the red brick wall fills the space behind her“); auf der Charakterkarte legte das jede Ansicht fest
+_POSE = re.compile(r",?\s+(?:and\s+)?(?:(?:he|she|they|it)\s+)?(?:(?:faces|facing|looks|looking|gazes|gazing|stares|staring)\b[^,.;]*\b"
+                   r"(?:camera|viewer|lens)\b[^,.;]*|(?:stands?|standing|sits?|sitting|kneels?|kneeling|leans?|leaning|crouch\w*|lies|lying)\s+"
+                   r"(?:on|in|at|against|beside|by|near|next to|in front of)\s+(?:an?|the)\s+(?:[\w-]+\s+){0,3}?(?:floor|ground|grass|lawn|chair|"
+                   r"bench|stool|sofa|couch|table|wall|fence|street|road|path|beach|field|garden|room|door\w*|window|steps?|stairs|rock)\b)", re.I)
+_ABOUT_PICTURE = re.compile(r"\b(camera|viewer|portrait|composition|crop(?:s|ped)?|frame[ds]?|framing|background|backdrop|"
+                            r"photo(?:graph)?|picture|image|posture|pose[ds]?|expression|not visible|unseen|smil\w*|grin\w*|"
+                            r"behind (?:her|him|them|it))\b|\b(?:shoulders?|arms?|hands?|head)\s+(?:rests?|hangs?|tilts?|turns?|lies?|(?:is|are)\s+"
+                            r"(?:\w+ly\s+)?(?:level|relaxed|crossed|folded|at|by|in|held|down|raised|resting|hidden|clasped|tucked|tilted|turned)|"
+                            r"(?:relaxed|crossed|folded|resting|hanging|clasped|raised|tilted|turned|at (?:his|her|their) sides?))\b", re.I)
+_LEAD_IN = re.compile(r"^(?:(?:in|within) (?:the|this) (?:photo\w*|picture|image|portrait),?\s+|(?:the|this) (?:photo\w*|picture|image|"
+                      r"portrait) (?:shows|depicts|features|captures)\s+)", re.I)
+_CLAUSE = re.compile(r"(;\s+|,\s+(?:(?:and|though|although|but|while|whereas|as|with)\s+)?|\s+(?:though|although|but|whereas|while)\s+|"
+                     r"\s+and\s+(?=(?:he|she|they|his|her|their|holds?|has|have|wears?|looks?|stands?|sits?|smiles?|faces|is|are|"
+                     r"shows?|displays?|keeps?)\b))")
+_OWN_SUBJECT = re.compile(r"(?i)^(?:he|she|they|it|wear(?:s|ing)|dressed|the (?:boy|girl|man|woman|child|person)|"
+                          r"(?:his|her|their)(?:\s+[\w-]+){1,4}?\s+(?:is|are|has|have|falls?|reach\w*|continues?))\b")
+_FACE_MOOD = r"(?:(?:an?|his|her|their)\s+)?(?:[\w-]+,?\s+){0,4}?(?:smile|grin|expression)\b"
+_WITH_MOOD = re.compile(rf"\b(with|has|have)\s+{_FACE_MOOD}(?:,\s+and|,|\s+and)\s+", re.I)
+_AND_MOOD = re.compile(rf",?\s+(?:and\s+)?with\s+{_FACE_MOOD}|,?\s+and\s+{_FACE_MOOD}", re.I)
+
+
+def subject_only(text: str) -> str:
+    """Streicht, was nicht zur Person oder Sache gehört, je Satzteil: „He wears a T-shirt …; his lower body continues into dark
+    trousers and white sneakers, though the portrait crops below the chest“ verlor bis zum 23.12.2026 die ganze Kleidung.
+    Beginnt ein Satz mit dem Bild selbst („The background …“), bleiben nur Teile mit eigenem Subjekt („…, he wears …“)."""
+    out = []
+    for s in _SENTENCE.split(" ".join(_POSE.sub("", text).split())):
+        s = _AND_MOOD.sub("", _WITH_MOOD.sub(r"\1 ", _LEAD_IN.sub("", s)))
+        parts = _CLAUSE.split(s.rstrip("."))
+        kept = "" if _ABOUT_PICTURE.search(parts[0]) else parts[0].strip()
+        for sep, part in zip(parts[1::2], parts[2::2]):
+            if part and not _ABOUT_PICTURE.search(part) and (kept or _OWN_SUBJECT.search(part)):
+                kept += (sep if kept else "") + part
+        if kept:
+            out.append(kept[:1].upper() + kept[1:] + ".")
+    return " ".join(out) or text
+
+
+_LEGS = re.compile(r"\b(?:trousers|pants|jeans|shorts|skirt|leggings|tights|overalls|dungarees|dress(?!\s+shirt)|gown|robe|jumpsuit|romper|kimono|"
+                   r"slacks|chinos|armou?r|spacesuit|costume)\b", re.I)
+_FEET = re.compile(r"\b(?:shoes?|sneakers?|trainers|boots?|sandals?|slippers|loafers|heels|pumps|flip-flops|barefoot)\b", re.I)
+_TOP = re.compile(r"\b((?:[\w'’-]+\s+){0,6})(t-shirt|shirt|sweater|hoodie|jacket|blouse|pullover|cardigan|polo|top|coat|sweatshirt|vest|"
+                  r"blazer|suit|tuxedo|uniform|jumper|tunic)\b", re.I)
+
+
+def whole_outfit(text: str) -> str:
+    """Ergänzt Hose und Schuhe, wenn die Beschreibung einer Person nur das Oberteil nennt: Das Foto endet meist darüber, und
+    jede Ansicht der Charakterkarte erfand sonst eigene (23.12.2026: Schuhe vorn schwarz, sonst braun). Das Sprachmodell
+    schreibt nur, was es sieht („his trousers and shoes are outside the image“), trotz dreier Fassungen der Anweisung; der
+    Nutzer sieht den Satz im Feld und kann ihn ändern. Gruppen bleiben, wie sie sind."""
+    tops = [(m.group(1).lower(), m.group(2).lower()) for m in _TOP.finditer(text)]
+    if not tops or re.match(r"(?i)(?:an? (?:group|pair|couple|family|trio)|two|three|four|five|six|several|some|the (?:two|three))\b", text):
+        return text
+    legs, feet = bool(_LEGS.search(text)), bool(_FEET.search(text))
+    formal = any(kind in ("suit", "tuxedo", "blazer", "uniform") for _, kind in tops)
+    shoes = "black leather shoes" if formal else "white sneakers"
+    if legs and feet:
+        return text
+    if legs:
+        return f"{text} The shoes are {'plain white shoes' if re.search(r'(?i)dress|gown|skirt', text) else shoes}."
+    if formal:
+        trousers = "matching trousers"
+    else:
+        trousers = "straight beige cotton trousers" if any(re.search(r"\b(?:blue|navy|denim)\b", color) for color, _ in tops) else "straight dark blue jeans"
+    return f"{text} Worn with {trousers}{'' if feet else ' and ' + shoes}."
+
+
+# Stilworte: Augenfarbe, Sommersprossen, Lächeln und Hintergrund gehören der Vorlage. Das Modell nennt sie trotz Verbot,
+# und die neue Figur bekam blaue statt grüner Augen (23.12.2026, drei von drei Vorlagen)
+_COLOR = r"(?:light|dark|bright|pale|deep|soft|warm|cool|gr[ae]y|blue|green|brown|hazel|amber|golden|black|teal|violet)"
+_EYE_COLOR = re.compile(rf"\b{_COLOR}(?:[-\s]+{_COLOR})*[-\s]+(?=(?:[\w-]+\s+)?(?:eyes?|irises)\b)", re.I)
+_BACKDROP = re.compile(r"\s*\b(?:against|in front of|set on|on)\s+(?:an?|the)\s+[^,.;]*?\bback(?:ground|drop)\b", re.I)
+_PERSONAL = re.compile(r"freckle|glasses|spectacles|beard|mustache|moustache|smil|grin|expression|\bgaze|background|backdrop|"
+                       r"\b(?:boy|girl|man|woman|child|kid|lady|person)\b|\b(?:shirt|sweater|jacket|dress|hat)\b", re.I)
+
+
+def style_only(text: str) -> str:
+    out = []
+    for s in _SENTENCE.split(" ".join(text.split())):
+        s = _BACKDROP.sub("", _EYE_COLOR.sub("", s))
+        parts = [x for i, x in enumerate(re.split(r",\s+", s.rstrip("."))) if i == 0 or not _PERSONAL.search(x)]
+        s = ", ".join(parts)
+        if s and not (len(parts) == 1 and _PERSONAL.search(s)):
+            out.append(s + ".")
+    text = " ".join(out) or text
+    # „character portrait“ legte den Ausschnitt fest
+    return re.sub(r"\b(?:character )?portrait\b(?! format)", "character design", re.sub(r"\bThe portrait\b", "The style", text))
+
+
+def clean(target: str, text: str, idea: str = "", plain: bool = False, people: str = "") -> str:
+    """Die Antwort des Sprachmodells in Form bringen (_cleaned); die Kennungen der Referenzen gehen dabei nie verloren."""
+    out = _cleaned(target, text, idea, plain, people)
+    return keep_refs(out, idea) if target in PLAIN or target == "image" else out
+
+
+def _cleaned(target: str, text: str, idea: str = "", plain: bool = False, people: str = "") -> str:
     """Anfuehrungszeichen und eine vorangestellte Ueberschrift entfernen, die das Modell
-    trotz Anweisung gelegentlich schreibt."""
+    trotz Anweisung gelegentlich schreibt. plain: Den Text schrieb ein unveraendertes Sprachmodell (jobs.text_writer), es
+    haelt die Laenge selbst ein und wird nicht gekuerzt."""
+    if target in ("scene", "scene_silent"):
+        return scene_text(text, idea, target == "scene", people)
     if target == "storyboard":
         return text.strip()  # scenario.parse liest die Zeilen selbst
     if target.startswith("minimax"):
@@ -460,6 +915,10 @@ def clean(target: str, text: str) -> str:
     if m and target.startswith("video"):
         rest = out[m.end():]
         out = rest[:1].upper() + rest[1:]
+    if target == "describe":
+        return whole_outfit(subject_only(out))
+    if target == "style":
+        return style_only(out)
     if target == "music_sa3":
         return music_sa3(out)
     if target == "sfx":
@@ -468,4 +927,7 @@ def clean(target: str, text: str) -> str:
         if tags:
             out = tags[-1]
         out = " ".join(out.split())
+    if plain and target in PLAIN:
+        out = spoken(_LABEL.sub("", " ".join(out.split())), idea)
+        return " ".join(x for x in map(_present, _AFTER.split(out)) if x) or out
     return shorten(target, out)

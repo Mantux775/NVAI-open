@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { api, type HfCheck, type HfPartKind, type HfResult, type ModelInfo } from '../api'
 import { locale, t } from '../i18n'
+import { decimal } from '../studio/time'
 
 interface Props {
   /** Der Katalog -- passende Modelle stehen über den Treffern von Hugging Face. */
@@ -122,7 +123,7 @@ export function HfSearch({ catalog, onShowModel, onQueued }: Props) {
           <>
             <span className={c.ok ? 'ok-text small' : 'warn-text small'}>
               {c.verdict}
-              {c.size_gb !== null && ` · ${c.size_gb} GB`}
+              {c.size_gb !== null && ` · ${decimal(String(c.size_gb))} GB`}
               {c.kind === 'lora' && c.trigger && ` · ${t('Trigger', 'Trigger')}: ${c.trigger}`}
             </span>
             {c.ok && (

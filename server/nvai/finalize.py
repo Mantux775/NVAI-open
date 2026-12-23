@@ -15,7 +15,7 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
-from . import comfy, config, db, minimax, registry, tela, vram_guard
+from . import config, db, minimax, registry, tela, vram_guard
 from .i18n import t
 from .jobs import JobContext, _name, _prepare_tela, _stage_image, _store_assets, master_path, register
 from .schemas import Job
@@ -74,6 +74,8 @@ async def _video_finalize(job: Job, ctx: JobContext) -> list[str]:
         render["start_image"] = _stage_image(meta["image_asset_id"], t("Startbild", "Start image"))
     if meta.get("end_image_asset_id"):
         render["end_image"] = _stage_image(meta["end_image_asset_id"], t("Endbild", "End image"))
+    elif meta.get("loop") and render.get("start_image"):
+        render["end_image"] = render["start_image"]
     ctx.progress(0.02, t("finalisiert (tela)", "finalizing (tela)"), phase="load")
 
     def on_progress(frac: float, stage: str) -> None:
@@ -84,7 +86,7 @@ async def _video_finalize(job: Job, ctx: JobContext) -> list[str]:
                                                    master_path(source) or config.ASSET_DIR / source.filename,
                                                    bool(p.get("lips", True)), on_progress)
     ctx.progress(0.99, t("speichert", "saving"), phase="save")
-    keep = ("fps", "duration_s", "image_asset_id", "end_image_asset_id", "lead_in_s", "sparse_attention", "loras",
+    keep = ("fps", "duration_s", "image_asset_id", "end_image_asset_id", "loop", "lead_in_s", "sparse_attention", "loras",
             "prompt_sent", "minimax_format", "carry_frames", "chain_asset_id")
     done = {**{k: meta[k] for k in keep if meta.get(k) is not None}, **done, "source_asset_id": source.id,
             "finalized_from": source.id, "model_name": _name(entry)}

@@ -28,8 +28,8 @@ Gemessen an einem Mann, der auf die Kamera zugeht, Gesicht rund 105 px in 1344 �
    Augen. Das ist der sicherste Weg, wenn die Einstellung es zulässt.
 2. **Erst Entwurf, dann Final.** Einen Take schnell als Entwurf prüfen und den besten mit demselben Seed im
    Finalformat noch einmal rechnen. In NVAI-open: unter einem fertigen Video „⇧ Final rechnen“ (Generieren) oder
-   „⇧ Final“ an der Szene (Studio). MiniMax H3: Entwurf 1344 × 768, Final 1920 × 1088 (auf einer Karte mit 16 GB für 3 s
-   gemessen, rund 11 Minuten mit den vorgewählten 20 Schritten, 15,1 GB Grafikspeicher; Karten mit mehr Speicher tragen längere Clips, nicht gemessen).
+   „⇧ Final“ an der Szene (Studio). MiniMax H3: Entwurf 1344 × 768, Final 1920 × 1056 als „Bestes Bild“ (zwei
+   Durchgänge; 5,2 s in rund 6½ Minuten auf einer Karte mit 16 GB, bis 7,3 s am Stück).
    LTX-2.5: Entwurf 1280 × 704 im Standardweg (5 s in rund 75 s), Final 1920 × 1088 in höchster Qualität (DFR, 5 s in
    rund 5½ Minuten). Der finale Take ähnelt dem Entwurf, ist aber nicht bildgleich: Das Rauschen ändert sich mit der
    Größe.
@@ -103,7 +103,7 @@ Werkzeug wechseln. Alles geht in der Oberfläche von NVAI-open.
 5. **Szene 1 erzeugen** im Entwurfsformat (MiniMax 1344 × 768) und prüfen: Gang, Gesicht, Bewegung. Passt der Take,
    unter den Takes „☺ Gesicht nachrechnen“ mit dem Foto aus Schritt 1 (das Feld füllt sich meist selbst). Der neue Take
    hat saubere Augen und das Gesicht des Fotos. Den Take in den Schnitt legen. (Statt nachzurechnen geht auch
-   „⇧ Final“ in 1920 × 1088 mit gleichem Seed, dauert aber rund 18 statt 1 bis 2 Minuten.)
+   „⇧ Final“ mit gleichem Seed, dauert aber mehrere Minuten statt 1 bis 2.)
 6. **Schnittpunkt.** Den Clip im Schnitt auf seine Länge kürzen, etwa 1,0 s. Geht die Person schnell auf die Kamera zu,
    eher kürzer, sonst ist sie bei der letzten Rolle zu nah. Rechtsklick auf das letzte Bild des Clips → „Standbild
    hier ins Material“.

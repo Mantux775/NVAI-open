@@ -1,6 +1,7 @@
 // Fortschritt in Phasen (seit 0.5.42, Konzept „NVAI im Fluss“, Bildschirm C): Rechner startet, Modell lädt, rechnet
 // mit Schritt und Restzeit, speichert. Vorher stand beim ersten Auftrag 70 s lang nur „generiert · 2 %“.
 import { t } from '../i18n'
+import { isShortKind, usesGpuQueue } from './jobKinds'
 import { currentPhase, isActive, phaseSeconds, remainingSeconds, useJob, useJobs, useNow, type PhaseKey } from './jobs'
 import { fmtClock, fmtGb, fmtLeft } from './time'
 
@@ -17,17 +18,13 @@ interface Props {
 }
 
 const ORDER: PhaseKey[] = ['queue', 'prepare', 'start', 'load', 'run', 'save']
-/** Kurze Aufträge ziehen in der GPU-Schlange an langen vorbei (seit 1.9.2, wie jobs.SHORT_KINDS im Server) */
-const SHORT_KINDS = new Set(['txt2img', 'restore', 'txt2audio', 'tts', 'expand_prompt', 'img23d', 'character_sheet'])
-/** Laufen in eigenen Schlangen neben der GPU */
-const OTHER_QUEUES = new Set(['download', 'studio_export', 'vhs_clean', 'text_restore'])
 
 /** Aufträge, die vor `job` drankommen: der laufende, kurze vor langen, sonst nach Eingang */
 function jobsAhead<J extends { id: string; kind: string; status: string; created_at: number }>(job: J, all: J[], active: (j: J) => boolean): number {
-  const short = SHORT_KINDS.has(job.kind)
-  return all.filter((j) => j.id !== job.id && active(j) && !OTHER_QUEUES.has(j.kind) && (
+  const short = isShortKind(job.kind)
+  return all.filter((j) => j.id !== job.id && active(j) && usesGpuQueue(j.kind) && (
     j.status === 'running'
-    || (SHORT_KINDS.has(j.kind) ? (!short || j.created_at <= job.created_at) : (!short && j.created_at <= job.created_at)))).length
+    || (isShortKind(j.kind) ? (!short || j.created_at <= job.created_at) : (!short && j.created_at <= job.created_at)))).length
 }
 
 export function JobPhases({ jobId, modelName, modelGb, expected, next }: Props) {

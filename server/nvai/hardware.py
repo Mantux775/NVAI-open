@@ -1,19 +1,22 @@
 """Hardware-Katalog (seit 0.5.28; Nutzer 14.11.2026: „samele dafür ein katalog für unterschiedliche hardware und
 platformen“, „nutze dieses hardware katalog auch bei model vorschlägen in Modelle und anderen berreichen“).
 
-`hardware.json` beschreibt 110 Grafikkarten und Chips (NVIDIA RTX 20 bis 50 samt Laptops und Workstation-Karten, AMD
-Radeon RX 7000/9000, Apple M1 bis M6) mit Speicher, Bandbreite und dichtem Rechendurchsatz je Genauigkeit, jeweils mit
-Quellen und markierten Unsicherheiten (recherchiert 14.11.2026 aus Whitepapern, Datenblättern und Herstellerseiten).
+`hardware.json` beschreibt 176 Grafikkarten und Chips (NVIDIA GTX 900 bis RTX 50 samt Laptops und Workstation-Karten, AMD
+Radeon RX 5000 bis 9000, Apple M1 bis M6) mit Speicher, Bandbreite und dichtem Rechendurchsatz je Genauigkeit, jeweils mit
+Quellen und markierten Unsicherheiten (recherchiert 14.11. und 22.12.2026 aus Whitepapern, Datenblättern und Tabellen).
 
 Daraus:
 - **profile():** die rechnende Karte mit Katalogeintrag und geschätzter Geschwindigkeit gegenüber der Referenzkarte, auf
   der alle Laufzeiten gemessen sind (RTX 5060 Ti 16 GB mit NVFP4-Fassungen).
 - **estimates():** typische Rechenzeit je Modell für diese Karte (Modelle-Seite, Reiter Generieren, Assistent).
 
-Die Geschwindigkeit ist eine grobe Schätzung aus Datenblattwerten: dichter FP4-Durchsatz für RTX 50 (NVFP4-Fassungen),
-dichter INT8-Durchsatz für ältere NVIDIA-Karten (INT8-Fassungen), FP8 (RDNA 4) bzw. FP16 (RDNA 3) mit Abschlag für Radeon
-unter ROCm. Gegenprobe an einem zweiten Messpunkt: RTX 4060 (INT8, 121 TOPS) gegen 5060 Ti (FP4, 379,5 TFLOPS) sagt
-3,1-fach langsamer voraus, gemessen wurde mit FLUX 3 3,2-fach (23.10.2026).
+Die Geschwindigkeit ist eine grobe Schätzung aus Datenblattwerten: Karten mit NVFP4 (RTX 50) vergleichen ihren
+FP4-Durchsatz, Karten mit INT8-Fassungen (RTX 20 bis 40) ihren INT8-Durchsatz mit dem der Referenzkarte. Auf derselben
+Karte rechnet INT8 nämlich fast so schnell wie NVFP4 (INT8_STEP), obwohl das Datenblatt den halben Durchsatz nennt. Bis
+1.9.15 stand der INT8-Wert der einen Karte gegen den FP4-Wert der anderen, und die Zeiten für RTX 20 bis 40 waren rund
+1,8-mal zu lang; die damalige Gegenprobe (RTX 4060, FLUX 3 3,2-mal so lang) lief an einem Riser mit PCIe 3.0 x4.
+Radeons mit ROCm: FP8 bzw. INT8 mal AMD_EFFICIENCY; auf der RX 9060 XT trifft das die gemessene Zeit von Wan 2.2 A14B
+(487 s gegen 288 bis 308 s, also 0,6; gerechnet 0,59).
 """
 from __future__ import annotations
 
@@ -32,6 +35,19 @@ REF_VRAM_GB = 16.0
 # Radeon unter ROCm erreicht weniger vom Datenblatt als CUDA mit fertigen Kernen (experimentell, notizen/gpu.md); grober
 # Abschlag, die Zeiten sind dort als grob markiert
 AMD_EFFICIENCY = 0.6
+# INT8 statt NVFP4 auf derselben Karte (RTX 5060 Ti): Krea 2 12,2 gegen 15,4 s, LTX-2.5 (W4A8, INT8-Kerne) 60 gegen 62 s,
+# MiniMax H3 mit tela 306 gegen 266 s, Qwen-Image-2512 119 gegen 97 s, im Mittel rund ein Zehntel länger
+INT8_STEP = 1.1
+# Ohne Matrix-Einheiten rechnen die INT8-Fassungen in FP16 (RDNA 1 und 2) oder FP32 (GTX 16: ComfyUI, FP16 gibt dort
+# schwarze Bilder). Vom Datenblattwert kommt dabei mehr an als von INT8: eine bf16-Schicht dauerte 2,2-mal so lang wie in
+# INT8, nicht 4-mal (notizen/gpu.md, Kernmessung). SDXL-Zeiten aus Berichten: RX 6800 XT rund halb so schnell wie die
+# Referenzkarte, GTX 1660 Super rund 13-mal so lang.
+PLAIN_STEP = 1.8
+GTX16_EFFICIENCY = 0.7
+# Familien, die auch auf der Referenzkarte in FP16 rechneten: ohne Matrix-Einheiten entfällt dort PLAIN_STEP als Nachteil
+FP16_FAMILIES = ("sdxl", "stable_audio", "stable_audio3", "qwen3_tts", "chatterbox")
+# Karten ohne Eintrag im Katalog: vorsichtige Annahme je Bauart statt „so schnell wie die Referenzkarte“ (bis 1.9.15)
+UNKNOWN_SPEED = {"fp4": 0.6, "int8": 0.35, "gtx16": 0.02, "rdna4": 0.5, "rdna3": 0.15, "rdna2": 0.09, "rdna1": 0.07}
 
 # Typische Aufträge je Modellfamilie (oder einzelnem Modell), gemessen auf der Referenzkarte, Sekunden
 # (notizen/laufzeiten.md, CLAUDE.md „Laufzeiten“). task benennt die Einheit für die Anzeige.
@@ -215,13 +231,19 @@ VULKAN_FP32: list[tuple[str, float]] = [
 
 
 def vulkan_class(name: str) -> str:
-    """Klasse der Vulkan-Messungen: "polaris" (RX 400/500 und ältere GCN-Karten, Vulkan ohne FP16), sonst "fp16"."""
+    """Klasse der Vulkan-Messungen: "polaris" (RX 400/500 und ältere GCN-Karten, GTX 900 und GTX 10: Vulkan ohne FP16),
+    sonst "fp16"."""
+    if re.search(r"nvidia|geforce|quadro|tesla|titan", name or "", re.I):
+        return "polaris" if (gpu._cap_by_name(name) or 9.0) < 7.0 else "fp16"
     return "polaris" if re.search(r"RX\s*[45]\d0\b|\bR[79]\s*\d{3}\b", name or "", re.I) else "fp16"
 
 
 def vulkan_factor(name: str) -> float:
-    """Wie viel länger die Karte braucht als ihre Klasse auf der Referenzkarte. Unbekannte Karten: RX 580 rund 4-mal,
-    sonst 2-mal (wie RX 5700 XT und Vega 64, docs/CARDS.md)."""
+    """Wie viel länger die Karte braucht als ihre Klasse auf der Referenzkarte: FP32-Leistung aus hardware.json, sonst aus
+    VULKAN_FP32. Unbekannte Karten: RX 580 rund 4-mal, sonst 2-mal (wie RX 5700 XT und Vega 64, docs/CARDS.md)."""
+    known = (match_device(name) or {}).get("fp32_tflops")
+    if known:
+        return REF_FP32_TFLOPS / float(known)
     for pattern, tflops in VULKAN_FP32:
         if re.search(pattern, name or "", re.I):
             return REF_FP32_TFLOPS / tflops
@@ -272,7 +294,8 @@ def match_device(name: str, memory_gb: float | None = None) -> dict[str, Any] | 
 
 
 def metric(dev: dict[str, Any] | None) -> tuple[float | None, str]:
-    """Durchsatz für den Rechenweg der Karte und dessen Name (fp4, int8, fp16, amd, apple)."""
+    """Durchsatz für den Rechenweg der Karte und dessen Name (fp4, int8, fp16, fp32, amd, apple); fp4 in FP4-TFLOPS, alle
+    übrigen als INT8-TOPS, so wie sie in der Praxis ankommen."""
     if not dev:
         return None, ""
     vendor = dev.get("vendor")
@@ -282,9 +305,13 @@ def metric(dev: dict[str, Any] | None) -> tuple[float | None, str]:
         if dev.get("int8_tops"):
             return float(dev["int8_tops"]), "int8"
         if dev.get("fp16_tflops"):
-            return 2 * float(dev["fp16_tflops"]), "fp16"
+            return PLAIN_STEP * float(dev["fp16_tflops"]), "fp16"
+        if dev.get("fp32_tflops"):
+            return PLAIN_STEP * GTX16_EFFICIENCY * float(dev["fp32_tflops"]), "fp32"
     if vendor == "amd":
-        v = dev.get("fp8_tflops") or dev.get("fp16_tflops")
+        if dev.get("matrix_units") is False:
+            return PLAIN_STEP * AMD_EFFICIENCY * float(dev["fp16_tflops"]), "amd"
+        v = dev.get("fp8_tflops") or dev.get("int8_tops") or dev.get("fp16_tflops")
         return (float(v) * AMD_EFFICIENCY, "amd") if v else (None, "")
     if vendor == "apple":
         return (float(dev["fp16_tflops"]), "apple") if dev.get("fp16_tflops") else (None, "")
@@ -294,11 +321,29 @@ def metric(dev: dict[str, Any] | None) -> tuple[float | None, str]:
 def speed(dev: dict[str, Any] | None) -> float | None:
     """Wie viel schneller (>1) oder langsamer (<1) als die Referenzkarte; None ohne Katalogwerte."""
     ref = next((d for d in catalog().get("devices", []) if d.get("id") == REFERENCE_ID), None)
-    mine, _ = metric(dev)
-    base, _ = metric(ref)
-    if not mine or not base:
+    mine, path = metric(dev)
+    if not mine or not ref:
         return None
-    return max(0.05, min(20.0, mine / base))
+    base = float(ref["fp4_tflops"]) if path in ("fp4", "apple") else float(ref["int8_tops"]) * INT8_STEP
+    return max(0.01, min(20.0, mine / base))
+
+
+def unknown_speed(card: dict[str, Any]) -> float | None:
+    """Vorsichtige Annahme für eine Karte ohne Katalogeintrag, nach Hersteller und Bauart (UNKNOWN_SPEED)."""
+    if card.get("vendor") == "nvidia":
+        cap = card.get("compute_cap") or gpu._cap_by_name(str(card.get("name") or "")) or 0
+        kind = "fp4" if cap >= 10 else "gtx16" if gpu.no_tensor_cores(card) else "int8"
+        return UNKNOWN_SPEED[kind]
+    if card.get("vendor") == "amd":
+        return UNKNOWN_SPEED.get(f"rdna{gpu.rdna(card.get('arch'))}", UNKNOWN_SPEED["rdna1"])
+    return None
+
+
+def speed_for(prof: dict[str, Any], family: str) -> float:
+    """Geschwindigkeit dieser Karte für eine Modellfamilie: wie profile()["speed"], bei Familien in FP16 (FP16_FAMILIES)
+    auf Karten ohne Matrix-Einheiten höher, weil auch die Referenz dort kein INT8 rechnete."""
+    sp = float(prof.get("speed") or 1.0)
+    return sp * PLAIN_STEP if prof.get("plain") and family in FP16_FAMILIES else sp
 
 
 def profile() -> dict[str, Any]:
@@ -310,7 +355,10 @@ def profile() -> dict[str, Any]:
     vram = card.get("vram_total_gb")
     dev = match_device(card.get("name") or "", vram)
     cpu = bool(gpu.cpu_mode())
-    sp = None if cpu else speed(dev)  # rechnet auf dem Prozessor (gpu.cpu_mode): die Werte der Karte gelten nicht
+    # rechnet auf dem Prozessor (gpu.cpu_mode): die Werte der Karte gelten nicht; ohne Katalogeintrag eine vorsichtige
+    # Annahme (seit 1.9.16), damit nicht jede unbekannte Karte so schnell wie die Referenzkarte aussieht
+    known = None if cpu else speed(dev)
+    sp = None if cpu else known or unknown_speed(card)
     path = metric(dev)[1] or None
     if cpu:
         from . import sdcpp
@@ -320,9 +368,19 @@ def profile() -> dict[str, Any]:
             "catalog_id": dev.get("id") if dev else None, "catalog_name": dev.get("name") if dev else None,
             "arch": dev.get("arch") if dev else None, "laptop": bool(dev.get("laptop")) if dev else None,
             "speed": round(sp, 2) if sp else None, "path": path,
-            "uncertain": bool(dev and dev.get("uncertain")), "reference": REFERENCE_NAME, "cpu_mode": cpu,
+            "uncertain": bool(dev and dev.get("uncertain")) or bool(sp and not known), "reference": REFERENCE_NAME,
+            "cpu_mode": cpu, "assumed": bool(sp and not known),
+            # ohne Matrix-Einheiten (RDNA 1 und 2, GTX 16): INT8-Fassungen rechnen in FP16 oder FP32 (speed_for)
+            "plain": bool(dev and (dev.get("matrix_units") is False or metric(dev)[1] == "fp32")),
             # rechnet die Karte INT8-Attention (Videomodelle; ohne sie gelten die Aufschläge NO_INT8_ATTENTION)
-            "int8_attention": False if cpu else int8_attention_here()}
+            "int8_attention": False if cpu else int8_attention_here(),
+            "tela": _tela_card()}
+
+
+def _tela_card() -> bool:
+    """Läuft MiniMax H3 hier über tela (RTX 30/40/50)? Für orientation.pick (seit 1.9.16)."""
+    from . import tela
+    return bool(tela.card_ok())
 
 
 # Auf einem anderen Kartenmodell selbst gemessen (seit 1.8.3): Sekunden für dieselbe Aufgabe wie MODEL_REF; gilt dort
@@ -363,7 +421,6 @@ def estimates(models: list[Any]) -> dict[str, dict[str, Any]]:
             out[m.id] = {"seconds": round(ref[0], 1), "task": ref[1]["task"], "measured": False, "rough": True}
     if prof.get("cpu_mode"):
         return out  # sonst rechnet hier alles auf dem Prozessor: dort stimmt keine Zeit der Referenzkarte
-    sp = prof["speed"] or 1.0
     smaller = bool(prof["vram_gb"]) and prof["vram_gb"] < REF_VRAM_GB - 0.5
     fam_has_rec = {m.family for m in models if getattr(m, "recommended", False)}
     for m in models:
@@ -377,11 +434,11 @@ def estimates(models: list[Any]) -> dict[str, dict[str, Any]]:
             ref = dev  # auf diesem Kartenmodell gemessen (seit 1.8.3), mit seiner eigenen Aufgabe (Format)
             seconds = dev[0] * _accel_factor(m)
         else:
-            seconds = ref[0] / sp * _accel_factor(m)
+            seconds = ref[0] / speed_for(prof, m.family or "") * _accel_factor(m)
         rough_here = (m.family or "") in MINIMAX_FAMILIES and not int8_attention_here()
         if m.fits_vram == "nein" and smaller:
             seconds *= 1.5  # wird je Schritt nachgeladen (gpu.fits); auf der Referenz schon in den Messwerten
         out[m.id] = {"seconds": round(seconds, 1), "task": ref[1],
                      "measured": prof["catalog_id"] == REFERENCE_ID or bool(dev),
-                     **({"rough": True} if rough_here else {})}
+                     **({"rough": True} if rough_here or prof.get("assumed") else {})}
     return out

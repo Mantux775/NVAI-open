@@ -295,12 +295,18 @@ POST /api/generate/image
 
 ### Prompt ausbauen
 
-**✨ Prompt ausbauen** (MCP `expand_prompt`, REST `POST /api/prompt/expand`) schreibt aus ein paar Worten die volle
-Beschreibung, mit dem Upsampler von FLUX 3 (13–16 s, FLUX 3 muss geladen sein). Es geht in jedem Reiter: Bilder, Video
-(Bewegung, Kamera, Ort, Licht; bei LTX-2.5 auch der Ton; mit Startbild nur die Bewegung), mehrere Einstellungen,
-Soundeffekte, Musik für Stable Audio 3 und 3D. Mit „a medieval blacksmith“ malte Qwen-Image-2512 einen Krieger in
-Lederrüstung, mit dem ausgebauten Text eine Schmiede mit Amboss, Zange und Funken. Dem Schmied gab es dabei einen Helm:
-den Text lesen und streichen, was nicht passt.
+**✨ Prompt ausbauen** (MCP `expand_prompt`, REST `POST /api/prompt/expand`) schreibt aus ein paar Worten in jeder
+Sprache die volle Beschreibung. Es geht in jedem Reiter: Bilder, Video (Bewegung, Kamera, Ort, Licht; bei LTX-2.5 auch
+der Ton; mit Startbild nur die Bewegung), mehrere Einstellungen, Soundeffekte, Musik für Stable Audio 3 und 3D. Mit „a
+medieval blacksmith“ malte Qwen-Image-2512 einen Krieger in Lederrüstung, mit dem ausgebauten Text eine Schmiede mit
+Amboss, Zange und Funken. Dem Schmied gab es dabei einen Helm: den Text lesen und streichen, was nicht passt.
+
+Bilder, Ton und 3D schreibt der Upsampler von FLUX 3 (13–16 s, FLUX 3 muss geladen sein). Videos schreibt seit 1.9.16 ein
+unverändertes Sprachmodell in 2 bis 7 s: Qwen3.5-9B, das mit MOSS-Image kommt, sonst Qwen3-VL-4B aus FLUX 3 und Krea 2.
+Der Upsampler beschreibt auch dort ein Standbild in rund 200 Wörtern, und beim Kürzen fiel die Handlung weg. Eine **Szene
+im Studio** bekommt einen Text für Startbild und Clip (`target: "scene"`): erst was zu sehen ist, dann „Then …“ für das,
+was später geschieht, die Kamera und der Ton. Gesprochenes in Anführungszeichen bleibt wörtlich und in seiner Sprache,
+und niemand bekommt Worte, die du nicht geschrieben hast.
 
 ![Qwen-Image-2512 mit „a medieval blacksmith“ und mit ausgebautem Prompt](../images/expand-prompt.jpg)
 
@@ -314,18 +320,19 @@ Zuordnung später ändern. Welche Modelle LoRAs nehmen, die Schritte, die getest
 ### Deine Hardware
 
 Unter „Modelle“ zeigt **Deine Hardware**, auf welcher Grafikkarte NVAI-open rechnet, wie sie rechnet (NVFP4 auf RTX 50,
-INT8 auf älteren NVIDIA-Karten, FP8 oder bf16 auf Radeon) und wie schnell sie ungefähr ist, verglichen mit der RTX 5060
-Ti 16 GB, auf der alle Zeiten gemessen sind. Jedes Modell zeigt dann die typische Zeit für einen Auftrag auf deiner
+INT8 auf älteren NVIDIA-Karten und den meisten Radeons, FP8 oder bf16 auf einer Radeon RX 9000 mit 16 GB, Vulkan auf
+älteren Karten) und wie schnell sie ungefähr ist, verglichen mit der RTX 5060 Ti 16 GB, auf der alle Zeiten gemessen sind. Jedes Modell zeigt dann die typische Zeit für einen Auftrag auf deiner
 Karte, ebenso die Modellwahl im Reiter Generieren und der Assistent im Studio.
 
 ![Unter „Modelle“: deine Grafikkarte aus dem Hardware-Katalog und die Zeit für einen Auftrag an jedem Modell](../images/models-hardware-de.jpg)
 
-Dahinter steht ein Hardware-Katalog mit 110 Grafikkarten und Chips: NVIDIA RTX 20 bis 50 samt Laptops und
-Workstation-Karten, AMD Radeon RX 7000 und 9000 sowie Apple M1 bis M6, jeweils mit Speicher, Bandbreite und dichtem
+Dahinter steht ein Hardware-Katalog mit 176 Grafikkarten und Chips: NVIDIA GTX 900 bis RTX 50 samt Laptops und
+Workstation-Karten, AMD Radeon RX 5000 bis 9000 sowie Apple M1 bis M6, jeweils mit Speicher, Bandbreite und dichtem
 Rechendurchsatz je Genauigkeit, mit Quellen (`server/nvai/hardware.json`). Die Geschwindigkeit ist eine Schätzung aus
-diesen Werten: FP4-Durchsatz für RTX 50, INT8 für ältere NVIDIA-Karten, FP8 oder FP16 mit Abschlag für Radeon.
-Gegengeprüft an einer zweiten Messung: Für eine RTX 4060 sagt sie 3,1-mal langsamer als die 5060 Ti voraus, gemessen
-wurde mit FLUX 3 3,2-mal. Sobald du ein paar Aufträge gerechnet hast, nimmt der Assistent deine echten Zeiten.
+diesen Werten: Eine RTX 50 wird am FP4-Durchsatz gemessen, eine RTX 20, 30 oder 40 am INT8-Durchsatz, eine Radeon an FP8
+oder INT8 mit Abschlag für ROCm. Auf derselben Karte rechnet INT8 fast so schnell wie NVFP4 (an vier Modellen gemessen,
+rund ein Zehntel langsamer). Karten, die nicht im Katalog stehen, bekommen einen vorsichtigen Wert für ihre Bauart.
+Sobald du ein paar Aufträge gerechnet hast, nimmt der Assistent deine echten Zeiten.
 
 **Ältere Radeons und Intel-Karten** (RX 5000, Vega, Polaris, Intel Arc) rechnen seit 0.5.35 über Vulkan: FLUX.2 Klein
 4B, Z-Image Turbo, FLUX 3 Image Klein (alle drei als GGUF) und SDXL-Modelle für Bilder, LTX-2.5 mit Ton (GGUF, ab
@@ -486,7 +493,7 @@ in `<Video 1>`“), bei zweien „exactly two people“ sagen. Fehlt `<Video 1>`
 camera path, the timing and the motion of `<Video 1>`, never its look.“ an. Andere Bildraten rechnet es auf 24 fps um,
 der Clip ist höchstens so lang wie das Video. Das Video geht in halber Größe ein (672 × 384 bei einem 768p-Blocking),
 in voller Größe wäre die Sequenz fast doppelt so lang. Gemessen auf 16 GB: 8 s in 1344 × 768 mit zwei
-Charakterblättern und dem Blocking in 31 min (rund 84 s je Schritt statt 19 s ohne Video). Im Test folgten Kamerafahrt, das Paar und die hochgeklappte Stadt dem Blocking, und das Paar sah aus wie auf den Charakterblättern (von hinten gesehen).
+Charakterblättern und dem Blocking in 31 min (in ComfyUI, rund 84 s je Schritt statt 19 s ohne Video; tela, die Vorgabe auf RTX 30/40/50, ist mit Blocking noch nicht gemessen). Im Test folgten Kamerafahrt, das Paar und die hochgeklappte Stadt dem Blocking, und das Paar sah aus wie auf den Charakterblättern (von hinten gesehen).
 
 **Standbilder aus einem Video (seit 1.9.14):** Soll aus einem Clip nur das Aussehen einer Person kommen und der Prompt die neue Bewegung bestimmen, zieht „＋ Standbilder aus einem Video“ unter den Referenzbildern (Generieren → Video und an einer Studio-Szene; REST `POST /api/video/reference-stills`, MCP `reference_stills`) scharfe Bilder mit gut sichtbarem Gesicht aus dem Video, verschieden in Zeit, Kopfhaltung und Ausschnitt, das beste frontale zuerst, und legt sie als Referenzen an (nur CPU, wenige Sekunden). Alle als dieselbe Person ansprechen; „Satz in den Prompt“ schreibt „The person in `<Picture 1>` … is one and the same person seen at different moments; keep exactly their face, hair and clothes.“ Gemessen auf 16 GB: Vier Standbilder aus einem Clip bis zur Hüfte (2 s, 768 × 432) gaben einen Gang in ganzer Figur, 5,2 s in 768 × 1344 in 300 s (tela, NVFP4): zwei Schritte auf die Kamera zu, Kopf und Schuhe die ganze Zeit im Bild, das Gesicht wie in den Standbildern, auf der Straße aus dem Prompt statt in der Bäckerei des Clips. Was die Person in den Standbildern hält, nimmt sie mit (hier ein Brett mit Brötchen): im Prompt sagen, was die Hände tun. Jedes Standbild prüfen und solche mit Hand vor dem Gesicht, geschlossenen Augen oder angeschnittenem Kopf abwählen. Das Vorlagenvideo wirkt umgekehrt: Es gibt Kamera und Bewegung vor.
 
@@ -957,6 +964,12 @@ while (j := call("GET", f"/api/jobs/{job['id']}"))["status"] not in ("done", "er
 for asset in call("GET", f"/api/jobs/{job['id']}/assets"):
     print(asset["id"], asset["url"])
 ```
+
+Was du weglässt, füllt der Server wie die Oberfläche: mit den gemessenen Einstellungen des Modells auf dieser Karte
+(Größe, Länge, Qualität, Beschleuniger), und ein Startbild bringt seine Form mit. `POST /api/estimate` mit
+`{"items": [{"kind": "txt2video", "params": {…}}]}` nennt sie unter `filled`, dazu die Dauer.
+Bei einem Video nimmt `"recommended": false` den Aufruf wörtlich. Auf einen Wert, der nicht passt, antwortet der
+Server mit 422 und einem Satz, der sagt, welcher es ist.
 
 GPU-Aufträge laufen nacheinander; ein Auftrag in `queued` wartet auf den vor ihm. Von einem anderen Gerät (Server mit
 `scripts\start.ps1 -Lan` gestartet) braucht jede Anfrage den Header `X-NVAI-Token`. Die API steht in

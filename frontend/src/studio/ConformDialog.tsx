@@ -52,7 +52,14 @@ export function ConformDialog({ plan, onRun, onClose }: {
               {' '}
               {i.edited
                 ? t('· von dir geschnitten: Schnitt bleibt, das Material wird getauscht', '· cut by you: the cut stays, the material is swapped')
-                : t('· unverändert: bekommt den neuen Take', '· unchanged: gets the new take')}
+                : i.new_length_s
+                  ? t(`· unverändert: bekommt den neuen Take und wird ${num(i.new_length_s)} s lang`, `· unchanged: gets the new take and becomes ${num(i.new_length_s)} s long`)
+                  : t('· unverändert: bekommt den neuen Take', '· unchanged: gets the new take')}
+            </span>
+          )}
+          {i.action === 'replace' && !!i.cut_s && (
+            <span className="small warn-text">
+              {t(` · ${num(i.cut_s)} s passen nicht vor den nächsten Clip`, ` · ${num(i.cut_s)} s do not fit before the next clip`)}
             </span>
           )}
           {i.action === 'create' && !!i.overlaps?.length && (

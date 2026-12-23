@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "comfy_nodes"))
 import nvai_audio  # noqa: E402  (Limiter wie beim Erzeugen)
 import studio_render  # noqa: E402  (Encoderwahl, Lautheit nach BS.1770)
+import video_color as vc  # noqa: E402
 
 # Entrauschen nach Staerke, nur die Helligkeit (p=1 bzw. planes=1). Bis 28.10. mittelte atadenoise auch die Farbe: am
 # echten Band kamen in bewegten Bereichen nur 51-71 % der Farbe aus dem aktuellen Bild, der Rest zog als Schliere nach
@@ -557,9 +558,11 @@ def run(s: dict[str, Any]) -> dict[str, Any]:
     t0 = time.time()
     with av.open(s["out"], "w", options={"movflags": "+faststart"}) as dst:
         vstream = _video_stream(dst, s.get("codec", "h264"), w, h, fps, s.get("bitrate"))
+        yuv = vc.Yuv709(vstream)
         aud = _mux_audio(dst, s.get("audio_out")) if a.get("audio") else None
         expected = max(1, int(total * float(fps))) if total > 0 else None
         for f in frames(s, start, duration):
+            f = yuv(f)
             f.pts, f.time_base = n, 1 / fps
             n += 1
             for p in vstream.encode(f):
@@ -587,9 +590,11 @@ def segment(s: dict[str, Any]) -> dict[str, Any]:
         vs = dst.add_stream("ffv1", rate=fps)
         vs.width, vs.height, vs.pix_fmt = w, h, "yuv420p"
         vs.options = {"level": "3", "slices": "16", "g": "1"}
+        yuv = vc.Yuv709(vs)
         for f in frames(s, start, None):
             if n >= count:
                 break
+            f = yuv(f)
             f.pts, f.time_base = n, 1 / fps
             n += 1
             for p in vs.encode(f):
@@ -684,8 +689,9 @@ def part(s: dict[str, Any]) -> dict[str, Any]:
     out_tmp, tail_tmp = s["out"] + ".part", s["tail_out"] + ".part"
     with av.open(out_tmp, "w", format="mp4") as dst:
         vs = _video_stream(dst, s.get("codec", "h264"), w, h, fps, s.get("bitrate"))
+        yuv = vc.Yuv709(vs)
         for i, arr in enumerate(keep):
-            f = av.VideoFrame.from_ndarray(arr, format="rgb24").reformat(format="yuv420p")
+            f = yuv(av.VideoFrame.from_ndarray(arr, format="rgb24"))
             f.pts, f.time_base = i, 1 / fps
             for p in vs.encode(f):
                 dst.mux(p)

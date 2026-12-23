@@ -64,9 +64,16 @@ export function shortTime(t: number): string {
   return `${m}:${decimal(rest.toFixed(1).padStart(4, '0'))}`
 }
 
-/** Der Clip, der auf einer Spur zur Zeit t läuft. */
+/** Lücken bis zu dieser Länge zeigen das letzte Bild statt Schwarz (wie studio_render.HOLD_S). */
+const HOLD = 0.06 * TPS
+
+/** Der Clip, der auf einer Spur zur Zeit t läuft; in einer winzigen Lücke vor dem nächsten Clip noch der davor. */
 export function clipAt(p: StudioProject, track: string, t: number): StudioClip | undefined {
-  return p.clips.find((c) => c.track === track && c.start <= t && t < clipEnd(c))
+  const now = p.clips.find((c) => c.track === track && c.start <= t && t < clipEnd(c))
+  if (now) return now
+  const held = p.clips.find((c) => c.track === track && clipEnd(c) <= t && t - clipEnd(c) < HOLD)
+  if (!held) return undefined
+  return p.clips.some((c) => c.track === track && c.start > t && c.start - clipEnd(held) <= HOLD) ? held : undefined
 }
 
 /** Der Clip derselben Spur, der genau dort endet, wo dieser beginnt (für Übergänge). */

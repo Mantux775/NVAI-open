@@ -98,7 +98,7 @@ start from the photo here too. Four pictures at 896 × 1152 took 83 s with FLUX 
 
 ## Tips from our tests
 
-- **Hold the face with an end image.** Tick "Loop: the start image is also the end image" and keep the
+- **Hold the face with an end image.** Choose the path "Loop" (the start image is also the end image) and keep the
   camera still, or give an end image that FLUX 3 edited from the start image. In a close-up the face then stayed
   the person's for the whole 5 s; with the start image alone, the camera pushed in after a second and LTX-2.5
   redrew the face. The price: whatever is the same in both images stands still, water and smoke included. For a

@@ -200,8 +200,8 @@ export function BlockingGuide({ models, downloads, selected, onPickModel, onGuid
         </ol>
       </details>
       <p className="small muted">
-        {t('Gemessen auf 16 GB: 8 s in 1344 × 768 rund 31 min (20 Schritte). 1920 × 1088 passt dort nur für rund 3 s; Hochskalieren ist kein Ersatz (rundet Kanten, erfindet bei Bewegung Inhalte).',
-          'Measured on 16 GB: 8 s at 1344 × 768 in about 31 min (20 steps). 1920 × 1088 only fits for about 3 s there; upscaling is no substitute (it rounds edges and invents content in motion).')}
+        {t('Die Zeit steht am Knopf „Generieren“; das Blocking braucht gut doppelt so lange wie ein Clip ohne. 1920 × 1088 passt auf 16 GB nur für rund 3 s; Hochskalieren ist kein Ersatz (rundet Kanten, erfindet bei Bewegung Inhalte).',
+          'The time is on the “Generate” button; the blocking takes a good twice as long as a clip without it. On 16 GB 1920 × 1088 only fits for about 3 s; upscaling is no substitute (it rounds edges and invents content in motion).')}
       </p>
     </div>
   )

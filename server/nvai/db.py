@@ -178,12 +178,15 @@ HISTORY_ONLY = (
 
 
 def list_jobs(limit: int = 50, offset: int = 0, exclude: str | None = None, folder: str | None = None,
-              kind: str | None = None, active: bool = False, interrupted: bool = False) -> list[Job]:
+              kind: str | None = None, active: bool = False, interrupted: bool = False,
+              asset_kind: str | None = None) -> list[Job]:
     """Neueste zuerst; `exclude` laesst eine Art weg (der Verlauf zeigt keine Downloads und blaettert in
     50er-Schritten -- mitgezaehlte Downloads machten die Seiten sonst kuerzer). `folder` (seit 0.5.15): None = alle,
     auch das Material der Studio-Projekte; '' = nur der allgemeine Verlauf (HISTORY_ONLY); 'Studio/<Name>' = Aufträge
     mit Dateien in diesem Projektordner. `kind` nur diese Art, `active` nur wartende und laufende: So findet man einen
-    laufenden Download, auch wenn seither viele andere Aufträge dazukamen."""
+    laufenden Download, auch wenn seither viele andere Aufträge dazukamen. `asset_kind` (seit 1.9.16): nur Aufträge mit
+    Ergebnissen dieser Art; der Verlauf filterte sonst nur die geladene Seite und zeigte „Audio“ leer, obwohl weiter
+    hinten welche standen. Das Freistell-Bild eines 3D-Auftrags zählt nicht als Bild."""
     where, args = [], []
     if exclude:
         # Auch mehrere Arten, durch Kommas getrennt (seit 0.5.29: der Verlauf lässt die Aufträge des LoRA-Bereichs weg)
@@ -203,6 +206,10 @@ def list_jobs(limit: int = 50, offset: int = 0, exclude: str | None = None, fold
     elif folder:
         where.append("EXISTS (SELECT 1 FROM assets a WHERE a.job_id = jobs.id AND a.folder = ?)")
         args.append(folder.strip("/"))
+    if asset_kind:
+        cut = " AND a.meta NOT LIKE '%\"cutout_for\"%'" if asset_kind == "image" else ""
+        where.append(f"EXISTS (SELECT 1 FROM assets a WHERE a.job_id = jobs.id AND a.kind = ?{cut})")
+        args.append(asset_kind)
     q = "SELECT * FROM jobs" + (" WHERE " + " AND ".join(where) if where else "")
     with _lock:
         rows = _c().execute(q + " ORDER BY created_at DESC LIMIT ? OFFSET ?", (*args, limit, offset)).fetchall()
@@ -298,6 +305,8 @@ def _row_to_asset(row: sqlite3.Row) -> Asset:
 
 
 def get_asset(asset_id: str) -> Asset | None:
+    if not isinstance(asset_id, str):  # Liste oder Objekt aus einem fremden Aufruf: gibt es nicht
+        return None
     with _lock:
         row = _c().execute("SELECT * FROM assets WHERE id = ?", (asset_id,)).fetchone()
     return _row_to_asset(row) if row else None
@@ -309,8 +318,35 @@ UPLOAD_VIDEO = (".mp4", ".webm", ".mov", ".mkv", ".avi", ".wmv", ".flv", ".mxf",
 UPLOAD_AUDIO = (".mp3", ".wav", ".flac", ".ogg", ".m4a", ".aac", ".opus")
 
 
+def is_video(asset: Asset | None) -> bool:
+    """Ein Video, erzeugt oder hochgeladen (Uploads nach der Endung, wie in den Listen; ein GIF zählt als Bild)."""
+    return asset is not None and (asset.kind == "video" or (
+        asset.kind == "upload" and asset.filename.lower().endswith(UPLOAD_VIDEO)))
+
+
 def _upload_ext_sql(exts: tuple[str, ...]) -> tuple[str, list[str]]:
     return "(" + " OR ".join("lower(filename) LIKE ?" for _ in exts) + ")", [f"%{e}" for e in exts]
+
+
+def mark_missing(assets: list[Asset]) -> list[Asset]:
+    """Setzt `missing` an Einträgen, deren Datei nicht mehr da ist."""
+    for a in assets:
+        a.missing = not os.path.exists(config.ASSET_DIR / a.filename)
+    return assets
+
+
+def present_assets(limit: int, offset: int = 0, **where: Any) -> list[Asset]:
+    """Wie list_assets, aber nur Einträge mit Datei: für Auswahllisten und Agenten (seit 1.9.16). limit und offset zählen
+    die vorhandenen, damit das Nachladen keine überspringt."""
+    found: list[Asset] = []
+    start, step = 0, max(100, limit)
+    while len(found) < offset + limit:
+        rows = list_assets(limit=step, offset=start, **where)
+        found += [a for a in mark_missing(rows) if not a.missing]
+        if len(rows) < step:
+            break
+        start += step
+    return found[offset:offset + limit]
 
 
 def list_assets(kind: str | None = None, limit: int = 100, offset: int = 0, media: str | None = None,
@@ -540,6 +576,14 @@ def update_asset_meta(asset_id: str, changes: dict[str, Any]) -> Asset | None:
     return get_asset(asset_id)
 
 
+def owns_file(name: str) -> bool:
+    """Gehört diese Datei (Pfad relativ zum Asset-Ordner) einem Asset, als Datei selbst oder als Nebendatei (meta)?"""
+    with _lock:
+        row = _c().execute("SELECT 1 FROM assets WHERE filename = ? OR instr(meta, ?) > 0 LIMIT 1",
+                           (name, json.dumps(name))).fetchone()
+    return row is not None
+
+
 def delete_asset(asset_id: str) -> tuple[bool, int]:
     """Loescht ein einzelnes Asset samt Datei."""
     asset = get_asset(asset_id)
@@ -583,6 +627,22 @@ def delete_job(job_id: str, keep: set[str] | frozenset[str] = frozenset(),
     return True, len(gone), freed
 
 
+def input_ids(params: dict[str, Any] | None) -> list[tuple[str, str]]:
+    """Feld und ID jedes Assets, das ein Auftrag mit diesen Parametern als Eingang braucht."""
+    p = params or {}
+    out = [(k, str(v)) for k, v in p.items() if k.endswith("asset_id") and v]
+    out += [("reference_asset_ids", str(x)) for x in p.get("reference_asset_ids") or [] if x]
+    return out + [("anchors", str(a["asset_id"])) for a in p.get("anchors") or [] if isinstance(a, dict) and a.get("asset_id")]
+
+
+def needed_by_jobs() -> set[str]:
+    """Assets, die ein wartender oder laufender Auftrag als Eingang braucht (Startbild, Referenzen, Ton, Vorlage …)."""
+    with _lock:
+        waiting = [_row_to_job(r) for r in _c().execute(
+            "SELECT * FROM jobs WHERE status IN ('queued', 'running')").fetchall()]
+    return {asset_id for j in waiting for _, asset_id in input_ids(j.params)}
+
+
 def clear_history(kind: str | None = None, keep: set[str] | frozenset[str] = frozenset()) -> tuple[int, int, int]:
     """Leert den Verlauf. Ohne `kind` alles, sonst nur Jobs, deren Assets
     diesen Typ haben. Download-Jobs bleiben immer erhalten -- sie sind
@@ -613,12 +673,7 @@ def clear_history(kind: str | None = None, keep: set[str] | frozenset[str] = fro
 
     # Eingänge wartender und laufender Aufträge bleiben, seit 1.8.1 auch Ergebnisse fertiger Aufträge (etwa das Video,
     # auf dem ein Produktdruck hinter einem Export wartet; vorher schützte das nur verwaiste Uploads)
-    with _lock:
-        waiting = [_row_to_job(r) for r in _c().execute(
-            "SELECT * FROM jobs WHERE status IN ('queued', 'running')").fetchall()]
-    needed = {str(v) for j in waiting for k, v in (j.params or {}).items() if k.endswith("asset_id") and v}
-    needed |= {str(x) for j in waiting for x in ((j.params or {}).get("reference_asset_ids") or [])}
-    keep = set(keep) | needed
+    keep = set(keep) | needed_by_jobs()
     jobs_deleted = assets_deleted = freed = 0
     for jid in job_ids:
         found, n, bytes_ = delete_job(jid, keep, keep_folders=True)

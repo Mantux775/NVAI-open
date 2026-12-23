@@ -22,7 +22,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from . import config, db, gpu, workflows
+from . import cleanup, config, db, gpu, workflows
 from .i18n import t
 
 WORKFLOW = "audiocpp_stable_audio"
@@ -113,15 +113,15 @@ async def _run(args: list[str], entry: dict[str, Any], label: str, on_progress: 
 
 
 def _failed(tail: list[str]) -> RuntimeError:
-    return RuntimeError(t("audio.cpp (Vulkan) brach ab. Letzte Zeilen:\n",
-                          "audio.cpp (Vulkan) stopped. Last lines:\n") + "\n".join(tail))
+    from . import failure
+    return failure.stopped("audio.cpp (Vulkan)", tail)
 
 
 def _tool(*argv: str) -> dict[str, Any]:
     """video_tools.py im ComfyUI-venv (PyAV, numpy): Ton umwandeln, begrenzen, als MP3 schreiben."""
     from . import comfy
     script = Path(__file__).with_name("video_tools.py")
-    proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), *argv], capture_output=True, text=True,
+    proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), *argv], capture_output=True, text=True, errors="replace",
                           timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if proc.returncode != 0:
         raise RuntimeError((proc.stderr or proc.stdout).strip()[-600:])
@@ -136,16 +136,7 @@ async def tool_async(*argv: str, timeout: float = 600) -> dict[str, Any]:
     proc = await asyncio.create_subprocess_exec(
         str(comfy.comfy_python()), "-I", str(script), *argv, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout)
-    except BaseException:
-        if proc.returncode is None:
-            proc.kill()
-            try:
-                await asyncio.wait_for(proc.wait(), 15)
-            except BaseException:  # noqa: BLE001 - beendet ist beendet
-                pass
-        raise
+    out, err = await cleanup.communicate(proc, timeout)
     if proc.returncode != 0:
         raise RuntimeError((err or out).decode("utf-8", "replace").strip()[-600:])
     return json.loads(out.decode("utf-8", "replace").strip().splitlines()[-1])
@@ -161,7 +152,7 @@ async def run_audio(entry: dict[str, Any], p: dict[str, Any],
     steps = int(p.get("steps") or d["steps"])
     cfg = float(p.get("cfg") if p.get("cfg") is not None else d["cfg"])
     stem = f"{uuid.uuid4().hex[:12]}_nvai_audio_vulkan"
-    wav, mp3 = config.ASSET_DIR / f"{stem}.wav", config.ASSET_DIR / f"{stem}.mp3"
+    wav, mp3 = cleanup.expect(config.ASSET_DIR / f"{stem}.wav"), cleanup.expect(config.ASSET_DIR / f"{stem}.mp3")
     prompt, negative = p.get("prompt", ""), p.get("negative_prompt") or ""
     args = [str(exe()), "--task", "gen", "--family", "stable_audio", "--model", str(_model_path(entry)),
             "--backend", "vulkan", "--text", prompt, "--duration-seconds", f"{seconds:g}", "--seed", str(seed),
@@ -190,7 +181,7 @@ async def run_speech(entry: dict[str, Any], p: dict[str, Any], dirs: dict[str, P
     ersten 20 s als WAV). Rueckgabe: WAV im Asset-Ordner und Metadaten wie im CUDA-Weg."""
     config.ensure_dirs()
     seed = int(p["seed"]) if p.get("seed") is not None else int.from_bytes(os.urandom(4), "big") >> 1
-    out = config.ASSET_DIR / f"{db.new_id('tts')}.wav"
+    out = cleanup.expect(config.ASSET_DIR / f"{db.new_id('tts')}.wav")
     text, voice = p["text"], p.get("voice") or ""
     secret = {text, voice}
     # SpeechLanguage sind schon die Kuerzel, die audio.cpp erwartet (de, en, ...); auto = ohne Angabe

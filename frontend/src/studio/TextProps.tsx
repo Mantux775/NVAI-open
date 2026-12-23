@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, TPS, type StudioFonts, type StudioProject, type StudioText } from '../api'
 import { NumSlider } from '../components/NumSlider'
 import { t } from '../i18n'
+import { useDraft } from './fields'
 import { Section } from './Section'
 import { decimal, frameTicks, sec, snapFrame } from './time'
 import { keyed, keyedState, TEXT_ANIM_LABEL, TEXT_PRESET_LABEL, type TextKeyField } from './textRender'
@@ -36,7 +37,12 @@ function NumRange({ name, onCommit, ...rest }: {
 function ColorField({ name, value, onCommit }: { name: string; value: string; onCommit: (v: string) => void }) {
   const [draft, setDraft] = useState<string | null>(null)
   const timer = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
+  // Noch nicht geschickt: Wer gleich nach der Farbwahl etwas anderes anklickt, verlöre sie sonst
+  const open = useRef<(() => void) | null>(null)
+  useEffect(() => () => {
+    window.clearTimeout(timer.current)
+    open.current?.()
+  }, [])
   return (
     <label className="st-field st-color">
       <span>{name}</span>
@@ -45,7 +51,8 @@ function ColorField({ name, value, onCommit }: { name: string; value: string; on
           const v = e.target.value
           setDraft(v)
           window.clearTimeout(timer.current)
-          timer.current = window.setTimeout(() => { setDraft(null); if (v !== value) onCommit(v) }, 350)
+          open.current = () => { open.current = null; if (v !== value) onCommit(v) }
+          timer.current = window.setTimeout(() => { setDraft(null); open.current?.() }, 350)
         }} />
     </label>
   )
@@ -57,19 +64,16 @@ function Toggle({ on, title, children, onClick }: { on: boolean; title: string; 
 
 /** Sekunden als Zahl (Komma oder Punkt), intern Ticks; rastet aufs Bildraster ein. */
 function SecondsInput({ name, value, onCommit, p, min = 0 }: { name: string; value: number; onCommit: (ticks: number) => void; p: StudioProject; min?: number }) {
-  const text = decimal(sec(value).toFixed(2))
-  const [v, setV] = useState(text)
-  useEffect(() => setV(text), [text])
-  const commit = () => {
-    const n = parseFloat(v.replace(',', '.'))
-    if (!Number.isFinite(n) || n < min) return setV(text)
+  const [v, setV, commit] = useDraft(decimal(sec(value).toFixed(2)), (raw) => {
+    const n = parseFloat(raw.replace(',', '.'))
+    if (!Number.isFinite(n) || n < min) return false
     const ticks = Math.max(min > 0 ? frameTicks(p) : 0, snapFrame(p, Math.round(n * TPS)))
-    if (ticks !== value) onCommit(ticks)
-  }
+    return ticks === value ? false : onCommit(ticks)
+  })
   return (
     <label className="st-field">
       <span>{name}</span>
-      <input value={v} onChange={(e) => setV(e.target.value)} onBlur={commit}
+      <input value={v} onChange={(e) => setV(e.target.value)} onBlur={() => commit()}
         onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
     </label>
   )

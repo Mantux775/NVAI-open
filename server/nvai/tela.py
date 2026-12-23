@@ -38,7 +38,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from . import config, gpu, workflows
+from . import cleanup, config, gpu, workflows
 from .i18n import t
 
 VERSION = "0.5.26"
@@ -219,6 +219,13 @@ def handles(entry: dict[str, Any], kind: str, p: dict[str, Any] | None = None) -
     p = p or {}
     if p.get("ripple") or p.get("sparse_attention") == "veda" or p.get("resume_dir"):
         return False
+    if wf == "fl2va":
+        # Höchstens 8 Schritte ohne eigene Turbo-LoRA heißt: ComfyUIs eingebaute dazunehmen (minimax.build). tela kennt
+        # sie nicht und rechnete bis 1.9.15 das volle Modell mit 8 Schritten, also ein unfertiges Bild
+        from . import minimax
+        turbo = minimax._turbo(entry, p)
+        if not turbo and minimax._steps(turbo, p) <= minimax.TURBO_STEPS:
+            return False
     ckpt = _checkpoint(entry)
     if "nvfp4" in ckpt.name.lower() and ckpt != nvfp4_file(entry):
         # ComfyUI-NVFP4-Dateien (H3-Image minimax_h3_image_pruned_nvfp4) lehnt tela ab: „unsupported ComfyUI NVFP4
@@ -296,6 +303,9 @@ def render_args(entry: dict[str, Any], p: dict[str, Any], out: Path, tmp: Path,
     """Befehlszeile fuer `tela render` aus den Auftragsparametern (nach jobs._video bzw. _image vorbereitet).
     upscale_to: erster Durchgang von „Bestes Bild“, schreibt das auf diese Größe gehobene Latent statt eines Videos."""
     wf = WORKFLOWS[str(entry["workflow"])]
+    if wf != "image":
+        from . import minimax
+        minimax.check(entry, p)
     ckpt = _refine_checkpoint(entry) if upscale_to else _checkpoint(entry)
     four_bit = any(k in ckpt.name.lower() for k in ("nvfp4", "int4"))
     prompt_file = tmp / "prompt.txt"
@@ -481,17 +491,19 @@ def _collect(line: str, info: dict[str, Any]) -> None:
         info["tela_resident"] = f"{m.group(1)}/{m.group(2)}"
 
 
-def _finish(*argv: str) -> dict[str, Any]:
+async def _finish(*argv: str) -> dict[str, Any]:
     """video_tools.py finish-tela im ComfyUI-venv (PyAV); lange 1080p-Clips brauchen mehr als die 120 s von
-    sdcpp._tool."""
+    sdcpp._tool. Bricht der Auftrag ab, endet auch das Speichern (seit 1.9.16)."""
     import json
     from . import comfy
     script = Path(__file__).with_name("video_tools.py")
-    proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "finish-tela", *argv], capture_output=True,
-                          text=True, timeout=1800, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    proc = await asyncio.create_subprocess_exec(
+        str(comfy.comfy_python()), "-I", str(script), "finish-tela", *argv, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    out, err = await cleanup.communicate(proc, 1800)
     if proc.returncode != 0:
-        raise RuntimeError((proc.stderr or proc.stdout).strip()[-600:])
-    return json.loads(proc.stdout.strip().splitlines()[-1])
+        raise RuntimeError((err or out).decode("utf-8", "replace").strip()[-600:])
+    return json.loads(out.decode("utf-8", "replace").strip().splitlines()[-1])
 
 
 def _part(on_progress: Callable[[float, str], None], start: float, end: float) -> Callable[[float, str], None]:
@@ -506,7 +518,7 @@ async def _run_refine(entry: dict[str, Any], p: dict[str, Any],
     t0 = time.monotonic()
     draft, final = refine_sizes(p.get("width"), p.get("height"))
     stem = f"{uuid.uuid4().hex[:12]}_nvai_video_tela"
-    out, master = config.ASSET_DIR / f"{stem}.mp4", config.ASSET_DIR / f"{stem}_master.mkv"
+    out, master = config.ASSET_DIR / f"{stem}.mp4", _master_file(stem, p)
     latent = config.ASSET_DIR / f"{stem}_latent.safetensors"
     with tempfile.TemporaryDirectory(prefix="nvai-tela-") as tmp:
         first, raw = Path(tmp) / "pass1.safetensors", Path(tmp) / "raw.mp4"
@@ -528,14 +540,27 @@ async def _run_refine(entry: dict[str, Any], p: dict[str, Any],
         if rc != 0 or not raw.exists() or raw.stat().st_size == 0:
             raise _failed(tail)
         t3 = time.monotonic()
-        on_progress(0.97, t("speichert (Master und MP4)", "saving (master and MP4)"))
-        fin = await asyncio.to_thread(save_video, raw, out, master)
-        await asyncio.to_thread(shutil.move, str(first), str(latent))
-    meta.update({"width": final[0], "height": final[1], "quality": "refine", "latent": latent.name,
+        on_progress(0.97, t("speichert das Video", "saving the video"))
+        fin = await save_video(raw, out, master, crf=p.get("crf"))
+        kept: str | None = latent.name
+        try:
+            await asyncio.to_thread(shutil.move, str(first), str(cleanup.expect(latent)))
+        except OSError as exc:  # kein Platz mehr: Der Clip ist fertig, nur „Finalisieren“ geht mit ihm nicht
+            kept = None
+            with LOG.open("a", encoding="utf-8", errors="replace") as log:
+                log.write(f"latent not kept: {exc}\n")
+            latent.unlink(missing_ok=True)
+    meta.update({"width": final[0], "height": final[1], "quality": "refine", **({"latent": kept} if kept else {}),
                  "refine": {**way, "draft": list(draft), "pass1_s": round(t2 - t1, 1), "pass2_s": round(t3 - t2, 1),
                             **({"pass2_dit_s": info["tela_dit_s"]} if info.get("tela_dit_s") else {})},
                  **fin, "engine_s": round(time.monotonic() - t0, 1)})
-    return [out], [master] if master.exists() else [], meta
+    return [out], [master] if master is not None and master.exists() else [], meta
+
+
+def _master_file(stem: str, p: dict[str, Any]) -> Path | None:
+    """Datei für die verlustfreie Kopie; None, wenn der Auftrag keine will (Schalter „Verlustfreie Kopie für den Schnitt“;
+    bis 1.9.15 schrieb tela sie trotzdem, rund 32 MB je Sekunde)."""
+    return config.ASSET_DIR / f"{stem}_master.mkv" if p.get("master", True) else None
 
 
 async def finalize(entry: dict[str, Any], p: dict[str, Any], canvas: Path, clip: Path, lips: bool,
@@ -565,7 +590,7 @@ async def finalize(entry: dict[str, Any], p: dict[str, Any], canvas: Path, clip:
                 src = merged
         t2 = time.monotonic()
         on_progress(0.97, t("speichert (Master und MP4)", "saving (master and MP4)"))
-        fin = await asyncio.to_thread(save_video, src, out, master)
+        fin = await save_video(src, out, master)
     meta = {**info, "engine": "tela", "engine_version": VERSION, "seed": int(p["seed"]), "steps": way["steps"], "cfg": 1.0,
             "width": size[0], "height": size[1], "frames": int(p["frames"]), "quality": "refine",
             "refine": {**way, "pass2_s": round(t1 - t0, 1), "lips": bool(src is not raw), "lips_s": round(t2 - t1, 1),
@@ -611,10 +636,31 @@ async def _lips(new: Path, clip: Path, out: Path, on_progress: Callable[[float, 
         return {"faces": 0, "lips_error": str(exc)[:300]}
 
 
-def save_video(raw: Path, out: Path, master: Path | None, fps: float | None = None) -> dict[str, Any]:
-    """Rohausgabe zu MP4 und Master (finish-tela; auch sdcpp.run_video); gibt die Angaben zum Ton für meta zurück."""
-    fin = _finish(str(raw), str(out), str(master or ""), str(workflows.VIDEO_CRF), str(workflows.VIDEO_AUDIO_CEILING_DB),
-                  str(workflows.VIDEO_AUDIO_MIN_LUFS), str(workflows.VIDEO_AUDIO_MAX_LIFT_DB), *([f"{fps:g}"] if fps else []))
+async def save_video(raw: Path, out: Path, master: Path | None, fps: float | None = None,
+                     log_file: Path | None = None, crf: float | None = None) -> dict[str, Any]:
+    """Rohausgabe zu MP4 und Master (finish-tela; auch sdcpp.run_video); gibt die Angaben zum Ton für meta zurück. Lässt
+    sich der Clip nicht speichern, bleibt die Rohausgabe liegen, und die Meldung nennt den Ort: Die Rechnung hat Minuten
+    gekostet (seit 1.9.16 auch bei tela, vorher nur bei stable-diffusion.cpp)."""
+    cleanup.expect(out)
+    if master is not None:
+        cleanup.expect(master)
+    try:
+        fin = await _finish(str(raw), str(out), str(master or ""), str(workflows.VIDEO_CRF if crf is None else crf),
+                            str(workflows.VIDEO_AUDIO_CEILING_DB), str(workflows.VIDEO_AUDIO_MIN_LUFS),
+                            str(workflows.VIDEO_AUDIO_MAX_LIFT_DB), *([f"{fps:g}"] if fps else []))
+    except Exception as exc:  # noqa: BLE001 - siehe oben; ein Abbruch ist kein Exception und geht durch
+        with (log_file or LOG).open("a", encoding="utf-8", errors="replace") as log:
+            log.write(f"NVAI: saving failed: {str(exc)[-600:]}\n")
+        why = (str(exc).strip().splitlines() or [type(exc).__name__])[-1][:300]
+        try:
+            kept = await asyncio.to_thread(cleanup.keep_raw, raw, out.stem)
+        except OSError as gone:
+            raise RuntimeError(t(f"Das Video ist gerechnet, ließ sich aber nicht speichern: {why} ({gone})",
+                                 f"The video is computed but could not be saved: {why} ({gone})")) from exc
+        raise RuntimeError(t(f"Das Video ist gerechnet, ließ sich aber nicht speichern: {why}\nBilder und Ton liegen "
+                             f"unbearbeitet hier: {kept}",
+                             f"The video is computed but could not be saved: {why}\nPictures and sound are kept "
+                             f"unprocessed here: {kept}")) from exc
     meta = {"audio_peak_db": fin.get("peak_db")}
     if fin.get("lift_db"):
         meta.update({"audio_lift_db": fin["lift_db"], "audio_lufs": fin.get("lufs")})
@@ -622,7 +668,8 @@ def save_video(raw: Path, out: Path, master: Path | None, fps: float | None = No
 
 
 def _failed(tail: list[str]) -> RuntimeError:
-    return RuntimeError(t("tela brach ab. Letzte Zeilen:\n", "tela stopped. Last lines:\n") + "\n".join(tail))
+    from . import failure
+    return failure.stopped("tela", tail)
 
 
 async def run(entry: dict[str, Any], p: dict[str, Any],
@@ -639,7 +686,7 @@ async def run(entry: dict[str, Any], p: dict[str, Any],
         count = max(1, min(8, int(p.get("batch_size") or 1)))
         base_seed = workflows._seed(p)
         for k in range(count):
-            out = config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_tela.png"
+            out = cleanup.expect(config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_tela.png")
             with tempfile.TemporaryDirectory(prefix="nvai-tela-") as tmp:
                 args, meta = await asyncio.to_thread(render_args, entry, {**p, "seed": base_seed + k}, out, Path(tmp))
 
@@ -658,8 +705,7 @@ async def run(entry: dict[str, Any], p: dict[str, Any],
     if p.get("quality") == "refine" and refine_ok(entry):
         return await _run_refine(entry, p, on_progress)
     stem = f"{uuid.uuid4().hex[:12]}_nvai_video_tela"
-    out = config.ASSET_DIR / f"{stem}.mp4"
-    master = config.ASSET_DIR / f"{stem}_master.mkv"
+    out, master = config.ASSET_DIR / f"{stem}.mp4", _master_file(stem, p)
     with tempfile.TemporaryDirectory(prefix="nvai-tela-") as tmp:
         raw = Path(tmp) / "raw.mp4"
         args, meta = await asyncio.to_thread(render_args, entry, p, raw, Path(tmp))
@@ -671,7 +717,7 @@ async def run(entry: dict[str, Any], p: dict[str, Any],
             # Fenster (seit 1.9.14 in der Clip-Info): passt ein Clip nicht am Stück, rechnet tela in Fenstern mit
             # möglichen Sprüngen an den Grenzen (docs/MINIMAX_LONG_CLIPS.md)
             meta["tela_windows"] = max(1, round(int(info["tela_steps_total"]) / int(meta["steps"])))
-        on_progress(0.95, t("speichert (Master und MP4)", "saving (master and MP4)"))
-        meta.update(await asyncio.to_thread(save_video, raw, out, master))
+        on_progress(0.95, t("speichert das Video", "saving the video"))
+        meta.update(await save_video(raw, out, master, crf=p.get("crf")))
     meta["engine_s"] = round(time.monotonic() - t0, 1)
-    return [out], [master] if master.exists() else [], meta
+    return [out], [master] if master is not None and master.exists() else [], meta

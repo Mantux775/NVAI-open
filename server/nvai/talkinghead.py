@@ -18,7 +18,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from . import audiocpp, config, workflows
+from . import audiocpp, cleanup, config, workflows
 from .i18n import t
 
 MODEL_ID = "talkinghead-ampixa"
@@ -211,17 +211,12 @@ async def run(entry: dict[str, Any], image: Path, audio: Path, p: dict[str, Any]
             raise audiocpp._failed(tail)
         on_progress(0.82, t("speichert das Video", "saving the video"))
         base = db.new_id("talk")
-        mp4 = config.ASSET_DIR / f"{base}.mp4"
-        master = config.ASSET_DIR / f"{base}_master.mkv"
-        try:
-            # Abbrechbar (seit 1.8.1): Mit to_thread schrieb das Werkzeug nach einem Abbruch weiter, während finally die
-            # Einzelbilder unter ihm löschte; halbe Videos (bis 1,2 GB) blieben ohne Asset im Ordner
-            out = await audiocpp.tool_async("rgb-video", str(frames_dir), str(w), str(h), str(FPS), str(audio),
-                                            str(mp4), str(master), "12")
-        except BaseException:
-            mp4.unlink(missing_ok=True)
-            master.unlink(missing_ok=True)
-            raise
+        mp4 = cleanup.expect(config.ASSET_DIR / f"{base}.mp4")
+        master = cleanup.expect(config.ASSET_DIR / f"{base}_master.mkv")
+        # Abbrechbar (seit 1.8.1): Mit to_thread schrieb das Werkzeug nach einem Abbruch weiter, während finally die
+        # Einzelbilder unter ihm löschte; halbe Videos (bis 1,2 GB) blieben ohne Asset im Ordner
+        out = await audiocpp.tool_async("rgb-video", str(frames_dir), str(w), str(h), str(FPS), str(audio),
+                                        str(mp4), str(master), "12")
         meta = {
             "engine": "audio.cpp (Vulkan)", "width": out["width"], "height": out["height"], "fps": FPS,
             "frames": out["frames"], "duration_s": out["seconds"], "audio": True,

@@ -16,6 +16,22 @@ MAX_LINE = 2000
 _PROGRESS = re.compile(r"\d{1,3}%\|[^|]*\| *[\d.]+[A-Za-z]*/[\d.?]+[A-Za-z]* \[|\b\d+it \[")
 
 
+_REASON = re.compile(r"\b\w*(Error|Exception)\b\s*:|\b(error|fatal|failed|cannot|could not)\b", re.I)
+
+
+def last_run(path: Path, lines: int = 60) -> list[str]:
+    """Wie tail, aber nur der letzte Start: Die Logs laufen über viele Starts weiter, und der Grund eines früheren
+    Absturzes gehört nicht zu diesem (ComfyUI und die Worker schreiben vor jedem Start „Start 2026-…“)."""
+    content = tail(path, 400)
+    starts = [i for i, line in enumerate(content) if line.startswith("Start 20")]
+    return content[starts[-1] + 1 if starts else 0:][-lines:]
+
+
+def reason(lines: list[str]) -> str:
+    """Die Zeile, die am ehesten sagt, warum ein Programm aufhörte: die letzte mit einem Fehler, sonst nichts."""
+    return next((x.strip()[:400] for x in reversed(lines[-60:]) if _REASON.search(x)), "")
+
+
 def tail(path: Path, lines: int) -> list[str]:
     """Die letzten `lines` Zeilen, Fortschrittsbalken zusammengefasst; leer, wenn es die Datei nicht gibt."""
     if not path.exists():

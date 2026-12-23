@@ -43,13 +43,18 @@ from typing import Any
 import av
 import numpy as np
 
+sys.path.append(str(Path(__file__).resolve().parent))   # -I lässt den eigenen Ordner weg; upright liegt hier
+import upright as up  # noqa: E402
+import video_color as vc  # noqa: E402
+
 
 def info(path: str) -> dict[str, Any]:
+    width, height = up.size(path)
     with av.open(path) as c:
         v = c.streams.video[0]
         fps = float(v.average_rate or v.guessed_rate or 24)
         seconds = float(c.duration / av.time_base) if c.duration else None
-        return {"width": v.codec_context.width, "height": v.codec_context.height, "fps": round(fps, 3),
+        return {"width": width, "height": height, "fps": round(fps, 3),
                 "frames": int(v.frames or 0), "seconds": round(seconds, 3) if seconds else None,
                 "audio": bool(c.streams.audio)}
 
@@ -63,7 +68,8 @@ def probe(path: str) -> dict[str, Any]:
         if c.streams.video:
             v = c.streams.video[0]
             rate = v.average_rate or v.guessed_rate or Fraction(24)
-            out.update(width=v.codec_context.width, height=v.codec_context.height,
+            width, height = up.size(path)
+            out.update(width=width, height=height,
                        fps=[int(Fraction(rate).limit_denominator(1001).numerator),
                             int(Fraction(rate).limit_denominator(1001).denominator)],
                        frames=int(v.frames or 0))
@@ -81,6 +87,7 @@ def last_frame(path: str, out: str) -> dict[str, Any]:
             n += 1
         if last is None:
             raise SystemExit("Video ohne Bild")
+        last = up.upright(last)
         last.to_image().save(out)
         return {"frames": n, "width": last.width, "height": last.height}
 
@@ -99,6 +106,7 @@ def frame_at(path: str, out: str, seconds: float) -> dict[str, Any]:
             n += 1
         if pick is None:
             raise SystemExit("Video ohne Bild")
+        pick = up.upright(pick)
         pick.to_image().save(out)
         return {"frame": n, "time": pick.time, "width": pick.width, "height": pick.height}
 
@@ -113,6 +121,7 @@ def concat(first: str, second: str, out: str, crf: float, skip: int = 1) -> dict
         vs = dst.add_stream("libx264", rate=fps)
         vs.width, vs.height, vs.pix_fmt = width, height, "yuv420p"
         vs.options = {"crf": f"{crf:g}", "preset": "medium"}
+        yuv = vc.Yuv709(vs)
         rate = 0
         if with_audio:
             with av.open(first) as c:
@@ -140,8 +149,7 @@ def concat(first: str, second: str, out: str, crf: float, skip: int = 1) -> dict
                             if drop_frames:
                                 drop_frames -= 1
                                 continue
-                            if frame.width != width or frame.height != height or frame.format.name != "yuv420p":
-                                frame = frame.reformat(width=width, height=height, format="yuv420p")
+                            frame = yuv(up.upright(frame))
                             frame.pts = vcount
                             frame.time_base = 1 / fps
                             vcount += 1
@@ -200,6 +208,7 @@ def concat_master(first: str, second: str, out: str, skip: int = 1) -> dict[str,
                             if drop_frames:
                                 drop_frames -= 1
                                 continue
+                            frame = up.upright(frame)
                             if frame.width != width or frame.height != height:
                                 frame = frame.reformat(width=width, height=height)
                             writer.add_frame(frame.to_ndarray(format="rgb24"))
@@ -226,10 +235,11 @@ def last_frames(path: str, out: str, n: int) -> dict[str, Any]:
 
     a = info(path)
     fps = Fraction(a["fps"]).limit_denominator(1001)
-    tail: deque = deque(maxlen=max(1, int(n)))
+    held: deque = deque(maxlen=max(1, int(n)))
     with av.open(path) as c:
-        for frame in c.decode(video=0):
-            tail.append(frame.to_ndarray(format="rgb24"))
+        for frame in up.frames(c):
+            held.append(frame)  # erst die letzten umwandeln: Bei einem langen Film dauerte das länger als das Lesen
+        tail = [frame.to_ndarray(format="rgb24") for frame in held]
     if not tail:
         raise SystemExit("Video ohne Bild")
     height, width = tail[0].shape[:2]
@@ -237,8 +247,9 @@ def last_frames(path: str, out: str, n: int) -> dict[str, Any]:
         vs = dst.add_stream("libx264", rate=fps)
         vs.width, vs.height, vs.pix_fmt = width, height, "yuv444p"
         vs.options = {"qp": "0", "preset": "medium"}
+        yuv = vc.Yuv709(vs)
         for i, rgb in enumerate(tail):
-            vf = av.VideoFrame.from_ndarray(rgb, format="rgb24").reformat(format="yuv444p")
+            vf = yuv(av.VideoFrame.from_ndarray(rgb, format="rgb24"))
             vf.pts, vf.time_base = i, 1 / fps
             for p in vs.encode(vf):
                 dst.mux(p)
@@ -256,7 +267,7 @@ def retime(path: str, out: str, rate: float) -> dict[str, Any]:
     count, width, height = 0, 0, 0
     with av.open(path) as c, av.open(out, "w") as dst:
         vs = None
-        for j, frame in enumerate(c.decode(video=0)):
+        for j, frame in enumerate(up.frames(c)):
             rgb = None
             while round(count * step) == j:
                 if rgb is None:
@@ -266,7 +277,8 @@ def retime(path: str, out: str, rate: float) -> dict[str, Any]:
                     vs = dst.add_stream("libx264", rate=fps)
                     vs.width, vs.height, vs.pix_fmt = width, height, "yuv444p"
                     vs.options = {"qp": "0", "preset": "medium"}
-                vf = av.VideoFrame.from_ndarray(rgb, format="rgb24").reformat(format="yuv444p")
+                    yuv = vc.Yuv709(vs)
+                vf = yuv(av.VideoFrame.from_ndarray(rgb, format="rgb24"))
                 vf.pts, vf.time_base = count, 1 / fps
                 for p in vs.encode(vf):
                     dst.mux(p)
@@ -313,12 +325,12 @@ def _xfade_frames(first: str, second: str, n: int):
     def gen():
         held: deque = deque()
         with av.open(first) as c:
-            for frame in c.decode(video=0):
+            for frame in up.frames(c):
                 held.append(frame.to_ndarray(format="rgb24"))
                 if len(held) > n:
                     yield held.popleft()
         with av.open(second) as c:
-            for i, frame in enumerate(c.decode(video=0)):
+            for i, frame in enumerate(up.frames(c)):
                 rgb = frame.to_ndarray(format="rgb24")
                 if held:
                     if rgb.shape != held[0].shape:
@@ -351,9 +363,10 @@ def concat_xfade(first: str, second: str, out: str, crf: float, n: int) -> dict[
         vs = dst.add_stream("libx264", rate=fps)
         vs.width, vs.height, vs.pix_fmt = width, height, "yuv420p"
         vs.options = {"crf": f"{crf:g}", "preset": "medium"}
+        yuv = vc.Yuv709(vs)
         ast = dst.add_stream("aac", rate=rate, layout="stereo") if audio is not None else None
         for rgb in frames:
-            vf = av.VideoFrame.from_ndarray(rgb, format="rgb24").reformat(format="yuv420p")
+            vf = yuv(av.VideoFrame.from_ndarray(rgb, format="rgb24"))
             vf.pts, vf.time_base = count, 1 / fps
             count += 1
             for p in vs.encode(vf):
@@ -412,6 +425,7 @@ def preview(src: str, out: str) -> dict[str, Any]:
         vs = dst.add_stream("libx264", rate=fps)
         vs.width, vs.height, vs.pix_fmt = width, height, "yuv420p"
         vs.options = {"crf": "20", "preset": "veryfast"}
+        yuv = vc.Yuv709(vs)
         streams = [c.streams.video[0]]
         ast = resampler = None
         apos = 0
@@ -423,7 +437,7 @@ def preview(src: str, out: str) -> dict[str, Any]:
         for packet in c.demux(*streams):
             for frame in packet.decode():
                 if isinstance(frame, av.VideoFrame):
-                    frame = frame.reformat(width=width, height=height, format="yuv420p")
+                    frame = yuv(up.upright(frame))
                     frame.pts = count
                     frame.time_base = 1 / fps
                     count += 1
@@ -600,6 +614,7 @@ def look(src: str, outdir: str, n: int, max_side: int) -> dict[str, Any]:
                     break
             if pick is None:
                 continue
+            pick = up.upright(pick)
             width, height = pick.width, pick.height
             frames.append({"path": save(pick.to_image(), f"{i}.jpg"),
                            "time": round(float(pick.time or 0.0), 2)})
@@ -661,7 +676,7 @@ def _small_frames(path: str, n: int, tail: bool) -> list[np.ndarray]:
     with av.open(path) as c:
         stream = c.streams.video[0]
         stream.thread_type = "AUTO"
-        for frame in c.decode(stream):
+        for frame in up.frames(c):
             out.append(frame.to_ndarray(format="rgb24", width=SEAM_SIZE[0], height=SEAM_SIZE[1]))
             if not tail and len(out) >= n:
                 break
@@ -751,6 +766,7 @@ def rgb_video(frames_dir: str, width: int, height: int, fps: float, audio_src: s
         vs = dst.add_stream("libx264", rate=rate)
         vs.width, vs.height, vs.pix_fmt = ew, eh, "yuv420p"
         vs.options = {"crf": f"{float(crf):g}", "preset": "medium"}
+        yuv = vc.Yuv709(vs)
         ast = dst.add_stream("aac", rate=48000, layout="stereo") if audio is not None else None
 
         def put_audio(upto: int) -> None:
@@ -772,7 +788,7 @@ def rgb_video(frames_dir: str, width: int, height: int, fps: float, audio_src: s
             rgb = np.ascontiguousarray(raw.reshape(h, w, 3)[:eh, :ew])
             if master is not None:
                 master.add_frame(rgb)
-            frame = av.VideoFrame.from_ndarray(rgb, format="rgb24").reformat(format="yuv420p")
+            frame = yuv(av.VideoFrame.from_ndarray(rgb, format="rgb24"))
             frame.pts = i
             frame.time_base = 1 / rate
             for packet in vs.encode(frame):
@@ -865,6 +881,7 @@ def finish_tela(src: str, out_mp4: str, out_master: str, crf: float, ceiling_db:
         vs = dst.add_stream("libx264", rate=rate)
         vs.width, vs.height, vs.pix_fmt = ew, eh, "yuv420p"
         vs.options = {"crf": f"{float(crf):g}", "preset": "medium"}
+        yuv = vc.Yuv709(vs)
         ast = dst.add_stream("aac", rate=rate_a, layout="stereo") if limited is not None else None
 
         def put_audio(upto: int) -> None:
@@ -883,7 +900,7 @@ def finish_tela(src: str, out_mp4: str, out_master: str, crf: float, ceiling_db:
             rgb = np.ascontiguousarray(picture[:eh, :ew])
             if master is not None:
                 master.add_frame(rgb)
-            out = av.VideoFrame.from_ndarray(rgb, format="rgb24").reformat(format="yuv420p")
+            out = yuv(av.VideoFrame.from_ndarray(rgb, format="rgb24"))
             out.pts = i
             out.time_base = 1 / rate
             for packet in vs.encode(out):
@@ -1002,7 +1019,7 @@ def transform(src: str, out: str, reverse: bool, mirror: bool, crf: float, maste
 
     def frames_forward():
         with av.open(src) as c:
-            for frame in c.decode(video=0):
+            for frame in up.frames(c):
                 if frame.width != width or frame.height != height:
                     frame = frame.reformat(width=width, height=height)
                 yield frame.to_ndarray(format="rgb24")
@@ -1046,10 +1063,10 @@ def transform(src: str, out: str, reverse: bool, mirror: bool, crf: float, maste
             vs = dst.add_stream("libx264", rate=fps)
             vs.width, vs.height, vs.pix_fmt = width, height, "yuv420p"
             vs.options = {"crf": f"{crf:g}", "preset": "medium"}
+            yuv = vc.Yuv709(vs)
             ast = dst.add_stream("aac", rate=rate, layout="stereo") if wave is not None else None
             for rgb in frames_out():
-                vf = av.VideoFrame.from_ndarray(np.ascontiguousarray(rgb[:, ::-1] if mirror else rgb),
-                                                format="rgb24").reformat(format="yuv420p")
+                vf = yuv(av.VideoFrame.from_ndarray(np.ascontiguousarray(rgb[:, ::-1] if mirror else rgb), format="rgb24"))
                 vf.pts, vf.time_base = count, 1 / fps
                 count += 1
                 for p in vs.encode(vf):

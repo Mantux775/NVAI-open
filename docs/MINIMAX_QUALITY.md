@@ -68,8 +68,9 @@ RTX 5060 Ti, 124 frames, from the start to the finished file including loading. 
   [Open-H3-Regenerate-2K](https://huggingface.co/Efficient-Large-Model/Open-H3-Regenerate-2K).
 - **License of the refiner:** MiniMax H3 Community License. NVIDIA merged two more LoRAs into it (LightX2V Turbo and LMS
   Sharp) that follow licenses of their own; check them before commercial use.
-- **Limits:** measured up to 5.2 s, at 16:9 and with INT8 in both passes. Other formats keep about 2 megapixels in their
-  own aspect ratio, unmeasured. With less than 40 GB of system RAM one pass stays preselected.
+- **Limits:** measured up to 5.2 s, at 16:9 and with INT8 in both passes. Portrait (1056 × 1920) works,
+  Finalize included, but was only tried with a 2.3 s clip. Other formats keep about 2 megapixels in their own aspect ratio,
+  unmeasured. With less than 40 GB of system RAM one pass stays preselected.
 
 <details>
 <summary>The same with tela 0.5.26 on the command line</summary>

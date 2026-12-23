@@ -1,10 +1,12 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
-import { api, connectEvents, type Health, type SelectionBrief, type ServerEvent, type StudioChangedEvent, type UpdateInfo } from './api'
+import { useEventLine } from './eventLine'
+import { api, connectEvents, pageOutdated, ServerGoneError, type Health, type SelectionBrief, type ServerEvent, type StudioChangedEvent, type UpdateInfo } from './api'
 import { GpuChip } from './components/GpuChip'
 import { VramChip } from './components/VramChip'
 import { useGpusChanged } from './components/GpuPicker'
 import { cardShort, SwitchOverlay } from './components/CardChange'
 import { ReportDialog } from './components/ReportDialog'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { SelectionDialog } from './components/SelectionDialog'
 import { useDownloads } from './downloads'
 import { getLang, setLang, t, type Lang } from './i18n'
@@ -80,7 +82,7 @@ export function App() {
     }
   }, [tab, kept])
   const [health, setHealth] = useState<Health | null>(null)
-  const [events, setEvents] = useState<ServerEvent | null>(null)
+  const [events, passEvent] = useEventLine<ServerEvent>((a, b) => a.type === 'job.progress' && b.type === 'job.progress' && a.job_id === b.job_id)
   // Auswahlrunden eines Agenten (seit 1.9.11, MCP ask_user_choice): offen = noch nicht abgeschickt; eine neue öffnet sich
   // von selbst, „#auswahl=<id>“ in der Adresse ebenso
   const [openRounds, setOpenRounds] = useState<SelectionBrief[]>([])
@@ -105,7 +107,7 @@ export function App() {
     if (/auswahl=/.test(window.location.hash)) history.replaceState(null, '', window.location.pathname + window.location.search)
   }
   // Eigener Platz: Studio speichert oft, das darf ein job.done im gemeinsamen Platz nicht verdrängen
-  const [studioEvent, setStudioEvent] = useState<StudioChangedEvent | null>(null)
+  const [studioEvent, passStudioEvent] = useEventLine<StudioChangedEvent>((a, b) => a.project_id === b.project_id)
   // Material gelöscht oder hochgeladen: zählt hoch, das Studio lädt seine Medienleiste neu
   const [assetsVersion, setAssetsVersion] = useState(0)
   // LoRA hinzugefügt, zugeordnet oder gelöscht (auch per MCP): Generieren und Modelle laden ihre Liste neu
@@ -113,15 +115,27 @@ export function App() {
   const [starting, setStarting] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  const [reporting, setReporting] = useState(false)
+  // „Problem melden“: null = zu, sonst der Text, mit dem das Feld beginnt (aus einer Fehlergrenze)
+  const [reporting, setReporting] = useState<string | null>(null)
+  useEffect(() => {
+    const on = (e: Event) => setReporting(String((e as CustomEvent).detail ?? ''))
+    window.addEventListener('nvai-report', on)
+    return () => window.removeEventListener('nvai-report', on)
+  }, [])
   const [versions, setVersions] = useState<{ version: string; comfyui: string | null; ui?: { vhs?: boolean } } | null>(null)
   // VHS ist seit 0.5.42 ausgeblendet; der Server schaltet den Reiter über <Daten>/ui.json wieder ein
   const showVhs = !!versions?.ui?.vhs
   const downloads = useDownloads(events, setNotice)
   const dlList = Object.entries(downloads.active)
 
+  // Der Server ist weg (Neustart, Update, Absturz) bzw. liefert danach eine neue Oberfläche aus (seit 1.9.16)
+  const [offline, setOffline] = useState(false)
+  const [outdated, setOutdated] = useState(false)
   const refreshHealth = useCallback(() => {
-    api.health().then(setHealth).catch(() => setHealth(null))
+    api.health().then((h) => { setHealth(h); setOffline(false) }).catch((e) => {
+      setHealth(null)
+      setOffline(e instanceof ServerGoneError)
+    })
   }, [])
   // Auf einer anderen Karte rechnen (seit 1.9.15): Empfehlungen und Hinweise an den Modellen gelten dann für sie
   useGpusChanged(() => { refreshHealth(); setModelsVersion((v) => v + 1) })
@@ -169,12 +183,12 @@ export function App() {
     return () => clearInterval(timer)
   }, [refreshHealth])
 
-  // Ein WS-Abo fuer die ganze App; die Panels bekommen das letzte Event durchgereicht.
+  // Ein WS-Abo für die ganze App; die Panels bekommen jedes Ereignis einzeln (eventLine.ts)
   useEffect(() => {
     return connectEvents((e) => {
       // Auftragsliste mit Phasen (seit 0.5.42): jedes Ereignis einzeln, auch wenn React mehrere bündelt
       applyJobEvent(e)
-      if (e.type === 'studio.changed') setStudioEvent(e)
+      if (e.type === 'studio.changed') passStudioEvent(e)
       else if (e.type === 'selection.created') {
         refreshRounds()
         setShownRound(e.id)
@@ -183,9 +197,20 @@ export function App() {
         setShownRound((cur) => (cur === e.id ? null : cur))
       } else if (e.type === 'assets.changed') setAssetsVersion((v) => v + 1)
       else if (e.type === 'models.changed') setModelsVersion((v) => v + 1)
-      else if (e.type !== 'ping') setEvents(e)
+      else if (e.type !== 'ping') passEvent(e)
+    }, () => {
+      // Wieder verbunden: Was dazwischen geschah, kam nicht an. Alles einmal neu holen; das Studio holt dazu nach, was es
+      // nicht speichern konnte
+      refreshHealth()
+      syncJobs()
+      refreshRounds()
+      setAssetsVersion((v) => v + 1)
+      setModelsVersion((v) => v + 1)
+      api.version().then(setVersions).catch(() => {})
+      pageOutdated().then(setOutdated).catch(() => {})
+      window.dispatchEvent(new Event('nvai-reconnected'))
     })
-  }, [])
+  }, [refreshHealth, refreshRounds])
 
   // Abgleich mit der Auftragsliste des Servers: beim Laden (laufende Aufträge von vorher, auch von Claude per MCP) und
   // regelmäßig, falls ein Ereignis beim Wiederverbinden des WebSockets fehlte
@@ -446,7 +471,7 @@ export function App() {
 
         <button
           className="btn small ghost report-btn"
-          onClick={() => setReporting(true)}
+          onClick={() => setReporting('')}
           title={t('Anonymisierten Fehlerbericht erstellen und auf GitHub melden',
             'Create an anonymized problem report and send it to GitHub')}
         >
@@ -472,7 +497,7 @@ export function App() {
         </select>
       </header>
 
-      {reporting && <ReportDialog onClose={() => setReporting(false)} />}
+      {reporting !== null && <ReportDialog initial={reporting} onClose={() => setReporting(null)} />}
       {shownRound && <SelectionDialog roundId={shownRound} onClose={closeRound} onDone={() => { closeRound(); refreshRounds() }} />}
       {setupOpen && (
         <SetupAssistant downloads={downloads} onClose={() => { setSetupOpen(false); setSetupDue(false); refreshHealth() }}
@@ -481,6 +506,18 @@ export function App() {
       )}
 
       {switching && <SwitchOverlay startedAt={health?.started_at} onClose={() => setSwitching(false)} />}
+
+      {offline ? (
+        <div className="topnotice conn" role="status">
+          {t('Keine Verbindung zu NVAI-open. Läuft das Programm noch? Sobald es wieder da ist, geht es hier von selbst weiter; diese Seite offen lassen.',
+            'No connection to NVAI-open. Is the program still running? As soon as it is back, everything continues here by itself; keep this page open.')}
+        </div>
+      ) : outdated && (
+        <div className="topnotice conn" role="status">
+          {t('NVAI-open wurde aktualisiert, diese Seite zeigt noch die alte Fassung.', 'NVAI-open was updated, and this page still shows the old version.')}
+          <button type="button" className="btn small primary" onClick={() => window.location.reload()}>{t('Seite neu laden', 'Reload page')}</button>
+        </div>
+      )}
 
       {notice && (
         <div
@@ -540,38 +577,50 @@ export function App() {
             Fortschritt und „Abbrechen“, Prompt und Einstellungen bleiben (vorher war beim Zurückkommen alles weg) */}
         {(tab === 'generate' || kept.generate) && (
           <div hidden={tab !== 'generate'}>
-            <GeneratePanel health={health} event={events} downloads={downloads} modelsVersion={modelsVersion}
-              onShowModels={() => setTab('models')} focus={genFocus} preset={genPreset} onOpenStudio={openStudio}
-              studioEvent={studioEvent} visible={tab === 'generate'} />
+            <ErrorBoundary area={t('Generieren', 'Generate')}>
+              <GeneratePanel health={health} event={events} downloads={downloads} modelsVersion={modelsVersion}
+                onShowModels={() => setTab('models')} focus={genFocus} preset={genPreset} onOpenStudio={openStudio}
+                studioEvent={studioEvent} visible={tab === 'generate'} />
+            </ErrorBoundary>
           </div>
         )}
         {(tab === 'vhs' || kept.vhs) && (
           <div hidden={tab !== 'vhs'}>
-            <VhsPanel event={events} downloads={downloads} onShowModels={() => setTab('models')} />
+            <ErrorBoundary area="VHS"><VhsPanel event={events} downloads={downloads} onShowModels={() => setTab('models')} /></ErrorBoundary>
           </div>
         )}
         {(tab === 'loras' || kept.loras) && (
           <div hidden={tab !== 'loras'}>
-            <LorasPanel event={events} modelsVersion={modelsVersion} onShowModels={() => setTab('models')} />
+            <ErrorBoundary area="LoRAs"><LorasPanel event={events} modelsVersion={modelsVersion} onShowModels={() => setTab('models')} /></ErrorBoundary>
           </div>
         )}
         {(tab === 'audio' || kept.audio) && (
           <div hidden={tab !== 'audio'}>
-            <AudioPanel event={events} active={tab === 'audio'} />
+            <ErrorBoundary area="Audio"><AudioPanel event={events} active={tab === 'audio'} /></ErrorBoundary>
           </div>
         )}
-        {tab === 'history' && <HistoryPanel event={events} />}
+        {tab === 'history' && <ErrorBoundary area={t('Verlauf', 'History')}><HistoryPanel event={events} /></ErrorBoundary>}
         {tab === 'models' && (
           // Ein gelöschtes Modell: Generieren und Studio lesen ihre Modellliste neu (der Server meldet nur LoRAs)
-          <ModelsPanel event={events} onChanged={refreshHealth} downloads={downloads} modelsVersion={modelsVersion}
-            onDeleted={() => setModelsVersion((v) => v + 1)}
-            card={health?.card_setup} onSwitching={() => setSwitching(true)} onSetup={() => setSetupOpen(true)} />
+          <ErrorBoundary area={t('Modelle', 'Models')}>
+            <ModelsPanel event={events} onChanged={refreshHealth} downloads={downloads} modelsVersion={modelsVersion}
+              onDeleted={() => setModelsVersion((v) => v + 1)}
+              card={health?.card_setup} onSwitching={() => setSwitching(true)} onSetup={() => setSetupOpen(true)} />
+          </ErrorBoundary>
         )}
         {/* Das Studio bleibt wie die anderen bestehen; ausgeblendet blendet es sich selbst aus (seine Wurzel ist ein Grid) */}
         {(tab === 'studio' || kept.studio) && (
-          <StudioPanel event={events} studioEvent={studioEvent} assetsVersion={assetsVersion} modelsVersion={modelsVersion}
-            visible={tab === 'studio'} onShowModels={() => setTab('models')} onOpenCast={openCast} onOpenBlocking={openBlocking} downloads={downloads}
-            focus={studioFocus} wizard={wizardN} />
+          <ErrorBoundary area="Studio" className={tab === 'studio' ? '' : 'crash-away'} extra={
+            // Liegt es am Projekt, käme der Fehler nach jedem Neuladen wieder
+            <button type="button" className="btn small" onClick={() => {
+              try { sessionStorage.setItem('nvai-studio-closed', '1') } catch { /* gesperrter Speicher: dann nur neu laden */ }
+              window.location.reload()
+            }}>{t('Ohne Projekt öffnen', 'Open without a project')}</button>
+          }>
+            <StudioPanel event={events} studioEvent={studioEvent} assetsVersion={assetsVersion} modelsVersion={modelsVersion}
+              visible={tab === 'studio'} onShowModels={() => setTab('models')} onOpenCast={openCast} onOpenBlocking={openBlocking} downloads={downloads}
+              focus={studioFocus} wizard={wizardN} />
+          </ErrorBoundary>
         )}
       </main>
     </div>
@@ -579,9 +628,9 @@ export function App() {
 }
 
 /** Hinweis oben in der Leiste: Karte ohne CUDA/ROCm (GitHub-Issue #3; Nutzer 21.11.2026: „oben in der Leiste warnen,
- * dass es auf der CPU läuft, und mouse over Hinweis, was es für ihn bedeutet und was zu machen wäre“). Seit 0.5.35
- * rechnen Bilder (SDXL) und Videos (Wan 2.1 1.3B) dort über die Vulkan-Engine (stable-diffusion.cpp), Ton auf dem
- * Prozessor; DirectML ist raus. Ohne Vulkan-Engine rechnet alles auf dem Prozessor. */
+ * dass es auf der CPU läuft, und mouse over Hinweis, was es für ihn bedeutet und was zu machen wäre“). Bilder und Videos
+ * rechnen dort über die Vulkan-Engine (stable-diffusion.cpp), Ton und Stimme über audio.cpp. Ohne Vulkan-Engine rechnet
+ * alles auf dem Prozessor. */
 function CpuModeChip({ mode, vulkan, audio }: {
   mode: NonNullable<Health['cpu_mode']>; vulkan: boolean; audio: boolean
 }) {
@@ -589,7 +638,10 @@ function CpuModeChip({ mode, vulkan, audio }: {
   const why = mode.reason === 'amd_unsupported'
     ? t(`${cards} wird von AMDs PyTorch für Windows (ROCm) nicht unterstützt.`,
       `${cards} is not supported by AMD's PyTorch for Windows (ROCm).`)
-    : mode.reason === 'no_cuda_rocm'
+    : mode.reason === 'nvidia_unsupported'
+      ? t(`${cards}: PyTorch mit CUDA 13 rechnet erst ab GeForce GTX 16 und RTX 20.`,
+        `${cards}: PyTorch with CUDA 13 needs a GeForce GTX 16, an RTX 20 or newer.`)
+      : mode.reason === 'no_cuda_rocm'
       ? t(`${cards}: NVAI-open nutzt PyTorch unter Windows nur auf NVIDIA-Karten (CUDA) und neueren Radeons (ROCm).`,
         `${cards}: on Windows, NVAI-open uses PyTorch only on NVIDIA cards (CUDA) and newer Radeons (ROCm).`)
       : t(`PyTorch konnte beim Einrichten nicht auf ${cards} rechnen.`,
@@ -600,8 +652,8 @@ function CpuModeChip({ mode, vulkan, audio }: {
     // RX 5000, RX 6500/6400 (seit 0.5.38; Nutzer 24.11.2026: „bau ROCm für RX 5000 und 6000 so ein“): ROCm eingerichtet
     // und geprüft, Vulkan bleibt die Vorgabe, bis ROCm auf diesen Karten gemessen ist
     const now = vulkan
-      ? t(`Auf ${cards} rechnet NVAI-open Bilder (FLUX.2 Klein 4B, Z-Image Turbo, FLUX 3, SDXL) und Videos (Wan 2.1 1.3B, Wan 2.2 TI2V 5B) zunächst über Vulkan (stable-diffusion.cpp)${audio ? ', Ton und Sprecherstimme über audio.cpp' : ''}, alles andere auf dem Prozessor.`,
-        `On ${cards}, NVAI-open computes images (FLUX.2 Klein 4B, Z-Image Turbo, FLUX 3, SDXL) and videos (Wan 2.1 1.3B, Wan 2.2 TI2V 5B) through Vulkan (stable-diffusion.cpp) for now${audio ? t(', Ton und Sprecherstimme über audio.cpp', ', sound and the narrator voice through audio.cpp') : ''}, everything else on the processor.`)
+      ? t(`Auf ${cards} rechnet NVAI-open Bilder (FLUX.2 Klein 4B, Z-Image Turbo, FLUX 3, SDXL) und Videos (LTX-2.5, Wan 2.2 TI2V 5B, Wan 2.1 1.3B) zunächst über Vulkan (stable-diffusion.cpp)${audio ? ', Ton und Sprecherstimme über audio.cpp' : ''}, alles andere auf dem Prozessor.`,
+        `On ${cards}, NVAI-open computes images (FLUX.2 Klein 4B, Z-Image Turbo, FLUX 3, SDXL) and videos (LTX-2.5, Wan 2.2 TI2V 5B, Wan 2.1 1.3B) through Vulkan (stable-diffusion.cpp) for now${audio ? t(', Ton und Sprecherstimme über audio.cpp', ', sound and the narrator voice through audio.cpp') : ''}, everything else on the processor.`)
       : t(`Auf ${cards} rechnet NVAI-open auf dem Prozessor, bis die Vulkan-Engine geladen ist.`,
         `On ${cards}, NVAI-open computes on the processor until the Vulkan engine is downloaded.`)
     const choice = t('AMDs PyTorch mit ROCm ist für diese Karte eingerichtet und hat beim Einrichten gerechnet. Für alle Modelle, die in den Grafikspeicher passen: unter „Modelle → Deine Hardware“ oder per Klick auf die Speicher-Anzeige „ComfyUI (ROCm, experimentell)“ wählen. Die Pakete für diese Karte sind neu und hier ungemessen; auf der RX 5000 berichten Nutzer anderer Programme von schwacher Leistung.',
@@ -630,7 +682,7 @@ function CpuModeChip({ mode, vulkan, audio }: {
   }
   const means = t('Deshalb rechnet NVAI-open auf dem Prozessor. Was das heißt: Bilder und Videos dauern sehr lange (viele Minuten je Bild), große Modelle wie Qwen-Image, FLUX oder LTX sind kaum nutzbar, Sprecherstimme und 3D gehen nicht. Studio-Schnitt und Export laufen normal; Audio-Werkzeuge und Ton-Forensik rechnen ebenfalls auf dem Prozessor und brauchen länger.',
     'NVAI-open therefore computes on the processor. What this means: images and videos take very long (many minutes per image), large models such as Qwen-Image, FLUX or LTX are hardly usable, the narrator voice and 3D do not work. Studio editing and export work normally; the audio tools and audio forensics also compute on the processor and take longer.')
-  const todo = mode.reason === 'amd_unsupported' || mode.reason === 'no_cuda_rocm'
+  const todo = ['amd_unsupported', 'nvidia_unsupported', 'no_cuda_rocm'].includes(mode.reason)
     ? t('Was hilft: den aktuellen Grafiktreiber installieren und im Startmenü „NVAI-open reparieren“ ausführen; dann richtet das Setup Vulkan für die Karte ein, wenn Vulkan sie sieht. Am schnellsten ist eine NVIDIA-Grafikkarte oder eine Radeon RX 7000 oder 9000 (RX 5000 und RX 6000 experimentell).',
       'What helps: install the current graphics driver and run "Repair NVAI-open" from the Start menu; the setup then sets up Vulkan for the card if Vulkan sees it. Fastest is an NVIDIA graphics card or a Radeon RX 7000 or 9000 (RX 5000 and RX 6000 experimental).')
     : t('Was hilft: den aktuellen Grafiktreiber installieren (bei AMD Adrenalin 26.2.2 oder neuer), danach im Startmenü „NVAI-open reparieren“ ausführen.',

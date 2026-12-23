@@ -17,7 +17,7 @@ export interface LoraRef {
 /** Die vier Modi, die wirklich etwas erzeugen. */
 export type GenKind = 'image' | 'audio' | 'speech' | 'video' | '3d'
 // Wofür "Prompt ausbauen" schreibt (server/nvai/prompt_targets.py)
-export type ExpandTarget = 'image' | 'video' | 'video_sound' | 'video_multishot' | 'video_start' | 'sfx' | 'music' | 'music_sa3' | '3d' | 'translate' | 'minimax'
+export type ExpandTarget = 'image' | 'video' | 'video_sound' | 'video_multishot' | 'video_start' | 'scene' | 'scene_silent' | 'sfx' | 'music' | 'music_sa3' | '3d' | 'translate' | 'minimax' | 'describe' | 'style'
 
 export interface Job {
   id: string
@@ -83,6 +83,8 @@ export interface Asset {
   model_id: string
   meta: Record<string, any>
   created_at: number
+  /** in Listen: die Datei gibt es nicht mehr (seit 1.9.16) */
+  missing?: boolean
 }
 
 /** Adresse einer Asset-Datei unter /files/, je Abschnitt kodiert (Projektnamen mit Leerzeichen, Umlauten, #). */
@@ -166,6 +168,10 @@ export interface ModelInfo {
   recommended: boolean
   /** seit 0.5.35: rechnet auf dieser Karte überhaupt (sonst blendet „Nur kompatible anzeigen“ es aus) */
   usable?: boolean
+  /** seit 1.9.16: Rang je Zweck (families.ts), je kleiner, desto eher nimmt NVAI-open das Modell von selbst */
+  rank?: Record<string, number>
+  /** seit 1.9.16: die Zwecke, für die NVAI-open das Modell überhaupt von selbst nimmt */
+  auto_for?: string[]
   /** Hinweis, wenn das Format auf dieser Karte nicht in Hardware rechnet. */
   gpu_note: string
   /** Zensiert oder nicht (Bild und Video); null = unbekannt. Beleg und Quelle dazu (content.py). */
@@ -656,6 +662,8 @@ export interface ModelFeatures {
   cfg: number
   /** Wirkt der negative Prompt? Nur bei CFG > 1. */
   negative_prompt: boolean
+  /** Einstellungen, die der Rechenweg fest vorgibt (steps, cfg, sampler, scheduler, negative_prompt): kein Feld dafür */
+  fixed?: string[]
   /** Greift, wenn kein eigener Negativprompt angegeben ist. */
   default_negative: string
   /** FLUX 3: Prompt-Upsampler baut die Anfrage vorher aus. */
@@ -673,11 +681,14 @@ export interface ModelFeatures {
   text_rendering: boolean
   /** Zusätzliche, für dieses Modell empfohlene Formate. */
   sizes: ModelSize[]
+  /** Bild: längste Seite, die das Modell noch sauber rechnet (fehlt: 2048) */
+  max_side?: number
   prompt_hint: string
   placeholder: string
   // Video, LTX-2.5 (seit 0.5.8). auto_duration, dfr und temporal_upscale sind nur true, wenn die
   // optionalen Dateien da sind; sonst nennt missing die Seite auf Hugging Face.
-  start_image: 'optional' | boolean
+  /** Video: „required“ = ohne Startbild läuft es nicht, „optional“ = nimmt eins; fehlt: nimmt keins */
+  start_image: 'required' | 'optional'
   end_image: boolean
   loop: boolean
   audio_input: boolean
@@ -727,7 +738,7 @@ export interface ModelFeatures {
   /** LTX in ComfyUI (seit 1.9.2): Vorgabe der Startbild-Kompression (33), unter „Feineinstellung“ änderbar */
   img_compression?: number
   /** Wie der Prompt Referenzen nennt: 'picture' = <Picture 1> … (MiniMax-H3-Image), sonst „the first image“ */
-  reference_label?: 'picture'
+  reference_label?: 'picture' | 'image'
   /** Vorwahl für das bestmögliche Ergebnis (seit 0.5.18): Format [w, h], Länge in s, Qualität; bei MiniMax H3 auch
    *  Turbo-LoRA, Sparse Attention und INT8-Attention */
   recommended: {
@@ -741,6 +752,8 @@ export interface ModelFeatures {
   /** Größtes Format, das auf dieser Karte sicher durchlief (seit 1.6.2: LTX-2.5 auf Radeons 1280 × 704); darüber
    *  warnt Generieren unter der Formatwahl */
   size_caution?: { max: [number, number] }
+  /** LTX-2.5 auf NVIDIA-Karten unter 16 GB (seit 1.9.16): DFR in 1080p passt nicht in den Grafikspeicher */
+  dfr_caution?: boolean
   /** Turbo-LoRAs (MiniMax H3): Schritte, Shift, Sampler; immer nur eine aktiv */
   turbo: { steps: number; shift?: number[]; sampler?: string; scheduler?: string; ref_image_size?: string }
   /** MiniMax H3 mit tela (seit 1.9.15): „Bestes Bild“, zwei Durchgänge mit NVIDIAs Refiner (quality "refine"); fehlen
@@ -777,7 +790,8 @@ export interface Health {
   current_download: string | null
   hf_token: boolean
   /** Mesh-Worker (TripoSG, TRELLIS.2) je Schlüssel — eingerichtet und laufend. */
-  mesh_workers: Record<string, { name: string; ready: boolean; running: boolean }>
+  /** hint: was zu tun ist, wenn der Worker nicht eingerichtet ist (seit 1.9.16) */
+  mesh_workers: Record<string, { name: string; ready: boolean; running: boolean; hint?: string }>
   /** Was gerade wirklich im VRAM liegt. Leer = nichts geladen. */
   vram_loaded: { backend: string; model: string }[]
   /** Alle Karten (experimentell seit 0.5). Fehlt bei älteren Servern. */
@@ -787,7 +801,7 @@ export interface Health {
   /** Keine Karte, auf der PyTorch rechnet: ComfyUI läuft auf dem Prozessor (GitHub-Issue #3). "rocm_optional" (seit
    * 0.5.38): RX 5000 oder RX 6500/6400 mit eingerichtetem ROCm, gewählt ist aber Vulkan (Auto). */
   cpu_mode?: {
-    reason: 'amd_unsupported' | 'no_gpu_compute' | 'no_cuda_rocm' | 'rocm_optional' | 'needs_setup' | string
+    reason: 'amd_unsupported' | 'nvidia_unsupported' | 'no_gpu_compute' | 'no_cuda_rocm' | 'rocm_optional' | 'needs_setup' | string
     cards: string[]
   } | null
   /** Andere Grafikkarte als bei der Einrichtung (seit 1.9.15) */
@@ -963,14 +977,7 @@ export interface ImageParams {
   hires_scale?: number
   hires_denoise?: number
   /** SkipLayerGuidanceSD3 — wirkt nur bei SD3-Modellen */
-  slg?: boolean
-  slg_scale?: number
   /** Form aus einer Vorlage erzwingen */
-  controlnet_model_id?: string | null
-  controlnet_image_asset_id?: string | null
-  controlnet_strength?: number
-  controlnet_end?: number
-  controlnet_preprocess?: 'none' | 'canny'
   /** Studio-Projekt: das Ergebnis gleich in seinen Ordner statt in den Verlauf (seit 0.5.15) */
   project_id?: string | null
 }
@@ -1063,6 +1070,8 @@ export interface HardwareDevice {
   speed: number | null
   path: string | null
   uncertain?: boolean
+  /** nicht im Katalog: Geschwindigkeit nach Hersteller und Bauart angenommen (seit 1.9.16) */
+  assumed?: boolean
   reference?: string
 }
 
@@ -1107,7 +1116,8 @@ export interface WizardPlan {
   width: number
   height: number
   tier: string
-  quality: 'dfr' | 'standard'
+  /** draft (seit 1.9.16): „Schneller“ auf Karten ohne DFR, alle Szenen als Entwurf */
+  quality: 'dfr' | 'standard' | 'draft'
   /** höchste Qualität heißt hier MiniMax „Bestes Bild“ (zwei Durchgänge, seit 1.9.15) */
   refine?: boolean
   /** zur Wahl je Aufgabe, die beste zuerst; best = vorgewählt */
@@ -1280,8 +1290,34 @@ export interface Mesh3DParams {
   speck_ratio?: number
 }
 
+/** Der Server antwortet nicht (beendet, startet gerade neu, wird aktualisiert). Ein TypeError wie der des Browsers, aber mit
+ *  lesbarem Satz statt „Failed to fetch“ (seit 1.9.16). */
+export class ServerGoneError extends TypeError {
+  constructor() {
+    super(t('NVAI-open antwortet nicht. Läuft das Programm noch? Sobald es wieder da ist, geht es hier weiter.',
+      'NVAI-open does not answer. Is the program still running? As soon as it is back, this page continues.'))
+  }
+}
+
+async function call(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, init)
+  } catch (e) {
+    if (e instanceof DOMException) throw e // abgebrochen
+    throw new ServerGoneError()
+  }
+}
+
+/** Liefert der Server inzwischen eine andere Fassung der Oberfläche aus als die, die hier läuft (nach einem Update)? */
+export async function pageOutdated(): Promise<boolean> {
+  const mine = [...document.scripts].map((s) => s.getAttribute('src') ?? '').find((s) => /\/assets\/index-/.test(s))
+  if (!mine) return false // Entwicklungsserver
+  const res = await call('/', { cache: 'no-store' })
+  return res.ok && !(await res.text()).includes(mine)
+}
+
 export async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
+  const res = await call(path, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -1389,6 +1425,12 @@ export async function withGpuCheck<T>(run: (ignoreBusyGpu: boolean) => Promise<T
   }
 }
 
+/** Langer GPU-Auftrag, dessen Anfrage kein eigenes Feld dafür hat (seit 1.9.16): fragt nach, wenn die Karte belegt ist. */
+function gpuPost<T>(path: string, body: unknown): Promise<T> {
+  return withGpuCheck((ignore) => req<T>(ignore ? `${path}?ignore_busy_gpu=true` : path,
+    { method: 'POST', body: JSON.stringify(body) }))
+}
+
 /** Fehlertext einer Serverantwort: FastAPI schickt {detail: "…"}, bei ungültigen Feldern (422) aber eine Liste
  * [{loc, msg}] -- die erschien sonst als „[object Object]“, und niemand sah, welches Feld nicht passt. */
 export function errorText(body: string): string {
@@ -1406,6 +1448,10 @@ export function errorText(body: string): string {
     if (detail != null) return JSON.stringify(detail)
   } catch {
     /* Klartext-Fehler unveraendert lassen */
+  }
+  if (body.trim() === 'Internal Server Error') {
+    return t('Im Server ist etwas schiefgegangen. „Problem melden“ oben legt die Ursache in den Bericht.',
+      'Something went wrong in the server. "Report a problem" at the top puts the cause into the report.')
   }
   return body.slice(0, 400)
 }
@@ -1761,8 +1807,15 @@ export const api = {
   report: (description: string) =>
     req<ProblemReport>('/api/report', { method: 'POST', body: JSON.stringify({ description }) }),
   expandPrompt: (p: {
-    prompt: string; width: number; height: number; reference_asset_ids?: string[]
+    prompt: string
+    /** Nur für Bilder: das geplante Format, nach dem sich der Bildaufbau richtet */
+    width?: number; height?: number
+    reference_asset_ids?: string[]
     target?: ExpandTarget
+    /** Stil, der danach vor den Prompt kommt (Studio): Der ausgebaute Text passt dazu und wiederholt ihn nicht */
+    style?: string
+    /** Nur scene: Karten der Szene, „Ben = a boy around seven; Lena = a girl“; der Text nennt sie the boy, the girl */
+    people?: string
   }) =>
     req<{ prompt: string; expanded: string; seconds: number }>(
       '/api/prompt/expand', { method: 'POST', body: JSON.stringify(p) },
@@ -1781,16 +1834,16 @@ export const api = {
     req<Job>('/api/image/restore', { method: 'POST', body: JSON.stringify(p) }),
   /** Sprechendes Foto (seit 1.8.0): TalkingHead über audio.cpp, Ergebnis Video (und die Stimme, wenn sie neu ist). */
   talkingPhoto: (p: TalkingPhotoParams) =>
-    req<Job>('/api/generate/talking-photo', { method: 'POST', body: JSON.stringify(p) }),
+    gpuPost<Job>('/api/generate/talking-photo', p),
   /** Video hochskalieren (seit 0.5.23): RelayVSR verdoppelt Breite und Höhe, Ton und Bildrate bleiben. */
   upscaleVideo: (p: { asset_id: string; detail?: number; model_id?: string | null; project_id?: string | null }) =>
-    req<Job>('/api/video/upscale', { method: 'POST', body: JSON.stringify(p) }),
+    gpuPost<Job>('/api/video/upscale', p),
   /** MiniMax-Clip aus „Bestes Bild“ finalisieren (seit 1.9.15): nur der zweite Durchgang neu, mit den vollen Stufen */
   finalizeVideo: (p: { asset_id: string; lips?: boolean; project_id?: string | null }) =>
-    req<Job>('/api/video/finalize', { method: 'POST', body: JSON.stringify(p) }),
+    withGpuCheck((ignore) => req<Job>('/api/video/finalize', { method: 'POST', body: JSON.stringify({ ...p, ignore_busy_gpu: ignore }) })),
   vhsAnalyze: (asset_id: string) =>
     req<VhsAnalysis>('/api/vhs/analyze', { method: 'POST', body: JSON.stringify({ asset_id }) }),
-  vhsProcess: (p: VhsParams) => req<Job>('/api/vhs/process', { method: 'POST', body: JSON.stringify(p) }),
+  vhsProcess: (p: VhsParams) => gpuPost<Job>('/api/vhs/process', p),
 
   /** Bild-Upload als Quelle für Bild→3D. Kein JSON — FormData. `folder`: ein Projektordner (Material im Studio). */
   upload: async (file: File, folder?: string) => {
@@ -1798,19 +1851,20 @@ export const api = {
     fd.append('file', file)
     if (folder) fd.append('folder', folder)
     // Content-Type setzt der Browser selbst (multipart mit Boundary), die Sprache nicht.
-    const res = await fetch('/api/upload', {
+    const res = await call('/api/upload', {
       method: 'POST',
       body: fd,
       headers: { 'Accept-Language': getLang() },
     })
-    if (!res.ok) throw new Error(`${res.status}: ${(await res.text()).slice(0, 300)}`)
+    if (!res.ok) throw new Error(errorText(await res.text()))
     return (await res.json()) as Asset
   },
 
   /** Neueste zuerst; `exclude` laesst eine Art weg (Verlauf: Downloads). `folder` (seit 0.5.15): ohne Angabe alles samt
-   * Projektordnern, '' nur der allgemeine Verlauf, 'Studio/<Name>' ein Projektordner. */
-  jobs: (limit = 50, offset = 0, exclude?: string, folder?: string) =>
-    req<Job[]>(`/api/jobs?limit=${limit}&offset=${offset}${exclude ? `&exclude=${exclude}` : ''}${folder !== undefined ? `&folder=${encodeURIComponent(folder)}` : ''}`),
+   * Projektordnern, '' nur der allgemeine Verlauf, 'Studio/<Name>' ein Projektordner. `assetKind` (seit 1.9.16): nur
+   * Aufträge mit Ergebnissen dieser Art (image, video, audio, mesh). */
+  jobs: (limit = 50, offset = 0, exclude?: string, folder?: string, assetKind?: string) =>
+    req<Job[]>(`/api/jobs?limit=${limit}&offset=${offset}${exclude ? `&exclude=${exclude}` : ''}${folder !== undefined ? `&folder=${encodeURIComponent(folder)}` : ''}${assetKind ? `&asset_kind=${assetKind}` : ''}`),
   /** Alle wartenden und laufenden Aufträge einer Art, unabhängig davon, wie viele neuere es gibt */
   activeJobs: (kind: string) => req<Job[]>(`/api/jobs?limit=1000&kind=${encodeURIComponent(kind)}&active=true`),
   job: (id: string) => req<Job>(`/api/jobs/${id}`),
@@ -1818,9 +1872,9 @@ export const api = {
   assets: (kind?: string, limit = 100) =>
     req<Asset[]>(`/api/assets?limit=${limit}${kind ? `&kind=${kind}` : ''}`),
   /** Eine Seite fürs Material des Studios: media zählt Uploads nach Endung dazu, q sucht in allen Assets, folder nur
-   * in einem Ordner ('' = oberste Ebene) */
-  assetPage: (opts: { media: 'all' | 'image' | 'video' | 'audio'; q?: string; folder?: string; limit: number; offset: number }) =>
-    req<Asset[]>(`/api/assets?media=${opts.media}&limit=${opts.limit}&offset=${opts.offset}${opts.q ? `&q=${encodeURIComponent(opts.q)}` : ''}${opts.folder !== undefined ? `&folder=${encodeURIComponent(opts.folder)}` : ''}`),
+   * in einem Ordner ('' = oberste Ebene). Ohne `gone` nur, was noch als Datei da ist (seit 1.9.16) */
+  assetPage: (opts: { media: 'all' | 'image' | 'video' | 'audio'; q?: string; folder?: string; limit: number; offset: number; gone?: boolean }) =>
+    req<Asset[]>(`/api/assets?media=${opts.media}&limit=${opts.limit}&offset=${opts.offset}${opts.gone ? '' : '&present=true'}${opts.q ? `&q=${encodeURIComponent(opts.q)}` : ''}${opts.folder !== undefined ? `&folder=${encodeURIComponent(opts.folder)}` : ''}`),
   /** Die Projektordner (seit 0.5.15) */
   assetFolders: () => req<AssetFolder[]>('/api/folders'),
   /** Einen Projektordner im Explorer öffnen (nur auf dem Rechner mit NVAI-open) */
@@ -1837,19 +1891,27 @@ export const api = {
     req<{ project: StudioProject; result: any }>(`/api/studio/projects/${id}/command`, {
       method: 'POST',
       body: JSON.stringify({ command, params }),
+    }).catch((e) => {
+      // Nicht gespeichert: Felder halten ihren Text sonst für abgeschickt und senden ihn nie wieder (useDraft)
+      window.dispatchEvent(new Event('nvai-save-failed'))
+      throw e
     }),
   studioUndo: (id: string) => req<StudioProject>(`/api/studio/projects/${id}/undo`, { method: 'POST' }),
   studioRedo: (id: string) => req<StudioProject>(`/api/studio/projects/${id}/redo`, { method: 'POST' }),
-  studioGenerate: (id: string, scene_ids?: string[]) =>
+  /** final (seit 1.9.16): die Entwürfe unter den Szenen im Finalformat, jeder mit dem Seed seines Takes („⇧ Final“) */
+  studioGenerate: (id: string, scene_ids?: string[], final = false) =>
     withGpuCheck((ignore) => req<{ jobs: Record<string, string>; waiting: Record<string, string>; errors: Record<string, string> }>(`/api/studio/projects/${id}/generate`, {
       method: 'POST',
-      body: JSON.stringify({ ...(scene_ids ? { scene_ids } : {}), ...(ignore ? { ignore_busy_gpu: true } : {}) }),
+      body: JSON.stringify({ ...(scene_ids ? { scene_ids } : {}), ...(final ? { final: true } : {}), ...(ignore ? { ignore_busy_gpu: true } : {}) }),
     })),
   /** Ist die GPU frei? (seit 1.9.11) */
   gpuCheck: () => req<{ free: boolean; busy: GpuProcess[]; others: GpuProcess[]; text: string; supported: boolean }>('/api/gpu/check'),
   /** „Startbild erzeugen“ für eine Videoszene: zwei Varianten im Projektordner (seit 0.5.30) */
-  studioStartImage: (id: string, sceneId: string) =>
-    req<Job>(`/api/studio/projects/${id}/scenes/${sceneId}/start-image`, { method: 'POST' }),
+  studioStartImage: (id: string, sceneId: string, own: {
+    /** fertiger Bild-Prompt samt Vorlagen (Assistent); leer: aus Prompt und Figuren der Szene */
+    prompt?: string; model_id?: string; width?: number; height?: number; reference_asset_ids?: string[]; upsample_prompt?: boolean
+  } = {}) =>
+    req<Job>(`/api/studio/projects/${id}/scenes/${sceneId}/start-image`, { method: 'POST', body: JSON.stringify(own) }),
   /** Fassung in anderem Format (seit 1.9.5): neues Projekt, Startbilder als Ausschnitte der abgenommenen Startbilder */
   studioReformat: (id: string, format: string, name = '') =>
     req<{ project: string; name: string; width: number; height: number; scenes: number }>(
@@ -1868,6 +1930,9 @@ export const api = {
     req<CastStartRefs>(`/api/studio/projects/${pid}/cast/start-refs`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   /** Charakterblätter (seit 1.9.0): Arten und Ansichten mit Format */
   studioCast: () => req<CastCatalog>('/api/studio/cast'),
+  /** Prompt für das Hauptbild einer Figur, die noch keine Karte hat (Entwürfe des Assistenten, seit 1.9.16) */
+  castDraftPrompt: (body: { kind?: CastKind; description?: string; style?: string; style_text?: string; photo?: boolean }) =>
+    req<{ prompt: string }>('/api/studio/cast/prompt', { method: 'POST', body: JSON.stringify(body) }),
   /** Prompt, mit dem eine Ansicht gerechnet würde (eigener oder Vorlage) */
   castPrompt: (id: string, cid: string, role: string) =>
     req<{ role: string; prompt: string; own: boolean }>(`/api/studio/projects/${id}/characters/${cid}/prompt`,
@@ -1894,28 +1959,29 @@ export const api = {
     req<{ cancelled: string[] }>(`/api/studio/projects/${id}/cancel`, { method: 'POST' }),
   /** Take einer Szene hochskalieren (seit 1.2.3, RelayVSR ×2): neuer, gewählter Take, der alte bleibt */
   studioUpscale: (id: string, sceneId: string) =>
-    req<{ job: string }>(`/api/studio/projects/${id}/upscale`, { method: 'POST', body: JSON.stringify({ scene_id: sceneId }) }),
+    gpuPost<{ job: string }>(`/api/studio/projects/${id}/upscale`, { scene_id: sceneId }),
   /** MiniMax-Take einer Szene finalisieren (seit 1.9.15): neuer, gewählter Take, der alte bleibt */
   studioFinalize: (id: string, sceneId: string) =>
-    req<{ job: string }>(`/api/studio/projects/${id}/finalize`, { method: 'POST', body: JSON.stringify({ scene_id: sceneId }) }),
+    withGpuCheck((ignore) => req<{ job: string }>(`/api/studio/projects/${id}/finalize`, { method: 'POST',
+      body: JSON.stringify({ scene_id: sceneId, ignore_busy_gpu: ignore }) })),
   /** Gesicht nachrechnen am Take einer Szene (seit 28.11.2026): neuer Take; Foto sonst das gemerkte der Szene */
   studioFaceFix: (id: string, sceneId: string, referenceAssetId?: string | null, method: 'photo' | 'video' = 'photo',
-    region: 'auto' | 'mouth' | 'face' = 'auto') =>
-    req<{ job: string; reference_asset_id?: string }>(`/api/studio/projects/${id}/face-fix`, {
-      method: 'POST', body: JSON.stringify({ scene_id: sceneId, reference_asset_id: referenceAssetId ?? null, method, region }),
-    }),
+    region: 'auto' | 'mouth' | 'face' = 'auto', faceFromLeft: number | null = null) =>
+    gpuPost<{ job: string; reference_asset_id?: string }>(`/api/studio/projects/${id}/face-fix`,
+      { scene_id: sceneId, reference_asset_id: referenceAssetId ?? null, method, region, face_from_left: faceFromLeft }),
   /** Gesicht nachrechnen an einem Bild oder Video (seit 28.11.2026, Auftrag face_fix); ohne Foto sucht der Server es */
   /** method 'video' (seit 1.8.7): LTX-2.5 rechnet den Gesichtsausschnitt mit dem Ton des Clips nach, ohne Foto */
   /** Im Video tauschen (seit 1.8.7, Auftrag video_edit): Aussehen, Haltung oder Bewegung */
-  videoEdit: (body: VideoEditBody) => req<Job>('/api/generate/video-edit', { method: 'POST', body: JSON.stringify(body) }),
+  videoEdit: (body: VideoEditBody) => gpuPost<Job>('/api/generate/video-edit', body),
   /** Im Video tauschen am Take einer Szene (seit 1.8.7): neuer Take */
   studioVideoEdit: (id: string, sceneId: string, body: Omit<VideoEditBody, 'asset_id' | 'project_id'>) =>
-    req<{ job: string }>(`/api/studio/projects/${id}/video-edit`, {
-      method: 'POST', body: JSON.stringify({ scene_id: sceneId, ...body }),
-    }),
+    gpuPost<{ job: string }>(`/api/studio/projects/${id}/video-edit`, { scene_id: sceneId, ...body }),
+  /** Gesichter eines Bildes, größtes zuerst (gemessen und gemerkt, nur CPU) */
+  assetFaces: (assetId: string) => req<{ faces: { eyes_1080: number }[] }>(`/api/assets/${assetId}/faces`),
   faceFix: (body: { asset_id: string; reference_asset_id?: string | null; project_id?: string | null; seed?: number | null
+    face_from_left?: number | null
     method?: 'photo' | 'video'; region?: 'auto' | 'mouth' | 'face' }) =>
-    req<Job>('/api/generate/face-fix', { method: 'POST', body: JSON.stringify(body) }),
+    gpuPost<Job>('/api/generate/face-fix', body),
   /** Charakterblatt (seit 1.8.5, Auftrag character_sheet): Nahaufnahme und vier Ansichten, kleine Gesichter
    *  nachgerechnet; als Referenz fürs Video */
   /** Standbilder aus einem Video als Referenzbilder (seit 1.9.14, nur CPU): Aussehen aus dem Video, Bewegung aus dem
@@ -1924,7 +1990,7 @@ export const api = {
     req<ReferenceStills>('/api/video/reference-stills', { method: 'POST', body: JSON.stringify(body) }),
   characterSheet: (body: { description: string; photo_asset_id?: string | null; count?: number;
     project_id?: string | null; seed?: number | null }) =>
-    req<Job>('/api/generate/character-sheet', { method: 'POST', body: JSON.stringify(body) }),
+    gpuPost<Job>('/api/generate/character-sheet', body),
   /** Produktdruck wiederherstellen (seit 2.12.2026, Auftrag text_restore, nur CPU): der echte Druck aus der Vorlage
    *  zurück aufs Video; Maske optional (weiß = Etikett) */
   textRestore: (body: { asset_id: string; reference_asset_id: string; mask_asset_id?: string | null; soften?: number
@@ -1976,7 +2042,7 @@ export const api = {
     req<SongSeparation>(`/api/studio/song/separate?asset_id=${encodeURIComponent(assetId)}`),
   /** Startbild aus Greenscreen (seit 1.9.3): Vorschau als JPEG (ohne Asset), signal bricht eine überholte ab */
   greenscreenPreview: async (body: GreenscreenParams, view: 'composite' | 'matte', signal?: AbortSignal) => {
-    const res = await fetch(`/api/greenscreen/preview?view=${view}`, {
+    const res = await call(`/api/greenscreen/preview?view=${view}`, {
       method: 'POST', body: JSON.stringify(body), signal,
       headers: { 'Content-Type': 'application/json', 'Accept-Language': getLang() },
     })
@@ -1986,7 +2052,7 @@ export const api = {
   /** H3 Ripple (seit 1.9.4): bearbeitete Bilder eines Clips auf den ganzen Clip übertragen (MiniMax H3 FL2VA) */
   ripple: (body: { source_asset_id: string; anchors: { asset_id: string; time_s: number }[]; start_s?: number | null;
     duration_s?: number; megapixels?: number; seed?: number | null; project_id?: string | null }) =>
-    req<Job>('/api/generate/ripple', { method: 'POST', body: JSON.stringify(body) }),
+    gpuPost<Job>('/api/generate/ripple', body),
   /** Startbild aus Greenscreen als Auftrag (CPU): output image = Startbild, video = ganzes Video mit Ton */
   greenscreen: (body: GreenscreenParams) =>
     req<Job>('/api/generate/greenscreen', { method: 'POST', body: JSON.stringify(body) }),
@@ -2005,7 +2071,7 @@ export const api = {
     const fd = new FormData()
     fd.append('file', file)
     // wie upload: den Content-Type (multipart mit Boundary) setzt der Browser
-    const res = await fetch('/api/studio/import', { method: 'POST', body: fd, headers: { 'Accept-Language': getLang() } })
+    const res = await call('/api/studio/import', { method: 'POST', body: fd, headers: { 'Accept-Language': getLang() } })
     if (!res.ok) throw new Error(errorText(await res.text()))
     // mit dem Prüfbericht (issues): was hier nicht rechnet oder ins Leere zeigt
     return (await res.json()) as StudioProject & { issues?: StudioIssue[] }
@@ -2093,10 +2159,12 @@ export type SelectionBrief = { id: string; title: string; status: string; create
 /** Ein Studio-Projekt wurde gespeichert (Befehl, Claude per MCP, fertiger Auftrag, startender Anschluss). */
 export type StudioChangedEvent = { type: 'studio.changed'; project_id: string; updated_at: number | null }
 
-/** Reconnectender WebSocket auf den Job-Event-Feed. */
-export function connectEvents(onEvent: (e: ServerEvent) => void): () => void {
+/** Reconnectender WebSocket auf den Job-Event-Feed. onBack: Die Verbindung steht nach einer Unterbrechung wieder; was
+ *  dazwischen geschah, kam hier nicht an und muss neu geholt werden. */
+export function connectEvents(onEvent: (e: ServerEvent) => void, onBack?: () => void): () => void {
   let ws: WebSocket | null = null
   let closed = false
+  let lost = false
   let retry: number | undefined
 
   const open = () => {
@@ -2104,8 +2172,14 @@ export function connectEvents(onEvent: (e: ServerEvent) => void): () => void {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws'
     ws = new WebSocket(`${proto}://${location.host}/ws`)
     ws.onmessage = (ev) => onEvent(JSON.parse(ev.data))
+    ws.onopen = () => {
+      if (lost && !closed) onBack?.()
+      lost = false
+    }
     ws.onclose = () => {
-      if (!closed) retry = window.setTimeout(open, 2000)
+      if (closed) return
+      lost = true
+      retry = window.setTimeout(open, 2000)
     }
     ws.onerror = () => ws?.close()
   }
@@ -2225,6 +2299,11 @@ export interface StudioScene {
   takes: string[]
   take: string | null
   jobs: string[]
+  /** „Startbild erzeugen“ (seit 1.9.16 am Projekt statt am Fenster): laufender oder letzter Auftrag; der Server setzt die
+   *  bessere Variante ein (picked), wenn inzwischen kein anderes Bild gewählt wurde */
+  start_run?: { token: string; job?: string; before: string | null; done?: boolean; variants?: string[]; picked?: string; error?: string }
+  /** alle je für diese Szene erzeugten Startbilder, für ihre Namen in Material und Aufträgen */
+  start_made?: string[]
   error: string | null
   status: 'empty' | 'waiting' | 'running' | 'done' | 'error'
   /** Der letzte Auftrag der Szene wurde abgebrochen (Stopp, Verlauf, Serverneustart); wer auf sie wartet, nimmt dann
@@ -2245,10 +2324,18 @@ export interface StudioScene {
   /** Gesicht nachrechnen (seit 28.11.2026, studio.scene_face): photo = Originalfoto der Person (gemerkt, Referenz,
    *  Herkunft des Startbilds, Anschluss; null = unbekannt), done = der gewählte Take ist schon nachgerechnet */
   /** talking (seit 1.8.1): der Take ist ein sprechendes Foto; kein Gesicht-Nachrechnen, kein Druck */
-  face?: { photo: string | null; done: boolean; talking?: boolean }
+  /** drawn (seit 1.9.16): gezeichnete Figur, das Gesicht kommt aus ihrer Karte; people: mehrere Personen in der Szene, erst
+   *  wählen, wessen Gesicht gemeint ist (photo bleibt dann leer) */
+  face?: { photo: string | null; done: boolean; talking?: boolean; drawn?: boolean; people?: { name: string; asset_id: string }[] }
   /** Nur bei MiniMax-Takes aus „Bestes Bild“ (seit 1.9.15, studio.scene_finalize): done = schon finalisiert, why = warum es
    *  gerade nicht geht */
   finalize?: { done: boolean; why?: string }
+  /** Größe und Qualität, in der die Videoszene jetzt gerechnet würde (seit 1.9.16, studio.scene_render): dieselbe Regel
+   *  wie im Auftrag; quality null = das Modell kennt keine Wahl */
+  render?: { width: number; height: number; quality: 'dfr' | 'standard' | 'refine' | string | null }
+  /** „⇧ Final“ (seit 1.9.16, studio.scene_final): Der gewählte Take ist ein Entwurf; set = Parameter für scene.update,
+   *  why = warum es gerade nicht geht (Anschluss an einen Entwurf), max_frames = gemessene Grenze unter 24 GB */
+  final?: { width: number; height: number; quality: string | null; set: Record<string, unknown>; max_frames?: number; why?: string }
 }
 
 export interface StudioMarker {
@@ -2292,6 +2379,8 @@ export interface StudioClip {
   /** Waagerecht gespiegelt (seit 1.9.0), ebenfalls als abgeleitete Datei */
   mirror?: boolean
   source_asset_id?: string
+  /** abgetrennter Ton: Kennung des Videoclips, zu dem er gehört (clip.detach_audio) */
+  detached_from?: string
 }
 
 export type StudioTransitionKind = 'dissolve' | 'dip_black' | 'dip_white' | 'wipe'
@@ -2354,6 +2443,9 @@ export interface StudioConformItem {
   overlaps?: { clip_id: string; title: string; seconds: number }[]
   in_edit?: boolean
   edited?: boolean
+  /** unveränderter Satz mit neuem Take (seit 1.9.16): seine neue Länge, und was davon nicht mehr vor den nächsten Clip passt */
+  new_length_s?: number
+  cut_s?: number
   error?: string
   default: boolean
 }
@@ -2436,7 +2528,8 @@ export interface SocialPackage {
 export interface StudioProject {
   id: string
   name: string
-  settings: { width: number; height: number; fps: [number, number]; sample_rate: number; video_quality?: 'dfr' | 'standard'
+  /** video_quality 'draft' (seit 1.9.16): alle Videoszenen im Entwurfsformat ihres Modells, die guten danach final */
+  settings: { width: number; height: number; fps: [number, number]; sample_rate: number; video_quality?: 'dfr' | 'standard' | 'draft'
     /** Musik unter den Sätzen der Spur „Stimme“ im Export leiser (seit 1.7.0) */
     ducking?: boolean
     /** Vorlauf von LTX-2.5-Szenen mit Startbild in Sekunden, der Schnitt steigt danach ein (seit 1.9.2, Vorgabe 1,4) */
@@ -2445,7 +2538,12 @@ export interface StudioProject {
     music_first?: boolean
     /** Aussehen des Projekts (seit 1.9.15): gilt in jeder Bild- und Videoszene, zu deren Modell es passt, auch in ihrem
      *  Startbild; eine Szene schaltet es mit params.loras_off ab */
-    loras?: LoraRef[] }
+    loras?: LoraRef[]
+    /** Stil des Films (seit 1.9.16, Kennung aus StyleInfo): Szenen und Karten ohne eigenen Stil folgen ihm; eine Szene
+     *  hat mit params.style einen eigenen ('none' = ohne) */
+    style?: string
+    /** eigene Worte zum Stil des Films, ohne style sind sie der Stil */
+    style_text?: string }
   scenes: StudioScene[]
   markers: StudioMarker[]
   tracks: StudioTrack[]
@@ -2501,7 +2599,10 @@ export interface StudioCharacter {
   /** Charakterblätter (seit 1.9.0): Art der Karte, Beschreibung (englisch), eigener Stil, Vorlagen, Vorgaben */
   kind?: CastKind
   description?: string
+  /** eigener Stiltext; mit style_id ergänzt er den Stil aus der Liste */
   style?: string
+  /** Stil aus der Liste (seit 1.9.16), leer = wie das Projekt */
+  style_id?: string
   refs?: string[]
   settings?: { model_id?: string | null; count?: number; seed?: number | null; face_fix?: boolean }
   /** eigener Prompt je Ansicht (sonst die Vorlage des Servers) */
@@ -2571,6 +2672,8 @@ export interface StudioCastImage {
 export interface CastStartRefs {
   reference_asset_ids: string[]
   prompt: string
+  /** Stil des Projekts als erster Satz eines Bildes, leer ohne Stil (seit 1.9.16) */
+  style?: string
   loras: LoraRef[]
   triggers: string[]
   faces: { character_id: string; name: string; asset_id: string }[]
@@ -2586,7 +2689,12 @@ export interface CastStartRefs {
 export interface CastCatalog {
   kinds: Record<CastKind, { role: string; width: number; height: number; main: boolean; face_fix: boolean }[]>
   sheet: { width: number; height: number }
+  /** Stile für Karten, Projekt und Szenen (seit 1.9.16) */
+  styles?: StyleInfo[]
 }
+
+/** Ein Stil aus server/nvai/styles.py; image und video sind der erste Satz eines Szenen-Prompts */
+export interface StyleInfo { id: string; label: string; preview: string; image: string; video: string }
 
 export interface StudioProjectInfo {
   id: string

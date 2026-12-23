@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.9.15",
+  "version": "1.9.16",
   "x-api-version": 1
  },
  "paths": {
@@ -5206,15 +5206,27 @@
     "summary": "Upscale Video",
     "description": "Video hochskalieren (seit 0.5.23): RelayVSR verdoppelt Breite und Hoehe, Ton und Bildrate bleiben\n(jobs._video_upscale).",
     "operationId": "upscale_video_api_video_upscale_post",
+    "parameters": [
+     {
+      "name": "ignore_busy_gpu",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Ignore Busy Gpu"
+      }
+     }
+    ],
     "requestBody": {
+     "required": true,
      "content": {
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/UpscaleVideoRequest"
        }
       }
-     },
-     "required": true
+     }
     },
     "responses": {
      "200": {
@@ -5245,15 +5257,27 @@
     "summary": "Generate Talking Photo",
     "description": "Sprechendes Foto (seit 1.8.0, jobs._talking_photo): ein Porträt spricht eine Aufnahme oder einen Text.",
     "operationId": "generate_talking_photo_api_generate_talking_photo_post",
+    "parameters": [
+     {
+      "name": "ignore_busy_gpu",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Ignore Busy Gpu"
+      }
+     }
+    ],
     "requestBody": {
+     "required": true,
      "content": {
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/TalkingPhotoRequest"
        }
       }
-     },
-     "required": true
+     }
     },
     "responses": {
      "200": {
@@ -5368,15 +5392,27 @@
     "summary": "Face Fix Job",
     "description": "Gesicht nachrechnen (seit 28.11.2026, face_fix.py): Bild oder Video, Originalfoto als Vorlage. Ohne Foto sucht\nder Server es über die Herkunft (studio._photo_of_asset: Person aus einem Foto, Startbild, Standbild).",
     "operationId": "face_fix_job_api_generate_face_fix_post",
+    "parameters": [
+     {
+      "name": "ignore_busy_gpu",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Ignore Busy Gpu"
+      }
+     }
+    ],
     "requestBody": {
+     "required": true,
      "content": {
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/FaceFixRequest"
        }
       }
-     },
-     "required": true
+     }
     },
     "responses": {
      "200": {
@@ -5407,15 +5443,27 @@
     "summary": "Video Edit Job",
     "description": "Im Video tauschen (seit 1.8.7, video_edit.py): restyle, pose_edit oder motion.",
     "operationId": "video_edit_job_api_generate_video_edit_post",
+    "parameters": [
+     {
+      "name": "ignore_busy_gpu",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Ignore Busy Gpu"
+      }
+     }
+    ],
     "requestBody": {
+     "required": true,
      "content": {
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/VideoEditRequest"
        }
       }
-     },
-     "required": true
+     }
     },
     "responses": {
      "200": {
@@ -5446,15 +5494,27 @@
     "summary": "Character Sheet Job",
     "description": "Charakterblatt (seit 1.8.5, character_sheet.py): Nahaufnahme und vier Ansichten einer Figur mit FLUX 3, die\nkleinen Gesichter mit der Nahaufnahme nachgerechnet; als Referenz fürs Video (<Picture 1> …).",
     "operationId": "character_sheet_job_api_generate_character_sheet_post",
+    "parameters": [
+     {
+      "name": "ignore_busy_gpu",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Ignore Busy Gpu"
+      }
+     }
+    ],
     "requestBody": {
+     "required": true,
      "content": {
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/CharacterSheetRequest"
        }
       }
-     },
-     "required": true
+     }
     },
     "responses": {
      "200": {
@@ -5573,15 +5633,27 @@
     "summary": "Ripple Job",
     "description": "H3 Ripple (seit 1.9.4, jobs._ripple): ein oder mehrere bearbeitete Bilder eines Clips auf den ganzen Clip\nübertragen, mit MiniMax H3 FL2VA, der Pika-Flex- und der Ripple-LoRA. Bewegung, Timing und Ton bleiben.",
     "operationId": "ripple_job_api_generate_ripple_post",
+    "parameters": [
+     {
+      "name": "ignore_busy_gpu",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Ignore Busy Gpu"
+      }
+     }
+    ],
     "requestBody": {
+     "required": true,
      "content": {
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/RippleRequest"
        }
       }
-     },
-     "required": true
+     }
     },
     "responses": {
      "200": {
@@ -5692,15 +5764,27 @@
     "summary": "Vhs Process",
     "description": "VHS-Video aufwerten: klassisch (Auftrag vhs_clean) oder mit KI (Auftrag vhs, SeedVR2).",
     "operationId": "vhs_process_api_vhs_process_post",
+    "parameters": [
+     {
+      "name": "ignore_busy_gpu",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Ignore Busy Gpu"
+      }
+     }
+    ],
     "requestBody": {
+     "required": true,
      "content": {
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/VhsRequest"
        }
       }
-     },
-     "required": true
+     }
     },
     "responses": {
      "200": {
@@ -6219,7 +6303,7 @@
   "/api/jobs": {
    "get": {
     "summary": "Get Jobs",
-    "description": "Neueste zuerst. `exclude=download` laesst Downloads weg (Verlauf, laedt in 50er-Schritten). `folder` (seit\n0.5.15): ohne die Angabe alles samt den Projektordnern des Studios, leer nur der allgemeine Verlauf,\n`Studio/<Name>` die Aufträge mit Dateien in diesem Projektordner. `kind` nur diese Art, `active=true` nur\nwartende und laufende Aufträge (etwa alle offenen Downloads). `interrupted=true` (seit 1.6.0) nur die von einem\nAbsturz oder Neustart unterbrochenen, die noch nicht fortgesetzt oder verworfen sind. Abgebrochene und\nfehlgeschlagene tragen `resume` (Fortsetzen mit Zwischenstand oder Neu starten).",
+    "description": "Neueste zuerst. `exclude=download` laesst Downloads weg (Verlauf, laedt in 50er-Schritten). `folder` (seit\n0.5.15): ohne die Angabe alles samt den Projektordnern des Studios, leer nur der allgemeine Verlauf,\n`Studio/<Name>` die Aufträge mit Dateien in diesem Projektordner. `kind` nur diese Art, `active=true` nur\nwartende und laufende Aufträge (etwa alle offenen Downloads). `interrupted=true` (seit 1.6.0) nur die von einem\nAbsturz oder Neustart unterbrochenen, die noch nicht fortgesetzt oder verworfen sind. `asset_kind` (seit 1.9.16):\nnur Aufträge mit Ergebnissen dieser Art (image, video, audio, mesh). Abgebrochene und fehlgeschlagene tragen\n`resume` (Fortsetzen mit Zwischenstand oder Neu starten).",
     "operationId": "get_jobs_api_jobs_get",
     "parameters": [
      {
@@ -6308,6 +6392,22 @@
        "type": "boolean",
        "default": false,
        "title": "Interrupted"
+      }
+     },
+     {
+      "name": "asset_kind",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Asset Kind"
       }
      }
     ],
@@ -6464,7 +6564,7 @@
   "/api/assets": {
    "get": {
     "summary": "Get Assets",
-    "description": "Verlauf, neueste zuerst; `media` (image|video|audio|all) nimmt Uploads nach Endung dazu, `q` sucht in allen\nAssets (Prompt, Dateiname, Angaben). Das Material des Studios lädt so je 100 und sucht über alles. `folder`: nur\ndieser Ordner (leer = oberste Ebene, Studio/<Projekt> = ein Projektordner); ohne die Angabe alle.",
+    "description": "Verlauf, neueste zuerst; `media` (image|video|audio|all) nimmt Uploads nach Endung dazu, `q` sucht in allen\nAssets (Prompt, Dateiname, Angaben). Das Material des Studios lädt so je 100 und sucht über alles. `folder`: nur\ndieser Ordner (leer = oberste Ebene, Studio/<Projekt> = ein Projektordner); ohne die Angabe alle. `present`: nur\nEinträge, deren Datei es noch gibt; sonst steht an den anderen `missing` (seit 1.9.16).",
     "operationId": "get_assets_api_assets_get",
     "parameters": [
      {
@@ -6550,6 +6650,16 @@
        ],
        "title": "Folder"
       }
+     },
+     {
+      "name": "present",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Present"
+      }
      }
     ],
     "responses": {
@@ -6582,9 +6692,9 @@
   },
   "/api/folders": {
    "get": {
-    "summary": "Get Folders",
+    "summary": "Studio Folders",
     "description": "Die Projektordner des Studios (Studio/<Name>) mit Projekt und Zahl der Dateien, auch leere und die gelöschter\nProjekte.",
-    "operationId": "get_folders_api_folders_get",
+    "operationId": "studio_folders_api_folders_get",
     "responses": {
      "200": {
       "description": "Successful Response",
@@ -6596,7 +6706,7 @@
           "type": "object"
          },
          "type": "array",
-         "title": "Response Get Folders Api Folders Get"
+         "title": "Response Studio Folders Api Folders Get"
         }
        }
       }
@@ -6972,6 +7082,7 @@
    },
    "delete": {
     "summary": "Studio Delete",
+    "description": "Projekt in den Papierkorb; seine wartenden und laufenden Aufträge enden mit (seit 1.9.16: Vorher rechnete die Karte\nstundenlang für ein Projekt weiter, das es nicht mehr gab).",
     "operationId": "studio_delete_api_studio_projects__pid__delete",
     "parameters": [
      {
@@ -7201,7 +7312,7 @@
   "/api/studio/projects/{pid}/generate": {
    "post": {
     "summary": "Studio Generate",
-    "description": "Auftraege fuer die genannten Szenen (scene_ids), sonst fuer alle ohne Take. Seit 1.9.11 vorher die Frage, ob die\nGPU frei ist (409 gpu_busy, body.ignore_busy_gpu = trotzdem).",
+    "description": "Auftraege fuer die genannten Szenen (scene_ids), sonst fuer alle ohne Take. Seit 1.9.11 vorher die Frage, ob die\nGPU frei ist (409 gpu_busy, body.ignore_busy_gpu = trotzdem). body.final (seit 1.9.16): statt dessen die Entwuerfe im\nFinalformat ihres Modells mit dem Seed des gewaehlten Takes (Szenen mit final in GET …/projects/{pid}).",
     "operationId": "studio_generate_api_studio_projects__pid__generate_post",
     "parameters": [
      {
@@ -7261,7 +7372,7 @@
   "/api/studio/projects/{pid}/scenes/{sid}/start-image": {
    "post": {
     "summary": "Studio Start Image",
-    "description": "„Startbild erzeugen“ für eine Videoszene (seit 0.5.30): zwei Varianten im Projektordner, wie die Startbilder\ndes Assistenten (Bildmodell nach den LoRAs der Figuren, Sätze über Ton weggelassen, Satz gegen Balken).",
+    "description": "„Startbild erzeugen“ für eine Videoszene (seit 0.5.30): zwei Varianten im Projektordner, wie die Startbilder\ndes Assistenten (Bildmodell nach den LoRAs der Figuren, Sätze über Ton weggelassen, Satz gegen Balken). Seit 1.9.16\nsetzt der Server das bessere von selbst als Startbild ein (scene.start_run: job, variants, picked, error), wenn\ninzwischen kein anderes gewählt wurde.",
     "operationId": "studio_start_image_api_studio_projects__pid__scenes__sid__start_image_post",
     "parameters": [
      {
@@ -7283,6 +7394,23 @@
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/StartImageRequest"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "description": "Successful Response",
@@ -7492,6 +7620,16 @@
        "type": "string",
        "title": "Pid"
       }
+     },
+     {
+      "name": "ignore_busy_gpu",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Ignore Busy Gpu"
+      }
      }
     ],
     "requestBody": {
@@ -7535,7 +7673,7 @@
   "/api/studio/projects/{pid}/face-fix": {
    "post": {
     "summary": "Studio Face Fix",
-    "description": "Gesicht nachrechnen am Take einer Szene (seit 28.11.2026): scene_id, reference_asset_id (sonst das gemerkte\nFoto der Szene bzw. ihre erste Referenz). Das Ergebnis wird ein neuer Take.",
+    "description": "Gesicht nachrechnen am Take einer Szene (seit 28.11.2026): scene_id, reference_asset_id (sonst das gemerkte\nFoto der Szene bzw. ihre erste Referenz), face_from_left (bei mehreren Personen: das Gesicht von links gezählt,\n0 = ganz links; seit 1.9.16). Das Ergebnis wird ein neuer Take.",
     "operationId": "studio_face_fix_api_studio_projects__pid__face_fix_post",
     "parameters": [
      {
@@ -7545,6 +7683,16 @@
       "schema": {
        "type": "string",
        "title": "Pid"
+      }
+     },
+     {
+      "name": "ignore_busy_gpu",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Ignore Busy Gpu"
       }
      }
     ],
@@ -7708,6 +7856,16 @@
        "type": "string",
        "title": "Pid"
       }
+     },
+     {
+      "name": "ignore_busy_gpu",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Ignore Busy Gpu"
+      }
      }
     ],
     "requestBody": {
@@ -7836,7 +7994,7 @@
   "/api/studio/cast": {
    "get": {
     "summary": "Studio Cast Catalog",
-    "description": "Charakterblätter (seit 1.9.0): Arten (person, vehicle, prop, group) mit ihren Ansichten und Formaten.",
+    "description": "Charakterblätter (seit 1.9.0): Arten (person, vehicle, prop, group) mit ihren Ansichten und Formaten; seit 1.9.16\ndazu die Stile für Karten, Projekt und Szenen (styles: id, label, preview, image, video).",
     "operationId": "studio_cast_catalog_api_studio_cast_get",
     "responses": {
      "200": {
@@ -7847,6 +8005,49 @@
          "additionalProperties": true,
          "type": "object",
          "title": "Response Studio Cast Catalog Api Studio Cast Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/cast/prompt": {
+   "post": {
+    "summary": "Studio Cast Draft",
+    "description": "Prompt für das Hauptbild einer Figur ohne Karte (seit 1.9.16): derselbe wie in den Charakterblättern.",
+    "operationId": "studio_cast_draft_api_studio_cast_prompt_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CastDraftRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "type": "object",
+         "title": "Response Studio Cast Draft Api Studio Cast Prompt Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
         }
        }
       }
@@ -8097,7 +8298,7 @@
   "/api/studio/projects/{pid}/cast/start-refs": {
    "post": {
     "summary": "Studio Cast Start Refs",
-    "description": "Figuren für ein Startbild (seit 1.9.0): {picks: [{character_id, roles?}], model_id?, limit?, offset?} →\nReferenzbilder in Reihenfolge, Prompt-Sätze („The person from the first image: …“), passende LoRAs samt Triggern,\nGesichtsvorlagen. offset (seit 1.9.2): Bilder davor, etwa das Ausgangsbild beim Füllen („… from the second image“).",
+    "description": "Figuren für ein Startbild (seit 1.9.0): {picks: [{character_id, roles?}], model_id?, limit?, offset?} →\nReferenzbilder in Reihenfolge, Prompt-Sätze („The person from the first image: …“), passende LoRAs samt Triggern,\nGesichtsvorlagen, dazu style (seit 1.9.16): der Stil des Projekts als erster Satz. offset (seit 1.9.2): Bilder davor,\netwa das Ausgangsbild beim Füllen („… from the second image“).",
     "operationId": "studio_cast_start_refs_api_studio_projects__pid__cast_start_refs_post",
     "parameters": [
      {
@@ -8773,7 +8974,7 @@
   "/api/studio/projects/{pid}/estimate": {
    "post": {
     "summary": "Studio Estimate",
-    "description": "Geschätzte Rechenzeit je Szene (seit 0.5.42), aus derselben Anfrage wie beim Erzeugen; ohne scene_ids alle\nSzenen ohne Take.",
+    "description": "Geschätzte Rechenzeit je Szene (seit 0.5.42), aus derselben Anfrage wie beim Erzeugen; ohne scene_ids alle\nSzenen ohne Take. final (seit 1.9.16) = die Entwürfe, wie …/generate mit final sie rechnen würde.",
     "operationId": "studio_estimate_api_studio_projects__pid__estimate_post",
     "parameters": [
      {
@@ -9442,6 +9643,11 @@
      "created_at": {
       "type": "number",
       "title": "Created At"
+     },
+     "missing": {
+      "type": "boolean",
+      "title": "Missing",
+      "default": false
      }
     },
     "type": "object",
@@ -9593,6 +9799,51 @@
      "checkpoint"
     ],
     "title": "BranchRequest"
+   },
+   "CastDraftRequest": {
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "person",
+       "vehicle",
+       "prop",
+       "group"
+      ],
+      "title": "Kind",
+      "default": "person"
+     },
+     "description": {
+      "type": "string",
+      "maxLength": 4000,
+      "title": "Description",
+      "description": "Aussehen, englisch; mit Foto freiwillig",
+      "default": ""
+     },
+     "style": {
+      "type": "string",
+      "maxLength": 40,
+      "title": "Style",
+      "description": "Stil aus GET /api/studio/cast (styles[].id), leer = Studiofoto",
+      "default": ""
+     },
+     "style_text": {
+      "type": "string",
+      "maxLength": 2000,
+      "title": "Style Text",
+      "description": "Stil in eigenen Worten: ergänzt style oder ist der Stil",
+      "default": ""
+     },
+     "photo": {
+      "type": "boolean",
+      "title": "Photo",
+      "description": "Ein Foto der Figur geht als erstes Bild mit",
+      "default": false
+     }
+    },
+    "type": "object",
+    "title": "CastDraftRequest",
+    "description": "Prompt für das Hauptbild einer Figur, bevor es die Karte gibt (seit 1.9.16, Entwürfe des Assistenten)."
    },
    "CharacterSheetRequest": {
     "properties": {
@@ -9977,6 +10228,8 @@
        "video_sound",
        "video_multishot",
        "video_start",
+       "scene",
+       "scene_silent",
        "sfx",
        "music",
        "music_sa3",
@@ -9984,16 +10237,32 @@
        "translate",
        "storyboard",
        "social",
-       "minimax"
+       "minimax",
+       "describe",
+       "style"
       ],
       "title": "Target",
-      "description": "Wofuer: image (Bildbeschreibung), video (Wan, LTX-Video), video_sound (LTX-2.5, mit Ton), video_multishot (LTX-2.5, 2-4 Einstellungen mit Schnitten und Ton), video_start (nur Bewegung, liest das Startbild in reference_asset_ids mit), sfx (Stable Audio), music (wie music_sa3), 3d (Bild fuer ein Mesh: ein Objekt, kein Boden, kein Schatten), minimax (MiniMax H3: drei Felder im Format von MiniMax, Sprecher (S1), Gesprochenes in <d>[Sprache] ...</d>; liest das Startbild und ein Endbild in reference_asset_ids mit)",
+      "description": "Wofuer: image (Bildbeschreibung), video (Wan, LTX-Video), video_sound (LTX-2.5, mit Ton), video_multishot (LTX-2.5, 2-4 Einstellungen mit Schnitten und Ton), video_start (nur Bewegung, liest das Startbild in reference_asset_ids mit), scene (seit 1.9.16, Studio: ein Text fuer Startbild und Clip, erst was zu sehen ist, dann Then ..., The camera ..., Sound: ...), scene_silent (dasselbe ohne Ton), sfx (Stable Audio), music (wie music_sa3), 3d (Bild fuer ein Mesh: ein Objekt, kein Boden, kein Schatten), minimax (MiniMax H3: drei Felder im Format von MiniMax, Sprecher (S1), Gesprochenes in <d>[Sprache] ...</d>; liest das Startbild und ein Endbild in reference_asset_ids mit), describe (seit 1.9.16: das Motiv des Fotos in reference_asset_ids beschreiben, prompt nennt es: the person, the vehicle, the object), style (den Zeichenstil eines Bilds beschreiben, prompt beliebig)",
       "default": "image"
+     },
+     "style": {
+      "type": "string",
+      "maxLength": 2000,
+      "title": "Style",
+      "description": "Stil, der spaeter vor den Prompt kommt (seit 1.9.16, Studio): Der ausgebaute Text passt dazu und wiederholt ihn nicht",
+      "default": ""
+     },
+     "people": {
+      "type": "string",
+      "maxLength": 1500,
+      "title": "People",
+      "description": "Nur scene: Karten der Szene, deren Aussehen ihre Bilder zeigen, z. B. „Ben = a boy around seven; Lena = a girl around six“. Der Text nennt sie the boy, the girl und beschreibt sie nicht",
+      "default": ""
      },
      "width": {
       "type": "integer",
       "multipleOf": 8.0,
-      "maximum": 2560.0,
+      "maximum": 6272.0,
       "minimum": 256.0,
       "title": "Width",
       "description": "Geplantes Format -- der Upsampler richtet den Bildaufbau danach",
@@ -10002,7 +10271,7 @@
      "height": {
       "type": "integer",
       "multipleOf": 8.0,
-      "maximum": 2560.0,
+      "maximum": 6272.0,
       "minimum": 256.0,
       "title": "Height",
       "default": 1024
@@ -10012,9 +10281,9 @@
        "type": "string"
       },
       "type": "array",
-      "maxItems": 10,
+      "maxItems": 16,
       "title": "Reference Asset Ids",
-      "description": "Optional: Bilder, die der Upsampler mitliest (Bearbeiten mit FLUX 3, Startbild bei video_start, Startbild und Endbild bei minimax)"
+      "description": "Optional: Bilder, die der Upsampler mitliest, hoechstens die ersten 10 (Bearbeiten mit FLUX 3, Startbild bei video_start, Startbild und Endbild bei minimax)"
      }
     },
     "type": "object",
@@ -10141,6 +10410,20 @@
       "title": "Face Index",
       "description": "Welches Gesicht (0 = das sicherste); vorerst eins je Auftrag",
       "default": 0
+     },
+     "face_from_left": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 19.0,
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Face From Left",
+      "description": "Bei mehreren Personen im Bild (seit 1.9.16): das Gesicht von links gezählt, 0 = ganz links; geht vor face_index"
      },
      "key_seconds": {
       "anyOf": [
@@ -10397,7 +10680,7 @@
      "lyrics": {
       "type": "string",
       "title": "Lyrics",
-      "description": "Ohne Wirkung seit 0.5.13 (ACE-Step entfernt); bleibt für ältere Clients",
+      "description": "Ohne Wirkung seit 0.5.13; bleibt für ältere Clients",
       "default": ""
      },
      "model_id": {
@@ -10412,12 +10695,18 @@
       "title": "Model Id"
      },
      "seconds": {
-      "type": "number",
-      "maximum": 300.0,
-      "exclusiveMinimum": 0.0,
+      "anyOf": [
+       {
+        "type": "number",
+        "maximum": 300.0,
+        "exclusiveMinimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
       "title": "Seconds",
-      "description": "Laenge in Sekunden",
-      "default": 10.0
+      "description": "Laenge in Sekunden; leer = Vorwahl des Modells (seit 1.9.16), sonst 10"
      },
      "steps": {
       "anyOf": [
@@ -10550,20 +10839,32 @@
       "description": "Modell aus der Registry; None = aktives"
      },
      "width": {
-      "type": "integer",
-      "multipleOf": 8.0,
-      "maximum": 6272.0,
-      "minimum": 256.0,
-      "title": "Width",
-      "default": 1024
+      "anyOf": [
+       {
+        "type": "integer",
+        "multipleOf": 8.0,
+        "maximum": 6272.0,
+        "minimum": 256.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Width"
      },
      "height": {
-      "type": "integer",
-      "multipleOf": 8.0,
-      "maximum": 6272.0,
-      "minimum": 256.0,
-      "title": "Height",
-      "default": 1024
+      "anyOf": [
+       {
+        "type": "integer",
+        "multipleOf": 8.0,
+        "maximum": 6272.0,
+        "minimum": 256.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Height"
      },
      "steps": {
       "anyOf": [
@@ -10682,6 +10983,43 @@
       "title": "Outpaint",
       "description": "Nur mit image_asset_id: Bild ueber den Rand hinaus erweitern (Outpainting), [links, oben, rechts, unten] in Pixeln, je 0-1024. Breite und Hoehe ergeben sich aus Bild plus Rand; den Rest setzt der Server. Der Prompt beschreibt das ganze erweiterte Bild. Nahtlos mit Modellen mit Referenzbildern (FLUX 3); Maskenmodelle (Qwen-Image-2512) lassen oft eine Kante am alten Bildrand"
      },
+     "slg": {
+      "type": "boolean",
+      "title": "Slg",
+      "description": "Ohne Wirkung seit 1.9.16 (galt nur für SD 3.5)",
+      "default": false,
+      "deprecated": true
+     },
+     "slg_scale": {
+      "type": "number",
+      "maximum": 10.0,
+      "minimum": 0.0,
+      "title": "Slg Scale",
+      "default": 3.0,
+      "deprecated": true
+     },
+     "slg_layers": {
+      "type": "string",
+      "title": "Slg Layers",
+      "default": "7, 8, 9",
+      "deprecated": true
+     },
+     "slg_start": {
+      "type": "number",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Slg Start",
+      "default": 0.01,
+      "deprecated": true
+     },
+     "slg_end": {
+      "type": "number",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Slg End",
+      "default": 0.15,
+      "deprecated": true
+     },
      "upsample_prompt": {
       "anyOf": [
        {
@@ -10713,9 +11051,9 @@
        "type": "string"
       },
       "type": "array",
-      "maxItems": 10,
+      "maxItems": 16,
       "title": "Reference Asset Ids",
-      "description": "Nur FLUX 3 und Qwen-Image 2.1: bis zu 10 Bild-Assets als Referenz -- zum Bearbeiten, fuer gleichbleibende Figuren oder zum Kombinieren. Im Prompt als 'the first image', 'the second image' ansprechen (Qwen-Image 2.1: '<image1>', '<image2>')"
+      "description": "Bild-Assets als Referenz, hoechstens so viele, wie features.references des Modells nennt (FLUX 3 und Qwen-Image 2.1: 10, MiniMax-H3-Image: 16) -- zum Bearbeiten, fuer gleichbleibende Figuren oder zum Kombinieren. Im Prompt als 'the first image', 'the second image' ansprechen (Qwen-Image 2.1: '<image1>', '<image2>'; MiniMax-H3-Image: '<Picture 1>'). Mit image_asset_id ist das Ausgangsbild das erste"
      },
      "hires": {
       "type": "boolean",
@@ -10752,39 +11090,6 @@
       ],
       "title": "Hires Steps",
       "description": "Schritte im zweiten Durchgang; None = die Haelfte"
-     },
-     "slg": {
-      "type": "boolean",
-      "title": "Slg",
-      "description": "SkipLayerGuidanceSD3: Stabilitys Eingriff fuer stabilere Anatomie. Wirkt nur bei SD3-Modellen, kostet ~7 Prozent Laufzeit",
-      "default": false
-     },
-     "slg_scale": {
-      "type": "number",
-      "maximum": 10.0,
-      "minimum": 0.0,
-      "title": "Slg Scale",
-      "default": 3.0
-     },
-     "slg_layers": {
-      "type": "string",
-      "title": "Slg Layers",
-      "description": "Zu ueberspringende Bloecke",
-      "default": "7, 8, 9"
-     },
-     "slg_start": {
-      "type": "number",
-      "maximum": 1.0,
-      "minimum": 0.0,
-      "title": "Slg Start",
-      "default": 0.01
-     },
-     "slg_end": {
-      "type": "number",
-      "maximum": 1.0,
-      "minimum": 0.0,
-      "title": "Slg End",
-      "default": 0.15
      },
      "controlnet_model_id": {
       "anyOf": [
@@ -11085,35 +11390,60 @@
       "title": "Model Id"
      },
      "width": {
-      "type": "integer",
-      "multipleOf": 16.0,
-      "maximum": 1920.0,
-      "minimum": 256.0,
-      "title": "Width",
-      "default": 832
+      "anyOf": [
+       {
+        "type": "integer",
+        "multipleOf": 16.0,
+        "maximum": 1920.0,
+        "minimum": 256.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Width"
      },
      "height": {
-      "type": "integer",
-      "multipleOf": 16.0,
-      "maximum": 1920.0,
-      "minimum": 256.0,
-      "title": "Height",
-      "default": 480
+      "anyOf": [
+       {
+        "type": "integer",
+        "multipleOf": 16.0,
+        "maximum": 1920.0,
+        "minimum": 256.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Height"
      },
      "frames": {
-      "type": "integer",
-      "maximum": 481.0,
-      "minimum": 9.0,
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 481.0,
+        "minimum": 9.0
+       },
+       {
+        "type": "null"
+       }
+      ],
       "title": "Frames",
-      "description": "Anzahl Frames; Wan 4n+1, LTX 8n+1 (481 = 20 s bei 24 fps)",
-      "default": 49
+      "description": "Anzahl Frames; Wan 4n+1, LTX 8n+1 (481 = 20 s bei 24 fps); leer = Vorwahl des Modells"
      },
      "fps": {
-      "type": "integer",
-      "maximum": 60.0,
-      "minimum": 1.0,
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 60.0,
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
       "title": "Fps",
-      "default": 16
+      "description": "Bilder je Sekunde; leer = die des Modells"
      },
      "steps": {
       "anyOf": [
@@ -11289,7 +11619,7 @@
        }
       ],
       "title": "Quality",
-      "description": "LTX-2.5: dfr = Diffusion Fidelity Rendering, mehr Detail, langsamer; full = Versuch, eine Stufe in voller Aufloesung (gemessen nicht durchgehend schaerfer, 56 % laenger). MiniMax H3 (features.refine, seit 1.9.15): refine = zwei Durchgaenge mit NVIDIAs Refiner, 1920 x 1056 bzw. 1056 x 1920. Ohne Angabe: standard, bei MiniMax die Vorwahl des Modells, wenn width/height fehlen oder zu refine passen"
+      "description": "LTX-2.5: dfr = Diffusion Fidelity Rendering, mehr Detail, langsamer; full = Versuch, eine Stufe in voller Aufloesung (gemessen nicht durchgehend schaerfer, 56 % laenger). MiniMax H3 (features.refine, seit 1.9.15): refine = zwei Durchgaenge mit NVIDIAs Refiner, 1920 x 1056 bzw. 1056 x 1920. Ohne Angabe die Vorwahl des Modells auf dieser Karte (LTX-2.5: dfr, wo es geht, seit 1.9.16 auch ueber REST; MiniMax: refine, wenn width/height fehlen oder dazu passen); mit recommended=false standard"
      },
      "temporal_upscale": {
       "type": "boolean",
@@ -12183,6 +12513,22 @@
       "title": "Usable",
       "default": true
      },
+     "rank": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "type": "object",
+      "title": "Rank",
+      "default": {}
+     },
+     "auto_for": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Auto For",
+      "default": []
+     },
      "content": {
       "anyOf": [
        {
@@ -12988,9 +13334,9 @@
      },
      "style": {
       "type": "string",
-      "maxLength": 400,
+      "maxLength": 3000,
       "title": "Style",
-      "description": "Bildstil für jede Einstellung (englisch), leer = offen",
+      "description": "Bildstil und Licht für jede Einstellung (englisch), leer = offen",
       "default": ""
      },
      "character": {
@@ -13020,6 +13366,93 @@
      "asset_id"
     ],
     "title": "SketchSet"
+   },
+   "StartImageRequest": {
+    "properties": {
+     "prompt": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Prompt"
+     },
+     "model_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Id"
+     },
+     "width": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 4096.0,
+        "minimum": 256.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Width"
+     },
+     "height": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 4096.0,
+        "minimum": 256.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Height"
+     },
+     "reference_asset_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reference Asset Ids"
+     },
+     "upsample_prompt": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Upsample Prompt"
+     },
+     "batch_size": {
+      "type": "integer",
+      "maximum": 4.0,
+      "minimum": 1.0,
+      "title": "Batch Size",
+      "default": 2
+     }
+    },
+    "type": "object",
+    "title": "StartImageRequest",
+    "description": "„Startbild erzeugen“ mit fertigem Bild-Prompt (Assistent, seit 1.9.16); ohne Angaben baut der Server ihn aus Prompt\nund Figuren der Szene."
    },
    "TalkingPhotoRequest": {
     "properties": {

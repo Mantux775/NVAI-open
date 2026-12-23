@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, loraFileUrl, type Job, type LoraRun, type LoraTrainStatus } from '../api'
+import { ErrorText } from '../components/ErrorText'
 import { t } from '../i18n'
 import { fmtDuration, fmtTime, STATUS_LABEL, type Progress, type Viewer } from './loraShared'
 
@@ -279,7 +280,7 @@ export function RunMonitor({ st, run, progress, testProgress, onJob, onCancel, o
         )}
       </div>
       {run.note && <p className="hint small">{run.note}</p>}
-      {run.error && <p className="error">{run.error}</p>}
+      {run.error && <div className="error"><ErrorText text={run.error} /></div>}
 
       <LossChart loss={(run.loss ?? []) as [number, number][]} stepsPerEpoch={spe} totalSteps={totalSteps} epochs={epochs} marks={ckEpochs} />
 

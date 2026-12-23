@@ -17,6 +17,7 @@ import {
   api,
   TPS,
   type Asset,
+  ServerGoneError,
   type ModelInfo,
   type ServerEvent,
   type StudioChangedEvent,
@@ -34,8 +35,10 @@ import type { Downloads } from '../downloads'
 import '../flow/studio.css'
 import { FlowBar, FoldChevron } from '../flow/studio/FlowBar'
 import { isActive, trackJob, useJobs } from '../flow/jobs'
-import { presetShort, reorderStarts, sceneOrder, type ExportInfo, type FocusField, type Next, type SceneFlow, type StartRun } from '../flow/studio/logic'
+import { pictureName, presetShort, reorderStarts, sceneOrder, type ExportInfo, type FocusField, type Next, startRunsOf, withSources, type SceneFlow } from '../flow/studio/logic'
 import { CompareStage, comparableMedia, type CompareItem } from '../components/CompareStage'
+import { ErrorBoundary } from '../components/ErrorBoundary'
+import { errorParts } from '../components/ErrorText'
 import { t } from '../i18n'
 import { Bin, mediaKind } from '../studio/Bin'
 import { ConformDialog, type ConformPlan } from '../studio/ConformDialog'
@@ -43,7 +46,6 @@ import { RepairDialog } from '../studio/RepairDialog'
 import { ContextMenu, type MenuItem, type MenuState } from '../studio/ContextMenu'
 import { Inspector, MARKER_LABEL } from '../studio/Inspector'
 import { TallButton } from '../studio/TallButton'
-import { bestStart } from '../studio/faces'
 import { SocialDialog } from '../studio/SocialDialog'
 import { Monitor, type MonitorHandle, type MonitorMenu } from '../studio/Monitor'
 import { linkedIds, selIds, Timelines, TRANSITION_LABEL, type MenuTarget, type Selection, type Tool } from '../studio/Timelines'
@@ -53,6 +55,8 @@ import { clipEnd, clipLength, clipSpeed, decimal, frameTicks, sec, snapFrame, tr
 import { songClipAt } from '../studio/Song'
 
 const KEY_PROJECT = 'nvai-studio-project'
+// „Ohne Projekt öffnen“ nach einem Fehler (App.tsx, ErrorBoundary): kein Projekt von selbst öffnen, bis eins gewählt ist
+const KEY_CLOSED = 'nvai-studio-closed'
 const KEY_ZOOM = 'nvai-studio-zoom'
 const KEY_SPLIT = 'nvai-studio-split'
 // Kapsel-Knopf (seit 1.9.3): Material bzw. Eigenschaften bis ganz nach unten, die Zeitleiste rückt zur Seite
@@ -78,6 +82,11 @@ function stored(key: string): string | null {
   } catch {
     return null
   }
+}
+/** Gemerkte Zahl im erlaubten Bereich, sonst die Vorgabe */
+function storedNumber(key: string, fallback: number, min: number, max: number): number {
+  const n = Number(stored(key))
+  return n && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback
 }
 function store(key: string, value: string) {
   try {
@@ -117,10 +126,11 @@ function subtitlesUrl(a: { url: string; meta?: Record<string, any> } | undefined
   return a && name ? a.url.replace(/[^/]+$/, encodeURIComponent(name.split('/').pop() ?? name)) : undefined
 }
 
-/** Fingerabdruck des Schnitts (Clips, Spuren, Format) für „ist der Export noch aktuell?“ */
+/** Fingerabdruck des Schnitts (Clips, Texte, Spuren, Format, Tonregeln) für „ist der Export noch aktuell?“ */
 function editSig(p: StudioProject): string {
   return JSON.stringify([p.clips.map((c) => [c.id, c.track, c.asset_id, c.start, c.in, c.out, c.speed, c.gain_db, c.muted,
-    c.transition?.kind, c.transition?.duration, c.scale, c.anchor, c.scale_keys]), p.tracks, p.settings.width, p.settings.height, p.settings.fps])
+    c.transition?.kind, c.transition?.duration, c.scale, c.anchor, c.scale_keys]), p.texts ?? [], p.tracks, p.settings.width,
+  p.settings.height, p.settings.fps, p.settings.ducking, p.settings.music_first])
 }
 
 // Leiste mit dem nächsten Schritt auf (1) oder zu (0), Vorgabe auf; ihre Kartenreihe der Szenen auf (1) oder zu (0),
@@ -131,7 +141,9 @@ const KEY_CARDS = 'nvai-studio-cards'
 /** Zwischenablage des Studios: Clips, Szenen oder Marker samt Abstand zum frühesten (anchor). */
 type Clipboard =
   | { type: 'clip'; anchor: number; items: StudioClip[] }
-  | { type: 'scene'; anchor: number; items: StudioScene[] }
+  // links, clips: was beim Kopieren auf diese Szenen zeigte (Anschluss, Ton, Stimme, Clips); nach dem Ausschneiden
+  // bekommen sie den Verweis zurück
+  | { type: 'scene'; anchor: number; items: StudioScene[]; links: Record<string, string>[]; clips: { id: string; scene_id: string }[] }
   | { type: 'marker'; anchor: number; items: StudioMarker[] }
   | { type: 'text'; anchor: number; items: StudioText[] }
 
@@ -150,9 +162,10 @@ function megabytes(bytes: number): string {
 }
 
 /** Exportvorlage nach dem Projektformat (Nutzertest 26.11.2026: ein Hochkant-Projekt ging sonst als 1920 × 1080 hinaus):
- *  hochkant die Shorts-Vorlage, 4K YouTube 4K, 1920 × 1080 YouTube 1080p, andere Größen im Projektformat */
+ *  9:16, 4:5 und 1:1 ihre Vorlage in 1080 Breite, 4K YouTube 4K, 1920 × 1080 YouTube 1080p, andere Größen im Projektformat */
+const SOCIAL: [number, number, string][] = [[9, 16, 'shorts-1080x1920'], [4, 5, 'feed-1080x1350'], [1, 1, 'square-1080x1080']]
 function presetForFormat(w: number, h: number): string {
-  if (h > w) return 'shorts-1080x1920'
+  if (h >= w) return (w <= 1088 && SOCIAL.find(([a, b]) => Math.abs((w / h) / (a / b) - 1) < 0.02)?.[2]) || 'project'
   if (w >= 3840 && h >= 2160) return 'youtube-2160p'
   return w === 1920 && h === 1080 ? 'youtube-1080p' : 'project'
 }
@@ -183,14 +196,16 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
 }) {
   const [projects, setProjects] = useState<StudioProjectInfo[]>([])
   const [project, setProject] = useState<StudioProject | null>(null)
+  const projectNow = useRef(project)
+  projectNow.current = project
   const [selection, setSelection] = useState<Selection>(null)
   const [playhead, setPlayhead] = useState(0)
   const [playing, setPlaying] = useState(false)
-  const [zoom, setZoomState] = useState(() => Number(stored(KEY_ZOOM)) || 40)
+  const [zoom, setZoomState] = useState(() => storedNumber(KEY_ZOOM, 40, 4, 400))
   // Niedrige Fenster (14-Zoll-Notebook): anfangs etwas weniger Zeitleiste, damit Vorschau und Eigenschaften Platz haben
-  const [split, setSplit] = useState(() => Number(stored(KEY_SPLIT)) || (window.innerHeight < 800 ? 38 : 44))
-  const [binWidth, setBinWidth] = useState(() => Number(stored(KEY_BIN)) || BIN_WIDTH)
-  const [sideWidth, setSideWidth] = useState(() => Number(stored(KEY_SIDE)) || SIDE_WIDTH)
+  const [split, setSplit] = useState(() => storedNumber(KEY_SPLIT, window.innerHeight < 800 ? 38 : 44, 20, 75))
+  const [binWidth, setBinWidth] = useState(() => storedNumber(KEY_BIN, BIN_WIDTH, BIN_MIN, 4000))
+  const [sideWidth, setSideWidth] = useState(() => storedNumber(KEY_SIDE, SIDE_WIDTH, SIDE_MIN, 4000))
   const [tallBin, setTallBin] = useState(() => stored(KEY_TALL_BIN) === '1')
   const [tallSide, setTallSide] = useState(() => stored(KEY_TALL_SIDE) === '1')
   const toggleTallBin = () => {
@@ -204,6 +219,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   // Erzeugen: Fortschritt je Auftrag aus dem Live-Feed, Anzahl der Szenen dieses Laufs, Rückfrage beim Abbrechen
   const [jobProgress, setJobProgress] = useState<Record<string, { progress: number; stage: string }>>({})
   const [runTotal, setRunTotal] = useState(0)
+  const runOf = useRef<string | null>(null)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [models, setModels] = useState<ModelInfo[]>([])
@@ -235,7 +251,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   const [coach, setCoach] = useState(false)
   // Konzept „NVAI im Fluss“ (seit 0.5.42): „Startbild erzeugen“ je Szene, Kartenreihe auf/zu, Feld für den Blick nach
   // einem Klick auf den großen Knopf
-  const [startRuns, setStartRuns] = useState<Record<string, StartRun>>({})
+  // „Startbild erzeugen“ je Szene; steht seit 1.9.16 am Projekt und übersteht Neuladen und Projektwechsel
+  const startRuns = useMemo(() => startRunsOf(project), [project])
   const [flowOpen, setFlowOpen] = useState(() => stored(KEY_FLOW) !== '0')
   const [cardsOpen, setCardsOpen] = useState(() => stored(KEY_CARDS) === '1')
   const [focusField, setFocusField] = useState<{ scene: string; field: FocusField; n: number } | null>(null)
@@ -265,6 +282,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       setPlayhead(0)
       setPlaying(false)
       store(KEY_PROJECT, id)
+      try { sessionStorage.removeItem(KEY_CLOSED) } catch { /* ohne Sitzungsspeicher gab es den Merker nicht */ }
       // Export dieses Projekts wieder aufnehmen (seit 1.9.3): Nach dem Neuladen der Seite oder einem Projektwechsel
       // kannte die Ansicht einen laufenden Export nicht mehr, und seine Meldung mit dem Link kam nie (Nutzer 11.12.2026:
       // „die meldung mit dem link nach dem export kam nicht“; neu geladen in der Abschlussphase bei 97 %). Läuft einer,
@@ -299,6 +317,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     api.studioProjects().then((list) => {
       setProjects(list)
       if (focusTaken.current) return
+      try { if (sessionStorage.getItem(KEY_CLOSED)) return } catch { /* wie ohne Merker */ }
       const last = stored(KEY_PROJECT)
       const pick = list.find((x) => x.id === last) ?? list[0]
       if (pick) open(pick.id)
@@ -373,14 +392,11 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   }, [])
 
   // Exportvorlage passend zum Format des Projekts, bis man selbst eine wählt (je Projekt)
-  const presetTouched = useRef(false)
+  const presetOf = useRef<Record<string, string>>({})
   const formatW = project?.settings.width
   const formatH = project?.settings.height
   useEffect(() => {
-    presetTouched.current = false
-  }, [pid])
-  useEffect(() => {
-    if (formatW && formatH && !presetTouched.current) setPreset(presetForFormat(formatW, formatH))
+    if (pid && formatW && formatH) setPreset(presetOf.current[pid] ?? presetForFormat(formatW, formatH))
   }, [pid, formatW, formatH])
 
   // Eine Antwort nur übernehmen, wenn sie nicht älter ist als der Stand, den die Ansicht schon hat: GET und Befehle laufen
@@ -399,6 +415,9 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     }
   }, [pid])
 
+  // Änderungen an Feldern, während der Server weg ist (Neustart, Update): Sie warten und werden nachgeholt, sobald er
+  // wieder antwortet. Nur *.update: zweimal gesendet ändert es nichts; ein neuer Clip käme doppelt
+  const unsent = useRef<{ pid: string; command: string; params: Record<string, unknown> }[]>([])
   const run = useCallback(
     async (command: string, params: Record<string, unknown> = {}) => {
       if (!pid) return undefined
@@ -408,12 +427,40 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         setNotice(null)
         return r.result
       } catch (e: any) {
-        setNotice(String(e.message ?? e))
+        if (e instanceof ServerGoneError && command.endsWith('.update')) {
+          unsent.current.push({ pid, command, params })
+          setNotice(t('Noch nicht gespeichert: NVAI-open antwortet nicht. Die Änderung wird nachgeholt, sobald es wieder da ist.',
+            'Not saved yet: NVAI-open does not answer. The change is sent as soon as it is back.'))
+        } else setNotice(String(e.message ?? e))
         return undefined
       }
     },
     [pid],
   )
+  useEffect(() => {
+    const on = async () => {
+      const list = unsent.current
+      unsent.current = []
+      let problem = ''
+      for (const [i, c] of list.entries()) {
+        try {
+          await api.studioCommand(c.pid, c.command, c.params)
+        } catch (e) {
+          if (e instanceof ServerGoneError) {
+            unsent.current = [...list.slice(i), ...unsent.current]
+            return
+          }
+          problem = String((e as Error).message ?? e)
+        }
+      }
+      await reload()
+      api.studioProjects().then(setProjects).catch(() => {})
+      setBinKey((k) => k + 1)
+      if (list.length) setNotice(problem || t('Wieder verbunden, die Änderungen sind gespeichert.', 'Connected again, the changes are saved.'))
+    }
+    window.addEventListener('nvai-reconnected', on)
+    return () => window.removeEventListener('nvai-reconnected', on)
+  }, [reload])
 
   // Rückwärts und Spiegeln (seit 1.9.0, clip.update reverse/mirror): rechnet einmal eine Datei samt verlustfreier
   // Kopie, bei langen Clips einige Sekunden; so lange steht der Hinweis da
@@ -503,7 +550,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   // sofort job.started des nächsten Auftrags, sah der Effekt unten nur das letzte, und die Szene blieb auf „rechnet“
   const tracked = useJobs()
   const finishedSceneJobs = useMemo(() => {
-    const ids = new Set(project?.scenes.flatMap((s) => s.jobs ?? []) ?? [])
+    const ids = new Set(project?.scenes.flatMap((s) => [...(s.jobs ?? []),
+      ...(s.start_run?.job && !s.start_run.done && !s.start_run.error ? [s.start_run.job] : [])]) ?? [])
     return tracked.filter((j) => ids.has(j.id) && !isActive(j)).map((j) => j.id).sort().join(',')
   }, [tracked, project])
   useEffect(() => {
@@ -539,7 +587,9 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       if (event.type === 'job.error') setExporting({ ...exporting, status: 'error', error: event.error })
       if (event.type === 'job.cancelled') setExporting({ ...exporting, status: 'error', error: t('Export abgebrochen.', 'Export cancelled.') })
       if (event.type === 'job.done') {
-        api.jobAssets(event.job_id).then((a) => setExporting({ ...exporting, status: 'done', progress: 1, url: a[0]?.url, subtitles: subtitlesUrl(a[0]), encoder: a[0]?.meta?.encoder as string | undefined }))
+        const id = event.job_id
+        api.jobAssets(id).then((a) => setExporting((x) => (x?.id === id ? { ...x, status: 'done', progress: 1, url: a[0]?.url, subtitles: subtitlesUrl(a[0]), encoder: a[0]?.meta?.encoder as string | undefined } : x)))
+          .catch(() => setExporting((x) => (x?.id === id ? { ...x, status: 'done', progress: 1 } : x)))
         setBinKey((k) => k + 1)
       }
       return
@@ -571,12 +621,16 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   }, [event])
 
   const generating = useRef(false)  // seit 1.8.1: ein zweiter Klick während der Anfrage schickt nichts doppelt
+  const [sending, setSending] = useState(false)  // derselbe Stand für den großen Knopf (seit 1.9.16)
   const generate = useCallback(
-    async (ids?: string[]) => {
+    async (ids?: string[], final = false) => {
       if (!pid || generating.current) return
       generating.current = true
+      setSending(true)
       try {
-        const r = await api.studioGenerate(pid, ids)
+        // Vorlagen ohne Take (Anschluss, Satz für die Lippen) gehen mit, sonst scheitert die gewählte Szene an ihnen
+        const p = projectNow.current
+        const r = await api.studioGenerate(pid, ids && p && !final ? withSources(p, ids) : ids, final)
         await reload()
         const errors = Object.values(r.errors)
         const n = Object.keys(r.jobs).length
@@ -587,6 +641,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
             ? t(`${n} Szene(n) in Arbeit, ${errors.length} nicht: ${errors[0]}`, `${n} scene(s) queued, ${errors.length} not: ${errors[0]}`) + later
             : n || w
               ? t(`${n} Szene(n) in Arbeit. Fertige erscheinen als Take.`, `${n} scene(s) queued. Finished ones appear as takes.`) + later
+              : final ? t('Hier ist kein Entwurf, der größer gerechnet werden kann.', 'There is no draft here that can be rendered larger.')
               : t('Alle Szenen haben schon einen Take. Eine Szene wählen, dann erzeugt „Gewählte erzeugen“ sie neu (auch eine kopierte Szene, die den Take ihrer Vorlage mitbringt).',
                 'Every scene already has a take. Select a scene, and "Generate selected" makes it again (also a copied scene that brought the take of its original).'),
         )
@@ -594,6 +649,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         setNotice(String(e.message ?? e))
       } finally {
         generating.current = false
+        setSending(false)
       }
     },
     [pid, reload],
@@ -627,7 +683,9 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       setRunTotal(0)
       return
     }
-    setRunTotal((n) => Math.max(n, busyScenes.length))
+    const other = runOf.current !== project?.id  // die Zahl des vorigen Projekts gilt hier nicht
+    runOf.current = project?.id ?? null
+    setRunTotal((n) => Math.max(other ? 0 : n, busyScenes.length))
     for (const s of busyScenes) {
       for (const j of s.jobs) {
         if (jobProgress[j]) continue
@@ -685,73 +743,24 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     }
   }
 
-  // „Startbild erzeugen“ (seit 0.5.42 hier statt in den Eigenschaften): zwei Varianten je Szene; die erste wird das
-  // Startbild, wenn inzwischen kein anderes gewählt wurde. Der Auftrag gehört dem Studio, er läuft weiter, wenn man eine
-  // andere Szene oder ein anderes Projekt wählt.
-  const projectRef = useRef(project)
-  projectRef.current = project
-  const startRunsRef = useRef(startRuns)
-  startRunsRef.current = startRuns
-  const settling = useRef(new Set<string>())
+  // „Startbild erzeugen“ (seit 0.5.42 hier statt in den Eigenschaften): zwei Varianten je Szene, die bessere setzt der
+  // Server ein, wenn inzwischen kein anderes Bild gewählt wurde. Der Lauf steht am Projekt (startRunsOf).
   const startSending = useRef(new Set<string>())
   const startImages = async (ids: string[]) => {
     if (!pid || !project) return
     for (const id of ids) {
-      const s = project.scenes.find((x) => x.id === id)
-      if (!s || startRunsRef.current[id]?.status === 'running' || startSending.current.has(id)) continue
+      if (!project.scenes.some((x) => x.id === id) || startRuns[id]?.status === 'running' || startSending.current.has(id)) continue
       startSending.current.add(id)  // seit 1.8.1: Doppelklick, solange die Anfrage läuft
       try {
-        const job = await api.studioStartImage(pid, id)
-        trackJob(job)
-        setStartRuns((m) => ({ ...m, [id]: { pid, job: job.id, before: s.params?.image_asset_id ?? null, status: 'running', variants: [] } }))
+        trackJob(await api.studioStartImage(pid, id))
       } catch (e: any) {
         setNotice(String(e.message ?? e))
       } finally {
         startSending.current.delete(id)
       }
     }
+    reload()
   }
-  const settleStart = useCallback(async (sceneId: string) => {
-    const r = startRunsRef.current[sceneId]
-    if (!r || r.status !== 'running' || settling.current.has(r.job)) return
-    settling.current.add(r.job)
-    try {
-      const j = await api.job(r.job)
-      if (j.status === 'queued' || j.status === 'running') return
-      if (j.status === 'done') {
-        const variants = await api.jobAssets(r.job)
-        const cur = projectRef.current
-        const now = cur?.id === r.pid ? cur.scenes.find((x) => x.id === sceneId) : undefined
-        const pick = bestStart(variants) // seit 1.9.1: nicht die erste, wenn ihr Gesicht zu klein ist
-        if (pick && (!now || (now.params?.image_asset_id ?? null) === r.before)) {
-          const res = await api.studioCommand(r.pid, 'scene.update', { id: sceneId, params: { image_asset_id: pick.id } })
-          accept(res.project)
-        }
-        setStartRuns((m) => (m[sceneId]?.job === r.job ? { ...m, [sceneId]: { ...r, status: 'done', variants } } : m))
-      } else {
-        setStartRuns((m) => (m[sceneId]?.job === r.job
-          ? { ...m, [sceneId]: { ...r, status: 'error', error: j.error || t('Abgebrochen.', 'Cancelled.') } } : m))
-      }
-    } catch {
-      /* Server kurz weg: beim nächsten Takt */
-    } finally {
-      settling.current.delete(r.job)
-    }
-  }, [accept])
-  // Fertig melden die Ereignisse; dazu alle 3 s nachfragen, falls eins verloren ging (zwei in einem Takt)
-  const startBusy = Object.values(startRuns).some((r) => r.status === 'running')
-  useEffect(() => {
-    if (!startBusy) return
-    const timer = window.setInterval(() => {
-      for (const [id, r] of Object.entries(startRunsRef.current)) if (r.status === 'running') void settleStart(id)
-    }, 3000)
-    return () => window.clearInterval(timer)
-  }, [startBusy, settleStart])
-  useEffect(() => {
-    if (!event || !('job_id' in event) || !['job.done', 'job.error', 'job.cancelled'].includes(event.type)) return
-    const hit = Object.entries(startRunsRef.current).find(([, r]) => r.job === event.job_id)
-    if (hit) void settleStart(hit[0])
-  }, [event, settleStart])
 
   // Neue Videoszene hinten an der Bildbahn (Karte „+ Szene“; ohne Länge nähme der Server 5 s)
   const addScene = async () => {
@@ -813,6 +822,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       case 'wizard': setWizardOpen(true); return
       case 'start': void startImages(next.scenes.map((s) => s.id)); return
       case 'generate': void generate(next.scenes.map((s) => s.id)); return
+      case 'final': void generate(next.scenes.map((s) => s.id), true); return
       case 'conform': void conform(); return
       case 'export': void startExport(); return
       case 'done': {
@@ -1046,7 +1056,13 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     }
     if (sel.type === 'scene') {
       const items = project.scenes.filter((s) => ids.includes(s.id))
-      if (items.length) setClipboard({ type: 'scene', anchor: Math.min(...items.map((s) => s.start)), items: structuredClone(items) })
+      const here = (id: unknown): id is string => typeof id === 'string' && ids.includes(id)
+      const links = project.scenes.filter((s) => !ids.includes(s.id)).map((s) => ({
+        id: s.id, ...(here(s.chain_from) ? { chain_from: s.chain_from } : {}), ...(here(s.params?.audio_from) ? { audio_from: s.params.audio_from } : {}),
+        ...(here(s.params?.voice_from) ? { voice_from: s.params.voice_from } : {}),
+      })).filter((l) => Object.keys(l).length > 1)
+      const clips = project.clips.flatMap((c) => (here(c.scene_id) ? [{ id: c.id, scene_id: c.scene_id }] : []))
+      if (items.length) setClipboard({ type: 'scene', anchor: Math.min(...items.map((s) => s.start)), items: structuredClone(items), links, clips })
       return items.length > 0
     }
     if (sel.type === 'marker') {
@@ -1110,15 +1126,20 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     if (cb.type === 'clip') {
       const alive = new Set(p.clips.map((c) => c.id))
       const single = new Set(cb.items.map((c) => c.track)).size === 1
+      // verknüpfte Clips bilden wieder eine eigene Gruppe; abgetrennter Ton kommt nach dem Video, zu dem er gehört
+      const stamp = Date.now().toString(36)
+      const order = [...cb.items].sort((a, b) => Number(!!a.detached_from) - Number(!!b.detached_from))
       results = await run('batch', {
-        commands: cb.items.map((c) => {
+        commands: order.map((c) => {
           const kind = trackKind(p, c.track) ?? (c.track.startsWith('A') ? 'audio' : 'video')
           const target = track && single && trackKind(p, track) === kind ? track : trackOrHighest(p, c.track, kind)
           return {
             command: 'clip.add',
             params: {
               track: target, asset_id: c.asset_id, start: at + (c.start - cb.anchor), in: c.in, out: c.out, speed: clipSpeed(c),
-              gain_db: c.gain_db, muted: c.muted, scene_id: alive.has(c.id) ? null : c.scene_id,
+              gain_db: c.gain_db, muted: c.muted, ...(alive.has(c.id) ? {} : { id: c.id, scene_id: c.scene_id, detached_from: c.detached_from }),
+              ...(c.link ? { link: `${c.link}-${stamp}`.slice(-40) } : {}),
+              ...(c.reverse || c.mirror ? { reverse: c.reverse, mirror: c.mirror, source_asset_id: c.source_asset_id } : {}),
               transition: c.transition ? { kind: c.transition.kind, duration: c.transition.duration } : null,
               // Skalieren nur auf Videospuren (der Server lehnt es auf Tonspuren ab)
               ...(kind === 'video' && (c.scale !== undefined || c.anchor || c.scale_keys?.length)
@@ -1132,14 +1153,12 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       const end = Math.max(...cb.items.map((c) => at + (clipEnd(c) - cb.anchor)))
       if (Number.isFinite(end)) setPlayhead(snapFrame(p, end))
     } else if (cb.type === 'scene') {
-      results = await run('batch', {
-        commands: cb.items.map((s) => ({
-          command: 'scene.add',
-          params: { lane: s.lane, kind: s.kind, title: s.title, prompt: s.prompt, model_id: s.model_id, params: s.params, lyrics: s.lyrics,
-            start: at + (s.start - cb.anchor), duration: s.duration, takes: s.takes, take: s.take },
-        })),
+      results = await run('scene.paste', {
+        items: cb.items.map((s) => ({ id: s.id, lane: s.lane, kind: s.kind, title: s.title, prompt: s.prompt, model_id: s.model_id, params: s.params,
+          lyrics: s.lyrics, chain_from: s.chain_from, start: at + (s.start - cb.anchor), duration: s.duration, takes: s.takes, take: s.take })),
+        links: cb.links, clips: cb.clips,
       })
-      const ids: string[] = results?.results?.map((r: any) => r?.id).filter(Boolean) ?? []
+      const ids: string[] = results?.ids ?? []
       if (ids.length) setSelection({ type: 'scene', id: ids[0], ids: ids.length > 1 ? ids : undefined })
     } else if (cb.type === 'text') {
       // ohne Spurangabe sucht der Server die erste freie Textspur (sonst legt er eine an)
@@ -1481,8 +1500,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       }
       case 'lane': {
         const add = async (kind: 'video' | 'image' | 'audio') => {
-          // Musik und Geräusche ohne Länge: Der Server nimmt die Filmlänge bzw. 4 s (seit 0.5.30)
-          const duration_s = target.lane === 'video' ? 5 : target.lane === 'voice' ? 10 : undefined
+          // Ton ohne Länge: Der Server wählt sie passend (Timelines.addScene)
+          const duration_s = target.lane === 'video' ? 5 : undefined
           const r = await run('scene.add', { lane: target.lane, kind, start: target.at, duration_s })
           if (r?.id) setSelection({ type: 'scene', id: r.id })
         }
@@ -1602,6 +1621,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       // !visible: Das Studio bleibt auf anderen Reitern bestehen; Entf, Leertaste und Strg+Z gehören dann nicht ihm
       if (!visible || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !project || menu || conformPlan
         || speedAsk || wizardOpen || askWizard) return
+      // Über dem Studio liegt ein Fenster („Projekt prüfen“, „Für soziale Netzwerke“, Vergleich …): Entf löschte dahinter
+      if ([...document.querySelectorAll('[role="dialog"]')].some((d) => d.getClientRects().length > 0)) return
       const ctrl = e.ctrlKey || e.metaKey
       const key = e.key.toLowerCase()
       if (e.key === 'Escape') {
@@ -1900,7 +1921,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         <button className="btn small ghost" onClick={() => setZoom(Math.max(4, zoom * 0.8))} title={t('Verkleinern (-)', 'Zoom out (-)')}>−</button>
         <button className="btn small ghost" onClick={() => setZoom(Math.min(400, zoom * 1.25))} title={t('Vergrößern (+)', 'Zoom in (+)')}>+</button>
         <span className="st-sep" />
-        <select value={preset} onChange={(e) => { presetTouched.current = true; setPreset(e.target.value) }}
+        <select value={preset} onChange={(e) => { if (pid) presetOf.current[pid] = e.target.value; setPreset(e.target.value) }}
           title={t('Exportformat', 'Export format')}>
           {presets.map((x) => (
             <option key={x.id} value={x.id}>{x.label}</option>
@@ -1937,7 +1958,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
             {exporting.status === 'done' && exporting.subtitles && (
               <> · <a href={exporting.subtitles} download title={t('Jede gesprochene Zeile mit Zeitangabe, für YouTube und Player', 'Every spoken line with its timing, for YouTube and players')}>{t('Untertitel (SRT)', 'Subtitles (SRT)')}</a></>
             )}
-            {exporting.status === 'error' && <span className="warn-text">{exporting.error}</span>}
+            {exporting.status === 'error' && <span className="warn-text" title={exporting.error}>{errorParts(exporting.error ?? '')[0]}</span>}
           </span>
         )}
         <span className="st-spacer" />
@@ -1958,6 +1979,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       {wizardOpen && (
         <Wizard
           project={project}
+          downloads={downloads}
           startPath={wizardAt != null ? 'scenario' : undefined}
           insertAt={wizardAt != null ? sec(wizardAt) : null}
           onClose={() => { setWizardOpen(false); setWizardAt(null) }}
@@ -1965,10 +1987,11 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
             setProjects(await api.studioProjects())
             open(id)
           }}
-          onDone={() => {
+          onDone={(problem) => {
             setWizardOpen(false)
             setWizardAt(null)
             setCoach(true)
+            if (problem) setNotice(problem)
           }}
         />
       )}
@@ -1980,6 +2003,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       )}
 
       {showFlow && project && exportInfo && (
+        <ErrorBoundary area={t('Studio, Szenenkarten', 'Studio, scene cards')} className="sf-flow" resetKey={project.updated_at}>
         <FlowBar
           p={project}
           models={models}
@@ -1988,6 +2012,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
           startRuns={startRuns}
           jobProgress={jobProgress}
           exportInfo={exportInfo}
+          sending={sending}
           open={cardsOpen}
           onToggle={toggleCards}
           onSelect={(id) => {
@@ -1995,11 +2020,20 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
             setSelection({ type: 'scene', id })
           }}
           onNext={doNext}
-          onAddScene={() => void addScene()}
+          onAddScene={() => {
+            // Im leeren Projekt steht „+ Szene“ auch in der zugeklappten Reihe; nach dem Klick bleibt sie offen, sonst
+            // verschwände der Knopf für die zweite Szene
+            if (!cardsOpen) {
+              store(KEY_CARDS, '1')
+              setCardsOpen(true)
+            }
+            void addScene()
+          }}
           onMenu={cardMenu}
           onDelete={(id) => void deleteScene(id)}
           onReorder={(lane, ids) => void reorder(lane, ids)}
         />
+        </ErrorBoundary>
       )}
       {!project ? (
         <div className="st-start">
@@ -2026,6 +2060,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
                 usedIds={new Set(project.clips.map((c) => c.asset_id))}
                 projectId={project.id}
                 home={project.folder}
+                nameOf={(id) => pictureName(project, id)}
                 onOpen={openSource}
                 onDeleted={assetGone}
                 menuItems={binMenu}
@@ -2036,6 +2071,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
               <div className="st-vsplit st-vs-bin" onPointerDown={dragBin} onDoubleClick={resetBin}
                 title={t('Ziehen: Breite der Materialspalte; Doppelklick: zurücksetzen', 'Drag: width of the media column; double-click: reset')} />
             )}
+            <ErrorBoundary area={t('Studio, Monitor', 'Studio, monitor')} className="st-monitor" resetKey={project.updated_at}>
             <Monitor
               project={project}
               playhead={playhead}
@@ -2060,11 +2096,13 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
               }}
               onTogglePlay={() => setPlaying((x) => !x)}
             />
+            </ErrorBoundary>
             <div className="st-vsplit st-vs-side" onPointerDown={dragSide} onDoubleClick={resetSide}
               title={t('Ziehen: Breite der Eigenschaften; Doppelklick: zurücksetzen', 'Drag: width of the properties; double-click: reset')} />
             <div className={`st-side${tallSide ? ' st-tall-on' : ''}`}>
               {/* Kapsel-Knopf immer ganz rechts oben, auch beim Scrollen */}
               <div className="st-tall-dock"><TallButton what="side" active={tallSide} onClick={toggleTallSide} /></div>
+              <ErrorBoundary area={t('Studio, Eigenschaften', 'Studio, properties')} resetKey={`${selection?.type} ${selection?.id} ${project.updated_at}`}>
               <Inspector
                 project={project}
                 selection={selection}
@@ -2087,8 +2125,10 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
                 onCompare={selection?.type === 'clip' && versionsOf(selIds(selection, 'clip')).length > 1 ? () => setVersus(versionsOf(selIds(selection, 'clip'))) : undefined}
                 flow={sceneFlow}
               />
+              </ErrorBoundary>
             </div>
           <div className="st-splitter" onPointerDown={dragSplit} title={t('Ziehen: Höhe der Zeitleisten', 'Drag: height of the timelines')} />
+          <ErrorBoundary area={t('Studio, Zeitleisten', 'Studio, timelines')} className="st-timelines" resetKey={project.updated_at}>
           <Timelines
             project={project}
             playhead={playhead}
@@ -2109,6 +2149,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
             onZoom={setZoom}
             onMenu={onMenu}
           />
+          </ErrorBoundary>
         </>
       )}
 

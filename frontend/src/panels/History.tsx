@@ -5,7 +5,9 @@ import { CompareButton, CompareStage, comparableMedia, compareItems } from '../c
 import { FolderIcon } from '../components/FolderIcon'
 import { OutputBadge, badgeOf, useOutputBadges } from '../components/LicenseBadge'
 import { againLabel } from '../flow/JobDock'
+import { jobKindLabel } from '../flow/jobKinds'
 import { resumeJob } from '../flow/jobs'
+import { ErrorText } from '../components/ErrorText'
 import { locale, t } from '../i18n'
 
 interface Props {
@@ -40,6 +42,7 @@ export function HistoryPanel({ event }: Props) {
   const assetsRef = useRef<Record<string, Asset[]>>({})
   const [selected, setSelected] = useState<Asset | null>(null)
   const [filter, setFilter] = useState('all')
+  const [listed, setListed] = useState('all')  // mit welchem Filter der Server die Liste geliefert hat
   // Ordner (seit 0.5.15, Nutzer 27.10.2026: „dann soll Verlauf auch die Unterordner von Studio miteinbeziehen“):
   // 'all' = alles samt Projektordnern (Vorgabe), '' = nur der allgemeine Verlauf, sonst ein Projektordner
   const [folder, setFolder] = useState('all')
@@ -48,6 +51,7 @@ export function HistoryPanel({ event }: Props) {
   const [confirmClear, setConfirmClear] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // Modelle, deren Ergebnisse nicht veröffentlicht werden dürfen (output_badge): Marke an jeder Datei
   const badges = useOutputBadges()
@@ -86,12 +90,14 @@ export function HistoryPanel({ event }: Props) {
     const js = await api.jobs(limit + 1, 0, 'download,lora_train,lora_test,lora_dataset,lora_setup,audio_prepare,audio_dsp,audio_ai,audio_setup,'
       + 'audio_learn,audio_scan,audio_spectro,audio_hash,audio_transcribe,audio_mix,audio_vad,audio_align,audio_package,'
       + 'audio_vdr_import,audio_vdr_verify',
-      folder === 'all' ? undefined : folder)
-    if (my !== ask.current) return  // inzwischen anderer Ordner oder mehr Einträge angefragt
+      // Der Server filtert (seit 1.9.16): Vorher war es nur die geladene Seite, „Audio“ blieb leer, obwohl weiter hinten welche standen
+      folder === 'all' ? undefined : folder, filter === 'all' ? undefined : filter)
+    if (my !== ask.current) return  // inzwischen anderer Ordner, anderer Filter oder mehr Einträge angefragt
     api.assetFolders().then((f) => my === ask.current && setFolders(f)).catch(() => {})
     setHasMore(js.length > limit)
     const list = js.slice(0, limit)
     setJobs(list)
+    setListed(filter)
     setReady(true)
     // Dateien nur für Einträge holen, die neu sind oder sich geändert haben (beim Weiterblättern sonst
     // jedes Mal für alle bis zu einige hundert Anfragen).
@@ -104,14 +110,13 @@ export function HistoryPanel({ event }: Props) {
     for (const [id, list] of pairs) next[id] = list
     assetsRef.current = next
     setAssets(next)
-  }, [limit, folder])
+  }, [limit, folder, filter])
 
-  useEffect(() => {
-    load().catch((e) => {
-      setReady(true)
-      setError(e instanceof Error ? e.message : String(e))
-    })
-  }, [load])
+  const refresh = useCallback(() => load().then(() => setLoadError(null)).catch((e) => {
+    setReady(true)
+    setLoadError(e instanceof Error ? e.message : String(e))
+  }).finally(() => setLoadingMore(false)), [load])
+  useEffect(() => { refresh() }, [refresh])
 
   // Vorschau mit Esc schließen, wie die große Ansicht unter „Generieren“ (seit 1.9.15)
   useEffect(() => {
@@ -123,17 +128,15 @@ export function HistoryPanel({ event }: Props) {
     return () => window.removeEventListener('keydown', onKey)
   }, [selected])
 
-  const loadMore = async () => {
+  const loadMore = () => {
     setLoadingMore(true)
-    setLimit((n) => n + PAGE)
+    if (loadError) refresh()  // die Seite kam nicht an: dieselbe noch einmal
+    else setLimit((n) => n + PAGE)
   }
-  useEffect(() => {
-    setLoadingMore(false)
-  }, [jobs])
 
   useEffect(() => {
-    if (event && (event.type === 'job.done' || event.type === 'job.error')) load()
-  }, [event, load])
+    if (event && ['job.done', 'job.error', 'job.cancelled'].includes(event.type)) refresh()
+  }, [event]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const removeJob = async (job: Job) => {
     setConfirmJob(null)
@@ -236,7 +239,8 @@ export function HistoryPanel({ event }: Props) {
   }
 
   const shown = useMemo(() => {
-    if (filter === 'all') return jobs
+    if (filter === 'all' || listed === filter) return jobs
+    // bis die Antwort da ist: aus der alten Liste, was passt
     return jobs.filter((j) =>
       (assets[j.id] ?? []).some((a) => {
         if (a.kind !== filter) return false
@@ -245,7 +249,7 @@ export function HistoryPanel({ event }: Props) {
         return true
       }),
     )
-  }, [jobs, assets, filter])
+  }, [jobs, assets, filter, listed])
 
   return (
     <div className="history">
@@ -255,7 +259,11 @@ export function HistoryPanel({ event }: Props) {
             <button
               key={f.id}
               className={filter === f.id ? 'tab active' : 'tab'}
-              onClick={() => setFilter(f.id)}
+              onClick={() => {
+                setFilter(f.id)
+                setLimit(PAGE)
+                setConfirmClear(false)
+              }}
             >
               {f.label}
             </button>
@@ -305,11 +313,13 @@ export function HistoryPanel({ event }: Props) {
           ))}
       </div>
 
-      {error && <div className="error">{error}</div>}
+      {(error || loadError) && <div className="error">{error || loadError}</div>}
       {message && <div className="notice">{message}</div>}
 
       {!jobs.length && (
-        <div className="placeholder">{ready ? t('Noch nichts generiert.', 'Nothing generated yet.') : t('lädt …', 'loading …')}</div>
+        <div className="placeholder">{!ready ? t('lädt …', 'loading …')
+          : filter === 'all' && folder === 'all' ? t('Noch nichts generiert.', 'Nothing generated yet.')
+            : t('Hier ist nichts davon.', 'Nothing of this kind here.')}</div>
       )}
 
       {shown.map((job) => {
@@ -361,7 +371,7 @@ export function HistoryPanel({ event }: Props) {
                   {prompt}
                 </span>
               ) : (
-                <span className="prompt"><em>{t('ohne Prompt', 'no prompt')}</em></span>
+                <span className="prompt"><em>{jobKindLabel(job.kind)}</em></span>
               )}
               {inFolder && (
                 <span className="history-folder-tag" title={t(`Im Ordner ${inFolder}`, `In the folder ${inFolder}`)}>
@@ -393,7 +403,7 @@ export function HistoryPanel({ event }: Props) {
               )}
             </header>
 
-            {job.error && <div className="error">{job.error}</div>}
+            {job.error && <div className="error"><ErrorText text={job.error} /></div>}
 
             {/* Jedes Asset nach seinem eigenen Typ darstellen. Ein Job kann
                 gemischt sein: Bild→3D liefert das freigestellte Quellbild UND
@@ -402,7 +412,14 @@ export function HistoryPanel({ event }: Props) {
             {list.length > 0 && (
               <div className="asset-mix">
                 {list.map((a) =>
-                  a.kind === 'image' || a.kind === 'upload' ? (
+                  a.missing ? (
+                    <div key={a.id} className="card hist-gone">
+                      <button className="icon-btn" title={t('Eintrag entfernen', 'Remove entry')} aria-label={t('Eintrag entfernen', 'Remove entry')}
+                        onClick={() => removeAsset(a)} disabled={busy}>×</button>
+                      <b>{t('Datei fehlt', 'File missing')}</b>
+                      <span className="muted small">{a.filename}</span>
+                    </div>
+                  ) : a.kind === 'image' || a.kind === 'upload' ? (
                     <div key={a.id} className="hist-cell">
                       <button
                         className="card as-button"

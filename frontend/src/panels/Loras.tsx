@@ -45,7 +45,7 @@ function SetupBox({ st, progress, onSetup, onCancel, onShowModels }: {
         </span>
       </summary>
       {!st.nvidia && (
-        <p className="hint warn">{t('Das Training läuft nur auf NVIDIA-Karten (musubi-tuner mit CUDA).', 'Training runs on NVIDIA cards only (musubi-tuner with CUDA).')}</p>
+        <p className="hint warn">{t('Das Training läuft nur auf NVIDIA-Karten ab GTX 16 und RTX 20 (musubi-tuner mit CUDA).', 'Training runs on NVIDIA cards from the GTX 16 and RTX 20 on only (musubi-tuner with CUDA).')}</p>
       )}
       <ul className="lt-checklist">
         <li className={st.tool.installed ? 'ok' : ''}>
@@ -501,8 +501,6 @@ export function LorasPanel({ event, modelsVersion, onShowModels }: Props) {
     } else if (event.type === 'lora.changed') {
       syncJobs()
       refreshSoon()
-    } else if (event.type === 'models.changed') {
-      loadModels()
     }
   }, [event]) // eslint-disable-line react-hooks/exhaustive-deps
 

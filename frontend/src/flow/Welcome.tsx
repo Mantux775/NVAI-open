@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, type HardwareDevice, type ModelInfo, type WizardPlan } from '../api'
 import { hfGuideUrl } from '../components/GatedNotice'
 import type { Downloads } from '../downloads'
+import { byPreference, type Purpose } from '../families'
 import { t } from '../i18n'
 import { gatedMissing, licenseLine } from './ModelNeed'
 import { downloadSeconds, fmtGb, fmtSpan } from './time'
@@ -33,17 +34,11 @@ function remember(forever: boolean) {
   }
 }
 
-/** Bestes Modell einer Art für diese Karte: empfohlene Fassung (NVFP4 auf RTX 50, INT8 sonst, Vulkan-Modelle auf
- *  älteren Radeons), Familien in der Reihenfolge der Vorliebe, Geladenes vor Fehlendem */
-function pick(models: ModelInfo[], kind: string, families: string[], skip: (m: ModelInfo) => boolean = () => false): ModelInfo | null {
-  const of = models.filter((m) => m.kind === kind && m.usable !== false && !skip(m))
-  const rank = (m: ModelInfo) => {
-    const i = families.indexOf(m.family)
-    return i < 0 ? families.length : i
-  }
-  const sorted = [...of].sort((a, b) =>
-    Number(b.recommended) - Number(a.recommended) || rank(a) - rank(b) || Number(b.installed) - Number(a.installed))
-  return sorted[0] ?? null
+/** Bestes Modell eines Zwecks für diese Karte (Rangfolge vom Server, families.ts), Geladenes vor Fehlendem */
+function pick(models: ModelInfo[], purpose: Purpose, skip: (m: ModelInfo) => boolean = () => false): ModelInfo | null {
+  const order = byPreference(purpose)
+  return models.filter((m) => m.rank?.[purpose] !== undefined && m.usable !== false && !m.custom && !skip(m))
+    .sort((a, b) => order(a, b) || Number(b.installed) - Number(a.installed))[0] ?? null
 }
 
 interface Need {
@@ -86,23 +81,24 @@ export function Welcome({ downloads, modelsVersion, onGo, onShowModels }: {
     const out: (Need | null)[] = []
     if (intent === 'video') {
       out.push(
-        { role: t('Video mit Ton', 'Video with sound'), model: byId(plan?.models.video?.id) ?? pick(models, 'video', ['ltx25'])! },
-        { role: t('Startbilder', 'Start images'), model: byId(plan?.models.image?.id) ?? pick(models, 'image', ['flux3', 'qwenimage'])! },
-        { role: t('Musik', 'Music'), model: byId(plan?.models.music?.id) ?? pick(models, 'audio', ['stable_audio3'])! },
+        { role: t('Video mit Ton', 'Video with sound'), model: byId(plan?.models.video?.id) ?? pick(models, 'video')! },
+        { role: t('Startbilder', 'Start images'), model: byId(plan?.models.image?.id) ?? pick(models, 'start_images')! },
+        { role: t('Musik', 'Music'), model: byId(plan?.models.music?.id) ?? pick(models, 'music')! },
       )
     } else if (intent === 'image') {
       out.push({ role: t('Bilder, Schrift im Bild', 'Images, text in the image'),
-        model: pick(models, 'image', ['qwenimage', 'flux3', 'krea2', 'moss_image'], (m) => m.id.includes('lightning'))! })
+        model: pick(models, 'image')! })
     } else if (intent === 'cast') {
       // Charakterblätter (seit 1.9.0): Hauptbild und Ansichten mit Referenzbildern
-      out.push({ role: t('Figuren, Fahrzeuge, Requisiten', 'Characters, vehicles, props'), model: pick(models, 'image', ['flux3'])! })
+      out.push({ role: t('Figuren, Fahrzeuge, Requisiten', 'Characters, vehicles, props'), 
+        model: pick(models, 'start_images', (m) => !(m.features?.references) || m.features.reference_kind === 'style')! })
     } else if (intent === 'audio') {
       out.push({ role: t('Musik und Geräusche', 'Music and sounds'),
-        model: pick(models, 'audio', ['stable_audio3', 'stable_audio'], (m) => m.id.includes('small'))! })
+        model: pick(models, 'music')! })
     } else {
       out.push(
-        { role: t('Schäden entfernen, einfärben', 'Remove damage, colorize'), model: pick(models, 'image', ['flux3'], (m) => m.family !== 'flux3' || m.id.includes('base'))! },
-        { role: t('Schärfen', 'Sharpen'), model: pick(models, 'upscale', ['seedvr2'], (m) => m.family !== 'seedvr2' || m.id.includes('-3b-'))! },
+        { role: t('Schäden entfernen, einfärben', 'Remove damage, colorize'), model: pick(models, 'start_images', (m) => m.family !== 'flux3')! },
+        { role: t('Schärfen', 'Sharpen'), model: pick(models, 'photo', (m) => m.family !== 'seedvr2' || m.id.includes('-3b-'))! },
       )
     }
     return out.filter((n): n is Need => !!n && !!n.model)

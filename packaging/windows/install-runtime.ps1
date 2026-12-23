@@ -75,6 +75,27 @@ function Test-IntegratedRadeon([string]$name) {
 }
 function Test-Arc([string]$name) { return ($name -match "\bArc\b.*\b[A-E]\d{2,3}M?\b") -and ($name -notmatch "\bB3[79]0\b") }
 
+# NVIDIA cards older than GTX 16 and RTX 20 (GTX 900, GTX 10, Titan up to the Titan V, Quadro K/M/P/GV100, Tesla K/M/P/V100):
+# PyTorch with CUDA 13 has no kernels for them (it starts at compute capability 7.5). Up to 1.9.15 they were set up like an
+# RTX, and every job stopped with "no kernel image is available". They compute through Vulkan now. The same rule as
+# nvidia_unsupported in server\nvai\gpu.py.
+function Test-OldNvidia([string]$name) {
+    return ($name -match "\bGTX?\s*(?:[4-9]\d{2}|10\d{2})M?\b|\bTITAN\s*(?:Xp?|V|Z|Black)?(?:\s*\(Pascal\))?\s*$|\bGTX\s*TITAN\b|\bQuadro\s*(?:[KMP]|GP|GV)?\d{3,4}|\bTesla\s*[CKMPV]\d|\bMX\s*[1-3]\d{2}\b|\b9[1-4]0MX?\b|\bNVS\b")
+}
+# The NVIDIA cards in this computer with their compute capability from nvidia-smi, else judged by name: @{ name; cuda }.
+function Get-NvidiaCards([string[]]$names) {
+    if (-not $SimulatedGpu -and (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) {
+        $ErrorActionPreference = "Continue"
+        $lines = @(& nvidia-smi "--query-gpu=name,compute_cap" "--format=csv,noheader" 2>&1 | ForEach-Object { "$_" })
+        $cards = @($lines | Where-Object { $LASTEXITCODE -eq 0 -and $_ -match "^(.+),\s*(\d+)\.(\d+)\s*$" } | ForEach-Object {
+            $null = $_ -match "^(.+),\s*(\d+)\.(\d+)\s*$"
+            @{ name = $Matches[1].Trim(); cuda = ([int]$Matches[2] * 10 + [int]$Matches[3]) -ge 75 }
+        })
+        if ($cards.Count) { return $cards }
+    }
+    return @($names | Where-Object { $_ -match "NVIDIA|GeForce|Quadro" } | ForEach-Object { @{ name = $_; cuda = -not (Test-OldNvidia $_) } })
+}
+
 # nvidia-smi alone proves nothing: it stays behind when the card was removed but not its driver. It has to list a card.
 function Test-NvidiaSmi {
     if ($SimulatedGpu -or -not (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) { return $false }
@@ -97,17 +118,21 @@ function Get-ChosenVendor([string[]]$names) {
     return $null
 }
 
-# Which setup, in the order of _windows_cards in server\nvai\gpu.py: NVIDIA wins (an integrated Radeon next to a GeForce must
-# not switch the whole installation to ROCm), then a Radeon of its own with ROCm, an Intel Arc of its own (since 1.9.15 before
-# the small Radeon inside a Ryzen processor), other Radeons, integrated Intel graphics.
+# Which setup, in the order of _first_vendor in server\nvai\gpu.py: NVIDIA with CUDA wins (an integrated Radeon next to a
+# GeForce must not switch the whole installation to ROCm), then a Radeon of its own with ROCm, an Intel Arc of its own (since
+# 1.9.15 before the small Radeon inside a Ryzen processor), an older GeForce ("nvidia-vulkan", since 1.9.16), other Radeons,
+# integrated Intel graphics.
 function Get-GpuVendor {
     $names = @(Get-CardNames)
+    $nvidia = @(Get-NvidiaCards $names)
+    $oldOnly = $nvidia.Count -gt 0 -and @($nvidia | Where-Object { $_.cuda }).Count -eq 0
     $chosen = Get-ChosenVendor $names
-    if ($chosen) { return $chosen }
-    if (($names -match "NVIDIA") -or (Test-NvidiaSmi)) { return "nvidia" }
+    if ($chosen) { if ($chosen -eq "nvidia" -and $oldOnly) { return "nvidia-vulkan" } else { return $chosen } }
+    if (-not $oldOnly -and (($names -match "NVIDIA") -or (Test-NvidiaSmi))) { return "nvidia" }
     $own = @($names | Where-Object { Test-OwnRadeon $_ })
     if (@($own | Where-Object { -not (Test-AmdUnsupported $_) -and $AmdExperimental -notcontains (Get-AmdTarget $_) }).Count) { return "amd" }
     if (@($names | Where-Object { Test-Arc $_ }).Count) { return "intel" }
+    if ($oldOnly) { return "nvidia-vulkan" }
     if ($names -match "Radeon|AMD") { return "amd" }
     # Intel (Arc and integrated graphics, since 0.5.35): no CUDA, no ROCm; images and videos through Vulkan
     if ($names -match "Intel") { return "intel" }
@@ -453,6 +478,12 @@ try {
         }
         $comfyPy = Install-NoCudaRocm "no_cuda_rocm" $cards (Join-Path $App "locks")
         $torchChecked = $true
+    } elseif ($vendor -eq "nvidia-vulkan") {
+        $cards = @(Get-NvidiaCards @(Get-CardNames) | ForEach-Object { $_.name })
+        Write-Host (L "Aeltere NVIDIA-Karte erkannt: $($cards -join ', '). PyTorch mit CUDA 13 rechnet erst ab GTX 16 und RTX 20; NVAI-open rechnet Bilder, Videos und Ton auf dieser Karte ueber Vulkan (experimentell)." `
+                      "Older NVIDIA card detected: $($cards -join ', '). PyTorch with CUDA 13 needs a GTX 16, an RTX 20 or newer; NVAI-open computes images, videos and sound on this card through Vulkan (experimental).")
+        $comfyPy = Install-NoCudaRocm "nvidia_unsupported" $cards (Join-Path $App "locks")
+        $torchChecked = $true
     } elseif ($vendor -eq "amd") {
         $cards = @(Get-AmdCards)
         $targets = @($cards | ForEach-Object { Get-AmdTarget $_ } | Where-Object { $_ } | Select-Object -Unique)
@@ -553,8 +584,8 @@ try {
 
     if ($With3D -and $vendor -ne "nvidia") {
         Step (L "3D (TripoSG)" "3D (TripoSG)")
-        Write-Host (L "Uebersprungen: 3D braucht derzeit eine NVIDIA-Karte (CUDA-Erweiterungen)." `
-                      "Skipped: 3D currently needs an NVIDIA card (CUDA extensions).")
+        Write-Host (L "Uebersprungen: 3D braucht derzeit eine NVIDIA-Karte ab GTX 16 oder RTX 20 (CUDA-Erweiterungen)." `
+                      "Skipped: 3D currently needs an NVIDIA card from the GTX 16 or RTX 20 on (CUDA extensions).")
     } elseif ($With3D) {
         # Same PyTorch build as ComfyUI (2.11 + CUDA 13): comes from the cache, no second download.
         Step (L "3D (TripoSG)" "3D (TripoSG)")

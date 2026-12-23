@@ -3,6 +3,7 @@ import { api, type AudioMarker, type AudioModel, type AudioProject, type AudioSt
 import { fmtClock } from '../audio/Timeline'
 import { NumSlider } from '../components/NumSlider'
 import { t } from '../i18n'
+import { decimal } from '../studio/time'
 
 // Werkzeuge der Ton-Forensik (bis 17.11.2026 abends in panels/Audio.tsx): KI-Trennen und Entrauschen, Filter,
 // Export, Geräusch lernen mit Ton-Suche. Die Arbeitsfläche (Workspace.tsx) zeigt sie rechts als Reiter.
@@ -49,7 +50,7 @@ export function ModelPick({ st, task, value, onChange, onInstall, busy }: {
         <div className="au-model-info">
           <LicenseBadge m={m} />
           {m.recommended_for.length > 0 && <span className="au-rec">★ {t('empfohlen', 'recommended')}</span>}
-          <span className="muted small">{m.device === 'cpu' ? t('Prozessor', 'CPU') : t('Grafikkarte', 'GPU')}{m.vram_gb ? ` · ${m.vram_gb} GB` : ''} · {fmtMb(m.size_mb)}</span>
+          <span className="muted small">{m.device === 'cpu' ? t('Prozessor', 'CPU') : t('Grafikkarte', 'GPU')}{m.vram_gb ? ` · ${decimal(String(m.vram_gb))} GB` : ''} · {fmtMb(m.size_mb)}</span>
           {m.notes && <p className="hint small">{m.notes}</p>}
           {!m.installed && (
             <button className="btn small" disabled={busy} onClick={() => onInstall(m.id)}>{t(`Laden (${fmtMb(m.size_mb)})`, `Download (${fmtMb(m.size_mb)})`)}</button>

@@ -19,7 +19,7 @@ from typing import Any
 
 import httpx
 
-from . import comfy, db, hardware, registry
+from . import comfy, db, hardware, preselect, registry
 from .hardware import MODEL_REF, REF_VRAM_GB
 
 BACKEND_START_S = 32.0   # ComfyUI-Start im Oberflächentest 26.11.2026
@@ -108,6 +108,31 @@ def _mp(p: dict[str, Any]) -> float:
     return float(p.get("width") or 0) * float(p.get("height") or 0) / 1e6
 
 
+def _from_inputs(p: dict[str, Any], entry: dict[str, Any] | None = None) -> None:
+    """Länge und Format, die der Auftrag aus seinen Vorlagen nimmt (seit 1.9.16, wie jobs._txt2video): mit „Ton vorgeben“ so
+    lang wie die Aufnahme, beim Verlängern im Format und mit der Bildrate des Videos. Bis 1.9.15 zeigte der Knopf die Zeit
+    für die eingestellte Länge und das eingestellte Format, die der Server gar nicht nimmt."""
+    if p.get("audio_asset_id"):
+        a = db.get_asset(str(p["audio_asset_id"]))
+        meta = (a.meta or {}) if a is not None else {}
+        secs = next((float(meta[k]) for k in ("seconds", "duration_s", "duration")
+                     if isinstance(meta.get(k), (int, float)) and meta[k] > 0), 0.0)
+        if secs:
+            from . import workflows
+            fps = float(p.get("fps") or 24)
+            secs += 0.0 if p.get("audio_lead_included") else float(p.get("lead_in_s") or 0.0)
+            need = workflows.ltx_frames_for_seconds(min(secs, workflows.LTX25_MAX_SECONDS), fps, at_least=True)
+            p["frames"] = max(int(p.get("frames") or 0), need) if p.get("audio_pad") else need
+    if p.get("extend_asset_id"):
+        a = db.get_asset(str(p["extend_asset_id"]))
+        meta = (a.meta or {}) if a is not None else {}
+        w, h, fps = (float(meta.get(k) or 0) for k in ("width", "height", "fps"))
+        if w and h:
+            p["width"], p["height"] = preselect.clip_size(int(w), int(h), entry)
+        if fps:
+            p["fps"] = fps / 2 if fps > 30 else fps
+
+
 def _clip_seconds(p: dict[str, Any]) -> float:
     frames = float(p.get("frames") or 0)
     fps = float(p.get("fps") or 24)
@@ -119,10 +144,11 @@ def _video_factor(p: dict[str, Any]) -> tuple[float, bool]:
     f, rough = 1.0, False
     if (p.get("quality") or "standard") == "dfr":
         f *= _DFR
-        if _mp(p) * float(p.get("frames") or 0) > _DFR_SPILL_MP_FRAMES:
-            vram = hardware.profile().get("vram_gb") or 0
-            if vram and vram <= 16.5:
-                f *= _DFR_SPILL
+        # Karten unter 16 GB lagern früher aus (1080p, 5 s mit 8 und 12 GB: nach 14 bis 16 min nicht fertig, 22.12.2026)
+        vram = hardware.profile().get("vram_gb") or 0
+        limit = _DFR_SPILL_MP_FRAMES * (vram / 16.0 if vram and vram < 15 else 1.0)
+        if vram and vram <= 16.5 and _mp(p) * float(p.get("frames") or 0) > limit:
+            f, rough = f * _DFR_SPILL, vram < 15
     if p.get("quality") == "refine":
         f *= _REFINE
     if p.get("end_image_asset_id") or p.get("loop"):
@@ -152,8 +178,57 @@ _REF_TOKEN_FAMILIES = {"flux3", "flux3_gguf", "flux2_klein", "qwenimage21", "qwe
                        "hidream_o1", "boogu"}
 
 
+def _area_step(mp: float) -> float:
+    return 4.1 * mp + 2.3 * mp * mp
+
+
 def _area_time(mp: float) -> float:
-    return 7.6 + 4.1 * mp + 2.3 * mp * mp
+    return 7.6 + _area_step(mp)
+
+
+# FLUX 3 auf der Referenzkarte, neuer Prompt: fester Teil (Prompt ausbauen, einlesen, dekodieren) je Auftrag, dazu je Bild
+# die Zeit nach der Fläche; mit 1 MP ohne Referenz zusammen die 30 s aus MODEL_REF. An rund 700 Läufen geprüft (seit 1.9.16):
+# Vorher wuchs alles mit Fläche, Zahl und Referenzen zugleich, zwei Bilder in 1920 × 1088 mit einer Referenz standen mit
+# 179 statt 78 s da.
+_FLUX3_FIXED_S = 23.2
+_FLUX3_STEPS = 16
+
+
+def _passes(p: dict[str, Any], entry: dict[str, Any] | None) -> tuple[float, float]:
+    """Rechendurchgänge des Auftrags und der Vorgabe des Modells: Schritte, mit cfg über 1 doppelt."""
+    from . import workflows
+    d = workflows.DEFAULTS.get(str((entry or {}).get("workflow") or "")) or {}
+    steps, cfg = float(d.get("steps") or 0), float(d.get("cfg") or 1.0)
+    own = float(p.get("steps") or 0) or steps
+    try:
+        own_cfg = float(p["cfg"]) if p.get("cfg") is not None else cfg
+    except (TypeError, ValueError):
+        own_cfg = cfg
+    return own * (2 if own_cfg > 1 else 1), steps * (2 if cfg > 1 else 1)
+
+
+def _refs(p: dict[str, Any], entry: dict[str, Any] | None) -> list[str]:
+    """Referenzbilder, die das Modell bekommt: Modelle mit Referenzen nehmen das Ausgangsbild als erste (jobs._txt2img)."""
+    refs = [a for a in (p.get("reference_asset_ids") or []) if a]
+    feats = (entry or {}).get("features") or {}
+    src = p.get("image_asset_id")
+    if src and src not in refs and feats.get("references") and feats.get("reference_kind") != "style":
+        refs = [src, *refs]
+    return refs
+
+
+def _image_work(p: dict[str, Any], entry: dict[str, Any] | None, mp0: float = 1.0) -> float:
+    """Aufwand eines Bildauftrags, gemessen an einem Bild mit mp0 Megapixeln in der Vorgabe des Modells (= 1)."""
+    n = max(1, int(p.get("batch_size") or 1))
+    mp = _mp(p) or mp0
+    own, default = _passes(p, entry)
+    if (entry or {}).get("family") == "flux3":
+        rounds = 2 if any(p.get("outpaint") or []) else 1
+        per = _area_step(mp + len(_refs(p, entry)) * _ref_mp(p, entry)) * rounds * (own or _FLUX3_STEPS) / _FLUX3_STEPS
+        return (_FLUX3_FIXED_S + n * per) / (_FLUX3_FIXED_S + _area_step(mp0))
+    # Ein Zehntel hängt weder an der Zahl noch an den Schritten (Text, dekodieren): Qwen-Image mit Turbo-LoRA 23 statt 98 s
+    ratio = own / default if own and default else 1.0
+    return mp / mp0 * _image_factor(p, entry) * (0.1 + 0.9 * n * ratio)
 
 
 def _ref_mp(p: dict[str, Any], entry: dict[str, Any] | None) -> float:
@@ -174,7 +249,7 @@ def _image_factor(p: dict[str, Any], entry: dict[str, Any] | None = None) -> flo
     f = 1.0
     if p.get("hires"):
         f *= 1.5          # ~50 % mehr Zeit (CLAUDE.md, Schalter)
-    refs = [a for a in (p.get("reference_asset_ids") or []) if a]
+    refs = _refs(p, entry)
     if refs:
         if (entry or {}).get("family") in _REF_TOKEN_FAMILIES:
             main = _mp(p) or 1.0
@@ -189,8 +264,7 @@ def _image_factor(p: dict[str, Any], entry: dict[str, Any] | None = None) -> flo
 def _units(kind: str, p: dict[str, Any], entry: dict[str, Any] | None = None) -> float | None:
     """Wie viele Einheiten ein Auftrag umfasst: Bilder × MP, Clip-Sekunden × MP × Weg, Ton-Sekunden, Sätze."""
     if kind == "txt2img":
-        mp = _mp(p) or 1.0
-        return max(1, int(p.get("batch_size") or 1)) * mp * _image_factor(p, entry)
+        return _image_work(p, entry)
     if kind == "txt2video":
         mp = _mp(p) or 0.9
         return _clip_seconds(p) * mp * _video_factor(p)[0]
@@ -207,7 +281,7 @@ def _units(kind: str, p: dict[str, Any], entry: dict[str, Any] | None = None) ->
     return None
 
 
-def _signature(kind: str, p: dict[str, Any]) -> tuple[Any, ...]:
+def _signature(kind: str, p: dict[str, Any], entry: dict[str, Any] | None = None) -> tuple[Any, ...]:
     """Läufe gelten nur mit derselben Signatur als vergleichbar (Weg, Schalter)."""
     # Schritte und LoRAs gehören dazu: Eine Turbo-LoRA mit 4 statt 50 Schritten (Qwen-Image) drückte die Schätzung an
     # der Installation auf ein Drittel (63 statt ~200 s, 26.11.2026)
@@ -216,8 +290,8 @@ def _signature(kind: str, p: dict[str, Any]) -> tuple[Any, ...]:
                 bool(p.get("guide_asset_id")), bool(p.get("extend_asset_id")), bool(p.get("temporal_upscale")),
                 int(p.get("steps") or 0), bool(p.get("loras")), bool(p.get("fast_decode")))
     if kind == "txt2img":
-        return (bool(p.get("hires")), bool(p.get("reference_asset_ids")), bool(p.get("mask_asset_id")),
-                bool(p.get("outpaint") and any(p.get("outpaint") or [])), int(p.get("steps") or 0),
+        return (bool(p.get("hires")), bool(_refs(p, entry)), bool(p.get("mask_asset_id")),
+                bool(p.get("outpaint") and any(p.get("outpaint") or [])), _passes(p, entry)[0],
                 bool(p.get("loras")))
     if kind == "restore":
         return (bool(p.get("colorize")), bool(p.get("sharpen")), bool(p.get("repair", True)))
@@ -226,10 +300,10 @@ def _signature(kind: str, p: dict[str, Any]) -> tuple[Any, ...]:
 
 def _history(kind: str, model_id: str, p: dict[str, Any]) -> tuple[float | None, int]:
     """Median Sekunden je Einheit aus den letzten vergleichbaren Läufen (mindestens zwei)."""
-    sig = _signature(kind, p)
+    entry = registry.get_entry(model_id) if kind == "txt2img" else None
+    sig = _signature(kind, p, entry)
     mp = _mp(p)
     secs = _clip_seconds(p) if kind == "txt2video" else 0.0
-    entry = registry.get_entry(model_id) if kind == "txt2img" else None
     # MiniMax rechnet seit 1.9.11 wahlweise mit tela: nur Läufe desselben Rechenwegs zählen (jobs._run_tela merkt
     # run_engine; ältere Läufe ohne die Angabe waren ComfyUI)
     from . import tela
@@ -241,7 +315,7 @@ def _history(kind: str, model_id: str, p: dict[str, Any]) -> tuple[float | None,
             continue
         if (params.get("run_engine") or "comfyui") != engine_now:
             continue
-        if _signature(kind, params) != sig:
+        if _signature(kind, params, entry) != sig:
             continue
         if mp and _mp(params) and not 0.5 <= _mp(params) / mp <= 2.0:
             continue  # zu andere Größe: die Zeit wächst nicht ganz linear
@@ -290,8 +364,8 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
     if prof.get("cpu_mode"):
         return None, "unknown"  # auf dem Prozessor gilt keine Zeit der Referenzkarte
     sp = prof.get("speed")
-    source = "estimate" if sp else "rough"
-    sp = sp or 1.0
+    source = "estimate" if sp and not prof.get("assumed") else "rough"
+    sp = hardware.speed_for(prof, entry.get("family") or "")
     if kind == "expand_prompt":
         return EXPAND_S / sp, source
     if kind == "character_sheet":
@@ -311,8 +385,7 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
     seconds, task = ref
     size = _TASK.get(task, {})
     if kind == "txt2img":
-        scale = (_mp(p) or size.get("mp", 1.0)) / size.get("mp", 1.0)
-        seconds *= max(1, int(p.get("batch_size") or 1)) * scale * _image_factor(p, entry)
+        seconds *= _image_work(p, entry, size.get("mp", 1.0))
     elif kind == "txt2video":
         scale = (_mp(p) or size.get("mp", 1.0)) / size.get("mp", 1.0)
         f, rough = _video_factor(p)
@@ -407,7 +480,9 @@ def _talking_photo(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> d
     secs = TALK_LOAD_S + (per + TALK_ENCODE_PER_S) * speech_s
     speed = prof.get("speed")
     source = "estimate"
-    if speed:
+    if prof.get("cpu_mode"):  # TalkingHead rechnet auf jeder Karte über Vulkan (audio.cpp)
+        secs *= hardware.vulkan_factor(prof.get("name") or "")
+    elif speed:
         secs /= float(speed)
     # Seit 1.8.1 über die Katalog-ID: Der Name von nvidia-smi („… RTX 5060 Ti“) traf REFERENCE_NAME nie
     if prof.get("catalog_id") != hardware.REFERENCE_ID:
@@ -451,14 +526,16 @@ def _video_finalize(p: dict[str, Any], prof: dict[str, Any]) -> dict[str, Any]:
     scale = mpf / (1920 * 1056 * 124)
     speed = prof.get("speed")
     secs = FINALIZE_S * scale / float(speed or 1.0) + (FINALIZE_LIPS_S * scale if p.get("lips", True) else 0.0)
-    return {"seconds": round(secs, 1), "source": "estimate" if speed else "rough", "runs": 0, "cold": {},
+    return {"seconds": round(secs, 1), "source": "estimate" if speed and not prof.get("assumed") else "rough",
+            "runs": 0, "cold": {},
             "model_id": (asset.model_id if asset is not None else None)}
 
 
 def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] | None = None) -> dict[str, Any]:
     """Schätzung für einen Auftrag, wie ihn /api/generate/* bekäme. Antwort: seconds (Rechenzeit, None = unbekannt),
-    source, runs (eigene Läufe in der Schätzung), cold (Sekunden für Start und Laden, nur wenn sie anfallen)."""
-    p = params or {}
+    source, runs (eigene Läufe in der Schätzung), cold (Sekunden für Start und Laden, nur wenn sie anfallen), filled (was der
+    Auftrag offen lässt und der Server setzt, seit 1.9.16: preselect.fill und jobs._apply_recommended)."""
+    p = dict(params or {})
     prof = prof or hardware.profile()
     if kind == "talking_photo":
         return _talking_photo(p, comfy_up, prof)
@@ -470,15 +547,15 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
         return _video_finalize(p, prof)
     kind_of_model = {"txt2img": "image", "txt2video": "video", "txt2audio": "audio", "tts": "speech",
                      "img23d": "3d"}.get(kind)
-    model_id = p.get("model_id") or (registry.get_active_model(kind_of_model) if kind_of_model else None) or ""
+    model_id = (registry.audio_model_for(p.get("seconds"), p.get("model_id")) if kind == "txt2audio" else
+                p.get("model_id") or (registry.get_active_model(kind_of_model) if kind_of_model else None)) or ""
     entry = registry.get_entry(model_id) if model_id else None
     if entry is not None and not hardware.computes_here(entry.get("kind") or "", entry.get("family") or ""):
         # rechnet auf dieser Karte nicht (Radeon mit ROCm: 3D und Kandinsky 6 brauchen NVIDIA): keine Zeit vortäuschen
         return {"seconds": None, "source": "unknown", "runs": 0, "cold": {}, "model_id": model_id, "unusable": True}
-    if kind == "txt2video" and not p.get("width") and not p.get("height"):
-        from . import jobs
-        p = dict(p)
-        jobs.fill_recommended_size(p, entry)
+    filled = preselect.fill(kind, p, entry)
+    if kind == "txt2video":
+        _from_inputs(p, entry)
     seconds: float | None = None
     source, runs = "unknown", 0
     units = _units(kind, p, entry)
@@ -497,7 +574,7 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
             from . import jobs
             ref_p = dict(p)
             try:
-                jobs._apply_recommended(ref_p, entry)
+                filled.update(jobs._apply_recommended(ref_p, entry))
             except Exception:  # noqa: BLE001 - dann eben ohne Vorwahl
                 ref_p = p
         seconds, source = _reference(kind, entry or {"id": "", "family": ""}, _models().get(model_id), ref_p, prof)
@@ -506,7 +583,7 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
     own = kind == "txt2video" and entry is not None and tela.handles(entry, "video", p)
     cold = {} if own else _cold(kind, entry, comfy_up)
     return {"seconds": round(seconds, 1) if seconds is not None else None, "source": source, "runs": runs,
-            "cold": cold, "model_id": model_id or None}
+            "cold": cold, "model_id": model_id or None, **({"filled": filled} if filled else {})}
 
 
 def many(items: list[dict[str, Any]], comfy_up: bool) -> list[dict[str, Any]]:

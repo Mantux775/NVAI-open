@@ -6,6 +6,8 @@ import {
 import type { CardSetup } from '../api'
 import type { Downloads } from '../downloads'
 import { t } from '../i18n'
+import { MODEL_ACTIVATED } from '../flow/generate/models'
+import { decimal } from '../studio/time'
 import { GpuSettings } from '../components/GpuSettings'
 import { EstimateBadge, HardwareSection } from '../components/HardwareInfo'
 import { ContentBadge } from '../components/ContentBadge'
@@ -61,6 +63,9 @@ const EXTRAS: Record<string, string> = {
   style_reference: t('Stil-Referenz', 'Style reference'),
   layout: t('Layout-Video (Layout to Render)', 'Layout video (layout to render)'),
   fast: t('Schnell (kleinerer Renderer)', 'Fast (smaller renderer)'),
+  fast_decode: t('Schnell dekodieren', 'Fast decoding'),
+  lightning: t('Lightning (4 statt 20 Schritte, empfohlen)', 'Lightning (4 instead of 20 steps, recommended)'),
+  pose_control: t('Im Video tauschen (Posen übernehmen)', 'Swap in the video (follow the poses)'),
   tela_nvfp4: t('NVFP4-Fassung für tela', 'NVFP4 version for tela'),
   minimax_writer: t('Prompt-Aufbereitung (Qwen3.5-9B)', 'Prompt preparation (Qwen3.5-9B)'),
   tela_int4: t('INT4-Fassung für tela', 'INT4 version for tela'),
@@ -73,11 +78,14 @@ function partNotable(c: NonNullable<ModelInfo['components']>[number]): boolean {
   return c.differs || c.commercial !== true
 }
 
+/** Steht die Art schon im Namen („Qwen-Image-VAE“), reicht der Name: „VAE Qwen-Image-VAE“ sagte es doppelt. */
+const partName = (c: NonNullable<ModelInfo['components']>[number]) => c.name.includes(c.part_label) ? c.name : `${c.part_label} ${c.name}`
+
 function partsTitle(m: ModelInfo): string | undefined {
   const all = m.components ?? []
   if (!all.length) return undefined
   return t('Mitgeladene Teile: ', 'Parts loaded with it: ')
-    + all.map((c) => `${c.part_label} ${c.name} (${c.license})`).join(', ')
+    + all.map((c) => `${partName(c)} (${c.license})`).join(', ')
 }
 
 function PartLicenses({ model: m }: { model: ModelInfo }) {
@@ -91,7 +99,7 @@ function PartLicenses({ model: m }: { model: ModelInfo }) {
           {i > 0 && ' · '}
           <span title={[c.note, c.optional ? t(`nur mit dem Zusatz ${c.optional}`, `only with the add-on ${c.optional}`) : '']
             .filter(Boolean).join(' · ') || undefined}>
-            {c.part_label} {c.name}:{' '}
+            {partName(c)}:{' '}
             <a href={c.url} target="_blank" rel="noreferrer" className={c.commercial === true ? '' : 'warn-text'}>
               {c.license}
             </a>
@@ -170,8 +178,8 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
       setMessage(
         res.cleaned.length
           ? t(
-              `Aufgeräumt: ${names} — ${res.freed_gb} GB frei`,
-              `Cleaned up: ${names} — ${res.freed_gb} GB freed`,
+              `Aufgeräumt: ${names} — ${decimal(String(res.freed_gb))} GB frei`,
+              `Cleaned up: ${names} — ${decimal(String(res.freed_gb))} GB freed`,
             )
           : t('Keine unvollständigen Installationen gefunden.', 'No incomplete installations found.'),
       )
@@ -246,8 +254,8 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
       if (res.removed.length) {
         parts.push(
           t(
-            `${res.removed.length} Datei(en), ${res.freed_gb} GB frei`,
-            `${res.removed.length} file(s), ${res.freed_gb} GB freed`,
+            `${res.removed.length} Datei(en), ${decimal(String(res.freed_gb))} GB frei`,
+            `${res.removed.length} file(s), ${decimal(String(res.freed_gb))} GB freed`,
           ),
         )
       }
@@ -300,6 +308,7 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
     setError(null)
     try {
       await api.setActiveModel(m.id)
+      window.dispatchEvent(new CustomEvent(MODEL_ACTIVATED, { detail: { kind: m.kind, id: m.id } }))
       await load()
       onChanged()
     } catch (e) {
@@ -362,7 +371,7 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
       <AgentAccess />
       <div className="model-toolbar">
         <div className="filters">
-          {FILTERS.map((f) => (
+          {FILTERS.filter((f) => f.id !== 'controlnet' || models.some((m) => m.kind === 'controlnet')).map((f) => (
             <button
               key={f.id}
               className={filter === f.id ? 'tab active' : 'tab'}
@@ -637,12 +646,12 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
                 <GatedNotice model={m} onRecheck={load} />
                 <p className="muted small">
                   {m.uploaded
-                    ? t(`${m.disk_gb} GB · vom Rechner hinzugefügt`, `${m.disk_gb} GB · added from this computer`)
+                    ? t(`${decimal(String(m.disk_gb))} GB · vom Rechner hinzugefügt`, `${decimal(String(m.disk_gb))} GB · added from this computer`)
                     : m.files.length === 1
-                      ? t(`${m.size_gb} GB Download · ~${m.vram_gb} GB VRAM · 1 Datei`,
-                        `${m.size_gb} GB download · ~${m.vram_gb} GB VRAM · 1 file`)
-                      : t(`${m.size_gb} GB Download · ~${m.vram_gb} GB VRAM · ${m.files.length} Dateien`,
-                        `${m.size_gb} GB download · ~${m.vram_gb} GB VRAM · ${m.files.length} files`)} ·{' '}
+                      ? t(`${decimal(String(m.size_gb))} GB Download · ~${decimal(String(m.vram_gb))} GB VRAM · 1 Datei`,
+                        `${decimal(String(m.size_gb))} GB download · ~${decimal(String(m.vram_gb))} GB VRAM · 1 file`)
+                      : t(`${decimal(String(m.size_gb))} GB Download · ~${decimal(String(m.vram_gb))} GB VRAM · ${m.files.length} Dateien`,
+                        `${decimal(String(m.size_gb))} GB download · ~${decimal(String(m.vram_gb))} GB VRAM · ${m.files.length} files`)} ·{' '}
                   <span className={m.commercial_ok ? 'ok-text' : 'warn-text'} title={partsTitle(m)}>
                     {m.license}
                     {m.commercial_ok ? '' : t(' · nicht kommerziell', ' · non-commercial')}
@@ -707,7 +716,7 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
                     {confirmDelete === m.id ? (
                       <span className="confirm">
                         <span className="muted small">
-                          {t(`${m.disk_gb} GB löschen?`, `Delete ${m.disk_gb} GB?`)}
+                          {t(`${decimal(String(m.disk_gb))} GB löschen?`, `Delete ${decimal(String(m.disk_gb))} GB?`)}
                         </span>
                         <button className="btn small danger" onClick={() => remove(m)}>
                           {t('Ja', 'Yes')}
@@ -815,7 +824,7 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
                         </span>{' '}
                         {m.uploaded ? t('vom Rechner', 'from this computer') : <code>{f.repo}</code>} →{' '}
                         {f.target}/{f.file.split('/').pop()}
-                        {f.size_gb ? ` (${f.size_gb} GB)` : ''}
+                        {f.size_gb ? ` (${decimal(String(f.size_gb))} GB)` : ''}
                       </li>
                     ))}
                   </ul>

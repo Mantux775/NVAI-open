@@ -26,6 +26,7 @@ from typing import Any, Callable
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import audio_tools as at  # noqa: E402
 import numpy as np  # noqa: E402
+import video_color as vc  # noqa: E402
 
 SPEC_MAGIC = b"NVSP"
 SPEC_HEAD = struct.Struct("<4sHHIIfIff")  # 32 Byte
@@ -771,6 +772,7 @@ class SubBurner:
         uv[:, top // 2:] = np.clip(np.rint(128 + (part - 128) * keep_c), 0, 255).astype(np.uint8)
         out = av.VideoFrame.from_ndarray(arr, format=fmt)
         out.pts, out.time_base = frame.pts, frame.time_base
+        out.colorspace, out.color_range = frame.colorspace, frame.color_range
         return out
 
 
@@ -833,6 +835,7 @@ def cmd_videoexport(s: dict[str, Any]) -> dict[str, Any]:
         enc = _pick_h264(vw, vh, max(1, round(float(vfps))))
         vout = c.add_stream(enc, rate=vfps)
         vout.width, vout.height, vout.pix_fmt = vw, vh, "yuv420p"
+        vc.copy_tags(vs, vout)
         vout.bit_rate = int(min(40e6, max(2e6, vw * vh * float(vfps) * 0.16)))
         vout.codec_context.gop_size = max(1, round(2 * float(vfps)))
         if enc.endswith("_nvenc"):
@@ -1472,6 +1475,7 @@ def cmd_render(s: dict[str, Any]) -> dict[str, Any]:
     c = av.open(str(tmp), "w", format="mp4", options={"movflags": "+faststart"})
     vs = c.add_stream(enc, rate=fps)
     vs.width, vs.height, vs.pix_fmt = W, H, "yuv420p"
+    yuv = vc.Yuv709(vs)
     vs.bit_rate = 8_000_000
     vs.codec_context.gop_size = 2 * fps
     if enc.endswith("_nvenc"):
@@ -1548,7 +1552,7 @@ def cmd_render(s: dict[str, Any]) -> dict[str, Any]:
             label = _clock(origin, x, tenths=True, date=True) + (" UTC" if origin else "")
             dc.text((clock_w - 14 - dc.textlength(label, font=f_h), 9), label, font=f_h, fill=ACC)
             frame[:head_h, W - clock_w:] = np.asarray(ck)
-            vf = av.VideoFrame.from_ndarray(frame, format="rgb24")
+            vf = yuv(av.VideoFrame.from_ndarray(frame, format="rgb24"))
             vf.pts = k
             vf.time_base = Fraction(1, fps)
             for pkt in vs.encode(vf):

@@ -103,6 +103,8 @@
 .sf-run-left { flex: none; font-variant-numeric: tabular-nums; color: var(--muted); }
 .sf-model { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 12px; }
 .sf-model .flow-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* „Im Projekt steht …“: gehört dicht unter das Modell */
+.sf-other-card { margin: 0; line-height: 1.4; }
 .flow-seg.sf-ways button { padding: 4px 8px; font-size: 12px; }
 .sf-can { display: flex; flex-direction: column; gap: 5px; }
 .sf-toggles { gap: 5px; }

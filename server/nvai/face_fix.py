@@ -38,7 +38,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import comfy, config, db, registry, workflows
+from . import cleanup, comfy, config, db, registry, workflows
 from .i18n import t
 from .jobs import JobContext, _badge_meta, _ensure_backend, _name, _restore_model, master_path, register
 from .schemas import Job
@@ -71,6 +71,16 @@ PERSON_PROMPT = ("Edit the first image: the person in it becomes the person from
                  "hair, facial hair and headwear, the same age and the same gender as in the second image. Keep "
                  "everything else in the first image exactly as it is: the pose, the hands, the clothes below the neck, "
                  "the surroundings, the framing, the colors and the light. Photorealistic, natural skin texture.")
+# Gezeichnete Figuren (Charakterkarten mit Stil oder LoRA, seit 1.9.16): „Photorealistic“ machte aus ihnen Menschen
+PHOTO_LOOK = "Photorealistic, natural skin texture."
+DRAWN_LOOK = ("Exactly the same art style as the first image: the same rendering technique, lines, colors and shading, the "
+              "face drawn like the face in the second image.")
+
+
+def is_drawn(asset: Any) -> bool:
+    """Stammt die Vorlage aus einer Charakterkarte mit gezeichnetem Stil oder LoRA (studio.cast_generate)?"""
+    job = db.get_job(asset.job_id) if asset is not None and asset.job_id else None
+    return bool((((job.params if job is not None else None) or {}).get("cast") or {}).get("drawn"))
 
 
 def face_python() -> Path:
@@ -83,9 +93,8 @@ async def _run(*args: Any, timeout: float = 1800.0, tool: Path = TOOLS) -> dict[
         str(face_python()), "-I", str(tool), *(str(a) for a in args), stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+        out, err = await cleanup.communicate(proc, timeout)
     except asyncio.TimeoutError:
-        proc.kill()
         raise RuntimeError(t("Gesicht nachrechnen: Zeit überschritten.", "Recompute face: timed out."))
     if proc.returncode != 0:
         raise RuntimeError(t(f"Gesicht nachrechnen fehlgeschlagen: {err.decode(errors='replace')[-400:]}",
@@ -124,7 +133,7 @@ def measure_eyes(video: Path, times: list[float]) -> dict[str, Any]:
     Fehlt OpenCV, wird es wie beim Nachrechnen einmal per uv eingerichtet."""
     py = _opencv_python()
     proc = subprocess.run([str(py), "-I", str(TOOLS), "eyes", str(video), json.dumps(times)], capture_output=True,
-                          text=True, timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                          text=True, errors="replace", timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if proc.returncode != 0:
         raise RuntimeError(t(f"Augen messen fehlgeschlagen: {proc.stderr[-400:]}",
                              f"Measuring the eyes failed: {proc.stderr[-400:]}"))
@@ -135,7 +144,7 @@ def check_video(video: Path) -> dict[str, Any]:
     """Prüfschritt eines Video-Takes (face_tools check, seit 1.9.0; studio.check_take, synchron): Bewegung je Drittel,
     starre Bildwechsel, Gesichter mit Augenabstand. Rund 1 s je Sekunde 1080p auf der CPU (gemessen 9.12.2026)."""
     proc = subprocess.run([str(_opencv_python()), "-I", str(TOOLS), "check", str(video)], capture_output=True,
-                          text=True, timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                          text=True, errors="replace", timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if proc.returncode != 0:
         raise RuntimeError(t(f"Prüfung fehlgeschlagen: {proc.stderr[-400:]}",
                              f"The check failed: {proc.stderr[-400:]}"))
@@ -146,17 +155,27 @@ def image_faces(image: Path) -> dict[str, Any]:
     """Gesichter eines Bildes mit Augenabstand (face_tools image-faces, seit 1.9.1; studio.check_image, synchron),
     im Python der Gesichtswerkzeuge (der Server hat kein OpenCV). Rund 0,2–0,5 s je 2-MP-Bild."""
     proc = subprocess.run([str(_opencv_python()), "-I", str(TOOLS), "image-faces", str(image)], capture_output=True,
-                          text=True, timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                          text=True, errors="replace", timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if proc.returncode != 0:
         raise RuntimeError(t(f"Gesichtsmessung fehlgeschlagen: {proc.stderr[-400:]}",
                              f"Measuring the faces failed: {proc.stderr[-400:]}"))
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
+def pick_face(faces: list[dict[str, Any]], p: dict[str, Any]) -> int:
+    """Welches der gefundenen Gesichter gemeint ist: face_from_left (0 = ganz links, seit 1.9.16; bei mehreren Personen
+    im Bild) oder face_index (0 = das sicherste)."""
+    left = p.get("face_from_left")
+    if left is None:
+        return min(max(0, int(p.get("face_index") or 0)), len(faces) - 1)
+    order = sorted(range(len(faces)), key=lambda i: faces[i]["x"] + faces[i]["w"] / 2)
+    return order[min(max(0, int(left)), len(faces) - 1)]
+
+
 def detect_faces(image: Path) -> list[dict[str, Any]]:
     """Gesichter in der Reihenfolge, in der „Gesicht nachrechnen“ sie nimmt (face_tools detect, face_index)."""
     proc = subprocess.run([str(_opencv_python()), "-I", str(TOOLS), "detect", str(image)], capture_output=True,
-                          text=True, timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                          text=True, errors="replace", timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if proc.returncode != 0:
         return []
     return json.loads(proc.stdout.strip().splitlines()[-1]).get("faces") or []
@@ -193,8 +212,7 @@ def _next_to_source(asset_id: str, src: Any, p: dict[str, Any]) -> None:
         traceback.print_exc()  # bleibt im Verlauf
 
 
-def _is_video(asset: Any) -> bool:
-    return asset.kind == "video" or (asset.kind == "upload" and comfy.kind_for(_path_of(asset)) == "video")
+_is_video = db.is_video
 
 
 def _ltx_entry(src: Any) -> dict[str, Any]:
@@ -231,7 +249,9 @@ async def _face_pass(job: Job, ctx: JobContext, src: Any) -> list[str]:
     stage = t("Gesicht nachrechnen mit Ton", "Recomputing the face with sound")
     ctx.progress(0.03, f"{stage} · " + t("sucht und schneidet das Gesicht aus", "finding and cropping the face"))
     t0 = time.time()
-    crop = await _run("crop", source, keep, "--face", int(p.get("face_index") or 0), tool=PASS_TOOLS)
+    which = (["--from-left", int(p["face_from_left"])] if p.get("face_from_left") is not None
+             else ["--face", int(p.get("face_index") or 0)])
+    crop = await _run("crop", source, keep, *which, tool=PASS_TOOLS)
     if crop.get("error"):
         raise RuntimeError(t("Kein Gesicht gefunden, dem sich über den Clip folgen ließe.",
                              "No face found that could be followed through the clip."))
@@ -271,7 +291,7 @@ async def _face_pass(job: Job, ctx: JobContext, src: Any) -> list[str]:
         Path(f).unlink(missing_ok=True)
     model_s = round(time.time() - t1, 1)
     ctx.progress(0.80, f"{stage} · " + t("setzt das Gesicht ein", "placing the face"))
-    out = config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_face.mp4"
+    out = cleanup.expect(config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_face.mp4")
     t2 = time.time()
     paste = await _run("paste", source, refined, keep / "track.json", out, "--region", region,
                        "--smoothing", 1 if region == "mouth" else 2, "--opacity", "1.0" if region == "mouth" else "auto",
@@ -335,18 +355,18 @@ async def _face_fix(job: Job, ctx: JobContext) -> list[str]:
             yu = (await _run("image-faces", key)).get("faces") or []
             pick = None
             if faces:
-                f0 = faces[min(int(p.get("face_index") or 0), len(faces) - 1)]
+                f0 = faces[pick_face(faces, p)]
                 cx, cy = f0["x"] + f0["w"] / 2, f0["y"] + f0["h"] / 2
                 pick = next((y for y in yu if y["x"] <= cx <= y["x"] + y["w"] and y["y"] <= cy <= y["y"] + y["h"]), None)
             elif yu:
-                pick = yu[min(int(p.get("face_index") or 0), len(yu) - 1)]
+                pick = yu[pick_face(yu, p)]
             if pick is not None and float(pick["eyes"]) < PERSON_BELOW:
                 person = True
                 faces = [{k: pick[k] for k in ("x", "y", "w", "h")}]
         if not faces:
             raise RuntimeError(t("Kein Gesicht gefunden (frontal, ab rund 40 px Höhe).",
                                  "No face found (frontal, about 40 px tall or more)."))
-        face = faces[min(int(p.get("face_index") or 0), len(faces) - 1)] if not person else faces[0]
+        face = faces[pick_face(faces, p)] if not person else faces[0]
         crop, soft = tmp / "crop.png", tmp / "soft.png"
         if person:
             work = (await _run("prepare-person", key, json.dumps(face), crop))["work"]
@@ -365,6 +385,8 @@ async def _face_fix(job: Job, ctx: JobContext) -> list[str]:
         if person:
             pp.update({"prompt": PERSON_PROMPT, "width": int(work[0]), "height": int(work[1]),
                        "reference_megapixels": 1.3})
+        if p.get("drawn") or is_drawn(ref):
+            pp["prompt"] = pp["prompt"].replace(PHOTO_LOOK, DRAWN_LOOK)
         graph, _ = workflows.build(entry, pp)
         comfy.set_loaded_model(_name(entry))
         stage = t("Gesicht nachrechnen", "Recomputing the face")
@@ -380,7 +402,7 @@ async def _face_fix(job: Job, ctx: JobContext) -> list[str]:
         base = {"source_asset_id": src.id, "reference_asset_id": ref.id, "model_name": _name(entry), "seed": seed,
                 **_badge_meta(p)}
         if not video:
-            out = config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_face.png"
+            out = cleanup.expect(config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_face.png")
             info = await _run("composite-person" if person else "composite", key, outs[0], crop, json.dumps(face), out)
             for f in outs:
                 Path(f).unlink(missing_ok=True)
@@ -395,7 +417,7 @@ async def _face_fix(job: Job, ctx: JobContext) -> list[str]:
         for f in outs:
             Path(f).unlink(missing_ok=True)
         ctx.progress(0.60, f"{stage} · " + t("legt das Gesicht auf jedes Bild", "placing the face on every frame"))
-        out = config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_face.mp4"
+        out = cleanup.expect(config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_face.mp4")
         t1 = time.time()
         vinfo = await _run("video", source, key, keyfix, json.dumps([face]), WORK_WIDTH, out)
         asset = db.create_asset(

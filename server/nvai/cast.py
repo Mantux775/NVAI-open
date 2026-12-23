@@ -18,6 +18,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from . import styles
+
 # Rahmen je Art: so beginnt jeder Prompt, wenn die Karte keinen eigenen Stil hat (Stil zuerst, siehe CLAUDE.md)
 STYLE = {
     "person": "A photographic character reference for a film production, soft even daylight in a neutral studio, "
@@ -90,6 +92,10 @@ KEEP_ROLE = {
                              "as its body, the camera inside the cabin.",
     ("person", "closeup"): "Same face, hair and clothing as in the first image, the camera close to the face.",
 }
+# Das Hauptbild endet an den Oberschenkeln: Hose und Schuhe, die nicht in der Beschreibung stehen, erfindet jede Ansicht neu
+# (Schuhe vorn schwarz, sonst braun). Die Ansicht von vorn als weitere Vorlage half nicht: Die Dreiviertelansicht blieb
+# frontal, und am Rücken saß ein Hosenschlitz, auch mit der unteren Bildhälfte allein (gemessen 23.12.2026). Deshalb nennt
+# „Aus dem Foto beschreiben“ die ganze Kleidung (prompt_targets „describe“), und die Karte weist auf fehlende hin.
 TAIL = "No text, no labels, no frames."
 # Karten mit LoRA (seit 1.9.15): Die LoRA bringt Figur und Zeichenstil mit. „A photographic …“ zöge eine gezeichnete
 # Figur zum Foto, „with a calm expression“ nähme ihr das Grinsen, und „the person“ passt nicht zu einem Hasen
@@ -104,6 +110,17 @@ LORA_MAIN = {
     "group": "A wide shot, all of them standing side by side in one row and facing the camera, the whole bodies inside "
              "the frame.",
 }
+# Hauptbild nach einem Foto, wenn die Figur Fotografie bleibt (seit 1.9.16): Bis 1.9.15 stand nirgends, dass das Bild
+# diese Person zeigt
+KEEP_PHOTO = {
+    "person": "Exactly this person: the same face, hair, age, skin tone and body, wearing the same clothes.",
+    "vehicle": "Exactly this vehicle: the same model, shape, color, wheels, wear and parts.",
+    "prop": "Exactly this object: the same shape, material, color and wear.",
+    "group": "Exactly these people with the same faces, hair and clothing.",
+}
+# Wie Figuren eines Stils heißen („a character of a modern 3D animated family film“)
+FIGURE = {"person": "a character", "vehicle": "a vehicle", "prop": "an object", "group": "characters"}
+ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
 # Ansichten, deren Gesicht nach dem Malen nachgerechnet wird, wenn es klein ist (Profil und Rücken findet die
 # Gesichtssuche nicht frontal genug, Gruppen haben zu viele)
 FACE_FIX_ROLES = {("person", "front"), ("person", "three_quarter")}
@@ -129,11 +146,24 @@ def catalog() -> dict[str, Any]:
             "sheet": {"width": SHEET_W, "height": SHEET_H}}
 
 
-def subject_of(card: dict[str, Any]) -> str:
-    """Wie eine Karte im Prompt heißt, wenn ihr Bild mitgeht: „the person from the first image“, mit LoRA „the
-    character …“ (die Figur ist nicht immer ein Mensch)."""
+def subject_of(card: dict[str, Any], drawn: bool = False) -> str:
+    """Wie eine Karte im Prompt heißt, wenn ihr Bild mitgeht: „the person from the first image“, mit LoRA oder einem
+    gezeichneten Stil (drawn) „the character …“ (die Figur ist nicht immer ein Mensch)."""
     kind = card.get("kind") or "person"
-    return "the character" if kind == "person" and card.get("loras") else SUBJECT.get(kind, "the person")
+    return "the character" if kind == "person" and (card.get("loras") or drawn) else SUBJECT.get(kind, "the person")
+
+
+def ordinals(idx: list[int]) -> str:
+    """Referenzbilder, wie FLUX 3 sie anspricht: „the first image“, „the first and second images“ (Zählung ab 0)."""
+    words = [ORDINALS[i] if i < len(ORDINALS) else f"{i + 1}th" for i in idx]
+    if len(words) == 1:
+        return f"the {words[0]} image"
+    return "the " + ", ".join(words[:-1]) + f" and {words[-1]} images"
+
+
+def is_drawn(style: styles.Style | None) -> bool:
+    """Wird die Figur umgestaltet (gezeichnet, animiert …) statt fotografiert?"""
+    return style is not None and not style.photo
 
 
 def lead_in(triggers: list[str], desc: str) -> str:
@@ -168,32 +198,105 @@ def looks_from_training(class_word: str, notes: str) -> str:
     return " ".join(([head[0].upper() + head[1:] + "."] if head else []) + out)
 
 
-def build_prompt(card: dict[str, Any], role: str, with_main: bool, triggers: list[str] | None = None) -> str:
+def _sentence(text: str) -> str:
+    text = text.strip().rstrip(".")
+    return f"{text[0].upper()}{text[1:]}." if text else ""
+
+
+# Was man von hinten nicht sieht (seit 1.9.16): Mit „brown eyes, and large round eyeglasses“ in der Beschreibung malte
+# FLUX 3 einer Figur, die mit dem Rücken zur Kamera saß, ein Gesicht samt Brille auf den Hinterkopf (2 von 2)
+_FRONT_WORD = (r"smiling|grinning|laughing|bearded|freckled|bespectacled|clean-shaven|unshaven|\w+-eyed|\w+-faced|"
+               r"\w+-cheeked")
+_FRONT_ADJECTIVE = re.compile(rf",?\s*\b(?:(?:lightly|slightly|softly|heavily|gently|warmly|faintly)\s+)?(?:{_FRONT_WORD})(?:,\s*|\s+)", re.I)
+_FRONT_PART = re.compile(
+    r"\b(?:eyes?(?!-catching)|eyebrows?|brows?|(?:eye)?lashes|(?:eye|sun)?glasses|spectacles|freckles?|nose|lips?|mouth|"
+    r"teeth|smiles?|grins?|beard|goatee|mou?stache|stubble|(?:chin|jaw|cheeks?)(?!-length)|jawline|cheekbones?|forehead|"
+    r"faces?|facial|gaze|expression|dimples?|wrinkles?|make-?up|lipstick|lenses|"
+    r"Augen?|Augenbrauen|Wimpern|Brille|Sommersprossen?|Nase|Lippen|Mund|Zähne|Lächeln|lächelt|Bart|Schnurrbart|"
+    r"Stoppeln|Kinn|Wangen?|Stirn|Gesicht|Gesichtszüge|Blick|Falten|Grübchen)\b", re.I)
+
+
+def from_behind(text: str) -> str:
+    """Beschreibung einer Figur ohne das, was nur von vorn zu sehen ist: Augen, Brille, Bart, Sommersprossen … Haare,
+    Statur und Kleidung bleiben. Geht nach Satzteilen (Komma, „and“, „with“); bleibt nichts übrig, kommt \"\" zurück,
+    das Referenzbild zeigt die Figur ja."""
+    out = []
+    for sentence in re.split(r"(?<=[.!?])\s+", _FRONT_ADJECTIVE.sub(" ", " " + text.strip()).strip()):
+        parts = re.split(r"((?:[,;]\s*|\s+)(?:and|with|und|mit)\s+|[,;]\s*)", sentence.rstrip(".!? "))
+        kept, dropped, joint = "", False, ""
+        for i in range(0, len(parts), 2):
+            sep, part = parts[i - 1] if i else "", parts[i]
+            belongs = re.search(r"\b(?:with|mit)\b", sep) is not None
+            if _FRONT_PART.search(part) or (dropped and belongs):  # „eyeglasses with clear lenses“: beides weg
+                if belongs and not dropped:
+                    joint = sep  # „a man with a beard and a cap“ → „a man with a cap“
+                dropped = True
+                continue
+            kept += (joint or sep if kept else "") + part
+            dropped, joint = False, ""
+        kept = " ".join(kept.split())
+        if re.search(r"\w", kept):
+            out.append(kept[0].upper() + kept[1:] + ".")
+    return " ".join(out)
+
+
+def build_prompt(card: dict[str, Any], role: str, with_main: bool, triggers: list[str] | None = None,
+                 style: styles.Style | None = None, mine: list[int] | tuple[int, ...] = (),
+                 things: list[tuple[int, str]] | tuple[()] = ()) -> str:
     """Vollständiger englischer Prompt einer Ansicht: Stil, Bildausschnitt, Beschreibung, was gleich bleibt.
     with_main: das gewählte Hauptbild geht als erstes Bild mit (alle Ansichten außer dem Hauptbild selbst).
-    triggers (seit 1.9.15): das Hauptbild rechnet mit der LoRA der Karte, das sind ihre Trigger-Wörter."""
+    triggers (seit 1.9.15): das Hauptbild rechnet mit der LoRA der Karte, das sind ihre Trigger-Wörter.
+    Seit 1.9.16: style = was gilt (styles.resolve: Karte, sonst Projekt; None = Studiofoto), mine = Stellen der Bilder, die
+    die Figur selbst zeigen (Fotos), things = Stellen und Beschreibung mitgegebener Requisiten. Mit Foto und gezeichnetem
+    Stil wird die Person umgestaltet („Redesign the person from the first image as …“) und der Prompt sagt, woran man sie
+    erkennt; ein bloßer Stilsatz davor ließ FLUX 3 beim Foto bleiben (23.12.2026)."""
     kind = card.get("kind") or "person"
     info = role_info(kind, role)
     if info is None:
         raise ValueError(f"{kind}/{role}")
-    own = (card.get("style") or "").strip()
+    style = style or styles.custom(card.get("style"))
+    own = style is not None and not style.film  # eigene Worte statt eines Stils der Liste
+    medium, more = (style.medium, style.more) if style is not None else ("", "")
+    desc = _sentence(card.get("description") or "")
+    if role == "back" and kind in ("person", "group"):
+        desc = from_behind(desc)
     if triggers is not None and not with_main:
-        return " ".join(x for x in (lead_in(triggers, card.get("description") or ""), own.rstrip(".") + "." if own else "",
-                                    LORA_MAIN[kind], "" if own else LORA_STAGE, TAIL) if x)
-    subject = subject_of(card)
-    it = f"{subject} from the first image" if with_main else subject
-    frame = info[2].replace("{It}", it[0].upper() + it[1:]).replace("{it}", it)
-    if with_main and card.get("loras"):
-        frame = frame.replace(" with a calm expression", "")
-    style = own or (LORA_STYLE if with_main and card.get("loras") else STYLE[kind])
-    desc = (card.get("description") or "").strip()
-    parts = [style.rstrip(".") + ".", frame]
-    if desc:
-        parts.append(desc[0].upper() + desc[1:].rstrip(".") + ".")
+        stage = style.stage if style is not None else LORA_STAGE
+        return " ".join(x for x in (lead_in(triggers, card.get("description") or ""), medium, more, LORA_MAIN[kind], stage,
+                                    TAIL) if x)
+    drawn = is_drawn(style)
+    belongs = " ".join(f"{_sentence(ordinals([i]))[:-1]} shows something that belongs to {subject_of(card, drawn)}: "
+                       f"{text.strip().rstrip('.')}." for i, text in things if text.strip())
+    if not drawn:
+        subject = subject_of(card)
+        shown = [0] if with_main else list(mine)
+        it = f"{subject} from {ordinals(shown)}" if shown else subject
+        frame = info[2].replace("{It}", it[0].upper() + it[1:]).replace("{it}", it)
+        if with_main and card.get("loras"):
+            frame = frame.replace(" with a calm expression", "")
+        lead = (medium if own else LORA_STYLE if with_main and card.get("loras") else
+                " ".join(x for x in (medium, more, style.stage) if x) if style is not None else STYLE[kind])
+        keep = (KEEP_ROLE.get((kind, role)) or KEEP[kind]) if with_main else KEEP_PHOTO[kind] if shown else ""
+        return " ".join(x for x in (lead.rstrip(".") + ".", frame, desc, keep, belongs, TAIL) if x)
+    figure = FIGURE[kind]
+    stage = style.stage if not own else "" if re.search(r"\bbackground\b", medium, re.I) else LORA_STAGE
     if with_main:
-        parts.append(KEEP_ROLE.get((kind, role)) or KEEP[kind])
-    parts.append(TAIL)
-    return " ".join(parts)
+        subject = subject_of(card, drawn)
+        it = f"{subject} from the first image"
+        frame = info[2].replace("{It}", it[0].upper() + it[1:]).replace("{it}", it).replace(" with a calm expression", "")
+        film = f"{figure} of {style.film}, " if not own else ""
+        lead = f"Reference picture of {film}in exactly the same style as the first image."
+        medium = styles.without_faces(medium) if own else medium
+        return " ".join(x for x in (lead, medium, more, frame, desc, KEEP_ROLE.get((kind, role)) or KEEP[kind], belongs, stage,
+                                    TAIL) if x)
+    face = style.face if kind in ("person", "group") else ""
+    if mine:
+        # Eigene Worte: Mit „as a character in the following style“ blieb das Gesicht fast ein Foto (23.12.2026)
+        what = f"{figure}, drawn completely anew as part of this kind of artwork" if own else f"{figure} of {style.film}"
+        lead, keep = f"Redesign {SUBJECT[kind]} from {ordinals(list(mine))} as {what}.", styles.LIKENESS[kind]
+    else:
+        lead, keep = f"Design of {figure} {'for this kind of artwork' if own else f'of {style.film}'}.", ""
+    return " ".join(x for x in (lead, medium, face, more, desc, keep, belongs, LORA_MAIN[kind], stage, TAIL) if x)
 
 
 def compose_sheet(images: dict[str, Path], kind: str, out: Path) -> dict[str, Any]:
@@ -209,7 +312,7 @@ def compose_sheet(images: dict[str, Path], kind: str, out: Path) -> dict[str, An
     script = Path(__file__).with_name("video_tools.py")
     proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "compose-sheet",
                            json.dumps({k: str(v) for k, v in images.items()}), kind, str(out), str(SHEET_W),
-                           str(SHEET_H)], capture_output=True, text=True, timeout=300,
+                           str(SHEET_H)], capture_output=True, text=True, errors="replace", timeout=300,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if proc.returncode != 0 or not proc.stdout.strip():
         raise RuntimeError(proc.stderr.strip()[-400:] or "compose-sheet")

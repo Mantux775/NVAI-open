@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import __version__, config, gpu, hardware, registry
+from . import __version__, catalog, config, gpu, hardware, registry
 from .i18n import t
 
 STATE_FILE = config.DATA_DIR / "setup.json"
@@ -53,7 +53,7 @@ def _drives() -> dict[str, dict[str, Any]]:
             "$r | ConvertTo-Json -Compress")
         try:
             proc = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                                  capture_output=True, text=True, timeout=30,
+                                  capture_output=True, text=True, errors="replace", timeout=30,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             data = json.loads(proc.stdout.strip() or "[]")
             for d in data if isinstance(data, list) else [data]:
@@ -236,6 +236,12 @@ def analyze() -> dict[str, Any]:
             findings.append(_finding("ok", "gpu", t(
                 f"{name}: RTX 50 mit FP4-Einheiten, die NVFP4-Fassungen sind hier am schnellsten.",
                 f"{name}: RTX 50 with FP4 units, the NVFP4 versions are fastest here.")))
+        elif sdcpp.gguf_card() and gpu.vendor() == "nvidia":
+            findings.append(_finding("ok", "gpu", t(
+                f"{name}: ohne Tensor-Einheiten. Bilder und Videos rechnen hier am besten mit den GGUF-Modellen über "
+                "Vulkan, Ton und Sprache mit CUDA.",
+                f"{name}: no tensor cores. Images and videos compute best here with the GGUF models through Vulkan, sound "
+                "and speech with CUDA.")))
         elif path in ("int8", "fp16"):
             findings.append(_finding("ok", "gpu", t(f"{name}: Die INT8-Fassungen sind hier am schnellsten.",
                                                     f"{name}: the INT8 versions are fastest here.")))
@@ -286,7 +292,7 @@ def analyze() -> dict[str, Any]:
             'hardware", "Try again" downloads it.'), "repair"))
 
     driver = report._driver()
-    if driver.startswith("NVIDIA "):
+    if driver.startswith("NVIDIA ") and not mode:  # ältere GeForce rechnen über Vulkan, dort gilt die CUDA-Grenze nicht
         try:
             ver = float(driver.split()[1])
             if ver < NVIDIA_MIN_DRIVER:
@@ -388,17 +394,11 @@ def _better_drive(drives: dict[str, dict[str, Any]], current: str) -> dict[str, 
 
 # Aufgaben: Art im Katalog und die Familien in der Reihenfolge der Vorliebe (die besten zuerst, dahinter die
 # Vulkan-Fassungen); "with" = Aufgabe, zu der sie gehört (Startbilder zum Video)
+# Aufgaben und die Familien dafür, die beste zuerst: catalog.PREFERRED
 TASKS: dict[str, dict[str, Any]] = {
-    "video": {"kind": "video", "families": ["ltx25", "ltx25_gguf", "wan22", "wan22_gguf", "wan"]},
-    "start_images": {"kind": "image", "families": ["flux3", "flux2_klein", "flux3_gguf", "krea2", "qwenimage"],
-                     "with": "video"},
-    "image": {"kind": "image", "families": ["qwenimage", "flux3", "krea2", "moss_image", "flux2_klein", "zimage_turbo",
-                                            "sdxl"]},
-    "music": {"kind": "audio", "families": ["stable_audio3", "stable_audio"]},
-    "sfx": {"kind": "audio", "families": ["stable_audio", "stable_audio3"]},
-    "speech": {"kind": "speech", "families": ["qwen3_tts"]},
-    "photo": {"kind": "upscale", "families": ["seedvr2"]},
-}
+    task: {"kind": catalog.PURPOSE_KIND[task], "families": list(catalog.PREFERRED[task]),
+           **({"with": "video"} if task == "start_images" else {})}
+    for task in ("video", "start_images", "image", "music", "sfx", "speech", "photo")}
 
 
 def _title(task: str) -> str:
@@ -411,14 +411,12 @@ def _title(task: str) -> str:
 
 
 AUTO_TASKS = ("video", "start_images", "image", "music", "sfx", "speech")
-# Typischer Auftrag länger als das (Sekunden, hardware.estimates): dann das schnellste empfohlene Modell unter der
-# Grenze vorziehen. Auf einer RX 7600 mit 8 GB lag Qwen-Image INT8 bei geschätzt 35 min je Bild, FLUX.2 Klein über
-# Vulkan bei unter einer Minute.
-CEILING_S = {"image": 300, "start_images": 300, "music": 600, "sfx": 300, "speech": 300}
 
 
-def _skip(task: str, m: Any, fp4: bool) -> bool:
+def _skip(task: str, m: Any, fp4: bool, radeon: bool = True) -> bool:
     mid = m.id
+    if "AMD Radeon" in m.name and not radeon:
+        return True  # FP8- und bf16-Fassungen für Radeons: auf NVIDIA größer und langsamer als INT8 (seit 1.9.16)
     if "lightning" in mid or mid.endswith("-base") or "flux3-klein-base" in mid:
         return True
     if "nvfp4" in mid and not fp4:
@@ -439,27 +437,18 @@ def plan() -> dict[str, Any]:
     typischer Zeit (hardware.estimates)."""
     models = registry.list_models()
     est = hardware.estimates(models)
-    fp4 = hardware.profile().get("path") == "fp4"
+    prof = hardware.profile()
+    fp4, radeon = prof.get("path") == "fp4", prof.get("vendor") != "nvidia"
     out: list[dict[str, Any]] = []
     for task, spec in TASKS.items():
         fams = spec["families"]
         cands = [m for m in models if m.kind == spec["kind"] and m.usable is not False and m.family in fams
-                 and not _skip(task, m, fp4)]
+                 and not _skip(task, m, fp4, radeon)]
 
         def rank(m: Any) -> tuple[Any, ...]:
-            return (not m.recommended, fams.index(m.family), not m.installed, m.size_gb or 0)
-
-        def slow(m: Any) -> bool:
-            e = est.get(m.id) or {}
-            return bool(e.get("seconds")) and e["seconds"] > CEILING_S.get(task, 10 ** 9)
+            return registry.preference(m, task), not m.installed, m.size_gb or 0
 
         cands.sort(key=rank)
-        if cands and slow(cands[0]):
-            quick = sorted((m for m in cands if m.recommended and not slow(m)),
-                           key=lambda m: (est.get(m.id) or {}).get("seconds") or 10 ** 9)
-            if quick:
-                cands.remove(quick[0])
-                cands.insert(0, quick[0])
         if not cands:
             out.append({"task": task, "title": _title(task), "model": None,
                         "reason": t("Auf dieser Karte nicht verfügbar.", "Not available on this card.")})

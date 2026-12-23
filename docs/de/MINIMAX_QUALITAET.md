@@ -71,8 +71,9 @@ Nahaufnahme allein.
   [Open-H3-Regenerate-2K](https://huggingface.co/Efficient-Large-Model/Open-H3-Regenerate-2K).
 - **Lizenz des Refiners:** MiniMax H3 Community License. NVIDIA hat zwei weitere LoRAs eingerechnet (LightX2V Turbo und
   LMS Sharp), die eigenen Lizenzen folgen; vor kommerziellem Einsatz prüfen.
-- **Grenzen:** gemessen bis 5,2 s, in 16:9 und mit INT8 in beiden Durchgängen. Andere Formate behalten rund 2 Megapixel in
-  ihrem Seitenverhältnis, ungemessen. Mit weniger als 40 GB Arbeitsspeicher bleibt ein Durchgang vorgewählt.
+- **Grenzen:** gemessen bis 5,2 s, in 16:9 und mit INT8 in beiden Durchgängen. Hochformat (1056 × 1920) läuft,
+  auch „Finalisieren“, ausprobiert aber nur mit einem Clip von 2,3 s. Andere Formate behalten rund 2 Megapixel in ihrem
+  Seitenverhältnis, ungemessen. Mit weniger als 40 GB Arbeitsspeicher bleibt ein Durchgang vorgewählt.
 
 <details>
 <summary>Dasselbe mit tela 0.5.26 auf der Kommandozeile</summary>

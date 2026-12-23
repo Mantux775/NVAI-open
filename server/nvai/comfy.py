@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import random
+import re
 import shutil
 import subprocess
 import sys
@@ -23,7 +23,7 @@ import websockets
 
 from urllib.parse import urlparse
 
-from . import config, gpu, logtail
+from . import cleanup, config, gpu, logtail
 from .i18n import t
 
 ProgressCb = Callable[[float, str], None]
@@ -46,7 +46,8 @@ EXT_KIND = {
     # Kamera- und Schnittformate (seit 1.9.3: eine hochgeladene MOV-Aufnahme galt sonst als Bild, Greenscreen und die
     # anderen Video-Werkzeuge lehnten sie ab)
     ".mov": "video", ".m4v": "video", ".avi": "video", ".mxf": "video", ".mts": "video", ".m2ts": "video",
-    ".mpg": "video", ".mpeg": "video", ".wmv": "video",
+    ".mpg": "video", ".mpeg": "video", ".wmv": "video", ".flv": "video", ".ts": "video", ".m2v": "video", ".vob": "video",
+    ".dv": "video",  # so viele wie db.UPLOAD_VIDEO (seit 1.9.16)
     ".glb": "mesh", ".gltf": "mesh", ".obj": "mesh", ".ply": "mesh", ".stl": "mesh",
 }
 
@@ -59,19 +60,19 @@ def _explain(message: str) -> str:
     """Haengt an bekannte ComfyUI-Fehler eine verwertbare Erklaerung an."""
     if "clip input is invalid" in message.lower():
         return f"{message}\n\n" + t(
-            "Das bedeutet fast immer: Der Checkpoint enthaelt keinen Text-Encoder und "
+            "Das bedeutet fast immer: Der Checkpoint enthält keinen Text-Encoder und "
             "braucht ihn als separate Datei. Betrifft reine Diffusion-Modelle wie Chroma. "
-            "Im Katalog muss der Eintrag dann 'text_encoders' und 'vae' mitfuehren.",
+            "Im Katalog muss der Eintrag dann 'text_encoders' und 'vae' mitführen.",
             "This almost always means: the checkpoint contains no text encoder and "
             "needs it as a separate file. Affects pure diffusion models such as Chroma. "
             "The catalog entry must then include 'text_encoders' and 'vae'.",
         )
     if "not in list" in message and "ckpt_name" in message:
         return f"{message}\n\n" + t(
-            "ComfyUI sieht die Modelldatei nicht. Liegt sie im richtigen Unterordner "
-            "von external/comfyui/models/? Nach einem Download hilft ein Neuladen der Liste.",
-            "ComfyUI cannot see the model file. Is it in the right subfolder "
-            "of external/comfyui/models/? After a download, reloading the list helps.",
+            "ComfyUI sieht die Modelldatei nicht. Liegt sie im richtigen Unterordner des Modellordners "
+            "(„Modelle“ → „Speicherorte“)? Nach einem Download hilft ein Neuladen der Liste.",
+            "ComfyUI cannot see the model file. Is it in the right subfolder of the models folder "
+            "(“Models” → “Storage locations”)? After a download, reloading the list helps.",
         )
     return message
 
@@ -260,10 +261,9 @@ class Backend:
         mode = gpu.cpu_mode()
         py = comfy_python()
         if not py.exists():
-            raise RuntimeError(t(
-                f"ComfyUI-venv fehlt: {py}\nBitte scripts/setup_comfyui.ps1 ausfuehren.",
-                f"ComfyUI venv missing: {py}\nPlease run scripts/setup_comfyui.ps1.",
-            ))
+            from . import failure, folders
+            raise failure.Explained(t("ComfyUI ist nicht eingerichtet. ", "ComfyUI is not set up. ")
+                                    + folders.setup_hint("comfyui") + "\n\n" + t(f"Es fehlt: {py}", f"Missing: {py}"))
         config.ensure_dirs()
         _install_nodes()
         log = self.log_path.open("a", encoding="utf-8", errors="replace")
@@ -380,12 +380,13 @@ class Backend:
         if reason := await asyncio.to_thread(card_change.blocker):  # andere Karte als bei der Einrichtung (seit 1.9.15)
             raise RuntimeError(reason)
         self.start()
-        ready = await self.wait_until_ready()
-        if not ready:
-            raise RuntimeError(t(
-                f"ComfyUI ({self.key}) kam nicht hoch. Letzte Logzeilen:\n{self.log_tail(15)}",
-                f"ComfyUI ({self.key}) did not come up. Last log lines:\n{self.log_tail(15)}",
-            ))
+        if not await self.wait_until_ready():
+            raise self.not_started()
+
+    def not_started(self) -> RuntimeError:
+        from . import failure
+        ended = self._proc is None or self._proc.poll() is not None
+        return failure.Explained(failure.not_started("ComfyUI", logtail.last_run(self.log_path), ended))
 
     async def free_memory(self) -> None:
         """Modelle aus dem VRAM werfen -- vor dem Umschalten auf den 3D-Worker."""
@@ -629,6 +630,29 @@ class _Deadline:
         return t(f"{mins} min ohne Fortschritt", f"{mins} min without progress")
 
 
+def _rejected(body: str) -> str:
+    """ComfyUI nimmt einen Graphen nicht an: der Wert, der nicht passt, statt 500 Zeichen JSON."""
+    errors: list[tuple[str, str]] = []
+    said = ""
+    try:
+        d = json.loads(body)
+        said = str((d.get("error") or {}).get("message") or "")
+        errors = [(str(e.get("type")), str(e.get("details") or e.get("message") or ""))
+                  for n in (d.get("node_errors") or {}).values() for e in n.get("errors") or []]
+    except (ValueError, AttributeError, TypeError):
+        pass
+    missing = [m.group(1) for kind, text in errors if kind == "value_not_in_list"
+               and (m := re.match(r"\w+: '([^']+\.(?:safetensors|sft|gguf|ckpt|pth?|bin))' not in", text))]
+    if missing:
+        names = ", ".join(dict.fromkeys(missing))
+        return t(f"ComfyUI sieht diese Modelldatei nicht: {names}. Liegt sie im richtigen Unterordner des Modellordners "
+                 "(„Modelle“ → „Speicherorte“)? Fehlt sie, das Modell unter „Modelle“ noch einmal laden.",
+                 f"ComfyUI does not see this model file: {names}. Is it in the right subfolder of the models folder "
+                 "(\"Models\" → \"Storage locations\")? If it is missing, download the model again under \"Models\".")
+    what = "; ".join(dict.fromkeys(x[:300] for _, x in errors if x)) or said or body[:500]
+    return t(f"ComfyUI nimmt den Auftrag so nicht an: {what}", f"ComfyUI does not accept the job like this: {what}")
+
+
 async def _execute(
     workflow: dict[str, Any],
     on_progress: ProgressCb | None,
@@ -661,8 +685,7 @@ async def _execute(
                 f"{base_url}/prompt", json={"prompt": workflow, "client_id": client_id}
             )
             if r.status_code != 200:
-                raise RuntimeError(t(f"ComfyUI lehnte den Workflow ab: {r.text[:500]}",
-                                     f"ComfyUI rejected the workflow: {r.text[:500]}"))
+                raise RuntimeError(_rejected(r.text))
             prompt_id = r.json()["prompt_id"]
 
         outputs: list[dict[str, Any]] = []
@@ -715,7 +738,10 @@ async def _execute(
             now = loop.time()
             why = deadline.reason(now)
             took = now - deadline.start
-            raise RuntimeError(t(f"Timeout nach {took:.0f} s ({why})", f"Timeout after {took:.0f} s ({why})")) from exc
+            raise RuntimeError(t(f"Nach {took / 60:.0f} min abgebrochen ({why}). Lief nebenbei etwas auf der Grafikkarte? "
+                                 "Noch einmal starten; ein kleineres Format oder ein kürzerer Clip rechnet schneller.",
+                                 f"Stopped after {took / 60:.0f} min ({why}). Was something else using the graphics card? "
+                                 "Start again; a smaller size or a shorter clip computes faster.")) from exc
         except asyncio.CancelledError:
             await _drop_prompt(base_url, prompt_id)  # auch ein noch wartender Lauf soll nicht spaeter rechnen
             raise
@@ -785,7 +811,7 @@ async def _collect(images: list[dict[str, Any]], move: bool = False) -> list[Pat
             if img.get("type") == "temp":
                 continue
             src = config.COMFY_ROOT / "output" / (img.get("subfolder") or "") / img["filename"]
-            dest = config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_{img['filename']}"
+            dest = cleanup.expect(config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_{img['filename']}")
             if src.exists():
                 (shutil.move if move else shutil.copy2)(src, dest)
             else:

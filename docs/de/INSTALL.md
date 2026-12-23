@@ -39,16 +39,18 @@ Das Setup prüft Grafikkarte und Treiber und warnt, wenn es keine passende Karte
 
 - **AMD Radeon:** Findet das Setup eine Radeon und keine NVIDIA-Karte, installiert es PyTorch mit ROCm 10 aus AMDs
   Paketen, prüft das mit einer kleinen Rechnung auf der Karte und nimmt ROCm 7.2.1, wenn das scheitert. Unter
-  „Modelle“ zeigt „Für deine Karte“ die passenden Fassungen: FP8 und bf16 auf einer Radeon RX 9000, INT8 auf anderen
-  Radeons. 3D braucht NVIDIA. Auf einer RX 6000, 7000 oder 9000 ist noch nichts gemessen, Rückmeldungen in
-  [#2](https://github.com/Mantux775/NVAI-open/issues/2) helfen deshalb sehr; eine echte RX 5700 XT läuft über Vulkan,
+  „Modelle“ zeigt „Für deine Karte“ die passenden Fassungen: FP8 und bf16 auf einer Radeon RX 9000 mit 16 GB,
+  INT8 auf anderen Radeons. 3D braucht NVIDIA. Berichtet ist bisher eine RX 9060 XT 16 GB: LTX-2.5 mit Ton, 5 s in
+  1280 × 704, in 409 s und Wan 2.2 A14B, 5 s in 1280 × 720, in 489 s. Von einer RX 6000 oder 7000 ist noch nichts bekannt,
+  Rückmeldungen in [#2](https://github.com/Mantux775/NVAI-open/issues/2) helfen deshalb sehr; eine echte RX 5700 XT läuft über Vulkan,
   siehe unten. `install-runtime.ps1 -Gpu amd|nvidia` oder `-Rocm 10.0|7.2` erzwingt eine Wahl. Radeons mit 8 GB
-  bekommen zusätzlich die GGUF-Modelle der Vulkan-Karten (FLUX.2 Klein 4B, Z-Image Turbo, Wan 2.2 TI2V), weil die
+  bekommen zusätzlich die GGUF-Modelle der Vulkan-Karten (FLUX.2 Klein 4B, Z-Image Turbo, FLUX 3 Klein,
+  LTX-2.5 mit Ton, Wan 2.2 TI2V), weil die
   INT8-Fassungen nicht in ihren Speicher passen; diese wenigen rechnen über Vulkan, alles andere bleibt bei ROCm.
   NVAI-open startet ComfyUI auf einer Radeon ohne gepinnten Speicher und ohne seinen Modell-Compiler, beides machte in
   [#5](https://github.com/Mantux775/NVAI-open/issues/5) Fehler. Weitere Startoptionen zum Testen gehören in
   `comfy_start.json` im Datenordner, etwa `{"args": ["--disable-dynamic-vram"]}`. LTX-2.5 ist auf einer Radeon in
-  1280 × 704 vorgewählt (5 Sekunden dauern auf einer RX 9060 XT rund 6 Minuten); 1080p bleibt wählbar. Die
+  1280 × 704 vorgewählt (5 Sekunden dauern auf einer RX 9060 XT rund 7 Minuten); 1080p bleibt wählbar. Die
   schnellsten Einstellungen für die eigene Karte findet
   [`scripts/amd_measure.py`](https://github.com/Mantux775/NVAI-open/blob/main/scripts/amd_measure.py): Es misst
   dieselben kurzen Aufträge mit mehreren Startkonfigurationen, schreibt eine Tabelle und legt die eigene Datei zurück.
@@ -105,7 +107,8 @@ Scheitert der letzte Schritt, zeigt das Setup den Pfad zu `install.log`. Später
 
 1. **NVAI-open** im Startmenü öffnen. Der Browser zeigt die App unter `http://127.0.0.1:8100`. Sie startet auf
    Englisch; die Liste oben rechts stellt auf Deutsch, 简体中文, Français oder Türkçe um.
-2. Wählen, was du machen möchtest; NVAI-open lädt die Modelle dafür. Später prüft **„Einrichten“** oben deinen Rechner
+2. Wählen, was du machen möchtest; NVAI-open lädt die Modelle dafür. Später prüft **„Einrichten …“** im Klappmenü der
+   Speicher-Anzeige oben (auf den Balken klicken) deinen Rechner
    (auch, wie schnell das Laufwerk deiner Modelle ist) und richtet die Modelle für weitere Aufgaben ein
    ([Einrichtungsassistent](MODELLE.md#einrichtungsassistent-seit-150)). Alle Modelle stehen auch unter **„Modelle“**,
    als *empfohlen* markiert, wenn sie zu deiner Grafikkarte passen.
@@ -143,8 +146,11 @@ markiert:
 | Grafikkarte | Bilder | Video | Fotos (schärfen) |
 |---|---|---|---|
 | RTX 50 | Qwen-Image-2512, FLUX 3 Image Klein und Krea 2 in NVFP4, MOSS-Image INT8 | LTX-2.5 NVFP4 | SeedVR2 7B NVFP4 |
-| RTX 20, 30, 40 | dieselben in INT8, dazu Z-Image INT8 | LTX-2.5 INT8 | SeedVR2 7B INT8 |
-| Radeon RX 9000 | FP8- und bf16-Fassungen | LTX-2.5 INT8 | SeedVR2 7B FP8 |
+| RTX 20, 30, 40 | dieselben in INT8, dazu Z-Image INT8 | LTX-2.5 W4A8 auf RTX 30/40 bis 16 GB, sonst INT8 | SeedVR2 7B INT8 |
+| Radeon RX 9000 mit 16 GB | FP8- und bf16-Fassungen | LTX-2.5 INT8 | SeedVR2 7B FP8 |
+| Andere Radeons ab der RX 6600 | INT8-Fassungen; mit 8 GB auch die GGUF-Modelle der nächsten Zeile | LTX-2.5 INT8 | SeedVR2 7B INT8 |
+| Ältere Radeons, Intel Arc, GeForce GTX 900 und 1000 (Vulkan) | FLUX.2 Klein 4B und Z-Image Turbo (GGUF), SDXL; ab 15 GB auch FLUX 3 Klein (GGUF) | LTX-2.5 mit Ton (GGUF, ab 32 GB Arbeitsspeicher), Wan 2.2 TI2V 5B (GGUF) | noch nicht |
+| GeForce GTX 16 | dieselben GGUF-Modelle über Vulkan | dieselben | SeedVR2 7B INT8 |
 
 Für 3D bringt die vollständige Installation TripoSG mit. TRELLIS.2 (mit Texturen) braucht eine Installation aus dem
 Quelltext (siehe [Optional: 3D-Worker](#optional-3d-worker)).
@@ -174,7 +180,7 @@ Lizenz und Inhalt einer LoRA stehen nur auf ihrer Seite; dort prüfen, bevor du 
 einen neuen Ordner, „NVAI-open jetzt neu starten“ übernimmt ihn. Vorhandene Dateien bleiben, wo sie sind: Zum
 Mitnehmen NVAI-open beenden, die Dateien verschieben und wieder starten. Die Modelle gehören auf eine interne SSD: Auf
 einem USB-Laufwerk oder einer Festplatte dauert das Laden eines großen Modells Minuten. Der Einrichtungsassistent
-(**„Einrichten“** oben) misst das Laufwerk.
+(**„Einrichten …“** im Klappmenü der Speicher-Anzeige oben) misst das Laufwerk.
 
 ### Abbrechen
 

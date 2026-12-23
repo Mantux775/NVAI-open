@@ -22,7 +22,7 @@ from typing import Any
 
 from pathlib import Path
 
-from . import config, display
+from . import config, display, memo
 from .i18n import t
 
 # Ergebnis kurz halten: die Karte wechselt nicht waehrend der Laufzeit, aber ein
@@ -48,7 +48,7 @@ def _nvidia() -> list[dict[str, Any]]:
     try:
         out = subprocess.run(
             [exe, "--query-gpu=index,name,memory.total,compute_cap", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=8, check=True,
+            capture_output=True, text=True, errors="replace", timeout=8, check=True,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         ).stdout.strip()
     except (subprocess.SubprocessError, OSError):
@@ -86,7 +86,7 @@ def _nvidia_pcie(exe: str) -> dict[int, dict[str, Any]]:
         out = subprocess.run(
             [exe, "--query-gpu=index,pcie.link.gen.max,pcie.link.width.current",
              "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=8, check=True,
+            capture_output=True, text=True, errors="replace", timeout=8, check=True,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         ).stdout.strip()
     except (subprocess.SubprocessError, OSError):
@@ -101,6 +101,48 @@ def _nvidia_pcie(exe: str) -> dict[int, dict[str, Any]]:
         info[int(parts[0])] = {"pcie_gen": gen, "pcie_width": width,
                                "pcie_gbps": round(gbps * width, 1) if gbps else None}
     return info
+
+
+# Der mitgelieferte PyTorch-Bau (CUDA 13.0) hat Rechenkerne ab Compute Capability 7.5: GTX 16, RTX 20 und neuer. Auf
+# GTX 900, GTX 10, den Titan bis zur Titan V, Quadro K/M/P/GV100 und Tesla K/M/P/V100 startete ComfyUI bis 1.9.15 ganz
+# normal, dann brach jeder Auftrag ab („no kernel image is available for execution on the device“). Seit 1.9.16 rechnen
+# sie ueber Vulkan wie eine RX 580 (cpu_mode, reason "nvidia_unsupported"). Dieselbe Regel steht in
+# packaging\windows\install-runtime.ps1 (Test-OldNvidia) und nvai-setup.iss (CudaOk).
+CUDA_MIN_CAP = 7.5
+# Compute Capability nach dem Namen, wenn nvidia-smi sie nicht nennt; das erste Muster gewinnt
+NVIDIA_CAPS: list[tuple[str, float]] = [
+    (r"\bAda\b", 8.9),  # RTX 500 bis 6000 Ada
+    (r"RTX\s*PRO\s*\d{3,4}", 12.0),  # RTX PRO 500 bis 6000 (Blackwell)
+    (r"Quadro\s*RTX|TITAN\s*RTX|\bT(?:4|\d{3,4})\b", 7.5),  # Turing: Quadro RTX 3000 bis 8000, T400 bis T2000
+    (r"RTX\s*A\d{3,4}", 8.6),  # RTX A400 bis A6000
+    (r"RTX\s*50\d{2}", 12.0), (r"RTX\s*40\d{2}", 8.9), (r"RTX\s*30\d{2}|RTX\s*2050|MX\s*570", 8.6),
+    (r"RTX\s*20\d{2}|GTX\s*16\d{2}|MX\s*[45]50", 7.5),
+    (r"TITAN\s*V\b|GV100|V100", 7.0),
+    (r"GTX?\s*10\d{2}|TITAN\s*Xp?\b|Quadro\s*G?P\d+|Tesla\s*P\d+|MX\s*[1-3]\d{2}", 6.1),
+    (r"GTX\s*9\d{2}|GTX\s*750|Quadro\s*M\d+|Tesla\s*M\d+|\b9[1-4]0MX?\b", 5.2),
+    (r"GTX?\s*[4-8]\d{2}|TITAN|Quadro\s*K?\d{3,4}|Tesla\s*[CK]\d+|\bNVS\b", 3.5),
+]
+
+
+def nvidia_unsupported(card: dict[str, Any]) -> bool:
+    """GeForce, Titan, Quadro oder Tesla, auf der der mitgelieferte PyTorch-Bau nicht rechnet (aelter als GTX 16 und
+    RTX 20)? Unbekannte Namen gelten als neu."""
+    if card.get("vendor") != "nvidia":
+        return False
+    cap = card.get("compute_cap") or _cap_by_name(str(card.get("name") or ""))
+    return cap is not None and cap < CUDA_MIN_CAP
+
+
+def no_tensor_cores(card: dict[str, Any]) -> bool:
+    """GeForce GTX 16, MX450/MX550 und die kleinen T-Karten (T400 bis T2000): CUDA ja, aber keine Tensor-Einheiten. ComfyUI
+    rechnet sie in FP32, die großen INT8-Modelle bräuchten dort über eine Stunde je Bild (seit 1.9.16)."""
+    return card.get("vendor") == "nvidia" and bool(
+        re.search(r"GTX\s*16\d{2}|MX\s*[45]50|\bT\d{3,4}\b", str(card.get("name") or ""), re.IGNORECASE))
+
+
+def has_cuda() -> bool:
+    """Rechnet PyTorch hier mit CUDA auf der Karte? Fuer alles, was nur dort laeuft (Training, Jeveration, 3D)."""
+    return vendor() == "nvidia" and cpu_mode() is None
 
 
 # AMD-Architektur (gfx-Ziel) aus dem Kartennamen; die Treiberdaten in der Registry nennen sie nicht. Danach richten
@@ -176,22 +218,26 @@ def rocm_optional() -> dict[str, Any] | None:
     return note
 
 
+@memo.once
 def cpu_mode() -> dict[str, Any] | None:
     """Rechnet ComfyUI ohne CUDA/ROCm? {"reason", "cards"} oder None. reason "amd_unsupported": alle eigenen Radeons
     (ohne eigene: alle) sind ohne ROCm unter Windows und es steckt keine NVIDIA im Rechner; "no_gpu_compute": das Setup
     fand keine Karte, auf der PyTorch rechnet, und richtete PyTorch fuer den Prozessor ein (DATA_DIR/gpu_mode.json);
-    "no_cuda_rocm" (seit 0.5.35): eine Karte ohne CUDA und ROCm, etwa Intel Arc; "rocm_optional" (seit 0.5.38): RX 5000
-    oder RX 6500/6400 mit eingerichtetem ROCm, das unter „Deine Hardware“ nicht gewaehlt ist (rocm_optional);
+    "no_cuda_rocm" (seit 0.5.35): eine Karte ohne CUDA und ROCm, etwa Intel Arc; "nvidia_unsupported" (seit 1.9.16): eine
+    GeForce, die aelter ist als GTX 16 und RTX 20 (nvidia_unsupported); "rocm_optional" (seit 0.5.38): RX 5000 oder
+    RX 6500/6400 mit eingerichtetem ROCm, das unter „Deine Hardware“ nicht gewaehlt ist (rocm_optional);
     "needs_setup" (seit 1.9.15): Im Rechner steckt eine andere Karte als bei der Einrichtung, PyTorch passt nicht zu ihr
     (card_change.py). Liegt die Vulkan-Engine schon da, rechnet sie bis zur Umstellung.
 
-    Bilder (SDXL) und Videos (Wan 2.1 1.3B) rechnen dann ueber die Vulkan-Engine auf der Karte, wenn das Setup sie
-    einrichten konnte (sdcpp.py; DirectML ist seit 0.5.35 raus), alles andere aus ComfyUI auf dem Prozessor."""
+    Bilder und Videos (die GGUF-Modelle, SDXL, Wan 2.1 1.3B) rechnen dann ueber die Vulkan-Engine auf der Karte, wenn das
+    Setup sie einrichten konnte (sdcpp.py), Ton und Stimme ueber audio.cpp, alles andere aus ComfyUI auf dem Prozessor."""
     mode: dict[str, Any] | None = None
     cards = list_gpus()
     saved = _gpu_mode_note()
     if cards and cards[0]["vendor"] == "intel":
         return {"reason": "no_cuda_rocm", "cards": [str(c["name"]) for c in cards]}
+    if cards and all(nvidia_unsupported(c) for c in cards):
+        return {"reason": "nvidia_unsupported", "cards": [str(c["name"]) for c in cards]}
     from . import card_change
     if card_change.pending():
         return {"reason": "needs_setup", "cards": [str(c["name"]) for c in cards]}
@@ -254,24 +300,23 @@ def rdna(arch: str | None) -> int | None:
 def _windows_cards() -> list[dict[str, Any]]:
     """Karten ohne Antwort von nvidia-smi, aus den Treiberdaten der vorhandenen Geraete (display.py), je Rechner nur ein
     Hersteller: eigene Radeon mit ROCm, eigene Intel Arc, andere eigene Radeon, zuletzt die Radeon im Prozessor (eine APU
-    allein, etwa Ryzen AI Max, bleibt). Eingebaute Intel-Grafik steht nie hier, auf ihr rechnet NVAI-open nicht.
+    allein, etwa Ryzen AI Max, bleibt). Eingebaute Intel-Grafik steht nie hier, auf ihr rechnet NVAI-open nicht. Eine
+    aeltere GeForce (nvidia_unsupported) steht wie in _first_vendor hinter Radeon mit ROCm und Arc.
 
     Die eigene Karte geht vor, weil ein Ryzen 7000/9000 eine kleine Radeon mitbringt: ComfyUI soll nicht dort rechnen,
     und comfy-kitchen schaltet seine schnellen Kernel ab, sobald eine RDNA2-Karte sichtbar ist. Neben einer Arc hielt
     NVAI-open bis 1.9.14 diese Radeon fuer die Karte. Die Reihenfolge entspricht der, in der ROCm zaehlt, nur wenn keine
     anderen Grafikkarten dazwischenliegen."""
     found = [a for a in display.adapters() if a["usable"]]
-    nvidia = [a for a in found if a["vendor"] == "nvidia"]
-    if nvidia:
-        # nvidia-smi antwortet gerade nicht (Zeitueberschreitung, Treiber frisch eingespielt), die Karte steckt aber:
-        # nie auf die Radeon im Prozessor ausweichen
-        if _cache and _cache[0].get("vendor") == "nvidia":
-            return _cache
-        return [_card(i, a) for i, a in enumerate(nvidia)]
+    nvidia = [_card(i, a) for i, a in enumerate(a for a in found if a["vendor"] == "nvidia")]
     amd = [a for a in found if a["vendor"] == "amd"]
     own = [a for a in amd if _is_discrete(a["name"])]
     rocm = [a for a in own if not amd_unsupported(a["name"]) and amd_arch(a["name"]) not in AMD_EXPERIMENTAL]
     arc = [a for a in found if a["vendor"] == "intel" and is_arc(a["name"])]
+    if nvidia and (not (rocm or arc) or not all(nvidia_unsupported(c) for c in nvidia)):
+        # nvidia-smi antwortet gerade nicht (Zeitueberschreitung, Treiber frisch eingespielt), die Karte steckt aber:
+        # nie auf die Radeon im Prozessor ausweichen
+        return _cache if _cache and _cache[0].get("vendor") == "nvidia" else nvidia
     return [_card(i, a) for i, a in enumerate(own if rocm else arc or own or amd)]
 
 
@@ -286,10 +331,8 @@ def _card(index: int, a: dict[str, Any]) -> dict[str, Any]:
 
 
 def _cap_by_name(name: str) -> float | None:
-    """CUDA compute capability nach der Reihe, wenn nvidia-smi sie nicht nennt."""
-    import re
-    series = re.search(r"\b(?:RTX|GTX)\s*(?:PRO\s*)?(\d{2})\d{2}\b", name, re.IGNORECASE)
-    return {"50": 12.0, "40": 8.9, "30": 8.6, "20": 7.5, "16": 7.5, "10": 6.1}.get(series.group(1)) if series else None
+    """CUDA compute capability nach dem Namen (NVIDIA_CAPS), wenn nvidia-smi sie nicht nennt; None = unbekannt."""
+    return next((cap for pattern, cap in NVIDIA_CAPS if re.search(pattern, name or "", re.IGNORECASE)), None)
 
 
 def is_arc(name: str) -> bool:
@@ -354,7 +397,7 @@ def hip_devices(python: str | None = None) -> dict[str, Any] | None:
     if not Path(python).exists():
         return None
     try:
-        out = subprocess.run([python, "-c", HIP_PROBE], capture_output=True, text=True, timeout=120,
+        out = subprocess.run([python, "-c", HIP_PROBE], capture_output=True, text=True, errors="replace", timeout=120,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
         result = json.loads(out.strip().splitlines()[-1])
     except (subprocess.SubprocessError, OSError, ValueError, IndexError):
@@ -378,10 +421,10 @@ def hip_main_device() -> int | None:
 
 
 def list_gpus(force: bool = False) -> list[dict[str, Any]]:
-    """Alle nutzbaren Karten eines Herstellers. NVIDIA hat Vorrang: steckt eine NVIDIA-Karte im
+    """Alle nutzbaren Karten eines Herstellers. NVIDIA hat Vorrang: steckt eine NVIDIA-Karte ab GTX 16 im
     Rechner, rechnet NVAI-open mit CUDA, und eine zusaetzliche Radeon (etwa die integrierte
-    Grafik) spielt keine Rolle. Danach Radeon und Intel Arc (_windows_cards). Seit 1.9.15 geht die eigene
-    Wahl vor (chosen_vendor), solange eine Karte dieses Herstellers im Rechner steckt."""
+    Grafik) spielt keine Rolle. Danach Radeon und Intel Arc (_windows_cards, _first_vendor). Seit 1.9.15 geht die
+    eigene Wahl vor (chosen_vendor), solange eine Karte dieses Herstellers im Rechner steckt."""
     global _cache, _cached_at, _choices
     if not force and _cache is not None and time.time() - _cached_at < _TTL:
         return _cache
@@ -394,6 +437,8 @@ def list_gpus(force: bool = False) -> list[dict[str, Any]]:
                                                               _nvidia() or _windows_cards())
     else:
         cards = _nvidia() or _windows_cards()
+        if not want and cards and all(nvidia_unsupported(c) for c in cards) and sys.platform == "win32":
+            cards = _first_vendor(choices()) or cards  # neben einer GTX 1080 rechnet eine Arc oder RX 7900 schneller
     sim = _simulated()
     if sim and cards:
         # Testschalter: die erste Karte mehrfach melden, damit sich die Mehrkarten-Pfade
@@ -406,12 +451,14 @@ def list_gpus(force: bool = False) -> list[dict[str, Any]]:
 def choices() -> list[dict[str, Any]]:
     """Alle eigenen Karten im Rechner, auch von verschiedenen Herstellern, fuer „Auf welcher Karte rechnen?“ (seit 1.9.15;
     Nutzer 22.12.2026: „bei multi gpu soll ich auch auswählen können auf welchem“). index zaehlt je Hersteller wie in
-    list_gpus. Die Grafik im Prozessor fehlt, auf ihr rechnet NVAI-open nur, wenn es nichts anderes gibt."""
+    list_gpus. Die Grafik im Prozessor fehlt, auf ihr rechnet NVAI-open nur, wenn es nichts anderes gibt; ebenso eine
+    aeltere GeForce neben einer mit CUDA (das Setup richtet NVIDIA-Karten nur gemeinsam ein)."""
     global _choices
     if _choices[0] and time.time() - _choices[0] < _TTL:
         return _choices[1]
     if simulated_card():
-        cards = _simulated_cards()
+        every = _simulated_cards()
+        cards = [c for c in every if not (c["vendor"] == "amd" and is_integrated(c["name"]))] or every
     elif sys.platform != "win32":
         cards = _nvidia()
     else:
@@ -421,6 +468,8 @@ def choices() -> list[dict[str, Any]]:
         own = [a for a in by["amd"] if _is_discrete(a["name"])] or by["amd"]
         cards = cards + [_card(i, a) for i, a in enumerate(own) if not is_integrated(a["name"])]
         cards = cards + [_card(i, a) for i, a in enumerate(a for a in by["intel"] if is_arc(a["name"]))]
+    if any(c["vendor"] == "nvidia" and not nvidia_unsupported(c) for c in cards):
+        cards = [c for c in cards if not nvidia_unsupported(c)]
     _choices = (time.time(), cards)
     return cards
 
@@ -433,10 +482,13 @@ def chosen_vendor() -> str | None:
 
 
 def _first_vendor(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Die Reihenfolge von list_gpus und _windows_cards auf nachgestellte Karten angewandt."""
-    rocm = [c for c in cards if c["vendor"] == "amd" and not amd_unsupported(c["name"]) and c["arch"] not in AMD_EXPERIMENTAL]
-    order = ("nvidia", "amd", "intel") if rocm else ("nvidia", "intel", "amd")
-    return next((mine for v in order if (mine := [c for c in cards if c["vendor"] == v])), [])
+    """Welcher Hersteller ohne eigene Wahl rechnet: NVIDIA mit CUDA, Radeon mit ROCm, Intel Arc, aeltere GeForce, andere
+    Radeon (die letzten drei ueber Vulkan). Fuer nachgestellte Karten und eine aeltere GeForce neben anderen."""
+    mine = {v: [c for c in cards if c["vendor"] == v] for v in ("nvidia", "amd", "intel")}
+    cuda = any(not nvidia_unsupported(c) for c in mine["nvidia"])
+    rocm = any(not amd_unsupported(c["name"]) and c["arch"] not in AMD_EXPERIMENTAL for c in mine["amd"])
+    order = (("nvidia",) if cuda else ()) + (("amd",) if rocm else ()) + ("intel", "nvidia", "amd")
+    return next((mine[v] for v in order if mine[v]), [])
 
 
 def simulated_card() -> str:
@@ -454,7 +506,8 @@ def _simulated_cards() -> list[dict[str, Any]]:
             total_mb = int(float(gb) * 1024)
         except ValueError:
             name, total_mb = spec, 16 * 1024
-        vendor_id = "intel" if "Intel" in name or "Arc" in name else "nvidia" if "NVIDIA" in name or "GeForce" in name else "amd"
+        vendor_id = ("intel" if "Intel" in name or "Arc" in name else
+                     "nvidia" if re.search(r"NVIDIA|GeForce|Quadro|Tesla|TITAN|NVS", name) else "amd")
         out.append(_card(sum(c["vendor"] == vendor_id for c in out),
                          {"vendor": vendor_id, "name": name, "vram_total_mb": total_mb, "driver": "simulated"}))
     return out
@@ -485,7 +538,7 @@ def usage() -> dict[int, int]:
     try:
         out = subprocess.run(
             [exe, "--query-gpu=index,memory.used", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=5, check=True,
+            capture_output=True, text=True, errors="replace", timeout=5, check=True,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         ).stdout
     except (subprocess.SubprocessError, OSError):
@@ -523,13 +576,15 @@ def vendor() -> str | None:
 
 # ----------------------------------------------------------- Zuordnung
 
-def strength(card: dict[str, Any]) -> tuple[float, float]:
-    """Womit eine Karte rechnet: zuerst der Grafikspeicher (er entscheidet, ob ein Modell ohne
+def strength(card: dict[str, Any]) -> tuple[bool, float, float]:
+    """Womit eine Karte rechnet: Karten, auf denen PyTorch rechnet, vor aelteren GeForce (seit 1.9.16; eine GTX 1080 Ti mit
+    11 GB schlug bis dahin eine RTX 4060 mit 8 GB), dann der Grafikspeicher (er entscheidet, ob ein Modell ohne
     Nachladen passt), bei Gleichstand die Architektur (12.0 = RTX 50 mit FP4-Einheiten fuer
     NVFP4-Modelle, 8.9 = RTX 40)."""
-    return (float(card.get("vram_total_mb") or 0), float(card.get("compute_cap") or 0))
+    return (not nvidia_unsupported(card), float(card.get("vram_total_mb") or 0), float(card.get("compute_cap") or 0))
 
 
+@memo.once
 def compute_cap(role: str = "image") -> float | None:
     """CUDA compute capability der Karte fuer eine Aufgabe (8.9 = RTX 40, 12.0 = RTX 50); None bei AMD oder ohne Karte."""
     index = device_for(role)
@@ -566,6 +621,7 @@ def recommended() -> dict[str, int]:
     return {role: best for role in ROLES}
 
 
+@memo.once
 def _stored() -> dict[str, Any]:
     try:
         data = json.loads(ASSIGNMENT_FILE.read_text(encoding="utf-8"))
@@ -588,13 +644,12 @@ def assignment() -> dict[str, int]:
     if is_auto():
         return recommended()
     data = _stored()
-    count = len(list_gpus())
+    cards = list_gpus()
     best = strongest()
-    out = {}
-    for role in ROLES:
-        v = data.get(role, best)
-        out[role] = v if isinstance(v, int) and 0 <= v < max(count, 1) else best
-    return out
+    if any(not nvidia_unsupported(c) for c in cards):
+        cards = [c for c in cards if not nvidia_unsupported(c)]  # mit CUDA eingerichtet: die aeltere GeForce rechnet nicht
+    here = {c["index"] for c in cards} or {0}
+    return {role: v if isinstance(v := data.get(role, best), int) and v in here else best for role in ROLES}
 
 
 def set_assignment(values: dict[str, Any]) -> dict[str, int]:
@@ -628,6 +683,10 @@ def set_assignment(values: dict[str, Any]) -> dict[str, int]:
         if not isinstance(v, int) or not 0 <= v < max(count, 1):
             raise ValueError(t(f"Keine Grafikkarte {v} (gefunden: {count})",
                                f"No graphics card {v} (found: {count})"))
+        card = next((c for c in list_gpus() if c["index"] == v), None)
+        if card and nvidia_unsupported(card) and has_cuda():
+            raise ValueError(t(f"Auf {card['name']} rechnet PyTorch nicht, nötig ist GTX 16, RTX 20 oder neuer.",
+                               f"PyTorch does not compute on {card['name']}; it needs GTX 16, RTX 20 or newer."))
     current = assignment()
     current.update({k: v for k, v in values.items() if k != "auto"})
     _store_assignment({**current, "auto": False, **keep})

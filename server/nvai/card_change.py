@@ -73,9 +73,10 @@ def installed_build() -> dict[str, Any]:
 
 
 def needed(card: dict[str, Any]) -> str:
-    """Was diese Karte zum Rechnen braucht: "cuda", "rocm" oder "vulkan" (Intel Arc, Radeon ohne ROCm)."""
+    """Was diese Karte zum Rechnen braucht: "cuda", "rocm" oder "vulkan" (Intel Arc, Radeon ohne ROCm, seit 1.9.16 eine
+    GeForce, die älter ist als GTX 16 und RTX 20)."""
     if card["vendor"] == "nvidia":
-        return "cuda"
+        return "vulkan" if gpu.nvidia_unsupported(card) else "cuda"
     if card["vendor"] == "intel" or gpu.amd_unsupported(card["name"]):
         return "vulkan"
     return "rocm"
@@ -309,6 +310,12 @@ def status() -> dict[str, Any] | None:
                  "projects stay.")
     else:
         what = by_hand(need)
+    if build == "cuda" and need == "vulkan" and card["vendor"] == "nvidia" and not before:
+        # Eine GTX 1080 steckte schon immer hier, bis 1.9.15 richtete das Setup sie wie eine RTX ein
+        return {**out, "needs": need, "download_gb": size, "can_run": can_run(), "action": t("Jetzt umstellen", "Switch now"),
+                "title": t(f"Umstellen auf Vulkan: {nice(card)}", f"Switch to Vulkan: {nice(card)}"),
+                "text": t(f"PyTorch mit CUDA 13 rechnet erst ab GTX 16 und RTX 20. {how}. {what}",
+                          f"PyTorch with CUDA 13 needs a GTX 16, an RTX 20 or newer. {how}. {what}")}
     picked = gpu.chosen_vendor() == card["vendor"]  # selbst gewählt, dann ist sie nicht unbedingt neu
     return {**out, "before": was, "needs": need, "download_gb": size, "can_run": can_run(),
             "action": t("Jetzt umstellen", "Switch now"),

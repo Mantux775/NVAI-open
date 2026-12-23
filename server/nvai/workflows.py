@@ -21,7 +21,6 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "sdxl":       {"steps": 28, "cfg": 6.5, "sampler": "dpmpp_2m", "scheduler": "karras"},
     "flux":       {"steps": 4,  "cfg": 1.0, "sampler": "euler",    "scheduler": "simple"},
     "flux-dev":   {"steps": 22, "cfg": 3.5, "sampler": "euler",    "scheduler": "simple"},
-    "sd3":        {"steps": 28, "cfg": 4.5, "sampler": "euler",    "scheduler": "simple"},
     "chroma":     {"steps": 26, "cfg": 4.0, "sampler": "euler",    "scheduler": "beta"},
     # Werte aus ComfyUIs LongCat-Template; guidance ist zusaetzlich (FluxGuidance).
     "longcat":    {"steps": 20, "cfg": 4.0, "sampler": "euler",    "scheduler": "simple",
@@ -134,6 +133,15 @@ I2V_WORKFLOWS = {"wan_i2v", "wan22_i2v", "hunyuan15_i2v", "kandinsky5_i2v"}
 # Workflows, die ein Startbild nehmen koennen, aber nicht muessen.
 OPTIONAL_START_WORKFLOWS = {"wan22_ti2v", "ltx25", "ltx23", "wan22_aio_mega"}  # dazu pan2 (unten, aus pan2.py)
 
+
+def start_use(entry: dict[str, Any]) -> str | None:
+    """Startbild eines Videomodells: „required“ (ohne läuft es nicht), „optional“ oder None (rechnet nur aus Text oder aus
+    Referenzen). registry.features_for gibt es als features.start_image an Oberfläche und MCP weiter."""
+    wf = str(entry.get("workflow") or "")
+    if wf in I2V_WORKFLOWS:
+        return "required"
+    return "optional" if wf in OPTIONAL_START_WORKFLOWS or (entry.get("features") or {}).get("start_image") else None
+
 DEFAULT_VIDEO_NEGATIVE = (
     "blurry, low quality, static, jpeg artifacts, watermark, text, distorted, "
     "deformed, ugly, oversaturated, jittery motion"
@@ -190,6 +198,50 @@ MOSS_ENHANCER_SYSTEM = (
     "Reply with the caption only: no title, introduction, explanation or surrounding quotes.")
 
 
+# Einstellungen, die ein Rechenweg fest vorgibt: Ein eigener Wert hätte keine Wirkung (seit 1.9.16; geprüft am fertigen
+# Auftrag mit und ohne Angabe). Die Oberfläche zeigt solche Felder nicht (features.fixed), am
+# Ergebnis steht der wirkliche Wert, und was ein Auftrag trotzdem nennt, kommt unter meta.ignored zurück.
+_FIXED_ALL = ("steps", "cfg", "sampler", "scheduler", "negative_prompt")
+FIXED_SETTINGS: dict[str, tuple[str, ...]] = {
+    "ltx25": _FIXED_ALL, "ltx23": _FIXED_ALL, "ltx25_sdcpp": _FIXED_ALL, "kandinsky6": _FIXED_ALL,
+    "minimax_h3": _FIXED_ALL[1:], "minimax_h3_ref2va": _FIXED_ALL[1:], "minimax_h3_fast": _FIXED_ALL,
+    "minimax_h3_tiny_fewstep": _FIXED_ALL, "minimax_h3_image": ("negative_prompt",),
+    "chroma": ("scheduler",), "wan22_aio_mega": ("scheduler",), "kandinsky5_t2v": ("scheduler",),
+    "kandinsky5_t2v_distilled": ("scheduler",), "kandinsky5_i2v": ("scheduler",), "hidream_o1_dev": ("sampler",),
+    "krea2_turbo": ("negative_prompt",), "boogu_turbo": ("negative_prompt",), "qwen_image_edit": ("negative_prompt",),
+    "flux2_klein_sdcpp": ("sampler", "scheduler", "negative_prompt"),
+    "zimage_turbo_sdcpp": ("sampler", "scheduler", "negative_prompt"),
+    "flux3_klein_sdcpp": ("sampler", "scheduler", "negative_prompt"),
+    "wan22_ti2v_sdcpp": ("sampler", "scheduler"),
+}
+# Bildmodelle ohne zweiten Durchgang (hires)
+NO_HIRES = frozenset({"qwen_image21", "hidream_o1", "hidream_o1_dev", "boogu", "boogu_turbo", "qwen_image_edit",
+                      "minimax_h3_image", "jeveration", "flux2_klein_sdcpp", "zimage_turbo_sdcpp", "flux3_klein_sdcpp"})
+
+
+def ignored_settings(workflow: str, p: dict[str, Any]) -> list[str]:
+    """Angaben eines Auftrags, die dieses Modell nicht umsetzt."""
+    fixed = FIXED_SETTINGS.get(workflow, ())
+    out = [k for k in fixed if k != "negative_prompt" and p.get(k) not in (None, "")]
+    if p.get("hires") and workflow in NO_HIRES:
+        out.append("hires")
+    cfg = p.get("cfg") if p.get("cfg") is not None else defaults_for(workflow)["cfg"]
+    if str(p.get("negative_prompt") or "").strip() and ("negative_prompt" in fixed or float(cfg) <= 1.0):
+        out.append("negative_prompt")
+    return out
+
+
+# Raster der Bildseiten je Videomodell, auf das der Rechenweg abrundet (seit 1.9.16 schon vor dem Lauf: Aus 1280 × 720 macht
+# LTX-2.5 1280 × 704, am Clip standen aber die verlangten Zahlen)
+SIZE_GRID = {"ltx25": 64, "ltx23": 64, "ltx25_sdcpp": 32, "ltxv_t2v": 32, "wan22_ti2v": 32, "wan22_ti2v_sdcpp": 32,
+             "minimax_h3": 32, "minimax_h3_fast": 32, "minimax_h3_ref2va": 32, "minimax_h3_tiny_fewstep": 32}
+
+
+def snap_size(value: Any, workflow: str | None) -> int:
+    grid = SIZE_GRID.get(workflow or "", 16)
+    return max(256, int(value) // grid * grid)
+
+
 def defaults_for(workflow: str) -> dict[str, Any]:
     return DEFAULTS.get(workflow, DEFAULTS["sdxl"])
 
@@ -228,7 +280,7 @@ def _file_by_target(entry: dict[str, Any], target: str, contains: str = "") -> s
             return _fname(f)
     where = f"'{target}'" + (
         t(f" mit '{contains}' im Namen", f" with '{contains}' in its name") if contains else "")
-    raise ValueError(t(f"Modell {entry['id']} hat keine Datei fuer {where}",
+    raise ValueError(t(f"Modell {entry['id']} hat keine Datei für {where}",
                        f"Model {entry['id']} has no file for {where}"))
 
 
@@ -246,27 +298,6 @@ class _Ids:
 
 
 Ref = list[Any]  # Verweis auf einen Node-Ausgang, z. B. ["4", 0]
-
-
-def _apply_slg(graph: Graph, p: dict[str, Any], wf: str, model: Ref, ids: _Ids) -> Ref:
-    """SkipLayerGuidanceSD3 zwischen Modell und Sampler haengen.
-
-    Stabilitys eigener Eingriff fuer stabilere Anatomie: einzelne Bloecke werden in
-    einem schmalen Fenster am Anfang uebersprungen. Er patcht ("dit","double_block",i)
-    -- den Schluessel liest nur MMDiT, deshalb bleibt er bei SDXL wirkungslos und
-    wird dort gar nicht erst eingehaengt.
-    """
-    if not p.get("slg") or wf not in ("sd3",):
-        return model
-    nid = ids()
-    graph[nid] = {"class_type": "SkipLayerGuidanceSD3", "inputs": {
-        "model": model,
-        "layers": p.get("slg_layers") or "7, 8, 9",
-        "scale": float(p.get("slg_scale", 3.0)),
-        "start_percent": float(p.get("slg_start", 0.01)),
-        "end_percent": float(p.get("slg_end", 0.15)),
-    }}
-    return [nid, 0]
 
 
 def _apply_controlnet(graph: Graph, p: dict[str, Any], pos: Ref, neg: Ref,
@@ -946,7 +977,7 @@ def build_moss_image(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, i
     Nachgebaut nach ComfyUIs Vorlage image_moss_image_t2i.json: CLIPTextEncode positiv und negativ,
     EmptyFlux2LatentImage, KSampler (25 Schritte, cfg 2,5, er_sde/simple). Den Prompt-Ausbau der Vorlage
     (TextGenerate auf demselben Text-Encoder) erledigt jobs._moss_caption vorher, damit die Beschreibung im
-    Asset steht. Skip-Layer-Guidance (Schicht 22, erste Haelfte) ist dort aus; `slg` schaltet sie ein.
+    Asset steht. Skip-Layer-Guidance (Schicht 22, erste Haelfte) ist dort aus.
     """
     d = defaults_for(entry["workflow"])
     seed = _seed(p)
@@ -962,13 +993,7 @@ def build_moss_image(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, i
         "5": {"class_type": "CLIPTextEncode",
               "inputs": {"text": p.get("negative_prompt") or MOSS_IMAGE_NEGATIVE, "clip": ["2", 0]}},
     }
-    model: Ref = ["1", 0]
-    if p.get("slg"):
-        slg = ids()
-        graph[slg] = {"class_type": "SkipLayerGuidanceDiTSimple", "inputs": {
-            "model": model, "double_layers": "", "single_layers": "22", "start_percent": 0.0, "end_percent": 0.5}}
-        model = [slg, 0]
-    _image_tail(graph, p, d, seed, "moss_image", model=model, pos=["4", 0], neg=["5", 0], vae=["3", 0],
+    _image_tail(graph, p, d, seed, "moss_image", model=["1", 0], pos=["4", 0], neg=["5", 0], vae=["3", 0],
                 latent_node="EmptyFlux2LatentImage", ids=ids)
     return graph, seed
 
@@ -1017,8 +1042,8 @@ def build_image(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, int]:
     d = defaults_for(wf)
     seed = _seed(p)
     ids = _Ids()
-    # SD3/FLUX arbeiten mit 16-Kanal-Latents und brauchen einen anderen Latent-Node.
-    latent_node = "EmptySD3LatentImage" if wf in ("flux", "flux-dev", "sd3") else "EmptyLatentImage"
+    # FLUX arbeitet mit 16-Kanal-Latents und braucht einen anderen Latent-Node.
+    latent_node = "EmptySD3LatentImage" if wf in ("flux", "flux-dev") else "EmptyLatentImage"
 
     graph: Graph = {
         "4": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": _ckpt(entry)}},
@@ -1026,9 +1051,8 @@ def build_image(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, int]:
         "7": {"class_type": "CLIPTextEncode",
               "inputs": {"text": p.get("negative_prompt", ""), "clip": ["4", 1]}},
     }
-    model = _apply_slg(graph, p, wf, ["4", 0], ids)
     pos, neg = _apply_controlnet(graph, p, ["6", 0], ["7", 0], ["4", 2], ids)
-    _image_tail(graph, p, d, seed, wf, model=model, pos=pos, neg=neg, vae=["4", 2],
+    _image_tail(graph, p, d, seed, wf, model=["4", 0], pos=pos, neg=neg, vae=["4", 2],
                 latent_node=latent_node, ids=ids)
     return graph, seed
 
@@ -1145,7 +1169,7 @@ def _audio_graph(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, int]:
         }
         return graph, seed
 
-    raise ValueError(t(f"Kein Audio-Builder fuer Workflow '{wf}'",
+    raise ValueError(t(f"Kein Audio-Builder für Workflow '{wf}'",
                        f"No audio builder for workflow '{wf}'"))
 
 
@@ -1155,14 +1179,47 @@ def _audio_graph(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, int]:
 FRAME_GRID: dict[str, tuple[int, int]] = {}
 
 
+# Bildrate, für die ein Videomodell gebaut ist, und die Länge beim Wechsel auf das Modell, wo der Katalogeintrag selbst
+# nichts nennt (seit 1.9.16; registry.features_for). Vorher fehlte die Angabe: Studio und Agenten rechneten Wan 2.2 TI2V,
+# Kandinsky 5 und Mochi mit 16 Bildern je Sekunde, also in Zeitlupe, und Generieren behielt die Bildrate des Modells davor.
+# Laut Modellkarten: Wan 2.2 TI2V 720p mit 24, Kandinsky 5 Lite 121 Bilder mit 24, Mochi 1 mit 30 und höchstens 163 Bilder.
+VIDEO_FPS = {"wan22_ti2v": 24, "wan22_ti2v_sdcpp": 24, "ltx25": 24, "ltx25_sdcpp": 24, "ltx23": 24, "ltxv_t2v": 24,
+             "kandinsky5_t2v": 24, "kandinsky5_t2v_distilled": 24, "kandinsky5_i2v": 24, "mochi": 30}
+VIDEO_FRAMES = {"ltx25": 121, "wan22_ti2v": 121, "kandinsky5_t2v": 121, "kandinsky5_t2v_distilled": 121,
+                "kandinsky5_i2v": 121, "ltx23": 97, "ltxv_t2v": 97}
+VIDEO_MAX_FRAMES = {"mochi": 163}
+
+
+def video_fps(workflow: str | None) -> int:
+    return VIDEO_FPS.get(workflow or "", 16)
+
+
+def frame_grid(workflow: str | None) -> tuple[int, int]:
+    """Bilderraster eines Videomodells als (Schritt, Rest): Bilder = Schritt * n + Rest."""
+    if workflow in FRAME_GRID:
+        return FRAME_GRID[workflow]
+    return (8 if workflow in ("ltxv_t2v", "ltx25", "ltx23", "ltx25_sdcpp") else 6 if workflow == "mochi" else 4), 1
+
+
 def normalize_frames(frames: int, workflow: str) -> int:
     """Wan und Kandinsky brauchen 4n+1 Frames, LTX 8n+1, Mochi 6n+1; FRAME_GRID nennt weitere."""
+    grid, rest = frame_grid(workflow)
     if workflow in FRAME_GRID:
-        grid, rest = FRAME_GRID[workflow]
         return max(0, round((frames - rest) / grid)) * grid + rest
-    step = 8 if workflow in ("ltxv_t2v", "ltx25", "ltx23", "ltx25_sdcpp") else 6 if workflow == "mochi" else 4
-    n = max(1, round((frames - 1) / step))
-    return n * step + 1
+    return max(1, round((frames - 1) / grid)) * grid + 1
+
+
+def frames_to_fill(seconds: float, fps: float, workflow: str | None) -> int:
+    """Die kleinste Bildzahl auf dem Raster des Modells, die eine Szene dieser Länge ganz füllt (Studio)."""
+    grid, rest = frame_grid(workflow)
+    if rest == 1:
+        need = seconds * fps  # wie seit 0.5.26: glatte Sekunden plus das eine Bild (4 s mit 24 fps: 97)
+    else:
+        # Bis 0,05 s darf fehlen: „5,2 s“ meint die 124 Bilder von MiniMax H3 (5,167 s) und nicht die nächste Stufe (141
+        # Bilder, ein Siebtel mehr Rechenzeit; bei 7,3 s wäre sie auf 16 GB zu lang). Export und Vorschau halten dort das
+        # letzte Bild (studio_render.HOLD_S, frontend/src/studio/time.ts)
+        need = (seconds - 0.05) * fps - rest
+    return max(1, math.ceil(need / grid - 1e-6)) * grid + rest
 
 
 
@@ -1459,7 +1516,9 @@ class _LTX:
         """Latent-Kette (seit 0.5.17): die letzten Bilder des vorigen Clips als Stapel (LoadVideo), auf Zielgroesse.
         LTXVImgToVideoInplace kodiert einen Stapel als Video und schreibt die ersten Latent-Bilder fest (25 Bilder =
         4 Latent-Bilder); so setzt der Clip die Bewegung fort statt bei einem Standbild neu anzufangen. Ohne
-        LTXVPreprocess: Das sind schon Videobilder, die Kompression fuer Einzelbilder braeuchten sie nicht."""
+        LTXVPreprocess: Das sind schon Videobilder, die Kompression fuer Einzelbilder braeuchten sie nicht. Ohne
+        Beschnitt (seit 1.9.16): Beim Anfuegen wird das Stueck auf das Format des Videos zurueckskaliert, dann decken sich
+        beide genau (1920 x 1080 rechnet als 1920 x 1088)."""
         name = self.p.get("carry_video")
         if not name:
             return None
@@ -1467,7 +1526,7 @@ class _LTX:
             load = self.add("LoadVideo", file=name)
             parts = self.add("GetVideoComponents", video=[load, 0])
             self._images["carry"] = [self.add("ImageScale", image=[parts, 0], upscale_method="bicubic",
-                                              width=self.w, height=self.h, crop="center"), 0]
+                                              width=self.w, height=self.h, crop="disabled"), 0]
         return self._images["carry"]
 
     def conditioning(self) -> str:
@@ -2277,7 +2336,7 @@ def interpolate_video_graph(video: str, fps: float, model_file: str) -> Graph:
 FLUX3_WORKFLOWS = {"flux3_klein", "flux3_klein_base"}
 BOOGU_WORKFLOWS = {"boogu", "boogu_turbo"}
 HIDREAM_O1_WORKFLOWS = {"hidream_o1", "hidream_o1_dev"}
-IMAGE_WORKFLOWS = ({"sdxl", "flux", "flux-dev", "sd3", "chroma", "longcat", "zimage",
+IMAGE_WORKFLOWS = ({"sdxl", "flux", "flux-dev", "chroma", "longcat", "zimage",
                     "qwen_image", "qwen_image_lightning", "qwen_image21", "qwen_image_edit", "krea2_turbo",
                     "moss_image"}
                    | FLUX3_WORKFLOWS | BOOGU_WORKFLOWS | HIDREAM_O1_WORKFLOWS)
@@ -2418,7 +2477,7 @@ def build(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, int]:
         return (add_master(graph) if p.get("master", True) else graph), seed
     if wf in EXTERNAL_WORKFLOWS:
         raise ValueError(t(
-            f"'{entry['id']}' laeuft in einem eigenen Worker, nicht in ComfyUI "
+            f"'{entry['id']}' läuft in einem eigenen Worker, nicht in ComfyUI "
             f"-- siehe jobs.py, Handler 'img23d'.",
             f"'{entry['id']}' runs in its own worker, not in ComfyUI "
             f"-- see jobs.py, handler 'img23d'.",
@@ -2429,7 +2488,7 @@ def build(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, int]:
             f"'{entry['id']}' does not create images, it sharpens them when restoring (POST /api/image/restore).",
         ))
     raise ValueError(t(
-        f"Fuer '{entry['id']}' gibt es noch keinen Workflow-Builder (workflow={wf})",
+        f"Für '{entry['id']}' gibt es noch keinen Workflow-Builder (workflow={wf})",
         f"There is no workflow builder for '{entry['id']}' yet (workflow={wf})",
     ))
 

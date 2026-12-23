@@ -10,6 +10,7 @@ import { api, type EngineId, type EngineState, type MinimaxEngine, type MinimaxE
 import { getLang, t } from '../i18n'
 import { useGpusChanged } from './GpuPicker'
 import { NumSlider } from './NumSlider'
+import { decimal } from '../studio/time'
 
 type BackendChoice = 'auto' | SdcppBackend
 
@@ -76,8 +77,8 @@ function measuredLine(): string {
 function optionalTip(id: EngineId, st: EngineState): string {
   const vulkan = st.engines.includes('sdcpp')
   if (id === 'comfyui') {
-    return t('ComfyUI rechnet alles mit AMDs ROCm auf der Karte: alle Modelle, die in den Grafikspeicher passen. Experimentell: AMDs Pakete für diese Karte sind neu und hier ungemessen, auf der RX 5000 berichten Nutzer anderer Programme von schwacher Leistung. Läuft etwas nicht, zurück auf Auto und bitte über „Problem melden“ berichten. Beim Wechsel startet ComfyUI neu.',
-      'ComfyUI computes everything with AMD\'s ROCm on the card: every model that fits into the graphics memory. Experimental: AMD\'s packages for this card are new and unmeasured here; on the RX 5000, users of other programs report weak performance. If something does not work, go back to Auto and please tell us via "Report a problem". ComfyUI restarts when you switch.')
+    return t('ComfyUI rechnet alles mit AMDs ROCm auf der Karte: alle Modelle, die in den Grafikspeicher passen, außer 3D und Kandinsky 6 (nur NVIDIA). Experimentell: AMDs Pakete für diese Karte sind neu und hier ungemessen, auf der RX 5000 berichten Nutzer anderer Programme von schwacher Leistung. Läuft etwas nicht, zurück auf Auto und bitte über „Problem melden“ berichten. Beim Wechsel startet ComfyUI neu.',
+      'ComfyUI computes everything with AMD\'s ROCm on the card: every model that fits into the graphics memory, except 3D and Kandinsky 6 (NVIDIA only). Experimental: AMD\'s packages for this card are new and unmeasured here; on the RX 5000, users of other programs report weak performance. If something does not work, go back to Auto and please tell us via "Report a problem". ComfyUI restarts when you switch.')
   }
   if (id === 'auto' && !vulkan) {
     return t('Vulkan sieht diese Karte nicht: ComfyUI rechnet über ROCm (experimentell).',
@@ -100,8 +101,8 @@ function engineTip(id: EngineId, st: EngineState): string {
   }
   if (id === 'comfyui') {
     return st.vendor === 'amd'
-      ? t('Alle Modelle, die ROCm rechnet, mit allen Funktionen. Erste Wahl auf Radeon ab RX 6600.',
-        'All models ROCm computes, with all features. The first choice on Radeon from the RX 6600.')
+      ? t('Alle Bild-, Video- und Tonmodelle mit allen Funktionen; nur 3D und Kandinsky 6 brauchen NVIDIA. Erste Wahl auf Radeon ab RX 6600.',
+        'All image, video and sound models with all features; only 3D and Kandinsky 6 need NVIDIA. The first choice on Radeon from the RX 6600.')
       : t('Alle Modelle mit allen Funktionen: NVFP4 auf RTX 50, Video mit Ton, 3D, Restaurieren. Erste Wahl auf NVIDIA.',
         'All models with all features: NVFP4 on RTX 50, video with sound, 3D, restoring. The first choice on NVIDIA.')
   }
@@ -109,20 +110,24 @@ function engineTip(id: EngineId, st: EngineState): string {
     return t('Der Weg auf die Karte ohne CUDA und ROCm: Bilder und Videos mit den GGUF- und SDXL-Modellen über Vulkan.',
       'The way onto the card without CUDA and ROCm: images and videos with the GGUF and SDXL models through Vulkan.')
   }
-  return t('Ein kleines Programm ohne PyTorch rechnet SDXL-Bilder und Wan 2.1 1.3B. Alle anderen Modelle und was sd.cpp fehlt (ControlNet, Referenzbilder, Video-LoRAs) rechnet weiter ComfyUI.',
-    'A small program without PyTorch computes SDXL images and Wan 2.1 1.3B. All other models and what sd.cpp lacks (ControlNet, reference images, video LoRAs) stay with ComfyUI.') + measuredLine()
+  return t('Ein kleines Programm ohne PyTorch rechnet SDXL-Bilder und Wan 2.1 1.3B. Alle anderen Modelle und was sd.cpp fehlt (Referenzbilder, Video-LoRAs) rechnet weiter ComfyUI.',
+    'A small program without PyTorch computes SDXL images and Wan 2.1 1.3B. All other models and what sd.cpp lacks (reference images, video LoRAs) stay with ComfyUI.') + measuredLine()
 }
 
 function backendTip(b: BackendChoice, st: EngineState): string {
-  if (b === 'auto') return t('Auto: CUDA auf NVIDIA, sonst Vulkan.', 'Auto: CUDA on NVIDIA, otherwise Vulkan.')
+  if (b === 'auto') {
+    return st.backends.some((x) => x.id === 'cuda') ? t('Auto: CUDA auf NVIDIA, sonst Vulkan.', 'Auto: CUDA on NVIDIA, otherwise Vulkan.')
+      : t('Auto: auf dieser Karte Vulkan.', 'Auto: Vulkan on this card.')
+  }
   if (b === 'cuda') {
     return t('CUDA: der schnellere Weg auf NVIDIA. Lädt einmalig rund 1 GB (Programm und CUDA-Laufzeit).',
       'CUDA: the faster way on NVIDIA. Downloads about 1 GB once (program and CUDA runtime).')
   }
-  return st.vendor === 'nvidia'
+  return st.vendor === 'nvidia' && !st.cpu_mode
     ? t('Vulkan: zum Vergleichen, wie es auf Radeon- und Intel-Karten läuft; auf NVIDIA langsamer als CUDA. Lädt 30 MB.',
       'Vulkan: to compare how it runs on Radeon and Intel cards; slower than CUDA on NVIDIA. Downloads 30 MB.')
-    : t('Vulkan: läuft auf Radeon- und Intel-Karten, auch ohne ROCm.', 'Vulkan: runs on Radeon and Intel cards, also without ROCm.')
+    : t('Vulkan: läuft auf Radeon-, Intel- und älteren NVIDIA-Karten, auch ohne ROCm und CUDA.',
+      'Vulkan: runs on Radeon, Intel and older NVIDIA cards, also without ROCm and CUDA.')
 }
 
 function nowText(st: EngineState): string {
@@ -285,8 +290,8 @@ export function EngineChoice({ onChanged }: { onChanged?: () => void }) {
           <p className="engine-tip muted small">{minimaxTip(mm)}</p>
           {mm.nvfp4 && (mm.nvfp4.missing.length > 0 ? (
             <div className="engine-install">
-              <span>{t(`Empfohlen: die NVFP4-Fassung für tela (${mm.nvfp4.download_gb} GB je MiniMax-Fassung, rund 13 % schneller als INT8).`,
-                `Recommended: the NVFP4 version for tela (${mm.nvfp4.download_gb} GB per MiniMax version, about 13 % faster than INT8).`)}</span>
+              <span>{t(`Empfohlen: die NVFP4-Fassung für tela (${decimal(String(mm.nvfp4.download_gb))} GB je MiniMax-Fassung, rund 13 % schneller als INT8).`,
+                `Recommended: the NVFP4 version for tela (${decimal(String(mm.nvfp4.download_gb))} GB per MiniMax version, about 13 % faster than INT8).`)}</span>
               <button type="button" className="btn small" disabled={busy}
                 onClick={() => loadMissing(mm.nvfp4?.missing ?? [])}>{t('NVFP4 laden', 'Download NVFP4')}</button>
             </div>

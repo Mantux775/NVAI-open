@@ -1,11 +1,13 @@
 // Eine Auftragsleiste über alle Reiter (seit 0.5.42, Konzept „NVAI im Fluss“, Bildschirm F): was läuft, was wartet
 // (auch Anschluss-Szenen, die auf ihre Vorlage warten), mit Restzeit und Ziel; „Zeigen“ führt direkt zum Ergebnis,
 // auch aus einem anderen Reiter. Vorher zeigte jeder Reiter den Fortschritt an anderer Stelle.
+import { jobKindLabel, usesGpuQueue } from './jobKinds'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type StudioChangedEvent, type StudioProject } from '../api'
+import { errorParts } from '../components/ErrorText'
 import { t } from '../i18n'
 import { estimateApi, type Estimate } from './estimate'
-import { sceneRef } from './studio/logic'
+import { cardView, sceneRef } from './studio/logic'
 import { currentPhase, dismissJob, isActive, noteEstimate, remainingSeconds, resumeJob, useJobs, useNow, type TrackedJob } from './jobs'
 import { fmtClock, fmtEta, fmtLeft } from './time'
 
@@ -21,37 +23,6 @@ export function originTab(j: { kind: string; params: Record<string, any> }): Job
 }
 
 /** Rechnen auf der Grafikkarte (für „GPU frei in …“); Export und Ton-Forensik laufen in eigenen Schlangen */
-const GPU_KINDS = new Set(['txt2img', 'txt2video', 'txt2audio', 'tts', 'img23d', 'restore', 'video_upscale',
-  'expand_prompt', 'vhs', 'lora_train', 'lora_test', 'lora_dataset', 'face_fix', 'talking_photo', 'character_sheet',
-  'video_finalize'])
-
-const KIND_LABEL: Record<string, [string, string]> = {
-  txt2img: ['Bild', 'Image'],
-  txt2video: ['Video', 'Video'],
-  txt2audio: ['Ton', 'Sound'],
-  tts: ['Stimme', 'Voice'],
-  img23d: ['3D-Modell', '3D model'],
-  restore: ['Foto restaurieren', 'Restore photo'],
-  video_upscale: ['Video hochskalieren', 'Upscale video'],
-  video_finalize: ['Video finalisieren', 'Finalize video'],
-  talking_photo: ['Sprechendes Foto', 'Talking photo'],
-  face_fix: ['Gesicht nachrechnen', 'Recompute face'],
-  character_sheet: ['Charakterblatt', 'Character sheet'],
-  text_restore: ['Produktdruck wiederherstellen', 'Restore product print'],
-  expand_prompt: ['Prompt ausbauen', 'Expand prompt'],
-  studio_export: ['Export', 'Export'],
-  vhs: ['VHS', 'VHS'],
-  lora_train: ['LoRA-Training', 'LoRA training'],
-  lora_test: ['LoRA-Probebilder', 'LoRA test images'],
-  lora_dataset: ['LoRA-Datensatz', 'LoRA dataset'],
-}
-
-function kindLabel(kind: string): string {
-  const l = KIND_LABEL[kind]
-  if (l) return t(l[0], l[1])
-  return kind.startsWith('audio_') ? t('Ton-Forensik', 'Audio forensics') : kind
-}
-
 /** Kurz, was entsteht: „Video · 5 s“, „Ton · 60 s“, „Bild · Holzfass mit Eisenbändern“ */
 function detail(j: TrackedJob): string {
   const p = j.params || {}
@@ -65,8 +36,10 @@ function detail(j: TrackedJob): string {
 
 function sceneOf(p: StudioProject | undefined, j: TrackedJob) {
   if (!p) return null
-  return p.scenes.find((s) => s.jobs.includes(j.id) || (j.asset_ids.length > 0 && j.asset_ids.some((a) => s.takes.includes(a)))) ?? null
+  return p.scenes.find((s) => s.jobs.includes(j.id) || isStartRun(s, j) || (j.asset_ids.length > 0 && j.asset_ids.some((a) => s.takes.includes(a)))) ?? null
 }
+/** Der Auftrag rechnet Startbilder dieser Szene (scene.start_run), auch ein früherer Versuch */
+const isStartRun = (s: StudioProject['scenes'][number], j: TrackedJob) => s.start_run?.job === j.id || j.params?.studio_start === s.id
 
 /** Wie im Studio benannt: „Szene 3 · Video“, „Sprecher 2 · Stimme“ (Titel im Tooltip) */
 function sceneLabel(p: StudioProject, sceneId: string, kind: string): string {
@@ -150,7 +123,7 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
   }, [studioEvent])
 
   // Erwartete Rechenzeit je offenem Auftrag (einmal je Auftrag)
-  const missingEst = active.filter((j) => !estimates[j.id] && Object.keys(j.params || {}).length > 0 && GPU_KINDS.has(j.kind))
+  const missingEst = active.filter((j) => !estimates[j.id] && Object.keys(j.params || {}).length > 0 && usesGpuQueue(j.kind))
   const estKey = missingEst.map((j) => j.id).join(',')
   useEffect(() => {
     if (!missingEst.length) return
@@ -177,7 +150,7 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
         && j.kind !== 'expand_prompt' && originTab(j) !== tab) {
         const p = projects[String(j.params?.studio_project ?? '')]
         const s = sceneOf(p, j)
-        const what = s && p ? sceneLabel(p, s.id, kindLabel(j.kind)) : kindLabel(j.kind)
+        const what = s && p ? sceneLabel(p, s.id, jobKindLabel(j.kind)) : jobKindLabel(j.kind)
         setToast({
           job: j,
           err: j.status === 'error',
@@ -202,13 +175,18 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
   const label = (j: TrackedJob): { label: string; title?: string; scene: string | null } => {
     const p = projects[String(j.params?.studio_project ?? '')]
     const s = sceneOf(p, j)
-    if (p && s) return { label: sceneLabel(p, s.id, kindLabel(j.kind)), title: [s.title, p.name].filter(Boolean).join(' · '), scene: s.id }
+    if (p && s) return { label: sceneLabel(p, s.id, isStartRun(s, j) ? t('Startbild', 'Start image') : jobKindLabel(j.kind)), title: [s.title, p.name].filter(Boolean).join(' · '), scene: s.id }
+    if (p && j.params?.cast) {  // Bild einer Charakterkarte: „Ben · Rücken“ statt des Anfangs vom Prompt
+      const c = p.characters?.find((x) => x.id === j.params!.cast.character_id)
+      const name = cardView(c, String(j.params.cast.role))
+      return { label: j.kind === 'txt2img' ? name : `${name} · ${jobKindLabel(j.kind)}`, title: [String(j.params.prompt ?? ''), p.name].filter(Boolean).join('\n'), scene: null }
+    }
     if (j.kind === 'studio_export') {
       const ep = projects[String(j.params?.project_id ?? '')]
-      return { label: `${kindLabel(j.kind)}${ep ? ` · ${ep.name}` : ''}`, scene: null }
+      return { label: `${jobKindLabel(j.kind)}${ep ? ` · ${ep.name}` : ''}`, scene: null }
     }
     const d = detail(j)
-    return { label: d ? `${kindLabel(j.kind)} · ${d}` : kindLabel(j.kind), title: String(j.params?.prompt ?? ''), scene: null }
+    return { label: d ? `${jobKindLabel(j.kind)} · ${d}` : jobKindLabel(j.kind), title: String(j.params?.prompt ?? ''), scene: null }
   }
   const phaseText = (j: TrackedJob) => ({
     queue: t('wartet', 'queued'), prepare: t('bereitet vor', 'preparing'), start: t('Rechner startet', 'engine starts'),
@@ -220,7 +198,7 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
     const l = label(j)
     const est = estimates[j.id]
     const left = remainingSeconds(j, est?.seconds ?? null, now)
-    if (GPU_KINDS.has(j.kind)) { gpuAny = true; gpuLeft += left ?? est?.seconds ?? 0 }
+    if (usesGpuQueue(j.kind)) { gpuAny = true; gpuLeft += left ?? est?.seconds ?? 0 }
     const pct = Math.round(j.progress * 100)
     const ph = currentPhase(j)
     rows.push({
@@ -231,7 +209,7 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
   for (const j of queued) {
     const l = label(j)
     const est = estimates[j.id]
-    if (GPU_KINDS.has(j.kind)) { gpuAny = true; gpuLeft += est?.seconds ?? 0 }
+    if (usesGpuQueue(j.kind)) { gpuAny = true; gpuLeft += est?.seconds ?? 0 }
     rows.push({ key: j.id, state: 'queue', label: l.label, title: l.title, job: j, cancel: true,
       sub: [t('wartet', 'queued'), fmtEta(est?.seconds)].filter(Boolean).join(' · ') })
   }
@@ -241,7 +219,7 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
       const src = p.scenes.find((x) => x.id === s.waiting_for)
       rows.push({
         // nach der Bahn (seit 1.8.2): auch Sprecherzeilen warten (voice_from, Satz für die Lippen)
-        key: `wait-${s.id}`, state: 'wait', label: sceneLabel(p, s.id, kindLabel(s.lane === 'voice' ? 'tts'
+        key: `wait-${s.id}`, state: 'wait', label: sceneLabel(p, s.id, jobKindLabel(s.lane === 'voice' ? 'tts'
           : s.lane === 'music' || s.lane === 'sfx' ? 'txt2audio' : s.kind === 'image' ? 'txt2img' : 'txt2video')),
         title: p.name,
         sub: src ? t(`wartet auf ${sceneLabel(p, src.id, '')}`, `waits for ${sceneLabel(p, src.id, '')}`) : t('wartet auf die Vorlage', 'waits for its source'),
@@ -270,7 +248,7 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
     rows.push({
       key: j.id, job: j, label: l.label, title: l.title, again: j.status !== 'done' ? againLabel(j) : undefined,
       state: j.status === 'done' ? 'done' : j.status === 'error' ? 'err' : 'off',
-      sub: j.status === 'error' ? (j.error ?? t('Fehler', 'Error'))
+      sub: j.status === 'error' ? (j.error ? errorParts(j.error)[0] : t('Fehler', 'Error'))
         : j.status === 'cancelled' ? t('abgebrochen', 'cancelled')
         : p ? t(`fertig · im Projekt „${p.name}“`, `done · in the project “${p.name}”`)
         : took ? t(`fertig nach ${took}`, `done after ${took}`) : t('fertig', 'done'),
@@ -288,11 +266,25 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
     dismissJob(j.id).catch((e) => setToast({ job: j, err: true, text: e instanceof Error ? e.message : String(e) }))
   }
 
+  // Von selbst nur, solange etwas läuft oder wartet: danach verdeckte sie zehn Minuten lang die Zeitleiste
+  const shown = open && rows.length > 0 && (pinned || rows.some((r) => r.state === 'run' || r.state === 'queue' || r.state === 'wait' || r.state === 'int'))
+  // Ihre Höhe an die Seite melden: Um so viel lässt sich der Inhalt unter ihr hervorscrollen (flow.css, --dock-h)
+  const dockRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = dockRef.current
+    if (!shown || !el) return
+    const root = document.documentElement
+    const tell = () => root.style.setProperty('--dock-h', `${el.offsetHeight + 16}px`)
+    tell()
+    const seen = new ResizeObserver(tell)
+    seen.observe(el)
+    return () => { seen.disconnect(); root.style.removeProperty('--dock-h') }
+  }, [shown])
+
   return (
     <>
-      {/* Von selbst nur, solange etwas läuft oder wartet: danach verdeckte sie zehn Minuten lang die Zeitleiste */}
-      {open && rows.length > 0 && (pinned || rows.some((r) => r.state === 'run' || r.state === 'queue' || r.state === 'wait' || r.state === 'int')) && (
-        <div className="flow-dock" role="region" aria-label={t('Aufträge', 'Jobs')}>
+      {shown && (
+        <div className="flow-dock" ref={dockRef} role="region" aria-label={t('Aufträge', 'Jobs')}>
           <div className="flow-dock-head">
             <b>{t('Aufträge', 'Jobs')}</b>
             <span className="flow-row">

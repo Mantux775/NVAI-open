@@ -21,6 +21,7 @@ eigenen Ordner assets/Studio/<Projektname> (siehe „Projektordner“).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
 import json
 import logging
@@ -37,7 +38,9 @@ import zipfile
 from pathlib import Path
 from typing import Any, Callable
 
-from . import cast, comfy, config, db, gpu, i18n, jobs, registry, workflows
+from pydantic import ValidationError
+
+from . import cast, catalog, comfy, config, db, i18n, jobs, memo, preselect, registry, scene_values, styles, workflows
 from .i18n import t
 from .loras import BASES as LORA_BASES, bases_for as lora_bases_for, compatible as lora_fits
 from .schemas import (GenerateAudioRequest, GenerateImageRequest, GenerateSpeechRequest, GenerateVideoRequest, Job,
@@ -74,8 +77,9 @@ DEFAULT_IMAGE_SECONDS = 5.0
 _lock = threading.RLock()
 _undo: dict[str, list[dict[str, Any]]] = {}
 _redo: dict[str, list[dict[str, Any]]] = {}
-# Anschluss-Szenen, die auf ihre Vorlage warten: Szenen-ID -> Task (nur im Speicher, wie FilmCraft den Sitzungszustand)
-_chain_tasks: dict[str, asyncio.Task] = {}
+# Anschluss-Szenen, die auf ihre Vorlage warten: (Projekt, Szene) -> Task (nur im Speicher, wie FilmCraft den
+# Sitzungszustand). Mit dem Projekt (seit 1.9.16): Eine Kopie des Projekts hat dieselben Szenen-IDs
+_chain_tasks: dict[tuple[str, str], asyncio.Task] = {}
 CHAIN_POLL_SECONDS = 2.0
 
 
@@ -99,11 +103,22 @@ def seconds(value: int) -> float:
 
 def _time(a: dict[str, Any], key: str, default: int | None = None) -> int | None:
     """Zeit aus `key` (Ticks) oder `key_s` (Sekunden)."""
-    if a.get(key) is not None:
-        return int(a[key])
-    if a.get(f"{key}_s") is not None:
-        return ticks(a[f"{key}_s"])
+    for name, to_ticks in ((key, int), (f"{key}_s", ticks)):
+        if a.get(name) is not None:
+            value = to_ticks(scene_values.number(a[name], name))
+            if abs(value) > scene_values.MAX_S * TICKS_PER_SECOND:
+                raise StudioError(t(f"{name}: höchstens 24 Stunden. {key} zählt in Ticks, {key}_s in Sekunden.",
+                                    f"{name}: at most 24 hours. {key} counts in ticks, {key}_s in seconds."))
+            return value
     return default
+
+
+def _rows(a: dict[str, Any], key: str) -> list[dict[str, Any]]:
+    """Liste von Objekten aus einem Befehl; leer, wenn sie fehlt."""
+    rows = a.get(key) or []
+    if not isinstance(rows, (list, tuple)) or not all(isinstance(x, dict) for x in rows):
+        raise StudioError(t(f"{key}: Liste von Objekten erwartet.", f"{key}: a list of objects is expected."))
+    return list(rows)
 
 
 def frame_ticks(p: dict[str, Any]) -> int:
@@ -135,7 +150,7 @@ def _replace(tmp: Path, path: Path) -> None:
 def _save(p: dict[str, Any]) -> None:
     path = _path(p["id"])
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.write_text(json.dumps(p, ensure_ascii=False, indent=1, allow_nan=False), encoding="utf-8")
     _replace(tmp, path)
     # Die Oberflaeche laedt nach, auch wenn Claude per MCP oder ein fertiger Auftrag das Projekt geaendert hat
     jobs.publish({"type": "studio.changed", "project_id": p["id"], "updated_at": p.get("updated_at")})
@@ -145,7 +160,7 @@ def load(pid: str) -> dict[str, Any]:
     path = _path(pid)
     if not path.exists():
         raise NotFound(t(f"Unbekanntes Projekt: {pid}", f"Unknown project: {pid}"))
-    return json.loads(path.read_text(encoding="utf-8"))
+    return scene_values.heal(json.loads(path.read_text(encoding="utf-8")))
 
 
 def _read_project(f: Path) -> dict[str, Any] | None:
@@ -187,7 +202,8 @@ def create(name: str = "", width: int = 1920, height: int = 1080, fps: tuple[int
     p = {"version": VERSION, "id": db.new_id("stu"), "name": name.strip() or _next_new_name(),
          "created_at": now, "updated_at": now,
          "settings": {"width": int(width), "height": int(height), "fps": [int(fps[0]), int(fps[1])],
-                      "sample_rate": 48000, "video_quality": "dfr"},
+                      "sample_rate": 48000, "video_quality": "dfr",
+                      "ducking": True},  # seit 1.9.16 an; wirkt nur, wo ein Satz der Bahn „Sprecher“ auf Musik trifft
          "scenes": [], "markers": [], "tracks": copy.deepcopy(TRACKS), "clips": [], "media": {}, "characters": []}
     with _lock:
         project_folder(p)
@@ -273,6 +289,16 @@ def project_folder(p: dict[str, Any]) -> str:
     if path is not None:
         path.mkdir(parents=True, exist_ok=True)
     return p["folder"]
+
+
+def restore_folder(folder: str) -> bool:
+    """Den Ordner eines Projekts neu anlegen, wenn er fehlt (im Explorer gelöscht). False: gehört zu keinem Projekt."""
+    if not any(p.get("folder") == folder for p in _all_projects()):
+        return False
+    path = db.asset_file(folder)
+    if path is not None:
+        path.mkdir(parents=True, exist_ok=True)
+    return path is not None
 
 
 def _follow_name(p: dict[str, Any]) -> None:
@@ -373,7 +399,9 @@ def _place_job_assets(job: Job, asset_ids: list[str]) -> None:
                 db.move_asset(asset_id, folder)
             except (OSError, ValueError):
                 traceback.print_exc()  # bleibt im Verlauf
-        if _reframe_done(p, job, asset_ids):  # Fassung in anderem Format (seit 1.9.5): geschärften Zuschnitt einsetzen
+        # Fassung in anderem Format (seit 1.9.5): geschärften Zuschnitt einsetzen; „Startbild erzeugen“ (seit 1.9.16)
+        if _reframe_done(p, job, asset_ids) or _start_done(p, job, asset_ids):
+            p["updated_at"] = time.time()
             _save(p)
     if job.kind == "txt2video":
         for asset_id in asset_ids:
@@ -471,7 +499,7 @@ def check_seam(asset_id: str) -> dict[str, Any] | None:
 
     script = Path(__file__).with_name("video_tools.py")
     proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "seam", str(best(source)), str(best(take)),
-                           str(carry)], capture_output=True, text=True, timeout=300,
+                           str(carry)], capture_output=True, text=True, errors="replace", timeout=300,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if proc.returncode != 0 or not proc.stdout.strip():
         return None
@@ -515,10 +543,7 @@ CHECK_SLOW_START = 0.5  # Sekunden, die der Anfang steht (seit 1.9.1, Music Clip
 CHECK_VERSION = 2
 
 
-def _is_video(asset: Any) -> bool:
-    """Ein Video-Asset, auch ein hochgeladenes (kind "upload", Art nach der Dateiendung)."""
-    return asset is not None and (asset.kind == "video" or (asset.kind == "upload"
-                                                             and comfy.kind_for(Path(asset.filename)) == "video"))
+_is_video = db.is_video
 
 
 def check_take(asset_id: str) -> dict[str, Any] | None:
@@ -676,9 +701,9 @@ def _measure_later(asset_id: str, pid: str) -> None:
     threading.Thread(target=run, daemon=True, name="nvai-image-faces").start()
 
 
-def small_face_for_fix(asset_id: str, face_index: int = 0) -> float | None:
+def small_face_for_fix(asset_id: str, face_index: int = 0, face_from_left: int | None = None) -> float | None:
     """„Gesicht nachrechnen“ an einem Bild (seit 1.9.1): Augenabstand des Gesichts, das der Auftrag nähme
-    (face_tools.detect, face_index), wenn er unter FIX_SMALL_FACE Pixeln liegt, sonst None. Nachgerechnete Gesichter
+    (face_fix.pick_face), wenn er unter FIX_SMALL_FACE Pixeln liegt, sonst None. Nachgerechnete Gesichter
     dieser Größe saßen schief (Music Clip e09/e15, Nutzer: „das funktioniert nicht mit kleinen korrekturen“)."""
     asset = db.get_asset(asset_id)
     if not _is_image(asset):
@@ -686,14 +711,14 @@ def small_face_for_fix(asset_id: str, face_index: int = 0) -> float | None:
     faces = image_faces_of(asset) or check_image(asset_id)
     if not faces or not faces.get("faces"):
         return None
-    from .face_fix import detect_faces
+    from .face_fix import detect_faces, pick_face
     try:
         boxes = detect_faces(config.ASSET_DIR / asset.filename)
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
         return None
     if not boxes:
         return None
-    box = boxes[min(max(0, face_index), len(boxes) - 1)]
+    box = boxes[pick_face(boxes, {"face_index": face_index, "face_from_left": face_from_left})]
     for f in faces["faces"]:
         cx, cy = f["x"] + f["w"] / 2, f["y"] + f["h"] / 2
         if box["x"] <= cx <= box["x"] + box["w"] and box["y"] <= cy <= box["y"] + box["h"]:
@@ -905,8 +930,13 @@ def migrate_folders() -> dict[str, int]:
 def _asset_path(asset_id: str) -> tuple[Any, Path]:
     asset = db.get_asset(asset_id)
     if asset is None:
-        raise StudioError(t(f"Unbekanntes Asset: {asset_id}", f"Unknown asset: {asset_id}"))
-    return asset, config.ASSET_DIR / asset.filename
+        raise StudioError(t(f"Dieses Material gibt es nicht (mehr): {asset_id}", f"There is no such media (any more): {asset_id}"))
+    path = config.ASSET_DIR / asset.filename
+    if not path.exists():
+        name = str((asset.meta or {}).get("original_name") or path.name)
+        raise StudioError(t(f"Die Datei „{name}“ fehlt: gelöscht oder verschoben.",
+                            f'The file "{name}" is missing: deleted or moved.'))
+    return asset, path
 
 
 def _source_path(asset_id: str) -> Path:
@@ -924,8 +954,14 @@ def probe(asset_id: str) -> dict[str, Any]:
     if asset.kind not in ("video", "audio", "upload"):
         raise StudioError(t(f"{asset_id} ist weder Bild, Video noch Ton.", f"{asset_id} is not an image, video or audio."))
     script = Path(__file__).with_name("video_tools.py")
-    proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "probe", str(path)], capture_output=True,
-                          text=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "probe", str(path)], capture_output=True,
+                              text=True, errors="replace", timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except OSError:
+        raise StudioError(t("ComfyUI fehlt oder ist unvollständig, ohne es lassen sich Videos und Ton nicht lesen: das "
+                            "Setup von NVAI-open noch einmal ausführen.",
+                            "ComfyUI is missing or incomplete, and videos and sound cannot be read without it: run the "
+                            "NVAI-open setup again.")) from None
     if proc.returncode != 0:
         raise StudioError(t(f"Datei nicht lesbar: {asset.filename}", f"Cannot read file: {asset.filename}"))
     info = json.loads(proc.stdout.strip().splitlines()[-1])
@@ -952,6 +988,15 @@ def _find(items: list[dict[str, Any]], item_id: str, what: str) -> dict[str, Any
         if it["id"] == item_id:
             return it
     raise NotFound(t(f"Unbekannte {what}: {item_id}", f"Unknown {what}: {item_id}"))
+
+
+def _ref_scene(p: dict[str, Any], scene_id: str, de: str, en: str) -> dict[str, Any]:
+    """Die Szene, auf die eine andere verweist (Anschluss, Satz, Stimme). Gibt es sie nicht mehr, nennt der Fehler den
+    Verweis statt einer internen Kennung (scene.delete räumt Verweise auf, ältere Projekte und Pakete nicht immer)."""
+    found = next((x for x in p["scenes"] if x["id"] == scene_id), None)
+    if found is None:
+        raise StudioError(t(f"{de} gibt es nicht mehr: bitte neu wählen.", f"{en} no longer exists: please choose another one."))
+    return found
 
 
 def clip_speed(c: dict[str, Any]) -> float:
@@ -1001,14 +1046,43 @@ def command(name: str, help_text: str) -> Callable[[Command], Command]:
     return deco
 
 
+def _run_command(p: dict[str, Any], name: str, params: Any) -> Any:
+    """Einen Befehl ausführen. Passt ein Wert nicht, kommt ein lesbarer Satz statt „Internal Server Error“ (seit 1.9.16),
+    und das Projekt bleibt, wie es war."""
+    if params is not None and not isinstance(params, dict):
+        raise StudioError(t(f"{name}: params ist ein Objekt {{Name: Wert}}.", f"{name}: params is an object {{name: value}}."))
+    try:
+        return COMMANDS[name](p, dict(params or {}))
+    except StudioError:
+        raise
+    except scene_values.BadValue as exc:
+        raise StudioError(f"{name}: {exc}") from exc
+    except (TypeError, ValueError, KeyError, AttributeError, IndexError, OverflowError) as exc:
+        log.warning("Studio: Befehl %s mit unpassendem Wert", name, exc_info=True)
+        raise StudioError(t(f"{name}: Ein Wert passt nicht zu seinem Feld ({type(exc).__name__}: {exc}). Die Felder nennt "
+                            "GET /api/studio/commands.",
+                            f"{name}: a value does not fit its field ({type(exc).__name__}: {exc}). GET /api/studio/commands "
+                            "lists the fields.")) from exc
+
+
+def current(pid: str) -> dict[str, Any]:
+    """Das Projekt mit allen fertigen Aufträgen (seit 1.9.16). Takes trägt sonst erst der nächste Abruf ein, den die
+    Oberfläche ständig macht, ein Agent aber nicht: Sein „Übernehmen“ gleich nach dem Rechnen legte nichts in den
+    Schnitt, und der Export nahm statt der fertigen Clips noch die Entwürfe."""
+    with _lock:
+        p = load(pid)
+        open_jobs = [j for x in (*p["scenes"], *(p.get("characters") or [])) for j in x.get("jobs") or []]
+        return refresh(pid) if open_jobs else p
+
+
 def apply(pid: str, name: str, params: dict[str, Any] | None = None) -> tuple[dict[str, Any], Any]:
     """Befehl ausfuehren, speichern, den alten Stand auf den Rueckgaengig-Stapel legen."""
     if name not in COMMANDS:
         raise StudioError(t(f"Unbekannter Befehl: {name}", f"Unknown command: {name}"))
     with _lock:
-        p = load(pid)
+        p = current(pid)
         before = copy.deepcopy(p)
-        result = COMMANDS[name](p, dict(params or {}))
+        result = _run_command(p, name, params)
         _tidy_links(p)
         p["updated_at"] = time.time()
         _save(p)
@@ -1070,16 +1144,43 @@ def _keep_generation(restored: dict[str, Any], current: dict[str, Any]) -> None:
         s["jobs"] = list(c.get("jobs") or [])
         s["error"] = c.get("error")
         # last_job seit 1.8.1 auch: sonst bot Erzeugen nach Rückgängig das Fortsetzen nicht mehr an
-        for key in ("waiting_for", "cancelled", "last_job"):
+        old_run = s.get("start_run") or {}
+        for key in ("waiting_for", "cancelled", "last_job", "start_run", "start_made"):
             if c.get(key):
-                s[key] = c[key]
+                s[key] = copy.deepcopy(c[key])
             else:
                 s.pop(key, None)
+        run = s.get("start_run") or {}
+        prm = s.setdefault("params", {})
+        if (run.get("picked") and not (old_run.get("token") == run.get("token") and old_run.get("done"))
+                and (prm.get("image_asset_id") or None) == run.get("before") and _asset_ok(run["picked"])):
+            # Das Startbild kam nach dem gemerkten Stand: behalten wie einen neuen Take
+            now_img = (c.get("params") or {}).get("image_asset_id")
+            prm["image_asset_id"] = now_img if now_img in run.get("variants", []) else run["picked"]
         # Ein Take aus einem Auftrag nach dem gemerkten Stand gilt (seit 1.8.1): Vorher blieb der alte gewählt, wenn die
         # Szene schon einen hatte, und Rückgängig einer ganz anderen Aktion wählte den neuen wieder ab
         if c.get("take") and (not s.get("take") or c["take"] in new_takes):
             s["take"] = c["take"]
             fit.append(s)
+    # Charakterkarten ebenso (seit 1.9.16): Rückgängig irgendeines Befehls nahm sonst alle Bilder mit, die eine Karte seit
+    # dem gemerkten Stand bekommen hatte. Ein Bild von vorher, das dort fehlt, hat ein Befehl entfernt: Es bleibt weg.
+    cards = {c["id"]: c for c in current.get("characters") or []}
+    for c in restored.get("characters") or []:
+        cur = cards.get(c["id"])
+        if cur is None:
+            continue
+        images = c.setdefault("images", [])
+        known = {i["id"] for i in images}
+        for rec in cur.get("images") or []:
+            if (rec["id"] not in known and rec.get("job_id") and float(rec.get("at") or 0) > float(restored.get("updated_at") or 0)
+                    and _asset_ok(rec["asset_id"])):
+                rec = copy.deepcopy(rec)
+                images.append(rec)
+                if rec.get("chosen"):
+                    rec["chosen"] = False
+                    _choose_cast(images, rec, only_if_none=True)
+        c["jobs"] = copy.deepcopy(cur.get("jobs") or [])
+        c["error"] = cur.get("error")
     restored["media"] = {**restored.get("media", {}), **current.get("media", {})}
     for s in fit:
         _fit_voice(restored, s)  # Sprecher-Szene: so lang wie ihr Take
@@ -1097,20 +1198,34 @@ def history(pid: str) -> dict[str, int]:
     return {"undo": len(_undo.get(pid) or []), "redo": len(_redo.get(pid) or [])}
 
 
+PROJECT_FIELDS = ("name", "width", "height", "fps", "video_quality", "ducking", "music_first", "lead_in_s", "loras",
+                  "style", "style_text")
+
+
 @command("project.update", "Name oder Einstellungen: name, width, height, fps [num, den], video_quality (dfr = höchste Qualität: "
-         "LTX-2.5 mit DFR, MiniMax H3 mit zwei Durchgängen | standard = schneller), "
-         "ducking (true: Musik unter den Sätzen der Spur „Stimme“ im Export leiser), music_first (true: Ton der Videos "
+         "LTX-2.5 mit DFR, MiniMax H3 mit zwei Durchgängen | standard = schneller | draft = Entwurf, seit 1.9.16: alle "
+         "Videoszenen im kleinen Entwurfsformat des Modells, die guten danach final mit POST …/generate {final: true}), "
+         "ducking (true: Musik unter den Sätzen der Spur „Stimme“ im Export leiser; in neuen Projekten seit 1.9.16 an), music_first (true: Ton der Videos "
          "und Geräusche bleibt im Export mindestens 6 dB unter der Musik, seit 1.9.2), lead_in_s (Vorlauf von "
          "LTX-2.5-Szenen mit Startbild in Sekunden, 0 bis 3, Vorgabe 1.4, 0 = aus), loras [{model_id, strength}] "
          "(Aussehen des Projekts, seit 1.9.15: gelten in jeder Bild- und Videoszene, zu deren Modell sie passen, auch "
-         "in ihren Startbildern; ersetzt die Liste; eine Szene schaltet sie mit params.loras_off [model_id] ab)")
+         "in ihren Startbildern; ersetzt die Liste; eine Szene schaltet sie mit params.loras_off [model_id] ab), style "
+         "(Stil des Films, seit 1.9.16: Kennung aus GET /api/studio/cast → styles, etwa anim3d, painted, watercolor; gilt "
+         "für alle Charakterkarten ohne eigenen Stil und vorn im Prompt jeder Bild- und Videoszene samt Startbild; eine "
+         "Szene weicht mit params.style ab, \"none\" = ohne; leer = kein Stil), style_text (eigene Worte: ergänzen den Stil, "
+         "ohne style sind sie der Stil; aus einem Bild liest sie POST /api/prompt/expand mit target \"style\")")
 def _project_update(p: dict[str, Any], a: dict[str, Any]) -> None:
+    # Ein Feld, das es nicht gibt (etwa alles unter „settings“), blieb bis 1.9.15 ohne ein Wort wirkungslos
+    unknown = [k for k in a if k not in PROJECT_FIELDS]
+    if unknown:
+        raise StudioError(t(f"project.update kennt {', '.join(unknown)} nicht. Felder: {', '.join(PROJECT_FIELDS)}.",
+                            f"project.update does not know {', '.join(unknown)}. Fields: {', '.join(PROJECT_FIELDS)}."))
     if "name" in a:
-        p["name"] = str(a["name"]).strip() or p["name"]  # den Ordner benennt apply erst nach dem Speichern um
+        p["name"] = scene_values.text(a["name"], "name", 200).strip() or p["name"]  # den Ordner benennt apply erst nach dem Speichern um
     s = p["settings"]
     for key in ("width", "height"):
         if key in a:
-            value = int(a[key])
+            value = int(scene_values.number(a[key], key))
             if not 128 <= value <= 7680 or value % 2:
                 raise StudioError(t(f"{key} muss gerade sein, 128 bis 7680.", f"{key} must be even, 128 to 7680."))
             s[key] = value
@@ -1120,8 +1235,8 @@ def _project_update(p: dict[str, Any], a: dict[str, Any]) -> None:
             raise StudioError(t("Bildrate 1 bis 120.", "Frame rate 1 to 120."))
         s["fps"] = [num, den]
     if "video_quality" in a:
-        if a["video_quality"] not in ("dfr", "standard"):
-            raise StudioError(t("Videoqualität: dfr oder standard.", "Video quality: dfr or standard."))
+        if a["video_quality"] not in ("dfr", "standard", "draft"):
+            raise StudioError(t("Videoqualität: dfr, standard oder draft.", "Video quality: dfr, standard or draft."))
         s["video_quality"] = a["video_quality"]
     if "ducking" in a:
         s["ducking"] = bool(a["ducking"])
@@ -1134,6 +1249,27 @@ def _project_update(p: dict[str, Any], a: dict[str, Any]) -> None:
         s["lead_in_s"] = round(value, 2)
     if "loras" in a:
         s["loras"] = _character_loras(a["loras"])
+    _style_fields(s, a, "style")
+
+
+def _style_fields(target: dict[str, Any], a: dict[str, Any], key: str) -> None:
+    """Stil aus styles.py (Projekt: key „style“, Karte: „style_id“, dort heißen die eigenen Worte seit 1.9.0 schon „style“)
+    und die eigenen Worte des Projekts (style_text); leer = weg."""
+    if key in a:
+        value = str(a[key] or "")
+        if value and styles.get(value) is None:
+            known = ", ".join(s.id for s in styles.STYLES)
+            raise StudioError(t(f"Stil {value} gibt es nicht ({known}).", f"No style {value} ({known})."))
+        if value:
+            target[key] = value
+        else:
+            target.pop(key, None)
+    if key == "style" and "style_text" in a:
+        value = " ".join(str(a["style_text"] or "").split())[:2000]
+        if value:
+            target["style_text"] = value
+        else:
+            target.pop("style_text", None)
 
 
 # ---------------------------------------------------------------------------------------- Figuren (seit 0.5.24)
@@ -1154,12 +1290,12 @@ def characters(p: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 def _character_loras(value: Any) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
-    for item in value or []:
-        model_id = str((item or {}).get("model_id") or "")
+    for item in scene_values.loras(value) if value else []:
+        model_id = item["model_id"]
         entry = registry.get_entry(model_id)
         if entry is None or entry.get("kind") != "lora":
             raise StudioError(t(f"Unbekannte LoRA: {model_id}", f"Unknown LoRA: {model_id}"))
-        strength = float(item.get("strength", 0.8))
+        strength = float(item["strength"])
         # bis 3 wie beim Generieren (LoraRef): selbst trainierte LoRAs brauchen manchmal mehr (Somi mit alpha 1: 2,5)
         if not 0.0 <= strength <= 3.0:
             raise StudioError(t("LoRA-Stärke 0 bis 3.", "LoRA strength 0 to 3."))
@@ -1202,6 +1338,7 @@ def _character_fields(p: dict[str, Any], c: dict[str, Any], a: dict[str, Any]) -
     for key in ("description", "style"):
         if key in a:
             c[key] = str(a[key] or "")[:4000]
+    _style_fields(c, a, "style_id")
     if "refs" in a:
         refs = list(dict.fromkeys(str(x) for x in (a["refs"] or []) if x))
         for asset_id in refs:
@@ -1226,7 +1363,10 @@ def _character_fields(p: dict[str, Any], c: dict[str, Any], a: dict[str, Any]) -
          "{Karten-id: [main, closeup, side …]}, sonst Nahaufnahme + Hauptbild), Sprecher-Szenen "
          "params.character (wer spricht), Videoszenen params.audio_from (Sprecher-Szene, deren Take der Ton wird). "
          "Charakterblätter (seit 1.9.0): kind (person|vehicle|prop|group), description (englisch: Aussehen, Bauweise, "
-         "Merkmale), style (eigener Stil statt Studiofoto), refs [asset ids] (Vorlagen: Foto, Requisit), settings "
+         "Merkmale), style_id (Stil aus GET /api/studio/cast → styles, seit 1.9.16; sonst gilt der des Projekts, ohne beide "
+         "ein Studiofoto; mit einem Foto in refs wird die Person umgestaltet und bleibt erkennbar), style (eigene Worte: "
+         "ergänzen den Stil, ohne style_id sind sie der Stil und gehen vor den des Projekts), refs [asset ids] "
+         "(Vorlagen: Foto der Person, Requisit), settings "
          "{model_id, count, seed, face_fix}, prompts {Ansicht: eigener Prompt}; Bilder erzeugt "
          "POST /api/studio/projects/{id}/characters/{cid}/generate. Figur aus einer LoRA (seit 1.9.15): from_lora "
          "[LoRA-ID] füllt Name, LoRA samt passender Stärke und, bei hier trainierten, Beschreibung und Bild aus dem "
@@ -1284,7 +1424,7 @@ def _training_picture(p: dict[str, Any], c: dict[str, Any], path: Path, model_id
 
 
 @command("character.update", "Figur ändern: id + name, loras (ersetzt die Liste), voice, voice_from, voice_asset_id, "
-         "voice_text, language; Charakterblätter: kind, description, style, refs, settings, prompts")
+         "voice_text, language; Charakterblätter: kind, description, style_id, style, refs, settings, prompts")
 def _character_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     _character_fields(p, _find(p.get("characters") or [], a.get("id", ""), t("Figur", "character")), a)
 
@@ -1439,43 +1579,29 @@ SCENE_FIELDS = ("title", "prompt", "kind", "model_id", "lane", "chain_from", "ly
          "[{command, params}]; scheitert einer, bleibt alles beim Alten")
 def _batch(p: dict[str, Any], a: dict[str, Any]) -> dict[str, list[Any]]:
     results = []
-    for item in a.get("commands") or []:
+    for item in _rows(a, "commands"):
         name = str(item.get("command", ""))
         if name == "batch" or name not in COMMANDS:
             raise StudioError(t(f"Unbekannter Befehl im Stapel: {name}", f"Unknown command in the batch: {name}"))
-        results.append(COMMANDS[name](p, dict(item.get("params") or {})))
+        results.append(_run_command(p, name, item.get("params")))
     return {"results": results}
 
 
 # Vorwahl für Szenen, die der Nutzer von Hand anlegt (seit 0.5.30; Nutzer 21.11.2026: „auch logik für den user im
-# studio, wenn er manuell szenen erstellt“): je Bahn die Familie, die dort gemessen am besten ist und mit der auch der
-# Assistent arbeitet. Ist sie nicht geladen, bleibt es beim aktiven Modell.
-BEST_FAMILY = {("video", "video"): ("video", "ltx25"), ("voice", "audio"): ("speech", "qwen3_tts"),
-               ("music", "audio"): ("audio", "stable_audio3"), ("sfx", "audio"): ("audio", "stable_audio")}
+# studio, wenn er manuell szenen erstellt“): je Bahn der Zweck in catalog.PREFERRED, nach dessen Rangfolge auch der
+# Assistent wählt. Ist weder ein hier empfohlenes Modell noch die beste Familie geladen, bleibt es beim aktiven.
+BEST_PURPOSE = {("video", "video"): "video", ("voice", "audio"): "speech", ("music", "audio"): "music",
+                ("sfx", "audio"): "sfx"}
 
 
 def _best_model(lane: str, kind: str) -> str | None:
-    """Die für diese Karte empfohlene geladene Fassung der besten Familie der Bahn (NVFP4 auf RTX 50, sonst INT8 …)."""
-    want = BEST_FAMILY.get((lane, kind))
-    if not want:
+    """Die für diese Karte empfohlene geladene Fassung der besten Familie der Bahn (NVFP4 auf RTX 50, sonst INT8 …, auf
+    Vulkan-Karten die GGUF-Fassung)."""
+    purpose = BEST_PURPOSE.get((lane, kind))
+    best = registry.best_model(purpose) if purpose else None
+    if best is None or not (best.recommended or best.family == catalog.PREFERRED[purpose][0]):
         return None
-    models = registry.list_models(want[0])
-    if gpu.cpu_mode():
-        # Karten ohne CUDA/ROCm (Vulkan; Nutzer 22.11.: „modell vorauswahl für vulkan karten … in generieren und
-        # studio“): nur, was hier rechnet, die empfohlene Fassung zuerst, auch wenn LTX-2.5 geladen ist
-        here = [m for m in models if m.installed and m.runnable
-                and registry.usable_here(registry.get_entry(m.id) or {"id": m.id})]
-        fam = [m for m in here if m.family == want[1]]
-        best = (next((m for m in fam if m.recommended), None) or next((m for m in here if m.recommended), None)
-                or (fam[0] if fam else here[0] if here else None))
-        return best.id if best else None
-    cands = [m for m in models if m.family == want[1] and m.installed and m.runnable]
-    best = next((m for m in cands if m.recommended), None) or (cands[0] if cands else None)
-    if best is None:
-        # Familie nicht geladen (z. B. ältere Radeons: Video nur mit Wan 2.1 1.3B über Vulkan): das für diese Karte
-        # vorgeschlagene geladene Modell der Art
-        best = next((m for m in models if m.installed and m.runnable and m.recommended), None)
-    return best.id if best else None
+    return best.id
 
 
 def _model_slot(lane: str, kind: str) -> str:
@@ -1491,12 +1617,22 @@ def _model_slot(lane: str, kind: str) -> str:
          "(Beschreibung der Stimme), voice_from (Szenen-ID: gleiche Stimme wie deren Take), voice_asset_id und "
          "voice_text (Stimme aus einer Aufnahme), language (auto|de|en|...), seed; die Länge folgt dem Take")
 def _scene_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
+    def voice_length(start: int) -> int:
+        """Sprechersatz ohne Länge (seit 1.9.16): bis zum Ende der Videoszene über ihm, sonst 5 s, nie in den nächsten
+        Satz hinein. Die Oberfläche nahm bis dahin 10 s und versperrte damit die Bahn für die Sätze der nächsten Szenen;
+        nach dem Erzeugen ist der Satz so lang wie sein Take."""
+        over = next((s for s in p["scenes"] if s["lane"] == "video" and s["start"] <= start < s["start"] + s["duration"]), None)
+        length = over["start"] + over["duration"] - start if over else ticks(5)
+        after = [s["start"] - start for s in p["scenes"] if s["lane"] == "voice" and s["start"] > start]
+        return max(ticks(1), min([length, *after]))
+
     lane = a.get("lane", "video")
     if lane not in LANES:
         raise StudioError(t(f"Bahn {lane} gibt es nicht ({', '.join(LANES)}).", f"No lane {lane} ({', '.join(LANES)})."))
     start = _time(a, "start", _lane_end(p, lane))
     # Musik bis zum Ende des Films ab ihrem Start (vorher Filmlänge ab dem Start: zu lang, Export endete schwarz)
-    default = {"music": max(ticks(10), composition_duration(p) - max(0, start)), "sfx": ticks(4)}.get(lane, ticks(5))
+    default = {"music": max(ticks(10), composition_duration(p) - max(0, start)), "sfx": ticks(4),
+               "voice": voice_length(max(0, start))}.get(lane, ticks(5))
     duration = _time(a, "duration", default)
     if duration <= 0:
         raise StudioError(t("Die Dauer muss größer als 0 sein.", "The duration must be greater than 0."))
@@ -1511,12 +1647,63 @@ def _scene_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
     # der Assistent nennen model_id selbst (auch null = aktives Modell)
     model_id = a["model_id"] if "model_id" in a else _best_model(lane, kind)
     scene = {"id": db.new_id("sc"), "lane": lane, "start": max(0, start), "duration": duration,
-             "title": str(a.get("title", "")), "prompt": str(a.get("prompt", "")), "kind": kind,
-             "model_id": model_id, "lyrics": str(a.get("lyrics", "")), "params": dict(a.get("params") or {}),
-             "chain_from": a.get("chain_from"), "takes": takes, "take": take, "jobs": [], "error": None}
+             **{key: scene_values.text(a.get(key), key) for key in ("title", "prompt", "lyrics")}, "kind": kind,
+             "model_id": scene_values.field("model_id", model_id), "params": scene_values.params(a.get("params")),
+             "chain_from": scene_values.field("chain_from", a.get("chain_from")), "takes": takes, "take": take, "jobs": [],
+             "error": None}
     p["scenes"].append(scene)
     p["scenes"].sort(key=lambda s: (LANES.index(s["lane"]), s["start"]))
     return {"id": scene["id"]}
+
+
+@command("scene.paste", "Kopierte Szenen einfügen: items [{id, lane, kind, title, prompt, model_id, lyrics, params, start, "
+         "duration, takes, take, chain_from}], links [{id, chain_from|audio_from|voice_from}] und clips [{id, scene_id}] für "
+         "Verweise anderer Szenen und Clips auf ausgeschnittene. Verweise zwischen den Szenen folgen den neuen IDs; was es "
+         "in diesem Projekt nicht gibt (Szene, Figur), fällt weg. Eine ausgeschnittene Szene behält ihre ID")
+def _scene_paste(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
+    here = {s["id"] for s in p["scenes"]}
+    cards = {c["id"] for c in p.get("characters") or []}
+    new_id: dict[str, str] = {}
+    made: list[dict[str, Any]] = []
+    for item in _rows(a, "items"):
+        added = _find(p["scenes"], _scene_add(p, item)["id"], t("Szene", "scene"))
+        old = str(item.get("id") or "")
+        if old and old not in here and old not in new_id.values():  # ausgeschnitten: die Szene kommt zurück
+            added["id"] = old
+        new_id[old] = added["id"]
+        made.append(added)
+    ids = {s["id"] for s in p["scenes"]}
+
+    def target(ref: Any) -> str | None:
+        ref = new_id.get(str(ref), str(ref)) if ref else None
+        return ref if ref in ids else None
+
+    for s in made:
+        s["chain_from"] = target(s.get("chain_from"))
+        prm = s["params"]
+        for key in ("audio_from", "voice_from", "audio_from_kept"):
+            if prm.get(key):
+                prm[key] = target(prm[key])
+        if (prm.get("way_kept") or {}).get("chain_from"):
+            prm["way_kept"] = {**prm["way_kept"], "chain_from": target(prm["way_kept"]["chain_from"])}
+        if prm.get("characters"):
+            prm["characters"] = [c for c in prm["characters"] if c in cards]
+        if prm.get("character") and prm["character"] not in cards:
+            prm["character"] = None
+    for link in _rows(a, "links"):
+        s = next((x for x in p["scenes"] if x["id"] == link.get("id")), None)
+        if s is None:
+            continue
+        if link.get("chain_from") and not s.get("chain_from"):
+            s["chain_from"] = target(link["chain_from"])
+        for key in ("audio_from", "voice_from"):
+            if link.get(key) and not s["params"].get(key):
+                s["params"][key] = target(link[key])
+    for c in _rows(a, "clips"):
+        clip = next((x for x in p["clips"] if x["id"] == c.get("id")), None)
+        if clip is not None and not clip.get("scene_id"):
+            clip["scene_id"] = target(c.get("scene_id"))
+    return {"ids": [s["id"] for s in made]}
 
 
 @command("scene.update", "Felder ändern: id und title, prompt, kind, model_id, lane, chain_from, params "
@@ -1536,11 +1723,26 @@ def _scene_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
 def _scene_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     s = _find(p["scenes"], a.get("id", ""), t("Szene", "scene"))
     before = (s["lane"], s["kind"])
+    model_before = s.get("model_id")
     for key in SCENE_FIELDS:
         if key in a:
-            s[key] = a[key]
+            s[key] = scene_values.field(key, a[key])
+    if s["lane"] == "video" and model_before and s.get("model_id") and s["model_id"] != model_before:
+        # Größe und Qualität schreibt nur „⇧ Final“ bzw. die Wahl des vorigen Modells: Ein anderes Modell rechnet in seinem
+        # eigenen Format (bis 1.9.15 rechnete Wan danach 1920 × 1088, und LTX-2.5 lehnte „Bestes Bild“ ab)
+        old, new = (registry.get_entry(str(x)) or {} for x in (model_before, s["model_id"]))
+        if old.get("family") != new.get("family"):
+            for key in ("width", "height"):
+                s["params"].pop(key, None)
+            if s["params"].get("quality") in ("refine", "dfr"):
+                s["params"].pop("quality")
     if s["lane"] not in LANES:
         raise StudioError(t(f"Bahn {s['lane']} gibt es nicht.", f"No lane {s['lane']}."))
+    if s["lane"] != before[0] and "kind" not in a:
+        # Nur die Bahn genannt (seit 1.9.16): Die Art folgt ihr; zurück auf der Videobahn gilt wieder Standbild oder Video
+        if before[0] == "video":
+            s["params"]["kind_kept"] = before[1]
+        s["kind"] = (s["params"].pop("kind_kept", None) or "video") if s["lane"] == "video" else "audio"
     if (s["lane"], s["kind"]) != before and "model_id" not in a:
         # Art oder Bahn gewechselt (Video → Standbild, Musik → Geräusch): Das vorgewählte Modell passt nicht mehr (ein
         # Bildauftrag mit LTX-2.5 scheiterte). Seit 1.9.15 merkt sich die Szene das Modell je Art: Wer zurückwechselt,
@@ -1553,8 +1755,9 @@ def _scene_update(p: dict[str, Any], a: dict[str, Any]) -> None:
         s["model_id"] = (back if entry is not None and registry.is_installed(entry)
                          else _best_model(s["lane"], s["kind"]))
         s["params"]["model_kept"] = kept or None
-    if isinstance(a.get("params"), dict):
-        s["params"].update(a["params"])
+    if s["lane"] == before[0] == "video" and s["kind"] != before[1]:
+        _take_of_kind(s, before[1])
+    s["params"].update(scene_values.params(a.get("params")))
     start = _time(a, "start")
     if start is not None:
         s["start"] = max(0, start)
@@ -1564,6 +1767,19 @@ def _scene_update(p: dict[str, Any], a: dict[str, Any]) -> None:
             raise StudioError(t("Die Dauer muss größer als 0 sein.", "The duration must be greater than 0."))
         s["duration"] = duration
     p["scenes"].sort(key=lambda x: (LANES.index(x["lane"]), x["start"]))
+
+
+def _take_of_kind(s: dict[str, Any], old_kind: str) -> None:
+    """Video → Standbild oder zurück (seit 1.9.16): Gewählt ist danach ein Take der neuen Art, der dort zuletzt gewählte,
+    sonst der jüngste, sonst keiner. Vorher galt das Video nach dem Wechsel als fertiges Standbild: „Bild fertig“, der große
+    Knopf bot kein neues Bild an, und „Übernehmen“ legte wieder das Video in den Schnitt."""
+    kept = dict(s["params"].get("take_kept") or {})
+    if s.get("take"):
+        kept[old_kind] = s["take"]
+    want = kept.pop(s["kind"], None)
+    fits = [x for x in s.get("takes") or [] if db.is_video(db.get_asset(x)) == (s["kind"] == "video")]
+    s["take"] = want if want in fits else fits[-1] if fits else None
+    s["params"]["take_kept"] = kept or None
 
 
 @command("scene.delete", "Szene löschen: id; verbundene Clips im Schnitt bleiben, verlieren nur die Verbindung")
@@ -1582,6 +1798,8 @@ def _scene_delete(p: dict[str, Any], a: dict[str, Any]) -> None:
             other["params"]["audio_from"] = None
         if (other.get("params") or {}).get("voice_from") == s["id"]:
             other["params"]["voice_from"] = None  # sonst „Unbekannte Szene“ beim Erzeugen
+        if (other.get("params") or {}).get("audio_from_kept") == s["id"]:  # gemerkt, solange der Song führt
+            other["params"].pop("audio_from_kept")
     for c in p.get("characters") or []:
         if c.get("voice_from") == s["id"]:
             c["voice_from"] = None  # die Figur behält ihre übrigen Angaben zur Stimme
@@ -1613,7 +1831,11 @@ def _start_from_take(s: dict[str, Any], asset_id: str) -> None:
     asset = db.get_asset(asset_id)
     base = (asset.meta or {}).get("image_asset_id") if asset is not None else None
     if base and db.get_asset(base) is not None:
-        s.setdefault("params", {})["image_asset_id"] = base
+        prm = s.setdefault("params", {})
+        if prm.get("way") == "text":  # die Szene ist auf „Nur Text“ gestellt: nur für das Zurückwechseln merken
+            prm["way_kept"] = {**(prm.get("way_kept") or {}), "image_asset_id": base}
+        else:
+            prm["image_asset_id"] = base
 
 
 def _fit_voice(p: dict[str, Any], s: dict[str, Any]) -> None:
@@ -1640,8 +1862,9 @@ def _marker_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
                             f"No marker kind {kind} ({', '.join(MARKER_KINDS)})."))
     at = _time(a, "at", 0)
     marker = {"id": db.new_id("mk"), "at": max(0, at), "duration": max(0, _time(a, "duration", 0)), "kind": kind,
-              "name": str(a.get("name", "")), "comment": str(a.get("comment", "")),
-              "color": a.get("color") or MARKER_COLORS[kind], "params": dict(a.get("params") or {}), "done": False}
+              **{key: scene_values.text(a.get(key), key, 2000) for key in ("name", "comment")},
+              "color": scene_values.text(a.get("color"), "color", 40) or MARKER_COLORS[kind],
+              "params": dict(a.get("params") or {}), "done": False}
     p["markers"].append(marker)
     p["markers"].sort(key=lambda m: m["at"])
     _apply_transition_marker(p, marker)
@@ -1651,9 +1874,11 @@ def _marker_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
 @command("marker.update", "Marker ändern: id und at/at_s, duration/duration_s, kind, name, comment, color, params, done")
 def _marker_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     m = _find(p["markers"], a.get("id", ""), t("Marker", "marker"))
-    for key in ("name", "comment", "color", "done"):
+    for key in ("name", "comment", "color"):
         if key in a:
-            m[key] = a[key]
+            m[key] = scene_values.text(a[key], key, 2000)
+    if "done" in a:
+        m["done"] = bool(a["done"])
     if "kind" in a:
         if a["kind"] not in MARKER_KINDS:
             raise StudioError(t(f"Markerart {a['kind']} gibt es nicht.", f"No marker kind {a['kind']}."))
@@ -2100,8 +2325,9 @@ def _social_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
          "wird nie automatisch")
 def _social_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     pack = _find(p.get("social") or [], a.get("id", ""), t("Paket", "package"))
-    if "text" in a:
+    if "text" in a and str(a.get("text") or "") != pack.get("text"):
         pack["text"] = str(a.get("text") or "")
+        pack["approved_at"] = None  # freigegeben war der alte Text
     if "approved" in a:
         pack["approved_at"] = time.time() if a.get("approved") else None
     pack["text_file"] = _social_text_file(p, pack)
@@ -2346,18 +2572,31 @@ def _transition(p: dict[str, Any], c: dict[str, Any], spec: dict[str, Any] | Non
 
 @command("clip.add", "Clip auf eine Spur legen (überschreibt Darunterliegendes): track (V1, V2 … A1, A2 …), asset_id, "
          "start/start_s, in/in_s, duration/duration_s (Länge auf der Zeitleiste) oder out/out_s (Medienzeit); "
-         "wahlweise speed, gain_db, muted, transition, scale, anchor, scale_keys, scene_id (beim Einfügen eines "
-         "ausgeschnittenen Clips)")
+         "wahlweise speed, gain_db, muted, transition, scale, anchor, scale_keys; beim Einfügen eines kopierten oder "
+         "ausgeschnittenen Clips dazu id (gilt, wenn es sie nicht mehr gibt), scene_id, link, detached_from, "
+         "source_asset_id mit reverse/mirror")
 def _clip_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
     # Ohne eigenen Einstieg beginnt ein Take mit Vorlauf (seit 1.9.2) nach dem Vorlauf
     clip = _new_clip(p, a.get("track", "V1"), a.get("asset_id", ""), _time(a, "start", edit_duration(p)),
                      _time(a, "duration"), _time(a, "in", _lead_ticks(a.get("asset_id"))), speed=a.get("speed", 1.0),
                      out_point=_time(a, "out"))
+    # Ein ausgeschnittener Clip kommt unter seiner alten Kennung zurück, damit sein abgetrennter Ton (detached_from) ihn findet
+    if re.fullmatch(r"cl_[0-9a-f]{6,32}", str(a.get("id") or "")) and not any(c["id"] == a["id"] for c in p["clips"]):
+        clip["id"] = a["id"]
     if "gain_db" in a:
         clip["gain_db"] = max(-60.0, min(12.0, float(a["gain_db"])))
     if "muted" in a:
         clip["muted"] = bool(a["muted"])
     _apply_scale(p, clip, a)
+    # Einfügen eines kopierten Clips (seit 1.9.16): asset_id ist dann schon die gedrehte Datei; ohne ihre Herkunft stand
+    # „Rückwärts“ auf aus, noch einmal umschalten drehte sie zurück, und „Übernehmen“ ersetzte sie
+    derived = ((db.get_asset(clip["asset_id"]).meta or {}).get("derived") or {}) if db.get_asset(clip["asset_id"]) else {}
+    if derived.get("from") and (a.get("reverse") or a.get("mirror")) and a.get("source_asset_id") == derived["from"]:
+        clip.update(source_asset_id=derived["from"], reverse=bool(derived.get("reverse")), mirror=bool(derived.get("mirror")))
+    if a.get("link"):
+        clip["link"] = str(a["link"])[:40]
+    if a.get("detached_from") and any(c["id"] == a["detached_from"] for c in p["clips"]):
+        clip["detached_from"] = a["detached_from"]
     if a.get("scene_id") and any(s["id"] == a["scene_id"] for s in p["scenes"]):
         clip["scene_id"] = a["scene_id"]
     if a.get("transition"):
@@ -2393,7 +2632,7 @@ def _tidy_links(p: dict[str, Any]) -> None:
          "[{id, start/start_s, track}]. Überschreibt am Ziel, die mitverschobenen Clips kürzen sich nicht gegenseitig. "
          "Verknüpfte Clips (clip.link) gehen um denselben Versatz mit, auf ihrer Spur; unlinked=true nur die genannten")
 def _clip_move(p: dict[str, Any], a: dict[str, Any]) -> None:
-    moves = list(a.get("moves") or [{k: a[k] for k in ("id", "start", "start_s", "track") if k in a}])
+    moves = _rows(a, "moves") or [{k: a[k] for k in ("id", "start", "start_s", "track") if k in a}]
     if not a.get("unlinked"):
         given = {mv.get("id") for mv in moves}
         for mv in list(moves):
@@ -2443,6 +2682,8 @@ def _clip_trim(p: dict[str, Any], a: dict[str, Any]) -> None:
             c["in"] = new_in
         if _time(a, "out") is not None:
             c["out"] = _time(a, "out")
+    if c["in"] < 0 and media["kind"] == "image":  # ein Standbild hat keinen Anfang: Es wird nach links länger
+        c["in"], c["out"] = 0, c["out"] - c["in"]
     if c["in"] < 0:  # nicht vor den Anfang des Materials
         c["start"] -= int(round(c["in"] / speed))
         c["in"] = 0
@@ -2592,7 +2833,7 @@ def _derived_media(p: dict[str, Any], src_id: str, reverse: bool, mirror: bool) 
     def run(src: Path, rel: str, kind: str) -> None:
         proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "transform", str(src),
                                str(config.ASSET_DIR / rel), "1" if reverse else "0", "1" if mirror else "0",
-                               str(workflows.VIDEO_CRF), kind], capture_output=True, text=True, timeout=1800,
+                               str(workflows.VIDEO_CRF), kind], capture_output=True, text=True, errors="replace", timeout=1800,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if proc.returncode != 0:
             raise StudioError(t(f"Rückwärts/Spiegeln fehlgeschlagen: {proc.stderr.strip()[-300:]}",
@@ -2600,7 +2841,9 @@ def _derived_media(p: dict[str, Any], src_id: str, reverse: bool, mirror: bool) 
 
     rel = f"{folder}/{stem}.mp4"
     run(path, rel, "mp4")
-    meta = {k: v for k, v in (asset.meta or {}).items() if k not in ("master", "derived", "check", "latent")}
+    # Nebendateien der Quelle (Vorschau, Druckspur, Untertitel …) gehören nicht dazu: Die Seite zeigte sonst die
+    # ungespiegelte Vorschau, und Löschen des Clips nahm der Quelle ihre Dateien
+    meta = {k: v for k, v in (asset.meta or {}).items() if k not in {*db.FILE_KEYS, "derived", "check"}}
     master = jobs.master_path(asset)
     if master is not None:
         master_rel = f"{folder}/{stem}_master.mkv"
@@ -2892,13 +3135,15 @@ def _sings(s: dict[str, Any]) -> bool:
 def _song_at(p: dict[str, Any], at: int) -> dict[str, Any] | None:
     """Der Audioclip, der bei `at` (Ticks) läuft: Tonspuren der Reihe nach (A1 zuerst), zuerst reines Ton-Material (der
     Song eines Musikvideos), sonst der Ton eines Videos auf einer Tonspur (seit 1.9.3: Originalton einer Dialogszene, per
-    „Ton trennen“ aus einer MOV-Aufnahme; ein Tester wollte die Lippen auf die unveränderte Aufnahme legen)."""
+    „Ton trennen“ aus einer MOV-Aufnahme; ein Tester wollte die Lippen auf die unveränderte Aufnahme legen). Sprecher und
+    Geräusche aus Szenen sind nie der Song (seit 1.9.16; Song.tsx canBeSong)."""
     fallback = None
+    spoken = {s["id"] for s in p.get("scenes") or [] if s.get("lane") in ("voice", "sfx")}
     for tr in p["tracks"]:
         if tr["kind"] != "audio":
             continue
         for c in p["clips"]:
-            if c["track"] == tr["id"] and c["start"] <= at < clip_end(c):
+            if c["track"] == tr["id"] and c["start"] <= at < clip_end(c) and c.get("scene_id") not in spoken:
                 try:
                     m = _media(p, c["asset_id"])
                 except StudioError:
@@ -2937,7 +3182,7 @@ def _song_excerpt(p: dict[str, Any], s: dict[str, Any], at: int, seconds: float)
     script = Path(__file__).with_name("music_tools.py")
     proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "excerpt", str(_source_path(source)),
                            str(config.ASSET_DIR / name), f"{start_s:.4f}", f"{seconds:.4f}"], capture_output=True,
-                          text=True, timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                          text=True, errors="replace", timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if proc.returncode != 0:
         raise StudioError(t("Den Song-Ausschnitt konnte ich nicht schneiden.", "Could not cut the song excerpt.")
                           + f" {(proc.stderr or '')[-300:]}")
@@ -2964,6 +3209,20 @@ def _clip_length_for(p: dict[str, Any], s: dict[str, Any], start: int, at: int) 
         if media["kind"] == "video" and media["duration"]:
             length = max(length, int(media["duration"]) - _lead_ticks(s["take"]))
     return length
+
+
+def _follows_take(s: dict[str, Any]) -> bool:
+    """Szenen, deren Länge ihr Take bestimmt: Sprecher, Musik, Geräusche und Videos, die einen Satz sprechen."""
+    return s["lane"] != "video" or _speaks(s)
+
+
+def _refit(p: dict[str, Any], s: dict[str, Any], start: int, c: dict[str, Any]) -> tuple[int, int]:
+    """Länge, die ein unveränderter Clip mit dem neuen Take bekommt, und die Länge, die der Take bräuchte (Ticks). Er
+    wächst höchstens bis zum nächsten Clip seiner Spur."""
+    want = _clip_length_for(p, s, start, _chain_start(p, c["track"], s["take"], start))
+    after = min((d["start"] for d in p["clips"] if d["track"] == c["track"] and d["start"] > c["start"]), default=None)
+    room = want if after is None else max(after - c["start"], clip_length(c))
+    return min(want, room), want
 
 
 def _timing_meta(asset_id: str | None, keys: tuple[str, ...] = ("lead_in_s",)) -> dict[str, Any]:
@@ -3052,7 +3311,14 @@ def conform_plan(p: dict[str, Any]) -> dict[str, Any]:
         if linked:
             changed = any(clip_source(c) != s["take"] for c in linked)
             edited = len(linked) > 1 or not _untouched(q, s, start, linked[0])
-            items.append({**{k: v for k, v in base.items() if not k.startswith("track")},
+            fit = {}
+            if changed and not edited and _follows_take(s):  # neuer Satz, neue Länge (_swap_take)
+                length, want = _refit(q, s, start, linked[0])
+                if abs(length - clip_length(linked[0])) > frame_ticks(q):
+                    fit["new_length_s"] = round(seconds(length), 3)
+                if want - length > frame_ticks(q):  # der nächste Clip beginnt vorher
+                    fit["cut_s"] = round(seconds(want - length), 3)
+            items.append({**{k: v for k, v in base.items() if not k.startswith("track")}, **fit,
                           **_track_info(q, linked[0]["track"]),
                           "action": "replace" if changed else "same", "clip_ids": [c["id"] for c in linked],
                           "track": linked[0]["track"], "start_s": round(seconds(linked[0]["start"]), 3),
@@ -3088,6 +3354,56 @@ def conform_plan(p: dict[str, Any]) -> dict[str, Any]:
             "spoken_in_video": len([x for x in spoken if not any(c.get("scene_id") == x for c in q["clips"])])}
 
 
+def _swap_take(p: dict[str, Any], s: dict[str, Any], linked: list[dict[str, Any]], start: int | None = None) -> int:
+    """Clips einer Szene im Schnitt auf ihren gewählten Take umstellen; Schnitt, Länge und Effekte bleiben. Mit `start`
+    (Übernehmen) bekommt ein unveränderter Sprechersatz die Länge des neuen Takes: Bis 1.9.15 behielt er die alte, und
+    ein länger gesprochener Satz brach im Schnitt mitten im Wort ab."""
+    updated = 0
+    for c in linked:
+        if clip_source(c) != s["take"]:
+            media = _media(p, s["take"])
+            fresh = (start is not None and len(linked) == 1 and _follows_take(s) and clip_speed(c) == 1.0
+                     and not c.get("reverse") and not c.get("mirror") and _untouched(p, s, start, c)
+                     and _carry_ticks(clip_source(c)) == _carry_ticks(s["take"]))
+            was = (c["in"], c["out"])
+            # Vorlauf (seit 1.9.2): Der Einstieg rückt um den Unterschied der Vorläufe von altem und neuem Take,
+            # der eigene Schnitt (später einsteigen, früher enden) und die Länge im Schnitt bleiben
+            shift = 0 if c.get("reverse") or media["kind"] != "video" else (
+                _lead_ticks(s["take"]) - _lead_ticks(clip_source(c)))
+            c["asset_id"] = s["take"]
+            if c.get("reverse") or c.get("mirror"):  # seit 1.9.0: der neue Take läuft genauso
+                c["source_asset_id"] = s["take"]
+                c["asset_id"] = _derived_media(p, s["take"], bool(c.get("reverse")), bool(c.get("mirror")))
+            moved = max(0, c["in"] + shift) - c["in"]
+            c["in"] += moved
+            c["out"] += moved
+            if fresh:
+                c["out"] = c["in"] + _refit(p, s, start, c)[0]
+            if media["kind"] != "image" and media["duration"]:
+                c["out"] = min(c["out"], media["duration"])
+                c["in"] = min(c["in"], max(0, c["out"] - frame_ticks(p)))
+            updated += 1
+            # Abgetrennter Ton dieses Clips (seit 1.8.1) wechselt mit, Lautstärke und eigener Schnitt bleiben;
+            # vorher lief der alte Satz unter dem neuen Bild. Hat der neue Take keinen Ton, bleibt der alte.
+            if media["kind"] == "video" and media.get("audio"):
+                for d in p["clips"]:
+                    # c["asset_id"]: bei „Rückwärts“ die umgedrehte Datei, deren Ton mit umgedreht ist
+                    if d.get("detached_from") == c["id"] and d["asset_id"] != c["asset_id"]:
+                        d["asset_id"] = c["asset_id"]
+                        if fresh and (d["in"], d["out"]) == was:  # gleicher Schnitt wie das Bild: wächst mit
+                            d["in"], d["out"] = c["in"], c["out"]
+                            updated += 1
+                            continue
+                        d_moved = max(0, d["in"] + moved) - d["in"]  # synchron mit dem Bild
+                        d["in"] += d_moved
+                        d["out"] += d_moved
+                        if media["duration"]:
+                            d["out"] = min(d["out"], media["duration"])
+                            d["in"] = min(d["in"], max(0, d["out"] - frame_ticks(p)))
+                        updated += 1
+    return updated
+
+
 @command("edit.conform", "Komposition übernehmen: legt die gewählten Takes in den Schnitt, tauscht neu erzeugtes "
          "Material in verbundenen Clips aus und wertet die Marker aus (place, transition, audio). Wahlweise nur "
          "scenes [ids]; neue Clips, die andere überdecken würden, dann nur für die Szenen in overwrite [ids]. "
@@ -3107,38 +3423,7 @@ def _conform(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
         if s["id"] in spoken and not linked:
             continue  # der Satz klingt schon im Video, das ihn als Ton nimmt (params.audio_from, seit 0.5.24)
         if linked:
-            for c in linked:
-                if clip_source(c) != s["take"]:
-                    media = _media(p, s["take"])
-                    # Vorlauf (seit 1.9.2): Der Einstieg rückt um den Unterschied der Vorläufe von altem und neuem Take,
-                    # der eigene Schnitt (später einsteigen, früher enden) und die Länge im Schnitt bleiben
-                    shift = 0 if c.get("reverse") or media["kind"] != "video" else (
-                        _lead_ticks(s["take"]) - _lead_ticks(clip_source(c)))
-                    c["asset_id"] = s["take"]
-                    if c.get("reverse") or c.get("mirror"):  # seit 1.9.0: der neue Take läuft genauso
-                        c["source_asset_id"] = s["take"]
-                        c["asset_id"] = _derived_media(p, s["take"], bool(c.get("reverse")), bool(c.get("mirror")))
-                    moved = max(0, c["in"] + shift) - c["in"]
-                    c["in"] += moved
-                    c["out"] += moved
-                    if media["kind"] != "image" and media["duration"]:
-                        c["out"] = min(c["out"], media["duration"])
-                        c["in"] = min(c["in"], max(0, c["out"] - frame_ticks(p)))
-                    updated += 1
-                    # Abgetrennter Ton dieses Clips (seit 1.8.1) wechselt mit, Lautstärke und eigener Schnitt bleiben;
-                    # vorher lief der alte Satz unter dem neuen Bild. Hat der neue Take keinen Ton, bleibt der alte.
-                    if media["kind"] == "video" and media.get("audio"):
-                        for d in p["clips"]:
-                            # c["asset_id"]: bei „Rückwärts“ die umgedrehte Datei, deren Ton mit umgedreht ist
-                            if d.get("detached_from") == c["id"] and d["asset_id"] != c["asset_id"]:
-                                d["asset_id"] = c["asset_id"]
-                                d_moved = max(0, d["in"] + moved) - d["in"]  # synchron mit dem Bild
-                                d["in"] += d_moved
-                                d["out"] += d_moved
-                                if media["duration"]:
-                                    d["out"] = min(d["out"], media["duration"])
-                                    d["in"] = min(d["in"], max(0, d["out"] - frame_ticks(p)))
-                                updated += 1
+            updated += _swap_take(p, s, linked, start)
             continue
         if track == NEW_VOICE_TRACK:
             track = _voice_track(p)  # erste Sprecherzeile im Schnitt: Spur „Stimme“ anlegen
@@ -3222,7 +3507,7 @@ def _song_sync_cmd(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
             job_file = f.name
         try:
             proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "sync", job_file], capture_output=True,
-                                  text=True, timeout=1800, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                  text=True, errors="replace", timeout=1800, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         finally:
             Path(job_file).unlink(missing_ok=True)
         if proc.returncode != 0:
@@ -3254,7 +3539,7 @@ def analyze_song(asset_id: str) -> dict[str, Any]:
     Python von ComfyUI."""
     script = Path(__file__).with_name("music_tools.py")
     proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "analyze", str(_source_path(asset_id))],
-                          capture_output=True, text=True, timeout=900,
+                          capture_output=True, text=True, errors="replace", timeout=900,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if proc.returncode != 0:
         raise StudioError(t("Den Song konnte ich nicht analysieren.", "Could not analyze the song.")
@@ -3293,6 +3578,13 @@ def _collect_jobs(p: dict[str, Any], s: dict[str, Any], choose: bool) -> bool:
             if job.asset_ids and choose:
                 s["take"] = _best_of(job.asset_ids)
                 s["error"] = None
+                draft = (job.params or {}).get("studio_final")
+                if draft:  # „⇧ Final“ (seit 1.9.16): gewählt war schon der Entwurf, im Schnitt tritt das Final an seine Stelle
+                    s.setdefault("params", {})["take_ok"] = s["take"]
+                    clips = [c for c in p.get("clips") or [] if c.get("scene_id") == s["id"] and not c.get("reverse")
+                             and not c.get("mirror") and (draft is True or clip_source(c) == draft)]
+                    with contextlib.suppress(StudioError):  # Datei nicht lesbar: „Übernehmen“ tauscht später
+                        _swap_take(p, s, clips)
                 _fit_voice(p, s)
             s.pop("cancelled", None)
         elif job.status == "error" and choose:
@@ -3339,6 +3631,9 @@ def _cast_settings(job: Any, asset: Any) -> dict[str, Any]:
         out["seed"] = meta["seed"]
     if meta.get("caption"):
         out["caption"] = str(meta["caption"])[:3000]
+    # seit 1.9.16 immer, auch leer („ohne Stil“): Fehlt die Angabe, ist das Bild älter, und niemand weiß es
+    if "style" in (params.get("cast") or {}):
+        out["style"] = params["cast"]["style"]
     return out
 
 
@@ -3395,7 +3690,10 @@ def _collect_cast(p: dict[str, Any], c: dict[str, Any], auto_face: list[tuple[st
 
 def _cast_model(model_id: str | None, need_refs: bool) -> str:
     """Bildmodell einer Karte: das angegebene, sonst das empfohlene geladene mit Referenzbildern (FLUX 3)."""
-    models = [m for m in registry.list_models("image") if m.installed and m.runnable]
+    models = [m for m in registry.list_models("image") if m.installed and m.runnable and m.usable is not False]
+    entry = registry.get_entry(model_id) if model_id else None
+    if entry is not None and not registry.usable_here(entry):
+        model_id = None  # die Karte stammt von einem Rechner mit einer anderen Grafikkarte: das Modell für diese
     if model_id:
         m = next((x for x in models if x.id == model_id), None)
         if m is None:
@@ -3429,7 +3727,7 @@ def _card_look(c: dict[str, Any], model_id: str | None = None) -> tuple[str | No
         return None, [], []
     best, best_fit = None, []
     own = registry.get_entry(model_id) if model_id else None
-    if own is not None and (fit := _card_loras(c, own)):
+    if own is not None and registry.usable_here(own) and (fit := _card_loras(c, own)):
         best, best_fit = model_id, fit
     else:
         for mid, entry in _start_candidates([c]):
@@ -3439,13 +3737,61 @@ def _card_look(c: dict[str, Any], model_id: str | None = None) -> tuple[str | No
             list(dict.fromkeys(tr for _, tr in best_fit if tr)))
 
 
-def cast_prompt(c: dict[str, Any], role: str) -> str:
+def _film_style(p: dict[str, Any]) -> styles.Style | None:
+    """Stil des Projekts (seit 1.9.16): settings.style aus der Liste und settings.style_text in eigenen Worten."""
+    s = p.get("settings") or {}
+    return styles.resolve(s.get("style"), s.get("style_text"))
+
+
+def _card_style(p: dict[str, Any], c: dict[str, Any]) -> styles.Style | None:
+    """Stil einer Karte (seit 1.9.16): der eigene, sonst der des Projekts. Eine Figur aus einer LoRA bringt ihren Stil mit;
+    für sie gilt nur, was in der Karte selbst steht."""
+    return styles.resolve(c.get("style_id"), c.get("style")) or (None if c.get("loras") else _film_style(p))
+
+
+def _card_drawn(p: dict[str, Any], c: dict[str, Any]) -> bool:
+    return cast.is_drawn(_card_style(p, c))
+
+
+def _cast_refs(p: dict[str, Any], c: dict[str, Any], role: str) -> dict[str, Any]:
+    """Referenzbilder einer Ansicht in Reihenfolge und ihre Rolle: erst das gewählte Hauptbild (außer beim Hauptbild
+    selbst), dann die Vorlagen der Karte. mine: Bilder der Figur selbst (Fotos),
+    things: Bilder anderer Karten (Requisiten) mit deren Beschreibung; was die Beschreibung schon selbst nennt („the jacket
+    from the second image“), bleibt ihr überlassen. Ist die Figur gezeichnet, geht das Foto nur beim Hauptbild mit, in den
+    Ansichten zöge es sie zum Foto zurück."""
+    style = _card_style(p, c)
+    drawn = cast.is_drawn(style)
+    main = _chosen_cast(c, "main") if role != "main" else None
+    refs: list[str] = [main["asset_id"]] if main else []
+    others = {i["asset_id"]: x for x in p.get("characters") or [] if x["id"] != c["id"] for i in x.get("images") or []}
+    desc = c.get("description") or ""
+    mine: list[int] = []
+    things: list[tuple[int, str]] = []
+    for asset_id in c.get("refs") or []:
+        if db.get_asset(asset_id) is None or asset_id in refs or (main and drawn and asset_id not in others):
+            continue
+        refs.append(asset_id)
+        at = len(refs) - 1
+        if at < len(cast.ORDINALS) and re.search(rf"\b{cast.ORDINALS[at]}\s+(?:image|picture|photo)", desc, re.IGNORECASE):
+            continue
+        card = others.get(asset_id)
+        if card is None:
+            mine.append(at)
+        elif card.get("kind") == "prop":
+            things.append((at, card.get("description") or card.get("name") or ""))
+    return {"refs": refs, "style": style, "mine": mine, "things": things}
+
+
+def cast_prompt(p: dict[str, Any], c: dict[str, Any], role: str) -> str:
     """Prompt, mit dem die Ansicht gerechnet würde: eigener Prompt der Karte, sonst die Vorlage (cast.py)."""
     own = (c.get("prompts") or {}).get(role)
     if own:
         return own
     model, _, triggers = _card_look(c, (c.get("settings") or {}).get("model_id")) if role == "main" else (None, [], [])
-    return cast.build_prompt(c, role, with_main=role != "main", triggers=triggers if model else None)
+    if model:
+        return cast.build_prompt(c, role, with_main=False, triggers=triggers, style=_card_style(p, c))
+    r = _cast_refs(p, c, role)
+    return cast.build_prompt(c, role, with_main=role != "main", style=r["style"], mine=r["mine"], things=r["things"])
 
 
 async def cast_generate(pid: str, cid: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -3469,7 +3815,7 @@ async def cast_generate(pid: str, cid: str, body: dict[str, Any]) -> dict[str, A
     if role != "main" and main is None:
         raise StudioError(t("Erst ein Hauptbild erzeugen und wählen: Die Ansichten entstehen mit ihm als Vorlage.",
                             "Generate and choose a main image first: the views use it as their reference."))
-    refs = ([main["asset_id"]] if role != "main" else []) + [x for x in c.get("refs") or [] if db.get_asset(x)]
+    refs = (await asyncio.to_thread(_cast_refs, p, c, role))["refs"]
     # Karte mit LoRA (seit 1.9.15): das Hauptbild rechnet das Modell der LoRA mit ihr und ihrem Trigger; die Ansichten
     # danach wie immer aus dem Hauptbild. Vorlagen gehen nur mit, wenn dieses Modell welche nimmt
     model_id, look, triggers = (await asyncio.to_thread(_card_look, c, settings.get("model_id")) if role == "main"
@@ -3481,7 +3827,7 @@ async def cast_generate(pid: str, cid: str, body: dict[str, Any]) -> dict[str, A
     if not (c.get("description") or "").strip() and not refs and not look and not body.get("prompt"):
         raise StudioError(t("Beschreibe die Karte (Aussehen, Bauweise, Merkmale) oder gib eine Vorlage an.",
                             "Describe the card (looks, construction, features) or add a reference."))
-    prompt = str(body.get("prompt") or "").strip() or cast_prompt(c, role)
+    prompt = str(body.get("prompt") or "").strip() or cast_prompt(p, c, role)
     absent = [tr for tr in triggers if tr.lower() not in prompt.lower()]  # eigener Prompt ohne das Trigger-Wort
     if absent:
         prompt = f"{', '.join(absent)}, {prompt}"
@@ -3491,7 +3837,11 @@ async def cast_generate(pid: str, cid: str, body: dict[str, Any]) -> dict[str, A
     req = GenerateImageRequest(prompt=prompt, model_id=model_id, width=width, height=height, batch_size=count,
                                seed=int(seed) if seed not in (None, "") else None, upsample_prompt=False,
                                reference_asset_ids=refs, loras=look)
-    params = {**req.model_dump(), "studio_project": pid, "cast": {"character_id": cid, "role": role}}
+    style = _card_style(p, c)
+    # drawn: kein Foto. „Gesicht nachrechnen“ bleibt dann im Stil des Bilds und sucht kein echtes Foto dahinter
+    params = {**req.model_dump(), "studio_project": pid,
+              "cast": {"character_id": cid, "role": role, "style": (style.id or "own") if style else "",
+                       **({"drawn": True} if c.get("loras") or _card_drawn(p, c) else {})}}
     params.pop("project_id", None)
     job = await jobs.submit("txt2img", params)
     face = bool(settings.get("face_fix", True)) and (kind, role) in cast.FACE_FIX_ROLES
@@ -3519,6 +3869,7 @@ async def cast_face(pid: str, cid: str, image_id: str) -> dict[str, Any]:
                             "Choose a close-up or main image first: the face comes from there."))
     job = await jobs.submit("face_fix", {"asset_id": img["asset_id"], "reference_asset_id": ref["asset_id"],
                                          "studio_project": pid, "face_index": 0,
+                                         **({"drawn": True} if c.get("loras") or _card_drawn(p, c) else {}),
                                          "cast": {"character_id": cid, "role": img["role"]}})
     with _lock:
         p = load(pid)
@@ -3585,16 +3936,8 @@ def cast_sheet(pid: str, cid: str) -> dict[str, Any]:
     return {"image_id": rec["id"], "asset_id": asset.id, "roles": info["roles"]}
 
 
-ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
 # Vorgabe, wenn keine Ansichten genannt sind: Personen mit Nahaufnahme (Gesicht) und Hauptbild (Körper, Kleidung)
 START_ROLES = {"person": ("closeup", "main"), "vehicle": ("main",), "prop": ("main",), "group": ("main",)}
-
-
-def _ordinals(idx: list[int]) -> str:
-    words = [ORDINALS[i] if i < len(ORDINALS) else f"{i + 1}th" for i in idx]
-    if len(words) == 1:
-        return f"the {words[0]} image"
-    return "the " + ", ".join(words[:-1]) + f" and {words[-1]} images"
 
 
 def cast_start_refs(p: dict[str, Any], picks: list[dict[str, Any]], model_id: str | None = None,
@@ -3613,8 +3956,10 @@ def cast_start_refs(p: dict[str, Any], picks: list[dict[str, Any]], model_id: st
     chars = characters(p)
     off = set(off)
     entry = registry.get_entry(model_id) if model_id else None
-    # Wie das Modell Referenzen nennt: FLUX 3 „the first image“, MiniMax-H3-Image „<Picture 1>“ (seit 1.9.2)
-    pictures = entry is not None and registry.features_for(entry).get("reference_label") == "picture"
+    # Wie das Modell Referenzen nennt: FLUX 3 „the first image“, MiniMax-H3-Image „<Picture 1>“ (seit 1.9.2), Qwen-Image 2.1
+    # „<image1>“ (seit 1.9.16)
+    label = {"picture": "<Picture {}>", "image": "<image{}>"}.get(
+        registry.features_for(entry).get("reference_label") or "" if entry is not None else "")
     refs: list[str] = []
     items: list[dict[str, Any]] = []
     missing: list[dict[str, Any]] = []
@@ -3636,6 +3981,7 @@ def cast_start_refs(p: dict[str, Any], picks: list[dict[str, Any]], model_id: st
         if not c.get("images") and (c.get("loras") or (c.get("description") or "").strip()):
             roles = []  # Figur aus LoRA oder nur beschrieben: kein Bild, das fehlen könnte
         idx: list[int] = []
+        seen: set[str] = set()  # Ansichten, die wirklich mitgehen
         for role in dict.fromkeys(roles):
             img = _chosen_cast(c, role) or max((i for i in c.get("images") or [] if i["role"] == role),
                                                 key=lambda i: i.get("at") or 0, default=None)
@@ -3644,10 +3990,12 @@ def cast_start_refs(p: dict[str, Any], picks: list[dict[str, Any]], model_id: st
                 continue
             if img["asset_id"] in refs:
                 idx.append(refs.index(img["asset_id"]))
+                seen.add(role)
                 continue
             if limit is not None and len(refs) >= limit:
                 dropped.append({"character_id": c["id"], "name": name, "role": role})
                 continue
+            seen.add(role)
             refs.append(img["asset_id"])
             idx.append(len(refs) - 1)
             items.append({"character_id": c["id"], "name": name, "kind": kind, "role": role,
@@ -3664,11 +4012,16 @@ def cast_start_refs(p: dict[str, Any], picks: list[dict[str, Any]], model_id: st
             by_lora.append(c)
         if idx:
             front += own
-            subject = cast.subject_of(c)
+            subject = cast.subject_of(c, _card_drawn(p, c))
             nums = sorted({i + offset for i in idx})
-            where = " and ".join(f"<Picture {i + 1}>" for i in nums) if pictures else _ordinals(nums)
+            where = " and ".join(label.format(i + 1) for i in nums) if label else cast.ordinals(nums)
             head = f"{subject} from {where}"
             head = head[0].upper() + head[1:]
+            if kind in ("person", "group") and seen == {"back"}:
+                # nur die Rückenansicht gewählt (seit 1.9.16): ohne Augen, Brille und Bart, sonst schaut die Figur mit
+                # dem Hinterkopf in die Kamera
+                head += ", seen from directly behind so that only the back of the head is visible"
+                desc = cast.from_behind(desc).rstrip(".")
             if desc.split(" ", 1)[0] in ("A", "An", "The"):  # nur den Artikel klein, Namen bleiben
                 desc = desc[0].lower() + desc[1:]
             sentences.append(f"{head}: {desc}." if desc else f"{head}.")
@@ -3683,8 +4036,21 @@ def cast_start_refs(p: dict[str, Any], picks: list[dict[str, Any]], model_id: st
         prompt = f"{', '.join(front)}. {prompt}".strip()
     mixed = by_lora if len(_cards_held(by_lora, entry, off, pictures=False)) < len(by_lora) else []
     return {"reference_asset_ids": refs, "prompt": prompt, "loras": loras, "triggers": triggers, "faces": faces,
+            "style": style.lead("image") if (style := _film_style(p)) else "",
             "items": items, "missing": missing, "dropped": dropped, "unheld": unheld,
             "mixed": [{"character_id": c["id"], "name": c.get("name") or "", "images": bool(c.get("images"))} for c in mixed]}
+
+
+def _styled(p: dict[str, Any], s: dict[str, Any], prompt: str, kind: str, cast_text: str = "") -> str:
+    """Prompt einer Szene mit dem Stil des Films vorn (seit 1.9.16; settings.style, je Szene params.style, „none“ = ohne),
+    dahinter die Sätze ihrer Charakterkarten. Steht schon ein Stil der Liste davor (Assistent), ersetzt er ihn."""
+    own = str((s.get("params") or {}).get("style") or "")
+    style = None if own == "none" else styles.get(own) or _film_style(p)
+    if not cast_text:
+        return styles.apply(prompt, style, kind)
+    if style is None:
+        return f"{cast_text} {prompt}".strip()
+    return f"{style.lead(kind)} {cast_text} {styles.strip(prompt)}".strip()
 
 
 def _scene_cast(p: dict[str, Any], s: dict[str, Any], model_id: str | None) -> tuple[list[str], str]:
@@ -3749,8 +4115,10 @@ def refresh(pid: str) -> dict[str, Any]:
                 if s.get("take") not in alive:
                     s["take"] = alive[-1] if alive else None
                 changed = True
+            if _reframe_fallback(s) or _start_lost(p, s):
+                changed = True
             # Wartende Anschluss-Szene ohne lebenden Task (Server neu gestartet): wieder freigeben
-            if s.get("waiting_for") and s["id"] not in _chain_tasks:
+            if s.get("waiting_for") and (pid, s["id"]) not in _chain_tasks:
                 s.pop("waiting_for")
                 changed = True
         auto_face: list[tuple[str, str]] = []
@@ -3807,19 +4175,21 @@ def _chain_source(asset_id: str | None) -> str | None:
     return str(source) if source else None
 
 
-def _origin(asset_id: str | None) -> str | None:
+def _origin(asset_id: str | None, timing: bool = False) -> str | None:
     """Das Video, aus dem ein hochskalierter Take stammt (meta.upscale mit source_asset_id, auch mehrfach), sonst das
     Asset selbst. Seit 1.2.3: Hochskalieren macht einen neuen Take, der für Anschlüsse derselbe ist wie sein Quellvideo
     (gleiche Bilder, nur größer), sonst gälte die Folgeszene als veraltet und die Naht fände ihre Vorlage nicht mehr.
     Ebenso ein Take mit wiederhergestelltem Produktdruck (meta.text_restore, seit 2.12.2026): gleiche Bilder, nur der
-    Druck ist der echte. Und ein finalisierter MiniMax-Take (meta.finalized_from, seit 1.9.15): gleiche Bewegung."""
+    Druck ist der echte. Und ein finalisierter MiniMax-Take (meta.finalized_from, seit 1.9.15): gleiche Bewegung. Und
+    ein nachgerechnetes Gesicht (meta.face_fix, seit 1.9.16). timing=True geht auch durch „Im Video tauschen“
+    (meta.video_edit): gleiche Zeitleiste, aber ein anderes Aussehen, für einen Anschluss also nicht dasselbe."""
     seen: set[str] = set()
     while asset_id and asset_id not in seen:
         seen.add(asset_id)
         a = db.get_asset(asset_id)
         meta = (a.meta or {}) if a is not None else {}
-        if not ((meta.get("upscale") or meta.get("text_restore") or meta.get("finalized_from"))
-                and meta.get("source_asset_id")):
+        if not ((meta.get("upscale") or meta.get("text_restore") or meta.get("finalized_from") or meta.get("face_fix")
+                 or (timing and meta.get("video_edit"))) and meta.get("source_asset_id")):
             break
         asset_id = str(meta["source_asset_id"])
     return asset_id
@@ -3890,69 +4260,80 @@ def _refined(p: dict[str, Any], params: dict[str, Any], feats: dict[str, Any]) -
             and (feats.get("recommended") or {}).get("quality") == "refine")
 
 
+def _video_quality(p: dict[str, Any], params: dict[str, Any], entry: dict[str, Any], feats: dict[str, Any]) -> str | None:
+    """Qualität einer Videoszene (seit 1.9.16 an einer Stelle: Auftrag, Anzeige und „⇧ Final“): zuerst die Wahl der Szene,
+    sonst die des Projekts („Beste“ = der beste gemessene Weg auf dieser Karte). LTX-2.5: DFR nur, wo Modell, Karte und Weg
+    es können (nicht mit Endbild, Schleife, Layout; auf Radeons ist Standard vorgewählt); MiniMax H3: „Bestes Bild“ oder ein
+    Durchgang. None = das Modell kennt keine Wahl."""
+    if entry.get("family") == "ltx25":
+        plain = any(params.get(k) for k in ("end_image_asset_id", "loop", "guide_asset_id"))
+        own = params.get("quality")
+        if own and own != "refine":  # „refine“ stammt von einer Szene, die vorher MiniMax H3 rechnete
+            return "standard" if own == "dfr" and plain else str(own)
+        best = (p["settings"].get("video_quality", "dfr") == "dfr" and feats.get("dfr") and not plain
+                and (feats.get("recommended") or {}).get("quality") != "standard")
+        return "dfr" if best else "standard"
+    if feats.get("refine"):
+        return "refine" if _refined(p, params, feats) else "standard"
+    return None
+
+
 def _video_size(model_id: str | None, p: dict[str, Any], params: dict[str, Any]) -> dict[str, int]:
-    """LTX-2.5 rechnet in Vielfachen von 64: 1080p als 1920 × 1088, sonst 1280 × 704 (Hochformat gedreht). Modelle
-    mit eigenem Bilderraster (features.frame_rule, MiniMax H3): die lange Seite ihres größten Formats (1344), die kurze
-    nach dem Seitenverhältnis des Projekts auf 32 gerundet, höchstens ihr 768p (1920 × 832 -> 1344 × 576, gemessen).
-    Andere Modelle mit Vorwahl (features.recommended.size, Wan 2.2 A14B: 1280 × 720) bekommen diese, gedreht fürs
-    Hochformat; ohne Vorwahl 832 × 480."""
+    """Format einer Videoszene im Seitenverhältnis des Projekts: das beste des Modells auf dieser Karte (preselect.video_box;
+    LTX-2.5 1920 × 1088, auf Radeons 1280 × 704, MiniMax H3 in einem Durchgang 1344 × 768, Wan 2.2 A14B 1280 × 720, ohne
+    Vorwahl 832 × 480), LTX-2.5 in Projekten unter 1080p höchstens 1280 × 704. Steht das Projekt auf „Entwurf“ (seit
+    1.9.16), im Entwurfsformat des Modells (features.draft_final), außer die Szene will selbst die höchste Qualität."""
+    w, h = p["settings"]["width"], p["settings"]["height"]
+    if params.get("width") and params.get("height"):
+        own = {"width": int(params["width"]), "height": int(params["height"])}
+        # „⇧ Final“ schrieb bis 1.9.15 auch in Hochformat-Projekten 1920 × 1088 an die Szene: hochkant rechnen
+        if h > w and (own["width"], own["height"]) == (1920, 1088):
+            own = {"width": 1088, "height": 1920}
+        return own
+    entry = registry.get_entry(model_id) if model_id else None
+    feats = registry.features_for(entry) if entry else {}
+    if _refined(p, params, feats):
+        return preselect.refine_size(w, h)
+    best, grid = preselect.video_box(entry, feats)
+    # LTX-2.5 folgt dem Projekt: 1080p-Projekte (1920 × 1080, 1080 × 1920, auch 1080 × 1080 und 1080 × 1350) im besten
+    # Format der Karte, kleinere in 720p. Über Vulkan (seit 1.5.0) nie in Projektgröße: auf einer RX 580 wären das Stunden
+    if ((entry or {}).get("family") == "ltx25" and (entry or {}).get("engine") != "sdcpp"
+            and max(w, h) < 1900 and min(w, h) < 1000 and max(best) > 1280):
+        best = (1280, 704)
+    draft = (feats.get("draft_final") or {}).get("draft")
+    if (p["settings"].get("video_quality") == "draft" and params.get("quality") not in ("dfr", "refine") and draft
+            and draft["w"] * draft["h"] < best[0] * best[1]):
+        best = (draft["w"], draft["h"])
+    return preselect.fit_size(w, h, best, grid)
+
+
+def _image_size(p: dict[str, Any], params: dict[str, Any], model_id: str | None = None) -> dict[str, int]:
+    """Im Seitenverhältnis des Projekts so viele Bildpunkte wie die Vorwahl des Modells (features.recommended.size,
+    etwa Qwen-Image 1,76 MP, FLUX 3 2 MP), sonst rund 1 MP (preselect.image_size)."""
     if params.get("width") and params.get("height"):
         return {"width": int(params["width"]), "height": int(params["height"])}
     w, h = p["settings"]["width"], p["settings"]["height"]
     entry = registry.get_entry(model_id) if model_id else None
     feats = registry.features_for(entry) if entry else {}
-    if _refined(p, params, feats):
-        # „Bestes Bild“ von MiniMax (seit 1.9.15): rund 2 MP im Seitenverhältnis des Projekts (16:9: 1920 × 1056); für die
-        # Anfrage höchstens 1920 je Seite, der Auftrag rechnet daraus wieder dieselbe Größe
-        from . import tela
-        a, b = tela.refine_sizes(w, h)[1]
-        k = min(1.0, 1920 / max(a, b))
-        return {"width": int(a * k) // 16 * 16, "height": int(b * k) // 16 * 16}
-    if feats.get("frame_rule") and feats.get("sizes"):
-        # Vorgabe ist der Entwurf (features.draft_final, seit 27.11.2026); das Finalformat (MiniMax 1920 × 1088)
-        # rechnet erst „Final“ (params width/height)
-        draft = (feats.get("draft_final") or {}).get("draft")
-        base = [draft] if draft else feats["sizes"]
-        long_side = max(max(s["w"], s["h"]) for s in base)
-        cap = max(min(s["w"], s["h"]) for s in base)
-        short_side = max(256, min(cap, round(long_side * min(w, h) / max(w, h) / 32) * 32))
-        return {"width": long_side, "height": short_side} if w >= h else {"width": short_side, "height": long_side}
-    big = max(w, h) >= 1900
-    long_side, short_side = (1920, 1088) if big else (1280, 704)
-    # Ist für LTX-2.5 auf dieser Karte ein kleineres Format vorgewählt (Radeon mit ROCm: 1280 x 704,
-    # registry._radeon_presets), rechnet auch das Studio darin; der Take bekommt dann den Vorschlag „Hochskalieren“
-    ltx_rec = (feats.get("recommended") or {}).get("size") if (model_id or "").startswith("ltx") else None
-    if ltx_rec and max(ltx_rec) < long_side:
-        long_side, short_side = max(ltx_rec), min(ltx_rec)
-    # LTX-2.5 über Vulkan (seit 1.5.0) nicht in Projektgröße: auf einer RX 580 wären 1080p Stunden und zu viel Speicher
-    if not (model_id or "").startswith("ltx") or (entry or {}).get("engine") == "sdcpp":
-        rec = (feats.get("recommended") or {}).get("size")
-        long_side, short_side = (max(rec), min(rec)) if rec else (832, 480)
-    return {"width": long_side, "height": short_side} if w >= h else {"width": short_side, "height": long_side}
-
-
-def _image_size(p: dict[str, Any], params: dict[str, Any], model_id: str | None = None) -> dict[str, int]:
-    """Im Seitenverhältnis des Projekts so viele Bildpunkte wie die Vorwahl des Modells (features.recommended.size,
-    etwa Qwen-Image 1,76 MP, FLUX 3 2 MP), sonst rund 1 MP; Vielfache von 16, höchstens 2048 je Seite."""
-    if params.get("width") and params.get("height"):
-        return {"width": int(params["width"]), "height": int(params["height"])}
-    w, h = p["settings"]["width"], p["settings"]["height"]
-    entry = registry.get_entry(model_id) if model_id else None
-    rec = (registry.features_for(entry).get("recommended") or {}) if entry else {}
-    target = rec["size"][0] * rec["size"][1] if rec.get("size") else 1_048_576
-    scale = (target / (w * h)) ** 0.5
-    return {"width": min(2048, max(256, int(w * scale) // 16 * 16)),
-            "height": min(2048, max(256, int(h * scale) // 16 * 16))}
+    rec = (feats.get("recommended") or {}).get("size")
+    # MiniMax H3-Image arbeitet erst ab 4 MP und darf dafür über 2048 je Seite (features.max_side): 16:9 = 2720 × 1536
+    return preselect.image_size(w, h, rec[0] * rec[1] if rec else preselect.IMAGE_PIXELS,
+                              int(feats.get("max_side") or preselect.IMAGE_MAX_SIDE))
 
 
 def _last_frame_asset(asset_id: str, title: str = "", folder: str = "") -> str:
     """Letztes Bild eines Videos als Upload-Asset (Startbild für „Anschluss“), in der Medienleiste beschriftet; liegt
     im Projektordner."""
+    if not _asset_ok(asset_id):
+        raise StudioError(t("Der Clip der vorherigen Szene fehlt: Seine Datei wurde gelöscht oder verschoben. Die Szene davor "
+                            "neu erzeugen oder einen anderen Take wählen.",
+                            "The clip of the previous scene is missing: its file was deleted or moved. Generate the previous "
+                            "scene again or choose another take."))
     path = _source_path(asset_id)
     name = f"{folder}/{db.new_id('upl')}.png" if folder else f"{db.new_id('upl')}.png"
     script = Path(__file__).with_name("video_tools.py")
     proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "last-frame", str(path),
-                           str(config.ASSET_DIR / name)], capture_output=True, text=True, timeout=300,
+                           str(config.ASSET_DIR / name)], capture_output=True, text=True, errors="replace", timeout=300,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if proc.returncode != 0:
         raise StudioError(t("Letztes Bild nicht lesbar.", "Cannot read the last frame."))
@@ -3976,7 +4357,7 @@ def still_at(pid: str, clip_id: str, at: int) -> str:
     name = f"{folder}/{db.new_id('upl')}.png" if folder else f"{db.new_id('upl')}.png"
     script = Path(__file__).with_name("video_tools.py")
     proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "frame-at", str(_source_path(c["asset_id"])),
-                           str(config.ASSET_DIR / name), f"{media_s:.4f}"], capture_output=True, text=True,
+                           str(config.ASSET_DIR / name), f"{media_s:.4f}"], capture_output=True, text=True, errors="replace",
                           timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if proc.returncode != 0:
         raise StudioError(t("Standbild nicht lesbar.", "Cannot read the still."))
@@ -4012,10 +4393,12 @@ def _best_of(asset_ids: list[str]) -> str:
 
 
 def _known_model(model_id: str | None, kind: str) -> str | None:
-    """Das Modell der Szene, wenn es es noch gibt und zur Art passt (nach einem Wechsel der Art stand sonst ein
-    Videomodell an einer Standbild-Szene), sonst das aktive (etwa nach dem Entfernen von ACE-Step)."""
+    """Das Modell der Szene, wenn es es noch gibt, es zur Art passt (nach einem Wechsel der Art stand sonst ein
+    Videomodell an einer Standbild-Szene) und auf dieser Karte rechnet, sonst das aktive (etwa nach dem Entfernen von
+    ACE-Step, seit 1.9.16 auch nach einem Kartenwechsel und in Projekten von einem anderen Rechner; die Szene behält ihre
+    Wahl für den Fall, dass die alte Karte wiederkommt)."""
     entry = registry.get_entry(model_id) if model_id else None
-    if entry is not None and entry.get("kind") == kind:
+    if entry is not None and entry.get("kind") == kind and registry.usable_here(entry):
         return model_id
     return registry.get_active_model(kind)
 
@@ -4061,11 +4444,11 @@ def _voice_request(p: dict[str, Any], s: dict[str, Any], params: dict[str, Any])
     # (Türkisch, Stimme aus einer echten Aufnahme: Chatterbox)
     lang = str(voice.get("language") or "auto").lower()
     own = registry.get_entry(s["model_id"]) if s.get("model_id") else None
-    model_id = s["model_id"] if (own is not None and own.get("kind") == "speech"
+    model_id = s["model_id"] if (own is not None and own.get("kind") == "speech" and registry.usable_here(own)
                                  and (lang == "auto" or lang in registry.speech_languages(own))) else None
     voice_asset, voice_text = voice.get("voice_asset_id") or None, str(voice.get("voice_text") or "")
     if voice.get("voice_from"):
-        source = _find(p["scenes"], voice["voice_from"], t("Szene", "scene"))
+        source = _ref_scene(p, voice["voice_from"], "Die Szene, deren Stimme diese übernimmt,", "The scene whose voice this one takes")
         if source["lane"] != "voice" or source["id"] == s["id"]:
             raise StudioError(t("„Gleiche Stimme wie“ braucht eine andere Sprecher-Szene.",
                                 "“Same voice as” needs another narrator scene."))
@@ -4093,6 +4476,16 @@ def _voice_request(p: dict[str, Any], s: dict[str, Any], params: dict[str, Any])
     return {**req.model_dump(), "studio_project": p["id"]}
 
 
+def _scene_frames(secs: float, entry: dict[str, Any] | None, feats: dict[str, Any]) -> tuple[int, int]:
+    """Bildrate und Bildzahl für eine Szene dieser Länge: auf dem Raster des Modells aufgerundet, damit der Take die ganze
+    Szene füllt (seit 0.5.26, für alle Raster seit 1.9.16: MiniMax rundete auf den nächsten Wert, eine 4-s-Szene bekam 90
+    statt 107 Bilder und am Ende 0,25 s Schwarz), und in den Grenzen des Modells (Wan 2.2 A14B: 81 Bilder = 5 s)."""
+    fps = int(feats.get("fps") or 16)
+    frames = workflows.frames_to_fill(secs, fps, (entry or {}).get("workflow"))
+    highest = min(workflows.LTX25_MAX_FRAMES, int(feats.get("max_frames") or workflows.LTX25_MAX_FRAMES))
+    return fps, min(highest, max(int(feats.get("min_frames") or 9), frames))
+
+
 def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tuple[str, dict[str, Any]]:
     """Die Anfrage, wie sie auch /api/generate/* bekäme (dieselbe Prüfung durch das Schema). `dry` (Schätzung, seit
     0.5.42): nichts anlegen, das letzte Bild einer Vorlage nur als vorhanden annehmen."""
@@ -4103,9 +4496,16 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
     if s["lane"] == "voice":
         return "tts", _voice_request(p, s, params)
     if s["lane"] in ("music", "sfx"):
+        want = round(min(secs, 300.0), 2)
         model_id = _known_model(s.get("model_id"), "audio")
+        if model_id != s.get("model_id"):  # ohne eigene Wahl eins, das die Länge schafft (seit 1.9.16)
+            model_id = registry.audio_model_for(want)
+        try:
+            jobs.check_audio_length({"seconds": want, "model_id": model_id})
+        except ValueError as exc:
+            raise StudioError(str(exc)) from exc
         req = GenerateAudioRequest(prompt=s["prompt"], model_id=model_id,
-                                   seconds=round(min(secs, 300.0), 2),
+                                   seconds=want,
                                    **{k: v for k, v in params.items() if k in ("seed", "bpm", "key_scale",
                                                                                "time_signature", "steps", "cfg")})
         return "txt2audio", {**req.model_dump(), "studio_project": p["id"]}
@@ -4114,8 +4514,7 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
         # Figuren im Bild (seit 0.5.24): ihre LoRAs, die zum Modell passen, und ihre Trigger-Wörter; seit 1.9.0 dazu
         # die Bilder ihrer Karten als Referenzen, wenn die Szene keine eigenen hat
         refs, cast_text = ([], "") if params.get("reference_asset_ids") else _scene_cast(p, s, model_id)
-        look, prompt = _character_look(p, {**s, "prompt": f"{cast_text} {s['prompt']}".strip()} if cast_text else s,
-                                       model_id, params)
+        look, prompt = _character_look(p, {**s, "prompt": _styled(p, s, s["prompt"], "image", cast_text)}, model_id, params)
         req = GenerateImageRequest(prompt=prompt, model_id=model_id, **_image_size(p, params, model_id), loras=look,
                                    **{k: v for k, v in params.items() if k in ("seed", "steps", "cfg",
                                                                                "negative_prompt",
@@ -4127,20 +4526,8 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
     model_id = _known_model(s.get("model_id"), "video")
     entry = registry.get_entry(model_id) if model_id else None
     feats = registry.features_for(entry) if entry else {}
-    fps = 24 if (model_id or "").startswith("ltx") else 16
-    step = 8 if (model_id or "").startswith("ltx") else 4
-    # Aufrunden, damit der Take die ganze Szene füllt (seit 0.5.26): Gerundet blieben bei Längen neben dem Raster bis
-    # zu 3 Bilder am Szenenende schwarz (5,5 s: 129 statt 132 Bilder); Längen auf dem Raster bleiben gleich (4 s: 97)
-    frames = min(workflows.LTX25_MAX_FRAMES, max(9, math.ceil(secs * fps / step - 1e-6) * step + 1))
-    if feats.get("max_frames") and not feats.get("frame_rule"):
-        # Länge, auf die das Modell trainiert ist (Wan 2.2 A14B: 81 Bilder = 5 s); längere Szenen bekommen einen Take
-        # dieser Länge, wie MiniMax H3 im eigenen Raster
-        frames = min(frames, int(feats["max_frames"]))
-    if feats.get("frame_rule"):
-        # Eigenes Raster und feste Bildrate (MiniMax H3: 17k+5 bei 24 fps), Länge in den Grenzen des Modells
-        fps = int(feats.get("fps") or fps)
-        frames = workflows.normalize_frames(int(round(secs * fps)), entry["workflow"])
-        frames = max(int(feats.get("min_frames") or 9), min(int(feats.get("max_frames") or frames), frames))
+    fps, frames = _scene_frames(secs, entry, feats)
+    step = workflows.frame_grid((entry or {}).get("workflow"))[0]
     # audio_asset_id: ein vorgegebener Ton, etwa ein schon abgenommener Satz, damit die Stimme gleich bleibt (Nutzer
     # 27.10.); die Länge kommt dann vom Ton. Referenzbilder und Beschleuniger für Modelle, die sie nennen (MiniMax
     # H3); was die Szene offen lässt, ergänzt der Server mit der Empfehlung des Modells (recommended).
@@ -4151,13 +4538,25 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
                                                       "reference_asset_ids", "sparse_attention", "int8_attention",
                                                       "recommended", "fast_decode", "minimax_format")
              and v is not None}  # zurückgesetzte Felder der Szene (null): die Vorgabe des Modells
-    if not _ltx25(model_id):
+    if _ltx25(model_id):
+        # „Bestes Bild“ stammt von einer Szene, die vorher MiniMax H3 rechnete: hier gilt die Vorgabe des Projekts. DFR
+        # geht nicht mit Endbild, Schleife und Layout („⇧ Final“ schrieb es bis 1.9.15 trotzdem an die Szene, und jeder
+        # weitere Lauf scheiterte)
+        dropped = extra.get("quality") == "dfr"
+        extra["quality"] = _video_quality(p, params, entry or {}, feats)
+        if dropped and extra["quality"] != "dfr":
+            extra.pop("temporal_upscale", None)
+    else:
         for key in LTX25_ONLY:
+            # Endbild: auch Wan 2.2 Rapid AIO und MiniMax H3 (bis 1.9.15 fiel es hier ohne Hinweis weg), Schleife MiniMax H3,
+            # Startbild-Kompression LTX-2.3
+            if key != "quality" and feats.get({"end_image_asset_id": "end_image", "audio_asset_id": "audio_input"}.get(key, key)):
+                continue
             extra.pop(key, None)
         if feats.get("refine"):  # MiniMax H3 (seit 1.9.15): „Bestes Bild“ oder ein Durchgang, ausdrücklich
-            extra["quality"] = "refine" if _refined(p, params, feats) else "standard"
+            extra["quality"] = _video_quality(p, params, entry or {}, feats)
     # Figuren im Bild (seit 0.5.24): ihre LoRAs, die zum Modell passen, und ihre Trigger-Wörter
-    look, prompt = _character_look(p, s, model_id, params)
+    look, prompt = _character_look(p, {**s, "prompt": _styled(p, s, s["prompt"], "video")}, model_id, params)
     if look:
         extra["loras"] = look
     # Kandinsky 6: was zu hören ist, getrennt vom Bild (seit 0.5.40 auch im Studio)
@@ -4167,14 +4566,13 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
     # geht nicht mit DFR; was sonst nicht dazu passt (Endbild, Schleife, Ton), nennt der Auftrag.
     if entry and entry.get("family") == "ltx25" and params.get("guide_asset_id"):
         extra["guide_asset_id"] = params["guide_asset_id"]
-        extra.setdefault("quality", "standard")
     elif entry and feats.get("guide_video") and params.get("guide_asset_id"):
         # MiniMax H3, Referenz-Fassung (seit 1.8.5): das Vorlagenvideo als <Video 1>, dazu die Referenzbilder
         extra["guide_asset_id"] = params["guide_asset_id"]
     if _speaks(s):
         # Die Figur spricht ihren Satz aus der Sprecher-Szene (deren Take, in der Stimme der Figur); LTX-2.5 bewegt
         # die Lippen dazu, die Länge kommt vom Ton
-        source = _find(p["scenes"], params["audio_from"], t("Szene", "scene"))
+        source = _ref_scene(p, params["audio_from"], "Die Sprecher-Szene für den Ton", "The narrator scene for the sound")
         if source["lane"] != "voice":
             raise StudioError(t("„Ton aus“ braucht eine Sprecher-Szene.", "“Sound from” needs a narrator scene."))
         if not source.get("take"):
@@ -4184,22 +4582,24 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
         # Seit 0.5.26: Ist die Szene länger als der Satz, füllt das Video die Szene (der Ton bekommt Stille dahinter);
         # vorher endete es mit dem Ton, und im Schnitt blieb bis zur nächsten Szene eine schwarze Lücke
         extra["audio_pad"] = True
-    if entry and entry.get("family") == "ltx25" and "quality" not in extra:
-        # HQ 1080p (Nutzer 26.10.2026): „Höchste Qualität (DFR)“, wenn das Detail-IC-LoRA da ist und weder Endbild
-        # noch Schleife verlangt sind, die DFR nicht kann (gemessen 5 s 1080p: Details über die ganze Länge, seit
-        # 30.11. mit INT8-Attention rund 330 statt 160 s)
-        wants = p["settings"].get("video_quality", "dfr")
-        dfr = (wants == "dfr" and registry.features_for(entry).get("dfr")
-               and not (extra.get("end_image_asset_id") or extra.get("loop")))
-        extra["quality"] = "dfr" if dfr else "standard"
     image_id = params.get("image_asset_id")
     chain_id = None
     sings = _sings(s)
     if sings and _speaks(s):
         raise StudioError(t("Eine Szene folgt entweder dem Song oder einem gesprochenen Satz, nicht beidem.",
                             "A scene follows either the song or a spoken line, not both."))
+    if entry is not None and workflows.start_use(entry) is None:
+        # Reines Text- oder Referenzmodell: Das Startbild der Szene bleibt gemerkt und unbenutzt (die Seite sagt es dort);
+        # ein Anschluss ließe sich gar nicht erfüllen
+        image_id = None
+        if s.get("chain_from"):
+            raise StudioError(t(
+                f"{entry['name']} nimmt kein Startbild und kann nicht an die Szene davor anschließen. Ein Modell mit "
+                "Startbild wählen (LTX-2.5) oder den Anschluss lösen.",
+                f"{entry['name']} takes no start image and cannot continue the scene before. Choose a model with a start "
+                "image (LTX-2.5) or remove the chain."))
     if s.get("chain_from"):
-        source = _find(p["scenes"], s["chain_from"], t("Szene", "scene"))
+        source = _ref_scene(p, s["chain_from"], "Die Szene, an die diese anschließt,", "The scene this one continues")
         if not source.get("take"):
             raise StudioError(t("Für den Anschluss braucht die vorherige Szene erst ein Video.",
                                 "For the chain, the previous scene needs a video first."))
@@ -4268,7 +4668,7 @@ def _chain_start(p: dict[str, Any], track: str, asset_id: str, start: int) -> in
     source = (db.get_asset(asset_id).meta or {}).get("chain_asset_id")
     for c in p["clips"]:
         # die Vorlage auch hochskaliert im Schnitt (_origin)
-        if c["track"] != track or _origin(c["asset_id"]) != _origin(source) or clip_speed(c) != 1.0:
+        if c["track"] != track or _origin(c["asset_id"], True) != _origin(source, True) or clip_speed(c) != 1.0:
             continue
         at = c["start"] - c["in"] + (_media(p, source)["duration"] or 0) - carry
         if c["start"] < at <= clip_end(c) and abs(at - (start - carry)) <= ticks(0.5):
@@ -4277,13 +4677,26 @@ def _chain_start(p: dict[str, Any], track: str, asset_id: str, start: int) -> in
 
 
 def _untouched(p: dict[str, Any], s: dict[str, Any], start: int, c: dict[str, Any]) -> bool:
-    """Liegt der Clip noch so, wie Übernehmen ihn gelegt hat: ab Medienanfang und so lang wie seine Szene. Latent-Kette:
+    """Liegt der Clip noch so, wie Übernehmen ihn gelegt hat: ab Medienanfang (LTX-2.5 mit Startbild: nach dem Vorlauf,
+    bis 1.9.15 galten solche Clips als bearbeitet und neue Takes kamen nicht in den Schnitt) und so lang wie seine Szene.
+    Latent-Kette:
     Ein Take mit übernommenem Anfang ist um die Überlappung länger, seine Vorlage endet dort, wo er beginnt."""
-    if c["in"] != 0:
+    if abs(c["in"] - _lead_ticks(clip_source(c))) > frame_ticks(p):  # Einstieg nach dem Vorlauf ist der Normalfall
         return False
     expected = start + s["duration"] - _chain_start(p, c["track"], c["asset_id"], start)
     if abs(clip_length(c) - expected) <= frame_ticks(p):
         return True
+    if _follows_take(s) and clip_speed(c) == 1.0:
+        # Ein Satz ist so lang wie sein Take, und die Szene folgt schon dem neuen (_fit_voice): Spielt der Clip seinen
+        # eigenen Take bis zum Ende, hat ihn niemand geschnitten. Bis 1.9.15 galt jeder neu gesprochene Satz als „von dir
+        # geschnitten“ und war beim Übernehmen nicht vorgewählt
+        with contextlib.suppress(StudioError):
+            own = int(_media(p, clip_source(c))["duration"] or 0)
+            if own and abs(c["out"] - own) <= frame_ticks(p):
+                return True
+            # vom nächsten Clip begrenzt (_refit); wer selbst genau dort geschnitten hat, bekommt dasselbe wieder
+            if own > c["out"] and any(d is not c and d["track"] == c["track"] and d["start"] == clip_end(c) for d in p["clips"]):
+                return True
     follower = next((d for d in p["clips"] if d["track"] == c["track"] and d["start"] == clip_end(c)), None)
     if (follower is None or (follower.get("transition") or {}).get("kind") != "dissolve"
             or not _carry_ticks(follower["asset_id"]) or clip_length(c) >= expected):
@@ -4322,21 +4735,50 @@ def _job_kind(s: dict[str, Any]) -> str:
 
 
 def _model_of(s: dict[str, Any]) -> str:
-    return s.get("model_id") or registry.get_active_model(_job_kind(s)) or ""
+    return _known_model(s.get("model_id"), _job_kind(s)) or ""
 
 
 # Szenen, die ein Aufruf von generate gerade abschickt, je Projekt (seit 1.8.1, Doppelklick)
 _generating: dict[str, set[str]] = {}
 
 
-async def generate(pid: str, scene_ids: list[str] | None = None) -> dict[str, Any]:
+async def generate(pid: str, scene_ids: list[str] | None = None, final: bool = False) -> dict[str, Any]:
     """Aufträge für die Szenen abschicken (alle ohne Take, wenn keine genannt sind). Fehler je Szene, kein Abbruch.
-    Eine Anschluss-Szene, deren Vorlage gerade erst entsteht, wartet darauf und wird danach abgeschickt."""
+    Eine Anschluss-Szene, deren Vorlage gerade erst entsteht, wartet darauf und wird danach abgeschickt.
+    final (seit 1.9.16) = „⇧ Final“: die Entwürfe unter den Szenen (ohne scene_ids alle) im Finalformat ihres Modells,
+    jeder mit dem Seed seines gewählten Takes; was kein Entwurf ist, bleibt, wie es ist."""
     mine: set[str] = set()
+    seeds: dict[str, Any] = {}
+    if final:
+        seeds = await asyncio.to_thread(_to_final, pid, scene_ids)
+        scene_ids = list(seeds)
+        if not seeds:
+            return {"jobs": {}, "waiting": {}, "errors": {}}
     try:
-        return await _generate(pid, scene_ids, mine)
+        return await _generate(pid, scene_ids, mine, seeds)
     finally:
         _generating.get(pid, set()).difference_update(mine)
+
+
+def _to_final(pid: str, scene_ids: list[str] | None) -> dict[str, Any]:
+    """Stellt die Entwürfe auf ihr Finalformat um (scene_final, ein Schritt zum Rückgängigmachen) und nennt je Szene den
+    Seed ihres Takes. Er gilt nur für diesen Auftrag: An der Szene gemerkt, gäbe „Neu erzeugen“ denselben Clip noch einmal
+    (bis 1.9.15)."""
+    p = refresh(pid)
+    seeds: dict[str, Any] = {}
+    commands: list[dict[str, Any]] = []
+    for s in p["scenes"]:
+        if (scene_ids and s["id"] not in scene_ids) or s.get("jobs") or s.get("waiting_for"):
+            continue
+        fin = scene_final(p, s)
+        if not fin or fin.get("why"):
+            continue
+        take = db.get_asset(s["take"])
+        seeds[s["id"]] = ((take.meta or {}) if take is not None else {}).get("seed")
+        commands.append({"command": "scene.update", "params": {"id": s["id"], "params": fin["set"]}})
+    if commands:
+        apply(pid, "batch", {"commands": commands})
+    return seeds
 
 
 def _deps_first(p: dict[str, Any], scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -4361,7 +4803,39 @@ def _deps_first(p: dict[str, Any], scenes: list[dict[str, Any]]) -> list[dict[st
     return out
 
 
-async def _generate(pid: str, scene_ids: list[str] | None, mine: set[str]) -> dict[str, Any]:
+def error_text(exc: BaseException) -> str:
+    """Fehlertext für eine Szene. Ein Wert, den die Prüfung ablehnt (etwa language „english“ statt „en“ von einem
+    Agenten), stand bis 1.9.15 als „1 validation error for GenerateSpeechRequest …“ samt Link auf pydantic dort."""
+    if not isinstance(exc, ValidationError):
+        return str(exc)
+    out = []
+    for e in exc.errors(include_url=False)[:4]:
+        ctx, kind = e.get("ctx") or {}, str(e.get("type"))
+        low, high = ctx.get("ge", ctx.get("gt")), ctx.get("le", ctx.get("lt"))
+        if kind == "literal_error":
+            allowed = str(ctx.get("expected") or "").replace(" or ", ", ")
+            what = t(f"„{e.get('input')}“ geht nicht, möglich sind {allowed}",
+                     f"“{e.get('input')}” does not work, possible are {allowed}")
+        elif low is not None:
+            what = t(f"{e.get('input')} ist zu klein, mindestens {low}", f"{e.get('input')} is too small, at least {low}")
+        elif high is not None:
+            what = t(f"{e.get('input')} ist zu groß, höchstens {high}", f"{e.get('input')} is too large, at most {high}")
+        elif ctx.get("multiple_of"):
+            what = t(f"{e.get('input')} geht nicht auf, nötig ist ein Vielfaches von {ctx['multiple_of']}",
+                     f"{e.get('input')} does not fit, it must be a multiple of {ctx['multiple_of']}")
+        elif kind == "string_too_long":
+            what = t(f"zu lang, höchstens {ctx.get('max_length')} Zeichen", f"too long, at most {ctx.get('max_length')} characters")
+        elif kind == "too_long":
+            what = t(f"zu viele, höchstens {ctx.get('max_length')}", f"too many, at most {ctx.get('max_length')}")
+        else:
+            what = str(e.get("msg") or "").removeprefix("Value error, ")
+        where = ".".join(str(x) for x in e.get("loc") or ())
+        out.append(f"{where}: {what}" if where else what)
+    return "; ".join(out)
+
+
+async def _generate(pid: str, scene_ids: list[str] | None, mine: set[str],
+                    seeds: dict[str, Any] | None = None) -> dict[str, Any]:
     p = await asyncio.to_thread(refresh, pid)
     _resolve_chain_markers(p)
     # Auch genannte Szenen nur ohne laufenden Auftrag (Rechtsklick „Erzeugen“ auf eine Auswahl schickte sonst laufende
@@ -4392,12 +4866,17 @@ async def _generate(pid: str, scene_ids: list[str] | None, mine: set[str]) -> di
             continue
         try:
             kind, params = await asyncio.to_thread(_job_request, p, s)
+            if (seeds or {}).get(s["id"]) is not None:
+                params["seed"] = seeds[s["id"]]  # „⇧ Final“: der Seed des geprüften Entwurfs
+            if s["id"] in (seeds or {}):
+                # dieser Entwurf: Das Ergebnis löst ihn ab, ohne zweite Auswahl und auch im Schnitt (_collect_jobs)
+                params["studio_final"] = s.get("take") or True
             # Abgebrochen mit Zwischenstand und unverändert (seit 1.6.0): dort weiterrechnen statt von vorn
             again = _resumable_job(s, kind, params)
             job = await jobs.resume_job(again) if again else await jobs.submit(kind, params)
             submitted[s["id"]] = job.id
         except Exception as exc:  # noqa: BLE001 - Fehler gehört an die Szene
-            errors[s["id"]] = str(exc)
+            errors[s["id"]] = error_text(exc)
     with _lock:
         p = load(pid)
         for s in p["scenes"]:
@@ -4411,8 +4890,8 @@ async def _generate(pid: str, scene_ids: list[str] | None, mine: set[str]) -> di
                 s["error"] = None
                 s.pop("cancelled", None)
                 # Unter der Sperre anlegen: ein refresh aus einem anderen Thread hielte die Szene sonst für verwaist
-                _chain_tasks[s["id"]] = asyncio.create_task(_chain_later(pid, s["id"], waiting[s["id"]]),
-                                                            name=f"nvai-studio-chain-{s['id']}")
+                _chain_tasks[(pid, s["id"])] = asyncio.create_task(_chain_later(pid, s["id"], waiting[s["id"]]),
+                                                                   name=f"nvai-studio-chain-{s['id']}")
             elif s["id"] in errors:
                 s["error"] = errors[s["id"]]
         p["updated_at"] = time.time()
@@ -4450,6 +4929,8 @@ def _photo_of_asset(asset_id: str | None, depth: int = 0) -> str | None:
     if asset.kind == "upload" and not trail and Path(asset.filename).suffix.lower() in IMAGE_SUFFIXES:
         return asset.id
     job = db.get_job(asset.job_id) if asset.job_id else None
+    if job is not None and ((job.params or {}).get("cast") or {}).get("drawn"):
+        return asset.id  # gezeichnete Figur (seit 1.9.16): ihr eigenes Bild ist die Vorlage, nicht das Foto dahinter
     if job is not None and job.kind == "txt2img":
         refs = _person_refs(job.params or {}, (job.params or {}).get("model_id"))
         if refs:
@@ -4478,8 +4959,10 @@ def _face_photo(p: dict[str, Any], s: dict[str, Any], depth: int = 0) -> str | N
     # keine Person, ist kein Gesicht zu sehen
     chosen = [c for c in (characters(p).get(x) for x in q.get("characters") or []) if c]
     people = [c for c in chosen if (c.get("kind") or "person") == "person"]
+    if len(people) > 1:
+        return None  # mehrere Personen (seit 1.9.16): wessen Gesicht, sagt der Nutzer (scene_face „people“)
     for c in people:
-        photo = _card_face(c)
+        photo = _card_face(p, c)
         if photo:
             return photo
     if chosen and not people:
@@ -4500,10 +4983,11 @@ def _face_photo(p: dict[str, Any], s: dict[str, Any], depth: int = 0) -> str | N
     return None
 
 
-def _card_face(c: dict[str, Any]) -> str | None:
+def _card_face(p: dict[str, Any], c: dict[str, Any]) -> str | None:
     """Gesichtsfoto einer Personenkarte: die Vorlage (meist das echte Foto), sonst die gewählte Nahaufnahme, sonst
-    Vorder-, Dreiviertelansicht oder Hauptbild."""
-    for asset_id in c.get("refs") or []:
+    Vorder-, Dreiviertelansicht oder Hauptbild. Eine gezeichnete Figur (seit 1.9.16) nur nach ihren eigenen Bildern: das
+    Foto setzte ihr sonst ein echtes Gesicht ein."""
+    for asset_id in [] if _card_drawn(p, c) else c.get("refs") or []:
         asset = db.get_asset(asset_id)
         if asset is not None and comfy.kind_for(config.ASSET_DIR / asset.filename) == "image":
             return str(asset_id)
@@ -4525,8 +5009,17 @@ def scene_face(p: dict[str, Any], s: dict[str, Any]) -> dict[str, Any] | None:
     if take is None:
         return None
     meta = take.meta or {}
+    q = s.get("params") or {}
+    people = [c for c in (characters(p).get(x) for x in q.get("characters") or [])
+              if c and (c.get("kind") or "person") == "person"]
     # talking (seit 1.8.1): Ein sprechendes Foto bekommt kein Gesicht-Nachrechnen und keinen Druck (die Lippen stünden)
-    return {"photo": _face_photo(p, s), "done": bool(meta.get("face_fix")), "talking": bool(meta.get("talking_photo"))}
+    out = {"photo": _face_photo(p, s), "done": bool(meta.get("face_fix")), "talking": bool(meta.get("talking_photo"))}
+    if any(_card_drawn(p, c) for c in people):
+        out["drawn"] = True  # gezeichnete Figur (seit 1.9.16): das Gesicht kommt aus ihrer Karte, nicht aus dem Foto
+    if len(people) > 1:  # mehrere Personen (seit 1.9.16): erst die Person wählen, dann ihr Gesicht im Bild
+        out["people"] = [{"name": c.get("name") or "", "asset_id": face} for c in people
+                         if (face := _card_face(p, c))]
+    return out
 
 
 def _upscale_limits() -> dict[str, int]:
@@ -4593,6 +5086,80 @@ async def upscale(pid: str, scene_id: str) -> dict[str, Any]:
     return {"job": job.id}
 
 
+def scene_render(p: dict[str, Any], s: dict[str, Any]) -> dict[str, Any] | None:
+    """Größe und Qualität, in der die Videoszene jetzt gerechnet würde (seit 1.9.16, nur abgeleitet), mit den Regeln des
+    Auftrags. Bis 1.9.15 baute die Oberfläche sie nach und nannte bei Wan 2.2 „480p“ statt 720p und bei Anschlüssen das
+    Format des Projekts statt das der Vorlage."""
+    if s.get("lane") != "video" or s.get("kind") != "video":
+        return None
+    model_id = _known_model(s.get("model_id"), "video")
+    entry = registry.get_entry(model_id) if model_id else None
+    if entry is None:
+        return None
+    params, feats = s.get("params") or {}, registry.features_for(entry)
+    size, quality = _video_size(model_id, p, params), _video_quality(p, params, entry, feats)
+    if quality == "refine":
+        from . import tela
+        size = dict(zip(("width", "height"), tela.refine_sizes(size["width"], size["height"])[1]))
+    elif entry.get("family") == "ltx25" and s.get("chain_from"):
+        source = next((x for x in p["scenes"] if x["id"] == s["chain_from"]), None)
+        take = db.get_asset(source["take"]) if source and source.get("take") else None
+        m = (take.meta or {}) if take is not None else {}
+        if m.get("width") and m.get("height"):  # der Anschluss übernimmt Format und Bildrate seiner Vorlage
+            size = {"width": int(m["width"]), "height": int(m["height"])}
+    return {**size, "quality": quality}
+
+
+def scene_final(p: dict[str, Any], s: dict[str, Any]) -> dict[str, Any] | None:
+    """„⇧ Final“ (seit 1.9.16 vom Server, nur abgeleitet): Der gewählte Take ist ein Entwurf des Modells der Szene
+    (features.draft_final), und dieselbe Szene geht größer. set = Parameter für scene.update (null = Vorgabe des Projekts),
+    why = warum es gerade nicht geht. None, wenn der Take schon final ist. Bis 1.9.15 schrieb der Knopf fest 1920 × 1088 mit
+    DFR: Hochformat wurde quer, und Schleife, Endbild und Layout brachen ab."""
+    if s.get("lane") != "video" or s.get("kind") != "video" or not s.get("take"):
+        return None
+    model_id = _known_model(s.get("model_id"), "video")
+    entry = registry.get_entry(model_id) if model_id else None
+    take = db.get_asset(s["take"])
+    if entry is None or take is None:
+        return None
+    feats, m = registry.features_for(entry), take.meta or {}
+    df = feats.get("draft_final")
+    w, h = int(m.get("width") or 0), int(m.get("height") or 0)
+    if not df or not w or not h or (registry.get_entry(take.model_id or "") or {}).get("family") != entry.get("family"):
+        return None
+    final, params = df["final"], s.get("params") or {}
+    pw, ph = int(p["settings"]["width"]), int(p["settings"]["height"])
+    if final.get("quality") == "refine":
+        if (m.get("refine") or {}).get("way"):
+            return None
+        from . import tela
+        tw, th = tela.refine_sizes(pw, ph)[1]
+        quality, fields = "refine", {"width": None, "height": None}
+    else:
+        # das Projektformat, auf 1080p gebracht (720 × 720 -> 1088 × 1088), auf dem Raster des Modells
+        k = min(1920 / max(pw, ph), 1080 / min(pw, ph))
+        size = preselect.fit_size(round(pw * k), round(ph * k), (final["w"], final["h"]), 64 if entry.get("family") == "ltx25" else 32)
+        tw, th = size["width"], size["height"]
+        own = _video_size(model_id, p, {"quality": final.get("quality")}) != size
+        fields = {"width": tw if own else None, "height": th if own else None}
+        quality = final.get("quality")
+        if quality == "dfr" and (not feats.get("dfr") or any(params.get(k) for k in ("end_image_asset_id", "loop",
+                                                                                      "guide_asset_id"))):
+            quality = "standard"
+    if w * h >= 0.9 * tw * th:
+        return None
+    out: dict[str, Any] = {"width": tw, "height": th, "quality": quality,
+                           "set": {**fields, **({"quality": quality} if quality else {})}}
+    if df.get("final_max_frames"):
+        out["max_frames"] = df["final_max_frames"]
+    if entry.get("family") == "ltx25" and s.get("chain_from"):
+        now = scene_render(p, s)
+        if now and now["width"] * now["height"] < 0.9 * tw * th:
+            out["why"] = t("Anschluss: Format und erste Bilder kommen von der Szene davor. Erst jene final rechnen.",
+                           "Chained: size and first frames come from the scene before. Render that one as final first.")
+    return out
+
+
 def scene_finalize(s: dict[str, Any]) -> dict[str, Any] | None:
     """„Finalisieren“ (seit 1.9.15), nur abgeleitet: Der gewählte Take ist ein MiniMax-Clip aus „Bestes Bild“. done = er ist
     schon finalisiert; why = warum es gerade nicht geht (Latent oder Startbild fehlt …). None für alle anderen Takes."""
@@ -4645,11 +5212,12 @@ def talking_face_fix_message() -> str:
 
 
 async def face_fix(pid: str, scene_id: str, reference_asset_id: str | None = None, method: str = "photo",
-                   region: str = "auto") -> dict[str, Any]:
+                   region: str = "auto", face_from_left: int | None = None) -> dict[str, Any]:
     """Gesicht nachrechnen am gewählten Take einer Szene (seit 28.11.2026, face_fix.py): Auftrag face_fix mit dem
     Originalfoto (angegeben, sonst _face_photo: gemerkt, Referenz, Herkunft des Startbilds, Anschluss); der Auftrag
     hängt an der Szene, das Ergebnis wird beim Abgleich ein neuer, gewählter Take (der alte bleibt). Das Foto merkt
-    sich die Szene für das nächste Mal."""
+    sich die Szene für das nächste Mal. Mehrere Personen (seit 1.9.16): face_from_left sagt, wessen Gesicht im Bild
+    gemeint ist; sonst bekäme das deutlichste Gesicht das Foto der ersten Person."""
     p = await asyncio.to_thread(refresh, pid)
     s = _find(p["scenes"], scene_id, t("Szene", "scene"))
     if s.get("jobs"):
@@ -4657,18 +5225,25 @@ async def face_fix(pid: str, scene_id: str, reference_asset_id: str | None = Non
     if not s.get("take"):
         raise StudioError(t("Die Szene hat noch keinen Take.", "The scene has no take yet."))
     take = db.get_asset(s["take"])
+    if face_from_left is None and (scene_face(p, s) or {}).get("people"):
+        raise StudioError(t("Mehrere Personen im Bild: erst wählen, wessen Gesicht gemeint ist (von links gezählt, "
+                            "face_from_left).",
+                            "Several people in the picture: first choose whose face is meant (counted from the left, "
+                            "face_from_left)."))
+    left = {} if face_from_left is None else {"face_from_left": face_from_left}
     if method == "video":
         # Mit Ton (seit 1.8.7): ohne Foto, der Ton des Takes führt die Lippen
         if take is None or (take.kind != "video" and comfy.kind_for(Path(take.filename)) != "video"):
             raise StudioError(t("„Mit Ton nachrechnen“ geht nur bei Videos.", "“Recompute with sound” only works on videos."))
         job = await jobs.submit("face_fix", {"asset_id": s["take"], "method": "video",
                                              "region": region if region in ("mouth", "face") else "auto",
-                                             "studio_project": pid, "prompt": s.get("prompt") or "", "face_index": 0})
+                                             "studio_project": pid, "prompt": s.get("prompt") or "", "face_index": 0,
+                                             **left})
         with _lock:
             p = load(pid)
             s = _find(p["scenes"], scene_id, t("Szene", "scene"))
             s.setdefault("jobs", []).append(job.id)
-            s.setdefault("params", {})["face_method"] = "video"
+            s.setdefault("params", {}).update({"face_method": "video", **left})
             s["error"] = None
             p["updated_at"] = time.time()
             _save(p)
@@ -4679,15 +5254,16 @@ async def face_fix(pid: str, scene_id: str, reference_asset_id: str | None = Non
     if not ref or db.get_asset(ref) is None:
         raise StudioError(t("Erst ein Originalfoto der Person wählen.", "Choose an original photo of the person first."))
     # Seit 1.9.5 rechnet face_fix kleine Gesichter in Bildern über die ganze Person nach; nur winzige bleiben abgelehnt
-    if (small := await asyncio.to_thread(small_face_for_fix, s["take"], 0)) is not None and small < FIX_TINY_FACE:
+    if (small := await asyncio.to_thread(small_face_for_fix, s["take"], 0, face_from_left)) is not None \
+            and small < FIX_TINY_FACE:
         raise StudioError(small_face_fix_message(small))
     job = await jobs.submit("face_fix", {"asset_id": s["take"], "reference_asset_id": ref, "studio_project": pid,
-                                         "prompt": s.get("prompt") or "", "face_index": 0})
+                                         "prompt": s.get("prompt") or "", "face_index": 0, **left})
     with _lock:
         p = load(pid)
         s = _find(p["scenes"], scene_id, t("Szene", "scene"))
         s.setdefault("jobs", []).append(job.id)
-        s.setdefault("params", {})["face_ref_asset_id"] = ref
+        s.setdefault("params", {}).update({"face_ref_asset_id": ref, **left})
         s["error"] = None
         p["updated_at"] = time.time()
         _save(p)
@@ -4804,14 +5380,15 @@ async def cancel(pid: str) -> dict[str, Any]:
         p = load(pid)
         for s in p["scenes"]:
             if s.pop("waiting_for", None) is not None:
-                task = _chain_tasks.pop(s["id"], None)
+                task = _chain_tasks.pop((pid, s["id"]), None)
                 if task is not None:
                     task.cancel()
         p["updated_at"] = time.time()
         _save(p)
     cancelled = []
     for s in p["scenes"]:
-        for job_id in list(s.get("jobs") or []):
+        run = s.get("start_run") or {}
+        for job_id in [*(s.get("jobs") or []), *([run["job"]] if run.get("job") and not run.get("done") else [])]:
             job = db.get_job(job_id)
             if job is not None and job.status in ("queued", "running"):
                 if (await jobs.cancel_job(job_id)).get("ok"):  # nicht, wenn er beim Anhalten doch fertig wurde
@@ -4868,7 +5445,7 @@ async def _chain_later(pid: str, scene_id: str, source_id: str) -> None:
                         kind, params = await asyncio.to_thread(_job_request, p, s)
                         job_id = (await jobs.submit(kind, params)).id
                     except Exception as exc:  # noqa: BLE001 - Fehler gehört an die Szene
-                        error = str(exc)
+                        error = error_text(exc)
             with _lock:
                 p = load(pid)
                 s = next((x for x in p["scenes"] if x["id"] == scene_id), None)
@@ -4891,8 +5468,8 @@ async def _chain_later(pid: str, scene_id: str, source_id: str) -> None:
                 _save(p)
             return
     finally:
-        if _chain_tasks.get(scene_id) is asyncio.current_task():
-            _chain_tasks.pop(scene_id, None)
+        if _chain_tasks.get((pid, scene_id)) is asyncio.current_task():
+            _chain_tasks.pop((pid, scene_id), None)
 
 
 # --------------------------------------------------------------------------------------------- Export
@@ -4942,6 +5519,14 @@ def presets() -> list[dict[str, Any]]:
              "fit": v.get("fit", "fit")} for k, v in PRESETS.items()]
 
 
+def _clip_file(c: dict[str, Any]) -> bool:
+    """Ist die Datei da, aus der der Export diesen Clip liest?"""
+    try:
+        return _source_path(c["asset_id"]).exists()
+    except StudioError:
+        return False
+
+
 def render_plan(p: dict[str, Any], preset: str, fit: str | None = None, safe: bool = False) -> dict[str, Any]:
     """Was studio_render.py braucht: Dateipfade, Clips in Sekunden, Ausgabeformat. fit: Einpassen in ein anderes
     Seitenverhältnis (fit, fill, blur; ohne Angabe die Vorgabe der Vorlage). safe: Texte bleiben in den
@@ -4956,6 +5541,16 @@ def render_plan(p: dict[str, Any], preset: str, fit: str | None = None, safe: bo
     pr = PRESETS[preset]
     s = p["settings"]
     tracks = {tr["id"]: tr for tr in p["tracks"]}
+    gone = sorted((c for c in p["clips"] if not _clip_file(c)), key=lambda c: c["start"])
+    if gone:
+        at = f"{seconds(gone[0]['start']):.1f}"
+        more = len(gone) - 1
+        raise StudioError(t(
+            f"Im Schnitt fehlt Material: „{_clip_label(p, gone[0])}“ bei {at.replace('.', ',')} s"
+            + (t(f" und {more} weitere", f" and {more} more") if more else "") + ". Die Datei wurde gelöscht oder verschoben: den Clip (rot in der "
+            "Zeitleiste) löschen oder ersetzen.",
+            f'Media is missing in the edit: "{_clip_label(p, gone[0])}" at {at} s' + (t(f" und {more} weitere", f" and {more} more") if more else "")
+            + ". The file was deleted or moved: delete or replace the clip (red in the timeline)."))
     clips = []
     for c in p["clips"]:
         path = _source_path(c["asset_id"])
@@ -5055,7 +5650,7 @@ async def _export(job: Job, ctx: jobs.JobContext) -> list[str]:
     """studio_render.py im ComfyUI-venv (PyAV mit NVENC/AMF/QSV, NumPy); Fortschritt als JSON-Zeilen."""
     pid = job.params["project_id"]
     preset = job.params.get("preset", "youtube-1080p")
-    p = await asyncio.to_thread(load, pid)
+    p = await asyncio.to_thread(current, pid)
     plan = await asyncio.to_thread(render_plan, p, preset, job.params.get("fit"), bool(job.params.get("safe")))
     stem = db.new_id("stx")
     name = f"{stem}.{PRESETS[preset].get('ext', 'mp4')}"
@@ -5203,7 +5798,7 @@ def srt(lines: list[tuple[float, float, str]]) -> str:
 
 
 async def export(pid: str, preset: str, fit: str | None = None, safe: bool = False) -> Job:
-    p = await asyncio.to_thread(load, pid)
+    p = await asyncio.to_thread(current, pid)
     await asyncio.to_thread(render_plan, p, preset, fit, safe)  # Fehler sofort, nicht erst im Auftrag
     return await jobs.submit("studio_export", {"project_id": pid, "preset": preset, "studio_project": pid,
                                                **({"fit": fit} if fit else {}), **({"safe": True} if safe else {})})
@@ -5262,7 +5857,7 @@ async def social_package(pid: str, platforms: list[str], fit: str, text: str, la
         raise StudioError(t("Mindestens eine Plattform wählen.", "Choose at least one platform."))
     if fit not in FITS:
         raise StudioError(t(f"Unbekannte Art einzupassen: {fit}", f"Unknown fit: {fit}"))
-    p = await asyncio.to_thread(load, pid)
+    p = await asyncio.to_thread(current, pid)
     length = seconds(edit_duration(p))
     warnings = [t(f"{SOCIAL_PLATFORMS[x]['label']}: höchstens {SOCIAL_PLATFORMS[x]['max_s']} s, der Schnitt hat "
                   f"{round(length)} s.", f"{SOCIAL_PLATFORMS[x]['label']}: at most {SOCIAL_PLATFORMS[x]['max_s']} s, "
@@ -5318,16 +5913,25 @@ def _way_kept(params: dict[str, Any]) -> list[str]:
             if kept.get(k)] if isinstance(kept, dict) else []
 
 
+# Felder einer Szene, die auf ein Asset zeigen, eine Liste für Löschschutz, Paket, Vorschau und Reparieren (seit 1.9.16).
+# Vorher fehlten je nach Stelle das Originalfoto für „Gesicht nachrechnen“, das Foto der Person für „Im Video tauschen“ und
+# das Quellbild einer Fassung in anderem Format: „Verlauf leeren“ löschte sie, und im Paket waren sie nicht dabei.
+SCENE_ASSETS = ("image_asset_id", "end_image_asset_id", "guide_asset_id", "audio_asset_id", "voice_asset_id",
+                "extend_asset_id", "face_ref_asset_id", "edit_person_asset_id", "print_ref_asset_id", "print_mask_asset_id")
+
+
 def _source_assets(p: dict[str, Any]) -> set[str]:
     """Vorlagen der Szenen und Figuren: Start- und Endbild, vorgegebener Ton, Aufnahme für die Stimme, Layout-Video,
     Referenzen und die Stimmen der Figuren aus einer Aufnahme (seit 0.5.24; die LoRA-Dateien selbst sind Modelle)."""
     ids: set[str] = set()
     for s in p["scenes"]:
         params = s.get("params") or {}
-        ids.update(params[k] for k in ("image_asset_id", "end_image_asset_id", "audio_asset_id", "voice_asset_id",
-                                       "guide_asset_id", "print_ref_asset_id", "print_mask_asset_id") if params.get(k))
-        ids.update(params.get("reference_asset_ids") or [])
+        ids.update(str(params[k]) for k in SCENE_ASSETS if params.get(k))
+        ids.update(a for a in params.get("reference_asset_ids") or [] if a)
         ids.update(_way_kept(params))
+        source = (params.get("reframe") or {}).get("source")  # Fassung in anderem Format: das abgenommene Quellbild
+        if source:
+            ids.add(source)
     ids.update(c["voice_asset_id"] for c in p.get("characters") or [] if c.get("voice_asset_id"))
     for c in p.get("characters") or []:  # Charakterblätter (seit 1.9.0): Bilder und Vorlagen der Karten
         ids.update(i["asset_id"] for i in c.get("images") or [])
@@ -5339,6 +5943,9 @@ def _used_assets(p: dict[str, Any]) -> list[str]:
     ids = {c["asset_id"] for c in p["clips"]} | {clip_source(c) for c in p["clips"]} | _source_assets(p)
     for s in p["scenes"]:
         ids.update(s.get("takes") or [])
+        # auch die nicht gewählten Startbilder: Im Paket fehlten sie, auf dem anderen Rechner gab es keine Alternative mehr
+        ids.update(s.get("start_made") or [])
+        ids.update((s.get("start_run") or {}).get("variants") or [])
     return sorted(ids)
 
 
@@ -5369,7 +5976,7 @@ def _package_files(p: dict[str, Any], masters: bool) -> tuple[list[dict[str, Any
 
 def package_info(pid: str) -> dict[str, Any]:
     """Größe eines Pakets mit und ohne verlustfreie Kopien, für die Auswahl in der Oberfläche."""
-    p = load(pid)
+    p = current(pid)
     _, light = _package_files(p, False)
     _, full = _package_files(p, True)
     return {"name": p["name"], "files": len(light), "bytes": sum(f.stat().st_size for f in light),
@@ -5378,7 +5985,7 @@ def package_info(pid: str) -> dict[str, Any]:
 
 def build_package(pid: str, masters: bool = False) -> tuple[Path, str]:
     """ZIP auf die Platte (Studio-Ordner, Unterordner pakete) und der Dateiname zum Herunterladen."""
-    p = load(pid)
+    p = current(pid)
     assets, files = _package_files(p, masters)
     folder = _dir() / "pakete"
     folder.mkdir(exist_ok=True)
@@ -5450,6 +6057,11 @@ def _imported_project(manifest: dict[str, Any]) -> dict[str, Any]:
     for s in p["scenes"]:  # Aufträge gehören zur anderen Installation
         s["jobs"] = []
         s.pop("waiting_for", None)
+        run = s.get("start_run") or {}
+        if run.get("done") and run.get("variants"):  # fertige Varianten bleiben zur Wahl stehen
+            run.pop("job", None)
+        else:
+            s.pop("start_run", None)
     p.pop("folder", None)  # der Ordner der anderen Installation
     project_folder(p)
     return p
@@ -5540,9 +6152,17 @@ _VEHICLE_PART = re.compile(r"\b(?:wheels?|tires?|tyres?|hubcaps?|hood|bonnet|bum
 
 def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str]:
     out: list[str] = []
+    params = s.get("params") or {}
+    # Eine Vorlage, deren Datei weg ist (seit 1.9.16). Start- und Endbild und Layout einer Videoszene sagt schon ihr Zustand.
+    still = s["lane"] == "video" and s.get("kind") == "image"
+    needed = [(k, params.get(k)) for k in ("audio_asset_id", "voice_asset_id", *(("image_asset_id",) if still else ()))]
+    needed += [("reference_asset_ids", a) for a in params.get("reference_asset_ids") or []]
+    for key in dict.fromkeys(k for k, a in needed if a and not _asset_ok(a)):
+        name = jobs.input_name(key, "txt2img" if still else "")
+        out.append(t(f"{name} fehlt: Die Datei wurde gelöscht oder verschoben. Neu wählen oder entfernen.",
+                     f"{name} is missing: the file was deleted or moved. Choose another one or remove it."))
     if s["lane"] == "voice":  # der Text eines Sprechersatzes bleibt in seiner Sprache
         return out
-    params = s.get("params") or {}
     text = s.get("prompt") or ""
     if text.strip() and NON_EN.search(QUOTED.sub(" ", text)):
         out.append(t("Der Prompt ist nicht englisch. Die Modelle verstehen ganze englische Sätze am besten: „Prompt "
@@ -5563,7 +6183,29 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
             if family == "ltx25" and params.get("image_asset_id") and not (s.get("chain_from") or s.get("chain_marker"))
             and not any(params.get(k) for k in ("end_image_asset_id", "loop", "guide_asset_id")) else 0.0)
     rendered = seconds(s["duration"]) + lead
-    if full_hd and vram and vram <= 16.5 and rendered > 5.05:
+    feats = registry.features_for(registry.get_entry(model_id) or {}) if model_id else {}
+    if feats.get("max_frames") and not params.get("audio_from"):
+        longest = int(feats["max_frames"]) / float(feats.get("fps") or (24 if family.startswith("ltx") else 16))
+        if seconds(s["duration"]) > longest + 0.1:
+            name = str((registry.get_entry(model_id) or {}).get("name") or model_id)
+            out.append(t(f"{name} rechnet höchstens {longest:.1f} s am Stück, die Szene ist {seconds(s['duration']):.1f} s lang: "
+                         "Der Rest bliebe im Film schwarz. Die Szene kürzen, teilen und mit „Anschluss an“ verbinden oder "
+                         "ein Modell mit längeren Clips nehmen (LTX-2.5 bis 20 s).",
+                         f"{name} renders at most {longest:.1f} s in one go, and the scene is {seconds(s['duration']):.1f} s "
+                         "long: the rest would stay black in the film. Shorten the scene, split it and link the parts with "
+                         "“Chain to”, or use a model with longer clips (LTX-2.5 up to 20 s)."))
+    if feats.get("refine") and vram and vram < 23 and _video_quality(p, params, registry.get_entry(model_id) or {}, feats) == "refine":
+        most = int((feats.get("draft_final") or {}).get("final_max_frames") or 0)
+        limit = most / float(feats.get("fps") or 24)
+        if most and _scene_frames(seconds(s["duration"]), registry.get_entry(model_id), feats)[1] > most:
+            out.append(t(f"„Bestes Bild“ läuft auf Karten bis 16 GB bis {limit:.1f} s am Stück, die Szene ist "
+                         f"{seconds(s['duration']):.1f} s lang: Darüber kann das Bild mittendrin springen. Die Szene teilen oder "
+                         "als Entwurf rechnen (768p, am Stück bis 13,7 s).",
+                         f"“Best picture” runs up to {limit:.1f} s in one go on cards with up to 16 GB, and the scene is "
+                         f"{seconds(s['duration']):.1f} s long: beyond that the picture can jump midway. Split the scene or "
+                         "render it as a draft (768p, up to 13.7 s in one go)."))
+    dfr = _video_quality(p, params, registry.get_entry(model_id) or {}, feats) == "dfr" if model_id else False
+    if full_hd and dfr and vram and 15 <= vram <= 16.5 and rendered > 5.05:
         # gemessen auf 16 GB: 6 s DFR in 1920 × 1088 21–25 min (4.12.2026 im Studio mit Startbild 1193 s, 4 s 228 s,
         # 5 s ~330 s), 8 s in 1920 × 832 über eine Stunde; seit 1.5.0 schon ab mehr als 5 s; 12.12.2026 5,7 s in
         # 1088 × 1920 12,8–16 min
@@ -5581,11 +6223,18 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
                          "Longer than 5 s at 1080p: on cards with up to 16 GB, 6 s in the best quality take about 20 "
                          "minutes (5 s about 5), 8 s over an hour. Better split it into scenes of up to 5 s and link them "
                          "with “Chain to”."))
-    if full_hd and vram and vram < 15:
-        out.append(t("Diese Karte hat weniger als 15 GB: Für 1080p lädt LTX-2.5 während des Rechnens nach, das dauert "
-                     "deutlich länger. Der Assistent nimmt hier 1280 × 704 (Projekt auf 1280 × 720 stellen).",
-                     "This card has less than 15 GB: at 1080p LTX-2.5 reloads while it renders, which takes much "
-                     "longer. The assistant uses 1280 × 704 here (set the project to 1280 × 720)."))
+    if full_hd and vram and vram < 15 and dfr:
+        out.append(t(f"Höchste Qualität (DFR) passt in 1080p nicht in die {vram:.0f} GB dieser Karte: Im Test war ein Clip von "
+                     "5 s nach 15 Minuten nicht fertig. Die Qualität dieser Szene auf Standard stellen, das läuft.",
+                     f"Best quality (DFR) at 1080p does not fit into the {vram:.0f} GB of this card: in the test a 5 s clip "
+                     "was not finished after 15 minutes. Set the quality of this scene to Standard, which runs."))
+    elif full_hd and family == "ltx25" and vram and vram < 15 and rendered > 5.05:
+        out.append(t(f"Die Szene rechnet {rendered:.1f} s in 1080p" + (t(" (mit dem Vorlauf)", " (with the lead-in)") if lead else "") + f": Auf Karten mit "
+                     f"{vram:.0f} GB sind Clips bis 5 s geprüft, darüber kann die Karte auslagern und ein Vielfaches länger "
+                     "rechnen. Die Szene kürzen oder teilen, oder das Projekt auf „Entwurf“ stellen (1280 × 704).",
+                     f"The scene renders {rendered:.1f} s at 1080p" + (t(" (mit dem Vorlauf)", " (with the lead-in)") if lead else "") + ": on cards with "
+                     f"{vram:.0f} GB clips up to 5 s are tested, beyond that the card may move memory out and take many times "
+                     "longer. Shorten or split the scene, or set the project to “Draft” (1280 × 704)."))
     if params.get("image_asset_id") and s.get("kind") == "video":  # Gesichter im Startbild (seit 1.9.1)
         start = db.get_asset(params["image_asset_id"])
         if _is_image(start):
@@ -5602,7 +6251,10 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
         _cards_held(shown, own, set(params.get("loras_off") or []), pictures=False)) == len(shown)
     if not params.get("image_asset_id") and not chained and not known and (hint := _look_hint(p, s)):
         out.append(hint)
-    if params.get("characters") and not params.get("image_asset_id") and not chained and not known:
+    # Entsteht das Startbild gerade, fehlt es nicht (seit 1.9.16; bis dahin stand der Rat, es zu erzeugen, daneben)
+    run = s.get("start_run") or {}
+    making = bool(run) and not run.get("done") and not run.get("error")
+    if params.get("characters") and not params.get("image_asset_id") and not chained and not known and not making:
         out.append(t("Figur ohne Startbild: Das Videomodell erfindet dann ein Gesicht. „Startbild erzeugen“ oder ein "
                      "Bild aus dem Material auf „Startbild“ ziehen.",
                      "Character without a start image: the video model then invents a face. Use “Generate start "
@@ -5634,7 +6286,6 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
 
 # ------------------------------------------------------------------------------------ Startbild erzeugen
 
-START_IMAGE_FAMILIES = ("flux3", "qwenimage", "krea2", "moss_image")  # Reihenfolge wie wizard.ROLES["image"]
 FULL_FRAME = "The picture fills the whole frame from edge to edge."
 # Nur Wörter, die allein vom Ton sprechen: „heart“, „musician“, „quiet square“ oder „ambient light“ beschreiben das Bild
 # (bis 0.5.30 fielen solche Sätze weg, und das Startbild hatte kein Motiv mehr)
@@ -5645,17 +6296,26 @@ _SOUND_WORDS = re.compile(r"\b(sounds?|sounding|audio|hears?|heard|hearing|voice
 
 # Kamera- und Bewegungssätze eines Video-Prompts (seit 1.9.5): ins Standbild übernommen zeichnete FLUX „The camera is
 # mounted on a steel arm …“ als Halterung ins Bild; die Blickrichtung im ersten Satz („from a camera bolted to the hood“)
-# bleibt
-_MOTION_START = re.compile(r"^(?:The camera|Tracking shot|Everything is already in motion|The drone keeps)\b", re.I)
+# bleibt. „Then …“ (seit 1.9.16) erzählt, was erst später im Clip geschieht: Mit dem Satz im Bildtext lachten die Kinder
+# schon im Startbild, obwohl ihr Staunen erst im Clip ins Lachen übergehen sollte
+_MOTION_START = re.compile(r"^(?:The camera|Tracking shot|Everything is already in motion|The drone keeps|"
+                           r"Then|After that|Afterwards|A moment later|Dann|Danach|Kurz darauf)\b", re.I)
+
+
+_SENTENCES = re.compile(r"(?:(?<=[.!?])|(?<=[.!?][\"”“]))\s+")
 
 
 def _still_prompt(text: str) -> str:
     """Video-Prompt als Bildbeschreibung: ohne die Sätze über Ton, Stimmen und Gesprochenes (Anführungszeichen landen
-    sonst als Schrift im Bild) und ohne Kamera- und Bewegungssätze, dazu der Satz gegen schwarze Balken wie in den
-    Startbildern des Assistenten."""
-    sentences = re.split(r"(?<=[.!?])\s+", text.strip())
-    kept = [x for x in sentences if x and not _SOUND_WORDS.search(x) and not re.search(r"[\"“”„]", x)
-            and not _MOTION_START.match(x)]
+    sonst als Schrift im Bild), ohne Kamera- und Bewegungssätze und ohne das, was erst später geschieht („Then …“), dazu
+    der Satz gegen schwarze Balken wie in den Startbildern des Assistenten. Ein Prompt im Format von MiniMax (seit 1.9.16)
+    gibt nur seine erste Einstellung her: Die Feldnamen und die Felder über Ton und Musik standen vorher mit im Bildtext."""
+    from . import minimax_prompt
+    if minimax_prompt.is_h3(text):
+        text = minimax_prompt.first_shot(text)
+    # Schrift, die im Bild stehen soll („a wooden sign reads "Bakery"“, seit 1.9.16), ist keine Rede und bleibt
+    kept = [x for x in _SENTENCES.split(text.strip()) if x and not _MOTION_START.match(x)
+            and (minimax_prompt.lettering(x) if re.search(r"[\"“”„]", x) else not _SOUND_WORDS.search(x))]
     out = " ".join(kept) or text.strip()
     return out if FULL_FRAME in out else f"{out} {FULL_FRAME}"
 
@@ -5672,19 +6332,20 @@ def _start_candidates(cards: list[dict[str, Any]] | tuple[()] = ()) -> list[tupl
     if not _candidates[1] or now - _candidates[0] >= 3.0:
         out = []
         models = registry.list_models("image")
-        for family in START_IMAGE_FAMILIES:
-            cands = [m for m in models if m.family == family and m.installed and m.runnable
-                     and not m.id.startswith(("flux3-klein-base", "qwen-image-2512-lightning"))]
-            m = next((x for x in cands if x.recommended), None) or (cands[0] if cands else None)
-            entry = registry.get_entry(m.id) if m is not None else None
-            if entry is not None:
+        loaded = [m for m in models if m.installed and m.runnable and m.usable is not False
+                  and m.family in catalog.PREFERRED["start_images"] and not m.id.startswith(catalog.DRAFT_ONLY)]
+        families: set[str] = set()
+        for m in sorted(loaded, key=lambda m: registry.preference(m, "start_images")):
+            entry = registry.get_entry(m.id)
+            if entry is not None and m.family not in families:
+                families.add(m.family)
                 out.append((m.id, entry))
         _candidates = (now, out)
     out = list(_candidates[1])
     bases = {str(x.get("family")) for c in cards for r in c.get("loras") or []
              if (x := registry.get_entry(r["model_id"])) is not None and registry.is_installed(x)}
     for base in sorted(bases - {b for _, e in out for b in lora_bases_for(e)}):
-        fits = [(m.id, e) for m in registry.list_models("image") if m.installed and m.runnable
+        fits = [(m.id, e) for m in registry.list_models("image") if m.installed and m.runnable and m.usable is not False
                 and (e := registry.get_entry(m.id)) is not None and base in lora_bases_for(e)]
         active = registry.get_active_model("image")
         if fits:
@@ -5698,14 +6359,11 @@ def _picked_cards(p: dict[str, Any], params: dict[str, Any]) -> list[dict[str, A
 
 
 def _start_image_model(p: dict[str, Any], s: dict[str, Any]) -> str | None:
-    """Bildmodell für ein Startbild: die empfohlene geladene Fassung der ersten Familie des Assistenten (FLUX 3,
-    Qwen-Image-2512, Krea 2, MOSS-Image). Mit Karten in der Szene das, das die meisten von ihnen hält (über eine LoRA oder
+    """Bildmodell für ein Startbild: die empfohlene geladene Fassung der ersten Familie des Assistenten
+    (catalog.PREFERRED). Mit Karten in der Szene das, das die meisten von ihnen hält (über eine LoRA oder
     ihre Bilder als Referenz, seit 1.9.15; Figuren aus verschiedenen LoRAs vermischen sich, _cards_held); bei Gleichstand
     das, zu dem mehr ihrer LoRAs passen. Ohne Karten entscheidet das Aussehen des Projekts (settings.loras, seit
     1.9.15)."""
-    if gpu.cpu_mode():
-        # Karte ohne CUDA/ROCm: das hier lauffaehige Bildmodell (SDXL ueber die Vulkan-Engine, registry.get_active_model)
-        return registry.get_active_model("image")
     params = s.get("params") or {}
     off = set(params.get("loras_off") or [])
     picked = [c for c in _picked_cards(p, params) if c.get("images") or any(r["model_id"] not in off for r in c.get("loras") or [])]
@@ -5725,7 +6383,7 @@ def _look_hint(p: dict[str, Any], s: dict[str, Any]) -> str | None:
     params = s.get("params") or {}
     off = set(params.get("loras_off") or [])
     cards = [c for c in _picked_cards(p, params) if c.get("loras") or c.get("images")]
-    if not any(c.get("loras") for c in cards) or gpu.cpu_mode():
+    if not any(c.get("loras") for c in cards):
         return None
     still = s.get("kind") == "image"
     mid = _known_model(s.get("model_id"), "image") if still else _start_image_model(p, s)
@@ -5778,29 +6436,127 @@ def _look_hint(p: dict[str, Any], s: dict[str, Any]) -> str | None:
              "with the LoRA), FLUX 3 keeps all of them through their pictures.")
 
 
-async def submit_start_image(pid: str, sid: str) -> Job:
+def _best_start(asset_ids: list[str]) -> str:
+    """Welche Variante das Startbild wird: die erste, außer ihr größtes Gesicht ist zu klein und eine andere hat ein
+    größeres (wie faces.ts; gemessen hat check_image)."""
+    def eyes(asset_id: str) -> float | None:
+        found = (image_faces_of(db.get_asset(asset_id)) or {}).get("faces") or []
+        return float(found[0]["eyes_1080"]) if found else None
+    first = eyes(asset_ids[0])
+    if first is None or first >= CHECK_SMALL_FACE:
+        return asset_ids[0]
+    return max(asset_ids, key=lambda a: eyes(a) or 0.0)
+
+
+def _start_done(p: dict[str, Any], job: Job, asset_ids: list[str]) -> bool:
+    """Für _place_job_assets: die Varianten von „Startbild erzeugen“ an der Szene eintragen und die bessere als Startbild
+    einsetzen, wenn inzwischen kein anderes gewählt wurde. Bis 1.9.15 tat das die Oberfläche: Wer das Fenster neu lud oder
+    das Projekt wechselte, fand die Bilder nur noch im Material."""
+    params = job.params or {}
+    sid = params.get("studio_start")
+    s = next((x for x in p["scenes"] if x["id"] == sid), None) if sid else None
+    run = (s or {}).get("start_run") or {}
+    if s is None or not asset_ids or run.get("token") != params.get("studio_start_token"):
+        return False  # Szene gelöscht oder inzwischen neu gestartet: die Bilder bleiben im Material
+    run["variants"], run["done"] = list(asset_ids), True
+    run.pop("error", None)
+    # alle Startbilder dieser Szene, auch die früherer Versuche: So heißen sie in Material und Aufträgen weiter
+    # „Szene 2 · Startbild“ statt wie der Anfang des Prompts
+    s["start_made"] = list(dict.fromkeys([*(s.get("start_made") or []), *asset_ids]))[-40:]
+    prm = s.setdefault("params", {})
+    pick = _best_start(asset_ids)
+    if prm.get("way") == "text" and run.get("way") != "text":
+        # während des Laufs auf „Nur Text“ gestellt: für das Zurückwechseln merken, nicht einschalten
+        kept = dict(prm.get("way_kept") or {})
+        if (kept.get("image_asset_id") or None) == run.get("before"):
+            prm["way_kept"] = {**kept, "image_asset_id": pick}
+    elif (prm.get("image_asset_id") or None) == run.get("before"):
+        prm["image_asset_id"] = run["picked"] = pick
+        if prm.get("way") == "text":
+            prm["way"] = "start"
+    return True
+
+
+def _start_lost(p: dict[str, Any], s: dict[str, Any]) -> bool:
+    """Startbild-Lauf ohne Ergebnis (refresh): abgebrochen, gescheitert oder vom Neustart des Servers beendet."""
+    run = s.get("start_run")
+    if not run or run.get("done") or run.get("error"):
+        return False
+    if not run.get("job"):
+        if time.time() - float(run.get("at") or 0) < 60:
+            return False  # wird gerade abgeschickt
+        s.pop("start_run")
+        return True
+    job = db.get_job(run["job"])
+    if job is not None and job.status in ("queued", "running"):
+        return False
+    if job is not None and job.status == "done" and _start_done(p, job, [a.id for a in db.assets_for_job(job.id)]):
+        return True
+    run["error"] = (job.error if job is not None and job.status == "error" else None) or t("Abgebrochen.", "Cancelled.")
+    return True
+
+
+async def submit_start_image(pid: str, sid: str, own: dict[str, Any] | None = None) -> Job:
     """„Startbild erzeugen“ (seit 0.5.30): zwei Varianten für eine Videoszene, wie die Startbilder des Assistenten, im
-    Projektordner; Figuren der Szene mit ihren LoRAs und Trigger-Wörtern. Die Oberfläche setzt die erste als Startbild,
-    die zweite liegt im Material."""
+    Projektordner; Figuren der Szene mit ihren LoRAs und Trigger-Wörtern. Die bessere wird das Startbild (_start_done),
+    die andere steht daneben zur Wahl. `own` (Assistent, seit 1.9.16): fertiger Bild-Prompt mit Vorlagen und Größe; dazu
+    kommt nur noch das Aussehen des Projekts."""
+    own = own or {}
+    given = str(own.get("prompt") or "").strip()
     p = load(pid)
     s = _find(p["scenes"], sid, t("Szene", "scene"))
     if s["lane"] != "video" or s.get("kind") != "video":
         raise StudioError(t("Ein Startbild gibt es nur für Videoszenen.", "Only video scenes have a start image."))
-    if not s.get("prompt", "").strip():
+    if not given and not s.get("prompt", "").strip():
         raise StudioError(t("Die Szene hat noch keinen Prompt.", "The scene has no prompt yet."))
-    model_id = _start_image_model(p, s)
+    model_id = own.get("model_id") or _start_image_model(p, s)
     if not model_id:
         raise StudioError(t("Kein Bildmodell geladen (Modelle → Bild).",
                             "No image model is downloaded (Models → Image)."))
     params = dict(s.get("params") or {})
-    # Charakterkarten der Szene (seit 1.9.0): ihre Ansichten als Referenzbilder, ihre Beschreibung vor den Prompt
-    refs, cast_text = _scene_cast(p, s, model_id)
-    still = _still_prompt(s["prompt"])
-    look, prompt = _character_look(p, {**s, "prompt": f"{cast_text} {still}".strip() if cast_text else still}, model_id,
-                                   params, start=True)
-    req = GenerateImageRequest(prompt=prompt, model_id=model_id, **_image_size(p, {}, model_id), loras=look,
-                               batch_size=2, **({"reference_asset_ids": refs} if refs else {}))
-    return await jobs.submit("txt2img", {**req.model_dump(), "studio_project": p["id"]})
+    if given:
+        refs, base = list(own.get("reference_asset_ids") or []), _styled(p, s, given, "image")
+    else:
+        # Charakterkarten der Szene (seit 1.9.0): ihre Ansichten als Referenzbilder, ihre Beschreibung vor den Prompt
+        refs, cast_text = _scene_cast(p, s, model_id)
+        base = _styled(p, s, _still_prompt(s["prompt"]), "image", cast_text)
+    look, prompt = _character_look(p, {**s, "prompt": base}, model_id, params, start=True)
+    size = ({"width": own["width"], "height": own["height"]} if own.get("width") and own.get("height")
+            else _image_size(p, {}, model_id))
+    req = GenerateImageRequest(prompt=prompt, model_id=model_id, **size, loras=look, batch_size=own.get("batch_size", 2),
+                               **({"reference_asset_ids": refs} if refs else {}),
+                               **({"upsample_prompt": own["upsample_prompt"]} if "upsample_prompt" in own else {}))
+    token = db.new_id("st")
+
+    def note(change: Callable[[dict[str, Any]], None]) -> None:
+        with _lock:
+            q = load(pid)
+            x = next((x for x in q["scenes"] if x["id"] == sid), None)
+            if x is not None:
+                change(x)
+                q["updated_at"] = time.time()
+                _save(q)
+
+    def begin(x: dict[str, Any]) -> None:
+        prm = x.get("params") or {}
+        x["start_run"] = {"token": token, "at": time.time(), "before": prm.get("image_asset_id") or None, "way": prm.get("way")}
+
+    def end(x: dict[str, Any]) -> None:
+        if (x.get("start_run") or {}).get("token") == token:
+            x.pop("start_run")
+    note(begin)
+    try:
+        job = await jobs.submit("txt2img", {**req.model_dump(), "studio_project": p["id"], "studio_start": sid,
+                                            "studio_start_token": token})
+    except BaseException:
+        note(end)
+        raise
+
+    def sent(x: dict[str, Any]) -> None:
+        if (x.get("start_run") or {}).get("token") == token:
+            x["start_run"]["job"] = job.id
+    note(sent)
+    return job
 
 
 # ----------------------------------------------------------------- Fassung in anderem Format (seit 1.9.5)
@@ -5822,7 +6578,7 @@ def _reframe_tool(*args: Any) -> dict[str, Any]:
     from .face_fix import _opencv_python  # erst hier: face_fix zieht jobs und comfy nach
     script = Path(__file__).with_name("reframe_tools.py")
     proc = subprocess.run([str(_opencv_python()), "-I", str(script), *(str(a) for a in args)], capture_output=True,
-                          text=True, timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                          text=True, errors="replace", timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if proc.returncode != 0:
         raise StudioError(t(f"Ausschnitt nicht möglich: {proc.stderr[-300:]}",
                             f"Cannot cut the frame: {proc.stderr[-300:]}"))
@@ -5850,7 +6606,7 @@ def _reframe_source(src: dict[str, Any], s: dict[str, Any], folder: str) -> str 
     name = f"{folder}/{db.new_id('upl')}.png" if folder else f"{db.new_id('upl')}.png"
     script = Path(__file__).with_name("video_tools.py")
     proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "frame-at", str(_source_path(s["take"])),
-                           str(config.ASSET_DIR / name), f"{sec:.4f}"], capture_output=True, text=True, timeout=300,
+                           str(config.ASSET_DIR / name), f"{sec:.4f}"], capture_output=True, text=True, errors="replace", timeout=300,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if proc.returncode != 0:
         return None
@@ -5876,8 +6632,15 @@ def _reframe_strip(src_id: str, width: int, height: int, folder: str, title: str
 
 async def _reframe_apply(pid: str, sid: str, src_id: str, strip: str, win: dict[str, Any], sharpen: bool) -> dict[str, Any]:
     """Zuschnitt in die Szene eintragen; mit sharpen einen SeedVR2-Auftrag auf das Zielformat, dessen Ergebnis
-    _place_job_assets einsetzt (nur das des letzten Zuschnitts: Marke token), sonst gleich den Zuschnitt."""
+    _place_job_assets einsetzt (nur das des letzten Zuschnitts: Marke token), sonst gleich den Zuschnitt. Ist kein Modell
+    zum Schärfen geladen, gilt der Zuschnitt ungeschärft mit Hinweis (reframe.unsharp; bis 1.9.15 blieb die Szene dann
+    für immer ohne Startbild); scheitert das Schärfen, holt _reframe_fallback das nach."""
     token = db.new_id("rf")
+    unsharp = None
+    if sharpen and not await asyncio.to_thread(registry.get_active_model, "upscale"):
+        sharpen = False
+        unsharp = t("Nicht geschärft: Dafür fehlt SeedVR2 (unter „Modelle“ laden, dann hier neu schneiden).",
+                    "Not sharpened: SeedVR2 is missing (download it under “Models”, then cut again here).")
     with _lock:
         q = load(pid)
         s = _find(q["scenes"], sid, t("Szene", "scene"))
@@ -5886,9 +6649,10 @@ async def _reframe_apply(pid: str, sid: str, src_id: str, strip: str, win: dict[
         prm["reframe"] = {"source": src_id, "strip": strip, "token": token, "center": win.get("center"),
                           "box": [win["x0"], win["y0"], win["w"], win["h"]], "size": [win["cols"], win["rows"]],
                           "axis": win.get("axis"), "cut": win.get("cut") or {}, "auto": bool(win.get("auto")),
-                          "sharp": None}
+                          "sharp": None, **({"unsharp": unsharp} if unsharp else {})}
         if not sharpen:
             _reframe_set(s, strip)
+        q["updated_at"] = time.time()  # sonst lädt die offene Seite nicht nach und bietet neue Startbilder an
         _save(q)
     if not sharpen:
         return {"scene": sid, "strip": strip, "job": None, **prm["reframe"]}
@@ -5896,7 +6660,30 @@ async def _reframe_apply(pid: str, sid: str, src_id: str, strip: str, win: dict[
     req = RestoreImageRequest(image_asset_id=strip, repair=False, colorize=False, sharpen=True, scale=scale)
     job = await jobs.submit("restore", {**req.model_dump(), "studio_project": pid, "studio_reframe": sid,
                                         "studio_reframe_token": token})
+    with _lock:
+        q = load(pid)
+        s = next((x for x in q["scenes"] if x["id"] == sid), None)
+        info = ((s or {}).get("params") or {}).get("reframe") or {}
+        if info.get("token") == token:
+            info["job"] = job.id
+            _save(q)
     return {"scene": sid, "strip": strip, "job": job.id, "scale": scale, "cut": win.get("cut") or {}}
+
+
+def _reframe_fallback(s: dict[str, Any]) -> bool:
+    """Schärfen abgebrochen oder gescheitert: der Zuschnitt gilt ungeschärft, mit Grund (refresh)."""
+    info = (s.get("params") or {}).get("reframe") or {}
+    if not info.get("job") or info.get("sharp") or info.get("unsharp") or not info.get("strip"):
+        return False
+    job = db.get_job(info["job"])
+    if job is not None and job.status not in ("error", "cancelled"):
+        return False
+    if db.get_asset(info["strip"]) is None:
+        return False
+    _reframe_set(s, info["strip"])
+    why = (job.error if job is not None and job.status == "error" else None) or t("abgebrochen", "cancelled")
+    info["unsharp"] = t(f"Nicht geschärft: {why[:200]}", f"Not sharpened: {why[:200]}")
+    return True
 
 
 def _reframe_set(s: dict[str, Any], asset_id: str) -> None:
@@ -5930,7 +6717,7 @@ async def reformat(pid: str, fmt: str = "9:16", name: str = "", sharpen: bool = 
     if fmt not in REFORMATS:
         raise StudioError(t(f"Unbekanntes Format: {fmt} (möglich: {', '.join(REFORMATS)})",
                             f"Unknown format: {fmt} (possible: {', '.join(REFORMATS)})"))
-    src = load(pid)
+    src = current(pid)
     width, height = REFORMATS[fmt]
     sw, sh = int(src["settings"]["width"]), int(src["settings"]["height"])
     if abs(width / height - sw / sh) < 0.01:
@@ -5959,6 +6746,8 @@ async def reformat(pid: str, fmt: str = "9:16", name: str = "", sharpen: bool = 
             if s.get("lane") != "video":
                 continue  # Stimme, Musik, Klang behalten ihre Takes: Ton passt in jedes Format
             s["take"], s["takes"], s["error"], s["jobs"] = None, [], None, []
+            for key in ("cancelled", "waiting_for", "last_job", "start_run", "start_made"):
+                s.pop(key, None)  # im Original abgebrochen: die Fassung zeigte „abgebrochen“ statt „Startbild fehlt“
             for key in _REFRAME_DROP_PARAMS:
                 (s.get("params") or {}).pop(key, None)
         q["scenes"] = scenes
@@ -5994,6 +6783,7 @@ async def _reframe_all(src_id: str, pid: str, sharpen: bool) -> None:
                 if sc is None:
                     return
                 sc.setdefault("params", {})["reframe"] = info
+            q2["updated_at"] = time.time()
             _save(q2)
 
     for s in q["scenes"]:
@@ -6028,6 +6818,22 @@ async def reframe_scene(pid: str, sid: str, center: float | None = None, sharpen
 
 # --------------------------------------------------------------------------------------- Für die API
 
+_derive_failed: set[tuple[str, str]] = set()
+
+
+def _derived(what: str, s: dict[str, Any], make: Callable[[], Any]) -> Any:
+    """Eine abgeleitete Angabe einer Szene. Scheitert sie an einem unerwarteten Wert, fehlt nur sie (seit 1.9.16): Vorher
+    antwortete die ganze Projektansicht mit einem Fehler, und das Projekt ließ sich nicht mehr öffnen."""
+    try:
+        return make()
+    except Exception:  # noqa: BLE001 - jede Ursache, ins Protokoll einmal je Szene
+        if (what, s["id"]) not in _derive_failed:
+            _derive_failed.add((what, s["id"]))
+            log.exception("Studio: „%s“ von Szene %s nicht ermittelt", what, s["id"])
+        return None
+
+
+@memo.scope
 def view(p: dict[str, Any]) -> dict[str, Any]:
     """Projekt plus abgeleitete Angaben für Oberfläche und MCP."""
     out = copy.deepcopy(p)
@@ -6035,22 +6841,17 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
     vram = _vram_gb()
     for s in out["scenes"]:
         s["status"] = scene_status(s)
-        s["hints"] = _hints(out, s, vram)
-        stale = scene_stale(out, s)  # veraltete Anschluss-Szene (seit 0.5.42), nur abgeleitet
-        if stale:
-            s["stale"] = stale
-        seam = scene_seam(out, s)  # Übergang springt (seit 1.6.0), nur abgeleitet
-        if seam:
-            s["seam"] = seam
-        carry = scene_carry(out, s)  # wessen Ende der Take fortsetzt (seit 0.5.42), nur abgeleitet
-        if carry:
-            s["carry_from"] = carry
-        face = scene_face(out, s)  # Foto der Person, Take schon nachgerechnet (seit 28.11.2026), nur abgeleitet
-        if face:
-            s["face"] = face
-        fin = scene_finalize(s)  # MiniMax-Take aus „Bestes Bild“: „Finalisieren“ möglich (seit 1.9.15), nur abgeleitet
-        if fin:
-            s["finalize"] = fin
+        s["hints"] = _derived("hints", s, lambda: _hints(out, s, vram)) or []
+        for key, make in (
+                ("stale", lambda: scene_stale(out, s)),  # veraltete Anschluss-Szene (seit 0.5.42)
+                ("seam", lambda: scene_seam(out, s)),  # Übergang springt (seit 1.6.0)
+                ("carry_from", lambda: scene_carry(out, s)),  # wessen Ende der Take fortsetzt (seit 0.5.42)
+                ("face", lambda: scene_face(out, s)),  # Foto der Person, Take schon nachgerechnet (seit 28.11.2026)
+                ("finalize", lambda: scene_finalize(s)),  # MiniMax-Take aus „Bestes Bild“ (seit 1.9.15)
+                ("render", lambda: scene_render(out, s)), ("final", lambda: scene_final(out, s))):  # seit 1.9.16
+            value = _derived(key, s, make)
+            if value:
+                s[key] = value
         # Kein abgeleitetes „upscale“ mehr (seit 7.12.2026, Nutzer: „hochskalieren keine gute lösung“): die
         # Empfehlung vom 30.11. ist zurückgenommen; POST …/upscale bleibt als Werkzeug (prüft scene_upscale selbst).
     faces = {s["face"]["photo"] for s in out["scenes"] if (s.get("face") or {}).get("photo")}
@@ -6061,26 +6862,15 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
     # Adresse und Art aller verwendeten Assets: Vorschaubilder und Abspielen in der Oberfläche; dazu die Aufnahmen, aus
     # denen Figuren ihre Stimme nehmen (Auswahl „Aufnahme“ in den Figuren), und die Start- und Endbilder der Szenen
     # (Feld „Startbild“ in den Eigenschaften, seit 0.5.27)
-    used = ({a for s in p["scenes"] for a in s["takes"]} | {c["asset_id"] for c in p["clips"]}
-            | {c["voice_asset_id"] for c in p.get("characters") or [] if c.get("voice_asset_id")}
-            | {(s.get("params") or {})[k] for s in p["scenes"]
-               for k in ("image_asset_id", "end_image_asset_id", "guide_asset_id",
-                         # Foto der Person für „Im Video tauschen“ (seit 1.8.7; seit 1.9.4 auch aus anderen Ordnern)
-                         "edit_person_asset_id",
-                         # Vorlage und Etikett-Maske für „Druck wiederherstellen“ (seit 2.12.2026)
-                         "print_ref_asset_id", "print_mask_asset_id") if (s.get("params") or {}).get(k)}
-            | {a for s in p["scenes"] for a in (s.get("params") or {}).get("reference_asset_ids") or [] if a}
-            | {a for s in p["scenes"] for a in _way_kept(s.get("params") or {})}
-            # Fassung in anderem Format (seit 1.9.5): abgenommenes Quellbild für die Vorschau des Ausschnitts
-            | {((s.get("params") or {}).get("reframe") or {}).get("source") for s in p["scenes"]} - {None}
+    used = ({a for s in p["scenes"] for a in s["takes"]} | {c["asset_id"] for c in p["clips"]} | _source_assets(p)
             | faces  # Fotos für „Gesicht nachrechnen“ (Vorschau im Feld „Originalfoto“)
-            # Charakterblätter (seit 1.9.0): Bilder und Vorlagen der Karten
-            | {i["asset_id"] for c in p.get("characters") or [] for i in c.get("images") or []}
-            | {a for c in p.get("characters") or [] for a in c.get("refs") or []})
+            | {a for s in p["scenes"] for a in (s.get("start_run") or {}).get("variants") or []})
     assets = {}
     for asset_id in used:
         asset = db.get_asset(asset_id)
-        if asset is not None:
+        # Auch die Datei muss da sein (seit 1.9.16): im Explorer gelöscht, stand sie hier noch, und die Oberfläche zeigte
+        # „Startbild gewählt“ und „im Schnitt“ über leeren Kacheln
+        if asset is not None and (config.ASSET_DIR / asset.filename).exists():
             assets[asset_id] = {"url": asset.url, "kind": p.get("media", {}).get(asset_id, {}).get("kind", asset.kind),
                                 "prompt": asset.prompt[:120]}
             if (asset.meta or {}).get("preview"):
@@ -6136,6 +6926,7 @@ def _take_checks(s: dict[str, Any]) -> dict[str, list[str]]:
     return out
 
 
+@memo.scope
 def summary(p: dict[str, Any]) -> dict[str, Any]:
     """Kompakt für MCP: Zeiten in Sekunden, ohne Medien-Cache."""
     p = copy.deepcopy(p)
@@ -6153,15 +6944,20 @@ def summary(p: dict[str, Any]) -> dict[str, Any]:
                     **{k: (s.get("params") or {})[k] for k in ("characters", "character", "audio_from")
                        if (s.get("params") or {}).get(k)},
                     # Hinweise wie in der Oberfläche (seit 0.5.30): zu lang für die Karte, Figur ohne Startbild …
-                    **({"hints": h} if (h := _hints(p, s, vram)) else {}),
+                    **({"hints": h} if (h := _derived("hints", s, lambda: _hints(p, s, vram))) else {}),
                     # Veraltete Anschluss-Szene (seit 0.5.42): beginnt noch mit dem alten Ende ihrer Vorlage; carry_from:
                     # Szene, deren Ende der Take fortsetzt
-                    **({"stale": st} if (st := scene_stale(p, s)) else {}),
+                    **({"stale": st} if (st := _derived("stale", s, lambda: scene_stale(p, s))) else {}),
                     # Übergang springt sichtbar (seit 1.6.0, check_seam)
-                    **({"seam": sm} if (sm := scene_seam(p, s)) else {}),
+                    **({"seam": sm} if (sm := _derived("seam", s, lambda: scene_seam(p, s))) else {}),
                     # Prüfschritt (seit 1.9.0): Hinweise je Take, nur wo es welche gibt
                     **({"take_checks": tc} if (tc := _take_checks(s)) else {}),
-                    **({"carry_from": cf} if (cf := scene_carry(p, s)) else {})} for s in p["scenes"]],
+                    # Größe und Qualität des nächsten Laufs; final: der Take ist ein Entwurf, set mit scene.update
+                    # übernehmen und mit seinem Seed neu erzeugen (seit 1.9.16)
+                    **({"render": rd} if (rd := _derived("render", s, lambda: scene_render(p, s))) else {}),
+                    **({"final": fn} if (fn := _derived("final", s, lambda: scene_final(p, s))) else {}),
+                    **({"carry_from": cf} if (cf := _derived("carry_from", s, lambda: scene_carry(p, s))) else {})}
+                   for s in p["scenes"]],
         "characters": _characters_summary(p),
         "markers": [{"id": m["id"], "at_s": round(seconds(m["at"]), 3), "kind": m["kind"], "name": m["name"],
                      "comment": m["comment"], "params": m["params"], "done": m["done"]} for m in p["markers"]],
@@ -6182,22 +6978,30 @@ def summary(p: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def estimate_scenes(pid: str, scene_ids: list[str] | None, comfy_up: bool) -> dict[str, dict[str, Any]]:
+def estimate_scenes(pid: str, scene_ids: list[str] | None, comfy_up: bool, final: bool = False) -> dict[str, dict[str, Any]]:
     """Geschätzte Rechenzeit je Szene (seit 0.5.42, Konzept „NVAI im Fluss“: „Ein Knopf sagt den nächsten Schritt, er
     nennt Aktion und Zeit“). Gebaut aus derselben Anfrage wie beim Erzeugen (`_job_request`), nur gelesen. Ohne
     `scene_ids` alle Szenen ohne Take. Szenen, deren Anfrage noch nicht geht (kein Prompt, Vorlage fehlt), bekommen
-    `error` statt einer Zeit."""
+    `error` statt einer Zeit. final (seit 1.9.16) = die Entwürfe darunter im Finalformat (generate mit final)."""
     from . import estimate  # erst hier: estimate liest registry und hardware, studio wird früh importiert
 
     p = load(pid)
     _resolve_chain_markers(p)
-    wanted = [s for s in p["scenes"] if (s["id"] in scene_ids if scene_ids else not s.get("take"))]
+    if final:
+        wanted = []
+        for s in p["scenes"]:
+            fin = scene_final(p, s) if not scene_ids or s["id"] in scene_ids else None
+            if fin and not fin.get("why"):
+                s["params"] = {**(s.get("params") or {}), **fin["set"]}
+                wanted.append(s)
+    else:
+        wanted = [s for s in p["scenes"] if (s["id"] in scene_ids if scene_ids else not s.get("take"))]
     out: dict[str, dict[str, Any]] = {}
     for s in wanted:
         try:
             kind, params = _job_request(p, s, dry=True)
         except Exception as exc:  # noqa: BLE001 - je Szene, die anderen bekommen ihre Zeit
-            out[s["id"]] = {"seconds": None, "source": "unknown", "runs": 0, "cold": {}, "error": str(exc)}
+            out[s["id"]] = {"seconds": None, "source": "unknown", "runs": 0, "cold": {}, "error": error_text(exc)}
             continue
         out[s["id"]] = {**estimate.one(kind, params, comfy_up), "kind": kind}
     return out
@@ -6217,8 +7021,6 @@ VIDEO_TUNING = ("steps", "cfg", "sampler", "scheduler", "shift", "int8_attention
 IMAGE_TUNING = ("steps", "cfg", "sampler", "scheduler", "shift", "int8_attention", "width", "height", "hires",
                 "upsample_prompt")
 AUDIO_TUNING = ("steps", "cfg")
-REF_KEYS = ("image_asset_id", "end_image_asset_id", "voice_asset_id", "audio_asset_id", "guide_asset_id",
-            "extend_asset_id")
 # Modelle von NVAI-open für Mac, für lesbare Meldungen (die IDs gibt es hier nicht)
 _MAC_NAMES = (("ltxv-2b", "LTX-Video 2B"), ("ltxv-13b", "LTX-Video 13B"), ("ltx-2.5-distilled-q8", "LTX-2.5 (MLX)"),
               ("ltx-2.3-distilled", "LTX-2.3 (MLX)"), ("flux2-klein-4b", "FLUX.2 Klein 4B"),
@@ -6303,11 +7105,11 @@ def _issues(p: dict[str, Any]) -> list[dict[str, Any]]:
                 {"type": "model", "scene": s["id"], "keys": keys})
             for k in keys:
                 params.pop(k, None)
-        for key in REF_KEYS:
+        for key in SCENE_ASSETS:
             aid = params.get(key)
             if isinstance(aid, str) and aid and not _asset_ok(aid):
-                add(f"ref:{key}", t(f"Verweist auf ein Asset, das es hier nicht gibt ({key}: {aid}).",
-                                    f"Points to an asset that does not exist here ({key}: {aid})."),
+                add(f"ref:{key}", t(f"{jobs.input_name(key)} fehlt, die Datei wurde gelöscht oder verschoben ({aid}).",
+                                    f"{jobs.input_name(key)} is missing, its file was deleted or moved ({aid})."),
                     t("Verweis entfernen; die Szene rechnet dann aus Text.",
                       "Remove the reference; the scene then computes from text.") if key == "image_asset_id"
                     else t("Verweis entfernen.", "Remove the reference."),

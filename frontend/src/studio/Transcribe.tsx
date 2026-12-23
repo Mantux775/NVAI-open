@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, type StudioClip, type StudioProject, type Transcription } from '../api'
+import { errorParts } from '../components/ErrorText'
 import { t } from '../i18n'
 
 /** Untertitel aus der Originalaufnahme (seit 1.9.3; ein Tester wollte türkischen Dialog unverändert lassen und genau
@@ -110,7 +111,7 @@ export function TranscribeBox({ p, c }: { p: StudioProject; c: StudioClip }) {
         </p>
       )}
       {st?.missing && <p className="warn-text small">{st.missing}</p>}
-      {st?.status === 'error' && <p className="warn-text small">{st.error}</p>}
+      {st?.status === 'error' && <p className="warn-text small" title={st.error ?? ''}>{errorParts(st.error ?? '')[0]}</p>}
       {err && <p className="warn-text small">{err}</p>}
     </>
   )

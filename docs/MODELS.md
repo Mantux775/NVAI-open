@@ -292,11 +292,17 @@ POST /api/generate/image
 ### Expand prompt
 
 **✨ Expand prompt** (MCP `expand_prompt`, REST `POST /api/prompt/expand`) writes the full description from a few
-words, with FLUX 3's upsampler (13–16 s, it has to be downloaded). It works for every tab: images, video (motion,
-camera, setting, light; with LTX-2.5 also the sound; with a start image only the motion), several shots, sound effects,
-music for Stable Audio 3 and 3D. With "a medieval blacksmith", Qwen-Image-2512 painted a warrior in leather armor; with
-the expanded text a working forge with anvil, tongs and sparks. It also gave the smith a helmet: read the text and
-delete what you don't want.
+words in any language. It works for every tab: images, video (motion, camera, setting, light; with LTX-2.5 also the
+sound; with a start image only the motion), several shots, sound effects, music for Stable Audio 3 and 3D. With "a
+medieval blacksmith", Qwen-Image-2512 painted a warrior in leather armor; with the expanded text a working forge with
+anvil, tongs and sparks. It also gave the smith a helmet: read the text and delete what you don't want.
+
+Images, sound and 3D are written by FLUX 3's upsampler (13–16 s, FLUX 3 has to be downloaded). Videos are written since
+1.9.16 by a plain language model in 2 to 7 s: Qwen3.5-9B, which comes with MOSS-Image, otherwise Qwen3-VL-4B, which comes
+with FLUX 3 and Krea 2. The upsampler describes a still picture in about 200 words there as well, and shortening the text
+cut away the action. A **scene in the Studio** gets one text for the start image and the clip (`target: "scene"`): first
+what is seen, then "Then …" for what happens later, the camera and the sound. Spoken words in quotation marks stay letter
+by letter and in their language, and nobody gets words you did not write.
 
 ![Qwen-Image-2512 with "a medieval blacksmith" and with the expanded prompt](images/expand-prompt.jpg)
 
@@ -309,18 +315,19 @@ later. Which models take LoRAs, the steps, the tested LoRAs and the REST calls: 
 ### Your hardware
 
 Under "Models", **Your hardware** shows which graphics card NVAI-open computes on, how it computes (NVFP4 on RTX 50,
-INT8 on older NVIDIA cards, FP8 or bf16 on Radeon) and roughly how fast it is compared with the RTX 5060 Ti 16 GB all
+INT8 on older NVIDIA cards and most Radeons, FP8 or bf16 on a Radeon RX 9000 with 16 GB, Vulkan on older cards) and roughly how fast it is compared with the RTX 5060 Ti 16 GB all
 times were measured on. Every model then shows the typical time for one job on your card, and so does the model
 choice in the Generate tab and the Studio's assistant.
 
 ![Under "Models": your graphics card from the hardware catalog, and the time for one job on every model](images/models-hardware.jpg)
 
-Behind it is a hardware catalog with 110 graphics cards and chips: NVIDIA RTX 20 to 50 including laptops and
-workstation cards, AMD Radeon RX 7000 and 9000, and Apple M1 to M6, each with memory, bandwidth and dense compute per
-precision, with sources (`server/nvai/hardware.json`). The speed is an estimate from those figures: FP4 throughput for
-RTX 50, INT8 for older NVIDIA cards, FP8 or FP16 with a discount for Radeon. Checked against a second measurement: for
-an RTX 4060 it predicts 3.1 times slower than the 5060 Ti, measured with FLUX 3 was 3.2 times. Once you have run a few
-jobs, the assistant uses your real times instead.
+Behind it is a hardware catalog with 176 graphics cards and chips: NVIDIA GTX 900 to RTX 50 including laptops and
+workstation cards, AMD Radeon RX 5000 to 9000, and Apple M1 to M6, each with memory, bandwidth and dense compute per
+precision, with sources (`server/nvai/hardware.json`). The speed is an estimate from those figures: an RTX 50 is compared
+by its FP4 throughput, an RTX 20, 30 or 40 by its INT8 throughput, a Radeon by FP8 or INT8 with a discount for ROCm. On
+the same card INT8 runs almost as fast as NVFP4 (measured with four models, about a tenth slower). Cards that are not in
+the catalog get a cautious value for their generation. Once you have run a few jobs, the assistant uses your real times
+instead.
 
 **Older Radeons and Intel cards** (RX 5000, Vega, Polaris, Intel Arc) compute through Vulkan since 0.5.35: FLUX.2
 Klein 4B, Z-Image Turbo, FLUX 3 Image Klein (all three as GGUF) and the SDXL models for images, LTX-2.5 with sound
@@ -479,8 +486,8 @@ motion, for example a grey blocking from Blender with simple mannequins (path "L
 in the prompt NVAI-open appends "Follow only the camera path, the timing and the motion of `<Video 1>`, never its
 look." Other frame rates are converted to 24 fps, and the clip is at most as long as the video. The video goes in at
 half size (672 × 384 for a 768p blocking), because at full size it would almost double the sequence. Measured on
-16 GB: 8 s at 1344 × 768 with two character sheets and the blocking in 31 min (about 84 s per step instead of 19 s
-without the video). In the test the camera path, the couple walking away and the folded city followed the blocking, and the couple matched their character sheets (seen from behind).
+16 GB: 8 s at 1344 × 768 with two character sheets and the blocking in 31 min (in ComfyUI, about 84 s per step instead of 19 s
+without the video; tela, the default on RTX 30/40/50, has not been measured with a blocking yet). In the test the camera path, the couple walking away and the folded city followed the blocking, and the couple matched their character sheets (seen from behind).
 
 **Stills from a video (since 1.9.14):** to take only the look of a person from a clip and let the prompt set the new motion, "＋ Stills from a video" below the reference images (Generate → Video and at a Studio scene; REST `POST /api/video/reference-stills`, MCP `reference_stills`) pulls sharp frames with a clearly visible face out of the video, different in time, head turn and framing, the best frontal one first, and adds them as references (CPU only, a few seconds). Address them all as the same person; "Add the sentence to the prompt" writes "The person in `<Picture 1>` … is one and the same person seen at different moments; keep exactly their face, hair and clothes." Measured on 16 GB: four stills from a 2 s waist-up clip at 768 × 432 gave a full-body walk of 5.2 s at 768 × 1344 in 300 s (tela, NVFP4): two steps toward the camera with head and shoes in frame throughout, the face like in the stills, on the street from the prompt instead of the bakery of the clip. What the person holds in the stills comes along (here a tray of bread rolls): say in the prompt what the hands do. Check every still and deselect ones with a hand in front of the face, closed eyes or a cut-off head. The guide video works the other way round: it hands over camera and motion.
 
@@ -948,6 +955,12 @@ while (j := call("GET", f"/api/jobs/{job['id']}"))["status"] not in ("done", "er
 for asset in call("GET", f"/api/jobs/{job['id']}/assets"):
     print(asset["id"], asset["url"])
 ```
+
+Values you leave out are filled in the way the web interface does it: with the model's measured settings on this card
+(size, length, quality, speed-ups), and a start image brings its own shape. `POST /api/estimate` with
+`{"items": [{"kind": "txt2video", "params": {…}}]}` names them under `filled`, together with the time.
+For a video `"recommended": false` takes the call literally. A value that does not fit is answered with 422 and a
+sentence that says which one.
 
 GPU jobs run one after another; a `queued` job waits for the one in front of it. From another device (server started
 with `scripts\start.ps1 -Lan`) every request needs the `X-NVAI-Token` header. The API is specified in

@@ -89,7 +89,7 @@ def sample() -> dict[str, Any] | None:
     try:
         out = subprocess.run(
             [exe, f"--id={index}", "--query-gpu=utilization.gpu,power.draw,power.limit,memory.used,memory.total",
-             "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5, check=True,
+             "--format=csv,noheader,nounits"], capture_output=True, text=True, errors="replace", timeout=5, check=True,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
         util, power, limit, used, total = [float(x) for x in out.strip().splitlines()[0].split(",")]
     except (subprocess.SubprocessError, OSError, ValueError, IndexError):

@@ -71,8 +71,9 @@ The prompt:
   look." NVAI-open adds it when the prompt does not mention `<Video 1>`.
 
 Settings: 1344 × 768, 192 frames (8 s), the preselected 20 steps with sol-attn and INT8 attention. The blocking goes in
-at half size (672 × 384); at full size it would almost double the sequence. **31 min on 16 GB**, then "⤡ Upscale"
-doubles it to 2688 × 1536 in about 2 min.
+at half size (672 × 384); at full size it would almost double the sequence. **31 min on 16 GB**, measured in
+ComfyUI (tela, the default on RTX 30/40/50, has not been measured with a blocking yet). "⤡ Upscale" would double it to
+2688 × 1536 in about 2 min, but on a fast-moving clip it rounded edges and invented content.
 
 ![Top the grey blocking, bottom MiniMax H3 with the blocking as Video 1 and two character sheets, five moments of the 8 s shot](images/minimax-blocking.jpg)
 

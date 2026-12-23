@@ -18,7 +18,7 @@ from typing import Any, Callable
 
 from huggingface_hub import hf_hub_download, snapshot_download
 
-from . import catalog, config, content, gpu, i18n, loras, workflows
+from . import catalog, config, content, gpu, i18n, loras, memo, workflows
 from . import components as parts
 from .catalog import ALL_MODELS
 from .i18n import t
@@ -120,6 +120,7 @@ def _save_user_catalog(entries: list[dict[str, Any]]) -> None:
 _CATALOG_IDS = {e["id"] for e in ALL_MODELS}
 
 
+@memo.once
 def all_entries() -> list[dict[str, Any]]:
     # Ein Nutzereintrag mit der ID eines festen Eintrags (etwa eine empfohlene LoRA, die vorher
     # ueber die Suche geladen wurde) tritt hinter den festen zurueck -- sonst stuende sie doppelt da.
@@ -172,11 +173,15 @@ def file_relevant(f: dict[str, Any]) -> bool:
     return True
 
 
+SNAPSHOT_PARTIAL = ".nvai-unvollstaendig"
+
+
 def _file_installed(f: dict[str, Any]) -> bool:
     p = file_path(f)
     if f.get("snapshot"):
-        # Ein Ordner allein sagt nichts -- die Marker-Datei entscheidet.
-        return (p / f.get("check", "config.json")).exists()
+        # Ein Ordner allein sagt nichts -- die Marker-Datei entscheidet. Solange der Download läuft oder abgebrochen ist,
+        # liegt SNAPSHOT_PARTIAL darin (seit 1.9.16): config.json kommt als Erstes, das Modell galt vorher als geladen
+        return (p / f.get("check", "config.json")).exists() and not (p / SNAPSHOT_PARTIAL).exists()
     return p.exists()
 
 
@@ -270,10 +275,44 @@ def _radeon_presets(entry: dict[str, Any], feats: dict[str, Any]) -> dict[str, A
     # Größer als das läuft auf Radeons noch nicht sicher durch: Generieren warnt unter der Formatwahl (seit 1.6.2),
     # Agenten lesen es aus list_models
     feats["size_caution"] = {"max": list(RADEON_LTX_SIZE)}
+    # Entwurf und Final wären hier dasselbe Format; bis 1.9.15 bot das Studio „⇧ Final“ in 1080p mit DFR an
+    feats.pop("draft_final", None)
+    return feats
+
+
+# LTX-2.5 auf GeForce-Karten unter 16 GB (seit 1.9.16). Gemessen am 22.12.2026, 5 s mit NVFP4, ComfyUI auf den Speicher
+# solcher Karten begrenzt: 1080p mit DFR lagerte mit 8 und mit 12 GB aus und war nach 14 bis 16 min nicht fertig; 1080p
+# Standard lief mit 8 GB durch (Spitze 7,5 GB, 405 s mit Laden), 1280 × 704 auch (6,8 GB, 208 s). Unter 8 GB ungemessen.
+SMALL_LTX_GB = 15.0
+SMALL_LTX_1080_GB = 7.5
+SMALL_LTX_SIZE = [1280, 704]
+
+
+def _small_card_presets(entry: dict[str, Any], feats: dict[str, Any]) -> dict[str, Any]:
+    """Vorwahl für LTX-2.5 auf NVIDIA-Karten unter 16 GB: ohne DFR, ab 8 GB in 1080p, darunter 1280 × 704. DFR bleibt
+    wählbar, die Oberfläche warnt (dfr_caution); „⇧ Final“ rechnet hier 1080p Standard."""
+    rec = feats.get("recommended") or {}
+    vram = gpu.vram_gb()
+    if (entry.get("family") != "ltx25" or entry.get("engine") == "sdcpp" or rec.get("quality") != "dfr" or not vram
+            or vram >= SMALL_LTX_GB or gpu.vendor() != "nvidia" or gpu.cpu_mode()):
+        return feats
+    feats = dict(feats)
+    full_hd = vram >= SMALL_LTX_1080_GB
+    feats["recommended"] = {**rec, "quality": "standard", **({} if full_hd else {"size": list(SMALL_LTX_SIZE)})}
+    feats["dfr_caution"] = True
+    pair = feats.pop("draft_final", None)
+    if pair and full_hd:
+        feats["draft_final"] = {**pair, "final": {**pair["final"], "quality": "standard"}}
     return feats
 
 
 def features_for(entry: dict[str, Any]) -> dict[str, Any]:
+    """Was ein Modell beim Generieren kann, siehe _features_for; in einem Aufruf mit memo.scope je Eintrag einmal."""
+    # Der Eintrag liegt mit im Gemerkten: Solange lebt er, und seine id() bekommt kein anderer
+    return dict(memo.value(("features", id(entry)), lambda: (entry, _features_for(entry)))[1])
+
+
+def _features_for(entry: dict[str, Any]) -> dict[str, Any]:
     """Was ein Modell beim Generieren kann -- abgeleitet aus seinem Workflow, ergaenzt um
     die Angaben im Katalogeintrag ("features").
 
@@ -297,6 +336,16 @@ def features_for(entry: dict[str, Any]) -> dict[str, Any]:
     wf = entry.get("workflow")
     if entry.get("kind") != "image" or wf not in workflows.IMAGE_WORKFLOWS:
         feats = dict(entry.get("features") or {})
+        if entry.get("kind") == "video":  # Bildrate und Länge nennt jedes Videomodell (seit 1.9.16)
+            if use := workflows.start_use(entry):
+                feats["start_image"] = use  # „required“ oder „optional“; ohne: nimmt keins
+            feats.setdefault("fps", workflows.video_fps(wf))
+            feats.setdefault("default_frames", workflows.VIDEO_FRAMES.get(wf or "", 49))
+            if wf in workflows.VIDEO_MAX_FRAMES:
+                feats.setdefault("max_frames", workflows.VIDEO_MAX_FRAMES[wf])
+        fixed = workflows.FIXED_SETTINGS.get(wf or "", ())
+        if fixed:
+            feats["fixed"] = list(fixed)
         # Zusatzfunktionen mit optionalen Dateien gelten nur, wenn die Dateien da sind; sonst steht
         # unter "missing" die Seite, auf der die Freigabe bzw. der Download wartet.
         for name, ok in optional_status(entry).items():
@@ -307,6 +356,11 @@ def features_for(entry: dict[str, Any]) -> dict[str, Any]:
         if i18n.lang() != "de" and feats.get("sizes"):
             feats["sizes"] = [s | {"label": i18n.tr_en(_SIZE_LABELS.get(s.get("label", ""), s.get("label", "")))}
                               for s in feats["sizes"]]
+        if entry.get("kind") in ("video", "audio") and wf in workflows.DEFAULTS:
+            # Wirkt der negative Prompt? Nur bei CFG > 1 (seit 1.9.16 auch hier; vorher stand das Feld bei LTX-2.5 und Stable
+            # Audio 3, ohne etwas zu tun). Wan 2.2 A14B rechnet mit den Lightning-LoRAs mit CFG 1
+            cfg = 1.0 if feats.get("lightning") else float(workflows.DEFAULTS[wf]["cfg"])
+            feats["negative_prompt"] = "negative_prompt" not in fixed and cfg > 1.0
         if feats.get("min_compute"):
             _hardware_limits(feats)
         if entry.get("kind") == "lora" and entry.get("trained"):  # Vorgabe der Regler überall (seit 1.9.15)
@@ -322,7 +376,7 @@ def features_for(entry: dict[str, Any]) -> dict[str, Any]:
         # LTX in ComfyUI: Kompression des Startbilds wählbar (seit 1.9.2), Vorgabe workflows.LTX_IMG_COMPRESSION
         if wf in ("ltx25", "ltx23"):
             feats.setdefault("img_compression", workflows.LTX_IMG_COMPRESSION)
-        return _vulkan_presets(entry, _radeon_presets(entry, feats))
+        return _vulkan_presets(entry, _radeon_presets(entry, _small_card_presets(entry, feats)))
     d = workflows.defaults_for(wf)
     base: dict[str, Any] = {
         "steps": d["steps"], "cfg": d["cfg"], "negative_prompt": d["cfg"] > 1.0,
@@ -332,6 +386,8 @@ def features_for(entry: dict[str, Any]) -> dict[str, Any]:
         "prompt_hint": "", "placeholder": "",
     }
     merged = base | (entry.get("features") or {})
+    if wf in workflows.FIXED_SETTINGS:  # was dieser Weg fest vorgibt: kein Feld dafür
+        merged["fixed"] = list(workflows.FIXED_SETTINGS[wf])
     # Zusatzfunktionen mit optionalen Dateien (seit 0.5.10: Stil-Referenz fuer Krea 2) gelten erst,
     # wenn die Dateien da sind; "with_optional" sagt, was sie freischalten. Fehlen sie, steht unter
     # "missing" die Seite, von der sie kommen (Laden: das Modell unter "Modelle" erneut laden).
@@ -401,9 +457,8 @@ def _vulkan_presets(entry: dict[str, Any], feats: dict[str, Any]) -> dict[str, A
     if frames:
         feats["default_frames"] = frames
     feats["recommended"] = {**(feats.get("recommended") or {}), **preset}
-    for unsupported in ("controlnet", "slg"):
-        if feats.get(unsupported):
-            feats[unsupported] = False
+    if feats.get("controlnet"):
+        feats["controlnet"] = False
     return feats
 
 
@@ -679,6 +734,41 @@ def _precision(entry: dict[str, Any]) -> str | None:
     return None
 
 
+_VERSION = re.compile(r"-(nvfp4|int8|fp8|bf16|w4a8|fp16)(?=-|$)")
+
+
+def _versions(entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """Die anderen Fassungen desselben Modells (NVFP4, INT8, FP8, bf16, W4A8), leer = es gibt nur diese eine. Bis 1.9.15
+    hiess es auch bei Modellen mit einer einzigen Fassung „hier ist die INT8-Fassung gedacht“."""
+    base = _VERSION.sub("", entry["id"])
+    return [e for e in ALL_MODELS if e["id"] != entry["id"] and e.get("kind") == entry.get("kind")
+            and _VERSION.sub("", e["id"]) == base]
+
+
+def _version_label(entry: dict[str, Any]) -> str:
+    """„INT8“, „W4A8“ … aus der Kennung, sonst aus den Dateinamen; ohne Angabe rechnet ein Eintrag in bf16."""
+    m = _VERSION.search(entry["id"])
+    fmt = m.group(1) if m else (_precision(entry) or "bf16")
+    return fmt if fmt == "bf16" else fmt.upper()
+
+
+def _better_version(entry: dict[str, Any], picks: list[str], formats: tuple[str, ...]) -> str:
+    """Name der Fassung, die auf dieser Karte statt dieser gedacht ist: die empfohlene (picks), sonst die erste in einem
+    der Formate; "" = es gibt keine andere."""
+    others = _versions(entry)
+    best = next((e for e in others if e["id"] in picks), None)
+    if best is not None:
+        return _version_label(best)
+    return next((lbl for f in formats for lbl in [_version_label(e) for e in others] if lbl.lower() == f), "")
+
+
+def card_version(family: str, kind: str = "image") -> dict[str, Any] | None:
+    """Die Fassung dieser Modellfamilie fuer diese Karte: die empfohlene, sonst die erste, die hier rechnet; None = keine.
+    Fuer Meldungen wie „dafuer fehlt FLUX 3“, die bis 1.9.15 immer NVFP4 (RTX 50) und INT8 nannten."""
+    rows = [e for e in ALL_MODELS if e.get("family") == family and e.get("kind") == kind and usable_here(e)]
+    return next((e for e in rows if gpu_advice(e).get("recommended")), rows[0] if rows else None)
+
+
 def gpu_advice(entry: dict[str, Any]) -> dict[str, Any]:
     """Empfehlung und Hinweis fuer die erkannte Karte.
 
@@ -697,9 +787,24 @@ def gpu_advice(entry: dict[str, Any]) -> dict[str, Any]:
     info = gpu.detect()
     if info and info.get("vendor") == "amd":
         return _amd_advice(entry, info)
+    if entry.get("engine") == "sdcpp":  # sichtbar nur auf Karten ohne Tensor-Einheiten (sdcpp.gguf_card, seit 1.9.16)
+        return _gguf_advice(entry, "CUDA")
+    if entry.get("kind") == "3d" and entry.get("workflow"):
+        from . import folders, mesh_workers
+        worker = mesh_workers.BY_WORKFLOW.get(entry["workflow"])
+        if folders.managed() and worker is not None and not worker.is_set_up():
+            # TRELLIS.2 steckt nicht im Setup, TripoSG nur in der vollständigen Installation (seit 1.9.16): vorher lud man
+            # 16 bzw. 7 GB und las erst beim Rechnen von einem Skript, das es in der installierten Fassung nicht gibt
+            return {"recommended": False, "usable": worker.key != "trellis2", "gpu_note": worker.setup_hint()}
     cc = info.get("compute_cap") if info else None
     if cc is None:
         return {"recommended": False, "gpu_note": ""}
+    if info and gpu.no_tensor_cores(info) and entry.get("kind") in ("image", "video"):
+        return {"recommended": False, "gpu_note": t(
+            f"{info['name']} hat keine Tensor-Einheiten: Das Modell rechnet hier in FP32 und braucht grob 30-mal so lang "
+            "wie auf einer RTX 5060 Ti. Gedacht sind die GGUF-Modelle, die über Vulkan rechnen.",
+            f"{info['name']} has no tensor cores: the model computes in FP32 here and takes roughly 30 times as long as "
+            "on an RTX 5060 Ti. The GGUF models, which compute through Vulkan, are meant for this card.")}
     fp4 = cc >= 10.0
     picks = list(catalog.RECOMMENDED_FP4 if fp4 else catalog.RECOMMENDED_OLDER)
     slow = not fp4 and (info.get("pcie_gbps") or 99.0) <= SLOW_PCIE_GBPS
@@ -721,14 +826,19 @@ def gpu_advice(entry: dict[str, Any]) -> dict[str, Any]:
                  "at every step; this NVFP4 version fits and is faster here (measured: RTX 4060 on a "
                  "riser, Krea 2 46 instead of 82 s).")
     elif fmt == "nvfp4" and not fp4:
-        note = t(f"{info['name']} hat keine FP4-Einheiten: das Modell läuft, aber langsamer als auf RTX 50. "
-                 "Gedacht sind hier die INT8-Fassungen; gemessen waren sie auch dann schneller, wenn sie "
-                 "nicht ganz in den Grafikspeicher passten (Krea 2 mit 8 GB: 13 statt 25 s, "
-                 "Qwen-Image-2512 mit 16 GB: 119 statt 214 s).",
-                 f"{info['name']} has no FP4 units: the model runs, but slower than on RTX 50. The INT8 "
-                 "versions are meant for this card; measured, they were faster even when they did not fit "
-                 "completely into the graphics memory (Krea 2 with 8 GB: 13 instead of 25 s, "
-                 "Qwen-Image-2512 with 16 GB: 119 instead of 214 s).")
+        better = _better_version(entry, picks, ("int8", "w4a8", "fp8", "bf16"))
+        note = t(f"{info['name']} hat keine FP4-Einheiten: das Modell läuft, aber langsamer als auf RTX 50.",
+                 f"{info['name']} has no FP4 units: the model runs, but slower than on RTX 50.")
+        if better in ("INT8", "W4A8"):
+            note += " " + t(f"Gedacht ist hier die {better}-Fassung; INT8-Kerne waren gemessen auch dann schneller, wenn "
+                            "das Modell nicht ganz in den Grafikspeicher passte (Krea 2 mit 8 GB: 13 statt 25 s, "
+                            "Qwen-Image-2512 mit 16 GB: 119 statt 214 s).",
+                            f"The {better} version is meant for this card; measured, INT8 kernels were faster even when "
+                            "the model did not fit completely into the graphics memory (Krea 2 with 8 GB: 13 instead of "
+                            "25 s, Qwen-Image-2512 with 16 GB: 119 instead of 214 s).")
+        elif not better:
+            note += " " + t("Eine andere Fassung gibt es von diesem Modell nicht.",
+                            "There is no other version of this model.")
     elif fmt == "int8" and entry["id"] in swap:
         note = t(f"Passt nicht in die {_dec(info.get('vram_total_gb'))} GB von {info['name']}, und der "
                  f"Anschluss ist langsam ({link}): Die NVFP4-Fassung ist hier schneller (gemessen: RTX 4060 "
@@ -834,31 +944,37 @@ def _jeveration_advice() -> dict[str, Any]:
     return {"recommended": False, "usable": True, "gpu_note": ""}
 
 
+def _gguf_advice(entry: dict[str, Any], rest: str) -> dict[str, Any]:
+    """GGUF-Modelle, die auf einer Karte mit CUDA oder ROCm (`rest`) zusätzlich über Vulkan rechnen (sdcpp.gguf_card)."""
+    rec = (catalog.VULKAN_SDCPP_ADVICE.get(entry["id"]) or ("", "", False))[2]
+    short = _ram_short(entry["id"])
+    note = t("Rechnet über die Vulkan-Engine (stable-diffusion.cpp) im Grafikspeicher dieser Karte; die übrigen "
+             f"Modelle rechnen weiter mit {rest}.",
+             "Computes through the Vulkan engine (stable-diffusion.cpp) within this card's graphics memory; the "
+             f"other models keep computing with {rest}.")
+    return {"recommended": rec and not short, "usable": True, "gpu_note": " ".join(x for x in (note, short) if x)}
+
+
 def _amd_advice(entry: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]:
     """AMD-Karten (ROCm, experimentell seit 0.5). Radeon RX 9000 (RDNA4) ab 15 GB bekommt die FP8- bzw.
     bf16-Fassungen (catalog.RECOMMENDED_AMD_RDNA4: FP8 rechnet dort in Hardware, NVFP4 nicht, für INT8-ConvRot
     gibt es auf gfx1201 Berichte über schwarze Bilder); RDNA3 und kleinere Karten die INT8-Fassungen, die
-    comfy-kitchen dort mit eigenen Kernen rechnet. Ungetestet auf echter AMD-Hardware."""
+    comfy-kitchen dort mit eigenen Kernen rechnet. Berichtet haben bisher Karten mit RDNA4 (RX 9060 XT 16 GB)."""
     mode = gpu.cpu_mode()
     if mode:
         return _no_rocm_advice(entry, mode)
     if entry.get("engine") == "sdcpp":
         # GGUF-Modelle, sichtbar nur auf Radeons mit ROCm und höchstens 8 GB (sdcpp.gguf_card, seit 1.5.0)
-        rec = (catalog.VULKAN_SDCPP_ADVICE.get(entry["id"]) or ("", "", False))[2]
-        short = _ram_short(entry["id"])
-        note = t("Rechnet über die Vulkan-Engine (stable-diffusion.cpp) im Grafikspeicher dieser Karte; die übrigen "
-                 "Modelle rechnen weiter mit ROCm.",
-                 "Computes through the Vulkan engine (stable-diffusion.cpp) within this card's graphics memory; the "
-                 "other models keep computing with ROCm.")
-        return {"recommended": rec and not short, "usable": True, "gpu_note": " ".join(x for x in (note, short) if x)}
+        return _gguf_advice(entry, "ROCm")
     if entry.get("kind") == "3d":
         return {"recommended": False, "usable": False, "gpu_note": t(
-            "3D braucht derzeit eine NVIDIA-Karte: TripoSG und TRELLIS.2 nutzen CUDA-Erweiterungen.",
-            "3D currently needs an NVIDIA card: TripoSG and TRELLIS.2 use CUDA extensions.")}
+            "3D braucht derzeit eine NVIDIA-Karte ab GTX 16 oder RTX 20: TripoSG und TRELLIS.2 nutzen CUDA-Erweiterungen.",
+            "3D currently needs an NVIDIA card, GTX 16, RTX 20 or newer: TripoSG and TRELLIS.2 use CUDA extensions.")}
     if entry.get("family") == "kandinsky6":
-        return {"recommended": False, "gpu_note": t(
-            "Kandinsky 6 braucht derzeit eine NVIDIA-Karte: Das Knotenpaket rechnet INT8 mit CUDA-Tensor-Cores.",
-            "Kandinsky 6 currently needs an NVIDIA card: its node package computes INT8 with CUDA tensor cores.")}
+        return {"recommended": False, "usable": False, "gpu_note": t(
+            "Kandinsky 6 braucht derzeit eine NVIDIA-Karte ab RTX 20: Das Knotenpaket rechnet INT8 mit CUDA-Tensor-Cores.",
+            "Kandinsky 6 currently needs an NVIDIA card, RTX 20 or newer: its node package computes INT8 with CUDA tensor "
+            "cores.")}
     generation = gpu.rdna(info.get("arch"))
     rdna4_large = generation == 4 and (info.get("vram_total_gb") or 0) >= 15
     picks = catalog.RECOMMENDED_AMD_RDNA4 if rdna4_large else catalog.RECOMMENDED_OLDER
@@ -867,32 +983,41 @@ def _amd_advice(entry: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]:
     # (Nutzer 26.10.: Hinweise „nicht zu viel, aber begleitend“; der Satz stand vorher orange auf jeder Karte).
     note = ""
     if fmt == "nvfp4":
+        better = _better_version(entry, picks, ("fp8", "bf16", "int8") if rdna4_large else ("int8", "bf16", "fp8"))
         note = t("NVFP4 ist ein NVIDIA-Format: auf AMD wird es Schicht für Schicht entpackt und "
-                 "läuft deutlich langsamer, falls überhaupt. Besser die FP8-, bf16- oder INT8-Fassung.",
+                 "läuft deutlich langsamer, falls überhaupt.",
                  "NVFP4 is an NVIDIA format: on AMD it is unpacked layer by layer and runs much "
-                 "slower, if at all. Better use the FP8, bf16 or INT8 version.")
+                 "slower, if at all.")
+        note += " " + (t(f"Gedacht ist hier die {better}-Fassung.", f"The {better} version is meant for this card.")
+                       if better else t("Eine andere Fassung gibt es von diesem Modell nicht.",
+                                        "There is no other version of this model."))
     elif fmt == "int8" and rdna4_large and entry["id"] not in picks:
-        note = t(f"Auf {info['name']} (RDNA4) empfiehlt NVAI-open die FP8- bzw. bf16-Fassung: FP8 rechnet dort in "
-                 "Hardware, und für INT8-ConvRot gibt es auf dieser Karte Berichte über schwarze Bilder.",
-                 f"On {info['name']} (RDNA4) NVAI-open recommends the FP8 or bf16 version: FP8 runs in hardware "
-                 "there, and there are reports of black images with INT8 ConvRot on this card.")
+        better = _better_version(entry, picks, ("fp8", "bf16"))
+        note = (t(f"Auf {info['name']} (RDNA4) empfiehlt NVAI-open die {better}-Fassung: Für INT8-ConvRot gibt es auf "
+                  "dieser Karte Berichte über schwarze Bilder.",
+                  f"On {info['name']} (RDNA4) NVAI-open recommends the {better} version: there are reports of black images "
+                  "with INT8 ConvRot on this card.") if better else
+                t("Für INT8-ConvRot gibt es auf Karten mit RDNA4 Berichte über schwarze Bilder; eine andere Fassung gibt es "
+                  "von diesem Modell nicht.",
+                  "There are reports of black images with INT8 ConvRot on RDNA4 cards; there is no other version of this "
+                  "model."))
     elif fmt == "int8" and rdna4_large:
         # LTX-2.5 gibt es nur als NVFP4, INT8-ConvRot und bf16 (44 GB): INT8 ist hier die einzige brauchbare Fassung.
-        note = t(f"Auf {info['name']} die einzige passende Fassung. Für INT8-ConvRot gibt es auf RDNA4 Berichte über "
-                 "schwarze Bilder; bitte über „Problem melden“ sagen, ob es läuft.",
-                 f"The only suitable version on {info['name']}. There are reports of black images with INT8 ConvRot "
-                 "on RDNA4; please tell us via “Report a problem” whether it works.")
+        note = t(f"Auf {info['name']} die einzige passende Fassung.",
+                 f"The only suitable version on {info['name']}.")
         if entry.get("family") == "ltx25":
             # seit 1.6.0, zur Vorwahl in _radeon_presets (Messwerte aus GitHub-Issue #5)
             note += " " + t("Vorgewählt ist 1280 × 704: Auf einer RX 9060 XT 16 GB brauchten 5 s mit Ton rund 6 min, "
                             "und ein 1080p-Lauf endete dort mit einem Absturz von Windows.",
                             "1280 × 704 is preselected: on an RX 9060 XT 16 GB, 5 s with sound took about 6 minutes, "
                             "and a 1080p run ended in a Windows crash there.")
-    elif fmt == "fp8" and generation == 3:
-        note = t(f"{info['name']} (RDNA3) hat keine FP8-Einheiten: das Modell wird hochgerechnet und läuft "
-                 "langsamer. Hier ist die INT8-Fassung gedacht.",
-                 f"{info['name']} (RDNA3) has no FP8 units: the model is upcast and runs slower. The INT8 "
-                 "version is meant for this card.")
+    elif fmt == "fp8" and generation in (2, 3):
+        better = _better_version(entry, picks, ("int8",))
+        note = t(f"{info['name']} (RDNA{generation}) hat keine FP8-Einheiten: das Modell wird hochgerechnet und läuft "
+                 "langsamer.",
+                 f"{info['name']} (RDNA{generation}) has no FP8 units: the model is upcast and runs slower.")
+        if better:
+            note += " " + t(f"Gedacht ist hier die {better}-Fassung.", f"The {better} version is meant for this card.")
     return {"recommended": entry["id"] in picks, "gpu_note": note}
 
 
@@ -924,10 +1049,10 @@ def _ram_short(eid: str) -> str:
 
 
 def _no_rocm_advice(entry: dict[str, Any], mode: dict[str, Any]) -> dict[str, Any]:
-    """Karten ohne CUDA und ROCm (aeltere Radeons RX 5000/Vega/Polaris, Intel; GitHub-Issue #3). Seit 0.5.35 rechnen
-    Bilder (catalog.VULKAN_GOOD) und Videos (Wan 2.1 1.3B) ueber die Vulkan-Engine, Ton aus ComfyUI auf dem Prozessor;
-    ohne Vulkan-Engine rechnet alles auf dem Prozessor. Die uebrigen Modelle passen nicht in 8 GB oder brauchen CUDA-
-    bzw. ROCm-Kerne. "usable": laeuft hier ueberhaupt (Vorwahl in get_active_model)."""
+    """Karten ohne CUDA und ROCm (aeltere Radeons RX 5000/Vega/Polaris, Intel, GeForce vor der GTX 16; GitHub-Issue
+    #3). Bilder und Videos rechnen ueber die Vulkan-Engine (catalog.VULKAN_GOOD, VULKAN_SDCPP_ADVICE, Wan 2.1 1.3B), Ton
+    und Sprecherstimme ueber audio.cpp, sonst auf dem Prozessor; ohne Vulkan-Engine rechnet alles auf dem Prozessor. Die
+    uebrigen Modelle brauchen CUDA- bzw. ROCm-Kerne. "usable": laeuft hier ueberhaupt."""
     from . import sdcpp
     eid, kind = entry["id"], entry.get("kind")
     vulkan = sdcpp.active()
@@ -942,25 +1067,32 @@ def _no_rocm_advice(entry: dict[str, Any], mode: dict[str, Any]) -> dict[str, An
                 "audio.cpp sieht hier keine Grafikkarte über Vulkan; TalkingHead braucht eine.",
                 "audio.cpp sees no graphics card through Vulkan here; TalkingHead needs one.")}
         return {"recommended": True, "usable": True, "gpu_note": t(
-            "Läuft über Vulkan (audio.cpp) wie auf NVIDIA; gemessen auf einer RTX 5060 Ti: 7,8 s Sprache in 42 s, ältere "
-            "Radeons brauchen länger.",
-            "Runs through Vulkan (audio.cpp) as on NVIDIA; measured on an RTX 5060 Ti: 7.8 s of speech in 42 s, older "
-            "Radeons take longer.")}
+            "Läuft über Vulkan (audio.cpp) wie auf NVIDIA; gemessen auf einer RTX 5060 Ti: 7,8 s Sprache in 42 s, "
+            "langsamere Karten brauchen länger.",
+            "Runs through Vulkan (audio.cpp) as on NVIDIA; measured on an RTX 5060 Ti: 7.8 s of speech in 42 s, slower "
+            "cards take longer.")}
     from . import audiocpp
     vk_audio = audiocpp.active()
     if kind == "speech" and vk_audio and entry.get("family") == "qwen3_tts":
         return {"recommended": True, "usable": True, "gpu_note": t(
             "Läuft über Vulkan (audio.cpp): rund 7 s Sprache in 21 s auf einer Vergleichskarte ohne Matrix-Einheiten; "
-            "ältere Radeons brauchen länger.",
+            "langsamere Karten brauchen länger.",
             "Runs through Vulkan (audio.cpp): about 7 s of speech in 21 s on a comparison card without matrix units; "
-            "older Radeons take longer.")}
-    if kind in ("3d", "speech"):
+            "slower cards take longer.")}
+    if kind == "3d":
+        return {"recommended": False, "usable": False, "gpu_note": t(
+            "3D braucht derzeit eine NVIDIA-Karte ab GTX 16 oder RTX 20: TripoSG und TRELLIS.2 nutzen CUDA-Erweiterungen.",
+            "3D currently needs an NVIDIA card, GTX 16, RTX 20 or newer: TripoSG and TRELLIS.2 use CUDA extensions.")}
+    if kind == "speech":
         return {"recommended": False, "usable": False, "gpu_note": t(
             "Braucht CUDA oder ROCm; auf dieser Karte nicht verfügbar.",
             "Needs CUDA or ROCm; not available on this card.")}
     if eid in catalog.VULKAN_SDCPP_ADVICE:
         # GGUF-Modelle fuer diese Karten (seit 3.12.2026): rechnen nur ueber die Vulkan-Engine, nie auf dem Prozessor
         de, en, rec = catalog.VULKAN_SDCPP_ADVICE[eid]
+        large = catalog.VULKAN_ADVICE_LARGE.get(eid)
+        if large and (gpu.vram_gb() or 0) >= large[0]:
+            (de, en), rec = large[1:], True
         if not vulkan:
             return {"recommended": False, "usable": False, "gpu_note": t(
                 "Braucht die Vulkan-Engine (stable-diffusion.cpp).", "Needs the Vulkan engine (stable-diffusion.cpp).")}
@@ -971,12 +1103,19 @@ def _no_rocm_advice(entry: dict[str, Any], mode: dict[str, Any]) -> dict[str, An
             "Rechnet hier auf dem Prozessor und braucht viele Minuten.",
             "Computes on the processor here and takes many minutes.")
         return {"recommended": True, "usable": True, "gpu_note": t(de, en)}
+    if kind == "image" and entry.get("custom") and entry.get("workflow") in sdcpp.IMAGE_WORKFLOWS:
+        # Eigene Checkpoints aus der Suche (SDXL, SD 1.5) rechnet die Engine wie die aus dem Katalog; bis 1.9.15 galten sie
+        # hier als „nicht für diese Karte“ und ließen sich nirgends wählen
+        return {"recommended": False, "usable": True, "gpu_note": t(
+            "Läuft über Vulkan (stable-diffusion.cpp).", "Runs through Vulkan (stable-diffusion.cpp).") if vulkan else t(
+            "Rechnet hier auf dem Prozessor und braucht viele Minuten.",
+            "Computes on the processor here and takes many minutes.")}
     if kind == "audio" and entry.get("engine") == "audiocpp":
         return {"recommended": True, "usable": True, "gpu_note": t(
             "Läuft über Vulkan (audio.cpp). Gemessen auf einer Vergleichskarte ohne Matrix-Einheiten: 6 s Geräusch "
-            "bzw. 30 s Musik in rund 8 s; ältere Radeons brauchen länger.",
+            "bzw. 30 s Musik in rund 8 s; langsamere Karten brauchen länger.",
             "Runs through Vulkan (audio.cpp). Measured on a comparison card without matrix units: a 6 s sound effect "
-            "or 30 s of music in about 8 s; older Radeons take longer.")}
+            "or 30 s of music in about 8 s; slower cards take longer.")}
     if kind == "audio":
         # Ton aus ComfyUI rechnet auf diesen Karten auf dem Prozessor
         if vk_audio:
@@ -990,22 +1129,24 @@ def _no_rocm_advice(entry: dict[str, Any], mode: dict[str, Any]) -> dict[str, An
         # das Videomodell dieser Karten: vorgeschlagen (Generieren, Studio, Modelle), aber als langsam markiert
         return {"recommended": True, "usable": True, "gpu_note": t(
             "Langsam auf dieser Karte. Läuft über die Vulkan-Engine (stable-diffusion.cpp): 2 s Video in 832 × 480 "
-            "in rund 3 min auf der Vergleichskarte, ohne Matrix-Einheiten und FP16 in rund 16 min; ältere Radeons "
-            "brauchen länger.",
+            "in rund 3 min auf der Vergleichskarte, ohne Matrix-Einheiten und FP16 in rund 16 min; langsamere "
+            "Karten brauchen länger.",
             "Slow on this card. Runs through the Vulkan engine (stable-diffusion.cpp): 2 s of video at 832 × 480 in "
-            "about 3 min on the comparison card, in about 16 min without matrix units and FP16; older Radeons take "
+            "about 3 min on the comparison card, in about 16 min without matrix units and FP16; slower cards take "
             "longer.")}
     if kind == "video":
         return {"recommended": False, "usable": False, "gpu_note": t(
-            "Video läuft auf dieser Karte nur mit Wan 2.1 T2V 1.3B über die Vulkan-Engine.",
-            "On this card, video runs only with Wan 2.1 T2V 1.3B through the Vulkan engine.") if vulkan else t(
+            "Rechnet auf dieser Karte nicht. Video geht hier über die Vulkan-Engine: LTX-2.5 (Vulkan) mit Ton, Wan 2.2 "
+            "TI2V 5B (Vulkan) oder Wan 2.1 T2V 1.3B.",
+            "Does not compute on this card. Video works here through the Vulkan engine: LTX-2.5 (Vulkan) with sound, "
+            "Wan 2.2 TI2V 5B (Vulkan) or Wan 2.1 T2V 1.3B.") if vulkan else t(
             "Video geht ohne Vulkan-Engine auf dem Prozessor praktisch nicht.",
             "Without the Vulkan engine, video is practically impossible on the processor.")}
     return {"recommended": False, "usable": False, "gpu_note": t(
-        "Nicht für diese Karte: zu groß für ihren Speicher oder auf NVIDIA- bzw. ROCm-Kerne angewiesen (NVFP4, INT8, "
-        "FP8). Empfohlen sind die markierten SDXL-Modelle.",
-        "Not for this card: too large for its memory or dependent on NVIDIA or ROCm kernels (NVFP4, INT8, FP8). "
-        "Recommended are the marked SDXL models.")}
+        "Nicht für diese Karte: Das Modell braucht PyTorch mit CUDA oder ROCm (NVFP4, INT8, FP8). Hier rechnen die als "
+        "empfohlen markierten Modelle über Vulkan.",
+        "Not for this card: the model needs PyTorch with CUDA or ROCm (NVFP4, INT8, FP8). Here the models marked as "
+        "recommended compute through Vulkan.")}
 
 
 def _visible(entry: dict[str, Any]) -> bool:
@@ -1015,8 +1156,14 @@ def _visible(entry: dict[str, Any]) -> bool:
     PyTorch die Karte nicht nutzt."""
     if entry.get("engine") == "sdcpp":
         from . import sdcpp
-        # seit 1.5.0 auch auf Radeons mit ROCm und höchstens 8 GB (sdcpp.gguf_card): dort passen die INT8-Modelle nicht
+        # seit 1.5.0 auch auf Radeons mit ROCm und höchstens 8 GB, seit 1.9.16 auf der GTX 16 (sdcpp.gguf_card)
         return (gpu.cpu_mode() is not None and sdcpp.active()) or sdcpp.gguf_card()
+    if entry.get("kind") == "controlnet":
+        # Beide sind für SD 3.5, und kein Bildmodell dieser Familie rechnet hier noch (seit 1.9.16 ausgeblendet): 17 GB ohne
+        # Nutzen. Schon Geladenes bleibt sichtbar, damit es sich löschen lässt.
+        return is_installed(entry)
+    if entry.get("kind") == "3d" and entry.get("workflow") is None:
+        return is_installed(entry)  # Hunyuan3D, InstantMesh, TRELLIS 1: Dafür rechnet hier nichts (seit 1.9.16 ausgeblendet)
     if entry.get("engine") != "audiocpp":
         return True
     from . import audiocpp
@@ -1024,11 +1171,81 @@ def _visible(entry: dict[str, Any]) -> bool:
 
 
 def usable_here(entry: dict[str, Any]) -> bool:
-    """Rechnet das Modell auf dieser Karte? Ohne CUDA/ROCm nur, was ueber Vulkan oder den Prozessor geht."""
-    mode = gpu.cpu_mode()
-    return True if not mode else bool(_no_rocm_advice(entry, mode).get("usable"))
+    """Rechnet das Modell auf dieser Karte? Ohne CUDA/ROCm nur, was ueber Vulkan oder den Prozessor geht; seit 1.9.16
+    gelten auch die Absagen fuer Radeons mit ROCm (3D, Kandinsky 6) und fuer Jeveration."""
+    return bool(memo.value(("usable", entry["id"]), lambda: gpu_advice(entry).get("usable", True) is not False))
 
 
+def not_here(entry: dict[str, Any]) -> str:
+    """Satz zu einem Modell, das auf dieser Karte nicht rechnet (Karte getauscht, Projekt oder Einstellungen von einem
+    anderen Rechner), mit dem, was hier geht (seit 1.9.16)."""
+    kind = entry.get("kind") or ""
+    lead = t(f"„{display_name(entry)}“ rechnet auf dieser Karte nicht.",
+             f"“{display_name(entry)}” does not compute on this card.")
+    purpose = catalog.ACTIVE_PURPOSE.get(kind)
+    order = catalog.PREFERRED.get(purpose or "", ())
+    here = [e for e in all_entries() if e.get("kind") == kind and e.get("workflow") and not e.get("custom")
+            and _visible(e) and usable_here(e)]
+    if not purpose or not here:
+        return f"{lead} {gpu_advice(entry).get('gpu_note') or ''}".strip()
+    loaded = best_model(purpose)
+    if loaded is not None:
+        return lead + t(f" Bitte ein anderes wählen, zum Beispiel „{loaded.name}“.",
+                        f" Please choose another one, for example “{loaded.name}”.")
+    fit = min(here, key=lambda e: (not gpu_advice(e).get("recommended"),
+                                   order.index(e["family"]) if e.get("family") in order else len(order)))
+    return lead + t(f" Für sie eignet sich „{display_name(fit)}“, zu laden unter „Modelle“.",
+                    f" “{display_name(fit)}” suits this card; download it under “Models”.")
+
+
+def preference(m: ModelInfo, purpose: str) -> int:
+    """Rang des Modells fuer einen Zweck (catalog.PREFERRED, seit 1.9.16): je kleiner, desto eher nimmt NVAI-open es von
+    selbst. Entwurfs- und Base-Fassungen zuletzt, dann NVFP4 auf Karten ohne FP4-Einheiten, dann nicht Empfohlenes,
+    dann was hier laenger als catalog.CEILING_S rechnet, danach die Rangfolge der Familien. Die Oberflaeche bekommt
+    dieselbe Zahl mit (ModelInfo.rank)."""
+    if purpose in m.rank:
+        return m.rank[purpose]
+    set_ranks([m])
+    return m.rank.get(purpose, 10 ** 6)
+
+
+def set_ranks(models: list[ModelInfo]) -> None:
+    """ModelInfo.rank und .auto_for fuer diese Modelle: Rang je Zweck ihrer Art, und die Zwecke, fuer die NVAI-open sie
+    von selbst nimmt (Familie in catalog.PREFERRED, keine Entwurfsfassung)."""
+    from . import hardware
+    todo = [m for m in models if m.kind in catalog.PURPOSE_KIND.values()]
+    if not todo:
+        return
+    est = hardware.estimates(todo)
+    fp4 = (gpu.compute_cap() or 0) >= 10.0
+    for m in todo:
+        # nur für Empfohlenes: hardware.estimates schätzt andere Fassungen nur, wenn die empfohlene nicht in der Liste
+        # steht, und der Rang soll in jeder Liste derselbe sein
+        secs = (est.get(m.id) or {}).get("seconds") or 0 if m.recommended else 0
+        for purpose, kind in catalog.PURPOSE_KIND.items():
+            if kind != m.kind:
+                continue
+            families = catalog.PREFERRED[purpose]
+            draft = m.id.startswith(catalog.DRAFT_ONLY) or m.id in catalog.NOT_AUTO_FOR.get(purpose, ())
+            steps = (draft, "nvfp4" in m.id and not fp4 and not m.recommended, not m.recommended,
+                     secs > catalog.CEILING_S.get(purpose, 10 ** 9),
+                     m.kind == "3d" and m.fits_vram == "nein")  # TRELLIS.2 braucht rund 14 GB, TripoSG 10
+            m.rank[purpose] = sum(100 << (len(steps) - 1 - i) for i, s in enumerate(steps) if s) + (
+                families.index(m.family) if m.family in families else len(families))
+            if m.family in families and not draft and purpose not in m.auto_for:
+                m.auto_for.append(purpose)
+
+
+def best_model(purpose: str, models: list[ModelInfo] | None = None) -> ModelInfo | None:
+    """Das geladene Modell, das NVAI-open fuer diesen Zweck (catalog.PREFERRED) von selbst nimmt, oder None, wenn keins
+    geladen ist, das hier rechnet."""
+    kind = catalog.PURPOSE_KIND[purpose]
+    here = [m for m in (installed_models(kind) if models is None else models)
+            if m.kind == kind and m.installed and m.runnable and m.usable is not False]
+    return min(here, key=lambda m: preference(m, purpose)) if here else None
+
+
+@memo.scope
 def list_models(kind: str | None = None) -> list[ModelInfo]:
     # Favoriten einmal laden statt je Eintrag von der Platte lesen.
     favs = get_favorites()
@@ -1036,16 +1253,19 @@ def list_models(kind: str | None = None) -> list[ModelInfo]:
     # Seit 1.9.15 zuerst nach der Art filtern: Die Seite fragt beim Laden acht Arten einzeln ab, und jede Abfrage baute
     # den ganzen Katalog auf (je 0,15 s, zusammen über eine Sekunde Wartezeit für alles dahinter).
     infos = [to_info(e, favs, shared) for e in all_entries() if (not kind or e["kind"] == kind) and _visible(e)]
+    set_ranks(infos)
     # Favoriten nach oben, sonst Reihenfolge des Katalogs beibehalten.
     return sorted(infos, key=lambda m: not m.favorite)
 
 
+@memo.scope
 def installed_models(kind: str) -> list[ModelInfo]:
     """Lauffaehige Modelle einer Art. Baut nur diese auf: Ueber list_models entstand jedes Mal der ganze Katalog, und
     fuer nicht geladene gesperrte Modelle fragte schon /api/health beim Start Hugging Face (bis 0.5.39)."""
     favs = get_favorites()
     infos = [to_info(e, favs) for e in all_entries()
              if e["kind"] == kind and e.get("workflow") is not None and _visible(e) and is_installed(e)]
+    set_ranks(infos)
     return sorted((m for m in infos if m.runnable), key=lambda m: not m.favorite)
 
 
@@ -1107,6 +1327,7 @@ def clean_partial(entry: dict[str, Any], protect_ids: list[str] | None = None) -
     aufgerufen -- Fortsetzen ist bei kaputten Fragmenten unzuverlaessiger
     als ein sauberer Neustart.
     """
+    import shutil
     removed = 0
     # Dateien und Zwischenordner laufender Downloads bleiben (seit 1.8.1; protect_ids = jobs.models_downloading())
     keep = in_use_snapshot(entry["id"], protect_ids)
@@ -1116,20 +1337,21 @@ def clean_partial(entry: dict[str, Any], protect_ids: list[str] | None = None) -
         dest = file_path(f)
         if dest.exists() and not _shared_with_other_installed(entry["id"], f, keep=keep):
             try:
-                dest.unlink()
+                if dest.is_dir():  # Snapshot-Ordner; bis 1.9.15 blieb er stehen, „neu laden“ räumte nichts weg
+                    shutil.rmtree(dest)
+                else:
+                    dest.unlink()
                 removed += 1
             except OSError:
                 pass
         # Fragmente und Metadaten von huggingface_hub: der eigene Zwischenordner (seit 1.8.1) und der alte gemeinsame
         # Cache im Zielordner; beides nicht, solange ein Download dorthin schreibt
-        import shutil
         stage = _stage_dir(f) if not f.get("snapshot") else None
         if stage is not None and stage.exists() and (dest.parent, f.get("repo")) not in busy:
             shutil.rmtree(stage, ignore_errors=True)
             removed += 1
         cache = dest.parent / ".cache" / "huggingface"
         if cache.exists() and not protect_ids:
-            import shutil
             shutil.rmtree(cache, ignore_errors=True)
             removed += 1
         for stray in dest.parent.glob(f"{dest.stem}*.incomplete"):
@@ -1207,6 +1429,7 @@ def download(
     files = entry["files"]
     span = 1.0 / max(len(files), 1)
     paths: list[Path] = []
+    failed: list[str] = []  # Zusätze, die nicht an der Freigabe scheiterten
 
     for i, f in enumerate(files):
         if should_stop and should_stop():
@@ -1240,6 +1463,10 @@ def download(
                 raise
             except Exception as exc:  # noqa: BLE001 - Freigabe fehlt, Netz, Repo verschoben
                 log.warning("optionale Datei %s uebersprungen: %s", f.get("file"), exc)
+                if not isinstance(exc, AccessMissing):
+                    # Netz weg, Platte voll …: Bis 1.9.15 stand auch dann „Freigabe fehlt“ da, und der Download hieß fertig
+                    failed.append(f"{f.get('file')}: {exc}")
+                    continue
                 if on_progress:
                     on_progress((i + 1) * span, i18n.t(
                         f"{label}: übersprungen – Freigabe auf https://huggingface.co/{f['repo']} fehlt",
@@ -1248,9 +1475,18 @@ def download(
 
         paths.extend(_download_file(f, dest, label, i * span, span, on_progress, should_stop))
 
+    if failed:
+        raise RuntimeError(i18n.t(
+            f"Das Modell ist geladen, aber diese Zusätze nicht: {'; '.join(failed)[:600]}. Noch einmal laden holt nur, was "
+            "fehlt.", f"The model is downloaded, but these extras are not: {'; '.join(failed)[:600]}. Downloading again only "
+            "fetches what is missing."))
     if on_progress:
         on_progress(1.0, t("fertig", "done"))
     return paths
+
+
+class AccessMissing(RuntimeError):
+    """Das Repo auf Hugging Face ist gesperrt und die Freigabe fehlt."""
 
 
 def _download_file(f: dict[str, Any], dest: Path, label: str, base: float, span: float,
@@ -1272,6 +1508,7 @@ def _download_file(f: dict[str, Any], dest: Path, label: str, base: float, span:
     # Snapshot: ganzes Repo als Ordner -- fuer Worker mit from_pretrained().
     if f.get("snapshot"):
         dest.mkdir(parents=True, exist_ok=True)
+        (dest / SNAPSHOT_PARTIAL).touch()
         snapshot_download(
             repo_id=f["repo"],
             local_dir=str(dest),
@@ -1280,6 +1517,7 @@ def _download_file(f: dict[str, Any], dest: Path, label: str, base: float, span:
             revision=f.get("revision"),
             **kwargs,
         )
+        (dest / SNAPSHOT_PARTIAL).unlink(missing_ok=True)
         return [dest]
 
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1294,7 +1532,7 @@ def _download_file(f: dict[str, Any], dest: Path, label: str, base: float, span:
         )
     except Exception as exc:  # noqa: BLE001 - huggingface_hub meldet Sperren als eigene Fehlerklassen
         if type(exc).__name__ in ("GatedRepoError", "RepositoryNotFoundError") or " 403 " in f" {exc} ":
-            raise RuntimeError(i18n.t(
+            raise AccessMissing(i18n.t(
                 f"Kein Zugriff auf {f['repo']}: Das Repo ist gesperrt. Auf "
                 f"https://huggingface.co/{f['repo']} die Lizenz akzeptieren (mit dem Konto, dessen "
                 "Token in NVAI-open hinterlegt ist) und erneut laden. Anleitung mit Bildern: "
@@ -1743,8 +1981,27 @@ def _save_active(data: dict[str, str]) -> None:
     _ACTIVE_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
+def audio_model_for(seconds: float | None, model_id: str | None = None) -> str | None:
+    """Das Tonmodell für ein Stück dieser Länge (seit 1.9.16): das genannte, sonst das aktive. Schafft das aktive die Länge
+    nicht (features.max_seconds, Stable Audio Open 47 s), das beste geladene, das sie schafft; bis dahin rechnete es ein
+    Musikstück von 60 s ohne Hinweis über seine Grenze hinaus."""
+    chosen = model_id or get_active_model("audio")
+    if model_id or not chosen or not seconds or seconds <= audio_limit(chosen):
+        return chosen
+    longer = [m for m in list_models("audio") if m.installed and m.runnable and m.usable is not False
+              and seconds <= audio_limit(m.id)]
+    return min(longer, key=lambda m: preference(m, "music")).id if longer else chosen
+
+
+def audio_limit(model_id: str | None) -> float:
+    """Längstes Stück eines Tonmodells in Sekunden (300 = Grenze der Oberfläche)."""
+    entry = get_entry(model_id) if model_id else None
+    return float(((entry or {}).get("features") or {}).get("max_seconds") or 300)
+
+
 def get_active_model(kind: str = "image") -> str | None:
-    """Aktives Modell je Kategorie. Faellt auf das erste lauffaehige zurueck."""
+    """Aktives Modell je Kategorie: das gewaehlte, solange es geladen ist und hier rechnet, sonst das beste geladene
+    (best_model; bis 1.9.15 das erste im Katalog, bei Bildern SDXL neben Qwen-Image)."""
     with _state_lock:
         active = _load_active()
         chosen = active.get(kind)
@@ -1752,14 +2009,16 @@ def get_active_model(kind: str = "image") -> str | None:
             entry = get_entry(chosen)
             if entry and is_installed(entry) and usable_here(entry):
                 return chosen
-        runnable = installed_models(kind)
-        if gpu.cpu_mode():
-            # Karte ohne CUDA/ROCm (Vulkan): zuerst ein empfohlenes, sonst irgendein hier lauffaehiges Modell
-            here = [m for m in runnable if usable_here(get_entry(m.id) or {"id": m.id})]
-            pick = next((m for m in here if m.recommended), None) or (here[0] if here else None)
+        purpose = catalog.ACTIVE_PURPOSE.get(kind)
+        if purpose:
+            pick = best_model(purpose)
             if pick is not None:
                 return pick.id
-        return runnable[0].id if runnable else None
+        runnable = installed_models(kind)
+        # auch ohne ein hier rechnendes Modell eins nennen: Der Auftrag sagt dann, warum es nicht geht
+        pick = next((m for m in runnable if m.recommended and m.usable is not False), None) or next(
+            (m for m in runnable if m.usable is not False), None) or (runnable[0] if runnable else None)
+        return pick.id if pick else None
 
 
 def speech_languages(entry: dict[str, Any] | None) -> list[str]:
@@ -1783,11 +2042,15 @@ def pick_speech_model(language: str | None, model_id: str | None = None, clone_m
     active = get_active_model("speech")
     usable = [m.id for m in installed_models("speech") if usable_here(get_entry(m.id) or {"id": m.id})]
 
-    def speaks(mid: str | None) -> bool:
-        return bool(mid) and (lang == "auto" or lang in speech_languages(get_entry(mid)))
-
     def family(mid: str | None) -> str:
         return str((get_entry(mid) or {}).get("family") or "") if mid else ""
+
+    def speaks(mid: str | None) -> bool:
+        # „Automatisch“ erkennt nur Qwen3-TTS; Chatterbox braucht die Sprache (seit 1.9.16 hier berücksichtigt: War es das
+        # aktive Modell, scheiterte jeder Satz ohne Sprache)
+        if lang == "auto":
+            return bool(mid) and family(mid) != "chatterbox"
+        return bool(mid) and lang in speech_languages(get_entry(mid))
 
     chatterbox = next((m for m in usable if family(m) == "chatterbox"), None)
     qwen = next((m for m in usable if family(m) == "qwen3_tts"), None)

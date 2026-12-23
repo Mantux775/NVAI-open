@@ -113,7 +113,7 @@ _LTX25_FEATURES_EN = {
 }
 
 
-_AMD_NOTE = ("Not tested on AMD yet (feedback via “Report a problem” helps). On NVIDIA cards the NVFP4 or INT8 "
+_AMD_NOTE = ("Little tested on Radeons so far (feedback via “Report a problem” helps). On NVIDIA cards the NVFP4 or INT8 "
              "version is the better choice.")
 
 EN: dict[str, dict[str, Any]] = {
@@ -130,7 +130,7 @@ EN: dict[str, dict[str, Any]] = {
         "pros": [
             "Huge selection of LoRAs, ControlNets and fine-tunes",
             "Very frugal: ~8 GB VRAM, plenty of headroom for parallel work",
-            "Fast (~12 s for 1024², 28 steps on the 5060 Ti)",
+            "Fast (about 20 s for 1024², 28 steps on the RTX 5060 Ti)",
             "License unproblematic for commercial games",
         ],
         "cons": [
@@ -178,11 +178,11 @@ EN: dict[str, dict[str, Any]] = {
     "flux1-schnell-fp8": {
         "best_for": "Complex prompts, fast iteration, commercial use",
         "description": (
-            "The best compromise between quality, speed and license. Understands long, "
+            "Understands long, "
             "nested prompts that SDXL ignores completely, and needs only 4 steps to do "
             "so. Apache-2.0 means: commercially usable without restriction — unlike "
-            "FLUX.1 dev. For game assets meant for a game that will be sold, this is my "
-            "default recommendation."
+            "FLUX.1 dev. For final assets Qwen-Image-2512 is the better choice today, "
+            "under the same license."
         ),
         "pros": [
             "Excellent prompt adherence, understands relationships between objects",
@@ -238,7 +238,7 @@ EN: dict[str, dict[str, Any]] = {
         ],
         "cons": [
             "Slight quality loss compared with the bf16 version",
-            "int8/fp4 requires a sufficiently recent card (RTX 40 or newer)",
+            "INT8 is computed in hardware only from RTX 20",
         ],
     },
     "qwen-image-2512-lightning": {
@@ -493,8 +493,7 @@ EN: dict[str, dict[str, Any]] = {
             "Qwen3-VL-4B. One model for text-to-image and editing: up to ten reference "
             "images, referred to in the prompt as \"the first image\", \"the second "
             "image\". This lets you keep characters consistent across several images, "
-            "replace parts or combine subjects — none of the other models here can do "
-            "that.\n\n"
+            "replace parts or combine subjects.\n\n"
             "The distilled version is BFL's production model (the same one behind their "
             "API): 16 steps without guidance, so the negative prompt has no effect.\n\n"
             "Before each image, a bundled upsampler (Qwen3.5-9B) expands the prompt into a "
@@ -553,8 +552,7 @@ EN: dict[str, dict[str, Any]] = {
             "slower.\n\n"
             "As in BFL's own INT8 template, with the smaller upsampler (w4a8, 6.7 instead "
             "of 9.8 GB). According to BFL this version runs on 8 GB cards such as the "
-            "RTX 3070, and on an RTX 4070 in under 9 s per image (16 steps, 1 megapixel). "
-            "Not yet measured by us.\n\n"
+            "RTX 3070, and on an RTX 4070 in under 9 s per image (16 steps, 1 megapixel).\n\n"
             "Everything else — reference images, box placement, upsampler, prompt rules — "
             "as with the NVFP4 version.\n\n"
             "License: FLUX Kommunity License — see warning."
@@ -571,7 +569,7 @@ EN: dict[str, dict[str, Any]] = {
         "cons": [
             _LICENSE_CON_FLUX3,
             "On RTX 50 the NVFP4 version is the faster choice",
-            "Not yet measured by us — timings and quality are BFL's figures",
+            "Times are BFL's figures, not measured by us",
             _GATED_CON_FLUX3,
         ],
     },
@@ -729,11 +727,10 @@ EN: dict[str, dict[str, Any]] = {
             "into 77-token blocks.\n\n"
             "Not CFG-distilled: the negative prompt really works (cfg 4.0), unlike with "
             "FLUX schnell.\n\n"
-            "Of the 21.4 GB, only **11.7 GiB are actually new** — text encoder and VAE are "
-            "already on disk from HunyuanVideo and Chroma and are reused."
+            "It shares the VAE with Chroma and Z-Image: if one of them is downloaded, it is not "
+            "downloaded again."
         ),
         "pros": [
-            "Only ~11.7 GiB of actual download — encoder and VAE are already there",
             "Qwen2.5-VL understands long scene descriptions without 77-token blocks",
             "Negative prompt works (cfg 4.0)",
             "Apache-2.0",
@@ -747,7 +744,7 @@ EN: dict[str, dict[str, Any]] = {
     },
     "chroma1-hd-fp8": {
         "name": "Chroma1-HD (fp8, fits in memory)",
-        "best_for": "First choice for scene images — follows long prompts best",
+        "best_for": "Scene images from long prompts, fits completely into 16 GB",
         "description": (
             "The same Chroma1-HD, but in mixed fp8 instead of bf16: 8.6 instead of "
             "16.6 GB. That is the decisive difference on a 16 GB card — the bf16 file "
@@ -856,7 +853,6 @@ EN: dict[str, dict[str, Any]] = {
             "Clearly the best candidate for SFX and ambience",
             "Only ~6 GB VRAM, runs alongside other work",
             "47 s in one go is enough for loops",
-            "One file, no additional encoders",
         ],
         "cons": [
             "Cannot do structured music or vocals",
@@ -1022,9 +1018,9 @@ EN: dict[str, dict[str, Any]] = {
     },
     # ------------------------------------------------------------ VIDEO
     "wan21-t2v-1.3b": {
-        "best_for": "The entry point to video — runs comfortably on 16 GB",
+        "best_for": "Small video model for little graphics memory (no sound, from text only)",
         "description": (
-            "The small Wan model is the most sensible starting point for your card: only "
+            "The small Wan model for little graphics memory: only "
             "1.3B parameters, ~8 GB VRAM, and still temporally stable clips. Typical is "
             "480p and 3–5 seconds at 16 fps. Useful for games for animated textures, "
             "effect loops, background videos or trailer snippets."
@@ -1042,7 +1038,7 @@ EN: dict[str, dict[str, Any]] = {
         ],
     },
     "wan22-ti2v-5b": {
-        "best_for": "Best video quality that actually fits on 16 GB",
+        "best_for": "Text and start image in one model, Apache-2.0, fits into 16 GB (no sound)",
         "description": (
             "Wan 2.2 in the 5B variant was built specifically for consumer cards and "
             "handles text-to-video and image-to-video in the same model. 720p becomes "
@@ -1070,13 +1066,12 @@ EN: dict[str, dict[str, Any]] = {
             "With the Lightning LoRAs by lightx2v it computes 4 instead of 20 steps; with INT8 attention "
             "(preselected) 5 s at 1280 × 720 from a start image take about 308 s on an RTX 5060 Ti. Measured on fast "
             "body motion: in a gymnastics test (a cartwheel in the prompt) the body stayed anatomically right "
-            "in every frame, where LTX-2.5 smeared it. Then \"Upscale ×2\" (RelayVSR): 2560 × 1440 in 25 s. No sound, 16 fps."
+            "in every frame, where LTX-2.5 smeared it. No sound, 16 fps."
         ),
         "pros": [
             "Bodies in fast motion anatomically right (measured: cartwheel, dance)",
             "Lightning and INT8 attention: 5 s at 720p in about 5 minutes",
             "Apache-2.0 — commercially usable without restriction",
-            "Then upscale ×2: 2560 × 1440 in 25 s",
         ],
         "cons": [
             "35.6 GB download (with the Lightning LoRAs)",
@@ -1095,13 +1090,12 @@ EN: dict[str, dict[str, Any]] = {
             "With the Lightning LoRAs by lightx2v it computes 4 instead of 20 steps; with INT8 attention "
             "(preselected) 5 s at 1280 × 720 from text take about 288 s on an RTX 5060 Ti. Measured on fast "
             "body motion: in a gymnastics test (a cartwheel in the prompt) the body stayed anatomically right "
-            "in every frame, where LTX-2.5 smeared it. Then \"Upscale ×2\" (RelayVSR): 2560 × 1440 in 25 s. No sound, 16 fps."
+            "in every frame, where LTX-2.5 smeared it. No sound, 16 fps."
         ),
         "pros": [
             "Bodies in fast motion anatomically right (measured: cartwheel, dance)",
             "Lightning and INT8 attention: 5 s at 720p in about 5 minutes",
             "Apache-2.0 — commercially usable without restriction",
-            "Then upscale ×2: 2560 × 1440 in 25 s",
         ],
         "cons": [
             "38.0 GB download (with the Lightning LoRAs)",
@@ -1120,12 +1114,11 @@ EN: dict[str, dict[str, Any]] = {
             "Measured on an RTX 5060 Ti (16 GB) with INT8 attention: 5 s at 1280 × 720 from text in about 440 s, "
             "from a start image 479 s, from a start and end image 479 s. A whole cartwheel came out anatomically "
             "right. The default is euler_ancestral: the dpmpp_sde the model card names for v12 took 849 s for an "
-            "equal picture. The file is plain fp8 and 16.5 GB with VACE, so it is slower than Wan 2.2 A14B. Then \"Upscale ×2\" (RelayVSR). No sound, 16 fps."
+            "equal picture. The file is plain fp8 and 16.5 GB with VACE, so it is slower than Wan 2.2 A14B. No sound, 16 fps."
         ),
         "pros": [
             "One file for text, a start image and start and end image",
             "4 steps with cfg 1, INT8 attention preselected",
-            "Then upscale ×2",
         ],
         "cons": [
             "23.3 GB download",
@@ -1230,18 +1223,18 @@ EN: dict[str, dict[str, Any]] = {
     "ltx25-distilled-int8": {
         "name": "LTX-2.5 (INT8, distilled, with sound)",
         "warning": _LTX25_WARNING,
-        "best_for": "The same LTX-2.5 for RTX 20/30/40 (INT8 in hardware) and AMD Radeon",
+        "best_for": "The same LTX-2.5 for RTX 20, RTX 30/40 with 24 GB and AMD Radeon",
         "description": (
             "The same model in the INT8 version that ComfyUI's own LTX-2.5 templates use (INT8 with "
-            "ConvRot). Meant for cards without FP4 units: RTX 20, 30 and 40 compute INT8 in hardware, "
-            "NVFP4 they would have to unpack layer by layer.\n\n"
+            "ConvRot). Meant for RTX 20, for RTX 30 and 40 with 24 GB and for Radeons. On an RTX 30 or 40 with up to "
+            "16 GB the W4A8 version (12.5 GB) fits better and computes with the same INT8 kernels; on an RTX 50 the "
+            "NVFP4 version is the right one.\n\n"
             + _LTX25_WAYS + "\n"
-            "On an RTX 50 the NVFP4 version is smaller and the right one; this version has not been "
-            "measured in NVAI-open yet."
+            "Reported from a Radeon RX 9060 XT 16 GB: 5 s with sound at 1280 × 704 in 409 s."
         ),
         "pros": ["Everything the NVFP4 version can do", "INT8 runs in hardware from RTX 20",
                  "License allows the EU"],
-        "cons": ["40.3 GB download", "Not measured in NVAI-open yet",
+        "cons": ["40.3 GB download",
                  "Free only below US$10 million revenue",
                  "DFR needs its own access on Hugging Face (detail IC-LoRA)"],
         "features": _LTX25_FEATURES_EN,
@@ -1723,23 +1716,60 @@ EN: dict[str, dict[str, Any]] = {
             "Less detail than 7B according to the manufacturer",
         ],
     },
+    "seedvr2-3b-nvfp4": {
+        "name": "SeedVR2 3B (NVFP4, small)",
+        "best_for": "SeedVR2 small for RTX 50",
+        "description": (
+            "The small version with 3 billion parameters in NVFP4 (2.0 GB) for RTX 50. Measured on a video clip (100 "
+            "frames to 1440 × 1080): not faster than 7B, because the VAE sets the time (3B 247 s, 7B 188 s). So take 7B "
+            "for video and 3B only when graphics memory is short."
+        ),
+        "pros": [
+            "Apache-2.0, free for commercial use",
+            "One step: cleans up noise, grain and blur and enlarges at the same time",
+            "Runs natively in ComfyUI, no extension needed",
+        ],
+        "cons": [
+            "Does not repair scratches, tears or stains – \"Remove damage\" with FLUX 3 does that",
+            "Invents fine detail (skin, fabric) at strong enlargement that was not in the original",
+            "Less detail than 7B according to the manufacturer",
+            "Measured not faster than 7B",
+        ],
+    },
+    "rife-4.26": {
+        "name": "RIFE 4.26 (in-between frames)",
+        "best_for": "Bring VHS recordings with 30 frames/s from a 50 Hz tape to a smooth 50 frames/s",
+        "description": (
+            "RIFE (Practical-RIFE by hzwer, MIT) computes in-between frames from the motion of two neighbouring frames. "
+            "In the VHS area it smooths recordings from converters that capture a 50 Hz tape at 30 frames/s: there the "
+            "frames are 40, 40 and 20 ms apart and pans judder. With the missing frames added, an even 50 frames/s "
+            "comes back; three of five frames stay real ones.\n\n"
+            "Measured on a real tape (20 s, 960 × 720): steps of a pan 1.29 / 1.40 / 0.48 pixels before, 0.48 to 0.62 "
+            "after, no visible errors in faces."
+        ),
+        "pros": ["MIT, free for commercial use", "23 MB, computes in ComfyUI's core without an extension",
+                 "Three of five frames stay real frames"],
+        "cons": ["In-between frames are computed: with fast motion and covered areas, edges can wobble"],
+    },
     # Versions for AMD Radeon (since 0.5.12), see "Fassungen für AMD Radeon" in catalog.py.
     "qwen-image-2512-fp8": {
         "name": "Qwen-Image-2512 (FP8, for AMD Radeon)",
         "best_for": "Qwen-Image-2512 on AMD Radeon RX 9000 (FP8 in hardware)",
+        "features": {"prompt_hint": QWEN_PROMPT_HINT + " Without a negative prompt of your own, the one from Qwen's model "
+                                    "card applies."},
         "description": (
             "The same model as `qwen-image-2512-nvfp4`, in Comfy-Org's FP8 version (e4m3fn, 20.4 GB). Radeon RX 9000 "
             "(RDNA4) computes FP8 in hardware; on 16 GB ComfyUI streams part of it from system memory. Prompts and "
             "settings as with the NVFP4 version (50 steps, cfg 4).\n\n" + _AMD_NOTE
         ),
         "pros": ["FP8 runs in hardware on Radeon RX 9000", "Apache-2.0"],
-        "cons": ["20.4 GB: on 16 GB ComfyUI streams parts of it", "Not tested on AMD yet"],
+        "cons": ["20.4 GB: on 16 GB ComfyUI streams parts of it", "Little tested on Radeons so far"],
     },
     "flux3-klein-bf16": {
         "name": "FLUX 3 Image Klein (bf16, for AMD Radeon)",
         "warning": FLUX3_LICENSE_WARNING,
         "best_for": "FLUX 3 on AMD Radeon (bf16, fits into 16 GB)",
-        "features": {"prompt_hint": FLUX3_PROMPT_HINT},
+        "features": {"prompt_hint": FLUX3_PROMPT_HINT + " The negative prompt has no effect here (cfg 1)."},
         "description": (
             "The same model as `flux3-klein-nvfp4`, in BFL's full bf16 version (11.1 GB). There is no FP8 version; "
             "bf16 runs on every Radeon without special kernels and fits into 16 GB. The text encoder Qwen3-VL-4B comes "
@@ -1749,7 +1779,7 @@ EN: dict[str, dict[str, Any]] = {
         ),
         "pros": ["Full precision, fits into 16 GB", "No special kernels needed"],
         "cons": ["Twice the size of INT8", "Gated repo: accept the license on Hugging Face and store a token",
-                 "Not tested on AMD yet"],
+                 "Little tested on Radeons so far"],
     },
     "krea2-turbo-fp8": {
         "name": "Krea 2 Turbo (FP8, for AMD Radeon)",
@@ -1763,7 +1793,7 @@ EN: dict[str, dict[str, Any]] = {
             "warning.\n\n" + _AMD_NOTE
         ),
         "pros": ["FP8 runs in hardware on Radeon RX 9000", "Fits into 16 GB"],
-        "cons": [_LICENSE_CON_KREA2, "Not tested on AMD yet"],
+        "cons": [_LICENSE_CON_KREA2, "Little tested on Radeons so far"],
     },
     "moss-image-sft-bf16": {
         "name": "MOSS-Image SFT (bf16, for AMD Radeon)",
@@ -1775,7 +1805,7 @@ EN: dict[str, dict[str, Any]] = {
             "with the INT8 version (50 steps, cfg 3).\n\n" + _AMD_NOTE
         ),
         "pros": ["Apache-2.0, can be sold without a revenue limit", "Full precision, fits into 16 GB"],
-        "cons": ["Almost twice the size of INT8", "Not tested on AMD yet"],
+        "cons": ["Almost twice the size of INT8", "Little tested on Radeons so far"],
     },
     "seedvr2-7b-fp8": {
         "name": "SeedVR2 7B (FP8, for AMD Radeon)",
@@ -1785,7 +1815,7 @@ EN: dict[str, dict[str, Any]] = {
             "(RDNA4) computes FP8 in hardware.\n\n" + _AMD_NOTE
         ),
         "pros": ["FP8 runs in hardware on Radeon RX 9000", "Apache-2.0"],
-        "cons": ["Not tested on AMD yet"],
+        "cons": ["Little tested on Radeons so far"],
     },
     "relayvsr-x2-int8": {
         "name": "RelayVSR ×2 (INT8, upscale video)",
@@ -1809,7 +1839,7 @@ EN: dict[str, dict[str, Any]] = {
                  "With fast motion (flying stones, a camera flight) it rounded edges, oversharpened them, blurred "
                  "objects and invented content (plants on rubble); not a way to 1080p",
                  "Input at most 1920 × 1088, the length per run depends on the size (1080p: 5 s)",
-                 "Not tested on AMD yet"],
+                 "Little tested on Radeons so far"],
     },
 }
 
@@ -1965,6 +1995,7 @@ EN.update({
             "(cfg 1).")},
     },
     "ltx25-distilled-gguf": {
+        "name": "LTX-2.5 (Vulkan, with sound)",
         "best_for": "Video with sound from a start image or from text",
         "description": (
             "LTX-2.5 distilled as GGUF (Q4_K_M) through stable-diffusion.cpp and Vulkan: the same model as on NVIDIA, "
@@ -1992,7 +2023,7 @@ EN.update({
             "in 10 min on a comparison card with the limits of an RX 580 (Wan 2.1 1.3B: 16 min); an RX 580 takes "
             "roughly four times as long.\n\nIt computes with flow shift 8 as in ComfyUI's template: a running dog stayed "
             "sharp with it in testing, with the earlier value 3 its legs and body smeared."),
-        "pros": ["The only video model with a start image on these cards", "Faster than Wan 2.1 1.3B",
+        "pros": ["Takes a start image, also on computers with 16 GB of system RAM", "Faster than Wan 2.1 1.3B",
                  "Apache-2.0, free for commercial use as well"],
         "cons": ["No sound", "Slow on older cards: 30 steps with guidance"],
         "features": {"prompt_hint": (

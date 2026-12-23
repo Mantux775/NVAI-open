@@ -17,7 +17,7 @@ compresses. Claude Code can do all of it too, and NVAI-open for Mac has the Stud
 | Lane | What it makes |
 |---|---|
 | Picture | Video clips with sound (LTX-2.5) or still images (any image model) |
-| Voice | Spoken lines with a voice you describe or take over (Qwen3-TTS), see [Narrator voice](#narrator-voice) |
+| Voice | Spoken lines with a voice you describe (Qwen3-TTS) or take from a recording (Chatterbox), see [Narrator voice](#narrator-voice) |
 | Music | Instrumental music up to 5 minutes (Stable Audio 3) |
 | Sound | Sound effects and ambience (Stable Audio Open) |
 
@@ -128,15 +128,19 @@ right-click menu).
 2. **Add scenes:** double-click a lane and write the prompt in the properties. Drag a scene to move it, drag its right
    edge to change its length. A new scene starts like one from the assistant (since 0.5.30, Mac 0.5.11): with the best
    downloaded model of its lane (LTX-2.5 for video, Qwen3-TTS for voices, Stable Audio 3 for music, Stable Audio Open
-   for sound effects), music as long as the film, sound effects 4 s. "Expand prompt" turns a few words into a full
-   English description. Notes under the properties name what often goes wrong: a clip longer than 6 s at 1080p on a
+   for sound effects), music as long as the film, sound effects 4 s. "Expand prompt" turns your idea,
+   in any language, into the English text of the scene: first what is seen, then "Then …" for what happens later, the
+   camera and the sound; the chosen character cards are called "the boy" or "the mother" in it, their looks come from the
+   cards (since 1.9.16). Notes under the properties name what often goes wrong: a clip longer than 6 s at 1080p on a
    card with 16 GB, a character without a start image, a prompt not in English, a voice line under a video that makes
    its own sound. A video scene can begin with a **start image** (since 0.5.27, Mac 0.5.6): drag an image
    from the media list onto the field in the properties, or pick one with "Choose or upload …" (since 1.9.4 also
    from other folders, by a search or as an upload into the project folder). Switching the scene to "Text only", a loop
    or a connection keeps it: back on "Start image" it is there again (since 1.9.15).
    "Generate start image" makes two from the prompt as the assistant does (with the characters of the scene, without
-   black bars); the first becomes the start image, the other waits in the project folder. That keeps a character or a
+   black bars); the better one becomes the start image, the other stays one click away. It shows the beginning of the
+   clip: what happens only later goes into a sentence that starts with "Then …", which the picture leaves out (since
+   1.9.16), like the sentences about the camera and the sound. That keeps a character or a
    place the same across shots. Everything the clip is about belongs whole inside the start image: an object cut
    off by the frame edge gets invented by the video model as it moves into view. Camera sentences of the video prompt ("the camera is mounted on a steel arm …") stay
    out of the picture since 1.9.5, because FLUX drew the mount. For a shot that shows only part of a vehicle (a wheel,
@@ -147,8 +151,8 @@ right-click menu).
    hints warn when a scene with a vehicle card and no start image is a close shot of a vehicle part. The start image of a scene
    follows its chosen take, and the photo for "Recompute face" comes from the first person card of the scene (since
    1.9.5). A chain comes first: then the clip begins with the end of the scene
-   before. An image dropped onto the scene itself still becomes a take. "References and extras" below it (since 0.5.40)
-   offers what the chosen model can do, as under Generate: **reference images** (FLUX 3, Qwen-Image-Edit, Krea 2 as a
+   before. An image dropped onto the scene itself still becomes a take. The path and "Advanced settings" below it
+   offer what the chosen model can do, as under Generate: **reference images** (FLUX 3, Qwen-Image-Edit, Krea 2 as a
    style template, Wan VACE), an **end image** or a loop and a **layout video** with LTX-2.5 or (since 1.8.5) MiniMax H3
    Reference, where it is `<Video 1>` in the prompt, a sound description with
    Kandinsky 6. Since 0.5.41 also the quality, 48 fps and slow motion of an LTX-2.5 scene, its LoRAs and its seed.
@@ -162,7 +166,7 @@ right-click menu).
    Reference (or offers to download it), takes the example blocking or saves the Blender script, and inserts a prompt
    template, with the tips; the same guide as Generate → Blocking.
 
-   ![References and extras of a scene with FLUX 3](images/studio-extras.jpg)
+   ![Reference images and extras of a scene with FLUX 3](images/studio-extras.jpg)
 
 3. **Set markers:** double-click the marker row, or press M for a note at the playhead.
 4. **Generate scenes:** makes every scene that has no take yet. Sound and still images come first, then the videos; a
@@ -178,7 +182,8 @@ right-click menu).
    the takes say what was found. Older takes get "Check takes". For a person whose face drifted from the
    photo or got eyes without pupils (small faces), "☺ Recompute face" in the scene properties redraws the face from
    the original photo as a new take; the photo is usually found by itself ([EYE_CORRECTION.md](EYE_CORRECTION.md); for
-   clips without speech, the mouth no longer moves afterwards). For mushy teeth or a restless mouth in a speaking take,
+   clips without speech, the mouth no longer moves afterwards). With several people in the picture, first click whose
+   face it is. For mushy teeth or a restless mouth in a speaking take,
    the same section offers "With sound": LTX-2.5 recomputes the face crop with the take's own sound, no photo needed.
    "Swap in the video" changes clothes, objects or the posture of a take, or lets another person perform its movement
    ([VIDEO_SWAP.md](VIDEO_SWAP.md)); the result is a new take. Where the video model melted the small print
@@ -208,6 +213,10 @@ columns. The capsule button (since 1.9.3; in the media header right before "List
 right corner) lets the media or the properties run all the way down: the timelines move aside and the column gets the
 full height. Click it again to put the timeline back underneath.
 
+If the file of a take or clip was deleted or moved outside NVAI-open, the Studio says so: the clip turns red in the
+timeline, the scene shows "take missing", and the export names the clips it cannot find. Choose another take, make the
+scene again or delete the clip.
+
 **Every project has its own folder** under `assets\Studio\<project name>` in the data folder. Takes, exports, the
 last frames for chains and your uploads land there. In the Generate tab, "Save to" above the Generate button sends
 images, videos and sound straight into a project's folder. The folder button next to the upload button shows the
@@ -227,8 +236,9 @@ watching. The export and the download use the original.
 
 ## Narrator voice
 
-Voice scenes speak their text with Qwen3-TTS (Apache-2.0, 10 languages including English and German). Write the text
-into the field where other scenes have their prompt; punctuation sets the pauses. Under "Voice" choose where the voice
+Voice scenes speak their text with Qwen3-TTS (Apache-2.0, 10 languages including English and German) or, for a voice
+from a recording, with Chatterbox (MIT, 19 languages, since 1.9.8). Write the text into the field where other scenes have
+their prompt; punctuation sets the pauses. Under "Voice" choose where the voice
 comes from:
 
 - **describe:** one sentence with gender, age, pitch, pace and mood, for example "a calm, deep male voice, about
@@ -236,8 +246,10 @@ comes from:
 - **same as scene …:** the chosen take of another voice scene is the reference, together with its text. The scene
   waits until that one has a take. This keeps one speaker over many lines: in our test the lines stayed at a
   similarity of 0.99 to their reference.
-- **from a recording:** an audio or video file of the project; the first 20 s count, three seconds are enough. With the
-  exact words of the recording the way of speaking is copied too. Only use recordings whose speakers agreed.
+- **from a recording:** an audio or video file of the project and the language. Chatterbox finds the best 10 seconds
+  itself, makes three takes and puts the best one first. Without Chatterbox, Qwen3-TTS uses the first 20 s (three seconds
+  are enough), and with the exact words of the recording it copies the way of speaking too. Only use recordings whose
+  speakers agreed.
 
 A voice scene takes the length of its take, so conforming never cuts off the end of a sentence. Conform puts the lines
 on their own audio track "Voice" (on the Mac since 0.5.4), which it adds the first time; remove it like any other track, and the next conform
@@ -252,6 +264,14 @@ can deviate under "Options".
 - **Quality of the video scenes:** "Best" or "Faster", for the video models that have both ways. The panel names the ones
   your scenes use: LTX-2.5 with or without DFR, MiniMax H3 in two passes at 1080p or in one pass at 1344 × 768 as a
   draft. Models without this choice, such as Wan or Kandinsky, always compute the same way.
+- **"Draft" (since 1.9.16),** the third step beside them, is for long films and slower cards: all clips come small and
+  fast first (LTX-2.5 at 1280 × 704, MiniMax H3 at 1344 × 768). Look at them, redo what is wrong, put them into the edit
+  and watch the whole film. Then the green button at the top renders the drafts at the final size, each with its own
+  seed; a single scene does the same with "⇧ Final". In the edit, every final takes the place of its draft by itself, and
+  your cuts stay. The motion comes out similar, not identical, so watch the final clips once more before you export.
+- **Style (since 1.9.16):** how the whole film is drawn, from live action through 3D animation, anime and comic book to
+  stop motion. Cards, start images and clips get it by themselves, see
+  [Styles](#styles-one-look-for-characters-and-film).
 - **Look (LoRAs), since 1.9.15:** LoRAs that give the whole film one style. Each one works in every image and video scene
   whose model takes it, and in the start images; its trigger words go in front of the prompt by themselves. A LoRA for
   LTX-2 styles the clips, one for Qwen-Image the pictures, so a film often needs one of each. A scene switches a look off
@@ -314,7 +334,7 @@ with (ⓘ under the picture), and the files land in the project folder.
    character from a single picture (MiniMax H3, `<Picture 1>`).
 
 Put every feature into the description (steering wheel side, a mesh guard, a scoop on the hood …): whatever is missing
-there, the model invents anew in every view. What went wrong and what held with the 19 cards of a music video, and
+there, the model invents anew in every view, for people often the trousers and shoes. What went wrong and what held with the 19 cards of a music video, and
 LoRAs as the alternative: [CHARACTER_CARDS.md](CHARACTER_CARDS.md). Under "Prompt" each view shows the prompt it will use; you can keep
 your own. Over MCP: `cast_generate`, `cast_sheet` and `character.image`.
 
@@ -322,7 +342,8 @@ your own. Over MCP: `cast_generate`, `cast_sheet` and `character.image`.
 project" then lists its cards. Click the characters, vehicles and props the start image needs and, per card, the views
 that go along (a person brings close-up and main image, a vehicle its main image; add the side view for a side shot).
 They come first among the reference images and keep their numbers, a block of sentences ("The person from the first
-image: …") goes into the prompt with one click, and the LoRAs of the cards come along. With the project chosen, its
+image: …") goes into the prompt with one click, with the project's style in front, and the LoRAs of the cards come
+along. With the project chosen, its
 video format shows up as a size (1920 × 1088 for 1080p, models with 2 MP such as FLUX 3), and the prompt then ends on
 "The picture fills the whole frame from edge to edge." "Recompute face" afterwards takes the close-up of the card.
 
@@ -346,6 +367,33 @@ the eyes, converted to 1080 rows). Under 40 px the face fell apart in the video 
 "face too small" (under 40 px) or "on the small side" (under 70 px), and of the two variants from "Generate start image" the
 Studio takes the one with the larger face. Create such a shot again closer (a medium shot or closer) instead of
 recomputing it; "☺ Recompute face" refuses faces that small in images.
+
+### Styles: one look for characters and film
+
+A style says how the film is drawn (since 1.9.16): live action, 3D animated film, 3D fairy tale, 3D comedy, hand-painted
+film, anime, cartoon, comic book, watercolor, stop motion, semi-realistic CGI or ink. Choose it once in the project
+settings under "Look"; the assistant asks for it at the start. Every character card, every start image and every clip
+gets it by itself, so leave it out of your prompts. One card can have a style of its own, and a scene can take another one
+or none under "Options".
+
+- **Your own words** add to a tile ("Pastel colors, soft morning light") or stand alone ("A pencil sketch on yellow
+  paper.").
+- **Style from a picture …** puts the way a picture is drawn into words you can edit (about 10 s, needs FLUX 3 Image Klein
+  with its prompt upsampler). Do not add a picture of another person as a reference for the style: in 3 of 3 tests that
+  person came out.
+
+**A person from a photo as an animated character:**
+
+1. Choose the style in the project, for example "3D animated film".
+2. Generate → Character sheets: a new card "Character" with one sharp photo, face from the front and uncovered.
+3. "Describe from the photo" writes the description with the whole outfit. What the photo does not show, mostly trousers
+   and shoes, it adds to match: read the text and correct it.
+4. Make the main image and choose the best likeness, then the close-up and the other views. They follow the main image.
+5. Choose the cards in the scenes, "Generate start image", then the video.
+
+Measured on an RTX 5060 Ti with FLUX 3 Image Klein and photos of two invented children: about 30 s per picture, and both
+stayed recognizable in all five views and together in one scene. The whole way from three photos to a finished film with
+narrator and music, step by step with screenshots: [From photos to an animated film](ANIMATED_FILM.md).
 
 ## Tools, right-click and tracks
 
@@ -464,7 +512,8 @@ frame, the motion at the seam dropped by more than half; with the last second ca
 
 If conforming would cover or change something, "Conform" shows a list first: new clips (with a warning if one would
 cover an existing clip) and clips whose scene has a new take. Preselected is only what leaves your own cuts alone: a
-clip that is still as long as its scene gets the new take, a shortened or split one only if you tick it.
+clip that is still as long as its scene gets the new take, a shortened or split one only if you tick it. If the new
+take is longer or shorter, the list names the new length, and it warns when the next clip would cut off its end.
 
 ![Before conforming again: an unchanged clip that gets its scene's new take (ticked); the spoken line already sounds in its video](images/studio-conform.jpg)
 
@@ -472,7 +521,8 @@ clip that is still as long as its scene gets the new take, a shortened or split 
 
 "+" → "Export project" packs the project with all its media into a ZIP file, on request with the lossless copies
 (about 32 MB per second at 1080p). "Import project" opens such a package or a project file (.json), also on another
-computer, NVAI-open for Mac included.
+computer, NVAI-open for Mac included. The package holds every start image made for a scene, not only the chosen one, so
+you can still pick another one there.
 
 **Check and repair:** right after the import, and any time under "+" → "Check project …", NVAI-open lists what does
 not compute on this computer or points to nothing, with a suggestion for each: a model from the other platform (a
@@ -508,6 +558,9 @@ project renders nothing by itself; generate the scenes when the crops are right.
 - **Lossless copy:** every AI video is also stored without compression, and the Studio cuts and exports from it. A
   YouTube export made from it reached 42.3 instead of 37.7 dB PSNR. It costs about 32 MB per second at 1080p; "Lossless
   copy for editing" under "Generate → Video" turns it off.
+- **Same colors:** a finished clip and the exported film show the colors of the picture they were made from. Clips from
+  NVAI-open 1.9.15 and older carry no color mark and look slightly different in the preview; an export made from them
+  comes out right.
 - **No needless rescaling:** clips within 5 % of the project's aspect ratio fill the frame (LTX-2.5 renders 1080p as
   1920 × 1088, and the export cuts off the 8 extra rows), others get black bars.
 - **Take check (since 1.9.0):** every new video take is measured right after it is made, and a mark at the take says
@@ -604,7 +657,8 @@ Reels)", generate, "Conform", then "Social …" with subtitles: versions per pla
 scenes). On export the music, that is every sound clip on an audio track without a lane, drops by 10 dB under each
 line on the "Voice" track: a quarter of a second before the line, back over about half a second after it. The voice,
 sound effects and the sound of the videos stay as they are. Measured in an export with test tones: the music under a
-line exactly 10 dB lower, before it unchanged. Agents: `project.update` with `ducking: true`.
+line exactly 10 dB lower, before it unchanged. On in new projects since 1.9.16; older ones keep their setting. Agents:
+`project.update` with `ducking: true` or `false`.
 
 **Keep effects under the music (since 1.9.2, for music videos):** the project setting below it. On export the sound
 of the videos and the sound effects stay at least 6 dB under the music wherever music plays (short-term level over
@@ -628,10 +682,14 @@ crashed the computer would crash it again). Jobs without a saved stage, and ever
 continues an interrupted clip instead of starting it again when the scene has not changed. "✕" discards the saved
 stages.
 
+While a job computes, the computer does not go to sleep. If the page loses the server (a restart, an update), a notice
+at the top says so, and what you changed in the Studio meanwhile is saved as soon as the server is back.
+
 ## With Claude Code
 
-The MCP server has six Studio tools: `studio_projects`, `studio_create`, `studio_get`, `studio_command`,
-`studio_generate` and `studio_export`. Ask Claude for a story, and it writes the scenes, generates them, conforms,
+The MCP server has 13 Studio tools: `studio_projects`, `studio_create`, `studio_get`, `studio_command`,
+`studio_start_image`, `studio_estimate`, `studio_generate` and `studio_export`, and for special jobs
+`studio_plan_scenario`, `studio_song`, `studio_transcribe`, `studio_reformat` and `studio_social_package`. Ask Claude for a story, and it writes the scenes, generates them, conforms,
 cuts and exports while the Studio shows every change live. An "AI task" marker leaves Claude a note right in the
 timeline. Since 1.5.0 an agent on another computer gets what it needs over MCP as well: `guide` reads the guide of the
 app, `view_asset` shows it its own images and video frames, `studio_estimate` the time before generating. A separate

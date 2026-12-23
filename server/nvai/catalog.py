@@ -235,7 +235,7 @@ IMAGE_MODELS: list[dict[str, Any]] = [
         "pros": [
             "Riesige Auswahl an LoRAs, ControlNets und Feintunes",
             "Sehr genügsam: ~8 GB VRAM, viel Luft für parallele Arbeit",
-            "Schnell (~12 s für 1024², 28 Steps auf der 5060 Ti)",
+            "Schnell (rund 20 s für 1024², 28 Schritte auf der RTX 5060 Ti)",
             "Lizenz unkritisch für kommerzielle Spiele",
         ],
         "cons": [
@@ -316,10 +316,9 @@ IMAGE_MODELS: list[dict[str, Any]] = [
         "commercial_ok": True,
         "best_for": "Komplexe Prompts, schnelle Iteration, kommerzielle Nutzung",
         "description": (
-            "Der beste Kompromiss aus Qualität, Geschwindigkeit und Lizenz. Versteht lange, "
-            "verschachtelte Prompts, die SDXL komplett ignoriert, und braucht dafür nur 4 Steps. "
+            "Versteht lange, verschachtelte Prompts, die SDXL ignoriert, und braucht dafür nur 4 Schritte. "
             "Apache-2.0 heißt: uneingeschränkt kommerziell nutzbar — anders als FLUX.1 dev. "
-            "Für Game-Assets, die in ein verkauftes Spiel sollen, ist das meine Standardempfehlung."
+            "Für Endassets ist Qwen-Image-2512 heute die bessere Wahl, unter derselben Lizenz."
         ),
         "pros": [
             "Hervorragende Prompt-Treue, versteht Beziehungen zwischen Objekten",
@@ -414,7 +413,7 @@ IMAGE_MODELS: list[dict[str, Any]] = [
         ],
         "cons": [
             "Leichter Qualitätsverlust gegenüber der bf16-Fassung",
-            "int8/fp4 setzt eine hinreichend neue Karte voraus (ab RTX 40)",
+            "INT8 rechnet erst ab RTX 20 in Hardware",
         ],
     },
     {
@@ -624,7 +623,7 @@ IMAGE_MODELS: list[dict[str, Any]] = [
         "best_for": "Ausprobieren: Bearbeiten mit bis zu zehn Referenzbildern, Schrift — nur "
                     "nicht kommerziell",
         "features": {
-            "references": 10, "img2img": False, "mask": False, "hires": False,
+            "references": 10, "reference_label": "image", "img2img": False, "mask": False, "hires": False,
             "text_rendering": True, "sizes": QWEN21_SIZES,
             "prompt_hint": QWEN_PROMPT_HINT + " Referenzbilder heißen im Prompt <image1>, "
                            "<image2> usw.; das erste ist das Bild, das bearbeitet wird.",
@@ -684,7 +683,7 @@ IMAGE_MODELS: list[dict[str, Any]] = [
             "Ein Modell für Text-zu-Bild und Bearbeitung: bis zu zehn Referenzbilder, im "
             "Prompt als „the first image“, „the second image“ angesprochen. Damit lassen "
             "sich Figuren über mehrere Bilder gleich halten, Teile ersetzen oder Motive "
-            "kombinieren — das kann sonst keines der Modelle hier.\n\n"
+            "kombinieren.\n\n"
             "Die destillierte Fassung ist BFLs Produktionsmodell (dieselbe wie hinter ihrer "
             "API): 16 Schritte ohne Guidance, der negative Prompt wirkt deshalb nicht.\n\n"
             "Vor jedem Bild baut ein mitgelieferter Upsampler (Qwen3.5-9B) den Prompt zur "
@@ -766,8 +765,7 @@ IMAGE_MODELS: list[dict[str, Any]] = [
             "auf älteren Karten wird es Schicht für Schicht entpackt und ist deutlich langsamer.\n\n"
             "Wie in BFLs eigener INT8-Vorlage mit dem kleineren Upsampler (w4a8, 6,7 statt "
             "9,8 GB). Laut BFL läuft diese Fassung auf 8-GB-Karten wie der RTX 3070 und auf "
-            "einer RTX 4070 in unter 9 s pro Bild (16 Schritte, 1 Megapixel). Von uns noch "
-            "nicht gemessen.\n\n"
+            "einer RTX 4070 in unter 9 s pro Bild (16 Schritte, 1 Megapixel).\n\n"
             "Alles Weitere — Referenzbilder, Box-Platzierung, Upsampler, Prompt-Regeln — wie "
             "bei der NVFP4-Fassung.\n\n"
             "Lizenz: FLUX Kommunity License — siehe Warnhinweis."
@@ -787,7 +785,7 @@ IMAGE_MODELS: list[dict[str, Any]] = [
         "cons": [
             "Kommunity-Lizenz statt Apache: Umsatzgrenze, Prüfpflicht, jederzeit kündbar",
             "Auf RTX 50 ist die NVFP4-Fassung die schnellere Wahl",
-            "Von uns noch nicht gemessen — Zeiten und Qualität stammen von BFL",
+            "Zeiten stammen von BFL, nicht von uns gemessen",
             "Repo gated: Lizenz auf Hugging Face akzeptieren und Token hinterlegen",
         ],
     },
@@ -1014,12 +1012,10 @@ IMAGE_MODELS: list[dict[str, Any]] = [
             "in 77-Token-Blöcke zerlegt.\n\n"
             "Nicht CFG-destilliert: der negative Prompt wirkt wirklich (cfg 4.0), anders "
             "als bei FLUX schnell.\n\n"
-            "Von den 21,4 GB sind nur **11,7 GiB wirklich neu** — Text-Encoder und VAE "
-            "liegen bereits von HunyuanVideo und Chroma auf der Platte und werden "
-            "wiederverwendet."
+            "Den VAE teilt es mit Chroma und Z-Image: Ist eines davon geladen, wird er nicht noch "
+            "einmal heruntergeladen."
         ),
         "pros": [
-            "Nur ~11,7 GiB echter Download — Encoder und VAE sind schon da",
             "Qwen2.5-VL versteht lange Szenenbeschreibungen ohne 77-Token-Blöcke",
             "Negativer Prompt wirkt (cfg 4.0)",
             "Apache-2.0",
@@ -1050,7 +1046,7 @@ IMAGE_MODELS: list[dict[str, Any]] = [
         "vram_gb": 11,
         "license": "Apache-2.0",
         "commercial_ok": True,
-        "best_for": "Erste Wahl für Szenenbilder — hält sich am besten an lange Prompts",
+        "best_for": "Szenenbilder nach langen Prompts, passt ganz in 16 GB",
         "description": (
             "Dieselbe Chroma1-HD, aber in gemischtem fp8 statt bf16: 8,6 statt 16,6 GB. "
             "Das ist der entscheidende Unterschied auf einer 16-GB-Karte — die bf16-Datei "
@@ -1475,6 +1471,7 @@ AUDIO_MODELS: list[dict[str, Any]] = [
         "vram_gb": 6,
         "license": "Stability AI Community License",
         "commercial_ok": True,
+        "features": {"max_seconds": 47},
         "best_for": "Soundeffekte und Ambient-Loops — der Game-Dev-Fall",
         "description": (
             "Auf Soundeffekte und Klanglandschaften trainiert, nicht auf Songs. Genau das, "
@@ -1486,7 +1483,6 @@ AUDIO_MODELS: list[dict[str, Any]] = [
             "Klar der beste Kandidat für SFX und Ambience",
             "Nur ~6 GB VRAM, läuft nebenher",
             "47 s am Stück reichen für Loops",
-            "Eine Datei, keine Zusatz-Encoder",
         ],
         "cons": [
             "Kann keine Musik mit Struktur und keinen Gesang",
@@ -1548,6 +1544,7 @@ AUDIO_MODELS: list[dict[str, Any]] = [
         "vram_gb": 3,
         "license": "Stability AI Community License",
         "commercial_ok": True,
+        "features": {"max_seconds": 120},
         "best_for": "Geräusche auf Karten ohne CUDA und ROCm (über Vulkan)",
         "description": (
             "Das kleine Geräuschmodell aus der Familie Stable Audio 3 von Stability AI, als GGUF (Q8) über audio.cpp "
@@ -1971,18 +1968,18 @@ VIDEO_MODELS: list[dict[str, Any]] = [
         "license": "LTX-2 Community License",
         "commercial_ok": True,
         "warning": LTX25_WARNING,
-        "best_for": "Dasselbe LTX-2.5 für RTX 20/30/40 (INT8 in Hardware) und AMD Radeon",
+        "best_for": "Dasselbe LTX-2.5 für RTX 20, RTX 30/40 mit 24 GB und AMD Radeon",
         "description": (
             "Dasselbe Modell in der INT8-Fassung, die ComfyUIs eigene LTX-2.5-Vorlagen verwenden "
-            "(INT8 mit ConvRot). Für Karten ohne FP4-Einheiten gedacht: RTX 20, 30 und 40 rechnen "
-            "INT8 in Hardware, NVFP4 müssten sie Schicht für Schicht entpacken.\n\n"
+            "(INT8 mit ConvRot). Gedacht für RTX 20, für RTX 30 und 40 mit 24 GB und für Radeons. Auf RTX 30 und 40 bis "
+            "16 GB passt die W4A8-Fassung (12,5 GB) besser hinein und rechnet mit denselben INT8-Kernen; auf einer RTX "
+            "50 ist die NVFP4-Fassung die richtige.\n\n"
             + LTX25_WAYS + "\n"
-            "Auf einer RTX 50 ist die NVFP4-Fassung kleiner und die richtige; diese Fassung ist in "
-            "NVAI-open noch nicht gemessen."
+            "Berichtet von einer Radeon RX 9060 XT 16 GB: 5 s mit Ton in 1280 × 704 in 409 s."
         ),
         "pros": ["Alle Wege wie die NVFP4-Fassung", "INT8 läuft ab RTX 20 in Hardware",
                  "Lizenz erlaubt die EU"],
-        "cons": ["40,3 GB Download", "In NVAI-open noch nicht gemessen",
+        "cons": ["40,3 GB Download",
                  "Kostenlos nur unter 10 Mio. US-$ Umsatz",
                  "DFR braucht eine eigene Freigabe auf Hugging Face (Detail-IC-LoRA)"],
         "features": LTX25_FEATURES,
@@ -2042,9 +2039,9 @@ VIDEO_MODELS: list[dict[str, Any]] = [
         "vram_gb": 8,
         "license": "Apache-2.0",
         "commercial_ok": True,
-        "best_for": "Der Einstieg in Video — läuft entspannt auf 16 GB",
+        "best_for": "Kleines Videomodell für wenig Grafikspeicher (ohne Ton, nur aus Text)",
         "description": (
-            "Das kleine Wan-Modell ist für deine Karte der vernünftigste Startpunkt: nur "
+            "Das kleine Wan-Modell für wenig Grafikspeicher: nur "
             "1,3B Parameter, ~8 GB VRAM, und trotzdem zeitlich stabile Clips. Typisch sind "
             "480p und 3–5 Sekunden bei 16 fps. Für Spiele brauchbar bei animierten Texturen, "
             "Effekt-Loops, Hintergrundvideos oder Trailer-Schnipseln."
@@ -2116,7 +2113,7 @@ VIDEO_MODELS: list[dict[str, Any]] = [
         "vram_gb": 13,
         "license": "Apache-2.0",
         "commercial_ok": True,
-        "best_for": "Beste Video-Qualität, die real auf 16 GB passt",
+        "best_for": "Text und Startbild in einem Modell, Apache-2.0, passt in 16 GB (ohne Ton)",
         "description": (
             "Wan 2.2 in der 5B-Variante wurde ausdrücklich für Consumer-Karten gebaut und "
             "kann Text-zu-Video und Bild-zu-Video im selben Modell. 720p wird erreichbar. "
@@ -2175,13 +2172,12 @@ VIDEO_MODELS: list[dict[str, Any]] = [
             "Mit den Lightning-LoRAs von lightx2v rechnet es 4 statt 20 Schritte; mit INT8-Attention (vorgewählt) "
             "dauern 5 s in 1280 × 720 aus einem Startbild auf einer RTX 5060 Ti rund 308 s. Gemessen an schneller "
             "Körperbewegung: Beim Turnen (ein Rad im Prompt) blieb der Körper in jedem Bild anatomisch richtig, wo "
-            "LTX-2.5 ihn verschmierte. Danach „Hochskalieren ×2“ (RelayVSR): 2560 × 1440 in 25 s. Ohne Ton, 16 fps."
+            "LTX-2.5 ihn verschmierte. Ohne Ton, 16 fps."
         ),
         "pros": [
             "Körper in schneller Bewegung anatomisch richtig (gemessen: Rad, Tanz)",
             "Lightning und INT8-Attention: 5 s in 720p in rund 5 Minuten",
             "Apache-2.0 — uneingeschränkt kommerziell nutzbar",
-            "Danach ×2 hochskalieren: 2560 × 1440 in 25 s",
         ],
         "cons": [
             "35,6 GB Download (mit Lightning-LoRAs)",
@@ -2231,13 +2227,12 @@ VIDEO_MODELS: list[dict[str, Any]] = [
             "Mit den Lightning-LoRAs von lightx2v rechnet es 4 statt 20 Schritte; mit INT8-Attention (vorgewählt) "
             "dauern 5 s in 1280 × 720 aus Text auf einer RTX 5060 Ti rund 288 s. Gemessen an schneller "
             "Körperbewegung: Beim Turnen (ein Rad im Prompt) blieb der Körper in jedem Bild anatomisch richtig, wo "
-            "LTX-2.5 ihn verschmierte. Danach „Hochskalieren ×2“ (RelayVSR): 2560 × 1440 in 25 s. Ohne Ton, 16 fps."
+            "LTX-2.5 ihn verschmierte. Ohne Ton, 16 fps."
         ),
         "pros": [
             "Körper in schneller Bewegung anatomisch richtig (gemessen: Rad, Tanz)",
             "Lightning und INT8-Attention: 5 s in 720p in rund 5 Minuten",
             "Apache-2.0 — uneingeschränkt kommerziell nutzbar",
-            "Danach ×2 hochskalieren: 2560 × 1440 in 25 s",
         ],
         "cons": [
             "38,0 GB Download (mit Lightning-LoRAs)",
@@ -2271,12 +2266,11 @@ VIDEO_MODELS: list[dict[str, Any]] = [
             "mit Startbild 479 s, mit Start- und Endbild 479 s. Beim Turnen kam ein ganzes Rad, anatomisch "
             "richtig. Vorgabe ist euler_ancestral: Das dpmpp_sde, das die Modellkarte für v12 nennt, brauchte bei "
             "gleichwertigem Bild 849 s. Die Datei ist reines fp8 und mit VACE 16,5 GB groß, deshalb langsamer als "
-            "Wan 2.2 A14B. Danach „Hochskalieren ×2“ (RelayVSR). Ohne Ton, 16 fps."
+            "Wan 2.2 A14B. Ohne Ton, 16 fps."
         ),
         "pros": [
             "Eine Datei für Text, Startbild sowie Start- und Endbild",
             "4 Schritte mit cfg 1, INT8-Attention vorgewählt",
-            "Danach ×2 hochskalieren",
         ],
         "cons": [
             "23,3 GB Download",
@@ -2423,6 +2417,7 @@ VIDEO_MODELS: list[dict[str, Any]] = [
         "kind": "video",
         "family": "ltx23",
         "workflow": "ltx23",
+        "features": {"recommended": {"size": [1280, 704]}},
         "files": [
             {"repo": "Lightricks/LTX-2.3-nvfp4", "file": "ltx-2.3-22b-dev-nvfp4.safetensors",
              "target": "checkpoints"},
@@ -3278,7 +3273,7 @@ def _variant(models: list[dict[str, Any]], source_id: str, new_id: str, swap: di
     models.insert(index + 1, entry)
 
 
-_AMD_NOTE = ("Auf AMD noch ungetestet (Rückmeldungen über „Problem melden“ helfen). Auf NVIDIA-Karten ist die "
+_AMD_NOTE = ("Auf Radeons noch wenig getestet (Rückmeldungen über „Problem melden“ helfen). Auf NVIDIA-Karten ist die "
              "NVFP4- bzw. INT8-Fassung die bessere Wahl.")
 _KREA_TE_FP8 = ("Comfy-Org/Krea-2", "text_encoders/qwen3vl_4b_fp8_scaled.safetensors")
 
@@ -3293,7 +3288,7 @@ _variant(
         "(RDNA4) rechnet FP8 in Hardware; auf 16 GB lädt ComfyUI einen Teil aus dem Arbeitsspeicher nach. Prompt und "
         "Einstellungen wie bei der NVFP4-Fassung (50 Schritte, cfg 4).\n\n" + _AMD_NOTE),
     pros=["FP8 rechnet auf Radeon RX 9000 in Hardware", "Apache-2.0"],
-    cons=["20,4 GB: auf 16 GB lädt ComfyUI Teile nach", "Auf AMD ungetestet"],
+    cons=["20,4 GB: auf 16 GB lädt ComfyUI Teile nach", "Auf Radeons noch wenig getestet"],
 )
 _variant(
     IMAGE_MODELS, "flux3-klein-int8", "flux3-klein-bf16",
@@ -3310,7 +3305,7 @@ _variant(
         "hinterlegen.\n\n" + _AMD_NOTE),
     pros=["Volle Genauigkeit, passt in 16 GB", "Keine Sonderkernel nötig"],
     cons=["Doppelt so groß wie INT8", "Repo gesperrt: Lizenz auf Hugging Face annehmen und Token hinterlegen",
-          "Auf AMD ungetestet"],
+          "Auf Radeons noch wenig getestet"],
 )
 _variant(
     IMAGE_MODELS, "krea2-turbo-int8", "krea2-turbo-fp8",
@@ -3325,7 +3320,7 @@ _variant(
         "wie bei der NVFP4-Fassung (Bildausschnitt nennen).\n\nLizenz: Krea 2 Community License — siehe "
         "Warnhinweis.\n\n" + _AMD_NOTE),
     pros=["FP8 rechnet auf Radeon RX 9000 in Hardware", "Passt in 16 GB"],
-    cons=["Community-Lizenz: kommerziell nur unter 1 Mio. US-$ Umsatz, Prüfpflicht, kündbar", "Auf AMD ungetestet"],
+    cons=["Community-Lizenz: kommerziell nur unter 1 Mio. US-$ Umsatz, Prüfpflicht, kündbar", "Auf Radeons noch wenig getestet"],
 )
 _variant(
     IMAGE_MODELS, "moss-image-sft-int8", "moss-image-sft-bf16",
@@ -3338,7 +3333,7 @@ _variant(
         "ohne Sonderkernel und passt in 16 GB. Schrift und Layout im Bild unter Apache-2.0; Einstellungen wie bei "
         "der INT8-Fassung (50 Schritte, cfg 3).\n\n" + _AMD_NOTE),
     pros=["Apache-2.0, ohne Umsatzgrenze verkaufbar", "Volle Genauigkeit, passt in 16 GB"],
-    cons=["Fast doppelt so groß wie INT8", "Auf AMD ungetestet"],
+    cons=["Fast doppelt so groß wie INT8", "Auf Radeons noch wenig getestet"],
 )
 _variant(
     UPSCALE_MODELS, "seedvr2-7b-int8", "seedvr2-7b-fp8",
@@ -3350,7 +3345,7 @@ _variant(
         "Dasselbe Modell wie `seedvr2-7b-nvfp4`, in Comfy-Orgs FP8-Fassung (e4m3fn, 8,2 GB). Radeon RX 9000 (RDNA4) "
         "rechnet FP8 in Hardware.\n\n" + _AMD_NOTE),
     pros=["FP8 rechnet auf Radeon RX 9000 in Hardware", "Apache-2.0"],
-    cons=["Auf AMD ungetestet"],
+    cons=["Auf Radeons noch wenig getestet"],
 )
 
 
@@ -3430,7 +3425,7 @@ VIDEO_UPSCALE_MODELS: list[dict[str, Any]] = [
                  "Bei schneller Bewegung (fliegende Steine, Kameraflug) rundete es Kanten, schärfte sie zu stark nach, "
                  "machte Objekte unscharf und erfand Inhalte (Pflanzen auf Schutt); nicht als Weg zu 1080p",
                  "Eingang höchstens 1920 × 1088, die Länge je Durchgang hängt von der Größe ab (1080p: 5 s)",
-                 "Auf AMD ungetestet"],
+                 "Auf Radeons noch wenig getestet"],
     },
 ]
 
@@ -3681,7 +3676,7 @@ VULKAN_VIDEO_MODELS: list[dict[str, Any]] = [
             "dem früheren Wert 3 verschmierten Beine und Körper."
         ),
         "pros": [
-            "Das einzige Videomodell mit Startbild auf diesen Karten",
+            "Nimmt ein Startbild, auch auf Rechnern mit 16 GB Arbeitsspeicher",
             "Schneller als Wan 2.1 1.3B",
             "Apache-2.0, auch kommerziell frei",
         ],
@@ -3775,12 +3770,11 @@ KIND_LABELS = {"image": "Bild", "audio": "Audio", "speech": "Sprache", "video": 
 # ältere Karten entpacken es Schicht für Schicht und sind deutlich langsamer — dort
 # INT8-Fassungen, die ab RTX 20 nativ laufen.
 # LTX-2.5 ist das empfohlene Videomodell (Nutzerwunsch 24.10.2026).
+_SOUND_GOOD = ["stable-audio-3-medium", "stable-audio-open-1.0", "qwen3-tts-1.7b", "chatterbox-multilingual-v3"]
 RECOMMENDED_FP4 = ["qwen-image-2512-nvfp4", "flux3-klein-nvfp4", "krea2-turbo-nvfp4", "moss-image-sft-int8",
-                   "ltx25-distilled-nvfp4", "seedvr2-7b-nvfp4", "talkinghead-ampixa",
-                   "qwen3-tts-1.7b", "chatterbox-multilingual-v3"]
+                   "ltx25-distilled-nvfp4", "seedvr2-7b-nvfp4", "talkinghead-ampixa", *_SOUND_GOOD]
 RECOMMENDED_OLDER = ["qwen-image-2512-int8", "flux3-klein-int8", "krea2-turbo-int8", "moss-image-sft-int8",
-                     "z-image-int8", "ltx25-distilled-int8", "seedvr2-7b-int8", "talkinghead-ampixa",
-                     "qwen3-tts-1.7b", "chatterbox-multilingual-v3"]
+                     "z-image-int8", "ltx25-distilled-int8", "seedvr2-7b-int8", "talkinghead-ampixa", *_SOUND_GOOD]
 # W4A8 statt INT8 (seit 1.8.0) auf RTX 30/40 (ab compute capability 8.0, ohne FP4), wenn die INT8-Fassung nicht in den
 # Grafikspeicher passt (registry._w4a8_swap): 4-Bit-Gewichte, gerechnet mit denselben INT8-Kernen. Gemessen auf der RTX
 # 5060 Ti: LTX-2.5 W4A8 so schnell wie NVFP4 (720p 60 statt 62 s, 1080p 170 statt 172 s), gleichwertiges Bild; laut
@@ -3789,8 +3783,33 @@ W4A8_TWINS = {"ltx25-distilled-int8": "ltx25-distilled-w4a8"}
 # Radeon RX 9000 (RDNA4) ab 16 GB: FP8 in Hardware, bf16 wo es kein FP8 gibt (siehe „Fassungen für AMD Radeon“).
 # Z-Image in bf16 (12,3 GB) statt INT8; LTX-2.5 gibt es offiziell nur in bf16 (42 GB), INT8 und NVFP4 -- INT8 bleibt.
 RECOMMENDED_AMD_RDNA4 = ["qwen-image-2512-fp8", "flux3-klein-bf16", "krea2-turbo-fp8", "moss-image-sft-bf16",
-                         "z-image", "ltx25-distilled-int8", "seedvr2-7b-fp8", "talkinghead-ampixa",
-                         "qwen3-tts-1.7b", "chatterbox-multilingual-v3"]
+                         "z-image", "ltx25-distilled-int8", "seedvr2-7b-fp8", "talkinghead-ampixa", *_SOUND_GOOD]
+
+# Rangfolge der Modellfamilien je Zweck, die gemessen beste zuerst, dahinter die Fassungen für die Vulkan-Engine (seit
+# 1.9.16 eine Liste für alle, die selbst wählen: aktives Modell, neue Szenen, beide Assistenten; bis dahin hatte jede
+# Stelle ihre eigene, und auf Vulkan-Karten kam im Studio Wan 2.1 ohne Ton statt LTX-2.5). Was auf der Karte nicht
+# rechnet, überspringt registry.best_model; die Oberfläche bekommt den Rang je Modell mit (ModelInfo.rank).
+PREFERRED: dict[str, tuple[str, ...]] = {
+    "image": ("qwenimage", "flux3", "krea2", "moss_image", "flux3_gguf", "flux2_klein", "zimage_turbo", "sdxl"),
+    "start_images": ("flux3", "flux3_gguf", "flux2_klein", "qwenimage", "krea2", "moss_image", "zimage_turbo"),
+    "video": ("ltx25", "ltx25_gguf", "wan22", "wan22_gguf", "wan"),
+    "music": ("stable_audio3", "stable_audio"),
+    "sfx": ("stable_audio", "stable_audio3"),
+    "speech": ("qwen3_tts", "chatterbox"),
+    "3d": ("trellis2", "triposg"),
+    "photo": ("seedvr2",),
+}
+PURPOSE_KIND = {"image": "image", "start_images": "image", "video": "video", "music": "audio", "sfx": "audio",
+                "speech": "speech", "3d": "3d", "photo": "upscale"}
+# Zweck, nach dem das aktive Modell einer Kategorie fällt, solange niemand eins gewählt hat (Ton ohne Länge: Geräusch)
+ACTIVE_PURPOSE = {"image": "image", "video": "video", "audio": "sfx", "speech": "speech", "3d": "3d", "upscale": "photo"}
+# Nie von selbst: Entwurfs- und Base-Fassungen
+DRAFT_ONLY = ("qwen-image-2512-lightning", "flux3-klein-base")
+# Nur für einen Zweck gemacht: das kleine Geräuschmodell macht keine Musik (Familie stable_audio wie Stable Audio Open)
+NOT_AUTO_FOR: dict[str, tuple[str, ...]] = {"music": ("stable-audio-3-small-sfx-gguf",)}
+# Rechnet ein typischer Auftrag hier länger als das (Sekunden, hardware.estimates), geht das nächste Modell der Rangfolge
+# vor: Qwen-Image INT8 läge auf einer RX 7600 mit 8 GB bei rund 20 min je Bild, FLUX.2 Klein über Vulkan bei einer Minute.
+CEILING_S = {"video": 1800, "image": 600, "start_images": 300, "music": 600, "sfx": 300, "speech": 300}
 
 # Karten ohne CUDA und ROCm (aeltere Radeons RX 5000/Vega/Polaris, Intel; GitHub-Issue #3, registry._no_rocm_advice).
 # Seit 0.5.35 rechnen Bilder (SDXL) und Videos (Wan 2.1 1.3B) ueber die Vulkan-Engine (sdcpp.py); DirectML (0.5.33,
@@ -3798,9 +3817,9 @@ RECOMMENDED_AMD_RDNA4 = ["qwen-image-2512-fp8", "flux3-klein-bf16", "krea2-turbo
 # Gemessen auf der RTX 5060 Ti mit dem Budget einer 8-GB-Karte und ohne ihre Matrix-Einheiten, wie eine RX 5700 XT
 # (notizen/gpu.md). Wert: Hinweis unter der Modellwahl (DE, EN).
 _VK_SDXL = ("Läuft über Vulkan (stable-diffusion.cpp). Auf einer Vergleichskarte ohne Matrix-Einheiten: 1024 × 1024 "
-            "mit 28 Schritten in rund 1 min; ältere Radeons brauchen länger.",
+            "mit 28 Schritten in rund 1 min; langsamere Karten brauchen länger.",
             "Runs through Vulkan (stable-diffusion.cpp). On a comparison card without matrix units: 1024 × 1024 "
-            "with 28 steps in about 1 min; older Radeons take longer.")
+            "with 28 steps in about 1 min; slower cards take longer.")
 VULKAN_GOOD: dict[str, tuple[str, str]] = {
     "juggernaut-xl-v9": _VK_SDXL, "sdxl-base": _VK_SDXL, "illustrious-xl": _VK_SDXL, "pony-v6-xl": _VK_SDXL,
     "noobai-xl-v1.1": _VK_SDXL,
@@ -3832,35 +3851,47 @@ VULKAN_MIN_RAM_GB: dict[str, int] = {"ltx25-distilled-gguf": 32}
 VULKAN_SDCPP_ADVICE: dict[str, tuple[str, str, bool]] = {
     "flux2-klein-4b-gguf": (
         "Läuft über Vulkan (stable-diffusion.cpp). Auf einer Vergleichskarte ohne Matrix-Einheiten und FP16: "
-        "1024 × 1024 in 20 s, mit Referenzbild in 38 s; ältere Radeons brauchen länger.",
+        "1024 × 1024 in 20 s, mit Referenzbild in 38 s; langsamere Karten brauchen länger.",
         "Runs through Vulkan (stable-diffusion.cpp). On a comparison card without matrix units and FP16: "
-        "1024 × 1024 in 20 s, with a reference image in 38 s; older Radeons take longer.", True),
+        "1024 × 1024 in 20 s, with a reference image in 38 s; slower cards take longer.", True),
     "zimage-turbo-gguf": (
         "Läuft über Vulkan (stable-diffusion.cpp). Auf einer Vergleichskarte ohne Matrix-Einheiten und FP16: "
-        "1024 × 1024 in 59 s; ältere Radeons brauchen länger.",
+        "1024 × 1024 in 59 s; langsamere Karten brauchen länger.",
         "Runs through Vulkan (stable-diffusion.cpp). On a comparison card without matrix units and FP16: "
-        "1024 × 1024 in 59 s; older Radeons take longer.", True),
+        "1024 × 1024 in 59 s; slower cards take longer.", True),
     "flux3-klein-gguf": (
         "Langsam auf dieser Karte. Läuft über Vulkan (stable-diffusion.cpp): auf einer Vergleichskarte ohne "
-        "Matrix-Einheiten und FP16 1024 × 1024 in 91 s, mit Referenzbild in 4 min; ältere Radeons brauchen länger. "
+        "Matrix-Einheiten und FP16 1024 × 1024 in 91 s, mit Referenzbild in 4 min; langsamere Karten brauchen länger. "
         "Schneller: FLUX.2 Klein 4B (Vulkan).",
         "Slow on this card. Runs through Vulkan (stable-diffusion.cpp): on a comparison card without matrix units and "
-        "FP16, 1024 × 1024 in 91 s, with a reference image in 4 min; older Radeons take longer. Faster: FLUX.2 Klein 4B "
+        "FP16, 1024 × 1024 in 91 s, with a reference image in 4 min; slower cards take longer. Faster: FLUX.2 Klein 4B "
         "(Vulkan).", False),
     "wan22-ti2v-5b-gguf": (
         "Langsam auf dieser Karte. Läuft über die Vulkan-Engine (stable-diffusion.cpp) und nimmt ein Startbild: 2 s "
-        "Video in 832 × 480 in rund 10 min auf einer Vergleichskarte ohne Matrix-Einheiten und FP16; ältere Radeons "
-        "brauchen länger.",
+        "Video in 832 × 480 in rund 10 min auf einer Vergleichskarte ohne Matrix-Einheiten und FP16; langsamere "
+        "Karten brauchen länger.",
         "Slow on this card. Runs through the Vulkan engine (stable-diffusion.cpp) and takes a start image: 2 s of video "
-        "at 832 × 480 in about 10 min on a comparison card without matrix units and FP16; older Radeons take longer.",
+        "at 832 × 480 in about 10 min on a comparison card without matrix units and FP16; slower cards take longer.",
         True),
     "ltx25-distilled-gguf": (
         "Video mit Ton über die Vulkan-Engine (stable-diffusion.cpp), mit Startbild oder aus Text: 2 s in 832 × 480 in "
-        "rund 2½ min auf einer Vergleichskarte ohne Matrix-Einheiten und FP16; ältere Radeons brauchen länger. Braucht "
+        "rund 2½ min auf einer Vergleichskarte ohne Matrix-Einheiten und FP16; langsamere Karten brauchen länger. Braucht "
         "rund 26 GB Arbeitsspeicher.",
         "Video with sound through the Vulkan engine (stable-diffusion.cpp), from a start image or text: 2 s at "
-        "832 × 480 in about 2½ min on a comparison card without matrix units and FP16; older Radeons take longer. Needs "
+        "832 × 480 in about 2½ min on a comparison card without matrix units and FP16; slower cards take longer. Needs "
         "about 26 GB of system RAM.", True),
+}
+# Ab so viel Grafikspeicher (GB) anderer Hinweis, und das Modell gehört zu den empfohlenen (seit 1.9.16): FLUX 3 hält Figuren
+# mit Referenzbildern besser als die 4B-Fassung. Diese Karten rechnen FP16 und müssen nichts auslagern; geschätzt sind auf
+# einer Arc Pro B70 rund 70 s, auf einer A770 rund 80 s je Bild in 1024 × 1024 (hardware.VULKAN_REF).
+VULKAN_ADVICE_LARGE: dict[str, tuple[float, str, str]] = {
+    "flux3-klein-gguf": (
+        15.0,
+        "Läuft über Vulkan (stable-diffusion.cpp) und hält Figuren mit Referenzbildern am besten. Auf einer Vergleichskarte "
+        "ohne Matrix-Einheiten und FP16 1024 × 1024 in 91 s, mit Referenzbild in 4 min. Schneller: FLUX.2 Klein 4B (Vulkan).",
+        "Runs through Vulkan (stable-diffusion.cpp) and keeps characters best with reference images. On a comparison card "
+        "without matrix units and FP16, 1024 × 1024 in 91 s, with a reference image in 4 min. Faster: FLUX.2 Klein 4B "
+        "(Vulkan)."),
 }
 
 # Repos, deren Lizenz auf Hugging Face erst angenommen werden muss (Stand 26.10.2026, alle mit Sofortfreigabe).

@@ -3,6 +3,7 @@ import { api, fileUrl, type Asset, type ModelInfo, type ServerEvent, type VhsAiS
 import { Recommendations } from '../components/Recommendations'
 import type { Downloads } from '../downloads'
 import { t } from '../i18n'
+import { decimal } from '../studio/time'
 
 // VHS-Bereich (seit 0.5.16, Nutzer 28.10.2026: „einen neuen Bereich, der das VHS-Video mit der KI entrauscht,
 // stabilisiert und aufbessert“, „es braucht nur Aufwertungswerkzeuge“). Server: server/nvai/vhs.py, vhs_tools.py.
@@ -191,8 +192,8 @@ export function VhsPanel({ event, downloads, onShowModels }: Props) {
   }, [jobId, loadResults])
 
   const installedUpscaler = upscalers.find((m) => m.installed)
-  const seedvr2 = upscalers.find((m) => m.id === 'seedvr2-7b-nvfp4') ?? upscalers[0]
-  const rife = interps.find((m) => m.id === 'rife-4.26') ?? interps[0]
+  const seedvr2 = upscalers.find((m) => m.recommended && m.usable !== false && m.id.startsWith('seedvr2-7b')) ?? upscalers.find((m) => m.usable !== false)
+  const rife = interps.find((m) => m.id === 'rife-4.26' && m.usable !== false) ?? interps.find((m) => m.usable !== false)
   const seconds = analysis?.info.seconds ?? 0
   const est = useMemo(() => (analysis && s ? estimate(analysis, s, seconds) : null), [analysis, s, seconds])
   const estPreview = useMemo(() => (analysis && s ? estimate(analysis, s, Math.min(PREVIEW_SECONDS, seconds)) : null),
@@ -484,7 +485,7 @@ export function VhsPanel({ event, downloads, onShowModels }: Props) {
               {!installedUpscaler && seedvr2 && (
                 <div className="restore-sub">
                   <button className="btn small" onClick={() => downloads.start(seedvr2.id).catch((e) => setError(String(e)))}>
-                    {t(`⬇ SeedVR2 laden (${seedvr2.size_gb} GB) für die KI`, `⬇ Download SeedVR2 (${seedvr2.size_gb} GB) for the AI`)}
+                    {t(`⬇ SeedVR2 laden (${decimal(String(seedvr2.size_gb))} GB) für die KI`, `⬇ Download SeedVR2 (${decimal(String(seedvr2.size_gb))} GB) for the AI`)}
                   </button>
                   <button className="btn small ghost" onClick={onShowModels}>{t('Modelle', 'Models')}</button>
                 </div>

@@ -3,6 +3,7 @@ import {
   api, LORA_BASE_LABEL, type CivitaiCheck, type CivitaiResult, type ModelInfo,
 } from '../api'
 import { locale, t } from '../i18n'
+import { decimal } from '../studio/time'
 
 interface Props {
   catalog: ModelInfo[]
@@ -76,8 +77,8 @@ export function CivitaiSearch({ catalog, onQueued }: Props) {
   const download = async (r: CivitaiResult, c: CivitaiCheck) => {
     try {
       await api.downloadCivitai(r, c.family ?? r.lora_base ?? '', r.trigger || c.trigger || '')
-      onQueued(t(`${r.name} wird geladen (${r.size_gb} GB) — erscheint unter „LoRA“.`,
-        `${r.name} is downloading (${r.size_gb} GB) — it will appear under “LoRA”.`))
+      onQueued(t(`${r.name} wird geladen (${decimal(String(r.size_gb))} GB) — erscheint unter „LoRA“.`,
+        `${r.name} is downloading (${decimal(String(r.size_gb))} GB) — it will appear under “LoRA”.`))
     } catch (e) {
       setError(String(e))
     }

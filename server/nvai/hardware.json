@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-14",
+ "generated": "2026-12-22",
  "devices": [
   {
    "id": "rtx-5090",
@@ -2120,28 +2120,25 @@
     48
    ],
    "bandwidth_gbs": 960,
-   "fp16_tflops": 182.1,
+   "fp16_tflops": 364.3,
    "fp16acc_tflops": 364.3,
    "int8_tops": 728.5,
-   "fp8_tflops": 364.3,
+   "fp8_tflops": 728.5,
    "fp4_tflops": null,
    "neural_accel": null,
    "gpu_cores": 142,
    "units": "SM",
    "tgp_w": 300,
    "year": 2022,
-   "tflops_basis": "datasheet_derived (1457 TFLOPS FP8 sparse; GeForce-style half-rate FP32 accumulate assumed)",
+   "tflops_basis": "sm_boost_calc (full-rate FP32 accumulate, RTX PRO Blackwell whitepaper v1.1 table 4)",
    "sources": [
     "https://www.nvidia.com/en-us/products/workstations/rtx-6000/",
     "https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/rtx-6000/proviz-print-rtx6000-datasheet-web-2504660.pdf",
     "https://images.nvidia.com/aem-dam/Solutions/geforce/ada/nvidia-ada-gpu-architecture.pdf",
-    "https://developer.nvidia.com/cuda-gpus"
+    "https://developer.nvidia.com/cuda-gpus",
+    "https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/pdf/NVIDIA-RTX-Blackwell-PRO-GPU-Architecture-v1_1.pdf"
    ],
-   "uncertain": [
-    "fp16_tflops",
-    "fp8_tflops",
-    "int8_tops"
-   ]
+   "uncertain": []
   },
   {
    "id": "rtx-a6000",
@@ -2197,28 +2194,24 @@
     20
    ],
    "bandwidth_gbs": 360,
-   "fp16_tflops": 53.5,
+   "fp16_tflops": 106.9,
    "fp16acc_tflops": 106.9,
    "int8_tops": 213.8,
-   "fp8_tflops": 106.9,
+   "fp8_tflops": 213.8,
    "fp4_tflops": null,
    "neural_accel": null,
    "gpu_cores": 48,
    "units": "SM",
    "tgp_w": 130,
    "year": 2023,
-   "tflops_basis": "datasheet_derived (427.6 TFLOPS FP8 sparse per product page; datasheet says 327.6)",
+   "tflops_basis": "sm_boost_calc (full-rate FP32 accumulate, RTX PRO Blackwell whitepaper v1.1 table 4)",
    "sources": [
     "https://www.nvidia.com/en-us/products/workstations/rtx-4000/",
     "https://www.nvidia.com/content/dam/en-zz/Solutions/products/workstations/nvidia-rtx-4000-datasheet.pdf",
-    "https://developer.nvidia.com/cuda-gpus"
+    "https://developer.nvidia.com/cuda-gpus",
+    "https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/pdf/NVIDIA-RTX-Blackwell-PRO-GPU-Architecture-v1_1.pdf"
    ],
-   "uncertain": [
-    "fp16_tflops",
-    "fp16acc_tflops",
-    "fp8_tflops",
-    "int8_tops"
-   ]
+   "uncertain": []
   },
   {
    "id": "rtx-a4000",
@@ -4300,6 +4293,2278 @@
     "fp16_tflops"
    ],
    "apple_ai_claim": "Apple: nearly 30% more peak GPU compute for AI than M5, more than 8x vs M1; no TFLOPS published"
+  },
+  {
+   "id": "rtx-3050-laptop",
+   "name": "NVIDIA GeForce RTX 3050 Laptop GPU",
+   "match": [
+    "rtx 3050 laptop"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": true,
+   "arch": "Ampere",
+   "compute_cap": 8.6,
+   "memory_gb": [
+    4
+   ],
+   "bandwidth_gbs": 192,
+   "fp32_tflops": 7.13,
+   "fp16_tflops": 14.3,
+   "fp16acc_tflops": 28.5,
+   "int8_tops": 57.0,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 16,
+   "units": "SM",
+   "tgp_w": 80,
+   "year": 2021,
+   "tflops_basis": "sm_boost_calc (16 SM x 1740 MHz, highest TGP)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_RTX_30_series ; https://www.nvidia.com/en-us/geforce/laptops/compare/30-series/ ; https://www.nvidia.com/en-us/geforce/laptops/30-series/"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "rtx-3050-6gb-laptop",
+   "name": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+   "match": [
+    "rtx 3050 6gb laptop"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": true,
+   "arch": "Ampere",
+   "compute_cap": 8.6,
+   "memory_gb": [
+    6
+   ],
+   "bandwidth_gbs": 144,
+   "fp32_tflops": 7.64,
+   "fp16_tflops": 15.3,
+   "fp16acc_tflops": 30.6,
+   "int8_tops": 61.1,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 20,
+   "units": "SM",
+   "tgp_w": 80,
+   "year": 2022,
+   "tflops_basis": "sm_boost_calc (20 SM x 1492 MHz, highest TGP)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_RTX_30_series ; https://www.notebookcheck.net/GeForce-RTX-3070-Ti-Laptop-GPU-vs-GeForce-840M-vs-GeForce-RTX-3050-6GB-Laptop-GPU_11120_5073_11576.247598.0.html ; https://www.nvidia.com/en-us/geforce/laptops/30-series/"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "rtx-3050-ti-laptop",
+   "name": "NVIDIA GeForce RTX 3050 Ti Laptop GPU",
+   "match": [
+    "rtx 3050 ti laptop"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": true,
+   "arch": "Ampere",
+   "compute_cap": 8.6,
+   "memory_gb": [
+    4
+   ],
+   "bandwidth_gbs": 192,
+   "fp32_tflops": 8.68,
+   "fp16_tflops": 17.4,
+   "fp16acc_tflops": 34.7,
+   "int8_tops": 69.4,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 20,
+   "units": "SM",
+   "tgp_w": 80,
+   "year": 2021,
+   "tflops_basis": "sm_boost_calc (20 SM x 1695 MHz, highest TGP)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_RTX_30_series ; https://www.nvidia.com/en-us/geforce/laptops/compare/30-series/ ; https://www.nvidia.com/en-us/geforce/laptops/30-series/"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "rtx-3060-laptop",
+   "name": "NVIDIA GeForce RTX 3060 Laptop GPU",
+   "match": [
+    "rtx 3060 laptop"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": true,
+   "arch": "Ampere",
+   "compute_cap": 8.6,
+   "memory_gb": [
+    6
+   ],
+   "bandwidth_gbs": 336,
+   "fp32_tflops": 13.08,
+   "fp16_tflops": 26.2,
+   "fp16acc_tflops": 52.3,
+   "int8_tops": 104.6,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 30,
+   "units": "SM",
+   "tgp_w": 115,
+   "year": 2021,
+   "tflops_basis": "sm_boost_calc (30 SM x 1703 MHz, highest TGP)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_RTX_30_series ; https://www.nvidia.com/en-us/geforce/laptops/compare/30-series/ ; https://www.nvidia.com/en-us/geforce/laptops/30-series/"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "rtx-3070-laptop",
+   "name": "NVIDIA GeForce RTX 3070 Laptop GPU",
+   "match": [
+    "rtx 3070 laptop"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": true,
+   "arch": "Ampere",
+   "compute_cap": 8.6,
+   "memory_gb": [
+    8
+   ],
+   "bandwidth_gbs": 448,
+   "fp32_tflops": 16.59,
+   "fp16_tflops": 33.2,
+   "fp16acc_tflops": 66.4,
+   "int8_tops": 132.7,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 40,
+   "units": "SM",
+   "tgp_w": 125,
+   "year": 2021,
+   "tflops_basis": "sm_boost_calc (40 SM x 1620 MHz, highest TGP)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_RTX_30_series ; https://www.nvidia.com/en-us/geforce/laptops/compare/30-series/ ; https://www.nvidia.com/en-us/geforce/laptops/30-series/"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "rtx-3070-ti-laptop",
+   "name": "NVIDIA GeForce RTX 3070 Ti Laptop GPU",
+   "match": [
+    "rtx 3070 ti laptop"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": true,
+   "arch": "Ampere",
+   "compute_cap": 8.6,
+   "memory_gb": [
+    8
+   ],
+   "bandwidth_gbs": 448,
+   "fp32_tflops": 17.49,
+   "fp16_tflops": 35.0,
+   "fp16acc_tflops": 69.9,
+   "int8_tops": 139.9,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 46,
+   "units": "SM",
+   "tgp_w": 125,
+   "year": 2022,
+   "tflops_basis": "sm_boost_calc (46 SM x 1485 MHz, highest TGP)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_RTX_30_series ; https://www.nvidia.com/en-us/geforce/laptops/compare/30-series/ ; https://www.nvidia.com/en-us/geforce/laptops/30-series/ ; https://www.notebookcheck.net/GeForce-RTX-3070-Ti-Laptop-GPU-vs-GeForce-840M-vs-GeForce-RTX-3050-6GB-Laptop-GPU_11120_5073_11576.247598.0.html"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "rtx-3080-laptop",
+   "name": "NVIDIA GeForce RTX 3080 Laptop GPU",
+   "match": [
+    "rtx 3080 laptop"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": true,
+   "arch": "Ampere",
+   "compute_cap": 8.6,
+   "memory_gb": [
+    8,
+    16
+   ],
+   "bandwidth_gbs": 448,
+   "fp32_tflops": 21.01,
+   "fp16_tflops": 42.0,
+   "fp16acc_tflops": 84.0,
+   "int8_tops": 168.1,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 48,
+   "units": "SM",
+   "tgp_w": 150,
+   "year": 2021,
+   "tflops_basis": "sm_boost_calc (48 SM x 1710 MHz, highest TGP)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_RTX_30_series ; https://www.nvidia.com/en-us/geforce/laptops/compare/30-series/ ; https://www.nvidia.com/en-us/geforce/laptops/30-series/"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "rtx-3080-ti-laptop",
+   "name": "NVIDIA GeForce RTX 3080 Ti Laptop GPU",
+   "match": [
+    "rtx 3080 ti laptop"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": true,
+   "arch": "Ampere",
+   "compute_cap": 8.6,
+   "memory_gb": [
+    16
+   ],
+   "bandwidth_gbs": 512,
+   "fp32_tflops": 23.61,
+   "fp16_tflops": 47.2,
+   "fp16acc_tflops": 94.4,
+   "int8_tops": 188.9,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 58,
+   "units": "SM",
+   "tgp_w": 150,
+   "year": 2022,
+   "tflops_basis": "sm_boost_calc (58 SM x 1590 MHz, highest TGP)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_RTX_30_series ; https://www.nvidia.com/en-us/geforce/laptops/compare/30-series/ ; https://www.nvidia.com/en-us/geforce/laptops/30-series/"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "rtx-2050-laptop",
+   "name": "NVIDIA GeForce RTX 2050 Laptop GPU",
+   "match": [
+    "rtx 2050"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": true,
+   "arch": "Ampere",
+   "compute_cap": 8.6,
+   "memory_gb": [
+    4
+   ],
+   "bandwidth_gbs": 112,
+   "fp32_tflops": 6.05,
+   "fp16_tflops": 12.1,
+   "fp16acc_tflops": 24.2,
+   "int8_tops": 48.4,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 16,
+   "units": "SM",
+   "tgp_w": 45,
+   "year": 2021,
+   "tflops_basis": "sm_boost_calc (16 SM x 1477 MHz, highest TGP)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_RTX_20_series"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-1660-ti",
+   "name": "NVIDIA GeForce GTX 1660 Ti",
+   "match": [
+    "gtx 1660 ti"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Turing (no tensor cores)",
+   "compute_cap": 7.5,
+   "memory_gb": [
+    6
+   ],
+   "bandwidth_gbs": 288,
+   "fp32_tflops": 5.44,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 24,
+   "units": "SM",
+   "tgp_w": 120,
+   "year": 2019,
+   "tflops_basis": "fp32 shader throughput (no tensor cores; ComfyUI computes these cards in FP32)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_16_series ; https://www.nvidia.com/en-us/geforce/graphics-cards/compare/"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-1660-super",
+   "name": "NVIDIA GeForce GTX 1660 SUPER",
+   "match": [
+    "gtx 1660 super"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Turing (no tensor cores)",
+   "compute_cap": 7.5,
+   "memory_gb": [
+    6
+   ],
+   "bandwidth_gbs": 336,
+   "fp32_tflops": 5.03,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 22,
+   "units": "SM",
+   "tgp_w": 125,
+   "year": 2019,
+   "tflops_basis": "fp32 shader throughput (no tensor cores; ComfyUI computes these cards in FP32)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_16_series ; https://www.nvidia.com/en-us/geforce/graphics-cards/compare/"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-1660",
+   "name": "NVIDIA GeForce GTX 1660",
+   "match": [
+    "gtx 1660"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Turing (no tensor cores)",
+   "compute_cap": 7.5,
+   "memory_gb": [
+    6
+   ],
+   "bandwidth_gbs": 192,
+   "fp32_tflops": 5.03,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 22,
+   "units": "SM",
+   "tgp_w": 120,
+   "year": 2019,
+   "tflops_basis": "fp32 shader throughput (no tensor cores; ComfyUI computes these cards in FP32)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_16_series ; https://www.nvidia.com/en-us/geforce/graphics-cards/compare/"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-1650-super",
+   "name": "NVIDIA GeForce GTX 1650 SUPER",
+   "match": [
+    "gtx 1650 super"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Turing (no tensor cores)",
+   "compute_cap": 7.5,
+   "memory_gb": [
+    4
+   ],
+   "bandwidth_gbs": 192,
+   "fp32_tflops": 4.42,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 20,
+   "units": "SM",
+   "tgp_w": 100,
+   "year": 2019,
+   "tflops_basis": "fp32 shader throughput (no tensor cores; ComfyUI computes these cards in FP32)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_16_series ; https://www.nvidia.com/en-us/geforce/graphics-cards/compare/"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-1650",
+   "name": "NVIDIA GeForce GTX 1650",
+   "match": [
+    "gtx 1650"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Turing (no tensor cores)",
+   "compute_cap": 7.5,
+   "memory_gb": [
+    4
+   ],
+   "bandwidth_gbs": 128,
+   "fp32_tflops": 2.98,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 14,
+   "units": "SM",
+   "tgp_w": 75,
+   "year": 2019,
+   "tflops_basis": "fp32 shader throughput (no tensor cores; ComfyUI computes these cards in FP32)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_16_series ; https://www.nvidia.com/en-us/geforce/graphics-cards/compare/"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-1630",
+   "name": "NVIDIA GeForce GTX 1630",
+   "match": [
+    "gtx 1630"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Turing (no tensor cores)",
+   "compute_cap": 7.5,
+   "memory_gb": [
+    4
+   ],
+   "bandwidth_gbs": 96,
+   "fp32_tflops": 1.83,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 8,
+   "units": "SM",
+   "tgp_w": 75,
+   "year": 2022,
+   "tflops_basis": "fp32 shader throughput (no tensor cores; ComfyUI computes these cards in FP32)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_16_series ; https://www.nvidia.com/en-us/geforce/graphics-cards/compare/"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-1080-ti",
+   "name": "NVIDIA GeForce GTX 1080 Ti",
+   "match": [
+    "gtx 1080 ti"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Pascal",
+   "compute_cap": 6.1,
+   "memory_gb": [
+    11
+   ],
+   "bandwidth_gbs": 484,
+   "fp32_tflops": 11.34,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 28,
+   "units": "SM",
+   "tgp_w": 250,
+   "year": 2017,
+   "tflops_basis": "fp32 shader throughput (computes through the Vulkan engine)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_10_series ; https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-1080",
+   "name": "NVIDIA GeForce GTX 1080",
+   "match": [
+    "gtx 1080"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Pascal",
+   "compute_cap": 6.1,
+   "memory_gb": [
+    8
+   ],
+   "bandwidth_gbs": 320,
+   "fp32_tflops": 8.87,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 20,
+   "units": "SM",
+   "tgp_w": 180,
+   "year": 2016,
+   "tflops_basis": "fp32 shader throughput (computes through the Vulkan engine)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_10_series ; https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units ; https://www.techpowerup.com/gpu-specs/geforce-gtx-1080.c2839"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-1070-ti",
+   "name": "NVIDIA GeForce GTX 1070 Ti",
+   "match": [
+    "gtx 1070 ti"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Pascal",
+   "compute_cap": 6.1,
+   "memory_gb": [
+    8
+   ],
+   "bandwidth_gbs": 256,
+   "fp32_tflops": 8.19,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 19,
+   "units": "SM",
+   "tgp_w": 180,
+   "year": 2017,
+   "tflops_basis": "fp32 shader throughput (computes through the Vulkan engine)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_10_series ; https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-1070",
+   "name": "NVIDIA GeForce GTX 1070",
+   "match": [
+    "gtx 1070"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Pascal",
+   "compute_cap": 6.1,
+   "memory_gb": [
+    8
+   ],
+   "bandwidth_gbs": 256,
+   "fp32_tflops": 6.46,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 15,
+   "units": "SM",
+   "tgp_w": 150,
+   "year": 2016,
+   "tflops_basis": "fp32 shader throughput (computes through the Vulkan engine)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_10_series ; https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-1060-6gb",
+   "name": "NVIDIA GeForce GTX 1060 6GB",
+   "match": [
+    "gtx 1060"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Pascal",
+   "compute_cap": 6.1,
+   "memory_gb": [
+    6
+   ],
+   "bandwidth_gbs": 192,
+   "fp32_tflops": 4.37,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 10,
+   "units": "SM",
+   "tgp_w": 120,
+   "year": 2016,
+   "tflops_basis": "fp32 shader throughput (computes through the Vulkan engine)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_10_series ; https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units ; https://www.techpowerup.com/gpu-specs/geforce-gtx-1060-6gb.c2862"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-1060-3gb",
+   "name": "NVIDIA GeForce GTX 1060 3GB",
+   "match": [
+    "gtx 1060 3gb"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Pascal",
+   "compute_cap": 6.1,
+   "memory_gb": [
+    3
+   ],
+   "bandwidth_gbs": 192,
+   "fp32_tflops": 3.94,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 9,
+   "units": "SM",
+   "tgp_w": 120,
+   "year": 2016,
+   "tflops_basis": "fp32 shader throughput (computes through the Vulkan engine)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_10_series ; https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-1050-ti",
+   "name": "NVIDIA GeForce GTX 1050 Ti",
+   "match": [
+    "gtx 1050 ti"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Pascal",
+   "compute_cap": 6.1,
+   "memory_gb": [
+    4
+   ],
+   "bandwidth_gbs": 112,
+   "fp32_tflops": 2.14,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 6,
+   "units": "SM",
+   "tgp_w": 75,
+   "year": 2016,
+   "tflops_basis": "fp32 shader throughput (computes through the Vulkan engine)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_10_series ; https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units ; https://hothardware.com/reviews/nvidia-geforce-gtx-1050--1050-ti-review?page=1"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-1050",
+   "name": "NVIDIA GeForce GTX 1050",
+   "match": [
+    "gtx 1050"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Pascal",
+   "compute_cap": 6.1,
+   "memory_gb": [
+    2
+   ],
+   "bandwidth_gbs": 112,
+   "fp32_tflops": 1.86,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 5,
+   "units": "SM",
+   "tgp_w": 75,
+   "year": 2016,
+   "tflops_basis": "fp32 shader throughput (computes through the Vulkan engine)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_10_series ; https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units ; https://hothardware.com/reviews/nvidia-geforce-gtx-1050--1050-ti-review?page=1"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-1050-3gb",
+   "name": "NVIDIA GeForce GTX 1050 3GB",
+   "match": [
+    "gtx 1050 3gb"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Pascal",
+   "compute_cap": 6.1,
+   "memory_gb": [
+    3
+   ],
+   "bandwidth_gbs": 84,
+   "fp32_tflops": 2.33,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 6,
+   "units": "SM",
+   "tgp_w": 75,
+   "year": 2018,
+   "tflops_basis": "fp32 shader throughput (computes through the Vulkan engine)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_10_series ; https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "titan-xp",
+   "name": "NVIDIA TITAN Xp",
+   "match": [
+    "titan xp"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Pascal",
+   "compute_cap": 6.1,
+   "memory_gb": [
+    12
+   ],
+   "bandwidth_gbs": 547.7,
+   "fp32_tflops": 12.15,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 30,
+   "units": "SM",
+   "tgp_w": 250,
+   "year": 2017,
+   "tflops_basis": "fp32 shader throughput (computes through the Vulkan engine)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_10_series ; https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units ; https://techpowerup.com/gpu-specs/titan-xp.c2948"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "titan-x-pascal",
+   "name": "NVIDIA TITAN X (Pascal)",
+   "match": [
+    "titan x"
+   ],
+   "exclude": [
+    "gtx titan"
+   ],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Pascal",
+   "compute_cap": 6.1,
+   "memory_gb": [
+    12
+   ],
+   "bandwidth_gbs": 480,
+   "fp32_tflops": 10.97,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 28,
+   "units": "SM",
+   "tgp_w": 250,
+   "year": 2016,
+   "tflops_basis": "fp32 shader throughput (computes through the Vulkan engine)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_GTX_10_series ; https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units ; https://techpowerup.com/gpudb/2863/titan-x-pascal"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "titan-v",
+   "name": "NVIDIA TITAN V",
+   "match": [
+    "titan v"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Volta",
+   "compute_cap": 7.0,
+   "memory_gb": [
+    12
+   ],
+   "bandwidth_gbs": 651.3,
+   "fp32_tflops": 14.9,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 80,
+   "units": "SM",
+   "tgp_w": 250,
+   "year": 2017,
+   "tflops_basis": "fp32 shader throughput (computes through the Vulkan engine)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units ; https://hothardware.com/reviews/nvidia-titan-v-volta-gv100-gpu-review?page=1"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-980-ti",
+   "name": "NVIDIA GeForce GTX 980 Ti",
+   "match": [
+    "gtx 980 ti"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Maxwell",
+   "compute_cap": 5.2,
+   "memory_gb": [
+    6
+   ],
+   "bandwidth_gbs": 336.5,
+   "fp32_tflops": 6.05,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 22,
+   "units": "SM",
+   "tgp_w": 250,
+   "year": 2015,
+   "tflops_basis": "fp32 shader throughput (computes through the Vulkan engine)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_900_series ; https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-980",
+   "name": "NVIDIA GeForce GTX 980",
+   "match": [
+    "gtx 980"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Maxwell",
+   "compute_cap": 5.2,
+   "memory_gb": [
+    4
+   ],
+   "bandwidth_gbs": 224.3,
+   "fp32_tflops": 4.98,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 16,
+   "units": "SM",
+   "tgp_w": 165,
+   "year": 2014,
+   "tflops_basis": "fp32 shader throughput (computes through the Vulkan engine)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_900_series ; https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-970",
+   "name": "NVIDIA GeForce GTX 970",
+   "match": [
+    "gtx 970"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Maxwell",
+   "compute_cap": 5.2,
+   "memory_gb": [
+    4
+   ],
+   "bandwidth_gbs": 224.3,
+   "fp32_tflops": 3.92,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 13,
+   "units": "SM",
+   "tgp_w": 145,
+   "year": 2014,
+   "tflops_basis": "fp32 shader throughput (computes through the Vulkan engine)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_900_series ; https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "gtx-960",
+   "name": "NVIDIA GeForce GTX 960",
+   "match": [
+    "gtx 960"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Maxwell",
+   "compute_cap": 5.2,
+   "memory_gb": [
+    2,
+    4
+   ],
+   "bandwidth_gbs": 112.1,
+   "fp32_tflops": 2.41,
+   "fp16_tflops": null,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 8,
+   "units": "SM",
+   "tgp_w": 120,
+   "year": 2015,
+   "tflops_basis": "fp32 shader throughput (computes through the Vulkan engine)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_900_series ; https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "quadro-rtx-4000",
+   "name": "NVIDIA Quadro RTX 4000",
+   "match": [
+    "quadro rtx 4000"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Turing",
+   "compute_cap": 7.5,
+   "memory_gb": [
+    8
+   ],
+   "bandwidth_gbs": 416,
+   "fp32_tflops": 7.1,
+   "fp16_tflops": 57.0,
+   "fp16acc_tflops": 57.0,
+   "int8_tops": 113.9,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 36,
+   "units": "SM",
+   "tgp_w": 160,
+   "year": 2018,
+   "tflops_basis": "sm_boost_calc (36 SM x 1545 MHz; TITAN RTX 130.5 TFLOPS tensor)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Quadro"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "quadro-rtx-5000",
+   "name": "NVIDIA Quadro RTX 5000",
+   "match": [
+    "quadro rtx 5000"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Turing",
+   "compute_cap": 7.5,
+   "memory_gb": [
+    16
+   ],
+   "bandwidth_gbs": 448,
+   "fp32_tflops": 11.2,
+   "fp16_tflops": 89.2,
+   "fp16acc_tflops": 89.2,
+   "int8_tops": 178.4,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 48,
+   "units": "SM",
+   "tgp_w": 265,
+   "year": 2018,
+   "tflops_basis": "sm_boost_calc (48 SM x 1815 MHz; TITAN RTX 130.5 TFLOPS tensor)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Quadro"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "quadro-rtx-6000",
+   "name": "NVIDIA Quadro RTX 6000",
+   "match": [
+    "quadro rtx 6000"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Turing",
+   "compute_cap": 7.5,
+   "memory_gb": [
+    24
+   ],
+   "bandwidth_gbs": 672,
+   "fp32_tflops": 16.3,
+   "fp16_tflops": 130.5,
+   "fp16acc_tflops": 130.5,
+   "int8_tops": 261.0,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 72,
+   "units": "SM",
+   "tgp_w": 295,
+   "year": 2018,
+   "tflops_basis": "sm_boost_calc (72 SM x 1770 MHz; TITAN RTX 130.5 TFLOPS tensor)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Quadro"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "quadro-rtx-8000",
+   "name": "NVIDIA Quadro RTX 8000",
+   "match": [
+    "quadro rtx 8000"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Turing",
+   "compute_cap": 7.5,
+   "memory_gb": [
+    48
+   ],
+   "bandwidth_gbs": 672,
+   "fp32_tflops": 16.3,
+   "fp16_tflops": 130.5,
+   "fp16acc_tflops": 130.5,
+   "int8_tops": 261.0,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 72,
+   "units": "SM",
+   "tgp_w": 295,
+   "year": 2018,
+   "tflops_basis": "sm_boost_calc (72 SM x 1770 MHz; TITAN RTX 130.5 TFLOPS tensor)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Quadro"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "titan-rtx",
+   "name": "NVIDIA TITAN RTX",
+   "match": [
+    "titan rtx"
+   ],
+   "exclude": [],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Turing",
+   "compute_cap": 7.5,
+   "memory_gb": [
+    24
+   ],
+   "bandwidth_gbs": 672,
+   "fp32_tflops": 16.31,
+   "fp16_tflops": 130.5,
+   "fp16acc_tflops": 130.5,
+   "int8_tops": 261.0,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 72,
+   "units": "SM",
+   "tgp_w": 280,
+   "year": 2018,
+   "tflops_basis": "sm_boost_calc (72 SM x 1770 MHz; TITAN RTX 130.5 TFLOPS tensor)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/GeForce_RTX_20_series"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "rtx-a2000",
+   "name": "NVIDIA RTX A2000",
+   "match": [
+    "rtx a2000"
+   ],
+   "exclude": [
+    "laptop",
+    "max-q",
+    "mobile"
+   ],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Ampere",
+   "compute_cap": 8.6,
+   "memory_gb": [
+    6,
+    12
+   ],
+   "bandwidth_gbs": 288,
+   "fp32_tflops": 7.99,
+   "fp16_tflops": 31.9,
+   "fp16acc_tflops": 31.9,
+   "int8_tops": 63.9,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 26,
+   "units": "SM",
+   "tgp_w": 70,
+   "year": 2021,
+   "tflops_basis": "sm_boost_calc (26 SM x 1200 MHz, full-rate FP32 accumulate as on the RTX A4000)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Quadro ; https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/rtx-a2000/nvidia-rtx-a2000-datasheet-1987439-r5.pdf"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "rtx-a4500",
+   "name": "NVIDIA RTX A4500",
+   "match": [
+    "rtx a4500"
+   ],
+   "exclude": [
+    "laptop",
+    "max-q",
+    "mobile"
+   ],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Ampere",
+   "compute_cap": 8.6,
+   "memory_gb": [
+    20
+   ],
+   "bandwidth_gbs": 640,
+   "fp32_tflops": 23.66,
+   "fp16_tflops": 94.6,
+   "fp16acc_tflops": 94.6,
+   "int8_tops": 189.2,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 56,
+   "units": "SM",
+   "tgp_w": 200,
+   "year": 2021,
+   "tflops_basis": "sm_boost_calc (56 SM x 1650 MHz, full-rate FP32 accumulate as on the RTX A4000)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Quadro"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "rtx-a5000",
+   "name": "NVIDIA RTX A5000",
+   "match": [
+    "rtx a5000"
+   ],
+   "exclude": [
+    "laptop",
+    "max-q",
+    "mobile"
+   ],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Ampere",
+   "compute_cap": 8.6,
+   "memory_gb": [
+    24
+   ],
+   "bandwidth_gbs": 768,
+   "fp32_tflops": 27.77,
+   "fp16_tflops": 111.1,
+   "fp16acc_tflops": 111.1,
+   "int8_tops": 222.2,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 64,
+   "units": "SM",
+   "tgp_w": 230,
+   "year": 2021,
+   "tflops_basis": "sm_boost_calc (64 SM x 1695 MHz, full-rate FP32 accumulate as on the RTX A4000)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Quadro"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "rtx-a5500",
+   "name": "NVIDIA RTX A5500",
+   "match": [
+    "rtx a5500"
+   ],
+   "exclude": [
+    "laptop",
+    "max-q",
+    "mobile"
+   ],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Ampere",
+   "compute_cap": 8.6,
+   "memory_gb": [
+    24
+   ],
+   "bandwidth_gbs": 768,
+   "fp32_tflops": 34.1,
+   "fp16_tflops": 136.4,
+   "fp16acc_tflops": 136.4,
+   "int8_tops": 272.8,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 80,
+   "units": "SM",
+   "tgp_w": 230,
+   "year": 2022,
+   "tflops_basis": "sm_boost_calc (80 SM x 1665 MHz, full-rate FP32 accumulate as on the RTX A4000)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Quadro"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "rtx-2000-ada",
+   "name": "NVIDIA RTX 2000 Ada Generation",
+   "match": [
+    "rtx 2000 ada"
+   ],
+   "exclude": [
+    "laptop",
+    "max-q",
+    "mobile"
+   ],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Ada Lovelace",
+   "compute_cap": 8.9,
+   "memory_gb": [
+    16
+   ],
+   "bandwidth_gbs": 224,
+   "fp32_tflops": 12.0,
+   "fp16_tflops": 48.0,
+   "fp16acc_tflops": 48.0,
+   "int8_tops": 96.0,
+   "fp8_tflops": 96.0,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 22,
+   "units": "SM",
+   "tgp_w": 70,
+   "year": 2024,
+   "tflops_basis": "sm_boost_calc (full-rate FP32 accumulate, RTX PRO Blackwell whitepaper v1.1 table 4)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Quadro"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "rtx-4500-ada",
+   "name": "NVIDIA RTX 4500 Ada Generation",
+   "match": [
+    "rtx 4500 ada"
+   ],
+   "exclude": [
+    "laptop",
+    "max-q",
+    "mobile"
+   ],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Ada Lovelace",
+   "compute_cap": 8.9,
+   "memory_gb": [
+    24
+   ],
+   "bandwidth_gbs": 432,
+   "fp32_tflops": 39.63,
+   "fp16_tflops": 158.5,
+   "fp16acc_tflops": 158.5,
+   "int8_tops": 317.0,
+   "fp8_tflops": 317.0,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 60,
+   "units": "SM",
+   "tgp_w": 210,
+   "year": 2023,
+   "tflops_basis": "sm_boost_calc (full-rate FP32 accumulate, RTX PRO Blackwell whitepaper v1.1 table 4)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Quadro ; https://www.nvidia.com/en-us/products/workstations/rtx-4500/ ; https://www.techpowerup.com/gpu-specs/rtx-4500-ada-generation.c4172"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "rtx-5000-ada",
+   "name": "NVIDIA RTX 5000 Ada Generation",
+   "match": [
+    "rtx 5000 ada"
+   ],
+   "exclude": [
+    "laptop",
+    "max-q",
+    "mobile"
+   ],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Ada Lovelace",
+   "compute_cap": 8.9,
+   "memory_gb": [
+    32
+   ],
+   "bandwidth_gbs": 576,
+   "fp32_tflops": 65.28,
+   "fp16_tflops": 261.1,
+   "fp16acc_tflops": 261.1,
+   "int8_tops": 522.2,
+   "fp8_tflops": 522.2,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 100,
+   "units": "SM",
+   "tgp_w": 250,
+   "year": 2023,
+   "tflops_basis": "sm_boost_calc (full-rate FP32 accumulate, RTX PRO Blackwell whitepaper v1.1 table 4)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Quadro ; https://resources.nvidia.com/en-us-briefcase-for-datasheets/rtx-5000-ada-datashe ; https://www.techpowerup.com/gpu-specs/rtx-5000-ada-generation.c4152"
+   ],
+   "uncertain": []
+  },
+  {
+   "id": "rtx-pro-2000-blackwell",
+   "name": "NVIDIA RTX PRO 2000 Blackwell",
+   "match": [
+    "rtx pro 2000"
+   ],
+   "exclude": [
+    "laptop",
+    "max-q",
+    "mobile"
+   ],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Blackwell",
+   "compute_cap": 12.0,
+   "memory_gb": [
+    16
+   ],
+   "bandwidth_gbs": 288,
+   "fp32_tflops": 17,
+   "fp16_tflops": 68,
+   "fp16acc_tflops": 68,
+   "int8_tops": 136,
+   "fp8_tflops": 136,
+   "fp4_tflops": 272,
+   "neural_accel": null,
+   "gpu_cores": 34,
+   "units": "SM",
+   "tgp_w": 70,
+   "year": 2025,
+   "tflops_basis": "fp32_derived (FP4 = 16 x FP32, full-rate FP32 accumulate as on the RTX PRO 6000)",
+   "sources": [
+    "https://www.nvidia.com/content/dam/en-zz/Solutions/products/workstations/professional-desktop-gpus/rtx-pro-2000/workstation-datasheet-blackwell-rtx-pro-2000-nvidia-us-4016661.pdf ; https://www.techpowerup.com/gpu-specs/rtx-pro-2000-blackwell-workstation.c4330"
+   ],
+   "uncertain": [
+    "fp16_tflops",
+    "fp8_tflops",
+    "fp4_tflops",
+    "int8_tops"
+   ]
+  },
+  {
+   "id": "rtx-pro-4000-blackwell",
+   "name": "NVIDIA RTX PRO 4000 Blackwell",
+   "match": [
+    "rtx pro 4000"
+   ],
+   "exclude": [
+    "laptop",
+    "max-q",
+    "mobile"
+   ],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Blackwell",
+   "compute_cap": 12.0,
+   "memory_gb": [
+    24
+   ],
+   "bandwidth_gbs": 672,
+   "fp32_tflops": 40,
+   "fp16_tflops": 160,
+   "fp16acc_tflops": 160,
+   "int8_tops": 320,
+   "fp8_tflops": 320,
+   "fp4_tflops": 640,
+   "neural_accel": null,
+   "gpu_cores": 70,
+   "units": "SM",
+   "tgp_w": 145,
+   "year": 2025,
+   "tflops_basis": "fp32_derived (FP4 = 16 x FP32, full-rate FP32 accumulate as on the RTX PRO 6000)",
+   "sources": [
+    "https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-4000/ ; https://valuehub.hp.com/static/nvidia/docs/linecard.pdf ; https://www.techpowerup.com/gpu-specs/rtx-pro-4000-blackwell-workstation.c4279"
+   ],
+   "uncertain": [
+    "fp16_tflops",
+    "fp8_tflops",
+    "fp4_tflops",
+    "int8_tops"
+   ]
+  },
+  {
+   "id": "rtx-pro-4500-blackwell",
+   "name": "NVIDIA RTX PRO 4500 Blackwell",
+   "match": [
+    "rtx pro 4500"
+   ],
+   "exclude": [
+    "laptop",
+    "max-q",
+    "mobile"
+   ],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Blackwell",
+   "compute_cap": 12.0,
+   "memory_gb": [
+    32
+   ],
+   "bandwidth_gbs": 896,
+   "fp32_tflops": 51,
+   "fp16_tflops": 204,
+   "fp16acc_tflops": 204,
+   "int8_tops": 408,
+   "fp8_tflops": 408,
+   "fp4_tflops": 816,
+   "neural_accel": null,
+   "gpu_cores": 82,
+   "units": "SM",
+   "tgp_w": 200,
+   "year": 2025,
+   "tflops_basis": "fp32_derived (FP4 = 16 x FP32, full-rate FP32 accumulate as on the RTX PRO 6000)",
+   "sources": [
+    "https://www.nvidia.com/content/dam/en-zz/Solutions/data-center/rtx-pro-4500-blackwell/workstation-datasheet-blackwell-rtx-pro-4500-we-nvidia-us-5108623-web.pdf ; https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/ ; https://valuehub.hp.com/static/nvidia/docs/linecard.pdf ; https://www.techpowerup.com/gpu-specs/rtx-pro-4500-blackwell-workstation.c4278"
+   ],
+   "uncertain": [
+    "fp16_tflops",
+    "fp8_tflops",
+    "fp4_tflops",
+    "int8_tops"
+   ]
+  },
+  {
+   "id": "rtx-pro-5000-blackwell",
+   "name": "NVIDIA RTX PRO 5000 Blackwell",
+   "match": [
+    "rtx pro 5000"
+   ],
+   "exclude": [
+    "laptop",
+    "max-q",
+    "mobile"
+   ],
+   "vendor": "nvidia",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "Blackwell",
+   "compute_cap": 12.0,
+   "memory_gb": [
+    48,
+    72
+   ],
+   "bandwidth_gbs": 1344,
+   "fp32_tflops": 65,
+   "fp16_tflops": 260,
+   "fp16acc_tflops": 260,
+   "int8_tops": 520,
+   "fp8_tflops": 520,
+   "fp4_tflops": 1040,
+   "neural_accel": null,
+   "gpu_cores": 110,
+   "units": "SM",
+   "tgp_w": 300,
+   "year": 2025,
+   "tflops_basis": "fp32_derived (FP4 = 16 x FP32, full-rate FP32 accumulate as on the RTX PRO 6000)",
+   "sources": [
+    "https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-5000/ ; https://www.pny.com/nvidia-rtx-pro-5000-72gb-blackwell ; https://valuehub.hp.com/static/nvidia/docs/linecard.pdf ; https://www.techpowerup.com/gpu-specs/rtx-pro-5000-blackwell-workstation.c4276"
+   ],
+   "uncertain": [
+    "fp16_tflops",
+    "fp8_tflops",
+    "fp4_tflops",
+    "int8_tops"
+   ]
+  },
+  {
+   "id": "rx-6950-xt",
+   "name": "AMD Radeon RX 6950 XT",
+   "match": [
+    "rx 6950 xt"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 2",
+   "compute_cap": null,
+   "memory_gb": [
+    16
+   ],
+   "bandwidth_gbs": 576,
+   "fp32_tflops": 23.65,
+   "fp16_tflops": 47.3,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 80,
+   "units": "CU",
+   "tgp_w": 335,
+   "year": 2022,
+   "tflops_basis": "fp16 vector throughput (2 x FP32, no matrix units)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radeon_RX_6000_series"
+   ],
+   "uncertain": [],
+   "matrix_units": false
+  },
+  {
+   "id": "rx-6900-xt",
+   "name": "AMD Radeon RX 6900 XT",
+   "match": [
+    "rx 6900 xt"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 2",
+   "compute_cap": null,
+   "memory_gb": [
+    16
+   ],
+   "bandwidth_gbs": 512,
+   "fp32_tflops": 23.04,
+   "fp16_tflops": 46.1,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 80,
+   "units": "CU",
+   "tgp_w": 300,
+   "year": 2020,
+   "tflops_basis": "fp16 vector throughput (2 x FP32, no matrix units)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radeon_RX_6000_series ; https://www.amd.com/en/products/graphics/desktops/radeon/6000-series/amd-radeon-rx-6900-xt.html"
+   ],
+   "uncertain": [],
+   "matrix_units": false
+  },
+  {
+   "id": "rx-6800-xt",
+   "name": "AMD Radeon RX 6800 XT",
+   "match": [
+    "rx 6800 xt"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 2",
+   "compute_cap": null,
+   "memory_gb": [
+    16
+   ],
+   "bandwidth_gbs": 512,
+   "fp32_tflops": 20.74,
+   "fp16_tflops": 41.5,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 72,
+   "units": "CU",
+   "tgp_w": 300,
+   "year": 2020,
+   "tflops_basis": "fp16 vector throughput (2 x FP32, no matrix units)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radeon_RX_6000_series ; https://www.amd.com/en/products/graphics/desktops/radeon/6000-series/amd-radeon-rx-6800-xt.html"
+   ],
+   "uncertain": [],
+   "matrix_units": false
+  },
+  {
+   "id": "rx-6800",
+   "name": "AMD Radeon RX 6800",
+   "match": [
+    "rx 6800"
+   ],
+   "exclude": [
+    "rx 6800m",
+    "rx 6800s"
+   ],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 2",
+   "compute_cap": null,
+   "memory_gb": [
+    16
+   ],
+   "bandwidth_gbs": 512,
+   "fp32_tflops": 16.17,
+   "fp16_tflops": 32.3,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 60,
+   "units": "CU",
+   "tgp_w": 250,
+   "year": 2020,
+   "tflops_basis": "fp16 vector throughput (2 x FP32, no matrix units)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radeon_RX_6000_series ; https://www.amd.com/en/products/graphics/desktops/radeon/6000-series/amd-radeon-rx-6800.html"
+   ],
+   "uncertain": [],
+   "matrix_units": false
+  },
+  {
+   "id": "rx-6750-xt",
+   "name": "AMD Radeon RX 6750 XT",
+   "match": [
+    "rx 6750 xt"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 2",
+   "compute_cap": null,
+   "memory_gb": [
+    12
+   ],
+   "bandwidth_gbs": 432,
+   "fp32_tflops": 13.31,
+   "fp16_tflops": 26.6,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 40,
+   "units": "CU",
+   "tgp_w": 250,
+   "year": 2022,
+   "tflops_basis": "fp16 vector throughput (2 x FP32, no matrix units)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radeon_RX_6000_series"
+   ],
+   "uncertain": [],
+   "matrix_units": false
+  },
+  {
+   "id": "rx-6700-xt",
+   "name": "AMD Radeon RX 6700 XT",
+   "match": [
+    "rx 6700 xt"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 2",
+   "compute_cap": null,
+   "memory_gb": [
+    12
+   ],
+   "bandwidth_gbs": 384,
+   "fp32_tflops": 13.21,
+   "fp16_tflops": 26.4,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 40,
+   "units": "CU",
+   "tgp_w": 230,
+   "year": 2021,
+   "tflops_basis": "fp16 vector throughput (2 x FP32, no matrix units)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radeon_RX_6000_series"
+   ],
+   "uncertain": [],
+   "matrix_units": false
+  },
+  {
+   "id": "rx-6700",
+   "name": "AMD Radeon RX 6700",
+   "match": [
+    "rx 6700"
+   ],
+   "exclude": [
+    "rx 6700m",
+    "rx 6700s"
+   ],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 2",
+   "compute_cap": null,
+   "memory_gb": [
+    10
+   ],
+   "bandwidth_gbs": 320,
+   "fp32_tflops": 11.29,
+   "fp16_tflops": 22.6,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 36,
+   "units": "CU",
+   "tgp_w": 175,
+   "year": 2021,
+   "tflops_basis": "fp16 vector throughput (2 x FP32, no matrix units)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radeon_RX_6000_series"
+   ],
+   "uncertain": [],
+   "matrix_units": false
+  },
+  {
+   "id": "rx-6650-xt",
+   "name": "AMD Radeon RX 6650 XT",
+   "match": [
+    "rx 6650 xt"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 2",
+   "compute_cap": null,
+   "memory_gb": [
+    8
+   ],
+   "bandwidth_gbs": 280,
+   "fp32_tflops": 10.79,
+   "fp16_tflops": 21.6,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 32,
+   "units": "CU",
+   "tgp_w": 180,
+   "year": 2022,
+   "tflops_basis": "fp16 vector throughput (2 x FP32, no matrix units)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radeon_RX_6000_series"
+   ],
+   "uncertain": [],
+   "matrix_units": false
+  },
+  {
+   "id": "rx-6600-xt",
+   "name": "AMD Radeon RX 6600 XT",
+   "match": [
+    "rx 6600 xt"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 2",
+   "compute_cap": null,
+   "memory_gb": [
+    8
+   ],
+   "bandwidth_gbs": 256,
+   "fp32_tflops": 10.61,
+   "fp16_tflops": 21.2,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 32,
+   "units": "CU",
+   "tgp_w": 160,
+   "year": 2021,
+   "tflops_basis": "fp16 vector throughput (2 x FP32, no matrix units)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radeon_RX_6000_series"
+   ],
+   "uncertain": [],
+   "matrix_units": false
+  },
+  {
+   "id": "rx-6600",
+   "name": "AMD Radeon RX 6600",
+   "match": [
+    "rx 6600"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 2",
+   "compute_cap": null,
+   "memory_gb": [
+    8
+   ],
+   "bandwidth_gbs": 224,
+   "fp32_tflops": 8.93,
+   "fp16_tflops": 17.9,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 28,
+   "units": "CU",
+   "tgp_w": 132,
+   "year": 2021,
+   "tflops_basis": "fp16 vector throughput (2 x FP32, no matrix units)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radeon_RX_6000_series"
+   ],
+   "uncertain": [],
+   "matrix_units": false
+  },
+  {
+   "id": "rx-6500-xt",
+   "name": "AMD Radeon RX 6500 XT",
+   "match": [
+    "rx 6500 xt"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 2",
+   "compute_cap": null,
+   "memory_gb": [
+    4,
+    8
+   ],
+   "bandwidth_gbs": 144,
+   "fp32_tflops": 5.76,
+   "fp16_tflops": 11.5,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 16,
+   "units": "CU",
+   "tgp_w": 107,
+   "year": 2022,
+   "tflops_basis": "fp16 vector throughput (2 x FP32, no matrix units)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radeon_RX_6000_series"
+   ],
+   "uncertain": [],
+   "matrix_units": false
+  },
+  {
+   "id": "rx-6400",
+   "name": "AMD Radeon RX 6400",
+   "match": [
+    "rx 6400"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 2",
+   "compute_cap": null,
+   "memory_gb": [
+    4
+   ],
+   "bandwidth_gbs": 128,
+   "fp32_tflops": 3.56,
+   "fp16_tflops": 7.1,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 12,
+   "units": "CU",
+   "tgp_w": 53,
+   "year": 2022,
+   "tflops_basis": "fp16 vector throughput (2 x FP32, no matrix units)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radeon_RX_6000_series ; https://www.amd.com/en/products/graphics/desktops/radeon/6000-series/amd-radeon-rx-6400.html"
+   ],
+   "uncertain": [],
+   "matrix_units": false
+  },
+  {
+   "id": "rx-5700-xt",
+   "name": "AMD Radeon RX 5700 XT",
+   "match": [
+    "rx 5700 xt"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 1",
+   "compute_cap": null,
+   "memory_gb": [
+    8
+   ],
+   "bandwidth_gbs": 448,
+   "fp32_tflops": 9.75,
+   "fp16_tflops": 19.5,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 40,
+   "units": "CU",
+   "tgp_w": 225,
+   "year": 2019,
+   "tflops_basis": "fp16 vector throughput (2 x FP32, no matrix units)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radeon_RX_5000_series"
+   ],
+   "uncertain": [],
+   "matrix_units": false
+  },
+  {
+   "id": "rx-5700",
+   "name": "AMD Radeon RX 5700",
+   "match": [
+    "rx 5700"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 1",
+   "compute_cap": null,
+   "memory_gb": [
+    8
+   ],
+   "bandwidth_gbs": 448,
+   "fp32_tflops": 7.95,
+   "fp16_tflops": 15.9,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 36,
+   "units": "CU",
+   "tgp_w": 180,
+   "year": 2019,
+   "tflops_basis": "fp16 vector throughput (2 x FP32, no matrix units)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radeon_RX_5000_series"
+   ],
+   "uncertain": [],
+   "matrix_units": false
+  },
+  {
+   "id": "rx-5600-xt",
+   "name": "AMD Radeon RX 5600 XT",
+   "match": [
+    "rx 5600 xt"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 1",
+   "compute_cap": null,
+   "memory_gb": [
+    6
+   ],
+   "bandwidth_gbs": 288,
+   "fp32_tflops": 7.19,
+   "fp16_tflops": 14.4,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 36,
+   "units": "CU",
+   "tgp_w": 150,
+   "year": 2020,
+   "tflops_basis": "fp16 vector throughput (2 x FP32, no matrix units)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radeon_RX_5000_series ; https://www.techpowerup.com/gpu-specs/radeon-rx-5600-xt.c3474"
+   ],
+   "uncertain": [],
+   "matrix_units": false
+  },
+  {
+   "id": "rx-5500-xt",
+   "name": "AMD Radeon RX 5500 XT",
+   "match": [
+    "rx 5500 xt"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 1",
+   "compute_cap": null,
+   "memory_gb": [
+    4,
+    8
+   ],
+   "bandwidth_gbs": 224,
+   "fp32_tflops": 5.2,
+   "fp16_tflops": 10.4,
+   "fp16acc_tflops": null,
+   "int8_tops": null,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 22,
+   "units": "CU",
+   "tgp_w": 130,
+   "year": 2019,
+   "tflops_basis": "fp16 vector throughput (2 x FP32, no matrix units)",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radeon_RX_5000_series"
+   ],
+   "uncertain": [],
+   "matrix_units": false
+  },
+  {
+   "id": "radeon-780m",
+   "name": "AMD Radeon 780M",
+   "match": [
+    "radeon 780m",
+    "radeon(tm) 780m"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 3",
+   "compute_cap": null,
+   "memory_gb": null,
+   "bandwidth_gbs": 120,
+   "fp32_tflops": 4.3,
+   "fp16_tflops": 17.2,
+   "fp16acc_tflops": null,
+   "int8_tops": 17.2,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 12,
+   "units": "CU",
+   "tgp_w": 54,
+   "year": 2023,
+   "tflops_basis": "fp16 matrix/dual-issue throughput from CUs x clock; shares system memory; fp32 without dual-issue",
+   "sources": [
+    "https://en.wikipedia.org/wiki/RDNA_3 ; https://www.amd.com/en/products/processors/laptop/ryzen/7000-series/amd-ryzen-7-7840hs.html ; https://www.amd.com/en/products/processors/desktops/ryzen/8000-series/amd-ryzen-7-8700g.html"
+   ],
+   "uncertain": [],
+   "matrix_units": true
+  },
+  {
+   "id": "radeon-890m",
+   "name": "AMD Radeon 890M",
+   "match": [
+    "radeon 890m",
+    "radeon(tm) 890m"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 3.5",
+   "compute_cap": null,
+   "memory_gb": null,
+   "bandwidth_gbs": 128,
+   "fp32_tflops": 5.94,
+   "fp16_tflops": 23.8,
+   "fp16acc_tflops": null,
+   "int8_tops": 23.8,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 16,
+   "units": "CU",
+   "tgp_w": 28,
+   "year": 2024,
+   "tflops_basis": "fp16 matrix/dual-issue throughput from CUs x clock; shares system memory; fp32 without dual-issue",
+   "sources": [
+    "https://en.wikipedia.org/wiki/RDNA_3 ; https://www.amd.com/en/products/processors/laptop/ryzen/ai-300-series/amd-ryzen-ai-9-hx-370.html"
+   ],
+   "uncertain": [],
+   "matrix_units": true
+  },
+  {
+   "id": "radeon-8060s",
+   "name": "AMD Radeon 8060S",
+   "match": [
+    "radeon 8060s",
+    "radeon(tm) 8060s"
+   ],
+   "exclude": [],
+   "vendor": "amd",
+   "platform": "windows",
+   "laptop": false,
+   "arch": "RDNA 3.5",
+   "compute_cap": null,
+   "memory_gb": null,
+   "bandwidth_gbs": 256,
+   "fp32_tflops": 14.85,
+   "fp16_tflops": 59.4,
+   "fp16acc_tflops": null,
+   "int8_tops": 59.4,
+   "fp8_tflops": null,
+   "fp4_tflops": null,
+   "neural_accel": null,
+   "gpu_cores": 40,
+   "units": "CU",
+   "tgp_w": 55,
+   "year": 2025,
+   "tflops_basis": "fp16 matrix/dual-issue throughput from CUs x clock; shares system memory; fp32 without dual-issue",
+   "sources": [
+    "https://en.wikipedia.org/wiki/RDNA_3 ; https://www.amd.com/en/products/processors/laptop/ryzen/ai-300-series/amd-ryzen-ai-max-plus-395.html ; https://techpowerup.com/gpu-specs/radeon-8060s.c4270"
+   ],
+   "uncertain": [],
+   "matrix_units": true
   }
  ],
  "notes": [

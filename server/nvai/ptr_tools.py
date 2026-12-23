@@ -21,6 +21,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # -I lässt den eigenen Ordner weg; ptr_core liegt hier
 import ptr_core as core  # noqa: E402
+import upright as up  # noqa: E402
+import video_color as vc  # noqa: E402
 
 # Die Bilder liegen als 8 Bit im Speicher (ein 4K-Clip mit 121 Bildern: 3 GB), verfolgt wird auf einer Kopie mit
 # höchstens TRACK_PIXELS (rund 1080p), eingesetzt in voller Größe.
@@ -52,16 +54,16 @@ def read_rgb(path: str) -> np.ndarray:
 
 def read_video(path: str) -> tuple[np.ndarray, Fraction, list]:
     """Alle Bilder als uint8 RGB in einem Feld, dazu Bildrate und Tonspur."""
+    w, h = up.size(path)
     with av.open(path) as c:
         vs = c.streams.video[0]
         rate = vs.average_rate or Fraction(24)
         n_hint = vs.frames or 0
-        w, h = vs.codec_context.width, vs.codec_context.height
         if w * h > MAX_PIXELS:
             raise RuntimeError(f"too large: {w} x {h}")
         frames = np.empty((max(n_hint, 1), h, w, 3), np.uint8)
         n = 0
-        for fr in c.decode(video=0):
+        for fr in up.frames(c):
             if n >= len(frames):
                 frames = np.concatenate([frames, np.empty((max(16, n // 4), h, w, 3), np.uint8)])
             frames[n] = fr.to_ndarray(format="rgb24")
@@ -87,6 +89,7 @@ def write_video(path: str, frames: np.ndarray, rate: Fraction, audio: list, crf:
         vs = out.add_stream("libx264", rate=rate)
         vs.width, vs.height, vs.pix_fmt = w, h, "yuv420p"
         vs.options = {"crf": crf, "preset": "medium"}
+        yuv = vc.Yuv709(vs)
         a_in = src.streams.audio[0] if src is not None and src.streams.audio else None
         copy = a_in is not None and a_in.codec_context.name in COPY_AUDIO
         if copy:
@@ -95,7 +98,7 @@ def write_video(path: str, frames: np.ndarray, rate: Fraction, audio: list, crf:
             ast = out.add_stream("aac", rate=audio[0].sample_rate) if audio else None
         for t in range(n):
             vf = av.VideoFrame.from_ndarray(np.ascontiguousarray(frames[t]), format="rgb24")
-            for pkt in vs.encode(vf):
+            for pkt in vs.encode(yuv(vf)):
                 out.mux(pkt)
         for pkt in vs.encode():
             out.mux(pkt)
@@ -134,6 +137,7 @@ def write_preview(path: str, frames: np.ndarray, trk: dict, rate: Fraction, boxe
     vs = out.add_stream("libx264", rate=rate)
     vs.width, vs.height, vs.pix_fmt = pw, ph, "yuv420p"
     vs.options = {"crf": "23", "preset": "veryfast"}
+    yuv = vc.Yuv709(vs)
     # die Lage in die Größe der Vorschau umrechnen
     pv = np.diag([pw / w, ph / h, 1.0])
     ptrk = {**trk, "H": [None if H is None else pv @ H for H in trk["H"]]}
@@ -154,7 +158,7 @@ def write_preview(path: str, frames: np.ndarray, trk: dict, rate: Fraction, boxe
         if t in shot_box:
             img = np.ascontiguousarray(img)
             cv2.rectangle(img, shot_box[t][0], shot_box[t][1], (0.0, 0.85, 1.0), 2)
-        for pkt in vs.encode(av.VideoFrame.from_ndarray(core._u8(img), format="rgb24")):
+        for pkt in vs.encode(yuv(av.VideoFrame.from_ndarray(core._u8(img), format="rgb24"))):
             out.mux(pkt)
     for pkt in vs.encode():
         out.mux(pkt)

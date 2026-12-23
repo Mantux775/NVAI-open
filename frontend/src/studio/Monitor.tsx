@@ -20,7 +20,8 @@ import { useEffect, useImperativeHandle, useRef, useState, type CSSProperties, t
 import { api, TPS, type Asset, type StudioClip, type StudioProject, type StudioText } from '../api'
 import { t } from '../i18n'
 import { assetFacts, assetLabel, mediaKind, previewUrl } from './Bin'
-import { SCALE_MAX, SCALE_MIN, clipAt, clipScaleAt, clipSpeed, previousClip, sec, snapFrame, timecode, tracksOf } from './time'
+import { setLevel } from './level'
+import { SCALE_MAX, SCALE_MIN, clipAt, clipScaleAt, clipSpeed, frameTicks, previousClip, sec, snapFrame, timecode, tracksOf } from './time'
 import type { Tool } from './Timelines'
 import { keyed, keyedState, textStyle, visibleText, visibleTexts } from './textRender'
 
@@ -164,7 +165,7 @@ function upcoming(p: StudioProject, t: number): StudioClip[] {
   return p.clips.filter((c) => c.start > t && c.start - t < PRELOAD)
 }
 
-const gain = (db: number) => Math.min(1, Math.pow(10, db / 20))
+const gain = (db: number) => Math.pow(10, db / 20)
 
 export function Monitor({ project, playhead, playing, onPlayhead, onStop, source, onCloseSource, tool, selectedClip, onCommand, onMenu, onTogglePlay, selectedTexts, onSelectText, ref }: Props) {
   const [textDrag, setTextDrag] = useState<TextDrag | null>(null)
@@ -256,7 +257,7 @@ export function Monitor({ project, playhead, playing, onPlayhead, onStop, source
         Object.assign(el.style, layer.wipe !== undefined ? wipeMask(layer.wipe) : NO_MASK, scaleStyle(scaleOf(layer), layer.anchor))
       }
       el.muted = layer.muted
-      el.volume = Math.max(0, Math.min(1, gain(layer.clip.gain_db) * layer.volume))
+      setLevel(el, gain(layer.clip.gain_db) * layer.volume, isPlaying)
       // Geschwindigkeit: der Browser behält die Tonhöhe, wie der Export (atempo)
       const rate = clipSpeed(layer.clip)
       if (el.playbackRate !== rate) el.playbackRate = rate
@@ -272,12 +273,18 @@ export function Monitor({ project, playhead, playing, onPlayhead, onStop, source
   }
 
   // Abspielen: eigene Uhr, Abspielkopf etwa 20-mal je Sekunde an die Zeitleiste melden
+  const running = useRef(false)
   useEffect(() => {
     if (!playing) {
+      running.current = false
       sync(playhead, false)
       return
     }
-    clock.current = { wall: performance.now(), tick: playhead }
+    // Am Ende oder dahinter gestartet: von vorn, wie jeder Player. Bis 1.9.15 tat „Abspielen“ dort nichts, also auch nach
+    // jedem zu Ende gespielten Film. Wird das Projekt beim Abspielen nur neu geladen, läuft es an seiner Stelle weiter.
+    const from = !running.current && playhead >= p.edit_duration - frameTicks(p) ? 0 : playhead
+    running.current = true
+    clock.current = { wall: performance.now(), tick: from }
     let frame = 0
     let lastEmit = 0
     const step = (ms: number) => {

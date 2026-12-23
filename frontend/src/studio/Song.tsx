@@ -2,10 +2,17 @@
  * folgen (params.song_sync: LTX-2.5 bekommt den Song an ihrer Stelle samt Vorlauf als Ton, Lippen und Bewegung folgen
  * ihm; "backing": derselbe Ausschnitt ohne Gesang, damit in Band- und Actionszenen keine fremden Münder mitsingen),
  * „Gesang trennen“, „An den Song angleichen“ (edit.song_sync) und Tempo messen (POST /api/studio/song/analyze). */
+import { leadIn } from '../flow/studio/logic'
 import { useEffect, useState } from 'react'
 import { api, type ModelInfo, type SongSeparation, type StudioClip, type StudioProject, type StudioScene } from '../api'
+import { errorParts } from '../components/ErrorText'
 import { t } from '../i18n'
 import { clipEnd, decimal, mediaAt, sec } from './time'
+
+/** Bahn der Szene, aus der ein Clip im Schnitt kommt (sonst null) */
+const laneOf = (p: StudioProject, c: StudioClip) => (c.scene_id && p.scenes.find((s) => s.id === c.scene_id)?.lane) || null
+/** Sprecher und Geräusche aus Szenen sind nie ein Song (seit 1.9.16) */
+const canBeSong = (p: StudioProject, c: StudioClip) => laneOf(p, c) !== 'voice' && laneOf(p, c) !== 'sfx'
 
 /** Der Audioclip (nur Ton, kein Video mit Ton), der bei `at` läuft, Tonspuren der Reihe nach (A1 zuerst); wie
  * studio._song_at auf dem Server. */
@@ -13,7 +20,7 @@ export function songClipAt(p: StudioProject, at: number): StudioClip | null {
   let fallback: StudioClip | null = null
   for (const tr of p.tracks) {
     if (tr.kind !== 'audio') continue
-    const c = p.clips.find((x) => x.track === tr.id && x.start <= at && at < clipEnd(x) && p.media[x.asset_id]?.kind === 'audio')
+    const c = p.clips.find((x) => x.track === tr.id && x.start <= at && at < clipEnd(x) && canBeSong(p, x) && p.media[x.asset_id]?.kind === 'audio')
     if (c) return c
     // Originalton einer Aufnahme (Video auf einer Tonspur, „Ton trennen“), seit 1.9.3; reine Tondateien gehen vor
     fallback = fallback ?? p.clips.find((x) => x.track === tr.id && x.start <= at && at < clipEnd(x) && !x.muted
@@ -25,12 +32,19 @@ export function songClipAt(p: StudioProject, at: number): StudioClip | null {
 /** Der längste Audioclip auf einer Tonspur: im Musikvideo der Song */
 export function projectSong(p: StudioProject): StudioClip | null {
   const audio = new Set(p.tracks.filter((tr) => tr.kind === 'audio').map((tr) => tr.id))
-  let songs = p.clips.filter((c) => audio.has(c.track) && p.media[c.asset_id]?.kind === 'audio')
+  let songs = p.clips.filter((c) => audio.has(c.track) && canBeSong(p, c) && p.media[c.asset_id]?.kind === 'audio')
   if (!songs.length) {  // Dialog: Originalton von Aufnahmen auf einer Tonspur (seit 1.9.3)
     songs = p.clips.filter((c) => audio.has(c.track) && !c.muted && p.media[c.asset_id]?.kind === 'video' && !!p.media[c.asset_id]?.audio)
   }
   if (!songs.length) return null
   return songs.reduce((a, b) => (clipEnd(b) - b.start > clipEnd(a) - a.start ? b : a))
+}
+
+/** Ein Musikvideo ist es, wenn der Song von außen kommt oder ihm eine Szene folgt; Musik aus einer Musik-Szene ist sonst
+ *  Filmmusik (seit 1.9.16: vorher stand der Kasten „Musikvideo“ in jedem Projekt mit Musik oder Sprecher) */
+export function isMusicVideo(p: StudioProject): boolean {
+  const song = projectSong(p)
+  return p.scenes.some((s) => !!s.params?.song_sync) || (!!song && laneOf(p, song) !== 'music')
 }
 
 function songName(p: StudioProject, c: StudioClip): string {
@@ -79,16 +93,17 @@ function SeparateButton({ p, songId, sep, onState }: {
         {sep?.status === 'running' ? t('Trennt den Gesang …', 'Separating the vocals …') : t('Gesang trennen', 'Separate the vocals')}
       </button>
       {sep?.missing && <span className="warn-text small">{sep.missing}</span>}
-      {sep?.status === 'error' && <span className="warn-text small">{sep.error}</span>}
+      {sep?.status === 'error' && <span className="warn-text small" title={sep.error ?? ''}>{errorParts(sep.error ?? '')[0]}</span>}
       {err && <span className="warn-text small">{err}</span>}
     </>
   )
 }
 
 /** In der Szene, gleich unter dem Weg: „Zum Song“ mit Gesang (Lippen) oder nur Begleitung (Band, Action). Nur für
- * Modelle, die Ton als Vorgabe nehmen (LTX-2.5), und nur, wenn ein Song im Schnitt liegt oder der Schalter an ist. */
-export function SongSyncBox({ p, s, model, update }: {
-  p: StudioProject; s: StudioScene; model?: ModelInfo; update: (fields: Record<string, unknown>) => void
+ * Modelle, die Ton als Vorgabe nehmen (LTX-2.5), und nur, wenn ein Song im Schnitt liegt oder der Schalter an ist.
+ * quiet: unter „Vorlagen und Ton“, für Filmmusik aus einer Musik-Szene (selten gebraucht, soll oben nicht stören). */
+export function SongSyncBox({ p, s, model, update, quiet = false }: {
+  p: StudioProject; s: StudioScene; model?: ModelInfo; update: (fields: Record<string, unknown>) => void; quiet?: boolean
 }) {
   const q = s.params ?? {}
   const mode: 'off' | 'song' | 'backing' = q.song_sync === 'backing' ? 'backing' : q.song_sync ? 'song' : 'off'
@@ -96,11 +111,13 @@ export function SongSyncBox({ p, s, model, update }: {
   const song = songClipAt(p, s.start)
   const anySong = projectSong(p)
   const [sep, setSep] = useSeparation(mode === 'backing' ? (song ?? anySong)?.asset_id ?? null : null)
-  if (!takesSound || (!song && mode === 'off' && !anySong)) return null
-  const lead = Number(p.settings.lead_in_s ?? 1.4)
+  if (!takesSound || (!song && mode === 'off' && !anySong) || quiet === isMusicVideo(p)) return null
+  const lead = leadIn(p, s, model)
   const from = song ? sec(mediaAt(song, s.start - song.start)) : null
+  // Der Satz einer Sprecher-Szene ruht, solange der Song der Ton ist, und kommt mit „Aus“ zurück
   const set = (m: 'off' | 'song' | 'backing') =>
-    update({ params: m === 'off' ? { song_sync: false } : { song_sync: m === 'backing' ? 'backing' : true, audio_from: null } })
+    update({ params: m === 'off' ? { song_sync: false, ...(q.audio_from_kept ? { audio_from: q.audio_from ?? q.audio_from_kept, audio_from_kept: null } : {}) }
+      : { song_sync: m === 'backing' ? 'backing' : true, audio_from: null, ...(q.audio_from ? { audio_from_kept: q.audio_from } : {}) } })
   return (
     <div className={`st-songsync${mode !== 'off' ? ' on' : ''}`}>
       <div className="st-field">
@@ -160,7 +177,7 @@ export function SongPanel({ p, onCommand }: {
   const [busy, setBusy] = useState<'tempo' | 'sync' | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [sep, setSep] = useSeparation(song?.asset_id ?? null)
-  if (!song) return null
+  if (!song || !isMusicVideo(p)) return null
   const sung = p.scenes.filter((s) => s.params?.song_sync && s.params.song_sync !== 'backing').length
   const backed = p.scenes.filter((s) => s.params?.song_sync === 'backing').length
   const measure = async () => {

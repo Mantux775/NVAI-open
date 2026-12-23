@@ -68,10 +68,14 @@ interface Props {
   projects: StudioProjectInfo[]
   projectId: string
   onChooseProject: (id: string) => void
-  onUseAsStart: (a: Asset) => void
+  /** soundId: die Aufnahme, deren Ton das Video vorgibt (Lippen zum Originalton) */
+  onUseAsStart: (a: Asset, soundId?: string) => void
+  /** Der Reiter ist zu sehen; versteckt bleibt sein Stand erhalten (seit 1.9.16) */
+  visible: boolean
 }
 
-export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageModel, projects, projectId, onChooseProject, onUseAsStart }: Props) {
+export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageModel, projects, projectId, onChooseProject, onUseAsStart,
+  visible }: Props) {
   const [assets, setAssets] = useState<Asset[]>([])
   const [sourceId, setSourceId] = useState('')
   const [timeS, setTimeS] = useState(0)
@@ -108,10 +112,14 @@ export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageMod
       api.assetPage({ media: 'image', limit: 40, offset: 0 }),
       api.assetPage({ media: 'video', limit: 30, offset: 0 }),
     ]).then(([img, vid]) => {
-      setAssets([...img, ...vid].sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0)))
+      const page = [...img, ...vid].sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))
+      // Gewähltes bleibt in der Liste, auch wenn es nicht mehr unter den neuesten steht
+      setAssets((cur) => [...page, ...cur.filter((a) => inUse.current.includes(a.id) && !page.some((x) => x.id === a.id))])
     }).catch(() => {})
   }
-  useEffect(load, [])
+  const inUse = useRef<string[]>([])
+  inUse.current = [sourceId, bgId, result?.id ?? ''].filter(Boolean)
+  useEffect(() => { if (visible) load() }, [visible])
   useEffect(() => {
     if (bgModel || !imageModels.length) return
     setBgModel(imageModels.find((m) => m.id === activeImageModel)?.id ?? imageModels.find((m) => m.recommended)?.id ?? imageModels[0].id)
@@ -136,6 +144,7 @@ export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageMod
   // Vorschau: kurz nach der letzten Änderung, überholte Anfragen abgebrochen (die Antwort wird immer gelesen)
   useEffect(() => {
     if (!params) { setPreview(null); return }
+    if (!visible) return
     const ctrl = new AbortController()
     const h = window.setTimeout(() => {
       setPreviewBusy(true)
@@ -147,7 +156,7 @@ export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageMod
       }).finally(() => { if (!ctrl.signal.aborted) setPreviewBusy(false) })
     }, 450)
     return () => { window.clearTimeout(h); ctrl.abort() }
-  }, [paramsKey, view]) // eslint-disable-line react-hooks/exhaustive-deps -- paramsKey fasst params zusammen
+  }, [paramsKey, view, visible]) // eslint-disable-line react-hooks/exhaustive-deps -- paramsKey fasst params zusammen
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickSource = (a: Asset) => {
@@ -171,6 +180,7 @@ export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageMod
 
   const genBackground = async () => {
     if (!bgPrompt.trim() || !bgModel) return
+    const before = bgId
     setError(null)
     try {
       const m = imageModels.find((x) => x.id === bgModel)
@@ -184,7 +194,7 @@ export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageMod
       if (done.status !== 'done') { setError(done.error || t('Hintergrund nicht erzeugt.', 'Background not generated.')); return }
       const made = await api.jobAssets(j.id)
       setAssets((list) => [...made, ...list.filter((x) => !made.some((y) => y.id === x.id))])
-      if (made[0]) setBgId(made[0].id)
+      if (made[0]) setBgId((cur) => (cur === before ? made[0].id : cur))  // inzwischen selbst gewählt: bleibt
     } catch (e) {
       setError(String((e as Error).message ?? e))
     }
@@ -414,6 +424,12 @@ export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageMod
             {isImage(result) && (
               <button type="button" className="btn primary" onClick={() => onUseAsStart(result)}>
                 ▶ {t('Als Startbild für ein Video', 'As the start image of a video')}
+              </button>
+            )}
+            {isImage(result) && isVideo(source) && source?.meta?.audio !== false && (
+              <button type="button" className="btn" onClick={() => onUseAsStart(result, source!.id)}
+                title={t('LTX-2.5 bekommt den Ton der Aufnahme vorgegeben, die Lippen folgen ihm', 'LTX-2.5 gets the sound of the recording, the lips follow it')}>
+                ▶ {t('Startbild mit Originalton', 'Start image with the original sound')}
               </button>
             )}
             <a className="btn" href={result.url} download>{t('Herunterladen', 'Download')}</a>

@@ -7,6 +7,9 @@ loses a wheel, the guitar changes its tape. A **character card** is that referen
 painted on its own from it, saved in the Studio project, and every start image is built from the cards of what is in
 the shot. A **LoRA** is the alternative when a character has to come back across many projects (below).
 
+Your characters are real people and the film is to be animated? That way has its own guide with screenshots:
+[From photos to an animated film](ANIMATED_FILM.md).
+
 The example on this page is the music video **"Hanging Eleven"**: 59 seconds, 43 shots, made in the Studio on one
 RTX 5060 Ti with **19 cards** (6 people, 4 props, 9 vehicles) and no LoRA. [Watch it on YouTube](https://www.youtube.com/watch?v=El3eQ-veftU);
 how the whole video is made: [Making-of: a music video to your song](MUSIC_VIDEO.md).
@@ -47,10 +50,14 @@ with. A card is also one of the Studio's [characters](STUDIO.md#characters), so 
   the middle of his back, so it stays behind his body in this front view"), and the card only for profile and back,
   it stayed on his back.
 - **Put every feature into the description once,** for a vehicle the side of the steering wheel, a mesh guard, a scoop,
-  "exactly four identical tires, all four on the ground", the bumper as "one single heavy, straight, horizontal steel
+  "exactly four identical tires, all four on the ground", for a person the whole outfit down to trousers and shoes with
+  their colors (the main image ends at the thighs), the bumper as "one single heavy, straight, horizontal steel
   beam with five spikes". Whatever is missing there, the model invents anew in every view. The band car has no glass
   at all, so "no glass" went into every prompt, and when FLUX still painted a windscreen behind the grille, the card
   was made again with every window open.
+- **The front view does not help as a second reference.** It kept trousers and shoes, but the three-quarter view then
+  stayed frontal and the trouser fly ended up on the back (3 of 3, also with only its lower half). The words in the
+  description do the job without freezing the pose.
 - **Nothing in the prompt that is not part of the character.** A canteen I added to one prompt ended up stuck through
   the clothing.
 - **Rear views say what faces the camera:** "the open flatbed with its tailgate, rear lights and dual rear wheels

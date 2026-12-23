@@ -14,11 +14,11 @@ and Intel Arc. Status: December 2026.
   ComfyUI with ROCm instead. The reporter: Vulkan "works quite fast".
 - **[#5](https://github.com/Mantux775/NVAI-open/issues/5), Radeon RX 9060 XT with ROCm 10:** Wan 2.2 A14B stopped when
   switching to the second expert, LTX-2.5 with a memory error from ComfyUI. NVAI-open now starts ComfyUI on AMD with
-  `--disable-pinned-memory`. Measured there later by the tester (models on an internal NVMe, still with 1.2.3 and his own
+  `--disable-pinned-memory`. Measured there later by the tester (models on an internal NVMe, still with 1.2.3 and own
   start options): LTX-2.5 INT8 at 1280 × 704, 5 s with sound and a start image, about 6 minutes including loading; Wan 2.2
   I2V A14B at 720p, 5 s, about 24 minutes. A 1080p clip ended in a Windows crash (the PC was overclocked then and has
   run stably since without it; 1080p not retested). Since 1.6.0 LTX-2.5 on a Radeon
-  therefore starts at 1280 × 704 in the standard quality, and "⤡ Upscale" doubles the finished clip (1080p stays
+  therefore starts at 1280 × 704 in the standard quality (1080p stays
   selectable), and the time estimates no longer count on INT8 attention there. Since 1.6.2 Generate warns below the
   size when a larger one is chosen on a Radeon and offers to switch back:
 
@@ -42,6 +42,8 @@ Since 1.9.15 NVAI-open checks at every start whether the card it was set up for 
   the note is also in the menu of the memory display at the top and under "Models" → "Your hardware".
 - **The new card needs no other setup** (an RTX 3060 replaced by an RTX 5090): nothing has to be loaded; the assistant opens
   once and shows the models for it.
+- **Your projects go on** (since 1.9.16): a scene or character card that names a model of the old card takes the model of the new
+  one and says so; its own choice stays stored.
 - **The card is missing or has no driver:** NVAI-open says so instead of quietly computing on the processor, with a link to
   the maker's driver page.
 - **Several cards:** "Which card should compute?" in the same three places lists every card with its memory and the way it
@@ -90,11 +92,13 @@ clip then took 7 s, without a visible seam). FLUX.2 Klein then took 8 s, and the
 | Card | Computes with | Images | Video |
 |---|---|---|---|
 | NVIDIA RTX 50 | ComfyUI (CUDA) | Qwen-Image-2512, FLUX 3 Klein, Krea 2 Turbo, MOSS-Image (NVFP4) | LTX-2.5 with sound, Wan 2.2 A14B for fast movement |
-| NVIDIA RTX 20 to 40 | ComfyUI (CUDA) | the same as INT8 | the same |
+| NVIDIA RTX 20 to 40 | ComfyUI (CUDA) | the same as INT8 | the same; LTX-2.5 as W4A8 on RTX 30/40 with up to 16 GB, otherwise INT8 |
 | Radeon RX 9000 with 16 GB | ComfyUI (ROCm 10) | Qwen-Image (FP8), FLUX 3 Klein (bf16), Krea 2 (FP8), MOSS-Image (bf16), Z-Image (bf16) | LTX-2.5 (INT8) |
 | Radeon RX 9000 with 8 GB, RX 7000, RX 6600 to 6950 | ComfyUI (ROCm) | the INT8 versions; with 8 GB also the GGUF models of the Vulkan cards | LTX-2.5 (INT8); with 8 GB also the Vulkan video models |
-| Radeon RX 5000, RX 6500/6400 | Vulkan, ROCm as a choice | **FLUX.2 Klein 4B**, **Z-Image Turbo**, SDXL; FLUX 3 Klein on request | **LTX-2.5** with sound (from 32 GB of system memory), Wan 2.1 T2V 1.3B, **Wan 2.2 TI2V 5B** (start image), Wan 2.1 VACE 1.3B |
-| Radeon Vega, RX 400/500 (Polaris), Intel Arc | Vulkan | the same | the same |
+| Radeon RX 5000, RX 6500/6400 | Vulkan, ROCm as a choice | **FLUX.2 Klein 4B**, **Z-Image Turbo**, SDXL; FLUX 3 Klein on request (slow) | **LTX-2.5** with sound (from 32 GB of system memory), Wan 2.1 T2V 1.3B, **Wan 2.2 TI2V 5B** (start image), Wan 2.1 VACE 1.3B |
+| Radeon Vega, RX 400/500 (Polaris), Intel Arc | Vulkan | the same; from 15 GB (Arc A770, Arc Pro B70) FLUX 3 Klein is recommended (since 1.9.16) | the same |
+| GeForce GTX 900 and 1000, Titan X/Xp/V (since 1.9.16) | Vulkan, because PyTorch no longer supports them | the same | the same |
+| GeForce GTX 16 (since 1.9.16) | images and videos through Vulkan, sound and speech with CUDA | the same | the same |
 
 Bold: new for these cards, as GGUF through stable-diffusion.cpp. Sound and the narrator voice run on every card, on the
 Vulkan cards through audio.cpp. 3D needs NVIDIA, restoring photos and "Recompute face" need CUDA or ROCm. Apart from the
@@ -102,7 +106,8 @@ two times above, nothing has been measured on real hardware for Radeons with ROC
 
 **INT8 attention on Radeon RDNA 3 and 4 (since 1.6.0, experimental):** ComfyUI's comfy-kitchen brings its own INT8
 attention kernel for Radeons with matrix cores. On NVIDIA it makes LTX-2.5 1.3 times and Wan 2.2 A14B 1.75 to 1.85 times
-as fast with an equivalent picture; on a Radeon nobody has measured it in NVAI-open yet. On such cards the menu of the
+as fast with an equivalent picture; on an RX 9060 XT both ran through with it, but nobody has compared on and off on a
+Radeon yet. On such cards the menu of the
 memory display at the top shows a switch "INT8 attention · RDNA 4" (or RDNA 3); switch it off again if errors appear.
 Testers can time the start options of their card with [scripts/amd_measure.py](../scripts/amd_measure.py): it runs the
 same short jobs with each configuration, writes a table (`results.md`, without prompts or names) and puts the own

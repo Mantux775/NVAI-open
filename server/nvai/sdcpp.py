@@ -15,7 +15,6 @@ from __future__ import annotations
 import asyncio
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 import time
@@ -24,7 +23,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable
 
-from . import config, db, gpu, workflows
+from . import cleanup, config, db, gpu, workflows
 from .i18n import t
 
 # Was die Engine rechnet (Workflow-Namen des Katalogs). VACE 1.3B seit 0.5.35: Referenzbild ueber -i. Seit 3.12.2026 fuer
@@ -54,8 +53,7 @@ SCHEDULERS = {
 
 
 # Was sd.cpp nicht kann: rechnet PyTorch auf der Karte (NVIDIA, ROCm), uebernimmt ComfyUI solche Auftraege
-UNSUPPORTED = (("controlnet", "ControlNet", "ControlNet"), ("reference_asset_ids", "Referenzbilder", "reference images"),
-               ("slg", "Skip-Layer-Guidance", "skip-layer guidance"))
+UNSUPPORTED = (("controlnet", "ControlNet", "ControlNet"), ("reference_asset_ids", "Referenzbilder", "reference images"))
 
 
 def _unsupported(workflow: str | None) -> tuple[tuple[str, str, str], ...]:
@@ -66,11 +64,16 @@ def _unsupported(workflow: str | None) -> tuple[tuple[str, str, str], ...]:
 
 
 def gguf_card() -> bool:
-    """Radeon mit ROCm und höchstens 8 GB (RX 6600, RX 7600 …; seit 1.5.0): Die empfohlenen INT8-Modelle passen dort
-    nicht in den Grafikspeicher. Die GGUF-Modelle (catalog, engine "sdcpp") rechnen dann über das Vulkan-Programm, ComfyUI
-    mit ROCm den Rest (Nutzer 3.12.2026 auf die Frage, ob diese Karten die GGUF-Modelle zusätzlich bekommen: „Ja,
-    zusätzlich anbieten“)."""
-    if gpu.cpu_mode() is not None or gpu.vendor() != "amd":
+    """Karte mit CUDA oder ROCm, für die die GGUF-Modelle zusätzlich gedacht sind: Radeon mit ROCm und höchstens 8 GB (RX
+    6600, RX 7600 …; seit 1.5.0), weil die empfohlenen INT8-Modelle dort nicht in den Grafikspeicher passen, und seit
+    1.9.16 GeForce ohne Tensor-Einheiten (GTX 16, 4 bis 6 GB). Die GGUF-Modelle (catalog, engine "sdcpp") rechnen dann
+    über das Vulkan-Programm, ComfyUI den Rest (Nutzer 3.12.2026 auf die Frage, ob diese Radeons die GGUF-Modelle
+    zusätzlich bekommen: „Ja, zusätzlich anbieten“)."""
+    if gpu.cpu_mode() is not None:
+        return False
+    if gpu.vendor() == "nvidia":
+        return bool(gpu.detect() and gpu.no_tensor_cores(gpu.detect() or {}))
+    if gpu.vendor() != "amd":
         return False
     # nur eigene Karten: Prozessorgrafik (780M, 890M …) sieht die Vulkan-Engine nicht als eigene Karte (engine.install)
     cards = [c for c in gpu.list_gpus() if c.get("vendor") == "amd" and gpu._is_discrete(str(c.get("name") or ""))]
@@ -411,7 +414,7 @@ def _tool(*argv: str) -> dict[str, Any]:
     import json
     from . import comfy
     script = Path(__file__).with_name("video_tools.py")
-    proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), *argv], capture_output=True, text=True,
+    proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), *argv], capture_output=True, text=True, errors="replace",
                           timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if proc.returncode != 0:
         raise RuntimeError((proc.stderr or proc.stdout).strip()[-600:])
@@ -506,7 +509,7 @@ def _dit_image_args(entry: dict[str, Any], p: dict[str, Any], out: Path) -> tupl
     wf = entry["workflow"]
     name = entry.get("name", entry["id"])
     for key, de, en in (("mask_asset_id", "Masken", "Masks"), ("outpaint", "Erweitern", "Extending"),
-                        ("controlnet", "ControlNet", "ControlNet"), ("slg", "Skip-Layer-Guidance", "Skip-layer guidance")):
+                        ("controlnet", "ControlNet", "ControlNet")):
         val = p.get(key)
         if val and (not isinstance(val, list) or any(val)):
             raise RuntimeError(t(f"{de} gehen mit {name} nicht.", f"{en} do not work with {name}."))
@@ -626,8 +629,8 @@ async def _run(args: list[str], entry: dict[str, Any], label: str, passes: int,
 
 
 def _failed(tail: list[str]) -> RuntimeError:
-    return RuntimeError(t(f"stable-diffusion.cpp ({backend_label()}) brach ab. Letzte Zeilen:\n",
-                          f"stable-diffusion.cpp ({backend_label()}) stopped. Last lines:\n") + "\n".join(tail))
+    from . import failure
+    return failure.stopped(f"stable-diffusion.cpp ({backend_label()})", tail)
 
 
 async def run_video(entry: dict[str, Any], p: dict[str, Any],
@@ -655,24 +658,9 @@ async def run_video(entry: dict[str, Any], p: dict[str, Any],
         meta.update(_used_budget(args))
         if rc != 0 or not raw.exists() or raw.stat().st_size == 0:
             raise _failed(tail)
-        on_progress(0.98, t("speichert (Master und MP4)", "saving (master and MP4)"))
-        try:
-            meta.update(await asyncio.to_thread(tela.save_video, raw, out, master if p.get("master", True) else None,
-                                                float(meta.get("fps") or p.get("fps") or 24)))
-        except Exception as exc:  # noqa: BLE001 - die Rechnung hat Minuten gekostet: Rohdateien behalten und nennen
-            out.unlink(missing_ok=True)
-            master.unlink(missing_ok=True)
-            kept = config.ASSET_DIR / f"{stem}_raw{raw.suffix}"
-            await asyncio.to_thread(shutil.move, str(raw), str(kept))
-            if raw.with_suffix(".wav").exists():
-                await asyncio.to_thread(shutil.move, str(raw.with_suffix(".wav")), str(kept.with_suffix(".wav")))
-            with LOG.open("a", encoding="utf-8", errors="replace") as log:
-                log.write(f"NVAI: saving failed: {str(exc)[-600:]}\n")
-            why = (str(exc).strip().splitlines() or [type(exc).__name__])[-1][:300]
-            raise RuntimeError(t(f"Das Video ist gerechnet, ließ sich aber nicht speichern: {why}\nBilder und Ton liegen "
-                                 f"unbearbeitet hier: {kept}",
-                                 f"The video is computed but could not be saved: {why}\nPictures and sound are kept "
-                                 f"unprocessed here: {kept}")) from exc
+        on_progress(0.98, t("speichert das Video", "saving the video"))
+        meta.update(await tela.save_video(raw, out, master if p.get("master", True) else None,
+                                          float(meta.get("fps") or p.get("fps") or 24), LOG, p.get("crf")))
     meta["engine_s"] = round(time.monotonic() - t0, 1)
     return [out], [master] if master.exists() else [], meta
 
@@ -703,7 +691,7 @@ async def run_image(entry: dict[str, Any], p: dict[str, Any], loras: list[dict[s
                               cleanup, notes)
     meta.update(notes)
     meta.update(_used_budget(args))
-    files = [q for q in produced() if q.stat().st_size > 0]
+    files = [cleanup.expect(q) for q in produced() if q.stat().st_size > 0]
     if rc != 0 or not files:
         cleanup()
         raise _failed(tail)

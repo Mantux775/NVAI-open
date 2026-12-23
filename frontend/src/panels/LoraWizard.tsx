@@ -33,8 +33,8 @@ const TIPS: string[][] = [
       'Compare at least 4 drafts at full size: the template decides what the LoRA learns. If none fits, sharpen the description and generate again; two sentences about body and ears turned the ordinary rabbit into the character of the sketch.'),
   ],
   [
-    t('20 bis 30 Bilder derselben Figur in verschiedenen Haltungen, Ausschnitten und Umgebungen. Aus der Vorlage entstehen 24 Haltungen, rund 44 s je Bild.',
-      '20 to 30 images of the same character in different poses, framings and settings. The template gives 24 poses, about 44 s per image.'),
+    t('20 bis 30 Bilder derselben Figur in verschiedenen Haltungen, Ausschnitten und Umgebungen. Aus der Vorlage entstehen 24 Haltungen, auf einer RTX 5060 Ti rund 44 s je Bild.',
+      '20 to 30 images of the same character in different poses, framings and settings. The template gives 24 poses, about 44 s per image on an RTX 5060 Ti.'),
     t('Trifft die Figur nur in manchen Bildern: die gelungenen anhaken und daraus weitere erzeugen. Eigene Bilder (Verlauf, Rechner, Ordner) passen dazu.',
       'If the character only matches in some images: tick the good ones and generate more from them. Images of your own (history, computer, folder) fit in too.'),
   ],

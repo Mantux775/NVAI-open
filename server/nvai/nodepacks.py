@@ -106,10 +106,6 @@ def ltxv_dir() -> Path:
     return config.COMFY_ROOT / "custom_nodes" / LTXV_DIR
 
 
-def ltxv_installed() -> bool:
-    return _installed(ltxv_dir(), LTXV_FILES)
-
-
 async def ensure_ltxv_iclora() -> bool:
     """Legt die Layout-Knoten ab, wenn sie fehlen oder nicht dem festen Stand entsprechen. True = neu abgelegt, ComfyUI
     muss dann neu starten, um sie zu laden."""
@@ -118,10 +114,6 @@ async def ensure_ltxv_iclora() -> bool:
 
 def wn_dir() -> Path:
     return config.COMFY_ROOT / "custom_nodes" / WN_DIR
-
-
-def wn_installed() -> bool:
-    return _installed(wn_dir(), WN_FILES)
 
 
 async def ensure_wepenerd_ripple() -> bool:

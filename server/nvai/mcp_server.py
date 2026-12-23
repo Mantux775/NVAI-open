@@ -9,14 +9,17 @@ Registrieren:
 from __future__ import annotations
 
 import asyncio
+import inspect
 import os
+import re
 import time
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, get_type_hints
 
 import httpx
 # mcp>=2.0: FastMCP heisst jetzt MCPServer (gleiche Decorator-API).
 from mcp.server.mcpserver import Context, MCPServer
+from pydantic import Field
 
 from . import config
 
@@ -24,10 +27,59 @@ from . import config
 API = os.getenv("NVAI_API_URL") or f"http://127.0.0.1:{config.API_PORT}"
 POLL_INTERVAL = 1.0
 
-server = MCPServer(
-    "nvai",
-    version="0.2.0",
-    instructions=(
+# Clients schneiden lange Anleitungen ab: Claude Code zeigt einem Agenten 4096 Zeichen davon und 16 384 je Werkzeug
+# (gemessen am 23.12.2026; bis 1.9.15 war die Anleitung 33 688 Zeichen lang, alles ab „THE PROMPT DECIDES“ sah kein Agent).
+# Deshalb steht hier nur, was jeder Agent wissen muss, der Rest kommt aus guide("overview") (OVERVIEW unten).
+INSTRUCTIONS = """\
+NVAI-open makes images, video with sound, music, speech and 3D on the user's own graphics card; the studio_* tools build \
+whole films. This is the short version: call guide('overview') once before your first job (models with strengths, prompt \
+rules, measured times, licenses).
+
+START
+1. health(): which card computes, is it free? gpu_busy free=false (a game, another AI tool): tell the user and ask, never \
+end their programs; ignore_busy_gpu=True only after a yes.
+2. recommend(task): the measured best way on this computer (model, settings, limits, time). Take the version list_models \
+marks as recommended for this card: -nvfp4 only on RTX 50, -int8/-w4a8 on RTX 20-40, -fp8/-bf16/-int8 on a Radeon with \
+ROCm, -gguf through Vulkan on Intel Arc and older cards. Leave size, steps and quality empty: the card's measured presets \
+fill them.
+3. Read the guide of the task first: images, video, studio, minimax, music_video, greenscreen, audio, best.
+
+TIME
+Tell the user the time from estimate() or studio_estimate() before anything longer than a minute. generate_* blocks until \
+done. Long videos: generate_video(wait=False), then job_status(job_id, wait_s=600). pending=true: still running, never \
+submit again. resumable=true: resume_job(job_id).
+
+QUALITY
+- Quality before speed. Final videos at the preselected size; never offer upscaling as the way to 1080p, it invents detail.
+- Check every result with view_asset before you build on it: faces, eyes, hands, counts, direction, lettering.
+- Two or more versions of anything (start images before every video run, takes, voices, before and after): \
+ask_user_choice opens a comparison window, choice_result reads the answer. Never pick yourself. You cannot hear: the user \
+judges voices and music.
+- Video of a person: first a start image the user approved, medium shot or closer (eyes under about 70 px apart at 1080p \
+fall apart in motion). Everything the clip is about must be whole in the start image.
+- Prompts in English. Images: whole sentences, style first, construction and counts named, lettering in quotation marks. \
+LTX-2.5: one present-tense paragraph of 4-8 sentences: shot, place and light, action, moving background, camera, sound. \
+Never name what must not appear (subtitles, text), not even negated. expand_prompt builds up a few words.
+
+FILM FROM AN IDEA (studio_*)
+Ask only what changes the plan (length, format, look, who speaks), plan one scene of 3-5 s per shot and show the plan. \
+People who return get a character card (cast_generate; one style for all cards and scenes). studio_start_image makes the \
+start images from the cards, the user picks, studio_generate renders, view_asset checks, edit.conform lays the takes into \
+the edit. A project at video_quality "draft" renders quick takes; studio_generate(final=True) then renders the approved ones.
+
+ONLY THE USER
+- Downloads of several GB: ask first, with size and license. Gated models (FLUX 3, LTX-2.5) need the user's own Hugging \
+Face license and token.
+- MiniMax H3 and H3-Image: not licensed in the EU, the UK, South Korea and the USA without an own license from MiniMax. \
+Say so before you use them; only the user ticks that box.
+- Commercial use: FLUX 3 below US$5M annual revenue, LTX-2.5 US$10M, Krea 2 and Stable Audio US$1M. Free: Qwen-Image-2512, \
+MOSS-Image, Wan, TripoSG, TRELLIS.2. list_models shows license and commercial_ok.
+- Voices and faces of real people only with their consent.
+- Deleting, clearing the history and exporting only when the user asks.
+"""
+
+# Die ausführliche Fassung, von guide("overview") geliefert
+OVERVIEW = (
         "Local asset generation on the user's own GPU (NVIDIA; AMD Radeon experimental). "
         "Before a MiniMax H3 clip read guide('minimax'): there the prompt decides the quality. "
         "Before you build a video in the Studio from an idea, read guide('studio') and guide('video'), and "
@@ -39,7 +91,8 @@ server = MCPServer(
         "puts pictures and videos on top of each other, switched with the number keys at the same spot and the same "
         "moment, up to 200 %. Read the answer with choice_result(round_id, wait_s=600); do not pick yourself. "
         "To judge time and quality before you generate: health().hardware names the card that computes, how it "
-        "computes (NVFP4 or INT8 on NVIDIA, ROCm on a Radeon RX 7000/9000, the Vulkan engine on older cards) and "
+        "computes (NVFP4 or INT8 on NVIDIA from RTX 20, ROCm on a Radeon RX 6600 to 9000, the Vulkan engine on older "
+        "Radeon and GeForce cards and on Intel Arc) and "
         "how reliable times are there. estimate(kind, params) gives the seconds for exactly the planned call on "
         "this card, the source of the figure (history = measured on this computer, estimate = a reference "
         "measurement scaled to this card, rough = extrapolated, as on every Radeon and on the Vulkan engine) and a "
@@ -93,13 +146,15 @@ server = MCPServer(
         "On an AMD Radeon the -nvfp4 ids below are the wrong choice: use the "
         "versions list_models marks as recommended (FP8 or bf16 on a Radeon RX 9000, INT8 "
         "on other Radeons; older Radeons such as the RX 580 or RX 5700 XT and Intel cards run flux2-klein-4b-gguf "
-        "(fast, reference images), zimage-turbo-gguf, flux3-klein-gguf (slow), the SDXL models, wan21-t2v-1.3b and "
+        "(fast, reference images), zimage-turbo-gguf, flux3-klein-gguf (slow below 15 GB, recommended from 15 GB), the "
+        "SDXL models, wan21-t2v-1.3b and "
         "wan22-ti2v-5b-gguf (start image; video is slow) and ltx25-distilled-gguf (video with sound, about 26 GB of system "
         "RAM, gated text encoder) through the Vulkan engine, and sound (stable-audio-3-small-sfx-gguf, "
         "stable-audio-3-medium-gguf) and the narrator voice through audio.cpp; health shows vulkan_engine and "
         "vulkan_audio; on the RX 5000 and RX 6500/6400 the user can switch to ComfyUI with ROCm, experimental: "
-        "compute_engine() shows rocm_optional; Radeons with ROCm and 8 GB also get the four -gguf models, which then "
-        "compute through Vulkan while everything else stays with ROCm). The user can also let stable-diffusion.cpp (CUDA or Vulkan) compute the SDXL models and "
+        "compute_engine() shows rocm_optional; Radeons with ROCm and 8 GB also get the five -gguf image and video models, "
+        "which then compute through Vulkan while everything else stays with ROCm; GeForce GTX 900/1000 compute through "
+        "Vulkan as well, a GTX 16 does images and video that way and sound with CUDA). The user can also let stable-diffusion.cpp (CUDA or Vulkan) compute the SDXL models and "
         "wan21-t2v-1.3b on an NVIDIA card (Models -> Your hardware, or compute_engine()); health().engine shows what "
         "computes, and jobs with features sd.cpp lacks (ControlNet, reference images, video LoRAs) still run in "
         "ComfyUI. "
@@ -127,8 +182,8 @@ server = MCPServer(
         "License -- images may be used commercially only below US$5M annual revenue, and "
         "every image must be reviewed before publishing; point this out for final assets.\n"
         "3. krea2-turbo-nvfp4 (Krea 2 Turbo, 8 steps, ~20 s at 1 MP, 37 s at 2 MP): the most "
-        "photographic of the three, natural hands and faces, letter-perfect text; no reference "
-        "images. State the framing explicitly ('medium shot from the waist up, his whole head "
+        "photographic of the three, natural hands and faces, letter-perfect text; reference "
+        "images set only a style (with a style LoRA), not a person. State the framing explicitly ('medium shot from the waist up, his whole head "
         "inside the frame'): without it the head of a man mending a net was cut off in three of "
         "three images, with it in none of two. The negative prompt has no effect. LICENSE: Krea 2 "
         "Community License -- commercial use only below US$1M annual revenue, every image must be "
@@ -153,7 +208,7 @@ server = MCPServer(
         "missing, from 0.85 the angle changed.\n"
         "START IMAGES WHERE DIRECTION AND CONSTRUCTION MATTER: minimax-h3-image-nvfp4 (MiniMax H3-Image, "
         "since 1.9.2; LICENSE like MiniMax H3: prohibited in the EU, the UK, South Korea and the USA "
-        "without a separate license from MiniMax, private use included, never publish its pictures "
+        "without a separate license from MiniMax, private use and publishing its pictures included "
         "without one; the user ticks 'I have obtained permission', never you). Up to 16 "
         "reference_asset_ids, named <Picture 1>, <Picture 2> ... in the prompt (not 'the first "
         "image'); 6 steps, cfg 1, no negative prompt; one picture per pass (batch_size works, the "
@@ -302,6 +357,11 @@ server = MCPServer(
         "back into the photo, 25 fps with the sound. One face from the front, mouth closed; at most 30 s; 7.8 s of "
         "speech in 42 s (quality 'full') or 17 s ('fast') on an RTX 5060 Ti. Trained on English and Nepali; with "
         "other languages let the user judge the lips. Longer than 30 s is cut after 30 s.\n\n"
+        "ANIMATED FILM FROM PHOTOS (since 1.9.16): each person gets a character card with one of twelve styles "
+        "(guide('studio') lists them; the project setting style covers the scenes too), cast_generate draws the main image "
+        "from the photo and the views from the main image, studio_start_image puts several cards into one picture. A project "
+        "at video_quality 'draft' renders quick takes at 1280x704; studio_generate(final=True) renders the approved ones at "
+        "full quality with the same seed and swaps them into the edit.\n\n"
         "STUDIO: studio_* tools build a whole video in a project with two timelines: a composition of scenes "
         "(prompt, model, duration on the lanes video/voice/music/sfx) with markers, and an edit with real clips "
         "on V1/V2/A1/A2. From an idea: ask only what changes the plan (length, format, look, who speaks, music), "
@@ -322,7 +382,7 @@ server = MCPServer(
         "misses with a new seed, edit.conform; export only when the user asks, many cut themselves; versions for TikTok, Instagram and Facebook with a post text: "
         "studio_social_package (nothing is posted, only the user approves; subtitles from the spoken lines and the platforms' safe areas included, "
         "or studio_command text.subtitles alone). Voice scenes: the prompt is the spoken text, params voice (description), voice_from (a "
-        "scene id: same voice as its take; that scene is generated first), voice_asset_id/voice_text, language; "
+        "scene id: same voice as its take; that scene is generated first), voice_asset_id/voice_text, language (code: 'en', 'de' ...); "
         "a voice scene takes the length of its take. Characters (studio_command character.add): a LoRA for the look "
         "(from_lora=<LoRA id> makes one from a LoRA the user trained or added, with its picture, description and "
         "strength) plus a voice; image/video scenes list them in "
@@ -392,8 +452,61 @@ server = MCPServer(
         "Always: choose the size to match the silhouette (standing figure portrait, vehicle "
         "landscape), use batch_size=4 when a choice is wanted, look at results at full "
         "resolution and check that every part is sensibly attached before passing them on."
-    ),
 )
+
+server = MCPServer("nvai", version="0.2.0", instructions=INSTRUCTIONS)
+
+
+def _arg_texts(doc: str) -> tuple[str, dict[str, str]]:
+    """Beschreibung ohne den Abschnitt „Args:“, dazu der Text je Parameter („width, height: …“ gilt für beide)."""
+    lines = inspect.cleandoc(doc).split("\n")
+    at = next((i for i, line in enumerate(lines) if line.strip() == "Args:"), None)
+    if at is None:
+        return "\n".join(lines), {}
+    base = len(lines[at]) - len(lines[at].lstrip())
+    texts: dict[str, list[str]] = {}
+    names: list[str] = []
+    end = at + 1
+    for line in lines[at + 1:]:
+        indent = len(line) - len(line.lstrip())
+        if line.strip() and indent <= base:
+            break  # „Returns:“ oder weiterer Text gehört wieder zur Beschreibung
+        end += 1
+        head = re.match(r"([a-z_0-9]+(?:(?:, | / )[a-z_0-9]+)*):\s*(.*)", line.strip()) if indent == base + 4 else None
+        if head:
+            names = re.split(r", | / ", head[1])
+            for name in names:
+                texts[name] = [head[2]]
+        elif line.strip():
+            for name in names:
+                texts[name].append(line.strip())
+    rest = "\n".join(lines[:at] + lines[end:]).strip()
+    return rest, {name: " ".join(x for x in parts if x) for name, parts in texts.items()}
+
+
+# Parameter, die in vielen Werkzeugen gleich sind und in der Beschreibung nicht einzeln stehen
+_COMMON_ARGS = {
+    "ignore_busy_gpu": "True only after the user agreed although another program uses the graphics card.",
+    "seed": "For reproducible results; empty = random.",
+    "wait": "False = return at once with pending=true and the job_id, then job_status(job_id, wait_s=600).",
+    "project_id": "The Studio project, from studio_projects() or studio_create().",
+    "scene_id": "The scene, from studio_get().",
+    "character_id": "The character card, from studio_get() (characters).",
+}
+
+
+def _tool() -> Any:
+    """Wie server.tool(), nur stehen die Texte unter „Args:“ beim jeweiligen Parameter im Schema statt am Ende der
+    Beschreibung (seit 1.9.16): Dort schnitt Claude Code bei generate_video ab, und chain_asset_id, guide_asset_id, wait
+    und fünf weitere Parameter hatten für den Agenten keine Erklärung."""
+    def register(fn: Any) -> Any:
+        text, args = _arg_texts(fn.__doc__ or "")
+        hints = get_type_hints(fn)
+        for name, help_ in {**_COMMON_ARGS, **args}.items():
+            if name in hints:
+                fn.__annotations__[name] = Annotated[hints[name], Field(description=help_)]
+        return server.tool(description=text)(fn)
+    return register
 
 
 async def _client() -> httpx.AsyncClient:
@@ -501,17 +614,6 @@ async def _asset_paths(assets: list[dict[str, Any]]) -> list[str]:
     return [str(base / a["filename"]) for a in assets]
 
 
-async def _model_features(kind: str, model_id: str | None) -> dict[str, Any]:
-    """features des gewaehlten, sonst des aktiven Modells einer Art (registry.features_for); leer ohne Modell."""
-    async with await _client() as c:
-        if not model_id:
-            model_id = ((await c.get("/api/health")).json().get("active_models") or {}).get(kind)
-        if not model_id:
-            return {}
-        models = (await c.get("/api/models", params={"kind": kind})).json()
-    return next((m.get("features") or {} for m in models if m["id"] == model_id), {})
-
-
 async def _model_family(kind: str, model_id: str | None) -> str | None:
     """Familie des gewählten, sonst des aktiven Modells (für die Prompt-Hinweise); None, wenn sie sich nicht klären lässt."""
     try:
@@ -522,27 +624,6 @@ async def _model_family(kind: str, model_id: str | None) -> str | None:
         return next((m.get("family") for m in models if m["id"] == model_id), None)
     except Exception:  # noqa: BLE001 -- nur ein Hinweis, der Clip ist schon fertig
         return None
-
-
-async def _video_defaults(model_id: str | None) -> dict[str, Any]:
-    """Format, Laenge, Bildrate und Qualitaet, wenn generate_video sie offen laesst: Modelle mit eigenem Bilderraster
-    (features.frame_rule, MiniMax H3) nach ihrem Katalog, Modelle mit Vorwahl (features.recommended, LTX-2.5: 1080p,
-    5 s, DFR) danach, sonst Wans Vorgaben wie bisher."""
-    f = await _model_features("video", model_id)
-    rec = f.get("recommended") or {}
-    if f.get("frame_rule"):
-        size = (f.get("sizes") or [{"w": 832, "h": 480}])[0]
-        w, h = rec.get("size") or (size["w"], size["h"])
-        # quality None: MiniMax H3 with features.refine then gets "refine" from the server's preselection unless the call
-        # asks for a draft size (jobs._apply_recommended, since 1.9.15)
-        return {"width": w, "height": h, "frames": f.get("default_frames") or 49,
-                "fps": f.get("fps") or 16, "quality": None if f.get("refine") else "standard"}
-    if rec.get("size"):
-        fps = int(f.get("fps") or 24)
-        return {"width": rec["size"][0], "height": rec["size"][1], "fps": fps,
-                "frames": int(round((rec.get("seconds") or 5) * fps)) + 1,
-                "quality": "dfr" if rec.get("quality") == "dfr" and f.get("dfr") else "standard"}
-    return {"width": 832, "height": 480, "frames": 49, "fps": 16, "quality": "standard"}
 
 
 def _gpu_busy(r: httpx.Response) -> dict[str, Any] | None:
@@ -562,11 +643,12 @@ def _gpu_busy(r: httpx.Response) -> dict[str, Any] | None:
                     "end other programs yourself."}
 
 
-async def _generate(path: str, payload: dict[str, Any], ctx: Context | None, wait: bool = True) -> dict[str, Any]:
+async def _generate(path: str, payload: dict[str, Any], ctx: Context | None, wait: bool = True,
+                    ignore_busy_gpu: bool = False) -> dict[str, Any]:
     """Job absetzen, auf das Ende warten, Ergebnispfade zurueckgeben.
     Gemeinsamer Kern von generate_image / _audio / _video. wait=False gibt gleich die job_id zurueck."""
     async with await _client() as c:
-        r = await c.post(path, json=payload)
+        r = await c.post(path, json=payload, params={"ignore_busy_gpu": "true"} if ignore_busy_gpu else None)
         busy = _gpu_busy(r)
         if busy is not None:
             return busy
@@ -622,6 +704,8 @@ async def _job_output(job: dict[str, Any]) -> dict[str, Any]:
     # am Bild etwas nicht, zeigt sie, ob es schon in der Beschreibung fehlte.
     if meta.get("caption"):
         out["caption"] = meta["caption"]
+    if meta.get("ignored"):  # seit 1.9.16: Angaben, die dieses Modell nicht umsetzt (list_models: features.fixed)
+        out["ignored"] = meta["ignored"]
     # INT8-Attention mit Beleg (seit 1.8.3): ran, int8_calls (Aufrufe des Kerns), pytorch_calls, errors, error
     if meta.get("int8_attention_check"):
         out["int8_attention"] = meta["int8_attention_check"]
@@ -661,7 +745,8 @@ _TASK_LABEL = {
 # Aufträge, die estimate.py schätzen kann (Art des Auftrags wie in /api/jobs)
 _JOB_KIND = {"image": "txt2img", "video": "txt2video", "audio": "txt2audio", "speech": "tts", "3d": "img23d",
              "restore": "restore", "upscale_video": "video_upscale", "expand_prompt": "expand_prompt",
-             "talking_photo": "talking_photo"}
+             "talking_photo": "talking_photo", "recompute_face": "face_fix", "edit_video": "video_edit",
+             "finalize_video": "video_finalize"}
 _SOURCE_NOTE = {
     "history": "measured on this computer (median of comparable runs of this model)",
     "estimate": "a reference measurement on an RTX 5060 Ti 16 GB, scaled to this card with its data-sheet throughput",
@@ -677,9 +762,11 @@ def _hardware_brief(dev: dict[str, Any]) -> dict[str, Any]:
            "int8": "NVIDIA, INT8 (RTX 20 to 40): use the -int8 versions; LTX-2.5 on RTX 30/40 with up to 16 GB as "
                    "-w4a8 (list_models marks it)",
            "fp16": "NVIDIA, FP16",
+           "fp32": "NVIDIA without tensor cores (GTX 16): images and video with the GGUF models through the Vulkan "
+                   "engine, audio and speech with CUDA; the INT8 models would take an hour per image",
            "amd": "AMD Radeon through ROCm (experimental): use the versions list_models marks as recommended",
-           "vulkan": "Vulkan engine (stable-diffusion.cpp), no CUDA or ROCm: only the models list_models marks "
-                     "as recommended run on the card",
+           "vulkan": "Vulkan engine (stable-diffusion.cpp), no CUDA or ROCm: use the models list_models marks as "
+                     "recommended; rows with unusable=true do not run on this card",
            "apple": "Apple silicon"}.get(path or "")
     if dev.get("cpu_mode") and path != "vulkan":
         how = "no card PyTorch can compute on: everything would run on the processor"
@@ -730,7 +817,7 @@ async def _with_eta(out: dict[str, Any], job: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-@server.tool()
+@_tool()
 async def health() -> dict[str, Any]:
     """NVAI-open status: is the GPU backend running, which model is active, how full is the queue. 'hardware' names
     the card that computes, how it computes (computes), its speed against the reference card the times were measured
@@ -756,7 +843,7 @@ async def health() -> dict[str, Any]:
         return out
 
 
-@server.tool()
+@_tool()
 async def free_vram(restart: bool = False) -> dict[str, Any]:
     """Frees graphics memory like "Free VRAM" in the web interface: ComfyUI and the voice, 3D and Jeveration workers
     unload their models. restart=True (since 1.9.11) also ends ComfyUI and the worker processes, so the next job starts
@@ -764,14 +851,18 @@ async def free_vram(restart: bool = False) -> dict[str, Any]:
 
     NVAI-open frees the memory of earlier models and stops idle workers by itself before a long video on cards with up
     to 16 GB. Call it by hand before a long run you start after other work on the card, or when health().gpu_now shows
-    swapping between your own jobs (a fresh process alone did not stop the swapping in our measurements)."""
+    swapping between your own jobs (a fresh process alone did not stop the swapping in our measurements).
+
+    Args:
+        restart: True also ends ComfyUI and the worker processes.
+    """
     async with await _client() as c:
         r = await c.post("/api/backend/free", json={"restart": bool(restart)})
         r.raise_for_status()
         return r.json()
 
 
-@server.tool()
+@_tool()
 async def compute_engine(engine: str | None = None, sdcpp_backend: str | None = None,
                          minimax_engine: str | None = None, vulkan_vram_gb: float | None = None) -> dict[str, Any]:
     """Reads or sets what computes images and videos (since 0.5.35; the same choice as Models -> Your hardware and
@@ -812,7 +903,7 @@ async def compute_engine(engine: str | None = None, sdcpp_backend: str | None = 
         return {"ok": True, **r.json()}
 
 
-@server.tool()
+@_tool()
 async def job_status(job_id: str, wait_s: int = 0, ctx: Context | None = None) -> dict[str, Any]:
     """State of a job, for generate_video(wait=False) or any tool that came back with pending=true.
 
@@ -844,7 +935,7 @@ async def job_status(job_id: str, wait_s: int = 0, ctx: Context | None = None) -
     return await _job_output(job)
 
 
-@server.tool()
+@_tool()
 async def resume_job(job_id: str, wait: bool = False) -> dict[str, Any]:
     """Run a cancelled, crashed or failed job again: the same job id, settings and seed (since 1.6.0).
 
@@ -872,7 +963,7 @@ async def resume_job(job_id: str, wait: bool = False) -> dict[str, Any]:
     return _pending(job)
 
 
-@server.tool()
+@_tool()
 async def list_models(kind: str | None = None, detailed: bool = False) -> list[dict[str, Any]]:
     """All known models with installation status, size, VRAM requirement and license.
 
@@ -908,7 +999,7 @@ async def list_models(kind: str | None = None, detailed: bool = False) -> list[d
             "best_for": m["best_for"],
         }
         # Passt es in den Grafikspeicher dieser Karte, und wie lange braucht ein typischer Auftrag hier (hardware.py)
-        fits = {"ja": "yes", "knapp": "tight", "nein": "no (larger than the free memory: weights are streamed at every step)"}.get(
+        fits = {"ja": "yes", "knapp": "tight", "nein": "offloads (larger than the free memory: it runs with the same result, weights are streamed in at every step)"}.get(
             m.get("fits_vram") or "")
         if fits:
             row["fits_vram"] = fits
@@ -951,7 +1042,7 @@ async def list_models(kind: str | None = None, detailed: bool = False) -> list[d
     return out
 
 
-@server.tool()
+@_tool()
 async def delete_model(model_id: str) -> dict[str, Any]:
     """Deletes a model's files from disk and frees the space.
 
@@ -968,7 +1059,7 @@ async def delete_model(model_id: str) -> dict[str, Any]:
         return {"ok": True, **r.json()}
 
 
-@server.tool()
+@_tool()
 async def download_model(model_id: str, ctx: Context) -> dict[str, Any]:
     """Downloads a model from the catalog to the local disk. Several GB, so this can take a while.
 
@@ -994,7 +1085,7 @@ def _lora_row(m: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
-@server.tool()
+@_tool()
 async def add_lora(
     path: str,
     base: str | None = None,
@@ -1072,7 +1163,7 @@ async def add_lora(
     return out
 
 
-@server.tool()
+@_tool()
 async def update_lora(
     model_id: str,
     base: str | None = None,
@@ -1099,12 +1190,15 @@ async def update_lora(
     return {"ok": True, "model": _lora_row(r.json())}
 
 
-@server.tool()
+@_tool()
 async def set_active_model(model_id: str) -> dict[str, Any]:
     """Sets the default model of its category.
 
     The category follows from the model: an image model becomes the default
     for generate_image, an audio model for generate_audio, and so on.
+
+    Args:
+        model_id: The model's id from list_models().
     """
     async with await _client() as c:
         r = await c.post("/api/models/active", json={"model_id": model_id})
@@ -1113,7 +1207,7 @@ async def set_active_model(model_id: str) -> dict[str, Any]:
         return {"ok": True, **r.json()}
 
 
-@server.tool()
+@_tool()
 async def generate_image(
     prompt: str,
     ctx: Context,
@@ -1130,8 +1224,6 @@ async def generate_image(
     hires: bool = False,
     hires_scale: float = 1.25,
     hires_denoise: float = 0.45,
-    slg: bool = False,
-    slg_scale: float = 3.0,
     image_asset_id: str | None = None,
     denoise: float = 1.0,
     mask_asset_id: str | None = None,
@@ -1139,11 +1231,6 @@ async def generate_image(
     reference_asset_ids: list[str] | None = None,
     reference_megapixels: float | None = None,
     upsample_prompt: bool | None = None,
-    controlnet_model_id: str | None = None,
-    controlnet_image_asset_id: str | None = None,
-    controlnet_strength: float = 0.7,
-    controlnet_end: float = 0.8,
-    controlnet_preprocess: str = "none",
     loras: list[dict[str, Any]] | None = None,
     project_id: str | None = None,
 ) -> dict[str, Any]:
@@ -1171,7 +1258,8 @@ async def generate_image(
             from its model card). Style bans flatten the look.
         width, height: Resolution, a multiple of 16 (FLUX 3) or 8. Empty = the model's preselection for the best
             result (features.recommended.size: Qwen-Image-2512 native 1328x1328, FLUX 3 1440x1440, Krea 2 and
-            MOSS-Image 1408x1408, HiDream-O1 2048x2048), otherwise 1024x1024. Give the size for the subject when it
+            MOSS-Image 1408x1408, HiDream-O1 2048x2048), otherwise 1024x1024; with image_asset_id (edit, rework,
+            fill) the same number of pixels in that picture's aspect ratio. Give the size for the subject when it
             matters (standing figures portrait, vehicles landscape: features.sizes).
         model_id: Force a model; otherwise the active one.
         steps, cfg, sampler, scheduler: None = model default. Only change them if you
@@ -1181,7 +1269,6 @@ async def generate_image(
         hires: Second pass on an upscaled latent (Qwen and older models).
             With FLUX 3, choose a larger size directly instead.
         hires_scale, hires_denoise: 1.25 and 0.45 are the safe values.
-        slg, slg_scale: SD 3.5 only -- ignore for other models.
         image_asset_id: Existing image as a starting point (img2img, with denoise). With
             FLUX 3 it becomes the first reference instead.
         denoise: Only with image_asset_id: 0.3 gentle, 0.6 noticeable, 1.0 discards everything.
@@ -1211,8 +1298,11 @@ async def generate_image(
         reference_asset_ids: FLUX 3: up to 10 image assets. Refer to them in the
             prompt as "the first image", "the second image": "Put the soldier from the first
             image into the trench from the second image" or "Replace the rope handles with
-            iron handles; keep everything else unchanged". Qwen-Image 2.1 also takes up
-            to 10; there they are called <image1>, <image2> (non-commercial license).
+            iron handles; keep everything else unchanged". Others (features.references says how many):
+            MiniMax H3-Image up to 16 as <Picture 1>, <Picture 2>, Qwen-Image 2.1 up to 10 as <image1>, <image2>
+            (non-commercial license), Qwen-Image-Edit 3, the 4B FLUX.2 Klein 4. Since 1.9.16 NVAI-open
+            translates between these names, so a prompt keeps working when you change the model. To edit one picture
+            you can also pass it as image_asset_id: with these models it becomes the first reference.
         reference_megapixels: FLUX 3: size of each reference image in megapixels. None = the model's
             preset: 0.5 for new images made from references (start images; measured at 1920x1088 with
             three references 49 instead of 86 s for practically the same picture), 1.0 when editing,
@@ -1224,7 +1314,6 @@ async def generate_image(
             ids in the text as <crate_1> -- the upsampler does that, and the boxes stay
             fixed. A text that cites all ids counts as a finished description and goes to
             the model without the upsampler.
-        controlnet_*: SD 3.5 only -- ignore for other models.
         loras: LoRAs as [{"model_id": "...", "strength": 0.8}]. Only installed LoRAs whose
             family fits the model: list_models(kind="lora") lists them, and each image or
             video model names the LoRA families it takes in 'lora_bases'. Put the LoRA's
@@ -1236,34 +1325,25 @@ async def generate_image(
         files, asset_ids, seed, model_id, folder; for FLUX 3 also 'caption' -- the description
         the image was actually generated from.
     """
-    if not (width and height):
-        size = ((await _model_features("image", model_id)).get("recommended") or {}).get("size") or [1024, 1024]
-        width, height = width or size[0], height or size[1]
     payload = {
         "prompt": prompt, "negative_prompt": negative_prompt,
-        "width": width, "height": height, "model_id": model_id,
+        "width": width, "height": height, "model_id": model_id,  # None: der Server füllt es (preselect.py)
         "steps": steps, "cfg": cfg, "sampler": sampler, "scheduler": scheduler,
         "seed": seed, "batch_size": batch_size,
         "hires": hires, "hires_scale": hires_scale, "hires_denoise": hires_denoise,
-        "slg": slg, "slg_scale": slg_scale,
         "image_asset_id": image_asset_id, "denoise": denoise,
         "mask_asset_id": mask_asset_id,
         "outpaint": outpaint,
         "reference_asset_ids": reference_asset_ids or [],
         "reference_megapixels": reference_megapixels,
         "upsample_prompt": upsample_prompt,
-        "controlnet_model_id": controlnet_model_id,
-        "controlnet_image_asset_id": controlnet_image_asset_id,
-        "controlnet_strength": controlnet_strength,
-        "controlnet_end": controlnet_end,
-        "controlnet_preprocess": controlnet_preprocess,
         "loras": loras or [],
         "project_id": project_id,
     }
     return await _generate("/api/generate/image", payload, ctx)
 
 
-@server.tool()
+@_tool()
 async def restore_image(
     ctx: Context,
     image_asset_id: str | None = None,
@@ -1348,7 +1428,7 @@ async def restore_image(
     return await _generate("/api/image/restore", payload, ctx)
 
 
-@server.tool()
+@_tool()
 async def finalize_video(
     ctx: Context,
     asset_id: str,
@@ -1384,7 +1464,7 @@ async def finalize_video(
                                                    "ignore_busy_gpu": ignore_busy_gpu}, ctx, wait=wait)
 
 
-@server.tool()
+@_tool()
 async def upscale_video(
     ctx: Context,
     asset_id: str | None = None,
@@ -1394,6 +1474,7 @@ async def upscale_video(
     seed: int | None = None,
     project_id: str | None = None,
     wait: bool = True,
+    ignore_busy_gpu: bool = False,
 ) -> dict[str, Any]:
     """Doubles the width and height of a finished video with RelayVSR (Apache-2.0); sound and frame rate stay.
 
@@ -1433,10 +1514,10 @@ async def upscale_video(
                 return {"ok": False, "error": r.text[:500]}
             asset_id = r.json()["id"]
     payload = {"asset_id": asset_id, "detail": detail, "model_id": model_id, "seed": seed, "project_id": project_id}
-    return await _generate("/api/video/upscale", payload, ctx, wait=wait)
+    return await _generate("/api/video/upscale", payload, ctx, wait=wait, ignore_busy_gpu=ignore_busy_gpu)
 
 
-@server.tool()
+@_tool()
 async def talking_photo(
     ctx: Context,
     image_asset_id: str | None = None,
@@ -1457,6 +1538,7 @@ async def talking_photo(
     model_id: str | None = None,
     project_id: str | None = None,
     wait: bool = True,
+    ignore_busy_gpu: bool = False,
 ) -> dict[str, Any]:
     """Makes a portrait photo speak: lips, a slight head movement and blinking matching a speech recording, the face put
     back into the original photo, 25 fps with the sound (TalkingHead by Ampixa through audio.cpp and Vulkan, Apache-2.0;
@@ -1523,10 +1605,10 @@ async def talking_photo(
                "voice_asset_id": voice_asset_id, "voice_text": voice_text, "language": language, "quality": quality,
                "emotion": emotion, "head_motion": head_motion, "gestures": gestures, "seed": seed,
                "speech_model_id": speech_model_id, "model_id": model_id, "project_id": project_id}
-    return await _generate("/api/generate/talking-photo", payload, ctx, wait=wait)
+    return await _generate("/api/generate/talking-photo", payload, ctx, wait=wait, ignore_busy_gpu=ignore_busy_gpu)
 
 
-@server.tool()
+@_tool()
 async def character_sheet(
     ctx: Context,
     description: str = "",
@@ -1535,6 +1617,7 @@ async def character_sheet(
     project_id: str | None = None,
     seed: int | None = None,
     wait: bool = True,
+    ignore_busy_gpu: bool = False,
 ) -> dict[str, Any]:
     """Paints character sheets for a video (since 1.8.5): a large close-up of the face on the left, four full-body
     views on the right (front, three-quarter, profile, back) on a plain light grey background, with FLUX 3 Image Klein
@@ -1556,10 +1639,10 @@ async def character_sheet(
     """
     payload = {"description": description, "photo_asset_id": photo_asset_id, "count": count,
                "project_id": project_id, "seed": seed}
-    return await _generate("/api/generate/character-sheet", payload, ctx, wait=wait)
+    return await _generate("/api/generate/character-sheet", payload, ctx, wait=wait, ignore_busy_gpu=ignore_busy_gpu)
 
 
-@server.tool()
+@_tool()
 async def cast_generate(
     ctx: Context,
     project_id: str,
@@ -1577,6 +1660,12 @@ async def cast_generate(
     feature)}, optional refs [asset ids] (a photo of the person, the chosen main image of a prop card), or from_lora
     <LoRA id> (since 1.9.15): then the main image is made with that LoRA in the model it fits (Qwen-Image-2512) and the
     other views in FLUX 3 from it.
+    A drawn or 3D animated look (since 1.9.16) is the project's style, not prompt work: studio_command project.update
+    {style: anim3d | fairytale3d | comedy3d | painted | anime | cartoon | comic | watercolor | stopmotion | cgi | ink |
+    film, style_text: own words, optional}; one card can differ (style_id, style = own words). With a photo in refs the
+    main image redesigns that person in the style and keeps the likeness, the views and every scene follow; do not write
+    the style into prompts yourself. A person's description must name the whole outfit down to trousers and shoes with
+    colors, or each view invents its own: expand_prompt(target="describe", reference_asset_ids=[photo]) writes it.
     Flow measured in a music video: role "main" first (several candidates, choose one with studio_command
     "character.image" {id, image_id, chosen: true}); then each other view on its own with the chosen main image as the
     first reference, never all views in one picture (heads came out 90-140 px there and the eyes broke). Roles:
@@ -1613,7 +1702,7 @@ async def cast_generate(
     return out
 
 
-@server.tool()
+@_tool()
 async def cast_sheet(project_id: str, character_id: str) -> dict[str, Any]:
     """Composes one sheet from the chosen images of a card (since 1.9.0, no AI, 1920 x 1280: the close-up or main
     image large on the left, the views in a row on the right). Use it as a reference_asset_ids entry for reference
@@ -1626,17 +1715,19 @@ async def cast_sheet(project_id: str, character_id: str) -> dict[str, Any]:
         return {"ok": True, **r.json()}
 
 
-@server.tool()
+@_tool()
 async def recompute_face(
     ctx: Context,
     asset_id: str,
     reference_asset_id: str | None = None,
     face_index: int = 0,
+    face_from_left: int | None = None,
     project_id: str | None = None,
     seed: int | None = None,
     method: str = "photo",
     region: str = "auto",
     wait: bool = True,
+    ignore_busy_gpu: bool = False,
 ) -> dict[str, Any]:
     """Redraws the face of a person in an image or video from an original photo (FLUX 3), in a video placed onto the
     moving head in every frame. A new result; the source stays.
@@ -1663,17 +1754,20 @@ async def recompute_face(
         reference_asset_id: A frontal, sharp photo of the person (list_assets / upload). None = found from the origin
             of the asset (the photo behind "Person from a photo", a start image, a Studio still); error if none.
         face_index: Which detected face (0 = the most certain).
+        face_from_left: Several people in the picture (since 1.9.16): the face counted from the left, 0 = far left; it
+            goes before face_index. Always set it then, otherwise the photo lands on the most certain face.
         project_id: A Studio project: the result goes into its folder.
         method: "photo" (FLUX 3 from the photo, default) or "video" (LTX-2.5 with the clip's sound, videos only).
         region: With method="video": "auto", "mouth" or "face".
         wait: False returns the job_id at once; then job_status(job_id, wait_s=600).
     """
     payload = {"asset_id": asset_id, "reference_asset_id": reference_asset_id, "face_index": face_index,
+               "face_from_left": face_from_left,
                "project_id": project_id, "seed": seed, "method": method, "region": region}
-    return await _generate("/api/generate/face-fix", payload, ctx, wait=wait)
+    return await _generate("/api/generate/face-fix", payload, ctx, wait=wait, ignore_busy_gpu=ignore_busy_gpu)
 
 
-@server.tool()
+@_tool()
 async def edit_video(
     ctx: Context,
     asset_id: str,
@@ -1686,6 +1780,7 @@ async def edit_video(
     project_id: str | None = None,
     seed: int | None = None,
     wait: bool = True,
+    ignore_busy_gpu: bool = False,
 ) -> dict[str, Any]:
     """Swaps something in a finished video (since 1.8.7): clothes, objects or the look, the pose, or the whole movement.
     A new video in the size, length and with the sound of the original; the original stays.
@@ -1717,10 +1812,10 @@ async def edit_video(
     payload = {"asset_id": asset_id, "mode": mode, "instruction": instruction, "image_asset_id": image_asset_id,
                "match_pose": match_pose, "prompt": prompt, "keep_audio": keep_audio, "project_id": project_id,
                "seed": seed}
-    return await _generate("/api/generate/video-edit", payload, ctx, wait=wait)
+    return await _generate("/api/generate/video-edit", payload, ctx, wait=wait, ignore_busy_gpu=ignore_busy_gpu)
 
 
-@server.tool()
+@_tool()
 async def reference_stills(
     asset_id: str | None = None,
     video_path: str | None = None,
@@ -1772,7 +1867,7 @@ async def reference_stills(
             "hint": "Address all stills as the same person; check each with view_asset first."}
 
 
-@server.tool()
+@_tool()
 async def greenscreen(
     ctx: Context,
     source_asset_id: str | None = None,
@@ -1792,6 +1887,7 @@ async def greenscreen(
     x: float = 0.0,
     y: float = 0.0,
     project_id: str | None = None,
+    ignore_busy_gpu: bool = False,
 ) -> dict[str, Any]:
     """Start image from a green screen recording (since 1.9.3): key the person out (green or blue screen, found at the
     picture edge), put them on a background, match the light. CPU only, no models; no AI touches the face.
@@ -1806,6 +1902,7 @@ async def greenscreen(
         background_prompt: generate the background first with the active image model (2 MP, nearest format); name
             the place, light, time of day and eye level as in the recording. Or background_asset_id /
             background_path (image or video). Without any: a dark grey.
+        background_asset_id / background_path: an own background (image or video) instead of background_prompt.
         width, height: the size; 1088 x 1920 portrait or 1920 x 1088 landscape for LTX-2.5 at 1080p, 704 x 1280 /
             1280 x 704 at 720p (Radeon cards).
         output: 'image' (PNG start image), 'video' (the whole clip keyed, sound kept) or 'ripple' (MiniMax H3:
@@ -1815,8 +1912,8 @@ async def greenscreen(
             several minutes on the graphics card).
         duration_s: for 'ripple', the length of the window (H3 grid of 17k+5 frames at 24 fps).
         light: 0-1, how much of the background light and colour cast the person takes on.
-        tolerance: 0-1, higher keys more of the screen (also shadows); choke: 0-1, shrinks the edge (removes a
-            green glow around hair).
+        tolerance: 0-1, higher keys more of the screen (also shadows).
+        choke: 0-1, shrinks the edge (removes a green glow around hair).
         scale, x, y: the person's size (1 = as tall as in the recording) and shift (fractions of width/height;
             0, 0 = bottom centre).
         project_id: Studio project: results go into its folder.
@@ -1865,7 +1962,7 @@ async def greenscreen(
             return {"ok": False, "error": "composite failed", "composite": made}
         out = await _generate("/api/generate/ripple", {
             "source_asset_id": source_asset_id, "anchors": [{"asset_id": made["asset_ids"][0], "time_s": time_s}],
-            "duration_s": duration_s, "megapixels": 1.0, "project_id": project_id}, ctx)
+            "duration_s": duration_s, "megapixels": 1.0, "project_id": project_id}, ctx, ignore_busy_gpu=ignore_busy_gpu)
         out["composite"] = {"asset_ids": made.get("asset_ids"), "files": made.get("files")}
         if background:
             out["background"] = {"asset_ids": background.get("asset_ids"), "files": background.get("files")}
@@ -1880,7 +1977,7 @@ async def greenscreen(
     return out
 
 
-@server.tool()
+@_tool()
 async def restore_product_text(
     ctx: Context,
     asset_id: str,
@@ -1927,18 +2024,21 @@ async def restore_product_text(
     return await _generate("/api/generate/text-restore", payload, ctx, wait=wait)
 
 
-@server.tool()
+@_tool()
 async def expand_prompt(
     prompt: str,
     width: int = 1024,
     height: int = 1024,
     reference_asset_ids: list[str] | None = None,
     target: str = "image",
+    style: str = "",
+    people: str = "",
 ) -> dict[str, Any]:
     """Expands a short prompt into a full prompt -- for images, video, sound or 3D.
 
     Uses the prompt upsampler that comes with FLUX 3 Image Klein (Qwen3.5-9B,
-    Apache-2.0) -- it needs that model downloaded. About 15 s on an RTX 5060 Ti, longer
+    Apache-2.0), for video prompts a plain language model that comes with FLUX 3 or Krea 2 (Qwen3-VL-4B) or MOSS-Image
+    (Qwen3.5-9B) -- one of them has to be downloaded. 3 to 15 s on an RTX 5060 Ti, longer
     if a generation is running (it waits in the GPU queue). Only text, no image.
 
     Use it when the user gives just a few words ("a medieval blacksmith") and the
@@ -1953,7 +2053,10 @@ async def expand_prompt(
         width, height: The planned image size -- the upsampler composes for it.
         reference_asset_ids: Optional images the upsampler looks at (FLUX 3 editing,
             the start image with target 'video_start' or 'minimax', for 'minimax' also the end image as the second one).
-        target: 'image' (default), 'video' (Wan, LTX-Video: motion and camera),
+        target: 'image' (default), 'scene' (since 1.9.16, for a Studio video scene without a start image yet: ONE text for
+            the start image and the clip: what is seen first, then "Then ..." for what happens later, "The camera ...",
+            "Sound: ..., no speech."; the start image is made only from the sentences before "Then"; 'scene_silent' for
+            models without sound), 'video' (Wan, LTX-Video: motion and camera),
             'video_sound' (LTX-2.5: also describes the sound), 'video_multishot' (LTX-2.5:
             2-4 shots in one clip, every cut written out, sound across the cuts), 'video_start' (image to
             video: motion only, reads the start image), 'sfx' (Stable Audio: sound
@@ -1965,7 +2068,14 @@ async def expand_prompt(
             image: it is described first, then the action in time order, then the camera; quoted words stay verbatim in
             their language, dialogue and music the idea does not name are left out. Since 1.9.14
             generate_video also converts a plain MiniMax prompt by itself unless minimax_format=False, but that only
-            sorts the sentences and adds no detail). Measured 3-16 s each.
+            sorts the sentences and adds no detail). Measured 3-16 s each. Two targets put an image into words (since
+            1.9.16, pass one image): 'describe' (prompt "the person", "the vehicle" or "the object": the description for
+            a character card, with the whole outfit) and 'style' (its art style without the people in it, as style_text of
+            a project or style of a card; a picture of another person as a reference brings that person along).
+        style: The art style the finished image or clip gets anyway (in the Studio the project's style), so that the
+            expanded prompt does not contradict it.
+        people: Only for 'scene': the character cards of the scene as "Ben = a boy around seven; Lena = a girl". The text
+            then says "the boy" and "the girl" and leaves out their looks, which come from the cards.
 
     Returns:
         prompt (as given), expanded (the full description), seconds.
@@ -1973,14 +2083,14 @@ async def expand_prompt(
     async with await _client() as c:
         r = await c.post("/api/prompt/expand", timeout=960.0, json={
             "prompt": prompt, "width": width, "height": height,
-            "reference_asset_ids": reference_asset_ids or [], "target": target,
+            "reference_asset_ids": reference_asset_ids or [], "target": target, "style": style, "people": people,
         })
         if r.status_code != 200:
             return {"ok": False, "error": r.json().get("detail", r.text)}
         return {"ok": True, **r.json()}
 
 
-@server.tool()
+@_tool()
 async def generate_audio(
     prompt: str,
     ctx: Context,
@@ -1996,12 +2106,12 @@ async def generate_audio(
     (describe the sound, e.g. "footsteps on gravel, close mic"), stable-audio-3-medium for
     instrumental music up to 5 minutes (no vocals; one sentence: genre with main instruments,
     layers and percussion creating a mood, then "BPM: 100."; the length is added). NVAI-open
-    has no model for songs with vocals: ACE-Step was removed in 0.5.13 (its results
-    were consistently poor).
+    has no model that sings: for a music video the user brings the song (studio_song).
 
     Args:
         prompt: Sound description (SFX) or one descriptive sentence (Stable Audio 3).
-        seconds: Length in seconds. Stable Audio Open can do up to 47 s, Stable Audio 3 up to 300 s. Empty = the
+        seconds: Length in seconds. Stable Audio Open can do up to 47 s, Stable Audio 3 up to 300 s; for a longer piece
+            without model_id NVAI-open takes the downloaded model that can do it. Empty = the
             model's preselection (Stable Audio 3: 60 s of music, Stable Audio Open: 6 s effect), otherwise 10.
         negative_prompt: What to avoid.
         model_id: Force a model; otherwise the active audio model.
@@ -2009,8 +2119,6 @@ async def generate_audio(
         project_id: A Studio project (studio_projects): the results go straight into its folder instead of the
             History, e.g. start images or a voice line made for that project. Unknown project: error.
     """
-    if seconds is None:
-        seconds = ((await _model_features("audio", model_id)).get("recommended") or {}).get("seconds") or 10.0
     payload = {
         "prompt": prompt, "negative_prompt": negative_prompt,
         "seconds": seconds, "model_id": model_id, "seed": seed, "project_id": project_id,
@@ -2018,7 +2126,7 @@ async def generate_audio(
     return await _generate("/api/generate/audio", payload, ctx)
 
 
-@server.tool()
+@_tool()
 async def generate_speech(
     text: str,
     ctx: Context,
@@ -2087,7 +2195,7 @@ async def generate_speech(
     return await _generate("/api/generate/speech", payload, ctx)
 
 
-@server.tool()
+@_tool()
 async def generate_video(
     prompt: str,
     ctx: Context,
@@ -2197,7 +2305,7 @@ async def generate_video(
 
     MINIMAX H3: see the instructions (license!). Leave width, height, frames and fps empty: they then come from
     the model (features.sizes[0], features.default_frames, 24 fps; frames on the 17k+5 grid, 124 = 5.2 s, up to
-    362). recommended=True (the default) adds the measured fastest settings the call leaves open.
+    362). recommended=True (the default) adds the measured best settings the call leaves open.
 
     KANDINSKY 6 (kandinsky6-pro-distill-int8, kandinsky6-lite-distill-int8; NVIDIA only): picture and sound in one
     pass, 5 s at 864x480 and 24 fps (frames 49-121 on the 4n+1 grid), from text or a start image, fixed 10 steps
@@ -2227,8 +2335,10 @@ async def generate_video(
             shots: write each cut out in prose ("A hard cut transitions to a close-up of
             ..."), 2-4 shots; expand_prompt(target='video_multishot') writes that form.
         width, height: Resolution. Empty = the model's preselection for the best result (LTX-2.5: 1920x1088;
-            MiniMax H3: 1920x1056 with quality='refine' where available), otherwise 832x480, the cheapest Wan default. For image-to-video, match
-            the start image's aspect ratio where possible. Draft, then final (features.draft_final): check a take
+            MiniMax H3: 1920x1056 with quality='refine' where available), otherwise 832x480, the cheapest Wan
+            default; with a start image in that picture's aspect ratio (a portrait start image gives a portrait
+            clip). A size of your own should match the start image too, otherwise it is cropped.
+            Draft, then final (features.draft_final): check a take
             at the draft size and render the best one again with the same seed at the final size (MiniMax H3
             1344x768 with quality='standard' -> 1920x1056 with quality='refine'; clips with a guide video stay at
             1344x768 (do not upscale them); LTX-2.5 1280x704
@@ -2239,7 +2349,8 @@ async def generate_video(
         frames: Number of frames. Empty = the model's preselection (LTX-2.5: 121 = 5 s; MiniMax H3: 124),
             otherwise 49 (at 16 fps just over 3 seconds).
         fps: Frame rate of the output file. Empty = the model's own (LTX-2.5 and MiniMax H3: 24), otherwise 16.
-        negative_prompt: Empty = sensible default. No effect with HunyuanVideo 1.5.
+        negative_prompt: Empty = sensible default. No effect where list_models shows features.negative_prompt false
+            (LTX-2.5, MiniMax H3 and every model at CFG 1).
         model_id: Force a model; otherwise the active video model.
         seed: For reproducible results.
         image_asset_id: Asset ID of the start image for image-to-video.
@@ -2255,8 +2366,7 @@ async def generate_video(
             extra time). Empty = on; False = send the prompt exactly as written. A prompt that already contains
             integrated_multimodal_description is never changed; the sent form is in meta.prompt_sent.
         recommended: True (default) fills what the call leaves open with the model's measured recommendation
-            (features.recommended; its LoRAs only when no loras and no steps are given, and only downloaded
-            ones). False = exactly what the call says. The result's meta.recommended lists what was added.
+            (features.recommended; its LoRAs only when no loras are given, and only downloaded ones). False = exactly what the call says. The result's meta.recommended lists what was added.
         loras: LoRAs as [{"model_id": "...", "strength": 0.8}]. Only installed LoRAs whose
             family fits the model: list_models(kind="lora") lists them, and each image or
             video model names the LoRA families it takes in 'lora_bases'. Put the LoRA's
@@ -2357,15 +2467,9 @@ async def generate_video(
         wait: False = return right away with pending=true and the job_id; job_status(job_id) gives progress
             and, once done, the same result as a blocking call.
     """
-    d = await _video_defaults(model_id)
-    if quality is None:
-        # DFR geht nicht mit Endbild, Schleife oder Layout-Video; wer eines gibt, bekommt Standard (wie im Studio).
-        # None (MiniMax H3) ergänzt der Server; das Endbild geht dort auch in „Bestes Bild“
-        quality = "standard" if d["quality"] and (end_image_asset_id or loop or guide_asset_id) else d["quality"]
     payload = {
         "prompt": prompt, "negative_prompt": negative_prompt,
-        "width": width or d["width"], "height": height or d["height"], "frames": frames or d["frames"],
-        "fps": fps or d["fps"],
+        "width": width, "height": height, "frames": frames, "fps": fps,  # None: der Server füllt es (preselect.py)
         "model_id": model_id, "seed": seed, "image_asset_id": image_asset_id,
         "reference_asset_ids": reference_asset_ids or [], "sparse_attention": sparse_attention,
         "int8_attention": int8_attention, "minimax_format": minimax_format, "recommended": recommended,
@@ -2408,7 +2512,7 @@ MESH_NEGATIVE = (
 )
 
 
-@server.tool()
+@_tool()
 async def image_to_3d(
     image_asset_id: str,
     ctx: Context,
@@ -2456,7 +2560,7 @@ async def image_to_3d(
     return await _generate("/api/generate/3d", payload, ctx)
 
 
-@server.tool()
+@_tool()
 async def text_to_3d(
     prompt: str,
     ctx: Context,
@@ -2535,7 +2639,7 @@ async def text_to_3d(
     }
 
 
-@server.tool()
+@_tool()
 async def list_assets(kind: str | None = None, limit: int = 20, folder: str | None = None) -> list[dict[str, Any]]:
     """Most recently generated assets with prompt, path and model.
 
@@ -2544,12 +2648,12 @@ async def list_assets(kind: str | None = None, limit: int = 20, folder: str | No
     there with project_id. The web UI's history shows it with its folder name.
 
     Args:
-        kind: 'image', 'mesh' or 'upload'; None = everything.
+        kind: 'image', 'video', 'audio', 'mesh' or 'upload'; None = everything.
         limit: Number of entries.
         folder: Only this folder: '' = the general history, 'Studio/<project name>' = a project's folder;
             None = everything.
     """
-    params: dict[str, Any] = {"limit": limit}
+    params: dict[str, Any] = {"limit": limit, "present": True}
     if kind:
         params["kind"] = kind
     if folder is not None:
@@ -2567,7 +2671,7 @@ async def list_assets(kind: str | None = None, limit: int = 20, folder: str | No
     ]
 
 
-@server.tool()
+@_tool()
 async def delete_asset(asset_id: str) -> dict[str, Any]:
     """Deletes a single asset, including its file, from the history.
 
@@ -2581,7 +2685,7 @@ async def delete_asset(asset_id: str) -> dict[str, Any]:
         return r.json()
 
 
-@server.tool()
+@_tool()
 async def clear_history(kind: str | None = None, confirm: bool = False) -> dict[str, Any]:
     """Clears the generation history and deletes the associated files.
 
@@ -2601,7 +2705,7 @@ async def clear_history(kind: str | None = None, confirm: bool = False) -> dict[
         return r.json()
 
 
-@server.tool()
+@_tool()
 async def copy_asset(asset_id: str, destination: str) -> dict[str, Any]:
     """Copies an asset to any path, e.g. into Assets/Generated/ of a Unity project.
 
@@ -2666,21 +2770,24 @@ def _guide_sections(text: str, headings: tuple[str, ...]) -> str:
     return "\n".join(out).strip()
 
 
-@server.tool()
+@_tool()
 async def guide(topic: str = "studio") -> dict[str, Any]:
     """The detailed guide for agents, with the rules and measurements behind every recommendation (the same text as
-    docs/CLAUDE_CODE.md on GitHub). Read guide("studio") and guide("video") before you build a Studio project from an
+    docs/CLAUDE_CODE.md on GitHub). Start with guide("overview"): every model with its strengths, the prompt rules,
+    measured times and licenses, one page. Read guide("studio") and guide("video") before you build a Studio project from an
     idea, guide("images") before start images or other pictures, guide("settings") for the measured settings at a
     glance, guide("best") for the best settings by task (images, video, sound, Studio, hardware) in short tables,
     guide("minimax") before a MiniMax H3 clip (what it is good for, its prompt format, measured settings and times).
 
     Args:
-        topic: studio, music_video, greenscreen, minimax, video, images, settings, best, workflow, audio, photos, 3d,
+        topic: overview, studio, music_video, greenscreen, minimax, video, images, settings, best, workflow, audio, photos, 3d,
             hardware, licenses, errors; "topics" lists them with their headings. music_video is the whole recipe for a
             music video to the user's own song (lip sync, backing track, bar grid, eyes), with the MCP calls;
             greenscreen the settings and tips for keying people filmed in front of green.
     """
     key = (topic or "studio").strip().lower().replace("-", "_").replace(" ", "_")
+    if key == "overview":
+        return {"ok": True, "topic": key, "text": OVERVIEW}
     if key in ("music_video", "musicvideo", "music"):
         # docs/MUSIC_VIDEO.md (seit 1.9.3): ganzer Ablauf eines Musikvideos, liegt wie CLAUDE_CODE.md im Programmordner
         for path in (config.ROOT / "docs" / "MUSIC_VIDEO.md", Path(__file__).resolve().parents[2] / "docs" / "MUSIC_VIDEO.md"):
@@ -2711,7 +2818,9 @@ async def guide(topic: str = "studio") -> dict[str, Any]:
     if not text:
         return {"ok": False, "error": "The guide is missing from this installation (docs/CLAUDE_CODE.md)."}
     if key not in GUIDE_TOPICS:
-        return {"ok": True, "topics": {**{k: list(v) for k, v in GUIDE_TOPICS.items()},
+        return {"ok": True, "topics": {"overview": ["Models, prompt rules, times and licenses on one page"],
+                                       **{k: list(v) for k, v in GUIDE_TOPICS.items()},
+                                       "greenscreen": ["Keying people filmed in front of green (docs/GREENSCREEN.md)"],
                                        "best": ["Best settings by task (docs/SETTINGS.md)"],
                                        "music_video": ["Music video to your own song (docs/MUSIC_VIDEO.md)"],
                                        "minimax": ["MiniMax H3: what is good for what, prompt format, measured "
@@ -2719,7 +2828,7 @@ async def guide(topic: str = "studio") -> dict[str, Any]:
     return {"ok": True, "topic": key, "text": _guide_sections(text, GUIDE_TOPICS[key])}
 
 
-@server.tool()
+@_tool()
 async def ask_user_choice(title: str, groups: list[dict[str, Any] | str], intro: str = "",
                           project_id: str | None = None) -> dict[str, Any]:
     """Lets the user compare and choose between versions you made (since 1.9.11): NVAI-open opens a window with every
@@ -2762,7 +2871,7 @@ async def ask_user_choice(title: str, groups: list[dict[str, Any] | str], intro:
                     "choice_result(round_id, wait_s=600)."}
 
 
-@server.tool()
+@_tool()
 async def choice_result(round_id: str, wait_s: int = 0) -> dict[str, Any]:
     """The user's answer to ask_user_choice (since 1.9.11). status "open" means not answered yet: call again with
     wait_s (at most 600). For each group: picks (asset ids with their file names), note, redo. With "apply" the picks
@@ -2796,7 +2905,7 @@ async def choice_result(round_id: str, wait_s: int = 0) -> dict[str, Any]:
     return out
 
 
-@server.tool()
+@_tool()
 async def view_asset(asset_id: str, frames: int = 3, max_side: int = 1280) -> Any:
     """Shows an image, or frames spread over a video (start, middle, end), as pictures in this reply, so you can
     check a result yourself before you pass it on or build on it: faces and eyes, hands, lettering, whether the
@@ -2879,7 +2988,7 @@ async def _faces_note(asset_id: str) -> str:
     return f" Faces (distance between the eyes at 1080 rows, largest first): {sizes}.{verdict}"
 
 
-@server.tool()
+@_tool()
 async def system_check() -> dict[str, Any]:
     """Checks this computer the way the setup assistant in the app does (rule-based): graphics card and how it computes
     (NVFP4, INT8, ROCm or Vulkan), driver, PyTorch, system RAM, processor, the drive of the model folder with its bus,
@@ -2899,7 +3008,7 @@ async def system_check() -> dict[str, Any]:
             "models_per_task": {x["task"]: (x.get("model") or {}).get("id") for x in (data.get("plan") or {}).get("tasks", [])}}
 
 
-@server.tool()
+@_tool()
 async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     """How long a planned call will take on this computer and what quality to expect, before you run it. Works on
     NVIDIA and on AMD Radeon; nothing is computed.
@@ -2915,7 +3024,8 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
     than a minute, and say so when the figure is rough.
 
     Args:
-        kind: 'image', 'video', 'audio', 'speech', '3d', 'restore', 'upscale_video' or 'expand_prompt'.
+        kind: 'image', 'video', 'audio', 'speech', '3d', 'restore', 'upscale_video', 'expand_prompt', 'talking_photo',
+            'recompute_face', 'edit_video' or 'finalize_video' (these three are rough and take asset_id).
         params: The arguments you would pass to the matching tool (generate_image, generate_video, generate_audio,
             generate_speech, image_to_3d, restore_image, upscale_video, expand_prompt); the prompt is not needed.
             Leave out what you would leave out there: the active model and its recommended settings are filled in
@@ -2939,24 +3049,15 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
                 p["model_id"] = model["id"]
     feats = (model or {}).get("features") or {}
     if kind == "video":
-        d = await _video_defaults(p.get("model_id"))
-        p.setdefault("fps", d["fps"])
         if p.get("seconds") and not p.get("frames"):
-            p["frames"] = int(round(float(p["seconds"]) * float(p["fps"]))) + 1
+            p["frames"] = int(round(float(p["seconds"]) * float(p.get("fps") or feats.get("fps") or 16))) + 1
         p.pop("seconds", None)
-        for key in ("width", "height", "frames"):
-            p.setdefault(key, d[key])
-        if p.get("quality") is None:
-            fixed = p.get("end_image_asset_id") or p.get("loop") or p.get("guide_asset_id")
-            p["quality"] = "standard" if fixed else d["quality"]
-    elif kind == "image":
-        p.setdefault("width", 1024)
-        p.setdefault("height", 1024)
     async with await _client() as c:
         r = await c.post("/api/estimate", json={"items": [{"kind": job_kind, "params": p}]})
         if r.status_code >= 400:
             return {"ok": False, "error": r.text[:300]}
         item = (r.json().get("items") or [{}])[0]
+    p.update(item.get("filled") or {})  # was der Server für diesen Auftrag einsetzt (preselect.py, seit 1.9.16)
     seconds, cold = item.get("seconds"), item.get("cold") or {}
     out: dict[str, Any] = {
         "ok": True, "kind": kind, "model_id": p.get("model_id"),
@@ -2979,8 +3080,8 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
         quality["recommended"] = rec
     deviations: list[str] = []
     if kind == "video":
-        w, h = int(p["width"]), int(p["height"])
-        if rec.get("size") and w * h < rec["size"][0] * rec["size"][1] * 0.95:
+        w, h = int(p.get("width") or 0), int(p.get("height") or 0)
+        if rec.get("size") and w and w * h < rec["size"][0] * rec["size"][1] * 0.9:  # 0,9: ein anderes Seitenverhältnis
             deviations.append(f"{w}x{h} is smaller than the recommended {rec['size'][0]}x{rec['size'][1]}: faster, "
                               "less detail (faces and small things suffer first)")
         fixed = p.get("end_image_asset_id") or p.get("loop") or p.get("guide_asset_id")
@@ -2989,6 +3090,14 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
                               "detail held over the length of the clip")
         if rec.get("int8_attention") and p.get("int8_attention") is False:
             deviations.append("int8_attention off: slower, measured as an equivalent picture")
+        vram, frames, fps = float(dev.get("vram_gb") or 0), int(p.get("frames") or 0), float(p.get("fps") or 24)
+        most = int((feats.get("draft_final") or {}).get("final_max_frames") or 0)
+        if p.get("quality") == "refine" and most and frames > most and 0 < vram < 23:
+            deviations.append(f"longer than {most / fps:.1f} s in 'refine': on cards with up to 16 GB the picture can jump "
+                              "midway; split it into several clips or compute it at 768p")
+        if p.get("quality") == "dfr" and w * h >= 1920 * 1080 and 15 <= vram <= 16.5 and frames / fps > 5.1:
+            deviations.append("longer than 5 s at 1080p with 'dfr' on a 16 GB card: 6 s take about 20 minutes (5 s about "
+                              "5), 8 s over an hour; better 5 s, then extend_asset_id or chain_asset_id")
     default_steps = feats.get("steps")
     if p.get("steps") and default_steps and int(p["steps"]) < int(default_steps) and not p.get("loras"):
         deviations.append(f"{p['steps']} steps instead of the model's {default_steps}: faster, softer (a draft)")
@@ -3009,8 +3118,8 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
                      "for this card (LTX-2.5 at 1280x704 in standard quality instead of 1080p with DFR); 3D needs "
                      "NVIDIA.")
     if dev.get("path") == "vulkan":
-        notes.append("This card computes through the Vulkan engine: only the models marked as recommended run on "
-                     "it, without the extras of the larger models (DFR, end image, video LoRAs).")
+        notes.append("This card computes through the Vulkan engine: use the models marked as recommended; they come "
+                     "without the extras of the larger models (DFR, end image, video LoRAs).")
     if notes:
         quality["notes"] = notes
     if quality:
@@ -3019,7 +3128,7 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
 
 
 
-@server.tool()
+@_tool()
 async def recommend(task: str, seconds: float | None = None, max_minutes: float | None = None) -> dict[str, Any]:
     """Orientation before you plan a job (since 1.9.14): for a task, the measured best way on THIS computer with the
     best quality in an acceptable time, the alternatives with the reason they come second, what to avoid, and the time
@@ -3081,7 +3190,7 @@ async def recommend(task: str, seconds: float | None = None, max_minutes: float 
         out["note"] = "No way for this task works on this computer yet; see why_not_first in the alternatives."
     return out
 
-@server.tool()
+@_tool()
 async def studio_song(asset_id: str | None = None, action: str = "analyze", project_id: str | None = None,
                       path: str | None = None) -> dict[str, Any]:
     """Music video (since 1.9.3): the user's song in a Studio project. Read guide('music_video') first.
@@ -3158,7 +3267,7 @@ async def studio_song(asset_id: str | None = None, action: str = "analyze", proj
     return {"ok": True, **data}
 
 
-@server.tool()
+@_tool()
 async def studio_transcribe(project_id: str, clip_id: str, language: str = "auto", wait: bool = True) -> dict[str, Any]:
     """Subtitles from the original recording (since 1.9.3): Whisper large-v3 recognises the sound of one clip of the
     edit (an audio clip or a video clip with sound) and puts every sentence with its timing onto a subtitle text track
@@ -3198,8 +3307,8 @@ async def studio_transcribe(project_id: str, clip_id: str, language: str = "auto
                     "Show the text to the user and correct mistakes with text.update."}
 
 
-@server.tool()
-async def studio_estimate(project_id: str, scene_ids: list[str] | None = None) -> dict[str, Any]:
+@_tool()
+async def studio_estimate(project_id: str, scene_ids: list[str] | None = None, final: bool = False) -> dict[str, Any]:
     """Estimated computing time per scene before you generate, built from the same requests as studio_generate:
     measured on this machine once a model has run twice ('history'), otherwise estimated from the hardware catalog
     ('estimate', 'rough'), plus the cold start of the engine and model loading. Tell the user the total before a long
@@ -3208,10 +3317,11 @@ async def studio_estimate(project_id: str, scene_ids: list[str] | None = None) -
     Args:
         project_id: From studio_projects or studio_create.
         scene_ids: Only these scenes; default every scene without a take.
+        final: The drafts at their final size, as studio_generate(final=True) would render them (since 1.9.16).
     """
     async with await _client() as c:
         r = await c.post(f"/api/studio/projects/{project_id}/estimate",
-                         json={"scene_ids": scene_ids} if scene_ids else {})
+                         json={**({"scene_ids": scene_ids} if scene_ids else {}), **({"final": True} if final else {})})
         if r.status_code >= 400:
             return {"ok": False, "error": r.text[:300]}
         scenes = r.json().get("scenes") or {}
@@ -3223,14 +3333,14 @@ async def studio_estimate(project_id: str, scene_ids: list[str] | None = None) -
     return {"ok": True, "scenes": scenes, "total_s": total, "unknown": len(scenes) - len(known)}
 
 
-@server.tool()
+@_tool()
 async def studio_projects() -> list[dict[str, Any]]:
     """Studio projects (newest first): id, name, number of scenes and clips, length of the edit in seconds."""
     async with await _client() as c:
         return (await c.get("/api/studio/projects")).json()
 
 
-@server.tool()
+@_tool()
 async def studio_create(name: str, width: int = 1920, height: int = 1080, fps: int = 24) -> dict[str, Any]:
     """Creates a Studio project and returns it in compact form (times in seconds).
 
@@ -3253,7 +3363,7 @@ async def studio_create(name: str, width: int = 1920, height: int = 1080, fps: i
         return (await c.get(f"/api/studio/projects/{pid}", params={"format": "summary"})).json()
 
 
-@server.tool()
+@_tool()
 async def studio_plan_scenario(scenario: str, seconds: float = 60.0, style: str = "", character: str = "") -> dict[str, Any]:
     """Split a whole scenario into shots of 3 to 5 seconds for a long video (since 1.6.0), written by the local
     language model. Each shot: seconds, continues (true = no cut, chain it to the shot before with chain_from so its
@@ -3281,7 +3391,7 @@ async def studio_plan_scenario(scenario: str, seconds: float = 60.0, style: str 
         return {"ok": True, **r.json()}
 
 
-@server.tool()
+@_tool()
 async def studio_get(project_id: str, conform_plan: bool = False) -> dict[str, Any]:
     """A Studio project in compact form: scenes (status empty/running/done/error, take, error, hints), markers (kind,
     name, comment, params, done), tracks (hidden, muted), clips (track, start_s, end_s, speed, transition) and the
@@ -3316,14 +3426,15 @@ async def studio_get(project_id: str, conform_plan: bool = False) -> dict[str, A
         return out
 
 
-@server.tool()
+@_tool()
 async def studio_command(project_id: str, command: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     """Runs one Studio command (the same the web interface uses; undo is available there). Times as seconds with
     the suffix _s (start_s, duration_s, at_s, in_s, to_s) or in ticks (254 016 000 000 per second).
 
     Commands:
       scene.add     lane (video|voice|music|sfx), prompt, title, kind (video|image|audio), model_id, start_s
-                    (default: end of the lane), duration_s (default 5), params (seed, width, height,
+                    (default: end of the lane), duration_s (default 5; voice: up to the end of the video
+                    scene above it, music: to the end of the film, sfx 4), params (seed, width, height,
                     image_asset_id = start image of a video scene, quality = dfr|standard for LTX-2.5,
                     audio_asset_id = a given sound such as an approved spoken line ...)
       scene.update  id + any of title, prompt, kind, model_id, lane, chain_from (scene id this one continues:
@@ -3381,10 +3492,13 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
       track.update  id, hidden (video picture off), muted (sound off) -- both also apply to the export
       batch         commands=[{command, params}] as one undo step
       project.update name, width, height, fps, video_quality ("dfr" = best: LTX-2.5 with DFR, MiniMax H3 in two
-                    passes at 1080p; "standard" = faster; a scene differs with params.quality), loras
+                    passes at 1080p; "standard" = faster; "draft" = small and fast for checking, then
+                    studio_generate(final=True), since 1.9.16; a scene differs with params.quality), loras
                     [{model_id, strength}] = the look of the whole project (replaces the list): used by default in
                     every image and video scene whose model they fit, also in its start image; a scene switches one
-                    off with params.loras_off [model_id]
+                    off with params.loras_off [model_id]; style (id, see cast_generate) and style_text (own words) =
+                    the art style of the whole film (since 1.9.16): cards, start images and clips get it by themselves,
+                    a scene differs with params.style (an id, or "none")
       character.add name, loras [{model_id, strength}] (the character's look; per scene the LoRAs that fit the
                     scene's model are used and their trigger words go in front of the prompt), and a voice like a
                     voice scene: voice (description), voice_from (a voice scene whose take is the reference),
@@ -3417,7 +3531,7 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
         return {"ok": True, "result": body["result"], "project": body["project"]}
 
 
-@server.tool()
+@_tool()
 async def studio_reformat(project_id: str, format: str = "9:16", name: str = "", scene_id: str | None = None,
                           center: float | None = None, wait: bool = True) -> dict[str, Any]:
     """Version of an approved Studio project in another aspect ratio (since 1.9.5): "9:16" (Shorts, Reels, TikTok),
@@ -3430,6 +3544,13 @@ async def studio_reformat(project_id: str, format: str = "9:16", name: str = "",
     model invents what is cut off as soon as it moves in). Move such a crop with scene_id and center (0 = left or top,
     1 = right or bottom; leave center empty to let the Studio choose again). wait=True waits until all crops are in
     (a few seconds per scene).
+
+    Args:
+        project_id: The approved project; for moving a crop the new version.
+        format: "9:16", "4:5", "1:1" or "16:9".
+        name: Name of the new project; empty = the old name plus the format.
+        scene_id: Only this scene: cut its start image again.
+        center: Where the crop sits, 0 (left or top) to 1 (right or bottom); empty = the Studio chooses.
     """
     async with await _client() as c:
         if scene_id:
@@ -3450,8 +3571,8 @@ async def studio_reformat(project_id: str, format: str = "9:16", name: str = "",
                 break
             proj = pr.json()
             scenes = [s for s in proj["scenes"] if s.get("lane") == "video"]
-            pending = [s for s in scenes if (s.get("params") or {}).get("reframe", {}).get("source")
-                       and not (s.get("params") or {}).get("reframe", {}).get("sharp")]
+            pending = [i for i in ((s.get("params") or {}).get("reframe") or {} for s in scenes)
+                       if i.get("job") and not i.get("sharp") and not i.get("unsharp")]
             if (proj.get("reformat_of") or {}).get("crops_done") and not pending:
                 break
         rows = []
@@ -3460,36 +3581,36 @@ async def studio_reformat(project_id: str, format: str = "9:16", name: str = "",
             rows.append({"scene_id": s["id"], "title": s.get("title", "")[:60],
                          "image": (s.get("params") or {}).get("image_asset_id") or s.get("take"),
                          "cut": {k: v for k, v in (info.get("cut") or {}).items() if v}, "error": info.get("error"),
-                         "skipped": not info})
+                         "skipped": bool(info.get("skipped")) or not info,
+                         **({"not_sharpened": info["unsharp"]} if info.get("unsharp") else {})})
         return {"ok": True, **made, "scenes": rows,
                 "hint": "Look at every crop with view_asset; move the flagged ones with scene_id and center."}
 
 
-@server.tool()
+@_tool()
 async def studio_start_image(project_id: str, scene_id: str, wait: bool = True,
                              ctx: Context | None = None) -> dict[str, Any]:
     """Makes the start image of a Studio video scene the way the app's "Generate start image" does (since 1.9.1): two
     variants in the project folder, with the image model that keeps most of the scene's character cards
     (params.characters): Qwen-Image-2512 for a card with a LoRA it takes, FLUX 3 with the pictures as references
     otherwise, also for two cards with different LoRAs, which would mix (params.cast_views {card id: [views]} picks the views, default close-up + main image for people). Their
-    descriptions and trigger words go in front of the prompt. When done, every variant is
+    descriptions and trigger words go in front of the prompt. The image shows the beginning of the clip: sentences of the
+    scene prompt that start with "Then ..." or "The camera ..." and those about sound stay out of it, so put what happens
+    only later into a "Then ..." sentence. When done, every variant is
     measured (distance between the eyes at 1080 rows) and the one with the clean, larger face becomes the scene's
     params.image_asset_id: the first, unless its main face is under 40 px. Check the result with view_asset. If every
     face is too small, write the prompt closer (medium shot or closer, only the people the shot needs) and run it
-    again; never recompute faces that small (they come out crooked). wait=False returns the job_id at once.
+    again; never recompute faces that small (they come out crooked). wait=False returns the job_id at once; the scene
+    takes the image by itself when the job is done (since 1.9.16), unless another one was chosen meanwhile.
     """
     async with await _client() as c:
-        r = await c.post(f"/api/studio/projects/{project_id}/scenes/{scene_id}/start-image")
+        r = await c.post(f"/api/studio/projects/{project_id}/scenes/{scene_id}/start-image", json={})
         if r.status_code >= 400:
             return {"ok": False, "error": _detail(r)}
         job_id = r.json()["id"]
-        before = None
-        pr = await c.get(f"/api/studio/projects/{project_id}")  # volle Ansicht: die Kurzfassung hat kein image_asset_id
-        if pr.status_code < 400:
-            sc = next((x for x in pr.json()["scenes"] if x["id"] == scene_id), None)
-            before = ((sc or {}).get("params") or {}).get("image_asset_id")
     if not wait:
-        return {"ok": True, "job_id": job_id, "hint": "Poll job_status, then set params.image_asset_id yourself."}
+        return {"ok": True, "job_id": job_id, "hint": "The scene takes the better variant as its start image when the "
+                                                      "job is done; look at it with view_asset."}
     job = await _wait_for_job(job_id, ctx)
     if job["status"] != "done":
         return {"ok": job["status"] not in ("error", "cancelled"), "job_id": job_id, "status": job["status"],
@@ -3502,37 +3623,28 @@ async def studio_start_image(project_id: str, scene_id: str, wait: bool = True,
             fs = d.get("faces") or []
             variants.append({"asset_id": asset_id, "faces_eyes_px": [f["eyes_1080"] for f in fs[:4]],
                              "flags": [f["code"] for f in d.get("flags") or []]})
-        pick = variants[0] if variants else None
-        main = lambda v: (v["faces_eyes_px"] or [None])[0]  # noqa: E731
-        if pick and main(pick) is not None and main(pick) < 30:
-            better = [v for v in variants[1:] if main(v) is not None and main(v) > main(pick)]
-            if better:
-                pick = max(better, key=main)
-        chosen = None
-        if pick:
-            # nur setzen, wenn inzwischen niemand ein anderes Startbild gewählt hat (wie in der Oberfläche)
-            pr = await c.get(f"/api/studio/projects/{project_id}")
-            sc = next((x for x in pr.json()["scenes"] if x["id"] == scene_id), None) if pr.status_code < 400 else None
-            if sc is not None and ((sc.get("params") or {}).get("image_asset_id")) == before:
-                cr = await c.post(f"/api/studio/projects/{project_id}/command",
-                                  json={"command": "scene.update",
-                                        "params": {"id": scene_id, "params": {"image_asset_id": pick["asset_id"]}}})
-                if cr.status_code < 400:
-                    chosen = pick["asset_id"]
-    small = all(main(v) is not None and main(v) < 30 for v in variants) if variants else False
+        # welches davon jetzt das Startbild ist: gewählt hat der Server (studio._start_done)
+        pr = await c.get(f"/api/studio/projects/{project_id}")
+        sc = next((x for x in pr.json()["scenes"] if x["id"] == scene_id), None) if pr.status_code < 400 else None
+        now = ((sc or {}).get("params") or {}).get("image_asset_id")
+        chosen = now if any(v["asset_id"] == now for v in variants) else None
+    main = lambda v: (v["faces_eyes_px"] or [None])[0]  # noqa: E731
+    small = all(main(v) is not None and main(v) < 40 for v in variants) if variants else False
     return {"ok": True, "job_id": job_id, "variants": variants, "start_image": chosen,
             **({"hint": "Every face is too small for clean eyes: write the shot closer and run it again."}
                if small else {})}
 
 
-@server.tool()
+@_tool()
 async def studio_generate(project_id: str, scene_ids: list[str] | None = None, wait: bool = True,
-                          ignore_busy_gpu: bool = False, ctx: Context | None = None) -> dict[str, Any]:
+                          ignore_busy_gpu: bool = False, final: bool = False,
+                          ctx: Context | None = None) -> dict[str, Any]:
     """Generates scenes with their own model. scene.add preselects the best downloaded one per lane (video LTX-2.5,
-    voice Qwen3-TTS, music Stable Audio 3, sound Stable Audio Open); still images and scenes with model_id null use
+    voice Qwen3-TTS or Chatterbox, music Stable Audio 3, sound Stable Audio Open); still images and scenes with model_id null use
     the active model of their kind. LTX-2.5: frames from the duration at 24 fps, 1280 x 704 or 1920 x 1088 depending
-    on the project. Voice scenes are spoken with Qwen3-TTS: the prompt is the text, the voice comes from the scene's
-    character or its params (voice, voice_from, voice_asset_id), and the scene takes the length of its take. Without
+    on the project. Voice scenes: the prompt is the text, the voice comes from the scene's character or its params: a
+    described voice (voice, voice_from) is spoken by Qwen3-TTS (10 languages), a voice taken from a recording
+    (voice_asset_id + language) by Chatterbox (19 languages); the scene takes the length of its take. Without
     scene_ids it generates every scene without a take.
     A scene with chain_from (or behind a 'chain' marker) continues the earlier scene: with LTX-2.5 it starts with its
     last 25 frames (latent chain; edit.conform then lays the take 25 frames earlier and dissolves over them), with an
@@ -3543,14 +3655,21 @@ async def studio_generate(project_id: str, scene_ids: list[str] | None = None, w
     Args:
         project_id: The project.
         scene_ids: Scenes to generate (again); None = all without a take.
-        wait: Block until all scenes are finished, chained ones included (video takes about 60-250 s per clip on an
+        wait: Block until all scenes are finished, chained ones included (video takes about 60-330 s per clip on an
             RTX 5060 Ti), for at most an hour; scenes still running then come back under 'pending'. For long runs
             (several dfr scenes) use wait=False and poll studio_get.
         ignore_busy_gpu: Since 1.9.11 the server first checks whether the GPU is free and answers gpu_busy=true with
             the programs on the card instead of starting. Ask the user; True computes anyway (only after they agreed).
+        final: Since 1.9.16: renders drafts at the final size of their model with the seed of the chosen take (scenes
+            that carry 'final' in studio_get; without scene_ids all of them). The way for slow cards and long films:
+            project.update video_quality "draft", generate, look at the clips, conform and watch the draft cut, redo
+            what is wrong, then studio_generate(final=True). The finals take the place of their drafts, in the edit
+            too (trims stay). Similar motion, not identical: look at every final.
     """
     async with await _client() as c:
         body: dict[str, Any] = {"scene_ids": scene_ids} if scene_ids else {}
+        if final:
+            body["final"] = True
         if ignore_busy_gpu:
             body["ignore_busy_gpu"] = True
         r = await c.post(f"/api/studio/projects/{project_id}/generate", json=body)
@@ -3585,7 +3704,7 @@ async def studio_generate(project_id: str, scene_ids: list[str] | None = None, w
     return result
 
 
-@server.tool()
+@_tool()
 async def studio_social_package(project_id: str, platforms: list[str], fit: str = "blur", text: str = "",
                                 language: str = "en", suggest_text: bool = True,
                                 subtitles: bool = True) -> dict[str, Any]:
@@ -3607,6 +3726,7 @@ async def studio_social_package(project_id: str, platforms: list[str], fit: str 
             (crop the middle), "fit" (black bars).
         text: The post text; empty with suggest_text=True lets the local language model write it (hook, one or two
             sentences, 4 to 6 hashtags) in `language` (de, en, tr, fr, zh, es, it). Show it to the user.
+        language: Language of the post text and hashtags: de, en, tr, fr, zh, es or it.
         suggest_text: Write the text with the local model when `text` is empty (about 15 s).
         subtitles: Burn the spoken lines in as subtitles first (studio_command text.subtitles; replaces subtitles made
             that way before, the user's own text blocks stay). Many people watch without sound.
@@ -3630,7 +3750,7 @@ async def studio_social_package(project_id: str, platforms: list[str], fit: str 
                     "videos and the text. Approval and uploading are the user's."}
 
 
-@server.tool()
+@_tool()
 async def studio_export(project_id: str, preset: str = "youtube-1080p", ctx: Context | None = None) -> dict[str, Any]:
     """Renders the edit to a video file and returns its path. Uses the hardware encoder when there is one (NVENC on
     NVIDIA, AMF on AMD, QSV on Intel), software otherwise; the sound is mixed and set to -14 LUFS.

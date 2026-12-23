@@ -55,7 +55,7 @@ def reference_stills(asset_id: str, count: int = DEFAULT_COUNT, project_id: str 
     tmp = Path(tempfile.mkdtemp(prefix="nvai_stills_", dir=config.DATA_DIR))
     try:
         proc = subprocess.run([str(face_fix._opencv_python()), "-I", str(face_fix.TOOLS), "stills", str(source),
-                               str(tmp), str(count)], capture_output=True, text=True, timeout=900,
+                               str(tmp), str(count)], capture_output=True, text=True, errors="replace", timeout=900,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if proc.returncode != 0:
             raise RuntimeError(t(f"Standbilder fehlgeschlagen: {proc.stderr[-400:]}",

@@ -26,7 +26,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import comfy, config, db, nodepacks, registry, workflows
+from . import cleanup, comfy, config, db, nodepacks, registry, workflows
 from .face_fix import PASS_TOOLS, _ensure_opencv, _is_video, _ltx_entry, _next_to_source, _path_of, _run
 from .i18n import t
 from .jobs import JobContext, _badge_meta, _ensure_backend, _name, _restore_model, master_path, register
@@ -167,7 +167,7 @@ async def _video_edit(job: Job, ctx: JobContext) -> list[str]:
             kept = config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_edit_start.png"
             shutil.copyfile(start, kept)
             start_asset = db.create_asset(kind="image", filename=kept.name, job_id=job.id,
-                                          prompt=instruction or FLUX_MOTION, model_id="flux3-klein-nvfp4",
+                                          prompt=instruction or FLUX_MOTION, model_id=_restore_model({"model_id": None})["id"],
                                           meta={"source_asset_id": src.id, "video_edit_start": True, **_badge_meta(p)})
             _next_to_source(start_asset.id, src, p)
 
@@ -205,9 +205,16 @@ async def _video_edit(job: Job, ctx: JobContext) -> list[str]:
 
         # 3. Auf das Originalformat bringen, Originalton anlegen
         ctx.progress(0.92, f"{label} · " + t("bringt es auf das Originalformat", "fitting it to the original format"))
-        out = config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_edit.mp4"
-        fit = await _run("fit", outs[0], width, height, _path_of(src) if has_audio else "-", out, "--frames", n,
-                         tool=PASS_TOOLS)
+        out = cleanup.expect(config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_edit.mp4")
+        try:
+            fit = await _run("fit", outs[0], width, height, _path_of(src) if has_audio else "-", out, "--frames", n,
+                             tool=PASS_TOOLS)
+        except RuntimeError as exc:
+            # Der Clip hat Minuten gekostet: Er bleibt in der gerechneten Größe liegen, die Meldung nennt ihn
+            raise RuntimeError(t(f"Der Clip ist gerechnet, ließ sich aber nicht auf das Originalformat bringen: {exc}\n"
+                                 f"Er liegt ohne Originalton hier: {cleanup.keep(Path(outs[0]))}",
+                                 f"The clip is computed but could not be fitted to the original format: {exc}\n"
+                                 f"It is kept here, without the original sound: {cleanup.keep(Path(outs[0]))}")) from exc
         for f in outs:
             Path(f).unlink(missing_ok=True)
         asset = db.create_asset(

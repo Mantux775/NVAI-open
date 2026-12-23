@@ -3,28 +3,103 @@
 // einer Figur mit FLUX 3; die kleinen Gesichter rechnet der Server danach mit der Nahaufnahme nach. Zugeklappt nur ein
 // Knopf; fertige Blätter meldet onDone (die Seite nimmt sie als Referenz oder zeigt sie zur Auswahl).
 import { useEffect, useRef, useState } from 'react'
-import { api, type Asset } from '../api'
+import { api, type Asset, type Job } from '../api'
 import { estimateApi, totalSeconds } from '../flow/estimate'
 import { fmtEta } from '../flow/time'
 import { t } from '../i18n'
 
-export function CharacterSheetMaker({ projectId, photos, onDone }: {
+// Laufende Blätter je Ort (Szene bzw. Generieren). Bis 1.9.15 hörte die Verfolgung auf, sobald das Formular verschwand
+// (andere Szene, „Bild“ statt „Video“, Seite neu geladen): Das fertige Blatt kam nie bei den Referenzen an, und der Knopf
+// lud zu einem zweiten Lauf ein.
+const KEY_RUNS = 'nvai-sheet-runs'
+
+function runs(): Record<string, string> {
+  try {
+    const x: unknown = JSON.parse(localStorage.getItem(KEY_RUNS) ?? '{}')
+    return x && typeof x === 'object' ? x as Record<string, string> : {}
+  } catch {
+    return {}
+  }
+}
+
+function remember(owner: string, job: string | null) {
+  try {
+    const all = runs()
+    if (job) all[owner] = job
+    else delete all[owner]
+    localStorage.setItem(KEY_RUNS, JSON.stringify(all))
+  } catch {
+    /* gesperrter Speicher: dann nur, solange das Formular da ist */
+  }
+}
+
+/** Eingaben je Ort, bis die Seite neu lädt */
+const drafts = new Map<string, { open: boolean; desc: string; photo: string; count: number }>()
+
+export function CharacterSheetMaker({ owner, projectId, photos, onDone }: {
+  /** Wofür das Blatt ist (Szene, Generieren): Dorthin kommt es auch, wenn das Formular inzwischen weg war */
+  owner: string
   /** Studio-Projekt: die Blätter kommen in seinen Ordner */
   projectId?: string | null
   /** Fotos, aus denen das Gesicht kommen kann; ohne Liste kein Fotofeld */
   photos?: Asset[]
   onDone: (assetIds: string[]) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [desc, setDesc] = useState('')
-  const [photo, setPhoto] = useState('')
-  const [count, setCount] = useState(2)
-  const [running, setRunning] = useState<{ stage: string; progress: number } | null>(null)
+  const kept = drafts.get(owner)
+  const [open, setOpen] = useState(kept?.open ?? false)
+  const [desc, setDesc] = useState(kept?.desc ?? '')
+  const [photo, setPhoto] = useState(kept?.photo ?? '')
+  const [count, setCount] = useState(kept?.count ?? 2)
+  const [running, setRunning] = useState<{ stage: string; progress: number } | null>(() => (runs()[owner] ? { stage: '', progress: 0 } : null))
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(0)
   const [est, setEst] = useState<number | null>(null)
   const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
+  const deliver = useRef(onDone)
+  deliver.current = onDone
+  useEffect(() => { drafts.set(owner, { open, desc, photo, count }) }, [owner, open, desc, photo, count])
+
+  const follow = async (id: string) => {
+    for (;;) {
+      let j: Job | undefined
+      try {
+        j = await api.job(id)
+      } catch (e) {
+        if (!alive.current) return
+        if (!(e instanceof TypeError)) { // TypeError: Server gerade nicht erreichbar, dann weiter warten
+          remember(owner, null)
+          setRunning(null)
+          setError(e instanceof Error ? e.message : String(e))
+          return
+        }
+      }
+      if (!alive.current) return
+      if (j?.status === 'done') {
+        remember(owner, null)
+        setRunning(null)
+        setDone(j.asset_ids.length)
+        setOpen(false) // die Meldung „Blatt fertig“ steht am zugeklappten Knopf
+        deliver.current(j.asset_ids)
+        return
+      }
+      if (j?.status === 'error' || j?.status === 'cancelled') {
+        remember(owner, null)
+        setRunning(null)
+        setError(j.error || t('Abgebrochen.', 'Cancelled.'))
+        return
+      }
+      if (j) setRunning({ stage: j.stage, progress: j.progress })
+      await new Promise((r) => setTimeout(r, 2000))
+    }
+  }
+
+  useEffect(() => {
+    alive.current = true
+    const id = runs()[owner]
+    if (id) void follow(id)
+    return () => { alive.current = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nur beim Öffnen: owner wechselt nie an Ort und Stelle
+  }, [])
   useEffect(() => {
     if (!open) return
     estimateApi.many([{ kind: 'character_sheet', params: { count, face_fix: true } }])
@@ -39,23 +114,8 @@ export function CharacterSheetMaker({ projectId, photos, onDone }: {
     try {
       const job = await api.characterSheet({ description: desc, photo_asset_id: photo || null, count,
         project_id: projectId ?? null })
-      while (alive.current) {
-        await new Promise((r) => setTimeout(r, 2000))
-        const j = await api.job(job.id)
-        if (!alive.current) return
-        if (j.status === 'done') {
-          setRunning(null)
-          setDone(j.asset_ids.length)
-          onDone(j.asset_ids)
-          return
-        }
-        if (j.status === 'error' || j.status === 'cancelled') {
-          setRunning(null)
-          setError(j.error || t('Abgebrochen.', 'Cancelled.'))
-          return
-        }
-        setRunning({ stage: j.stage, progress: j.progress })
-      }
+      remember(owner, job.id)
+      if (alive.current) await follow(job.id)
     } catch (e) {
       setRunning(null)
       setError(e instanceof Error ? e.message : String(e))
@@ -70,7 +130,8 @@ export function CharacterSheetMaker({ projectId, photos, onDone }: {
             'A close-up and four views of a character as a reference for the video; the small faces are recomputed automatically.')}>
           {t('＋ Charakterblatt erstellen', '＋ Create character sheet')}
         </button>
-        {done > 0 && (
+        {running && <span className="muted small">{Math.round(running.progress * 100)} %{running.stage ? ` · ${running.stage}` : ''}</span>}
+        {!running && done > 0 && (
           <span className="muted small">{done === 1
             ? t(' Blatt fertig.', ' Sheet ready.')
             : t(` ${done} Blätter fertig: eins zur Auswahl anklicken.`, ` ${done} sheets ready: click one to choose it.`)}</span>

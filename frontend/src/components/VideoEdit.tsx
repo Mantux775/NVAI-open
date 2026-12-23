@@ -6,6 +6,7 @@ import type { Asset, ModelInfo, VideoEditMode } from '../api'
 import { estimateApi, totalSeconds } from '../flow/estimate'
 import { fmtEta } from '../flow/time'
 import { t } from '../i18n'
+import { useDraft } from '../studio/fields'
 
 export interface VideoEditChoice {
   mode: VideoEditMode
@@ -42,13 +43,15 @@ const PLACEHOLDER: Record<VideoEditMode, () => string> = {
   motion: () => '',
 }
 
-export function VideoEditPanel({ assetId, models, images, personSlot, personId, onPerson, busy, onRun, onShowModels,
-  initial, compact }: {
+export function VideoEditPanel({ assetId, models, images, videos, personSlot, personId, onPerson, busy, onRun, onShowModels,
+  initial, onDraft, compact }: {
   /** das Video (bei „Bewegung übernehmen“: dessen Bewegung übernommen wird) */
   assetId: string
   models: ModelInfo[]
   /** Fotos zur Wahl der Person (Generieren); im Studio stattdessen personSlot */
   images?: Asset[]
+  /** Videos zur Wahl der Person: Es zählt ihr erstes Bild (seit 1.9.16; die Frage hieß schon immer „Foto oder Video“) */
+  videos?: Asset[]
   personSlot?: ReactNode
   personId?: string | null
   onPerson?: (id: string | null) => void
@@ -56,13 +59,16 @@ export function VideoEditPanel({ assetId, models, images, personSlot, personId, 
   onRun: (choice: VideoEditChoice) => void
   onShowModels?: () => void
   initial?: Partial<VideoEditChoice>
+  /** Studio: jede Änderung an der Szene merken, bis 1.9.15 war eine getippte Anweisung beim Szenenwechsel weg */
+  onDraft?: (draft: Pick<VideoEditChoice, 'mode' | 'instruction' | 'match_pose' | 'keep_audio'>) => void
   compact?: boolean
 }) {
   const [mode, setMode] = useState<VideoEditMode>(initial?.mode ?? 'restyle')
-  const [instruction, setInstruction] = useState(initial?.instruction ?? '')
+  const [instruction, setInstruction, saveInstruction] = useDraft(initial?.instruction ?? '', (v) => keep({ instruction: v }))
   const [matchPose, setMatchPose] = useState(initial?.match_pose ?? true)
   const [keepAudio, setKeepAudio] = useState(initial?.keep_audio ?? true)
   const [est, setEst] = useState<number | null>(null)
+  const keep = (d: Partial<VideoEditChoice>) => onDraft?.({ mode, instruction, match_pose: matchPose, keep_audio: keepAudio, ...d })
   const ltx = videoEditModel(models)
   const needsPose = mode !== 'pose_edit'
   const poseReady = !!ltx?.features?.pose_control
@@ -78,7 +84,8 @@ export function VideoEditPanel({ assetId, models, images, personSlot, personId, 
     <div className={compact ? 'video-edit compact' : 'video-edit'}>
       <div className="flow-seg" role="group" aria-label={t('Weg', 'Path')}>
         {(['restyle', 'pose_edit', 'motion'] as VideoEditMode[]).map((m) => (
-          <button key={m} type="button" aria-pressed={mode === m} title={MODE_HINT[m]()} onClick={() => setMode(m)}>
+          <button key={m} type="button" aria-pressed={mode === m} title={MODE_HINT[m]()}
+            onClick={() => { if (m !== mode) { setMode(m); keep({ mode: m }) } }}>
             {MODE_LABEL[m]()}
           </button>
         ))}
@@ -89,7 +96,8 @@ export function VideoEditPanel({ assetId, models, images, personSlot, personId, 
           <span>{mode === 'restyle' ? t('Was ändert sich? (ein englischer Satz)', 'What changes? (one English sentence)')
             : t('Welche Haltung? (ein englischer Satz)', 'Which posture? (one English sentence)')}</span>
           <textarea rows={2} value={instruction} placeholder={PLACEHOLDER[mode]()}
-            onChange={(e) => setInstruction(e.target.value)} />
+            onChange={(e) => setInstruction(e.target.value)}
+            onBlur={() => saveInstruction()} />
         </label>
       ) : (
         <>
@@ -98,20 +106,25 @@ export function VideoEditPanel({ assetId, models, images, personSlot, personId, 
               <span>{t('Person (Foto oder Video)', 'Person (photo or video)')}</span>
               <select value={person ?? ''} onChange={(e) => onPerson?.(e.target.value || null)}>
                 <option value="">{t('– wählen –', '– choose –')}</option>
-                {(images ?? []).map((a) => (
-                  <option key={a.id} value={a.id}>{a.filename.split('/').pop()}</option>
-                ))}
+                {([[t('Bilder', 'Images'), images ?? []], [t('Videos (ihr erstes Bild)', 'Videos (their first frame)'), videos ?? []]] as const)
+                  .filter(([, list]) => list.length > 0).map(([label, list]) => (
+                    <optgroup key={label} label={label}>
+                      {list.map((a) => (
+                        <option key={a.id} value={a.id}>{String(a.meta?.original_name || a.prompt || a.filename.split('/').pop()).slice(0, 70)}</option>
+                      ))}
+                    </optgroup>
+                  ))}
               </select>
             </label>
           )}
           <label className="check small">
-            <input type="checkbox" checked={matchPose} onChange={(e) => setMatchPose(e.target.checked)} />
+            <input type="checkbox" checked={matchPose} onChange={(e) => { setMatchPose(e.target.checked); keep({ match_pose: e.target.checked }) }} />
             {t('Person zuerst in die erste Pose stellen (FLUX 3)', 'Place the person in the first pose first (FLUX 3)')}
           </label>
         </>
       )}
       <label className="check small">
-        <input type="checkbox" checked={keepAudio} onChange={(e) => setKeepAudio(e.target.checked)} />
+        <input type="checkbox" checked={keepAudio} onChange={(e) => { setKeepAudio(e.target.checked); keep({ keep_audio: e.target.checked }) }} />
         {t('Ton des Originals behalten (die Lippen folgen ihm)', 'Keep the original sound (the lips follow it)')}
       </label>
       {!ltx && (

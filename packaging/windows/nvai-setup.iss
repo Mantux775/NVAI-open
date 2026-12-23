@@ -103,6 +103,8 @@ en.AmdGpu=Found: %1%n%nNVAI-open sets up PyTorch with ROCm for AMD Radeon (exper
 de.AmdGpu=Gefunden: %1%n%nNVAI-open richtet PyTorch mit ROCm für AMD Radeon ein (experimentell). Nötig ist ein aktueller AMD-Treiber (AMD Software: Adrenalin Edition). Unter „Modelle“ sind die für diese Karte empfohlenen Modelle markiert; 3D braucht eine NVIDIA-Karte.%n%nFLUX 3 und LTX-2.5 brauchen ein kostenloses Hugging-Face-Konto und die Annahme ihrer Lizenz auf Hugging Face - die App verlinkt eine bebilderte Anleitung.
 en.ArcGpu=Found: %1%n%nNVAI-open computes images, videos and sound on Intel Arc through Vulkan (experimental). It needs a current Intel driver (intel.com, "Intel Arc Graphics Windows"). "Models" shows what runs on this card; 3D needs an NVIDIA card.
 de.ArcGpu=Gefunden: %1%n%nNVAI-open rechnet Bilder, Videos und Ton auf Intel Arc über Vulkan (experimentell). Nötig ist ein aktueller Intel-Treiber (intel.com, „Intel Arc Graphics Windows“). Unter „Modelle“ steht, was auf dieser Karte läuft; 3D braucht eine NVIDIA-Karte.
+en.OldGeForce=Found: %1%n%nPyTorch with CUDA 13 needs a GeForce GTX 16, an RTX 20 or newer. On this card NVAI-open computes images, videos and sound through Vulkan (experimental). "Models" shows what runs on it; 3D and training need a newer NVIDIA card.
+de.OldGeForce=Gefunden: %1%n%nPyTorch mit CUDA 13 rechnet erst ab GeForce GTX 16 und RTX 20. Auf dieser Karte rechnet NVAI-open Bilder, Videos und Ton über Vulkan (experimentell). Unter „Modelle“ steht, was darauf läuft; 3D und Training brauchen eine neuere NVIDIA-Karte.
 en.OldDriver=Found: %1%n%nThe graphics driver %2 is too old. NVAI-open needs at least version %3.%nPlease update first via https://www.nvidia.com/drivers%n%nInstall anyway?
 de.OldDriver=Gefunden: %1%n%nDer Grafiktreiber %2 ist zu alt. NVAI-open braucht mindestens Version %3.%nBitte zuerst über https://www.nvidia.com/drivers aktualisieren.%n%nTrotzdem installieren?
 en.NoPhotoCraft=The add-on needs PhotoCraft (tested with 0.23.1), which is not installed here yet.%n%nOpen the download page now?
@@ -194,6 +196,7 @@ Type: dirifempty; Name: "{app}"
 var
   DirPage: TInputDirWizardPage;
   GpuLine: String;
+  OtherRank: Integer;
   UninstDataDir, UninstModelDir: String;
   RuntimeFailed: Boolean;
 
@@ -237,12 +240,6 @@ begin
 #endif
 end;
 
-procedure CaptureFirstLine(const S: String; const Error, FirstLine: Boolean);
-begin
-  if not Error and (GpuLine = '') and (Trim(S) <> '') then
-    GpuLine := Trim(S);
-end;
-
 function LastCommaPos(const S: String): Integer;
 var
   I: Integer;
@@ -256,7 +253,36 @@ begin
     end;
 end;
 
-{ "NVIDIA GeForce RTX 5060 Ti, 591.44" -> True if the driver is new enough. }
+{ "NVIDIA GeForce GTX 1080, 6.1, 581.42" -> False: PyTorch with CUDA 13 computes from compute capability 7.5 on (GTX 16,
+  RTX 20). Older cards compute through Vulkan since 1.9.16, see Test-OldNvidia in install-runtime.ps1. }
+function CudaOk(const Line: String): Boolean;
+var
+  S: String;
+  P: Integer;
+begin
+  S := Trim(Copy(Line, 1, LastCommaPos(Line) - 1));
+  S := Trim(Copy(S, LastCommaPos(S) + 1, 10));
+  P := Pos('.', S);
+  Result := (P = 0) or (StrToIntDef(Copy(S, 1, P - 1), 99) * 10 + StrToIntDef(Copy(S, P + 1, 1), 0) >= 75);
+end;
+
+{ "NVIDIA GeForce RTX 5060 Ti, 12.0, 591.44" -> "NVIDIA GeForce RTX 5060 Ti" }
+function CardOf(const Line: String): String;
+begin
+  Result := Copy(Line, 1, LastCommaPos(Line) - 1);
+  Result := Trim(Copy(Result, 1, LastCommaPos(Result) - 1));
+end;
+
+{ One line per NVIDIA card; the first one counts, a card with CUDA before an older one. }
+procedure CaptureCard(const S: String; const Error, FirstLine: Boolean);
+begin
+  if Error or (Trim(S) = '') then
+    exit;
+  if (GpuLine = '') or (not CudaOk(GpuLine) and CudaOk(Trim(S))) then
+    GpuLine := Trim(S);
+end;
+
+{ "NVIDIA GeForce RTX 5060 Ti, 12.0, 591.44" -> True if the driver is new enough. }
 function DriverOk(const Line: String; var Version: String): Boolean;
 var
   P, Major, Minor: Integer;
@@ -301,7 +327,7 @@ begin
 end;
 
 { The card to compute on without NVIDIA, or '': a Radeon of its own, then an Intel Arc of its own, then the Radeon inside a
-  Ryzen processor. Asked via WMI, like install-runtime.ps1 does. }
+  Ryzen processor. Asked via WMI, like install-runtime.ps1 does. OtherRank: 3, 2, 1 in this order, 0 for none. }
 function OtherCardName: String;
 var
   Locator, Service, Items, Item: Variant;
@@ -310,6 +336,7 @@ var
 begin
   Result := '';
   Best := 0;
+  OtherRank := 0;
   try
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
     Service := Locator.ConnectServer('.', 'root\CIMV2');
@@ -330,6 +357,7 @@ begin
       if Rank > Best then
       begin
         Best := Rank;
+        OtherRank := Rank;
         Result := Name;
       end;
     end;
@@ -347,19 +375,25 @@ begin
   GpuLine := '';
   try
     ExecAndLogOutput(ExpandConstant('{sys}\nvidia-smi.exe'),
-      '--query-gpu=name,driver_version --format=csv,noheader', '',
-      SW_HIDE, ewWaitUntilTerminated, ResultCode, @CaptureFirstLine);
+      '--query-gpu=name,compute_cap,driver_version --format=csv,noheader', '',
+      SW_HIDE, ewWaitUntilTerminated, ResultCode, @CaptureCard);
     { nvidia-smi stays behind when a card was removed without its driver; it then prints an error instead of a card. }
     if ResultCode <> 0 then
       GpuLine := '';
   except
     GpuLine := '';
   end;
-  if GpuLine = '' then
+  if (GpuLine = '') or not CudaOk(GpuLine) then
   begin
-    { No NVIDIA card: AMD Radeon (ROCm) and Intel Arc (Vulkan, since 1.9.15 named here) work too, install-runtime.ps1. }
+    { No NVIDIA card with CUDA: AMD Radeon (ROCm) and Intel Arc (Vulkan, since 1.9.15 named here) work too, an older GeForce
+      as well (Vulkan, since 1.9.16), install-runtime.ps1. }
     OtherName := OtherCardName;
-    if OtherName <> '' then
+    if (GpuLine <> '') and (OtherRank < 2) then
+    begin
+      Log('GPU (Vulkan): ' + GpuLine);
+      Result := SuppressibleMsgBox(FmtMessage(CustomMessage('OldGeForce'), [CardOf(GpuLine)]), mbInformation, MB_OKCANCEL, IDOK) = IDOK;
+    end
+    else if OtherName <> '' then
     begin
       Log('GPU: ' + OtherName);
       if IsArcCard(OtherName) then
@@ -373,7 +407,7 @@ begin
   end
   else if not DriverOk(GpuLine, Version) then
     { A line must not start with "[" - ISCC would read it as a section tag. }
-    Result := SuppressibleMsgBox(FmtMessage(CustomMessage('OldDriver'), [GpuLine, Version,
+    Result := SuppressibleMsgBox(FmtMessage(CustomMessage('OldDriver'), [CardOf(GpuLine), Version,
       '{#MinDriverMajor}.' + Format('%.2d', [{#MinDriverMinor}])]),
       mbConfirmation, MB_YESNO, IDYES) = IDYES
   else

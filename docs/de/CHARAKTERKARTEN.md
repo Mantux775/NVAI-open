@@ -8,6 +8,9 @@ Hauptbild und jede Ansicht einzeln daraus gemalt, gespeichert im Studio-Projekt,
 Karten dessen, was im Bild ist. Eine **LoRA** ist die Alternative, wenn eine Figur über viele Projekte wiederkommen soll
 (weiter unten).
 
+Deine Figuren sind echte Menschen, und der Film soll gezeichnet sein? Dafür gibt es eine eigene Anleitung mit Bildern:
+[Von Fotos zum Trickfilm](TRICKFILM.md).
+
 Das Beispiel auf dieser Seite ist das Musikvideo **„Hanging Eleven“**: 59 Sekunden, 43 Einstellungen, im Studio auf
 einer RTX 5060 Ti gemacht, mit **19 Karten** (6 Personen, 4 Requisiten, 9 Fahrzeuge) und ohne LoRA.
 [Auf YouTube ansehen](https://www.youtube.com/watch?v=El3eQ-veftU); wie das ganze Video entsteht:
@@ -51,10 +54,14 @@ können also an ihr hängen.
   strapped flat to the middle of his back, so it stays behind his body in this front view“) und die Karte erst für
   Profil und Rücken, blieb er auf dem Rücken.
 - **Jedes Merkmal einmal in die Beschreibung,** beim Fahrzeug die Seite des Lenkrads, ein Gitterschutz, eine Hutze,
-  „exactly four identical tires, all four on the ground“, die Stoßstange als „one single heavy, straight, horizontal
+  „exactly four identical tires, all four on the ground“, bei einer Person die ganze Kleidung bis zu Hose und Schuhen mit
+  Farbe (das Hauptbild endet an den Oberschenkeln), die Stoßstange als „one single heavy, straight, horizontal
   steel beam with five spikes“. Was dort fehlt, erfindet das Modell in jeder Ansicht neu. Das Bandauto hat gar keine
   Scheiben, also stand „no glass“ in jedem Prompt, und als FLUX trotzdem eine Frontscheibe hinter das Gitter malte, kam
   die Karte neu, mit allen Fenstern offen.
+- **Die Vorderansicht hilft nicht als zweite Vorlage.** Hose und Schuhe blieben damit gleich, aber die Dreiviertelansicht
+  stand dann frontal, und der Hosenschlitz saß auf dem Rücken (3 von 3, auch nur mit ihrer unteren Hälfte). Die Worte in
+  der Beschreibung leisten dasselbe, ohne die Haltung festzuhalten.
 - **Nichts in den Prompt, was nicht zur Figur gehört.** Eine Feldflasche, die ich in einen Prompt geschrieben hatte,
   steckte am Ende quer durch die Kleidung.
 - **Rückansichten sagen, was zur Kamera zeigt:** „the open flatbed with its tailgate, rear lights and dual rear wheels

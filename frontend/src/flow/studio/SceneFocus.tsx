@@ -5,18 +5,20 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { LoraRef, ModelInfo, StudioProject, StudioScene, StudioTakeCheck } from '../../api'
+import { ErrorText } from '../../components/ErrorText'
 import { locale, t } from '../../i18n'
 import { CompareStage, comparableMedia, type CompareItem } from '../../components/CompareStage'
 import { VideoStill } from '../../components/VideoStill'
 import { currentPhase, isActive, remainingSeconds, useJob, useNow } from '../jobs'
+import { projectStyle, useStyles } from '../../components/StylePicker'
 import { ModelNeed } from '../ModelNeed'
 import { fmtLeft } from '../time'
 import { decimal } from '../../studio/time'
 import { useViewerKeys } from '../../studio/viewerKeys'
 import { takeSeed } from './estimates'
 import {
-  chainApart, chainTarget, loadedAlternative, missingModel, noDfrWay, sceneBefore, sceneFacts, sceneModel, sceneNum, sceneRef, startImageNeed,
-  loraShort, projectLooks, usesDfr, usesRefine, WAY_ORDER, waysFor, wayOf, type SceneFlow, type SceneState, type Way,
+  chainApart, chainTarget, loadedAlternative, missingModel, modelNotHere, noDfrWay, sceneBefore, sceneFacts, sceneModel, sceneNum, sceneRef, startImageNeed,
+  loraShort, needsChoice, projectLooks, usesDfr, usesRefine, WAY_ORDER, waysFor, wayOf, type SceneFlow, type SceneState, type Way,
 } from './logic'
 
 const WAY_LABEL: Record<Way, string> = {
@@ -32,10 +34,13 @@ const WAY_HINT: Record<Way, string> = {
   text: t('Das Modell erfindet das erste Bild aus dem Prompt.', 'The model invents the first frame from the prompt.'),
   start: t('Der Clip beginnt mit einem Bild; so sieht eine Figur in jeder Einstellung gleich aus.', 'The clip begins with an image, so a character looks the same in every shot.'),
   chain: t('Beginnt mit dem Ende der Szene davor; mit LTX-2.5 mit deren letzter Sekunde, beim Übernehmen überblendet.', 'Begins with the end of the scene before; with LTX-2.5 with its last second, crossfaded on conform.'),
-  loop: t('Endet wieder im Startbild. Nur mit ruhiger Kamera; Wasser und Rauch stehen dann still. Ohne DFR.', 'Ends with the start image again. Only with a calm camera; water and smoke then stand still. No DFR.'),
-  ends: t('Start- und Endbild halten Kamera und Gesicht. Ohne DFR.', 'Start and end image hold camera and face. No DFR.'),
-  layout: t('Ein grobes Layout-Video gibt Kamera und Bewegung vor, das Startbild Look und Licht. Ohne DFR.', 'A rough layout video sets camera and motion, the start image look and light. No DFR.'),
+  loop: t('Endet wieder im Startbild. Nur mit ruhiger Kamera; Wasser und Rauch stehen dann still.', 'Ends with the start image again. Only with a calm camera; water and smoke then stand still.'),
+  ends: t('Start- und Endbild halten Kamera und Gesicht.', 'Start and end image hold camera and face.'),
+  layout: t('Ein grobes Layout-Video gibt Kamera und Bewegung vor, das Startbild Look und Licht.', 'A rough layout video sets camera and motion, the start image look and light.'),
 }
+
+/** Wege ohne DFR; nur LTX-2.5 hat DFR, bei den anderen Modellen steht davon nichts da */
+const NO_DFR = new Set<Way>(['loop', 'ends', 'layout'])
 
 // ------------------------------------------------------------------------------------------------- Kopf
 
@@ -107,12 +112,13 @@ function RunNote({ jobId, fallback, expected, what }: { jobId?: string; fallback
   )
 }
 
-export function StateNote({ p, s, state, model, models, eta, startEta, expected, flow, onGenerate, onWay, update }: {
+export function StateNote({ p, s, state, model, models, active, eta, startEta, expected, flow, onGenerate, onWay, update }: {
   p: StudioProject
   s: StudioScene
   state: SceneState
   model?: ModelInfo
   models: ModelInfo[]
+  active?: Partial<Record<string, string | null>>
   /** „≈ 1:50“ für Erzeugen bzw. Neu rechnen */
   eta: string
   /** „≈ 40 s“ für Startbild erzeugen */
@@ -156,7 +162,9 @@ export function StateNote({ p, s, state, model, models, eta, startEta, expected,
     case 'error':
       return (
         <div className="flow-note warn small">
-          <b>{t('Fehler', 'Error')}:</b> {s.error}
+          <b>{t('Fehler', 'Error')}:</b> {s.take && !p.assets[s.take]
+            ? t('Die Datei des gewählten Takes wurde gelöscht oder verschoben. Unten einen anderen Take wählen oder neu erzeugen.', 'The file of the chosen take was deleted or moved. Choose another take below or generate again.')
+            : <ErrorText text={s.error ?? ''} />}
           <div className="flow-row sf-note-actions">
             <button type="button" className="btn small" onClick={onGenerate}>{withEta(t('Erneut versuchen', 'Try again'), eta)}</button>
           </div>
@@ -223,7 +231,7 @@ export function StateNote({ p, s, state, model, models, eta, startEta, expected,
     case 'start_missing': {
       const canText = !!model && waysFor(model, false).includes('text')
       const busy = flow?.startRuns[s.id]?.status === 'running'
-      const need = startImageNeed(models)
+      const need = startImageNeed(models, active?.image)
       if (need && flow?.downloads) {
         return (
           <div className="sf-stack">
@@ -275,11 +283,9 @@ export function StateNote({ p, s, state, model, models, eta, startEta, expected,
     }
     case 'done': {
       // Entwurf und Final (Nutzer 27.11.2026: „so anpassen, dass es dem user vorgeschlagen wird“): Ein Take im
-      // Entwurfsformat bekommt den Vorschlag, ihn final zu rechnen (Knopf „⇧ Final“ unten)
-      const df = s.kind === 'video' ? model?.features?.draft_final : undefined
-      // MiniMax H3 mit „Bestes Bild“ (seit 1.9.15): Entwurf ist, was in einem Durchgang gerechnet wird
-      const refines = !!model?.features?.refine
-      const draft = !!df && !!s.take && (refines ? !usesRefine(p, s, model) : Number(s.params?.width) < df.final.w)
+      // Entwurfsformat bekommt den Vorschlag, ihn final zu rechnen (Knopf „⇧ Final“ unten). Ob er einer ist, sagt der
+      // Server am Take selbst (seit 1.9.16; vorher zählte die Einstellung der Szene)
+      const draft = s.final
       // Gesicht nachrechnen als vorgeschlagene Routine (Nutzer 28.11.2026): Szenen, zu denen ein Foto der Person
       // bekannt ist (studio.scene_face: gemerkt, Referenz, Herkunft des Startbilds, Anschluss) und deren Take noch
       // nicht nachgerechnet ist. Nicht bei Sprache im Video: Das Gesicht kommt aus einem Bild, der Mund stünde still.
@@ -290,12 +296,16 @@ export function StateNote({ p, s, state, model, models, eta, startEta, expected,
       if (!draft && !person && !polish) return null
       return (
         <div className="flow-note small">
-          {draft && df && <p>{t(`Entwurf. Passt der Take, unten „⇧ Final“ rechnen: ${df.final.w} × ${df.final.h}, gleicher Seed. Kleine Gesichter brauchen das Finalformat (im Entwurf fehlen ihnen die Pupillen).`,
-            `Draft. If the take fits, render "⇧ Final" below: ${df.final.w} × ${df.final.h}, same seed. Small faces need the final size (in the draft their pupils are missing).`)}</p>}
+          {draft?.why && <p>{draft.why}</p>}
+          {draft && !draft.why && <p>{t(`Entwurf. Passt der Take, unten „⇧ Final“ rechnen: ${draft.width} × ${draft.height}, gleicher Seed. Kleine Gesichter brauchen das Finalformat (im Entwurf fehlen ihnen die Pupillen).`,
+            `Draft. If the take fits, render "⇧ Final" below: ${draft.width} × ${draft.height}, same seed. Small faces need the final size (in the draft their pupils are missing).`)}</p>}
           {polish && <p>{t('Ist der Take abgenommen, unten „◆ Finalisieren“: feinere Haut, Haare und Stoffe mit den vollen Stufen von NVIDIAs Refiner, Bewegung, Lippen und Ton bleiben (neuer Take).',
             'Once the take is approved, "◆ Finalize" below: finer skin, hair and fabric with the full steps of NVIDIA’s refiner; motion, lips and sound stay (a new take).')}</p>}
-          {person && <p>{t('Weicht das Gesicht vom Foto ab oder fehlen Pupillen: unten „☺ Gesicht nachrechnen“ (neuer Take, das Gesicht aus dem Originalfoto). Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.',
-            'If the face drifts from the photo or pupils are missing: "☺ Recompute face" below (a new take, the face from the original photo). Only for clips without speech: the mouth and eyelids no longer move afterwards.')}</p>}
+          {person && <p>{s.face?.drawn
+            ? t('Weicht das Gesicht von der Charakterkarte ab: unten „☺ Gesicht nachrechnen“ (neuer Take, das Gesicht aus der Karte). Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.',
+              'If the face drifts from the character card: "☺ Recompute face" below (a new take, the face from the card). Only for clips without speech: the mouth and eyelids no longer move afterwards.')
+            : t('Weicht das Gesicht vom Foto ab oder fehlen Pupillen: unten „☺ Gesicht nachrechnen“ (neuer Take, das Gesicht aus dem Originalfoto). Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.',
+              'If the face drifts from the photo or pupils are missing: "☺ Recompute face" below (a new take, the face from the original photo). Only for clips without speech: the mouth and eyelids no longer move afterwards.')}</p>}
         </div>
       )
     }
@@ -310,8 +320,7 @@ export function StateNote({ p, s, state, model, models, eta, startEta, expected,
 
 // ----------------------------------------------------------------------------------------------- Modell
 
-export function ModelLine({ p, s, models, active, flow, onPick, onModelClick, onShowModels }: {
-  p: StudioProject
+export function ModelLine({ s, models, active, flow, onPick, onModelClick, onShowModels }: {
   s: StudioScene
   models: ModelInfo[]
   active?: Partial<Record<string, string | null>>
@@ -323,12 +332,23 @@ export function ModelLine({ p, s, models, active, flow, onPick, onModelClick, on
 }) {
   const missing = missingModel(s, models, active)
   const model = sceneModel(s, models, active)
+  // Karte getauscht oder Projekt von einem anderen Rechner: Die Szene rechnet mit dem Modell dieser Karte, ihre Wahl bleibt
+  const old = modelNotHere(s, models)
+  const swapped = old && (
+    <p className="muted small sf-other-card">
+      {t(`Im Projekt steht „${old.name}“. Das rechnet auf dieser Karte nicht, die Szene nimmt deshalb dieses Modell.`,
+        `The project names “${old.name}”. It does not compute on this card, so the scene uses this model.`)}
+    </p>
+  )
   if (missing) {
     const alt = loadedAlternative(s, models, missing)
     if (flow?.downloads) {
       return (
-        <ModelNeed model={missing} why={t('für diese Szene', 'for this scene')} downloads={flow.downloads} compact
-          alternative={alt} onUseAlternative={alt ? () => onPick(alt.id) : undefined} onShowModels={onShowModels} />
+        <>
+          <ModelNeed model={missing} why={t('für diese Szene', 'for this scene')} downloads={flow.downloads} compact
+            alternative={alt} onUseAlternative={alt ? () => onPick(alt.id) : undefined} onShowModels={onShowModels} />
+          {swapped}
+        </>
       )
     }
     return (
@@ -341,13 +361,16 @@ export function ModelLine({ p, s, models, active, flow, onPick, onModelClick, on
   if (!model) return null
   const dl = flow?.downloads?.active[model.id]
   return (
-    <div className="sf-model">
-      <button type="button" className="flow-chip ok" onClick={onModelClick}
-        title={t('Modell wechseln (unter „Feineinstellung“)', 'Change the model (under "Advanced settings")')}>
-        {model.name} · {dl ? t(`lädt ${Math.round(dl.progress * 100)} %`, `downloading ${Math.round(dl.progress * 100)} %`) : t('bereit', 'ready')}
-      </button>
-      <span className="muted">{sceneFacts(p, s, model)}</span>
-    </div>
+    <>
+      <div className="sf-model">
+        <button type="button" className="flow-chip ok" onClick={onModelClick}
+          title={t('Modell wechseln (unter „Feineinstellung“)', 'Change the model (under "Advanced settings")')}>
+          {model.name} · {dl ? t(`lädt ${Math.round(dl.progress * 100)} %`, `downloading ${Math.round(dl.progress * 100)} %`) : t('bereit', 'ready')}
+        </button>
+        <span className="muted">{sceneFacts(s, model)}</span>
+      </div>
+      {swapped}
+    </>
   )
 }
 
@@ -371,7 +394,7 @@ export function WaySeg({ p, s, model, onWay }: {
         <button key={w} type="button" aria-pressed={current === w} disabled={marker && w !== current}
           title={marker && w !== current
             ? t('Der Anschluss kommt von einem Anschluss-Marker: zum Ändern den Marker verschieben oder löschen.', 'The chain comes from a chain marker: move or delete the marker to change it.')
-            : WAY_HINT[w]}
+            : WAY_HINT[w] + (model?.family === 'ltx25' && NO_DFR.has(w) ? ` ${t('Ohne DFR.', 'No DFR.')}` : '')}
           onClick={() => current !== w && onWay(w, w === 'chain' ? target : null)}>
           {w === 'chain' ? t(`Anschluss an ${sceneNum(p, target)}`, `Chain to ${sceneNum(p, target)}`) : WAY_LABEL[w]}
         </button>
@@ -400,6 +423,7 @@ export function SceneToggles({ p, s, model, models, update }: {
   update: (fields: Record<string, unknown>) => void
 }) {
   const [seedBusy, setSeedBusy] = useState(false)
+  const styles = useStyles()
   if (!model) return null
   const f = model.features ?? {}
   const q = s.params ?? {}
@@ -407,7 +431,7 @@ export function SceneToggles({ p, s, model, models, update }: {
   const picture = s.lane === 'video'
   const ltx = video && model.family === 'ltx25'
   const way = wayOf(s, model)
-  const dfr = usesDfr(p, s, model)
+  const dfr = usesDfr(s)
   const speed = Number(q.motion_speed ?? 1)
   const loras: LoraRef[] = q.loras ?? []
   const set = (fields: Record<string, unknown>) => update({ params: fields })
@@ -424,6 +448,8 @@ export function SceneToggles({ p, s, model, models, update }: {
   // Aussehen des Projekts (seit 1.9.15; Nutzer: „in den clips default“): von selbst an, Klick schaltet es hier ab
   const looks = picture ? projectLooks(p, s, model, models) : []
   const off: string[] = q.loras_off ?? []
+  // Stil des Films (seit 1.9.16): ein eigener der Szene geht vor, 'none' schaltet ihn hier ab
+  const style = styles.find((x) => x.id === q.style) ?? projectStyle(styles, p.settings)
   const shown = [...loras.map((l) => l.model_id), ...offered.map((m) => m.id).filter((id) => !loras.some((l) => l.model_id === id)
     && !looks.some((l) => l.model_id === id))].slice(0, 5)
   const keepSeed = async () => {
@@ -443,7 +469,7 @@ export function SceneToggles({ p, s, model, models, update }: {
       onClick={() => set(dfr ? { quality: 'standard', temporal_upscale: null } : { quality: 'dfr' })} />)
   }
   if (video && f.refine) {
-    const best = usesRefine(p, s, model)
+    const best = usesRefine(s)
     items.push(<Toggle key="refine" on={best} label={t('Bestes Bild', 'Best picture')}
       title={t('Zwei Durchgänge: Bewegung und Ton in 1280 × 704, dann zeichnet NVIDIAs Refiner in 1080p nach (5,2 s in 6:35 Minuten auf einer RTX 5060 Ti). Aus: ein Durchgang als Entwurf',
         'Two passes: motion and sound at 1280 × 704, then NVIDIA’s refiner redraws at 1080p (5.2 s in 6:35 minutes on an RTX 5060 Ti). Off: one pass as a draft')}
@@ -459,6 +485,13 @@ export function SceneToggles({ p, s, model, models, update }: {
     items.push(<Toggle key="fps" on={!!q.temporal_upscale} label="48 fps"
       title={t('Zeitlich verdoppelt, langsamer (nur mit DFR)', 'Temporal upscale, slower (DFR only)')}
       onClick={() => set(q.temporal_upscale ? { temporal_upscale: null } : { temporal_upscale: true, quality: 'dfr' })} />)
+  }
+  if (picture && style) {
+    const on = q.style !== 'none'
+    items.push(<Toggle key="style" on={on} label={t(`Stil: ${style.label}`, `Style: ${style.label}`)}
+      title={on ? t('Der Stil steht vor dem Prompt dieser Szene; Klick schaltet ihn nur hier ab. Einen anderen wählst du unter „Feineinstellung“.', 'The style goes in front of this scene’s prompt; click to switch it off here only. Choose another one under "Advanced settings".')
+        : t('In dieser Szene abgeschaltet; Klick schaltet ihn wieder ein.', 'Off in this scene; click to switch it on again.')}
+      onClick={() => set({ style: on ? 'none' : null })} />)
   }
   for (const l of looks) {
     const m = models.find((x) => x.id === l.model_id)
@@ -532,6 +565,9 @@ function TakeViewer({ p, s, index, onIndex, onPick, onClose }: {
   const id = s.takes[index]
   const a = id ? p.assets[id] : undefined
   const sel = s.take === id
+  // Der neueste Take ist schon eingesetzt, aber noch nicht bestätigt: Hier ließ er sich nicht wählen („Gewählt“, grau), und
+  // der nächste Schritt blieb bei „Take wählen“ stehen
+  const open = sel && needsChoice(p, s)
   const lines = a?.check ? takeCheckLines(a.check) : []
   const last = s.takes.length - 1
   // Tasten zuerst hier, nicht ans Studio dahinter (13.12.2026: Esc wählte sonst auch die Szene ab, ← → schoben den
@@ -541,7 +577,7 @@ function TakeViewer({ p, s, index, onIndex, onPick, onClose }: {
     close: onClose,
     prev: () => { if (index > 0) onIndex(index - 1) },
     next: () => { if (index < last) onIndex(index + 1) },
-    pick: () => { if (id && !sel) onPick(id) },
+    pick: () => { if (id && (!sel || open)) onPick(id) },
   })
   if (!id) return null
   const video = a?.kind === 'video' || (a?.kind === 'upload' && /\.(mp4|webm|mov|mkv|m4v)(\?|$)/i.test(a.url))
@@ -557,7 +593,7 @@ function TakeViewer({ p, s, index, onIndex, onPick, onClose }: {
         <p>
           {t('Take', 'Take')} {takeLetter(index)}
           <span className="muted"> · {index + 1}/{s.takes.length}</span>
-          {sel && <span className="flow-chip ok st-tv-chip">{t('gewählt', 'chosen')}</span>}
+          {sel && !open && <span className="flow-chip ok st-tv-chip">{t('gewählt', 'chosen')}</span>}
         </p>
         {lines.length > 0 && (
           <ul className="st-take-lines small">
@@ -567,9 +603,9 @@ function TakeViewer({ p, s, index, onIndex, onPick, onClose }: {
         <div className="lightbox-actions">
           <button type="button" className="btn small ghost" disabled={index === 0} onClick={() => onIndex(index - 1)}
             title={t('Vorheriger Take (Pfeil links)', 'Previous take (left arrow)')}>←</button>
-          <button type="button" className={sel ? 'btn small ghost' : 'btn small'} disabled={sel} onClick={() => onPick(id)}
+          <button type="button" className={sel && !open ? 'btn small ghost' : 'btn small'} disabled={sel && !open} onClick={() => onPick(id)}
             title={t('Diesen Take für die Szene wählen (Enter)', 'Choose this take for the scene (Enter)')}>
-            {sel ? t('Gewählt', 'Chosen') : t('Diesen Take wählen', 'Choose this take')}
+            {sel && !open ? t('Gewählt', 'Chosen') : t('Diesen Take wählen', 'Choose this take')}
           </button>
           <button type="button" className="btn small ghost" disabled={index === last} onClick={() => onIndex(index + 1)}
             title={t('Nächster Take (Pfeil rechts)', 'Next take (right arrow)')}>→</button>
@@ -645,7 +681,8 @@ export function SceneTakes({ p, s, attention, onPick, onCheck }: {
               <button key={id} type="button" className={`st-take${sel ? ' st-sel' : ''}`}
                 onClick={(e) => { if (e.detail < 2) pickSoon(id) }} onDoubleClick={() => viewNow(i)}
                 title={[head, ...lines.map((l) => `${l.warn ? '⚠' : 'ⓘ'} ${l.text}`)].filter(Boolean).join('\n')}>
-                {a?.kind === 'image' ? <img src={a.url} alt="" /> : a?.kind === 'video' ? <VideoStill url={a.preview ?? a.url} /> : <span>♪</span>}
+                {!a ? <span className="warn-text small">{t('Datei fehlt', 'file missing')}</span>
+                  : a.kind === 'image' ? <img src={a.url} alt="" /> : a.kind === 'video' ? <VideoStill url={a.preview ?? a.url} /> : <span>♪</span>}
                 <span className="small">{takeLetter(i)}{sel ? ` · ${t('gewählt', 'chosen')}` : ''}</span>
                 {a?.check && <span className={`st-take-check${warns ? ' warn' : ''}`}>{warns ? `⚠ ${warns}` : lines.length ? 'ⓘ' : '✓'}</span>}
               </button>
@@ -663,8 +700,8 @@ export function SceneTakes({ p, s, attention, onPick, onCheck }: {
       )}
       {comparing && versions.length > 1 && (
         <CompareStage title={s.title || t('Takes', 'Takes')} items={versions} start={Math.max(0, versions.findIndex((v) => v.id === s.take))}
-          chosen={s.take ? [s.take] : []} chooseLabel={t('Diesen Take wählen', 'Choose this take')}
-          onChoose={(id) => { if (id !== s.take) onPick(id) }} onClose={() => setComparing(false)} />
+          chosen={s.take && !needsChoice(p, s) ? [s.take] : []} chooseLabel={t('Diesen Take wählen', 'Choose this take')}
+          onChoose={(id) => { if (id !== s.take || needsChoice(p, s)) onPick(id) }} onClose={() => setComparing(false)} />
       )}
       {unchecked && onCheck && (
         <button type="button" className="btn small ghost" disabled={checking}
@@ -685,7 +722,7 @@ const measuredUpTo = (frames?: number | null): string => (frames
     ` Measured on 16 GB up to ${(frames / 24).toFixed(1)} s; more video memory carries longer scenes.`)
   : '')
 
-export function SceneFoot({ p, s, state, eta, missing, lacks, also, spoken, onGenerate, onConform, final, onFinalize, problem }: {
+export function SceneFoot({ p, s, state, eta, missing, lacks, textOnly, also, spoken, onGenerate, onConform, final, onFinalize, problem }: {
   p: StudioProject
   s: StudioScene
   state: SceneState
@@ -694,6 +731,8 @@ export function SceneFoot({ p, s, state, eta, missing, lacks, also, spoken, onGe
   missing: boolean
   /** dem gewählten Weg fehlt noch etwas (Schleife ohne Startbild …): der Grund */
   lacks?: string
+  /** Weg „Startbild“, aber noch keins da: Das Modell rechnet dann nur aus dem Text, und das sagt der Knopf */
+  textOnly?: boolean
   /** Vorlagen ohne Take, die mit erzeugt werden („Szene 2“) */
   also?: string
   /** Sprechersatz, den eine Videoszene schon als Ton spricht: kommt nicht eigens in den Schnitt */
@@ -701,7 +740,7 @@ export function SceneFoot({ p, s, state, eta, missing, lacks, also, spoken, onGe
   onGenerate: () => void
   onConform: () => void
   /** Entwurf und Final (seit 27.11.2026): dieselbe Szene im Finalformat des Modells, gleicher Seed */
-  final?: { run: () => void; label: string; maxFrames?: number }
+  final?: { run: () => void; label: string; maxFrames?: number; why?: string }
   /** MiniMax-Take aus „Bestes Bild“ finalisieren (seit 1.9.15) */
   onFinalize?: () => void
   /** warum der letzte Klick auf „Finalisieren“ abgelehnt wurde */
@@ -710,16 +749,21 @@ export function SceneFoot({ p, s, state, eta, missing, lacks, also, spoken, onGe
   const busy = state.key === 'running' || state.key === 'waiting'
   const linked = p.clips.filter((c) => c.scene_id === s.id)
   const inEditNow = !!s.take && linked.some((c) => (c.source_asset_id ?? c.asset_id) === s.take)  // rückwärts/gespiegelt (1.9.0): Original zählt
+  // Solange das erste Startbild entsteht, gäbe „Ohne Startbild erzeugen“ nur einen Clip mit erfundenem Gesicht
+  const making = state.key === 'start_running' && !!textOnly
   const label = state.key === 'running' ? t('Rechnet …', 'Computing …')
     : state.key === 'waiting' ? t('Wartet …', 'Waiting …')
+      : making ? t('Startbild entsteht …', 'Start image in progress …')
       : also ? t(`Erzeugen, ${also} zuerst`, `Generate, ${also} first`)
-        : s.take ? t('Neu erzeugen', 'Generate again') : t('Erzeugen', 'Generate')
+        : textOnly ? t('Ohne Startbild erzeugen', 'Generate without start image')
+          : s.take ? t('Neu erzeugen', 'Generate again') : t('Erzeugen', 'Generate')
   const why = !s.prompt.trim() ? t('Erst einen Prompt schreiben', 'Write a prompt first')
     : missing ? t('Erst das Modell laden (oben)', 'Download the model first (above)') : lacks
   return (
     <div className="sf-foot">
-      <button type="button" className="btn small primary" disabled={busy || !!why} onClick={onGenerate} title={why}>
-        <span>{label}</span>{eta && !busy && <span className="flow-eta">· {eta}</span>}
+      <button type="button" className="btn small primary" disabled={busy || making || !!why} onClick={onGenerate}
+        title={why ?? (making ? t('Das Video entsteht aus dem Startbild: erst abwarten, dann ansehen', 'The video is made from the start image: wait for it, then look at it') : undefined)}>
+        <span>{label}</span>{eta && !busy && !making && <span className="flow-eta">· {eta}</span>}
       </button>
       <button type="button" className="btn small" disabled={!s.take || inEditNow || spoken} onClick={onConform}
         title={spoken ? t('Den Satz spricht schon eine Videoszene; er kommt nicht noch einmal in den Schnitt', 'A video scene already speaks this line; it does not go into the edit a second time')
@@ -729,8 +773,8 @@ export function SceneFoot({ p, s, state, eta, missing, lacks, also, spoken, onGe
         {inEditNow ? t('Im Schnitt', 'In the edit') : t('In den Schnitt', 'Into the edit')}
       </button>
       {final && (
-        <button type="button" className="btn small" disabled={busy || !!why} onClick={final.run}
-          title={t(`Erst als Entwurf prüfen, dann den gewählten Take final rechnen: ${final.label}, gleicher Seed; der Entwurf bleibt als Take. Kleine Gesichter brauchen das Finalformat (im Entwurf fehlten die Pupillen schon im ersten Bild). Ähnlich, nicht bildgleich.${measuredUpTo(final.maxFrames)}`,
+        <button type="button" className="btn small" disabled={busy || !!why || !!final.why} onClick={final.run}
+          title={final.why ?? t(`Erst als Entwurf prüfen, dann den gewählten Take final rechnen: ${final.label}, gleicher Seed; der Entwurf bleibt als Take. Kleine Gesichter brauchen das Finalformat (im Entwurf fehlten die Pupillen schon im ersten Bild). Ähnlich, nicht bildgleich.${measuredUpTo(final.maxFrames)}`,
             `Check as a draft first, then render the chosen take as final: ${final.label}, same seed; the draft stays as a take. Small faces need the final size (in the draft the pupils were missing from the first frame). Similar, not identical.${measuredUpTo(final.maxFrames)}`)}>
           ⇧ {t('Final', 'Final')} {final.label}
         </button>

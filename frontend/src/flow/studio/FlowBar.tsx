@@ -28,6 +28,8 @@ interface Props {
   /** Fortschritt aus dem Live-Feed des Studios, falls die Auftragsliste den Auftrag noch nicht kennt */
   jobProgress: Record<string, { progress: number; stage: string }>
   exportInfo: ExportInfo
+  /** Der Klick auf den großen Knopf ist unterwegs (Prüfung der Grafikkarte, Einreihen; seit 1.9.16) */
+  sending?: boolean
   /** Kartenreihe aufgeklappt */
   open: boolean
   onToggle: () => void
@@ -52,7 +54,7 @@ export function FoldChevron({ open }: { open: boolean }) {
   )
 }
 
-export function FlowBar({ p, models, active, selectedId, startRuns, jobProgress, exportInfo, open, onToggle, onSelect, onNext, onAddScene, onMenu, onDelete, onReorder }: Props) {
+export function FlowBar({ p, models, active, selectedId, startRuns, jobProgress, exportInfo, sending, open, onToggle, onSelect, onNext, onAddScene, onMenu, onDelete, onReorder }: Props) {
   const jobs = useJobs()
   const progress = (s: StudioScene): number | null => {
     for (const id of s.jobs) {
@@ -102,10 +104,10 @@ export function FlowBar({ p, models, active, selectedId, startRuns, jobProgress,
             </li>
           ))}
         </ol>
-        <button type="button" className="btn primary flow-big sf-next" disabled={next.disabled} onClick={() => onNext(next)}
+        <button type="button" className="btn primary flow-big sf-next" disabled={next.disabled || sending} onClick={() => onNext(next)}
           title={second ? `${next.label} · ${second}` : next.label}>
-          <span className="sf-next-label">{next.label}</span>
-          {second && <span className="flow-eta">{second}</span>}
+          <span className="sf-next-label">{sending ? t('Wird eingereiht …', 'Queueing …') : next.label}</span>
+          {sending ? <span className="flow-eta">{t('einen Moment', 'one moment')}</span> : second && <span className="flow-eta">{second}</span>}
         </button>
       </div>
       {(open || !scenes.length) && (
@@ -201,15 +203,16 @@ function CardPicture({ p, s }: { p: StudioProject; s: StudioScene }) {
 
 /** Zeit des nächsten Schritts: Szenen erzeugen, Startbilder, oder die Restzeit dessen, was gerade rechnet */
 function useNextEta(c: FlowCtx, next: Next, jobs: TrackedJob[]): string {
-  const generating = next.kind === 'generate' ? next.scenes : []
+  const final = next.kind === 'final'
+  const generating = next.kind === 'generate' || final ? next.scenes : []
   const ids = generating.map((s) => s.id)
-  const got = useStudioEstimates(c.p.id, ids.length ? ids : null, `${ids.join(',')}|${c.p.updated_at}`, 500)
-  const startSeconds = useStartImageEstimate(c.p, c.models, next.kind === 'start' ? next.scenes : [])
+  const got = useStudioEstimates(c.p.id, ids.length ? ids : null, `${final ? 'final|' : ''}${ids.join(',')}|${c.p.updated_at}`, 500, final)
+  const startSeconds = useStartImageEstimate(c.p, c.models, next.kind === 'start' ? next.scenes : [], c.active?.image)
   const busyJobs = next.kind === 'busy'
     ? jobs.filter((j) => isActive(j) && next.scenes.some((s) => s.jobs.includes(j.id) || c.startRuns[s.id]?.job === j.id))
     : []
   const now = useNow(busyJobs.length > 0)
-  if (next.kind === 'generate') {
+  if (next.kind === 'generate' || final) {
     const sum = sumEstimates(sceneEstimates(c, generating, got))
     if (sum.seconds == null) return ''
     return sum.unknown ? `${fmtEta(sum.seconds)} +` : fmtEta(sum.seconds)

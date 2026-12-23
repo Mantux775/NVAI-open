@@ -18,8 +18,11 @@ import {
   type StudioProjectInfo,
 } from '../api'
 import { AddLoraCharacter, CardLoras } from '../components/LoraCharacter'
+import { StyleField, StyleWords, projectStyle, styleSources, useStyles } from '../components/StylePicker'
 import { isActive, trackJob, useJob } from '../flow/jobs'
-import { cardMainModel, loraShort } from '../flow/studio/logic'
+import { VIEW_LABEL as ROLE, cardMainModel, loraShort } from '../flow/studio/logic'
+import { Field, useDraft } from '../studio/fields'
+import { ErrorText } from '../components/ErrorText'
 import { t } from '../i18n'
 
 const KINDS: { id: CastKind; label: string; add: string; icon: string }[] = [
@@ -30,19 +33,9 @@ const KINDS: { id: CastKind; label: string; add: string; icon: string }[] = [
 ]
 const kindOf = (c: StudioCharacter): CastKind => c.kind ?? 'person'
 
-const ROLE: Record<string, string> = {
-  main: t('Hauptbild', 'Main image'),
-  closeup: t('Nahaufnahme', 'Close-up'),
-  front: t('Vorn', 'Front'),
-  three_quarter: t('Dreiviertel', 'Three-quarter'),
-  profile: t('Profil', 'Profile'),
-  back: t('Rücken', 'Back'),
-  side: t('Seite', 'Side'),
-  rear: t('Hinten', 'Rear'),
-  interior: t('Innenraum', 'Interior'),
-  detail: t('Detail', 'Detail'),
-  sheet: t('Blatt', 'Sheet'),
-}
+/** Nennt die Beschreibung, was die Figur von der Hüfte abwärts trägt? (englisch und deutsch) */
+const LEGWEAR = /\b(trousers|pants|jeans|chinos|slacks|leggings|tights|shorts|skirt|dress|gown|robe|kilt|overalls?|dungarees|jumpsuit|swimsuit|suit|uniform|armou?r|kimono|cloak|\w*hosen?|\w*rock|\w*kleid|\w*anzug|rüstung|robe)\b/i
+const FOOTWEAR = /\b(\w*shoes?|\w*boots?|sneakers?|trainers|sandals?|slippers|heels|clogs|loafers|moccasins|barefoot|bare feet|\w*schuhe?n?|\w*stiefeln?|sandalen|pantoffeln)\b|\bbarfu(?:ß|ss)/i
 
 const PLACEHOLDER: Record<CastKind, string> = {
   person: 'a man in his forties with weathered northern European features, short dark hair, a three-day beard, a worn sand-coloured canvas jacket over a dark shirt, a faded red scarf, brass goggles pushed up on his forehead',
@@ -92,9 +85,13 @@ export function CastWorkspace({ modeBar, splitter, projects, projectId, onChoose
   const [newName, setNewName] = useState('')
 
   useEffect(() => { api.studioCast().then(setCatalog).catch(() => {}) }, [])
+  // Antworten des vorigen Projekts (langsames Laden, ein noch gespeichertes Feld) ersetzen das neue nicht
+  const wanted = useRef(projectId)
+  wanted.current = projectId
   const load = useCallback(() => {
     if (!projectId) { setP(null); return }
-    api.studioProject(projectId).then(setP).catch((e) => setError(e instanceof Error ? e.message : String(e)))
+    api.studioProject(projectId).then((x) => { if (wanted.current === projectId) setP(x) })
+      .catch((e) => { if (wanted.current === projectId) setError(e instanceof Error ? e.message : String(e)) })
   }, [projectId])
   useEffect(load, [load])
   useEffect(() => {
@@ -111,12 +108,13 @@ export function CastWorkspace({ modeBar, splitter, projects, projectId, onChoose
   const cards = p?.characters ?? []
   const card = cards.find((c) => c.id === cardId) ?? cards[0]
 
+  /** undefined = nicht gespeichert (der Grund steht unten), sonst das Ergebnis des Befehls (oft null) */
   const run = async (command: string, params: Record<string, unknown>) => {
     if (!p) return undefined
     setError(null)
     try {
       const r = await api.studioCommand(p.id, command, params)
-      setP(r.project)
+      if (wanted.current === r.project.id) setP(r.project)
       return r.result
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -246,15 +244,14 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
   onProject: (p: StudioProject) => void
 }) {
   const kind = kindOf(card)
-  const [name, setName] = useState(card.name)
-  const [desc, setDesc] = useState(card.description ?? '')
-  const [style, setStyle] = useState(card.style ?? '')
   const [sure, setSure] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
-  const refModels = useMemo(() => models.filter((m) => m.kind === 'image' && m.installed && m.runnable
-    && (m.features?.references ?? 0) > 0), [models])
+  // Krea 2 nimmt Bilder nur als Stilvorlage, die Figur hielte es nicht
+  const refModels = useMemo(() => models.filter((m) => m.kind === 'image' && m.installed && m.runnable && m.usable !== false
+    && (m.features?.references ?? 0) > 0 && m.features?.reference_kind !== 'style'), [models])
   const settings = card.settings ?? {}
   const save = (fields: Record<string, unknown>) => void run('character.update', { id: card.id, ...fields })
+  const [desc, setDesc, saveDesc] = useDraft(card.description ?? '', (v) => save({ description: v }))
   const refs = card.refs ?? []
   // Vorlagen aus anderen Karten: deren gewähltes Hauptbild (etwa ein Requisit für eine Figur)
   const others = cards.filter((c) => c.id !== card.id).map((c) => ({ c, img: (c.images ?? []).find((i) => i.role === 'main' && i.chosen) }))
@@ -264,23 +261,58 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
   const withLora = card.loras.length > 0
   const mainModel = withLora ? cardMainModel(card, models) : undefined
 
-  const upload = async (f: File) => {
+  const upload = async (f: File, use: (assetId: string) => Record<string, unknown> = (id) => ({ refs: [...refs, id] })) => {
     try {
       const a = await api.upload(f, p.folder ?? undefined)
-      await run('character.update', { id: card.id, refs: [...refs, a.id] })
+      await run('character.update', { id: card.id, ...use(a.id) })
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e))
     }
   }
 
+  // Beschreibung aus dem Foto (seit 1.9.16): der Upsampler von FLUX 3 liest das Bild. Der alte Text kommt mit einem Klick zurück
+  const photo = refs.find((id) => !cards.some((c) => (c.images ?? []).some((i) => i.asset_id === id)))
+  const [reading, setReading] = useState(false)
+  const [descBefore, setDescBefore] = useState<string | null>(null)
+  const descNow = useRef(desc)  // was beim Ende des Lesens im Feld steht
+  descNow.current = desc
+  // Das Hauptbild endet an den Oberschenkeln: Was darunter nicht beschrieben ist, erfindet jede Ansicht neu
+  const outfitOpen = kind === 'person' && !withLora && !(LEGWEAR.test(desc) && FOOTWEAR.test(desc))
+  const readPhoto = async () => {
+    if (!photo) return
+    setReading(true)
+    onError(null)
+    try {
+      const what = { person: 'the person', vehicle: 'the vehicle', prop: 'the object', group: 'the group of people' }[kind]
+      const r = await api.expandPrompt({ prompt: what, target: 'describe', reference_asset_ids: [photo], width: 1024, height: 1024 })
+      setDescBefore(descNow.current.trim() ? descNow.current : null)
+      saveDesc(r.expanded)
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e))
+    }
+    setReading(false)
+  }
+
+  // Stil (seit 1.9.16): der Karte, sonst der des Projekts, sonst ein Studiofoto; eine LoRA bringt ihren Stil mit
+  const styles = useStyles()
+  const filmStyle = projectStyle(styles, p.settings)
+  const [newCard] = useState(!hasImages)
+  const inherited = withLora ? { label: t('Wie in der LoRA', 'As in the LoRA') }
+    : filmStyle ? { label: t(`Wie das Projekt: ${filmStyle.label}`, `As the project: ${filmStyle.label}`), preview: filmStyle.preview, hint: filmStyle.text }
+      : { label: t('Wie das Projekt: Foto', 'As the project: photo'), hint: t('Das Projekt hat noch keinen Stil (Studio → Projekt → Aussehen).', 'The project has no style yet (Studio → Project → Look).') }
+  const now = card.style_id || (card.style ? 'own' : withLora ? '' : filmStyle?.id ?? '')
+  // Bilder in einem anderen Stil bleiben, wie sie sind; das Hauptbild bestimmt die Ansichten. Ein nachgerechnetes
+  // Gesicht hat den Stil seines Vorbilds; Bilder bis 1.9.15 nennen keinen, dort galten schon die eigenen Worte der Karte
+  let main = (card.images ?? []).find((i) => i.role === 'main' && i.chosen)
+  for (let k = 0; main?.fixed_from && k < 8; k++) main = (card.images ?? []).find((i) => i.id === main!.fixed_from)
+  const otherStyle = !!main?.settings.model_id && !main.settings.face_fix
+    && (main.settings.style ?? (card.style && !card.style_id ? 'own' : '')) !== now
+
   return (
     <div className="cast-editor">
       <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }}
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f) }} />
-      <label className="st-field">
-        <span>{t('Name', 'Name')}</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => { if (name.trim() && name !== card.name) save({ name }) }} />
-      </label>
+      <Field label={t('Name', 'Name')} value={card.name} required onCommit={(v) => save({ name: v.trim() })} />
       <label className="st-field">
         <span>{t('Art', 'Kind')}</span>
         <select value={kind} disabled={hasImages} onChange={(e) => save({ kind: e.target.value })}
@@ -288,22 +320,9 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
           {KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
         </select>
       </label>
-      <label className="st-field">
-        <span>{t('Beschreibung (englisch wirkt am besten): Aussehen, Bauweise, jedes Merkmal', 'Description: looks, construction, every feature')}</span>
-        <textarea rows={5} value={desc} placeholder={PLACEHOLDER[kind]} onChange={(e) => setDesc(e.target.value)}
-          onBlur={() => { if (desc !== (card.description ?? '')) save({ description: desc }) }} />
-      </label>
-      <details className="cast-style">
-        <summary>{withLora ? t('Eigener Stil (sonst der Stil der LoRA auf grauem Grund)', 'Own style (otherwise the style of the LoRA on grey)')
-          : t('Eigener Stil (sonst Studiofoto auf grauem Grund)', 'Own style (otherwise a studio photo on grey)')}</summary>
-        <textarea rows={3} value={style} placeholder={t('z. B. „A painted illustration in a soft watercolour style, plain paper background.“', 'e.g. “A painted illustration in a soft watercolour style, plain paper background.”')}
-          onChange={(e) => setStyle(e.target.value)} onBlur={() => { if (style !== (card.style ?? '')) save({ style }) }} />
-      </details>
-
-      <CardLoras c={card} models={models} onChange={(loras) => save({ loras })} onShowModels={onShowModels} />
-
       <div className="st-field">
-        <span>{t('Vorlagen (gehen bei jedem Bild mit): Foto der Person, Requisiten', 'References (sent with every image): a photo of the person, props')}</span>
+        <span>{kind === 'person' ? t('Foto der Person, dazu Requisiten (freiwillig)', 'Photo of the person, plus props (optional)')
+          : t('Fotos als Vorlage (freiwillig)', 'Photos as references (optional)')}</span>
         <div className="cast-refs">
           {refs.map((id) => (
             <figure key={id} className="cast-ref">
@@ -321,6 +340,35 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
           )}
         </div>
       </div>
+      <StyleField value={card.style_id ?? ''} first={inherited} defaultOpen={newCard}
+        text={card.style ?? ''} onChange={(id) => save({ style_id: id })}>
+        <StyleWords value={card.style ?? ''} tile={card.style_id ?? ''} models={models} onError={onError}
+          sources={styleSources(cards.filter((c) => c.id !== card.id))} upload={(f) => api.upload(f, p.folder ?? undefined).then((a) => a.id)}
+          onChange={(text, tile) => save({ style: text, ...(tile !== undefined ? { style_id: tile } : {}) })} />
+      </StyleField>
+      {otherStyle && (
+        <p className="hint small">{t('Das gewählte Hauptbild hat noch einen anderen Stil: neu erzeugen, danach die Ansichten.', 'The chosen main image still has another style: generate it again, then the views.')}</p>
+      )}
+      <div className="st-field">
+        <label htmlFor={`desc-${card.id}`}>{photo ? t('Beschreibung (englisch, mit Foto freiwillig): was wichtig ist oder anders sein soll', 'Description (optional with a photo): what matters or should differ')
+          : t('Beschreibung (englisch wirkt am besten): Aussehen, Bauweise, jedes Merkmal', 'Description: looks, construction, every feature')}</label>
+        <textarea id={`desc-${card.id}`} rows={photo && !desc ? 3 : 5} value={desc} placeholder={PLACEHOLDER[kind]} onChange={(e) => setDesc(e.target.value)}
+          onBlur={() => saveDesc()} />
+        {photo && (
+          <div className="cast-refs">
+            <button type="button" className="btn small ghost" disabled={reading} onClick={() => void readPhoto()}
+              title={t('Die KI beschreibt Gesicht, Haare und Kleidung auf dem Foto (rund 10 s). Das hilft in Szenen und bei Modellen ohne Referenzbilder.', 'The AI describes face, hair and clothes in the photo (about 10 s). This helps in scenes and with models without reference images.')}>
+              {reading ? t('Liest das Foto …', 'Reading the photo …') : t('Aus dem Foto beschreiben', 'Describe from the photo')}</button>
+            {descBefore !== null && <button type="button" className="btn small ghost" onClick={() => { saveDesc(descBefore); setDescBefore(null) }}>{t('Vorheriger Text', 'Previous text')}</button>}
+          </div>
+        )}
+        {outfitOpen && (
+          <p className="hint small">{t('Auch Hose oder Rock und Schuhe mit Farbe nennen, sonst sehen sie in jeder Ansicht anders aus.', 'Name trousers or skirt and shoes with their colors too, otherwise they look different in every view.')}
+            {photo ? ` ${t('„Aus dem Foto beschreiben“ ergänzt sie.', '“Describe from the photo” adds them.')}` : ''}</p>
+        )}
+      </div>
+
+      <CardLoras c={card} models={models} onChange={(loras) => save({ loras })} onShowModels={onShowModels} />
 
       <details className="cast-settings" open>
         <summary>{t('Einstellungen der Karte', 'Card settings')}</summary>
@@ -349,10 +397,8 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
               {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>
-          <label className="st-field">
-            <span>{t('Seed (leer = zufällig)', 'Seed (empty = random)')}</span>
-            <input type="number" value={settings.seed ?? ''} onChange={(e) => save({ settings: { seed: e.target.value === '' ? null : Number(e.target.value) } })} />
-          </label>
+          <Field label={t('Seed (leer = zufällig)', 'Seed (empty = random)')} value={settings.seed == null ? '' : String(settings.seed)}
+            onCommit={(v) => { const n = Number.parseInt(v, 10); save({ settings: { seed: Number.isFinite(n) && n >= 0 ? n : null } }) }} />
         </div>
         {kind === 'person' && (
           <label className="check">
@@ -415,7 +461,7 @@ function CardViews({ p, card, catalog, run, urlOf, onZoom, onError, reload }: {
       <div className="cast-views-head">
         <h2>{card.name}</h2>
         <span className="muted small">{KINDS.find((k) => k.id === kind)?.label}</span>
-        {card.error && <p className="warn-text small">{card.error}</p>}
+        {card.error && <div className="warn-text small"><ErrorText text={card.error} /></div>}
       </div>
       {roles.map((r) => (
         <RoleRow key={r.role} p={p} card={card} role={r.role} size={`${r.width} × ${r.height}`} faceFix={r.face_fix}
@@ -458,18 +504,22 @@ function RoleRow({ p, card, role, size, faceFix, locked, run, urlOf, onZoom, onE
   const count = card.settings?.count ?? 2
   const [promptOpen, setPromptOpen] = useState(false)
   const [prompt, setPrompt] = useState<string | null>(null)
+  // Getipptes gilt, bis der Server es hat; vorher lud jede Änderung am Projekt den Text neu und warf es weg
+  const [typed, setTyped] = useState<string | null>(null)
   const [own, setOwn] = useState(false)
   const [sending, setSending] = useState(false)
-  const loadPrompt = useCallback(() => {
-    api.castPrompt(p.id, card.id, role).then((r) => { setPrompt(r.prompt); setOwn(r.own) }).catch(() => {})
-  }, [p.id, card.id, role])
-  useEffect(() => { if (promptOpen) loadPrompt() }, [promptOpen, loadPrompt, card.description, card.style, card.prompts])
+  const loadPrompt = useCallback(() => api.castPrompt(p.id, card.id, role)
+    .then((r) => { setPrompt(r.prompt); setOwn(r.own) }).catch(() => {}), [p.id, card.id, role])
+  const madeOf = JSON.stringify([card.description, card.style, card.style_id, card.refs, card.loras, p.settings.style,
+    p.settings.style_text, card.prompts?.[role]])
+  useEffect(() => { if (promptOpen) void loadPrompt() }, [promptOpen, loadPrompt, madeOf])
 
   const generate = async () => {
     setSending(true)
     onError(null)
     try {
-      const r = await api.castGenerate(p.id, card.id, { role })
+      // Der Text im Feld gilt auch, wenn er gerade erst gespeichert wird
+      const r = await api.castGenerate(p.id, card.id, { role, ...(typed?.trim() ? { prompt: typed.trim() } : {}) })
       trackJob({ id: r.job, kind: 'txt2img', status: 'queued', progress: 0, stage: '', asset_ids: [], params: {}, error: null } as any)
       reload()
     } catch (e) {
@@ -477,18 +527,22 @@ function RoleRow({ p, card, role, size, faceFix, locked, run, urlOf, onZoom, onE
     }
     setSending(false)
   }
-  const saveOwn = (text: string | null) => {
+  const saveOwn = async (text: string | null) => {
     const prompts = { ...(card.prompts ?? {}) }
     if (text && text.trim()) prompts[role] = text
     else delete prompts[role]
-    void run('character.update', { id: card.id, prompts })
+    if (text === null) setTyped(null)
+    if (await run('character.update', { id: card.id, prompts }) === undefined) return
+    await loadPrompt()
+    setTyped((cur) => (cur === text ? null : cur))
   }
 
   return (
     <div className={`cast-role${locked ? ' locked' : ''}`}>
       <div className="cast-role-head">
         <h3>{ROLE[role] ?? role}</h3>
-        <span className="muted small">{size}{faceFix ? t(' · Gesicht wird bei Bedarf nachgerechnet', ' · face recomputed when needed') : ''}</span>
+        <span className="muted small">{size}{faceFix ? t(' · Gesicht wird bei Bedarf nachgerechnet', ' · face recomputed when needed') : ''}
+        </span>
         {running.length > 0
           ? running.map((j) => <RunningJob key={j.job} jobId={j.job} fix={!!j.fixed_from} />)
           : (
@@ -502,10 +556,12 @@ function RoleRow({ p, card, role, size, faceFix, locked, run, urlOf, onZoom, onE
         <summary>{own ? t('Eigener Prompt', 'Own prompt') : t('Prompt', 'Prompt')}</summary>
         {prompt !== null && (
           <>
-            <textarea rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+            <textarea rows={6} value={typed ?? prompt} onChange={(e) => setTyped(e.target.value)}
+              onBlur={() => { if (typed !== null) void saveOwn(typed) }} />
             <div className="row-between">
-              <button type="button" className="btn tiny" onClick={() => saveOwn(prompt)}>{t('Als eigenen Prompt merken', 'Keep as own prompt')}</button>
-              {own && <button type="button" className="btn tiny ghost" onClick={() => saveOwn(null)}>{t('Zurück zur Vorlage', 'Back to the template')}</button>}
+              <span className="muted small">{own || typed !== null ? t('Dein eigener Text gilt für diese Ansicht.', 'Your own text is used for this view.')
+                : t('Entsteht aus Foto, Stil und Beschreibung; eine Änderung gilt sofort.', 'Built from photo, style and description; a change applies at once.')}</span>
+              {own && <button type="button" className="btn tiny ghost" onClick={() => void saveOwn(null)}>{t('Zurück zur Vorlage', 'Back to the template')}</button>}
             </div>
           </>
         )}
@@ -537,6 +593,7 @@ function Candidates({ p, card, images, run, urlOf, onZoom, onError, reload }: {
   reload: () => void
 }) {
   const [info, setInfo] = useState<string | null>(null)
+  const styles = useStyles()
   if (!images.length) return null
   const ids = images.map((i) => i.asset_id)
   const shown = images.find((i) => i.id === info)
@@ -574,15 +631,16 @@ function Candidates({ p, card, images, run, urlOf, onZoom, onError, reload }: {
       {shown && (
         <div className="cast-info small">
           {shown.prompt && <p><b>{t('Prompt', 'Prompt')}:</b> {shown.prompt}</p>}
-          <p className="muted">{settingsText(shown.settings, name)}</p>
+          <p className="muted">{settingsText(shown.settings, name, (id) => (id === 'own' ? t('in eigenen Worten', 'in your own words') : styles.find((s) => s.id === id)?.label ?? id))}</p>
         </div>
       )}
     </>
   )
 }
 
-function settingsText(s: Record<string, any>, name: (assetId: string) => string): string {
+function settingsText(s: Record<string, any>, name: (assetId: string) => string, styleName: (id: string) => string): string {
   const parts: string[] = []
+  if (s.style) parts.push(t('Stil', 'style') + ` ${styleName(s.style)}`)
   if (s.face_fix) parts.push(t('Gesicht nachgerechnet', 'face recomputed') + (s.reference_asset_id ? ` (${t('Vorlage', 'reference')}: ${name(s.reference_asset_id)})` : ''))
   if (s.added) parts.push(t('übernommen', 'added'))
   if (s.from_training) parts.push(t('Trainingsbild der LoRA', 'training picture of the LoRA'))

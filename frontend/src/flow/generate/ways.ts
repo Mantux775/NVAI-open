@@ -58,8 +58,8 @@ export function videoWays(m: VideoModel | undefined): VideoWay[] {
   if ((f.references ?? 0) > 0 && !use) out.push('refs')
   else if (use !== 'required') out.push('text')
   if (use) out.push('start')
-  if (ltx && f.end_image) out.push('ends')
-  if (ltx && use && (f.loop ?? f.end_image)) out.push('loop')
+  if (f.end_image) out.push('ends')
+  if (use && f.loop) out.push('loop')
   // MiniMax H3 Ref2VA (seit 1.8.5): Vorlagenvideo als <Video 1>, dazu die Referenzbilder
   if ((ltx && (f.layout || f.missing?.layout)) || f.guide_video) out.push('layout')
   if (ltx) out.push('extend')
@@ -101,11 +101,16 @@ export function wayNote(w: VideoWay, opts: { ltx: boolean; dfr: boolean; minimax
         'Describe only the motion in the prompt, including the background (water, smoke, lights), or it stands still; '
           + 'the format follows the start image.')
     case 'ends':
-      return t('Das Endbild hält Kamera und Gesicht. DFR entfällt bei diesem Weg.',
-        'The end image holds camera and face. DFR is not available on this path.')
+      return opts.ltx
+        ? t('Das Endbild hält Kamera und Gesicht. DFR entfällt bei diesem Weg.',
+          'The end image holds camera and face. DFR is not available on this path.')
+        : t('Der Clip endet auf dem Endbild; es hält Kamera und Gesicht.', 'The clip ends on the end image; it holds camera and face.')
     case 'loop':
-      return t('Nur mit ruhiger Kamera; Wasser und Rauch stehen dann still. DFR entfällt.',
-        'Only with a still camera; water and smoke then stand still. No DFR.')
+      return opts.ltx
+        ? t('Nur mit ruhiger Kamera; Wasser und Rauch stehen dann still. DFR entfällt.',
+          'Only with a still camera; water and smoke then stand still. No DFR.')
+        : t('Endet wieder im Startbild. Nur mit ruhiger Kamera; Wasser und Rauch stehen dann still.',
+          'Ends with the start image again. Only with a calm camera; water and smoke then stand still.')
     case 'layout':
       return opts.ltx
         ? t('Kamera und Bewegung kommen aus dem Layout. DFR, Endbild und Ton vorgeben entfallen.',
@@ -122,6 +127,7 @@ export function wayNote(w: VideoWay, opts: { ltx: boolean; dfr: boolean; minimax
 export function wayDetail(w: VideoWay, ltx = true): string {
   switch (w) {
     case 'ends':
+      if (!ltx) return ''
       return t('Mit Endbild läuft das Video vom Startbild zum Endbild (Übergang). Eine Stufe in voller Auflösung, '
         + 'deshalb langsamer als ohne. Was in beiden Bildern gleich ist, steht dazwischen still (Wasser und Rauch im Test '
         + 'wie das Ufer); für bewegten Hintergrund ohne Endbild.',
@@ -191,6 +197,23 @@ export function closestSize<S extends { w: number; h: number }>(sizes: S[], aspe
     }
   }
   return best
+}
+
+/** Ein Format im gewünschten Seitenverhältnis, die Fläche nahe `near`; undefined, wenn keins passt (mehr als rund 8 %
+ *  daneben). Fürs selbst gewählte Hochformat beim Wechsel des Modells. */
+export function sizeInShape<S extends { w: number; h: number }>(sizes: S[], aspect: number,
+  near: { w: number; h: number }): S | undefined {
+  const off = (s: S) => Math.abs(Math.log((s.w * s.h) / (near.w * near.h)))
+  return sizes.filter((s) => !aspectDiffers(s, aspect, 0.08)).sort((a, b) => off(a) - off(b))[0]
+}
+
+/** Nur die Formate derselben Qualität wie `cur`: „Bestes Bild“ (MiniMax H3, quality „refine“) bleibt auch hochkant eins
+ *  (bis 1.9.15 machte ein Startbild daraus still einen einzigen Durchgang) */
+export function sameQuality<S extends { w: number; h: number; quality?: string }>(sizes: S[],
+  cur: { w: number; h: number }): S[] {
+  const best = sizes.some((s) => s.quality === 'refine' && s.w === cur.w && s.h === cur.h)
+  const same = sizes.filter((s) => (s.quality === 'refine') === best)
+  return same.length ? same : sizes
 }
 
 /** Weicht das Seitenverhältnis spürbar ab (mehr als rund 6 %)? */

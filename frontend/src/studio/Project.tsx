@@ -6,13 +6,14 @@
 // was sie dort bedeutet), darunter aufklappbar Aussehen, Charakterkarten, Blocking, Ton im Export und die Hilfe.
 import { Fragment, useEffect, useRef, useState } from 'react'
 import {
-  LORA_BASE_LABEL, SPEECH_LANGUAGES, type ModelInfo, type StudioCharacter, type StudioProject, type StudioScene,
+  LORA_BASE_LABEL, SPEECH_LANGUAGES, api, type ModelInfo, type StudioCharacter, type StudioProject, type StudioScene,
 } from '../api'
 import { AddLoraCharacter, CardLoras } from '../components/LoraCharacter'
+import { StyleField, StyleWords, projectStyle, styleSources, useStyles } from '../components/StylePicker'
 import { VideoStill } from '../components/VideoStill'
 import { isLookLora, loraShort, sceneModel, sceneNum, sceneTitle } from '../flow/studio/logic'
 import { t } from '../i18n'
-import { Field, StrengthInput, recordingsOf } from './fields'
+import { Field, PickFirst, StrengthInput, recordingsOf, useVoiceSource, type VoiceSource } from './fields'
 import { KINDS, KIND_ONE, viewsOf } from './SceneCast'
 import { Section } from './Section'
 import { SongPanel } from './Song'
@@ -51,7 +52,7 @@ export function ProjectProps({ p, models, active, onCommand, onSelect, onShowMod
   return (
     <div className="st-inspector st-project">
       <h3>{t('Projekt', 'Project')}</h3>
-      <Field label={t('Name', 'Name')} value={p.name} onCommit={(v) => v.trim() && onCommand('project.update', { name: v.trim() })} />
+      <Field label={t('Name', 'Name')} value={p.name} required onCommit={(v) => onCommand('project.update', { name: v.trim() })} />
       {/* Musikvideo (seit 1.9.3): oben, sobald ein Song auf einer Tonspur liegt */}
       <SongPanel p={p} onCommand={onCommand} />
       <div className="st-grid2">
@@ -109,12 +110,22 @@ export function ProjectProps({ p, models, active, onCommand, onSelect, onShowMod
 /** Kurzname fürs Videomodell: „LTX-2.5 (NVFP4, distilled, with sound)“ → „LTX-2.5“ */
 const shortModel = (m: ModelInfo) => m.name.replace(/\s*\([^)]*\)\s*$/, '')
 
-interface QualityRow { key: string; name: string; best: string; fast: string; choice: boolean }
+interface QualityRow { key: string; name: string; best: string; fast: string; draft: string | null; choice: boolean }
 
 /** Was die Einstellung bei diesem Modell bewirkt, in einem Satz (wie studio._job_request und studio._refined) */
 function qualityRow(m: ModelInfo): QualityRow {
   const f = m.features ?? {}
-  const row = (best: string, fast: string, choice = true) => ({ key: `${m.family}|${best}`, name: shortModel(m), best, fast, choice })
+  // Entwurf (seit 1.9.16) nur, wo das Modell danach größer oder besser kann (features.draft_final)
+  const d = f.draft_final?.draft
+  const small = d ? t(`klein und schnell (${d.w} × ${d.h})`, `small and fast (${d.w} × ${d.h})`) : null
+  const row = (best: string, fast: string, choice = true) => ({ key: `${m.family}|${best}`, name: shortModel(m), best, fast, draft: small, choice })
+  const box = f.recommended?.size
+  if (m.family === 'ltx25' && f.recommended?.quality === 'standard' && box) {
+    const own = f.dfr_caution
+      ? t(`${box[0]} × ${box[1]} ohne DFR: DFR in 1080p braucht 16 GB Grafikspeicher`, `${box[0]} × ${box[1]} without DFR: DFR at 1080p needs 16 GB of graphics memory`)
+      : t(`${box[0]} × ${box[1]} ohne DFR: größer lief auf Radeons noch nicht sicher`, `${box[0]} × ${box[1]} without DFR: larger has not run safely on Radeons yet`)
+    return row(own, own, false)
+  }
   if (m.family === 'ltx25' && f.dfr) {
     return row(t('mit DFR: über die ganze Länge scharf, etwa doppelte Zeit', 'with DFR: sharp over the whole clip, about twice the time'),
       t('ohne DFR', 'without DFR'))
@@ -146,27 +157,37 @@ function VideoQuality({ p, models, active, onCommand }: { p: StudioProject; mode
   const list = used.length ? used
     : models.filter((m) => m.kind === 'video' && m.installed && m.usable !== false && qualityRow(m).choice)
   const rows = [...new Map(list.map((m) => { const r = qualityRow(m); return [`${r.name}|${r.best}`, r] })).values()]
-  const best = (s.video_quality ?? 'dfr') === 'dfr'
+  const now = s.video_quality ?? 'dfr'
+  const canDraft = now === 'draft' || rows.some((r) => r.draft)
+  // Auf Karten unter 16 GB und auf Radeons rechnen „Beste“ und „Schneller“ dasselbe: dann nur „Beste“ (und „Entwurf“)
+  const canFast = now === 'standard' || rows.some((r) => r.best !== r.fast)
   const ltx = list.some((m) => m.family === 'ltx25')
   if (!rows.some((r) => r.choice || r.best !== r.fast) && !ltx) return null
+  const choices = [['dfr', t('Beste', 'Best')], ...(canFast ? [['standard', t('Schneller', 'Faster')]] : []), ...(canDraft ? [['draft', t('Entwurf', 'Draft')]] : [])] as [typeof now, string][]
   return (
     <>
       <div className="st-field">
         <span>{t('Qualität der Videoszenen', 'Quality of the video scenes')}</span>
-        <div className="flow-seg sf-ways pp-seg" role="group" aria-label={t('Qualität der Videoszenen', 'Quality of the video scenes')}>
-          <button type="button" aria-pressed={best} onClick={() => !best && onCommand('project.update', { video_quality: 'dfr' })}>{t('Beste', 'Best')}</button>
-          <button type="button" aria-pressed={!best} onClick={() => best && onCommand('project.update', { video_quality: 'standard' })}>{t('Schneller', 'Faster')}</button>
-        </div>
+        {choices.length > 1 && (
+          <div className="flow-seg sf-ways pp-seg" role="group" aria-label={t('Qualität der Videoszenen', 'Quality of the video scenes')}>
+            {choices.map(([v, label]) => (
+              <button key={v} type="button" aria-pressed={now === v} onClick={() => now !== v && onCommand('project.update', { video_quality: v })}>{label}</button>
+            ))}
+          </div>
+        )}
         <dl className="pp-rows">
           {rows.map((r) => (
             <Fragment key={`${r.name}|${r.best}`}>
               <dt>{r.name}</dt>
-              <dd>{best ? r.best : r.fast}</dd>
+              <dd>{now === 'dfr' ? r.best : now === 'draft' && r.draft ? r.draft : r.fast}</dd>
             </Fragment>
           ))}
         </dl>
-        <span className="small">{t('Die Vorgabe für alle Videoszenen; unter „Optionen“ kann eine Szene davon abweichen.',
-          'The default for all video scenes; a scene can differ under "Options".')}</span>
+        <span className="small">{now === 'draft'
+          ? t('Erst alle Clips klein rechnen, ansehen und in den Schnitt legen. Passt der Film, rechnet der grüne Knopf oben die Entwürfe groß, mit gleichem Seed, und tauscht sie im Schnitt.',
+            'First render all clips small, look at them and put them into the edit. When the film works, the green button at the top renders the drafts large, with the same seed, and swaps them in the edit.')
+          : choices.length > 1 && t('Die Vorgabe für alle Videoszenen; unter „Optionen“ kann eine Szene davon abweichen.',
+            'The default for all video scenes; a scene can differ under "Options".')}</span>
       </div>
       {ltx && (
         <label className="st-field" title={t('LTX-2.5 steht nach dem Startbild oft 0,6–1,2 s still. Szenen mit Startbild werden so viel länger erzeugt, der Schnitt steigt erst danach ein. Nicht bei Endbild, Schleife, Layout-Video und nahtlosem Anschluss.',
@@ -185,16 +206,20 @@ function VideoQuality({ p, models, active, onCommand }: { p: StudioProject; mode
   )
 }
 
-// ----------------------------------------------------------------------------------------------- Aussehen (LoRAs)
+// ----------------------------------------------------------------------------------------------- Aussehen (Stil, LoRAs)
 
 const baseName = (family: string) => LORA_BASE_LABEL[family] ?? family
 
-/** LoRAs für das ganze Projekt (settings.loras): gelten in jeder Szene, zu deren Modell sie passen, auch in den
- *  Startbildern; je Szene unter „Optionen“ abschaltbar (params.loras_off) */
+/** Stil des Films (seit 1.9.16, settings.style): steht vor jedem Szenen-Prompt und gilt für alle Karten ohne eigenen.
+ *  LoRAs für das ganze Projekt (settings.loras): gelten in jeder Szene, zu deren Modell sie passen, auch in den
+ *  Startbildern. Beides je Szene unter „Optionen“ abschaltbar (params.style, params.loras_off) */
 function Looks({ p, models, active, onCommand, onShowModels }: {
   p: StudioProject; models: ModelInfo[]; active?: Active; onCommand: Command; onShowModels?: () => void
 }) {
   const looks = p.settings.loras ?? []
+  const styles = useStyles()
+  const style = projectStyle(styles, p.settings)
+  const [error, setError] = useState<string | null>(null)
   const set = (loras: { model_id: string; strength: number }[]) => onCommand('project.update', { loras })
   const byId = (id: string) => models.find((m) => m.id === id)
   const pictures = p.scenes.filter((x) => x.lane === 'video').map((x) => ({ s: x, m: sceneModel(x, models, active) }))
@@ -216,11 +241,21 @@ function Looks({ p, models, active, onCommand, onShowModels }: {
   const cards = (p.characters ?? []).some((c) => (c.images ?? []).length || c.loras.length)
   const lost = cards && looks.some((l) => { const m = byId(l.model_id); return !!m && forImages(m) && !m.family.startsWith('flux3') })
   return (
-    <Section id="project.looks" title={t('Aussehen (LoRAs)', 'Look (LoRAs)')} defaultOpen={looks.length > 0}
-      summary={looks.map((l) => `${loraShort(byId(l.model_id)?.name ?? l.model_id)} ${decimal(String(l.strength))}`).join(', ') || t('keines', 'none')}>
+    <Section id="project.looks" title={t('Aussehen', 'Look')} defaultOpen={looks.length > 0 || !!p.settings.style || !!p.settings.style_text}
+      summary={[style?.label, ...looks.map((l) => `${loraShort(byId(l.model_id)?.name ?? l.model_id)} ${decimal(String(l.strength))}`)].filter(Boolean).join(', ') || t('kein Stil', 'no style')}>
       <p className="muted small">
-        {t('Ein Stil fürs ganze Projekt: gilt in jeder Szene, deren Modell zur LoRA passt, auch in ihrem Startbild. Unter „Optionen“ schaltet eine Szene ihn ab.',
-          'A style for the whole project: used in every scene whose model fits the LoRA, also in its start image. A scene switches it off under "Options".')}
+        {t('Gilt in jeder Szene, auch in ihrem Startbild, und für alle Charakterkarten ohne eigenen Stil. Eine Szene schaltet es unter „Optionen“ ab.',
+          'Applies to every scene, also to its start image, and to all character cards without a style of their own. A scene switches it off under "Options".')}
+      </p>
+      <StyleField value={p.settings.style ?? ''} text={p.settings.style_text ?? ''} first={{ label: t('Kein Stil', 'No style'), hint: t('Jede Szene sieht aus, wie ihr Prompt es sagt.', 'Every scene looks the way its prompt says.') }}
+        onChange={(id) => onCommand('project.update', { style: id })}>
+        <StyleWords value={p.settings.style_text ?? ''} tile={p.settings.style ?? ''} models={models} sources={styleSources(p.characters ?? [])}
+          upload={(f) => api.upload(f, p.folder ?? undefined).then((a) => a.id)} onError={setError}
+          onChange={(text, tile) => onCommand('project.update', { style_text: text, ...(tile !== undefined ? { style: tile } : {}) })} />
+        {error && <p className="warn-text small">{error}</p>}
+      </StyleField>
+      <p className="muted small">
+        {t('LoRAs dazu: gelten in Szenen, deren Modell zu ihnen passt.', 'LoRAs on top: used in scenes whose model fits them.')}
       </p>
       {looks.map((l) => {
         const m = byId(l.model_id)
@@ -359,11 +394,11 @@ function CardEditor({ p, c, models, onCommand, onShowModels, onOpenCast, onClose
   const update = (fields: Record<string, unknown>) => onCommand('character.update', { id: c.id, ...fields })
   const voiceScenes = p.scenes.filter((x) => x.lane === 'voice')
   const recordings = recordingsOf(p)
-  const source = c.voice_from ? 'scene' : c.voice_asset_id ? 'asset' : 'describe'
-  const setSource = (v: string) => update({
-    voice_from: v === 'scene' ? (voiceScenes.find((x) => x.params?.character === c.id)?.id ?? voiceScenes[0]?.id ?? null) : null,
-    voice_asset_id: v === 'asset' ? (recordings[0]?.[0] ?? null) : null,
-  })
+  // Eine Sprecher-Szene dieser Figur ist die naheliegende Vorlage, sonst wählt der Nutzer selbst
+  const mine = voiceScenes.filter((x) => x.params?.character === c.id)
+  const voice = useVoiceSource(c.id, { voice_from: c.voice_from, voice_asset_id: c.voice_asset_id, voice_text: c.voice_text },
+    { scene: (mine.length === 1 ? mine : voiceScenes).map((x) => x.id), asset: recordings.map(([id]) => id) }, (fields) => update({ ...fields }))
+  const source = voice.source
   const kind = c.kind ?? 'person'
   const pictures = (c.images ?? []).length > 0
   return (
@@ -383,10 +418,10 @@ function CardEditor({ p, c, models, onCommand, onShowModels, onOpenCast, onClose
       </div>
       {c.description && <p className="sc-desc small" title={c.description}>{c.description}</p>}
       {pictures ? (
-        <Field label={t('Name', 'Name')} value={c.name} onCommit={(v) => v.trim() && update({ name: v.trim() })} />
+        <Field label={t('Name', 'Name')} value={c.name} required onCommit={(v) => update({ name: v.trim() })} />
       ) : (
         <div className="st-grid2">
-          <Field label={t('Name', 'Name')} value={c.name} onCommit={(v) => v.trim() && update({ name: v.trim() })} />
+          <Field label={t('Name', 'Name')} value={c.name} required onCommit={(v) => update({ name: v.trim() })} />
           <label className="st-field">
             <span>{t('Art', 'Kind')}</span>
             <select value={kind} onChange={(e) => update({ kind: e.target.value })}>
@@ -400,7 +435,7 @@ function CardEditor({ p, c, models, onCommand, onShowModels, onOpenCast, onClose
         <div className="st-grid2">
           <label className="st-field">
             <span>{t('Stimme', 'Voice')}</span>
-            <select value={source} onChange={(e) => setSource(e.target.value)}>
+            <select value={source} onChange={(e) => voice.choose(e.target.value as VoiceSource)}>
               <option value="describe">{t('beschreiben', 'describe')}</option>
               <option value="scene" disabled={voiceScenes.length === 0}>{t('wie der Take einer Sprecher-Szene …', 'like the take of a voice scene …')}</option>
               <option value="asset" disabled={recordings.length === 0}>{t('aus einer Aufnahme', 'from a recording')}</option>
@@ -423,6 +458,7 @@ function CardEditor({ p, c, models, onCommand, onShowModels, onOpenCast, onClose
           <label className="st-field">
             <span>{t('Vorlage', 'Reference')}</span>
             <select value={c.voice_from ?? ''} onChange={(e) => update({ voice_from: e.target.value || null })}>
+              <PickFirst show={voice.open} />
               {voiceScenes.map((x) => <option key={x.id} value={x.id}>{x.title || x.prompt.slice(0, 40) || x.id}</option>)}
             </select>
             <span className="small">{t('Deren gewählter Take gibt die Stimme für alle Sätze der Figur vor; ohne Take wird sie zuerst erzeugt (nach der Beschreibung).',
@@ -433,7 +469,8 @@ function CardEditor({ p, c, models, onCommand, onShowModels, onOpenCast, onClose
           <>
             <label className="st-field">
               <span>{t('Aufnahme', 'Recording')}</span>
-              <select value={c.voice_asset_id ?? ''} onChange={(e) => update({ voice_asset_id: e.target.value || null })}>
+              <select value={c.voice_asset_id ?? ''} onChange={(e) => voice.pickRecording(e.target.value)}>
+                <PickFirst show={voice.open} />
                 {recordings.map(([id, a]) => (
                   <option key={id} value={id}>{a.kind === 'video' ? '▶ ' : '♪ '}{(a.prompt || id).slice(0, 50)}</option>
                 ))}

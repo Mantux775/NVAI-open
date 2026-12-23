@@ -155,25 +155,29 @@ export function LoraUpload({ catalog, onDone, preferBase, compact = false }: {
     if (family) setForm((f) => (f.family ? f : { ...f, family }))
   }, [check, options, preferBase, form.family])
 
+  const turn = useRef(0)
   const pick = async (f: File | undefined) => {
     if (!f || busy) return
+    const mine = ++turn.current  // zwei Dateien nacheinander gewählt: Die Prüfung der ersten zählt nicht mehr
     setFile(f)
     setCheck(null)
     setError(null)
     if (!f.name.toLowerCase().endsWith('.safetensors')) {
       setError(t('Nur .safetensors-Dateien lassen sich als LoRA hinzufügen.', 'Only .safetensors files can be added as a LoRA.'))
+      setChecking(false)
       return
     }
     setChecking(true)
     try {
       const c = await api.inspectLora(f)
+      if (mine !== turn.current) return
       // Die Basis setzt der Effekt unten, sobald die Modellliste da ist
       setForm({ family: '', name: c.name, trigger: c.trigger, expert: c.expert ?? 'both' })
       setCheck(c)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (mine === turn.current) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setChecking(false)
+      if (mine === turn.current) setChecking(false)
     }
   }
 

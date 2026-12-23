@@ -151,7 +151,7 @@ onto a scene becomes its take.
 - **Project:** 1920 × 1080 at 24 fps. Quality of the video scenes: **Faster**; the flat drawing style was already sharp
   in standard quality, and DFR takes about three times as long.
 - **One video scene per shot** with LTX-2.5 and one paragraph of prompt: style, framing, the action with verbs, what
-  stays still, the camera, the sound. Under **Characters in the picture**, Somi is ticked; the orange note only
+  stays still, the camera, the sound. Under **Character cards**, Somi is chosen; the orange note only
   says that he has no LoRA for this model.
 - **The start image:** under **Start image** in the properties, drag the image from the media list onto the field
   or pick it with **Choose or upload …**. For this film Claude set it over MCP (`studio_command`,

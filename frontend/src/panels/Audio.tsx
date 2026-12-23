@@ -6,6 +6,7 @@ import { LicenseBadge, fmtMb } from '../forensic/tools'
 import { Workspace, type WsMode } from '../forensic/Workspace'
 import { useJobs } from '../flow/jobs'
 import { t } from '../i18n'
+import { decimal } from '../studio/time'
 import { ContextMenu, type MenuState } from '../studio/ContextMenu'
 
 // Bereich „Ton-Forensik“ (bis 17.11.2026 abends „Audio“; Nutzer: „Ton wird zum Ton Forensik Tool, es braucht ähnlich
@@ -480,7 +481,7 @@ function ModelsView({ st, busy, onInstall, onEnv, onDelete }: {
                   <strong>{m.label} {m.recommended_for.length > 0 && <span className="au-rec">★ {t('empfohlen', 'recommended')}</span>}</strong>
                   <span className="muted small">
                     <LicenseBadge m={m} /> {m.device === 'cpu' ? t('Prozessor', 'CPU') : t('Grafikkarte', 'GPU')}
-                    {m.vram_gb ? ` · ${m.vram_gb} GB` : ''}{m.seconds_per_minute ? ` · ${t(`${m.seconds_per_minute} s je Minute Ton`, `${m.seconds_per_minute} s per minute of audio`)}` : ''} · {fmtMb(m.size_mb)}
+                    {m.vram_gb ? ` · ${decimal(String(m.vram_gb))} GB` : ''}{m.seconds_per_minute ? ` · ${t(`${m.seconds_per_minute} s je Minute Ton`, `${m.seconds_per_minute} s per minute of audio`)}` : ''} · {fmtMb(m.size_mb)}
                   </span>
                   {m.notes && <span className="hint small">{m.notes}</span>}
                 </div>
@@ -492,7 +493,7 @@ function ModelsView({ st, busy, onInstall, onEnv, onDelete }: {
           </div>
         )
       })}
-      <p className="muted small">{t('Ablage', 'Location')}: {st.models_dir} · {t(`${st.free_gb} GB frei`, `${st.free_gb} GB free`)}</p>
+      <p className="muted small">{t('Ablage', 'Location')}: {st.models_dir} · {t(`${decimal(String(st.free_gb))} GB frei`, `${decimal(String(st.free_gb))} GB free`)}</p>
     </div>
   )
 }

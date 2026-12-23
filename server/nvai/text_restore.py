@@ -20,7 +20,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import comfy, config, db
+from . import cleanup, comfy, config, db
 from .face_fix import _ensure_opencv, _is_video, _next_to_source, _path_of, face_python
 from .i18n import t
 from .jobs import JobContext, master_path, register
@@ -64,7 +64,7 @@ async def _run_tool(settings: Path, ctx: JobContext) -> dict[str, Any]:
         code = await proc.wait()
     finally:
         if proc.returncode is None:
-            proc.kill()
+            await cleanup.stop(proc)
     if code != 0 or not result:
         if "not found" in error or "was not found" in error:
             raise RuntimeError(t("Der Druck der Vorlage wurde im Video nicht gefunden. Die Vorlage muss dieselbe "
@@ -107,8 +107,8 @@ async def _text_restore(job: Job, ctx: JobContext) -> list[str]:
     tmp = Path(tempfile.mkdtemp(prefix="nvai_print_", dir=config.DATA_DIR))
     try:
         stem = uuid.uuid4().hex[:12]
-        out = config.ASSET_DIR / f"{stem}_nvai_print.mp4"
-        preview = config.ASSET_DIR / f"{stem}_nvai_print_track.mp4"
+        out = cleanup.expect(config.ASSET_DIR / f"{stem}_nvai_print.mp4")
+        preview = cleanup.expect(config.ASSET_DIR / f"{stem}_nvai_print_track.mp4")
         # die verlustfreie Kopie, wenn es eine gibt (weniger Kompressionsspuren, die wie Druck aussehen könnten)
         source = master_path(src) or _path_of(src)
         settings = tmp / "settings.json"

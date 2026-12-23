@@ -30,9 +30,10 @@ export async function takeSeed(id: string): Promise<number | null> {
 
 /**
  * Schätzungen des Servers für Szenen eines Projekts; neu gefragt, wenn sich `key` ändert (kurz entprellt). Schlägt die
- * Anfrage fehl, bleibt die letzte Antwort stehen: Ein Knopf ohne Zeit ist besser als ein falscher.
+ * Anfrage fehl, bleibt die letzte Antwort stehen: Ein Knopf ohne Zeit ist besser als ein falscher. final = die Entwürfe
+ * darunter im Finalformat („⇧ Final“).
  */
-export function useStudioEstimates(pid: string | undefined, ids: string[] | null, key: string, delayMs = 400): Record<string, Estimate> | null {
+export function useStudioEstimates(pid: string | undefined, ids: string[] | null, key: string, delayMs = 400, final = false): Record<string, Estimate> | null {
   const [out, setOut] = useState<Record<string, Estimate> | null>(null)
   const idsRef = useRef(ids)
   idsRef.current = ids
@@ -41,12 +42,12 @@ export function useStudioEstimates(pid: string | undefined, ids: string[] | null
     if (!pid || !list || !list.length) return
     let gone = false
     const timer = window.setTimeout(() => {
-      estimateApi.studio(pid, list)
+      estimateApi.studio(pid, list, final)
         .then((r) => { if (!gone) setOut((old) => ({ ...(old ?? {}), ...r.scenes })) })
         .catch(() => { /* alte Zahl bleibt */ })
     }, delayMs)
     return () => { gone = true; window.clearTimeout(timer) }
-  }, [pid, key, delayMs])
+  }, [pid, key, delayMs, final])
   return out
 }
 
@@ -64,8 +65,8 @@ export function useSceneEstimate(c: FlowCtx, s: StudioScene): Estimate | null {
 }
 
 /** Zeit für „Startbild erzeugen“ (zwei Varianten je Szene) */
-export function useStartImageEstimate(p: StudioProject, models: ModelInfo[], scenes: StudioScene[]): number | null {
-  const items = startImageItems(p, models, scenes)
+export function useStartImageEstimate(p: StudioProject, models: ModelInfo[], scenes: StudioScene[], active?: string | null): number | null {
+  const items = startImageItems(p, models, scenes, active)
   const key = items ? `${JSON.stringify(items[0])}|${items.length}` : ''
   const est = useEstimates(items, key)
   return est ? sumEstimates(est).seconds : null

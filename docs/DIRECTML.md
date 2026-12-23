@@ -1,4 +1,4 @@
-# Older Radeons and Intel cards: Vulkan (experimental)
+# Older Radeons, older GeForce cards and Intel cards: Vulkan (experimental)
 
 [Deutsch](de/DIRECTML.md)
 
@@ -12,6 +12,10 @@ card limited to what an 8 GB card gets, partly with its matrix units switched of
 DirectML row comes from a real RX 5700 XT. On that card Vulkan has run in
 [issue #3](https://github.com/Mantux775/NVAI-open/issues/3) since 0.5.37, the best way in the tests so far, without
 timings yet. Reports there help a lot.
+
+Since 1.9.16 GeForce GTX 900 and 1000 (and Titan X, Xp and V) take the same way, because today's PyTorch no longer
+supports them, and a GTX 16 computes images and videos through Vulkan, sound and speech with CUDA. That has only been
+recreated so far, not tried on a real card.
 
 ## Why DirectML is gone
 
@@ -35,7 +39,7 @@ Intel cards along instead of leaving them on the processor.
 ## Setup
 
 Install NVAI-open as usual, also over an older version. The setup recognises the card, downloads stable-diffusion.cpp
-(28 MB) and audio.cpp (87 MB), and checks that Vulkan sees a graphics card of its own; integrated graphics stay on the
+(28 MB) and audio.cpp (58 MB), and checks that Vulkan sees a graphics card of its own; integrated graphics stay on the
 processor. The DirectML environment of 0.5.33 and 0.5.34 is removed. The top bar then says "Vulkan (experimental)", and
 hovering over it explains what that means.
 
@@ -55,7 +59,7 @@ Generate and the Studio pick the models that run on the card by themselves, with
 "Models" they are marked as recommended, and every other model says why it does not run.
 
 - **Images:** FLUX.2 Klein 4B (fast, text, reference images: so also "a person from a photo") and Z-Image Turbo (the
-  most photorealistic, text), both Apache-2.0; also FLUX 3 Image Klein (the most detail, slow) and the SDXL models
+  most photorealistic, text), both Apache-2.0; also FLUX 3 Image Klein (the most detail; recommended from 15 GB of graphics memory, slow on smaller cards) and the SDXL models
   (Juggernaut XL v9, SDXL base, Pony V6 XL, Illustrious XL, NoobAI XL). The three new ones come as GGUF and so fit cards
   without FP16 and without 8-bit units. SDXL takes LoRAs, a start image, masks, extending and the second pass, the FLUX
   models take reference images; masks and extending do not work with them yet.
@@ -64,7 +68,7 @@ Generate and the Studio pick the models that run on the card by themselves, with
   character of a reference image into the scene of the prompt.
 - **Sound:** Stable Audio 3 Small SFX (Vulkan) for sound effects, Stable Audio 3 Medium (Vulkan) for music.
 - **Narrator voice:** Qwen3-TTS, from a description or from a recording, with the same model as on NVIDIA.
-- **Not yet:** Qwen-Image, Krea 2 and MOSS-Image (their versions here need NVIDIA's or ROCm's kernels), restoring photos and "Recompute face" (both run through ComfyUI) and 3D, which needs CUDA or ROCm.
+- **Not yet:** Qwen-Image, Krea 2 and MOSS-Image (their versions here need NVIDIA's or ROCm's kernels), restoring photos, "Recompute face" and "Expand prompt" (all three run through ComfyUI) and 3D, which needs an NVIDIA card.
 
 ![Models page: Juggernaut XL and Stable Audio 3 (Vulkan) recommended, Qwen-Image not for this card](images/vulkan-models.jpg)
 

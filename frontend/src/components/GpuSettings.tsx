@@ -84,13 +84,12 @@ export function GpuSettings() {
           {rocm && (
             <p className="hint small">
               {t(
-                'AMD Radeon erkannt. NVAI-open rechnet hier mit ROCm. Das ist neu und von uns noch nicht '
-                  + 'auf AMD getestet. Unter „Für deine Karte“ stehen die passenden Fassungen (auf der '
-                  + 'RX 9000 FP8 und bf16, auf älteren Karten INT8); NVFP4 ist ein NVIDIA-Format, und 3D '
-                  + 'braucht derzeit NVIDIA. ',
-                'AMD Radeon detected. NVAI-open uses ROCm here. This is new and not tested on AMD by us yet. '
-                  + '"For your GPU" lists the suitable versions (FP8 and bf16 on the RX 9000, INT8 on older '
-                  + 'cards); NVFP4 is an NVIDIA format, and 3D currently needs NVIDIA. ',
+                'NVAI-open rechnet auf dieser Radeon mit ROCm (experimentell; bisher haben Tester die RX 9060 XT gemessen). '
+                  + 'Unter „Für deine Karte“ stehen die passenden Fassungen (auf der RX 9000 FP8 und bf16, auf älteren '
+                  + 'Karten INT8); NVFP4 ist ein NVIDIA-Format, und 3D braucht derzeit NVIDIA. ',
+                'NVAI-open computes with ROCm on this Radeon (experimental; so far testers have measured the RX 9060 XT). '
+                  + '"For your GPU" lists the suitable versions (FP8 and bf16 on the RX 9000, INT8 on older cards); '
+                  + 'NVFP4 is an NVIDIA format, and 3D currently needs NVIDIA. ',
               )}
               <a href={ISSUES} target="_blank" rel="noreferrer">
                 {t('Bitte erzähl uns auf GitHub, was geht und was nicht.', 'Please tell us on GitHub what works and what does not.')}

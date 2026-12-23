@@ -79,6 +79,30 @@ def _total_vram_mb() -> float:
         return 0.0
 
 
+def _port_owners() -> set[int]:
+    """Prozesse, die auf den Ports unserer Rechner lauschen (ComfyUI, 3D, Sprache, Entwürfe). Lief einer davon schon,
+    als dieser Server startete (Neustart nach einem Absturz, ComfyUI von Hand), stammt er nicht vom Server ab, rechnet
+    aber für ihn: Bis 1.9.15 hielt die Prüfung ihn für ein fremdes Programm und sperrte lange Aufträge."""
+    from urllib.parse import urlsplit
+
+    from . import config, mesh_workers
+    ports = {urlsplit(u).port for u in (config.COMFY_URL, config.COMFY_TEXT_URL)}
+    ports |= {w.port for w in mesh_workers.all_workers()}
+    try:
+        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, timeout=10,
+                             errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    pids = set()
+    for line in out.splitlines():
+        col = line.split()
+        # lauschend = keine Gegenstelle („0.0.0.0:0“); das Wort dafür ist je Windows-Sprache ein anderes
+        if len(col) >= 5 and col[2].endswith(":0") and col[-1].isdigit() and col[1].rpartition(":")[2].isdigit() \
+                and int(col[1].rpartition(":")[2]) in ports:
+            pids.add(int(col[-1]))
+    return pids
+
+
 def snapshot() -> list[dict[str, Any]]:
     """Alle Prozesse mit GPU-Last oder -Speicher (eigene mit own=True). Leer außerhalb von Windows oder bei Fehlern."""
     if sys.platform != "win32":
@@ -116,6 +140,9 @@ def check(force: bool = False) -> dict[str, Any]:
         if not force and _cache and time.time() - _cache.get("checked_at", 0) < CACHE_S:
             return dict(_cache)
         rows = snapshot()
+        if any(not r["own"] and r["name"].lower().startswith(("python", "tela", "sd-server")) for r in rows):
+            ours = _port_owners()
+            rows = [{**r, "own": True} if r["pid"] in ours else r for r in rows]
         others = [r for r in rows if not r["own"] and (r["load_pct"] >= 1.0 or r["vram_mb"] >= LIST_VRAM_MB)]
         busy = [r for r in others if r["name"].lower() not in DESKTOP
                 and (r["load_pct"] >= BUSY_PCT or r["vram_mb"] >= BUSY_VRAM_GB * 1024)]
