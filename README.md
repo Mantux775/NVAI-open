@@ -19,9 +19,10 @@ Install, open, pick what you want to make: NVAI-open downloads exactly the model
 
 ## What you can do
 
-![The Studio: the step bar with the next step and the scene cards on top, media on the left, the monitor in the middle, the selected scene on the right, the composition and the edit below](docs/images/studio.jpg)
+![The Studio with the animated film "The Storybook": media on the left, the monitor in the middle, on the right the project with its style and the character cards, below the composition and the edit](docs/images/studio-animated-film.jpg)
 
-<p align="center"><sub>The Studio. NVAI-open guides you from the idea to the finished file: every button names the next step and how long it takes.</sub></p>
+<p align="center"><b><a href="docs/ANIMATED_FILM.md">Guide: from photos to an animated film</a> · <a href="docs/videos/animated-film.mp4">Watch the film</a></b> (14 s, with narrator and music)</p>
+<p align="center"><sub>The Studio with a film made from three photos. NVAI-open guides you from the idea to the finished file: every button names the next step and how long it takes.</sub></p>
 
 <details><summary><kbd>&nbsp;Features&nbsp;▾&nbsp;</kbd></summary>
 
@@ -519,9 +520,10 @@ Die Downloads für Windows und Mac stehen [oben](#download). Installieren, öffn
 
 ### Was geht damit?
 
-![Das Studio: oben die Schrittleiste mit dem nächsten Schritt und die Szenenkarten, links das Material, in der Mitte der Monitor, rechts die gewählte Szene, unten Komposition und Schnitt](docs/images/studio-de.jpg)
+![Das Studio mit dem Trickfilm „Das Märchenbuch“: links das Material, in der Mitte der Monitor, rechts das Projekt mit seinem Stil und den Charakterkarten, unten Komposition und Schnitt](docs/images/studio-animated-film-de.jpg)
 
-<p align="center"><sub>Das Studio. NVAI-open führt dich von der Idee bis zur fertigen Datei: Jeder Knopf nennt den nächsten Schritt und wie lange er dauert.</sub></p>
+<p align="center"><b><a href="docs/de/TRICKFILM.md">Anleitung: Von Fotos zum Trickfilm</a> · <a href="docs/videos/animated-film-de.mp4">Film ansehen</a></b> (14 s, mit Erzählstimme und Musik)</p>
+<p align="center"><sub>Das Studio mit einem Film aus drei Fotos. NVAI-open führt dich von der Idee bis zur fertigen Datei: Jeder Knopf nennt den nächsten Schritt und wie lange er dauert.</sub></p>
 
 <details><summary><kbd>&nbsp;Funktionen&nbsp;▾&nbsp;</kbd></summary>
 
