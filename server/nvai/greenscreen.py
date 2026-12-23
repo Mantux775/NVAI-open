@@ -81,20 +81,18 @@ async def _run_tool(cmd: str, settings: dict[str, Any], ctx: JobContext | None =
         error = ""
         try:
             assert proc.stdout is not None
-            async for raw in proc.stdout:
-                line = raw.decode(errors="replace").strip()
-                if not line.startswith("{"):
-                    continue
-                msg = json.loads(line)
-                if "progress" in msg and ctx is not None:
-                    ctx.progress(0.03 + 0.95 * float(msg["progress"]), label)
-                if "result" in msg:
-                    result = msg["result"]
-                if "error" in msg:
-                    error = str(msg["error"])
-                if ctx is not None and ctx.should_stop():
-                    proc.kill()
-                    raise asyncio.CancelledError
+            async with cleanup.stoppable(proc, ctx.should_stop if ctx is not None else None):
+                async for raw in proc.stdout:
+                    line = raw.decode(errors="replace").strip()
+                    if not line.startswith("{"):
+                        continue
+                    msg = json.loads(line)
+                    if "progress" in msg and ctx is not None:
+                        ctx.progress(0.03 + 0.95 * float(msg["progress"]), label)
+                    if "result" in msg:
+                        result = msg["result"]
+                    if "error" in msg:
+                        error = str(msg["error"])
             err = (await err_task).decode(errors="replace") if err_task else ""
             code = await proc.wait()
         finally:

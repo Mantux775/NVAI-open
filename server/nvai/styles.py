@@ -179,6 +179,8 @@ LIKENESS = {
     "person": "The character stays clearly recognizable as this person: the same face shape, hairstyle, hair color, eye "
               "color, eyebrows, nose, mouth and smile, the same age, gender and skin tone, everything the person wears on "
               "the head and face, and the same clothes.",
+    "animal": "The character stays clearly recognizable as this animal: the same breed, face, fur color and markings, ears, eye "
+              "color, tail, build and age, and everything it wears.",
     "vehicle": "It stays clearly recognizable as this vehicle: the same model, proportions, color, wheels, lights, wear "
                "and parts.",
     "prop": "It stays clearly recognizable as this object: the same shape, color, parts and wear.",

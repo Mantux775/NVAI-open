@@ -76,7 +76,7 @@ _MM_END = (
 
 def _scene_system(sound: bool) -> str:
     """Text einer Studio-Szene (seit 1.9.16): Er macht erst das Startbild und dann den Clip, deshalb diese Reihenfolge.
-    studio._still_prompt nimmt fürs Startbild die Sätze ohne „Then“, „The camera“ und „Sound:“."""
+    still_text.still_prompt nimmt fürs Startbild die Sätze ohne „Then“, „The camera“ und „Sound:“."""
     return (
         "You turn a short idea into the text of one film scene. The same text first makes the start image and then the clip "
         "that continues from it" + (" with picture and sound" if sound else "") + ", so the order matters. Write one paragraph "

@@ -23,7 +23,9 @@ system RAM or more, once its two extra files are there (4.5 GB; the download but
 | Step | Where |
 |---|---|
 | **Best picture**, two passes | Generate: Quality → Best picture · Studio: the switch on the scene, or “Best quality” for the whole project · MCP and REST: `quality="refine"` |
-| **Draft**, one pass at 1344 × 768 | Quality → Draft · `width=1344, height=768` |
+| **Draft**, only the first pass (since 1.10.0) | Generate: “Draft first” · Studio: quality “Draft” · MCP and REST: `draft=true` with `quality="refine"`. Shown at 1920 × 1056 after about 5:00 min: motion, lips and sound are final, the picture is soft |
+| **⇧ Final** from the draft | “⇧ Final” under the draft · MCP `finalize_video` · `POST /api/video/finalize`. Adds the second pass in about 2:40 min: exactly this clip, sharp |
+| **One pass** at 1344 × 768 | Quality → One pass · `width=1344, height=768`; without the two extra files, and for clips up to 13.7 s |
 | **Finalize**, for the clip you keep | “Finalize” under the clip, in the History and on the Studio scene · MCP `finalize_video` · `POST /api/video/finalize` |
 
 | Second pass at 1920 × 1056 | Time for 5.2 s | Picture |
@@ -34,7 +36,7 @@ system RAM or more, once its two extra files are there (4.5 GB; the download but
 | **Finalize:** as released, with mouth and eyes from the gentle version | about 4:20 min on top of a finished clip | skin, hair, fabric and background as released; lips and blinks are back, mouth, beard and eyes only as sharp as in the gentle version |
 | Turbo LoRA at 1.0, start 0.84, 4 steps | 8:39 min | finer than one step, not sharper than the gentle refiner |
 | Turbo LoRA at 1.0, `--steps 4 --denoise 0.3` (one step, see below) | 6:24 min | softer |
-| For comparison: LTX-2.5 DFR at 1920 × 1088, same start image | 6:45 min | more movement and expression; the mouth distorts in places while singing |
+| For comparison: LTX-2.5 DFR at 1920 × 1088, same start image | 6:45 min (about 4:00 min since 1.10.0) | more movement and expression; the mouth distorts in places while singing |
 | For comparison: MiniMax H3 at 1920 × 1088 in one pass, no start image | 12:32 min | no better face |
 
 RTX 5060 Ti, 124 frames, from the start to the finished file including loading. The first three full times and the one with
@@ -365,7 +367,8 @@ on other cards `estimate()` gives the time.
 | The take the user approved | `finalize_video(asset_id)` | about 4:20 min for 5.2 s: finer skin, hair and fabric, same motion, lips and sound; the clip stays |
 | Lively shot: shouting, big gestures, a shaking car | LTX-2.5 DFR from the start image | MiniMax moved head, body and face 21 to 47 % as much in six shots |
 | Calm close-up with speech, without the two extra files | MiniMax H3 FL2VA at 1920 × 1088 in one pass, `quality="standard"` | face about 200 px wide or more (medium close-up or closer); 2.3 s in 3:28 min (NVFP4) or 4:14 min (INT8) |
-| The same as a draft or up to 13.7 s in one pass | MiniMax H3 at 1344 × 768 | 2.3 s in 1:32 min |
+| Several takes to choose from, then the best one sharp | `draft=True`, then `finalize_video` for the chosen one | 5.2 s: about 5:00 min each, then about 2:40 min |
+| Up to 13.7 s in one pass | MiniMax H3 at 1344 × 768 | 2.3 s in 1:32 min |
 | Two speakers in the picture | MiniMax H3, speakers `(S1)` and `(S2)` | not measured |
 | Wide shot with small faces, chase | not MiniMax on 16 GB | below about 150 px head height the eyes go wrong with every model; plan closer, cut into shots |
 | Fast body motion (dance, sport) | Wan 2.2 A14B, see `guide("best")` | MiniMax smears fast turns |

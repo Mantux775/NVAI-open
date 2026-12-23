@@ -336,7 +336,8 @@ def _job_detail(j: Any) -> str:
     for key, label in (("image_asset_id", "start image"), ("end_image_asset_id", "end image"), ("loop", "loop"),
                        ("chain_asset_id", "chained"), ("extend_asset_id", "extend"), ("audio_asset_id", "audio in"),
                        ("guide_asset_id", "layout"), ("temporal_upscale", "48 fps"), ("int8_attention", "int8 attn"),
-                       ("hires", "hires"), ("mask_asset_id", "mask")):
+                       ("hires", "hires"), ("mask_asset_id", "mask"), ("draft", "draft (first stage)"),
+                       ("draft_asset_id", "final from a draft")):
         if p.get(key):
             bits.append(label)
     if p.get("reference_asset_ids"):

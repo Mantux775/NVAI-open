@@ -213,9 +213,8 @@ class VideoSource:
     """Liest ein Video vorwärts und liefert zu einer Medienzeit das zuletzt fällige Bild, schon eingepasst."""
 
     def __init__(self, path: str, width: int, height: int) -> None:
-        self.c = av.open(path)
-        self.s = self.c.streams.video[0]
-        self.s.thread_type = "AUTO"
+        self.path = path
+        self._open()
         self.width, self.height = width, height
         self.frames = None
         self.current: np.ndarray | None = None
@@ -223,11 +222,29 @@ class VideoSource:
         self.next_frame = None
         self.position = None
 
+    def _open(self) -> None:
+        self.c = av.open(self.path)
+        self.s = self.c.streams.video[0]
+        self.s.thread_type = "AUTO"
+        self.zero = up.start(self.c)  # Medienzeit zählt ab dem ersten Bild (seit 1.10.0)
+
+    def _time(self, frame: av.VideoFrame) -> float:
+        return float(frame.pts * self.s.time_base) - self.zero if frame.pts is not None else 0.0
+
     def _start(self, t: float) -> None:
-        ts = int(max(0.0, t - 0.5) / float(self.s.time_base))
-        self.c.seek(ts, stream=self.s, backward=True, any_frame=False)
-        self.frames = self.c.decode(self.s)
-        self.next_frame = None
+        # MPEG-TS hat kein Verzeichnis: Ein Sprung landet dort oft erst beim Schlüsselbild hinter t. Dann weiter vorn
+        # ansetzen, zuletzt am Anfang der Datei (seit 1.10.0); sonst reicht der erste Versuch
+        for back in (0.5, 3.0, 12.0, None):
+            if back is None:
+                self.c.close()
+                self._open()
+            else:
+                self.c.seek(int((self.zero + max(0.0, t - back)) / float(self.s.time_base)), stream=self.s, backward=True,
+                            any_frame=False)
+            self.frames = self.c.decode(self.s)
+            self.next_frame = next(self.frames, None)
+            if self.next_frame is not None and self._time(self.next_frame) <= t + TIME_SLACK:
+                break
         self.current = None
         self.position = t
 
@@ -252,7 +269,7 @@ class VideoSource:
                     self.next_frame = next(self.frames)
                 except StopIteration:
                     break  # Ende des Materials: letztes Bild steht
-            ft = float(self.next_frame.pts * self.s.time_base) if self.next_frame.pts is not None else 0.0
+            ft = self._time(self.next_frame)
             # MKV zählt in Millisekunden: Bild 1 bei 24 fps steht auf 42 statt 41,67 ms. Ohne Spielraum kam gemessen
             # jedes dritte Bild aus dem Master eins zu spät.
             if ft <= t + TIME_SLACK:
@@ -290,24 +307,32 @@ def read_audio(path: str, start: float, end: float, rate: int) -> np.ndarray:
     out = np.zeros((2, n), np.float32)
     if n == 0:
         return out
-    with av.open(path) as c:
-        if not c.streams.audio:
-            return out
-        s = c.streams.audio[0]
-        c.seek(int(max(0.0, start - 0.5) / float(s.time_base)), stream=s, backward=True)
-        resampler = av.AudioResampler(format="fltp", layout="stereo", rate=rate)
-        chunks, first = [], None
-        for frame in c.decode(s):
-            for rf in resampler.resample(frame):
-                if rf.pts is None:
-                    continue
-                if first is None:
-                    first = float(rf.pts * rf.time_base)
-                chunks.append(rf.to_ndarray())
-            if chunks and first is not None and first + sum(ch.shape[1] for ch in chunks) / rate > end + 0.1:
-                break
-        if not chunks:
-            return out
+    chunks: list[np.ndarray] = []
+    first: float | None = None
+    for back in (0.5, 3.0, None):  # wie VideoSource._start: Ein Sprung in MPEG-TS landet manchmal hinter der Stelle
+        with av.open(path) as c:
+            if not c.streams.audio:
+                return out
+            s = c.streams.audio[0]
+            zero = up.start(c)
+            if back is not None:
+                c.seek(int((zero + max(0.0, start - back)) / float(s.time_base)), stream=s, backward=True)
+            resampler = av.AudioResampler(format="fltp", layout="stereo", rate=rate)
+            chunks, first = [], None
+            for frame in c.decode(s):
+                for rf in resampler.resample(frame):
+                    if rf.pts is None:
+                        continue
+                    if first is None:
+                        first = float(rf.pts * rf.time_base) - zero
+                    chunks.append(rf.to_ndarray())
+                if first is not None and back is not None and first > start + 0.001:
+                    break  # hinter der Stelle gelandet: noch einmal weiter vorn
+                if chunks and first is not None and first + sum(ch.shape[1] for ch in chunks) / rate > end + 0.1:
+                    break
+        if chunks and first is not None and first <= start + 0.001:
+            break
+    if chunks and first is not None:
         data = np.concatenate(chunks, axis=1)
         if data.shape[0] == 1:
             data = np.repeat(data, 2, axis=0)

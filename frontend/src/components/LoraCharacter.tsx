@@ -13,7 +13,8 @@ const baseName = (family: string) => LORA_BASE_LABEL[family] ?? family
 /** Auswahl „+ Figur aus LoRA …“: eigene zuerst, dann geladene für Bild- und Videomodelle. LoRAs, die schon an einer Karte
  *  hängen, fehlen hier. Ohne passende LoRA zeigt sie nichts. */
 export function AddLoraCharacter({ cards, models, onAdd, title }: {
-  cards: StudioCharacter[]
+  /** Karten, die es schon gibt (ihre LoRAs fehlen in der Liste) */
+  cards: Pick<StudioCharacter, 'loras'>[]
   models: ModelInfo[]
   onAdd: (loraId: string) => Promise<unknown>
   title?: string

@@ -299,10 +299,12 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('LTX-2.5: Bild und Ton in einem Durchgang', 'LTX-2.5: picture and sound in one pass'),
       text: t(
-        '5 s in 1280 × 704 dauern rund 75 s, in 1920 × 1088 rund 160 s, in höchster Qualität (DFR, vorgewählt) rund '
-          + '330 s; INT8-Attention ist vorgewählt. Erst als Entwurf in 720p prüfen, dann den besten Take final rechnen.',
-        '5 s at 1280 × 704 take about 75 s, at 1920 × 1088 about 160 s, at the best quality (DFR, preselected) about '
-          + '330 s; INT8 attention is preselected. Check a draft at 720p first, then render the best take as final.',
+        '5 s in 1920 × 1088 dauern rund 160 s, in höchster Qualität (DFR, vorgewählt) rund 240 s; 16 GB halten bis 8 s am '
+          + 'Stück (knapp 9 Minuten). Mit „Entwurf zuerst“ steht die Bewegung nach rund 85 s, „⇧ Final“ rechnet genau diesen '
+          + 'Clip in weiteren 230 s fertig.',
+        '5 s at 1920 × 1088 take about 160 s, at the best quality (DFR, preselected) about 240 s; 16 GB hold up to 8 s in one '
+          + 'go (just under 9 minutes). With “Draft first” you see the motion after about 85 s, and “⇧ Final” finishes exactly '
+          + 'this clip in another 230 s.',
       ),
     },
     {
@@ -638,8 +640,8 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('Höchste Qualität (DFR)', 'Best quality (DFR)'),
       text: t(
-        'Details bleiben über die ganze Länge, kostet rund das Doppelte (1080p, 5 s: rund 330 statt 160 s).',
-        'Detail holds over the whole length, costs about twice as long (1080p, 5 s: about 330 instead of 160 s).',
+        'Details bleiben über die ganze Länge, dauert rund anderthalbmal so lang (1080p, 5 s: rund 240 statt 160 s).',
+        'Detail holds over the whole length, takes about one and a half times as long (1080p, 5 s: about 240 instead of 160 s).',
       ),
     },
     {
@@ -779,14 +781,16 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
           + 'Refiner in 1920 × 1056 nach. 5,2 s in 6:35 min (RTX 5060 Ti), Bart, Haut, Zähne und Stoffe deutlich feiner als '
           + 'in einem Durchgang, Lippen und Blinzeln bleiben. Dafür die zwei Zusatzdateien laden (4,5 GB, Knopf unter den '
           + 'Einstellungen oder unter „Modelle“); ab 40 GB Arbeitsspeicher ist es vorgewählt. Mit einem scharfen Startbild '
-          + 'anfangen, das ein großes Gesicht zeigt. Zum Ausprobieren „Entwurf“ (1344 × 768, rund 4,5 min). Den besten Clip '
-          + 'danach „Finalisieren“ (rund 4:20 min): Haut, Haare und Stoffe werden noch feiner, Mund, Augen und Ton kommen aus '
+          + 'anfangen, das ein großes Gesicht zeigt. Zum Ausprobieren „Entwurf zuerst“ (rund 5:00 min): Bewegung, Lippen und Ton '
+          + 'stehen, „⇧ Final“ macht daraus in rund 2:40 min genau diesen Clip in scharf. Den besten danach „Finalisieren“ '
+          + '(rund 4:20 min): Haut, Haare und Stoffe werden noch feiner, Mund, Augen und Ton kommen aus '
           + 'dem Clip. Gemessen bis 5,2 s in 16:9.',
         'Since 1.9.15 MiniMax H3 (FL2VA) renders in two passes: motion and sound at 1280 × 704, then NVIDIA’s refiner redraws '
           + 'at 1920 × 1056. 5.2 s in 6:35 min (RTX 5060 Ti), beard, skin, teeth and fabric clearly finer than in one pass, lips '
           + 'and blinks stay. Download the two extra files for it (4.5 GB, button below the settings or under “Models”); with 40 GB '
           + 'of system RAM or more it is preselected. Begin with a sharp start image that shows a large face. To try things out '
-          + 'use “Draft” (1344 × 768, about 4.5 min). Then “Finalize” the best clip (about 4:20 min): skin, hair and fabric get '
+          + 'use “Draft first” (about 5:00 min): motion, lips and sound are set, and “⇧ Final” turns exactly this clip sharp in '
+          + 'about 2:40 min. Then “Finalize” the best one (about 4:20 min): skin, hair and fabric get '
           + 'finer still, mouth, eyes and sound come from the clip. Measured up to 5.2 s at 16:9.',
       ),
     },
@@ -1166,10 +1170,18 @@ const twoMp = (m: TipModel, side: string) => (presetSize(m)
     `Preselected: 2 MP (${presetSize(m)}, finer detail than 1 MP at twice the time).`)
   : t(`Bis 2 MP (${side}²) gibt es feinere Details als mit 1 MP, bei doppelter Zeit.`,
     `Up to 2 MP (${side}²) gives finer detail than 1 MP, at twice the time.`))
+const KROMOSS_TIP = t(
+  'Vorgewählt: 1 MP, damit ist es trainiert. Das fertige Bild beschreiben; soll der Prompt wörtlich gelten, den Ausbau '
+    + 'abschalten.',
+  'Preselected: 1 MP, what it was trained at. Describe the finished picture; switch the expansion off if the prompt should '
+    + 'be taken literally.')
 const TIP_BY_ID: Record<string, TipText> = {
   'qwen-image-2512-lightning': t(
     'Nur für Entwürfe (8 Schritte). Endassets mit der vollen Fassung und 50 Schritten.',
     'For drafts only (8 steps). Final assets with the full version and 50 steps.'),
+  // Kromoss (seit 1.10.0): die Familie moss_image nennt sonst die 2 MP von MOSS-Image
+  'kromoss-int8': KROMOSS_TIP,
+  'kromoss-bf16': KROMOSS_TIP,
   // Kandinsky 6 (seit 0.5.25): Pro gemessen 5.12.2026 mit INT8-Attention, Lite 12.11.
   'kandinsky6-pro-distill-int8': t(
     'Für Szenen, bei denen LTX-2.5 die Handlung nicht trifft, deutlich langsamer. Sätze als <S>…<E> in den Prompt, '
@@ -1232,11 +1244,11 @@ const TIP_BY_FAMILY: Record<string, TipText> = {
   ltx25: (m) => {
     const best = m.features?.dfr && rec(m)?.quality !== 'standard'
     const first = best
-      ? t('Vorgewählt: 1080p mit DFR, 5 s (Details über die ganze Länge, etwa doppelte Zeit).',
-        'Preselected: 1080p with DFR, 5 s (detail over the whole clip, about twice the time).')
+      ? t('Vorgewählt: 1080p mit DFR, 5 s (Details über die ganze Länge, rund anderthalbfache Zeit).',
+        'Preselected: 1080p with DFR, 5 s (detail over the whole clip, about 1.5 times the time).')
       : m.features?.dfr_caution
-        ? t(`Vorgewählt: ${presetSize(m)} ohne DFR, 5 s; DFR in 1080p braucht 16 GB Grafikspeicher.`,
-          `Preselected: ${presetSize(m)} without DFR, 5 s; DFR at 1080p needs 16 GB of graphics memory.`)
+        ? t(`Vorgewählt: ${presetSize(m)} ohne DFR, 5 s; DFR in 1080p braucht 10 GB Grafikspeicher.`,
+          `Preselected: ${presetSize(m)} without DFR, 5 s; DFR at 1080p needs 10 GB of graphics memory.`)
         : rec(m)?.quality === 'standard'
           ? t(`Vorgewählt: ${presetSize(m)} ohne DFR, 5 s; größer lief auf Radeons noch nicht sicher.`,
             `Preselected: ${presetSize(m)} without DFR, 5 s; larger has not run safely on Radeons yet.`)
@@ -1252,8 +1264,8 @@ const TIP_BY_FAMILY: Record<string, TipText> = {
       + 'background explicitly.')}`.trim(),
   minimax_h3: (m) => `${m.features?.refine
     ? rec(m)?.quality === 'refine'
-      ? t('Vorgewählt: „Bestes Bild“, zwei Durchgänge in 1080p. Entwurf: ein Durchgang in 1344 × 768 in zwei Dritteln der Zeit.',
-        'Preselected: “Best picture”, two passes at 1080p. Draft: one pass at 1344 × 768 in two thirds of the time.')
+      ? t('Vorgewählt: „Bestes Bild“, zwei Durchgänge in 1080p. „Entwurf zuerst“ rechnet nur den ersten, „⇧ Final“ den zweiten.',
+        'Preselected: “Best picture”, two passes at 1080p. “Draft first” computes only the first one, “⇧ Final” the second.')
       : t('Vorgewählt: ein Durchgang in 1344 × 768. „Bestes Bild“ (zwei Durchgänge in 1080p) braucht viel Arbeitsspeicher.',
         'Preselected: one pass at 1344 × 768. “Best picture” (two passes at 1080p) needs a lot of system RAM.')
     : m.features?.missing?.refine

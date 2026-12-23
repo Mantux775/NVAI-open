@@ -20,6 +20,7 @@ import tempfile
 import time
 from contextvars import ContextVar
 from pathlib import Path
+from typing import AsyncIterator, Callable
 
 from . import config, db
 
@@ -80,6 +81,29 @@ async def stop(proc: asyncio.subprocess.Process) -> None:
             proc.kill()
     with contextlib.suppress(asyncio.TimeoutError):
         await asyncio.wait_for(proc.wait(), 10)
+
+
+@contextlib.asynccontextmanager
+async def stoppable(proc: asyncio.subprocess.Process, should_stop: Callable[[], bool] | None) -> AsyncIterator[None]:
+    """Um die Leseschleife eines Hilfsprogramms: Abbrechen beendet es auch in stillen Abschnitten (Ton mischen, Farben
+    messen, seit 1.10.0). Aufträge der Schnitt-Schlange erfahren den Abbruch nur über should_stop, und das prüfte bis
+    1.9.16 erst die nächste Ausgabezeile. Nach einem Abbruch endet der Block mit CancelledError."""
+    async def watch() -> None:
+        while proc.returncode is None:
+            await asyncio.sleep(0.4)
+            if should_stop is not None and should_stop():
+                with contextlib.suppress(ProcessLookupError):
+                    proc.kill()
+                return
+
+    watcher = asyncio.create_task(watch()) if should_stop is not None else None
+    try:
+        yield
+        if should_stop is not None and should_stop():
+            raise asyncio.CancelledError
+    finally:
+        if watcher is not None:
+            watcher.cancel()
 
 
 async def communicate(proc: asyncio.subprocess.Process, timeout: float | None = None) -> tuple[bytes, bytes]:

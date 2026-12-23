@@ -9,11 +9,16 @@ laufen, quallität zählt“).
   nach Rückfrage über den normalen Download. Modelle mit harter Lizenzgrenze (MiniMax H3) stehen erst zur Wahl, wenn
   der Nutzer ihre Lizenz unter „Modelle“ bestätigt hat (seit 1.9.12; Nutzer: „es soll möglich sein minimax in
   filmassistent auszuwählen“); LTX-2.5 bleibt vorgewählt.
-- **Zeiten:** zuerst aus eigenen Läufen auf diesem Rechner (Median, je Bild, je Clip-Sekunde, je Satz), sonst aus
+- **Zeiten:** zuerst aus eigenen Läufen auf diesem Rechner (Median, je Bild, je Satz), sonst aus
   Referenzmessungen auf einer RTX 5060 Ti 16 GB geteilt durch die geschätzte Geschwindigkeit der Karte
   (Hardware-Katalog, hardware.py). Reicht der Grafikspeicher nicht (gpu.fits „nein“) und ist er kleiner als bei der
   Referenz, lädt ComfyUI je Schritt nach: grob anderthalbmal so lang (an PCIe 4.0 x8 kaum langsamer, am langsamen
-  Anschluss deutlich).
+  Anschluss deutlich). Die Videos schätzt seit 1.10.0 dieselbe Rechnung wie im Studio (estimate.one mit dem Auftrag, den
+  die Szene später bekommt).
+- **Drei Wege für die Videos** (seit 1.10.0; Nutzer 23.12.2026: „dann unter Models soll es mir auch die option anbieten
+  mit "fast drafts" and then "finalise"“): gleich fertig in bester Qualität, erst schnelle Entwürfe und danach
+  finalisieren, oder schneller in einfacherer Qualität. Zur Wahl steht nur, was sich auf dieser Karte mit diesem Modell
+  wirklich unterscheidet.
 """
 from __future__ import annotations
 
@@ -30,22 +35,19 @@ REF = {
     "character": 22.0,        # FLUX 3 Klein: 2 Entwürfe in rund 1 MP aus Text (21,4–21,9 s je Auftrag)
     "character_ref": 48.0,    # dasselbe mit einer Vorlage als Referenzbild (47–49 s)
     "start_image": 77.0,      # FLUX 3 Klein mit Referenz: 2 Bilder 1920 × 1088 (74–80 s)
-    "video_standard": 34.0,   # LTX-2.5 1920 × 1088 Standard, je Clip-Sekunde (30.11. mit INT8-Attention: 5 s 159 s;
-    #                           vorher 4 s 163–181 s, 6 s 272–336 s)
-    "video_dfr": 64.0,        # LTX-2.5 1920 × 1088 DFR, je Clip-Sekunde (30.11. mit INT8: 5 s 300–326 s; vorher 786 s)
-    "video_720": 17.0,        # LTX-2.5 1280 × 704 Standard mit Startbild, je Clip-Sekunde (30.11. mit INT8: 5 s 76–86 s)
     "voice_line": 7.0,        # Qwen3-TTS 1.7B je Satz, warm
     "voice_load": 45.0,       # erster Satz nach dem Start: Modell laden
     "music": 10.0,            # Stable Audio 3 Medium, 60 s Musik (8–11 s)
     "export": 0.8,            # Studio-Export YouTube 1080p je Sekunde Film (30 s in 24 s), Video-Encoder der Karte
 }
+# Die Wege für die Videos und die Einstellung, die das Projekt dafür bekommt (settings.video_quality)
+WAYS = (("best", "dfr"), ("draft", "draft"), ("fast", "standard"))
 # Je Aufgabe: Art im Katalog und die Familien zur Wahl, die beste zuerst (an ihr sind die Zeiten in REF gemessen).
 # Bild: die vier empfohlenen Modelle, sie verstehen Prompts in ganzen englischen Sätzen (CLIP-Familien nicht, Qwen-Image
 # 2.1 ist nicht kommerziell). Video: dazu jedes andere Modell, das ein Startbild nimmt (jede Szene bekommt eins).
 ROLES = {
     "image": ("image", catalog.PREFERRED["start_images"]),
-    # Video: LTX-2.5 vorn (an ihr sind die Zeiten in REF gemessen), MiniMax H3 gleich dahinter (seit 1.9.12, nur mit
-    # bestätigter Lizenz, siehe _fits)
+    # Video: LTX-2.5 vorn, MiniMax H3 gleich dahinter (seit 1.9.12, nur mit bestätigter Lizenz, siehe _fits)
     "video": ("video", ("ltx25", "ltx25_gguf", "minimax_h3", "minimax_h3_fast")),
     # Stimme: Qwen3-TTS spricht nach Beschreibung; Chatterbox (seit 1.9.16) spricht Sprachen, die dort fehlen (Türkisch,
     # Niederländisch, Polnisch …), mit seiner eingebauten Stimme
@@ -101,11 +103,14 @@ def _option(m: Any, feats: dict[str, Any]) -> dict[str, Any]:
             "lipsync": bool(feats.get("audio_input")), "loop": bool(feats.get("loop")), "gated": gated}
 
 
-def options(role: str, refs: bool = False, language: str | None = None) -> list[dict[str, Any]]:
+def options(role: str, refs: bool = False, language: str | None = None, first: str | None = None,
+            recording: bool = False) -> list[dict[str, Any]]:
     """Was der Assistent für eine Aufgabe zur Wahl stellt, die beste Familie zuerst (sie ist vorgewählt). Je Modell eine
     Fassung: die für diese Karte empfohlene, wenn sie geladen ist, sonst eine geladene (die läuft gleich, statt einen
     zweiten Download zu verlangen), sonst die empfohlene, sonst die erste. Qualität vor Tempo: Die beste Familie bleibt
-    vorn, auch wenn sie fehlt und eine andere geladen ist."""
+    vorn, auch wenn sie fehlt und eine andere geladen ist. `first` (seit 1.10.0): dieses Modell vorn, auch wenn es sonst nicht
+    dabei wäre (das Bildmodell, das die LoRA einer Figur nimmt). `recording`: Eine Stimme kommt aus einer Aufnahme; mit einer
+    Sprache trifft Chatterbox sie gemessen treuer (registry.pick_speech_model)."""
     kind, families = ROLES[role]
     groups: dict[str, list[Any]] = {}
     feats: dict[str, dict[str, Any]] = {}
@@ -121,10 +126,49 @@ def options(role: str, refs: bool = False, language: str | None = None) -> list[
              or next((x for x in cands if x.installed), None)
              or next((x for x in cands if x.recommended), None) or cands[0])
         out.append(_option(m, feats[m.id]))
+    if first and all(o["id"] != first for o in out):
+        m = next((x for x in registry.list_models(kind) if x.id == first), None)
+        if m is not None:
+            out.append(_option(m, registry.features_for(registry.get_entry(first) or {})))
     rank = {f: i for i, f in enumerate(families)}
+    if role == "speech" and recording and language and language != "auto":
+        rank["chatterbox"] = -1
     # Bilder: hier empfohlene zuerst (FLUX 3 über Vulkan ist auf kleinen Karten zu langsam, catalog.VULKAN_LARGE)
-    out.sort(key=lambda o: (role == "image" and not o["recommended"], rank.get(o["family"], len(families))))
+    out.sort(key=lambda o: (o["id"] != first, role == "image" and not o["recommended"], rank.get(o["family"], len(families))))
     return out
+
+
+def _figure_cards(figures: Any) -> list[dict[str, Any]]:
+    """Die Figuren des Vorhabens als Karten (seit 1.10.0): {} = neu, bekommt aus Entwürfen ein Hauptbild; {"lora": id} mit dem
+    Trainingsbild, wenn es eins gibt; {"card": {"project", "id"}} die Karte aus ihrem Projekt."""
+    from . import studio  # erst hier: studio wird früh importiert und zieht viel nach
+    out = []
+    for i, f in enumerate(figures if isinstance(figures, list) else []):
+        f = f if isinstance(f, dict) else {}
+        picture = [{"role": "main", "chosen": True, "asset_id": ""}]
+        c: dict[str, Any] = {"images": picture, "loras": []}
+        try:
+            if f.get("lora"):
+                fields, photo = studio._lora_card(str(f["lora"]))
+                c = {"images": picture if photo else [], "loras": fields["loras"]}
+            elif isinstance(f.get("card"), dict):
+                card = studio.characters(studio.load(str(f["card"].get("project"))))[str(f["card"].get("id"))]
+                c = {"images": card.get("images") or [], "loras": card.get("loras") or []}
+        except (studio.StudioError, KeyError):
+            pass  # inzwischen gelöscht: wie eine neue Figur
+        out.append({"id": f"f{i}", "kind": "person", **c})
+    return out
+
+
+def _figure_model(cards: list[dict[str, Any]]) -> str | None:
+    """Das geladene Bildmodell, das alle Figuren zusammen hält, wenn eine davon aus einer LoRA kommt (dieselbe Wahl wie beim
+    Startbild, studio._start_image_model). None: die übliche Reihenfolge, neue Figuren brauchen ein Modell mit Referenzbildern."""
+    if not any(c["loras"] for c in cards):
+        return None
+    from . import studio
+    mid = studio._start_image_model({"settings": {}, "characters": cards}, {"params": {"characters": [c["id"] for c in cards]}})
+    entry = registry.get_entry(mid) if mid else None
+    return mid if entry and len(studio._cards_held(cards, entry)) == len(cards) else None
 
 
 def license_hidden(role: str, refs: bool = False) -> list[str]:
@@ -144,9 +188,7 @@ def license_hidden(role: str, refs: bool = False) -> list[str]:
 
 def _factor(role: str, model: dict[str, Any] | None) -> float | None:
     """Wie lange dieses Modell gegenüber der Familie braucht, an der REF gemessen ist (1.0 für sie selbst); None = keine
-    Schätzung. Bildmodelle grob aus den Referenzzeiten je Modell (alle um 1 MP mit ihren Standardschritten gemessen).
-    Andere Videomodelle bekommen keine Zahl: Ihre Messungen liefen in anderer Größe und teils mit Schritt-LoRA (Wan 2.2
-    mit 390 s, ohne 3280 s je 5 s), daraus wäre die Zeit im Assistenten geraten."""
+    Schätzung. Bildmodelle grob aus den Referenzzeiten je Modell (alle um 1 MP mit ihren Standardschritten gemessen)."""
     if not model:
         return None
     best_family = ROLES[role][1][0]
@@ -182,71 +224,137 @@ def _mp(p: dict[str, Any]) -> float:
     return float(p.get("width") or 0) * float(p.get("height") or 0) / 1e6
 
 
-def _refines(feats: dict[str, Any]) -> bool:
-    """MiniMax H3 mit „Bestes Bild“ als Vorwahl (seit 1.9.15): dann rechnet das Studio es bei „Höchste Qualität“."""
-    return bool(feats.get("refine")) and (feats.get("recommended") or {}).get("quality") == "refine"
+def _clips(req: dict[str, Any]) -> list[tuple[float, bool]]:
+    """Länge jeder Videoszene in Sekunden und ob sie mit einem eigenen Startbild beginnt (Anschlüsse nicht). Ohne `clips` die
+    Summe (video_seconds) in Szenen zu rund 5 s."""
+    raw = req.get("clips")
+    if isinstance(raw, list) and raw:
+        out = []
+        for x in raw[:400]:
+            d = x if isinstance(x, dict) else {"seconds": x}
+            try:
+                secs = float(d.get("seconds") or 0)
+            except (TypeError, ValueError):
+                continue
+            if 0 < secs <= 600:
+                out.append((round(secs, 3), d.get("start") is not False))
+        return out
+    total = float(req.get("video_seconds") or 0)
+    n = max(1, round(total / 5))
+    return [(round(total / n, 3), True)] * n if total > 0 else []
 
 
-def _model_time(video: dict[str, Any], feats: dict[str, Any], secs: float, w: int, h: int, prof: dict[str, Any],
-                best: bool = False) -> tuple[float | None, str, int]:
-    """Zeit für Videomodelle außer LTX-2.5 (MiniMax H3 seit 1.9.12, alle anderen seit 1.9.16), wie das Studio sie rechnet:
-    im Format der Szene mit der Vorwahl des Modells, auf dieser Karte und ihrem Rechenweg (tela, ComfyUI oder Vulkan,
-    estimate.one); geschätzt für einen Clip der Vorgabelänge und auf die Summe der Szenen umgerechnet. Aus REF (LTX-2.5
-    in 1080p) wäre sie geraten."""
-    from . import estimate
-    fps = float(feats.get("fps") or 24)
-    frames = int(feats.get("default_frames") or 121)
-    r = estimate.one("txt2video", {"model_id": video["id"], "width": w, "height": h, "frames": frames, "fps": fps,
-                                   "quality": "refine" if best and _refines(feats) else "standard"}, True, prof)
-    if r.get("seconds") is None:
+def _project_settings(req: dict[str, Any]) -> dict[str, Any]:
+    """Format und Vorlauf: beim Einfügen (project_id) die des Projekts, sonst 1080p quer oder hochkant wie beim Anlegen."""
+    from . import studio
+    if req.get("project_id"):
+        try:
+            s = studio.load(str(req["project_id"]))["settings"]
+            return {k: s[k] for k in ("width", "height", "lead_in_s") if s.get(k) is not None}
+        except studio.StudioError:
+            pass
+    w, h = (1080, 1920) if req.get("format") == "portrait" else (1920, 1080)
+    return {"width": w, "height": h}
+
+
+def _add_up(parts: list[dict[str, Any]]) -> tuple[float | None, str, int]:
+    """Summe mehrerer Schätzungen: Sekunden (None, sobald eine fehlt), die unsicherste Quelle, die wenigsten Läufe."""
+    if not parts or any(x.get("seconds") is None for x in parts):
         return None, "unknown", 0
-    return float(r["seconds"]) * secs / (frames / fps), str(r.get("source") or "rough"), int(r.get("runs") or 0)
+    order = ("history", "estimate", "rough")
+    source = max((str(x.get("source") or "rough") for x in parts), key=lambda x: order.index(x) if x in order else 2)
+    return sum(float(x["seconds"]) for x in parts), source, min(int(x.get("runs") or 0) for x in parts)
+
+
+def _way(way: str, video: dict[str, Any], clips: list[tuple[float, bool]], settings: dict[str, Any], looped: bool,
+         prof: dict[str, Any]) -> dict[str, Any]:
+    """Ein Weg für alle Videoszenen: Einstellung des Projekts, Größe und Qualität der Clips, Zeit. Bei Entwürfen dazu Größe und
+    Zeit der Entwürfe; width und height nennen immer den fertigen Clip (in dessen Größe entstehen auch die Startbilder)."""
+    from . import drafts, estimate, studio
+    quality = dict(WAYS)[way]
+    entry = registry.get_entry(video["id"]) or {}
+    seen: dict[tuple[float, bool], tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]] = {}
+    for clip in clips or [(5.0, True)]:
+        if clip in seen:
+            continue
+        secs, start = clip
+        scene = {"seconds": secs, "model_id": video["id"],
+                 "params": {**({"image_asset_id": "-"} if start else {}), **({"loop": True} if looped else {})}}
+        asked = studio.planned({**settings, "video_quality": quality}, scene)
+        done, rest = asked, {}
+        if way == "draft":
+            done = studio.planned({**settings, "video_quality": "dfr"}, scene)
+            # Ein echter Entwurf ist die erste Stufe des fertigen Clips, sonst rechnet „⇧ Final“ den Clip ganz neu
+            rest = estimate.one("txt2video", {**done, **({"draft_asset_id": "-"} if asked.get("draft") else {})}, True, prof)
+        seen[clip] = (asked, done, estimate.one("txt2video", asked, True, prof), rest)
+    asked, done = next(iter(seen.values()))[:2]
+    seconds, source, runs = _add_up([seen[c][2] for c in clips])
+    out = {"id": way, "quality": quality, "clip_quality": done.get("quality"), "refine": done.get("quality") == "refine",
+           "width": int(done["width"]), "height": int(done["height"]), "seconds": seconds, "source": source, "runs": runs,
+           "draft": None, "final_seconds": None}
+    if way == "draft":
+        w, h = drafts.size(entry, asked["width"], asked["height"]) if asked.get("draft") else (asked["width"], asked["height"])
+        final, fsource, fruns = _add_up([seen[c][3] for c in clips])
+        out.update(draft={"width": int(w), "height": int(h), "same_clip": bool(asked.get("draft"))}, final_seconds=final,
+                   final_source=fsource, final_runs=fruns)
+    return out
+
+
+def _ways(video: dict[str, Any], clips: list[tuple[float, bool]], settings: dict[str, Any], looped: bool,
+          prof: dict[str, Any]) -> list[dict[str, Any]]:
+    """Die Wege, die sich mit diesem Modell auf dieser Karte wirklich unterscheiden; „best“ immer."""
+    best = _way("best", video, clips, settings, looped, prof)
+    draft = _way("draft", video, clips, settings, looped, prof)
+    fast = _way("fast", video, clips, settings, looped, prof)
+    out = [best]
+    if draft["draft"]["same_clip"] or draft["draft"]["width"] * draft["draft"]["height"] < 0.9 * best["width"] * best["height"]:
+        out.append(draft)
+    if any(fast[k] != best[k] for k in ("clip_quality", "width", "height")):
+        out.append(fast)
+    return out
 
 
 def plan(req: dict[str, Any]) -> dict[str, Any]:
     """Modelle, Bildgröße, Qualität und geschätzte Rechenzeit für ein Vorhaben des Assistenten.
-    req: format ('landscape'|'portrait'), quality ('best'|'fast'), character (bool: Entwürfe kommen noch),
-    character_ref (bool), cast (bool: Startbilder mit Figur oder Porträt als Referenz), start_images (Anzahl),
-    video_seconds (Summe), voice_lines (Anzahl), music (bool), models ({Aufgabe: Modell-ID}, eigene Wahl; was nicht
-    passt, fällt auf die beste zurück), language (Sprache der Sätze), photo (bool: Weg mit Foto, die Szenen laufen dann
-    als Schleife, wenn das Videomodell das kann). Antwort: models (gewählt), options (zur Wahl), best (vorgewählt), license_hidden
+    req: format ('landscape'|'portrait'), quality ('best'|'draft'|'fast', siehe WAYS), character (Zahl der Figuren, deren
+    Entwürfe noch kommen; true = 1), character_ref (bool), cast (bool: Startbilder mit Figur oder Porträt als Referenz),
+    figures (die Figuren, _figure_cards), start_images (Anzahl), clips (je Videoszene {seconds, start: beginnt mit einem
+    Startbild}, sonst video_seconds als Summe), voice_lines (Anzahl), recording (bool: eine Stimme kommt aus einer Aufnahme),
+    music (bool), models ({Aufgabe: Modell-ID}, eigene Wahl; was nicht passt, fällt auf die beste zurück), language (Sprache
+    der Sätze), photo (bool: Weg mit Foto, die Szenen laufen dann als Schleife, wenn das Videomodell das kann), project_id
+    (beim Einfügen: Format und Vorlauf dieses Projekts).
+    Antwort: models (gewählt), options (zur Wahl), best (vorgewählt), ways (die Wege für die Videos mit Größe und Zeit) und way
+    (der gewählte; fehlt der gewünschte, „best“), quality (Einstellung des Projekts dafür), clip_quality (so rechnen die
+    Szenen), width und height (der fertige Clip), figures_held (das Bildmodell hält alle Figuren zugleich), license_hidden
     (geladene Videomodelle, die erst mit bestätigter Lizenz zur Wahl stehen)."""
     prof = hardware.profile()
     refs = bool(req.get("cast") or req.get("character") or req.get("character_ref"))
     wanted = req.get("models") if isinstance(req.get("models"), dict) else {}
-    opts = {role: options(role, refs, str(req.get("language") or "") or None) for role in ROLES}
+    language = str(req.get("language") or "") or None
+    cards = _figure_cards(req.get("figures"))
+    figure_model = _figure_model(cards)
+    opts = {role: options(role, refs, language, figure_model if role == "image" else None, bool(req.get("recording")))
+            for role in ROLES}
     models = {role: next((o for o in lst if o["id"] == wanted.get(role)), None) or (lst[0] if lst else None)
               for role, lst in opts.items()}
     sp = prof["speed"] or 1.0
-    portrait = req.get("format") == "portrait"
     video = models.get("video") or {}
-    # quality ist die Einstellung des Projekts (video_quality): „dfr“ = höchste Qualität, bei LTX-2.5 DFR, bei MiniMax H3
-    # „Bestes Bild“ (seit 1.9.15, features.refine)
-    entry_q = registry.get_entry(video["id"]) if video.get("id") else None
-    feats_q = registry.features_for(entry_q) if entry_q else {}
-    refine = _refines(feats_q)
-    # Das Format, das das Studio in einem Projekt mit 1920 × 1080 rechnet (studio._video_size): die Vorwahl des Modells auf
-    # dieser Karte. Bis 1.9.15 stand auf Karten unter 16 GB 1280 × 704 da, und das Studio rechnete 1080p
-    box, grid = preselect.video_box(entry_q, feats_q) if entry_q else ((1920, 1088), 64)
-    want_best = req.get("quality", "best") == "best"
-    draft = (feats_q.get("draft_final") or {}).get("draft")
-    # „Schneller“ auf Karten, die ohnehin ohne DFR rechnen: alle Szenen als Entwurf, die guten danach final
-    drafts = (not want_best and bool(draft) and video.get("family") == "ltx25"
-              and (feats_q.get("recommended") or {}).get("quality") == "standard")
-    if drafts:
-        box = (draft["w"], draft["h"])
-    size = preselect.fit_size(*((1080, 1920) if portrait else (1920, 1080)), box, grid)
-    w, h = size["width"], size["height"]
-    tier = "1080p" if max(w, h) >= 1900 else "720p"
-    # Weg mit Foto: Jede Szene läuft als Schleife, wenn das Videomodell das kann (Wizard.tsx), und bei LTX-2.5 geht eine
-    # Schleife nur ohne DFR (studio._job_request). Dann weder DFR versprechen noch mit den Zeiten von DFR rechnen.
-    # „Bestes Bild“ von MiniMax H3 nimmt das Endbild in beiden Durchgängen.
-    looped = bool(req.get("photo")) and bool(video.get("loop")) and not refine
-    dfr = bool(video.get("dfr")) and (feats_q.get("recommended") or {}).get("quality") == "dfr"
-    quality = "draft" if drafts else "dfr" if want_best and (dfr or refine) and not looped else "standard"
-    if refine and quality == "dfr":
-        w, h = (1056, 1920) if portrait else (1920, 1056)
-    notes: list[str] = []
+    clips = _clips(req)
+    # Weg mit Foto: Jede Szene läuft als Schleife, wenn das Videomodell das kann (Wizard.tsx)
+    ways = (_ways(video, clips, _project_settings(req), bool(req.get("photo")) and bool(video.get("loop")), prof)
+            if video else [])
+    way = next((x for x in ways if x["id"] == req.get("quality")), ways[0] if ways else None)
+    if way:
+        w, h = way["width"], way["height"]
+    else:  # kein Videomodell auf dieser Karte: die Startbilder trotzdem im Format des Projekts
+        size = preselect.fit_size(*(_project_settings(req)[k] for k in ("width", "height")), (1920, 1088), 64)
+        w, h = size["width"], size["height"]
+    # Hält das Bildmodell alle Figuren zugleich? Sonst nimmt jede Szene das, das zu ihren Figuren passt
+    held = True
+    if any(c["loras"] for c in cards) and models.get("image"):
+        from . import studio
+        held = len(studio._cards_held(cards, registry.get_entry(models["image"]["id"]))) == len(cards)
+    notes: list[str] = [] if held else ["figures_split"]
     # Nachladen kostet nur gegenüber der Referenz Zeit: dort ist es in den Messwerten schon enthalten (LTX-2.5 meldet auch
     # auf 16 GB „nein“ und wurde so gemessen)
     smaller = bool(prof["vram_gb"]) and prof["vram_gb"] < REF_VRAM_GB - 0.5
@@ -256,12 +364,6 @@ def plan(req: dict[str, Any]) -> dict[str, Any]:
         notes.append("unknown_gpu")
     if prof["vendor"] == "amd":
         notes.append("amd_rough")
-    # Entwurf und Final (Nutzer 27.11.2026: „so anpassen, dass es dem user vorgeschlagen wird“): Kennt das Videomodell
-    # beides, rät der Assistent, erst Entwürfe zu prüfen und die guten Szenen final zu rechnen (Studio „⇧ Final“). Rechnet
-    # der Plan schon im Finalformat, gibt es kein „⇧ Final“ (studio.scene_final)
-    final = (feats_q.get("draft_final") or {}).get("final")
-    if final and w * h < 0.9 * final["w"] * final["h"]:
-        notes.append("draft_final")
 
     def est(ref_key: str, n: float, role: str, hist_kind: str | None = None, unit=None):
         """Sekunden, Quelle (history, estimate, rough = aus einem anderen Modell hochgerechnet, unknown), Läufe"""
@@ -284,7 +386,7 @@ def plan(req: dict[str, Any]) -> dict[str, Any]:
 
     if req.get("character"):
         key = "character_ref" if req.get("character_ref") else "character"
-        add("character", *est(key, 2, "image", "txt2img",
+        add("character", *est(key, 2 * max(1, int(req["character"])), "image", "txt2img",
                               lambda p: (p.get("batch_size") or 1) / 2 if _mp(p) < 1.4 else None))
     if req.get("start_images"):
         add("start_images", *est("start_image", int(req["start_images"]), "image", "txt2img",
@@ -296,23 +398,24 @@ def plan(req: dict[str, Any]) -> dict[str, Any]:
         add("voice", s, src, n)
     if req.get("music"):
         add("music", *est("music", 1, "music", "txt2audio", lambda p: 1))
-    secs = float(req.get("video_seconds") or 0)
-    if secs and video and _factor("video", video) is None:
-        add("videos", *_model_time(video, feats_q, secs, w, h, prof, quality == "dfr"))
-        add("export", REF["export"] * secs, "estimate", 0)
-    elif secs:
-        rendered = "dfr" if quality == "dfr" else "standard"
-        key = {"dfr": "video_dfr", "standard": "video_standard"}[rendered] if tier == "1080p" else "video_720"
-        add("videos", *est(key, secs, "video", "txt2video",
-                           lambda p: ((p.get("frames") or 0) / float(p.get("fps") or 24)) * (_mp(p) / (w * h / 1e6))
-                           if (p.get("quality") or "standard") == rendered and abs(_mp(p) - w * h / 1e6) < 0.4
-                           else None))
-        add("export", REF["export"] * secs, "estimate", 0)
+    if clips:
+        add("export", REF["export"] * sum(secs for secs, _ in clips), "estimate", 0)
+    others = sum(x["seconds"] or 0 for x in steps)
+    for x in ways:  # der ganze Film auf diesem Weg, Entwürfe samt ihrem fertigen Clip
+        parts = [x["seconds"], *([x["final_seconds"]] if x["draft"] else [])]
+        x["total_seconds"] = None if None in parts else round(others + sum(parts))
+        for k in ("seconds", "final_seconds"):
+            x[k] = round(x[k]) if x[k] is not None else None
+    if clips and way:
+        add("videos", way["seconds"], way["source"], way["runs"])
+        if way["draft"]:
+            add("finals", way["final_seconds"], way["final_source"], way["final_runs"])
     if any(x["seconds"] is None for x in steps):
         notes.append("time_unknown")
     return {"device": prof, "models": models, "options": opts,
             "best": {role: lst[0]["id"] if lst else None for role, lst in opts.items()},
-            "width": w, "height": h, "tier": tier, "quality": quality, "steps": steps,
-            "refine": bool(refine and quality == "dfr"),
+            "width": w, "height": h, "ways": ways, "way": way["id"] if way else "best",
+            "quality": way["quality"] if way else "dfr", "clip_quality": way["clip_quality"] if way else None,
+            "refine": bool(way and way["refine"]), "steps": steps, "figures_held": held,
             "total_seconds": sum(x["seconds"] or 0 for x in steps), "notes": notes,
             "license_hidden": license_hidden("video", refs)}

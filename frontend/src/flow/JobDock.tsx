@@ -270,16 +270,32 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
   const shown = open && rows.length > 0 && (pinned || rows.some((r) => r.state === 'run' || r.state === 'queue' || r.state === 'wait' || r.state === 'int'))
   // Ihre Höhe an die Seite melden: Um so viel lässt sich der Inhalt unter ihr hervorscrollen (flow.css, --dock-h)
   const dockRef = useRef<HTMLDivElement>(null)
+  const tell = () => {
+    const el = dockRef.current
+    if (!el) return
+    const root = document.documentElement.style
+    root.setProperty('--dock-h', `${el.offsetHeight + 16}px`)
+    // Im Studio: wie weit sie in die Eigenschaften hineinragt (styles.css .st-side::after, studio.css .sf-foot)
+    const dock = el.getBoundingClientRect()
+    const side = document.querySelector('.st-side')?.getBoundingClientRect()
+    const over = side && side.right > dock.left && side.left < dock.right ? Math.max(0, side.bottom - dock.top) : 0
+    root.setProperty('--dock-side', `${over ? Math.round(over) + 8 : 0}px`)
+  }
   useEffect(() => {
     const el = dockRef.current
     if (!shown || !el) return
-    const root = document.documentElement
-    const tell = () => root.style.setProperty('--dock-h', `${el.offsetHeight + 16}px`)
-    tell()
     const seen = new ResizeObserver(tell)
     seen.observe(el)
-    return () => { seen.disconnect(); root.style.removeProperty('--dock-h') }
+    window.addEventListener('resize', tell)
+    return () => {
+      seen.disconnect()
+      window.removeEventListener('resize', tell)
+      document.documentElement.style.removeProperty('--dock-h')
+      document.documentElement.style.removeProperty('--dock-side')
+    }
   }, [shown])
+  // Reiter und Höhe der Eigenschaften wechseln, ohne dass die Leiste es merkt: bei jedem Zeichnen neu messen
+  useEffect(() => { if (shown) tell() })
 
   return (
     <>

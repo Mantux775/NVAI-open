@@ -14,8 +14,9 @@ Deshalb vor einem langen Videoauftrag auf Karten bis 16 GB:
 Ein frischer Prozess half nicht (Szene 6 nach dem Neustart 574 s; Testkopie frisch 975 s, davon 555 s ausgelagert), also
 kein Neustart. Während des Auftrags misst `SwapMeter` die Sekunden mit voller Last bei wenig Leistung (nur NVIDIA,
 nvidia-smi alle 10 s) und schreibt sie in die Metadaten (gpu_swap_s); health() zeigt den Zustand jetzt (gpu_now).
-Was das Auslagern in der zweiten DFR-Stufe wirklich verhindert, ist noch offen (Messung --reserve-vram /
---vram-headroom 3 unterbrochen, notizen/gpu.md).
+Die Ursache in der zweiten DFR-Stufe fand sich am 23.12.2026: ComfyUI hielt dort 5,8 GB Zeitwerte, für jedes Bildfeld
+einzeln, obwohl es nur zwei Rauschpegel gibt. Seit 1.10.0 hält comfy_nodes/nvai_ltx_time.py sie einmal je Pegel
+(comfy.share_ltx_times): fertiger Clip ab dem Entwurf 232 statt 372–543 s, nichts mehr ausgelagert (notizen/gpu.md).
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ from . import comfy, gpu, hardware, mesh_workers
 from .i18n import t
 
 HEAVY_MIN_GB = 10.0      # Videomodelle ab dieser Downloadgröße (LTX-2.5, Wan 2.2 A14B, MiniMax H3, Kandinsky 6 …)
-SMALL_CARD_GB = 16.5     # bis hier lagert Windows bei LTX-2.5 in 1080p aus (wie attention.headroom_supported)
+SMALL_CARD_GB = 16.5     # bis hier lagert Windows bei LTX-2.5 in 1080p aus, sobald noch etwas anderes im Speicher liegt
 SAMPLE_S = 10.0          # Abstand der Messungen während eines Auftrags
 SWAP_UTIL = 95.0         # volle Last …
 SWAP_POWER_SHARE = 0.35  # … bei weniger als 35 % der Leistungsgrenze (RTX 5060 Ti: 180 W, ausgelagert rund 40 W)

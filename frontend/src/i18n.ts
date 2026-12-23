@@ -127,6 +127,10 @@ export function t(de: string, en: string): string {
 }
 
 /** Fuer toLocaleString und Intl: Zahlen und Daten im Format der gewaehlten Sprache. */
+/** Dezimalzeichen der Oberflächensprache: 7,5 auf Deutsch, Französisch und Türkisch, sonst 7.5 (wie i18n.decimals im Server). */
+export const decimal = (text: string | number): string =>
+  (current === 'de' || current === 'fr' || current === 'tr' ? String(text).replace('.', ',') : String(text))
+
 export function locale(): string {
   return { de: 'de-DE', zh: 'zh-CN', fr: 'fr-FR', tr: 'tr-TR', en: 'en-US' }[current]
 }

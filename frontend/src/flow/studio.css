@@ -267,12 +267,12 @@
 .st-project-stats { margin: 0; padding-top: 6px; border-top: 1px solid var(--line); }
 /* Aktionen fest unten in der Spalte, statt mit langen Eigenschaften nach unten zu wandern */
 .sf-foot {
-  position: sticky; bottom: 0; z-index: 3; margin: auto -10px 0; padding: 8px 10px; display: grid;
+  position: sticky; bottom: var(--dock-side, 0px); z-index: 3; margin: auto -10px 0; padding: 8px 10px; display: grid;
   grid-template-columns: minmax(0, 1fr) auto; gap: 8px; background: var(--panel-2); border-top: 1px solid var(--line);
 }
 .sf-foot .btn { min-width: 0; }
 .sf-foot .btn.primary { overflow: hidden; white-space: nowrap; }
-.sf-foot .flow-eta { margin-left: -4px; }
+.sf-foot .flow-eta { margin-left: -4px; white-space: nowrap; }
 
 @media (prefers-reduced-motion: no-preference) {
   .sf-toggle, .sf-cards .flow-card, .sf-flow .flow-rail .step { transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease; }

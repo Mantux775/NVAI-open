@@ -15,7 +15,7 @@ import { t } from '../i18n'
 import { decimal } from './time'
 
 /** passt unter das kleine Bild (56 px) */
-const SHORT: Record<string, string> = { main: t('Hauptbild', 'Main'), closeup: t('Nah', 'Close-up'), three_quarter: t('Dreiviertel', '3/4') }
+const SHORT: Record<string, string> = { main: t('Hauptbild', 'Main'), closeup: t('Nah', 'Close-up'), three_quarter: t('Schräg', 'Angled') }
 export const KINDS: { kind: string; label: string }[] = [
   { kind: 'person', label: t('Figuren', 'Characters') },
   { kind: 'vehicle', label: t('Fahrzeuge', 'Vehicles') },
@@ -26,7 +26,7 @@ export const KINDS: { kind: string; label: string }[] = [
 export const KIND_ONE: Record<string, string> = {
   person: t('Figur', 'Character'),
   vehicle: t('Fahrzeug', 'Vehicle'),
-  prop: t('Requisite', 'Prop'),
+  prop: t('Requisit', 'Prop'),
   group: t('Gruppe', 'Group'),
 }
 const ORDER = ['closeup', 'main', 'front', 'three_quarter', 'profile', 'side', 'rear', 'back', 'interior', 'detail', 'sheet']

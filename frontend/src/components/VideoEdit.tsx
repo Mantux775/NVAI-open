@@ -4,6 +4,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Asset, ModelInfo, VideoEditMode } from '../api'
 import { estimateApi, totalSeconds } from '../flow/estimate'
+import { fitsMode } from '../flow/generate/models'
 import { fmtEta } from '../flow/time'
 import { t } from '../i18n'
 import { useDraft } from '../studio/fields'
@@ -73,13 +74,16 @@ export function VideoEditPanel({ assetId, models, images, videos, personSlot, pe
   const needsPose = mode !== 'pose_edit'
   const poseReady = !!ltx?.features?.pose_control
   const missingLink = (ltx?.features?.missing as Record<string, string> | undefined)?.pose_control
+  // Das erste Bild baut FLUX 3 um; nur „Bewegung übernehmen“ ohne den Haltungs-Schritt kommt ohne aus
+  const needsFlux = mode !== 'motion' || matchPose
+  const fluxReady = models.some((m) => fitsMode(m, 'restore') && m.installed && m.usable !== false)
   const person = personId ?? null
   useEffect(() => {
     estimateApi.many([{ kind: 'video_edit', params: { asset_id: assetId, mode } }])
       .then((r) => setEst(totalSeconds(r.items[0])))
       .catch(() => setEst(null))
   }, [assetId, mode])
-  const blocked = !ltx || (needsPose && !poseReady) || (mode === 'motion' ? !person : !instruction.trim())
+  const blocked = !ltx || (needsPose && !poseReady) || (needsFlux && !fluxReady) || (mode === 'motion' ? !person : !instruction.trim())
   return (
     <div className={compact ? 'video-edit compact' : 'video-edit'}>
       <div className="flow-seg" role="group" aria-label={t('Weg', 'Path')}>
@@ -138,6 +142,12 @@ export function VideoEditPanel({ assetId, models, images, videos, personSlot, pe
           {t('Dafür fehlen Union-Control und SDPose (2,7 GB): LTX-2.5 unter „Modelle“ erneut laden, es holt nur, was fehlt.',
             'Union-Control and SDPose are missing for this (2.7 GB): download LTX-2.5 again under “Models”; it only fetches what is missing.')}
           {missingLink && <> <a href={missingLink} target="_blank" rel="noreferrer">{t('Quelle', 'Source')}</a></>}
+        </p>
+      )}
+      {ltx && needsFlux && !fluxReady && (
+        <p className="warn-text small">
+          {t('Braucht FLUX 3 Image Klein: unter „Modelle“ laden.', 'Needs FLUX 3 Image Klein: download it under “Models”.')}{' '}
+          {onShowModels && <button type="button" className="btn small ghost" onClick={onShowModels}>{t('Modelle', 'Models')}</button>}
         </p>
       )}
       <div className="flow-row">

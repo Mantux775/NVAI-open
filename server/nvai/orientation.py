@@ -61,7 +61,8 @@ TASKS: dict[str, dict[str, Any]] = {
              "params": {"width": 1344, "height": 768, "seconds": 5},
              "refine": {"params": {"width": 1920, "height": 1056, "seconds": 5, "quality": "refine"},
                         "measured": "RTX 5060 Ti 16 GB, 5.2 s: two passes at 1920 x 1056 in 6:35 min (one pass at 1344 x 768 "
-                                    "4:26 min with NVFP4, 5:06 min with INT8), then finalize_video for the approved take "
+                                    "4:26 min with NVFP4, 5:06 min with INT8). To choose between takes first: draft=True "
+                                    "5:00 min, then finalize_video 2:40 min for exactly this clip. finalize_video on a finished take "
                                     "about 4:20 min. Skin, beard, teeth and fabric clearly finer than in one pass."},
              "settings": "Keep the preselection: tela (Auto), quality='refine' where features.refine is true (two passes "
                          "with NVIDIA's refiner), Spark + LiteCa, 20 steps, CFG 1. The prompt decides the quality: write MiniMax's three fields yourself, first the "
@@ -75,11 +76,12 @@ TASKS: dict[str, dict[str, Any]] = {
                        "in windows and the picture jumps at the borders."},
             {"family": "ltx25", "kind": "video", "tool": "generate_video",
              "params": {"width": 1920, "height": 1088, "seconds": 5, "quality": "dfr"},
-             "settings": "LTX-2.5 with sound at the preselected size and quality (NVIDIA with 16 GB: 1920 x 1088 with DFR; "
+             "settings": "LTX-2.5 with sound at the preselected size and quality (NVIDIA from 10 GB: 1920 x 1088 with DFR; "
                          "INT8 attention preselected). Prompt: one paragraph, "
                          "shot, place and light, action, people, camera, then the sound; spoken words in quotes.",
-             "measured": "RTX 5060 Ti 16 GB, 5 s at 1920 x 1088: standard about 160 s, DFR about 330 s.",
-             "limits": "On 16 GB up to 5 s at 1080p or 6 s at 1920 x 832 per clip; join clips with chain_asset_id."},
+             "measured": "RTX 5060 Ti 16 GB, 1920 x 1088: 5 s standard about 160 s, DFR about 240 s; 8 s DFR 522 s.",
+             "limits": "On 16 GB up to 8 s at 1080p with DFR per clip (features.mp_frames: megapixels times frames that fit "
+                       "this card); join clips with chain_asset_id."},
             _VK_LTX,
         ],
         "avoid": ["faces below about 150 to 200 px (eyes go wrong with every model): plan closer",
@@ -94,12 +96,12 @@ TASKS: dict[str, dict[str, Any]] = {
         "paths": [
             {"family": "ltx25", "kind": "video", "tool": "generate_video",
              "params": {"width": 1920, "height": 1088, "seconds": 5, "quality": "dfr"},
-             "settings": "LTX-2.5 at the preselected size and quality (NVIDIA with 16 GB: 1920 x 1088 with DFR) with a "
+             "settings": "LTX-2.5 at the preselected size and quality (NVIDIA from 10 GB: 1920 x 1088 with DFR) with a "
                          "start image that already shows everything the clip shows "
                          "(make it with flux3 or qwenimage, let the user choose). Name loud sound sources and the "
                          "background motion (water, smoke, people), otherwise it stands still.",
-             "measured": "RTX 5060 Ti 16 GB: 5 s at 1080p DFR about 330 s; with a start image about 242 s at 1920 x 832.",
-             "limits": "Per clip on 16 GB 5 s at 1080p or 6 s at 1920 x 832; chain clips for longer action."},
+             "measured": "RTX 5060 Ti 16 GB: 5 s at 1080p with DFR and a start image about 240 s, 8 s 522 s.",
+             "limits": "Per clip on 16 GB up to 8 s at 1080p with DFR; chain clips for longer action."},
             {"family": "minimax_h3", "kind": "video", "tool": "generate_video", "needs_license": True, "nvidia": True,
              "params": {"width": 1344, "height": 768, "seconds": 5},
              "refine": {"params": {"width": 1920, "height": 1056, "seconds": 5, "quality": "refine"},
@@ -216,7 +218,7 @@ TASKS: dict[str, dict[str, Any]] = {
         "paths": [
             {"family": "flux3", **_STYLED,
              "settings": "In a Studio project: studio_command project.update {style: 'anim3d'} (ids: cast_generate), "
-                         "character.add {name, kind: 'person', refs: [photo], description}, the description from "
+                         "character.add {name, kind: 'person', facts: {gender, age}, refs: [photo], description}, the description from "
                          "expand_prompt(target='describe', reference_asset_ids=[photo]). cast_generate role main (let the "
                          "user choose), then closeup, front, three_quarter, profile, back. Scenes: params.characters, "
                          "studio_start_image, then LTX-2.5; the style goes into every prompt by itself.",
@@ -342,8 +344,8 @@ def _card_note(path: dict[str, Any], model: dict[str, Any]) -> str:
         return (f"This card: {size} in standard quality is the largest that ran safely on a Radeon; a 1080p run ended in a "
                 "Windows crash. Leave size and quality open.")
     if feats.get("dfr_caution"):
-        return (f"This card: {size} in standard quality. DFR at 1080p needs 16 GB of graphics memory; with 8 and 12 GB a 5 s "
-                "clip was not finished after 15 minutes. Leave size and quality open.")
+        return (f"This card: {size} in standard quality. DFR at 1080p needs 10 GB of graphics memory. Leave size and "
+                "quality open.")
     return ""
 
 

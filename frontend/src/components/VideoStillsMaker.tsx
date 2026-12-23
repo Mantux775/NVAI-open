@@ -5,7 +5,7 @@
 // die Seite legt sie zu den Referenzen. Zugeklappt nur ein Knopf.
 import { useRef, useState } from 'react'
 import { api, type Asset } from '../api'
-import { t } from '../i18n'
+import { decimal, t } from '../i18n'
 
 /** „<Picture 2>, <Picture 3> and <Picture 4>“ */
 function tags(numbers: number[]): string {
@@ -87,7 +87,7 @@ export function VideoStillsMaker({ projectId, videos, refs, room, uploadFolder, 
     }
   }
 
-  const fmt = (s: number) => t(s.toFixed(1).replace('.', ','), s.toFixed(1))
+  const fmt = (s: number) => decimal(s.toFixed(1))
   const numbers = refs.flatMap((id, i) => (result?.ids.includes(id) ? [i + 1] : []))
   const done = result && (
     <p className="muted small">

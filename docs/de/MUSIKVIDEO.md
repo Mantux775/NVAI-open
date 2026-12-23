@@ -51,10 +51,8 @@ gleich unter ihrem Weg **♪ Zum Song**.
 **Tempo und Takte messen** im Bereich liefert Tempo, Taktlänge, erste Eins und das **Schnittraster**: ein Takt oder
 ein halber, zwischen 1 und 2,2 s. Rock wird oft im halben Tempo erkannt; beide Werte stehen da (etwa 90 BPM oder
 180). Szenen auf Linien des Rasters beginnen lassen und ganze Einheiten lang machen, 2 bis 4 s. Das Studio rechnet den
-Vorlauf von 1,4 s dazu, und auf 16 GB läuft ein 1080p-Clip über rund 5 s über den Grafikspeicher hinaus und braucht ein
-Mehrfaches der Zeit, Szenen mit Startbild dort also bis rund 3,6 s (siehe Schritt 7). Schnitte sitzen am besten auf
-einer Eins oder einen Schlag vor einem
-Gesangseinsatz.
+Vorlauf von 1,4 s dazu, auf 16 GB darf eine Szene mit Startbild in 1080p also bis rund 7 s lang sein (siehe Schritt 7).
+Schnitte sitzen am besten auf einer Eins oder einen Schlag vor einem Gesangseinsatz.
 
 ### 3. Gesang trennen (einmal)
 
@@ -104,13 +102,11 @@ Szene für Szene oder alle auf einmal erzeugen (Videos mit Startbild zuerst). Je
 die Prüfung unter dem Take (Bewegung, Gesichtsgröße, stehender Anfang), die Augen vergrößert, jede sichtbare Hand.
 
 **Auf einer Karte mit 16 GB auf die Länge samt Vorlauf achten.** Eine Szene mit Startbild rechnet 1,4 s länger (den
-Vorlauf überspringt der Schnitt), und in 1080p tragen 16 GB rund 5 s: Clips mit 5,7 s brauchten 13 bis 16 Minuten bei
-voller Last und nur 43 W, weil der Grafiktreiber Speicher auslagerte, Clips bis 5 s 3 bis 5 Minuten. Szenen mit
-Startbild in 1080p auf 16 GB also bis rund 3,6 s; das Studio warnt an jeder längeren. Bis 1.9.4 bekamen Clips, die dem
-Song folgen, den Vorlauf doppelt (1,33 s zu lang, der Song darin 1,33 s zu spät); 1.9.5 behebt das, und „An den Song
-angleichen“ findet auch vorher gerechnete Clips. Der Schalter **Speicherreserve** im Klappmenü der Speicher-Anzeige
-hilft bei viel DFR bis 5 s (5 s in 311–352 statt 431 s, siehe [Einstellungen](EINSTELLUNGEN.md)), nicht bei Clips über
-5 s (5,7 s brauchten damit 16,0 statt 12,8 Minuten).
+Vorlauf überspringt der Schnitt), und in 1080p mit höchster Qualität tragen 16 GB seit 1.10.0 rund 8,5 s am Stück: 5 s
+brauchten 4 Minuten, 8 s 8:40 Minuten; 10 s passten nicht mehr und krochen, weil der Grafiktreiber Speicher auslagerte.
+Szenen mit Startbild dürfen dort also bis rund 7 s lang sein; das Studio warnt an jeder längeren und bietet an, sie zu
+kürzen. Clips aus der Zeit bis 1.9.4, die dem Song folgen, können den Vorlauf doppelt enthalten; „An den Song
+angleichen“ findet sie.
 
 ### 8. Übernehmen
 
@@ -195,8 +191,8 @@ Kamera, Ton.
 | Gesichtsgröße | ab 70 px Augenabstand bei 1080 Zeilen für Gesang; unter 40 px zerfällt es |
 | Ton je Einstellung | Gesang: Song; Band und Action: Begleitung; Intro: eigener Ton |
 | Mischung | Song auf A1 unangetastet, Clips stumm, Effekte unter der Musik |
-| Karte mit 16 GB in 1080p | Szenen mit Startbild bis rund 3,6 s (mit 1,4 s Vorlauf höchstens 5 s gerechnet; 5,7 s brauchten 13–16 min) |
-| AMD Radeon (ROCm) | Projekt 1280 × 720 in Standardqualität, ohne DFR (wählt der Assistent): 5 s brauchten auf einer RX 9060 XT rund 6 min, 1080p stürzte ab; dieselben Szenenlängen |
+| Karte mit 16 GB in 1080p | Szenen mit Startbild bis rund 7 s (mit 1,4 s Vorlauf höchstens 8,5 s gerechnet) |
+| AMD Radeon (ROCm) | Projekt 1280 × 720 in Standardqualität, ohne DFR (wählt der Assistent): 5 s brauchten auf einer RX 9060 XT rund 6 min, 1080p stürzte ab; Szenen mit Startbild bis rund 3,6 s |
 
 ## Für Agenten: alles über MCP
 

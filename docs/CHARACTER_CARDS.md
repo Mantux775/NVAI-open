@@ -14,22 +14,60 @@ The example on this page is the music video **"Hanging Eleven"**: 59 seconds, 43
 RTX 5060 Ti with **19 cards** (6 people, 4 props, 9 vehicles) and no LoRA. [Watch it on YouTube](https://www.youtube.com/watch?v=El3eQ-veftU);
 how the whole video is made: [Making-of: a music video to your song](MUSIC_VIDEO.md).
 
-![The character card of the singer from the music video: close-up, front, three-quarter, profile and back view side by side, all the same size](images/character-card-singer.jpg)
+![The character card of the singer from the music video: close-up, front, angled, profile and back view side by side, all the same size](images/character-card-singer.jpg)
 
 ## How a card is made
 
-Generate → **Character sheets** (next to Video) holds the cast of a project. Every card has a kind (character,
-vehicle, prop, group), an English description and pictures; every picture keeps the prompt and settings it was made
-with. A card is also one of the Studio's [characters](STUDIO.md#characters), so a LoRA and a voice can sit on it.
+Generate → **Character sheets** (next to Video) holds the cast of a project; it opens with the project you have open in
+the Studio. A card has a kind (character, vehicle, prop, group), a few details, a description and pictures; every picture
+keeps the prompt and settings it was made with. A card is also one of the Studio's [characters](STUDIO.md#characters),
+so a LoRA and a voice can sit on it.
 
-1. **Main picture first, large:** several candidates from the description (a person as a portrait in which the head
-   fills the picture, a vehicle from the front three-quarter side). Choose one.
-2. **Then each view on its own,** with the chosen picture as the reference: for a person close-up, front,
-   three-quarter, profile and back; for a vehicle side, front, rear and interior; for a prop side and detail. The front
-   view then becomes the second reference of the others.
-3. **Faces in full-body views are recomputed** from the close-up by themselves (☺ does it by hand).
-4. **Compose sheet** puts the chosen pictures side by side without AI, for models that learn a person from one picture
-   (MiniMax H3, `<Picture 1>`).
+1. **Name, kind and details.** The details go into every prompt, so nothing important is left to chance:
+
+   | Kind | What it asks |
+   |---|---|
+   | Character | human, animal or creature; gender; age in years (or young, adult, old) |
+   | Vehicle | type, era, color, condition, side of the steering wheel |
+   | Prop | what it is, size, material, color, condition |
+   | Group | number, who (men, women, mixed, children), age, role |
+
+   Gender and age matter most. Without them a father in an animated style easily comes out as a boy.
+2. **A photo, if you have one,** and "Describe from the photo": the model writes down face, hair and the whole outfit
+   (about 10 s). Without a photo describe it yourself, every feature once.
+3. **Style:** a card follows the style of the project (Studio → project → Look), or gets one of its own.
+4. **Main picture first, large:** several candidates (a person from the thighs up with a large face, a vehicle from the
+   front at an angle). Choose one.
+5. **Then each view on its own,** with the chosen picture as the reference: for a person close-up, front, angled (45°),
+   profile and back; for a vehicle side, front, rear and interior; for a prop side and detail; for a group the faces up
+   close. Small faces in "Front" and "Angled (45°)" are recomputed from the close-up by themselves (☺ does it by hand).
+6. **Compose sheet** puts the chosen pictures side by side without AI, for models that learn a person from one picture
+   (MiniMax H3, `<Picture 1>`). All views are about equally large there, up to 2560 × 2880, so that patterns, buttons and
+   shoes stay readable next to the face.
+
+Each view shows the prompt it is made from; you can change it, and "Back to the template" undoes that.
+
+## A new card from an existing one
+
+**Variant …** on a card (under Character sheets and in the Studio's project settings) makes a second card from the
+first one, which stays as it is:
+
+- **Same character, other clothes:** face, hair and body stay. Write what the character wears now, or choose another
+  card whose clothes it gets, also one from another project. Leave both empty and the model suggests outfits. A text that
+  only names a scarf, a hat or boots adds or swaps that one piece. Voice and LoRAs come along. With the clothes of
+  another card its posture and hands come along too: a woman in an old man's coat also got his hands, whatever the
+  prompt said. Look at the hands before you choose.
+- **Same vehicle or prop, changed:** shape and parts stay; color, material, condition or attachments are new, such as
+  the same car years later, rusty and with a roof rack.
+- **Matching new character, vehicle or piece:** somebody or something else in the same look, with a face or shape of
+  its own: a second member of the crew, a car of the same convoy. For a new person FLUX 3 expands the prompt by itself
+  (about 15 s more); without that they wore exactly the same coat and sweater as the first one.
+
+Suggestions for the main image start right away; choose one, then make the views as for any card. They come from the
+pictures of the cards, so the base card needs a main image, and a model that takes reference images has to be installed
+(FLUX 3 Image Klein recommended). The description of the new card only holds what is true for it: with the old jacket
+still in it, every view and every start image would put it back on. Cards of children always get complete,
+age-appropriate clothing.
 
 ## What went wrong first in "Hanging Eleven", and what held
 
@@ -55,9 +93,12 @@ with. A card is also one of the Studio's [characters](STUDIO.md#characters), so 
   beam with five spikes". Whatever is missing there, the model invents anew in every view. The band car has no glass
   at all, so "no glass" went into every prompt, and when FLUX still painted a windscreen behind the grille, the card
   was made again with every window open.
-- **The front view does not help as a second reference.** It kept trousers and shoes, but the three-quarter view then
-  stayed frontal and the trouser fly ended up on the back (3 of 3, also with only its lower half). The words in the
-  description do the job without freezing the pose.
+- **The front view does not help as a second reference.** It kept trousers and shoes, but the angled view then stayed
+  frontal and the trouser fly ended up on the back (3 of 3, also with only its lower half). The words in the description
+  do the job without freezing the pose.
+- **"Turned three-quarters" is not enough for the angled view.** It often came out almost frontal, above all in drawn
+  styles. What worked in 8 of 8 test pictures says where the body points: "Chest, hips and both feet point diagonally to
+  the lower left corner of the image, the left shoulder is in front …". The template has said it this way since 1.10.0.
 - **Nothing in the prompt that is not part of the character.** A canteen I added to one prompt ended up stuck through
   the clothing.
 - **Rear views say what faces the camera:** "the open flatbed with its tailgate, rear lights and dual rear wheels
@@ -70,13 +111,24 @@ with. A card is also one of the Studio's [characters](STUDIO.md#characters), so 
 - **Check every face and hand enlarged** before a card becomes a reference. Every round went to a selection page, and
   only chosen pictures became references.
 
+## Cards in the Studio
+
+- **In the project:** Studio → project → **Character cards** lists them all. "+ From another project …" takes over a
+  finished card with pictures, LoRAs and voice, "+ Character from LoRA …" makes one from a LoRA, "Variant …" a new one
+  from an existing one. The voice of a character is set here too: described, from a recording, or the same as on another
+  card.
+- **In a scene:** the cards sit below the prompt. Click who is seen; the marked views go into the start image as
+  references. A card with a LoRA works with its LoRA, switched off it comes from its pictures.
+- **In the assistant:** every story way takes characters you describe there, finished cards from any project and LoRA
+  characters, each with a voice of its own.
+
 ## From the card to the start image
 
-1. Generate → **Image**, the project under "Save to": "Characters from the project" lists its cards. Click the cards
-   of what is whole in the shot and the views that fit the camera (a person brings close-up and main picture, a
-   vehicle its main picture, add the side view for a side shot). They go in first as reference images, and one click
-   puts "The person from the first image: …" into the prompt. In the Studio the same sits below the prompt of a scene
-   as **Character cards**.
+1. In the scene click the cards of what is whole in the shot and the views that fit the camera (a person brings close-up
+   and main picture, a vehicle its main picture, add the side view for a side shot), then "Generate start image". The
+   Studio puts the names and looks before the prompt and chooses the model that holds most of the cards. Under Generate →
+   **Image** the same sits below "Save to" as "Characters from the project"; there one click puts "The person from the
+   first image: …" into the prompt.
 2. **Describe the shot:** the moment just before the action, the direction of travel, which side is seen, the
    ground. Choose only who is seen: every extra person costs face size.
 3. **Faces are measured** in every start image: at least 70 px between the eyes at 1080 rows for a face that moves;
@@ -112,7 +164,7 @@ with the LoRA paints the start image, LTX-2.5 animates it.
 | Time | about a minute per picture on an RTX 5060 Ti (a view 50–70 s, a recomputed face about 48 s) | about 2 h 10 min per character (24 images, 20 epochs, RTX 5060 Ti), graphics card busy |
 | Setup | nothing extra | the trainer (about 6.5 GB) and Qwen-Image-2512 in bf16 for training (57.5 GB) |
 | Works with | every model that takes reference images (FLUX 3, MiniMax H3-Image, Qwen-Image-Edit) | the model it was trained for (Qwen-Image-2512); clips via the start image |
-| Reuse | per project | in every project, also in other styles |
+| Reuse | copy the card into any project; another style needs new pictures | in every project, also in other styles |
 | Best for | one video with many realistic people, vehicles and props | a recurring character (a series, a mascot), unusual designs that reference editing does not keep |
 
 **Licenses decide the dataset:** pictures from FLUX 3 must not train another image model (FLUX Kommunity License
@@ -129,9 +181,11 @@ for example next to vehicles and props that only have pictures.
 
 ## For agents over MCP
 
-`studio_command` with `character.add` (kind and an English description with every feature; or `from_lora` with the id of
-a LoRA, and `scene` to put the character into a scene at once), then `cast_generate`
-role `main`, let the user choose (`ask_user_choice`), then each view; `cast_sheet` composes the sheet for MiniMax H3.
+`studio_command` with `character.add` (kind, `facts` such as `{"gender": "male", "age": 42}` and an English description
+with every feature; or `from_card` `{project, id}` for a card from another project; or `from_lora` with the id of a LoRA,
+and `scene` to put the character into a scene at once; or `variant` `{of, mode, change, look}` for a new card from an
+existing one), then `cast_generate` role `main`, let the user choose (`ask_user_choice`), then each view; `cast_sheet`
+composes the sheet for MiniMax H3.
 Start images take the chosen views as `reference_asset_ids`. Details: [CLAUDE_CODE.md](CLAUDE_CODE.md).
 
 ---

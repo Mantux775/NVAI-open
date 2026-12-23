@@ -39,7 +39,7 @@ STAGES: dict[str, tuple[str, ...]] = {
 # „seed“ geben die Builder aufgelöst als eigene Angabe mit (beim ersten Lauf steht hier oft None, beim Fortsetzen
 # der Seed dieses Laufs)
 _VOLATILE = {"seed", "resume_dir", "run_seed", "master", "crf", "studio_project", "project_id", "studio_scene", "folder",
-             "wait", "upscale", "upscale_keep", "chain_keep", "interrupted",
+             "wait", "upscale", "upscale_keep", "chain_keep", "interrupted", "stage_latent", "run_engine",
              "start_image", "end_image", "carry_video", "guide_video", "audio_input", "mask_image",
              "controlnet_image", "reference_images", "outpaint_original", "expanded", "caption"}
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, loraFileUrl, type Job, type LoraRun, type LoraTrainStatus } from '../api'
 import { ErrorText } from '../components/ErrorText'
-import { t } from '../i18n'
+import { decimal, t } from '../i18n'
 import { fmtDuration, fmtTime, STATUS_LABEL, type Progress, type Viewer } from './loraShared'
 
 // Trainings-Monitor (Nutzer 17.11.2026: „es soll fortschritt anzeigen ich soll es pausieren und fortsetzen und
@@ -235,7 +235,7 @@ export function RunMonitor({ st, run, progress, testProgress, onJob, onCancel, o
             </span>
           )}
           {live?.s_per_step ? <span className="muted">{live.s_per_step.toLocaleString(undefined, { maximumFractionDigits: 1 })} {t('s je Schritt', 's per step')}</span> : null}
-          {run.state && <span className="muted">{t(`Haltepunkt: Epoche ${run.state.epoch} (${(run.state.size_mb / 1024).toFixed(1)} GB)`, `resume point: epoch ${run.state.epoch} (${(run.state.size_mb / 1024).toFixed(1)} GB)`)}</span>}
+          {run.state && <span className="muted">{t(`Haltepunkt: Epoche ${run.state.epoch} (${decimal((run.state.size_mb / 1024).toFixed(1))} GB)`, `resume point: epoch ${run.state.epoch} (${decimal((run.state.size_mb / 1024).toFixed(1))} GB)`)}</span>}
         </div>
       </div>
 
@@ -428,8 +428,8 @@ export function RunMonitor({ st, run, progress, testProgress, onJob, onCancel, o
           {run.state && !running && (
             <div className="lr-fix-box">
               <strong>{t('Haltepunkt', 'Resume point')}</strong>
-              <p className="hint small">{t(`Der Zustand nach Epoche ${run.state.epoch} belegt ${(run.state.size_mb / 1024).toFixed(1)} GB. Ohne ihn lässt sich das Training nicht mehr fortsetzen oder verlängern; die Zwischenstände bleiben.`,
-                `The state after epoch ${run.state.epoch} takes ${(run.state.size_mb / 1024).toFixed(1)} GB. Without it the training can no longer be resumed or extended; the checkpoints stay.`)}</p>
+              <p className="hint small">{t(`Der Zustand nach Epoche ${run.state.epoch} belegt ${decimal((run.state.size_mb / 1024).toFixed(1))} GB. Ohne ihn lässt sich das Training nicht mehr fortsetzen oder verlängern; die Zwischenstände bleiben.`,
+                `The state after epoch ${run.state.epoch} takes ${decimal((run.state.size_mb / 1024).toFixed(1))} GB. Without it the training can no longer be resumed or extended; the checkpoints stay.`)}</p>
               <button className="btn small ghost danger-text" disabled={busy} onClick={() => act(() => api.loraRunStateDelete(run.id))}>{t('Haltepunkt löschen', 'Delete resume point')}</button>
             </div>
           )}

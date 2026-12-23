@@ -41,6 +41,15 @@ def from_header(accept_language: str | None) -> str:
     return next((code for code in ("de", "zh", "fr", "tr") if first.startswith(code)), "en")
 
 
+_DECIMAL = re.compile(r"(\d)\.(\d+)(?=\s?(?:s|x|min|GB|MB|MP|fps|Minuten|Sekunden)\b|\s?%)")
+
+
+def decimals(text: str) -> str:
+    """Zahlen mit Einheit in der Schreibweise der Sprache: Aus „5.7 s“ wird auf Deutsch, Französisch und Türkisch „5,7 s“.
+    Versionen und Modellnamen (LTX-2.5) bleiben."""
+    return _DECIMAL.sub(r"\1,\2", text) if lang() in ("de", "fr", "tr") else text
+
+
 def set_lang(lang: str) -> None:
     _lang.set(lang if lang in LANGUAGES else "en")
 

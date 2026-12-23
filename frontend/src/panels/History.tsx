@@ -5,6 +5,7 @@ import { CompareButton, CompareStage, comparableMedia, compareItems } from '../c
 import { FolderIcon } from '../components/FolderIcon'
 import { OutputBadge, badgeOf, useOutputBadges } from '../components/LicenseBadge'
 import { againLabel } from '../flow/JobDock'
+import { stagedDraft } from '../flow/generate/plan'
 import { jobKindLabel } from '../flow/jobKinds'
 import { resumeJob } from '../flow/jobs'
 import { ErrorText } from '../components/ErrorText'
@@ -183,14 +184,17 @@ export function HistoryPanel({ event }: Props) {
     }
   }
 
-  // MiniMax-Clip aus „Bestes Bild“ finalisieren (seit 1.9.15): nur der zweite Durchgang neu, mit den vollen Stufen
-  const canFinalize = (a: Asset) => a.kind === 'video' && !!a.meta?.latent
-    && (a.meta?.refine as { way?: string } | undefined)?.way !== 'full'
+  // Einen Entwurf fertig rechnen (seit 1.10.0, ab seiner ersten Stufe) oder einen MiniMax-Clip aus „Bestes Bild“ finalisieren
+  // (seit 1.9.15: nur der zweite Durchgang neu, mit den vollen Stufen)
+  const canFinalize = (a: Asset) => !!stagedDraft(a) || (a.kind === 'video' && !!a.meta?.latent
+    && (a.meta?.refine as { way?: string } | undefined)?.way !== 'full')
   const finalize = async (asset: Asset) => {
     setError(null)
     try {
       await api.finalizeVideo({ asset_id: asset.id })
-      setMessage(t('Finalisieren läuft: Das Ergebnis erscheint oben im Verlauf, im selben Ordner wie der Clip (5 s rund '
+      setMessage(stagedDraft(asset) ? t('Der Entwurf wird fertig gerechnet: Der Clip erscheint oben im Verlauf, im selben Ordner. '
+          + 'Der Entwurf bleibt.',
+        'The draft is being finished: the clip shows up at the top of the History, in the same folder. The draft stays.') : t('Finalisieren läuft: Das Ergebnis erscheint oben im Verlauf, im selben Ordner wie der Clip (5 s rund '
           + '4 Minuten auf einer RTX 5060 Ti). Der Clip bleibt.',
         'Finalizing is running: the result shows up at the top of the History, in the same folder as the clip (5 s take '
           + 'about 4 minutes on an RTX 5060 Ti). The clip stays.'))
@@ -460,10 +464,11 @@ export function HistoryPanel({ event }: Props) {
                                 className="link-btn"
                                 onClick={() => finalize(a)}
                                 disabled={busy}
-                                title={t('Zweiter Durchgang noch einmal mit den vollen Stufen von NVIDIAs Refiner: feinere Haut, Haare und Stoffe; Lippen, Augen und Ton bleiben',
+                                title={stagedDraft(a) ? t('Rechnet genau diesen Clip in voller Größe fertig: gleiche Bewegung, gleicher Ton, scharfes Bild',
+                                  'Finishes exactly this clip at full size: same motion, same sound, sharp picture') : t('Zweiter Durchgang noch einmal mit den vollen Stufen von NVIDIAs Refiner: feinere Haut, Haare und Stoffe; Lippen, Augen und Ton bleiben',
                                   'The second pass again with the full steps of NVIDIA’s refiner: finer skin, hair and fabric; lips, eyes and sound stay')}
                               >
-                                {t('Finalisieren', 'Finalize')}
+                                {stagedDraft(a) ? t('⇧ Final', '⇧ Final') : t('Finalisieren', 'Finalize')}
                               </button>
                             </>
                           )}

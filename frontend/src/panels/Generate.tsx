@@ -37,8 +37,9 @@ import { CastWorkspace } from './Cast'
 import { GreenscreenWorkspace } from './Greenscreen'
 import { BLOCKING_WORKFLOW, BlockingGuide, blockingModel, takesBlocking } from '../components/BlockingGuide'
 import { PhotoCrop } from '../components/PhotoCrop'
+import { VoiceInput } from '../components/VoiceRecorder'
 import { ErrorText } from '../components/ErrorText'
-import { locale, t } from '../i18n'
+import { decimal, locale, t } from '../i18n'
 import { startImageUse } from '../videoStart'
 // Konzept „NVAI im Fluss“ (seit 0.5.42), Bildschirme B und C: Weg statt Klappen, Modell-Chip, Knopf mit Zeit, Phasen,
 // nächste Schritte unter dem Ergebnis
@@ -53,7 +54,7 @@ import { MODEL_ACTIVATED, MODE_PURPOSES, fitsMode, missingChoices, modeOfJob, pi
 import { ChipNumber, ChipSelect, NextSteps, RunningEta, SeedCopy, Slot, type NextStep, type SlotAsset } from '../flow/generate/parts'
 import { PrintRestorePanel, printInfoOf, printVideoOf, type PrintBoxes, type PrintReplace } from '../components/PrintRestore'
 import { VideoEditPanel, videoEditModel, type VideoEditChoice } from '../components/VideoEdit'
-import { estimateItem, FINAL_FULL_LENGTH_GB, finalPlan, finishPlan, rerunPlan, sendPlan, type Plan } from '../flow/generate/plan'
+import { estimateItem, FINAL_FULL_LENGTH_GB, finalPlan, finishPlan, rerunPlan, sendPlan, stagedDraft, type Plan } from '../flow/generate/plan'
 import {
   aspectDiffers, closestSize, ltxFramesFor, padToAspect, sameQuality, sizeInShape, videoWays, wayDetail, wayLabel, wayNote,
   wayRules,
@@ -403,6 +404,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     setQuality(q)
   }
   const [temporal, setTemporal] = useState(false)
+  // Entwurf zuerst (seit 1.10.0): nur die erste Stufe des Clips, „⇧ Final“ darunter rechnet daraus weiter
+  const [draftFirst, setDraftFirst] = useState(false)
   // Schnell dekodieren (seit 1.7.0): Faltungs-VAE statt Diffusions-Decoder, nur LTX-2.5 mit features.fast_decode
   const [fastDecode, setFastDecode] = useState(false)
   const [audioId, setAudioId] = useState('')
@@ -420,7 +423,6 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [speechTakes, setSpeechTakes] = useState(3)
   const [speechExpr, setSpeechExpr] = useState<'calm' | 'lively' | 'tense'>('calm')
   const [voiceRefs, setVoiceRefs] = useState<Asset[]>([])
-  const voiceFileRef = useRef<HTMLInputElement>(null)
   // Video verlängern (seit 0.5.10): ein vorhandenes Video fortsetzen, sein letzter Frame wird Startbild
   const [extendId, setExtendId] = useState('')
   // Layout-To-Render (seit 0.5.36): Layout-Video (erzeugt oder hochgeladen)
@@ -499,6 +501,14 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     if (visible) refreshProjects()
   }, [visible])
   const projectId = projects.some((x) => x.id === target) ? target : ''
+  // Karten gehören zu einem Projekt: ohne eigene Wahl das Projekt, das im Studio offen ist (seit 1.10.0)
+  const castProject = projectId || (projects.find((x) => {
+    try {
+      return x.id === localStorage.getItem('nvai-studio-project')
+    } catch {
+      return false
+    }
+  })?.id ?? '')
   const chooseProject = (id: string) => {
     setTarget(id)
     try {
@@ -1160,6 +1170,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // quality „refine“); der Umschalter „Qualität“ wechselt nur das Format
   const refineSizes = vfeat?.refine ? (vfeat.sizes ?? []).filter((s) => s.quality === 'refine') : []
   const effRefine = refineSizes.some((s) => s.w === vidSize.w && s.h === vidSize.h)
+  // Entwurf zuerst: wo das Modell in Stufen rechnet und der Weg eine eigene erste Stufe hat (drafts.stage)
+  const draftWay = !!vfeat?.draft_stage && (isLtx25 ? rules.dfr && way !== 'extend' : effRefine)
+  const effDraft = draftWay && draftFirst
   const effFastDecode = isLtx25 && fastDecode && !!vfeat?.fast_decode
   const effAuto = isLtx25 && !!vfeat?.auto_duration && rules.auto && autoDuration && !effAudio
   const effMultishot = isLtx25 && !!vfeat?.multishot && rules.multishot && multishot
@@ -2022,8 +2035,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                   : t('Erst hier ein Foto wählen oder hochladen', 'First pick or upload a photo here'))
                 : personMinutes
                   ? t(`Vier Bilder mit ${personModel.name} in ${personWork.w} × ${personWork.h}, rund `
-                    + `${String(personMinutes).replace('.', ',')} Minuten`,
-                  `Four images with ${personModel.name} at ${personWork.w} × ${personWork.h}, about ${personMinutes} minutes`)
+                    + `${decimal(personMinutes)} Minuten`,
+                  `Four images with ${personModel.name} at ${personWork.w} × ${personWork.h}, about ${decimal(personMinutes)} minutes`)
                   : t(`Vier Bilder mit ${personModel.name} in ${personWork.w} × ${personWork.h}`,
                     `Four images with ${personModel.name} at ${personWork.w} × ${personWork.h}`)}
           >
@@ -2198,21 +2211,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                 </option>
               ))}
             </select>
-            <button className="btn small" onClick={() => voiceFileRef.current?.click()} disabled={busy}>
-              {t('Hochladen …', 'Upload …')}
-            </button>
-            <input ref={voiceFileRef} type="file" accept="audio/*,video/*" hidden onChange={async (e) => {
-              const f = e.target.files?.[0]
-              e.target.value = ''
-              if (!f) return
-              try {
-                const a = await api.upload(f)
-                setVoiceRefs((list) => [a, ...list])
-                setVoiceAsset(a.id)
-                setVoiceText('')  // neue Aufnahme: ihr Text fehlt noch (seit 1.8.1)
-              } catch (err) {
-                setError(String(err))
-              }
+          </div>
+          <div className="vr-box">
+            <VoiceInput language={speechLang} folder={null} disabled={busy} onAsset={(a, said) => {
+              setVoiceRefs((list) => [a, ...list])
+              setVoiceAsset(a.id)
+              setVoiceText(said)  // eine Datei kommt ohne Text (seit 1.8.1), das Vorgelesene steht schon da
             }} />
           </div>
           {!isChatterbox && (
@@ -2579,6 +2583,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           // MiniMax-Format (seit 1.9.14): nur ausdrücklich aus schicken, sonst wandelt der Server um
           minimax_format: mmFl2va && !mmFormat ? false : null,
           ...(vfeat?.refine ? { quality: effRefine ? 'refine' as const : 'standard' as const } : {}),
+          ...(effDraft ? { draft: true } : {}),
           // Alles steht ausdrücklich da (die Empfehlung ist oben vorgewählt), der Server ergänzt nichts
           recommended: false,
           master,
@@ -2609,7 +2614,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       : filling ? t('Fläche füllen', 'Fill area')
       : reworking && sourceId ? t('Bild überarbeiten', 'Rework image')
         : batch > 1 ? t(`${batch} Bilder erzeugen`, `Create ${batch} images`) : t('Bild erzeugen', 'Create image'))
-    : mode === 'video' ? (way === 'extend' ? t('Video verlängern', 'Extend video') : t('Video erzeugen', 'Create video'))
+    : mode === 'video' ? (way === 'extend' ? t('Video verlängern', 'Extend video')
+      : effDraft ? t('Entwurf erzeugen', 'Create draft') : t('Video erzeugen', 'Create video'))
       : mode === 'audio' ? (selected?.family === 'stable_audio3' ? t('Musik erzeugen', 'Create music') : t('Ton erzeugen', 'Create sound'))
         : mode === 'speech' ? (talkPhoto ? t('Foto sprechen lassen', 'Make the photo speak') : t('Text sprechen', 'Speak the text'))
           : mode === '3d' ? t('Mesh erzeugen', 'Create mesh')
@@ -2717,9 +2723,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const blocked = busy || !!need || (mode !== 'restore' && noModel) || !canGenerate
   const mainPlan = plan(mode === 'image' ? allRefIds.slice(0, refRoom) : mode === 'video' && refsWay ? videoRefs : [])
   // Video: dieselbe Einstellung mit der anderen Qualität, für „Standard · DFR ≈ 13 min“
-  const altPlan: Plan | null = mainPlan.kind === 'txt2video' && dfrWay && dfrReady
+  const altPlan: Plan | null = effDraft ? null : mainPlan.kind === 'txt2video' && dfrWay && dfrReady
     ? { kind: 'txt2video', params: { ...mainPlan.params, quality: effQuality === 'dfr' ? 'standard' : 'dfr', temporal_upscale: false } }
-    // MiniMax „Bestes Bild“ gegen den Entwurf in einem Durchgang (seit 1.9.15)
+    // MiniMax „Bestes Bild“ gegen einen Durchgang (seit 1.9.15)
     : mainPlan.kind === 'txt2video' && refineSizes.length > 0 && vfeat?.draft_final
       ? { kind: 'txt2video', params: { ...mainPlan.params, quality: effRefine ? 'standard' : 'refine',
         width: effRefine ? vfeat.draft_final.draft.w : vfeat.draft_final.final.w,
@@ -2989,8 +2995,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const finalModel = picked?.kind === 'video' ? models.find((m) => m.id === picked.model_id) : undefined
   const final = viewJob?.status === 'done' && picked?.kind === 'video'
     ? finalPlan(viewJob, picked, finalModel, health?.gpu?.vram_total_mb ?? 0) : null
+  // ⇧ Final aus einem Entwurf (seit 1.10.0): der Server rechnet ab seiner ersten Stufe weiter, es wird genau dieser Clip
+  const staged = stagedDraft(picked)
+  const stagedPlan: Plan | null = picked && staged
+    ? { kind: 'video_finalize', params: { asset_id: picked.id, project_id: projectId || null } } : null
   // ◆ Finalisieren (MiniMax „Bestes Bild“, seit 1.9.15): nur der zweite Durchgang neu, mit den vollen Stufen
-  const finalizePlan: Plan | null = picked?.kind === 'video' && !!picked.meta?.latent
+  const finalizePlan: Plan | null = picked?.kind === 'video' && !!picked.meta?.latent && !staged
     && (picked.meta?.refine as { way?: string } | undefined)?.way !== 'full'
     ? { kind: 'video_finalize', params: { asset_id: picked.id, project_id: projectId || null } } : null
   // ☺ Gesicht nachrechnen (Nutzer 28.11.2026): Bild oder Video mit Person, das Gesicht neu aus dem Originalfoto
@@ -3033,7 +3043,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const finishP: Plan | null = isDraft && finishModel && picked && viewJob
     ? finishPlan(viewJob, picked, finishModel, finishLora, projectId || null) : null
   const nextPlans = [videoFromPlan, meshNextPlan, outPlan, variantPlan, editPlan, extendPlan, upscalePlan,
-    final?.plan ?? null, facePlan, finishP, faceSoundPlan, finalizePlan]
+    stagedPlan ?? final?.plan ?? null, facePlan, finishP, faceSoundPlan, finalizePlan]
   const nextItems = results.length ? nextPlans.map(estimateItem) : null
   const nextEsts = useEstimates(nextItems, JSON.stringify(nextItems) + loadedKey)
   const nextEta = (i: number) => fmtEta(totalSeconds(fitEst(nextEsts?.[i], nextPlans[i])))
@@ -3203,7 +3213,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       }
       if (m) {
         nextSteps.push({
-          key: 'outpaint', icon: '⤢', label: t('Erweitern', 'Extend'),
+          key: 'outpaint', icon: '⤢', label: t('Erweitern', 'Extend image'),
           small: [shortName(m) + (outModel ? '' : t(' fehlt', ' missing')),
             t(`ins Videoformat ${outSize.w} × ${outSize.h}`, `to the video format ${outSize.w} × ${outSize.h}`), nextEta(2)]
             .filter(Boolean).join(', '),
@@ -3287,13 +3297,25 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         }),
       })
     }
+    if (staged && stagedPlan) {
+      nextSteps.unshift({   // unter einem Entwurf der nächste Schritt schlechthin
+        key: 'final', icon: '⇧', label: t('Final', 'Final'), primary: true,
+        small: [`${staged.width} × ${staged.height}`, t('genau dieser Clip', 'exactly this clip'), nextEta(7)].filter(Boolean).join(', '),
+        title: t('Rechnet aus der ersten Stufe dieses Entwurfs weiter: gleiche Bewegung, gleiche Kamera, gleicher Ton, dazu das '
+          + 'scharfe Bild. Gesichter und Feines werden erst hier scharf. Der Entwurf bleibt.',
+        'Continues from the first stage of this draft: same motion, same camera, same sound, now with the sharp picture. '
+          + 'Faces and fine detail only become sharp here. The draft stays.'),
+        disabled: busy,
+        onClick: () => runNext(stagedPlan, 'video', t('Final', 'Final'), finalModel, 7),
+      })
+    }
     if (final) {
       const fp = final.plan.params as { width?: number; height?: number }
       nextSteps.push({
         key: 'final', icon: '⇧', label: t('Final rechnen', 'Render final'), primary: true,
         small: [`${fp.width} × ${fp.height}`, t('gleicher Seed', 'same seed'),
-          final.capped ? t(`${(final.capped / 24).toFixed(1)} s (mehr ist auf dieser Karte nicht gemessen)`,
-            `${(final.capped / 24).toFixed(1)} s (more is not measured on this card)`) : '',
+          final.capped ? t(`${decimal((final.capped / 24).toFixed(1))} s (mehr ist auf dieser Karte nicht gemessen)`,
+            `${decimal((final.capped / 24).toFixed(1))} s (more is not measured on this card)`) : '',
           nextEta(7)].filter(Boolean).join(', '),
         title: t('Erst schnell als Entwurf prüfen, dann den besten Take final rechnen. Kleine Gesichter brauchen das '
           + 'Finalformat: in 768p fehlten die Pupillen schon im ersten Bild. Das Ergebnis ist ähnlich, nicht bildgleich.',
@@ -4163,20 +4185,29 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Über dem größten sicheren Format der Karte (features.size_caution, seit 1.6.2: LTX-2.5 auf Radeons 1280 × 704)
   // ein Hinweis unter den Chips, mit Knopf zurück aufs sichere Format
   const sizeCaution = () => {
-    // Karten unter 16 GB (seit 1.9.16): DFR in 1080p lagert aus
-    if (mode === 'video' && vfeat?.dfr_caution && effQuality === 'dfr' && vidSize.w * vidSize.h > 1280 * 704) {
+    // Zu lang für den Grafikspeicher dieser Karte (features.mp_frames, seit 1.10.0)
+    const fits = isLtx25 && way !== 'extend' && !effAudio && !effAuto ? vfeat?.mp_frames : undefined
+    const mp = (vidSize.w * vidSize.h) / 1e6
+    const room = fits?.[effQuality === 'dfr' ? 'dfr' : 'standard'] ?? 0
+    if (mode === 'video' && fits && mp * ltxFrames > room) {
+      const secs = Math.floor(room / mp / ltxFps)
       return (
         <p className="hint warn small">
-          {t('DFR in 1080p braucht 16 GB Grafikspeicher: Auf 8 und 12 GB begrenzt war ein Clip von 5 s im Test nach 15 '
-            + 'Minuten nicht fertig. Standard läuft auch in 1080p.',
-          'DFR at 1080p needs 16 GB of graphics memory: limited to 8 and 12 GB, a 5 s clip was not finished after 15 '
-            + 'minutes in the test. Standard runs at 1080p too.')}{' '}
-          <button className="link-btn" onClick={() => {
-            chooseQuality('standard')
-            setTemporal(false)
-          }}>
-            {t('Auf Standard stellen', 'Switch to Standard')}
-          </button>
+          {t(`Zu lang für den Grafikspeicher dieser Karte: In dieser Größe und Qualität passen bis ${dec(room / mp / ltxFps, 1)} s hinein, `
+            + 'darüber dauert es ein Vielfaches.',
+          `Too long for the graphics memory of this card: at this size and quality up to ${dec(room / mp / ltxFps, 1)} s fit, `
+            + 'beyond that it takes many times longer.')}{' '}
+          {secs >= 1 && (
+            <button className="link-btn" onClick={() => setLtxSeconds(secs)}>{t(`Auf ${secs} s kürzen`, `Shorten to ${secs} s`)}</button>
+          )}
+          {effQuality === 'dfr' && mp * ltxFrames <= fits.standard && (
+            <>{secs >= 1 ? ' · ' : ''}<button className="link-btn" onClick={() => {
+              chooseQuality('standard')
+              setTemporal(false)
+            }}>
+              {t('Auf Standard stellen', 'Switch to Standard')}
+            </button></>
+          )}
         </p>
       )
     }
@@ -4190,17 +4221,6 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           {t(`„Bestes Bild“ läuft auf Karten bis 16 GB bis ${s} s am Stück, darüber kann das Bild mittendrin springen.`,
             `“Best picture” runs up to ${s} s in one go on cards with up to 16 GB; beyond that the picture can jump midway.`)}{' '}
           <button className="link-btn" onClick={() => setFrames(most)}>{t(`Auf ${s} s kürzen`, `Shorten to ${s} s`)}</button>
-        </p>
-      )
-    }
-    if (mode === 'video' && isLtx25 && effQuality === 'dfr' && vidSize.w * vidSize.h >= 1920 * 1080 && vram >= 15 && vram <= 16.5
-      && ltxFrames / ltxFps > 5.1) {
-      return (
-        <p className="hint warn small">
-          {t('Länger als 5 s in 1080p: Auf Karten mit 16 GB dauern 6 s in höchster Qualität rund 20 Minuten (5 s rund 5), 8 s über '
-            + 'eine Stunde. Besser 5 s rechnen und danach verlängern.',
-          'Longer than 5 s at 1080p: on cards with 16 GB, 6 s in the best quality take about 20 minutes (5 s about 5), 8 s '
-            + 'over an hour. Better compute 5 s and extend the clip afterwards.')}
         </p>
       )
     }
@@ -4327,9 +4347,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             }}
             className={effQuality === 'dfr' ? 'ok' : ''}
             title={t('DFR rechnet Detail-Keyframes mit und eine zweite Stufe mit einem Detail-IC-LoRA: Gesicht und Stoffe '
-              + 'bleiben über die ganze Länge scharf. Gemessen auf der RTX 5060 Ti: 5 s in 1080p in 5:30 statt 2:40 Minuten.',
+              + 'bleiben über die ganze Länge scharf. Gemessen auf der RTX 5060 Ti: 5 s in 1080p in 4:00 statt 2:40 Minuten.',
             'DFR computes detail keyframes and a second stage with a detail IC-LoRA: faces and fabric stay sharp over the '
-              + 'whole clip. Measured on an RTX 5060 Ti: 5 s at 1080p in 5:30 instead of 2:40 minutes.')
+              + 'whole clip. Measured on an RTX 5060 Ti: 5 s at 1080p in 4:00 instead of 2:40 minutes.')
               + (dfrReady ? '' : t(' Das Detail-IC-LoRA fehlt noch (oben „Zusätze laden“).', ' The detail IC-LoRA is still missing (“Download extras” above).'))}
             display={<>
               {effQuality === 'dfr' ? (effTemporal ? 'DFR · 48 fps' : 'DFR') : t('Standard', 'Standard')}
@@ -4350,7 +4370,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           <ChipSelect key="quality" label={t('Qualität', 'Quality')} value={effRefine ? 'refine' : 'standard'}
             options={[
               { value: 'refine', label: t('Bestes Bild (zwei Durchgänge, 1080p)', 'Best picture (two passes, 1080p)') },
-              { value: 'standard', label: t('Entwurf (ein Durchgang)', 'Draft (one pass)') },
+              { value: 'standard', label: t('Ein Durchgang (1344 × 768)', 'One pass (1344 × 768)') },
             ]}
             onChange={(v) => pick(v === 'refine')}
             className={effRefine ? 'ok' : ''}
@@ -4361,8 +4381,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               + 'Measured on an RTX 5060 Ti: 5.2 s in 6:35 minutes, faces, hair and fabric clearly sharper than in one pass. '
               + 'Then “Finalize” the best clip.')}
             display={<>
-              {effRefine ? t('Bestes Bild', 'Best picture') : t('Entwurf', 'Draft')}
-              {altTime && <span className="gen-chip-alt"> · {effRefine ? t('Entwurf', 'Draft') : t('Bestes Bild', 'Best picture')} {altTime}</span>}
+              {effRefine ? t('Bestes Bild', 'Best picture') : t('Ein Durchgang', 'One pass')}
+              {altTime && <span className="gen-chip-alt"> · {effRefine ? t('Ein Durchgang', 'One pass') : t('Bestes Bild', 'Best picture')} {altTime}</span>}
             </>} />,
         )
       } else if (isLtx25) {
@@ -4370,6 +4390,17 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           <span key="quality" className="flow-chip" title={t('DFR entfällt bei diesem Weg.', 'DFR is not available on this path.')}>
             {t('Standard', 'Standard')}
           </span>,
+        )
+      }
+      if (draftWay) {
+        chips.push(
+          <button key="draft" type="button" className="flow-chip" aria-pressed={draftFirst} onClick={() => setDraftFirst((v) => !v)}
+            title={t('Rechnet nur die erste Stufe des Clips: Bewegung, Kamera und Ton stehen, das Bild ist noch weich. Passt er, macht '
+              + '„⇧ Final“ unter dem Ergebnis daraus genau diesen Clip in voller Größe.',
+            'Computes only the first stage of the clip: motion, camera and sound are set, the picture is still soft. If it fits, '
+              + '“⇧ Final” below the result turns exactly this clip into the full size.')}>
+            {t('Entwurf zuerst', 'Draft first')}
+          </button>,
         )
       }
     }
@@ -4433,7 +4464,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     mode === 'video' && isLtx25 && ltxFps !== 24 ? `${ltxFps} fps` : '',
     mode === 'video' && vfeat?.img_compression != null && imgComp != null && imgComp !== vfeat.img_compression
       ? t(`Kompression ${imgComp}`, `compression ${imgComp}`) : '',
-    mode === 'image' && refMp != null ? t(`Referenzen ${String(refMp).replace('.', ',')} MP`, `references ${refMp} MP`) : '',
+    mode === 'image' && refMp != null ? t(`Referenzen ${decimal(refMp)} MP`, `references ${decimal(refMp)} MP`) : '',
     mode === 'video' && !master ? t('ohne verlustfreie Kopie', 'no lossless copy') : '',
   ].filter(Boolean)
   const fineSettings = () => (
@@ -4597,7 +4628,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       {/* Charakterblätter (seit 1.9.0): eigene Oberfläche in beiden Spalten, Projekt- und Kartenverwaltung in Cast.tsx */}
       {visited.current.cast && (
         <div key="cast" className="split split-resizable gen-tool" ref={castOpen ? splitRef : undefined} style={castOpen ? columns : { display: 'none' }}>
-          <CastWorkspace modeBar={castOpen ? modeBar : null} splitter={castOpen ? splitter : null} projects={projects} projectId={projectId}
+          <CastWorkspace modeBar={castOpen ? modeBar : null} splitter={castOpen ? splitter : null} projects={projects} projectId={castProject}
             onChooseProject={chooseProject} onProjectsChanged={refreshProjects} models={models} studioEvent={studioEvent}
             onOpenStudio={onOpenStudio ? (id) => onOpenStudio(id) : undefined} onShowModels={onShowModels}
             focusCard={preset?.mode === 'cast' && preset.cardId ? { id: preset.cardId, n: preset.n } : null} />
@@ -5464,7 +5495,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                         <span className={a.meta.words_ok === false ? 'warn-text' : ''}>
                           {' · '}{t(`Take ${a.meta.rank}`, `Take ${a.meta.rank}`)}
                           {typeof a.meta.similarity === 'number'
-                            && t(` · Stimme ${String(a.meta.similarity).replace('.', ',')}`, ` · voice ${a.meta.similarity}`)}
+                            && t(` · Stimme ${decimal(a.meta.similarity)}`, ` · voice ${decimal(a.meta.similarity)}`)}
                           {a.meta.words_ok === true && t(' · Wörter ✓', ' · words ✓')}
                           {a.meta.words_ok === false && t(` · gehört: „${String(a.meta.heard ?? '')}“`,
                             ` · heard: “${String(a.meta.heard ?? '')}”`)}{' '}

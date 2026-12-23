@@ -273,17 +273,77 @@ IMAGE_MODELS: list[dict[str, Any]] = [
         ],
     },
     {
+        "id": "realvisxl-v5",
+        "name": "RealVisXL V5.0",
+        "kind": "image",
+        "family": "sdxl",
+        "workflow": "sdxl",
+        # Repo des Urhebers, feste Revision; dieselbe Datei wie auf Civitai (139562), sha256 6a35a7855770ae98…
+        "files": [{"repo": "SG161222/RealVisXL_V5.0", "revision": "ac93e0dda1f6d448cae19bbfab8c5e720a5e48bc",
+                   "file": "RealVisXL_V5.0_fp16.safetensors", "target": "checkpoints"}],
+        "size_gb": 6.46,
+        "vram_gb": 8,
+        "license": "CreativeML Open RAIL++-M",
+        "commercial_ok": True,
+        "best_for": "Fotos von Menschen auf jeder Karte, auch mit 8 GB und über Vulkan",
+        "features": {
+            "steps": 50,
+            "prompt_hint": (
+                "Mit „photo of …“ beginnen, dann Person oder Gegenstand, Kleidung, Ort, Licht und Objektiv, durch Kommas "
+                "getrennt und unter rund 55 Wörtern. Gewichtung wie (begriff:1.2) wirkt. Negativprompt laut Modellkarte: "
+                "„bad hands, bad anatomy, ugly, deformed, deformed eyes, deformed mouth“."),
+            "placeholder": (
+                "photo of an old fisherman in a yellow raincoat mending a net on a wooden pier, overcast morning light, "
+                "50mm lens, natural skin texture, sharp focus"),
+        },
+        "description": (
+            "SDXL-Feintuning von SG161222 mit dem Ziel Fotorealismus, seit 2024 viel genutzt. Als gewöhnlicher "
+            "SDXL-Checkpoint rechnet es auf jeder Karte, die NVAI-open kennt, auch über Vulkan auf älteren Radeons, "
+            "GeForce GTX und Intel Arc, und nimmt SDXL-LoRAs und ControlNets.\n\n"
+            "Gemessen auf der RTX 5060 Ti in 832 × 1216: mit den vorgewählten 50 Schritten rund 21 s, über Vulkan 38 s. Mit "
+            "28 Schritten (13 s) war in einem von drei Bildern eine Hand verformt, mit 50 in keinem.\n\n"
+            "Zum Inhalt schreibt der Hersteller, es könne „sfw and nsfw images of decent quality“ erzeugen, also Bilder mit "
+            "und ohne Nacktheit. Bei Schrift im Bild und langen Prompts bleibt es hinter den neueren Modellen zurück."
+        ),
+        "pros": [
+            "Fotorealistische Menschen auf jeder Karte, auch über Vulkan",
+            "Nur 6,5 GB, läuft auch auf Karten mit 8 GB",
+            "Voll LoRA-kompatibel zu SDXL",
+        ],
+        "cons": [
+            "Braucht 50 Schritte für saubere Hände",
+            "Erbt die SDXL-Schwächen bei Schrift und langen Prompts",
+            "Nicht für Gezeichnetes",
+        ],
+    },
+    {
         "id": "illustrious-xl",
         "name": "Illustrious XL v0.1",
         "kind": "image",
         "family": "sdxl",
         "workflow": "sdxl",
         "files": [{"repo": "OnomaAIResearch/Illustrious-xl-early-release-v0",
+                   "revision": "dca0dac303e6dc4b0c31d8001bc685b89b5d0204",
                    "file": "Illustrious-XL-v0.1.safetensors", "target": "checkpoints"}],
         "size_gb": 6.46,
         "vram_gb": 8,
         "license": "Fair AI Public License 1.0-SD",
         "commercial_ok": True,
+        "warning": (
+            "Der Hersteller rät davon ab, mit dem Modell Geld zu verdienen, und gibt auf Civitai den Verkauf der Bilder "
+            "nicht frei; die Lizenz selbst verbietet ihn nicht. Für ein verkauftes Spiel lieber ein Modell unter "
+            "Apache-2.0 nehmen."),
+        # Werte der Modellkarte (Euler a, 20 bis 28 Schritte, CFG 5 bis 7,5), hier nicht gemessen
+        "features": {
+            "sampler": "euler_ancestral", "scheduler": "normal",
+            "prompt_hint": (
+                "Danbooru-Tags, durch Kommas getrennt: Figur, Merkmale, Kleidung, Pose, Ort, dahinter „masterpiece, best "
+                "quality“. Negativprompt laut Modellkarte: „worst quality, comic, multiple views, bad quality, low "
+                "quality, lowres, bad anatomy, bad hands, signature, jpeg artifacts“."),
+            "placeholder": (
+                "1boy, old wizard, long white beard, blue robe, holding staff, stone library, candlelight, masterpiece, "
+                "best quality"),
+        },
         "best_for": "Stilisierte 2D-Assets, Charaktere, Anime-/Cartoon-Look",
         "description": (
             "Der Standard für stilisierte 2D-Kunst. Versteht Tag-basierte Prompts (Danbooru-Stil) "
@@ -1117,11 +1177,28 @@ IMAGE_MODELS: list[dict[str, Any]] = [
         "family": "sdxl",
         "workflow": "sdxl",
         "files": [{"repo": "LyliaEngine/Pony_Diffusion_V6_XL",
+                   "revision": "14885f1c01d7723bcbf676773def286c1fd733bc",
                    "file": "ponyDiffusionV6XL_v6StartWithThisOne.safetensors", "target": "checkpoints"}],
         "size_gb": 6.46,
         "vram_gb": 8,
-        "license": "CDLA-Permissive-2.0",
+        # Bis 1.9.16 „CDLA-Permissive-2.0“: das steht nur in der Kopfzeile des Spiegels, der Text der Karte nennt diese hier
+        "license": "Fair AI Public License 1.0-SD (modified)",
         "commercial_ok": True,
+        "warning": (
+            "Abgewandelte Fair AI Public License: Das Modell darf nicht auf Webseiten oder in Apps rechnen, die damit Geld "
+            "einnehmen; für kommerzielle Nutzung bittet der Hersteller um Rücksprache (Adresse auf der Modellkarte). Den "
+            "Verkauf erzeugter Bilder gibt er auf Civitai frei."),
+        # Werte der Modellkarte (Euler a, 25 Schritte), hier nicht gemessen
+        "features": {
+            "steps": 25, "sampler": "euler_ancestral", "scheduler": "normal",
+            "prompt_hint": (
+                "Mit „score_9, score_8_up, score_7_up, score_6_up, score_5_up, score_4_up“ beginnen, dann das Motiv in "
+                "kurzen Sätzen oder Tags. „rating_safe“ hält das Bild jugendfrei, „source_cartoon“ oder „source_anime“ "
+                "legt den Stil fest. Ein Negativprompt ist laut Modellkarte meist nicht nötig."),
+            "placeholder": (
+                "score_9, score_8_up, score_7_up, score_6_up, score_5_up, score_4_up, rating_safe, a red dragon curled "
+                "around a stone watchtower, snowy mountains, sunrise"),
+        },
         "best_for": "Charaktere und Kreaturen, ungefiltert, riesiges LoRA-Ökosystem",
         "description": (
             "Trotz des Namens ein breit einsetzbarer SDXL-Feintune und eine der meistgenutzten "
@@ -1130,7 +1207,7 @@ IMAGE_MODELS: list[dict[str, Any]] = [
             "kennen muss. Für stilisierte Charaktere, Kreaturen und Monster stark."
         ),
         "pros": [
-            "CDLA-Permissive-2.0 — eine der freizügigsten Lizenzen überhaupt",
+            "Erzeugte Bilder dürfen laut Hersteller verkauft werden",
             "Keine Inhaltsfilter",
             "Enormes LoRA-Ökosystem für Charaktere",
             "Nur 6,5 GB und ~8 GB VRAM",
@@ -1148,11 +1225,29 @@ IMAGE_MODELS: list[dict[str, Any]] = [
         "family": "sdxl",
         "workflow": "sdxl",
         "files": [{"repo": "Laxhar/noobai-XL-1.1",
+                   "revision": "814a274af2b8097c0828819d561ec74c7d0c6cea",
                    "file": "NoobAI-XL-v1.1.safetensors", "target": "checkpoints"}],
         "size_gb": 6.62,
         "vram_gb": 8,
-        "license": "Fair AI Public License 1.0-SD",
-        "commercial_ok": True,
+        # Bis 1.9.16 als kommerziell nutzbar geführt; Karte, Abschnitt II: „We prohibit any form of commercialization,
+        # including … model-generated products“
+        "license": "Fair AI Public License 1.0-SD (non-commercial)",
+        "commercial_ok": False,
+        "warning": (
+            "Nur nicht kommerziell: Der Hersteller verbietet jede Vermarktung des Modells und der damit erzeugten Bilder. "
+            "Für ein verkauftes Spiel ein Modell unter Apache-2.0 nehmen."),
+        # Werte der Modellkarte (Euler a, 25 bis 30 Schritte, CFG 5 bis 6), hier nicht gemessen
+        "features": {
+            "cfg": 5.5, "sampler": "euler_ancestral", "scheduler": "normal",
+            "prompt_hint": (
+                "Danbooru-Tags, durch Kommas getrennt: erst Anzahl und Figur („1boy“), dann Merkmale, Kleidung und Ort. "
+                "Mit „masterpiece, best quality, newest, absurdres, highres, safe“ beginnen; „safe“ hält das Bild "
+                "jugendfrei. Negativprompt laut Modellkarte: „worst quality, old, early, low quality, lowres, signature, "
+                "username, logo, bad hands, mutated hands“."),
+            "placeholder": (
+                "masterpiece, best quality, newest, absurdres, highres, safe, 1boy, old knight, full plate armor, "
+                "standing, castle courtyard, banner, cloudy sky"),
+        },
         "best_for": "Stilisierte 2D-Assets ohne Filter, breiteres Wissen als Illustrious",
         "description": (
             "Auf Illustrious aufgebaut und deutlich weiter trainiert. Kennt mehr Charaktere, "
@@ -1165,8 +1260,8 @@ IMAGE_MODELS: list[dict[str, Any]] = [
             "SDXL-kompatibel: LoRAs und ControlNets funktionieren",
         ],
         "cons": [
+            "Nur nicht kommerziell, auch die Bilder",
             "Tag-Syntax nötig (Danbooru-Stil)",
-            "Fair-AI-Lizenz verlangt, dass abgeleitete Modelle offen bleiben",
             "Nicht für Fotorealismus",
         ],
     },
@@ -1812,7 +1907,7 @@ LTX25_FEATURES: dict[str, Any] = {
     # und auf AMD aus Auswahl und Empfehlung.
     "int8_attention": True, "min_compute": {"int8_attention": 7.5},
     # Entwurf und Final (27.11.2026): schnell im Standardweg prüfen (5 s 1280 × 704 ~76 s), den besten Take mit
-    # gleichem Seed final in 1080p DFR (5 s ~330 s auf 16 GB mit INT8-Attention, 30.11.)
+    # gleichem Seed final in 1080p DFR (5 s ~240 s auf 16 GB mit INT8-Attention, 30.11.)
     "draft_final": {"draft": {"w": 1280, "h": 704, "quality": "standard"},
                     "final": {"w": 1920, "h": 1088, "quality": "dfr"}},
     "prompt_hint": (
@@ -3335,6 +3430,56 @@ _variant(
     pros=["Apache-2.0, ohne Umsatzgrenze verkaufbar", "Volle Genauigkeit, passt in 16 GB"],
     cons=["Fast doppelt so groß wie INT8", "Auf Radeons noch wenig getestet"],
 )
+# Kromoss (seit 1.10.0): MOSS-Image, vollständig nachtrainiert. Nur der Diffusionsteil wechselt, Text-Encoder und VAE sind
+# Datei für Datei die von MOSS-Image. Feste Revision; sha256 25adb080a562b0f4… (INT8) und 9aaf2388ea79a4fc… (bf16)
+_KROMOSS = ("lodestones/Kromoss", "6aa0ae3503a073dc1b23d506a188972cc3cb8972")
+_variant(
+    IMAGE_MODELS, "moss-image-sft-int8", "kromoss-int8",
+    {"diffusion_models/moss_image_sft_int8_convrot.safetensors":
+        (_KROMOSS[0], "diffusion_models/kromoss_int8_convrot_OPD-priming.safetensors")},
+    name="Kromoss (INT8, 50 Schritte)", size_gb=13.0, model_gb=5.41, vram_gb=12,
+    best_for="MOSS-Image, freier nachtrainiert: Fotos und Zeichnungen unter Apache-2.0",
+    description=(
+        "MOSS-Image, vollständig nachtrainiert von lodestones, wo auch Chroma entstanden ist (Fassung 3, „OPD-priming“, "
+        "November 2026). Bauweise, Text-Encoder und VAE sind dieselben wie bei `moss-image-sft-int8`: Wer das schon "
+        "geladen hat, lädt nur 5,4 GB dazu. Trainiert mit 1024 Pixeln, deshalb ist hier 1 MP vorgewählt; 50 Schritte und "
+        "cfg 3 wie beim Original.\n\n"
+        "Gemessen auf der RTX 5060 Ti: rund 45 s je Bild mit 1 MP. Im Vergleich mit MOSS-Image (Tischler am Hobel, je zwei "
+        "Seeds) blieb der Kopf wie verlangt ganz im Bild, MOSS-Image schnitt ihn beide Male an; Hände und Werkzeug gelangen "
+        "MOSS-Image besser.\n\n"
+        "Zum Inhalt sagt die Modellkarte nichts. Laut Nutzern erzeugt es Nacktheit, aber deutlich weniger zuverlässig als "
+        "Chroma. Ohne eigenen Negativprompt gilt der von MOSS-Image, und der enthält „nsfw“; ein eigener ersetzt ihn. "
+        "Beim eigenen Ausbau schreibt der Text-Encoder den Prompt um: Soll er wörtlich gelten, den Ausbau "
+        "abschalten."),
+    pros=[
+        "Apache-2.0: Bilder ohne Umsatzgrenze verkaufbar",
+        "Teilt Text-Encoder und VAE mit MOSS-Image, dann nur 5,4 GB zusätzlich",
+        "Versteht ganze Sätze, Stichwörter und Layouts als JSON",
+    ],
+    cons=[
+        "Hände und Werkzeug im Test weniger sauber als mit MOSS-Image",
+        "Nur Text zu Bild: keine Referenzbilder, keine Maske, keine LoRAs in NVAI-open",
+        "Für reine Schrift und Plakate bleibt MOSS-Image SFT die erste Wahl",
+    ],
+)
+_variant(
+    IMAGE_MODELS, "moss-image-sft-bf16", "kromoss-bf16",
+    {"diffusion_models/moss_image_sft_bf16.safetensors":
+        (_KROMOSS[0], "diffusion_models/kromoss_bf16_OPD-priming.safetensors")},
+    name="Kromoss (bf16, für AMD Radeon)", size_gb=17.75, model_gb=10.16, vram_gb=14,
+    best_for="Kromoss auf AMD Radeon (bf16, passt in 16 GB)",
+    description=(
+        "Dasselbe Modell wie `kromoss-int8` in voller bf16-Fassung (10,2 GB): rechnet auf jeder Radeon ohne Sonderkernel "
+        "und passt in 16 GB. Text-Encoder und VAE wie bei MOSS-Image; 50 Schritte, cfg 3.\n\n" + _AMD_NOTE),
+    pros=["Apache-2.0, ohne Umsatzgrenze verkaufbar", "Volle Genauigkeit, passt in 16 GB"],
+    cons=["Fast doppelt so groß wie INT8", "Auf Radeons noch wenig getestet"],
+)
+for _m in IMAGE_MODELS:
+    if _m["id"].startswith("kromoss-"):  # mit 1024 Pixeln trainiert: ohne die 2-MP-Formate von MOSS-Image
+        _m["features"] = {**_m["features"], "sizes": []}
+        for _f in _m["files"]:
+            if _f["repo"] == _KROMOSS[0]:
+                _f["revision"] = _KROMOSS[1]
 _variant(
     UPSCALE_MODELS, "seedvr2-7b-int8", "seedvr2-7b-fp8",
     {"diffusion_models/seedvr2_7b_int8_convrot.safetensors":
@@ -3737,12 +3882,14 @@ RECOMMENDED: dict[str, dict[str, Any]] = {
     "krea2-turbo-nvfp4": {"size": [1408, 1408]},
     "krea2-turbo-int8": {"size": [1408, 1408]},
     "moss-image-sft-int8": {"size": [1408, 1408]},
+    "kromoss-int8": {"size": [1024, 1024]},  # mit 1024 Pixeln trainiert
+    "kromoss-bf16": {"size": [1024, 1024]},
     # Jeveration kennt nur 512²; acht Entwürfe (die Höchstzahl) in gut zwei Sekunden, dann einen fertigstellen
     "jeveration": {"size": [512, 512], "batch_size": 8},
     # HiDream-O1 ist auf rund 4 MP trainiert, darunter laut Hersteller deutlich schlechter
     "hidream-o1-dev-fp8": {"size": [2048, 2048]},
     "hidream-o1-fp8": {"size": [2048, 2048]},
-    # LTX-2.5: 1080p mit DFR, gemessen Gesicht und Stoff über den ganzen Clip scharf (5 s: rund 330 statt 160 s)
+    # LTX-2.5: 1080p mit DFR, gemessen Gesicht und Stoff über den ganzen Clip scharf (5 s: rund 240 statt 160 s)
     "ltx25-distilled-nvfp4": _LTX25_BEST,
     "ltx25-distilled-int8": _LTX25_BEST,
     "ltx25-distilled-w4a8": _LTX25_BEST,
@@ -3820,9 +3967,14 @@ _VK_SDXL = ("Läuft über Vulkan (stable-diffusion.cpp). Auf einer Vergleichskar
             "mit 28 Schritten in rund 1 min; langsamere Karten brauchen länger.",
             "Runs through Vulkan (stable-diffusion.cpp). On a comparison card without matrix units: 1024 × 1024 "
             "with 28 steps in about 1 min; slower cards take longer.")
+# RealVisXL rechnet vorgewählt 50 Schritte (mit 28 war 1 von 6 Händen verformt, 23.12.2026)
+_VK_REALVIS = ("Läuft über Vulkan (stable-diffusion.cpp). Die vorgewählten 50 Schritte dauern fast doppelt so lange wie die 28 "
+               "der anderen SDXL-Modelle; für Entwürfe reichen 28.",
+               "Runs through Vulkan (stable-diffusion.cpp). The preselected 50 steps take almost twice as long as the 28 of "
+               "the other SDXL models; 28 are enough for drafts.")
 VULKAN_GOOD: dict[str, tuple[str, str]] = {
     "juggernaut-xl-v9": _VK_SDXL, "sdxl-base": _VK_SDXL, "illustrious-xl": _VK_SDXL, "pony-v6-xl": _VK_SDXL,
-    "noobai-xl-v1.1": _VK_SDXL,
+    "noobai-xl-v1.1": _VK_SDXL, "realvisxl-v5": _VK_REALVIS,
 }
 # Vorwahl auf diesen Karten (Nutzer 22.11.: „erstelle recomended settings und modell vorauswahl für vulkan karten“, „in
 # generieren und studio“): features.recommended und default_frames (Generieren setzt sie beim Modellwechsel, Studio und

@@ -22,7 +22,7 @@ it; for children, their parents decide.
 
 ## What you need
 
-NVAI-open 1.9.16 or later and four models, about 64 GB together:
+NVAI-open 1.10.0 or later and four models, about 64 GB together:
 
 | Model | Its job here | Download |
 |---|---|---|
@@ -41,17 +41,18 @@ by itself. FLUX 3 and LTX-2.5 need a free Hugging Face account that has accepted
 |---|---|---|
 | One character: description, two main images, two close-ups | 1:15 min | about 1:30 min |
 | Two start images for a scene | 2 to 3:15 min | 2 to 4 min |
-| Draft of a clip | 1:30 to 1:50 min | about 2 min |
-| Final clip in 1080p | about 5:15 min | 6 to 8 min |
+| Draft of a clip | about 1:25 min | about 2 min |
+| "⇧ Final" in 1080p from the draft | about 4 min | 5 to 6 min |
 | One sentence of the narrator / 14 s of music | 3 to 9 s / 8 s | 5 to 15 s |
-| **The whole example** (3 characters, 4 scenes), computing only | 45 min | about an hour |
+| **The whole example** (3 characters, 4 scenes), computing only | about 40 min | about 50 min |
 
 "Estimated" means calculated from the measured times and the speed of the card. The first job after a start takes about
 a minute longer, because the model has to be loaded first. You have a laptop like that? Read the
 [tips for it](#a-laptop-with-16-gb-of-graphics-memory-and-32-gb-of-ram) before you start.
 
 <a name="production-time"></a>
-**Production time of the example** (RTX 5060 Ti, measured)
+**Production time of the example** (RTX 5060 Ti, measured with 1.9.16; since 1.10.0 a final clip takes about 4 instead of
+5:15 minutes)
 
 | What | Computing time |
 |---|---|
@@ -93,9 +94,11 @@ From now on every character, every start image and every clip gets this style. D
 In the same panel, click **Open character sheets →** under **Character cards**. For each person:
 
 1. Click **＋ Character** and enter the name.
-2. Click **Upload photo …**. Good is a sharp photo from the front with even light, both eyes visible, only this one
+2. Choose **Gender** and enter the **Age in years**. Both go into every prompt; without them the model guesses, and in
+   animated styles a father easily becomes a boy.
+3. Click **Upload photo …**. Good is a sharp photo from the front with even light, both eyes visible, only this one
    person in it.
-3. Click **Describe from the photo**. A few seconds later the description is there. Read it: what the photo does not
+4. Click **Describe from the photo**. A few seconds later the description is there. Read it: what the photo does not
    show, mostly trousers and shoes, is made up to match. Correct it if you like; the clothes then stay the same in the
    whole film.
 
@@ -106,11 +109,14 @@ In the same panel, click **Open character sheets →** under **Character cards**
 1. At **Main image**, click **Generate (2)**. You get two suggestions. Double-click one to see it large, click it to
    choose it. Take the one in which you recognize the person at once; if there is none, click **Generate again (2)**.
 2. At **Close-up**, click **Generate (2)** as well. The main image and the close-up carry the face into the film.
-3. The other views are only needed when a scene shows the person that way. The example needs **Back** for one scene.
+3. The other views are only needed when a scene shows the person that way. The example needs **Back view** for one scene.
 
 ![Main image with two suggestions, the first is chosen, and the close-up](images/animated-film-views.jpg)
 
 Do this for everybody before you go on, then compare the main images: heads and eyes should have about the same size.
+
+A character needs other clothes for one scene, such as pajamas? **Variant …** on its card makes a second card with the
+same face; the first one stays as it is ([how it works](CHARACTER_CARDS.md#a-new-card-from-an-existing-one)).
 
 ## Step 5: write the scenes
 
@@ -118,7 +124,7 @@ Back in the **Studio**, for each scene:
 
 1. Click **+ Scene** and write in one or two sentences what happens, in any language.
 2. Below the prompt, click the **cards** of everybody who is seen. Face, hair and clothes come from there. For a shot
-   from behind, choose the view **Back** and switch the others off.
+   from behind, choose the view **Back view** and switch the others off.
 3. Click **Expand prompt**. A few seconds later your idea stands there in English and in the right order. Read it,
    correct it and take out what you do not want.
 4. Open **Advanced settings** and set **Duration (s)** to **3.5**.
@@ -168,7 +174,8 @@ The timeline has a lane for each below the pictures.
 1. Right-click the lane **Voice** below the first scene and choose **New scene here**. Type the sentence and describe the
    voice once: "A warm, calm storyteller, a woman of about fifty, gentle and clear, as if reading a bedtime story."
    Click **Generate** and listen. The same description sounds different every time, so repeat it until you like the
-   voice.
+   voice. Or read the story yourself: under **Voice** choose **from a recording**, record 8 to 10 seconds with the
+   microphone and type what you said; all sentences are then spoken in that voice.
 2. Add one sentence per scene the same way. Under **Voice** choose **same as scene …** and the first sentence. 3.5 seconds
    carry about ten words.
 3. Right-click the lane **Music** and choose **New scene here**; it gets as long as the film. One sentence is enough:
@@ -179,21 +186,23 @@ The timeline has a lane for each below the pictures.
 ## Step 8: the whole film as a draft
 
 1. Click an empty spot in the timeline. In the project panel on the right, set **Quality of the video scenes** to
-   **Draft**. The clips then come out small (1280 × 704) and in a third of the time.
+   **Draft**. Every clip then computes only its first stage, in a third of the time: motion, camera and sound are already
+   those of the finished film, only the picture is still soft.
 2. Click the green button at the top. It always knows the next step: first **Generate … scenes**, which makes all clips
    and everything that is still missing, then **Put everything into the edit**.
-3. Press the space bar and watch the film. Does the action fit? Do the faces stay the same? If a scene does not work,
-   click it, change the prompt and click **Generate again**; the others stay as they are.
+3. Press the space bar and watch the film. Does the action fit, does everybody look where they should, does it sound
+   right? If a scene does not work, click it, change the prompt and click **Generate again**; the others stay as they are.
+   Do not judge faces and fine detail yet, they only become sharp in the next step.
 
-![The green button after the draft: "Render 4 drafts as final"](images/animated-film-draft.jpg)
+![The green button after the draft: "Finalize 4 drafts"](images/animated-film-draft.jpg)
 
 ## Step 9: final pictures and export
 
-1. If the draft is right, click the green button again: **Render … drafts as final**. Every clip is computed once more
-   in 1080p with much finer detail and takes the place of its draft in the edit. Start image and mood stay, the movement
-   is similar but not identical, so watch every clip once more.
-2. A final clip has a flaw that its draft did not have? Click the scene, adjust the prompt and click **Generate again**:
-   it comes in the final size at once. Then click **Keep take …** at the better one and **Put into the edit** at the top.
+1. If the draft is right, click the green button again: **Finalize … drafts**. Every clip continues from its draft: the
+   same motion, the same camera, the same sound, now sharp in 1080p. It takes the place of its draft in the edit. Watch
+   every clip once more, above all the faces.
+2. A clip has a flaw? Click the scene, adjust the prompt and click **Generate again**. Then click **Keep take …** at the
+   better one and **Put into the edit** at the top.
 3. The green button now says **Export · YouTube 1080p**. Half a minute later the film is ready as an MP4, with the
    subtitles as an SRT file next to it. The volume is evened out, and the music gets quieter while the narrator speaks.
 
@@ -203,8 +212,8 @@ The timeline has a lane for each below the pictures.
 the same file. The copy has all cards with their pictures; delete its scenes and write new ones.
 
 **A longer film:** first write the story as a list of pictures, one sentence per scene and as few places as possible. On
-a laptop like the one below, a scene of 3.5 seconds takes about 12 minutes from the start image to the final clip, a
-minute of film about three and a half hours. Most of that is waiting; the final clips can run overnight.
+a laptop like the one below, a scene of 3.5 seconds takes about 10 minutes from the start image to the final clip, a
+minute of film about three hours. Most of that is waiting; the final clips can run overnight.
 
 ## A laptop with 16 GB of graphics memory and 32 GB of RAM
 
@@ -216,13 +225,13 @@ picks the right versions there: INT8 for FLUX 3 and W4A8 for LTX-2.5. The NVFP4 
 - **Free memory first:** close games, browser tabs with videos and other large programs. In 1080p, LTX-2.5 needed about
   34 GB of RAM on a test computer with 64 GB. With 32 GB, Windows moves a part to the page file, which works but takes
   time; how much has not been measured yet. Leave the page file on "automatic", on an SSD with 50 GB of free space.
-- **Scenes of up to 3.5 seconds:** with a start image, the Studio computes 1.4 seconds of lead-in on top, and in 1080p the
-  graphics memory is full after that. Two short shots tell more than one long one anyway.
-- **Draft first, final overnight:** four final clips take about half an hour. Windows stays awake while NVAI-open
+- **Scenes of up to 7 seconds:** with a start image, the Studio computes 1.4 seconds of lead-in on top, and in 1080p 16 GB
+  of graphics memory hold about 8.5 seconds in one go. Two short shots tell more than one long one anyway.
+- **Draft first, final overnight:** four final clips take about 20 to 25 minutes. Windows stays awake while NVAI-open
   computes; leave the lid open.
-- **If a final clip crawls or stops with a memory error:** switch on **Memory headroom** in the menu of the memory
-  display and start again. If that is not enough, set the quality to **Faster** instead of **Best**: 1080p without the
-  extra detail pass, in about half the time.
+- **If a final clip crawls or stops with a memory error:** close other programs that use the graphics card, shorten the
+  scene or set the quality to **Faster** instead of **Best**: 1080p without the extra detail pass, in about two thirds of
+  the time.
 
 ## When something does not look right
 
@@ -235,7 +244,7 @@ picks the right versions there: INT8 for FLUX 3 and W4A8 for LTX-2.5. The NVFP4 
 | Something is in the start image too early | Move it into a sentence that starts with "Then …". |
 | Something important is covered | Say where it is: "floats above their heads, completely visible". |
 | Something appears that nobody ordered when the camera moves | Say what the camera will show, or let it stay still. |
-| A face on the back of the head | Choose only the view "Back" for this scene. |
+| A face on the back of the head | Choose only the view "Back view" for this scene. |
 | Small faces look smeared | Closer shot or fewer people, or show them from behind. |
 | Hands smear | Slower, calmer action; hands that hold or touch something. |
 | The clip talks by itself | End the "Sound: …" sentence with "no speech". |

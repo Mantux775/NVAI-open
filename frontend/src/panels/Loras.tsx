@@ -131,7 +131,7 @@ function OwnLoras({ models, onChanged }: { models: ModelInfo[]; onChanged: () =>
                     {m.trained ? <> · {t(`selbst trainiert: Epoche ${m.trained.epoch}, ${m.trained.images ?? '?'} Bilder`, `trained here: epoch ${m.trained.epoch}, ${m.trained.images ?? '?'} images`)}</> : null}
                   </span>
                 </div>
-                <button className="btn small" onClick={() => setEditing(m.id)}>{t('Bearbeiten', 'Edit')}</button>
+                <button className="btn small" onClick={() => setEditing(m.id)}>{t('Bearbeiten', 'Edit …')}</button>
                 {deleting === m.id ? (
                   <>
                     <button className="btn small danger-text" onClick={() => remove(m)}>{t('Wirklich löschen', 'Really delete')}</button>

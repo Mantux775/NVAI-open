@@ -110,20 +110,11 @@ def state() -> dict[str, Any]:
 
 
 def headroom_supported() -> bool:
-    """Speicherreserve (seit 1.9.5) anbieten: ComfyUI rechnet mit CUDA/ROCm, und die Karte hat bis 16 GB (darüber lief
-    nichts Gemessenes über); eine schon eingestellte Reserve bleibt abschaltbar."""
-    from . import comfy, hardware
-    if comfy.headroom_gb() is not None:
-        return True  # eingestellt: immer abschaltbar
-    if gpu.cpu_mode() is not None or gpu.vendor() == "amd":
-        # Radeon: ungemessen, und ComfyUI läuft dort mit eigenen Speichervorgaben (--disable-pinned-memory, kleiner
-        # HIP-Cache); LTX-2.5 rechnet auf Radeons in 720p ohne DFR (registry._radeon_presets), wofür die Reserve gedacht ist
-        return False
-    try:
-        vram = hardware.profile().get("vram_gb")
-    except Exception:  # noqa: BLE001 - ohne Karte kein Schalter
-        vram = None
-    return bool(vram and vram <= 16.5)
+    """Speicherreserve (1.9.5) zeigen: nur noch, wo sie eingestellt ist, damit man sie ausschalten kann. Seit 1.10.0 hält
+    NVAILTXTimesteps die Zeitwerte klein, DFR in 1080p passt auch ohne sie (5 s: 262 s ohne, 271 s mit 2 GB Reserve), und
+    Bilder rechnen mit ihr rund 9 % langsamer. Nach dem Ausschalten bleibt sie sichtbar, bis ComfyUI neu gestartet ist."""
+    from . import comfy
+    return comfy.headroom_gb() is not None or (comfy.headroom_just_off and comfy.restart_pending)
 
 
 def headroom_state() -> dict[str, Any]:

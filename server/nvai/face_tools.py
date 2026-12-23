@@ -33,6 +33,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 # Mit python -I fehlt der eigene Ordner in sys.path; outpaint_align.py liegt daneben.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import upright as up  # noqa: E402
 from outpaint_align import measure, refine  # noqa: E402
 
 SIDE = 1024          # Arbeitsgröße des Modells für den Kopfausschnitt
@@ -449,11 +450,11 @@ def frame(video: str, seconds: float, width: int, out: str) -> dict[str, Any]:
     import av
     with av.open(video) as c:
         st = c.streams.video[0]
-        fps = float(st.average_rate or 24)
+        fps, zero = float(st.average_rate or 24), up.start(c)
         pick, n = None, 0
         for fr in c.decode(video=0):
             pick = fr
-            if fr.time is not None and fr.time >= seconds - 0.5 / fps:
+            if fr.time is not None and fr.time - zero >= seconds - 0.5 / fps:
                 break
             n += 1
         if pick is None:

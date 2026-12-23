@@ -65,7 +65,7 @@ FILM FROM AN IDEA (studio_*)
 Ask only what changes the plan (length, format, look, who speaks), plan one scene of 3-5 s per shot and show the plan. \
 People who return get a character card (cast_generate; one style for all cards and scenes). studio_start_image makes the \
 start images from the cards, the user picks, studio_generate renders, view_asset checks, edit.conform lays the takes into \
-the edit. A project at video_quality "draft" renders quick takes; studio_generate(final=True) then renders the approved ones.
+the edit. A project at video_quality "draft" renders only the first stage of each clip; studio_generate(final=True) finishes them.
 
 ONLY THE USER
 - Downloads of several GB: ask first, with size and license. Gated models (FLUX 3, LTX-2.5) need the user's own Hugging \
@@ -104,13 +104,13 @@ OVERVIEW = (
         "Unity or Blender. A call that runs too long (video: 65 min of render time, others 30 min; "
         "queue time does not count) returns pending=true with a job_id instead: the job keeps "
         "running, never submit it again, call job_status(job_id, wait_s=600) until it is done. For "
-        "long video renders (1080p dfr: 5-25 min) or several clips in a row, use "
+        "long video renders (1080p dfr: 4-9 min) or several clips in a row, use "
         "generate_video(wait=False) and job_status. A job that was stopped, crashed or cut off by a restart comes "
         "back with resumable=true: resume_job(job_id) continues long videos after the last saved stage (LTX-2.5, "
         "Wan 2.2 A14B) and reruns anything else with the same settings and seed, instead of a new job. "
         "Graphics memory: before a long video on a card with up to 16 GB, NVAI-open stops idle voice and 3D workers "
-        "and frees the memory of models that ran before (since 1.9.11; after start images the first 1080p clip "
-        "otherwise took 12.7 instead of about 9 minutes, because Windows moved graphics memory into system RAM). "
+        "and frees the memory of models that ran before (since 1.9.11; otherwise Windows moves graphics memory into "
+        "system RAM and the clip crawls). "
         "health().gpu_now shows load and power right now: swapping=true (full load at low power) means the running "
         "job crawls; finished jobs carry meta.gpu_swap_s. Call free_vram() before a long run you start after other "
         "work on the card. "
@@ -121,10 +121,17 @@ OVERVIEW = (
         "MiniMax H3 computes with tela on NVIDIA RTX 30/40/50 by default (compute_engine(minimax_engine=...)). Best picture "
         "since 1.9.15: quality='refine', preselected where features.refine is true: motion and sound at 1280x704, then "
         "NVIDIA's refiner at 1920x1056, 5.2 s in 6:35 min on an RTX 5060 Ti (features.missing.refine: offer its two extra "
-        "files, 4.5 GB). Draft: width=1344, height=768, one pass, 4:26 min with NVFP4 (optional file tela_nvfp4, RTX 50) or "
+        "files, 4.5 GB). One pass: width=1344, height=768, 4:26 min with NVFP4 (optional file tela_nvfp4, RTX 50) or "
         "5:06 min with INT8; RTX 30/40 with 32 GB of system RAM or less: optional file tela_int4 (not measured). A take the "
         "user approved: finalize_video(asset_id), finer skin, hair and fabric with the same motion, lips and sound, about "
-        "4:20 min. It suits calm shots with large faces "
+        "4:20 min. "
+        "DRAFT, THEN FINAL (since 1.10.0, where features.draft_stage is true: LTX-2.5, MiniMax H3 with 'refine'): "
+        "generate_video(draft=True) computes only the first stage of the finished clip, a soft picture with the real motion, "
+        "framing and sound; finalize_video(asset_id) goes on from exactly there. Both together take hardly longer than the "
+        "direct way (RTX 5060 Ti: LTX-2.5, 5 s at 1920x1088 with DFR: draft 84 s, final 232 s, direct 240 s; MiniMax H3, 5.2 s at "
+        "1920x1056: 303, 161, 418 s), so render "
+        "several drafts, let the user choose, finish only the chosen one. "
+        "MiniMax H3 suits calm shots with large faces "
         "(about 200 px and up) and speech; its prompt goes out in MiniMax's own format (integrated_multimodal_description "
         "with [Shot 1], speakers as (S1), spoken words in <d>[English] ...</d>, overall_soundscape, non_diegetic_music): "
         "since 1.9.14 generate_video converts a plain prompt by itself (minimax_format); that gave sharper faces at no extra "
@@ -288,7 +295,7 @@ OVERVIEW = (
         "In a gymnastics test the body stayed anatomically right where LTX-2.5 smeared it.\n"
         "Prefer the higher quality and say so: final videos at 1920x1088 (5 s in ~160 s, about "
         "twice 720p), start images in that size too, and quality='dfr' when the model's "
-        "features.dfr is true (detail stays sharp over the whole clip, about twice the time; not "
+        "features.dfr is true (detail stays sharp over the whole clip, about 1.5 times the time: ~240 s; not "
         "with an end image or loop). On an AMD Radeon keep what features.recommended says instead (LTX-2.5 "
         "in 1280x704 without dfr: 5 s take about 6 minutes on an RX 9060 XT, a 1080p run crashed Windows "
         "there). If the face has to stay recognizable "
@@ -360,12 +367,12 @@ OVERVIEW = (
         "ANIMATED FILM FROM PHOTOS (since 1.9.16): each person gets a character card with one of twelve styles "
         "(guide('studio') lists them; the project setting style covers the scenes too), cast_generate draws the main image "
         "from the photo and the views from the main image, studio_start_image puts several cards into one picture. A project "
-        "at video_quality 'draft' renders quick takes at 1280x704; studio_generate(final=True) renders the approved ones at "
-        "full quality with the same seed and swaps them into the edit.\n\n"
+        "at video_quality 'draft' renders only the first stage of every clip; studio_generate(final=True) finishes the "
+        "approved ones from there, the same motion and sound in full quality, and swaps them into the edit.\n\n"
         "STUDIO: studio_* tools build a whole video in a project with two timelines: a composition of scenes "
         "(prompt, model, duration on the lanes video/voice/music/sfx) with markers, and an edit with real clips "
         "on V1/V2/A1/A2. From an idea: ask only what changes the plan (length, format, look, who speaks, music), "
-        "plan one scene of 4-5 s per shot (at 1080p on 16 GB, 6 s took 20 min) and show the plan; make start images first for people and recurring looks "
+        "plan one scene of 4-5 s per shot (on 16 GB up to 8 s at 1080p fit) and show the plan; make start images first for people and recurring looks "
         "(FLUX 3 or Krea 2, batch_size=4, the same person via reference_asset_ids; photo-real ones end with 'The "
         "picture fills the whole frame from edge to edge.'), or put the project's character cards on the scene "
         "(params.characters, params.cast_views) and call studio_start_image, which picks the model that keeps them "
@@ -385,11 +392,14 @@ OVERVIEW = (
         "scene id: same voice as its take; that scene is generated first), voice_asset_id/voice_text, language (code: 'en', 'de' ...); "
         "a voice scene takes the length of its take. Characters (studio_command character.add): a LoRA for the look "
         "(from_lora=<LoRA id> makes one from a LoRA the user trained or added, with its picture, description and "
-        "strength) plus a voice; image/video scenes list them in "
+        "strength; variant={of: <card id>, ...} makes one from another card: the same person in other clothes, the same "
+        "car in another color, or a matching new one, see cast_generate; since 1.10.0 from_card={project, id} copies a finished "
+        "card of another project with its pictures, LoRAs and voice, voice_card={project, id} only its voice, ids from "
+        "studio_get of that project) plus a voice; image/video scenes list them in "
         "params.characters, voice scenes speak with params.character, and a video scene with params.audio_from "
         "(a voice scene) speaks that line with the character's voice while LTX-2.5 moves the lips. "
         "A scene added without model_id gets the best downloaded model of its lane (LTX-2.5, Qwen3-TTS, Stable "
-        "Audio 3, Stable Audio Open), and studio_get lists 'hints' per scene (longer than 6 s at 1080p on 16 GB, "
+        "Audio 3, Stable Audio Open), and studio_get lists 'hints' per scene (too long for this card's memory, "
         "a character without a start image, a prompt not in English, a voice line under a video with its own "
         "sound): follow them before generating. "
         "Markers of kind 'ai' that are not done are tasks from the user: do them and mark them "
@@ -398,7 +408,7 @@ OVERVIEW = (
         "MUSIC VIDEO to the user's own song (read guide('music_video') first, the full recipe from a finished "
         "clip): studio_song(action='add', project_id=..., path=<the user's audio file>) uploads the song, lays it on "
         "A1, measures tempo, bars and the cut grid and starts splitting off the vocals; put every scene on whole grid "
-        "units of 2-4 s (the 1.4 s lead-in is rendered on top; over about 5 s at 1080p runs out of 16 GB). Scenes where someone sings with "
+        "units of 2-4 s (the 1.4 s lead-in is rendered on top). Scenes where someone sings with "
         "the mouth visible get params.song_sync=true (LTX-2.5 receives that part of the song plus the 1.4 s lead-in "
         "as its sound, lips, breath and head follow it; plan the face large: close-up or medium, eyes 70 px apart or "
         "more at 1080 rows); band, dance and action scenes get params.song_sync='backing' (the same excerpt without "
@@ -407,9 +417,8 @@ OVERVIEW = (
         "studio_command('edit.song_sync') once: it measures every clip's own sound against the song and shifts the "
         "in-point until lips and beats line up (a clip that rebuilt the song scores about 0.99; an in-point set by "
         "hand stays unless you pass clips=[id]). With a start image the Studio renders 1.4 s more (the lead-in "
-        "the edit skips), and on cards with up to 16 GB a 1080p clip over about 5 s runs out of graphics memory (5.7 s "
-        "took 13-16 min, up to 5 s 3-5 min): keep scenes with a start image to about 3.6 s there; the scene hints "
-        "say so. On an AMD Radeon (health().hardware) make the project 1280x720 with video_quality 'standard' (the "
+        "the edit skips); the scene hints say when a scene is too long for the graphics memory (features.mp_frames: 16 GB "
+        "hold 8 s at 1080p with DFR). On an AMD Radeon (health().hardware) make the project 1280x720 with video_quality 'standard' (the "
         "assistant does both; 5 s at 720p took about 6 minutes on an RX 9060 XT, a 1080p run crashed Windows) and keep "
         "the same scene lengths; estimate() is rough there, tell the user. Up to 1.9.4 song clips were rendered 1.33 s "
         "too long (the lead-in twice), which cost Radeons the most time. Use only songs "
@@ -509,8 +518,52 @@ def _tool() -> Any:
     return register
 
 
+NOT_RUNNING = ("NVAI-open is not running: nothing answers at {url}. Ask the user to start it (Start menu: NVAI-open), then "
+               "call this tool again. No tool can start it.")
+_found = False  # Adresse des Servers geprüft? Nach einem Verbindungsfehler wieder False.
+
+
+class _Client(httpx.AsyncClient):
+    """httpx.AsyncClient, der bei nicht laufendem Server sagt, was zu tun ist. Bis 1.9.16 las ein Agent nur „All connection
+    attempts failed“ und wusste nicht, dass NVAI-open aus ist."""
+
+    async def send(self, request: httpx.Request, **kw: Any) -> httpx.Response:
+        global _found
+        try:
+            return await super().send(request, **kw)
+        except httpx.ConnectError as e:
+            _found = False
+            raise httpx.ConnectError(NOT_RUNNING.format(url=API), request=request) from e
+
+
+async def _answers(url: str) -> bool:
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as c:
+            r = await c.get(f"{url}/api/version")
+        return r.status_code == 200 and r.json().get("name") == "NV-AI"
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return False
+
+
+async def _find_server() -> None:
+    """Aus dem Repo gestartet, und auf dem eigenen Port läuft nichts: die installierte Fassung auf diesem Rechner nehmen.
+    Der eigene Port geht vor, ebenso NVAI_API_URL und NVAI_PORT. Beide Ports zugleich fragen: Windows braucht für einen Port,
+    an dem nichts läuft, zwei Sekunden."""
+    global API, _found, _server_asset_dir
+    other = None if IN_SERVER or os.getenv("NVAI_API_URL") or os.getenv("NVAI_PORT") else config.other_port()
+    if other is not None:
+        urls = [f"http://127.0.0.1:{config.API_PORT}", f"http://127.0.0.1:{other}"]
+        found = await asyncio.gather(*(_answers(u) for u in urls))
+        url = next((u for u, ok in zip(urls, found) if ok), urls[0])
+        if url != API:
+            API, _server_asset_dir = url, None
+    _found = True
+
+
 async def _client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(base_url=API, timeout=60.0)
+    if not _found:
+        await _find_server()
+    return _Client(base_url=API, timeout=60.0)
 
 
 # Wie lange ein blockierender Aufruf wartet (seit 28.10.2026). Die Uhr fuer die Rechenzeit laeuft ab dem Start
@@ -1272,6 +1325,7 @@ async def generate_image(
         image_asset_id: Existing image as a starting point (img2img, with denoise). With
             FLUX 3 it becomes the first reference instead.
         denoise: Only with image_asset_id: 0.3 gentle, 0.6 noticeable, 1.0 discards everything.
+            Leave the seed free then; the source image's own seed is counted on by 1000 (grain).
         mask_asset_id: Only with image_asset_id: mask (white = generate anew, black =
             keep) as an uploaded asset. With denoise=1.0 this is inpainting. With
             flux3-klein-nvfp4 the server marks the area grey, lets FLUX 3 fill it from the
@@ -1437,28 +1491,34 @@ async def finalize_video(
     wait: bool = True,
     ignore_busy_gpu: bool = False,
 ) -> dict[str, Any]:
-    """Finalizes a MiniMax H3 clip made with quality='refine' (since 1.9.15): the best picture for a take that is
-    already approved.
+    """Finishes a draft, or refines a finished MiniMax H3 clip once more.
 
-    Such a clip keeps the latent of its first pass (meta.latent). This runs only the second pass again, with the full
-    steps of NVIDIA's refiner: finer skin, hair, fabric and background than the default. Motion, timing and sound stay.
-    The full steps nearly freeze the mouth and the eyelids, so both are taken from the clip itself (lips=True, CPU only).
-    Measured on an RTX 5060 Ti, 5.2 s at 1920x1056: 3:48 min for the pass and about 30 s for the lips.
-    Workflow: render drafts and takes with quality='refine', let the user choose with ask_user_choice, finalize only the
-    chosen ones, then show the clip before and after the same way.
+    1. A draft (since 1.10.0, generate_video(draft=True), meta.quality 'draft'; LTX-2.5 and MiniMax H3): goes on from the
+    draft's first stage (meta.latent) to the finished clip in the size the draft was ordered for (meta.draft): the same
+    motion, framing and sound, only sharp. Measured on an RTX 5060 Ti: LTX-2.5, 5 s at 1920x1088 with DFR, 232 s;
+    MiniMax H3, 5.2 s at 1920x1056, 161 s. If
+    the draft's latent is gone, the clip is computed anew with the same settings and seed, which takes longer.
+    2. A finished MiniMax H3 clip made with quality='refine' (since 1.9.15): the best picture for a take that is already
+    approved. Only the second pass runs again, with the full steps of NVIDIA's refiner: finer skin, hair, fabric and
+    background than the default. Motion, timing and sound stay. The full steps nearly freeze the mouth and the eyelids,
+    so both are taken from the clip itself (lips=True, CPU only). Measured on an RTX 5060 Ti, 5.2 s at 1920x1056:
+    3:48 min for the pass and about 30 s for the lips.
+    Workflow: render several drafts, let the user choose with ask_user_choice, finish only the chosen ones, then show the
+    clip before and after the same way. Never finish a draft the user has not seen when they are there to look.
 
     Args:
-        asset_id: The clip (a generate_video result, a Studio take). In the Studio, scenes[].finalize tells whether the
-            chosen take can be finalized; POST /api/studio/projects/{pid}/finalize with {scene_id} makes the result the
-            chosen take (the old one stays).
-        lips: Take mouth and eyes from the clip. False only for clips without a visible face.
+        asset_id: The clip (a generate_video result, a Studio take). In the Studio use studio_generate(final=True) for
+            drafts; scenes[].finalize tells whether a finished MiniMax take can be refined: POST
+            /api/studio/projects/{pid}/finalize with {scene_id} makes the result the chosen take (the old one stays).
+        lips: MiniMax H3, case 2: take mouth and eyes from the clip. False only for clips without a visible face.
         project_id: A Studio project: the result goes into its folder. Without it, it lands next to the clip.
         wait: False returns the job_id at once; then job_status(job_id, wait_s=600).
         ignore_busy_gpu: True only after the user agreed although another program uses the GPU.
 
     Returns:
-        files (MP4), asset_ids; the source clip stays. meta.refine.way is 'full'; meta.refine.lips_error names the reason
-        if the lips could not be carried over (the picture is still finished).
+        files (MP4), asset_ids; the source clip stays, the result carries meta.finalized_from. MiniMax H3, case 2:
+        meta.refine.way is 'full'; meta.refine.lips_error names the reason if the lips could not be carried over (the
+        picture is still finished).
     """
     return await _generate("/api/video/finalize", {"asset_id": asset_id, "lips": lips, "project_id": project_id,
                                                    "ignore_busy_gpu": ignore_busy_gpu}, ctx, wait=wait)
@@ -1656,10 +1716,24 @@ async def cast_generate(
 ) -> dict[str, Any]:
     """Character sheets as cards in a Studio project (since 1.9.0; Generate -> "Character sheets" in the app): makes
     the images of one view of a card. A card is a Studio character with a kind: create it with studio_command
-    "character.add" {name, kind: person|vehicle|prop|group, description (English: looks, construction, every
-    feature)}, optional refs [asset ids] (a photo of the person, the chosen main image of a prop card), or from_lora
+    "character.add" {name, kind: person|vehicle|prop|group, facts, description (English: looks, construction, every
+    feature)}. facts (since 1.10.0) go into every prompt of the card and of its scenes: person {being: human | animal |
+    creature, gender: male | female, age: years; stage: young | adult | old for animals and creatures}, vehicle {type, era,
+    color, condition: new | clean | used | worn | broken, drive: left | right (steering wheel)}, prop {type, size,
+    material, color, condition}, group {count, who: men | women | mixed | children, ages: young | adult | old | mixed,
+    role}. Always give a person's gender and age: without them a father came out as a boy. Optional refs [asset ids] (a photo of the person, the chosen main image of a prop card), or from_lora
     <LoRA id> (since 1.9.15): then the main image is made with that LoRA in the model it fits (Qwen-Image-2512) and the
     other views in FLUX 3 from it.
+    A new card from an existing one (since 1.10.0): "character.add" {variant: {of: <card id>, mode, change, look}, facts,
+    name}. mode "same" (default) keeps face, hair and body (vehicle, prop: shape and parts) and changes what you say: change
+    = "a blue raincoat and yellow rubber boots" (English), or for things facts {color, material, condition}; look = another
+    card id, or {project, id}, whose clothes (colors, materials, wear) are taken over, with the posture and hands of its
+    picture (check them); for a person without change and look the model suggests an outfit. mode "match" makes somebody or
+    something else in the same look: change and facts say who or what; send no prompt of your own, FLUX 3 expands this one,
+    or the new person wears exactly the same clothes.
+    The base card needs a chosen picture and stays as it is; use this instead of writing "same woman, other
+    jacket" into a new card. Then role "main" and the views as for any card; the main image is made from the pictures of
+    the cards (a model with reference images, FLUX 3 recommended).
     A drawn or 3D animated look (since 1.9.16) is the project's style, not prompt work: studio_command project.update
     {style: anim3d | fairytale3d | comedy3d | painted | anime | cartoon | comic | watercolor | stopmotion | cgi | ink |
     film, style_text: own words, optional}; one card can differ (style_id, style = own words). With a photo in refs the
@@ -1669,7 +1743,7 @@ async def cast_generate(
     Flow measured in a music video: role "main" first (several candidates, choose one with studio_command
     "character.image" {id, image_id, chosen: true}); then each other view on its own with the chosen main image as the
     first reference, never all views in one picture (heads came out 90-140 px there and the eyes broke). Roles:
-    person main, closeup, front, three_quarter, profile, back (small faces in front/three_quarter are recomputed from
+    person main, closeup, front, three_quarter (turned 45 degrees), profile, back (small faces in front/three_quarter are recomputed from
     the close-up automatically); vehicle main, side, front, rear, interior; prop main, side, detail; group main,
     closeup. Every image is stored in the card with its prompt and settings; studio_get lists the chosen image per
     view under characters[].chosen. cast_sheet then composes one sheet for reference video models (MiniMax H3).
@@ -1704,10 +1778,10 @@ async def cast_generate(
 
 @_tool()
 async def cast_sheet(project_id: str, character_id: str) -> dict[str, Any]:
-    """Composes one sheet from the chosen images of a card (since 1.9.0, no AI, 1920 x 1280: the close-up or main
-    image large on the left, the views in a row on the right). Use it as a reference_asset_ids entry for reference
-    video models such as minimax-h3-ref2va-int8 (<Picture 1> in the prompt). The sheet becomes the card's view
-    "sheet"."""
+    """Composes one sheet from the chosen images of a card (since 1.9.0, no AI; since 1.10.0 every image at about the
+    same size, up to 2560 x 2880, so patterns and seams of the outfit stay visible). Use it as a reference_asset_ids
+    entry for reference video models such as minimax-h3-ref2va-int8 (<Picture 1> in the prompt). The sheet becomes the
+    card's view "sheet"."""
     async with await _client() as c:
         r = await c.post(f"/api/studio/projects/{project_id}/characters/{character_id}/sheet")
         if r.status_code >= 400:
@@ -2229,6 +2303,7 @@ async def generate_video(
     master: bool = True,
     project_id: str | None = None,
     audio_prompt: str = "",
+    draft: bool = False,
     wait: bool = True,
     ignore_busy_gpu: bool = False,
 ) -> dict[str, Any]:
@@ -2240,16 +2315,16 @@ async def generate_video(
 
     Takes one to several minutes, depending on the model. The frame count is rounded to the
     grid the model requires (Wan 4n+1, LTX 8n+1). Blocks until done (up to 65 min of render time;
-    queue time does not count). Long renders -- 1080p with quality='dfr' takes ~6 min for 5 s (on 16 GB up to
-    ~9) and up to ~25 min for 6 s with a start image -- or several clips in a row: pass wait=False, which returns the
+    queue time does not count). Long renders -- 1080p with quality='dfr' takes ~4 min for 5 s and ~9 min for 8 s on
+    an RTX 5060 Ti 16 GB (since 1.10.0) -- or several clips in a row: pass wait=False, which returns the
     job_id at once, then call job_status(job_id, wait_s=600) until done. A blocking call that runs
     out of time also returns pending=true with the job_id instead of an error; never submit again.
 
     RECOMMENDED: LTX-2.5 (ltx25-distilled-nvfp4 on RTX 50, ltx25-distilled-w4a8 on RTX 30/40 with up to 16 GB,
     ltx25-distilled-int8 on RTX 20 and with 24 GB; list_models marks the right one as recommended):
     picture and sound in one pass, MP4. Use fps=24, sizes from its features.sizes: 1920x1088
-    (1080p) for final videos, about twice as long as 1280x704 (720p, for drafts) -- say so
-    to the user. Frames 97 = 4 s, 121 = 5 s, up to 481 = 20 s.
+    (1080p) for final videos; for a first look use draft=True, finalize_video finishes the same clip.
+    Frames 97 = 4 s, 121 = 5 s, up to 481 = 20 s.
 
     FACES, VOICES AND CHARACTERS (LTX-2.5, measured): there is no identity lock and no voice input --
     the start image is only the first frame, the voice is drawn anew for every clip from the voice
@@ -2299,9 +2374,8 @@ async def generate_video(
         second fish"). LTX exaggerates reactions: "he flinches briefly, his head and shoulders jerk
         back" looked like a sneeze, so describe them small and physical;
       - no extend_asset_id (see there); keep explosions, flying dirt and hands away from the face;
-      - on a 16 GB card at most 6 s (145 frames) at 1920x832: 8 s with quality='dfr' took 20
-        minutes once and hit the one-hour limit another time; at 1920x1088 with quality='dfr' at most
-        5 s (121 frames): 4 s took 228 s, 6 s about 20 minutes. Build longer scenes from parts.
+      - on a 16 GB card at most 8 s (193 frames) in 1920x1088 with quality='dfr' (522 s, since 1.10.0);
+        10 s no longer fit into the graphics memory and crawl. Build longer scenes from parts.
 
     MINIMAX H3: see the instructions (license!). Leave width, height, frames and fps empty: they then come from
     the model (features.sizes[0], features.default_frames, 24 fps; frames on the 17k+5 grid, 124 = 5.2 s, up to
@@ -2338,12 +2412,11 @@ async def generate_video(
             MiniMax H3: 1920x1056 with quality='refine' where available), otherwise 832x480, the cheapest Wan
             default; with a start image in that picture's aspect ratio (a portrait start image gives a portrait
             clip). A size of your own should match the start image too, otherwise it is cropped.
-            Draft, then final (features.draft_final): check a take
-            at the draft size and render the best one again with the same seed at the final size (MiniMax H3
-            1344x768 with quality='standard' -> 1920x1056 with quality='refine'; clips with a guide video stay at
-            1344x768 (do not upscale them); LTX-2.5 1280x704
-            standard ->
-            1920x1088 dfr). Faces under ~150 px lose their pupils at 768p (32 px per token); the final size keeps them,
+            With draft=True give the size of the FINISHED clip. Only for ways without a first stage of their own (LTX-2.5
+            with an end image, a loop or a layout; models without features.draft_stage) check a take at the small size of
+            features.draft_final and render the best one again with the same seed at its final size: similar, not
+            identical (MiniMax H3 clips with a guide video stay at 1344x768, do not upscale them).
+            Faces under ~150 px lose their pupils at 768p (32 px per token); the final size keeps them,
             or recompute_face with the original photo (3 s in ~75 s; clips without speech only); with speech
             recompute_face(method="video") (mouth and teeth, the clip's sound guides the lips).
         frames: Number of frames. Empty = the model's preselection (LTX-2.5: 121 = 5 s; MiniMax H3: 124),
@@ -2393,14 +2466,14 @@ async def generate_video(
         quality: LTX-2.5: 'standard' or 'dfr' (Diffusion Fidelity Rendering: detail
             keyframes plus a detail IC-LoRA). Measured at 1080p: faces and fabric stay sharp over
             the whole clip (face 2.5 to 3 times the edge sharpness of 'standard' after 2 s), at
-            about twice the time (5 s: about 330 instead of 160 s). Empty = 'dfr' when the model preselects
+            about 1.5 times the time (5 s: about 240 instead of 160 s). Empty = 'dfr' when the model preselects
             it and features.dfr is true, else 'standard'; tell the user the time. Not with an end image, a
             loop or guide_asset_id (empty then means 'standard').
             MiniMax H3 FL2VA with tela: 'refine' (since 1.9.15, features.refine; "Best picture"): two passes, motion
             and sound at 1280x704, then NVIDIA's refiner at about 2 MP (width/height only set the aspect ratio).
             Measured on an RTX 5060 Ti: 5.2 s at 1920x1056 in 6:35 min, clearly sharper faces, hair and fabric than one
             pass at 1080p (12:32 min) or 1344x768 (5:06 min). Empty = 'refine' when the model preselects it and no
-            smaller size is given; 'standard' = one pass, the draft. Needs two extra files (features.missing.refine,
+            smaller size is given; 'standard' = one pass; draft=True = only the first pass. Needs two extra files (features.missing.refine,
             about 4.5 GB, ask first). Then finalize_video for the chosen take.
         temporal_upscale: LTX-2.5 with quality='dfr': double frame rate at the same
             duration (24 -> 48 fps).
@@ -2455,6 +2528,10 @@ async def generate_video(
             count the new part, the clip is 24 frames longer (meta.carry_frames). Join the two with
             a crossfade over those frames (studio_command edit.conform does that for chained scenes).
             Not together with a start or end image, loop, sound, extend_asset_id or 48 fps.
+        draft: True (since 1.10.0) computes only the first stage of the finished clip (LTX-2.5 84 instead of 240 s for
+            5 s in 1080p, MiniMax H3 'refine' 303 instead of 418 s): soft, with the real motion, faces and sound.
+            finalize_video(asset_id) then finishes exactly
+            this clip. Models with features.draft_stage; not with an end image, a loop, a layout or an extension.
         master: Also store the video losslessly (FFV1 in MKV, sound as float PCM); its path comes back
             in 'lossless_files'. Use it for editing and exporting: measured, a YouTube export made from it
             reached 42.3 instead of 37.7 dB PSNR. Costs about 32 MB per second at 1080p, 16 MB at 720p;
@@ -2481,6 +2558,7 @@ async def generate_video(
         "guide_asset_id": guide_asset_id,
         "chain_asset_id": chain_asset_id, "master": master,
         "project_id": project_id, "audio_prompt": audio_prompt, "ignore_busy_gpu": ignore_busy_gpu,
+        **({"draft": True} if draft else {}),
     }
     out = await _generate("/api/generate/video", payload, ctx, wait=wait)
     # Seit 1.9.8: Prompt-Fallen (Untertitel, verneinte Musik/Schnitte) melden, damit der nächste Take sie nicht hat; für
@@ -3086,7 +3164,7 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
                               "less detail (faces and small things suffer first)")
         fixed = p.get("end_image_asset_id") or p.get("loop") or p.get("guide_asset_id")
         if rec.get("quality") == "dfr" and feats.get("dfr") and p.get("quality") != "dfr" and not fixed:
-            deviations.append("quality 'standard' instead of the recommended 'dfr': about half the time, less "
+            deviations.append("quality 'standard' instead of the recommended 'dfr': about two thirds of the time, less "
                               "detail held over the length of the clip")
         if rec.get("int8_attention") and p.get("int8_attention") is False:
             deviations.append("int8_attention off: slower, measured as an equivalent picture")
@@ -3095,9 +3173,11 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
         if p.get("quality") == "refine" and most and frames > most and 0 < vram < 23:
             deviations.append(f"longer than {most / fps:.1f} s in 'refine': on cards with up to 16 GB the picture can jump "
                               "midway; split it into several clips or compute it at 768p")
-        if p.get("quality") == "dfr" and w * h >= 1920 * 1080 and 15 <= vram <= 16.5 and frames / fps > 5.1:
-            deviations.append("longer than 5 s at 1080p with 'dfr' on a 16 GB card: 6 s take about 20 minutes (5 s about "
-                              "5), 8 s over an hour; better 5 s, then extend_asset_id or chain_asset_id")
+        fits = (feats.get("mp_frames") or {}).get("dfr" if p.get("quality") == "dfr" else "standard")
+        if fits and w and w * h / 1e6 * frames > fits:
+            deviations.append(f"too long for this card's graphics memory at {w}x{h}: up to {fits / (w * h / 1e6) / fps:.1f} s fit, "
+                              "beyond that it takes many times longer; compute shorter clips, then extend_asset_id or "
+                              "chain_asset_id")
     default_steps = feats.get("steps")
     if p.get("steps") and default_steps and int(p["steps"]) < int(default_steps) and not p.get("loras"):
         deviations.append(f"{p['steps']} steps instead of the model's {default_steps}: faster, softer (a draft)")
@@ -3317,7 +3397,7 @@ async def studio_estimate(project_id: str, scene_ids: list[str] | None = None, f
     Args:
         project_id: From studio_projects or studio_create.
         scene_ids: Only these scenes; default every scene without a take.
-        final: The drafts at their final size, as studio_generate(final=True) would render them (since 1.9.16).
+        final: Finishing the drafts, as studio_generate(final=True) would (since 1.9.16).
     """
     async with await _client() as c:
         r = await c.post(f"/api/studio/projects/{project_id}/estimate",
@@ -3429,7 +3509,8 @@ async def studio_get(project_id: str, conform_plan: bool = False) -> dict[str, A
 @_tool()
 async def studio_command(project_id: str, command: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     """Runs one Studio command (the same the web interface uses; undo is available there). Times as seconds with
-    the suffix _s (start_s, duration_s, at_s, in_s, to_s) or in ticks (254 016 000 000 per second).
+    the suffix _s (start_s, duration_s, at_s, in_s, to_s) or in ticks (254 016 000 000 per second). A field the command
+    does not know changes nothing: the answer lists it under ignored, with the name that was probably meant.
 
     Commands:
       scene.add     lane (video|voice|music|sfx), prompt, title, kind (video|image|audio), model_id, start_s
@@ -3439,9 +3520,7 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
                     audio_asset_id = a given sound such as an approved spoken line ...)
       scene.update  id + any of title, prompt, kind, model_id, lane, chain_from (scene id this one continues:
                     LTX-2.5 carries its last 25 frames over, otherwise its last frame becomes the start image),
-                    params (merged), start_s, duration_s. LTX-2.5 options (quality, temporal_upscale,
-                    motion_speed, end image, loop, given sound, audio_from) stay in params after a switch to
-                    another model but are not used with it
+                    params (merged), start_s, duration_s. Options another model does not have stay in params, unused
       scene.delete  id
       scene.take    id, asset_id: choose a take or add any asset as a take
       marker.add    at_s, kind (place|transition|chain|audio|ai|note), name, comment, duration_s, params
@@ -3467,12 +3546,12 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
                     removes it, clear=true removes all; linear in between, below 1.0 the track below shows
                     (picture in picture). Keyframes stick to media time, so cuts and speed keep them in place
       clip.align_faces  id of the incoming clip with a dissolve: measures the eyes of both clips across the
-                    crossfade and gives the outgoing clip an anchor at the frame edge plus scale_keys after its
-                    end (1.0 -> ~1.03), so its head moves along; fixes double eyes when two clips of the same
-                    person drift apart (measured 18.8 -> 7.3 px). Refuses already scaled clips; one undo step
+                    crossfade and scales the outgoing clip a little (1.0 -> ~1.03) so its head moves along; fixes
+                    double eyes when two clips of the same person drift apart. Refuses already scaled clips
       text.add      text block on a text track (since 1.9.0; T1, T2 ... above all video tracks, made when
                     needed): start_s, duration_s (default 3), track (else the first free one), preset (title |
-                    subtitle | lower_third | credits | typewriter), text (line breaks allowed), font (any installed
+                    subtitle | lower_third | credits | typewriter | clean = the look of a new text | the name of one of
+                    the user's own presets; a preset sets the whole look), text (line breaks allowed), font (any installed
                     family, GET /api/studio/fonts), bold, italic, uppercase, size (share of the picture height,
                     0.08), color #rrggbb, opacity, align, line_height, letter_spacing, x/y (centre of the block,
                     share of width/height), stroke {width, color}, shadow {on, color, opacity, blur, dx, dy}, box
@@ -3492,19 +3571,24 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
       track.update  id, hidden (video picture off), muted (sound off) -- both also apply to the export
       batch         commands=[{command, params}] as one undo step
       project.update name, width, height, fps, video_quality ("dfr" = best: LTX-2.5 with DFR, MiniMax H3 in two
-                    passes at 1080p; "standard" = faster; "draft" = small and fast for checking, then
-                    studio_generate(final=True), since 1.9.16; a scene differs with params.quality), loras
+                    passes at 1080p; "standard" = faster; "draft" = only the first stage of each clip (LTX-2.5 at half
+                    size), soft, with the real motion and sound, then studio_generate(final=True) finishes the same
+                    clips, since 1.10.0; a scene differs with params.quality, "draft" included), loras
                     [{model_id, strength}] = the look of the whole project (replaces the list): used by default in
                     every image and video scene whose model they fit, also in its start image; a scene switches one
                     off with params.loras_off [model_id]; style (id, see cast_generate) and style_text (own words) =
                     the art style of the whole film (since 1.9.16): cards, start images and clips get it by themselves,
                     a scene differs with params.style (an id, or "none")
-      character.add name, loras [{model_id, strength}] (the character's look; per scene the LoRAs that fit the
+      character.add name, kind, facts {gender, age, ...} (cast_generate lists them per kind; character.update
+                    changes only the named ones, null removes one), description, style_id, refs,
+                    loras [{model_id, strength}] (the character's look; per scene the LoRAs that fit the
                     scene's model are used and their trigger words go in front of the prompt), and a voice like a
                     voice scene: voice (description), voice_from (a voice scene whose take is the reference),
                     voice_asset_id + voice_text (a recording), language. Returns its id.
                     from_lora <LoRA id> (since 1.9.15) makes the character from a LoRA: name, strength and, if it was
                     trained in NVAI-open, main image and description; add a description with the colors otherwise.
+                    variant {of: card id, mode: "same" | "match", change, look: card id} (since 1.10.0) makes it from
+                    another card: other clothes, another color, or a matching new one (cast_generate explains it).
                     scene <scene id> puts it into that scene. A scene switches a card's LoRA off with
                     params.loras_off; the start image then follows the card's pictures. Two characters from two
                     LoRAs mix in one picture (2 of 2 measured): give both cards a main image, FLUX 3 then draws
@@ -3528,7 +3612,9 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
         if r.status_code >= 400:
             return {"ok": False, "error": r.text[:400]}
         body = r.json()
-        return {"ok": True, "result": body["result"], "project": body["project"]}
+        return {"ok": True, "result": body["result"], "project": body["project"],
+                **({"ignored": body["ignored"], "hint": "The command does not use these fields, they changed nothing. "
+                    "The name in brackets is the closest one it knows."} if body.get("ignored") else {})}
 
 
 @_tool()
@@ -3655,16 +3741,19 @@ async def studio_generate(project_id: str, scene_ids: list[str] | None = None, w
     Args:
         project_id: The project.
         scene_ids: Scenes to generate (again); None = all without a take.
-        wait: Block until all scenes are finished, chained ones included (video takes about 60-330 s per clip on an
+        wait: Block until all scenes are finished, chained ones included (video takes about 60-240 s per clip on an
             RTX 5060 Ti), for at most an hour; scenes still running then come back under 'pending'. For long runs
             (several dfr scenes) use wait=False and poll studio_get.
         ignore_busy_gpu: Since 1.9.11 the server first checks whether the GPU is free and answers gpu_busy=true with
             the programs on the card instead of starting. Ask the user; True computes anyway (only after they agreed).
-        final: Since 1.9.16: renders drafts at the final size of their model with the seed of the chosen take (scenes
-            that carry 'final' in studio_get; without scene_ids all of them). The way for slow cards and long films:
-            project.update video_quality "draft", generate, look at the clips, conform and watch the draft cut, redo
-            what is wrong, then studio_generate(final=True). The finals take the place of their drafts, in the edit
-            too (trims stay). Similar motion, not identical: look at every final.
+        final: Finishes drafts (scenes that carry 'final' in studio_get; without scene_ids all of them). The way for
+            slow cards and long films: project.update video_quality "draft", generate, look at the clips, conform and
+            watch the draft cut, redo what is wrong, then studio_generate(final=True). The finals take the place of
+            their drafts, in the edit too (trims stay). Since 1.10.0 a final goes on from the first stage of its draft:
+            the same motion, framing and sound, only sharp (LTX-2.5, MiniMax H3 with 'refine'). Ways without a first
+            stage (end image, loop, layout, other models) and drafts from 1.9.16 are rendered again at the final size
+            with the same seed (scenes[].final.set): similar, not identical, look at every one. A chained scene waits
+            until the clip before it is finished.
     """
     async with await _client() as c:
         body: dict[str, Any] = {"scene_ids": scene_ids} if scene_ids else {}

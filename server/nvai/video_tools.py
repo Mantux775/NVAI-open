@@ -35,6 +35,7 @@ last-frames liefert sie). concat-xfade blendet diese Überlappung linear über, 
 from __future__ import annotations
 
 import json
+import math
 import sys
 from fractions import Fraction
 from pathlib import Path
@@ -65,6 +66,8 @@ def probe(path: str) -> dict[str, Any]:
         seconds = float(c.duration / av.time_base) if c.duration else None
         out: dict[str, Any] = {"seconds": round(seconds, 4) if seconds else None, "video": bool(c.streams.video),
                                "audio": bool(c.streams.audio)}
+        if zero := up.start(c):
+            out["start"] = round(zero, 3)  # die Zeitachse beginnt später: Vorschau ab 0 nötig (studio.make_preview)
         if c.streams.video:
             v = c.streams.video[0]
             rate = v.average_rate or v.guessed_rate or Fraction(24)
@@ -97,11 +100,11 @@ def frame_at(path: str, out: str, seconds: float) -> dict[str, Any]:
     Studio, etwa das Bild am Schnittpunkt als Vorlage für den nächsten Clip (Rollenwechsel, seit 27.11.2026)."""
     with av.open(path) as c:
         stream = c.streams.video[0]
-        fps = float(stream.average_rate or 24)
+        fps, zero = float(stream.average_rate or 24), up.start(c)
         pick, n = None, 0
         for frame in c.decode(video=0):
             pick = frame
-            if frame.time is not None and frame.time >= seconds - 0.5 / fps:
+            if frame.time is not None and frame.time - zero >= seconds - 0.5 / fps:
                 break
             n += 1
         if pick is None:
@@ -413,7 +416,9 @@ def concat_xfade_master(first: str, second: str, out: str, n: int) -> dict[str, 
 
 def preview(src: str, out: str) -> dict[str, Any]:
     """Vorschau zum Ansehen im Browser für Dateien, die er nicht abspielt (FFV1, ProRes, MKV/AVI mit fremden Codecs):
-    H.264 mit CRF 20, höchstens 1920 Bildpunkte breit, Ton als AAC."""
+    H.264 mit CRF 20, höchstens 1920 Bildpunkte breit, Ton als AAC. Bild und Ton liegen nach ihrer Zeit (seit 1.10.0), wie der
+    Export sie liest: ab dem Anfang der Datei, bei wechselnder Bildrate steht ein Bild länger. Bis 1.9.16 zählten die Bilder
+    durch, und bei Handyvideos lief der Ton davon."""
     a = info(src)
     fps = Fraction(a["fps"] or 24).limit_denominator(1001)
     width, height = a["width"], a["height"]
@@ -428,7 +433,15 @@ def preview(src: str, out: str) -> dict[str, Any]:
         yuv = vc.Yuv709(vs)
         streams = [c.streams.video[0]]
         ast = resampler = None
-        apos = 0
+        apos, zero, shown, silent = 0, up.start(c), None, True
+
+        def show(frame: Any) -> None:
+            nonlocal count
+            frame.pts, frame.time_base = count, 1 / fps
+            count += 1
+            for p in vs.encode(frame):
+                dst.mux(p)
+
         if c.streams.audio:
             rate = c.streams.audio[0].codec_context.sample_rate or 48000
             ast = dst.add_stream("aac", rate=rate, layout="stereo")
@@ -437,18 +450,32 @@ def preview(src: str, out: str) -> dict[str, Any]:
         for packet in c.demux(*streams):
             for frame in packet.decode():
                 if isinstance(frame, av.VideoFrame):
+                    # Ab welchem Bild der Vorschau dieses gilt (1 ms Spielraum wie im Export, studio_render.TIME_SLACK)
+                    due = (count + (shown is not None) if frame.time is None
+                           else math.ceil((frame.time - zero - 0.001) * float(fps)))
                     frame = yuv(up.upright(frame))
-                    frame.pts = count
-                    frame.time_base = 1 / fps
-                    count += 1
-                    for p in vs.encode(frame):
-                        dst.mux(p)
+                    if shown is None:
+                        shown = frame  # vor dem ersten Bild steht es schon
+                    while count < due:
+                        show(shown)
+                    shown = frame
                 elif resampler is not None:
+                    if silent and frame.time is not None and frame.time - zero > 0.002:
+                        # Der Ton beginnt später als das Bild: vorne Stille (höchstens eine Minute, kaputte Zeitangaben)
+                        gap = int(round(min(60.0, frame.time - zero) * rate))
+                        quiet = av.AudioFrame.from_ndarray(np.zeros((2, gap), np.float32), format="fltp", layout="stereo")
+                        quiet.sample_rate, quiet.pts, quiet.time_base = rate, 0, Fraction(1, rate)
+                        apos = gap
+                        for p in ast.encode(quiet):
+                            dst.mux(p)
+                    silent = False
                     for af in resampler.resample(frame):
                         af.pts, af.time_base = apos, Fraction(1, af.sample_rate)
                         apos += af.samples
                         for p in ast.encode(af):
                             dst.mux(p)
+        if shown is not None:
+            show(shown)
         for p in vs.encode(None):
             dst.mux(p)
         if ast is not None:
@@ -605,19 +632,20 @@ def look(src: str, outdir: str, n: int, max_side: int) -> dict[str, Any]:
         targets = [duration * (0.5 if n == 1 else 0.08 + 0.84 * i / (n - 1)) for i in range(n)]
         frames: list[dict[str, Any]] = []
         width = height = 0
+        zero = up.start(c)
         for i, t in enumerate(targets):
-            c.seek(int(max(0.0, t - 0.5) / float(stream.time_base)), stream=stream, backward=True)
+            c.seek(int((zero + max(0.0, t - 0.5)) / float(stream.time_base)), stream=stream, backward=True)
             pick = None
             for frame in c.decode(stream):
                 pick = frame
-                if frame.time is not None and frame.time >= t:
+                if frame.time is not None and frame.time - zero >= t:
                     break
             if pick is None:
                 continue
             pick = up.upright(pick)
             width, height = pick.width, pick.height
             frames.append({"path": save(pick.to_image(), f"{i}.jpg"),
-                           "time": round(float(pick.time or 0.0), 2)})
+                           "time": round(float((pick.time or zero) - zero), 2)})
     return {"width": width, "height": height, "duration": round(duration, 2), "frames": frames}
 
 
@@ -955,40 +983,91 @@ def fonts() -> dict[str, Any]:
     return {"fonts": out}
 
 
-SHEET_ORDER = {"person": ["front", "three_quarter", "profile", "back"], "vehicle": ["side", "front", "rear", "interior"],
-               "prop": ["side", "detail"], "group": ["closeup"]}
+SHEET_ORDER = {"person": ["closeup", "main", "front", "three_quarter", "profile", "back"],
+               "vehicle": ["main", "side", "front", "rear", "interior"], "prop": ["main", "side", "detail"],
+               "group": ["main", "closeup"]}
+SHEET_TURN = ("front", "three_quarter", "profile", "back")  # die ganze Figur rundum: nebeneinander und gleich groß
+SHEET_PAD = 24
+SHEET_RATIO = 4 / 3      # Breite zu Höhe, der das Blatt nahe kommen soll
+SHEET_GROW = 1.4         # höchstens so weit über die eigene Größe hinaus, mehr zeigt nichts Neues
+
+
+def _figure_only(img: Any) -> Any:
+    """Leerer Studiogrund links und rechts der ganzen Figur weg, damit sie im Blatt größer wird. Jede Zeile wird mit ihren
+    eigenen Rändern verglichen (der Grund läuft von oben nach unten heller oder dunkler); steht dort etwas anderes als
+    leerer Grund, bleibt das Bild ganz."""
+    small = img.resize((max(1, img.width // 4), max(1, img.height // 4)))
+    a = np.asarray(small, dtype=np.int16)
+    left, right = np.median(a[:, :3], axis=1), np.median(a[:, -3:], axis=1)
+    if np.mean(np.abs(left - right).max(axis=1) > 40) > 0.1:
+        return img
+    found = (np.abs(a - ((left + right) / 2)[:, None, :]).max(axis=2) > 30).mean(axis=0) > 0.012
+    if not found.any():
+        return img
+    cols = np.flatnonzero(found)
+    margin = 0.05 * img.height
+    x0, x1 = cols[0] * 4 - margin, (cols[-1] + 1) * 4 + margin
+    want = max(x1 - x0, 0.42 * img.height)
+    if want >= img.width * 0.95:
+        return img
+    x0 = min(max(0.0, (x0 + x1 - want) / 2), img.width - want)
+    return img.crop((round(x0), 0, round(x0 + want), img.height))
+
+
+def _sheet_rows(ratios: list[float], width: int, turn: list[bool]) -> tuple[list[list[int]], list[float]]:
+    """Zeilen und ihre Höhen, sodass jede Zeile die Breite füllt, alle Bilder etwa gleich groß werden, das Blatt nicht zu
+    hoch oder flach gerät und die Ansichten rundum in einer Zeile bleiben."""
+    best: tuple[float, list[list[int]], list[float]] | None = None
+    n = len(ratios)
+    for cuts in range(1 << (n - 1)):
+        rows: list[list[int]] = [[0]]
+        for i in range(1, n):
+            if cuts >> (i - 1) & 1:
+                rows.append([])
+            rows[-1].append(i)
+        heights = [(width - SHEET_PAD * (len(r) + 1)) / sum(ratios[i] for i in r) for r in rows]
+        areas = [ratios[i] * h * h for r, h in zip(rows, heights) for i in r]
+        total = sum(heights) + SHEET_PAD * (len(rows) + 1)
+        split = max(0, sum(any(turn[i] for i in r) for r in rows) - 1)
+        cost = math.log(max(areas) / min(areas)) ** 2 + math.log(width / total / SHEET_RATIO) ** 2 + 0.5 * split \
+            + 0.05 * len(rows)
+        if best is None or cost < best[0]:
+            best = (cost, rows, heights)
+    assert best is not None
+    return best[1], best[2]
 
 
 def compose_sheet(images: dict[str, str], kind: str, out: str, width: int, height: int) -> dict[str, Any]:
-    """Charakterblatt aus Einzelbildern (seit 1.9.0, cast.compose_sheet): links groß die Nahaufnahme (Personen) bzw.
-    das Hauptbild, rechts die Ansichten in einer Reihe, auf hellgrauem Grund; jedes Bild unverzerrt eingepasst."""
+    """Charakterblatt aus Einzelbildern (seit 1.9.0, cast.compose_sheet), auf hellgrauem Grund. Seit 1.10.0 alle Bilder etwa
+    gleich groß in Zeilen (Nutzer 23.12.2026: die Ansichten „genau so gross … wie das gesicht oder nur gering kleiner, damit
+    die details besser zu sehen sind“); bis dahin nahm die Nahaufnahme die halbe Fläche ein, und jede Ansicht war 230 px
+    breit. width und height sind Obergrenzen, das Blatt wird so groß wie sein Inhalt."""
     from PIL import Image
 
-    hero_role = "closeup" if kind == "person" and "closeup" in images else "main"
-    if hero_role not in images:
+    order = [r for r in SHEET_ORDER.get(kind, ["main"]) if r in images]
+    if "main" not in images and not (kind == "person" and "closeup" in images):
         raise SystemExit("Hauptbild fehlt")
-    views = [r for r in SHEET_ORDER.get(kind, []) if r in images and r != hero_role]
-    sheet = Image.new("RGB", (width, height), (214, 214, 214))
-    pad = 24
-
-    def fit(path: str, w: int, h: int) -> Image.Image:
-        img = Image.open(path).convert("RGB")
-        scale = min(w / img.width, h / img.height)
-        return img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.LANCZOS)
-
-    left_w = width // 2 - 2 * pad if views else width - 2 * pad
-    hero = fit(images[hero_role], left_w, height - 2 * pad)
-    sheet.paste(hero, (pad + (left_w - hero.width) // 2, (height - hero.height) // 2))
-    placed = [hero_role]
-    if views:
-        x0 = width // 2 + pad // 2
-        cell = (width - x0 - pad - pad * (len(views) - 1)) // len(views)
-        for i, role in enumerate(views):
-            img = fit(images[role], cell, height - 2 * pad)
-            sheet.paste(img, (x0 + i * (cell + pad) + (cell - img.width) // 2, (height - img.height) // 2))
-            placed.append(role)
+    pics = []
+    for role in order:
+        img = Image.open(images[role]).convert("RGB")
+        pics.append(_figure_only(img) if kind == "person" and role in SHEET_TURN else img)
+    rows, heights = _sheet_rows([p.width / p.height for p in pics], width, [r in SHEET_TURN for r in order])
+    grow = max(h / pics[i].height for r, h in zip(rows, heights) for i in r)
+    scale = min(1.0, SHEET_GROW / grow, (height - SHEET_PAD * (len(rows) + 1)) / sum(heights))
+    sizes = [[(max(1, round(pics[i].width / pics[i].height * h * scale)), max(1, round(h * scale))) for i in r]
+             for r, h in zip(rows, heights)]
+    full_w = max(sum(w for w, _ in s) + SHEET_PAD * (len(s) + 1) for s in sizes)
+    full_h = sum(s[0][1] for s in sizes) + SHEET_PAD * (len(sizes) + 1)
+    sheet = Image.new("RGB", (full_w, full_h), (214, 214, 214))
+    y = SHEET_PAD
+    for r, s in zip(rows, sizes):
+        x = (full_w - sum(w for w, _ in s) - SHEET_PAD * (len(s) - 1)) // 2
+        for i, (w, h) in zip(r, s):
+            sheet.paste(pics[i].resize((w, h), Image.LANCZOS), (x, y))
+            x += w + SHEET_PAD
+        y += s[0][1] + SHEET_PAD
     sheet.save(out)
-    return {"roles": placed, "width": width, "height": height}
+    return {"roles": order, "width": full_w, "height": full_h}
 
 
 TRANSFORM_CHUNK = 24  # Bilder je Block beim Rückwärtslesen (1080p RGB: rund 150 MB auf der Platte)

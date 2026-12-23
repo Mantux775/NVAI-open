@@ -79,7 +79,7 @@ def video_frame(path: str, t: float) -> tuple[np.ndarray, float]:
     with av.open(path) as c:
         s = c.streams.video[0]
         dur = float(c.duration / av.time_base) if c.duration else 0.0
-        t = max(0.0, min(float(t), max(0.0, dur - 0.05)))
+        t = up.start(c) + max(0.0, min(float(t), max(0.0, dur - 0.05)))
         if t > 0.05:
             c.seek(int(t * av.time_base), any_frame=False, backward=True)
         last = None

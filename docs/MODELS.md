@@ -7,7 +7,7 @@ Code with the `nvai` MCP server and to your own programs using the REST API. Eve
 with 16 GB unless stated otherwise; what comes from a vendor is marked as such. The four image models side by side,
 with the same prompts and seeds: [MODEL_COMPARISON.md](MODEL_COMPARISON.md).
 
-- [Images](#images): Qwen-Image-2512, FLUX 3 Image Klein, Krea 2, MOSS-Image, MiniMax H3-Image
+- [Images](#images): Qwen-Image-2512, FLUX 3 Image Klein, Krea 2, MOSS-Image, Kromoss, RealVisXL, MiniMax H3-Image
 - [Video](#video): LTX-2.5, MiniMax H3, others
 - [Sound](#sound), [3D](#3d), [Old photos](#old-photos)
 - [Censored or uncensored](#censored-or-uncensored), [On the Mac](#on-the-mac), [For programs](#for-programs)
@@ -72,8 +72,9 @@ download in all. 50 steps, CFG 4, Apache-2.0.
   on the wood without any hold.
 - **The negative prompt works.** Left empty, NVAI-open uses the one from Qwen's model card (low resolution, deformed
   hands, waxy or AI look, distorted text).
-- **Refine instead of reroll:** `image_asset_id` with `denoise` (0.3 gentle, 0.5 clear). `hires=True` adds a second
-  pass for hands, faces and fine technical detail.
+- **Refine instead of reroll:** `image_asset_id` with `denoise` (0.3 gentle, 0.5 clear), with any seed except the source
+  image's: the same noise twice made the sky grainy. Since 1.10.0 NVAI-open changes it by itself then. `hires=True` adds
+  a second pass for hands, faces and fine technical detail.
 - **Native sizes give more detail** (trained at about 1.76 MP), at twice the time:
 
 | Native size | Use for |
@@ -207,6 +208,30 @@ like, with text in quotation marks and its position and typeface. Text to image 
 existing character came out as a different person.
 
 ![MOSS-Image: a poster with lettering, a crate with 25 and with 50 steps](images/moss-image-en.jpg)
+
+### Kromoss (`kromoss-int8`, since 1.10.0)
+
+MOSS-Image, fully retrained by lodestones, who also made Chroma; Apache-2.0. Architecture, text encoder and VAE are
+MOSS-Image's own, so with that installed only 5.4 GB remain to download. `kromoss-bf16` is the version for Radeons.
+Trained at 1024 pixels: use 1 MP, not the 2 MP of MOSS-Image. 50 steps, cfg 3: about 45 s per image. Tested with a
+carpenter at the plane, two seeds each, against MOSS-Image: Kromoss kept the whole head in the frame as asked,
+MOSS-Image cut it off at the top both times; hands and tool were cleaner with MOSS-Image. A storybook drawing came out
+as real ink and watercolor. Otherwise as with MOSS-Image: describe the finished picture, `upsample_prompt=False` if the
+prompt should be taken literally, text to image only. Without a negative prompt of your own the one from MOSS-Image
+applies, and it contains "nsfw".
+
+### RealVisXL V5.0 (`realvisxl-v5`, since 1.10.0)
+
+SDXL fine-tune by SG161222 for photos of people: 6.5 GB, runs on every card from 8 GB, also through Vulkan on older
+Radeons, GeForce GTX and Intel Arc. Start with "photo of …", then person, clothing, place, light and lens, below about
+55 words. LoRAs for SDXL, start image, mask, extending and the second pass work. The preselected 50 steps are worth it;
+the same prompt (an old fisherman mending a net, 832 × 1216) with three seeds each:
+
+| Steps | Time (RTX 5060 Ti) | Hands |
+|---|---|---|
+| **50, DPM++ 2M Karras** (preselected) | 21 s, through Vulkan 38 s | clean in 3 of 3 |
+| 28, DPM++ 2M Karras | 13 s | one deformed in 1 of 3 |
+| 30, DPM++ SDE Karras | 28 s | clean in 3 of 3 |
 
 ### Jeveration (`jeveration`, since 1.2.0)
 
@@ -427,8 +452,8 @@ too (it would unpack W4A8 layer by layer), on RTX 50 NVFP4.
 ![The same 720p clip at frame 60: left the exact diffusion decoder, right the fast convolutional VAE](images/ltx-fast-decode.jpg)
 
 - **Best quality (DFR)** (`quality="dfr"`): the default once Lightricks' detail LoRA is installed. Faces and fabric
-  stay sharp over the whole clip (edge sharpness after 2 s 625 instead of 211), at about twice the time (5 s at
-  1080p: about 330 instead of 160 s, with INT8 attention). Not with an end image or a loop.
+  stay sharp over the whole clip (edge sharpness after 2 s 625 instead of 211), at about one and a half times the
+  time (5 s at 1080p: about 240 instead of 160 s, with INT8 attention). Not with an end image or a loop.
 
 ![The face after 2 s at full resolution: DFR in 0.5.8, the standard path and DFR in 0.5.9](images/dfr-before-after.jpg)
 
@@ -857,14 +882,18 @@ brightness. What FLUX 3 computes falls under the FLUX Kommunity License.
 
 Every image and video model in the list carries a label, with the evidence and source in the tooltip (also in
 `GET /api/models` as `content`, `content_note`, `content_source`). NVAI-open itself filters nothing. Under **Models**
-the filter **Uncensored** lists every model labeled uncensored (since 1.2.3).
+the filter **Uncensored** lists every model labeled uncensored and below them, as a group of their own, the partly
+censored ones (since 1.10.0).
 
 | Label | Models |
 |---|---|
 | uncensored | Chroma1-HD, Pony Diffusion V6 XL, NoobAI-XL, Illustrious XL, Wan 2.2 Rapid AIO Mega v12.2 NSFW |
-| partly censored | SDXL, Z-Image, Wan 2.1 / 2.2 (also Rapid AIO Mega v12 and the fp16 versions) |
+| partly censored | SDXL, RealVisXL V5.0, Z-Image, MOSS-Image, Kromoss, Wan 2.1 / 2.2 (also Rapid AIO Mega v12 and the fp16 versions) |
 | censored | Qwen-Image-2512, FLUX 3 Image Klein, Krea 2, FLUX.1 schnell |
-| filtering unknown | Juggernaut XL, Qwen-Image 2.1, LongCat-Image, LTX-Video |
+| filtering unknown | all others, such as Juggernaut XL, Qwen-Image 2.1, LongCat-Image, LTX-2.5, MiniMax H3 |
+
+**Check the license before you use a picture commercially:** NoobAI-XL forbids any commercial use, pictures included, and
+Pony Diffusion V6 XL has a modified license with conditions of its own. Each model shows its license in the list.
 
 Removed from the catalog (installed files stay): SD 3.5, FLUX.1 dev, Chroma v37 and HunyuanVideo 1.5, whose license
 excludes the EU.

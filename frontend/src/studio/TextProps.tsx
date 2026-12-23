@@ -9,7 +9,8 @@ import { t } from '../i18n'
 import { useDraft } from './fields'
 import { Section } from './Section'
 import { decimal, frameTicks, sec, snapFrame } from './time'
-import { keyed, keyedState, TEXT_ANIM_LABEL, TEXT_PRESET_LABEL, type TextKeyField } from './textRender'
+import { TextPresets } from './TextPresets'
+import { keyed, keyedState, TEXT_ANIM_LABEL, type TextKeyField } from './textRender'
 
 let fontCache: Promise<StudioFonts> | null = null
 const loadFonts = () => {
@@ -180,16 +181,7 @@ export function TextProps({ p, x, playhead, onCommand, onPlayhead }: {
             }
           }} />
       </label>
-      {fonts && (
-        <div className="st-presets">
-          {Object.keys(fonts.presets).map((k) => (
-            <button key={k} type="button" className="btn small ghost" onClick={() => update(fonts.presets[k])}
-              title={t('Vorlage anwenden (Text und Zeit bleiben)', 'Apply the preset (text and timing stay)')}>
-              {label(TEXT_PRESET_LABEL[k], k)}
-            </button>
-          ))}
-        </div>
-      )}
+      {fonts && <TextPresets project={p.id} text={x.id} builtIn={fonts.presets} onApply={(preset) => update({ preset })} />}
 
       <div className="st-font-row">
         <label className="st-field st-grow">
@@ -208,6 +200,7 @@ export function TextProps({ p, x, playhead, onCommand, onPlayhead }: {
         <ColorField name={t('Farbe', 'Colour')} value={x.color} onCommit={(v) => update({ color: v })} />
       </div>
       <div className="st-align-row">
+        <span>{t('Ausrichtung', 'Alignment')}</span>
         {(['left', 'center', 'right'] as const).map((a) => (
           <Toggle key={a} on={x.align === a} title={{ left: t('Linksbündig', 'Align left'), center: t('Zentriert', 'Centre'), right: t('Rechtsbündig', 'Align right') }[a]}
             onClick={() => update({ align: a })}>
@@ -218,6 +211,8 @@ export function TextProps({ p, x, playhead, onCommand, onPlayhead }: {
             </svg>
           </Toggle>
         ))}
+      </div>
+      <div className="st-grid2">
         <NumRange name={t('Zeilenabstand', 'Line height')} value={x.line_height} min={0.6} max={2.5} step={0.05} reset={1.15} onCommit={(v) => update({ line_height: v })} />
         <NumRange name={t('Laufweite', 'Tracking')} value={x.letter_spacing} min={-0.1} max={0.6} step={0.01} reset={0} factor={100} unit=" %"
           onCommit={(v) => update({ letter_spacing: v })} />
@@ -266,7 +261,7 @@ export function TextProps({ p, x, playhead, onCommand, onPlayhead }: {
       </Section>
 
       <Section id="text.keys" title={t('Lage und Animation (Keys)', 'Position and animation (keys)')}
-        summary={keys.length ? t(`${keys.length} Keys`, `${keys.length} keys`) : t('ohne Keys', 'no keys')}>
+        summary={keys.length > 1 ? t(`${keys.length} Keys`, `${keys.length} keys`) : keys.length ? t('1 Key', '1 key') : t('ohne Keys', 'no keys')}>
         {!inside && (
           <p className="muted small">
             {t('Der Abspielkopf steht außerhalb des Blocks. ', 'The playhead is outside the block. ')}

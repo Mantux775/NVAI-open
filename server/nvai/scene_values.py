@@ -25,6 +25,11 @@ NUMBERS = ("width", "height", "frames", "fps", "steps", "cfg", "seed", "motion_s
 FLAGS = ("loop", "temporal_upscale", "fast_decode", "auto_duration", "int8_attention", "edit_match_pose", "edit_keep_audio",
          "print_auto")
 GROUPS = ("cast_views", "way_kept", "model_kept", "take_kept", "reframe", "chain_keep", "print_boxes")
+# Alles, was eine Szene in params versteht (seit 1.10.0): die geprüften Felder von oben und die, die unverändert an den Auftrag
+# oder an die Oberfläche gehen. Andere Namen haben keine Wirkung, das meldet der Befehl (studio._note_ignored).
+KNOWN = frozenset((*IDS, *TEXTS, *LISTS, *NUMBERS, *FLAGS, *GROUPS, "loras", "song_sync", "minimax_clip", "audio_from_kept",
+                   "kind_kept", "bpm", "key_scale", "time_signature", "takes", "crf", "reference_megapixels", "sparse_attention",
+                   "recommended", "minimax_format"))
 
 
 class BadValue(ValueError):

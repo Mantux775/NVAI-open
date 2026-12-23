@@ -1,5 +1,5 @@
 import { LinkText } from '../components/LinkText'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import {
   api, KIND_LABEL, LORA_BASE_LABEL, type LoraUploadResult, type ModelInfo, type ModelKind, type ServerEvent,
 } from '../api'
@@ -333,7 +333,7 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
         : filter === 'rec'
           ? pool.filter((m) => m.recommended)
           : filter === 'uncensored'
-          ? pool.filter((m) => m.content === 'uncensored')
+          ? pool.filter((m) => m.content === 'uncensored' || m.content === 'partial')
           : filter === 'all'
             ? pool
             : pool.filter((m) => m.kind === filter)
@@ -349,9 +349,11 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
       : base
     // Favoriten oben -- der Zweck der Markierung ist schnelles Wiederfinden --, dann
     // die Empfehlungen für die erkannte Karte.
+    // Unter „Unzensiert“ stehen die teilweise gefilterten als eigene Gruppe darunter (seit 1.10.0)
+    const free = (m: ModelInfo) => Number(filter === 'uncensored' && m.content === 'uncensored')
     return [...hits].sort(
       (a, b) =>
-        Number(b.favorite) - Number(a.favorite) || Number(b.recommended) - Number(a.recommended),
+        free(b) - free(a) || Number(b.favorite) - Number(a.favorite) || Number(b.recommended) - Number(a.recommended),
     )
   }, [pool, filter, query])
 
@@ -458,7 +460,7 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
               </button>
             ))}
           <span className="muted small">
-            {t(`${totalDisk.toFixed(1)} GB belegt`, `${totalDisk.toFixed(1)} GB used`)}
+            {t(`${decimal(totalDisk.toFixed(1))} GB belegt`, `${decimal(totalDisk.toFixed(1))} GB used`)}
           </span>
         </div>
       </div>
@@ -534,13 +536,22 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
         />
       )}
 
-      {shown.map((m) => {
+      {shown.map((m, i) => {
         const dl = dls.active[m.id]
         const isActive = active[m.kind] === m.id
         const open = expanded.has(m.id)
         return (
+          <Fragment key={m.id}>
+          {filter === 'uncensored' && m.content === 'partial' && shown[i - 1]?.content !== 'partial' && (
+            <div className="model-group-head">
+              <h3>{t('Teilweise zensiert', 'Partly censored')}</h3>
+              <p className="muted small">
+                {t('Die Trainingsdaten sind teilweise gefiltert: Nacktheit ist möglich, gelingt aber nicht zuverlässig. Der Beleg steht an der Marke jedes Modells.',
+                  'The training data is partly filtered: nudity is possible but not reliable. The evidence is in the label of each model.')}
+              </p>
+            </div>
+          )}
           <article
-            key={m.id}
             id={`model-${m.id}`}
             className={`panel model${m.installed ? ' installed' : ''}${m.favorite ? ' fav' : ''}`}
           >
@@ -832,6 +843,7 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
               </div>
             )}
           </article>
+          </Fragment>
         )
       })}
     </div>

@@ -215,7 +215,7 @@ def _next_to_source(asset_id: str, src: Any, p: dict[str, Any]) -> None:
 _is_video = db.is_video
 
 
-def _ltx_entry(src: Any) -> dict[str, Any]:
+def _ltx_entry(src: Any, what: tuple[str, str] | None = None) -> dict[str, Any]:
     """LTX-2.5 für den Durchgang: das Modell des Clips, wenn es eins ist, sonst das für diese Karte empfohlene geladene."""
     own = registry.get_entry(src.model_id) if src.model_id else None
     if own and own.get("family") == "ltx25" and registry.is_installed(own) and registry.usable_here(own):
@@ -223,8 +223,8 @@ def _ltx_entry(src: Any) -> dict[str, Any]:
     cands = [e for e in registry.all_entries() if e.get("family") == "ltx25" and e.get("kind") == "video"
              and registry.is_installed(e) and registry.usable_here(e)]
     if not cands:
-        raise RuntimeError(t("„Gesicht nachrechnen mit Ton“ braucht LTX-2.5: unter „Modelle“ laden.",
-                             "“Recompute face with sound” needs LTX-2.5: download it under “Models”."))
+        de, en = what or ("„Gesicht nachrechnen mit Ton“", "“Recompute face with sound”")
+        raise RuntimeError(t(f"{de} braucht LTX-2.5: unter „Modelle“ laden.", f"{en} needs LTX-2.5: download it under “Models”."))
     rec = [e for e in cands if registry.gpu_advice(e).get("recommended")]
     return (rec or cands)[0]
 

@@ -44,12 +44,16 @@ Was zählte, aus vier Fassungen:
 
 Unter Generieren → Blocking (oder Video), unter den Referenzbildern, und an einer Studio-Szene mit MiniMax H3 Referenz malt
 **＋ Charakterblatt erstellen** aus einer kurzen Beschreibung ein Blatt je Person: links eine große Nahaufnahme, rechts
-vier Ansichten der ganzen Figur (vorn, Dreiviertel, Profil, Rücken), FLUX 3 in 1920 × 1280. Alter, Herkunft mit
+vier Ansichten der ganzen Figur (vorn, schräg, Profil, Rücken), FLUX 3 in 1920 × 1280. Alter, Herkunft mit
 Gesichtszügen, Haare, Kleidung und Schuhe beschreiben, auf Englisch.
 
 Die Köpfe der kleinen Ansichten sind nur 90 bis 140 px hoch, unter rund 150 px fehlen die Pupillen. NVAI-open findet
 deshalb die kleinen Gesichter (auch im Profil), rechnet jedes mit der Nahaufnahme nach und setzt es deckungsgleich
 zurück. Rund 3 min je Blatt; zwei machen und eins wählen.
+
+Für eine Person, die in mehreren Einstellungen wiederkommt, ist eine [Charakterkarte](CHARAKTERKARTEN.md) besser: Jede
+Ansicht entsteht einzeln aus dem gewählten Hauptbild, und „Blatt zusammensetzen“ legt sie nebeneinander, alle etwa gleich
+groß.
 
 ![Ein Charakterblatt; darunter die drei kleinen Köpfe vorher und nachher (je Paar links vorher, rechts nachher)](../images/character-sheet.jpg)
 

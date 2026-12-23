@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { getLang, t } from '../i18n'
+import { decimal, t } from '../i18n'
 
 /**
  * Regler mit Zahl (seit 1.9.15), der einzige für die ganze App. Nutzer 22.12.2026: „wenn ich zum beispiel zoom von einem
@@ -51,10 +51,9 @@ export function NumSlider({ label, name, value, min, max, step, onChange, live =
   const lo = hardMin ?? min
   const hi = hardMax ?? max
   const places = digits ?? Math.min(3, Math.max(0, (String(Math.round(step * factor * 1e6) / 1e6).split('.')[1] ?? '').length))
-  const comma = getLang() === 'de' || getLang() === 'fr'
   const fmt = (x: number) => {
     const s = String(Number((x * factor).toFixed(places)))
-    return `${signed && x * factor > 0 ? '+' : ''}${comma ? s.replace('.', ',') : s}`
+    return `${signed && x * factor > 0 ? '+' : ''}${decimal(s)}`
   }
   const round = (x: number) => Math.round(x * 1e6) / 1e6
   const same = (a: number, b: number) => Math.abs(a - b) < 1e-6

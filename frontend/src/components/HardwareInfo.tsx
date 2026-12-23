@@ -8,7 +8,7 @@ import { api, type CardSetup, type HardwareDevice, type HardwareInfo } from '../
 import { CardChangeBox } from './CardChange'
 import { EngineChoice, engineShort, useEngine } from './EngineChoice'
 import { GpuPicker, useGpusChanged } from './GpuPicker'
-import { t } from '../i18n'
+import { decimal, t } from '../i18n'
 
 let cache: Promise<HardwareInfo | null> | null = null
 
@@ -36,7 +36,7 @@ export function useHardware(): HardwareInfo | null {
 export function fmtDuration(s: number): string {
   if (s < 0.95) {  // Jeveration: 0,2 s je Entwurf
     const v = Math.max(0.1, s).toFixed(1)
-    return `≈ ${t(v.replace('.', ','), v)} s`
+    return `≈ ${decimal(v)} s`
   }
   if (s < 10) return `≈ ${Math.max(1, Math.round(s))} s`
   if (s < 90) return `≈ ${Math.round(s / 5) * 5} s`

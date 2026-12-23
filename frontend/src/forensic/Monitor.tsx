@@ -283,7 +283,7 @@ function AisList({ ais, series, time }: { ais: AisData | null; series: VdrSeries
   if (!ais) return <p className="muted small">{t('Keine AIS-Daten.', 'No AIS data.')}</p>
   return (
     <table className="fx-ais">
-      <thead><tr><th>MMSI</th><th>{t('Name', 'Name')}</th><th>{t('Abstand', 'Range')}</th><th>{t('Peilung', 'Bearing')}</th><th>SOG</th><th>COG</th><th>{t('Alter', 'Age')}</th></tr></thead>
+      <thead><tr><th>MMSI</th><th>{t('Name', 'Name')}</th><th>{t('Abstand', 'Distance')}</th><th>{t('Peilung', 'Bearing')}</th><th>SOG</th><th>COG</th><th>{t('Alter', 'Age')}</th></tr></thead>
       <tbody>
         {list.map((x) => (
           <tr key={x.mmsi}>

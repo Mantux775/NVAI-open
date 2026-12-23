@@ -23,7 +23,7 @@ from typing import Any, Awaitable, Callable
 import httpx
 
 from . import nodepacks  # noqa: E402  (Layout-To-Render: Knoten bei Bedarf von GitHub)
-from . import (attention, awake, cleanup, comfy, config, db, failure, flux3_prompt, gpu, i18n, imagesize, kandinsky6, logtail,
+from . import (attention, awake, cleanup, comfy, config, db, drafts, failure, flux3_prompt, gpu, i18n, imagesize, kandinsky6, logtail,
                loras, mesh_workers,
                minimax, preselect, prompt_targets, registry, resume, sdcpp, vram_guard, workflows)
 
@@ -824,11 +824,26 @@ def _workflow_timeout(job: Job, kind: str) -> float:
     return max(base, min(6 * 3600.0, 3.0 * seconds + 300.0))
 
 
+def _other_noise(p: dict[str, Any]) -> None:
+    """Bild aus Bild (seit 1.10.0): Mit dem Seed, aus dem auch das Ausgangsbild entstand, legt sich dasselbe Rauschen ein zweites
+    Mal darüber. Der Himmel wurde körnig und Kanten fransten aus, über ComfyUI wie über Vulkan (23.12.2026, Juggernaut XL, Stärke
+    0,5: Körnung 2,3 statt 0,7 Graustufen), mit jedem anderen Seed nicht. Dann zählt der Seed um 1000 weiter, damit sich auch
+    ein Stapel nicht überschneidet. Die neue Zahl steht am Ergebnis, derselbe Auftrag gibt wieder dasselbe Bild."""
+    if not p.get("image_asset_id") or p.get("seed") is None or any(p.get("outpaint") or []) \
+            or float(p.get("denoise") or 1.0) >= 1.0:
+        return
+    source = db.get_asset(p["image_asset_id"])
+    if source is not None and (source.meta or {}).get("seed") == int(p["seed"]):
+        p["seed"] = int(p["seed"]) + 1000
+
+
 async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict[str, Any]) -> list[str]:
     """Gemeinsamer Pfad fuer Bild, Audio und Video: Modell aufloesen, Graph bauen,
     ausfuehren, Ergebnisse in die Library legen."""
     p = job.params
     entry = _resolve_model(p, kind)
+    if kind == "image":
+        _other_noise(p)
     from . import audiocpp
     if audiocpp.handles(entry, kind):
         return await _run_audiocpp(job, ctx, entry, extra_meta)
@@ -941,6 +956,10 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     if not paths:
         raise RuntimeError(t("ComfyUI lieferte keine Ausgabedatei zurück.",
                              "ComfyUI returned no output file."))
+    if extra_meta.get("draft"):  # Entwurf (seit 1.10.0): „Final“ rechnet ab diesem Latent weiter
+        kept = await asyncio.to_thread(drafts.keep, p.get("resume_dir"), extra_meta["draft"]["stage"], paths[0])
+        if kept:
+            extra_meta = {**extra_meta, "latent": kept}
     ids = _store_assets(job, entry, paths, seed, masters, extra_meta)
     if p.get("resume_dir"):
         await asyncio.to_thread(resume.discard, job.id)  # fertig: die Zwischenstände braucht niemand mehr
@@ -962,17 +981,21 @@ async def _prepare_tela(ctx: JobContext) -> None:
     await asyncio.sleep(1.5)  # ComfyUI gibt nach /free mit kurzer Verzögerung frei
 
 
+def _note_engine(job: Job, name: str) -> None:
+    """Rechenweg am Auftrag merken: Die Schätzung (estimate._history) vergleicht nur Läufe desselben Wegs. Aus der Datenbank
+    ergänzt, nicht aus job.params: Handler schreiben dort abgeleitete Werte hinein (Kopien, Anweisungen, den Seed)."""
+    stored = (db.get_job(job.id) or job).params
+    db.update_job(job.id, params={**stored, "run_engine": name})
+    job.params["run_engine"] = name
+
+
 async def _run_tela(job: Job, ctx: JobContext, entry: dict[str, Any], kind: str,
                     extra_meta: dict[str, Any]) -> list[str]:
     """MiniMax H3 über tela (seit 1.9.11, tela.py) statt über ComfyUI, auf NVIDIA RTX 30/40/50."""
     from . import tela
     p = dict(job.params)
     await _prepare_tela(ctx)
-    # run_engine: die Schätzung (estimate._history) vergleicht nur Läufe desselben Rechenwegs. Aus der Datenbank ergänzt,
-    # nicht aus p: Handler schreiben dort abgeleitete Werte hinein (Kopien, Anweisungen, den gemerkten Seed)
-    stored = (db.get_job(job.id) or job).params
-    db.update_job(job.id, params={**stored, "run_engine": "tela"})
-    job.params["run_engine"] = "tela"
+    _note_engine(job, "tela")
     # Prompt im MiniMax-Format (seit 1.9.14, minimax_prompt.py): gemessen schärfere Gesichter ohne Mehrzeit; der Auftrag
     # behält den Prompt des Nutzers, die gesendete Form steht im Asset (prompt_sent)
     from . import minimax_prompt
@@ -1147,7 +1170,7 @@ def _store_assets(job: Job, entry: dict[str, Any], paths: list[Path], seed: int,
                   extra_meta: dict[str, Any]) -> list[str]:
     """Ergebnisse als Assets eintragen (ComfyUI- und Vulkan-Weg)."""
     p = job.params
-    d = workflows.defaults_for(entry["workflow"])
+    d = workflows.defaults_for_entry(entry)
     fixed = workflows.FIXED_SETTINGS.get(entry["workflow"], ())
     ignored = workflows.ignored_settings(entry["workflow"], p)
     badge = _badge_meta(p)
@@ -1981,7 +2004,7 @@ RESTORE_KIND_QUESTION = ("Are there water stains, rings left by water, or crack 
                          "photograph? Answer yes or no.")
 
 
-def _restore_model(p: dict[str, Any]) -> dict[str, Any]:
+def _restore_model(p: dict[str, Any], what: tuple[str, str] | None = None) -> dict[str, Any]:
     """Bearbeitungsmodell fuer Schaeden und Farbe: das gewaehlte, sonst FLUX 3 (destilliert) vor den
     anderen Modellen mit Referenzbildern; Stilvorlagen (Krea 2) bearbeiten nichts."""
     def edits(e: dict[str, Any]) -> bool:
@@ -2008,7 +2031,7 @@ def _restore_model(p: dict[str, Any]) -> dict[str, Any]:
                   if e.get("kind") == "image" and e.get("workflow") and registry.is_installed(e) and edits(e)
                   and registry.usable_here(e)]
     if not candidates:
-        raise RuntimeError(needs_flux3("Restaurieren und Einfärben", "Restoring and colorizing"))
+        raise RuntimeError(needs_flux3(*(what or ("Restaurieren und Einfärben", "Restoring and colorizing"))))
     active = registry.get_active_model("image")
     candidates.sort(key=lambda e: (e["workflow"] != "flux3_klein", e["workflow"] not in workflows.FLUX3_WORKFLOWS,
                                    e["id"] != active, not registry.gpu_advice(e).get("recommended")))
@@ -2464,6 +2487,9 @@ async def _prepare_extension(job: Job, p: dict[str, Any], entry: dict[str, Any])
     if not db.is_video(source):  # seit 1.9.16 auch ein hochgeladenes Video
         raise RuntimeError(t(f"Video nicht gefunden: {p['extend_asset_id']}",
                              f"Video not found: {p['extend_asset_id']}"))
+    if drafts.is_draft(source):
+        raise RuntimeError(t("Das Video ist ein Entwurf: erst mit „⇧ Final“ fertig rechnen, dann verlängern.",
+                             "The video is a draft: finish it with “⇧ Final” first, then extend it."))
     path = config.ASSET_DIR / source.filename
     if not path.exists():
         raise RuntimeError(t(f"Videodatei fehlt: {path}", f"Video file missing: {path}"))
@@ -2507,7 +2533,12 @@ async def _stage_carry(job: Job, p: dict[str, Any], source: Any, path: Path) -> 
     n = workflows.LTX25_CARRY_FRAMES
     tmp = cleanup.expect(config.DATA_DIR / "tmp" / f"{job.id}_carry.mp4")
     tmp.parent.mkdir(parents=True, exist_ok=True)
-    await _video_tool("last-frames", master_path(source) or path, tmp, n)
+    found = await _video_tool("last-frames", master_path(source) or path, tmp, n)
+    if int(found.get("frames") or n) < n:
+        # Kürzer als eine Sekunde (seit 1.10.0): so viele ganze Latent-Bilder (8n+1), wie es hergibt. Bis 1.9.16 stand
+        # trotzdem 25 am Clip, und der Schnitt blendete über Bilder, die niemand übernommen hatte
+        n = max(1, (int(found["frames"]) - 1) // 8 * 8 + 1)
+        await _video_tool("last-frames", master_path(source) or path, tmp, n)
     try:
         p["carry_video"] = comfy.stage_input(tmp)
     finally:
@@ -2544,6 +2575,11 @@ async def _prepare_chain(job: Job, p: dict[str, Any], entry: dict[str, Any]) -> 
                              f"The video has {info['fps']:g} fps; chaining works up to 30 fps."))
     p["fps"] = info["fps"]
     p["width"], p["height"] = preselect.clip_size(int(info["width"]), int(info["height"]), entry)
+    if (planned := drafts.final_size(source)) and not p.get("draft_asset_id"):
+        # Der Clip davor ist ein Entwurf (seit 1.10.0): Dieser wird auch einer, im Format, das beide am Ende haben. In voller
+        # Größe gerechnet begänne er mit einer Sekunde aus dem weichen Entwurf
+        p["width"], p["height"] = planned
+        p["draft"] = True
     await _stage_carry(job, p, source, path)
     return source
 
@@ -2625,10 +2661,12 @@ async def _prepare_layout(ctx: JobContext, p: dict[str, Any], entry: dict[str, A
 async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
     p = job.params
     entry = _resolve_model(p, "video")
+    from_draft = drafts.source(p) if p.get("draft_asset_id") else None  # „Final“ (seit 1.10.0): ab seinem Latent
     preselect.fill("txt2video", p, entry)
     wf = entry["workflow"]
     p["width"], p["height"] = workflows.snap_size(p["width"], wf), workflows.snap_size(p["height"], wf)
     _check_video_options(p, entry)
+    asked = {k: p.get(k) for k in ("width", "height", "frames", "fps")}  # vor Anschluss und Ton
     if wf in kandinsky6.BUILDERS:
         kandinsky6.prepare(p)  # fest 24 fps, 49 bis 121 Bilder, 10 Schritte
     extension = await _prepare_extension(job, p, entry) if p.get("extend_asset_id") else None
@@ -2677,6 +2715,9 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
         p["reference_images"] = [_stage_image(a, t("Referenzbild", "Reference image")) for a in refs]
         p["prompt"] = prompt_targets.name_refs(p["prompt"], "picture", len(refs))  # auch „the first image“ (seit 1.9.16)
     recommended = _apply_recommended(p, entry)
+    draft_stage = drafts.stage(entry, p) if p.get("draft") else None
+    if p.get("draft") and not draft_stage:
+        raise RuntimeError(drafts.why_not(entry, p))
     if p.get("quality") == "refine":
         # Breite und Höhe geben das Seitenverhältnis vor, das Ergebnis hat rund 2 MP (tela.refine_sizes)
         from . import tela
@@ -2731,18 +2772,31 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
             p["audio_input"] = await _pad_staged_audio(p["audio_input"], frames / fps, lead)
         p["auto_duration"] = False
     p["frames"] = frames
+    if from_draft is not None:
+        drafts.check_size(from_draft, p["width"], p["height"])
+    shown = (p.get("width"), p.get("height"))
+    draft_meta: dict[str, Any] = {}
+    if draft_stage:
+        shown = drafts.size(entry, p["width"], p["height"])
+        raw = db.get_job(job.id)
+        draft_meta = {"draft": drafts.meta((raw.params if raw is not None else None) or p, p, draft_stage, asked)}
+        p["master"] = False  # die verlustfreie Kopie bekommt erst der fertige Clip
 
-    temporal = p.get("quality") == "dfr" and bool(p.get("temporal_upscale"))
+    temporal = p.get("quality") == "dfr" and bool(p.get("temporal_upscale")) and not draft_stage
     fps_out = fps * (2 if temporal else 1)
     frames_out = (frames - 1) * 2 + 1 if temporal else frames
+    from . import estimate
+    if (way := estimate.comfy_way(entry, p)) != "comfyui":
+        _note_engine(job, way)
     ids = await _run_generation(job, ctx, "video", {
-        "width": p.get("width"), "height": p.get("height"),
+        "width": shown[0], "height": shown[1],
         # Mit "Laenge automatisch" waehlt das Modell die Laenge erst im Lauf.
         "frames": None if p.get("auto_duration") else frames_out, "fps": fps_out,
         "duration_s": None if p.get("auto_duration") else round(frames / max(fps, 1), 2),
         "image_asset_id": p.get("image_asset_id"), "reference_asset_ids": refs or None,
         "end_image_asset_id": p.get("end_image_asset_id"), "loop": bool(p.get("loop")),
-        "quality": p.get("quality") or "standard", "auto_duration": bool(p.get("auto_duration")),
+        "quality": "draft" if draft_stage else p.get("quality") or "standard",
+        "auto_duration": bool(p.get("auto_duration")),
         "audio_asset_id": p.get("audio_asset_id"),
         "motion_speed": float(p.get("motion_speed") or 1.0),
         "extend_asset_id": p.get("extend_asset_id"),
@@ -2759,7 +2813,14 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
         # Schnell dekodiert (Faltungs-VAE, seit 1.7.0)
         **({"fast_decode": True} if p.get("fast_decode") else {}),
         **({"recommended": recommended} if recommended else {}),
+        **draft_meta, **({"finalized_from": from_draft.id} if from_draft is not None else {}),
     })
+    if from_draft is not None:
+        await asyncio.to_thread(db.update_asset_meta, from_draft.id, {"final_asset_id": ids[0]})
+        if not p.get("studio_project") and from_draft.folder:
+            for asset_id in ids:
+                with contextlib.suppress(OSError, ValueError):
+                    await asyncio.to_thread(db.move_asset, asset_id, from_draft.folder)  # neben den Entwurf
     if extension is None:
         return ids
     # Neues Stueck anfuegen. Latent-Kette: seine ersten `carry` Bilder sind die letzten des Originals, neu gerechnet;

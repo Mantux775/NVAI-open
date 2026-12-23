@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type AudioMarker, type AudioProject, type AudioTrack, type TranscriptDoc } from '../api'
 import { fmtClock } from '../audio/Timeline'
-import { getLang, t } from '../i18n'
+import { decimal, getLang, t } from '../i18n'
 import { isReview } from '../review/mode'
 import { logEntry, reviewPackage } from '../review/local'
 import { saveFile, saveText } from '../review/save'
@@ -38,7 +38,7 @@ export type ExportSection = Section
 /** Größe des Lagebild-Videos: gemessen 8,6 MB je Minute (1080p, 10 Bilder/s, Radarbild, NVENC; 17.11.) */
 function fmtSize(seconds: number): string {
   const mb = (seconds / 60) * 8.6
-  return mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.max(1, Math.round(mb))} MB`
+  return mb >= 1000 ? `${decimal((mb / 1024).toFixed(1))} GB` : `${Math.max(1, Math.round(mb))} MB`
 }
 
 export function ExportPanel({ proj, tracks, doc, markers, selection, view, lanesView, imageSources, spec, busy, onError, onNotice, onReload, compact, initial, onBusy }: {

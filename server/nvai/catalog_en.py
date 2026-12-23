@@ -156,7 +156,40 @@ EN: dict[str, dict[str, Any]] = {
             "Inherits SDXL's weaknesses in prompt adherence and text",
         ],
     },
+    "realvisxl-v5": {
+        "best_for": "Photos of people on every card, even with 8 GB and through Vulkan",
+        "features": {"prompt_hint": (
+            "Start with \"photo of …\", then the person or object, clothing, place, light and lens, separated by commas and "
+            "below about 55 words. Weights such as (term:1.2) work. Negative prompt from the model card: \"bad hands, bad "
+            "anatomy, ugly, deformed, deformed eyes, deformed mouth\".")},
+        "description": (
+            "SDXL fine-tune by SG161222 aimed at photorealism, widely used since 2024. As an ordinary SDXL checkpoint it "
+            "runs on every card NVAI-open knows, including older Radeons, GeForce GTX and Intel Arc through Vulkan, and "
+            "takes SDXL LoRAs and ControlNets.\n\n"
+            "Measured on the RTX 5060 Ti at 832 × 1216: about 21 s with the preselected 50 steps, 38 s through Vulkan. With "
+            "28 steps (13 s) one hand was deformed in one of three images, with 50 steps none.\n\n"
+            "On content the maker says it can produce \"sfw and nsfw images of decent quality\", that is, images with and "
+            "without nudity. With text in the image and long prompts it falls behind the newer models."
+        ),
+        "pros": [
+            "Photorealistic people on every card, also through Vulkan",
+            "Only 6.5 GB, also runs on cards with 8 GB",
+            "Fully LoRA-compatible with SDXL",
+        ],
+        "cons": [
+            "Needs 50 steps for clean hands",
+            "Inherits SDXL's weaknesses with text and long prompts",
+            "Not for drawn styles",
+        ],
+    },
     "illustrious-xl": {
+        "warning": (
+            "The maker advises against earning money with the model and does not release the sale of images on Civitai; the "
+            "license itself does not forbid it. For a game you sell, rather use a model under Apache-2.0."),
+        "features": {"prompt_hint": (
+            "Danbooru tags, separated by commas: character, features, clothing, pose, place, followed by \"masterpiece, "
+            "best quality\". Negative prompt from the model card: \"worst quality, comic, multiple views, bad quality, low "
+            "quality, lowres, bad anatomy, bad hands, signature, jpeg artifacts\".")},
         "best_for": "Stylized 2D assets, characters, anime/cartoon look",
         "description": (
             "The standard for stylized 2D art. Understands tag-based prompts (Danbooru "
@@ -792,6 +825,14 @@ EN: dict[str, dict[str, Any]] = {
         ],
     },
     "pony-v6-xl": {
+        "warning": (
+            "Modified Fair AI Public License: the model must not compute on websites or in apps that earn money with it; for "
+            "commercial use the maker asks to be contacted (address on the model card). The sale of generated images is "
+            "released on Civitai."),
+        "features": {"prompt_hint": (
+            "Start with \"score_9, score_8_up, score_7_up, score_6_up, score_5_up, score_4_up\", then the subject in short "
+            "sentences or tags. \"rating_safe\" keeps the image safe for work, \"source_cartoon\" or \"source_anime\" "
+            "sets the style. According to the model card a negative prompt is usually not needed.")},
         "best_for": "Characters and creatures, unfiltered, huge LoRA ecosystem",
         "description": (
             "Despite the name, a broadly usable SDXL fine-tune and one of the most widely "
@@ -801,7 +842,7 @@ EN: dict[str, dict[str, Any]] = {
             "monsters."
         ),
         "pros": [
-            "CDLA-Permissive-2.0 — one of the most permissive licenses there is",
+            "Generated images may be sold according to the maker",
             "No content filters",
             "Enormous LoRA ecosystem for characters",
             "Only 6.5 GB and ~8 GB VRAM",
@@ -813,6 +854,14 @@ EN: dict[str, dict[str, Any]] = {
         ],
     },
     "noobai-xl-v1.1": {
+        "warning": (
+            "Non-commercial only: the maker prohibits any commercialization of the model and of the images made with it. "
+            "For a game you sell, use a model under Apache-2.0."),
+        "features": {"prompt_hint": (
+            "Danbooru tags, separated by commas: first number and character (\"1boy\"), then features, clothing and place. "
+            "Start with \"masterpiece, best quality, newest, absurdres, highres, safe\"; \"safe\" keeps the image safe "
+            "for work. Negative prompt from the model card: \"worst quality, old, early, low quality, lowres, signature, "
+            "username, logo, bad hands, mutated hands\".")},
         "best_for": "Stylized 2D assets without filters, broader knowledge than Illustrious",
         "description": (
             "Built on Illustrious and trained considerably further. Knows more "
@@ -826,8 +875,8 @@ EN: dict[str, dict[str, Any]] = {
             "SDXL-compatible: LoRAs and ControlNets work",
         ],
         "cons": [
+            "Non-commercial only, including the images",
             "Tag syntax required (Danbooru style)",
-            "Fair AI license requires derived models to remain open",
             "Not for photorealism",
         ],
     },
@@ -1803,6 +1852,44 @@ EN: dict[str, dict[str, Any]] = {
             "The same model as `moss-image-sft-int8`, in Comfy-Org's bf16 version (10.2 GB): runs on every Radeon "
             "without special kernels and fits into 16 GB. Text and layout in the image under Apache-2.0; settings as "
             "with the INT8 version (50 steps, cfg 3).\n\n" + _AMD_NOTE
+        ),
+        "pros": ["Apache-2.0, can be sold without a revenue limit", "Full precision, fits into 16 GB"],
+        "cons": ["Almost twice the size of INT8", "Little tested on Radeons so far"],
+    },
+    "kromoss-int8": {
+        "name": "Kromoss (INT8, 50 steps)",
+        "best_for": "MOSS-Image, retrained more freely: photos and drawings under Apache-2.0",
+        "features": {"prompt_hint": MOSS_IMAGE_PROMPT_HINT},
+        "description": (
+            "MOSS-Image, fully retrained by lodestones, who also made Chroma (version 3, \"OPD-priming\", November 2026). "
+            "Architecture, text encoder and VAE are the same as with `moss-image-sft-int8`: if you already have it, only "
+            "5.4 GB are downloaded. Trained at 1024 pixels, so 1 MP is preselected here; 50 steps and cfg 3 as with the "
+            "original.\n\n"
+            "Measured on the RTX 5060 Ti: about 45 s per 1 MP image. Compared with MOSS-Image (carpenter at the plane, two "
+            "seeds each) the whole head stayed in the frame as asked, MOSS-Image cut it off both times; hands and tool were "
+            "cleaner with MOSS-Image.\n\n"
+            "The model card says nothing about content. According to users it produces nudity, but far less reliably than "
+            "Chroma. Without a negative prompt of your own the one from MOSS-Image applies, and it contains \"nsfw\"; your "
+            "own replaces it. When the prompt is expanded, the text encoder rewrites it: switch the expansion off if it should be "
+            "taken literally."),
+        "pros": [
+            "Apache-2.0: images can be sold without a revenue limit",
+            "Shares text encoder and VAE with MOSS-Image, then only 5.4 GB extra",
+            "Understands full sentences, tags and layouts as JSON",
+        ],
+        "cons": [
+            "In the test hands and tool less clean than with MOSS-Image",
+            "Text to image only: no reference images, no mask, no LoRAs in NVAI-open",
+            "For pure lettering and posters MOSS-Image SFT remains the first choice",
+        ],
+    },
+    "kromoss-bf16": {
+        "name": "Kromoss (bf16, for AMD Radeon)",
+        "best_for": "Kromoss on AMD Radeon (bf16, fits into 16 GB)",
+        "features": {"prompt_hint": MOSS_IMAGE_PROMPT_HINT},
+        "description": (
+            "The same model as `kromoss-int8` in full bf16 (10.2 GB): runs on every Radeon without special kernels and fits "
+            "into 16 GB. Text encoder and VAE as with MOSS-Image; 50 steps, cfg 3.\n\n" + _AMD_NOTE
         ),
         "pros": ["Apache-2.0, can be sold without a revenue limit", "Full precision, fits into 16 GB"],
         "cons": ["Almost twice the size of INT8", "Little tested on Radeons so far"],

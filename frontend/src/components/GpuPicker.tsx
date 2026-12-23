@@ -4,7 +4,7 @@
 // (card_change.py). Mit nur einer Karte erscheint nichts.
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { api, type GpuChoice } from '../api'
-import { t } from '../i18n'
+import { decimal, t } from '../i18n'
 
 /** „Intel(R) Arc(TM) Pro B70 Graphics“ → „Intel Arc Pro B70“ */
 export const cardName = (name: string) =>
@@ -91,8 +91,8 @@ export function GpuPicker({ onSwitching }: { onSwitching: () => void }) {
               {ask === key && !c.ready && (
                 <div className="gpu-pick-ask small">
                   <span>
-                    {c.by_hand ?? t(`NVAI-open beendet sich, lädt rund ${String(gb).replace('.', ',')} GB für diese Karte und startet neu. Projekte, Modelle und Bilder bleiben.`,
-                      `NVAI-open closes, downloads about ${gb} GB for this card and starts again. Projects, models and images stay.`)}
+                    {c.by_hand ?? t(`NVAI-open beendet sich, lädt rund ${decimal(gb)} GB für diese Karte und startet neu. Projekte, Modelle und Bilder bleiben.`,
+                      `NVAI-open closes, downloads about ${decimal(gb)} GB for this card and starts again. Projects, models and images stay.`)}
                     {c.compute !== 'cuda' && cards.some((x) => x.compute === 'cuda')
                       && ` ${t('3D und LoRA-Training gehen nur auf der NVIDIA-Karte.', '3D and LoRA training only work on the NVIDIA card.')}`}
                   </span>

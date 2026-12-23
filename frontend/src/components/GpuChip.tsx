@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type CardSetup, type GpuInfo, type GpuRole } from '../api'
-import { t } from '../i18n'
+import { decimal, t } from '../i18n'
 import { AttentionSwitches } from './AttentionSwitches'
 import { CardChangeBox } from './CardChange'
 import { EngineChoice } from './EngineChoice'
@@ -76,7 +76,7 @@ export function GpuChip({ gpu, onChanged, onError, onSetup, setupDue = false, ca
         className={open ? 'vram gpu-chip-btn open' : 'vram gpu-chip-btn'}
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        title={`GPU ${gpu.index}: ${gpu.name} · ${used.toFixed(1)} / ${total.toFixed(0)} GB · `
+        title={`GPU ${gpu.index}: ${gpu.name} · ${decimal(used.toFixed(1))} / ${total.toFixed(0)} GB · `
           + t('Klicken: Karte und Aufgaben wählen', 'Click: choose the card and its tasks')}
       >
         <span className="gpu-roles">
@@ -86,7 +86,7 @@ export function GpuChip({ gpu, onChanged, onError, onSetup, setupDue = false, ca
           <span className={pct > 85 ? 'vram-fill high' : 'vram-fill'} style={{ width: `${pct}%` }} />
         </span>
         <span className="muted small">
-          {gpu.vram_used_mb == null ? `${total.toFixed(0)} GB` : `${used.toFixed(1)} / ${total.toFixed(0)} GB`}
+          {gpu.vram_used_mb == null ? `${total.toFixed(0)} GB` : `${decimal(used.toFixed(1))} / ${total.toFixed(0)} GB`}
         </span>
         <span className={setupDue || card ? 'gpu-chip-caret due' : 'gpu-chip-caret'}>▾</span>
       </button>

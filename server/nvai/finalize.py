@@ -1,6 +1,8 @@
-"""MiniMax-Clip finalisieren (seit 1.9.15): Auftrag „video_finalize“.
+"""Clip fertig rechnen: Auftrag „video_finalize“.
 
-Ein Clip aus „Bestes Bild“ (quality=refine, tela.py) behält das Latent seines ersten Durchgangs (meta.latent). Bewegung,
+Entwürfe (seit 1.10.0, drafts.py): „⇧ Final“ rechnet ab der ersten Stufe des Entwurfs weiter, LTX-2.5 und MiniMax H3.
+
+Fertige MiniMax-Clips (seit 1.9.15): Ein Clip aus „Bestes Bild“ (quality=refine, tela.py) behält das Latent seines ersten Durchgangs (meta.latent). Bewegung,
 Lippen und Ton stehen darin fest. „Finalisieren“ rechnet daraus nur den zweiten Durchgang neu, mit den vollen Stufen von
 NVIDIAs Refiner: Haut, Haare, Stoff und Hintergrund werden feiner als in der Vorgabe. Weil Mund und Lider dabei fast
 stillstehen, kommen sie aus dem Clip selbst (lips_tool.py, nur CPU). Gemessen auf der RTX 5060 Ti für 5,2 s in
@@ -15,31 +17,27 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
-from . import config, db, minimax, registry, tela, vram_guard
+from . import config, db, drafts, jobs, minimax, registry, tela, vram_guard
+from .drafts import latent_path
 from .i18n import t
 from .jobs import JobContext, _name, _prepare_tela, _stage_image, _store_assets, master_path, register
 from .schemas import Job
-
-
-def latent_path(asset: Any) -> Path | None:
-    """Das behaltene Latent eines Clips (meta.latent), wenn es noch da ist."""
-    name = (asset.meta or {}).get("latent") if asset is not None else None
-    path = config.ASSET_DIR / name if name else None
-    return path if path is not None and path.exists() else None
 
 
 def problem(asset: Any) -> str:
     """Warum sich dieser Clip hier nicht finalisieren lässt; leer, wenn es geht."""
     if asset is None or asset.kind != "video" or not (config.ASSET_DIR / asset.filename).exists():
         return t("Video nicht gefunden.", "Video not found.")
+    if drafts.is_draft(asset):  # Entwurf (seit 1.10.0): LTX-2.5 und MiniMax H3, der fertige Clip rechnet ab seinem Latent
+        return drafts.problem(asset)
     meta = asset.meta or {}
     if (meta.get("refine") or {}).get("way") == "full":
         return t("Der Clip ist schon finalisiert.", "The clip is already finalized.")
     if latent_path(asset) is None:
-        return t("Finalisieren geht nur mit Clips von MiniMax H3 aus „Bestes Bild“ (ab 1.9.15): Sie behalten den ersten "
-                 "Durchgang, aus dem hier weitergerechnet wird.",
-                 "Finalizing only works with MiniMax H3 clips made with “Best picture” (1.9.15 or later): they keep the "
-                 "first pass, from which this continues.")
+        return t("Finalisieren geht mit Entwürfen (ab 1.10.0) und mit Clips von MiniMax H3 aus „Bestes Bild“ (ab 1.9.15): Sie "
+                 "behalten die erste Stufe, aus der hier weitergerechnet wird.",
+                 "Finalizing works with drafts (1.10.0 or later) and with MiniMax H3 clips made with “Best picture” (1.9.15 or "
+                 "later): they keep the first stage, from which this continues.")
     entry = registry.get_entry(asset.model_id or minimax.MODEL_ID)
     if entry is None or not registry.is_installed(entry) or not tela.refine_ok(entry):
         return t("Zum Finalisieren fehlen MiniMax H3 FL2VA oder seine Zusätze (Refiner und Latent-Upscaler), oder es "
@@ -52,6 +50,17 @@ def problem(asset: Any) -> str:
             return t("Das Startbild oder Endbild des Clips ist gelöscht; ohne es lässt er sich nicht finalisieren.",
                      "The clip's start or end image has been deleted; it cannot be finalized without it.")
     return ""
+
+
+async def submit(asset: Any, **extra: Any) -> Job:
+    """Den passenden Auftrag abschicken: aus einem Entwurf den fertigen Clip (txt2video ab der zweiten Stufe), aus einem Clip
+    von MiniMax H3 den feinsten zweiten Durchgang (video_finalize). extra: Ablage und Verweise (project_id, studio_…), für
+    den feinsten Durchgang auch lips."""
+    if drafts.is_draft(asset):
+        extra.pop("lips", None)
+        return await jobs.submit("txt2video", {**drafts.request(asset), **extra})
+    return await jobs.submit("video_finalize", {**extra, "asset_id": asset.id, "prompt": asset.prompt or "",
+                                                "model_id": asset.model_id})
 
 
 @register("video_finalize")

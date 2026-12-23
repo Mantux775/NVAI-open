@@ -174,8 +174,8 @@ export function CharacterSheetMaker({ owner, projectId, photos, onDone }: {
         </button>
       </div>
       {running?.stage && <p className="muted small">{running.stage}</p>}
-      <p className="hint small">{t('Nahaufnahme und vier Ansichten (vorn, Dreiviertel, Profil, Rücken) mit FLUX 3 in 1920 × 1280. Danach rechnet NVAI-open die kleinen Gesichter mit der Nahaufnahme nach, damit die Augen sauber bleiben.',
-        'A close-up and four views (front, three-quarter, profile, back) with FLUX 3 at 1920 × 1280. NVAI-open then recomputes the small faces from the close-up so the eyes stay clean.')}</p>
+      <p className="hint small">{t('Nahaufnahme und vier Ansichten (vorn, schräg, Profil, Rücken) mit FLUX 3 in 1920 × 1280. Danach rechnet NVAI-open die kleinen Gesichter mit der Nahaufnahme nach, damit die Augen sauber bleiben.',
+        'A close-up and four views (front, angled, profile, back) with FLUX 3 at 1920 × 1280. NVAI-open then recomputes the small faces from the close-up so the eyes stay clean.')}</p>
       {error && <p className="warn-text small">{error}</p>}
     </div>
   )

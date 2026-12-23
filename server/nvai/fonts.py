@@ -38,13 +38,15 @@ def catalog(refresh: bool = False) -> list[dict[str, Any]]:
             except (OSError, ValueError, KeyError):
                 pass
         script = Path(__file__).with_name("video_tools.py")
-        proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "fonts"], capture_output=True, text=True, errors="replace",
-                              timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        if proc.returncode != 0 or not proc.stdout.strip():
-            _cache = []
-            return _cache
-        data = json.loads(proc.stdout.strip().splitlines()[-1])
-        _cache = data.get("fonts") or []
+        try:
+            proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "fonts"], capture_output=True, text=True, errors="replace",
+                                  timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            found = json.loads(proc.stdout.strip().splitlines()[-1]).get("fonts") if proc.returncode == 0 and proc.stdout.strip() else None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            found = None  # etwa vor der Einrichtung: ComfyUIs Python fehlt noch
+        if not found:
+            return []  # nicht merken: Beim nächsten Öffnen der Texteigenschaften kann es schon gehen
+        _cache = found
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps({"fonts": _cache}, ensure_ascii=False), encoding="utf-8")

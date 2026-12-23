@@ -345,6 +345,12 @@ class GenerateVideoRequest(BaseModel):
                           "die neuen Bilder, der Clip ist 24 Bilder laenger (meta.carry_frames). Zusammenfuegen mit "
                           "einer Ueberblendung ueber diese Bilder (das Studio macht das beim Uebernehmen). Nicht mit "
                           "Start- oder Endbild, Schleife, Ton, Verlaengern, 48 fps")
+    draft: bool = Field(
+        False, description="Entwurf (seit 1.10.0, nur Modelle mit features.draft_stage: LTX-2.5 und MiniMax H3 mit "
+                           "quality=refine): nur die erste Stufe des fertigen Clips rechnen, als kleines Video. width, height "
+                           "und quality bleiben die des fertigen Clips. Gefaellt der Entwurf, rechnet POST "
+                           "/api/video/finalize mit seiner ID ab dort weiter: dieselbe Bewegung und derselbe Ton, nur "
+                           "schaerfer; beides zusammen dauert kaum laenger als der direkte Weg")
     project_id: str | None = Field(
         None, description="Studio-Projekt (seit 0.5.15): Die Ergebnisse kommen gleich in seinen Ordner "
                           "(assets/Studio/<Name>) statt in den Verlauf, etwa Start- oder Referenzbilder fuer das Projekt")
@@ -358,6 +364,8 @@ class StartImageRequest(BaseModel):
     width: int | None = Field(default=None, ge=256, le=4096)
     height: int | None = Field(default=None, ge=256, le=4096)
     reference_asset_ids: list[str] | None = None
+    # prompt ist nur der Text der Szene; ihre Karten kommen als Referenzbilder und Sätze davor (seit 1.10.0)
+    cast: bool = False
     upsample_prompt: bool | None = None
     batch_size: int = Field(default=2, ge=1, le=4)
 
@@ -526,12 +534,13 @@ class TextRestoreRequest(BaseModel):
 
 
 class FinalizeVideoRequest(BaseModel):
-    """MiniMax-Clip finalisieren (seit 1.9.15, finalize.py): Ein Clip aus „Bestes Bild“ (quality=refine) behaelt das Latent
-    seines ersten Durchgangs (meta.latent). Daraus rechnet nur der zweite Durchgang neu, mit den vollen Stufen von NVIDIAs
-    Refiner: schaerfer, aber Mund und Lider bewegen sich weniger. Deshalb kommen Lippen und Augen aus dem Clip selbst."""
-    asset_id: str = Field(..., description="Der Clip: ein Video-Asset mit meta.latent")
-    lips: bool = Field(True, description="Mund und Augen aus dem Clip uebernehmen (nur CPU, rund 30 s je 5 s). False = "
-                                         "alles aus dem neuen Durchgang, etwa ohne Gesicht oder ohne Sprache")
+    """Clip fertig rechnen (finalize.py). Ein Entwurf (seit 1.10.0, draft=true, meta.quality „draft“) wird ab seiner ersten Stufe
+    (meta.latent) zum fertigen Clip: dieselbe Bewegung, derselbe Ton. Ein fertiger Clip von MiniMax H3 aus „Bestes Bild“
+    (quality=refine, seit 1.9.15) bekommt nur den zweiten Durchgang neu, mit den vollen Stufen von NVIDIAs Refiner: schaerfer, aber
+    Mund und Lider bewegen sich weniger. Deshalb kommen Lippen und Augen dann aus dem Clip selbst."""
+    asset_id: str = Field(..., description="Der Clip: ein Entwurf oder ein Clip aus „Bestes Bild“ mit meta.latent")
+    lips: bool = Field(True, description="Nur fertige MiniMax-Clips: Mund und Augen aus dem Clip uebernehmen (nur CPU, rund 30 s "
+                                         "je 5 s). False = alles aus dem neuen Durchgang, etwa ohne Gesicht oder ohne Sprache")
     project_id: str | None = Field(
         None, description="Studio-Projekt: Das Ergebnis kommt in seinen Ordner. Ohne Angabe liegt es im Ordner des Clips")
     ignore_busy_gpu: bool = Field(False, description="Auch rechnen, wenn ein fremdes Programm die GPU belegt")
@@ -636,6 +645,8 @@ ExpandTarget = Literal["image", "video", "video_sound", "video_multishot", "vide
 class CastDraftRequest(BaseModel):
     """Prompt für das Hauptbild einer Figur, bevor es die Karte gibt (seit 1.9.16, Entwürfe des Assistenten)."""
     kind: Literal["person", "vehicle", "prop", "group"] = "person"
+    facts: dict[str, Any] = Field(default_factory=dict, description="Angaben der Karte (seit 1.10.0), etwa {gender, age}; "
+                                                                    "Felder je Art: GET /api/studio/cast → facts")
     description: str = Field("", max_length=4000, description="Aussehen, englisch; mit Foto freiwillig")
     style: str = Field("", max_length=40, description="Stil aus GET /api/studio/cast (styles[].id), leer = Studiofoto")
     style_text: str = Field("", max_length=2000, description="Stil in eigenen Worten: ergänzt style oder ist der Stil")
@@ -684,6 +695,8 @@ class ExpandPromptResult(BaseModel):
     prompt: str = Field(..., description="Der eingegebene Prompt")
     expanded: str = Field(..., description="Der ausgebaute Prompt, fuer jedes Modell des Ziels")
     seconds: float = Field(..., description="Dauer inklusive Warten auf die GPU")
+    facts: dict[str, Any] = Field(default_factory=dict, description="Ziel describe: Geschlecht und Alter, die im Text stehen "
+                                                                    "(für die Angaben der Charakterkarte, seit 1.10.0)")
 
 
 class ProblemReportRequest(BaseModel):

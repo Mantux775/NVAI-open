@@ -246,6 +246,17 @@ def defaults_for(workflow: str) -> dict[str, Any]:
     return DEFAULTS.get(workflow, DEFAULTS["sdxl"])
 
 
+def defaults_for_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """Vorgaben eines Modells: die seines Workflows; ein Bildmodell darf in features eigene steps, cfg, sampler und scheduler
+    nennen (seit 1.10.0; vorher zeigte die Oberfläche sie an, gerechnet wurde mit denen des Workflows). Nur für Bilder: bei
+    Wan 2.2 A14B stehen dort 4 Schritte und cfg 1, die nur mit den Lightning-LoRAs gelten."""
+    d = defaults_for(str(entry.get("workflow") or ""))
+    if entry.get("kind") != "image":
+        return d
+    own = entry.get("features") or {}
+    return d | {k: own[k] for k in ("steps", "cfg", "sampler", "scheduler") if own.get(k) is not None}
+
+
 def _seed(p: dict[str, Any]) -> int:
     s = p.get("seed")
     # Höchstens 2^53 - 1: Die Oberfläche liest den Seed als JavaScript-Zahl, die darüber rundet (7044001977690445456
@@ -1039,7 +1050,7 @@ def build_image(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, int]:
         return build_qwen_image21(entry, p)
     if wf in FLUX3_WORKFLOWS:
         return build_flux3(entry, p)
-    d = defaults_for(wf)
+    d = defaults_for_entry(entry)
     seed = _seed(p)
     ids = _Ids()
     # FLUX arbeitet mit 16-Kanal-Latents und braucht einen anderen Latent-Node.
@@ -1537,7 +1548,11 @@ class _LTX:
                label: str = "") -> str:
         """Eine Stufe entrauschen. Mit `stage` und Zwischenständen (p["resume_dir"], seit 1.6.0, resume.py): Ist die
         Stufe schon gesichert, lädt der Graph sie, statt zu rechnen (ComfyUI führt dann auch nichts davor aus, was nur
-        sie brauchte); sonst sichert NVAILatentCheckpoint ihr Ergebnis. `label` („1/2“) zeigt die Oberfläche."""
+        sie brauchte); sonst sichert NVAILatentCheckpoint ihr Ergebnis. `label` („1/2“) zeigt die Oberfläche.
+        Aus einem Entwurf (p["stage_latent"], seit 1.10.0, drafts.py) kommt die erste Stufe fertig."""
+        if self.p.get("stage_latent") and stage in ("s1", "d1"):
+            load = self.add(LOAD_CHECKPOINT_NODE, path=self.p["stage_latent"])
+            return self.add("LTXVSeparateAVLatent", av_latent=[load, 0])
         stage_tag = (resume.tag(self.entry["id"], self.p, stage, sigmas=sigmas, seed=seed)
                      if stage and self.p.get("resume_dir") else "")
         done = resume.saved(self.p, stage, stage_tag) if stage_tag else None
@@ -1596,6 +1611,12 @@ class _LTX:
                     "format.codec.encoding.crf": float(VIDEO_CRF if crf is None else crf)})
         return self.g
 
+    def keep_draft_sound(self, audio: Ref) -> None:
+        """Aus einem Entwurf weiter: Sein Ton ist abgenommen und bleibt Sample für Sample, die zweite Stufe richtet nur das
+        Bild danach (sonst rauscht sie auch den Ton noch einmal an)."""
+        if self.p.get("stage_latent") and self.frozen_audio is None:
+            self.frozen_audio = [self.add("LTXVFreezeLatent", latent=audio), 0]
+
     # -- die drei Wege -------------------------------------------------------------------------
     def standard(self, start_image: str | None) -> Graph:
         self._common()
@@ -1619,6 +1640,9 @@ class _LTX:
                               video_cfg=1.0, audio_cfg=1.0)
         av1 = self.add("LTXVConcatAVLatent", video_latent=video, audio_latent=self.audio_latent(length))
         sep1 = self.sample([av1, 0], LTX25_SIGMAS_1, guider, sampler, self.seed, "s1", "1/2")
+        if self.p.get("draft"):  # Entwurf (seit 1.10.0): hier aufhören, das Latent ist gesichert
+            return self.finish([sep1, 0], [sep1, 1], self.fps)
+        self.keep_draft_sound([sep1, 1])
         up = self.add("LTXVLatentUpsampler", samples=[sep1, 0], upscale_model=[self.upscaler, 0], vae=self.vae)
         video2: Ref = [up, 0]
         if image is not None:
@@ -1692,6 +1716,9 @@ class _LTX:
         # weiterfuehren, die halbe Aufloesung als Referenz fuer das Detail-IC-LoRA.
         sk1 = self.add("LTXVSeparateGeneratedKeyframes", positive=[kf1, 0], negative=[kf1, 1],
                        latent=[s1, 0], keyframes_to_batch=False)
+        if self.p.get("draft"):  # Entwurf (seit 1.10.0): hier aufhören, das Latent samt Keyframes ist gesichert
+            return self.finish([sk1, 2], [s1, 1], self.fps, temporal_overlap=8)
+        self.keep_draft_sound([s1, 1])
         up = self.add("LTXVLatentUpsampler", samples=[sk1, 2], upscale_model=[self.upscaler, 0], vae=self.vae)
         lat2: Ref = [up, 0]
         if small is None:

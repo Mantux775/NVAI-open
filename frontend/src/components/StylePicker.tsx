@@ -46,10 +46,12 @@ function Thumb({ src }: { src?: string }) {
     : <span className="style-none" aria-hidden="true">–</span>
 }
 
-export function StylePicker({ value, first, onChange }: {
+export function StylePicker({ value, first, none, onChange }: {
   value: string
   /** ohne diese Angabe muss ein Stil gewählt sein (Assistent) */
   first?: NoStyle
+  /** zweite Kachel „Ohne Stil“ (id 'none'), wenn first einen Stil mitbringt */
+  none?: NoStyle
   onChange: (id: string) => void
 }) {
   const styles = useStyles()
@@ -63,8 +65,35 @@ export function StylePicker({ value, first, onChange }: {
   return (
     <div className="style-grid" role="group" aria-label={t('Stil', 'Style')}>
       {first && tile('', first.label, first.preview, first.hint)}
+      {none && tile('none', none.label, none.preview, none.hint)}
       {styles.map((s) => tile(s.id, s.label, s.preview))}
     </div>
+  )
+}
+
+/** Stil einer Szene in einer Zeile: „wie das Projekt: Realfilm“, „Anime, nur hier“, „keiner“ */
+export function sceneStyleSummary(styles: StyleInfo[], p: StudioProject, own: string | null | undefined): string {
+  const film = projectStyle(styles, p.settings)
+  if (own === 'none') return film ? t('keiner, nur hier', 'none, only here') : t('keiner', 'none')
+  const x = styles.find((y) => y.id === own)
+  if (x) return t(`${x.label}, nur hier`, `${x.label}, only here`)
+  return film ? t(`wie das Projekt: ${film.label}`, `as the project: ${film.label}`) : t('keiner', 'none')
+}
+
+/** Kacheln einer Szene (seit 1.10.0): wie das Projekt, ohne Stil oder ein eigener nur für sie */
+export function SceneStyle({ p, value, onChange }: { p: StudioProject; value: string | null | undefined; onChange: (id: string | null) => void }) {
+  const film = projectStyle(useStyles(), p.settings)
+  return (
+    <>
+      <p className="muted small">{film
+        ? t('Der Stil steht vor dem Prompt dieser Szene, im Startbild und im Video. Für den ganzen Film wählst du ihn im Projekt unter „Aussehen“.',
+          'The style goes in front of this scene\'s prompt, in the start image and the video. For the whole film you choose it in the project under "Look".')
+        : t('Ein Klick, und der Stil steht vor dem Prompt dieser Szene, im Startbild und im Video. Soll der ganze Film so aussehen, wähl ihn im Projekt unter „Aussehen“.',
+          'One click and the style goes in front of this scene\'s prompt, in the start image and the video. If the whole film should look like that, choose it in the project under "Look".')}</p>
+      <StylePicker value={value ?? ''} onChange={(id) => onChange(id || null)}
+        first={film ? { label: t(`Wie das Projekt: ${film.label}`, `As the project: ${film.label}`), preview: film.preview, hint: film.text } : { label: t('Kein Stil', 'No style') }}
+        none={film || value === 'none' ? { label: t('Ohne Stil', 'Without a style'), hint: t('Nur in dieser Szene', 'Only in this scene') } : undefined} />
+    </>
   )
 }
 

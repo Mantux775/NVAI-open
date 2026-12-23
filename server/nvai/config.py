@@ -90,6 +90,20 @@ def _read_token() -> str:
 API_TOKEN = _read_token()
 API_URL = os.getenv("NVAI_API_URL", f"http://{API_HOST}:{API_PORT}")
 
+
+def other_port() -> int | None:
+    """Port der installierten Fassung auf diesem Rechner, wenn dieser Code nicht selbst die Installation ist (aus dem Repo
+    gestartet). Der MCP-Server fragt dort an, wenn auf dem eigenen Port nichts läuft (seit 1.10.0)."""
+    if _INSTALLED:
+        return None
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\NV-AI") as key:
+            port = int(winreg.QueryValueEx(key, "Port")[0])
+    except (ImportError, OSError, TypeError, ValueError):
+        return None
+    return port if port != API_PORT else None
+
 # Optional: Unity-Projekt. Ist es gesetzt, koennen Assets direkt dorthin exportiert werden.
 UNITY_PROJECT = os.getenv("NVAI_UNITY_PROJECT")
 

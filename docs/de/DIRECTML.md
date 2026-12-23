@@ -59,7 +59,7 @@ Generieren und Studio wählen von selbst die Modelle, die auf der Karte laufen, 
 
 - **Bilder:** FLUX.2 Klein 4B (schnell, Schrift, Referenzbilder: damit auch „Person aus einem Foto“) und Z-Image Turbo
   (am fotorealistischsten, Schrift), beide Apache-2.0; dazu FLUX 3 Image Klein (die meisten Details; ab 15 GB Grafikspeicher empfohlen, auf kleineren Karten langsam) und die
-  SDXL-Modelle (Juggernaut XL v9, SDXL base, Pony V6 XL, Illustrious XL, NoobAI XL). Die drei neuen kommen als GGUF und
+  SDXL-Modelle (Juggernaut XL v9, RealVisXL V5.0, SDXL base, Pony V6 XL, Illustrious XL, NoobAI XL). Die drei neuen kommen als GGUF und
   passen so auf Karten ohne FP16 und ohne 8-Bit-Rechenwerke. Bei SDXL gehen LoRAs, Startbild, Masken, Erweitern und der
   zweite Durchgang, bei den FLUX-Modellen Referenzbilder; Masken und Erweitern gehen dort noch nicht.
 - **Video:** LTX-2.5 mit Ton (GGUF, ab 32 GB Arbeitsspeicher, Text-Encoder aus einem gesperrten Repo: [Anleitung](HUGGINGFACE.md)), 2 s in rund 2,5 min mit den Grenzen einer RX 580, das schnellste Videomodell auf diesen Karten. Wan 2.1 T2V 1.3B, vorgewählt mit 832 × 480 und 2 s, als langsam markiert. Wan 2.2 TI2V 5B (GGUF) nimmt

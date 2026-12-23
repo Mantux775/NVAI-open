@@ -16,23 +16,61 @@ einer RTX 5060 Ti gemacht, mit **19 Karten** (6 Personen, 4 Requisiten, 9 Fahrze
 [Auf YouTube ansehen](https://www.youtube.com/watch?v=El3eQ-veftU); wie das ganze Video entsteht:
 [Making-of: ein Musikvideo zu deinem Song](MUSIKVIDEO.md).
 
-![Die Charakterkarte des Sängers aus dem Musikvideo: Nahaufnahme, Vorderansicht, Dreiviertel, Profil und Rückansicht nebeneinander, alle gleich groß](../images/character-card-singer-de.jpg)
+![Die Charakterkarte des Sängers aus dem Musikvideo: Nahaufnahme, Vorderansicht, Schrägansicht, Profil und Rückansicht nebeneinander, alle gleich groß](../images/character-card-singer-de.jpg)
 
 ## So entsteht eine Karte
 
-Generieren → **Charakterblätter** (neben Video) verwaltet die Besetzung eines Projekts. Jede Karte hat eine Art (Figur,
-Fahrzeug, Requisit, Gruppe), eine englische Beschreibung und Bilder; jedes Bild behält den Prompt und die Einstellungen,
-mit denen es entstand. Eine Karte ist zugleich eine der [Figuren](STUDIO.md#figuren) des Studios, LoRA und Stimme
-können also an ihr hängen.
+Generieren → **Charakterblätter** (neben Video) verwaltet die Besetzung eines Projekts und öffnet sich mit dem Projekt,
+das im Studio offen ist. Eine Karte hat eine Art (Figur, Fahrzeug, Requisit, Gruppe), ein paar Angaben, eine Beschreibung
+und Bilder; jedes Bild behält den Prompt und die Einstellungen, mit denen es entstand. Eine Karte ist zugleich eine der
+[Figuren](STUDIO.md#figuren) des Studios, LoRA und Stimme können also an ihr hängen.
 
-1. **Zuerst das Hauptbild, groß:** mehrere Kandidaten aus der Beschreibung (eine Person als Porträt, in dem der Kopf das
-   Bild füllt, ein Fahrzeug schräg von vorn). Eins wählen.
-2. **Dann jede Ansicht einzeln,** mit dem gewählten Bild als Vorlage: bei Personen Nahaufnahme, Vorderansicht,
-   Dreiviertel, Profil und Rücken; bei Fahrzeugen Seite, Front, Heck und Innenraum; bei Requisiten Seite und Detail. Die
-   Vorderansicht wird danach zur zweiten Vorlage der übrigen.
-3. **Gesichter in Ganzkörperansichten werden nachgerechnet,** aus der Nahaufnahme, von selbst (☺ macht es von Hand).
-4. **Blatt zusammensetzen** legt die gewählten Bilder ohne KI nebeneinander, für Modelle, die eine Person aus einem
-   einzigen Bild lernen (MiniMax H3, `<Picture 1>`).
+1. **Name, Art und Angaben.** Die Angaben stehen in jedem Prompt, so bleibt nichts Wichtiges dem Zufall überlassen:
+
+   | Art | Wonach sie fragt |
+   |---|---|
+   | Figur | Mensch, Tier oder Fantasiewesen; Geschlecht; Alter in Jahren (oder jung, erwachsen, alt) |
+   | Fahrzeug | Typ, Baujahr, Farbe, Zustand, Seite des Lenkrads |
+   | Requisit | was es ist, Größe, Material, Farbe, Zustand |
+   | Gruppe | Anzahl, wer (Männer, Frauen, gemischt, Kinder), Alter, Rolle |
+
+   Am wichtigsten sind Geschlecht und Alter. Ohne sie wird aus einem Vater im Trickstil leicht ein Junge.
+2. **Ein Foto, wenn es eins gibt,** dazu „Aus dem Foto beschreiben“: Das Modell schreibt Gesicht, Haare und die ganze
+   Kleidung auf (rund 10 s). Ohne Foto selbst beschreiben, jedes Merkmal einmal.
+3. **Stil:** Eine Karte folgt dem Stil des Projekts (Studio → Projekt → Aussehen) oder bekommt einen eigenen.
+4. **Zuerst das Hauptbild, groß:** mehrere Kandidaten (eine Person ab den Oberschenkeln mit großem Gesicht, ein Fahrzeug
+   schräg von vorn). Eins wählen.
+5. **Dann jede Ansicht einzeln,** mit dem gewählten Bild als Vorlage: bei Personen Nahaufnahme, Vorn, Schräg (45°),
+   Profil und Rücken; bei Fahrzeugen Seite, Front, Heck und Innenraum; bei Requisiten Seite und Detail; bei Gruppen die
+   Gesichter von nahem. Kleine Gesichter in „Vorn“ und „Schräg (45°)“ werden aus der Nahaufnahme von selbst nachgerechnet
+   (☺ macht es von Hand).
+6. **Blatt zusammensetzen** legt die gewählten Bilder ohne KI nebeneinander, für Modelle, die eine Person aus einem
+   einzigen Bild lernen (MiniMax H3, `<Picture 1>`). Alle Ansichten sind darauf etwa gleich groß, zusammen bis
+   2560 × 2880, damit Muster, Knöpfe und Schuhe neben dem Gesicht erkennbar bleiben.
+
+Jede Ansicht zeigt den Prompt, aus dem sie entsteht; er lässt sich ändern, „Zurück zur Vorlage“ nimmt das zurück.
+
+## Eine neue Karte aus einer vorhandenen
+
+**Variante …** an einer Karte (unter Charakterblätter und in den Projekteinstellungen des Studios) macht aus ihr eine
+zweite; die erste bleibt, wie sie ist:
+
+- **Gleiche Figur, andere Kleidung:** Gesicht, Haare und Körper bleiben. Schreiben, was die Figur jetzt trägt, oder eine
+  andere Karte wählen, deren Kleidung sie bekommt, auch aus einem anderen Projekt. Bleibt beides leer, schlägt das Modell
+  etwas vor. Nennt der Text nur einen Schal, einen Hut oder Stiefel, kommt nur dieses Stück dazu oder wird ersetzt. Stimme
+  und LoRAs kommen mit. Mit der Kleidung einer anderen Karte kommen auch deren Haltung und Hände: Eine Frau im Mantel eines
+  alten Mannes bekam auch seine Hände, egal was im Prompt stand. Vor der Wahl die Hände ansehen.
+- **Gleiches Fahrzeug oder Stück, verändert:** Form und Teile bleiben; Farbe, Material, Zustand oder Anbauten sind neu,
+  etwa dasselbe Auto Jahre später, verrostet und mit Dachgepäckträger.
+- **Passende neue Figur, passendes Fahrzeug oder Stück:** jemand oder etwas anderes im gleichen Look, mit eigenem Gesicht
+  oder eigener Form: das zweite Mitglied der Mannschaft, noch ein Auto aus demselben Konvoi. Bei einer neuen Person baut
+  FLUX 3 den Prompt selbst aus (rund 15 s mehr); ohne das trug sie genau denselben Mantel und Pullover wie die erste.
+
+Die Vorschläge fürs Hauptbild rechnen gleich los; eins wählen, dann die Ansichten erzeugen wie bei jeder Karte. Sie
+entstehen nach den Bildern der Karten, deshalb braucht die Ausgangskarte ein Hauptbild, und ein Modell mit Referenzbildern
+muss installiert sein (am besten FLUX 3 Image Klein). In der Beschreibung der neuen Karte steht nur, was für sie gilt:
+Stünde die alte Jacke noch darin, zöge jede Ansicht und jedes Startbild sie wieder an. Karten von Kindern bekommen immer
+vollständige, altersgerechte Kleidung.
 
 ## Was bei „Hanging Eleven“ zuerst schiefging und was gehalten hat
 
@@ -59,9 +97,13 @@ können also an ihr hängen.
   steel beam with five spikes“. Was dort fehlt, erfindet das Modell in jeder Ansicht neu. Das Bandauto hat gar keine
   Scheiben, also stand „no glass“ in jedem Prompt, und als FLUX trotzdem eine Frontscheibe hinter das Gitter malte, kam
   die Karte neu, mit allen Fenstern offen.
-- **Die Vorderansicht hilft nicht als zweite Vorlage.** Hose und Schuhe blieben damit gleich, aber die Dreiviertelansicht
+- **Die Vorderansicht hilft nicht als zweite Vorlage.** Hose und Schuhe blieben damit gleich, aber die Schrägansicht
   stand dann frontal, und der Hosenschlitz saß auf dem Rücken (3 von 3, auch nur mit ihrer unteren Hälfte). Die Worte in
   der Beschreibung leisten dasselbe, ohne die Haltung festzuhalten.
+- **„Turned three-quarters“ reicht für die Schrägansicht nicht.** Sie blieb oft fast frontal, vor allem in gezeichneten
+  Stilen. In 8 von 8 Testbildern klappte es mit der Angabe, wohin der Körper zeigt: „Chest, hips and both feet point
+  diagonally to the lower left corner of the image, the left shoulder is in front …“. So steht es seit 1.10.0 in der
+  Vorlage.
 - **Nichts in den Prompt, was nicht zur Figur gehört.** Eine Feldflasche, die ich in einen Prompt geschrieben hatte,
   steckte am Ende quer durch die Kleidung.
 - **Rückansichten sagen, was zur Kamera zeigt:** „the open flatbed with its tailgate, rear lights and dual rear wheels
@@ -74,13 +116,24 @@ können also an ihr hängen.
 - **Jedes Gesicht und jede Hand vergrößert prüfen,** bevor eine Karte Vorlage wird. Jede Runde ging auf eine
   Auswahlseite, und nur gewählte Bilder wurden Vorlagen.
 
+## Karten im Studio
+
+- **Im Projekt:** Studio → Projekt → **Charakterkarten** listet alle. „+ Aus anderem Projekt …“ übernimmt eine fertige
+  Karte mit Bildern, LoRAs und Stimme, „+ Figur aus LoRA …“ macht eine aus einer LoRA, „Variante …“ eine neue aus einer
+  vorhandenen. Auch die Stimme einer Figur stellst du hier ein: beschrieben, aus einer Aufnahme oder dieselbe wie an einer
+  anderen Karte.
+- **In einer Szene:** Die Karten sitzen unter dem Prompt. Anklicken, wer zu sehen ist; die markierten Ansichten gehen als
+  Vorlagen ins Startbild. Eine Karte mit LoRA wirkt über ihre LoRA, ausgeschaltet kommt sie aus ihren Bildern.
+- **Im Assistenten:** Jeder Weg mit einer Geschichte nimmt Figuren, die du dort beschreibst, fertige Karten aus jedem
+  Projekt und Figuren aus LoRAs, jede mit eigener Stimme.
+
 ## Von der Karte zum Startbild
 
-1. Generieren → **Bild**, unter „Speichern in“ das Projekt: „Figuren aus dem Projekt“ listet seine Karten. Die Karten
-   dessen anklicken, was ganz im Bild ist, und die Ansichten, die zur Kamera passen (eine Person bringt Nahaufnahme und
-   Hauptbild mit, ein Fahrzeug sein Hauptbild, für eine Seitenansicht die Seite dazu). Sie kommen als erste
-   Referenzbilder hinein, und ein Klick setzt „The person from the first image: …“ in den Prompt. Im Studio sitzt
-   dasselbe unter dem Prompt einer Szene als **Charakterkarten**.
+1. In der Szene die Karten dessen anklicken, was ganz im Bild ist, und die Ansichten, die zur Kamera passen (eine Person
+   bringt Nahaufnahme und Hauptbild mit, ein Fahrzeug sein Hauptbild, für eine Seitenansicht die Seite dazu), dann
+   „Startbild erzeugen“. Das Studio setzt Namen und Aussehen vor den Prompt und nimmt das Modell, das die meisten Karten
+   hält. Unter Generieren → **Bild** sitzt dasselbe unter „Speichern in“ als „Figuren aus dem Projekt“; dort setzt ein
+   Klick „The person from the first image: …“ in den Prompt.
 2. **Die Einstellung beschreiben:** den Moment kurz vor der Handlung, die Fahrtrichtung, welche Seite zu sehen ist, den
    Untergrund. Nur wählen, wer zu sehen ist: Jede Person mehr kostet Gesichtsgröße.
 3. **Gesichter werden gemessen,** in jedem Startbild: mindestens 70 px zwischen den Augen bei 1080 Zeilen für ein
@@ -117,7 +170,7 @@ wirkt die LoRA über das Startbild: Qwen-Image-2512 malt mit der LoRA das Startb
 | Zeit | rund eine Minute je Bild auf einer RTX 5060 Ti (eine Ansicht 50–70 s, ein nachgerechnetes Gesicht rund 48 s) | rund 2 h 10 min je Figur (24 Bilder, 20 Epochen, RTX 5060 Ti), Grafikkarte belegt |
 | Einrichtung | nichts zusätzlich | der Trainer (rund 6,5 GB) und Qwen-Image-2512 in bf16 fürs Training (57,5 GB) |
 | Wirkt mit | jedem Modell, das Referenzbilder nimmt (FLUX 3, MiniMax H3-Image, Qwen-Image-Edit) | dem Modell, für das sie trainiert ist (Qwen-Image-2512); Clips über das Startbild |
-| Wiederverwendung | je Projekt | in jedem Projekt, auch in anderen Stilen |
+| Wiederverwendung | Karte in jedes Projekt übernehmen; ein anderer Stil braucht neue Bilder | in jedem Projekt, auch in anderen Stilen |
 | Am besten für | ein Video mit vielen realistischen Personen, Fahrzeugen und Requisiten | eine wiederkehrende Figur (Serie, Maskottchen), ungewöhnliche Entwürfe, die das Bearbeiten mit Referenz nicht hält |
 
 **Die Lizenzen entscheiden über den Datensatz:** Bilder von FLUX 3 dürfen kein anderes Bildmodell trainieren (FLUX
@@ -134,10 +187,11 @@ FLUX 3 die Figur, etwa neben Fahrzeugen und Requisiten, die nur Bilder haben.
 
 ## Für Agenten über MCP
 
-`studio_command` mit `character.add` (Art und eine englische Beschreibung mit jedem Merkmal; oder `from_lora` mit der ID
-einer LoRA, dazu `scene`, um die Figur gleich in eine Szene zu setzen), dann `cast_generate` mit
-Rolle `main`, den Nutzer wählen lassen (`ask_user_choice`), dann jede Ansicht; `cast_sheet` setzt das Blatt für MiniMax H3
-zusammen. Startbilder nehmen die gewählten Ansichten als `reference_asset_ids`. Einzelheiten:
+`studio_command` mit `character.add` (Art, `facts` wie `{"gender": "male", "age": 42}` und eine englische Beschreibung mit
+jedem Merkmal; oder `from_card` `{project, id}` für eine Karte aus einem anderen Projekt; oder `from_lora` mit der ID einer
+LoRA, dazu `scene`, um die Figur gleich in eine Szene zu setzen; oder `variant` `{of, mode, change, look}` für eine neue
+Karte aus einer vorhandenen), dann `cast_generate` mit Rolle `main`, den Nutzer wählen lassen (`ask_user_choice`), dann jede
+Ansicht; `cast_sheet` setzt das Blatt für MiniMax H3 zusammen. Startbilder nehmen die gewählten Ansichten als `reference_asset_ids`. Einzelheiten:
 [CLAUDE_CODE.md](../CLAUDE_CODE.md) (englisch).
 
 ---

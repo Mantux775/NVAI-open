@@ -174,9 +174,11 @@ export function BlockingGuide({ models, downloads, selected, onPickModel, onGuid
               {usingLtx
                 ? t('Mit LTX-2.5 ein Startbild wählen, das Look und Figuren zeigt.', 'With LTX-2.5 choose a start image that shows the look and the characters.')
                 : t('Je Person ein Blatt: „＋ Charakterblatt erstellen“ bei den Referenzbildern malt Nahaufnahme und vier '
-                  + 'Ansichten und rechnet die kleinen Gesichter nach (rund 3 min je Blatt). Reihenfolge = <Picture 1>, <Picture 2> …',
+                  + 'Ansichten und rechnet die kleinen Gesichter nach (rund 3 min je Blatt). Für Personen in mehreren Szenen '
+                  + 'besser eine Charakterkarte mit „Blatt zusammensetzen“. Reihenfolge = <Picture 1>, <Picture 2> …',
                 'One sheet per person: "＋ Create character sheet" at the reference images paints a close-up and four views '
-                  + 'and recomputes the small faces (about 3 min per sheet). Order = <Picture 1>, <Picture 2> …')}
+                  + 'and recomputes the small faces (about 3 min per sheet). For people in several scenes a character card '
+                  + 'with "Compose sheet" is better. Order = <Picture 1>, <Picture 2> …')}
             </div>
           </li>
           <li>

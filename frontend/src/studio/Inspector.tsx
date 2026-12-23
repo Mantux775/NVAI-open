@@ -32,9 +32,9 @@ import {
 } from '../components/PrintRestore'
 import { OutputBadge, licenseBlocked } from '../components/LicenseBadge'
 import { totalSeconds } from '../flow/estimate'
-import { useSceneEstimate, useStartImageEstimate } from '../flow/studio/estimates'
+import { useFinalEta, useSceneEstimate, useStartImageEstimate } from '../flow/studio/estimates'
 import {
-  keptStart, missingModel, modelKindOf, modelNotHere, projectLooks, sceneModel, sceneNum, sceneRef, sceneState, spokenInVideo, usesDfr, wayChange,
+  finalBatch, keptStart, missingModel, modelKindOf, modelNotHere, projectLooks, sceneModel, sceneNum, sceneRef, sceneState, spokenInVideo, usesDfr, wayChange,
   wayOf,
   withSources,
   type FlowCtx, type SceneFlow, type Way,
@@ -48,12 +48,13 @@ import { SCALE_MAX, SCALE_MIN, clipEnd, clipLength, clipScaleAt, clipSpeed, deci
 import { ASSET_MIME, selIds, TRANSITION_LABEL, type Selection } from './Timelines'
 import { startImageUse } from '../videoStart'
 import { Section } from './Section'
+import { VoiceInput } from '../components/VoiceRecorder'
 import { SceneCast, sceneCastSummary } from './SceneCast'
 import { Field, PickFirst, StrengthInput, recordingsOf, useVoiceSource, type VoiceSource } from './fields'
 import { ProjectProps } from './Project'
 import { useViewerKeys } from './viewerKeys'
 import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
-import { projectStyle, styleLead, useStyles } from '../components/StylePicker'
+import { SceneStyle, sceneStyleSummary, styleLead, useStyles } from '../components/StylePicker'
 import { VideoStillsMaker, withStillsSentence } from '../components/VideoStillsMaker'
 import { FaceChoice } from '../components/FaceChoice'
 import { makesSound } from '../families'
@@ -311,10 +312,12 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
   const way: Way | null = video ? wayOf(s, model) : null
   const est = useSceneEstimate(c, s)
   const eta = fmtEta(totalSeconds(est))
+  const finEta = useFinalEta(p, s)
   // Zeit für „Startbild erzeugen“ nur, wenn der Weg ein Startbild nimmt
   const startEta = fmtEta(useStartImageEstimate(p, models, video && way !== 'text' && way !== 'chain' ? [s] : [], active?.image))
   const missing = !!missingModel(s, models, active)
   const q = s.params ?? {}
+  const styles = useStyles()
   // Ohne das nötige Bild scheiterte der Auftrag beim Server (Schleife ohne Startbild) oder täte nicht, was gewählt ist
   const lacks = way === 'loop' && !q.image_asset_id ? t('Erst ein Startbild wählen', 'Choose a start image first')
     : way === 'ends' && !q.end_image_asset_id ? t('Erst ein Endbild wählen', 'Choose an end image first')
@@ -366,8 +369,11 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
   // bleibt als Take daneben. Größe und Qualität nennt der Server (s.final, seit 1.9.16): im Seitenverhältnis des
   // Projekts, ohne DFR bei Schleife, Endbild und Layout; MiniMax H3 in „Bestes Bild“. Den Seed des Takes gibt der Server
   // nur diesem Auftrag mit: „Neu erzeugen“ macht danach einen neuen Clip statt noch einmal denselben (bis 1.9.15).
-  const fin = s.final
-  const renderFinal = fin ? () => onGenerate([s.id], true) : undefined
+  // Seit 1.10.0 rechnet LTX-2.5 aus der ersten Stufe des Entwurfs weiter (fin.set fehlt): derselbe Clip statt eines
+  // ähnlichen. Schließt der Entwurf an einen anderen an, gehen die Szenen davor mit.
+  const fin = s.final && !s.final.done ? s.final : undefined
+  const finBatch = fin ? finalBatch(p, s) : []
+  const renderFinal = fin ? () => onGenerate(finBatch.length ? finBatch : [s.id], true) : undefined
   // ◆ Finalisieren (seit 1.9.15): der Server hängt den Auftrag an die Szene, das Ergebnis wird der gewählte Take
   const runFinalize = () => {
     setFinalizeError(null)
@@ -384,10 +390,10 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
   const printState = printSummary(p, s)
   return (
     <div className="st-inspector sf-scene">
+      <SceneHead p={p} s={s} state={state} onTitle={(v) => update({ title: v })} />
       <div ref={topBox} className="sf-stack">
-        <SceneHead p={p} s={s} state={state} onTitle={(v) => update({ title: v })} />
         <StateNote p={p} s={s} state={state} model={model} models={models} active={active} eta={eta} startEta={startEta} expected={est?.seconds ?? null}
-          flow={flow} onGenerate={generate} onWay={(w, to) => setWay(w, to ?? null)} update={update} />
+          flow={flow} onGenerate={generate} onWay={(w, to) => setWay(w, to ?? null)} onPick={pickTake} update={update} />
         {s.error && state.key !== 'error' && <div className="warn-text small"><ErrorText text={s.error} /></div>}
         {(s.hints ?? []).map((h) => <p key={h} className="st-hint small">{h}</p>)}
         <ModelLine s={s} models={models} active={active} flow={flow} onPick={(id) => update({ model_id: id })}
@@ -453,6 +459,11 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
           {video && <SongSyncBox p={p} s={s} model={model} update={update} quiet />}
           {video && <SceneSound s={s} model={model} update={update} />}
           <SceneSpeech p={p} s={s} model={model} update={update} />
+        </Section>
+      )}
+      {s.lane === 'video' && styles.length > 0 && (
+        <Section id="scene.style" title={t('Stil', 'Style')} summary={sceneStyleSummary(styles, p, q.style)}>
+          <SceneStyle p={p} value={q.style} onChange={(id) => update({ params: { style: id } })} />
         </Section>
       )}
       {s.lane === 'video' && (
@@ -545,8 +556,9 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
       <SceneFoot p={p} s={s} state={state} eta={eta} missing={missing} lacks={lacks} textOnly={way === 'start' && !q.image_asset_id} also={alsoNames} spoken={spokenInVideo(c, s)} onGenerate={generate}
         onConform={() => flow?.onConform([s.id])}
         onFinalize={runFinalize} problem={finalizeError}
-        final={renderFinal && fin ? { run: renderFinal, label: fin.quality === 'refine' ? t('(Bestes Bild)', '(best picture)') : `${fin.width} × ${fin.height}`,
-          maxFrames: fin.quality === 'refine' ? undefined : fin.max_frames, why: fin.why } : undefined} />
+        final={renderFinal && fin ? { run: renderFinal, label: fin.set && fin.quality === 'refine' ? t('(Bestes Bild)', '(best picture)') : `${fin.width} × ${fin.height}`,
+          eta: finEta, small: !!fin.set, before: finBatch.slice(0, -1).map((id) => sceneRef(p, id)).join(', '),
+          maxFrames: fin.quality === 'refine' ? undefined : fin.max_frames, why: finBatch.length ? undefined : fin.why } : undefined} />
     </div>
   )
 }
@@ -569,7 +581,7 @@ function WaySlots({ p, s, way, model, models, active, update, flow, startEta, ea
   const f = model?.features
   const ltx = model?.family === 'ltx25'
   const name = model?.name ?? t('Dieses Modell', 'This model')
-  // DFR und 48 fps gehen nicht mit Endbild und Layout; eine andere Wahl (MiniMax „Entwurf“) bleibt
+  // DFR und 48 fps gehen nicht mit Endbild und Layout; eine andere Wahl bleibt
   const plain = { ...(q.quality === 'dfr' ? { quality: null } : {}), temporal_upscale: null }
   const set = (fields: Record<string, unknown>) => update({ params: fields })
   const end: string | null = q.end_image_asset_id || null
@@ -773,6 +785,7 @@ function SceneVideoEdit({ p, s, models, busy, update }: {
 }) {
   const q = s.params ?? {}
   const person: string | null = q.edit_person_asset_id || null
+  const [from, setFrom] = useState<'image' | 'video'>(person && p.assets[person]?.kind === 'video' ? 'video' : 'image')
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   return (
@@ -782,10 +795,20 @@ function SceneVideoEdit({ p, s, models, busy, update }: {
         onDraft={(d) => update({ params: { edit_mode: d.mode, edit_instruction: d.instruction, edit_match_pose: d.match_pose, edit_keep_audio: d.keep_audio } })}
         personId={person}
         personSlot={
-          <AssetPicker p={p} media="image" ids={person ? [person] : []} max={1}
-            label={t('Person (Foto)', 'Person (photo)')}
-            empty={t('Foto aus dem Material hierher ziehen', 'Drag a photo from the media here')}
-            onChange={(ids) => update({ params: { edit_person_asset_id: ids[0] ?? null } })} />
+          <>
+            <div className="flow-seg" role="group" aria-label={t('Person (Foto oder Video)', 'Person (photo or video)')}>
+              {(['image', 'video'] as const).map((m) => (
+                <button key={m} type="button" aria-pressed={from === m} onClick={() => setFrom(m)}>
+                  {m === 'image' ? t('Person aus einem Foto', 'Person from a photo') : t('aus einem Video (erstes Bild)', 'from a video (first frame)')}
+                </button>
+              ))}
+            </div>
+            <AssetPicker key={from} p={p} media={from} ids={person && (p.assets[person]?.kind ?? from) === from ? [person] : []} max={1}
+              label={from === 'image' ? t('Person (Foto)', 'Person (photo)') : t('Person (Video)', 'Person (video)')}
+              empty={from === 'image' ? t('Foto aus dem Material hierher ziehen', 'Drag a photo from the media here')
+                : t('Video aus dem Material hierher ziehen', 'Drag a video from the media here')}
+              onChange={(ids) => update({ params: { edit_person_asset_id: ids[0] ?? null } })} />
+          </>
         }
         onRun={async (c) => {
           setError(null)
@@ -1053,7 +1076,7 @@ function VoiceProps({ p, s, update }: { p: StudioProject; s: StudioScene; update
           <option value="describe">{t('beschreiben', 'describe')}</option>
           <option value="character" disabled={chars.length === 0}>{t('einer Figur …', 'of a character …')}</option>
           <option value="scene" disabled={others.length === 0}>{t('gleich wie Szene …', 'same as scene …')}</option>
-          <option value="asset" disabled={recordings.length === 0}>{t('aus einer Aufnahme', 'from a recording')}</option>
+          <option value="asset">{t('aus einer Aufnahme', 'from a recording')}</option>
         </select>
       </label>
       {source === 'character' && (
@@ -1092,15 +1115,19 @@ function VoiceProps({ p, s, update }: { p: StudioProject; s: StudioScene; update
       )}
       {source === 'asset' && (
         <>
-          <label className="st-field">
-            <span>{t('Aufnahme', 'Recording')}</span>
-            <select value={params.voice_asset_id ?? ''} onChange={(e) => voice.pickRecording(e.target.value)}>
-              <PickFirst show={voice.open} />
-              {recordings.map(([id, a]) => (
-                <option key={id} value={id}>{a.kind === 'video' ? '▶ ' : '♪ '}{(a.prompt || id).slice(0, 50)}</option>
-              ))}
-            </select>
-          </label>
+          <VoiceInput language={params.language ?? 'auto'} folder={p.folder}
+            onAsset={(a, said) => update({ params: { voice_asset_id: a.id, voice_text: said } })} />
+          {recordings.length > 0 && (
+            <label className="st-field">
+              <span>{t('Aufnahme', 'Recording')}</span>
+              <select value={params.voice_asset_id ?? ''} onChange={(e) => voice.pickRecording(e.target.value)}>
+                <PickFirst show={voice.open} />
+                {recordings.map(([id, a]) => (
+                  <option key={id} value={id}>{a.kind === 'video' ? '▶ ' : '♪ '}{(a.prompt || a.name || id).slice(0, 50)}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <Field
             label={t('Was darin gesagt wird (optional)', 'What is said in it (optional)')}
             value={String(params.voice_text ?? '')}
@@ -1753,23 +1780,28 @@ function SceneFine({ p, s, model, models, update }: {
   const loraName = (id: string) => models.find((m) => m.id === id)?.name ?? id
   // Aussehen des Projekts (seit 1.9.15, Stil seit 1.9.16): gilt hier von selbst, je Szene abschaltbar
   const looks = picture ? projectLooks(p, s, model, models) : []
-  const styles = useStyles()
-  const filmStyle = projectStyle(styles, p.settings)
   const looksOff: string[] = params.loras_off ?? []
   const seed = params.seed ?? null
   const set = (fields: Record<string, unknown>) => update({ params: fields })
   const mmBest = picture && !still && !!f?.refine
   const projectBest = (p.settings.video_quality ?? 'dfr') === 'dfr' && f?.recommended?.quality === 'refine'
+  const projectDraft = p.settings.video_quality === 'draft'
+  // Entwurf zuerst (seit 1.10.0), wo das Modell in Stufen rechnet
+  const draftFirst = f?.draft_stage && !noDfr
+    ? <option value="draft">{t('Entwurf zuerst, dann „⇧ Final“', 'Draft first, then "⇧ Final"')}</option> : null
   return (
     <>
       {mmBest && (
         <label className="st-field">
           <span>{t('Qualität', 'Quality')}</span>
-          <select value={quality === 'refine' || quality === 'standard' ? quality : ''}
+          <select value={quality === 'refine' || quality === 'standard' || (quality === 'draft' && draftFirst) ? quality : ''}
             onChange={(e) => set({ quality: e.target.value || null, width: null, height: null })}>
-            <option value="">{projectBest ? t('wie im Projekt (Bestes Bild)', 'as in the project (best picture)') : t('wie im Projekt (Entwurf)', 'as in the project (draft)')}</option>
+            <option value="">{projectBest ? t('wie im Projekt (Bestes Bild)', 'as in the project (best picture)')
+              : projectDraft ? t('wie im Projekt (Entwurf)', 'as in the project (draft)')
+                : t('wie im Projekt (ein Durchgang)', 'as in the project (one pass)')}</option>
+            {draftFirst}
             <option value="refine">{t('Bestes Bild (zwei Durchgänge, 1080p)', 'Best picture (two passes, 1080p)')}</option>
-            <option value="standard">{t('Entwurf (ein Durchgang)', 'Draft (one pass)')}</option>
+            <option value="standard">{t('Ein Durchgang (1344 × 768)', 'One pass (1344 × 768)')}</option>
           </select>
         </label>
       )}
@@ -1782,8 +1814,9 @@ function SceneFine({ p, s, model, models, update }: {
                 onChange={(e) => set({ quality: e.target.value || null, ...(e.target.value ? {} : { width: null, height: null }),
                   ...(e.target.value === 'dfr' ? {} : { temporal_upscale: null }) })}>
                 <option value="">{projectDfr ? t('wie im Projekt (DFR)', 'as in the project (DFR)')
-                  : p.settings.video_quality === 'draft' ? t('wie im Projekt (Entwurf)', 'as in the project (draft)')
+                  : projectDraft ? t('wie im Projekt (Entwurf)', 'as in the project (draft)')
                     : t('wie im Projekt (Standard)', 'as in the project (standard)')}</option>
+                {draftFirst}
                 <option value="standard">{t('Standard', 'Standard')}</option>
                 <option value="dfr" disabled={!f?.dfr}>{t('Höchste Qualität (DFR)', 'Best quality (DFR)')}</option>
               </select>
@@ -1824,21 +1857,11 @@ function SceneFine({ p, s, model, models, update }: {
           )}
           <p className="muted small">{noDfr
             ? t('Mit Endbild, Schleife oder Layout rechnet LTX-2.5 im Standardweg.', 'With an end image, a loop or a layout, LTX-2.5 renders the standard way.')
-            : t('DFR: über die ganze Länge scharf, rund doppelt so lang.', 'DFR: sharp over the whole clip, about twice the time.')}</p>
+            : t('DFR: über die ganze Länge scharf, rund anderthalbfache Zeit.', 'DFR: sharp over the whole clip, about 1.5 times the time.')}</p>
           {speed < 1 && (
             <p className="muted small">{t('Zeitlupe: mit der LoRA „Slow Motion Control“ und einem Startbild.', 'Slow motion: with the "Slow Motion Control" LoRA and a start image.')}</p>
           )}
         </>
-      )}
-      {picture && styles.length > 0 && (
-        <label className="st-field">
-          <span>{t('Stil', 'Style')}</span>
-          <select value={params.style ?? ''} onChange={(e) => set({ style: e.target.value || null })}>
-            <option value="">{filmStyle ? t(`Wie das Projekt: ${filmStyle.label}`, `As the project: ${filmStyle.label}`) : t('Wie das Projekt: keiner', 'As the project: none')}</option>
-            {(filmStyle || params.style === 'none') && <option value="none">{t('In dieser Szene keiner', 'None in this scene')}</option>}
-            {styles.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-          </select>
-        </label>
       )}
       {(fitting.length > 0 || loras.length > 0) && (
         <div className="st-field">

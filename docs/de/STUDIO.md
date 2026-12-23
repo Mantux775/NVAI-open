@@ -33,42 +33,60 @@ erzeugen, übernehmen, und der Clip bekommt das neue Material, dein Schnitt blei
 Neu im Studio? **✨ Assistent** neben „Übernehmen“ führt in sieben kurzen Schritten durch ein ganzes Video. Das Studio
 fragt einmal beim Start und bei jedem neuen Projekt („Nicht mehr anzeigen“ schaltet das ab, der Knopf bleibt).
 
-![Der erste Schritt des Assistenten: sechs Wege, von der durchgehenden Einstellung bis zur Animation](../images/studio-wizard-de.jpg)
+![Der erste Schritt des Assistenten: neun Wege, vom Musikvideo bis zur Animation](../images/studio-wizard-de.jpg)
 
 1. **Weg:** Musikvideo zu deinem Song, eine durchgehende Einstellung, ein Produkt mit echtem Druck, eine
    Kurzgeschichte in Szenen, ein langes Video aus einem Szenario, mit Sprecher, eine Figur spricht, ein Gesicht aus
    einem Foto oder Animation. **Musikvideo zu deinem Song** lädt deinen Song, misst Tempo und Takte, legt die Szenen
    auf sein Raster und macht die Gesangsszenen lippensynchron zum echten Gesang: [MUSIKVIDEO.md](MUSIKVIDEO.md).
-2. **Idee:** ein, zwei Sätze, der Ort, ein Stil (Realfilm, 3D-Animation, Zeichentrick, Tusche, Anime), eine Stimmung
-   (sie bestimmt Licht und Musik) und das Format (YouTube oder Shorts).
-3. **Figur:** beschreiben und einen von vier Entwürfen wählen, auf Wunsch aus deiner eigenen Skizze, oder „Ohne
-   Figur“ für Orte, Dinge und Natur: Dann entstehen die Startbilder direkt aus deinen Szenen, und Sätze liest ein
-   Sprecher aus dem Off. Bei „Gesicht aus einem Foto“ lädst du stattdessen ein Porträt und sagst, welche Rolle die
-   Person spielt.
+2. **Idee:** ein, zwei Sätze, der Ort, einer der zwölf [Stile](#stile-ein-aussehen-für-figuren-und-film) mit
+   Vorschaubild, eine Stimmung (sie bestimmt Licht und Musik) und das Format (YouTube oder Shorts).
+3. **Figuren:** so viele, wie mitspielen; jede sieht in jeder Szene gleich aus.
+   - **+ Neue Figur:** beschreiben und einen von vier Entwürfen wählen, auf Wunsch mit deiner Skizze oder einem Bild als
+     Vorlage. Während die Entwürfe entstehen, kannst du schon die nächste beschreiben.
+   - **+ Karte …:** eine fertige Figur, ein Fahrzeug oder ein Requisit aus einem deiner Projekte, mit Bildern, LoRAs und
+     Stimme.
+   - **+ Figur aus LoRA …:** eine selbst trainierte; Name, Stärke und Auslösewort kommen aus der LoRA.
+   - **Ohne Figuren** für Orte, Dinge und Natur: Dann entstehen die Startbilder direkt aus deinen Szenen, und Sätze liest
+     ein Sprecher aus dem Off. Bei „Gesicht aus einem Foto“ lädst du stattdessen ein Porträt und sagst, welche Rolle die
+     Person spielt.
 4. **Szenen:** wie viele (drei Vorschläge mit Filmlänge und Rechenzeit oder eine eigene Anzahl bis 20), was in jeder
-   Einstellung passiert, der Bildausschnitt, 4 bis 6 Sekunden und ein Satz: Ihn spricht die Figur, ohne Figur liest
-   ihn der Sprecher.
-5. **Ton:** eine Stimme und die Sprache der Sätze; für die Musik 22 Vorschläge (die Stimmung wählt einen vor) und ein
-   Prompt-Feld, um ihn zu ändern oder einen eigenen zu schreiben.
+   Einstellung passiert, der Bildausschnitt, 4 bis 6 Sekunden und ein Satz. Ein Name im Text holt die Figur ins Bild; die
+   Knöpfe unter dem Text ändern, wer zu sehen ist. Neben dem Satz wählst du, wer ihn spricht: eine der Figuren oder ein
+   Sprecher aus dem Off.
+5. **Ton:** die Sprache der Sätze und eine Stimme für jeden, der spricht: eine fertige, eine in eigenen Worten, deine
+   eigene Aufnahme (Datei, Mikrofon oder etwas aus dem Verlauf) oder die Stimme einer Karte. „▶ Probe anhören“ spricht den
+   ersten Satz, bevor irgendetwas anderes rechnet, und die gewählte Probe gibt die Stimme vor. Für die Musik 22 Vorschläge
+   (die Stimmung wählt einen vor) und ein Prompt-Feld, um ihn zu ändern oder einen eigenen zu schreiben.
 6. **Modelle:** Vorgewählt sind die besten Modelle für deine Grafikkarte, mit der zu erwartenden Zeit aus dem
    [Hardware-Katalog](MODELLE.md#deine-hardware); je Aufgabe lässt sich ein anderes wählen. Fehlt ein Modell, fragt
-   der Assistent, ob er es laden soll. „Beste Qualität“ ist vorgewählt; das dauert länger. MiniMax H3 steht ebenfalls
-   zur Wahl, sobald du seine Lizenz unter „Modelle“ bestätigt hast; es macht den Ton selbst, die Lippen folgen
-   gesprochenen Sätzen aber nicht, die bleiben auf der Spur „Stimme“.
+   der Assistent, ob er es laden soll. Darunter wählst du, wie die Videos entstehen, jeder Weg mit seiner Zeit auf deiner
+   Karte:
+   - **Gleich fertig,** in bester Qualität.
+   - **Schnelle Entwürfe, danach finalisieren:** Jede Szene rechnet erst nur ihre erste Stufe. Was gefällt, wird mit
+     „⇧ Final“ der fertige Clip, mit derselben Bewegung und demselben Ton, nur scharf. Entwürfe und Finals zusammen
+     brauchen rund ein Zehntel bis ein Drittel länger als der direkte Weg; das lohnt sich, sobald du ein, zwei Szenen neu
+     machen würdest.
+   - **Schneller,** mit weniger Detail.
+
+   MiniMax H3 steht ebenfalls zur Wahl, sobald du seine Lizenz unter „Modelle“ bestätigt hast; es macht den Ton selbst, die
+   Lippen folgen gesprochenen Sätzen aber nicht, die bleiben auf der Spur „Stimme“.
 7. **Los:** Der Assistent legt ein normales Studio-Projekt an, erzeugt je Szene zwei Startbilder zur Auswahl und
    danach die Videos. Eine kleine Karte sagt, wie es weitergeht (Takes prüfen, Übernehmen, Exportieren).
 
+![Schritt 3: drei Figuren aus den Karten eines fertigen Projekts](../images/studio-wizard-characters-de.jpg)
+
 <table><tr>
-<td><img src="../images/studio-wizard-models-de.jpg" alt="Schritt 6: die besten Modelle für diese Grafikkarte mit der zu erwartenden Zeit"></td>
+<td><img src="../images/studio-wizard-models-de.jpg" alt="Schritt 6: die besten Modelle für diese Grafikkarte und drei Wege zu den Videos, jeder mit seiner Zeit"></td>
 <td><img src="../images/studio-wizard-board-de.jpg" alt="Schritt 7: zwei Startbilder je Szene, die gewählten sind markiert"></td>
 </tr></table>
 
-Die Bilder dieser Anleitung stammen aus einem solchen Lauf: Somi, der Hase aus dem [Kurzfilm](KURZFILM.md), legt auf,
-im Stil „Tusche“ wie im Film und in der Stimmung „Lässig“, mit seinem Bild als Vorlage, drei Szenen und einem Satz.
+Die Figuren stammen aus dem [Trickfilm](TRICKFILM.md). Die Startbilder in Schritt 7 sind aus einem anderen Lauf: Somi, der
+Hase aus dem [Kurzfilm](KURZFILM.md), legt auf, im Stil „Tusche“ und in der Stimmung „Lässig“, drei Szenen und ein Satz.
 
 Die Prompts baut der Assistent aus festen englischen Bausteinen und deinen Worten. Deine Beschreibungen werden vorher
 ins Englische übertragen, weil Bild- und Videomodelle Englisch am besten verstehen; gesprochene Sätze bleiben, wie du
-sie geschrieben hast. Alle Sätze sprechen mit einer Stimme: Der erste gibt sie vor, die anderen übernehmen sie.
+sie geschrieben hast. Jeder Sprecher behält seine Stimme: Die gewählte Probe oder der erste Satz gibt sie vor, alle weiteren übernehmen sie.
 
 Bei **Produkt mit echtem Druck** fragt Schritt 3 statt nach einer Figur nach einem Foto des Produkts: ein Packshot auf
 schlichtem Grund oder ein Foto, auf dem du ein Rechteck um allen Druck ziehst. Die Startbilder entstehen mit ihm als
@@ -131,8 +149,8 @@ Clips im Schnitt („⇄ Vergleichen“ rechts oder im Rechtsklick-Menü).
    Musik, Stable Audio Open für Geräusche), Musik so lang wie der Film, Geräusche 4 s. „Prompt ausbauen“ macht aus deiner
    Idee, in jeder Sprache, den englischen Text der Szene: erst was zu sehen ist, dann „Then …“ für das, was später
    geschieht, die Kamera und der Ton; gewählte Charakterkarten heißen darin „the boy“ oder „the mother“, ihr Aussehen
-   kommt von den Karten (seit 1.9.16). Hinweise unter den Eigenschaften nennen, was oft schiefgeht: ein Clip
-   über 6 s in 1080p auf einer Karte mit 16 GB, eine Figur ohne Startbild, ein Prompt nicht auf Englisch, ein
+   kommt von den Karten (seit 1.9.16). Hinweise unter den Eigenschaften nennen, was oft schiefgeht: ein Clip,
+   der für den Grafikspeicher der Karte zu lang ist, eine Figur ohne Startbild, ein Prompt nicht auf Englisch, ein
    Sprechersatz unter einem Video, das eigenen Ton macht. Eine Videoszene kann mit einem **Startbild** beginnen (seit
    0.5.27, Mac 0.5.6): ein Bild aus dem Material auf das Feld in den Eigenschaften ziehen oder mit „Auswählen oder
    hochladen …“ aussuchen (seit 1.9.4 auch aus anderen Ordnern, per Suche oder als Upload in den Projektordner). Beim Wechsel auf „Nur Text“, Schleife oder Anschluss bleibt es
@@ -269,12 +287,13 @@ unter „Optionen“ davon abweichen.
 - **Qualität der Videoszenen:** „Beste“ oder „Schneller“, für die Videomodelle, die beide Wege haben. Das Feld nennt die,
   die deine Szenen benutzen: LTX-2.5 mit oder ohne DFR, MiniMax H3 in zwei Durchgängen in 1080p oder als Entwurf in einem
   Durchgang in 1344 × 768. Modelle ohne diese Wahl, etwa Wan oder Kandinsky, rechnen immer gleich.
-- **„Entwurf“ (seit 1.9.16),** die dritte Stufe daneben, ist für lange Filme und langsamere Karten: Alle Clips kommen
-  zuerst klein und schnell (LTX-2.5 in 1280 × 704, MiniMax H3 in 1344 × 768). Ansehen, Misslungenes neu erzeugen, in den
-  Schnitt legen und den ganzen Film anschauen. Dann rechnet der grüne Knopf oben die Entwürfe im Finalformat, jeden mit
-  seinem Seed; eine einzelne Szene macht das mit „⇧ Final“. Im Schnitt tritt jedes Final von selbst an die Stelle seines
-  Entwurfs, dein Schnitt bleibt. Die Bewegung wird ähnlich, nicht gleich, also die fertigen Clips vor dem Export noch
-  einmal ansehen.
+- **„Entwurf“,** die dritte Stufe daneben, ist für lange Filme und langsamere Karten: Jeder Clip rechnet zuerst nur seine
+  erste Stufe, weich, aber schon mit der echten Bewegung, Kamera und dem Ton (LTX-2.5 in rund einem Drittel der Zeit).
+  Ansehen, Misslungenes neu erzeugen, in den Schnitt legen und den ganzen Film anschauen. Dann rechnet der grüne Knopf
+  oben die Entwürfe fertig; eine einzelne Szene macht das mit „⇧ Final“. Seit 1.10.0 geht das ab der ersten Stufe des
+  Entwurfs weiter: Es wird derselbe Clip, nur scharf, und Entwurf plus Final dauern kaum länger als der direkte Weg. Im
+  Schnitt tritt jedes Final von selbst an die Stelle seines Entwurfs, dein Schnitt bleibt. Szenen mit Endbild, Schleife
+  oder Layout haben keine eigene erste Stufe: Ihr Entwurf ist ein kleiner Clip, das Final wird ähnlich, nicht gleich.
 - **Stil (seit 1.9.16):** wie der ganze Film gezeichnet ist, vom Realfilm über 3D-Trickfilm, Anime und Comic bis
   Stop-Motion. Karten, Startbilder und Clips bekommen ihn von selbst, siehe
   [Stile](#stile-ein-aussehen-für-figuren-und-film).
@@ -292,8 +311,8 @@ unter „Optionen“ davon abweichen.
 ## Figuren
 
 Eine Figur bündelt Aussehen und Stimme, etwa eine Person, die du als LoRA trainiert hast. Ein Klick ins Leere zeigt die
-Projekteinstellungen; unter „Charakterkarten“ legt „+ Karte“ eine an, „+ Figur aus LoRA …“ macht eine aus einer LoRA,
-ein Klick auf eine Karte öffnet sie:
+Projekteinstellungen; unter „Charakterkarten“ legt „+ Karte“ eine an, „+ Aus anderem Projekt …“ übernimmt eine fertige mit
+Bildern, LoRAs und Stimme, „+ Figur aus LoRA …“ macht eine aus einer LoRA, ein Klick auf eine Karte öffnet sie:
 
 - **Aus einer LoRA (seit 1.9.15):** LoRA wählen, die Figur ist da. Eine in NVAI-open trainierte bringt ihren Namen, ein
   Bild aus ihrem Datensatz als Hauptbild, eine Beschreibung und die passende Stärke mit (1, bei älteren mit alpha 1
@@ -329,17 +348,22 @@ Claude Code macht dasselbe per MCP (`character.add`, `params.characters`, `param
 
 Generieren → **Charakterblätter** (neben Video) erstellt und verwaltet die Besetzung eines Projekts. Jede Karte ist
 eine der Figuren oben, LoRA und Stimme bleiben also, wo sie sind; dazu kommen eine Art (Figur, Fahrzeug, Requisit,
-Gruppe), eine englische Beschreibung und Bilder. Alles wird im Projekt gespeichert, jedes Bild mit dem Prompt und den
-Einstellungen, mit denen es entstand (ⓘ unter dem Bild); die Dateien liegen im Projektordner.
+Gruppe), Angaben (bei Figuren Geschlecht und Alter, bei Fahrzeugen Typ, Baujahr, Farbe, Zustand …; sie stehen in jedem
+Prompt), eine Beschreibung und Bilder. Alles wird im Projekt gespeichert, jedes Bild mit dem Prompt und den Einstellungen,
+mit denen es entstand (ⓘ unter dem Bild); die Dateien liegen im Projektordner.
 
 1. **Erst das Hauptbild:** mehrere Kandidaten aus der Beschreibung (und Vorlagen wie einem Foto der Person oder einer
    Requisiten-Karte); ein Klick wählt eins.
-2. **Dann jede Ansicht einzeln** mit dem gewählten Hauptbild als Vorlage: bei Figuren Nahaufnahme, vorn, Dreiviertel,
+2. **Dann jede Ansicht einzeln** mit dem gewählten Hauptbild als Vorlage: bei Figuren Nahaufnahme, vorn, schräg (45°),
    Profil und Rücken; bei Fahrzeugen Seite, vorn, hinten und Innenraum; bei Requisiten Seite und Detail. Nie alle
    Ansichten in einem Bild: Dort waren die Köpfe 90 bis 140 px hoch und verloren die Pupillen. Kleine Gesichter in
-   „Vorn“ und „Dreiviertel“ rechnet NVAI-open danach von selbst mit der Nahaufnahme nach (☺ von Hand).
-3. **Blatt zusammensetzen** legt die gewählten Bilder ohne KI nebeneinander, als eine Vorlage für Videomodelle, die
-   eine Figur aus einem Bild lernen (MiniMax H3, `<Picture 1>`).
+   „Vorn“ und „Schräg (45°)“ rechnet NVAI-open danach von selbst mit der Nahaufnahme nach (☺ von Hand).
+3. **Blatt zusammensetzen** legt die gewählten Bilder ohne KI nebeneinander, alle etwa gleich groß, als eine Vorlage für
+   Videomodelle, die eine Figur aus einem Bild lernen (MiniMax H3, `<Picture 1>`).
+
+**Variante …** an einer Karte macht aus ihr eine zweite: dieselbe Figur in anderer Kleidung, dasselbe Auto in anderer
+Farbe oder jemand Passendes im gleichen Look
+([so geht es](CHARAKTERKARTEN.md#eine-neue-karte-aus-einer-vorhandenen)).
 
 Jedes Merkmal gehört in die Beschreibung (Lenkradseite, Gitter vor der Scheibe, Hutze …): Was dort fehlt, erfindet das
 Modell in jeder Ansicht neu, bei Personen oft Hose und Schuhe (was bei den 19 Karten eines Musikvideos schiefging und hielt, dazu LoRAs als Alternative:
@@ -384,7 +408,7 @@ Ein Stil legt fest, wie der Film gezeichnet ist (seit 1.9.16): Realfilm, 3D-Tric
 Trickfilm, Anime, Zeichentrick, Comic, Aquarell, Stop-Motion, halb echte CGI oder Tusche. Er wird einmal in den
 Projekteinstellungen unter „Aussehen“ gewählt; der Assistent fragt am Anfang danach. Jede Charakterkarte, jedes Startbild
 und jeder Clip bekommt ihn von selbst, in die Prompts gehört er also nicht. Eine Karte kann ihren eigenen Stil haben, und
-eine Szene nimmt unter „Optionen“ einen anderen oder keinen.
+eine Szene nimmt unter „Stil“ einen anderen oder keinen.
 
 - **Eigene Worte** ergänzen eine Kachel („Pastel colors, soft morning light“) oder gelten allein („A pencil sketch on
   yellow paper.“).
@@ -494,8 +518,10 @@ Rechtsklick auf einen Spurkopf dazu, „Textspur hinzufügen“; der erste Textb
 - **Verschieben:** einen Block im Monitor ziehen. Er rastet an der Bildmitte ein (mit Umschalt frei), beim Ziehen zeigt
   sich der titelsichere Rahmen. In der Zeitleiste Blöcke zeitlich oder auf eine andere Textspur ziehen und an den
   Kanten trimmen.
-- **Eigenschaften:** Text (Umschalt+Enter für eine neue Zeile), Vorlagen (Titel, Untertitel, Bauchbinde, Abspann,
-  Schreibmaschine), jede installierte Schrift mit fett, kursiv und Großbuchstaben, Größe als Anteil der Bildhöhe, Farbe,
+- **Eigenschaften:** Text (Umschalt+Enter für eine neue Zeile), Vorlagen (Clean, Titel, Untertitel, Bauchbinde, Abspann,
+  Schreibmaschine; Clean gibt das Aussehen eines neuen Textes zurück), eigene Vorlagen („＋ Vorlage“ speichert alle
+  Einstellungen des Blocks samt Lage und Keys unter einem Namen deiner Wahl, für alle Projekte; Rechtsklick darauf:
+  umbenennen, überschreiben, löschen), jede installierte Schrift mit fett, kursiv und Großbuchstaben, Größe als Anteil der Bildhöhe, Farbe,
   Ausrichtung, Zeilenabstand und Laufweite. Unter „Kontur, Schatten, Kasten“ stehen die Kontur, ein weicher Schatten
   und ein Kasten hinter dem Text.
 - **Ein- und Ausblenden:** Blende, Hereingleiten von jeder Seite, Zoom, Aufploppen und für den Anfang Schreibmaschine
@@ -575,8 +601,8 @@ stimmen.
 ## Qualität
 
 - **Höchste Qualität (DFR):** Ist das Detail-IC-LoRA installiert, behalten LTX-2.5-Szenen ihre Details über den ganzen
-  Clip, dafür in rund doppelter Zeit (5 s in 1080p: rund 330 statt 160 s). Die Projekteinstellung „Qualität der
-  Videoszenen“ stellt auf „Schneller“.
+  Clip, dafür in rund anderthalbfacher Zeit (5 s in 1080p: rund 240 statt 160 s). Die Projekteinstellung „Qualität der
+  Videoszenen“ stellt auf „Schneller“ oder „Entwurf“.
 - **Verlustfreie Kopie:** Jedes KI-Video wird zusätzlich ohne Kompression gespeichert, und das Studio schneidet und
   exportiert daraus. Ein YouTube-Export daraus kam auf 42,3 statt 37,7 dB PSNR. Das kostet rund 32 MB je Sekunde bei
   1080p; „Verlustfreie Kopie für den Schnitt“ unter „Generieren → Video“ schaltet sie ab.
@@ -740,7 +766,7 @@ Gemessen auf einer RTX 5060 Ti 16 GB:
 
 | | |
 |---|---|
-| LTX-2.5-Clip, 5 s in 1920 × 1088, Standard / höchste Qualität (DFR), mit INT8-Attention | 160 s / 330 s |
+| LTX-2.5-Clip, 5 s in 1920 × 1088, Standard / höchste Qualität (DFR), mit INT8-Attention | 160 s / 240 s |
 | Standbild mit Krea 2 / 20 s Musik mit Stable Audio 3 | 25 s / rund 7 s |
 | Export von 5 s in 1080p für YouTube | 4 s |
 

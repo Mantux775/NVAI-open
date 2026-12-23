@@ -6,7 +6,7 @@ das Tempo von LTX-2.5 (notizen/gpu.md). Was die eigene Arbeit ist, zählt nicht:
 abstammt (ComfyUI, Worker, tela, sd.cpp, audio.cpp).
 
 Quelle unter Windows: die Leistungsindikatoren „GPU Engine“ (Last je Prozess und Engine, auch für Radeon und Intel) und
-„GPU Process Memory“ (dedizierter Speicher je Prozess), dazu die Prozessliste mit Elternprozess für den eigenen Baum. Ein
+„GPU Process Memory“ (Speicher auf der Karte je Prozess), dazu die Prozessliste mit Elternprozess für den eigenen Baum. Ein
 PowerShell-Aufruf mit zwei Proben im Abstand von 1 s, rund 2–3 s; das Ergebnis gilt 10 s. Andere Systeme: frei.
 
 Belegt heißt: ein fremder Prozess mit mindestens BUSY_PCT % Last auf den Rechen-Engines (3D, Compute, CUDA, Video), oder
@@ -55,7 +55,8 @@ foreach ($set in $eng) { foreach ($s in $set.CounterSamples) {
     if (-not $util[$id].ContainsKey($type)) { $util[$id][$type] = 0.0 }
     $util[$id][$type] += $s.CookedValue / 2.0
   } } }
-$mem = Get-Counter '\GPU Process Memory(*)\Dedicated Usage'
+$mem = Get-Counter '\GPU Process Memory(*)\Local Usage'
+if (-not $mem) { $mem = Get-Counter '\GPU Process Memory(*)\Dedicated Usage' }
 $ded = @{}
 foreach ($s in $mem.CounterSamples) { if ($s.InstanceName -match 'pid_(\d+)_') { $id = [int]$Matches[1]; $ded[$id] = $ded[$id] + $s.CookedValue } }
 $ids = @($util.Keys) + @($ded.Keys) | Sort-Object -Unique
@@ -123,7 +124,9 @@ def snapshot() -> list[dict[str, Any]]:
         if not isinstance(r, dict):
             continue
         vram = float(r.get("vram_mb") or 0)
-        if total and vram > total:  # der Zähler meldet für manche Prozesse Unsinn (dwm, Launcher: über 50 GB)
+        # „Local Usage“ statt „Dedicated Usage“ (seit 1.10.0): Der zweite Zähler nannte für dwm 12,5 statt 0,5 GB (gemessen
+        # 23.12.2026) und für Launcher über 50 GB; was nicht in die Karte passt, bleibt trotzdem draußen
+        if total and vram > total:
             vram = 0.0
         engines = {k: float(v) for k, v in (r.get("engines") or {}).items()}
         name = str(r.get("name") or "").removesuffix(".exe")

@@ -15,7 +15,7 @@ deshalb den Kopf jeder LoRA-Datei und bietet sie nur bei den Modellen an, zu den
 |---|---|---|
 | Qwen-Image | Qwen-Image-2512 in jeder Fassung (NVFP4, INT8, FP8, Lightning) | Realismus-, Stil- und Tempo-LoRAs getestet, siehe unten |
 | Z-Image | Z-Image, Z-Image INT8 | |
-| SDXL | SDXL Base, Juggernaut XL, Pony V6 XL, Illustrious XL, NoobAI-XL | die größte Auswahl; eine LoRA wirkt am besten auf dem Checkpoint, für den sie gemacht ist |
+| SDXL | SDXL Base, Juggernaut XL, RealVisXL V5.0, Pony V6 XL, Illustrious XL, NoobAI-XL | die größte Auswahl; eine LoRA wirkt am besten auf dem Checkpoint, für den sie gemacht ist |
 | FLUX.1 / Chroma | FLUX.1 schnell, Chroma1-HD | |
 | LTX-2 / 2.3 | LTX-2.5, LTX-2.3 | die meisten LTX-LoRAs sind für LTX-2.3 gemacht und laufen auch mit LTX-2.5 |
 | LTX-Video 0.9 | LTX-Video 2B | |

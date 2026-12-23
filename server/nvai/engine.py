@@ -39,6 +39,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 from typing import Any, Callable
@@ -554,16 +555,8 @@ async def install(backend: str) -> None:
             for spec in pkg["files"]:
                 name, sha = spec[0], spec[1]
                 part = tmp_dir / name
-                h = hashlib.sha256()
                 url = spec[3] if len(spec) > 3 else pkg.get("url", RELEASE)
-                async with client.stream("GET", url + name) as r:
-                    r.raise_for_status()
-                    with part.open("wb") as f:
-                        async for chunk in r.aiter_bytes(1 << 20):
-                            f.write(chunk)
-                            h.update(chunk)
-                            _install["done"] = _install.get("done", 0) + len(chunk)
-                if h.hexdigest() != sha:
+                if await _fetch(client, url + name, part) != sha:
                     raise RuntimeError(t(f"{name}: Prüfsumme stimmt nicht", f"{name}: checksum mismatch"))
                 await asyncio.to_thread(_unzip, part, new)
                 part.unlink(missing_ok=True)
@@ -605,11 +598,56 @@ async def install(backend: str) -> None:
         elif not re.search(r"found \d+ CUDA devices|CUDA[0-9]?\s*:|Device 0:", out):
             raise RuntimeError(t("Die CUDA-Fassung findet keine NVIDIA-Karte.", "The CUDA build finds no NVIDIA card."))
         (cli.parent / STAMP).write_text(_stamp(pkg), encoding="utf-8")  # Fassung (seit 1.8.1, current)
-        shutil.rmtree(dest, ignore_errors=True)
-        new.rename(dest)
+        await asyncio.to_thread(_swap, new, dest)
     finally:
         shutil.rmtree(new, ignore_errors=True)
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+async def _fetch(client: httpx.AsyncClient, url: str, part: Path) -> str:
+    """Eine Datei laden, SHA-256 zurück. Bricht die Verbindung ab, geht es an derselben Stelle weiter (seit 1.10.0; vorher
+    begannen 0,6 bis 1 GB von vorn), höchstens sechs Anläufe."""
+    h, got = hashlib.sha256(), 0
+    for attempt in range(6):
+        try:
+            async with client.stream("GET", url, headers={"Range": f"bytes={got}-"} if got else {}) as r:
+                if got and r.status_code != 206:  # der Server fängt von vorn an
+                    _install["done"] = max(0, _install.get("done", 0) - got)
+                    h, got = hashlib.sha256(), 0
+                r.raise_for_status()
+                with part.open("ab" if got else "wb") as f:
+                    async for chunk in r.aiter_bytes(1 << 20):
+                        f.write(chunk)
+                        h.update(chunk)
+                        got += len(chunk)
+                        _install["done"] = _install.get("done", 0) + len(chunk)
+            break
+        except httpx.TransportError:
+            if attempt == 5:
+                raise
+            await asyncio.sleep(min(20, 2 ** attempt))
+    return h.hexdigest()
+
+
+def _swap(new: Path, dest: Path) -> None:
+    """Neue Fassung an ihren Platz. Die alte geht erst zur Seite: Rechnet sie gerade, scheitert das, und sie bleibt ganz (bis
+    1.9.16 löschte rmtree, was nicht gesperrt war). Der Virenscanner hält frische Dateien ein paar Sekunden: neu versuchen."""
+    old = dest.with_name(dest.name + ".old")
+    shutil.rmtree(old, ignore_errors=True)
+    for attempt in range(20):
+        try:
+            if dest.exists():
+                dest.rename(old)
+            new.rename(dest)
+            break
+        except OSError:
+            if old.exists() and not dest.exists():
+                old.rename(dest)
+            if attempt == 19:
+                raise RuntimeError(t("Die neue Fassung ließ sich nicht einsetzen, weil die alte gerade rechnet. Nach dem Auftrag noch einmal versuchen.",
+                                     "The new version could not be put in place because the old one is computing. Try again after the job.")) from None
+            time.sleep(0.5)
+    shutil.rmtree(old, ignore_errors=True)
 
 
 def _unzip(archive: Path, target: Path) -> None:

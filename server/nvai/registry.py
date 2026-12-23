@@ -260,7 +260,7 @@ RADEON_LTX_SIZE = [1280, 704]
 
 def _radeon_presets(entry: dict[str, Any], feats: dict[str, Any]) -> dict[str, Any]:
     """Vorwahl für Radeons mit ROCm: LTX-2.5 in 1280 x 704 und ohne DFR. Die Vorwahl 1080p mit DFR ist auf der
-    Referenzkarte gemessen (rund 330 s für 5 s, Speicher bei 15,5 bis 15,8 von 16 GB). Auf einer RX 9060 XT 16 GB
+    Referenzkarte gemessen (bis 1.9.16 rund 330 s für 5 s, 15,5 bis 15,8 von 16 GB; seit 1.10.0 240 s, 14,9 GB). Auf einer RX 9060 XT 16 GB
     brauchten 5 s in 1280 x 704 schon rund 6 min, und bei einem 1080p-Video stürzte Windows bei 66 % ab
     (PFN_LIST_CORRUPT; GitHub-Issue #5, 4.12.2026). 1080p bleibt dort wählbar, nur nicht vorgewählt; unter 1080p
     empfiehlt die Oberfläche ohnehin das Hochskalieren."""
@@ -280,23 +280,40 @@ def _radeon_presets(entry: dict[str, Any], feats: dict[str, Any]) -> dict[str, A
     return feats
 
 
-# LTX-2.5 auf GeForce-Karten unter 16 GB (seit 1.9.16). Gemessen am 22.12.2026, 5 s mit NVFP4, ComfyUI auf den Speicher
-# solcher Karten begrenzt: 1080p mit DFR lagerte mit 8 und mit 12 GB aus und war nach 14 bis 16 min nicht fertig; 1080p
-# Standard lief mit 8 GB durch (Spitze 7,5 GB, 405 s mit Laden), 1280 × 704 auch (6,8 GB, 208 s). Unter 8 GB ungemessen.
-SMALL_LTX_GB = 15.0
+# LTX-2.5: wie viel Fläche mal Bilder in den Grafikspeicher passt (seit 1.10.0, mit comfy.share_ltx_times). Gemessen am
+# 23.12.2026 mit NVFP4 auf der RTX 5060 Ti, ComfyUI für kleinere Karten auf deren Speicher begrenzt: DFR in 1920 × 1088
+# braucht mit 121 Bildern im schweren Schritt 8,0 GB über der Grundlast, lief mit 12 GB in 263 s und mit 16 GB bis 193
+# Bilder (8 s, 522 s); 241 Bilder lagerten aus. Standard: mit 16 GB liefen 241 Bilder (10 s), 289 lagerten aus; mit 8 GB
+# liefen 121 (193 s). Vor 1.10.0 lagerte schon ein 5-s-Clip mit DFR auf 16 GB teilweise und auf 12 GB ganz aus.
+# Je Qualität: Megapixel mal Bilder je GB, und was vom Speicher vorher abgeht (Gerade durch die Messpunkte)
+LTX_MP_FRAMES = {"dfr": (31.0, 1.8), "standard": (30.6, -0.8)}
+LTX_FREE_GB = 23.0                                # ab hier keine Grenze: ungemessen, 5 bis 10 s passen sicher
 SMALL_LTX_1080_GB = 7.5
 SMALL_LTX_SIZE = [1280, 704]
 
 
+def ltx_mp_frames(vram: float | None) -> dict[str, int] | None:
+    """Größtes Produkt aus Megapixeln und Bildern je Qualität, mit dem LTX-2.5 nicht in den Arbeitsspeicher ausweicht."""
+    if not vram or vram >= LTX_FREE_GB:
+        return None
+    return {k: max(0, int((vram - base) * per)) for k, (per, base) in LTX_MP_FRAMES.items()}
+
+
 def _small_card_presets(entry: dict[str, Any], feats: dict[str, Any]) -> dict[str, Any]:
-    """Vorwahl für LTX-2.5 auf NVIDIA-Karten unter 16 GB: ohne DFR, ab 8 GB in 1080p, darunter 1280 × 704. DFR bleibt
-    wählbar, die Oberfläche warnt (dfr_caution); „⇧ Final“ rechnet hier 1080p Standard."""
+    """LTX-2.5 auf NVIDIA-Karten: features.mp_frames nennt die Grenze dieser Karte (Hinweise in Generieren und Studio).
+    Passt die Vorwahl (1080p mit DFR, 5 s) nicht hinein, unter 10 GB also: ohne DFR, ab 8 GB in 1080p, darunter
+    1280 × 704. DFR bleibt wählbar (dfr_caution); „⇧ Final“ rechnet dort 1080p Standard."""
     rec = feats.get("recommended") or {}
     vram = gpu.vram_gb()
-    if (entry.get("family") != "ltx25" or entry.get("engine") == "sdcpp" or rec.get("quality") != "dfr" or not vram
-            or vram >= SMALL_LTX_GB or gpu.vendor() != "nvidia" or gpu.cpu_mode()):
+    fits = ltx_mp_frames(vram)
+    if (entry.get("family") != "ltx25" or entry.get("engine") == "sdcpp" or not vram or not fits
+            or gpu.vendor() != "nvidia" or gpu.cpu_mode()):
         return feats
     feats = dict(feats)
+    feats["mp_frames"] = fits
+    w, h = rec.get("size") or (0, 0)
+    if rec.get("quality") != "dfr" or w * h / 1e6 * int(feats.get("default_frames") or 121) <= fits["dfr"]:
+        return feats
     full_hd = vram >= SMALL_LTX_1080_GB
     feats["recommended"] = {**rec, "quality": "standard", **({} if full_hd else {"size": list(SMALL_LTX_SIZE)})}
     feats["dfr_caution"] = True
@@ -376,6 +393,9 @@ def _features_for(entry: dict[str, Any]) -> dict[str, Any]:
         # LTX in ComfyUI: Kompression des Startbilds wählbar (seit 1.9.2), Vorgabe workflows.LTX_IMG_COMPRESSION
         if wf in ("ltx25", "ltx23"):
             feats.setdefault("img_compression", workflows.LTX_IMG_COMPRESSION)
+        # Entwurf aus der ersten Stufe, „Final“ rechnet dort weiter (seit 1.10.0, drafts.py; MiniMax H3: _minimax_refine)
+        if wf == "ltx25":
+            feats["draft_stage"] = True
         return _vulkan_presets(entry, _radeon_presets(entry, _small_card_presets(entry, feats)))
     d = workflows.defaults_for(wf)
     base: dict[str, Any] = {
@@ -424,6 +444,7 @@ def _minimax_refine(entry: dict[str, Any], feats: dict[str, Any]) -> None:
         feats["missing"] = {k: v for k, v in (feats.get("missing") or {}).items() if k != "refine"}
     if not feats["refine"]:
         return
+    feats["draft_stage"] = tela.draft_ok(entry)  # Entwurf = erster Durchgang, „Final“ rechnet nur den zweiten (seit 1.10.0)
     labels = [s if i18n.lang() == "de" else s | {"label": i18n.tr_en(_SIZE_LABELS.get(s["label"], s["label"]))}
               for s in minimax.REFINE_SIZES]
     feats["sizes"] = labels + list(feats.get("sizes") or [])

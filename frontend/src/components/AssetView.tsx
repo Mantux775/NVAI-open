@@ -1,4 +1,6 @@
 import type { Asset } from '../api'
+import { stagedDraft } from '../flow/generate/plan'
+import { t } from '../i18n'
 import { MeshView } from './MeshView'
 import { useRef } from 'react'
 import { useVideoStill } from './VideoStill'
@@ -36,7 +38,7 @@ export function AssetView({ asset, compact = false }: { asset: Asset; compact?: 
         <VideoPlayer url={asset.url} poster={asset.thumb_url} />
         {!compact && (
           <div className="muted small">
-            {asset.meta.width}×{asset.meta.height} · {asset.meta.frames} Frames ·{' '}
+            {stagedDraft(asset) ? `${t('Entwurf', 'Draft')} · ` : ''}{asset.meta.width}×{asset.meta.height} · {asset.meta.frames} Frames ·{' '}
             {asset.meta.fps} fps · {asset.meta.duration_s} s
           </div>
         )}

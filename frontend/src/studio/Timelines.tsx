@@ -715,7 +715,7 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
         data-text-id={x.id}
         className={`st-textblock${isSel('text', x.id) ? ' st-sel' : ''}${track.hidden ? ' st-muted' : ''}`}
         style={{ left: sec(start) * zoom, width: Math.max(6, sec(duration) * zoom) }}
-        title={`${x.text || t('(leer)', '(empty)')} · ${x.font}${x.keys?.length ? ' · ' + t(`${x.keys.length} Keys`, `${x.keys.length} keys`) : ''}\n${t('Doppelklick: Text bearbeiten · Rauten: Keys (Klick springt hin, Doppelklick löscht)', 'Double click: edit the text · Diamonds: keys (click jumps there, double click deletes)')}`}
+        title={`${x.text || t('(leer)', '(empty)')} · ${x.font}${x.keys?.length ? ' · ' + (x.keys.length > 1 ? t(`${x.keys.length} Keys`, `${x.keys.length} keys`) : t('1 Key', '1 key')) : ''}\n${t('Doppelklick: Text bearbeiten · Rauten: Keys (Klick springt hin, Doppelklick löscht)', 'Double click: edit the text · Diamonds: keys (click jumps there, double click deletes)')}`}
         onPointerDown={(e) => {
           if (e.button !== 0) return
           if (tool === 'razor' || tool === 'scale') {

@@ -59,11 +59,13 @@ _TASK: dict[str, dict[str, float]] = {
     "upscale_5s": {"mp": 1024 * 576 / 1e6, "secs": 5.0},
 }
 
-# LTX-2.5 je Weg gegenüber Standard mit Text oder Startbild (notizen/laufzeiten.md): DFR 326 statt 159 s (30.11., mit
-# INT8-Attention; vorher 786 statt 251 s); Start- und
+# LTX-2.5 je Weg gegenüber Standard mit Text oder Startbild (notizen/laufzeiten.md): DFR 240 statt 159 s (23.12.2026, die
+# Zeitwerte je Bildfeld zusammengefasst, comfy.share_ltx_times; davor 326 s, ohne INT8-Attention 786 statt 251 s); Start- und
 # Endbild 104 statt 76–86 s, Schleife 78 s für 4 s (30.11. abends, INT8); 48 fps kostete im Test kaum mehr (DFR 3 s
 # in 194 s).
-_DFR = 326.0 / 159.0
+_DFR = 240.0 / 159.0
+# Über 5 s in 1080p wächst DFR schneller als die Länge: 8 s 522 s statt linear 383 s (23.12.2026)
+_DFR_REF_MP_FRAMES = 1920 * 1088 / 1e6 * 121
 _ENDS = 1.3
 _TEMPORAL = 1.1
 _LAYOUT = 1.4            # eine Stufe in voller Auflösung, nicht gemessen
@@ -77,11 +79,14 @@ _REFINE = 0.657
 # „Finalisieren“: nur der zweite Durchgang mit den vollen Stufen (228 s) und die Lippen (31 s), je 5,17 s in 2,03 MP
 FINALIZE_S, FINALIZE_LIPS_S = 228.0, 34.0
 _EXTEND = 1.15           # die letzte Sekunde läuft als Vorlage mit, nicht gemessen
-# DFR, das nicht mehr in 16 GB passt: 1920 × 1088 mit Startbild, 6 s (145 Bilder) brauchte 4.12.2026 rund 1200 s statt
-# der linear geschätzten 394 s (4 s: 228 s, 5 s 1080p: ~330 s; 1920 × 832 6 s: 305–326 s passt noch). Grenze zwischen
-# 253 (1080p, 121 Bilder) und 303 MP·Bilder (1080p, 145 Bilder).
-_DFR_SPILL_MP_FRAMES = 260.0
-_DFR_SPILL = 3.0
+# Entwurf und Final (seit 1.10.0, drafts.py), als Anteil am ganzen Clip auf direktem Weg: die erste Stufe samt Dekodieren im
+# kleinen Format, und der Rest ab ihrem Latent
+# gemessen: DFR 84 und 232 von 240 s, Standard 59 und 145 von 174 s, MiniMax „Bestes Bild“ 303 und 161 von 418 s
+_DRAFT_PART = {"dfr": 0.35, "standard": 0.34, "refine": 0.72}
+_FROM_DRAFT = {"dfr": 0.97, "standard": 0.83, "refine": 0.39}
+# Passt der Clip nicht mehr in den Grafikspeicher (registry.ltx_mp_frames), weicht Windows in den Arbeitsspeicher aus: vor
+# 1.10.0 brauchten 6 s in 1080p mit DFR rund 1200 s statt der linear geschätzten 394 s
+_SPILL = 3.0
 
 _models_cache: tuple[float, dict[str, Any]] | None = None
 _models_lock = threading.Lock()
@@ -139,16 +144,28 @@ def _clip_seconds(p: dict[str, Any]) -> float:
     return frames / fps if frames and fps else float(p.get("seconds") or 5.0)
 
 
+def _spills(p: dict[str, Any], entry: dict[str, Any], prof: dict[str, Any]) -> bool:
+    """Weicht dieser LTX-2.5-Clip auf der Karte in den Arbeitsspeicher aus (100 % Last bei einem Viertel der Leistung)?"""
+    fits = registry.ltx_mp_frames(prof.get("vram_gb")) if entry.get("family") == "ltx25" and not p.get("draft") else None
+    way = "dfr" if p.get("quality") == "dfr" or p.get("guide_asset_id") else "standard"
+    return bool(fits) and _mp(p) * float(p.get("frames") or 0) > fits[way]
+
+
+def comfy_way(entry: dict[str, Any], p: dict[str, Any]) -> str:
+    """Rechenweg in ComfyUI. LTX-2.5 mit DFR oder Layout rechnet seit 1.10.0 in 1080p bis dreimal so schnell
+    (comfy.share_ltx_times): Läufe davor zählen für die Schätzung nicht mehr (jobs._note_engine)."""
+    guided = p.get("quality") == "dfr" or p.get("guide_asset_id")
+    return "comfyui-2" if entry.get("family") == "ltx25" and guided else "comfyui"
+
+
 def _video_factor(p: dict[str, Any]) -> tuple[float, bool]:
     """Faktor des Wegs gegenüber Standard und ob er nur grob geschätzt ist."""
     f, rough = 1.0, False
     if (p.get("quality") or "standard") == "dfr":
         f *= _DFR
-        # Karten unter 16 GB lagern früher aus (1080p, 5 s mit 8 und 12 GB: nach 14 bis 16 min nicht fertig, 22.12.2026)
-        vram = hardware.profile().get("vram_gb") or 0
-        limit = _DFR_SPILL_MP_FRAMES * (vram / 16.0 if vram and vram < 15 else 1.0)
-        if vram and vram <= 16.5 and _mp(p) * float(p.get("frames") or 0) > limit:
-            f, rough = f * _DFR_SPILL, vram < 15
+        work = _mp(p) * float(p.get("frames") or 0)
+        if work > _DFR_REF_MP_FRAMES and not p.get("draft"):
+            f *= 0.45 + 0.55 * work / _DFR_REF_MP_FRAMES
     if p.get("quality") == "refine":
         f *= _REFINE
     if p.get("end_image_asset_id") or p.get("loop"):
@@ -165,6 +182,11 @@ def _video_factor(p: dict[str, Any]) -> tuple[float, bool]:
         f, rough = f * _LAYOUT, True
     if p.get("extend_asset_id"):
         f, rough = f * _EXTEND, True
+    way = p.get("quality") if p.get("quality") in _DRAFT_PART else "standard"
+    if p.get("draft"):
+        f *= _DRAFT_PART[way]
+    elif p.get("draft_asset_id"):
+        f *= _FROM_DRAFT[way]
     return f, rough
 
 
@@ -197,7 +219,8 @@ _FLUX3_STEPS = 16
 def _passes(p: dict[str, Any], entry: dict[str, Any] | None) -> tuple[float, float]:
     """Rechendurchgänge des Auftrags und der Vorgabe des Modells: Schritte, mit cfg über 1 doppelt."""
     from . import workflows
-    d = workflows.DEFAULTS.get(str((entry or {}).get("workflow") or "")) or {}
+    known = str((entry or {}).get("workflow") or "") in workflows.DEFAULTS
+    d = workflows.defaults_for_entry(entry) if entry and known else {}
     steps, cfg = float(d.get("steps") or 0), float(d.get("cfg") or 1.0)
     own = float(p.get("steps") or 0) or steps
     try:
@@ -288,7 +311,8 @@ def _signature(kind: str, p: dict[str, Any], entry: dict[str, Any] | None = None
     if kind == "txt2video":
         return ((p.get("quality") or "standard"), bool(p.get("end_image_asset_id") or p.get("loop")),
                 bool(p.get("guide_asset_id")), bool(p.get("extend_asset_id")), bool(p.get("temporal_upscale")),
-                int(p.get("steps") or 0), bool(p.get("loras")), bool(p.get("fast_decode")))
+                int(p.get("steps") or 0), bool(p.get("loras")), bool(p.get("fast_decode")),
+                "draft" if p.get("draft") else "final" if p.get("draft_asset_id") else "")
     if kind == "txt2img":
         return (bool(p.get("hires")), bool(_refs(p, entry)), bool(p.get("mask_asset_id")),
                 bool(p.get("outpaint") and any(p.get("outpaint") or [])), _passes(p, entry)[0],
@@ -308,7 +332,7 @@ def _history(kind: str, model_id: str, p: dict[str, Any]) -> tuple[float | None,
     # run_engine; ältere Läufe ohne die Angabe waren ComfyUI)
     from . import tela
     model = registry.get_entry(model_id) or {}
-    engine_now = "tela" if model and tela.handles(model, "image" if kind == "txt2img" else "video", p) else "comfyui"
+    engine_now = "tela" if model and tela.handles(model, "image" if kind == "txt2img" else "video", p) else comfy_way(model, p)
     samples: list[float] = []
     for _k, params, started, finished in db.recent_done_jobs(kind, 300):
         if (params.get("model_id") or "") != model_id or not started or not finished:
@@ -400,6 +424,8 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
                 source = "rough"  # ohne die Beschleuniger nur aus einer anderen Größe hochgerechnet
         else:
             seconds *= hardware.no_int8_factor(entry["id"], entry.get("family") or "", p.get("int8_attention"))
+            if _spills(p, entry, prof):
+                seconds, rough = seconds * _SPILL, True
         if rough:
             source = "rough"
     elif kind == "txt2audio":
@@ -518,9 +544,13 @@ def _video_edit(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> dict
             "model_id": None}
 
 
-def _video_finalize(p: dict[str, Any], prof: dict[str, Any]) -> dict[str, Any]:
-    """MiniMax-Clip finalisieren: zweiter Durchgang und Lippen nach Fläche und Länge des Clips."""
+def _video_finalize(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> dict[str, Any]:
+    """Finalisieren (finalize.submit): aus einem Entwurf der fertige Clip, sonst bei einem MiniMax-Clip zweiter Durchgang und
+    Lippen nach Fläche und Länge."""
     asset = db.get_asset(str(p.get("asset_id") or "")) if p.get("asset_id") else None
+    from . import drafts
+    if drafts.is_draft(asset):
+        return one("txt2video", drafts.request(asset), comfy_up, prof)
     meta = (asset.meta or {}) if asset is not None else {}
     mpf = float(meta.get("width") or 1920) * float(meta.get("height") or 1056) * float(meta.get("frames") or 124)
     scale = mpf / (1920 * 1056 * 124)
@@ -544,7 +574,7 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
     if kind == "video_edit":
         return _video_edit(p, comfy_up, prof)
     if kind == "video_finalize":
-        return _video_finalize(p, prof)
+        return _video_finalize(p, comfy_up, prof)
     kind_of_model = {"txt2img": "image", "txt2video": "video", "txt2audio": "audio", "tts": "speech",
                      "img23d": "3d"}.get(kind)
     model_id = (registry.audio_model_for(p.get("seconds"), p.get("model_id")) if kind == "txt2audio" else

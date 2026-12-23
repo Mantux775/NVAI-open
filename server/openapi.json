@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.9.16",
+  "version": "1.10.0",
   "x-api-version": 1
  },
  "paths": {
@@ -5165,7 +5165,7 @@
   "/api/video/finalize": {
    "post": {
     "summary": "Finalize Video",
-    "description": "MiniMax-Clip finalisieren (seit 1.9.15, finalize.py): nur der zweite Durchgang neu, mit den vollen Stufen von NVIDIAs\nRefiner, Lippen und Augen aus dem Clip.",
+    "description": "Finalisieren (finalize.py). Aus einem Entwurf (seit 1.10.0, draft=true) wird der fertige Clip, gerechnet ab seiner ersten\nStufe: LTX-2.5 und MiniMax H3. Ein fertiger Clip von MiniMax H3 („Bestes Bild“, seit 1.9.15) bekommt nur den zweiten\nDurchgang neu, mit den vollen Stufen von NVIDIAs Refiner, Lippen und Augen aus dem Clip.",
     "operationId": "finalize_video_api_video_finalize_post",
     "requestBody": {
      "content": {
@@ -7124,7 +7124,7 @@
   "/api/studio/projects/{pid}/command": {
    "post": {
     "summary": "Studio Command",
-    "description": "Ein Befehl wie in GET /api/studio/commands, etwa {\"command\": \"clip.razor\", \"params\": {\"at_s\": 4.5}}.",
+    "description": "Ein Befehl wie in GET /api/studio/commands, etwa {\"command\": \"clip.razor\", \"params\": {\"at_s\": 4.5}}. Felder, die der\nBefehl nicht benutzt hat, stehen in der Antwort unter ignored (seit 1.10.0).",
     "operationId": "studio_command_api_studio_projects__pid__command_post",
     "parameters": [
      {
@@ -7974,6 +7974,231 @@
          "type": "object",
          "additionalProperties": true,
          "title": "Response Studio Fonts Api Studio Fonts Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/text-presets": {
+   "get": {
+    "summary": "Studio Text Presets",
+    "description": "Eigene Vorlagen für Textblöcke (seit 1.10.0), in allen Projekten: [{id, name, look}]. Anwenden mit text.add oder\ntext.update {preset: id oder Name}.",
+    "operationId": "studio_text_presets_api_studio_text_presets_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "type": "array",
+         "title": "Response Studio Text Presets Api Studio Text Presets Get"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Studio Text Preset Add",
+    "description": "Vorlage speichern: name und dazu project_id + text_id (alle Einstellungen dieses Textblocks samt Lage und Keys) oder\nlook (Felder wie bei text.add); id holt eine gelöschte unter ihrer Kennung zurück.",
+    "operationId": "studio_text_preset_add_api_studio_text_presets_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "type": "object",
+        "title": "Body"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Studio Text Preset Add Api Studio Text Presets Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/text-presets/{rid}": {
+   "patch": {
+    "summary": "Studio Text Preset Change",
+    "description": "Umbenennen (name) oder überschreiben (project_id + text_id bzw. look).",
+    "operationId": "studio_text_preset_change_api_studio_text_presets__rid__patch",
+    "parameters": [
+     {
+      "name": "rid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Rid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Text Preset Change Api Studio Text Presets  Rid  Patch"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Studio Text Preset Delete",
+    "description": "Löschen; die Antwort ist die gelöschte Vorlage, POST damit holt sie zurück.",
+    "operationId": "studio_text_preset_delete_api_studio_text_presets__rid__delete",
+    "parameters": [
+     {
+      "name": "rid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Rid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Text Preset Delete Api Studio Text Presets  Rid  Delete"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/cards": {
+   "get": {
+    "summary": "Studio Cards",
+    "description": "Charakterkarten aller Projekte (seit 1.10.0) für „Karte aus einem anderen Projekt“; übernommen wird eine mit dem Befehl\ncharacter.add {from_card: {project, id}}.",
+    "operationId": "studio_cards_api_studio_cards_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "type": "array",
+         "title": "Response Studio Cards Api Studio Cards Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/lora-figure/{model_id}": {
+   "get": {
+    "summary": "Studio Lora Figure",
+    "description": "Name und Beschreibung, die character.add mit from_lora aus dem Training übernimmt (seit 1.10.0).",
+    "operationId": "studio_lora_figure_api_studio_lora_figure__model_id__get",
+    "parameters": [
+     {
+      "name": "model_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Model Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Lora Figure Api Studio Lora Figure  Model Id  Get"
         }
        }
       }
@@ -9813,6 +10038,12 @@
       "title": "Kind",
       "default": "person"
      },
+     "facts": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Facts",
+      "description": "Angaben der Karte (seit 1.10.0), etwa {gender, age}; Felder je Art: GET /api/studio/cast → facts"
+     },
      "description": {
       "type": "string",
       "maxLength": 4000,
@@ -10308,6 +10539,12 @@
       "type": "number",
       "title": "Seconds",
       "description": "Dauer inklusive Warten auf die GPU"
+     },
+     "facts": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Facts",
+      "description": "Ziel describe: Geschlecht und Alter, die im Text stehen (für die Angaben der Charakterkarte, seit 1.10.0)"
      }
     },
     "type": "object",
@@ -10507,12 +10744,12 @@
      "asset_id": {
       "type": "string",
       "title": "Asset Id",
-      "description": "Der Clip: ein Video-Asset mit meta.latent"
+      "description": "Der Clip: ein Entwurf oder ein Clip aus „Bestes Bild“ mit meta.latent"
      },
      "lips": {
       "type": "boolean",
       "title": "Lips",
-      "description": "Mund und Augen aus dem Clip uebernehmen (nur CPU, rund 30 s je 5 s). False = alles aus dem neuen Durchgang, etwa ohne Gesicht oder ohne Sprache",
+      "description": "Nur fertige MiniMax-Clips: Mund und Augen aus dem Clip uebernehmen (nur CPU, rund 30 s je 5 s). False = alles aus dem neuen Durchgang, etwa ohne Gesicht oder ohne Sprache",
       "default": true
      },
      "project_id": {
@@ -10539,7 +10776,7 @@
      "asset_id"
     ],
     "title": "FinalizeVideoRequest",
-    "description": "MiniMax-Clip finalisieren (seit 1.9.15, finalize.py): Ein Clip aus „Bestes Bild“ (quality=refine) behaelt das Latent\nseines ersten Durchgangs (meta.latent). Daraus rechnet nur der zweite Durchgang neu, mit den vollen Stufen von NVIDIAs\nRefiner: schaerfer, aber Mund und Lider bewegen sich weniger. Deshalb kommen Lippen und Augen aus dem Clip selbst."
+    "description": "Clip fertig rechnen (finalize.py). Ein Entwurf (seit 1.10.0, draft=true, meta.quality „draft“) wird ab seiner ersten Stufe\n(meta.latent) zum fertigen Clip: dieselbe Bewegung, derselbe Ton. Ein fertiger Clip von MiniMax H3 aus „Bestes Bild“\n(quality=refine, seit 1.9.15) bekommt nur den zweiten Durchgang neu, mit den vollen Stufen von NVIDIAs Refiner: schaerfer, aber\nMund und Lider bewegen sich weniger. Deshalb kommen Lippen und Augen dann aus dem Clip selbst."
    },
    "FolderAdd": {
     "properties": {
@@ -11748,6 +11985,12 @@
       ],
       "title": "Chain Asset Id",
       "description": "LTX-2.5 (seit 0.5.17): Latent-Kette ohne Anhaengen. Der neue Clip beginnt mit den letzten 25 Bildern dieses Videos, fest uebernommen, und setzt dessen Bewegung fort; frames zaehlt die neuen Bilder, der Clip ist 24 Bilder laenger (meta.carry_frames). Zusammenfuegen mit einer Ueberblendung ueber diese Bilder (das Studio macht das beim Uebernehmen). Nicht mit Start- oder Endbild, Schleife, Ton, Verlaengern, 48 fps"
+     },
+     "draft": {
+      "type": "boolean",
+      "title": "Draft",
+      "description": "Entwurf (seit 1.10.0, nur Modelle mit features.draft_stage: LTX-2.5 und MiniMax H3 mit quality=refine): nur die erste Stufe des fertigen Clips rechnen, als kleines Video. width, height und quality bleiben die des fertigen Clips. Gefaellt der Entwurf, rechnet POST /api/video/finalize mit seiner ID ab dort weiter: dieselbe Bewegung und derselbe Ton, nur schaerfer; beides zusammen dauert kaum laenger als der direkte Weg",
+      "default": false
      },
      "project_id": {
       "anyOf": [
@@ -13430,6 +13673,11 @@
        }
       ],
       "title": "Reference Asset Ids"
+     },
+     "cast": {
+      "type": "boolean",
+      "title": "Cast",
+      "default": false
      },
      "upsample_prompt": {
       "anyOf": [

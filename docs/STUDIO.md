@@ -32,43 +32,58 @@ and the clip gets the new material while your cut stays.
 New to the Studio? **✨ Assistant** next to "Conform" guides you through a whole video in seven short steps, and the
 Studio asks once when it starts and for every new project ("Don't show again" switches that off; the button stays).
 
-![The assistant's first step: six paths, from one continuous shot to an animation](images/studio-wizard.jpg)
+![The assistant's first step: nine paths, from a music video to an animation](images/studio-wizard.jpg)
 
 1. **Path:** a music video for your song, one continuous shot, a product with its real print, a short story in
    scenes, a long video from a scenario, with a narrator, a character speaks, a face from a photo, or animation.
    **A music video for your song** loads your song, measures tempo and bars, lays the scenes on its grid and makes the
    singing shots lip-synced to the real vocals: [MUSIC_VIDEO.md](MUSIC_VIDEO.md).
-2. **Idea:** one or two sentences, the place, a style (live action, 3D animation, cartoon, ink, anime), a mood (it
-   sets the light and the music) and the format (YouTube or Shorts).
-3. **Character:** describe it and pick one of four drafts, optionally from your own sketch, or choose "Without a
-   character" for places, things and nature: then the start images come straight from your scenes, and a narrator
-   off screen reads the lines. With "a face from a photo" you load a portrait instead and say which role the person
-   plays.
+2. **Idea:** one or two sentences, the place, one of the twelve [styles](#styles-one-look-for-characters-and-film)
+   with a preview picture, a mood (it sets the light and the music) and the format (YouTube or Shorts).
+3. **Characters:** as many as play a part, each looks the same in every scene.
+   - **+ New character:** describe it and pick one of four drafts, optionally with your own sketch or picture as the
+     template. While the drafts are made you can already describe the next one.
+   - **+ Card …:** a finished character, vehicle or prop from any of your projects, with its pictures, LoRAs and voice.
+   - **+ Character from LoRA …:** one you trained; name, strength and trigger word come from the LoRA.
+   - **Without characters** for places, things and nature: the start images come straight from your scenes, and a narrator
+     off screen reads the lines. With "a face from a photo" you load a portrait instead and say which role the person
+     plays.
 4. **Scenes:** how many (three suggestions with the film length and the computing time, or a number of your own up
-   to 20), what happens in each shot, the framing, 4 to 6 seconds, and a line: the character speaks it, without a
-   character the narrator reads it.
-5. **Sound:** a voice and the language of the lines; for the music 22 suggestions (the mood picks one) and a prompt
-   field to change it or write your own.
+   to 20), what happens in each shot, the framing, 4 to 6 seconds, and a line. A name in the text puts that character
+   into the picture; the buttons under the text change who is seen. Next to the line you choose who speaks it: one of the
+   characters or a narrator off screen.
+5. **Sound:** the language of the lines and a voice for everyone who speaks: a ready one, one in your own words, your own
+   recording (a file, the microphone or something from the history) or the voice of a card. "▶ Hear a sample" speaks the
+   first line before anything else is computed, and the sample you choose sets the voice. For the music 22 suggestions
+   (the mood picks one) and a prompt field to change it or write your own.
 6. **Models:** the best models for your graphics card are preselected, with the expected time from the
    [hardware catalog](MODELS.md#your-hardware); you can pick another one for each task. If a model is missing, the
-   assistant asks whether to download it. "Best quality" is on by default; it takes longer. MiniMax H3 is offered too
-   once you have confirmed its license under Models; it makes its own sound, but the lips do not follow spoken lines,
-   which stay on the "Voice" track.
+   assistant asks whether to download it. Below you choose how the videos are made, each way with its time on your card:
+   - **Finished right away,** in the best quality.
+   - **Fast drafts, then finalize:** every scene computes only its first stage. What you like becomes the finished clip
+     with "⇧ Final", with the same motion and sound, only sharp. Drafts and finals together take about a tenth to a third
+     longer than the direct way; it pays as soon as you would redo a scene or two.
+   - **Faster,** with less detail.
+
+   MiniMax H3 is offered too once you have confirmed its license under Models; it makes its own sound, but the lips do not
+   follow spoken lines, which stay on the "Voice" track.
 7. **Go:** the assistant sets up a normal Studio project, makes two start images per scene to choose from, and then
    the videos. A small card says what comes next (check the takes, Conform, Export).
 
+![Step 3: three characters taken from the cards of a finished project](images/studio-wizard-characters.jpg)
+
 <table><tr>
-<td><img src="images/studio-wizard-models.jpg" alt="Step 6: the best models for this graphics card with the expected time"></td>
+<td><img src="images/studio-wizard-models.jpg" alt="Step 6: the best models for this graphics card and three ways to make the videos, each with its time"></td>
 <td><img src="images/studio-wizard-board.jpg" alt="Step 7: two start images per scene, the chosen ones are marked"></td>
 </tr></table>
 
-The pictures in this guide come from one such run: Somi, the rabbit from the [short film](SHORT_FILM.md), on the
-decks, in the "Ink" style of the film and the "Cool" mood, with his picture as the template, three scenes and one
+The characters come from the [animated film](ANIMATED_FILM.md). The start images of step 7 are from another run: Somi, the
+rabbit from the [short film](SHORT_FILM.md), on the decks, in the "Ink" style and the "Cool" mood, three scenes and one
 line.
 
 The assistant writes the prompts from fixed English building blocks and your words. Your descriptions are translated
 into English first, because the image and video models understand English best; spoken lines stay as you wrote them.
-Every line is spoken in one voice: the first line sets it, the others take it over.
+Every speaker keeps one voice: the chosen sample or the first line sets it, all further lines take it over.
 
 With **a product with its real print**, step 3 asks for a photo of the product instead of a character: a packshot on
 a plain background, or a photo in which you drag a rectangle around all the print. The start images are made with it
@@ -131,8 +146,8 @@ right-click menu).
    for sound effects), music as long as the film, sound effects 4 s. "Expand prompt" turns your idea,
    in any language, into the English text of the scene: first what is seen, then "Then …" for what happens later, the
    camera and the sound; the chosen character cards are called "the boy" or "the mother" in it, their looks come from the
-   cards (since 1.9.16). Notes under the properties name what often goes wrong: a clip longer than 6 s at 1080p on a
-   card with 16 GB, a character without a start image, a prompt not in English, a voice line under a video that makes
+   cards (since 1.9.16). Notes under the properties name what often goes wrong: a clip too long for the graphics memory
+   of the card, a character without a start image, a prompt not in English, a voice line under a video that makes
    its own sound. A video scene can begin with a **start image** (since 0.5.27, Mac 0.5.6): drag an image
    from the media list onto the field in the properties, or pick one with "Choose or upload …" (since 1.9.4 also
    from other folders, by a search or as an upload into the project folder). Switching the scene to "Text only", a loop
@@ -264,11 +279,13 @@ can deviate under "Options".
 - **Quality of the video scenes:** "Best" or "Faster", for the video models that have both ways. The panel names the ones
   your scenes use: LTX-2.5 with or without DFR, MiniMax H3 in two passes at 1080p or in one pass at 1344 × 768 as a
   draft. Models without this choice, such as Wan or Kandinsky, always compute the same way.
-- **"Draft" (since 1.9.16),** the third step beside them, is for long films and slower cards: all clips come small and
-  fast first (LTX-2.5 at 1280 × 704, MiniMax H3 at 1344 × 768). Look at them, redo what is wrong, put them into the edit
-  and watch the whole film. Then the green button at the top renders the drafts at the final size, each with its own
-  seed; a single scene does the same with "⇧ Final". In the edit, every final takes the place of its draft by itself, and
-  your cuts stay. The motion comes out similar, not identical, so watch the final clips once more before you export.
+- **"Draft",** the third step beside them, is for long films and slower cards: every clip computes only its first stage
+  at first, soft but with the real motion, camera and sound (LTX-2.5 in about a third of the time). Look at them, redo
+  what is wrong, put them into the edit and watch the whole film. Then the green button at the top finishes the drafts; a
+  single scene does the same with "⇧ Final". Since 1.10.0 this goes on from the first stage of the draft: it becomes the
+  same clip, only sharp, and draft plus final take little longer than the direct way. In the edit, every final takes the
+  place of its draft by itself, and your cuts stay. Scenes with an end image, a loop or a layout have no first stage of
+  their own: their draft is a small clip, and the final comes out similar, not identical.
 - **Style (since 1.9.16):** how the whole film is drawn, from live action through 3D animation, anime and comic book to
   stop motion. Cards, start images and clips get it by themselves, see
   [Styles](#styles-one-look-for-characters-and-film).
@@ -285,8 +302,8 @@ can deviate under "Options".
 ## Characters
 
 A character bundles a look and a voice, for example a person you trained as a LoRA. Click an empty spot to see the
-project settings; under "Character cards", "+ Card" adds one, "+ Character from LoRA …" makes one from a LoRA, and a
-click on a card opens it:
+project settings; under "Character cards", "+ Card" adds one, "+ From another project …" takes over a finished one with
+pictures, LoRAs and voice, "+ Character from LoRA …" makes one from a LoRA, and a click on a card opens it:
 
 - **From a LoRA (since 1.9.15):** choose the LoRA and the character is there. A LoRA trained in NVAI-open brings its
   name, a picture from its training set as the main image, a description and the fitting strength (1, or 2.5 for older
@@ -320,18 +337,22 @@ Claude Code does the same over MCP (`character.add`, `params.characters`, `param
 ### Character sheets: characters, vehicles, props, groups
 
 Generate → **Character sheets** (next to Video) makes and manages the cast of a project. Every card is one of the
-characters above, so LoRA and voice stay where they are; it adds a kind (character, vehicle, prop, group), an English
-description and pictures. All of it is saved in the project, every picture with the prompt and settings it was made
-with (ⓘ under the picture), and the files land in the project folder.
+characters above, so LoRA and voice stay where they are; it adds a kind (character, vehicle, prop, group), details
+(for a character gender and age, for a vehicle type, era, color, condition …; they go into every prompt), a description
+and pictures. All of it is saved in the project, every picture with the prompt and settings it was made with (ⓘ under the
+picture), and the files land in the project folder.
 
 1. **Main image first:** several candidates from the description (and references such as a photo of the person or a
    prop card); click one to choose it.
-2. **Then each view on its own** with the chosen main image as the reference: characters a close-up, front,
-   three-quarter, profile and back; vehicles side, front, rear and interior; props side and detail. Never all views in
-   one picture: there the heads came out 90 to 140 px tall and lost their pupils. Small faces in the front and
-   three-quarter views are recomputed from the close-up by themselves (☺ does it by hand).
-3. **Compose sheet** puts the chosen pictures side by side without AI, as one reference for video models that learn a
-   character from a single picture (MiniMax H3, `<Picture 1>`).
+2. **Then each view on its own** with the chosen main image as the reference: characters a close-up, front, angled
+   (45°), profile and back; vehicles side, front, rear and interior; props side and detail. Never all views in one
+   picture: there the heads came out 90 to 140 px tall and lost their pupils. Small faces in "Front" and "Angled (45°)"
+   are recomputed from the close-up by themselves (☺ does it by hand).
+3. **Compose sheet** puts the chosen pictures side by side without AI, all about equally large, as one reference for
+   video models that learn a character from a single picture (MiniMax H3, `<Picture 1>`).
+
+**Variant …** on a card makes a second one from it: the same character in other clothes, the same car in another color, or
+somebody matching in the same look ([how it works](CHARACTER_CARDS.md#a-new-card-from-an-existing-one)).
 
 Put every feature into the description (steering wheel side, a mesh guard, a scoop on the hood …): whatever is missing
 there, the model invents anew in every view, for people often the trousers and shoes. What went wrong and what held with the 19 cards of a music video, and
@@ -374,7 +395,7 @@ A style says how the film is drawn (since 1.9.16): live action, 3D animated film
 film, anime, cartoon, comic book, watercolor, stop motion, semi-realistic CGI or ink. Choose it once in the project
 settings under "Look"; the assistant asks for it at the start. Every character card, every start image and every clip
 gets it by itself, so leave it out of your prompts. One card can have a style of its own, and a scene can take another one
-or none under "Options".
+or none under "Style".
 
 - **Your own words** add to a tile ("Pastel colors, soft morning light") or stand alone ("A pencil sketch on yellow
   paper.").
@@ -476,8 +497,9 @@ right-click on a track head, "Add text track". The first text block creates it b
   too.
 - **Move:** drag a block in the monitor. It snaps to the centre of the picture (Shift moves freely); while dragging,
   the title-safe frame shows. On the timeline drag blocks in time or onto another text track, and trim their edges.
-- **Properties:** text (Shift+Enter for a new line), presets (Title, Subtitle, Lower third, Credits, Typewriter), every
-  installed font with bold, italic and upper case, size as a share of the picture height, colour, alignment, line
+- **Properties:** text (Shift+Enter for a new line), presets (Clean, Title, Subtitle, Lower third, Credits, Typewriter; Clean brings back the look of a new text),
+  your own presets ("＋ Preset" saves all settings of the block with position and keys under a name of your choice, for
+  every project; right-click one to rename, overwrite or delete it), every installed font with bold, italic and upper case, size as a share of the picture height, colour, alignment, line
   height and tracking. Under "Outline, shadow, box" sit the outline, a soft shadow and a box behind the text.
 - **In and out:** fade, slide in from any side, zoom, pop, and typewriter (letter by letter) for the start, each with
   its own length.
@@ -553,8 +575,8 @@ project renders nothing by itself; generate the scenes when the crops are right.
 ## Quality
 
 - **Best quality (DFR):** with the detail IC-LoRA installed, LTX-2.5 scenes keep their detail over the whole clip, at
-  about twice the time (5 s at 1080p: about 330 instead of 160 s). The project setting "Quality of the video
-  scenes" switches to "Faster".
+  about one and a half times the time (5 s at 1080p: about 240 instead of 160 s). The project setting "Quality of the
+  video scenes" switches to "Faster" or "Draft".
 - **Lossless copy:** every AI video is also stored without compression, and the Studio cuts and exports from it. A
   YouTube export made from it reached 42.3 instead of 37.7 dB PSNR. It costs about 32 MB per second at 1080p; "Lossless
   copy for editing" under "Generate → Video" turns it off.
@@ -712,7 +734,7 @@ Measured on an RTX 5060 Ti 16 GB:
 
 | | |
 |---|---|
-| LTX-2.5 clip, 5 s at 1920 × 1088, standard / best quality (DFR), with INT8 attention | 160 s / 330 s |
+| LTX-2.5 clip, 5 s at 1920 × 1088, standard / best quality (DFR), with INT8 attention | 160 s / 240 s |
 | Still image with Krea 2 / 20 s of music with Stable Audio 3 | 25 s / about 7 s |
 | Export of 5 s at 1080p for YouTube | 4 s |
 

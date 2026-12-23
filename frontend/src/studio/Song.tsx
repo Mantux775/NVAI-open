@@ -230,7 +230,7 @@ export function SongPanel({ p, onCommand }: {
       {tempo && (
         <p className="small">
           {t(`${decimal(tempo.bpm.toFixed(1))} BPM (oder ${decimal(tempo.bpm_double.toFixed(1))}), ein Takt ${decimal(tempo.bar_s.toFixed(2))} s, erste Eins bei ${decimal(tempo.first_downbeat_s.toFixed(2))} s. Szenen auf ganze Takte legen: Schnitte sitzen dann auf der Musik.`,
-            `${tempo.bpm.toFixed(1)} BPM (or ${tempo.bpm_double.toFixed(1)}), one bar ${tempo.bar_s.toFixed(2)} s, first downbeat at ${tempo.first_downbeat_s.toFixed(2)} s. Put scenes on whole bars: the cuts then sit on the music.`)}
+            `${decimal(tempo.bpm.toFixed(1))} BPM (or ${decimal(tempo.bpm_double.toFixed(1))}), one bar ${decimal(tempo.bar_s.toFixed(2))} s, first downbeat at ${decimal(tempo.first_downbeat_s.toFixed(2))} s. Put scenes on whole bars: the cuts then sit on the music.`)}
         </p>
       )}
       {note && <p className="small">{note}</p>}

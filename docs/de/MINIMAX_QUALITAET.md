@@ -24,7 +24,9 @@ auf dieser Seite veränderte das Bild sichtbar.
 | Schritt | Wo |
 |---|---|
 | **Bestes Bild**, zwei Durchgänge | Generieren: Qualität → Bestes Bild · Studio: der Schalter an der Szene oder „Höchste Qualität“ für das ganze Projekt · MCP und REST: `quality="refine"` |
-| **Entwurf**, ein Durchgang in 1344 × 768 | Qualität → Entwurf · `width=1344, height=768` |
+| **Entwurf**, nur der erste Durchgang (seit 1.10.0) | Generieren: „Entwurf zuerst“ · Studio: Qualität „Entwurf“ · MCP und REST: `draft=true` mit `quality="refine"`. Nach rund 5:00 min in 1920 × 1056 zu sehen: Bewegung, Lippen und Ton stehen, das Bild ist weich |
+| **⇧ Final** aus dem Entwurf | „⇧ Final“ unter dem Entwurf · MCP `finalize_video` · `POST /api/video/finalize`. Rechnet den zweiten Durchgang in rund 2:40 min dazu: genau dieser Clip, scharf |
+| **Ein Durchgang** in 1344 × 768 | Qualität → Ein Durchgang · `width=1344, height=768`; ohne die zwei Zusatzdateien und für Clips bis 13,7 s |
 | **Finalisieren**, für den Clip, der bleibt | „Finalisieren“ unter dem Clip, im Verlauf und an der Studio-Szene · MCP `finalize_video` · `POST /api/video/finalize` |
 
 | Zweiter Durchgang in 1920 × 1056 | Zeit für 5,2 s | Bild |
@@ -35,7 +37,7 @@ auf dieser Seite veränderte das Bild sichtbar.
 | **Finalisieren:** wie veröffentlicht, Mund und Augen aus der sanften Fassung | rund 4:20 min zusätzlich zum fertigen Clip | Haut, Haare, Stoff und Hintergrund wie veröffentlicht; Lippen und Blinzeln sind wieder da, Mund, Bart und Augen nur so scharf wie in der sanften Fassung |
 | Turbo-LoRA 1,0, Start 0,84, 4 Schritte | 8:39 min | feiner als mit einem Schritt, nicht schärfer als der sanfte Refiner |
 | Turbo-LoRA 1,0, `--steps 4 --denoise 0.3` (ein Schritt, siehe unten) | 6:24 min | weicher |
-| Zum Vergleich: LTX-2.5 DFR in 1920 × 1088, dasselbe Startbild | 6:45 min | mehr Bewegung und Ausdruck; beim Singen verzerrt sich der Mund stellenweise |
+| Zum Vergleich: LTX-2.5 DFR in 1920 × 1088, dasselbe Startbild | 6:45 min (seit 1.10.0 rund 4:00 min) | mehr Bewegung und Ausdruck; beim Singen verzerrt sich der Mund stellenweise |
 | Zum Vergleich: MiniMax H3 in 1920 × 1088 in einem Durchgang, ohne Startbild | 12:32 min | kein besseres Gesicht |
 
 RTX 5060 Ti, 124 Bilder, vom Start bis zur fertigen Datei samt Laden. Die ersten drei vollen Zeiten und die mit 4 Schritten
@@ -369,7 +371,8 @@ Arbeitsspeicher; auf anderen Karten nennt `estimate()` die Zeit.
 | Der Take, den der Nutzer abgenommen hat | `finalize_video(asset_id)` | rund 4:20 min für 5,2 s: feinere Haut, Haare und Stoffe, gleiche Bewegung, Lippen und Ton; der Clip bleibt |
 | Lebhafte Einstellung: Schreien, große Gesten, rüttelndes Auto | LTX-2.5 DFR aus dem Startbild | MiniMax bewegte Kopf, Körper und Gesicht in sechs Einstellungen nur 21 bis 47 % so stark |
 | Ruhige Nahaufnahme mit Sprache, ohne die zwei Zusatzdateien | MiniMax H3 FL2VA in 1920 × 1088 in einem Durchgang, `quality="standard"` | Gesicht ab rund 200 px breit (halbnah oder näher); 2,3 s in 3:28 min (NVFP4) bzw. 4:14 min (INT8) |
-| Dasselbe als Entwurf oder bis 13,7 s am Stück | MiniMax H3 in 1344 × 768 | 2,3 s in 1:32 min |
+| Mehrere Takes zur Auswahl, dann den besten scharf | `draft=True`, danach `finalize_video` für den gewählten | 5,2 s: je rund 5:00 min, dann rund 2:40 min |
+| Bis 13,7 s am Stück | MiniMax H3 in 1344 × 768 | 2,3 s in 1:32 min |
 | Zwei Sprecher im Bild | MiniMax H3, Sprecher `(S1)` und `(S2)` | nicht gemessen |
 | Weite Einstellung mit kleinen Gesichtern, Verfolgung | nicht MiniMax auf 16 GB | unter rund 150 px Kopfhöhe werden die Augen bei jedem Modell fehlerhaft; näher planen, in Einstellungen schneiden |
 | Schnelle Körperbewegung (Tanz, Sport) | Wan 2.2 A14B, siehe `guide("best")` | MiniMax verwischt bei schnellen Drehungen |

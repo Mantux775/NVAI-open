@@ -43,12 +43,15 @@ What mattered, from four versions:
 
 Under Generate → Blocking (or Video), below the reference images, and at a Studio scene with MiniMax H3 Reference,
 **＋ Create character sheet** paints one sheet per person from a short description: a large close-up on the left, four
-full-body views on the right (front, three-quarter, profile, back), FLUX 3 at 1920 × 1280. Describe age, origin with
-facial features, hair, clothing and shoes, in English.
+full-body views on the right (front, angled, profile, back), FLUX 3 at 1920 × 1280. Describe age, origin with facial
+features, hair, clothing and shoes, in English.
 
 The heads of the small views are only 90 to 140 px tall, and below about 150 px the pupils go missing. NVAI-open
 therefore finds the small faces (also in profile), recomputes each one from the close-up and puts it back exactly in
 place. About 3 min per sheet; make two and pick one.
+
+For a person who comes back in several shots a [character card](CHARACTER_CARDS.md) is better: every view is painted on its
+own from the chosen main picture, and "Compose sheet" puts them side by side, all about equally large.
 
 ![A character sheet; below, the three small heads before and after (left of each pair before, right after)](images/character-sheet.jpg)
 

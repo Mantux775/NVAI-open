@@ -17,6 +17,8 @@ import {
   type StudioProject,
   type StudioProjectInfo,
 } from '../api'
+import { CardFacts, type CardFactChange } from '../components/CardFacts'
+import { CardVariant, VariantOrigin, canVary } from '../components/CardVariant'
 import { AddLoraCharacter, CardLoras } from '../components/LoraCharacter'
 import { StyleField, StyleWords, projectStyle, styleSources, useStyles } from '../components/StylePicker'
 import { isActive, trackJob, useJob } from '../flow/jobs'
@@ -83,6 +85,7 @@ export function CastWorkspace({ modeBar, splitter, projects, projectId, onChoose
   const [error, setError] = useState<string | null>(null)
   const [zoom, setZoom] = useState<{ ids: string[]; index: number } | null>(null)
   const [newName, setNewName] = useState('')
+  const [varying, setVarying] = useState('')  // Karte, aus der gerade eine neue entsteht
 
   useEffect(() => { api.studioCast().then(setCatalog).catch(() => {}) }, [])
   // Antworten des vorigen Projekts (langsames Laden, ein noch gespeichertes Feld) ersetzen das neue nicht
@@ -154,7 +157,7 @@ export function CastWorkspace({ modeBar, splitter, projects, projectId, onChoose
         <label className="st-field">
           <span>{t('Projekt (Karten, Bilder, Prompts und Einstellungen werden dort gespeichert)', 'Project (cards, images, prompts and settings are saved there)')}</span>
           <select value={projectId} onChange={(e) => onChooseProject(e.target.value)}>
-            <option value="">{t('— Projekt wählen —', '— choose a project —')}</option>
+            {!projectId && <option value="">{t('— Projekt wählen —', '— choose a project —')}</option>}
             {projects.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>
         </label>
@@ -202,14 +205,17 @@ export function CastWorkspace({ modeBar, splitter, projects, projectId, onChoose
               )
             })}
           </div>
-          {card && (
+          {card && (varying === card.id ? (
+            <CardVariant p={p} card={card} models={models} run={run} problem={error} onShowModels={onShowModels} onClose={() => { setError(null); setVarying('') }}
+              onMade={(id, problem) => { setVarying(''); setCardId(id); load(); if (problem) setError(problem) }} />
+          ) : (
             <CardEditor key={card.id} p={p} card={card} cards={cards} models={models} run={run} urlOf={urlOf}
               onOpenStudio={onOpenStudio} onShowModels={onShowModels} onDeleted={() => setCardId('')}
-              onError={setError} onProject={setP} />
-          )}
+              onVary={() => { setError(null); setVarying(card.id) }} onError={setError} onProject={setP} />
+          ))}
         </>
       )}
-      {error && <p className="warn-text small">{error}</p>}
+      {error && !(card && varying === card.id) && <p className="warn-text small">{error}</p>}
     </section>
   )
 
@@ -230,7 +236,7 @@ export function CastWorkspace({ modeBar, splitter, projects, projectId, onChoose
 
 // ------------------------------------------------------------------------------------------------ Karteneditor
 
-function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowModels, onDeleted, onError, onProject }: {
+function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowModels, onDeleted, onVary, onError, onProject }: {
   p: StudioProject
   card: StudioCharacter
   cards: StudioCharacter[]
@@ -240,6 +246,7 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
   onOpenStudio?: (projectId: string) => void
   onShowModels: () => void
   onDeleted: () => void
+  onVary: () => void
   onError: (e: string | null) => void
   onProject: (p: StudioProject) => void
 }) {
@@ -259,6 +266,8 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
   const hasImages = (card.images ?? []).length > 0
   // Karte mit LoRA (seit 1.9.15): das Hauptbild rechnet ein Modell, das sie nimmt, die Ansichten wie immer FLUX 3 daraus
   const withLora = card.loras.length > 0
+  // Das Hauptbild einer Variante entsteht nach dem Bild ihrer Vorlage, auch mit LoRA (seit 1.10.0)
+  const fromCard = !!card.variant?.of.asset_id
   const mainModel = withLora ? cardMainModel(card, models) : undefined
 
   const upload = async (f: File, use: (assetId: string) => Record<string, unknown> = (id) => ({ refs: [...refs, id] })) => {
@@ -276,6 +285,8 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
   const [descBefore, setDescBefore] = useState<string | null>(null)
   const descNow = useRef(desc)  // was beim Ende des Lesens im Feld steht
   descNow.current = desc
+  const factsNow = useRef(card.facts ?? {})
+  factsNow.current = card.facts ?? {}
   // Das Hauptbild endet an den Oberschenkeln: Was darunter nicht beschrieben ist, erfindet jede Ansicht neu
   const outfitOpen = kind === 'person' && !withLora && !(LEGWEAR.test(desc) && FOOTWEAR.test(desc))
   const readPhoto = async () => {
@@ -287,6 +298,10 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
       const r = await api.expandPrompt({ prompt: what, target: 'describe', reference_asset_ids: [photo], width: 1024, height: 1024 })
       setDescBefore(descNow.current.trim() ? descNow.current : null)
       saveDesc(r.expanded)
+      // Geschlecht und Alter stehen im Text: leere Felder gleich mitfüllen, Eingetragenes bleibt
+      const known = factsNow.current
+      const found = kind === 'person' ? Object.fromEntries(Object.entries(r.facts ?? {}).filter(([k]) => known[k] === undefined)) : {}
+      if (Object.keys(found).length) save({ facts: found })
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e))
     }
@@ -312,6 +327,13 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
     <div className="cast-editor">
       <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }}
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f) }} />
+      <div className="cv-bar">
+        <button type="button" className="btn small" disabled={!canVary(card)} onClick={onVary}>{t('Variante …', 'Variant …')}</button>
+        <span className="muted small">{!canVary(card) ? t('Mit einem Hauptbild wird aus der Karte schnell eine zweite.', 'With a main image this card quickly becomes a second one.')
+          : kind === 'person' || kind === 'group' ? t('Neue Karte: andere Kleidung oder eine passende Figur', 'New card: other clothes or a matching character')
+            : t('Neue Karte: andere Farbe, anderer Zustand oder ein passendes Stück', 'New card: another color, another condition or a matching piece')}</span>
+      </div>
+      {card.variant && <VariantOrigin p={p} card={card} onDetach={() => save({ variant: null })} />}
       <Field label={t('Name', 'Name')} value={card.name} required onCommit={(v) => save({ name: v.trim() })} />
       <label className="st-field">
         <span>{t('Art', 'Kind')}</span>
@@ -320,6 +342,7 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
           {KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
         </select>
       </label>
+      <CardFacts kind={kind} value={card.facts ?? {}} lora={withLora} onChange={(facts: CardFactChange) => save({ facts })} />
       <div className="st-field">
         <span>{kind === 'person' ? t('Foto der Person, dazu Requisiten (freiwillig)', 'Photo of the person, plus props (optional)')
           : t('Fotos als Vorlage (freiwillig)', 'Photos as references (optional)')}</span>
@@ -380,7 +403,7 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
             {refModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
         </label>
-        {withLora && (mainModel
+        {withLora && !fromCard && (mainModel
           ? <p className="muted small">{t(`Hauptbild: ${loraShort(mainModel.name)} mit der LoRA.`, `Main image: ${loraShort(mainModel.name)} with the LoRA.`)}</p>
           : (
             <p className="hint warn small">{t('Kein geladenes Bildmodell nimmt diese LoRA: Das Hauptbild entsteht dann nur nach der Beschreibung. ', 'No downloaded image model takes this LoRA: the main image then follows the description only. ')}
@@ -403,7 +426,7 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
         {kind === 'person' && (
           <label className="check">
             <input type="checkbox" checked={settings.face_fix !== false} onChange={(e) => save({ settings: { face_fix: e.target.checked } })} />
-            {t('Kleine Gesichter in „Vorn“ und „Dreiviertel“ automatisch nachrechnen', 'Recompute small faces in “Front” and “Three-quarter” automatically')}
+            {t('Kleine Gesichter in „Vorn“ und „Schräg (45°)“ automatisch nachrechnen', 'Recompute small faces in “Front” and “Angled (45°)” automatically')}
           </label>
         )}
       </details>
@@ -414,7 +437,7 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
           {onOpenStudio && <> <button type="button" className="btn tiny ghost" onClick={() => onOpenStudio(p.id)}>{t('Studio öffnen', 'Open Studio')}</button></>}
         </p>
       )}
-      <p className="hint small">{withLora
+      <p className="hint small">{withLora && !fromCard
         ? t('Figur aus LoRA: Das Hauptbild entsteht mit der LoRA, Nahaufnahme und Ansichten danach einzeln mit ihm als Vorlage. Mit Bildern hält auch FLUX 3 die Figur, etwa zusammen mit Karten ohne LoRA. Farben in die Beschreibung schreiben: Was dort fehlt, rät die LoRA.',
           'Character from a LoRA: the main image is made with the LoRA, close-up and views then one by one with it as the reference. With pictures FLUX 3 keeps the character too, for example together with cards without a LoRA. Put colors into the description: whatever is missing there, the LoRA guesses.')
         : HINT[kind]}</p>
@@ -452,7 +475,7 @@ function CardViews({ p, card, catalog, run, urlOf, onZoom, onError, reload }: {
   const roles = catalog.kinds[kind] ?? []
   const images = card.images ?? []
   const mainChosen = images.some((i) => i.role === 'main' && i.chosen)
-  // Links auf dem Blatt steht bei Personen die Nahaufnahme, sonst das Hauptbild; eins davon genügt
+  // Das Blatt braucht das Hauptbild oder bei Personen die Nahaufnahme
   const sheetHero = mainChosen || ((card.kind || 'person') === 'person' && images.some((i) => i.role === 'closeup' && i.chosen))
   const chosenViews = images.filter((i) => i.chosen && i.role !== 'sheet').length
   const [sheetBusy, setSheetBusy] = useState(false)
@@ -464,13 +487,13 @@ function CardViews({ p, card, catalog, run, urlOf, onZoom, onError, reload }: {
         {card.error && <div className="warn-text small"><ErrorText text={card.error} /></div>}
       </div>
       {roles.map((r) => (
-        <RoleRow key={r.role} p={p} card={card} role={r.role} size={`${r.width} × ${r.height}`} faceFix={r.face_fix}
+        <RoleRow key={r.role} p={p} card={card} role={r.role} size={`${r.width} × ${r.height}`} wide={r.width > r.height * 1.15} faceFix={r.face_fix}
           locked={r.role !== 'main' && !mainChosen} run={run} urlOf={urlOf} onZoom={onZoom} onError={onError} reload={reload} />
       ))}
       <div className="cast-role">
         <div className="cast-role-head">
           <h3>{ROLE.sheet}</h3>
-          <span className="muted small">{catalog.sheet.width} × {catalog.sheet.height}</span>
+          <span className="muted small">{t('alle gewählten Ansichten, etwa gleich groß', 'all chosen views at about the same size')}</span>
           <button type="button" className="btn small" disabled={!sheetHero || chosenViews < 2 || sheetBusy}
             title={t('Setzt die gewählten Bilder ohne KI zu einem Blatt zusammen: Referenz für Videomodelle, die eine Figur aus einem Bild lernen (MiniMax H3).',
               'Puts the chosen images together into one sheet without AI: a reference for video models that learn a character from one picture (MiniMax H3).')}
@@ -480,17 +503,18 @@ function CardViews({ p, card, catalog, run, urlOf, onZoom, onError, reload }: {
               setSheetBusy(false)
             }}>{sheetBusy ? t('Setzt zusammen …', 'Composing …') : t('Blatt zusammensetzen', 'Compose sheet')}</button>
         </div>
-        <Candidates p={p} card={card} images={images.filter((i) => i.role === 'sheet')} run={run} urlOf={urlOf} onZoom={onZoom} onError={onError} reload={reload} />
+        <Candidates p={p} card={card} images={images.filter((i) => i.role === 'sheet')} wide run={run} urlOf={urlOf} onZoom={onZoom} onError={onError} reload={reload} />
       </div>
     </div>
   )
 }
 
-function RoleRow({ p, card, role, size, faceFix, locked, run, urlOf, onZoom, onError, reload }: {
+function RoleRow({ p, card, role, size, wide, faceFix, locked, run, urlOf, onZoom, onError, reload }: {
   p: StudioProject
   card: StudioCharacter
   role: string
   size: string
+  wide: boolean
   faceFix: boolean
   locked: boolean
   run: (command: string, params: Record<string, unknown>) => Promise<any>
@@ -510,7 +534,7 @@ function RoleRow({ p, card, role, size, faceFix, locked, run, urlOf, onZoom, onE
   const [sending, setSending] = useState(false)
   const loadPrompt = useCallback(() => api.castPrompt(p.id, card.id, role)
     .then((r) => { setPrompt(r.prompt); setOwn(r.own) }).catch(() => {}), [p.id, card.id, role])
-  const madeOf = JSON.stringify([card.description, card.style, card.style_id, card.refs, card.loras, p.settings.style,
+  const madeOf = JSON.stringify([card.kind, card.facts, card.description, card.style, card.style_id, card.refs, card.loras, card.variant, p.settings.style,
     p.settings.style_text, card.prompts?.[role]])
   useEffect(() => { if (promptOpen) void loadPrompt() }, [promptOpen, loadPrompt, madeOf])
 
@@ -560,13 +584,13 @@ function RoleRow({ p, card, role, size, faceFix, locked, run, urlOf, onZoom, onE
               onBlur={() => { if (typed !== null) void saveOwn(typed) }} />
             <div className="row-between">
               <span className="muted small">{own || typed !== null ? t('Dein eigener Text gilt für diese Ansicht.', 'Your own text is used for this view.')
-                : t('Entsteht aus Foto, Stil und Beschreibung; eine Änderung gilt sofort.', 'Built from photo, style and description; a change applies at once.')}</span>
+                : t('Entsteht aus Foto, Stil, Angaben und Beschreibung; eine Änderung gilt sofort.', 'Built from photo, style, details and description; a change applies at once.')}</span>
               {own && <button type="button" className="btn tiny ghost" onClick={() => void saveOwn(null)}>{t('Zurück zur Vorlage', 'Back to the template')}</button>}
             </div>
           </>
         )}
       </details>
-      <Candidates p={p} card={card} images={images} run={run} urlOf={urlOf} onZoom={onZoom} onError={onError} reload={reload} />
+      <Candidates p={p} card={card} images={images} wide={wide} run={run} urlOf={urlOf} onZoom={onZoom} onError={onError} reload={reload} />
     </div>
   )
 }
@@ -582,10 +606,11 @@ function RunningJob({ jobId, fix }: { jobId: string; fix: boolean }) {
   )
 }
 
-function Candidates({ p, card, images, run, urlOf, onZoom, onError, reload }: {
+function Candidates({ p, card, images, wide, run, urlOf, onZoom, onError, reload }: {
   p: StudioProject
   card: StudioCharacter
   images: StudioCastImage[]
+  wide?: boolean
   run: (command: string, params: Record<string, unknown>) => Promise<any>
   urlOf: (assetId: string) => string
   onZoom: (assetIds: string[], index: number) => void
@@ -603,7 +628,7 @@ function Candidates({ p, card, images, run, urlOf, onZoom, onError, reload }: {
   }
   return (
     <>
-      <div className="cast-cands">
+      <div className={`cast-cands${wide ? ' wide' : ''}`}>
         {images.map((img, k) => (
           <figure key={img.id} className={`cast-cand${img.chosen ? ' chosen' : ''}`}>
             <img src={urlOf(img.asset_id)} alt="" onClick={() => void run('character.image', { id: card.id, image_id: img.id, chosen: true })}

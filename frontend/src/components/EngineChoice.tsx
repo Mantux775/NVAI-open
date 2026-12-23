@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type EngineId, type EngineState, type MinimaxEngine, type MinimaxEngineState, type SdcppBackend,
   type VulkanVram } from '../api'
-import { getLang, t } from '../i18n'
+import { t } from '../i18n'
 import { useGpusChanged } from './GpuPicker'
 import { NumSlider } from './NumSlider'
 import { decimal } from '../studio/time'
@@ -169,10 +169,7 @@ function minimaxTip(m: MinimaxEngineState): string {
   return base + measured + lic
 }
 
-const gb = (n: number) => {
-  const s = String(Math.round(n * 10) / 10)
-  return getLang() === 'de' || getLang() === 'fr' ? s.replace('.', ',') : s
-}
+const gb = (n: number) => decimal(Math.round(n * 10) / 10)
 
 /** Grafikspeicher für die Vulkan-Engine (seit 1.9.15). Nutzer 22.12.2026: „es soll die grenze anhand der verfügbarem gpu
  *  vram ermitteln“, „einstellen können, die empfohlene größe ist markiert (ermittelt)“. Automatisch folgt vor jedem Auftrag

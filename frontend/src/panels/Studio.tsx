@@ -1899,7 +1899,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
             </span>
             <button className={`btn small ghost st-gen-cancel${confirmCancel ? ' armed' : ''}`} onClick={cancelGenerate}
               title={t('Alle laufenden und wartenden Aufträge dieses Projekts abbrechen', 'Cancel all running and queued jobs of this project')}>
-              {confirmCancel ? t('Wirklich abbrechen?', 'Really cancel?') : t('✕ Abbrechen', '✕ Cancel')}
+              {confirmCancel ? t('Wirklich abbrechen?', 'Really cancel?') : <>✕<span className="st-wide"> {t('Abbrechen', 'Cancel')}</span></>}
             </button>
           </span>
         )}
@@ -1979,6 +1979,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       {wizardOpen && (
         <Wizard
           project={project}
+          models={models}
           downloads={downloads}
           startPath={wizardAt != null ? 'scenario' : undefined}
           insertAt={wizardAt != null ? sec(wizardAt) : null}
@@ -1995,7 +1996,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
           }}
         />
       )}
-      {coach && <WizardCoach running={running} onClose={() => setCoach(false)} />}
+      {coach && <WizardCoach running={running} drafts={project?.settings.video_quality === 'draft'} onClose={() => setCoach(false)} />}
       {notice && (
         <div className="st-notice" onClick={() => setNotice(null)}>
           {notice}

@@ -76,18 +76,16 @@ async def _run_tool(cmd: str, *args: str, ctx: jobs.JobContext | None = None, ba
     result: dict[str, Any] = {}
     try:
         assert proc.stdout is not None
-        async for raw in proc.stdout:
-            line = raw.decode(errors="replace").strip()
-            if not line.startswith("{"):
-                continue
-            msg = json.loads(line)
-            if "progress" in msg and ctx is not None:
-                ctx.progress(base + span * float(msg["progress"]), stage)
-            if "result" in msg:
-                result = msg["result"]
-            if ctx is not None and ctx.should_stop():
-                proc.kill()
-                raise asyncio.CancelledError
+        async with cleanup.stoppable(proc, ctx.should_stop if ctx is not None else None):
+            async for raw in proc.stdout:
+                line = raw.decode(errors="replace").strip()
+                if not line.startswith("{"):
+                    continue
+                msg = json.loads(line)
+                if "progress" in msg and ctx is not None:
+                    ctx.progress(base + span * float(msg["progress"]), stage)
+                if "result" in msg:
+                    result = msg["result"]
         err = (await err_task).decode(errors="replace") if err_task else ""
         if await proc.wait() != 0 or not result:
             raise RuntimeError(t(f"VHS-Werkzeug ({cmd}) fehlgeschlagen: {err[-500:]}",

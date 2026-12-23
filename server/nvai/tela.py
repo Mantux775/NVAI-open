@@ -153,6 +153,16 @@ def refine_ok(entry: dict[str, Any]) -> bool:
             and bool(refine_files(entry)))
 
 
+def draft_ok(entry: dict[str, Any]) -> bool:
+    """Geht „Bestes Bild“ hier als Entwurf (seit 1.10.0, tela_draft.py)? Dafür braucht es die Bibliothek neben dem Programm;
+    fehlt tela noch ganz, kommt sie mit ihm (jobs._prepare_tela)."""
+    return refine_ok(entry) and (not exe().exists() or _library().exists())
+
+
+def _library() -> Path:
+    return exe().with_name("tela.dll")
+
+
 def refine_note(entry: dict[str, Any]) -> str:
     """Kurzer Hinweis unter dem Modell (gpu_note, seit 1.9.15): die Dateien für „Bestes Bild“ empfehlen, solange sie
     fehlen; sonst leer."""
@@ -514,29 +524,44 @@ def _part(on_progress: Callable[[float, str], None], start: float, end: float) -
 async def _run_refine(entry: dict[str, Any], p: dict[str, Any],
                       on_progress: Callable[[float, str], None]) -> tuple[list[Path], list[Path], dict[str, Any]]:
     """„Bestes Bild“ (quality=refine): erster Durchgang bis zum vergrößerten Latent, zweiter mit NVIDIAs Refiner in den
-    sanften Stufen. Das Latent bleibt neben dem Clip (meta.latent)."""
+    sanften Stufen. Das Latent bleibt neben dem Clip (meta.latent).
+
+    Entwurf (seit 1.10.0, drafts.py): mit p.draft nur der erste Durchgang, dazu eine Vorschau aus seinem Latent; mit
+    p.stage_latent nur der zweite, ab dem Latent des Entwurfs. Zusammen derselbe Clip wie in einem Zug."""
     t0 = time.monotonic()
-    draft, final = refine_sizes(p.get("width"), p.get("height"))
+    small, final = refine_sizes(p.get("width"), p.get("height"))
+    draft, ready = bool(p.get("draft")), p.get("stage_latent")
     stem = f"{uuid.uuid4().hex[:12]}_nvai_video_tela"
     out, master = config.ASSET_DIR / f"{stem}.mp4", _master_file(stem, p)
     latent = config.ASSET_DIR / f"{stem}_latent.safetensors"
+    way: dict[str, Any] = {}
     with tempfile.TemporaryDirectory(prefix="nvai-tela-") as tmp:
-        first, raw = Path(tmp) / "pass1.safetensors", Path(tmp) / "raw.mp4"
-        args, meta = await asyncio.to_thread(render_args, entry, {**p, "width": draft[0], "height": draft[1]}, first,
+        first, raw = Path(tmp) / "pass1.safetensors", Path(tmp) / ("preview.mkv" if draft else "raw.mp4")
+        args, meta = await asyncio.to_thread(render_args, entry, {**p, "width": small[0], "height": small[1]}, first,
                                              Path(tmp), final)
         t1 = time.monotonic()
-        rc, tail, info = await _run(args, Path(tmp), _part(on_progress, 0.0, 0.64),
-                                    t("Durchgang 1 von 2: Bewegung (tela)", "pass 1 of 2: motion (tela)"), lambda: None)
-        if rc != 0 or not first.exists() or first.stat().st_size == 0:
-            raise _failed(tail)
-        meta.update(info)
-        if info.get("tela_steps_total") and meta.get("steps"):
-            meta["tela_windows"] = max(1, round(int(info["tela_steps_total"]) / int(meta["steps"])))
+        if ready:
+            await asyncio.to_thread(shutil.copyfile, ready, first)
+        else:
+            if draft:
+                from . import comfy
+                args = [str(comfy.comfy_python()), "-I", str(Path(__file__).with_name("tela_draft.py")), str(_library()),
+                        str(raw), *args[1:]]
+            rc, tail, info = await _run(args, Path(tmp), _part(on_progress, 0.0, 0.96 if draft else 0.64),
+                                        t("Entwurf: Bewegung und Ton (tela)", "draft: motion and sound (tela)") if draft else
+                                        t("Durchgang 1 von 2: Bewegung (tela)", "pass 1 of 2: motion (tela)"), lambda: None)
+            if rc != 0 or not first.exists() or first.stat().st_size == 0:
+                raise _failed(tail)
+            meta.update(info)
+            if info.get("tela_steps_total") and meta.get("steps"):
+                meta["tela_windows"] = max(1, round(int(info["tela_steps_total"]) / int(meta["steps"])))
         t2 = time.monotonic()
-        args, way = await asyncio.to_thread(refine_args, entry, p, first, raw, Path(tmp), "soft", final, meta["frames"],
-                                            meta["seed"])
-        rc, tail, info = await _run(args, Path(tmp), _part(on_progress, 0.64, 0.96),
-                                    t("Durchgang 2 von 2: Details (tela)", "pass 2 of 2: detail (tela)"), lambda: None)
+        if not draft:
+            args, way = await asyncio.to_thread(refine_args, entry, p, first, raw, Path(tmp), "soft", final, meta["frames"],
+                                                meta["seed"])
+            rc, tail, info = await _run(args, Path(tmp), _part(on_progress, 0.0 if ready else 0.64, 0.96),
+                                        t("ab dem Entwurf: Details (tela)", "from the draft: detail (tela)") if ready else
+                                        t("Durchgang 2 von 2: Details (tela)", "pass 2 of 2: detail (tela)"), lambda: None)
         if rc != 0 or not raw.exists() or raw.stat().st_size == 0:
             raise _failed(tail)
         t3 = time.monotonic()
@@ -550,9 +575,10 @@ async def _run_refine(entry: dict[str, Any], p: dict[str, Any],
             with LOG.open("a", encoding="utf-8", errors="replace") as log:
                 log.write(f"latent not kept: {exc}\n")
             latent.unlink(missing_ok=True)
-    meta.update({"width": final[0], "height": final[1], "quality": "refine", **({"latent": kept} if kept else {}),
-                 "refine": {**way, "draft": list(draft), "pass1_s": round(t2 - t1, 1), "pass2_s": round(t3 - t2, 1),
-                            **({"pass2_dit_s": info["tela_dit_s"]} if info.get("tela_dit_s") else {})},
+    times = {**({} if ready else {"pass1_s": round(t2 - t1, 1)}), **({} if draft else {"pass2_s": round(t3 - t2, 1)}),
+             **({"pass2_dit_s": info["tela_dit_s"]} if not draft and info.get("tela_dit_s") else {})}
+    meta.update({"width": final[0], "height": final[1], "quality": "draft" if draft else "refine",
+                 **({"latent": kept} if kept else {}), "refine": {**way, "draft": list(small), **times},
                  **fin, "engine_s": round(time.monotonic() - t0, 1)})
     return [out], [master] if master is not None and master.exists() else [], meta
 

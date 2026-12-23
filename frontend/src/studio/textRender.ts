@@ -151,6 +151,7 @@ export const TEXT_ANIM_LABEL: Record<string, [string, string]> = {
 }
 
 export const TEXT_PRESET_LABEL: Record<string, [string, string]> = {
+  clean: ['Clean', 'Clean'],
   title: ['Titel', 'Title'],
   subtitle: ['Untertitel', 'Subtitle'],
   lower_third: ['Bauchbinde', 'Lower third'],

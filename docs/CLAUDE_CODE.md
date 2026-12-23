@@ -65,15 +65,15 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `generate_speech` | Spoken text with a described voice (Qwen3-TTS) or a voice taken over from a recording (Chatterbox, 19 languages incl. Turkish, several rated takes, since 1.9.8) → WAV paths |
 | `talking_photo` | Portrait photo + a recording or a text (spoken by the narrator voice first) → the photo speaks: lips, head and blinking with TalkingHead (since 1.8.0) |
 | `generate_video` | Clip → file paths; `wait=False` returns the `job_id` at once |
-| `finalize_video` | MiniMax H3: a clip made as "Best picture" finished with NVIDIA's original settings, only the second pass (since 1.9.15; 5.2 s in about 4:20 min); for the takes the user keeps |
+| `finalize_video` | Finishes a draft into exactly this clip (since 1.10.0, `generate_video(draft=True)`; LTX-2.5, MiniMax H3). On a finished MiniMax "Best picture" clip: one finer second pass with NVIDIA's original settings (since 1.9.15; 5.2 s in about 4:20 min), for the takes the user keeps |
 | `job_status` | State of a job; `wait_s` up to 600 waits for it; once done, the same result as the `generate_*` call |
 | `resume_job` | A stopped, crashed or failed job again: same id, settings and seed; long videos continue after their last saved stage (since 1.6.0) |
 | `image_to_3d` / `text_to_3d` | Image (or text → image) → GLB mesh |
 | `restore_image` | Old photo → repaired, colorized and/or sharpened |
 | `upscale_video` | Finished video → twice the width and height with RelayVSR (since 0.5.23) |
 | `character_sheet` | A description (and optionally a photo) → character sheets for a video: a large close-up and four full-body views (FLUX 3, 1920 × 1280), the small faces recomputed from the close-up; about 170 s per sheet. Use one sheet per person as `reference_asset_ids` of `minimax-h3-ref2va-int8` (since 1.8.5) |
-| `cast_generate` | Character sheets as cards in a Studio project (since 1.9.0, Generate → Character sheets): one view of a card (character, vehicle, prop, group). Main image first, then each view on its own with the chosen main image as the reference; every image is stored in the card with its prompt and settings, small faces in front/three-quarter views are recomputed by themselves |
-| `cast_sheet` | Composes one sheet from a card's chosen images without AI (1920 × 1280) as a reference for MiniMax H3 (`<Picture 1>`) |
+| `cast_generate` | Character sheets as cards in a Studio project (since 1.9.0, Generate → Character sheets): one view of a card (character, vehicle, prop, group). Main image first, then each view on its own with the chosen main image as the reference; every image is stored in the card with its prompt and settings, small faces in the front and angled (`three_quarter`) views are recomputed by themselves |
+| `cast_sheet` | Composes one sheet from a card's chosen images without AI, all at about the same size, as a reference for MiniMax H3 (`<Picture 1>`) |
 | `edit_video` | Video → clothes/objects/look changed (`mode="restyle"`), posture changed (`pose_edit`) or the movement performed by another person (`motion`, `image_asset_id`); FLUX 3 rebuilds frame 0, LTX-2.5 recomputes the clip following the original poses (SDPose + Union-Control), sound kept ([VIDEO_SWAP.md](VIDEO_SWAP.md)) |
 | `reference_stills` | Video → stills of the person as reference images (since 1.9.14, CPU only): sharp frames with a clearly visible face, different in time, head turn and framing, the best frontal one first. For MiniMax H3 Reference the look then comes from the video and the motion from the prompt (a guide video, `<Video 1>`, hands over the motion instead); address all stills as the same person |
 | `studio_start_image` | The start image of a Studio video scene like "Generate start image" (since 1.9.1): two variants; the scene's character cards (`params.characters`, `params.cast_views`) go in with their descriptions, painted by the model that keeps most of them: their LoRA in Qwen-Image-2512, or their pictures as references in FLUX 3 (since 1.9.15); the variant with the clean, larger face becomes `params.image_asset_id`, and every variant comes back with its measured face sizes |
@@ -183,13 +183,13 @@ English page (since 1.7.0).
 | Faster LTX-2.5 decoding (drafts, long runs) | `fast_decode=True` when `features.fast_decode` is true (the convolutional VAE; missing: `features.missing.fast_decode`) | 5 s at 1080p decoded in 32.6 instead of 76.7 s, a whole 720p job 74 instead of 87 s; a little more contrast and colour (34 dB to the exact decoder), no seams; off by default |
 | Sound effects in a music video | `studio_command(pid, "project.update", {"music_first": true})` before the export (since 1.9.2) | the sound of the videos and the effects stay at least 6 dB under the music wherever it plays, with look-ahead; measured with test tones, bangs 14 dB above the music came out 6 dB under it |
 | Music under narration in the Studio | `studio_command(pid, "project.update", {"ducking": true})` before the export; on in projects made with 1.9.16 or later | the music (sound clips on audio tracks without a lane) drops by 10 dB under every line on the "Voice" track, with a 0.25 s lead; voice and sound effects unchanged |
-| Many DFR renders on a 16 GB card | the **Memory headroom** switch in the menu of the memory display (since 1.9.5: `PUT /api/attention {"headroom": true}`, ComfyUI restarts before the next GPU job; before 1.9.5 `{"args": ["--vram-headroom", "2"]}` in `comfy_start.json`, restart), only if the user mostly renders DFR | 1080p DFR 5 s in 311–352 instead of 431 s, identical frames; Qwen-Image-2512 9 % slower; no help for clips over 5 s (5.7 s: 16.0 with, 12.8 min without) |
-| Scenes with a start image at 1080p on 16 GB | at most about 3.6 s: the Studio renders the 1.4 s lead-in on top (a 4 s scene renders 5.4 s; the scene hint says so) | rendered 5.7 s took 13–16 min at full load and 43 W (swapped), up to 5 s 3–5 min. Up to 1.9.4 song clips got the lead-in twice (fixed in 1.9.5, `audio_lead_included`; `edit.song_sync` finds the old ones) |
-| Music video on an AMD Radeon (ROCm) | project 1280 × 720, `video_quality` standard (the wizard picks both), scenes with a start image up to about 3.6 s; the Memory headroom switch is hidden there (unmeasured) | LTX-2.5 5 s at 720p about 6 min on an RX 9060 XT, 1080p crashed Windows; estimates on Radeons are rough |
+| Memory headroom (`--vram-headroom`) | leave it off, and switch it off where it is still set (`PUT /api/attention {"headroom": false}`; the menu of the memory display shows the switch only then) | since 1.10.0 LTX-2.5 keeps its time values small and no longer needs it: 1080p DFR 5 s in 262 s without, 271 s with 2 GB of headroom; Qwen-Image-2512 9 % slower with it |
+| Length at 1080p | `features.mp_frames` (`dfr`, `standard`) is the limit in megapixels × frames; on 16 GB about 8.5 s with DFR and 10 s in standard. The Studio renders 1.4 s of lead-in on top of a scene with a start image, so scenes up to about 7 s; the scene hint names the exact figure | DFR 5 s in 240 s, 8 s in 522 s at full load; 10 s did not fit (41 W, swapping), not even with headroom; in standard 10 s ran at full load and 12 s did not fit. Before 1.10.0 a rendered 5.7 s already took 13–16 min |
+| Music video on an AMD Radeon (ROCm) | project 1280 × 720, `video_quality` standard (the wizard picks both), scenes with a start image up to about 3.6 s | LTX-2.5 5 s at 720p about 6 min on an RX 9060 XT, 1080p crashed Windows; estimates on Radeons are rough |
 | Time before a long job | `estimate(kind, params)`; `health().hardware.time_basis` says how far to trust it | on the reference card within a few percent (MiniMax at 1080p 14 % low); on Radeons and through Vulkan "rough" |
-| LTX-2.5 on a GeForce card under 16 GB | leave size and quality empty: 1920 × 1088 standard, below 7.5 GB 1280 × 704 (since 1.9.16); `features.dfr_caution` = true: no `quality="dfr"` there | with 8 GB of the RTX 5060 Ti's memory: 1080p standard 405 s (peak 7.5 GB), 1280 × 704 208 s (6.8 GB); DFR at 1080p was stopped unfinished after 852 s, with 10.5 GB after 944 s at 72 W (swapping) |
+| LTX-2.5 on a GeForce card under 16 GB | leave size and quality empty: from 10 GB 1920 × 1088 with DFR, below that 1920 × 1088 standard, below 7.5 GB 1280 × 704 (since 1.10.0); `features.dfr_caution` = true: no `quality="dfr"` there | with 12 GB of the RTX 5060 Ti's memory DFR at 1080p, 5 s in 263 s (peak 11.0 GB); with 8 GB 1080p standard in 193 s (7.7 GB; 405 s before 1.10.0) |
 | LTX-2.5 on a Radeon | leave size and quality empty (1280 × 704 standard); `features.size_caution.max` names the largest size that ran safely; with an end image or a loop NVAI-open splits the masked attention (since 1.9.8, result meta `masked_attention_chunks`) | a 1080p run ended in a Windows crash on an RX 9060 XT (the PC was overclocked then and has run stably since without it; 1080p not retested); a loop there stopped with "CUDA error: invalid argument" in the masked attention (9.7 billion mask elements per call, over 2³¹); split into pieces under 2³⁰ it is the same result (checked against the unsplit call: bf16 rounding only), not yet measured on a Radeon |
-| Faster video in 1080p | leave `int8_attention` empty: preselected for LTX-2.5 on NVIDIA cards from the RTX 20 series | 1080p 5 s in 168 instead of 209 s, DFR from a start image 300 instead of 404 s, a loop 78 instead of 94 s; same faces, framing, sharpness and motion |
+| Faster video in 1080p | leave `int8_attention` empty: preselected for LTX-2.5 on NVIDIA cards from the RTX 20 series | 1080p 5 s in 168 instead of 209 s, a loop 78 instead of 94 s; same faces, framing, sharpness and motion |
 | Video memory during a long render | keep browser tabs that play or show many videos closed (since 1.9.2 the Studio and History show still pictures instead of video previews) | the same 1080p DFR clip took 164 s with the card free and 328 s while a browser held 3–5 GB; one video preview held about 32 MB, 60 of them 2.4 GB |
 | Long video render | `generate_video(wait=False)`, then `job_status(job_id, wait_s=600)` | 1080p DFR: 5 s about 5–7 min on 16 GB; a blocking call returns `pending`, never resubmit |
 | Fixed framing | "Static camera, a locked-off medium shot; the framing stays exactly as in the first frame."; if it must hold, an end image too | "stays still" pushed in to an extreme close-up; the prompt alone pushed in 3 of 3 times |
@@ -243,9 +243,11 @@ Measured on an RTX 5060 Ti 16 GB (PCIe 4.0 x8) with a Ryzen 7 5700X and 64 GB of
 | A line from a recording, per take (first job +11 s loading, Whisper check +~15 s once) | Chatterbox Multilingual V3 | ~5 s per 3 s of speech; 3 takes with rating ~60 s cold, ~20 s warm |
 | Video with sound 1280 × 704, 5 s; with a start image (INT8 attention) | LTX-2.5 NVFP4 | ~76 s; ~86 s |
 | Start and end image 5 s / loop 4 s, 1280 × 704 | LTX-2.5 NVFP4 | ~104 s / ~78 s |
-| Video 1920 × 1088, 5 s, standard / DFR (INT8 attention) | LTX-2.5 NVFP4 | ~160 s / ~330 s |
-| 1920 × 832 from a start image, DFR 6 s / 5 s / extend by 3 s | LTX-2.5 NVFP4 | ~305–326 s / ~242 s / ~146–150 s |
-| 1920 × 832, DFR 8 s (exceeds 16 GB, avoid) | LTX-2.5 NVFP4 | 20 to over 60 min |
+| Video 1920 × 1088, 5 s, standard / DFR (INT8 attention) | LTX-2.5 NVFP4 | ~160 s / ~240 s |
+| 1920 × 1088 from a start image, DFR 8 s | LTX-2.5 NVFP4 | ~520 s |
+| Draft of a 1080p clip, 5 s / "⇧ Final" from it | LTX-2.5 NVFP4 | ~85 s / ~230 s |
+| "Best picture", 5.2 s at 1920 × 1056 / its draft / "⇧ Final" from it | MiniMax H3 INT8 with tela | ~395 s / ~300 s / ~160 s |
+| Extend a 1920 × 832 clip by 3 s, DFR (before 1.10.0) | LTX-2.5 NVFP4 | ~146–150 s |
 | Video to a given sound, 20 s, 1024 × 576 | LTX-2.5 NVFP4 | ~270 s |
 | Video 1280 × 720, 5 s, Lightning + INT8 attention: from text / from a start image | Wan 2.2 A14B fp8 | ~290 s / ~310 s |
 | Mesh from an image | TripoSG | ~60 s warm, ~180 s cold |
@@ -408,7 +410,7 @@ instead of four calls.
 | Qwen's native sizes | final assets with Qwen; more detail at twice the time |
 | `hires=True` | hands, faces, fine technical detail (not FLUX 3); about 50 % more time |
 | `reference_asset_ids` | FLUX 3: change an almost-right image in a targeted way |
-| `image_asset_id` + `denoise` | other models: refine an almost-right image (0.3 gentle, 0.5 clear) |
+| `image_asset_id` + `denoise` | other models: refine an almost-right image (0.3 gentle, 0.5 clear). Leave the seed free: the seed of the source image puts the same noise on it twice and gave a grainy sky and frayed edges, so since 1.10.0 NVAI-open then counts on by 1000 (`meta.seed` tells which was used) |
 | `mask_asset_id` + `denoise=1.0` | regenerate one area (white = new). Qwen replaced lettering cleanly; FLUX 3 fills through a greyed reference (`features.mask == "reference"`): good for removing and adding, to change something already there edit with a reference instead |
 | `outpaint=[left, top, right, bottom]` | extend an image: models with `features.outpaint == "reference"` (FLUX 3) first; the mask way of Qwen gave a hard edge |
 | `batch_size=4` | whenever you want to choose |
@@ -420,6 +422,10 @@ structure).
 **Historical vehicles:** no model knows the silhouette of a Panzer IV; two seeds gave two different invented vehicles.
 More seeds do not help here, tell the user. Accuracy would need a template and a ControlNet, and none is built in;
 reference images fix the content, not the shape.
+
+**New in the catalog (since 1.10.0):** `realvisxl-v5` (photos of people on every card from 8 GB, also through Vulkan;
+"photo of …", 50 steps preselected, ~21 s at 832 × 1216; with 28 steps one hand in three pictures was deformed) and
+`kromoss-int8` (MOSS-Image, freely retrained, Apache-2.0; 1 MP, ~45 s; hands and tools less clean than with MOSS-Image).
 
 **Other models in the catalog:** Chroma1-HD fp8 (painterly, atmospheric, unfiltered, `steps=16`), LongCat-Image (when
 an action must be visible), FLUX.1 schnell (fast previews, no negative prompt), SDXL and Juggernaut (largest LoRA
@@ -585,9 +591,9 @@ sound in one pass, MP4. W4A8 keeps 4-bit weights and computes with INT8 kernels:
 (720p 60 instead of 62 s, 1080p 170 instead of 172 s) with an equivalent picture and 4.5 GB less system memory.
 LTX-2 Community License, free below US$10 million revenue. `fps=24`, sizes from `features.sizes` (multiples of 64;
 1280 × 704 is 720p, 1920 × 1088 is 1080p), frames 8n+1 (97 = 4 s, 121 = 5 s, up to 481 = 20 s). Prefer the higher
-quality and say what it costs: 1920 × 1088 takes about twice as long as 1280 × 704, `quality="dfr"` about twice that
-again. On 16 GB keep a clip at 1920 × 832 to 6 s at most (8 s with DFR ran 20 to over 60 minutes); build longer scenes
-from parts.
+quality and say what it costs: 1920 × 1088 takes about twice as long as 1280 × 704, `quality="dfr"` about one and a half
+times that. On 16 GB a 1080p clip with DFR may be up to about 8.5 s long (8 s took 522 s; 10 s did not fit);
+`features.mp_frames` has the limit for every size, and longer scenes are built from parts.
 
 **Writing the prompt** (Lightricks' order): one paragraph in the present tense, 4–8 sentences: shot → setting and
 light → the action with verbs → people by physical cues instead of emotion words → camera → sound. Spoken lines in
@@ -800,11 +806,13 @@ Measured with one character over many comedy clips and an explainer video:
   video into such references: the look from the video, the motion from the prompt), `minimax-h3-fasth3-8step-int8`
   (fixed 8 steps). Picture and stereo sound, 24 fps, frames on the 17k+5 grid (124 = 5.2 s, up to 362 = 15 s), natively
   768p, final 1080p.
-- **Draft, then final:** check takes at 1344 × 768 (5.2 s with tela in 266 s with NVFP4 and 306 s with INT8, in ComfyUI
-  483–532 s), render the best one again with the same seed at the size in `features.draft_final`: 1920 × 1056 with
-  `quality="refine"` (two passes, 6:35 min), or 1920 × 1088 in one pass without the extra files (tela INT8 12:32 min, on
-  16 GB up to 7.3 s; ComfyUI measured for 73 frames = 3 s in 672 s, 15.1 GB). One pass at 1080p adds no detail of its own
-  according to ComfyUI's guide, but it gives a small face more units (see below). The final take is similar, not identical.
+- **Draft, then final:** with `quality="refine"` (two passes, 5.2 s in 6:35 min) `draft=True` computes only the first pass
+  and shows it at the final size (since 1.10.0, about 5:00 min; motion, lips and sound are final, the picture is soft);
+  `finalize_video(asset_id)` adds the second one (about 2:40 min) and it is exactly the same clip. Without the two extra
+  files: check takes at 1344 × 768 (5.2 s with tela in 266 s with NVFP4 and 306 s with INT8, in ComfyUI 483–532 s), then
+  render the best one again with the same seed at 1920 × 1088 in one pass (tela INT8 12:32 min, on 16 GB up to 7.3 s;
+  ComfyUI measured for 73 frames = 3 s in 672 s, 15.1 GB): similar, not identical. One pass at 1080p adds no detail of its
+  own according to ComfyUI's guide, but it gives a small face more units (see below).
   The model works in units of 32 × 32 pixels: a face of about 105 px (from the knees up at 768p) lost its pupils from
   the first frame on with every seed; at 1080p they stayed. See [EYE_CORRECTION.md](EYE_CORRECTION.md).
 - **Best picture on 16 GB (`quality="refine"`, since 1.9.15, measured):** a sharp start image with a large face plus two
@@ -983,7 +991,7 @@ no singing model: the vocals always come from the user's song.
 | `studio_projects` | Projects, newest first |
 | `studio_create(name, width, height, fps)` | New project, returned in compact form (times in seconds) |
 | `studio_get(project_id, conform_plan=False)` | Scenes with status (`empty`, `waiting`, `running`, `done`, `error`) and take, markers, tracks, clips, the project `folder`; `conform_plan=True` adds what `edit.conform` would do |
-| `studio_command(project_id, command, params)` | One command: `scene.add/update/delete/take`, `marker.add/update/delete`, `edit.conform`, `clip.add/move/trim/razor/delete/update/key/detach_audio/link`, `track.add/delete/update`, `batch`, `project.update` (the tool description lists the parameters) |
+| `studio_command(project_id, command, params)` | One command: `scene.add/update/delete/take`, `marker.add/update/delete`, `edit.conform`, `clip.add/move/trim/razor/delete/update/key/detach_audio/link`, `track.add/delete/update`, `batch`, `project.update` (the tool description lists the parameters). A field the command does not know changes nothing: the answer lists it under `ignored`, with the name that was probably meant (since 1.10.0) |
 | `studio_generate(project_id, scene_ids=None, wait=True)` | Generates every scene without a take, or the given ones; `wait` blocks for at most an hour. For several DFR scenes use `wait=False` and poll `studio_get` |
 | `studio_export(project_id, preset)` | Renders the edit, returns the file path |
 | `studio_estimate(project_id, scene_ids=None)` | Estimated time per scene and in total before generating |
@@ -1056,8 +1064,7 @@ the measurements behind them are in the sections below and in [Video](#video).
    start images with `flux2-klein-4b-gguf`; there a 2 s clip takes 10 to 30 minutes. Before generating, call
    `studio_estimate` and tell the user the total.
 3. **Plan the shots and show the plan:** one scene per shot, 4 to 5 s each (LTX-2.5 on 16 GB at 1080p with the best
-   quality: at most 5 s; 4 s took 228 s, 6 s about 20 minutes because it no longer fit into graphics memory, 5 s
-   with a given voice (`audio_from`) 690 s),
+   quality: 5 s take about 4 minutes, a scene with a start image may be up to about 7 s long),
    with what is seen, what moves and what is heard. Put every direction the user gave into the prompts, sentence by
    sentence; a dropped detail is the most common miss.
 4. **Start images first** for every shot with a person or character and for every shot whose look has to match the
@@ -1080,7 +1087,10 @@ the measurements behind them are in the sections below and in [Video](#video).
    once the user approves a line, give every further line `voice_from` that scene, because a described voice differs
    per seed. Music as one sentence with genre, instruments, drums and mood, ending with "BPM: 100.", a few seconds
    longer than the video.
-8. **Generate:** `studio_generate(wait=False)` when it takes more than a few minutes, then poll `studio_get`. Check
+8. **Generate:** `studio_generate(wait=False)` when it takes more than a few minutes, then poll `studio_get`. When you
+   expect to choose between takes, set `project.update {"video_quality": "draft"}` first (since 1.10.0): every clip then
+   computes only its first stage (LTX-2.5, 5 s in 1080p: 84 instead of 240 s; soft, but with the real motion, faces and
+   sound), and `studio_generate(final=True)` finishes exactly the chosen ones. Check
    every take with `view_asset` (three frames of a video): faces and eyes, hands, lettering, whether the action happened.
    For a miss, set a new seed with `scene.update` and generate that scene again; the old take stays. You cannot hear:
    ask the user to listen to voices and sound.
@@ -1124,6 +1134,21 @@ moves the lips to the character's voice and the clip takes the line's length (th
 `edit.conform` does not lay that line a second time, the plan counts it in `spoken_in_video`). A described voice
 differs per seed: once a line is approved, set it as the character's `voice_from`. A character may hold several LoRAs
 (say Qwen-Image for stills and LTX-2 for clips); a scene whose model none of them fits runs without them.
+
+**A new card from an existing one (since 1.10.0, feature `card_variants`):** `character.add` with `variant: {of: <card id>,
+mode, change, look}`. `same` (default) keeps face, hair and body, for vehicles and props shape and parts, and changes what
+`change` says (`"a blue raincoat and yellow rubber boots"`; only `"a red scarf"` adds that piece to the same clothes) or, for things, `facts` (`{"color": "dark green", "condition":
+"worn"}`); `look` is another card, by id or `{project, id}`, whose clothes or colors and materials are taken over (posture
+and hands come along from its picture, whatever the prompt says: check them). `match` makes somebody or something else in the
+same look (`change` and `facts` say who or what); for a new person leave the prompt to `cast_generate`, it lets FLUX 3 expand
+it, and without that they wore exactly the same clothes. Then `cast_generate` role `main`,
+let the user choose, and the views. The base card needs a chosen picture and stays unchanged. Do not write "the same woman
+in another jacket" into a card of its own: it knows nothing of the first one.
+
+**A finished card from another project (since 1.10.0, feature `studio_cards`):** `character.add` with `from_card: {project,
+id}` copies the card with its chosen pictures, details, LoRAs and voice; the original stays as it is. `voice_card: {project,
+id}` takes only the voice. `GET /api/studio/cards` lists the cards of all projects, over MCP `studio_get` of the other project
+shows them under `characters`. Look there before you make a character a second time.
 
 **A character from a LoRA in one call (since 1.9.15):** `character.add` with `from_lora: <LoRA id>` takes name, trigger,
 description, main image and strength from the LoRA (picture and description only if it was trained in NVAI-open), and
@@ -1193,7 +1218,8 @@ until the track's own ending falls on the end of the video and its full entry on
   center=0…1)` moves one. Scenes with "backing" need "Separate the vocals" once for the song of the new project. If the main object is wider than the strip, cut wider and continue only the plain sky or ground
   above and below it, so the object stays whole.
 - **Text (since 1.9.0):** text blocks lie on text tracks (T1, T2 …) above all video tracks: `text.add` with
-  `start_s`, `duration_s`, `text`, a `preset` (`title`, `subtitle`, `lower_third`, `credits`, `typewriter`) and any
+  `start_s`, `duration_s`, `text`, a `preset` (`clean`, `title`, `subtitle`, `lower_third`, `credits`, `typewriter`, or the name of one of the user's own
+  presets from `GET /api/studio/text-presets`) and any
   style field (`font`, `size` as a share of the picture height, `color`, `stroke`, `shadow`, `box`, `anim_in`/`anim_out`),
   `x`/`y` for the centre of the block. `text.key` with `at_s` animates `x`, `y`, `scale`, `opacity` and `rotation`
   linearly. Fonts: `GET /api/studio/fonts` (installed families, presets, defaults). The export draws with the same
@@ -1256,10 +1282,10 @@ and restored photos made for a project outside its scenes go straight into its f
   (turned for portrait), as "Best quality (DFR)" when the detail IC-LoRA is installed and the scene has no end image,
   loop or layout video. MiniMax H3 runs in two passes at 1920 × 1056 when its two extra files are installed (since
   1.9.15), otherwise in one pass. The project setting `video_quality` is the default for all scenes (`dfr` = best,
-  `standard` = faster, for both models; `draft` = small and fast for checking, since 1.9.16: then
-  `studio_generate(final=True)` renders every scene that carries `final` in `studio_get` at the size of its model with
-  the seed of its take, and every final takes the place of its draft in the edit by itself); per scene `params.quality`:
-  `dfr`, `refine` (MiniMax) or `standard`. `params` pass on `seed`, size, `image_asset_id` (start image), `end_image_asset_id` or `loop`, `audio_asset_id`,
+  `standard` = faster, for both models; `draft` = first only the first stage of every clip, since 1.10.0: then
+  `studio_generate(final=True)` finishes every scene that carries `final` in `studio_get` from its draft, and every final
+  takes the place of its draft in the edit by itself; scenes with an end image, a loop or a layout get a small clip and a
+  final with the same seed); per scene `params.quality`: `dfr`, `refine` (MiniMax), `standard` or `draft`. `params` pass on `seed`, size, `image_asset_id` (start image), `end_image_asset_id` or `loop`, `audio_asset_id`,
   `reference_asset_ids` (models that take references, such as Wan VACE) and `loras`; since 0.5.40 also
   `guide_asset_id` (layout video, LTX-2.5, standard quality) and `audio_prompt` (Kandinsky 6), since 0.5.41
   `temporal_upscale` (48 fps, with DFR) and `motion_speed` (slow motion). A field set to `null` falls back to the
@@ -1332,8 +1358,8 @@ events `selection.created` and `selection.answered`.
    give the person something to do after the line, leave gestures out (even "a single quick wave" lasted 2.5 s), use
    commas rather than exclamation marks (after "Hi!" a 0.6 s pause), and show product names on screen instead of
    having them spoken. You cannot hear the take: check that speech is there and ask the user to listen.
-3. **Quality per scene:** `params.quality="dfr"` for shots with a face and speech, `"standard"` for the rest (a 6 s DFR
-   shot from a start image at 1920 × 1088 took 25 minutes, a 4 s standard shot 4).
+3. **Quality per scene:** `params.quality="dfr"` for shots with a face and speech, `"standard"` for the rest (5 s at
+   1920 × 1088: about 240 and 160 s).
 4. **Title cards** are image scenes with `qwen-image-2512-nvfp4` at 1664 × 928 and the text in quotation marks ("…
    nothing else written anywhere"): 3 of 3 letter-perfect.
 5. **Music** is a scene on the `music` lane; after `edit.conform` it lies on A2, lower it under speech with `gain_db`
@@ -1345,7 +1371,7 @@ events `selection.created` and `selection.answered`.
 ### Recipe: short comedy scenes with one character
 
 1. **Keep the format of the original:** for a 1920 × 802 film, scenes at 1920 × 832 (the export crops 15 rows top and
-   bottom). DFR at 1920 × 832 took 305–326 s for 6 s, while 1920 × 1088 took 1248–1519 s.
+   bottom); that also saves a quarter of the pixels.
 2. **The face from the original** (frontal, looking into the lens, sharpened with SeedVR2) as the FLUX 3 reference,
    clothing written out, medium shot or closer, four variants per scene.
 3. **The joke has to be in the start image.** A soldier holding a washing line in the air is not funny; FLUX tied the

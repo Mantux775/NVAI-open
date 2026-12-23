@@ -42,24 +42,22 @@ async def _run_tool(settings: Path, ctx: JobContext) -> dict[str, Any]:
     step = t("sucht den Druck", "finding the print")
     try:
         assert proc.stdout is not None
-        async for raw in proc.stdout:
-            line = raw.decode(errors="replace").strip()
-            if not line.startswith("{"):
-                continue
-            msg = json.loads(line)
-            if "progress" in msg:
-                f = float(msg["progress"])
-                step = (t("sucht und verfolgt den Druck", "finding and following the print") if f < 0.6 else
-                        t("legt den Druck auf", "laying the print on") if f < 0.92 else
-                        t("schreibt das Video", "writing the video"))
-                ctx.progress(0.03 + 0.95 * f, f"{stage} · {step}")
-            if "result" in msg:
-                result = msg["result"]
-            if "error" in msg:
-                error = str(msg["error"])
-            if ctx.should_stop():
-                proc.kill()
-                raise asyncio.CancelledError
+        async with cleanup.stoppable(proc, ctx.should_stop):
+            async for raw in proc.stdout:
+                line = raw.decode(errors="replace").strip()
+                if not line.startswith("{"):
+                    continue
+                msg = json.loads(line)
+                if "progress" in msg:
+                    f = float(msg["progress"])
+                    step = (t("sucht und verfolgt den Druck", "finding and following the print") if f < 0.6 else
+                            t("legt den Druck auf", "laying the print on") if f < 0.92 else
+                            t("schreibt das Video", "writing the video"))
+                    ctx.progress(0.03 + 0.95 * f, f"{stage} · {step}")
+                if "result" in msg:
+                    result = msg["result"]
+                if "error" in msg:
+                    error = str(msg["error"])
         err = (await err_task).decode(errors="replace") if err_task else ""
         code = await proc.wait()
     finally:

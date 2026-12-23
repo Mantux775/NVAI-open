@@ -27,7 +27,7 @@ _BFL = ("Black Forest Labs filtert laut seinen Modellkarten (FLUX.1 Kontext, FLU
 _CHROMA = ("Laut Hersteller ohne Sicherheitsfilter trainiert („fully uncensored“), kann explizite Inhalte erzeugen.",
            "Trained without a safety filter according to the maker (\"fully uncensored\"); can generate explicit "
            "content.",
-           "https://huggingface.co/lodestones/Chroma1-HD")
+           "https://huggingface.co/lodestones/Chroma")
 _QWEN = ("Der technische Bericht zu Qwen-Image nennt einen NSFW-Filter in der Datenaufbereitung; für 2512 gibt es "
          "keine eigene Angabe, es ist dieselbe Modelllinie.",
          "The Qwen-Image technical report lists an NSFW filter in data preparation; there is no separate "
@@ -48,8 +48,19 @@ _WAN = ("Der Wan-Bericht nennt eine Filterung nach NSFW-Werten in allen Training
         "The Wan report describes filtering by NSFW scores in all training data; according to user reports some "
         "nudity still comes through.",
         "https://arxiv.org/html/2503.20314")
+_MOSS = ("Laut technischem Bericht über Doppelte und KI-Bilder hinaus kein eigener Filter; einzelne Quellen waren schon "
+         "vorher auf NSFW geprüft (ReLAION).",
+         "According to the technical report no filtering of its own beyond duplicates and AI images; some sources had "
+         "already been checked for NSFW (ReLAION).",
+         "https://arxiv.org/html/2610.23374")
+_KROMOSS = ("Die Modellkarte sagt nichts dazu; laut Nutzern in der Diskussion erzeugt es Nacktheit, deutlich weniger als "
+            "Chroma. Das Grundmodell MOSS-Image ist ohne eigenen Inhaltsfilter trainiert.",
+            "The model card does not address it; according to users in the discussion it produces nudity, far less than "
+            "Chroma. The base model MOSS-Image was trained without a content filter of its own.",
+            "https://huggingface.co/lodestones/Kromoss/discussions/14")
 
 # id -> (Einstufung, Beleg deutsch, Beleg englisch, Quelle). Stand der Recherche: 2026-10-21.
+# Fassungen desselben Modells nachgetragen und MOSS-Image: 2026-12-23.
 CONTENT: dict[str, tuple[str, str, str, str]] = {
     "sdxl-base": ("partial",
                   "Stability nutzt nach eigener Aussage eine gefilterte Teilmenge von LAION-5B; schwache Nacktheit "
@@ -80,16 +91,34 @@ CONTENT: dict[str, tuple[str, str, str, str]] = {
     "flux3-klein-nvfp4": ("censored", *_BFL),
     "flux3-klein-int8": ("censored", *_BFL),
     "flux3-klein-base-nvfp4": ("censored", *_BFL),
+    "flux3-klein-bf16": ("censored", *_BFL),
+    "flux3-klein-gguf": ("censored", *_BFL),
+    "flux2-klein-4b-gguf": ("censored", *_BFL),
     "qwen-image-2512-nvfp4": ("censored", *_QWEN),
     "qwen-image-2512-lightning": ("censored", *_QWEN),
     "qwen-image-2512-int8": ("censored", *_QWEN),
+    "qwen-image-2512-fp8": ("censored", *_QWEN),
     "krea2-turbo-nvfp4": ("censored", *_KREA2),
     "krea2-turbo-int8": ("censored", *_KREA2),
+    "krea2-turbo-fp8": ("censored", *_KREA2),
+    "moss-image-sft-int8": ("partial", *_MOSS),
+    "moss-image-sft-bf16": ("partial", *_MOSS),
+    "kromoss-int8": ("partial", *_KROMOSS),
+    "kromoss-bf16": ("partial", *_KROMOSS),
+    "realvisxl-v5": ("partial",
+                     "Laut Hersteller erzeugt es „sfw and nsfw images“; das Grundmodell SDXL ist mit gefilterten Daten "
+                     "trainiert.",
+                     "According to the maker it can produce \"sfw and nsfw images\"; the base model SDXL was trained on "
+                     "filtered data.",
+                     "https://huggingface.co/SG161222/RealVisXL_V5.0"),
     "z-image": ("partial", *_ZIMAGE),
     "z-image-int8": ("partial", *_ZIMAGE),
+    "zimage-turbo-gguf": ("partial", *_ZIMAGE),
     "wan21-t2v-1.3b": ("partial", *_WAN),
     "wan21-i2v-480p-14b": ("partial", *_WAN),
     "wan22-ti2v-5b": ("partial", *_WAN),
+    "wan22-ti2v-5b-gguf": ("partial", *_WAN),
+    "wan21-vace-1.3b": ("partial", *_WAN),
     "wan22-i2v-a14b": ("partial", *_WAN),
     "wan22-t2v-a14b": ("partial", *_WAN),
     "wan22-i2v-a14b-fp16": ("partial", *_WAN),

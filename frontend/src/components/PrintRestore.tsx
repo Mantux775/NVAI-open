@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { api, fileUrl, type Asset } from '../api'
-import { t } from '../i18n'
+import { decimal, t } from '../i18n'
 import { NumSlider } from './NumSlider'
 
 type Rect = { x0: number; y0: number; x1: number; y1: number }
@@ -240,7 +240,7 @@ export function SearchBoxes({ video, boxes, onChange, shots = [] }: {
     width: `${((b[2] - b[0]) / W) * 100}%`, height: `${((b[3] - b[1]) / H) * 100}%`,
   } : { display: 'none' }
   const entries = Object.entries(boxes).sort((a, b) => Number(a[0]) - Number(b[0]))
-  const secs = (f: number) => (f / fps).toFixed(2).replace('.', t(',', '.'))
+  const secs = (f: number) => decimal((f / fps).toFixed(2))
   const hint = t('Ein Bild der Einstellung wählen und ein Rechteck um das Produkt ziehen: grob, aber höchstens etwa dreimal so groß wie das Etikett. Eines je Einstellung.',
     'Pick a frame of the shot and drag a rectangle around the product: rough, but at most about three times the size of the label. One per shot.')
   const editor = (large: boolean) => (

@@ -94,9 +94,9 @@ export const VIEW_LABEL: Record<string, string> = {
   main: t('Hauptbild', 'Main image'),
   closeup: t('Nahaufnahme', 'Close-up'),
   front: t('Vorn', 'Front'),
-  three_quarter: t('Dreiviertel', 'Three-quarter'),
+  three_quarter: t('Schräg (45°)', 'Angled (45°)'),
   profile: t('Profil', 'Profile'),
-  back: t('Rücken', 'Back'),
+  back: t('Rücken', 'Back view'),
   side: t('Seite', 'Side'),
   rear: t('Hinten', 'Rear'),
   interior: t('Innenraum', 'Interior'),
@@ -342,9 +342,12 @@ export function wayChange(p: StudioProject, s: StudioScene, way: Way, chainTo: s
 export const noDfrWay = (way: Way) => way === 'ends' || way === 'loop' || way === 'layout'
 
 /** Rechnet die Videoszene mit DFR bzw. in „Bestes Bild“ (MiniMax H3, zwei Durchgänge)? Das sagt der Server (s.render,
- *  studio._video_quality): eigene Wahl, sonst das Projekt, und nur, wo Modell, Karte und Weg es können */
-export const usesDfr = (s: StudioScene): boolean => s.render?.quality === 'dfr'
-export const usesRefine = (s: StudioScene): boolean => s.render?.quality === 'refine'
+ *  studio._video_quality): eigene Wahl, sonst das Projekt, und nur, wo Modell, Karte und Weg es können. Bei einem Entwurf
+ *  gilt der fertige Clip, der daraus weiterrechnet. */
+export const usesDfr = (s: StudioScene): boolean => (s.render?.final ?? s.render)?.quality === 'dfr'
+export const usesRefine = (s: StudioScene): boolean => (s.render?.final ?? s.render)?.quality === 'refine'
+/** Die Szene wird als Entwurf gerechnet, aus dem „⇧ Final“ weiterrechnet (seit 1.10.0) */
+export const isDrafting = (s: StudioScene): boolean => s.render?.quality === 'draft'
 
 /** „Slow Motion Control (LTX-2.5, Lightricks)“ → „Slow Motion Control“, Dateiname ohne Ordner und Endung */
 // Die Klammer zuerst: „FLUX 3 Image Klein (INT8, für RTX 20/30/40)“ hieß sonst „40)“
@@ -370,9 +373,10 @@ export function projectLooks(p: StudioProject, s: StudioScene, model: ModelInfo 
     .map((l) => ({ ...l, on: !off.includes(l.model_id) }))
 }
 
-/** Auflösung des Clips, wie der Server sie rechnet (s.render): „1080p“, „720p“; andere Seitenverhältnisse in Pixeln */
+/** Auflösung des (fertigen) Clips, wie der Server sie rechnet (s.render): „1080p“, „720p“; andere Seitenverhältnisse in
+ *  Pixeln */
 export function videoRes(s: StudioScene): string {
-  const r = s.render
+  const r = s.render?.final ?? s.render
   if (!r) return ''
   const long = Math.max(r.width, r.height)
   const short = Math.min(r.width, r.height)
@@ -386,9 +390,11 @@ export function sceneFacts(s: StudioScene, model: ModelInfo | undefined): string
   if (s.lane === 'voice') return t('Länge folgt dem Satz', 'length follows the line')
   if (s.lane !== 'video') return len
   if (s.kind === 'image') return t(`Standbild · ${len}`, `still image · ${len}`)
+  // Entwurf zuerst: „5 s · Entwurf, danach 1080p“
+  if (isDrafting(s)) return [len, t(`Entwurf, danach ${videoRes(s)}`, `draft, then ${videoRes(s)}`)].join(' · ')
   const parts = [len, videoRes(s)]
   if (model?.family === 'ltx25') parts.push(usesDfr(s) ? 'DFR' : t('Standard', 'standard'))
-  if (model?.features?.refine) parts.push(usesRefine(s) ? t('Bestes Bild', 'best picture') : t('Entwurf', 'draft'))
+  if (model?.features?.refine) parts.push(usesRefine(s) ? t('Bestes Bild', 'best picture') : t('ein Durchgang', 'one pass'))
   if (s.params?.temporal_upscale && usesDfr(s)) parts.push('48 fps')
   return parts.filter(Boolean).join(' · ')
 }
@@ -434,8 +440,22 @@ function doneLabel(s: StudioScene): string {
   return isDraft(s) ? t('Entwurf fertig', 'draft done') : t('Video fertig', 'video done')
 }
 
-/** Der gewählte Take ist ein Entwurf, den „⇧ Final“ größer rechnen kann (s.final vom Server) */
-export const isDraft = (s: StudioScene): boolean => !!s.final && !s.final.why
+/** Der gewählte Take ist ein Entwurf, dessen fertiger Clip noch fehlt (s.final vom Server) */
+export const isDraft = (s: StudioScene): boolean => !!s.final && !s.final.done
+
+/** Was „⇧ Final“ an dieser Szene rechnet: Schließt ihr Entwurf an einen anderen an, gehen die davor mit (der Server zieht sie
+ *  vor). Leer, wenn es nicht geht; der Grund steht dann in s.final.why. */
+export function finalBatch(p: StudioProject, s: StudioScene): string[] {
+  const out: string[] = []
+  for (let cur: StudioScene | undefined = s; cur && !out.includes(cur.id);) {
+    const f: StudioScene['final'] = cur.final
+    if (!f || f.done || (f.why && !f.after)) return []
+    out.unshift(cur.id)
+    if (!f.after) return out
+    cur = p.scenes.find((x) => x.id === f.after)
+  }
+  return []
+}
 
 /** Zustand einer Szene als Chip: was gerade passiert, was fehlt, was als Nächstes kommt */
 export function sceneState(c: FlowCtx, s: StudioScene): SceneState {
@@ -670,13 +690,16 @@ export function nextStep(c: FlowCtx, ex: ExportInfo): Next {
   if (!p.clips.length) {
     return { kind: 'idle', step: 4, scenes: [], label: t('Der Schnitt ist leer', 'The edit is empty'), disabled: true }
   }
-  // Projekt auf „Entwurf“ (seit 1.9.16): Der ganze Film liegt klein im Schnitt, jetzt die Clips groß rechnen
-  const drafts = p.settings.video_quality === 'draft' && ex.status !== 'running' ? all.filter((s) => s.lane === 'video' && isDraft(s)) : []
+  // Der Film liegt als Entwurf im Schnitt, jetzt die Clips fertig rechnen (seit 1.9.16). Welche, sagt der Server samt
+  // Anschlüssen, deren Vorlage mitläuft (p.finals). Kleine Formate (s.final.set) nur in einem Projekt auf „Entwurf“: Sonst
+  // können sie so gewollt sein
+  const ready = new Set(ex.status === 'running' ? [] : p.finals ?? [])
+  const drafts = all.filter((s) => ready.has(s.id) && !!s.final && (p.settings.video_quality === 'draft' || !s.final.set))
   if (drafts.length) {
     const f = drafts[0].final!
     return { kind: 'final', step: 3, scenes: drafts,
-      label: drafts.length === 1 ? t(`Entwurf von ${sceneRef(p, drafts[0].id)} final rechnen`, `Render the draft of ${sceneRef(p, drafts[0].id)} as final`)
-        : t(`${drafts.length} Entwürfe final rechnen`, `Render ${drafts.length} drafts as final`),
+      label: drafts.length === 1 ? t(`Entwurf von ${sceneRef(p, drafts[0].id)} fertig rechnen`, `Finalize the draft of ${sceneRef(p, drafts[0].id)}`)
+        : t(`${drafts.length} Entwürfe fertig rechnen`, `Finalize ${drafts.length} drafts`),
       note: `${f.width} × ${f.height}` }
   }
   if (ex.status === 'running') {

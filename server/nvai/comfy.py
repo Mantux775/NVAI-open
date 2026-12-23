@@ -125,13 +125,14 @@ def start_options() -> dict[str, Any]:
             "int8_attention": raw.get("int8_attention") is True}
 
 
-# Speicherreserve (seit 1.9.5, Schalter im Klappmenü der Speicher-Anzeige): --vram-headroom in comfy_start.json. Gemessen
-# auf 16 GB: DFR 1080p 5 s 311–352 statt 431 s, bildgleich. Clips über 5 s in 1080p rettet sie nicht (Shorts 12.12.2026:
-# 5,7 s mit Reserve 16,0 statt 12,8 min). Preis: Qwen-Image-2512 rund 9 % langsamer (notizen/video.md, notizen/gpu.md).
+# Speicherreserve (1.9.5): --vram-headroom in comfy_start.json. Vor 1.10.0 half sie bei DFR in 1080p auf 16 GB (5 s in
+# 311–352 statt 431 s). Seit NVAILTXTimesteps nicht mehr: 262 s ohne, 271 s mit; 10 s passen auch mit ihr nicht. Preis:
+# Qwen-Image-2512 rund 9 % langsamer. Der Schalter erscheint nur noch, wo sie an ist (attention.headroom_supported).
 HEADROOM_GB = 2
 # Neue Startoptionen: der GPU-Worker beendet ComfyUI vor dem nächsten Auftrag, der es dann mit ihnen neu startet
 # (jobs._worker_loop); so bricht kein laufender Auftrag ab.
 restart_pending = False
+headroom_just_off = False  # die Speicherreserve wurde in dieser Sitzung ausgeschaltet: Schalter bis zum Neustart zeigen
 
 
 def headroom_gb() -> float | None:
@@ -152,7 +153,7 @@ def set_headroom(on: bool) -> bool:
     """Speicherreserve ein- oder ausschalten: schreibt --vram-headroom in <Daten>/comfy_start.json, alle übrigen
     Einträge bleiben. True, wenn sich etwas geändert hat; dann ComfyUI vor dem nächsten Auftrag neu starten
     (restart_pending)."""
-    global restart_pending
+    global restart_pending, headroom_just_off
     path = config.DATA_DIR / "comfy_start.json"
     if (headroom_gb() is not None) == on:
         return False
@@ -175,7 +176,7 @@ def set_headroom(on: bool) -> bool:
         args += ["--vram-headroom", str(HEADROOM_GB)]
     raw["args"] = args
     path.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding="utf-8")
-    restart_pending = True
+    restart_pending, headroom_just_off = True, not on
     return True
 
 
@@ -524,7 +525,9 @@ async def run_workflow(
     # Für vram_guard (seit 1.9.11): Ohne Modellnamen (Pfade, die set_loaded_model(None) setzen) zählt der Lauf als
     # „anderes Modell“
     MAIN.ran.add(MAIN.loaded or "?")
-    files, _ = await _execute(_fresh_outputs(workflow), on_progress, timeout, MAIN.url)
+    graph = _fresh_outputs(workflow)
+    await share_ltx_times(graph)
+    files, _ = await _execute(graph, on_progress, timeout, MAIN.url)
     paths = await _collect([f for f in files if not f.get("master")])
     extra = [f for f in files if f.get("master")]
     if extra and masters is not None:
@@ -878,6 +881,34 @@ async def chunk_masked_attention(graph: dict[str, Any]) -> bool:
             graph[nid] = {"class_type": MASK_CHUNK_NODE, "inputs": {"model": src, "max_elements": 2 ** 30}}
             done[key] = nid
         g["inputs"]["model"] = [done[key], 0]
+    return True
+
+
+LTX_TIME_NODE = "NVAILTXTimesteps"
+
+
+async def share_ltx_times(graph: dict[str, Any]) -> bool:
+    """Seit 1.10.0, in run_workflow für jeden Graphen mit LTX: vor den Abtastern der Knoten, der die Zeitwerte einmal je
+    Rauschpegel statt einmal je Bildfeld hält (comfy_nodes/nvai_ltx_time.py). Mit einer Führung in halber Größe (DFR,
+    Union-Control, Layout) oder einer Maske belegten sie bei 1920 × 1088 und 121 Bildern 5,8 GB, und auf 16 GB lagerte
+    Windows aus. Der Graph kommt aus _fresh_outputs: geänderte Knoten werden ersetzt, nicht verändert, sonst zeigte der
+    ursprüngliche (für einen zweiten Versuch) auf einen Knoten, den er nicht hat. NVAI_LTX_TIMES=0 schaltet ab."""
+    if os.getenv("NVAI_LTX_TIMES") == "0" \
+            or not any(str(n.get("class_type") or "").startswith(("LTX", "EmptyLTX")) for n in graph.values()):
+        return False
+    guiders = [k for k, n in graph.items() if n.get("class_type") in _GUIDERS and "model" in (n.get("inputs") or {})]
+    if not guiders or not await has_node(LTX_TIME_NODE):
+        return False
+    done: dict[str, str] = {}
+    for k in guiders:
+        g = graph[k]
+        src = g["inputs"]["model"]
+        key = repr(src)
+        if key not in done:
+            nid = str(max((int(i) for i in graph if str(i).isdigit()), default=0) + 1)
+            graph[nid] = {"class_type": LTX_TIME_NODE, "inputs": {"model": src}}
+            done[key] = nid
+        graph[k] = {**g, "inputs": {**g["inputs"], "model": [done[key], 0]}}
     return True
 
 

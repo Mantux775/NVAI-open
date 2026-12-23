@@ -10,7 +10,6 @@ import { locale, t } from '../../i18n'
 import { CompareStage, comparableMedia, type CompareItem } from '../../components/CompareStage'
 import { VideoStill } from '../../components/VideoStill'
 import { currentPhase, isActive, remainingSeconds, useJob, useNow } from '../jobs'
-import { projectStyle, useStyles } from '../../components/StylePicker'
 import { ModelNeed } from '../ModelNeed'
 import { fmtLeft } from '../time'
 import { decimal } from '../../studio/time'
@@ -18,7 +17,7 @@ import { useViewerKeys } from '../../studio/viewerKeys'
 import { takeSeed } from './estimates'
 import {
   chainApart, chainTarget, loadedAlternative, missingModel, modelNotHere, noDfrWay, sceneBefore, sceneFacts, sceneModel, sceneNum, sceneRef, startImageNeed,
-  loraShort, needsChoice, projectLooks, usesDfr, usesRefine, WAY_ORDER, waysFor, wayOf, type SceneFlow, type SceneState, type Way,
+  isDrafting, loraShort, needsChoice, projectLooks, usesDfr, usesRefine, WAY_ORDER, waysFor, wayOf, type SceneFlow, type SceneState, type Way,
 } from './logic'
 
 const WAY_LABEL: Record<Way, string> = {
@@ -112,7 +111,7 @@ function RunNote({ jobId, fallback, expected, what }: { jobId?: string; fallback
   )
 }
 
-export function StateNote({ p, s, state, model, models, active, eta, startEta, expected, flow, onGenerate, onWay, update }: {
+export function StateNote({ p, s, state, model, models, active, eta, startEta, expected, flow, onGenerate, onWay, onPick, update }: {
   p: StudioProject
   s: StudioScene
   state: SceneState
@@ -129,6 +128,8 @@ export function StateNote({ p, s, state, model, models, active, eta, startEta, e
   onGenerate: () => void
   /** Weg wechseln; beim Anschluss mit der Szene, an die er gehen soll */
   onWay: (w: Way, chainTo?: string | null) => void
+  /** einen anderen Take wählen (der fertige Clip zu einem Entwurf) */
+  onPick?: (assetId: string) => void
   update: (fields: Record<string, unknown>) => void
 }) {
   const withEta = (label: string, e: string) => (e ? `${label} · ${e}` : label)
@@ -286,18 +287,28 @@ export function StateNote({ p, s, state, model, models, active, eta, startEta, e
       // Entwurfsformat bekommt den Vorschlag, ihn final zu rechnen (Knopf „⇧ Final“ unten). Ob er einer ist, sagt der
       // Server am Take selbst (seit 1.9.16; vorher zählte die Einstellung der Szene)
       const draft = s.final
+      const done = draft?.done && s.takes.includes(draft.done) ? draft.done : null
       // Gesicht nachrechnen als vorgeschlagene Routine (Nutzer 28.11.2026): Szenen, zu denen ein Foto der Person
       // bekannt ist (studio.scene_face: gemerkt, Referenz, Herkunft des Startbilds, Anschluss) und deren Take noch
       // nicht nachgerechnet ist. Nicht bei Sprache im Video: Das Gesicht kommt aus einem Bild, der Mund stünde still.
       // ein sprechendes Foto spricht immer (seit 1.8.1, face.talking)
       const speaks = s.kind === 'video' && (!!s.params?.audio_from || !!s.face?.talking || /["„“”«»]/.test(s.prompt ?? ''))
-      const person = !!s.face?.photo && !s.face.done && !speaks
+      // erst am fertigen Clip: im Entwurf ist das Gesicht noch klein und wird beim Fertigrechnen ohnehin neu gezeichnet
+      const person = !!s.face?.photo && !s.face.done && !speaks && (!draft || !!draft.set)
       const polish = !!s.finalize && !s.finalize.done && !s.finalize.why
       if (!draft && !person && !polish) return null
       return (
         <div className="flow-note small">
           {draft?.why && <p>{draft.why}</p>}
-          {draft && !draft.why && <p>{t(`Entwurf. Passt der Take, unten „⇧ Final“ rechnen: ${draft.width} × ${draft.height}, gleicher Seed. Kleine Gesichter brauchen das Finalformat (im Entwurf fehlen ihnen die Pupillen).`,
+          {draft && !draft.set && !draft.why && !draft.done && <p>{t(`Entwurf: Bewegung, Kamera und Ton sind schon die des fertigen Clips; Gesichter und Feines werden erst im Final scharf. Passt er, unten „⇧ Final“: derselbe Clip in ${draft.width} × ${draft.height}.`,
+            `Draft: motion, camera and sound are already those of the finished clip; faces and fine detail only become sharp in the final. If it fits, "⇧ Final" below: the same clip at ${draft.width} × ${draft.height}.`)}</p>}
+          {draft?.done && <p>{t('Zu diesem Entwurf gibt es schon den fertigen Clip.', 'The finished clip for this draft already exists.')}</p>}
+          {done && onPick && (
+            <div className="flow-row sf-note-actions">
+              <button type="button" className="btn small" onClick={() => onPick(done)}>{t('Fertigen Clip nehmen', 'Use the finished clip')}</button>
+            </div>
+          )}
+          {draft?.set && !draft.why && <p>{t(`Entwurf. Passt der Take, unten „⇧ Final“ rechnen: ${draft.width} × ${draft.height}, gleicher Seed. Kleine Gesichter brauchen das Finalformat (im Entwurf fehlen ihnen die Pupillen).`,
             `Draft. If the take fits, render "⇧ Final" below: ${draft.width} × ${draft.height}, same seed. Small faces need the final size (in the draft their pupils are missing).`)}</p>}
           {polish && <p>{t('Ist der Take abgenommen, unten „◆ Finalisieren“: feinere Haut, Haare und Stoffe mit den vollen Stufen von NVIDIAs Refiner, Bewegung, Lippen und Ton bleiben (neuer Take).',
             'Once the take is approved, "◆ Finalize" below: finer skin, hair and fabric with the full steps of NVIDIA’s refiner; motion, lips and sound stay (a new take).')}</p>}
@@ -423,7 +434,6 @@ export function SceneToggles({ p, s, model, models, update }: {
   update: (fields: Record<string, unknown>) => void
 }) {
   const [seedBusy, setSeedBusy] = useState(false)
-  const styles = useStyles()
   if (!model) return null
   const f = model.features ?? {}
   const q = s.params ?? {}
@@ -448,8 +458,6 @@ export function SceneToggles({ p, s, model, models, update }: {
   // Aussehen des Projekts (seit 1.9.15; Nutzer: „in den clips default“): von selbst an, Klick schaltet es hier ab
   const looks = picture ? projectLooks(p, s, model, models) : []
   const off: string[] = q.loras_off ?? []
-  // Stil des Films (seit 1.9.16): ein eigener der Szene geht vor, 'none' schaltet ihn hier ab
-  const style = styles.find((x) => x.id === q.style) ?? projectStyle(styles, p.settings)
   const shown = [...loras.map((l) => l.model_id), ...offered.map((m) => m.id).filter((id) => !loras.some((l) => l.model_id === id)
     && !looks.some((l) => l.model_id === id))].slice(0, 5)
   const keepSeed = async () => {
@@ -463,17 +471,29 @@ export function SceneToggles({ p, s, model, models, update }: {
     set({ seed: seed ?? Math.floor(Math.random() * 2 ** 31) })
   }
   const items: ReactNode[] = []
-  if (ltx && f.dfr && !noDfrWay(way)) {
-    items.push(<Toggle key="dfr" on={dfr} label="DFR"
-      title={t('Höchste Qualität: über die ganze Länge scharf, rund doppelt so lang', 'Best quality: sharp over the whole clip, about twice the time')}
-      onClick={() => set(dfr ? { quality: 'standard', temporal_upscale: null } : { quality: 'dfr' })} />)
+  // Entwurf zuerst (seit 1.10.0): nur die erste Stufe, „⇧ Final“ rechnet daraus weiter. Steht das ganze Projekt auf „Entwurf“,
+  // schaltet der Klick ihn hier ab (nur wo das Modell eine höchste Qualität hat; „Schneller“ bleibt dort ein Entwurf)
+  const projectDraft = p.settings.video_quality === 'draft'
+  const ownDraft = q.quality === 'draft'
+  const drafting = isDrafting(s)
+  const top = f.refine ? 'refine' : f.dfr ? 'dfr' : null
+  if (video && f.draft_stage && !noDfrWay(way) && (!projectDraft || ownDraft || !!top)) {
+    items.push(<Toggle key="draft" on={drafting} label={t('Entwurf zuerst', 'Draft first')}
+      title={t('Rechnet nur die erste Stufe des Clips: Bewegung, Kamera und Ton stehen, das Bild ist noch weich. Passt er, macht „⇧ Final“ daraus genau diesen Clip in voller Größe.',
+        'Computes only the first stage of the clip: motion, camera and sound are set, the picture is still soft. If it fits, "⇧ Final" turns exactly this clip into the full size.')}
+      onClick={() => set({ quality: drafting ? (projectDraft ? top : null) : projectDraft ? null : 'draft' })} />)
   }
-  if (video && f.refine) {
+  if (ltx && f.dfr && !noDfrWay(way) && !ownDraft) {
+    items.push(<Toggle key="dfr" on={dfr} label="DFR"
+      title={t('Höchste Qualität: über die ganze Länge scharf, rund anderthalbfache Zeit', 'Best quality: sharp over the whole clip, about 1.5 times the time')}
+      onClick={() => set(dfr ? { quality: 'standard', temporal_upscale: null } : { quality: drafting ? null : 'dfr' })} />)
+  }
+  if (video && f.refine && !ownDraft) {
     const best = usesRefine(s)
     items.push(<Toggle key="refine" on={best} label={t('Bestes Bild', 'Best picture')}
-      title={t('Zwei Durchgänge: Bewegung und Ton in 1280 × 704, dann zeichnet NVIDIAs Refiner in 1080p nach (5,2 s in 6:35 Minuten auf einer RTX 5060 Ti). Aus: ein Durchgang als Entwurf',
-        'Two passes: motion and sound at 1280 × 704, then NVIDIA’s refiner redraws at 1080p (5.2 s in 6:35 minutes on an RTX 5060 Ti). Off: one pass as a draft')}
-      onClick={() => set({ quality: best ? 'standard' : 'refine', width: null, height: null })} />)
+      title={t('Zwei Durchgänge: Bewegung und Ton in 1280 × 704, dann zeichnet NVIDIAs Refiner in 1080p nach (5,2 s in 6:35 Minuten auf einer RTX 5060 Ti). Aus: ein Durchgang in 1344 × 768',
+        'Two passes: motion and sound at 1280 × 704, then NVIDIA’s refiner redraws at 1080p (5.2 s in 6:35 minutes on an RTX 5060 Ti). Off: one pass at 1344 × 768')}
+      onClick={() => set({ quality: best ? 'standard' : drafting ? null : 'refine', width: null, height: null })} />)
   }
   if (ltx && f.motion_speed) {
     items.push(<Toggle key="slow" on={speed < 1}
@@ -484,14 +504,7 @@ export function SceneToggles({ p, s, model, models, update }: {
   if (ltx && f.temporal_upscale && dfr) {
     items.push(<Toggle key="fps" on={!!q.temporal_upscale} label="48 fps"
       title={t('Zeitlich verdoppelt, langsamer (nur mit DFR)', 'Temporal upscale, slower (DFR only)')}
-      onClick={() => set(q.temporal_upscale ? { temporal_upscale: null } : { temporal_upscale: true, quality: 'dfr' })} />)
-  }
-  if (picture && style) {
-    const on = q.style !== 'none'
-    items.push(<Toggle key="style" on={on} label={t(`Stil: ${style.label}`, `Style: ${style.label}`)}
-      title={on ? t('Der Stil steht vor dem Prompt dieser Szene; Klick schaltet ihn nur hier ab. Einen anderen wählst du unter „Feineinstellung“.', 'The style goes in front of this scene’s prompt; click to switch it off here only. Choose another one under "Advanced settings".')
-        : t('In dieser Szene abgeschaltet; Klick schaltet ihn wieder ein.', 'Off in this scene; click to switch it on again.')}
-      onClick={() => set({ style: on ? 'none' : null })} />)
+      onClick={() => set(q.temporal_upscale ? { temporal_upscale: null } : { temporal_upscale: true, ...(drafting ? {} : { quality: 'dfr' }) })} />)
   }
   for (const l of looks) {
     const m = models.find((x) => x.id === l.model_id)
@@ -718,8 +731,8 @@ export function SceneTakes({ p, s, attention, onPick, onCheck }: {
 
 /** Anhang am Tipp zu „Final“: bis zu welcher Länge das Finalformat auf 16 GB gemessen ist. */
 const measuredUpTo = (frames?: number | null): string => (frames
-  ? t(` Auf 16 GB gemessen bis ${(frames / 24).toFixed(1)} s; mehr Grafikspeicher trägt längere Szenen.`,
-    ` Measured on 16 GB up to ${(frames / 24).toFixed(1)} s; more video memory carries longer scenes.`)
+  ? t(` Auf 16 GB gemessen bis ${decimal((frames / 24).toFixed(1))} s; mehr Grafikspeicher trägt längere Szenen.`,
+    ` Measured on 16 GB up to ${decimal((frames / 24).toFixed(1))} s; more video memory carries longer scenes.`)
   : '')
 
 export function SceneFoot({ p, s, state, eta, missing, lacks, textOnly, also, spoken, onGenerate, onConform, final, onFinalize, problem }: {
@@ -739,8 +752,9 @@ export function SceneFoot({ p, s, state, eta, missing, lacks, textOnly, also, sp
   spoken?: boolean
   onGenerate: () => void
   onConform: () => void
-  /** Entwurf und Final (seit 27.11.2026): dieselbe Szene im Finalformat des Modells, gleicher Seed */
-  final?: { run: () => void; label: string; maxFrames?: number; why?: string }
+  /** Der Take ist ein Entwurf: fertig rechnen. small = Entwurf im kleinen Format, mit gleichem Seed noch einmal groß (bis
+   *  1.9.16, Endbild und Schleife); sonst derselbe Clip ab seiner ersten Stufe. before = Szenen, die dafür mitlaufen */
+  final?: { run: () => void; label: string; eta?: string; small?: boolean; before?: string; maxFrames?: number; why?: string }
   /** MiniMax-Take aus „Bestes Bild“ finalisieren (seit 1.9.15) */
   onFinalize?: () => void
   /** warum der letzte Klick auf „Finalisieren“ abgelehnt wurde */
@@ -774,9 +788,10 @@ export function SceneFoot({ p, s, state, eta, missing, lacks, textOnly, also, sp
       </button>
       {final && (
         <button type="button" className="btn small" disabled={busy || !!why || !!final.why} onClick={final.run}
-          title={final.why ?? t(`Erst als Entwurf prüfen, dann den gewählten Take final rechnen: ${final.label}, gleicher Seed; der Entwurf bleibt als Take. Kleine Gesichter brauchen das Finalformat (im Entwurf fehlten die Pupillen schon im ersten Bild). Ähnlich, nicht bildgleich.${measuredUpTo(final.maxFrames)}`,
-            `Check as a draft first, then render the chosen take as final: ${final.label}, same seed; the draft stays as a take. Small faces need the final size (in the draft the pupils were missing from the first frame). Similar, not identical.${measuredUpTo(final.maxFrames)}`)}>
-          ⇧ {t('Final', 'Final')} {final.label}
+          title={final.why ?? (!final.small ? t(`Rechnet genau diesen Clip fertig: ${final.label}, gleiche Bewegung, gleicher Ton, scharfes Bild; der Entwurf bleibt als Take`,
+            `Finishes exactly this clip: ${final.label}, same motion, same sound, sharp picture; the draft stays as a take`) : t(`Erst als Entwurf prüfen, dann den gewählten Take final rechnen: ${final.label}, gleicher Seed; der Entwurf bleibt als Take. Kleine Gesichter brauchen das Finalformat (im Entwurf fehlten die Pupillen schon im ersten Bild). Ähnlich, nicht bildgleich.${measuredUpTo(final.maxFrames)}`,
+            `Check as a draft first, then render the chosen take as final: ${final.label}, same seed; the draft stays as a take. Small faces need the final size (in the draft the pupils were missing from the first frame). Similar, not identical.${measuredUpTo(final.maxFrames)}`))}>
+          <span>⇧ {t('Final', 'Final')} {final.label}{final.before ? t(`, ${final.before} zuerst`, `, ${final.before} first`) : ''}</span>{final.eta && !busy && <span className="flow-eta">· {final.eta}</span>}
         </button>
       )}
       {s.finalize && !s.finalize.done && onFinalize && (

@@ -1,6 +1,6 @@
 // Duenner Typ-Layer ueber die REST-API. Spiegelt server/nvai/schemas.py.
 
-import { getLang, t } from './i18n'
+import { decimal, getLang, t } from './i18n'
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled'
 export type AssetKind = 'image' | 'audio' | 'video' | 'mesh' | 'upload'
@@ -752,8 +752,11 @@ export interface ModelFeatures {
   /** Größtes Format, das auf dieser Karte sicher durchlief (seit 1.6.2: LTX-2.5 auf Radeons 1280 × 704); darüber
    *  warnt Generieren unter der Formatwahl */
   size_caution?: { max: [number, number] }
-  /** LTX-2.5 auf NVIDIA-Karten unter 16 GB (seit 1.9.16): DFR in 1080p passt nicht in den Grafikspeicher */
+  /** LTX-2.5 auf NVIDIA-Karten unter 10 GB (seit 1.9.16): DFR in 1080p passt nicht in den Grafikspeicher */
   dfr_caution?: boolean
+  /** LTX-2.5 (seit 1.10.0): Megapixel mal Bilder, die je Qualität in den Grafikspeicher dieser Karte passen; darüber
+   *  weicht Windows in den Arbeitsspeicher aus, und der Clip dauert ein Vielfaches */
+  mp_frames?: { dfr: number; standard: number }
   /** Turbo-LoRAs (MiniMax H3): Schritte, Shift, Sampler; immer nur eine aktiv */
   turbo: { steps: number; shift?: number[]; sampler?: string; scheduler?: string; ref_image_size?: string }
   /** MiniMax H3 mit tela (seit 1.9.15): „Bestes Bild“, zwei Durchgänge mit NVIDIAs Refiner (quality "refine"); fehlen
@@ -767,6 +770,10 @@ export interface ModelFeatures {
     final: { w: number; h: number; quality?: 'standard' | 'dfr' | 'refine' }
     final_max_frames?: number
   }
+  /** Entwürfe aus der ersten Stufe (seit 1.10.0): Das Modell rechnet in Stufen, ein Entwurf hört nach der ersten auf, und
+   *  „⇧ Final“ rechnet genau dort weiter: derselbe Clip, dieselbe Bewegung, derselbe Ton, nur schärfer. draft_final bleibt
+   *  für Wege ohne eigene erste Stufe (Endbild und Schleife bei LTX-2.5, andere Modelle) */
+  draft_stage?: boolean
   /** Nur die Formate aus sizes, keine allgemeinen (Jeveration: 512 × 512) */
   sizes_only?: boolean
   /** Ein Entwurfsmodell (Jeveration, seit 1.2.0): unter den Ergebnissen „⇧ Fertigstellen“ mit einem großen Bildmodell */
@@ -1109,14 +1116,44 @@ export interface WizardModel {
 
 export type WizardRole = 'image' | 'video' | 'speech' | 'music'
 
-/** Plan des Assistenten: erkannte Karte (Hardware-Katalog), Modelle, Bildgröße, Qualität, geschätzte Rechenzeiten */
-export interface WizardPlan {
-  device: HardwareDevice
-  models: { image: WizardModel | null; video: WizardModel | null; speech: WizardModel | null; music: WizardModel | null }
+export type WizardSource = 'history' | 'estimate' | 'rough' | 'unknown'
+/** gleich fertig in bester Qualität, erst Entwürfe und dann finalisieren, oder schneller in einfacherer Qualität */
+export type WizardWayId = 'best' | 'draft' | 'fast'
+
+/** Ein Weg für die Videos (seit 1.10.0), gerechnet wie später im Studio */
+export interface WizardWay {
+  id: WizardWayId
+  /** Einstellung des Projekts dafür (settings.video_quality) */
+  quality: 'dfr' | 'standard' | 'draft'
+  /** so rechnet der fertige Clip; null = das Modell kennt keine Wahl */
+  clip_quality: string | null
+  /** MiniMax „Bestes Bild“ (zwei Durchgänge, seit 1.9.15) */
+  refine: boolean
+  /** Größe des fertigen Clips, auch bei Entwürfen */
   width: number
   height: number
-  tier: string
-  /** draft (seit 1.9.16): „Schneller“ auf Karten ohne DFR, alle Szenen als Entwurf */
+  /** alle Clips, bei „draft“ alle Entwürfe */
+  seconds: number | null
+  source: WizardSource
+  /** Größe der Entwürfe; same_clip = erste Stufe des fertigen Clips, sonst rechnet „⇧ Final“ ihn in groß neu */
+  draft: { width: number; height: number; same_clip: boolean } | null
+  /** alle Entwürfe danach fertig rechnen */
+  final_seconds: number | null
+}
+
+/** Plan des Assistenten: erkannte Karte (Hardware-Katalog), Modelle, Bildgröße, Qualität, geschätzte Rechenzeiten */
+export interface WizardPlan {
+  /** Das Bildmodell hält alle Figuren zugleich; sonst nimmt jede Szene das, das zu ihren Figuren passt */
+  figures_held?: boolean
+  device: HardwareDevice
+  models: { image: WizardModel | null; video: WizardModel | null; speech: WizardModel | null; music: WizardModel | null }
+  /** Größe der fertigen Clips und damit der Startbilder */
+  width: number
+  height: number
+  /** Wege, die sich mit diesem Modell auf dieser Karte unterscheiden, und der gewählte (seit 1.10.0) */
+  ways: WizardWay[]
+  way: WizardWayId
+  /** Einstellung des Projekts für diesen Weg */
   quality: 'dfr' | 'standard' | 'draft'
   /** höchste Qualität heißt hier MiniMax „Bestes Bild“ (zwei Durchgänge, seit 1.9.15) */
   refine?: boolean
@@ -1124,7 +1161,7 @@ export interface WizardPlan {
   options: Record<WizardRole, WizardModel[]>
   best: Record<WizardRole, string | null>
   /** seconds null: keine Messung für das gewählte Modell (source 'unknown'); 'rough' = aus einem anderen Modell hochgerechnet */
-  steps: { key: string; seconds: number | null; source: 'history' | 'estimate' | 'rough' | 'unknown'; runs: number }[]
+  steps: { key: string; seconds: number | null; source: WizardSource; runs: number }[]
   total_seconds: number
   /** geladene Videomodelle, die erst mit bestätigter Lizenz zur Wahl stehen (MiniMax H3, seit 1.9.12) */
   license_hidden?: string[]
@@ -1159,6 +1196,8 @@ export interface VideoParams {
   loop?: boolean
   /** „dfr“: LTX-2.5; „refine“: MiniMax H3 in zwei Durchgängen (seit 1.9.15) */
   quality?: 'standard' | 'dfr' | 'refine' | null
+  /** Entwurf (seit 1.10.0, features.draft_stage): nur die erste Stufe dieses Clips; finalizeVideo rechnet ihn fertig */
+  draft?: boolean
   temporal_upscale?: boolean
   fast_decode?: boolean
   auto_duration?: boolean
@@ -1376,7 +1415,7 @@ function confirmGpuBusy(e: GpuBusyError): Promise<boolean> {
       const li = document.createElement('li')
       const bits = [`PID ${r.pid}`]
       if (r.load_pct >= 1) bits.push(t(`${Math.round(r.load_pct)} % Last`, `${Math.round(r.load_pct)} % load`))
-      if (r.vram_mb >= 100) bits.push(`${(r.vram_mb / 1024).toFixed(1)} GB`)
+      if (r.vram_mb >= 100) bits.push(`${decimal((r.vram_mb / 1024).toFixed(1))} GB`)
       li.textContent = `${r.name} · ${bits.join(' · ')}`
       ul.appendChild(li)
     }
@@ -1817,7 +1856,7 @@ export const api = {
     /** Nur scene: Karten der Szene, „Ben = a boy around seven; Lena = a girl“; der Text nennt sie the boy, the girl */
     people?: string
   }) =>
-    req<{ prompt: string; expanded: string; seconds: number }>(
+    req<{ prompt: string; expanded: string; seconds: number; facts?: Record<string, string | number> }>(
       '/api/prompt/expand', { method: 'POST', body: JSON.stringify(p) },
     ),
   generateAudio: (p: AudioParams) =>
@@ -1838,7 +1877,8 @@ export const api = {
   /** Video hochskalieren (seit 0.5.23): RelayVSR verdoppelt Breite und Höhe, Ton und Bildrate bleiben. */
   upscaleVideo: (p: { asset_id: string; detail?: number; model_id?: string | null; project_id?: string | null }) =>
     gpuPost<Job>('/api/video/upscale', p),
-  /** MiniMax-Clip aus „Bestes Bild“ finalisieren (seit 1.9.15): nur der zweite Durchgang neu, mit den vollen Stufen */
+  /** Einen Entwurf fertig rechnen (seit 1.10.0) oder einen MiniMax-Clip aus „Bestes Bild“ finalisieren (seit 1.9.15: nur der
+   *  zweite Durchgang neu, mit den vollen Stufen) */
   finalizeVideo: (p: { asset_id: string; lips?: boolean; project_id?: string | null }) =>
     withGpuCheck((ignore) => req<Job>('/api/video/finalize', { method: 'POST', body: JSON.stringify({ ...p, ignore_busy_gpu: ignore }) })),
   vhsAnalyze: (asset_id: string) =>
@@ -1898,7 +1938,7 @@ export const api = {
     }),
   studioUndo: (id: string) => req<StudioProject>(`/api/studio/projects/${id}/undo`, { method: 'POST' }),
   studioRedo: (id: string) => req<StudioProject>(`/api/studio/projects/${id}/redo`, { method: 'POST' }),
-  /** final (seit 1.9.16): die Entwürfe unter den Szenen im Finalformat, jeder mit dem Seed seines Takes („⇧ Final“) */
+  /** final (seit 1.9.16) = „⇧ Final“: aus den Entwürfen unter den Szenen die fertigen Clips */
   studioGenerate: (id: string, scene_ids?: string[], final = false) =>
     withGpuCheck((ignore) => req<{ jobs: Record<string, string>; waiting: Record<string, string>; errors: Record<string, string> }>(`/api/studio/projects/${id}/generate`, {
       method: 'POST',
@@ -1910,6 +1950,8 @@ export const api = {
   studioStartImage: (id: string, sceneId: string, own: {
     /** fertiger Bild-Prompt samt Vorlagen (Assistent); leer: aus Prompt und Figuren der Szene */
     prompt?: string; model_id?: string; width?: number; height?: number; reference_asset_ids?: string[]; upsample_prompt?: boolean
+    /** prompt ist nur der Text der Szene; ihre Karten kommen als Vorlagen und Sätze dazu (seit 1.10.0) */
+    cast?: boolean
   } = {}) =>
     req<Job>(`/api/studio/projects/${id}/scenes/${sceneId}/start-image`, { method: 'POST', body: JSON.stringify(own) }),
   /** Fassung in anderem Format (seit 1.9.5): neues Projekt, Startbilder als Ausschnitte der abgenommenen Startbilder */
@@ -1923,6 +1965,13 @@ export const api = {
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ center }) }),
   /** Schriften, Vorlagen und Animationen der Textspur (seit 1.9.0) */
   studioFonts: (refresh = false) => req<StudioFonts>(`/api/studio/fonts${refresh ? '?refresh=true' : ''}`),
+  /** Eigene Vorlagen für Textblöcke (seit 1.10.0): in allen Projekten, mit Lage und Keys */
+  textPresets: () => req<TextPresetRow[]>('/api/studio/text-presets'),
+  saveTextPreset: (body: { name: string; id?: string; look?: TextPresetRow['look']; project_id?: string; text_id?: string }) =>
+    req<TextPresetRow>('/api/studio/text-presets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  changeTextPreset: (id: string, body: { name?: string; project_id?: string; text_id?: string }) =>
+    req<TextPresetRow>(`/api/studio/text-presets/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  deleteTextPreset: (id: string) => req<TextPresetRow>(`/api/studio/text-presets/${id}`, { method: 'DELETE' }),
   /** Figuren für ein Startbild: Karten und Ansichten → Referenzbilder, Prompt-Sätze, LoRAs (seit 1.9.0) */
   studioCastStartRefs: (pid: string, body: { picks: { character_id: string; roles?: string[] }[]; model_id?: string | null; limit?: number | null
     /** Bilder davor (seit 1.9.2): beim Füllen ist das Ausgangsbild das erste, die Figuren zählen ab dem zweiten */
@@ -1931,8 +1980,13 @@ export const api = {
   /** Charakterblätter (seit 1.9.0): Arten und Ansichten mit Format */
   studioCast: () => req<CastCatalog>('/api/studio/cast'),
   /** Prompt für das Hauptbild einer Figur, die noch keine Karte hat (Entwürfe des Assistenten, seit 1.9.16) */
-  castDraftPrompt: (body: { kind?: CastKind; description?: string; style?: string; style_text?: string; photo?: boolean }) =>
-    req<{ prompt: string }>('/api/studio/cast/prompt', { method: 'POST', body: JSON.stringify(body) }),
+  /** Charakterkarten aller Projekte, das zuletzt geänderte zuerst (seit 1.10.0) */
+  studioCards: () => req<StudioCardRow[]>('/api/studio/cards'),
+  /** Was „+ Figur aus LoRA“ einträgt, vor dem Anlegen */
+  studioLoraFigure: (id: string) =>
+    req<{ model_id: string; name: string; description: string; picture: boolean }>(`/api/studio/lora-figure/${encodeURIComponent(id)}`),
+  castDraftPrompt: (body: { kind?: CastKind; facts?: Record<string, string | number>; description?: string; style?: string; style_text?: string; photo?: boolean }) =>
+    req<{ prompt: string; looks: string }>('/api/studio/cast/prompt', { method: 'POST', body: JSON.stringify(body) }),
   /** Prompt, mit dem eine Ansicht gerechnet würde (eigener oder Vorlage) */
   castPrompt: (id: string, cid: string, role: string) =>
     req<{ role: string; prompt: string; own: boolean }>(`/api/studio/projects/${id}/characters/${cid}/prompt`,
@@ -2331,11 +2385,16 @@ export interface StudioScene {
    *  gerade nicht geht */
   finalize?: { done: boolean; why?: string }
   /** Größe und Qualität, in der die Videoszene jetzt gerechnet würde (seit 1.9.16, studio.scene_render): dieselbe Regel
-   *  wie im Auftrag; quality null = das Modell kennt keine Wahl */
-  render?: { width: number; height: number; quality: 'dfr' | 'standard' | 'refine' | string | null }
-  /** „⇧ Final“ (seit 1.9.16, studio.scene_final): Der gewählte Take ist ein Entwurf; set = Parameter für scene.update,
-   *  why = warum es gerade nicht geht (Anschluss an einen Entwurf), max_frames = gemessene Grenze unter 24 GB */
-  final?: { width: number; height: number; quality: string | null; set: Record<string, unknown>; max_frames?: number; why?: string }
+   *  wie im Auftrag; quality null = das Modell kennt keine Wahl, „draft“ = Entwurf aus der ersten Stufe (seit 1.10.0), dann
+   *  steht unter final, was daraus wird */
+  render?: { width: number; height: number; quality: 'dfr' | 'standard' | 'refine' | 'draft' | string | null
+    final?: { width: number; height: number; quality: string | null } }
+  /** „⇧ Final“ (studio.scene_final): Der gewählte Take ist ein Entwurf. Ohne set rechnet der fertige Clip aus seiner ersten
+   *  Stufe weiter (seit 1.10.0); set = Entwurf im kleinen Format, den die Szene mit seinem Seed groß rechnet. why = warum es
+   *  gerade nicht geht, after = nur, weil erst diese Szene davor fertig sein muss, done = der fertige Clip dazu,
+   *  max_frames = gemessene Grenze unter 24 GB */
+  final?: { width: number; height: number; quality: string | null; set?: Record<string, unknown>; max_frames?: number
+    why?: string; after?: string; done?: string }
 }
 
 export interface StudioMarker {
@@ -2528,7 +2587,9 @@ export interface SocialPackage {
 export interface StudioProject {
   id: string
   name: string
-  /** video_quality 'draft' (seit 1.9.16): alle Videoszenen im Entwurfsformat ihres Modells, die guten danach final */
+  /** Szenen, deren Entwurf sich jetzt fertig rechnen lässt, Vorlagen vor ihren Anschlüssen (seit 1.10.0, studio._finals) */
+  finals?: string[]
+  /** video_quality 'draft' (seit 1.9.16): alle Videoszenen als Entwurf, die guten danach final */
   settings: { width: number; height: number; fps: [number, number]; sample_rate: number; video_quality?: 'dfr' | 'standard' | 'draft'
     /** Musik unter den Sätzen der Spur „Stimme“ im Export leiser (seit 1.7.0) */
     ducking?: boolean
@@ -2598,6 +2659,8 @@ export interface StudioCharacter {
   language: string
   /** Charakterblätter (seit 1.9.0): Art der Karte, Beschreibung (englisch), eigener Stil, Vorlagen, Vorgaben */
   kind?: CastKind
+  /** Angaben je Art (seit 1.10.0): Geschlecht, Alter, Typ … gehen in jeden Prompt der Karte */
+  facts?: Record<string, string | number>
   description?: string
   /** eigener Stiltext; mit style_id ergänzt er den Stil aus der Liste */
   style?: string
@@ -2611,9 +2674,30 @@ export interface StudioCharacter {
   /** laufende Aufträge der Karte */
   jobs?: { job: string; role: string; prompt?: string; face_fix?: boolean; fixed_from?: string }[]
   error?: string | null
+  /** aus einer anderen Karte entstanden (seit 1.10.0, card_variant.py) */
+  variant?: { mode: 'same' | 'match'; topics: string[]; change: string; of: StudioCardOrigin; look: StudioCardOrigin | null }
 }
+export interface StudioCardOrigin { id: string; name: string; kind: CastKind; asset_id: string | null }
 
 export type CastKind = 'person' | 'vehicle' | 'prop' | 'group'
+
+/** Karte aus einem beliebigen Projekt (seit 1.10.0, GET /api/studio/cards) */
+export interface StudioCardRow {
+  project: string
+  project_name: string
+  id: string
+  name: string
+  kind: CastKind
+  description: string
+  asset_id: string | null
+  url: string | null
+  loras: { model_id: string; strength: number }[]
+  voice: boolean
+  /** ihre Aufnahme, wenn sie eine hat (sonst ist die Stimme nur beschrieben) */
+  voice_url: string | null
+  voice_asset_id: string | null
+  voice_text: string
+}
 
 /** Animations-Key eines Textblocks: at in Ticks ab Blockbeginn; fehlende Werte gelten aus dem Block */
 export interface StudioTextKey { at: number; x?: number; y?: number; scale?: number; opacity?: number; rotation?: number }
@@ -2645,6 +2729,9 @@ export interface StudioText {
   anim_out: { kind: string; seconds: number }
   keys: StudioTextKey[]
 }
+
+/** Eigene Vorlage eines Textblocks: alles außer Text und Zeit */
+export interface TextPresetRow { id: string; name: string; look: Partial<StudioText> }
 
 export interface StudioFonts {
   families: { family: string; bold: boolean; italic: boolean; styles: number }[]
@@ -2689,6 +2776,8 @@ export interface CastStartRefs {
 export interface CastCatalog {
   kinds: Record<CastKind, { role: string; width: number; height: number; main: boolean; face_fix: boolean }[]>
   sheet: { width: number; height: number }
+  /** Angaben je Art (seit 1.10.0), Felder in components/CardFacts.tsx */
+  facts?: Record<CastKind, { key: string; type: 'choice' | 'number' | 'text'; choices?: string[]; min?: number; max?: number }[]>
   /** Stile für Karten, Projekt und Szenen (seit 1.9.16) */
   styles?: StyleInfo[]
 }

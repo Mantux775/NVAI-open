@@ -102,7 +102,14 @@ export function finalSize(w: number, h: number, final: { w: number; h: number; q
   return { width: side(w), height: side(h) }
 }
 
-/** „⇧ Final“ (Nutzer 27.11.2026: „schnell 768, dann 1080 final rechnen, als empfehlung“): derselbe Auftrag im
+/** Ein Entwurf aus der ersten Stufe (seit 1.10.0): welche Größe der fertige Clip bekommt; null für alles andere */
+export function stagedDraft(asset: Asset | null | undefined): { width: number; height: number } | null {
+  const d = asset?.meta?.draft as { width?: number; height?: number; request?: unknown } | undefined
+  return asset?.kind === 'video' && d?.request && d.width && d.height ? { width: d.width, height: d.height } : null
+}
+
+/** „⇧ Final“ für einen Entwurf im kleinen Format (seit 1.10.0 nur noch, wo der Weg keine erste Stufe hat, und für ältere
+ *  Entwürfe; Nutzer 27.11.2026: „schnell 768, dann 1080 final rechnen, als empfehlung“): derselbe Auftrag im
  *  Finalformat des Modells (features.draft_final) mit dem Seed des Entwurfs; DFR nur, wenn das Modell es gerade kann.
  *  Gibt null zurück, wenn das Video schon im Finalformat ist oder das Modell kein Entwurf/Final kennt; `capped` nennt
  *  die gekürzte Bildzahl, wenn die Karte für die volle Länge in 1080p zu klein ist. */
@@ -110,7 +117,7 @@ export function finalPlan(job: Job, asset: Asset, model: ModelInfo | undefined, 
   { plan: Plan; capped: number | null } | null {
   const df = model?.features?.draft_final
   const w = Number(asset.meta?.width) || 0
-  if (!df || job.kind !== 'txt2video' || !w || Math.max(w, Number(asset.meta?.height) || 0) >= df.final.w) return null
+  if (!df || job.kind !== 'txt2video' || stagedDraft(asset) || !w || Math.max(w, Number(asset.meta?.height) || 0) >= df.final.w) return null
   // Ein verlängertes Video behält das Format seiner Vorlage: Ein zweiter Lauf käme genauso heraus
   if (job.params?.extend_asset_id) return null
   // Über dem, was auf dieser Karte sicher läuft (Radeons: LTX-2.5 bis 1280 × 704), nicht anbieten

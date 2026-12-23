@@ -1,11 +1,10 @@
 // Zeit im Studio: Ticks wie bei FilmCraft (254 016 000 000 je Sekunde), angezeigt als Zeitcode.
 
 import { TPS, type StudioClip, type StudioProject, type StudioTrack } from '../api'
-import { getLang, t } from '../i18n'
+import { decimal, t } from '../i18n'
 
 export const sec = (ticks: number) => ticks / TPS
-/** Dezimalzeichen der Oberflächensprache: 7,5 auf Deutsch und Französisch, sonst 7.5. */
-export const decimal = (text: string) => (getLang() === 'de' || getLang() === 'fr' ? text.replace('.', ',') : text)
+export { decimal }
 export const ticks = (seconds: number) => Math.round(seconds * TPS)
 /** Geschwindigkeit eines Clips (1 = 100 %); ältere Projekte kennen das Feld nicht. */
 export const clipSpeed = (c: StudioClip) => c.speed ?? 1

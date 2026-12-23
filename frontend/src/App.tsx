@@ -9,7 +9,7 @@ import { ReportDialog } from './components/ReportDialog'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { SelectionDialog } from './components/SelectionDialog'
 import { useDownloads } from './downloads'
-import { getLang, setLang, t, type Lang } from './i18n'
+import { decimal, getLang, setLang, t, type Lang } from './i18n'
 import { GeneratePanel } from './panels/Generate'
 import { HistoryPanel } from './panels/History'
 import { LorasPanel } from './panels/Loras'
@@ -304,7 +304,7 @@ export function App() {
     ? (health.gpu.vram_total_mb - freeMb) / 1024
     : 0
   const totalGb = health?.gpu ? health.gpu.vram_total_mb / 1024 : 0
-  const vram = health?.gpu ? `${freeMb != null ? usedGb.toFixed(1) : '–'} / ${totalGb.toFixed(0)} GB` : '–'
+  const vram = health?.gpu ? `${freeMb != null ? decimal(usedGb.toFixed(1)) : '–'} / ${totalGb.toFixed(0)} GB` : '–'
   const vramPct = totalGb > 0 ? Math.min(100, (usedGb / totalGb) * 100) : 0
   const multiGpu = (health?.gpus?.length ?? 0) > 1
   const cardDue = health?.card_setup && health.card_setup.kind !== 'new' && !health.card_setup.later ? health.card_setup : null

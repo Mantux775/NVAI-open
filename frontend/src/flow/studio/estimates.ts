@@ -5,7 +5,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type ModelInfo, type StudioProject, type StudioScene } from '../../api'
 import { estimateApi, useEstimates, type Estimate } from '../estimate'
-import { startImageItems, sumEstimates, type FlowCtx, type TakeInfo } from './logic'
+import { fmtEta } from '../time'
+import { finalBatch, startImageItems, sumEstimates, type FlowCtx, type TakeInfo } from './logic'
 
 // ------------------------------------------------------------------------------------ Takes aus der Datenbank
 
@@ -62,6 +63,13 @@ export function useSceneEstimate(c: FlowCtx, s: StudioScene): Estimate | null {
   const got = useStudioEstimates(c.p.id, [s.id], key)
   const e = got?.[s.id]
   return e && e.seconds != null ? e : null
+}
+
+/** „≈ 5:00“ für „⇧ Final“ an einer Szene, samt den Szenen davor, die dafür mitlaufen (finalBatch); leer ohne Entwurf */
+export function useFinalEta(p: StudioProject, s: StudioScene): string {
+  const ids = s.final && !s.final.done ? finalBatch(p, s) : []
+  const got = useStudioEstimates(p.id, ids.length ? ids : null, `final|${ids.join(',')}|${s.take}|${p.updated_at}`, 500, true)
+  return ids.length ? fmtEta(sumEstimates(ids.map((id) => got?.[id])).seconds) : ''
 }
 
 /** Zeit für „Startbild erzeugen“ (zwei Varianten je Szene) */

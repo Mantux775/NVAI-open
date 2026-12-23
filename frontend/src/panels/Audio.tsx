@@ -341,7 +341,7 @@ export function AudioPanel({ event, active }: { event: ServerEvent | null; activ
               <div key={x.entry} className="au-trash-row">
                 <span>{caseIcon(x.kind)}<strong>{x.name}</strong> <span className="muted small">{x.duration ? `${fmtClock(x.duration)} · ` : ''}{x.tracks} {t('Spuren', 'tracks')} · {fmtBytes(x.size)} · {t('gelöscht', 'deleted')} {new Date(x.deleted * 1000).toLocaleString()}</span></span>
                 <button className="btn small" disabled={busy || x.exists} title={x.exists ? t('Ein Fall mit dieser Kennung ist schon da', 'A case with this id already exists') : ''}
-                  onClick={() => restoreCase(x)}>{t('Wiederherstellen', 'Restore')}</button>
+                  onClick={() => restoreCase(x)}>{t('Wiederherstellen', 'Put back')}</button>
                 <button className="btn small ghost danger-text" disabled={busy} onClick={() => setAskPurge(x)}>{t('Endgültig löschen …', 'Delete for good …')}</button>
               </div>
             ))}
@@ -402,8 +402,8 @@ function VdrView({ st, busy, running, progress, onOpen, onCreate, onError }: {
         <div className="fx-vdr-info">
           <div className="fx-ro-grid">
             <div className="fx-ro"><span className="fx-ro-label">{t('Gerät', 'Device')}</span><span className="fx-ro-value">{String(info.product ?? '–')}</span></div>
-            <div className="fx-ro"><span className="fx-ro-label">{t('Beginn', 'Start')}</span><span className="fx-ro-value">{utc(info.start_utc)}</span></div>
-            <div className="fx-ro"><span className="fx-ro-label">{t('Ende', 'End')}</span><span className="fx-ro-value">{utc(info.end_utc)}</span></div>
+            <div className="fx-ro"><span className="fx-ro-label">{t('Beginn', 'Start time')}</span><span className="fx-ro-value">{utc(info.start_utc)}</span></div>
+            <div className="fx-ro"><span className="fx-ro-label">{t('Ende', 'End time')}</span><span className="fx-ro-value">{utc(info.end_utc)}</span></div>
             <div className="fx-ro"><span className="fx-ro-label">{t('Dauer', 'Duration')}</span><span className="fx-ro-value">{typeof info.duration === 'number' ? fmtClock(info.duration) : '–'}</span></div>
             <div className="fx-ro"><span className="fx-ro-label">{t('Blöcke', 'Blocks')}</span><span className="fx-ro-value">{String(info.blocks ?? '–')}{count(info.gaps) ? ` · ${count(info.gaps)} ${t('Lücken', 'gaps')}` : ''}</span></div>
             <div className="fx-ro"><span className="fx-ro-label">{t('Größe', 'Size')}</span><span className="fx-ro-value">{typeof info.size_bytes === 'number' ? fmtMb(info.size_bytes / 1024 ** 2) : '–'}</span></div>

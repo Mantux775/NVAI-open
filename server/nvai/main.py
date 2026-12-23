@@ -28,14 +28,14 @@ from starlette.routing import Route
 import httpx
 
 from . import __version__, civitai, comfy, config, db, folders, hfsearch, i18n, imagesize, jobs, loras, mesh_workers, registry, report, studio, wizard, hardware
-from . import cast, failure, scene_values, styles, video_stills
+from . import card_facts, cast, failure, scene_values, styles, video_stills
 from . import estimate
 from . import setup_assistant
 from . import scenario
 from .i18n import t
 from . import gpu as gpu_info
 from . import audiocpp, engine, sdcpp, update
-from . import card_change, gpu_busy, preselect, selection, vram_guard
+from . import card_change, gpu_busy, preselect, selection, text_presets, vram_guard
 from .schemas import (
     CastDraftRequest,
     Asset,
@@ -188,6 +188,9 @@ API_FEATURES = [
                        # GET /api/studio/cast; expand_prompt mit style und den Zielen describe, style (seit 1.9.16)
     "studio_characters",  # Studio-Figuren: Befehle character.add/update/delete (LoRAs + Stimme), Szenen-params
                           # characters, character, audio_from; Übernehmen-Plan mit spoken_in_video (seit 0.5.24)
+    "card_facts",      # Angaben je Kartenart (Geschlecht, Alter, Typ …): character.add/update {facts}, GET /api/studio/cast → facts (1.10.0)
+    "card_variants",   # neue Karte aus einer Karte: andere Kleidung, verändertes Stück, passende neue Figur (seit 1.10.0)
+    "studio_cards",    # Karten aller Projekte: GET /api/studio/cards, übernehmen mit character.add from_card (seit 1.10.0)
     "audio_prompt",    # GenerateVideoRequest.audio_prompt: eigene Tonbeschreibung fuer Modelle mit
                        # features.audio_prompt (Kandinsky 6, seit 0.5.25); andere lehnen sie mit Hinweis ab
     "studio_song",     # Musikvideo (seit 1.9.3): POST /api/studio/song/analyze, Szenen-Schalter song_sync, Befehl edit.song_sync
@@ -1340,8 +1343,9 @@ async def video_reference_stills(body: dict[str, Any]) -> dict[str, Any]:
 
 @app.post("/api/video/finalize", response_model=Job)
 async def finalize_video(req: FinalizeVideoRequest) -> Job:
-    """MiniMax-Clip finalisieren (seit 1.9.15, finalize.py): nur der zweite Durchgang neu, mit den vollen Stufen von NVIDIAs
-    Refiner, Lippen und Augen aus dem Clip."""
+    """Finalisieren (finalize.py). Aus einem Entwurf (seit 1.10.0, draft=true) wird der fertige Clip, gerechnet ab seiner ersten
+    Stufe: LTX-2.5 und MiniMax H3. Ein fertiger Clip von MiniMax H3 („Bestes Bild“, seit 1.9.15) bekommt nur den zweiten
+    Durchgang neu, mit den vollen Stufen von NVIDIAs Refiner, Lippen und Augen aus dem Clip."""
     asset = db.get_asset(req.asset_id)
     if asset is None:
         raise HTTPException(404, t(f"Video nicht gefunden: {req.asset_id}", f"Video not found: {req.asset_id}"))
@@ -1350,8 +1354,9 @@ async def finalize_video(req: FinalizeVideoRequest) -> Job:
         raise HTTPException(409, why)
     await _require_free_gpu(req.ignore_busy_gpu)
     params = _job_params(req)
-    params.pop("ignore_busy_gpu", None)
-    return await jobs.submit("video_finalize", {**params, "prompt": asset.prompt or "", "model_id": asset.model_id})
+    for k in ("ignore_busy_gpu", "asset_id"):
+        params.pop(k, None)
+    return await finalize.submit(asset, **params)
 
 
 @app.post("/api/video/upscale", response_model=Job, dependencies=[Depends(_gpu_free)])
@@ -1780,8 +1785,9 @@ async def expand_prompt(req: ExpandPromptRequest) -> ExpandPromptResult:
     if current is None or current.status != "done" or not current.params.get("expanded"):
         detail = (current.error if current else None) or t("abgebrochen", "cancelled")
         raise HTTPException(500, detail)
-    return ExpandPromptResult(prompt=req.prompt, expanded=current.params["expanded"],
-                              seconds=round(time.monotonic() - started, 1))
+    text = current.params["expanded"]
+    return ExpandPromptResult(prompt=req.prompt, expanded=text, seconds=round(time.monotonic() - started, 1),
+                              facts=card_facts.guess(text) if req.target == "describe" else {})
 
 
 async def _expand_text(params: dict[str, Any], limit: float = 900.0) -> str:
@@ -1995,7 +2001,8 @@ async def _measured(asset: Asset) -> Asset:
             if info.get("video"):
                 num, den = info.get("fps") or (0, 1)
                 found = {"width": info.get("width"), "height": info.get("height"), "frames": info.get("frames"),
-                         "fps": round(num / (den or 1), 3), "duration_s": secs, "audio": bool(info.get("audio"))}
+                         "fps": round(num / (den or 1), 3), "duration_s": secs, "audio": bool(info.get("audio")),
+                         "start": info.get("start")}
             else:
                 found = {"seconds": secs}
     except Exception as exc:  # noqa: BLE001 - nur Beiwerk, der Upload selbst steht schon
@@ -2033,8 +2040,9 @@ async def upload(file: UploadFile, folder: str = Form("")) -> Asset:
                                    f"The file could not be saved: {exc.strerror or exc}")) from exc
     asset = await _measured(db.create_asset(kind="upload", filename=name, meta={"original_name": file.filename}))
     jobs.publish({"type": "assets.changed"})
-    if suffix.lower() in studio.NO_BROWSER:
-        asyncio.create_task(studio.make_preview(asset.id))  # MKV, MOV, AVI …: Vorschau für den Browser
+    # MKV, MOV, AVI …: Vorschau für den Browser; ebenso MP4 und WebM, deren Zeitachse erst später beginnt
+    if suffix.lower() in studio.NO_BROWSER or (asset.meta or {}).get("start"):
+        asyncio.create_task(studio.make_preview(asset.id))
     return asset
 
 
@@ -2061,6 +2069,7 @@ async def _unexpected(request: Any, exc: Exception) -> JSONResponse:
 
 @app.exception_handler(scene_values.BadValue)
 @app.exception_handler(jobs.MissingFile)
+@app.exception_handler(text_presets.PresetError)
 @app.exception_handler(jobs.WrongCard)
 @app.exception_handler(studio.StudioError)
 async def _studio_error(request: Any, exc: ValueError) -> JSONResponse:
@@ -2102,9 +2111,12 @@ async def studio_delete(pid: str) -> dict[str, Any]:
 
 @app.post("/api/studio/projects/{pid}/command")
 async def studio_command(pid: str, body: dict[str, Any], format: str = "full") -> dict[str, Any]:
-    """Ein Befehl wie in GET /api/studio/commands, etwa {"command": "clip.razor", "params": {"at_s": 4.5}}."""
-    p, result = await asyncio.to_thread(studio.apply, pid, str(body.get("command", "")), body.get("params") or {})
-    return {"project": await asyncio.to_thread(studio.summary if format == "summary" else studio.view, p), "result": result}
+    """Ein Befehl wie in GET /api/studio/commands, etwa {"command": "clip.razor", "params": {"at_s": 4.5}}. Felder, die der
+    Befehl nicht benutzt hat, stehen in der Antwort unter ignored (seit 1.10.0)."""
+    ignored: list[str] = []
+    p, result = await asyncio.to_thread(studio.apply, pid, str(body.get("command", "")), body.get("params") or {}, ignored)
+    return {"project": await asyncio.to_thread(studio.summary if format == "summary" else studio.view, p), "result": result,
+            **({"ignored": ignored} if ignored else {})}
 
 
 @app.get("/api/studio/projects/{pid}/check")
@@ -2238,6 +2250,55 @@ async def studio_fonts(refresh: bool = False) -> dict[str, Any]:
             "animations": list(studio.TEXT_ANIMS)}
 
 
+def _text_preset_look(body: dict[str, Any]) -> dict[str, Any] | None:
+    """Einstellungen einer eigenen Vorlage: aus einem Textblock (project_id + text_id) oder fertig (look)."""
+    if body.get("project_id") and body.get("text_id"):
+        return studio.text_look_of(str(body["project_id"]), str(body["text_id"]))
+    return studio.text_look(body["look"]) if isinstance(body.get("look"), dict) else None
+
+
+@app.get("/api/studio/text-presets")
+def studio_text_presets() -> list[dict[str, Any]]:
+    """Eigene Vorlagen für Textblöcke (seit 1.10.0), in allen Projekten: [{id, name, look}]. Anwenden mit text.add oder
+    text.update {preset: id oder Name}."""
+    return text_presets.rows()
+
+
+@app.post("/api/studio/text-presets")
+def studio_text_preset_add(body: dict[str, Any]) -> dict[str, Any]:
+    """Vorlage speichern: name und dazu project_id + text_id (alle Einstellungen dieses Textblocks samt Lage und Keys) oder
+    look (Felder wie bei text.add); id holt eine gelöschte unter ihrer Kennung zurück."""
+    look = _text_preset_look(body)
+    if look is None:
+        raise HTTPException(422, t("Es fehlen project_id und text_id (oder look).", "project_id and text_id (or look) are missing."))
+    return text_presets.add(body.get("name"), look, tuple(studio.TEXT_PRESETS), body.get("id"))
+
+
+@app.patch("/api/studio/text-presets/{rid}")
+def studio_text_preset_change(rid: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Umbenennen (name) oder überschreiben (project_id + text_id bzw. look)."""
+    return text_presets.change(rid, body.get("name"), _text_preset_look(body), tuple(studio.TEXT_PRESETS))
+
+
+@app.delete("/api/studio/text-presets/{rid}")
+def studio_text_preset_delete(rid: str) -> dict[str, Any]:
+    """Löschen; die Antwort ist die gelöschte Vorlage, POST damit holt sie zurück."""
+    return text_presets.remove(rid)
+
+
+@app.get("/api/studio/cards")
+def studio_cards() -> list[dict[str, Any]]:
+    """Charakterkarten aller Projekte (seit 1.10.0) für „Karte aus einem anderen Projekt“; übernommen wird eine mit dem Befehl
+    character.add {from_card: {project, id}}."""
+    return studio.card_library()
+
+
+@app.get("/api/studio/lora-figure/{model_id}")
+def studio_lora_figure(model_id: str) -> dict[str, Any]:
+    """Name und Beschreibung, die character.add mit from_lora aus dem Training übernimmt (seit 1.10.0)."""
+    return studio.lora_figure(model_id)
+
+
 @app.get("/api/studio/cast")
 async def studio_cast_catalog() -> dict[str, Any]:
     """Charakterblätter (seit 1.9.0): Arten (person, vehicle, prop, group) mit ihren Ansichten und Formaten; seit 1.9.16
@@ -2248,7 +2309,14 @@ async def studio_cast_catalog() -> dict[str, Any]:
 @app.post("/api/studio/cast/prompt")
 async def studio_cast_draft(req: CastDraftRequest) -> dict[str, str]:
     """Prompt für das Hauptbild einer Figur ohne Karte (seit 1.9.16): derselbe wie in den Charakterblättern."""
-    return {"prompt": cast.build_prompt({"kind": req.kind, "description": req.description}, "main", False,
+    try:
+        facts = card_facts.clean(req.kind, req.facts)
+    except ValueError as exc:
+        raise HTTPException(422, t(f"Angabe {exc.args[0]}: möglich sind {exc.args[1]}.",
+                                   f"Detail {exc.args[0]}: possible are {exc.args[1]}.")) from exc
+    card = {"kind": req.kind, "description": req.description, "facts": facts}
+    return {"looks": card_facts.looks(card),
+            "prompt": cast.build_prompt(card, "main", False,
                                         style=styles.resolve(req.style, req.style_text), mine=[0] if req.photo else [])}
 
 

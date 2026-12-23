@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, type Asset, type GreenscreenParams, type Job, type ModelInfo, type StudioProjectInfo } from '../api'
-import { t } from '../i18n'
+import { decimal, t } from '../i18n'
 import { LicenseBadge } from '../components/LicenseBadge'
 import { NumSlider } from '../components/NumSlider'
 
@@ -281,7 +281,7 @@ export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageMod
           <video src={source.url} controls muted preload="metadata"
             onSeeked={(e) => setTimeS(e.currentTarget.currentTime)} onPause={(e) => setTimeS(e.currentTarget.currentTime)} />
           <span className="muted small">
-            {t(`Video dort anhalten, wo das Startbild sein soll: ${timeS.toFixed(2)} s.`, `Pause the video where the start image should be: ${timeS.toFixed(2)} s.`)}
+            {t(`Video dort anhalten, wo das Startbild sein soll: ${decimal(timeS.toFixed(2))} s.`, `Pause the video where the start image should be: ${decimal(timeS.toFixed(2))} s.`)}
           </span>
         </div>
       )}

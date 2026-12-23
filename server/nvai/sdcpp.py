@@ -445,7 +445,7 @@ def image_args(entry: dict[str, Any], p: dict[str, Any], loras: list[dict[str, A
         if p.get(key):
             raise RuntimeError(t(f"{de} geht mit stable-diffusion.cpp nicht.",
                                  f"{en} does not work with stable-diffusion.cpp."))
-    d = workflows.defaults_for(entry["workflow"])
+    d = workflows.defaults_for_entry(entry)
     seed = int(p["seed"]) if p.get("seed") is not None else int.from_bytes(os.urandom(4), "big") >> 1
     width, height = int(p.get("width", 1024)), int(p.get("height", 1024))
     batch = max(1, int(p.get("batch_size", 1)))
@@ -675,7 +675,7 @@ async def run_image(entry: dict[str, Any], p: dict[str, Any], loras: list[dict[s
     def produced() -> list[Path]:
         return sorted(config.ASSET_DIR.glob(f"{stem}*.png"), key=lambda q: (len(q.name), q.name))
 
-    def cleanup() -> None:
+    def discard() -> None:  # nicht „cleanup“: das verdeckte in 1.9.16 das Modul, und jedes Bild ging am Ende verloren
         for q in produced():
             q.unlink(missing_ok=True)
 
@@ -688,12 +688,12 @@ async def run_image(entry: dict[str, Any], p: dict[str, Any], loras: list[dict[s
         t0 = time.monotonic()
         notes: dict[str, Any] = {}
         rc, tail = await _run(args, entry, t(f"generiert ({backend_label()})", f"generating ({backend_label()})"), passes, on_progress,
-                              cleanup, notes)
+                              discard, notes)
     meta.update(notes)
     meta.update(_used_budget(args))
     files = [cleanup.expect(q) for q in produced() if q.stat().st_size > 0]
     if rc != 0 or not files:
-        cleanup()
+        discard()
         raise _failed(tail)
     meta["engine_s"] = round(time.monotonic() - t0, 1)
     return files, meta

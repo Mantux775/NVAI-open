@@ -6,13 +6,13 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.9.16 is here:** photos become characters of an animated film in twelve ready-made styles, the whole film as a quick draft before the final render, pictures and videos on GeForce GTX 900 and 1000, and many fixes ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.16)).
+**Version 1.10.0 is here:** 1080p clips in 4 instead of 5 to 13 minutes on 16 GB, drafts that become the finished clip, character cards with age, gender and variants, and an assistant that takes your own characters and voices ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.10.0)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.9.16.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.9.16/NVAI-open-Setup-1.9.16.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.10.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.10.0/NVAI-open-Setup-1.10.0.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
 Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
@@ -137,14 +137,18 @@ Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
 
 ## What's new
 
-December 2026: NVAI-open 1.9.16 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.16)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.10.0 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.10.0)); the Mac app stays at 1.8.4
+
+- **1080p clips much faster** (1.10.0): 5 s at 1920 × 1088 from a start image, LTX-2.5 in best quality, in 4 instead of 5 to 13 minutes on an RTX 5060 Ti with 16 GB; cards with 8 and 12 GB gain as well. [Times](docs/SETTINGS.md#video)
+- **The draft becomes the clip** (1.10.0): "⇧ Final" goes on from the draft, so motion, lips and sound stay the same and only the picture gets sharp. LTX-2.5 and MiniMax H3. [Studio](docs/STUDIO.md#project-settings)
+- **Character cards that know age and gender** (1.10.0): all views equally large on the sheet, and "Variant …" puts the same person into other clothes or makes a matching one. [Character cards](docs/CHARACTER_CARDS.md)
+- **Assistant with your own cast** (1.10.0): characters from your cards or LoRAs, a voice from your own recording, drafts first. [Studio](docs/STUDIO.md#the-assistant)
+<details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
 - **Photos become an animated film** (1.9.16): twelve styles with a preview, from 3D fairy tale to stop motion, for the whole project; one photo per person is enough. [Step by step](docs/ANIMATED_FILM.md)
 - **The whole film as a draft first** (1.9.16): all clips small in a third of the time, then the ones you keep in 1080p, in the same place in the edit. [Studio](docs/STUDIO.md#project-settings)
 - **GeForce GTX 900, 1000 and 16** (1.9.16): pictures and videos through Vulkan; after a card change, projects go on with the models of the new card. [Cards](docs/CARDS.md#which-card-gets-which-models)
 - **MiniMax H3 at 1080p in two passes** (1.9.15): motion first, then NVIDIA's refiner; "Finalize" makes the clip you keep finer still. [Times](#tela-and-minimax-acceleration)
-<details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
-
 - **New graphics card, or several** (1.9.15): NVAI-open notices the change, sets itself up at a click and lets you choose the card; video through Vulkan (Intel Arc, older Radeons) takes a third less time. [Cards](docs/CARDS.md#another-card-or-several)
 - **Characters from a LoRA, one look** (1.9.15): a trained character as a card in the Studio, style LoRAs for the whole project, versions compared on top of each other with the number keys. [Studio](docs/STUDIO.md#characters)
 - **Sharper MiniMax faces** (1.9.14): prompts go out in MiniMax's own format, converted automatically; stills from a video as references; the clip info shows engine, weights, accelerators and time of every take. [Measurements](docs/MINIMAX_QUALITY.md)
@@ -155,11 +159,8 @@ December 2026: NVAI-open 1.9.16 for Windows ([release notes](https://github.com/
 - **A real voice in 19 languages** (1.9.8): Generate → Speech takes a voice over from a recording, Turkish included; three takes checked for likeness and words, the best one first. [Speech](docs/MODELS.md#speech)
 - **Start images large, whole previews** (1.9.7): click the start image or double-click a picture in the list to see it large; previews show the whole picture, upright in portrait projects; long jobs that make progress go on. [Studio](docs/STUDIO.md)
 - **Another format, small faces** (1.9.5): a portrait version of a finished project from the approved start images, small faces recomputed over the whole person, song clips no longer rendered too long. [Studio](docs/STUDIO.md#version-in-another-format)
-- **Green screen carried over with MiniMax H3** (1.9.4): the composite of one frame carried over the whole clip, the light of the scene on the person, motion and sound kept. [Green screen](docs/GREENSCREEN.md#carried-over-with-minimax-h3-ripple)
-- **Music video, green screen, subtitles** (1.9.3): lips that follow your song, people filmed in front of green in new scenes with no AI on the face, subtitles from your recording. [Music video](docs/MUSIC_VIDEO.md) · [Green screen](docs/GREENSCREEN.md)
-- **More motion, free video memory** (1.9.2): more motion from start images, still previews so the browser no longer slows renders, MiniMax H3-Image. [Notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)
-- **For social media** (1.9.1): versions for TikTok, Instagram and Facebook (9:16, 4:5, 16:9) with subtitles from the spoken lines and a post text, to approve and upload yourself; start images warn about small faces. [Studio](docs/STUDIO.md)
-- **Text, cards, take check** (1.9.0): titles and captions on text tracks with fonts, animation and keys; character sheets as cards that feed start images; every new take measured for motion and faces; reverse and mirror per clip. [Studio](docs/STUDIO.md)
+
+Older ones: [all releases](https://github.com/Mantux775/NVAI-open/releases)
 
 </details>
 
@@ -171,8 +172,9 @@ MiniMax H3 makes picture and sound in one go. On NVIDIA RTX 30/40/50 NVAI-open c
 
 | Step | Size | Time | What for |
 |---|---|---|---|
-| **Draft**, one pass | 1344&nbsp;×&nbsp;768 | 4:26 min (NVFP4)<br>5:06 min (INT8) | try out prompts |
-| **Best picture**, two passes | 1920&nbsp;×&nbsp;1056 | 6:35 min (INT8) | the finished shot: finer skin, teeth, hair and fabric |
+| **Draft first**, the first of two passes | 1920&nbsp;×&nbsp;1056, soft | about 5:00 min | choose a take: motion, lips and sound are final |
+| **⇧ Final** from the draft | 1920&nbsp;×&nbsp;1056 | about 2:40 min more | exactly this clip, sharp |
+| **Best picture**, both passes in one go | 1920&nbsp;×&nbsp;1056 | 6:35 min | the finished shot: finer skin, teeth, hair and fabric |
 | **Finalize** | 1920&nbsp;×&nbsp;1056 | about 4:20 min more | the clip you keep: finer still, lips and sound stay |
 
 **The start image matters most:** a sharp one with a large face. Settings cannot make up for it: more steps, CFG or the full 33B model brought nothing visible.
@@ -181,9 +183,9 @@ MiniMax H3 makes picture and sound in one go. On NVIDIA RTX 30/40/50 NVAI-open c
 
 - **Prompt:** NVAI-open sends it in MiniMax's own format, which gave 14 to 32 % sharper faces at no extra time.
 - **Best picture** needs two extra files (4.5 GB, "Download extras"). Once they are there, it is preselected with 40 GB of system RAM or more.
-- **Suits** speech and calm shots with faces of about 200 px and up. For lively scenes take LTX-2.5: 6:45 min in DFR at 1920 × 1088 from the same start image, with more movement.
-- **Length on 16 GB:** one pass makes up to 13.7 s at 768p or 7.3 s at 1080p without a jump; the best picture is measured up to 5.2 s.
-- **Where the speed comes from:** ComfyUI takes 8:52 min for the draft (INT8, sparse and INT8 attention). tela saves time with Spark (sparse attention) and LiteCa (a step cache); without both it takes 10:07 min (INT8). RTX 50 computes the draft with NVFP4, RTX 30/40 with INT8 (not measured there yet).
+- **Suits** speech and calm shots with faces of about 200 px and up. For lively scenes take LTX-2.5: 5 s in DFR at 1920 × 1088 from a start image in about 4 min, with more movement.
+- **Length on 16 GB:** a single pass makes up to 13.7 s at 768p or 7.3 s at 1080p without a jump; the best picture is measured up to 5.2 s.
+- **Where the speed comes from:** a single pass at 1344 × 768 takes 5:06 min with tela (INT8; 4:26 min with NVFP4 on RTX 50) and 8:52 min in ComfyUI (INT8, sparse and INT8 attention). tela saves time with Spark (sparse attention) and LiteCa (a step cache); without both it takes 10:07 min. RTX 30/40 are not measured yet.
 
 </details>
 
@@ -228,7 +230,7 @@ Step by step: [docs/STUDIO.md](docs/STUDIO.md)
 When a person is small in the picture (from the knees up or a whole figure), video models draw the eyes as blurry holes: MiniMax H3 turns 32 × 32 pixels into one unit, so in 1344 × 768 a face of about 105 px is only three units tall and an eye smaller than one. The pupils were gone from the first frame on, with every seed.
 
 1. **Closer framing:** from the waist up the face has 250 px and more. NVAI measures the distance between the eyes in every new image and warns below 40 px: such a face fell apart in the video as soon as the head moved, from about 70 px it held even while singing; such a still is better made again closer than recomputed.
-2. **Draft, then final:** check a take as a draft, then "⇧ Render final" (Generate) or "⇧ Final" (Studio) renders it again at 1920 × 1088 with the same seed. The pupils stayed in our test.
+2. **Judge eyes at the final size:** at 1920 × 1088 the pupils stayed in our test. "Draft first" shows the motion quickly, "⇧ Final" then turns the same clip into 1080p; faces only become sharp there.
 3. **Recompute the face:** "☺ Recompute face" under a result (Generate) or under the takes of a scene (Studio) redraws the face from the original photo with FLUX 3 and lays it onto the moving head in every frame, about 75 s for 3 s of video. For clips without speech: mouth and eyelids no longer move afterwards.
 
 ![Before and after: a small face from a 1280 × 704 video by LTX-2.5, recomputed from the photo (invented person, RTX 5060 Ti)](docs/images/face-recompute.jpg)
@@ -332,7 +334,7 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 - **Your own photos as an animated film:** choose a style such as "3D animated film" for the project, make a character card from one sharp photo per person, then start images and clips; the style comes along by itself. Step by step with screenshots: [docs/ANIMATED_FILM.md](docs/ANIMATED_FILM.md)
 - **MiniMax H3 picture quality:** the prompt decides most: first the start image as it is, then the action with its pace, the camera last ([how to write it](docs/MINIMAX_QUALITY.md#writing-the-prompt)); "Expand prompt" does it from an idea. Start from a sharp start image with a large face and render 5 s or more. "Best picture" renders two passes, the second with NVIDIA's refiner; "Finalize" the clip you keep. For lively shots take LTX-2.5. [What is good for what](docs/MINIMAX_QUALITY.md#for-agents-mcp-what-is-good-for-what)
 - **Bodies in fast motion** (dance, sport, acrobatics): Wan 2.2 A14B, 720p. In a gymnastics test the body stayed anatomically right in every frame, where LTX-2.5 smeared it; 5 s in about 5 minutes. Name the number of people ("exactly one dancer").
-- **1080p is faster now:** on NVIDIA (RTX 20 and newer) LTX-2.5 computes its attention in INT8, preselected: 5 s in 1080p in about 160 instead of 209 s, best quality (DFR) in about 330 s, the same faces and sharpness. A draft at 720p takes about 75 s.
+- **1080p is faster now:** on NVIDIA (RTX 20 and newer) LTX-2.5 computes its attention in INT8, preselected: 5 s in 1080p in about 160 instead of 209 s, the same faces and sharpness. Best quality (DFR) takes about 240 s since 1.10.0. "Draft first" shows the motion after about 85 s, and "⇧ Final" finishes exactly this clip.
 - **More motion from a start image:** LTX-2.5 compresses the start image like a frame of a video, since 1.9.2 at 33 instead of 18: on three vehicle shots the picture moved 1.3 to 2.7 times as much, faces stayed as stable. The more should move, the more it helps; adjustable under "Advanced settings", 0 stays closest to the start image. Going back to 18 did not make eyes sharper (five singing close-ups, median 0.97×), it only took a third of the motion.
 - **Green screen:** Generate → Green screen keys a person filmed in front of green and puts them into a generated scene. For the likeness, key the whole video: the real performance with its own sound, nothing generated on the person. A start image for LTX-2.5 with your recording as its sound gives lips that follow the line, but a face drawn anew. [Green screen](docs/GREENSCREEN.md)
 - **Video memory during long renders:** keep browser tabs that show or play many videos closed. The same 1080p clip took 164 s with the card free and 328 s while the browser held 3 to 5 GB. Since 1.9.2 the Studio and History show still pictures instead of video previews.
@@ -354,7 +356,7 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 - **Faces need pixels:** with a whole figure in 1080p the head is only about 100 px and the eyes come out uneven, in images and in video. Show people from the knees up or closer and check the eyes at full size. For a walking person, render several seeds with best quality (DFR) and keep the cleanest: the eyes vary strongly from seed to seed.
 - **Backlight:** put a light in haze low behind the legs; at head height it glows through hair and helmet.
 - **Same person, a new outfit in each clip:** take the frame where you cut a clip, change only the outfit (edit it with FLUX 3 and name the framing) and use it as the start image of the next clip; a short crossfade then looks like a morph. Start the next clip a few frames in, after its slow start, or the eyes double in the crossfade. If the person walks toward the camera, cut each clip early (about 1.25 s), or they come too close by the last outfit. End images made from the next clip's start image change the helmet and the street in the middle of a clip.
-- **Length:** on a 16 GB card keep wide 1080p clips to 6 seconds (8 seconds took over an hour); make longer scenes from several clips.
+- **Length:** a 16 GB card holds about 8.5 seconds of 1080p at the best quality in one go (8 seconds took just under 9 minutes); make longer scenes from several clips.
 - **MiniMax H3:** in the EU, the UK, South Korea and the USA only with a license of your own from MiniMax, private use and the results included. It tends to slow motion, so describe the pace of every movement. Keep the preselected 20 steps (16 save a fifth); with the turbo LoRA side action and sound went missing.
 - **Camera and motion from a blocking:** a grey animation from Blender as the layout video (LTX-2.5, or MiniMax H3 Reference as `<Video 1>`); with MiniMax one character sheet per person, each bound to a mannequin color. [Example](docs/BLOCKING.md)
 
@@ -638,14 +640,18 @@ Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRE
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.9.16 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.16)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.10.0 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.10.0)); die Mac-App bleibt bei 1.8.4.
+
+- **1080p-Clips viel schneller** (1.10.0): 5 s in 1920 × 1088 aus einem Startbild, LTX-2.5 in höchster Qualität, in 4 statt 5 bis 13 Minuten auf einer RTX 5060 Ti mit 16 GB; auch Karten mit 8 und 12 GB gewinnen. [Zeiten](docs/de/EINSTELLUNGEN.md#video)
+- **Der Entwurf wird der Clip** (1.10.0): „⇧ Final“ rechnet am Entwurf weiter, Bewegung, Lippen und Ton bleiben gleich, nur das Bild wird scharf. LTX-2.5 und MiniMax H3. [Studio](docs/de/STUDIO.md#projekteinstellungen)
+- **Charakterkarten mit Alter und Geschlecht** (1.10.0): alle Ansichten gleich groß auf dem Blatt, und „Variante …“ steckt dieselbe Person in andere Kleidung oder macht eine passende dazu. [Charakterkarten](docs/de/CHARAKTERKARTEN.md)
+- **Assistent mit deiner Besetzung** (1.10.0): Figuren aus deinen Karten oder LoRAs, eine Stimme aus deiner Aufnahme, erst Entwürfe. [Studio](docs/de/STUDIO.md#der-assistent)
+<details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
 - **Aus Fotos wird ein Trickfilm** (1.9.16): zwölf Stile mit Vorschau, vom 3D-Märchen bis Stop-Motion, fürs ganze Projekt; ein Foto je Person genügt. [Schritt für Schritt](docs/de/TRICKFILM.md)
 - **Erst der ganze Film als Entwurf** (1.9.16): alle Clips klein in einem Drittel der Zeit, dann die, die du behältst, in 1080p, an derselben Stelle im Schnitt. [Studio](docs/de/STUDIO.md#projekteinstellungen)
 - **GeForce GTX 900, 1000 und 16** (1.9.16): Bilder und Videos über Vulkan; nach einem Kartenwechsel gehen Projekte mit den Modellen der neuen Karte weiter. [Karten](docs/de/KARTEN.md#welche-karte-welche-modelle-bekommt)
 - **MiniMax H3 in 1080p, zwei Durchgänge** (1.9.15): erst die Bewegung, dann NVIDIAs Refiner; „Finalisieren“ macht den Clip, den du behältst, noch feiner. [Zeiten](#tela-und-minimax-beschleunigung)
-<details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
-
 - **Neue Grafikkarte oder mehrere** (1.9.15): NVAI-open merkt den Wechsel, stellt sich auf Klick um und lässt dich die Karte wählen; Video über Vulkan (Arc, ältere Radeons) braucht ein Drittel weniger Zeit. [Karten](docs/de/KARTEN.md#andere-karte-oder-mehrere)
 - **Figuren aus LoRAs, ein Look** (1.9.15): eine trainierte Figur als Karte im Studio, Stil-LoRAs fürs ganze Projekt, Fassungen übereinander vergleichen per Zifferntaste. [Studio](docs/de/STUDIO.md#figuren)
 - **Schärfere MiniMax-Gesichter** (1.9.14): Prompts gehen automatisch im Format von MiniMax raus; Standbilder aus einem Video als Vorlagen; die Clip-Info zeigt, wie jeder Take entstand. [Messungen](docs/de/MINIMAX_QUALITAET.md)
@@ -656,11 +662,8 @@ Dezember 2026: NVAI-open 1.9.16 für Windows ([Release-Notizen](https://github.c
 - **Echte Stimme in 19 Sprachen** (1.9.8): Generieren → Sprache übernimmt eine Stimme aus einer Aufnahme, auch Türkisch; drei Takes auf Ähnlichkeit und Wörter geprüft, der beste zuerst. [Sprache](docs/de/MODELLE.md#sprache)
 - **Startbilder groß, ganze Vorschauen** (1.9.7): Klick aufs Startbild oder Doppelklick in der Liste zeigt es groß; Vorschauen zeigen das ganze Bild, im Hochformat hochkant; lange Aufträge mit Fortschritt laufen weiter. [Studio](docs/de/STUDIO.md)
 - **Anderes Format, kleine Gesichter** (1.9.5): Hochformat-Fassung eines Projekts aus den abgenommenen Startbildern, kleine Gesichter über die ganze Person nachgerechnet, Song-Clips nicht mehr zu lang. [Studio](docs/de/STUDIO.md#fassung-in-anderem-format)
-- **Greenscreen mit MiniMax H3 übertragen** (1.9.4): die Montage eines Bildes über den ganzen Clip getragen, das Licht der Szene auf der Person, Bewegung und Ton bleiben. [Greenscreen](docs/de/GREENSCREEN.md#mit-minimax-h3-übertragen-ripple)
-- **Musikvideo, Greenscreen, Untertitel** (1.9.3): Lippen, die deinem Song folgen, vor Grün Gefilmte in neuen Szenen ohne KI am Gesicht, Untertitel aus deiner Aufnahme. [Musikvideo](docs/de/MUSIKVIDEO.md) · [Greenscreen](docs/de/GREENSCREEN.md)
-- **Mehr Bewegung, freier Grafikspeicher** (1.9.2): mehr Bewegung aus Startbildern, Standbilder als Vorschau, damit der Browser Videoläufe nicht mehr bremst, MiniMax H3-Image. [Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.9.2)
-- **Für soziale Netzwerke** (1.9.1): Fassungen für TikTok, Instagram und Facebook (9:16, 4:5, 16:9) mit Untertiteln aus den Sätzen und Begleittext, zum Freigeben und selbst Hochladen; Startbilder warnen vor kleinen Gesichtern. [Studio](docs/de/STUDIO.md)
-- **Text, Karten, Prüfschritt** (1.9.0): Titel auf Textspuren mit Schrift, Animation und Keys; Charakterblätter als Karten für Startbilder; jeder neue Take auf Bewegung und Gesichter gemessen; Rückwärts und Spiegeln je Clip. [Studio](docs/de/STUDIO.md)
+
+Ältere: [alle Releases](https://github.com/Mantux775/NVAI-open/releases)
 
 </details>
 
@@ -670,8 +673,9 @@ MiniMax H3 macht Bild und Ton in einem. Auf NVIDIA RTX 30/40/50 rechnet NVAI-ope
 
 | Schritt | Größe | Zeit | Wofür |
 |---|---|---|---|
-| **Entwurf**, ein Durchgang | 1344&nbsp;×&nbsp;768 | 4:26 min (NVFP4)<br>5:06 min (INT8) | Prompts ausprobieren |
-| **Bestes Bild**, zwei Durchgänge | 1920&nbsp;×&nbsp;1056 | 6:35 min (INT8) | die fertige Einstellung: feinere Haut, Zähne, Haare und Stoffe |
+| **Entwurf zuerst**, der erste von zwei Durchgängen | 1920&nbsp;×&nbsp;1056, weich | rund 5:00 min | einen Take aussuchen: Bewegung, Lippen und Ton stehen |
+| **⇧ Final** aus dem Entwurf | 1920&nbsp;×&nbsp;1056 | rund 2:40 min dazu | genau dieser Clip, scharf |
+| **Bestes Bild**, beide Durchgänge in einem | 1920&nbsp;×&nbsp;1056 | 6:35 min | die fertige Einstellung: feinere Haut, Zähne, Haare und Stoffe |
 | **Finalisieren** | 1920&nbsp;×&nbsp;1056 | rund 4:20 min dazu | der Clip, den du behältst: noch feiner, Lippen und Ton bleiben |
 
 **Am wichtigsten ist das Startbild:** scharf und mit großem Gesicht. Einstellungen ersetzen es nicht: Mehr Schritte, CFG oder das volle 33-Mrd.-Modell brachten nichts Sichtbares.
@@ -680,9 +684,9 @@ MiniMax H3 macht Bild und Ton in einem. Auf NVIDIA RTX 30/40/50 rechnet NVAI-ope
 
 - **Prompt:** NVAI-open schickt ihn im Format von MiniMax, das gab 14 bis 32 % schärfere Gesichter ohne Mehrzeit.
 - **„Bestes Bild“** braucht zwei Zusatzdateien (4,5 GB, „Zusätze laden“). Sind sie da, ist es ab 40 GB Arbeitsspeicher vorgewählt.
-- **Geeignet für** Sprache und ruhige Einstellungen mit Gesichtern ab rund 200 px. Für lebhafte Szenen LTX-2.5 nehmen: mit DFR in 1920 × 1088 aus demselben Startbild 6:45 min, mit mehr Bewegung.
-- **Länge auf 16 GB:** ein Durchgang schafft bis 13,7 s in 768p oder 7,3 s in 1080p ohne Sprung; „Bestes Bild“ ist bis 5,2 s gemessen.
-- **Woher das Tempo kommt:** ComfyUI braucht für den Entwurf 8:52 min (INT8, mit Sparse- und INT8-Attention). tela spart Zeit mit Spark (dünn besetzte Attention) und LiteCa (Zwischenspeicher für Schritte); ohne beide braucht es 10:07 min (INT8). RTX 50 rechnet den Entwurf mit NVFP4, RTX 30/40 mit INT8 (dort noch nicht gemessen).
+- **Geeignet für** Sprache und ruhige Einstellungen mit Gesichtern ab rund 200 px. Für lebhafte Szenen LTX-2.5 nehmen: 5 s mit DFR in 1920 × 1088 aus einem Startbild in rund 4 min, mit mehr Bewegung.
+- **Länge auf 16 GB:** ein einzelner Durchgang schafft bis 13,7 s in 768p oder 7,3 s in 1080p ohne Sprung; „Bestes Bild“ ist bis 5,2 s gemessen.
+- **Woher das Tempo kommt:** Ein einzelner Durchgang in 1344 × 768 dauert mit tela 5:06 min (INT8; 4:26 min mit NVFP4 auf RTX 50), in ComfyUI 8:52 min (INT8, mit Sparse- und INT8-Attention). tela spart Zeit mit Spark (dünn besetzte Attention) und LiteCa (Zwischenspeicher für Schritte); ohne beide braucht es 10:07 min. RTX 30/40 sind noch nicht gemessen.
 
 </details>
 
@@ -717,7 +721,7 @@ Schritt für Schritt: [docs/de/STUDIO.md](docs/de/STUDIO.md)
 Ist eine Person klein im Bild (ab den Knien oder ganz), malen Videomodelle die Augen als verschwommene Löcher: MiniMax H3 fasst je 32 × 32 Pixel zu einer Einheit zusammen, in 1344 × 768 ist ein Gesicht von rund 105 px nur drei Einheiten hoch und ein Auge kleiner als eine. Die Pupillen fehlten schon ab dem ersten Bild, mit jedem Seed.
 
 1. **Näher heran:** ab der Hüfte hat das Gesicht 250 px und mehr. NVAI misst in jedem neuen Bild den Augenabstand und warnt unter 40 px: So ein Gesicht zerfiel im Video, sobald sich der Kopf bewegte, ab etwa 70 px hielt es auch beim Singen; ein solches Standbild besser näher neu erzeugen als nachrechnen.
-2. **Erst Entwurf, dann Final:** einen Take als Entwurf prüfen, dann rechnet „⇧ Final rechnen“ (Generieren) bzw. „⇧ Final“ (Studio) ihn mit demselben Seed in 1920 × 1088. Die Pupillen blieben im Test.
+2. **Augen erst im Finalformat beurteilen:** In 1920 × 1088 blieben die Pupillen im Test. „Entwurf zuerst“ zeigt schnell die Bewegung, „⇧ Final“ macht denselben Clip danach in 1080p; Gesichter werden erst dort scharf.
 3. **Gesicht nachrechnen:** „☺ Gesicht nachrechnen“ unter einem Ergebnis (Generieren) oder unter den Takes einer Szene (Studio) malt das Gesicht mit FLUX 3 aus dem Originalfoto neu und legt es in jedem Bild auf den laufenden Kopf, rund 75 s für 3 s Video. Für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.
 
 ![Vorher und nachher: ein kleines Gesicht aus einem Video von LTX-2.5 in 1280 × 704, aus dem Foto nachgerechnet (erfundene Person, RTX 5060 Ti)](docs/images/face-recompute-de.jpg)
@@ -821,7 +825,7 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 - **Eigene Fotos als Trickfilm:** im Projekt einen Stil wie „3D-Trickfilm“ wählen, je Person aus einem scharfen Foto eine Charakterkarte machen, dann Startbilder und Clips; der Stil geht von selbst mit. Schritt für Schritt mit Bildern: [docs/de/TRICKFILM.md](docs/de/TRICKFILM.md)
 - **MiniMax H3, Bildqualität:** Der Prompt entscheidet am meisten: erst das Startbild, wie es ist, dann die Handlung mit Tempo, zuletzt die Kamera ([so schreibst du ihn](docs/de/MINIMAX_QUALITAET.md#den-prompt-schreiben)); „Prompt ausbauen“ macht das aus einer Idee. Von einem scharfen Startbild mit großem Gesicht ausgehen und 5 s oder länger rechnen. „Bestes Bild“ rechnet zwei Durchgänge, der zweite mit NVIDIAs Refiner; den Clip, der bleibt, „Finalisieren“. Für lebhafte Szenen LTX-2.5 nehmen. [Was ist gut wofür](docs/de/MINIMAX_QUALITAET.md#für-agenten-mcp-was-ist-gut-wofür)
 - **Körper in schneller Bewegung** (Tanz, Sport, Akrobatik): Wan 2.2 A14B in 720p. Beim Turnen blieb der Körper in jedem Bild anatomisch richtig, wo LTX-2.5 ihn verschmierte; 5 s in rund 5 Minuten. Die Zahl der Personen nennen („exactly one dancer“).
-- **1080p ist schneller:** Auf NVIDIA (ab RTX 20) rechnet LTX-2.5 die Attention vorgewählt in INT8: 5 s in 1080p in rund 160 statt 209 s, höchste Qualität (DFR) in rund 330 s, dieselben Gesichter, gleich scharf. Ein Entwurf in 720p dauert rund 75 s.
+- **1080p ist schneller:** Auf NVIDIA (ab RTX 20) rechnet LTX-2.5 die Attention vorgewählt in INT8: 5 s in 1080p in rund 160 statt 209 s, dieselben Gesichter, gleich scharf. Höchste Qualität (DFR) dauert seit 1.10.0 rund 240 s. „Entwurf zuerst“ zeigt die Bewegung nach rund 85 s, und „⇧ Final“ rechnet genau diesen Clip fertig.
 - **Mehr Bewegung aus einem Startbild:** LTX-2.5 komprimiert das Startbild wie ein Videobild, seit 1.9.2 mit 33 statt 18: An drei Fahrzeug-Einstellungen bewegte sich das Bild 1,3- bis 2,7-mal so stark, Gesichter blieben gleich stabil. Je mehr sich bewegen soll, desto mehr hilft es; unter „Feineinstellung“ änderbar, 0 hält sich am engsten an das Startbild. Zurück auf 18 machte die Augen nicht schärfer (fünf Gesangs-Nahaufnahmen, Median 0,97×), es nahm nur ein Drittel der Bewegung.
 - **Greenscreen:** Generieren → Greenscreen stellt eine vor Grün gefilmte Person frei und setzt sie in eine erzeugte Szene. Für die Ähnlichkeit das ganze Video freistellen: das echte Spiel mit seinem Ton, an der Person wird nichts erzeugt. Ein Startbild für LTX-2.5 mit deiner Aufnahme als Ton gibt Lippen, die dem Satz folgen, aber ein neu gezeichnetes Gesicht. [Greenscreen](docs/de/GREENSCREEN.md)
 - **Grafikspeicher bei langen Läufen:** Browser-Tabs schließen, die viele Videos zeigen oder abspielen. Derselbe 1080p-Clip brauchte bei freier Karte 164 s, 328 s, solange der Browser 3 bis 5 GB hielt. Studio und Verlauf zeigen seit 1.9.2 Standbilder statt Video-Vorschauen.
@@ -843,7 +847,7 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 - **Gesichter brauchen Pixel:** Bei einer ganzen Figur in 1080p ist der Kopf nur rund 100 px groß, und die Augen werden ungleich, im Bild wie im Video. Personen ab den Knien oder näher zeigen und die Augen in voller Größe prüfen. Geht die Person, mehrere Seeds in höchster Qualität (DFR) rechnen und den saubersten nehmen: Die Augen schwanken je Seed stark.
 - **Gegenlicht:** Licht im Dunst tief hinter die Beine setzen; auf Kopfhöhe leuchtet es durch Haar und Helm.
 - **Gleiche Person, neue Kleidung je Clip:** das Bild nehmen, an dem ein Clip geschnitten wird, darin nur die Kleidung ändern (mit FLUX 3 bearbeiten, den Bildausschnitt nennen) und als Startbild des nächsten Clips setzen; eine kurze Überblendung wirkt dann wie ein Morph. Den nächsten Clip erst einige Bilder nach seinem Anlauf einsetzen, sonst doppeln sich in der Überblendung die Augen. Geht die Person auf die Kamera zu, jeden Clip früh schneiden (nach etwa 1,25 s), sonst ist sie bei der letzten Kleidung zu nah. Endbilder aus dem Startbild des nächsten Clips ändern Helm und Straße mitten im Clip.
-- **Länge:** Auf einer Karte mit 16 GB breite 1080p-Clips auf 6 Sekunden halten (8 Sekunden liefen über eine Stunde); längere Szenen aus mehreren Clips bauen.
+- **Länge:** Eine Karte mit 16 GB trägt in 1080p mit höchster Qualität rund 8,5 Sekunden am Stück (8 Sekunden brauchten knapp 9 Minuten); längere Szenen aus mehreren Clips bauen.
 - **MiniMax H3:** in der EU, in Großbritannien, Südkorea und den USA nur mit eigener Lizenz von MiniMax, auch privat und samt der Ergebnisse. Es neigt zu Zeitlupe, also jede Bewegung mit Tempo beschreiben. Bei den vorgewählten 20 Schritten bleiben (16 sparen ein Fünftel); mit der Turbo-LoRA fehlten Nebenhandlung und Ton.
 - **Kamera und Bewegung aus einem Blocking:** eine graue Animation aus Blender als Layout-Video (LTX-2.5, oder MiniMax H3 Referenz als `<Video 1>`); bei MiniMax je Person ein Charakterblatt, jede an eine Puppenfarbe gebunden. [Beispiel](docs/de/BLOCKING.md)
 

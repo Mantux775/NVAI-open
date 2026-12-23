@@ -65,7 +65,7 @@ MODEL_REF: dict[str, tuple[float, str]] = {
     "boogu-image-edit-nvfp4": (147, "image_1mp"),   # Bearbeiten 832 × 1216
     "moss_image": (51, "image_1mp"),
     "wan21-t2v-1.3b": (117, "video_2s_480"),    # 832 × 480, 33 Bilder, 30 Schritte
-    "ltx25": (159, "video_5s_1080"),            # 1920 × 1088, 5 s, Standard mit INT8-Attention (30.11.; ohne 209 s), DFR 326 s
+    "ltx25": (159, "video_5s_1080"),            # 1920 × 1088, 5 s, Standard mit INT8-Attention (30.11.; ohne 209 s), DFR 240 s
     "wan22-i2v-a14b": (308, "video_5s_720"),    # 1280 × 720, 5 s, Lightning + INT8-Attention (30.11.; ohne INT8 ~541 s)
     "wan22-t2v-a14b": (288, "video_5s_720"),    # dasselbe aus Text (ohne INT8 541 s)
     # Rapid AIO Mega v12 (Phr00t, VACE, reines fp8): 720p, 5 s, euler_a, INT8 (30.11.; dpmpp_sde 849 s)

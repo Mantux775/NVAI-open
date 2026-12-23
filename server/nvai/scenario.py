@@ -83,8 +83,12 @@ def compose(part: str, seconds: float, style: str = "", character: str = "", pre
     lines = [f"Total length of this part: {round(seconds)} seconds in about {n} shots of 3 to 5 seconds."]
     if style.strip():
         lines.append(f"Visual style of every shot: {style.strip()}")
-    if character.strip():
-        lines.append(f"Main character, with the same look in every shot: {character.strip()}")
+    figures = [x.strip() for x in character.splitlines() if x.strip()]
+    if len(figures) == 1:
+        lines.append(f"Main character, with the same look in every shot: {figures[0]}")
+    elif figures:  # je Zeile eine Figur, „Name: Aussehen“ (seit 1.10.0)
+        lines.append("Characters, each with the same look in every shot. Call them by exactly these names in every picture they "
+                     f"appear in and as the speaker of their lines: {' | '.join(figures)}")
     if previous.strip():
         lines.append(f"The film so far ends with this shot (continue the story from there): {previous.strip()}")
     lines += ["Scenario:", part.strip(), "", f"Write the lines now, from [1] to about [{n}]."]

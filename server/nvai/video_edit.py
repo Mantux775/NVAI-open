@@ -75,9 +75,8 @@ def _flux_size(width: int, height: int) -> tuple[int, int]:
     return max(256, int(width * s) // 16 * 16), max(256, int(height * s) // 16 * 16)
 
 
-async def _flux_edit(ctx: JobContext, prompt: str, refs: list[Path], width: int, height: int, seed: int,
+async def _flux_edit(ctx: JobContext, entry: dict[str, Any], prompt: str, refs: list[Path], width: int, height: int, seed: int,
                      label: str, lo: float, hi: float) -> Path:
-    entry = _restore_model({"model_id": None})
     fw, fh = _flux_size(width, height)
     pp = {"prompt": prompt, "negative_prompt": "", "reference_images": [comfy.stage_input(r) for r in refs],
           "width": fw, "height": fh, "batch_size": 1, "seed": seed,
@@ -110,7 +109,10 @@ async def _video_edit(job: Job, ctx: JobContext) -> list[str]:
     if mode == "motion" and (person is None or not _path_of(person).exists()):
         raise RuntimeError(t("Für „Bewegung übernehmen“ ein Foto oder Video der Person wählen.",
                              "For “Take over the movement”, choose a photo or video of the person."))
-    entry = _ltx_entry(src)
+    entry = _ltx_entry(src, ("„Im Video tauschen“", "“Swap in the video”"))
+    # Vor dem ersten Schritt klären: Bis 1.9.16 fiel ein fehlendes FLUX 3 erst nach dem Start von ComfyUI auf
+    flux = None if mode == "motion" and p.get("match_pose") is False else _restore_model(
+        {"model_id": None}, ("„Im Video tauschen“", "“Swap in the video”"))
     feats = registry.features_for(entry)
     if mode != "pose_edit" and not registry.optional_status(entry).get("pose_control"):
         raise RuntimeError(t("Dafür fehlen Union-Control und SDPose (unter „Modelle“ bei LTX-2.5 nachladen).",
@@ -154,20 +156,20 @@ async def _video_edit(job: Job, ctx: JobContext) -> list[str]:
             if _is_video(person):
                 pic = tmp / "person.png"
                 await _run("frame", master_path(person) or _path_of(person), 0.0, 0, pic)
-            start = pic if p.get("match_pose") is False else await _flux_edit(
-                ctx, FLUX_MOTION, [pic, first], width, height, seed, t("stellt die Person in die erste Pose",
+            start = pic if flux is None else await _flux_edit(
+                ctx, flux, FLUX_MOTION, [pic, first], width, height, seed, t("stellt die Person in die erste Pose",
                                                                        "placing the person in the first pose"), 0.05, 0.25)
         else:
             tmpl = FLUX_RESTYLE if mode == "restyle" else FLUX_POSE
-            start = await _flux_edit(ctx, tmpl.format(instruction=instruction), [first], width, height, seed,
+            start = await _flux_edit(ctx, flux, tmpl.format(instruction=instruction), [first], width, height, seed,
                                      t("ändert das erste Bild", "changing the first frame"), 0.05, 0.25)
         flux_s = round(time.time() - t0, 1)
         start_asset = None
-        if start != _path_of(person or src):
+        if flux is not None:
             kept = config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_edit_start.png"
             shutil.copyfile(start, kept)
             start_asset = db.create_asset(kind="image", filename=kept.name, job_id=job.id,
-                                          prompt=instruction or FLUX_MOTION, model_id=_restore_model({"model_id": None})["id"],
+                                          prompt=instruction or FLUX_MOTION, model_id=flux["id"],
                                           meta={"source_asset_id": src.id, "video_edit_start": True, **_badge_meta(p)})
             _next_to_source(start_asset.id, src, p)
 

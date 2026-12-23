@@ -22,7 +22,7 @@ einverstanden sind; bei Kindern entscheiden die Eltern.
 
 ## Was du brauchst
 
-NVAI-open ab 1.9.16 und vier Modelle, zusammen rund 64 GB:
+NVAI-open ab 1.10.0 und vier Modelle, zusammen rund 64 GB:
 
 | Modell | Aufgabe hier | Download |
 |---|---|---|
@@ -41,17 +41,18 @@ von selbst. FLUX 3 und LTX-2.5 brauchen ein kostenloses Konto bei Hugging Face, 
 |---|---|---|
 | Eine Figur: Beschreibung, zwei Hauptbilder, zwei Nahaufnahmen | 1:15 min | rund 1:30 min |
 | Zwei Startbilder für eine Szene | 2 bis 3:15 min | 2 bis 4 min |
-| Entwurf eines Clips | 1:30 bis 1:50 min | rund 2 min |
-| Fertiger Clip in 1080p | rund 5:15 min | 6 bis 8 min |
+| Entwurf eines Clips | rund 1:25 min | rund 2 min |
+| „⇧ Final“ in 1080p aus dem Entwurf | rund 4 min | 5 bis 6 min |
 | Ein Satz der Erzählstimme / 14 s Musik | 3 bis 9 s / 8 s | 5 bis 15 s |
-| **Das ganze Beispiel** (3 Figuren, 4 Szenen), reine Rechenzeit | 45 min | rund eine Stunde |
+| **Das ganze Beispiel** (3 Figuren, 4 Szenen), reine Rechenzeit | rund 40 min | rund 50 min |
 
 „Geschätzt“ heißt: aus den gemessenen Zeiten und der Geschwindigkeit der Karte gerechnet. Der erste Auftrag nach dem
 Start dauert rund eine Minute länger, weil das Modell erst geladen wird. Du hast so einen Laptop? Lies die
 [Tipps dafür](#ein-laptop-mit-16-gb-grafikspeicher-und-32-gb-arbeitsspeicher), bevor du anfängst.
 
 <a name="produktionszeit"></a>
-**Produktionszeit des Beispiels** (RTX 5060 Ti, gemessen)
+**Produktionszeit des Beispiels** (RTX 5060 Ti, gemessen mit 1.9.16; seit 1.10.0 dauert ein fertiger Clip rund 4 statt
+5:15 Minuten)
 
 | Was | Rechenzeit |
 |---|---|
@@ -93,9 +94,11 @@ Ab jetzt bekommen jede Figur, jedes Startbild und jeder Clip diesen Stil. Schrei
 Klicke im selben Bereich unter **Charakterkarten** auf **Charakterblätter öffnen →**. Für jede Person:
 
 1. Klicke auf **＋ Figur** und trage den Namen ein.
-2. Klicke auf **Foto hochladen …**. Gut ist ein scharfes Foto von vorn in gleichmäßigem Licht, beide Augen sichtbar, nur
+2. Wähle **Geschlecht** und **Alter in Jahren**. Beides geht in jeden Prompt ein; ohne die Angaben rät das Modell, und in
+   Trickfilmstilen wird aus einem Vater leicht ein Junge.
+3. Klicke auf **Foto hochladen …**. Gut ist ein scharfes Foto von vorn in gleichmäßigem Licht, beide Augen sichtbar, nur
    diese eine Person darauf.
-3. Klicke auf **Aus dem Foto beschreiben**. Ein paar Sekunden später steht die Beschreibung da. Lies sie: Was das Foto
+4. Klicke auf **Aus dem Foto beschreiben**. Ein paar Sekunden später steht die Beschreibung da. Lies sie: Was das Foto
    nicht zeigt, meist Hose und Schuhe, ist passend ergänzt. Ändere es, wenn du willst; danach bleibt die Kleidung im
    ganzen Film gleich.
 
@@ -113,6 +116,10 @@ Klicke im selben Bereich unter **Charakterkarten** auf **Charakterblätter öffn
 
 Mach das für alle, bevor du weitergehst, und vergleiche dann die Hauptbilder: Köpfe und Augen sollten ungefähr gleich
 groß sein.
+
+Eine Figur braucht für eine Szene andere Kleidung, etwa einen Schlafanzug? **Variante …** an ihrer Karte macht daraus eine
+zweite Karte mit demselben Gesicht; die erste bleibt, wie sie ist
+([so geht es](CHARAKTERKARTEN.md#eine-neue-karte-aus-einer-vorhandenen)).
 
 ## Schritt 5: die Szenen schreiben
 
@@ -170,7 +177,9 @@ Die Zeitleiste hat unter den Bildern für beides eine eigene Bahn.
 1. Klicke mit der rechten Maustaste unter der ersten Szene auf die Bahn **Sprecher** und wähle **Neue Szene hier**.
    Schreibe den Satz und beschreibe die Stimme einmal: „A warm, calm storyteller, a woman of about fifty, gentle and
    clear, as if reading a bedtime story.“ Klicke auf **Erzeugen** und hör sie dir an. Dieselbe Beschreibung klingt jedes
-   Mal anders, wiederhole es also, bis dir die Stimme gefällt.
+   Mal anders, wiederhole es also, bis dir die Stimme gefällt. Oder lies selbst vor: Unter **Stimme** wählst du **aus einer
+   Aufnahme**, nimmst 8 bis 10 Sekunden mit dem Mikrofon auf und schreibst dazu, was du gesagt hast; dann sprechen alle
+   Sätze mit dieser Stimme.
 2. Lege auf demselben Weg je Szene einen Satz an. Unter **Stimme** wählst du **gleich wie Szene …** und den ersten Satz. In
    3,5 Sekunden passen rund zehn Wörter.
 3. Klicke mit der rechten Maustaste auf die Bahn **Musik** und wähle **Neue Szene hier**; sie wird so lang wie der Film. Ein
@@ -182,22 +191,23 @@ Die Zeitleiste hat unter den Bildern für beides eine eigene Bahn.
 ## Schritt 8: der ganze Film als Entwurf
 
 1. Klicke in der Zeitleiste auf eine leere Stelle. Rechts im Projektbereich stellst du **Qualität der Videoszenen** auf
-   **Entwurf**. Die Clips werden dann klein (1280 × 704) und in einem Drittel der Zeit fertig.
+   **Entwurf**. Jeder Clip rechnet dann nur seine erste Stufe, in einem Drittel der Zeit: Bewegung, Kamera und Ton sind
+   schon die des fertigen Films, nur das Bild ist noch weich.
 2. Klicke oben auf den grünen Knopf. Er kennt immer den nächsten Schritt: erst **… Szenen erzeugen**, das macht alle
    Clips und alles, was noch fehlt, dann **Alles in den Schnitt legen**.
-3. Drücke die Leertaste und sieh dir den Film an. Passt die Handlung? Bleiben die Gesichter gleich? Klappt eine Szene
-   nicht, klicke sie an, ändere den Prompt und klicke auf **Neu erzeugen**; die anderen bleiben, wie sie sind.
+3. Drücke die Leertaste und sieh dir den Film an. Passt die Handlung, schauen alle dorthin, wohin sie sollen, stimmt der
+   Ton? Klappt eine Szene nicht, klicke sie an, ändere den Prompt und klicke auf **Neu erzeugen**; die anderen bleiben, wie
+   sie sind. Gesichter und feine Details beurteile noch nicht, sie werden erst im nächsten Schritt scharf.
 
-![Der grüne Knopf nach dem Entwurf: „4 Entwürfe final rechnen“](../images/animated-film-draft-de.jpg)
+![Der grüne Knopf nach dem Entwurf: „4 Entwürfe fertig rechnen“](../images/animated-film-draft-de.jpg)
 
 ## Schritt 9: die fertigen Bilder und der Export
 
-1. Ist der Entwurf gut, klicke wieder auf den grünen Knopf: **… Entwürfe final rechnen**. Jeder Clip wird noch einmal in
-   1080p mit viel feinerem Detail gerechnet und nimmt im Schnitt den Platz seines Entwurfs ein. Startbild und Stimmung
-   bleiben, die Bewegung ist ähnlich, aber nicht gleich; sieh dir deshalb jeden Clip noch einmal an.
-2. Hat ein fertiger Clip einen Fehler, den sein Entwurf nicht hatte? Klicke die Szene an, passe den Prompt an und klicke
-   auf **Neu erzeugen**: Er kommt gleich in der fertigen Größe. Dann beim besseren auf **Take … behalten** und oben auf
-   **In den Schnitt legen** klicken.
+1. Ist der Entwurf gut, klicke wieder auf den grünen Knopf: **… Entwürfe fertig rechnen**. Jeder Clip rechnet aus seinem
+   Entwurf weiter: dieselbe Bewegung, dieselbe Kamera, derselbe Ton, jetzt scharf in 1080p. Im Schnitt nimmt er den Platz
+   seines Entwurfs ein. Sieh dir jeden Clip noch einmal an, vor allem die Gesichter.
+2. Hat ein Clip einen Fehler? Klicke die Szene an, passe den Prompt an und klicke auf **Neu erzeugen**. Dann beim besseren
+   auf **Take … behalten** und oben auf **In den Schnitt legen** klicken.
 3. Der grüne Knopf heißt jetzt **Exportieren · YouTube 1080p**. Eine halbe Minute später ist der Film als MP4 fertig, die
    Untertitel liegen als SRT-Datei daneben. Die Lautstärke wird ausgeglichen, und die Musik wird leiser, solange die
    Erzählstimme spricht.
@@ -208,8 +218,8 @@ Die Zeitleiste hat unter den Bildern für beides eine eigene Bahn.
 mit derselben Datei. Die Kopie hat alle Karten mit ihren Bildern; lösche ihre Szenen und schreibe neue.
 
 **Ein längerer Film:** Schreibe die Geschichte zuerst als Liste von Bildern, ein Satz je Szene und so wenige Orte wie
-möglich. Auf einem Laptop wie unten braucht eine Szene von 3,5 Sekunden rund 12 Minuten vom Startbild bis zum fertigen
-Clip, eine Minute Film also rund dreieinhalb Stunden. Das meiste davon ist Warten; die fertigen Clips können über Nacht
+möglich. Auf einem Laptop wie unten braucht eine Szene von 3,5 Sekunden rund 10 Minuten vom Startbild bis zum fertigen
+Clip, eine Minute Film also rund drei Stunden. Das meiste davon ist Warten; die fertigen Clips können über Nacht
 rechnen.
 
 ## Ein Laptop mit 16 GB Grafikspeicher und 32 GB Arbeitsspeicher
@@ -224,13 +234,13 @@ NVFP4-Fassungen sind für die RTX 50.
   LTX-2.5 auf einem Testrechner mit 64 GB rund 34 GB Arbeitsspeicher. Mit 32 GB lagert Windows einen Teil in die
   Auslagerungsdatei aus; das geht, kostet aber Zeit, wie viel, ist noch nicht gemessen. Die Auslagerungsdatei auf
   „automatisch“ lassen, auf einer SSD mit 50 GB freiem Platz.
-- **Szenen bis 3,5 Sekunden:** Mit Startbild rechnet das Studio 1,4 Sekunden Vorlauf dazu, und danach ist der
-  Grafikspeicher in 1080p voll. Zwei kurze Einstellungen erzählen ohnehin mehr als eine lange.
-- **Erst der Entwurf, die fertigen Clips über Nacht:** Vier fertige Clips dauern rund eine halbe Stunde. Windows bleibt
+- **Szenen bis 7 Sekunden:** Mit Startbild rechnet das Studio 1,4 Sekunden Vorlauf dazu, und 16 GB Grafikspeicher tragen in
+  1080p rund 8,5 Sekunden am Stück. Zwei kurze Einstellungen erzählen ohnehin mehr als eine lange.
+- **Erst der Entwurf, die fertigen Clips über Nacht:** Vier fertige Clips dauern rund 20 bis 25 Minuten. Windows bleibt
   wach, solange NVAI-open rechnet; den Deckel offen lassen.
-- **Wenn ein fertiger Clip kriecht oder mit einem Speicherfehler abbricht:** im Menü der Speicheranzeige die
-  **Speicherreserve** einschalten und neu starten. Reicht das nicht, die Qualität auf **Schneller** statt **Beste**
-  stellen: 1080p ohne den zusätzlichen Durchgang für Details, in rund der halben Zeit.
+- **Wenn ein fertiger Clip kriecht oder mit einem Speicherfehler abbricht:** andere Programme schließen, die die Grafikkarte
+  nutzen, die Szene kürzen oder die Qualität auf **Schneller** statt **Beste** stellen: 1080p ohne den zusätzlichen
+  Durchgang für Details, in rund zwei Dritteln der Zeit.
 
 ## Wenn etwas nicht stimmt
 
