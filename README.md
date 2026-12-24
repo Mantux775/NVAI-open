@@ -2,7 +2,7 @@
 
 <p align="center"><b>Privacy first: a studio for films, images, voices, music and 3D models<br>that runs on your own computer.</b></p>
 
-<p align="center">What you make stays with you: no cloud, no subscription, no credits. The interface feels familiar, like a video editor you already know: media on the left, preview in the middle, timeline below. Your characters stay recognizable from scene to scene, you always see how long a step takes, and I measured the settings on real graphics cards so you don't have to guess. If you like, Claude Code or another AI agent does the clicking for you.</p>
+<p align="center">What you make stays with you: no cloud, no subscription, no credits. The interface feels familiar, like a video editor you already know: media on the left, preview in the middle, timeline below. Your characters stay recognizable from scene to scene, and you always see how long a step takes. If you like, Claude Code or another AI agent does the clicking for you.</p>
 
 <p align="center">I vibe-coded it for my own projects, now it's yours too: free and open source (MIT), for NVIDIA, AMD Radeon, Intel Arc and Mac.</p>
 
