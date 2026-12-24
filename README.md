@@ -85,13 +85,14 @@ Choose Generate → Blocking: it sets up MiniMax H3 Reference and leads through 
 
 ### A music video, made in the Studio
 
-<p align="center"><a href="https://www.youtube.com/watch?v=El3eQ-veftU"><img src="docs/images/hanging-eleven.webp" width="100%" alt="Seconds 6 to 12 of the music video Hanging Eleven: the driver sings behind the open windscreen of a rusty car in the desert, a truck wheel throws up sand, a guitarist plays a flaming guitar strapped to the front of a truck"></a></p>
-<p align="center"><sub>Seconds 6 to 12 · <a href="https://www.youtube.com/watch?v=El3eQ-veftU">watch the whole preview on YouTube</a> (work in progress)</sub></p>
+<p align="center"><a href="https://www.youtube.com/watch?v=lEfmMvQorj8"><img src="docs/images/hanging-eleven.webp" width="100%" alt="Seconds 6 to 12 of the music video Hanging Eleven: the driver sings behind the open windscreen of a rusty car in the desert, a truck wheel throws up sand, a guitarist plays a flaming guitar strapped to the front of a truck"></a></p>
+<p align="center"><sub>Seconds 6 to 12 · <a href="https://www.youtube.com/watch?v=lEfmMvQorj8">watch the whole preview on YouTube</a> (work in progress)</sub></p>
 
 "Hanging Eleven" is a 59-second music video I'm building in the Studio, all of it on my own PC with an RTX 5060 Ti: 43 shots cut to the bars of the song, the lips of the singer follow the vocals, and every person and vehicle stays the same from shot to shot because each one has a character sheet. The preview on YouTube is still work in progress. How it is made, step by step: [Making-of: a music video to your song](docs/MUSIC_VIDEO.md).
 
 <details><summary><kbd>&nbsp;How it was made&nbsp;▾&nbsp;</kbd></summary>
 
+- **Two versions:** the points below and the moving picture above are version 1 with LTX-2.5. Version 2, the one behind the link, keeps the cut and most of the start images; its video comes from MiniMax H3 with tela in two passes (1280 × 704, then NVIDIA's refiner at 1920 × 1056), about 6:24 minutes per 5-second clip on the RTX 5060 Ti.
 - **Song and grid:** the song lies on A1, the Studio measured tempo and bars and separated the vocals once; every shot starts on the bar grid.
 - **Character sheets first:** 19 cards (6 people, 4 props, 9 vehicles). Every start image is built from the cards of what is whole in the shot, and I picked each one on a selection page before any video was made.
 - **Lip sync:** "♪ To the song" gives LTX-2.5 the song at the place of the scene; lips, hands and motion follow it.
@@ -453,12 +454,12 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 ## Video
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=El3eQ-veftU"><img src="https://i.ytimg.com/vi/El3eQ-veftU/maxresdefault.jpg" width="480" alt="YouTube: Hanging Eleven, a music video made in the NVAI Studio, the driver with goggles sings at the wheel of a rusty car in the desert"></a>
+  <a href="https://www.youtube.com/watch?v=lEfmMvQorj8"><img src="https://i.ytimg.com/vi/lEfmMvQorj8/maxresdefault.jpg" width="480" alt="YouTube: Hanging Eleven, a music video made in the NVAI Studio, a guitarist with goggles plays a red guitar on the front of a rusty truck in the desert"></a>
 </p>
 
 <p align="center">Hanging Eleven: preview of a 59-second music video, 43 shots cut to the song in the Studio, all made on one RTX 5060 Ti, on YouTube (<a href="docs/MUSIC_VIDEO.md">how it is made</a>).<br>
 Hanging Eleven: Vorschau eines Musikvideos von 59 Sekunden, 43 Einstellungen im Studio zum Song geschnitten, alles auf einer RTX 5060 Ti gemacht, auf YouTube (<a href="docs/de/MUSIKVIDEO.md">wie es entsteht</a>).<br>
-<a href="https://www.youtube.com/watch?v=El3eQ-veftU">youtube.com/watch?v=El3eQ-veftU</a></p>
+<a href="https://www.youtube.com/watch?v=lEfmMvQorj8">youtube.com/watch?v=lEfmMvQorj8</a></p>
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=HyuW71ixwss"><img src="https://i.ytimg.com/vi/HyuW71ixwss/maxresdefault.jpg" width="480" alt="YouTube: NVAI-open Studio v1, one man from one photo in five roles, made in the NVAI Studio"></a>
@@ -590,13 +591,14 @@ Generieren → Blocking wählen: Es stellt MiniMax H3 Referenz ein und führt du
 
 ### Ein Musikvideo aus dem Studio
 
-<p align="center"><a href="https://www.youtube.com/watch?v=El3eQ-veftU"><img src="docs/images/hanging-eleven.webp" width="100%" alt="Sekunde 6 bis 12 des Musikvideos Hanging Eleven: Der Fahrer singt hinter der offenen Windschutzscheibe eines rostigen Autos in der Wüste, ein Lasterrad wirft Sand auf, ein Gitarrist spielt eine brennende Gitarre, festgeschnallt vorn an einem Laster"></a></p>
-<p align="center"><sub>Sekunde 6 bis 12 · <a href="https://www.youtube.com/watch?v=El3eQ-veftU">die ganze Vorschau auf YouTube</a> (noch in Arbeit)</sub></p>
+<p align="center"><a href="https://www.youtube.com/watch?v=lEfmMvQorj8"><img src="docs/images/hanging-eleven.webp" width="100%" alt="Sekunde 6 bis 12 des Musikvideos Hanging Eleven: Der Fahrer singt hinter der offenen Windschutzscheibe eines rostigen Autos in der Wüste, ein Lasterrad wirft Sand auf, ein Gitarrist spielt eine brennende Gitarre, festgeschnallt vorn an einem Laster"></a></p>
+<p align="center"><sub>Sekunde 6 bis 12 · <a href="https://www.youtube.com/watch?v=lEfmMvQorj8">die ganze Vorschau auf YouTube</a> (noch in Arbeit)</sub></p>
 
 „Hanging Eleven“ ist ein Musikvideo von 59 Sekunden, das ich gerade im Studio baue, komplett auf meinem eigenen PC mit einer RTX 5060 Ti: 43 Einstellungen im Takt des Songs geschnitten, die Lippen des Sängers folgen dem Gesang, und jede Person und jedes Fahrzeug bleibt von Einstellung zu Einstellung gleich, weil jede ein eigenes Charakterblatt hat. Die Vorschau auf YouTube ist noch in Arbeit. Wie es entsteht, Schritt für Schritt: [Making-of: Musikvideo zu deinem Song](docs/de/MUSIKVIDEO.md).
 
 <details><summary><kbd>&nbsp;So entstand es&nbsp;▾&nbsp;</kbd></summary>
 
+- **Zwei Fassungen:** Die Punkte hier und das bewegte Bild oben gehören zu Fassung 1 mit LTX-2.5. Fassung 2, die hinter dem Link, behält den Schnitt und die meisten Startbilder; ihr Video kommt aus MiniMax H3 mit tela in zwei Durchgängen (1280 × 704, dann NVIDIAs Refiner in 1920 × 1056), rund 6:24 min je 5-Sekunden-Clip auf der RTX 5060 Ti.
 - **Song und Raster:** Der Song liegt auf A1, das Studio hat Tempo und Takte gemessen und den Gesang einmal getrennt; jede Einstellung beginnt auf dem Taktraster.
 - **Zuerst die Charakterblätter:** 19 Karten (6 Personen, 4 Requisiten, 9 Fahrzeuge). Jedes Startbild entsteht aus den Karten dessen, was ganz im Bild ist, und ich habe jedes auf einer Auswahlseite gewählt, bevor ein Video entstand.
 - **Lippensynchron:** „♪ Zum Song“ gibt LTX-2.5 den Song an der Stelle der Szene; Lippen, Hände und Bewegung folgen ihm.
