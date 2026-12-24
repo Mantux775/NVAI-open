@@ -34,7 +34,7 @@ const KEY_FOLDERS = 'nvai-studio-bin-folders'
 const PAGE = 100
 
 /** Uploads tragen keine Art; die Endung sagt sie. */
-export function mediaKind(a: Asset): 'image' | 'video' | 'audio' | null {
+export function mediaKind(a: Pick<Asset, 'kind' | 'filename'>): 'image' | 'video' | 'audio' | null {
   if (a.kind === 'image' || a.kind === 'video' || a.kind === 'audio') return a.kind
   if (a.kind !== 'upload') return null
   if (VIDEO.test(a.filename)) return 'video'

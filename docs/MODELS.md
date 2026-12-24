@@ -720,13 +720,14 @@ Video models keep a product's shape and colour but melt its small print (MiniMax
 surface through the clip and lays the print from a sharp picture of the same product side onto the clip's own
 surface, as soft as the clip around it, without jumping or edges. A hand in front stays in front, and close-ups in
 which the video already draws the print right stay as they are. CPU only, next to the graphics card: 5 s at 720p in
-about 2 minutes. The result is a new video, in the Studio a new take; the old one stays.
+about 1 minute. The result is a new video, in the Studio a new take; the old one stays.
 
 - The reference: a packshot on a plain background works as it is; for a photo, drag a rectangle around all the print.
 - Run it once without a search box. The bar above the video then shows per shot whether the print was found. Only where
-  it was not (red), pick a frame of that shot and drag a rough rectangle around the product, at most about three times
-  the size of the label ("⤢ Draw large" helps with small products), and run it again. A small product next to a face
-  gets a search box right away: without one the search takes minutes and may take a cheek or a wall.
+  it was not (red), pick a frame of that shot and drag a rough rectangle around the product, at most about six times
+  the size of the label ("⤢ Draw large" helps with small products), and run it again.
+- A small product next to a face is found most reliably when the same product is seen large in another shot of the
+  clip: the search then looks for it the way the video draws it. Without such a shot, draw a search box right away.
 - "View tracking" shows in green where the print sits, in orange where it was unsure, in light blue the search boxes.
 - A label that turns by more than about 30 degrees needs a reference of that side.
 
@@ -765,7 +766,7 @@ curl -X POST http://127.0.0.1:8100/api/generate/text-restore -H "Content-Type: a
 | Chatterbox Multilingual V3 (`chatterbox-multilingual-v3`, since 1.9.8) | a voice from a recording of a real person; 19 languages, among them Turkish, Dutch, Polish, Swedish, Danish, Norwegian, Finnish, Greek, Arabic, Hindi, Malay, Swahili | 3 s of speech in about 5 s per take; similarity to the real speaker 0.90–0.96 | MIT (the rating model WavLM-SV: CC BY-SA 3.0) |
 
 **Which one?** NVAI-open picks it for you by language and voice: a described voice → Qwen3-TTS; a recording of a real
-person with a language → Chatterbox; a language only Chatterbox speaks (Turkish …) → Chatterbox. Measured: the same real
+person with a language → Chatterbox; your own recording in the language of the text, if its accent stays → Qwen3-TTS; a language only Chatterbox speaks (Turkish …) → Chatterbox. Measured: the same real
 voice speaking English and German came out 0.90–0.96 similar with Chatterbox and 0.47–0.95 with Qwen3-TTS, and
 Chatterbox kept the speaker's pitch (139–162 Hz for a speaker at 152 Hz; Qwen3-TTS in German 200–218 Hz).
 
@@ -775,6 +776,18 @@ takes with a wrong word (often a name) move to the back. "Expression": calm, liv
 from a description, and every output carries an inaudible watermark (Perth) marking it as AI-generated. On a Radeon
 with ROCm it needs NVAI-open 1.9.10 or later (before, it stopped with `miopenStatusUnknownError`); times there are not
 measured yet.
+
+**Your own voice:** "record it yourself" takes it up in the browser: choose the language you speak and the microphone,
+read the suggested text aloud to the end (about ten seconds), listen and accept. "Accent or dialect" decides how it
+speaks later, for example in English lines:
+
+- **keep it:** sounds the way you speak in the recording. Qwen3-TTS speaks, guided by the text you read aloud, so record in
+  the language of your lines. In a test with four strong accents the accent stayed, and the voice was 0.93–0.97 similar to
+  the recording.
+- **remove it:** the sound of your voice, pronounced like a native speaker. Chatterbox speaks; the accent was almost gone in
+  the test, the similarity 0.79–0.88, because an accent is part of a voice.
+
+From an uploaded file and in languages that only Chatterbox speaks, a strong accent gets weaker even with "keep it".
 
 **Qwen3-TTS:** the voice comes from a description or from a recording:
 
@@ -888,8 +901,8 @@ censored ones (since 1.10.0).
 | Label | Models |
 |---|---|
 | uncensored | Chroma1-HD, Pony Diffusion V6 XL, NoobAI-XL, Illustrious XL, Wan 2.2 Rapid AIO Mega v12.2 NSFW |
-| partly censored | SDXL, RealVisXL V5.0, Z-Image, MOSS-Image, Kromoss, Wan 2.1 / 2.2 (also Rapid AIO Mega v12 and the fp16 versions) |
-| censored | Qwen-Image-2512, FLUX 3 Image Klein, Krea 2, FLUX.1 schnell |
+| partly censored | FLUX 3 Image Klein, SDXL, RealVisXL V5.0, Z-Image, MOSS-Image, Kromoss, Wan 2.1 / 2.2 (also Rapid AIO Mega v12 and the fp16 versions) |
+| censored | Qwen-Image-2512, Krea 2, FLUX.1 schnell |
 | filtering unknown | all others, such as Juggernaut XL, Qwen-Image 2.1, LongCat-Image, LTX-2.5, MiniMax H3 |
 
 **Check the license before you use a picture commercially:** NoobAI-XL forbids any commercial use, pictures included, and
@@ -959,7 +972,7 @@ Claude Code, use the MCP server ([CLAUDE_CODE.md](CLAUDE_CODE.md)). Over REST:
 | `POST /api/generate/image` (`/video`, `/audio`, `/speech`) | create a job; the answer has its `id` |
 | `GET /api/jobs/{id}` | `status` (`queued`, `running`, `done`, `error`, `cancelled`), `progress` 0–1, `stage` |
 | `GET /api/jobs/{id}/assets` | the results with `id`, `filename`, `url`, `meta` (seed, settings, `caption`) |
-| `POST /api/upload` | upload your own image (multipart, field `file`), e.g. as a reference |
+| `POST /api/upload` | upload your own image, video or sound (multipart, field `file`), e.g. as a reference |
 | `GET /files/{filename}` | the file |
 
 ```python

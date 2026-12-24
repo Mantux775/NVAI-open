@@ -301,7 +301,9 @@ OVERVIEW = (
         "there). If the face has to stay recognizable "
         "after a zoom out or a big move, give an end image made with flux3-klein-* and the same "
         "references (the last frame then matches it; a wider end image comes from outpaint, "
-        "FLUX ignored 'wider shot' when editing). Measured prompt traps: 'shouts' gives "
+        "FLUX ignored 'wider shot' when editing). Somebody walks in: start image without the "
+        "person, end image with them, 73 frames (with 97 everybody stood still halfway), then the "
+        "scene that starts with that end image; a straight cut makes a new person pop up. Measured prompt traps: 'shouts' gives "
         "grimaces ('says firmly in a rough, deep voice' is calmer); a gesture that may 'rise out "
         "of the frame' makes the camera follow it; for a fixed frame write 'Static camera, a "
         "locked-off medium shot; the framing stays exactly as in the first frame.' (it still "
@@ -357,8 +359,12 @@ OVERVIEW = (
         "Multilingual (MIT, since 1.9.8, 19 languages incl. Turkish, Dutch, Polish, Arabic, Hindi): measured 0.90-0.96 "
         "similar where Qwen3-TTS gave 0.47-0.95; it finds the best 10 s of the recording, renders 3 takes and returns "
         "them ranked (right words first, then similarity). You cannot listen: say so, let the user (a native speaker "
-        "for a foreign language) pick among the first two takes. Only take voices over from recordings whose speakers "
-        "agreed; Chatterbox marks every output with an inaudible watermark.\n\n"
+        "for a foreign language) pick among the first two takes. The user records their own voice in the app (since "
+        "1.10.1): Generate -> Speech, a voice scene, a character or the assistant -> 'record it yourself': spoken language, "
+        "microphone, a text to read; you cannot record for them, the file then shows up in list_assets or the project with "
+        "meta.recorded. accent='keep' (default) keeps the accent of such a recording if it is in the language of the text "
+        "(then Qwen3-TTS speaks with its words, 0.93-0.97 similar), 'remove' drops it (Chatterbox). Only take voices over "
+        "from recordings whose speakers agreed; Chatterbox marks every output with an inaudible watermark.\n\n"
         "TALKING PHOTO: talking_photo(image_asset_id, text=..., voice=...) or with audio_asset_id makes a portrait "
         "speak (TalkingHead through audio.cpp/Vulkan, any card, Apache-2.0): lips, head and blinking, the face put "
         "back into the photo, 25 fps with the sound. One face from the front, mouth closed; at most 30 s; 7.8 s of "
@@ -389,7 +395,8 @@ OVERVIEW = (
         "misses with a new seed, edit.conform; export only when the user asks, many cut themselves; versions for TikTok, Instagram and Facebook with a post text: "
         "studio_social_package (nothing is posted, only the user approves; subtitles from the spoken lines and the platforms' safe areas included, "
         "or studio_command text.subtitles alone). Voice scenes: the prompt is the spoken text, params voice (description), voice_from (a "
-        "scene id: same voice as its take; that scene is generated first), voice_asset_id/voice_text, language (code: 'en', 'de' ...); "
+        "scene id: same voice as its take; that scene is generated first), voice_asset_id/voice_text, accent (keep|remove, with a "
+        "recording, since 1.10.1), language (code: 'en', 'de' ...); "
         "a voice scene takes the length of its take. Characters (studio_command character.add): a LoRA for the look "
         "(from_lora=<LoRA id> makes one from a LoRA the user trained or added, with its picture, description and "
         "strength; variant={of: <card id>, ...} makes one from another card: the same person in other clothes, the same "
@@ -1599,6 +1606,7 @@ async def talking_photo(
     project_id: str | None = None,
     wait: bool = True,
     ignore_busy_gpu: bool = False,
+    accent: str = "keep",
 ) -> dict[str, Any]:
     """Makes a portrait photo speak: lips, a slight head movement and blinking matching a speech recording, the face put
     back into the original photo, 25 fps with the sound (TalkingHead by Ampixa through audio.cpp and Vulkan, Apache-2.0;
@@ -1622,6 +1630,7 @@ async def talking_photo(
         voice: With text: the voice in one sentence (as in generate_speech).
         voice_asset_id: With text: keep the voice of this recording instead (voice_text = its exact words).
         voice_text: The exact words of voice_asset_id.
+        accent: With voice_asset_id: "keep" (default) or "remove" the accent of the recording (as in generate_speech).
         language: Language of the text (auto, de, en, fr, es, it, pt, ru, zh, ja, ko).
         quality: "full" (default, the larger renderer) or "fast" (two to two and a half times as fast, slightly
             softer).
@@ -1662,7 +1671,7 @@ async def talking_photo(
     if not audio_asset_id and not text.strip():
         return {"ok": False, "error": "audio_asset_id, audio_path or text is required"}
     payload = {"image_asset_id": image_asset_id, "audio_asset_id": audio_asset_id, "text": text, "voice": voice,
-               "voice_asset_id": voice_asset_id, "voice_text": voice_text, "language": language, "quality": quality,
+               "voice_asset_id": voice_asset_id, "voice_text": voice_text, "accent": accent, "language": language, "quality": quality,
                "emotion": emotion, "head_motion": head_motion, "gestures": gestures, "seed": seed,
                "speech_model_id": speech_model_id, "model_id": model_id, "project_id": project_id}
     return await _generate("/api/generate/talking-photo", payload, ctx, wait=wait, ignore_busy_gpu=ignore_busy_gpu)
@@ -2067,8 +2076,9 @@ async def restore_product_text(
     replacement, LTX, Wan: the video VAE packs 16 x 16 px into one cell, so small letters cannot survive). No letters
     are generated: the printed surface is followed through the clip and the print from a sharp reference is laid onto
     the clip's own surface, as soft as the clip around it; a hand in front stays in front. A new video; the source
-    stays. CPU only, no models (runs next to GPU jobs); measured 1344 x 768, 124 frames in about 2 min. Videos up to
-    4K (frames kept as 8 bit, followed on a copy of about 1080p, the print laid on at full size).
+    stays. CPU only, no models (runs next to GPU jobs); measured 1344 x 768, 124 frames in about 1 min, 1440 x 2560 with
+    243 frames in ten shots in about 2 min. Videos up to 4K (frames kept as 8 bit, followed on a copy of about 1080p,
+    the print laid on at full size).
 
     Args:
         asset_id: The video (a result, a Studio take, an upload).
@@ -2078,10 +2088,12 @@ async def restore_product_text(
         soften: 1 = the print as soft as the clip around it (natural), 0 = sharp.
         project_id: A Studio project: the result goes into its folder.
         wait: False returns the job_id at once; then job_status(job_id, wait_s=600).
-        search_boxes: For small products the search misses or mistakes (a bottle next to a face): a rough box
-            around the product, one per shot, "frame: x0,y0,x1,y1" in pixels of the video, several separated by ";",
-            e.g. "30: 400,880,600,1110; 200: 300,1000,480,1300". The result's meta.text_restore.shot_list says per
-            shot whether the print was found ({a, b, found, kept, box}); a shot with found 0 and no box needs one.
+        search_boxes: Leave it empty first: small products are looked for the way the clip draws them in its other
+            shots. Only for shots the search missed or mistook: a rough box around the product, one per shot, "frame:
+            x0,y0,x1,y1" in pixels of the video, at most about six times the size of the label, several separated by ";",
+            e.g. "30: 400,880,600,1110; 200: 300,1000,480,1300". The result's meta.text_restore.shot_list says per shot
+            whether the print was found ({a, b, found, fit, kept, box}); a shot with found 0 and no box needs one, a
+            fit under 0.6 is unsure: look at that shot.
         replace: "label" (default, recommended) replaces the whole print area once per shot: no shimmer, no edges;
             "print only" lays patches around the print (the older way); "whole area" the whole marked area.
     """
@@ -2216,6 +2228,7 @@ async def generate_speech(
     cfg_weight: float | None = None,
     voice_start_s: float | None = None,
     voice_end_s: float | None = None,
+    accent: str = "keep",
 ) -> dict[str, Any]:
     """Speaks a text and returns the path of the WAV file(s). Two models, picked for you by language and voice:
 
@@ -2247,9 +2260,11 @@ async def generate_speech(
         voice_asset_id: Take the voice over from a recording: an audio, video or uploaded asset. Only recordings whose
             speakers agreed.
         voice_text: Qwen3-TTS: what is said in that recording, word for word (then the way of speaking is taken over
-            too). Chatterbox does not need it.
+            too). If the words do not match, only the sound of the voice is used and the take says so
+            (meta.voice_reference starts with "klang (Wortlaut"). Chatterbox does not need it.
         language: The language of the text: auto (Qwen3-TTS only), de, en, fr, es, it, pt, ru, zh, ja, ko, ar, da, el,
-            fi, hi, ms, nl, no, pl, sv, sw, tr. Always give it with a recording: it selects Chatterbox.
+            fi, hi, ms, nl, no, pl, sv, sw, tr. Always give it with a recording: it selects the model that matches the
+            voice best (Chatterbox; Qwen3-TTS to keep the accent of a recording the user made in the app).
         model_id: Force a model (qwen3-tts-1.7b, chatterbox-multilingual-v3); empty = the right one for language and
             voice.
         seed: For reproducible results (Chatterbox: takes use seed, seed+1, ...).
@@ -2259,12 +2274,16 @@ async def generate_speech(
         cfg_weight: Chatterbox: how closely it follows the sample and its pace, 0.5 (default), 0.3 with more expression.
         voice_start_s, voice_end_s: Chatterbox: use this excerpt of the recording instead of the automatically found
             best 10 s (e.g. a calm passage for a calm line).
+        accent: With voice_asset_id (since 1.10.1): "keep" (default) sounds the way the person speaks in the recording
+            (fully with one made in the app in the language of the text, weaker from an uploaded file), "remove" keeps
+            the sound of their voice and pronounces the text like a native speaker. For someone whose
+            English has an accent: ask which one they want, or make both and let them choose (ask_user_choice).
     """
     payload = {
         "text": text, "voice": voice, "voice_asset_id": voice_asset_id, "voice_text": voice_text,
         "language": language, "model_id": model_id, "seed": seed, "project_id": project_id, "takes": takes,
         "exaggeration": exaggeration, "cfg_weight": cfg_weight, "voice_start_s": voice_start_s,
-        "voice_end_s": voice_end_s,
+        "voice_end_s": voice_end_s, "accent": accent,
     }
     return await _generate("/api/generate/speech", payload, ctx)
 
@@ -3573,18 +3592,18 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
       project.update name, width, height, fps, video_quality ("dfr" = best: LTX-2.5 with DFR, MiniMax H3 in two
                     passes at 1080p; "standard" = faster; "draft" = only the first stage of each clip (LTX-2.5 at half
                     size), soft, with the real motion and sound, then studio_generate(final=True) finishes the same
-                    clips, since 1.10.0; a scene differs with params.quality, "draft" included), loras
+                    clips; a scene differs with params.quality, "draft" included), loras
                     [{model_id, strength}] = the look of the whole project (replaces the list): used by default in
                     every image and video scene whose model they fit, also in its start image; a scene switches one
                     off with params.loras_off [model_id]; style (id, see cast_generate) and style_text (own words) =
-                    the art style of the whole film (since 1.9.16): cards, start images and clips get it by themselves,
+                    the art style of the whole film: cards, start images and clips get it by themselves,
                     a scene differs with params.style (an id, or "none")
       character.add name, kind, facts {gender, age, ...} (cast_generate lists them per kind; character.update
                     changes only the named ones, null removes one), description, style_id, refs,
                     loras [{model_id, strength}] (the character's look; per scene the LoRAs that fit the
                     scene's model are used and their trigger words go in front of the prompt), and a voice like a
                     voice scene: voice (description), voice_from (a voice scene whose take is the reference),
-                    voice_asset_id + voice_text (a recording), language. Returns its id.
+                    voice_asset_id + voice_text (a recording), accent (keep|remove), language. Returns its id.
                     from_lora <LoRA id> (since 1.9.15) makes the character from a LoRA: name, strength and, if it was
                     trained in NVAI-open, main image and description; add a description with the colors otherwise.
                     variant {of: card id, mode: "same" | "match", change, look: card id} (since 1.10.0) makes it from
@@ -3682,7 +3701,9 @@ async def studio_start_image(project_id: str, scene_id: str, wait: bool = True,
     otherwise, also for two cards with different LoRAs, which would mix (params.cast_views {card id: [views]} picks the views, default close-up + main image for people). Their
     descriptions and trigger words go in front of the prompt. The image shows the beginning of the clip: sentences of the
     scene prompt that start with "Then ..." or "The camera ..." and those about sound stay out of it, so put what happens
-    only later into a "Then ..." sentence. When done, every variant is
+    only later into a "Then ..." sentence. If the story goes on in the same room, set params.same_place = true first (since
+    1.10.1): the image is made from the last frame of the scene before (same room, camera and light), and only cards that
+    are not in it yet are added. When done, every variant is
     measured (distance between the eyes at 1080 rows) and the one with the clean, larger face becomes the scene's
     params.image_asset_id: the first, unless its main face is under 40 px. Check the result with view_asset. If every
     face is too small, write the prompt closer (medium shot or closer, only the people the shot needs) and run it

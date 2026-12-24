@@ -1,0 +1,14 @@
+{
+  "title": "Your first scene",
+  "language": "en",
+  "voice": {"description": "A calm, friendly narrator with a warm voice, clear and unhurried"},
+  "music": "Soft warm acoustic piano with light strings, calm and hopeful, instrumental. BPM: 80.",
+  "link": "github.com/Mantux775/NVAI-open",
+  "private": [],
+  "lines": [
+    "This is NVAI-open. Let's make the first scene of a film.",
+    "I click into the picture row with the right button, choose a new video scene, and here it is.",
+    "On the right I write what happens, in my own words.",
+    "That's it. Have fun with your own film!"
+  ]
+}

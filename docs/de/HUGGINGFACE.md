@@ -30,6 +30,10 @@ Nötig sind nur die Repositorys der Modelle, die man laden will.
 Auf [huggingface.co/join](https://huggingface.co/join) registrieren. Das Konto ist kostenlos; Hugging Face
 schickt einen Link, mit dem man die E-Mail-Adresse bestätigt.
 
+**„418 – Something went wrong“** auf dieser Seite kommt von Hugging Face, vermutlich von der Bot-Prüfung vor der
+Registrierung. Versuch es über eine andere Verbindung, etwa den Hotspot deines Handys, oder später noch einmal. Bleibt es
+dabei, schreib an die Adresse, die auf der Seite steht, website@huggingface.co, mit der dort gezeigten Request ID.
+
 ## 2. Lizenz annehmen
 
 Die Modellseite aus der Tabelle angemeldet öffnen. Solange die Lizenz nicht angenommen ist, steht über der

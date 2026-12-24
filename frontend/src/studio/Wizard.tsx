@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, SPEECH_LANGUAGES, type Asset, type ModelInfo, type SongSeparation, type SpeechLanguage, type StudioCardRow, type StudioProject, type WizardModel, type WizardPlan, type WizardWay, type WizardWayId, type WizardRole } from '../api'
 import { hfGuideUrl } from '../components/GatedNotice'
 import { StylePicker, projectStyle, useStyles } from '../components/StylePicker'
+import { canKeepAccent } from '../components/VoiceRecorder'
 import { NumSlider } from '../components/NumSlider'
 import { LabelRect, PrintTips } from '../components/PrintRestore'
 import { fmtDuration } from '../components/HardwareInfo'
@@ -22,7 +23,7 @@ import { startRunsOf } from '../flow/studio/logic'
 import { CardFacts, factWords } from '../components/CardFacts'
 import { errorParts } from '../components/ErrorText'
 import { getLang, locale, t } from '../i18n'
-import { CastList, SeenChips, VOICES, VoiceBlock, blankFigure, canSpeak, figureName, figureReady, isSpeaker, mentions, newFigure, newVoice,
+import { CastList, SeenChips, VOICES, VoiceBlock, blankFigure, canSpeak, figureName, figureReady, isSpeaker, keepsVoice, mentions, newFigure, newVoice,
   recorded, voiceFixed, withFacts, type CastDraft, type Speaker, type VoiceId, type VoicePick, type VoiceSample } from './WizardCast'
 
 export type PathId = 'music' | 'oneshot' | 'print' | 'story' | 'scenario' | 'narration' | 'character' | 'face' | 'animation'
@@ -874,7 +875,10 @@ export function Wizard({ project, models, downloads, onClose, onOpenProject, onD
   const openDrafts = path.photo ? 0 : planned.filter((f) => f.from === 'new' && !f.chosen && !f.drafts.length).length
   const castPlan = JSON.stringify(planned.map((f) => (f.card ? { card: { project: f.card.project, id: f.card.id } } : f.lora ? { lora: f.lora.id } : {})))
   const withRef = !!path.print || planned.some((f) => f.from === 'new' && !!f.ref)
-  const allRecorded = speakers.length > 0 && speakers.every((x) => recorded(x.voice))
+  /** Eine Aufnahme spricht Chatterbox, außer ihr Akzent soll bleiben: Das kann nur Qwen3-TTS */
+  const keepsAccents = canKeepAccent(models, lang)
+  const byChatterbox = speakers.filter((x) => recorded(x.voice) && !(keepsAccents && keepsVoice(x.voice, lang)))
+  const allRecorded = speakers.length > 0 && byChatterbox.length === speakers.length
   const planBody = useMemo(() => ({
     format: portrait ? 'portrait' : 'landscape', quality, clips: JSON.parse(clipList), ...(inserting ? { project_id: project!.id } : {}),
     character: openDrafts, character_ref: withRef, cast: characterOn || !!path.print, figures: JSON.parse(castPlan), recording: allRecorded,
@@ -897,7 +901,7 @@ export function Wizard({ project, models, downloads, onClose, onOpenProject, onD
 
   /** Aufgaben, die dieses Video braucht */
   /** Nur ein Teil der Stimmen kommt aus einer Aufnahme: Deren Sätze spricht nicht das Modell der Zeile (Name oder '') */
-  const mixedVoices = !allRecorded && !choice.speech && lang !== 'auto' && plan?.models.speech?.family !== 'chatterbox' && speakers.some((x) => recorded(x.voice))
+  const mixedVoices = !allRecorded && !choice.speech && lang !== 'auto' && plan?.models.speech?.family !== 'chatterbox' && byChatterbox.length > 0
     ? plan?.options?.speech?.find((m) => m.family === 'chatterbox' && m.installed)?.name ?? '' : ''
   const usedRoles: WizardRole[] = ['image', 'video', ...(lines.length ? ['speech' as const] : []), ...(music && !path.song ? ['music' as const] : [])]
   /** Gewählte Modelle dieser Aufgaben, die noch nicht geladen sind */
@@ -1020,7 +1024,9 @@ export function Wizard({ project, models, downloads, onClose, onOpenProject, onD
   // Aufnahmen aus dem Verlauf erst, wenn es um den Ton geht
   useEffect(() => {
     if (step !== 'sound' || path.song) return
-    api.assetPage({ media: 'audio', limit: 60, offset: 0 }).then((list) => setRecords(list.filter((a) => a.kind === 'upload' || a.meta?.speech))).catch(() => {})
+    // Eigene Aufnahmen (seit 1.10.1) gehen nicht unter, auch wenn 60 neuere Dateien davor liegen
+    Promise.all([api.ownVoices().catch(() => []), api.assetPage({ media: 'audio', limit: 60, offset: 0 })])
+      .then(([own, list]) => setRecords([...own, ...list.filter((a) => !a.meta?.recorded && (a.kind === 'upload' || a.meta?.speech))])).catch(() => {})
   }, [step, path.song])
 
   /** Szenario (seit 1.6.0): Die KI schreibt das Drehbuch (POST /api/studio/scenario/plan): Einstellungen von 3 bis 5 s
@@ -1143,7 +1149,7 @@ export function Wizard({ project, models, downloads, onClose, onOpenProject, onD
   const voiceFields = (v: VoicePick, en: string, family?: string): Record<string, unknown> => {
     const none = { voice: '', voice_from: null, voice_asset_id: null, voice_text: '' }
     if (v.kind === 'card') return v.card ? { voice_card: { project: v.card.project, id: v.card.id } } : none
-    if (v.kind === 'recording' && v.asset) return { ...none, voice_asset_id: v.asset.id, voice_text: v.said.trim() }
+    if ((v.kind === 'recording' || v.kind === 'record') && v.asset) return { ...none, voice_asset_id: v.asset.id, voice_text: v.said.trim(), accent: v.accent ?? 'keep' }
     const sample = v.samples.find((x) => x.id === v.chosen)
     if (sample) return { ...none, voice_asset_id: sample.id, voice_text: sample.text }
     // Chatterbox kann keine Stimme nach Beschreibung, es spricht dann mit seiner eingebauten
@@ -1154,12 +1160,13 @@ export function Wizard({ project, models, downloads, onClose, onOpenProject, onD
     const pid = await ensureProject()
     const v = x.voice
     const [en] = v.kind === 'describe' ? await toEnglish([v.text]) : ['']
-    const own = v.kind === 'recording' ? { id: v.asset?.id, text: v.said.trim() } : v.kind === 'card' ? { id: v.card?.voice_asset_id, text: v.card?.voice_text ?? '' } : null
+    const own = v.kind === 'recording' || v.kind === 'record' ? { id: v.asset?.id, text: v.said.trim(), accent: v.accent }
+      : v.kind === 'card' ? { id: v.card?.voice_asset_id, text: v.card?.voice_text ?? '', accent: v.card?.accent } : null
     const model = plan?.models.speech
     const job = await api.generateSpeech({
       text: x.lines[0], language: lang, project_id: pid, takes: 1,
       // Eine echte Aufnahme spricht das Modell, das sie am treuesten trifft; der Server wählt es
-      ...(own?.id ? { voice_asset_id: own.id, voice_text: own.text, model_id: choice.speech ?? null }
+      ...(own?.id ? { voice_asset_id: own.id, voice_text: own.text, accent: own.accent ?? 'keep', model_id: choice.speech ?? null }
         : { voice: String(voiceFields(v, en, model?.family).voice ?? ''), model_id: model?.id ?? null }),
     })
     const [a] = await waitJob(job.id)
@@ -1859,8 +1866,8 @@ export function Wizard({ project, models, downloads, onClose, onOpenProject, onD
                 <li>{t('Foto: dieselbe Seite des Produkts, die im Video zur Kamera zeigt, scharf und gerade von vorn.', 'Photo: the same side of the product that faces the camera in the video, sharp and straight on.')}</li>
                 <li>{t('Startbilder: Sie entstehen mit dem Foto als Vorlage (FLUX 3); die Schrift darin muss noch nicht stimmen.', 'Start images: they are made with the photo as reference (FLUX 3); the lettering in them does not have to be right yet.')}</li>
                 <li>{t('Videos: Das Produkt bleibt groß im Bild, das Etikett zur Kamera, die Bewegung ruhig. Nichts verdeckt das Etikett.', 'Videos: the product stays large in the frame, the label towards the camera, the movement calm. Nothing covers the label.')}</li>
-                <li>{t('Druck: Nach jedem Clip legt NVAI den echten Druck auf (nur Prozessor, rund 2 min je 5 s in 720p). Der Clip mit Druck wird der gewählte Take, der alte bleibt.',
-                  'Print: after every clip NVAI puts the real print on (processor only, about 2 min per 5 s in 720p). The clip with the print becomes the chosen take, the old one stays.')}</li>
+                <li>{t('Druck: Nach jedem Clip legt NVAI den echten Druck auf (nur Prozessor, rund 1 min je 5 s in 720p). Der Clip mit Druck wird der gewählte Take, der alte bleibt.',
+                  'Print: after every clip NVAI puts the real print on (processor only, about 1 min per 5 s in 720p). The clip with the print becomes the chosen take, the old one stays.')}</li>
                 <li>{t('Prüfen: Im Studio zeigt die Leiste über dem Video je Einstellung grün (gefunden), orange (unsicher) oder rot (nicht gefunden). Bei Rot am Take „🏷️ Druck wiederherstellen“: ein grobes Rechteck um das Produkt ziehen, neu rechnen.',
                   'Check: in the Studio the bar above the video shows per shot green (found), orange (unsure) or red (not found). On red, use "🏷️ Restore print" at the take: drag a rough rectangle around the product and run it again.')}</li>
                 <li>{t('Erst danach exportieren.', 'Only then export.')}</li>
@@ -2071,11 +2078,12 @@ export function Wizard({ project, models, downloads, onClose, onOpenProject, onD
                     </select>
                   </label>
                   {speakers.map((x) => (
-                    <VoiceBlock key={x.key} speaker={x} builtIn={builtInVoice} language={lang} records={records} folder={projectFolder}
+                    <VoiceBlock key={x.key} speaker={x} builtIn={builtInVoice} keepsAccents={keepsAccents} language={lang} records={records} folder={projectFolder}
                       fixed={inserting && x.person?.card?.project === project!.id && x.person.card.voice}
-                      onChange={(patch) => setVoice(x.key, patch)} onSample={() => speakSample(x)} />
+                      onChange={(patch) => setVoice(x.key, patch)} onSample={() => speakSample(x)}
+                      onSpoken={(spoken) => { if (lang === 'auto') setLang(spoken as SpeechLanguage) }} />
                   ))}
-                  {speakers.some((x) => recorded(x.voice)) && lang === 'auto' && (
+                  {speakers.some((x) => recorded(x.voice) && x.voice.kind !== 'record') && lang === 'auto' && (
                     <p className="warn-text small">{t('Für eine eigene Aufnahme die Sprache der Sätze wählen: Dann spricht Chatterbox, das echte Stimmen deutlich treuer trifft.', 'For your own recording choose the language of the lines: then Chatterbox speaks, which matches real voices much more closely.')}</p>
                   )}
                   {speakers.some((x) => !voiceFixed(x.voice)) && (

@@ -53,8 +53,8 @@ Studio asks once when it starts and for every new project ("Don't show again" sw
    into the picture; the buttons under the text change who is seen. Next to the line you choose who speaks it: one of the
    characters or a narrator off screen.
 5. **Sound:** the language of the lines and a voice for everyone who speaks: a ready one, one in your own words, your own
-   recording (a file, the microphone or something from the history) or the voice of a card. "▶ Hear a sample" speaks the
-   first line before anything else is computed, and the sample you choose sets the voice. For the music 22 suggestions
+   voice through the microphone, a recording (a file or something from the history) or the voice of a card. "▶ Hear a
+   sample" speaks the first line before anything else is computed, and the sample you choose sets the voice. For the music 22 suggestions
    (the mood picks one) and a prompt field to change it or write your own.
 6. **Models:** the best models for your graphics card are preselected, with the expected time from the
    [hardware catalog](MODELS.md#your-hardware); you can pick another one for each task. If a model is missing, the
@@ -143,8 +143,8 @@ right-click menu).
 2. **Add scenes:** double-click a lane and write the prompt in the properties. Drag a scene to move it, drag its right
    edge to change its length. A new scene starts like one from the assistant (since 0.5.30, Mac 0.5.11): with the best
    downloaded model of its lane (LTX-2.5 for video, Qwen3-TTS for voices, Stable Audio 3 for music, Stable Audio Open
-   for sound effects), music as long as the film, sound effects 4 s. "Expand prompt" turns your idea,
-   in any language, into the English text of the scene: first what is seen, then "Then …" for what happens later, the
+   for sound effects), a video scene 5 s long, in a gap only up to the next scene, music as long as the film, sound
+   effects 4 s. "Expand prompt" turns your idea, in any language, into the English text of the scene: first what is seen, then "Then …" for what happens later, the
    camera and the sound; the chosen character cards are called "the boy" or "the mother" in it, their looks come from the
    cards (since 1.9.16). Notes under the properties name what often goes wrong: a clip too long for the graphics memory
    of the card, a character without a start image, a prompt not in English, a voice line under a video that makes
@@ -156,7 +156,10 @@ right-click menu).
    black bars); the better one becomes the start image, the other stays one click away. It shows the beginning of the
    clip: what happens only later goes into a sentence that starts with "Then …", which the picture leaves out (since
    1.9.16), like the sentences about the camera and the sound. That keeps a character or a
-   place the same across shots. Everything the clip is about belongs whole inside the start image: an object cut
+   place the same across shots. If the story goes on in the same room, tick **Same place as in Scene …** (since 1.10.1):
+   the start image is then made from the last frame of the scene before, with the same room, camera and light, and only
+   people who are not in it yet are added from their cards ([tutorial with pictures](tutorials/scenes.md)). So that somebody new
+   does not pop up at the cut, let them [walk in with a short scene of their own](tutorials/scenes.md#6-let-him-walk-in). Everything the clip is about belongs whole inside the start image: an object cut
    off by the frame edge gets invented by the video model as it moves into view. Camera sentences of the video prompt ("the camera is mounted on a steel arm …") stay
    out of the picture since 1.9.5, because FLUX drew the mount. For a shot that shows only part of a vehicle (a wheel,
    the hood, the window, the footwell), a card with the whole vehicle was pasted in as a miniature, and without the card
@@ -204,11 +207,12 @@ right-click menu).
    ([VIDEO_SWAP.md](VIDEO_SWAP.md)); the result is a new take. Where the video model melted the small print
    on a product, "🏷 Restore print" puts the real print from a sharp picture of the same product side back as a new
    take (drag a picture of the product from the media onto the field; for a photo, drag a rectangle over the label;
-   for a small product next to a face, drag a search box around it on the video,
+   where a small product was not found, drag a rough search box around it on the video,
    [details](MODELS.md#restoring-melted-product-print-since-130)). It runs on the CPU only, next to the graphics card.
    The properties of a scene or clip show what you need most; references and characters,
    options, "Recompute face", "Restore print" and the advanced settings (for a clip: trim and speed, transition,
-   scale) are folded, each with a one-line summary, and what you open stays open.
+   scale) are folded, each with a one-line summary, and what you open stays open. Next to the name of a clip, in
+   brackets, stands what it was rendered with (since 1.10.1): size, quality, model, steps, seed and LoRAs.
 5. **Conform**, then **edit:** with Selection (V) drag clips and their edges, with the Razor (C) click to cut; Ctrl+K
    cuts at the playhead. A right-click anywhere shows what you can do.
 6. **Export:** pick a format and click "Export". The video also lands in the History.
@@ -261,6 +265,10 @@ comes from:
 - **same as scene …:** the chosen take of another voice scene is the reference, together with its text. The scene
   waits until that one has a take. This keeps one speaker over many lines: in our test the lines stayed at a
   similarity of 0.99 to their reference.
+- **record it yourself:** your own voice through the microphone. Choose the language you speak and the microphone, read
+  the suggested text aloud to the end (about ten seconds), listen and accept. The recording is saved in the project folder
+  and can be used by every scene and character. "Accent or dialect" keeps your way of speaking or removes the accent
+  ([how](MODELS.md)). The microphone works in the browser on the computer NVAI-open runs on.
 - **from a recording:** an audio or video file of the project and the language. Chatterbox finds the best 10 seconds
   itself, makes three takes and puts the best one first. Without Chatterbox, Qwen3-TTS uses the first 20 s (three seconds
   are enough), and with the exact words of the recording it copies the way of speaking too. Only use recordings whose

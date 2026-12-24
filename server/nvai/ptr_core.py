@@ -6,6 +6,9 @@ image back onto it, with the clip's own lighting. numpy + OpenCV only (no ComfyU
 Coordinates: a homography H maps reference pixels (x, y, 1) to frame pixels. Images are float32 RGB in 0..1.
 """
 import math
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor, wait
 
 import cv2
 import numpy as np
@@ -105,7 +108,7 @@ class Reference:
         self.quad = _bbox_quad(track_mask)
         self.area = float(track_mask.sum())
         self.gray = _gray(self.img)
-        self._levels = {}
+        self._levels, self._kept = {}, {}
         # SIFT features at three sizes: the fine ones find a clean print, the coarse ones (box, picture, colour blocks)
         # still find it when the letters have melted
         self.sift = []
@@ -132,6 +135,27 @@ class Reference:
             self._levels[q] = (q, g, c, m)
         return self._levels[q]
 
+    def kept(self, key, make):
+        """What every look at a pose needs again of the reference itself (its blurred copies): made once."""
+        have = self._kept.get(key)
+        if have is None:
+            if len(self._kept) > 160:
+                self._kept.clear()
+            have = self._kept[key] = make()
+        return have
+
+    def lab(self, q, sigma):
+        return self.kept(("lab", q, round(sigma, 2)), lambda: cv2.cvtColor(
+            cv2.GaussianBlur(self._levels[q][2], (0, 0), sigma), cv2.COLOR_RGB2Lab))
+
+    def band(self, q, s1, s2, extra):
+        return self.kept(("band", q, round(s1, 2), round(s2, 2), extra),
+                         lambda: _dog(self._levels[q][1], s1, s2, extra))
+
+
+def _dog(img, s1, s2, extra=0.0):
+    return cv2.GaussianBlur(img, (0, 0), math.hypot(s1, extra)) - cv2.GaussianBlur(img, (0, 0), math.hypot(s2, extra))
+
 
 # ------------------------------------------------------------------------------------------------ finding and following
 def plausible(H, ref, frame_shape):
@@ -150,28 +174,38 @@ def plausible(H, ref, frame_shape):
     return min(sides) >= 4 and max(sides) / min(sides) < 15
 
 
-def detect(ref, frame_gray_u8, search_mask=None, ratio=0.8, enough=40):
+def _features(frame_gray_u8, search_mask, f):
+    """SIFT features of a frame at `f` of its size: (points in pixels of the frame, descriptors), or None."""
+    fh, fw = frame_gray_u8.shape[:2]
+    fg = frame_gray_u8 if f == 1.0 else cv2.resize(frame_gray_u8, (round(fw * f), round(fh * f)),
+                                                   interpolation=cv2.INTER_AREA)
+    sm = None if search_mask is None else cv2.resize(search_mask, (fg.shape[1], fg.shape[0]),
+                                                     interpolation=cv2.INTER_NEAREST)
+    kp, desc = cv2.SIFT_create(nfeatures=8000, contrastThreshold=0.02).detectAndCompute(fg, sm)
+    if desc is None or len(kp) < 8:
+        return None
+    return np.float32([k.pt for k in kp]) / f, desc.astype(np.uint8)       # whole numbers: a quarter of the memory
+
+
+def detect(ref, frame_gray_u8, search_mask=None, ratio=0.8, enough=40, features=None):
     """Find the reference in a frame with SIFT + RANSAC, from fine to coarse (full, half and a third of the frame size
-    against the reference at three sizes). Returns the plausible candidates [(inliers, H)], best first."""
+    against the reference at three sizes). Returns the plausible candidates [(inliers, H)], best first. features: a
+    function f -> the frame's features at that size, when they are kept for more than one reference."""
     found = []
-    sift = cv2.SIFT_create(nfeatures=8000, contrastThreshold=0.02)
     matcher = cv2.BFMatcher(cv2.NORM_L2)
     fh, fw = frame_gray_u8.shape[:2]
     for f in (1.0, 0.5, 0.33):
-        fg = frame_gray_u8 if f == 1.0 else cv2.resize(frame_gray_u8, (round(fw * f), round(fh * f)),
-                                                         interpolation=cv2.INTER_AREA)
-        sm = None if search_mask is None else cv2.resize(search_mask, (fg.shape[1], fg.shape[0]),
-                                                          interpolation=cv2.INTER_NEAREST)
-        kp, desc = sift.detectAndCompute(fg, sm)
-        if desc is None or len(kp) < 8:
+        have = features(f) if features else _features(frame_gray_u8, search_mask, f)
+        if have is None:
             continue
+        pts, desc = have[0], have[1].astype(np.float32)
         for s, rkp, rdesc in ref.sift:
             pairs = matcher.knnMatch(rdesc, desc, k=2)
             good = [p[0] for p in pairs if len(p) == 2 and p[0].distance < ratio * p[1].distance]
             if len(good) < 8:
                 continue
             src = np.float32([rkp[g.queryIdx].pt for g in good]) / s
-            dst = np.float32([kp[g.trainIdx].pt for g in good]) / f
+            dst = pts[[g.trainIdx for g in good]]
             H, inl = cv2.findHomography(src, dst, cv2.RANSAC, 4.0, maxIters=5000, confidence=0.999)
             if H is not None and plausible(_norm(H), ref, (fh, fw)):
                 found.append((int(inl.sum()), _norm(H)))
@@ -186,13 +220,13 @@ def _scale_of(H, ref):
     return math.sqrt(max(cv2.contourArea(q), 1.0) / max(cv2.contourArea(ref.quad), 1.0))
 
 
-def _in_front(tpl_rgb, rect_rgb, msk, sigma, threshold=28.0):
+def _in_front(tpl_rgb, rect_rgb, msk, sigma, threshold=28.0, tpl_lab=None):
     """Mask without what is in front of the print (a hand, a finger): judged by colour at a coarse blur, where melted
     and sharp letters average out to the same thing. Text and edges stay in, they are what the alignment needs."""
     inside = msk > 0
     if inside.sum() < 64:
         return msk
-    a = cv2.cvtColor(cv2.GaussianBlur(tpl_rgb, (0, 0), sigma), cv2.COLOR_RGB2Lab)
+    a = tpl_lab if tpl_lab is not None else cv2.cvtColor(cv2.GaussianBlur(tpl_rgb, (0, 0), sigma), cv2.COLOR_RGB2Lab)
     b = cv2.cvtColor(cv2.GaussianBlur(rect_rgb, (0, 0), sigma), cv2.COLOR_RGB2Lab)
     d = b - a
     d -= np.median(d[inside], axis=0)              # the clip's light and colour cast is not "in front"
@@ -243,20 +277,20 @@ def verify(ref, frame_rgb, H, max_px=60000):
     rect = cv2.warpPerspective(frame_rgb, M, (tpl.shape[1], tpl.shape[0]),
                                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
     rg = _gray(rect)
-    m = _in_front(tpl_rgb, rect, msk, max(2.0, 0.012 * math.sqrt(msk.sum()))) > 0
     size = math.sqrt(float(msk.sum()))
+    front = max(2.0, 0.012 * size)
+    m = _in_front(tpl_rgb, rect, msk, front, tpl_lab=ref.lab(q, front)) > 0
     s1, s2 = max(0.8, 0.008 * size), max(2.5, 0.035 * size)
-
-    def dog(img, extra=0.0):
-        return cv2.GaussianBlur(img, (0, 0), math.hypot(s1, extra)) - cv2.GaussianBlur(img, (0, 0), math.hypot(s2, extra))
-    br = dog(rg)
-    e_r = float((br[m] ** 2).mean())
-    best = -1.0
+    b = _dog(rg, s1, s2)[m]
+    e_r = float((b ** 2).mean())
+    b = b - b.mean()
+    b_b, best = float((b * b).sum()), -1.0
     for extra in (0.0, 1.5, 3.0, 5.0):
-        bt = dog(tpl, extra)
-        a, b = bt[m] - bt[m].mean(), br[m] - br[m].mean()
-        best = max(best, float((a * b).sum() / (math.sqrt((a * a).sum() * (b * b).sum()) + 1e-9)))
-        if float((bt[m] ** 2).mean()) <= 1.5 * e_r:
+        a = ref.band(q, s1, s2, extra)[m]
+        e_t = float((a ** 2).mean())
+        a = a - a.mean()
+        best = max(best, float((a * b).sum() / (math.sqrt(float((a * a).sum()) * b_b) + 1e-9)))
+        if e_t <= 1.5 * e_r:
             break
     return best
 
@@ -265,8 +299,10 @@ def verify(ref, frame_rgb, H, max_px=60000):
 # in a montage a plain white bathrobe reached a layout fit of 0.35-0.39 with only 1.1-1.7 times the fine detail of the
 # print blurred 5 px more; real print had 8 to 170 times. A heavily melted print can have as little as 2.1-2.8 (fit
 # 0.59-0.72), so only fits below PRESENT_FIT are checked. The second look (the product as the clip draws it, as soft
-# as the clip) checks every find: a cheek fitted 0.64 but had 2.1 against it, the real bottles 60-107.
+# as the clip) checks every find: skin and cloth of the right colour fitted up to 0.76 but had 1.8 to 9 against it, the
+# real bottles 60 to 128.
 PRESENT_MIN = 3.0
+PRESENT_CLIP = 15.0                            # with the product as the clip draws it (as soft as the clip)
 PRESENT_FIT = 0.5
 
 
@@ -295,13 +331,53 @@ def _chroma(img, H, ref, px=40000):
     return np.median(lab[:, 1:], axis=0)
 
 
-def _colour_ok(ref, frame_rgb, H):
-    if getattr(ref, "_chroma", None) is None:
-        ref._chroma = _chroma(None, None, ref)
-    c = _chroma(frame_rgb, H, ref)
-    if ref._chroma is None or c is None:
-        return True
-    return float(np.hypot(*(c - ref._chroma))) <= CHROMA_MAX
+def _ground(ref):
+    """The label's own colour (median a/b) and about 400 points of the reference inside its mask to compare it at."""
+    if getattr(ref, "_ground", None) is None:
+        s = min(1.0, math.sqrt(40000 / max(ref.area, 1.0)))
+        m = cv2.warpPerspective(ref.mask.astype(np.float32), np.diag([s, s, 1.0]),
+                                (max(8, round(ref.w * s)), max(8, round(ref.h * s))), flags=cv2.INTER_AREA) > 0.5
+        y, x = np.nonzero(cv2.erode(m.astype(np.uint8), np.ones((5, 5), np.uint8)))
+        step = max(1, len(x) // 400)
+        pts = np.float32(np.stack([x[::step], y[::step]], 1) / s).reshape(-1, 1, 2)
+        ref._ground = (_chroma(None, None, ref) if len(x) >= 20 else None, pts)
+    return ref._ground
+
+
+def _colour_ok(ref, frame_rgb, H, room=1.0):
+    want, c = _ground(ref)[0], _chroma(frame_rgb, H, ref)
+    return want is None or c is None or float(np.hypot(*(c - want))) <= CHROMA_MAX * room
+
+
+def _colour_pattern(ref, frame_rgb, H, side=160.0):
+    """The print's colours (a blue bar, gold letters) at their places inside the label: (correlation of a/b with the
+    reference, share of its strength), or None for a print without colours. Independent of how soft the picture is,
+    so it proves a print that has hardly any fine detail left: in two montages 0.50 to 1.00 at the right places, at most
+    0.30 on hair, skin and cloth whose folds fitted the layout by up to 0.78."""
+    s = side / math.sqrt(max(ref.area, 1.0))
+    D, size = np.diag([s, s, 1.0]), (max(8, round(ref.w * s)), max(8, round(ref.h * s)))
+
+    def bands(img):
+        ab = cv2.cvtColor(np.clip(img, 0, 1).astype(np.float32), cv2.COLOR_RGB2LAB)[..., 1:]
+        wide = cv2.GaussianBlur(ab, (0, 0), 18.0)
+        return [cv2.GaussianBlur(ab, (0, 0), sg) - wide for sg in (1.5, 3.0, 5.0)]
+    have = getattr(ref, "_pattern", None)
+    if have is None:
+        m = cv2.resize(ref.mask.astype(np.float32), size, interpolation=cv2.INTER_AREA) > 0.5
+        m = cv2.erode(m.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+        have = ref._pattern = (m, [b[m] - b[m].mean(0) for b in bands(cv2.resize(ref.img, size,
+                                                                                  interpolation=cv2.INTER_AREA))])
+    m, own = have
+    if m.sum() < 200 or math.sqrt(float((own[0] ** 2).sum(1).mean())) < 2.0:
+        return None
+    best = (-1.0, 0.0)
+    there = cv2.warpPerspective(frame_rgb, D @ np.linalg.inv(H), size, flags=cv2.INTER_AREA,
+                                borderMode=cv2.BORDER_REPLICATE)
+    for a, b in zip(own, bands(there)):
+        b = b[m] - b[m].mean(0)
+        ab, aa = float((a * b).sum()), float((a * a).sum())
+        best = max(best, (ab / math.sqrt(aa * float((b * b).sum()) + 1e-9), ab / max(aa, 1e-9)))
+    return best
 
 
 def print_present(ref, frame_rgb, H, max_px=60000):
@@ -314,22 +390,21 @@ def print_present(ref, frame_rgb, H, max_px=60000):
     M = H @ np.linalg.inv(np.diag([q, q, 1.0]))
     rect = cv2.warpPerspective(frame_rgb, M, (tpl.shape[1], tpl.shape[0]),
                                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
-    m = _in_front(tpl_rgb, rect, msk, max(2.0, 0.012 * math.sqrt(msk.sum()))) > 0
+    size = math.sqrt(float(msk.sum()))
+    front = max(2.0, 0.012 * size)
+    m = _in_front(tpl_rgb, rect, msk, front, tpl_lab=ref.lab(q, front)) > 0
     if m.sum() < 64:
         return 0.0
-    size = math.sqrt(float(msk.sum()))
     s1, s2 = max(0.8, 0.008 * size), max(2.5, 0.035 * size)
-
-    def dog(img, extra=0.0):
-        return cv2.GaussianBlur(img, (0, 0), math.hypot(s1, extra)) - cv2.GaussianBlur(img, (0, 0), math.hypot(s2, extra))
-    e_r = float((dog(_gray(rect))[m] ** 2).mean())
-    e_t = float((dog(tpl, 5.0)[m] ** 2).mean())
+    e_r = float((_dog(_gray(rect), s1, s2)[m] ** 2).mean())
+    e_t = float((ref.band(q, s1, s2, 5.0)[m] ** 2).mean())
     return e_r / max(e_t, 1e-12)
 
 
-def refine_layout(ref, frame_rgb, H, evals=90, start=(0.03, 0.03, 3.0, 0.04, 0.03, 0.03)):
+def refine_layout(ref, frame_rgb, H, evals=90, start=(0.03, 0.03, 3.0, 0.04, 0.03, 0.03), value=None):
     """When ECC cannot work (very soft pictures): pattern search over shift, angle, size, then aspect and shear,
-    maximizing verify() directly. Returns (H, verify value)."""
+    maximizing verify() directly (or value(H)). Returns (H, that value)."""
+    value = value or (lambda Hx: verify(ref, frame_rgb, Hx))
     q = _project(H, ref.quad)
     c = q.mean(0)
     size = math.sqrt(max(cv2.contourArea(q.astype(np.float32)), 1.0))
@@ -347,7 +422,7 @@ def refine_layout(ref, frame_rgb, H, evals=90, start=(0.03, 0.03, 3.0, 0.04, 0.0
         return _norm(T2 @ M @ T1 @ H)
 
     best_p = np.zeros(6)
-    best_v = verify(ref, frame_rgb, H)
+    best_v = value(H)
     steps = np.array(start, np.float64)
     n = 0
     for active in ((0, 1, 2, 3), (0, 1, 2, 3, 4, 5)):
@@ -361,7 +436,7 @@ def refine_layout(ref, frame_rgb, H, evals=90, start=(0.03, 0.03, 3.0, 0.04, 0.0
                     Hn = make(p)
                     if not (plausible(Hn, ref, frame_rgb.shape) and quad_ok(Hn, ref)):
                         continue
-                    v = verify(ref, frame_rgb, Hn)
+                    v = value(Hn)
                     n += 1
                     if v > best_v + 1e-4:
                         best_v, best_p, moved = v, p, True
@@ -398,7 +473,8 @@ def ecc_refine(ref, frame_rgb, H, levels=(0.5, 1.0), blur=(2.0, 1.2), iters=30, 
         rect = cv2.warpPerspective(frame_rgb, M, (tpl.shape[1], tpl.shape[0]),
                                    flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
         rg = _gray(rect)
-        m = _in_front(tpl_rgb, rect, msk, max(2.0, 0.012 * math.sqrt(msk.sum())))
+        front = max(2.0, 0.012 * math.sqrt(msk.sum()))
+        m = _in_front(tpl_rgb, rect, msk, front, tpl_lab=ref.lab(q, front))
         # as soft as the clip: extra blur on the reference until its fine detail matches the frame's
         e_r, extra = _band_energy(rg, m), 0.0
         for x in (0.0, 1.0, 2.0, 3.5, 5.5):
@@ -496,82 +572,190 @@ def frame_motion(prev_u8, cur_u8, mask, init=None, max_side=320):
     return _norm(np.linalg.inv(S) @ W @ S)
 
 
-def coarse_search(ref, frame_rgb, keep=4, tiny=False):
-    """Last resort when SIFT finds nothing (print melted and the frame blurred): slide the blurred print over a small
-    copy of the frame at many sizes and angles (normalized correlation). Small products (a bottle held next to a face)
-    are searched on a larger copy, so the print still has some 50 to 110 pixels there; tiny=True also searches labels
-    of 2-4 % of the frame (a bottle of 57 px in a 1932 px frame fell through all the other sizes). Returns
-    [(score, H, side)], best first: the best `keep` of each size range (their scores are not comparable)."""
-    out = []
-    levels = [(220.0, np.geomspace(0.25, 1.3, 12), 5.0, (1.0,)),
-              (440.0, np.geomspace(0.125, 0.25, 4)[:-1], 7.5, (1.0, 0.75)),
-              (880.0, np.geomspace(0.05, 0.125, 5)[:-1], 7.5, (1.0, 0.75))]
-    if tiny:
-        levels.append((1760.0, np.geomspace(0.02, 0.05, 5)[:-1], 7.5, (1.0, 0.75)))
-    for side, fracs, step, aspects in levels:
-        out += [(sc, H, side) for sc, H in _coarse_level(ref, frame_rgb, side, fracs, step, aspects)[:keep]]
-    out.sort(key=lambda c: -c[0])
-    return out
+def _band(img):
+    """Text blocks and lines, without the slow light and colour of the surface."""
+    return cv2.GaussianBlur(img, (0, 0), 0.8) - cv2.GaussianBlur(img, (0, 0), 3.5)
+
+
+class _Level:
+    """One frame at one size, and the reference's print to slide over it."""
+
+    def __init__(self, ref, frame_rgb, side):
+        fh, fw = frame_rgb.shape[:2]
+        self.f = min(1.0, side / max(fh, fw))
+        self.pic = _band(cv2.resize(_gray(frame_rgb), (max(8, round(fw * self.f)), max(8, round(fh * self.f))),
+                                    interpolation=cv2.INTER_AREA))
+        self.x0, self.y0 = [int(v) for v in ref.quad[0]]
+        x1, y1 = [int(v) for v in ref.quad[2]]
+        self.crop, self.mask = ref.gray[self.y0:y1, self.x0:x1], ref.mask[self.y0:y1, self.x0:x1]
+        self._cut, self._spec = {}, None
+        self.ref, self.frame, self._ab = ref, frame_rgb, None
+
+    def right_colour(self, H, room):
+        """Could the label at H be the product by its own colour? Like _colour_ok, but at 400 points of the small copy:
+        for the hundreds of places of a search."""
+        want, pts = _ground(self.ref)
+        if want is None:
+            return True
+        h, w = self.pic.shape
+        if self._ab is None:
+            small = cv2.resize(self.frame, (w, h), interpolation=cv2.INTER_AREA)
+            small = small.astype(np.float32) / (255.0 if small.dtype == np.uint8 else 1.0)
+            self._ab = cv2.cvtColor(np.clip(small, 0.0, 1.0), cv2.COLOR_RGB2LAB)[..., 1:]
+        x, y = np.rint(cv2.perspectiveTransform(pts, np.diag([self.f, self.f, 1.0]) @ H)[:, 0]).astype(np.int64).T
+        ok = (x >= 0) & (y >= 0) & (x < w) & (y < h)
+        if 2 * ok.sum() < len(ok):
+            return False
+        return float(np.hypot(*(np.median(self._ab[y[ok], x[ok]], axis=0) - want))) <= CHROMA_MAX * room
+
+    def _everywhere(self, tr, mr):
+        """cv2.matchTemplate(picture, tr, TM_CCOEFF_NORMED, mask=mr) over the whole picture, with the picture's spectra
+        computed only once: hundreds of sizes and angles are slid over the same picture."""
+        ph, pw = self.pic.shape
+        size = (cv2.getOptimalDFTSize(ph), cv2.getOptimalDFTSize(pw))
+
+        def spectrum(a):
+            big = np.zeros(size, np.float32)
+            big[:a.shape[0], :a.shape[1]] = a
+            return cv2.dft(big, nonzeroRows=a.shape[0])
+        if self._spec is None:
+            mid = self.pic - float(self.pic.mean())
+            self._spec = spectrum(mid), spectrum(mid * mid)
+        if tr is None:
+            return None
+        n = float(mr.sum())
+        t = (tr - float((tr * mr).sum()) / n) * mr
+        T, M = spectrum(t), spectrum(mr)
+        h, w = ph - tr.shape[0] + 1, pw - tr.shape[1] + 1
+        a, b, c = [cv2.idft(cv2.mulSpectrums(P, Q, 0, conjB=True), flags=cv2.DFT_SCALE | cv2.DFT_REAL_OUTPUT)[:h, :w]
+                   for P, Q in ((self._spec[0], T), (self._spec[0], M), (self._spec[1], M))]
+        var = c - b * b / n
+        return a / np.sqrt(np.maximum(var, 1e-9) * max(float((t * t).sum()), 1e-9)) * (var > 1e-6 * max(var.max(), 1e-9))
+
+    def slide(self, frac, asp, ang, peaks=1, near=None, least=24):
+        """The print at `frac` of the picture's longer side, its width times `asp`, turned by `ang` degrees:
+        [(score, H, (x, y) of its middle in the picture)], the best `peaks` places. near: (x, y, radius) to look."""
+        ch, cw = self.crop.shape
+        s = frac * max(self.pic.shape) / math.hypot(cw, ch)
+        tw, th = max(8, round(cw * s * asp)), max(8, round(ch * s))    # asp < 1: a bottle turned a little
+        if math.hypot(tw, th) < least:              # too few pixels to say anything
+            return []
+        if (tw, th) not in self._cut:
+            self._cut[(tw, th)] = (_band(cv2.resize(self.crop, (tw, th), interpolation=cv2.INTER_AREA)),
+                                   cv2.resize(self.mask, (tw, th), interpolation=cv2.INTER_AREA))
+        t0, m0 = self._cut[(tw, th)]
+        R = cv2.getRotationMatrix2D((tw / 2, th / 2), ang, 1.0)
+        c, si = abs(R[0, 0]), abs(R[0, 1])
+        W2, H2 = int(th * si + tw * c) + 2, int(th * c + tw * si) + 2
+        R[0, 2] += W2 / 2 - tw / 2
+        R[1, 2] += H2 / 2 - th / 2
+        ox, oy, pic = 0, 0, self.pic
+        if near is not None:
+            ox, oy = max(0, int(near[0] - W2 / 2 - near[2])), max(0, int(near[1] - H2 / 2 - near[2]))
+            pic = pic[oy:int(near[1] + H2 / 2 + near[2]) + 2, ox:int(near[0] + W2 / 2 + near[2]) + 2]
+        if W2 >= pic.shape[1] or H2 >= pic.shape[0]:
+            return []
+        tr = cv2.warpAffine(t0, R, (W2, H2), flags=cv2.INTER_LINEAR)
+        mr = (cv2.warpAffine(m0, R, (W2, H2), flags=cv2.INTER_LINEAR) > 0.5).astype(np.float32)
+        if mr.sum() < 30:
+            return []
+        try:
+            res = self._everywhere(tr, mr) if near is None else cv2.matchTemplate(pic, tr, cv2.TM_CCOEFF_NORMED, mask=mr)
+        except cv2.error:
+            return []
+        res = np.nan_to_num(res, nan=-1.0, posinf=-1.0, neginf=-1.0)
+        A = np.array([[1, 0, -self.x0], [0, 1, -self.y0], [0, 0, 1]], np.float64)
+        F = np.diag([1 / self.f, 1 / self.f, 1.0]) @ np.eye(3)
+        turn = np.vstack([R, [0, 0, 1]]) @ np.diag([tw / cw, th / ch, 1.0]) @ A
+        out = []
+        for _ in range(peaks):
+            _, mx, _, (lx, ly) = cv2.minMaxLoc(res)
+            if mx <= 0.0:
+                break
+            T = np.array([[1, 0, lx + ox], [0, 1, ly + oy], [0, 0, 1]], np.float64)
+            out.append((float(mx), _norm(F @ T @ turn), (lx + ox + W2 / 2, ly + oy + H2 / 2)))
+            r = max(2, int(0.35 * min(W2, H2)))
+            res[max(0, ly - r):ly + r + 1, max(0, lx - r):lx + r + 1] = -1.0
+        return out
+
+
+def _one_per_place(found, ref, most=None):
+    """Neighbouring sizes and angles find the same spot: only the best one of each place. found: (score, H, ...)."""
+    kept, places = [], []
+    for c in sorted(found, key=lambda c: -c[0]):
+        q = _project(c[1], ref.quad)
+        m, r = q.mean(0), 0.35 * math.sqrt(max(cv2.contourArea(q.astype(np.float32)), 1.0))
+        if all(np.linalg.norm(m - m2) > max(r, r2) for m2, r2 in places):
+            kept.append(c)
+            places.append((m, r))
+            if most and len(kept) >= most:
+                break
+    return kept
+
+
+def _in_turn(f, xs):
+    return [f(x) for x in xs]
+
+
+def _coarse_level(ref, frame_rgb, side, fracs, step, aspects=(1.0,), twice=False, room=None, each=_in_turn):
+    """All sizes, widths and angles over the frame at `side` pixels. twice: first on a smaller copy with several places
+    each, then only around the best 60 places at full size. Smaller by half at most, and never so small that the
+    label's diagonal falls below 42 px: seven labels of 78 to 137 px in a frame of 1932 px came 1st to 3rd of about 100
+    places that way, at 30 px four of them came 10th or later. room: leaves out what has another colour. each: maps a
+    function over a list, several at a time."""
+    level = _Level(ref, frame_rgb, side)
+    tries = [(fr_, as_, an_) for fr_ in fracs for as_ in aspects for an_ in np.arange(-60.0, 60.1, step)]
+    if not twice:
+        level._everywhere(None, None)              # the picture's spectra first, once for all
+        found = [c + ((),) for cs in each(lambda tr: level.slide(*tr), tries) for c in cs]
+        return [(sc, H) for sc, H, *_ in _one_per_place(found, ref)]
+    firsts = {fr_: _Level(ref, frame_rgb, min(side, max(side / 2, 42.0 / fr_))) for fr_ in fracs}
+    for first in firsts.values():
+        first._everywhere(None, None)
+        first.right_colour(np.eye(3), 1.0)
+
+    def places(tr):
+        first = firsts[tr[0]]
+        return [c + (tr, level.f / first.f) for c in first.slide(*tr, peaks=3, least=16)
+                if room is None or first.right_colour(c[1], room)]
+
+    def closer(place):
+        _, _, (x, y), (fr_, as_, an_), up = place
+        return [c for ds in (0.93, 1.0, 1.07) for da in (-step / 2, 0.0, step / 2)
+                for c in level.slide(fr_ * ds, as_, an_ + da, near=(x * up, y * up, 5.0 * up))]
+    found = [c for cs in each(places, tries) for c in cs]
+    fine = [c for cs in each(closer, _one_per_place(found, ref, 60)) for c in cs]
+    return [(sc, H) for sc, H, *_ in _one_per_place(fine, ref)]
+
+
+# Picture side for the search, sizes of the print (its diagonal as a share of the longer side), steps in degrees, widths,
+# in two steps? Big products first. The last level (a bottle of 57 px in a 1932 px frame) only with the product as
+# the clip draws it: the sharp reference finds hair and walls there. Sizes 12 % apart: 26 % apart, a size in between
+# lost a fifth of its score and came 50th.
+_SEARCH = ((220.0, np.geomspace(0.25, 1.3, 12), 5.0, (1.0,), False),
+           (440.0, np.geomspace(0.125, 0.25, 7)[:-1], 7.5, (1.0, 0.75), False),
+           (880.0, np.geomspace(0.05, 0.125, 9)[:-1], 7.5, (1.0, 0.75), True),
+           (1760.0, np.geomspace(0.03, 0.05, 5)[:-1], 7.5, (1.0, 0.75), True))
+
+
+def coarse_search(ref, frame_rgb, keep=4, tiny=False, sizes=None, room=None, each=_in_turn):
+    """When SIFT finds nothing (print melted, the frame blurred): slide the blurred print over a small copy of the
+    frame at many sizes and angles (normalized correlation), small products on a larger copy. sizes: the label's
+    smallest and largest size in pixels (known from a search box). room: only places of the product's own colour. Yields
+    (side, [(score, H)]) from big to small products, the best `keep` places each (the scores of different sides are not
+    comparable)."""
+    x0, y0, x1, y1 = [float(v) for v in (*ref.quad[0], *ref.quad[2])]
+    per = math.sqrt((x1 - x0) * (y1 - y0)) / math.hypot(x1 - x0, y1 - y0) * max(frame_rgb.shape[:2])
+    for side, fracs, step, aspects, twice in _SEARCH[:4 if tiny else 3]:
+        if sizes is not None:
+            fracs = [f for f in fracs if 0.8 * sizes[0] <= f * per <= 1.2 * sizes[1]]
+        if len(fracs):
+            yield side, _coarse_level(ref, frame_rgb, side, fracs, step, aspects, twice, room, each)[:keep]
 
 
 # a product found only by the coarse search on a large copy (small in the frame) must fit at least this well: in
 # a busy frame hair, a wall or a neck reach a layout fit of 0.5
 SMALL_FIT = 0.6
-
-
-def _coarse_level(ref, frame_rgb, side, fracs, step, aspects=(1.0,)):
-    fh, fw = frame_rgb.shape[:2]
-    f = min(1.0, side / max(fh, fw))
-
-    def band(img):   # text blocks and lines, not the slow light and colour of the surface
-        return cv2.GaussianBlur(img, (0, 0), 0.8) - cv2.GaussianBlur(img, (0, 0), 3.5)
-
-    small = band(cv2.resize(_gray(frame_rgb), (round(fw * f), round(fh * f)), interpolation=cv2.INTER_AREA))
-    x0, y0 = [int(v) for v in ref.quad[0]]
-    x1, y1 = [int(v) for v in ref.quad[2]]
-    crop, cmask = ref.gray[y0:y1, x0:x1], ref.mask[y0:y1, x0:x1]
-    ch, cw = crop.shape
-    found = []
-    for frac, asp in [(fr_, as_) for fr_ in fracs for as_ in aspects]:
-        s = frac * max(small.shape) / math.hypot(cw, ch)
-        tw, th = max(8, round(cw * s * asp)), max(8, round(ch * s))   # asp < 1: a bottle turned a little
-        if math.hypot(tw, th) < 24:                 # too few pixels to say anything
-            continue
-        t0 = band(cv2.resize(crop, (tw, th), interpolation=cv2.INTER_AREA))
-        m0 = cv2.resize(cmask, (tw, th), interpolation=cv2.INTER_AREA)
-        for ang in np.arange(-60.0, 60.1, step):
-            R = cv2.getRotationMatrix2D((tw / 2, th / 2), ang, 1.0)
-            c, si = abs(R[0, 0]), abs(R[0, 1])
-            W2, H2 = int(th * si + tw * c) + 2, int(th * c + tw * si) + 2
-            R[0, 2] += W2 / 2 - tw / 2
-            R[1, 2] += H2 / 2 - th / 2
-            if W2 >= small.shape[1] or H2 >= small.shape[0]:
-                continue
-            tr = cv2.warpAffine(t0, R, (W2, H2), flags=cv2.INTER_LINEAR)
-            mr = (cv2.warpAffine(m0, R, (W2, H2), flags=cv2.INTER_LINEAR) > 0.5).astype(np.float32)
-            if mr.sum() < 30:
-                continue
-            try:
-                res = cv2.matchTemplate(small, tr, cv2.TM_CCOEFF_NORMED, mask=mr)
-            except cv2.error:
-                continue
-            res = np.nan_to_num(res, nan=-1.0, posinf=-1.0, neginf=-1.0)
-            _, mx, _, loc = cv2.minMaxLoc(res)
-            A = np.array([[1, 0, -x0], [0, 1, -y0], [0, 0, 1]], np.float64)
-            S = np.diag([tw / cw, th / ch, 1.0])
-            Rm = np.vstack([R, [0, 0, 1]])
-            T = np.array([[1, 0, loc[0]], [0, 1, loc[1]], [0, 0, 1]], np.float64)
-            F = np.diag([1 / f, 1 / f, 1.0])
-            found.append((float(mx), _norm(F @ T @ Rm @ S @ A)))
-    found.sort(key=lambda c: -c[0])
-    # one candidate per place: neighbouring sizes and angles find the same spot
-    kept = []
-    for sc, H in found:
-        q = _project(H, ref.quad)
-        c, r = q.mean(0), 0.35 * math.sqrt(max(cv2.contourArea(q.astype(np.float32)), 1.0))
-        if all(np.linalg.norm(c - c2) > max(r, r2) for _, _, c2, r2 in kept):
-            kept.append((sc, H, c, r))
-    return [(sc, H) for sc, H, _, _ in kept]
 
 
 def _from_mask(mask, ref):
@@ -601,7 +785,8 @@ def shots(frames, threshold=0.045, same=0.0004):
     those must get exactly the same pose, or the print slides while the picture stands. Returns (shots, dup_of)."""
     n, fh, fw = frames.shape[:3]
     size = (256, max(8, round(256 * fh / fw)))
-    small = [cv2.resize(_gray(f), size, interpolation=cv2.INTER_AREA) for f in frames]
+    unit = 255.0 if frames.dtype == np.uint8 else 1.0
+    small = [_gray(cv2.resize(f, size, interpolation=cv2.INTER_AREA).astype(np.float32) / unit) for f in frames]
     diff = [0.0] + [float(np.abs(small[t] - small[t - 1]).mean()) for t in range(1, n)]
     cuts = [t for t in range(1, n) if diff[t] > threshold]
     edges = [0] + cuts + [n]
@@ -612,14 +797,375 @@ def shots(frames, threshold=0.045, same=0.0004):
     return [(a, b) for a, b in zip(edges[:-1], edges[1:]) if b > a], dup_of
 
 
+# A find in a shot is only sure from this fit on. Below it the find is a first guess that has to stand up to the
+# product as the clip itself draws it (fit, print, colour): in an H3 montage a wall fitted 0.47 and hair 0.39 inside
+# a rough search box, while the small bottle next to them was the right place.
+SURE = 0.6
+# From this fit on a shot found by the sharp print's details is a yardstick for the others. A weaker one (a soft little
+# label, a handful of matching points) is itself judged by the product as the clear shots draw it: as a yardstick, one
+# such shot sat 3 % beside the clip's print and took all the other small ones 3-5 % along with it.
+SOLID = 0.7
+
+
+class NotFound(RuntimeError):
+    """The reference was found in no shot of the clip."""
+
+
+class _Stopped(Exception):
+    """Raised inside a worker when the caller has stopped the run."""
+
+
+def _side_by_side(jobs, workers, tick, stop):
+    """Run the jobs next to each other (OpenCV works outside Python's lock) and return their results in order.
+    tick() is called in the caller's own thread meanwhile: progress bars and "cancel" belong to that thread."""
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        fs = [pool.submit(j) for j in jobs]
+        try:
+            while True:
+                left = wait(fs, timeout=0.25)[1]
+                tick()
+                if not left or any(f.done() and f.exception() is not None for f in fs):
+                    break
+        except BaseException:
+            stop.set()
+            raise
+        finally:
+            if stop.is_set() or any(f.done() and not f.cancelled() and f.exception() is not None for f in fs):
+                stop.set()
+                for f in fs:
+                    f.cancel()
+    for f in fs:                                   # the real error first, not a worker that was only told to stop
+        if not f.cancelled() and f.exception() is not None and not isinstance(f.exception(), _Stopped):
+            raise f.exception()
+    return [f.result() for f in fs]
+
+
+def _workers(n_jobs, workers):
+    if workers:
+        return max(1, min(int(workers), n_jobs))
+    return max(1, min(n_jobs, (os.cpu_count() or 4) // 2, 8))
+
+
+class Frames:
+    """The clip for the search: float pictures of at most `pixels`, made one by one when they are asked for. A clip of
+    1440 x 2560 with 243 frames took 11 GB as floats; as 8-bit frames it takes 2.7 GB, and this adds next to nothing."""
+
+    def __init__(self, frames, pixels=0):
+        n, h, w = frames.shape[:3]
+        k = min(1.0, math.sqrt(pixels / float(w * h))) if pixels else 1.0
+        self.size = (max(16, round(w * k / 2) * 2), max(16, round(h * k / 2) * 2)) if k < 1.0 else (w, h)
+        self.shape = (n, self.size[1], self.size[0], 3)
+        self.scale = (self.size[0] / w, self.size[1] / h)
+        self._frames, self._mine = frames, threading.local()
+        self.features = {}                                     # (frame, size, box) -> SIFT features, see _Shot.matches
+
+    def __len__(self):
+        return self.shape[0]
+
+    def __getitem__(self, t):
+        if t < 0 or t >= self.shape[0]:
+            raise IndexError(t)
+        have = self._mine.__dict__.setdefault("have", {})      # each thread keeps its last three
+        if t not in have:
+            f = self._frames[t]
+            if self.size != (f.shape[1], f.shape[0]):
+                f = cv2.resize(f, self.size, interpolation=cv2.INTER_AREA)
+            f = f.astype(np.float32) / 255.0 if f.dtype == np.uint8 else np.ascontiguousarray(f, np.float32)
+            while len(have) >= 3:
+                have.pop(next(iter(have)))
+            have[t] = f
+        return have[t]
+
+
+class _Shot:
+    """One shot of the clip and one reference: finds the print in it and follows it from there."""
+
+    def __init__(self, frames, ref, s0, s1, masks=None, box=None, stop=None, at=None, each=_in_turn):
+        """box: the user's rough box, drawn in frame `at`. each: maps a function over a list, several at a time."""
+        self.frames, self.ref, self.s0, self.s1, self.at = frames, ref, s0, s1, at
+        self.fh, self.fw = frames.shape[1:3]
+        self.masks, self.user_box, self.stop, self.each = masks, box, stop, each
+        self._g, self._boxes = {}, {}
+
+    def look(self):
+        if self.stop is not None and self.stop.is_set():
+            raise _Stopped()
+
+    def g8(self, t):
+        if t not in self._g:
+            self._g[t] = _u8(_gray(self.frames[t]))
+        return self._g[t]
+
+    def mask(self, t):
+        if self.masks is None:
+            return None
+        m = np.asarray(self.masks[min(t, len(self.masks) - 1)]) > 0.5
+        if not m.any():
+            return None
+        if m.shape != (self.fh, self.fw):
+            m = cv2.resize(m.astype(np.uint8), (self.fw, self.fh), interpolation=cv2.INTER_NEAREST) > 0
+        return m
+
+    def box(self, t):
+        """Where to look in frame t: (x0, y0, x1, y1, size of the box, smallest, largest label in it), or None = the
+        whole frame. The user's rough box, a quarter larger on every side; without one the product mask's box."""
+        if t not in self._boxes:
+            b = None
+            if self.user_box is not None:
+                x0, y0, x1, y1 = self.user_box
+                size, lo, hi, room = math.sqrt(max((x1 - x0) * (y1 - y0), 1.0)), 0.15, 2.5, 0.25
+            else:
+                m = self.mask(t)
+                if m is None:
+                    self._boxes[t] = None
+                    return None
+                ys, xs = np.nonzero(m)
+                x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+                size, lo, hi, room = math.sqrt(float(m.sum())), 0.2, 1.4, 0.1
+            gx, gy = room * (x1 - x0), room * (y1 - y0)
+            b = (max(0, int(x0 - gx)), max(0, int(y0 - gy)), min(self.fw, int(x1 + gx)), min(self.fh, int(y1 + gy)))
+            self._boxes[t] = b + (size, lo, hi) if b[2] - b[0] >= 16 and b[3] - b[1] >= 16 else None
+        return self._boxes[t]
+
+    def small(self, t, H):
+        """Much smaller than the user's box. A box drawn generously around bottle, cap and hand had labels of 0.22 to
+        0.27 of its size, but a tiny copy of the whole print on a piece of the label (the logo) can fit too (0.70):
+        a small find has to fit clearly, and only counts where nothing bigger does."""
+        b = self.box(t) if self.user_box is not None else None
+        return b is not None and cv2.contourArea(_project(H, self.ref.quad).astype(np.float32)) < (0.3 * b[4]) ** 2
+
+    def in_box(self, t, H):
+        """Inside the box, and of a size that goes with it."""
+        b = self.box(t)
+        if b is None:
+            return True
+        q = _project(H, self.ref.quad)
+        c, size = q.mean(0), math.sqrt(max(cv2.contourArea(q.astype(np.float32)), 1.0))
+        return b[0] <= c[0] <= b[2] and b[1] <= c[1] <= b[3] and b[5] * b[4] <= size <= b[6] * b[4]
+
+    def search_mask(self, t):
+        b = self.box(t)
+        if self.user_box is not None and b is not None:
+            m = np.zeros((self.fh, self.fw), np.uint8)
+            m[b[1]:b[3], b[0]:b[2]] = 1
+            return m
+        m = self.mask(t)
+        return None if m is None else cv2.dilate(m.astype(np.uint8), np.ones((25, 25), np.uint8))
+
+    def matches(self, t):
+        """detect() in frame t. The frame's own features are kept: every other reference looks at them again."""
+        box = self.box(t) if self.user_box is not None else None
+
+        def features(f):
+            key = (t, f, box)
+            if key not in self.frames.features:
+                self.frames.features[key] = _features(self.g8(t), self.search_mask(t), f)
+            return self.frames.features[key]
+        return detect(self.ref, self.g8(t), features=features)
+
+    def settle(self, t, H, deep=False):
+        """Best pose near H in frame t: ECC (fast, precise on normal pictures), checked with verify(); on soft
+        pictures, where ECC fails or makes it worse, the direct pattern search. Returns (H, fit)."""
+        self.look()
+        ref, frame = self.ref, self.frames[t]
+        v0 = verify(ref, frame, H)
+        Hr, c = ecc_refine(ref, frame, H, max_dev=0.25)
+        v = verify(ref, frame, Hr) if c > 0 else -1.0
+        if v0 >= v:
+            Hr, v = H, v0
+        if v < 0.6 or deep:
+            Hs_, vs = refine_layout(ref, frame, Hr, evals=90 if deep else 40)
+            if vs > v:
+                Hr, v = Hs_, vs
+        return Hr, v
+
+    def looks_right(self, t, H, fit):
+        """Print and colour like the reference's (used with the product as the clip draws it as the reference). A shot
+        much softer than the others has hardly any fine detail left (1.0 to 1.8 where a sharp one has 60 to 128, less
+        than skin and cloth): there the print's own colours prove it, and without colours a clear fit on a big label
+        (what fits by chance is small: 39 to 59 px in frames of 1932). Returns 0 = no, 1 = yes, 2 = proved by colours."""
+        frame = self.frames[t]
+        if not _colour_ok(self.ref, frame, H):
+            return 0
+        there, colours = print_present(self.ref, frame, H), _colour_pattern(self.ref, frame, H)
+        if there >= 0.8 and colours is not None and colours[0] >= 0.45 and colours[1] >= 0.15:
+            return 2
+        if there >= PRESENT_CLIP:
+            return int(colours is None or colours[0] >= 0.35)
+        size = math.sqrt(max(cv2.contourArea(_project(H, self.ref.quad).astype(np.float32)), 1.0))
+        return int(there >= 0.8 and colours is None and fit >= 0.75 and size >= 0.15 * math.sqrt(self.fw * self.fh))
+
+    def coarse(self, t, strict):
+        """Candidates of the coarse search in frame t, size by size: yields (small product?, [(score, H)]). Inside a
+        box small means small for the box, however few pixels it has."""
+        b, frame = self.box(t), self.frames[t]
+        if b is None:
+            for side, found in coarse_search(self.ref, frame, keep=6 if strict else 3, tiny=strict,
+                                             room=1.5 if strict else None, each=self.each):
+                yield side > 220.0, found
+            return
+        T = np.array([[1, 0, b[0]], [0, 1, b[1]], [0, 0, 1.0]])
+        crop = np.ascontiguousarray(frame[b[1]:b[3], b[0]:b[2]])
+        for _, found in coarse_search(self.ref, crop, keep=6, tiny=True, sizes=(b[5] * b[4], b[6] * b[4]),
+                                      each=self.each):
+            found = [(sc, _norm(T @ H)) for sc, H in found]
+            for is_small in (False, True):
+                yield is_small, [f for f in found if self.small(t, f[1]) == is_small]
+
+    def find(self, min_confidence, strict=False, quick=False, again=False):
+        """Where the print is found best in this shot: (fit, frame, H, how), or None. Candidates from several frames
+        (SIFT, else a coarse search over sizes and angles, else the product mask), each settled; the best fit wins.
+        quick: SIFT only. again: SIFT has found nothing here before, only the rest."""
+        ref, frames, s0, s1 = self.ref, self.frames, self.s0, self.s1
+        self.proved = False                        # found, and its colours prove it: nothing more to look for
+        best = (-1.0, None, None, "")
+
+        def in_turn(ts):                           # the frame the box was drawn in first: there it is right
+            return ([] if self.at is None else [self.at]) + [t for t in sorted(set(ts)) if t != self.at]
+        look_at = [] if again else in_turn([s0, s1 - 1] + list(range(s0, s1, max(1, (s1 - s0) // 8))))
+        seen = {}
+        for i, t in enumerate(look_at):
+            if t not in seen:                      # the first one alone (often enough), then two, then all the others
+                more = look_at[i:i + max(1, 2 * i)]
+                seen.update(zip(more, self.each(self.matches, more)))
+            near = seen[t][:3]
+            for (inl, _), (Hr, v) in zip(near, self.each(lambda c: self.settle(t, c[1]), near)):
+                if v > best[0] and self.in_box(t, Hr) and (v >= SMALL_FIT or not self.small(t, Hr)):
+                    proof = self.looks_right(t, Hr, v) if strict else 1
+                    if proof:
+                        best = (v, t, Hr, f"SIFT, {inl} matching points")
+                        self.proved |= proof == 2 and v >= SURE
+            if best[0] >= SURE:
+                break
+        if not quick and (best[0] < min_confidence or (strict and best[0] < SURE)):
+            big, small = (-1.0, None, None, ""), (-1.0, None, None, "")
+            for t in in_turn([s0, (s0 + s1) // 2, s1 - 1]):
+                for is_small, found in self.coarse(t, strict):
+                    found = [(score, H) for score, H in found
+                             if plausible(H, ref, (self.fh, self.fw)) and self.in_box(t, H)
+                             and not (strict and not _colour_ok(ref, frames[t], H, 1.5))]     # not the product's colour
+                    settled = self.each(lambda c: self.settle(t, c[1], deep=True), found)
+                    for (score, _), (Hr, v) in zip(found, settled):
+                        if v < min_confidence or not self.in_box(t, Hr):
+                            continue
+                        proof = self.looks_right(t, Hr, v) if strict else 1
+                        if not proof:
+                            continue                # the clip's own product has its print and colour: not a wall
+                        if v < PRESENT_FIT and print_present(ref, frames[t], Hr) < PRESENT_MIN:
+                            continue                # a flat surface (cloth, wall, a cheek) that only lines up
+                        if not is_small:
+                            if v > big[0]:
+                                big = (v, t, Hr, f"coarse search {score:.2f}")
+                        elif v >= max(min_confidence, 0.5 if strict else SMALL_FIT) and v > small[0]:
+                            # small in a busy frame: a clear fit (the second look also checks print and colour)
+                            small = (v, t, Hr, f"coarse search {score:.2f}, small")
+                        self.proved |= proof == 2 and v >= SURE
+                    if big[0] >= 0.75 or small[0] >= 0.75 or self.proved:       # clear: no need to look for smaller ones
+                        break
+                if big[0] >= (0.75 if strict else SURE) or small[0] >= 0.75 or self.proved:
+                    break
+            # A big product that fits comes first: a small match only wins where nothing big fits, or by a clear
+            # margin (in a soft close-up some small detail can fit about as well as the blurred print itself).
+            pick = big if big[0] >= min_confidence and small[0] < big[0] + 0.15 else max(small, big, key=lambda c: c[0])
+            if pick[0] > best[0]:
+                best = pick
+        if not quick and best[0] < min_confidence and self.masks is not None:
+            areas = [0.0 if self.mask(t) is None else float(self.mask(t).sum()) for t in range(s0, s1)]
+            t = s0 + int(np.argmax(areas))
+            Hm = _from_mask(self.mask(t), ref) if max(areas) > 0 else None
+            if Hm is not None and plausible(Hm, ref, (self.fh, self.fw)):
+                Hr, v = self.settle(t, Hm, deep=True)
+                if v > best[0] and (self.looks_right(t, Hr, v) if strict else
+                                    v >= PRESENT_FIT or print_present(ref, frames[t], Hr) >= PRESENT_MIN):
+                    best = (v, t, Hr, "product mask")
+        return best if best[1] is not None and best[0] >= min_confidence else None
+
+    def follow(self, anchor, H0, c0, min_confidence, Hs, conf, rel, count, ways=(1, -1)):
+        """From the anchor frame to the ends of the shot (ways: 1 = its last frame, -1 = its first). The print moves as
+        the picture does (measured, 0.2 to 0.3 px of noise per frame); every fifth frame, and any that fits worse, is
+        fitted to the reference again. The exact poses come later (_anchor_follow). Returns the frame where the print
+        turned out to be somewhere else than followed so far (and fits clearly better there), or None."""
+        ref, size = self.ref, (self.fh, self.fw)
+        Hs[anchor], conf[anchor] = H0, c0
+        count()
+        moved = None
+        for step in ways:
+            H, t, fitted = H0, anchor + step, c0
+            while self.s0 <= t < self.s1:
+                self.look()
+                prev, cur = self.g8(t - step), self.g8(t)
+                qm = _quad_mask(H, ref, size)
+                Hd = lk_delta(prev, cur, qm)
+                Hp = _norm(Hd @ H) if Hd is not None else H
+                if not plausible(Hp, ref, size):
+                    Hp = H
+                Md = frame_motion(prev, cur, qm, Hd)    # how the picture moved, kept as frame t-1 -> t
+                if Md is not None:
+                    rel[t if step == 1 else t + 1] = Md if step == 1 else _norm(np.linalg.inv(Md))
+                    if abs(t - anchor) % 5:
+                        Hq = _norm(Md @ H)
+                        c = verify(ref, self.frames[t], Hq)
+                        if c >= max(0.5, fitted - 0.04) and plausible(Hq, ref, size):
+                            Hs[t], conf[t], H = Hq, c, Hq
+                            count()
+                            t += step
+                            continue
+                Hr, c = self.settle(t, Hp)
+                # a hand moving over the print can drag the flow estimate along: also start from the last position
+                if c < 0.6 and np.abs(_project(Hp, ref.quad) - _project(H, ref.quad)).max() > 2.0:
+                    Hr2, c2 = self.settle(t, H)
+                    if c2 > c:
+                        Hr, c = Hr2, c2
+                # look again with SIFT now and then and whenever the fit drops: following frame by frame can slowly
+                # slide into a wrong pose that still fits halfway (a shear keeps horizontal lines of text in place)
+                if c < 0.5 or abs(t - anchor) % 10 == 0:
+                    sm = cv2.dilate(_quad_mask(Hp, ref, size, shrink=-0.6), np.ones((31, 31), np.uint8))
+                    for _, Hn in detect(ref, cur, sm)[:2]:     # its own mask each time: nothing to keep
+                        Hn, cn = self.settle(t, Hn)
+                        if cn > c + 0.02:
+                            qn, qo = _project(Hn, ref.quad), _project(Hr, ref.quad)
+                            gap = np.linalg.norm(qn.mean(0) - qo.mean(0))
+                            if cn >= SURE and cn > c0 + 0.1 and \
+                                    gap > 0.3 * math.sqrt(max(cv2.contourArea(qn.astype(np.float32)), 1.0)):
+                                moved = t
+                            Hr, c = Hn, cn
+                if not plausible(Hr, ref, size):
+                    Hr, c = Hp, 0.0
+                Hs[t], conf[t], fitted = Hr, c, c
+                H = Hr if c >= min_confidence else Hp
+                count()
+                t += step
+        return moved
+
+
 def track(frames, ref_img, track_mask=None, product_masks=None, start_corners="", start_frame=0, smooth=1.0,
-          min_confidence=0.35, split_shots=True, progress=None, log=print, follow="anchor", regions=None):
-    """Follow the reference print through the clip, shot by shot. Returns a dict for render()."""
+          min_confidence=0.35, split_shots=True, progress=None, log=print, follow="anchor", regions=None, workers=0,
+          pixels=2_100_000, before=None):
+    """Follow the reference print through the clip, shot by shot. Returns a dict for render().
+    frames: uint8 or float32 0..1. pixels: the search works on pictures of at most this size (about 1080p); boxes,
+    corners and the poses returned are in pixels of the clip. workers: threads (0 = half the processor's, at most 8), shared by
+    the shots and by the small steps inside a shot, so a clip of one single shot uses them all as well. before: the
+    result of an earlier run on the same clip, reference and settings: the shots it found stay as they are unless their
+    search box has changed, so one more box takes seconds, not minutes.
+
+    The order matters. First the shots where the sharp reference is recognised by its details. From those the product
+    as this clip draws it (as soft, as melted, in the clip's colours) is the reference for all the others, and a find
+    there has to have its print and its colour: in an H3 montage a wall, hair and a bathrobe fitted the sharp
+    reference by 0.39 to 0.62 while the small bottle next to them was the right place."""
+    with ThreadPoolExecutor(max_workers=_workers(10 ** 6, workers)) as helpers:
+        return _track(helpers, frames, ref_img, track_mask, product_masks, start_corners, start_frame, smooth,
+                      min_confidence, split_shots, progress, log, follow, regions, workers, pixels, before)
+
+
+def _track(helpers, frames, ref_img, track_mask, product_masks, start_corners, start_frame, smooth, min_confidence,
+           split_shots, progress, log, follow, regions, workers, pixels, before):
     n, fh, fw = frames.shape[:3]
     auto = track_mask is None
     if auto:
         track_mask = product_mask(ref_img)
     ref = Reference(ref_img, track_mask)
+    clip = Frames(frames, pixels)
+    kx, ky = clip.scale
     parts, dup_of = shots(frames)
     if not split_shots:
         parts = [(0, n)]
@@ -630,57 +1176,193 @@ def track(frames, ref_img, track_mask=None, product_masks=None, start_corners=""
         log(f"Product Text Restore: {n_dup} frames repeat the one before (they keep its pose)")
     Hs, conf = [None] * n, [0.0] * n
     rel = [None] * n                               # how the picture moved from frame t-1 to t
-    done = [0]
-    missing = []
+    done, stop, lock = [0], threading.Event(), threading.Lock()
     regions = {int(k): tuple(float(x) for x in v) for k, v in (regions or {}).items()}
-    for s0, s1 in parts:
-        corners = start_corners if start_corners.strip() and s0 <= start_frame < s1 else ""
-        box = next((regions[f] for f in sorted(regions) if s0 <= f < s1), None)
-        try:
-            _track_shot(frames, ref, s0, s1, product_masks, corners, start_frame, min_confidence, Hs, conf, done,
-                        progress, log, rel, region=box)
-        except LookupError:
-            if len(parts) == 1:
-                raise RuntimeError("The reference was not found in the clip. Check that the reference shows the same "
-                                   "product side, or connect product_masks (e.g. from SAM) or give start_corners "
-                                   "(four corners of the print in the first frame: top-left, top-right, "
-                                   "bottom-right, bottom-left).")
-            missing.append((s0, s1))
-    # Second look at the shots where it was not found (a small bottle next to a face): with the product as this clip
-    # draws it, taken from the shots where it was found, melted and tinted the same way.
-    # A shot found this way joins the sources at once: a bottle next to a face is most like another one next to a
-    # face (smallest products first), not like the close-ups found by the first look.
-    remaining = list(missing)
-    while remaining:
-        clip_refs = _clip_references(frames, ref, Hs, conf, parts, remaining, track_mask)
-        hit = None
-        for s0, s1 in remaining:
+    at_of = {(s0, s1): next((f for f in sorted(regions) if s0 <= f < s1), None) for s0, s1 in parts}
+    boxes = {p: regions.get(f) for p, f in at_of.items()}
+    box_of = {p: b and (b[0] * kx, b[1] * ky, b[2] * kx, b[3] * ky) for p, b in boxes.items()}
+    kept, vain, tried = {}, set(), set()           # shots taken over; searched in vain before, with these frames
+    if before is not None and [tuple(p) for p in before["shots"]] == parts and "boxes" in before:
+        tried = set(before["sources"])
+        for p, rep in zip(parts, before["report"]):
+            if before["boxes"][p] == boxes[p]:
+                if rep["found"]:
+                    kept[p] = rep
+                else:
+                    vain.add(p)
+        if len(kept) + len(vain) == len(parts):
+            return before
+        for a, b in kept:
+            for t in range(a, b):
+                H = before["H"][t]
+                Hs[t] = None if H is None else _norm(np.diag([kx, ky, 1.0]) @ H)
+                conf[t], rel[t] = before["conf"][t], before["motion"][t]
+            done[0] += b - a
+        log(f"Product Text Restore: {len(kept)} of {len(parts)} shots taken over from the last run")
+    todo = [p for p in parts if p not in kept]
+    how_of = {}                                    # shot -> (fit, frame, how it was found)
+
+    def count():
+        with lock:
+            done[0] += 1
+
+    def tick():
+        if progress:
+            progress(min(done[0], n), n)
+
+    def run(job, todo):
+        return _side_by_side([lambda p=p: job(p) for p in todo], _workers(len(todo), workers), tick, stop)
+
+    def each(f, xs):
+        def one(x):
+            if stop.is_set():
+                raise _Stopped()
+            return f(x)
+        return list(helpers.map(one, xs)) if len(xs) > 1 else [f(x) for x in xs]
+
+    def shot(part, r):
+        return _Shot(clip, r, part[0], part[1], product_masks, box_of[part], stop, at_of[part], each)
+
+    def by_details(part):
+        s0, s1 = part
+        if start_corners.strip() and s0 <= start_frame < s1:
+            t = int(min(max(start_frame, s0), s1 - 1))
+            q = parse_corners(start_corners) * np.float32([kx, ky])
+            H, c = shot(part, ref).settle(t, _norm(cv2.getPerspectiveTransform(ref.quad, q)), deep=True)
+            return c, t, H, "start_corners"
+        return shot(part, ref).find(min_confidence, quick=True)
+
+    def by_search(part):                           # by_details has looked at its details already
+        if finds[part] is not None and finds[part][3] != "start_corners":
+            return finds[part]
+        return shot(part, ref).find(min_confidence, again=finds[part] is None)
+
+    def sure_ones():
+        return [p for p in todo if finds[p] is not None and (finds[p][0] >= SURE or finds[p][3] == "start_corners")]
+
+    def follow_shots(items, tell=count):
+        def way(job):                              # a shot's two ways do not need each other
+            (part, (c, t, H, _), r), step = job
+            return shot(part, r).follow(t, H, c, min_confidence, Hs, conf, rel, tell, (step,))
+        moved = run(way, [(item, step) for item in items for step in (1, -1)])
+        again = []
+        for item, up, down in zip(items, moved[::2], moved[1::2]):
+            t = up if down is None else down
+            if t is not None:                      # found somewhere else on the way: from there again, both ways
+                again.append((item[0], (conf[t], t, Hs[t], ""), item[2]))
+        if again and tell is count:
+            follow_shots(again, lambda: None)
+
+    finds = dict(zip(todo, run(by_details, todo)))
+    for f in finds.values():
+        if f is not None and f[3] == "start_corners" and f[0] < min_confidence:
+            log(f"Product Text Restore: start_corners fit only {f[0]:.2f}; check the corner order (top-left, "
+                f"top-right, bottom-right, bottom-left of the print)")
+    searched = False
+    if not sure_ones() and not kept:               # nothing recognised by its details: search sizes and angles
+        rest = [p for p in todo if finds[p] is None or finds[p][0] < SURE]
+        for p, f in zip(rest, run(by_search, rest)):
+            if f is not None and (finds[p] is None or f[0] > finds[p][0]):
+                finds[p] = f
+        searched = True
+    if not any(finds.values()) and not kept:
+        raise NotFound("The reference was not found in the clip. Check that the reference shows the same product "
+                       "side, or give a rough box around the product (search_boxes), masks of the product "
+                       "(product_masks, e.g. from SAM) or start_corners (the four corners of the print in one "
+                       "frame: top-left, top-right, bottom-right, bottom-left).")
+    sure = sure_ones()
+    if not sure and not kept:                      # a print melted everywhere: no yardstick in this clip to check with
+        sure = [p for p in todo if finds[p] is not None]
+        log(f"Product Text Restore: no clear fit in this clip, the best is {max(finds[p][0] for p in sure):.2f}: "
+            f"check the tracking preview")
+    solid = [p for p in sure if finds[p][0] >= SOLID or finds[p][3] == "start_corners"]
+    weak = [p for p in sure if p not in solid] if solid or kept else []
+
+    def take_own(ps):
+        follow_shots([(p, finds[p], ref) for p in ps])
+        for p in ps:
+            c, t, _, how = finds[p]
+            how_of[p] = (c, t, how)
+            log(f"Product Text Restore: frames {p[0]}-{p[1] - 1}: anchor frame {t} ({how}), fit {c:.2f}")
+    sure = [p for p in sure if p not in weak]
+    take_own(sure)
+    # All the others with the product as this clip draws it: the average of the shots found so far (every new one joins
+    # it), then single ones, at the very end also with the sharp reference.
+    open_, known = [p for p in todo if p not in sure], []
+    ways = ["average", "single"] + ([] if searched else ["sharp"])
+    left = list(ways)
+    while open_ and left:
+        use_sharp = left[0] == "sharp"
+        clip_refs = [] if use_sharp else _clip_references(clip, ref, Hs, conf, parts, open_, track_mask,
+                                                          {src for _, src in known}, left[0] == "average")
+        known += clip_refs
+
+        def second_look(part):
+            best = None
+            if use_sharp and part in vain:
+                return None
             for rc, src in clip_refs:
-                try:
-                    _track_shot(frames, rc, s0, s1, product_masks, "", start_frame, min_confidence, Hs, conf, done,
-                                progress, lambda *_: None, rel, strict=True)
-                except LookupError:
+                if part in vain and src in tried:
                     continue
-                log(f"Product Text Restore: frames {s0}-{s1 - 1}: found with the product as the clip draws it "
-                    f"(from frame {src}), fit {max(conf[s0:s1]):.2f}")
-                hit = (s0, s1)
-                break
-            if hit:
-                break
-        if hit is None:
-            break
-        remaining.remove(hit)
-    for s0, s1 in remaining:
-        log(f"Product Text Restore: frames {s0}-{s1 - 1}: print not found, left as they are")
+                sh = shot(part, rc)
+                f = sh.find(min_confidence, strict=True)
+                if f is not None and (best is None or f[0] > best[0][0]):
+                    best = (f, rc, src)
+                if best is not None and (best[0][0] >= 0.75 or sh.proved):
+                    break
+            guess = by_search(part) if use_sharp else finds[part]
+            if guess is not None:                   # the sharp reference's own find, judged by the same measure
+                for rc, src in known:
+                    v = verify(rc, clip[guess[1]], guess[2])
+                    if v >= PRESENT_FIT and (best is None or v > best[0][0] + 0.05) and \
+                            shot(part, rc).looks_right(guess[1], guess[2], v):
+                        best = ((v, guess[1], guess[2], guess[3]), rc, src)
+            return best
+        got = {p: b for p, b in zip(open_, run(second_look, open_)) if b is not None} if clip_refs or use_sharp else {}
+        if not got:
+            left.pop(0)
+            continue
+        left = list(ways)
+        top = max(b[0][0] for b in got.values())
+        take = [p for p, b in got.items() if b[0][0] >= min(SURE, top)]
+        follow_shots([(p, got[p][0], got[p][1]) for p in take])
+        for k in [k for k in clip.features if any(a <= k[0] < b for a, b in take)]:
+            del clip.features[k]                   # found: nobody looks for it there again
+        for p in take:
+            f, _, src = got[p]
+            name = ("frame " if len(src) == 1 else "the average of frames ") + ", ".join(map(str, src))
+            how_of[p] = (f[0], f[1], f"with the product from {name}")
+            log(f"Product Text Restore: frames {p[0]}-{p[1] - 1}: found with the product as the clip draws it "
+                f"(from {name}), anchor frame {f[1]} ({f[3]}), fit {f[0]:.2f}")
+            open_.remove(p)
+    take_own([p for p in open_ if p in weak])      # nothing better there: the weak find stands
+    for p in [p for p in open_ if p not in weak]:
+        log(f"Product Text Restore: frames {p[0]}-{p[1] - 1}: print not found, left as they are" +
+            ("" if box_of[p] else "; if the product is there, a search box around it helps"))
+    clip.features.clear()
     for t in range(n):                             # a repeated frame keeps exactly the pose of the one it repeats
         if dup_of[t] != t:
             Hs[t], conf[t] = Hs[dup_of[t]], conf[dup_of[t]]
-    trk = _finish(Hs, conf, ref, parts, smooth, min_confidence, (fh, fw), track_mask, log, dup_of, rel)
+    trk = _finish(Hs, conf, ref, todo, smooth, min_confidence, clip.shape[1:3], track_mask, log, dup_of, rel)
     trk["track_mask_auto"] = auto
     trk["motion"] = rel
     trk["dup_of"] = dup_of
     if follow == "anchor":
-        trk = _anchor_follow(frames, trk, log, ref=ref)
+        trk = _anchor_follow(clip, trk, log, ref=ref, run=run)
+        trk = _seat(clip, trk, ref, sure, log, run, done=kept)
+    trk["shots"] = parts
+    if clip.scale != (1.0, 1.0):
+        up = np.diag([1.0 / kx, 1.0 / ky, 1.0])
+        trk["H"] = [None if H is None else _norm(up @ H) for H in trk["H"]]
+        trk["frame_shape"] = (fh, fw)
+    for a, b in kept:
+        trk["H"][a:b], trk["conf"][a:b] = before["H"][a:b], before["conf"][a:b]
+    trk["boxes"], trk["sources"] = boxes, sorted(tried | {src for _, src in known})
+    trk["report"] = [kept.get((a, b)) or
+                     {"a": a, "b": b, "found": sum(trk["H"][t] is not None for t in range(a, b)),
+                      "fit": round(float(max(how_of[(a, b)][0], trk.get("fits", {}).get((a, b), 0.0))), 2)
+                      if (a, b) in how_of else None,
+                      "box": box_of[(a, b)] is not None} for a, b in parts]
     return trk
 
 
@@ -731,7 +1413,7 @@ def _register_to_anchor(T, Tm, frame, H_init, S, size, iters=60):
     return _norm(H), float(cc)
 
 
-def _anchor_follow(frames, trk, log, W=360, ref=None):
+def _anchor_follow(frames, trk, log, W=360, ref=None, run=None):
     """Every frame of a shot straightened onto the shot's best-fitting frame directly (nothing chained, so nothing
     drifts; the idea of WOFT, without its network): the anchor frame has the clip's own softness and melted letters,
     so it fits far better than the sharp reference. Not smoothed afterwards: a video model's picture can jerk by
@@ -752,16 +1434,20 @@ def _anchor_follow(frames, trk, log, W=360, ref=None):
         return trk
     Hs, conf = list(trk["H"]), list(trk["conf"])
     dup_of = trk.get("dup_of") or list(range(len(Hs)))
-    for s0, s1 in trk["shots"]:
-        ts = [t for t in range(s0, s1) if Hs[t] is not None and dup_of[t] == t]
-        if len(ts) < 1:
-            continue
+
+    side = run or (lambda job, todo: [job(x) for x in todo])
+
+    def anchor_of(part):
+        """The shot's best frame, fitted to the reference as closely as possible, straightened: (frame, picture)."""
+        ts = [t for t in range(*part) if Hs[t] is not None and dup_of[t] == t]
+        if not ts:
+            return None
         anchor = max(ts, key=lambda t: conf[t])
         qa = _project(Hs[anchor], trk["quad"])
         size_a = math.sqrt(max(cv2.contourArea(qa.astype(np.float32)), 1.0))
         if ref is not None and size_a >= 200:   # a small label holds too little detail to fit the sharp print finely
-            # the whole shot inherits the anchor's pose: fit it to the real reference as closely as possible (the
-            # pose found before was smoothed, and a few pixels off over a whole close-up)
+            # the whole shot inherits the anchor's pose (the one found before was smoothed, and a few pixels off over a
+            # whole close-up)
             v0 = verify(ref, frames[anchor], Hs[anchor])
             Hb, vb = Hs[anchor], v0
             Hr, c = ecc_refine(ref, frames[anchor], Hs[anchor], max_dev=0.1)
@@ -776,48 +1462,85 @@ def _anchor_follow(frames, trk, log, W=360, ref=None):
             if vb > v0 + 0.01 and moved <= 0.04 * size_a and quad_ok(Hb, ref):
                 Hs[anchor] = Hb
                 conf[anchor] = max(conf[anchor], vb)
-        T = _anchor_band(cv2.warpPerspective(frames[anchor], S @ np.linalg.inv(Hs[anchor]), size,
-                                             flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE))
-        new, ccs, kept, got_cc = {anchor: Hs[anchor]}, [], 0, {}
-        for step in (1, -1):
-            t, prev = anchor + step, anchor
-            while s0 <= t < s1:
-                if dup_of[t] != t:
-                    t += step
-                    continue
-                if Hs[t] is None:
-                    # the search lost the print here (often the last frames of a shot): go on from the neighbour
-                    Hn, cc = _register_to_anchor(T, Tm, frames[t], new[prev], S, size)
-                    if Hn is None or cc < 0.6:
-                        break
-                    new[t], got_cc[t] = Hn, cc
-                    conf[t] = max(conf[t], 0.0)
-                    ccs.append(cc)
-                    prev = t
-                    t += step
-                    continue
-                guess = (new[prev] @ np.linalg.inv(Hs[prev]) @ Hs[t]) if Hs[prev] is not None else new[prev]
-                Hn, cc = _register_to_anchor(T, Tm, frames[t], guess, S, size)
-                if Hn is None or cc < 0.3:
+        return anchor, _anchor_band(cv2.warpPerspective(frames[anchor], S @ np.linalg.inv(Hs[anchor]), size,
+                                                        flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE))
+
+    def chain(T, ts, prev=None, H_prev=None):
+        """The frames ts one after the other, each starting from the one before (prev: its neighbour in the chain).
+        Returns {frame: (pose, match or None = as found before)}; ends early where a lost print does not come back."""
+        got = {}
+        for t in ts:
+            known = Hs[t] is not None
+            if not known and prev is None:
+                break
+            if known and prev is not None and Hs[prev] is not None:
+                guess = H_prev @ np.linalg.inv(Hs[prev]) @ Hs[t]
+            else:
+                guess = Hs[t] if prev is None else H_prev
+            Hn, cc = _register_to_anchor(T, Tm, frames[t], guess, S, size)
+            if not known:                          # lost before (often a shot's last frames): on from the neighbour
+                if Hn is None or cc < 0.6:
+                    break
+            elif Hn is None or cc < 0.3:
+                if prev is not None:
                     Hn2, cc2 = _register_to_anchor(T, Tm, frames[t], Hs[t], S, size)
                     if Hn2 is not None and cc2 > cc:
                         Hn, cc = Hn2, cc2
                 if Hn is None or cc < 0.3:
-                    Hn, kept = Hs[t], kept + 1        # keep the pose found before
-                else:
-                    got_cc[t] = cc
-                new[t] = Hn
-                ccs.append(cc)
-                prev = t
-                t += step
-        for t, H in new.items():
-            Hs[t] = H
-        # how sure each frame is: as sure as the anchor where it matches the anchor frame clearly (the poses found
-        # before can be weak at a shot's end, which faded the print out there)
-        for t, cc in got_cc.items():
-            if cc >= 0.6:
-                conf[t] = max(conf[t], min(conf[anchor], conf[anchor] * (cc - 0.3) / 0.6))
-        log(f"Product Text Restore: frames {s0}-{s1 - 1}: every frame aligned to frame {anchor}, "
+                    Hn, cc = Hs[t], None
+            got[t] = (Hn, cc)
+            prev, H_prev = t, Hn
+        return got
+
+    anchors = dict(zip(trk["shots"], side(anchor_of, trk["shots"])))
+    # each way out from the anchor frame in stretches side by side, every stretch starting from the pose found before
+    ways = []
+    for part, a in anchors.items():
+        if a is None:
+            continue
+        for ts in (range(a[0] + 1, part[1]), range(a[0] - 1, part[0] - 1, -1)):
+            ts = [t for t in ts if dup_of[t] == t]
+            cut = next((i for i, t in enumerate(ts) if Hs[t] is None), len(ts))
+            pieces = [ts[i:i + 14] for i in range(0, cut, 14)]
+            ways.append((part, a, pieces, ts[cut:]))
+    first = [(a[1], x) for _, a, pieces, _ in ways for x in pieces]
+    done = iter(side(lambda job: chain(job[0], job[1]), first))
+    ways = [(part, a, pieces, rest, [next(done) for _ in pieces]) for part, a, pieces, rest in ways]
+
+    def join(way):
+        """A stretch that began badly once more from its neighbour's end; then the frames where the print was lost."""
+        part, (anchor, T), pieces, rest, got = way
+        out, prev, H_prev = {}, anchor, Hs[anchor]
+        for ts, g in zip(pieces, got):
+            before = out[prev][1] if prev in out and out[prev][1] is not None else 1.0
+            if (g[ts[0]][1] or 0.0) < min(0.6, 0.8 * before):
+                g2 = chain(T, ts, prev, H_prev)
+                if sum(c or 0.0 for _, c in g2.values()) > sum(c or 0.0 for _, c in g.values()):
+                    g = g2
+            out.update(g)
+            prev = ts[-1]
+            H_prev = out[prev][0]
+        if rest:
+            out.update(chain(T, rest, prev, H_prev))
+        return out
+    joined = list(zip(ways, side(join, ways)))
+    for part, a in anchors.items():
+        if a is None:
+            continue
+        anchor, ccs, kept = a[0], [], 0
+        for way, out in joined:
+            if way[0] != part:
+                continue
+            for t, (H, cc) in out.items():
+                Hs[t] = H
+                conf[t] = max(conf[t], 0.0)
+                ccs.append(cc or 0.0)
+                kept += cc is None
+                # how sure each frame is: as sure as the anchor where it matches the anchor frame clearly (the poses
+                # found before can be weak at a shot's end, which faded the print out there)
+                if cc is not None and cc >= 0.6:
+                    conf[t] = max(conf[t], min(conf[anchor], conf[anchor] * (cc - 0.3) / 0.6))
+        log(f"Product Text Restore: frames {part[0]}-{part[1] - 1}: every frame aligned to frame {anchor}, "
             f"match {np.median(ccs) if ccs else 1.0:.2f}" + (f", {kept} kept as found" if kept else ""))
     for t in range(len(Hs)):
         if dup_of[t] != t:
@@ -827,10 +1550,125 @@ def _anchor_follow(frames, trk, log, W=360, ref=None):
     return out
 
 
-def _clip_references(frames, ref, Hs, conf, parts, missing, track_mask, most=2):
+def _shot_picture(frames, Hs, ts, anchor, quad, room=0.45, most=15, side=360.0):
+    """The label of one shot as it stands in its anchor frame: the median of up to `most` frames laid onto that one, so
+    letters that boil and a finger passing by drop out. Returns (picture, frame -> picture)."""
+    q = _project(Hs[anchor], quad)
+    fh, fw = frames[anchor].shape[:2]
+    c, r = (q.min(0) + q.max(0)) / 2, (0.5 + room) * np.ptp(q, axis=0).max()
+    x0, y0 = max(0.0, c[0] - r), max(0.0, c[1] - r)
+    x1, y1 = min(float(fw), c[0] + r), min(float(fh), c[1] + r)
+    k = min(1.0, side / max(np.linalg.norm(q[0] - q[2]), np.linalg.norm(q[1] - q[3])))
+    T = np.array([[k, 0, -x0 * k], [0, k, -y0 * k], [0, 0, 1.0]])
+    size = (max(16, round((x1 - x0) * k)), max(16, round((y1 - y0) * k)))
+    ts = sorted(ts, key=lambda t: abs(t - anchor))
+    ts = ts[::max(1, len(ts) // most)][:most]
+    pics = [cv2.warpPerspective(frames[t], T @ Hs[anchor] @ np.linalg.inv(Hs[t]), size, flags=cv2.INTER_AREA,
+                                borderMode=cv2.BORDER_REPLICATE) for t in ts]
+    return np.median(np.stack(pics), axis=0).astype(np.float32), T
+
+
+def _best_seat(refs, pic, H, evals=60):
+    """The print's best place near H: sizes, widths and angles around it slid over the picture, the best of them and H
+    itself refined, all judged by the mean fit to `refs`. The first find that is good enough can be one letter height
+    off or a tenth too big: in an H3 montage it sat 17 % of the label's size beside the clip's print with a fit of
+    0.62, the right place had 0.84. Returns (H, fit, fit before)."""
+    ref = refs[0]
+
+    def value(Hx):
+        return float(np.mean([verify(rf, pic, Hx) for rf in refs]))
+    q = _project(H, ref.quad)
+    mid = ref.quad.mean(0)
+    p = _project(H, np.float32([mid, mid + [10, 0], mid + [0, 10]]))
+    turn = -math.degrees(math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0]))
+    asp = np.linalg.norm(p[1] - p[0]) / max(np.linalg.norm(p[2] - p[0]), 1e-6)
+    size = math.sqrt(max(cv2.contourArea(q.astype(np.float32)), 1.0))
+    rw, rh = np.ptp(ref.quad, axis=0)
+    tall = size / math.sqrt(max(asp * rw * rh, 1e-6))                    # reference -> picture, along its height
+    level = _Level(ref, pic, min(max(pic.shape[:2]), 260.0 * max(pic.shape[:2]) / max(np.ptp(q, axis=0).max(), 1.0)))
+    near = (*(q.mean(0) * level.f), 0.22 * size * level.f)
+    frac = tall * math.hypot(rw, rh) * level.f / max(level.pic.shape)
+    tries = []
+    for ds in np.geomspace(0.84, 1.19, 9):
+        got = [g for da in (0.93, 1.0, 1.08) for d in range(-8, 9, 2)
+               for g in level.slide(frac * ds, asp * da, turn + d, near=near)]
+        if got:
+            tries.append(max(got, key=lambda g: g[0]))
+    v0 = value(H)
+    best, ends = (v0, H), []
+    for Hs_ in [g[1] for g in sorted(tries, key=lambda g: -g[0])[:3]] + [H]:
+        Hr, c = ecc_refine(ref, pic, Hs_, max_dev=0.25)
+        if c > 0 and value(Hr) > value(Hs_):
+            Hs_ = Hr
+        Hl, v = refine_layout(ref, pic, Hs_, evals=evals, value=value)
+        ends.append(v)
+        if v > best[0]:
+            best = (v, Hl)
+        if len(ends) > 1 and sorted(ends)[-2] > best[0] - 0.004:         # two ways lead to the same place
+            break
+    Hl, v = refine_layout(ref, pic, best[1], evals=evals, start=(0.008, 0.008, 0.8, 0.012, 0.01, 0.01), value=value)
+    return (Hl, v, v0) if v > best[0] else (best[1], best[0], v0)
+
+
+def _seat(frames, trk, ref, own, log, run=None, clear=0.88, done=()):
+    """Put the print where the clip has its own, shot by shot: all frames of a shot are aligned to each other already
+    (_anchor_follow), so one correction moves them together. First the shots found by the sharp print's details
+    (`own`), against that; the others against the product as those shots draw it, which fits far better. done: shots
+    seated in an earlier run."""
+    Hs, conf = list(trk["H"]), list(trk["conf"])
+    dup_of = trk.get("dup_of") or list(range(len(Hs)))
+    fits, moved = {}, {}
+
+    def one_shot(part, refs):
+        ts = [t for t in range(*part) if Hs[t] is not None and dup_of[t] == t]
+        if not ts:
+            return
+        anchor = max(ts, key=lambda t: conf[t])
+        pic, T = _shot_picture(frames, Hs, ts, anchor, ref.quad)
+        Ha = _norm(T @ Hs[anchor])
+        fits[part] = float(np.mean([verify(rf, pic, Ha) for rf in refs]))
+        if fits[part] >= clear:
+            return
+        Hn, v, v0 = _best_seat(refs, pic, Ha)
+        q0, q1 = _project(Ha, ref.quad), _project(Hn, ref.quad)
+        far = float(np.linalg.norm(q1 - q0, axis=1).max()) / math.sqrt(max(cv2.contourArea(q0.astype(np.float32)), 1.0))
+        if v < v0 + 0.01 or far > 0.4 or not (plausible(Hn, ref, pic.shape) and quad_ok(Hn, ref)):
+            return
+        D = np.linalg.inv(Ha) @ Hn                   # in the reference's own plane: the same for every frame
+        for t in range(*part):
+            if Hs[t] is not None:
+                Hs[t] = _norm(Hs[t] @ D)
+                conf[t] = max(conf[t], min(v, conf[t] + v - v0))
+        fits[part], moved[part] = v, (far, v0)
+
+    def all_of(parts, refs):
+        parts = [p for p in parts if any(Hs[t] is not None for t in range(*p))]
+        jobs = lambda p: one_shot(p, refs)                                                        # noqa: E731
+        run(jobs, parts) if run else [jobs(p) for p in parts]
+    all_of([p for p in trk["shots"] if p in own], [ref])
+    rest = [p for p in trk["shots"] if p not in own]
+    if rest:
+        src = _clip_references(frames, ref, Hs, conf, trk["shots"] + list(done), rest, trk["track_mask"], solid=True)
+        all_of(rest, [r for r, _ in src] or [ref])
+    for part, (far, v0) in sorted(moved.items()):
+        log(f"Product Text Restore: frames {part[0]}-{part[1] - 1}: seat corrected by {100 * far:.0f} % of the "
+            f"label's size, fit {v0:.2f} -> {fits[part]:.2f}")
+    out = dict(trk)
+    out["H"], out["conf"], out["fits"] = Hs, conf, fits
+    return out
+
+
+def _clip_references(frames, ref, Hs, conf, parts, missing, track_mask, known=(), average=False, solid=False):
     """The product as this clip draws it, from the shots where it was found: the best-fitting frame of a shot
     straightened into the reference's place (same corners, so poses found with it hold for the reference too).
-    The smallest products first: most like those still missing. Returns [(Reference, frame)]."""
+    average: all of them together, at the same light and contrast. What they have in common is the print; a shadow or a
+    reflection is in one of them only (the right place of seven small labels: 1st to 3rd with the average of three
+    close-ups, 10th to never with each of the three alone). Otherwise two single ones, those with the least fine detail
+    first, small or soft: most like the ones still missing (a clear print would have been recognised by its details).
+    known: what was used already. solid: clear finds only, where there are any (to judge where the others sit exactly).
+    Returns [(Reference, the frames it comes from)]."""
+    kq, tpl, _, msk = ref.level(min(1.0, math.sqrt(60000 / max(ref.area, 1.0))))
+    size = math.sqrt(max(float(msk.sum()), 1.0))
     cands = []
     for s0, s1 in parts:
         if (s0, s1) in missing:
@@ -839,184 +1677,31 @@ def _clip_references(frames, ref, Hs, conf, parts, missing, track_mask, most=2):
         if not ts:
             continue
         t = max(ts, key=lambda k: conf[k])
-        if conf[t] < 0.6:
+        if conf[t] < SURE or (not average and (t,) in known):
             continue
-        q = _project(Hs[t], ref.quad).astype(np.float32)
-        cands.append((math.sqrt(max(cv2.contourArea(q), 1.0)), t))
-    out = []
-    for _, t in sorted(cands)[:most]:
-        rect = cv2.warpPerspective(frames[t], np.linalg.inv(Hs[t]), (ref.w, ref.h), flags=cv2.INTER_LINEAR,
+        flat = cv2.warpPerspective(frames[t], Hs[t] @ np.linalg.inv(np.diag([kq, kq, 1.0])), tpl.shape[1::-1],
+                                   flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+        fine = _dog(_gray(flat), max(0.8, 0.008 * size), max(2.5, 0.035 * size))[msk > 0]
+        cands.append((float((fine ** 2).mean()), t))
+    if solid:
+        cands = [c for c in cands if conf[c[1]] >= SOLID] or cands
+    def straight(t):
+        return cv2.warpPerspective(frames[t], np.linalg.inv(Hs[t]), (ref.w, ref.h), flags=cv2.INTER_LINEAR,
                                    borderMode=cv2.BORDER_REPLICATE)
-        out.append((Reference(rect, track_mask), t))
-    return out
-
-
-def _track_shot(frames, ref, s0, s1, product_masks, start_corners, start_frame, min_confidence, Hs, conf, done,
-                progress, log, rel=None, strict=False, region=None):
-    n = frames.shape[0]
-    fh, fw = frames.shape[1:3]
-    grays = {}
-
-    def g8(t):
-        if t not in grays:
-            grays[t] = _u8(_gray(frames[t]))
-        return grays[t]
-
-    box_size = 0.0
-    if region is not None:                          # the user's rough box around the product, a little enlarged
-        bx0, by0, bx1, by1 = region
-        box_size = math.sqrt(max((bx1 - bx0) * (by1 - by0), 1.0))
-        gx, gy = 0.25 * (bx1 - bx0), 0.25 * (by1 - by0)
-        region = (max(0, int(bx0 - gx)), max(0, int(by0 - gy)), min(fw, int(bx1 + gx)), min(fh, int(by1 + gy)))
-
-    def in_region(H):
-        """Inside the box, and about as big as the box says: a tiny copy of the whole print on a piece of the label
-        (the logo) fitted 0.70 in a box drawn around a big bottle."""
-        if region is None:
-            return True
-        qq = _project(H, ref.quad)
-        c = qq.mean(0)
-        size = math.sqrt(max(cv2.contourArea(qq.astype(np.float32)), 1.0))
-        return (region[0] <= c[0] <= region[2] and region[1] <= c[1] <= region[3]
-                and 0.3 * box_size <= size <= 2.5 * box_size)
-
-    def search(t):
-        if region is not None:
-            m = np.zeros((fh, fw), np.uint8)
-            m[region[1]:region[3], region[0]:region[2]] = 1
-            return m
-        if product_masks is None:
-            return None
-        m = product_masks[min(t, len(product_masks) - 1)]
-        return cv2.dilate(_u8(m > 0.5), np.ones((25, 25), np.uint8)) if m.max() > 0.5 else None
-
-    def settle(t, H, deep=False):
-        """Best pose near H in frame t: ECC (fast, precise on normal pictures), checked with verify(); on soft
-        pictures, where ECC fails or makes it worse, the direct pattern search. Returns (H, fit)."""
-        v0 = verify(ref, frames[t], H)
-        Hr, c = ecc_refine(ref, frames[t], H, max_dev=0.25)
-        v = verify(ref, frames[t], Hr) if c > 0 else -1.0
-        if v0 >= v:
-            Hr, v = H, v0
-        if v < 0.6 or deep:
-            Hs_, vs = refine_layout(ref, frames[t], Hr, evals=90 if deep else 40)
-            if vs > v:
-                Hr, v = Hs_, vs
-        return Hr, v
-
-    # 1. anchor: where the print is found best in this shot (or where the user put the corners)
-    if start_corners.strip():
-        anchor = int(min(max(start_frame, s0), s1 - 1))
-        H0, c0 = settle(anchor, _norm(cv2.getPerspectiveTransform(ref.quad, parse_corners(start_corners))), deep=True)
-        why = "start_corners"
-        if c0 < min_confidence:
-            log(f"Product Text Restore: start_corners fit only {c0:.2f}; check the corner order (top-left, top-right, "
-                f"bottom-right, bottom-left of the print)")
-    else:
-        # candidates from several frames (SIFT, else a coarse search over sizes and angles, else the product mask),
-        # each settled; the best layout fit wins
-        m = s1 - s0
-        cand = sorted(set([s0, s1 - 1] + list(range(s0, s1, max(1, m // 8)))))
-        best = (-1.0, None, None, "")
-        for t in cand:
-            for inl, H in detect(ref, g8(t), search(t))[:3]:
-                Hr, v = settle(t, H)
-                if not in_region(Hr):
-                    continue
-                if strict and (print_present(ref, frames[t], Hr) < PRESENT_MIN or not _colour_ok(ref, frames[t], Hr)):
-                    continue
-                if v > best[0]:
-                    best = (v, t, Hr, f"SIFT, {inl} matching points")
-            if best[0] >= 0.6:
-                break
-        if best[0] < min_confidence:
-            big, small = (-1.0, None, None, ""), (-1.0, None, None, "")
-            for t in sorted(set([s0, (s0 + s1) // 2, s1 - 1])):
-                if region is not None:                  # searched in the box: there the product is not small
-                    x0r, y0r, x1r, y1r = region
-                    Tr = np.array([[1, 0, x0r], [0, 1, y0r], [0, 0, 1.0]])
-                    cands = [(sc_, _norm(Tr @ H_), sd_) for sc_, H_, sd_ in
-                             coarse_search(ref, np.ascontiguousarray(frames[t][y0r:y1r, x0r:x1r]), keep=4)]
-                else:
-                    cands = coarse_search(ref, frames[t], keep=3, tiny=strict)
-                for score, H, side in cands:
-                    if not plausible(H, ref, (fh, fw)) or not in_region(H):
-                        continue
-                    if region is not None:
-                        side = 220.0                    # found in the box: a product of normal size there
-                    Hr, v = settle(t, H, deep=True)
-                    if v >= min_confidence and (strict or v < PRESENT_FIT) and \
-                            print_present(ref, frames[t], Hr) < PRESENT_MIN:
-                        continue                   # a flat surface (cloth, wall, a cheek) that only lines up
-                    if strict and v >= min_confidence and not _colour_ok(ref, frames[t], Hr):
-                        continue                   # the clip's own product has its colour: not a wall or a cheek
-                    if side <= 220.0:
-                        if v > big[0]:
-                            big = (v, t, Hr, f"coarse search {score:.2f}")
-                    elif v >= max(min_confidence, 0.5 if strict else SMALL_FIT) and v > small[0]:
-                        # small in a busy frame: a clear fit (the second look also checks print and colour)
-                        small = (v, t, Hr, f"coarse search {score:.2f}, small")
-                if big[0] >= 0.6 or small[0] >= 0.75:
-                    break
-            # A big product that fits comes first: a small match only wins where nothing big fits, or by a clear
-            # margin (in a soft close-up some small detail can fit about as well as the blurred print itself).
-            if big[0] >= min_confidence and small[0] < big[0] + 0.15:
-                pick = big
-            else:
-                pick = small if small[0] > big[0] else big
-            if pick[0] > best[0]:
-                best = pick
-        if best[0] < min_confidence and product_masks is not None:
-            areas = [float((product_masks[min(t, len(product_masks) - 1)] > 0.5).sum()) for t in range(s0, s1)]
-            t = s0 + int(np.argmax(areas))
-            Hm = _from_mask(product_masks[min(t, len(product_masks) - 1)], ref)
-            if Hm is not None and plausible(Hm, ref, (fh, fw)):
-                Hr, v = settle(t, Hm, deep=True)
-                if v > best[0] and ((v >= PRESENT_FIT and not strict) or print_present(ref, frames[t], Hr) >= PRESENT_MIN) \
-                        and (not strict or _colour_ok(ref, frames[t], Hr)):
-                    best = (v, t, Hr, "product mask")
-        if best[1] is None or best[0] < min_confidence:
-            raise LookupError("not found")
-        c0, anchor, H0, why = best
-    log(f"Product Text Restore: frames {s0}-{s1 - 1}: anchor frame {anchor} ({why}), fit {c0:.2f}")
-
-    Hs[anchor], conf[anchor] = H0, c0
-    done[0] += 1
-    for step in (1, -1):
-        H, t = H0, anchor + step
-        while s0 <= t < s1:
-            prev, cur = g8(t - step), g8(t)
-            qm = _quad_mask(H, ref, (fh, fw))
-            Hd = lk_delta(prev, cur, qm)
-            Hp = _norm(Hd @ H) if Hd is not None else H
-            if not plausible(Hp, ref, (fh, fw)):
-                Hp = H
-            if rel is not None:                     # how the picture moved, kept as frame t-1 -> t
-                Md = frame_motion(prev, cur, qm, Hd)
-                if Md is not None:
-                    rel[t if step == 1 else t + 1] = Md if step == 1 else _norm(np.linalg.inv(Md))
-            Hr, c = settle(t, Hp)
-            # a hand moving over the print can drag the flow estimate along: also start from the last position
-            if c < 0.6 and np.abs(_project(Hp, ref.quad) - _project(H, ref.quad)).max() > 2.0:
-                Hr2, c2 = settle(t, H)
-                if c2 > c:
-                    Hr, c = Hr2, c2
-            # look again with SIFT now and then and whenever the fit drops: following frame by frame can slowly slide
-            # into a wrong pose that still fits halfway (a shear keeps horizontal lines of text in place)
-            if c < 0.5 or abs(t - anchor) % 10 == 0:
-                sm = cv2.dilate(_quad_mask(Hp, ref, (fh, fw), shrink=-0.6), np.ones((31, 31), np.uint8))
-                for _, Hn in detect(ref, cur, sm)[:2]:
-                    Hn, cn = settle(t, Hn)
-                    if cn > c + 0.02:
-                        Hr, c = Hn, cn
-            if not plausible(Hr, ref, (fh, fw)):
-                Hr, c = Hp, 0.0
-            Hs[t], conf[t] = Hr, c
-            H = Hr if c >= min_confidence else Hp
-            done[0] += 1
-            if progress:
-                progress(done[0], n)
-            t += step
+    if not average:
+        return [(Reference(straight(t), track_mask), (t,)) for _, t in sorted(cands)[:2]]
+    src = tuple(sorted(t for _, t in cands))
+    if not src or src in known:
+        return []
+    total, mid, span = 0.0, [], []
+    for t in src:
+        rect = straight(t)
+        px = rect[ref.mask > 0.5]
+        mid.append(px.mean(0))
+        span.append(px.std(0) + 1e-4)
+        total = total + (rect - mid[-1]) / span[-1]
+    rect = np.clip(total / len(src) * np.mean(span, 0) + np.mean(mid, 0), 0.0, 1.0).astype(np.float32)
+    return [(Reference(rect, track_mask), src)]
 
 
 def _lsmooth(V, valid, sig):
@@ -1309,6 +1994,105 @@ def _finish(Hs, conf, ref, parts, smooth, min_confidence, frame_shape, track_mas
 
 
 # ------------------------------------------------------------------------------------------------ putting the print back
+def _pictures(img, prt, dif, thr, size):
+    """Where the print is a picture and not lettering in one ink: a drawing, a photo, a seal, wide and of several tones.
+    All of it is print there, its dark tones on a dark box too (taken for the box's own surface they turned a brown
+    bird green). prt: the print of one polarity, dif: distance of every pixel to the reference's surface (Lab), thr: from
+    where on it counts as print. Returns how much picture every pixel holds (0..1) or None."""
+    def disc(r):
+        return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    r1, r2 = max(1, round(0.012 * size)), max(2, round(0.02 * size))
+    wide = cv2.morphologyEx(cv2.morphologyEx(prt, cv2.MORPH_CLOSE, disc(r1)), cv2.MORPH_OPEN, disc(r2))
+    n, lab = cv2.connectedComponents(wide, connectivity=8)
+    flat = cv2.erode(prt, np.ones((3, 3), np.uint8)) > 0       # without the mixed pixels at its edges
+    colours, tones = _lab(img), np.zeros(n, bool)
+    for k in range(1, n):
+        v = colours[(lab == k) & flat]
+        if len(v) >= (0.04 * size) ** 2:
+            tones[k] = np.linalg.norm(np.percentile(v, 90, axis=0) - np.percentile(v, 10, axis=0)) > 25.0
+    if not tones.any():
+        return None
+    return (_grow(tones[lab], r1) * np.clip((dif - thr) / thr, 0.0, 1.0)).astype(np.float32)
+
+
+def _shades(img, prt, dif, half):
+    """Parts of `prt` that are a shade in the reference's glass, not print: thick, pale and with edges far softer than the
+    print's own (under the edge of the liquid in a bottle: 34 px thick, a quarter of the letters' contrast, its edge
+    twice as wide as theirs; it came along as a dark spot beside the print). Thin faint strokes are small print. dif:
+    distance to the surface, half: distance of each print pixel to its stroke's edge. Returns a mask."""
+    lab = _lab(img)
+    slope = np.sqrt(sum(cv2.Sobel(lab[..., c], cv2.CV_32F, dx, 1 - dx, ksize=3, scale=0.125) ** 2
+                        for c in range(3) for dx in (0, 1)))
+    k3 = np.ones((3, 3), np.uint8)
+    rim = cv2.dilate(prt - cv2.erode(prt, k3), k3) > 0
+    n, parts, st, _ = cv2.connectedComponentsWithStats(prt, connectivity=8)
+    seen = []
+    for k in range(1, n):
+        x, y, w, h, a = st[k]
+        if a < 6:
+            continue
+        at = (slice(max(0, y - 1), y + h + 1), slice(max(0, x - 1), x + w + 1))
+        m = parts[at] == k
+        edge = rim[at] & (cv2.dilate(m.astype(np.uint8), k3) > 0)
+        far = float(np.percentile(dif[at][m], 85))
+        seen.append((k, a, far, far / max(float(np.percentile(slope[at][edge], 70)), 1e-3), 2.0 * float(half[at][m].max())))
+    out = np.zeros(prt.shape, bool)
+    if len(seen) < 4:
+        return out
+    order = sorted(seen, key=lambda z: z[3])
+    typical = order[int(np.searchsorted(np.cumsum([z[1] for z in order]), 0.5 * sum(z[1] for z in order)))]
+    for k, a, far, wide, thick in seen:
+        if wide > 1.7 * typical[3] and thick > 3.0 * typical[3] and far < 0.5 * typical[2]:
+            out |= parts == k
+    return out
+
+
+def _pure_inks(img, surf, prt, half, floor, typ):
+    """The print unmixed into its few pure inks. In a photo of a label a thin stroke is never the pure ink, it is
+    already mixed with the glass or board around it; taken as an ink of its own (lighter), thin lines all but vanished
+    on the clip's darker glass: half the contrast they have in the reference beside the bold line. The pure inks are
+    the colours in the middle of the thickest strokes; a stroke whose colour lies on the way from the surface to one of
+    them is that ink, thinner. half: distance of each print pixel to its stroke's edge. floor: how much the reference's
+    bare surface varies (Lab), typ: how far its print is from it (Lab; what stands out less is a reflection, not an
+    ink). Returns (share of ink, its colour, where that explains the picture) or None."""
+    ridge = half[(prt > 0) & (half >= cv2.dilate(half, np.ones((3, 3), np.uint8)) - 1e-3)]
+    if len(ridge) < 20:
+        return None
+    lab, surf_lab = _lab(img), _lab(surf)
+    core = (prt > 0) & (half >= max(2.0, 0.8 * float(np.percentile(ridge, 85)))) & \
+        (np.linalg.norm(lab - surf_lab, axis=2) >= 0.8 * typ)
+    if core.sum() < 40:
+        return None
+    pts = lab[core].astype(np.float32)
+    if len(pts) > 6000:
+        pts = pts[:: len(pts) // 6000 + 1]
+    crit = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.2)
+    k = min(5, len(pts))
+    cv2.setRNGSeed(1)
+    _, which, mids = cv2.kmeans(pts, k, None, crit, 3, cv2.KMEANS_PP_CENTERS)
+    inks = [mids[i] for i in np.argsort(-np.bincount(which.ravel(), minlength=k))
+            if (which == i).sum() >= max(12, 0.02 * len(pts))]
+    if not inks:
+        return None
+    rgb = cv2.cvtColor(np.float32(inks)[None], cv2.COLOR_LAB2RGB)[0]
+    D = surf - img
+    far_off = np.linalg.norm(lab - surf_lab, axis=2)
+    share, colour = np.zeros(prt.shape, np.float32), np.zeros_like(img)
+    best = np.zeros(prt.shape, np.float32)
+    at = cv2.dilate(prt, np.ones((5, 5), np.uint8)) > 0
+    for ink, lab_i in zip(rgb, inks):
+        V = surf - ink
+        far = np.linalg.norm(V, axis=2)
+        c = (D * V).sum(2) / np.maximum(far ** 2, 1e-4)
+        off = np.linalg.norm(_lab(np.clip(surf - np.clip(c, 0.0, 1.0)[..., None] * V, 0.0, 1.0)) - lab, axis=2)
+        t = np.clip(floor / np.maximum(np.linalg.norm(surf_lab - lab_i, axis=2), 1.0), 0.0, 0.4)
+        # the purest ink whose mix with the surface has the stroke's colour (gold is no thin cream)
+        ok = at & (off <= np.maximum(4.0, 0.15 * far_off)) & (c > 0) & (far > best)
+        share[ok] = np.clip((c - t) / (1.0 - t), 0.0, 1.0)[ok]
+        colour[ok], best[ok] = ink, far[ok]
+    return share, colour, best > 0
+
+
 def _grad2(gray):
     gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3) / 8.0
     gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3) / 8.0
@@ -1452,170 +2236,272 @@ def _membrane(img, known, iters=40):
     return est.astype(np.float32)
 
 
-def _clean_background(fr, area, near, stroke_px, light, keep_out, blocks=None, fill_all=False):
-    """The clip's surface without its own (melted) print: strokes thinner than the print's own (a black top-hat; for
-    light print a white one) are filled in from the pixels right around them. Everything else stays exactly as the
-    clip drew it, glass and whatever shows through it (a face, hair, fingers), so the area has no edge of its own.
-    Small print that melted into a band (wider than a stroke): a block of the reference's print that is still darker
-    than its surroundings after that (lighter for light print) is filled in as a whole; fill_all=True fills every
-    block (the shot's median: pale melted strokes in front of skin behind the glass stayed below the stroke threshold,
-    and the real print goes on top anyway).
-    Returns (surface, mask of what was filled in)."""
-    lum_ = np.float32([0.299, 0.587, 0.114])
-    g = (fr @ lum_).astype(np.float32)
-    r = max(2, int(round(1.6 * stroke_px)))
-    ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
-    th = (g - cv2.morphologyEx(g, cv2.MORPH_OPEN, ker)) if light else (cv2.morphologyEx(g, cv2.MORPH_CLOSE, ker) - g)
-    sel = area & near & ~keep_out
-    calm = area & ~near
-    ref_vals = th[calm] if calm.sum() > 200 else th[area]
-    med = float(np.median(ref_vals)) if ref_vals.size else 0.0
-    noise = 1.4826 * float(np.median(np.abs(ref_vals - med))) if ref_vals.size else 0.01
-    thr = max(0.03, med + 4.0 * noise)
-    strokes = ((th > thr) & sel).astype(np.uint8)
-    strokes = cv2.morphologyEx(strokes, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
-    strokes = cv2.dilate(strokes, np.ones((3, 3), np.uint8))          # their soft rim as well
-    bg = (cv2.inpaint(_u8(fr), strokes, max(3, r), cv2.INPAINT_TELEA).astype(np.float32) / 255.0 if strokes.any()
-          else fr.copy())
-    if blocks is not None and blocks.any():
-        gb = bg @ lum_
-        comp_src = cv2.dilate(blocks.astype(np.uint8), np.ones((3, 3), np.uint8)) & area.astype(np.uint8)
-        n_c, lab_c, st_c, _ = cv2.connectedComponentsWithStats(comp_src, connectivity=8)
-        whole = np.zeros_like(strokes)
-        for k in range(1, n_c):
-            c = lab_c == k
-            if st_c[k, cv2.CC_STAT_AREA] < 9:
-                continue
-            ring_w = max(3, r)
-            ring = (cv2.dilate(c.astype(np.uint8), np.ones((2 * ring_w + 1, 2 * ring_w + 1), np.uint8)) > 0) & ~c
-            ring &= area & (comp_src == 0) & (strokes == 0) & ~keep_out
-            if ring.sum() < 12:
-                continue
-            gap = float(np.median(gb[ring]) - np.median(gb[c])) * (-1.0 if light else 1.0)
-            if fill_all or gap > max(0.03, 3.0 * noise):    # (still) a dark band where the print is
-                whole[c & ~keep_out] = 1
-        if whole.any():
-            # filled in from the clean glass around it: the hole starts a little outside the block (the clip's melted
-            # print runs wider than the real one, so the pixels right at the block's edge are still grey) and the fill
-            # meets the surrounding pixels exactly, so there is no edge (a smooth surface fitted to a ring a little
-            # further out did not meet them and showed as flat grey boxes)
-            rr = max(2, r)
-            wd = cv2.dilate(whole, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (4 * rr + 1, 4 * rr + 1)))
-            wd = (wd & area.astype(np.uint8)) | strokes
-            bg = cv2.inpaint(_u8(fr), wd, 2 * rr, cv2.INPAINT_TELEA).astype(np.float32) / 255.0
-            # deeper inside, that fill streaks: it drags the colours of the hole's rim inwards as wedges (on a big
-            # close-up label all blocks merged into one hole, and the skin behind the glass at the label's edge
-            # reached its middle as beige and grey patches). There the smoothest surface through the label's own
-            # clean surface takes over (a membrane); near the rim the fill above, so the rim stays matched
-            R = 2 * rr
-            # over a short way the fill above carries the rim's texture on well; only deeper than ~64 px does it
-            # streak (small labels, whose holes are at most 40-55 px deep, stay with it: there the membrane raised the
-            # brightness step at the label's edge by 2-6 grey levels)
-            D0 = max(0.5 * R, 64.0)
-            dist_h = cv2.distanceTransform(wd, cv2.DIST_L2, 3)
-            if float(dist_h.max()) > D0:
-                # fixed everywhere outside the hole, also on the small islands of surface between the blocks:
-                # the label there is often lighter than the glass around it, and left out they stood out as light
-                # shapes in a darker fill
-                known = wd == 0
-                if known.sum() >= 50:
-                    w_deep = np.clip((dist_h - D0) / max(R, D0), 0.0, 1.0)[..., None]
-                    bg = bg * (1.0 - w_deep) + _membrane(fr, known) * w_deep
-            strokes = wd
-    if strokes.any():
-        # blend from the clip into the fill over about 1.5 stroke widths inside the filled area: a hard rim of fill
-        # read as a light outline around the new letters and beside the blue line
-        ramp_w = max(1.5, 1.5 * stroke_px)
-        dist = cv2.distanceTransform(strokes.astype(np.uint8), cv2.DIST_L2, 3)
-        beta = np.clip(dist / ramp_w, 0.0, 1.0)[..., None]
-        bg = fr * (1.0 - beta) + bg * beta
-    return bg, strokes
+EDGE = 0.03                                    # the restored print fades out over this share of the label's size at the area's edge
+BEYOND = 0.08                                  # melted print is removed up to this share of the label's size outside it
 
 
-def _shot_plates(fget, trk, restore_mask, region_quad, block_w, scw, stroke_ref, light, ramp, dup_of, log,
-                 ref_gray=None, cover_w=None, ink_typ=None):
-    """Per shot the label as the clip draws it, every frame straightened onto it and the median taken (a finger
+def _grow(mask, r):
+    """The mask grown by r pixels (by distance: quick for any r); r < 0 shrinks it."""
+    m = (np.asarray(mask) > 0).astype(np.uint8)
+    if r >= 0:
+        return cv2.distanceTransform(1 - m, cv2.DIST_L2, 5) <= r if m.any() else m > 0
+    return cv2.distanceTransform(m, cv2.DIST_L2, 5) > -r if not m.all() else m > 0
+
+
+def _splines(n, k):
+    """k cubic splines spread evenly over n pixels: (n, k)."""
+    x = (np.arange(n) + 0.5) / n * (k - 3)
+    u = np.abs(x[:, None] - (np.arange(k)[None, :] - 1))
+    return np.where(u < 1, 2 / 3 - u * u + u ** 3 / 2, np.where(u < 2, (2 - u) ** 3 / 6, 0.0))
+
+
+def _sheet(img, w, light, p=0.01, knots=10, stiff=0.02, rounds=14):
+    """The surface behind print as one smooth sheet: cubic splines on a coarse grid, too few to follow letters. The fit
+    lies on the clean pixels and, where print may be, on the lightest ones (light print: the darkest); darker pixels
+    there count next to nothing. w: 1 = surface, 0 = leave out, between = there may be print. Returns the sheet in
+    the picture's colours and how closely it follows the clean surface (0..1)."""
+    h, wd = img.shape[:2]
+    lum = np.float32([0.299, 0.587, 0.114])
+    step = max(1, math.ceil(max(h, wd) / 320))         # a big label: every nth pixel (not averaged: gaps stay clean)
+    im, ws = img[::step, ::step].astype(np.float64), w[::step, ::step]
+    g = im @ lum * (-1.0 if light else 1.0)
+    ky, kx = (max(4, min(knots, n // 4) + 3) for n in im.shape[:2])
+    By, Bx = _splines(im.shape[0], ky), _splines(im.shape[1], kx)
+    mul = lambda a, b, f=0: cv2.gemm(a, b, 1.0, None, 0.0, flags=f)    # one thread each: many shots at a time
+    T1 = cv2.GEMM_1_T
+    Gy = (By[:, :, None] * By[:, None, :]).reshape(len(By), -1)        # products of two splines along each axis
+    Gx = (Bx[:, :, None] * Bx[:, None, :]).reshape(len(Bx), -1)
+    Dy, Dx = np.diff(np.eye(ky), 2, axis=0), np.diff(np.eye(kx), 2, axis=0)
+    bend = np.kron(Dy.T @ Dy, np.eye(kx)) + np.kron(np.eye(ky), Dx.T @ Dx)
+    surely, maybe = ws >= 0.999, (ws > 0) & (ws < 0.999)
+    ww = np.where(surely, 1.0, np.where(maybe, p, 0.0))
+    s, coef = 0.01, None
+    for r in range(rounds):
+        N = mul(mul(Gy, ww, T1), Gx).reshape(ky, ky, kx, kx).transpose(0, 2, 1, 3).reshape(ky * kx, ky * kx)
+        lam = stiff * max(float(ww.sum()), 1.0) / (ky * kx)
+        rhs = np.stack([mul(mul(By, ww * im[..., c], T1), Bx).ravel() for c in range(3)], 1)
+        ok, coef = cv2.solve(N + lam * (bend + 1e-6 * np.eye(ky * kx)), rhs, flags=cv2.DECOMP_CHOLESKY)
+        if not ok:
+            coef = cv2.solve(N + lam * (bend + 1e-3 * np.eye(ky * kx)), rhs, flags=cv2.DECOMP_SVD)[1]
+        g_s = sum(mul(mul(By, coef[:, c].reshape(ky, kx)), Bx, cv2.GEMM_2_T) * float(lum[c]) for c in range(3))
+        d = g - g_s * (-1.0 if light else 1.0)               # below 0: darker than the sheet
+        if surely.sum() > 50:
+            s = min(max(1.4826 * float(np.median(np.abs(d[surely]))), 0.004), 0.03)
+        new = np.where(surely, 1.0 / (1.0 + (d / (4.0 * s)) ** 2) ** 2, 0.0)     # a finger at the edge: an outlier
+        new = np.where(maybe, np.where(d > -s, 1.0, np.maximum(p, np.exp(-((d + s) / s) ** 2))), new)
+        if r and float(np.abs(new - ww).mean()) < 1e-3:
+            break
+        ww = new
+    fy, fx = _splines(h, ky), _splines(wd, kx)
+    return np.dstack([mul(mul(fy, coef[:, c].reshape(ky, kx)), fx, cv2.GEMM_2_T) for c in range(3)]).astype(np.float32), s
+
+
+def _label_surface(img, area, near, blocks, stroke_px, light, keep_out=None):
+    """The label's own surface without its (melted) print. Between and beside the letters the clip shows its clean
+    glass or board: a smooth sheet through that (_sheet) is the ground. What is darker than it near the print (light
+    print: lighter) is melted print, wherever the model drew it. There, and on the print's blocks, the sheet takes
+    over, moved by the small difference it has to the clean pixels around, so it meets them exactly. (Filled in from
+    the hole's rim instead, flat wedges of beige, blue and grey ran across a glass bottle, and small print melted
+    into a band left a grey box.) keep_out: something in front. Returns (surface, what was filled in)."""
+    lum = np.float32([0.299, 0.587, 0.114])
+    size, sign = math.sqrt(max(float(area.sum()), 1.0)), -1.0 if light else 1.0
+    free = np.ones(area.shape, bool) if keep_out is None else ~keep_out
+    # beyond the given area too: melted letters do not end at its edge
+    room = _grow(area, BEYOND * size) & free
+    near = near & room
+    own = _grow(blocks, max(1.0, 0.8 * stroke_px))
+    sheet, s = _sheet(img, np.where(near, 0.5, 1.0) * (room & _grow(area, 0.05 * size)), light)
+    # the clip itself without anything as narrow as strokes (thick strokes: on a smaller copy)
+    f = min(1.0, 4.0 / stroke_px)
+    broad = cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1.0 else img
+    k = 2 * max(2, int(round(2.5 * stroke_px * f))) + 1
+    broad = cv2.morphologyEx(broad, cv2.MORPH_OPEN if light else cv2.MORPH_CLOSE,
+                             cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    broad = cv2.resize(broad, img.shape[1::-1], interpolation=cv2.INTER_LINEAR) if f < 1.0 else broad
+    # A clear shade or a light edge that runs on out of the print's surroundings (a bottle's shoulder, a finger) is the
+    # clip's own, and the reference can have print on it. The sheet knows nothing of it and laid a pale cloud over
+    # it: there the clip without its strokes is the ground. (Only a clear one: beside a reflection the glass can be 0.1
+    # darker than the sheet, and melted letters touching it stayed as a grey smudge.)
+    outside, clear = free & ~near, max(0.16, 8.0 * s)
+    edge = np.zeros(area.shape, np.uint8)
+    for off in ((sheet - broad) @ lum * sign > clear, (img - sheet) @ lum * sign > clear):
+        off = cv2.morphologyEx((off & free).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        n_o, lab_o = cv2.connectedComponents(off, connectivity=4)
+        runs = np.bincount(lab_o[outside], minlength=n_o) > (0.05 * size) ** 2
+        runs[0] = False
+        edge |= runs[lab_o]
+    if edge.any():
+        w = cv2.GaussianBlur((edge.astype(bool) & _grow(outside, 0.15 * size)).astype(np.float32), (0, 0),
+                             max(1.0, 0.5 * stroke_px))[..., None]
+        sheet = sheet * (1.0 - w) + broad * w
+    # beside the print's own places only narrow dark shapes count (letters and lines drawn bolder or a little off):
+    # the shade along a bottle's edge is broad
+    thr = float(np.clip(1.5 * s, 0.012, 0.03))
+    melted = ((sheet - img) @ lum * sign > thr) & near & (own | ((broad - img) @ lum * sign > thr))
+    melted = cv2.morphologyEx(melted.astype(np.uint8), cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    # melted print hangs together with the print's blocks; a shadow or an edge that only starts nearby and runs on out
+    # of the print's surroundings is the clip's own
+    n_c, lab_c, st_c, _ = cv2.connectedComponentsWithStats(melted, connectivity=8)
+    rim = near & (cv2.erode(near.astype(np.uint8), np.ones((3, 3), np.uint8)) == 0)
+    total = np.maximum(st_c[:, cv2.CC_STAT_AREA], 1).astype(np.float64)
+    touch = np.bincount(lab_c[own], minlength=n_c)
+    out = np.bincount(lab_c[rim], minlength=n_c)
+    keep = (touch >= 0.5 * total) | ((touch > 0) & (out <= 0.15 * np.sqrt(total) + 2))
+    keep[0] = False
+    fill = _grow((own & room) | keep[lab_c], 0.5 * stroke_px + 1)                # its soft rim as well
+    fill = _grow(_grow(fill, max(1.0, 0.8 * stroke_px)), -max(1.0, 0.8 * stroke_px)).astype(np.uint8)
+    n_h, lab_h, st_h, _ = cv2.connectedComponentsWithStats(1 - fill, connectivity=4)
+    small = st_h[:, cv2.CC_STAT_AREA] < (0.12 * size) ** 2    # no islands of the clip left between the letters
+    small[0] = False
+    fill = ((fill > 0) | small[lab_h]) & room
+    err = img - sheet
+    lim = max(0.03, 5.0 * s)
+    # The sheet is moved to meet the clip all around: beside a reflection the glass can get 0.1 darker within the width of
+    # a line of print, and with only a small move allowed the new surface ended there in a light corner with a hard edge.
+    far = max(0.15, lim)
+    near_enough = free & (np.abs(err).max(2) < far)            # the clip's surface, not a finger
+
+    def meet(hole):
+        known = near_enough & ~hole
+        if known.sum() < 50:
+            return np.zeros_like(err)
+        return np.clip(_membrane(err, known, 40 if known.size < 4e5 else 12), -far, far)
+    # In a soft shot the letters' blur reaches further than what was found (up to 7 px with 3 px of blur): a thin dark
+    # seam stayed around each block of print. The surface runs out as wide as the clip is soft; what differs there and
+    # runs on beyond it (an edge, a finger) is not touched.
+    rim = 2.2 * (softness(img @ lum, near.astype(np.uint8)) or 0.7)
+    seam = _grow(fill, rim) & room
+    left = (np.abs(err - meet(seam)).max(2) >= lim) & ~fill
+    n_r, lab_r = cv2.connectedComponents(left.astype(np.uint8), connectivity=8)
+    whole = np.maximum(np.bincount(lab_r.ravel(), minlength=n_r), 1)
+    own_rest = np.bincount(lab_r[seam], minlength=n_r) > 0.7 * whole
+    own_rest[0] = True
+    fill |= seam & own_rest[lab_r]
+    move = meet(fill)
+    dist = cv2.distanceTransform(fill.astype(np.uint8), cv2.DIST_L2, 3)
+    beta = np.clip(dist / max(1.5, 0.5 * stroke_px, rim), 0.0, 1.0)[..., None]
+    return np.clip(img * (1.0 - beta) + (sheet + move) * beta, 0.0, 1.0).astype(np.float32), fill.astype(np.uint8)
+
+
+def _shot_plate(fget, trk, shot, restore_mask, region_quad, block_w, scw, stroke_ref, light, ramp, dup_of,
+                ref_gray=None, side=lambda job, todo: [job(x) for x in todo]):
+    """The label of one shot as the clip draws it, every frame straightened onto it and the median taken (a finger
     passing by and letters that boil drop out), at about the size the label has in the frames. The clip's own melted
     print is removed once, on that one picture: the fill is then the same in every frame and cannot shimmer (filled
-    per frame, the small print's block flickered by 6-10 grey levels from frame to frame)."""
-    plates = {}
+    per frame, the small print's block flickered by 6-10 grey levels from frame to frame). Returns (reference ->
+    label, size, label, surface, what was filled in, the clip already draws the print right?) or None."""
     size_ref = math.sqrt(max(float(restore_mask.sum()), 1.0))
     ys, xs = np.nonzero(restore_mask > 0.5)
     if len(xs) == 0:
-        return plates
-    pad = 0.06 * size_ref
+        return None
+    pad = (BEYOND + 0.02) * size_ref
     bx0, by0, bx1, by1 = xs.min() - pad, ys.min() - pad, xs.max() + 1 + pad, ys.max() + 1 + pad
-    for s0, s1 in trk.get("shots", [(0, len(trk["H"]))]):
-        ts = [t for t in range(s0, s1) if trk["H"][t] is not None and ramp[t] > 0 and dup_of[t] == t]
-        if len(ts) < 2:
-            continue
-        sizes = [math.sqrt(max(cv2.contourArea(_project(trk["H"][t], region_quad).astype(np.float32)), 1.0))
-                 for t in ts]
-        q = float(np.median(sizes)) / max(1e-6, math.sqrt(max(cv2.contourArea(region_quad.astype(np.float32)), 1.0)))
-        q = min(q, 1.0, math.sqrt(3.0e6 / max((bx1 - bx0) * (by1 - by0), 1.0)))
-        Lw, Lh = max(8, int(math.ceil((bx1 - bx0) * q))), max(8, int(math.ceil((by1 - by0) * q)))
-        Q = np.array([[q, 0, -bx0 * q], [0, q, -by0 * q], [0, 0, 1.0]])         # reference -> label space
-        pick = ts if len(ts) <= 48 else [ts[i] for i in np.linspace(0, len(ts) - 1, 48).round().astype(int)]
-        stack = np.stack([cv2.warpPerspective(fget(t), Q @ np.linalg.inv(trk["H"][t]), (Lw, Lh),
-                                              flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-                          for t in pick])
-        M = np.median(stack, axis=0).astype(np.float32)
-        del stack
-        area_l = cv2.warpPerspective(restore_mask.astype(np.float32), Q, (Lw, Lh), flags=cv2.INTER_LINEAR) > 0.5
-        Qw = Q @ np.diag([1.0 / scw, 1.0 / scw, 1.0])
-        Qw_ref = (Q, (Lw, Lh))
-        blocks_l = cv2.warpPerspective(block_w.astype(np.float32), Qw, (Lw, Lh), flags=cv2.INTER_LINEAR) > 0.5
-        size_l = size_ref * q
-        reach = max(3, round(0.1 * size_l))
-        near_l = cv2.dilate(blocks_l.astype(np.uint8),
-                            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * reach + 1, 2 * reach + 1))) > 0
-        bgM, fillM = _clean_background(M, area_l, near_l, max(1.0, stroke_ref * q), light,
-                                       np.zeros((Lh, Lw), bool), blocks_l, fill_all=True)
-        if cover_w is not None and ink_typ is not None:
-            cover_l = cv2.warpPerspective(cover_w.astype(np.float32), Qw, (Lw, Lh), flags=cv2.INTER_AREA)
-            bgM = _tone_true_fill(M, bgM, fillM, cover_l, ink_typ, max(1.0, stroke_ref * q))
-        keep_l, kept, total = _keep_good_print(M, ref_gray, Qw_ref, blocks_l, size_l, max(1.0, stroke_ref * q))
-        if kept:
-            fillM = fillM * 0.0
-        plates[(s0, s1)] = (Q, (Lw, Lh), M, bgM, fillM.astype(np.float32), keep_l)
-        if kept:
-            log(f"Product Text Restore: frames {s0}-{s1 - 1}: the clip already draws the print right, left as it is")
-    if plates:
-        log(f"Product Text Restore: the clip's melted print removed once per shot ({len(plates)} shots), "
-            f"on the median of its straightened frames")
-    return plates
+    s0, s1 = shot
+    ts = [t for t in range(s0, s1) if trk["H"][t] is not None and ramp[t] > 0 and dup_of[t] == t]
+    if len(ts) < 2:
+        return None
+    sizes = [math.sqrt(max(cv2.contourArea(_project(trk["H"][t], region_quad).astype(np.float32)), 1.0))
+             for t in ts]
+    q = float(np.median(sizes)) / max(1e-6, math.sqrt(max(cv2.contourArea(region_quad.astype(np.float32)), 1.0)))
+    q = min(q, 1.0, math.sqrt(3.0e6 / max((bx1 - bx0) * (by1 - by0), 1.0)))
+    Lw, Lh = max(8, int(math.ceil((bx1 - bx0) * q))), max(8, int(math.ceil((by1 - by0) * q)))
+    Q = np.array([[q, 0, -bx0 * q], [0, q, -by0 * q], [0, 0, 1.0]])         # reference -> label space
+    pick = ts if len(ts) <= 48 else [ts[i] for i in np.linspace(0, len(ts) - 1, 48).round().astype(int)]
+    stack = np.empty((len(pick), Lh, Lw, 3), np.uint8)      # 8 bit: a big label 48 times over
+
+    def straight(i):
+        stack[i] = _u8(cv2.warpPerspective(fget(pick[i]), Q @ np.linalg.inv(trk["H"][pick[i]]), (Lw, Lh),
+                                           flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE))
+    side(straight, range(len(pick)))
+    M = np.empty((Lh, Lw, 3), np.float32)
+
+    def middle(y):
+        M[y:y + 64] = np.median(stack[:, y:y + 64], axis=0) / 255.0
+    side(middle, range(0, Lh, 64))
+    del stack
+    area_l = cv2.warpPerspective(restore_mask.astype(np.float32), Q, (Lw, Lh), flags=cv2.INTER_LINEAR) > 0.5
+    Qw = Q @ np.diag([1.0 / scw, 1.0 / scw, 1.0])
+    Qw_ref = (Q, (Lw, Lh))
+    blocks_l = cv2.warpPerspective(block_w.astype(np.float32), Qw, (Lw, Lh), flags=cv2.INTER_LINEAR) > 0.5
+    size_l = size_ref * q
+    reach = max(3, round(0.1 * size_l))
+    near_l = cv2.dilate(blocks_l.astype(np.uint8),
+                        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * reach + 1, 2 * reach + 1))) > 0
+    bgM, fillM = _label_surface(M, area_l, near_l, blocks_l, max(1.0, stroke_ref * q), light)
+    _, kept, _ = _keep_good_print(M, ref_gray, Qw_ref, blocks_l, size_l, max(1.0, stroke_ref * q))
+    crisp = None if kept else _clip_blur(M, ref_gray, Qw_ref, blocks_l, size_l)
+    return Q, (Lw, Lh), M, bgM, fillM.astype(np.float32), bool(kept), crisp
 
 
-def _tone_true_fill(M, bg, fill, cover_l, ink, stroke_l):
-    """Each filled region gets the ground that keeps it as light as the clip drew it once the real print is on it:
-    mean(result) = (1 - c) x ground + c x ink = mean(clip), c = the real print's mean coverage there. Clean glass as
-    ground made the region lighter than before (the real small print, as soft as the clip, darkens it only a little),
-    and that showed as a light block or a light outline around the new letters."""
-    n_c, lab_c = cv2.connectedComponents((fill > 0.5).astype(np.uint8), connectivity=8)
-    out = bg.copy()
-    sig = max(1.5, 2.0 * stroke_l)
-    for k in range(1, n_c):
-        m = lab_c == k
-        if m.sum() < 20:
+def _clip_blur(M, ref_gray, Qs, blocks_l, size_l):
+    """How much softer than the reference the clip itself draws this print: a Gaussian sigma in label pixels, or None.
+    Read off the shot's median, at the part of the print the clip still draws right (a line, a logo, a big letter): each
+    larger part is compared with the reference at growing blur. A part drawn right agrees best at little blur, a melted
+    one only with a strongly blurred reference; so the sharpest part that agrees well shows how sharp the clip is here.
+    The edges beside the print (a bottle's outline, a hand) are softer than a printed line and made small print pale."""
+    if ref_gray is None:
+        return None
+    Q, size = Qs
+    gM = _gray(M).astype(np.float32)
+    gR = cv2.warpPerspective(cv2.GaussianBlur(ref_gray, (0, 0), max(0.3, 0.45 / Q[0, 0])), Q, size,
+                             flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    n_c, lab_c, st_c, _ = cv2.connectedComponentsWithStats(blocks_l.astype(np.uint8), connectivity=8)
+    big = [k for k in range(1, n_c) if st_c[k, cv2.CC_STAT_AREA] >= max(150, 0.01 * size_l ** 2)]
+    steps = np.float32([0.0, 0.3, 0.5, 0.7, 0.9, 1.1, 1.4, 1.7, 2.1, 2.6, 3.2, 4.0])
+    r = max(2, int(round(0.015 * size_l)))
+    best = None
+    for k in sorted(big, key=lambda k: -st_c[k, cv2.CC_STAT_AREA])[:8]:
+        x, y, w, h = st_c[k, :4]
+        pad = r + 14
+        x0, y0, x1, y1 = max(0, x - pad), max(0, y - pad), min(size[0], x + w + pad), min(size[1], y + h + pad)
+        m = cv2.dilate((lab_c[y0:y1, x0:x1] == k).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+        a = gM[y0:y1, x0:x1][m]
+        a = a - a.mean()
+        na = float((a * a).sum())
+        if na < 1e-9:
             continue
-        c = float(np.clip(cover_l[m].mean(), 0.0, 1.0))
-        if c > 0.6:                                  # almost all ink: the ground hardly shows
+
+        def like(B, dx, dy):
+            b = cv2.warpAffine(B, np.float32([[1, 0, dx], [0, 1, dy]]), (B.shape[1], B.shape[0]), flags=cv2.INTER_CUBIC,
+                               borderMode=cv2.BORDER_REPLICATE)[m]
+            b = b - b.mean()
+            return float((a * b).sum()) / math.sqrt(na * float((b * b).sum()) + 1e-12)
+        R = gR[y0:y1, x0:x1]
+        soft = [cv2.GaussianBlur(R, (0, 0), float(s)) if s else R for s in steps]
+        at, step = (0.0, 0.0), max(1.0, r / 2.0)
+        top = like(soft[6], 0, 0)
+        while step >= 0.25:                       # where the part sits exactly
+            moved = False
+            for dx, dy in ((step, 0), (-step, 0), (0, step), (0, -step)):
+                c = like(soft[6], at[0] + dx, at[1] + dy)
+                if c > top and max(abs(at[0] + dx), abs(at[1] + dy)) <= 2 * r:
+                    top, at, moved = c, (at[0] + dx, at[1] + dy), True
+            if not moved:
+                step /= 2
+        cs = np.array([max(like(B, at[0] + dx, at[1] + dy) for dx, dy in ((0, 0), (.4, 0), (-.4, 0), (0, .4), (0, -.4)))
+                       for B in soft])
+        i = int(np.argmax(cs))
+        if cs[i] < 0.8 or cs[i] - cs[-1] < 0.01:
             continue
-        target = (M[m].mean(0) - c * ink) / max(1.0 - c, 1e-3)
-        delta = np.clip(target - bg[m].mean(0), -0.2, 0.2).astype(np.float32)
-        soft = cv2.GaussianBlur(m.astype(np.float32), (0, 0), sig)[..., None]
-        out = out + soft * delta
-    return np.clip(out, 0.0, 1.0).astype(np.float32)
+        s = float(steps[i])
+        if 0 < i < len(steps) - 1:                # between the steps
+            xs, ys = steps[i - 1:i + 2].astype(np.float64), cs[i - 1:i + 2]
+            A2 = np.polyfit(xs, ys, 2)
+            if A2[0] < 0:
+                s = float(np.clip(-A2[1] / (2 * A2[0]), xs[0], xs[2]))
+        best = s if best is None else min(best, s)
+    return None if best is None else max(best, 0.5)   # below that the median's own resampling decides
 
 
 def _keep_good_print(M, ref_gray, Qs, blocks_l, size_l, stroke_l, good=0.75):
     """A shot whose print the clip already draws right (a close-up where the model kept even the small print) stays
     as it is: replacing it only made the small print softer and tinted. Per block of the reference's print, on the
     shot's median: correlation of the fine structure with the reference (a few pixels of room for a curved bottle),
-    made as soft as the clip; the shot is kept when the area-weighted median reaches `good`. Measured: three sharp
-    close-ups of an H3 montage 0.78-0.97 (kept; single blocks at the curved sides down to 0.27 although right, and
-    replacing them made the small print pale and pink); a tea box whose big print H3 kept but whose small print it
-    changed 0.63 (replaced). One decision for the whole shot: kept and replaced blocks side by side did not fit
+    made as soft as the clip; the shot is kept when the median and the mean by area reach `good`. Measured (median, mean):
+    three sharp close-ups of an H3 montage 0.84-0.98, 0.77-0.95 (kept; single small blocks at the curved sides down to
+    0.27 although right); a box whose big print H3 kept but whose picture and small print it changed 0.77, 0.71
+    (replaced). Small labels (120-250 pixels, clips of 268 to 1080 pixels width): right ones 0.86-0.97, 0.85-0.97, melted
+    ones 0.54-0.71, 0.61-0.72; below 60 pixels melted ones reach 0.9 as well. One decision for the whole shot: kept and replaced blocks side by side did not fit
     together. Returns (keep mask, 1 if kept, blocks)."""
     Lh, Lw = M.shape[:2]
     keep = np.zeros((Lh, Lw), np.float32)
@@ -1639,9 +2525,11 @@ def _keep_good_print(M, ref_gray, Qs, blocks_l, size_l, stroke_l, good=0.75):
         extra = x
         if band_e(cv2.GaussianBlur(gR, (0, 0), x) if x else gR) <= 1.2 * e_m:
             break
-    if size_l < 250 or extra > 1.0:
-        # letters not resolved (a small or soft label): blurred blobs match whatever they say, so nothing is kept
+    if size_l < 120 or extra > 1.0:
+        # letters not resolved (a tiny or soft label): blurred blobs match whatever they say, so nothing is kept
         return keep, 0, len(comps)
+    if size_l < 250:                              # a small label has to be right more clearly
+        good = max(good, 0.80)
     if extra:
         gR = cv2.GaussianBlur(gR, (0, 0), extra)
     s2 = max(2.5, 0.03 * size_l)
@@ -1662,15 +2550,20 @@ def _keep_good_print(M, ref_gray, Qs, blocks_l, size_l, stroke_l, good=0.75):
     order = np.argsort(vals)
     cum = np.cumsum(np.asarray(areas)[order])
     wmed = float(np.asarray(vals)[order][np.searchsorted(cum, 0.5 * cum[-1])])
-    if wmed >= good:                                # the print as a whole clearly right
+    v, share = np.asarray(vals), np.asarray(areas) / max(sum(areas), 1e-9)
+    # the print as a whole clearly right, and no part of it melted (a big name can be right above melted small print)
+    if wmed >= good and float((v * share).sum()) >= good and float(share[v < 0.4].sum()) <= 0.08:
         keep[:] = 1.0
         return keep, 1, len(comps)
     return keep, 0, len(comps)
 
 
 def _from_plate(plate, fr, H, x0, y0, area, keep_out):
-    """The shot's cleaned label laid into one frame: where the plate filled in melted print, its fill (matched to this
-    frame's brightness per colour channel), elsewhere the frame itself. Returns (surface, filled mask)."""
+    """The shot's cleaned label laid into one frame: where the plate filled in melted print, its fill, elsewhere the
+    frame itself. The fill follows this frame's light: as a whole (per colour channel) and from place to place, since a
+    sheen wanders over a box that is being turned while the median stands still (a dark ring stood around the letters,
+    up to 25 grey levels). What the frame differs by beside the print is carried in, widely averaged so that it
+    cannot flicker. Returns (surface, filled mask)."""
     Q, (Lw, Lh), M, bgM, fillM = plate[:5]
     rh, rw = fr.shape[:2]
     A = np.array([[1, 0, -x0], [0, 1, -y0], [0, 0, 1.0]]) @ H @ np.linalg.inv(Q)  # label space -> this ROI
@@ -1681,8 +2574,24 @@ def _from_plate(plate, fr, H, x0, y0, area, keep_out):
     gain = np.ones(3, np.float32)
     if clean.sum() > 50:
         gain = np.clip(np.median(fr[clean] / np.maximum(Mw[clean], 1e-3), axis=0), 0.7, 1.4).astype(np.float32)
+        size = math.sqrt(max(float(area.sum()), 1.0))
+        # edges count little: a frame line half a pixel off is no light
+        gx, gy = (cv2.Sobel(_gray(Mw), cv2.CV_32F, dx, 1 - dx, ksize=3, scale=0.125) for dx in (1, 0))
+        w = (clean & ~keep_out).astype(np.float32) / (1.0 + (gx * gx + gy * gy) / 0.01 ** 2)
+        f = min(1.0, 160.0 / size)                 # on a small copy: only the wide course of the light is wanted
+        small = (max(4, round(rw * f)), max(4, round(rh * f)))
+        ws = cv2.resize(w, small, interpolation=cv2.INTER_AREA)
+        ds = cv2.resize(np.clip(fr - Mw * gain, -0.2, 0.2) * w[..., None], small, interpolation=cv2.INTER_AREA)
+        light, sure = np.zeros_like(ds), np.zeros(ws.shape, np.float32)
+        for wide in (0.03, 0.08, 0.2):             # near where there is enough clean surface, else from further away
+            sg = max(1.0, wide * size * f)
+            have = cv2.GaussianBlur(ws, (0, 0), sg)
+            take = np.clip(have / 0.15, 0.0, 1.0) * (1.0 - sure)
+            light += cv2.GaussianBlur(ds, (0, 0), sg) / np.maximum(have, 1e-4)[..., None] * take[..., None]
+            sure += take
+        bgw = bgw * gain + cv2.resize(light, (rw, rh), interpolation=cv2.INTER_CUBIC)
     soft = cv2.GaussianBlur(fw, (0, 0), 1.0)[..., None]
-    sf = fr * (1.0 - soft) + np.clip(bgw * gain, 0.0, 1.0) * soft
+    sf = fr * (1.0 - soft) + np.clip(bgw, 0.0, 1.0) * soft
     return sf.astype(np.float32), (fw > 0.5).astype(np.uint8)
 
 
@@ -1744,17 +2653,20 @@ def _fine_fit(wimg, wmsk, fr, inside, size, strength):
 def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0, lighting="light", print_size=0.05,
            margin=0.0, soften=1.0, fine_fit=0.0, area="label", edge_margin=2.0, feather=2.0, occlusion="auto",
            occlusion_threshold=20.0, progress=None, log=print, debug=None, inplace=False, keep_alphas=True,
-           stats=None):
+           stats=None, workers=0):
     """Put the reference print onto the clip's own surface. Returns (frames, alpha masks, occlusion masks).
     frames: float32 0..1, or uint8 (a long or 4K clip: each frame is turned into floats only while it is worked on).
-    inplace: write the result into `frames` (saves a second copy of the clip in memory). keep_alphas=False: no alpha
-    masks kept (None returned; saves n x height x width floats). stats: a dict that gets {"restored": frames}.
+    inplace: write the result into `frames` (saves a second copy of the clip in memory). keep_alphas=False: no masks
+    kept (None, None returned; saves 5 bytes per pixel and frame). stats: a dict that gets {"restored": frames,
+    "kept": [(first, last + 1) of the shots whose print the clip already draws right], "front": frames with
+    something in front}. workers: shots worked on at the same time (0 = half the processor's threads, at most 8).
     print_size: strokes up to this fraction of the print's size count as print (the median window).
     margin: + enlarges, - shrinks the area by this fraction of the print's size; 0 = automatic: an automatic product
     mask is pulled in by 7 % (the clip keeps its own product edges, frame lines, corners and a lid seen from above;
     models keep those, it is the small print that melts), a given mask is enlarged by 3 % (cleans up melted letters
     just outside the reference print).
-    soften: the print is made as soft as the clip around it (1 = exactly, 0 = leave it sharp).
+    soften: the print is made as soft as the clip around it (1 = exactly, 0 = leave it sharp), at most as soft as
+    the clip draws the part of this print that it got right.
     fine_fit: smooth non-rigid correction towards the clip's layout (0 = off).
     area: "label" (default) = the whole print area, the clip's melted print removed once per shot on the median of its
     straightened frames, shots the clip already prints right left alone; "print only" = the older patches around the
@@ -1775,6 +2687,7 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
     pyr = _pyramid(ref, restore_mask.astype(np.float32))
     region_quad = _bbox_quad(restore_mask)
     ss = 2                                         # render at twice the size, then shrink: no moire on small letters
+    dup_of = trk.get("dup_of") or list(range(n))
     out = frames if inplace else np.empty_like(frames)   # in place: frame t is only read again before it is written
     alphas = np.zeros((n, fh, fw), np.float32) if keep_alphas else None
     u8 = frames.dtype == np.uint8
@@ -1782,37 +2695,41 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
     def fget(t, ys=slice(None), xs=slice(None)):  # one frame (or a part) as float32 0..1
         f = frames[t, ys, xs]
         return f.astype(np.float32) / 255.0 if u8 else f
-    occ_full = np.zeros((n, fh, fw), np.uint8)      # sure: in front and hiding the print
-    cand_full = np.zeros((n, fh, fw), np.uint8)     # maybe in front; later what is really kept free
-    parts = [None] * n
+    fronts = np.zeros((n, fh, fw), np.uint8) if keep_alphas else None    # what is really kept free
+    shot_list = trk.get("shots", [(0, n)])
     conf = np.array([c if trk["H"][t] is not None else 0.0 for t, c in enumerate(trk["conf"])], np.float64)
     mc = trk["min_confidence"]
-    # confidence ramp, smoothed over +-2 frames so the print fades instead of popping; never on an unsure frame
+    # confidence ramp, smoothed over +-2 frames of the same shot so the print fades instead of popping (never across
+    # a cut: next to a shot without the print its first frames showed the melted letters through); never on an
+    # unsure frame
     ramp = np.clip((conf - mc) / 0.08, 0, 1)
-    ramp = np.convolve(np.pad(ramp, 2, mode="edge"), np.ones(5) / 5, mode="valid")
+    for s0, s1 in shot_list:
+        ramp[s0:s1] = np.convolve(np.pad(ramp[s0:s1], 2, mode="edge"), np.ones(5) / 5, mode="valid")
     ramp[conf < mc] = 0.0
 
     def roi_of(t):
         H = trk["H"][t]
         q = _project(H, region_quad)
         size = math.sqrt(max(cv2.contourArea(q.astype(np.float32)), 1.0))
-        pad = int(6 + 3 * feather + edge_margin)
+        pad = int(6 + 3 * feather + edge_margin + (BEYOND * size if area == "label" else 0.0))
         x0, y0 = np.floor(q.min(0)).astype(int) - pad
         x1, y1 = np.ceil(q.max(0)).astype(int) + pad
         return size, max(0, x0), max(0, y0), min(fw, x1), min(fh, y1)
 
     # how soft the clip is around the print (its strongest edges outside the print), smoothed over +-4 frames
     soft = np.full(n, np.nan)
-    if soften > 0:
+
+    calm = np.full(n, np.nan)                       # the same for the shot as a whole
+
+    def measure_softness(s0, s1, side):
         lowest = pyr[-1][1]
-        for t in range(n):
-            if trk["H"][t] is None or ramp[t] <= 0:
-                continue
+
+        def one(t):
             size, x0, y0, x1, y1 = roi_of(t)
             e = round(0.12 * size)                  # look a bit further around the print than the paste area
             x0, y0, x1, y1 = max(0, x0 - e), max(0, y0 - e), min(fw, x1 + e), min(fh, y1 + e)
             if x1 - x0 < 8 or y1 - y0 < 8:
-                continue
+                return
             kk = len(pyr) - 1
             D = np.diag([2.0 ** kk, 2.0 ** kk, 1.0])
             Tm = np.array([[1, 0, -x0], [0, 1, -y0], [0, 0, 1]], np.float64)
@@ -1821,17 +2738,15 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
             ring = cv2.dilate((pm > 0.5).astype(np.uint8), np.ones((2 * d + 1, 2 * d + 1), np.uint8)) == 0
             # a wider window than the ROI pad: take the frame around it too
             soft[t] = softness(_gray(fget(t, slice(y0, y1), slice(x0, x1))), ring.astype(np.uint8)) or np.nan
-        for s0, s1 in trk.get("shots", [(0, n)]):
-            v = soft[s0:s1].copy()
-            for t in range(s0, s1):
-                w = soft[max(s0, t - 4):min(s1, t + 5)]
-                w = w[np.isfinite(w)]
-                v[t - s0] = np.median(w) if len(w) else np.nan
-            soft[s0:s1] = v
-        ok = np.isfinite(soft)
-        if ok.any():
-            log(f"Product Text Restore: softness of the clip around the print {np.nanmin(soft):.1f}-"
-                f"{np.nanmax(soft):.1f} px (median {np.nanmedian(soft):.1f})")
+        side(one, [t for t in range(s0, s1) if trk["H"][t] is not None and ramp[t] > 0 and dup_of[t] == t])
+        v = soft[s0:s1].copy()
+        for t in range(s0, s1):
+            w = soft[max(s0, t - 4):min(s1, t + 5)]
+            w = w[np.isfinite(w)]
+            v[t - s0] = np.median(w) if len(w) else np.nan
+        soft[s0:s1] = v
+        if np.isfinite(v).any():
+            calm[s0:s1] = np.nanmedian(v)
 
     # The reference side once, in the reference (stable over time; per frame it is only warped along): where the
     # print is (pixels that clearly differ from the reference's wide surroundings), blocks of small text closed into
@@ -1846,7 +2761,8 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
     dif0 = np.linalg.norm(_lab(refw) - _lab(wide), axis=2)
     p95 = float(np.percentile(dif0[mw > 0], 95)) if (mw > 0).any() else 30.0
     # threshold from the reference's own contrast (a soft reference has faint small print)
-    prt_w = ((dif0 > float(np.clip(0.3 * p95, 5.0, 10.0))) & (mw > 0)).astype(np.uint8)
+    thr_w = float(np.clip(0.3 * p95, 5.0, 10.0))
+    prt_w = ((dif0 > thr_w) & (mw > 0)).astype(np.uint8)
     # one polarity: ink on glass is darker than its surface; a highlight in the reference's glass is lighter and is
     # not print (unless strongly coloured, like a blue line). Light print on a dark box: the other way round.
     lab_w, lab_s = _lab(refw), _lab(wide)
@@ -1859,6 +2775,14 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
             prt_w &= ((dl < 0) | (chroma > 32)).astype(np.uint8)
         elif light_share > 0.75:
             prt_w &= ((dl > 0) | (chroma > 32)).astype(np.uint8)
+    picture = _pictures(refw, prt_w, dif0 * (mw > 0), thr_w, szw)
+    alone = prt_w if picture is None else prt_w * (picture == 0).astype(np.uint8)
+    shade = _shades(refw, alone, dif0, cv2.distanceTransform(alone, cv2.DIST_L2, 3))
+    if shade.any():
+        shade = _grow(shade, 0.01 * szw + 2) & ((alone == 0) | shade)
+        prt_w = np.where(shade, 0, prt_w).astype(np.uint8)
+    if picture is not None:
+        prt_w = np.maximum(prt_w, picture > 0).astype(np.uint8)
     clw = max(3, round(0.025 * szw)) | 1
     block_w = cv2.morphologyEx(prt_w, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (clw, clw)))
     # the print's typical stroke width (reference pixels): twice the distance to the stroke edge on its centre lines
@@ -1873,40 +2797,67 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
     surf_px = (mw > 0) & (cv2.dilate(block_w, np.ones((5, 5), np.uint8)) == 0)
     t0 = min(float(np.percentile(dist_w[surf_px], 80)) if surf_px.sum() > 100 else 0.0, 0.4 * typ)
     cover_w = np.clip((dist_w - t0) / max(typ - t0, 1.0), 0.0, 1.0)
+    inks = _pure_inks(refw, sr_w, prt_w if picture is None else prt_w * (picture == 0).astype(np.uint8), dt_w, t0, typ)
+    if inks is not None:                            # else (a photo printed on the box, one flat colour): as it was
+        cover_w = np.where(inks[2], inks[0], cover_w).astype(np.float32)
+    if picture is not None:
+        cover_w = np.where(picture > 0, picture, cover_w).astype(np.float32)
+    cover_w = np.where(shade, 0.0, cover_w).astype(np.float32)
+    if area == "label":
+        # Print that lies in the outer strip where the restored print fades out (a frame line along a box's edge) stays
+        # the clip's own: it would be taken out of the clip and come back half transparent.
+        fade = np.clip(cv2.distanceTransform((mw > 0.5).astype(np.uint8), cv2.DIST_L2, 3) / max(1.0, EDGE * szw), 0.0, 1.0)
+        n_b, lab_b = cv2.connectedComponents(block_w, connectivity=8)
+        on = prt_w > 0
+        weight = np.bincount(lab_b[on], fade[on], minlength=n_b) / np.maximum(np.bincount(lab_b[on], minlength=n_b), 1)
+        faded = weight < 0.6
+        faded[0] = False
+        if faded.any():
+            off = faded[lab_b]
+            block_w, prt_w = np.where(off, 0, block_w).astype(np.uint8), np.where(off, 0, prt_w).astype(np.uint8)
+            cover_w = np.where(_grow(off, 0.01 * szw + 2) & (block_w == 0), 0.0, cover_w).astype(np.float32)
     maps_a = np.ascontiguousarray(sr_w, np.float32)
     maps_b = np.ascontiguousarray(np.dstack([cover_w, block_w, prt_w]), np.float32)
+    maps = [(maps_a, maps_b)]                       # half, quarter ... for small labels (thin strokes flicker without)
+    while min(maps[-1][0].shape[:2]) > 64:
+        maps.append(tuple(cv2.pyrDown(x) for x in maps[-1]))
     # The ink's colour: unmixing a thin stroke from the reference's surface (cover x ink + (1 - cover) x surface) tints
     # it with whatever lies behind (a pink hand behind the glass gave pink small print). Every print pixel takes the
     # colour of the nearest solid ink pixel instead, a thin stroke without a solid core the shot's typical ink colour.
     solid = (cover_w > 0.85) & (prt_w > 0)
+    of_ink = refw
+    if inks is not None:                            # explained strokes: their pure ink, thin ones too
+        solid |= inks[2] & (cover_w > 0.3) & (prt_w > 0)
+        of_ink = np.where(inks[2][..., None], inks[1], refw)
     ink_col_w = None
     typical = None
     if solid.sum() > 20:
-        typical = np.median(refw[solid], axis=0).astype(np.float32)
+        typical = np.median(of_ink[solid], axis=0).astype(np.float32)
         dist, lab_n = cv2.distanceTransformWithLabels((~solid).astype(np.uint8), cv2.DIST_L2, 5,
                                                       labelType=cv2.DIST_LABEL_PIXEL)
-        cols = refw[solid]                          # zero pixels are labelled 1..N in raster order
+        cols = of_ink[solid]                        # zero pixels are labelled 1..N in raster order
         ink_col_w = cols[np.clip(lab_n - 1, 0, len(cols) - 1)].astype(np.float32)
         far = dist > max(2.0, 0.012 * szw)
         ink_col_w[far] = typical
+        if picture is not None:
+            ink_col_w[picture > 0] = refw[picture > 0]
         ink_col_w = np.ascontiguousarray(ink_col_w, np.float32)
     S_w_inv = np.linalg.inv(np.diag([scw, scw, 1.0]))
     lum = np.float32([0.299, 0.587, 0.114])
     light_print = bool(prt_w.any() and np.median((refw @ lum)[prt_w > 0]) > np.median((sr_w @ lum)[prt_w > 0]) + 0.05)
 
-    dup_of = trk.get("dup_of") or list(range(n))
-    plates = {}
-    if area == "label":
-        plates = _shot_plates(fget, trk, restore_mask, region_quad, block_w, scw, stroke_ref, light_print, ramp,
-                              dup_of, log, ref_gray=_gray(ref).astype(np.float32), cover_w=cover_w, ink_typ=typical)
-    k_state = [None, None]                         # print brightness, smoothed within a shot
-    for t in range(n):
+    ref_gray = _gray(ref).astype(np.float32)
+
+    def work(t, plate, k_now, only_k=False):
+        """The print for frame t: (x0, y0, x1, y1, picture, mask, sure in front, maybe in front) or None. Nothing is
+        written yet: what is in front is decided together with the frames around it. k_now: the brightness of light
+        print. only_k: return just this frame's own value for that."""
         H = trk["H"][t]
-        if H is None or ramp[t] <= 0 or dup_of[t] != t:   # a repeated frame gets its predecessor's result
-            continue
+        if H is None or ramp[t] <= 0:
+            return None
         size, x0, y0, x1, y1 = roi_of(t)
         if x1 - x0 < 4 or y1 - y0 < 4:
-            continue
+            return None
         rw, rh = x1 - x0, y1 - y0
         T = np.array([[ss, 0, -x0 * ss], [0, ss, -y0 * ss], [0, 0, 1]], np.float64)
         Hroi = T @ H                                # reference -> supersampled region of interest
@@ -1922,12 +2873,15 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
         fr = fget(t, slice(y0, y1), slice(x0, x1))
         inside = (wmsk > 0.5).astype(np.float32)
         if inside.sum() < 16:
-            continue
+            return None
         # the reference-side maps, warped like the print
         Mw = Hroi @ S_w_inv
-        sr = cv2.resize(cv2.warpPerspective(maps_a, Mw, (rw * ss, rh * ss), flags=cv2.INTER_LINEAR,
+        kw = int(min(len(maps) - 1, max(0, math.floor(math.log2(max(szw / (ss * size), 1e-6))))))
+        lvl_a, lvl_b = maps[kw]
+        Ml = Mw @ np.diag([2.0 ** kw, 2.0 ** kw, 1.0])
+        sr = cv2.resize(cv2.warpPerspective(lvl_a, Ml, (rw * ss, rh * ss), flags=cv2.INTER_LINEAR,
                                             borderMode=cv2.BORDER_REPLICATE), (rw, rh), interpolation=cv2.INTER_AREA)
-        mb = cv2.resize(cv2.warpPerspective(maps_b, Mw, (rw * ss, rh * ss), flags=cv2.INTER_LINEAR, borderValue=0),
+        mb = cv2.resize(cv2.warpPerspective(lvl_b, Ml, (rw * ss, rh * ss), flags=cv2.INTER_LINEAR, borderValue=0),
                         (rw, rh), interpolation=cv2.INTER_AREA)
         cover, block, prt = mb[..., 0], (mb[..., 1] > 0.5).astype(np.uint8), (mb[..., 2] > 0.5).astype(np.uint8)
         ink_col = None
@@ -1937,7 +2891,12 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
                                  interpolation=cv2.INTER_AREA)
         if soften > 0 and np.isfinite(soft[t]):
             own = softness(_gray(wimg), (inside > 0).astype(np.uint8)) or 0.7
-            extra = soften * math.sqrt(max(soft[t] ** 2 - own ** 2, 0.0))
+            extra = math.sqrt(max(soft[t] ** 2 - own ** 2, 0.0))
+            if plate is not None and plate[6] is not None:
+                # no softer than the clip draws the best part of this print itself; more in a frame blurred by motion
+                here = plate[6] * size / max(size_ref * plate[0][0, 0], 1.0)
+                extra = min(extra, math.sqrt(here ** 2 + max(soft[t] ** 2 - calm[t] ** 2, 0.0)))
+            extra *= soften
             if extra > 0.3:                         # the print and its coverage equally soft
                 wimg = cv2.GaussianBlur(wimg, (0, 0), extra)
                 cover = cv2.GaussianBlur(cover, (0, 0), extra)
@@ -1945,7 +2904,7 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
             wimg, wmsk = _fine_fit(wimg, wmsk, fr, inside, size, fine_fit)
             inside = (wmsk > 0.5).astype(np.float32)
             if inside.sum() < 16:
-                continue
+                return None
         cover = cover[..., None]
         # Only the print moves over: the clip keeps its own surface (colour, light, glass, blur) and only its melted
         # letters are swapped. The clip's surface = the picture without the print, filled in from the pixels around
@@ -1957,18 +2916,12 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
         ell = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * dd + 1, 2 * dd + 1))
         hole = cv2.dilate(block, ell)
         sig_s = max(2.0, light_blur * size * 0.5)
-        k_raw = 1.0
-        if light_print and prt.any():               # light print on a darker surface
+        if only_k:
             near = (hole > 0) & (inside > 0)
-            if near.any():
-                pf, pw = np.percentile((fr @ lum)[near], 97), np.percentile((wimg @ lum)[prt > 0], 97)
-                k_raw = float(np.clip(pf / max(pw, 0.05), 0.6, 1.4))
-        shot_t = next((i for i, (a_, b_) in enumerate(trk.get("shots", [(0, n)])) if a_ <= t < b_), 0)
-        if k_state[0] is None or k_state[1] != shot_t:
-            k_now = k_raw
-        else:
-            k_now = 0.85 * k_state[0] + 0.15 * k_raw
-        k_state[0], k_state[1] = k_now, shot_t
+            if not near.any() or not prt.any():
+                return None
+            pf, pw = np.percentile((fr @ lum)[near], 97), np.percentile((wimg @ lum)[prt > 0], 97)
+            return float(np.clip(pf / max(pw, 0.05), 0.6, 1.4))
         # In front of the print (a hand): compared with the reference itself, matched once to the clip's colours as
         # a whole (not with the clip's own surface estimate, which a hand reaching over the edge would colour). It
         # only counts where it hides the print: there the clip has none of the print's structure, while melted
@@ -2027,7 +2980,6 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
                         occ[comp] = 1
             occ = cv2.dilate(occ, np.ones((2 * d + 1, 2 * d + 1), np.uint8))
             cand_d = cv2.dilate(cand, np.ones((2 * d + 1, 2 * d + 1), np.uint8))
-            cand_full[t, y0:y1, x0:x1] = cand_d
             if debug is not None:
                 debug[t] = {"de_max": float(de[inside > 0].max()), "raw": int(raw.sum()), "pa": int(pa.sum()),
                             "hidden": int(hidden.sum()), "cand": int(cand.sum()), "occ": int(occ.sum()),
@@ -2041,13 +2993,10 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
             reach = max(3, round(0.1 * size))
             near_print = cv2.dilate(block, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * reach + 1, 2 * reach + 1)))
             stroke_px = max(1.0, stroke_ref * size / size_ref)
-            shot_key = next(((a_, b_) for a_, b_ in trk.get("shots", [(0, n)]) if a_ <= t < b_), None)
-            plate = plates.get(shot_key)
             if plate is not None:
                 sf, ink = _from_plate(plate, fr, H, x0, y0, inside > 0, occ_d > 0)
             else:
-                sf, ink = _clean_background(fr, inside > 0, near_print > 0, stroke_px, light_print, occ_d > 0,
-                                            block > 0)
+                sf, ink = _label_surface(fr, inside > 0, near_print > 0, block > 0, stroke_px, light_print, occ_d > 0)
             ink = ink.astype(np.float32)
         else:
             sf = None
@@ -2094,6 +3043,10 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
             if ink_col is not None:                 # solid strokes keep their own pixels, thin ones the ink colour
                 solid_w = np.clip((cover - 0.6) / 0.3, 0.0, 1.0)   # cover already has its channel axis
                 ink_ref = solid_w * ink_ref + (1.0 - solid_w) * ink_col
+            if not light_print:                     # where the clip's product is darker, its ink is darker as well
+                wide_s = max(2.0, 0.08 * size)
+                shade = _masked_blur(sf @ lum, inside, wide_s) / np.maximum(_masked_blur(sr @ lum, inside, wide_s), 0.05)
+                ink_ref = ink_ref * np.clip(shade, 0.55, 1.0)[..., None]
             relit = cover * ink_ref * k_now + (1 - cover) * sf
         relit = np.clip(relit, 0, 1)
         if debug is not None and t in debug.get("maps_for", ()):
@@ -2102,9 +3055,7 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
                                                "hole": hole.copy(), "clean": clean.astype(np.float32),
                                                "depth": depth.copy(), "thr": thr_i, "base": base.copy()}
         if occlusion == "auto" and occ.sum() > 0.6 * inside.sum():   # mostly "covered": rather a bad fit than a hand
-            ramp[t] = 0.0
-            continue
-        occ_full[t, y0:y1, x0:x1] = occ
+            return None
         if area == "print only":
             # only where the reference has print (plus a margin for the melted strokes around it): elsewhere the clip
             # stays exactly as it is, so the edge of the area cannot cut through the clip's own lines and shimmer.
@@ -2120,78 +3071,146 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
             # the whole print area: outside the strokes the surface is the clip itself, so there is no patch edge;
             # the outer 3 % fade out (frame lines along the edge stay as the clip drew them)
             dist = cv2.distanceTransform((wmsk > 0.5).astype(np.uint8), cv2.DIST_L2, 3)
-            wmsk = wmsk * np.clip(dist / max(1.0, 0.03 * size), 0.0, 1.0)
-            if plate is not None and plate[5].max() > 0:
-                Q_, _, _, _, _, keep_l = plate
-                A_ = np.array([[1, 0, -x0], [0, 1, -y0], [0, 0, 1.0]]) @ H @ np.linalg.inv(Q_)
-                wmsk = wmsk * (1.0 - cv2.warpPerspective(keep_l, A_, (rw, rh), flags=cv2.INTER_LINEAR, borderValue=0))
-        parts[t] = (x0, y0, x1, y1, relit.astype(np.float16), wmsk.astype(np.float16))
-        if progress:
-            progress(t + 1, 2 * n)
+            wmsk = wmsk * np.clip(dist / max(1.0, EDGE * size), 0.0, 1.0)
+            # melted print that runs on beyond the area's edge goes too: there the cleaned surface alone
+            relit = relit * wmsk[..., None] + sf * (1.0 - wmsk[..., None])
+            wmsk = np.maximum(wmsk, _grow(ink > 0, math.ceil(edge_margin + 2 * feather) + 1))
+            if cand_d.any():                        # a finger over the area's edge goes on beyond it
+                z = np.ones((2 * int(BEYOND * size) + 5,) * 2, np.uint8)
+                occ, cand_d = (np.where(inside > 0, m, cv2.dilate(m, z)) for m in (occ, cand_d))
+        return (x0, y0, x1, y1, relit.astype(np.float32), wmsk.astype(np.float32), occ, cand_d)
 
-    # the frames that really change, per shot: "in front" has to be sure in at least 2 of 5 of them (a hand stays a
-    # while, a false alarm on a soft frame comes alone)
-    uniq_of_shot = {}
-    for s0, s1 in trk.get("shots", [(0, n)]):
-        u = [t for t in range(s0, s1) if dup_of[t] == t]
-        for i, t in enumerate(u):
-            uniq_of_shot[t] = (u, i)
-    for t in range(n):
-        if dup_of[t] != t:                          # exactly the result of the frame it repeats
-            out[t] = out[dup_of[t]]
-            if alphas is not None:
-                alphas[t] = alphas[dup_of[t]]
-            cand_full[t] = cand_full[dup_of[t]]
-            continue
-        frame = fget(t).copy() if not u8 else fget(t)
-        p = parts[t]
-        if p is not None and ramp[t] > 0:
-            x0, y0, x1, y1, relit, wmsk = p
-            relit, wmsk = relit.astype(np.float32), wmsk.astype(np.float32)
-            a = wmsk.copy()
-            if edge_margin > 0:
-                e = max(1, round(edge_margin))
-                a = cv2.erode(a, np.ones((2 * e + 1, 2 * e + 1), np.uint8))
-            if feather > 0:
-                a = cv2.GaussianBlur(a, (0, 0), feather)
-            # "in front" has its shape from this frame; frames close by only have to be sure of something in front
-            # near the same place (a hand moves, so not on the same pixels)
-            u, i = uniq_of_shot.get(t, ([t], 0))
-            near = u[max(0, i - 2):i + 3]
-            cur = cand_full[t, y0:y1, x0:x1]
-            occ = np.zeros(cur.shape, np.float32)
-            if cur.any():
-                kk = max(3, round(0.04 * math.sqrt((x1 - x0) * (y1 - y0))))
-                ker = np.ones((2 * kk + 1, 2 * kk + 1), np.uint8)
-                votes = sum((cv2.dilate(occ_full[j, y0:y1, x0:x1], ker) > 0).astype(np.float32) for j in near)
-                occ = ((cur > 0) & (votes >= min(2, len(near)))).astype(np.float32)
-            cand_full[t] = 0
-            cand_full[t, y0:y1, x0:x1] = occ > 0
-            if occluders is not None:
-                om = occluders[min(t, len(occluders) - 1), y0:y1, x0:x1]
-                occ = np.maximum(occ, (om > 0.5).astype(np.float32))
-                cand_full[t, y0:y1, x0:x1] = occ > 0
-            if occ.any():
-                # a soft edge, a little wider than the paste edge: no hard rim of melted print around a finger
-                occ = cv2.GaussianBlur(occ, (0, 0), max(1.5, feather, 0.006 * math.sqrt((x1 - x0) * (y1 - y0))))
-                a = a * (1.0 - np.clip(occ * 1.5, 0, 1))
-            a = np.clip(a * strength * ramp[t], 0, 1)
-            frame[y0:y1, x0:x1] = frame[y0:y1, x0:x1] * (1 - a[..., None]) + relit * a[..., None]
-            if alphas is not None:
-                alphas[t, y0:y1, x0:x1] = a
-        else:
-            cand_full[t] = 0
-        out[t] = _u8(frame) if out.dtype == np.uint8 else frame
-        if progress:
-            progress(n + t + 1, 2 * n)
-    used = int(sum(1 for t in range(n) if parts[t] is not None and ramp[t] > 0))
+    def lay_on(t, near):
+        """Write frame t. near: the results of the frames around it (itself included). Returns something in front?"""
+        x0, y0, x1, y1, relit, wmsk, _, cand = near[t]
+        a = wmsk.copy()
+        if edge_margin > 0:
+            e = max(1, round(edge_margin))
+            a = cv2.erode(a, np.ones((2 * e + 1, 2 * e + 1), np.uint8))
+        if feather > 0:
+            a = cv2.GaussianBlur(a, (0, 0), feather)
+        # "in front" has its shape from this frame; frames close by only have to be sure of something in front near
+        # the same place (a hand moves, so not on the same pixels), and at least 2 of the 5 (a hand stays a while, a
+        # false alarm on a soft frame comes alone)
+        occ = np.zeros(cand.shape, np.float32)
+        if cand.any():
+            kk = max(3, round(0.04 * math.sqrt((x1 - x0) * (y1 - y0))))
+            ker = np.ones((2 * kk + 1, 2 * kk + 1), np.uint8)
+            votes = np.zeros(cand.shape, np.float32)
+            for p in near.values():
+                if p is None:
+                    continue
+                here = np.zeros(cand.shape, np.uint8)      # that frame's own window, moved into this one
+                ax0, ay0, ax1, ay1 = max(x0, p[0]), max(y0, p[1]), min(x1, p[2]), min(y1, p[3])
+                if ax1 > ax0 and ay1 > ay0:
+                    here[ay0 - y0:ay1 - y0, ax0 - x0:ax1 - x0] = p[6][ay0 - p[1]:ay1 - p[1], ax0 - p[0]:ax1 - p[0]]
+                votes += cv2.dilate(here, ker) > 0
+            occ = ((cand > 0) & (votes >= min(2, len(near)))).astype(np.float32)
+        if occluders is not None:
+            om = np.asarray(occluders[min(t, len(occluders) - 1)])
+            if om.shape != (fh, fw):
+                om = cv2.resize(om.astype(np.float32), (fw, fh), interpolation=cv2.INTER_LINEAR)
+            occ = np.maximum(occ, (om[y0:y1, x0:x1] > 0.5).astype(np.float32))
+        front = bool(occ.any())
+        if fronts is not None:
+            fronts[t, y0:y1, x0:x1] = occ > 0
+        if front:
+            # a soft edge, a little wider than the paste edge: no hard rim of melted print around a finger
+            occ = cv2.GaussianBlur(occ, (0, 0), max(1.5, feather, 0.006 * math.sqrt((x1 - x0) * (y1 - y0))))
+            a = a * (1.0 - np.clip(occ * 1.5, 0, 1))
+        a = np.clip(a * strength * ramp[t], 0, 1)
+        here = fget(t, slice(y0, y1), slice(x0, x1))
+        here = here * (1 - a[..., None]) + relit * a[..., None]
+        out[t, y0:y1, x0:x1] = _u8(here) if out.dtype == np.uint8 else here
+        if alphas is not None:
+            alphas[t, y0:y1, x0:x1] = a
+        return front
+
+    done, stop, lock = [0], threading.Event(), threading.Lock()
+
+    total = _workers(10 ** 6, workers)              # shots side by side; with few shots the frames of each as well
+    shots_at_once = _workers(len(shot_list), total)
+    inner = max(1, total // shots_at_once)
+
+    def one_shot(part):
+        with ThreadPoolExecutor(max_workers=inner) as pool:
+            return insert(part, pool)
+
+    def insert(part, pool):
+        s0, s1 = part
+        uniq = [t for t in range(s0, s1) if dup_of[t] == t]
+
+        def side(job, todo):
+            return [job(x) for x in todo] if inner == 1 else list(pool.map(job, todo))
+        if not inplace:
+            out[s0:s1] = frames[s0:s1]
+        line, used, front, plate = None, set(), set(), None
+        if any(trk["H"][t] is not None and ramp[t] > 0 for t in uniq):
+            if soften > 0:
+                measure_softness(s0, s1, side)
+            if area == "label":
+                plate = _shot_plate(fget, trk, part, restore_mask, region_quad, block_w, scw, stroke_ref, light_print,
+                                    ramp, dup_of, ref_gray, side)
+            if plate is not None and plate[5]:
+                line = "the clip already draws the print right, left as it is"
+                uniq = []
+            light = np.ones(len(uniq))              # how bright light print is in this shot, calm over time
+            if light_print and uniq:
+                some = sorted({*range(0, len(uniq), 4), len(uniq) - 1})
+                got = [(i, k) for i, k in zip(some, side(lambda i: work(uniq[i], plate, 1.0, True), some)) if k is not None]
+                if got:
+                    light = np.interp(np.arange(len(uniq)), [i for i, _ in got], [k for _, k in got])
+                    e = min(6, len(uniq) - 1)
+                    light = np.convolve(np.pad(light, e, mode="edge"), np.ones(2 * e + 1) / (2 * e + 1), mode="valid")
+            near, ahead = {}, {}
+            for i, t in enumerate(uniq + [None, None]):     # two more turns: the last two frames
+                if stop.is_set():
+                    raise _Stopped()
+                if t is not None:
+                    if inner == 1:
+                        near[t] = work(t, plate, light[i])
+                    else:                           # the next frames are already worked on meanwhile
+                        for j in range(i, min(len(uniq), i + 2 * inner)):
+                            if j not in ahead:
+                                ahead[j] = pool.submit(work, uniq[j], plate, light[j])
+                        near[t] = ahead[i].result()
+                        ahead[i] = None
+                    with lock:
+                        done[0] += 1
+                if i >= 2 and near.get(uniq[i - 2]) is not None:
+                    c = uniq[i - 2]
+                    used.add(c)
+                    if lay_on(c, {j: near[j] for j in uniq[max(0, i - 4):i + 1]}):
+                        front.add(c)
+                if i >= 4:
+                    del near[uniq[i - 4]]
+            for t in range(s0, s1):                         # exactly the result of the frame it repeats
+                c = dup_of[t]
+                if c != t and c in used:
+                    out[t] = out[c]
+                    if alphas is not None:
+                        alphas[t], fronts[t] = alphas[c], fronts[c]
+                    used.add(t)
+                    if c in front:
+                        front.add(t)
+        return line, used, front, plate is not None
+
+    res = _side_by_side([lambda p=p: one_shot(p) for p in shot_list], shots_at_once,
+                        lambda: progress(min(done[0], n), n) if progress else None, stop)
+    kept = [p for p, r in zip(shot_list, res) if r[0]]
+    for (s0, s1), r in zip(shot_list, res):
+        if r[0]:
+            log(f"Product Text Restore: frames {s0}-{s1 - 1}: {r[0]}")
+    if np.isfinite(soft).any():
+        log(f"Product Text Restore: softness of the clip around the print {np.nanmin(soft):.1f}-"
+            f"{np.nanmax(soft):.1f} px (median {np.nanmedian(soft):.1f})")
+    used, front = sum(len(r[1]) for r in res), sum(len(r[2]) for r in res)
     if stats is not None:
-        stats["restored"] = used + sum(1 for t in range(n) if dup_of[t] != t and parts[dup_of[t]] is not None
-                                         and ramp[dup_of[t]] > 0)
-    kept = int(sum(1 for t in range(n) if cand_full[t].any()))
+        stats.update(restored=used, kept=kept, front=front)
     log(f"Product Text Restore: print restored in {used} of {n} frames" +
-        (f", something in front of it in {kept}" if kept else ""))
-    return out, alphas, cand_full
+        (f", {sum(b - a for a, b in kept)} left as they are" if kept else "") +
+        (f", something in front of it in {front}" if front else ""))
+    return out, alphas, fronts
 
 
 # ------------------------------------------------------------------------------------------------ pictures to check

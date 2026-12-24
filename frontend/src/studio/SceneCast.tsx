@@ -7,7 +7,7 @@
 // und nimmt ihre LoRAs (studio._scene_cast, _character_look). Seit 1.9.15 auch Karten ohne Bilder, vor allem Figuren aus
 // einer LoRA (Nutzer 22.12.2026: „bei einer szene auch“): hier anlegen, wählen, die LoRA für diese Szene abschalten; je
 // Karte steht da, woher ihr Aussehen kommt.
-import { useState, type MouseEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { type ModelInfo, type StudioCharacter, type StudioProject, type StudioScene } from '../api'
 import { AddLoraCharacter } from '../components/LoraCharacter'
 import { VIEW_LABEL as ROLE, cardLoras, cardsHeld, cardVisible, loraShort, startCandidates, startImageModel, takesPictures } from '../flow/studio/logic'
@@ -90,8 +90,27 @@ export function SceneCast({ p, s, models, model, activeImage, update, onAddLora,
     const def = DEFAULT_ROLES[c.kind ?? 'person'].filter((r) => have.includes(r))
     return def.length ? def : have.slice(0, 1)
   }
+  // Mehrere Karten nacheinander anklicken: Die übrigen bleiben offen und stehen still, die gewählte legt sich darüber. Bis
+  // 1.10.1 klappte die Auswahl nach der ersten zu.
+  const rest = useRef<HTMLDivElement>(null)
+  const holdAt = useRef<{ top: number; until: number } | null>(null)
+  useLayoutEffect(() => {
+    const el = rest.current
+    const at = holdAt.current
+    if (!el || !at) return
+    if (performance.now() > at.until) { holdAt.current = null; return }
+    const off = el.getBoundingClientRect().top - at.top
+    if (Math.abs(off) < 1) return
+    let box = el.parentElement
+    while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement
+    box?.scrollBy({ top: off, behavior: 'instant' })
+  })
   const toggleCard = (c: StudioCharacter) => {
     setPeek(null)
+    if (!chosen.includes(c.id)) {
+      setMore(true)
+      if (rest.current) holdAt.current = { top: rest.current.getBoundingClientRect().top, until: performance.now() + 1500 }
+    }
     update({ params: { characters: chosen.includes(c.id) ? chosen.filter((x) => x !== c.id) : [...chosen, c.id] } })
   }
   const toggleView = (c: StudioCharacter, role: string) => {
@@ -254,7 +273,7 @@ export function SceneCast({ p, s, models, model, activeImage, update, onAddLora,
           {more ? t('Weitere Karten ausblenden', 'Hide the other cards') : t(`+ weitere Karten (${others.length})`, `+ more cards (${others.length})`)}
         </button>
       )}
-      {(picked.length === 0 || more) && grid(others)}
+      {(picked.length === 0 || more) && others.length > 0 && <div ref={rest}>{grid(others)}</div>}
       <p className="muted small">
         {picked.length && still
           ? t('Die Beschreibung der Karten kommt vor den Prompt, dazu ihre LoRA oder die markierten Ansichten als Referenzbilder, je nachdem, was das Bildmodell nimmt. Nur Karten wählen, die im Bild zu sehen sind.',

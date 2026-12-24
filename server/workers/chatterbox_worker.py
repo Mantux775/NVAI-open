@@ -366,6 +366,7 @@ class GenerateRequest(BaseModel):
     exaggeration: float = Field(0.5, ge=0.25, le=2.0, description="Ausdruck: 0,5 ruhig, 0,7 angespannt")
     cfg_weight: float = Field(0.5, ge=0.0, le=1.0, description="Bindung an die Stimmprobe/Tempo; 0,3 bei mehr Ausdruck")
     temperature: float = Field(0.8, gt=0.05, le=2.0)
+    accent: str = Field("keep", description="keep: Akzent der Stimmprobe bleibt; remove: Aussprache wie ein Muttersprachler")
     sv_model_path: str | None = Field(None, description="WavLM-base-plus-sv: Ähnlichkeit je Take zur Stimmprobe")
     asr_model_path: str | None = Field(None, description="Whisper large-v3: Wörter je Take prüfen")
     peak_dbfs: float = Field(-1.0, le=0.0)
@@ -399,6 +400,15 @@ def cancel() -> dict[str, bool]:
     return {"ok": True}
 
 
+def _without_accent(model: Any) -> Conditionals:
+    """Akzent entfernen (seit 1.10.1): Die Sprechweise (Sprachtoken der Probe) kommt von der eingebauten Stimme, Klang und
+    Sprecher-Merkmal bleiben die der Aufnahme. Messwerte: notizen/audio.md."""
+    own, built_in = model.conds, _default_conds
+    t3 = type(own.t3)(speaker_emb=own.t3.speaker_emb, cond_prompt_speech_tokens=built_in.t3.cond_prompt_speech_tokens,
+                      emotion_adv=own.t3.emotion_adv).to(device=model.device)
+    return Conditionals(t3, own.gen)
+
+
 def _speak(req: GenerateRequest, language: str, seed: int) -> dict[str, Any]:
     """Laden, Stimmprobe, Takes und Bewertung auf dem Gerät, das gerade gilt (_device)."""
     model = _load(req.model_path)
@@ -415,6 +425,8 @@ def _speak(req: GenerateRequest, language: str, seed: int) -> dict[str, Any]:
             req.ref_audio_path, req.ref_start_s, req.ref_end_s,
             Path(req.work_dir or Path(req.output_path).parent / ".tts-ref"))
         model.prepare_conditionals(ref_path, exaggeration=req.exaggeration)
+        if req.accent == "remove":
+            model.conds = _without_accent(model)
         ranked = _load_sv(req.sv_model_path)
         ref_emb = _sv_embed(ref_path) if ranked else None
     else:
@@ -469,6 +481,7 @@ def _speak(req: GenerateRequest, language: str, seed: int) -> dict[str, Any]:
     }
     if ref_info is not None:
         result["reference"] = ref_info
+        result["accent"] = req.accent
     if on_gpu:
         result["vram_peak_mb"] = round(torch.cuda.max_memory_allocated() / 2**20)
     else:

@@ -4,10 +4,10 @@ Auftrag „text_restore“: Videomodelle (MiniMax H3 beim Produktersatz, LTX, Wa
 lassen aber seinen kleinen Druck zerlaufen (der Video-VAE fasst 16 × 16 Pixel zu einer Zelle zusammen). Es werden
 keine Buchstaben erfunden: ptr_core (Kopie aus dem Nebenprojekt „Product Text Restore“) verfolgt die bedruckte Fläche
 durch den Clip und legt den Druck aus einer scharfen Vorlage auf die eigene Fläche des Clips, so weich wie der Clip
-ringsum, Hände davor bleiben davor. Nur CPU, keine Modelle: läuft in der Warteschlange „render“ neben GPU-Aufträgen,
-ptr_tools.py im ComfyUI-venv (OpenCV, numpy, PyAV). Ergebnis: neues Video neben dem alten, dazu eine kleine Vorschau
-der Verfolgung (meta.print_track). Bilder als 8 Bit im Speicher, verfolgt auf einer Kopie in ~1080p, eingesetzt
-in voller Größe (bis 4K). Gemessen (Ryzen 7 5700X): 1344 × 768, 124 Bilder in rund 80 s; 1440 × 2560, 57 Bilder in 20 s.
+ringsum, Hände davor bleiben davor. Nur CPU, keine Modelle: läuft in der Warteschlange „render“ neben GPU-Aufträgen (bis
+zu acht Rechenkerne, mit niedriger Priorität), ptr_tools.py im ComfyUI-venv (OpenCV, numpy, PyAV). Ergebnis: neues Video
+neben dem alten, dazu eine kleine Vorschau der Verfolgung (meta.print_track). Bilder als 8 Bit im Speicher, gesucht in
+~1080p, eingesetzt in voller Größe (bis 4K).
 """
 from __future__ import annotations
 
@@ -34,7 +34,8 @@ async def _run_tool(settings: Path, ctx: JobContext) -> dict[str, Any]:
     """ptr_tools.py im ComfyUI-venv; JSON-Zeilen mit progress/log, am Ende result oder error."""
     proc = await asyncio.create_subprocess_exec(
         str(face_python()), "-I", str(TOOLS), "run", str(settings), stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        stderr=asyncio.subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
     err_task = asyncio.create_task(proc.stderr.read()) if proc.stderr else None
     result: dict[str, Any] = {}
     error = ""
@@ -50,7 +51,7 @@ async def _run_tool(settings: Path, ctx: JobContext) -> dict[str, Any]:
                 msg = json.loads(line)
                 if "progress" in msg:
                     f = float(msg["progress"])
-                    step = (t("sucht und verfolgt den Druck", "finding and following the print") if f < 0.6 else
+                    step = (t("sucht und verfolgt den Druck", "finding and following the print") if f < 0.8 else
                             t("legt den Druck auf", "laying the print on") if f < 0.92 else
                             t("schreibt das Video", "writing the video"))
                     ctx.progress(0.03 + 0.95 * f, f"{stage} · {step}")
@@ -67,9 +68,12 @@ async def _run_tool(settings: Path, ctx: JobContext) -> dict[str, Any]:
         if "not found" in error or "was not found" in error:
             raise RuntimeError(t("Der Druck der Vorlage wurde im Video nicht gefunden. Die Vorlage muss dieselbe "
                                  "Produktseite zeigen, scharf und von vorn; bei einem Foto das Etikett als Rechteck "
-                                 "markieren.",
+                                 "markieren. Ist das Produkt klein im Bild, unter „Suchbereiche“ ein grobes Rechteck "
+                                 "darum ziehen.",
                                  "The reference print was not found in the video. The reference has to show the same "
-                                 "product side, sharp and straight on; for a photo, mark the label with a rectangle."))
+                                 "product side, sharp and straight on; for a photo, mark the label with a rectangle. If "
+                                 "the product is small in the picture, drag a rough rectangle around it under \"Search "
+                                 "boxes\"."))
         if error.startswith("too large"):
             raise RuntimeError(t("Das Video ist größer als 4K (4096 × 2160).",
                                  "The video is larger than 4K (4096 × 2160)."))
@@ -129,8 +133,8 @@ async def _text_restore(job: Job, ctx: JobContext) -> list[str]:
                 "print_track": preview.name if preview.exists() else None,
                 "text_restore": {"shots": info["shots"], "found": info["found"], "restored": info["restored"],
                                  "seconds": {"track": info["track_s"], "apply": info["apply_s"]},
-                                 # je Einstellung {a, b, found, kept, box}; die Oberfläche zeigt, wo ein Suchbereich
-                                 # fehlt (seit 3.12.2026)
+                                 # je Einstellung {a, b, found, fit, kept, box}; die Oberfläche zeigt, wo ein
+                                 # Suchbereich fehlt (seit 3.12.2026) und wie gut der Druck passt (fit, seit 24.12.2026)
                                  "shot_list": info.get("shot_list", []), "search_boxes": boxes,
                                  "replace": replace, "soften": soften,
                                  "log": info.get("log", [])}}

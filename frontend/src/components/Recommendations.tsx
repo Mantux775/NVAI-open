@@ -201,6 +201,17 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
   ],
   speech: [
     {
+      head: t('Deine eigene Stimme: selbst aufnehmen', 'Your own voice: record it yourself'),
+      text: t(
+        'Den vorgeschlagenen Text im normalen Ton bis zum Ende vorlesen (rund 10 s), in der Sprache, in der die Stimme später '
+          + 'spricht. „Akzent oder Dialekt“: Behalten klingt wie du (Qwen3-TTS, gemessen 0,93–0,97 ähnlich), entfernen lässt '
+          + 'nur den Klang deiner Stimme übrig (Chatterbox, 0,79–0,88). Mach von beidem eine Probe und hör sie dir an.',
+        'Read the suggested text aloud to the end in your normal tone (about 10 s), in the language the voice will speak '
+          + 'later. “Accent or dialect”: keep it sounds like you (Qwen3-TTS, measured 0.93–0.97 similar), remove it leaves '
+          + 'only the sound of your voice (Chatterbox, 0.79–0.88). Make a sample of both and listen.',
+      ),
+    },
+    {
       head: t('Stimme einer echten Person: Chatterbox', 'A real person\'s voice: Chatterbox'),
       text: t(
         '„aus einer Aufnahme“ und die Sprache wählen (auch Türkisch und 18 weitere): Chatterbox sucht das beste 10-s-Stück '
@@ -583,6 +594,17 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
+      head: t('Jemand kommt herein: Startbild ohne, Endbild mit der Person', 'Somebody walks in: start image without, end image with the person'),
+      text: t(
+        'Drei Sekunden (73 Bilder) reichen: Die Person kam mit ihrem richtigen Gesicht herein, und der Clip endete genau im '
+          + 'Endbild. Mit 97 Bildern standen ab der Mitte alle still. Danach kommt die Szene, die mit diesem Endbild beginnt. Direkt '
+          + 'aneinandergeschnitten taucht eine neue Person aus dem Nichts auf.',
+        'Three seconds (73 frames) are enough: the person walked in with the right face, and the clip ended exactly on the end '
+          + 'image. With 97 frames everybody stood still from the middle on. Then comes the scene that starts with that end image. '
+          + 'With a straight cut, a new person pops up out of nowhere.',
+      ),
+    },
+    {
       head: t('Ruhige Figur: kurzer Prompt', 'A still person: a short prompt'),
       text: t(
         'Über viele Korrekturen war der Prompt auf 14 Sätze gewachsen, fast alle über die Figur, und sie bewegte sich '
@@ -707,13 +729,15 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
         'Videomodelle lassen kleinen Druck auf Produkten zerlaufen (MiniMax H3 beim Produktersatz, LTX, Wan). „🏷️ Druck '
           + 'wiederherstellen“ legt den echten Druck aus einem scharfen Bild derselben Produktseite zurück aufs Video, so '
           + 'weich wie das Video ringsum; bei einem Foto das Etikett als Rechteck aufziehen. Erst ohne Suchbereich '
-          + 'rechnen, dann nur in Einstellungen, in denen der Druck nicht gefunden wurde, ein Rechteck um das Produkt '
-          + 'ziehen; kleine Produkte neben einem Gesicht gleich so. Nur CPU, 5 s in 720p in rund 2 min.',
+          + 'rechnen, dann nur in Einstellungen, in denen der Druck nicht gefunden wurde, ein grobes Rechteck um das '
+          + 'Produkt ziehen. Kleine Produkte neben einem Gesicht findet die Suche am sichersten, wenn dasselbe Produkt '
+          + 'in einer anderen Einstellung groß zu sehen ist. Nur CPU, 5 s in 720p in rund 1 min.',
         'Video models melt small print on products (MiniMax H3 product replacement, LTX, Wan). “🏷️ Restore print” puts '
           + 'the real print from a sharp picture of the same product side back onto the video, as soft as the video '
           + 'around it; for a photo, drag a rectangle over the label. Run it without a search box first, then drag a '
-          + 'rectangle around the product only in shots where the print was not found; small products next to a face '
-          + 'right away. CPU only, 5 s at 720p in about 2 min.',
+          + 'rough rectangle around the product only in shots where the print was not found. Small products next to a '
+          + 'face are found most reliably when the same product is seen large in another shot. CPU only, 5 s at 720p '
+          + 'in about 1 min.',
       ),
     },
     {

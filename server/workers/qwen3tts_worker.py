@@ -20,6 +20,7 @@ naechsten erzeugten Ton-Frame ab, 12 je Sekunde Sprache).
 from __future__ import annotations
 
 import gc
+import hashlib
 import importlib.machinery
 import os
 import random
@@ -173,6 +174,7 @@ def _language(model: FasterQwen3TTS, code: str) -> str:
 
 
 REF_MAX_SECONDS = 20.0
+REF_TEXT_MAX_SECONDS = 32.0  # mit Wortlaut zaehlt die ganze Aufnahme; der Rekorder der App endet bei 30 s (seit 1.10.1)
 
 
 def _decode(path: str) -> tuple[np.ndarray, int]:
@@ -195,7 +197,7 @@ def _decode(path: str) -> tuple[np.ndarray, int]:
         for frame in container.decode(stream):
             for out in resampler.resample(frame):
                 chunks.append(out.to_ndarray().reshape(-1))
-            if sum(c.shape[0] for c in chunks) > (REF_MAX_SECONDS + 5) * sr:
+            if sum(c.shape[0] for c in chunks) > (REF_TEXT_MAX_SECONDS + 5) * sr:
                 break
     if not chunks:
         raise HTTPException(422, _t("Die Tonspur der Aufnahme ist leer.", "The audio track of the recording is empty."))
@@ -203,21 +205,103 @@ def _decode(path: str) -> tuple[np.ndarray, int]:
 
 
 def _prepare_reference(path: str, ref_text: str, work: Path) -> tuple[str, str, str]:
-    """Referenz fuer das Klonen: Mono-WAV, hoechstens REF_MAX_SECONDS. Laengeres wird gekuerzt; dann passt der Text
-    nicht mehr, und es zaehlt nur der Stimmklang (x-vector). Gibt (Pfad, Text, Art) zurueck."""
+    """Referenz fuer das Klonen: Mono-WAV, hoechstens REF_MAX_SECONDS, mit Wortlaut REF_TEXT_MAX_SECONDS. Laengeres wird
+    gekuerzt; dann passt der Text nicht mehr, und es zaehlt nur der Stimmklang (x-vector). Gibt (Pfad, Text, Art) zurueck."""
     mono, sr = _decode(path)
     if mono.size < sr:
         raise HTTPException(422, _t("Die Aufnahme ist kürzer als eine Sekunde; drei Sekunden und mehr sind gut.",
                                     "The recording is shorter than one second; three seconds or more work well."))
-    trimmed = mono.shape[0] > REF_MAX_SECONDS * sr
+    trimmed = mono.shape[0] > (REF_TEXT_MAX_SECONDS if ref_text else REF_MAX_SECONDS) * sr
     if trimmed:
         mono = mono[: int(REF_MAX_SECONDS * sr)]
         ref_text = ""
     work.mkdir(parents=True, exist_ok=True)
-    out = work / "voice_reference.wav"
+    # Je Aufnahme ein eigener Name (seit 1.10.1): faster_qwen3_tts merkt sich die Stimme nach Pfad und Text. Mit dem festen
+    # Namen sprach eine zweite Aufnahme mit gleichem oder ohne Text weiter mit der Stimme der ersten (vier Sprecher, viermal
+    # bitgleiche Ausgabe). Nur die aktuelle Datei bleibt liegen, die gemerkten Stimmen brauchen ihre nicht mehr.
+    out = work / f"voice_reference_{hashlib.sha1(mono.tobytes() + str(sr).encode()).hexdigest()[:16]}.wav"
+    for old in work.glob("voice_reference*.wav"):
+        if old != out:
+            old.unlink(missing_ok=True)
     sf.write(str(out), mono, sr, subtype="PCM_16", format="WAV")
     kind = "text" if ref_text else ("klang (gekuerzt)" if trimmed else "klang")
     return str(out), ref_text, kind
+
+
+# Mit Wortlaut setzt das Modell die Aufnahme fort. Endet sie vor dem Text (zu frueh auf "Fertig", nicht zu Ende gelesen),
+# spricht es zuerst die fehlenden Woerter (gemessen 24.12.2026, 4 von 4). Eine Probe mit "..." verraet es: Ist alles gesagt,
+# klingt sie nach 0,16-0,35 s aus (sieben Stimmen), sonst dauert sie so lange wie der Rest; ist der Wortlaut viel zu kurz,
+# findet sie kein Ende. Ein bis zwei Woerter zu wenig stoeren nicht (11 von 12), eines zu viel wird mitgesprochen.
+REST_OK = 0.5
+REST_MARGIN = 2     # so viele Woerter unter der laengsten sauberen Fassung bleiben
+REST_SHARE = 0.4    # weniger gelesen: nur der Klang (2 von 7 Stimmen fanden mit so wenig Wortlaut kein Ende)
+REST_TRIES = 8
+_covered: dict[tuple[str, str], tuple[str, str]] = {}   # (Datei der Referenz, Wortlaut) -> (gedeckter Wortlaut, Art)
+
+
+def _max_steps(text: str, limit: int) -> int:
+    """Mehr Schritte (12,5 je Sekunde) braucht der Text nie: 5 Zeichen je Sekunde (chinesisch, japanisch, koreanisch 2), dazu
+    12 s fuer Pausen. Ohne Grenze lief ein Satz von 3 s, der kein Ende fand, bis 152 s (seit 1.10.1)."""
+    dense = sum(1 for c in text if "\u3040" <= c <= "\u9fff" or "\uac00" <= c <= "\ud7af")
+    return min(limit, int(((len(text) - dense) / 5 + dense / 2 + 12) * 12.5))
+
+
+def _rest(model: FasterQwen3TTS, lang: str, path: str, text: str, cap_s: float) -> float:
+    """Sekunden, die das Modell hinter text noch zu sagen hat; unendlich = es findet kein Ende. Der kleinere Wert zweier
+    Seeds, der zweite nur, wenn der erste nicht schon ausklingt (beide zu verlangen war nicht genauer, 18 von 21 wie so,
+    verwarf aber oefter einen brauchbaren Wortlaut)."""
+    best = float("inf")
+    cap = max(25, int(cap_s * 12.5))   # 12,5 Schritte je Sekunde
+    for seed in (1, 2):
+        _seed(seed)
+        wavs, sr = model.generate_voice_clone(text="...", language=lang, ref_audio=path, ref_text=text, xvec_only=False,
+                                              max_new_tokens=cap)
+        wav = np.asarray(wavs[0], dtype=np.float32).reshape(-1)
+        if wav.shape[0] / sr < cap / 12.5 - 0.2:
+            best = min(best, _tidy(wav, int(sr), -1.0)[0].shape[0] / sr)   # ohne die Stille an den Raendern
+        if best < REST_OK:
+            break
+    return best
+
+
+def _covered_text(model: FasterQwen3TTS, lang: str, path: str, text: str) -> tuple[str, str]:
+    """Der Teil des Wortlauts, den die Aufnahme enthaelt, und die Art: text = passt, text (gekuerzt), klang (Wortlaut passt
+    nicht) = nur der Stimmklang. Je Aufnahme und Wortlaut einmal, passt er, kostet das unter einer Sekunde."""
+    key = (path, text)
+    if key in _covered:
+        return _covered[key]
+    words = text.split()
+    secs = sf.info(path).duration
+    pace = len(text) / max(secs, 1.0)      # Zeichen je Sekunde, wenn alles gelesen waere
+    rest = _rest(model, lang, path, text, min(20.0, secs * 1.6 + 3))
+    found = (text, "text")
+    if rest >= REST_OK:
+        found = ("", "klang (Wortlaut passt nicht)")
+        if rest != float("inf") and len(words) > REST_MARGIN + 3:
+            ends = [len(" ".join(words[: k + 1])) for k in range(len(words))]
+            pace = len(text) / (secs + rest)
+            short, long, k, clean = 0, len(words), sum(e <= pace * secs for e in ends), 0
+            for _ in range(REST_TRIES):
+                k = min(max(k, short + 1), long - 1)
+                if not short < k < long:
+                    break
+                rest = _rest(model, lang, path, " ".join(words[:k]), min(12.0, rest + 3))
+                if rest < REST_OK:
+                    clean = k
+                    break
+                if rest == float("inf"):
+                    short, rest = k, 2.0
+                    k += 2
+                else:
+                    long = k
+                    k -= max(1, round(rest * pace / 6))
+            if clean - REST_MARGIN >= REST_SHARE * len(words):
+                found = (" ".join(words[: clean - REST_MARGIN]), "text (gekuerzt)")
+        print(f"[qwen3tts] Wortlaut und Aufnahme passen nicht zusammen: {found[1]}, {len(found[0].split())} von "
+              f"{len(words)} Woertern", flush=True)
+    _covered.clear() if len(_covered) > 64 else None
+    _covered[key] = found
+    return found
 
 
 def _tidy(wav: np.ndarray, sr: int, peak_dbfs: float) -> tuple[np.ndarray, float]:
@@ -257,6 +341,7 @@ class GenerateRequest(BaseModel):
     instruct: str = Field("", description="Beschreibung der Stimme (design)")
     ref_audio_path: str | None = Field(None, description="Referenzaufnahme (clone): Ton- oder Videodatei")
     ref_text: str | None = Field(None, description="Was in der Referenz gesagt wird; ohne: nur Stimmklang (x-vector)")
+    ref_language: str | None = Field(None, description="Sprache der Referenz (fuer die Probe, ob ihr Text passt); ohne: auto")
     work_dir: str | None = Field(None, description="Ordner fuer die aufbereitete Referenz (Standard: neben der Ausgabe)")
     seed: int | None = None
     max_new_tokens: int = Field(1900, ge=16, le=1990)  # statischer Cache 2048 inklusive Prompt
@@ -298,7 +383,8 @@ def generate(req: GenerateRequest) -> dict[str, Any]:
         _cancel.clear()
         model = _load(req.model_path)
         lang = _language(model, req.language)
-        gen: dict[str, Any] = {"max_new_tokens": req.max_new_tokens}
+        steps = _max_steps(req.text, req.max_new_tokens)
+        gen: dict[str, Any] = {"max_new_tokens": steps}
         if req.temperature is not None:
             gen["temperature"] = req.temperature
         if req.top_p is not None:
@@ -308,17 +394,40 @@ def generate(req: GenerateRequest) -> dict[str, Any]:
         if torch.cuda.is_available():
             torch.cuda.reset_peak_memory_stats()
         t0 = time.time()
+
+        def endless(wavs: Any, sr: int) -> bool:
+            return steps < req.max_new_tokens and np.asarray(wavs[0]).reshape(-1).shape[0] / sr >= steps / 12.5 - 0.2
+
         try:
             if req.mode == "design":
                 wavs, sr = model.generate_voice_design(text=req.text, instruct=req.instruct, language=lang, **gen)
+                if endless(wavs, sr):   # kein Ende gefunden: ein anderer Seed
+                    seed += 1
+                    _seed(seed)
+                    wavs, sr = model.generate_voice_design(text=req.text, instruct=req.instruct, language=lang, **gen)
             else:
                 if not req.ref_audio_path or not Path(req.ref_audio_path).exists():
                     raise HTTPException(422, _t(f"Referenzaufnahme fehlt: {req.ref_audio_path}",
                                                 f"Reference recording missing: {req.ref_audio_path}"))
                 ref_path, ref_text, ref_mode = _prepare_reference(req.ref_audio_path, (req.ref_text or "").strip(),
                                                                   Path(req.work_dir or Path(req.output_path).parent / ".tts-ref"))
-                wavs, sr = model.generate_voice_clone(text=req.text, language=lang, ref_audio=ref_path,
-                                                      ref_text=ref_text, xvec_only=not ref_text, **gen)
+                if ref_text:
+                    # In der Sprache der Aufnahme: Fuer einen Satz in einer anderen klang die Probe sonst nicht aus
+                    try:
+                        spoken = _language(model, req.ref_language or "auto")
+                    except HTTPException:   # Sprache, die Qwen nicht spricht
+                        spoken = _language(model, "auto")
+                    ref_text, ref_mode = _covered_text(model, spoken, ref_path, ref_text)
+                for words, plus in ((ref_text, 0), (ref_text, 1), ("", 0)):
+                    if plus:
+                        seed += plus
+                    if ref_text and not words:   # auch der zweite Seed fand kein Ende: nur der Klang
+                        ref_mode = "klang (Wortlaut passt nicht)"
+                    _seed(seed)
+                    wavs, sr = model.generate_voice_clone(text=req.text, language=lang, ref_audio=ref_path,
+                                                          ref_text=words, xvec_only=not words, **gen)
+                    if not endless(wavs, sr):
+                        break
         except _Cancelled:
             raise HTTPException(409, "abgebrochen") from None
         except ValueError as exc:  # falsches Modell fuer die Art, unbekannte Sprache u. ae.

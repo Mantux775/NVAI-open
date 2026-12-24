@@ -55,7 +55,7 @@ fragt einmal beim Start und bei jedem neuen Projekt („Nicht mehr anzeigen“ s
    Knöpfe unter dem Text ändern, wer zu sehen ist. Neben dem Satz wählst du, wer ihn spricht: eine der Figuren oder ein
    Sprecher aus dem Off.
 5. **Ton:** die Sprache der Sätze und eine Stimme für jeden, der spricht: eine fertige, eine in eigenen Worten, deine
-   eigene Aufnahme (Datei, Mikrofon oder etwas aus dem Verlauf) oder die Stimme einer Karte. „▶ Probe anhören“ spricht den
+   eigene über das Mikrofon, eine Aufnahme (Datei oder etwas aus dem Verlauf) oder die Stimme einer Karte. „▶ Probe anhören“ spricht den
    ersten Satz, bevor irgendetwas anderes rechnet, und die gewählte Probe gibt die Stimme vor. Für die Musik 22 Vorschläge
    (die Stimmung wählt einen vor) und ein Prompt-Feld, um ihn zu ändern oder einen eigenen zu schreiben.
 6. **Modelle:** Vorgewählt sind die besten Modelle für deine Grafikkarte, mit der zu erwartenden Zeit aus dem
@@ -146,8 +146,8 @@ Clips im Schnitt („⇄ Vergleichen“ rechts oder im Rechtsklick-Menü).
 2. **Szenen anlegen:** Doppelklick auf eine Bahn und in den Eigenschaften den Prompt schreiben. Eine Szene verschiebst
    du durch Ziehen, ihre Länge am rechten Rand. Eine neue Szene beginnt wie eine aus dem Assistenten (seit 0.5.30, Mac
    0.5.11): mit dem besten geladenen Modell ihrer Bahn (LTX-2.5 für Video, Qwen3-TTS für Stimmen, Stable Audio 3 für
-   Musik, Stable Audio Open für Geräusche), Musik so lang wie der Film, Geräusche 4 s. „Prompt ausbauen“ macht aus deiner
-   Idee, in jeder Sprache, den englischen Text der Szene: erst was zu sehen ist, dann „Then …“ für das, was später
+   Musik, Stable Audio Open für Geräusche), eine Videoszene 5 s lang, in einer Lücke nur bis zur nächsten Szene, Musik
+   so lang wie der Film, Geräusche 4 s. „Prompt ausbauen“ macht aus deiner Idee, in jeder Sprache, den englischen Text der Szene: erst was zu sehen ist, dann „Then …“ für das, was später
    geschieht, die Kamera und der Ton; gewählte Charakterkarten heißen darin „the boy“ oder „the mother“, ihr Aussehen
    kommt von den Karten (seit 1.9.16). Hinweise unter den Eigenschaften nennen, was oft schiefgeht: ein Clip,
    der für den Grafikspeicher der Karte zu lang ist, eine Figur ohne Startbild, ein Prompt nicht auf Englisch, ein
@@ -158,7 +158,11 @@ Clips im Schnitt („⇄ Vergleichen“ rechts oder im Rechtsklick-Menü).
    der Szene, ohne schwarze Balken); das bessere wird das Startbild, das andere ist einen Klick entfernt. Es zeigt den
    Anfang des Clips: Was erst später geschieht, kommt in einen Satz, der mit „Then …“ beginnt; den lässt das Bild weg
    (seit 1.9.16), wie die Sätze über Kamera und Ton. So bleiben eine
-   Figur oder ein Ort über mehrere Einstellungen gleich. Was der Clip zeigt, gehört ganz ins Startbild: Einen vom
+   Figur oder ein Ort über mehrere Einstellungen gleich. Geht die Geschichte im selben Raum weiter, setze den Haken bei
+   **Gleicher Ort wie in Szene …** (seit 1.10.1): Das Startbild entsteht dann aus dem letzten Bild der Szene davor, mit
+   demselben Raum, derselben Kamera und demselben Licht, und nur wer dort noch fehlt, kommt von seiner Karte dazu
+   ([Tutorial mit Bildern](tutorials/szenen.md)). Damit jemand Neues beim Schnitt nicht aus dem Nichts auftaucht, lass ihn
+   [mit einer eigenen kurzen Szene hereinkommen](tutorials/szenen.md#6-papa-hereinkommen-lassen). Was der Clip zeigt, gehört ganz ins Startbild: Einen vom
    Bildrand angeschnittenen Gegenstand erfindet das Videomodell, sobald er ins Bild kommt. Kamerasätze des Video-Prompts („the camera is mounted on a
    steel arm …“) bleiben seit 1.9.5 aus dem Bild, weil FLUX die Halterung zeichnete. Zeigt eine Einstellung nur einen
    Teil eines Fahrzeugs (Rad, Haube, Fenster, Fußraum), setzte FLUX eine Karte mit dem ganzen Fahrzeug als Miniatur ein,
@@ -208,12 +212,13 @@ Clips im Schnitt („⇄ Vergleichen“ rechts oder im Rechtsklick-Menü).
    ([VIDEO_TAUSCHEN.md](VIDEO_TAUSCHEN.md)); das Ergebnis ist ein neuer Take. Hat das Videomodell den kleinen Druck auf einem Produkt zerlaufen
    lassen, legt „🏷 Druck wiederherstellen“ den echten Druck aus einem scharfen Bild derselben Produktseite zurück, als
    neuer Take (ein Bild des Produkts aus dem Material aufs Feld ziehen; bei einem Foto ein Rechteck um das Etikett
-   ziehen; für ein kleines Produkt neben einem Gesicht einen Suchbereich auf dem Video ziehen,
+   ziehen; wo ein kleines Produkt nicht gefunden wurde, einen groben Suchbereich auf dem Video ziehen,
    [Einzelheiten](MODELLE.md#zerlaufenen-produktdruck-wiederherstellen-seit-130)). Das rechnet nur auf der CPU, neben
    der Grafikkarte. Die Eigenschaften einer Szene oder eines Clips zeigen, was man
    meist braucht; Vorlagen und Figuren, Optionen, „Gesicht nachrechnen“, „Druck wiederherstellen“ und die
    Feineinstellung (beim Clip: Zuschnitt und Tempo, Übergang, Skalieren) sind zugeklappt, je mit einer Zeile Stand, und
-   was man öffnet, bleibt offen.
+   was man öffnet, bleibt offen. Neben dem Namen eines Clips steht in Klammern, womit er gerechnet ist (seit 1.10.1):
+   Auflösung, Qualität, Modell, Schritte, Seed und LoRAs.
 5. **Übernehmen**, dann **schneiden:** Mit der Auswahl (V) Clips und ihre Ränder ziehen, mit dem Schneidewerkzeug (C)
    per Klick teilen; Strg+K schneidet am Abspielkopf. Ein Rechtsklick zeigt überall, was geht.
 6. **Exportieren:** Format wählen und „Exportieren“ klicken. Das Video steht danach auch im Verlauf.
@@ -268,6 +273,10 @@ wählst du, woher die Stimme kommt:
 - **gleich wie Szene …:** Der gewählte Take einer anderen Sprecher-Szene ist die Vorlage, samt seinem Text. Die Szene
   wartet, bis jene einen Take hat. So bleibt ein Sprecher über viele Zeilen gleich: Im Test lagen die Zeilen bei einer
   Ähnlichkeit von 0,99 zu ihrer Vorlage.
+- **selbst aufnehmen:** deine eigene Stimme über das Mikrofon. Wähle die Sprache, die du sprichst, und das Mikrofon, lies
+  den vorgeschlagenen Text bis zum Ende vor (rund zehn Sekunden), hör rein und übernimm. Die Aufnahme liegt im Projektordner
+  und steht jeder Szene und Figur offen. „Akzent oder Dialekt“ behält deine Sprechweise oder entfernt den Akzent
+  ([wie](MODELLE.md)). Das Mikrofon geht im Browser auf dem Rechner, auf dem NVAI-open läuft.
 - **aus einer Aufnahme:** eine Ton- oder Videodatei des Projekts und die Sprache. Chatterbox sucht die besten 10
   Sekunden selbst, macht drei Takes und legt den besten nach vorn. Ohne Chatterbox nimmt Qwen3-TTS die ersten 20 s (drei
   Sekunden reichen) und übernimmt mit dem genauen Wortlaut der Aufnahme auch die Sprechweise. Nur Aufnahmen nehmen,

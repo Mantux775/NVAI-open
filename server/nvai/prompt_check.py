@@ -59,6 +59,10 @@ _MM_CAMERA = re.compile(r"\b(camera|static shot|tracking shot|arc shot|zooms?|pu
 _MM_TALKS = re.compile(r"\b(says|said|speaks?|talks?|talking|speaking|shouts?|shouting|yells?|whispers?|whispering|sings?|"
                        r"singing|replies|exclaims|mutters|sagt|spricht|ruft|schreit|flüstert|singt|fragt|antwortet)\b", re.I)
 MM_SHORT = 60  # Wörter der Bildbeschreibung; MiniMax' eigene Aufbereitung schreibt 200 bis 500
+# „gleich groß an gleicher Stelle“ hält auch die Figur fest (Musikvideo 22./23.12.: Kopf 32 %, Körper 21 % von LTX-2.5)
+_MM_FROZEN = re.compile(r"\b(?:stays?|remains?|keeps?) (?:exactly )?(?:the|at the) same size\b[^.]*", re.I)
+_MM_LIVELY = re.compile(r"\b(screams?|screaming|sings?|singing|dances?|dancing|races?|racing|chases?|fights?|fighting|roars?|"
+                        r"explodes?|headbang\w*|punk|rock|concert|shouts?|shouting|jumps?|jumping)\b", re.I)
 
 
 def _mm_picture(prompt: str) -> str:
@@ -90,13 +94,23 @@ def minimax_prompt_warnings(prompt: str) -> list[dict[str, str]]:
             "beschreiben, was stattdessen zu sehen ist.",
             f"“{phrase}”: MiniMax H3 has no negative prompt (CFG 1), whatever is named tends to appear. Better describe "
             "what is there instead.")})
+    frozen, lively = _MM_FROZEN.search(picture), _MM_LIVELY.search(picture)
+    if frozen and lively:
+        out.append({"word": frozen.group(0).strip()[:80], "kind": "frozen", "message": t(
+            f"„{frozen.group(0).strip()[:80]}“ hält bei MiniMax auch die Figur fest. Für eine lebhafte Szene („{lively.group(0)}“) "
+            "weglassen, Mimik und Oberkörper mit Tempo beschreiben und die Kamera mitgehen lassen: „The camera shakes strongly "
+            "with the car from beginning to end.“",
+            f"“{frozen.group(0).strip()[:80]}” also freezes the person in MiniMax. For a lively scene (“{lively.group(0)}”) leave it "
+            "out, describe face and upper body with a pace and let the camera live with the action: “The camera shakes strongly "
+            "with the car from beginning to end.”")})
     if not _MM_CAMERA.search(picture):
         out.append({"word": "", "kind": "camera", "message": t(
-            "Die Kamera ist nicht genannt, MiniMax wählt dann selbst. Ruhig: „The camera holds a static shot.“ Mitfahrend: "
-            "„The camera moves rigidly with the car, so the driver stays the same size in the same place for the whole "
-            "shot.“",
-            "The camera is not named, so MiniMax decides. Calm: “The camera holds a static shot.” Travelling: “The camera "
-            "moves rigidly with the car, so the driver stays the same size in the same place for the whole shot.”")})
+            "Die Kamera ist nicht genannt, MiniMax wählt dann selbst. Ruhig: „The camera holds a static shot.“ Ruhig "
+            "mitfahrend: „The camera moves rigidly with the car, so the driver stays the same size in the same place for the "
+            "whole shot.“ Lebhaft: „The camera shakes strongly with the car from beginning to end.“",
+            "The camera is not named, so MiniMax decides. Calm: “The camera holds a static shot.” Calm and travelling: “The "
+            "camera moves rigidly with the car, so the driver stays the same size in the same place for the whole shot.” "
+            "Lively: “The camera shakes strongly with the car from beginning to end.”")})
     if words < MM_SHORT:
         out.append({"word": "", "kind": "short", "message": t(
             f"Knappe Bildbeschreibung ({words} Wörter): Was offen bleibt, erfindet MiniMax. „Prompt ausbauen“ beschreibt "

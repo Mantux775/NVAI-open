@@ -1101,6 +1101,7 @@ async def _tts_vulkan(job: Job, ctx: JobContext, entry: dict[str, Any]) -> list[
     def on_progress(frac: float, stage: str) -> None:
         ctx.progress(0.02 + frac * 0.96, stage)
 
+    p = {**p, "voice_text": _voice_words(p)}
     out, info = await audiocpp.run_speech(entry, p, dirs, ref_path, on_progress)
     meta: dict[str, Any] = {"speech": True, "text": p["text"], "voice": p.get("voice") or "", **info}
     try:
@@ -1109,8 +1110,8 @@ async def _tts_vulkan(job: Job, ctx: JobContext, entry: dict[str, Any]) -> list[
     except (OSError, wave.Error):
         pass
     if ref_path is not None:
-        meta |= {"voice_asset_id": p["voice_asset_id"], "voice_text": p.get("voice_text") or "",
-                 "voice_reference": "text" if (p.get("voice_text") or "").strip() else "x_vector"}
+        meta |= {"voice_asset_id": p["voice_asset_id"], "voice_text": p["voice_text"], **_accent_meta(p, entry),
+                 "voice_reference": "text" if p["voice_text"] else "x_vector"}
     asset = db.create_asset(kind="audio", filename=out.name, job_id=job.id, prompt=p["text"], model_id=entry["id"],
                             meta=meta)
     return [asset.id]
@@ -3067,7 +3068,7 @@ async def _talking_photo(job: Job, ctx: JobContext) -> list[str]:
                                  "Missing what the photo says: a recording or a text."))
         speech = SimpleNamespace(id=job.id, kind="tts", params={
             "text": p["text"], "voice": p.get("voice") or "", "voice_asset_id": p.get("voice_asset_id"),
-            "voice_text": p.get("voice_text") or "", "language": p.get("language") or "auto",
+            "voice_text": p.get("voice_text") or "", "language": p.get("language") or "auto", "accent": p.get("accent") or "keep",
             "model_id": p.get("speech_model_id"), "seed": p.get("seed")})
         created = await _tts(speech, _PartContext(ctx, 0.0, 0.3))  # type: ignore[arg-type]
         audio_id = created[0]
@@ -3118,7 +3119,7 @@ async def _tts(job: Job, ctx: JobContext) -> list[str]:
             clone_meta = {**(ref_asset.meta or {}), "model_id": ref_asset.model_id}
     # Seit 1.9.8 nach Sprache und Stimme gewählt (Studio und sprechendes Foto kommen nicht über /api/generate/speech)
     p = {**p, "model_id": registry.pick_speech_model(p.get("language"), p.get("model_id"), clone_meta,
-                                                     bool(str(p.get("voice") or "").strip()))}
+                                                     bool(str(p.get("voice") or "").strip()), p.get("accent"))}
     entry = _resolve_model(p, "speech")
     lang = str(p.get("language") or "auto").lower()
     if lang != "auto" and lang not in registry.speech_languages(entry):
@@ -3156,7 +3157,7 @@ async def _tts(job: Job, ctx: JobContext) -> list[str]:
         "lang": i18n.lang(),  # Meldungen des Workers in der Sprache des Auftrags
     }
     if ref_path is not None:
-        payload |= {"ref_audio_path": str(ref_path), "ref_text": p.get("voice_text") or None,
+        payload |= {"ref_audio_path": str(ref_path), "ref_text": _voice_words(p) or None, "ref_language": _voice_language(p),
                     "work_dir": str(config.DATA_DIR / "tmp" / "tts")}
     try:
         result = await worker.generate(payload, timeout=900.0)
@@ -3170,11 +3171,40 @@ async def _tts(job: Job, ctx: JobContext) -> list[str]:
         "sample_rate": result.get("sample_rate"), "gen_s": result.get("gen_s"),
     }
     if ref_path is not None:
-        meta |= {"voice_asset_id": p["voice_asset_id"], "voice_text": p.get("voice_text") or "",
+        meta |= {"voice_asset_id": p["voice_asset_id"], "voice_text": _voice_words(p), **_accent_meta(p, entry),
                  "voice_reference": result.get("ref_mode")}
+        if str(result.get("ref_mode") or "").startswith("klang"):   # nur der Stimmklang galt: der Akzent ist weg
+            meta.pop("accent_kept", None)
     asset = db.create_asset(kind="audio", filename=out_name, job_id=job.id, prompt=p["text"], model_id=entry["id"],
                             meta=meta)
     return [asset.id]
+
+
+def _voice_words(p: dict[str, Any]) -> str:
+    """Wortlaut der Stimmaufnahme für Qwen3-TTS (seit 1.10.1): der angegebene, sonst der im Rekorder vorgelesene Text. Mit ihm
+    übernimmt das Modell auch Sprechweise und Akzent, ohne ihn nur den Stimmklang; „Akzent entfernen“ lässt ihn deshalb weg."""
+    if p.get("accent") == "remove":
+        return ""
+    ref = db.get_asset(p["voice_asset_id"]) if p.get("voice_asset_id") else None
+    recorded = (ref.meta or {}).get("recorded") if ref is not None else None
+    return str(p.get("voice_text") or (recorded or {}).get("said") or "").strip()
+
+
+def _voice_language(p: dict[str, Any]) -> str | None:
+    """Sprache der Stimmaufnahme, wenn sie bekannt ist: im Rekorder gewählt oder die eines Sprach-Takes"""
+    ref = db.get_asset(p["voice_asset_id"]) if p.get("voice_asset_id") else None
+    m = (ref.meta or {}) if ref is not None else {}
+    lang = (m.get("recorded") or {}).get("language") if isinstance(m.get("recorded"), dict) else None
+    return lang or m.get("accent_kept") or None
+
+
+def _accent_meta(p: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
+    """Was aus dem Akzent der Aufnahme wurde: entfernt, oder von Qwen3-TTS behalten samt seiner Sprache (registry.kept_accent)."""
+    if p.get("accent") == "remove":
+        return {"accent": "remove"}
+    ref = db.get_asset(p["voice_asset_id"]) if p.get("voice_asset_id") else None
+    kept = registry.kept_accent(p.get("language"), ref.meta, p.get("accent")) if ref is not None else ""
+    return {"accent_kept": kept} if kept and entry.get("family") == "qwen3_tts" else {}
 
 
 async def _make_room_for(worker: mesh_workers.MeshWorker, ctx: JobContext) -> None:
@@ -3247,7 +3277,7 @@ async def _tts_chatterbox(job: Job, ctx: JobContext, entry: dict[str, Any], p: d
     }
     if ref_path is not None:
         payload |= {"ref_audio_path": str(ref_path), "ref_start_s": p.get("voice_start_s"),
-                    "ref_end_s": p.get("voice_end_s")}
+                    "ref_end_s": p.get("voice_end_s"), "accent": p.get("accent") or "keep"}
         if sv_dir is not None and sv_dir.exists():
             payload["sv_model_path"] = str(sv_dir)
     if whisper is not None:
@@ -3273,7 +3303,8 @@ async def _tts_chatterbox(job: Job, ctx: JobContext, entry: dict[str, Any], p: d
             if key in take:
                 meta[key] = take[key]
         if ref_path is not None:
-            meta |= {"voice_asset_id": p["voice_asset_id"], "voice_reference": result.get("reference")}
+            meta |= {"voice_asset_id": p["voice_asset_id"], "voice_reference": result.get("reference"),
+                     **_accent_meta(p, entry)}
         if result.get("computed_on") == "cpu":  # die Karte hat versagt (seit 1.9.10), gleiches Modell, nur langsamer
             meta |= {"computed_on": "cpu", "computed_on_reason": str(result.get("computed_on_reason") or "")[:300]}
         name = Path(take["output_path"]).name

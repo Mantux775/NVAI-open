@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.10.0",
+  "version": "1.10.1",
   "x-api-version": 1
  },
  "paths": {
@@ -6564,7 +6564,7 @@
   "/api/assets": {
    "get": {
     "summary": "Get Assets",
-    "description": "Verlauf, neueste zuerst; `media` (image|video|audio|all) nimmt Uploads nach Endung dazu, `q` sucht in allen\nAssets (Prompt, Dateiname, Angaben). Das Material des Studios lädt so je 100 und sucht über alles. `folder`: nur\ndieser Ordner (leer = oberste Ebene, Studio/<Projekt> = ein Projektordner); ohne die Angabe alle. `present`: nur\nEinträge, deren Datei es noch gibt; sonst steht an den anderen `missing` (seit 1.9.16).",
+    "description": "Verlauf, neueste zuerst; `media` (image|video|audio|all) nimmt Uploads nach Endung dazu, `q` sucht in allen\nAssets (Prompt, Dateiname, Angaben). Das Material des Studios lädt so je 100 und sucht über alles. `folder`: nur\ndieser Ordner (leer = oberste Ebene, Studio/<Projekt> = ein Projektordner); ohne die Angabe alle. `present`: nur\nEinträge, deren Datei es noch gibt; sonst steht an den anderen `missing` (seit 1.9.16). `recorded`: nur im Rekorder\naufgenommene Stimmen (seit 1.10.1).",
     "operationId": "get_assets_api_assets_get",
     "parameters": [
      {
@@ -6659,6 +6659,16 @@
        "type": "boolean",
        "default": false,
        "title": "Present"
+      }
+     },
+     {
+      "name": "recorded",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Recorded"
       }
      }
     ],
@@ -6888,7 +6898,7 @@
   "/api/upload": {
    "post": {
     "summary": "Upload",
-    "description": "Bild-Upload -- Grundlage fuer den spaeteren Bild-zu-3D-Pfad. `folder`: ein Projektordner (Studio/<Name>),\nin dem das Material des Studios gerade steht; ohne die Angabe die oberste Ebene.",
+    "description": "Bild-Upload -- Grundlage fuer den spaeteren Bild-zu-3D-Pfad. `folder`: ein Projektordner (Studio/<Name>),\nin dem das Material des Studios gerade steht; ohne die Angabe die oberste Ebene. `made` (seit 1.10.1): JSON mit dem,\nwomit ein anderes Programm den Clip gerechnet hat (siehe clip_info.clean). `said` und `language` (seit 1.10.1): Text und\nSprache einer Stimmaufnahme aus dem Rekorder; daran erkennt die App eigene Aufnahmen (meta.recorded).",
     "operationId": "upload_api_upload_post",
     "requestBody": {
      "content": {
@@ -6899,6 +6909,58 @@
       }
      },
      "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Asset"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/assets/{asset_id}/made": {
+   "post": {
+    "summary": "Asset Made",
+    "description": "Nachtragen, womit ein hochgeladener Clip gerechnet ist (seit 1.10.1); {} nimmt die Angaben zurück.",
+    "operationId": "asset_made_api_assets__asset_id__made_post",
+    "parameters": [
+     {
+      "name": "asset_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Asset Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
     },
     "responses": {
      "200": {
@@ -9952,6 +10014,21 @@
       "type": "string",
       "title": "Folder",
       "default": ""
+     },
+     "made": {
+      "type": "string",
+      "title": "Made",
+      "default": ""
+     },
+     "said": {
+      "type": "string",
+      "title": "Said",
+      "default": ""
+     },
+     "language": {
+      "type": "string",
+      "title": "Language",
+      "default": ""
      }
     },
     "type": "object",
@@ -11458,8 +11535,18 @@
       "type": "string",
       "maxLength": 2000,
       "title": "Voice Text",
-      "description": "Was in der Aufnahme gesagt wird, wortgenau: dann übernimmt das Modell auch Sprechweise und Betonung. Leer: nur der Stimmklang",
+      "description": "Was in der Aufnahme gesagt wird, wortgenau: dann übernimmt das Modell auch Sprechweise und Betonung. Leer: nur der Stimmklang (eine Aufnahme aus dem Rekorder der App kennt ihren Text selbst)",
       "default": ""
+     },
+     "accent": {
+      "type": "string",
+      "enum": [
+       "keep",
+       "remove"
+      ],
+      "title": "Accent",
+      "description": "Mit einer Aufnahme (seit 1.10.1): Akzent oder Dialekt daraus behalten (keep, Vorgabe: klingt wie die Person) oder entfernen (remove: ihr Stimmklang, Aussprache wie ein Muttersprachler)",
+      "default": "keep"
      },
      "language": {
       "type": "string",
@@ -11489,7 +11576,7 @@
        "tr"
       ],
       "title": "Language",
-      "description": "Sprache des Textes; auto erkennt sie selbst (nur Qwen3-TTS). Mit einer Aufnahme und einer Sprache wählt NVAI-open Chatterbox, für Türkisch u. a. ebenso",
+      "description": "Sprache des Textes; auto erkennt sie selbst (nur Qwen3-TTS). Mit einer Aufnahme und einer Sprache wählt NVAI-open Chatterbox, für Türkisch u. a. ebenso; eine eigene Aufnahme in dieser Sprache, deren Akzent bleibt, spricht Qwen3-TTS",
       "default": "auto"
      },
      "model_id": {
@@ -13754,6 +13841,16 @@
       "description": "Wortgenauer Text der Stimmaufnahme (voice_asset_id)",
       "default": ""
      },
+     "accent": {
+      "type": "string",
+      "enum": [
+       "keep",
+       "remove"
+      ],
+      "title": "Accent",
+      "description": "Mit einer Aufnahme (seit 1.10.1): Akzent oder Dialekt daraus behalten (keep, Vorgabe: klingt wie die Person) oder entfernen (remove: ihr Stimmklang, Aussprache wie ein Muttersprachler)",
+      "default": "keep"
+     },
      "language": {
       "type": "string",
       "enum": [
@@ -14033,7 +14130,7 @@
        }
       ],
       "title": "Search Boxes",
-      "description": "Suchbereiche, je Einstellung einer: Bildnummer -> [x0, y0, x1, y1] in Pixeln des Videos, ein grobes Rechteck um das Produkt (für kleine Produkte neben einem Gesicht, die die Suche nicht oder falsch findet)"
+      "description": "Suchbereiche, je Einstellung einer: Bildnummer -> [x0, y0, x1, y1] in Pixeln des Videos, ein grobes Rechteck um das Produkt, höchstens etwa sechsmal so groß wie das Etikett (für kleine Produkte neben einem Gesicht, die die Suche nicht oder falsch findet)"
      },
      "replace": {
       "type": "string",

@@ -8,7 +8,7 @@ import { type Asset, type ModelInfo, type SpeechLanguage, type StudioCardRow } f
 import type { CardFactChange, CardFactValues } from '../components/CardFacts'
 import { CardLibrary, cardKey, useCardRows } from '../components/CardLibrary'
 import { AddLoraCharacter } from '../components/LoraCharacter'
-import { VoiceInput } from '../components/VoiceRecorder'
+import { AccentField, keepsAccent, ownRecording, VoiceRecorder, VoiceUpload, type Accent } from '../components/VoiceRecorder'
 import { t } from '../i18n'
 import { KIND_ONE } from './SceneCast'
 
@@ -23,7 +23,8 @@ export const VOICES: Record<VoiceId, { label: string; p: string }> = {
 /** Gesprochene Probe; von einer beschriebenen Stimme klingt jede anders, die gewählte gibt sie für alle Sätze vor */
 export interface VoiceSample { id: string; url: string; text: string }
 export interface VoicePick {
-  kind: 'preset' | 'describe' | 'recording' | 'card'
+  /** record = im Rekorder gesprochen (seit 1.10.1), recording = vorhandene Datei */
+  kind: 'preset' | 'describe' | 'record' | 'recording' | 'card'
   preset: VoiceId
   /** selbst angeklickt: Geschlecht und Alter der Figur ändern sie nicht mehr */
   picked?: boolean
@@ -32,6 +33,8 @@ export interface VoicePick {
   /** Aufnahme und was darin gesagt wird */
   asset: Asset | null
   said: string
+  /** ihren Akzent behalten (Vorgabe) oder entfernen (seit 1.10.1) */
+  accent?: Accent
   /** Stimme einer Karte */
   card: StudioCardRow | null
   samples: VoiceSample[]
@@ -39,8 +42,11 @@ export interface VoicePick {
 }
 export const newVoice = (preset: VoiceId = 'warm_female', card: StudioCardRow | null = null): VoicePick =>
   ({ kind: card ? 'card' : 'preset', preset, text: '', asset: null, said: '', card, samples: [], chosen: null })
-/** Kommt sie aus einer echten Aufnahme (dann spricht Chatterbox sie am treuesten)? */
-export const recorded = (v: VoicePick) => (v.kind === 'recording' ? !!v.asset : v.kind === 'card' && !!v.card?.voice_url)
+/** Bleibt der Akzent ihrer eigenen Aufnahme? Dann spricht Qwen3-TTS, wenn es kann (canKeepAccent) */
+export const keepsVoice = (v: VoicePick, language: string) => (v.kind === 'card' ? keepsAccent(v.card?.voice_language, language, v.card?.accent)
+  : v.kind === 'record' && !!v.asset && keepsAccent(ownRecording(v.asset)?.language, language, v.accent))
+/** Kommt sie aus einer echten Aufnahme (dann spricht Chatterbox sie am treuesten, außer keepsVoice)? */
+export const recorded = (v: VoicePick) => (v.kind === 'recording' || v.kind === 'record' ? !!v.asset : v.kind === 'card' && !!v.card?.voice_url)
 /** Trifft jeder Satz dieselbe Stimme? Eine nur beschriebene klingt je Satz anders, dann gibt der erste sie vor */
 export const voiceFixed = (v: VoicePick) => recorded(v) || (v.kind !== 'card' && !!v.chosen)
 
@@ -217,10 +223,12 @@ export function SeenChips({ cast, seen, onChange }: { cast: CastDraft[]; seen: s
 
 export interface Speaker { key: string; name: string; voice: VoicePick; lines: string[]; person: CastDraft | null }
 
-export function VoiceBlock({ speaker, builtIn, language, records, folder, fixed, onChange, onSample }: {
+export function VoiceBlock({ speaker, builtIn, keepsAccents, language, records, folder, fixed, onChange, onSample, onSpoken }: {
   speaker: Speaker
   /** Diese Sprache spricht nur Chatterbox: Eine beschriebene Stimme gibt es dort nicht, nur die eingebaute */
   builtIn: boolean
+  /** canKeepAccent für die Sprache der Sätze */
+  keepsAccents: boolean
   language: SpeechLanguage
   /** Aufnahmen und Sätze aus dem Verlauf */
   records: Asset[]
@@ -230,6 +238,8 @@ export function VoiceBlock({ speaker, builtIn, language, records, folder, fixed,
   onChange: (patch: (v: VoicePick) => Partial<VoicePick>) => void
   /** Spricht den ersten Satz in der gewählten Stimme */
   onSample: () => Promise<VoiceSample>
+  /** Sprache einer neuen eigenen Aufnahme */
+  onSpoken?: (language: string) => void
 }) {
   const v = speaker.voice
   const [making, setMaking] = useState(false)
@@ -239,13 +249,16 @@ export function VoiceBlock({ speaker, builtIn, language, records, folder, fixed,
   // Eine andere Stimme: Die Proben der vorigen gelten nicht mehr
   const set = (patch: Partial<VoicePick>) => onChange(() => ({ samples: [], chosen: null, ...patch }))
   const described = v.kind === 'preset' || v.kind === 'describe'
-  const list = v.asset && !records.some((a) => a.id === v.asset!.id) ? [v.asset, ...records] : records
+  const all = v.asset && !records.some((a) => a.id === v.asset!.id) ? [v.asset, ...records] : records
+  const list = all.filter((a) => !a.meta?.recorded)
+  const own = all.map(ownRecording).filter((r) => r !== null)
+  const current = v.kind === 'record' && v.asset ? ownRecording(v.asset) : null
   const listen = async () => {
     setMaking(true)
     setError('')
     try {
       const s = await onSample()
-      onChange((x) => ({ samples: [...x.samples, s].slice(-4), ...(x.kind !== 'recording' && x.kind !== 'card' ? { chosen: s.id } : {}) }))
+      onChange((x) => ({ samples: [...x.samples, s].slice(-4), ...(x.kind === 'preset' || x.kind === 'describe' ? { chosen: s.id } : {}) }))
     } catch (e: any) {
       setError(String(e?.message ?? e))
     } finally {
@@ -255,7 +268,7 @@ export function VoiceBlock({ speaker, builtIn, language, records, folder, fixed,
   const chip = (on: boolean, label: string, click: () => void, title?: string) => (
     <button type="button" className={`wz-chip${on ? ' sel' : ''}`} aria-pressed={on} title={title} onClick={click}>{label}</button>
   )
-  const ready = v.kind === 'recording' ? !!v.asset : v.kind === 'card' ? !!v.card : v.kind === 'describe' ? !!v.text.trim() : true
+  const ready = v.kind === 'recording' || v.kind === 'record' ? !!v.asset : v.kind === 'card' ? !!v.card : v.kind === 'describe' ? !!v.text.trim() : true
   return (
     <div className="wz-voice">
       <div className="wz-voice-head">
@@ -273,7 +286,8 @@ export function VoiceBlock({ speaker, builtIn, language, records, folder, fixed,
               t('Diese Sprache spricht Chatterbox. Eine Stimme nach Beschreibung kann es nicht, eine Aufnahme schon.', 'Chatterbox speaks this language. It cannot make a voice from a description, but it can from a recording.'))
               : (Object.keys(VOICES) as VoiceId[]).map((k) => <span key={k}>{chip(v.kind === 'preset' && v.preset === k, VOICES[k].label, () => set({ kind: 'preset', preset: k, picked: true }))}</span>)}
             {!builtIn && chip(v.kind === 'describe', t('Selbst beschreiben', 'Describe it yourself'), () => set({ kind: 'describe' }))}
-            {chip(v.kind === 'recording', t('Eigene Aufnahme', 'Own recording'), () => set({ kind: 'recording' }), t('Datei hochladen, mit dem Mikrofon aufnehmen oder eine Aufnahme aus dem Verlauf nehmen', 'Upload a file, record with the microphone or take a recording from the history'))}
+            {chip(v.kind === 'record', t('Selbst aufnehmen', 'Record it yourself'), () => set({ kind: 'record', asset: null, said: '' }), t('Einen kurzen Text ins Mikrofon lesen; die Aufnahme kommt ins Projekt', 'Read a short text into the microphone; the recording goes into the project'))}
+            {chip(v.kind === 'recording', t('Aus einer Aufnahme', 'From a recording'), () => set({ kind: 'recording', asset: null, said: '' }), t('Datei hochladen oder eine Aufnahme aus dem Verlauf nehmen', 'Upload a file or take a recording from the history'))}
             {withVoice.some((c) => c.id !== speaker.person?.card?.id)
               && chip(v.kind === 'card' && v.card?.id !== speaker.person?.card?.id, t('Aus einer Karte …', 'From a card …'), () => set({ kind: 'card', card: null }))}
           </div>
@@ -288,9 +302,15 @@ export function VoiceBlock({ speaker, builtIn, language, records, folder, fixed,
               {withVoice.map((c) => <option key={cardKey(c)} value={cardKey(c)}>{c.name || '?'} ({c.project_name})</option>)}
             </select>
           )}
+          {v.kind === 'record' && (
+            <VoiceRecorder language={language} folder={folder} current={current} earlier={own}
+              place={t('Die Aufnahme kommt ins Projekt.', 'The recording goes into the project.')}
+              onPick={(id) => { const a = all.find((x) => x.id === id) ?? null; set({ asset: a, said: (a && ownRecording(a)?.said) ?? '' }) }}
+              onAsset={(a, said, spoken) => { set({ asset: a, said }); onSpoken?.(spoken) }} />
+          )}
           {v.kind === 'recording' && (
             <>
-              <VoiceInput language={language} folder={folder} onAsset={(a, said) => set({ asset: a, said })} />
+              <VoiceUpload folder={folder} onAsset={(a) => set({ asset: a, said: '' })} />
               {list.length > 0 && (
                 <select value={v.asset?.id ?? ''} aria-label={t('Aufnahme', 'Recording')}
                   onChange={(e) => {
@@ -313,6 +333,9 @@ export function VoiceBlock({ speaker, builtIn, language, records, folder, fixed,
               )}
               <span className="muted small">{t('8 bis 10 Sekunden durchgehend gesprochen, ohne Musik. Nur Aufnahmen, deren Sprecher zugestimmt haben.', '8 to 10 seconds of continuous speech, without music. Only recordings whose speakers agreed.')}</span>
             </>
+          )}
+          {(v.kind === 'record' || v.kind === 'recording') && v.asset && (
+            <AccentField value={v.accent} recorded={current?.language} language={language} able={keepsAccents} onChange={(accent) => set({ accent })} />
           )}
           {v.kind === 'card' && v.card && (v.card.voice_url ? <audio controls preload="none" src={v.card.voice_url} />
             : <span className="muted small">{t('Die Stimme der Karte ist beschrieben, eine Aufnahme gibt es noch nicht.', 'The voice of the card is described, there is no recording yet.')}</span>)}

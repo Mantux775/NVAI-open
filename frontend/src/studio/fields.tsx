@@ -119,15 +119,17 @@ export function StrengthInput({ value, onCommit }: { value: number; onCommit: (v
 /** Woher die Stimme einer Sprecher-Szene oder Figur kommt. Umschalten merkt sich je Szene und Figur, was vorher gewählt
  *  war (solange die Seite offen ist), und wählt nichts ungefragt: Bis 1.9.15 stand nach „aus einer Aufnahme“ die erste
  *  Aufnahme der Liste da, mit dem Text der vorigen, und beim Zurückschalten war die eigene Wahl weg. */
-export type VoiceSource = 'describe' | 'character' | 'scene' | 'asset'
+export type VoiceSource = 'describe' | 'character' | 'scene' | 'record' | 'asset'
 interface VoicePick { character?: string | null; voice_from?: string | null; voice_asset_id?: string | null; voice_text?: string }
-const VOICE_FIELD = { character: 'character', scene: 'voice_from', asset: 'voice_asset_id' } as const
+const VOICE_FIELD = { character: 'character', scene: 'voice_from', record: 'voice_asset_id', asset: 'voice_asset_id' } as const
 const keptVoices = new Map<string, Partial<Record<VoiceSource, string>>>()
 const keptTexts = new Map<string, string>()
 
 export function useVoiceSource(owner: string, now: VoicePick, options: Partial<Record<VoiceSource, string[]>>, update: (fields: VoicePick) => void) {
   const [open, setOpen] = useState<{ owner: string; source: VoiceSource } | null>(null)
-  const current: VoiceSource = now.character ? 'character' : now.voice_from ? 'scene' : now.voice_asset_id ? 'asset' : 'describe'
+  // Eine im Rekorder gesprochene Aufnahme steht unter „selbst aufnehmen“, jede andere unter „aus einer Aufnahme“ (seit 1.10.1)
+  const current: VoiceSource = now.character ? 'character' : now.voice_from ? 'scene'
+    : now.voice_asset_id ? (options.record?.includes(now.voice_asset_id) ? 'record' : 'asset') : 'describe'
   const source = current === 'describe' && open?.owner === owner ? open.source : current
   const keep = () => {
     if (current !== 'describe') keptVoices.set(owner, { ...keptVoices.get(owner), [current]: now[VOICE_FIELD[current]] ?? undefined })
@@ -145,7 +147,7 @@ export function useVoiceSource(owner: string, now: VoicePick, options: Partial<R
       const pick = v === 'describe' ? null : before && list.includes(before) ? before : list.length === 1 ? list[0] : null
       setOpen(v === 'describe' || pick ? null : { owner, source: v })
       update({ ...('character' in now ? { character: v === 'character' ? pick : null } : {}), voice_from: v === 'scene' ? pick : null,
-        voice_asset_id: v === 'asset' ? pick : null, ...(v === 'asset' && pick ? { voice_text: textOf(pick) } : {}) })
+        voice_asset_id: v === 'asset' || v === 'record' ? pick : null, ...((v === 'asset' || v === 'record') && pick ? { voice_text: textOf(pick) } : {}) })
     },
     /** andere Aufnahme: Der Text gehört zur Aufnahme */
     pickRecording: (id: string) => {

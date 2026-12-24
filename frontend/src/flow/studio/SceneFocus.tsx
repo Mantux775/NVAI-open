@@ -5,6 +5,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { LoraRef, ModelInfo, StudioProject, StudioScene, StudioTakeCheck } from '../../api'
+import { voiceMismatch } from '../../components/AssetView'
 import { ErrorText } from '../../components/ErrorText'
 import { locale, t } from '../../i18n'
 import { CompareStage, comparableMedia, type CompareItem } from '../../components/CompareStage'
@@ -557,6 +558,7 @@ export function takeCheckLines(c: StudioTakeCheck): { warn: boolean; text: strin
       case 'small_face': return { warn, text: t(`Gesicht klein (${n(f.value, 0)} px Augenabstand): zerfällt oft, sobald sich der Kopf bewegt; näher neu erzeugen`, `Small face (${n(f.value, 0)} px between the eyes): often falls apart as soon as the head moves; make the shot again closer`) }
       case 'tight_face': return { warn, text: t(`Gesicht knapp (${n(f.value, 0)} px Augenabstand): hält bei ruhigem Kopf, Augen genau ansehen`, `Face on the small side (${n(f.value, 0)} px between the eyes): holds while the head stays calm, look closely at the eyes`) }
       case 'side_faces': return { warn, text: t(`${f.count ?? 1} kleine Nebengesichter (ab ${n(f.value, 0)} px): im Video werden ihre Augen oft defekt`, `${f.count ?? 1} small faces besides the main one (from ${n(f.value, 0)} px): their eyes often break in a video`) }
+      case 'voice_text': return { warn, text: voiceMismatch() }
       default: return { warn, text: f.code }
     }
   })

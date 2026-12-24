@@ -1673,12 +1673,25 @@ kbd {
 .wz-sample { display: flex; align-items: center; gap: 8px; flex: 1 1 100%; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .wz-sample.sel { border-color: var(--accent); }
 .wz-sample input { margin: 0; accent-color: var(--accent); }
-/* Aufnehmen (components/VoiceRecorder.tsx) */
+/* Selbst aufnehmen (components/VoiceRecorder.tsx) */
 .vr-box { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
 .vr-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
-.vr { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--panel); }
-.vr-text { margin: 0; font-size: 14px; line-height: 1.5; }
+.vr { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); min-width: 0; }
+.vr-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; }
+.vr-fields .st-field { min-width: 0; }
+.vr-fields select, .vr-fields .btn, .vr > select { width: 100%; min-width: 0; }
+.vr-fields .btn { min-height: 28px; }
+.vr-read { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 6px; background: var(--panel-2); }
+.vr-read-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 11.5px; color: var(--muted); }
+.vr-text { margin: 0; font-size: 15px; line-height: 1.55; color: var(--text); }
+.vr audio { width: 100%; height: 34px; }
+.vr-name { font-size: 13px; }
+.vr-good { color: var(--accent); }
+.vr-count { min-width: 44px; font-variant-numeric: tabular-nums; }
+.vr > .link-btn { align-self: flex-start; }
 .vr-row { display: flex; align-items: center; gap: 10px; }
+.vr-row .btn { flex: none; }
+.vr-level.hot i { background: var(--danger); }
 .vr-level { flex: 1; min-width: 40px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .vr-level i { display: block; height: 100%; background: var(--accent); transition: width .1s linear; }
 .vr-time { min-width: 32px; text-align: right; }
@@ -2513,6 +2526,12 @@ kbd {
 .print-scrub .ns-row { flex: 1; }
 /* Quelle eines Clips: ein langer Prompt schiebt die Regler nicht aus dem Fenster */
 .st-clip-source { max-height: 5.6em; overflow: auto; overflow-wrap: anywhere; }
+/* Womit der Clip gerechnet ist, in Klammern rechts neben seinem Namen (Nutzer 24.12.2026); bricht in der eigenen Spalte um */
+.st-inspector h3.st-clip-head { align-items: baseline; justify-content: flex-start; }
+.st-clip-head > span:first-child { flex: none; }
+.st-clip-made { flex: 1 1 0; min-width: 0; max-height: 5.6em; overflow: auto; font-weight: 400; font-size: 11.5px; line-height: 1.4; color: var(--muted); user-select: text; }
+/* jede Angabe bricht nur als Ganzes um („LTX-2.5“), der Trennpunkt bleibt am Zeilenende */
+.st-clip-made > span { display: inline-block; }
 /* ☺ Gesicht nachrechnen mit mehreren Personen (seit 1.9.16): erst wählen, wessen und welches */
 .gen-face { align-items: flex-start; }
 .gen-face .st-field select { width: auto; }

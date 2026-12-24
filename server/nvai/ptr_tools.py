@@ -3,13 +3,14 @@
 Video lesen, den Druck der Vorlage verfolgen und auf die eigene Fläche des Clips legen (ptr_core), das Ergebnis mit dem
 Originalton schreiben, dazu eine kleine Vorschau der Verfolgung (grüne Umrandung = gefunden, orange = unsicher).
 Fortschritt als JSON-Zeilen {"progress": 0..1} und {"log": "..."}, am Ende {"result": {...}} oder {"error": "..."}.
+Die Bilder bleiben als 8 Bit im Speicher (1440 × 2560 mit 243 Bildern: 2,8 GB, Spitze 5,4 GB); gesucht wird auf
+Bildern von höchstens TRACK_PIXELS (rund 1080p), eingesetzt in voller Größe.
 
 Aufruf: python -I ptr_tools.py run <einstellungen.json>
 """
 from __future__ import annotations
 
 import json
-import re
 import sys
 import time
 from fractions import Fraction
@@ -18,14 +19,13 @@ from pathlib import Path
 import av
 import cv2
 import numpy as np
+from av.video.reformatter import VideoReformatter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # -I lässt den eigenen Ordner weg; ptr_core liegt hier
 import ptr_core as core  # noqa: E402
 import upright as up  # noqa: E402
 import video_color as vc  # noqa: E402
 
-# Die Bilder liegen als 8 Bit im Speicher (ein 4K-Clip mit 121 Bildern: 3 GB), verfolgt wird auf einer Kopie mit
-# höchstens TRACK_PIXELS (rund 1080p), eingesetzt in voller Größe.
 MAX_PIXELS = 8_900_000           # bis 4096 × 2160
 TRACK_PIXELS = 2_100_000
 PREVIEW_WIDTH = 640
@@ -53,7 +53,8 @@ def read_rgb(path: str) -> np.ndarray:
 
 
 def read_video(path: str) -> tuple[np.ndarray, Fraction, list]:
-    """Alle Bilder als uint8 RGB in einem Feld, dazu Bildrate und Tonspur."""
+    """Alle Bilder als uint8 RGB in einem Feld, dazu Bildrate und Tonspur. Genau gerundet (vc.EXACT) wie beim Schreiben:
+    Sonst kam ein nur gelesener und wieder geschriebener Clip im Mittel um bis zu 1,7 von 255 heller oder dunkler heraus."""
     w, h = up.size(path)
     with av.open(path) as c:
         vs = c.streams.video[0]
@@ -62,11 +63,12 @@ def read_video(path: str) -> tuple[np.ndarray, Fraction, list]:
         if w * h > MAX_PIXELS:
             raise RuntimeError(f"too large: {w} x {h}")
         frames = np.empty((max(n_hint, 1), h, w, 3), np.uint8)
-        n = 0
-        for fr in up.frames(c):
+        n, scaler = 0, VideoReformatter()
+        for fr in c.decode(video=0):
             if n >= len(frames):
                 frames = np.concatenate([frames, np.empty((max(16, n // 4), h, w, 3), np.uint8)])
-            frames[n] = fr.to_ndarray(format="rgb24")
+            rgb = scaler.reformat(fr, format="rgb24", interpolation=vc.EXACT).to_ndarray()
+            frames[n] = np.rot90(rgb, up.turns(fr))
             n += 1
     with av.open(path) as c:
         audio = list(c.decode(audio=0)) if c.streams.audio else []
@@ -165,6 +167,10 @@ def write_preview(path: str, frames: np.ndarray, trk: dict, rate: Fraction, boxe
     out.close()
 
 
+# Anteile am Fortschritt, wie gemessen: Die Suche dauert am längsten (text_restore.py nennt danach den Schritt)
+FOUND_AT, LAID_AT = 0.80, 0.92
+
+
 def run(cfg: dict) -> dict:
     logs: list[str] = []
 
@@ -189,46 +195,30 @@ def run(cfg: dict) -> dict:
     emit(progress=0.02)
 
     t0 = time.time()
-    # verfolgen auf einer verkleinerten Gleitkomma-Kopie, die Lage danach auf die volle Größe hochrechnen
-    k = min(1.0, (TRACK_PIXELS / float(w * h)) ** 0.5)
-    tw, th = max(16, round(w * k / 2) * 2), max(16, round(h * k / 2) * 2)
-    small = np.empty((n, th, tw, 3), np.float32)
-    for t in range(n):
-        small[t] = (cv2.resize(frames[t], (tw, th), interpolation=cv2.INTER_AREA) if k < 1.0 else frames[t]) / 255.0
-    # Suchbereiche je Einstellung (Bild -> [x0, y0, x1, y1] in Pixeln des Videos), auf die Verfolgungsgröße
+    # Suchbereiche je Einstellung: Bild -> [x0, y0, x1, y1] in Pixeln des Videos
     boxes_px = {int(f_): [float(v) for v in b_] for f_, b_ in (cfg.get("search_boxes") or {}).items()}
-    regions = {f_: (b_[0] * tw / w, b_[1] * th / h, b_[2] * tw / w, b_[3] * th / h) for f_, b_ in boxes_px.items()}
-    trk = core.track(small, ref, track_mask=mask, smooth=float(cfg.get("smooth", 1.0)),
+    trk = core.track(frames, ref, track_mask=mask, smooth=float(cfg.get("smooth", 1.0)),
                      min_confidence=float(cfg.get("min_fit", 0.35)),
-                     progress=lambda d, tot: emit(progress=0.02 + 0.58 * d / max(tot, 1)), log=log,
-                     regions=regions or None)
-    del small
-    up = np.diag([w / tw, h / th, 1.0])
-    trk["H"] = [None if H is None else up @ H for H in trk["H"]]
-    trk["frame_shape"] = (h, w)
+                     progress=lambda d, tot: emit(progress=0.02 + (FOUND_AT - 0.02) * d / max(tot, 1)), log=log,
+                     regions=boxes_px or None, pixels=TRACK_PIXELS)
     t1 = time.time()
     found = sum(1 for H in trk["H"] if H is not None)
     stats: dict = {}
     core.render(frames, ref, trk, restore_mask=mask, soften=float(cfg.get("soften", 1.0)),
-                progress=lambda d, tot: emit(progress=0.60 + 0.30 * d / max(tot, 1)), log=log,
+                progress=lambda d, tot: emit(progress=FOUND_AT + (LAID_AT - FOUND_AT) * d / max(tot, 1)), log=log,
                 inplace=True, keep_alphas=False, stats=stats, area=str(cfg.get("area", "label")))
     restored = int(stats.get("restored", 0))
     t2 = time.time()
-    emit(progress=0.92)
+    emit(progress=LAID_AT)
     write_video(cfg["out"], frames, rate, audio, audio_src=cfg["video"])
     if cfg.get("preview"):
         emit(progress=0.97)
         write_preview(cfg["preview"], frames, trk, rate, boxes_px)
-    # je Einstellung: wo der Druck gefunden wurde, welche der Clip schon richtig zeichnet (bleibt), wo ein
-    # Suchbereich lag; die Oberfläche zeigt daraus, wo noch einer fehlt
-    kept = set()
-    for line in logs:
-        m = re.search(r"frames (\d+)-(\d+): the clip already draws the print right", line)
-        if m:
-            kept.add((int(m.group(1)), int(m.group(2)) + 1))
-    shot_list = [{"a": int(a), "b": int(b), "found": sum(1 for t in range(a, b) if trk["H"][t] is not None),
-                  "kept": (int(a), int(b)) in kept, "box": any(a <= f_ < b for f_ in boxes_px)}
-                 for a, b in trk["shots"]]
+    # je Einstellung: in wie vielen Bildern der Druck sitzt und wie gut er passt (fit, 1 = genau), welche der Clip schon
+    # richtig zeichnet (bleibt), wo ein Suchbereich lag; die Oberfläche zeigt daraus, wo noch einer fehlt
+    kept = {(int(a), int(b)) for a, b in stats.get("kept", [])}
+    shot_list = [{"a": int(s["a"]), "b": int(s["b"]), "found": int(s["found"]), "fit": s["fit"],
+                  "kept": (int(s["a"]), int(s["b"])) in kept, "box": bool(s["box"])} for s in trk["report"]]
     return {"frames": n, "width": w, "height": h, "fps": float(rate), "shots": len(trk["shots"]),
             "found": found, "restored": restored, "track_s": round(t1 - t0, 1), "apply_s": round(t2 - t1, 1),
             "shot_list": shot_list, "log": logs[-30:]}

@@ -1007,6 +1007,8 @@ export interface SpeechParams {
   voice?: string
   voice_asset_id?: string | null
   voice_text?: string
+  /** Akzent der Aufnahme behalten (Vorgabe) oder entfernen (seit 1.10.1) */
+  accent?: 'keep' | 'remove'
   language?: SpeechLanguage
   model_id?: string | null
   seed?: number | null
@@ -1033,6 +1035,7 @@ export interface TalkingPhotoParams {
   voice?: string
   voice_asset_id?: string | null
   voice_text?: string
+  accent?: 'keep' | 'remove'
   language?: SpeechLanguage
   speech_model_id?: string | null
   model_id?: string | null
@@ -1886,10 +1889,12 @@ export const api = {
   vhsProcess: (p: VhsParams) => gpuPost<Job>('/api/vhs/process', p),
 
   /** Bild-Upload als Quelle für Bild→3D. Kein JSON — FormData. `folder`: ein Projektordner (Material im Studio). */
-  upload: async (file: File, folder?: string) => {
+  /** recorded (seit 1.10.1): vorgelesener Text und Sprache einer Stimmaufnahme aus dem Rekorder */
+  upload: async (file: File, folder?: string, recorded?: { said: string; language: string }) => {
     const fd = new FormData()
     fd.append('file', file)
     if (folder) fd.append('folder', folder)
+    if (recorded) { fd.append('said', recorded.said); fd.append('language', recorded.language) }
     // Content-Type setzt der Browser selbst (multipart mit Boundary), die Sprache nicht.
     const res = await call('/api/upload', {
       method: 'POST',
@@ -1915,6 +1920,8 @@ export const api = {
    * in einem Ordner ('' = oberste Ebene). Ohne `gone` nur, was noch als Datei da ist (seit 1.9.16) */
   assetPage: (opts: { media: 'all' | 'image' | 'video' | 'audio'; q?: string; folder?: string; limit: number; offset: number; gone?: boolean }) =>
     req<Asset[]>(`/api/assets?media=${opts.media}&limit=${opts.limit}&offset=${opts.offset}${opts.gone ? '' : '&present=true'}${opts.q ? `&q=${encodeURIComponent(opts.q)}` : ''}${opts.folder !== undefined ? `&folder=${encodeURIComponent(opts.folder)}` : ''}`),
+  /** Selbst aufgenommene Stimmen, neueste zuerst (seit 1.10.1) */
+  ownVoices: () => req<Asset[]>('/api/assets?media=audio&recorded=true&present=true&limit=60'),
   /** Die Projektordner (seit 0.5.15) */
   assetFolders: () => req<AssetFolder[]>('/api/folders'),
   /** Einen Projektordner im Explorer öffnen (nur auf dem Rechner mit NVAI-open) */
@@ -2624,6 +2631,10 @@ export interface StudioProject {
       boxes: Record<string, number[]>; restored?: number | null; track?: string | null }
     /** Prüfschritt (seit 1.9.0): Bewegung in px/Bild bei 480 px Breite, Augenabstand bei 1080 Zeilen, Hinweise */
     check?: StudioTakeCheck
+    /** Womit gerechnet (seit 1.10.1), steht neben dem Clip-Namen */
+    made?: ClipMade
+    /** im Rekorder gesprochen (seit 1.10.1): vorgelesener Text, Sprache, Zeitpunkt */
+    recorded?: { said: string; language: string; at?: number }
   }>
   tps: number
   edit_duration: number
@@ -2642,6 +2653,32 @@ export interface StudioProject {
   updated_at: number
 }
 
+/** Womit ein Clip gerechnet ist (seit 1.10.1, server/nvai/clip_info.py): nur Bekanntes. Der Seed ist Text, weil JavaScript
+ *  große Zahlen rundet. */
+export interface ClipMade {
+  model?: string
+  model_full?: string
+  /** LTX-2.5: draft, standard, dfr; MiniMax H3: draft, one (ein Durchgang), refine („Bestes Bild“), full (finalisiert) */
+  quality?: 'draft' | 'standard' | 'dfr' | 'one' | 'refine' | 'full'
+  /** Größe des ersten Durchgangs bei „Bestes Bild“ */
+  first?: [number, number]
+  steps?: number
+  /** Schritte des zweiten Durchgangs */
+  steps2?: number
+  cfg?: number
+  seed?: string
+  loras?: { name: string; strength?: number }[]
+  engine?: string
+  /** Bild mit zweitem Durchgang (hires) */
+  hires?: boolean
+  /** aus einem Entwurf fertig gerechnet bzw. finalisiert */
+  final?: boolean
+  /** Nachbearbeitung: print, face, upscale, ripple, greenscreen, restore, swap */
+  edits?: string[]
+  /** hochgeladen, womit gerechnet ist unbekannt */
+  upload?: boolean
+}
+
 /** Eine Figur im Studio-Projekt (seit 0.5.24). Bild- und Videoszenen nennen sie in params.characters (ihre LoRAs, die
  * zum Modell passen, und deren Trigger), Sprecher-Szenen in params.character (ihre Stimme); eine Videoszene mit
  * params.audio_from spricht den Satz einer Sprecher-Szene, LTX-2.5 bewegt die Lippen dazu. */
@@ -2656,12 +2693,16 @@ export interface StudioCharacter {
   /** Aufnahme als Vorlage, mit voice_text wortgenau */
   voice_asset_id: string | null
   voice_text: string
+  /** Akzent der Aufnahme behalten oder entfernen (seit 1.10.1) */
+  accent?: 'keep' | 'remove'
   language: string
   /** Charakterblätter (seit 1.9.0): Art der Karte, Beschreibung (englisch), eigener Stil, Vorlagen, Vorgaben */
   kind?: CastKind
   /** Angaben je Art (seit 1.10.0): Geschlecht, Alter, Typ … gehen in jeden Prompt der Karte */
   facts?: Record<string, string | number>
   description?: string
+  /** Angaben und Beschreibung als ein englischer Text (seit 1.10.1, vom Server) */
+  looks?: string
   /** eigener Stiltext; mit style_id ergänzt er den Stil aus der Liste */
   style?: string
   /** Stil aus der Liste (seit 1.9.16), leer = wie das Projekt */
@@ -2697,6 +2738,9 @@ export interface StudioCardRow {
   voice_url: string | null
   voice_asset_id: string | null
   voice_text: string
+  accent?: 'keep' | 'remove'
+  /** Sprache einer eigenen Aufnahme (seit 1.10.1), sonst '' */
+  voice_language?: string
 }
 
 /** Animations-Key eines Textblocks: at in Ticks ab Blockbeginn; fehlende Werte gelten aus dem Block */

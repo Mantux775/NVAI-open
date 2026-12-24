@@ -723,19 +723,21 @@ Produktersatz, LTX, Wan). **🏷 Druck wiederherstellen** unter einem Video in �
 erfindet keine Buchstaben: Es verfolgt die bedruckte Fläche durch den Clip und legt den Druck aus einem scharfen Bild
 derselben Produktseite auf die eigene Fläche des Clips, so weich wie der Clip ringsum, ohne Springen und ohne Kanten.
 Eine Hand davor bleibt davor, und Nahaufnahmen, in denen das Video den Druck schon richtig zeichnet, bleiben
-unverändert. Nur CPU, neben der Grafikkarte: 5 s in 720p in rund 2 Minuten. Das Ergebnis ist ein neues Video, im Studio
+unverändert. Nur CPU, neben der Grafikkarte: 5 s in 720p in rund 1 Minute. Das Ergebnis ist ein neues Video, im Studio
 ein neuer Take; das alte bleibt.
 
 - Die Vorlage: Ein Packshot auf schlichtem Grund geht, wie er ist; bei einem Foto ein Rechteck um allen Druck ziehen.
 - Zuerst ohne Suchbereich rechnen. Danach zeigt die Leiste über dem Video je Einstellung, ob der Druck gefunden wurde.
   Nur wo nicht (rot), ein Bild dieser Einstellung wählen und ein grobes Rechteck um das Produkt ziehen, höchstens etwa
-  dreimal so groß wie das Etikett („⤢ Groß ziehen“ hilft bei kleinen Produkten), und neu rechnen. Ein kleines Produkt
-  neben einem Gesicht bekommt gleich einen Suchbereich: Ohne sucht es Minuten und kann eine Wange oder Wand nehmen.
+  sechsmal so groß wie das Etikett („⤢ Groß ziehen“ hilft bei kleinen Produkten), und neu rechnen.
+- Ein kleines Produkt neben einem Gesicht findet die Suche am sichersten, wenn dasselbe Produkt in einer anderen
+  Einstellung des Clips groß zu sehen ist: Dann sucht sie es so, wie das Video es zeichnet. Ohne eine solche
+  Einstellung gleich einen Suchbereich ziehen.
 - „Verfolgung ansehen“ zeigt grün, wo der Druck sitzt, orange, wo es unsicher war, hellblau die Suchbereiche.
 - Dreht sich das Etikett um mehr als etwa 30 Grad, braucht diese Seite eine eigene
   Vorlage.
 
-![Ein Clip aus r/comfyui, gemacht mit MiniMax H3: der zerlaufene Druck auf der Flasche und dieselben Bilder mit dem echten Druck](../images/product-print-before-after.jpg)
+![Ein Clip aus r/comfyui, gemacht mit MiniMax H3: der zerlaufene Druck auf der Flasche und dieselben Bilder mit dem echten Druck](../images/product-print-before-after-de.jpg)
 
 *Clip und Vorlage aus dem [Beitrag auf r/comfyui](https://www.reddit.com/r/comfyui/comments/1ya3usy/) von u/DasonLe
 (Produktersatz mit MiniMax H3). Dieselben Knoten für ComfyUI:
@@ -770,7 +772,7 @@ curl -X POST http://127.0.0.1:8100/api/generate/text-restore -H "Content-Type: a
 | Chatterbox Multilingual V3 (`chatterbox-multilingual-v3`, seit 1.9.8) | eine Stimme aus der Aufnahme einer echten Person; 19 Sprachen, darunter Türkisch, Niederländisch, Polnisch, Schwedisch, Dänisch, Norwegisch, Finnisch, Griechisch, Arabisch, Hindi, Malaiisch, Suaheli | 3 s Sprache in rund 5 s je Take; Ähnlichkeit zum echten Sprecher 0,90–0,96 | MIT (Bewertungsmodell WavLM-SV: CC BY-SA 3.0) |
 
 **Welches?** NVAI-open wählt selbst nach Sprache und Stimme: beschriebene Stimme → Qwen3-TTS; Aufnahme einer echten
-Person mit Sprache → Chatterbox; eine Sprache, die nur Chatterbox spricht (Türkisch …) → Chatterbox. Gemessen: Dieselbe
+Person mit Sprache → Chatterbox; deine eigene Aufnahme in der Sprache des Textes, wenn ihr Akzent bleibt → Qwen3-TTS; eine Sprache, die nur Chatterbox spricht (Türkisch …) → Chatterbox. Gemessen: Dieselbe
 echte Stimme auf Englisch und Deutsch kam mit Chatterbox auf 0,90–0,96 Ähnlichkeit, mit Qwen3-TTS auf 0,47–0,95, und
 Chatterbox traf die Tonlage (139–162 Hz bei einem Sprecher mit 152 Hz; Qwen3-TTS auf Deutsch 200–218 Hz).
 
@@ -780,6 +782,19 @@ zeigt den besten zuerst; Takes mit einem falschen Wort (oft ein Name) rutschen n
 lebhaft oder angespannt. Eine Stimme aus einer Beschreibung kann es nicht, und jede Ausgabe trägt ein unhörbares
 Wasserzeichen (Perth), das sie als KI-Stimme ausweist. Auf einer Radeon mit ROCm braucht es NVAI-open 1.9.10 oder neuer
 (vorher brach es mit `miopenStatusUnknownError` ab); Zeiten dort sind noch nicht gemessen.
+
+**Deine eigene Stimme:** „selbst aufnehmen“ nimmt sie im Browser auf: die Sprache wählen, die du sprichst, dazu das
+Mikrofon, den vorgeschlagenen Text bis zum Ende vorlesen (rund zehn Sekunden), anhören, übernehmen. „Akzent oder Dialekt“
+entscheidet, wie sie später spricht, etwa bei englischen Sätzen:
+
+- **behalten:** klingt so, wie du in der Aufnahme sprichst. Es spricht Qwen3-TTS, geführt vom vorgelesenen Text; nimm
+  deshalb in der Sprache deiner Sätze auf. Im Test mit vier starken Akzenten blieb der Akzent, die Stimme war der Aufnahme
+  0,93–0,97 ähnlich.
+- **entfernen:** der Klang deiner Stimme, ausgesprochen wie von einem Muttersprachler. Es spricht Chatterbox; der Akzent war im
+  Test fast weg, die Ähnlichkeit 0,79–0,88, denn ein Akzent gehört zur Stimme.
+
+Aus einer hochgeladenen Datei und in Sprachen, die nur Chatterbox spricht, wird ein starker Akzent auch mit „behalten“
+schwächer.
 
 **Qwen3-TTS:** Die Stimme kommt aus einer Beschreibung oder aus einer Aufnahme:
 
@@ -896,8 +911,8 @@ als `content`, `content_note`, `content_source`). NVAI-open selbst filtert nicht
 | Etikett | Modelle |
 |---|---|
 | unzensiert | Chroma1-HD, Pony Diffusion V6 XL, NoobAI-XL, Illustrious XL, Wan 2.2 Rapid AIO Mega v12.2 NSFW |
-| teilweise zensiert | SDXL, RealVisXL V5.0, Z-Image, MOSS-Image, Kromoss, Wan 2.1 / 2.2 (auch Rapid AIO Mega v12 und die fp16-Fassungen) |
-| zensiert | Qwen-Image-2512, FLUX 3 Image Klein, Krea 2, FLUX.1 schnell |
+| teilweise zensiert | FLUX 3 Image Klein, SDXL, RealVisXL V5.0, Z-Image, MOSS-Image, Kromoss, Wan 2.1 / 2.2 (auch Rapid AIO Mega v12 und die fp16-Fassungen) |
+| zensiert | Qwen-Image-2512, Krea 2, FLUX.1 schnell |
 | Filterung unbekannt | alle übrigen, etwa Juggernaut XL, Qwen-Image 2.1, LongCat-Image, LTX-2.5, MiniMax H3 |
 
 **Vor einer kommerziellen Nutzung die Lizenz prüfen:** NoobAI-XL verbietet jede Vermarktung, auch der Bilder, und Pony
@@ -968,7 +983,7 @@ Aus Claude Code geht es über den MCP-Server ([CLAUDE_CODE.md](../CLAUDE_CODE.md
 | `POST /api/generate/image` (`/video`, `/audio`, `/speech`) | Auftrag anlegen; die Antwort hat seine `id` |
 | `GET /api/jobs/{id}` | `status` (`queued`, `running`, `done`, `error`, `cancelled`), `progress` 0–1, `stage` |
 | `GET /api/jobs/{id}/assets` | die Ergebnisse mit `id`, `filename`, `url`, `meta` (Seed, Einstellungen, `caption`) |
-| `POST /api/upload` | eigenes Bild hochladen (multipart, Feld `file`), etwa als Referenz |
+| `POST /api/upload` | eigenes Bild, Video oder eigenen Ton hochladen (multipart, Feld `file`), etwa als Referenz |
 | `GET /files/{filename}` | die Datei |
 
 ```python

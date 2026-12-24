@@ -30,6 +30,10 @@ You only need the repositories of the models you want to download.
 Sign up on [huggingface.co/join](https://huggingface.co/join). The account is free; Hugging Face sends a
 link to confirm your e-mail address.
 
+**"418 – Something went wrong"** on that page comes from Hugging Face, probably from the bot check in front of the
+sign-up. Try it over another connection, for example your phone's hotspot, or again later. If it stays, write to the
+address the page names, website@huggingface.co, with the request ID shown there.
+
 ## 2. Accept the license
 
 Open the model page from the table while signed in. As long as you have not accepted the license, the page

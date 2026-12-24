@@ -76,7 +76,7 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `cast_sheet` | Composes one sheet from a card's chosen images without AI, all at about the same size, as a reference for MiniMax H3 (`<Picture 1>`) |
 | `edit_video` | Video → clothes/objects/look changed (`mode="restyle"`), posture changed (`pose_edit`) or the movement performed by another person (`motion`, `image_asset_id`); FLUX 3 rebuilds frame 0, LTX-2.5 recomputes the clip following the original poses (SDPose + Union-Control), sound kept ([VIDEO_SWAP.md](VIDEO_SWAP.md)) |
 | `reference_stills` | Video → stills of the person as reference images (since 1.9.14, CPU only): sharp frames with a clearly visible face, different in time, head turn and framing, the best frontal one first. For MiniMax H3 Reference the look then comes from the video and the motion from the prompt (a guide video, `<Video 1>`, hands over the motion instead); address all stills as the same person |
-| `studio_start_image` | The start image of a Studio video scene like "Generate start image" (since 1.9.1): two variants; the scene's character cards (`params.characters`, `params.cast_views`) go in with their descriptions, painted by the model that keeps most of them: their LoRA in Qwen-Image-2512, or their pictures as references in FLUX 3 (since 1.9.15); the variant with the clean, larger face becomes `params.image_asset_id`, and every variant comes back with its measured face sizes |
+| `studio_start_image` | The start image of a Studio video scene like "Generate start image" (since 1.9.1): two variants; the scene's character cards (`params.characters`, `params.cast_views`) go in with their descriptions, painted by the model that keeps most of them: their LoRA in Qwen-Image-2512, or their pictures as references in FLUX 3 (since 1.9.15); the variant with the clean, larger face becomes `params.image_asset_id`, and every variant comes back with its measured face sizes. A scene that goes on in the same room: `params.same_place: true` (since 1.10.1) paints it from the last frame of the scene before (same room, camera and light) and adds only the cards not in it yet; two at 1920 × 1088 took ~100 s instead of ~240 s with eight card pictures (RTX 5060 Ti 16 GB) |
 | `greenscreen` | A recording in front of green or blue (image or video) keyed onto a background (generated from `background_prompt`, or an image or video) with the light matched; CPU only, no AI on the face (since 1.9.3). `output="image"`: a start image for LTX-2.5 with the recording as `audio_asset_id`; `output="video"`: the whole clip keyed, its sound kept (exact likeness); `output="ripple"` (MiniMax H3, since 1.9.4): the composite of the frame at `time_s` carried over 3 or 5 s of the clip (`duration_s`), the scene's light on the person, motion, timing and sound kept, 1 MP, about 11 min per 5 s on an RTX 5060 Ti, H3 license. Check hair edges with `view_asset` |
 | `studio_transcribe` | Subtitles from the original recording of a Studio clip (since 1.9.3): Whisper large-v3 from the Audio area, any language (`"tr"`, `"auto"` …), every sentence with its own timing on the subtitle text track (burned in) and in the SRT; the sound stays unchanged; check and correct the text with the user |
 | `studio_social_package` | Versions of a finished Studio edit for TikTok, Instagram and Facebook (since 1.9.1): one export per needed format (1080 × 1920, 1080 × 1350, 1920 × 1080 for `facebook_video`), `fit` blur/fill/fit for a film of another shape, texts inside each platform's safe area, `subtitles` puts the spoken lines on a text track first (`text.subtitles`), a post text with hashtags from the local language model in the chosen language, a package with an approval flag. Never posts; only the user approves |
@@ -160,7 +160,7 @@ English page (since 1.7.0).
 | Best result without settings | leave size, length and quality empty: `features.recommended` fills them (Qwen-Image-2512 1328², FLUX 3 1440², Krea 2 and MOSS-Image 1408², LTX-2.5 1920 × 1088 for 5 s with `quality="dfr"`, Stable Audio 3 60 s) | Qwen native: finer detail at double the time; LTX-2.5 DFR keeps faces and fabric sharp (5 s: about 330 instead of 160 s) |
 | Size | standing figure portrait (832 × 1216, Qwen 1056 × 1584), vehicle landscape (`features.sizes`) | in a square, figures lose their feet more often |
 | 1080p video | generate at 1080p directly (LTX-2.5 1920 × 1088, it renders in two stages itself; MiniMax H3 at 1920 × 1088 on 16 GB up to 7.3 s in one pass with tela, about 3 s in ComfyUI); do not upscale | `upscale_video` (RelayVSR ×2) is not recommended: on a clip with fast motion it rounded edges, oversharpened them, blurred objects and invented content (plants on rubble) |
-| Melted print on a product (H3 product replacement, LTX, Wan) | `restore_product_text` with a sharp, straight-on picture of the same product side (a photo: plus a mask over the label); a small product next to a face: `search_boxes`, a rough box per shot | the real letters back, as soft as the clip around them, without jumping (0.1-0.2 px) or a light outline; 1344 × 768, 124 frames in about 2 min on the CPU; a 57 px label with a box in 25 s instead of 6-8 min |
+| Melted print on a product (H3 product replacement, LTX, Wan) | `restore_product_text` with a sharp, straight-on picture of the same product side (a photo: plus a mask over the label); `search_boxes`, a rough box per shot, only where a shot was not found | the real letters back, as soft as the clip around them, without jumping (0.1-0.2 px) or a light outline; 1344 × 768, 124 frames in about 1 min on the CPU; 1440 × 2560, 243 frames in ten shots, a small bottle next to a face in five of them, in about 2 min without a box (before: 13 min) |
 | Small faces (a whole figure in 1080p) | a medium shot or closer, only the people the shot needs; keep the distance between the eyes at about 70 px or more at 1080 rows when the person sings, shouts or moves the head (`view_asset` measures it); under 40 px make the shot again closer instead of recomputing the face; measure every start image, also one taken over from an earlier shot | at 34 px the face fell apart as soon as the head moved (2 of 2, a guitarist banging his head); from 72 px it held in 9 of 9 singing and shouting clips; recomputed stills under 30 px sat crooked |
 | Eyes of a walking person (face 140–220 px) | LTX-2.5 with DFR, render several seeds and keep the cleanest; MiniMax H3 at 768p kept them clean over 5 s (mind its license) | the eyes varied strongly from seed to seed; the dev model with CFG and a single full-resolution stage, also with 20 steps, did not help |
 | Distance in a still | extend the image to move a figure away, crop to move it closer | "fills about half of the frame height" was ignored: 12 of 12 whole figures came out the same size |
@@ -194,6 +194,7 @@ English page (since 1.7.0).
 | Long video render | `generate_video(wait=False)`, then `job_status(job_id, wait_s=600)` | 1080p DFR: 5 s about 5–7 min on 16 GB; a blocking call returns `pending`, never resubmit |
 | Fixed framing | "Static camera, a locked-off medium shot; the framing stays exactly as in the first frame."; if it must hold, an end image too | "stays still" pushed in to an extreme close-up; the prompt alone pushed in 3 of 3 times |
 | Loop or end image | only with a still camera, and only if the background may stand still | water and smoke stood as still as the shore, even when the prompt asked them to move |
+| Somebody walks into the scene | start image without the person, end image with them, 73 frames (3 s), standard quality; then the scene that starts with that end image ([step by step](tutorials/scenes.md#6-let-him-walk-in)) | the person came in with the right face and the clip ended exactly on the end image; with 97 frames everybody stood still from frame 56 on; with a straight cut a new person pops up out of nowhere |
 | Moving background (water, smoke, wind, rain, lights) | only a start image, and name what moves (on a camera move, the street too) | water and smoke kept moving; the camera of a medium-wide side view stayed put in 14 of 18 clips; a night street with a locked-off camera and nothing named stood still (MiniMax H3) |
 | Two clips without a seam | `chain_asset_id=<clip 1>` (or `extend_asset_id` for one file, or a `chain` marker in the Studio), joined with a 25-frame crossfade | the last 25 frames carry the motion over; at a hard cut the frame step stood out 1.9–2.5×, with the chain at most 1.6× |
 | Same person in a new outfit per clip (a morph) | chain the clips: frame of clip N at the cut (walking toward the camera: about 1.25 s), change only the outfit with FLUX 3 (one reference, name the framing, no shoes), start image of clip N+1; start clip N+1 after its slow start (MiniMax H3: about 7 frames); short crossfade | end images built from the next clip's start image changed helmet, clothing and street in the middle of each clip; starting the next MiniMax clip at frame 0 doubled the eyes in the crossfade |
@@ -523,6 +524,7 @@ with at most two lines of 42 characters.
 |---|---|---|
 | Described in `voice` (one sentence) | **Qwen3-TTS 1.7B** (Apache-2.0; `auto`, `de`, `en`, `fr`, `es`, `it`, `pt`, `ru`, `zh`, `ja`, `ko`) | Chatterbox cannot make a voice from a description |
 | From a recording of a real person (`voice_asset_id`) with a `language` | **Chatterbox Multilingual V3** (MIT; `ar`, `da`, `de`, `el`, `en`, `es`, `fi`, `fr`, `hi`, `it`, `ko`, `ms`, `nl`, `no`, `pl`, `pt`, `sv`, `sw`, `tr`) | measured closer to the person and to their pitch (below) |
+| The user's own recording made in the app (`meta.recorded`), in the language of the text, `accent="keep"` (since 1.10.1) | Qwen3-TTS with its words | keeps their accent, 0.93–0.97 similar; Chatterbox flattens a strong one |
 | A language only Chatterbox speaks (Turkish …), even without a recording | Chatterbox | then its built-in voice speaks |
 | A take of Qwen3-TTS as the reference (`voice_from` in the Studio) | Qwen3-TTS | it keeps its own voices at 0.99 |
 
@@ -551,6 +553,26 @@ For a video of a real person, speak the lines first, let the user pick a take, t
 - **Take it over** with `voice_asset_id` (audio, video or upload; the first 20 s, 3 s are enough) and `voice_text` = the
   exact words of that recording; without `voice_text` only the sound of the voice is used. Only recordings whose
   speakers agreed.
+- **The words must match the recording** (checked once per recording since 1.10.1; before, words missing at the end of the
+  recording were spoken in front of your line). `meta.voice_reference` of the take says what happened: `text` = they match;
+  `text (gekuerzt)` = the recording ends before the words, NVAI-open shortened them by itself; `klang (Wortlaut passt
+  nicht)` = they do not match or less than 40 % was read, so only the sound of the voice was used: ask the user to record
+  again and to read to the end.
+
+**The user's own voice** (since 1.10.1): Generate → Speech, a voice scene, a character and the assistant have "record it
+yourself": spoken language, microphone, a suggested text to read. You cannot record for the user; ask them to do it there.
+The file lies in the project folder (or the history) and carries `meta.recorded = {said, language}`, so `voice_text` is
+filled in by itself; `GET /api/assets?recorded=true` lists all of them. `accent` works on `generate_speech`,
+`talking_photo`, voice scenes (`params.accent`) and characters:
+
+- `"keep"` (default): speaks the way they do in the recording. If the recording is in the language of the text, Qwen3-TTS
+  speaks with its words (measured with four strong accents in English: the accent stays, 0.93–0.97 similar). Chatterbox
+  flattens a strong accent even with "keep" (0.80–0.95), so uploaded files and languages only Chatterbox speaks keep less.
+- `"remove"`: the sound of the voice with a native pronunciation, spoken by Chatterbox (0.79–0.88 similar, an accent is part
+  of a voice).
+
+Ask which one they want, or make both and let them choose with `ask_user_choice`. Voices that continue such a take
+(`voice_from`) keep the accent by themselves.
 
 For one speaker over several lines, generate the first line from a description, then pass its asset id and text for
 every further line (in the Studio: `params.voice_from` = that scene's id; the scene waits for its take). Whisper
@@ -935,28 +957,30 @@ clip around it; a hand in front stays in front. A new video next to the source; 
 - The reference: a sharp, straight-on picture of the same product side. A packshot on a plain background works as it
   is; for a photo, give a mask the size of the reference, white over the label (in the web interface: drag a
   rectangle over the label).
-- CPU only, no models; it runs next to GPU jobs. Measured on a Ryzen 7 5700X: 1344 × 768, 124 frames in about 2 min.
+- CPU only, no models; it runs next to GPU jobs. Measured on a Ryzen 7 5700X: 1344 × 768, 124 frames in about 1 min;
+  1440 × 2560, 243 frames in ten shots, in about 2 min.
   Up to 4K: frames are kept as 8 bit, the print is followed on a copy of about 1080p and laid on at full size.
-- Small products (a bottle next to a face) are searched on a larger copy of the frame; shots still missing get a
-  second look with the product as the clip itself draws it in the shots where it was found. A shot without a clear fit
-  stays as it is. A weak find must also hold real print structure, so a plain surface (a white bathrobe) that only
-  happens to line up with the layout is not taken for the label.
-- Small products next to a face (a label of about 60 px) are not always found on their own: pass `search_boxes`, a
-  rough box around the product per shot (REST: `{"30": [400, 880, 600, 1110]}` in pixels of the video; MCP:
-  `"30: 400,880,600,1110; 200: 300,1000,480,1300"`). Every frame is aligned onto the shot's best frame (no drift, not
-  smoothed: the print jerks along with the video), the melted print is removed once per shot on the median of its
+- Small products (a bottle next to a face, a label of about 60 px) are looked for the way the clip itself draws them:
+  the print is first found where the product is large, and the average of those shots is the pattern for the others. So
+  a clip in which the same product is also seen large needs no search boxes. A shot without a clear fit stays as it is.
+  A weak find must also hold real print structure in the label's colours, so a cheek, a wall or a white bathrobe that
+  only happens to line up with the layout is not taken for the label.
+- For shots that were still not found pass `search_boxes`, a rough box around the product per shot (REST:
+  `{"30": [400, 880, 600, 1110]}` in pixels of the video; MCP: `"30: 400,880,600,1110; 200: 300,1000,480,1300"`). Every
+  frame is aligned onto the shot's best frame (no drift, not smoothed: the print jerks along with the video), then the
+  whole shot is seated where the clip has its own print. The melted print is removed once per shot on the median of its
   frames (no shimmer, the tone kept, so no light outline), and shots whose print the clip already draws right (a sharp
   close-up) are left as they are.
-- The box may be rough, but the label it finds has to be 0.3 to 2.5 times the box's size: at most about three times
+- The box may be rough, but the label it finds has to be 0.15 to 2.5 times the box's size: at most about six times
   the label. Best practice: run once without boxes, then read `meta.text_restore.shot_list` of the result (per shot
-  `{a, b, found, kept, box}`, frames a to b-1) and add a box only for shots with `found` 0 that are not `kept`; a small
-  product next to a face gets a box right away. `meta.print_track` is a tracking video
+  `{a, b, found, fit, kept, box}`, frames a to b-1; `fit` 1 = exact) and add a box only for shots with `found` 0 that are
+  not `kept`; look at shots with a `fit` under 0.6. `meta.print_track` is a tracking video
   (green = found, orange = unsure, light blue = the search boxes).
 - `replace`: `label` (default) replaces the whole print area once per shot; `print only` is the older way with patches
   around the print; `whole area` the whole marked area. `soften`: 1 = as soft as the clip (natural), 0 = sharp.
 - In the web interface (since 3 Dec 2026) the boxes are drawn on the video: pick a frame with the slider and drag a
-  rectangle, "⤢ Draw large" shows the video full size; a bar above it shows the last run per shot (green found, red
-  not found, grey left as it is). In the Studio the scene keeps them per source video in `params.print_boxes`
+  rectangle, "⤢ Draw large" shows the video full size; a bar above it shows the last run per shot (green found, orange
+  unsure, red not found, grey left as it is). In the Studio the scene keeps them per source video in `params.print_boxes`
   (`{source_asset_id: {frame: [x0, y0, x1, y1]}}`, a restored take is computed from its source), with
   `params.print_replace` and `params.print_soften`; the Studio endpoint also takes `search_boxes`, `soften` and
   `replace` in its body.
@@ -1120,7 +1144,7 @@ Workflow:
 
 Voice scenes (since 0.5.21): the prompt is the spoken text; `params.voice` describes the voice, `params.voice_from`
 takes over the voice of another voice scene (its chosen take and text; the scene waits for it), `params.voice_asset_id`
-with `params.voice_text` takes it from a recording, `params.language` sets the language. A voice scene takes the length
+with `params.voice_text` takes it from a recording (`params.accent` keep or remove), `params.language` sets the language. A voice scene takes the length
 of its take, so plan gaps between lines and move scenes after generating.
 
 **Characters** (since 0.5.24, feature `studio_characters`): `character.add` with `name`, `loras` ([{model_id, strength}],
@@ -1275,6 +1299,13 @@ exports, last frames and uploads land there; `list_assets(folder="Studio/<name>"
 still exist; `GET /api/assets` marks the others with `missing: true` and leaves them out with `present=true`. Images, videos, sound
 and restored photos made for a project outside its scenes go straight into its folder with `project_id` on
 `generate_image`, `generate_video`, `generate_audio` and `restore_image`. `clear_history` leaves project folders alone.
+
+**Clips rendered elsewhere (since 1.10.1, feature `upload_made`):** the Studio shows next to a clip's name what it was
+rendered with. A clip from your own script or another program carries that along: `POST /api/upload` with `file`,
+`folder` and `made`, a JSON object with any of `model_id` (from `list_models`) or `model` (a name), `quality` (`draft`,
+`standard`, `dfr`, `one`, `refine`, `full`), `first` (`[1280, 704]`, the size of the first pass), `steps`, `steps2`,
+`cfg`, `seed`, `loras` (`[{model_id or name, strength}]`) and `engine`. For a file that is already there:
+`POST /api/assets/{id}/made` with the same object, `{}` takes it back.
 
 **How a scene becomes a job:**
 

@@ -47,11 +47,19 @@ _MM_ACTION = (
     "and a natural real-time pace in every sentence. A spoken sentence stands at the moment it is said, between the "
     "actions. Say how the background keeps moving for the whole clip (vehicles drive on, dust drifts, water flows, people "
     "walk); only the camera may stand still. "
+    # Lebhaftes ausdrücklich spielen lassen (23.12., Musikvideo): Kopf 0,33 → 1,52, Mimik 0,18 → 0,61, gleichauf mit LTX-2.5;
+    # Kopfdrehen kostete die Ähnlichkeit (0,79 → 0,71, schwächste Stellen 0,41), eine hochgerissene Gitarre zerfiel
+    "When the idea is energetic (a song, a stage, a chase, a fight, sport, a storm), write it with that energy from the first "
+    "frame on: the person acts with the face and the whole upper body, name eyebrows, eyes, teeth, shoulders and the "
+    "pace; a face that matters stays turned to the camera while the head jerks to the beat; an instrument or a tool stays "
+    "close to the body while the hand moves fast; a vehicle bounces, wind tears at hair and clothes. A calm idea stays calm. "
 )
 _MM_CAMERA = (
-    "Unless the idea asks for a camera move, the last sentence of this field is about the camera: it holds a static shot, or "
-    "it is mounted on a moving vehicle and moves rigidly with it so that the subject stays the same size in the same place "
-    "for the whole shot. A camera move the idea asks for is written where it starts, named by its type and tied to the "
+    "Unless the idea asks for a camera move, the last sentence of this field is about the camera. In a calm scene it holds a "
+    "static shot, or it is mounted on a moving vehicle and moves rigidly with it so that the subject stays the same size in "
+    "the same place for the whole shot. In an energetic scene leave out that promise, because it freezes the person too, and "
+    "let the camera live with the action, for example: The camera shakes strongly with the car from beginning to end. "
+    "A camera move the idea asks for is written where it starts, named by its type and tied to the "
     "action, with amplitude and speed only when they matter (for example: The camera pushes in with small amplitude at "
     "slow speed as she lifts her gaze from the letter). "
 )
@@ -349,9 +357,16 @@ FORMAT = {
 _ROLES = {"mama": "mother", "mutti": "mother", "mutter": "mother", "mom": "mother", "mommy": "mother", "mum": "mother", "maman": "mother",
           "papa": "father", "vati": "father", "vater": "father", "dad": "father", "daddy": "father", "baba": "father",
           "oma": "grandmother", "großmutter": "grandmother", "grandma": "grandmother", "opa": "grandfather",
-          "großvater": "grandfather", "grandpa": "grandfather"}
+          "großvater": "grandfather", "grandpa": "grandfather",
+          # seit 1.10.1: Karte „Papa“, Idee „Dad comes to the sofa“
+          "paps": "father", "pops": "father", "mami": "mother", "mams": "mother", "omi": "grandmother", "granny": "grandmother",
+          "babaanne": "grandmother", "anneanne": "grandmother", "opi": "grandfather", "granddad": "grandfather",
+          "grandad": "grandfather", "dede": "grandfather"}
 _NOUNS = {"junge": "boy", "mädchen": "girl", "frau": "woman", "mann": "man", "kind": "child", "kinder": "children", "hund": "dog",
           "katze": "cat", "pferd": "horse", "auto": "car", "wagen": "car", "schiff": "ship", "boot": "boat", "flugzeug": "plane", **_ROLES}
+
+
+_WHOSE = r"(?:my|your|his|her|their|our|the|(?:mein|dein|sein|ihr|unser)(?:e[nmrs]?)?|der|die|den|dem|des)"
 
 
 def _noun(name: str, look: str) -> str:
@@ -380,6 +395,13 @@ def cast_names(idea: str, people: str) -> tuple[str, list[str]]:
         label = f"the {which}{noun}"
         names.append(label)
         idea = re.sub(rf"(?<!\w){re.escape(name)}(['’]?s)?(?!\w)", lambda m, x=label: x + ("'s" if m.group(1) else ""), idea, flags=re.I)
+        # Dieselbe Rolle mit einem anderen Wort (seit 1.10.1): Karte „Papa“, Idee „Dad comes to the sofa“. Ohne das hielt das
+        # Sprachmodell Papa für jemanden, der nicht im Bild ist, und ließ Mama die Decke holen
+        words = [w for w, role in _ROLES.items() if role == noun] if same == 1 else []
+        if words:
+            words.append(noun)
+            idea = re.sub(rf"(?<!\w)(?:{_WHOSE}\s+)?(?:{'|'.join(map(re.escape, words))})(['’]s)?(?!\w)",
+                          lambda m, x=label: x + ("'s" if m.group(1) else ""), idea, flags=re.I)
     return idea, names
 
 

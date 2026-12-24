@@ -6,16 +6,18 @@
 
 <p align="center">I vibe-coded it for my own projects, now it's yours too: free and open source (MIT), for NVIDIA, AMD Radeon, Intel Arc and Mac.</p>
 
-<p align="center"><a href="#download"><b>Download</b></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
+<p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.10.0 is here:** 1080p clips in 4 instead of 5 to 13 minutes on 16 GB, drafts that become the finished clip, character cards with age, gender and variants, and an assistant that takes your own characters and voices ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.10.0)).
+**Version 1.10.1 is here:** tell your film in your own voice, let the next scene start in the same room, get the real print back on a product, and follow the first tutorial with a video ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.10.1)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.10.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.10.0/NVAI-open-Setup-1.10.0.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.10.1.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.10.1/NVAI-open-Setup-1.10.1.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
+
+**New here? The [tutorials](docs/tutorials/README.md)** show you every step, with short videos and many pictures. The first one: [add a new scene to your film](docs/tutorials/scenes.md) ([watch it on YouTube](https://www.youtube.com/watch?v=FlT0-Pr_qVE), 2 minutes).
 
 Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
 
@@ -37,7 +39,7 @@ Install, open, pick what you want to make: NVAI-open downloads exactly the model
 - **[Images](#images):** FLUX 3, Qwen-Image-2512, Krea 2, MOSS-Image and many more. Edit with reference images, [fill in or extend](#edit-pictures-extend-and-fill) a picture.
 - **[LoRAs](docs/LORAS.md):** from Hugging Face, Civitai or your own training; NVAI-open reads the file header and shows which models a LoRA fits.
 - **Music and sounds:** instrumental music up to 5 minutes, sound effects.
-- **Speech:** a narrator voice you describe in one sentence, or a real person's voice from a recording, in 22 languages including Turkish.
+- **Speech:** a narrator voice you describe in one sentence, your own voice through the microphone, or a real person's voice from a recording, in 22 languages including Turkish.
 - **[3D models](#3d-from-an-image-to-a-model):** from an image to a GLB model for Unity, Blender or any engine; with textures through TRELLIS.2, installed from source.
 - **[Old photos](#restore-old-photos):** remove scratches, tears and water stains, colorize, sharpen.
 - **[Audio and audio forensics](docs/AUDIO.md):** separate voices from music, speech from noise, remove one recurring sound such as an alarm, also in recordings of many hours; examine a case with a translation track and hand it over as a review package.
@@ -140,14 +142,18 @@ Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
 
 ## What's new
 
-December 2026: NVAI-open 1.10.0 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.10.0)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.10.1 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.10.1)); the Mac app stays at 1.8.4
+
+- **Your own voice as the narrator** (1.10.1): "record it yourself" shows you a text to read aloud, in 22 languages. After that every line sounds like you, with your accent or without it. [Narrator voice](docs/STUDIO.md#narrator-voice)
+- **The next scene in the same room** (1.10.1): one tick, and the start image goes on from the last picture. Room, people and light stay, only who is new joins them. [Tutorial with video](docs/tutorials/scenes.md)
+- **The real print back on a product** (1.10.1): label and logo sit right in all ten shots of our test clip, after under 2 instead of 13 minutes, on the processor alone. [How it works](docs/MODELS.md#restoring-melted-product-print-since-130)
+- **Tutorials** (1.10.1): the first one adds a new scene to a finished film, with a video and many pictures, from the right-click to the export. More will follow. [Start here](docs/tutorials/README.md)
+<details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
 - **1080p clips much faster** (1.10.0): 5 s at 1920 × 1088 from a start image, LTX-2.5 in best quality, in 4 instead of 5 to 13 minutes on an RTX 5060 Ti with 16 GB; cards with 8 and 12 GB gain as well. [Times](docs/SETTINGS.md#video)
 - **The draft becomes the clip** (1.10.0): "⇧ Final" goes on from the draft, so motion, lips and sound stay the same and only the picture gets sharp. LTX-2.5 and MiniMax H3. [Studio](docs/STUDIO.md#project-settings)
 - **Character cards that know age and gender** (1.10.0): all views equally large on the sheet, and "Variant …" puts the same person into other clothes or makes a matching one. [Character cards](docs/CHARACTER_CARDS.md)
 - **Assistant with your own cast** (1.10.0): characters from your cards or LoRAs, a voice from your own recording, drafts first. [Studio](docs/STUDIO.md#the-assistant)
-<details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
-
 - **Photos become an animated film** (1.9.16): twelve styles with a preview, from 3D fairy tale to stop motion, for the whole project; one photo per person is enough. [Step by step](docs/ANIMATED_FILM.md)
 - **The whole film as a draft first** (1.9.16): all clips small in a third of the time, then the ones you keep in 1080p, in the same place in the edit. [Studio](docs/STUDIO.md#project-settings)
 - **GeForce GTX 900, 1000 and 16** (1.9.16): pictures and videos through Vulkan; after a card change, projects go on with the models of the new card. [Cards](docs/CARDS.md#which-card-gets-which-models)
@@ -159,9 +165,6 @@ December 2026: NVAI-open 1.10.0 for Windows ([release notes](https://github.com/
 - **MiniMax H3 up to twice as fast** (1.9.11): with tela on NVIDIA RTX 30/40/50, 5.2 s at 1344 × 768 in 4.5 to 5 instead of 9 min; long runs first check that no other program uses the card. [Models](docs/MODELS.md#minimax-h3-since-0518)
 - **Voices on Radeons, audible quiet scenes** (1.9.10): two ROCm errors that stopped a voice from a recording and the Audio area are worked around, and very quiet video sound is raised to −23 LUFS. [Cards](docs/CARDS.md#what-can-still-get-better)
 - **LTX-2.5 on older cards** (1.9.9): on the Vulkan engine the video follows the prompt much more closely, in picture and sound; newer stable-diffusion.cpp and audio.cpp, also for processors without AVX-512. [Cards](docs/CARDS.md#results)
-- **A real voice in 19 languages** (1.9.8): Generate → Speech takes a voice over from a recording, Turkish included; three takes checked for likeness and words, the best one first. [Speech](docs/MODELS.md#speech)
-- **Start images large, whole previews** (1.9.7): click the start image or double-click a picture in the list to see it large; previews show the whole picture, upright in portrait projects; long jobs that make progress go on. [Studio](docs/STUDIO.md)
-- **Another format, small faces** (1.9.5): a portrait version of a finished project from the approved start images, small faces recomputed over the whole person, song clips no longer rendered too long. [Studio](docs/STUDIO.md#version-in-another-format)
 
 Older ones: [all releases](https://github.com/Mantux775/NVAI-open/releases)
 
@@ -375,6 +378,7 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 - **Sound effects:** describe the sound, not the scene ("heavy metal sword clash, single impact, bright metallic ring"); 3 to 8 seconds are enough.
 - **Music:** one sentence with genre, instruments, drums and mood, then "BPM: 100."; there are no vocals.
 - **Narrator voice:** describe gender, age, pitch, pace and mood in one sentence. The same description sounds different with every seed, so pick the best take and use it as the recording for all further lines.
+- **Your own voice:** "record it yourself", read the suggested text aloud to the end (about ten seconds), in the language of your lines if you can. "Accent or dialect" keeps your way of speaking or drops the accent.
 - **A real person's voice:** "from a recording" plus the language. Chatterbox finds the best 10 seconds itself, renders three takes and puts the best first; it matched a real speaker at 0.90 to 0.96, Qwen3-TTS at 0.47 to 0.95. It also speaks Turkish and 18 more languages. For a video, speak the line first and give it to LTX-2.5 as its sound: LTX invents a new voice otherwise.
 - **Talking photo:** one face from the front with the mouth closed; trained on English, so check the lips with other languages; "Fast" is good for trying.
 
@@ -440,6 +444,7 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 - [docs/SETTINGS.md](docs/SETTINGS.md): the best settings for each task, measured, also for AI agents
 - [docs/MODELS.md](docs/MODELS.md): the models in detail, prompt tips, test results
 - [docs/PHOTO_TO_VIDEO.md](docs/PHOTO_TO_VIDEO.md): from a photo to a video, step by step
+- [docs/tutorials/README.md](docs/tutorials/README.md): tutorials with short videos and many pictures, the best place to start
 - [docs/ANIMATED_FILM.md](docs/ANIMATED_FILM.md): from photos of people to a small animated film, step by step with screenshots
 - [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md): a photo that speaks, step by step
 - [docs/STUDIO.md](docs/STUDIO.md): the Studio, whole videos from scenes
@@ -454,6 +459,14 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 ---
 
 ## Video
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=FlT0-Pr_qVE"><img src="docs/images/tutorial-scenes-video.jpg" width="480" alt="YouTube: tutorial, add a new scene to your film in the NVAI Studio"></a>
+</p>
+
+<p align="center">Tutorial: a new scene for a finished film, from the right-click to the export, told in the maker's own voice, on YouTube (<a href="docs/tutorials/scenes.md">step by step with pictures</a>).<br>
+Tutorial: eine neue Szene für einen fertigen Film, vom Rechtsklick bis zum Export, erzählt mit der eigenen Stimme, auf YouTube (<a href="docs/de/tutorials/szenen.md">Schritt für Schritt mit Bildern</a>).<br>
+<a href="https://www.youtube.com/watch?v=FlT0-Pr_qVE">youtube.com/watch?v=FlT0-Pr_qVE</a></p>
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=lEfmMvQorj8"><img src="https://i.ytimg.com/vi/lEfmMvQorj8/maxresdefault.jpg" width="480" alt="YouTube: Hanging Eleven, a music video made in the NVAI Studio, a guitarist with goggles plays a red guitar on the front of a rusty truck in the desert"></a>
@@ -525,6 +538,8 @@ Getestet ist sie auf meiner eigenen Hardware: Windows mit RTX 5060 Ti (16 GB) un
 
 Die Downloads für Windows und Mac stehen [oben](#download). Installieren, öffnen, wählen, was du machen willst: NVAI-open lädt genau die Modelle dafür, das Setup bringt alles Weitere mit. Weitere Modelle stehen unter „Modelle“, mit Größe, Lizenz und Zeit. Das Windows-Setup ist nicht signiert: Zeigt Windows „Der Computer wurde durch Windows geschützt“, auf „Weitere Informationen“ und dann „Trotzdem ausführen“ klicken. [Installation im Detail](docs/de/INSTALL.md) · [Voraussetzungen](#voraussetzungen)
 
+**Neu hier? Die [Tutorials](docs/de/tutorials/README.md)** zeigen dir jeden Schritt, mit kurzen Videos und vielen Bildern. Das erste: [eine neue Szene für deinen Film](docs/de/tutorials/szenen.md) ([auf YouTube ansehen](https://www.youtube.com/watch?v=FlT0-Pr_qVE), 2 Minuten, englisch).
+
 ### Was geht damit?
 
 ![Das Studio mit dem Trickfilm „Das Märchenbuch“: links das Material, in der Mitte der Monitor, rechts das Projekt mit seinem Stil und den Charakterkarten, unten Komposition und Schnitt](docs/images/studio-animated-film-de.jpg)
@@ -543,7 +558,7 @@ Die Downloads für Windows und Mac stehen [oben](#download). Installieren, öffn
 - **[Bilder](#bilder):** FLUX 3, Qwen-Image-2512, Krea 2, MOSS-Image und viele weitere. Mit Referenzbildern bearbeiten, [Bereiche füllen, Bilder erweitern](#bilder-bearbeiten-erweitern-und-füllen).
 - **[LoRAs](docs/de/LORAS.md):** von Hugging Face, Civitai oder aus eigenem Training; NVAI-open liest den Dateikopf und zeigt, zu welchen Modellen eine LoRA passt.
 - **Musik und Sounds:** instrumentale Musik bis 5 Minuten, Soundeffekte.
-- **Sprache:** eine Sprecherstimme, die du in einem Satz beschreibst, oder die Stimme einer echten Person aus einer Aufnahme, in 22 Sprachen samt Türkisch.
+- **Sprache:** eine Sprecherstimme, die du in einem Satz beschreibst, deine eigene Stimme übers Mikrofon oder die Stimme einer echten Person aus einer Aufnahme, in 22 Sprachen samt Türkisch.
 - **[3D-Modelle](#3d-vom-bild-zum-modell):** aus einem Bild ein GLB-Modell für Unity, Blender oder jede Engine; mit Texturen über TRELLIS.2, installiert aus dem Quelltext.
 - **[Alte Fotos](#alte-fotos-restaurieren):** Kratzer, Risse und Wasserflecken entfernen, einfärben, schärfen.
 - **[Audio und Ton-Forensik](docs/de/AUDIO.md):** Stimmen von Musik trennen, Sprache von Rauschen, ein wiederkehrendes Geräusch wie einen Alarm entfernen, auch in Aufnahmen von vielen Stunden; einen Fall mit Übersetzer-Spur untersuchen und als Prüfpaket weitergeben.
@@ -646,14 +661,18 @@ Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRE
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.10.0 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.10.0)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.10.1 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.10.1)); die Mac-App bleibt bei 1.8.4.
+
+- **Deine eigene Stimme als Erzähler** (1.10.1): „selbst aufnehmen“ zeigt dir einen Text zum Vorlesen, in 22 Sprachen. Danach klingt jeder Satz nach dir, mit deinem Akzent oder ohne. [Sprecherstimme](docs/de/STUDIO.md#sprecherstimme)
+- **Die nächste Szene im selben Raum** (1.10.1): ein Haken, und das Startbild geht vom letzten Bild aus weiter. Raum, Personen und Licht bleiben, nur wer neu ist, kommt dazu. [Tutorial mit Video](docs/de/tutorials/szenen.md)
+- **Der echte Druck zurück aufs Produkt** (1.10.1): Etikett und Logo sitzen in allen zehn Einstellungen unseres Testclips, nach unter 2 statt 13 Minuten. [So geht’s](docs/de/MODELLE.md#zerlaufenen-produktdruck-wiederherstellen-seit-130)
+- **Tutorials** (1.10.1): Das erste setzt eine neue Szene in einen fertigen Film, mit Video und vielen Bildern, vom Rechtsklick bis zum Export. Weitere folgen. [Hier anfangen](docs/de/tutorials/README.md)
+<details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
 - **1080p-Clips viel schneller** (1.10.0): 5 s in 1920 × 1088 aus einem Startbild, LTX-2.5 in höchster Qualität, in 4 statt 5 bis 13 Minuten auf einer RTX 5060 Ti mit 16 GB; auch Karten mit 8 und 12 GB gewinnen. [Zeiten](docs/de/EINSTELLUNGEN.md#video)
 - **Der Entwurf wird der Clip** (1.10.0): „⇧ Final“ rechnet am Entwurf weiter, Bewegung, Lippen und Ton bleiben gleich, nur das Bild wird scharf. LTX-2.5 und MiniMax H3. [Studio](docs/de/STUDIO.md#projekteinstellungen)
 - **Charakterkarten mit Alter und Geschlecht** (1.10.0): alle Ansichten gleich groß auf dem Blatt, und „Variante …“ steckt dieselbe Person in andere Kleidung oder macht eine passende dazu. [Charakterkarten](docs/de/CHARAKTERKARTEN.md)
 - **Assistent mit deiner Besetzung** (1.10.0): Figuren aus deinen Karten oder LoRAs, eine Stimme aus deiner Aufnahme, erst Entwürfe. [Studio](docs/de/STUDIO.md#der-assistent)
-<details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
-
 - **Aus Fotos wird ein Trickfilm** (1.9.16): zwölf Stile mit Vorschau, vom 3D-Märchen bis Stop-Motion, fürs ganze Projekt; ein Foto je Person genügt. [Schritt für Schritt](docs/de/TRICKFILM.md)
 - **Erst der ganze Film als Entwurf** (1.9.16): alle Clips klein in einem Drittel der Zeit, dann die, die du behältst, in 1080p, an derselben Stelle im Schnitt. [Studio](docs/de/STUDIO.md#projekteinstellungen)
 - **GeForce GTX 900, 1000 und 16** (1.9.16): Bilder und Videos über Vulkan; nach einem Kartenwechsel gehen Projekte mit den Modellen der neuen Karte weiter. [Karten](docs/de/KARTEN.md#welche-karte-welche-modelle-bekommt)
@@ -665,9 +684,6 @@ Dezember 2026: NVAI-open 1.10.0 für Windows ([Release-Notizen](https://github.c
 - **MiniMax H3 bis doppelt so schnell** (1.9.11): mit tela auf NVIDIA RTX 30/40/50, 5,2 s in 1344 × 768 in 4,5 bis 5 statt 9 min; lange Läufe prüfen vorher, ob die Karte frei ist. [Modelle](docs/de/MODELLE.md#minimax-h3-seit-0518)
 - **Stimmen auf Radeons, leise Szenen hörbar** (1.9.10): Zwei ROCm-Fehler, an denen Stimmen aus Aufnahmen und der Bereich „Audio“ abbrachen, sind umgangen; sehr leiser Videoton wird auf −23 LUFS gehoben. [Karten](docs/de/KARTEN.md#was-noch-besser-werden-kann)
 - **LTX-2.5 auf älteren Karten** (1.9.9): Über die Vulkan-Engine folgt das Video dem Prompt viel genauer, in Bild und Ton; neuere stable-diffusion.cpp und audio.cpp, auch für Prozessoren ohne AVX-512. [Karten](docs/de/KARTEN.md#ergebnisse)
-- **Echte Stimme in 19 Sprachen** (1.9.8): Generieren → Sprache übernimmt eine Stimme aus einer Aufnahme, auch Türkisch; drei Takes auf Ähnlichkeit und Wörter geprüft, der beste zuerst. [Sprache](docs/de/MODELLE.md#sprache)
-- **Startbilder groß, ganze Vorschauen** (1.9.7): Klick aufs Startbild oder Doppelklick in der Liste zeigt es groß; Vorschauen zeigen das ganze Bild, im Hochformat hochkant; lange Aufträge mit Fortschritt laufen weiter. [Studio](docs/de/STUDIO.md)
-- **Anderes Format, kleine Gesichter** (1.9.5): Hochformat-Fassung eines Projekts aus den abgenommenen Startbildern, kleine Gesichter über die ganze Person nachgerechnet, Song-Clips nicht mehr zu lang. [Studio](docs/de/STUDIO.md#fassung-in-anderem-format)
 
 Ältere: [alle Releases](https://github.com/Mantux775/NVAI-open/releases)
 
@@ -869,6 +885,7 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 - **Soundeffekte:** den Klang beschreiben, nicht die Szene („heavy metal sword clash, single impact, bright metallic ring“); 3 bis 8 Sekunden reichen.
 - **Musik:** ein Satz mit Gattung, Instrumenten, Schlagwerk und Stimmung, dann „BPM: 100.“; Gesang gibt es nicht.
 - **Sprecherstimme:** Geschlecht, Alter, Tonlage, Tempo und Stimmung in einem Satz beschreiben. Dieselbe Beschreibung klingt mit jedem Seed anders, also die beste Probe wählen und sie als Aufnahme für alle weiteren Zeilen nehmen.
+- **Deine eigene Stimme:** „selbst aufnehmen“ und den vorgeschlagenen Text bis zum Ende vorlesen (rund zehn Sekunden), wenn möglich in der Sprache deiner Sätze. „Akzent oder Dialekt“ behält deine Sprechweise oder entfernt den Akzent.
 - **Stimme einer echten Person:** „aus einer Aufnahme“ und die Sprache wählen. Chatterbox sucht die besten 10 Sekunden selbst, rechnet drei Takes und legt den besten nach vorn; es traf einen echten Sprecher mit 0,90 bis 0,96, Qwen3-TTS mit 0,47 bis 0,95. Es spricht auch Türkisch und 18 weitere Sprachen. Für ein Video den Satz zuerst sprechen und LTX-2.5 als Ton geben: Sonst erfindet LTX eine neue Stimme.
 - **Sprechendes Foto:** ein Gesicht von vorn mit geschlossenem Mund; trainiert auf Englisch, bei anderen Sprachen die Lippen ansehen; „Schnell“ zum Ausprobieren.
 
@@ -934,6 +951,7 @@ Der Code steht unter der [MIT-Lizenz](LICENSE): Jeder darf damit machen, was er 
 - [docs/de/EINSTELLUNGEN.md](docs/de/EINSTELLUNGEN.md): die besten Einstellungen je Aufgabe, gemessen, auch für KI-Agenten
 - [docs/de/MODELLE.md](docs/de/MODELLE.md): die Modelle im Detail, Prompt-Tipps, Testergebnisse
 - [docs/de/FOTO_ZU_VIDEO.md](docs/de/FOTO_ZU_VIDEO.md): vom Foto zum Video, Schritt für Schritt
+- [docs/de/tutorials/README.md](docs/de/tutorials/README.md): Tutorials mit kurzen Videos und vielen Bildern, der beste Einstieg
 - [docs/de/TRICKFILM.md](docs/de/TRICKFILM.md): von Fotos zum kleinen Trickfilm, Schritt für Schritt mit Bildern
 - [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRECHENDES_FOTO.md): ein Foto, das spricht, Schritt für Schritt
 - [docs/de/STUDIO.md](docs/de/STUDIO.md): das Studio, ganze Videos aus Szenen

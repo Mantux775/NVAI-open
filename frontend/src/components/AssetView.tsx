@@ -14,6 +14,12 @@ function VideoPlayer({ url, poster }: { url: string; poster?: string | null }) {
   return <video ref={ref} controls loop playsInline preload="none" src={url} poster={poster ?? still ?? undefined} />
 }
 
+/** Aufnahme und Wortlaut passten nicht zusammen (Sprachprogramm, seit 1.10.1): Nur der Klang der Stimme ist übernommen */
+export const voiceMismatch = () =>
+  t('Der Text passte nicht zur Aufnahme, übernommen ist nur der Klang der Stimme. Nimm sie neu auf und lies den Text bis zum Ende.',
+    'The text did not match the recording, so only the sound of the voice was used. Record it again and read the text to the end.')
+const mismatched = (asset: Asset) => String(asset.meta.voice_reference ?? '').startsWith('klang (Wortlaut')
+
 /** Einheitliche Vorschau fuer alle Asset-Typen. Audio und Video bekommen
  *  native Player -- WEBM/VP9 und MP3 laufen in jedem aktuellen Browser. */
 export function AssetView({ asset, compact = false }: { asset: Asset; compact?: boolean }) {
@@ -27,6 +33,7 @@ export function AssetView({ asset, compact = false }: { asset: Asset; compact?: 
           </span>
         </div>
         <audio controls preload="metadata" src={asset.url} />
+        {mismatched(asset) && <p className="warn-text small">{voiceMismatch()}</p>}
       </div>
     )
   }

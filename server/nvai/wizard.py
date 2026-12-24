@@ -109,8 +109,8 @@ def options(role: str, refs: bool = False, language: str | None = None, first: s
     Fassung: die für diese Karte empfohlene, wenn sie geladen ist, sonst eine geladene (die läuft gleich, statt einen
     zweiten Download zu verlangen), sonst die empfohlene, sonst die erste. Qualität vor Tempo: Die beste Familie bleibt
     vorn, auch wenn sie fehlt und eine andere geladen ist. `first` (seit 1.10.0): dieses Modell vorn, auch wenn es sonst nicht
-    dabei wäre (das Bildmodell, das die LoRA einer Figur nimmt). `recording`: Eine Stimme kommt aus einer Aufnahme; mit einer
-    Sprache trifft Chatterbox sie gemessen treuer (registry.pick_speech_model)."""
+    dabei wäre (das Bildmodell, das die LoRA einer Figur nimmt). `recording`: Alle Stimmen kommen aus Aufnahmen, die Chatterbox
+    spricht (registry.pick_speech_model)."""
     kind, families = ROLES[role]
     groups: dict[str, list[Any]] = {}
     feats: dict[str, dict[str, Any]] = {}

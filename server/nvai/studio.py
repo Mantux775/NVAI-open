@@ -44,7 +44,7 @@ from pydantic import ValidationError
 
 from . import (card_facts, card_variant, cast, catalog, cleanup, comfy, config, db, drafts, i18n, jobs, memo, preselect, registry, scene_values,
                styles, workflows)
-from . import still_text, text_presets
+from . import clip_info, imagesize, still_text, text_presets
 from .i18n import t
 from .loras import BASES as LORA_BASES, bases_for as lora_bases_for, compatible as lora_fits
 from .schemas import (GenerateAudioRequest, GenerateImageRequest, GenerateSpeechRequest, GenerateVideoRequest, Job,
@@ -198,7 +198,10 @@ def card_library() -> list[dict[str, Any]]:
                         "loras": c.get("loras") or [],
                         "voice": bool(c.get("voice") or c.get("voice_from") or c.get("voice_asset_id")),
                         "voice_url": record.url if record is not None else None,
-                        "voice_asset_id": record.id if record is not None else None, "voice_text": said})
+                        "voice_asset_id": record.id if record is not None else None, "voice_text": said,
+                        # Sprache einer eigenen Aufnahme (seit 1.10.1): Daran hängt, ob ihr Akzent bleiben kann
+                        "voice_language": str((((record.meta or {}) if record is not None else {}).get("recorded") or {}).get("language") or ""),
+                        "accent": c.get("accent") or "keep"})
     return out
 
 
@@ -448,7 +451,9 @@ def _place_job_assets(job: Job, asset_ids: list[str]) -> None:
         # Produkt mit echtem Druck (seit 1.6.0): Szenen mit params.print_auto bekommen den Druck nach dem Abgleich
         if any((s.get("params") or {}).get("print_auto") for s in p["scenes"]):
             _soon(_refresh_later(pid))
-    for asset_id in asset_ids:  # Prüfschritt (seit 1.9.0): jedes neue Video, bevor jemand den Take wählt
+    # Prüfschritt (seit 1.9.0): jedes neue Video, bevor jemand den Take wählt. Nicht der exportierte Film (seit 1.10.1): Er ist
+    # kein Take, und das Messen hielt den Auftrag nach dem Schreiben der Datei bei 99 % fest (rund 1 s je Sekunde 1080p)
+    for asset_id in asset_ids if job.kind != "studio_export" else ():
         try:
             check_take(asset_id)
         except Exception:  # noqa: BLE001 - ohne Messung bleibt nur der Hinweis aus
@@ -810,6 +815,10 @@ def take_check_view(asset: Any) -> dict[str, Any] | None:
         fs = faces.get("faces") or []
         return {"flags": image_face_flags(faces), "mid": 0.0, "rim": 0.0, "rim_dx": 0.0, "frozen": None,
                 "faces": len(fs), "samples": 1, "eyes": fs[0]["eyes_1080"] if fs else None, "image": True}
+    if asset is not None and str((asset.meta or {}).get("voice_reference") or "").startswith("klang (Wortlaut"):
+        # Stimme aus einer Aufnahme, deren Text nicht passt (seit 1.10.1): nur der Klang ist übernommen
+        return {"flags": [{"code": "voice_text", "level": "warn"}], "mid": 0.0, "rim": 0.0, "rim_dx": 0.0, "frozen": None,
+                "faces": 0, "samples": 0, "eyes": None}
     check = (asset.meta or {}).get("check") if asset is not None else None
     if not isinstance(check, dict) or not isinstance(check.get("motion"), dict):
         return None
@@ -1155,7 +1164,7 @@ class _Fields(dict):
 
 # character.add geht seine Felder selbst durch; hier steht, welche es kennt
 _KNOWN_FIELDS = {"character.add": {
-    "from_lora", "from_card", "voice_card", "variant", "scene", "name", "loras", "voice", "voice_text", "language", "voice_from",
+    "from_lora", "from_card", "voice_card", "variant", "scene", "name", "loras", "voice", "voice_text", "accent", "language", "voice_from",
     "voice_asset_id", "kind", "facts", "description", "style", "style_id", "refs", "settings", "prompts"}}
 # Sammelt während apply, welche Felder ohne Wirkung blieben (auch aus jedem Befehl eines batch)
 _ignored: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("studio_ignored", default=None)
@@ -1422,7 +1431,7 @@ def _style_fields(target: dict[str, Any], a: dict[str, Any], key: str) -> None:
 # params.character, wer spricht. Eine Videoszene mit params.audio_from (eine Sprecher-Szene) bekommt deren Take als
 # Ton: LTX-2.5 bewegt die Lippen dazu, die Figur spricht im Video mit ihrer Stimme.
 
-VOICE_KEYS = ("voice", "voice_from", "voice_asset_id", "voice_text", "language")
+VOICE_KEYS = ("voice", "voice_from", "voice_asset_id", "voice_text", "accent", "language")
 
 
 def characters(p: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -1460,6 +1469,11 @@ def _character_fields(p: dict[str, Any], c: dict[str, Any], a: dict[str, Any]) -
             c[key] = str(a[key] or "")
     if "language" in a:
         c["language"] = str(a["language"] or "auto")
+    if "accent" in a:  # Akzent der Aufnahme (seit 1.10.1)
+        if a["accent"] not in (None, "", "keep", "remove"):
+            raise StudioError(t("accent ist keep (Akzent der Aufnahme behalten) oder remove (entfernen).",
+                                "accent is keep (keep the accent of the recording) or remove."))
+        c["accent"] = a["accent"] or "keep"
     if "voice_from" in a:
         source = a["voice_from"] or None
         if source is not None and _find(p["scenes"], source, t("Szene", "scene"))["lane"] != "voice":
@@ -1512,10 +1526,12 @@ def _character_fields(p: dict[str, Any], c: dict[str, Any], a: dict[str, Any]) -
 
 @command("character.add", "Figur anlegen: name, loras [{model_id, strength}] (ihr Aussehen; je Szene greifen die, "
          "die zum Modell passen, ihre Trigger-Wörter kommen in den Prompt), Stimme wie bei Sprecher-Szenen: voice "
-         "(Beschreibung), voice_from (Sprecher-Szene als Vorlage), voice_asset_id und voice_text (Aufnahme), language. "
+         "(Beschreibung), voice_from (Sprecher-Szene als Vorlage), voice_asset_id und voice_text (Aufnahme), accent (keep|remove: "
+         "Akzent der Aufnahme behalten oder entfernen, seit 1.10.1), language. "
          "Zuordnen: Bild- und Videoszenen params.characters [ids] (wer zu sehen ist; Karten mit Bildern gehen seit 1.9.1 "
          "als Referenzen samt Beschreibung ins Startbild bzw. Standbild, die Ansichten je Karte in params.cast_views "
-         "{Karten-id: [main, closeup, side …]}, sonst Nahaufnahme + Hauptbild), Sprecher-Szenen "
+         "{Karten-id: [main, closeup, side …]}, sonst Nahaufnahme + Hauptbild; params.same_place = true, seit 1.10.1: das "
+         "Startbild entsteht aus dem letzten Bild der Szene davor, neu kommt nur, wer dort noch nicht zu sehen ist), Sprecher-Szenen "
          "params.character (wer spricht), Videoszenen params.audio_from (Sprecher-Szene, deren Take der Ton wird). "
          "Charakterblätter (seit 1.9.0): kind (person|vehicle|prop|group), facts (seit 1.10.0, gehen in jeden Prompt; genannte "
          "ändern, null entfernt: person {gender: male|female, age: Jahre, being: human|animal|creature, stage: young|adult|old für "
@@ -1574,7 +1590,8 @@ def _character_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
 
 
 # Was ein kopiertes Bild oder eine kopierte Aufnahme an Angaben behält; Verweise auf andere Dateien bleiben zurück
-_COPY_META = ("width", "height", "faces", "original_name", "from_training", "speech", "text", "voice", "language", "duration_s")
+_COPY_META = ("width", "height", "faces", "original_name", "from_training", "speech", "text", "voice", "language", "duration_s",
+              "recorded")
 
 
 def _asset_copy(p: dict[str, Any], asset_id: Any) -> Any:
@@ -1603,7 +1620,7 @@ def _card_voice(p: dict[str, Any], q: dict[str, Any], c: dict[str, Any]) -> dict
     record, said = _card_recording(q, c)
     copy = _asset_copy(p, record.id) if record is not None else None
     return {"voice": c.get("voice") or "", "voice_from": None, "voice_asset_id": copy.id if copy is not None else None,
-            "voice_text": said if copy is not None else ""}
+            "voice_text": said if copy is not None else "", "accent": c.get("accent") or "keep"}
 
 
 def _card_details(p: dict[str, Any], q: dict[str, Any], c: dict[str, Any]) -> dict[str, Any]:
@@ -1733,7 +1750,7 @@ def _training_picture(p: dict[str, Any], c: dict[str, Any], path: Path, model_id
 
 
 @command("character.update", "Figur ändern: id + name, loras (ersetzt die Liste), voice, voice_from, voice_asset_id, "
-         "voice_text, language; Charakterblätter: kind, facts, description, style_id, style, refs, settings, prompts; variant: null "
+         "voice_text, accent (keep|remove), language; Charakterblätter: kind, facts, description, style_id, style, refs, settings, prompts; variant: null "
          "löst eine Variante von ihrer Vorlage, ihr Hauptbild entsteht dann wie bei jeder Karte")
 def _character_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     _character_fields(p, _find(p.get("characters") or [], a.get("id", ""), t("Figur", "character")), a)
@@ -1921,11 +1938,13 @@ def _model_slot(lane: str, kind: str) -> str:
 
 @command("scene.add", "Szene anlegen: lane (video|voice|music|sfx), prompt, title, kind (video|image|audio), "
          "model_id (ohne Angabe die beste geladene Fassung der Bahn: LTX-2.5, Qwen3-TTS, Stable Audio 3, Stable Audio "
-         "Open; sonst das aktive Modell), start/start_s (sonst hinten an der Bahn), duration/duration_s (Vorgabe 5 s, "
+         "Open; sonst das aktive Modell), start/start_s (sonst hinten an der Bahn), duration/duration_s (Vorgabe 5 s, in "
+         "einer Lücke bis zur nächsten Szene, "
          "Musik so lang wie der Film, mindestens 10 s, Geräusche 4 s), params; takes und take übernehmen vorhandenes "
          "Material (Einfügen einer kopierten Szene). Bahn voice: prompt ist der gesprochene Text, params voice "
          "(Beschreibung der Stimme), voice_from (Szenen-ID: gleiche Stimme wie deren Take), voice_asset_id und "
-         "voice_text (Stimme aus einer Aufnahme), language (auto|de|en|...), seed; die Länge folgt dem Take")
+         "voice_text (Stimme aus einer Aufnahme), accent (keep|remove: ihren Akzent behalten oder entfernen, seit 1.10.1), "
+         "language (auto|de|en|...), seed; die Länge folgt dem Take")
 def _scene_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
     def voice_length(start: int) -> int:
         """Sprechersatz ohne Länge (seit 1.9.16): bis zum Ende der Videoszene über ihm, sonst 5 s, nie in den nächsten
@@ -1936,13 +1955,19 @@ def _scene_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
         after = [s["start"] - start for s in p["scenes"] if s["lane"] == "voice" and s["start"] > start]
         return max(ticks(1), min([length, *after]))
 
+    def video_length(start: int) -> int:
+        """Videoszene ohne Länge: 5 s, in einer Lücke nur bis zur nächsten Szene (seit 1.10.1). Mit festen 5 s lag eine
+        dazwischen geschobene Szene über der folgenden."""
+        after = [s["start"] - start for s in p["scenes"] if s["lane"] == "video" and s["start"] > start]
+        return max(ticks(1), min([ticks(5), *after]))
+
     lane = a.get("lane", "video")
     if lane not in LANES:
         raise StudioError(t(f"Bahn {lane} gibt es nicht ({', '.join(LANES)}).", f"No lane {lane} ({', '.join(LANES)})."))
     start = _time(a, "start", _lane_end(p, lane))
     # Musik bis zum Ende des Films ab ihrem Start (vorher Filmlänge ab dem Start: zu lang, Export endete schwarz)
     default = {"music": max(ticks(10), composition_duration(p) - max(0, start)), "sfx": ticks(4),
-               "voice": voice_length(max(0, start))}.get(lane, ticks(5))
+               "voice": voice_length(max(0, start))}.get(lane) or video_length(max(0, start))
     duration = _time(a, "duration", default)
     if duration <= 0:
         raise StudioError(t("Die Dauer muss größer als 0 sein.", "The duration must be greater than 0."))
@@ -2030,7 +2055,7 @@ def _scene_paste(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
          "Gesang trennen); Song als Audioclip auf einer Tonspur, seit 1.9.3], chain_keep [{take, source}: „So lassen“ für eine "
          "veraltete Anschluss-Szene, siehe stale], seam_keep [Take-ID: „So lassen“ für einen springenden Übergang, siehe seam]; "
          "Bahn voice: character [Figur, deren Stimme spricht], "
-         "voice, voice_from, voice_asset_id, voice_text, language), start/start_s, duration/duration_s")
+         "voice, voice_from, voice_asset_id, voice_text, accent, language), start/start_s, duration/duration_s")
 def _scene_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     s = _find(p["scenes"], a.get("id", ""), t("Szene", "scene"))
     before = (s["lane"], s["kind"])
@@ -4496,12 +4521,13 @@ def _styled(p: dict[str, Any], s: dict[str, Any], prompt: str, kind: str, cast_t
     return f"{style.lead(kind)} {cast_text} {styles.strip(prompt)}".strip()
 
 
-def _scene_cast(p: dict[str, Any], s: dict[str, Any], model_id: str | None, text: str = "") -> tuple[list[str], str]:
+def _scene_cast(p: dict[str, Any], s: dict[str, Any], model_id: str | None, text: str = "",
+                offset: int = 0) -> tuple[list[str], str]:
     """Charakterkarten einer Bild- oder Videoszene (params.characters, seit 1.9.0) als Referenzbilder und Sätze für ein
     Startbild oder Standbild: je Karte die Ansichten aus params.cast_views, sonst START_ROLES (nur vorhandene). Nimmt
     das Modell keine Referenzbilder oder hat die Karte keine (Figur aus LoRA, seit 1.9.15), nur die Beschreibung, mit dem
     Trigger ihrer LoRA in einem Satz. Die LoRAs selbst hängt _character_look an. text: der Text des Bildes, wenn es nicht
-    der Prompt der Szene ist (cast_start_refs)."""
+    der Prompt der Szene ist (cast_start_refs). offset: so viele Vorlagen stehen schon davor („Gleicher Ort“)."""
     params = s.get("params") or {}
     chars = characters(p)
     views = params.get("cast_views") or {}
@@ -4522,8 +4548,8 @@ def _scene_cast(p: dict[str, Any], s: dict[str, Any], model_id: str | None, text
     if not picks:
         return [], ""
     # Krea 2 nimmt Referenzen nur als Stilvorlage: dort nur die Beschreibungen
-    limit = _takes_references(registry.get_entry(model_id) if model_id else None)
-    res = cast_start_refs(p, picks, model_id, limit, off=params.get("loras_off") or (), text=text or s.get("prompt") or "")
+    limit = max(0, _takes_references(registry.get_entry(model_id) if model_id else None) - offset)
+    res = cast_start_refs(p, picks, model_id, limit, offset, off=params.get("loras_off") or (), text=text or s.get("prompt") or "")
     return res["reference_asset_ids"], res["prompt"]
 
 
@@ -4820,6 +4846,85 @@ def _last_frame_asset(asset_id: str, title: str = "", folder: str = "") -> str:
     return db.create_asset(kind="upload", filename=name, prompt=label, model_id=badge, meta=meta).id
 
 
+def _frame_asset(asset_id: str, sec: float, folder: str, label: str) -> str | None:
+    """Das Bild eines Videos bei `sec` als Bild im Zielordner, None, wenn es sich nicht lesen lässt. Erbt die
+    Veröffentlichungs-Marke."""
+    name = f"{folder}/{db.new_id('upl')}.png" if folder else f"{db.new_id('upl')}.png"
+    script = Path(__file__).with_name("video_tools.py")
+    proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "frame-at", str(_source_path(asset_id)),
+                           str(config.ASSET_DIR / name), f"{sec:.4f}"], capture_output=True, text=True, errors="replace",
+                          timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if proc.returncode != 0:
+        return None
+    badge = _publish_badge_model([asset_id])
+    meta = {"studio_still_of": asset_id, "media_s": round(sec, 4), **({"badge_model": badge} if badge else {})}
+    return db.create_asset(kind="upload", filename=name, prompt=label, model_id=badge, meta=meta).id
+
+
+def scene_before(p: dict[str, Any], s: dict[str, Any]) -> dict[str, Any] | None:
+    """Die Szene der Bildbahn, die zuletzt vor dieser beginnt."""
+    rows = [x for x in p["scenes"] if x["lane"] == "video" and x["id"] != s["id"] and x["start"] < s["start"]]
+    return max(rows, key=lambda x: x["start"], default=None)
+
+
+def _last_shown(p: dict[str, Any], s: dict[str, Any]) -> str | None:
+    """Das Bild, mit dem eine Szene im Film endet: das letzte Bild ihres Clips im Schnitt, sonst das ihres Takes nach Vorlauf
+    und Länge der Szene; ein Standbild ist es selbst, ohne Take das Startbild. Ein schon gespeichertes Bild wird
+    wiederverwendet."""
+    take = s.get("take") if _asset_ok(s.get("take")) else None
+    if take is None:
+        start = (s.get("params") or {}).get("image_asset_id")
+        return start if _asset_ok(start) else None
+    if _is_image(db.get_asset(take)):
+        return take
+    frame = frame_ticks(p)
+    clip = next((c for c in p["clips"] if c.get("scene_id") == s["id"] and c["asset_id"] == take and c["track"].startswith("V")), None)
+    at = (_media_at(clip, clip_length(clip) - frame) if clip
+          else ticks(float(_timing_meta(take).get("lead_in_s") or 0.0)) + s["duration"] - frame)
+    whole = int(_media(p, take).get("duration") or 0)
+    sec = max(0, min(at, whole - frame) if whole else at) / TICKS_PER_SECOND
+    for a in db.list_assets(limit=50, query=take, media="image"):
+        m = a.meta or {}
+        if m.get("studio_still_of") == take and abs(float(m.get("media_s") or -1) - sec) < 0.02 and _asset_ok(a.id):
+            return a.id
+    title = (s.get("title") or s.get("prompt") or s["id"])[:40]
+    return _frame_asset(take, sec, project_folder(p), t(f"Letztes Bild von „{title}“", f'Last frame of "{title}"'))
+
+
+# „Gleicher Ort wie die Szene davor“ (seit 1.10.1): Das letzte Bild der Szene davor geht als erste Vorlage mit, Karten nur für
+# die, die dort noch nicht zu sehen sind. Gemessen am 24.12.2026 mit FLUX 3 (1920 × 1088, zwei Varianten): Zimmer, Kamera, Licht
+# und die drei Schlafenden blieben, der Vater kam aus seiner Karte dazu, 97 s; nur aus vier Karten entstand ein anderes
+# Zimmer in 242 s. Ohne Stilsatz (das Bild trägt den Look) und ohne Ausbau (er erfand sonst Neues dazu).
+SAME_PLACE = ("Keep {first} unchanged: the same place, the same camera position and framing, the same light and colors, the same "
+              "furniture and objects, and everyone who is already there with the same face, clothes, size and pose. Everyone new "
+              "has the same visual style and is lit by the same light. Only what is new in the following description is added.")
+
+
+def _same_look(p: dict[str, Any], s: dict[str, Any], first: str, people: bool) -> str:
+    """Satz für „Gleicher Ort“: So ist das Neue gezeichnet. Nur mit „the same visual style“ kam ein neuer Vater fotografischer
+    heraus als die Figuren daneben (gemessen 24.12.2026, FLUX 3 Klein). Der Gesichtssatz des Stils bleibt weg: „Big shining eyes“ zog
+    den Blick zur Kamera, die Augenform bringt die Karte mit. Ein fotografischer Stil braucht den Satz nicht."""
+    own = str((s.get("params") or {}).get("style") or "")
+    style = None if own == "none" else styles.get(own) or _film_style(p)
+    if style is None or style.photo or not style.medium:
+        return ""
+    film = f"Everyone new is a character of {style.film}" if people and style.film else "Everything new belongs to the same film"
+    return f"{film}, drawn in exactly the same way as what is already in {first}, never as a photo. {style.medium}"
+
+
+def _same_place(p: dict[str, Any], s: dict[str, Any]) -> tuple[str, set[str]]:
+    """Vorlage für „Gleicher Ort“: das letzte Bild der Szene davor und die Karten, die darin schon zu sehen sind (nur von
+    hinten gezeigte zählen nicht: ihr Gesicht kennt das Bild nicht)."""
+    before = scene_before(p, s)
+    asset = _last_shown(p, before) if before is not None else None
+    if asset is None:
+        raise StudioError(t("„Gleicher Ort“ braucht ein Bild der Szene davor: erst deren Clip oder Startbild erzeugen.",
+                            '"Same place" needs a picture of the scene before: generate its clip or start image first.'))
+    q = before.get("params") or {}
+    views = q.get("cast_views") or {}
+    return asset, {c for c in q.get("characters") or [] if set(views.get(c) or ("main",)) != {"back"}}
+
+
 def still_at(pid: str, clip_id: str, at: int) -> str:
     """„Standbild hier ins Material“ (seit 27.11.2026): das Bild eines Videoclips an der Stelle `at` (Zeitleiste, Ticks)
     als Bild im Projektordner, beschriftet mit Zeit und Clip. Für den Rollenwechsel von Hand: das Bild am Schnittpunkt
@@ -4830,21 +4935,14 @@ def still_at(pid: str, clip_id: str, at: int) -> str:
         raise StudioError(t("Ein Standbild geht nur aus einem Videoclip.", "A still only comes from a video clip."))
     at = max(c["start"], min(int(at), c["start"] + clip_length(c) - frame_ticks(p)))
     media_s = _media_at(c, at - c["start"]) / TICKS_PER_SECOND
-    folder = project_folder(p)
-    name = f"{folder}/{db.new_id('upl')}.png" if folder else f"{db.new_id('upl')}.png"
-    script = Path(__file__).with_name("video_tools.py")
-    proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "frame-at", str(_source_path(c["asset_id"])),
-                           str(config.ASSET_DIR / name), f"{media_s:.4f}"], capture_output=True, text=True, errors="replace",
-                          timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if proc.returncode != 0:
-        raise StudioError(t("Standbild nicht lesbar.", "Cannot read the still."))
     src = db.get_asset(c["asset_id"])
     title = (src.prompt[:40] if src is not None and src.prompt else "") or c["asset_id"]
     sec = f"{media_s:.2f}"
-    label = t(f"Bild bei {sec.replace('.', ',')} s von „{title}“", f'Frame at {sec} s of "{title}"')
-    badge = _publish_badge_model([c["asset_id"]])
-    meta = {"studio_still_of": c["asset_id"], "media_s": round(media_s, 4), **({"badge_model": badge} if badge else {})}
-    return db.create_asset(kind="upload", filename=name, prompt=label, model_id=badge, meta=meta).id
+    found = _frame_asset(c["asset_id"], media_s, project_folder(p),
+                         t(f"Bild bei {sec.replace('.', ',')} s von „{title}“", f'Frame at {sec} s of "{title}"'))
+    if found is None:
+        raise StudioError(t("Standbild nicht lesbar.", "Cannot read the still."))
+    return found
 
 
 def _publish_badge_model(asset_ids: list[str]) -> str:
@@ -4939,16 +5037,19 @@ def _voice_request(p: dict[str, Any], s: dict[str, Any], params: dict[str, Any])
         # den ihre Szene dafür nennt, sonst nur der Stimmklang
         voice_text = meta.get("text") if meta.get("speech") else str((source.get("params") or {}).get("voice_text") or "")
     if model_id and voice_asset and lang != "auto":
-        # Stimme aus einer echten Aufnahme (kein Take von Qwen3-TTS): das Modell wählt jobs._tts nach Messung
-        # (Chatterbox), auch wenn die Szene noch das Modell trägt, das bei ihrem Anlegen aktiv war
+        # Stimme aus einer echten Aufnahme (kein Take von Qwen3-TTS) oder mit Akzent, der bleiben soll: das Modell wählt
+        # jobs._tts nach Messung, auch wenn die Szene noch das Modell trägt, das bei ihrem Anlegen aktiv war
         ref = db.get_asset(voice_asset)
         ref_family = str((registry.get_entry(ref.model_id) or {}).get("family") or "") if ref and ref.model_id else ""
-        if not (ref is not None and (ref.meta or {}).get("speech") and ref_family == "qwen3_tts"):
+        if (ref is None or not (ref.meta or {}).get("speech") or ref_family != "qwen3_tts"
+                or registry.kept_accent(lang, ref.meta)):
             model_id = None
     extra = {k: params[k] for k in ("takes", "exaggeration", "cfg_weight", "voice_start_s", "voice_end_s")
              if params.get(k) is not None}
     req = GenerateSpeechRequest(text=s["prompt"], voice=str(voice.get("voice") or ""), voice_asset_id=voice_asset,
                                 voice_text=voice_text or "", language=voice.get("language") or "auto",
+                                # ein Take als Vorlage klingt schon, wie er soll; die Wahl gilt der Aufnahme
+                                accent="remove" if voice.get("accent") == "remove" and not voice.get("voice_from") else "keep",
                                 seed=params.get("seed"), model_id=model_id, **extra)
     return {**req.model_dump(), "studio_project": p["id"]}
 
@@ -7059,7 +7160,29 @@ async def submit_start_image(pid: str, sid: str, own: dict[str, Any] | None = No
         raise StudioError(t("Kein Bildmodell geladen (Modelle → Bild).",
                             "No image model is downloaded (Models → Image)."))
     params = dict(s.get("params") or {})
-    if given and not own.get("cast"):
+    place: dict[str, Any] = {}
+    if params.get("same_place") and not given:
+        first, seen = await asyncio.to_thread(_same_place, p, s)
+        if not _takes_references(registry.get_entry(model_id)):  # Modell nach den LoRAs der Karten: nimmt keine Vorlage
+            model_id = next((mid for mid, e in _start_candidates() if _takes_references(e)), None)
+            if model_id is None:
+                raise StudioError(t("„Gleicher Ort“ braucht ein Bildmodell, das Referenzbilder nimmt, etwa FLUX 3 Image Klein.",
+                                    '"Same place" needs an image model that takes reference images, such as FLUX 3 Image Klein.'))
+        text = still_text.still_prompt(s["prompt"])
+        new = {**s, "params": {**params, "characters": [c for c in params.get("characters") or [] if c not in seen]}}
+        refs, cast_text = _scene_cast(p, new, model_id, text, offset=1)
+        refs = [first, *refs]
+        kind = registry.features_for(registry.get_entry(model_id)).get("reference_label") or ""
+        name = {"picture": "<Picture 1>", "image": "<image1>"}.get(kind, "the first image")
+        cards = [c for c in (characters(p).get(i) for i in new["params"]["characters"]) if c]
+        drawn = _same_look(p, s, name, not cards or any((c.get("kind") or "person") in ("person", "group") for c in cards))
+        base = " ".join(x for x in (SAME_PLACE.format(first=name), cast_text, drawn, styles.strip(text)) if x)
+        # Genau das Format der Vorlage: 1920 × 1072 zu 1920 × 1088 verschöbe den Ausschnitt
+        wh = imagesize.size(config.ASSET_DIR / db.get_asset(first).filename)
+        side = int(registry.features_for(registry.get_entry(model_id)).get("max_side") or preselect.IMAGE_MAX_SIDE)
+        fits = wh is not None and all(x % 16 == 0 and x <= side for x in wh)
+        place = {"upsample_prompt": False, **({"width": wh[0], "height": wh[1]} if fits else {})}
+    elif given and not own.get("cast"):
         refs, base = list(own.get("reference_asset_ids") or []), _styled(p, s, given, "image")
     else:
         # Charakterkarten der Szene (seit 1.9.0): ihre Ansichten als Referenzbilder, ihre Beschreibung vor den Prompt
@@ -7067,11 +7190,12 @@ async def submit_start_image(pid: str, sid: str, own: dict[str, Any] | None = No
         refs, cast_text = _scene_cast(p, s, model_id, text)
         base = _styled(p, s, text, "image", cast_text)
     look, prompt = _character_look(p, {**s, "prompt": base}, model_id, params, start=True)
-    size = ({"width": own["width"], "height": own["height"]} if own.get("width") and own.get("height")
-            else _image_size(p, {}, model_id))
+    size = next(({"width": x["width"], "height": x["height"]} for x in (own, place) if x.get("width") and x.get("height")),
+                None) or _image_size(p, {}, model_id)
+    ausbau = next((x["upsample_prompt"] for x in (own, place) if "upsample_prompt" in x), None)
     req = GenerateImageRequest(prompt=prompt, model_id=model_id, **size, loras=look, batch_size=own.get("batch_size", 2),
                                **({"reference_asset_ids": refs} if refs else {}),
-                               **({"upsample_prompt": own["upsample_prompt"]} if "upsample_prompt" in own else {}))
+                               **({"upsample_prompt": ausbau} if ausbau is not None else {}))
     token = db.new_id("st")
 
     def note(change: Callable[[dict[str, Any]], None]) -> None:
@@ -7149,17 +7273,8 @@ def _reframe_source(src: dict[str, Any], s: dict[str, Any], folder: str) -> str 
     clip = next((c for c in src["clips"] if c.get("scene_id") == s["id"] and c["asset_id"] == s["take"]
                  and c["track"].startswith("V")), None)
     sec = (clip["in"] / TICKS_PER_SECOND) if clip else float((take.meta or {}).get("lead_in_s") or 0.0)
-    name = f"{folder}/{db.new_id('upl')}.png" if folder else f"{db.new_id('upl')}.png"
-    script = Path(__file__).with_name("video_tools.py")
-    proc = subprocess.run([str(comfy.comfy_python()), "-I", str(script), "frame-at", str(_source_path(s["take"])),
-                           str(config.ASSET_DIR / name), f"{sec:.4f}"], capture_output=True, text=True, errors="replace", timeout=300,
-                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if proc.returncode != 0:
-        return None
-    badge = _publish_badge_model([s["take"]])
-    label = t(f"Bild bei {sec:.2f} s von „{s['title'][:40]}“".replace(".", ","), f'Frame at {sec:.2f} s of "{s["title"][:40]}"')
-    meta = {"studio_still_of": s["take"], "media_s": round(sec, 4), **({"badge_model": badge} if badge else {})}
-    return db.create_asset(kind="upload", filename=name, prompt=label, model_id=badge, meta=meta).id
+    return _frame_asset(s["take"], sec, folder,
+                        t(f"Bild bei {sec:.2f} s von „{s['title'][:40]}“".replace(".", ","), f'Frame at {sec:.2f} s of "{s["title"][:40]}"'))
 
 
 def _reframe_strip(src_id: str, width: int, height: int, folder: str, title: str,
@@ -7400,6 +7515,8 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
                 s[key] = value
         # Kein abgeleitetes „upscale“ mehr (seit 7.12.2026, Nutzer: „hochskalieren keine gute lösung“): die
         # Empfehlung vom 30.11. ist zurückgenommen; POST …/upscale bleibt als Werkzeug (prüft scene_upscale selbst).
+    for c in out.get("characters") or []:  # Angaben und Beschreibung als ein Text (seit 1.10.1), für „Prompt ausbauen“
+        c["looks"] = _derived("looks", c, lambda: card_facts.looks(c)) or ""
     # Szenen, die „⇧ Final“ für das ganze Projekt jetzt rechnet (seit 1.10.0), Vorlagen vor ihren Anschlüssen
     out["finals"] = _derived("finals", p, lambda: list(_finals(out))) or []
     faces = {s["face"]["photo"] for s in out["scenes"] if (s.get("face") or {}).get("photo")}
@@ -7427,6 +7544,8 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
                 assets[asset_id]["preview"] = db.file_url(asset.meta["preview"])
             if (asset.meta or {}).get("original_name"):  # hochgeladene Dateien (Song im Musikvideo, seit 1.9.3)
                 assets[asset_id]["name"] = str(asset.meta["original_name"])[:120]
+            if (asset.meta or {}).get("recorded"):  # im Rekorder gesprochen (seit 1.10.1): vorgelesener Text und Sprache
+                assets[asset_id]["recorded"] = {**asset.meta["recorded"], "at": asset.created_at}
             # für die Suchbereiche beim Druck wiederherstellen (seit 3.12.2026): Größe und Bildrate des Videos, bei
             # einem wiederhergestellten Take Herkunft, Stand je Einstellung, Suchbereiche und die Verfolgung. Hochgeladene
             # Videos haben das nicht in meta: dann aus der Messung des Projekts (media, Dauer in Ticks); ohne Bildrate
@@ -7452,6 +7571,9 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
             chk = take_check_view(asset)  # Prüfschritt (seit 1.9.0)
             if chk:
                 assets[asset_id]["check"] = chk
+            made = _derived("made", {"id": asset_id}, lambda: clip_info.info(asset))  # Klammer neben dem Clip-Namen (seit 1.10.1)
+            if made:
+                assets[asset_id]["made"] = made
             tr = m.get("text_restore")
             if isinstance(tr, dict):
                 assets[asset_id]["print"] = {
@@ -7466,7 +7588,7 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
 
 def _take_checks(s: dict[str, Any]) -> dict[str, list[str]]:
     """Hinweise des Prüfschritts je Take einer Videoszene (Codes wie take_flags) für die MCP-Zusammenfassung."""
-    if s.get("lane") != "video":
+    if s.get("lane") not in ("video", "voice"):
         return {}
     out = {}
     for asset_id in s.get("takes") or []:

@@ -350,12 +350,12 @@ def present_assets(limit: int, offset: int = 0, **where: Any) -> list[Asset]:
 
 
 def list_assets(kind: str | None = None, limit: int = 100, offset: int = 0, media: str | None = None,
-                query: str | None = None, folder: str | None = None) -> list[Asset]:
+                query: str | None = None, folder: str | None = None, recorded: bool = False) -> list[Asset]:
     """Neueste zuerst. `media` (image|video|audio|all) zählt Uploads nach ihrer Endung dazu, wie das Material des
     Studios; `query` sucht ohne Groß-/Kleinschreibung in Prompt, Dateiname und Angaben (z. B. dem ursprünglichen
     Dateinamen oder der Beschreibung des Upsamplers), über alle Assets, nicht nur die geladenen. `folder`: nur dieser
-    Ordner ('' = oberste Ebene, der Verlauf; None = alle)."""
-    where: list[str] = []
+    Ordner ('' = oberste Ebene, der Verlauf; None = alle). `recorded` (seit 1.10.1): nur Stimmaufnahmen aus dem Rekorder."""
+    where: list[str] = ["json_extract(meta, '$.recorded') IS NOT NULL"] if recorded else []
     args: list[Any] = []
     if kind:
         where.append("kind = ?")

@@ -200,10 +200,14 @@ class GenerateSpeechRequest(BaseModel):
         "ersten 20 s. Nur Aufnahmen, deren Sprecher zugestimmt haben"))
     voice_text: str = Field("", max_length=2000, description=(
         "Was in der Aufnahme gesagt wird, wortgenau: dann übernimmt das Modell auch Sprechweise und Betonung. "
-        "Leer: nur der Stimmklang"))
+        "Leer: nur der Stimmklang (eine Aufnahme aus dem Rekorder der App kennt ihren Text selbst)"))
+    accent: Literal["keep", "remove"] = Field("keep", description=(
+        "Mit einer Aufnahme (seit 1.10.1): Akzent oder Dialekt daraus behalten (keep, Vorgabe: klingt wie die Person) oder "
+        "entfernen (remove: ihr Stimmklang, Aussprache wie ein Muttersprachler)"))
     language: SpeechLanguage = Field("auto", description=(
         "Sprache des Textes; auto erkennt sie selbst (nur Qwen3-TTS). Mit einer Aufnahme und einer Sprache wählt "
-        "NVAI-open Chatterbox, für Türkisch u. a. ebenso"))
+        "NVAI-open Chatterbox, für Türkisch u. a. ebenso; eine eigene Aufnahme in dieser Sprache, deren Akzent bleibt, "
+        "spricht Qwen3-TTS"))
     model_id: str | None = Field(None, description="Leer = das passende Modell für Sprache und Stimme")
     seed: int | None = None
     project_id: str | None = Field(
@@ -524,8 +528,8 @@ class TextRestoreRequest(BaseModel):
                           "0 = scharf")
     search_boxes: dict[int, list[float]] | None = Field(
         None, description="Suchbereiche, je Einstellung einer: Bildnummer -> [x0, y0, x1, y1] in Pixeln des Videos, "
-                          "ein grobes Rechteck um das Produkt (für kleine Produkte neben einem Gesicht, die die Suche "
-                          "nicht oder falsch findet)")
+                          "ein grobes Rechteck um das Produkt, höchstens etwa sechsmal so groß wie das Etikett (für "
+                          "kleine Produkte neben einem Gesicht, die die Suche nicht oder falsch findet)")
     replace: Literal["label", "print only", "whole area"] = Field(
         "label", description="label = die ganze Druckfläche (empfohlen: kein Schimmern, keine Kanten); print only = nur "
                              "der Druck mit Flicken drumherum (ältere Art); whole area = die ganze markierte Fläche")
@@ -571,6 +575,9 @@ class TalkingPhotoRequest(BaseModel):
     voice: str = Field("", max_length=600, description="Stimme in einem Satz, wie bei der Sprecherstimme")
     voice_asset_id: str | None = Field(None, description="Oder die Stimme einer Aufnahme übernehmen (Sprecherstimme)")
     voice_text: str = Field("", max_length=2000, description="Wortgenauer Text der Stimmaufnahme (voice_asset_id)")
+    accent: Literal["keep", "remove"] = Field("keep", description=(
+        "Mit einer Aufnahme (seit 1.10.1): Akzent oder Dialekt daraus behalten (keep, Vorgabe: klingt wie die Person) oder "
+        "entfernen (remove: ihr Stimmklang, Aussprache wie ein Muttersprachler)"))
     language: SpeechLanguage = Field("auto", description="Sprache des Textes")
     speech_model_id: str | None = Field(None, description="Sprecherstimme; None = die aktive")
     model_id: str | None = Field(None, description="Modell der Art 'talking_photo'; None = TalkingHead")

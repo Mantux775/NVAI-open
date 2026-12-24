@@ -34,7 +34,7 @@ import { OutputBadge, licenseBlocked } from '../components/LicenseBadge'
 import { totalSeconds } from '../flow/estimate'
 import { useFinalEta, useSceneEstimate, useStartImageEstimate } from '../flow/studio/estimates'
 import {
-  finalBatch, keptStart, missingModel, modelKindOf, modelNotHere, projectLooks, sceneModel, sceneNum, sceneRef, sceneState, spokenInVideo, usesDfr, wayChange,
+  finalBatch, keptStart, missingModel, modelKindOf, modelNotHere, projectLooks, sceneBefore, sceneModel, sceneNum, sceneRef, sceneState, spokenInVideo, usesDfr, wayChange,
   wayOf,
   withSources,
   type FlowCtx, type SceneFlow, type Way,
@@ -44,11 +44,12 @@ import { fmtEta } from '../flow/time'
 import { ErrorText } from '../components/ErrorText'
 import { t } from '../i18n'
 import { assetFacts, assetLabel, mediaKind } from './Bin'
+import { clipFacts, clipFactsTitle } from './clipInfo'
 import { SCALE_MAX, SCALE_MIN, clipEnd, clipLength, clipScaleAt, clipSpeed, decimal, frameTicks, keyTime, mediaAt, sec, snapFrame, tracksOf, trackOrHighest } from './time'
 import { ASSET_MIME, selIds, TRANSITION_LABEL, type Selection } from './Timelines'
 import { startImageUse } from '../videoStart'
 import { Section } from './Section'
-import { VoiceInput } from '../components/VoiceRecorder'
+import { ownRecordingsOf, VoiceSample } from './VoiceSample'
 import { SceneCast, sceneCastSummary } from './SceneCast'
 import { Field, PickFirst, StrengthInput, recordingsOf, useVoiceSource, type VoiceSource } from './fields'
 import { ProjectProps } from './Project'
@@ -446,7 +447,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
         />
         <ExpandPrompt p={p} s={s} models={models} active={active} update={update} box={promptBox} />
       </div>
-      {s.lane === 'voice' && <VoiceProps p={p} s={s} update={update} />}
+      {s.lane === 'voice' && <VoiceProps p={p} s={s} models={models} update={update} />}
       <div ref={takesBox}>
         <SceneTakes p={p} s={s} attention={state.key === 'choose'} onPick={pickTake}
           onCheck={async () => { await api.studioCheckTakes(p.id) }} />
@@ -937,7 +938,7 @@ function SceneTextRestore({ p, s, busy, update }: {
             'Video models melt small product print. The real print of the reference goes onto the chosen take\'s own surface, as soft as the clip around it; no letters are invented, hands in front stay in front. A new take; the old one stays.')}>
           🏷️ {t('Druck wiederherstellen', 'Restore print')}
         </button>
-        <span className="muted small">{t('rund 2 min je 5 s in 720p, nur CPU', 'about 2 min per 5 s at 720p, CPU only')}</span>
+        <span className="muted small">{t('rund 1 min je 5 s in 720p, nur CPU', 'about 1 min per 5 s at 720p, CPU only')}</span>
       </div>
       {error && <p className="warn-text small">{error}</p>}
     </div>
@@ -1059,14 +1060,17 @@ function SceneSound({ s, model, update }: { s: StudioScene; model?: ModelInfo; u
 
 /** Stimme einer Sprecher-Szene (seit 0.5.21): beschreiben, gleich wie eine andere Sprecher-Szene (deren Take mit
  * seinem Text als Vorlage) oder aus einer Aufnahme im Projekt. params.voice / voice_from / voice_asset_id. */
-function VoiceProps({ p, s, update }: { p: StudioProject; s: StudioScene; update: (fields: Record<string, unknown>) => void }) {
+function VoiceProps({ p, s, models, update }: {
+  p: StudioProject; s: StudioScene; models: ModelInfo[]; update: (fields: Record<string, unknown>) => void
+}) {
   const params = s.params || {}
   const chars = p.characters ?? []
   const character = chars.find((c) => c.id === params.character)
   const others = p.scenes.filter((x) => x.lane === 'voice' && x.id !== s.id)
-  const recordings = recordingsOf(p)
+  const own = ownRecordingsOf(p).map((r) => r.id)
   const voice = useVoiceSource(s.id, { character: character?.id ?? null, voice_from: params.voice_from, voice_asset_id: params.voice_asset_id, voice_text: params.voice_text },
-    { character: chars.map((c) => c.id), scene: others.map((x) => x.id), asset: recordings.map(([id]) => id) }, (fields) => update({ params: fields }))
+    { character: chars.map((c) => c.id), scene: others.map((x) => x.id), record: own, asset: recordingsOf(p).map(([id]) => id).filter((id) => !own.includes(id)) },
+    (fields) => update({ params: fields }))
   const source = voice.source
   return (
     <>
@@ -1074,9 +1078,10 @@ function VoiceProps({ p, s, update }: { p: StudioProject; s: StudioScene; update
         <span>{t('Stimme', 'Voice')}</span>
         <select value={source} onChange={(e) => voice.choose(e.target.value as VoiceSource)}>
           <option value="describe">{t('beschreiben', 'describe')}</option>
+          <option value="record">{t('selbst aufnehmen', 'record it yourself')}</option>
+          <option value="asset">{t('aus einer Aufnahme', 'from a recording')}</option>
           <option value="character" disabled={chars.length === 0}>{t('einer Figur …', 'of a character …')}</option>
           <option value="scene" disabled={others.length === 0}>{t('gleich wie Szene …', 'same as scene …')}</option>
-          <option value="asset">{t('aus einer Aufnahme', 'from a recording')}</option>
         </select>
       </label>
       {source === 'character' && (
@@ -1113,37 +1118,8 @@ function VoiceProps({ p, s, update }: { p: StudioProject; s: StudioScene; update
             'Its chosen take is the reference; without a take it is generated first.')}</span>
         </label>
       )}
-      {source === 'asset' && (
-        <>
-          <VoiceInput language={params.language ?? 'auto'} folder={p.folder}
-            onAsset={(a, said) => update({ params: { voice_asset_id: a.id, voice_text: said } })} />
-          {recordings.length > 0 && (
-            <label className="st-field">
-              <span>{t('Aufnahme', 'Recording')}</span>
-              <select value={params.voice_asset_id ?? ''} onChange={(e) => voice.pickRecording(e.target.value)}>
-                <PickFirst show={voice.open} />
-                {recordings.map(([id, a]) => (
-                  <option key={id} value={id}>{a.kind === 'video' ? '▶ ' : '♪ '}{(a.prompt || a.name || id).slice(0, 50)}</option>
-                ))}
-              </select>
-            </label>
-          )}
-          <Field
-            label={t('Was darin gesagt wird (optional)', 'What is said in it (optional)')}
-            value={String(params.voice_text ?? '')}
-            area
-            rows={2}
-            placeholder={t('wortgenau; dann auch Sprechweise und Betonung, sonst nur der Stimmklang',
-              'word for word; then also the way of speaking, otherwise only the sound of the voice')}
-            onCommit={(v) => update({ params: { voice_text: v } })}
-          />
-          <p className="muted small">{t('Mit einer Sprache spricht Chatterbox (seit 1.9.8): trifft eine echte Stimme gemessen '
-            + 'treuer, sucht das beste 10-s-Stück selbst, rechnet drei Takes und nimmt den besten; den Text der Aufnahme '
-            + 'braucht es nicht. Nur Aufnahmen, deren Sprecher zugestimmt haben.',
-            'With a language Chatterbox speaks (since 1.9.8): it matches a real voice measurably more closely, finds the '
-            + 'best 10 s itself, renders three takes and keeps the best; it does not need the text of the recording. Only '
-            + 'recordings whose speakers agreed.')}</p>
-        </>
+      {(source === 'record' || source === 'asset') && (
+        <VoiceSample p={p} models={models} source={source} now={params} open={voice.open} onPick={voice.pickRecording} onChange={(fields) => update({ params: fields })} />
       )}
       {!character && (
         <label className="st-field">
@@ -1153,7 +1129,7 @@ function VoiceProps({ p, s, update }: { p: StudioProject; s: StudioScene; update
           </select>
         </label>
       )}
-      {source === 'asset' && (params.language ?? 'auto') !== 'auto' && (
+      {(source === 'record' || source === 'asset') && (params.language ?? 'auto') !== 'auto' && (
         <label className="st-field">
           <span>{t('Ausdruck', 'Expression')}</span>
           <select value={String(SPEECH_EXPRESSION.find((x) => x.exaggeration === params.exaggeration)?.id ?? 'calm')}
@@ -1183,10 +1159,13 @@ function expandSize(w: number, h: number): { width: number; height: number } {
 }
 
 /** Karten der Szene für „Prompt ausbauen“ (seit 1.9.16): „Ben = A young white boy around seven years old“. Ihr Aussehen steht
- * auf den Karten, der Text nennt sie nur „the boy“; ohne das erfand er Kleidung, die den Karten widersprach. */
+ * auf den Karten, der Text nennt sie nur „the boy“; ohne das erfand er Kleidung, die den Karten widersprach. Eine Karte ohne
+ * Beschreibung bringt ihre Angaben mit, sonst wenigstens ihre Art (seit 1.10.1): Vorher fehlte die Figur im Text. */
+const CAST_KIND: Record<string, string> = { person: 'a person', group: 'a group of people', vehicle: 'a vehicle', prop: 'an object' }
 const castLine = (p: StudioProject, s: StudioScene): string => ((s.params?.characters ?? []) as string[])
   .map((id) => (p.characters ?? []).find((c) => c.id === id)).filter((c) => c !== undefined)
-  .map((c) => `${c.name.replace(/[=;]/g, ' ').trim()} = ${(c.description ?? '').split(/[.!?](?:\s|$)/)[0].replace(/[=;]/g, ',').slice(0, 160)}`)
+  .map((c) => `${c.name.replace(/[=;]/g, ' ').trim()} = ${(c.looks || c.description || CAST_KIND[c.kind ?? 'person'] || '')
+    .split(/[.!?](?:\s|$)/)[0].replace(/[=;]/g, ',').slice(0, 160)}`)
   .join('; ').slice(0, 1500)
 
 /** „Prompt ausbauen“ (seit 0.5.30): das Ziel nach Art der Szene; überträgt nebenbei ins Englische. Video-Szenen bekommen seit
@@ -1388,6 +1367,10 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
   }
   const a = id ? p.assets[id] : undefined
   const chained = !!(s.chain_from || s.chain_marker)
+  // „Gleicher Ort“ (seit 1.10.1): das letzte Bild der Szene davor als erste Vorlage, neu kommen nur die Karten, die dort
+  // noch nicht zu sehen sind. Angeboten, sobald die Szene davor ein Bild hat
+  const before = sceneBefore(p, s)
+  const samePlace = !!s.params?.same_place
   // Im Vollbild: das Startbild und die erzeugten Varianten
   const viewItems = [...(id && a ? [{ id, url: a.url, prompt: a.prompt }] : []),
     ...variants.filter((v) => v.id !== id).map((v) => ({ id: v.id, url: v.url, prompt: v.prompt }))]
@@ -1404,6 +1387,13 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
             : <span className="warn-text small">{t('Das Bild fehlt (gelöscht?).', 'The image is missing (deleted?).')}</span>)
           : <span className="small">{t('Bild aus dem Material hierher ziehen', 'Drag an image from the media here')}</span>}
       </div>
+      {use !== null && !chained && before && (samePlace || before.take || before.params?.image_asset_id) && (
+        <label className="st-check" title={t('Das Startbild entsteht aus dem letzten Bild der Szene davor: gleicher Raum, gleiche Kamera, gleiches Licht. Neu kommen nur Figuren dazu, die dort noch nicht zu sehen sind, und was der Text beschreibt.',
+          'The start image is made from the last frame of the scene before: same room, same camera, same light. Only characters who are not in it yet are added, and whatever the text describes.')}>
+          <input type="checkbox" checked={samePlace} onChange={(e) => update({ params: { same_place: e.target.checked ? true : null } })} />
+          <span>{t(`Gleicher Ort wie in ${sceneRef(p, before.id)}`, `Same place as in ${sceneRef(p, before.id)}`)}</span>
+        </label>
+      )}
       <div className="st-start-actions">
         <button className="btn small ghost" onClick={() => setOpen((x) => !x)}>
           {open ? t('Auswahl schließen', 'Close the selection') : t('Auswählen oder hochladen …', 'Choose or upload …')}
@@ -1912,8 +1902,10 @@ function voiceSummary(p: StudioProject, c: StudioCharacter, sceneId?: string): s
   }
   if (c.voice_asset_id) {
     const a = p.assets[c.voice_asset_id]
-    return t(`Stimme aus der Aufnahme „${(a?.prompt || c.voice_asset_id).slice(0, 40)}“.`,
-      `Voice from the recording "${(a?.prompt || c.voice_asset_id).slice(0, 40)}".`)
+    const name = (a?.prompt || a?.name || c.voice_asset_id).replace(/\.wav$/i, '').slice(0, 40)
+    return c.accent === 'remove'
+      ? t(`Stimme aus der Aufnahme „${name}“, ohne ihren Akzent.`, `Voice from the recording "${name}", without its accent.`)
+      : t(`Stimme aus der Aufnahme „${name}“.`, `Voice from the recording "${name}".`)
   }
   return c.voice
     ? t(`Stimme: ${c.voice}`, `Voice: ${c.voice}`)
@@ -2182,9 +2174,19 @@ function ClipProps({ p, c, onCommand, onSelect, onSpeed, playhead, onPlayhead }:
   const scene = c.scene_id ? p.scenes.find((s) => s.id === c.scene_id) : undefined
   const update = (fields: Record<string, unknown>) => onCommand('clip.update', { id: c.id, ...fields })
   const speed = clipSpeed(c)
+  const facts = clipFacts(p.assets[c.asset_id])
   return (
     <div className="st-inspector">
-      <h3>{t('Clip', 'Clip')} · {c.track}</h3>
+      <h3 className="st-clip-head">
+        <span>{t('Clip', 'Clip')} · {c.track}</span>
+        {facts.length > 0 && (
+          <span className="st-clip-made" title={clipFactsTitle(p.assets[c.asset_id])}>
+            {facts.map((f, i) => (
+              <Fragment key={i}>{i > 0 && ' '}<span>{i === 0 && '('}{f}{i < facts.length - 1 ? ' ·' : ')'}</span></Fragment>
+            ))}
+          </span>
+        )}
+      </h3>
       <p className="muted small st-clip-source">{p.assets[c.asset_id]?.prompt || p.assets[c.asset_id]?.name || c.asset_id}</p>
       {scene && (
         <button className="link-btn small" onClick={() => onSelect({ type: 'scene', id: scene.id })}>

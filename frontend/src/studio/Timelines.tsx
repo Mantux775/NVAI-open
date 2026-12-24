@@ -10,9 +10,10 @@
 // während des Ziehens nur eine Vorschau.
 
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react'
-import { TPS, type StudioClip, type StudioLane, type StudioMarker, type StudioProject, type StudioScene, type StudioText, type StudioTrack } from '../api'
+import { TPS, type Asset, type StudioClip, type StudioLane, type StudioMarker, type StudioProject, type StudioScene, type StudioText, type StudioTrack } from '../api'
 import { t } from '../i18n'
 import { VideoStill } from '../components/VideoStill'
+import { mediaKind } from './Bin'
 import { clipEnd, clipLength, clipSpeed, decimal, frameTicks, keyTime, sec, shortTime, snapFrame, trackLabel, trackName, tracksOf } from './time'
 
 export type SelType = 'scene' | 'clip' | 'marker' | 'asset' | 'transition' | 'text'
@@ -574,10 +575,9 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
 
   const addScene = async (e: RMouseEvent, lane: StudioLane) => {
     if (e.target !== e.currentTarget) return
-    // Ton ohne Länge: Der Server nimmt für Musik die Filmlänge, für Geräusche 4 s (seit 0.5.30), für einen Satz den Rest
-    // der Videoszene darüber (seit 1.9.16)
-    const duration_s = lane === 'video' ? 5 : undefined
-    const r = await onCommand('scene.add', { lane, start: snapPoint(timeAt(e.clientX), magnet || e.shiftKey), duration_s })
+    // Ohne Länge: Der Server nimmt für Musik die Filmlänge, für Geräusche 4 s (seit 0.5.30), für einen Satz den Rest der
+    // Videoszene darüber (seit 1.9.16), fürs Bild 5 s oder die Lücke bis zur nächsten Szene (seit 1.10.1)
+    const r = await onCommand('scene.add', { lane, start: snapPoint(timeAt(e.clientX), true) })
     if (r?.id) onSelect({ type: 'scene', id: r.id })
   }
   const addMarker = async (e: RMouseEvent) => {
@@ -592,9 +592,11 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
     if (!assetId) return null
     const a = p.assets[assetId]
     if (!a) return null
-    if (a.kind === 'image') return <img className="st-thumb" src={a.url} alt="" draggable={false} />
+    // Hochgeladenes und Standbilder aus dem Schnitt tragen keine Art, die Endung sagt sie (vorher stand dort ∿∿∿)
+    const kind = mediaKind({ kind: a.kind as Asset['kind'], filename: a.url.split('?')[0] })
+    if (kind === 'image') return <img className="st-thumb" src={a.url} alt="" draggable={false} />
     // Standbild statt <video>: jedes Video-Element hielt einen Dekoder im Grafikspeicher (VideoStill, seit 1.9.2)
-    if (a.kind === 'video') return <VideoStill className="st-thumb" url={a.preview ?? a.url} />
+    if (kind === 'video') return <VideoStill className="st-thumb" url={a.preview ?? a.url} />
     return <span className="st-wave">∿∿∿</span>
   }
 
@@ -900,7 +902,8 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
             className: 'st-body st-lane',
             onDoubleClick: (e: RMouseEvent) => addScene(e, lane.id),
             onPointerDown: (e: RPointerEvent) => startMarquee(e, 'lanes'),
-            onContextMenu: (e: RMouseEvent) => e.target === e.currentTarget && menuAt(e, { kind: 'lane', lane: lane.id, at: snapFrame(p, timeAt(e.clientX)) }),
+            // Neues legt sich an die Kante daneben, auch ohne Magnet: Knapp hinter der letzten Szene geklickt, blieb sonst eine Lücke
+            onContextMenu: (e: RMouseEvent) => e.target === e.currentTarget && menuAt(e, { kind: 'lane', lane: lane.id, at: snapPoint(timeAt(e.clientX), true) }),
             title: t('Doppelklick: neue Szene · Rechtsklick: Menü', 'Double-click: new scene · Right-click: menu'),
           }),
         )}

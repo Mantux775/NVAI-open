@@ -37,7 +37,7 @@ import { CastWorkspace } from './Cast'
 import { GreenscreenWorkspace } from './Greenscreen'
 import { BLOCKING_WORKFLOW, BlockingGuide, blockingModel, takesBlocking } from '../components/BlockingGuide'
 import { PhotoCrop } from '../components/PhotoCrop'
-import { VoiceInput } from '../components/VoiceRecorder'
+import { AccentField, canKeepAccent, keepsAccent, ownRecording, VoiceRecorder, VoiceUpload, type Accent } from '../components/VoiceRecorder'
 import { ErrorText } from '../components/ErrorText'
 import { decimal, locale, t } from '../i18n'
 import { startImageUse } from '../videoStart'
@@ -104,11 +104,22 @@ const minimaxPromptHints = (prompt: string): string[] => {
     `“${neg[0].trim()}”: MiniMax H3 has no negative prompt, whatever is named tends to appear. Better describe what is there `
       + 'instead.'))
   }
+  // Hält der Text den Ausschnitt fest, hält MiniMax auch die Figur fest (gemessen); wie prompt_check.py
+  const frozen = picture.match(/\b(?:stays?|remains?|keeps?) (?:exactly )?(?:the|at the) same size\b[^.]*/i)
+  const lively = picture.match(/\b(screams?|screaming|sings?|singing|dances?|dancing|races?|racing|chases?|fights?|fighting|roars?|explodes?|headbang\w*|punk|rock|concert|shouts?|shouting|jumps?|jumping)\b/i)
+  if (frozen && lively) {
+    out.push(t(`„${frozen[0].trim().slice(0, 80)}“ hält bei MiniMax auch die Figur fest. Für eine lebhafte Szene („${lively[0]}“) weglassen, `
+      + 'Mimik und Oberkörper mit Tempo beschreiben: „The camera shakes strongly with the car from beginning to end.“',
+    `“${frozen[0].trim().slice(0, 80)}” also freezes the person in MiniMax. For a lively scene (“${lively[0]}”) leave it out and describe `
+      + 'face and upper body with a pace: “The camera shakes strongly with the car from beginning to end.”'))
+  }
   if (words >= 60 && !/\b(camera|static shot|tracking shot|arc shot|zooms?|push(?:es)? in|pulls? out|pans?|tilts?|drone|pov|handheld|kamera\w*|schwenk\w*)\b/i.test(picture)) {
     out.push(t('Die Kamera ist nicht genannt, MiniMax wählt dann selbst. Ruhig: „The camera holds a static shot.“ Mitfahrend: '
-      + '„… moves rigidly with the car, so the driver stays the same size in the same place for the whole shot.“',
+      + '„… moves rigidly with the car, so the driver stays the same size in the same place for the whole shot.“ Lebhaft: '
+      + '„The camera shakes strongly with the car from beginning to end.“',
     'The camera is not named, so MiniMax decides. Calm: “The camera holds a static shot.” Travelling: “… moves rigidly with '
-      + 'the car, so the driver stays the same size in the same place for the whole shot.”'))
+      + 'the car, so the driver stays the same size in the same place for the whole shot.” Lively: “The camera shakes strongly '
+      + 'with the car from beginning to end.”'))
   }
   if (words < 60) {
     out.push(t(`Knappe Bildbeschreibung (${words} Wörter): Was offen bleibt, erfindet MiniMax. „Prompt ausbauen“ beschreibt `
@@ -414,7 +425,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const soundInput = useRef<HTMLInputElement>(null)
   const [soundBusy, setSoundBusy] = useState(false)
   // Sprecherstimme (seit 0.5.21): Stimme beschreiben oder aus einer Aufnahme übernehmen
-  const [voiceMode, setVoiceMode] = useState<'design' | 'clone'>('design')
+  // beschreiben, selbst aufnehmen (seit 1.10.1) oder aus einer vorhandenen Aufnahme; jede Wahl merkt sich ihre Aufnahme
+  const [voiceMode, setVoiceMode] = useState<'design' | 'record' | 'clone'>('design')
+  const [ownVoice, setOwnVoice] = useState('')
+  const [accent, setAccent] = useState<Accent>('keep')
   const [voiceDesc, setVoiceDesc] = useState('')
   const [voiceAsset, setVoiceAsset] = useState('')
   const [voiceText, setVoiceText] = useState('')
@@ -423,6 +437,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [speechTakes, setSpeechTakes] = useState(3)
   const [speechExpr, setSpeechExpr] = useState<'calm' | 'lively' | 'tense'>('calm')
   const [voiceRefs, setVoiceRefs] = useState<Asset[]>([])
+  const [ownVoices, setOwnVoices] = useState<Asset[]>([])
   // Video verlängern (seit 0.5.10): ein vorhandenes Video fortsetzen, sein letzter Frame wird Startbild
   const [extendId, setExtendId] = useState('')
   // Layout-To-Render (seit 0.5.36): Layout-Video (erzeugt oder hochgeladen)
@@ -1004,7 +1019,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const audioMax = mode === 'audio' ? Number(selected?.features?.max_seconds ?? 300) : 300
   const noModel = available.length === 0
   const modelsLoading = models.length === 0  // der Katalog ist nie leer: solange nichts da ist, lädt die Liste noch
-  // Sprecherstimme (seit 1.9.8): das Modell nach Sprache und Stimme, wie registry.pick_speech_model. Stimme aus einer
+  // Sprecherstimme (seit 1.9.8): das Modell nach Sprache und Stimme, wie registry.pick_speech_model. Eigene Aufnahme, deren
+  // Akzent bleiben soll (seit 1.10.1): Qwen3-TTS mit ihrem Wortlaut, Chatterbox spricht fast ohne ihn. Stimme aus einer
   // echten Aufnahme mit Sprache: Chatterbox (gemessen 0,90–0,96 ähnlich, Qwen3-TTS 0,47–0,95); beschriebene Stimme:
   // Qwen3-TTS; Türkisch u. a.: das Modell, das die Sprache spricht.
   const speechModels = useMemo(() => models.filter((m) => m.kind === 'speech' && m.runnable && m.usable !== false),
@@ -1014,16 +1030,19 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     !!m && (lang === 'auto' ? m.family !== 'chatterbox' : (m.features?.languages ?? []).includes(lang))
   const chatterboxModel = speechModels.find((m) => m.family === 'chatterbox')
   const qwenSpeech = speechModels.find((m) => m.family === 'qwen3_tts')
-  const voiceRef = voiceRefs.find((a) => a.id === voiceAsset)
+  const voiceId = voiceMode === 'design' ? '' : voiceMode === 'record' ? ownVoice : voiceAsset
+  const voiceRef = (voiceMode === 'record' ? ownVoices : voiceRefs).find((a) => a.id === voiceId)
+  const ownPick = voiceMode === 'record' && voiceRef ? ownRecording(voiceRef) : null
   const refFromQwen = !!voiceRef?.meta?.speech && models.find((m) => m.id === voiceRef?.model_id)?.family === 'qwen3_tts'
-  const cloneReal = voiceMode === 'clone' && !!voiceAsset && !refFromQwen
+  const cloneReal = !!voiceId && !refFromQwen
   const chosenSpeech = speechModels.find((m) => m.id === modelId.speech)
   // Selbst gewählt (seit 1.9.16): gilt, solange Stimme, Aufnahme und Sprache dieselben bleiben. Vorher sprang die Auswahl
   // still auf das andere Modell zurück, etwa bei Qwen3-TTS mit einer echten Aufnahme
   const [speechOwn, setSpeechOwn] = useState('')
-  useEffect(() => setSpeechOwn(''), [voiceMode, voiceAsset, speechLang])
+  useEffect(() => setSpeechOwn(''), [voiceMode, voiceId, speechLang, accent])
   const speechPick: ModelInfo | undefined = mode !== 'speech' ? undefined
     : speechOwn && chosenSpeech?.id === speechOwn && speaks(chosenSpeech, speechLang) ? chosenSpeech
+    : ownPick && speaks(qwenSpeech, speechLang) && keepsAccent(ownPick.language, speechLang, accent) ? qwenSpeech
     : cloneReal && speechLang !== 'auto' && speaks(chatterboxModel, speechLang) ? chatterboxModel
       : speaks(chosenSpeech, speechLang)
         && !(voiceMode === 'design' && chosenSpeech?.family === 'chatterbox' && speaks(qwenSpeech, speechLang))
@@ -1363,6 +1382,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     Promise.all([api.assetPage({ media: 'audio', limit: 60, offset: 0 }), api.assetPage({ media: 'video', limit: 30, offset: 0 })])
       .then(([aud, vid]) => setVoiceRefs([...aud, ...vid]))
       .catch(() => setVoiceRefs([]))
+    api.ownVoices().then(setOwnVoices).catch(() => { /* die Liste bleibt, wie sie war */ })
   }, [mode, results])
   // Fehlt eine optionale Datei (eigene Freigabe auf Hugging Face), nennt der Weg sie mit „Zusätze laden“ (extrasLine)
   const setLoraStrength = (id: string, strength: number) =>
@@ -1630,7 +1650,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     mode === 'speech'
       ? (talkPhoto && !talkModel ? false
         : talkPhoto && talkAudio ? true
-          : !!prompt.trim() && !!speechPick && (voiceMode === 'design' || !!voiceAsset))
+          : !!prompt.trim() && !!speechPick && (voiceMode === 'design' || !!voiceId))
       : mode === 'restore'
       ? restoreReady
       : mode === '3d'
@@ -1654,7 +1674,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       : speechNeedsLang && !talkAudio
         ? t('Erst die Sprache des Textes wählen: Chatterbox erkennt sie nicht selbst.',
           'First choose the language of the text: Chatterbox does not detect it by itself.')
-      : mode === 'speech' && voiceMode === 'clone' && !voiceAsset && !(talkPhoto && talkAudio)
+      : mode === 'speech' && voiceMode === 'record' && !voiceId && !(talkPhoto && talkAudio)
+        ? t('Erst deine Stimme aufnehmen.', 'First record your voice.')
+      : mode === 'speech' && voiceMode === 'clone' && !voiceId && !(talkPhoto && talkAudio)
         ? t('Erst eine Aufnahme der Stimme wählen oder hochladen.', 'First choose or upload a recording of the voice.')
       : nothingHere ? null
       : mode === 'restore' && !sourceId
@@ -2175,6 +2197,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           {t('beschreiben', 'describe')}
         </label>
         <label>
+          <input type="radio" checked={voiceMode === 'record'} onChange={() => {
+            setVoiceMode('record')
+            if (!ownVoice && ownVoices.length === 1) setOwnVoice(ownVoices[0].id)
+          }} />
+          {t('selbst aufnehmen', 'record it yourself')}
+        </label>
+        <label>
           <input type="radio" checked={voiceMode === 'clone'} onChange={() => setVoiceMode('clone')} />
           {t('aus einer Aufnahme', 'from a recording')}
         </label>
@@ -2198,12 +2227,26 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               + 'recording” as the reference.')}
           </p>
         </>
+      ) : voiceMode === 'record' ? (
+        <div className="vr-box">
+          <VoiceRecorder language={speechLang} disabled={busy} folder={projects.find((x) => x.id === projectId)?.folder ?? null}
+            place={projectId ? t('Die Aufnahme kommt in den Projektordner.', 'The recording goes into the project folder.')
+              : t('Die Aufnahme kommt in den Verlauf, mit „Ablegen in“ in ein Projekt.', 'The recording goes into the history, with "Save to" into a project.')}
+            current={ownPick} earlier={ownVoices.map(ownRecording).filter((r) => r !== null)} onPick={setOwnVoice}
+            onAsset={(a, _said, spoken) => {
+              setOwnVoices((list) => [a, ...list])
+              setOwnVoice(a.id)
+              // Chatterbox trifft eine echte Stimme am besten, braucht aber die Sprache
+              if (speechLang === 'auto') setSpeechLang(spoken as SpeechLanguage)
+            }} />
+          {ownPick && <AccentField value={accent} recorded={ownPick.language} language={speechLang} able={canKeepAccent(models, speechLang)} onChange={setAccent} />}
+        </div>
       ) : (
         <>
           <div className="voice-ref">
             <select value={voiceAsset} onChange={(e) => pickVoice(e.target.value)}>
               <option value="">{t('Aufnahme wählen …', 'Choose a recording …')}</option>
-              {voiceRefs.map((a) => (
+              {voiceRefs.filter((a) => !a.meta?.recorded).map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.kind === 'video' ? '▶ ' : '♪ '}
                   {(a.prompt || String(a.meta?.original_name || '') || a.filename).slice(0, 60)}
@@ -2213,10 +2256,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             </select>
           </div>
           <div className="vr-box">
-            <VoiceInput language={speechLang} folder={null} disabled={busy} onAsset={(a, said) => {
+            <VoiceUpload folder={projects.find((x) => x.id === projectId)?.folder ?? null} disabled={busy} onAsset={(a) => {
               setVoiceRefs((list) => [a, ...list])
               setVoiceAsset(a.id)
-              setVoiceText(said)  // eine Datei kommt ohne Text (seit 1.8.1), das Vorgelesene steht schon da
+              setVoiceText('')  // eine Datei kommt ohne Text (seit 1.8.1)
             }} />
           </div>
           {!isChatterbox && (
@@ -2240,6 +2283,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                 'The first 20 s are used, three seconds are enough. With the text the model also takes over the way of '
                 + 'speaking, without it only the sound of the voice. Only recordings whose speakers agreed.')}
           </p>
+          {cloneReal && <AccentField value={accent} language={speechLang} able={canKeepAccent(models, speechLang)} onChange={setAccent} />}
         </>
       )}
 
@@ -2272,7 +2316,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       {isChatterbox && (
         <>
           <p className="hint small">
-            {voiceMode === 'clone' && !voiceAsset
+            {voiceMode === 'record' && !voiceId
+              ? t(`Spricht mit ${speechPick?.name} und übernimmt die Stimme aus deiner Aufnahme.`,
+                `Speaks with ${speechPick?.name} and takes the voice over from your recording.`)
+              : voiceMode === 'clone' && !voiceAsset
               ? t(`Spricht mit ${speechPick?.name} und übernimmt die Stimme aus der Aufnahme, die du oben wählst.`,
                 `Speaks with ${speechPick?.name} and takes over the voice from the recording you choose above.`)
               : cloneReal && talkPhoto
@@ -2539,8 +2586,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           image_asset_id: talkPhoto, audio_asset_id: talkAudio?.id ?? null,
           text: talkAudio ? '' : prompt,
           voice: voiceMode === 'design' ? voiceDesc : '',
-          voice_asset_id: voiceMode === 'clone' ? voiceAsset || null : null,
-          voice_text: voiceMode === 'clone' ? voiceText : '',
+          voice_asset_id: voiceId || null,
+          voice_text: voiceMode === 'clone' ? voiceText : ownPick?.said ?? '',
+          accent: cloneReal ? accent : 'keep',
           language: speechLang, speech_model_id: speechPick?.id ?? common.model_id, quality: talkQuality,
           seed: common.seed, project_id: common.project_id,
         },
@@ -2552,8 +2600,9 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         params: {
           text: prompt,
           voice: voiceMode === 'design' ? voiceDesc : '',
-          voice_asset_id: voiceMode === 'clone' ? voiceAsset || null : null,
-          voice_text: voiceMode === 'clone' && !isChatterbox ? voiceText : '',
+          voice_asset_id: voiceId || null,
+          voice_text: isChatterbox ? '' : voiceMode === 'clone' ? voiceText : ownPick?.said ?? '',
+          accent: cloneReal ? accent : 'keep',
           language: speechLang,
           model_id: speechPick?.id ?? common.model_id, seed: common.seed, project_id: common.project_id,
           ...(isChatterbox ? {

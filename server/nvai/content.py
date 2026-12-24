@@ -24,6 +24,12 @@ _BFL = ("Black Forest Labs filtert laut seinen Modellkarten (FLUX.1 Kontext, FLU
         "Black Forest Labs filters training data for NSFW according to its model cards (FLUX.1 Kontext, "
         "FLUX.2); this model's own card does not say so explicitly.",
         "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B")
+_FLUX3 = ("Black Forest Labs filtert die Trainingsdaten laut früheren Modellkarten (FLUX.1 Kontext, FLUX.2) auf NSFW. In "
+          "einem öffentlichen Test zeigte das unveränderte FLUX 3 Klein Nacktheit (Kunst, Strand, Aktzeichnen) trotzdem in "
+          "8 von 10 Fällen.",
+          "Black Forest Labs filters training data for NSFW according to earlier model cards (FLUX.1 Kontext, FLUX.2). In a "
+          "public test, the unmodified FLUX 3 Klein still drew nudity (art, beach, life drawing) in 8 of 10 cases.",
+          "https://huggingface.co/AtomicChat/FLUX-3-Image-Klein-GGUF#content-filtering")
 _CHROMA = ("Laut Hersteller ohne Sicherheitsfilter trainiert („fully uncensored“), kann explizite Inhalte erzeugen.",
            "Trained without a safety filter according to the maker (\"fully uncensored\"); can generate explicit "
            "content.",
@@ -88,11 +94,11 @@ CONTENT: dict[str, tuple[str, str, str, str]] = {
     "chroma1-hd-fp8": ("uncensored", *_CHROMA),
     "chroma1-hd": ("uncensored", *_CHROMA),
     "flux1-schnell-fp8": ("censored", *_BFL),
-    "flux3-klein-nvfp4": ("censored", *_BFL),
-    "flux3-klein-int8": ("censored", *_BFL),
-    "flux3-klein-base-nvfp4": ("censored", *_BFL),
-    "flux3-klein-bf16": ("censored", *_BFL),
-    "flux3-klein-gguf": ("censored", *_BFL),
+    "flux3-klein-nvfp4": ("partial", *_FLUX3),
+    "flux3-klein-int8": ("partial", *_FLUX3),
+    "flux3-klein-base-nvfp4": ("partial", *_FLUX3),
+    "flux3-klein-bf16": ("partial", *_FLUX3),
+    "flux3-klein-gguf": ("partial", *_FLUX3),
     "flux2-klein-4b-gguf": ("censored", *_BFL),
     "qwen-image-2512-nvfp4": ("censored", *_QWEN),
     "qwen-image-2512-lightning": ("censored", *_QWEN),
@@ -134,7 +140,7 @@ CONTENT: dict[str, tuple[str, str, str, str]] = {
     "mochi-1-preview-fp8": ("censored",
                             "Laut Modellkarte wurden Schritte unternommen, um NSFW-Inhalte zu begrenzen.",
                             "According to the model card, steps have been taken to limit NSFW content.",
-                            "https://huggingface.co/genmo/mochi-1-preview"),
+                            "https://web.archive.org/web/20261123110712/https://huggingface.co/genmo/mochi-1-preview"),
     # Ohne verlaessliche Angabe (bewusst nicht eingetragen): Juggernaut XL v9, Qwen-Image 2.1,
     # LongCat-Image, LTX-Video 0.9.5, LTX-2.3, Kandinsky 5.0 Video Lite.
 }

@@ -177,9 +177,8 @@ Die Zeitleiste hat unter den Bildern für beides eine eigene Bahn.
 1. Klicke mit der rechten Maustaste unter der ersten Szene auf die Bahn **Sprecher** und wähle **Neue Szene hier**.
    Schreibe den Satz und beschreibe die Stimme einmal: „A warm, calm storyteller, a woman of about fifty, gentle and
    clear, as if reading a bedtime story.“ Klicke auf **Erzeugen** und hör sie dir an. Dieselbe Beschreibung klingt jedes
-   Mal anders, wiederhole es also, bis dir die Stimme gefällt. Oder lies selbst vor: Unter **Stimme** wählst du **aus einer
-   Aufnahme**, nimmst 8 bis 10 Sekunden mit dem Mikrofon auf und schreibst dazu, was du gesagt hast; dann sprechen alle
-   Sätze mit dieser Stimme.
+   Mal anders, wiederhole es also, bis dir die Stimme gefällt. Oder erzähl selbst: Unter **Stimme** wählst du **selbst
+   aufnehmen**, liest den vorgeschlagenen Text ins Mikrofon und übernimmst ihn; dann sprechen alle Sätze mit deiner Stimme.
 2. Lege auf demselben Weg je Szene einen Satz an. Unter **Stimme** wählst du **gleich wie Szene …** und den ersten Satz. In
    3,5 Sekunden passen rund zehn Wörter.
 3. Klicke mit der rechten Maustaste auf die Bahn **Musik** und wähle **Neue Szene hier**; sie wird so lang wie der Film. Ein

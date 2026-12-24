@@ -1500,9 +1500,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       }
       case 'lane': {
         const add = async (kind: 'video' | 'image' | 'audio') => {
-          // Ton ohne Länge: Der Server wählt sie passend (Timelines.addScene)
-          const duration_s = target.lane === 'video' ? 5 : undefined
-          const r = await run('scene.add', { lane: target.lane, kind, start: target.at, duration_s })
+          // Ohne Länge: Der Server wählt sie passend (Timelines.addScene)
+          const r = await run('scene.add', { lane: target.lane, kind, start: target.at })
           if (r?.id) setSelection({ type: 'scene', id: r.id })
         }
         return [

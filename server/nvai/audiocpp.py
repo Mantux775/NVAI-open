@@ -178,7 +178,7 @@ async def run_audio(entry: dict[str, Any], p: dict[str, Any],
 async def run_speech(entry: dict[str, Any], p: dict[str, Any], dirs: dict[str, Path], ref: Path | None,
                      on_progress: Callable[[float, str], None]) -> tuple[Path, dict[str, Any]]:
     """Sprecherstimme mit Qwen3-TTS: aus der Beschreibung (VoiceDesign) oder mit der Stimme einer Aufnahme (Base, die
-    ersten 20 s als WAV). Rueckgabe: WAV im Asset-Ordner und Metadaten wie im CUDA-Weg."""
+    ersten 20 s als WAV, mit Wortlaut 32). Rueckgabe: WAV im Asset-Ordner und Metadaten wie im CUDA-Weg."""
     config.ensure_dirs()
     seed = int(p["seed"]) if p.get("seed") is not None else int.from_bytes(os.urandom(4), "big") >> 1
     out = cleanup.expect(config.ASSET_DIR / f"{db.new_id('tts')}.wav")
@@ -195,10 +195,10 @@ async def run_speech(entry: dict[str, Any], p: dict[str, Any], dirs: dict[str, P
                 "--instruct", voice]
     else:
         mode = "clone"
-        await asyncio.to_thread(_tool, "to-wav", str(ref), str(tmp_ref), "20")
+        ref_text = (p.get("voice_text") or "").strip()
+        await asyncio.to_thread(_tool, "to-wav", str(ref), str(tmp_ref), "32" if ref_text else "20")
         args = [str(exe()), "--task", "tts", "--family", "qwen3_tts", "--model", str(dirs["clone"]),
                 "--voice-ref", str(tmp_ref)]
-        ref_text = (p.get("voice_text") or "").strip()
         if ref_text:
             args += ["--reference-text", ref_text]
             secret.add(ref_text)

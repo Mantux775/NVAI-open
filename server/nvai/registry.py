@@ -2046,11 +2046,25 @@ def speech_languages(entry: dict[str, Any] | None) -> list[str]:
     return list(((entry or {}).get("features") or {}).get("languages") or [])
 
 
+def kept_accent(language: str | None, clone_meta: dict[str, Any] | None, accent: str | None = None) -> str:
+    """Sprache, in der der Akzent einer Stimmprobe bleiben soll und kann, sonst '' (seit 1.10.1; Nutzer 24.12.2026: „wenn ich
+    english mit dialekt rede, soll auswählbar sein dialekt behalten oder entfernen“). Dafür muss der Wortlaut der Probe
+    bekannt und sie in der Sprache des Textes gesprochen sein: eine Aufnahme aus dem Rekorder (meta.recorded) oder ein Take,
+    der ihn schon behalten hat (meta.accent_kept) und ihn an die nächsten Sätze weitergibt."""
+    meta, lang = clone_meta or {}, (language or "auto").lower()
+    rec = meta.get("recorded") or {}
+    spoken = str(meta.get("accent_kept") or (rec.get("language") if str(rec.get("said") or "").strip() else "") or "")
+    return spoken if spoken and accent != "remove" and lang in ("auto", spoken) else ""
+
+
 def pick_speech_model(language: str | None, model_id: str | None = None, clone_meta: dict[str, Any] | None = None,
-                      described: bool = False) -> str | None:
+                      described: bool = False, accent: str | None = None) -> str | None:
     """Das Sprachmodell für einen Auftrag (seit 1.9.8), damit ohne Suchen das beste Ergebnis herauskommt:
 
     - ausdrücklich gewählt (model_id): dieses;
+    - eigene Aufnahme in der Sprache des Textes, deren Akzent bleiben soll (kept_accent): Qwen3-TTS mit ihrem Wortlaut
+      (gemessen 24.12.2026 an vier starken Akzenten: er bleibt, die Stimme 0,93-0,97 ähnlich; Chatterbox spricht fast ohne
+      ihn, 0,80-0,95);
     - Stimme aus einer echten Aufnahme (clone_meta: Meta der Aufnahme, kein Take von Qwen3-TTS) und eine Sprache, die
       Chatterbox spricht: Chatterbox (gemessen 14.12.2026: dieselbe Stimme 0,90-0,96 ähnlich, Qwen3-TTS 0,47-0,95);
     - sonst das aktive, wenn es die Sprache spricht (bei einer beschriebenen Stimme Qwen3-TTS, Chatterbox kann keine
@@ -2075,6 +2089,8 @@ def pick_speech_model(language: str | None, model_id: str | None = None, clone_m
 
     chatterbox = next((m for m in usable if family(m) == "chatterbox"), None)
     qwen = next((m for m in usable if family(m) == "qwen3_tts"), None)
+    if lang != "auto" and speaks(qwen) and kept_accent(lang, clone_meta, accent):
+        return qwen
     if clone_meta is not None and lang != "auto" and speaks(chatterbox):
         from_qwen = bool(clone_meta.get("speech")) and family(clone_meta.get("model_id")) == "qwen3_tts"
         if not from_qwen:

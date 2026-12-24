@@ -233,7 +233,8 @@ export function waysFor(model: ModelInfo | undefined, hasEarlier: boolean): Way[
   return out
 }
 
-/** Die Bildszene direkt davor (Ziel von „Anschluss an“, wie studio._resolve_chain_markers) */
+/** Die Bildszene direkt davor (Ziel von „Anschluss an“, wie studio._resolve_chain_markers, und von „Gleicher Ort“,
+ *  studio.scene_before) */
 export function sceneBefore(p: StudioProject, s: StudioScene): StudioScene | undefined {
   return p.scenes.filter((x) => x.lane === 'video' && x.id !== s.id && x.start < s.start)
     .sort((a, b) => b.start - a.start)[0]

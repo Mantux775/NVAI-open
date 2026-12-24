@@ -13,8 +13,9 @@ type Rect = { x0: number; y0: number; x1: number; y1: number }
 
 /** Suchbereiche: Bildnummer -> [x0, y0, x1, y1] in Pixeln des Videos */
 export type PrintBoxes = Record<string, number[]>
-/** Eine Einstellung aus dem letzten Lauf (meta.text_restore.shot_list): Bilder a bis b-1 */
-export type PrintShot = { a: number; b: number; found: number; kept: boolean; box: boolean }
+/** Eine Einstellung aus dem letzten Lauf (meta.text_restore.shot_list): Bilder a bis b-1; fit = wie gut der Druck passt
+ *  (1 = genau; fehlt bei Läufen vor dem 24.12.2026) */
+export type PrintShot = { a: number; b: number; found: number; kept: boolean; box: boolean; fit?: number | null }
 export type PrintReplace = 'label' | 'print only' | 'whole area'
 /** Das Video, auf dem die Suchbereiche gezogen werden; Maße und Bildrate aus seinen Metadaten */
 export interface PrintVideo { url: string; width?: number; height?: number; fps?: number; frames?: number }
@@ -50,11 +51,16 @@ export function printMissing(shots: PrintShot[], boxes: PrintBoxes): PrintShot[]
     && !Object.keys(boxes).some((f) => Number(f) >= x.a && Number(f) < x.b))
 }
 
-/** Zustand einer Einstellung: unverändert (der Clip zeichnet den Druck schon richtig), gefunden, nur teils, nicht */
+/** Darunter ist ein Fund unsicher: In den Messungen passten falsche Stellen (Wand, Haar, Bademantel) mit höchstens 0,62,
+ *  richtige meist über 0,7 (wie SURE in ptr_core) */
+const SURE_FIT = 0.6
+
+/** Zustand einer Einstellung: unverändert (der Clip zeichnet den Druck schon richtig), gefunden, unsicher (passt schwach
+ *  oder nur in Teilen), nicht */
 function shotState(s: PrintShot): 'kept' | 'found' | 'weak' | 'miss' {
   if (s.kept) return 'kept'
   if (s.found <= 0) return 'miss'
-  return s.found < 0.5 * (s.b - s.a) ? 'weak' : 'found'
+  return s.found < 0.5 * (s.b - s.a) || (s.fit ?? 1) < SURE_FIT ? 'weak' : 'found'
 }
 
 /** Das Etikett auf der Vorlage als Rechteck aufziehen; beim Loslassen wird daraus eine Maske (PNG) hochgeladen */
@@ -151,7 +157,7 @@ export function LabelRect({ src, maskId, onMask, folder }: {
   )
 }
 
-/** Leiste über dem Video: je Einstellung des letzten Laufs ein Abschnitt (grün gefunden, orange nur teils, rot nicht
+/** Leiste über dem Video: je Einstellung des letzten Laufs ein Abschnitt (grün gefunden, orange unsicher, rot nicht
  *  gefunden, grau unverändert); ein Klick springt in die Mitte der Einstellung */
 function ShotStrip({ shots, total, frame, onSeek }: {
   shots: PrintShot[]; total: number; frame: number; onSeek: (f: number) => void
@@ -161,9 +167,11 @@ function ShotStrip({ shots, total, frame, onSeek }: {
     <div className="print-shots" role="group" aria-label={t('Einstellungen', 'Shots')}>
       {shots.map((s, i) => {
         const st = shotState(s)
+        const found = t(`gefunden in ${s.found} von ${s.b - s.a} Bildern`, `found in ${s.found} of ${s.b - s.a} frames`)
+          + (typeof s.fit === 'number' ? t(`, Passung ${decimal(s.fit.toFixed(2))}`, `, fit ${decimal(s.fit.toFixed(2))}`) : '')
         const label = st === 'kept' ? t('unverändert: der Clip zeichnet den Druck schon richtig', 'left as it is: the clip already draws the print right')
-          : st === 'found' ? t(`gefunden in ${s.found} von ${s.b - s.a} Bildern`, `found in ${s.found} of ${s.b - s.a} frames`)
-            : st === 'weak' ? t(`nur in ${s.found} von ${s.b - s.a} Bildern gefunden`, `found in only ${s.found} of ${s.b - s.a} frames`)
+          : st === 'found' ? found
+            : st === 'weak' ? t(`unsicher, ${found}`, `unsure, ${found}`)
               : t('nicht gefunden: hier einen Suchbereich ziehen', 'not found: drag a search box here')
         return (
           <button key={`${s.a}-${s.b}`} type="button"
@@ -182,8 +190,8 @@ function ShotStrip({ shots, total, frame, onSeek }: {
 /** Suchbereiche je Einstellung (seit 3.12.2026): ein Bild des Videos wählen und ein grobes Rechteck um das Produkt
  *  ziehen. Für kleine Produkte neben einem Gesicht, die die Suche nicht oder an der falschen Stelle findet. Ein Bild
  *  der Einstellung genügt; die Bildnummer kommt aus der Zeit im Video und seiner Bildrate. Das gefundene Etikett muss
- *  0,3- bis 2,5-mal so groß sein wie das Rechteck (ptr_core, gegen einen winzigen Treffer aufs Logo): grob, aber nicht
- *  viel größer als das Dreifache des Etiketts. In der schmalen Spalte ist das Produkt klein, darum „Groß ziehen“. */
+ *  0,15- bis 2,5-mal so groß sein wie das Rechteck (ptr_core, gegen einen winzigen Treffer aufs Logo): grob, aber nicht
+ *  viel größer als das Sechsfache des Etiketts. In der schmalen Spalte ist das Produkt klein, darum „Groß ziehen“. */
 export function SearchBoxes({ video, boxes, onChange, shots = [] }: {
   video: PrintVideo; boxes: PrintBoxes; onChange: (b: PrintBoxes) => void; shots?: PrintShot[]
 }) {
@@ -210,11 +218,11 @@ export function SearchBoxes({ video, boxes, onChange, shots = [] }: {
     const v = vid.current
     if (v && v.readyState >= 1) v.currentTime = (ff + 0.5) / fps
   }
-  // erster Halt: die erste Einstellung ohne Fund und ohne Suchbereich, sonst der Anfang; ist die Länge noch
-  // unbekannt (Metadaten ohne Bildzahl), holt das Laden des Videos den Sprung nach
+  // erster Halt: die erste Einstellung ohne Fund und ohne Suchbereich, dann die erste unsichere, sonst der Anfang; ist
+  // die Länge noch unbekannt (Metadaten ohne Bildzahl), holt das Laden des Videos den Sprung nach
   const target = useRef<number | null>(null)
   useEffect(() => {
-    const miss = shots.find((s) => shotState(s) === 'miss' && !s.box)
+    const miss = shots.find((s) => shotState(s) === 'miss' && !s.box) ?? shots.find((s) => shotState(s) === 'weak' && !s.box)
     target.current = miss ? Math.floor((miss.a + miss.b - 1) / 2) : null
     if (target.current !== null) seek(target.current)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -241,8 +249,8 @@ export function SearchBoxes({ video, boxes, onChange, shots = [] }: {
   } : { display: 'none' }
   const entries = Object.entries(boxes).sort((a, b) => Number(a[0]) - Number(b[0]))
   const secs = (f: number) => decimal((f / fps).toFixed(2))
-  const hint = t('Ein Bild der Einstellung wählen und ein Rechteck um das Produkt ziehen: grob, aber höchstens etwa dreimal so groß wie das Etikett. Eines je Einstellung.',
-    'Pick a frame of the shot and drag a rectangle around the product: rough, but at most about three times the size of the label. One per shot.')
+  const hint = t('Ein Bild der Einstellung wählen und ein grobes Rechteck um das Produkt ziehen, höchstens etwa sechsmal so groß wie das Etikett. Eines je Einstellung.',
+    'Pick a frame of the shot and drag a rough rectangle around the product, at most about six times the size of the label. One per shot.')
   const editor = (large: boolean) => (
     <div className={`print-rect-wrap${large ? ' large' : ''}`}>
       {shots.length > 1 && <ShotStrip shots={shots} total={total} frame={frame} onSeek={seek} />}
@@ -374,7 +382,7 @@ export function PrintOptions({ replace, soften, onReplace, onSoften }: {
   )
 }
 
-/** Tipps für das beste Ergebnis (gemessen am 2. und 3.12.2026, notizen/video.md) */
+/** Tipps für das beste Ergebnis (gemessen am 2., 3. und 24.12.2026, notizen/video.md) */
 export function PrintTips() {
   return (
     <details className="print-tips">
@@ -384,8 +392,8 @@ export function PrintTips() {
           'Reference: the same product side, sharp and straight on. A packshot on a plain background needs no mark; for a photo, drag a rectangle around all the print.')}</li>
         <li>{t('Erst ohne Suchbereich rechnen. Danach zeigt die Leiste über dem Video je Einstellung, ob der Druck gefunden wurde; nur wo nicht (rot), ein grobes Rechteck um das Produkt ziehen und neu rechnen.',
           'Run it without a search box first. Afterwards the bar above the video shows per shot whether the print was found; only where it was not (red), drag a rough rectangle around the product and run it again.')}</li>
-        <li>{t('Kleine Produkte neben einem Gesicht (rund 60 px) gleich mit Suchbereich: sonst sucht es Minuten und kann die Wange oder eine Wand nehmen. Mit Suchbereich in rund 25 s.',
-          'Small products next to a face (about 60 px) with a search box right away: otherwise the search takes minutes and may take a cheek or a wall. With a search box in about 25 s.')}</li>
+        <li>{t('Kleine Produkte neben einem Gesicht findet die Suche am sichersten, wenn dasselbe Produkt in einer anderen Einstellung groß zu sehen ist: Dann sucht sie es so, wie das Video es zeichnet. Ohne eine solche Einstellung gleich einen Suchbereich ziehen.',
+          'Small products next to a face are found most reliably when the same product is seen large in another shot: the search then looks for it the way the video draws it. Without such a shot, draw a search box right away.')}</li>
         <li>{t('Dreht sich das Etikett um mehr als etwa 30°, braucht diese Seite eine eigene Vorlage. Nahaufnahmen, in denen das Video den Druck schon richtig zeichnet, bleiben unverändert.',
           'If the label turns by more than about 30°, that side needs its own reference. Close-ups in which the video already draws the print right stay as they are.')}</li>
         <li>{t('„Verfolgung ansehen“ zeigt grün, wo der Druck sitzt, orange, wo es unsicher war, hellblau die Suchbereiche.',
@@ -423,8 +431,8 @@ export function PrintResult({ info }: { info?: PrintInfo | null }) {
       )}
       {weak.length > 0 && (
         <span className="muted">
-          {t(`Nur teils gefunden in Bild ${weak.map(range).join(', ')}: in der Verfolgung prüfen.`,
-            `Found only in part in frames ${weak.map(range).join(', ')}: check the tracking.`)}
+          {t(`Unsicher in Bild ${weak.map(range).join(', ')}: in der Verfolgung prüfen. Sitzt der Druck falsch, dort einen Suchbereich ziehen und neu rechnen.`,
+            `Unsure in frames ${weak.map(range).join(', ')}: check the tracking. If the print sits in the wrong place, drag a search box there and run it again.`)}
         </span>
       )}
       {track && (
@@ -519,7 +527,7 @@ export function PrintRestorePanel({ images, refId, onRef, maskId, onMask, onUplo
         <button type="button" className="btn primary" disabled={busy || !refId} onClick={onRun}>
           🏷️ {t('Druck wiederherstellen', 'Restore the print')}
         </button>
-        <span className="muted small">{t('rund 2 min je 5 s Video in 720p', 'about 2 min per 5 s of 720p video')}</span>
+        <span className="muted small">{t('rund 1 min je 5 s Video in 720p', 'about 1 min per 5 s of 720p video')}</span>
       </div>
     </div>
   )

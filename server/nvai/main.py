@@ -6,6 +6,7 @@ import contextlib
 import hashlib
 import hmac
 import ipaddress
+import json
 import re
 import shutil
 import signal
@@ -28,7 +29,7 @@ from starlette.routing import Route
 import httpx
 
 from . import __version__, civitai, comfy, config, db, folders, hfsearch, i18n, imagesize, jobs, loras, mesh_workers, registry, report, studio, wizard, hardware
-from . import card_facts, cast, failure, scene_values, styles, video_stills
+from . import card_facts, cast, clip_info, failure, scene_values, styles, video_stills
 from . import estimate
 from . import setup_assistant
 from . import scenario
@@ -252,6 +253,10 @@ API_FEATURES = [
                          # POST /api/setup/runtime (umstellen), PUT /api/setup {"later": true} (1.9.15)
     "minimax_refine",    # MiniMax H3 „Bestes Bild“: quality "refine" (features.refine), zwei Durchgänge mit NVIDIAs Refiner;
                          # POST /api/video/finalize (Auftrag video_finalize), auch …/studio/projects/{pid}/finalize (1.9.15)
+    "voice_accent",      # Stimme aus einer Aufnahme: accent keep|remove (Sprecherstimme, sprechendes Foto, Studio); Aufnahmen aus
+                         # dem Rekorder tragen Text und Sprache (POST /api/upload mit said und language, meta.recorded) (1.10.1)
+    "upload_made",       # Womit ein hochgeladener Clip gerechnet ist: Feld „made“ (JSON) an POST /api/upload, nachträglich
+                         # POST /api/assets/{id}/made; das Studio zeigt es neben dem Clip-Namen (1.10.1)
 ]
 
 
@@ -1393,7 +1398,7 @@ async def generate_talking_photo(req: TalkingPhotoRequest) -> Job:
     else:
         # Mit Text spricht erst die Sprecherstimme: seit 1.8.1 vorab geprüft wie /api/generate/speech (vorher scheiterte
         # der Auftrag erst nach der Warteschlange)
-        _check_speech(req.language, req.speech_model_id, req.voice_asset_id, req.voice)
+        _check_speech(req.language, req.speech_model_id, req.voice_asset_id, req.voice, req.accent)
     from . import talkinghead
     photo = db.asset_file(image.filename)
     if photo is None or not talkinghead.photo_readable(photo):
@@ -1594,7 +1599,7 @@ async def generate_audio(req: GenerateAudioRequest) -> Job:
     return await jobs.submit("txt2audio", p)
 
 
-def _check_speech(language: str | None, model_id: str | None, voice_asset_id: str | None, voice: str) -> str:
+def _check_speech(language: str | None, model_id: str | None, voice_asset_id: str | None, voice: str, accent: str = "keep") -> str:
     """Prüft vorab, ob ein Sprachmodell den Auftrag sprechen kann, und gibt seine ID zurück (seit 1.9.8 gewählt nach
     Sprache und Stimme, registry.pick_speech_model: Türkisch und Stimmen aus echten Aufnahmen mit Chatterbox)."""
     clone_meta: dict[str, Any] | None = None
@@ -1604,7 +1609,7 @@ def _check_speech(language: str | None, model_id: str | None, voice_asset_id: st
             raise HTTPException(404, t(f"Aufnahme nicht gefunden: {voice_asset_id}",
                                        f"Recording not found: {voice_asset_id}"))
         clone_meta = {**(ref.meta or {}), "model_id": ref.model_id}
-    mid = registry.pick_speech_model(language, model_id, clone_meta, bool((voice or "").strip()))
+    mid = registry.pick_speech_model(language, model_id, clone_meta, bool((voice or "").strip()), accent)
     entry = registry.get_entry(mid) if mid else None
     if entry is None or entry.get("kind") != "speech":
         raise HTTPException(409, t("Kein Sprachmodell installiert. Unter „Modelle“ Qwen3-TTS (Stimme aus einer "
@@ -1627,7 +1632,7 @@ def _check_speech(language: str | None, model_id: str | None, voice_asset_id: st
 async def generate_speech(req: GenerateSpeechRequest) -> Job:
     """Sprecherstimme (seit 0.5.21): Text zu Sprache mit Qwen3-TTS (Stimme aus einer Beschreibung oder Aufnahme) oder
     seit 1.9.8 Chatterbox (Stimme aus einer Aufnahme in 19 Sprachen, mehrere Takes, der beste zuerst)."""
-    model_id = _check_speech(req.language, req.model_id, req.voice_asset_id, req.voice)
+    model_id = _check_speech(req.language, req.model_id, req.voice_asset_id, req.voice, req.accent)
     params = _job_params(req)
     params["model_id"] = model_id  # die Wahl festhalten: Verlauf und „Wiederholen“ zeigen, welches Modell sprach
     return await jobs.submit("tts", params)
@@ -1878,12 +1883,14 @@ async def get_job_assets(job_id: str) -> list[Asset]:
 
 @app.get("/api/assets", response_model=list[Asset])
 async def get_assets(kind: str | None = None, limit: int = 100, offset: int = 0, media: str | None = None,
-                     q: str | None = None, folder: str | None = None, present: bool = False) -> list[Asset]:
+                     q: str | None = None, folder: str | None = None, present: bool = False,
+                     recorded: bool = False) -> list[Asset]:
     """Verlauf, neueste zuerst; `media` (image|video|audio|all) nimmt Uploads nach Endung dazu, `q` sucht in allen
     Assets (Prompt, Dateiname, Angaben). Das Material des Studios lädt so je 100 und sucht über alles. `folder`: nur
     dieser Ordner (leer = oberste Ebene, Studio/<Projekt> = ein Projektordner); ohne die Angabe alle. `present`: nur
-    Einträge, deren Datei es noch gibt; sonst steht an den anderen `missing` (seit 1.9.16)."""
-    where = dict(kind=kind, media=media, query=q, folder=folder)
+    Einträge, deren Datei es noch gibt; sonst steht an den anderen `missing` (seit 1.9.16). `recorded`: nur im Rekorder
+    aufgenommene Stimmen (seit 1.10.1)."""
+    where = dict(kind=kind, media=media, query=q, folder=folder, recorded=recorded)
     limit, offset = max(1, limit), max(0, offset)
     if present:
         return await asyncio.to_thread(lambda: db.present_assets(limit, offset, **where))
@@ -2012,9 +2019,13 @@ async def _measured(asset: Asset) -> Asset:
 
 
 @app.post("/api/upload", response_model=Asset)
-async def upload(file: UploadFile, folder: str = Form("")) -> Asset:
+async def upload(file: UploadFile, folder: str = Form(""), made: str = Form(""), said: str = Form(""),
+                 language: str = Form("")) -> Asset:
     """Bild-Upload -- Grundlage fuer den spaeteren Bild-zu-3D-Pfad. `folder`: ein Projektordner (Studio/<Name>),
-    in dem das Material des Studios gerade steht; ohne die Angabe die oberste Ebene."""
+    in dem das Material des Studios gerade steht; ohne die Angabe die oberste Ebene. `made` (seit 1.10.1): JSON mit dem,
+    womit ein anderes Programm den Clip gerechnet hat (siehe clip_info.clean). `said` und `language` (seit 1.10.1): Text und
+    Sprache einer Stimmaufnahme aus dem Rekorder; daran erkennt die App eigene Aufnahmen (meta.recorded)."""
+    info = _made(made) if made.strip() else None  # vor dem Kopieren: Ein Tippfehler lässt keine halbe Sache liegen
     config.ensure_dirs()
     suffix = Path(file.filename or "upload.png").suffix or ".png"
     folder = folder.replace("\\", "/").strip("/")
@@ -2038,12 +2049,37 @@ async def upload(file: UploadFile, folder: str = Form("")) -> Asset:
     except OSError as exc:
         raise HTTPException(507, t(f"Die Datei ließ sich nicht speichern: {exc.strerror or exc}",
                                    f"The file could not be saved: {exc.strerror or exc}")) from exc
-    asset = await _measured(db.create_asset(kind="upload", filename=name, meta={"original_name": file.filename}))
+    asset = await _measured(db.create_asset(kind="upload", filename=name,
+                                            meta={"original_name": file.filename, **({"made": info} if info else {}),
+                                                  **({"recorded": {"said": said.strip()[:2000], "language": language.strip()[:5]}}
+                                                     if said.strip() else {})}))
     jobs.publish({"type": "assets.changed"})
     # MKV, MOV, AVI …: Vorschau für den Browser; ebenso MP4 und WebM, deren Zeitachse erst später beginnt
     if suffix.lower() in studio.NO_BROWSER or (asset.meta or {}).get("start"):
         asyncio.create_task(studio.make_preview(asset.id))
     return asset
+
+
+def _made(raw: Any) -> dict[str, Any]:
+    """Angaben „made“ prüfen; Text ist JSON."""
+    try:
+        return clip_info.clean(json.loads(raw) if isinstance(raw, str) else raw)
+    except ValueError as exc:
+        raise HTTPException(422, t("„made“ ist kein JSON-Objekt.", '"made" is not a JSON object.')) from exc
+
+
+@app.post("/api/assets/{asset_id}/made", response_model=Asset)
+async def asset_made(asset_id: str, body: dict[str, Any]) -> Asset:
+    """Nachtragen, womit ein hochgeladener Clip gerechnet ist (seit 1.10.1); {} nimmt die Angaben zurück."""
+    asset = db.get_asset(asset_id)
+    if asset is None:
+        raise HTTPException(404, t("Asset nicht gefunden", "Asset not found"))
+    if asset.kind != "upload":
+        raise HTTPException(422, t("Was NVAI-open selbst gerechnet hat, trägt seine Angaben schon.",
+                                   "What NVAI-open rendered itself already carries its details."))
+    done = db.update_asset_meta(asset_id, {"made": _made(body)})
+    jobs.publish({"type": "assets.changed"})
+    return done or asset
 
 
 @app.post("/api/assets/{asset_id}/preview")

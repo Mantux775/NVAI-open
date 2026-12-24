@@ -17,7 +17,7 @@ import { isLookLora, loraShort, sceneModel, sceneNum, sceneTitle } from '../flow
 import { t } from '../i18n'
 import { Field, PickFirst, StrengthInput, recordingsOf, useVoiceSource, type VoiceSource } from './fields'
 import { CardLibrary } from '../components/CardLibrary'
-import { VoiceInput } from '../components/VoiceRecorder'
+import { ownRecordingsOf, VoiceSample } from './VoiceSample'
 import { KINDS, KIND_ONE, viewsOf } from './SceneCast'
 import { Section } from './Section'
 import { SongPanel } from './Song'
@@ -415,11 +415,12 @@ function CardEditor({ p, c, models, onCommand, onShowModels, onOpenCast, onClose
   useEffect(() => { box.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [varying])
   const update = (fields: Record<string, unknown>) => onCommand('character.update', { id: c.id, ...fields })
   const voiceScenes = p.scenes.filter((x) => x.lane === 'voice')
-  const recordings = recordingsOf(p)
+  const own = ownRecordingsOf(p).map((r) => r.id)
   // Eine Sprecher-Szene dieser Figur ist die naheliegende Vorlage, sonst wählt der Nutzer selbst
   const mine = voiceScenes.filter((x) => x.params?.character === c.id)
   const voice = useVoiceSource(c.id, { voice_from: c.voice_from, voice_asset_id: c.voice_asset_id, voice_text: c.voice_text },
-    { scene: (mine.length === 1 ? mine : voiceScenes).map((x) => x.id), asset: recordings.map(([id]) => id) }, (fields) => update({ ...fields }))
+    { scene: (mine.length === 1 ? mine : voiceScenes).map((x) => x.id), record: own, asset: recordingsOf(p).map(([id]) => id).filter((id) => !own.includes(id)) },
+    (fields) => update({ ...fields }))
   const source = voice.source
   const kind = c.kind ?? 'person'
   const pictures = (c.images ?? []).length > 0
@@ -476,8 +477,9 @@ function CardEditor({ p, c, models, onCommand, onShowModels, onOpenCast, onClose
             <span>{t('Stimme', 'Voice')}</span>
             <select value={source} onChange={(e) => voice.choose(e.target.value as VoiceSource)}>
               <option value="describe">{t('beschreiben', 'describe')}</option>
-              <option value="scene" disabled={voiceScenes.length === 0}>{t('wie der Take einer Sprecher-Szene …', 'like the take of a voice scene …')}</option>
+              <option value="record">{t('selbst aufnehmen', 'record it yourself')}</option>
               <option value="asset">{t('aus einer Aufnahme', 'from a recording')}</option>
+              <option value="scene" disabled={voiceScenes.length === 0}>{t('wie der Take einer Sprecher-Szene …', 'like the take of a voice scene …')}</option>
             </select>
           </label>
           <label className="st-field">
@@ -504,26 +506,9 @@ function CardEditor({ p, c, models, onCommand, onShowModels, onOpenCast, onClose
               'Its chosen take sets the voice for all of the character\'s lines; without a take it is generated first (from the description).')}</span>
           </label>
         )}
-        {source === 'asset' && (
-          <>
-            <VoiceInput language={c.language || 'auto'} folder={p.folder}
-              onAsset={(a, said) => update({ voice_from: null, voice_asset_id: a.id, voice_text: said })} />
-            {recordings.length > 0 && (
-              <label className="st-field">
-                <span>{t('Aufnahme', 'Recording')}</span>
-                <select value={c.voice_asset_id ?? ''} onChange={(e) => voice.pickRecording(e.target.value)}>
-                  <PickFirst show={voice.open} />
-                  {recordings.map(([id, a]) => (
-                    <option key={id} value={id}>{a.kind === 'video' ? '▶ ' : '♪ '}{(a.prompt || a.name || id).slice(0, 50)}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <Field label={t('Was darin gesagt wird (optional)', 'What is said in it (optional)')} value={c.voice_text} area rows={2}
-              placeholder={t('wortgenau; dann auch Sprechweise und Betonung, sonst nur der Stimmklang',
-                'word for word; then also the way of speaking, otherwise only the sound of the voice')}
-              onCommit={(v) => update({ voice_text: v })} />
-          </>
+        {(source === 'record' || source === 'asset') && (
+          <VoiceSample p={p} models={models} source={source} now={c} open={voice.open} onPick={voice.pickRecording}
+            onChange={(fields) => update({ ...(fields.voice_asset_id ? { voice_from: null } : {}), ...fields })} />
         )}
         <p className="muted small">
           {t('Sprecher-Szenen wählen die Figur unter „Stimme“. Eine Videoszene mit „Ton aus Sprecher-Szene“ spricht deren Satz mit den Lippen.',
