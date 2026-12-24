@@ -177,6 +177,8 @@ MiniMax H3 makes picture and sound in one go. On NVIDIA RTX 30/40/50 NVAI-open c
 | **Best picture**, both passes in one go | 1920&nbsp;×&nbsp;1056 | 6:35 min | the finished shot: finer skin, teeth, hair and fabric |
 | **Finalize** | 1920&nbsp;×&nbsp;1056 | about 4:20 min more | the clip you keep: finer still, lips and sound stay |
 
+![The same face at the same moment: on the left a single pass at 1344 × 768, on the right the best picture at 1920 × 1056](docs/images/minimax-best-picture.jpg)
+
 **The start image matters most:** a sharp one with a large face. Settings cannot make up for it: more steps, CFG or the full 33B model brought nothing visible.
 
 <details><summary><kbd>&nbsp;Good to know&nbsp;▾&nbsp;</kbd></summary>
@@ -677,6 +679,8 @@ MiniMax H3 macht Bild und Ton in einem. Auf NVIDIA RTX 30/40/50 rechnet NVAI-ope
 | **⇧ Final** aus dem Entwurf | 1920&nbsp;×&nbsp;1056 | rund 2:40 min dazu | genau dieser Clip, scharf |
 | **Bestes Bild**, beide Durchgänge in einem | 1920&nbsp;×&nbsp;1056 | 6:35 min | die fertige Einstellung: feinere Haut, Zähne, Haare und Stoffe |
 | **Finalisieren** | 1920&nbsp;×&nbsp;1056 | rund 4:20 min dazu | der Clip, den du behältst: noch feiner, Lippen und Ton bleiben |
+
+![Dasselbe Gesicht im selben Moment: links ein einzelner Durchgang in 1344 × 768, rechts das beste Bild in 1920 × 1056](docs/images/minimax-best-picture-de.jpg)
 
 **Am wichtigsten ist das Startbild:** scharf und mit großem Gesicht. Einstellungen ersetzen es nicht: Mehr Schritte, CFG oder das volle 33-Mrd.-Modell brachten nichts Sichtbares.
 
