@@ -1,6 +1,6 @@
 # Photos for a character card
 
-*Deutsch: [de/CHARAKTERKARTE_FOTOS.md](de/CHARAKTERKARTE_FOTOS.md)*
+*Deutsch: [de/CHARAKTERKARTE_FOTOS.md](de/CHARAKTERKARTE_FOTOS.md) · Türkçe: [tr/KARAKTER_KARTI_FOTOGRAFLARI.md](tr/KARAKTER_KARTI_FOTOGRAFLARI.md)*
 
 A [character card](CHARACTER_CARDS.md) keeps a person the same in every scene. It is only as good as the photo it starts
 from: the face in every picture and every video comes from there. A phone, a window and ten minutes are enough. Everything

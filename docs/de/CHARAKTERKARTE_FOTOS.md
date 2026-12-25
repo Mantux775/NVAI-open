@@ -1,6 +1,6 @@
 # Fotos für eine Charakterkarte
 
-*English: [../CHARACTER_CARD_PHOTOS.md](../CHARACTER_CARD_PHOTOS.md)*
+*English: [../CHARACTER_CARD_PHOTOS.md](../CHARACTER_CARD_PHOTOS.md) · Türkçe: [../tr/KARAKTER_KARTI_FOTOGRAFLARI.md](../tr/KARAKTER_KARTI_FOTOGRAFLARI.md)*
 
 Eine [Charakterkarte](CHARAKTERKARTEN.md) hält eine Person in jeder Szene gleich. Sie ist nur so gut wie das Foto, mit dem
 sie anfängt: Das Gesicht in jedem Bild und jedem Video kommt von dort. Ein Handy, ein Fenster und zehn Minuten genügen.
