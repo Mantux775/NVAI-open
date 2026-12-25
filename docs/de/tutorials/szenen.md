@@ -17,7 +17,7 @@ deinem eigenen Computer.
 
 ## Was du brauchst
 
-- **NVAI-open ab 1.10.1.**
+- **NVAI-open ab 1.10.1.** Zum ersten Mal hier? [Der kleine Rundgang](rundgang.md) zeigt dir zuerst alles.
 - **Einen Film im Studio** mit mindestens einer Szene. Noch keinen? [Von Fotos zum Trickfilm](../TRICKFILM.md) zeigt, wie
   dieser hier entstanden ist.
 - **Die Modelle** FLUX 3 Image Klein für das Startbild, LTX-2.5 für die Clips, Qwen3-TTS für die Stimme und Stable Audio 3 für

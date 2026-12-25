@@ -147,7 +147,7 @@ December 2026: NVAI-open 1.10.1 for Windows ([release notes](https://github.com/
 - **Your own voice as the narrator** (1.10.1): "record it yourself" shows you a text to read aloud, in 22 languages. After that every line sounds like you, with your accent or without it. [Narrator voice](docs/STUDIO.md#narrator-voice)
 - **The next scene in the same room** (1.10.1): one tick, and the start image goes on from the last picture. Room, people and light stay, only who is new joins them. [Tutorial with video](docs/tutorials/scenes.md)
 - **The real print back on a product** (1.10.1): label and logo sit right in all ten shots of our test clip, after under 2 instead of 13 minutes, on the processor alone. [How it works](docs/MODELS.md#restoring-melted-product-print-since-130)
-- **Tutorials** (1.10.1): the first one adds a new scene to a finished film, with a video and many pictures, from the right-click to the export. More will follow. [Start here](docs/tutorials/README.md)
+- **Tutorials** (1.10.1): a quick tour through every room, and a new scene for a finished film, each with a short video and many pictures. More will follow. [Start here](docs/tutorials/README.md)
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
 - **1080p clips much faster** (1.10.0): 5 s at 1920 × 1088 from a start image, LTX-2.5 in best quality, in 4 instead of 5 to 13 minutes on an RTX 5060 Ti with 16 GB; cards with 8 and 12 GB gain as well. [Times](docs/SETTINGS.md#video)
@@ -463,12 +463,13 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 ## Video
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=FlT0-Pr_qVE"><img src="docs/images/tutorial-scenes-video.jpg" width="480" alt="YouTube: tutorial, add a new scene to your film in the NVAI Studio"></a>
+  <a href="https://www.youtube.com/watch?v=n_5TX-D3pu0"><img src="docs/images/tutorial-tour-video.jpg" width="400" alt="YouTube: tutorial, a quick tour through NVAI-open"></a>
+  <a href="https://www.youtube.com/watch?v=FlT0-Pr_qVE"><img src="docs/images/tutorial-scenes-video.jpg" width="400" alt="YouTube: tutorial, add a new scene to your film in the NVAI Studio"></a>
 </p>
 
-<p align="center">Tutorial: a new scene for a finished film, from the right-click to the export, told in the maker's own voice, on YouTube (<a href="docs/tutorials/scenes.md">step by step with pictures</a>).<br>
-Tutorial: eine neue Szene für einen fertigen Film, vom Rechtsklick bis zum Export, erzählt mit der eigenen Stimme, auf YouTube (<a href="docs/de/tutorials/szenen.md">Schritt für Schritt mit Bildern</a>).<br>
-<a href="https://www.youtube.com/watch?v=FlT0-Pr_qVE">youtube.com/watch?v=FlT0-Pr_qVE</a></p>
+<p align="center">Tutorials on YouTube, told in the maker's own voice: a quick tour through every room (<a href="docs/tutorials/tour.md">with pictures</a>), and a new scene for a finished film (<a href="docs/tutorials/scenes.md">with pictures</a>).<br>
+Tutorials auf YouTube, erzählt mit der eigenen Stimme: ein Rundgang durch alle Räume (<a href="docs/de/tutorials/rundgang.md">mit Bildern</a>) und eine neue Szene für einen fertigen Film (<a href="docs/de/tutorials/szenen.md">mit Bildern</a>).<br>
+<a href="https://www.youtube.com/watch?v=n_5TX-D3pu0">youtube.com/watch?v=n_5TX-D3pu0</a> · <a href="https://www.youtube.com/watch?v=FlT0-Pr_qVE">youtube.com/watch?v=FlT0-Pr_qVE</a></p>
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=lEfmMvQorj8"><img src="https://i.ytimg.com/vi/lEfmMvQorj8/maxresdefault.jpg" width="480" alt="YouTube: Hanging Eleven, a music video made in the NVAI Studio, a guitarist with goggles plays a red guitar on the front of a rusty truck in the desert"></a>
@@ -672,7 +673,7 @@ Dezember 2026: NVAI-open 1.10.1 für Windows ([Release-Notizen](https://github.c
 - **Deine eigene Stimme als Erzähler** (1.10.1): „selbst aufnehmen“ zeigt dir einen Text zum Vorlesen, in 22 Sprachen. Danach klingt jeder Satz nach dir, mit deinem Akzent oder ohne. [Sprecherstimme](docs/de/STUDIO.md#sprecherstimme)
 - **Die nächste Szene im selben Raum** (1.10.1): ein Haken, und das Startbild geht vom letzten Bild aus weiter. Raum, Personen und Licht bleiben, nur wer neu ist, kommt dazu. [Tutorial mit Video](docs/de/tutorials/szenen.md)
 - **Der echte Druck zurück aufs Produkt** (1.10.1): Etikett und Logo sitzen in allen zehn Einstellungen unseres Testclips, nach unter 2 statt 13 Minuten. [So geht’s](docs/de/MODELLE.md#zerlaufenen-produktdruck-wiederherstellen-seit-130)
-- **Tutorials** (1.10.1): Das erste setzt eine neue Szene in einen fertigen Film, mit Video und vielen Bildern, vom Rechtsklick bis zum Export. Weitere folgen. [Hier anfangen](docs/de/tutorials/README.md)
+- **Tutorials** (1.10.1): ein Rundgang durch alle Räume und eine neue Szene für einen fertigen Film, jeweils mit kurzem Video und vielen Bildern. Weitere folgen. [Hier anfangen](docs/de/tutorials/README.md)
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
 - **1080p-Clips viel schneller** (1.10.0): 5 s in 1920 × 1088 aus einem Startbild, LTX-2.5 in höchster Qualität, in 4 statt 5 bis 13 Minuten auf einer RTX 5060 Ti mit 16 GB; auch Karten mit 8 und 12 GB gewinnen. [Zeiten](docs/de/EINSTELLUNGEN.md#video)

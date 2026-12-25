@@ -11,6 +11,7 @@ account, [that takes five minutes, once](../HUGGINGFACE.md).
 
 | | |
 |---|---|
+| <a href="tour.md"><img src="../images/tutorial-tour-card.jpg" width="360" alt="The Studio of NVAI-open: a mother reads a book to her two children, below it the timeline"></a> | **[A quick tour: where is what](tour.md)**<br><br>The best place to start. You see every room of NVAI-open once, and on the way you make your first picture.<br><br>[Video on YouTube](https://www.youtube.com/watch?v=n_5TX-D3pu0) (under 2 minutes) · *Computing time: about one minute* |
 | <a href="scenes.md"><img src="../images/tutorial-scenes-card.jpg" width="360" alt="Dad tucks his daughter in, the mother and the two children are asleep on the sofa"></a> | **[Scenes: add a new scene to your film](scenes.md)**<br><br>Right-click, write a sentence, click who is in the picture: Dad gets his own scene in a finished fairy tale. You tell the story yourself, in your own voice.<br><br>[Video on YouTube](https://www.youtube.com/watch?v=FlT0-Pr_qVE) (2 minutes) · *Computing time: about 12 minutes* |
 
 More will follow. Is there something you would like to see here? [Tell me](https://github.com/Mantux775/NVAI-open/issues). Or make one

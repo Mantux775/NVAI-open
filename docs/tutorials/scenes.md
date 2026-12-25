@@ -17,7 +17,7 @@ your own computer.
 
 ## What you need
 
-- **NVAI-open 1.10.1** or later.
+- **NVAI-open 1.10.1** or later. New here? [The quick tour](tour.md) shows you around first.
 - **A film in the Studio** with at least one scene. None yet? [From photos to an animated film](../ANIMATED_FILM.md) shows
   how this one was made.
 - **The models** FLUX 3 Image Klein for the start image, LTX-2.5 for the clips, Qwen3-TTS for the voice and Stable Audio 3
