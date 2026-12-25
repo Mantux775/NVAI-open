@@ -17,9 +17,9 @@
 | Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.10.1.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.10.1/NVAI-open-Setup-1.10.1.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
-**New here? The [tutorials](docs/tutorials/README.md)** show you every step, with short videos and many pictures. The first one: [add a new scene to your film](docs/tutorials/scenes.md) ([watch it on YouTube](https://www.youtube.com/watch?v=FlT0-Pr_qVE), 2 minutes).
+**New here? The [tutorials](docs/tutorials/README.md)** show you every step, with short videos and many pictures.
 
-Install, open, pick what you want to make: NVAI-open downloads exactly the models for it, the setup brings everything else along. More models are under "Models", with size, license and time. The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
+The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
 
 ## What you can do
 
@@ -542,9 +542,9 @@ Getestet ist NVAI-open auf meiner eigenen Hardware: Windows mit RTX 5060 Ti (16 
 
 ### Herunterladen und loslegen
 
-Die Downloads für Windows und Mac stehen [oben](#download). Installieren, öffnen, wählen, was du machen willst: NVAI-open lädt genau die Modelle dafür, das Setup bringt alles Weitere mit. Weitere Modelle stehen unter „Modelle“, mit Größe, Lizenz und Zeit. Das Windows-Setup ist nicht signiert: Zeigt Windows „Der Computer wurde durch Windows geschützt“, auf „Weitere Informationen“ und dann „Trotzdem ausführen“ klicken. [Installation im Detail](docs/de/INSTALL.md) · [Voraussetzungen](#voraussetzungen)
+Die Downloads für Windows und Mac stehen [oben](#download). Das Windows-Setup ist nicht signiert: Zeigt Windows „Der Computer wurde durch Windows geschützt“, auf „Weitere Informationen“ und dann „Trotzdem ausführen“ klicken. [Installation im Detail](docs/de/INSTALL.md) · [Voraussetzungen](#voraussetzungen)
 
-**Neu hier? Die [Tutorials](docs/de/tutorials/README.md)** zeigen dir jeden Schritt, mit kurzen Videos und vielen Bildern. Das erste: [eine neue Szene für deinen Film](docs/de/tutorials/szenen.md) ([auf YouTube ansehen](https://www.youtube.com/watch?v=FlT0-Pr_qVE), 2 Minuten, englisch).
+**Neu hier? Die [Tutorials](docs/de/tutorials/README.md)** zeigen dir jeden Schritt, mit kurzen Videos und vielen Bildern.
 
 ### Was geht damit?
 
