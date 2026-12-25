@@ -44,6 +44,7 @@ INCLUDE = [
     ("packaging/public/README.md", "README.md"),
     ("packaging/public/gitignore", ".gitignore"),
     ("packaging/public/gitattributes", ".gitattributes"),
+    ("packaging/public/github", ".github"),  # the page in front of "New issue"
 ]
 # Never copied, wherever they appear.
 SKIP_DIRS = {"__pycache__", ".venv", "node_modules", "dist", "build", "dd", "SourcePackages",

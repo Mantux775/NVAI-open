@@ -1,0 +1,20 @@
+name: "💡 A question or an idea"
+description: Something about the program is unclear, or a feature is missing
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **No videos or pictures are made here.** You create them with the free program on your own PC: [download](https://github.com/Mantux775/NVAI-open#download) · [tutorials](https://github.com/Mantux775/NVAI-open/blob/main/docs/tutorials/README.md)
+
+        Write in your own language if you like.
+  - type: textarea
+    id: text
+    attributes:
+      label: Your question or idea
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Your graphics card and version, if they matter
+      placeholder: "RTX 4070, 12 GB, NVAI-open 1.10.1"

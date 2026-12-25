@@ -1,0 +1,10 @@
+# The page people see before they write a ticket. Blank tickets stay possible on purpose: "Report a problem" in the app opens
+# one with the report already filled in.
+blank_issues_enabled: true
+contact_links:
+  - name: "🎬 I want to make a video, a film or pictures"
+    url: https://github.com/Mantux775/NVAI-open#download
+    about: "No videos are made here on GitHub. Download the free program and create your story on your own PC. · Télécharge le programme · Baixe o programa · Descarga el programa"
+  - name: "▶️ How does it work? Tutorials with video"
+    url: https://github.com/Mantux775/NVAI-open/blob/main/docs/tutorials/README.md
+    about: "Step by step, with short videos and many pictures."

@@ -1,0 +1,46 @@
+name: "🔧 Something does not work"
+description: A problem with the program NVAI-open on your computer
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **No videos or pictures are made here.** You create them with the free program on your own PC: [download](https://github.com/Mantux775/NVAI-open#download) · [tutorials](https://github.com/Mantux775/NVAI-open/blob/main/docs/tutorials/README.md)
+
+        This form is for problems with the program. Write in your own language if you like.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, and what came instead of what you expected? The text of the error message helps most.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of NVAI-open
+      description: It is shown at the top left, next to the logo.
+      placeholder: "1.10.1"
+    validations:
+      required: true
+  - type: input
+    id: card
+    attributes:
+      label: Graphics card and its memory
+      placeholder: "RTX 4070, 12 GB"
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report (optional, but it helps a lot)
+      description: In NVAI-open, "Report a problem" at the top right writes an anonymous report without your prompts. Drag the file in here.
