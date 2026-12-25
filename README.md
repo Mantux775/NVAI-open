@@ -446,6 +446,7 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 - [docs/SETTINGS.md](docs/SETTINGS.md): the best settings for each task, measured, also for AI agents
 - [docs/MODELS.md](docs/MODELS.md): the models in detail, prompt tips, test results
 - [docs/PHOTO_TO_VIDEO.md](docs/PHOTO_TO_VIDEO.md): from a photo to a video, step by step
+- [docs/CHARACTER_CARD_PHOTOS.md](docs/CHARACTER_CARD_PHOTOS.md): how to take the photos for a character card
 - [docs/tutorials/README.md](docs/tutorials/README.md): tutorials with short videos and many pictures, the best place to start
 - [docs/ANIMATED_FILM.md](docs/ANIMATED_FILM.md): from photos of people to a small animated film, step by step with screenshots
 - [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md): a photo that speaks, step by step
@@ -960,6 +961,7 @@ Der Code steht unter der [MIT-Lizenz](LICENSE): Jeder darf damit machen, was er 
 - [docs/de/EINSTELLUNGEN.md](docs/de/EINSTELLUNGEN.md): die besten Einstellungen je Aufgabe, gemessen, auch für KI-Agenten
 - [docs/de/MODELLE.md](docs/de/MODELLE.md): die Modelle im Detail, Prompt-Tipps, Testergebnisse
 - [docs/de/FOTO_ZU_VIDEO.md](docs/de/FOTO_ZU_VIDEO.md): vom Foto zum Video, Schritt für Schritt
+- [docs/de/CHARAKTERKARTE_FOTOS.md](docs/de/CHARAKTERKARTE_FOTOS.md): wie die Fotos für eine Charakterkarte gelingen
 - [docs/de/tutorials/README.md](docs/de/tutorials/README.md): Tutorials mit kurzen Videos und vielen Bildern, der beste Einstieg
 - [docs/de/TRICKFILM.md](docs/de/TRICKFILM.md): von Fotos zum kleinen Trickfilm, Schritt für Schritt mit Bildern
 - [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRECHENDES_FOTO.md): ein Foto, das spricht, Schritt für Schritt

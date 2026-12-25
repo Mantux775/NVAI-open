@@ -33,8 +33,8 @@ so a LoRA and a voice can sit on it.
    | Group | number, who (men, women, mixed, children), age, role |
 
    Gender and age matter most. Without them a father in an animated style easily comes out as a boy.
-2. **A photo, if you have one,** and "Describe from the photo": the model writes down face, hair and the whole outfit
-   (about 10 s). Without a photo describe it yourself, every feature once.
+2. **A photo, if you have one** ([how to take good ones](CHARACTER_CARD_PHOTOS.md)), and "Describe from the photo": the
+   model writes down face, hair and the whole outfit (about 10 s). Without a photo describe it yourself, every feature once.
 3. **Style:** a card follows the style of the project (Studio → project → Look), or gets one of its own.
 4. **Main picture first, large:** several candidates (a person from the thighs up with a large face, a vehicle from the
    front at an angle). Choose one.

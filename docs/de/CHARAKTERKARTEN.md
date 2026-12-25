@@ -35,8 +35,8 @@ und Bilder; jedes Bild behält den Prompt und die Einstellungen, mit denen es en
    | Gruppe | Anzahl, wer (Männer, Frauen, gemischt, Kinder), Alter, Rolle |
 
    Am wichtigsten sind Geschlecht und Alter. Ohne sie wird aus einem Vater im Trickstil leicht ein Junge.
-2. **Ein Foto, wenn es eins gibt,** dazu „Aus dem Foto beschreiben“: Das Modell schreibt Gesicht, Haare und die ganze
-   Kleidung auf (rund 10 s). Ohne Foto selbst beschreiben, jedes Merkmal einmal.
+2. **Ein Foto, wenn es eins gibt** ([so gelingen gute](CHARAKTERKARTE_FOTOS.md)), dazu „Aus dem Foto beschreiben“: Das
+   Modell schreibt Gesicht, Haare und die ganze Kleidung auf (rund 10 s). Ohne Foto selbst beschreiben, jedes Merkmal einmal.
 3. **Stil:** Eine Karte folgt dem Stil des Projekts (Studio → Projekt → Aussehen) oder bekommt einen eigenen.
 4. **Zuerst das Hauptbild, groß:** mehrere Kandidaten (eine Person ab den Oberschenkeln mit großem Gesicht, ein Fahrzeug
    schräg von vorn). Eins wählen.
