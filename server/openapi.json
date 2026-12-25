@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.10.1",
+  "version": "1.11.0",
   "x-api-version": 1
  },
  "paths": {
@@ -5303,6 +5303,101 @@
     }
    }
   },
+  "/api/generate/singing": {
+   "post": {
+    "summary": "Generate Singing",
+    "description": "Gesang mit deiner Stimme (seit 1.11.0, singing.py): ein Lied, neu gesungen mit der Stimme einer Aufnahme. Ist die GPU\nbelegt, 409 gpu_busy (?ignore_busy_gpu=true rechnet trotzdem); nicht, wenn nur neu zu mischen ist.",
+    "operationId": "generate_singing_api_generate_singing_post",
+    "parameters": [
+     {
+      "name": "ignore_busy_gpu",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Ignore Busy Gpu"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SingingRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Job"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/singing": {
+   "get": {
+    "summary": "Singing State",
+    "description": "Ist alles für den Gesang da (ready), sonst wie viel fehlt (missing_gb); laufende Downloads dafür (jobs) und die Grenzen\nje Auftrag.",
+    "operationId": "singing_state_api_singing_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Singing State Api Singing Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/singing/setup": {
+   "post": {
+    "summary": "Singing Setup",
+    "description": "Das Modell laden: SoulX-Singer samt Mel-Band RoFormer, das Gesang und Begleitung trennt (zusammen 2,1 GB).",
+    "operationId": "singing_setup_api_singing_setup_post",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/Job"
+         },
+         "type": "array",
+         "title": "Response Singing Setup Api Singing Setup Post"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/assets/{asset_id}/faces": {
    "get": {
     "summary": "Asset Faces",
@@ -6898,7 +6993,7 @@
   "/api/upload": {
    "post": {
     "summary": "Upload",
-    "description": "Bild-Upload -- Grundlage fuer den spaeteren Bild-zu-3D-Pfad. `folder`: ein Projektordner (Studio/<Name>),\nin dem das Material des Studios gerade steht; ohne die Angabe die oberste Ebene. `made` (seit 1.10.1): JSON mit dem,\nwomit ein anderes Programm den Clip gerechnet hat (siehe clip_info.clean). `said` und `language` (seit 1.10.1): Text und\nSprache einer Stimmaufnahme aus dem Rekorder; daran erkennt die App eigene Aufnahmen (meta.recorded).",
+    "description": "Bild-Upload -- Grundlage fuer den spaeteren Bild-zu-3D-Pfad. `folder`: ein Projektordner (Studio/<Name>),\nin dem das Material des Studios gerade steht; ohne die Angabe die oberste Ebene. `made` (seit 1.10.1): JSON mit dem,\nwomit ein anderes Programm den Clip gerechnet hat (siehe clip_info.clean). `said` und `language` (seit 1.10.1): Text und\nSprache einer Stimmaufnahme aus dem Rekorder; daran erkennt die App eigene Aufnahmen (meta.recorded). Sie kommt unter\n„Meine Stimmen“ (seit 1.11.0, GET /api/voices, `voice_name` ist ihr Name), mit `folder` dazu als Kopie in den\nProjektordner; die Antwort ist dann diese Kopie.",
     "operationId": "upload_api_upload_post",
     "requestBody": {
      "content": {
@@ -6917,6 +7012,165 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/Asset"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/voices": {
+   "get": {
+    "summary": "My Voices",
+    "description": "Eigene Stimmen für alle Projekte, nach Namen: [{id, name, url, filename, said, language, seconds, created_at}]. Die id gilt überall\nals voice_asset_id; ein Studio-Projekt legt sich beim Übernehmen eine Kopie in seinen Ordner.",
+    "operationId": "my_voices_api_voices_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "type": "array",
+         "title": "Response My Voices Api Voices Get"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "My Voice Add",
+    "description": "Eine vorhandene Aufnahme (asset_id: hochgeladen, aus einem Projekt oder ein gesprochener Satz) als eigene Stimme behalten;\ndazu name, said (was darin gesagt wird, wortgenau) und language.",
+    "operationId": "my_voice_add_api_voices_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "type": "object",
+        "title": "Body"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response My Voice Add Api Voices Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/voices/{voice_id}": {
+   "patch": {
+    "summary": "My Voice Change",
+    "description": "Umbenennen (name) oder Text und Sprache berichtigen (said, language); die Kopien in den Projekten ziehen mit.",
+    "operationId": "my_voice_change_api_voices__voice_id__patch",
+    "parameters": [
+     {
+      "name": "voice_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Voice Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response My Voice Change Api Voices  Voice Id  Patch"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "My Voice Delete",
+    "description": "Löschen; Projekte, die sie benutzen, behalten ihre Kopie.",
+    "operationId": "my_voice_delete_api_voices__voice_id__delete",
+    "parameters": [
+     {
+      "name": "voice_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Voice Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response My Voice Delete Api Voices  Voice Id  Delete"
         }
        }
       }
@@ -7480,6 +7734,74 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/Job"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/projects/{pid}/scenes/{sid}/extend": {
+   "post": {
+    "summary": "Studio Extend",
+    "description": "Bild einer Szene erweitern (seit 1.11.0): Es sitzt im Rahmen des Projekts (scale, x, y), FLUX 3 malt den Rest weiter.\nBei einer Videoszene wird das Ergebnis das Startbild (scene.start_run mit kind „extend“), bei einem Standbild ein neuer,\ngewählter Take. dry: true rechnet nichts und nennt Modell, Größe, Ränder und Zeit. Antwort: {plan, estimate} bzw. {plan,\njob}.",
+    "operationId": "studio_extend_api_studio_projects__pid__scenes__sid__extend_post",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     },
+     {
+      "name": "sid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Sid"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/ExtendImageRequest"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Extend Api Studio Projects  Pid  Scenes  Sid  Extend Post"
         }
        }
       }
@@ -8229,6 +8551,91 @@
          },
          "type": "array",
          "title": "Response Studio Cards Api Studio Cards Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/cards/deleted": {
+   "get": {
+    "summary": "Studio Cards Deleted",
+    "description": "Gelöschte Charakterkarten, bis einen Tag nach dem Löschen (seit 1.11.0); zurück kommt eine mit dem Befehl\ncharacter.restore {id} in ihrem Projekt, ohne ihr Projekt mit {id, project} in einem anderen.",
+    "operationId": "studio_cards_deleted_api_studio_cards_deleted_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "type": "array",
+         "title": "Response Studio Cards Deleted Api Studio Cards Deleted Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/cards/deleted/{project_id}/{card_id}": {
+   "delete": {
+    "summary": "Studio Card Delete Forever",
+    "description": "Eine gelöschte Karte endgültig löschen; pictures=true auch die für sie erzeugten Bilder, soweit sie nichts anderes nutzt.",
+    "operationId": "studio_card_delete_forever_api_studio_cards_deleted__project_id___card_id__delete",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     },
+     {
+      "name": "card_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Card Id"
+      }
+     },
+     {
+      "name": "pictures",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Pictures"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Card Delete Forever Api Studio Cards Deleted  Project Id   Card Id  Delete"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
         }
        }
       }
@@ -10029,6 +10436,11 @@
       "type": "string",
       "title": "Language",
       "default": ""
+     },
+     "voice_name": {
+      "type": "string",
+      "title": "Voice Name",
+      "default": ""
      }
     },
     "type": "object",
@@ -10402,7 +10814,8 @@
        "upscale",
        "interpolate",
        "video_upscale",
-       "talking_photo"
+       "talking_photo",
+       "singing"
       ],
       "title": "Kind",
       "default": "image"
@@ -10699,6 +11112,62 @@
     ],
     "title": "ExportRequest"
    },
+   "ExtendImageRequest": {
+    "properties": {
+     "asset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Asset Id",
+      "description": "Leer = das Startbild der Videoszene bzw. der gewählte Take des Standbilds"
+     },
+     "scale": {
+      "type": "number",
+      "maximum": 1.0,
+      "minimum": 0.3,
+      "title": "Scale",
+      "description": "Größe des Bilds im Rahmen; 1 = es stößt an, darunter kommt rundum etwas dazu",
+      "default": 1.0
+     },
+     "x": {
+      "type": "number",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "X",
+      "description": "Lage im Rahmen: 0 links, 1 rechts",
+      "default": 0.5
+     },
+     "y": {
+      "type": "number",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Y",
+      "description": "0 oben, 1 unten",
+      "default": 0.5
+     },
+     "prompt": {
+      "type": "string",
+      "maxLength": 2000,
+      "title": "Prompt",
+      "description": "Was außen zu sehen sein soll (englisch); leer = die Szene geht weiter",
+      "default": ""
+     },
+     "dry": {
+      "type": "boolean",
+      "title": "Dry",
+      "description": "Nur ausrechnen: Modell, Größe, Ränder und Zeit",
+      "default": false
+     }
+    },
+    "type": "object",
+    "title": "ExtendImageRequest",
+    "description": "Studio: das Bild einer Szene über seine Ränder hinaus weitermalen, bis es das Format des Projekts füllt (seit 1.11.0)."
+   },
    "FaceFixRequest": {
     "properties": {
      "asset_id": {
@@ -10794,7 +11263,7 @@
        "video"
       ],
       "title": "Method",
-      "description": "photo (Vorgabe): Gesicht aus dem Originalfoto (FLUX 3), im Video ohne Mundbewegung danach. video (seit 1.8.7): nur Videos; LTX-2.5 rechnet einen Ausschnitt des Gesichts nach, der Ton des Clips führt die Lippen; ohne Foto, auch für Clips mit Sprechen",
+      "description": "photo (Vorgabe): Gesicht aus dem Originalfoto (FLUX 3), im Video ohne Mundbewegung danach. video (seit 1.8.7): nur Videos; LTX-2.5 zeichnet den Mund in einem Ausschnitt des Gesichts neu, der Ton des Clips führt die Lippen; ohne Foto, auch für Clips mit Sprechen",
       "default": "photo"
      },
      "region": {
@@ -10805,7 +11274,7 @@
        "face"
       ],
       "title": "Region",
-      "description": "Nur mit method=video: auto = nach Gesichtsgröße (ab 150 px nur der Mund, darunter das ganze Gesicht), mouth = Lippen, Zähne, Mundhöhle; face = Brauen bis Kinn",
+      "description": "Nur mit method=video: auto = nach Gesichtsgröße (ab 150 px der Mund, darunter das ganze Gesicht); mouth = Lippen, Zähne, Mundhöhle ganz neu gezeichnet (seit 1.11.0), alles andere bleibt; face = Brauen bis Kinn, sanft nachgerechnet",
       "default": "auto"
      }
     },
@@ -11283,7 +11752,7 @@
        {
         "items": {
          "type": "integer",
-         "maximum": 1024.0,
+         "maximum": 2048.0,
          "minimum": 0.0
         },
         "type": "array",
@@ -11295,7 +11764,26 @@
        }
       ],
       "title": "Outpaint",
-      "description": "Nur mit image_asset_id: Bild ueber den Rand hinaus erweitern (Outpainting), [links, oben, rechts, unten] in Pixeln, je 0-1024. Breite und Hoehe ergeben sich aus Bild plus Rand; den Rest setzt der Server. Der Prompt beschreibt das ganze erweiterte Bild. Nahtlos mit Modellen mit Referenzbildern (FLUX 3); Maskenmodelle (Qwen-Image-2512) lassen oft eine Kante am alten Bildrand"
+      "description": "Nur mit image_asset_id: Bild ueber den Rand hinaus erweitern (Outpainting), [links, oben, rechts, unten] in Pixeln, je 0-2048. Breite und Hoehe ergeben sich aus Bild plus Rand; den Rest setzt der Server. Der Prompt beschreibt das ganze erweiterte Bild. Nahtlos mit Modellen mit Referenzbildern (FLUX 3); Maskenmodelle (Qwen-Image-2512) lassen oft eine Kante am alten Bildrand"
+     },
+     "outpaint_fit": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer",
+         "maximum": 2560.0,
+         "minimum": 64.0
+        },
+        "type": "array",
+        "maxItems": 2,
+        "minItems": 2
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Outpaint Fit",
+      "description": "Nur mit outpaint (seit 1.11.0): das Ausgangsbild vorher auf [Breite, Hoehe] bringen; der Rand zaehlt dann in dieser Groesse. Ohne Angabe verkleinert der Server von selbst, wenn das erweiterte Bild sonst ueber 2560 Pixel je Seite kaeme (grosses Handyfoto)"
      },
      "slg": {
       "type": "boolean",
@@ -11415,7 +11903,7 @@
        }
       ],
       "title": "Controlnet Model Id",
-      "description": "ControlNet-Eintrag aus dem Katalog, z. B. sd35-controlnet-depth"
+      "description": "ControlNet aus dem Katalog; leer = das zum Bildmodell passende (features.controlnet.model_id)"
      },
      "controlnet_image_asset_id": {
       "anyOf": [
@@ -11427,14 +11915,21 @@
        }
       ],
       "title": "Controlnet Image Asset Id",
-      "description": "Referenzbild fuer das ControlNet (Skizze, Blaupause, Foto)"
+      "description": "Vorlage fuer den Aufbau: Foto, Zeichnung, Blockout oder Tiefenkarte"
      },
      "controlnet_strength": {
-      "type": "number",
-      "maximum": 2.0,
-      "minimum": 0.0,
+      "anyOf": [
+       {
+        "type": "number",
+        "maximum": 2.0,
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
       "title": "Controlnet Strength",
-      "default": 0.7
+      "description": "Wie streng die Vorlage gilt; leer = Vorwahl: 0.5 bei einer Skizze, sonst 0.8 (gemessen)"
      },
      "controlnet_start": {
       "type": "number",
@@ -11448,18 +11943,20 @@
       "maximum": 1.0,
       "minimum": 0.0,
       "title": "Controlnet End",
-      "description": "Ab wann das ControlNet loslaesst. Frueher loslassen = mehr Freiheit im Detail",
-      "default": 0.8
+      "description": "Bis zu welchem Anteil der Schritte die Vorlage gilt. Frueher loslassen = mehr Freiheit im Detail",
+      "default": 1.0
      },
      "controlnet_preprocess": {
       "type": "string",
       "enum": [
        "none",
-       "canny"
+       "canny",
+       "pose",
+       "sketch"
       ],
       "title": "Controlnet Preprocess",
-      "description": "Referenzbild vorverarbeiten. 'canny' erzeugt Kanten aus Foto oder Skizze. 'none' nimmt das Bild unveraendert -- richtig fuer eine fertige Tiefenkarte, etwa aus Blender oder einem Blockout",
-      "default": "none"
+      "description": "Was die Vorlage vorgibt. canny = Umrisse eines Fotos oder einer Zeichnung, pose = Haltung der Personen (Strichfiguren, per SDPose), sketch = eigene Skizze mit dunklen Strichen auf hellem Grund, none = das Bild ist schon eine fertige Vorlage: Tiefenkarte (nah = hell), weisse Linien auf Schwarz, Strichfiguren, Graubild",
+      "default": "canny"
      },
      "controlnet_canny_low": {
       "type": "number",
@@ -11981,6 +12478,20 @@
       "description": "Mit audio_asset_id: Ist frames laenger als der Ton, das Video nicht auf den Ton kuerzen, sondern den Ton mit Stille auffuellen (das Studio gibt so die Laenge der Szene vor)",
       "default": false
      },
+     "lip_delay_ms": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 500.0,
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Lip Delay Ms",
+      "description": "Mit audio_asset_id (seit 1.11.0): So viele Millisekunden spaeter hoert LTX-2.5 den Ton, weil es die Lippen sonst zu frueh bewegt; im Video bleibt der Ton, wie er ist. Leer = 130 (gemessen), 0 = aus. Kommen die Lippen noch zu frueh, mehr; hinken sie nach, weniger"
+     },
      "img_compression": {
       "anyOf": [
        {
@@ -12291,7 +12802,8 @@
        "audio_package",
        "audio_vdr_import",
        "audio_vdr_verify",
-       "talking_photo"
+       "talking_photo",
+       "singing"
       ],
       "title": "Kind"
      },
@@ -12699,7 +13211,8 @@
        "upscale",
        "interpolate",
        "video_upscale",
-       "talking_photo"
+       "talking_photo",
+       "singing"
       ],
       "title": "Kind"
      },
@@ -13683,6 +14196,121 @@
     ],
     "title": "ScenarioPlanRequest",
     "description": "Langes Video aus einem Szenario (seit 1.6.0, scenario.py): Handlung und Länge -> Einstellungen von 3 bis 5 s."
+   },
+   "SingingRequest": {
+    "properties": {
+     "song_asset_id": {
+      "type": "string",
+      "title": "Song Asset Id",
+      "description": "Das Lied: Musik, Upload oder ein Video mit Ton"
+     },
+     "voice_asset_id": {
+      "type": "string",
+      "title": "Voice Asset Id",
+      "description": "Wer singt: eine eigene Stimme (GET /api/voices) oder eine andere Aufnahme; gesprochen reicht, am besten 10 bis 20 s"
+     },
+     "start_s": {
+      "type": "number",
+      "minimum": 0.0,
+      "title": "Start S",
+      "description": "Nur ein Abschnitt: Anfang in Sekunden",
+      "default": 0.0
+     },
+     "end_s": {
+      "anyOf": [
+       {
+        "type": "number",
+        "exclusiveMinimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "End S",
+      "description": "Ende in Sekunden; None = bis zum Schluss (höchstens 10 Minuten)"
+     },
+     "vocals_only": {
+      "type": "boolean",
+      "title": "Vocals Only",
+      "description": "Die Datei ist schon eine reine Gesangsspur ohne Musik: nichts trennen, das Ergebnis hat keine Begleitung",
+      "default": false
+     },
+     "pitch": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "original",
+       "octave_down",
+       "octave_up"
+      ],
+      "title": "Pitch",
+      "description": "Tonlage: original = wie im Lied (Vorgabe), octave_down und octave_up = eine Oktave tiefer oder höher, auto = die Oktave, die der Stimme am nächsten liegt. Andere Abstände passen nicht zur Begleitung",
+      "default": "original"
+     },
+     "quality": {
+      "type": "string",
+      "enum": [
+       "best",
+       "fast"
+      ],
+      "title": "Quality",
+      "description": "best = sechs Durchgänge, je Gesangszeile der sauberste (Vorgabe); fast = ein Durchgang zum Anhören",
+      "default": "best"
+     },
+     "voice_db": {
+      "type": "number",
+      "maximum": 9.0,
+      "minimum": -9.0,
+      "title": "Voice Db",
+      "description": "Stimme lauter oder leiser als die Vorgabe (dB)",
+      "default": 0.0
+     },
+     "room": {
+      "type": "number",
+      "maximum": 2.0,
+      "minimum": 0.0,
+      "title": "Room",
+      "description": "Raum und Echo auf der Stimme: 0 = trocken, 1 = Vorgabe",
+      "default": 1.0
+     },
+     "stems": {
+      "type": "boolean",
+      "title": "Stems",
+      "description": "Stimme und Begleitung zusätzlich einzeln ablegen (für den eigenen Schnitt)",
+      "default": false
+     },
+     "model_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Id",
+      "description": "Modell der Art 'singing'; None = SoulX-Singer"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id",
+      "description": "Studio-Projekt: Das Ergebnis kommt in seinen Ordner. Ohne Angabe liegt es beim Lied"
+     }
+    },
+    "type": "object",
+    "required": [
+     "song_asset_id",
+     "voice_asset_id"
+    ],
+    "title": "SingingRequest",
+    "description": "Gesang mit deiner Stimme (seit 1.11.0, singing.py): ein Lied, neu gesungen mit der Stimme einer Aufnahme. Melodie, Text,\nTakt und Begleitung bleiben. Trennen, umwandeln und mischen laufen in einem Auftrag."
    },
    "SketchSet": {
     "properties": {

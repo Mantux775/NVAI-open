@@ -14,17 +14,39 @@ enum StudioPackage {
     /// Alle Assets, die das Projekt braucht: Clips, Takes, Bild- und Tonvorgaben der Szenen, Stimmaufnahmen von
     /// Sprecher-Szenen und (seit 0.5.5) Figuren. Die LoRA-Dateien der Figuren sind Modelle und kommen nicht ins Paket.
     static func usedAssets(_ p: StudioProject) -> [String] {
-        var ids = Set(p.clips.map(\.assetID))
+        var ids = Set(p.clips.map(\.assetID)).union(p.clips.map(\.source))
+        func add(_ v: JSONValue?) {
+            if let v = v?.stringValue, !v.isEmpty { ids.insert(v) }
+        }
+        func addAll(_ v: JSONValue?) { v?.arrayValue?.forEach { add($0) } }
         for s in p.scenes {
             ids.formUnion(s.takes)
-            for key in ["image_asset_id", "end_image_asset_id", "audio_asset_id", "voice_asset_id", "guide_asset_id"] {
-                if let v = s.params[key]?.stringValue, !v.isEmpty { ids.insert(v) }
-            }
-            ids.formUnion((s.params["reference_asset_ids"]?.arrayValue ?? []).compactMap(\.stringValue))
+            for key in sceneAssets { add(s.params[key]) }
+            addAll(s.params["reference_asset_ids"])
+            // was ein Wechsel des Wegs aus der Szene nahm, das Quellbild einer Fassung in anderem Format und die nicht
+            // gewählten Startbilder: Projekte aus NVAI-open für Windows bringen sie mit (seit 1.11.0)
+            for key in ["image_asset_id", "end_image_asset_id", "guide_asset_id"] { add(s.params["way_kept"]?[key]) }
+            add(s.params["reframe"]?["source"])
+            addAll(s.extra["start_made"])
+            addAll(s.extra["start_run"]?["variants"])
         }
-        ids.formUnion(p.characters.compactMap { $0.voiceAssetID.flatMap { $0.isEmpty ? nil : $0 } })
+        for c in p.characters {
+            if let v = c.voiceAssetID, !v.isEmpty { ids.insert(v) }
+            // Charakterblätter: Bilder, Vorlagen und die Bilder, aus denen eine Variante entstand
+            c.extra["images"]?.arrayValue?.forEach { add($0["asset_id"]) }
+            addAll(c.extra["refs"])
+            if let of = c.extra["variant"]?["of"]?["asset_id"]?.stringValue, !of.isEmpty {
+                ids.insert(of)
+                add(c.extra["variant"]?["look"]?["asset_id"])
+            }
+        }
         return ids.sorted()
     }
+
+    /// Felder einer Szene, die auf eine Datei zeigen (SCENE_ASSETS in server/nvai/studio.py)
+    static let sceneAssets = ["image_asset_id", "end_image_asset_id", "guide_asset_id", "audio_asset_id", "voice_asset_id",
+                              "extend_asset_id", "face_ref_asset_id", "edit_person_asset_id", "print_ref_asset_id", "print_mask_asset_id",
+                              "controlnet_image_asset_id"]
 
     private static func entries(_ p: StudioProject) -> [(record: AssetRecord, url: URL)] {
         usedAssets(p).compactMap { id in

@@ -333,8 +333,8 @@ enum Report {
             let m = asset.meta
             let time = Date(timeIntervalSince1970: asset.createdAt).formatted(date: .numeric, time: .standard)
             let size = "\(m["width"]?.intValue ?? 0) × \(m["height"]?.intValue ?? 0)"
-            let load = m["load_s"]?.doubleValue.map { String(format: "%.1f", $0) } ?? ""
-            let run = m["duration_s"]?.doubleValue.map { String(format: "%.1f", $0) } ?? ""
+            let load = m["load_s"]?.doubleValue.map { FlowFormat.num($0, 1) } ?? ""
+            let run = m["duration_s"]?.doubleValue.map { FlowFormat.num($0, 1) } ?? ""
             let model = Models.find(asset.modelID)?.name ?? m["model_name"]?.stringValue ?? asset.modelID
             lines.append("| \(time) | \(model) | \(m["mode"]?.stringValue ?? "") "
                 + "| \(size) | \(m["steps"]?.intValue ?? 0) | \(load) | \(run) | \(m["peak_memory_mb"]?.intValue ?? 0) |")

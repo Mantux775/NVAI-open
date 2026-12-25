@@ -70,6 +70,18 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
+      // seit 1.11.0, gemessen 25.12.2026 mit zwei Skizzen, einer Haltung, Umrissen und einer Tiefenkarte (notizen/bilder.md)
+      head: t('Aufbau nach Vorlage: Skizze mit 50 %', 'Structure from a template: a sketch at 50 %'),
+      text: t(
+        'Soll etwas genau an seinem Platz stehen, gib eine Skizze, ein Foto oder eine Tiefenkarte vor; Qwen-Image-2512 rechnet das. '
+          + 'Lass „Wie streng“ auf der Vorwahl: Skizzen mit 80 % wurden flach wie ausgeschnitten, mit 50 % stand alles am selben '
+          + 'Platz und hatte Licht und Tiefe. Rund 40 % mehr Zeit.',
+        'If things must stand exactly in their place, give a sketch, a photo or a depth map; Qwen-Image-2512 computes it. Leave '
+          + '“How strict” at the preselection: sketches at 80 % came out flat as if cut out, at 50 % everything stood in the same '
+          + 'place and had light and depth. About 40 % more time.',
+      ),
+    },
+    {
       // Gemessen an zwei Startbildern eines Musikvideos gegen FLUX 3 (vier Referenzen, gleiche Prompts und Seeds)
       head: t('MiniMax H3-Image: Richtung und Bauweise', 'MiniMax H3-Image: direction and construction'),
       text: t(
@@ -204,11 +216,13 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       head: t('Deine eigene Stimme: selbst aufnehmen', 'Your own voice: record it yourself'),
       text: t(
         'Den vorgeschlagenen Text im normalen Ton bis zum Ende vorlesen (rund 10 s), in der Sprache, in der die Stimme später '
-          + 'spricht. „Akzent oder Dialekt“: Behalten klingt wie du (Qwen3-TTS, gemessen 0,93–0,97 ähnlich), entfernen lässt '
-          + 'nur den Klang deiner Stimme übrig (Chatterbox, 0,79–0,88). Mach von beidem eine Probe und hör sie dir an.',
+          + 'spricht. Danach steht sie in jedem Projekt unter „Meine Stimmen“. „Akzent oder Dialekt“: Behalten klingt wie du (Qwen3-TTS, gemessen 0,93–0,97 ähnlich), entfernen lässt '
+          + 'nur den Klang deiner Stimme übrig (Chatterbox, 0,79–0,88). Mach von beidem eine Probe und hör sie dir an. Länger aufnehmen '
+          + 'macht nicht ähnlicher (4,5 bis 26 s: 0,93–0,94), aber gleichmäßiger von Satz zu Satz.',
         'Read the suggested text aloud to the end in your normal tone (about 10 s), in the language the voice will speak '
-          + 'later. “Accent or dialect”: keep it sounds like you (Qwen3-TTS, measured 0.93–0.97 similar), remove it leaves '
-          + 'only the sound of your voice (Chatterbox, 0.79–0.88). Make a sample of both and listen.',
+          + 'later. It then stands under “My voices” in every project. “Accent or dialect”: keep it sounds like you (Qwen3-TTS, measured 0.93–0.97 similar), remove it leaves '
+          + 'only the sound of your voice (Chatterbox, 0.79–0.88). Make a sample of both and listen. A longer recording is not more '
+          + 'similar (4.5 to 26 s: 0.93–0.94), but steadier from sentence to sentence.',
       ),
     },
     {
@@ -228,9 +242,11 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       head: t('Für Videos mit echten Personen', 'For videos with real people'),
       text: t(
         'LTX-2.5 erfindet jede Stimme neu (gemessen 0,76 zu einem echten Sprecher). Erst den Satz hier sprechen, den '
-          + 'besten Take wählen, dann unter Video „Ton vorgeben“: Die Lippen folgen ihm.',
+          + 'besten Take wählen, dann unter Video „Ton vorgeben“: Die Lippen folgen ihm. LTX bewegt sie von sich aus bis zu 0,25 s '
+          + 'zu früh, NVAI gleicht das seit 1.11.0 aus.',
         'LTX-2.5 invents every voice anew (measured 0.76 to a real speaker). Speak the line here first, pick the best '
-          + 'take, then use it under Video as “Given sound”: the lips follow it.',
+          + 'take, then use it under Video as “Given sound”: the lips follow it. On its own LTX moves them up to 0.25 s too '
+          + 'early, NVAI corrects that since 1.11.0.',
       ),
     },
     {
@@ -287,6 +303,15 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       text: t(
         'Ein Satz mit Gattung, Instrumenten und Stimmung, dann „BPM: 100.“; kein Gesang. 60 s in rund 10 s.',
         'One sentence with genre, instruments and mood, then “BPM: 100.”; no vocals. 60 s in about 10 s.',
+      ),
+    },
+    {
+      head: t('Ein Lied mit deiner Stimme: Werkzeug „Gesang“', 'A song in your voice: the “Singing” tool'),
+      text: t(
+        'Ein vorhandenes Lied, neu gesungen mit deiner Stimme; gesprochen aufnehmen reicht. Erst 30 s probieren (rund 110 s), dann '
+          + 'das ganze Lied (2:33 min in rund 6,5 min). Eine führende Stimme, keine Chöre.',
+        'An existing song, sung again in your voice; a spoken recording is enough. Try 30 s first (about 110 s), then the whole '
+          + 'song (2:33 min in about 6.5 min). One lead voice, no choirs.',
       ),
     },
     {
@@ -493,13 +518,14 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('Zähne und Mund beim Sprechen', 'Teeth and mouth while speaking'),
       text: t(
-        'Breiige Zähne oder ein unruhiger Mund: „☺ Gesicht mit Ton nachrechnen“. LTX-2.5 rechnet einen Ausschnitt des '
-          + 'Gesichts mit dem Ton des Clips nach, die Lippen bleiben auf den Worten. Ab 150 px Gesicht nur der Mund: '
-          + 'Augen und Haut blieben unverändert, das ganze Gesicht neu wirkte weich. 5 s in 1080p rund 2 min. Mit dem '
-          + 'Original vergleichen.',
-        'Mushy teeth or a restless mouth: “☺ Recompute face with sound”. LTX-2.5 recomputes a crop of the face with the '
-          + 'clip’s sound, the lips stay on the words. From 150 px only the mouth: eyes and skin stayed unchanged, the '
-          + 'whole face recomputed looked soft. 5 s at 1080p in about 2 min. Compare with the original.',
+        'Breiige Zähne oder ein unruhiger Mund: „☺ Gesicht mit Ton nachrechnen“. LTX-2.5 zeichnet den Mund mit dem Ton '
+          + 'des Clips neu, die Lippen bleiben auf den Worten; Haut, Bart und Augen bleiben (ab 150 px Gesicht). An vier '
+          + 'sprechenden Gesichtern wurden aus Brei saubere Zahnreihen. 5 s in 1080p rund 2,5 min. Mit dem Original '
+          + 'vergleichen; stimmt ein Zahn nicht, noch einmal: Jeder Lauf wird anders.',
+        'Mushy teeth or a restless mouth: “☺ Recompute face with sound”. LTX-2.5 redraws the mouth to the clip’s sound, '
+          + 'the lips stay on the words; skin, beard and eyes stay (from a face of 150 px). On four speaking faces the '
+          + 'mush became clean rows of teeth. 5 s at 1080p in about 2.5 min. Compare with the original; if a tooth looks '
+          + 'wrong, run it again: every run turns out differently.',
       ),
     },
     {

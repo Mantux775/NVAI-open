@@ -214,6 +214,8 @@ FIXED_SETTINGS: dict[str, tuple[str, ...]] = {
     "flux3_klein_sdcpp": ("sampler", "scheduler", "negative_prompt"),
     "wan22_ti2v_sdcpp": ("sampler", "scheduler"),
 }
+# Bildmodelle, die einen Aufbau nach Vorlage nehmen (ControlNet ihrer Familie im Katalog, seit 1.11.0)
+CONTROLNET_WORKFLOWS = frozenset({"qwen_image", "qwen_image_lightning"})
 # Bildmodelle ohne zweiten Durchgang (hires)
 NO_HIRES = frozenset({"qwen_image21", "hidream_o1", "hidream_o1_dev", "boogu", "boogu_turbo", "qwen_image_edit",
                       "minimax_h3_image", "jeveration", "flux2_klein_sdcpp", "zimage_turbo_sdcpp", "flux3_klein_sdcpp"})
@@ -311,17 +313,28 @@ class _Ids:
 Ref = list[Any]  # Verweis auf einen Node-Ausgang, z. B. ["4", 0]
 
 
+# Vorwahl je Art der Vorlage (gemessen 25.12.2026 mit zwei Skizzen): Mit 0,8 folgt das Bild jedem Strich und wirkt flach wie
+# ausgeschnitten, mit 0,5 steht alles am selben Platz und hat Licht und Tiefe, mit 0,35 verrutscht das Erste
+STRUCTURE_STRENGTH = {"sketch": 0.5}
+
+
+def structure_strength(p: dict[str, Any]) -> float:
+    """Wie streng die Vorlage gilt: angegeben oder die Vorwahl zu ihrer Art."""
+    given = p.get("controlnet_strength")
+    return float(given) if given is not None else STRUCTURE_STRENGTH.get(p.get("controlnet_preprocess") or "", 0.8)
+
+
 def _apply_controlnet(graph: Graph, p: dict[str, Any], pos: Ref, neg: Ref,
                       vae: Ref, ids: _Ids) -> tuple[Ref, Ref]:
-    """Referenzbild ins Conditioning legen, damit die Form nicht frei erfunden wird.
+    """Vorlage ins Conditioning legen, damit die Form nicht frei erfunden wird.
 
-    Der `vae`-Eingang ist laut Signatur optional, in Wahrheit aber Pflicht: SD3-
-    ControlNets rechnen im 16-Kanal-Latentraum. Fehlt die VAE, bricht ComfyUI nicht
-    ab, sondern loggt nur eine Warnung und liefert Matsch. Deshalb wird sie hier
+    Der `vae`-Eingang ist laut Signatur optional, in Wahrheit aber Pflicht: ControlNets für Latents mit 16 Kanälen brauchen
+    sie. Fehlt die VAE, bricht ComfyUI nicht ab, sondern loggt nur eine Warnung und liefert Matsch. Deshalb wird sie hier
     immer verdrahtet.
 
-    jobs.py legt vorher `controlnet_file` (Dateiname im controlnet-Ordner) und
-    `controlnet_image` (Dateiname in ComfyUIs input/) ab.
+    jobs.py legt vorher `controlnet_file` (Dateiname im controlnet-Ordner), `controlnet_image` (Dateiname in ComfyUIs input/)
+    und `controlnet_fit` ab: die Größe, in der die Vorlage ganz ins Zielformat passt. Bis 1.10.1 wurde sie beschnitten, und
+    Umrisse eines großen Fotos entstanden vor dem Verkleinern (dünne Linien verschwanden dabei).
     """
     cn_file = p.get("controlnet_file")
     cn_image = p.get("controlnet_image")
@@ -331,9 +344,16 @@ def _apply_controlnet(graph: Graph, p: dict[str, Any], pos: Ref, neg: Ref,
     loader, load_img = ids(), ids()
     graph[loader] = {"class_type": "ControlNetLoader", "inputs": {"control_net_name": cn_file}}
     graph[load_img] = {"class_type": "LoadImage", "inputs": {"image": cn_image}}
-    hint: Ref = [load_img, 0]
+    width, height = int(p.get("width", 1024)), int(p.get("height", 1024))
+    fit = p.get("controlnet_fit")
+    scale = ids()
+    graph[scale] = {"class_type": "ImageScale", "inputs": {
+        "image": [load_img, 0], "upscale_method": "lanczos", "width": int(fit[0]) if fit else width,
+        "height": int(fit[1]) if fit else height, "crop": "disabled" if fit else "center"}}
+    hint: Ref = [scale, 0]
 
-    if p.get("controlnet_preprocess") == "canny":
+    kind = p.get("controlnet_preprocess")
+    if kind == "canny":
         nid = ids()
         graph[nid] = {"class_type": "Canny", "inputs": {
             "image": hint,
@@ -341,25 +361,46 @@ def _apply_controlnet(graph: Graph, p: dict[str, Any], pos: Ref, neg: Ref,
             "high_threshold": float(p.get("controlnet_canny_high", 0.8)),
         }}
         hint = [nid, 0]
+    elif kind == "pose":
+        hint = _pose_skeleton(graph, hint, ids)
+    elif kind == "sketch":  # das ControlNet kennt Skizzen als helle Striche auf Schwarz
+        nid = ids()
+        graph[nid] = {"class_type": "ImageInvert", "inputs": {"image": hint}}
+        hint = [nid, 0]
 
-    # Auf die Zielgroesse bringen -- ein abweichend grosses Referenzbild verzerrt
-    # sonst die Vorgabe gegenueber dem Latent.
-    scale = ids()
-    graph[scale] = {"class_type": "ImageScale", "inputs": {
-        "image": hint, "upscale_method": "lanczos",
-        "width": int(p.get("width", 1024)), "height": int(p.get("height", 1024)),
-        "crop": "center",
-    }}
+    if fit and (int(fit[0]), int(fit[1])) != (width, height):  # der Rest bleibt schwarz = ohne Vorgabe
+        pad = ids()
+        graph[pad] = {"class_type": "ResizeAndPadImage", "inputs": {
+            "image": hint, "target_width": width, "target_height": height, "padding_color": "black",
+            "interpolation": "bicubic"}}
+        hint = [pad, 0]
 
     apply = ids()
     graph[apply] = {"class_type": "ControlNetApplyAdvanced", "inputs": {
         "positive": pos, "negative": neg,
-        "control_net": [loader, 0], "image": [scale, 0], "vae": vae,
-        "strength": float(p.get("controlnet_strength", 0.7)),
+        "control_net": [loader, 0], "image": hint, "vae": vae,
+        "strength": structure_strength(p),
         "start_percent": float(p.get("controlnet_start", 0.0)),
-        "end_percent": float(p.get("controlnet_end", 0.8)),
+        "end_percent": float(p.get("controlnet_end", 1.0)),
     }}
     return [apply, 0], [apply, 1]
+
+
+def _pose_skeleton(graph: Graph, image: Ref, ids: _Ids) -> Ref:
+    """Haltung aller Personen als Strichfiguren auf Schwarz (seit 1.11.0), wie ComfyUIs Vorlage utility_sdpose_multi_person:
+    RT-DETR findet die Personen (ohne ihre Rahmen läse SDPose nur eine), SDPose liest Körper, Hände und Gesicht. Beide sind
+    in ComfyUI eingebaut."""
+    det, boxes, ckpt, keys, draw = (ids() for _ in range(5))
+    graph[det] = {"class_type": "UNETLoader", "inputs": {"unet_name": POSE_DETECTOR, "weight_dtype": "default"}}
+    graph[boxes] = {"class_type": "RTDETR_detect", "inputs": {
+        "model": [det, 0], "image": image, "threshold": 0.5, "class_name": "person", "max_detections": 20}}
+    graph[ckpt] = {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": POSE_CHECKPOINT}}
+    graph[keys] = {"class_type": "SDPoseKeypointExtractor", "inputs": {
+        "model": [ckpt, 0], "vae": [ckpt, 2], "image": image, "batch_size": 16, "bboxes": [boxes, 0]}}
+    graph[draw] = {"class_type": "SDPoseDrawKeypoints", "inputs": {
+        "keypoints": [keys, 0], "draw_body": True, "draw_hands": True, "draw_face": True, "draw_feet": False,
+        "stick_width": 4, "face_point_size": 3, "score_threshold": 0.3, "draw_head": True}}
+    return [draw, 0]
 
 
 # Wie weit die Outpainting-Maske weich ins vorhandene Bild hineinlaeuft (Pixel).
@@ -675,7 +716,8 @@ def build_qwen_image(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, i
         model = ["7", 0]
     graph["6"] = {"class_type": "ModelSamplingAuraFlow",
                   "inputs": {"model": model, "shift": d.get("shift", 3.1)}}
-    _image_tail(graph, p, d, seed, wf, model=["6", 0], pos=["4", 0], neg=["5", 0],
+    pos, neg = _apply_controlnet(graph, p, ["4", 0], ["5", 0], ["3", 0], ids)
+    _image_tail(graph, p, d, seed, wf, model=["6", 0], pos=pos, neg=neg,
                 vae=["3", 0], latent_node="EmptySD3LatentImage", ids=ids)
     return graph, seed
 
@@ -1283,6 +1325,21 @@ def ltx_frames_for_seconds(seconds: float, fps: float, at_least: bool = False) -
     return max(9, min(LTX25_MAX_FRAMES, 1 + n * 8))
 
 
+# Lippen zum vorgegebenen Ton (seit 1.11.0): LTX-2.5 bewegt den Mund früher, als der Ton es sagt, je nach Clip 90 bis 250 ms
+# (gegen eine echte Aufnahme desselben Satzes, an den Lauten P, B und M und beim Singen), auf jeder Karte und mit jedem Seed;
+# Zeitlagen, Mel und Ablauf sind dieselben wie in Lightricks' Referenz, es liegt am Modell. Es hört deshalb eine spätere Kopie.
+# Der Wert hält jeden gemessenen Clip im unauffälligen Bereich: zu früh fällt ab rund 125 ms auf, zu spät schon ab 45 ms.
+LTX25_LIP_DELAY_MS = 130
+
+
+def lip_delay_ms(p: dict[str, Any]) -> int:
+    """So viele Millisekunden später hört LTX-2.5 einen vorgegebenen Ton (p.lip_delay_ms; leer = gemessene Vorgabe)."""
+    if not p.get("audio_asset_id"):
+        return 0
+    given = p.get("lip_delay_ms")
+    return max(0, int(given if given is not None else LTX25_LIP_DELAY_MS))
+
+
 # Layout-To-Render: Sigmas der zwei Stufen aus Lightricks' Workflow (destilliert, 8 und 3 Schritte)
 LAYOUT_SIGMAS_1 = "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0"
 LAYOUT_SIGMAS_2 = "0.909375, 0.725, 0.421875, 0.0"
@@ -1290,6 +1347,7 @@ LAYOUT_SIGMAS_2 = "0.909375, 0.725, 0.421875, 0.0"
 # 0,909); SDPose als eingebauter Posenleser (Comfy-Org/SDPose, MIT)
 POSE_SIGMAS_2 = "0.909375, 0.725, 0.421875, 0.0"
 POSE_CHECKPOINT = "sdpose_wholebody_fp16.safetensors"
+POSE_DETECTOR = "rt_detr_v4-x-hgnet_fp16.safetensors"  # findet die Personen, wenn es mehrere sind
 
 
 class _LTX:
@@ -1377,7 +1435,13 @@ class _LTX:
             load = self.add("LoadAudio", audio=name)
             trim = self.add("TrimAudioDuration", audio=[load, 0], start_index=0.0,
                             duration=round(self.frames / self.fps, 3))
-            enc = self.add("LTXVAudioVAEEncode", audio=[trim, 0], audio_vae=self.audio_vae)
+            heard = trim
+            if self.p.get("audio_guide"):
+                # Lippen (seit 1.11.0): Das Modell hört die spätere Kopie (lip_delay_ms), ins MP4 kommt der Ton selbst
+                late = self.add("LoadAudio", audio=self.p["audio_guide"])
+                heard = self.add("TrimAudioDuration", audio=[late, 0], start_index=0.0,
+                                 duration=round(self.frames / self.fps, 3))
+            enc = self.add("LTXVAudioVAEEncode", audio=[heard, 0], audio_vae=self.audio_vae)
             self.frozen_audio = [self.add("LTXVFreezeLatent", latent=[enc, 0]), 0]
             self.audio_in = [trim, 0]
 
@@ -2462,26 +2526,33 @@ def add_master(graph: Graph) -> Graph:
 # Gesichtsdurchgang mit LTX-2.5 (seit 1.8.7, face_fix.py method="video"): zwei Schritte ab Sigma 0,725 des
 # destillierten Zeitplans. Gemessen am Kapitän (Gesicht 377 px, Ausschnitt 1024): Zähne bei 3,5 und 3,75 s sauber statt
 # Brei, Person bleibt; ab 0,85 (drei Schritte) mehr Kontrast und Fehler an den Augen.
+# Mit Maske (p["face_mask"], seit 1.11.0) zeichnet der volle Zeitplan den Mund ganz neu, der Rest des Ausschnitts steht fest.
 FACE_PASS_SIGMAS = "0.725, 0.421875, 0.0"
 
 
 def ltx_face_pass(entry: dict[str, Any], p: dict[str, Any]) -> Graph:
     """Den Gesichtsausschnitt eines Clips (p["face_crops"], face_pass_tools crop) mit LTX-2.5 nachrechnen: mit dem
     LTX-VAE kodieren, den Originalton (p["audio_input"]) kodiert und eingefroren dazu, damit die Lippen ihm folgen,
-    wenige Schritte ab mittlerem Sigma mit dem Prompt des Clips, dekodieren, verlustfrei sichern. Breite, Höhe, Bilder
-    (8n+1) und fps aus p; Einsetzen macht face_pass_tools paste."""
+    wenige Schritte ab mittlerem Sigma mit dem Prompt des Clips, dekodieren, verlustfrei sichern. Mit p["face_mask"]
+    (weiß = neu, Video in der Größe des Ausschnitts, ein Bild je Zelle des Modells) alle Schritte, aber nur dort. Breite,
+    Höhe, Bilder (8n+1) und fps aus p; Einsetzen macht face_pass_tools paste."""
     seed = int(p.get("seed") or 0)
     L = _LTX(entry, p, seed, int(p["width"]), int(p["height"]), int(p["frames"]), float(p["fps"]))
     L._common()
     load = L.add("LoadVideo", file=p["face_crops"])
     comps = L.add("GetVideoComponents", video=[load, 0])
     enc = L.add("VAEEncode", pixels=[comps, 0], vae=L.vae)
+    sigmas = FACE_PASS_SIGMAS
+    if p.get("face_mask"):
+        shape = L.add("GetVideoComponents", video=[L.add("LoadVideo", file=p["face_mask"]), 0])
+        enc = L.add("SetLatentNoiseMask", samples=[enc, 0], mask=[L.add("ImageToMask", image=[shape, 0], channel="red"), 0])
+        sigmas = LTX25_SIGMAS_1
     cond = L.conditioning()
     guider = L.add("LTXVDualCFGGuider", model=L.model, positive=[cond, 0], negative=[cond, 1],
                    video_cfg=1.0, audio_cfg=1.0)
     sampler = L.add("KSamplerSelect", sampler_name="euler")
     av = L.add("LTXVConcatAVLatent", video_latent=[enc, 0], audio_latent=L.audio_latent(L.frames))
-    sep = L.sample([av, 0], str(p.get("sigmas") or FACE_PASS_SIGMAS), guider, sampler, seed)
+    sep = L.sample([av, 0], str(p.get("sigmas") or sigmas), guider, sampler, seed)
     dec = L.decode([sep, 0], LTX25_DECODE_TILE, 64, LTX25_DECODE_T_OVERLAP)
     vid = L.add("CreateVideo", images=[dec, 0], fps=L.fps)
     L.add("SaveVideo", video=[vid, 0], filename_prefix="nvai_facepass", format="mp4",

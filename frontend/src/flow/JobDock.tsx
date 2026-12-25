@@ -175,7 +175,7 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
   const label = (j: TrackedJob): { label: string; title?: string; scene: string | null } => {
     const p = projects[String(j.params?.studio_project ?? '')]
     const s = sceneOf(p, j)
-    if (p && s) return { label: sceneLabel(p, s.id, isStartRun(s, j) ? t('Startbild', 'Start image') : jobKindLabel(j.kind)), title: [s.title, p.name].filter(Boolean).join(' · '), scene: s.id }
+    if (p && s) return { label: sceneLabel(p, s.id, isStartRun(s, j) ? (j.params?.outpaint ? t('Startbild erweitern', 'Extend start image') : t('Startbild', 'Start image')) : jobKindLabel(j.kind)), title: [s.title, p.name].filter(Boolean).join(' · '), scene: s.id }
     if (p && j.params?.cast) {  // Bild einer Charakterkarte: „Ben · Rücken“ statt des Anfangs vom Prompt
       const c = p.characters?.find((x) => x.id === j.params!.cast.character_id)
       const name = cardView(c, String(j.params.cast.role))

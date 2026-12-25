@@ -267,6 +267,17 @@ TASKS: dict[str, dict[str, Any]] = {
         ],
         "avoid": ["judging voices yourself: the user listens"], "guide": "audio",
     },
+    "singing": {
+        "title": "An existing song sung with the voice from a recording",
+        "aliases": ("sing", "song", "vocals", "cover", "voice_conversion", "svc"),
+        "paths": [
+            {"family": "soulx_singer", "kind": "singing", "tool": "sing_with_voice", "params": {},
+             "settings": "One lead voice; a spoken sample of 10 to 20 s; try 30 s first, then the whole song; pitch as in the song.",
+             "measured": "153 s of a song in about 6.5 min (six passes), about 2 min with quality fast.",
+             "limits": "Writes no songs; choirs come out unclean; checked with one English song."},
+        ],
+        "avoid": ["judging the singing yourself: the user listens", "voices of people who did not agree"], "guide": "audio",
+    },
     "mesh": {
         "title": "3D model from an image",
         "aliases": ("3d", "model", "glb"),

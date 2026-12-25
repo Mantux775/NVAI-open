@@ -55,8 +55,9 @@ After three to four minutes a film of just under 20 seconds lies in `C:\Tutorial
 | `"voice": {"recording": "me.wav", "text": "word for word what is said in it", "accent": "keep"}` | your own voice from a recording of 10 to 20 seconds. `"keep"` sounds most like you, `"remove"` takes the accent away and needs Chatterbox |
 | `"voice": null` | you read the lines yourself: `voice\01.wav`, `voice\02.wav` … |
 | `"music"` | a sentence for the music model, a file in the work folder, or empty |
-| `"link"` | appears in white on black during the last line, or empty |
+| `"link"` | appears in white on black during the last line, or empty. `c.link = 5.6` in `clips.py` sets the second, so the line can begin with a picture |
 | `"private"`, `"allowed"` | words that must never be in a picture, and words that may be, see below |
+| `"say": {"NVAI-open": "NV AI open"}` | how the voice should say a word that it otherwise spells out; clips and subtitles keep your spelling |
 | `"language"`, `"interface"` | language of the voice, and of the app if it should differ |
 | `"microphone"` | a sound file the app hears instead of a microphone |
 

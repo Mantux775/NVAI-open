@@ -7,7 +7,7 @@
 // rechts oben (bei mouse over) löschen, genau so für andere elemente, dann via drag and drop schieben“): × beim
 // Überfahren löscht, Rechtsklick zeigt das Menü der Szene wie in der Zeitleiste, Ziehen ordnet innerhalb der Bahn um.
 
-import { useState, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent } from 'react'
+import { useState, type CSSProperties, type DragEvent as RDragEvent, type MouseEvent as RMouseEvent } from 'react'
 import type { ModelInfo, StudioProject, StudioScene } from '../../api'
 import { t } from '../../i18n'
 import { VideoStill } from '../../components/VideoStill'
@@ -67,7 +67,7 @@ export function FlowBar({ p, models, active, selectedId, startRuns, jobProgress,
   const c: FlowCtx = { p, models, active, startRuns, progress }
   const next = nextStep(c, exportInfo)
   const rail = railSteps(c, exportInfo, next.kind)
-  const eta = useNextEta(c, next, jobs)
+  const eta = useNextEta(c, next, jobs, exportInfo)
   const scenes = sceneOrder(p)
   const second = eta || next.note
   // Ziehen und Ablegen: nur innerhalb derselben Bahn; die Marke zeigt, wohin die Karte käme
@@ -104,7 +104,8 @@ export function FlowBar({ p, models, active, selectedId, startRuns, jobProgress,
             </li>
           ))}
         </ol>
-        <button type="button" className="btn primary flow-big sf-next" disabled={next.disabled || sending} onClick={() => onNext(next)}
+        <button type="button" className={`btn primary flow-big sf-next${next.progress != null ? ' sf-run' : ''}`} disabled={next.disabled || sending}
+          style={next.progress != null ? { '--sf-p': `${Math.round(next.progress * 1000) / 10}%` } as CSSProperties : undefined} onClick={() => onNext(next)}
           title={second ? `${next.label} · ${second}` : next.label}>
           <span className="sf-next-label">{sending ? t('Wird eingereiht …', 'Queueing …') : next.label}</span>
           {sending ? <span className="flow-eta">{t('einen Moment', 'one moment')}</span> : second && <span className="flow-eta">{second}</span>}
@@ -202,7 +203,7 @@ function CardPicture({ p, s }: { p: StudioProject; s: StudioScene }) {
 }
 
 /** Zeit des nächsten Schritts: Szenen erzeugen, Startbilder, oder die Restzeit dessen, was gerade rechnet */
-function useNextEta(c: FlowCtx, next: Next, jobs: TrackedJob[]): string {
+function useNextEta(c: FlowCtx, next: Next, jobs: TrackedJob[], ex: ExportInfo): string {
   const final = next.kind === 'final'
   const generating = next.kind === 'generate' || final ? next.scenes : []
   const ids = generating.map((s) => s.id)
@@ -211,7 +212,9 @@ function useNextEta(c: FlowCtx, next: Next, jobs: TrackedJob[]): string {
   const busyJobs = next.kind === 'busy'
     ? jobs.filter((j) => isActive(j) && next.scenes.some((s) => s.jobs.includes(j.id) || c.startRuns[s.id]?.job === j.id))
     : []
-  const now = useNow(busyJobs.length > 0)
+  const exportJob = next.kind === 'exporting' ? jobs.find((j) => j.id === ex.id && isActive(j)) : undefined
+  const now = useNow(busyJobs.length > 0 || !!exportJob)
+  if (exportJob) return fmtLeft(remainingSeconds(exportJob, null, now))
   if (next.kind === 'generate' || final) {
     const sum = sumEstimates(sceneEstimates(c, generating, got))
     if (sum.seconds == null) return ''

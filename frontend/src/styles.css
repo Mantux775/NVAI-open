@@ -328,8 +328,7 @@ kbd {
 /* ------------------------------------------------ Modus-Umschalter */
 
 /* Sprecherstimme: Stimme beschreiben oder aus einer Aufnahme */
-.voice-mode { display: flex; gap: 16px; margin: 2px 0 6px; }
-.voice-mode label { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; flex: none; width: auto; }
+.voice-mode { width: 100%; margin: 2px 0 8px; }
 .voice-ref { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
 .voice-ref select { flex: 1; min-width: 0; }
 /* Foto restaurieren: Schritte mit Unteroptionen */
@@ -387,7 +386,7 @@ kbd {
   background: none;
   border: 0;
   color: var(--muted);
-  padding: 7px 11px;
+  padding: 7px 8px; /* die Reihe füllt sich von selbst; mit 11 px stand das fünfte Werkzeug im schmalen Fenster allein */
   border-radius: 7px;
   cursor: pointer;
   font: inherit;
@@ -1149,6 +1148,15 @@ kbd {
 .st-gen { display: inline-flex; align-items: center; gap: 6px; padding: 1px 2px 1px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); font-size: 12px; flex: 1000 1 132px; min-width: 0; max-width: 360px; }
 .st-gen-bar { width: 64px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; flex: 0 0 auto; }
 .st-gen-bar > span { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+/* Laufender Export (seit 1.11.0): Die Pille selbst ist der Balken, darin Prozent, Restzeit und Status. So passt er auch in
+   schmale Fenster, in denen die Leiste den kleinen Balken ausblendet */
+.st-exp {
+  max-width: 420px; flex-basis: 200px; border-color: var(--accent-dim);
+  background: linear-gradient(to right, rgba(118, 185, 0, .38) var(--sf-p, 0%), var(--panel-2) var(--sf-p, 0%));
+}
+.st-exp .st-gen-text { color: var(--text); }
+.soc-run { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.soc-run .st-gen-bar { display: block; }
 .st-gen-text { display: inline-flex; white-space: nowrap; min-width: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 .st-gen-text { flex: 1 1 auto; }
 .st-gen-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -1200,7 +1208,9 @@ kbd {
 .st-pick-bar label.btn { flex: none; cursor: pointer; }
 .st-pick-bar label.btn.disabled { opacity: 0.6; pointer-events: none; }
 /* Takes im Vollbild (seit 1.9.5): ein Video groß, darunter Take, Prüfschritt und Knöpfe */
-.sf-takes-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sf-takes-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.sf-takes-head > .flow-label { margin-right: auto; white-space: nowrap; }
+.sf-takes-head > .btn { white-space: nowrap; }
 .st-take-viewer .st-tv-stage { display: flex; justify-content: center; }
 .st-take-viewer .st-tv-stage video, .st-take-viewer .st-tv-stage img { max-width: 90vw; max-height: 74vh; border-radius: var(--radius); background: #000; }
 .st-take-viewer .st-take-lines { text-align: left; display: inline-block; margin: 4px 0 0; }
@@ -1385,6 +1395,21 @@ kbd {
 .st-start.st-over { border-color: var(--accent); border-style: solid; }
 .st-start-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 /* Auswahlliste und Varianten größer (13.12.2026): quer zwei Spalten, hochkant drei; höher, damit mehrere Reihen passen */
+/* Bild erweitern (seit 1.11.0): der Rahmen des Projekts, schraffiert ist, was dazu gemalt wird */
+.st-extend { width: min(820px, 100%); max-height: 92vh; }
+.st-extend-frame {
+  position: relative; width: 100%; margin: 0 auto; overflow: hidden; border-radius: 6px; border: 1px solid var(--line);
+  background: repeating-linear-gradient(135deg, #2b2f33 0 10px, #3a3f45 10px 20px); touch-action: none;
+}
+.st-extend-frame img { position: absolute; display: block; object-fit: fill; cursor: grab; user-select: none; outline: 1px solid rgba(255, 255, 255, .55); }
+.st-extend-frame img:active { cursor: grabbing; }
+.st-extend-sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 6px 14px; }
+.st-extend textarea { width: 100%; resize: vertical; font: inherit; }
+.btn.st-suggest { border-color: var(--accent); color: var(--text); }
+.structure { display: flex; flex-direction: column; gap: 6px; }
+.structure p { margin: 0; }
+label.check + .flow-need { margin-top: 8px; }
+.flow-need + .structure { margin-top: 8px; }
 .st-start-grid { --st-thumb-min: 140px; max-height: min(64vh, 560px); overflow-y: auto; margin-top: 4px; }
 .st-portrait .st-start-grid { --st-thumb-min: 92px; }
 .st-source-tag { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #111; background: #f2c94c; border-radius: 3px; padding: 1px 5px; }
@@ -1691,6 +1716,10 @@ kbd {
 .vr > .link-btn { align-self: flex-start; }
 .vr-row { display: flex; align-items: center; gap: 10px; }
 .vr-row .btn { flex: none; }
+.vr-manage { flex-wrap: wrap; gap: 6px; }
+.vr-naming input, .vr-called input { flex: 1; min-width: 0; width: 100%; }
+.vr-ask { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border: 1px solid var(--danger); border-radius: 6px; }
+.vr-keep { align-self: flex-start; margin: 4px 0 8px; }
 .vr-level.hot i { background: var(--danger); }
 .vr-level { flex: 1; min-width: 40px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .vr-level i { display: block; height: 100%; background: var(--accent); transition: width .1s linear; }
@@ -2308,6 +2337,29 @@ kbd {
 .gs-preview.busy img { opacity: .6; }
 .gs-busy { position: absolute; top: 8px; right: 10px; font-size: 12px; color: var(--muted); background: rgba(0, 0, 0, .55); padding: 2px 8px; border-radius: 6px; }
 .gs-result img, .gs-result video { max-width: 100%; max-height: 50vh; border-radius: 8px; display: block; }
+/* Gesang mit deiner Stimme (Singing.tsx, seit 1.11.0) */
+.sing-controls { display: flex; flex-direction: column; gap: 8px; }
+.sing-controls .gen-submit { display: flex; flex-direction: column; gap: 6px; }
+.sing-controls .gen-submit .btn.primary:not(.small):not(.tiny) { margin-top: 0; }
+.sing-actions a.btn { text-decoration: none; }
+.sing-controls h3 { margin: 10px 0 0; }
+.sing-controls p { margin: 0; }
+.sing-controls > select, .sing-controls .row-between select { width: 100%; min-width: 0; }
+.sing-controls .row-between .btn { flex: 0 0 auto; }
+.sing-controls > audio, .sing-compare audio { width: 100%; height: 36px; }
+.sing-seg { flex-wrap: wrap; justify-content: flex-start; align-self: flex-start; max-width: 100%; }
+.sing-need { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 0; }
+.sing-progress { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.sing-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.sing-result { display: flex; flex-direction: column; gap: 10px; align-items: stretch; min-height: 0; overflow: auto; }
+/* Links wird es lang: Fortschritt und Ergebnis bleiben beim Rollen im Blick */
+@media (min-width: 901px) { .sing-result { position: sticky; top: 0; align-self: start; max-height: calc(100vh - 90px); } }
+.sing-result h3, .sing-result p { margin: 0; }
+.sing-result > .btn { align-self: flex-start; }
+.sing-title { overflow-wrap: anywhere; }
+.sing-compare { display: flex; flex-direction: column; gap: 8px; }
+.sing-compare .flow-seg { align-self: flex-start; }
+.sing-compare audio[hidden] { display: none; }
 .gs-ripple { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
 .gs-ripple h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .gs-inline { flex-direction: row; align-items: center; gap: 8px; }

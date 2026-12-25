@@ -21,6 +21,12 @@ struct StudioEnvironment: Sendable {
     /// Vorwahl für Szenen, die der Nutzer von Hand anlegt (seit Mac 0.5.11, wie _best_model unter Windows seit 0.5.30):
     /// das beste geladene Modell für Bahn und Art (lane, kind), mit dem auch der Assistent arbeitet; nil = das aktive.
     var bestModel: @Sendable (String, String) -> String? = { _, _ in nil }
+    /// Eigene Textvorlagen des Nutzers (seit 1.11.0; Datei text_presets.json wie unter Windows)
+    var textPresets: @Sendable () -> [StudioTextPreset] = { [] }
+    /// Rückwärts und/oder gespiegelt gerechnete Fassung eines Videos (Asset-ID); die App rechnet sie vor dem Befehl
+    var derived: @Sendable (String, Bool, Bool) throws -> String = { _, _, _ in
+        throw StudioError(t("Rückwärts und Spiegeln gehen hier nicht.", "Reverse and mirror are not available here."))
+    }
 }
 
 /// Was die Figuren von einer LoRA wissen müssen.
@@ -44,6 +50,7 @@ enum StudioCommands {
                         "marker.add", "marker.update", "marker.delete", "track.add", "track.delete", "track.update",
                         "clip.add", "clip.move", "clip.trim", "clip.razor", "clip.delete", "clip.update", "clip.key",
                         "clip.detach_audio", "clip.link",
+                        "text.add", "text.update", "text.subtitles", "text.delete", "text.key",
                         "edit.conform", "character.add", "character.update", "character.delete", "project.repair"]
 
     static func command(_ name: String) -> Command? {
@@ -72,6 +79,11 @@ enum StudioCommands {
         case "clip.key": return clipKey
         case "clip.detach_audio": return clipDetachAudio
         case "clip.link": return clipLink
+        case "text.add": return textAdd  // Textspur (StudioText.swift, seit 1.11.0)
+        case "text.update": return textUpdate
+        case "text.subtitles": return textSubtitles
+        case "text.delete": return textDelete
+        case "text.key": return textKey
         case "edit.conform": return conform
         case "project.repair": return StudioRepair.repair  // Prüfbericht anwenden (StudioRepair.swift)
         default: return nil
@@ -140,21 +152,40 @@ enum StudioCommands {
             }
             p.settings.videoQuality = q
         }
+        if a.has("ducking") { p.settings.ducking = a.truthy("ducking") }
+        if a.has("music_first") { p.settings.musicFirst = a.truthy("music_first") }
+        if a.has("loras") { p.settings.loras = try characterLoRAs(a["loras"], env) }
+        // Look des Films (seit 1.11.0, wie unter Windows seit 1.9.16); leer = keiner
+        if a.has("style") {
+            let id = a.truthy("style") ? (a.string("style") ?? "") : ""
+            guard id.isEmpty || StudioStyles.find(id) != nil else {
+                let known = StudioStyles.all.map(\.id).joined(separator: ", ")
+                throw StudioError(t("Stil \(id) gibt es nicht (\(known)).", "No style \(id) (\(known))."))
+            }
+            p.settings.style = id.isEmpty ? nil : id
+        }
+        if a.has("style_text") {
+            let words = (a.truthy("style_text") ? (a.string("style_text") ?? "") : "").split(whereSeparator: \.isWhitespace)
+                .joined(separator: " ")
+            p.settings.styleText = words.isEmpty ? nil : String(words.prefix(2000))
+        }
         return .null
     }
 
     // MARK: Figuren (seit 0.5.5, wie studio.py unter Windows seit 0.5.24)
 
-    static let voiceKeys = ["voice", "voice_from", "voice_asset_id", "voice_text", "language"]
+    static let voiceKeys = ["voice", "voice_from", "voice_asset_id", "voice_text", "accent", "language"]
 
-    /// LoRAs einer Figur: jede muss es als LoRA geben, Stärke 0 bis 2 (Vorgabe 0,8), jede nur einmal.
+    /// LoRAs einer Figur oder des Projekts: jede muss es als LoRA geben, Stärke 0 bis 3 (Vorgabe 0,8), jede nur einmal.
     static func characterLoRAs(_ value: JSONValue?, _ env: StudioEnvironment) throws -> [StudioCharacterLoRA] {
         guard let value, !value.isNull else { return [] }
-        guard let list = value.arrayValue else {
+        // Eine einzelne Kennung oder Angabe gilt als Liste mit einem Eintrag (wie scene_values.loras)
+        guard let list = value.arrayValue ?? (value.stringValue != nil || value.objectValue != nil ? [value] : nil) else {
             throw StudioError(t("loras ist eine Liste [{model_id, strength}].", "loras is a list [{model_id, strength}]."))
         }
         var out: [StudioCharacterLoRA] = []
-        for item in list {
+        for entry in list {
+            let item: JSONValue = entry.stringValue.map { .object(["model_id": .string($0)]) } ?? entry
             guard item.isNull || item.objectValue != nil else {
                 throw StudioError(t("loras ist eine Liste [{model_id, strength}].", "loras is a list [{model_id, strength}]."))
             }
@@ -166,11 +197,11 @@ enum StudioCommands {
             var strength = 0.8
             if let v = o["strength"] {
                 guard let d = v.doubleValue ?? v.stringValue.flatMap({ Double($0.trimmingCharacters(in: .whitespaces)) }) else {
-                    throw StudioError(t("LoRA-Stärke 0 bis 2.", "LoRA strength 0 to 2."))
+                    throw StudioError(t("LoRA-Stärke 0 bis 3.", "LoRA strength 0 to 3."))
                 }
                 strength = d
             }
-            guard (0.0...2.0).contains(strength) else { throw StudioError(t("LoRA-Stärke 0 bis 2.", "LoRA strength 0 to 2.")) }
+            guard (0.0...3.0).contains(strength) else { throw StudioError(t("LoRA-Stärke 0 bis 3.", "LoRA strength 0 to 3.")) }
             if !out.contains(where: { $0.modelID == modelID }) {
                 out.append(StudioCharacterLoRA(modelID: modelID, strength: (strength * 1000).rounded(.toNearestOrEven) / 1000))
             }
@@ -189,6 +220,14 @@ enum StudioCommands {
         if a.has("loras") { c.loras = try characterLoRAs(a["loras"], env) }
         if a.has("voice") { c.voice = a.truthy("voice") ? (a.string("voice") ?? "") : "" }
         if a.has("voice_text") { c.voiceText = a.truthy("voice_text") ? (a.string("voice_text") ?? "") : "" }
+        if a.has("accent") {  // Akzent der Aufnahme
+            let accent = a.truthy("accent") ? (a.string("accent") ?? "?") : "keep"
+            guard ["keep", "remove"].contains(accent) else {
+                throw StudioError(t("accent ist keep (Akzent der Aufnahme behalten) oder remove (entfernen).",
+                                    "accent is keep (keep the accent of the recording) or remove."))
+            }
+            c.extra["accent"] = .string(accent)
+        }
         if a.has("language") { c.language = a.truthy("language") ? (a.string("language") ?? "auto") : "auto" }
         if a.has("voice_from") {
             let source = a.truthy("voice_from") ? a.string("voice_from") : nil
@@ -262,16 +301,21 @@ enum StudioCommands {
         var prompt = s.prompt
         guard let modelID, !modelID.isEmpty, let bases = env.loraBases(modelID) else { return (out, prompt) }
         var triggers: [String] = []
+        // Nach den eigenen die LoRAs des Projekts (settings.loras), dann die der Figuren; was die Szene in
+        // params.loras_off nennt, fällt weg (seit 1.11.0, wie unter Windows seit 1.9.15)
+        let off = Set((s.params["loras_off"]?.arrayValue ?? []).compactMap(\.stringValue))
+        var refs = p.settings.loras ?? []
         for value in s.params["characters"]?.arrayValue ?? [] {
             guard let cid = value.stringValue, let c = p.characters.first(where: { $0.id == cid }) else { continue }
-            for ref in c.loras {
-                guard let lora = env.lora(ref.modelID), lora.installed, bases.contains(lora.family),
-                      !out.contains(where: { $0["model_id"]?.stringValue == ref.modelID }) else { continue }
-                out.append(.object(["model_id": .string(ref.modelID), "strength": .double(ref.strength)]))
-                let trigger = lora.trigger.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trigger.isEmpty, !s.prompt.lowercased().contains(trigger.lowercased()), !triggers.contains(trigger) {
-                    triggers.append(trigger)
-                }
+            refs += c.loras
+        }
+        for ref in refs where !off.contains(ref.modelID) {
+            guard let lora = env.lora(ref.modelID), lora.installed, bases.contains(lora.family),
+                  !out.contains(where: { $0["model_id"]?.stringValue == ref.modelID }) else { continue }
+            out.append(.object(["model_id": .string(ref.modelID), "strength": .double(ref.strength)]))
+            let trigger = lora.trigger.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trigger.isEmpty, !s.prompt.lowercased().contains(trigger.lowercased()), !triggers.contains(trigger) {
+                triggers.append(trigger)
             }
         }
         if !triggers.isEmpty { prompt = triggers.joined(separator: ", ") + ", " + prompt }
@@ -504,19 +548,22 @@ enum StudioCommands {
 
     // MARK: Spuren
 
-    /// Videospuren von oben nach unten (V3, V2, V1), darunter die Tonspuren (A1, A2 …), wie in der Ansicht.
+    /// Oben die Textspuren (T2 über T1), dann die Videospuren von oben nach unten (V3, V2, V1), darunter die Tonspuren
+    /// (A1, A2 …), wie in der Ansicht.
     static func orderTracks(_ p: inout StudioProject) {
-        p.tracks = p.tracks(of: "video").sorted { $0.number > $1.number } + p.tracks(of: "audio").sorted { $0.number < $1.number }
+        p.tracks = p.tracks(of: "text").sorted { $0.number > $1.number }
+            + p.tracks(of: "video").sorted { $0.number > $1.number } + p.tracks(of: "audio").sorted { $0.number < $1.number }
     }
 
-    /// Spuren einer Art lückenlos nummerieren (V1 bleibt unten); Clips und Platzieren-Marker ziehen mit.
+    /// Spuren einer Art lückenlos nummerieren (V1 bleibt unten); Clips, Textblöcke und Platzieren-Marker ziehen mit.
     static func renumber(_ p: inout StudioProject, kind: String) {
-        let prefix = kind == "video" ? "V" : "A"
+        let prefix = StudioTrack.prefix(kind)
         let ordered = p.tracks(of: kind).sorted { $0.number < $1.number }
         var mapping: [String: String] = [:]
         for (i, tr) in ordered.enumerated() { mapping[tr.id] = "\(prefix)\(i + 1)" }
         for i in p.tracks.indices { if let new = mapping[p.tracks[i].id] { p.tracks[i].id = new } }
         for i in p.clips.indices { if let new = mapping[p.clips[i].track] { p.clips[i].track = new } }
+        for i in p.texts.indices { if let new = mapping[p.texts[i].track] { p.texts[i].track = new } }
         for i in p.markers.indices {
             if let old = p.markers[i].params["track"]?.stringValue, let new = mapping[old] {
                 p.markers[i].params["track"] = .string(new)
@@ -526,14 +573,14 @@ enum StudioCommands {
 
     static func trackAdd(_ p: inout StudioProject, _ a: StudioParams, _ env: StudioEnvironment) throws -> JSONValue {
         let kind = a.string("kind") ?? "video"
-        guard ["video", "audio"].contains(kind) else {
-            throw StudioError(t("kind ist video oder audio.", "kind is video or audio."))
+        guard ["video", "audio", "text"].contains(kind) else {
+            throw StudioError(t("kind ist video, audio oder text.", "kind is video, audio or text."))
         }
         let have = p.tracks(of: kind)
         guard have.count < Studio.maxTracks else {
             throw StudioError(t("Höchstens \(Studio.maxTracks) Spuren je Art.", "At most \(Studio.maxTracks) tracks of each kind."))
         }
-        let track = StudioTrack(id: "\(kind == "video" ? "V" : "A")\(have.count + 1)", kind: kind, hidden: false, muted: false)
+        let track = StudioTrack(id: "\(StudioTrack.prefix(kind))\(have.count + 1)", kind: kind, hidden: false, muted: false)
         p.tracks.append(track)
         orderTracks(&p)
         return .object(["id": .string(track.id)])
@@ -542,6 +589,14 @@ enum StudioCommands {
     /// Spur entfernen: ihre Clips gehen mit; V1 und A1 bleiben immer. Die Spuren darüber bzw. darunter rücken nach.
     static func trackDelete(_ p: inout StudioProject, _ a: StudioParams, _ env: StudioEnvironment) throws -> JSONValue {
         let tr = try p.track(a.string("id") ?? "")
+        if tr.kind == "text" {  // Textspur: ihre Blöcke gehen mit, auch T1 lässt sich entfernen
+            let before = p.texts.count
+            p.texts.removeAll { $0.track == tr.id }
+            p.tracks.removeAll { $0.id == tr.id }
+            renumber(&p, kind: "text")
+            orderTracks(&p)
+            return .object(["texts_removed": .int(before - p.texts.count)])
+        }
         guard tr.number != 1 else { throw StudioError(t("V1 und A1 bleiben immer.", "V1 and A1 always stay.")) }
         let before = p.clips.count
         p.clips.removeAll { $0.track == tr.id }
@@ -558,7 +613,7 @@ enum StudioCommands {
     static func trackUpdate(_ p: inout StudioProject, _ a: StudioParams, _ env: StudioEnvironment) throws -> JSONValue {
         let id = try p.track(a.string("id") ?? "").id
         guard let i = p.tracks.firstIndex(where: { $0.id == id }) else { return .null }
-        if a.has("hidden") && p.tracks[i].kind == "video" { p.tracks[i].hidden = a.truthy("hidden") }
+        if a.has("hidden") && p.tracks[i].kind != "audio" { p.tracks[i].hidden = a.truthy("hidden") }
         if a.has("muted") { p.tracks[i].muted = a.truthy("muted") }
         return .null
     }
@@ -670,6 +725,9 @@ enum StudioCommands {
                         inPoint: Int = 0, sceneID: String? = nil, speed: JSONValue? = nil, outPoint: Int? = nil,
                         env: StudioEnvironment) throws -> StudioClip {
         let tr = try p.track(track)
+        guard tr.kind != "text" else {
+            throw StudioError(t("Auf Textspuren liegen nur Textblöcke.", "Text tracks only hold text blocks."))
+        }
         let m = try media(&p, assetID, env)
         if tr.kind == "audio" && m.kind == "image" {
             throw StudioError(t("Ein Bild gehört auf eine Videospur.", "An image belongs on a video track."))
@@ -726,6 +784,58 @@ enum StudioCommands {
         if a.has("scale") { c.scale = try checkScale(a["scale"]) }
         if a.has("anchor") { c.anchor = try checkAnchor(a["anchor"]) }
         if a.has("scale_keys") { c.scaleKeys = try checkKeys(a["scale_keys"]) }
+    }
+
+    /// Rückwärts und/oder gespiegelt abgeleitetes Video, je Quelle und Schalterstellung einmal (`derived` im Projekt)
+    static func derivedMedia(_ p: inout StudioProject, _ source: String, reverse: Bool, mirror: Bool,
+                             _ env: StudioEnvironment) throws -> String {
+        guard reverse || mirror else { return source }
+        let key = derivedKey(source, reverse, mirror)
+        if let have = p.extra["derived"]?[key]?.stringValue, env.asset(have) != nil { return have }
+        guard try media(&p, source, env).kind == "video" else {
+            throw StudioError(t("Rückwärts und Spiegeln gehen nur bei Videoclips.", "Reverse and mirror only work on video clips."))
+        }
+        let id = try env.derived(source, reverse, mirror)
+        var cache = p.extra["derived"]?.objectValue ?? [:]
+        cache[key] = .string(id)
+        p.extra["derived"] = .object(cache)
+        return id
+    }
+
+    static func derivedKey(_ source: String, _ reverse: Bool, _ mirror: Bool) -> String {
+        "\(source)|\(reverse ? 1 : 0)|\(mirror ? 1 : 0)"
+    }
+
+    /// reverse und mirror aus einem Befehl übernehmen (nur Videoclips). Rückwärts spiegelt In/Out und die
+    /// Skalier-Keyframes in der Medienzeit (derselbe Ausschnitt, nur rückwärts), Spiegeln den Fokuspunkt waagerecht.
+    static func applyFlip(_ p: inout StudioProject, _ c: inout StudioClip, _ a: StudioParams, _ env: StudioEnvironment) throws {
+        guard a.has("reverse") || a.has("mirror") else { return }
+        let reverse = a.has("reverse") ? a.truthy("reverse") : c.isReversed
+        let mirror = a.has("mirror") ? a.truthy("mirror") : c.isMirrored
+        guard reverse != c.isReversed || mirror != c.isMirrored else { return }
+        guard try p.track(c.track).kind == "video" else {
+            throw StudioError(t("Rückwärts und Spiegeln gehen nur auf Videospuren.", "Reverse and mirror only work on video tracks."))
+        }
+        let source = c.source
+        let m = try media(&p, source, env)
+        guard m.kind == "video", let duration = m.duration, duration > 0 else {
+            throw StudioError(t("Rückwärts und Spiegeln gehen nur bei Videoclips.", "Reverse and mirror only work on video clips."))
+        }
+        let id = try derivedMedia(&p, source, reverse: reverse, mirror: mirror, env)
+        if reverse != c.isReversed {
+            (c.inPoint, c.outPoint) = (max(0, duration - c.outPoint), duration - c.inPoint)
+            if let keys = c.scaleKeys, !keys.isEmpty {
+                c.scaleKeys = keys.map { StudioScaleKey(at: max(0, duration - $0.at), value: $0.value) }.sorted { $0.at < $1.at }
+            }
+        }
+        if mirror != c.isMirrored, let anchor = c.anchor, anchor.count == 2 {
+            c.anchor = [((1 - anchor[0]) * 10000).rounded(.toNearestOrEven) / 10000, anchor[1]]
+        }
+        c.assetID = id
+        _ = try media(&p, id, env)
+        c.sourceAssetID = reverse || mirror ? source : nil
+        c.reverse = reverse || mirror ? reverse : nil
+        c.mirror = reverse || mirror ? mirror : nil
     }
 
     // MARK: Clips
@@ -980,6 +1090,7 @@ enum StudioCommands {
         if a.has("gain_db"), let g = a["gain_db"]?.doubleValue { p.clips[i].gainDB = max(-60, min(12, g)) }
         if a.has("muted") { p.clips[i].muted = a.truthy("muted") }
         var c = p.clips[i]
+        try applyFlip(&p, &c, a, env)
         try applyScale(p, &c, a)
         p.clips[i] = c
         let id = c.id

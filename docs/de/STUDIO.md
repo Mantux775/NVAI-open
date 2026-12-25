@@ -153,7 +153,8 @@ Clips im Schnitt („⇄ Vergleichen“ rechts oder im Rechtsklick-Menü).
    der für den Grafikspeicher der Karte zu lang ist, eine Figur ohne Startbild, ein Prompt nicht auf Englisch, ein
    Sprechersatz unter einem Video, das eigenen Ton macht. Eine Videoszene kann mit einem **Startbild** beginnen (seit
    0.5.27, Mac 0.5.6): ein Bild aus dem Material auf das Feld in den Eigenschaften ziehen oder mit „Auswählen oder
-   hochladen …“ aussuchen (seit 1.9.4 auch aus anderen Ordnern, per Suche oder als Upload in den Projektordner). Beim Wechsel auf „Nur Text“, Schleife oder Anschluss bleibt es
+   hochladen …“ aussuchen (seit 1.9.4 auch aus anderen Ordnern, per Suche oder als Upload in den Projektordner). Ein Bild
+   in einem anderen Format als das Projekt wird für den Clip beschnitten; [erweitere es](#ein-bild-erweitern) stattdessen. Beim Wechsel auf „Nur Text“, Schleife oder Anschluss bleibt es
    gemerkt und ist unter „Startbild“ wieder da (seit 1.9.15). „Startbild erzeugen“ macht wie der Assistent zwei aus dem Prompt (mit den Figuren
    der Szene, ohne schwarze Balken); das bessere wird das Startbild, das andere ist einen Klick entfernt. Es zeigt den
    Anfang des Clips: Was erst später geschieht, kommt in einen Satz, der mit „Then …“ beginnt; den lässt das Bild weg
@@ -207,7 +208,7 @@ Clips im Schnitt („⇄ Vergleichen“ rechts oder im Rechtsklick-Menü).
    Studio meist selbst ([AUGENKORREKTUR.md](AUGENKORREKTUR.md); nur für Clips ohne Sprechen, der Mund bewegt sich
    danach nicht). Bei mehreren Personen im Bild zuerst anklicken, wessen Gesicht gemeint ist.
    Bei breiigen Zähnen oder unruhigem Mund in einem Take mit Sprechen bietet derselbe Abschnitt „Mit
-   Ton“: LTX-2.5 rechnet den Gesichtsausschnitt mit dem eigenen Ton des Takes nach, ohne Foto. „Im Video tauschen“
+   Ton“: LTX-2.5 zeichnet den Mund nach dem eigenen Ton des Takes neu, ohne Foto. „Im Video tauschen“
    ändert Kleidung, Objekte oder die Haltung eines Takes oder lässt eine andere Person seine Bewegung ausführen
    ([VIDEO_TAUSCHEN.md](VIDEO_TAUSCHEN.md)); das Ergebnis ist ein neuer Take. Hat das Videomodell den kleinen Druck auf einem Produkt zerlaufen
    lassen, legt „🏷 Druck wiederherstellen“ den echten Druck aus einem scharfen Bild derselben Produktseite zurück, als
@@ -228,6 +229,35 @@ Clips im Schnitt („⇄ Vergleichen“ rechts oder im Rechtsklick-Menü).
 Das Studio speichert jede Änderung sofort, Rückgängig reicht 100 Schritte zurück. „Löschen“ neben dem Projekt
 verschiebt es in den Papierkorb des Studios (`studio\papierkorb` im Datenordner).
 
+## Ein Bild erweitern
+
+Seit 1.11.0 lässt sich ein Bild, das nicht das Format deines Films hat, auffüllen statt beschneiden: Aus einem Hochkantfoto
+wird ein breites Startbild. „⤢ Erweitern“ steht neben dem Startbild einer Videoszene und unter den Takes eines Standbilds.
+Es öffnet sich ein Rahmen im Format des Projekts mit deinem Bild darin; die schraffierte Fläche wird dazu gemalt.
+
+- Zieh das Bild an die Stelle, an der es sitzen soll, oder nimm die zwei Regler für die Lage.
+- „Größe im Rahmen“ macht es kleiner. Dann ist rundum Platz, und die Figur rückt von der Kamera weg.
+- Wenn du magst, schreib auf Englisch dazu, was außen zu sehen sein soll („tall pine trees on both sides“). Leer geht die
+  Szene einfach weiter.
+
+FLUX 3 malt die neue Fläche, dein Bild selbst bleibt, wie es ist. Eine Videoszene nimmt das Ergebnis als Startbild, ein
+Standbild bekommt es als neuen Take, und das alte Bild bleibt einen Klick entfernt. Eine Nahaufnahme nicht nach oben und
+unten erweitern: Im Test kam das Motiv ein zweites Mal. Dort besser zuschneiden
+([Fassung in anderem Format](#fassung-in-anderem-format)).
+
+Nur ein Bild mit eigenem Rand, etwa weißes Papier um ein Aquarell oder ein Rahmen, wird ganz neu gemalt, auch Gesichter.
+Der Dialog sagt es vorher. Schneide den Rand vorher ab, wenn das Bild bleiben soll, wie es ist.
+
+### Aufbau nach Vorlage
+
+Manchmal geben Worte die Haltung, die Anordnung oder die Form nicht her, die du im Kopf hast. Der Abschnitt „Aufbau nach
+Vorlage“ an einem Standbild oder Startbild nimmt dafür ein Bild: ein Foto (Umrisse oder nur die Haltung), deine eigene Skizze
+oder eine Tiefenkarte aus Blender. Es gibt vor, wo etwas steht, der Prompt sagt, was es ist. „Wie streng“ steht bei einer Skizze auf 50 %, sonst auf 80 %, so gemessen.
+
+Diese Bilder rechnet Qwen-Image-2512, das Studio wechselt von selbst dorthin. Es nimmt keine Referenzbilder und kennt deine
+Charakterkarten deshalb nur aus ihren Beschreibungen. Der Zusatz dafür hat 3,5 GB; das Studio bietet den Download gleich dort
+an. Welche Art von Vorlage wofür gut ist: [MODELLE.md](MODELLE.md#aufbau-nach-vorlage).
+
 ## Material
 
 Die Liste links zeigt dein Material, neueste zuerst, als Liste oder als Kacheln, mit Filter und einer Suche über alle
@@ -246,7 +276,8 @@ einen anderen Take wählen, die Szene neu erzeugen oder den Clip löschen.
 letzten Bilder für Anschlüsse und was du hochlädst, landen dort. Im Reiter „Generieren“ schickt „Ablegen in“ über dem
 Generieren-Knopf Bilder, Videos und Ton direkt in den Ordner eines Projekts. Der Ordner-Knopf neben dem
 Hochladen-Knopf blendet die Ordner ein; „..“ geht eine Ebene hoch. „Verlauf leeren“ lässt Projektordner in Ruhe, und
-ein gelöschtes Projekt behält seinen Ordner.
+ein gelöschtes Projekt behält seinen Ordner. Eine gelöschte Charakterkarte steht einen Tag lang ganz oben im Verlauf:
+Dort holst du sie zurück oder löschst sie endgültig.
 
 ![Das Material mit Ordnern: auf der obersten Ebene die Projektordner, im Projektordner führt „..“ eine Ebene hoch](../images/studio-folders-de.jpg)
 
@@ -274,13 +305,17 @@ wählst du, woher die Stimme kommt:
   wartet, bis jene einen Take hat. So bleibt ein Sprecher über viele Zeilen gleich: Im Test lagen die Zeilen bei einer
   Ähnlichkeit von 0,99 zu ihrer Vorlage.
 - **selbst aufnehmen:** deine eigene Stimme über das Mikrofon. Wähle die Sprache, die du sprichst, und das Mikrofon, lies
-  den vorgeschlagenen Text bis zum Ende vor (rund zehn Sekunden), hör rein und übernimm. Die Aufnahme liegt im Projektordner
-  und steht jeder Szene und Figur offen. „Akzent oder Dialekt“ behält deine Sprechweise oder entfernt den Akzent
-  ([wie](MODELLE.md)). Das Mikrofon geht im Browser auf dem Rechner, auf dem NVAI-open läuft.
+  den vorgeschlagenen Text bis zum Ende vor (rund zehn Sekunden), hör rein, gib der Stimme einen Namen und übernimm sie.
+  „Akzent oder Dialekt“ behält deine Sprechweise oder entfernt den Akzent ([wie](MODELLE.md)). Das Mikrofon geht im
+  Browser auf dem Rechner, auf dem NVAI-open läuft.
+- **Meine Stimmen** (seit 1.11.0): jede Stimme, die du aufgenommen oder behalten hast, mit Namen, in jedem Projekt, in
+  „Generieren“ und im Assistenten. Unter der Auswahl hörst du sie an, benennst sie um oder löschst sie. Ein Projekt
+  bekommt seine eigene Kopie: Es klingt also gleich, auch wenn du die Stimme löschst oder das Projekt auf einen anderen
+  Rechner mitnimmst.
 - **aus einer Aufnahme:** eine Ton- oder Videodatei des Projekts und die Sprache. Chatterbox sucht die besten 10
   Sekunden selbst, macht drei Takes und legt den besten nach vorn. Ohne Chatterbox nimmt Qwen3-TTS die ersten 20 s (drei
-  Sekunden reichen) und übernimmt mit dem genauen Wortlaut der Aufnahme auch die Sprechweise. Nur Aufnahmen nehmen,
-  deren Sprecher zugestimmt haben.
+  Sekunden reichen) und übernimmt mit dem genauen Wortlaut der Aufnahme auch die Sprechweise. „In ‚Meine Stimmen‘
+  behalten“ macht die Datei in jedem Projekt wählbar. Nur Aufnahmen nehmen, deren Sprecher zugestimmt haben.
 
 Eine Sprecher-Szene wird so lang wie ihr Take, so schneidet Übernehmen nie das Satzende ab. Übernehmen legt die Zeilen
 auf eine eigene Tonspur „Stimme“ (auf dem Mac ab 0.5.4), die es beim ersten Mal anlegt; sie lässt sich wie jede Spur entfernen, das nächste
@@ -671,8 +706,9 @@ stimmen.
 
 Der Export nimmt den Video-Encoder deiner Karte (NVENC, AMF oder Quick Sync, sonst Software; seit 1.7.0 sagt die
 Zeile nach dem Export, welcher lief), mischt den Ton auf −14 LUFS, die Lautheit, mit der YouTube abspielt, und läuft in
-einer eigenen Warteschlange, du kannst also weiter erzeugen. Mehr als 24 Mbit/s bringt bei 1080p kaum etwas: 12, 24 und
-40 Mbit/s kamen auf 42,3, 42,8 und 43,0 dB.
+einer eigenen Warteschlange, du kannst also weiter erzeugen. Solange er läuft, zeigt ein Balken neben „Exportieren“
+Prozent, Restzeit und das Bild, bei dem er ist (seit 1.11.0); „Abbrechen“ hält ihn an. Mehr als 24 Mbit/s bringt bei 1080p
+kaum etwas: 12, 24 und 40 Mbit/s kamen auf 42,3, 42,8 und 43,0 dB.
 
 **Ein Querformat-Film im Hoch- oder Feedformat (seit 1.9.1):** das ganze Bild vor einer unscharfen, abgedunkelten
 Vergrößerung seiner selbst statt schwarzer Balken. Über REST und MCP wählt `fit` außerdem `fill` (füllt von der Mitte
@@ -791,6 +827,11 @@ Fortschritt und Abbrechen neben „Übernehmen“ und demselben Projektformat.
 
 ![Das Studio in NVAI-open für Mac](../images/studio-mac-de.jpg)
 
+Genauso wie unter Windows (seit Mac 1.11.0): Textblöcke auf eigenen Spuren mit Vorlagen, eigenen Vorlagen und Animation,
+Untertitel aus den gesprochenen Sätzen samt SRT-Datei neben dem Film, der Look des Projekts und je Szene, eigene Stimmen
+(„Meine Stimmen“, in der App aufgenommen oder aus einer Datei behalten), einen Clip rückwärts abspielen und spiegeln, Musik,
+die unter der Sprache leiser wird, Regler mit einer Zahl zum Eintippen und der Export-Balken mit der Restzeit.
+
 Was der Mac anders macht:
 
 - **Modelle:** Videoszenen rechnet das Videomodell, das unter „Generieren → Video“ gewählt ist. Der Mac empfiehlt eines
@@ -806,6 +847,12 @@ Was der Mac anders macht:
 - **Figuren** (seit Mac 0.5.5): wie unter Windows, mit LoRAs für FLUX.2 Klein 4B. „Ton aus Sprecher-Szene“ bleibt im
   Projekt, wirkt aber nicht: Kein Videomodell auf dem Mac nimmt einen vorgegebenen Ton, Übernehmen legt den Satz deshalb
   wie gewohnt auf die Spur „Stimme“.
+- **Eigene Stimme:** „Akzent behalten“ geht wie unter Windows; „Akzent entfernen“ nimmt das kleinere Qwen3-TTS ohne den
+  Wortlaut der Aufnahme, denn Chatterbox läuft nur unter Windows.
+- **Auf dem Mac noch nicht dabei:** Charakterblätter mit mehreren Ansichten und Varianten, die Prüfung neuer Takes, die nächste
+  Szene im selben Raum, ein Bild erweitern und nach einer Vorlage aufbauen, ein anderes Format und die Fassungen für
+  soziale Medien, ein Film zum eigenen Song, Greenscreen, etwas im fertigen Video tauschen, MiniMax H3.
+  Ein Projekt, das davon etwas nutzt, öffnet der Mac trotzdem, und nichts darin geht verloren.
 - **Export** mit dem Encoder des Macs: YouTube 1080p und 4K, Shorts, Projektformat und ProRes 4444. Eine verlustfreie
   Kopie, AV1 und den MKV-Master gibt es nicht.
 - **REST:** dieselben `/api/studio/*` wie unter Windows, unter `http://127.0.0.1:8100`.

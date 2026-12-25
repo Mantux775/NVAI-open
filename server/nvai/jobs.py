@@ -209,12 +209,12 @@ def check_model(params: dict[str, Any]) -> None:
 _INPUT_NAMES: dict[str, tuple[str, str]] = {
     "image_asset_id": ("Startbild", "Start image"), "end_image_asset_id": ("Endbild", "End image"),
     "guide_asset_id": ("Layout-Video", "Layout video"), "audio_asset_id": ("Ton", "Sound"),
-    "voice_asset_id": ("Aufnahme der Stimme", "Voice recording"), "extend_asset_id": ("Video zum Verlängern", "Video to extend"),
+    "voice_asset_id": ("Aufnahme der Stimme", "Voice recording"), "song_asset_id": ("Lied", "Song"), "extend_asset_id": ("Video zum Verlängern", "Video to extend"),
     "chain_asset_id": ("Clip der vorherigen Szene", "Clip of the previous scene"),
     "reference_asset_ids": ("Referenzbild", "Reference image"), "reference_asset_id": ("Vorlage", "Reference"),
     "mask_asset_id": ("Maske", "Mask"), "photo_asset_id": ("Foto", "Photo"), "asset_id": ("Quelldatei", "Source file"),
     "source_asset_id": ("Quelldatei", "Source file"), "background_asset_id": ("Hintergrund", "Background"),
-    "controlnet_image_asset_id": ("Vorlage für ControlNet", "ControlNet image"), "anchors": ("Bearbeitetes Bild", "Edited frame"),
+    "controlnet_image_asset_id": ("Vorlage für den Aufbau", "Template for the structure"), "anchors": ("Bearbeitetes Bild", "Edited frame"),
     "face_ref_asset_id": ("Originalfoto fürs Gesicht", "Original photo for the face"),
     "edit_person_asset_id": ("Foto der Person", "Photo of the person"),
     "print_ref_asset_id": ("Vorlage für den Druck", "Print reference"), "print_mask_asset_id": ("Maske für den Druck", "Print mask"),
@@ -307,7 +307,7 @@ def model_in_use(model_id: str) -> str | None:
 
 # Auftragsarten, die ohne model_id das aktive Modell ihrer Art nehmen
 _JOB_MODEL_KIND = {"txt2img": "image", "txt2video": "video", "txt2audio": "audio", "tts": "speech", "img23d": "3d",
-                   "video_upscale": "video_upscale"}
+                   "video_upscale": "video_upscale", "singing": "singing"}
 
 
 def _job_models(job: Job) -> set[str]:
@@ -759,7 +759,7 @@ def _resolve_model(p: dict[str, Any], kind: str) -> dict[str, Any]:
                 else p.get("model_id") or registry.get_active_model(kind))
     if not model_id:
         label = {"image": t("Bild", "image"), "video": t("Video", "video"), "audio": t("Ton", "audio"),
-                 "3d": "3D", "speech": t("Sprach", "speech")}.get(kind, kind)
+                 "3d": "3D", "speech": t("Sprach", "speech"), "singing": t("Gesangs", "singing")}.get(kind, kind)
         raise RuntimeError(t(
             f"Kein {label}-Modell installiert. Erst eines unter 'Modelle' herunterladen.",
             f"No {label} model installed. Download one under 'Models' first.",
@@ -1278,7 +1278,7 @@ async def _outpaint_passes(ctx: JobContext, entry: dict[str, Any], p: dict[str, 
             done += 1
             for k, out in enumerate(outs):
                 info = await _align_outpaint(out, input_dir / src, gen_edges, reserve, size)
-                if info["score"] < OUTPAINT_MIN_SCORE:
+                if info["score"] < OUTPAINT_MIN_SCORE and not info.get("own_margin"):
                     retry = await render(1, seed + 1000 + 10 * j + k)
                     if retry:
                         second = await _align_outpaint(retry[0], input_dir / src, gen_edges, reserve, size)
@@ -1656,6 +1656,26 @@ OUTPAINT_INSTRUCTION = ("Extend the picture into the flat grey border: continue 
                         "it, so the finished picture shows only the scene.")
 
 
+OUTPAINT_MAX_SIDE = 2560
+
+
+def _fitted(asset: Any, dims: tuple[int, int]) -> str:
+    """Das Bild in dieser Größe in ComfyUIs input/ (Dateiname dort), im Python mit OpenCV gerechnet."""
+    from .face_fix import _opencv_python  # erst hier: face_fix zieht jobs nach
+    out = config.COMFY_ROOT / "input" / f"nvai_fit_{asset.id}_{dims[0]}x{dims[1]}.png"
+    done = subprocess.run([str(_opencv_python()), "-I", str(Path(__file__).with_name("reframe_tools.py")), "fit",
+                           str(config.ASSET_DIR / asset.filename), str(out), str(dims[0]), str(dims[1])],
+                          capture_output=True, text=True, errors="replace", timeout=300,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if done.returncode != 0:
+        raise RuntimeError(t(f"Bild ließ sich nicht anpassen: {done.stderr[-300:]}",
+                             f"The image could not be resized: {done.stderr[-300:]}"))
+    try:
+        return comfy.stage_input(out)
+    finally:
+        out.unlink(missing_ok=True)
+
+
 async def _prepare_outpaint(p: dict[str, Any], entry: dict[str, Any], ref_ids: list[str],
                             ctx: JobContext) -> None:
     """Outpainting vorbereiten: Zielformat aus Bild plus Rand, je nach Modell auf zwei Wegen.
@@ -1696,15 +1716,30 @@ async def _prepare_outpaint(p: dict[str, Any], entry: dict[str, Any], ref_ids: l
         raise RuntimeError(t("Größe des Ausgangsbildes nicht lesbar (PNG, JPEG oder WebP).",
                              "Cannot read the source image size (PNG, JPEG or WebP)."))
     left, top, right, bottom = (int(v) for v in p["outpaint"])
+    # Das Bild vorher auf eine andere Größe bringen (seit 1.11.0): im Studio passt es so in den Rahmen des Projekts, und ein
+    # großes Handyfoto wird samt Rand verkleinert, statt an der Grenze zu scheitern
+    fit = p.get("outpaint_fit")
+    longest = max(dims[0] + left + right, dims[1] + top + bottom)
+    if not fit and longest > OUTPAINT_MAX_SIDE:
+        k = OUTPAINT_MAX_SIDE / longest
+        left, top, right, bottom = (int(v * k) for v in (left, top, right, bottom))
+        fit = [int(dims[0] * k), int(dims[1] * k)]
+    if fit and (int(fit[0]), int(fit[1])) != dims:
+        dims = (int(fit[0]), int(fit[1]))
+        staged = await asyncio.to_thread(_fitted, asset, dims)
+        if p.get("reference_images"):
+            p["reference_images"] = [staged, *p["reference_images"][1:]]
+        if p.get("start_image"):
+            p["start_image"] = staged
     # Auf Vielfache von 16 runden: das verlangen FLUX-artige Latents, und die paar
     # Pixel Abweichung gleicht das ImageScale nach dem Rand aus.
     width = max(256, round((dims[0] + left + right) / 16) * 16)
     height = max(256, round((dims[1] + top + bottom) / 16) * 16)
-    if width > 2560 or height > 2560:
+    if width > OUTPAINT_MAX_SIDE or height > OUTPAINT_MAX_SIDE:
         raise RuntimeError(t(
-            f"Erweitert wäre das Bild {width} x {height} px, erlaubt sind höchstens 2560. "
+            f"Erweitert wäre das Bild {width} x {height} px, erlaubt sind höchstens {OUTPAINT_MAX_SIDE}. "
             "Weniger Rand wählen oder das Bild vorher verkleinern.",
-            f"Extended, the image would be {width} x {height} px; at most 2560 is allowed. "
+            f"Extended, the image would be {width} x {height} px; at most {OUTPAINT_MAX_SIDE} is allowed. "
             "Choose a smaller border or scale the image down first.",
         ))
     p["outpaint"] = [left, top, right, bottom]
@@ -1792,6 +1827,9 @@ async def _txt2img(job: Job, ctx: JobContext) -> list[str]:
     # angerauschtes Startbild -- dafuer sind sie trainiert. Ein Startbild wird dort
     # deshalb zur ersten Referenz.
     feats = registry.features_for(entry)
+    if p.get("controlnet_image_asset_id") and not p.get("controlnet_model_id") and registry.controlnet_for(entry) is None:
+        raise RuntimeError(t(f"'{_name(entry)}' nimmt keine Vorlage für den Aufbau. Das kann Qwen-Image-2512.",
+                             f"'{_name(entry)}' takes no template for the structure. Qwen-Image-2512 does."))
     # Größe je Modell (seit 1.9.2): Die Anfrage nimmt bis 6272 je Seite für MiniMax-H3-Image (features.max_side),
     # alle anderen Modelle bleiben bei 2560 wie bisher
     max_side = int(feats.get("max_side") or IMAGE_MAX_SIDE)
@@ -1920,9 +1958,12 @@ async def _txt2img(job: Job, ctx: JobContext) -> list[str]:
             p["negative_prompt"] = workflows.MOSS_IMAGE_NEGATIVE
         caption_meta = await _moss_caption(p, entry, ctx)
 
-    # ControlNet: Modelldatei aufloesen und Referenzbild bereitstellen. Beides muss
-    # da sein -- sonst laesst der Builder das ControlNet stillschweigend weg.
+    # Aufbau nach Vorlage (ControlNet): Modelldatei aufloesen und Vorlage bereitstellen. Beides muss
+    # da sein -- sonst laesst der Builder das ControlNet stillschweigend weg. Eine Vorlage ohne Modell nimmt das
+    # ControlNet, das zum Bildmodell gehoert (seit 1.11.0).
     cn_id = p.get("controlnet_model_id")
+    if p.get("controlnet_image_asset_id") and not cn_id:
+        cn_id = registry.controlnet_for(entry)["id"]  # dass es eins gibt, ist oben schon geprüft
     if cn_id:
         cn_entry = registry.get_entry(cn_id)
         if cn_entry is None:
@@ -1953,11 +1994,21 @@ async def _txt2img(job: Job, ctx: JobContext) -> list[str]:
                 "(controlnet_image_asset_id).",
                 "A ControlNet needs a reference image (controlnet_image_asset_id).",
             ))
+        if p.get("controlnet_preprocess") == "pose" and not registry.optional_status(cn_entry).get("pose", True):
+            raise RuntimeError(t(
+                f"Für „Haltung“ fehlt SDPose: '{_name(cn_entry)}' unter „Modelle“ noch einmal laden (rund 2 GB).",
+                f"\"Pose\" needs SDPose: download '{_name(cn_entry)}' again under \"Models\" (about 2 GB)."))
         p["controlnet_file"] = workflows.file_name(cn_entry["files"][0])
         p["controlnet_image"] = _stage_image(
             p["controlnet_image_asset_id"],
-            t("ControlNet-Referenzbild", "ControlNet reference image"),
+            t("Vorlage für den Aufbau", "Template for the structure"),
         )
+        # Die ganze Vorlage ins Zielformat, ohne etwas abzuschneiden (workflows._apply_controlnet)
+        shape = db.get_asset(p["controlnet_image_asset_id"])
+        dims = imagesize.size(config.ASSET_DIR / shape.filename) if shape else None
+        if dims:
+            k = min(int(p.get("width") or 1024) / dims[0], int(p.get("height") or 1024) / dims[1])
+            p["controlnet_fit"] = [max(16, round(dims[0] * k)), max(16, round(dims[1] * k))]
 
     return await _run_generation(job, ctx, "image", {
         "width": p.get("width"), "height": p.get("height"),
@@ -1970,7 +2021,10 @@ async def _txt2img(job: Job, ctx: JobContext) -> list[str]:
         "mask_asset_id": p.get("mask_asset_id"),
         "outpaint": p.get("outpaint"),
         "controlnet_model_id": cn_id,
-        "controlnet_strength": p.get("controlnet_strength") if cn_id else None,
+        "controlnet_strength": workflows.structure_strength(p) if cn_id else None,
+        "controlnet_image_asset_id": p.get("controlnet_image_asset_id") if cn_id else None,
+        "controlnet_preprocess": p.get("controlnet_preprocess") if cn_id else None,
+        "controlnet_end": p.get("controlnet_end") if cn_id else None,
         "reference_asset_ids": ref_ids or None,
         **caption_meta,
     })
@@ -2759,18 +2813,25 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
         # wurde 1,33 s länger (Shorts 12.12.2026: 4,04 s bestellt, 5,71 s gerechnet, über 16 GB, 13–16 statt ~3,5 min)
         # und der Song lag 1,33 s verschoben
         lead = 0.0 if p.get("audio_lead_included") else float(p.get("lead_in_s") or 0.0)
+        # Lippen (seit 1.11.0): Das Modell hört den Ton so viel später (workflows.lip_delay_ms). Bei Sprache zählt das zur
+        # Länge, sonst fehlte dem Modell die letzte Silbe; ein Songausschnitt läuft ohnehin über das Ende weiter
+        p["lip_delay_ms"] = workflows.lip_delay_ms(p)
+        late = p["lip_delay_ms"] / 1000
         if seconds:
             seconds += lead
             # Das Video ist mindestens so lang wie der Ton (hoechstens 20 s), auf das 8n+1-Raster aufgerundet; bis zum
             # Ende des Videos folgt Stille (seit 0.5.26: vorher abgerundet, dann fehlten bis zu 0,29 s vom Satzende,
             # und im Studio blieb nach dem Clip eine schwarze Luecke). audio_pad: eine laengere angegebene Laenge
             # behalten (das Studio gibt so die Laenge der Szene vor) und den Ton bis dahin mit Stille auffuellen.
-            need = workflows.ltx_frames_for_seconds(min(seconds, workflows.LTX25_MAX_SECONDS), fps, at_least=True)
+            need = workflows.ltx_frames_for_seconds(
+                min(seconds + (0.0 if p.get("audio_lead_included") else late), workflows.LTX25_MAX_SECONDS), fps, at_least=True)
             frames = max(frames, need) if p.get("audio_pad") else need
             if frames / fps > seconds + 0.001 or lead:
                 p["audio_input"] = await _pad_staged_audio(p["audio_input"], frames / fps, lead)
         elif lead:  # Länge des Tons unbekannt: die Stille davor trotzdem, sonst schnitte der Einstieg den Anfang ab
             p["audio_input"] = await _pad_staged_audio(p["audio_input"], frames / fps, lead)
+        if late:
+            p["audio_guide"] = await _pad_staged_audio(p["audio_input"], frames / fps, late)
         p["auto_duration"] = False
     p["frames"] = frames
     if from_draft is not None:
@@ -2799,6 +2860,7 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
         "quality": "draft" if draft_stage else p.get("quality") or "standard",
         "auto_duration": bool(p.get("auto_duration")),
         "audio_asset_id": p.get("audio_asset_id"),
+        "lip_delay_ms": (p.get("lip_delay_ms") or None) if p.get("audio_asset_id") else None,
         "motion_speed": float(p.get("motion_speed") or 1.0),
         "extend_asset_id": p.get("extend_asset_id"),
         "guide_asset_id": p.get("guide_asset_id"),
@@ -3102,6 +3164,35 @@ async def _talking_photo(job: Job, ctx: JobContext) -> list[str]:
         except (OSError, ValueError):
             traceback.print_exc()  # bleibt im Verlauf
     return [asset.id, *created]
+
+
+@register("singing")
+async def _singing(job: Job, ctx: JobContext) -> list[str]:
+    """Gesang mit deiner Stimme (seit 1.11.0, singing.py). Das Ergebnis liegt beim Lied, mit project_id im Projektordner; mit
+    stems kommen die neue Stimme und die Begleitung einzeln dazu."""
+    from . import singing, voices
+    p = job.params
+    entry = _resolve_model(p, "singing")
+    files, meta = await singing.run(entry, p, ctx)
+    song = db.get_asset(p["song_asset_id"])
+    s = meta["singing"]
+    labels = {"mix": t(f"{s['song']}, gesungen mit der Stimme „{s['voice']}“", f"{s['song']}, sung with the voice \"{s['voice']}\""),
+              "voice": t(f"{s['song']}, nur die neue Stimme", f"{s['song']}, the new voice only"),
+              "backing": t(f"{s['song']}, nur die Begleitung", f"{s['song']}, the backing only")}
+    meta |= {"model_name": _name(entry), **_badge_meta(p)}
+    out: list[str] = []
+    for part, path in files:
+        own = meta if part == "mix" else {**meta, "lufs": None, "singing": {**s, "part": part}, "original_name":
+                                          f"{singing.song_name(song) if song else s['song']} ({t(*singing.PART_NAMES[part])}).flac"}
+        asset = db.create_asset(kind="audio", filename=path.name, job_id=job.id, prompt=labels[part], model_id=entry["id"],
+                                meta={k: v for k, v in own.items() if v is not None})
+        if not p.get("studio_project") and song is not None and song.folder and song.folder != voices.FOLDER:
+            try:
+                db.move_asset(asset.id, song.folder)  # neben das Lied, etwa in seinen Projektordner
+            except (OSError, ValueError):
+                traceback.print_exc()  # bleibt im Verlauf
+        out.append(asset.id)
+    return out
 
 
 @register("tts")

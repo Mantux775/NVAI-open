@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, SPEECH_LANGUAGES, type Asset, type ModelInfo } from '../api'
 import { t } from '../i18n'
+import { freeVoiceName, KeepVoice, refreshMyVoices, useMyVoices, voiceName, VoiceNameField, voicesKnown } from './myVoices'
 import { firstReadingLanguage, readingTexts } from './readingTexts'
 
 /** Mikrofone gibt der Browser nur auf diesem Rechner (localhost) oder über https frei */
@@ -16,11 +17,11 @@ type Folder = string | null | (() => Promise<string | undefined>)
 const folderOf = async (f?: Folder) => (typeof f === 'function' ? await f() : f) || undefined
 const message = (e: unknown) => String((e as Error)?.message ?? e)
 
-/** Eine eigene Aufnahme, wie Listen und Rekorder sie zeigen */
-export interface OwnRecording { id: string; name: string; url: string; said: string; language: string }
+/** Eine eigene Aufnahme, wie Listen und Rekorder sie zeigen; voiceId = ihr Eintrag unter „Meine Stimmen“ */
+export interface OwnRecording { id: string; name: string; url: string; said: string; language: string; voiceId?: string }
 export const ownRecording = (a: Asset): OwnRecording | null => {
   const r = a.meta?.recorded as { said?: string; language?: string } | undefined
-  return r ? { id: a.id, name: String(a.meta?.original_name ?? '').replace(/\.wav$/i, '') || a.filename, url: a.url, said: r.said ?? '', language: r.language ?? '' } : null
+  return r ? { id: a.id, name: voiceName(a), url: a.url, said: r.said ?? '', language: r.language ?? '', voiceId: String(a.meta?.voice_id ?? a.id) } : null
 }
 
 export const languageName = (id: string) => SPEECH_LANGUAGES.find((l) => l.id === id)?.label ?? id
@@ -158,21 +159,29 @@ interface Take { url: string; blob: Blob; secs: number; hint: string; said: stri
 type Phase = 'idle' | 'ask' | 'count' | 'on' | 'work' | 'review' | 'save'
 
 /** „Selbst aufnehmen“: Sprache und Mikrofon wählen, den Text vorlesen, anhören, übernehmen. onAsset bekommt die gespeicherte
- *  Aufnahme, den vorgelesenen Text und seine Sprache. */
-export function VoiceRecorder({ language, folder, place, disabled, current, earlier = [], onAsset, onPick }: {
+ *  Aufnahme, den vorgelesenen Text und seine Sprache. Sie steht danach unter „Meine Stimmen“ (seit 1.11.0), wird hier umbenannt
+ *  und gelöscht; mit onPick wählt man hier auch eine andere (im Studio stehen sie in der Auswahl „Stimme“ darüber). */
+export function VoiceRecorder({ language, folder, disabled, current, onAsset, onPick, onGone, onKept }: {
   /** Sprache des Textes, den die Stimme später spricht: Vorschlag für die Aufnahme */
   language?: string | null
+  /** Projektordner: Die Aufnahme liegt dort gleich als Kopie, onAsset bekommt sie */
   folder?: Folder
-  /** wohin sie kommt, steht unter dem Knopf */
-  place?: string
   disabled?: boolean
   /** die gewählte eigene Aufnahme */
   current?: OwnRecording | null
-  /** eigene Aufnahmen zum Wiederverwenden, neueste zuerst */
-  earlier?: OwnRecording[]
   onAsset: (a: Asset, said: string, language: string) => void
-  onPick?: (id: string) => void
+  /** eine Stimme der Liste nehmen */
+  onPick?: (a: Asset) => void
+  /** die gewählte ist gelöscht */
+  onGone?: () => void
+  /** eine Aufnahme, die es nur in diesem Projekt gibt, steht jetzt unter „Meine Stimmen“ */
+  onKept?: (id: string, said: string) => void
 }) {
+  const voices = useMyVoices()
+  const saved = current ? voices.find((a) => a.id === current.id || a.id === current.voiceId) : undefined
+  const [managing, setManaging] = useState<'name' | 'delete' | null>(null)
+  const [name, setName] = useState('')
+  useEffect(() => { setManaging(null) }, [current?.id])
   const wanted = language && language !== 'auto' ? language : null
   const [lang, setLang] = useState(() => firstReadingLanguage(wanted, recall(LANG_KEY)))
   const [picked, setPicked] = useState(false)
@@ -291,7 +300,11 @@ export function VoiceRecorder({ language, folder, place, disabled, current, earl
         if (m.peak < 0.02) throw new Error(t('Es kam kein Ton an. Ist das richtige Mikrofon gewählt?', 'No sound arrived. Is the right microphone selected?'))
         if (m.secs < MIN_S) throw new Error(t(`Zu kurz: mindestens ${MIN_S} Sekunden, besser 8 bis 10.`, `Too short: at least ${MIN_S} seconds, better 8 to 10.`))
         const blob = wavOf(m.samples, m.rate)
-        if (alive.current) { setTake({ url: URL.createObjectURL(blob), blob, secs: m.secs, hint: advice(m, said, lang), said, language: lang }); setPhase('review') }
+        if (alive.current) {
+          setTake({ url: URL.createObjectURL(blob), blob, secs: m.secs, hint: advice(m, said, lang), said, language: lang })
+          setName((n) => n || freeVoiceName(voices))
+          setPhase('review')
+        }
       } catch (e) {
         if (alive.current) { setError(message(e)); setPhase('idle') }
       } finally {
@@ -320,41 +333,78 @@ export function VoiceRecorder({ language, folder, place, disabled, current, earl
     setPhase('save')
     setError('')
     try {
-      const at = new Date()
-      const two = (x: number) => String(x).padStart(2, '0')
-      const stamp = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}-${two(at.getMinutes())}`
-      const f = new File([take.blob], `${t('Meine Stimme', 'My voice')} ${languageName(take.language)} ${stamp}.wav`, { type: 'audio/wav' })
-      const a = await api.upload(f, await folderOf(folder), { said: take.said, language: take.language })
+      const f = new File([take.blob], 'voice.wav', { type: 'audio/wav' })
+      const a = await api.upload(f, await folderOf(folder), { said: take.said, language: take.language, name: name.trim() || freeVoiceName(voices) })
       remember(LANG_KEY, take.language)
+      await refreshMyVoices()
       onAsset(a, take.said, take.language)
-      if (alive.current) { setTake(null); setAgain(false); setPhase('idle') }
+      if (alive.current) { setTake(null); setName(''); setAgain(false); setPhase('idle') }
     } catch (e) {
       if (alive.current) { setError(message(e)); setPhase('review') }
     }
+  }
+
+  /** Umbenennen und Löschen gelten für alle Projekte */
+  const manage = async (work: () => Promise<unknown>) => {
+    setPhase('save')
+    setError('')
+    try {
+      await work()
+      await refreshMyVoices()
+      if (alive.current) setManaging(null)
+    } catch (e) {
+      if (alive.current) setError(message(e))
+    } finally {
+      if (alive.current) setPhase('idle')
+    }
+  }
+  const choice = onPick && voices.length > 0 && (
+    <select value={saved?.id ?? ''} disabled={disabled || busy} aria-label={t('Meine Stimmen', 'My voices')}
+      onChange={(e) => { const a = voices.find((x) => x.id === e.target.value); if (a) { setAgain(false); onPick(a) } }}>
+      {!saved && <option value="">{current ? current.name : t('oder eine deiner Stimmen wählen …', 'or choose one of your voices …')}</option>}
+      {voices.map((a) => <option key={a.id} value={a.id}>{voiceName(a)}</option>)}
+    </select>
+  )
+  if (current && !open) {
+    const called = saved ? voiceName(saved) : current.name
+    return (
+      <div className="vr">
+        {managing === 'name' && saved ? (
+          <VoiceNameField start={called} save={t('Umbenennen', 'Rename')} busy={busy}
+            onSave={(n) => void manage(() => api.changeVoice(saved.id, { name: n }))} onCancel={() => { setManaging(null); setError('') }} />
+        ) : onPick && (choice || <strong className="vr-name">{called}</strong>)}
+        <audio key={current.url} controls preload="metadata" src={current.url} />
+        {managing === 'delete' && saved ? (
+          <div className="vr-ask" role="alertdialog" aria-label={t('Stimme löschen', 'Delete voice')}>
+            <span className="small">{t(`„${called}“ löschen? Projekte, die sie benutzen, behalten ihre Kopie.`, `Delete "${called}"? Projects that use it keep their copy.`)}</span>
+            <div className="vr-row">
+              <button type="button" className="btn small danger-text" disabled={busy}
+                onClick={() => void manage(async () => { await api.deleteVoice(saved.id); if (saved.id === current.id) onGone?.() })}>{t('Löschen', 'Delete')}</button>
+              <button type="button" className="btn small ghost" disabled={busy} onClick={() => setManaging(null)}>{t('Abbrechen', 'Cancel')}</button>
+            </div>
+          </div>
+        ) : managing !== 'name' && (
+          <div className="vr-row vr-manage">
+            {canRecord() && <button type="button" className="btn small" disabled={disabled || busy} onClick={() => { setName(''); setAgain(true) }}>🎙 {t('Neu aufnehmen', 'Record again')}</button>}
+            {saved && <button type="button" className="btn small ghost" disabled={disabled || busy} onClick={() => setManaging('name')}>{t('Umbenennen', 'Rename')}</button>}
+            {saved && <button type="button" className="btn small ghost danger-text" disabled={disabled || busy} onClick={() => setManaging('delete')}>{t('Löschen', 'Delete')}</button>}
+          </div>
+        )}
+        {!saved && onKept && voicesKnown(voices) && (
+          <>
+            <span className="muted small">{t('Diese Stimme gibt es nur in diesem Projekt.', 'This voice exists only in this project.')}</span>
+            <KeepVoice assetId={current.id} start={called} said={current.said} language={current.language} disabled={disabled} onKept={onKept} />
+          </>
+        )}
+        {error && <span className="warn-text small">{error}</span>}
+      </div>
+    )
   }
 
   if (!canRecord()) {
     return (
       <p className="warn-text small">{t('Aufnehmen geht nur im Browser auf dem Rechner, auf dem NVAI-open läuft (Adresse mit 127.0.0.1 oder localhost). Eine fertige Datei nimmst du über „aus einer Aufnahme“.',
         'Recording only works in the browser on the computer NVAI-open runs on (address with 127.0.0.1 or localhost). Use "from a recording" for a finished file.')}</p>
-    )
-  }
-
-  const choice = onPick && earlier.length > (current ? 1 : 0) && (
-    <select value={current?.id ?? ''} disabled={disabled || busy} aria-label={t('Deine Aufnahmen', 'Your recordings')} onChange={(e) => { if (e.target.value) { setAgain(false); onPick(e.target.value) } }}>
-      {!current && <option value="">{t('oder eine frühere Aufnahme wählen …', 'or choose an earlier recording …')}</option>}
-      {earlier.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-    </select>
-  )
-  if (current && !open) {
-    return (
-      <div className="vr">
-        {choice || <strong className="vr-name">{current.name}</strong>}
-        <audio controls preload="none" src={current.url} />
-        <div className="vr-row">
-          <button type="button" className="btn small" disabled={disabled} onClick={() => setAgain(true)}>🎙 {t('Neu aufnehmen', 'Record again')}</button>
-        </div>
-      </div>
     )
   }
 
@@ -393,6 +443,10 @@ export function VoiceRecorder({ language, folder, place, disabled, current, earl
       {phase === 'review' || phase === 'save' ? take && (
         <>
           <audio controls src={take.url} />
+          <label className="st-field vr-called">
+            <span>{t('Name', 'Name')}</span>
+            <input value={name} maxLength={60} disabled={phase === 'save'} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+          </label>
           <span className={take.hint ? 'warn-text small' : 'small vr-good'}>
             {take.hint || t(`✓ Gute Aufnahme, ${take.secs.toFixed(0)} s. Hör kurz rein.`, `✓ Good recording, ${take.secs.toFixed(0)} s. Have a quick listen.`)}
           </span>
@@ -424,7 +478,7 @@ export function VoiceRecorder({ language, folder, place, disabled, current, earl
               : phase === 'count' ? t('Gleich geht es los …', 'Starting in a moment …')
               : listening ? t('Sprich ein paar Worte: Der Balken muss ausschlagen.', 'Say a few words: the bar has to move.')
               : t('In deinem normalen Ton, ohne Musik im Hintergrund.', 'In your normal tone, without music in the background.')}
-            {place && phase === 'idle' && !listening ? ` ${place}` : ''}
+            {phase === 'idle' && !listening ? ` ${t('Danach steht sie in allen Projekten unter „Meine Stimmen“.', 'It then stands under "My voices" in every project.')}` : ''}
           </span>
           {current ? <button type="button" className="link-btn small" disabled={busy} onClick={() => { cancel(); setAgain(false) }}>{t('Doch die bisherige Aufnahme behalten', 'Keep the previous recording after all')}</button> : choice}
         </>

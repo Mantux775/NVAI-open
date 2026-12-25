@@ -326,7 +326,17 @@ actor StudioGenerator {
 
     /// Angaben einer Szene, die nur das Studio liest und nie in einen Auftrag gehören: der gewählte Weg, ein bestätigter
     /// Take und „So lassen“ einer veralteten Anschluss-Szene (seit Mac 1.0, Konzept „NVAI im Fluss“)
-    static let flowParams: Set<String> = ["way", "take_ok", "chain_keep"]
+    /// seit 1.11.0 auch der Look der Szene, abgeschaltete LoRAs des Projekts und was nur das Windows-Studio liest
+    static let flowParams: Set<String> = ["way", "take_ok", "chain_keep", "style", "loras_off", "song_sync", "print_auto", "print_boxes",
+                                          "print_mask_asset_id", "print_asset_id", "reframe", "minimax_clip", "minimax_format",
+                                          "audio_from_kept", "kind_kept", "bpm", "key_scale", "time_signature", "takes"]
+
+    /// Szene mit dem Look des Films vorn im Prompt (settings.style, params.style; seit 1.11.0, wie `_styled` unter Windows)
+    private static func styled(_ p: StudioProject, _ s: StudioScene, _ kind: String) -> StudioScene {
+        var out = s
+        out.prompt = StudioStyles.styled(p, s, s.prompt, kind)
+        return out
+    }
 
     /// Art und Körper des Auftrags einer Szene (wie `_job_request` unter Windows), ohne ihn abzuschicken. `dry`
     /// (Schätzung, seit Mac 1.0): nichts anlegen, das letzte Bild einer Vorlage nur als vorhanden annehmen.
@@ -348,6 +358,8 @@ actor StudioGenerator {
                 if let v = voice[key], !v.isNull, v.stringValue != "" { body[key] = v }
             }
             if let seed = s.params["seed"] { body["seed"] = seed }
+            // Ein Take als Vorlage klingt schon, wie er soll; die Wahl gilt der Aufnahme
+            if voice["accent"]?.stringValue == "remove", (voice["voice_from"]?.stringValue ?? "").isEmpty { body["accent"] = .string("remove") }
             if let from = voice["voice_from"]?.stringValue, !from.isEmpty {
                 guard let source = p.scenes.first(where: { $0.id == from }), source.lane == "voice", source.id != s.id else {
                     throw StudioError(t("„Gleiche Stimme wie“ braucht eine andere Sprecher-Szene.",
@@ -379,7 +391,7 @@ actor StudioGenerator {
             let foreign = s.modelID != nil && Models.find(s.modelID) == nil
             // Figuren im Bild (seit 0.5.5): ihre geladenen LoRAs, die zum Modell passen (auf dem Mac nur FLUX.2 Klein),
             // und ihre Trigger-Wörter vorn im Prompt; eigene LoRAs der Szene gehen vor
-            let look = StudioCommands.characterLook(p, s, modelID: model, env)
+            let look = StudioCommands.characterLook(p, styled(p, s, "image"), modelID: model, env)
             var body: [String: JSONValue] = ["prompt": .string(look.prompt.trimmingCharacters(in: .whitespacesAndNewlines)),
                                              "model_id": .string(model), "studio_project": project]
             let size = imageSize(p, foreign ? [:] : s.params)
@@ -403,7 +415,7 @@ actor StudioGenerator {
         }
         // Figuren im Bild: LoRAs nur, wenn sie zum Videomodell passen (LTX-Video auf dem Mac nimmt keine), sonst bleibt
         // der Prompt, wie er ist
-        let look = StudioCommands.characterLook(p, s, modelID: video.id, env)
+        let look = StudioCommands.characterLook(p, styled(p, s, "video"), modelID: video.id, env)
         var body: [String: JSONValue] = ["prompt": .string(look.prompt.trimmingCharacters(in: .whitespacesAndNewlines)),
                                          "model_id": .string(video.id),
                                          "width": .int(size.width), "height": .int(size.height),
@@ -737,7 +749,7 @@ actor StudioGenerator {
         var still = s
         still.prompt = stillPrompt(s.prompt)
         still.params["loras"] = nil  // eigene LoRAs einer Videoszene gehören zum Videomodell
-        let look = StudioCommands.characterLook(p, still, modelID: modelID, env)
+        let look = StudioCommands.characterLook(p, styled(p, still, "image"), modelID: modelID, env)
         let size = startImageSize(p)
         var body: [String: JSONValue] = ["prompt": .string(look.prompt.trimmingCharacters(in: .whitespacesAndNewlines)),
                                          "model_id": .string(modelID), "width": .int(size.width),

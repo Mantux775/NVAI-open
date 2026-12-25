@@ -26,14 +26,14 @@ JobKind = Literal["txt2img", "img2img", "txt2audio", "txt2video", "img2video", "
                   "audio_spectro", "audio_vad", "audio_transcribe", "audio_align", "audio_hash", "audio_mix", "audio_vexport", "audio_render", "audio_package",
                   # VDR-Aufzeichnungen im Bereich „Audio“ (seit 17.11.2026, audio_vdr.py)
                   "audio_vdr_import", "audio_vdr_verify",
-                  # Sprechendes Foto (seit 1.8.0, talkinghead.py)
-                  "talking_photo"]
+                  # Sprechendes Foto (seit 1.8.0, talkinghead.py), Gesang mit deiner Stimme (seit 1.11.0, singing.py)
+                  "talking_photo", "singing"]
 AssetKind = Literal["image", "audio", "video", "mesh", "upload"]
 # "controlnet" ist ein Zusatzmodell, kein eigenstaendiger Generator -- es taucht
 # deshalb nicht als eigener Modus auf, sondern nur als Auswahl beim Bild. Ebenso "upscale"
 # (SeedVR2): es schaerft beim Restaurieren, erzeugt aber selbst nichts.
 ModelKind = Literal["image", "audio", "speech", "video", "3d", "controlnet", "lora", "upscale", "interpolate",
-                    "video_upscale", "talking_photo"]
+                    "video_upscale", "talking_photo", "singing"]
 
 
 class LoraRef(BaseModel):
@@ -77,13 +77,20 @@ class GenerateImageRequest(BaseModel):
                     "Graustufen gehen stufenlos ueber. Macht aus Bild-zu-Bild ein Inpainting; "
                     "mit denoise 1.0 entsteht im weissen Bereich voellig neuer Inhalt",
     )
-    outpaint: list[Annotated[int, Field(ge=0, le=1024)]] | None = Field(
+    outpaint: list[Annotated[int, Field(ge=0, le=2048)]] | None = Field(
         None, min_length=4, max_length=4,
         description="Nur mit image_asset_id: Bild ueber den Rand hinaus erweitern (Outpainting), "
-                    "[links, oben, rechts, unten] in Pixeln, je 0-1024. Breite und Hoehe ergeben "
+                    "[links, oben, rechts, unten] in Pixeln, je 0-2048. Breite und Hoehe ergeben "
                     "sich aus Bild plus Rand; den Rest setzt der Server. Der Prompt beschreibt das "
                     "ganze erweiterte Bild. Nahtlos mit Modellen mit Referenzbildern (FLUX 3); "
                     "Maskenmodelle (Qwen-Image-2512) lassen oft eine Kante am alten Bildrand",
+    )
+
+    outpaint_fit: list[Annotated[int, Field(ge=64, le=2560)]] | None = Field(
+        None, min_length=2, max_length=2,
+        description="Nur mit outpaint (seit 1.11.0): das Ausgangsbild vorher auf [Breite, Hoehe] bringen; der Rand zaehlt "
+                    "dann in dieser Groesse. Ohne Angabe verkleinert der Server von selbst, wenn das erweiterte Bild "
+                    "sonst ueber 2560 Pixel je Seite kaeme (grosses Handyfoto)",
     )
 
     # --- Ohne Wirkung seit 1.9.16 (galten nur für SD 3.5, das es hier nicht mehr gibt); sie stehen noch im API-Vertrag, damit
@@ -127,25 +134,28 @@ class GenerateImageRequest(BaseModel):
         None, ge=1, le=150, description="Schritte im zweiten Durchgang; None = die Haelfte"
     )
 
-    # --- ControlNet: Form aus einem Referenzbild erzwingen. Der Katalog hat derzeit kein Bildmodell dafür (die beiden
-    # ControlNets sind für SD 3.5, das nicht mehr dabei ist); seit 1.9.16 nur noch über REST ---
+    # --- Aufbau nach Vorlage (ControlNet, seit 1.11.0 mit Qwen-Image-2512): Umrisse, Haltung, Skizze oder Tiefe eines Bildes
+    # geben die Form vor, der Prompt den Inhalt. features.controlnet des Bildmodells nennt das passende ControlNet ---
     controlnet_model_id: str | None = Field(
-        None, description="ControlNet-Eintrag aus dem Katalog, z. B. sd35-controlnet-depth"
+        None, description="ControlNet aus dem Katalog; leer = das zum Bildmodell passende (features.controlnet.model_id)"
     )
     controlnet_image_asset_id: str | None = Field(
-        None, description="Referenzbild fuer das ControlNet (Skizze, Blaupause, Foto)"
+        None, description="Vorlage fuer den Aufbau: Foto, Zeichnung, Blockout oder Tiefenkarte"
     )
-    controlnet_strength: float = Field(0.7, ge=0.0, le=2.0)
+    controlnet_strength: float | None = Field(
+        None, ge=0.0, le=2.0, description="Wie streng die Vorlage gilt; leer = Vorwahl: 0.5 bei einer Skizze, sonst 0.8 (gemessen)"
+    )
     controlnet_start: float = Field(0.0, ge=0.0, le=1.0)
     controlnet_end: float = Field(
-        0.8, ge=0.0, le=1.0,
-        description="Ab wann das ControlNet loslaesst. Frueher loslassen = mehr Freiheit im Detail",
+        1.0, ge=0.0, le=1.0,
+        description="Bis zu welchem Anteil der Schritte die Vorlage gilt. Frueher loslassen = mehr Freiheit im Detail",
     )
-    controlnet_preprocess: Literal["none", "canny"] = Field(
-        "none",
-        description="Referenzbild vorverarbeiten. 'canny' erzeugt Kanten aus Foto oder "
-                    "Skizze. 'none' nimmt das Bild unveraendert -- richtig fuer eine "
-                    "fertige Tiefenkarte, etwa aus Blender oder einem Blockout",
+    controlnet_preprocess: Literal["none", "canny", "pose", "sketch"] = Field(
+        "canny",
+        description="Was die Vorlage vorgibt. canny = Umrisse eines Fotos oder einer Zeichnung, pose = Haltung der Personen "
+                    "(Strichfiguren, per SDPose), sketch = eigene Skizze mit dunklen Strichen auf hellem Grund, none = das Bild "
+                    "ist schon eine fertige Vorlage: Tiefenkarte (nah = hell), weisse Linien auf Schwarz, Strichfiguren, "
+                    "Graubild",
     )
     controlnet_canny_low: float = Field(0.4, ge=0.01, le=0.99)
     controlnet_canny_high: float = Field(0.8, ge=0.01, le=0.99)
@@ -309,6 +319,11 @@ class GenerateVideoRequest(BaseModel):
     audio_pad: bool = Field(
         False, description="Mit audio_asset_id: Ist frames laenger als der Ton, das Video nicht auf den Ton kuerzen, "
                            "sondern den Ton mit Stille auffuellen (das Studio gibt so die Laenge der Szene vor)")
+    lip_delay_ms: int | None = Field(
+        None, ge=0, le=500, description="Mit audio_asset_id (seit 1.11.0): So viele Millisekunden spaeter hoert LTX-2.5 den "
+                                        "Ton, weil es die Lippen sonst zu frueh bewegt; im Video bleibt der Ton, wie er ist. "
+                                        "Leer = 130 (gemessen), 0 = aus. "
+                                        "Kommen die Lippen noch zu frueh, mehr; hinken sie nach, weniger")
     img_compression: int | None = Field(
         None, ge=0, le=100, description="LTX-2.5: Kompression des Startbilds (LTXVPreprocess), leer = 33 (seit 1.9.2, "
                                         "vorher fest 18). Höher löst das Video stärker vom Startbild: mit 33 statt 18 "
@@ -374,6 +389,17 @@ class StartImageRequest(BaseModel):
     batch_size: int = Field(default=2, ge=1, le=4)
 
 
+class ExtendImageRequest(BaseModel):
+    """Studio: das Bild einer Szene über seine Ränder hinaus weitermalen, bis es das Format des Projekts füllt (seit 1.11.0)."""
+    asset_id: str | None = Field(None, description="Leer = das Startbild der Videoszene bzw. der gewählte Take des Standbilds")
+    scale: float = Field(1.0, ge=0.3, le=1.0, description="Größe des Bilds im Rahmen; 1 = es stößt an, darunter kommt rundum "
+                                                          "etwas dazu")
+    x: float = Field(0.5, ge=0.0, le=1.0, description="Lage im Rahmen: 0 links, 1 rechts")
+    y: float = Field(0.5, ge=0.0, le=1.0, description="0 oben, 1 unten")
+    prompt: str = Field("", max_length=2000, description="Was außen zu sehen sein soll (englisch); leer = die Szene geht weiter")
+    dry: bool = Field(False, description="Nur ausrechnen: Modell, Größe, Ränder und Zeit")
+
+
 class RestoreImageRequest(BaseModel):
     """Foto restaurieren und einfaerben (seit 0.5.11): Schaeden entfernen, einfaerben, schaerfen --
     in dieser Reihenfolge, jeder Schritt einzeln schaltbar (jobs._restore)."""
@@ -436,11 +462,12 @@ class FaceFixRequest(BaseModel):
     project_id: str | None = Field(None, description="Studio-Projekt: Das Ergebnis kommt in seinen Ordner")
     method: Literal["photo", "video"] = Field(
         "photo", description="photo (Vorgabe): Gesicht aus dem Originalfoto (FLUX 3), im Video ohne Mundbewegung danach. "
-                             "video (seit 1.8.7): nur Videos; LTX-2.5 rechnet einen Ausschnitt des Gesichts nach, der Ton "
-                             "des Clips führt die Lippen; ohne Foto, auch für Clips mit Sprechen")
+                             "video (seit 1.8.7): nur Videos; LTX-2.5 zeichnet den Mund in einem Ausschnitt des Gesichts "
+                             "neu, der Ton des Clips führt die Lippen; ohne Foto, auch für Clips mit Sprechen")
     region: Literal["auto", "mouth", "face"] = Field(
-        "auto", description="Nur mit method=video: auto = nach Gesichtsgröße (ab 150 px nur der Mund, darunter das ganze "
-                            "Gesicht), mouth = Lippen, Zähne, Mundhöhle; face = Brauen bis Kinn")
+        "auto", description="Nur mit method=video: auto = nach Gesichtsgröße (ab 150 px der Mund, darunter das ganze "
+                            "Gesicht); mouth = Lippen, Zähne, Mundhöhle ganz neu gezeichnet (seit 1.11.0), alles andere "
+                            "bleibt; face = Brauen bis Kinn, sanft nachgerechnet")
 
 
 class VideoEditRequest(BaseModel):
@@ -590,6 +617,29 @@ class TalkingPhotoRequest(BaseModel):
     seed: int | None = None
     project_id: str | None = Field(
         None, description="Studio-Projekt: Das Ergebnis kommt in seinen Ordner. Ohne Angabe liegt es beim Foto")
+
+
+class SingingRequest(BaseModel):
+    """Gesang mit deiner Stimme (seit 1.11.0, singing.py): ein Lied, neu gesungen mit der Stimme einer Aufnahme. Melodie, Text,
+    Takt und Begleitung bleiben. Trennen, umwandeln und mischen laufen in einem Auftrag."""
+    song_asset_id: str = Field(..., description="Das Lied: Musik, Upload oder ein Video mit Ton")
+    voice_asset_id: str = Field(..., description=(
+        "Wer singt: eine eigene Stimme (GET /api/voices) oder eine andere Aufnahme; gesprochen reicht, am besten 10 bis 20 s"))
+    start_s: float = Field(0.0, ge=0.0, description="Nur ein Abschnitt: Anfang in Sekunden")
+    end_s: float | None = Field(None, gt=0.0, description="Ende in Sekunden; None = bis zum Schluss (höchstens 10 Minuten)")
+    vocals_only: bool = Field(False, description=(
+        "Die Datei ist schon eine reine Gesangsspur ohne Musik: nichts trennen, das Ergebnis hat keine Begleitung"))
+    pitch: Literal["auto", "original", "octave_down", "octave_up"] = Field("original", description=(
+        "Tonlage: original = wie im Lied (Vorgabe), octave_down und octave_up = eine Oktave tiefer oder höher, auto = die Oktave, "
+        "die der Stimme am nächsten liegt. Andere Abstände passen nicht zur Begleitung"))
+    quality: Literal["best", "fast"] = Field("best", description=(
+        "best = sechs Durchgänge, je Gesangszeile der sauberste (Vorgabe); fast = ein Durchgang zum Anhören"))
+    voice_db: float = Field(0.0, ge=-9.0, le=9.0, description="Stimme lauter oder leiser als die Vorgabe (dB)")
+    room: float = Field(1.0, ge=0.0, le=2.0, description="Raum und Echo auf der Stimme: 0 = trocken, 1 = Vorgabe")
+    stems: bool = Field(False, description="Stimme und Begleitung zusätzlich einzeln ablegen (für den eigenen Schnitt)")
+    model_id: str | None = Field(None, description="Modell der Art 'singing'; None = SoulX-Singer")
+    project_id: str | None = Field(
+        None, description="Studio-Projekt: Das Ergebnis kommt in seinen Ordner. Ohne Angabe liegt es beim Lied")
 
 
 class VhsAnalyzeRequest(BaseModel):

@@ -30,6 +30,11 @@
   height: 100%; min-height: 38px; min-width: 0; padding: 3px 12px; flex-direction: column; align-items: center;
   justify-content: center; gap: 0; font-size: 13px; line-height: 1.25;
 }
+/* Export läuft: Der Knopf füllt sich von links mit dem Fortschritt */
+.sf-flow .btn.flow-big.sf-next.sf-run, .sf-flow .btn.flow-big.sf-next.sf-run:disabled {
+  opacity: 1; color: var(--text); border-color: var(--accent-dim);
+  background: linear-gradient(to right, var(--accent-dim) var(--sf-p, 0%), var(--panel-2) var(--sf-p, 0%));
+}
 .sf-next-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sf-next .flow-eta { font-size: 11.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

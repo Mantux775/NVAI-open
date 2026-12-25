@@ -7,8 +7,13 @@ extension StudioStore {
     static let shared = StudioStore(
         directory: directory,
         env: StudioMediaProbe.environment,
-        prefetch: { params, p in await StudioMediaProbe.prefetch(StudioMediaProbe.referencedAssets(params, p)) },
-        collectJobs: { store, pid in _ = try? await StudioGenerator.shared.refresh(store, pid) })
+        prefetch: { params, p in
+            await StudioMediaProbe.prefetch(StudioMediaProbe.referencedAssets(params, p))
+            // Rückwärts/Spiegeln rechnet einmal eine Datei; scheitert das, sagt es der Befehl selbst
+            do { try await StudioFlip.shared.prepare(params, p) } catch { AppLog.error("Studio flip: \(error.localizedDescription)") }
+        },
+        collectJobs: { store, pid in _ = try? await StudioGenerator.shared.refresh(store, pid) },
+        rewrite: VoiceLibrary.fill)
 }
 
 extension StudioStore {
@@ -60,7 +65,7 @@ enum StudioJSON {
         out["history"] = .object(["undo": .int(history.undo), "redo": .int(history.redo)])
         var assets: [String: JSONValue] = [:]
         // dazu die Aufnahmen, aus denen Figuren ihre Stimme nehmen (Auswahl „Aufnahme“ bei den Figuren)
-        let used = Set(p.scenes.flatMap(\.takes) + p.clips.map(\.assetID) + p.characters.compactMap(\.voiceAssetID))
+        let used = Set(p.scenes.flatMap(\.takes) + p.clips.flatMap { [$0.assetID, $0.source] } + p.characters.compactMap(\.voiceAssetID))
         for id in used {
             guard let r = AssetSnapshot.shared.get(id) else { continue }
             var a: [String: JSONValue] = ["url": .string(r.url), "kind": .string(p.media[id]?.kind ?? r.kind),
@@ -126,6 +131,8 @@ enum StudioJSON {
                                           "start_s": round3(Studio.seconds(c.start)), "end_s": round3(Studio.seconds(c.end)),
                                           "asset_id": .string(c.assetID), "scene_id": c.sceneID.map(JSONValue.string) ?? .null]
             if c.speed != 1 { o["speed"] = .double(c.speed) }
+            if c.isReversed { o["reverse"] = .bool(true) }
+            if c.isMirrored { o["mirror"] = .bool(true) }
             if let scale = c.scale, scale != 1 { o["scale"] = .double(scale) }
             if let anchor = c.anchor, anchor != [0.5, 0.5] { o["anchor"] = .array(anchor.map(JSONValue.double)) }
             if let keys = c.scaleKeys, !keys.isEmpty {
@@ -136,11 +143,15 @@ enum StudioJSON {
             } ?? .null
             return .object(o)
         }
+        let texts: [JSONValue] = p.texts.map { x in
+            .object(["id": .string(x.id), "track": .string(x.track), "text": .string(x.text),
+                     "start_s": round3(Studio.seconds(x.start)), "end_s": round3(Studio.seconds(x.end))])
+        }
         let characters = JSON.parse((try? JSONEncoder().encode(p.characters)) ?? Data()) ?? .array([])
         return .object(["id": .string(p.id), "name": .string(p.name),
                         "settings": (JSON.parse((try? JSONEncoder().encode(p.settings)) ?? Data()) ?? .null),
                         "folder": .null, "scenes": .array(scenes), "characters": characters, "markers": .array(markers),
-                        "tracks": .array(tracks), "clips": .array(clips),
+                        "tracks": .array(tracks), "clips": .array(clips), "texts": .array(texts),
                         "duration_s": round3(Studio.seconds(p.editDuration))])
     }
 }

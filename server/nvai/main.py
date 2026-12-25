@@ -36,7 +36,7 @@ from . import scenario
 from .i18n import t
 from . import gpu as gpu_info
 from . import audiocpp, engine, sdcpp, update
-from . import card_change, gpu_busy, preselect, selection, text_presets, vram_guard
+from . import card_change, gpu_busy, preselect, selection, text_presets, voices, vram_guard
 from .schemas import (
     CastDraftRequest,
     Asset,
@@ -52,6 +52,7 @@ from .schemas import (
     LoraUploadResult,
     Generate3DRequest,
     GenerateAudioRequest,
+    ExtendImageRequest,
     GenerateImageRequest,
     GenerateSpeechRequest,
     FinalizeVideoRequest,
@@ -60,6 +61,7 @@ from .schemas import (
     ModelInfo,
     RestoreImageRequest,
     StartImageRequest,
+    SingingRequest,
     TalkingPhotoRequest,
     UpscaleVideoRequest,
     CharacterSheetRequest,
@@ -98,6 +100,11 @@ async def lifespan(app: FastAPI):
     try:
         await asyncio.to_thread(studio.migrate_folders)
     except Exception:  # noqa: BLE001 - der Server soll trotzdem starten; was nicht wanderte, bleibt im Verlauf
+        traceback.print_exc()
+    # Aufnahmen aus dem Rekorder von 1.10.1 kommen unter „Meine Stimmen“ (seit 1.11.0)
+    try:
+        await asyncio.to_thread(voices.migrate)
+    except Exception:  # noqa: BLE001 - der Server soll trotzdem starten
         traceback.print_exc()
     # Abgeleitetes von vor dem 27.11.2026 (hochgerechnete MiniMax-Clips …) erbt die rote Marke seiner Quelle
     try:
@@ -192,6 +199,7 @@ API_FEATURES = [
     "card_facts",      # Angaben je Kartenart (Geschlecht, Alter, Typ …): character.add/update {facts}, GET /api/studio/cast → facts (1.10.0)
     "card_variants",   # neue Karte aus einer Karte: andere Kleidung, verändertes Stück, passende neue Figur (seit 1.10.0)
     "studio_cards",    # Karten aller Projekte: GET /api/studio/cards, übernehmen mit character.add from_card (seit 1.10.0)
+    "card_trash",      # gelöschte Karten bis einen Tag danach: GET/DELETE /api/studio/cards/deleted, character.restore (1.11.0)
     "audio_prompt",    # GenerateVideoRequest.audio_prompt: eigene Tonbeschreibung fuer Modelle mit
                        # features.audio_prompt (Kandinsky 6, seit 0.5.25); andere lehnen sie mit Hinweis ab
     "studio_song",     # Musikvideo (seit 1.9.3): POST /api/studio/song/analyze, Szenen-Schalter song_sync, Befehl edit.song_sync
@@ -223,6 +231,8 @@ API_FEATURES = [
                         # Aufgabe, Stand nach Updates; seit 1.5.0)
     "talking_photo",   # POST /api/generate/talking-photo: ein Foto spricht eine Aufnahme oder einen Text (TalkingHead
                        # über audio.cpp, Auftrag talking_photo, Modellart talking_photo; seit 1.8.0)
+    "singing",         # POST /api/generate/singing: ein Lied mit der Stimme einer Aufnahme (Auftrag singing, Modellart singing);
+                       # GET /api/singing: was dafür noch fehlt, POST /api/singing/setup lädt es (seit 1.11.0)
     "minimax_guide",   # MiniMax H3 Ref2VA nimmt ein Vorlagenvideo (guide_asset_id, im Prompt <Video 1>; seit 1.8.5)
     "character_sheet",  # POST /api/generate/character-sheet: Charakterblatt mit nachgerechneten Gesichtern (1.8.5)
     "face_pass",       # face-fix mit method="video": LTX-2.5 rechnet das Gesicht mit dem Ton des Clips nach (1.8.7)
@@ -257,6 +267,12 @@ API_FEATURES = [
                          # dem Rekorder tragen Text und Sprache (POST /api/upload mit said und language, meta.recorded) (1.10.1)
     "upload_made",       # Womit ein hochgeladener Clip gerechnet ist: Feld „made“ (JSON) an POST /api/upload, nachträglich
                          # POST /api/assets/{id}/made; das Studio zeigt es neben dem Clip-Namen (1.10.1)
+    "my_voices",         # Eigene Stimmen für alle Projekte: GET/POST /api/voices, PATCH/DELETE /api/voices/{id}; eine Aufnahme
+                         # aus dem Rekorder (POST /api/upload mit said, dazu voice_name) kommt von selbst hinein (1.11.0)
+    "structure",         # Aufbau nach Vorlage (ControlNet): controlnet_image_asset_id, controlnet_preprocess
+                         # canny|pose|sketch|none, controlnet_strength; features.controlnet nennt, welches Modell es kann. Auch als
+                         # params einer Studio-Szene (Standbild, Startbild) (1.11.0)
+    "studio_extend",     # Studio: Bild einer Szene erweitern, POST …/scenes/{sid}/extend; generate/image: outpaint_fit (1.11.0)
 ]
 
 
@@ -595,11 +611,11 @@ async def health(gpu: bool = False) -> dict[str, Any]:
     gpu = None
     if stats and stats.get("devices"):
         d = stats["devices"][0]
-        gpu = {
-            "name": d.get("name"),
-            "vram_total_mb": round(d.get("vram_total", 0) / 1024 / 1024),
-            "vram_free_mb": round(d.get("vram_free", 0) / 1024 / 1024),
-        }
+        total_mb, free_mb = (round((d.get(k) or 0) / 1024 / 1024) for k in ("vram_total", "vram_free"))
+        # Auf Radeons zählte ComfyUI beim Auslagern mehr freien Speicher, als die Karte hat („-6.9 / 16 GB“): dann unbekannt
+        # ComfyUI meldet „cuda:0 NVIDIA GeForce RTX 5060 Ti : cudaMallocAsync“; im Menü steht nur der Name der Karte
+        name = re.sub(r"^(?:cuda|xpu)(?::\d+)?\s+|\s+:\s*\w*$", "", str(d.get("name") or "")) or None
+        gpu = {"name": name, "vram_total_mb": total_mb, "vram_free_mb": free_mb if free_mb <= total_mb else None}
     elif card:
         # Backend aus: Gesamtspeicher kennen wir trotzdem, den belegten liest nvidia-smi (AMD: unbekannt)
         used_mb = (await asyncio.to_thread(gpu_info.usage)).get(card.get("index", 0))
@@ -1411,6 +1427,47 @@ async def generate_talking_photo(req: TalkingPhotoRequest) -> Job:
     return await jobs.submit("talking_photo", {**_job_params(req), "prompt": req.text or ""})
 
 
+@app.post("/api/generate/singing", response_model=Job)
+async def generate_singing(req: SingingRequest, ignore_busy_gpu: bool = False) -> Job:
+    """Gesang mit deiner Stimme (seit 1.11.0, singing.py): ein Lied, neu gesungen mit der Stimme einer Aufnahme. Ist die GPU
+    belegt, 409 gpu_busy (?ignore_busy_gpu=true rechnet trotzdem); nicht, wenn nur neu zu mischen ist."""
+    from . import singing, voices
+    song, voice = db.get_asset(req.song_asset_id), db.get_asset(req.voice_asset_id)
+    if song is None or song.kind not in ("audio", "video", "upload"):
+        raise HTTPException(404, t(f"Lied nicht gefunden: {req.song_asset_id}", f"Song not found: {req.song_asset_id}"))
+    if voice is None or voice.kind not in ("audio", "video", "upload"):
+        raise HTTPException(404, t(f"Stimme nicht gefunden: {req.voice_asset_id}", f"Voice not found: {req.voice_asset_id}"))
+    if req.end_s is not None and req.end_s - req.start_s < singing.MIN_SECONDS:
+        raise HTTPException(422, t("Der Abschnitt muss mindestens 3 s lang sein.", "The section must be at least 3 s long."))
+    state = await asyncio.to_thread(singing.needs)
+    if not state["ready"]:
+        raise HTTPException(409, t(f"Für den Gesang fehlt noch das Modell ({state['missing_gb']:g} GB): unter „Generieren“, „Gesang“ einmal laden.",
+                                   f"The singing still needs its model ({state['missing_gb']:g} GB): download it once under “Generate”, "
+                                   "“Singing”."))
+    if await asyncio.to_thread(singing.needs_gpu, req.model_dump()):
+        await _require_free_gpu(ignore_busy_gpu)
+    return await jobs.submit("singing", {**_job_params(req), "prompt": f"{singing.song_name(song)} · {voices.name_of(voice)}"})
+
+
+@app.get("/api/singing")
+async def singing_state() -> dict[str, Any]:
+    """Ist alles für den Gesang da (ready), sonst wie viel fehlt (missing_gb); laufende Downloads dafür (jobs) und die Grenzen
+    je Auftrag."""
+    from . import singing
+    return {**await asyncio.to_thread(singing.needs), "jobs": await asyncio.to_thread(singing.setup_jobs), "max_seconds": singing.MAX_SECONDS, "min_seconds": singing.MIN_SECONDS,
+            "passes": singing.PASSES}
+
+
+@app.post("/api/singing/setup")
+async def singing_setup() -> list[Job]:
+    """Das Modell laden: SoulX-Singer samt Mel-Band RoFormer, das Gesang und Begleitung trennt (zusammen 2,1 GB)."""
+    from . import singing
+    out: list[Job] = await asyncio.to_thread(singing.setup_jobs)
+    if not out and not (await asyncio.to_thread(singing.needs))["ready"]:
+        out.append(await jobs.submit("download", {"entry": singing.ENTRY, "name": singing.ENTRY["name"], "clean": False}))
+    return out
+
+
 @app.get("/api/assets/{asset_id}/faces")
 async def asset_faces(asset_id: str) -> dict[str, Any]:
     """Gesichter eines Bildes mit Augenabstand (Prüfschritt für Bilder, seit 1.9.1): Kasten, Augenabstand in Pixeln und
@@ -1984,7 +2041,7 @@ async def clear_history(kind: str | None = None) -> dict[str, Any]:
         running = db.get_job(current)
         if running and running.kind != "download":
             raise HTTPException(409, t("Es läuft gerade eine Generierung – bitte abwarten.", "A generation is running – please wait."))
-    n_jobs, n_assets, freed = db.clear_history(kind, await asyncio.to_thread(studio.used_asset_ids))
+    n_jobs, n_assets, freed = db.clear_history(kind, await asyncio.to_thread(studio.used_asset_ids, True))
     jobs.publish({"type": "assets.changed"})
     return {
         "ok": True, "jobs": n_jobs, "assets": n_assets,
@@ -2020,15 +2077,23 @@ async def _measured(asset: Asset) -> Asset:
 
 @app.post("/api/upload", response_model=Asset)
 async def upload(file: UploadFile, folder: str = Form(""), made: str = Form(""), said: str = Form(""),
-                 language: str = Form("")) -> Asset:
+                 language: str = Form(""), voice_name: str = Form("")) -> Asset:
     """Bild-Upload -- Grundlage fuer den spaeteren Bild-zu-3D-Pfad. `folder`: ein Projektordner (Studio/<Name>),
     in dem das Material des Studios gerade steht; ohne die Angabe die oberste Ebene. `made` (seit 1.10.1): JSON mit dem,
     womit ein anderes Programm den Clip gerechnet hat (siehe clip_info.clean). `said` und `language` (seit 1.10.1): Text und
-    Sprache einer Stimmaufnahme aus dem Rekorder; daran erkennt die App eigene Aufnahmen (meta.recorded)."""
+    Sprache einer Stimmaufnahme aus dem Rekorder; daran erkennt die App eigene Aufnahmen (meta.recorded). Sie kommt unter
+    „Meine Stimmen“ (seit 1.11.0, GET /api/voices, `voice_name` ist ihr Name), mit `folder` dazu als Kopie in den
+    Projektordner; die Antwort ist dann diese Kopie."""
     info = _made(made) if made.strip() else None  # vor dem Kopieren: Ein Tippfehler lässt keine halbe Sache liegen
     config.ensure_dirs()
     suffix = Path(file.filename or "upload.png").suffix or ".png"
     folder = folder.replace("\\", "/").strip("/")
+    project = folder if said.strip() else ""  # eine Stimme gehört allen Projekten
+    if said.strip():
+        if project and db.asset_file(project) is None:
+            raise HTTPException(404, t(f"Ordner nicht gefunden: {project}", f"Folder not found: {project}"))
+        voices.folder()
+        folder = voices.FOLDER
     target = db.asset_file(folder) if folder else config.ASSET_DIR
     if target is None or (not target.is_dir() and not studio.restore_folder(folder)):
         raise HTTPException(404, t(f"Ordner nicht gefunden: {folder}", f"Folder not found: {folder}"))
@@ -2053,11 +2118,53 @@ async def upload(file: UploadFile, folder: str = Form(""), made: str = Form(""),
                                             meta={"original_name": file.filename, **({"made": info} if info else {}),
                                                   **({"recorded": {"said": said.strip()[:2000], "language": language.strip()[:5]}}
                                                      if said.strip() else {})}))
+    if said.strip():
+        asset = await asyncio.to_thread(voices.adopt, asset, voice_name)
+        jobs.publish({"type": "voices.changed"})
+        if project:
+            asset = await asyncio.to_thread(studio.voice_in_folder, asset.id, project) or asset
     jobs.publish({"type": "assets.changed"})
     # MKV, MOV, AVI …: Vorschau für den Browser; ebenso MP4 und WebM, deren Zeitachse erst später beginnt
     if suffix.lower() in studio.NO_BROWSER or (asset.meta or {}).get("start"):
         asyncio.create_task(studio.make_preview(asset.id))
     return asset
+
+
+# -------------------------------------------------- Meine Stimmen (seit 1.11.0)
+
+@app.get("/api/voices")
+def my_voices() -> list[dict[str, Any]]:
+    """Eigene Stimmen für alle Projekte, nach Namen: [{id, name, url, filename, said, language, seconds, created_at}]. Die id gilt überall
+    als voice_asset_id; ein Studio-Projekt legt sich beim Übernehmen eine Kopie in seinen Ordner."""
+    return [voices.view(a) for a in voices.rows()]
+
+
+@app.post("/api/voices")
+async def my_voice_add(body: dict[str, Any]) -> dict[str, Any]:
+    """Eine vorhandene Aufnahme (asset_id: hochgeladen, aus einem Projekt oder ein gesprochener Satz) als eigene Stimme behalten;
+    dazu name, said (was darin gesagt wird, wortgenau) und language."""
+    made = await asyncio.to_thread(voices.add, str(body.get("asset_id") or ""), body.get("name"), body.get("said"), body.get("language"))
+    jobs.publish({"type": "voices.changed"})
+    jobs.publish({"type": "assets.changed"})
+    return voices.view(made)
+
+
+@app.patch("/api/voices/{voice_id}")
+async def my_voice_change(voice_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Umbenennen (name) oder Text und Sprache berichtigen (said, language); die Kopien in den Projekten ziehen mit."""
+    done = await asyncio.to_thread(voices.change, voice_id, body.get("name"), body.get("said"), body.get("language"))
+    jobs.publish({"type": "voices.changed"})
+    jobs.publish({"type": "assets.changed"})
+    return voices.view(done)
+
+
+@app.delete("/api/voices/{voice_id}")
+async def my_voice_delete(voice_id: str) -> dict[str, Any]:
+    """Löschen; Projekte, die sie benutzen, behalten ihre Kopie."""
+    freed = await asyncio.to_thread(voices.remove, voice_id)
+    jobs.publish({"type": "voices.changed"})
+    jobs.publish({"type": "assets.changed"})
+    return {"ok": True, "freed_mb": round(freed / 1024 / 1024, 2)}
 
 
 def _made(raw: Any) -> dict[str, Any]:
@@ -2106,6 +2213,7 @@ async def _unexpected(request: Any, exc: Exception) -> JSONResponse:
 @app.exception_handler(scene_values.BadValue)
 @app.exception_handler(jobs.MissingFile)
 @app.exception_handler(text_presets.PresetError)
+@app.exception_handler(voices.VoiceError)
 @app.exception_handler(jobs.WrongCard)
 @app.exception_handler(studio.StudioError)
 async def _studio_error(request: Any, exc: ValueError) -> JSONResponse:
@@ -2189,6 +2297,16 @@ async def studio_start_image(pid: str, sid: str, body: StartImageRequest | None 
     setzt der Server das bessere von selbst als Startbild ein (scene.start_run: job, variants, picked, error), wenn
     inzwischen kein anderes gewählt wurde."""
     return await studio.submit_start_image(pid, sid, body.model_dump(exclude_none=True) if body else None)
+
+
+@app.post("/api/studio/projects/{pid}/scenes/{sid}/extend")
+async def studio_extend(pid: str, sid: str, body: ExtendImageRequest | None = None) -> dict[str, Any]:
+    """Bild einer Szene erweitern (seit 1.11.0): Es sitzt im Rahmen des Projekts (scale, x, y), FLUX 3 malt den Rest weiter.
+    Bei einer Videoszene wird das Ergebnis das Startbild (scene.start_run mit kind „extend“), bei einem Standbild ein neuer,
+    gewählter Take. dry: true rechnet nichts und nennt Modell, Größe, Ränder und Zeit. Antwort: {plan, estimate} bzw. {plan,
+    job}."""
+    b = (body or ExtendImageRequest()).model_dump()
+    return await studio.submit_extend(pid, sid, b, await comfy.is_running(timeout=1.0) if b["dry"] else False)
 
 
 @app.post("/api/studio/projects/{pid}/reformat")
@@ -2327,6 +2445,21 @@ def studio_cards() -> list[dict[str, Any]]:
     """Charakterkarten aller Projekte (seit 1.10.0) für „Karte aus einem anderen Projekt“; übernommen wird eine mit dem Befehl
     character.add {from_card: {project, id}}."""
     return studio.card_library()
+
+
+@app.get("/api/studio/cards/deleted")
+def studio_cards_deleted() -> list[dict[str, Any]]:
+    """Gelöschte Charakterkarten, bis einen Tag nach dem Löschen (seit 1.11.0); zurück kommt eine mit dem Befehl
+    character.restore {id} in ihrem Projekt, ohne ihr Projekt mit {id, project} in einem anderen."""
+    return studio.deleted_cards()
+
+
+@app.delete("/api/studio/cards/deleted/{project_id}/{card_id}")
+def studio_card_delete_forever(project_id: str, card_id: str, pictures: bool = False) -> dict[str, Any]:
+    """Eine gelöschte Karte endgültig löschen; pictures=true auch die für sie erzeugten Bilder, soweit sie nichts anderes nutzt."""
+    res = studio.delete_card_forever(project_id, card_id, pictures)
+    jobs.publish({"type": "assets.changed"})
+    return res
 
 
 @app.get("/api/studio/lora-figure/{model_id}")

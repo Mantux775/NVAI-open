@@ -223,7 +223,7 @@ struct ModelsView: View {
         var text = t("Dieser Mac: \(SystemInfo.chip)\(cores), \(SystemInfo.memoryGB) GB Arbeitsspeicher",
                      "This Mac: \(SystemInfo.chip)\(cores), \(SystemInfo.memoryGB) GB memory")
         if let sp = HardwareCatalog.speed, HardwareCatalog.device?.id != HardwareCatalog.referenceID {
-            text += t(" · etwa \(String(format: "%.1f", sp))-mal so schnell wie ein M1", " · about \(String(format: "%.1f", sp))× an M1")
+            text += t(" · etwa \(FlowFormat.num(sp, 1))-mal so schnell wie ein M1", " · about \(String(format: "%.1f", sp))× an M1")
         }
         return Text(text)
             .font(.caption).foregroundStyle(.secondary).fixedSize()
@@ -257,20 +257,14 @@ struct ModelCard: View {
     private var details: String {
         switch row.model {
         case .flux(let m):
-            return t(String(format: "Download %.1f GB · ab %d GB Arbeitsspeicher, empfohlen %d GB · Apache-2.0",
-                            m.downloadGB, m.minRAMGB, m.recommendedRAMGB),
-                     String(format: "Download %.1f GB · %d GB of memory or more, %d GB recommended · Apache-2.0",
-                            m.downloadGB, m.minRAMGB, m.recommendedRAMGB))
+            return t("Download \(FlowFormat.num(m.downloadGB, 1)) GB · ab \(m.minRAMGB) GB Arbeitsspeicher, empfohlen \(m.recommendedRAMGB) GB · Apache-2.0",
+                     "Download \(FlowFormat.num(m.downloadGB, 1)) GB · \(m.minRAMGB) GB of memory or more, \(m.recommendedRAMGB) GB recommended · Apache-2.0")
         case .zimage(let m):
-            return t(String(format: "Download %.1f GB · ab %d GB Arbeitsspeicher, empfohlen %d GB · Apache-2.0",
-                            m.downloadGB, m.minRAMGB, m.recommendedRAMGB),
-                     String(format: "Download %.1f GB · %d GB of memory or more, %d GB recommended · Apache-2.0",
-                            m.downloadGB, m.minRAMGB, m.recommendedRAMGB))
+            return t("Download \(FlowFormat.num(m.downloadGB, 1)) GB · ab \(m.minRAMGB) GB Arbeitsspeicher, empfohlen \(m.recommendedRAMGB) GB · Apache-2.0",
+                     "Download \(FlowFormat.num(m.downloadGB, 1)) GB · \(m.minRAMGB) GB of memory or more, \(m.recommendedRAMGB) GB recommended · Apache-2.0")
         case .coreml(let m):
-            return t(String(format: "Download %.1f GB · braucht rund %.0f GB · %d × %d · %@",
-                            m.sizeGb, m.needGb, m.resolution, m.resolution, m.licenseText),
-                     String(format: "Download %.1f GB · needs about %.0f GB · %d × %d · %@",
-                            m.sizeGb, m.needGb, m.resolution, m.resolution, m.licenseText))
+            let size = "Download \(FlowFormat.num(m.sizeGb, 1)) GB · ", need = "\(FlowFormat.num(m.needGb, 0)) GB · \(m.resolution) × \(m.resolution) · \(m.licenseText)"
+            return size + t("braucht rund ", "needs about ") + need
         }
     }
 
@@ -413,8 +407,7 @@ struct HelperCard: View {
                 }
                 Text(row.model.bestFor).font(.callout.bold())
                 Text(row.model.description).font(.callout)
-                Text(t(String(format: "Download %.1f GB · %@", row.model.sizeGB, row.model.license),
-                       String(format: "Download %.1f GB · %@", row.model.sizeGB, row.model.license)))
+                Text("Download \(FlowFormat.num(row.model.sizeGB, 1)) GB · \(row.model.license)")
                     .font(.caption).foregroundStyle(.secondary)
                 if let download {
                     ProgressView(value: download.progress)

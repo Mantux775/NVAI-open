@@ -31,10 +31,11 @@ import {
   type PrintBoxes, type PrintInfo, type PrintReplace, type PrintVideo,
 } from '../components/PrintRestore'
 import { OutputBadge, licenseBlocked } from '../components/LicenseBadge'
+import { ModelNeed } from '../flow/ModelNeed'
 import { totalSeconds } from '../flow/estimate'
 import { useFinalEta, useSceneEstimate, useStartImageEstimate } from '../flow/studio/estimates'
 import {
-  finalBatch, keptStart, missingModel, modelKindOf, modelNotHere, projectLooks, sceneBefore, sceneModel, sceneNum, sceneRef, sceneState, spokenInVideo, usesDfr, wayChange,
+  finalBatch, keptStart, missingModel, modelKindOf, modelNotHere, projectLooks, sceneBefore, sceneModel, sceneNum, sceneRef, sceneState, spokenInVideo, startImageNeed, usesDfr, wayChange,
   wayOf,
   withSources,
   type FlowCtx, type SceneFlow, type Way,
@@ -49,9 +50,9 @@ import { SCALE_MAX, SCALE_MIN, clipEnd, clipLength, clipScaleAt, clipSpeed, deci
 import { ASSET_MIME, selIds, TRANSITION_LABEL, type Selection } from './Timelines'
 import { startImageUse } from '../videoStart'
 import { Section } from './Section'
-import { ownRecordingsOf, VoiceSample } from './VoiceSample'
+import { ownRecordingsOf, VoiceSample, VoiceSelect } from './VoiceSample'
 import { SceneCast, sceneCastSummary } from './SceneCast'
-import { Field, PickFirst, StrengthInput, recordingsOf, useVoiceSource, type VoiceSource } from './fields'
+import { Field, PickFirst, StrengthInput, recordingsOf, useVoiceSource } from './fields'
 import { ProjectProps } from './Project'
 import { useViewerKeys } from './viewerKeys'
 import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
@@ -60,6 +61,10 @@ import { VideoStillsMaker, withStillsSentence } from '../components/VideoStillsM
 import { FaceChoice } from '../components/FaceChoice'
 import { makesSound } from '../families'
 import { BlockingGuide, takesBlocking } from '../components/BlockingGuide'
+import {
+  StructureFields, StructureNeeds, structureLabel, structureModel, structureStrength, type StructureMode,
+} from '../components/Structure'
+import { aspectDiffers } from '../flow/generate/ways'
 import { VideoEditPanel } from '../components/VideoEdit'
 import { TextProps } from './TextProps'
 import { SongSyncBox } from './Song'
@@ -393,7 +398,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
     <div className="st-inspector sf-scene">
       <SceneHead p={p} s={s} state={state} onTitle={(v) => update({ title: v })} />
       <div ref={topBox} className="sf-stack">
-        <StateNote p={p} s={s} state={state} model={model} models={models} active={active} eta={eta} startEta={startEta} expected={est?.seconds ?? null}
+        <StateNote p={p} s={s} state={state} model={model} eta={eta} expected={est?.seconds ?? null}
           flow={flow} onGenerate={generate} onWay={(w, to) => setWay(w, to ?? null)} onPick={pickTake} update={update} />
         {s.error && state.key !== 'error' && <div className="warn-text small"><ErrorText text={s.error} /></div>}
         {(s.hints ?? []).map((h) => <p key={h} className="st-hint small">{h}</p>)}
@@ -450,6 +455,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
       {s.lane === 'voice' && <VoiceProps p={p} s={s} models={models} update={update} />}
       <div ref={takesBox}>
         <SceneTakes p={p} s={s} attention={state.key === 'choose'} onPick={pickTake}
+          onExtend={s.lane === 'video' && s.kind === 'image' && flow?.onExtend ? (id) => flow.onExtend!(s.id, id) : undefined}
           onCheck={async () => { await api.studioCheckTakes(p.id) }} />
       </div>
       {/* Seltener Gebrauchtes zugeklappt, je mit einer Zeile Stand (Nutzer 3.12.2026); was man öffnet, bleibt offen */}
@@ -461,6 +467,9 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
           {video && <SceneSound s={s} model={model} update={update} />}
           <SceneSpeech p={p} s={s} model={model} update={update} />
         </Section>
+      )}
+      {s.lane === 'video' && (s.kind === 'image' || way === 'start' || way === 'ends' || way === 'loop' || !!q.controlnet_image_asset_id) && (
+        <SceneStructure p={p} s={s} models={models} model={s.kind === 'image' ? model : undefined} update={update} flow={flow} onShowModels={onShowModels} />
       )}
       {s.lane === 'video' && styles.length > 0 && (
         <Section id="scene.style" title={t('Stil', 'Style')} summary={sceneStyleSummary(styles, p, q.style)}>
@@ -691,8 +700,8 @@ function WaySlots({ p, s, way, model, models, active, update, flow, startEta, ea
  *  - aus dem Foto: ein Originalfoto der Person (gemerkt an der Szene, sonst die erste Referenz), dann ein neuer Take,
  *    dessen Gesicht aus dem Foto kommt; im Video in jedem Bild auf den laufenden Kopf gelegt. Bei kleinen oder
  *    abweichenden Gesichtern (unter ~150 px fehlten die Pupillen); Mund und Lider stehen danach.
- *  - mit Ton (seit 1.8.7): LTX-2.5 rechnet einen Ausschnitt des Gesichts nach, der Ton des Takes führt die Lippen; ohne
- *    Foto, auch für Takes mit Sprechen. Bereich auto = ab 150 px nur der Mund, darunter das ganze Gesicht. */
+ *  - mit Ton (seit 1.8.7): LTX-2.5 zeichnet den Mund in einem Ausschnitt des Gesichts neu, der Ton des Takes führt die
+ *    Lippen; ohne Foto, auch für Takes mit Sprechen. Bereich auto = ab 150 px der Mund, darunter das ganze Gesicht. */
 function SceneFaceFix({ p, s, models, busy, update }: {
   p: StudioProject; s: StudioScene; models: ModelInfo[]; busy: boolean; update: (fields: Record<string, unknown>) => void
 }) {
@@ -734,7 +743,7 @@ function SceneFaceFix({ p, s, models, busy, update }: {
           {t('Aus dem Foto', 'From the photo')}
         </button>
         <button type="button" aria-pressed={method === 'video'}
-          title={t('LTX-2.5 rechnet einen ruhigen Ausschnitt des Gesichts noch einmal, der Ton des Takes führt dabei die Lippen. Gegen breiige Zähne und unruhige Münder, auch beim Sprechen; kein Foto nötig.', 'LTX-2.5 recomputes a steady crop of the face, with the take’s sound guiding the lips. Against mushy teeth and restless mouths, also while speaking; no photo needed.')}
+          title={t('LTX-2.5 zeichnet den Mund neu, der Ton des Takes führt dabei die Lippen. Gegen breiige Zähne und unruhige Münder, auch beim Sprechen; kein Foto nötig.', 'LTX-2.5 redraws the mouth, with the take’s sound guiding the lips. Against mushy teeth and restless mouths, also while speaking; no photo needed.')}
           onClick={() => update({ params: { face_method: 'video' } })}>
           {t('Mit Ton', 'With sound')}
         </button>
@@ -755,7 +764,7 @@ function SceneFaceFix({ p, s, models, busy, update }: {
             <option value="mouth">{t('nur der Mund', 'only the mouth')}</option>
             <option value="face">{t('das ganze Gesicht', 'the whole face')}</option>
           </select>
-          <span className="small">{t('Große Gesichter: Nur der Mund wird ersetzt, Augen und Haut bleiben (das ganze Gesicht neu wirkte weich). Ab 150 px automatisch so.', 'Large faces: only the mouth is replaced, eyes and skin stay (the whole face recomputed looked soft). Automatic from 150 px.')}</span>
+          <span className="small">{t('Ab 150 px Gesicht kommen Lippen, Zähne und Mundhöhle neu, alles andere bleibt. Was vor dem Mund liegt (Mikrofon, Hand), wird mitgezeichnet.', 'From a face of 150 px, lips, teeth and the inside of the mouth are new, everything else stays. Whatever is in front of the mouth (a microphone, a hand) is redrawn too.')}</span>
         </label>
       )}
       {method === 'video' && !ltx && (
@@ -766,13 +775,13 @@ function SceneFaceFix({ p, s, models, busy, update }: {
           title={unclear ? t('Mehrere Personen im Bild: erst wählen, welches Gesicht gemeint ist.', 'Several people in the picture: first choose which face is meant.') : method === 'photo'
             ? t('Das Gesicht im gewählten Take kommt neu aus dem Foto (FLUX 3), im Video auf jedes Bild gelegt. Für kleine Gesichter (Pupillen fehlen) und Gesichter, die vom Foto abweichen. Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht. Neuer Take, der alte bleibt.',
               'The face in the chosen take is redrawn from the photo (FLUX 3), in a video placed on every frame. For small faces (missing pupils) and faces that drift from the photo. Only for clips without speech: the mouth and eyelids no longer move afterwards. A new take; the old one stays.')
-            : t('LTX-2.5 rechnet den Gesichtsausschnitt des gewählten Takes mit seinem Ton nach und setzt ihn ein. Neuer Take, der alte bleibt: beide vergleichen.',
-              'LTX-2.5 recomputes the face crop of the chosen take with its sound and puts it back. A new take; the old one stays: compare both.')}>
+            : t('LTX-2.5 zeichnet den Mund des gewählten Takes nach seinem Ton neu. Neuer Take, der alte bleibt: beide vergleichen. Stimmt etwas nicht, noch einmal: Jeder Lauf wird anders.',
+              'LTX-2.5 redraws the mouth of the chosen take to its sound. A new take, the old one stays: compare both. If something is off, run it again: every run turns out differently.')}>
           ☺ {method === 'photo' ? t('Gesicht nachrechnen', 'Recompute face') : t('Mit Ton nachrechnen', 'Recompute with sound')}
         </button>
         <span className="muted small">{method === 'photo'
           ? t('Bild rund 1 min, Video rund 2 min', 'Image about 1 min, video about 2 min')
-          : t('5 s Video rund 2 min', '5 s of video about 2 min')}</span>
+          : t('5 s Video rund 2,5 min', '5 s of video about 2.5 min')}</span>
       </div>
       {error && <p className="warn-text small">{error}</p>}
     </div>
@@ -1074,16 +1083,10 @@ function VoiceProps({ p, s, models, update }: {
   const source = voice.source
   return (
     <>
-      <label className="st-field">
-        <span>{t('Stimme', 'Voice')}</span>
-        <select value={source} onChange={(e) => voice.choose(e.target.value as VoiceSource)}>
-          <option value="describe">{t('beschreiben', 'describe')}</option>
-          <option value="record">{t('selbst aufnehmen', 'record it yourself')}</option>
-          <option value="asset">{t('aus einer Aufnahme', 'from a recording')}</option>
-          <option value="character" disabled={chars.length === 0}>{t('einer Figur …', 'of a character …')}</option>
-          <option value="scene" disabled={others.length === 0}>{t('gleich wie Szene …', 'same as scene …')}</option>
-        </select>
-      </label>
+      <VoiceSelect p={p} voice={voice} now={params}>
+        <option value="character" disabled={chars.length === 0}>{t('einer Figur …', 'of a character …')}</option>
+        <option value="scene" disabled={others.length === 0}>{t('gleich wie Szene …', 'same as scene …')}</option>
+      </VoiceSelect>
       {source === 'character' && (
         <label className="st-field">
           <span>{t('Figur', 'Character')}</span>
@@ -1119,7 +1122,7 @@ function VoiceProps({ p, s, models, update }: {
         </label>
       )}
       {(source === 'record' || source === 'asset') && (
-        <VoiceSample p={p} models={models} source={source} now={params} open={voice.open} onPick={voice.pickRecording} onChange={(fields) => update({ params: fields })} />
+        <VoiceSample p={p} models={models} source={source} now={params} open={voice.open} onPick={voice.pickRecording} onMine={voice.pickMine} onChange={(fields) => update({ params: fields })} />
       )}
       {!character && (
         <label className="st-field">
@@ -1348,6 +1351,8 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
   const error = shared?.status === 'error' ? shared.error ?? t('Fehler', 'Error') : null
   const variants = shared?.status === 'done' ? shared.variants : []
   const start = () => flow?.onStartImages([s.id])
+  // Noch kein Bildmodell geladen: statt des Knopfs das passende zum Laden, an Ort und Stelle
+  const need = !id && flow?.downloads ? startImageNeed(models, active?.image) : undefined
   const accept = (e: RDragEvent) => {
     if (!e.dataTransfer.types.includes(ASSET_MIME)) return
     e.preventDefault()
@@ -1367,6 +1372,8 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
   }
   const a = id ? p.assets[id] : undefined
   const chained = !!(s.chain_from || s.chain_marker)
+  // Anderes Format als das Projekt (Hochkant-Foto in einem 16:9-Film): Das Videomodell schnitte es zu
+  const offShape = !!a?.width && !!a.height && aspectDiffers({ w: a.width, h: a.height }, p.settings.width / p.settings.height)
   // „Gleicher Ort“ (seit 1.10.1): das letzte Bild der Szene davor als erste Vorlage, neu kommen nur die Karten, die dort
   // noch nicht zu sehen sind. Angeboten, sobald die Szene davor ein Bild hat
   const before = sceneBefore(p, s)
@@ -1390,7 +1397,7 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
       {use !== null && !chained && before && (samePlace || before.take || before.params?.image_asset_id) && (
         <label className="st-check" title={t('Das Startbild entsteht aus dem letzten Bild der Szene davor: gleicher Raum, gleiche Kamera, gleiches Licht. Neu kommen nur Figuren dazu, die dort noch nicht zu sehen sind, und was der Text beschreibt.',
           'The start image is made from the last frame of the scene before: same room, same camera, same light. Only characters who are not in it yet are added, and whatever the text describes.')}>
-          <input type="checkbox" checked={samePlace} onChange={(e) => update({ params: { same_place: e.target.checked ? true : null } })} />
+          <input type="checkbox" checked={samePlace} onChange={(e) => update({ params: { same_place: e.target.checked ? true : null, ...(e.target.checked ? { controlnet_image_asset_id: null } : {}) } })} />
           <span>{t(`Gleicher Ort wie in ${sceneRef(p, before.id)}`, `Same place as in ${sceneRef(p, before.id)}`)}</span>
         </label>
       )}
@@ -1399,15 +1406,32 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
           {open ? t('Auswahl schließen', 'Close the selection') : t('Auswählen oder hochladen …', 'Choose or upload …')}
         </button>
         {id && <button className="btn small ghost" onClick={() => set(null)}>{t('Entfernen', 'Remove')}</button>}
-        {use !== null && !chained && (
-          <button className="btn small ghost" disabled={busy || !s.prompt.trim()} onClick={start}
+        {id && a && use !== null && !chained && flow?.onExtend && (
+          <button className={`btn small ghost${offShape && !busy ? ' st-suggest' : ''}`} disabled={busy} onClick={() => flow.onExtend!(s.id, id)}
+            title={t('Das Bild über seine Ränder hinaus weitermalen, bis es das Format des Projekts füllt. Das Ergebnis wird das Startbild.',
+              'Paint the picture beyond its edges until it fills the project format. The result becomes the start image.')}>
+            ⤢ {t('Erweitern', 'Extend picture')}
+          </button>
+        )}
+        {/* nicht am gespeicherten Prompt sperren, wie „Prompt ausbauen“: Der Klick direkt nach dem Tippen speichert ihn erst
+            (Studio.startImages wartet darauf) */}
+        {use !== null && !chained && !need && (
+          <button className={`btn small ${id ? 'ghost' : 'primary'}`} disabled={busy} onClick={start}
             title={t('Zwei Varianten aus dem Prompt der Szene, mit ihren Figuren und dem Stil des Projekts, ohne schwarze Balken. Sie zeigen den Anfang des Clips: Sätze über Kamera und Ton und was mit „Then …“ beginnt, bleiben weg. Die bessere wird das Startbild, die andere ist einen Klick entfernt.',
               'Two variants from the scene prompt, with its characters and the style of the project, without black bars. They show the beginning of the clip: sentences about the camera and the sound and whatever starts with "Then …" are left out. The better one becomes the start image, the other is one click away.')}>
-            {busy ? t('Erzeugt zwei Varianten …', 'Generating two variants …') : t('Startbild erzeugen', 'Generate start image')}
+            {busy ? (shared?.extend ? t('Erweitert das Bild …', 'Extending the picture …') : t('Erzeugt zwei Varianten …', 'Generating two variants …'))
+              : t('Startbild erzeugen', 'Generate start image')}
             {!busy && eta && <span className="flow-eta">&nbsp;· {eta}</span>}
           </button>
         )}
       </div>
+      {need && use !== null && !chained && flow?.downloads && (
+        <ModelNeed model={need} why={t('für die Startbilder', 'for the start images')} downloads={flow.downloads} compact />
+      )}
+      {offShape && !busy && !chained && (
+        <span className="small muted">{t('Das Bild hat ein anderes Format als das Projekt und wird für den Clip beschnitten. „Erweitern“ malt stattdessen die fehlenden Ränder dazu.',
+          'The picture has a different shape than the project and gets cropped for the clip. "Extend picture" paints the missing borders instead.')}</span>
+      )}
       {error && <span className="warn-text small">{error}</span>}
       {viewAt !== null && viewItems.length > 0 && (
         <ImageViewer items={viewItems} index={Math.min(viewAt, viewItems.length - 1)} chosen={id ? [id] : []} onIndex={setViewAt}
@@ -1441,6 +1465,59 @@ function StartImage({ p, s, models, active, update, flow, eta }: {
         </span>
       )}
     </div>
+  )
+}
+
+/** Aufbau nach Vorlage (seit 1.11.0; Nutzer 24.12.2026: „Standbilder im Studio: ControlNet und Erweitern umsetzen“): eine
+ * Skizze, eine Haltung oder ein Foto gibt vor, wo was steht, der Prompt sagt, was es ist. Gilt für Standbilder und für
+ * „Startbild erzeugen“; das Studio nimmt dafür von selbst Qwen-Image-2512, und das steht hier. */
+function SceneStructure({ p, s, models, model, update, flow, onShowModels }: {
+  p: StudioProject
+  s: StudioScene
+  models: ModelInfo[]
+  /** Bildmodell des Standbilds; bei einer Videoszene leer (das Startbild wählt sein Modell selbst) */
+  model?: ModelInfo
+  update: (fields: Record<string, unknown>) => void
+  flow?: SceneFlow
+  onShowModels?: () => void
+}) {
+  const q = s.params ?? {}
+  const id: string | null = q.controlnet_image_asset_id || null
+  const mode = (q.controlnet_preprocess ?? 'canny') as StructureMode
+  const strength = Number(q.controlnet_strength ?? structureStrength(mode))
+  const engine = structureModel(models, model)
+  const still = s.kind === 'image'
+  const name = engine?.name ?? 'Qwen-Image-2512'
+  const pictures = (q.characters?.length ?? 0) > 0 || (still && (q.reference_asset_ids?.length ?? 0) > 0)
+  if (!engine && !id) return null  // auf dieser Karte rechnet kein Bildmodell mit Vorlage
+  return (
+    <Section id="scene.structure" title={t('Aufbau nach Vorlage', 'Structure from a template')} warn={!!id && !engine}
+      summary={id ? `${structureLabel(mode)}, ${Math.round(strength * 100)} %` : t('Skizze, Haltung oder Foto bestimmt, wo was steht', 'a sketch, a pose or a photo sets where things are')}>
+      <StructureFields chosen={!!id} mode={mode} strength={strength}
+        picker={(
+          <AssetPicker p={p} media="image" ids={id ? [id] : []} max={1} label={t('Vorlage', 'Template')}
+            empty={t('Skizze, Foto oder Bild aus dem Material hierher ziehen', 'Drag a sketch, a photo or an image from the media here')}
+            onChange={(ids) => update({ params: { controlnet_image_asset_id: ids[0] ?? null, ...(ids[0] ? { same_place: null } : {}) } })} />
+        )}
+        onMode={(m) => update({ params: { controlnet_preprocess: m } })}
+        onStrength={(v) => update({ params: { controlnet_strength: v === structureStrength(mode) ? null : v } })} />
+      {id && (engine ? (
+        <>
+          <p className="muted small">
+            {still ? t(`Das Standbild rechnet damit ${name}.`, `The still is computed with ${name}.`)
+              : t(`„Startbild erzeugen“ rechnet damit ${name}.`, `"Generate start image" uses ${name} for it.`)}
+            {' '}{t('Beschreib im Prompt genau, was zu sehen sein soll: Die Vorlage gibt nur den Aufbau vor.',
+              'Describe exactly what should be seen in the prompt: the template only sets the structure.')}
+          </p>
+          {pictures && (
+            <p className="warn-text small">{t(`${name} nimmt neben der Vorlage keine Referenzbilder: Charakterkarten wirken hier nur mit ihrer Beschreibung.`,
+              `${name} takes no reference images next to the template: character cards only work through their description here.`)}</p>
+          )}
+          <StructureNeeds models={models} model={engine} mode={mode} downloads={flow?.downloads} onShowModels={onShowModels} />
+        </>
+      ) : <p className="warn-text small">{t('Auf dieser Karte rechnet kein Bildmodell mit Vorlage. Entfernen, dann entsteht das Bild aus dem Prompt.',
+        'No image model on this card computes with a template. Remove it, then the picture is made from the prompt.')}</p>)}
+    </Section>
   )
 }
 

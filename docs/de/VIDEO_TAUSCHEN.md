@@ -79,5 +79,5 @@ das erste Bild.
 
 </details>
 
-Lizenzen: Was FLUX 3 berechnet, fällt unter die FLUX Kommunity License, das Video unter die LTX-2 Community License
-(kostenlos unter 10 Mio. US-$ Umsatz).
+Lizenzen: Was FLUX 3 berechnet, fällt unter die FLUX Kommunity License, das Video unter die LTX-2.x Community License
+(kostenlos unter 10 Mio. US-$ Umsatz, veröffentlichte Clips als KI-erzeugt kennzeichnen).

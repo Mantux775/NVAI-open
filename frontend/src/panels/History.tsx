@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Asset, type AssetFolder, type Job, type ModelInfo, type ServerEvent } from '../api'
 import { AssetView } from '../components/AssetView'
 import { CompareButton, CompareStage, comparableMedia, compareItems } from '../components/CompareStage'
+import { DeletedCards } from '../components/DeletedCards'
 import { FolderIcon } from '../components/FolderIcon'
 import { OutputBadge, badgeOf, useOutputBadges } from '../components/LicenseBadge'
 import { againLabel } from '../flow/JobDock'
@@ -319,6 +320,10 @@ export function HistoryPanel({ event }: Props) {
 
       {(error || loadError) && <div className="error">{error || loadError}</div>}
       {message && <div className="notice">{message}</div>}
+
+      {(filter === 'all' || filter === 'image') && (
+        <DeletedCards folder={folder} onError={setError} onDone={(text, files) => { setError(null); setMessage(text); if (files) refresh() }} />
+      )}
 
       {!jobs.length && (
         <div className="placeholder">{!ready ? t('lädt …', 'loading …')

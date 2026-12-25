@@ -6,6 +6,8 @@
 # MLX needs xcodebuild (not swift build) and the Metal Toolchain
 # (xcodebuild -downloadComponent MetalToolchain). Package sources stay in
 # ~/NVAIMac/SourcePackages between builds.
+# XCODEBUILD_EXTRA adds arguments for xcodebuild, for example "-toolchain <id>" while the Metal
+# Toolchain of this Xcode is not installed.
 set -e
 ROOT=${ROOT:-$HOME/NVAIMac}
 cd $ROOT
@@ -13,7 +15,7 @@ xcodebuild -project NVAIMac.xcodeproj -scheme NVAIMac -configuration Release \
   -derivedDataPath $ROOT/dd \
   -clonedSourcePackagesDirPath $ROOT/SourcePackages \
   -destination 'platform=macOS,arch=arm64' \
-  -skipPackagePluginValidation -skipMacroValidation \
+  -skipPackagePluginValidation -skipMacroValidation ${=XCODEBUILD_EXTRA} \
   CODE_SIGN_IDENTITY=- \
   build > $ROOT/build.log 2>&1 || true
 grep -E "error:|warning: .*NVAIMac/Sources|BUILD (SUCCEEDED|FAILED)" $ROOT/build.log | grep -v "SourcePackages" | tail -60

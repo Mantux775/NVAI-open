@@ -13,6 +13,10 @@ struct SpeechForm: View {
     @SceneStorage("speech.recording") private var recordingID: String?
     @SceneStorage("speech.voiceText") private var voiceText = ""
     @SceneStorage("speech.language") private var language = "auto"
+    @SceneStorage("speech.accent") private var accent = "keep"
+    /// ohne gewählte Aufnahme: record (selbst aufnehmen) oder asset (Datei)
+    @SceneStorage("speech.way") private var way = "asset"
+    @State private var open: String? = LaunchOptions.voiceWay
 
     /// Berechnet statt einmal gespeichert (seit 0.5.9): „Automatisch“ folgt so dem Sprachwechsel der App.
     static var languageNames: [(id: String, label: String)] { [
@@ -42,39 +46,20 @@ struct SpeechForm: View {
                "The text is spoken as written; punctuation sets the pauses."))
             .font(.caption).foregroundStyle(.secondary)
         Text(t("Stimme", "Voice")).font(.subheadline.bold())
-        Picker(t("Stimme", "Voice"), selection: $fromRecording) {
-            Text(t("beschreiben", "describe")).tag(false)
-            Text(t("aus einer Aufnahme", "from a recording")).tag(true)
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        if fromRecording {
-            Picker(t("Aufnahme", "Recording"), selection: $recordingID) {
-                Text(t("Aufnahme wählen …", "Choose a recording …")).tag(String?.none)
-                ForEach(recordings) { a in
-                    Text((a.kind == "video" ? "▶ " : "♪ ") + String((a.prompt.isEmpty ? a.filename : a.prompt).prefix(60)))
-                        .tag(Optional(a.id))
-                }
-            }
-            .onChange(of: recordingID) { _, id in
-                // Eine eigene Sprecherzeile kennt ihren Text: dann wortgenau übernehmen; sonst leeren (seit 1.8.2: vorher
-                // blieb der Text der vorigen Aufnahme stehen und ging falsch ins Stimmklonen)
-                if let id, let a = recordings.first(where: { $0.id == id }), a.meta["speech"]?.boolValue == true,
-                   let spokenText = a.meta["text"]?.stringValue {
-                    voiceText = spokenText
-                } else {
-                    voiceText = ""
-                }
-            }
-            TextField(t("Was in der Aufnahme gesagt wird, wortgenau (optional)", "What is said in the recording, word for word (optional)"),
-                      text: $voiceText, axis: .vertical)
-                .lineLimit(2...4)
-            Text(t("Genutzt werden die ersten 20 s, drei Sekunden reichen. Mit dem Text übernimmt das Modell auch Sprechweise "
-                   + "und Betonung, ohne ihn nur den Stimmklang. Nur Aufnahmen, deren Sprecher zugestimmt haben.",
-                   "The first 20 s are used, three seconds are enough. With the text the model also takes over the way of "
-                   + "speaking, without it only the sound of the voice. Only recordings whose speakers agreed."))
-                .font(.caption).foregroundStyle(.secondary)
-        } else {
+        // Beschreiben, eine eigene Stimme, selbst aufnehmen oder eine Aufnahme (seit 1.11.0 wie unter Windows)
+        VoiceSourceFields(files: recordings, source: !fromRecording ? "describe" : recordingID == nil ? way : "asset", assetID: fromRecording ? recordingID : nil,
+                          said: voiceText, accent: accent, language: language, open: $open, choose: { v in
+                              fromRecording = v != "describe"
+                              recordingID = nil
+                              voiceText = ""
+                              if fromRecording { way = v }
+                          }, pick: { p in
+                              fromRecording = true
+                              recordingID = p.id
+                              voiceText = p.said
+                              if let spoken = p.language { language = spoken }
+                          }, changeText: { voiceText = $0 }, changeAccent: { accent = $0 })
+        if !fromRecording && open == nil {
             TextField(t("z. B. eine ruhige, tiefe Männerstimme, etwa fünfzig, warm und leicht rau",
                         "e.g. a calm, deep male voice, about fifty, warm and slightly rough"), text: $voice, axis: .vertical)
                 .lineLimit(2...4)
@@ -87,7 +72,7 @@ struct SpeechForm: View {
         Picker(t("Sprache", "Language"), selection: $language) {
             ForEach(Self.languageNames, id: \.id) { Text($0.label).tag($0.id) }
         }
-        .frame(maxWidth: 260)
+        .fixedSize()
         if !spoken.isEmpty {
             Text(t("Zuletzt gesprochen", "Recently spoken")).font(.subheadline.bold()).padding(.top, 6)
             ForEach(spoken.prefix(20)) { asset in AudioRow(asset: asset) }
@@ -119,8 +104,7 @@ struct SpeechModelCard: View {
                         .foregroundStyle(state.speechInstalled ? .green : .secondary)
                 }
                 Text(SpeechCatalog.description).font(.callout)
-                Text(String(format: t("Download %.1f GB · 10 Sprachen · Apache-2.0", "Download %.1f GB · 10 languages · Apache-2.0"),
-                            SpeechCatalog.downloadGB))
+                Text("Download \(FlowFormat.num(SpeechCatalog.downloadGB, 1)) GB · " + t("10 Sprachen", "10 languages") + " · Apache-2.0")
                     .font(.caption).foregroundStyle(.secondary)
                 if let download {
                     DownloadProgressRow(download: download)

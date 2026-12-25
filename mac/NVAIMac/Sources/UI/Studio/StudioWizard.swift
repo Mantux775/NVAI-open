@@ -13,37 +13,25 @@ enum WizardPathID: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-enum WizardStyle: String, CaseIterable, Identifiable {
-    case film, anim3d, cartoon, ink, anime
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .film: return t("Realfilm", "Live action")
-        case .anim3d: return t("3D-Animation", "3D animation")
-        case .cartoon: return t("Zeichentrick", "Cartoon")
-        case .ink: return t("Tusche", "Ink")
-        case .anime: return "Anime"
-        }
+struct WizardStyle: Identifiable, Hashable {
+    /// Kennung in StudioStyles, dieselbe wie in den Projekteinstellungen (seit 1.11.0; vorher fünf eigene)
+    let id: String
+
+    static let film = WizardStyle(id: "film")
+    static let anim3d = WizardStyle(id: "anim3d")
+    static let cartoon = WizardStyle(id: "cartoon")
+    static var allCases: [WizardStyle] { StudioStyles.all.map { WizardStyle(id: $0.id) } }
+
+    private init(id: String) { self.id = id }
+    init?(rawValue: String) {
+        guard StudioStyles.find(rawValue) != nil else { return nil }
+        id = rawValue
     }
-    var image: String {
-        switch self {
-        case .film: return "Cinematic film still, photographed with natural light, realistic detail."
-        case .anim3d: return "3D animated film still in the style of a modern animated feature film, soft warm lighting, rich colors."
-        case .cartoon: return "Hand-drawn 2D cartoon frame with clean black ink lines and flat colors, simple and expressive. No glossy highlights, no lens flare."
-        // Tusche: der Look des Kurzfilms, schwarz-weiß mit grauer Schraffur auf dunklem Grund
-        case .ink: return "Hand-drawn 2D cartoon frame, mostly black and white, with imperfect, slightly wobbly black ink lines and a few loose grey hatching strokes, on a diffuse black background with a faint grey glow."
-        case .anime: return "Anime illustration with clean line art and soft cel shading."
-        }
-    }
-    var video: String {
-        switch self {
-        case .film: return "A cinematic live-action shot with natural light and realistic detail."
-        case .anim3d: return "A 3D animated film scene in the style of a modern animated feature film, soft warm lighting."
-        case .cartoon: return "A hand-drawn 2D cartoon animation with clean black ink lines and flat colors."
-        case .ink: return "A hand-drawn 2D cartoon animation, mostly black and white, with imperfect, slightly wobbly black ink lines and flat grey shading on a diffuse black background."
-        case .anime: return "An anime-style animation with clean line art and soft cel shading."
-        }
-    }
+
+    var label: String { StudioStyles.find(id)?.label ?? id }
+
+    /// Erster Satz eines Prompts, samt eigener Worte des Projekts
+    func lead(_ kind: String, words: String?) -> String { StudioStyles.resolve(id, words)?.lead(kind) ?? "" }
 }
 
 enum WizardMood: String, CaseIterable, Identifiable {
@@ -468,6 +456,10 @@ struct StudioWizard: View {
     @State private var scenes: [WizardSceneDraft] = WizardPath.make(.story).scenes()
     @State private var countNote: String?
     @State private var voice: WizardVoice = .warmFemale
+    /// eine aus „Meine Stimmen“ statt eines Vorschlags; `recording`: der Rekorder ist offen (seit 1.11.0)
+    @State private var ownVoice: AssetRecord?
+    @State private var recording = false
+    @ObservedObject private var myVoices = MyVoices.shared
     @State private var language = Lang.current == .de ? "de" : "en"
     @State private var music = true
     /// Musik: ohne eigene Wahl der Vorschlag der Stimmung; musicText = eigener oder geänderter Prompt
@@ -632,7 +624,8 @@ struct StudioWizard: View {
     private func choose(_ id: WizardPathID) {
         let p = WizardPath.make(id)
         pathID = id
-        style = p.style
+        // hat das offene Projekt schon einen Look, bleibt er
+        style = model.project?.settings.style.flatMap(WizardStyle.init(rawValue:)) ?? p.style
         scenes = p.scenes(cast: p.castByDefault)
         countNote = nil
         useCharacter = p.castByDefault
@@ -721,7 +714,9 @@ struct StudioWizard: View {
             }
             field(t("Stil", "Style")) {
                 Picker("", selection: $style) { ForEach(WizardStyle.allCases) { Text($0.label).tag($0) } }
-                    .pickerStyle(.segmented).labelsHidden()
+                    .labelsHidden().fixedSize()
+                    .help(t("Gilt für alle Szenen und ihre Startbilder; später in den Projekteinstellungen und je Szene zu ändern",
+                            "Applies to all scenes and their start images; can be changed later in the project settings and per scene"))
             }
             field(t("Stimmung (Licht und Musik)", "Mood (light and music)")) {
                 Picker("", selection: $mood) { ForEach(WizardMood.allCases) { Text($0.label).tag($0) } }
@@ -898,17 +893,39 @@ struct StudioWizard: View {
                     .font(.callout).foregroundStyle(.secondary)
             } else {
                 field(t("Stimme", "Voice")) {
-                    Picker("", selection: $voice) { ForEach(WizardVoice.allCases) { Text($0.label).tag($0) } }
-                        .pickerStyle(.segmented).labelsHidden()
+                    Picker("", selection: Binding(get: { recording ? "record" : ownVoice.map { "voice:\($0.id)" } ?? voice.rawValue }, set: { v in
+                        recording = v == "record"
+                        ownVoice = v.hasPrefix("voice:") ? myVoices.list.first { "voice:\($0.id)" == v } : nil
+                        if let own = WizardVoice(rawValue: v) { voice = own }
+                    })) {
+                        ForEach(WizardVoice.allCases) { Text($0.label).tag($0.rawValue) }
+                        if !myVoices.list.isEmpty {
+                            Section(t("Meine Stimmen", "My voices")) {
+                                ForEach(myVoices.list) { a in Text(VoiceLibrary.name(a)).tag("voice:\(a.id)") }
+                            }
+                        }
+                        Section { Text(t("selbst aufnehmen", "record it yourself")).tag("record") }
+                    }
+                    .labelsHidden().fixedSize()
+                }
+                if recording {
+                    VoiceRecorderView(language: language) { made in
+                        recording = false
+                        ownVoice = made
+                    }
+                    .frame(maxWidth: 460)
+                } else if let ownVoice {
+                    OwnVoiceView(asset: ownVoice, language: language, onTaken: { self.ownVoice = $0 }, onGone: { self.ownVoice = nil }).id(ownVoice.id)
                 }
                 field(t("Sprache der Sätze", "Language of the lines")) {
                     Picker("", selection: $language) {
                         // Namen statt Kürzel wie unter Windows (seit 0.5.9)
                         ForEach(SpeechForm.languageNames.filter { $0.id != "auto" }, id: \.id) { Text($0.label).tag($0.id) }
                     }
-                    .labelsHidden().frame(width: 120)
+                    .labelsHidden().fixedSize()
                 }
-                Text(t("Der erste Satz gibt die Stimme vor, alle weiteren klingen genauso.", "The first line sets the voice, all others sound the same."))
+                Text(ownVoice != nil ? t("Alle Sätze klingen wie deine Aufnahme.", "All lines sound like your recording.")
+                     : t("Der erste Satz gibt die Stimme vor, alle weiteren klingen genauso.", "The first line sets the voice, all others sound the same."))
                     .font(.callout).foregroundStyle(.secondary)
             }
             Toggle(t("Musik", "Music"), isOn: $music)
@@ -1140,7 +1157,7 @@ struct StudioWizard: View {
         let cores = HardwareCatalog.gpuCores.map { t(", \($0) GPU-Kerne", ", \($0) GPU cores") } ?? ""
         var s = t("Dein Mac: \(SystemInfo.chip)\(cores), \(SystemInfo.memoryGB) GB.", "Your Mac: \(SystemInfo.chip)\(cores), \(SystemInfo.memoryGB) GB.")
         if let sp = HardwareCatalog.speed, HardwareCatalog.device?.id != HardwareCatalog.referenceID {
-            s += " " + t("Etwa \(String(format: "%.1f", sp))-mal so schnell wie der gemessene Mac mini M1.",
+            s += " " + t("Etwa \(FlowFormat.num(sp, 1))-mal so schnell wie der gemessene Mac mini M1.",
                          "About \(String(format: "%.1f", sp))× the speed of the measured Mac mini M1.")
         }
         return s
@@ -1290,7 +1307,7 @@ struct StudioWizard: View {
             projectID = p.id
         }
         let (w, h) = portrait ? (1080, 1920) : (1920, 1080)
-        _ = await model.run("project.update", ["name": .string(projectName()), "width": .int(w), "height": .int(h)])
+        _ = await model.run("project.update", ["name": .string(projectName()), "width": .int(w), "height": .int(h), "style": .string(style.id)])
         return projectID!
     }
 
@@ -1322,8 +1339,8 @@ struct StudioWizard: View {
             let who = charName.isEmpty ? "the main character" : charName
             let en = await toEnglish([look])
             let prompt = reference != nil
-                ? "\(style.image) Character design of \(who), based on the first image: \(dot(en[0].isEmpty ? "the same character" : en[0])). Full body, standing upright, facing the viewer, plain neutral background, nothing else in the picture."
-                : "\(style.image) Character design of \(who): \(dot(en[0])). Full body, standing upright, facing the viewer, plain neutral background, nothing else in the picture."
+                ? "\(imageLead) Character design of \(who), based on the first image: \(dot(en[0].isEmpty ? "the same character" : en[0])). Full body, standing upright, facing the viewer, plain neutral background, nothing else in the picture."
+                : "\(imageLead) Character design of \(who): \(dot(en[0])). Full body, standing upright, facing the viewer, plain neutral background, nothing else in the picture."
             var out: [AssetRecord] = []
             for _ in 0..<2 {
                 out += try await images(prompt: prompt, width: 768, height: 1024, count: 2, references: reference.map { [$0.id] } ?? [], project: pid)
@@ -1359,18 +1376,22 @@ struct StudioWizard: View {
         return out
     }
 
+    /// Der Look vorn in jedem Prompt; eigene Worte aus den Projekteinstellungen gehen mit
+    private var imageLead: String { style.lead("image", words: model.project?.settings.styleText) }
+    private var videoLead: String { style.lead("video", words: model.project?.settings.styleText) }
+
     private func startPrompt(_ s: WizardSceneDraft, action: String, place: String, look: String, who: String = "") -> String {
         let setting = place.isEmpty ? "" : " Setting: \(place)."
         if path.photo {
             // Wer es ist, steht vor der Rolle (gemessen 18.11.: „The person …“ machte aus einer Frau einen Mann, mit
             // Geschlecht und Merkmalen blieb sie erkennbar; notizen/mac.md)
             let person = who.isEmpty ? "The person from the first image" : "The person from the first image, \(who),"
-            return "\(style.image) \(person) with exactly the same face, eyes, nose, mouth and hair: now \(look). \(s.framing.prompt): \(action), the face clearly visible.\(setting) \(mood.light)"
+            return "\(imageLead) \(person) with exactly the same face, eyes, nose, mouth and hair: now \(look). \(s.framing.prompt): \(action), the face clearly visible.\(setting) \(mood.light)"
         }
         let who = charName.isEmpty ? "the character" : charName
         let char = characterOn && chosenDraft != nil
             ? "The character is \(who) from the first image: the same face, the same body and the same clothes, in the same style. " : ""
-        return "\(style.image) \(char)\(s.framing.prompt(cast: characterOn)): \(action).\(setting) \(mood.light)"
+        return "\(imageLead) \(char)\(s.framing.prompt(cast: characterOn)): \(action).\(setting) \(mood.light)"
     }
 
     private func videoPrompt(_ s: WizardSceneDraft, action: String, place: String) -> String {
@@ -1380,7 +1401,7 @@ struct StudioWizard: View {
         let sound = path.lines == "narration" || spoken ? "Quiet ambient sound, no speech." : "Natural sounds of the scene."
         // eigene Sätze groß beginnen („Wide shot. A dark empty stage …“)
         func cap(_ x: String) -> String { x.prefix(1).uppercased() + x.dropFirst() }
-        return [style.video + " " + s.framing.prompt(cast: characterOn) + ".", place.isEmpty ? "" : cap(place) + ".", mood.light,
+        return [videoLead + " " + s.framing.prompt(cast: characterOn) + ".", place.isEmpty ? "" : cap(place) + ".", mood.light,
                 cap(action) + ".", "The camera holds steady.", sound].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
@@ -1393,7 +1414,8 @@ struct StudioWizard: View {
             // Format und Name noch einmal setzen (seit 0.5.9): Das Projekt entsteht schon bei „Foto wählen“ oder den
             // Entwürfen; wechselte man danach auf Hochkant, blieb es 1920 × 1080, die Clips kamen aber hochkant
             let (projectW, projectH) = portrait ? (1080, 1920) : (1920, 1080)
-            _ = await model.run("project.update", ["name": .string(projectName()), "width": .int(projectW), "height": .int(projectH)])
+            _ = await model.run("project.update", ["name": .string(projectName()), "width": .int(projectW), "height": .int(projectH),
+                                                   "style": .string(style.id)])
             stage = t("Texte werden ins Englische übertragen …", "Translating the texts into English …")
             // Der Musik-Prompt nur, wenn er nicht englisch aussieht (die Vorschläge sind englisch und bleiben wörtlich)
             let ownMusic = (musicText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1406,7 +1428,12 @@ struct StudioWizard: View {
             var cid: String?
             if (characterOn && (chosenDraft != nil || (path.photo && reference != nil))) || !lines.isEmpty {
                 let name = charName.isEmpty ? (lineMode == "narration" ? t("Sprecher", "Narrator") : t("Figur", "Character")) : charName
-                cid = await model.run("character.add", ["name": .string(name), "voice": .string(voice.prompt), "language": .string(language)])?["id"]?.stringValue
+                var who: StudioParams = ["name": .string(name), "voice": .string(voice.prompt), "language": .string(language)]
+                if let ownVoice {  // der vorgelesene Text kommt mit (VoiceLibrary.fill)
+                    who["voice"] = .string("")
+                    who["voice_asset_id"] = .string(ownVoice.id)
+                }
+                cid = await model.run("character.add", who)?["id"]?.stringValue
             }
             let inPicture: [JSONValue] = (cid != nil && characterOn && (chosenDraft != nil || path.photo)) ? [.string(cid!)] : []
             let refs: [String] = path.photo ? (reference.map { [$0.id] } ?? []) : (characterOn ? (chosenDraft.map { [$0] } ?? []) : [])
@@ -1442,7 +1469,7 @@ struct StudioWizard: View {
                 }
                 start += Double(s.seconds)
             }
-            if let cid, let firstVoice, lines.count > 1 {
+            if let cid, let firstVoice, lines.count > 1, ownVoice == nil {
                 _ = await model.run("character.update", ["id": .string(cid), "voice_from": .string(firstVoice)])
             }
             if music {

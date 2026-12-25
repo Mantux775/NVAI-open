@@ -1926,10 +1926,12 @@ LTX25_FEATURES: dict[str, Any] = {
         "surf, gusting wind, a distant foghorn."),
 }
 
-LTX25_WARNING = ("LTX-2 Community License: kostenlos nur unter 10 Mio. US-$ Jahresumsatz; das "
-                 "Wasserzeichen darf nicht entfernt werden. Repo gated — Lizenz auf Hugging Face "
-                 "akzeptieren und Token hinterlegen. Für DFR hat das Detail-IC-LoRA eine eigene "
-                 "Freigabe.")
+# Gelesen am 25.12.2026 (Fassung vom 11.11.2026, github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x): Abschnitt 2.1 Umsatz samt
+# verbundener Unternehmen, Anlage A Nr. 5 Kennzeichnung; Einzelheiten notizen/video.md „LTX-Lizenz“
+LTX25_WARNING = ("LTX-2.x Community License: kostenlos nur unter 10 Mio. US-$ Jahresumsatz, verbundene "
+                 "Unternehmen zählen mit. Veröffentlichte Clips als KI-erzeugt kennzeichnen. Repo "
+                 "gated — Lizenz auf Hugging Face akzeptieren und Token hinterlegen. Für DFR hat das "
+                 "Detail-IC-LoRA eine eigene Freigabe.")
 
 LTX25_WAYS = (
     "Wege in NVAI-open:\n"
@@ -2017,7 +2019,7 @@ VIDEO_MODELS: list[dict[str, Any]] = [
         "size_gb": 37.51,
         "model_gb": 18.72,
         "vram_gb": 16,
-        "license": "LTX-2 Community License",
+        "license": "LTX-2.x Community License",
         "commercial_ok": True,
         "warning": LTX25_WARNING,
         "best_for": "Das empfohlene Videomodell: Video mit Ton aus Text, Startbild oder Start- und Endbild",
@@ -2060,7 +2062,7 @@ VIDEO_MODELS: list[dict[str, Any]] = [
         "size_gb": 40.29,
         "model_gb": 21.5,
         "vram_gb": 16,
-        "license": "LTX-2 Community License",
+        "license": "LTX-2.x Community License",
         "commercial_ok": True,
         "warning": LTX25_WARNING,
         "best_for": "Dasselbe LTX-2.5 für RTX 20, RTX 30/40 mit 24 GB und AMD Radeon",
@@ -2099,14 +2101,14 @@ VIDEO_MODELS: list[dict[str, Any]] = [
         "size_gb": 26.5,
         "model_gb": 12.52,
         "vram_gb": 12,
-        "license": "LTX-2 Community License",
+        "license": "LTX-2.x Community License",
         "commercial_ok": True,
         "warning": LTX25_WARNING,
         "best_for": "Dasselbe LTX-2.5, kleiner: 4-Bit-Gewichte mit INT8-Rechnung (W4A8)",
         "description": (
             "Dasselbe Modell, Transformer und Text-Encoder in ComfyUIs Format W4A8 (4-Bit-Gewichte, gerechnet in "
             "INT8): 12,5 statt 21,5 GB und 10,6 statt 15,4 GB. Quantisiert von neuregex aus den offiziellen "
-            "Dateien, unter der LTX-2 Community License.\n\n"
+            "Dateien, unter der LTX-2.x Community License.\n\n"
             + LTX25_WAYS
         ),
         "pros": ["Alle Wege wie die übrigen Fassungen", "Rund 14 GB kleiner als INT8", "Lizenz erlaubt die EU"],
@@ -2991,14 +2993,52 @@ MODEL_3D: list[dict[str, Any]] = [
 
 # ------------------------------------------------------- CONTROLNET
 #
-# Zusatzmodelle, die kein Bild erzeugen, sondern eine Form vorgeben. Sie erscheinen
-# nicht als eigener Modus, sondern als Auswahl beim Bild-Generieren.
+# Zusatzmodelle, die kein Bild erzeugen, sondern eine Form vorgeben: in „Generieren“ und im Studio „Aufbau nach Vorlage“.
 #
-# Bewusst die Comfy-Org-Repacks: die Originale unter stabilityai/ sind gated und
-# ohne hinterlegten HF-Token nicht ladbar. Auf der GPU landen die fp32-Gewichte als
-# fp16, also rund 4,3 GB statt der 8,7 GB Dateigroesse.
+# Qwen-Image-2512 Fun ControlNet Union 2602 (seit 1.11.0): offizielles Konto von Alibaba, Apache-2.0, eine Datei .safetensors;
+# ComfyUI liest sie von Haus aus (comfy.controlnet.QwenFunControlNet), Aufbau wie ComfyUIs Vorlage
+# image_qwen_Image_2512_controlnet. Die beiden für SD 3.5 stehen nur noch da, damit sich Geladenes löschen lässt
+# (registry._visible): Comfy-Org-Repacks, weil die Originale unter stabilityai/ gesperrt sind; fp32, auf der Karte als fp16.
 
 CONTROLNET_MODELS: list[dict[str, Any]] = [
+    {
+        "id": "qwen-image-2512-controlnet",
+        "name": "Qwen-Image-2512 ControlNet (Aufbau nach Vorlage)",
+        "kind": "controlnet",
+        "family": "qwenimage",
+        "workflow": "controlnet",
+        "files": [
+            {"repo": "alibaba-pai/Qwen-Image-2512-Fun-Controlnet-Union",
+             "file": "Qwen-Image-2512-Fun-Controlnet-Union-2602.safetensors", "target": "controlnet"},
+            # Haltung (preprocess "pose"): SDPose und RT-DETR lesen die Strichfiguren aus einem Foto. Dieselben Dateien wie für
+            # „Im Video tauschen“ (LTX-2.5); wer das hat, lädt nur das ControlNet
+            {"repo": "Comfy-Org/SDPose", "file": "checkpoints/sdpose_wholebody_fp16.safetensors", "target": "checkpoints",
+             "optional": "pose"},
+            {"repo": "Comfy-Org/SDPose", "file": "diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors",
+             "target": "diffusion_models", "optional": "pose"},
+        ],
+        "size_gb": 5.55,
+        "vram_gb": 3.5,
+        "license": "Apache-2.0",
+        "commercial_ok": True,
+        "best_for": "Bilder, deren Aufbau feststeht: Haltung, Umrisse, Skizze oder Tiefe aus einer Vorlage",
+        "description": (
+            "Zusatz für Qwen-Image-2512: Ein Bild gibt den Aufbau vor, der Prompt den Inhalt. So steht eine Person genau in der "
+            "Haltung aus deinem Foto, oder ein Fahrzeug bekommt die Form deiner Zeichnung.\n\n"
+            "Vier Arten von Vorlagen: Umrisse (Foto oder Zeichnung), Haltung (Personen als Strichfiguren), Skizze (dunkle Striche "
+            "auf hellem Grund) und fertige Vorlage (Tiefenkarte, etwa aus Blender, oder weiße Linien auf Schwarz).\n\n"
+            "Du findest es als „Aufbau nach Vorlage“ unter „Generieren“ → Bild und im Studio an Standbildern und Startbildern."
+        ),
+        "pros": [
+            "Haltung, Umriss und Anordnung kommen aus der Vorlage statt aus dem Zufall",
+            "Apache-2.0, ohne Umsatzgrenze",
+            "Wer „Im Video tauschen“ von LTX-2.5 hat, lädt nur 3,5 GB: SDPose ist dann schon da",
+        ],
+        "cons": [
+            "Nur für Qwen-Image-2512, das keine Referenzbilder nimmt: Figuren aus Karten kennt es nur aus ihrer Beschreibung",
+            "Braucht zusätzlich Grafikspeicher neben dem Bildmodell",
+        ],
+    },
     {
         "id": "sd35-controlnet-depth",
         "name": "SD 3.5 ControlNet — Tiefe",
@@ -3091,7 +3131,7 @@ def _lora(repo: str, file: str, **fields: Any) -> dict[str, Any]:
 
 
 _NO_LICENSE = ("Keine Lizenzangabe im Repo: vor einer kommerziellen Nutzung beim Autor nachfragen.")
-_GATED_LORA = ("LTX-2 Community License. Repo gated — die Lizenz auf Hugging Face eigens akzeptieren "
+_GATED_LORA = ("LTX-2.x Community License. Repo gated — die Lizenz auf Hugging Face eigens akzeptieren "
                "(eigene Freigabe neben LTX-2.5).")
 
 # Für LTX-2.5 empfohlene LoRAs (Nutzerwunsch 24.10.2026), auf der Generieren-Seite aufklappbar unter
@@ -3114,7 +3154,7 @@ LORA_MODELS: list[dict[str, Any]] = [
                     "tested": "Auf Qwen-Image-2512 getestet: 4 Schritte, cfg 1, 18 statt 100 s bei 1024²"}),
     _lora("Lightricks/LTX-2.5-22b-LoRA-Cinemagraph", "ltx-2.5-22b-lora-cinemagraph-0.9.safetensors",
           name="Cinemagraph (LTX-2.5, Lightricks)", size_gb=0.20,
-          license="LTX-2 Community License", commercial_ok=True, warning=_GATED_LORA,
+          license="LTX-2.x Community License", commercial_ok=True, warning=_GATED_LORA,
           trigger="CINEMAGRAPH_MOTION",
           best_for="Lebendes Standbild: ein Element bewegt sich, der Rest steht still",
           description=("Offizielle LoRA von Lightricks für LTX-2.5. Aus einem Startbild wird ein "
@@ -3131,7 +3171,7 @@ LORA_MODELS: list[dict[str, Any]] = [
     _lora("Lightricks/LTX-2.5-22b-LoRA-Slow-Motion-Control",
           "ltx-2.5-22b-lora-slow-motion-control-1.0.safetensors",
           name="Slow Motion Control (LTX-2.5, Lightricks)", size_gb=0.65,
-          license="LTX-2 Community License", commercial_ok=True, warning=_GATED_LORA,
+          license="LTX-2.x Community License", commercial_ok=True, warning=_GATED_LORA,
           best_for="Zeitlupe 2× bis 40× bei gleicher Abspielrate",
           description=("Offizielle LoRA von Lightricks für LTX-2.5. Mit Startbild und der "
                        "Einstellung „Zeitlupe“ (0,5 = 2×, 0,2 = 5×, 0,1 = 10× langsamer) läuft die "
@@ -3757,7 +3797,7 @@ VULKAN_VIDEO_MODELS: list[dict[str, Any]] = [
         "size_gb": 23.8,
         "model_gb": 13.58,
         "vram_gb": 8,
-        "license": "LTX-2 Community License",
+        "license": "LTX-2.x Community License",
         "commercial_ok": True,
         "best_for": "Video mit Ton aus einem Startbild oder aus Text",
         "description": (
@@ -3856,6 +3896,9 @@ ALL_MODELS = ALL_MODELS + _PAN2_MODELS
 # Sprechendes Foto (talkinghead.py, seit 1.8.0): TalkingHead über audio.cpp und Vulkan, auf jeder Karte
 from .talkinghead import MODELS as _TALKINGHEAD_MODELS  # noqa: E402
 ALL_MODELS = ALL_MODELS + _TALKINGHEAD_MODELS
+# Gesang mit deiner Stimme (singing.py, seit 1.11.0): SoulX-Singer-SVC über audio.cpp und Vulkan, auf jeder Karte
+from .singing import MODELS as _SINGING_MODELS  # noqa: E402
+ALL_MODELS = ALL_MODELS + _SINGING_MODELS
 
 # Vorwahl für das bestmögliche Ergebnis (features.recommended, seit 0.5.18; Nutzer 31.10.2026: „es soll sofort
 # bestmögliches Ergebniss rauskommen“): nur Gemessenes oder die Angabe des Herstellers. Schritte und CFG sind ohnehin
@@ -3910,7 +3953,7 @@ for _m in ALL_MODELS:
 
 KIND_LABELS = {"image": "Bild", "audio": "Audio", "speech": "Sprache", "video": "Video", "3d": "3D",
                "controlnet": "ControlNet", "upscale": "Hochskalieren", "interpolate": "Zwischenbilder",
-               "video_upscale": "Video hochskalieren", "talking_photo": "Sprechendes Foto"}
+               "video_upscale": "Video hochskalieren", "talking_photo": "Sprechendes Foto", "singing": "Gesang"}
 
 
 # Empfehlung nach Grafikkarte (registry.gpu_advice). RTX 50 rechnet NVFP4 in Hardware;
@@ -3919,9 +3962,10 @@ KIND_LABELS = {"image": "Bild", "audio": "Audio", "speech": "Sprache", "video": 
 # LTX-2.5 ist das empfohlene Videomodell (Nutzerwunsch 24.10.2026).
 _SOUND_GOOD = ["stable-audio-3-medium", "stable-audio-open-1.0", "qwen3-tts-1.7b", "chatterbox-multilingual-v3"]
 RECOMMENDED_FP4 = ["qwen-image-2512-nvfp4", "flux3-klein-nvfp4", "krea2-turbo-nvfp4", "moss-image-sft-int8",
-                   "ltx25-distilled-nvfp4", "seedvr2-7b-nvfp4", "talkinghead-ampixa", *_SOUND_GOOD]
+                   "ltx25-distilled-nvfp4", "seedvr2-7b-nvfp4", "talkinghead-ampixa", "soulx-singer-svc", *_SOUND_GOOD]
 RECOMMENDED_OLDER = ["qwen-image-2512-int8", "flux3-klein-int8", "krea2-turbo-int8", "moss-image-sft-int8",
-                     "z-image-int8", "ltx25-distilled-int8", "seedvr2-7b-int8", "talkinghead-ampixa", *_SOUND_GOOD]
+                     "z-image-int8", "ltx25-distilled-int8", "seedvr2-7b-int8", "talkinghead-ampixa",
+                     "soulx-singer-svc", *_SOUND_GOOD]
 # W4A8 statt INT8 (seit 1.8.0) auf RTX 30/40 (ab compute capability 8.0, ohne FP4), wenn die INT8-Fassung nicht in den
 # Grafikspeicher passt (registry._w4a8_swap): 4-Bit-Gewichte, gerechnet mit denselben INT8-Kernen. Gemessen auf der RTX
 # 5060 Ti: LTX-2.5 W4A8 so schnell wie NVFP4 (720p 60 statt 62 s, 1080p 170 statt 172 s), gleichwertiges Bild; laut
@@ -3930,7 +3974,8 @@ W4A8_TWINS = {"ltx25-distilled-int8": "ltx25-distilled-w4a8"}
 # Radeon RX 9000 (RDNA4) ab 16 GB: FP8 in Hardware, bf16 wo es kein FP8 gibt (siehe „Fassungen für AMD Radeon“).
 # Z-Image in bf16 (12,3 GB) statt INT8; LTX-2.5 gibt es offiziell nur in bf16 (42 GB), INT8 und NVFP4 -- INT8 bleibt.
 RECOMMENDED_AMD_RDNA4 = ["qwen-image-2512-fp8", "flux3-klein-bf16", "krea2-turbo-fp8", "moss-image-sft-bf16",
-                         "z-image", "ltx25-distilled-int8", "seedvr2-7b-fp8", "talkinghead-ampixa", *_SOUND_GOOD]
+                         "z-image", "ltx25-distilled-int8", "seedvr2-7b-fp8", "talkinghead-ampixa",
+                         "soulx-singer-svc", *_SOUND_GOOD]
 
 # Rangfolge der Modellfamilien je Zweck, die gemessen beste zuerst, dahinter die Fassungen für die Vulkan-Engine (seit
 # 1.9.16 eine Liste für alle, die selbst wählen: aktives Modell, neue Szenen, beide Assistenten; bis dahin hatte jede

@@ -23,7 +23,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable
 
-from . import cleanup, config, db, gpu, workflows
+from . import cleanup, config, db, gpu, imagesize, workflows
 from .i18n import t
 
 # Was die Engine rechnet (Workflow-Namen des Katalogs). VACE 1.3B seit 0.5.35: Referenzbild ueber -i. Seit 3.12.2026 fuer
@@ -53,7 +53,7 @@ SCHEDULERS = {
 
 
 # Was sd.cpp nicht kann: rechnet PyTorch auf der Karte (NVIDIA, ROCm), uebernimmt ComfyUI solche Auftraege
-UNSUPPORTED = (("controlnet", "ControlNet", "ControlNet"), ("reference_asset_ids", "Referenzbilder", "reference images"))
+UNSUPPORTED = (("controlnet_image_asset_id", "ControlNet", "ControlNet"), ("reference_asset_ids", "Referenzbilder", "reference images"))
 
 
 def _unsupported(workflow: str | None) -> tuple[tuple[str, str, str], ...]:
@@ -475,8 +475,12 @@ def image_args(entry: dict[str, Any], p: dict[str, Any], loras: list[dict[str, A
     if any(outpaint):
         if not p.get("image_asset_id"):
             raise RuntimeError(t("Erweitern braucht ein Ausgangsbild.", "Extending needs a source image."))
-        img, mask = _outpaint(_asset_file(p["image_asset_id"], ("Startbild", "Start image")), outpaint, width, height,
-                              tmp)
+        src = _asset_file(p["image_asset_id"], ("Startbild", "Start image"))
+        pads = outpaint
+        if p.get("outpaint_fit") and (dims := imagesize.size(src)):  # der Rand zählt in der angepassten Größe (seit 1.11.0)
+            kx, ky = dims[0] / int(p["outpaint_fit"][0]), dims[1] / int(p["outpaint_fit"][1])
+            pads = [round(v * (ky if i % 2 else kx)) for i, v in enumerate(outpaint)]
+        img, mask = _outpaint(src, pads, width, height, tmp)
         args += ["-i", str(img), "--mask", str(mask), "--strength", "1"]
         meta["outpaint"] = outpaint
     elif p.get("image_asset_id"):
@@ -509,7 +513,7 @@ def _dit_image_args(entry: dict[str, Any], p: dict[str, Any], out: Path) -> tupl
     wf = entry["workflow"]
     name = entry.get("name", entry["id"])
     for key, de, en in (("mask_asset_id", "Masken", "Masks"), ("outpaint", "Erweitern", "Extending"),
-                        ("controlnet", "ControlNet", "ControlNet")):
+                        ("controlnet_image_asset_id", "ControlNet", "ControlNet")):
         val = p.get(key)
         if val and (not isinstance(val, list) or any(val)):
             raise RuntimeError(t(f"{de} gehen mit {name} nicht.", f"{en} do not work with {name}."))

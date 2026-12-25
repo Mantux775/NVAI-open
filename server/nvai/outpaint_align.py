@@ -125,6 +125,67 @@ def refine(result: Image.Image, original: Image.Image, s: float, px: float, py: 
     return s, bx * f, by * f, v
 
 
+STRETCH = 12       # So viel breiter als die Lücke ist der Streifen am Bildrand, der sie weich gedehnt füllt
+
+
+def _inside(pos: np.ndarray, size: int, first: int, last: int) -> tuple[np.ndarray, float, float]:
+    """Quellstellen einer Achse so zurechtrücken, dass die sichtbaren Zeilen first bis last alle im Ergebnis liegen.
+
+    Hat das Modell hineingezoomt, fehlen am Rand ein paar Zeilen, auf der Achse ohne neuen Rand auch ohne Reserve (gemessen
+    25.12.2026: 10 von 1072 oben und unten). Wiederholte Randpixel gaben dort Streifen. Stattdessen reicht der äußerste Streifen,
+    zwölfmal so breit wie die Lücke, weich gedehnt bis an die Kante; weiter innen bleibt jede Zeile, wo sie war."""
+    i = np.arange(len(pos), dtype=np.float32)
+    lo, hi = max(0.0, 0.5 - float(pos[first])), max(0.0, float(pos[last]) - (size - 0.5))
+    out = pos.copy()
+    if lo > 0:
+        out += lo * np.clip(1 - np.maximum(i - first, 0) / max(32.0, STRETCH * lo), 0, 1) ** 2
+    if hi > 0:
+        out -= hi * np.clip(1 - np.maximum(last - i, 0) / max(32.0, STRETCH * hi), 0, 1) ** 2
+    return out, lo, hi
+
+
+def _sample(a: np.ndarray, pos: np.ndarray, axis: int) -> np.ndarray:
+    """Bikubisch entlang einer Achse abtasten; pos sind Stellen im Bild, Pixel n reicht von n bis n + 1."""
+    base = np.floor(pos - 0.5)
+    f = (pos - 0.5 - base).astype(np.float32)
+    weights = (((-0.5 * f + 1.0) * f - 0.5) * f, (1.5 * f - 2.5) * f * f + 1.0,
+               ((-1.5 * f + 2.0) * f + 0.5) * f, (0.5 * f - 0.5) * f * f)
+    shape = [1, 1, 1]
+    shape[axis] = len(pos)
+    out = np.zeros([len(pos) if k == axis else n for k, n in enumerate(a.shape)], dtype=np.float32)
+    for k, w in enumerate(weights):
+        rows = np.clip(base + k - 1, 0, a.shape[axis] - 1).astype(np.int64)
+        out += np.take(a, rows, axis=axis) * w.reshape(shape)
+    return out
+
+
+MARGIN_SEAM = 35.0       # eigener Rand: So weit (0 bis 255) weicht das Original an der Naht vom neu gemalten Bild ab …
+MARGIN_INNER = 20.0      # … und innen stimmen beide überein, das Modell hat also dasselbe Bild gemalt,
+MARGIN_PLAIN = 0.6       # oder der äußerste Streifen des Originals ist zu diesem Anteil einfarbig
+
+
+def _own_margin(aligned: Image.Image, orig: Image.Image, sides: tuple[int, int, int, int]) -> bool:
+    """Bringt das Original einen eigenen Rand mit (weißes Papier um ein Aquarell, ein Rahmen)?
+
+    Ein solcher Rand gehört nicht in die Mitte des größeren Bildes. Das Modell malt ihn zu, das eingesetzte Original brachte ihn
+    als hellen Streifen zurück. Gemessen am 25.12.2026: Abweichung an der Naht 64 bis 88, bei fünf anderen Bildern 4 bis 12;
+    einfarbiger Streifen am Rand 93 bis 97 % gegen höchstens 33 %."""
+    a, o = (np.asarray(i.filter(ImageFilter.GaussianBlur(12)), dtype=np.float32) for i in (aligned, orig))
+    d = np.abs(a - o).mean(axis=2)
+    if min(d.shape) <= 3 * BLEND:
+        return False
+    inner = float(d[BLEND:-BLEND, BLEND:-BLEND].mean())
+    raw = np.asarray(orig, dtype=np.float32)
+    strips = (raw[:, :8], raw[:8], raw[:, -8:], raw[-8:])
+    for n, band, strip in zip(sides, (d[:, :BLEND], d[:BLEND], d[:, -BLEND:], d[-BLEND:]), strips):
+        if n and float(band.mean()) >= MARGIN_SEAM:
+            middle = np.median(strip.reshape(-1, 3), axis=0)
+            plain = float((np.abs(strip - middle).max(axis=2) <= 16).mean())
+            if inner <= MARGIN_INNER or plain >= MARGIN_PLAIN:
+                return True
+    return False
+
+
 def composite(result: Image.Image, original: Image.Image, edges: list[int],
               reserve: list[int] | None = None) -> tuple[Image.Image, dict]:
     left, top, right, bottom = edges
@@ -136,13 +197,15 @@ def composite(result: Image.Image, original: Image.Image, edges: list[int],
     ox, oy = round(left * sx), round(top * sy)
 
     s, px, py, score = measure(result, orig, ox, oy)
-    # Ergebnis so verschieben und skalieren, dass das Original darin bei (ox, oy) mit Faktor 1 läge.
-    pad = 128
-    src = np.pad(np.asarray(result.convert("RGB")), ((pad, pad), (pad, pad), (0, 0)), mode="edge")
-    padded = Image.fromarray(src)
-    # Ausgabepixel q -> Eingabe p = (px, py) + s * (q - (ox, oy)), plus Polsterung
-    aligned = padded.transform((width, height), Image.AFFINE,
-                               (s, 0, px - s * ox + pad, 0, s, py - s * oy + pad), resample=Image.BICUBIC)
+    s, px, py, _ = refine(result, orig, s, px, py)   # die Note bleibt die der groben Suche, an ihr hängt der zweite Versuch
+    # Sichtbar bleibt am Ende dieser Ausschnitt, der Rest ist Reserve.
+    rl, rt, rr, rb = reserve if reserve else (0, 0, 0, 0)
+    box = (round(rl * sx), round(rt * sy), width - round(rr * sx), height - round(rb * sy))
+    # Ergebnis so verschieben und skalieren, dass das Original darin bei (ox, oy) mit Faktor 1 läge:
+    # Ausgabepixel q -> Eingabe p = (px, py) + s * (q - (ox, oy))
+    xs, gap_l, gap_r = _inside(px + s * (np.arange(width, dtype=np.float32) + 0.5 - ox), width, box[0], box[2] - 1)
+    ys, gap_t, gap_b = _inside(py + s * (np.arange(height, dtype=np.float32) + 0.5 - oy), height, box[1], box[3] - 1)
+    aligned = _sample(_sample(np.asarray(result.convert("RGB"), dtype=np.float32), ys, 0), xs, 1)
 
     keep = np.zeros((height, width), dtype=np.float32)
     h0, w0 = orig.height, orig.width
@@ -157,16 +220,20 @@ def composite(result: Image.Image, original: Image.Image, edges: list[int],
     if bottom:
         d = np.minimum(d, h0 - yy)
     k = np.where(d >= BLEND, 1.0, 1.0 - ((BLEND - np.minimum(d, BLEND)) / BLEND) ** 2)
+    there = Image.fromarray(np.clip(aligned + 0.5, 0, 255).astype(np.uint8)).crop((ox, oy, ox + w0, oy + h0))
+    margin = _own_margin(there, orig, (left, top, right, bottom))
     keep[oy:oy + h0, ox:ox + w0] = k[:height - oy, :width - ox]
     canvas = np.zeros((height, width, 3), dtype=np.float32)
     canvas[oy:oy + h0, ox:ox + w0] = np.asarray(orig, dtype=np.float32)[:height - oy, :width - ox]
-    out = keep[..., None] * canvas + (1 - keep[..., None]) * np.asarray(aligned, dtype=np.float32)
-    info = {"scale": round(float(s), 4), "dx": round(px - ox, 1), "dy": round(py - oy, 1), "score": round(score, 3)}
-    image = Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8))
-    if reserve and any(reserve):
-        rl, rt, rr, rb = reserve
-        image = image.crop((round(rl * sx), round(rt * sy), width - round(rr * sx), height - round(rb * sy)))
-    return image, info
+    out = keep[..., None] * canvas + (1 - keep[..., None]) * aligned
+    info = {"scale": round(float(s), 4), "dx": round(px - ox, 1), "dy": round(py - oy, 1), "score": round(score, 3),
+            "gap": [round(v, 1) for v in (gap_l, gap_t, gap_r, gap_b)]}   # so viele Pixel fehlten je Seite
+    if margin:
+        # Dann gilt das Bild des Modells, wie gemalt. Beide zu mischen gab ein doppeltes Gesicht: FLUX vergrößert so ein Bild um
+        # 6 bis 12 % und nicht auf beiden Achsen gleich. Ein zweiter Versuch hilft nicht, die schlechte Note kommt vom Rand.
+        info = {**info, "gap": [0.0] * 4, "own_margin": True}
+    image = result.convert("RGB") if margin else Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8))
+    return (image.crop(box) if any((rl, rt, rr, rb)) else image), info
 
 
 INPAINT_GREY = (128, 128, 128)           # wie ImagePadForOutpaint beim Erweitern

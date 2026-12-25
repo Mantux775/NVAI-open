@@ -56,7 +56,8 @@ Ganzkörperfoto.
 - **Das Gesicht muss groß sein.** Nur aus dem Ganzkörperfoto (4) wurde sie zu einer Verwandten: Die Ähnlichkeit fiel von
   0,90 auf 0,69 (Mittel aus vier Bildern, gemessen mit einem Modell zur Gesichtserkennung, 1,0 ist dasselbe Bild). NVAI
   verkleinert jedes Foto, bevor das Modell es sieht. Es zählt also, wie viel vom Bild das Gesicht füllt, nicht wie viele
-  Megapixel die Kamera hat.
+  Megapixel die Kamera hat. Seit 1.11.0 bekommt das Modell eine schärfere Kopie und kommt mit dem Ganzkörperfoto auf 0,80;
+  das nahe Foto bleibt besser.
 - **Unschärfe kostet die Einzelheiten.** Das Gesicht blieb (0,89), aber Sommersprossen und kleine Falten sind weg, und sie
   wirkt jünger (3).
 

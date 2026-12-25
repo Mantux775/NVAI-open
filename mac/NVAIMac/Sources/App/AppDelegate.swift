@@ -64,13 +64,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// `--tab search` öffnet dazu die Modellsuche, `--tab restore` „Generieren“ mit „Foto restaurieren“, `--tab player`
 /// den Verlauf mit dem neuesten Video im Player; mit `--tab studio --studio-generate sc_…[,sc_…]` erzeugt das Studio
 /// diese Szenen und wartet 8 s auf den Stand neben „Übernehmen“, `--studio-cancel` bricht danach ab, `--studio-start-image
-/// sc_…` macht „Startbild erzeugen“ für diese Szene und wählt sie aus;
+/// sc_…` macht „Startbild erzeugen“ für diese Szene und wählt sie aus; `--voice-recorder` öffnet bei der Stimme gleich
+/// „selbst aufnehmen“ (nichts wird aufgenommen);
 /// `--report` schreibt den Messbericht. `--restore-kind` stellt jedem Foto (JPEG/PNG, auch in Unterordnern) die Frage
 /// von „Automatisch“ beim Restaurieren (`VisionEngine`) und schreibt Antwort, Wahl und Sekunden nach `--kind-out`.
 /// `--sharpen` schärft ein Bild mit SeedVR2 (`SeedVR2Engine`) und schreibt Zeit und Speicherspitze ins Protokoll.
 @MainActor
 enum LaunchOptions {
     private static var args: [String] { CommandLine.arguments }
+
+    /// Stimme: zuerst offener Weg (nur im Prüfstand „selbst aufnehmen“, sonst keiner)
+    static var voiceWay: String? { args.contains("--voice-recorder") ? "record" : nil }
 
     private static func value(_ flag: String) -> String? {
         guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }

@@ -11,16 +11,20 @@ actor StudioStore {
     private var onChange: (@Sendable (StudioProject) -> Void)?
     /// Liest vor einem Befehl die Medieninfo der beteiligten Assets (App: AVFoundation, asynchron).
     private var prefetch: (@Sendable (StudioParams, StudioProject) async -> Void)?
+    /// Angaben eines Befehls ergänzen, bevor er läuft (App: der vorgelesene Text einer eigenen Stimme)
+    private var rewrite: (@Sendable (StudioParams) -> StudioParams)?
     /// Trägt vor dem Wählen eines Takes die fertigen Aufträge des Projekts als Takes ein (App: StudioGenerator.refresh).
     private var collectJobs: (@Sendable (StudioStore, String) async -> Void)?
 
     init(directory: URL, env: StudioEnvironment,
          prefetch: (@Sendable (StudioParams, StudioProject) async -> Void)? = nil,
-         collectJobs: (@Sendable (StudioStore, String) async -> Void)? = nil) {
+         collectJobs: (@Sendable (StudioStore, String) async -> Void)? = nil,
+         rewrite: (@Sendable (StudioParams) -> StudioParams)? = nil) {
         self.directory = directory
         self.env = env
         self.prefetch = prefetch
         self.collectJobs = collectJobs
+        self.rewrite = rewrite
     }
 
     /// Wird nach jedem Speichern gerufen (Oberfläche lädt nach, auch wenn Claude per REST geändert hat).
@@ -56,7 +60,7 @@ actor StudioStore {
         for url in files where url.pathExtension == "json" {
             guard let data = try? Data(contentsOf: url),
                   let p = try? JSONDecoder().decode(StudioProject.self, from: data) else { continue }
-            if p.clips.contains(where: { $0.assetID == assetID }) { return p.name.isEmpty ? p.id : p.name }
+            if p.clips.contains(where: { $0.assetID == assetID || $0.source == assetID }) { return p.name.isEmpty ? p.id : p.name }
         }
         return nil
     }
@@ -116,8 +120,9 @@ actor StudioStore {
 
     func create(name: String = "", width: Int = 1920, height: Int = 1080, fps: [Int] = [24, 1]) throws -> StudioProject {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let p = StudioProject(id: Studio.newID("stu"), name: trimmed.isEmpty ? nextNewName() : trimmed,
-                              settings: StudioSettings(width: width, height: height, fps: fps))
+        var settings = StudioSettings(width: width, height: height, fps: fps)
+        settings.ducking = true  // wie unter Windows seit 1.9.16; wirkt nur, wo ein Satz der Bahn „Stimme“ auf Musik trifft
+        let p = StudioProject(id: Studio.newID("stu"), name: trimmed.isEmpty ? nextNewName() : trimmed, settings: settings)
         try StudioCommands.checkProject(p)
         try save(p)
         return p
@@ -152,7 +157,7 @@ actor StudioStore {
         if let prefetch { await prefetch(params, try load(id)) }
         var p = try load(id)  // nach dem Warten neu: dazwischen kann ein anderer Befehl gespeichert haben
         let before = p
-        let result = try StudioCommands.apply(name, &p, params, env)
+        let result = try StudioCommands.apply(name, &p, rewrite?(params) ?? params, env)
         p.updatedAt = Date().timeIntervalSince1970
         try save(p)
         var stack = undoStack[id] ?? []

@@ -17,7 +17,9 @@ enum APIRouter {
     static var features: [String] {
         ["model_features", "mask", "references", "upload", "model_search", "expand_prompt",
          "cancel_job", "outpaint", "restore", "restore_gentle", "loras", "recommended_loras", "video", "studio_cancel",
-         "speech", "lora_upload", "studio_characters", "estimate", "face_fix", "studio_still", "draft_final"]
+         "speech", "lora_upload", "studio_characters", "estimate", "face_fix", "studio_still", "draft_final",
+         // seit 1.11.0: eigene Stimmen (/api/voices), Akzent der Aufnahme, Textspuren, Untertitel, rückwärts/spiegeln, Look
+         "my_voices", "voice_accent", "studio_text", "subtitles_track", "studio_reverse"]
             + (HelperModel.vision.installed ? ["restore_auto"] : [])
     }
 
@@ -248,6 +250,24 @@ enum APIRouter {
                 }
             }
             if route("POST", "/api/upload") != nil { return try await upload(req) }
+            // Meine Stimmen (seit 1.11.0, wie unter Windows): auflisten, behalten, umbenennen, löschen
+            if route("GET", "/api/voices") != nil { return .json(await AssetStore.shared.voices().map(VoiceLibrary.json)) }
+            if route("POST", "/api/voices") != nil {
+                let body = req.json?.objectValue ?? [:]
+                let made = try await AssetStore.shared.keepVoice(body["asset_id"]?.stringValue ?? "", name: body["name"]?.stringValue,
+                                                                 said: body["said"]?.stringValue, language: body["language"]?.stringValue)
+                return .json(VoiceLibrary.json(made))
+            }
+            if let c = route("PATCH", "/api/voices/:id") {
+                let body = req.json?.objectValue ?? [:]
+                let changed = try await AssetStore.shared.changeVoice(c[0], name: body["name"]?.stringValue, said: body["said"]?.stringValue,
+                                                                      language: body["language"]?.stringValue)
+                return .json(VoiceLibrary.json(changed))
+            }
+            if let c = route("DELETE", "/api/voices/:id") {
+                let bytes = try await VoiceLibrary.delete(c[0])
+                return .json(["ok": true, "freed_mb": (Double(bytes) / 1_048_576 * 100).rounded() / 100])
+            }
             // Hugging-Face-Token wie unter Windows (seit 0.5.10): Stand, prüfen und speichern, entfernen. Nur lokal
             // (isLocal oben); das Token selbst gibt der Server nie heraus.
             if route("GET", "/api/settings/hf-token") != nil {
@@ -565,6 +585,23 @@ enum APIRouter {
         let ext = (name as NSString).pathExtension.lowercased()
         let unreadable = APIError(422, t("Diese Datei kann NVAI-open für Mac nicht lesen: \(name)", "NVAI-open for Mac cannot read this file: \(name)"))
         let asset: AssetRecord
+        // Eine Aufnahme mit voice_name wird eine eigene Stimme (seit 1.11.0, „Meine Stimmen“)
+        if let called = form.text("voice_name") {
+            guard VoiceLibrary.suffixes.contains(ext) else {
+                throw APIError(422, t("Eine Stimme braucht eine Tondatei (WAV, MP3, FLAC, M4A, AIFF), kein Video.",
+                                      "A voice needs a sound file (WAV, MP3, FLAC, M4A, AIFF), not a video."))
+            }
+            let file = FormBody.newFile(ext: ext)
+            try form.write(part, to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            guard let info = try? await StudioMediaProbe.probe(url: file), info.kind == "audio" else { throw unreadable }
+            let voice = try await AssetStore.shared.addVoice(name: called, said: form.text("said") ?? "", language: form.text("language") ?? "",
+                                                             seconds: info.duration.map(Studio.seconds), ext: ext) {
+                try FileManager.default.moveItem(at: file, to: $0)
+            }
+            StudioMediaCache.shared.set(voice.id, info)
+            return .json(voice.json)
+        }
         if AssetStore.mediaSuffixes.contains(ext) {
             // Video und Ton fürs Studio: blockweise in die Ablage, was AVFoundation nicht liest, fliegt wieder raus.
             let file = FormBody.newFile(ext: ext)

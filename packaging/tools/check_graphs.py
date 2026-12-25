@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server"))
 from nvai import registry, schemas, workflows  # noqa: E402
 
 COMFY_URL = os.environ.get("NVAI_COMFY_URL", "http://127.0.0.1:8188").rstrip("/")
-with urllib.request.urlopen(f"{COMFY_URL}/object_info", timeout=60) as r:
+with urllib.request.urlopen(f"{COMFY_URL}/api/object_info", timeout=60) as r:
     INFO = json.load(r)
 
 REQUESTS = {

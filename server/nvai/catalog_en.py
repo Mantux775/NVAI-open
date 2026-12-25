@@ -63,11 +63,11 @@ KANDINSKY5_VAE_WARNING = (
     "before commercial use there."
 )
 
-_LTX25_WARNING = ("LTX-2 Community License: free only below US$10 million annual revenue; the watermark "
-                  "must not be removed. Gated repo — accept the license on Hugging Face and store a "
-                  "token. For DFR the detail IC-LoRA needs its own access.")
+_LTX25_WARNING = ("LTX-2.x Community License: free only below US$10 million annual revenue, affiliated "
+                  "companies included. Label published clips as AI-generated. Gated repo — accept the license "
+                  "on Hugging Face and store a token. For DFR the detail IC-LoRA needs its own access.")
 
-_GATED_LORA_EN = ("LTX-2 Community License. Gated repo — accept its license on Hugging Face separately "
+_GATED_LORA_EN = ("LTX-2.x Community License. Gated repo — accept its license on Hugging Face separately "
                   "(its own access, besides LTX-2.5).")
 _NO_LICENSE_EN = "No license stated in the repo: ask the author before any commercial use."
 
@@ -1295,7 +1295,7 @@ EN: dict[str, dict[str, Any]] = {
         "description": (
             "The same model, transformer and text encoder in ComfyUI's W4A8 format (4-bit weights, computed in "
             "INT8): 12.5 instead of 21.5 GB and 10.6 instead of 15.4 GB. Quantized by neuregex from the official "
-            "files, under the LTX-2 Community License.\n\n"
+            "files, under the LTX-2.x Community License.\n\n"
             + _LTX25_WAYS
         ),
         "pros": ["Everything the other versions can do", "About 14 GB smaller than INT8", "License allows the EU"],
@@ -1660,6 +1660,26 @@ EN: dict[str, dict[str, Any]] = {
         ],
     },
     # ------------------------------------------------------- CONTROLNET
+    "qwen-image-2512-controlnet": {
+        "name": "Qwen-Image-2512 ControlNet (structure from a template)",
+        "best_for": "Pictures whose structure is fixed: pose, outlines, sketch or depth from a template",
+        "description": (
+            "An add-on for Qwen-Image-2512: a picture sets the structure, the prompt sets the content. A person then stands exactly in "
+            "the pose from your photo, or a vehicle takes the shape of your drawing.\n\n"
+            "Four kinds of template: outlines (photo or drawing), pose (people as stick figures), sketch (dark strokes on a light "
+            "background) and finished template (depth map, for example from Blender, or white lines on black).\n\n"
+            "You find it as \"Structure from a template\" under \"Generate\" → Image, and in the Studio at stills and start images."
+        ),
+        "pros": [
+            "Pose, outline and arrangement come from the template instead of chance",
+            "Apache-2.0, no revenue limit",
+            "If you already have \"Swap in the video\" of LTX-2.5, you only download 3.5 GB: SDPose is there already",
+        ],
+        "cons": [
+            "Only for Qwen-Image-2512, which takes no reference pictures: it knows characters from cards only by their description",
+            "Needs extra video memory next to the image model",
+        ],
+    },
     "sd35-controlnet-depth": {
         "name": "SD 3.5 ControlNet — Depth",
         "best_for": "Vehicles and buildings: enforce silhouette and proportions from a template",
@@ -2021,6 +2041,9 @@ SIZE_LABELS.update(_PAN2_SIZE_LABELS)
 # Talking photo (talkinghead.py, since 1.8.0)
 from .talkinghead import EN as _TALKINGHEAD_EN  # noqa: E402
 EN.update(_TALKINGHEAD_EN)
+# Singing with your own voice (singing.py, since 1.11.0)
+from .singing import EN as _SINGING_EN  # noqa: E402
+EN.update(_SINGING_EN)
 # GGUF models for cards without CUDA and ROCm through stable-diffusion.cpp and Vulkan (catalog.VULKAN_IMAGE_MODELS,
 # VULKAN_VIDEO_MODELS, since 3.12.2026)
 _VK_MEASURED = "Measured on a comparison card with the limits of an RX 580 (no FP16, no matrix units, 8 GB): "

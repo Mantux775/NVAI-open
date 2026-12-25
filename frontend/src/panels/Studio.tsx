@@ -46,7 +46,9 @@ import { RepairDialog } from '../studio/RepairDialog'
 import { ContextMenu, type MenuItem, type MenuState } from '../studio/ContextMenu'
 import { Inspector, MARKER_LABEL } from '../studio/Inspector'
 import { TallButton } from '../studio/TallButton'
+import { ExportProgress } from '../studio/ExportProgress'
 import { SocialDialog } from '../studio/SocialDialog'
+import { ExtendDialog } from '../studio/ExtendDialog'
 import { Monitor, type MonitorHandle, type MonitorMenu } from '../studio/Monitor'
 import { linkedIds, selIds, Timelines, TRANSITION_LABEL, type MenuTarget, type Selection, type Tool } from '../studio/Timelines'
 import { keyedState } from '../studio/textRender'
@@ -351,7 +353,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   // Sprachmodelle gehören dazu (Sprecher-Bahn), sonst bot die Auswahl dort nur „aktives Modell“ (bis 0.5.21); LoRAs für
   // die Figuren (seit 0.5.24), neu geladen, wenn eine hinzukommt oder sich ihre Zuordnung ändert
   const loadModels = useCallback(() => {
-    Promise.all([api.models('image'), api.models('video'), api.models('audio'), api.models('speech'), api.models('lora')])
+    Promise.all([api.models('image'), api.models('video'), api.models('audio'), api.models('speech'), api.models('lora'), api.models('controlnet')])
       .then((lists) => setModels(lists.flat()))
       .catch(() => {})
   }, [])
@@ -401,9 +403,32 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
 
   // Eine Antwort nur übernehmen, wenn sie nicht älter ist als der Stand, den die Ansicht schon hat: GET und Befehle laufen
   // im Server nebeneinander, ein spätes GET setzte sonst einen überholten Stand (etwa ein eben Rückgängig-gemachtes)
+  // Ein Klick braucht Drücken und Loslassen über demselben Knopf (seit 1.11.0): Verlässt er dabei ein Feld, speichert das; kam
+  // die Antwort dazwischen, rutschte der Knopf unter der Maus weg, und der Klick ging ins Leere. Neues erscheint deshalb nach
+  // dem Loslassen, spätestens nach 0,4 s (beim Ziehen)
+  const pressedAt = useRef(0)
+  useEffect(() => {
+    const down = () => { pressedAt.current = performance.now() }
+    const up = () => { pressedAt.current = 0 }
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+    return () => {
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+    }
+  }, [])
   const accept = useCallback((next: StudioProject) => {
     // auch keine Antwort eines anderen Projekts (ein Befehl an das vorige, der nach dem Wechsel ankommt)
-    setProject((cur) => (cur && (cur.id !== next.id || (next.updated_at ?? 0) < (cur.updated_at ?? 0)) ? cur : next))
+    const show = () => setProject((cur) => (cur && (cur.id !== next.id || (next.updated_at ?? 0) < (cur.updated_at ?? 0)) ? cur : next))
+    const end = pressedAt.current + 400
+    const look = () => {
+      if (pressedAt.current && performance.now() < end) window.setTimeout(look, 15)
+      else show()
+    }
+    if (pressedAt.current) window.setTimeout(look, 15)
+    else show()
   }, [])
 
   const reload = useCallback(async () => {
@@ -418,11 +443,17 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   // Änderungen an Feldern, während der Server weg ist (Neustart, Update): Sie warten und werden nachgeholt, sobald er
   // wieder antwortet. Nur *.update: zweimal gesendet ändert es nichts; ein neuer Clip käme doppelt
   const unsent = useRef<{ pid: string; command: string; params: Record<string, unknown> }[]>([])
+  // Befehle unterwegs (seit 1.11.0): Ein Auftrag, den man direkt nach dem Tippen startet, wartet auf sie; sonst rechnete er mit
+  // dem alten Text
+  const commandsOut = useRef(new Set<Promise<unknown>>())
+  const saved = useCallback(() => Promise.allSettled([...commandsOut.current]), [])
   const run = useCallback(
     async (command: string, params: Record<string, unknown> = {}) => {
       if (!pid) return undefined
       try {
-        const r = await api.studioCommand(pid, command, params)
+        const sent = api.studioCommand(pid, command, params)
+        commandsOut.current.add(sent)
+        const r = await sent.finally(() => commandsOut.current.delete(sent))
         accept(r.project)
         setNotice(null)
         return r.result
@@ -628,6 +659,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       generating.current = true
       setSending(true)
       try {
+        await saved()
         // Vorlagen ohne Take (Anschluss, Satz für die Lippen) gehen mit, sonst scheitert die gewählte Szene an ihnen
         const p = projectNow.current
         const r = await api.studioGenerate(pid, ids && p && !final ? withSources(p, ids) : ids, final)
@@ -652,7 +684,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         setSending(false)
       }
     },
-    [pid, reload],
+    [pid, reload, saved],
   )
 
   // Erzeugen abbrechen: alle laufenden und wartenden Aufträge der Szenen; erster Klick fragt nach (lange Läufe)
@@ -752,6 +784,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       if (!project.scenes.some((x) => x.id === id) || startRuns[id]?.status === 'running' || startSending.current.has(id)) continue
       startSending.current.add(id)  // seit 1.8.1: Doppelklick, solange die Anfrage läuft
       try {
+        await saved()
         trackJob(await api.studioStartImage(pid, id))
       } catch (e: any) {
         setNotice(String(e.message ?? e))
@@ -761,6 +794,19 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     }
     reload()
   }
+
+  // Bild erweitern (seit 1.11.0): Bei einer Videoszene läuft es wie „Startbild erzeugen“ am Projekt, bei einem Standbild
+  // hängt der Auftrag an der Szene. Fehler zeigt der Dialog, er bleibt dann offen.
+  const [extendAsk, setExtendAsk] = useState<{ scene: string; asset: string } | null>(null)
+  const extendImage = async (sceneId: string, body: { asset_id: string; scale: number; x: number; y: number; prompt: string }) => {
+    if (!pid) return
+    await saved()
+    const r = await api.studioExtend(pid, sceneId, body)
+    if (r.job) trackJob(r.job)
+    reload()
+  }
+  const closeExtend = useCallback(() => setExtendAsk(null), [])
+  const extendScene = extendAsk ? project?.scenes.find((x) => x.id === extendAsk.scene) : undefined
 
   // Neue Videoszene hinten an der Bildbahn (Karte „+ Szene“; ohne Länge nähme der Server 5 s)
   const addScene = async () => {
@@ -870,6 +916,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   const startExport = async () => {
     if (!pid) return
     try {
+      await saved()
       const job = await api.studioExport(pid, preset)
       setExporting({ id: job.id, progress: 0, stage: t('wartet', 'waiting'), status: 'running', sig: project ? editSig(project) : undefined })
     } catch (e: any) {
@@ -1786,6 +1833,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   // Konzept „NVAI im Fluss“ (seit 0.5.42): Stand des Exports für Leiste und Knopf, gemeinsamer Stand für die Eigenschaften
   const sigNow = useMemo(() => (project ? editSig(project) : ''), [project])
   const exportInfo: ExportInfo | null = project ? {
+    id: exporting?.id,
     status: exporting ? exporting.status : 'none',
     progress: exporting?.progress ?? 0,
     file: exporting?.url ? decodeURIComponent(exporting.url.split('/').pop() ?? '') : undefined,
@@ -1795,6 +1843,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   const sceneFlow: SceneFlow = {
     startRuns,
     onStartImages: (ids) => void startImages(ids),
+    onExtend: (scene, asset) => setExtendAsk({ scene, asset }),
     onConform: (ids) => void conform(ids),
     progressOf: (s) => {
       for (const j of s.jobs) if (jobProgress[j]) return jobProgress[j].progress
@@ -1941,9 +1990,12 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
             : t('Leiste mit dem nächsten Schritt zeigen', 'Show the bar with the next step')}>
           <FoldChevron open={flowOpen} />
         </button>
-        {exporting && (
+        {exporting?.status === 'running' && (
+          <ExportProgress key={exporting.id} id={exporting.id} progress={exporting.progress} stage={exporting.stage}
+            preset={presets.find((x) => x.id === preset)?.label ?? ''} onError={setNotice} />
+        )}
+        {exporting && exporting.status !== 'running' && (
           <span className={`st-export ${exporting.status}`}>
-            {exporting.status === 'running' && <>{Math.round(exporting.progress * 100)} % · {exporting.stage}</>}
             {exporting.status === 'done' && (
               /\.(mkv|mov)$/i.test(exporting.url ?? '') ? (
                 <a href={exporting.url} download>{t('Fertig – herunterladen (auch im Projektordner)', 'Done – download (also in the project folder)')}</a>
@@ -2157,6 +2209,9 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       {versus && <CompareStage title={t('Clips vergleichen', 'Compare clips')} items={versus} onClose={() => setVersus(null)} />}
       {conformPlan && <ConformDialog plan={conformPlan} onRun={runConform} onClose={() => setConformPlan(null)} />}
       {repair && <RepairDialog issues={repair} onRun={(ids) => { void runRepair(ids) }} onClose={() => setRepair(null)} />}
+      {extendAsk && project && extendScene && (
+        <ExtendDialog p={project} s={extendScene} assetId={extendAsk.asset} onExtend={extendImage} onClose={closeExtend} />
+      )}
       {socialOpen && project && <SocialDialog p={project} onCommand={run} onClose={() => setSocialOpen(false)} />}
       {speedAsk && (
         <div className="st-dialog-layer" onPointerDown={(e) => e.target === e.currentTarget && setSpeedAsk(null)}>

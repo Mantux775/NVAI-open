@@ -103,30 +103,9 @@ def model_file(entry: dict[str, Any], fast: bool) -> Path:
     return files[FULL]
 
 
-def audiocpp_ready() -> bool:
-    """audio.cpp da und neu genug: TalkingHead gibt es ab 0.9.7 (dort liegt model_specs/talkinghead.json bei)."""
-    exe = audiocpp.exe()
-    return exe.exists() and (exe.parent / "model_specs" / "talkinghead.json").exists()
-
-
 async def ensure_audiocpp(on_progress: Callable[[float, str], None]) -> None:
-    """audio.cpp bei Bedarf laden (NVIDIA-Installationen haben es nicht) oder erneuern (ältere Fassung als 0.9.7)."""
-    from . import engine
-    if audiocpp_ready():
-        return
-    # Sieht audio.cpp keine Karte (beim Einrichten festgestellt), gleich mit klarer Meldung statt zweier Downloads
-    if engine.load().get("audio_no_card"):
-        raise RuntimeError(t("audio.cpp sieht auf diesem Rechner keine Grafikkarte über Vulkan; das sprechende Foto "
-                             "braucht eine (Grafiktreiber aktualisieren).",
-                             "audio.cpp sees no graphics card through Vulkan on this computer; the talking photo "
-                             "needs one (update the graphics driver)."))
-    on_progress(0.02, t("lädt audio.cpp (58 MB, einmalig)", "downloading audio.cpp (58 MB, once)"))
-    # Über die Download-Aufgabe der Engines (seit 1.8.1): vorher rief das engine.install direkt auf, und die Anzeige
-    # „Lädt …“ blieb bis zum Neustart stehen; eine ältere Fassung ersetzt sie genauso
-    await engine.ensure("audio", ready=audiocpp_ready)
-    if not audiocpp_ready():
-        raise RuntimeError(t("audio.cpp ließ sich nicht einrichten (TalkingHead braucht 0.9.7 oder neuer).",
-                             "audio.cpp could not be set up (TalkingHead needs 0.9.7 or later)."))
+    """audio.cpp ab 0.9.7 (dort gibt es TalkingHead)."""
+    await audiocpp.ensure_spec("talkinghead", t("Das sprechende Foto", "The talking photo"), on_progress)
 
 
 def photo_readable(path: Path) -> bool:

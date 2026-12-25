@@ -116,7 +116,7 @@ start from the photo here too. Four pictures at 896 × 1152 took 83 s with FLUX 
 - **The voice is generated.** It is never the person's real voice.
 - **Licenses:** FLUX 3 images may be used commercially only below US$5 million annual revenue, and
   every image has to be reviewed before it is published (FLUX Kommunity License). LTX-2.5 is free
-  below US$10 million revenue (LTX-2 Community License).
+  below US$10 million revenue (LTX-2.x Community License); label published clips as AI-generated.
 
 ## Over MCP (Claude Code)
 

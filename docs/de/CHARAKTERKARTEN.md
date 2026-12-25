@@ -126,6 +126,10 @@ vollständige, altersgerechte Kleidung.
   Vorlagen ins Startbild. Eine Karte mit LoRA wirkt über ihre LoRA, ausgeschaltet kommt sie aus ihren Bildern.
 - **Im Assistenten:** Jeder Weg mit einer Geschichte nimmt Figuren, die du dort beschreibst, fertige Karten aus jedem
   Projekt und Figuren aus LoRAs, jede mit eigener Stimme.
+- **Karte löschen:** Die Karte im Projekt und die unter Generieren → Charakterblätter ist dieselbe. „Karte löschen“ sagt
+  das vorher und nennt die Szenen, die sie verlieren würden. Ihre Bilder bleiben. Einen Tag lang wartet die Karte ganz
+  oben im **Verlauf**: „Wiederherstellen“ bringt sie zurück in ihr Projekt und ihre Szenen, „Endgültig löschen“ entfernt
+  sie sofort, auf Wunsch samt den Bildern, die für sie entstanden sind.
 
 ## Von der Karte zum Startbild
 

@@ -74,5 +74,5 @@ FLUX 3 Image Klein for the first frame.
 
 </details>
 
-Licenses: what FLUX 3 computes falls under the FLUX Kommunity License, the video under the LTX-2 Community License
-(free below 10 million US-$ revenue).
+Licenses: what FLUX 3 computes falls under the FLUX Kommunity License, the video under the LTX-2.x Community License
+(free below 10 million US-$ revenue, label published clips as AI-generated).

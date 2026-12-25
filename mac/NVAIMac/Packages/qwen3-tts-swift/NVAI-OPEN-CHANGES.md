@@ -53,7 +53,7 @@ Fixed (each checked against the reference on 2026-11-02):
   instead of 4.9 GB for the 111-frame test sentence). Beyond 300 frames the reference re-decodes with 25 frames of
   left context; here the decode stays continuous.
 - Frame cap against a missing EOS: 8 frames per text token (at least 75, at most `max_new_tokens`) instead of 6;
-  measured speech used 2.8 to 4.5.
+  measured speech used 2.8 to 4.5. `clone(maxFrames:)` sets an own cap (check whether a recording covers its text).
 - The last reference recording is cached by its samples (upstream: by object identity of the array).
 - Missing files or weights throw `Qwen3TTSError` instead of printing a warning or calling `fatalError`.
 

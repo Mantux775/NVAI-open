@@ -8,6 +8,7 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import {
   LORA_BASE_LABEL, SPEECH_LANGUAGES, api, type ModelInfo, type StudioCharacter, type StudioProject, type StudioScene,
 } from '../api'
+import { DeleteCard } from '../components/DeleteCard'
 import { CardFacts } from '../components/CardFacts'
 import { CardVariant, VariantOrigin, canVary } from '../components/CardVariant'
 import { AddLoraCharacter, CardLoras } from '../components/LoraCharacter'
@@ -15,9 +16,9 @@ import { StyleField, StyleWords, projectStyle, styleSources, useStyles } from '.
 import { VideoStill } from '../components/VideoStill'
 import { isLookLora, loraShort, sceneModel, sceneNum, sceneTitle } from '../flow/studio/logic'
 import { t } from '../i18n'
-import { Field, PickFirst, StrengthInput, recordingsOf, useVoiceSource, type VoiceSource } from './fields'
+import { Field, PickFirst, StrengthInput, recordingsOf, useVoiceSource } from './fields'
 import { CardLibrary } from '../components/CardLibrary'
-import { ownRecordingsOf, VoiceSample } from './VoiceSample'
+import { ownRecordingsOf, VoiceSample, VoiceSelect } from './VoiceSample'
 import { KINDS, KIND_ONE, viewsOf } from './SceneCast'
 import { Section } from './Section'
 import { SongPanel } from './Song'
@@ -473,15 +474,9 @@ function CardEditor({ p, c, models, onCommand, onShowModels, onOpenCast, onClose
       <CardLoras c={c} models={models} onChange={(loras) => update({ loras })} onShowModels={onShowModels} />
       {kind === 'person' && <>
         <div className="st-grid2">
-          <label className="st-field">
-            <span>{t('Stimme', 'Voice')}</span>
-            <select value={source} onChange={(e) => voice.choose(e.target.value as VoiceSource)}>
-              <option value="describe">{t('beschreiben', 'describe')}</option>
-              <option value="record">{t('selbst aufnehmen', 'record it yourself')}</option>
-              <option value="asset">{t('aus einer Aufnahme', 'from a recording')}</option>
-              <option value="scene" disabled={voiceScenes.length === 0}>{t('wie der Take einer Sprecher-Szene …', 'like the take of a voice scene …')}</option>
-            </select>
-          </label>
+          <VoiceSelect p={p} voice={voice} now={c}>
+            <option value="scene" disabled={voiceScenes.length === 0}>{t('wie der Take einer Sprecher-Szene …', 'like the take of a voice scene …')}</option>
+          </VoiceSelect>
           <label className="st-field">
             <span>{t('Sprache', 'Language')}</span>
             <select value={c.language || 'auto'} onChange={(e) => update({ language: e.target.value })}>
@@ -507,7 +502,7 @@ function CardEditor({ p, c, models, onCommand, onShowModels, onOpenCast, onClose
           </label>
         )}
         {(source === 'record' || source === 'asset') && (
-          <VoiceSample p={p} models={models} source={source} now={c} open={voice.open} onPick={voice.pickRecording}
+          <VoiceSample p={p} models={models} source={source} now={c} open={voice.open} onPick={voice.pickRecording} onMine={voice.pickMine}
             onChange={(fields) => update({ ...(fields.voice_asset_id ? { voice_from: null } : {}), ...fields })} />
         )}
         <p className="muted small">
@@ -515,12 +510,7 @@ function CardEditor({ p, c, models, onCommand, onShowModels, onOpenCast, onClose
             'Voice scenes choose the character under "Voice". A video scene with "Sound from voice scene" speaks that line with its lips.')}
         </p>
       </>}
-      <div className="st-actions">
-        <button type="button" className="btn small ghost danger-text" onClick={() => { onClose(); onCommand('character.delete', { id: c.id }) }}
-          title={t('Aus dem Projekt nehmen; die Bilder bleiben im Projektordner. Strg+Z holt die Karte zurück.', 'Remove it from the project; the pictures stay in the project folder. Ctrl+Z brings the card back.')}>
-          {t('Karte löschen', 'Delete card')}
-        </button>
-      </div>
+      <DeleteCard p={p} card={c} place="studio" onDelete={() => { onClose(); return onCommand('character.delete', { id: c.id }) }} />
     </div>
   )
 }

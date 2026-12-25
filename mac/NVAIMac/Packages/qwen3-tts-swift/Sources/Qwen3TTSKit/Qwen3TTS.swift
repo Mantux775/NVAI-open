@@ -197,10 +197,11 @@ public final class Qwen3TTS: @unchecked Sendable {
     ///     `minimumReferenceSeconds` long.
     ///   - language: Qwen3-TTS name ("German", "English", ..., "Auto") or ISO code ("de", "en", ...).
     ///   - seed: fixed seed for reproducible sampling; nil draws a new one.
+    ///   - maxFrames: own cap of codec frames (12.5 per second) instead of the one derived from the text length.
     ///   - shouldCancel: checked between generated frames; returning true throws `CancellationError`.
     public func clone(
         text: String, referenceAudio: [Float], referenceText: String?, language: String, seed: UInt64?,
-        shouldCancel: () -> Bool
+        maxFrames: Int? = nil, shouldCancel: () -> Bool
     ) throws -> [Float] {
         guard kind == .base else {
             throw Qwen3TTSError.wrongModelKind("clone needs a Base model, this is \(kind.rawValue)")
@@ -214,7 +215,7 @@ public final class Qwen3TTS: @unchecked Sendable {
         return try run(
             text: text, instruct: nil, speaker: nil, language: languageName,
             reference: .init(samples: referenceAudio, transcript: (transcript?.isEmpty ?? true) ? nil : transcript),
-            seed: seed, shouldCancel: shouldCancel
+            seed: seed, maxFrames: maxFrames, shouldCancel: shouldCancel
         )
     }
 
@@ -229,7 +230,7 @@ public final class Qwen3TTS: @unchecked Sendable {
 
     private func run(
         text: String, instruct: String?, speaker: String?, language: String,
-        reference: Qwen3TTSModel.ReferenceInput?, seed: UInt64?, shouldCancel: () -> Bool
+        reference: Qwen3TTSModel.ReferenceInput?, seed: UInt64?, maxFrames: Int? = nil, shouldCancel: () -> Bool
     ) throws -> [Float] {
         lock.lock()
         defer {
@@ -239,7 +240,7 @@ public final class Qwen3TTS: @unchecked Sendable {
         var stats = Qwen3TTSRunStats()
         let audio = try model.generate(
             text: text, instruct: instruct, speaker: speaker, language: language,
-            reference: reference, seed: seed, shouldCancel: shouldCancel, stats: &stats
+            reference: reference, seed: seed, maxFrames: maxFrames, shouldCancel: shouldCancel, stats: &stats
         )
         let samples = audio.asType(.float32).asArray(Float.self)
         let info = RunInfo(

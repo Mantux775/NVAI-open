@@ -28,10 +28,10 @@ EXPAND_S = 15.0          # Prompt ausbauen, warm 13–16 s
 RESTORE_S = 150.0        # Foto restaurieren, 2 Varianten in 2 MP
 RESTORE_EXTRA_S = 50.0   # dazu einfärben und schärfen (~200 s zusammen)
 # Gesicht nachrechnen (face_fix.py), warm auf der RTX 5060 Ti: aus dem Foto Bild 54 s, Video 3 s 75 s; mit Ton
-# (LTX-2.5, seit 1.8.7) 5 s in 1920 × 1088: Ausschnitt ~20 s, LTX 42 s (768) bzw. 75–84 s (1024), Einsetzen ~25 s
+# (LTX-2.5, Mund neu gezeichnet seit 1.11.0) 121 Bilder: Ausschnitt 10 s, LTX 110–126 s (1024), Einsetzen 18–25 s; 145 Bilder 183 s
 FACE_PHOTO_IMAGE_S = 55.0
 FACE_PHOTO_VIDEO_S = 75.0
-FACE_PASS_S = 125.0
+FACE_PASS_S = 153.0        # für 121 Bilder
 # Im Video tauschen (video_edit.py, seit 1.8.7): FLUX 3 für das erste Bild (~45 s), dann LTX-2.5 zweistufig mit Posen;
 # Referenz 3 s in 1280 × 768 (Prototyp), auf Länge und Fläche umgerechnet
 VIDEO_EDIT_FLUX_S = 45.0
@@ -125,7 +125,7 @@ def _from_inputs(p: dict[str, Any], entry: dict[str, Any] | None = None) -> None
         if secs:
             from . import workflows
             fps = float(p.get("fps") or 24)
-            secs += 0.0 if p.get("audio_lead_included") else float(p.get("lead_in_s") or 0.0)
+            secs += 0.0 if p.get("audio_lead_included") else float(p.get("lead_in_s") or 0.0) + workflows.lip_delay_ms(p) / 1000
             need = workflows.ltx_frames_for_seconds(min(secs, workflows.LTX25_MAX_SECONDS), fps, at_least=True)
             p["frames"] = max(int(p.get("frames") or 0), need) if p.get("audio_pad") else need
     if p.get("extend_asset_id"):
@@ -281,6 +281,8 @@ def _image_factor(p: dict[str, Any], entry: dict[str, Any] | None = None) -> flo
             f *= 1.5      # andere Wege (Stil-Referenzen): FLUX 3 mit einer Referenz ~45 s statt ~30 s
     if p.get("outpaint") and any(p.get("outpaint") or []):
         f *= 2.0          # zwei Durchgänge mit Ausrichten
+    if p.get("controlnet_image_asset_id"):
+        f *= 1.4          # fünf zusätzliche Blöcke je Schritt: 120 bis 126 s statt 87 s (Qwen-Image-2512, RTX 5060 Ti)
     return f
 
 
@@ -316,7 +318,7 @@ def _signature(kind: str, p: dict[str, Any], entry: dict[str, Any] | None = None
     if kind == "txt2img":
         return (bool(p.get("hires")), bool(_refs(p, entry)), bool(p.get("mask_asset_id")),
                 bool(p.get("outpaint") and any(p.get("outpaint") or [])), _passes(p, entry)[0],
-                bool(p.get("loras")))
+                bool(p.get("loras")), bool(p.get("controlnet_image_asset_id")))
     if kind == "restore":
         return (bool(p.get("colorize")), bool(p.get("sharpen")), bool(p.get("repair", True)))
     return ()
@@ -517,13 +519,34 @@ def _talking_photo(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> d
             "model_id": p.get("model_id")}
 
 
+def _singing(p: dict[str, Any], prof: dict[str, Any]) -> dict[str, Any]:
+    """Gesang mit deiner Stimme (seit 1.11.0): Schritte aus singing.left (Zwischenstände zählen nicht noch einmal); song_s
+    nennt die Oberfläche, sonst die Datei."""
+    from . import singing
+    asset = db.get_asset(str(p.get("song_asset_id") or "")) if p.get("song_asset_id") else None
+    whole = float(p.get("song_s") or 0) or (singing.song_seconds(asset) if asset is not None else None)
+    if not whole:
+        return {"seconds": None, "source": "unknown", "runs": 0, "cold": {}, "model_id": p.get("model_id") or singing.MODEL_ID}
+    length = max(1.0, min(whole, float(p.get("end_s") or whole)) - float(p.get("start_s") or 0.0))
+    parts = singing.left(p, min(length, singing.MAX_SECONDS))
+    speed = prof.get("speed")
+    if prof.get("cpu_mode"):
+        for k in ("separate", "passes"):
+            parts[k] *= hardware.vulkan_factor(prof.get("name") or "")
+    elif speed:
+        parts = {k: v / float(speed) if k in ("separate", "passes") else v for k, v in parts.items()}
+    return {"seconds": round(singing.START_S + sum(parts.values()), 1), "runs": 0, "cold": {}, "model_id": p.get("model_id") or singing.MODEL_ID,
+            "source": "estimate" if prof.get("catalog_id") == hardware.REFERENCE_ID else "rough"}
+
+
 def _face_fix(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> dict[str, Any]:
-    """Gesicht nachrechnen: feste Messwerte je Weg, auf die Karte umgerechnet; Länge und Format kennt die Schätzung
-    nicht (nur die asset_id), deshalb immer grob."""
+    """Gesicht nachrechnen: Messwerte je Weg, auf die Karte umgerechnet; mit Ton nach der Länge des Clips. Immer grob."""
+    asset = db.get_asset(str(p.get("asset_id") or "")) if p.get("asset_id") else None
     if p.get("method") == "video":
-        secs = FACE_PASS_S
+        meta = (asset.meta or {}) if asset is not None else {}
+        frames = int(meta.get("frames") or 0) or round(float(meta.get("duration_s") or 5.0) * float(meta.get("fps") or 24))
+        secs = FACE_PASS_S * max(33, frames) / 121
     else:
-        asset = db.get_asset(str(p.get("asset_id") or "")) if p.get("asset_id") else None
         secs = FACE_PHOTO_VIDEO_S if asset is not None and asset.kind == "video" else FACE_PHOTO_IMAGE_S
     speed = prof.get("speed")
     cold = {} if comfy_up else {"start": BACKEND_START_S}
@@ -569,6 +592,8 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
     prof = prof or hardware.profile()
     if kind == "talking_photo":
         return _talking_photo(p, comfy_up, prof)
+    if kind == "singing":
+        return _singing(p, prof)
     if kind == "face_fix":
         return _face_fix(p, comfy_up, prof)
     if kind == "video_edit":

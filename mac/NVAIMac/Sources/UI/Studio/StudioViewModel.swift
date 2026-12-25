@@ -10,8 +10,9 @@ import SwiftUI
 final class StudioModel: ObservableObject {
     static let shared = StudioModel()
 
-    enum Tool: String { case select, razor, scale }
-    enum Kind: String { case scene, clip, marker, transition, media }
+    /// text (seit 1.11.0): im Monitor klicken setzt einen Textblock, Ziehen verschiebt ihn
+    enum Tool: String { case select, razor, scale, text }
+    enum Kind: String { case scene, clip, marker, transition, media, text }
 
     @Published var projects: [(id: String, name: String)] = []
     @Published var project: StudioProject? { didSet { if project?.updatedAt != oldValue?.updatedAt || project?.id != oldValue?.id { scheduleEstimates() } } }
@@ -70,6 +71,8 @@ final class StudioModel: ObservableObject {
     /// Versatz einer gezogenen Gruppe (Szenen, Clips, Marker) bis zum Loslassen.
     @Published var groupDrag: CGFloat = 0
     @Published var groupDragY: CGFloat = 0
+    /// Textblock, dessen Textfeld den Fokus bekommen soll (Doppelklick, neu gesetzt); die Eigenschaften holen es ab
+    @Published var textFocus: String?
     /// Quellansicht: der Monitor zeigt ein Material statt des Schnitts (Klick in der Materialliste, Esc zurück).
     @Published var source: AssetRecord?
     /// Stand der laufenden Aufträge der Szenen (Auftrag → Anteil 0…1 und Schritt) für die Anzeige neben „Übernehmen“.
@@ -407,7 +410,9 @@ final class StudioModel: ObservableObject {
     static func editSig(_ p: StudioProject) -> String {
         let clips = p.clips.map { c in "\(c.id),\(c.track),\(c.assetID),\(c.start),\(c.inPoint),\(c.outPoint),\(c.speed),\(c.gainDB),\(c.muted),\(c.transition?.kind ?? ""),\(c.transition?.duration ?? 0),\(c.scale ?? 1)" }
         let tracks = p.tracks.map { "\($0.id)\($0.isHidden)\($0.isMuted)" }
-        return (clips + tracks + ["\(p.settings.width)x\(p.settings.height)@\(p.settings.fps)"]).joined(separator: ";")
+        let texts = p.texts.map { "\($0.json)" }
+        let sound = "\(p.settings.ducking ?? false)\(p.settings.musicFirst ?? false)"
+        return (clips + tracks + texts + [sound, "\(p.settings.width)x\(p.settings.height)@\(p.settings.fps)"]).joined(separator: ";")
     }
 
     /// Exportstand für Leiste und großen Knopf
@@ -590,7 +595,7 @@ final class StudioModel: ObservableObject {
                 let mine = jobs.filter { $0.kind == "studio_export" && $0.params["project_id"]?.stringValue == pid }
                     .max { $0.createdAt < $1.createdAt }
                 if let mine, mine.id != self.exportJob?.id || mine.status != self.exportJob?.status
-                    || abs(mine.progress - (self.exportJob?.progress ?? -1)) > 0.004 {
+                    || mine.stage != self.exportJob?.stage || abs(mine.progress - (self.exportJob?.progress ?? -1)) > 0.004 {
                     self.exportJob = mine
                 } else if mine == nil, self.exportJob != nil {
                     self.exportJob = nil  // dieses Projekt hat (noch) keinen Export
@@ -676,11 +681,12 @@ final class StudioModel: ObservableObject {
         source = nil
     }
 
-    /// Für das Selbstfoto: per ID auswählen (cl_ Clip, sc_ Szene, mk_ Marker, ast_ Material als Quelle).
+    /// Für das Selbstfoto: per ID auswählen (cl_ Clip, sc_ Szene, mk_ Marker, tx_ Text, ast_ Material als Quelle).
     func snapshotSelect(_ id: String) {
         if id.hasPrefix("ast_"), let r = AssetSnapshot.shared.get(id) {
             showSource(r)
-        } else if let kind: Kind = id.hasPrefix("cl_") ? .clip : id.hasPrefix("sc_") ? .scene : id.hasPrefix("mk_") ? .marker : nil {
+        } else if let kind: Kind = id.hasPrefix("cl_") ? .clip : id.hasPrefix("sc_") ? .scene : id.hasPrefix("mk_") ? .marker
+                    : id.hasPrefix("tx_") ? .text : nil {
             select(kind, id)
         }
     }
@@ -694,6 +700,7 @@ final class StudioModel: ObservableObject {
         case .clip: alive = Set(p.clips.map(\.id))
         case .marker: alive = Set(p.markers.map(\.id))
         case .transition: alive = Set(p.clips.filter { $0.transition != nil }.map(\.id))
+        case .text: alive = Set(p.texts.map(\.id))
         case .media: return
         }
         selected.formIntersection(alive)
@@ -703,6 +710,7 @@ final class StudioModel: ObservableObject {
     var scene: StudioScene? { kind == .scene && selected.count == 1 ? project?.scenes.first { $0.id == selected.first } : nil }
     var clip: StudioClip? { kind == .clip && selected.count == 1 ? project?.clips.first { $0.id == selected.first } : nil }
     var marker: StudioMarker? { kind == .marker && selected.count == 1 ? project?.markers.first { $0.id == selected.first } : nil }
+    var text: StudioText? { kind == .text && selected.count == 1 ? project?.texts.first { $0.id == selected.first } : nil }
     var transitionClip: StudioClip? { kind == .transition ? project?.clips.first { $0.id == selected.first } : nil }
     var mediaID: String? { kind == .media ? selected.first : nil }
 
@@ -711,6 +719,39 @@ final class StudioModel: ObservableObject {
     func targets(_ kind: Kind, _ id: String) -> [String] {
         if isSelected(kind, id) { return Array(selected) }
         return kind == .clip ? linkedIDs(id) : [id]
+    }
+
+    // MARK: Textblöcke (seit 1.11.0)
+
+    /// Abspielkopf in den Block setzen, wenn er außerhalb steht: Der Monitor zeigt den Text erst dann (zum Platzieren)
+    func showText(_ x: StudioText) {
+        guard playhead < x.start || playhead >= x.end else { return }
+        seek(roundFrame(x.start + min(x.duration / 2, Studio.ticks(x.animIn.seconds))))
+    }
+
+    /// Block wählen, zeigen und sein Textfeld öffnen
+    func editText(_ id: String) {
+        if playing { togglePlay() }
+        select(.text, [id])
+        if let x = text { showText(x) }
+        textFocus = id
+    }
+
+    /// Neuer Textblock (ohne Spur auf der ersten freien, sonst entsteht eine), danach gleich tippen
+    func addText(track: String? = nil, at: Int? = nil, x: Double? = nil, y: Double? = nil) async {
+        var params: StudioParams = ["start": .int(at ?? roundFrame(playhead))]
+        if let track { params["track"] = .string(track) }
+        if let x { params["x"] = .double(x) }
+        if let y { params["y"] = .double(y) }
+        if let id = await run("text.add", params)?["id"]?.stringValue { editText(id) }
+    }
+
+    /// Untertitel aus den gesprochenen Sätzen der Sprecher-Szenen auf eine Textspur legen (text.subtitles)
+    func subtitles() async {
+        guard let r = await run("text.subtitles", [:]) else { return }
+        let n = r["count"]?.intValue ?? r["ids"]?.arrayValue?.count ?? 0
+        notice = n > 0 ? t("\(n) Untertitel auf der Textspur.", "\(n) subtitle(s) on the text track.")
+            : t("Im Schnitt wird nichts gesprochen: Es gibt keine Untertitel.", "Nothing is spoken in the edit: there are no subtitles.")
     }
 
     // MARK: Verknüpfen und Ton trennen (seit 1.4.0, wie panels/Studio.tsx unter Windows; Nutzer 3.12.2026: „audio Spur
@@ -890,6 +931,9 @@ final class StudioModel: ObservableObject {
         case .marker:
             clipboard = (.marker, p.markers.filter { selected.contains($0.id) }.map(json), cut)
             if cut { await batch(selected.map { ("marker.delete", ["id": .string($0)]) }) }
+        case .text:
+            clipboard = (.text, p.texts.filter { selected.contains($0.id) }.map(json), cut)
+            if cut { await run("text.delete", ["ids": .array(selected.map(JSONValue.string))]) }
         default:
             return
         }
@@ -897,7 +941,7 @@ final class StudioModel: ObservableObject {
     }
 
     /// Einfügen am Abspielkopf (oder `at`): Clips auf ihre Spuren, mit allem; Szenen mit allen Feldern; Marker.
-    func paste(at: Int? = nil) async {
+    func paste(at: Int? = nil, track: String? = nil) async {
         guard let p = project, let board = clipboard, !board.items.isEmpty else { return }
         let at = at ?? playhead
         let decoder = JSONDecoder()
@@ -949,6 +993,19 @@ final class StudioModel: ObservableObject {
                                 "params": .object(m.params)])
             }
             if let results = await batch(commands) { select(.marker, Set(results.compactMap { $0["id"]?.stringValue })) }
+        case .text:
+            let texts = board.items.compactMap { decode($0, StudioText.self) }
+            guard let first = texts.map(\.start).min() else { return }
+            // ohne Spurangabe sucht der Befehl die erste freie Textspur (sonst legt er eine an)
+            let onto = texts.count == 1 && p.tracks.first { $0.id == track }?.kind == "text" ? track : nil
+            let commands: [(String, StudioParams)] = texts.map { x in
+                var params = x.json
+                for own in ["id", "track", "auto", "auto_text"] { params[own] = nil }
+                params["start"] = .int(at + x.start - first)
+                if let onto { params["track"] = .string(onto) }
+                return ("text.add", params)
+            }
+            if let results = await batch(commands) { select(.text, Set(results.compactMap { $0["id"]?.stringValue })) }
         default:
             return
         }
@@ -966,6 +1023,7 @@ final class StudioModel: ObservableObject {
         case .scene: await batch(ids.map { ("scene.delete", ["id": .string($0)]) })
         case .marker: await batch(ids.map { ("marker.delete", ["id": .string($0)]) })
         case .transition: await batch(ids.map { ("clip.update", ["id": .string($0), "transition": .null]) })
+        case .text: await run("text.delete", ["ids": .array(ids.map(JSONValue.string))])
         case .media: return
         }
         clearSelection()
@@ -999,6 +1057,15 @@ final class StudioModel: ObservableObject {
         }
     }
 
+    /// Rückwärts oder gespiegelt (seit 1.11.0): rechnet einmal eine Datei, bei langen Clips einige Sekunden
+    func flip(_ c: StudioClip, reverse: Bool? = nil, mirror: Bool? = nil) async {
+        notice = reverse != nil ? t("Rechnet den Clip rückwärts …", "Reversing the clip …") : t("Spiegelt den Clip …", "Mirroring the clip …")
+        var params: StudioParams = ["id": .string(c.id)]
+        if let reverse { params["reverse"] = .bool(reverse) }
+        if let mirror { params["mirror"] = .bool(mirror) }
+        await run("clip.update", params)
+    }
+
     /// „Standbild hier ins Material“ (seit 1.1.0, wie unter Windows; Rollenwechsel von Hand: das Bild am Schnittpunkt
     /// als Vorlage für „Überarbeiten“): das Bild des Clips an der Stelle `at` als Bild ins Material des Projekts.
     func stillHere(_ clipID: String, at: Int) async {
@@ -1010,7 +1077,7 @@ final class StudioModel: ObservableObject {
             let name = asset.prompt.isEmpty ? asset.filename : String(asset.prompt.prefix(40))
             let still = try await AssetStore.shared.addStudioImage(
                 png: try ImageFiles.pngData(image),
-                label: t("Bild bei \(String(format: "%.2f", seconds)) s von \(name)",
+                label: t("Bild bei \(FlowFormat.num(seconds, 2)) s von \(name)",
                          "Frame at \(String(format: "%.2f", seconds)) s of \(name)"),
                 meta: ["studio_still_of": .string(clip.assetID), "media_s": .double((seconds * 10000).rounded() / 10000),
                        "studio_project": .string(p.id)])
@@ -1122,6 +1189,7 @@ final class StudioModel: ObservableObject {
         var points = (withPlayhead ? [0, playhead] : [0]) + p.markers.filter { !excluding.contains($0.id) }.map(\.at)
         points += p.clips.filter { !excluding.contains($0.id) }.flatMap { [$0.start, $0.end] }
         points += p.scenes.filter { !excluding.contains($0.id) }.flatMap { [$0.start, $0.end] }
+        points += p.texts.filter { !excluding.contains($0.id) }.flatMap { [$0.start, $0.end] }
         return points
     }
 
@@ -1226,6 +1294,7 @@ final class StudioModel: ObservableObject {
             case "v": tool = .select
             case "c": tool = .razor
             case "z": tool = .scale
+            case "t": tool = .text
             case "s": magnet.toggle()
             case "m": Task { await addMarker("note") }
             case "f": toggleMonitorFull()  // Vorschau im Vollbild (seit 1.4.0)
@@ -1251,21 +1320,22 @@ final class StudioPreview: ObservableObject {
     private var origin = 0.0
     private var duration = 0.0
     private var rendering = false
-    private var wanted: (project: StudioProject, seconds: Double)?
+    private var wanted: (project: StudioProject, seconds: Double, moved: (id: String, dx: Double, dy: Double)?)?
     private var showing = false
 
     func invalidate() { Task { await renderer.reset() } }
 
     /// Ein Bild zur Zeit `seconds`. Kommen Aufrufe schneller, als gerechnet wird (Abspielkopf ziehen, Pfeiltaste
     /// gedrückt halten), rechnet immer nur eines und danach das zuletzt gewünschte; die dazwischen entfallen.
-    func show(_ p: StudioProject, at seconds: Double) {
-        wanted = (p, seconds)
+    /// `moved`: Textblock, der gerade im Monitor gezogen wird, mit seinem Versatz
+    func show(_ p: StudioProject, at seconds: Double, moved: (id: String, dx: Double, dy: Double)? = nil) {
+        wanted = (p, seconds, moved)
         guard !showing else { return }
         showing = true
         Task {
             while let next = wanted {
                 wanted = nil
-                if let img = await renderer.frame(next.project, at: next.seconds) { image = img }
+                if let img = await renderer.frame(next.project, at: next.seconds, moved: next.moved) { image = img }
             }
             showing = false
         }
@@ -1351,7 +1421,7 @@ actor PreviewRenderer {
         compositor?.close()
         compositor = nil
         key = p.updatedAt
-        guard !p.clips.isEmpty else { return nil }
+        guard !p.clips.isEmpty || !p.texts.isEmpty else { return nil }
         await StudioMediaProbe.prefetch(StudioMediaProbe.referencedAssets([:], p))
         guard var plan = try? StudioRender.plan(p, preset: "project", skipMissing: true) else { return nil }
         let scale = min(1, 960 / Double(plan.width))
@@ -1361,7 +1431,7 @@ actor PreviewRenderer {
         return compositor
     }
 
-    func frame(_ p: StudioProject, at seconds: Double) async -> CGImage? {
+    func frame(_ p: StudioProject, at seconds: Double, moved: (id: String, dx: Double, dy: Double)? = nil) async -> CGImage? {
         await acquire()
         defer { release() }
         guard let c = await ensure(p) else {
@@ -1369,7 +1439,7 @@ actor PreviewRenderer {
             return context.createCGImage(CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: w, height: h)),
                                          from: CGRect(x: 0, y: 0, width: w, height: h))
         }
-        guard let img = try? await c.frame(at: seconds) else { return nil }
+        guard let img = try? await c.frame(at: seconds, moved: moved) else { return nil }
         return context.createCGImage(img, from: CGRect(x: 0, y: 0, width: c.width, height: c.height))
     }
 

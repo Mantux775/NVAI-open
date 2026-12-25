@@ -108,6 +108,7 @@ actor AssetStore {
         load()
         let q = (query ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let filtered = assets.reversed().filter { r in
+            if VoiceLibrary.isVoice(r) { return false }  // eigene Stimmen haben ihre Liste (voices)
             if let kind, r.kind != kind { return false }
             if let media, media != "all", Self.media(of: r) != media { return false }
             if !q.isEmpty {
@@ -188,16 +189,36 @@ actor AssetStore {
     }
 
     /// Export des Studios (MP4 oder MOV) in die Ablage verschieben.
+    /// `subtitles`: Untertitel (SRT) neben den Film, wie unter Windows seit 1.6.0
     func addStudioExport(file: URL, ext: String, jobID: String, prompt: String,
-                         meta: [String: JSONValue]) throws -> AssetRecord {
+                         meta: [String: JSONValue], subtitles: String? = nil) throws -> AssetRecord {
         load()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let id = Self.newID("ast")
         let filename = "\(id.dropFirst(4))_nvai_studio.\(ext)"
         try? FileManager.default.removeItem(at: fileURL(filename))
         try FileManager.default.moveItem(at: file, to: fileURL(filename))
+        var meta = meta
+        if let subtitles {
+            let name = "\(id.dropFirst(4))_nvai_studio.srt"
+            if (try? Data(subtitles.utf8).write(to: fileURL(name), options: .atomic)) != nil { meta["subtitles"] = .string(name) }
+        }
         let record = AssetRecord(id: id, jobID: jobID, kind: "video", filename: filename, prompt: prompt,
                                  modelID: "studio", meta: meta, createdAt: Date().timeIntervalSince1970)
+        assets.append(record)
+        save()
+        return record
+    }
+
+    /// Abgeleitetes Video (rückwärts, gespiegelt) neben seine Quelle ins Material
+    func addDerived(file: URL, from source: AssetRecord, suffix: String, meta: [String: JSONValue]) throws -> AssetRecord {
+        load()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let id = Self.newID("ast")
+        let filename = "\(id.dropFirst(4))_nvai_\(suffix).mp4"
+        try FileManager.default.moveItem(at: file, to: fileURL(filename))
+        let record = AssetRecord(id: id, jobID: nil, kind: "video", filename: filename, prompt: source.prompt,
+                                 modelID: source.modelID, meta: meta, createdAt: Date().timeIntervalSince1970)
         assets.append(record)
         save()
         return record
@@ -229,6 +250,109 @@ actor AssetStore {
         return record
     }
 
+    // MARK: Meine Stimmen (seit 1.11.0, VoiceLibrary)
+
+    /// Alle, nach Namen
+    func voices() -> [AssetRecord] {
+        load()
+        return assets.filter { VoiceLibrary.isVoice($0) }.sorted {
+            let order = VoiceLibrary.name($0).localizedStandardCompare(VoiceLibrary.name($1))
+            return order == .orderedSame ? $0.createdAt < $1.createdAt : order == .orderedAscending
+        }
+    }
+
+    /// Eine Tondatei als eigene Stimme ablegen; `store` schreibt sie an ihren Platz
+    func addVoice(name: String?, said: String, language: String, seconds: Double?, ext: String,
+                  store: (URL) throws -> Void) throws -> AssetRecord {
+        load()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let id = Self.newID("ast")
+        let filename = "voc_\(id.dropFirst(4)).\(ext)"
+        try store(fileURL(filename))
+        let wanted = VoiceLibrary.clean(name)
+        let called = VoiceLibrary.free(wanted.isEmpty ? t("Meine Stimme", "My voice") : wanted, voices())
+        var meta: [String: JSONValue] = [VoiceLibrary.marker: .bool(true), "original_name": .string("\(called).\(ext)"),
+                                         "recorded": VoiceLibrary.recorded(said, language)]
+        if let seconds { meta["seconds"] = .double((seconds * 100).rounded() / 100) }
+        let record = AssetRecord(id: id, jobID: nil, kind: "upload", filename: filename, prompt: "", modelID: "", meta: meta,
+                                 createdAt: Date().timeIntervalSince1970)
+        assets.append(record)
+        save()
+        return record
+    }
+
+    /// Aus einer Aufnahme, die es schon gibt (hochgeladen, aus einem Projekt oder ein gesprochener Satz), wird eine eigene
+    /// Stimme: Die Datei wird kopiert, ein hochgeladenes Original gehört danach dazu (meta.voice_id).
+    func keepVoice(_ id: String, name: String?, said: String?, language: String?) throws -> AssetRecord {
+        load()
+        guard let i = assets.firstIndex(where: { $0.id == id }),
+              FileManager.default.fileExists(atPath: fileURL(assets[i].filename).path) else {
+            throw APIError(422, t("Diese Aufnahme gibt es nicht mehr.", "This recording no longer exists."))
+        }
+        let src = assets[i]
+        if VoiceLibrary.isVoice(src) { return src }
+        let ext = (src.filename as NSString).pathExtension.lowercased()
+        guard VoiceLibrary.suffixes.contains(ext) else {
+            throw APIError(422, t("Eine Stimme braucht eine Tondatei (WAV, MP3, FLAC, M4A, AIFF), kein Video.",
+                                  "A voice needs a sound file (WAV, MP3, FLAC, M4A, AIFF), not a video."))
+        }
+        let own = VoiceLibrary.said(src)
+        let spoken = said ?? (own.isEmpty && src.meta["speech"]?.boolValue == true ? src.meta["text"]?.stringValue ?? "" : own)
+        var lang = language ?? ""
+        if lang.isEmpty { lang = VoiceLibrary.language(src) }
+        if lang.isEmpty { lang = src.meta["language"]?.stringValue ?? "" }
+        let source = fileURL(src.filename)
+        let called = VoiceLibrary.clean(name)
+        let made = try addVoice(name: called.isEmpty && src.meta["original_name"] != nil ? VoiceLibrary.name(src) : called, said: spoken,
+                                language: lang, seconds: src.meta["seconds"]?.doubleValue, ext: ext) {
+            try FileManager.default.copyItem(at: source, to: $0)
+        }
+        if src.kind == "upload", let i = assets.firstIndex(where: { $0.id == id }) {
+            assets[i].meta["voice_id"] = .string(made.id)
+            assets[i].meta["recorded"] = made.meta["recorded"]
+            save()
+        }
+        return made
+    }
+
+    /// Umbenennen, vorgelesenen Text oder Sprache berichtigen; was aus dieser Stimme entstand (voice_id), zieht mit
+    func changeVoice(_ id: String, name: String? = nil, said: String? = nil, language: String? = nil) throws -> AssetRecord {
+        load()
+        guard let i = assets.firstIndex(where: { $0.id == id }), VoiceLibrary.isVoice(assets[i]) else { throw Self.noVoice }
+        var original: JSONValue?
+        if let name {
+            let wanted = VoiceLibrary.clean(name)
+            guard !wanted.isEmpty else { throw APIError(422, t("Die Stimme braucht einen Namen.", "The voice needs a name.")) }
+            if voices().contains(where: { $0.id != id && VoiceLibrary.name($0).lowercased() == wanted.lowercased() }) {
+                throw APIError(422, t("Eine Stimme „\(wanted)“ gibt es schon.", "There already is a voice \"\(wanted)\"."))
+            }
+            original = .string("\(wanted).\((assets[i].filename as NSString).pathExtension)")
+        }
+        var recorded: JSONValue?
+        if said != nil || language != nil {
+            recorded = VoiceLibrary.recorded(said ?? VoiceLibrary.said(assets[i]), language ?? VoiceLibrary.language(assets[i]))
+        }
+        for k in assets.indices where assets[k].id == id || assets[k].meta["voice_id"]?.stringValue == id {
+            if let original { assets[k].meta["original_name"] = original }
+            if let recorded { assets[k].meta["recorded"] = recorded }
+        }
+        if original != nil || recorded != nil { save() }
+        return assets[i]
+    }
+
+    /// Löschen; `keepFile`: Ein Projekt braucht sie noch, dann verschwindet sie nur aus „Meine Stimmen“. Gibt die freien
+    /// Bytes zurück.
+    func removeVoice(_ id: String, keepFile: Bool) throws -> Int64 {
+        load()
+        guard let i = assets.firstIndex(where: { $0.id == id }), VoiceLibrary.isVoice(assets[i]) else { throw Self.noVoice }
+        guard keepFile else { return remove([id]).bytes }
+        assets[i].meta[VoiceLibrary.marker] = nil
+        save()
+        return 0
+    }
+
+    private static var noVoice: APIError { APIError(422, t("Diese Stimme gibt es nicht mehr.", "This voice no longer exists.")) }
+
     /// Ein Bild, das das Studio selbst ablegt (etwa das letzte Bild einer Szene als Startbild für den Anschluss):
     /// als Upload mit Beschriftung, wie _last_frame_asset unter Windows.
     func addStudioImage(png: Data, label: String, meta: [String: JSONValue]) throws -> AssetRecord {
@@ -249,7 +373,7 @@ actor AssetStore {
     func tag(_ ids: [String], project: String) {
         load()
         var changed = false
-        for i in assets.indices where ids.contains(assets[i].id) && assets[i].meta["studio_project"] == nil {
+        for i in assets.indices where ids.contains(assets[i].id) && assets[i].meta["studio_project"] == nil && !VoiceLibrary.isVoice(assets[i]) {
             assets[i].meta["studio_project"] = .string(project)
             changed = true
         }
@@ -267,6 +391,8 @@ actor AssetStore {
             name = "\(stem)-\(Self.newID("imp").dropFirst(4).prefix(8)).\(ext)"
         }
         try FileManager.default.copyItem(at: file, to: fileURL(name))
+        var meta = meta
+        meta[VoiceLibrary.marker] = nil  // aus einem Paket: gehört dem Projekt, nicht in „Meine Stimmen“
         let record = AssetRecord(id: id, jobID: nil, kind: kind, filename: name, prompt: prompt, modelID: modelID,
                                  meta: meta, createdAt: createdAt)
         assets.removeAll { $0.id == id }
@@ -283,10 +409,16 @@ actor AssetStore {
         load()
         guard let index = assets.firstIndex(where: { $0.id == id }) else { return false }
         try? FileManager.default.removeItem(at: fileURL(assets[index].filename))
+        removeSubtitles(assets[index])
         assets.remove(at: index)
         save()
         AssetSnapshot.shared.markDeleted(id)
         return true
+    }
+
+    /// Untertitel, die neben einem Export liegen, gehen mit ihm
+    private nonisolated func removeSubtitles(_ r: AssetRecord) {
+        if let name = r.meta["subtitles"]?.stringValue, name.hasSuffix(".srt") { try? FileManager.default.removeItem(at: fileURL(name)) }
     }
 
     /// Mehrere Assets samt Dateien löschen, ein Speichern für alle. Gibt Anzahl und freigewordene Bytes zurück.
@@ -300,6 +432,7 @@ actor AssetStore {
             let url = fileURL(r.filename)
             bytes += ((try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? 0
             try? fm.removeItem(at: url)
+            removeSubtitles(r)
             removed.append(r.id)
             return true
         }
@@ -317,7 +450,7 @@ actor AssetStore {
         load()
         guard loaded else { return (0, 0, []) }  // Verlauf nicht gelesen (Laufwerk fehlt): nichts anfassen
         let doomed = assets.filter { r in
-            guard !keep.contains(r.id), !busy.contains(r.id), r.meta["studio_project"] == nil else { return false }
+            guard !keep.contains(r.id), !busy.contains(r.id), r.meta["studio_project"] == nil, !VoiceLibrary.isVoice(r) else { return false }
             // nach Art nur Ergebnisse von Aufträgen; Uploads haben keinen, wie unter Windows
             if let kind { return r.kind == kind && r.jobID != nil }
             return true
@@ -385,6 +518,9 @@ actor AssetStore {
                 }
                 do {
                     try fm.moveItem(at: src, to: dst)
+                    if let name = record.meta["subtitles"]?.stringValue, name.hasSuffix(".srt") {  // Untertitel neben dem Export
+                        try? fm.moveItem(at: old.appendingPathComponent(name), to: new.appendingPathComponent(name))
+                    }
                     combined.append(record)
                     known.insert(record.id)
                     result.moved += 1

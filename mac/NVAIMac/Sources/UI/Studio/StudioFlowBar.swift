@@ -35,6 +35,7 @@ struct StudioFlowBar: View {
     @State private var dropTarget: String?
 
     static let cardWidth: CGFloat = 150
+    static let addHeight: CGFloat = 118
     /// Gezogene Karte (Text statt Asset-ID, damit Material-Ziele sie nicht für ein Asset halten)
     static let dragPrefix = "nvai-scene-card:"
 
@@ -60,7 +61,7 @@ struct StudioFlowBar: View {
                         if scenes.isEmpty {
                             Text(t("oder mit dem Assistenten ein ganzes Video anlegen (Knopf rechts oben)",
                                    "or set up a whole video with the assistant (button at the top right)"))
-                                .font(.caption).foregroundStyle(.secondary).frame(maxHeight: .infinity)
+                                .font(.caption).foregroundStyle(.secondary).frame(height: Self.addHeight)
                         }
                     }
                     .padding(.bottom, 6)
@@ -109,13 +110,16 @@ struct StudioFlowBar: View {
             let ids = Set(next.scenes.flatMap(\.jobs) + next.scenes.compactMap { model.startRuns[$0.id]?.job })
             let left = state.jobs.filter { ids.contains($0.id) && FlowJobs.isActive($0) }.compactMap { flow.remaining($0, now: now) }
             return left.max().map { FlowFormat.left($0) } ?? ""
+        case .exporting:
+            guard let job = model.exportJob, job.progress < 0.99 else { return "" }
+            return FlowFormat.left(flow.remaining(job, now: now))
         default:
             return ""
         }
     }
 
     private func nextButton(_ c: StudioFlow.Ctx, _ next: StudioFlow.Next) -> some View {
-        EverySecond(on: next.kind == .busy) { now in
+        EverySecond(on: next.kind == .busy || next.kind == .exporting) { now in
             let time = eta(next, now: now)
             let second = time.isEmpty ? next.note : time
             Button {
@@ -131,6 +135,13 @@ struct StudioFlowBar: View {
             .buttonStyle(.borderedProminent).tint(.green).controlSize(.large)
             .disabled(next.disabled)
             .frame(width: 250)
+            .overlay(alignment: .bottomLeading) {
+                // Beim Export füllt sich der Knopf, wie unter Windows
+                if next.kind == .exporting, let job = model.exportJob {
+                    Rectangle().fill(Color.green).frame(width: 250 * max(0.01, min(1, job.progress)), height: 3)
+                        .clipShape(Capsule()).allowsHitTesting(false)
+                }
+            }
             .help(second.isEmpty ? next.label : "\(next.label) · \(second)")
         }
     }
@@ -175,7 +186,7 @@ struct StudioFlowBar: View {
             }
         } label: {
             Text("+ " + t("Szene", "Scene")).font(.callout.weight(.medium))
-                .frame(width: 90, height: 118)
+                .frame(width: 90, height: Self.addHeight)
                 .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(style: StrokeStyle(lineWidth: 1, dash: [4])).foregroundStyle(.secondary))
         }

@@ -5,12 +5,14 @@ YuNet (face_detection_yunet_2023mar.onnx, MIT, Shiqi Yu). Übernommen aus dem H3
 ganzen Clip) und erweitert nach „Fixed FaceRefine when upscaling with regenerate“: Ausschnitt 3 × Gesichtsgröße auf
 768 × 768, Deckkraft je Gesichtsgröße (1,0 bis 30 px, 0,6 ab 120 px).
 
-    python face_pass_tools.py crop <video> <ordner> [--size 0] [--factor 0] [--face 0]
+    python face_pass_tools.py crop <video> <ordner> [--size 0] [--factor 0] [--face 0] [--region auto|mouth|face]
+                                   [--max-side 1024] [--max-pf 0]
         → <ordner>/crops.mp4 (verlustfrei), track.json, audio.wav; JSON mit Gesichtsgröße, Bildzahl und gewählter
-          Größe (0 = nach Gesichtsgröße: unter 150 px Faktor 3 und das ganze Gesicht, sonst Faktor 2 und nur der Mund;
-          Ausschnitt 1024 ab 700 px Bereich, sonst 768)
+          Größe. auto: unter 150 px das ganze Gesicht (Faktor 3, 768), sonst nur der Mund. Der Mund wird seit 1.11.0 neu
+          gezeichnet: Faktor 1,4, 1024 px (kleiner, wenn --max-side oder --max-pf es verlangen), dazu mask.mp4 mit weißem
+          Mundbereich in den Abschnitten, in denen er sich bewegt; bewegt er sich nie, bleibt es beim alten Weg ohne Maske
     python face_pass_tools.py paste <video> <crops_neu.mp4> <track.json> <aus.mp4> [--region face|mouth]
-                                    [--opacity auto|0.6 …] [--smoothing 1] [--no-chroma-gain] [--audio <datei>]
+                                    [--opacity auto|0.6 …] [--smoothing 1] [--no-chroma-gain] [--audio <datei>] [--match-lips]
         → das Video mit eingesetztem Gesicht bzw. Mund, Ton aus <video> oder --audio
 """
 import json
@@ -19,6 +21,9 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+
+# läuft mit python -I, der eigene Ordner fehlt dort im Suchpfad (upright, video_color); hinten anhängen, nichts verdecken
+sys.path.append(str(Path(__file__).resolve().parent))
 
 YUNET = Path(__file__).with_name("face_detection_yunet_2023mar.onnx")
 
@@ -78,13 +83,12 @@ def write_video(frames: list[np.ndarray], fps: float, out: str, lossless: bool, 
                     pkt.stream = a_out
                     box.mux(pkt)
             else:
-                for frame in src.decode(a_in):
-                    frame.pts = None
-                    for rf in resampler.resample(frame):
-                        for pkt in a_out.encode(rf):
-                            box.mux(pkt)
-                for pkt in a_out.encode():
-                    box.mux(pkt)
+                def resampled():
+                    for frame in src.decode(a_in):
+                        frame.pts = None
+                        yield from resampler.resample(frame)
+                    yield from resampler.resample(None)
+                vc.mux_audio(box, a_out, resampled(), 48000)
         if src is not None:
             src.close()
 
@@ -242,6 +246,127 @@ def _mouth_mask(s: int, lm: list[float]) -> np.ndarray | None:
     return cv2.GaussianBlur(m, (k, k), 0.12 * dw)[..., None]
 
 
+def _mouth_geometry(lm: list[float]) -> tuple[np.ndarray, np.ndarray, float, float] | None:
+    """Landmarken (5 × 2), Richtung von den Augen zum Mund, Abstand der Mundwinkel und Abstand Augen–Mund"""
+    p = np.array(lm, np.float32).reshape(5, 2)
+    eye_mid, mouth_mid = (p[0] + p[1]) / 2, (p[3] + p[4]) / 2
+    dw, dm = float(np.linalg.norm(p[4] - p[3])), float(np.linalg.norm(mouth_mid - eye_mid))
+    return None if dw < 2 or dm < 2 else (p, (mouth_mid - eye_mid) / dm, dw, dm)
+
+
+def _oval(s: int, center: np.ndarray, half: tuple[float, float], angle: float) -> np.ndarray:
+    m = np.zeros((s, s), np.uint8)
+    cv2.ellipse(m, (int(center[0]), int(center[1])), (max(1, int(half[0])), max(1, int(half[1]))), angle, 0, 360, 255, -1)
+    return m
+
+
+# Ab dieser Bewegung (Graustufen, Mund minus übriges Gesicht, Mittel über drei Bilder) gilt der Mund als bewegt. Gemessen
+# an Sprechenden 2 bis 25, an stillen Mündern -0,2 bis 0,4
+MOUTH_MOVES = 1.2
+
+
+def _mouth_motion(frames: list[np.ndarray], track: dict) -> np.ndarray:
+    """Je Bild: wie viel mehr sich der Mund bewegt als der Rest des Gesichts (auf Augen und Mund ausgerichtet)"""
+    small = []
+    for i, f in enumerate(frames):
+        p = np.array(track["landmarks"][i], np.float32).reshape(5, 2)
+        a, v = (p[0] + p[1]) / 2, (p[3] + p[4]) / 2 - (p[0] + p[1]) / 2
+        k = 66.0 / max(1.0, float(v @ v))
+        c, s = v[1] * k, v[0] * k
+        m = np.float32([[c, -s, 0], [s, c, 0]])
+        m[:, 2] = np.float32([64, 22]) - m[:, :2] @ a
+        g = cv2.cvtColor(cv2.warpAffine(f, m, (128, 128), flags=cv2.INTER_AREA), cv2.COLOR_RGB2GRAY)
+        small.append(cv2.GaussianBlur(g, (0, 0), 1.2).astype(np.float32))
+    out = np.zeros(len(small))
+    for i in range(2, len(small)):
+        d = np.abs(small[i] - small[i - 2])
+        out[i] = d[74:116, 38:90].mean() - d[40:66, 30:98].mean()
+    return np.convolve(out, np.ones(3) / 3, "same")
+
+
+def _speaking_cells(motion: np.ndarray, active: list[bool], total: int) -> list[bool]:
+    """Je Zelle des Videomodells (Bild 0, dann je 8 Bilder), ob der Mund neu gezeichnet wird: wo er sich bewegt, samt einer
+    Zelle davor und danach. Ruhige Stücke bleiben original, sonst spräche ein Zuhörer die Worte des anderen mit. Bild 0
+    bleibt es immer: Von ihm übernimmt das Modell Bart, Lippen und Zähne (ohne es bekam ein Vollbart einen schmaleren
+    Schnauzer)."""
+    cells = [(0, 1)] + [(1 + 8 * k, 9 + 8 * k) for k in range((total - 1) // 8)]
+    hit = [bool(any(active[a:b]) and motion[a:b].size and motion[a:b].max() > MOUTH_MOVES) for a, b in cells]
+    wide = [any(hit[max(0, k - 1):k + 2]) for k in range(len(hit))]
+    if np.mean(wide) > 0.8:                                          # fast durchgehend: ohne Lücken
+        wide = [True] * len(wide)
+    return [False, *wide[1:]]
+
+
+def _redraw_masks(track: dict, side: int, total: int, cells: list[bool]) -> list[np.ndarray]:
+    """Weiß = das Videomodell zeichnet neu: Lippen, Zähne, Mundhöhle, rund 9 % des Ausschnitts. Ein Bild je Zelle, die Vereinigung
+    ihrer Bilder, damit der Mund beim Wackeln nie aus der Maske läuft. (ComfyUI streckt eine Maske gleichmäßig über die Zellen, die
+    erste ist aber nur ein Bild lang: Mit einem Maskenbild je Videobild läge sie am Anfang bis sechs Bilder zu spät.)"""
+    n, one = track["n"], []
+    for i in range(total):
+        geo = _mouth_geometry(_local_lm(track, min(i, n - 1), side))
+        if geo is None:
+            one.append(np.zeros((side, side), np.uint8))
+            continue
+        p, down, dw, dm = geo
+        angle = float(np.degrees(np.arctan2(p[1][1] - p[0][1], p[1][0] - p[0][0])))
+        one.append(_oval(side, (p[3] + p[4]) / 2 + 0.14 * dm * down, (0.95 * dw, 0.496 * dm), angle))
+    out = []
+    for k, on in enumerate(cells):
+        part = one[0:1] if k == 0 else one[8 * k - 7:8 * k + 1]
+        out.append(np.maximum.reduce(part) if on else np.zeros((side, side), np.uint8))
+    return out
+
+
+def _match_lips(new: list[np.ndarray], orig: list[np.ndarray], track: dict) -> list[float] | None:
+    """Lippenfarbe des neuen Munds an den Clip angleichen (die neuen Lippen gerieten rosiger, Lab a bis 4 höher): ein Versatz
+    für den ganzen Clip, also kein Flackern, weich nach Röte gewichtet; Zähne, Mundhöhle und Haut bleiben. Ändert `new`."""
+    side = new[0].shape[0]
+
+    def zone(i: int) -> tuple[np.ndarray, np.ndarray] | None:
+        geo = _mouth_geometry(_local_lm(track, i, side))
+        if geo is None:
+            return None
+        p, down, dw, dm = geo
+        angle = float(np.degrees(np.arctan2(p[4][1] - p[3][1], p[4][0] - p[3][0])))
+        c = (p[3] + p[4]) / 2 + 0.08 * dm * down
+        lips = _oval(side, c, (0.68 * dw, 0.36 * dm), angle)
+        k = max(3, side // 41 | 1)
+        return lips, cv2.subtract(_oval(side, c, (1.0 * dw, 0.5 * dm), angle), cv2.dilate(lips, np.ones((k, k), np.uint8)))
+
+    def measure(img: np.ndarray, lips: np.ndarray, ring: np.ndarray):
+        lab = cv2.cvtColor(img, cv2.COLOR_RGB2LAB).astype(np.float32)
+        if not (ring > 0).any():
+            return lab, None, None
+        skin = np.median(lab[ring > 0], 0)
+        red = (lips > 0) & (lab[..., 1] - skin[1] > 7) & (lab[..., 0] > 45)
+        return lab, skin, (np.median(lab[red], 0) - skin if red.sum() > 400 * (side / 1024) ** 2 else None)
+
+    was, now = [], []
+    for i in range(0, len(new), 2):
+        z = zone(i) if track["active"][i] else None
+        if z is None:
+            continue
+        a, b = measure(orig[i].astype(np.uint8), *z)[2], measure(new[i], *z)[2]
+        if a is not None and b is not None:
+            was.append(a), now.append(b)
+    if len(was) < 5:                 # Lippen nicht zu erkennen (Bart, Schatten, geschminkt wie die Haut): so lassen
+        return None
+    a, b = np.median(was, 0), np.median(now, 0)
+    shift = a - b
+    for i in range(len(new)):
+        z = zone(i) if track["active"][i] else None
+        if z is None:
+            continue
+        lab, skin, _ = measure(new[i], *z)
+        if skin is None:
+            continue
+        w = np.clip((lab[..., 1] - skin[1] - 3) / max(4.0, float(b[1]) - 3), 0, 1.15)
+        w *= cv2.GaussianBlur(z[0], (0, 0), side / 64).astype(np.float32) / 255
+        lab += cv2.GaussianBlur(w, (0, 0), side / 410)[..., None] * shift
+        new[i] = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
+    return [round(float(v), 1) for v in shift]
+
+
 def _local_lm(track: dict, i: int, side: int) -> list[float]:
     x, y, s = track["boxes"][i]
     return [(v - (x if k % 2 == 0 else y)) * side / s for k, v in enumerate(track["landmarks"][i])]
@@ -328,11 +453,24 @@ def opacity_for(face_px: float) -> float:
 SMALL_FACE_PX = 150
 
 
-def auto_choice(face_px: float) -> tuple[float, int, str]:
-    """Faktor, Ausschnittgröße und Bereich nach Gesichtsgröße."""
+# Mund neu zeichnen (seit 1.11.0): 1,4 × Gesichtsgröße auf 1024 px. Mit dem weiteren Ausschnitt (Faktor 2, 768 px) und zwei
+# Schritten blieben verschmolzene Zähne, weil der Durchgang vom alten Mund ausging. Lange Clips und Karten mit weniger
+# Speicher nehmen den nächstkleineren Ausschnitt.
+MOUTH_FACTOR = 1.4
+MOUTH_SIZES = (1024, 960, 896, 832, 768)
+
+
+def auto_choice(face_px: float, region: str = "auto", total: int = 0, max_side: int = 0, max_pf: int = 0,
+                redraw: bool = True) -> tuple[float, int, str]:
+    """Faktor, Ausschnittgröße und Bereich nach Gesichtsgröße; `redraw` = Mund neu zeichnen statt nachrechnen."""
+    if region not in ("mouth", "face"):
+        region = "face" if face_px < SMALL_FACE_PX else "mouth"
+    if region == "mouth" and redraw:
+        fits = [s for s in MOUTH_SIZES if (not max_side or s <= max_side) and (not max_pf or s * s * total <= max_pf)]
+        return MOUTH_FACTOR, (fits or MOUTH_SIZES[-1:])[0], region
     factor = 3.0 if face_px < SMALL_FACE_PX else 2.0
-    size = 1024 if factor * face_px >= 700 else 768
-    return factor, size, ("face" if face_px < SMALL_FACE_PX else "mouth")
+    size = 1024 if factor * face_px >= 700 and (not max_side or max_side >= 1024) else 768
+    return factor, size, region
 
 
 def _middle(track: dict) -> float:
@@ -341,7 +479,7 @@ def _middle(track: dict) -> float:
 
 
 def cmd_crop(video: str, out_dir: str, size: int = 0, factor: float = 0.0, face: int = 0, every: int = 3,
-             from_left: int | None = None) -> dict:
+             from_left: int | None = None, region: str = "auto", max_side: int = 0, max_pf: int = 0) -> dict:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     frames, fps = read_frames(video)
@@ -359,27 +497,40 @@ def cmd_crop(video: str, out_dir: str, size: int = 0, factor: float = 0.0, face:
     if face >= len(tracks):
         return {"error": "no_face", "faces": len(tracks)}
     median = float(np.median([d["size"] for d in tracks[face].values()]))
-    auto_factor, auto_size, region = auto_choice(median)
+    # LTX rechnet 8n+1 Bilder: mit dem letzten Bild auffüllen, nach dem Durchgang wieder kürzen
+    total = n if (n - 1) % 8 == 0 else n + (8 - (n - 1) % 8)
+    if region not in ("mouth", "face"):
+        region = "face" if median < SMALL_FACE_PX else "mouth"
+    # Bewegt sich der Mund nie, gibt es nichts neu zu zeichnen (ein Lächeln, ein Zuhörer): sanft wie bis 1.10
+    cells: list[bool] = []
+    if region == "mouth":
+        still = _smooth(tracks[face], n, MOUTH_FACTOR, seg, every)
+        cells = _speaking_cells(_mouth_motion(frames, still), still["active"], total)
+    redraw = any(cells)
+    auto_factor, auto_size, region = auto_choice(median, region, total, max_side, max_pf, redraw)
     factor = factor or auto_factor
     size = size or auto_size
     track = _smooth(tracks[face], n, factor, seg, every)
-    # LTX rechnet 8n+1 Bilder: mit dem letzten Bild auffüllen, nach dem Durchgang wieder kürzen
-    total = n if (n - 1) % 8 == 0 else n + (8 - (n - 1) % 8)
     crops = [_crop(frames[i], track["boxes"][i], size) for i in range(n)]
     crops += [crops[-1]] * (total - n)
     write_video(crops, fps, str(out / "crops.mp4"), lossless=True)
     write_wav(video, str(out / "audio.wav"))
-    track.update({"n": n, "frames": total, "fps": fps, "crop_size": size, "factor": factor,
+    if redraw:
+        masks = _redraw_masks({**track, "n": n}, size, total, cells)
+        write_video([cv2.cvtColor(m, cv2.COLOR_GRAY2RGB) for m in masks], fps, str(out / "mask.mp4"), lossless=True)
+    track.update({"n": n, "frames": total, "fps": fps, "crop_size": size, "factor": factor, "cells": cells if redraw else [],
                   "width": frames[0].shape[1], "height": frames[0].shape[0]})
     (out / "track.json").write_text(json.dumps(track), encoding="utf-8")
     return {"frames": n, "padded": total, "fps": fps, "face_px": track["face_px"], "face_median": track["face_median"],
-            "crop_size": size, "factor": factor, "region": region,
+            "crop_size": size, "factor": factor, "region": region, "redraw": redraw,
+            "speaks": round(float(np.mean(cells)), 2) if cells else None, "faces": len(tracks),
             "width": int(frames[0].shape[1]), "height": int(frames[0].shape[0]),
             "has_audio": (out / "audio.wav").exists() and (out / "audio.wav").stat().st_size > 1000}
 
 
 def cmd_paste(video: str, crops_new: str, track_path: str, out: str, opacity: str = "auto",
-              smoothing: int = 2, region: str = "face", chroma_gain: bool = True, audio: str | None = None) -> dict:
+              smoothing: int = 2, region: str = "face", chroma_gain: bool = True, audio: str | None = None,
+              match_lips: bool = False) -> dict:
     track = json.loads(Path(track_path).read_text(encoding="utf-8"))
     frames, fps = read_frames(video)
     n = len(frames)
@@ -389,6 +540,7 @@ def cmd_paste(video: str, crops_new: str, track_path: str, out: str, opacity: st
     new = new[:n]
     side = new[0].shape[0]
     orig = [_crop(frames[i], track["boxes"][i], side).astype(np.float32) for i in range(n)]
+    lips = _match_lips(new, orig, track) if match_lips else None
     params = _color_params(new, orig, track)
     if params is not None and not chroma_gain:
         params = (params[0], np.ones(3, np.float32), params[2])   # nur verschieben, nicht kräftiger machen
@@ -401,7 +553,7 @@ def cmd_paste(video: str, crops_new: str, track_path: str, out: str, opacity: st
         if track["active"][i]:
             frames[i] = _paste(frames[i], new[i], track["boxes"][i], track["landmarks"][i], alpha, region)
     write_video(frames, fps, out, lossless=False, audio_from=audio or video)
-    return {"frames": n, "opacity": round(alpha, 2), "color_match": params is not None, "region": region}
+    return {"frames": n, "opacity": round(alpha, 2), "color_match": params is not None, "region": region, "lips": lips}
 
 
 def cmd_fit(video: str, width: int, height: int, audio_from: str | None, out: str, frames: int = 0) -> dict:
@@ -443,11 +595,13 @@ def main(argv: list[str]) -> None:
     c.add_argument("--size", type=int, default=0), c.add_argument("--factor", type=float, default=0.0)
     c.add_argument("--face", type=int, default=0), c.add_argument("--every", type=int, default=3)
     c.add_argument("--from-left", type=int, default=None)
+    c.add_argument("--region", choices=["auto", "mouth", "face"], default="auto")
+    c.add_argument("--max-side", type=int, default=0), c.add_argument("--max-pf", type=int, default=0)
     p = sub.add_parser("paste")
     p.add_argument("video"), p.add_argument("crops_new"), p.add_argument("track"), p.add_argument("out")
     p.add_argument("--opacity", default="auto"), p.add_argument("--smoothing", type=int, default=2)
     p.add_argument("--region", choices=["face", "mouth"], default="face")
-    p.add_argument("--no-chroma-gain", action="store_true")
+    p.add_argument("--no-chroma-gain", action="store_true"), p.add_argument("--match-lips", action="store_true")
     p.add_argument("--audio", default=None)
     pr = sub.add_parser("probe")
     pr.add_argument("video")
@@ -458,7 +612,7 @@ def main(argv: list[str]) -> None:
     f.add_argument("audio"), f.add_argument("out"), f.add_argument("--frames", type=int, default=0)
     a = ap.parse_args(argv)
     if a.cmd == "crop":
-        res = cmd_crop(a.video, a.out_dir, a.size, a.factor, a.face, a.every, a.from_left)
+        res = cmd_crop(a.video, a.out_dir, a.size, a.factor, a.face, a.every, a.from_left, a.region, a.max_side, a.max_pf)
     elif a.cmd == "probe":
         res = cmd_probe(a.video)
     elif a.cmd == "wav":
@@ -467,7 +621,7 @@ def main(argv: list[str]) -> None:
         res = cmd_fit(a.video, a.width, a.height, None if a.audio == "-" else a.audio, a.out, a.frames)
     else:
         res = cmd_paste(a.video, a.crops_new, a.track, a.out, a.opacity, a.smoothing, a.region, not a.no_chroma_gain,
-                        a.audio)
+                        a.audio, a.match_lips)
     print(json.dumps(res))
 
 

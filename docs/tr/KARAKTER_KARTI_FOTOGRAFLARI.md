@@ -55,7 +55,8 @@ hâlinden, 4 numara yalnızca boydan çekilmiş bir fotoğraftan yapıldı.
 - **Yüz büyük olmalı.** Yalnızca boydan fotoğrafla (4) ortaya kadının kendisi değil, sanki bir akrabası çıktı: Benzerlik
   0,90'dan 0,69'a düştü (dört görselin ortalaması, bir yüz tanıma modeliyle ölçüldü; 1,0 aynı görsel demektir). NVAI her
   fotoğrafı, model görmeden önce küçültür. Bu yüzden önemli olan kameranın megapikseli değil, yüzün fotoğrafta ne kadar yer
-  kapladığıdır.
+  kapladığıdır. 1.11.0 sürümünden beri model daha net bir kopya görüyor ve tam boy fotoğrafla 0,80'e ulaşıyor; yakın çekim
+  fotoğraf yine de daha iyi.
 - **Bulanıklık ayrıntıları götürür.** Yüz aynı kaldı (0,89), ama çiller ve ince çizgiler kayboldu, kadın daha genç görünüyor
   (3).
 

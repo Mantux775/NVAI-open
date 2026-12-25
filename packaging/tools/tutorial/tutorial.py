@@ -79,6 +79,9 @@ class Work:
         except (ValueError, KeyError) as e:              # a comma too much, a quotation mark too few
             raise SystemExit(f"tutorial.json cannot be read: {e}") from None
         self.language = self.plan.get("language") or "en"
+        self.say: dict[str, str] = self.plan.get("say") or {}
+        if bad := next((k for k in self.say if len(k.split()) != 1), None):
+            raise SystemExit(f"\"say\" in tutorial.json takes single words, not {bad!r}")
         self.title = self.plan.get("title") or self.path.name
 
     def __truediv__(self, name: str) -> Path:
@@ -101,6 +104,21 @@ class Work:
             d.update(new)
             file.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
         return d
+
+    def spoken(self, text: str) -> str:
+        """The text as the voice should say it: "say": {"NVAI-open": "NV AI open"}."""
+        for written, sound in self.say.items():
+            text = text.replace(written, sound)
+        return text
+
+    def words(self, text: str, times: list) -> list[list]:
+        """The words with their times, spelled as in the line again (what is said may have more words than what is written)."""
+        out, i = [], 0
+        for word in text.split():
+            n = len(self.spoken(word).split())
+            out.append([word, round(float(times[i][1]), 3), round(float(times[i + n - 1][2]), 3)])
+            i += n
+        return out
 
     def numbers(self, names: list[str]) -> list[int]:
         n = [int(x) for x in names] or list(range(1, len(self.lines) + 1))
@@ -234,7 +252,7 @@ def speak(work: Work, names: list[str]) -> None:
             st = work.state(recording={"mark": mark, "id": api.upload(file, file.name, p["folder"], said=said, language=spoken)})
         how |= {"voice_asset_id": st["recording"]["id"], "voice_text": said, "accent": voice.get("accent") or "keep"}
     scenes = {s["title"]: s for s in p["scenes"] if s["lane"] == "voice"}
-    changed = [f"Line {n:02d}" for n, text in enumerate(work.lines, 1) if f"Line {n:02d}" in scenes and scenes[f"Line {n:02d}"]["prompt"] != text]
+    changed = [f"Line {n:02d}" for n, text in enumerate(work.lines, 1) if f"Line {n:02d}" in scenes and scenes[f"Line {n:02d}"]["prompt"] != work.spoken(text)]
     again, start, todo = set(work.numbers(names)) if names else set(), 0.0, []
     new_voice = [voice, work.language] != work.state().get("voice", [voice, work.language])
     if new_voice or (voice.get("description") and (1 in again or "Line 01" in changed)):
@@ -246,10 +264,10 @@ def speak(work: Work, names: list[str]) -> None:
         if voice.get("description"):
             params |= {"voice": voice["description"]} if n == 1 else {"voice_from": first}
         if s is None:
-            s = _do(api, p, "scene.add", lane="voice", kind="audio", title=f"Line {n:02d}", prompt=text, start_s=start,
+            s = _do(api, p, "scene.add", lane="voice", kind="audio", title=f"Line {n:02d}", prompt=work.spoken(text), start_s=start,
                     duration_s=max(2.0, len(text) / 14), params=params)["result"]
         elif s["title"] in changed or new_voice:
-            _do(api, p, "scene.update", id=s["id"], prompt=text, params={**dict.fromkeys(VOICE), **params})
+            _do(api, p, "scene.update", id=s["id"], prompt=work.spoken(text), params={**dict.fromkeys(VOICE), **params})
             again.add(n)
         if n == 1:
             first = s["id"]
@@ -274,8 +292,8 @@ def speak(work: Work, names: list[str]) -> None:
             raise SystemExit(f"Line {n} was not spoken: {s.get('error') or 'cancelled'}")
         take = p["assets"][s["take"]]["url"]
         file = own[n - 1] if own else api.download(take, work / "voice" / f"{n:02d}{Path(take).suffix}")
-        times = word_times(load(str(file)), text)
-        out[str(n)] = {"text": text, "length": round(times[-1][2], 3), "words": [[w, round(float(a), 3), round(float(b), 3)] for w, a, b in times]}
+        times = work.words(text, word_times(load(str(file)), work.spoken(text)))
+        out[str(n)] = {"text": text, "length": times[-1][2], "words": times}
         print(f"{n:2}  {out[str(n)]['length']:5.1f} s  {text[:90]}")
     (work / "voice").mkdir(exist_ok=True)
     (work / "voice" / "words.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -310,7 +328,7 @@ def clips(work: Work, names: list[str], sheet: bool) -> None:
         print(c.sheet(work / "clips" / f"{n:02d}.jpg"))
         return
     target = c.render(work / "clips" / f"{n:02d}.mp4")
-    target.with_suffix(".json").write_text(json.dumps({"seconds": c.seconds, "voice": c.voice, "dissolve": c.dissolve}), encoding="utf-8")
+    target.with_suffix(".json").write_text(json.dumps({"seconds": c.seconds, "voice": c.voice, "dissolve": c.dissolve, "link": c.link}), encoding="utf-8")
     print(f"{target}  {c.seconds:.2f} s", flush=True)
 
 
@@ -364,9 +382,11 @@ def _subtitles(work: Work, starts: list[float], target: Path) -> None:
                 if len(text) > 42:                       # two rows, broken near the middle
                     at = min((i for i, z in enumerate(text) if z == " "), key=lambda i: abs(i - len(text) / 2))
                     text = text[:at] + "\n" + text[at + 1:]
-                out.append(f"{len(out) + 1}\n{stamp(start + part[0][1])} --> {stamp(start + part[-1][2] + 0.1)}\n{text}\n")
+                out.append((start + part[0][1], start + part[-1][2] + 0.1, text))
                 part = []
-    target.write_text("\n".join(out), encoding="utf-8", newline="\n")
+    until = [a for a, _, _ in out[1:]] + [out[-1][1]]     # none stays longer than until the next one
+    target.write_text("\n".join(f"{i}\n{stamp(a)} --> {stamp(min(b, u))}\n{text}\n" for i, ((a, b, text), u) in enumerate(zip(out, until), 1)),
+                      encoding="utf-8", newline="\n")
 
 
 def _cut(p: dict) -> str:
@@ -436,8 +456,8 @@ def film(work: Work, bitrate: float, anew: bool = False) -> None:
         work.state(files=files)
         _do(api, p, "clip.add", track="A2", asset_id=files[-1], start_s=0, in_s=0, duration_s=length, gain_db=MUSIC_DB)
     if work.plan.get("link"):
-        _do(api, p, "text.add", preset="clean", text=work.plan["link"], start_s=grid(starts[-1] + 0.3),
-            duration_s=grid(length - starts[-1] - 0.3), size=0.07, shadow={"on": False},
+        at = grid(starts[-1] + (parts[-1].get("link") or 0.3))
+        _do(api, p, "text.add", preset="clean", text=work.plan["link"], start_s=at, duration_s=grid(length - at), size=0.07, shadow={"on": False},
             anim_in={"kind": "fade", "seconds": 0.6}, anim_out={"kind": "fade", "seconds": 0.8})
 
     work.state(cut=_cut(api(f"/api/studio/projects/{p['id']}")))

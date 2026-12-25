@@ -82,6 +82,8 @@ struct GenerateView: View {
     @SceneStorage("speech.recording") private var speechRecordingID: String?
     @SceneStorage("speech.voiceText") private var speechVoiceText = ""
     @SceneStorage("speech.language") private var speechLanguage = "auto"
+    @SceneStorage("speech.accent") private var speechAccent = "keep"
+    @SceneStorage("speech.way") private var speechWay = "asset"
     @SceneStorage("speech.seed") private var speechSeed = ""
 
     // Fluss (seit Mac 1.0): Schätzung am Knopf, Lauf rechts, nächste Schritte
@@ -382,10 +384,8 @@ struct GenerateView: View {
                         Toggle(lora.name, isOn: Binding(get: { loraChoices[lora.id] != nil },
                                                         set: { loraChoices[lora.id] = $0 ? lora.strength : nil }))
                         if let strength = loraChoices[lora.id] {
-                            HStack {
-                                Text(t("Stärke", "Strength") + String(format: " %.2f", strength)).font(.caption.monospacedDigit())
-                                Slider(value: Binding(get: { loraChoices[lora.id] ?? lora.strength },
-                                                      set: { loraChoices[lora.id] = ($0 * 20).rounded() / 20 }), in: 0...1.5)
+                            NumSlider(label: t("Stärke", "Strength"), value: strength, range: 0...1.5, step: 0.05, reset: lora.strength, live: true) {
+                                loraChoices[lora.id] = $0
                             }
                             .padding(.leading, 20)
                             if !lora.trigger.isEmpty {
@@ -460,10 +460,7 @@ struct GenerateView: View {
                "One sentence: genre with lead instruments, mood, then \"BPM: 100.\". For sound effects describe the sound "
                + "(\"heavy wooden door creaks open, then slams shut\"). No vocals; NVAI-open appends the length itself."))
             .font(.caption).foregroundStyle(.secondary)
-        HStack {
-            Text(t("Länge: \(Int(audioSeconds)) s", "Length: \(Int(audioSeconds)) s")).monospacedDigit().frame(width: 110, alignment: .leading)
-            Slider(value: $audioSeconds, in: 1...AudioCatalog.maxSeconds, step: 1)
-        }
+        NumSlider(label: t("Länge", "Length"), value: audioSeconds, range: 1...AudioCatalog.maxSeconds, step: 1, unit: "s", live: true) { audioSeconds = $0 }
         // nur Musik und Klänge (seit 0.5.9): Die Sätze der Sprecherstimme stehen unter „Sprache“ und standen hier mit dazwischen
         let sounds = state.audios.filter { $0.meta["speech"]?.boolValue != true }
         if !sounds.isEmpty {
@@ -795,11 +792,7 @@ struct GenerateView: View {
                 if startID != nil && outpaintOn && !isCoreML {
                     outpaintFields
                 } else if startID != nil {
-                    HStack {
-                        Text(t("Stärke", "Strength") + String(format: " %.2f", strength))
-                        Slider(value: $strength, in: 0.1...1.0)
-                    }
-                    .disabled(maskID != nil)
+                    NumSlider(label: t("Stärke", "Strength"), value: strength, range: 0.1...1, step: 0.05, reset: 0.5, disabled: maskID != nil, live: true) { strength = $0 }
                     Text(maskID != nil
                          ? t("Mit Maske: weiß wird neu gerechnet, schwarz bleibt unverändert.",
                              "With a mask: white is regenerated, black stays unchanged.")
@@ -916,10 +909,7 @@ struct GenerateView: View {
                     if isCoreML {
                         Text(t("Negativer Prompt", "Negative prompt")).font(.caption.bold())
                         TextField("blurry, low quality, watermark, text", text: $negative)
-                        HStack {
-                            Text("CFG \(guidance, specifier: "%.1f")")
-                            Slider(value: $guidance, in: 1...12)
-                        }
+                        NumSlider(label: "CFG", value: guidance, range: 1...12, step: 0.5, reset: 7.5, live: true) { guidance = $0 }
                     }
                 }
                 HStack {
@@ -1019,7 +1009,8 @@ struct GenerateView: View {
             return audioPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? t("Erst den Klang beschreiben", "Describe the sound first") : ""
         case .speech:
             if speechText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return t("Erst den Text schreiben", "Write the text first") }
-            return speechFromRecording && speechRecordingID == nil ? t("Erst eine Aufnahme wählen", "Choose a recording first") : ""
+            guard speechFromRecording && speechRecordingID == nil else { return "" }
+            return speechWay == "record" ? t("Erst die Stimme aufnehmen", "Record the voice first") : t("Erst eine Aufnahme wählen", "Choose a recording first")
         case .restore:
             if photoID == nil { return t("Erst ein Foto wählen", "Choose a photo first") }
             if !(repairOn || colorizeOn || sharpenOn) { return t("Mindestens einen Schritt wählen", "Choose at least one step") }
@@ -1242,6 +1233,7 @@ struct GenerateView: View {
         if speechFromRecording, let id = speechRecordingID {
             body["voice_asset_id"] = .string(id)
             body["voice_text"] = .string(speechVoiceText)
+            if speechAccent == "remove" { body["accent"] = .string("remove") }
         } else {
             body["voice"] = .string(speechVoice)
         }
@@ -1467,7 +1459,7 @@ struct GenerateView: View {
     private func details(_ asset: AssetRecord) -> String {
         var parts: [String] = []
         if let seed = asset.meta["seed"]?.intValue, Set(jobAssets.compactMap { $0.meta["seed"]?.intValue }).count > 1 { parts.append("Seed \(seed)") }
-        if let s = asset.meta["duration_s"]?.doubleValue { parts.append(String(format: "%.1f s", s)) }
+        if let s = asset.meta["duration_s"]?.doubleValue { parts.append("\(FlowFormat.num(s, 1)) s") }
         if let mb = asset.meta["peak_memory_mb"]?.intValue { parts.append(t("\(mb) MB Spitze", "\(mb) MB peak")) }
         return parts.joined(separator: " · ")
     }
@@ -1691,6 +1683,7 @@ struct GenerateView: View {
                 speechFromRecording = true
                 speechRecordingID = a.id
                 speechVoiceText = a.meta["text"]?.stringValue ?? a.prompt
+                speechAccent = "keep"  // ein Satz klingt schon, wie er soll
             })
         }
         let target = StudioModel.shared.project

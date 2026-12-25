@@ -35,8 +35,11 @@ import { VideoStillsMaker, withStillsSentence } from '../components/VideoStillsM
 import { FaceChoice } from '../components/FaceChoice'
 import { CastWorkspace } from './Cast'
 import { GreenscreenWorkspace } from './Greenscreen'
+import { SingingWorkspace } from './Singing'
 import { BLOCKING_WORKFLOW, BlockingGuide, blockingModel, takesBlocking } from '../components/BlockingGuide'
+import { StructureFields, StructureNeeds, structureModel, structureStrength, type StructureMode } from '../components/Structure'
 import { PhotoCrop } from '../components/PhotoCrop'
+import { entryOf, KeepVoice, MyVoiceOptions, useMyVoices, voiceName } from '../components/myVoices'
 import { AccentField, canKeepAccent, keepsAccent, ownRecording, VoiceRecorder, VoiceUpload, type Accent } from '../components/VoiceRecorder'
 import { ErrorText } from '../components/ErrorText'
 import { decimal, locale, t } from '../i18n'
@@ -133,7 +136,10 @@ const minimaxPromptHints = (prompt: string): string[] => {
 // "restore" (seit 0.5.11) erzeugt nichts Neues, sondern bessert ein Foto aus: eigener Reiter, eigener Endpunkt.
 // "cast" (seit 1.9.0): Charakterblätter, eigener Reiter mit eigener Oberfläche (panels/Cast.tsx)
 // "greenscreen" (seit 1.9.3): Startbild aus Greenscreen, eigener Reiter (panels/Greenscreen.tsx), nur CPU
-type Mode = GenKind | 'restore' | 'cast' | 'greenscreen'
+// "singing" (seit 1.11.0): ein Lied mit der eigenen Stimme, eigener Reiter (panels/Singing.tsx)
+type Mode = GenKind | 'restore' | 'cast' | 'greenscreen' | 'singing'
+/** Reiter mit eigener Oberfläche in beiden Spalten */
+const ownPanel = (m: Mode) => m === 'cast' || m === 'greenscreen' || m === 'singing'
 
 // Erst, was entsteht, dann die Werkzeuge dafür (tool); „Blocking“ kommt in der Leiste als weiteres Werkzeug dazu
 const MODES: { id: Mode; label: string; icon: string; tool?: boolean }[] = [
@@ -145,6 +151,7 @@ const MODES: { id: Mode; label: string; icon: string; tool?: boolean }[] = [
   { id: 'cast', label: t('Charakterblätter', 'Character sheets'), icon: '☺', tool: true },
   { id: 'greenscreen', label: t('Greenscreen', 'Green screen'), icon: '◧', tool: true },
   { id: 'restore', label: t('Restaurieren', 'Restore'), icon: '✦', tool: true },
+  { id: 'singing', label: t('Gesang', 'Singing'), icon: '♫', tool: true },
 ]
 
 // Bildauswahl: so viele Bilder und Uploads zeigen und je Klick auf „Weitere laden“ dazunehmen.
@@ -225,6 +232,7 @@ function personSize(w: number, h: number): { w: number; h: number } {
 const PLACEHOLDER: Record<Mode, string> = {
   cast: '',
   greenscreen: '',
+  singing: '',
   image: 'stylized fantasy sword, game asset, orthographic, clean background',
   audio: 'footsteps on gravel, close mic, dry, no music',
   video: 'a torch flickering in a dark stone corridor, slow camera push in',
@@ -238,6 +246,7 @@ const PLACEHOLDER: Record<Mode, string> = {
 const EXPAND_TIP: Record<Mode, string> = {
   cast: '',
   greenscreen: '',
+  singing: '',
   image: t('Aus „a medieval blacksmith“ wird eine ganze Schmiede: Esse, Amboss, Funken, Licht.',
     'Turns “a medieval blacksmith” into a whole forge: hearth, anvil, sparks, light.'),
   video: t('Ergänzt Bewegung, Kamerafahrt, Ort und Licht; bei LTX-2.5 auch den Ton, mit Startbild nur die Bewegung.',
@@ -260,6 +269,7 @@ const MESH_NEGATIVE = 'cast shadow, drop shadow, floor, ground plane, table surf
 const HINT: Record<Mode, string> = {
   cast: '',
   greenscreen: '',
+  singing: '',
   image: '',
   audio: t(
     'Stable Audio: Klang beschreiben (SFX). Stable Audio 3: Musik in einem Satz, ohne Gesang.',
@@ -316,6 +326,7 @@ interface Props {
 const NEXT_TEXT: Record<Mode, string> = {
   cast: '',
   greenscreen: '',
+  singing: '',
   image: t('das nächste Bild', 'the next image'),
   video: t('das nächste Video', 'the next video'),
   audio: t('der nächste Ton', 'the next sound'),
@@ -377,7 +388,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const videoBefore = useRef<{ model: string; way: VideoWay; size: ModelSize } | null>(null)
   const [models, setModels] = useState<ModelInfo[]>([])
   const [modelId, setModelId] = useState<Record<Mode, string>>({
-    image: '', audio: '', speech: '', video: '', '3d': '', restore: '', cast: '', greenscreen: '',
+    image: '', audio: '', speech: '', video: '', '3d': '', restore: '', cast: '', greenscreen: '', singing: '',
   })
 
   const [prompt, setPrompt] = useState('')
@@ -437,7 +448,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [speechTakes, setSpeechTakes] = useState(3)
   const [speechExpr, setSpeechExpr] = useState<'calm' | 'lively' | 'tense'>('calm')
   const [voiceRefs, setVoiceRefs] = useState<Asset[]>([])
-  const [ownVoices, setOwnVoices] = useState<Asset[]>([])
+  const ownVoices = useMyVoices()
   // Video verlängern (seit 0.5.10): ein vorhandenes Video fortsetzen, sein letzter Frame wird Startbild
   const [extendId, setExtendId] = useState('')
   // Layout-To-Render (seit 0.5.36): Layout-Video (erzeugt oder hochgeladen)
@@ -577,6 +588,15 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Fläche füllen (seit 1.9.2): Rechtecke auf dem Ausgangsbild ergeben die Maske (weiß = neu); beide bleiben beim Wechsel
   // des Reiters stehen und gelten nur für dieses Ausgangsbild
   const [fillOn, setFillOn] = useState(false)
+  // Aufbau nach Vorlage (seit 1.11.0, ControlNet): eigener Haken neben Überarbeiten, Erweitern und Füllen, immer nur einer
+  const [structOn, setStructOn] = useState(false)
+  const [structId, setStructId] = useState('')
+  const [structMode, setStructMode] = useState<StructureMode>('canny')
+  /** null = Vorwahl zur Art der Vorlage */
+  const [structOwn, setStructOwn] = useState<number | null>(null)
+  const structStrength = structOwn ?? structureStrength(structMode)
+  /** Modell vor dem Haken, falls er es gewechselt hat: Ohne Haken kommt es zurück */
+  const structBefore = useRef<string | null>(null)
   const [fill, setFill] = useState<Fill | null>(null)
   // Feineinstellung (seit 1.9.2): Startbild-Kompression für LTX (null = Vorgabe 33) und Größe der Referenzbilder
   // (null = Vorwahl des Modells: FLUX 3 0,5 MP für neue Bilder, 1 MP beim Bearbeiten, Füllen, Erweitern)
@@ -634,8 +654,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const fileInput = useRef<HTMLInputElement>(null)
   // Wohin das hochgeladene Bild kommt, je nachdem, welcher Knopf es war (bis 1.9.15 wurde ein Quellbild auch zur Referenz
   // und eine Referenz auch zum Quellbild)
-  const uploadTo = useRef<'source' | 'ref'>('source')
-  const pickFile = (to: 'source' | 'ref') => {
+  const uploadTo = useRef<'source' | 'ref' | 'structure'>('source')
+  const pickFile = (to: 'source' | 'ref' | 'structure') => {
     uploadTo.current = to
     fileInput.current?.click()
   }
@@ -701,11 +721,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
 
   const gsOpen = mode === 'greenscreen' && !blocking
   const castOpen = mode === 'cast' && !blocking
-  const visited = useRef({ gs: false, cast: false })
-  // Ein laufendes Video in einem versteckten Werkzeug wäre weiter zu hören
+  const singOpen = mode === 'singing' && !blocking
+  const visited = useRef({ gs: false, cast: false, sing: false })
+  const [singJob, setSingJob] = useState<{ id: string; n: number } | null>(null)
+  // Ein laufendes Video oder Lied in einem versteckten Werkzeug wäre weiter zu hören
   useEffect(() => {
-    document.querySelectorAll<HTMLVideoElement>('.gen-tool[style*="none"] video').forEach((v) => v.pause())
-  }, [gsOpen, castOpen])
+    document.querySelectorAll<HTMLMediaElement>('.gen-tool[style*="none"] video, .gen-tool[style*="none"] audio').forEach((v) => v.pause())
+  }, [gsOpen, castOpen, singOpen])
 
   // Jeder Wechsel des Reiters verlässt „Blocking“ und gibt Video sein Modell und seinen Weg zurück
   const setMode = (m: Mode) => {
@@ -745,7 +767,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     setModelId((cur) => {
       const next = { ...cur }
       for (const m of MODES) {
-        if (next[m.id] || m.id === 'cast' || m.id === 'greenscreen') continue  // eigene Reiter ohne Modellwahl hier
+        if (next[m.id] || ownPanel(m.id)) continue  // eigene Reiter ohne Modellwahl hier
         next[m.id] = bestFor(models, m.id) ?? ''
       }
       return next
@@ -1030,7 +1052,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     !!m && (lang === 'auto' ? m.family !== 'chatterbox' : (m.features?.languages ?? []).includes(lang))
   const chatterboxModel = speechModels.find((m) => m.family === 'chatterbox')
   const qwenSpeech = speechModels.find((m) => m.family === 'qwen3_tts')
-  const voiceId = voiceMode === 'design' ? '' : voiceMode === 'record' ? ownVoice : voiceAsset
+  // Eine eigene Stimme, die es nicht mehr gibt (gelöscht, auch in einem anderen Fenster), gilt nicht mehr
+  const voiceId = voiceMode === 'design' ? '' : voiceMode === 'clone' ? voiceAsset : ownVoices.some((a) => a.id === ownVoice) ? ownVoice : ''
   const voiceRef = (voiceMode === 'record' ? ownVoices : voiceRefs).find((a) => a.id === voiceId)
   const ownPick = voiceMode === 'record' && voiceRef ? ownRecording(voiceRef) : null
   const refFromQwen = !!voiceRef?.meta?.speech && models.find((m) => m.id === voiceRef?.model_id)?.family === 'qwen3_tts'
@@ -1063,7 +1086,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   useEffect(() => {
     if (!known || !available.length || available.some((m) => m.id === modelId[mode])) return
     const id = (blocking && mode === 'video' ? blockingModel(available)?.id : undefined)
-      ?? (mode === 'cast' || mode === 'greenscreen' ? undefined : bestFor(available, mode)) ?? available[0].id
+      ?? (ownPanel(mode) ? undefined : bestFor(available, mode as GenMode)) ?? available[0].id
     setModelId((cur) => ({ ...cur, [mode]: id }))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- activeKey steht für health.active_models
   }, [available, mode, modelId, activeKey, known])
@@ -1382,7 +1405,6 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     Promise.all([api.assetPage({ media: 'audio', limit: 60, offset: 0 }), api.assetPage({ media: 'video', limit: 30, offset: 0 })])
       .then(([aud, vid]) => setVoiceRefs([...aud, ...vid]))
       .catch(() => setVoiceRefs([]))
-    api.ownVoices().then(setOwnVoices).catch(() => { /* die Liste bleibt, wie sie war */ })
   }, [mode, results])
   // Fehlt eine optionale Datei (eigene Freigabe auf Hugging Face), nennt der Weg sie mit „Zusätze laden“ (extrasLine)
   const setLoraStrength = (id: string, strength: number) =>
@@ -1416,6 +1438,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const canFill = mode === 'image' && !!feat?.mask && !styleRefs
   const fillByRef = feat?.mask === 'reference'
   const filling = mode === 'image' && useSource && canFill && fillOn && !outpaintOn
+  // Aufbau nach Vorlage: das gewählte Modell, wenn es Vorlagen nimmt, sonst Qwen-Image-2512; dorthin wechselt der Haken
+  const structModel = mode === 'image' ? structureModel(models, selected ?? undefined) : undefined
+  const structuring = !!structModel && structOn
+  const structFits = structuring && selected?.id === structModel.id && !!feat?.controlnet
+  const structReady = structFits && !!feat.controlnet && feat.controlnet.installed && (structMode !== 'pose' || feat.controlnet.pose)
+  const structUrl = sourceImages.find((a) => a.id === structId)?.url
   const maxRefs = (mode === 'image' ? feat?.references : vfeat?.references) ?? 0
   // Beim Überarbeiten und Füllen über Referenzen ist das Ausgangsbild „the first image“ (so reiht es der Server ein), Figuren
   // und Referenzbilder zählen ab dem zweiten. Erweitern und eine Stilvorlage zum Ausgangsbild nehmen keine weiteren.
@@ -1558,7 +1586,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     }
   }
 
-  const upload = async (file: File, to: 'source' | 'ref' = 'source') => {
+  const upload = async (file: File, to: 'source' | 'ref' | 'structure' = 'source') => {
     setError(null)
     try {
       const asset = await api.upload(file)
@@ -1566,7 +1594,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       if (to === 'source') {
         pickSource(asset.id)
         setSlotOpen((o) => (o === 'start' ? null : o))  // wie nach einem Klick in die Liste
-      } else if (refIds.length < refRoom - castRefIds.length) setRefIds((r) => [...r, asset.id])
+      } else if (to === 'structure') setStructId(asset.id)
+      else if (refIds.length < refRoom - castRefIds.length) setRefIds((r) => [...r, asset.id])
       else {
         setError(t(`Das Bild steht jetzt in der Auswahl, ist aber nicht angehakt: Mehr als ${refRoom} Referenzbilder nimmt das Modell hier nicht.`,
           `The image is in the selection now but not ticked: the model takes no more than ${refRoom} reference images here.`))
@@ -1632,7 +1661,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     ?? models.find((m) => m.kind === 'upscale' && m.usable !== false)
   // 3D braucht CUDA-Erweiterungen (Radeon, Arc, ältere GeForce: nein): dann kein Laden anbieten, textureNotice sagt es
   const no3d = models.some((m) => m.kind === '3d') && !models.some((m) => m.kind === '3d' && m.usable !== false)
-  const nothingHere = models.length > 0 && mode !== 'cast' && mode !== 'greenscreen'
+  const nothingHere = models.length > 0 && !ownPanel(mode)
     && !models.some((m) => fitsMode(m, mode as GenMode) && m.usable !== false)
   const restoreEdits = restoreRepair || restoreColorize
   const restoreReady = !!sourceId && (restoreEdits ? available.length > 0 : restoreSharpen && !!upscaler)
@@ -1663,6 +1692,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           ? !!sourceId && !!fillMask
           : reworking
           ? !!prompt.trim() && !!sourceId
+          : structuring
+          ? !!prompt.trim() && structReady && !!structUrl
           : !!prompt.trim()
   // Warum „Generieren“ gesperrt ist (oder nicht erweitert), wenn es sonst nirgends zu sehen ist, etwa bei zugeklappter
   // Feineinstellung
@@ -1671,6 +1702,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         ? t('Zum Erweitern erst einen Rand angeben, etwa „↔ breiter“.', 'To extend, set a border first, for example “↔ wider”.')
       : reworking && !sourceId
         ? t('Zum Überarbeiten erst ein Ausgangsbild wählen.', 'To rework, first choose a source image.')
+      : structuring && !structFits
+        ? t(`Aufbau nach Vorlage rechnet ${structModel.name}: dieses Modell wählen oder den Haken entfernen.`,
+          `Structure from a template needs ${structModel.name}: choose that model or untick the box.`)
+      : structuring && !structReady
+        ? t('Für den Aufbau nach Vorlage fehlt noch ein Zusatz: oben unter „Zusätze“ laden.', 'The structure from a template still needs an add-on: download it above under "Extras".')
+      : structuring && !structUrl
+        ? t('Erst eine Vorlage wählen oder hochladen.', 'First choose or upload a template.')
       : speechNeedsLang && !talkAudio
         ? t('Erst die Sprache des Textes wählen: Chatterbox erkennt sie nicht selbst.',
           'First choose the language of the text: Chatterbox does not detect it by itself.')
@@ -2191,23 +2229,18 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       )}
 
       <h3>{t('Stimme', 'Voice')}</h3>
-      <div className="voice-mode">
-        <label>
-          <input type="radio" checked={voiceMode === 'design'} onChange={() => setVoiceMode('design')} />
-          {t('beschreiben', 'describe')}
-        </label>
-        <label>
-          <input type="radio" checked={voiceMode === 'record'} onChange={() => {
-            setVoiceMode('record')
-            if (!ownVoice && ownVoices.length === 1) setOwnVoice(ownVoices[0].id)
-          }} />
-          {t('selbst aufnehmen', 'record it yourself')}
-        </label>
-        <label>
-          <input type="radio" checked={voiceMode === 'clone'} onChange={() => setVoiceMode('clone')} />
-          {t('aus einer Aufnahme', 'from a recording')}
-        </label>
-      </div>
+      {/* wie im Studio (studio/VoiceSample.tsx): die eigenen Stimmen stehen gleich in der Auswahl */}
+      <select className="voice-mode" aria-label={t('Stimme', 'Voice')} value={voiceMode === 'design' ? 'describe' : voiceMode === 'clone' ? 'asset' : voiceId ? `voice:${voiceId}` : 'record'}
+        onChange={(e) => {
+          const v = e.target.value
+          setVoiceMode(v === 'describe' ? 'design' : v === 'asset' ? 'clone' : 'record')
+          if (v !== 'describe' && v !== 'asset') setOwnVoice(v.startsWith('voice:') ? v.slice(6) : '')
+        }}>
+        <option value="describe">{t('beschreiben', 'describe')}</option>
+        <MyVoiceOptions list={ownVoices.map(entryOf)} />
+        <option value="record">{t('selbst aufnehmen', 'record it yourself')}</option>
+        <option value="asset">{t('aus einer Aufnahme', 'from a recording')}</option>
+      </select>
       {voiceMode === 'design' ? (
         <>
           <textarea
@@ -2229,12 +2262,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         </>
       ) : voiceMode === 'record' ? (
         <div className="vr-box">
-          <VoiceRecorder language={speechLang} disabled={busy} folder={projects.find((x) => x.id === projectId)?.folder ?? null}
-            place={projectId ? t('Die Aufnahme kommt in den Projektordner.', 'The recording goes into the project folder.')
-              : t('Die Aufnahme kommt in den Verlauf, mit „Ablegen in“ in ein Projekt.', 'The recording goes into the history, with "Save to" into a project.')}
-            current={ownPick} earlier={ownVoices.map(ownRecording).filter((r) => r !== null)} onPick={setOwnVoice}
+          <VoiceRecorder language={speechLang} disabled={busy} current={ownPick} onGone={() => setOwnVoice('')}
             onAsset={(a, _said, spoken) => {
-              setOwnVoices((list) => [a, ...list])
               setOwnVoice(a.id)
               // Chatterbox trifft eine echte Stimme am besten, braucht aber die Sprache
               if (speechLang === 'auto') setSpeechLang(spoken as SpeechLanguage)
@@ -2283,6 +2312,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                 'The first 20 s are used, three seconds are enough. With the text the model also takes over the way of '
                 + 'speaking, without it only the sound of the voice. Only recordings whose speakers agreed.')}
           </p>
+          {voiceRef && /\.(wav|mp3|flac|ogg|m4a|aac|opus)$/i.test(voiceRef.url) && (
+            <KeepVoice key={voiceRef.id} assetId={voiceRef.id} said={voiceText} disabled={busy} start={voiceRef.kind === 'upload' ? voiceName(voiceRef).slice(0, 60) : ''}
+              onKept={(id) => { setVoiceMode('record'); setOwnVoice(id) }} />
+          )}
           {cloneReal && <AccentField value={accent} language={speechLang} able={canKeepAccent(models, speechLang)} onChange={setAccent} />}
         </>
       )}
@@ -2552,6 +2585,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           denoise: reworking && canImg2img ? denoise : 1.0,
           mask_asset_id: filling ? fillMask : null,
           outpaint: outpainting ? [pad.left, pad.top, pad.right, pad.bottom] : null,
+          ...(structReady && structUrl ? { controlnet_image_asset_id: structId, controlnet_preprocess: structMode, controlnet_strength: structStrength } : {}),
           reference_asset_ids: noRefs ? [] : refs,
           reference_megapixels: refMp,
           upsample_prompt: feat?.upsampler ? upsample : null,
@@ -2687,7 +2721,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const missing = useMemo(() => (mode === '3d' && (no3d || meshHint) ? []
     : blocking && mode === 'video'
       ? models.filter((m) => m.workflow === BLOCKING_WORKFLOW && !m.installed && m.usable !== false && !m.custom).slice(0, 1)
-      : mode === 'cast' || mode === 'greenscreen' ? [] : missingChoices(models, mode)), [models, mode, no3d, blocking, meshHint])
+      : ownPanel(mode) ? [] : missingChoices(models, mode as GenMode)), [models, mode, no3d, blocking, meshHint])
   const wantModel = want[mode] ? models.find((m) => m.id === want[mode] && !available.some((a) => a.id === m.id)) : undefined
   const need = mode === 'restore' && !restoreEdits ? undefined : wantModel ?? (noModel ? missing[0] : undefined)
   // Kein hier empfohlenes Modell geladen, gewählt ist ein anderes (etwa Wan statt LTX-2.5): ModelNeed bietet das empfohlene
@@ -2699,7 +2733,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       return {}
     }
   })
-  const recOffer = !need && !blocking && selected && mode !== 'cast' && mode !== 'greenscreen' && !recDismissed[mode]
+  const recOffer = !need && !blocking && selected && !ownPanel(mode) && !recDismissed[mode]
     && (mode === 'restore' ? restoreEdits && !autoFor(selected, 'start_images') : !available.some((m) => m.recommended))
     ? pickMissing(models, (m) => fitsMode(m, mode as GenMode), MODE_PURPOSES[mode as GenMode][0]) : undefined
   const recMissing = recOffer?.recommended ? recOffer : undefined
@@ -2743,9 +2777,26 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       setWant((w) => ({ ...w, [mode]: id }))
     }
   }
+  /** Haken „Aufbau nach Vorlage“: Kann das gewählte Modell es nicht, kommt Qwen-Image-2512; ohne Haken wieder das alte */
+  const toggleStructure = (on: boolean) => {
+    setStructOn(on)
+    if (on) {
+      setUseSource(false)
+      setOutpaintOn(false)
+      setFillOn(false)
+      if (structModel && !feat?.controlnet && structModel.installed) {
+        structBefore.current = selected?.id ?? null
+        chooseModel(structModel.id)
+      }
+    } else {
+      if (structBefore.current && selected?.id === structModel?.id) chooseModel(structBefore.current)
+      structBefore.current = null
+    }
+  }
   const NEED_WHY: Record<Mode, string> = {
     cast: '',
     greenscreen: '',
+    singing: '',
     image: t('für Bilder', 'for images'),
     video: t('für Video mit Ton', 'for video with sound'),
     audio: t('für Musik und Geräusche', 'for music and sound effects'),
@@ -2838,6 +2889,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       // „Gesicht nachrechnen“ gibt es für Bild und Video: Solange das Ergebnis fehlt, sagt es die Vorlage
       const src = j.kind === 'face_fix' && j.params?.asset_id ? await api.asset(String(j.params.asset_id)).catch(() => undefined) : undefined
       if (!alive) return
+      if (j.kind === 'singing') {  // eigener Reiter mit Hörvergleich
+        setSingJob({ id: j.id, n: focus.n })
+        setMode('singing')
+        return
+      }
       trackJob(j)
       const m = modeOfJob(j, src) as Mode | undefined
       if (m) setMode(m)
@@ -3256,6 +3312,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         setUseSource(true)
         setOutpaintOn(true)
         setFillOn(false)
+        setStructOn(false)
         pickSource(picked.id)
         setPad({ left: outPad[0], top: outPad[1], right: outPad[2], bottom: outPad[3] })
         runNext(p, 'image', t('Bild erweitern', 'Extend image'), use, 2)
@@ -3299,6 +3356,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         setUseSource(true)
         setOutpaintOn(false)
         setFillOn(false)
+        setStructOn(false)
         pickSource(picked.id)
         setRefIds([])
         setCastPicks((all) => ({ ...all, [projectId]: NO_PICKS }))
@@ -3312,6 +3370,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         setModelId((c) => ({ ...c, image: use.id }))
         setOutpaintOn(false)
         setFillOn(false)
+        setStructOn(false)
         setUseSource(true)
         pickSource(picked.id)
         setFocusPrompt((n) => n + 1)
@@ -3454,8 +3513,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       nextSteps.push({
         key: 'face-sound', icon: '☺', label: t('Gesicht mit Ton nachrechnen', 'Recompute face with sound'),
         small: [shortName(ltxNext!), t('ohne Foto', 'no photo'), nextEta(10)].filter(Boolean).join(', '),
-        title: t('LTX-2.5 rechnet einen ruhigen Ausschnitt des Gesichts noch einmal, der Ton des Clips führt dabei die Lippen. Gegen breiige Zähne und unruhige Münder, auch in Clips mit Sprechen; kein Foto nötig. Große Gesichter (ab 150 px): nur der Mund wird ersetzt, Augen und Haut bleiben. Kleinere: das ganze Gesicht. Neues Ergebnis, das Original bleibt. Das Ergebnis immer mit dem Original vergleichen.',
-          'LTX-2.5 recomputes a steady crop of the face, with the clip’s sound guiding the lips. Against mushy teeth and restless mouths, also in clips with speech; no photo needed. Large faces (150 px and more): only the mouth is replaced, eyes and skin stay. Smaller ones: the whole face. A new result; the original stays. Always compare the result with the original.'),
+        title: t('LTX-2.5 zeichnet den Mund neu, der Ton des Clips führt dabei die Lippen. Gegen breiige Zähne und unruhige Münder, auch in Clips mit Sprechen; kein Foto nötig. Große Gesichter (ab 150 px): Lippen, Zähne und Mundhöhle kommen neu, alles andere bleibt. Kleinere: das ganze Gesicht, sanft. Was vor dem Mund liegt (Mikrofon, Hand), wird mitgezeichnet. Neues Ergebnis, das Original bleibt: immer vergleichen. Jeder Lauf wird anders.',
+          'LTX-2.5 redraws the mouth, with the clip’s sound guiding the lips. Against mushy teeth and restless mouths, also in clips with speech; no photo needed. Large faces (150 px and more): lips, teeth and the inside of the mouth are new, everything else stays. Smaller ones: the whole face, gently. Whatever is in front of the mouth (a microphone, a hand) is redrawn too. A new result, the original stays: always compare. Every run turns out differently.'),
         disabled: busy,
         onClick: () => runNext(faceSoundPlan, 'video', t('Gesicht mit Ton nachrechnen', 'Recompute face with sound'), ltxNext, 10),
       })
@@ -4651,6 +4710,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // Regler oder die offene Karte sind nach einem Abstecher in einen anderen Reiter noch da
   if (gsOpen) visited.current.gs = true
   if (castOpen) visited.current.cast = true
+  if (singOpen) visited.current.sing = true
   const columns = leftWidth ? { gridTemplateColumns: `${leftWidth}px 9px minmax(0, 1fr)` } : undefined
   const tools = (
     <>
@@ -4683,9 +4743,16 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             focusCard={preset?.mode === 'cast' && preset.cardId ? { id: preset.cardId, n: preset.n } : null} />
         </div>
       )}
+      {/* Gesang (seit 1.11.0): Lied, Stimme und Mischung links, der Hörvergleich rechts (Singing.tsx) */}
+      {visited.current.sing && (
+        <div key="sing" className="split split-resizable gen-tool" ref={singOpen ? splitRef : undefined} style={singOpen ? columns : { display: 'none' }}>
+          <SingingWorkspace modeBar={singOpen ? modeBar : null} splitter={singOpen ? splitter : null} visible={singOpen && visible}
+            projects={projects} projectId={projectId} onChooseProject={chooseProject} focusJob={singJob} />
+        </div>
+      )}
     </>
   )
-  if (gsOpen || castOpen) return <>{tools}{null}</>
+  if (gsOpen || castOpen || singOpen) return <>{tools}{null}</>
 
   return (
     <>
@@ -4723,7 +4790,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           }} />
         {modeBar}
 
-        {!blocking && mode !== 'cast' && mode !== 'greenscreen' && <Recommendations mode={mode} />}
+        {!blocking && !ownPanel(mode) && <Recommendations mode={mode} />}
         {blocking && mode === 'video' && (
           <BlockingGuide models={models} downloads={downloads} selected={selected} onShowModels={onShowModels}
             onPickModel={(id) => setModelId((cur) => ({ ...cur, video: id }))}
@@ -4887,7 +4954,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         </select>
         {(need ?? selected) && <p className="hint small">{(need ?? selected)?.best_for}</p>}
         {(need ?? selected)?.features?.tested && <p className="hint small tested">{(need ?? selected)?.features?.tested}</p>}
-        {mode !== 'cast' && mode !== 'greenscreen' && <ModelTip mode={mode} model={need ?? selected} />}
+        {!ownPanel(mode) && <ModelTip mode={mode} model={need ?? selected} />}
         <ModelEstimate id={need?.id ?? selected?.id} />
         {/* Merkmale und Lizenz als Klappmenü unter dem Tipp, kompakt und standardmäßig zu (Nutzer 22.11.2026: „sollte als
             aufklappmenü unter tip sein (auch kompakter) mit icon model infos“); die harte Lizenzgrenze bleibt sichtbar */}
@@ -5154,7 +5221,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
 
             {personSection()}
 
-            {(!!feat?.upsampler || canHires || canRework || canOutpaint || canFill) && (
+            {(!!feat?.upsampler || canHires || canRework || canOutpaint || canFill || !!structModel) && (
               <h3>{t('Zusätze', 'Extras')}</h3>
             )}
             {feat?.upsampler && (
@@ -5210,7 +5277,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             {canRework && (
               <label className="check">
                 <input type="checkbox" checked={reworking}
-                  onChange={(e) => { setUseSource(e.target.checked); setOutpaintOn(false); setFillOn(false) }} />
+                  onChange={(e) => { setUseSource(e.target.checked); setOutpaintOn(false); setFillOn(false); setStructOn(false) }} />
                 <span>
                   {t('Vorhandenes Bild überarbeiten', 'Rework an existing image')}{' '}
                   <span className="muted small">
@@ -5224,7 +5291,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             {canOutpaint && (
               <label className="check">
                 <input type="checkbox" checked={extending}
-                  onChange={(e) => { setUseSource(e.target.checked); setOutpaintOn(e.target.checked); setFillOn(false) }} />
+                  onChange={(e) => { setUseSource(e.target.checked); setOutpaintOn(e.target.checked); setFillOn(false); setStructOn(false) }} />
                 <span>
                   {t('Bild erweitern (Outpainting)', 'Extend an image (outpainting)')}{' '}
                   <span className="muted small">
@@ -5236,7 +5303,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             {canFill && (
               <label className="check">
                 <input type="checkbox" checked={filling}
-                  onChange={(e) => { setUseSource(e.target.checked); setFillOn(e.target.checked); setOutpaintOn(false) }} />
+                  onChange={(e) => { setUseSource(e.target.checked); setFillOn(e.target.checked); setOutpaintOn(false); setStructOn(false) }} />
                 <span>
                   {t('Fläche füllen (Rechteck)', 'Fill an area (rectangle)')}{' '}
                   <span className="muted small">
@@ -5245,6 +5312,44 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                   </span>
                 </span>
               </label>
+            )}
+            {structModel && (
+              <label className="check">
+                <input type="checkbox" checked={structuring} onChange={(e) => toggleStructure(e.target.checked)} />
+                <span>
+                  {t('Aufbau nach Vorlage', 'Structure from a template')}{' '}
+                  <span className="muted small">
+                    {t('— Skizze, Haltung oder Foto bestimmt, wo was steht.', '— a sketch, a pose or a photo sets where things are.')}
+                    {!feat?.controlnet && ` ${t(`Wechselt zu ${structModel.name}.`, `Switches to ${structModel.name}.`)}`}
+                  </span>
+                </span>
+              </label>
+            )}
+            {structuring && (
+              <>
+                {!structFits && structModel.installed && (
+                  <p className="hint small">
+                    {t(`${selected?.name ?? 'Dieses Modell'} nimmt keine Vorlage. `, `${selected?.name ?? 'This model'} takes no template. `)}
+                    <button type="button" className="link-btn" onClick={() => chooseModel(structModel.id)}>
+                      {t(`${structModel.name} nehmen`, `Use ${structModel.name}`)}
+                    </button>
+                  </p>
+                )}
+                <StructureNeeds models={models} model={structModel} mode={structMode} downloads={downloads} onShowModels={onShowModels} />
+                <StructureFields chosen={!!structUrl} mode={structMode} strength={structStrength} onMode={setStructMode} onStrength={(v) => setStructOwn(v === structureStrength(structMode) ? null : v)}
+                  picker={(
+                    <>
+                      {imageGrid(structId, setStructId)}
+                      <button type="button" className="btn small ghost full" onClick={() => pickFile('structure')}>{t('Bild hochladen', 'Upload image')}</button>
+                    </>
+                  )} />
+                {structUrl && (
+                  <p className="hint small">
+                    {t('Die Vorlage gibt nur den Aufbau vor: Beschreib im Prompt genau, was zu sehen sein soll. Sie wird ganz in das gewählte Format gelegt.',
+                      'The template only sets the structure: describe exactly what should be seen in the prompt. It is placed whole into the chosen format.')}
+                  </p>
+                )}
+              </>
             )}
             {(reworking || extending || filling) && (
               <>

@@ -51,13 +51,13 @@ Gemessen an einem Mann, der auf die Kamera zugeht, Gesicht rund 105 px in 1344 �
    ![Eine Frau bei 2,5 s: links Augen ohne Pupillen, rechts nachgerechnet aus einem scharfen Porträt von ihr](../images/face-photo-eyes-de.jpg)
 4. **Gesicht mit Ton nachrechnen** (seit 1.8.7). Unter einem fertigen Video „☺ Gesicht mit Ton nachrechnen“
    (Generieren) oder im Abschnitt „Gesicht nachrechnen“ der Szene der Weg „Mit Ton“ (Studio). Ein Foto braucht es
-   nicht: LTX-2.5 rechnet einen ruhigen Ausschnitt des Gesichts noch einmal, und der eigene Ton des Clips, eingefroren
-   daneben, hält die Lippen auf den Worten. Deshalb geht es auch bei Clips mit Sprechen. Bei großen Gesichtern (ab
-   150 px) kommt nur der Mund zurück, Augen und Haut bleiben, wie sie waren; kleinere bekommen das ganze Gesicht.
-   Getestet an einem sprechenden Kapitän in 1920 × 1088 (Gesicht 377 px): aus breiigen Zähnen wurden saubere, Augen
-   und Haut blieben. Das ganze Gesicht neu wirkte weich und „überschminkt“, deshalb bleibt die Automatik dort beim
-   Mund. Ein neues Ergebnis neben dem Original; beide vergleichen, manchmal ist das Original besser. Rund 2 Minuten
-   für 5 Sekunden Video.
+   nicht: LTX-2.5 zeichnet den Mund in einem vergrößerten, ruhigen Ausschnitt des Gesichts neu, und der eigene Ton des
+   Clips hält die Lippen auf den Worten. Deshalb geht es auch bei Clips mit Sprechen. Bei großen Gesichtern (ab 150 px)
+   kommen Lippen, Zähne und Mundhöhle neu, Haut, Bart und Augen bleiben, wie sie waren; kleinere bekommen das ganze
+   Gesicht, sanft. Getestet an vier sprechenden Menschen (Gesichter von 190 bis 372 px): aus breiigen oder verschmolzenen
+   Zähnen wurden saubere Zahnreihen. Du bekommst ein neues Ergebnis neben dem Original; beide vergleichen. Jeder Lauf wird
+   anders: Stimmt ein Zahn nicht, rechne noch einmal. Was vor dem Mund liegt (ein Mikrofon, eine Hand), wird
+   mitgezeichnet. Rund 2,5 Minuten für 5 Sekunden Video.
 
    Grenze: Kaputte Augen repariert es nicht. Ohne scharfes Vorbild des Gesichts zeichnet das Videomodell verwaschene
    Augen als halb geschlossene Lider (getestet an einem Gesicht von 89 bis 124 px). Für Augen ohne Pupillen Weg 3

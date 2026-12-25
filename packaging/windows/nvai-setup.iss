@@ -137,6 +137,8 @@ Source: "{#StageDir}\addon\*"; DestDir: "{app}\addon"; Flags: ignoreversion recu
 #endif
 
 [InstallDelete]
+; Bundles of earlier versions: their names carry a hash, so every update left the old ones behind (115 MB after a while)
+Type: filesandordirs; Name: "{app}\frontend\dist\assets"
 ; Shortcuts from before the rename to NVAI-open (up to 0.5.7: Start menu folder "NV-AI" with all
 ; its entries, desktop shortcut "NV-AI"). Registry key, program and data folders keep their names.
 Type: filesandordirs; Name: "{autoprograms}\NV-AI"

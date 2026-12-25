@@ -58,7 +58,9 @@ enum StudioMediaProbe {
             case ("music", "audio"), ("sfx", "audio"): return AudioCatalog.installed ? AudioCatalog.id : nil
             default: return nil
             }
-        })
+        },
+        textPresets: { StudioTextStore.shared.rows() },
+        derived: { source, reverse, mirror in try StudioFlip.shared.derived(source, reverse, mirror) })
 
     /// Medieninfo der genannten Assets lesen, soweit noch nicht bekannt. Unbekannte oder unlesbare bleiben weg; der
     /// Befehl meldet sie dann selbst.
@@ -112,7 +114,7 @@ enum StudioMediaProbe {
         }
         walk(.object(params), key: nil)
         ids += p.scenes.flatMap { $0.takes + ($0.take.map { [$0] } ?? []) }
-        ids += p.clips.map(\.assetID)
+        ids += p.clips.flatMap { $0.source == $0.assetID ? [$0.assetID] : [$0.assetID, $0.source] }
         return ids
     }
 }

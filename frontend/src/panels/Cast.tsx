@@ -19,6 +19,7 @@ import {
 } from '../api'
 import { CardFacts, type CardFactChange } from '../components/CardFacts'
 import { CardVariant, VariantOrigin, canVary } from '../components/CardVariant'
+import { DeleteCard } from '../components/DeleteCard'
 import { AddLoraCharacter, CardLoras } from '../components/LoraCharacter'
 import { StyleField, StyleWords, projectStyle, styleSources, useStyles } from '../components/StylePicker'
 import { isActive, trackJob, useJob } from '../flow/jobs'
@@ -251,7 +252,6 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
   onProject: (p: StudioProject) => void
 }) {
   const kind = kindOf(card)
-  const [sure, setSure] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   // Krea 2 nimmt Bilder nur als Stilvorlage, die Figur hielte es nicht
   const refModels = useMemo(() => models.filter((m) => m.kind === 'image' && m.installed && m.runnable && m.usable !== false
@@ -441,20 +441,10 @@ function CardEditor({ p, card, cards, models, run, urlOf, onOpenStudio, onShowMo
         ? t('Figur aus LoRA: Das Hauptbild entsteht mit der LoRA, Nahaufnahme und Ansichten danach einzeln mit ihm als Vorlage. Mit Bildern hält auch FLUX 3 die Figur, etwa zusammen mit Karten ohne LoRA. Farben in die Beschreibung schreiben: Was dort fehlt, rät die LoRA.',
           'Character from a LoRA: the main image is made with the LoRA, close-up and views then one by one with it as the reference. With pictures FLUX 3 keeps the character too, for example together with cards without a LoRA. Put colors into the description: whatever is missing there, the LoRA guesses.')
         : HINT[kind]}</p>
-      <div className="row-between">
-        {!sure
-          ? <button type="button" className="btn small ghost danger" onClick={() => setSure(true)}>{t('Karte löschen', 'Delete card')}</button>
-          : (
-            <span>
-              {t('Karte löschen? Ihre Bilder bleiben im Projektordner. ', 'Delete the card? Its images stay in the project folder. ')}
-              <button type="button" className="btn small danger" onClick={async () => {
-                const r = await api.studioCommand(p.id, 'character.delete', { id: card.id }).catch((e) => { onError(String(e?.message ?? e)); return null })
-                if (r) { onProject(r.project); onDeleted() }
-              }}>{t('Löschen', 'Delete')}</button>
-              <button type="button" className="btn small ghost" onClick={() => setSure(false)}>{t('Abbrechen', 'Cancel')}</button>
-            </span>
-          )}
-      </div>
+      <DeleteCard p={p} card={card} place="generate" onDelete={async () => {
+        const r = await api.studioCommand(p.id, 'character.delete', { id: card.id }).catch((e) => { onError(String(e?.message ?? e)); return null })
+        if (r) { onProject(r.project); onDeleted() }
+      }} />
     </div>
   )
 }

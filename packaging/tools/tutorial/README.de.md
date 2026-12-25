@@ -57,8 +57,9 @@ Nach drei bis vier Minuten liegt in `C:\Tutorials\erstes\film` ein Film von knap
 | `"voice": {"recording": "ich.wav", "text": "Wort für Wort, was darin gesagt wird", "accent": "keep"}` | deine eigene Stimme aus einer Aufnahme von 10 bis 20 Sekunden. `"keep"` klingt am meisten nach dir, `"remove"` nimmt den Akzent weg und braucht Chatterbox |
 | `"voice": null` | du liest die Sätze selbst ein: `voice\01.wav`, `voice\02.wav` … |
 | `"music"` | ein Satz für das Musikmodell, eine Datei im Arbeitsordner, oder leer |
-| `"link"` | erscheint beim letzten Satz weiß auf schwarz, oder leer |
+| `"link"` | erscheint beim letzten Satz weiß auf schwarz, oder leer. `c.link = 5.6` in `clips.py` legt die Sekunde fest, dann kann der Satz mit einem Bild beginnen |
 | `"private"`, `"allowed"` | Wörter, die nie im Bild sein dürfen, und Wörter, die es dürfen, siehe unten |
+| `"say": {"NVAI-open": "NV AI open"}` | wie die Stimme ein Wort sagen soll, das sie sonst buchstabiert; Clips und Untertitel behalten deine Schreibweise |
 | `"language"`, `"interface"` | Sprache der Stimme, und die der App, falls sie abweichen soll |
 | `"microphone"` | eine Tondatei, die die App statt eines Mikrofons hört |
 

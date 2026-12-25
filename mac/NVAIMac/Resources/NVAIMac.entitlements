@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <!-- Hardened Runtime ohne Ausnahmen: keine Sandbox (Developer-ID-Verteilung), kein JIT.
-     MLX übersetzt seine Kernel für die GPU, das braucht keine CPU-JIT-Ausnahme. -->
-<dict/>
+     MLX übersetzt seine Kernel für die GPU, das braucht keine CPU-JIT-Ausnahme.
+     Mikrofon (seit 1.11.0): eigene Stimme aufnehmen; ohne den Eintrag sperrt die Hardened Runtime es. -->
+<dict>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+</dict>
 </plist>

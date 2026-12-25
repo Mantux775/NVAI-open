@@ -57,6 +57,7 @@ const TASK: Record<string, string> = {
   video_2s_480: t('je 2-s-Clip (832 × 480)', 'per 2 s clip (832 × 480)'),
   sfx_6s: t('je 6-s-Klang', 'per 6 s sound'),
   music_60s: t('je Minute Musik', 'per minute of music'),
+  song_30s: t('je 30 s Gesang', 'per 30 s of singing'),
   line: t('je Satz', 'per line'),
   mesh: t('je 3D-Modell', 'per 3D model'),
   upscale_5s: t('je 5-s-Video', 'per 5 s video'),

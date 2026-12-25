@@ -64,6 +64,16 @@ enum Panels {
         return panel.runModal() == .OK ? panel.urls : []
     }
 
+    /// Eine Ton- oder Videodatei
+    @MainActor
+    static func chooseSound(_ title: String) -> URL? {
+        let panel = NSOpenPanel()
+        panel.title = title
+        panel.allowedContentTypes = [.audio, .movie]
+        panel.allowsMultipleSelection = false
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
     @MainActor
     static func chooseFolder(_ title: String) -> URL? {
         let panel = NSOpenPanel()

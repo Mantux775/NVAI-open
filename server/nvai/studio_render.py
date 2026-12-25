@@ -806,7 +806,7 @@ def render(plan: dict[str, Any], out_path: str, preview_path: str | None = None)
     peak = float(20 * np.log10(max(1e-9, float(np.abs(audio).max()))))
 
     encoder = pick_encoder(plan["codec"], width, height, fps, plan.get("bitrate"))
-    emit(progress=0.02, stage=L(f"Video mit {encoder}", f"video with {encoder}"))
+    emit(progress=0.02, stage=L(f"Bild 1 von {n_frames}", f"frame 1 of {n_frames}"), encoder=encoder)
     video_tracks = [tr for tr in reversed(plan["tracks"]) if tr.startswith("V")]  # V1 unten, V2 oben
     sources: dict[int, Any] = {}
 
@@ -880,8 +880,8 @@ def render(plan: dict[str, Any], out_path: str, preview_path: str | None = None)
             sink.video(canvas if canvas is not None else black, f)
             sink.mux_audio(audio, int((f + 1) / float(fps) * rate))
         if f % 12 == 0:
-            emit(progress=round(0.02 + 0.96 * (f + 1) / n_frames, 4), stage=L(f"Video mit {encoder}", f"video with {encoder}"),
-                 frame=f + 1, frames=n_frames)
+            emit(progress=round(0.02 + 0.96 * (f + 1) / n_frames, 4),
+                 stage=L(f"Bild {f + 1} von {n_frames}", f"frame {f + 1} of {n_frames}"), frame=f + 1, frames=n_frames)
     # Abschließen (Encoder leeren, Ton anfügen, MP4 für schnelles Abspielen umschreiben) meldete keinen Fortschritt: Bei
     # 185 MB stand die Anzeige lange auf 97 % und sah abgestürzt aus (Nutzer 11.12.2026: „ist es abgestürzt?“)
     emit(progress=0.99, stage=L("Datei wird abgeschlossen …", "finishing the file …"))

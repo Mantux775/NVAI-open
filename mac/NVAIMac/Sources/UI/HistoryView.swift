@@ -139,7 +139,7 @@ struct HistoryView: View {
                     .multilineTextAlignment(.center)
             }
             if let s = asset.meta["seconds"]?.doubleValue {
-                Text(verbatim: String(format: "%.1f s", s)).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                Text(verbatim: "\(FlowFormat.num(s, 1)) s").font(.caption2).monospacedDigit().foregroundStyle(.secondary)
             }
         }
         .padding(6)
@@ -231,7 +231,7 @@ struct HistoryView: View {
                 let result = try await AssetDeletion.clearHistory(kind: kind)
                 AudioPlayback.shared.stop()
                 selection = nil
-                let mb = String(format: "%.1f", result.freedMB)
+                let mb = FlowFormat.num(result.freedMB, 1)
                 cleared = t("\(result.assets) Dateien gelöscht, \(mb) MB frei.", "\(result.assets) files deleted, \(mb) MB freed.")
             } catch {
                 cleared = (error as? APIError)?.detail ?? error.localizedDescription
@@ -321,13 +321,13 @@ struct HistoryView: View {
             ?? asset.meta["model_name"]?.stringValue ?? asset.modelID
         var rows: [(String, String)] = [(t("Modell", "Model"), modelName)]
         if let w = asset.meta["width"]?.intValue, let h = asset.meta["height"]?.intValue { rows.append((t("Größe", "Size"), "\(w) × \(h)")) }
-        if let s = asset.meta["seconds"]?.doubleValue { rows.append((t("Länge", "Length"), String(format: "%.1f s", s))) }
+        if let s = asset.meta["seconds"]?.doubleValue { rows.append((t("Länge", "Length"), "\(FlowFormat.num(s, 1)) s")) }
         if let f = asset.meta["frames"]?.intValue { rows.append((t("Bilder", "Frames"), "\(f)")) }
         if let s = asset.meta["seed"]?.intValue { rows.append(("Seed", "\(s)")) }
         if let s = asset.meta["steps"]?.intValue { rows.append((t("Schritte", "Steps"), "\(s)")) }
         if let m = asset.meta["mode"]?.stringValue { rows.append((t("Art", "Mode"), m)) }
-        if let d = asset.meta["duration_s"]?.doubleValue { rows.append((t("Dauer", "Duration"), String(format: "%.1f s", d))) }
-        if let l = asset.meta["load_s"]?.doubleValue { rows.append((t("Laden", "Loading"), String(format: "%.1f s", l))) }
+        if let d = asset.meta["duration_s"]?.doubleValue { rows.append((t("Dauer", "Duration"), "\(FlowFormat.num(d, 1)) s")) }
+        if let l = asset.meta["load_s"]?.doubleValue { rows.append((t("Laden", "Loading"), "\(FlowFormat.num(l, 1)) s")) }
         if let p = asset.meta["peak_memory_mb"]?.intValue { rows.append((t("Speicherspitze", "Peak memory"), "\(p) MB")) }
         rows.append((t("Datei", "File"), asset.filename))
         rows.append((t("Erstellt", "Created"), Date(timeIntervalSince1970: asset.createdAt).formatted(date: .abbreviated, time: .shortened)))

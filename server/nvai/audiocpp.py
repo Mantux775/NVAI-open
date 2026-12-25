@@ -40,6 +40,32 @@ def available() -> bool:
     return exe().exists()
 
 
+def has_spec(name: str) -> bool:
+    """Programm da und neu genug für diese Modellfamilie: zu jeder liegt eine model_specs/<name>.json bei."""
+    return available() and (exe().parent / "model_specs" / f"{name}.json").exists()
+
+
+async def ensure_spec(name: str, what: str, on_progress: Callable[[float, str], None]) -> None:
+    """audio.cpp bei Bedarf laden (NVIDIA-Installationen haben es nicht) oder eine ältere Fassung erneuern. what: wer es
+    braucht, für die Meldung („Das sprechende Foto“)."""
+    from . import engine
+    if has_spec(name):
+        return
+    # Sieht audio.cpp keine Karte (beim Einrichten festgestellt), gleich mit klarer Meldung statt zweier Downloads
+    if engine.load().get("audio_no_card"):
+        raise RuntimeError(t(f"audio.cpp sieht auf diesem Rechner keine Grafikkarte über Vulkan. {what} braucht eine "
+                             "(Grafiktreiber aktualisieren).",
+                             f"audio.cpp sees no graphics card through Vulkan on this computer. {what} needs one (update the "
+                             "graphics driver)."))
+    on_progress(0.02, t("lädt audio.cpp (58 MB, einmalig)", "downloading audio.cpp (58 MB, once)"))
+    # Über die Download-Aufgabe der Engines (seit 1.8.1): vorher rief das engine.install direkt auf, und die Anzeige
+    # „Lädt …“ blieb bis zum Neustart stehen; eine ältere Fassung ersetzt sie genauso
+    await engine.ensure("audio", ready=lambda: has_spec(name))
+    if not has_spec(name):
+        raise RuntimeError(t(f"audio.cpp ließ sich nicht einrichten. {what} braucht die aktuelle Fassung.",
+                             f"audio.cpp could not be set up. {what} needs the current version."))
+
+
 def active() -> bool:
     """Rechnet audio.cpp auf diesem Rechner? Nur ohne CUDA/ROCm (gpu.cpu_mode), wenn das Setup es eingerichtet hat und
     NVAI_AUDIOCPP_ENGINE nicht 0 ist."""

@@ -138,10 +138,8 @@ struct ModelSearchView: View {
                 case .lauffaehig(let text): Text("✓ \(text)").font(.caption).foregroundStyle(.green)
                 case .nicht(let grund): Text(grund).font(.caption).foregroundStyle(.orange)
                 }
-                Text(t(String(format: "%.2f GB · braucht rund %.1f GB · %d px · %@", offer.groesseGb, offer.bedarfGb,
-                              offer.aufloesung, offer.nutztGPU ? "GPU" : "Neural Engine"),
-                       String(format: "%.2f GB · needs about %.1f GB · %d px · %@", offer.groesseGb, offer.bedarfGb,
-                              offer.aufloesung, offer.nutztGPU ? "GPU" : "Neural Engine")))
+                Text("\(FlowFormat.num(offer.groesseGb, 2)) GB · " + t("braucht rund", "needs about")
+                     + " \(FlowFormat.num(offer.bedarfGb, 1)) GB · \(offer.aufloesung) px · \(offer.nutztGPU ? "GPU" : "Neural Engine")")
                     .font(.caption).foregroundStyle(.secondary)
                 if offer.groesseBytes > 0 {
                     FitBadges(fit: MacFit.of(needGB: offer.bedarfGb), recommended: false)

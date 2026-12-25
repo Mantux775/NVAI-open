@@ -42,6 +42,12 @@ enum FlowFormat {
         return (Lang.current == .de ? trimmed.replacingOccurrences(of: ".", with: ",") : trimmed) + " GB"
     }
 
+    /// Zahl mit fester Zahl an Nachkommastellen im Format der Sprache: „9,0“ statt „9.0“
+    static func num(_ v: Double, _ digits: Int) -> String {
+        let text = String(format: "%.\(digits)f", v)
+        return Lang.current == .de ? text.replacingOccurrences(of: ".", with: ",") : text
+    }
+
     /// Ladezeit bei einer angenommenen Leitung (Vorgabe 100 MBit/s), in Sekunden
     static func downloadSeconds(_ gb: Double, mbit: Double = 100) -> Double { gb * 8000 / mbit }
 

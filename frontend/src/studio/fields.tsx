@@ -15,8 +15,10 @@ export function useDraft(value: string, onCommit: (v: string) => unknown) {
   // Strg+Z derselbe Text nicht noch einmal speichern
   const committed = useRef<string | null>(null)
   useEffect(() => {
-    setV(value)
+    // Antwort auf das eigene Speichern: Was seitdem getippt wurde, ist neuer und bleibt stehen (seit 1.11.0)
+    const sent = committed.current
     committed.current = null
+    setV((cur) => (sent !== null && sent.trim() === value.trim() && cur !== sent ? cur : value))
   }, [value])
   const commit = (text = v) => {
     setV(text)
@@ -66,6 +68,14 @@ export function Field({ label, value, onCommit, area = false, rows = 4, placehol
 }) {
   const [v, setV, save] = useDraft(value, (text) => (!required || text.trim() ? onCommit(text) : false))
   const commit = () => (required && !v.trim() ? setV(value) : save())
+  // Der erste Prompt einer Szene gilt nach einer kurzen Pause, nicht erst beim Verlassen des Felds (seit 1.11.0): Vorher stand
+  // oben weiter „Prompt fehlt“, obwohl der Text dastand, und die Knöpfe blieben grau
+  useEffect(() => {
+    if (!prompt || value.trim() || !v.trim()) return
+    const id = window.setTimeout(() => save(), 600)
+    return () => window.clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [v, value, prompt])
   return (
     <label className="st-field">
       <span>{label}</span>
@@ -116,7 +126,8 @@ export function StrengthInput({ value, onCommit }: { value: number; onCommit: (v
   )
 }
 
-/** Woher die Stimme einer Sprecher-Szene oder Figur kommt. Umschalten merkt sich je Szene und Figur, was vorher gewählt
+/** Woher die Stimme einer Sprecher-Szene oder Figur kommt („record“ ist eine eigene Stimme: gewählt aus „Meine Stimmen“ oder
+ *  gerade aufzunehmen). Umschalten merkt sich je Szene und Figur, was vorher gewählt
  *  war (solange die Seite offen ist), und wählt nichts ungefragt: Bis 1.9.15 stand nach „aus einer Aufnahme“ die erste
  *  Aufnahme der Liste da, mit dem Text der vorigen, und beim Zurückschalten war die eigene Wahl weg. */
 export type VoiceSource = 'describe' | 'character' | 'scene' | 'record' | 'asset'
@@ -144,10 +155,17 @@ export function useVoiceSource(owner: string, now: VoicePick, options: Partial<R
       keep()
       const list = options[v] ?? []
       const before = keptVoices.get(owner)?.[v]
-      const pick = v === 'describe' ? null : before && list.includes(before) ? before : list.length === 1 ? list[0] : null
+      // „selbst aufnehmen“ öffnet den Rekorder, die vorhandenen Stimmen stehen darüber in der Auswahl (seit 1.11.0)
+      const pick = v === 'describe' || v === 'record' ? null : before && list.includes(before) ? before : list.length === 1 ? list[0] : null
       setOpen(v === 'describe' || pick ? null : { owner, source: v })
       update({ ...('character' in now ? { character: v === 'character' ? pick : null } : {}), voice_from: v === 'scene' ? pick : null,
-        voice_asset_id: v === 'asset' || v === 'record' ? pick : null, ...((v === 'asset' || v === 'record') && pick ? { voice_text: textOf(pick) } : {}) })
+        voice_asset_id: v === 'asset' ? pick : null, ...(v === 'asset' && pick ? { voice_text: textOf(pick) } : {}) })
+    },
+    /** Eine aus „Meine Stimmen“ (seit 1.11.0): Der Server legt eine Kopie in den Projektordner, die danach gilt */
+    pickMine: (id: string, said: string) => {
+      keep()
+      setOpen(null)
+      update({ ...('character' in now ? { character: null } : {}), voice_from: null, voice_asset_id: id, voice_text: said })
     },
     /** andere Aufnahme: Der Text gehört zur Aufnahme */
     pickRecording: (id: string) => {

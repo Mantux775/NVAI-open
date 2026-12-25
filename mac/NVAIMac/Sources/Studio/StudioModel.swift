@@ -79,9 +79,13 @@ struct StudioProject: Codable, Equatable, Sendable {
     var folder: String?
     /// Figuren (seit 0.5.5, Windows 0.5.24): Aussehen per LoRA und eine Stimme; Szenen nennen sie in ihren params.
     var characters: [StudioCharacter] = []
+    /// Textblöcke der Textspuren T1, T2 … (seit 1.11.0, Windows 1.9.0); nicht in `clips`, die haben immer ein Asset
+    var texts: [StudioText] = []
+    /// Was diese Fassung nicht kennt (etwa Untertitel aus der Aufnahme, Social-Pakete): unverändert zurückgeschrieben
+    var extra: [String: JSONValue] = [:]
 
-    enum CodingKeys: String, CodingKey {
-        case version, id, name, settings, scenes, markers, tracks, clips, media, folder, characters
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case version, id, name, settings, scenes, markers, tracks, clips, media, folder, characters, texts
         case createdAt = "created_at", updatedAt = "updated_at"
     }
 
@@ -108,6 +112,8 @@ struct StudioProject: Codable, Equatable, Sendable {
         media = try c.decodeIfPresent([String: StudioMedia].self, forKey: .media) ?? [:]
         folder = try c.decodeIfPresent(String.self, forKey: .folder)
         characters = try c.decodeIfPresent([StudioCharacter].self, forKey: .characters) ?? []
+        texts = try c.decodeIfPresent([StudioText].self, forKey: .texts) ?? []
+        extra = try decoder.unknown(besides: CodingKeys.self)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -125,6 +131,8 @@ struct StudioProject: Codable, Equatable, Sendable {
         try c.encode(media, forKey: .media)
         try c.encode(folder, forKey: .folder)  // null wie unter Windows
         try c.encode(characters, forKey: .characters)  // neue Projekte unter Windows haben die Liste immer, auch leer
+        try c.encode(texts, forKey: .texts)
+        try encoder.encode(unknown: extra)
     }
 
     func characterIndex(_ id: String) throws -> Int {
@@ -136,7 +144,8 @@ struct StudioProject: Codable, Equatable, Sendable {
 
     /// Länge eines Bildes in Ticks.
     var frameTicks: Int { Studio.ticksPerSecond * settings.fps[1] / settings.fps[0] }
-    var editDuration: Int { clips.map(\.end).max() ?? 0 }
+    /// Ende des letzten Clips oder Textblocks (ein Abspann darf nach dem letzten Bild über Schwarz laufen)
+    var editDuration: Int { max(clips.map(\.end).max() ?? 0, texts.map(\.end).max() ?? 0) }
     var compositionDuration: Int { scenes.map { $0.start + $0.duration }.max() ?? 0 }
 
     func laneEnd(_ lane: String) -> Int {
@@ -187,6 +196,18 @@ struct StudioProject: Codable, Equatable, Sendable {
     mutating func sortMarkers() { markers.sort { $0.at < $1.at } }
 
     mutating func sortClips() { clips.sort { ($0.track, $0.start) < ($1.track, $1.start) } }
+
+    mutating func sortTexts() { texts.sort { ($0.track, $0.start) < ($1.track, $1.start) } }
+
+    func textIndex(_ id: String) throws -> Int {
+        guard let i = texts.firstIndex(where: { $0.id == id }) else {
+            throw StudioError(t("Unbekannter Text: \(id)", "Unknown text: \(id)"), notFound: true)
+        }
+        return i
+    }
+
+    /// Look des Films (settings.style und eigene Worte), nil = keiner
+    var filmStyle: StudioStyle? { StudioStyles.resolve(settings.style, settings.styleText) }
 }
 
 struct StudioSettings: Codable, Equatable, Sendable {
@@ -195,10 +216,20 @@ struct StudioSettings: Codable, Equatable, Sendable {
     var fps: [Int]  // [Zähler, Nenner]
     var sampleRate = 48000
     var videoQuality = "dfr"
+    /// Musik unter den Sätzen der Spur „Stimme“ leiser (seit 1.11.0, Windows 1.7.0; neue Projekte: an); nil = nicht gesetzt
+    var ducking: Bool?
+    /// Ton der Videos und Geräusche bleiben im Export mindestens 6 dB unter der Musik (Windows 1.9.2, Mac 1.11.0)
+    var musicFirst: Bool?
+    /// Look des Films (seit 1.11.0, Windows 1.9.16): Kennung aus StudioStyles, dazu eigene Worte
+    var style: String?
+    var styleText: String?
+    /// Aussehen des Projekts (Windows 1.9.15): LoRAs, die in jeder Szene gelten, zu deren Modell sie passen
+    var loras: [StudioCharacterLoRA]?
+    var extra: [String: JSONValue] = [:]
 
-    enum CodingKeys: String, CodingKey {
-        case width, height, fps
-        case sampleRate = "sample_rate", videoQuality = "video_quality"
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case width, height, fps, ducking, style, loras
+        case sampleRate = "sample_rate", videoQuality = "video_quality", styleText = "style_text", musicFirst = "music_first"
     }
 
     init(width: Int, height: Int, fps: [Int]) {
@@ -214,17 +245,72 @@ struct StudioSettings: Codable, Equatable, Sendable {
         fps = try c.decodeIfPresent([Int].self, forKey: .fps) ?? [24, 1]
         sampleRate = try c.decodeIfPresent(Int.self, forKey: .sampleRate) ?? 48000
         videoQuality = try c.decodeIfPresent(String.self, forKey: .videoQuality) ?? "dfr"
+        ducking = try c.decodeIfPresent(Bool.self, forKey: .ducking)
+        musicFirst = try c.decodeIfPresent(Bool.self, forKey: .musicFirst)
+        style = try c.decodeIfPresent(String.self, forKey: .style)
+        styleText = try c.decodeIfPresent(String.self, forKey: .styleText)
+        loras = try c.decodeIfPresent([StudioCharacterLoRA].self, forKey: .loras)
+        extra = try decoder.unknown(besides: CodingKeys.self)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(width, forKey: .width)
+        try c.encode(height, forKey: .height)
+        try c.encode(fps, forKey: .fps)
+        try c.encode(sampleRate, forKey: .sampleRate)
+        try c.encode(videoQuality, forKey: .videoQuality)
+        try c.encodeIfPresent(ducking, forKey: .ducking)
+        try c.encodeIfPresent(musicFirst, forKey: .musicFirst)
+        try c.encodeIfPresent(style, forKey: .style)
+        try c.encodeIfPresent(styleText, forKey: .styleText)
+        try c.encodeIfPresent(loras, forKey: .loras)
+        try encoder.encode(unknown: extra)
     }
 }
 
 struct StudioTrack: Codable, Equatable, Sendable {
     var id: String
-    var kind: String  // video | audio
+    var kind: String  // video | audio | text (seit 1.11.0: T1, T2 … über den Videospuren)
     var hidden: Bool?
     var muted: Bool?
     /// "voice": die Tonspur „Stimme“ für Sprecherzeilen (seit 0.5.4, wie unter Windows), "sfx": die Tonspur
     /// „Geräusche“ (wie unter Windows seit 0.5.31)
     var lane: String?
+    var extra: [String: JSONValue] = [:]
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, kind, hidden, muted, lane }
+
+    init(id: String, kind: String, hidden: Bool? = nil, muted: Bool? = nil, lane: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.hidden = hidden
+        self.muted = muted
+        self.lane = lane
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        kind = try c.decode(String.self, forKey: .kind)
+        hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden)
+        muted = try c.decodeIfPresent(Bool.self, forKey: .muted)
+        lane = try c.decodeIfPresent(String.self, forKey: .lane)
+        extra = try decoder.unknown(besides: CodingKeys.self)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(kind, forKey: .kind)
+        try c.encodeIfPresent(hidden, forKey: .hidden)
+        try c.encodeIfPresent(muted, forKey: .muted)
+        try c.encodeIfPresent(lane, forKey: .lane)
+        try encoder.encode(unknown: extra)
+    }
+
+    /// Buchstabe vor der Nummer einer Spur dieser Art (V1, A1, T1)
+    static func prefix(_ kind: String) -> String { kind == "video" ? "V" : kind == "text" ? "T" : "A" }
 
     /// Anzeigename: nur die Spur „Stimme“ hat einen.
     var name: String? { lane == "voice" ? t("Stimme", "Voice") : nil }
@@ -258,8 +344,9 @@ struct StudioScene: Codable, Equatable, Sendable, Identifiable {
     var error: String?
     /// Anschluss-Szene, deren Vorlage im selben Lauf entsteht: wartet auf deren Take.
     var waitingFor: String?
+    var extra: [String: JSONValue] = [:]
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id, lane, start, duration, title, prompt, kind, lyrics, params, takes, take, jobs, error
         case modelID = "model_id", chainFrom = "chain_from", waitingFor = "waiting_for"
     }
@@ -289,6 +376,7 @@ struct StudioScene: Codable, Equatable, Sendable, Identifiable {
         jobs = try c.decodeIfPresent([String].self, forKey: .jobs) ?? []
         error = try c.decodeIfPresent(String.self, forKey: .error)
         waitingFor = try c.decodeIfPresent(String.self, forKey: .waitingFor)
+        extra = try decoder.unknown(besides: CodingKeys.self)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -309,6 +397,7 @@ struct StudioScene: Codable, Equatable, Sendable, Identifiable {
         try c.encode(jobs, forKey: .jobs)
         try c.encode(error, forKey: .error)
         try c.encodeIfPresent(waitingFor, forKey: .waitingFor)  // unter Windows fehlt der Schlüssel ohne Warten
+        try encoder.encode(unknown: extra)
     }
 
     var end: Int { start + duration }
@@ -324,6 +413,9 @@ struct StudioMarker: Codable, Equatable, Sendable, Identifiable {
     var color = "gray"
     var params: [String: JSONValue] = [:]
     var done = false
+    var extra: [String: JSONValue] = [:]
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, at, duration, kind, name, comment, color, params, done }
 
     init(id: String, at: Int, kind: String) {
         self.id = id
@@ -343,6 +435,21 @@ struct StudioMarker: Codable, Equatable, Sendable, Identifiable {
         color = try c.decodeIfPresent(String.self, forKey: .color) ?? (Studio.markerColors[kind] ?? "gray")
         params = try c.decodeIfPresent([String: JSONValue].self, forKey: .params) ?? [:]
         done = try c.decodeIfPresent(Bool.self, forKey: .done) ?? false
+        extra = try decoder.unknown(besides: CodingKeys.self)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(at, forKey: .at)
+        try c.encode(duration, forKey: .duration)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(name, forKey: .name)
+        try c.encode(comment, forKey: .comment)
+        try c.encode(color, forKey: .color)
+        try c.encode(params, forKey: .params)
+        try c.encode(done, forKey: .done)
+        try encoder.encode(unknown: extra)
     }
 }
 
@@ -380,9 +487,21 @@ struct StudioClip: Codable, Equatable, Sendable, Identifiable {
     /// Tonclip aus „Ton trennen“: der Videoclip, von dem er stammt (seit 1.8.2, wie studio.py `detached_from`).
     /// Übernimmt dessen Szene einen neuen Take, wechselt dieser Ton mit.
     var detachedFrom: String?
+    /// Rückwärts und Spiegeln (seit 1.11.0, Windows 1.9.0): `assetID` ist dann die abgeleitete Datei, `sourceAssetID` das
+    /// Original. Fehlen alle drei, läuft der Clip wie gedreht.
+    var sourceAssetID: String?
+    var reverse: Bool?
+    var mirror: Bool?
+    var extra: [String: JSONValue] = [:]
 
-    enum CodingKeys: String, CodingKey {
-        case id, track, start, speed, muted, transition, scale, anchor, link
+    /// Das Asset, aus dem der Clip stammt: bei „Rückwärts“ und „Spiegeln“ das Original
+    var source: String { sourceAssetID.flatMap { $0.isEmpty ? nil : $0 } ?? assetID }
+    var isReversed: Bool { reverse == true }
+    var isMirrored: Bool { mirror == true }
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case id, track, start, speed, muted, transition, scale, anchor, link, reverse, mirror
+        case sourceAssetID = "source_asset_id"
         case assetID = "asset_id", sceneID = "scene_id", inPoint = "in", outPoint = "out", gainDB = "gain_db"
         case scaleKeys = "scale_keys", detachedFrom = "detached_from"
     }
@@ -417,6 +536,10 @@ struct StudioClip: Codable, Equatable, Sendable, Identifiable {
         scaleKeys = try c.decodeIfPresent([StudioScaleKey].self, forKey: .scaleKeys)
         link = try c.decodeIfPresent(String.self, forKey: .link)
         detachedFrom = try c.decodeIfPresent(String.self, forKey: .detachedFrom)
+        sourceAssetID = try c.decodeIfPresent(String.self, forKey: .sourceAssetID)
+        reverse = try c.decodeIfPresent(Bool.self, forKey: .reverse)
+        mirror = try c.decodeIfPresent(Bool.self, forKey: .mirror)
+        extra = try decoder.unknown(besides: CodingKeys.self)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -437,6 +560,10 @@ struct StudioClip: Codable, Equatable, Sendable, Identifiable {
         try c.encodeIfPresent(scaleKeys, forKey: .scaleKeys)
         try c.encodeIfPresent(link, forKey: .link)
         try c.encodeIfPresent(detachedFrom, forKey: .detachedFrom)
+        try c.encodeIfPresent(sourceAssetID, forKey: .sourceAssetID)
+        try c.encodeIfPresent(reverse, forKey: .reverse)
+        try c.encodeIfPresent(mirror, forKey: .mirror)
+        try encoder.encode(unknown: extra)
     }
 
     /// Länge auf der Zeitleiste: Material (Out − In) durch die Geschwindigkeit.
@@ -472,8 +599,10 @@ struct StudioCharacter: Codable, Equatable, Sendable, Identifiable {
     var voiceAssetID: String?
     var voiceText = ""
     var language = "auto"
+    /// Charakterkarte unter Windows (Bilder je Ansicht, Angaben, Stil …): bleibt unverändert
+    var extra: [String: JSONValue] = [:]
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id, name, loras, voice, language
         case voiceFrom = "voice_from", voiceAssetID = "voice_asset_id", voiceText = "voice_text"
     }
@@ -490,6 +619,7 @@ struct StudioCharacter: Codable, Equatable, Sendable, Identifiable {
         voiceAssetID = try c.decodeIfPresent(String.self, forKey: .voiceAssetID)
         voiceText = try c.decodeIfPresent(String.self, forKey: .voiceText) ?? ""
         language = try c.decodeIfPresent(String.self, forKey: .language) ?? "auto"
+        extra = try decoder.unknown(besides: CodingKeys.self)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -502,6 +632,7 @@ struct StudioCharacter: Codable, Equatable, Sendable, Identifiable {
         try c.encode(voiceAssetID, forKey: .voiceAssetID)
         try c.encode(voiceText, forKey: .voiceText)
         try c.encode(language, forKey: .language)
+        try encoder.encode(unknown: extra)
     }
 
     /// Die Stimme als Angaben wie in den params einer Sprecher-Szene (voice, voice_from, voice_asset_id, voice_text,
@@ -509,8 +640,11 @@ struct StudioCharacter: Codable, Equatable, Sendable, Identifiable {
     var voiceParams: [String: JSONValue] {
         ["voice": .string(voice), "voice_from": voiceFrom.map(JSONValue.string) ?? .null,
          "voice_asset_id": voiceAssetID.map(JSONValue.string) ?? .null, "voice_text": .string(voiceText),
-         "language": .string(language)]
+         "accent": extra["accent"] ?? .null, "language": .string(language)]
     }
+
+    /// Akzent ihrer Aufnahme: keep (behalten, Vorgabe) oder remove (seit 1.11.0). Nur gesetzt gespeichert, wie unter Windows
+    var accent: String { extra["accent"]?.stringValue == "remove" ? "remove" : "keep" }
 }
 
 struct StudioCharacterLoRA: Codable, Equatable, Sendable {
@@ -520,6 +654,17 @@ struct StudioCharacterLoRA: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case strength
         case modelID = "model_id"
+    }
+
+    init(modelID: String, strength: Double) {
+        self.modelID = modelID
+        self.strength = strength
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        modelID = try c.decode(String.self, forKey: .modelID)
+        strength = try c.decodeIfPresent(Double.self, forKey: .strength) ?? 0.8  // wie unter Windows ohne Angabe
     }
 }
 
@@ -531,8 +676,20 @@ struct StudioMedia: Codable, Equatable, Sendable {
     var width: Int?
     var height: Int?
     var fps: Double?
+    /// Bildrate als Paar, wie sie in einem Projekt von Windows steht: So geht sie auch wieder hinaus
+    var fpsPair: [Int]?
 
     enum CodingKeys: String, CodingKey { case kind, duration, audio, width, height, fps }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(kind, forKey: .kind)
+        try c.encodeIfPresent(duration, forKey: .duration)
+        try c.encodeIfPresent(audio, forKey: .audio)
+        try c.encodeIfPresent(width, forKey: .width)
+        try c.encodeIfPresent(height, forKey: .height)
+        if let fpsPair { try c.encode(fpsPair, forKey: .fps) } else { try c.encodeIfPresent(fps, forKey: .fps) }
+    }
 }
 
 extension StudioMedia {
@@ -553,6 +710,7 @@ extension StudioMedia {
         height = int(.height)
         if let pair = try? c.decodeIfPresent([Double].self, forKey: .fps), pair.count == 2, pair[1] > 0 {
             fps = pair[0] / pair[1]
+            if pair.allSatisfy({ $0 == $0.rounded() && abs($0) < 1e9 }) { fpsPair = pair.map { Int($0) } }
         } else {
             fps = try? c.decodeIfPresent(Double.self, forKey: .fps)
         }

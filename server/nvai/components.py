@@ -83,12 +83,15 @@ _RULES: list[tuple[str, str, Any, str, Any, str, Any]] = [
     (r"^minimax_h3_latent_upscaler", "upscaler", lambda: t("Latent-Upscaler für MiniMax H3 (LBH-123-AI)",
                                                           "latent upscaler for MiniMax H3 (LBH-123-AI)"), "Apache-2.0", True,
      "https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler", None),
+    (r"^mel-band-roformer", "separator", "Mel-Band RoFormer (Kimberley Jensen)", "MIT", True,
+     "https://huggingface.co/KimberleyJSN/melbandroformer", None),
 ]
 _COMPILED = [(re.compile(r[0], re.I), r[1:]) for r in _RULES]
 
 _PART = {"text_encoder": lambda: t("Text-Encoder", "text encoder"), "vae": lambda: "VAE",
          "audio_vae": lambda: t("Ton-VAE", "audio VAE"), "vocoder": lambda: "Vocoder", "lora": lambda: "LoRA",
-         "clip_vision": lambda: t("Bild-Encoder", "image encoder"), "upscaler": lambda: "Upscaler"}
+         "clip_vision": lambda: t("Bild-Encoder", "image encoder"), "upscaler": lambda: "Upscaler",
+         "separator": lambda: t("Trennmodell", "separation model")}
 
 
 def _norm(lic: str) -> str:

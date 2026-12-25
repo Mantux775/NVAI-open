@@ -64,7 +64,7 @@ PACKAGES: dict[str, dict[str, Any]] = {
         ("cudart-sd-bin-win-cu12-x64.zip",
          "fe20366827d357c00797eebb58244dddab7fd9a348d70090c3871004c320f38d", 563452046)]},
     # audio.cpp (Apache-2.0) fuer Ton und Stimme ohne CUDA/ROCm, dieselbe Datei wie im Setup; Reparatur und, seit
-    # 1.8.0, das sprechende Foto auf jeder Karte (TalkingHead gibt es ab 0.9.7, talkinghead.ensure_audiocpp)
+    # 1.8.0, das sprechende Foto auf jeder Karte (TalkingHead gibt es ab 0.9.7, audiocpp.ensure_spec)
     # Seit 1.9.9 die portable Fassung: das normale Vulkan-Paket von 0.9.8-mr3 enthält AVX-512 und brach auf einem
     # Ryzen 7 5700X (Zen 3) mit 0xC000001D ab (wie audio.cpp #908); portable wählt die CPU-Befehle zur Laufzeit
     "audio": {"dir": "audiocpp", "exe": "audiocpp_cli.exe", "exe_size": 36844032,

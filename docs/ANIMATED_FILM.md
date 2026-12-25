@@ -175,7 +175,7 @@ The timeline has a lane for each below the pictures.
    voice once: "A warm, calm storyteller, a woman of about fifty, gentle and clear, as if reading a bedtime story."
    Click **Generate** and listen. The same description sounds different every time, so repeat it until you like the
    voice. Or tell the story yourself: under **Voice** choose **record it yourself**, read the suggested text into the
-   microphone and accept it; all sentences are then spoken in your voice.
+   microphone and accept it; all sentences are then spoken in your voice. It stays under **My voices** for your next film.
 2. Add one sentence per scene the same way. Under **Voice** choose **same as scene …** and the first sentence. 3.5 seconds
    carry about ten words.
 3. Right-click the lane **Music** and choose **New scene here**; it gets as long as the film. One sentence is enough:

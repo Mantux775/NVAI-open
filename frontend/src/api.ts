@@ -1,13 +1,14 @@
 // Duenner Typ-Layer ueber die REST-API. Spiegelt server/nvai/schemas.py.
 
 import { decimal, getLang, t } from './i18n'
+import type { Estimate } from './flow/estimate'
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled'
 export type AssetKind = 'image' | 'audio' | 'video' | 'mesh' | 'upload'
 /** 'controlnet' erzeugt nichts eigenstaendig — es ist ein Zusatz zum Bild-Modus. Ebenso 'upscale'
  * (SeedVR2): es schärft beim Restaurieren; 'video_upscale' (RelayVSR, seit 0.5.23) verdoppelt fertige Videos. */
 export type ModelKind = 'image' | 'audio' | 'speech' | 'video' | '3d' | 'controlnet' | 'lora' | 'upscale' | 'interpolate'
-  | 'video_upscale' | 'talking_photo'
+  | 'video_upscale' | 'talking_photo' | 'singing'
 
 /** Eine LoRA beim Generieren: Katalog-ID (kind 'lora') und Stärke. */
 export interface LoraRef {
@@ -653,6 +654,21 @@ export interface ModelSize {
   quality?: 'refine'
 }
 
+/** Wie das Bild einer Szene im Rahmen des Projekts sitzt und was dazu kommt (studio.extend_plan, seit 1.11.0) */
+export interface ExtendPlan {
+  asset_id: string
+  model_id: string
+  model_name: string
+  width: number
+  height: number
+  /** Größe des Bilds im Rahmen */
+  outpaint_fit: [number, number]
+  /** links, oben, rechts, unten */
+  outpaint: [number, number, number, number]
+  /** malt per Referenz weiter (FLUX 3); false: Modell mit Maske, die alte Kante bleibt eher zu sehen */
+  seamless: boolean
+}
+
 export interface ModelFeatures {
   /** Sprecherstimme: Sprachen des Modells (seit 1.9.8 wählt NVAI-open danach das Modell) */
   languages?: string[]
@@ -677,6 +693,9 @@ export interface ModelFeatures {
   mask: boolean | 'reference'
   /** Erweitern: über ein Referenzbild (FLUX 3 u. a.), über eine Maske (Qwen) oder gar nicht. */
   outpaint: 'reference' | 'mask' | null
+  /** Aufbau nach Vorlage (seit 1.11.0, ControlNet): der Zusatz zu diesem Modell, ob er geladen ist und ob SDPose für
+   *  „Haltung“ da ist; false: auf dieser Karte nicht */
+  controlnet?: { model_id: string; installed: boolean; pose: boolean } | false
   hires: boolean
   text_rendering: boolean
   /** Zusätzliche, für dieses Modell empfohlene Formate. */
@@ -975,6 +994,13 @@ export interface ImageParams {
   reference_megapixels?: number | null
   /** Bild über den Rand hinaus erweitern: [links, oben, rechts, unten] in Pixeln */
   outpaint?: number[] | null
+  /** Erweitern: Größe [Breite, Höhe], auf die das Bild vorher kommt (seit 1.11.0) */
+  outpaint_fit?: [number, number] | null
+  /** Aufbau nach Vorlage (seit 1.11.0): das Bild gibt Umrisse, Haltung oder Tiefe vor; Qwen-Image-2512 */
+  controlnet_image_asset_id?: string | null
+  /** canny = Umrisse, pose = Haltung, sketch = dunkle Striche auf hellem Grund, none = fertige Vorlage */
+  controlnet_preprocess?: 'canny' | 'pose' | 'sketch' | 'none'
+  controlnet_strength?: number
   /** Nur FLUX 3: bis zu 10 Referenzbilder, im Prompt "the first image", ... */
   reference_asset_ids?: string[]
   /** Nur FLUX 3: Upsampler an (null = Modellstandard) */
@@ -1045,6 +1071,34 @@ export interface TalkingPhotoParams {
   gestures?: boolean
   seed?: number | null
   project_id?: string | null
+}
+
+/** Gesang mit deiner Stimme (seit 1.11.0, server: SingingRequest): ein Lied, neu gesungen mit der Stimme einer Aufnahme */
+export interface SingingParams {
+  song_asset_id: string
+  voice_asset_id: string
+  start_s?: number
+  end_s?: number | null
+  /** die Datei ist schon reiner Gesang: nichts trennen, keine Begleitung */
+  vocals_only?: boolean
+  pitch?: 'auto' | 'original' | 'octave_down' | 'octave_up'
+  /** best = sechs Durchgänge, je Zeile der sauberste; fast = einer */
+  quality?: 'best' | 'fast'
+  voice_db?: number
+  room?: number
+  stems?: boolean
+  model_id?: string | null
+  project_id?: string | null
+}
+
+/** Was für den Gesang noch fehlt (GET /api/singing) */
+export interface SingingState {
+  missing_gb: number
+  ready: boolean
+  /** laufende Downloads dafür */
+  jobs: Job[]
+  max_seconds: number
+  min_seconds: number
 }
 
 /** Sprachen der Sprecherstimme, jeweils in ihrer eigenen Schreibweise (nur „Automatisch“ übersetzt): Qwen3-TTS und seit
@@ -1877,6 +1931,11 @@ export const api = {
   /** Sprechendes Foto (seit 1.8.0): TalkingHead über audio.cpp, Ergebnis Video (und die Stimme, wenn sie neu ist). */
   talkingPhoto: (p: TalkingPhotoParams) =>
     gpuPost<Job>('/api/generate/talking-photo', p),
+  /** Gesang mit deiner Stimme (seit 1.11.0): das ganze Lied fertig gemischt, mit stems dazu Stimme und Begleitung einzeln */
+  generateSinging: (p: SingingParams) => gpuPost<Job>('/api/generate/singing', p),
+  singing: () => req<SingingState>('/api/singing'),
+  /** das Modell laden (Stimme und Trennung in einem Download) */
+  singingSetup: () => req<Job[]>('/api/singing/setup', { method: 'POST' }),
   /** Video hochskalieren (seit 0.5.23): RelayVSR verdoppelt Breite und Höhe, Ton und Bildrate bleiben. */
   upscaleVideo: (p: { asset_id: string; detail?: number; model_id?: string | null; project_id?: string | null }) =>
     gpuPost<Job>('/api/video/upscale', p),
@@ -1889,12 +1948,12 @@ export const api = {
   vhsProcess: (p: VhsParams) => gpuPost<Job>('/api/vhs/process', p),
 
   /** Bild-Upload als Quelle für Bild→3D. Kein JSON — FormData. `folder`: ein Projektordner (Material im Studio). */
-  /** recorded (seit 1.10.1): vorgelesener Text und Sprache einer Stimmaufnahme aus dem Rekorder */
-  upload: async (file: File, folder?: string, recorded?: { said: string; language: string }) => {
+  /** recorded (seit 1.10.1): vorgelesener Text und Sprache einer Stimmaufnahme aus dem Rekorder, dazu ihr Name unter „Meine Stimmen“ */
+  upload: async (file: File, folder?: string, recorded?: { said: string; language: string; name?: string }) => {
     const fd = new FormData()
     fd.append('file', file)
     if (folder) fd.append('folder', folder)
-    if (recorded) { fd.append('said', recorded.said); fd.append('language', recorded.language) }
+    if (recorded) { fd.append('said', recorded.said); fd.append('language', recorded.language); fd.append('voice_name', recorded.name ?? '') }
     // Content-Type setzt der Browser selbst (multipart mit Boundary), die Sprache nicht.
     const res = await call('/api/upload', {
       method: 'POST',
@@ -1920,8 +1979,13 @@ export const api = {
    * in einem Ordner ('' = oberste Ebene). Ohne `gone` nur, was noch als Datei da ist (seit 1.9.16) */
   assetPage: (opts: { media: 'all' | 'image' | 'video' | 'audio'; q?: string; folder?: string; limit: number; offset: number; gone?: boolean }) =>
     req<Asset[]>(`/api/assets?media=${opts.media}&limit=${opts.limit}&offset=${opts.offset}${opts.gone ? '' : '&present=true'}${opts.q ? `&q=${encodeURIComponent(opts.q)}` : ''}${opts.folder !== undefined ? `&folder=${encodeURIComponent(opts.folder)}` : ''}`),
-  /** Selbst aufgenommene Stimmen, neueste zuerst (seit 1.10.1) */
-  ownVoices: () => req<Asset[]>('/api/assets?media=audio&recorded=true&present=true&limit=60'),
+  /** „Meine Stimmen“ (seit 1.11.0, components/myVoices.tsx): eigene Stimmen für alle Projekte */
+  ownVoices: () => req<Asset[]>('/api/assets?media=audio&folder=Stimmen&present=true&limit=500'),
+  keepVoice: (body: { asset_id: string; name?: string; said?: string; language?: string }) =>
+    req<MyVoice>('/api/voices', { method: 'POST', body: JSON.stringify(body) }),
+  changeVoice: (id: string, body: { name?: string; said?: string; language?: string }) =>
+    req<MyVoice>(`/api/voices/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteVoice: (id: string) => req<{ ok: boolean; freed_mb: number }>(`/api/voices/${id}`, { method: 'DELETE' }),
   /** Die Projektordner (seit 0.5.15) */
   assetFolders: () => req<AssetFolder[]>('/api/folders'),
   /** Einen Projektordner im Explorer öffnen (nur auf dem Rechner mit NVAI-open) */
@@ -1961,6 +2025,10 @@ export const api = {
     cast?: boolean
   } = {}) =>
     req<Job>(`/api/studio/projects/${id}/scenes/${sceneId}/start-image`, { method: 'POST', body: JSON.stringify(own) }),
+  /** Bild einer Szene erweitern (seit 1.11.0): Startbild bzw. Take, im Format des Projekts; dry rechnet nur Plan und Zeit */
+  studioExtend: (id: string, sceneId: string, body: { asset_id?: string; scale?: number; x?: number; y?: number; prompt?: string; dry?: boolean }) =>
+    req<{ plan: ExtendPlan; estimate?: Estimate; job?: Job }>(`/api/studio/projects/${id}/scenes/${sceneId}/extend`,
+      { method: 'POST', body: JSON.stringify(body) }),
   /** Fassung in anderem Format (seit 1.9.5): neues Projekt, Startbilder als Ausschnitte der abgenommenen Startbilder */
   studioReformat: (id: string, format: string, name = '') =>
     req<{ project: string; name: string; width: number; height: number; scenes: number }>(
@@ -1989,6 +2057,11 @@ export const api = {
   /** Prompt für das Hauptbild einer Figur, die noch keine Karte hat (Entwürfe des Assistenten, seit 1.9.16) */
   /** Charakterkarten aller Projekte, das zuletzt geänderte zuerst (seit 1.10.0) */
   studioCards: () => req<StudioCardRow[]>('/api/studio/cards'),
+  /** Gelöschte Karten, bis einen Tag danach (seit 1.11.0); zurück kommt eine mit dem Befehl character.restore */
+  studioDeletedCards: () => req<StudioDeletedCard[]>('/api/studio/cards/deleted'),
+  studioDeleteCardForever: (project: string, id: string, pictures: boolean) =>
+    req<{ ok: boolean; pictures: number; kept: number; freed_mb: number }>(
+      `/api/studio/cards/deleted/${encodeURIComponent(project)}/${encodeURIComponent(id)}?pictures=${pictures}`, { method: 'DELETE' }),
   /** Was „+ Figur aus LoRA“ einträgt, vor dem Anlegen */
   studioLoraFigure: (id: string) =>
     req<{ model_id: string; name: string; description: string; picture: boolean }>(`/api/studio/lora-figure/${encodeURIComponent(id)}`),
@@ -2167,6 +2240,8 @@ export type ServerEvent =
   | { type: 'job.dismissed'; job_id: string }
   | StudioChangedEvent
   | { type: 'assets.changed' }
+  /** „Meine Stimmen“ geändert (seit 1.11.0) */
+  | { type: 'voices.changed' }
   /** LoRA hinzugefügt, zugeordnet oder gelöscht (auch per MCP): Modelllisten neu laden */
   | { type: 'models.changed' }
   /** LoRA erstellen/Bearbeiten: Datensatz oder Training geändert (neue Bilder, Zwischenstände, Probebilder) */
@@ -2265,6 +2340,7 @@ export const KIND_LABEL: Record<ModelKind, string> = {
   interpolate: t('Zwischenbilder', 'Frame interpolation'),
   video_upscale: t('Video hochskalieren', 'Upscale video'),
   talking_photo: t('Sprechendes Foto', 'Talking photo'),
+  singing: t('Gesang', 'Singing'),
 }
 
 /** Anzeigenamen der LoRA-Basen (server: loras.BASES). */
@@ -2362,7 +2438,9 @@ export interface StudioScene {
   jobs: string[]
   /** „Startbild erzeugen“ (seit 1.9.16 am Projekt statt am Fenster): laufender oder letzter Auftrag; der Server setzt die
    *  bessere Variante ein (picked), wenn inzwischen kein anderes Bild gewählt wurde */
-  start_run?: { token: string; job?: string; before: string | null; done?: boolean; variants?: string[]; picked?: string; error?: string }
+  start_run?: { token: string; job?: string; before: string | null; done?: boolean; variants?: string[]; picked?: string; error?: string
+    /** „extend“ (seit 1.11.0): das Startbild wird erweitert statt neu erzeugt */
+    kind?: 'extend' }
   /** alle je für diese Szene erzeugten Startbilder, für ihre Namen in Material und Aufträgen */
   start_made?: string[]
   error: string | null
@@ -2635,6 +2713,8 @@ export interface StudioProject {
     made?: ClipMade
     /** im Rekorder gesprochen (seit 1.10.1): vorgelesener Text, Sprache, Zeitpunkt */
     recorded?: { said: string; language: string; at?: number }
+    /** Kopie dieser eigenen Stimme (seit 1.11.0) */
+    voice_id?: string
   }>
   tps: number
   edit_duration: number
@@ -2723,6 +2803,23 @@ export interface StudioCardOrigin { id: string; name: string; kind: CastKind; as
 export type CastKind = 'person' | 'vehicle' | 'prop' | 'group'
 
 /** Karte aus einem beliebigen Projekt (seit 1.10.0, GET /api/studio/cards) */
+export interface StudioDeletedCard {
+  project: string
+  project_name: string
+  project_exists: boolean
+  folder: string
+  id: string
+  name: string
+  kind: CastKind
+  asset_id: string | null
+  url: string | null
+  /** für sie erzeugte Bilder, die es noch gibt */
+  pictures: number
+  scenes: number
+  deleted_at: number
+  expires_at: number
+}
+
 export interface StudioCardRow {
   project: string
   project_name: string
@@ -2775,6 +2872,9 @@ export interface StudioText {
 }
 
 /** Eigene Vorlage eines Textblocks: alles außer Text und Zeit */
+/** Eigene Stimme (GET /api/voices, seit 1.11.0) */
+export interface MyVoice { id: string; name: string; url: string; said: string; language: string; seconds?: number | null; created_at: number }
+
 export interface TextPresetRow { id: string; name: string; look: Partial<StudioText> }
 
 export interface StudioFonts {

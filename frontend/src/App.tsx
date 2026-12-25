@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { useEventLine } from './eventLine'
+import { myVoicesChanged } from './components/myVoices'
 import { api, connectEvents, pageOutdated, ServerGoneError, type Health, type SelectionBrief, type ServerEvent, type StudioChangedEvent, type UpdateInfo } from './api'
 import { GpuChip } from './components/GpuChip'
 import { VramChip } from './components/VramChip'
@@ -196,6 +197,7 @@ export function App() {
         refreshRounds()
         setShownRound((cur) => (cur === e.id ? null : cur))
       } else if (e.type === 'assets.changed') setAssetsVersion((v) => v + 1)
+      else if (e.type === 'voices.changed') myVoicesChanged()
       else if (e.type === 'models.changed') setModelsVersion((v) => v + 1)
       else if (e.type !== 'ping') passEvent(e)
     }, () => {
@@ -206,6 +208,7 @@ export function App() {
       refreshRounds()
       setAssetsVersion((v) => v + 1)
       setModelsVersion((v) => v + 1)
+      myVoicesChanged()
       api.version().then(setVersions).catch(() => {})
       pageOutdated().then(setOutdated).catch(() => {})
       window.dispatchEvent(new Event('nvai-reconnected'))

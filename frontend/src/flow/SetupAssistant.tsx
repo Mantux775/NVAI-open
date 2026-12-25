@@ -43,7 +43,7 @@ export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, 
   // Neue Zusätze für vorhandene Modelle (seit 1.9.15) sind vorgewählt; hier stehen die abgewählten
   const [noUpgrade, setNoUpgrade] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
-  const [test, setTest] = useState<{ state: 'running' | 'done' | 'error'; seconds?: number; text?: string } | null>(null)
+  const [test, setTest] = useState<{ state: 'running' | 'done' | 'error'; seconds?: number; text?: string; image?: string } | null>(null)
   const saved = useRef(false)
   const dataRef = useRef<SetupData | null>(null)
   dataRef.current = data
@@ -170,7 +170,9 @@ export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, 
         const j = await api.job(job.id)
         if (j.status === 'done') {
           const secs = j.started_at && j.finished_at ? j.finished_at - j.started_at : (Date.now() - t0) / 1000
-          setTest({ state: 'done', seconds: secs })
+          // Das Bild gehört dazu (seit 1.11.0): Man sieht, dass es wirklich etwas geworden ist
+          const image = await api.jobAssets(job.id).then((l) => l.find((x) => x.kind === 'image')?.url).catch(() => undefined)
+          if (alive.current) setTest({ state: 'done', seconds: secs, image })
           return
         }
         if (j.status === 'error' || j.status === 'cancelled') {
@@ -371,6 +373,7 @@ export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, 
                   </span>
                 )}
                 {test?.state === 'error' && <span className="error small">{test.text}</span>}
+                {test?.image && <img className="setup-test-img" src={test.image} alt={t('Das Testbild', 'The test picture')} />}
               </div>
             )}
             <div className="flow-row" style={{ justifyContent: 'flex-end' }}>

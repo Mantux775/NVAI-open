@@ -64,6 +64,7 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `generate_audio` | Sound effect or music → file paths |
 | `generate_speech` | Spoken text with a described voice (Qwen3-TTS) or a voice taken over from a recording (Chatterbox, 19 languages incl. Turkish, several rated takes, since 1.9.8) → WAV paths |
 | `talking_photo` | Portrait photo + a recording or a text (spoken by the narrator voice first) → the photo speaks: lips, head and blinking with TalkingHead (since 1.8.0) |
+| `sing_with_voice` | An existing song sung again with the voice from a recording (SoulX-Singer, any card, since 1.11.0): melody, lyrics and backing stay; a section or the whole song → FLAC |
 | `generate_video` | Clip → file paths; `wait=False` returns the `job_id` at once |
 | `finalize_video` | Finishes a draft into exactly this clip (since 1.10.0, `generate_video(draft=True)`; LTX-2.5, MiniMax H3). On a finished MiniMax "Best picture" clip: one finer second pass with NVIDIA's original settings (since 1.9.15; 5.2 s in about 4:20 min), for the takes the user keeps |
 | `job_status` | State of a job; `wait_s` up to 600 waits for it; once done, the same result as the `generate_*` call |
@@ -77,10 +78,11 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `edit_video` | Video → clothes/objects/look changed (`mode="restyle"`), posture changed (`pose_edit`) or the movement performed by another person (`motion`, `image_asset_id`); FLUX 3 rebuilds frame 0, LTX-2.5 recomputes the clip following the original poses (SDPose + Union-Control), sound kept ([VIDEO_SWAP.md](VIDEO_SWAP.md)) |
 | `reference_stills` | Video → stills of the person as reference images (since 1.9.14, CPU only): sharp frames with a clearly visible face, different in time, head turn and framing, the best frontal one first. For MiniMax H3 Reference the look then comes from the video and the motion from the prompt (a guide video, `<Video 1>`, hands over the motion instead); address all stills as the same person |
 | `studio_start_image` | The start image of a Studio video scene like "Generate start image" (since 1.9.1): two variants; the scene's character cards (`params.characters`, `params.cast_views`) go in with their descriptions, painted by the model that keeps most of them: their LoRA in Qwen-Image-2512, or their pictures as references in FLUX 3 (since 1.9.15); the variant with the clean, larger face becomes `params.image_asset_id`, and every variant comes back with its measured face sizes. A scene that goes on in the same room: `params.same_place: true` (since 1.10.1) paints it from the last frame of the scene before (same room, camera and light) and adds only the cards not in it yet; two at 1920 × 1088 took ~100 s instead of ~240 s with eight card pictures (RTX 5060 Ti 16 GB) |
+| `studio_extend_image` | The picture of a Studio scene beyond its edges until it fills the project's format (since 1.11.0): a portrait photo becomes a wide start image, the photo itself stays pixel for pixel (only a picture with a margin of its own, such as paper around a watercolor, is painted anew as a whole: crop it first). `scale`, `x`, `y` place it in the frame, `dry=True` returns the plan and the time |
 | `greenscreen` | A recording in front of green or blue (image or video) keyed onto a background (generated from `background_prompt`, or an image or video) with the light matched; CPU only, no AI on the face (since 1.9.3). `output="image"`: a start image for LTX-2.5 with the recording as `audio_asset_id`; `output="video"`: the whole clip keyed, its sound kept (exact likeness); `output="ripple"` (MiniMax H3, since 1.9.4): the composite of the frame at `time_s` carried over 3 or 5 s of the clip (`duration_s`), the scene's light on the person, motion, timing and sound kept, 1 MP, about 11 min per 5 s on an RTX 5060 Ti, H3 license. Check hair edges with `view_asset` |
 | `studio_transcribe` | Subtitles from the original recording of a Studio clip (since 1.9.3): Whisper large-v3 from the Audio area, any language (`"tr"`, `"auto"` …), every sentence with its own timing on the subtitle text track (burned in) and in the SRT; the sound stays unchanged; check and correct the text with the user |
 | `studio_social_package` | Versions of a finished Studio edit for TikTok, Instagram and Facebook (since 1.9.1): one export per needed format (1080 × 1920, 1080 × 1350, 1920 × 1080 for `facebook_video`), `fit` blur/fill/fit for a film of another shape, texts inside each platform's safe area, `subtitles` puts the spoken lines on a text track first (`text.subtitles`), a post text with hashtags from the local language model in the chosen language, a package with an approval flag. Never posts; only the user approves |
-| `recompute_face` | Image or video + the person's original photo → the face redrawn from the photo (FLUX 3), in a video tracked onto the head in every frame; for clips without speech. `method="video"` (1.8.7): LTX-2.5 recomputes the face crop with the clip's own sound, for clips with speech, no photo |
+| `recompute_face` | Image or video + the person's original photo → the face redrawn from the photo (FLUX 3), in a video tracked onto the head in every frame; for clips without speech. `method="video"` (1.8.7): LTX-2.5 redraws the mouth to the clip's own sound, for clips with speech, no photo |
 | `restore_product_text` | Video + a sharp picture of the product → the melted product print replaced by the real one (CPU only, since 2 Dec 2026) |
 | `list_assets` / `delete_asset` / `clear_history` | History |
 | `view_asset` | Shows an image or frames of a video as pictures in the reply: check every result yourself |
@@ -203,6 +205,7 @@ English page (since 1.7.0).
 | A recognizable person in video | start image with FLUX 3 from a frontal, sharp reference, face 250 px or more, few extras, an end image or `loop=True`, no extending; most faithful: the real photo outpainted to the video size | face similarity 0.80–1.0 over 5 s with start = end image, 0.29–0.44 with the start image only |
 | Hands in a video with an end image | keep the hands visible in start and end image (at the sides, clasped, holding something); no hands going into pockets during the clip | in a test with real start and end frames (LTX-2.5, 704 × 1280) the hand going into a trouser pocket left the trousers shifted and oddly creased |
 | A small face in video (under ~150 px) | closer framing; or a draft, then the final size with the same seed (MiniMax H3 1920 × 1088, on 16 GB up to 7.3 s in one pass with tela and about 3 s in ComfyUI, LTX-2.5 1080p DFR); or `recompute_face` with the original photo, for clips without speech ([EYE_CORRECTION.md](EYE_CORRECTION.md)) | at 1344 × 768 a 105 px face lost its pupils from the first frame on with every seed (32 px per token); at 1920 × 1088 they stayed; recomputed, the pupils were clean in every frame (3 s in 75 s); upscaling only sharpened the holes |
+| Mushy or merged teeth in a clip with speech (face 150 px or more) | `recompute_face(asset_id, method="video")`: since 1.11.0 the mouth is redrawn completely; look at twelve frames in a row and run it again if a tooth is off | four speaking faces of 190–372 px: clean rows of teeth, beard, skin and eyes as before; about 2.5 min for 5 s; the gentle pass before 1.11.0 helped only a little |
 | Rain, snow or smoke from the very first frame | put it into the start image first (FLUX 3 edit, quote the sign's text in the prompt), then animate without a loop; name it "from the first moment to the last" | LTX-2.5 keeps frame 0 exactly: with a dry start image the rain only built up after the first frames, and a loop ended on the dry image again; with rain in the start image it fell for all 5 s (2 of 2 seeds), the text stayed letter-perfect (4 of 4 edits) and sharp while the camera pushed in |
 | Double eyes in a crossfade between two clips of the same person | Studio: right-click the incoming clip → "Align heads in the crossfade" (`clip.align_faces`); by hand: scale only the outgoing clip's tail (`scale_keys` after its end, 1.00 → ~1.03) with the anchor at the frame edge at eye height | the heads drifted apart in the 0.4 s dissolve (one +15 px right, the other −25 px left) while the size differed only ~4 %; eye centres 22 → 3 px apart. Measure sizes by the eye distance: face boxes said 26 % because of the caps |
 | A face from a photo in a new scene on the Mac | FLUX.2 Klein 4B with the photo in `reference_asset_ids` (not `image_asset_id`); name gender, age and hair, describe the new scene, no "keep … exactly" | a woman as ship captain: a man in 2 of 2 without the description, herself in 12 of 12 with it |
@@ -219,6 +222,7 @@ English page (since 1.7.0).
 | Is the GPU free? | `health()` and its `gpu_busy` before any GPU work; tell the user about other programs and ask | a browser tab playing video (video decoder 4.7 %, 3D 4 %) was enough to halve LTX-2.5 earlier; a resting AI worker of another project held 0.23 GB during a comparison |
 | Kandinsky 6 (NVIDIA; sound non-commercial, video VAE not licensed in the EU) | Pro when LTX-2.5 misses the action; picture in the prompt with spoken words as `<S>…<E>`, the sound in `audio_prompt` with loud sources named; a start image in the video format | Pro kept action and face, about 9 min for 5 s at 864 × 480 with the preselected INT8 attention, black bars without a start image; Lite about 5 min, objects fell apart |
 | Sound effects / music | Stable Audio Open / Stable Audio 3 Medium | describe the sound for effects; music as one sentence with BPM, up to 5 minutes, no vocals |
+| A song in the user's own voice | `sing_with_voice(song_asset_id, voice_asset_id, start_s=…, end_s=…)`: 30 s first, then the whole song; one lead voice, a spoken sample of 10–20 s, the pitch of the song (default); loudness and room (`voice_db`, `room`) afterwards | six passes, the cleanest per line: 30 s in ~110 s, 153 s in ~6.5 min on an RTX 5060 Ti; a speech recognizer got as many words out of the mix as out of the original |
 | Narrator voice, one speaker over many lines | `generate_speech` with `voice` (one sentence: gender, age, pitch, pace, mood) for the first line, then that line as `voice_asset_id` with its exact text as `voice_text`; Studio: `voice_from` | lines taken over stayed at 0.99 similarity to the reference, another seed of the same description 0.97–0.98; the same "deep male voice" description gave 102–175 Hz depending on the seed |
 | A real person's voice, any of 19 languages (Turkish, Dutch, Polish, Arabic, Hindi … and German, English) | `generate_speech(text, voice_asset_id=<a recording of the person: audio or video, ideally 8–10 s of continuous speech>, language=…)`; leave `model_id` empty (Chatterbox is picked), takes 3 (default), `exaggeration` 0.5 calm / 0.7 tense with `cfg_weight` 0.3; then the chosen take as `audio_asset_id` of the video | a real Turkish voice 0.92–0.96 similar (WavLM-SV; his own recordings among each other 0.93–0.99, the voice LTX-2.5 invented 0.76); the same voice in English and German 0.90–0.96 with Chatterbox, 0.47–0.95 with Qwen3-TTS; wrong words (names) caught by the Whisper check |
 | A photo that speaks | `talking_photo(image_asset_id, text=…, voice=…)` or with `audio_asset_id`; one face from the front, mouth closed; `quality="fast"` for drafts | TalkingHead through audio.cpp/Vulkan on any card: 7.8 s of German speech in 42 s (exact) or 17 s (fast) on an RTX 5060 Ti; trained on English and Nepali; with other languages the user judges the lips |
@@ -242,6 +246,7 @@ Measured on an RTX 5060 Ti 16 GB (PCIe 4.0 x8) with a Ryzen 7 5700X and 64 GB of
 | Sound effect 6 s / music 60 s / 300 s | Stable Audio Open / Stable Audio 3 | ~12 s / 9–12 s / ~64 s |
 | Speech 5.8 s / voice taken over 3 s (first job of a session +20–65 s loading) | Qwen3-TTS 1.7B | ~2.3 s / ~2 s |
 | A line from a recording, per take (first job +11 s loading, Whisper check +~15 s once) | Chatterbox Multilingual V3 | ~5 s per 3 s of speech; 3 takes with rating ~60 s cold, ~20 s warm |
+| A song sung in another voice: 30 s / 153 s (six passes) / 153 s with one pass / only loudness or room changed | SoulX-Singer SVC | ~110 s / ~6.5 min / ~2 min / ~8 s |
 | Video with sound 1280 × 704, 5 s; with a start image (INT8 attention) | LTX-2.5 NVFP4 | ~76 s; ~86 s |
 | Start and end image 5 s / loop 4 s, 1280 × 704 | LTX-2.5 NVFP4 | ~104 s / ~78 s |
 | Video 1920 × 1088, 5 s, standard / DFR (INT8 attention) | LTX-2.5 NVFP4 | ~160 s / ~240 s |
@@ -413,7 +418,8 @@ instead of four calls.
 | `reference_asset_ids` | FLUX 3: change an almost-right image in a targeted way |
 | `image_asset_id` + `denoise` | other models: refine an almost-right image (0.3 gentle, 0.5 clear). Leave the seed free: the seed of the source image puts the same noise on it twice and gave a grainy sky and frayed edges, so since 1.10.0 NVAI-open then counts on by 1000 (`meta.seed` tells which was used) |
 | `mask_asset_id` + `denoise=1.0` | regenerate one area (white = new). Qwen replaced lettering cleanly; FLUX 3 fills through a greyed reference (`features.mask == "reference"`): good for removing and adding, to change something already there edit with a reference instead |
-| `outpaint=[left, top, right, bottom]` | extend an image: models with `features.outpaint == "reference"` (FLUX 3) first; the mask way of Qwen gave a hard edge |
+| `outpaint=[left, top, right, bottom]` | extend an image: models with `features.outpaint == "reference"` (FLUX 3) first; the mask way of Qwen gave a hard edge. `outpaint_fit=[width, height]` (since 1.11.0) scales the picture first |
+| `controlnet_image_asset_id` + `controlnet_preprocess` | structure from a template (since 1.11.0): `canny` (outlines), `pose`, `sketch`, `none` (depth map, lines, stick figures). Only Qwen-Image-2512 with the add-on `qwen-image-2512-controlnet` (3.5 GB); leave `controlnet_strength` empty: 0.5 for a sketch (at 0.8 it looks flat and cut out), 0.8 for the others, as measured; about 2 minutes on an RTX 5060 Ti; no reference pictures beside it |
 | `batch_size=4` | whenever you want to choose |
 
 **What doesn't help:** "bad anatomy, extra fingers" in the negative prompt, raising CFG (burnt colors, not better
@@ -421,8 +427,8 @@ shapes), the `karras` or `exponential` scheduler (more deformations), more steps
 structure).
 
 **Historical vehicles:** no model knows the silhouette of a Panzer IV; two seeds gave two different invented vehicles.
-More seeds do not help here, tell the user. Accuracy would need a template and a ControlNet, and none is built in;
-reference images fix the content, not the shape.
+More seeds do not help here, tell the user. The shape has to come from a photo or drawing of that vehicle
+(`controlnet_image_asset_id`, since 1.11.0); reference images fix the content, not the shape.
 
 **New in the catalog (since 1.10.0):** `realvisxl-v5` (photos of people on every card from 8 GB, also through Vulkan;
 "photo of …", 50 steps preselected, ~21 s at 832 × 1216; with 28 steps one hand in three pictures was deformed) and
@@ -473,8 +479,8 @@ What FLUX 3 computes falls under the FLUX Kommunity License; SeedVR2 output is f
  slowly building tension over a steady march rhythm. BPM: 90."
 ```
 
-Every audio output goes through NVAI-open's limiter (−1 dBFS; video sound −2.5 dBFS). There is no model for songs with
-vocals. Normalize before putting a track into a video (−14 LUFS); the Studio export does that itself.
+Every audio output goes through NVAI-open's limiter (−1 dBFS; video sound −2.5 dBFS). There is no model that writes
+songs with vocals (an existing song in another voice: see Singing). Normalize before putting a track into a video (−14 LUFS); the Studio export does that itself.
 
 ### Audio area: separate, denoise, remove one sound (since 17 Nov 2026)
 
@@ -550,8 +556,9 @@ For a video of a real person, speak the lines first, let the user pick a take, t
 - **Describe it** in `voice`, one sentence: gender, age, pitch, pace, mood ("a calm, deep male voice, about fifty, warm
   and slightly rough"). The same description sounds different per seed: measured median pitch 102–132 Hz with seeds
   1–3 and 175 Hz with seed 7. Make a few takes and let the user pick.
-- **Take it over** with `voice_asset_id` (audio, video or upload; the first 20 s, 3 s are enough) and `voice_text` = the
-  exact words of that recording; without `voice_text` only the sound of the voice is used. Only recordings whose
+- **Take it over** with `voice_asset_id` (audio, video or upload; 3 s are enough, up to 32 s count) and `voice_text` = the
+  exact words of that recording; without `voice_text` only the sound of the voice is used (first 20 s). A longer sample is
+  not more similar (4.5, 8.8, 13.8 and 26.3 s: 0.93–0.94 each), but steadier: the pitch varied 12, 9, 8 and 6 Hz between lines. Only recordings whose
   speakers agreed.
 - **The words must match the recording** (checked once per recording since 1.10.1; before, words missing at the end of the
   recording were spoken in front of your line). `meta.voice_reference` of the take says what happened: `text` = they match;
@@ -561,9 +568,12 @@ For a video of a real person, speak the lines first, let the user pick a take, t
 
 **The user's own voice** (since 1.10.1): Generate → Speech, a voice scene, a character and the assistant have "record it
 yourself": spoken language, microphone, a suggested text to read. You cannot record for the user; ask them to do it there.
-The file lies in the project folder (or the history) and carries `meta.recorded = {said, language}`, so `voice_text` is
-filled in by itself; `GET /api/assets?recorded=true` lists all of them. `accent` works on `generate_speech`,
-`talking_photo`, voice scenes (`params.accent`) and characters:
+Every voice they keep stands under "My voices" for all projects (since 1.11.0; 1.10.1 kept it in the project):
+`list_assets(kind="voice")` or `GET /api/voices` → `[{id, name, url, filename, said, language, seconds}]`. Pass the id as
+`voice_asset_id`; `voice_text` is filled in by itself from `meta.recorded = {said, language}`, and a Studio project puts its
+own copy into its folder. `POST /api/voices {asset_id, name, said, language}` keeps an uploaded recording or a take there,
+`PATCH /api/voices/{id}` renames, `DELETE /api/voices/{id}` removes it (projects keep their copy); delete only when the
+user asks. `accent` works on `generate_speech`, `talking_photo`, voice scenes (`params.accent`) and characters:
 
 - `"keep"` (default): speaks the way they do in the recording. If the recording is in the language of the text, Qwen3-TTS
   speaks with its words (measured with four strong accents in English: the accent stays, 0.93–0.97 similar). Chatterbox
@@ -603,6 +613,32 @@ audio.cpp and Vulkan on every card, without ComfyUI; audio.cpp (58 MB) loads its
   photos, compare with the original.
   Step by step for people: [TALKING_PHOTO.md](TALKING_PHOTO.md).
 
+### Singing: an existing song in another voice (since 1.11.0)
+
+`sing_with_voice(song_asset_id, voice_asset_id)` (or `song_path`, `voice_path`) separates vocals and backing, takes reverb and
+echo off the vocals, gives them the voice of the recording (SoulX-Singer SVC, Apache-2.0, through audio.cpp and Vulkan on any
+card), renders six passes, keeps the cleanest one for every line and mixes the song again at its old loudness. Melody, lyrics,
+phrasing and backing stay. It writes no songs.
+
+- **Before the first run:** it needs one download of 2.1 GB (voice model and separation). Without it the answer is
+  `needs_download`; ask the user, then call again with `download_missing=True` and wait for the jobs it returns.
+- **Voice:** one of the user's own voices (`list_assets(kind="voice")`) or a recording, spoken is enough, 10 to 20 s, one
+  person, a quiet room. Only voices whose owners agreed.
+- **Order of work:** a section of 30 s with singing first (`start_s`, `end_s`), let the user compare it with the original (you
+  cannot hear), then the whole song. Too quiet or too much echo: the same call with another `voice_db` or `room`; the passes are
+  kept, so it takes about 8 s. A line sounds odd or strained: `pitch` `"octave_down"` or `"octave_up"` (default `"original"`; other
+  distances would not fit the backing).
+- **Limits:** one lead voice; choirs and second voices come out unclean. Checked with one English song; the maker names Chinese,
+  English and Cantonese. At most 10 minutes per job.
+- **Studio:** with `project_id` the song lands in the project folder; lay it on A1 like any song, or use it with `studio_song`
+  for a music video. `stems=True` also gives the voice and the backing alone, for a cut of your own.
+- **Measured** on an RTX 5060 Ti: 30 s in about 110 s, 153 s in about 6.5 min, one pass (`quality="fast"`) in a good 2 min;
+  2.4 GB of graphics memory plus 0.018 GB per second of song, longer songs are cut at quiet places when the card has less.
+  Without CUDA and ROCm the processor separates: 3.5 s per second of song, once per song.
+- `singing.mark` in the answer: how far the chosen lines are from the melody, smaller is cleaner; about 0.2 to 0.35 is normal.
+  Publishing needs the rights to the song, and it has to be labelled as AI-made.
+  Step by step for people: [SINGING.md](SINGING.md).
+
 ## Video
 
 ### LTX-2.5, the first choice
@@ -611,7 +647,7 @@ audio.cpp and Vulkan on every card, without ComfyUI; audio.cpp (58 MB) loads its
 `ltx25-distilled-int8` (RTX 20, and cards with 24 GB); `list_models` marks the right one as recommended. Picture and
 sound in one pass, MP4. W4A8 keeps 4-bit weights and computes with INT8 kernels: on an RTX 5060 Ti as fast as NVFP4
 (720p 60 instead of 62 s, 1080p 170 instead of 172 s) with an equivalent picture and 4.5 GB less system memory.
-LTX-2 Community License, free below US$10 million revenue. `fps=24`, sizes from `features.sizes` (multiples of 64;
+LTX-2.x Community License, free below US$10 million annual revenue; label published clips as AI-generated. `fps=24`, sizes from `features.sizes` (multiples of 64;
 1280 × 704 is 720p, 1920 × 1088 is 1080p), frames 8n+1 (97 = 4 s, 121 = 5 s, up to 481 = 20 s). Prefer the higher
 quality and say what it costs: 1920 × 1088 takes about twice as long as 1280 × 704, `quality="dfr"` about one and a half
 times that. On 16 GB a 1080p clip with DFR may be up to about 8.5 s long (8 s took 522 s; 10 s did not fit);
@@ -639,7 +675,10 @@ negated: "does not reach into the bucket" was ignored twice.
   48 fps.
 - `auto_duration=True`: the model picks the length from the action. `audio_asset_id`: the picture follows a given sound
   (at most 20 s), which stays unchanged in the MP4. The length is rounded up to the frame grid and the rest is
-  silence, so a spoken line is never cut; in the Studio a speaking clip fills its whole scene.
+  silence, so a spoken line is never cut; in the Studio a speaking clip fills its whole scene. LTX-2.5 moves the lips
+  0.09–0.25 s before a given sound, on every card and with every seed; since 1.11.0 it therefore hears a later copy
+  (`lip_delay_ms`, leave it empty) while the clip keeps the original sound. Made with an older version? Move the sound
+  5 frames earlier in the edit.
 - `motion_speed` below 1: real slow motion only with the Slow Motion LoRA (spray fell over 5 s instead of 1.5 s).
 - Several shots in one clip: write each cut out in prose ("A hard cut transitions to a close-up of …", 2–4 shots);
   `expand_prompt(target="video_multishot")` writes that form.
@@ -745,15 +784,18 @@ the photo (Person from a photo, start image, Studio still); `GET /api/assets/{id
 **Recompute the face with sound** (since 1.8.7) for mushy teeth and restless mouths in a clip with speech (it does
 not repair broken eyes: tested on a face of 89 to 124 px, LTX-2.5 turned the blurry eyes into half-closed lids, also
 at sigma 0.85 and full opacity; broken eyes need `recompute_face` with the original photo): `recompute_face(asset_id, method="video")` (REST the same with `"method": "video"`, Studio body
-`{"scene_id", "method": "video", "region"}`), no photo. A steady crop of the face (tracked with YuNet, smoothed, 2× the
-face for large faces, 3× for small ones, 768 or 1024 px) is encoded with the LTX-2.5 VAE, the clip's own sound is encoded
-and frozen next to it, and LTX-2.5 runs two steps from sigma 0.725 with the clip's prompt (uploads get a neutral one).
-The sound keeps the lips on the words. `region="auto"` pastes back only the mouth for faces of 150 px and more and the
-whole face (brows to chin) for smaller ones. Measured on the captain (face 377 px in 1920 × 1088, crop 1024): the whole
-face recomputed looked soft and "made up" and at sigma 0.85 the eyes broke, but only the mouth gave clean teeth at 3.5 s
-and 3.75 s with eyes and skin unchanged; 5 s took about 2 min (crop ~20 s, LTX ~80 s, paste ~25 s). Always show the user
-both versions: for the captain the user still kept the original. Crop and track stay in `<data>/face_pass/<job>` for
-later use.
+`{"scene_id", "method": "video", "region"}`), no photo. A steady crop of the face (tracked with YuNet, smoothed) is encoded
+with the LTX-2.5 VAE, the clip's own sound is encoded and frozen next to it, so the lips stay on the words.
+`region="auto"`: from a face of 150 px on **the mouth is redrawn** (since 1.11.0): a tight crop (1.4× the face, up to
+1024 px, smaller for long clips and on cards below 16 GB), a mask over lips, teeth and the inside of the mouth (about 9 %
+of the crop, open only while the mouth moves), and all eight steps from full noise with a short prompt that describes the
+teeth and carries the spoken words; everything outside the mask stays original, the lips are matched to the clip's
+color. Smaller faces get the whole face (brows to chin) with two steps from sigma 0.725, as before. Measured on four
+speaking faces of 190 to 372 px: mushy or merged teeth became clean separate rows, beard, skin and eyes stayed; 5 s took
+about 2.5 min (crop 10 s, LTX 115 s, paste 23 s), 6 s about 3 min. The gentle pass of 1.8.7 to 1.10.1 improved small mouths
+only a little. The timing of the lips does not change. Something in front of the mouth (a microphone, a hand) is redrawn
+too. Every run turns out differently: look at the teeth in twelve frames in a row, run it again if one is off, always
+show the user both versions. Crop and track stay in `<data>/face_pass/<job>` for later use.
 
 On the Mac (FLUX.2 Klein 4B, no prompt expander) the photo goes in `reference_asset_ids`, never as `image_asset_id`
 with `denoise`: that keeps the photo's layout. Name gender, age and hair ("The person from the first image, a woman in
@@ -1150,6 +1192,10 @@ of its take, so plan gaps between lines and move scenes after generating.
 **Characters** (since 0.5.24, feature `studio_characters`): `character.add` with `name`, `loras` ([{model_id, strength}],
 the look, for example a LoRA the user trained and added with `add_lora`) and a voice with the same fields as a voice
 scene (`voice`, `voice_from`, `voice_asset_id` + `voice_text`, `language`); `character.update` / `character.delete`.
+Since 1.11.0 (feature `card_trash`) a deleted card stays restorable for one day: `character.restore` with `id` puts it back
+into the project and its scenes, `GET /api/studio/cards/deleted` lists what waits there, `DELETE
+/api/studio/cards/deleted/{project_id}/{card_id}?pictures=true` removes it for good. A card is the same one in the Studio
+and under Generate → Character sheets, so tell the user which scenes lose it before you delete one.
 Assign them per scene: image and video scenes list who is seen in `params.characters` (each character's downloaded
 LoRAs that fit the scene's model are added, their trigger words go in front of the prompt unless it has them, the
 scene's own `params.loras` win); voice scenes speak with `params.character` (the character's voice replaces the scene's
@@ -1573,10 +1619,13 @@ Apache-2.0.
 - **Krea 2 Community License:** commercially only below US$1 million revenue, a filter or a review of every image, AI
   labeling where required, Krea can terminate with 30 days' notice.
 - **Stability Community License** (Stable Audio Open, Stable Audio 3): commercially up to US$1 million revenue.
-- **LTX-2 Community License** (LTX-2.5): free below US$10 million revenue.
+- **LTX-2.x Community License** (LTX-2.5; for LTX-2.3 the LTX-2 Community License with the same points): free below US$10 million annual revenue, affiliated companies included; label what you publish as AI-generated.
+  LoRAs and fine-tunes may only be passed on under the same license, commercially the clips must not train another
+  model, and nobody may be imitated without their consent. Read on 25 December 2026, version of 11 November 2026
+  ([text](https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x)).
 - **MiniMax H3:** not allowed in the EU, UK, South Korea and USA without a separate license, private use and the results included.
 - **Hunyuan3D:** not licensed in the EU, UK and South Korea; use TripoSG (MIT).
-- Unproblematic: Qwen-Image-2512, MOSS-Image, SDXL, FLUX schnell, Wan, Chroma, TripoSG, TRELLIS.2, SeedVR2.
+- Unproblematic: Qwen-Image-2512, MOSS-Image, SDXL, FLUX schnell, Wan, Chroma, TripoSG, TRELLIS.2, SeedVR2, SoulX-Singer.
 
 Without the FLUX or Krea conditions, use Qwen-Image-2512 (Apache-2.0). `list_models` also returns `content`
 (`uncensored`, `partial`, `censored`, null) with its source; NVAI-open itself filters nothing. When in doubt, point the

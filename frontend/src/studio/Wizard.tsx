@@ -1024,9 +1024,9 @@ export function Wizard({ project, models, downloads, onClose, onOpenProject, onD
   // Aufnahmen aus dem Verlauf erst, wenn es um den Ton geht
   useEffect(() => {
     if (step !== 'sound' || path.song) return
-    // Eigene Aufnahmen (seit 1.10.1) gehen nicht unter, auch wenn 60 neuere Dateien davor liegen
-    Promise.all([api.ownVoices().catch(() => []), api.assetPage({ media: 'audio', limit: 60, offset: 0 })])
-      .then(([own, list]) => setRecords([...own, ...list.filter((a) => !a.meta?.recorded && (a.kind === 'upload' || a.meta?.speech))])).catch(() => {})
+    // Eigene Stimmen stehen unter „Meine Stimmen“ (components/myVoices.tsx)
+    api.assetPage({ media: 'audio', limit: 60, offset: 0 })
+      .then((list) => setRecords(list.filter((a) => !a.meta?.recorded && (a.kind === 'upload' || a.meta?.speech)))).catch(() => {})
   }, [step, path.song])
 
   /** Szenario (seit 1.6.0): Die KI schreibt das Drehbuch (POST /api/studio/scenario/plan): Einstellungen von 3 bis 5 s

@@ -18,9 +18,24 @@ final class AudioPlayback: ObservableObject {
         }
         stop()
         guard let p = try? AVAudioPlayer(contentsOf: AssetStore.shared.fileURL(asset.filename)) else { return }
+        play(p, asset.id)
+    }
+
+    /// Eine Aufnahme, die noch nicht abgelegt ist
+    func toggle(_ id: String, data: Data) {
+        if playingID == id {
+            stop()
+            return
+        }
+        stop()
+        guard let p = try? AVAudioPlayer(data: data) else { return }
+        play(p, id)
+    }
+
+    private func play(_ p: AVAudioPlayer, _ id: String) {
         player = p
         p.play()
-        playingID = asset.id
+        playingID = id
         // Ende erkennen ohne Delegate: einmal pro halbe Sekunde nachsehen.
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -106,8 +121,8 @@ struct AudioModelCard: View {
                         .foregroundStyle(state.audioInstalled ? .green : .secondary)
                 }
                 Text(AudioCatalog.description).font(.callout)
-                Text(String(format: t("Download %.1f GB · bis %d s je Klang auf diesem Mac", "Download %.1f GB · up to %d s per clip on this Mac"),
-                            AudioCatalog.downloadGB, Int(AudioCatalog.maxSeconds)))
+                Text("Download \(FlowFormat.num(AudioCatalog.downloadGB, 1)) GB · " + t("bis \(Int(AudioCatalog.maxSeconds)) s je Klang auf diesem Mac",
+                                                                                       "up to \(Int(AudioCatalog.maxSeconds)) s per clip on this Mac"))
                     .font(.caption).foregroundStyle(.secondary)
                 if let download {
                     DownloadProgressRow(download: download)

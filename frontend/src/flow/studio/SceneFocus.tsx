@@ -17,7 +17,7 @@ import { decimal } from '../../studio/time'
 import { useViewerKeys } from '../../studio/viewerKeys'
 import { takeSeed } from './estimates'
 import {
-  chainApart, chainTarget, loadedAlternative, missingModel, modelNotHere, noDfrWay, sceneBefore, sceneFacts, sceneModel, sceneNum, sceneRef, startImageNeed,
+  chainApart, chainTarget, loadedAlternative, missingModel, modelNotHere, noDfrWay, sceneBefore, sceneFacts, sceneModel, sceneNum, sceneRef,
   isDrafting, loraShort, needsChoice, projectLooks, usesDfr, usesRefine, WAY_ORDER, waysFor, wayOf, type SceneFlow, type SceneState, type Way,
 } from './logic'
 
@@ -112,17 +112,13 @@ function RunNote({ jobId, fallback, expected, what }: { jobId?: string; fallback
   )
 }
 
-export function StateNote({ p, s, state, model, models, active, eta, startEta, expected, flow, onGenerate, onWay, onPick, update }: {
+export function StateNote({ p, s, state, model, eta, expected, flow, onGenerate, onWay, onPick, update }: {
   p: StudioProject
   s: StudioScene
   state: SceneState
   model?: ModelInfo
-  models: ModelInfo[]
-  active?: Partial<Record<string, string | null>>
   /** „≈ 1:50“ für Erzeugen bzw. Neu rechnen */
   eta: string
-  /** „≈ 40 s“ für Startbild erzeugen */
-  startEta: string
   /** geschätzte Rechenzeit ohne Start und Laden (Sekunden) für die Restzeit */
   expected: number | null
   flow?: SceneFlow
@@ -139,7 +135,8 @@ export function StateNote({ p, s, state, model, models, active, eta, startEta, e
       return <RunNote jobId={s.jobs[s.jobs.length - 1]} fallback={flow?.progressOf(s) ?? null} expected={expected} />
     case 'start_running': {
       const run = flow?.startRuns[s.id]
-      return <RunNote jobId={run?.job} fallback={null} expected={null} what={t('Startbild', 'Start image')} />
+      return <RunNote jobId={run?.job} fallback={null} expected={null}
+        what={run?.extend ? t('Startbild erweitern', 'Extending the start image') : t('Startbild', 'Start image')} />
     }
     case 'waiting': {
       const src = p.scenes.find((x) => x.id === s.waiting_for)
@@ -230,33 +227,10 @@ export function StateNote({ p, s, state, model, models, active, eta, startEta, e
         </div>
       )
     }
-    case 'start_missing': {
-      const canText = !!model && waysFor(model, false).includes('text')
-      const busy = flow?.startRuns[s.id]?.status === 'running'
-      const need = startImageNeed(models, active?.image)
-      if (need && flow?.downloads) {
-        return (
-          <div className="sf-stack">
-            <p className="flow-note warn small">{t('Startbild fehlt, und für Startbilder ist noch kein Bildmodell geladen.', 'The start image is missing, and no image model for start images is downloaded yet.')}</p>
-            <ModelNeed model={need} why={t('für die Startbilder', 'for the start images')} downloads={flow.downloads} compact />
-            {canText && <button type="button" className="btn small" onClick={() => onWay('text')}>{t('Ohne Startbild: Nur Text', 'Without a start image: text only')}</button>}
-          </div>
-        )
-      }
-      return (
-        <div className="flow-note warn small">
-          {t('Startbild fehlt. Erzeugen oder ein Bild aus dem Material auf „Startbild“ ziehen.', 'The start image is missing. Generate one or drag an image from the media onto "Start image".')}
-          <div className="flow-row sf-note-actions">
-            {flow && (
-              <button type="button" className="btn small primary" disabled={busy || !s.prompt.trim()} onClick={() => flow.onStartImages([s.id])}>
-                {withEta(t('Startbild erzeugen', 'Generate start image'), startEta)}
-              </button>
-            )}
-            {canText && <button type="button" className="btn small" onClick={() => onWay('text')}>{t('Nur Text', 'Text only')}</button>}
-          </div>
-        </div>
-      )
-    }
+    case 'start_missing':
+      // Steht seit 1.11.0 allein im Feld „Startbild“ darunter (StartImage): Der Hinweis hier oben hatte denselben Knopf noch einmal
+      // und schob beim Speichern des Prompts alles nach unten
+      return null
     case 'chain_apart': {
       // Seit sich Szenen in der Kartenreihe umordnen lassen: Der Anschluss bleibt, die Naht passt aber nicht mehr
       const src = chainApart(p, s)
@@ -631,8 +605,10 @@ function TakeViewer({ p, s, index, onIndex, onPick, onClose }: {
   )
 }
 
-export function SceneTakes({ p, s, attention, onPick, onCheck }: {
+export function SceneTakes({ p, s, attention, onPick, onCheck, onExtend }: {
   p: StudioProject; s: StudioScene; attention: boolean; onPick: (assetId: string) => void
+  /** Standbild: den gewählten Take über seine Ränder hinaus weitermalen (seit 1.11.0) */
+  onExtend?: (assetId: string) => void
   /** Prüfschritt für Takes ohne Messung (seit 1.9.0, ältere Takes) */
   onCheck?: () => Promise<void>
 }) {
@@ -678,6 +654,13 @@ export function SceneTakes({ p, s, attention, onPick, onCheck }: {
             title={t('Takes übereinander legen: Zifferntasten schalten an derselben Stelle und im selben Moment um, bis 200 %',
               'Put the takes on top of each other: number keys switch at the same spot and the same moment, up to 200 %')}>
             ⇄ {t('Vergleichen', 'Compare')}
+          </button>
+        )}
+        {onExtend && s.take && p.assets[s.take]?.kind !== 'video' && p.assets[s.take] && (
+          <button type="button" className="btn small ghost" disabled={s.jobs.length > 0} onClick={() => onExtend(s.take!)}
+            title={t('Den gewählten Take über seine Ränder hinaus weitermalen, bis er das Format des Projekts füllt. Das Ergebnis wird ein neuer Take.',
+              'Paint the chosen take beyond its edges until it fills the project format. The result becomes a new take.')}>
+            ⤢ {t('Erweitern', 'Extend picture')}
           </button>
         )}
       </div>

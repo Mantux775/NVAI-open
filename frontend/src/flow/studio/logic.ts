@@ -20,6 +20,8 @@ export interface StartRun {
   status: 'running' | 'done' | 'error'
   variants: { id: string; url: string; prompt: string }[]
   error?: string
+  /** das Bild wird erweitert (seit 1.11.0), statt zweier Varianten kommt ein Bild */
+  extend?: boolean
 }
 
 /** Die Startbild-Läufe eines Projekts je Szene; Varianten, die es nicht mehr gibt, fallen weg */
@@ -30,6 +32,7 @@ export function startRunsOf(p: StudioProject | null): Record<string, StartRun> {
     if (!r) continue
     out[s.id] = {
       job: r.job ?? '', status: r.error ? 'error' : r.done ? 'done' : 'running', error: r.error,
+      extend: r.kind === 'extend',
       variants: (r.variants ?? []).flatMap((id) => (p?.assets[id] ? [{ id, url: p.assets[id].url, prompt: p.assets[id].prompt }] : [])),
     }
   }
@@ -40,6 +43,8 @@ export function startRunsOf(p: StudioProject | null): Record<string, StartRun> {
 export interface SceneFlow {
   startRuns: Record<string, StartRun>
   onStartImages: (sceneIds: string[]) => void
+  /** Dialog „Bild erweitern“ öffnen (seit 1.11.0): für das Startbild bzw. den gewählten Take eines Standbilds */
+  onExtend?: (sceneId: string, assetId: string) => void
   /** Nur diese Szenen in den Schnitt legen (fragt wie „Übernehmen“ nach, wenn Vorhandenes betroffen ist) */
   onConform: (sceneIds: string[]) => void
   /** Fortschritt (0 bis 1) des laufenden Auftrags einer Szene, null = unbekannt */
@@ -468,7 +473,8 @@ export function sceneState(c: FlowCtx, s: StudioScene): SceneState {
   if (s.status === 'waiting') {
     return { key: 'waiting', tone: '', label: t(`wartet auf ${sceneRef(p, s.waiting_for)}`, `waits for ${sceneRef(p, s.waiting_for)}`) }
   }
-  if (c.startRuns[s.id]?.status === 'running') return { key: 'start_running', tone: 'info', label: t('Startbild entsteht', 'start image in progress') }
+  if (c.startRuns[s.id]?.status === 'running') return { key: 'start_running', tone: 'info',
+    label: c.startRuns[s.id].extend ? t('Startbild wird erweitert', 'start image being extended') : t('Startbild entsteht', 'start image in progress') }
   // Scheitert ein weiterer Versuch, bleibt der gute Take: Die Szene ist weiter fertig, der Fehler steht in ihren
   // Eigenschaften (bis 1.9.15 hielt er den geführten Weg vor „In den Schnitt übernehmen“ an)
   if (s.status === 'error' && !s.take) return { key: 'error', tone: 'err', label: t('Fehler', 'error') }
@@ -541,6 +547,8 @@ export function withSources(p: StudioProject, ids: string[]): string[] {
 // ------------------------------------------------------------------------------------- Nächster Schritt (D)
 
 export interface ExportInfo {
+  /** Auftrag des Exports: Restzeit im großen Knopf */
+  id?: string
   status: 'none' | 'running' | 'done' | 'error'
   progress: number
   /** Dateiname der fertigen Datei */
@@ -566,6 +574,8 @@ export interface Next {
   label: string
   /** zweite Zeile, wenn keine Zeit passt: „2 Varianten“, „4 Clips“, „ansehen“ */
   note?: string
+  /** Export läuft: So weit füllt sich der Knopf (0 … 1) */
+  progress?: number
   disabled?: boolean
   /** Feld, das nach dem Klick in den Blick kommt */
   field?: FocusField
@@ -588,6 +598,9 @@ function forScenes(p: StudioProject, list: StudioScene[]): { de: string; en: str
 export function nextStep(c: FlowCtx, ex: ExportInfo): Next {
   const { p } = c
   const all = sceneOrder(p)
+  const exporting: Next = { kind: 'exporting', step: 5, scenes: [], disabled: true, progress: ex.progress,
+    label: t(`Export läuft · ${Math.round(ex.progress * 100)} %`, `Exporting · ${Math.round(ex.progress * 100)} %`) }
+  if (!all.length && ex.status === 'running') return exporting  // nur geschnitten, ohne Szenen
   if (!all.length) {
     return { kind: 'wizard', step: 0, scenes: [], label: t('Mit dem Assistenten beginnen', 'Start with the assistant'),
       note: t('ein ganzes Video, sieben kurze Schritte', 'a whole video, seven short steps') }
@@ -703,10 +716,7 @@ export function nextStep(c: FlowCtx, ex: ExportInfo): Next {
         : t(`${drafts.length} Entwürfe fertig rechnen`, `Finalize ${drafts.length} drafts`),
       note: `${f.width} × ${f.height}` }
   }
-  if (ex.status === 'running') {
-    return { kind: 'exporting', step: 5, scenes: [], disabled: true,
-      label: t(`Export läuft · ${Math.round(ex.progress * 100)} %`, `Exporting · ${Math.round(ex.progress * 100)} %`) }
-  }
+  if (ex.status === 'running') return exporting
   if (ex.status === 'done' && ex.fresh) {
     return { kind: 'done', step: 6, scenes: [], label: t(`Fertig: ${ex.file ?? ''}`, `Done: ${ex.file ?? ''}`),
       note: t('ansehen, liegt auch im Projektordner', 'view, also in the project folder') }

@@ -86,6 +86,8 @@ struct StudioMonitor: View {
                 .keyboardShortcut("z", modifiers: [])
             }
             Divider()
+            Button(t("Text hier einfügen", "Add text here")) { Task { await model.addText() } }
+                .disabled(p.clips.isEmpty && p.texts.isEmpty)
             Button(t("Marker hier", "Marker here")) { Task { await model.addMarker("note") } }
                 .keyboardShortcut("m", modifiers: [])
                 .disabled(p.clips.isEmpty)
@@ -128,6 +130,10 @@ struct StudioMonitor: View {
                         .scaleEffect((liveScale ?? wheelScale).map { $0 / current } ?? 1, anchor: UnitPoint(x: anchor[0], y: anchor[1]))
                         .clipped()
                         .offset(x: rect.minX, y: rect.minY)
+                }
+                // Textblöcke (seit 1.11.0): Rahmen zum Wählen und Ziehen, das Werkzeug Text setzt neue
+                if let p, !model.playing, model.tool == .select || model.tool == .text, w > 1, h > 1 {
+                    StudioTextLayer(model: model, project: p, size: CGSize(width: w, height: h)).offset(x: rect.minX, y: rect.minY)
                 }
                 if let target {
                     let shown = liveScale ?? wheelScale ?? current

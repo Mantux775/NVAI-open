@@ -16,6 +16,9 @@ struct StudioView: View {
     /// verstellbar sein“), ab 260 px; seit 0.5.15 so breit, bis der Monitor noch 200 px hat (Nutzer 25.11.2026: „soll sich
     /// noch viel weiter breiter machen lassen“, vorher höchstens 640 px).
     @AppStorage("studio.sideWidth") private var sideWidth = 330.0
+    /// Kapsel-Knöpfe (seit Mac 1.11): Material bzw. Eigenschaften bis ganz nach unten, die Zeitleisten rücken zur Seite
+    @AppStorage("studio.tallBin") private var tallBin = false
+    @AppStorage("studio.tallSide") private var tallSide = false
     @State private var confirmCancel = false
     @State private var dragStart: Double?  // Wert eines Teilers zu Beginn des Ziehens
     @State private var dragOther = 0.0     // Breite der anderen Spalte zu Beginn: sie weicht und kommt zurück
@@ -148,40 +151,39 @@ struct StudioView: View {
             let spare = Double(geo.size.width) - 10 - 200
             let side = max(260, min(sideWidth, spare - 180))
             let bin = max(180, min(binWidth, spare - side))
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    StudioMaterial(model: model).frame(width: bin, alignment: .leading).clipped()
-                    // Teiler: Startwert plus Weg in festen Koordinaten (vorher wurde der ganze Weg bei jedem Schritt
-                    // erneut addiert bzw. mit dem wandernden Teiler gemessen)
-                    splitter(vertical: true)
-                        .gesture(DragGesture(coordinateSpace: .global).onChanged { g in
-                            if dragStart == nil { dragOther = side }
-                            let start = dragStart ?? bin
-                            dragStart = start
-                            binWidth = max(180, min(spare - 260, start + Double(g.translation.width)))
-                            sideWidth = max(260, min(dragOther, spare - binWidth))
-                        }.onEnded { _ in dragStart = nil })
-                        .onTapGesture(count: 2) { binWidth = 240 }
-                    StudioMonitor(model: model).frame(maxWidth: .infinity)
-                    splitter(vertical: true)
-                        .gesture(DragGesture(coordinateSpace: .global).onChanged { g in
-                            if dragStart == nil { dragOther = bin }
-                            let start = dragStart ?? side
-                            dragStart = start
-                            sideWidth = max(260, min(spare - 180, start - Double(g.translation.width)))
-                            binWidth = max(180, min(dragOther, spare - sideWidth))
-                        }.onEnded { _ in dragStart = nil })
-                        .onTapGesture(count: 2) { sideWidth = 330 }
-                    StudioInspector(model: model).frame(width: side)
-                }
-                .frame(height: geo.size.height - timeline - 6)
+            let areas = StudioAreas(bin: bin, side: side, timeline: timeline, tallBin: tallBin, tallSide: tallSide)
+            let rects = areas.rects(geo.size)
+            areas {
+                StudioMaterial(model: model, tall: tallBin, onTall: { tallBin.toggle() }).area(rects[0])
+                // Teiler: Startwert plus Weg in festen Koordinaten (vorher wurde der ganze Weg bei jedem Schritt
+                // erneut addiert bzw. mit dem wandernden Teiler gemessen)
+                splitter(vertical: true)
+                    .gesture(DragGesture(coordinateSpace: .global).onChanged { g in
+                        if dragStart == nil { dragOther = side }
+                        let start = dragStart ?? bin
+                        dragStart = start
+                        binWidth = max(180, min(spare - 260, start + Double(g.translation.width)))
+                        sideWidth = max(260, min(dragOther, spare - binWidth))
+                    }.onEnded { _ in dragStart = nil })
+                    .onTapGesture(count: 2) { binWidth = 240 }
+                StudioMonitor(model: model).area(rects[2], .center)
+                splitter(vertical: true)
+                    .gesture(DragGesture(coordinateSpace: .global).onChanged { g in
+                        if dragStart == nil { dragOther = bin }
+                        let start = dragStart ?? side
+                        dragStart = start
+                        sideWidth = max(260, min(spare - 180, start - Double(g.translation.width)))
+                        binWidth = max(180, min(dragOther, spare - sideWidth))
+                    }.onEnded { _ in dragStart = nil })
+                    .onTapGesture(count: 2) { sideWidth = 330 }
+                StudioInspector(model: model, tall: tallSide, onTall: { tallSide.toggle() }).area(rects[4])
                 splitter(vertical: false)
                     .gesture(DragGesture(coordinateSpace: .global).onChanged { g in
                         let start = dragStart ?? min(0.75, max(0.2, split))
                         dragStart = start
                         split = min(0.75, max(0.2, start - Double(g.translation.height / max(1, geo.size.height))))
                     }.onEnded { _ in dragStart = nil })
-                StudioTimeline(model: model).frame(height: timeline)
+                StudioTimeline(model: model).area(rects[6])
             }
         }
     }
@@ -243,12 +245,17 @@ struct StudioView: View {
     private var toolbar: some View {
         ViewThatFits(in: .horizontal) {
             toolbar(compact: false)
+            // Während des Exports: erst die Knöpfe kürzen, dann den Balken
+            if exporting {
+                toolbar(compact: true, bar: .full)
+                toolbar(compact: true, bar: .time)
+            }
             toolbar(compact: true)
             ScrollView(.horizontal, showsIndicators: false) { toolbar(compact: true) }
         }
     }
 
-    private func toolbar(compact: Bool) -> some View {
+    private func toolbar(compact: Bool, bar: StudioExportBar.Size? = nil) -> some View {
         HStack(spacing: 6) {
             Picker("", selection: Binding(get: { model.project?.id ?? "" }, set: { id in
                 if id == model.project?.id { model.clearSelection() } else { Task { await model.open(id) } }
@@ -354,7 +361,7 @@ struct StudioView: View {
                 .disabled(model.project == nil)
                 .help(flowOpen ? t("Leiste mit dem nächsten Schritt einklappen", "Collapse the bar with the next step")
                       : t("Leiste mit dem nächsten Schritt zeigen", "Show the bar with the next step"))
-            exportStatus
+            exportStatus(compact: compact, bar: bar)
             Spacer(minLength: 8)
             Button { NSApp.keyWindow?.toggleFullScreen(nil) } label: {
                 if compact { Image(systemName: "arrow.up.left.and.arrow.down.right") }
@@ -379,12 +386,12 @@ struct StudioView: View {
 
     private var exporting: Bool { ["queued", "running"].contains(model.exportJob?.status ?? "") }
 
-    /// Exportstand: „NN % · Stufe“, fertig ein Verweis, bei Fehler rot.
-    @ViewBuilder private var exportStatus: some View {
+    /// Exportstand: läuft er, ein Balken mit Restzeit und Abbrechen; fertig ein Verweis, bei Fehler rot.
+    @ViewBuilder private func exportStatus(compact: Bool, bar: StudioExportBar.Size?) -> some View {
         if let job = model.exportJob {
             switch job.status {
             case "queued", "running":
-                Text("\(Int((job.progress * 100).rounded())) % · \(job.stage)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                StudioExportBar(job: job, size: bar ?? (compact ? .small : .full)) { model.notice = $0 }
             case "done":
                 Button(t("Fertig – ansehen (auch im Projektordner)", "Done – view (also in the project folder)")) {
                     if let id = job.assetIDs.first, let r = AssetSnapshot.shared.get(id) {
@@ -402,7 +409,7 @@ struct StudioView: View {
     }
 
     private func size(_ bytes: Int64) -> String {
-        bytes >= 1_000_000_000 ? String(format: "%.1f GB", Double(bytes) / 1e9) : String(format: "%.0f MB", Double(bytes) / 1e6)
+        bytes >= 1_000_000_000 ? "\(FlowFormat.num(Double(bytes) / 1e9, 1)) GB" : String(format: "%.0f MB", Double(bytes) / 1e6)
     }
 
     // MARK: Pakete

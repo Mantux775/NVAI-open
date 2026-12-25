@@ -121,6 +121,10 @@ age-appropriate clothing.
   references. A card with a LoRA works with its LoRA, switched off it comes from its pictures.
 - **In the assistant:** every story way takes characters you describe there, finished cards from any project and LoRA
   characters, each with a voice of its own.
+- **Deleting a card:** the card in the project and the one under Generate → Character sheets are the same card. "Delete
+  card" says so before it happens and names the scenes that would lose it. Its pictures stay. For one day the card waits
+  at the top of the **History**: "Restore card" puts it back into its project and its scenes, "Delete for good" removes it
+  right away, on request with the pictures made for it.
 
 ## From the card to the start image
 

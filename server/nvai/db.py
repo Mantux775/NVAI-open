@@ -576,6 +576,13 @@ def update_asset_meta(asset_id: str, changes: dict[str, Any]) -> Asset | None:
     return get_asset(asset_id)
 
 
+def voice_copies(voice_id: str) -> list[Asset]:
+    """Kopien einer eigenen Stimme in Projektordnern (meta.voice_id, seit 1.11.0)."""
+    with _lock:
+        rows = _c().execute("SELECT * FROM assets WHERE json_extract(meta, '$.voice_id') = ?", (voice_id,)).fetchall()
+    return [_row_to_asset(r) for r in rows]
+
+
 def owns_file(name: str) -> bool:
     """Gehört diese Datei (Pfad relativ zum Asset-Ordner) einem Asset, als Datei selbst oder als Nebendatei (meta)?"""
     with _lock:

@@ -53,7 +53,8 @@ whole-body photo alone.
 - **The face has to be large.** From the whole-body photo alone (4) she turned into a relative: the likeness fell from 0.90
   to 0.69 (mean of four pictures, measured with a face recognition model, 1.0 is the same picture). NVAI scales every photo
   down before the model sees it, so what counts is how much of the picture the face fills, not how many megapixels the
-  camera has.
+  camera has. Since 1.11.0 the model gets a sharper copy and reaches 0.80 from the whole-body photo; the close photo is
+  still better.
 - **Out of focus costs the details.** The face stayed (0.89), but freckles and small lines are gone, and she looks younger
   (3).
 

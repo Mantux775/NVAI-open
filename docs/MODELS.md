@@ -312,7 +312,38 @@ POST /api/generate/image
 - **Extend** (`outpaint=[left, top, right, bottom]` in pixels): use FLUX 3. It continues the scene on a grey border;
   because it never returns the picture exactly in place (it zoomed in by 25–42 % with a border on all sides),
   NVAI-open extends one axis at a time, measures the offset, moves the result back and puts the original in pixel for
-  pixel. Qwen-Image-2512 extends through a mask, but painted the border as a separate scene with a hard edge.
+  pixel. Qwen-Image-2512 extends through a mask, but painted the border as a separate scene with a hard edge. With
+  `outpaint_fit=[width, height]` (since 1.11.0) the picture is scaled first, so a portrait photo becomes a wide picture
+  of exactly the size you need. In the Studio, "⤢ Extend picture" does this for the project's format
+  ([manual](STUDIO.md#extend-a-picture)).
+
+### Structure from a template
+
+Since 1.11.0 a picture can set where things are while the prompt says what they are: the pose of a person, the
+outline of a vehicle, the arrangement from your own sketch or a depth map from Blender. Tick **Structure from a
+template** under Generate → Image, or open the section of the same name on a still or start image in the Studio.
+
+| Kind | Template | Good for |
+|---|---|---|
+| Outlines (`canny`) | photo or drawing | vehicles, buildings, objects: shape, position and size |
+| Pose (`pose`) | photo with people | only the pose, hands and direction of the head included |
+| Sketch (`sketch`) | dark strokes on a light background | your own idea, rough is enough |
+| Finished template (`none`) | depth map (near = bright), white lines on black, stick figures, a grey picture | scenes blocked out in Blender |
+
+It works with Qwen-Image-2512 and its add-on **Qwen-Image-2512 ControlNet** (Alibaba PAI, Apache-2.0, 3.5 GB; "Pose" also
+needs SDPose, 2 GB, which you already have if you use "Swap in the video"). NVAI-open switches to that model by itself.
+"How strict" stands at the value measured for each kind: 50 % for a sketch, 80 % for the others. A sketch at 80 % follows every
+stroke, but the picture looks flat and cut out; below 40 % things start to move. Write a detailed prompt. An RTX 5060 Ti takes
+about two minutes for 1216 × 832, some 40 % more than without a template. Qwen-Image-2512 takes no reference
+pictures, so a character card is only known by its description: for the exact face, put the person in afterwards with
+FLUX 3 ("Fill an area" with the card).
+
+```jsonc
+// POST /api/generate/image
+{"model_id": "qwen-image-2512-nvfp4", "width": 1584, "height": 1056,
+ "controlnet_image_asset_id": "<sketch or photo>", "controlnet_preprocess": "sketch",
+ "prompt": "A photograph of a red delivery van seen from the side, parked in front of a brick warehouse at noon …"}
+```
 
 ### Expand prompt
 
@@ -414,8 +445,9 @@ the RDNA switch on.
 
 ### LTX-2.5
 
-`ltx25-distilled-nvfp4` (RTX 50) or `-int8`: picture and sound in one pass, MP4 at 24 fps. LTX-2 Community License,
-free below US$10 million revenue; the repository is gated. Sizes are multiples of 64 (1280 × 704, 1920 × 1088), lengths
+`ltx25-distilled-nvfp4` (RTX 50) or `-int8`: picture and sound in one pass, MP4 at 24 fps. LTX-2.x Community License
+([text](https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x)): free below US$10 million annual revenue, affiliated companies included; label what you publish as AI-generated;
+the repository is gated. Sizes are multiples of 64 (1280 × 704, 1920 × 1088), lengths
 8n+1 frames (97 = 4 s, 121 = 5 s), up to 20 s. On 16 GB keep a clip at 1920 × 832 to 6 s at most; longer scenes are
 made of several clips.
 
@@ -436,7 +468,7 @@ too (it would unpack W4A8 layer by layer), on RTX 50 NVFP4.
 | Start image | `image_asset_id` | 5 s at 1280 × 704 in 86 s |
 | Start and end image | `end_image_asset_id` | 5 s at 1280 × 704 in 104 s; first and last frame match the two images |
 | Loop | `loop=True` | 4 s in 78 s with INT8 attention; only with a still camera, otherwise the last frames fall apart |
-| Given sound | `audio_asset_id` | 20 s of brass band → a 20 s clip at 1024 × 576 in 270 s, the sound unchanged |
+| Given sound | `audio_asset_id` | 20 s of brass band → a 20 s clip at 1024 × 576 in 270 s, the sound unchanged. LTX-2.5 moves the lips 0.09–0.25 s too early; since 1.11.0 that is corrected (`lip_delay_ms`) |
 | Several shots | `expand_prompt(target="video_multishot")` | 8 s at 1280 × 704 in 113 s, two shots with a clean cut, the same person |
 | Extend | `extend_asset_id` | 5 s + 4 s at 1920 × 1088 in 212 s, no visible seam |
 | Chain | `chain_asset_id` | the new clip takes over the last second of the given one and continues its motion |
@@ -753,7 +785,8 @@ curl -X POST http://127.0.0.1:8100/api/generate/text-restore -H "Content-Type: a
 - **Sound effects:** describe the sound, not the scene: "heavy metal sword clash, single impact, bright metallic ring,
   dry studio recording"; short effects 3–8 s.
 - **Music:** one sentence with genre and instruments, percussion and mood, then "BPM: 100."; ✨ Expand prompt writes
-  this form. NVAI-open adds the length itself. No model for songs with vocals is included.
+  this form. NVAI-open adds the length itself. There is no model that writes songs with
+  vocals; an existing song can be [sung again in your voice](#singing-a-song-in-your-own-voice).
 - Every audio output goes through NVAI-open's limiter (−1 dBFS) before it is saved.
 
 ---
@@ -778,8 +811,9 @@ with ROCm it needs NVAI-open 1.9.10 or later (before, it stopped with `miopenSta
 measured yet.
 
 **Your own voice:** "record it yourself" takes it up in the browser: choose the language you speak and the microphone,
-read the suggested text aloud to the end (about ten seconds), listen and accept. "Accent or dialect" decides how it
-speaks later, for example in English lines:
+read the suggested text aloud to the end (about ten seconds), listen and accept. It then stands under "My voices" in
+every project (since 1.11.0), where you can also rename or delete it. "Accent or dialect" decides how it speaks later,
+for example in English lines:
 
 - **keep it:** sounds the way you speak in the recording. Qwen3-TTS speaks, guided by the text you read aloud, so record in
   the language of your lines. In a test with four strong accents the accent stayed, and the voice was 0.93–0.97 similar to
@@ -846,6 +880,28 @@ curl -X POST http://127.0.0.1:8100/api/generate/talking-photo -H "Content-Type: 
   "image_asset_id": "<photo>", "text": "Good morning! The rolls are fresh from the oven.",
   "voice": "a warm, friendly female voice in her forties", "language": "en"}'
 # an existing recording instead of a text: "audio_asset_id": "<voice line>"
+```
+
+### Singing: a song in your own voice
+
+SoulX-Singer SVC by Soul AI Lab (`soulx-singer-svc`, Apache-2.0, since 1.11.0) sings an existing song again with the
+voice from a recording, a spoken one is enough: melody, lyrics, phrasing and backing stay. NVAI-open separates the
+vocals (Mel-Band RoFormer, MIT), takes reverb and echo off, renders six passes, keeps the cleanest one for every line and
+mixes the song again. Both models come in one download of 2.1 GB and run through audio.cpp and Vulkan on any card. Step by
+step with screenshots: [SINGING.md](SINGING.md)
+
+- **Where:** Generate → Singing. Over MCP `sing_with_voice`, over REST `/api/generate/singing`.
+- **The song:** one lead voice; choirs and second voices come out unclean. At most 10 minutes per job, a section is possible.
+- **The voice:** 10 to 20 s, spoken or sung, one person, a quiet room; only with that person's consent.
+- **Measured** on an RTX 5060 Ti: 30 s of a song in about 110 s, a song of 2:33 min in about 6.5 min, with one pass a
+  good 2 min; another loudness or room afterwards in seconds. About 3 GB of graphics memory for 30 s, 5 GB for 2.5 min.
+- **Checked** with one English song: a speech recognizer got as many words out of the new mix as out of the original (word
+  error rate 0.55 to 0.61, the original 0.64; without the dry vocals and the choice per line it understood none), and the
+  likeness to the recorded voice was 0.86 in the original pitch, 0.97 an octave lower.
+
+```bash
+curl -X POST http://127.0.0.1:8100/api/generate/singing -H "Content-Type: application/json" -d '{
+  "song_asset_id": "<song>", "voice_asset_id": "<recording>", "start_s": 60, "end_s": 90}'
 ```
 
 ---
@@ -1020,7 +1076,8 @@ with `scripts\start.ps1 -Lan`) every request needs the `X-NVAI-Token` header. Th
 | `hires` | ✓ | – | |
 | `image_asset_id` + `denoise` | refine an image | becomes the first reference | |
 | `mask_asset_id` | fill with a mask | fill through a reference | white = new, black = keep |
-| `outpaint` | via mask, often a hard edge | seamless | `[left, top, right, bottom]` |
+| `outpaint` | via mask, often a hard edge | seamless | `[left, top, right, bottom]`; `outpaint_fit` `[width, height]` scales the picture first |
+| `controlnet_image_asset_id` | structure from a template, with the ControlNet add-on | – | with `controlnet_preprocess`, `controlnet_strength`, `controlnet_end` |
 | `reference_asset_ids` | – | up to 10 | |
 | `upsample_prompt` | – | on by default | |
 
@@ -1031,7 +1088,7 @@ Size by silhouette: a standing figure 832 × 1216, a vehicle in landscape 1216 �
 `GET /api/models` and `list_models(detailed=True)` return `features` for each model, so a program can adapt its
 controls, as the web interface does: `steps` and `cfg` (defaults), `negative_prompt` (does it work?),
 `default_negative`, `upsampler`, `references` (maximum number), `bbox`, `img2img`, `mask` (true or `"reference"`),
-`outpaint` (`"mask"`, `"reference"`), `hires`, `text_rendering`, `sizes` (recommended sizes), `recommended` (the measured
+`outpaint` (`"mask"`, `"reference"`), `controlnet` (`{model_id, installed, pose}`: takes a template), `hires`, `text_rendering`, `sizes` (recommended sizes), `recommended` (the measured
 best settings), `prompt_hint` and `placeholder`, and `missing` for optional files that are not downloaded yet.
 
 ---
@@ -1039,7 +1096,7 @@ best settings), `prompt_hint` and `placeholder`, and `missing` for optional file
 ## Known pitfalls
 
 - **Historical vehicles:** no model knows the silhouette of a Panzer IV or a Kübelwagen; more seeds only give other
-  fantasy vehicles. Fidelity would need a template plus a ControlNet, and none is built in.
+  fantasy vehicles. The shape has to come from a photo or drawing: [structure from a template](#structure-from-a-template).
 - **The FLUX 3 upsampler fills gaps with inventions:** write what matters into the prompt and check `caption`.
 - **Negative prompt with FLUX 3, Krea 2 and Lightning:** it has no effect. Phrase exclusions positively ("plain light
   grey background" instead of "no background").

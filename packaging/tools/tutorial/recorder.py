@@ -63,6 +63,7 @@ LOOK_FOR = r"""
 (patterns => {
   const tests = patterns.map(([name, source]) => [name, new RegExp(source, 'giu')]);
   const visible = (e, r) => {
+    if (e.checkVisibility && !e.checkVisibility()) return null;   // inside a closed box, which still has a size
     let a = [Math.max(r.left, 0), Math.max(r.top, 0), Math.min(r.right, innerWidth), Math.min(r.bottom, innerHeight)];
     for (let p = e; p && p !== document.documentElement; p = p.parentElement) {
       const s = getComputedStyle(p);

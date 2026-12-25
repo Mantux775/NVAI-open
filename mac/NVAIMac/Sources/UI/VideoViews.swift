@@ -71,7 +71,7 @@ struct VideoRow: View {
         let m = asset.meta
         var parts: [String] = []
         if let w = m["width"]?.intValue, let h = m["height"]?.intValue { parts.append("\(w) × \(h)") }
-        if let s = m["seconds"]?.doubleValue { parts.append(String(format: "%.1f s", s)) }
+        if let s = m["seconds"]?.doubleValue { parts.append("\(FlowFormat.num(s, 1)) s") }
         if m["image_asset_id"]?.stringValue != nil { parts.append(t("mit Startbild", "with start image")) }
         if let d = m["duration_s"]?.doubleValue { parts.append(t("gerechnet \(Int(d)) s", "took \(Int(d)) s")) }
         if let seed = m["seed"]?.intValue { parts.append("Seed \(seed)") }
@@ -132,10 +132,8 @@ struct VideoModelCard: View {
                         .foregroundStyle(installed ? .green : .secondary)
                 }
                 Text(model.description).font(.callout)
-                Text(String(format: t("Download %.1f GB · ab %d GB Arbeitsspeicher · %@",
-                                      "Download %.1f GB · from %d GB of memory · %@"),
-                            model.downloadGB, model.minRAMGB,
-                            model.isLTX2 ? "LTX-2 Community License" : "LTX-Video Open Weights License"))
+                Text("Download \(FlowFormat.num(model.downloadGB, 1)) GB · " + t("ab \(model.minRAMGB) GB Arbeitsspeicher", "from \(model.minRAMGB) GB of memory")
+                     + " · \(model.licenseName)")
                     .font(.caption).foregroundStyle(.secondary)
                 if tooSmall && !installed {
                     Text(t("Braucht mindestens \(model.minRAMGB) GB Arbeitsspeicher, dieser Mac hat \(SystemInfo.memoryGB) GB.",

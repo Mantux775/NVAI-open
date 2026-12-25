@@ -52,6 +52,9 @@ struct VideoModel: Identifiable, Hashable, Sendable {
                                   ditDiskBytes: 70_000_000_000, ltx2: "2.5-distilled")
 
     var isLTX2: Bool { ltx2 != nil }
+    /// LTX-2.5 hat eine eigene Fassung der Lizenz (gelesen am 24.12.2026): Veröffentlichtes muss als maschinell erzeugt
+    /// erkennbar sein, die Umsatzgrenze zählt verbundene Unternehmen mit
+    var licenseName: String { !isLTX2 ? "LTX-Video Open Weights License" : gated ? "LTX-2.x Community License" : "LTX-2 Community License" }
     var is13B: Bool { bits != nil && !isLTX2 }
     /// LTX-2.5 liegt auf Hugging Face hinter einer Lizenzabfrage (Token nötig).
     var gated: Bool { ltx2 == "2.5-distilled" }
@@ -131,13 +134,13 @@ struct VideoModel: Identifiable, Hashable, Sendable {
             return t("\(name) von Lightricks über ltx-video-swift-mlx (MIT): Bild und Ton in einem Durchgang, Text oder Startbild, "
                      + "zweistufig (acht Schritte, dann Hochskalieren). Ab \(minRAMGB) GB Arbeitsspeicher und macOS 26.3, Download "
                      + "rund \(Int(Double(ditDownloadBytes) / 1e9)) GB" + (gated ? ", gesperrtes Repo (Lizenz annehmen, Token in den Einstellungen)" : "")
-                     + ". Auf dem Testgerät von NVAI-open (8 GB) nicht lauffähig: nicht gemessen. Lizenz: LTX-2 Community License, "
-                     + "kostenlos unter 10 Mio. US-$ Jahresumsatz.",
+                     + ". Auf dem Testgerät von NVAI-open (8 GB) nicht lauffähig: nicht gemessen. Lizenz: \(licenseName), "
+                     + "kostenlos unter 10 Mio. US-$ Jahresumsatz samt verbundener Unternehmen; Veröffentlichtes als KI-erzeugt kennzeichnen.",
                      "\(name) by Lightricks through ltx-video-swift-mlx (MIT): picture and sound in one pass, text or a start image, "
                      + "two stages (eight steps, then upscaling). From \(minRAMGB) GB of memory and macOS 26.3, download about "
                      + "\(Int(Double(ditDownloadBytes) / 1e9)) GB" + (gated ? ", gated repo (accept the license, token in the settings)" : "")
-                     + ". Cannot run on NVAI-open's 8 GB test Mac: not measured. License: LTX-2 Community License, free below "
-                     + "US$10M annual revenue.")
+                     + ". Cannot run on NVAI-open's 8 GB test Mac: not measured. License: \(licenseName), free below "
+                     + "US$10M annual revenue, affiliated companies included; label published clips as AI-generated.")
         }
         guard let bits else {
             return t("LTX-Video 2B von Lightricks: Text oder Startbild zu Video in acht Schritten, 24 Bilder je Sekunde, ohne Ton. "
@@ -307,7 +310,7 @@ struct VideoModel: Identifiable, Hashable, Sendable {
             "files": [["repo": VideoCatalog.ltxRepo, "file": ltxFile, "target": "video", "installed": ok,
                        "local_path": directory.path] as [String: Any]],
             "size_gb": downloadGB, "vram_gb": minRAMGB,
-            "license": isLTX2 ? "LTX-2 Community License" : "LTX-Video Open Weights License 0.X", "commercial_ok": true,
+            "license": isLTX2 ? licenseName : "LTX-Video Open Weights License 0.X", "commercial_ok": true,
             "gated": gated, "min_macos": isLTX2 ? "26.3" : "15.0",
             "warning": t("Kostenlos nur unter 10 Mio. US-$ Jahresumsatz; weitergegebene Videos als KI-erzeugt kennzeichnen.",
                          "Free only below US$10M annual revenue; mark distributed videos as AI-generated."),

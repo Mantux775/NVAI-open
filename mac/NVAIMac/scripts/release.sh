@@ -17,6 +17,7 @@
 #   NOTARY_FALLBACK_SCRIPT                     optional private script that defines KEY= and ISS=
 #   ADDON_DIR                                  folder with the PhotoCraft add-on's build-app.sh
 #   ROOT                                       build folder (default ~/NVAIMac)
+#   XCODEBUILD_EXTRA                           more arguments for xcodebuild, e.g. "-toolchain <id>"
 set -e
 setopt pipefail
 
@@ -70,7 +71,7 @@ TS_FLAG=""
 # entitlement", measured on 2026-10-20).
 xcodebuild -project NVAIMac.xcodeproj -scheme NVAIMac -configuration Release \
   -derivedDataPath $ROOT/dd -clonedSourcePackagesDirPath $ROOT/SourcePackages \
-  -destination 'platform=macOS,arch=arm64' -skipPackagePluginValidation -skipMacroValidation \
+  -destination 'platform=macOS,arch=arm64' -skipPackagePluginValidation -skipMacroValidation ${=XCODEBUILD_EXTRA} \
   CODE_SIGN_IDENTITY="$SIGN" CODE_SIGN_STYLE=Manual ENABLE_HARDENED_RUNTIME=YES \
   CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
   OTHER_CODE_SIGN_FLAGS="$TS_FLAG" build > $ROOT/release-build.log 2>&1 \

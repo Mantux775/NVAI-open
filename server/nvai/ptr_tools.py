@@ -114,17 +114,14 @@ def write_video(path: str, frames: np.ndarray, rate: Fraction, audio: list, crf:
                 out.mux(pkt)
         elif ast is not None:
             sr = audio[0].sample_rate
-            budget = int(seconds * sr) - 1024                            # AAC füllt am Ende bis zu 1024 Werte auf
-            used = 0
+            budget = int(seconds * sr) // 1024 * 1024                    # AAC schreibt volle Blöcke zu 1024 Werten
+            used, kept = 0, []
             for af in audio:
                 if used + af.samples > budget:
                     break
                 used += af.samples
-                af.pts = None
-                for pkt in ast.encode(af):
-                    out.mux(pkt)
-            for pkt in ast.encode():
-                out.mux(pkt)
+                kept.append(af)
+            vc.mux_audio(out, ast, kept, sr)
     finally:
         out.close()
         if src is not None:

@@ -42,9 +42,9 @@ from typing import Any, Callable
 
 from pydantic import ValidationError
 
-from . import (card_facts, card_variant, cast, catalog, cleanup, comfy, config, db, drafts, i18n, jobs, memo, preselect, registry, scene_values,
+from . import (card_facts, card_trash, card_variant, cast, catalog, cleanup, comfy, config, db, drafts, i18n, jobs, memo, preselect, registry, scene_values,
                styles, workflows)
-from . import clip_info, imagesize, still_text, text_presets
+from . import clip_info, imagesize, still_text, text_presets, voices
 from .i18n import t
 from .loras import BASES as LORA_BASES, bases_for as lora_bases_for, compatible as lora_fits
 from .schemas import (GenerateAudioRequest, GenerateImageRequest, GenerateSpeechRequest, GenerateVideoRequest, Job,
@@ -258,8 +258,11 @@ def delete(pid: str) -> None:
         raise NotFound(t(f"Unbekanntes Projekt: {pid}", f"Unknown project: {pid}"))
     trash = _dir() / "papierkorb"
     trash.mkdir(exist_ok=True)
-    folder = (_read_project(path) or {}).get("folder")
+    p = _read_project(path) or {}
+    folder = p.get("folder")
     with _lock:
+        for c in p.get("characters") or []:  # Einträge zurückgeholter Karten: Gelöscht wird das Projekt, nicht die Karte
+            card_trash.drop(_dir(), pid, c["id"])
         _replace(path, trash / f"{pid}-{int(time.time())}.json")
         _undo.pop(pid, None)
         _redo.pop(pid, None)
@@ -407,9 +410,13 @@ def source_owner(asset_id: str) -> str | None:
     return None
 
 
-def used_asset_ids() -> set[str]:
-    """Alles, was ein Studio-Projekt benutzt (Clips, Takes, Vorlagen): Den Verlauf zu leeren löscht es nicht mit."""
-    return {a for p in _all_projects() for a in _used_assets(p)}
+def used_asset_ids(trash: bool = False) -> set[str]:
+    """Alles, was ein Studio-Projekt benutzt (Clips, Takes, Vorlagen): Den Verlauf zu leeren löscht es nicht mit. trash: auch,
+    was gelöschte Karten brauchen, solange sie sich wiederherstellen lassen."""
+    used = {a for p in _all_projects() for a in _used_assets(p)}
+    if trash:
+        used |= {a for r in card_trash.rows(_dir()) for a in _card_assets(r["card"])}
+    return used
 
 
 def _place_job_assets(job: Job, asset_ids: list[str]) -> None:
@@ -1485,6 +1492,7 @@ def _character_fields(p: dict[str, Any], c: dict[str, Any], a: dict[str, Any]) -
         if asset_id is not None:
             _media(p, asset_id)  # gibt es die Aufnahme?
         c["voice_asset_id"] = asset_id
+        _voice_here(p, c, a)
     # Charakterblätter (seit 1.9.0, cast.py): Art, Beschreibung, eigener Stil, Vorlagen, Vorgaben, eigene Prompts
     if "kind" in a:
         kind = str(a["kind"] or "person")
@@ -1531,7 +1539,9 @@ def _character_fields(p: dict[str, Any], c: dict[str, Any], a: dict[str, Any]) -
          "Zuordnen: Bild- und Videoszenen params.characters [ids] (wer zu sehen ist; Karten mit Bildern gehen seit 1.9.1 "
          "als Referenzen samt Beschreibung ins Startbild bzw. Standbild, die Ansichten je Karte in params.cast_views "
          "{Karten-id: [main, closeup, side …]}, sonst Nahaufnahme + Hauptbild; params.same_place = true, seit 1.10.1: das "
-         "Startbild entsteht aus dem letzten Bild der Szene davor, neu kommt nur, wer dort noch nicht zu sehen ist), Sprecher-Szenen "
+         "Startbild entsteht aus dem letzten Bild der Szene davor, neu kommt nur, wer dort noch nicht zu sehen ist; Aufbau nach "
+         "Vorlage für Standbild und Startbild, seit 1.11.0: params.controlnet_image_asset_id, controlnet_preprocess "
+         "canny|pose|sketch|none, controlnet_strength (leer: Skizze 0.5, sonst 0.8)), Sprecher-Szenen "
          "params.character (wer spricht), Videoszenen params.audio_from (Sprecher-Szene, deren Take der Ton wird). "
          "Charakterblätter (seit 1.9.0): kind (person|vehicle|prop|group), facts (seit 1.10.0, gehen in jeden Prompt; genannte "
          "ändern, null entfernt: person {gender: male|female, age: Jahre, being: human|animal|creature, stage: young|adult|old für "
@@ -1591,21 +1601,55 @@ def _character_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
 
 # Was ein kopiertes Bild oder eine kopierte Aufnahme an Angaben behält; Verweise auf andere Dateien bleiben zurück
 _COPY_META = ("width", "height", "faces", "original_name", "from_training", "speech", "text", "voice", "language", "duration_s",
-              "recorded")
+              "recorded", "seconds", "voice_id")
 
 
-def _asset_copy(p: dict[str, Any], asset_id: Any) -> Any:
-    """Kopie eines Bildes oder einer Aufnahme im Ordner dieses Projekts; None, wenn es das Original nicht mehr gibt."""
-    a = db.get_asset(str(asset_id)) if asset_id else None
-    if a is None:
-        return None
-    name = f"{project_folder(p)}/{db.new_id('upl')}{Path(a.filename).suffix.lower()}"
+def _copy_into(a: Any, folder: str) -> Any:
+    """Kopie eines Assets in einem Ordner; None, wenn die Datei fehlt."""
+    name = f"{folder}/{db.new_id('upl')}{Path(a.filename).suffix.lower()}"
     try:
         shutil.copyfile(config.ASSET_DIR / a.filename, config.ASSET_DIR / name)
     except OSError:
         return None
     meta = {k: v for k, v in (a.meta or {}).items() if k in _COPY_META}
+    if voices.is_voice(a):
+        meta["voice_id"] = a.id
     return db.create_asset(kind=a.kind, filename=name, prompt=a.prompt, model_id=a.model_id or "", meta={**meta, "copied_from": a.id})
+
+
+def _asset_copy(p: dict[str, Any], asset_id: Any) -> Any:
+    """Kopie eines Bildes oder einer Aufnahme im Ordner dieses Projekts; None, wenn es das Original nicht mehr gibt."""
+    a = db.get_asset(str(asset_id)) if asset_id else None
+    return _copy_into(a, project_folder(p)) if a is not None else None
+
+
+def voice_in_folder(voice_id: str, folder: str) -> Any:
+    """Eine Stimme aus „Meine Stimmen“ im Projektordner (seit 1.11.0): die Kopie, die dort schon liegt, sonst eine neue. So ist
+    das Paket eines Projekts vollständig, und eine gelöschte Stimme fehlt keiner Szene."""
+    a = db.get_asset(voice_id)
+    if a is None:
+        return None
+    here = next((x for x in db.voice_copies(voice_id) if x.folder == folder and (config.ASSET_DIR / x.filename).exists()), None)
+    if here is not None:
+        return here
+    target = db.asset_file(folder)
+    if target is None or (not target.is_dir() and not restore_folder(folder)):
+        return None
+    return _copy_into(a, folder)
+
+
+def _voice_here(p: dict[str, Any], owner: dict[str, Any], given: Any) -> None:
+    """Zeigt voice_asset_id einer Szene (params) oder Figur auf „Meine Stimmen“, gilt danach die Kopie im Projektordner; nennt
+    der Befehl (given) keinen Text dazu, der vorgelesene, damit die Sprechweise bleibt."""
+    a = db.get_asset(str(owner["voice_asset_id"])) if owner.get("voice_asset_id") else None
+    if not voices.is_voice(a):
+        return
+    copy_ = voice_in_folder(a.id, project_folder(p))
+    if copy_ is None:
+        raise StudioError(t("Diese Stimme ließ sich nicht ins Projekt kopieren.", "This voice could not be copied into the project."))
+    owner["voice_asset_id"] = copy_.id
+    if not str((given or {}).get("voice_text") or "").strip():
+        owner["voice_text"] = str(((a.meta or {}).get("recorded") or {}).get("said") or "")
 
 
 def _card_source(p: dict[str, Any], source: Any) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -1756,9 +1800,12 @@ def _character_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     _character_fields(p, _find(p.get("characters") or [], a.get("id", ""), t("Figur", "character")), a)
 
 
-@command("character.delete", "Figur löschen: id; die Szenen verlieren nur die Zuordnung")
+@command("character.delete", "Figur löschen: id. Es ist dieselbe Karte im Studio und unter Generieren, sie verschwindet an beiden "
+         "Stellen und aus den Szenen, die sie nutzen; Kopien in anderen Projekten bleiben. Einen Tag lang (seit 1.11.0) steht sie im "
+         "Verlauf und kommt mit character.restore zurück")
 def _character_delete(p: dict[str, Any], a: dict[str, Any]) -> None:
     c = _find(p.get("characters") or [], a.get("id", ""), t("Figur", "character"))
+    card_trash.put(_dir(), p, c)
     p["characters"].remove(c)
     for s in p["scenes"]:
         params = s.get("params") or {}
@@ -1766,6 +1813,93 @@ def _character_delete(p: dict[str, Any], a: dict[str, Any]) -> None:
             params["character"] = None
         if c["id"] in (params.get("characters") or []):
             params["characters"] = [x for x in params["characters"] if x != c["id"]]
+
+
+@command("character.restore", "Gelöschte Karte zurückholen, bis einen Tag nach dem Löschen (seit 1.11.0): id, samt ihrem Platz in den "
+         "Szenen; gibt es ihr Projekt nicht mehr, dessen ID als project (Liste: GET /api/studio/cards/deleted)")
+def _character_restore(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
+    cid = str(a.get("id") or "")
+    r = card_trash.get(_dir(), str(a.get("project") or p["id"]), cid)
+    if r is None:
+        raise NotFound(t("Diese Karte lässt sich nicht mehr wiederherstellen: Das geht nur einen Tag lang.",
+                         "This card can no longer be restored: that works for one day only."))
+    chars = p.setdefault("characters", [])
+    if any(c["id"] == cid for c in chars):  # schon zurück, etwa mit Rückgängig
+        return {"id": cid, "scenes": 0}
+    if r["project"] != p["id"]:
+        card_trash.move(_dir(), r, p)
+    c, scenes = r["card"], {s["id"]: s for s in p["scenes"]}
+    c["images"] = [i for i in c.get("images") or [] if _asset_ok(i["asset_id"])]
+    for i in c["images"]:  # fehlt das gewählte Bild einer Ansicht inzwischen, gilt ein anderes
+        _choose_cast(c["images"], i, only_if_none=True)
+    c["refs"] = [x for x in c.get("refs") or [] if _asset_ok(x)]
+    if c.get("voice_from") and c["voice_from"] not in scenes:
+        c["voice_from"] = None
+    if c.get("voice_asset_id") and not _asset_ok(c["voice_asset_id"]):
+        c["voice_asset_id"], c["voice_text"] = None, ""
+    chars.insert(min(int(r.get("index") or 0), len(chars)), c)
+    back = 0
+    for place in r.get("scenes") or []:
+        s = scenes.get(place["id"])
+        if s is None:
+            continue
+        params = s.setdefault("params", {})
+        seen = [x for x in params.get("characters") or [] if x != cid]
+        if place.get("at") is not None:
+            params["characters"] = [*seen[:place["at"]], cid, *seen[place["at"]:]]
+        if place.get("speaks") and not params.get("character"):  # inzwischen kann jemand anders sprechen
+            params["character"] = cid
+        back += 1
+    return {"id": cid, "scenes": back}
+
+
+def deleted_cards() -> list[dict[str, Any]]:
+    """Gelöschte Karten für den Verlauf (seit 1.11.0), das zuletzt Gelöschte zuerst: Name, Bild, Projekt und bis wann sie sich
+    wiederherstellen lassen. pictures zählt die für sie erzeugten Bilder."""
+    home, out = {p["id"]: p for p in _all_projects()}, []
+    for r in card_trash.rows(_dir()):
+        p, c = home.get(r["project"]), r["card"]
+        if p is not None and any(x["id"] == c["id"] for x in p.get("characters") or []):
+            continue
+        img = _chosen_cast(c, "main") or next((i for i in c.get("images") or [] if i.get("chosen")), None)
+        asset = db.get_asset(img["asset_id"]) if img else None
+        out.append({"project": r["project"], "id": c["id"], "name": c.get("name") or "", "kind": c.get("kind") or "person",
+                    "project_name": p["name"] if p else r.get("project_name") or "", "project_exists": p is not None,
+                    "folder": (p or r).get("folder") or "", "asset_id": asset.id if asset else None, "url": asset.url if asset else None,
+                    "pictures": len(_made_pictures(c)), "scenes": len(r.get("scenes") or []),
+                    "deleted_at": r["deleted_at"], "expires_at": r["expires_at"]})
+    return out
+
+
+def _made_pictures(c: dict[str, Any]) -> list[Any]:
+    """Vorhandene Bilder, die für diese Karte erzeugt wurden (nicht von Hand übernommene oder hochgeladene)"""
+    found = (db.get_asset(i["asset_id"]) for i in c.get("images") or [] if i.get("job_id"))
+    return [a for a in found if a is not None]
+
+
+def delete_card_forever(pid: str, cid: str, pictures: bool = False) -> dict[str, Any]:
+    """Eine gelöschte Karte endgültig löschen; pictures: auch die für sie erzeugten Bilder, soweit sie nichts anderes nutzt."""
+    r = card_trash.get(_dir(), pid, cid)
+    if r is None:
+        raise NotFound(t("Diese Karte gibt es nicht mehr.", "This card no longer exists."))
+    with _lock:
+        path = _path(pid)
+        p = _read_project(path) if path.exists() else None
+        if p is not None and any(c["id"] == cid for c in p.get("characters") or []):
+            raise StudioError(t("Die Karte ist wieder im Projekt; dort löschen.", "The card is back in its project; delete it there."))
+        card_trash.drop(_dir(), pid, cid)
+    gone = freed = kept = 0
+    if pictures:
+        keep = used_asset_ids(trash=True) | db.needed_by_jobs()
+        for asset in _made_pictures(r["card"]):
+            if asset.id in keep:
+                kept += 1
+                continue
+            ok, size = db.delete_asset(asset.id)
+            gone, freed = gone + int(ok), freed + size
+            if asset.job_id and not db.assets_for_job(asset.job_id):  # sonst bliebe ein leerer Eintrag im Verlauf
+                db.delete_job(asset.job_id)
+    return {"ok": True, "pictures": gone, "kept": kept, "freed_mb": round(freed / 1024 / 1024, 2)}
 
 
 @command("character.image", "Bild einer Karte (Charakterblätter, seit 1.9.0): id (Karte) + image_id und chosen=true "
@@ -1986,6 +2120,7 @@ def _scene_add(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str]:
              "model_id": scene_values.field("model_id", model_id), "params": scene_values.params(a.get("params")),
              "chain_from": scene_values.field("chain_from", a.get("chain_from")), "takes": takes, "take": take, "jobs": [],
              "error": None}
+    _voice_here(p, scene["params"], a.get("params"))
     _measure_sound(p, scene)
     p["scenes"].append(scene)
     p["scenes"].sort(key=lambda s: (LANES.index(s["lane"]), s["start"]))
@@ -2094,6 +2229,7 @@ def _scene_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     if s["lane"] == before[0] == "video" and s["kind"] != before[1]:
         _take_of_kind(s, before[1])
     s["params"].update(scene_values.params(a.get("params")))
+    _voice_here(p, s["params"], a.get("params"))
     _measure_sound(p, s)
     start = _time(a, "start")
     if start is not None:
@@ -2902,6 +3038,8 @@ def _new_clip(p: dict[str, Any], track: str, asset_id: str, start: int, length: 
               out_point: int | None = None) -> dict[str, Any]:
     """Neuer Clip; `length` ist die Länge auf der Zeitleiste, `out_point` (statt length) das Ende in Medienzeit."""
     tr = _track(p, track)
+    if tr["kind"] == "text":  # sonst läge er unsichtbar zwischen den Textblöcken
+        raise StudioError(t("Auf Textspuren liegen nur Textblöcke.", "Text tracks only hold text blocks."))
     media = _media(p, asset_id)
     if tr["kind"] == "audio" and media["kind"] == "image":
         raise StudioError(t("Ein Bild gehört auf eine Videospur.", "An image belongs on a video track."))
@@ -3586,7 +3724,10 @@ def _clip_length_for(p: dict[str, Any], s: dict[str, Any], start: int, at: int) 
         except StudioError:
             return length
         if media["kind"] == "video" and media["duration"]:
-            length = max(length, int(media["duration"]) - _lead_ticks(s["take"]))
+            # meta.lip_delay_ms (seit 1.11.0): So viel länger rechnet LTX, damit die letzte Silbe noch zu den Lippen kommt. Im
+            # Schnitt bleibt es Reserve, sonst schöbe jeder gesprochene Satz die nächste Szene weiter
+            spare = ticks(float(_timing_meta(s["take"], ("lead_in_s", "lip_delay_ms")).get("lip_delay_ms") or 0) / 1000)
+            length = max(length, int(media["duration"]) - _lead_ticks(s["take"]) - spare)
     return length
 
 
@@ -4300,10 +4441,14 @@ async def cast_generate(pid: str, cid: str, body: dict[str, Any]) -> dict[str, A
     width, height = int(body.get("width") or info[0]), int(body.get("height") or info[1])
     count = max(1, min(4, int(settings.get("count") or 2)))
     seed = settings.get("seed")
+    # Eigene Fotos der Karte mit 1 MP statt der Vorwahl 0,5 (seit 1.11.0): Von einem Ganzkörperfoto blieben fürs Gesicht rund
+    # 80 px. Ähnlichkeit 0,80 statt 0,69, mit Kopf und Schultern 0,91 statt 0,90; vier Bilder 83 statt 59 s
+    rec_mp = (registry.features_for(registry.get_entry(model_id)).get("recommended") or {}).get("reference_megapixels")
+    sharp = bool(rec_mp and rec_mp < 1 and any(x in (c.get("refs") or []) for x in refs))
     req = GenerateImageRequest(prompt=prompt, model_id=model_id, width=width, height=height, batch_size=count,
                                seed=int(seed) if seed not in (None, "") else None,
                                upsample_prompt=None if role == "main" and not own and card_variant.expands(c) else False,
-                               reference_asset_ids=refs, loras=look)
+                               reference_asset_ids=refs, loras=look, **({"reference_megapixels": 1.0} if sharp else {}))
     style = _card_style(p, c)
     # drawn: kein Foto. „Gesicht nachrechnen“ bleibt dann im Stil des Bilds und sucht kein echtes Foto dahinter
     params = {**req.model_dump(), "studio_project": pid,
@@ -4982,7 +5127,7 @@ def _known_model(model_id: str | None, kind: str) -> str | None:
 # oder MiniMax umgestellt, bleibt es in ihren params, geht aber nicht mit in den Auftrag, wie Layout-Video und
 # Tonbeschreibung. Sonst scheiterte jeder Lauf an einer Wahl, die die Oberfläche bei diesen Modellen gar nicht zeigt.
 LTX25_ONLY = ("quality", "temporal_upscale", "motion_speed", "end_image_asset_id", "loop", "audio_asset_id",
-              "fast_decode", "img_compression")
+              "lip_delay_ms", "fast_decode", "img_compression")
 
 
 def _ltx25(model_id: str | None) -> bool:
@@ -5089,6 +5234,11 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
         return "txt2audio", {**req.model_dump(), "studio_project": p["id"]}
     if s["kind"] == "image":
         model_id = _known_model(s.get("model_id"), "image")
+        shape = _structure(params)
+        if shape:
+            model_id = structure_model(model_id)
+            if params.get("reference_asset_ids"):  # dieses Modell nimmt keine Referenzbilder; der Auftrag bräche damit ab
+                params.pop("reference_asset_ids")
         # Figuren im Bild (seit 0.5.24): ihre LoRAs, die zum Modell passen, und ihre Trigger-Wörter; seit 1.9.0 dazu
         # die Bilder ihrer Karten als Referenzen, wenn die Szene keine eigenen hat
         refs, cast_text = ([], "") if params.get("reference_asset_ids") else _scene_cast(p, s, model_id)
@@ -5099,7 +5249,7 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
                                                                                "reference_asset_ids",
                                                                                "reference_megapixels")
                                       and v is not None and not (k == "reference_asset_ids" and refs)},
-                                   **({"reference_asset_ids": refs} if refs else {}))
+                                   **({"reference_asset_ids": refs} if refs else {}), **shape)
         return "txt2img", {**req.model_dump(), "studio_project": p["id"]}
     model_id = _known_model(s.get("model_id"), "video")
     entry = registry.get_entry(model_id) if model_id else None
@@ -5114,7 +5264,7 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
     # H3); was die Szene offen lässt, ergänzt der Server mit der Empfehlung des Modells (recommended).
     extra = {k: v for k, v in params.items() if k in ("seed", "steps", "cfg", "negative_prompt",
                                                       "end_image_asset_id", "quality", "motion_speed",
-                                                      "audio_asset_id", "loop", "temporal_upscale", "crf",
+                                                      "audio_asset_id", "lip_delay_ms", "loop", "temporal_upscale", "crf",
                                                       "img_compression",
                                                       "reference_asset_ids", "sparse_attention", "int8_attention",
                                                       "recommended", "fast_decode", "minimax_format")
@@ -6589,7 +6739,8 @@ def _way_kept(params: dict[str, Any]) -> list[str]:
 # Vorher fehlten je nach Stelle das Originalfoto für „Gesicht nachrechnen“, das Foto der Person für „Im Video tauschen“ und
 # das Quellbild einer Fassung in anderem Format: „Verlauf leeren“ löschte sie, und im Paket waren sie nicht dabei.
 SCENE_ASSETS = ("image_asset_id", "end_image_asset_id", "guide_asset_id", "audio_asset_id", "voice_asset_id",
-                "extend_asset_id", "face_ref_asset_id", "edit_person_asset_id", "print_ref_asset_id", "print_mask_asset_id")
+                "extend_asset_id", "face_ref_asset_id", "edit_person_asset_id", "print_ref_asset_id", "print_mask_asset_id",
+                "controlnet_image_asset_id")
 
 
 def _source_assets(p: dict[str, Any]) -> set[str]:
@@ -6604,12 +6755,15 @@ def _source_assets(p: dict[str, Any]) -> set[str]:
         source = (params.get("reframe") or {}).get("source")  # Fassung in anderem Format: das abgenommene Quellbild
         if source:
             ids.add(source)
-    ids.update(c["voice_asset_id"] for c in p.get("characters") or [] if c.get("voice_asset_id"))
-    for c in p.get("characters") or []:  # Charakterblätter (seit 1.9.0): Bilder und Vorlagen der Karten
-        ids.update(i["asset_id"] for i in c.get("images") or [])
-        ids.update(c.get("refs") or [])
-        ids.update(card_variant.pictures(c))
+    for c in p.get("characters") or []:
+        ids |= _card_assets(c)
     return ids
+
+
+def _card_assets(c: dict[str, Any]) -> set[str]:
+    """Was eine Figur an Dateien braucht: ihre Aufnahme, die Bilder und Vorlagen der Karte (Charakterblätter, seit 1.9.0)"""
+    return ({c["voice_asset_id"]} if c.get("voice_asset_id") else set()) | {i["asset_id"] for i in c.get("images") or []} \
+        | set(c.get("refs") or []) | set(card_variant.pictures(c))
 
 
 def _used_assets(p: dict[str, Any]) -> list[str]:
@@ -6832,7 +6986,8 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
     params = s.get("params") or {}
     # Eine Vorlage, deren Datei weg ist (seit 1.9.16). Start- und Endbild und Layout einer Videoszene sagt schon ihr Zustand.
     still = s["lane"] == "video" and s.get("kind") == "image"
-    needed = [(k, params.get(k)) for k in ("audio_asset_id", "voice_asset_id", *(("image_asset_id",) if still else ()))]
+    needed = [(k, params.get(k)) for k in ("audio_asset_id", "voice_asset_id", "controlnet_image_asset_id",
+                                           *(("image_asset_id",) if still else ()))]
     needed += [("reference_asset_ids", a) for a in params.get("reference_asset_ids") or []]
     for key in dict.fromkeys(k for k, a in needed if a and not _asset_ok(a)):
         name = jobs.input_name(key, "txt2img" if still else "")
@@ -7161,6 +7316,12 @@ async def submit_start_image(pid: str, sid: str, own: dict[str, Any] | None = No
                             "No image model is downloaded (Models → Image)."))
     params = dict(s.get("params") or {})
     place: dict[str, Any] = {}
+    shape = {} if given else _structure(params)
+    if shape and params.get("same_place"):
+        raise StudioError(t("„Gleicher Ort“ und „Aufbau nach Vorlage“ gehen nicht zusammen: Eins von beiden ausschalten.",
+                            '"Same place" and "Structure from a template" do not work together: switch one of them off.'))
+    if shape:
+        model_id = structure_model(model_id)
     if params.get("same_place") and not given:
         first, seen = await asyncio.to_thread(_same_place, p, s)
         if not _takes_references(registry.get_entry(model_id)):  # Modell nach den LoRAs der Karten: nimmt keine Vorlage
@@ -7195,7 +7356,13 @@ async def submit_start_image(pid: str, sid: str, own: dict[str, Any] | None = No
     ausbau = next((x["upsample_prompt"] for x in (own, place) if "upsample_prompt" in x), None)
     req = GenerateImageRequest(prompt=prompt, model_id=model_id, **size, loras=look, batch_size=own.get("batch_size", 2),
                                **({"reference_asset_ids": refs} if refs else {}),
-                               **({"upsample_prompt": ausbau} if ausbau is not None else {}))
+                               **({"upsample_prompt": ausbau} if ausbau is not None else {}), **shape)
+    return await _start_job(pid, sid, req.model_dump())
+
+
+async def _start_job(pid: str, sid: str, params: dict[str, Any], kind: str | None = None) -> Job:
+    """Bildauftrag, dessen Ergebnis das Startbild der Videoszene wird (scene.start_run, eingesetzt von _start_done). kind
+    „extend“ (seit 1.11.0) = das vorhandene Startbild wird erweitert, sonst entstehen neue Varianten."""
     token = db.new_id("st")
 
     def note(change: Callable[[dict[str, Any]], None]) -> None:
@@ -7209,14 +7376,15 @@ async def submit_start_image(pid: str, sid: str, own: dict[str, Any] | None = No
 
     def begin(x: dict[str, Any]) -> None:
         prm = x.get("params") or {}
-        x["start_run"] = {"token": token, "at": time.time(), "before": prm.get("image_asset_id") or None, "way": prm.get("way")}
+        x["start_run"] = {"token": token, "at": time.time(), "before": prm.get("image_asset_id") or None, "way": prm.get("way"),
+                          **({"kind": kind} if kind else {})}
 
     def end(x: dict[str, Any]) -> None:
         if (x.get("start_run") or {}).get("token") == token:
             x.pop("start_run")
     note(begin)
     try:
-        job = await jobs.submit("txt2img", {**req.model_dump(), "studio_project": p["id"], "studio_start": sid,
+        job = await jobs.submit("txt2img", {**params, "studio_project": pid, "studio_start": sid,
                                             "studio_start_token": token})
     except BaseException:
         note(end)
@@ -7227,6 +7395,111 @@ async def submit_start_image(pid: str, sid: str, own: dict[str, Any] | None = No
             x["start_run"]["job"] = job.id
     note(sent)
     return job
+
+
+# ----------------------------------------------------------------- Aufbau nach Vorlage, Bild erweitern (seit 1.11.0)
+
+STRUCTURE_KEYS = ("controlnet_image_asset_id", "controlnet_preprocess", "controlnet_strength", "controlnet_start", "controlnet_end")
+
+
+def _structure(params: dict[str, Any]) -> dict[str, Any]:
+    """Aufbau nach Vorlage an einer Szene: was davon in den Bildauftrag geht, leer ohne Vorlage."""
+    if not params.get("controlnet_image_asset_id"):
+        return {}
+    return {k: params[k] for k in STRUCTURE_KEYS if params.get(k) is not None}
+
+
+def structure_model(prefer: str | None) -> str:
+    """Bildmodell für einen Aufbau nach Vorlage: das der Szene, wenn es Vorlagen nimmt, sonst das empfohlene geladene
+    (Qwen-Image-2512). FLUX 3 und die anderen kennen kein ControlNet; die Oberfläche sagt den Wechsel dazu."""
+    if prefer and registry.controlnet_for(registry.get_entry(prefer)):
+        return prefer
+    found = next((mid for mid, e in _start_candidates() if registry.controlnet_for(e)), None)
+    if found is None:
+        raise StudioError(t("Aufbau nach Vorlage braucht Qwen-Image-2512: unter „Modelle“ → „Bild“ laden.",
+                            'Structure from a template needs Qwen-Image-2512: download it under "Models" → "Image".'))
+    return found
+
+
+EXTEND_PROMPT = ("The same scene continues seamlessly beyond the edges, in the same style, with the same lighting and the same "
+                 "perspective.")
+EXTEND_MIN = 0.02  # unter 2 % der Seite füllt das Bild den Rahmen schon
+
+
+def _extend_model() -> str:
+    """Bildmodell zum Erweitern: eins, das per Referenz weitermalt (FLUX 3: nahtlos), sonst eins mit Maske (Qwen, SDXL: die
+    Kante am alten Rand bleibt eher zu sehen)."""
+    active = registry.get_active_model("image")
+    found = [*_start_candidates(), *([(active, registry.get_entry(active))] if active else [])]
+    for way in ("reference", "mask"):
+        for mid, e in found:
+            if e is not None and registry.features_for(e).get("outpaint") == way:
+                return mid
+    raise StudioError(t("Zum Erweitern fehlt ein Bildmodell, das es kann: FLUX 3 Image Klein unter „Modelle“ → „Bild“ laden.",
+                        'Extending needs an image model that can do it: download FLUX 3 Image Klein under "Models" → "Image".'))
+
+
+def extend_plan(p: dict[str, Any], s: dict[str, Any], own: dict[str, Any]) -> dict[str, Any]:
+    """Wie das Bild einer Szene im Rahmen des Projekts sitzt und was drumherum dazukommt: asset_id, model_id, width, height,
+    outpaint [links, oben, rechts, unten] und outpaint_fit (Größe, auf die das Bild vorher kommt)."""
+    if s["lane"] != "video":
+        raise StudioError(t("Erweitern gibt es nur für Bild- und Videoszenen.", "Only picture and video scenes can be extended."))
+    asset_id = own.get("asset_id") or (s.get("take") if s.get("kind") == "image" else (s.get("params") or {}).get("image_asset_id"))
+    asset = db.get_asset(asset_id) if asset_id and _asset_ok(asset_id) else None
+    dims = imagesize.size(config.ASSET_DIR / asset.filename) if asset is not None and _is_image(asset) else None
+    if dims is None:
+        raise StudioError(t("Die Szene hat noch kein Bild, das sich erweitern lässt.", "The scene has no picture yet that could be extended."))
+    model_id = _extend_model()
+    size = _image_size(p, {}, model_id)
+    w, h = size["width"], size["height"]
+    k = min(w / dims[0], h / dims[1]) * min(1.0, max(0.3, float(own.get("scale") or 1.0)))
+    fw, fh = min(w, round(dims[0] * k)), min(h, round(dims[1] * k))
+    if w - fw < EXTEND_MIN * w and h - fh < EXTEND_MIN * h:
+        raise StudioError(t("Das Bild füllt den Rahmen schon. Kleiner stellen, dann kommt rundum etwas dazu.",
+                            "The picture already fills the frame. Make it smaller, and something is added all around."))
+    # Ein Rest von höchstens 2 % auf einer Achse bekommt keinen eigenen Durchgang: das Bild wird um diese Pixel gestreckt
+    fw = w if w - fw < EXTEND_MIN * w else fw
+    fh = h if h - fh < EXTEND_MIN * h else fh
+    x, y = (min(1.0, max(0.0, float(own[key] if own.get(key) is not None else 0.5))) for key in ("x", "y"))
+    left, top = round((w - fw) * x), round((h - fh) * y)
+    return {"asset_id": asset_id, "model_id": model_id, "width": w, "height": h, "outpaint_fit": [fw, fh],
+            "outpaint": [left, top, w - fw - left, h - fh - top]}
+
+
+async def submit_extend(pid: str, sid: str, own: dict[str, Any], comfy_up: bool = False) -> dict[str, Any]:
+    """Bild erweitern (Nutzer 24.12.2026: „Standbilder im Studio: ControlNet und Erweitern umsetzen“): Das Ergebnis hat immer
+    das Format des Projekts. Videoszene: Es wird das Startbild (scene.start_run). Standbild: ein neuer, gewählter Take, der alte
+    bleibt. own.dry rechnet nichts und nennt dazu die Zeit."""
+    from . import estimate  # erst hier: estimate liest registry und hardware, studio wird früh importiert
+    p = await asyncio.to_thread(refresh, pid)
+    s = _find(p["scenes"], sid, t("Szene", "scene"))
+    plan = extend_plan(p, s, own)
+    entry = registry.get_entry(plan["model_id"]) or {}
+    text = str(own.get("prompt") or "").strip().rstrip(".")
+    req = GenerateImageRequest(
+        prompt=f"{text}. {EXTEND_PROMPT}" if text else EXTEND_PROMPT, model_id=plan["model_id"], image_asset_id=plan["asset_id"],
+        width=plan["width"], height=plan["height"], outpaint=plan["outpaint"], outpaint_fit=plan["outpaint_fit"], denoise=1.0,
+        batch_size=1, **({"upsample_prompt": True} if registry.features_for(entry).get("upsampler") else {}))
+    plan["model_name"] = registry.display_name(entry) if entry else plan["model_id"]
+    plan["seamless"] = registry.features_for(entry).get("outpaint") == "reference"
+    if own.get("dry"):
+        return {"plan": plan, "estimate": await asyncio.to_thread(estimate.one, "txt2img", req.model_dump(), comfy_up)}
+    if s.get("jobs"):
+        raise StudioError(t("Die Szene rechnet gerade.", "The scene is computing right now."))
+    if s.get("kind") != "image":
+        run = s.get("start_run") or {}
+        if run and not run.get("done") and not run.get("error"):
+            raise StudioError(t("Das Startbild dieser Szene entsteht gerade.", "The start image of this scene is being made right now."))
+        return {"plan": plan, "job": await _start_job(pid, sid, req.model_dump(), "extend")}
+    job = await jobs.submit("txt2img", {**req.model_dump(), "studio_project": pid})
+    with _lock:
+        p = load(pid)
+        s = _find(p["scenes"], sid, t("Szene", "scene"))
+        s.setdefault("jobs", []).append(job.id)
+        s["error"] = None
+        p["updated_at"] = time.time()
+        _save(p)
+    return {"plan": plan, "job": job}
 
 
 # ----------------------------------------------------------------- Fassung in anderem Format (seit 1.9.5)
@@ -7546,6 +7819,8 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
                 assets[asset_id]["name"] = str(asset.meta["original_name"])[:120]
             if (asset.meta or {}).get("recorded"):  # im Rekorder gesprochen (seit 1.10.1): vorgelesener Text und Sprache
                 assets[asset_id]["recorded"] = {**asset.meta["recorded"], "at": asset.created_at}
+            if (asset.meta or {}).get("voice_id"):  # Kopie einer Stimme aus „Meine Stimmen“ (seit 1.11.0)
+                assets[asset_id]["voice_id"] = asset.meta["voice_id"]
             # für die Suchbereiche beim Druck wiederherstellen (seit 3.12.2026): Größe und Bildrate des Videos, bei
             # einem wiederhergestellten Take Herkunft, Stand je Einstellung, Suchbereiche und die Verfolgung. Hochgeladene
             # Videos haben das nicht in meta: dann aus der Messung des Projekts (media, Dauer in Ticks); ohne Bildrate

@@ -47,7 +47,7 @@ Wie eine Szene entsteht, zeigt [Szenen: eine neue Szene für deinen Film](szenen
 ![Die Kacheln in „Generieren“: Bild, Video, Audio, Sprache, 3D und mehr](../../images/tutorial-tour-generate-de.jpg)
 
 Oben wählst du, was du machen möchtest: ein Bild, einen Clip, Musik oder ein Geräusch, eine Stimme, ein 3D-Modell. Weitere
-Kacheln gibt es für Charakterblätter, Greenscreen und alte Fotos.
+Kacheln gibt es für Charakterblätter, Greenscreen, alte Fotos und [ein Lied mit deiner eigenen Stimme](../GESANG.md).
 
 ## 4. Dein erstes Bild
 

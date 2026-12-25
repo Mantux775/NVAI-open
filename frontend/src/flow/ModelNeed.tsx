@@ -21,7 +21,8 @@ export function licenseLine(m: ModelInfo): string {
 
 /** Größe, Lizenz, Ladezeit: „13 GB, Apache-2.0, bei 100 MBit/s rund 18 min“ */
 export function needLine(m: ModelInfo): string {
-  const gb = Math.max(0, (m.size_gb || 0) - (m.partially_installed ? m.disk_gb || 0 : 0))
+  // Beim ControlNet zählt auch mit, was schon ein anderes Modell mitgebracht hat (SDPose aus „Im Video tauschen“)
+  const gb = Math.max(0, (m.size_gb || 0) - (m.partially_installed || m.kind === 'controlnet' ? m.disk_gb || 0 : 0))
   return t(`${fmtGb(gb)}, ${licenseLine(m)}, bei 100 MBit/s rund ${fmtSpan(downloadSeconds(gb))}`,
     `${fmtGb(gb)}, ${licenseLine(m)}, about ${fmtSpan(downloadSeconds(gb))} at 100 Mbit/s`)
 }

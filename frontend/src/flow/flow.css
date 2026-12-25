@@ -207,4 +207,23 @@ body:has(.flow-dock) .content:not(.studio-mode)::after { content: ''; display: b
 .setup-task-model select { max-width: 100%; }
 .setup-task-size { text-align: right; white-space: nowrap; }
 .setup-test { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+/* eigene Zeile unter dem Ergebnis; quadratisch wie das Testbild, auf niedrigen Fenstern kleiner */
+.setup-test-img { width: min(340px, 100%, 45vh); aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
+/* mit Testbild untereinander: Text, Zeit, Bild in der Mitte */
+.setup-test:has(.setup-test-img) { display: grid; justify-items: start; }
+.setup-test:has(.setup-test-img) .setup-test-img { justify-self: center; }
 @media (max-width: 640px) { .setup-task { grid-template-columns: 1fr; } .setup-task-size { text-align: left; } }
+
+/* Karte löschen mit Rückfrage; gelöschte Karten im Verlauf (seit 1.11.0) */
+.card-delete { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--danger); border-radius: 8px; background: rgba(255, 120, 120, 0.06); font-size: 13px; }
+.card-delete ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.card-delete p { margin: 0; }
+.hist-cards { margin-bottom: 12px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+.hist-cards h3 { margin: 0; font-size: 14px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.hist-cards h3 span { font-weight: 400; }
+.hist-card { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 8px; }
+.hist-card > img, .hist-card > .sc-noimg { width: 44px; height: 56px; flex: none; border-radius: 6px; object-fit: cover; object-position: top; display: grid; place-items: center; background: var(--panel-2); }
+.hist-card-text { flex: 1 1 260px; min-width: 0; }
+.hist-card-text > span:last-child { display: block; }
+.hist-card-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.hist-card-acts select { width: auto; max-width: 220px; padding: 5px 8px; }

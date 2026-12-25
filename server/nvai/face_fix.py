@@ -21,6 +21,10 @@ ohne Foto. face_pass_tools.py schneidet das Gesicht ruhig aus, workflows.ltx_fac
 LTX-2.5 (Originalton eingefroren, zwei Schritte ab Sigma 0,725), face_pass_tools setzt nur den Mund (große Gesichter)
 oder das ganze Gesicht (unter 150 px) zurück. Ausschnitt und Spur bleiben liegen (<Daten>/face_pass/<Asset>), damit
 das Hochskalieren sie später in voller Größe einsetzen kann.
+
+Seit 1.11.0 zeichnet dieser Weg einen sprechenden Mund ganz neu (enger Ausschnitt, Maske um den Mund, voller Zeitplan):
+Aus zwei Schritten kam bei verschmolzenen Zähnen wieder ein verschmolzener Mund. Wo sich der Mund im Clip nicht bewegt,
+bleibt er original.
 """
 from __future__ import annotations
 
@@ -28,6 +32,7 @@ import asyncio
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -38,7 +43,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import cleanup, comfy, config, db, registry, workflows
+from . import cleanup, comfy, config, db, gpu, registry, workflows
 from .i18n import t
 from .jobs import JobContext, _badge_meta, _ensure_backend, _name, _restore_model, master_path, register
 from .schemas import Job
@@ -51,6 +56,15 @@ PASS_MAX_PF = 1024 * 1024 * 257
 # Ohne LTX-Prompt (Clip aus einem anderen Modell): beschreiben, was zu sehen ist, nichts Verbotenes nennen
 PASS_PROMPT = ("A close-up of a person's face as they speak, with natural lips, clean even teeth and clear eyes, the same "
                "light and the same framing throughout.")
+# Mund neu zeichnen: beschreibt nur die Nahaufnahme. Der Prompt des Clips („halbnah, er sitzt am Tisch“) passt nicht zu ihr
+MOUTH_PROMPT = ("An extreme close-up of a person's face as they {act}, in the same light as the clip, {look}. {line}{lips} The "
+                "upper front teeth show as one calm, clean, even row, natural in color, and below them the inside of the mouth "
+                "is softly dark. The camera is locked off, the framing stays the same.")
+MOUTH_SMALL_SIDE = 896   # Ausschnitt auf Radeons und unter 15 GB: 0,80 MP (auf einer RX 9060 XT lief LTX-2.5 bis 0,90 MP)
+SPEAKS = re.compile(r"\b(say|speak|ask|shout|whisper|answer|repl|tell|call|explain|announc|narrat|sing|voice|words?\b|lines?\b)", re.I)
+SINGS = re.compile(r"\b(sings?|singing|sang)\b", re.I)
+DRAWN = re.compile(r"\b(3d[- ]anim|animated|animation|cartoon|anime|illustrat|painting|painted|watercolou?r|clay|stop[- ]motion"
+                   r"|comic|puppet|paper[- ]cut|pixel art|low[- ]poly|cel[- ]shad)", re.I)
 OPENCV = "opencv-python-headless>=4.10,<5"   # OpenCV 5 hat keine Haar-Kaskaden mehr
 KEY_SECONDS = 0.5
 WORK_WIDTH = 1920
@@ -235,6 +249,34 @@ def _keep_timing(meta: dict[str, Any]) -> dict[str, Any]:
     return {"lead_in_s": meta["lead_in_s"]} if meta.get("lead_in_s") else {}
 
 
+def spoken_line(prompt: str) -> str:
+    """Die gesprochenen Worte eines Video-Prompts: Stellen in Anführungszeichen hinter einem Sprechverb; Schrift im Bild
+    („a sign reads …“) zählt nicht. Höchstens rund 400 Zeichen."""
+    out: list[str] = []
+    for m in re.finditer(r'["“„]([^"“”„]{2,600})["”“]', prompt or ""):
+        before = re.split(r'["”“„]', prompt[:m.start()])[-1][-220:]
+        if SPEAKS.search(before) or (out and len(before) < 60 and not re.search(r"\b(reads?|sign|letter|label|logo|text)", before, re.I)):
+            out.append(m.group(1).strip())
+    line = " ".join(out)
+    return line if len(line) <= 400 else line[:400].rsplit(" ", 1)[0]
+
+
+def mouth_prompt(prompt: str) -> str:
+    """Prompt für „Mund neu zeichnen“ aus dem Prompt des Clips: nur die Worte, ob gesungen wird und ob es gezeichnet ist."""
+    line, sung = spoken_line(prompt), bool(SINGS.search(prompt or ""))
+    return MOUTH_PROMPT.format(
+        act="sing" if sung else "speak",
+        look="in exactly the same art style, sharp focus" if DRAWN.search(prompt or "") else "sharp focus, fine natural skin texture",
+        line=f'They {"sing" if sung else "say"}: "{line}" ' if line else "",
+        lips=("The lips follow the singing naturally, wide open on the long notes." if sung
+              else "The lips move softly and naturally with every word."))
+
+
+def mouth_side() -> int:
+    """Größter Ausschnitt fürs Neuzeichnen auf dieser Karte"""
+    return 1024 if gpu.has_cuda() and (gpu.vram_gb() or 0) >= 15 else MOUTH_SMALL_SIDE
+
+
 async def _face_pass(job: Job, ctx: JobContext, src: Any) -> list[str]:
     """Weg method="video": Ausschnitt, LTX-2.5 mit eingefrorenem Originalton, nur Mund oder ganzes Gesicht zurück."""
     p = job.params
@@ -251,7 +293,8 @@ async def _face_pass(job: Job, ctx: JobContext, src: Any) -> list[str]:
     t0 = time.time()
     which = (["--from-left", int(p["face_from_left"])] if p.get("face_from_left") is not None
              else ["--face", int(p.get("face_index") or 0)])
-    crop = await _run("crop", source, keep, *which, tool=PASS_TOOLS)
+    crop = await _run("crop", source, keep, *which, "--region", p.get("region") or "auto", "--max-side", mouth_side(),
+                      "--max-pf", PASS_MAX_PF, tool=PASS_TOOLS)
     if crop.get("error"):
         raise RuntimeError(t("Kein Gesicht gefunden, dem sich über den Clip folgen ließe.",
                              "No face found that could be followed through the clip."))
@@ -261,15 +304,18 @@ async def _face_pass(job: Job, ctx: JobContext, src: Any) -> list[str]:
                              "erst schneiden, dann je Abschnitt nachrechnen.",
                              f"The clip is too long for one pass (up to about {secs} s at this face size): cut it "
                              "first, then recompute each part."))
-    region = p.get("region") if p.get("region") in ("mouth", "face") else crop["region"]
+    region, redraw = crop["region"], bool(crop.get("redraw"))
     crop_s = round(time.time() - t0, 1)
     own_prompt = src.prompt if (registry.get_entry(src.model_id or "") or {}).get("family") == "ltx25" else ""
     feats = registry.features_for(entry)
     pp: dict[str, Any] = {
-        "prompt": own_prompt or PASS_PROMPT, "seed": seed, "width": crop["crop_size"], "height": crop["crop_size"],
+        "prompt": mouth_prompt(src.prompt or "") if redraw else own_prompt or PASS_PROMPT, "seed": seed,
+        "width": crop["crop_size"], "height": crop["crop_size"],
         "frames": crop["padded"], "fps": crop["fps"], "face_crops": comfy.stage_input(keep / "crops.mp4"),
         "int8_attention": bool((feats.get("recommended") or {}).get("int8_attention")),
     }
+    if redraw:
+        pp["face_mask"] = comfy.stage_input(keep / "mask.mp4")
     if crop.get("has_audio"):
         pp["audio_input"] = comfy.stage_input(keep / "audio.wav")
     await _ensure_backend(ctx)
@@ -294,10 +340,11 @@ async def _face_pass(job: Job, ctx: JobContext, src: Any) -> list[str]:
     out = cleanup.expect(config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_face.mp4")
     t2 = time.time()
     paste = await _run("paste", source, refined, keep / "track.json", out, "--region", region,
-                       "--smoothing", 1 if region == "mouth" else 2, "--opacity", "1.0" if region == "mouth" else "auto",
-                       "--no-chroma-gain", "--audio", _path_of(src), tool=PASS_TOOLS)
-    (keep / "audio.wav").unlink(missing_ok=True)
-    (keep / "crops.mp4").unlink(missing_ok=True)   # der Originalausschnitt lässt sich jederzeit neu schneiden
+                       "--smoothing", 0 if redraw else 1 if region == "mouth" else 2,
+                       "--opacity", "1.0" if region == "mouth" else "auto", "--no-chroma-gain",
+                       *(["--match-lips"] if redraw else []), "--audio", _path_of(src), tool=PASS_TOOLS)
+    for name in ("audio.wav", "crops.mp4", "mask.mp4"):   # der Originalausschnitt lässt sich jederzeit neu schneiden
+        (keep / name).unlink(missing_ok=True)
     meta_src = src.meta or {}
     fps = float(crop["fps"])
     asset = db.create_asset(
@@ -308,7 +355,9 @@ async def _face_pass(job: Job, ctx: JobContext, src: Any) -> list[str]:
               "height": int(meta_src.get("height") or crop.get("height") or 0) or None,
               "fps": fps, "frames": crop["frames"], "duration_s": round(crop["frames"] / max(1.0, fps), 3),
               "face_fix": {"method": "video", "region": region, "face_px": crop["face_px"],
-                           "crop_size": crop["crop_size"], "factor": crop["factor"], "sigmas": workflows.FACE_PASS_SIGMAS,
+                           "crop_size": crop["crop_size"], "factor": crop["factor"], "redraw": redraw,
+                           "speaks": crop.get("speaks"), "lips": paste.get("lips"),
+                           "sigmas": workflows.LTX25_SIGMAS_1 if redraw else workflows.FACE_PASS_SIGMAS,
                            "opacity": paste.get("opacity"), "sound": bool(crop.get("has_audio")),
                            "kept": str(keep), "seconds": {"crop": crop_s, "model": model_s,
                                                           "paste": round(time.time() - t2, 1)}}})

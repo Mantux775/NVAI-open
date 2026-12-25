@@ -80,6 +80,30 @@ enum StudioRoutes {
                 return .json(JSONValue.object(out).any)
             case ("GET", 1, "commands"):
                 return .json(StudioCommands.names.map { ["command": $0, "help": ""] })
+            case ("GET", 1, "fonts"):
+                // Schriften für die Textspur samt Vorlagen und Animationen (seit 1.11.0, wie unter Windows seit 1.9.0)
+                let refresh = ["1", "true"].contains(req.query["refresh"]?.lowercased() ?? "")
+                let families: [JSONValue] = StudioFonts.families(refresh: refresh).map {
+                    .object(["family": .string($0.name), "bold": .bool($0.bold), "italic": .bool($0.italic), "styles": .int($0.styles)])
+                }
+                let presets = Dictionary(StudioTextPresets.builtIn.map { ($0.id, JSONValue.object($0.look)) }, uniquingKeysWith: { a, _ in a })
+                let defaults = StudioText(id: "", track: "", start: 0, duration: 0).look
+                return .json(JSONValue.object(["families": .array(families), "presets": .object(presets), "defaults": .object(defaults),
+                                               "animations": .array(StudioText.anims.map(JSONValue.string))]).any)
+            case ("GET", 1, "text-presets"):
+                return .json(JSONValue.array(StudioTextStore.shared.rows().map(\.json)).any)
+            case ("POST", 1, "text-presets"):
+                let body = req.json?.objectValue ?? [:]
+                guard let look = try await textLook(store, body) else {
+                    return .error(422, t("Es fehlen project_id und text_id (oder look).", "project_id and text_id (or look) are missing."))
+                }
+                return .json(try StudioTextStore.shared.add(name: body.string("name"), look: look, id: body.string("id")).json.any)
+            case ("PATCH", 2, "text-presets"):
+                let body = req.json?.objectValue ?? [:]
+                return .json(try StudioTextStore.shared.change(path[1], name: body.string("name"), look: try await textLook(store, body)).json.any)
+            case ("DELETE", 2, "text-presets"):
+                // Die Antwort ist die gelöschte Vorlage, POST damit holt sie zurück
+                return .json(try StudioTextStore.shared.remove(path[1]).json.any)
             case (_, 2..., "projects"):
                 return try await project(req, store, id: path[1], rest: Array(path.dropFirst(2)), summary: summary)
             default:
@@ -88,6 +112,15 @@ enum StudioRoutes {
         } catch let error as StudioError {
             return .error(error.notFound ? 404 : 422, error.message)
         }
+    }
+
+    /// Einstellungen einer eigenen Vorlage: aus einem Textblock (project_id + text_id) oder fertig (look)
+    private static func textLook(_ store: StudioStore, _ body: StudioParams) async throws -> [String: JSONValue]? {
+        if let pid = body.string("project_id"), !pid.isEmpty, let id = body.string("text_id"), !id.isEmpty {
+            let p = try await store.load(pid)
+            return p.texts[try p.textIndex(id)].look
+        }
+        return try body["look"]?.objectValue.map { try StudioCommands.textLook(from: $0) }
     }
 
     private static func project(_ req: HTTPRequest, _ store: StudioStore, id: String, rest: [String],

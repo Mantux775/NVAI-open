@@ -47,7 +47,7 @@ How to make a scene is shown in [Scenes: add a new scene to your film](scenes.md
 ![The tiles in "Generate": Image, Video, Audio, Speech, 3D and more](../images/tutorial-tour-generate.jpg)
 
 At the top you choose what you want to make: a picture, a clip, music or a sound, a voice, a 3D model. Further tiles are there
-for character sheets, green screen and old photos.
+for character sheets, green screen, old photos and [a song in your own voice](../SINGING.md).
 
 ## 4. Make your first picture
 

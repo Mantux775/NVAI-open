@@ -118,7 +118,7 @@ jeder neue Versuch das Foto. Vier Bilder in 896 × 1152 dauerten mit FLUX 3 83 s
 - **Die Stimme ist erzeugt.** Es ist nie die echte Stimme der Person.
 - **Lizenzen:** Bilder von FLUX 3 dürfen kommerziell nur unter 5 Mio. US-$ Jahresumsatz genutzt werden,
   und jedes Bild muss vor der Veröffentlichung geprüft werden (FLUX Kommunity License). LTX-2.5 ist
-  unter 10 Mio. US-$ Umsatz kostenlos (LTX-2 Community License).
+  unter 10 Mio. US-$ Umsatz kostenlos (LTX-2.x Community License); veröffentlichte Clips als KI-erzeugt kennzeichnen.
 
 ## Per MCP (Claude Code)
 

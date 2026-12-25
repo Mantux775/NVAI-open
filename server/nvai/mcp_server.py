@@ -269,7 +269,7 @@ OVERVIEW = (
         "give only a start image), quality='dfr' (more detail, "
         "slower; temporal_upscale for 48 fps), auto_duration, audio_asset_id (the picture "
         "follows a given sound, e.g. "
-        "music from generate_audio) and motion_speed (slow motion with the Slow Motion LoRA). "
+        "music from generate_audio; since 1.11.0 the lips are aligned to it) and motion_speed (slow motion with the Slow Motion LoRA). "
         "Several shots in one clip: write the cuts out in prose (expand_prompt "
         "target='video_multishot'). list_models(kind='lora') marks LoRAs recommended for "
         "LTX-2.5 in features.recommended_for. The Cinemagraph LoRA (trigger CINEMAGRAPH_MOTION) "
@@ -283,8 +283,8 @@ OVERVIEW = (
         "face drifted from the photo or the eyes lost their pupils (small faces), recompute_face "
         "with the original photo redraws it in every frame (not for clips with speech: the mouth "
         "stays still). Mushy teeth or a restless mouth in a clip with speech: recompute_face with "
-        "method='video' (LTX-2.5 with the clip's own sound, only the mouth from 150 px; ~2 min for 5 s "
-        "at 1080p; show the user both versions).\n"
+        "method='video' (LTX-2.5 redraws the mouth to the clip's own sound, skin, beard and eyes stay; ~2.5 min "
+        "for 5 s at 1080p; show the user both versions, every run turns out differently).\n"
         "MELTED PRODUCT PRINT (MiniMax H3 product replacement, LTX, Wan melt small letters): "
         "restore_product_text with a sharp, straight-on picture of the same product side puts the real "
         "print back, as soft as the clip around it (a photo needs a mask over the label). CPU only, "
@@ -361,8 +361,10 @@ OVERVIEW = (
         "them ranked (right words first, then similarity). You cannot listen: say so, let the user (a native speaker "
         "for a foreign language) pick among the first two takes. The user records their own voice in the app (since "
         "1.10.1): Generate -> Speech, a voice scene, a character or the assistant -> 'record it yourself': spoken language, "
-        "microphone, a text to read; you cannot record for them, the file then shows up in list_assets or the project with "
-        "meta.recorded. accent='keep' (default) keeps the accent of such a recording if it is in the language of the text "
+        "microphone, a text to read; you cannot record for them. Every voice they keep stands under 'My voices' for all "
+        "projects (since 1.11.0): list_assets(kind='voice') lists them with name, language and the words read; pass the id "
+        "as voice_asset_id, the words go along by themselves. "
+        "accent='keep' (default) keeps the accent of such a recording if it is in the language of the text "
         "(then Qwen3-TTS speaks with its words, 0.93-0.97 similar), 'remove' drops it (Chatterbox). Only take voices over "
         "from recordings whose speakers agreed; Chatterbox marks every output with an inaudible watermark.\n\n"
         "TALKING PHOTO: talking_photo(image_asset_id, text=..., voice=...) or with audio_asset_id makes a portrait "
@@ -370,6 +372,9 @@ OVERVIEW = (
         "back into the photo, 25 fps with the sound. One face from the front, mouth closed; at most 30 s; 7.8 s of "
         "speech in 42 s (quality 'full') or 17 s ('fast') on an RTX 5060 Ti. Trained on English and Nepali; with "
         "other languages let the user judge the lips. Longer than 30 s is cut after 30 s.\n\n"
+        "SINGING (since 1.11.0): sing_with_voice(song_asset_id, voice_asset_id) sings an existing song again with the voice from "
+        "a recording, a spoken one is enough; melody, lyrics and backing stay. Try 30 s first (start_s, end_s), let the user "
+        "listen; loudness and room change afterwards within seconds. It writes no songs and needs one lead voice.\n\n"
         "ANIMATED FILM FROM PHOTOS (since 1.9.16): each person gets a character card with one of twelve styles "
         "(guide('studio') lists them; the project setting style covers the scenes too), cast_generate draws the main image "
         "from the photo and the views from the main image, studio_start_image puts several cards into one picture. A project "
@@ -438,7 +443,16 @@ OVERVIEW = (
         "reference. Write seat sides and directions as picture sides ('in the right half of the windscreen as seen "
         "from the camera'). For another format of an approved project (9:16 Shorts), cut a strip in the new aspect "
         "ratio around the subject from each approved start image and sharpen it with restore_image(sharpen only, "
-        "scale 2) instead of generating anew; extending a close-up up and down repeated the subject.\n\n"
+        "scale 2) instead of generating anew; extending a close-up up and down repeated the subject. The other way "
+        "round, a portrait photo for a wide film: studio_extend_image (since 1.11.0) keeps the photo and paints the "
+        "sides that are missing.\n\n"
+        "STRUCTURE FROM A TEMPLATE (since 1.11.0): when words do not give the pose, the composition, the driving "
+        "direction or the shape of a vehicle, pass a sketch, a photo or a depth map from Blender as "
+        "controlnet_image_asset_id (generate_image, or params of a Studio scene). Qwen-Image-2512 follows it; it takes no "
+        "reference pictures beside it, so a face from a card is not kept: describe the person, or put the approved "
+        "person in afterwards with FLUX 3 (fill an area with the card as reference). Needs the add-on "
+        "qwen-image-2512-controlnet (3.5 GB). Leave controlnet_strength empty: 0.5 for a sketch, 0.8 for the others; a "
+        "sketch at 0.8 comes out flat. About 2 minutes per image on an RTX 5060 Ti, 40 % more than without.\n\n"
         "GREEN SCREEN (since 1.9.3; settings and tips in guide('greenscreen')): for people the user filmed in front "
         "of green (or blue), greenscreen(...) keys "
         "them out and puts them on a background (generated from background_prompt with the active image model, or an "
@@ -764,6 +778,8 @@ async def _job_output(job: dict[str, Any]) -> dict[str, Any]:
     # am Bild etwas nicht, zeigt sie, ob es schon in der Beschreibung fehlte.
     if meta.get("caption"):
         out["caption"] = meta["caption"]
+    if meta.get("singing"):  # Gesang (seit 1.11.0): Tonlage, Zeilen und wie sauber sie sitzen
+        out["singing"] = {k: meta["singing"].get(k) for k in ("song", "voice", "shift", "passes", "lines", "mark", "voice_db", "room")}
     if meta.get("ignored"):  # seit 1.9.16: Angaben, die dieses Modell nicht umsetzt (list_models: features.fixed)
         out["ignored"] = meta["ignored"]
     # INT8-Attention mit Beleg (seit 1.8.3): ran, int8_calls (Aufrufe des Kerns), pytorch_calls, errors, error
@@ -799,14 +815,14 @@ _TASK_LABEL = {
     "video_5s_1080": "a 5 s clip at 1920x1088", "video_5s_560": "a 5 s clip at 1280x560",
     "video_5s_720": "a 5 s clip at 1280x720", "video_5s_768": "a 5.2 s clip at 1344x768",
     "video_5s_480": "a 5 s clip at 864x480", "video_2s_480": "a 2 s clip at 832x480",
-    "sfx_6s": "a 6 s sound", "music_60s": "60 s of music", "line": "one spoken line", "mesh": "one 3D model",
+    "sfx_6s": "a 6 s sound", "music_60s": "60 s of music", "song_30s": "30 s of a song", "line": "one spoken line", "mesh": "one 3D model",
     "upscale_5s": "a 5 s video doubled from 1024x576",
 }
 # Aufträge, die estimate.py schätzen kann (Art des Auftrags wie in /api/jobs)
 _JOB_KIND = {"image": "txt2img", "video": "txt2video", "audio": "txt2audio", "speech": "tts", "3d": "img23d",
              "restore": "restore", "upscale_video": "video_upscale", "expand_prompt": "expand_prompt",
              "talking_photo": "talking_photo", "recompute_face": "face_fix", "edit_video": "video_edit",
-             "finalize_video": "video_finalize"}
+             "finalize_video": "video_finalize", "singing": "singing"}
 _SOURCE_NOTE = {
     "history": "measured on this computer (median of comparable runs of this model)",
     "estimate": "a reference measurement on an RTX 5060 Ti 16 GB, scaled to this card with its data-sheet throughput",
@@ -1029,7 +1045,7 @@ async def list_models(kind: str | None = None, detailed: bool = False) -> list[d
 
     Args:
         kind: 'image', 'audio', 'video', '3d', 'lora', 'speech' (Qwen3-TTS and Chatterbox for generate_speech), 'talking_photo'
-            (TalkingHead for talking_photo), 'upscale' (SeedVR2 for restore_image) or 'video_upscale' (RelayVSR
+            (TalkingHead for talking_photo), 'singing' (SoulX-Singer for sing_with_voice), 'upscale' (SeedVR2 for restore_image) or 'video_upscale' (RelayVSR
             for upscale_video);
             None = all. LoRAs carry their family (which models they fit) and 'trigger' words for the prompt;
             LoRA files added from this computer (add_lora) carry uploaded=true. Models carry fits_vram and, where
@@ -1288,6 +1304,11 @@ async def generate_image(
     denoise: float = 1.0,
     mask_asset_id: str | None = None,
     outpaint: list[int] | None = None,
+    outpaint_fit: list[int] | None = None,
+    controlnet_image_asset_id: str | None = None,
+    controlnet_preprocess: str = "canny",
+    controlnet_strength: float | None = None,
+    controlnet_end: float = 1.0,
     reference_asset_ids: list[str] | None = None,
     reference_megapixels: float | None = None,
     upsample_prompt: bool | None = None,
@@ -1356,6 +1377,23 @@ async def generate_image(
             reference images): measured seamless, and the original stays pixel for pixel.
             Qwen-Image-2512 works via a mask but often paints the border as a separate
             scene with a hard edge at the old image border.
+        outpaint_fit: Only with outpaint (since 1.11.0): scale the picture to [width, height] first, then
+            add the borders. That way a portrait photo becomes a full 1920x1072 start image: outpaint_fit
+            [733, 1072] with outpaint [593, 0, 594, 0]. For a Studio scene use studio_extend_image, which
+            works this out from the project's format.
+        controlnet_image_asset_id: Structure from a template (since 1.11.0): this picture sets where things are,
+            the prompt says what they are. Only Qwen-Image-2512 takes it, with the add-on
+            qwen-image-2512-controlnet (3.5 GB, Apache-2.0; ask before downloading); features.controlnet of the
+            model says whether it is there. Not together with references, image_asset_id, mask or outpaint.
+            The way to an exact pose, composition, driving direction or vehicle shape that words do not give.
+        controlnet_preprocess: How the template is read: canny (outlines of a photo or drawing: shape, position
+            and size; vehicles, buildings, objects), pose (photo with people: only their pose, hands included),
+            sketch (dark strokes on a light background), none (already a control picture: depth map with near =
+            bright, white lines on black, stick figures, a grey picture; for example rendered in Blender).
+        controlnet_strength: How strictly the template holds. Leave it empty: 0.5 for a sketch, 0.8 for the others
+            (measured). A sketch at 0.8 follows every stroke but looks flat and cut out; below 0.4 things move.
+        controlnet_end: Share of the steps the template steers (1.0 = all). Lower it (0.6-0.8) when the result
+            sticks too closely to a rough sketch.
         reference_asset_ids: FLUX 3: up to 10 image assets. Refer to them in the
             prompt as "the first image", "the second image": "Put the soldier from the first
             image into the trench from the second image" or "Replace the rope handles with
@@ -1394,7 +1432,11 @@ async def generate_image(
         "hires": hires, "hires_scale": hires_scale, "hires_denoise": hires_denoise,
         "image_asset_id": image_asset_id, "denoise": denoise,
         "mask_asset_id": mask_asset_id,
-        "outpaint": outpaint,
+        "outpaint": outpaint, "outpaint_fit": outpaint_fit,
+        "controlnet_image_asset_id": controlnet_image_asset_id, "controlnet_preprocess": controlnet_preprocess,
+        "controlnet_end": controlnet_end,
+        # nur wenn gesetzt: Server bis 1.10.1 kennen hier kein null und lehnten sonst jedes Bild ab
+        **({} if controlnet_strength is None else {"controlnet_strength": controlnet_strength}),
         "reference_asset_ids": reference_asset_ids or [],
         "reference_megapixels": reference_megapixels,
         "upsample_prompt": upsample_prompt,
@@ -1678,6 +1720,107 @@ async def talking_photo(
 
 
 @_tool()
+async def sing_with_voice(
+    ctx: Context,
+    song_asset_id: str | None = None,
+    song_path: str | None = None,
+    voice_asset_id: str | None = None,
+    voice_path: str | None = None,
+    start_s: float = 0.0,
+    end_s: float | None = None,
+    vocals_only: bool = False,
+    pitch: str = "original",
+    quality: str = "best",
+    voice_db: float = 0.0,
+    room: float = 1.0,
+    stems: bool = False,
+    project_id: str | None = None,
+    download_missing: bool = False,
+    wait: bool = True,
+    ignore_busy_gpu: bool = False,
+) -> dict[str, Any]:
+    """Sings an existing song again with the voice from a recording (since 1.11.0): melody, lyrics, phrasing, timing and
+    backing stay, only the voice changes. In one job NVAI-open separates vocals and backing, takes reverb and echo off the
+    vocals, converts the voice (SoulX-Singer SVC through audio.cpp and Vulkan, Apache-2.0, any card), renders six passes and
+    keeps the cleanest one for every line, and mixes the song again at its old loudness.
+
+    It does not write songs: there must be a song with singing in it. Best with one lead voice; choirs and second voices
+    come out unclean. The voice sample may be spoken: 10 to 20 s, quiet room, one person. Checked with one English song; the
+    maker names Chinese, English and Cantonese. You cannot listen: give the user the file (and the original) and let them
+    judge; if a line sounds odd or strained, offer an octave lower or higher. Use only voices whose owners agreed; publishing needs the rights to
+    the song.
+
+    First try a section of 30 s (start_s, end_s), then the whole song. Measured on an RTX 5060 Ti: 30 s of a song in about
+    110 s, 153 s in about 6.5 min (quality "fast": about 2 min). Separation, voice passes and settings are kept: another
+    voice_db or room afterwards takes seconds, another voice needs no new separation. estimate("singing", {...}) knows that.
+    The first time it needs one download of 2.1 GB (voice and separation): the answer says so
+    (needs_download); ask the user, then call again with download_missing=True, which returns the download jobs.
+
+    Args:
+        song_asset_id: The song: music, an upload or a video with sound (list_assets).
+        song_path: Or a local audio or video file; it is uploaded first.
+        voice_asset_id: Who sings: one of the user's own voices (list_assets(kind='voice')) or another recording.
+        voice_path: Or a local recording; it is uploaded first.
+        start_s: Only a section: its start in seconds.
+        end_s: Its end; None = to the end of the song (at most 10 minutes per job).
+        vocals_only: True if the file is a vocal track without music: nothing is separated, the result has no backing.
+        pitch: "original" (default: as in the song), "octave_down", "octave_up" or "auto" (the octave closest to the voice).
+            Other distances would not fit the backing.
+        quality: "best" (default, six passes) or "fast" (one pass, to listen quickly).
+        voice_db: Voice louder or quieter than the measured default, -9 to 9 dB.
+        room: Room and echo on the voice, 0 (dry) to 2; 1 = default.
+        stems: True also stores the new voice and the backing as separate files.
+        project_id: A Studio project: the result goes into its folder (then clip.add on A1, or studio_song for a music
+            video). Without it the file lands next to the song.
+        download_missing: True only after the user agreed: loads what is missing and returns the jobs.
+        wait: False returns the job_id at once; then job_status(job_id, wait_s=600).
+
+    Returns:
+        files (FLAC, 48 kHz, 24 bit; the mix first, then voice and backing with stems=True), asset_ids, and singing: shift
+        (semitones), lines and mark (deviation of the chosen lines from the melody, smaller is cleaner; about 0.2 to 0.35 is
+        normal).
+    """
+    async def upload(path_str: str) -> tuple[str | None, str | None]:
+        path = Path(path_str)
+        if not path.is_file():
+            return None, f"file not found: {path_str}"
+        async with await _client() as c:
+            r = await c.post("/api/upload", files={"file": (path.name, path.read_bytes())}, timeout=600.0)
+            if r.status_code >= 400:
+                return None, r.text[:500]
+            return r.json()["id"], None
+
+    async with await _client() as c:
+        state = (await c.get("/api/singing")).json()
+        if not state["ready"]:
+            if not download_missing:
+                return {"ok": False, "needs_download": True, "missing_gb": state["missing_gb"],
+                        "downloading": [{"job_id": j["id"], "progress": j["progress"]} for j in state["jobs"]],
+                        "error": f"The singing needs its model first ({state['missing_gb']} GB). Ask the user, then call again with "
+                                 "download_missing=True." if not state["jobs"] else
+                                 "The model for the singing is still loading; job_status(job_id) shows how far."}
+            r = await c.post("/api/singing/setup")
+            if r.status_code >= 400:
+                return {"ok": False, "error": r.text[:500]}
+            return {"ok": True, "pending": True, "downloading": [{"job_id": j["id"], "kind": j["kind"]} for j in r.json()],
+                    "hint": "Wait with job_status(job_id, wait_s=600) for every job, then call sing_with_voice again."}
+    if song_path and not song_asset_id:
+        song_asset_id, err = await upload(song_path)
+        if err:
+            return {"ok": False, "error": err}
+    if voice_path and not voice_asset_id:
+        voice_asset_id, err = await upload(voice_path)
+        if err:
+            return {"ok": False, "error": err}
+    if not song_asset_id or not voice_asset_id:
+        return {"ok": False, "error": "a song (song_asset_id or song_path) and a voice (voice_asset_id or voice_path) are required"}
+    payload = {"song_asset_id": song_asset_id, "voice_asset_id": voice_asset_id, "start_s": start_s, "end_s": end_s,
+               "vocals_only": vocals_only, "pitch": pitch, "quality": quality, "voice_db": voice_db, "room": room, "stems": stems,
+               "project_id": project_id}
+    return await _generate("/api/generate/singing", payload, ctx, wait=wait, ignore_busy_gpu=ignore_busy_gpu)
+
+
+@_tool()
 async def character_sheet(
     ctx: Context,
     description: str = "",
@@ -1815,12 +1958,14 @@ async def recompute_face(
     """Redraws the face of a person in an image or video from an original photo (FLUX 3), in a video placed onto the
     moving head in every frame. A new result; the source stays.
 
-    method="video" (since 1.8.7, videos only, no photo needed): LTX-2.5 itself recomputes a steady crop of the face
-    with the clip's own soundtrack frozen into the latent, so the lips keep following the words; for clips with
-    speech. region "auto" takes only the mouth for faces of 150 px and more (teeth, lips; the eyes and skin stay
-    original: recomputing the whole of a large face made it soft and "made up") and the whole face (brows to chin) for
-    smaller ones; "mouth" or "face" forces it. Measured on an RTX 5060 Ti, 5 s at 1920 x 1088 (face 377 px, crop
-    1024): about 2 min; mushy and broken teeth became clean.
+    method="video" (since 1.8.7, videos only, no photo needed): LTX-2.5 itself works on a steady, enlarged crop of the
+    face with the clip's own soundtrack frozen into the latent, so the lips keep following the words; for clips with
+    speech. region "auto": faces of 150 px and more get a new mouth (since 1.11.0 lips, teeth and the inside of the
+    mouth are redrawn with all steps behind a mask that opens only while the mouth moves; skin, beard and eyes stay
+    original), smaller ones the whole face (brows to chin), gently; "mouth" or "face" forces it. Measured on an RTX
+    5060 Ti on four speaking faces of 190 to 372 px: mushy or merged teeth became clean rows, 5 s in about 2.5 min.
+    Something in front of the mouth (a microphone, a hand) is redrawn too. Every run turns out differently: look at
+    the teeth in twelve frames in a row, run it again if one is off, and show the user both versions.
 
     Use it when a face is small (video models work in units of about 32 x 32 px: under ~150 px the pupils went
     missing from the first frame, with every seed) or drifts from the person's photo. The face features of the source
@@ -2313,6 +2458,7 @@ async def generate_video(
     fast_decode: bool = False,
     auto_duration: bool = False,
     audio_asset_id: str | None = None,
+    lip_delay_ms: int | None = None,
     motion_speed: float = 1.0,
     img_compression: int | None = None,
     crf: float | None = None,
@@ -2509,6 +2655,9 @@ async def generate_video(
             user already approved out of an earlier take, upload it as WAV and pass it here; the
             clip's sound then matched the given line exactly (correlation 1.000) and the lips moved
             to it. Give it a little extra tail if the clip needs material after the cut.
+        lip_delay_ms: Leave it empty. With a given sound LTX-2.5 moves the lips 90-250 ms too early; since 1.11.0 it hears
+            a copy 130 ms later while the clip keeps the original sound, which kept every measured clip in the range
+            nobody notices. Only if the user still sees the lips early take more, if they lag take less; 0 turns it off.
         img_compression: LTX-2.5 with a start image: compression of the start image before generating
             (0-100). None = 33 (since 1.9.2, before fixed 18). Higher detaches the video more from the
             still: with 33 instead of 18, measured on three vehicle shots with the same seeds, motion was
@@ -2578,6 +2727,7 @@ async def generate_video(
         "chain_asset_id": chain_asset_id, "master": master,
         "project_id": project_id, "audio_prompt": audio_prompt, "ignore_busy_gpu": ignore_busy_gpu,
         **({"draft": True} if draft else {}),
+        **({} if lip_delay_ms is None else {"lip_delay_ms": lip_delay_ms}),  # ältere Server kennen das Feld nicht
     }
     out = await _generate("/api/generate/video", payload, ctx, wait=wait)
     # Seit 1.9.8: Prompt-Fallen (Untertitel, verneinte Musik/Schnitte) melden, damit der nächste Take sie nicht hat; für
@@ -2745,11 +2895,22 @@ async def list_assets(kind: str | None = None, limit: int = 20, folder: str | No
     there with project_id. The web UI's history shows it with its folder name.
 
     Args:
-        kind: 'image', 'video', 'audio', 'mesh' or 'upload'; None = everything.
+        kind: 'image', 'video', 'audio', 'mesh' or 'upload'; 'voice' (since 1.11.0) = the user's own voices ("My voices",
+            for every project): id for voice_asset_id, name, language, said (the words read), seconds, path;
+            None = everything.
         limit: Number of entries.
         folder: Only this folder: '' = the general history, 'Studio/<project name>' = a project's folder;
             None = everything.
     """
+    if kind == "voice":
+        async with await _client() as c:
+            r = await c.get("/api/voices")
+        base = await _asset_dir()
+        return [] if r.status_code >= 400 else [
+            {"id": v["id"], "kind": "voice", "name": v["name"], "language": v["language"], "said": v["said"],
+             "seconds": v["seconds"], "path": str(base / v["filename"]), "created_at": v["created_at"]}
+            for v in r.json()[:limit]
+        ]
     params: dict[str, Any] = {"limit": limit, "present": True}
     if kind:
         params["kind"] = kind
@@ -3122,7 +3283,8 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
 
     Args:
         kind: 'image', 'video', 'audio', 'speech', '3d', 'restore', 'upscale_video', 'expand_prompt', 'talking_photo',
-            'recompute_face', 'edit_video' or 'finalize_video' (these three are rough and take asset_id).
+            'singing' (song_asset_id, voice_asset_id), 'recompute_face', 'edit_video' or 'finalize_video' (these three are
+            rough and take asset_id).
         params: The arguments you would pass to the matching tool (generate_image, generate_video, generate_audio,
             generate_speech, image_to_3d, restore_image, upscale_video, expand_prompt); the prompt is not needed.
             Leave out what you would leave out there: the active model and its recommended settings are filled in
@@ -3237,7 +3399,7 @@ async def recommend(task: str, seconds: float | None = None, max_minutes: float 
     Args:
         task: talking_closeup (calm close-up with speech, MiniMax H3 when licensed), scene_with_people (LTX-2.5 with a
             start image), fast_body_motion (Wan 2.2 A14B), long_take (cuts and chains instead of one long take),
-            image_final, image_text, image_photo, image_edit, sound_effect, music, voice, mesh; an unknown task lists
+            image_final, image_text, image_photo, image_edit, sound_effect, music, voice, singing, mesh; an unknown task lists
             them all. Simple synonyms work (dialogue, dance, poster, sfx, 3d ...).
         seconds: Planned clip or sound length; the time estimates use it.
         max_minutes: Time budget per call. If the best way takes longer, within_budget names the best alternative
@@ -3260,8 +3422,10 @@ async def recommend(task: str, seconds: float | None = None, max_minutes: float 
                 continue
             # Wege aus mehreren Clips (lange Einstellung): die Länge je Clip bleibt, gezählt werden die Clips
             clip = row.get("clip_s")
-            p = {**row["suggested_params"], **({"seconds": seconds} if seconds and not clip else {})}
+            p = {**row["suggested_params"], **({"seconds": seconds} if seconds and not clip and row["kind"] != "singing" else {})}
             row["suggested_params"] = p
+            if row["kind"] == "singing":  # ohne Lied gibt es keine Länge: 3 Minuten, wenn niemand eine nennt
+                p = {**p, "song_s": seconds or 180}
             kind = _JOB_KIND.get(row["kind"])
             try:
                 r = await c.post("/api/estimate", json={"items": [{"kind": kind, "params": p}]})
@@ -3527,16 +3691,17 @@ async def studio_get(project_id: str, conform_plan: bool = False) -> dict[str, A
 
 @_tool()
 async def studio_command(project_id: str, command: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Runs one Studio command (the same the web interface uses; undo is available there). Times as seconds with
-    the suffix _s (start_s, duration_s, at_s, in_s, to_s) or in ticks (254 016 000 000 per second). A field the command
-    does not know changes nothing: the answer lists it under ignored, with the name that was probably meant.
+    """Runs one Studio command (the same the web interface uses). Times as seconds with
+    the suffix _s (start_s, duration_s, at_s, in_s, to_s) or in ticks (254 016 000 000 per second). Unknown fields
+    change nothing, the answer lists them under ignored with the closest name.
 
     Commands:
       scene.add     lane (video|voice|music|sfx), prompt, title, kind (video|image|audio), model_id, start_s
                     (default: end of the lane), duration_s (default 5; voice: up to the end of the video
                     scene above it, music: to the end of the film, sfx 4), params (seed, width, height,
                     image_asset_id = start image of a video scene, quality = dfr|standard for LTX-2.5,
-                    audio_asset_id = a given sound such as an approved spoken line ...)
+                    audio_asset_id = a given sound such as an approved spoken line, controlnet_image_asset_id = a
+                    template for the structure, see generate_image ...)
       scene.update  id + any of title, prompt, kind, model_id, lane, chain_from (scene id this one continues:
                     LTX-2.5 carries its last 25 frames over, otherwise its last frame becomes the start image),
                     params (merged), start_s, duration_s. Options another model does not have stay in params, unused
@@ -3564,11 +3729,10 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
       clip.key      scale keyframe: id + at_s (timeline position) + value sets or replaces it, + delete=true
                     removes it, clear=true removes all; linear in between, below 1.0 the track below shows
                     (picture in picture). Keyframes stick to media time, so cuts and speed keep them in place
-      clip.align_faces  id of the incoming clip with a dissolve: measures the eyes of both clips across the
-                    crossfade and scales the outgoing clip a little (1.0 -> ~1.03) so its head moves along; fixes
-                    double eyes when two clips of the same person drift apart. Refuses already scaled clips
-      text.add      text block on a text track (since 1.9.0; T1, T2 ... above all video tracks, made when
-                    needed): start_s, duration_s (default 3), track (else the first free one), preset (title |
+      clip.align_faces  id of the incoming clip with a dissolve: scales the outgoing clip a little (about
+                    1.03) so the eyes of both clips meet; against double eyes in a crossfade of the same person.
+                    Refuses already scaled clips
+      text.add      text block on a text track (T1, T2 ... above all video tracks, made when needed): start_s, duration_s (default 3), track (else the first free one), preset (title |
                     subtitle | lower_third | credits | typewriter | clean = the look of a new text | the name of one of
                     the user's own presets; a preset sets the whole look), text (line breaks allowed), font (any installed
                     family, GET /api/studio/fonts), bold, italic, uppercase, size (share of the picture height,
@@ -3579,7 +3743,7 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
       text.update   id + the same fields, start_s, duration_s, track;  text.delete id or ids
       text.key      id + at_s (timeline position) + any of x, y, scale, opacity, rotation (degrees, clockwise):
                     sets or completes the key there; delete=true / clear=true. Linear between keys; without keys
-                    the block's own x/y/opacity hold. The export draws exactly what the preview shows
+                    the block's own x/y/opacity hold
       clip.detach_audio  id or ids of video clips with sound: the sound goes as a clip of its own onto the first
                     free audio track (same place, in/out, speed, volume), the video clip is muted
       clip.link     ids: one unit that clip.move, clip.razor and clip.delete take along (unlinked=true for
@@ -3604,15 +3768,17 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
                     scene's model are used and their trigger words go in front of the prompt), and a voice like a
                     voice scene: voice (description), voice_from (a voice scene whose take is the reference),
                     voice_asset_id + voice_text (a recording), accent (keep|remove), language. Returns its id.
-                    from_lora <LoRA id> (since 1.9.15) makes the character from a LoRA: name, strength and, if it was
+                    from_lora <LoRA id> makes the character from a LoRA: name, strength and, if it was
                     trained in NVAI-open, main image and description; add a description with the colors otherwise.
-                    variant {of: card id, mode: "same" | "match", change, look: card id} (since 1.10.0) makes it from
+                    variant {of: card id, mode: "same" | "match", change, look: card id} makes it from
                     another card: other clothes, another color, or a matching new one (cast_generate explains it).
                     scene <scene id> puts it into that scene. A scene switches a card's LoRA off with
                     params.loras_off; the start image then follows the card's pictures. Two characters from two
                     LoRAs mix in one picture (2 of 2 measured): give both cards a main image, FLUX 3 then draws
                     them from the pictures.
                     character.update id + any of these (loras replaces the list); character.delete id
+                    (the same card in the Studio and under Generate, gone in both; for one day character.restore id
+                    brings it back)
                     Assign it: image/video scenes params.characters=[ids] (who is in the picture), voice scenes
                     params.character=id (who speaks, with the character's voice), video scenes
                     params.audio_from=<voice scene id>: that line becomes the clip's sound and LTX-2.5 moves the
@@ -3709,6 +3875,9 @@ async def studio_start_image(project_id: str, scene_id: str, wait: bool = True,
     face is too small, write the prompt closer (medium shot or closer, only the people the shot needs) and run it
     again; never recompute faces that small (they come out crooked). wait=False returns the job_id at once; the scene
     takes the image by itself when the job is done (since 1.9.16), unless another one was chosen meanwhile.
+    A given pose, composition or vehicle shape: params.controlnet_image_asset_id (a sketch, a photo or a Blender depth map,
+    since 1.11.0; see generate_image). Qwen-Image-2512 then makes the image and knows the cards only by their
+    descriptions. An image in another format than the project gets cropped for the clip: studio_extend_image fills it up.
     """
     async with await _client() as c:
         r = await c.post(f"/api/studio/projects/{project_id}/scenes/{scene_id}/start-image", json={})
@@ -3740,6 +3909,46 @@ async def studio_start_image(project_id: str, scene_id: str, wait: bool = True,
     return {"ok": True, "job_id": job_id, "variants": variants, "start_image": chosen,
             **({"hint": "Every face is too small for clean eyes: write the shot closer and run it again."}
                if small else {})}
+
+
+@_tool()
+async def studio_extend_image(project_id: str, scene_id: str, asset_id: str | None = None, scale: float = 1.0,
+                              x: float = 0.5, y: float = 0.5, prompt: str = "", dry: bool = False,
+                              wait: bool = True, ctx: Context | None = None) -> dict[str, Any]:
+    """Extends the picture of a Studio scene beyond its edges until it fills the project's format (since 1.11.0), like
+    "Extend picture" in the app: a portrait photo becomes a wide start image, a figure gets more room around it. The picture itself
+    stays pixel for pixel (with FLUX 3); without this a start image in another format is cropped for the clip.
+
+    A video scene takes the result as its start image, the old one stays next to it to choose; a still image scene gets a
+    new, chosen take. Look at the seams with view_asset. Do not extend a close-up up and down: the subject was repeated.
+    A picture with a margin of its own (white paper around a watercolor, a frame) is painted anew as a whole, faces too: crop the
+    margin off first if it has to stay as it is.
+
+    Args:
+        asset_id: Which picture; empty = the start image of the video scene or the chosen take of the still.
+        scale: Size of the picture in the frame, 0.3-1.0. 1.0 = it touches two edges; smaller = room on all sides, the
+            figure moves away from the camera (0.8 if the picture already has the project's format).
+        x, y: Where it sits in the frame: 0 left/top, 0.5 centre, 1 right/bottom.
+        prompt: What is to be seen outside, in English; empty = the scene simply goes on.
+        dry: Compute nothing, only return the plan (model, size, borders in pixels) and the time.
+    """
+    body = {"asset_id": asset_id, "scale": scale, "x": x, "y": y, "prompt": prompt, "dry": dry}
+    async with await _client() as c:
+        r = await c.post(f"/api/studio/projects/{project_id}/scenes/{scene_id}/extend", json=body)
+        if r.status_code >= 400:
+            return {"ok": False, "error": _detail(r)}
+        answer = r.json()
+    if dry:
+        return {"ok": True, **answer}
+    plan, job_id = answer["plan"], answer["job"]["id"]
+    if not wait:
+        return {"ok": True, "job_id": job_id, "plan": plan,
+                "hint": "The scene takes the picture by itself when the job is done; look at it with view_asset."}
+    job = await _wait_for_job(job_id, ctx)
+    if job["status"] != "done":
+        return {"ok": job["status"] not in ("error", "cancelled"), "job_id": job_id, "status": job["status"],
+                "error": job.get("error"), "pending": job["status"] in ("queued", "running")}
+    return {"ok": True, "job_id": job_id, "plan": plan, "asset_ids": job.get("asset_ids") or []}
 
 
 @_tool()

@@ -7,6 +7,8 @@ struct SpeechJobRequest: Sendable {
     var voice: String
     var voiceAssetID: String?
     var voiceText: String
+    /// keep: Akzent der Aufnahme behalten (mit ihrem Wortlaut) · remove: nur ihr Stimmklang (seit 1.11.0)
+    var accent = "keep"
     var language: String
     var seed: UInt64?
     var params: JSONValue
@@ -48,7 +50,13 @@ struct SpeechJobRequest: Sendable {
                                   "The narrator voice (Qwen3-TTS) is not downloaded. Download it in NVAI-open under \"Models\"."))
         }
         let asset = o["voice_asset_id"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
-        return SpeechJobRequest(text: text, voice: voice, voiceAssetID: asset, voiceText: voiceText, language: language,
+        let accent = o["accent"].flatMap { $0.isNull ? nil : $0.stringValue ?? "?" } ?? "keep"
+        guard ["", "keep", "remove"].contains(accent) else {
+            throw APIError(422, t("accent ist keep (Akzent der Aufnahme behalten) oder remove (entfernen).",
+                                  "accent is keep (keep the accent of the recording) or remove."))
+        }
+        return SpeechJobRequest(text: text, voice: voice, voiceAssetID: asset, voiceText: voiceText,
+                                accent: accent == "remove" ? "remove" : "keep", language: language,
                                 seed: seed.map { UInt64($0) }, params: body)
     }
 }

@@ -20,6 +20,12 @@ export const voiceMismatch = () =>
     'The text did not match the recording, so only the sound of the voice was used. Record it again and read the text to the end.')
 const mismatched = (asset: Asset) => String(asset.meta.voice_reference ?? '').startsWith('klang (Wortlaut')
 
+/** Erweitert, aber das Bild hatte einen eigenen Rand (Papier, Rahmen): Dann hat das Modell alles neu gemalt (outpaint_align.py) */
+const repainted = (asset: Asset) => {
+  const runs = asset.meta.outpaint_align
+  return Array.isArray(runs) && runs.some((r) => !!(r as { own_margin?: boolean })?.own_margin)
+}
+
 /** Einheitliche Vorschau fuer alle Asset-Typen. Audio und Video bekommen
  *  native Player -- WEBM/VP9 und MP3 laufen in jedem aktuellen Browser. */
 export function AssetView({ asset, compact = false }: { asset: Asset; compact?: boolean }) {
@@ -60,6 +66,12 @@ export function AssetView({ asset, compact = false }: { asset: Asset; compact?: 
   return (
     <div className="asset image">
       <img src={asset.url} alt={asset.prompt} loading="lazy" />
+      {repainted(asset) && (
+        <p className="warn-text small pad">
+          {t('Dein Bild hat einen eigenen Rand (Papier oder Rahmen), deshalb ist es hier ganz neu gemalt. Schneidest du den Rand vorher ab, bleibt dein Bild, wie es ist.',
+            'Your picture has a margin of its own (paper or a frame), so all of it was painted anew. If you crop the margin off first, your picture stays as it is.')}
+        </p>
+      )}
     </div>
   )
 }

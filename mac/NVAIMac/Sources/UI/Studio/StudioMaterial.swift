@@ -8,6 +8,9 @@ import UniformTypeIdentifiers
 struct StudioMaterial: View {
     @EnvironmentObject var state: AppState
     @ObservedObject var model: StudioModel
+    /// Kapsel-Knopf (seit Mac 1.11): Material bis ganz nach unten
+    var tall = false
+    var onTall: (() -> Void)?
     @State private var filter = "all"
     @State private var search = ""
     @State private var importing = false
@@ -148,6 +151,7 @@ struct StudioMaterial: View {
             Text(t("Material", "Media")).font(.headline)
             Text(verbatim: "\(items.count)").foregroundStyle(.secondary)
             Spacer()
+            if let onTall { StudioTallButton(area: .media, active: tall, action: onTall) }
             toggle("list.bullet", on: !tiles, help: t("Liste", "List")) { tiles = false }
             toggle("square.grid.2x2", on: tiles, help: t("Kacheln", "Tiles")) { tiles = true }
             toggle("folder", on: folders, help: folders ? t("Ordner ausblenden: nur das Material des geöffneten Ordners", "Hide folders: only the media of the open folder")

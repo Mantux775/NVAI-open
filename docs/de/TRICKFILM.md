@@ -179,6 +179,7 @@ Die Zeitleiste hat unter den Bildern für beides eine eigene Bahn.
    clear, as if reading a bedtime story.“ Klicke auf **Erzeugen** und hör sie dir an. Dieselbe Beschreibung klingt jedes
    Mal anders, wiederhole es also, bis dir die Stimme gefällt. Oder erzähl selbst: Unter **Stimme** wählst du **selbst
    aufnehmen**, liest den vorgeschlagenen Text ins Mikrofon und übernimmst ihn; dann sprechen alle Sätze mit deiner Stimme.
+   Unter **Meine Stimmen** steht sie auch für deinen nächsten Film bereit.
 2. Lege auf demselben Weg je Szene einen Satz an. Unter **Stimme** wählst du **gleich wie Szene …** und den ersten Satz. In
    3,5 Sekunden passen rund zehn Wörter.
 3. Klicke mit der rechten Maustaste auf die Bahn **Musik** und wähle **Neue Szene hier**; sie wird so lang wie der Film. Ein

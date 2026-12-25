@@ -30,7 +30,7 @@ _LTX_ONE_STAGE = ("guide_asset_id", "end_image_asset_id", "loop", "extend_asset_
 _RUN_KEYS = ("draft", "draft_asset_id", "run_seed", "run_engine", "ignore_busy_gpu", "studio_final", "stage_latent")
 # Was die Vorwahl des Modells offen gelassener Felder ergab: Der fertige Clip muss genau damit weiterrechnen, auch wenn sich
 # die Vorwahl inzwischen geändert hat
-_RESOLVED = ("quality", "loras", "int8_attention", "sparse_attention")
+_RESOLVED = ("quality", "loras", "int8_attention", "sparse_attention", "lip_delay_ms")
 
 
 def stage(entry: dict[str, Any], p: dict[str, Any]) -> str | None:
@@ -179,6 +179,8 @@ def request(asset: Any) -> dict[str, Any]:
     out["seed"] = (asset.meta or {}).get("seed")
     if out.get("int8_attention") and not feats.get("int8_attention"):  # auf einer anderen Karte gerechnet
         out["int8_attention"] = None
+    if out.get("audio_asset_id") and out.get("lip_delay_ms") is None:
+        out["lip_delay_ms"] = 0  # Entwurf vor 1.11.0: sein Mund folgt dem Ton ohne Ausgleich, der fertige Clip dann auch
     if out.get("chain_asset_id"):
         out["chain_asset_id"] = final_of(out["chain_asset_id"]) or out["chain_asset_id"]
     if latent_path(asset) is not None:

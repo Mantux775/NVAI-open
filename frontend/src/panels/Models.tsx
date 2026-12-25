@@ -53,6 +53,7 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: 'interpolate', label: t('Zwischenbilder', 'Frame interpolation') },
   { id: 'video_upscale', label: t('Video hochskalieren', 'Upscale video') },
   { id: 'talking_photo', label: t('Sprechendes Foto', 'Talking photo') },
+  { id: 'singing', label: t('Gesang', 'Singing') },
 ]
 
 // Namen der Zusatzfunktionen hinter optionalen Dateien (catalog: "optional")
@@ -624,7 +625,7 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
                       {t('läuft mit Auslagern (größer als der Grafikspeicher)', 'runs with offloading (larger than graphics memory)')}
                     </span>
                   )}
-                  {!m.workflow && <span className="badge">{t('kein Workflow', 'no workflow')}</span>}
+                  {!m.workflow && m.kind !== 'lora' && <span className="badge">{t('kein Workflow', 'no workflow')}</span>}
                 </h3>
                 <p className="best-for">{m.best_for}</p>
                 {/* Gemessene Zeiten kurz unter dem Modell (features.tested; Nutzer 31.10.2026) */}

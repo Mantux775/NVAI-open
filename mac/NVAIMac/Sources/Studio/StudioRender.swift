@@ -58,6 +58,8 @@ enum StudioRender {
         var scaleKeys: [(t: Double, v: Double)]
         var muted: Bool
         var transition: (kind: String, seconds: Double)?
+        /// voice (Spur „Stimme“), music (reiner Ton auf einer Spur ohne Bahn) oder other: für „Musik unter Sprache leiser“
+        var role = "other"
 
         var length: Double { (outPoint - inPoint) / speed }
         var end: Double { start + length }
@@ -84,6 +86,12 @@ enum StudioRender {
         var clips: [Clip]
         var loudness = -14.0
         var ceilingDB: Double
+        /// Textblöcke der sichtbaren Textspuren in Zeichenreihenfolge (T1 unten), nur mit Text
+        var texts: [StudioText] = []
+        /// Format des Projekts: Texte laufen in seinem Bildbereich mit
+        var project: (width: Int, height: Int) = (0, 0)
+        var ducking = false
+        var musicFirst = false
     }
 
     /// Was der Export braucht: Dateien, Clips in Sekunden, Ausgabeformat (wie render_plan unter Windows).
@@ -94,7 +102,8 @@ enum StudioRender {
         guard let pr = preset(id) else {
             throw StudioError(t("Unbekannte Vorlage: \(id)", "Unknown preset: \(id)"))
         }
-        guard !p.clips.isEmpty else {
+        // Texte allein zeigt der Monitor schon; exportiert wird wie unter Windows erst mit Clips
+        guard !p.clips.isEmpty || (skipMissing && !p.texts.isEmpty) else {
             throw StudioError(t("Der Schnitt ist leer: erst Szenen übernehmen oder Clips anlegen.",
                                 "The edit is empty: conform scenes or add clips first."))
         }
@@ -115,14 +124,21 @@ enum StudioRender {
                               scaleKeys: (c.scaleKeys ?? []).map { (Studio.seconds($0.at), $0.value) },
                               // stumm geschaltete Spur: ihr Ton fehlt, auch der Ton von Videoclips
                               muted: c.muted || (tracks[c.track]?.isMuted ?? false),
-                              transition: c.transition.map { ($0.kind, Studio.seconds($0.duration)) }))
+                              transition: c.transition.map { ($0.kind, Studio.seconds($0.duration)) },
+                              role: tracks[c.track]?.lane == "voice" ? "voice"
+                                  : media.kind == "audio" && (tracks[c.track]?.lane ?? "").isEmpty ? "music" : "other"))
         }
         let lossless = pr.codec == .proRes4444  // PCM schwingt nicht über wie AAC
+        let hiddenTexts = Set(p.tracks.filter { $0.kind == "text" && $0.isHidden }.map(\.id))
+        let texts = p.texts.filter { !hiddenTexts.contains($0.track) && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .sorted { (StudioTrack.number($0.track), $0.start) < (StudioTrack.number($1.track), $1.start) }
         return Plan(width: (pr.width ?? p.settings.width) / 2 * 2, height: (pr.height ?? p.settings.height) / 2 * 2,
                     fps: (p.settings.fps[0], p.settings.fps[1]), sampleRate: 48000, preset: pr,
                     duration: Studio.seconds(p.editDuration),
                     // ausgeblendete Videospuren fehlen im Bild (ihr Ton bleibt, solange die Spur nicht stumm ist)
-                    tracks: p.tracks.filter { !$0.isHidden }.map(\.id), clips: clips, ceilingDB: lossless ? -1 : -2.5)
+                    tracks: p.tracks.filter { !$0.isHidden }.map(\.id), clips: clips, ceilingDB: lossless ? -1 : -2.5,
+                    texts: texts, project: (p.settings.width, p.settings.height),
+                    ducking: p.settings.ducking ?? false, musicFirst: p.settings.musicFirst ?? false)
     }
 
     // MARK: Bildquellen
@@ -274,9 +290,17 @@ enum StudioRender {
         let plan: Plan
         let width: Int, height: Int
         let black: CIImage
+        /// So kurze Lücken zwischen zwei Clips einer Spur sind nie gewollt: Das letzte Bild bleibt stehen, statt ein
+        /// schwarzes aufblitzen zu lassen (seit 1.11.0, wie Windows seit 1.9.16)
+        static let hold = 0.06
         private let videoTracks: [String]
+        private let fps: Double
+        private let first: [Int], after: [Int]  // je Clip: erstes Bild und das erste danach
+        private let painter: StudioTextPainter
         private var sources: [Int: VideoSource] = [:]
         private var stills: [Int: CIImage] = [:]
+        /// Das letzte Bild ohne Texte: Zieht man einen Textblock im Monitor, zeichnet nur er neu
+        private var under: (time: Double, image: CIImage)?
 
         init(plan: Plan) {
             self.plan = plan
@@ -284,6 +308,22 @@ enum StudioRender {
             height = plan.height
             black = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: plan.width, height: plan.height))
             videoTracks = plan.tracks.filter { $0.hasPrefix("V") }.sorted { StudioTrack.number($0) < StudioTrack.number($1) }
+            let fps = Double(plan.fps.num) / Double(plan.fps.den)
+            self.fps = fps
+            first = plan.clips.map { Int(($0.start * fps).rounded(.toNearestOrEven)) }
+            after = plan.clips.enumerated().map { i, c in
+                let next = plan.clips.enumerated().filter { $0.offset != i && $0.element.track == c.track && $0.element.start > c.end - 1e-6 }
+                    .map(\.element.start).min()
+                let end = next.map { $0 - c.end <= Self.hold ? $0 : c.end } ?? c.end
+                return Int((end * fps).rounded(.toNearestOrEven))
+            }
+            painter = StudioTextPainter(texts: plan.texts, project: plan.project, width: plan.width, height: plan.height)
+        }
+
+        /// Clip einer Spur zur Zeit `time`, bildgenau: Ein Start, der nicht aufs Bildraster fällt, gab vorher ein schwarzes Bild.
+        private func active(_ track: String, _ time: Double) -> Int? {
+            let n = Int((time * fps).rounded(.toNearestOrEven))
+            return plan.clips.indices.first { plan.clips[$0].track == track && first[$0] <= n && n < after[$0] }
         }
 
         private func image(_ i: Int, at mediaT: Double) async throws -> CIImage? {
@@ -300,15 +340,17 @@ enum StudioRender {
         }
 
         /// Das Bild zur Zeit `time` (Sekunden auf der Zeitleiste).
-        func frame(at time: Double) async throws -> CIImage {
+        func frame(at time: Double, moved: (id: String, dx: Double, dy: Double)? = nil) async throws -> CIImage {
+            if let moved, let under, abs(under.time - time) < 1e-6 {
+                return painter.draw(over: under.image, at: time, moved: moved)
+            }
             var canvas: CIImage?
             for track in videoTracks {
-                guard let i = plan.clips.indices.first(where: {
-                    plan.clips[$0].track == track && plan.clips[$0].start <= time && time < plan.clips[$0].end - 1e-9
-                }) else { continue }
+                guard let i = active(track, time) else { continue }
                 let c = plan.clips[i]
-                let local = time - c.start
-                let mediaT = c.inPoint + local * c.speed
+                let local = max(0, time - c.start)  // bis zu einem halben Bild vor einem krummen Start: erstes Bild
+                var mediaT = c.inPoint + local * c.speed
+                if local >= c.length { mediaT = max(c.inPoint, c.outPoint - 0.5 * c.speed / fps) }  // gehaltenes Bild
                 guard var img = try await image(i, at: mediaT) else { continue }
                 let under = canvas ?? black
                 img = StudioRender.place(img, c.scale(at: mediaT), anchor: c.anchor, under: under, width: width, height: height)
@@ -328,7 +370,8 @@ enum StudioRender {
                 }
                 canvas = img
             }
-            return canvas ?? black
+            if !plan.texts.isEmpty { under = (time, canvas ?? black) }
+            return painter.draw(over: canvas ?? black, at: time, moved: moved)
         }
 
         func close() { sources.values.forEach { $0.close() } }
@@ -398,13 +441,16 @@ enum StudioRender {
     /// Alle Tonspuren und den Ton der Videoclips mischen, mit Lautstärke und Ein-/Ausblenden an Übergängen.
     static func mixAudio(_ plan: Plan, rate: Int, progress: (Double) -> Void) async throws -> [[Float]] {
         let total = Int((plan.duration * Double(rate)).rounded(.up)) + 1
-        var mix: [[Float]] = [[Float](repeating: 0, count: total), [Float](repeating: 0, count: total)]
-        func add(_ part: [[Float]], at: Int) {
-            let end = min(total, at + part[0].count)
-            guard end > at, at >= 0 else { return }
-            for ch in 0..<2 { for i in at..<end { mix[ch][i] += part[ch][i - at] } }
-        }
         let clips = plan.clips.filter { !$0.muted && ($0.media == "audio" || $0.audio) }
+        // Stimme, Musik und Rest nur getrennt mischen, wenn es etwas zu regeln gibt (drei Spuren im Speicher statt einer)
+        let split = (plan.ducking || plan.musicFirst) && clips.contains { $0.role == "music" } && clips.contains { $0.role != "music" }
+        let empty: [[Float]] = [[Float](repeating: 0, count: total), [Float](repeating: 0, count: total)]
+        var mix: [String: [[Float]]] = split ? ["voice": empty, "music": empty, "other": empty] : ["other": empty]
+        func add(_ part: [[Float]], at: Int, _ role: String) {
+            let end = min(total, at + part[0].count), bus = split ? role : "other"
+            guard end > at, at >= 0 else { return }
+            for ch in 0..<2 { for i in at..<end { mix[bus]![ch][i] += part[ch][i - at] } }
+        }
         for (n, c) in clips.enumerated() {
             progress(Double(n) / Double(max(1, clips.count)))
             let length = Int((c.length * Double(rate)).rounded())
@@ -421,12 +467,14 @@ enum StudioRender {
                                                    speed: prev.speed, length: m, rate: rate)
                     let g = Float(pow(10, prev.gainDB / 20))
                     for ch in 0..<2 { for i in 0..<m { tail[ch][i] *= g * (1 - Float(i) / Float(max(1, m - 1))) } }
-                    add(tail, at: Int((c.start * Double(rate)).rounded()))
+                    add(tail, at: Int((c.start * Double(rate)).rounded()), c.role)
                 }
             }
-            add(audio, at: Int((c.start * Double(rate)).rounded()))
+            add(audio, at: Int((c.start * Double(rate)).rounded()), c.role)
         }
-        return mix
+        guard split, let voice = mix["voice"], let music = mix["music"], let other = mix["other"] else { return mix["other"] ?? empty }
+        mix = [:]
+        return StudioSound.join(voice: voice, music: music, other: other, rate: rate, ducking: plan.ducking, musicFirst: plan.musicFirst)
     }
 
     /// Der Clip derselben Spur, der genau dort endet, wo `clip` beginnt (ihm gehört das Auslaufen im Übergang).
@@ -563,42 +611,7 @@ enum StudioRender {
         func appendAudio(upTo sample: Int) throws {
             let end = min(sample, audioTotal)
             guard end > audioSent else { return }
-            let count = end - audioSent
-            var interleaved = [Float](repeating: 0, count: count * 2)
-            for i in 0..<count {
-                interleaved[2 * i] = audio[0][audioSent + i]
-                interleaved[2 * i + 1] = audio[1][audioSent + i]
-            }
-            var format = AudioStreamBasicDescription(mSampleRate: Double(rate), mFormatID: kAudioFormatLinearPCM,
-                                                     mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
-                                                     mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8,
-                                                     mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
-            var description: CMAudioFormatDescription?
-            CMAudioFormatDescriptionCreate(allocator: nil, asbd: &format, layoutSize: 0, layout: nil, magicCookieSize: 0,
-                                           magicCookie: nil, extensions: nil, formatDescriptionOut: &description)
-            var block: CMBlockBuffer?
-            let bytes = count * 8
-            // kCMBlockBufferAssureMemoryNowFlag: ohne den Speicher scheiterte das Füllen still, der Schreiber bekam keinen
-            // Ton und nahm nach 2 s kein Bild mehr an (gemessen 30.10.2026, der Export stand bei 24 %)
-            let made = CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes, blockAllocator: nil,
-                                                          customBlockSource: nil, offsetToData: 0, dataLength: bytes,
-                                                          flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
-            // OSStatus 0: ohne Fehler
-            guard made == 0, let block, let description else {
-                throw StudioError(t("Ton für den Export nicht anlegbar (\(made)).", "Cannot create the export sound (\(made))."))
-            }
-            let copied = interleaved.withUnsafeBytes { raw in
-                CMBlockBufferReplaceDataBytes(with: raw.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: bytes)
-            }
-            var sample: CMSampleBuffer?
-            let created = CMAudioSampleBufferCreateReadyWithPacketDescriptions(
-                allocator: nil, dataBuffer: block, formatDescription: description, sampleCount: count,
-                presentationTimeStamp: CMTime(value: CMTimeValue(audioSent), timescale: CMTimeScale(rate)),
-                packetDescriptions: nil, sampleBufferOut: &sample)
-            guard copied == 0, created == 0, let sample else {
-                throw StudioError(t("Ton für den Export nicht anlegbar (\(copied), \(created)).", "Cannot create the export sound (\(copied), \(created))."))
-            }
-            guard audioInput.append(sample) else {
+            guard audioInput.append(try StudioSound.buffer(audio, from: audioSent, count: end - audioSent, rate: rate)) else {
                 throw StudioError(writer.error?.localizedDescription ?? t("Ton nicht angenommen.", "Sound not accepted."))
             }
             audioSent = end
@@ -623,7 +636,7 @@ enum StudioRender {
             audioFinished = true
         }
 
-        let stage = t("Video mit VideoToolbox", "Video with VideoToolbox")
+        progress(0.02, t("Bild 1 von \(frames)", "Frame 1 of \(frames)"))
         for f in 0..<frames {
             try Task.checkCancellation()
             let canvas: CIImage? = try await compositor.frame(at: Double(f * plan.fps.den) / Double(plan.fps.num))
@@ -649,8 +662,9 @@ enum StudioRender {
                 throw StudioError(writer.error?.localizedDescription ?? t("Bild nicht angenommen.", "Frame not accepted."))
             }
             try pumpAudio(upTo: ahead)
-            if f % 12 == 0 { progress(0.02 + 0.96 * Double(f + 1) / Double(frames), stage) }
+            if f % 12 == 0 { progress(0.02 + 0.96 * Double(f + 1) / Double(frames), t("Bild \(f + 1) von \(frames)", "Frame \(f + 1) of \(frames)")) }
         }
+        progress(0.99, t("Datei wird abgeschlossen …", "Finishing the file …"))
         // erst das Bild schließen, dann den restlichen Ton hinterher (ohne offenes Bild wartet der Schreiber nicht mehr)
         videoInput.markAsFinished()
         if !audioFinished {

@@ -62,8 +62,7 @@ enum StudioRepair {
     }
 
     /// Asset-Verweise in den Angaben einer Szene (einzelne IDs)
-    static let refKeys = ["image_asset_id", "end_image_asset_id", "voice_asset_id", "audio_asset_id", "guide_asset_id",
-                          "extend_asset_id"]
+    static let refKeys = StudioPackage.sceneAssets
 
     private static func isSet(_ v: JSONValue?, _ key: String) -> Bool {
         guard let v, !v.isNull else { return false }

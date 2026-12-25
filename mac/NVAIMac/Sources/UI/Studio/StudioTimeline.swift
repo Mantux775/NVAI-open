@@ -1,8 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Die zwei Zeitleisten wie studio/Timelines.tsx unter Windows: Kopfspalte 92 px (in der Linealzeile die Werkzeuge),
-/// „KOMPOSITION“ (Marker, Bild, Sprecher, Musik, Klang) und „SCHNITT“ (Spuren Vn … V1, A1 …). Gummiband, Gruppen
+/// Die zwei Zeitleisten wie studio/Timelines.tsx unter Windows: Kopfspalte 104 px (in der Linealzeile die Werkzeuge),
+/// „KOMPOSITION“ (Marker, Bild, Sprecher, Musik, Klang) und „SCHNITT“ (Spuren Tn …, Vn … V1, A1 …). Gummiband, Gruppen
 /// ziehen, Rasten mit Linie, Rechtsklick-Menüs; jede Änderung ist ein Befehl.
 struct StudioTimeline: View {
     @ObservedObject var model: StudioModel
@@ -10,12 +10,12 @@ struct StudioTimeline: View {
 
     enum Section { case markers, lanes, tracks }
 
-    static let header: CGFloat = 92
+    static let header: CGFloat = 104
     static let ruler: CGFloat = 22
     static let caption: CGFloat = 14
     static let markerRow: CGFloat = 22
     static func laneHeight(_ lane: String) -> CGFloat { lane == "video" ? 46 : 30 }
-    static func trackHeight(_ id: String) -> CGFloat { id == "V1" ? 52 : id.hasPrefix("V") ? 40 : 32 }
+    static func trackHeight(_ id: String) -> CGFloat { id == "V1" ? 52 : id.hasPrefix("V") ? 40 : id.hasPrefix("T") ? 28 : 32 }
     static let laneNames = ["video": ("Bild/Video", "Picture"), "voice": ("Sprecher", "Voice"), "music": ("Musik", "Music"),
                             "sfx": ("Klang", "Sound")]
 
@@ -124,9 +124,15 @@ struct StudioTimeline: View {
                         .offset(x: CGFloat(model.x(c.start)), y: y + 3)
                 }
             }
-            // Schnittlinie des Werkzeugs „Schneiden“ (mit Umschalt über alle Spuren)
-            if model.tool == .razor, let track = model.hoverTrack {
-                ForEach(model.shiftHeld ? p.tracks.map(\.id) : [track], id: \.self) { id in
+            ForEach(p.texts) { x in
+                if let y = l.tracks[x.track] {
+                    TextBlock(model: model, x: x, project: p, height: Self.trackHeight(x.track) - 6, layout: l)
+                        .offset(x: CGFloat(model.x(x.start)), y: y + 3)
+                }
+            }
+            // Schnittlinie des Werkzeugs „Schneiden“ (mit Umschalt über alle Spuren); Textblöcke schneidet es nicht
+            if model.tool == .razor, let track = model.hoverTrack, !track.hasPrefix("T") {
+                ForEach(model.shiftHeld ? p.tracks.filter { $0.kind != "text" }.map(\.id) : [track], id: \.self) { id in
                     if let y = l.tracks[id] {
                         Rectangle().fill(Color.white).frame(width: 1, height: Self.trackHeight(id))
                             .offset(x: CGFloat(model.x(model.hoverTicks)), y: y).allowsHitTesting(false)
@@ -159,7 +165,9 @@ struct StudioTimeline: View {
 
     private func rowBackground(_ section: Section, y: CGFloat, height: CGFloat, width: CGFloat, p: StudioProject,
                                lane: String? = nil, track: StudioTrack? = nil) -> some View {
-        let fill: Color = track.map { $0.kind == "video" ? Color.blue.opacity($0.isHidden ? 0.10 : 0.04) : Color.green.opacity(0.04) }
+        let texts = track?.kind == "text"
+        let fill: Color = track.map { $0.kind == "video" ? Color.blue.opacity($0.isHidden ? 0.10 : 0.04)
+            : texts ? Color.purple.opacity($0.isHidden ? 0.12 : 0.05) : Color.green.opacity(0.04) }
             ?? Color.gray.opacity(section == .markers ? 0.06 : 0.035)
         return Rectangle().fill(fill)
             .overlay(Rectangle().stroke(Color.gray.opacity(0.15), lineWidth: 0.5))
@@ -167,17 +175,17 @@ struct StudioTimeline: View {
             .contentShape(Rectangle())
             // Doppelklick vor dem einfachen Klick (sonst schluckt einer den anderen), das Gummiband daneben
             .gesture(SpatialTapGesture(count: 2, coordinateSpace: .named("timeline")).onEnded { tap in
-                Task { await doubleClick(section, at: tap.location, lane: lane) }
+                Task { await doubleClick(section, at: tap.location, lane: lane, track: track) }
             }.exclusively(before: SpatialTapGesture(coordinateSpace: .named("timeline")).onEnded { tap in
-                if model.tool == .razor, let track {
+                if model.tool == .razor, let track, !texts {
                     Task { await razor(track.id, at: tap.location) }
                 } else {
                     model.clearSelection()
                 }
             }))
-            .simultaneousGesture(bandGesture(section, p: p))
+            .simultaneousGesture(bandGesture(section, p: p, texts: texts))
             .dropDestination(for: String.self) { ids, location in
-                guard let track, let id = ids.first, !id.hasPrefix(StudioFlowBar.dragPrefix) else { return false }
+                guard let track, !texts, let id = ids.first, !id.hasPrefix(StudioFlowBar.dragPrefix) else { return false }
                 let start = model.snapped(model.ticks(atX: location.x))
                 model.snapLine = nil
                 Task {
@@ -189,11 +197,12 @@ struct StudioTimeline: View {
                 return true
             }
             .contextMenu { rowMenu(section, p: p, lane: lane, track: track) }
-            .help(section == .lanes ? t("Doppelklick: neue Szene · Rechtsklick: Menü", "Double-click: new scene · Right-click: menu") : "")
+            .help(section == .lanes ? t("Doppelklick: neue Szene · Rechtsklick: Menü", "Double-click: new scene · Right-click: menu")
+                  : texts ? t("Doppelklick: Textblock einfügen · Rechtsklick: Menü", "Double-click: add a text block · Right-click: menu") : "")
             .offset(y: y)
     }
 
-    private func doubleClick(_ section: Section, at point: CGPoint, lane: String?) async {
+    private func doubleClick(_ section: Section, at point: CGPoint, lane: String?, track: StudioTrack?) async {
         let at = model.snapped(model.ticks(atX: point.x))
         model.snapLine = nil
         switch section {
@@ -201,7 +210,7 @@ struct StudioTimeline: View {
         case .lanes:
             guard let lane else { return }
             await newScene(lane, kind: lane == "video" ? "video" : "audio", at: at)
-        case .tracks: break
+        case .tracks: if let track, track.kind == "text" { await model.addText(track: track.id, at: at) }
         }
     }
 
@@ -226,7 +235,7 @@ struct StudioTimeline: View {
     }
 
     /// Gummiband: wählt Clips, Szenen oder Marker, je nachdem wo das Ziehen begann; Umschalt fügt hinzu.
-    private func bandGesture(_ section: Section, p: StudioProject) -> some Gesture {
+    private func bandGesture(_ section: Section, p: StudioProject, texts: Bool) -> some Gesture {
         DragGesture(minimumDistance: 4, coordinateSpace: .named("timeline"))
             .onChanged { g in
                 guard model.tool == .select else { return }
@@ -249,6 +258,12 @@ struct StudioTimeline: View {
                     ids = Set(p.scenes.filter { s in
                         let y = l.lanes[s.lane] ?? 0
                         return s.end > from && s.start < to && y + Self.laneHeight(s.lane) > rect.minY && y < rect.maxY
+                    }.map(\.id))
+                case .tracks where texts:
+                    kind = .text
+                    ids = Set(p.texts.filter { x in
+                        let y = l.tracks[x.track] ?? 0
+                        return x.end > from && x.start < to && y + Self.trackHeight(x.track) > rect.minY && y < rect.maxY
                     }.map(\.id))
                 case .tracks:
                     kind = .clip
@@ -280,6 +295,13 @@ struct StudioTimeline: View {
             }
             PasteButton(model: model, at: at)
             MarkerHereMenu(model: model, at: at)
+        case .tracks where track?.kind == "text":
+            Button(t("Textblock hier einfügen", "Add a text block here")) { Task { await model.addText(track: track?.id, at: at) } }
+            PasteButton(model: model, at: at, track: track?.id)
+            Button(t("Untertitel aus den gesprochenen Sätzen", "Subtitles from the spoken lines")) { Task { await model.subtitles() } }
+            MarkerHereMenu(model: model, at: at)
+            Divider()
+            AddTrackButtons(model: model)
         case .tracks:
             PasteButton(model: model, at: at)
             if let track, let target = transitionTarget(p, track: track.id, at: at) {
@@ -293,8 +315,7 @@ struct StudioTimeline: View {
             }
             MarkerHereMenu(model: model, at: at)
             Divider()
-            Button(t("Videospur hinzufügen", "Add video track")) { Task { await model.run("track.add", ["kind": .string("video")]) } }
-            Button(t("Tonspur hinzufügen", "Add audio track")) { Task { await model.run("track.add", ["kind": .string("audio")]) } }
+            AddTrackButtons(model: model)
         }
     }
 
@@ -345,7 +366,7 @@ struct StudioRuler: View {
     }
 }
 
-/// Werkzeuge links oben an der Zeitleiste wie unter Windows: Auswahl (V), Schneiden (C), Skalieren (Z), Magnet (S).
+/// Werkzeuge links oben an der Zeitleiste wie unter Windows: Auswahl (V), Schneiden (C), Skalieren (Z), Text (T), Magnet (S).
 struct StudioTools: View {
     @ObservedObject var model: StudioModel
 
@@ -357,6 +378,9 @@ struct StudioTools: View {
             tool(.scale, symbol: "arrow.up.left.and.arrow.down.right",
                  help: t("Skalieren (Z): im Monitor ziehen setzt einen Keyframe, Klick den Fokuspunkt",
                          "Scale (Z): drag in the monitor to set a keyframe, click to set the focus point"))
+            tool(.text, symbol: "textformat",
+                 help: t("Text (T): im Monitor klicken setzt einen Textblock am Abspielkopf, Ziehen verschiebt ihn. Doppelklick auf eine Textspur fügt dort einen ein",
+                         "Text (T): a click in the monitor places a text block at the playhead, dragging moves it. A double-click on a text track adds one there"))
             Button { model.magnet.toggle() } label: {
                 MagnetShape().stroke(model.magnet ? Color.green : Color.secondary, lineWidth: 1.6).frame(width: 11, height: 12)
                     .frame(width: 18, height: 18)
@@ -427,30 +451,40 @@ struct TrackHeader: View {
                 Text(name).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
             }
             Spacer(minLength: 2)
-            if track.kind == "video" {
+            if track.kind != "audio" {
                 Button { Task { await model.run("track.update", ["id": .string(track.id), "hidden": .bool(!track.isHidden)]) } } label: {
                     Image(systemName: track.isHidden ? "eye.slash" : "eye").font(.system(size: 10))
-                }.buttonStyle(.borderless).help(t("Bild der Spur ein/aus", "Track picture on/off"))
+                }.buttonStyle(.borderless).help(track.kind == "text" ? t("Texte der Spur ein/aus", "Track texts on/off") : t("Bild der Spur ein/aus", "Track picture on/off"))
             }
-            Button { Task { await model.run("track.update", ["id": .string(track.id), "muted": .bool(!track.isMuted)]) } } label: {
-                Image(systemName: track.isMuted ? "speaker.slash" : "speaker.wave.2").font(.system(size: 10))
-            }.buttonStyle(.borderless).help(t("Ton der Spur ein/aus", "Track sound on/off"))
+            if track.kind != "text" {
+                Button { Task { await model.run("track.update", ["id": .string(track.id), "muted": .bool(!track.isMuted)]) } } label: {
+                    Image(systemName: track.isMuted ? "speaker.slash" : "speaker.wave.2").font(.system(size: 10))
+                }.buttonStyle(.borderless).help(t("Ton der Spur ein/aus", "Track sound on/off"))
+            }
         }
         .padding(.trailing, 6)
         .contentShape(Rectangle())
         .contextMenu {
-            Button(t("Videospur hinzufügen", "Add video track")) { Task { await model.run("track.add", ["kind": .string("video")]) } }
-            Button(t("Tonspur hinzufügen", "Add audio track")) { Task { await model.run("track.add", ["kind": .string("audio")]) } }
-            if track.kind == "video" {
+            AddTrackButtons(model: model)
+            if track.kind != "audio" {
                 Button(track.isHidden ? t("\(track.id) einblenden", "Show \(track.id)") : t("\(track.id) ausblenden", "Hide \(track.id)")) {
                     Task { await model.run("track.update", ["id": .string(track.id), "hidden": .bool(!track.isHidden)]) }
                 }
             }
-            Button(track.isMuted ? t("Ton an", "Unmute") : t("Spur stumm", "Mute the track")) {
-                Task { await model.run("track.update", ["id": .string(track.id), "muted": .bool(!track.isMuted)]) }
+            if track.kind == "text" {
+                Button(t("Untertitel aus den gesprochenen Sätzen", "Subtitles from the spoken lines")) { Task { await model.subtitles() } }
+            } else {
+                Button(track.isMuted ? t("Ton an", "Unmute") : t("Spur stumm", "Mute the track")) {
+                    Task { await model.run("track.update", ["id": .string(track.id), "muted": .bool(!track.isMuted)]) }
+                }
             }
             Divider()
-            if track.number == 1 {
+            if track.kind == "text" {
+                let n = project.texts.filter { $0.track == track.id }.count
+                Button(t("Spur \(track.label) entfernen (\(n) Textblöcke)", "Remove track \(track.label) (\(n) text blocks)"), role: .destructive) {
+                    Task { await model.run("track.delete", ["id": .string(track.id)]) }
+                }
+            } else if track.number == 1 {
                 Button(t("\(track.id) bleibt immer", "\(track.id) always stays")) {}.disabled(true)
             } else {
                 let n = project.clips.filter { $0.track == track.id }.count
@@ -679,7 +713,8 @@ struct ClipBlock: View {
     private var isImage: Bool { project.media[clip.assetID]?.kind == "image" }
 
     private var label: String {
-        let link = clip.link != nil ? "🔗 " : ""  // verknüpft (seit 1.4.0)
+        // verknüpft (seit 1.4.0), rückwärts und gespiegelt (seit 1.11.0)
+        let link = (clip.link != nil ? "🔗 " : "") + (clip.isReversed ? "⏪ " : "") + (clip.isMirrored ? "⇋ " : "")
         if let s = project.scenes.first(where: { $0.id == clip.sceneID }), !s.title.isEmpty { return link + s.title }
         if let r = AssetSnapshot.shared.get(clip.assetID) {
             return link + (r.prompt.isEmpty ? (r.meta["original_name"]?.stringValue ?? clip.assetID) : r.prompt)
@@ -716,7 +751,7 @@ struct ClipBlock: View {
             .frame(width: w, height: height, alignment: .leading)
             transitionBlock
             keyframes
-            if model.tool == .select {
+            if model.tool == .select || model.tool == .text {
                 edge(leading: true)
                 edge(leading: false).offset(x: w - 6)
             }
@@ -744,11 +779,11 @@ struct ClipBlock: View {
             case .scale:
                 model.select(.clip, clip.id)
                 model.seek(clip.start + Studio.ticks(Double(tap.location.x) / model.pxPerSecond))
-            case .select:
+            case .select, .text:
                 model.selectClip(clip.id, additive: model.shiftHeld || NSEvent.modifierFlags.contains(.command), single: option)
             }
         })
-        .gesture(moveGesture, including: model.tool == .select ? .all : .subviews)
+        .gesture(moveGesture, including: model.tool == .select || model.tool == .text ? .all : .subviews)
         .contextMenu { menu }
     }
 
@@ -917,6 +952,15 @@ struct ClipBlock: View {
             }
         }
         .disabled(isImage || ids.count > 1)
+        // Rückwärts und Spiegeln (seit 1.11.0): rechnet einmal eine abgeleitete Datei, Vorschau und Export spielen dann diese
+        Button { Task { await model.flip(clip, reverse: !clip.isReversed) } } label: {
+            if clip.isReversed { Label(t("Rückwärts abspielen", "Play in reverse"), systemImage: "checkmark") } else { Text(t("Rückwärts abspielen", "Play in reverse")) }
+        }
+        .disabled(isImage || ids.count > 1 || !isVideo)
+        Button { Task { await model.flip(clip, mirror: !clip.isMirrored) } } label: {
+            if clip.isMirrored { Label(t("Spiegeln", "Mirror"), systemImage: "checkmark") } else { Text(t("Spiegeln", "Mirror")) }
+        }
+        .disabled(isImage || ids.count > 1 || !isVideo)
         Button(clip.muted ? t("Ton an", "Unmute") : t("Stumm", "Mute")) {
             Task { await model.batch(ids.map { ("clip.update", ["id": .string($0), "muted": .bool(!clip.muted)]) }) }
         }
@@ -971,12 +1015,25 @@ struct MarkerHereMenu: View {
     }
 }
 
+/// Spuren anlegen (Rechtsklick auf Spurkopf und leere Spur)
+struct AddTrackButtons: View {
+    @ObservedObject var model: StudioModel
+
+    var body: some View {
+        Button(t("Videospur hinzufügen", "Add video track")) { Task { await model.run("track.add", ["kind": .string("video")]) } }
+        Button(t("Tonspur hinzufügen", "Add audio track")) { Task { await model.run("track.add", ["kind": .string("audio")]) } }
+        Button(t("Textspur hinzufügen", "Add text track")) { Task { await model.run("track.add", ["kind": .string("text")]) } }
+    }
+}
+
 struct PasteButton: View {
     @ObservedObject var model: StudioModel
     let at: Int
+    /// Textspur, auf die ein einzelner Textblock soll
+    var track: String?
 
     var body: some View {
-        Button(t("Einfügen (\(model.pasteCount))", "Paste (\(model.pasteCount))")) { Task { await model.paste(at: at) } }
+        Button(t("Einfügen (\(model.pasteCount))", "Paste (\(model.pasteCount))")) { Task { await model.paste(at: at, track: track) } }
             .keyboardShortcut("v")
             .disabled(model.pasteCount == 0)
     }

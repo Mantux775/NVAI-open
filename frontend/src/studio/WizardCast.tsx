@@ -8,6 +8,7 @@ import { type Asset, type ModelInfo, type SpeechLanguage, type StudioCardRow } f
 import type { CardFactChange, CardFactValues } from '../components/CardFacts'
 import { CardLibrary, cardKey, useCardRows } from '../components/CardLibrary'
 import { AddLoraCharacter } from '../components/LoraCharacter'
+import { useMyVoices, voiceName } from '../components/myVoices'
 import { AccentField, keepsAccent, ownRecording, VoiceRecorder, VoiceUpload, type Accent } from '../components/VoiceRecorder'
 import { t } from '../i18n'
 import { KIND_ONE } from './SceneCast'
@@ -251,8 +252,12 @@ export function VoiceBlock({ speaker, builtIn, keepsAccents, language, records, 
   const described = v.kind === 'preset' || v.kind === 'describe'
   const all = v.asset && !records.some((a) => a.id === v.asset!.id) ? [v.asset, ...records] : records
   const list = all.filter((a) => !a.meta?.recorded)
-  const own = all.map(ownRecording).filter((r) => r !== null)
-  const current = v.kind === 'record' && v.asset ? ownRecording(v.asset) : null
+  // Eigene Stimme: eine aus „Meine Stimmen“ oder eine neue Aufnahme (fresh)
+  const mine = useMyVoices()
+  const [fresh, setFresh] = useState(false)
+  const current = v.kind === 'record' && v.asset ? ownRecording(mine.find((a) => a.id === v.asset!.id) ?? v.asset) : null
+  const choosing = v.kind === 'record' && !v.asset && !fresh && mine.length > 0
+  const pickOwn = (a: Asset | null) => { setFresh(false); set({ kind: 'record', asset: a, said: (a && ownRecording(a)?.said) ?? '' }) }
   const listen = async () => {
     setMaking(true)
     setError('')
@@ -286,7 +291,10 @@ export function VoiceBlock({ speaker, builtIn, keepsAccents, language, records, 
               t('Diese Sprache spricht Chatterbox. Eine Stimme nach Beschreibung kann es nicht, eine Aufnahme schon.', 'Chatterbox speaks this language. It cannot make a voice from a description, but it can from a recording.'))
               : (Object.keys(VOICES) as VoiceId[]).map((k) => <span key={k}>{chip(v.kind === 'preset' && v.preset === k, VOICES[k].label, () => set({ kind: 'preset', preset: k, picked: true }))}</span>)}
             {!builtIn && chip(v.kind === 'describe', t('Selbst beschreiben', 'Describe it yourself'), () => set({ kind: 'describe' }))}
-            {chip(v.kind === 'record', t('Selbst aufnehmen', 'Record it yourself'), () => set({ kind: 'record', asset: null, said: '' }), t('Einen kurzen Text ins Mikrofon lesen; die Aufnahme kommt ins Projekt', 'Read a short text into the microphone; the recording goes into the project'))}
+            {mine.length > 0 && chip(v.kind === 'record' && (!!v.asset || choosing), t('Meine Stimmen', 'My voices'), () => pickOwn(mine.length === 1 ? mine[0] : null),
+              t('Eine Stimme, die du schon aufgenommen hast', 'A voice you have already recorded'))}
+            {chip(v.kind === 'record' && !v.asset && !choosing, t('Selbst aufnehmen', 'Record it yourself'), () => { setFresh(true); set({ kind: 'record', asset: null, said: '' }) },
+              t('Einen kurzen Text ins Mikrofon lesen; danach steht die Stimme in allen Projekten zur Wahl', 'Read a short text into the microphone; you can then choose the voice in every project'))}
             {chip(v.kind === 'recording', t('Aus einer Aufnahme', 'From a recording'), () => set({ kind: 'recording', asset: null, said: '' }), t('Datei hochladen oder eine Aufnahme aus dem Verlauf nehmen', 'Upload a file or take a recording from the history'))}
             {withVoice.some((c) => c.id !== speaker.person?.card?.id)
               && chip(v.kind === 'card' && v.card?.id !== speaker.person?.card?.id, t('Aus einer Karte …', 'From a card …'), () => set({ kind: 'card', card: null }))}
@@ -302,10 +310,14 @@ export function VoiceBlock({ speaker, builtIn, keepsAccents, language, records, 
               {withVoice.map((c) => <option key={cardKey(c)} value={cardKey(c)}>{c.name || '?'} ({c.project_name})</option>)}
             </select>
           )}
-          {v.kind === 'record' && (
-            <VoiceRecorder language={language} folder={folder} current={current} earlier={own}
-              place={t('Die Aufnahme kommt ins Projekt.', 'The recording goes into the project.')}
-              onPick={(id) => { const a = all.find((x) => x.id === id) ?? null; set({ asset: a, said: (a && ownRecording(a)?.said) ?? '' }) }}
+          {choosing && (
+            <select value="" aria-label={t('Meine Stimmen', 'My voices')} onChange={(e) => pickOwn(mine.find((a) => a.id === e.target.value) ?? null)}>
+              <option value="" disabled>{t('Stimme wählen …', 'Choose a voice …')}</option>
+              {mine.map((a) => <option key={a.id} value={a.id}>{voiceName(a)}</option>)}
+            </select>
+          )}
+          {v.kind === 'record' && !choosing && (
+            <VoiceRecorder language={language} current={current} onPick={pickOwn} onGone={() => pickOwn(null)}
               onAsset={(a, said, spoken) => { set({ asset: a, said }); onSpoken?.(spoken) }} />
           )}
           {v.kind === 'recording' && (

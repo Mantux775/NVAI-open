@@ -48,13 +48,13 @@ Measured with a man walking toward the camera, face about 105 px at 1344 × 768:
 
    ![A woman at 2.5 s: on the left eyes without pupils, on the right recomputed from a sharp portrait of her](images/face-photo-eyes.jpg)
 4. **Recompute the face with sound** (since 1.8.7). Under a finished video "☺ Recompute face with sound" (Generate), or
-   in the scene section "Recompute face" the way "With sound" (Studio). No photo is needed: LTX-2.5 recomputes a
-   steady crop of the face once more, and the clip's own sound, frozen next to it, keeps the lips on the words. So it
-   also works for clips with speech. For large faces (150 px and more) only the mouth is put back, eyes and skin stay
-   as they were; smaller faces get the whole face. Tested on a captain speaking at 1920 × 1088 (face 377 px): mushy
-   teeth became clean teeth, the eyes and skin stayed. The whole face recomputed looked soft and "made up", so the
-   automatic choice keeps to the mouth there. A new result next to the original; compare both, sometimes the original
-   is the better one. About 2 minutes for 5 seconds of video.
+   in the scene section "Recompute face" the way "With sound" (Studio). No photo is needed: LTX-2.5 redraws the mouth in
+   an enlarged, steady crop of the face, and the clip's own sound keeps the lips on the words. So it also works for clips
+   with speech. For large faces (150 px and more) lips, teeth and the inside of the mouth are new, skin, beard and eyes
+   stay as they were; smaller faces get the whole face, gently. Tested on four speaking people (faces of 190 to 372 px):
+   mushy or merged teeth became clean rows of teeth. You get a new result next to the original; compare both. Every run
+   turns out differently, so if a tooth looks wrong, run it again. Whatever is in front of the mouth (a microphone, a
+   hand) is redrawn too. About 2.5 minutes for 5 seconds of video.
 
    Limit: it does not repair broken eyes. Without a sharp model of the face the video model draws blurry eyes as
    half-closed lids (tested on a face of 89 to 124 px). For eyes without pupils use way 3, with the original photo.

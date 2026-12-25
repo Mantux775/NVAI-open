@@ -5,6 +5,9 @@ import SwiftUI
 /// mehrere Objekte oder ein Material. Felder übernehmen beim Bestätigen oder Verlassen; Zahlen mit Komma oder Punkt.
 struct StudioInspector: View {
     @ObservedObject var model: StudioModel
+    /// Kapsel-Knopf (seit Mac 1.11): immer ganz rechts oben, auch beim Rollen; die Kopfzeilen lassen ihm Platz (tallRoom)
+    var tall = false
+    var onTall: (() -> Void)?
 
     static func markerName(_ kind: String) -> String {
         switch kind {
@@ -32,7 +35,20 @@ struct StudioInspector: View {
         }
     }
 
+    /// Breite, die der Kapsel-Knopf oben rechts braucht
+    static let tallRoom: CGFloat = 28
+
     var body: some View {
+        content.overlay(alignment: .topTrailing) {
+            if let onTall {
+                StudioTallButton(area: .properties, active: tall, action: onTall)
+                    .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 5))
+                    .padding(.top, 8).padding(.trailing, 8)
+            }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
         // Eine Szene (seit Mac 1.0, Bildschirm E) rollt selbst: Ihre Aktionen stehen fest unten
         if let p = model.project, model.kind == .scene, model.selected.count == 1, let s = model.scene {
             SceneInspector(model: model, project: p, scene: s).id(s.id)
@@ -49,6 +65,8 @@ struct StudioInspector: View {
                     case .scene where model.selected.count > 1: ScenesInspector(model: model, project: p)
                     case .clip where model.selected.count > 1: ClipsInspector(model: model, project: p)
                     case .marker where model.selected.count > 1: MarkersInspector(model: model, project: p)
+                    case .text where model.selected.count > 1: StudioTextsInspector(model: model, project: p)
+                    case .text: if let x = model.text { StudioTextInspector(model: model, project: p, x: x).id(x.id) }
                     case .scene: EmptyView()
                     case .clip: if let c = model.clip { ClipInspector(model: model, project: p, clip: c).id(c.id) }
                     case .marker: if let m = model.marker { MarkerInspector(model: model, project: p, marker: m).id(m.id) }
@@ -182,6 +200,12 @@ private struct ProjectInspector: View {
 
     private func update(_ params: StudioParams) { Task { await model.run("project.update", params) } }
 
+    private var soundSummary: String {
+        let on = [project.settings.ducking == true ? t("Musik unter Sprache leiser", "music lower under speech") : "",
+                  project.settings.musicFirst == true ? t("Effekte unter der Musik", "effects under the music") : ""].filter { !$0.isEmpty }
+        return on.isEmpty ? t("unverändert", "unchanged") : on.joined(separator: ", ")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(t("Projekt", "Project")).font(.headline)
@@ -226,6 +250,27 @@ private struct ProjectInspector: View {
             Text(t("\(project.scenes.count) Szenen, \(project.clips.count) Clips, Schnitt \(formatSeconds(project.editDuration, digits: 1)) s.",
                    "\(project.scenes.count) scenes, \(project.clips.count) clips, edit \(formatSeconds(project.editDuration, digits: 1)) s."))
                 .font(.caption)
+            ProjectLook(model: model, project: project)
+            PropSection(id: "project.sound", title: t("Ton im Export", "Sound in the export"), summary: soundSummary) {
+                Toggle(t("Musik unter Sprache leiser (Ducking, −10 dB)", "Music lower under speech (ducking, −10 dB)"),
+                       isOn: Binding(get: { project.settings.ducking ?? false }, set: { update(["ducking": .bool($0)]) }))
+                    .help(t("Beim Export wird die Musik (Tonspuren ohne Bahn) unter jedem Satz der Spur „Stimme“ um 10 dB leiser, mit kurzem Vorlauf und weichem Übergang. Stimme, Geräusche und der Ton der Videos bleiben unverändert.",
+                            "On export, the music (audio tracks without a lane) drops by 10 dB under every line on the \"Voice\" track, with a short lead and a soft transition. Voice, sound effects and the sound of the videos stay unchanged."))
+                Toggle(t("Effekte unter der Musik halten (Musikvideo)", "Keep effects under the music (music video)"),
+                       isOn: Binding(get: { project.settings.musicFirst ?? false }, set: { update(["music_first": .bool($0)]) }))
+                    .help(t("Beim Export bleiben der Ton der Videos und die Geräusche überall, wo Musik läuft, mindestens 6 dB unter der Musik; nur Lauteres wird abgesenkt.",
+                            "On export, the sound of the videos and the sound effects stay at least 6 dB under the music wherever music plays; only louder parts are lowered."))
+            }
+            PropSection(id: "project.text", title: t("Text und Untertitel", "Text and subtitles"),
+                        summary: project.texts.isEmpty ? t("keine", "none") : t("\(project.texts.count) Textblöcke", "\(project.texts.count) text blocks")) {
+                HStack {
+                    Button(t("Text einfügen", "Add text")) { Task { await model.addText() } }
+                    Button(t("Untertitel aus den gesprochenen Sätzen", "Subtitles from the spoken lines")) { Task { await model.subtitles() } }
+                        .help(t("Legt jeden Satz der Sprecher-Szenen als Textblock auf eine Textspur; eigene Korrekturen bleiben beim nächsten Mal stehen. Der Export legt außerdem eine SRT-Datei daneben.",
+                                "Puts every line of the voice scenes on a text track as a text block; your own corrections stay the next time. The export also puts an SRT file next to the film."))
+                }
+                .controlSize(.small)
+            }
             Divider()
             // Figuren (seit 0.5.5, wie die Projekteinstellungen unter Windows 0.5.24)
             Text(t("Figuren", "Characters")).font(.headline)
@@ -240,6 +285,105 @@ private struct ProjectInspector: View {
             Text(t("So geht's: Oben komponierst du Szenen mit Prompt (Doppelklick auf eine Bahn), „Szenen erzeugen“ macht Clips, Bilder und Musik, „Übernehmen“ legt die Takes in den Schnitt. Unten schneidest du: V Auswahl, C Schneiden, Z Skalieren, S Magnet, M Marker, Leertaste spielt ab.",
                    "How it works: compose scenes with a prompt at the top (double-click a lane), \"Generate scenes\" makes clips, images and music, \"Conform\" puts the takes into the edit. Edit below: V selection, C razor, Z scale, S magnet, M marker, space plays."))
                 .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Aussehen des Films (seit 1.11.0, unter Windows seit 1.9.16): ein Look aus der Liste und eigene Worte. Beides steht vorn
+/// im Prompt jeder Bild- und Videoszene samt Startbild; eine Szene wählt unter „Feineinstellung“ einen anderen oder keinen.
+private struct ProjectLook: View {
+    @ObservedObject var model: StudioModel
+    let project: StudioProject
+
+    private func update(_ params: StudioParams) { Task { await model.run("project.update", params) } }
+
+    private var summary: String {
+        let loras = (project.settings.loras ?? []).map { LoRACatalog.find($0.modelID)?.name ?? $0.modelID }
+        let parts = [project.filmStyle?.label].compactMap { $0 } + loras
+        return parts.isEmpty ? t("kein Stil", "no style") : parts.joined(separator: ", ")
+    }
+
+    var body: some View {
+        let settings = project.settings
+        let set = settings.style?.isEmpty == false || settings.styleText?.isEmpty == false
+        PropSection(id: "project.looks", title: t("Aussehen", "Look"), summary: summary, open: set) {
+            Picker(t("Stil", "Style"), selection: Binding(get: { StudioStyles.find(settings.style)?.id ?? "" },
+                                                          set: { update(["style": .string($0)]) })) {
+                Text(t("Kein Stil", "No style")).tag("")
+                ForEach(StudioStyles.all) { Text($0.label).tag($0.id) }
+            }
+            CommitEditor(label: t("Eigene Worte dazu (englisch)", "Your own words (English)"), value: settings.styleText ?? "",
+                         placeholder: t("z. B. „Muted autumn colors, soft morning fog.“ Ohne Stil oben sind sie der Stil.",
+                                        "e.g. \"Muted autumn colors, soft morning fog.\" Without a style above they are the style."), lines: 2) {
+                update(["style_text": .string($0)])
+            }
+            if let lead = project.filmStyle?.lead("video") {
+                Text(verbatim: "„\(lead)“").font(.caption2).foregroundStyle(.secondary).lineLimit(3).textSelection(.enabled)
+                    .help(t("Steht so vorn im Prompt jeder Videoszene", "Stands like this at the start of every video scene's prompt"))
+            }
+            Text(t("Gilt in jeder Szene, auch in ihrem Startbild. Eine Szene wählt unter „Feineinstellung“ einen anderen oder keinen.",
+                   "Applies to every scene, also to its start image. A scene takes another one or none under \"Fine tuning\"."))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            LoRAList(loras: settings.loras ?? [], title: t("LoRAs für alle Szenen, deren Modell zu ihnen passt", "LoRAs for all scenes whose model fits them")) {
+                update(["loras": $0])
+            }
+        }
+    }
+}
+
+/// LoRAs mit Stärke, hinzufügen und entfernen (Figur und Projekt)
+struct LoRAList: View {
+    let loras: [StudioCharacterLoRA]
+    let title: String
+    let commit: (JSONValue) -> Void
+
+    private func json(_ list: [StudioCharacterLoRA]) -> JSONValue {
+        .array(list.map { .object(["model_id": .string($0.modelID), "strength": .double($0.strength)]) })
+    }
+
+    private var available: [LoRAModel] { LoRACatalog.installed.filter { m in !loras.contains { $0.modelID == m.id } } }
+
+    private func status(_ id: String) -> (String, Color) {
+        guard let m = LoRACatalog.find(id) else { return (t("fehlt", "missing"), .orange) }
+        return m.installed ? (m.baseLabel, .secondary) : (t("nicht geladen", "not downloaded"), .orange)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            ForEach(loras, id: \.modelID) { l in
+                HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(LoRACatalog.find(l.modelID)?.name ?? l.modelID).font(.callout).lineLimit(1)
+                        Text(status(l.modelID).0).font(.caption2).foregroundStyle(status(l.modelID).1)
+                    }
+                    .help(LoRACatalog.find(l.modelID).map { $0.trigger.isEmpty ? "" : "Trigger: \($0.trigger)" } ?? "")
+                    Spacer()
+                    CommitField(label: "", value: formatDecimal(l.strength)) { v in
+                        guard let s = parseSeconds(v), (0...2).contains(s) else { return }
+                        let rounded = (s * 100).rounded() / 100
+                        commit(json(loras.map { $0.modelID == l.modelID ? StudioCharacterLoRA(modelID: $0.modelID, strength: rounded) : $0 }))
+                    }
+                    .frame(width: 58)
+                    .help(t("Stärke 0 bis 2, meist 0,6 bis 1", "Strength 0 to 2, usually 0.6 to 1"))
+                    Button("✕") { commit(json(loras.filter { $0.modelID != l.modelID })) }
+                        .buttonStyle(.borderless)
+                        .help(t("LoRA entfernen", "Remove LoRA"))
+                }
+            }
+            if !available.isEmpty {
+                Picker(t("LoRA", "LoRA"), selection: Binding(get: { "" }, set: { id in
+                    guard !id.isEmpty else { return }
+                    commit(json(loras + [StudioCharacterLoRA(modelID: id, strength: 0.8)]))
+                })) {
+                    Text(t("+ LoRA hinzufügen …", "+ Add LoRA …")).tag("")
+                    ForEach(available) { m in Text("\(m.name) (\(m.baseLabel))").tag(m.id) }
+                }
+            } else if LoRACatalog.installed.isEmpty {
+                Text(t("Noch keine LoRA geladen: unter „Modelle“ laden oder eine eigene LoRA-Datei hinzufügen.",
+                       "No LoRA downloaded yet: download one under \"Models\" or add your own LoRA file."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }
@@ -261,6 +405,8 @@ private struct SceneInspector: View {
     private func update(_ params: StudioParams) {
         Task { await model.run("scene.update", ["id": .string(scene.id)].merging(params) { $1 }) }
     }
+
+    private var lorasOff: [String] { (scene.params["loras_off"]?.arrayValue ?? []).compactMap(\.stringValue) }
 
     private var laneName: String {
         let n = StudioTimeline.laneNames[scene.lane] ?? (scene.lane, scene.lane)
@@ -288,6 +434,7 @@ private struct SceneInspector: View {
                                 CommitField(label: "", value: scene.title) { update(["title": .string($0)]) }
                                 FlowChip(text: st.label, tone: st.tone)
                             }
+                            .padding(.trailing, StudioInspector.tallRoom)
                             SceneStateNote(model: model, p: c.p, s: s, st: st, eta: eta, startEta: startEta, expected: est?.seconds,
                                            onGenerate: generate, update: update,
                                            onWay: { w, to in update(StudioFlow.wayChange(scene, w, chainTo: to ?? StudioFlow.sceneBefore(c.p, s)?.id)) })
@@ -342,7 +489,7 @@ private struct SceneInspector: View {
                         if scene.lane == "video" && scene.kind == "image" {
                             SceneReferencesView(model: model, project: project, scene: scene, update: update)
                         }
-                        if scene.lane == "voice" { VoiceInspector(project: project, scene: scene, update: update) }
+                        if scene.lane == "voice" { VoiceInspector(project: project, scene: scene, update: update).id(scene.id) }
                         if scene.lane == "video" { SceneCharactersView(project: project, scene: scene, update: update) }
                         SceneToggles(s: scene, update: update)
                         SceneTakes(model: model, s: scene, attention: st.key == "choose").id("takes")
@@ -426,6 +573,23 @@ private struct SceneInspector: View {
                 }
             }
             modelPicker
+            if scene.lane == "video" {
+                Picker(t("Stil", "Style"), selection: Binding(
+                    get: { scene.params["style"]?.stringValue ?? "" },
+                    set: { update(["params": .object(["style": $0.isEmpty ? .null : .string($0)])]) })) {
+                    Text(t("wie das Projekt", "like the project") + (project.filmStyle.map { " (\($0.label))" } ?? "")).tag("")
+                    Text(t("ohne", "none")).tag("none")
+                    ForEach(StudioStyles.all) { Text($0.label).tag($0.id) }
+                }
+                .help(t("Steht vorn im Prompt dieser Szene und ihres Startbilds", "Stands at the start of this scene's prompt and its start image"))
+                ForEach(project.settings.loras ?? [], id: \.modelID) { l in
+                    Toggle(t("LoRA des Projekts: \(LoRACatalog.find(l.modelID)?.name ?? l.modelID)", "Project LoRA: \(LoRACatalog.find(l.modelID)?.name ?? l.modelID)"),
+                           isOn: Binding(get: { !lorasOff.contains(l.modelID) }, set: { on in
+                               let off = on ? lorasOff.filter { $0 != l.modelID } : lorasOff + [l.modelID]
+                               update(["params": .object(["loras_off": off.isEmpty ? .null : .array(off.map(JSONValue.string))])])
+                           }))
+                }
+            }
             if scene.lane == "video" && scene.kind == "video" {
                 let earlier = project.scenes.filter { $0.lane == "video" && $0.id != scene.id && $0.start < scene.start }
                 Picker(t("Anschluss an", "Chain to"), selection: Binding(
@@ -612,7 +776,29 @@ enum StudioRecordings {
         }
     }
 
-    static func label(_ id: String) -> String { AssetSnapshot.shared.get(id).map { StudioMaterial.label($0) } ?? id }
+    /// Ton und Videos des Projekts zur Wahl unter „aus einer Aufnahme“, auch hochgeladene, die noch keine Szene nutzt
+    @MainActor
+    static func files(_ project: StudioProject) -> [AssetRecord] {
+        var seen = Set<String>()
+        let here = of(project).compactMap { AssetSnapshot.shared.get($0) }
+        let state = AppState.shared
+        let added = (state.mediaUploads + state.audios).filter { $0.meta["studio_project"]?.stringValue == project.id }
+        return (here + added).filter { seen.insert($0.id).inserted }
+    }
+
+    /// Eigene Aufnahmen, die das Projekt benutzt oder aus einem Paket mitbrachte
+    @MainActor
+    static func own(_ project: StudioProject) -> [AssetRecord] {
+        var seen = Set<String>()
+        let used = project.scenes.compactMap { $0.params["voice_asset_id"]?.stringValue } + project.characters.compactMap(\.voiceAssetID)
+        let brought = AppState.shared.mediaUploads.filter { $0.meta["studio_project"]?.stringValue == project.id }
+        return (used.compactMap { AssetSnapshot.shared.get($0) } + brought).filter { VoiceLibrary.isOwn($0) && seen.insert($0.id).inserted }
+    }
+
+    static func label(_ id: String) -> String {
+        guard let a = AssetSnapshot.shared.get(id) else { return id }
+        return VoiceLibrary.isOwn(a) ? VoiceLibrary.name(a) : StudioMaterial.label(a)
+    }
 
     static func sceneName(_ project: StudioProject, _ id: String) -> String {
         guard let s = project.scenes.first(where: { $0.id == id }) else { return id }
@@ -921,21 +1107,36 @@ private struct VoiceInspector: View {
         return "describe"
     }
     private var others: [StudioScene] { project.scenes.filter { $0.lane == "voice" && $0.id != scene.id } }
-    private var recordings: [String] { StudioRecordings.of(project) }
+
+    @State private var open: String? = LaunchOptions.voiceWay
+
+    private func set(_ params: StudioParams) { update(["params": .object(params)]) }
+
+    private func choose(_ way: String) {
+        guard way != "record", way != "asset" else { return }  // erst mit einer Aufnahme ändert sich etwas
+        let first = project.characters.first?.id, other = others.first?.id
+        set(["character": way == "character" ? first.map(JSONValue.string) ?? .null : .null,
+             "voice_from": way == "scene" ? other.map(JSONValue.string) ?? .null : .null, "voice_asset_id": .null])
+    }
+
+    private func pick(_ p: VoicePick) {
+        var params: StudioParams = ["character": .null, "voice_from": .null, "voice_asset_id": .string(p.id), "voice_text": .string(p.said)]
+        if let spoken = p.language { params["language"] = .string(spoken) }
+        set(params)
+    }
 
     var body: some View {
-        Picker(t("Stimme", "Voice"), selection: Binding(get: { source }, set: { v in
-            update(["params": .object([
-                "character": v == "character" ? (project.characters.first.map { JSONValue.string($0.id) } ?? .null) : .null,
-                "voice_from": v == "scene" ? (others.first.map { JSONValue.string($0.id) } ?? .null) : .null,
-                "voice_asset_id": v == "asset" ? (recordings.first.map { JSONValue.string($0) } ?? .null) : .null])])
-        })) {
-            Text(t("beschreiben", "describe")).tag("describe")
+        // Selbst aufnehmen und „Meine Stimmen“ seit 1.11.0, wie VoiceSelect und VoiceSample unter Windows
+        VoiceSourceFields(files: StudioRecordings.files(project), only: StudioRecordings.own(project), source: source,
+                          assetID: source == "asset" ? scene.params["voice_asset_id"]?.stringValue : nil,
+                          said: scene.params["voice_text"]?.stringValue ?? "", accent: scene.params["accent"]?.stringValue ?? "keep",
+                          language: scene.params["language"]?.stringValue ?? "auto", open: $open, choose: choose, pick: pick,
+                          changeText: { set(["voice_text": .string($0)]) }, changeAccent: { set(["accent": .string($0)]) },
+                          added: { await AssetStore.shared.tag([$0.id], project: project.id) }) {
             if !project.characters.isEmpty || source == "character" { Text(t("einer Figur …", "of a character …")).tag("character") }
             if !others.isEmpty || source == "scene" { Text(t("gleich wie Szene …", "same as scene …")).tag("scene") }
-            if !recordings.isEmpty || source == "asset" { Text(t("aus einer Aufnahme", "from a recording")).tag("asset") }
         }
-        switch source {
+        switch open == nil ? source : "asset" {
         case "character":
             if let character {
                 Picker(t("Figur", "Character"), selection: Binding(
@@ -956,18 +1157,7 @@ private struct VoiceInspector: View {
                    "Its chosen take is the reference; without a take it is generated first."))
                 .font(.caption).foregroundStyle(.secondary)
         case "asset":
-            Picker(t("Aufnahme", "Recording"), selection: Binding(
-                get: { scene.params["voice_asset_id"]?.stringValue ?? "" },
-                set: { update(["params": .object(["voice_asset_id": $0.isEmpty ? .null : .string($0)])]) })) {
-                ForEach(recordings, id: \.self) { id in
-                    Text(AssetSnapshot.shared.get(id).map { StudioMaterial.label($0) } ?? id).tag(id)
-                }
-            }
-            CommitField(label: t("Was darin gesagt wird (optional)", "What is said in it (optional)"),
-                        value: scene.params["voice_text"]?.stringValue ?? "") { update(["params": .object(["voice_text": .string($0)])]) }
-            Text(t("Die ersten 20 s zählen. Nur Aufnahmen, deren Sprecher zugestimmt haben.",
-                   "The first 20 s count. Only recordings whose speakers agreed."))
-                .font(.caption).foregroundStyle(.secondary)
+            EmptyView()  // steht schon in VoiceSourceFields
         default:
             CommitEditor(label: t("Beschreibung der Stimme", "Description of the voice"),
                          value: scene.params["voice"]?.stringValue ?? "",
@@ -1061,22 +1251,20 @@ private struct CharacterEditor: View {
         Task { await model.run("character.update", ["id": .string(character.id)].merging(params) { $1 }) }
     }
 
-    private func lorasJSON(_ list: [StudioCharacterLoRA]) -> JSONValue {
-        .array(list.map { .object(["model_id": .string($0.modelID), "strength": .double($0.strength)]) })
-    }
-
+    @State private var open: String? = LaunchOptions.voiceWay
     private var voiceScenes: [StudioScene] { project.scenes.filter { $0.lane == "voice" } }
-    private var recordings: [String] { StudioRecordings.of(project) }
     private var source: String { character.voiceFrom != nil ? "scene" : character.voiceAssetID != nil ? "asset" : "describe" }
-    private var available: [LoRAModel] {
-        LoRACatalog.installed.filter { m in !character.loras.contains { $0.modelID == m.id } }
+
+    private func choose(_ way: String) {
+        guard way != "record", way != "asset" else { return }
+        let from = (voiceScenes.first { $0.params["character"]?.stringValue == character.id } ?? voiceScenes.first)?.id
+        update(["voice_from": way == "scene" ? from.map(JSONValue.string) ?? .null : .null, "voice_asset_id": .null])
     }
 
-    private func name(_ id: String) -> String { LoRACatalog.find(id)?.name ?? id }
-
-    private func status(_ id: String) -> (String, Color) {
-        guard let m = LoRACatalog.find(id) else { return (t("fehlt", "missing"), .orange) }
-        return m.installed ? (m.baseLabel, .secondary) : (t("nicht geladen", "not downloaded"), .orange)
+    private func pick(_ p: VoicePick) {
+        var params: StudioParams = ["voice_from": .null, "voice_asset_id": .string(p.id), "voice_text": .string(p.said)]
+        if let spoken = p.language { params["language"] = .string(spoken) }
+        update(params)
     }
 
     var body: some View {
@@ -1086,53 +1274,19 @@ private struct CharacterEditor: View {
                     let name = v.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !name.isEmpty { update(["name": .string(name)]) }
                 }
-                Text(t("Aussehen (LoRAs; je Szene gilt, was zum Modell passt)", "Look (LoRAs; each scene uses those that fit its model)"))
-                    .font(.caption).foregroundStyle(.secondary)
-                ForEach(character.loras, id: \.modelID) { l in
-                    HStack(spacing: 6) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(name(l.modelID)).font(.callout).lineLimit(1)
-                            Text(status(l.modelID).0).font(.caption2).foregroundStyle(status(l.modelID).1)
-                        }
-                        .help(LoRACatalog.find(l.modelID).map { $0.trigger.isEmpty ? "" : t("Trigger: \($0.trigger)", "Trigger: \($0.trigger)") } ?? "")
-                        Spacer()
-                        CommitField(label: "", value: formatDecimal(l.strength)) { v in
-                            guard let s = parseSeconds(v), (0...2).contains(s) else { return }
-                            let rounded = (s * 100).rounded() / 100
-                            update(["loras": lorasJSON(character.loras.map { $0.modelID == l.modelID ? StudioCharacterLoRA(modelID: $0.modelID, strength: rounded) : $0 })])
-                        }
-                        .frame(width: 58)
-                        .help(t("Stärke 0 bis 2, meist 0,6 bis 1", "Strength 0 to 2, usually 0.6 to 1"))
-                        Button("✕") { update(["loras": lorasJSON(character.loras.filter { $0.modelID != l.modelID })]) }
-                            .buttonStyle(.borderless)
-                            .help(t("LoRA entfernen", "Remove LoRA"))
-                    }
+                LoRAList(loras: character.loras, title: t("Aussehen (LoRAs; je Szene gilt, was zum Modell passt)", "Look (LoRAs; each scene uses those that fit its model)")) {
+                    update(["loras": $0])
                 }
-                if !available.isEmpty {
-                    Picker(t("LoRA", "LoRA"), selection: Binding(get: { "" }, set: { id in
-                        guard !id.isEmpty else { return }
-                        update(["loras": lorasJSON(character.loras + [StudioCharacterLoRA(modelID: id, strength: 0.8)])])
-                    })) {
-                        Text(t("+ LoRA hinzufügen …", "+ Add LoRA …")).tag("")
-                        ForEach(available) { m in Text("\(m.name) (\(m.baseLabel))").tag(m.id) }
-                    }
-                } else if LoRACatalog.installed.isEmpty {
-                    Text(t("Noch keine LoRA geladen: unter „Modelle“ laden oder eine eigene LoRA-Datei hinzufügen.",
-                           "No LoRA downloaded yet: download one under \"Models\" or add your own LoRA file."))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Picker(t("Stimme", "Voice"), selection: Binding(get: { source }, set: { v in
-                    let fromScene = voiceScenes.first { $0.params["character"]?.stringValue == character.id } ?? voiceScenes.first
-                    update(["voice_from": v == "scene" ? (fromScene.map { JSONValue.string($0.id) } ?? .null) : .null,
-                            "voice_asset_id": v == "asset" ? (recordings.first.map { JSONValue.string($0) } ?? .null) : .null])
-                })) {
-                    Text(t("beschreiben", "describe")).tag("describe")
+                VoiceSourceFields(files: StudioRecordings.files(project), only: StudioRecordings.own(project), source: source,
+                                  assetID: source == "asset" ? character.voiceAssetID : nil, said: character.voiceText, accent: character.accent,
+                                  language: character.language.isEmpty ? "auto" : character.language, open: $open, choose: choose, pick: pick,
+                                  changeText: { update(["voice_text": .string($0)]) }, changeAccent: { update(["accent": .string($0)]) },
+                                  added: { await AssetStore.shared.tag([$0.id], project: project.id) }) {
                     if !voiceScenes.isEmpty || source == "scene" {
                         Text(t("wie der Take einer Sprecher-Szene …", "like the take of a voice scene …")).tag("scene")
                     }
-                    if !recordings.isEmpty || source == "asset" { Text(t("aus einer Aufnahme", "from a recording")).tag("asset") }
                 }
-                switch source {
+                switch open == nil ? source : "asset" {
                 case "scene":
                     Picker(t("Vorlage", "Reference"), selection: Binding(
                         get: { character.voiceFrom ?? "" },
@@ -1143,13 +1297,7 @@ private struct CharacterEditor: View {
                            "Its chosen take sets the voice for all of the character's lines; without a take it is generated first (from the description)."))
                         .font(.caption).foregroundStyle(.secondary)
                 case "asset":
-                    Picker(t("Aufnahme", "Recording"), selection: Binding(
-                        get: { character.voiceAssetID ?? "" },
-                        set: { update(["voice_asset_id": $0.isEmpty ? .null : .string($0)]) })) {
-                        ForEach(recordings, id: \.self) { id in Text(StudioRecordings.label(id)).tag(id) }
-                    }
-                    CommitField(label: t("Was darin gesagt wird (optional)", "What is said in it (optional)"),
-                                value: character.voiceText) { update(["voice_text": .string($0)]) }
+                    EmptyView()  // steht schon in VoiceSourceFields
                 default:
                     CommitEditor(label: t("Beschreibung der Stimme", "Description of the voice"), value: character.voice,
                                  placeholder: t("z. B. eine tiefe, raue Männerstimme, etwa sechzig. Dieselbe Beschreibung klingt je Satz etwas anders: ist ein Satz gut, ihn als Vorlage wählen.",
@@ -1169,7 +1317,7 @@ private struct CharacterEditor: View {
         } label: {
             VStack(alignment: .leading, spacing: 1) {
                 Text(character.name).font(.callout.bold())
-                Text(character.loras.isEmpty ? t("ohne LoRA", "no LoRA") : character.loras.map { name($0.modelID) }.joined(separator: ", "))
+                Text(character.loras.isEmpty ? t("ohne LoRA", "no LoRA") : character.loras.map { LoRACatalog.find($0.modelID)?.name ?? $0.modelID }.joined(separator: ", "))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
@@ -1182,10 +1330,6 @@ private struct ClipInspector: View {
     @ObservedObject var model: StudioModel
     let project: StudioProject
     let clip: StudioClip
-    @State private var gain = 0.0
-    @State private var scale = 100.0
-    @State private var anchorX = 50.0
-    @State private var anchorY = 50.0
 
     private var isVideo: Bool { clip.track.hasPrefix("V") }
     private var isImage: Bool { project.media[clip.assetID]?.kind == "image" }
@@ -1238,11 +1382,17 @@ private struct ClipInspector: View {
                     Text(t("In und Out sind Zeiten im Material. Der Ton behält seine Tonhöhe.", "In and Out are times in the material. The sound keeps its pitch."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(t("Lautstärke: \(Int(gain)) dB", "Volume: \(Int(gain)) dB")).font(.caption).foregroundStyle(.secondary)
-                    Slider(value: $gain, in: -30...12, step: 1) { editing in if !editing { update(["gain_db": .double(gain)]) } }
-                }
+                NumSlider(label: t("Lautstärke", "Volume"), value: clip.gainDB, range: -30...12, step: 0.5, reset: 0, unit: "dB",
+                          hard: -60...12, signed: true) { update(["gain_db": .double($0)]) }
                 Toggle(t("Stumm", "Muted"), isOn: Binding(get: { clip.muted }, set: { update(["muted": .bool($0)]) }))
+                if isVideo {
+                    HStack(spacing: 14) {
+                        Toggle(t("Rückwärts", "Reverse"), isOn: Binding(get: { clip.isReversed }, set: { on in Task { await model.flip(clip, reverse: on) } }))
+                        Toggle(t("Spiegeln", "Mirror"), isOn: Binding(get: { clip.isMirrored }, set: { on in Task { await model.flip(clip, mirror: on) } }))
+                    }
+                    .help(t("Rechnet den Clip einmal neu, bei langen Clips einige Sekunden; Vorschau und Export spielen dann diese Fassung",
+                            "Computes the clip once, several seconds for long clips; preview and export then play this version"))
+                }
             }
             if isVideo {
                 Toggle(t("Übergang vom vorigen Clip", "Transition from the previous clip"), isOn: Binding(
@@ -1270,16 +1420,10 @@ private struct ClipInspector: View {
                 Button(t("Löschen, Lücke schließen", "Delete, close gap"), role: .destructive) { Task { await model.deleteSelection(ripple: true) } }
             }
         }
-        .onAppear(perform: load)
-        .onChange(of: clip) { _, _ in load() }
-        .onChange(of: model.playhead) { _, _ in scale = currentScale * 100 }
     }
 
-    private func load() {
-        gain = clip.gainDB
-        scale = currentScale * 100
-        anchorX = (clip.anchor?[0] ?? 0.5) * 100
-        anchorY = (clip.anchor?[1] ?? 0.5) * 100
+    private func setAnchor(_ x: Double, _ y: Double) {
+        update(["anchor": .array([.double((x * 10000).rounded() / 10000), .double((y * 10000).rounded() / 10000)])])
     }
 
     private var playheadInside: Bool { clip.start <= model.playhead && model.playhead <= clip.end }
@@ -1293,28 +1437,24 @@ private struct ClipInspector: View {
         let note = !playheadInside ? t(" (Abspielkopf außerhalb)", " (playhead outside)")
             : onKey ? " ◆" : keys.count > 1 ? t(" (zwischen Keyframes)", " (between keyframes)") : ""
         return VStack(alignment: .leading, spacing: 6) {
-            Text(t("Skalierung: \(Int(scale.rounded())) %", "Scale: \(Int(scale.rounded())) %") + note).font(.caption).foregroundStyle(.secondary)
-            Slider(value: $scale, in: 10...400) { editing in
-                guard !editing else { return }
+            NumSlider(label: t("Skalierung", "Scale"), value: currentScale, range: 0.1...4, step: 0.01, reset: 1, factor: 100, unit: "%", note: note) { v in
                 if !keys.isEmpty, playheadInside {
-                    Task { await model.run("clip.key", ["id": .string(clip.id), "at": .int(model.playhead), "value": .double(scale / 100)]) }
+                    Task { await model.run("clip.key", ["id": .string(clip.id), "at": .int(model.playhead), "value": .double(v)]) }
                 } else {
-                    update(["scale": .double(scale / 100)])
+                    update(["scale": .double(v)])
                 }
             }
-            HStack {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(t("Fokuspunkt X: \(Int(anchorX)) %", "Focus point X: \(Int(anchorX)) %")).font(.caption2).foregroundStyle(.secondary)
-                    Slider(value: $anchorX, in: 0...100) { e in if !e { update(["anchor": .array([.double(anchorX / 100), .double(anchorY / 100)])]) } }
+            HStack(alignment: .top, spacing: 12) {
+                NumSlider(label: t("Fokuspunkt X", "Focus point X"), value: clip.anchor?[0] ?? 0.5, range: 0...1, step: 0.01, reset: 0.5, factor: 100, unit: "%") {
+                    setAnchor($0, clip.anchor?[1] ?? 0.5)
                 }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(t("Fokuspunkt Y: \(Int(anchorY)) %", "Focus point Y: \(Int(anchorY)) %")).font(.caption2).foregroundStyle(.secondary)
-                    Slider(value: $anchorY, in: 0...100) { e in if !e { update(["anchor": .array([.double(anchorX / 100), .double(anchorY / 100)])]) } }
+                NumSlider(label: t("Fokuspunkt Y", "Focus point Y"), value: clip.anchor?[1] ?? 0.5, range: 0...1, step: 0.01, reset: 0.5, factor: 100, unit: "%") {
+                    setAnchor(clip.anchor?[0] ?? 0.5, $0)
                 }
             }
             HStack(spacing: 4) {
                 Button(t("◆ Keyframe setzen", "◆ Set keyframe")) {
-                    Task { await model.run("clip.key", ["id": .string(clip.id), "at": .int(model.playhead), "value": .double(scale / 100)]) }
+                    Task { await model.run("clip.key", ["id": .string(clip.id), "at": .int(model.playhead), "value": .double(currentScale)]) }
                 }
                 .disabled(!playheadInside)
                 Button(t("Keyframe löschen", "Delete keyframe")) {
@@ -1553,6 +1693,7 @@ private struct MediaInspector: View {
                         .font(.headline)
                     if inEdit { Badge(text: t("im Schnitt", "in edit"), color: .green) }
                 }
+                .padding(.trailing, StudioInspector.tallRoom)
                 FileNameRow(name: (r.filename as NSString).lastPathComponent)
                 Text(StudioMaterial.label(r)).font(.caption).lineLimit(6).textSelection(.enabled)
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 3) {

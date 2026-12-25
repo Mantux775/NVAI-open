@@ -150,7 +150,8 @@ right-click menu).
    of the card, a character without a start image, a prompt not in English, a voice line under a video that makes
    its own sound. A video scene can begin with a **start image** (since 0.5.27, Mac 0.5.6): drag an image
    from the media list onto the field in the properties, or pick one with "Choose or upload …" (since 1.9.4 also
-   from other folders, by a search or as an upload into the project folder). Switching the scene to "Text only", a loop
+   from other folders, by a search or as an upload into the project folder). A picture in another format than the project
+   gets cropped for the clip; [extend it](#extend-a-picture) instead. Switching the scene to "Text only", a loop
    or a connection keeps it: back on "Start image" it is there again (since 1.9.15).
    "Generate start image" makes two from the prompt as the assistant does (with the characters of the scene, without
    black bars); the better one becomes the start image, the other stays one click away. It shows the beginning of the
@@ -202,7 +203,7 @@ right-click menu).
    the original photo as a new take; the photo is usually found by itself ([EYE_CORRECTION.md](EYE_CORRECTION.md); for
    clips without speech, the mouth no longer moves afterwards). With several people in the picture, first click whose
    face it is. For mushy teeth or a restless mouth in a speaking take,
-   the same section offers "With sound": LTX-2.5 recomputes the face crop with the take's own sound, no photo needed.
+   the same section offers "With sound": LTX-2.5 redraws the mouth to the take's own sound, no photo needed.
    "Swap in the video" changes clothes, objects or the posture of a take, or lets another person perform its movement
    ([VIDEO_SWAP.md](VIDEO_SWAP.md)); the result is a new take. Where the video model melted the small print
    on a product, "🏷 Restore print" puts the real print from a sharp picture of the same product side back as a new
@@ -222,6 +223,33 @@ right-click menu).
 Every change is saved at once, and undo goes back up to 100 steps. "Delete" next to the project moves it into the
 Studio's trash folder (`studio\papierkorb` in the data folder).
 
+## Extend a picture
+
+Since 1.11.0 a picture that does not have the format of your film can be filled up instead of cropped: a portrait photo
+becomes a wide start image. "⤢ Extend picture" stands next to the start image of a video scene and below the takes of a still. A
+frame in the format of the project opens with your picture in it, and the hatched area gets painted in addition.
+
+- Drag the picture to where it should sit, or use the two position sliders.
+- "Size in the frame" makes it smaller. Then there is room on all sides, and the figure moves away from the camera.
+- If you like, say in English what is to be seen outside ("tall pine trees on both sides"). Empty, the scene simply goes on.
+
+FLUX 3 paints the new area; your picture itself stays as it is. A video scene takes the result as its start image, a still
+gets it as a new take, and the old picture stays one click away. Do not extend a close-up upwards and downwards: in our test
+the subject came a second time. Crop it instead ([version in another format](#version-in-another-format)).
+
+Only a picture with a margin of its own, such as white paper around a watercolor or a frame, gets painted anew as a whole,
+faces too. The dialog tells you beforehand. Crop the margin off first if the picture should stay as it is.
+
+### Structure from a template
+
+Sometimes words do not give the pose, the arrangement or the shape you have in mind. The section "Structure from a
+template" on a still or a start image takes a picture for that: a photo (outlines or only the pose), your own sketch, or a
+depth map from Blender. It sets where things are, the prompt says what they are. "How strict" stands at 50 % for a sketch and 80 % for the others, as measured.
+
+Qwen-Image-2512 makes these pictures, the Studio switches to it by itself. It takes no reference pictures, so it knows your
+character cards only by their descriptions. The add-on for it has 3.5 GB; the Studio offers the download right there. Which
+kind of template is good for what: [MODELS.md](MODELS.md#structure-from-a-template).
+
 ## Media
 
 The list on the left shows your media, newest first, as a list or as tiles, with a filter and a search across all
@@ -240,6 +268,7 @@ scene again or delete the clip.
 last frames for chains and your uploads land there. In the Generate tab, "Save to" above the Generate button sends
 images, videos and sound straight into a project's folder. The folder button next to the upload button shows the
 folders; ".." goes up one level. "Clear history" leaves project folders alone, and a deleted project keeps its folder.
+A deleted character card stays at the top of the History for one day: restore it there or delete it for good.
 
 ![The media list with folders: on the top level the project folders, inside a project folder ".." goes up](images/studio-folders.jpg)
 
@@ -266,13 +295,16 @@ comes from:
   waits until that one has a take. This keeps one speaker over many lines: in our test the lines stayed at a
   similarity of 0.99 to their reference.
 - **record it yourself:** your own voice through the microphone. Choose the language you speak and the microphone, read
-  the suggested text aloud to the end (about ten seconds), listen and accept. The recording is saved in the project folder
-  and can be used by every scene and character. "Accent or dialect" keeps your way of speaking or removes the accent
-  ([how](MODELS.md)). The microphone works in the browser on the computer NVAI-open runs on.
+  the suggested text aloud to the end (about ten seconds), listen, give the voice a name and accept. "Accent or dialect"
+  keeps your way of speaking or removes the accent ([how](MODELS.md)). The microphone works in the browser on the
+  computer NVAI-open runs on.
+- **My voices** (since 1.11.0): every voice you recorded or kept, by name, in every project, in Generate and in the
+  assistant. Below the choice you listen to it, rename it or delete it. A project gets its own copy, so it still sounds
+  the same after you delete a voice or move the project to another computer.
 - **from a recording:** an audio or video file of the project and the language. Chatterbox finds the best 10 seconds
   itself, makes three takes and puts the best one first. Without Chatterbox, Qwen3-TTS uses the first 20 s (three seconds
-  are enough), and with the exact words of the recording it copies the way of speaking too. Only use recordings whose
-  speakers agreed.
+  are enough), and with the exact words of the recording it copies the way of speaking too. "Keep in 'My voices'" makes
+  the file available in every project. Only use recordings whose speakers agreed.
 
 A voice scene takes the length of its take, so conforming never cuts off the end of a sentence. Conform puts the lines
 on their own audio track "Voice" (on the Mac since 0.5.4), which it adds the first time; remove it like any other track, and the next conform
@@ -643,8 +675,9 @@ project renders nothing by itself; generate the scenes when the crops are right.
 
 The export uses your card's video encoder (NVENC, AMF or Quick Sync, otherwise software; since 1.7.0 the line after
 the export says which one ran), mixes the sound to −14 LUFS, the loudness YouTube plays at, and runs in its own queue,
-so you can keep generating. More than 24 Mbit/s hardly helps at 1080p: 12, 24 and 40 Mbit/s measured 42.3, 42.8 and
-43.0 dB.
+so you can keep generating. While it runs, a bar next to "Export" shows the percentage, the time left and the frame it is
+at (since 1.11.0); "Cancel" stops it. More than 24 Mbit/s hardly helps at 1080p: 12, 24 and 40 Mbit/s measured 42.3, 42.8
+and 43.0 dB.
 
 **A landscape film in a vertical or feed format (since 1.9.1):** the whole picture over a blurred, darkened copy of
 itself instead of black bars. Over REST and MCP `fit` also chooses `fill` (fill the frame from the middle, cuts a lot off
@@ -758,6 +791,11 @@ cancel next to "Conform", and the same project format.
 
 ![The Studio in NVAI-open for Mac](images/studio-mac.jpg)
 
+The same as on Windows (since Mac 1.11.0): text blocks on their own tracks with presets, your own presets and animation,
+subtitles from the spoken lines with an SRT file next to the film, the project look and a look per scene, your own voices
+("My voices", recorded in the app or kept from a file), playing a clip backwards and mirroring it, music that steps back
+under speech, sliders with a number you can type, and the export bar with the remaining time.
+
 What the Mac does differently:
 
 - **Models:** video scenes use the video model chosen under "Generate → Video". The Mac recommends one by memory:
@@ -771,6 +809,12 @@ What the Mac does differently:
 - **Characters** (since Mac 0.5.5): the same as on Windows, with LoRAs for FLUX.2 Klein 4B. "Sound from voice scene"
   stays in the project but has no effect: no video model on the Mac takes a given sound, so Conform lays the line on
   the voice track as usual.
+- **Your own voice:** "keep the accent" works as on Windows; "remove the accent" uses the smaller Qwen3-TTS model without
+  the words of the recording, because Chatterbox runs on Windows only.
+- **Not on the Mac yet:** character sheets with several views and variants, the check of new takes, the next scene in
+  the same room, extending a picture and building it on a template, another format and the versions for social media, a
+  film cut to your own song, green screen, swapping something in a finished video, MiniMax H3.
+  A project that uses them opens on the Mac all the same, and nothing in it is lost.
 - **Export** with the Mac's own encoder: YouTube 1080p and 4K, Shorts, project format and ProRes 4444. There is no
   lossless copy, no AV1 and no MKV master.
 - **REST:** the same `/api/studio/*` as on Windows, at `http://127.0.0.1:8100`.

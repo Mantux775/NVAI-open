@@ -591,12 +591,7 @@ def video(src: str, key_png: str, key_fixed_png: str, faces: list[dict[str, Any]
     for pkt in vs.encode():
         out_c.mux(pkt)
     if ast is not None:
-        for af in audio:
-            af.pts = None
-            for pkt in ast.encode(af):
-                out_c.mux(pkt)
-        for pkt in ast.encode():
-            out_c.mux(pkt)
+        vc.mux_audio(out_c, ast, audio, audio[0].sample_rate)
     out_c.close()
     return {"frames": n_frames, "width": W, "height": H, "fps": float(fps), "key_frame": ki,
             "faces": len(tracks), "track_misses": misses, "faded_frames": sum(tr["faded"] for tr in tracks)}

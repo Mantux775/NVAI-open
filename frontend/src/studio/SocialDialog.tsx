@@ -198,7 +198,9 @@ export function SocialDialog({ p, onCommand, onClose }: {
                       : st?.status === 'done' || st?.status === 'gone' ? <span className="small warn-text">{short(preset)}: {t('Datei fehlt', 'file missing')}</span>
                         : st?.status === 'error' || st?.status === 'cancelled'
                           ? <span className="small warn-text" title={st.error ?? undefined}>{short(preset)}: {st.status === 'error' ? st.error || t('Fehler', 'error') : t('abgebrochen', 'cancelled')}</span>
-                          : <span className="small muted">{short(preset)}: {st ? `${Math.round((st.progress ?? 0) * 100)} %` : '…'}</span>}
+                          : <span className="small muted soc-run">{short(preset)}
+                            <span className="st-gen-bar"><span style={{ width: `${(st?.progress ?? 0) * 100}%` }} /></span>
+                            {st ? `${Math.round((st.progress ?? 0) * 100)} %` : '…'}</span>}
                   </span>
                 ))}
               </div>

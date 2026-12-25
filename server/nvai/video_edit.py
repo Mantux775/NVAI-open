@@ -29,7 +29,8 @@ from typing import Any
 from . import cleanup, comfy, config, db, nodepacks, registry, workflows
 from .face_fix import PASS_TOOLS, _ensure_opencv, _is_video, _ltx_entry, _next_to_source, _path_of, _run
 from .i18n import t
-from .jobs import JobContext, _badge_meta, _ensure_backend, _name, _restore_model, master_path, register
+from .jobs import (JobContext, _badge_meta, _ensure_backend, _name, _pad_staged_audio, _restore_model, master_path,
+                   register)
 from .schemas import Job
 
 MODES = ("restyle", "pose_edit", "motion")
@@ -190,6 +191,10 @@ async def _video_edit(job: Job, ctx: JobContext) -> list[str]:
             pp["motion_video"] = comfy.stage_input(source)
         if has_audio:
             pp["audio_input"] = comfy.stage_input(wav)
+            # Lippen (seit 1.11.0): Das Modell hört den Ton etwas später, sonst laufen sie ihm voraus. Der Gesichtsdurchgang
+            # braucht das nicht, dort bleibt der Mund des Clips (gemessen 0 ms)
+            late = workflows.lip_delay_ms({"audio_asset_id": src.id}) / 1000
+            pp["audio_guide"] = await _pad_staged_audio(pp["audio_input"], frames / max(1.0, fps), late)
         if await comfy.has_node(workflows.LTX_DECODE_NODE):
             pp["seamless_decode"] = True
         graph, _ = workflows.build(entry, pp)

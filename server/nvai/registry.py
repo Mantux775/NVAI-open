@@ -431,7 +431,17 @@ def _features_for(entry: dict[str, Any]) -> dict[str, Any]:
     if i18n.lang() != "de" and merged.get("sizes"):
         merged["sizes"] = [s | {"label": i18n.tr_en(_SIZE_LABELS.get(s.get("label", ""), s.get("label", "")))}
                            for s in merged["sizes"]]
+    # Aufbau nach Vorlage (seit 1.11.0): das ControlNet dieser Familie, ob es geladen ist und ob es Haltungen lesen kann
+    if cn := controlnet_for(entry):
+        merged["controlnet"] = {"model_id": cn["id"], "installed": is_installed(cn), "pose": optional_status(cn).get("pose", False)}
     return _vulkan_presets(entry, merged)
+
+
+def controlnet_for(entry: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Das ControlNet zu einem Bildmodell („Aufbau nach Vorlage“), None, wenn es keins nimmt."""
+    if entry is None or entry.get("kind") != "image" or entry.get("workflow") not in workflows.CONTROLNET_WORKFLOWS:
+        return None
+    return next((e for e in catalog.CONTROLNET_MODELS if e.get("family") == entry.get("family")), None)
 
 
 def _minimax_refine(entry: dict[str, Any], feats: dict[str, Any]) -> None:
@@ -1092,6 +1102,17 @@ def _no_rocm_advice(entry: dict[str, Any], mode: dict[str, Any]) -> dict[str, An
             "langsamere Karten brauchen länger.",
             "Runs through Vulkan (audio.cpp) as on NVIDIA; measured on an RTX 5060 Ti: 7.8 s of speech in 42 s, slower "
             "cards take longer.")}
+    if kind == "singing":  # Gesang mit deiner Stimme (seit 1.11.0): ebenso
+        from . import engine
+        if engine.load().get("audio_no_card"):
+            return {"recommended": False, "usable": False, "gpu_note": t(
+                "audio.cpp sieht hier keine Grafikkarte über Vulkan; der Gesang braucht eine.",
+                "audio.cpp sees no graphics card through Vulkan here; the singing needs one.")}
+        return {"recommended": True, "usable": True, "gpu_note": t(
+            "Läuft über Vulkan (audio.cpp) wie auf NVIDIA; gemessen auf einer RTX 5060 Ti: 30 s eines Lieds in rund 110 s, "
+            "langsamere Karten brauchen länger.",
+            "Runs through Vulkan (audio.cpp) as on NVIDIA; measured on an RTX 5060 Ti: 30 s of a song in about 110 s, slower "
+            "cards take longer.")}
     from . import audiocpp
     vk_audio = audiocpp.active()
     if kind == "speech" and vk_audio and entry.get("family") == "qwen3_tts":
@@ -1180,9 +1201,10 @@ def _visible(entry: dict[str, Any]) -> bool:
         # seit 1.5.0 auch auf Radeons mit ROCm und höchstens 8 GB, seit 1.9.16 auf der GTX 16 (sdcpp.gguf_card)
         return (gpu.cpu_mode() is not None and sdcpp.active()) or sdcpp.gguf_card()
     if entry.get("kind") == "controlnet":
-        # Beide sind für SD 3.5, und kein Bildmodell dieser Familie rechnet hier noch (seit 1.9.16 ausgeblendet): 17 GB ohne
-        # Nutzen. Schon Geladenes bleibt sichtbar, damit es sich löschen lässt.
-        return is_installed(entry)
+        # Nur, wenn hier ein Bildmodell rechnet, das es nimmt: Die beiden für SD 3.5 haben keins mehr (seit 1.9.16), und über
+        # Vulkan geht keins. Schon Geladenes bleibt sichtbar, damit es sich löschen lässt.
+        return is_installed(entry) or (gpu.cpu_mode() is None and any(
+            controlnet_for(e) is entry and usable_here(e) for e in catalog.IMAGE_MODELS))
     if entry.get("kind") == "3d" and entry.get("workflow") is None:
         return is_installed(entry)  # Hunyuan3D, InstantMesh, TRELLIS 1: Dafür rechnet hier nichts (seit 1.9.16 ausgeblendet)
     if entry.get("engine") != "audiocpp":

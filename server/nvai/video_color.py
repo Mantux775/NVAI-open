@@ -42,3 +42,17 @@ def copy_tags(source: Any, stream: Any) -> None:
     yuv420p haben immer den Umfang 16-235."""
     a, b = source.codec_context, stream.codec_context
     b.color_primaries, b.color_trc, b.colorspace, b.color_range = a.color_primaries, a.color_trc, a.colorspace, LIMITED
+
+
+def mux_audio(box, stream, frames, rate: int) -> None:
+    """Ton neu kodieren, ohne dass er rutscht: Nur mit Zeitstempeln weist die Datei den Vorlauf des AAC-Kodierers aus (1024 Werte).
+    Ohne sie lag er 21 ms zu spät (48 kHz), nach jedem Durchgang ein Stück mehr."""
+    from fractions import Fraction
+    pos = 0
+    for frame in frames:
+        frame.pts, frame.time_base = pos, Fraction(1, rate)
+        pos += frame.samples
+        for packet in stream.encode(frame):
+            box.mux(packet)
+    for packet in stream.encode(None):
+        box.mux(packet)

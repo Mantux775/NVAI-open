@@ -3,6 +3,7 @@ schneiden. Läuft wie face_tools.py im Python mit OpenCV (ComfyUI-venv), der Ser
 
     python reframe_tools.py window <bild> <ziel_breite> <ziel_hoehe> [<mitte 0-1>]
     python reframe_tools.py crop <bild> <ziel.png> <x0> <y0> <w> <h>
+    python reframe_tools.py fit <bild> <ziel.png> <w> <h>            (Erweitern, seit 1.11.0: auf diese Größe bringen)
 
 Hintergrund (Musikvideo, 11.12.2026): Neu erzeugte Hochformat-Startbilder erfanden die Fahrzeuge neu (falsche Breite,
 Scheiben, falsche Seite), Erweitern wiederholte das Motiv (ein zweiter Kopf). Ein Streifen aus dem abgenommenen
@@ -155,12 +156,27 @@ def crop(path: str, out: str, x0: int, y0: int, w: int, h: int) -> dict[str, Any
     return {"w": int(part.shape[1]), "h": int(part.shape[0])}
 
 
+def fit(path: str, out: str, w: int, h: int) -> dict[str, Any]:
+    img = _imread(path)
+    if img is None:
+        raise SystemExit(f"Bild nicht lesbar: {path}")
+    small = w < img.shape[1]
+    img = cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA if small else cv2.INTER_LANCZOS4)
+    ok, buf = cv2.imencode(".png", img)
+    if not ok:
+        raise SystemExit("PNG nicht geschrieben")
+    Path(out).write_bytes(buf.tobytes())
+    return {"w": w, "h": h}
+
+
 def main(argv: list[str]) -> None:
     cmd = argv[0] if argv else ""
     if cmd == "window" and len(argv) in (4, 5):
         result: Any = window(argv[1], int(argv[2]), int(argv[3]), float(argv[4]) if len(argv) == 5 else None)
     elif cmd == "crop" and len(argv) == 7:
         result = crop(argv[1], argv[2], *(int(v) for v in argv[3:7]))
+    elif cmd == "fit" and len(argv) == 5:
+        result = fit(argv[1], argv[2], int(argv[3]), int(argv[4]))
     else:
         raise SystemExit(__doc__)
     print(json.dumps(result))

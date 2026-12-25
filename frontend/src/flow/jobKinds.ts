@@ -24,6 +24,7 @@ const LABEL: Record<string, [string, string]> = {
   video_finalize: ['Video finalisieren', 'Finalize video'],
   video_edit: ['Im Video tauschen', 'Swap in the video'],
   talking_photo: ['Sprechendes Foto', 'Talking photo'],
+  singing: ['Gesang', 'Singing'],
   face_fix: ['Gesicht nachrechnen', 'Recompute face'],
   character_sheet: ['Charakterblatt', 'Character sheet'],
   text_restore: ['Produktdruck wiederherstellen', 'Restore product print'],

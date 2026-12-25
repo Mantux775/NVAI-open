@@ -364,6 +364,7 @@ class Clip:
         self.direct: list[tuple[float, float]] = []      # the pointer goes straight, without its small arc (while dragging)
         self.carried: list[tuple[float, float, str, tuple[float, float, float, float]]] = []
         self.dark: tuple[float, float] | None = None     # fade to black from ... to
+        self.link: float | None = None                   # last clip: the second at which the link appears (None: right away)
 
     # ---- building
 
@@ -401,7 +402,7 @@ class Clip:
     # ---- one frame
 
     def _camera(self, t: float) -> tuple[float, float, float]:
-        k = sorted(self.cam)
+        k = sorted(self.cam, key=lambda c: c[0])         # only by time: of two points at the same second the later line counts
         for (t0, x0, y0, z0), (t1, x1, y1, z1) in zip(k, k[1:]):
             if t0 <= t < t1:
                 f = ease((t - t0) / (t1 - t0))

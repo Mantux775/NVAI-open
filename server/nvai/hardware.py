@@ -82,6 +82,7 @@ MODEL_REF: dict[str, tuple[float, str]] = {
     "kandinsky6-lite-distill-int8": (294, "video_5s_480"),
     "stable_audio": (12, "sfx_6s"),
     "stable_audio3": (10, "music_60s"),
+    "soulx_singer": (110, "song_30s"),          # Gesang mit eigener Stimme: 30 s Lied, sechs Durchgänge samt Trennen und Mischen
     "qwen3_tts": (2.3, "line"),
     "triposg": (60, "mesh"),
     "trellis2": (75, "mesh"),

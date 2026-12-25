@@ -49,7 +49,7 @@ Read the license (the link in the box), then click the button. What you agree to
 - Hugging Face shares your username and primary e-mail address with the authors of the model.
 - **FLUX 3** (FLUX Kommunity License): images may be used commercially only below US$5 million annual
   revenue; before publishing, every image has to be checked by hand (or a content filter used).
-- **LTX-2.5** (LTX-2 Community License): free below US$10 million annual revenue. With "Agree and Access"
+- **LTX-2.5** (LTX-2.x Community License): free below US$10 million annual revenue, affiliated companies included; label what you publish as AI-generated. With "Agree and Access"
   you also agree to receive offers and updates from Lightricks; you can unsubscribe at any time.
 
 Afterwards the page shows that you have access:

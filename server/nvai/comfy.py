@@ -200,7 +200,8 @@ def installed_version() -> str | None:
 
 
 class Backend:
-    """Ein ComfyUI-Prozess: Start, Status, Speicher freigeben, Abbrechen."""
+    """Ein ComfyUI-Prozess: Start, Status, Speicher freigeben, Abbrechen. Alle Adressen mit /api davor: Ohne den Zusatz
+    kündigt ComfyUI sie seit 0.50 ab („will be removed“), mit ihm gehen sie in alten und neuen Fassungen (/ws bleibt ohne)."""
 
     def __init__(self, key: str, url: str, role: str) -> None:
         self.key = key
@@ -232,7 +233,7 @@ class Backend:
             return False
         try:
             async with httpx.AsyncClient(timeout=timeout) as c:
-                return (await c.get(f"{self.url}/system_stats")).status_code == 200
+                return (await c.get(f"{self.url}/api/system_stats")).status_code == 200
         except (httpx.HTTPError, OSError):
             return False
 
@@ -244,7 +245,7 @@ class Backend:
     async def system_stats(self, timeout: float = 5.0) -> dict[str, Any] | None:
         try:
             async with httpx.AsyncClient(timeout=timeout) as c:
-                r = await c.get(f"{self.url}/system_stats")
+                r = await c.get(f"{self.url}/api/system_stats")
                 r.raise_for_status()
                 return r.json()
         except (httpx.HTTPError, OSError):
@@ -394,7 +395,7 @@ class Backend:
         self.loaded = None
         try:
             async with httpx.AsyncClient(timeout=30.0) as c:
-                await c.post(f"{self.url}/free", json={"unload_models": True, "free_memory": True})
+                await c.post(f"{self.url}/api/free", json={"unload_models": True, "free_memory": True})
         except (httpx.HTTPError, OSError):
             pass
 
@@ -403,7 +404,7 @@ class Backend:
         wenn wir den Job-Task abbrechen -- die GPU bliebe belegt."""
         try:
             async with httpx.AsyncClient(timeout=15.0) as c:
-                r = await c.post(f"{self.url}/interrupt")
+                r = await c.post(f"{self.url}/api/interrupt")
                 return r.status_code < 400
         except (httpx.HTTPError, OSError):
             return False
@@ -474,7 +475,7 @@ async def list_checkpoints() -> list[str]:
     """Fragt ComfyUI, welche Checkpoints es tatsaechlich sieht."""
     try:
         async with httpx.AsyncClient(timeout=10.0) as c:
-            r = await c.get(f"{config.COMFY_URL}/object_info/CheckpointLoaderSimple")
+            r = await c.get(f"{config.COMFY_URL}/api/object_info/CheckpointLoaderSimple")
             r.raise_for_status()
             info = r.json()["CheckpointLoaderSimple"]["input"]["required"]["ckpt_name"][0]
             return list(info)
@@ -574,7 +575,7 @@ async def has_node(name: str) -> bool:
         return True
     try:
         async with httpx.AsyncClient(timeout=5.0) as c:
-            r = await c.get(f"{MAIN.url}/object_info/{name}")
+            r = await c.get(f"{MAIN.url}/api/object_info/{name}")
         known = r.status_code == 200 and name in r.json()
     except (httpx.HTTPError, ValueError):
         return False
@@ -685,7 +686,7 @@ async def _execute(
     async with websockets.connect(f"{ws_url}/ws?clientId={client_id}", max_size=None, ping_timeout=300) as ws:
         async with httpx.AsyncClient(timeout=60.0) as http:
             r = await http.post(
-                f"{base_url}/prompt", json={"prompt": workflow, "client_id": client_id}
+                f"{base_url}/api/prompt", json={"prompt": workflow, "client_id": client_id}
             )
             if r.status_code != 200:
                 raise RuntimeError(_rejected(r.text))
@@ -762,8 +763,8 @@ async def _drop_prompt(base_url: str, prompt_id: str) -> None:
     diesen unterbrechen (ComfyUI ab 0.4x nimmt prompt_id an /interrupt)."""
     try:
         async with httpx.AsyncClient(timeout=5.0) as c:
-            await c.post(f"{base_url}/queue", json={"delete": [prompt_id]})
-            await c.post(f"{base_url}/interrupt", json={"prompt_id": prompt_id})
+            await c.post(f"{base_url}/api/queue", json={"delete": [prompt_id]})
+            await c.post(f"{base_url}/api/interrupt", json={"prompt_id": prompt_id})
     except (httpx.HTTPError, OSError):
         pass
 
@@ -792,7 +793,7 @@ def _files_from_output(node_output: dict[str, Any]) -> list[dict[str, Any]]:
 async def _outputs_from_history(prompt_id: str, base_url: str) -> tuple[list[dict[str, Any]], list[str]]:
     """Fallback, falls die WS-Nachricht verpasst wurde."""
     async with httpx.AsyncClient(timeout=30.0) as c:
-        r = await c.get(f"{base_url}/history/{prompt_id}")
+        r = await c.get(f"{base_url}/api/history/{prompt_id}")
         if r.status_code != 200:
             return [], []
         hist = r.json().get(prompt_id, {})
@@ -819,7 +820,7 @@ async def _collect(images: list[dict[str, Any]], move: bool = False) -> list[Pat
                 (shutil.move if move else shutil.copy2)(src, dest)
             else:
                 r = await c.get(
-                    f"{config.COMFY_URL}/view",
+                    f"{config.COMFY_URL}/api/view",
                     params={
                         "filename": img["filename"],
                         "subfolder": img.get("subfolder", ""),

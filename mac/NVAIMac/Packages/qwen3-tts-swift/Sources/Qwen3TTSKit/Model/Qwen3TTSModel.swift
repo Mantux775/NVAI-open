@@ -119,6 +119,7 @@ final class Qwen3TTSModel: Module {
         language: String,
         reference: ReferenceInput?,
         seed: UInt64?,
+        maxFrames: Int? = nil,
         shouldCancel: () -> Bool,
         stats: inout Qwen3TTSRunStats
     ) throws -> MLXArray {
@@ -126,7 +127,7 @@ final class Qwen3TTSModel: Module {
         return try withRandomState(state) {
             try generateUnseeded(
                 text: text, instruct: instruct, speaker: speaker, language: language,
-                reference: reference, shouldCancel: shouldCancel, stats: &stats
+                reference: reference, maxFrames: maxFrames, shouldCancel: shouldCancel, stats: &stats
             )
         }
     }
@@ -137,6 +138,7 @@ final class Qwen3TTSModel: Module {
         speaker: String?,
         language: String,
         reference: ReferenceInput?,
+        maxFrames: Int?,
         shouldCancel: () -> Bool,
         stats: inout Qwen3TTSRunStats
     ) throws -> MLXArray {
@@ -196,7 +198,7 @@ final class Qwen3TTSModel: Module {
         // at least 75 frames (6 s), never above max_new_tokens of the generation config. Upstream used 6
         // frames per token; measured speech needed 2.8 to 4.5, slow styles need more headroom.
         let targetTokenCount = tokenizer.encode(text: text).count
-        let effectiveMaxTokens = min(sampling.maxNewTokens, max(75, targetTokenCount * Self.framesPerTextToken))
+        let effectiveMaxTokens = min(sampling.maxNewTokens, maxFrames ?? max(75, targetTokenCount * Self.framesPerTextToken))
         stats.textTokens = targetTokenCount
         stats.tokenCap = effectiveMaxTokens
 

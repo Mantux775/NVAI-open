@@ -274,6 +274,7 @@ final class AppState: ObservableObject {
         mediaUploads = allUploads.filter { AssetStore.mediaSuffixes.contains(($0.filename as NSString).pathExtension.lowercased()) }
         audios = await AssetStore.shared.list(kind: "audio", limit: 500)
         videos = await AssetStore.shared.list(kind: "video", limit: 500)
+        await MyVoices.shared.refresh()
         // Ein beendeter Download ändert den Modellstatus.
         refreshModels()
     }

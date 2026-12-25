@@ -106,7 +106,7 @@ actor JobQueue {
     /// Laufender Download als eigene Task, damit „Abbrechen“ ihn mitten in der Datei stoppen kann.
     private var downloadTask: Task<Void, Error>?
     private var videoTask: Task<VideoEngine.Result, Error>?
-    private var speechTask: Task<[Float], Error>?
+    private var speechTask: Task<(audio: [Float], seed: UInt64, mode: String?), Error>?
     /// Der laufende Studio-Export, damit „Abbrechen“ ihn stoppt.
     private var exportTask: Task<StudioRender.Result, Error>?
     /// Videodurchgang von „Gesicht nachrechnen“ (seit 1.8.2 gemerkt, damit „Abbrechen“ ihn erreicht)
@@ -766,8 +766,11 @@ actor JobQueue {
             "loudness_before": .double((result.loudnessBefore * 10).rounded() / 10),
             "gain_db": .double((result.gainDB * 10).rounded() / 10),
             "peak_dbfs": .double((result.peakDBFS * 100).rounded() / 100)]
+        // Untertitel: jede gesprochene Zeile als SRT neben dem Film (YouTube und Player nehmen sie so)
+        let lines = StudioCommands.srtLines(p)
         let asset = try await AssetStore.shared.addStudioExport(file: result.url, ext: plan.preset.ext, jobID: id,
-                                                                prompt: p.name, meta: meta)
+                                                                prompt: p.name, meta: meta,
+                                                                subtitles: lines.isEmpty ? nil : StudioCommands.srt(lines))
         update(id) { $0.assetIDs.append(asset.id) }
     }
 
@@ -1345,17 +1348,21 @@ actor JobQueue {
     private func runSpeech(_ id: String, _ req: SpeechJobRequest) async throws {
         // Aufnahme zuerst lesen: Ein Fehler darin soll nicht erst nach dem Laden auffallen
         var reference: [Float]?
-        var referenceText: String? = req.voiceText.isEmpty ? nil : req.voiceText
+        var referenceText: String?
         var referenceMode: String?
+        var accentKept = "", voiceWords = ""
         if let assetID = req.voiceAssetID {
             guard let record = await AssetStore.shared.get(assetID) else {
                 throw APIError(404, t("Aufnahme nicht gefunden: \(assetID)", "Recording not found: \(assetID)"))
             }
             update(id) { $0.stage = t("liest die Aufnahme", "reading the recording") }
-            let read = try await SpeechEngine.readReference(AssetStore.shared.fileURL(record.filename), sampleRate: 24_000)
+            voiceWords = VoiceLibrary.words(req.voiceText, accent: req.accent, of: record)
+            let words = voiceWords
+            let read = try await SpeechEngine.readReference(AssetStore.shared.fileURL(record.filename), sampleRate: 24_000, withText: !words.isEmpty)
             reference = read.samples
-            if read.trimmed { referenceText = nil }
+            referenceText = words.isEmpty || read.trimmed ? nil : words
             referenceMode = referenceText != nil ? "text" : (read.trimmed ? "klang (gekuerzt)" : "klang")
+            accentKept = VoiceLibrary.keptAccent(req.language, accent: req.accent, of: record)
         }
         await CoreMLEngine.shared.unload()
         if SystemInfo.oneModelAtATime {
@@ -1392,19 +1399,31 @@ actor JobQueue {
         let started = Date()
         let text = req.text, voice = req.voice, language = req.language
         let refSamples = reference, refText = referenceText
-        let work = Task {
-            if let refSamples {
-                return try await SpeechEngine.shared.clone(text: text, reference: refSamples, referenceText: refText,
-                                                           language: language, seed: seed)
+        let work = Task { () -> (audio: [Float], seed: UInt64, mode: String?) in
+            guard let refSamples else {
+                let made = try await SpeechEngine.shared.design(text: text, instruct: voice, language: language, seed: seed)
+                return (made.audio, made.seed, nil)
             }
-            return try await SpeechEngine.shared.design(text: text, instruct: voice, language: language, seed: seed)
+            // Nicht zu Ende vorgelesen? Dann spräche das Modell zuerst die fehlenden Wörter
+            var spoken = refText, mode: String?
+            if let words = refText {
+                let covered = try await SpeechEngine.shared.covered(words, reference: refSamples, language: language)
+                spoken = covered.text.isEmpty ? nil : covered.text
+                mode = covered.mode
+            }
+            let made = try await SpeechEngine.shared.clone(text: text, reference: refSamples, words: spoken, language: language, seed: seed)
+            if spoken != nil, !made.kept { mode = "klang (Wortlaut passt nicht)" }
+            return (made.audio, made.seed, mode)
         }
         speechTask = work
         defer { speechTask = nil }
         if jobs[id]?.cancelRequested == true { work.cancel() }  // Abbrechen beim Laden (seit 0.5.9)
-        let raw: [Float]
+        let raw: [Float], usedSeed: UInt64
         do {
-            raw = try await work.value
+            let spoken = try await work.value
+            raw = spoken.audio
+            usedSeed = spoken.seed
+            if let mode = spoken.mode { referenceMode = mode }
         } catch {
             _ = sampler.stop()
             throw error
@@ -1422,7 +1441,7 @@ actor JobQueue {
         var meta: [String: JSONValue] = [
             "speech": .bool(true), "text": .string(req.text), "voice": .string(req.voice),
             "mode": .string(kind == .design ? "design" : "clone"), "language": .string(req.language),
-            "seed": .int(Int(seed)), "seconds": .double((audioSeconds * 1000).rounded() / 1000),
+            "seed": .int(Int(usedSeed)), "seconds": .double((audioSeconds * 1000).rounded() / 1000),
             "sample_rate": .int(sampleRate), "format": .string("wav"), "model_name": .string(SpeechCatalog.name),
             "workflow": .string("qwen3tts"), "engine": .string("mlx"),
             "duration_s": .double((seconds * 10).rounded() / 10), "gen_s": .double((seconds * 100).rounded() / 100),
@@ -1431,8 +1450,11 @@ actor JobQueue {
         if loadSeconds >= 0.1 { meta["load_s"] = .double((loadSeconds * 10).rounded() / 10) }
         if let assetID = req.voiceAssetID {
             meta["voice_asset_id"] = .string(assetID)
-            meta["voice_text"] = .string(req.voiceText)
+            meta["voice_text"] = .string(voiceWords)
             meta["voice_reference"] = .string(referenceMode ?? "klang")
+            if req.accent == "remove" { meta["accent"] = .string("remove") }
+            // Ein Take, der den Akzent behielt, gibt ihn an die nächsten Sätze weiter
+            else if !accentKept.isEmpty, referenceMode?.hasPrefix("text") == true { meta["accent_kept"] = .string(accentKept) }
         }
         setPhase(id, "save", stage: t("speichert", "saving"))
         let asset = try await AssetStore.shared.addAudio(wav: SpeechEngine.wav(samples, sampleRate: sampleRate), jobID: id,
