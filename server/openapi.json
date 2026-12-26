@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.12.2",
+  "version": "1.12.3",
   "x-api-version": 1
  },
  "paths": {
@@ -4077,6 +4077,50 @@
     }
    }
   },
+  "/api/remote/{server_id}/use": {
+   "get": {
+    "summary": "Remote Use",
+    "description": "others: So viele Läufe rechnet oder reiht dort gerade ein anderes NVAI-open ein (zweiter PC, Mac, jemand aus dem Team). Verbindet,\nwenn nötig.",
+    "operationId": "remote_use_api_remote__server_id__use_get",
+    "parameters": [
+     {
+      "name": "server_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Server Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": {
+          "type": "integer"
+         },
+         "title": "Response Remote Use Api Remote  Server Id  Use Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/remote/{server_id}/power": {
    "get": {
     "summary": "Remote Power State",
@@ -4120,7 +4164,7 @@
    },
    "put": {
     "summary": "Remote Power",
-    "description": "Den Server beim Anbieter starten ({\"on\": true}) oder anhalten (false), mit dem API-Schlüssel des Nutzers und nur, wenn er es\nwill. Eingefroren wird nie: Trooper.AI sperrt nach drei Starts aus dem Eingefrorenen in drei Stunden für zwölf (409 mit code\n\"limit\"). Ab dem Start kostet er wieder den vollen Preis, angehalten einen Teil. Anhalten nicht, solange dort etwas rechnet.",
+    "description": "Den Server beim Anbieter starten ({\"on\": true}) oder anhalten (false), mit dem API-Schlüssel des Nutzers und nur, wenn er es\nwill. Eingefroren wird nie: Trooper.AI sperrt nach drei Starts aus dem Eingefrorenen in drei Stunden für zwölf (409 mit code\n\"limit\"). Ab dem Start kostet er wieder den vollen Preis, angehalten einen Teil. Anhalten nicht, solange dort etwas rechnet;\nrechnet dort ein anderes NVAI-open, 409 mit code \"others\", und \"force\": true hält trotzdem an.",
     "operationId": "remote_power_api_remote__server_id__power_put",
     "parameters": [
      {
@@ -4554,7 +4598,7 @@
    },
    "delete": {
     "summary": "Remote Forget",
-    "description": "Abmelden. clean löscht vorher auf dem Server ~/nvai-remote samt Modellen und trägt den Schlüssel aus; cleaned sagt,\nob das ging. Der Server läuft beim Anbieter weiter und kostet weiter, bis er dort angehalten wird.",
+    "description": "Abmelden. Modelle und Schlüssel bleiben auf dem Server, neu anmelden geht dann ohne Passwort. clean=true löscht vorher dort\n~/nvai-remote samt Modellen und trägt den Schlüssel aus; cleaned sagt, ob das ging. Der Server läuft beim Anbieter weiter und\nkostet weiter, bis er dort angehalten wird. Rechnet er gerade für NVAI-open, geht es erst danach.",
     "operationId": "remote_forget_api_remote__server_id__delete",
     "parameters": [
      {
@@ -4572,7 +4616,7 @@
       "required": false,
       "schema": {
        "type": "boolean",
-       "default": true,
+       "default": false,
        "title": "Clean"
       }
      }

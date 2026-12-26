@@ -110,7 +110,7 @@ export function RemoteAuto({ server: s, onClose }: { server: RemoteServer; onClo
             {a.seconds != null && <li>{t(`Probebild in ${took(a.seconds)}, samt Laden des Modells.`, `Test image in ${took(a.seconds)}, including loading the model.`)}</li>}
             <li>{t('Ab jetzt im Studio oder unter „Generieren“ wie gewohnt arbeiten, nur rechnet der Server.', 'Now work in the Studio or under “Generate” as usual; only the server does the computing.')}</li>
             <li>{t('Zurück auf diesen PC: oben in der Speicher-Anzeige „Dieser PC“.', 'Back to this PC: “This PC” in the memory display at the top.')}</li>
-            <li>{s.power ? t('Er kostet, solange er läuft. Bist du fertig, halte ihn unten mit einem Klick an.', 'It costs money as long as it runs. When you are done, stop it below with one click.')
+            <li>{s.power ? t('Er kostet, solange er läuft. Bist du fertig, halte ihn unten an.', 'It costs money as long as it runs. When you are done, stop it below.')
               : t('Er kostet, solange er läuft. Bist du fertig, halte ihn beim Anbieter an.', 'It costs money as long as it runs. When you are done, stop it at the provider.')}</li>
           </ul>
         </div>
@@ -283,10 +283,35 @@ function Rules({ provider, who }: { provider?: string | null; who: string }) {
   )
 }
 
+/** Rückfrage vor dem Anhalten (Nutzer 26.12.2026: „beim stop sollte es mich warnen es nicht zu oft zu tun“). Eine Zahl nennt Trooper.AI
+ *  nur fürs Auftauen (RULES), wegen „misuse“ gesperrt hat es uns aber schon einmal */
+function StopAsk({ server: s, busy, onStop, onCancel }: { server: RemoteServer; busy: boolean; onStop: (warned: boolean) => void; onCancel: () => void }) {
+  const n = s.power?.stops ?? 0
+  const [others, setOthers] = useState(!!s.others)
+  useEffect(() => {
+    let live = true
+    api.remoteUse(s.id).then((u) => { if (live) setOthers(u.others > 0) }).catch(() => { /* nicht erreichbar: Dort rechnet niemand */ })
+    return () => { live = false }
+  }, [s.id])
+  return (
+    <>
+      {others && <strong className="small error" role="alert">{t('Dort rechnet gerade ein anderes NVAI-open. Anhalten bricht dessen Lauf ab.', 'Another NVAI-open is computing there right now. Stopping cuts off its run.')}</strong>}
+      <span className="small">{t('Halte ihn nicht zu oft an: Häufiges Anhalten und Starten kann der Anbieter als Missbrauch werten und den Server sperren. In einer kurzen Pause lass ihn lieber laufen.',
+        'Do not stop it too often: the provider can take frequent stopping and starting for misuse and block the server. In a short break, better let it run.')}
+        {n > 0 && <b className="warn-text"> {n === 1 ? t('In den letzten drei Stunden hast du ihn schon einmal angehalten.', 'You have already stopped it once within the last three hours.')
+          : t(`In den letzten drei Stunden hast du ihn schon ${n}-mal angehalten.`, `You have already stopped it ${n} times within the last three hours.`)}</b>}</span>
+      <button type="button" className="btn small primary" autoFocus disabled={busy} onClick={onCancel}>{t('Weiterlaufen lassen', 'Keep it running')}</button>
+      <button type="button" className="btn small" disabled={busy} onClick={() => onStop(others)}>{busy ? t('Hält an …', 'Stopping …') : t('Trotzdem anhalten', 'Stop it anyway')}</button>
+    </>
+  )
+}
+
 /** Erinnern, für einen Auftrag starten, auf Klick anhalten (nie von selbst, nie einfrieren). Ohne Anbindung an den Anbieter bleibt es beim Erinnern. */
 export function RemotePower({ server: s }: { server: RemoteServer }) {
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
+  const [asking, setAsking] = useState(false)
+  const [open, setOpen] = useState(false)
   /** wait: Der Anbieter lässt den Server nur ruhen oder sperrt den Start für eine Weile, es ist nichts kaputt */
   const [error, setError] = useState<{ text: string; wait: boolean } | null>(null)
   const p = s.power
@@ -326,7 +351,7 @@ export function RemotePower({ server: s }: { server: RemoteServer }) {
   const help = !p.key && !s.connected && !!s.error
   const rest = s.price_h && p.stopped_pct ? money(s.price_h * p.stopped_pct / 100, s.currency) : null
   return (
-    <details className="ra-power" open={!!asleep || help || undefined}>
+    <details className="ra-power" open={!!asleep || help || open || undefined} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>{t('Kosten im Griff: erinnern, starten, anhalten', 'Costs under control: remind, start, stop')}
         {p.key && p.status && <span className="muted small"> · {who}: {STATUS[p.status] ?? p.status}</span>}
       </summary>
@@ -357,18 +382,23 @@ export function RemotePower({ server: s }: { server: RemoteServer }) {
             {rest && t(` Angehalten kostet er noch ${rest} je Stunde, wenn nach Stunden abgerechnet wird.`, ` Stopped it still costs ${rest} per hour if it is billed by the hour.`)}
             {' '}{t('Brauchst du ihn nicht mehr, kündige ihn beim Anbieter.', 'If you no longer need it, cancel it at the provider.')}</span>
           <Rules provider={s.provider} who={who} />
-          <span className="card-change-actions">
+          {running && asking ? (
+            <span className="ra-stop" role="group" aria-label={t('Wirklich anhalten?', 'Really stop it?')}>
+              <StopAsk server={s} busy={busy != null} onCancel={() => setAsking(false)}
+                onStop={(warned) => run('off', () => api.remotePower(s.id, false, warned)).then(() => setAsking(false))} />
+            </span>
+          ) : <span className="card-change-actions">
             {running
-              ? <button type="button" className="btn small" disabled={busy != null} onClick={() => run('off', () => api.remotePower(s.id, false))}>{busy === 'off' ? t('Hält an …', 'Stopping …') : t('Jetzt anhalten', 'Stop now')}</button>
+              ? <button type="button" className="btn small" disabled={busy != null} onClick={() => setAsking(true)}>{t('Jetzt anhalten', 'Stop now')}</button>
               : <button type="button" className="btn small primary" disabled={busy != null} onClick={() => run('on', () => api.remotePower(s.id, true))}>
                 {busy === 'on' ? t('Startet, meist zwei bis drei Minuten …', 'Starting, usually two to three minutes …') : s.price_h ? t(`Starten (${money(s.price_h, s.currency)}/h)`, `Start (${money(s.price_h, s.currency)}/h)`) : t('Starten', 'Start')}</button>}
             <button type="button" className="btn small ghost" disabled={busy != null} onClick={() => run('key', () => api.remoteProviderKey(s.provider ?? '', ''))}>{t('Schlüssel vergessen', 'Forget the key')}</button>
-          </span>
+          </span>}
         </>
       ) : (
         <>
-          <p className="small">{t(`Mit deinem API-Schlüssel startest du den Server bei ${who} von hier und hältst ihn mit einem Klick an; ein Auftrag dorthin startet ihn auch. Einen neuen Port trägt NVAI-open selbst nach. `,
-            `With your API key you start the server at ${who} from here and stop it with one click; a job for it starts it, too. NVAI-open also picks up a new port by itself. `)}
+          <p className="small">{t(`Mit deinem API-Schlüssel startest du den Server bei ${who} von hier und hältst ihn hier wieder an; ein Auftrag dorthin startet ihn auch. Einen neuen Port trägt NVAI-open selbst nach. `,
+            `With your API key you start and stop the server at ${who} from here; a job for it starts it, too. NVAI-open also picks up a new port by itself. `)}
           <a href={p.key_url} target="_blank" rel="noreferrer">{t('Schlüssel erstellen (READ + WRITE) ↗', 'Create a key (READ + WRITE) ↗')}</a></p>
           <form className="ra-key" onSubmit={(e) => { e.preventDefault(); void run('key', () => api.remoteProviderKey(s.provider ?? '', key)) }}>
             <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={t('API-Schlüssel', 'API key')} aria-label={t('API-Schlüssel', 'API key')} autoComplete="off" spellCheck={false} />
@@ -389,6 +419,7 @@ export function RemotePower({ server: s }: { server: RemoteServer }) {
 export function RemoteIdle() {
   const [state] = useRemote()
   const [busy, setBusy] = useState(false)
+  const [asking, setAsking] = useState(false)
   const s = state?.servers.find((x) => x.idle)
   const i = s?.idle
   if (!s || !i) return null
@@ -399,12 +430,19 @@ export function RemoteIdle() {
     remoteChanged()
   }
   const cost = i.cost != null ? money(i.cost, s.currency) : null
+  if (asking && s.power?.key) {
+    return (
+      <div className="topnotice conn remote-idle" role="group" aria-label={t('Wirklich anhalten?', 'Really stop it?')}>
+        <StopAsk server={s} busy={busy} onCancel={() => setAsking(false)} onStop={(warned) => act(() => api.remotePower(s.id, false, warned)).then(() => setAsking(false))} />
+      </div>
+    )
+  }
   return (
     <div className="topnotice conn remote-idle" role="status">
       <span>{t(`Auf „${s.name}“ rechnet seit ${i.minutes} Minuten nichts${cost ? `, das kostete bisher ${cost}` : ''}.`, `Nothing has computed on “${s.name}” for ${i.minutes} minutes${cost ? `; that cost ${cost} so far` : ''}.`)}
         {' '}{s.power?.key ? t('Er läuft weiter, bis du ihn anhältst.', 'It keeps running until you stop it.') : t('Er läuft weiter, bis du ihn beim Anbieter anhältst.', 'It keeps running until you stop it at the provider.')}
         {RULES[s.provider ?? ''] ? ` ${RULES[s.provider ?? ''].short}` : ''}</span>
-      {s.power?.key ? <button type="button" className="btn small primary" disabled={busy} onClick={() => act(() => api.remotePower(s.id, false))}>{busy ? t('Moment …', 'One moment …') : t('Jetzt anhalten', 'Stop now')}</button>
+      {s.power?.key ? <button type="button" className="btn small primary" disabled={busy} onClick={() => setAsking(true)}>{t('Jetzt anhalten', 'Stop now')}</button>
         : s.manage_url && <a className="btn small primary" href={s.manage_url} target="_blank" rel="noreferrer">{t(`Bei ${s.provider_name} anhalten ↗`, `Stop it at ${s.provider_name} ↗`)}</a>}
       <button type="button" className="btn small" disabled={busy} onClick={() => act(() => api.remoteKeep(s.id))}>{t('Noch nicht', 'Not yet')}</button>
       <button type="button" className="btn small ghost" disabled={busy} onClick={() => act(() => api.updateRemote(s.id, { remind: false }))}>{t('Nicht mehr erinnern', 'Do not remind me')}</button>

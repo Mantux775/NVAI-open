@@ -23,6 +23,7 @@ import secrets
 import socket
 import sys
 import time
+import uuid
 from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
@@ -148,7 +149,7 @@ def _load() -> dict[str, Any]:
             data = json.loads(FILE.read_text(encoding="utf-8"))
             _state = {"servers": [{k: v for k, v in s.items() if k != "auto_freeze_min"}  # nur 1.12.0 fror von selbst ein
                                   for s in data.get("servers", []) if isinstance(s, dict) and s.get("id")],
-                      "active": data.get("active")}
+                      "active": data.get("active"), "me": data.get("me")}
         except (OSError, ValueError, AttributeError):
             _state = {"servers": [], "active": None}
         for s in _state["servers"]:  # bis 1.12.1 hieß ein Server ohne bekannten Anbieter wie seine Adresse
@@ -170,6 +171,31 @@ def save() -> None:
 
 def servers() -> list[dict[str, Any]]:
     return _load()["servers"]
+
+
+def me() -> str:
+    """Zufällige Kennung dieses NVAI-open. Sie steht auf dem Server neben ComfyUI, damit ein zweites NVAI-open dort weiß, wem es gehört."""
+    state = _load()
+    if not state.get("me"):
+        state["me"] = uuid.uuid4().hex
+        _save()
+    return state["me"]
+
+
+_others: dict[str, tuple[float, int]] = {}
+
+
+def note_others(server_id: str, runs: int) -> None:
+    _others[server_id] = (time.monotonic(), runs)
+
+
+def others(server_id: str) -> int:
+    """So viele Läufe rechnet oder reiht dort gerade ein anderes NVAI-open ein, soweit in den letzten 90 s nachgesehen."""
+    at, runs = _others.get(server_id, (0.0, 0))
+    if not runs or time.monotonic() - at >= 90:
+        return 0
+    s = next((s for s in servers() if s["id"] == server_id), None)
+    return 0 if s and s.get("asleep") else runs  # auf einem angehaltenen Server rechnet niemand
 
 
 def get(server_id: str) -> dict[str, Any]:
@@ -293,8 +319,14 @@ def _explain(exc: BaseException, with_password: bool = False) -> RemoteError:
             "reset it, register it again. Otherwise do not connect and ask the provider."))
     if isinstance(exc, asyncssh.PermissionDenied):
         if with_password:
-            return RemoteError("auth", t("Der Server hat die Anmeldung abgelehnt. Bitte Benutzer und Passwort prüfen.",
-                                         "The server refused the login. Please check the user name and password."))
+            # „Der Server blockiert die Verbindung“, las ein Nutzer aus der kürzeren Meldung (26.12.2026): sagen, dass er antwortet
+            return RemoteError("auth", t(
+                "Der Server antwortet, lässt dich mit diesem Benutzer und Passwort aber nicht hinein. Bitte beides beim Anbieter noch "
+                "einmal kopieren, in Chat-Nachrichten gehen leicht Zeichen verloren. Ohne Passwort geht es mit dem SSH-Schlüssel, der "
+                "beim Anmelden unter den Feldern steht.",
+                "The server answers, but it does not let you in with this user name and password. Please copy both from your provider "
+                "again; chat messages easily lose characters. Without a password it works with the SSH key shown below the fields when "
+                "you register."))
         return RemoteError("auth", t(
             "Der Server nimmt den Schlüssel von NVAI-open nicht an. Trage ihn beim Anbieter ein oder gib das Passwort ein.",
             "The server does not accept the key of NVAI-open. Add it at your provider or enter the password."))
@@ -719,6 +751,18 @@ def _key_parts() -> dict[str, str]:
     return {"line": line, "blob": line.split()[1]}
 
 
+async def _login(want: dict[str, Any], password: str) -> Any:
+    """Verbinden, mit Passwort oder ohne. Beim Kopieren kommt leicht ein Leerzeichen mit: Lehnt der Server das Passwort damit ab,
+    einmal ohne versuchen."""
+    import asyncssh
+    try:
+        return await _open(want, password or None)
+    except asyncssh.PermissionDenied:
+        if password.strip() in ("", password):
+            raise
+        return await _open(want, password.strip())
+
+
 async def register(data: dict[str, Any]) -> dict[str, Any]:
     """Server anmelden: mit Passwort (einmalig) oder, wenn der Anbieter den Schlüssel schon kennt, ohne. Danach muss der
     eigene Schlüssel allein reichen. Ein bekannter Server (gleicher Schlüssel) wird aktualisiert, nicht doppelt angelegt."""
@@ -727,7 +771,7 @@ async def register(data: dict[str, Any]) -> dict[str, Any]:
     conn = None
     try:
         try:
-            conn = await _open(want, password or None)
+            conn = await _login(want, password)
         except Exception as exc:
             raise _explain(exc, bool(password)) from exc
         host_key = conn.get_server_host_key().export_public_key("openssh").decode("ascii").strip()
@@ -807,10 +851,11 @@ async def update(server_id: str, data: dict[str, Any]) -> dict[str, Any]:
     return public(server)
 
 
-async def forget(server_id: str, clean: bool = True) -> dict[str, Any]:
-    """Abmelden. clean räumt vorher auf dem Server auf: ComfyUI beenden, ~/nvai-remote löschen, Schlüssel austragen.
-    Benutzt ihn noch ein zweiter Rechner (ein weiterer Schlüssel „nvai-open“, etwa vom Mac), bleibt alles für ihn liegen und
-    nur der eigene Schlüssel geht (shared=True). Ist der Server nicht erreichbar, wird er nur hier vergessen
+async def forget(server_id: str, clean: bool = False) -> dict[str, Any]:
+    """Abmelden. Modelle und Schlüssel bleiben auf dem Server: Wer ihn wieder anmeldet, macht ohne Passwort gleich weiter. clean
+    (nur, wenn der Nutzer es ankreuzt) räumt vorher dort auf: ComfyUI beenden, ~/nvai-remote löschen, Schlüssel austragen.
+    Benutzt ihn noch ein zweiter Rechner (ein weiterer Schlüssel „nvai-open“, etwa vom Mac), bleibt auch dann alles für ihn liegen
+    und nur der eigene Schlüssel geht (shared=True). Ist der Server nicht erreichbar, wird er nur hier vergessen
     (cleaned=False). Angehalten wird er damit nicht."""
     get(server_id)
     cleaned = shared = False
@@ -842,9 +887,10 @@ p=$(cat "$d/comfy.pid" 2>/dev/null); if [ -n "$p" ] && grep -qa "nvai-remote" "/
 """
 
 # Aufräumen nur, wenn kein anderer Rechner den Server mit NVAI-open benutzt (dieselbe Regel hat die Mac-Fassung)
-_ALONE = f"""
+OTHER_KEYS = f"""
 n=$(grep -F ' {KEY_COMMENT}' "$HOME/.ssh/authorized_keys" 2>/dev/null | grep -vcF '%(blob)s')
-if [ "${{n:-0}}" = 0 ]; then
+"""
+_ALONE = OTHER_KEYS + """if [ "${n:-0}" = 0 ]; then
 %(clean)s
 else echo "shared=1"; fi
 """
@@ -881,7 +927,7 @@ def _warnings(server: dict[str, Any], ready: bool) -> list[str]:
 
 
 _INTERNAL = ("host_key", "home", "seen", "uptime_s", "provider_ref", "auto", "auto_start", "asleep", "used", "remind",
-             "starts", "start_block")
+             "starts", "stops", "start_block")
 
 
 def public(server: dict[str, Any]) -> dict[str, Any]:
@@ -901,7 +947,7 @@ def public(server: dict[str, Any]) -> dict[str, Any]:
             "ready": ready, "outdated": bool(server.get("setup")) and not ready,
             "installing": remote_setup.progress(server["id"]),
             "auto": remote_auto.public(server), "power": remote_provider.public(server), "idle": remote_watch.idle(server),
-            "remind": remote_watch.reminds(server), "up": remote_watch.up(server),
+            "remind": remote_watch.reminds(server), "up": remote_watch.up(server), "others": others(server["id"]),
             "provider_name": known[0] if known else None, "manage_url": known[2] if known else None}
 
 
@@ -911,7 +957,7 @@ def now() -> dict[str, Any] | None:
     if server is None:
         return None
     lk = _links.get(server["id"])
-    return {"id": server["id"], "name": server["name"], "connected": bool(lk and lk.alive()),
+    return {"id": server["id"], "name": server["name"], "connected": bool(lk and lk.alive()), "others": others(server["id"]),
             "asleep": bool(server.get("asleep"))}  # angehalten oder eingefroren: Der nächste Auftrag startet ihn (remote_provider.wake)
 
 

@@ -134,7 +134,8 @@ export function WhereChoice({ state, onSetup }: { state: RemoteState; onSetup?: 
         {state.servers.map((s) => row(s.id, s.name,
           [`${Math.round(s.card.vram_total_gb)} GB`, s.connected ? running(s) || t('verbunden', 'connected')
             : s.power?.asleep ? s.power.starting ? t('startet …', 'starting …') : [sleeping(s), s.power.auto_start ? t('startet beim nächsten Auftrag', 'starts with the next job') : ''].filter(Boolean).join(', ')
-              : t('nicht verbunden', 'not connected')].join(' · '),
+              : t('nicht verbunden', 'not connected'),
+            s.others ? t('ein anderes NVAI-open rechnet dort', 'another NVAI-open is computing there') : ''].filter(Boolean).join(' · '),
           s.ready, s.auto?.state === 'running' ? t('wird eingerichtet', 'being set up')
             : s.installing && !s.installing.error ? t(`wird eingerichtet, ${Math.round(s.installing.progress * 100)} %`, `being set up, ${Math.round(s.installing.progress * 100)}%`)
             : s.outdated ? t('erst aktualisieren', 'update first') : t('erst einrichten', 'set up first')))}

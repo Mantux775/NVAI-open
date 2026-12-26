@@ -16,12 +16,15 @@ from pathlib import Path
 from typing import Any
 
 import asyncssh
+import httpx
 
 from . import comfy, config, remote, remote_models, remote_provider, remote_setup, remote_watch, resume, workflows
 from .i18n import t
 
 log = logging.getLogger("nvai.remote")
 RECOVER_S = 20 * 60.0  # so lange auf eine abgerissene Verbindung warten
+OTHERS_S = comfy.OTHERS_S  # so lange höchstens warten, bis ein anderes NVAI-open auf demselben Server fertig ist
+SILENT_S = 120.0  # ComfyUI dort lebt, antwortet aber nicht: So lange kann es gerade starten oder ein großes Modell laden
 
 
 def _free_port() -> int:
@@ -45,6 +48,7 @@ class RemoteBackend(comfy.Backend):
         self._checked = False  # Knoten in dieser Sitzung schon abgeglichen?
         self._sent: set[str] = set()
         self._stages: dict[str, Path] = {}  # Zwischenstände dieses Laufs: Name auf dem Server -> Datei auf diesem PC
+        self._outputs: set[str] = set()  # Anfänge der Dateinamen, unter denen dieser Lauf speichert
 
     # -- Verbindung
 
@@ -101,7 +105,17 @@ class RemoteBackend(comfy.Backend):
         dev = ((stats or {}).get("devices") or [{}])[0]
         if dev.get("vram_total"):
             remote.note_usage(self.server_id, round((dev["vram_total"] - (dev.get("vram_free") or 0)) / 1024 ** 2))
+            if (n := await self._queue()) is not None:
+                remote.note_others(self.server_id, max(0, n - len(self._runs)))
         return stats
+
+    async def _queue(self) -> int | None:
+        """Läufe, die dort rechnen oder warten, auch fremde. Nur die Zahl: Was ein anderer rechnet, geht dieses NVAI-open nichts an."""
+        try:
+            async with httpx.AsyncClient(timeout=4.0) as c:
+                return int((await c.get(f"{self.url}/api/prompt")).json()["exec_info"]["queue_remaining"])
+        except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError):
+            return None
 
     def process_alive(self) -> bool:
         return self._up
@@ -120,13 +134,16 @@ class RemoteBackend(comfy.Backend):
                 raise
         if not remote_setup.ready(remote.get(self.server_id)):
             # nach einem Update von NVAI-open: ComfyUI und Pakete auf denselben Stand bringen, geladen wird nur, was fehlt
-            await remote_setup.install(self.server_id, on_progress)
+            await self._others_done(on_progress)
+            await remote_setup.install(self.server_id, on_progress, waited=True)
+            await remote_setup.stop(self.server_id)
         if not self._checked:
-            changed = await remote_setup.sync_nodes(self.server_id)
-            self._checked = True
-            if changed:
+            if await remote_setup.nodes_differ(self.server_id):  # neue Knoten liest ComfyUI erst beim Start
+                await self._others_done(on_progress)
+                await remote_setup.sync_nodes(self.server_id)
                 await remote_setup.stop(self.server_id)
-        if await self.is_running(fresh=True):
+            self._checked = True
+        if await self.is_running(fresh=True) or await self._comes_up():
             return
         await remote_setup.start(self.server_id)
         self._drop()  # der Anschluss dort kann ein anderer sein als beim letzten Mal
@@ -140,6 +157,32 @@ class RemoteBackend(comfy.Backend):
             await asyncio.sleep(1)
         await self.pull_log()
         raise self.not_started()
+
+    async def _others_done(self, on_progress: Any = None) -> None:
+        """Bevor ComfyUI dort neu starten muss: warten, bis ein anderes NVAI-open auf demselben Server fertig gerechnet hat."""
+        end, silent, waited = time.monotonic() + OTHERS_S, time.monotonic() + SILENT_S, False
+        while (n := await others(self.server_id)) != 0:
+            if time.monotonic() > end:
+                raise remote.RemoteError("busy", remote_setup.busy_text())
+            if n is not None:
+                silent = time.monotonic() + SILENT_S
+            elif time.monotonic() > silent:
+                break  # es lebt, antwortet aber seit Minuten nicht: hängt, und der Neustart hilft auch dem anderen
+            if on_progress:
+                on_progress(0.0, t("wartet: Auf dem Server rechnet gerade ein anderes NVAI-open", "waiting: another NVAI-open is computing on the server"))
+            waited = True
+            await asyncio.sleep(5)
+        if waited:
+            comfy.begins_now()
+
+    async def _comes_up(self) -> bool:
+        """Der Prozess dort lebt, antwortet aber nicht. Vielleicht startet ihn gerade ein anderes NVAI-open: erst abwarten, dann neu starten."""
+        end = time.monotonic() + SILENT_S
+        while self._there is not None and time.monotonic() < end:
+            if await self.is_running(10.0, fresh=True):
+                return True
+            await asyncio.sleep(2)
+        return False
 
     async def pull_log(self) -> None:
         """Protokoll des Servers holen, für Fehlermeldungen und „Problem melden“ (ohne Adresse und Benutzer)."""
@@ -157,9 +200,20 @@ class RemoteBackend(comfy.Backend):
         if any(s["id"] == self.server_id and s.get("asleep") for s in remote.servers()):
             return  # angehalten: Dort läuft nichts mehr, und das Verbinden kostete nur Zeit
         try:
-            await asyncio.wait_for(remote_setup.stop(self.server_id), timeout)
+            await asyncio.wait_for(self._end_there(), timeout)
         except (remote.RemoteError, asyncio.TimeoutError) as exc:
             log.info("ComfyUI auf der Remote-GPU nicht beendet: %s", exc)
+
+    async def _end_there(self) -> None:
+        """ComfyUI dort beenden, aber nur das eigene und nur, wenn es niemand sonst braucht: Ein zweites NVAI-open auf demselben Server
+        rechnet mit demselben. Bis 1.12.2 riss das Zurückschalten auf diesen PC dessen Clip mit ab (26.12.2026)."""
+        use = await remote_setup.use(self.server_id)
+        if use["running"]:
+            busy = (use["queue"] or 0) > len(self._runs)
+            if busy or use["mine"] is False or use["mine"] is None and use["queue"] is None:
+                log.info("ComfyUI auf der Remote-GPU bleibt an: Ein anderes NVAI-open benutzt es")
+                return
+        await remote_setup.stop(self.server_id)
 
     async def close(self) -> None:
         self._drop()
@@ -189,6 +243,7 @@ class RemoteBackend(comfy.Backend):
     async def push_inputs(self, graph: dict[str, Any]) -> None:
         """Was der Graph aus input/ liest, auf den Server legen."""
         await self._push_stages(graph)
+        self._outputs |= {n["inputs"]["filename_prefix"] for n in graph.values() if isinstance(n, dict) and isinstance((n.get("inputs") or {}).get("filename_prefix"), str)}
         folder = config.COMFY_ROOT / "input"
         names = {v.removesuffix(" [input]") for n in graph.values() if isinstance(n, dict) for v in (n.get("inputs") or {}).values()
                  if isinstance(v, str) and 0 < len(v) < 200 and re.fullmatch(r"[\w .()\[\]-]+\.\w{2,5}(?: \[input\])?", v)}
@@ -219,18 +274,26 @@ class RemoteBackend(comfy.Backend):
 
     async def tidy(self) -> None:
         """Eingaben und Ergebnisse auf dem Server löschen: Dort bleiben nur ComfyUI und die Modelle. Neue Zwischenstände
-        kommen vorher auf diesen PC, auch nach einem Abbruch: Der Auftrag geht dann von dort weiter."""
+        kommen vorher auf diesen PC, auch nach einem Abbruch: Der Auftrag geht dann von dort weiter. Hat noch ein anderes
+        NVAI-open seinen Schlüssel dort, geht nur das Eigene und was seit zwölf Stunden liegt: Der andere holt vielleicht gerade
+        sein Ergebnis ab."""
         names, self._sent = self._sent, set()
+        outputs, self._outputs = self._outputs, set()
         stages, self._stages = self._stages, {}
         try:
             if stages:
                 await self._pull_stages(stages)
         except (remote.RemoteError, OSError, asyncssh.Error) as exc:
             log.info("Zwischenstände der Remote-GPU nicht geholt: %s", exc)
-        drop = " ".join(shlex.quote(f"input/{n}") for n in sorted(names))
+        own = " ".join([*(shlex.quote(f"input/{n}") for n in sorted(names)), *(shlex.quote(f"../zwischen/{n}") for n in sorted(stages)),
+                        *(shlex.quote(f"output/{p}") + "*" for p in sorted(outputs) if p)])
         try:
-            await remote.link(self.server_id).script(
-                f'cd "$HOME/nvai-remote/ComfyUI" && rm -f -- {drop or "input/.leer"}; rm -rf output/* temp/* ../zwischen/*', 30)
+            await remote.link(self.server_id).script(remote.OTHER_KEYS % remote._key_parts() + f'''
+cd "$HOME/nvai-remote/ComfyUI" || exit 0
+rm -f -- {own or "input/.leer"}
+if [ "${{n:-0}}" = 0 ]; then rm -rf output/* temp/* ../zwischen/*
+else find input output temp ../zwischen -type f -mmin +720 -delete 2>/dev/null; fi
+''', 30)
         except remote.RemoteError as exc:
             log.info("Aufräumen auf der Remote-GPU ging nicht: %s", exc)
 
@@ -247,9 +310,23 @@ class RemoteBackend(comfy.Backend):
                 part.replace(mine)
 
 
+async def others(server_id: str) -> int | None:
+    """Läufe eines anderen NVAI-open, die auf diesem Server gerade rechnen oder warten. None: ComfyUI läuft dort, sagt aber nichts."""
+    use = await remote_setup.use(server_id)
+    if not use["running"]:
+        remote.note_others(server_id, 0)
+        return 0
+    if use["queue"] is None:
+        return None
+    far = comfy.main()
+    n = max(0, use["queue"] - (len(far._runs) if isinstance(far, RemoteBackend) and far.server_id == server_id else 0))
+    remote.note_others(server_id, n)
+    return n
+
+
 async def activate(server_id: str | None) -> None:
     """Rechnen auf der Remote-GPU (oder mit None wieder auf diesem PC). Das andere ComfyUI wird beendet: Hier wird die
-    Grafikkarte frei, dort bleibt nichts laufen."""
+    Grafikkarte frei, dort bleibt nichts laufen, außer ein anderes NVAI-open benutzt es (_end_there)."""
     old = comfy.main()
     if server_id:
         if not remote_setup.ready(remote.get(server_id)):

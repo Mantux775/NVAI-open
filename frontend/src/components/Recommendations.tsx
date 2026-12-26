@@ -627,6 +627,19 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
+      head: t('Jemand greift zu: die Hand gehört ins Startbild', 'Somebody reaches for something: the hand belongs in the start image'),
+      text: t(
+        'Kommt die Hand erst im Clip dazu, erfindet das Modell eine fremde. Besser liegt die eigene Hand der Figur schon '
+          + 'im Startbild auf dem Keks (FLUX 3: das Bild und die Charakterkarte als Referenzen). Danach jeden Schritt der '
+          + 'Reihe nach beschreiben, ohne Endbild, denn das ließ den Dampf stehen. Drei oder vier Takes rechnen und die '
+          + 'Dinge zählen: Einer von drei Entwürfen hatte die richtige Zahl.',
+        'If the hand only comes in during the clip, the model invents a stranger’s. Better: the character’s own hand '
+          + 'is already on the cookie in the start image (FLUX 3: the picture and the character card as references). '
+          + 'Then describe every step in order, without an end image, because that froze the steam. Make three or four '
+          + 'takes and count the things: one of three drafts had the right count.',
+      ),
+    },
+    {
       head: t('Erkennbare Person: Startbild auch als Endbild', 'Recognizable person: start image as end image too'),
       text: t(
         'Nahaufnahme aus einem Porträt mit Blick ins Objektiv: Mit „Schleife“ blieb das Gesicht 5 s lang erkennbar '

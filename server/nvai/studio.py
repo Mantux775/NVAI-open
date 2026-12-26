@@ -674,7 +674,7 @@ def _picture_faces(faces: dict[str, Any] | None) -> list[dict[str, Any]]:
             if float(f.get("score", 1.0)) >= CHECK_FACE_SURE_IMAGE or not 30 <= float(f["eyes_1080"]) < 100]
 
 
-IMAGE_FACES_VERSION = 1
+IMAGE_FACES_VERSION = 2  # 2 (26.12.2026): winzige Gesichter erst nach dem zweiten Blick
 _measuring: set[str] = set()  # Bilder, deren Messung gerade im Hintergrund läuft (_hints)
 
 

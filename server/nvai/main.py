@@ -896,6 +896,21 @@ async def remote_auto_stop(request: Request, server_id: str) -> dict[str, Any]:
     return await asyncio.to_thread(remote.state)
 
 
+async def _others_there(server_id: str) -> int:
+    try:
+        return await remote_backend.others(server_id) or 0
+    except remote.RemoteError:
+        return 0  # nicht erreichbar: Dann sagt nur der Anbieter etwas
+
+
+@app.get("/api/remote/{server_id}/use")
+async def remote_use(server_id: str) -> dict[str, int]:
+    """others: So viele Läufe rechnet oder reiht dort gerade ein anderes NVAI-open ein (zweiter PC, Mac, jemand aus dem Team). Verbindet,
+    wenn nötig."""
+    await _remote(_known_server(server_id))
+    return {"others": await _others_there(server_id)}
+
+
 @app.get("/api/remote/{server_id}/power")
 async def remote_power_state(server_id: str) -> dict[str, Any]:
     """Beim Anbieter nachsehen, ob der Server läuft (mit API-Schlüssel), und eine neue Adresse übernehmen."""
@@ -909,7 +924,8 @@ async def remote_power_state(server_id: str) -> dict[str, Any]:
 async def remote_power(request: Request, server_id: str, body: dict[str, Any]) -> dict[str, Any]:
     """Den Server beim Anbieter starten ({"on": true}) oder anhalten (false), mit dem API-Schlüssel des Nutzers und nur, wenn er es
     will. Eingefroren wird nie: Trooper.AI sperrt nach drei Starts aus dem Eingefrorenen in drei Stunden für zwölf (409 mit code
-    "limit"). Ab dem Start kostet er wieder den vollen Preis, angehalten einen Teil. Anhalten nicht, solange dort etwas rechnet."""
+    "limit"). Ab dem Start kostet er wieder den vollen Preis, angehalten einen Teil. Anhalten nicht, solange dort etwas rechnet;
+    rechnet dort ein anderes NVAI-open, 409 mit code "others", und "force": true hält trotzdem an."""
     _remote_local(request)
     server = await _remote(_known_server(server_id))
     if not remote_provider.usable(server):
@@ -921,6 +937,10 @@ async def remote_power(request: Request, server_id: str, body: dict[str, Any]) -
     else:
         if remote_watch.working(server_id):
             raise HTTPException(409, t("Dort rechnet oder lädt gerade noch etwas.", "Something is still computing or downloading there."))
+        if not body.get("force") and await _others_there(server_id):
+            raise HTTPException(409, {"code": "others", "message": t(
+                "Dort rechnet gerade ein anderes NVAI-open. Anhalten bricht dessen Lauf ab.",
+                "Another NVAI-open is computing there right now. Stopping cuts off its run.")})
         await _remote(remote_provider.stop(server_id))
     return await asyncio.to_thread(remote.state)
 
@@ -997,6 +1017,8 @@ async def remote_model_delete(request: Request, server_id: str, model_id: str) -
     if entry is None:
         raise HTTPException(404, t(f"Unbekanntes Modell: {model_id}", f"Unknown model: {model_id}"))
     await _remote(_ready_server(server_id))
+    if await _others_there(server_id):
+        raise HTTPException(409, {"code": "others", "message": remote_setup.busy_text()})
     with remote.at(server_id):
         if blocking := jobs.model_in_use(model_id):
             raise HTTPException(409, t(f"Modell wird gerade von Job {blocking} benutzt.", f"Model is in use by job {blocking}."))
@@ -1039,10 +1061,16 @@ async def remote_update(request: Request, server_id: str, body: dict[str, Any]) 
 
 
 @app.delete("/api/remote/{server_id}")
-async def remote_forget(request: Request, server_id: str, clean: bool = True) -> dict[str, Any]:
-    """Abmelden. clean löscht vorher auf dem Server ~/nvai-remote samt Modellen und trägt den Schlüssel aus; cleaned sagt,
-    ob das ging. Der Server läuft beim Anbieter weiter und kostet weiter, bis er dort angehalten wird."""
+async def remote_forget(request: Request, server_id: str, clean: bool = False) -> dict[str, Any]:
+    """Abmelden. Modelle und Schlüssel bleiben auf dem Server, neu anmelden geht dann ohne Passwort. clean=true löscht vorher dort
+    ~/nvai-remote samt Modellen und trägt den Schlüssel aus; cleaned sagt, ob das ging. Der Server läuft beim Anbieter weiter und
+    kostet weiter, bis er dort angehalten wird. Rechnet er gerade für NVAI-open, geht es erst danach."""
     _remote_local(request)
+    if server_id == remote.active_id():
+        if jobs.current_job_id():
+            raise HTTPException(409, t("Gerade rechnet ein Auftrag. Danach abmelden.",
+                                       "A job is computing right now. Please unregister the server afterwards."))
+        await _remote(remote_backend.activate(None))  # beendet auch das ComfyUI dort, es belegte sonst weiter die Karte
     return await _remote(remote.forget(server_id, clean))
 
 

@@ -24,6 +24,7 @@ _started = time.time()
 _looked: dict[str, float] = {}
 _reach: dict[str, bool] = {}  # antwortet er noch (ohne Anmeldung, nur ob dort ein SSH-Dienst lauscht)
 _told: dict[str, Any] = {}
+_asked: dict[str, float] = {}  # wann zuletzt auf dem Server nachgesehen, ob ihn ein anderes NVAI-open benutzt
 _task: asyncio.Task[None] | None = None
 
 
@@ -96,11 +97,31 @@ def idle(server: dict[str, Any]) -> dict[str, Any] | None:
     return {"minutes": int(minutes), "cost": round(price * minutes / 60, 2) if price else None}
 
 
+async def _used_elsewhere(server: dict[str, Any]) -> None:
+    """Kurz vor der Erinnerung: Rechnet dort ein anderes NVAI-open (zweiter PC, jemand aus dem Team), ruht der Server nicht. ComfyUI
+    schreibt bei jedem Lauf in sein Protokoll; dessen letzte Zeile zählt wie eigene Arbeit."""
+    from . import remote_setup
+    use = await remote_setup.use(server["id"])
+    if not use["running"] or use["quiet"] is None:
+        return
+    last = int(time.time()) - (0 if use["queue"] else use["quiet"])
+    if last > int(server.get("used") or 0):
+        server["used"] = last
+        remote.save()
+
+
 async def _look(server: dict[str, Any]) -> None:
     sid, known = server["id"], remote_provider.usable(server)
     if working(sid):
         touch(sid)
         return
+    if (reminds(server) and up(server) and time.time() - max(float(server.get("used") or 0), _started) > (REMIND_MIN - 2) * 60
+            and time.time() - _asked.get(sid, 0) > LOOK_S):
+        _asked[sid] = time.time()
+        try:
+            await _used_elsewhere(server)
+        except remote.RemoteError as exc:  # aus oder nicht erreichbar: Das stellt die Prüfung darunter fest
+            log.info("Remote-GPU: fremde Arbeit nicht zu erfragen: %s", exc.code)
     # Mit Schlüssel sagt es der Anbieter, solange er angemeldet ist. Ohne klopft NVAI-open nur am SSH-Zugang, und das nicht ewig
     if not reminds(server) or _linked(sid) or not known and time.time() - float(server.get("used") or 0) > CARE_S:
         return

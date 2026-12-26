@@ -122,8 +122,8 @@ export function RemoteSection({ version, downloads }: { version: number; downloa
                     'The connection is encrypted (SSH). Your Hugging Face token never leaves this PC.')}</li>
                   <li>{t('Jeder Anbieter hat eigene Regeln. Lies sie, bevor du mietest: wie oft ein Server starten darf, was verboten ist und was ein angehaltener kostet.',
                     'Every provider has its own rules. Read them before you rent: how often a server may start, what is forbidden and what a stopped one costs.')}</li>
-                  <li>{t('Trooper.AI zum Beispiel sperrt einen Server zwölf Stunden lang, wenn er in drei Stunden dreimal eingefroren und wieder gestartet wird, und verbietet Port-Scans. NVAI-open friert deshalb nie ein und bietet es auch nicht an; anhalten kannst du ihn mit einem Klick.',
-                    'Trooper.AI, for example, blocks a server for twelve hours when it is frozen and started again three times within three hours, and it forbids port scans. That is why NVAI-open never freezes a server and does not offer it either; you can stop it with one click.')}</li>
+                  <li>{t('Trooper.AI zum Beispiel sperrt einen Server zwölf Stunden lang, wenn er in drei Stunden dreimal eingefroren und wieder gestartet wird, und verbietet Port-Scans. NVAI-open friert deshalb nie ein und bietet es auch nicht an; anhalten kannst du ihn von hier.',
+                    'Trooper.AI, for example, blocks a server for twelve hours when it is frozen and started again three times within three hours, and it forbids port scans. That is why NVAI-open never freezes a server and does not offer it either; you can stop it from here.')}</li>
                   <li>{t('Der Server kostet, solange er läuft, auch wenn nichts rechnet. NVAI-open erinnert dich daran; anhalten und kündigen geht beim Anbieter.',
                     'The server costs money as long as it runs, even when nothing computes. NVAI-open reminds you of it; you stop and cancel it at the provider.')}</li>
                 </ul>
@@ -217,8 +217,8 @@ function Security({ server: s, checking, onCheck }: { server?: RemoteServer; che
             'An SSH key is safer than a password. NVAI-open adds its own when you register. If your provider lets you switch off password login, you can do that afterwards; but keep a second way in, for example its web console.')}</li>
           <li>{t('Passwort und API-Schlüssel des Anbieters nie weitergeben. Mit dem Schlüssel lassen sich Server auf deine Rechnung mieten.',
             'Never pass on the provider’s password or API key. With the key, servers can be rented on your bill.')}</li>
-          <li>{t('Fertig? Hier abmelden und dabei aufräumen lassen, dann den Server beim Anbieter anhalten oder kündigen.',
-            'Done? Unregister it here and let NVAI-open clean up, then stop or cancel the server at the provider.')}</li>
+          <li>{t('Brauchst du ihn nicht mehr? Beim Abmelden „Vorher auf dem Server aufräumen“ ankreuzen, dann den Server beim Anbieter kündigen.',
+            'No longer need it? Tick “Clean up on the server first” when you unregister it, then cancel the server at the provider.')}</li>
         </ul>
       </div>
     </>
@@ -333,7 +333,8 @@ function ServerCard({ server: s, checking, onCheck }: { server: RemoteServer; ch
   const busy = checking ? 'check' : doing
   const [error, setError] = useState<string | null>(null)
   const [ask, setAsk] = useState(false)
-  const [clean, setClean] = useState(true)
+  /** Nutzer 26.12.2026: „sollte … standardmässig aus sein“. Die Modelle dort neu zu laden dauert lange */
+  const [clean, setClean] = useState(false)
   const [guide, setGuide] = useState(false)
   const [edit, setEdit] = useState<{ host: string; port: string; price_h: string } | null>(null)
   const run = async (what: 'forget' | 'save' | 'setup', work: () => Promise<unknown>) => {
@@ -403,10 +404,15 @@ function ServerCard({ server: s, checking, onCheck }: { server: RemoteServer; ch
         <div className="remote-forget">
           <label className="check"><input type="checkbox" checked={clean} onChange={(e) => setClean(e.target.checked)} />
             {t('Vorher auf dem Server aufräumen: Modelle und alles von NVAI-open löschen, Schlüssel austragen', 'Clean up on the server first: delete the models and everything from NVAI-open, remove the key')}</label>
-          <span className="muted small">{t('Der Server läuft beim Anbieter weiter und kostet, bis du ihn dort anhältst. Benutzt ihn noch ein anderer Rechner mit NVAI-open, bleiben die Modelle für ihn liegen.', 'The server keeps running at the provider and costs money until you stop it there. If another computer still uses it with NVAI-open, the models stay there for it.')}</span>
+          <span className="muted small">{clean
+            ? t('Die Modelle dort musst du danach neu laden. Benutzt noch ein anderer Rechner mit NVAI-open den Server, bleiben sie für ihn liegen.',
+              'You have to download the models there again afterwards. If another computer still uses the server with NVAI-open, they stay there for it.')
+            : t('Modelle und Zugang bleiben auf dem Server. Meldest du ihn wieder an, geht es ohne Passwort gleich weiter.',
+              'The models and the access stay on the server. If you register it again, it continues right away, without a password.')}
+            {' '}{t('Beim Anbieter läuft er weiter und kostet, bis du ihn dort anhältst.', 'At the provider it keeps running and costs money until you stop it there.')}</span>
           <span className="card-change-actions">
             <button type="button" className="btn small danger" disabled={busy != null} onClick={() => run('forget', () => api.forgetRemote(s.id, clean))}>
-              {busy === 'forget' ? t('Räume auf …', 'Cleaning up …') : t('Abmelden', 'Unregister')}</button>
+              {busy === 'forget' ? clean ? t('Räume auf …', 'Cleaning up …') : t('Moment …', 'One moment …') : t('Abmelden', 'Unregister')}</button>
             <button type="button" className="btn small" disabled={busy != null} onClick={() => setAsk(false)}>{t('Abbrechen', 'Cancel')}</button>
           </span>
         </div>
@@ -415,7 +421,7 @@ function ServerCard({ server: s, checking, onCheck }: { server: RemoteServer; ch
           <button type="button" className="btn small" disabled={busy != null} onClick={() => { setError(null); onCheck() }}>
             {busy === 'check' ? t('Prüfe …', 'Checking …') : s.connected ? t('Neu prüfen', 'Check again') : t('Verbinden', 'Connect')}</button>
           <button type="button" className="btn small" disabled={busy != null} onClick={() => setEdit({ host: s.host, port: String(s.port), price_h: s.price_h ? money(s.price_h, s.currency) : '' })}>{t('Adresse oder Preis ändern …', 'Change address or price …')}</button>
-          {s.manage_url && <a className="btn small" href={s.manage_url} target="_blank" rel="noreferrer">{s.connected ? t(`Bei ${s.provider_name} anhalten ↗`, `Stop it at ${s.provider_name} ↗`) : t(`Zu ${s.provider_name} ↗`, `Go to ${s.provider_name} ↗`)}</a>}
+          {s.manage_url && <a className="btn small" href={s.manage_url} target="_blank" rel="noreferrer">{s.connected && !s.power?.key ? t(`Bei ${s.provider_name} anhalten ↗`, `Stop it at ${s.provider_name} ↗`) : t(`Zu ${s.provider_name} ↗`, `Go to ${s.provider_name} ↗`)}</a>}
           <button type="button" className="btn small" disabled={busy != null} onClick={() => setAsk(true)}>{t('Abmelden …', 'Unregister …')}</button>
         </span>
       )}

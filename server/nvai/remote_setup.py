@@ -155,13 +155,20 @@ def _label(step: str) -> str:
             "done": t("fertig", "done")}.get(step, t("bereitet vor", "preparing"))
 
 
-async def install(server_id: str, on_progress: Callable[[float, str], None] | None = None) -> dict[str, Any]:
-    """Einrichten oder auf den neuen Stand bringen. Läuft es dort schon (Verbindung war weg), nur weiter zusehen."""
+async def install(server_id: str, on_progress: Callable[[float, str], None] | None = None, waited: bool = False) -> dict[str, Any]:
+    """Einrichten oder auf den neuen Stand bringen. Läuft es dort schon (Verbindung war weg), nur weiter zusehen. waited: Der Aufrufer hat
+    schon gewartet, bis dort niemand anders rechnet."""
     say = on_progress or (lambda f, s: None)
     lk = remote.link(server_id)
     state = remote.parse_lines(await lk.script(_STATE))
     if not state.get("alive"):
+        from . import remote_backend
         say(0.0, _label(""))
+        end = time.monotonic() + (0.0 if waited else remote_backend.SILENT_S)
+        while (n := await remote_backend.others(server_id)) is None and time.monotonic() < end:
+            await asyncio.sleep(3)  # ComfyUI lebt dort, sagt aber nichts: vielleicht lädt es gerade ein großes Modell für den anderen
+        if n:  # das Einrichten tauscht ComfyUI unter seinem Lauf aus
+            raise remote.RemoteError("busy", busy_text())
         await _put(await lk.get(), {"einrichten.sh": _script().encode(), "nodes.tar.gz": _nodes_tar(),
                                     "comfyui-linux.lock": LOCK.read_bytes().replace(b"\r\n", b"\n")})
         await lk.script('cd "$HOME/nvai-remote" && rm -f setup.step setup.failed && (setsid nohup sh einrichten.sh > setup.log 2>&1 < /dev/null & echo $! > setup.pid)')
@@ -233,11 +240,16 @@ def progress(server_id: str) -> dict[str, Any] | None:
 
 # ------------------------------------------------------------ Knoten abgleichen, starten, beenden
 
+async def nodes_differ(server_id: str) -> bool:
+    want = await asyncio.to_thread(nodes_signature)
+    return (await remote.link(server_id).script('cat "$HOME/nvai-remote/nodes.signature" 2>/dev/null; echo')).strip() != want
+
+
 async def sync_nodes(server_id: str) -> bool:
     """Eigene Knoten auf den Stand dieses PCs bringen. True, wenn sich etwas geändert hat (ComfyUI liest sie beim Start)."""
-    want, lk = await asyncio.to_thread(nodes_signature), remote.link(server_id)
-    if (await lk.script('cat "$HOME/nvai-remote/nodes.signature" 2>/dev/null; echo')).strip() == want:
+    if not await nodes_differ(server_id):
         return False
+    want, lk = await asyncio.to_thread(nodes_signature), remote.link(server_id)
     await _put(await lk.get(), {"nodes.tar.gz": await asyncio.to_thread(_nodes_tar)})
     out = await lk.script('cd "$HOME/nvai-remote/ComfyUI" && rm -rf custom_nodes.neu && mkdir custom_nodes.neu && tar -xzf ../nodes.tar.gz -C custom_nodes.neu '
                           f'&& rm -rf custom_nodes && mv custom_nodes.neu custom_nodes && printf %s {want} > ../nodes.signature && echo ok')
@@ -253,8 +265,41 @@ p=$(cat comfy.pid 2>/dev/null)
 if [ -n "$p" ] && grep -qa "nvai-remote" "/proc/$p/cmdline" 2>/dev/null; then
   kill "$p"; for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$p" 2>/dev/null || break; sleep 0.5; done; kill -9 "$p" 2>/dev/null
 fi
-rm -f comfy.pid comfy.port; echo stopped
+rm -f comfy.pid comfy.port comfy.owner; echo stopped
 '''
+
+# Läuft dort ein ComfyUI von NVAI-open, wem gehört es, wie viele Läufe rechnen oder warten, und seit wann schweigt sein Protokoll?
+_USE = r'''
+cd "$HOME/nvai-remote" 2>/dev/null || exit 0
+p=$(cat comfy.pid 2>/dev/null)
+if [ -n "$p" ] && grep -qa "nvai-remote" "/proc/$p/cmdline" 2>/dev/null; then
+  echo "running=1"; echo "owner=$(cat comfy.owner 2>/dev/null)"
+  echo "quiet=$(( $(date +%s) - $(stat -c %Y comfy.log 2>/dev/null || echo 0) ))"
+  venv/bin/python - "$(cat comfy.port 2>/dev/null)" <<'@@P'
+import json, sys, urllib.request
+try:
+    with urllib.request.urlopen("http://127.0.0.1:%s/api/prompt" % sys.argv[1], timeout=8) as r:
+        print("queue=%d" % json.load(r)["exec_info"]["queue_remaining"])
+except Exception:
+    pass
+@@P
+fi
+echo
+'''
+
+
+async def use(server_id: str) -> dict[str, Any]:
+    """Wer benutzt das ComfyUI dort? running; mine: von diesem NVAI-open gestartet (None: von 1.12.2 oder älter, ohne Vermerk);
+    queue: Läufe, die rechnen oder warten (None: es antwortet nicht); quiet: Sekunden seit der letzten Zeile im Protokoll."""
+    out = remote.parse_lines(await remote.link(server_id).script(_USE, 25))
+    owner, queue, quiet = out.get("owner"), out.get("queue", ""), out.get("quiet", "")
+    return {"running": out.get("running") == "1", "mine": owner == remote.me() if owner else None,
+            "queue": int(queue) if queue.isdigit() else None, "quiet": int(quiet) if quiet.isdigit() else None}
+
+
+def busy_text() -> str:
+    return t("Auf dem Server rechnet gerade ein anderes NVAI-open. Bitte warte, bis es fertig ist.",
+             "Another NVAI-open is computing on the server right now. Please wait until it is done.")
 
 
 async def start(server_id: str, extra: list[str] | None = None) -> None:
@@ -285,7 +330,7 @@ for p in range(int(sys.argv[1]), int(sys.argv[1]) + 40):
 P=$(printf %s "$P" | tr -d '\\r'); [ -n "$P" ] || exit 0
 [ -f ../comfy.log ] && tail -c 400000 ../comfy.log > ../comfy.alt && mv ../comfy.alt ../comfy.log
 printf '\\n============================================================\\nStart %s\\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> ../comfy.log
-(setsid nohup "$B/venv/bin/python" main.py {args} $F >> ../comfy.log 2>&1 < /dev/null & echo $! > ../comfy.pid); echo "$P" > ../comfy.port
+(setsid nohup "$B/venv/bin/python" main.py {args} $F >> ../comfy.log 2>&1 < /dev/null & echo $! > ../comfy.pid); echo "$P" > ../comfy.port; echo {remote.me()} > ../comfy.owner
 sleep 0.5; kill -0 "$(cat ../comfy.pid)" 2>/dev/null && echo "started=$(cat ../comfy.pid)"
 ''', 60)
     if "started=" not in out:

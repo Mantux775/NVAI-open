@@ -219,6 +219,7 @@ class Backend:
         # Welche Modelle dieser Prozess seit seinem Start gerechnet hat (seit 1.9.11): vram_guard startet ComfyUI vor
         # einem langen Video frisch, wenn andere darunter sind
         self.ran: set[str] = set()
+        self._runs: set[str] = set()  # eigene Läufe in der Warteschlange dort; alle übrigen gehören jemand anderem
         # Womit NVAI-open ihn zuletzt gestartet hat (Argumente, geänderte Umgebung), für „Problem melden“
         self.launch: dict[str, Any] | None = None
 
@@ -401,9 +402,21 @@ class Backend:
         except (httpx.HTTPError, OSError):
             pass
 
+    def began(self, prompt_id: str) -> None:
+        self._runs.add(prompt_id)
+
+    def ended(self, prompt_id: str) -> None:
+        self._runs.discard(prompt_id)
+
     async def interrupt(self) -> bool:
         """Bricht die laufende Generierung ab. Ohne das rechnet ComfyUI weiter, auch
-        wenn wir den Job-Task abbrechen -- die GPU bliebe belegt."""
+        wenn wir den Job-Task abbrechen -- die GPU bliebe belegt. Nur die eigenen Läufe: Mit demselben ComfyUI kann noch
+        jemand rechnen, auf einem gemieteten Server etwa ein zweites NVAI-open."""
+        if self._runs or self.remote:
+            runs = list(self._runs)
+            for prompt_id in runs:
+                await _drop_prompt(self.url, prompt_id)
+            return bool(runs)
         try:
             async with httpx.AsyncClient(timeout=15.0) as c:
                 r = await c.post(f"{self.url}/api/interrupt")
@@ -555,7 +568,7 @@ async def run_workflow(
             on_progress(0.0, t("überträgt die Eingaben", "transferring the inputs"))
         await backend.push_inputs(graph)
     try:
-        files, _ = await _execute(graph, on_progress, timeout, backend.url, backend if backend.remote else None)
+        files, _ = await _execute(graph, on_progress, timeout, backend.url, backend)
         if backend.remote and on_progress:
             on_progress(0.99, t("holt das Ergebnis vom Server", "fetching the result from the server"))
         paths = await _collect([f for f in files if not f.get("master")])
@@ -625,7 +638,7 @@ async def run_text_workflow(workflow: dict[str, Any], timeout: float = 600.0) ->
     backend.ran.add("Prompt-Upsampler")
     if backend.remote:
         await backend.push_inputs(workflow)
-    _, texts = await _execute(workflow, None, timeout, backend.url, backend if backend.remote else None)
+    _, texts = await _execute(workflow, None, timeout, backend.url, backend)
     if backend.remote:
         await backend.tidy()
     return texts
@@ -656,6 +669,7 @@ def _shares(workflow: dict[str, Any], stages: int) -> tuple[list[float], float]:
 # waren verloren, die GPU danach leer.
 STALL_S = 20 * 60.0
 HARD_CAP_S = 6 * 3600.0
+OTHERS_S = 2 * 3600.0  # so lange darf ein Lauf auf der Remote-GPU hinter dem eines anderen NVAI-open warten
 
 
 class _Deadline:
@@ -707,6 +721,15 @@ def _rejected(body: str) -> str:
     return t(f"ComfyUI nimmt den Auftrag so nicht an: {what}", f"ComfyUI does not accept the job like this: {what}")
 
 
+def begins_now() -> None:
+    """Der laufende Auftrag rechnet erst jetzt, bis hierher wartete er auf ein anderes NVAI-open am selben Server. Das zählt nicht als
+    Rechenzeit, aus ihr lernen die Schätzungen."""
+    from . import db, jobs
+
+    if job := jobs.current_job_id():
+        db.update_job(job, started_at=time.time())
+
+
 async def _execute(
     workflow: dict[str, Any],
     on_progress: ProgressCb | None,
@@ -715,8 +738,9 @@ async def _execute(
     backend: Backend | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Gemeinsamer Kern: Graph abschicken, Websocket mitlesen, Datei- und Textausgaben
-    einsammeln. backend: Remote-GPU; reißt die Verbindung zu ihr ab, rechnet sie weiter, und nach dem Wiederverbinden geht
-    es dort weiter, wo der Lauf dann steht."""
+    einsammeln. Ist backend eine Remote-GPU und reißt die Verbindung zu ihr ab, rechnet sie weiter, und nach dem Wiederverbinden
+    geht es dort weiter, wo der Lauf dann steht."""
+    owner, backend = backend, backend if backend is not None and backend.remote else None
     client_id = uuid.uuid4().hex
     ws_url = base_url.replace("http://", "ws://").replace("https://", "wss://")
 
@@ -743,9 +767,10 @@ async def _execute(
     texts: list[str] = []
     loop = asyncio.get_running_loop()
     deadline = _Deadline(timeout, loop.time())
+    begun = waits = False  # Remote-GPU: Der eigene Lauf rechnet, oder er wartet noch auf ein anderes NVAI-open
 
     async def watch(ws: Any) -> None:
-        nonlocal prompt_id, last_idx, reached, sampled
+        nonlocal prompt_id, last_idx, reached, sampled, begun, waits, deadline
         if prompt_id:  # nach einem Abriss wieder da: Ist der Lauf inzwischen fertig?
             if await _over(prompt_id, base_url):
                 return
@@ -757,6 +782,8 @@ async def _execute(
                 if r.status_code != 200:
                     raise RuntimeError(_rejected(r.text))
                 prompt_id = r.json()["prompt_id"]
+                if owner:
+                    owner.began(prompt_id)
         try:
             while True:
                 wait = deadline.wait(loop.time())
@@ -775,6 +802,21 @@ async def _execute(
                 if data.get("prompt_id") == prompt_id:
                     deadline.alive(loop.time())  # Lebenszeichen dieses Laufs (nicht fremde Monitor-Meldungen)
 
+                if backend and not begun:
+                    if mtype == "status" and not waits:
+                        left = ((data.get("status") or {}).get("exec_info") or {}).get("queue_remaining") or 0
+                        if left > 1:  # der eigene und mindestens einer davor
+                            waits = True
+                            deadline = _Deadline(timeout + OTHERS_S, deadline.start)  # die Zeit des anderen geht nicht von der eigenen ab
+                            if on_progress:
+                                on_progress(0.0, t("wartet: Auf dem Server rechnet gerade ein anderes NVAI-open", "waiting: another NVAI-open is computing on the server"))
+                    elif mtype == "execution_start":
+                        begun = True
+                        if waits:
+                            deadline = _Deadline(timeout, loop.time())
+                            begins_now()
+                            if on_progress:
+                                on_progress(0.0, t("startet", "starting"))
                 if mtype == "progress" and on_progress:
                     mx = max(1, data.get("max", 1))
                     val = data.get("value", 0)
@@ -818,25 +860,29 @@ async def _execute(
             await _drop_prompt(base_url, prompt_id)  # auch ein noch wartender Lauf soll nicht spaeter rechnen
             raise
 
-    while True:
-        try:
-            async with websockets.connect(f"{ws_url}/ws?clientId={client_id}", max_size=None,
-                                          ping_timeout=60 if backend else 300) as ws:
-                await watch(ws)
-            break
-        except (websockets.ConnectionClosed, httpx.TransportError, OSError) as exc:
-            if backend is None or not prompt_id:
-                raise
-            if on_progress:
-                on_progress(last_idx / stages, t("Verbindung unterbrochen, der Server rechnet weiter",
-                                                 "connection interrupted, the server keeps computing"))
-            if not await backend.recover():
-                await backend.pull_log()
-                raise RuntimeError(t(
-                    "Die Verbindung zur Remote-GPU ist abgerissen und kam nicht wieder, oder ComfyUI ist dort beendet.",
-                    "The connection to the remote GPU was lost and did not come back, or ComfyUI has ended there.")) from exc
-            outputs.clear()  # nach dem Wiederverbinden zählt der ganze Verlauf des Laufs
-            texts.clear()
+    try:
+        while True:
+            try:
+                async with websockets.connect(f"{ws_url}/ws?clientId={client_id}", max_size=None,
+                                              ping_timeout=60 if backend else 300) as ws:
+                    await watch(ws)
+                break
+            except (websockets.ConnectionClosed, httpx.TransportError, OSError) as exc:
+                if backend is None or not prompt_id:
+                    raise
+                if on_progress:
+                    on_progress(last_idx / stages, t("Verbindung unterbrochen, der Server rechnet weiter",
+                                                     "connection interrupted, the server keeps computing"))
+                if not await backend.recover():
+                    await backend.pull_log()
+                    raise RuntimeError(t(
+                        "Die Verbindung zur Remote-GPU ist abgerissen und kam nicht wieder, oder ComfyUI ist dort beendet.",
+                        "The connection to the remote GPU was lost and did not come back, or ComfyUI has ended there.")) from exc
+                outputs.clear()  # nach dem Wiederverbinden zählt der ganze Verlauf des Laufs
+                texts.clear()
+    finally:
+        if owner:
+            owner.ended(prompt_id)
 
     # Fallback, falls die WS-Nachricht verpasst wurde -- oder ComfyUI die Ausgabe aus
     # seinem Cache nahm und deshalb gar kein "executed" schickte.

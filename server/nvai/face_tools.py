@@ -124,6 +124,35 @@ def _confirmed_first(img: np.ndarray, faces: list[dict[str, Any]]) -> list[dict[
 
 
 IMAGE_FACES_MAX_SIDE = 2560  # größere Bilder für YuNet verkleinern (Zeit), Werte in Originalpixeln
+TINY_EYES = 25.0    # Augenabstand auf 1080 Zeilen, darunter zählt ein Gesicht erst nach dem zweiten Blick
+TINY_SURE = 0.80    # Schwelle dafür, gemessen an 115 Fällen (26.12.2026): siehe _second_look
+
+
+def _second_look(img: np.ndarray, r: Any, scale: float) -> float:
+    """Ein winziges Gesicht noch einmal suchen, im vergrößerten Ausschnitt (vierfache Kastenbreite auf 320 px); gibt die
+    Sicherheit des Treffers an derselben Stelle zurück, 0 ohne Treffer. Seit 26.12.2026: Schnee auf einem Busch (Kasten
+    23 px, 0,78) gab am Startbild den Hinweis „ein kleines Nebengesicht“. An 115 winzigen Treffern aus fertigen Bildern:
+    Mit 0,80 fielen 11 von 14 Fehlalarmen weg (Schnee, Locken, Blumen, Krüge, ein Stiefel), von 101 Gesichtern neun, alle
+    unscharf auf Bildschirmen im Hintergrund oder unter Brille und Maske."""
+    x, y, bw, bh = (float(v) / scale for v in r[:4])
+    h, w = img.shape[:2]
+    cx, cy, half = x + bw / 2, y + bh / 2, max(bw, bh) * 2
+    x0, y0, x1, y1 = (int(round(v)) for v in (max(0, cx - half), max(0, cy - half), min(w, cx + half), min(h, cy + half)))
+    part = img[y0:y1, x0:x1]
+    if min(part.shape[:2]) < 8:
+        return 0.0
+    s = 320.0 / max(part.shape[:2])
+    big = cv2.resize(part, None, fx=s, fy=s, interpolation=cv2.INTER_CUBIC)
+    try:
+        _, found = _yunet((big.shape[1], big.shape[0]), 0.3).detect(big)
+    except cv2.error:
+        return 1.0                      # kein zweiter Blick möglich: der erste gilt
+    best = 0.0
+    for q in found if found is not None else []:
+        near = abs((q[0] + q[2] / 2) / s + x0 - cx) < bw * 0.6 and abs((q[1] + q[3] / 2) / s + y0 - cy) < bh * 0.6
+        if near and 0.5 < q[2] / s / bw < 2:
+            best = max(best, float(q[-1]))
+    return best
 
 
 def image_faces(path: str | Path, limit: int = 8) -> dict[str, Any]:
@@ -152,6 +181,8 @@ def image_faces(path: str | Path, limit: int = 8) -> dict[str, Any]:
         # Plausibel: Augenabstand 0,45–0,52 × Kastenbreite bei echten Gesichtern (acht FLUX-Bilder, 9.12.2026); eine
         # Explosion (0,07) und eine Faust (0,27) kamen bei Schwelle 0,5 als „Gesicht“ durch, bei 0,7 nicht mehr
         if not 0.3 <= eyes / max(float(r[2]) / scale, 1.0) <= 0.75:
+            continue
+        if eyes * 1080.0 / h < TINY_EYES and _second_look(img, r, scale) < TINY_SURE:
             continue
         faces.append({"x": int(round(r[0] / scale)), "y": int(round(r[1] / scale)), "w": int(round(r[2] / scale)),
                       "h": int(round(r[3] / scale)), "score": round(float(r[-1]), 3), "eyes": round(eyes, 1),

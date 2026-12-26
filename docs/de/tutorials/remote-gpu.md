@@ -105,8 +105,9 @@ Der Server kostet Geld, solange er läuft, auch wenn er nichts tut.
 Wenn du fertig bist, halte den Server **beim Anbieter** an. Schau nach, was ein angehaltener Server dort kostet, denn umsonst ist er oft
 nicht: Deine Modelle bleiben ja auf seiner Platte. Brauchst du ihn nicht mehr, kündige ihn.
 
-Bei Trooper.AI geht das, ohne NVAI-open zu verlassen: Trag unter dem Server bei **Kosten im Griff** einmal deinen API-Schlüssel ein. Dann ist
-**Jetzt anhalten** ein Klick, und der nächste Auftrag startet den Server wieder. Von selbst hält NVAI-open ihn nie an.
+Bei Trooper.AI geht das, ohne NVAI-open zu verlassen: Trag unter dem Server bei **Kosten im Griff** einmal deinen API-Schlüssel ein. Dann
+hast du **Jetzt anhalten** gleich zur Hand, und der nächste Auftrag startet den Server wieder. Von selbst hält NVAI-open ihn nie an, und
+vorher fragt es nach: Wer ständig anhält und startet, dem kann der Anbieter den Server sperren. In einer kurzen Pause lass ihn lieber laufen.
 
 ## Dein Projekt bleibt zu Hause
 

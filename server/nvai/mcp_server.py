@@ -920,6 +920,7 @@ async def health() -> dict[str, Any]:
     or Models > Your hardware). Only the user starts that; it downloads up to 2.5 GB and restarts NVAI-open.
     'remote' (since 1.12.0): not null = images, videos and music compute on a server the user rents by the hour (name,
     connected, asleep); hardware, gpu_now and list_models then mean that server, and gpu_busy does not hold jobs back.
+    others above 0 (since 1.12.3): another NVAI-open computes on the same server, a second PC for example; your jobs wait for it.
     asleep=true: it is stopped, the next job starts it by itself (a few minutes more, not an error). Voices, singing,
     talking photo, 3D and export stay on this PC, music too while the server has no audio model. The server costs money as
     long as it runs, and NVAI-open never stops it by itself: tell the user when the work is done. Only the user rents,

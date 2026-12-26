@@ -928,6 +928,9 @@ div.ra-power { display: flex; flex-direction: column; gap: 5px; }
 .ra-rules { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; line-height: 1.45; }
 .ra-rules ul { margin: 4px 0 6px; padding-left: 18px; }
 .ra-rules li + li { margin-top: 3px; }
+.ra-stop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid #ffab6b; border-radius: 8px; }
+.ra-stop > span.small { flex: 1 1 100%; line-height: 1.45; }
+.remote-idle > span.small { font-size: 13px; }
 .ra-key { display: flex; gap: 8px; align-items: center; }
 .ra-key input { flex: 1; min-width: 0; }
 .remote-idle { gap: 10px; }

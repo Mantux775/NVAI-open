@@ -127,8 +127,11 @@ ComfyUI und die Modelle. Die Verbindung ist verschlüsselt (SSH).
 Reißt die Verbindung ab, rechnet der Server weiter: NVAI-open verbindet sich neu und holt das Ergebnis. Bleibt der Server selbst
 stehen, setzt **Fortsetzen** im Verlauf Videos mit LTX-2.5 und Wan 2.2 nach dem letzten fertigen Durchgang fort.
 
-Denselben Server bitte nicht von zwei PCs zugleich nutzen: Beendet einer NVAI-open oder schaltet er um, endet dort auch der
-Auftrag des anderen.
+Zwei Rechner dürfen sich einen Server teilen, auch ein Windows-PC und ein Mac. Jeder Auftrag wartet, bis der vorige fertig ist, und
+NVAI-open sagt dir, solange deiner wartet. Schaltet einer um oder beendet er NVAI-open, rechnet der Auftrag des anderen weiter, und
+ein Abbruch trifft nur den eigenen. Beide brauchen 1.12.3 oder neuer: Mit einer älteren Fassung endet beim Umschalten auch der Auftrag
+des anderen. Wer den Server anhält, beendet dort alles. Deshalb sieht NVAI-open vorher nach und sagt dir, wenn gerade jemand anderes
+rechnet.
 
 ## Auf dem Mac
 
@@ -138,8 +141,8 @@ NVAI-open für Mac kann das alles auch, an derselben Stelle und mit denselben Kn
   den ganzen Auftrag ab: Das Programm, das auf einem Windows-PC rechnet, liegt dort neben ComfyUI, in `~/nvai-remote/app`. Es
   hört nur auf dem Server selbst zu, antwortet nur mit einem Schlüssel, der bei jedem Start neu ist, und beendet sich nach 15
   Minuten ohne Arbeit. Ist ein Auftrag fertig, holt der Mac das Ergebnis und löscht dort alles, was dazu gehört. Ein abgebrochener
-  Auftrag, der sich fortsetzen lässt, behält seine Dateien dort; löschst du ihn aus dem Verlauf, räumt der nächste Auftrag sie weg. „Abmelden“
-  entfernt das Programm und den Schlüssel, dazu die Modelle und ComfyUI, wenn kein anderer Rechner sie mitnutzt.
+  Auftrag, der sich fortsetzen lässt, behält seine Dateien dort; löschst du ihn aus dem Verlauf, räumt der nächste Auftrag sie weg. Lässt du
+  beim Abmelden aufräumen, gehen das Programm und der Schlüssel, dazu die Modelle und ComfyUI, wenn kein anderer Rechner sie mitnutzt.
 - **Was wo rechnet:** auf dem Server Bilder und Videos mit Ton, Personen, die eine Aufnahme sprechen, Fotos restaurieren und
   schärfen, Prompts ausbauen, die Werkzeuge für ein fertiges Video, Produktdruck wiederherstellen, dazu Musik und Geräusche,
   sobald dort ein Tonmodell liegt. Auf deinem Mac: Stimmen, Schnitt und Export, die Prüfung neuer Takes, Ton-Forensik und
@@ -174,9 +177,10 @@ beendest. Es hilft dir, den Überblick zu behalten:
 
 - **Es erinnert dich.** Hat dort 20 Minuten nichts gerechnet, steht oben ein Balken, mit den Kosten dieser Zeit. Beendest du
   NVAI-open, während der Server läuft, sagt dir das auch eine Meldung.
-- **Du hältst ihn mit einem Klick an,** bisher bei Trooper.AI. Unter **Kosten im Griff** einmal deinen API-Schlüssel eintragen
-  (READ + WRITE, der Link zum Erstellen steht daneben). Danach findest du dort **Jetzt anhalten** und **Starten**. Einen
-  angehaltenen Server startet der nächste Auftrag von selbst. NVAI-open mietet und kündigt mit dem Schlüssel nichts, und es friert
+- **Du hältst ihn gleich hier an,** bisher bei Trooper.AI. Unter **Kosten im Griff** einmal deinen API-Schlüssel eintragen
+  (READ + WRITE, der Link zum Erstellen steht daneben). Danach findest du dort **Jetzt anhalten** und **Starten**. Vor dem
+  Anhalten fragt es einmal nach und sagt dir, wie oft du das zuletzt getan hast, denn zu häufiges Anhalten und Starten mag nicht jeder
+  Anbieter. Einen angehaltenen Server startet der nächste Auftrag von selbst. NVAI-open mietet und kündigt mit dem Schlüssel nichts, und es friert
   den Server nie ein (warum, steht weiter unten).
 - **Bei anderen Anbietern** hältst du ihn dort an; kennt NVAI-open den Anbieter, steht der Link unter **Server**.
 
@@ -197,7 +201,10 @@ sperren. Das haben wir bei Trooper.AI gelernt:
   auf der Seite des Anbieters nur, wenn du den Server länger nicht brauchst.
 - **Für eine Pause halte ihn an.** Die Karte [bleibt für dich reserviert](https://www.trooper.ai/docs/blibs/status), und der Server startet
   schnell wieder. Nach sechs Tagen am Stück darf der Anbieter einen angehaltenen Server selbst einfrieren
-  ([Bedingungen](https://www.trooper.ai/terms), 4.8). In einer kurzen Pause lass ihn einfach laufen.
+  ([Bedingungen](https://www.trooper.ai/terms), 4.8).
+- **Aber halte ihn nicht zu oft an.** Eine Zahl dafür kennen wir nicht, nur die fürs Einfrieren. Einen Server, der ständig stoppt und
+  startet, kann der Anbieter trotzdem als Missbrauch werten. In einer kurzen Pause lass ihn einfach laufen: Eine Stunde für 0,64 € ist
+  billiger als ein gesperrter Abend.
 - **Keine Port-Scans und kein Abklopfen der Technik des Anbieters.** Beides verbieten die
   [Bedingungen](https://www.trooper.ai/terms) (4.3 bis 4.6). NVAI-open sieht sich nur deine eigenen Programme auf dem Server an, über
   deinen eigenen Zugang und nie von außen.
@@ -213,6 +220,11 @@ wählen. KI-Agenten, die mit NVAI-open arbeiten, bekommen diese Regeln auch.
 - **Neue Adresse oder neuer Port,** etwa wenn er eingefroren war: Mit deinem API-Schlüssel trägt NVAI-open das selbst nach, sonst
   **Adresse oder Preis ändern …** unter **Server**. NVAI-open prüft, ob es wirklich derselbe Server ist.
 - **Nach einem Update von NVAI-open** bekommt der Server beim nächsten Auftrag den passenden Stand, deine Modelle dort bleiben.
-- **Fertig damit?** **Abmelden …** löscht den Ordner von NVAI-open samt allen Modellen auf dem Server und trägt den Schlüssel
-  aus. Danach den Server beim Anbieter anhalten oder kündigen: Bis dahin kostet er weiter.
+- **Der Server nimmt dein Passwort nicht an?** Dann antwortet er, Adresse und Port stimmen also. Kopiere das Passwort noch einmal beim
+  Anbieter und nicht aus einer Chat-Nachricht, dort gehen leicht Zeichen verloren. Es geht auch ohne: Unter den Feldern „Dein Anbieter
+  verlangt einen SSH-Schlüssel statt eines Passworts?“ öffnen und die Zeile beim Anbieter eintragen.
+- **Nur eine Weile ohne ihn?** Mit **Abmelden …** vergisst NVAI-open den Server bloß. Modelle und Zugang bleiben dort, und meldest du ihn
+  wieder an, geht es ohne Passwort gleich weiter.
+- **Fertig damit?** Beim Abmelden **Vorher auf dem Server aufräumen** ankreuzen: Das löscht dort den Ordner von NVAI-open samt allen
+  Modellen und trägt den Schlüssel aus. Danach den Server beim Anbieter kündigen: Bis dahin kostet er weiter.
 - **Etwas geht nicht?** „Problem melden“ oben legt das Protokoll des Servers bei, ohne Adresse und Benutzer.

@@ -125,8 +125,10 @@ models stay. The connection is encrypted (SSH).
 If the connection breaks, the server keeps computing: NVAI-open connects again and fetches the result. If the server itself
 stops, **Resume** in the history continues LTX-2.5 and Wan 2.2 videos after the last finished pass.
 
-Please do not use the same server from two PCs at the same time: when one of them closes NVAI-open or switches away, the other
-one's job ends there too.
+Two computers may share a server, a Windows PC and a Mac too. Each job waits for the one before it, and NVAI-open tells you while
+yours is waiting. When one of you switches away or closes NVAI-open, the other one's job goes on, and a cancel only ends your own.
+Both need 1.12.3 or newer: with an older version, switching away also ends the other one's job. Stopping the server ends everything
+on it, so NVAI-open looks first and tells you when somebody else is computing there.
 
 ## On the Mac
 
@@ -136,8 +138,8 @@ NVAI-open for Mac has all of this too, in the same place and with the same butto
   whole job: the program that computes on a Windows PC is installed next to ComfyUI, in `~/nvai-remote/app`. It listens
   only on the server itself, answers only with a key that is new at every start, and ends by itself after 15 minutes without
   work. When a job is done, the Mac fetches the result and deletes everything that belongs to the job there. A job that broke off and
-  can be resumed keeps its files there; once you delete it from the history, the next job tidies them up. "Unregister"
-  removes the program and the key, and the models and ComfyUI too, unless another computer uses them as well.
+  can be resumed keeps its files there; once you delete it from the history, the next job tidies them up. If you let it clean
+  up when you unregister, the program and the key go, and the models and ComfyUI too, unless another computer uses them as well.
 - **What computes where:** on the server images and videos with sound, people who speak a recording, restoring and sharpening
   photos, expanding a prompt, the tools for a finished video, restoring a product print, and music and sound effects once there
   is an audio model. On your Mac: voices, editing and export, the check of new takes, audio forensics, and everything with
@@ -171,8 +173,9 @@ close it. It helps you to keep an eye on it:
 
 - **It reminds you.** When nothing has computed there for 20 minutes, a bar at the top says so, with what the time has cost. If
   you quit NVAI-open while the server is running, a message tells you that, too.
-- **You stop it with one click,** so far at Trooper.AI. Under **Costs under control** enter your API key once (READ + WRITE, the
-  link to create one is next to it). Then you find **Stop now** and **Start** there. The next job starts a stopped server by
+- **You stop it right here,** so far at Trooper.AI. Under **Costs under control** enter your API key once (READ + WRITE, the
+  link to create one is next to it). Then you find **Stop now** and **Start** there. Before it stops the server it asks once and
+  tells you how often you have done that lately, because too much stopping and starting can annoy a provider. The next job starts a stopped server by
   itself. NVAI-open rents and cancels nothing with the key, and it never freezes the server (why is explained below).
 - **At other providers** you stop it there; the link is under **Server** if NVAI-open knows the provider.
 
@@ -192,8 +195,9 @@ what we learned at Trooper.AI:
   into it with our own tests. So NVAI-open never freezes your server and has no button for it. Do it in the provider's dashboard
   only if you will not need the server for a longer time.
 - **For a pause, stop it.** The card [stays reserved for you](https://www.trooper.ai/docs/blibs/status) and the server starts again quickly.
-  After six days in a row the provider may freeze a stopped server itself ([terms](https://www.trooper.ai/terms), 4.8). In a short
-  break, just let it run.
+  After six days in a row the provider may freeze a stopped server itself ([terms](https://www.trooper.ai/terms), 4.8).
+- **But do not stop it too often.** We know no number for that, only the one for freezing. The provider can take a server that stops
+  and starts all the time for misuse, though. In a short break, just let it run: an hour at €0.64 costs less than a blocked evening.
 - **No port scans, and no poking at the provider's technology.** The [terms](https://www.trooper.ai/terms) (4.3 to 4.6) forbid both.
   NVAI-open looks only at your own programs on the server, through your own login, never from outside.
 - **Do not delete the server to get around a block.** Deleting or resetting servers often can be taken for an analysis of the
@@ -208,6 +212,11 @@ the top. AI agents that work with NVAI-open get these rules as well.
 - **New address or port,** for example after it was frozen: with your API key NVAI-open takes it over by itself, otherwise
   **Change address or price …** under **Server**. NVAI-open checks that it is really the same server.
 - **After an update of NVAI-open** the server gets the matching version at the next job; your models there stay.
-- **Done with it?** **Unregister …** deletes NVAI-open's folder with all models on the server and removes the key. Then stop
-  or cancel the server at the provider: until you do, it keeps costing money.
+- **The server refuses your password?** Then it answers, so address and port are right. Copy the password from the provider again
+  instead of from a chat message, where characters easily get lost. It also works without one: open "Does your provider want an SSH
+  key instead of a password?" below the fields and add that line at the provider.
+- **Taking a break from it?** **Unregister …** only makes NVAI-open forget the server. The models and the access stay there, so when you
+  register it again you go on right away, without a password.
+- **Done with it?** Tick **Clean up on the server first** when you unregister: that deletes NVAI-open's folder with all models there and
+  removes the key. Then cancel the server at the provider: until you do, it keeps costing money.
 - **Something does not work?** "Report a problem" at the top adds the server's log, without address and user name.

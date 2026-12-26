@@ -105,7 +105,8 @@ When you are done, stop the server **at the provider**. Look up what a stopped s
 models stay on its disk. If you won't need it again, cancel it.
 
 At Trooper.AI you can do that without leaving NVAI-open: enter your API key once under **Costs under control** below the server. Then
-**Stop now** is one click, and the next job starts the server again. NVAI-open never stops it by itself.
+**Stop now** is close at hand, and the next job starts the server again. NVAI-open never stops it by itself, and it asks you first: a server
+that stops and starts all the time can get blocked, so in a short break better let it run.
 
 ## Your project stays at home
 

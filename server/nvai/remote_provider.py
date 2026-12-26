@@ -199,6 +199,8 @@ async def status(server_id: str) -> dict[str, Any]:
     elif row["status"] in ("frozen", "stopped") and rests(server) != row["status"]:
         # beim Anbieter von Hand, oder er selbst: Nach sechs Tagen angehalten darf Trooper.AI einfrieren (Bedingungen 4.8)
         facts["asleep"] = {"at": int(time.time()), "why": "provider", "state": row["status"]}
+        if row["status"] == "stopped":
+            count_stop(server)
     if row["price_h"] and not server.get("price_h"):
         facts.update(price_h=round(row["price_h"], 4), currency="€")
     if any(server.get(k) != v for k, v in facts.items()):
@@ -229,7 +231,7 @@ def public(server: dict[str, Any]) -> dict[str, Any] | None:
     seen = _seen.get(server["id"]) or {}
     return {"key": has_key(provider), "key_url": KEY_PAGE[provider], "status": seen.get("status"), "alive": seen.get("alive"),
             "locked": bool(seen.get("locked")), "checked": seen.get("at"), "frozen_pct": server.get("frozen_pct"),
-            "stopped_pct": server.get("stopped_pct"), "starts": recent_starts(server),
+            "stopped_pct": server.get("stopped_pct"), "starts": recent_starts(server), "stops": recent_stops(server),
             "auto_start": server.get("auto_start", True), "asleep": server.get("asleep"), "blocked_until": blocked_until(server),
             "starting": starting(server)}
 
@@ -273,6 +275,18 @@ def starting(server: dict[str, Any]) -> bool:
 def recent_starts(server: dict[str, Any]) -> int:
     """Wie oft er in den letzten drei Stunden aus dem Eingefrorenen startete, soweit NVAI-open es mitbekam."""
     return sum(1 for x in server.get("starts") or [] if time.time() - x < START_SPAN_S)
+
+
+def count_stop(server: dict[str, Any]) -> None:
+    """Ein Anhalten merken: Vor dem nächsten warnt die Oberfläche, es nicht zu oft zu tun (Nutzer 26.12.2026). Eine Zahl nennt
+    Trooper.AI dafür nicht, nur fürs Auftauen."""
+    now = int(time.time())
+    server["stops"] = [*(x for x in server.get("stops") or [] if now - x < START_SPAN_S), now]
+
+
+def recent_stops(server: dict[str, Any]) -> int:
+    """Wie oft er in den letzten drei Stunden angehalten wurde, soweit NVAI-open es mitbekam."""
+    return sum(1 for x in server.get("stops") or [] if time.time() - x < START_SPAN_S)
 
 
 def _limit(server: dict[str, Any]) -> remote.RemoteError:
@@ -366,6 +380,7 @@ async def stop(server_id: str) -> None:
     if isinstance(far, remote_backend.RemoteBackend) and far.server_id == server_id and far.process_alive():
         await far.shutdown(12.0)
     await _order(server, info, "stopped")
+    count_stop(server)
     server["asleep"] = {"at": int(time.time()), "why": "user", "state": "stopped"}
     _seen[server_id] = {**info, "wanted": "stopped", "status": "stopped", "alive": False, "at": time.time()}
     remote.save()

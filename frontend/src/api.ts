@@ -1498,6 +1498,8 @@ export interface RemoteServer {
     asleep: { at: number; why: string; state?: string } | null
     /** Starts aus dem Eingefrorenen in den letzten drei Stunden, soweit NVAI-open sie mitbekam */
     starts: number
+    /** So oft wurde er in den letzten drei Stunden angehalten, soweit NVAI-open es mitbekam */
+    stops: number
     /** Nach drei Starts in drei Stunden startet der Anbieter einen eingefrorenen Server erst ab hier wieder; null = keine Sperre */
     blocked_until: number | null
     /** Der Start ist bestellt, der Server antwortet noch nicht (meist zwei bis drei Minuten) */
@@ -1507,6 +1509,8 @@ export interface RemoteServer {
   idle?: { minutes: number; cost: number | null } | null
   /** Erinnern, wenn dort nichts mehr rechnet */
   remind?: boolean
+  /** So viele Läufe rechnet oder reiht dort gerade ein anderes NVAI-open ein (zuletzt nachgesehen, höchstens 90 s alt) */
+  others?: number
 }
 
 export interface RemoteAutoState {
@@ -1745,7 +1749,9 @@ export const api = {
   /** Beim Anbieter nachsehen, ob er läuft */
   remotePowerState: (id: string) => req<RemoteState>(`/api/remote/${id}/power`),
   /** Beim Anbieter starten oder anhalten (eingefroren wird nie), mit dem gemerkten API-Schlüssel */
-  remotePower: (id: string, on: boolean) => req<RemoteState>(`/api/remote/${id}/power`, { method: 'PUT', body: JSON.stringify({ on }) }),
+  remotePower: (id: string, on: boolean, force = false) => req<RemoteState>(`/api/remote/${id}/power`, { method: 'PUT', body: JSON.stringify(force ? { on, force } : { on }) }),
+  /** Rechnet dort gerade ein anderes NVAI-open (zweiter PC, Mac, jemand aus dem Team)? */
+  remoteUse: (id: string) => req<{ others: number }>(`/api/remote/${id}/use`),
   /** „Noch nicht“: Die Uhr für die Erinnerung beginnt neu */
   remoteKeep: (id: string) => req<RemoteState>(`/api/remote/${id}/keep`, { method: 'POST' }),
   /** API-Schlüssel des Anbieters prüfen und verschlüsselt merken; leer = vergessen */
