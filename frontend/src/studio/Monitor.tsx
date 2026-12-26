@@ -33,9 +33,13 @@ export interface MonitorMenu {
   toggleFullscreen: () => void
 }
 
-/** Für die Taste F im Studio */
+/** Für die Tasten des Studios: F, und in der Quelle (angeklicktes Material) Leertaste und Pfeile */
 export interface MonitorHandle {
   toggleFullscreen: () => void
+  /** Quelle abspielen oder anhalten; false: dort läuft nichts (Bild, Schnitt) */
+  toggleSource: () => boolean
+  /** Quelle anhalten und um ein Bild (oder eine Sekunde) weiter: 1 vor, -1 zurück; false wie oben */
+  stepSource: (direction: 1 | -1, second: boolean) => boolean
 }
 
 /** Ohne Mausbewegung blendet die Leiste im Vollbild beim Abspielen nach dieser Zeit aus */
@@ -181,7 +185,27 @@ export function Monitor({ project, playhead, playing, onPlayhead, onStop, source
     if (document.fullscreenElement === el) document.exitFullscreen().catch(() => {})
     else el.requestFullscreen().catch(() => {})
   }
-  useImperativeHandle(ref, () => ({ toggleFullscreen }))
+  const sourceMedia = () => root.current?.querySelector<HTMLMediaElement>('.st-source video, .st-source audio') ?? null
+  const toggleSource = () => {
+    const el = sourceMedia()
+    if (!el) return false
+    if (el.paused) void el.play().catch(() => {})
+    else el.pause()
+    return true
+  }
+  const stepSource = (direction: 1 | -1, second: boolean) => {
+    const el = sourceMedia()
+    if (!el || !Number.isFinite(el.duration)) return false
+    el.pause()
+    const own = source?.meta?.fps
+    const [n, d] = Array.isArray(own) ? own : [Number(own) || 0, 1]
+    const fps = n / d || project.settings.fps[0] / project.settings.fps[1]
+    // Mitte des Bildes: Genau auf der Grenze zeigt der Browser mal das eine, mal das andere
+    const frame = Math.floor(el.currentTime * fps + 0.01) + direction * (second ? Math.round(fps) : 1)
+    el.currentTime = Math.min(Math.max(0, (frame + 0.5) / fps), Math.max(0, el.duration - 0.5 / fps))
+    return true
+  }
+  useImperativeHandle(ref, () => ({ toggleFullscreen, toggleSource, stepSource }))
   useEffect(() => {
     const on = () => setFull(!!root.current && document.fullscreenElement === root.current)
     document.addEventListener('fullscreenchange', on)

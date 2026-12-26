@@ -11,15 +11,15 @@ import { locale, t } from '../../i18n'
 import { CompareStage, comparableMedia, type CompareItem } from '../../components/CompareStage'
 import { VideoStill } from '../../components/VideoStill'
 import { RemoteTag } from '../../components/RemoteGpu'
-import { currentPhase, isActive, remainingSeconds, useJob, useNow } from '../jobs'
+import { currentPhase, decoding, isActive, remainingSeconds, useJob, useNow } from '../jobs'
 import { ModelNeed } from '../ModelNeed'
 import { fmtLeft } from '../time'
 import { decimal } from '../../studio/time'
 import { useViewerKeys } from '../../studio/viewerKeys'
 import { takeSeed } from './estimates'
 import {
-  chainApart, chainTarget, loadedAlternative, missingModel, modelNotHere, noDfrWay, sceneBefore, sceneFacts, sceneModel, sceneNum, sceneRef,
-  isDrafting, loraShort, needsChoice, projectLooks, usesDfr, usesRefine, WAY_ORDER, waysFor, wayOf, type SceneFlow, type SceneState, type Way,
+  chainApart, chainTarget, loadedAlternative, missingModel, modelNotHere, noDfrWay, sceneBefore, sceneFacts, sceneModel, sceneNum, sceneRef, versionThere,
+  isDrafting, loraShort, needsChoice, projectLooks, usesDfr, usesRefine, WAY_ORDER, waysFor, wayOf, type SceneFlow, type SceneState, type Way, cropRun,
 } from './logic'
 
 const WAY_LABEL: Record<Way, string> = {
@@ -99,6 +99,7 @@ function RunNote({ jobId, fallback, expected, what }: { jobId?: string; fallback
       : phase === 'start' ? t('Rechner startet (ComfyUI)', 'Engine starts (ComfyUI)')
         : phase === 'load' ? t('Modell lädt', 'Model loads')
           : phase === 'save' ? t('Speichert', 'Saving')
+            : job?.step && decoding(job.stage) ? t(`Rechnet · Bilder dekodieren · Schritt ${job.step.n} von ${job.step.of}`, `Computing · decoding the frames · step ${job.step.n} of ${job.step.of}`)
             : job?.step && job.step.pass ? t(`Rechnet · Durchgang ${job.step.pass.n} von ${job.step.pass.of} · Schritt ${job.step.n} von ${job.step.of}`, `Computing · pass ${job.step.pass.n} of ${job.step.pass.of} · step ${job.step.n} of ${job.step.of}`)
             : job?.step ? t(`Rechnet · Schritt ${job.step.n} von ${job.step.of}`, `Computing · step ${job.step.n} of ${job.step.of}`)
               : t(`Rechnet · ${pct} %`, `Computing · ${pct} %`)
@@ -136,7 +137,7 @@ export function StateNote({ p, s, state, model, eta, expected, flow, onGenerate,
       return <RunNote jobId={s.jobs[s.jobs.length - 1]} fallback={flow?.progressOf(s) ?? null} expected={expected} />
     case 'start_running': {
       const run = flow?.startRuns[s.id]
-      return <RunNote jobId={run?.job} fallback={null} expected={null}
+      return <RunNote jobId={run?.job ?? cropRun(s)} fallback={null} expected={null}
         what={run?.extend ? t('Startbild erweitern', 'Extending the start image') : t('Startbild', 'Start image')} />
     }
     case 'waiting': {
@@ -330,6 +331,13 @@ export function ModelLine({ s, models, active, flow, onPick, onModelClick, onSho
         `The project names “${old.name}”. It does not compute on this card, so the scene uses this model.`)}
     </p>
   )
+  const named = s.model_id && s.model_id !== model?.id ? models.find((m) => m.id === s.model_id) : undefined
+  const other = versionThere(named, models) && (
+    <p className="muted small sf-other-card">
+      {t(`Im Projekt steht „${named?.name}“. Auf der Remote-GPU liegt das Modell in dieser Fassung, die Szene rechnet damit.`,
+        `The project names “${named?.name}”. The remote GPU has the model in this version, so the scene uses it.`)}
+    </p>
+  )
   if (missing) {
     const alt = loadedAlternative(s, models, missing)
     if (flow?.downloads) {
@@ -360,7 +368,7 @@ export function ModelLine({ s, models, active, flow, onPick, onModelClick, onSho
         <RemoteTag model={model} />
         <span className="muted">{sceneFacts(s, model)}</span>
       </div>
-      {swapped}
+      {swapped || other}
     </>
   )
 }
@@ -725,13 +733,15 @@ const measuredUpTo = (frames?: number | null): string => (frames
     ` Measured on 16 GB up to ${decimal((frames / 24).toFixed(1))} s; more video memory carries longer scenes.`)
   : '')
 
-export function SceneFoot({ p, s, state, eta, missing, lacks, textOnly, also, spoken, onGenerate, onConform, final, onFinalize, problem }: {
+export function SceneFoot({ p, s, state, eta, missing, noPrompt, lacks, textOnly, also, spoken, onGenerate, onConform, final, onFinalize, problem }: {
   p: StudioProject
   s: StudioScene
   state: SceneState
   eta: string
   /** fehlendes Modell: Erzeugen geht erst nach dem Laden */
   missing: boolean
+  /** die Szene braucht noch einen Prompt (LongCat reichen Foto und Aufnahme) */
+  noPrompt: boolean
   /** dem gewählten Weg fehlt noch etwas (Schleife ohne Startbild …): der Grund */
   lacks?: string
   /** Weg „Startbild“, aber noch keins da: Das Modell rechnet dann nur aus dem Text, und das sagt der Knopf */
@@ -761,7 +771,7 @@ export function SceneFoot({ p, s, state, eta, missing, lacks, textOnly, also, sp
       : also ? t(`Erzeugen, ${also} zuerst`, `Generate, ${also} first`)
         : textOnly ? t('Ohne Startbild erzeugen', 'Generate without start image')
           : s.take ? t('Neu erzeugen', 'Generate again') : t('Erzeugen', 'Generate')
-  const why = !s.prompt.trim() ? t('Erst einen Prompt schreiben', 'Write a prompt first')
+  const why = noPrompt ? t('Erst einen Prompt schreiben', 'Write a prompt first')
     : missing ? t('Erst das Modell laden (oben)', 'Download the model first (above)') : lacks
   return (
     <div className="sf-foot">

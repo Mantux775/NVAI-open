@@ -2,7 +2,7 @@
 // mit Schritt und Restzeit, speichert. Vorher stand beim ersten Auftrag 70 s lang nur „generiert · 2 %“.
 import { t } from '../i18n'
 import { isShortKind, usesGpuQueue } from './jobKinds'
-import { currentPhase, isActive, phaseSeconds, remainingSeconds, useJob, useJobs, useNow, type PhaseKey } from './jobs'
+import { currentPhase, decoding, isActive, phaseSeconds, remainingSeconds, useJob, useJobs, useNow, type PhaseKey } from './jobs'
 import { fmtClock, fmtGb, fmtLeft } from './time'
 
 interface Props {
@@ -85,6 +85,7 @@ export function JobPhases({ jobId, modelName, modelGb, expected, next }: Props) 
       <>
         {t('Rechnet', 'Computing')}
         {job.step && phase === 'run' && job.step.pass && <> · {t(`Durchgang ${job.step.pass.n} von ${job.step.pass.of}`, `pass ${job.step.pass.n} of ${job.step.pass.of}`)}</>}
+        {job.step && phase === 'run' && decoding(job.stage) && <> · {t('Bilder dekodieren', 'decoding the frames')}</>}
         {job.step && phase === 'run' && <> · {t(`Schritt ${job.step.n} von ${job.step.of}`, `step ${job.step.n} of ${job.step.of}`)}</>}
         {phase === 'run' && <div className="flow-bar"><i style={{ width: `${pct}%` }} /></div>}
       </>

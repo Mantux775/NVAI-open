@@ -140,7 +140,7 @@ async def _put(conn: Any, files: dict[str, bytes]) -> None:
 _STATE = r'''
 cd "$HOME/nvai-remote" 2>/dev/null || exit 0
 echo "step=$(cat setup.step 2>/dev/null)"; echo "failed=$(cat setup.failed 2>/dev/null)"
-echo "alive=$(kill -0 "$(cat setup.pid 2>/dev/null)" 2>/dev/null && echo 1)"
+p="$(cat setup.pid 2>/dev/null)"; echo "alive=$([ -n "$p" ] && kill -0 "$p" 2>/dev/null && echo 1)"
 echo "mb=$(du -sm cache 2>/dev/null | cut -f1)"; echo "setup=$(cat setup.json 2>/dev/null | tr -d '\n')"
 '''
 

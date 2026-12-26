@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type AudioMarker, type AudioProject, type AudioTrack, type TranscriptDoc } from '../api'
 import { fmtClock } from '../audio/Timeline'
-import { decimal, getLang, t } from '../i18n'
+import { decimal, getLang, t, locale } from '../i18n'
 import { isReview } from '../review/mode'
 import { logEntry, reviewPackage } from '../review/local'
 import { saveFile, saveText } from '../review/save'
@@ -246,7 +246,7 @@ export function ExportPanel({ proj, tracks, doc, markers, selection, view, lanes
   const [pkgImages, setPkgImages] = useState(true)
   const [pkgVideo, setPkgVideo] = useState(false)
   const [pkgOrig, setPkgOrig] = useState<string[]>([])
-  const gb = (bytes: number) => `${(bytes / 1024 ** 3).toLocaleString(undefined, { maximumFractionDigits: 1 })} GB`
+  const gb = (bytes: number) => `${(bytes / 1024 ** 3).toLocaleString(locale(), { maximumFractionDigits: 1 })} GB`
   const pkgSize = est ? est.base + (pkgImages ? est.images : 0) + (pkgVideo ? est.video : 0) + pkgOrig.reduce((s, id) => s + (est.originals[id] ?? 0), 0) : 0
   return (
     <div className={`fx-export${compact ? ' compact' : ''}`}>

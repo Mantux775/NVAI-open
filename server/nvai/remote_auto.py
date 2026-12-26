@@ -189,7 +189,7 @@ async def _models(run: _Run) -> None:
             share, head = float(entry.get("size_gb") or 1), f"{i + 1}/{len(todo)} {registry.display_name(entry)}"
             waiting = next((j for j in db.list_jobs(limit=1000, kind="download", active=True) if j.status in ("queued", "running")
                             and j.params.get("server_id") == run.server_id and (j.params.get("entry") or {}).get("id") == entry["id"]), None)
-            job = waiting or await jobs.submit("download", {"entry": entry, "name": entry["name"], "clean": False})
+            job = waiting or await jobs.submit("download", {"entry": entry, "name": registry.display_name(entry), "clean": False})
             await _wait(run, job.id, lambda f, s, before=before, share=share, head=head: run.say((before + share * f) / whole, f"{head} · {s}" if s else head))
             before += share
 

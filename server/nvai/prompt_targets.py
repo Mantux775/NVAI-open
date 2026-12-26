@@ -24,7 +24,7 @@ from __future__ import annotations
 import re
 
 TARGETS = ("image", "video", "video_sound", "video_multishot", "video_start", "scene", "scene_silent", "sfx", "music",
-           "music_sa3", "3d", "translate", "storyboard", "social", "minimax", "describe", "style")
+           "music_sa3", "3d", "translate", "storyboard", "outline", "social", "social_translate", "minimax", "describe", "style")
 # Diese Ziele schreibt ein unverändertes Sprachmodell statt des Upsamplers, wenn eins geladen ist (jobs.text_writer)
 PLAIN = ("scene", "scene_silent", "video", "video_sound", "video_multishot", "video_start")
 # „music“ gehörte zu einem am 26.10.2026 entfernten Modell; es bleibt für ältere Clients und meint jetzt Stable Audio 3
@@ -108,11 +108,22 @@ SYSTEM: dict[str, str] = {
     "scene_silent": _scene_system(False),
     # Social-Paket (seit 1.9.1): Begleittext für TikTok, Instagram und Facebook in der gewünschten Sprache
     "social": (
-        "You write the post text for a short video on TikTok, Instagram and Facebook. You get the language, the "
-        "title and what happens in the video. Write in that language only. First a hook line of at most 12 words "
-        "that makes people stop scrolling, then one or two short sentences about the video, then one line of 4 to 6 "
-        "hashtags that fit the video (words joined, each starting with #). Describe only what the video shows; no "
-        "invented facts, no links, no emojis, no quotation marks, no heading. Output only the post text."
+        # Seit 1.12.1 mit Beispiel in der Nachricht (studio.social_message) und vom unveränderten Modell geschrieben: Der auf
+        # Bildbeschreibungen feinjustierte Upsampler erzählte jede Szene nach, samt Kleidung und Licht
+        "You write the text that stands under a short video on TikTok, Instagram and Facebook, the way a friendly person "
+        "writes who made the video. You get the language, the title and the story. The story is background for you: never "
+        "retell it scene by scene, never describe clothes, colors, furniture, light, camera or art style, never mention how "
+        "long the video is or that it is a video, and never give away the end.\n"
+        "Output exactly three lines and nothing else:\n"
+        "line 1: a hook of at most 10 words, a question or a small surprise from this story that makes people want to see more\n"
+        "line 2: one or two short, simple sentences, together at most 25 words\n"
+        "line 3: 4 to 6 hashtags that fit the story, words joined, each starting with #\n"
+        "Write in the requested language only. Invent no facts and no names; no links, no emojis, no quotation marks, no labels."
+    ),
+    "social_translate": (
+        "You translate a short social media post. Write it the way a native speaker would say it to friends: natural, simple and "
+        "correct, not word for word. Keep the meaning, the three lines and their order: hook, one or two short sentences, "
+        "hashtags. Translate the hashtags too, words joined, each starting with #. Output only the translated post, nothing else."
     ),
     "image": (
         "You turn a short idea into a prompt for a text-to-image model that reads full "
@@ -285,6 +296,26 @@ SYSTEM["storyboard"] = (
     "nobody speaks. Use the separator | only between these four parts."
 )
 
+# Szenen vorschlagen (seit 1.12.1, wizard.outline_message): Der Nutzer liest und ändert die Sätze, deshalb schlicht und in
+# seiner Sprache; Ausschnitt, Ort, Licht und Kamera setzt der Assistent selbst davor
+SYSTEM["outline"] = (
+    "You help someone who has an idea for a short film but no plan. You suggest what is seen in each scene, in plain "
+    "words that the person reads and changes. Write in the language of the idea. Tell one small story that belongs to the "
+    "idea, with a beginning, a middle and an end; keep every detail the idea gives and add only what the story needs. "
+    "One scene is one shot of a few seconds in which one clear thing happens that a camera can see. It becomes a moving "
+    "picture: say with a strong verb what the main character or thing does and how it moves the whole time, never only that "
+    "it stands, sits, lies, rests, waits or leaves, and let one small thing around it move too (steam, leaves, waves, a "
+    "curtain, sparks of light). Every scene is painted "
+    "on its own by someone who does not know the others. So decide once how the main character or thing looks (size, color, "
+    "material, in three to six words) and repeat exactly these words in every scene, never only he, she or it; people whose "
+    "names the request lists are known already, for them the name alone is enough. And say in every scene the time of day and "
+    "where it happens: the new place as soon as the story has moved on. Say only what can be seen: no feelings that nobody "
+    "can see, no camera words, no art style, no sounds, no lettering, nothing that is missing.\n"
+    "Output exactly one line per scene and nothing else. A line has three parts with | between them: the framing (wide, "
+    "medium, close, detail or behind), what is seen (one or two short sentences, together at most 40 words, without any "
+    "spoken words), and the spoken words as the request says, or -."
+)
+
 # Charakterkarten (seit 1.9.16): ein Foto bzw. einen Zeichenstil in Worte fassen. Ein Stilbild als zweite Referenz neben
 # dem Foto gab bei FLUX 3 die Person des Stilbilds statt der eigenen (2 von 2, 23.12.2026); als Text überträgt sich nur der
 # Stil. „Was fehlt, nicht nennen“: sonst malt das Bildmodell es dazu (styles.LIKENESS)
@@ -324,7 +355,7 @@ def variant(target: str, images: int) -> str:
 
 # Sanktion wiederholter Wörter: Für ein Drehbuch schädlich, es wiederholt Form („| NEW |“) und die Merkmale der Figuren
 # in jeder Zeile (sonst wechselten Haare und Kleidung von Clip zu Clip)
-PRESENCE = {"storyboard": 0.0, "scene": 0.0, "scene_silent": 0.0}
+PRESENCE = {"storyboard": 0.0, "outline": 0.0, "social": 0.0, "social_translate": 0.0, "scene": 0.0, "scene_silent": 0.0}
 
 
 # Das feinjustierte Modell neigt zu langen Bildbeschreibungen; die Form steht deshalb
@@ -526,8 +557,8 @@ def _scene_user(target: str, idea: str, people: str, plain: bool) -> str:
 
 
 def user_text(target: str, prompt: str, style: str = "", people: str = "", plain: bool = False) -> str:
-    if target in ("storyboard", "social"):
-        return prompt.strip()  # scenario.compose bzw. studio.social_message baut die ganze Nachricht
+    if target in ("storyboard", "outline", "social", "social_translate"):
+        return prompt.strip()  # scenario.compose, wizard.outline_message bzw. studio.social_message baut die ganze Nachricht
     if target == "translate":
         return f"Text:\n{prompt.strip()}\nOutput only the English translation."
     if target == "describe":
@@ -754,9 +785,14 @@ _SOCIAL_LABEL = re.compile(
     r"\s*[:：]\s*", re.I)
 
 
+_TAG = re.compile(r"#[^\s#.,;:!?…、。，！？]+")
+_SOCIAL_MOST = 320  # Zeichen ohne Hashtags: mehr liest unter einem kurzen Video niemand
+
+
 def social(text: str) -> str:
     """Begleittext aufräumen: Überschrift, vorangestellte Etiketten („Hook:“, auch übersetzt), Anführungszeichen und
-    Markdown weg, Leerzeilen zusammen, höchstens 2200 Zeichen (Grenze von TikTok und Instagram)."""
+    Markdown weg, Leerzeilen zusammen, höchstens 2200 Zeichen (Grenze von TikTok und Instagram). Seit 1.12.1 stehen die
+    Hashtags immer in einer eigenen letzten Zeile (höchstens sechs), und ein zu langer Text endet nach ganzen Sätzen."""
     lines = []
     for line in text.replace("\r", "").split("\n"):
         x = line.strip().strip("*").strip()
@@ -766,7 +802,25 @@ def social(text: str) -> str:
         if len(x) > 1 and x[0] == x[-1] and x[0] in "\"'“”":
             x = x[1:-1].strip()
         lines.append(x)
-    return "\n".join(lines)[:2200].strip()
+    body: list[str] = []
+    tags: list[str] = []
+    for x in lines:
+        found = _TAG.findall(x)
+        if len(found) > 1 or x.startswith("#"):
+            tags += found
+            x = re.sub(r"\b(?:use|with|and|hashtags?|tags?)\W*$", "", x[:x.index("#")], flags=re.I).strip(" :-–")
+        if x:
+            body.append(x)
+    if sum(len(x) for x in body) > _SOCIAL_MOST:
+        kept, length = [], 0
+        for i, s in enumerate(s for x in body for s in re.split(r"(?<=[.!?…。！？])\s*(?=\S)", x)):
+            if i > 1 and length + len(s) > _SOCIAL_MOST:
+                break
+            kept.append(s)
+            length += len(s)
+        body = [kept[0], " ".join(kept[1:])] if len(kept) > 1 else kept
+    line = " ".join(list(dict.fromkeys(tags))[:6])
+    return "\n".join([*body, line] if line else body)[:2200].strip()
 
 
 def minimax_fields(text: str) -> str:
@@ -920,11 +974,11 @@ def _cleaned(target: str, text: str, idea: str = "", plain: bool = False, people
     haelt die Laenge selbst ein und wird nicht gekuerzt."""
     if target in ("scene", "scene_silent"):
         return scene_text(text, idea, target == "scene", people)
-    if target == "storyboard":
-        return text.strip()  # scenario.parse liest die Zeilen selbst
+    if target in ("storyboard", "outline"):
+        return text.strip()  # scenario.parse bzw. wizard.outline_scenes liest die Zeilen selbst
     if target.startswith("minimax"):
         return minimax_fields(text)
-    if target == "social":
+    if target in ("social", "social_translate"):
         return social(text)
     out = text.strip()
     for prefix in ("Prompt:", "Tags:", "Output:"):

@@ -283,8 +283,7 @@ def restore() -> None:
 
 
 async def shutdown() -> None:
-    """Beim Beenden von NVAI-open: den Server einfrieren, wenn der Nutzer das so eingestellt hat, sonst ComfyUI dort beenden;
-    dann die Verbindungen schließen."""
+    """Beim Beenden von NVAI-open: ComfyUI auf dem Server beenden und die Verbindungen schließen. Der Server selbst läuft weiter."""
     await remote_watch.shutdown()
     far = comfy.main()
     if isinstance(far, RemoteBackend):

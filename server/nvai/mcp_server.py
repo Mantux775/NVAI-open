@@ -74,6 +74,9 @@ Face license and token.
 Say so before you use them; only the user ticks that box.
 - Commercial use: FLUX 3 below US$5M annual revenue, LTX-2.5 US$10M, Krea 2 and Stable Audio US$1M. Free: Qwen-Image-2512, \
 MOSS-Image, Wan, TripoSG, TRELLIS.2. list_models shows license and commercial_ok.
+- A rented server (health().remote) is the user's: only they rent, freeze or delete it, and it costs money until they freeze \
+it. Its provider has rules (Trooper.AI: three starts within three hours, then twelve hours blocked; no port scans; no \
+deleting to get around a block). Run your jobs there in one go; read guide('remote_gpu') first.
 - Voices and faces of real people only with their consent.
 - Deleting, clearing the history and exporting only when the user asks.
 """
@@ -918,9 +921,13 @@ async def health() -> dict[str, Any]:
     'remote' (since 1.12.0): not null = images, videos and music compute on a server the user rents by the hour (name,
     connected, asleep); hardware, gpu_now and list_models then mean that server, and gpu_busy does not hold jobs back.
     asleep=true: it is frozen, the next job starts it by itself (a good two minutes more, not an error). Voices, singing,
-    talking photo, 3D and export stay on this PC. The server costs money as long as it runs: remind the user when the work
-    is done, unless they let NVAI-open freeze it. Only the user registers, switches, freezes or removes it (Models >
-    Remote GPU). Pictures and voices of other people go there only with their consent."""
+    talking photo, 3D and export stay on this PC, music too while the server has no audio model. The server costs money as
+    long as it runs, and NVAI-open never freezes it by itself (since 1.12.1): tell the user when the work is done. Only the
+    user rents, registers, switches, freezes or deletes it (Models > Remote GPU). Providers have rules, read
+    guide("remote_gpu") before your first job there: Trooper.AI blocks a server for twelve hours after three starts within
+    three hours, forbids port scans, and may suspend accounts that delete or reset servers often. So collect the jobs and
+    run them in one go, never start or freeze it to try something out, and after a refused start compute on this PC instead
+    of asking again. Pictures and voices of other people go there only with their consent."""
     async with await _client() as c:
         out = (await c.get("/api/health", params={"gpu": 1}, timeout=40.0)).json()
         try:
@@ -1963,6 +1970,7 @@ async def recompute_face(
     seed: int | None = None,
     method: str = "photo",
     region: str = "auto",
+    drawn: bool | None = None,
     wait: bool = True,
     ignore_busy_gpu: bool = False,
 ) -> dict[str, Any]:
@@ -1998,10 +2006,12 @@ async def recompute_face(
         project_id: A Studio project: the result goes into its folder.
         method: "photo" (FLUX 3 from the photo, default) or "video" (LTX-2.5 with the clip's sound, videos only).
         region: With method="video": "auto", "mouth" or "face".
+        drawn: True for a drawn or animated character: the face stays in the style of the picture instead of becoming
+            photographic. None = recognized by its card or prompt.
         wait: False returns the job_id at once; then job_status(job_id, wait_s=600).
     """
     payload = {"asset_id": asset_id, "reference_asset_id": reference_asset_id, "face_index": face_index,
-               "face_from_left": face_from_left,
+               "face_from_left": face_from_left, "drawn": drawn,
                "project_id": project_id, "seed": seed, "method": method, "region": region}
     return await _generate("/api/generate/face-fix", payload, ctx, wait=wait, ignore_busy_gpu=ignore_busy_gpu)
 
@@ -2345,7 +2355,8 @@ async def generate_audio(
     """Generates audio locally on the GPU and returns the file paths.
 
     Depending on the active model: Stable Audio Open for sound effects and ambience
-    (describe the sound, e.g. "footsteps on gravel, close mic"), stable-audio-3-medium for
+    (describe the sound, what touches what and how it was recorded, e.g. "footsteps on gravel, close mic"; it
+    cannot count, so make several versions and let the user listen), stable-audio-3-medium for
     instrumental music up to 5 minutes (no vocals; one sentence: genre with main instruments,
     layers and percussion creating a mood, then "BPM: 100."; the length is added). NVAI-open
     has no model that sings: for a music video the user brings the song (studio_song).
@@ -3016,7 +3027,8 @@ GUIDE_TOPICS: dict[str, tuple[str, ...]] = {
     "audio": ("Audio",),
     "photos": ("Old photos: restore, colorize, sharpen",),
     "3d": ("Image to 3D",),
-    "hardware": ("VRAM: one card, one model",),
+    "hardware": ("VRAM: one card, one model", "Remote GPU: a rented server computes"),
+    "remote_gpu": ("Remote GPU: a rented server computes",),
     "licenses": ("Licenses",),
     "errors": ("Reading errors correctly",),
 }
@@ -3046,11 +3058,12 @@ async def guide(topic: str = "studio") -> dict[str, Any]:
     measured times and licenses, one page. Read guide("studio") and guide("video") before you build a Studio project from an
     idea, guide("images") before start images or other pictures, guide("settings") for the measured settings at a
     glance, guide("best") for the best settings by task (images, video, sound, Studio, hardware) in short tables,
-    guide("minimax") before a MiniMax H3 clip (what it is good for, its prompt format, measured settings and times).
+    guide("minimax") before a MiniMax H3 clip (what it is good for, its prompt format, measured settings and times),
+    guide("remote_gpu") before your first job on a rented server (its provider has rules that can cost the user the account).
 
     Args:
         topic: overview, studio, music_video, greenscreen, minimax, video, images, settings, best, workflow, audio, photos, 3d,
-            hardware, licenses, errors; "topics" lists them with their headings. music_video is the whole recipe for a
+            hardware, remote_gpu, licenses, errors; "topics" lists them with their headings. music_video is the whole recipe for a
             music video to the user's own song (lip sync, backing track, bar grid, eyes), with the MCP calls;
             greenscreen the settings and tips for keying people filmed in front of green.
     """
@@ -3819,11 +3832,11 @@ async def studio_reformat(project_id: str, format: str = "9:16", name: str = "",
     """Version of an approved Studio project in another aspect ratio (since 1.9.5): "9:16" (Shorts, Reels, TikTok),
     "4:5", "1:1" or "16:9". Copies the character cards, the scenes (timing, prompts, settings, ♪ To the song), the
     sound, the texts and the markers into a new project; every video scene gets a crop of its approved picture (the
-    start image of its chosen take) as its new start image, sharpened and enlarged with SeedVR2, and stills get the crop
-    as their take. Nothing is invented: new start images in the other format made the vehicles up anew and extending
+    start image of its chosen take) as its new start image, sharpened and enlarged with SeedVR2 (an end image is cut at
+    the same place), and stills get the crop as their take. Nothing is invented: new start images in the other format made the vehicles up anew and extending
     repeated the subject. It renders no videos. Check every crop with view_asset before you generate: the scene's
     params.reframe.cut says when a face or a busy edge sits on the border or no face is whole in the crop (the video
-    model invents what is cut off as soon as it moves in). Move such a crop with scene_id and center (0 = left or top,
+    model invents what is cut off as soon as it moves in); params.reframe.end.cut says it for the end image. Move such a crop with scene_id and center (0 = left or top,
     1 = right or bottom; leave center empty to let the Studio choose again). wait=True waits until all crops are in
     (a few seconds per scene).
 
@@ -3853,7 +3866,8 @@ async def studio_reformat(project_id: str, format: str = "9:16", name: str = "",
                 break
             proj = pr.json()
             scenes = [s for s in proj["scenes"] if s.get("lane") == "video"]
-            pending = [i for i in ((s.get("params") or {}).get("reframe") or {} for s in scenes)
+            infos = [(s.get("params") or {}).get("reframe") or {} for s in scenes]
+            pending = [i for x in infos for i in (x, x.get("end") or {})
                        if i.get("job") and not i.get("sharp") and not i.get("unsharp")]
             if (proj.get("reformat_of") or {}).get("crops_done") and not pending:
                 break
@@ -3862,7 +3876,10 @@ async def studio_reformat(project_id: str, format: str = "9:16", name: str = "",
             info = (s.get("params") or {}).get("reframe") or {}
             rows.append({"scene_id": s["id"], "title": s.get("title", "")[:60],
                          "image": (s.get("params") or {}).get("image_asset_id") or s.get("take"),
-                         "cut": {k: v for k, v in (info.get("cut") or {}).items() if v}, "error": info.get("error"),
+                         **({"end_image": s["params"]["end_image_asset_id"]} if (s.get("params") or {}).get("end_image_asset_id") else {}),
+                         "cut": {k: v for k, v in (info.get("cut") or {}).items() if v},
+                         **({"end_cut": c} if (c := {k: v for k, v in ((info.get("end") or {}).get("cut") or {}).items() if v}) else {}),
+                         "error": info.get("error"),
                          "skipped": bool(info.get("skipped")) or not info,
                          **({"not_sharpened": info["unsharp"]} if info.get("unsharp") else {})})
         return {"ok": True, **made, "scenes": rows,

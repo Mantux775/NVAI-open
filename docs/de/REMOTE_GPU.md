@@ -76,7 +76,9 @@ Niemand davon sponsert NVAI-open, und das hier ist eine Orientierung, keine Gara
 ![Was möchtest du auf dem Server machen? Vorhaben mit Modell, Größe und Zeit, darunter der Knopf „Alles automatisch einrichten“](../images/remote-gpu-setup-de.jpg)
 
 Danach arbeitest du wie gewohnt, beim Generieren und im Studio. Damit du immer siehst, wo etwas rechnet, tragen das Projekt, das
-Modell jeder Szene, die Modellwahl beim Generieren und fertige Clips die Marke **Remote: Name deines Servers**.
+Modell jeder Szene, die Modellwahl beim Generieren und fertige Clips die Marke **Remote: Name deines Servers**. Nennt ein Projekt ein
+Modell in einer Fassung, die der Server nicht hat, zum Beispiel NVFP4 für deine RTX 50, während dort INT8 liegt, nimmt die Szene
+die Fassung auf dem Server und sagt es dazu.
 
 ![Das Menü der Speicher-Anzeige mit der Auswahl](../images/remote-gpu-menu-de.jpg)
 
@@ -114,6 +116,9 @@ CUDA 13.0.)
 |---|---|
 | Bilder und Startbilder, Videos mit Ton, Menschen, die eine Aufnahme sprechen (LongCat), Musik und Geräusche | Stimmen, Gesang, sprechendes Foto, 3D-Modelle, Schnitt und Export, LoRA-Training, Ton-Werkzeuge |
 
+Musik und Geräusche brauchen ein Tonmodell auf dem Server. Solange dort keins liegt, auf deinem PC aber schon, rechnen sie auf
+deinem PC; das dauert dort nur Sekunden.
+
 Für einen Auftrag kopiert NVAI-open die nötigen Dateien auf den Server, holt das Ergebnis und löscht dort beides. Es bleiben nur
 ComfyUI und die Modelle. Die Verbindung ist verschlüsselt (SSH).
 
@@ -147,21 +152,40 @@ bei dir:
 
 ## Was es kostet
 
-Der Server kostet, solange er läuft, auch wenn nichts rechnet. NVAI-open hilft dir, das klein zu halten:
+Der Server kostet, solange er läuft, auch wenn nichts rechnet. NVAI-open friert ihn nie von selbst ein und hält ihn nicht an, auch
+nicht, wenn du es beendest. Es hilft dir, den Überblick zu behalten:
 
-- **Es erinnert dich.** Hat dort 20 Minuten nichts gerechnet, steht das oben, mit dem, was die Zeit gekostet hat.
-- **Es friert den Server von selbst ein und startet ihn wieder,** bisher bei Trooper.AI. Unter **Kosten im Griff** einmal deinen
-  API-Schlüssel eintragen (READ + WRITE, der Link zum Erstellen steht daneben). Nach 45 Minuten ohne Arbeit und beim Beenden von
-  NVAI-open wird der Server eingefroren, der nächste Auftrag startet ihn wieder; das dauert gut zwei Minuten. Vor dem Einfrieren
-  sieht NVAI-open nach, ob dort noch etwas anderes rechnet. Es mietet und kündigt mit dem Schlüssel nichts.
+- **Es erinnert dich.** Hat dort 20 Minuten nichts gerechnet, steht oben ein Balken, mit den Kosten dieser Zeit. Beendest du
+  NVAI-open, während der Server läuft, sagt dir das auch eine Meldung.
+- **Du frierst ihn mit einem Klick ein,** bisher bei Trooper.AI. Unter **Kosten im Griff** einmal deinen API-Schlüssel eintragen
+  (READ + WRITE, der Link zum Erstellen steht daneben). Danach findest du dort **Jetzt einfrieren** und **Starten**. Einen
+  eingefrorenen Server startet der nächste Auftrag von selbst, das dauert gut zwei Minuten. NVAI-open mietet und kündigt mit dem
+  Schlüssel nichts.
 - **Bei anderen Anbietern** hältst du ihn dort an; kennt NVAI-open den Anbieter, steht der Link unter **Server**.
 
-![Kosten im Griff: nach 45 Minuten ohne Arbeit einfrieren, mit dem nächsten Auftrag starten](../images/remote-gpu-costs-de.jpg)
+![Kosten im Griff: die Erinnerung, der Start für einen Auftrag, die Regeln des Anbieters und der Knopf zum Einfrieren](../images/remote-gpu-costs-de.jpg)
 
 Viele berechnen auch einen angehaltenen Server, weil deine Daten auf der Platte bleiben. Brauchst du ihn nur ab und zu, sieh dir
-diesen Preis zuerst an. Nach dem Einfrieren lässt Trooper.AI einen Server etwa 15 Minuten ruhen, bevor er wieder startet; ein
-Auftrag dorthin wartet von selbst so lange. Ein eingefrorener Server gibt außerdem seine Karte zurück: Ist beim Starten keine
-frei, dauert es länger. Beende NVAI-open, bevor du den PC ausschaltest, und sieh nach einem Absturz beim Anbieter nach.
+diesen Preis zuerst an. Ein eingefrorener Server gibt außerdem seine Karte zurück: Ist beim Starten keine frei, dauert es länger.
+
+## Jeder Anbieter hat Regeln
+
+Lies die Bedingungen deines Anbieters, bevor du mietest, und halte dich daran. Sonst kann er deinen Server oder sogar dein Konto
+sperren. Das haben wir bei Trooper.AI gelernt:
+
+- **Nicht ständig einfrieren und starten.** Nach drei Starts in drei Stunden oder neun in zwölf lässt sich der Server zwölf Stunden
+  lang nicht auftauen. In der Dokumentation steht das nicht, wir sind bei eigenen Tests hineingelaufen. Sammle also deine Arbeit,
+  erledige sie in einem Zug und friere den Server erst ein, wenn du wirklich fertig bist. In einer kurzen Pause lass ihn laufen.
+- **Nach dem Einfrieren ruht er etwa 15 Minuten.** Ein Auftrag dorthin wartet von selbst so lange.
+- **Keine Port-Scans und kein Abklopfen der Technik des Anbieters.** Beides verbieten die
+  [Bedingungen](https://www.trooper.ai/terms) (4.3 bis 4.6). NVAI-open sieht sich nur deine eigenen Programme auf dem Server an, über
+  deinen eigenen Zugang und nie von außen.
+- **Lösche den Server nicht, um eine Sperre zu umgehen.** Wer Server oft löscht oder zurücksetzt, bei dem kann der Anbieter annehmen,
+  dass er seine Technik ausforscht, und das kann dich dein Konto kosten. Deine Modelle wären außerdem weg.
+
+NVAI-open zählt die Starts mit, die es sieht, warnt dich, bevor es eng wird, und sagt dir, wenn ein Start gesperrt ist und ab wann es
+wieder geht. Solange fragt es nicht weiter nach. Bis dahin rechnet deine eigene Karte: oben in der Speicheranzeige **Dieser PC**
+wählen. KI-Agenten, die mit NVAI-open arbeiten, bekommen diese Regeln auch.
 
 ## Wenn sich etwas ändert
 

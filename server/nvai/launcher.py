@@ -171,7 +171,16 @@ def start(open_browser: bool) -> int:
     return 0
 
 
-def stop() -> int:
+def _rented(port: int) -> str:
+    """Name des gemieteten Servers, der gerade läuft, sonst leer. NVAI-open friert ihn nicht ein, er kostet also weiter."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/remote", timeout=3) as r:
+            return next((str(s["name"]) for s in json.load(r).get("servers") or [] if s.get("up") and s.get("remind")), "")
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
+def stop(restart: bool = False) -> int:
     _, port = _environment()
     info = _version(port)
     if info is None:
@@ -182,6 +191,7 @@ def stop() -> int:
         _message(_foreign_nvai(port) + _t("\nEs wurde nicht beendet.", "\nIt was not stopped."),
                  error=False)
         return 1
+    rented = "" if restart or _QUIET else _rented(port)
     req = urllib.request.Request(f"http://127.0.0.1:{port}/api/shutdown", method="POST")
     try:
         urllib.request.urlopen(req, timeout=5).close()
@@ -191,6 +201,11 @@ def stop() -> int:
     deadline = time.monotonic() + 30
     while _port_busy(port) and time.monotonic() < deadline:
         time.sleep(0.5)
+    if rented:
+        _message(_t(f"NVAI-open ist beendet. Dein gemieteter Server „{rented}“ läuft weiter und kostet, bis du ihn beim Anbieter "
+                    "einfrierst oder anhältst.",
+                    f"NVAI-open has stopped. Your rented server “{rented}” keeps running and costing money until you freeze or stop "
+                    "it at the provider."), error=False)
     return 0
 
 
@@ -201,7 +216,7 @@ def main(argv: list[str]) -> int:
         return stop()
     if "--restart" in argv:
         # Neue Ordner aus der Registry gelten erst fuer einen neu gestarteten Server.
-        result = stop()
+        result = stop(restart=True)
         return result or start(open_browser=False)
     return start(open_browser="--open" in argv)
 

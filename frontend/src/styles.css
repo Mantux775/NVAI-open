@@ -916,12 +916,18 @@ kbd {
 .ra-result ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 13px; line-height: 1.45; }
 .ra-done .btn { align-self: flex-start; }
 .ra-power[open] { display: flex; flex-direction: column; gap: 9px; }
+/* Chrome legt den Inhalt eines <details> in einen eigenen Kasten: Ohne diese Zeile rückte dort alles dicht zusammen, und ein Hinweis
+   lag über den Knöpfen */
+.ra-power[open]::details-content { display: flex; flex-direction: column; gap: 9px; }
 .ra-power summary .muted { font-weight: 400; }
 .ra-power p { margin: 0 !important; line-height: 1.45; }
 .ra-power .check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
 .ra-power .ns { max-width: 460px; }
 .remote-card > .link-btn { align-self: flex-start; }
 div.ra-power { display: flex; flex-direction: column; gap: 5px; }
+.ra-rules { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; line-height: 1.45; }
+.ra-rules ul { margin: 4px 0 6px; padding-left: 18px; }
+.ra-rules li + li { margin-top: 3px; }
 .ra-key { display: flex; gap: 8px; align-items: center; }
 .ra-key input { flex: 1; min-width: 0; }
 .remote-idle { gap: 10px; }
@@ -1262,7 +1268,8 @@ div.ra-power { display: flex; flex-direction: column; gap: 5px; }
 /* Erzeugen neben „Übernehmen“: Balken der Szene, die gerade rechnet, fertig/gesamt, Abbrechen (Nutzer 31.10.2026) */
 /* Breite: Umgebrochen wird erst, wenn auch die kurze Fassung (Prozent, fertig/gesamt, ✕) nicht mehr passt; der Name füllt nur den freien
    Platz (bis 1.9.16 brach die Leiste mit laufenden Aufträgen selbst bei 1536 px um) */
-.st-gen { display: inline-flex; align-items: center; gap: 6px; padding: 1px 2px 1px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); font-size: 12px; flex: 1000 1 132px; min-width: 0; max-width: 360px; }
+/* So hoch wie die Knöpfe daneben: sonst rutschte beim Start eines Auftrags das ganze Studio 4 px nach unten */
+.st-gen { box-sizing: border-box; height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 1px 2px 1px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); font-size: 12px; flex: 1000 1 132px; min-width: 0; max-width: 360px; }
 .st-gen-bar { width: 64px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; flex: 0 0 auto; }
 .st-gen-bar > span { display: block; height: 100%; background: var(--accent); transition: width .3s; }
 /* Laufender Export (seit 1.11.0): Die Pille selbst ist der Balken, darin Prozent, Restzeit und Status. So passt er auch in
@@ -1278,7 +1285,7 @@ div.ra-power { display: flex; flex-direction: column; gap: 5px; }
 .st-gen-text { flex: 1 1 auto; }
 .st-gen-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .st-gen-num { flex: 0 0 auto; }
-.st-gen-cancel { border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.st-gen .st-gen-cancel { box-sizing: border-box; height: 24px; min-height: 0; border-radius: 999px; padding: 0 9px; white-space: nowrap; }
 .st-gen-cancel:hover { color: var(--danger); }
 .st-gen-cancel.armed { color: #2a0a0a; background: var(--danger); }
 .st-export.done a { color: var(--accent); }
@@ -1780,6 +1787,7 @@ label.check + .flow-need { margin-top: 8px; }
 .wz-table th { color: var(--muted); font-size: 12px; font-weight: 500; }
 .wz-table tfoot td { font-weight: 600; border-bottom: 0; }
 .wz-table .wz-time { white-space: nowrap; text-align: right; }
+.wz-table tbody td:first-child { white-space: nowrap; }
 .wz-board { display: flex; flex-direction: column; gap: 8px; }
 .wz-board-row { display: flex; align-items: center; gap: 10px; }
 .wz-board-num { flex: 0 0 auto; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line); font-size: 12px; }
@@ -1877,6 +1885,9 @@ label.check + .flow-need { margin-top: 8px; }
 .cv-origin .btn { flex: none; }
 .wz-photo img { display: block; max-height: 140px; max-width: 100%; border-radius: 8px; border: 1px solid var(--line); }
 .wz-coach { position: fixed; right: 18px; bottom: 18px; z-index: 80; width: min(360px, calc(100vw - 36px)); padding: 12px 14px; background: var(--panel); border: 1px solid rgba(118, 185, 0, .5); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); font-size: 13px; }
+/* Rechnet etwas, liegt dort auch die Auftragsliste (flow.css): die Karte rückt daneben, auf schmalen Fenstern darüber */
+body:has(.flow-dock) .wz-coach { right: 408px; }
+@media (max-width: 800px) { body:has(.flow-dock) .wz-coach { right: 18px; bottom: calc(var(--dock-h, 0px) + 10px); } }
 .wz-coach-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
 .wz-coach ol { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 20px; }
 .wz-coach li.now { color: var(--accent); }

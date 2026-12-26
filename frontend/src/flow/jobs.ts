@@ -70,6 +70,12 @@ export function stepOf(stage: string): { n: number; of: number; pass?: { n: numb
   return pass ? { n, of, pass } : { n, of }
 }
 
+/** Nach dem letzten Durchgang: Die Bilder werden dekodiert. Der Server schreibt es seit 1.12.1 in die Stufe, in der Sprache
+ *  des Auftrags (de, en, zh, fr, tr) */
+export function decoding(stage: string): boolean {
+  return /^(Bilder dekodieren|Decoding the frames|解码画面|Décodage des images|Kareler çözülüyor)/.test(stage || '')
+}
+
 function lastPhase(j: TrackedJob): PhaseKey | null {
   return j.marks.length ? j.marks[j.marks.length - 1].key : null
 }
@@ -93,9 +99,15 @@ function fromJob(job: Job, partial: boolean): TrackedJob {
     ...job,
     marks: key ? [{ key, at: key === 'queue' ? job.created_at * 1000 : now, stage: job.stage }] : [],
     step: stepOf(job.stage),
-    runFrom: null,
+    runFrom: key === 'run' ? sinceStart(job) : null,
     partial,
   }
+}
+
+/** Ein Auftrag, der beim Laden der Seite schon rechnete: Sein Beginn steht in der Liste. Bis 1.12.0 zählte die Zeit ab dem
+ *  Laden, und bei 82 % stand noch die volle Dauer da. */
+function sinceStart(job: { started_at?: number | null }): { at: number; progress: number } | null {
+  return job.started_at ? { at: job.started_at * 1000, progress: 0 } : null
 }
 
 /** Downloads zeigt die Download-Leiste. Lief einer beim Laden der Seite schon, kam er über sein nächstes Ereignis doch
@@ -221,7 +233,7 @@ export function applyJobEvent(e: ServerEvent): void {
       marks,
       step: step ?? (key === 'run' ? known.step : null),
       // Erster Fortschritt beim Rechnen: ab hier gilt die Rate für die Restzeit
-      runFrom: key === 'run' && !known.runFrom ? { at: now, progress: e.progress } : known.runFrom,
+      runFrom: key === 'run' && !known.runFrom ? (known.partial && sinceStart(known)) || { at: now, progress: e.progress } : known.runFrom,
     }
   } else if (e.type === 'job.done') {
     next = { ...known, status: 'done', progress: 1, asset_ids: e.asset_ids, finished_at: now / 1000 }
@@ -348,7 +360,12 @@ export function remainingSeconds(j: TrackedJob, expected?: number | null, now = 
     const span = Math.max(0.01, 0.99 - from.progress)
     const frac = (j.progress - from.progress) / span
     const elapsed = (now - from.at) / 1000
-    if (frac >= 0.04 && elapsed >= 3) return Math.max(1, (elapsed * (1 - frac)) / frac)
+    if (frac >= 0.04 && elapsed >= 3) {
+      // Am Anfang sagt die gemessene Dauer mehr als die ersten Schritte (LTX-2.5: der erste Durchgang läuft in halber Größe)
+      const byRate = elapsed / frac
+      const weight = base ? Math.min(1, frac * 1.5) : 1
+      return Math.max(1, weight * byRate + (1 - weight) * (base ?? 0) - elapsed)
+    }
     if (base) return Math.max(1, base - elapsed)
     return null
   }
@@ -368,12 +385,15 @@ export function remainingSeconds(j: TrackedJob, expected?: number | null, now = 
   return base
 }
 
-/** Rendert jede Sekunde neu, solange `on` gilt (Restzeiten laufen herunter) */
+/** Rendert jede Sekunde neu, solange `on` gilt (Restzeiten laufen herunter). Alle zeigen dieselbe volle Sekunde (seit 1.12.1):
+ *  Mit einer eigenen Uhr je Anzeige standen beim Export „noch ≈ 15 s“ und „noch ≈ 10 s“ nebeneinander. */
 export function useNow(on: boolean, everyMs = 1000): number {
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(() => Math.floor(Date.now() / everyMs) * everyMs)
   useEffect(() => {
     if (!on) return
-    const timer = window.setInterval(() => setNow(Date.now()), everyMs)
+    const tick = () => setNow(Math.floor(Date.now() / everyMs) * everyMs)
+    tick()
+    const timer = window.setInterval(tick, everyMs / 5)
     return () => window.clearInterval(timer)
   }, [on, everyMs])
   return now

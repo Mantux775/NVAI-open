@@ -138,8 +138,8 @@ export function WhereChoice({ state, onSetup }: { state: RemoteState; onSetup?: 
       </div>
       {error && <span className="error small" role="alert">{error}</span>}
       {state.active && (
-        <span className="muted small">{t('Bilder, Videos und Musik rechnen dort. Stimmen, Gesang, 3D und der Schnitt bleiben auf diesem PC.',
-          'Images, videos and music compute there. Voices, singing, 3D and editing stay on this PC.')}</span>
+        <span className="muted small">{t('Bilder und Videos rechnen dort, Musik auch, sobald dort ein Tonmodell liegt. Stimmen, Gesang, 3D und der Schnitt bleiben auf diesem PC.',
+          'Images and videos compute there, music too once an audio model is there. Voices, singing, 3D and editing stay on this PC.')}</span>
       )}
     </div>
   )

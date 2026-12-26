@@ -71,7 +71,8 @@ you can prepare a project by hand, or load a package from your own Studio ("Impo
 `.\tutorial speak <folder> 3`, or choose another take in the Studio and run `speak` once more.
 
 **5. The clips.** `clips.py` says what is seen during each line. `line.at("write")` is the second at which the narrator says
-"write". `.\tutorial clips <folder> 3 --sheet` shows line 3 as a contact sheet within a second or two.
+"write". `.\tutorial clips <folder> 3 --sheet` shows line 3 as a contact sheet within a second or two. If the film itself should make a
+sound, a knock at the door for example: `c.sound(line.at("door"), "knock.wav", gain_db=-6)`.
 
 **6. The film.** `.\tutorial film <folder>` lays clips, voice, music and link into the edit, makes every line equally loud and exports.
 In the end it makes contact sheets of the whole film and of every joint. Look at them, and listen to the film once. If you change

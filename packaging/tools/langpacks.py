@@ -41,7 +41,10 @@ def frontend_strings() -> set[str]:
         out = Path(tmp) / "strings.json"
         subprocess.run(["node", str(ROOT / "frontend" / "scripts" / "langpack-strings.cjs"),
                         str(ROOT / "frontend" / "src"), str(out)], check=True)
-        return set(json.loads(out.read_text(encoding="utf-8"))["strings"])
+        found = set(json.loads(out.read_text(encoding="utf-8"))["strings"])
+    # Namen der Auftragsarten: Tabellen (deutsch, englisch), die erst beim Anzeigen durch t(de, en) gehen
+    kinds = (ROOT / "frontend" / "src" / "flow" / "jobKinds.ts").read_text(encoding="utf-8")
+    return found | {en for _, en in re.findall(r"^  \w+: \['([^']+)', '([^']+)'\],", kinds, re.M)}
 
 
 def _literal(node: ast.AST) -> str | None:

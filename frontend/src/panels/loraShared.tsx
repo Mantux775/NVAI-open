@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, type Asset } from '../api'
-import { t } from '../i18n'
+import { t, locale } from '../i18n'
 
 // Gemeinsame Teile des Bereichs „LoRA erstellen/Bearbeiten“: Loras.tsx (alles auf einer Seite) und LoraWizard.tsx
 // (Assistent in fünf Schritten, seit 17.11.2026).
@@ -24,12 +24,12 @@ export function fmtDuration(seconds: number): string {
 }
 
 export function fmtGb(gb: number): string {
-  return `${gb.toLocaleString(undefined, { maximumFractionDigits: 1 })} GB`
+  return `${gb.toLocaleString(locale(), { maximumFractionDigits: 1 })} GB`
 }
 
 export function fmtTime(ts?: number): string {
   if (!ts) return ''
-  return new Date(ts * 1000).toLocaleString(undefined, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+  return new Date(ts * 1000).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
 export const STATUS_LABEL: Record<string, string> = {

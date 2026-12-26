@@ -577,10 +577,18 @@ CHECK_FROZEN = 0.15     # Anteil starrer Bildwechsel: „steht still“/„gefro
 CHECK_STILL_PART = 0.2  # ein Drittel, in dem Mitte und Rand darunter bleiben (px/Bild): 4 von 4 Stillstand-Notizen,
                         # kein Fehlalarm (nächster unauffälliger Clip 0,22)
 CHECK_STILL = 0.3       # ganzes Bild darunter: steht fast still
+CHECK_TOP = 1.2         # … außer das stärkste Prozent der Bildpunkte bewegt sich so stark: kleines Motiv vor ruhigem Hintergrund (seit
+                        # 1.12.1; 26.12.2026: Schmetterling still 0,6 und 0,8, mit Flügelschlag 1,6 und 1,9; stehende Fahrzeuge
+                        # höchstens 1,1, ruhige Sprecher 0,9 bis 1,6)
+CHECK_TOP_PART = 0.6    # ein Drittel, in dem auch dieses Prozent steht
 CHECK_RIM_STILL = 0.15  # nur der Rand darunter, die Mitte bewegt sich: Hintergrund steht (bei Fahrten ein Mangel)
 CHECK_SMALL_FACE = 40   # Augenabstand in px bei 1080 Zeilen: darunter zerfiel das Gesicht, sobald sich der Kopf bewegte
                         # (Music Clip 10.12.: 34 px, 2 von 2 beim Kopfschlagen; früher unter 30 px 2 von 2, 33 px ruhig gut)
 CHECK_TIGHT_FACE = 70   # bis hier knapp: ab 72 px hielten 9 von 9 Gesangs-Clips auch beim Singen und Brüllen
+CHECK_FACE_SURE = 0.84  # beste Sicherheit im Clip, ab der ein Treffer ein Gesicht ist (seit 1.12.1; 26.12.2026 an 229 Clips:
+                        # Radnaben, Rost, Blumen höchstens 0,82, echte Gesichter mindestens 0,85, auch mit 12 px Augenabstand)
+CHECK_FACE_SURE_IMAGE = 0.8  # im Einzelbild nur für Treffer mit 30 bis 100 px: Räder, Lampen, Spiegel höchstens 0,79, echte
+                        # ab 0,81. Kleinere echte Gesichter liegen selbst unter 0,8, größere geben ohnehin keinen Hinweis
 FIX_SMALL_FACE = 30     # Nachrechnen erst ab hier: kleinere nachgerechnete Gesichter saßen schief (e09/e15)
 LEAD_IN_S = 1.4         # Vorlauf (seit 1.9.2): LTX-2.5-Szenen mit Startbild so viel länger rechnen, der Schnitt steigt
                         # danach ein (settings.lead_in_s); Music Clip 10.12.: 30 Clips mit Vorlauf, Einstieg meist 1,4 s
@@ -588,7 +596,7 @@ LEAD_IN_S = 1.4         # Vorlauf (seit 1.9.2): LTX-2.5-Szenen mit Startbild so 
 CHECK_SLOW_START = 0.5  # Sekunden, die der Anfang steht (seit 1.9.1, Music Clip 10.12.: LTX-2.5 lief nach dem Startbild
                         # 0,6–1,2 s an; im Schnitt standen e05, e13, e17, e21 0,3–0,7 s, der Nutzer: „viele clips stehen am
                         # anfang“): im Schnitt später einsteigen oder mit Vorlauf neu erzeugen
-CHECK_VERSION = 2
+CHECK_VERSION = 3
 
 
 _is_video = db.is_video
@@ -623,11 +631,13 @@ def take_flags(check: dict[str, Any] | None, lead_s: float = 0.0) -> list[dict[s
         return []
     m, f = check["motion"], check.get("faces") or {}
     flags: list[dict[str, Any]] = []
-    if m["mid"] < CHECK_STILL and m["rim"] < CHECK_STILL:
+    quiet = m["mid"] < CHECK_STILL and m["rim"] < CHECK_STILL
+    small = quiet and float(m.get("top") or 0) >= CHECK_TOP  # nur ein kleines Motiv bewegt sich: Dafür zählen seine eigenen Werte
+    if quiet and not small:
         flags.append({"code": "still", "level": "warn", "value": round(max(m["mid"], m["rim"]), 2)})
     else:
-        parts = [max(a, b) for a, b in zip(m.get("mid_thirds") or [], m.get("rim_thirds") or [])]
-        low = [i for i, v in enumerate(parts) if v < CHECK_STILL_PART]
+        parts = (m.get("top_thirds") or []) if small else [max(a, b) for a, b in zip(m.get("mid_thirds") or [], m.get("rim_thirds") or [])]
+        low = [i for i, v in enumerate(parts) if v < (CHECK_TOP_PART if small else CHECK_STILL_PART)]
         if low:
             flags.append({"code": "still_part", "level": "warn", "parts": low,
                           "value": round(min(parts[i] for i in low), 2)})
@@ -636,16 +646,32 @@ def take_flags(check: dict[str, Any] | None, lead_s: float = 0.0) -> list[dict[s
     if float(m.get("frozen") or 0) >= CHECK_FROZEN:
         flags.append({"code": "frozen", "level": "warn", "value": round(float(m["frozen"]), 2)})
     # Mit Vorlauf (seit 1.9.2) zählt der Stillstand erst ab dem Einstieg: den Anfang überspringt der Schnitt
-    still_s = float(m.get("start_still_s") or 0) - lead_s
+    still_s = float(m.get("top_start_s" if small else "start_still_s") or 0) - lead_s
     if still_s >= CHECK_SLOW_START and not any(x["code"] == "still" for x in flags):
         flags.append({"code": "slow_start", "level": "warn", "value": round(still_s, 2)})
     eyes = f.get("eyes_median")
-    if isinstance(eyes, (int, float)):
+    if isinstance(eyes, (int, float)) and _is_face(f):
         if eyes < CHECK_SMALL_FACE:
             flags.append({"code": "small_face", "level": "warn", "value": eyes})
         elif eyes < CHECK_TIGHT_FACE:
             flags.append({"code": "tight_face", "level": "info", "value": eyes})
     return flags
+
+
+def _is_face(found: dict[str, Any]) -> bool:
+    """Ist das, was die Messung im Clip fand, wirklich ein Gesicht (seit 1.12.1)? Räder, Rost und Blumen gaben sonst den Hinweis
+    „Gesicht klein“. Messungen von vor 1.12.1 haben keine Sicherheit: Dort zählt, wie oft etwas gefunden wurde (von 19 Clips mit
+    Treffern in höchstens 30 % der Messungen zeigte einer ein Gesicht)."""
+    if (sure := found.get("score")) is not None:
+        return float(sure) >= CHECK_FACE_SURE
+    hits, samples = int(found.get("found") or 0), int(found.get("samples") or 0)
+    return hits >= 2 and hits > 0.3 * samples
+
+
+def _picture_faces(faces: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Die Gesichter eines Bildes aus meta.faces, ohne das, was nur so aussieht (CHECK_FACE_SURE_IMAGE), größtes zuerst."""
+    return [f for f in (faces or {}).get("faces") or []
+            if float(f.get("score", 1.0)) >= CHECK_FACE_SURE_IMAGE or not 30 <= float(f["eyes_1080"]) < 100]
 
 
 IMAGE_FACES_VERSION = 1
@@ -691,9 +717,9 @@ def image_face_flags(faces: dict[str, Any] | None) -> list[dict[str, Any]]:
     (warn), wenn das größte Gesicht unter CHECK_SMALL_FACE liegt, tight_face (info) bis CHECK_TIGHT_FACE; side_faces
     (info), wenn daneben weitere Gesichter unter CHECK_SMALL_FACE liegen (Nebenfiguren: im Video werden ihre Augen
     defekt, in e15 bemängelt)."""
-    if not isinstance(faces, dict) or not faces.get("faces"):
+    fs = _picture_faces(faces if isinstance(faces, dict) else None)
+    if not fs:
         return []
-    fs = faces["faces"]
     main = float(fs[0]["eyes_1080"])
     flags: list[dict[str, Any]] = []
     if main < CHECK_SMALL_FACE:
@@ -726,6 +752,11 @@ def start_face_hint(faces: dict[str, Any] | None) -> str | None:
                  "measured clip).")
     if "side_faces" in flags:
         n = flags["side_faces"]["count"]
+        if n == 1:
+            return t("Startbild: ein kleines Nebengesicht. Im Video werden seine Augen oft defekt: weiter weg und abgewandt, "
+                     "weglassen oder näher ran.",
+                     "Start image: one small face besides the main one. Its eyes often break in the video: further away and "
+                     "turned away, leave it out, or move closer.")
         return t(f"Startbild: {n} kleine Nebengesichter. Im Video werden ihre Augen oft defekt: weniger Personen, "
                  "weiter weg und abgewandt, oder näher ran.",
                  f"Start image: {n} small faces besides the main one. Their eyes often break in the video: fewer "
@@ -819,7 +850,7 @@ def take_check_view(asset: Any) -> dict[str, Any] | None:
         faces = image_faces_of(asset)
         if faces is None:
             return None
-        fs = faces.get("faces") or []
+        fs = _picture_faces(faces)
         return {"flags": image_face_flags(faces), "mid": 0.0, "rim": 0.0, "rim_dx": 0.0, "frozen": None,
                 "faces": len(fs), "samples": 1, "eyes": fs[0]["eyes_1080"] if fs else None, "image": True}
     if asset is not None and str((asset.meta or {}).get("voice_reference") or "").startswith("klang (Wortlaut"):
@@ -831,9 +862,10 @@ def take_check_view(asset: Any) -> dict[str, Any] | None:
         return None
     m, f = check["motion"], check.get("faces") or {}
     lead = float((asset.meta or {}).get("lead_in_s") or 0.0)
+    real = _is_face(f)
     return {"flags": take_flags(check, lead), "mid": m["mid"], "rim": m["rim"], "rim_dx": m["rim_dx"],
-            "frozen": m.get("frozen"), "faces": f.get("found", 0), "samples": f.get("samples", 0),
-            "eyes": f.get("eyes_median")}
+            "frozen": m.get("frozen"), "faces": f.get("found", 0) if real else 0, "samples": f.get("samples", 0),
+            "eyes": f.get("eyes_median") if real else None}
 
 
 def check_takes(pid: str) -> dict[str, Any]:
@@ -4654,11 +4686,16 @@ def cast_start_refs(p: dict[str, Any], picks: list[dict[str, Any]], model_id: st
             "mixed": [{"character_id": c["id"], "name": c.get("name") or "", "images": bool(c.get("images"))} for c in mixed]}
 
 
+def _scene_style(p: dict[str, Any], s: dict[str, Any]) -> styles.Style | None:
+    """Stil einer Szene: der eigene (params.style, „none“ = ohne), sonst der des Films."""
+    own = str((s.get("params") or {}).get("style") or "")
+    return None if own == "none" else styles.get(own) or _film_style(p)
+
+
 def _styled(p: dict[str, Any], s: dict[str, Any], prompt: str, kind: str, cast_text: str = "") -> str:
     """Prompt einer Szene mit dem Stil des Films vorn (seit 1.9.16; settings.style, je Szene params.style, „none“ = ohne),
     dahinter die Sätze ihrer Charakterkarten. Steht schon ein Stil der Liste davor (Assistent), ersetzt er ihn."""
-    own = str((s.get("params") or {}).get("style") or "")
-    style = None if own == "none" else styles.get(own) or _film_style(p)
+    style = _scene_style(p, s)
     if not cast_text:
         return styles.apply(prompt, style, kind)
     if style is None:
@@ -5119,7 +5156,8 @@ def _known_model(model_id: str | None, kind: str) -> str | None:
     Wahl für den Fall, dass die alte Karte wiederkommt)."""
     entry = registry.get_entry(model_id) if model_id else None
     if entry is not None and entry.get("kind") == kind and registry.usable_here(entry):
-        return model_id
+        there = None if registry.is_installed(entry) else registry.version_there(entry)
+        return there["id"] if there else model_id  # Remote-GPU: dasselbe Modell in der Fassung, die dort liegt
     return registry.get_active_model(kind)
 
 
@@ -6106,8 +6144,11 @@ async def face_fix(pid: str, scene_id: str, reference_asset_id: str | None = Non
     if (small := await asyncio.to_thread(small_face_for_fix, s["take"], 0, face_from_left)) is not None \
             and small < FIX_TINY_FACE:
         raise StudioError(small_face_fix_message(small))
+    # Gezeichneter Film (seit 1.12.1): auch ohne Auftrag hinter den Bildern, etwa nach dem Import des Projekts
+    people = [c for c in (characters(p).get(x) for x in (s.get("params") or {}).get("characters") or []) if c]
+    drawn = cast.is_drawn(_scene_style(p, s)) or any(_card_drawn(p, c) for c in people)
     job = await jobs.submit("face_fix", {"asset_id": s["take"], "reference_asset_id": ref, "studio_project": pid,
-                                         "prompt": s.get("prompt") or "", "face_index": 0, **left})
+                                         "prompt": s.get("prompt") or "", "face_index": 0, **left, **({"drawn": True} if drawn else {})})
     with _lock:
         p = load(pid)
         s = _find(p["scenes"], scene_id, t("Szene", "scene"))
@@ -6674,19 +6715,64 @@ def social_platforms() -> list[dict[str, Any]]:
             for k, v in SOCIAL_PLATFORMS.items()]
 
 
-def social_message(p: dict[str, Any], language: str) -> str:
-    """Nachricht ans Sprachmodell (Ziel „social“): Sprache, Titel und was im Video passiert (Szenentitel und
-    Prompts der Bild- und Videoszenen der Reihe nach, gekürzt), dazu die Länge des Schnitts."""
+# Muster für den Begleittext je Sprache (seit 1.12.1), aus einer anderen Geschichte: nur die Form soll abfärben
+SOCIAL_EXAMPLE = {
+    "en": ("Who put the old boat on top of the hill?", "Two brothers find it after the storm, and now they want to know how it got there.",
+           "#shortstory #oldboat #brothers #afterthestorm #adventure"),
+    "de": ("Wer hat das alte Boot auf den Hügel gestellt?", "Zwei Brüder finden es nach dem Sturm und wollen jetzt wissen, wie es dorthin kam.",
+           "#Kurzgeschichte #AltesBoot #Brüder #NachDemSturm #Abenteuer"),
+    "tr": ("Eski tekneyi tepeye kim koydu?", "İki kardeş onu fırtınadan sonra buluyor ve oraya nasıl geldiğini öğrenmek istiyor.",
+           "#kısahikâye #eskitekne #kardeşler #fırtınadansonra #macera"),
+    "fr": ("Qui a posé le vieux bateau en haut de la colline ?", "Deux frères le trouvent après la tempête et veulent savoir comment il est arrivé là.",
+           "#histoirecourte #vieuxbateau #frères #aprèslatempête #aventure"),
+    "zh": ("是谁把旧船放到了山顶上？", "暴风雨过后，两兄弟发现了它，他们想知道它是怎么到那里的。", "#短故事 #旧船 #兄弟 #暴风雨过后 #冒险"),
+    "es": ("¿Quién puso el viejo barco en lo alto de la colina?", "Dos hermanos lo encuentran después de la tormenta y quieren saber cómo llegó hasta allí.",
+           "#historiacorta #viejobarco #hermanos #despuésdelatormenta #aventura"),
+    "it": ("Chi ha messo la vecchia barca in cima alla collina?", "Due fratelli la trovano dopo la tempesta e vogliono sapere come è arrivata lassù.",
+           "#raccontobreve #vecchiabarca #fratelli #dopolatempesta #avventura"),
+}
+
+
+def _told(p: dict[str, Any]) -> list[str]:
+    """Die gesprochenen Sätze des Films der Reihe nach: aus dem Schnitt, sonst aus den Sprecher-Szenen."""
+    told = [x for _a, _b, x in subtitle_lines(p)] or [
+        str(s.get("prompt") or "") for s in sorted((x for x in p["scenes"] if x.get("lane") == "voice"), key=lambda x: x["start"])]
+    return [x for x in (" ".join(t_.split())[:240] for t_ in told) if x]
+
+
+def social_translated(p: dict[str, Any], language: str) -> bool:
+    """Erst auf Englisch schreiben, dann übersetzen? Ja, wenn die Geschichte in einer anderen Sprache erzählt wird als der Text
+    werden soll. Gemessen 26.12.2026 an einer englischen Geschichte (Qwen3.5-9B): direkt „Ein leuchtendes Schloss und ein
+    gemeinsamer Traum wachten alle auf“, französisch brachte der Vater die Kekse; übersetzt stimmten beide."""
+    if language not in SOCIAL_LANGS or language == "en":
+        return False
+    from . import minimax_prompt
+    told = " ".join(_told(p))
+    return not told or minimax_prompt.language(told, "") != SOCIAL_LANGS[language].split()[0]
+
+
+def social_translation(text: str, language: str) -> str:
+    """Nachricht für die Übersetzung (Ziel „social_translate“)"""
     lang = SOCIAL_LANGS.get(language, SOCIAL_LANGS["en"])
-    shots = []
-    for s in sorted((x for x in p["scenes"] if x.get("lane") == "video"), key=lambda x: x["start"]):
-        text = " ".join(str(s.get("prompt") or "").split())
-        if text:
-            shots.append(f"- {(s.get('title') or '').strip()}: {text[:220]}".replace(" : ", " "))
-    lines = [f"Language: {lang}", f"Title: {p.get('name') or ''}",
-             f"Length: {round(seconds(edit_duration(p)))} seconds", "What happens in the video:"]
-    lines += shots[:12] or ["- (no scene descriptions)"]
-    lines.append(f"Write the post text in {lang}: hook line, one or two sentences, one line of 4 to 6 hashtags.")
+    return f"Language: {lang}\n\n{text}\n\nTranslate this post into {lang}."
+
+
+def social_message(p: dict[str, Any], language: str) -> str:
+    """Nachricht ans Sprachmodell (Ziel „social“): Sprache, Titel und die Geschichte. Die Geschichte sind die Sätze, die im
+    Film gesprochen werden; Bild-Prompts, gekürzt, nur wenn kaum jemand spricht (seit 1.12.1: alle Prompts gaben eine
+    Bildbeschreibung statt eines Beitrags)."""
+    key = language if language in SOCIAL_LANGS else "en"
+    lang = SOCIAL_LANGS[key]
+    told = _told(p)
+    lines = [f"Language: {lang}", f"Title: {p.get('name') or ''}"]
+    if told:
+        lines += ["The story, as it is told in it:", *(f"- {x}" for x in told[:16])]
+    if len(told) < 3:
+        shown = [" ".join(str(s.get("prompt") or "").split())[:200]
+                 for s in sorted((x for x in p["scenes"] if x.get("lane") == "video"), key=lambda x: x["start"])]
+        lines += ["What is seen in it:", *([f"- {x}" for x in shown if x][:8] or ["- (no scene descriptions)"])]
+    lines += ["", "Example of the form, from another story:", *SOCIAL_EXAMPLE[key], "",
+              f"Now write the three lines for this story in {lang}."]
     return "\n".join(lines)
 
 
@@ -7587,7 +7673,17 @@ def _reframe_strip(src_id: str, width: int, height: int, folder: str, title: str
     return db.create_asset(kind="upload", filename=name, prompt=label, model_id=badge, meta=meta).id, win
 
 
-async def _reframe_apply(pid: str, sid: str, src_id: str, strip: str, win: dict[str, Any], sharpen: bool) -> dict[str, Any]:
+def _reframe_end(src_id: str | None, width: int, height: int, folder: str, title: str,
+                 center: float | None) -> tuple[str, str, dict[str, Any]] | None:
+    """Endbild einer Szene „Start und Ende“ (seit 1.12.1): an derselben Stelle geschnitten wie das Startbild, sonst wanderte das
+    Bild im Clip zur Seite. (Quelle, Zuschnitt, Fenster); None ohne Endbild."""
+    if not src_id or not _is_image(db.get_asset(src_id)):
+        return None
+    return (src_id, *_reframe_strip(src_id, width, height, folder, title, center))
+
+
+async def _reframe_apply(pid: str, sid: str, src_id: str, strip: str, win: dict[str, Any], sharpen: bool,
+                         end: tuple[str, str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """Zuschnitt in die Szene eintragen; mit sharpen einen SeedVR2-Auftrag auf das Zielformat, dessen Ergebnis
     _place_job_assets einsetzt (nur das des letzten Zuschnitts: Marke token), sonst gleich den Zuschnitt. Ist kein Modell
     zum Schärfen geladen, gilt der Zuschnitt ungeschärft mit Hinweis (reframe.unsharp; bis 1.9.15 blieb die Szene dann
@@ -7606,23 +7702,32 @@ async def _reframe_apply(pid: str, sid: str, src_id: str, strip: str, win: dict[
         prm["reframe"] = {"source": src_id, "strip": strip, "token": token, "center": win.get("center"),
                           "box": [win["x0"], win["y0"], win["w"], win["h"]], "size": [win["cols"], win["rows"]],
                           "axis": win.get("axis"), "cut": win.get("cut") or {}, "auto": bool(win.get("auto")),
-                          "sharp": None, **({"unsharp": unsharp} if unsharp else {})}
+                          "sharp": None, **({"unsharp": unsharp} if unsharp else {}),
+                          **({"end": {"source": end[0], "strip": end[1], "sharp": None, "cut": end[2].get("cut") or {}}} if end else {})}
         if not sharpen:
             _reframe_set(s, strip)
+            if end:
+                prm["end_image_asset_id"] = end[1]
         q["updated_at"] = time.time()  # sonst lädt die offene Seite nicht nach und bietet neue Startbilder an
         _save(q)
     if not sharpen:
         return {"scene": sid, "strip": strip, "job": None, **prm["reframe"]}
-    scale = round(min(4.0, max(1.0, width / max(win["w"], 1), height / max(win["h"], 1))), 3)
-    req = RestoreImageRequest(image_asset_id=strip, repair=False, colorize=False, sharpen=True, scale=scale)
-    job = await jobs.submit("restore", {**req.model_dump(), "studio_project": pid, "studio_reframe": sid,
-                                        "studio_reframe_token": token})
+    async def sharper(image: str, w: dict[str, Any], **extra: Any) -> tuple[Job, float]:
+        scale = round(min(4.0, max(1.0, width / max(w["w"], 1), height / max(w["h"], 1))), 3)
+        req = RestoreImageRequest(image_asset_id=image, repair=False, colorize=False, sharpen=True, scale=scale)
+        return await jobs.submit("restore", {**req.model_dump(), "studio_project": pid, "studio_reframe": sid,
+                                             "studio_reframe_token": token, **extra}), scale
+
+    job, scale = await sharper(strip, win)
+    last = (await sharper(end[1], end[2], studio_reframe_end=True))[0] if end else None
     with _lock:
         q = load(pid)
         s = next((x for x in q["scenes"] if x["id"] == sid), None)
         info = ((s or {}).get("params") or {}).get("reframe") or {}
         if info.get("token") == token:
             info["job"] = job.id
+            if last:
+                info["end"]["job"] = last.id
             _save(q)
     return {"scene": sid, "strip": strip, "job": job.id, "scale": scale, "cut": win.get("cut") or {}}
 
@@ -7630,17 +7735,21 @@ async def _reframe_apply(pid: str, sid: str, src_id: str, strip: str, win: dict[
 def _reframe_fallback(s: dict[str, Any]) -> bool:
     """Schärfen abgebrochen oder gescheitert: der Zuschnitt gilt ungeschärft, mit Grund (refresh)."""
     info = (s.get("params") or {}).get("reframe") or {}
-    if not info.get("job") or info.get("sharp") or info.get("unsharp") or not info.get("strip"):
-        return False
-    job = db.get_job(info["job"])
-    if job is not None and job.status not in ("error", "cancelled"):
-        return False
-    if db.get_asset(info["strip"]) is None:
-        return False
-    _reframe_set(s, info["strip"])
-    why = (job.error if job is not None and job.status == "error" else None) or t("abgebrochen", "cancelled")
-    info["unsharp"] = t(f"Nicht geschärft: {why[:200]}", f"Not sharpened: {why[:200]}")
-    return True
+    changed = False
+    for part in (info, info.get("end") or {}):
+        if not part.get("job") or part.get("sharp") or part.get("unsharp") or not part.get("strip"):
+            continue
+        job = db.get_job(part["job"])
+        if job is not None and job.status not in ("error", "cancelled") or db.get_asset(part["strip"]) is None:
+            continue
+        if part is info:
+            _reframe_set(s, part["strip"])
+        else:
+            s["params"]["end_image_asset_id"] = part["strip"]
+        why = (job.error if job is not None and job.status == "error" else None) or t("abgebrochen", "cancelled")
+        part["unsharp"] = t(f"Nicht geschärft: {why[:200]}", f"Not sharpened: {why[:200]}")
+        changed = True
+    return changed
 
 
 def _reframe_set(s: dict[str, Any], asset_id: str) -> None:
@@ -7661,6 +7770,11 @@ def _reframe_done(p: dict[str, Any], job: Job, asset_ids: list[str]) -> bool:
     info = ((s or {}).get("params") or {}).get("reframe") or {}
     if s is None or info.get("token") != (job.params or {}).get("studio_reframe_token"):
         return False  # inzwischen neu zugeschnitten: das ältere Ergebnis bleibt nur im Material
+    if (job.params or {}).get("studio_reframe_end"):
+        if not info.get("end"):
+            return False
+        s["params"]["end_image_asset_id"] = info["end"]["sharp"] = asset_ids[0]
+        return True
     _reframe_set(s, asset_ids[0])
     info["sharp"] = asset_ids[0]
     return True
@@ -7669,7 +7783,7 @@ def _reframe_done(p: dict[str, Any], job: Job, asset_ids: list[str]) -> bool:
 async def reformat(pid: str, fmt: str = "9:16", name: str = "", sharpen: bool = True) -> dict[str, Any]:
     """Fassung in anderem Format: neues Projekt mit Karten, Szenen (Zeiten, Prompts, Einstellungen), Ton, Texten und
     Markern der Vorlage im Format fmt; Videoszenen bekommen als Startbild einen Ausschnitt ihres abgenommenen Bildes
-    (mit sharpen über SeedVR2 auf das Zielformat geschärft), Standbilder den Ausschnitt als Take. Videos rechnet es
+    (mit sharpen über SeedVR2 auf das Zielformat geschärft), ein Endbild denselben Ausschnitt, Standbilder ihn als Take. Videos rechnet es
     nicht; die Szenen stehen danach bereit zum Prüfen und Erzeugen. Die Zuschnitte laufen im Hintergrund weiter."""
     if fmt not in REFORMATS:
         raise StudioError(t(f"Unbekanntes Format: {fmt} (möglich: {', '.join(REFORMATS)})",
@@ -7751,8 +7865,11 @@ async def _reframe_all(src_id: str, pid: str, sharpen: bool) -> None:
             if source is None:
                 mark(s["id"], {"skipped": True})  # nichts Abgenommenes: bleibt ohne Startbild
                 continue
-            strip, win = await asyncio.to_thread(_reframe_strip, source, width, height, folder, s.get("title") or "")
-            await _reframe_apply(pid, s["id"], source, strip, win, sharpen)
+            title = s.get("title") or ""
+            strip, win = await asyncio.to_thread(_reframe_strip, source, width, height, folder, title)
+            end = await asyncio.to_thread(_reframe_end, (by_id[s["id"]].get("params") or {}).get("end_image_asset_id"), width,
+                                          height, folder, title, win.get("center"))
+            await _reframe_apply(pid, s["id"], source, strip, win, sharpen, end)
         except (StudioError, NotFound, OSError, ValueError, subprocess.SubprocessError) as e:
             mark(s["id"], {"error": str(e)[:300]})
     mark(None, None)
@@ -7763,14 +7880,16 @@ async def reframe_scene(pid: str, sid: str, center: float | None = None, sharpen
     (0 = links bzw. oben), None = automatisch; danach wie beim Anlegen geschärft und eingesetzt."""
     q = load(pid)
     s = _find(q["scenes"], sid, t("Szene", "scene"))
-    source = ((s.get("params") or {}).get("reframe") or {}).get("source")
+    info = (s.get("params") or {}).get("reframe") or {}
+    source = info.get("source")
     if not source:
         raise StudioError(t("Diese Szene stammt nicht aus „Fassung in anderem Format“.",
                             'This scene does not come from "Version in another format".'))
     width, height = int(q["settings"]["width"]), int(q["settings"]["height"])
-    strip, win = await asyncio.to_thread(_reframe_strip, source, width, height, project_folder(q), s.get("title") or "",
-                                         center)
-    return await _reframe_apply(pid, sid, source, strip, win, sharpen)
+    folder, title = project_folder(q), s.get("title") or ""
+    strip, win = await asyncio.to_thread(_reframe_strip, source, width, height, folder, title, center)
+    end = await asyncio.to_thread(_reframe_end, (info.get("end") or {}).get("source"), width, height, folder, title, win.get("center"))
+    return await _reframe_apply(pid, sid, source, strip, win, sharpen, end)
 
 
 # --------------------------------------------------------------------------------------- Für die API

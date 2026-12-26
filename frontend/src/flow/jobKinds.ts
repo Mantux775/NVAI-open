@@ -41,6 +41,20 @@ const LABEL: Record<string, [string, string]> = {
   download: ['Download', 'Download'],
 }
 
+/** Was der Text-Auftrag (expand_prompt) wirklich schreibt, nach seinem Ziel; sein Prompt ist dann eine lange Anweisung an das Sprachmodell */
+const TEXT_TASK: Record<string, [string, string]> = {
+  outline: ['Szenen vorschlagen', 'Suggest the scenes'],
+  storyboard: ['Drehbuch schreiben', 'Write the storyboard'],
+  social: ['Begleittext schreiben', 'Write the caption'],
+  social_translate: ['Begleittext übersetzen', 'Translate the caption'],
+}
+
+/** Name eines Text-Auftrags, der keinen Prompt ausbaut, sonst undefined */
+export function textTaskLabel(kind: string, target: unknown): string | undefined {
+  const l = kind === 'expand_prompt' ? TEXT_TASK[String(target ?? '')] : undefined
+  return l && t(l[0], l[1])
+}
+
 /** Name einer Auftragsart */
 export function jobKindLabel(kind: string): string {
   const l = LABEL[kind]

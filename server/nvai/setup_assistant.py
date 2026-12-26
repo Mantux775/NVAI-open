@@ -473,7 +473,7 @@ def _upgrades() -> list[dict[str, Any]]:
                 or not all(registry.file_relevant(f) for f in files)):
             continue
         ready = bool(tela.refine_files(entry))
-        out.append({"id": entry["id"], "name": entry["name"], "ready": ready,
+        out.append({"id": entry["id"], "name": registry.display_name(entry), "ready": ready,
                     "size_gb": minimax.REFINE_GB, "title": t("MiniMax H3: Bestes Bild", "MiniMax H3: best picture"),
                     "text": t("NVIDIAs Refiner und Latent-Upscaler: zwei Durchgänge, 1920 × 1056",
                               "NVIDIA's refiner and a latent upscaler: two passes, 1920 × 1056")})

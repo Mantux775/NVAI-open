@@ -1,9 +1,9 @@
-"""Erinnert an einen gemieteten Server, auf dem nichts mehr rechnet, und friert ihn auf Wunsch ein (seit 1.12.0).
+"""Erinnert an einen gemieteten Server, auf dem nichts mehr rechnet (seit 1.12.0).
 
 Ein Server kostet, solange er läuft. Als Arbeit zählen laufende und wartende Aufträge dorthin, Downloads und das Einrichten. Nach
-REMIND_MIN ohne Arbeit erinnert die Oberfläche (mit den Kosten seitdem). Hat der Nutzer den API-Schlüssel seines Anbieters
-eingetragen und „von selbst einfrieren“ gewählt, friert NVAI-open den Server nach dieser Zeit ein, auch beim Beenden. Nicht, solange
-dort etwas anderes rechnet: Der Nutzer kann auf seinem Server auch ohne NVAI-open arbeiten.
+REMIND_MIN ohne Arbeit erinnert die Oberfläche, mit den Kosten seitdem. Einfrieren tut ihn nur der Nutzer, mit einem Klick (seit 1.12.1,
+Nutzer 26.12.2026: „kein automatisches freeze“): Anbieter begrenzen, wie oft ein Server auftauen darf, und sperren ihn sonst für Stunden
+(remote_provider.START_MAX). 1.12.0 fror ihn auf Wunsch nach einer Weile und beim Beenden von selbst ein.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ log = logging.getLogger("nvai.remote")
 TICK_S = 30.0
 REMIND_MIN = 20
 LOOK_S = 300.0  # ohne Verbindung höchstens so oft nachsehen, ob der Server noch läuft
+REST_LOOK_S = 1800.0  # eingefroren: seltener, dann geht es nur darum, ob ihn jemand beim Anbieter gestartet hat
 CARE_S = 48 * 3600.0  # so lange nach der letzten Arbeit; danach hat der Nutzer ihn längst gekündigt oder will ihn so
 _started = time.time()
 _looked: dict[str, float] = {}
@@ -70,7 +71,7 @@ async def _answers(server: dict[str, Any]) -> bool:
         return False
 
 
-def _up(server: dict[str, Any]) -> bool:
+def up(server: dict[str, Any]) -> bool:
     """Läuft er, soweit bekannt: Verbindung offen, der Anbieter sagte es zuletzt, oder er antwortete beim letzten Nachsehen."""
     if _linked(server["id"]):
         return True
@@ -85,50 +86,31 @@ def reminds(server: dict[str, Any]) -> bool:
 
 
 def idle(server: dict[str, Any]) -> dict[str, Any] | None:
-    """Seit wie vielen Minuten dort nichts rechnet, was das kostete und wann er eingefroren wird. None: läuft nicht, arbeitet
-    oder ruht erst kurz."""
-    if not _up(server) or working(server["id"]):
+    """Seit wie vielen Minuten dort nichts rechnet und was das kostete. None: läuft nicht, arbeitet oder ruht erst kurz."""
+    if not reminds(server) or not up(server) or working(server["id"]):
         return None
-    since = max(float(server.get("used") or 0), _started)
-    minutes = (time.time() - since) / 60
-    limit = server.get("auto_freeze_min") if remote_provider.usable(server) else None
-    if not (limit or reminds(server)) or minutes < min(REMIND_MIN, max(1, (limit or REMIND_MIN) - 5)):
+    minutes = (time.time() - max(float(server.get("used") or 0), _started)) / 60
+    if minutes < REMIND_MIN:
         return None
     price = server.get("price_h")
-    return {"minutes": int(minutes), "cost": round(price * minutes / 60, 2) if price else None,
-            "freeze_at": int(since + limit * 60) if limit else None}
-
-
-async def _elsewhere(server_id: str) -> bool:
-    """Arbeitet dort etwas, das nicht von NVAI-open stammt: Last auf der Karte oder jemand am ComfyUI oder Jupyter des Anbieters?"""
-    out = remote.parse_lines(await remote.link(server_id).script(r'''
-echo "load=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | sort -rn | head -1)"
-P=$(cat "$HOME/nvai-remote/comfy.port" 2>/dev/null || echo 0)
-echo "web=$(ss -Htn state established 2>/dev/null | awk '{print $3}' | grep -E ':(8188|8888|48079|48080)$' | grep -vc ":$P$")"
-''', 25))
-    count = lambda k: int(out[k]) if out.get(k, "").isdigit() else 0  # noqa: E731
-    return count("load") > 10 or count("web") > 0
+    return {"minutes": int(minutes), "cost": round(price * minutes / 60, 2) if price else None}
 
 
 async def _look(server: dict[str, Any]) -> None:
-    sid, limit = server["id"], server.get("auto_freeze_min")
+    sid, known = server["id"], remote_provider.usable(server)
     if working(sid):
         touch(sid)
         return
-    auto = bool(limit) and remote_provider.usable(server)
-    if (auto or reminds(server)) and not _linked(sid) and time.time() - _looked.get(sid, 0) > LOOK_S \
-            and (auto or time.time() - float(server.get("used") or 0) < CARE_S):
-        _looked[sid] = time.time()
-        if remote_provider.usable(server):
-            await remote_provider.status(sid)
-        else:
-            _reach[sid] = await _answers(server)
-    if not auto or not _up(server) or time.time() - max(float(server.get("used") or 0), _started) < limit * 60:
+    # Mit Schlüssel sagt es der Anbieter, solange er angemeldet ist. Ohne klopft NVAI-open nur am SSH-Zugang, und das nicht ewig
+    if not reminds(server) or _linked(sid) or not known and time.time() - float(server.get("used") or 0) > CARE_S:
         return
-    if await _elsewhere(sid):
-        touch(sid)
+    if time.time() - _looked.get(sid, 0) <= (REST_LOOK_S if server.get("asleep") else LOOK_S):
         return
-    await remote_provider.freeze(sid, "idle")
+    _looked[sid] = time.time()
+    if known:
+        await remote_provider.status(sid)
+    else:
+        _reach[sid] = await _answers(server)
 
 
 async def tick() -> None:
@@ -140,7 +122,7 @@ async def tick() -> None:
             log.info("Remote-GPU beobachten: %s", exc.code)
         now = idle(server)
         # nur melden, wenn sich an der Anzeige etwas ändert: Hinweis erscheint, zählt fünf Minuten weiter oder verschwindet
-        key = (now["minutes"] // 5, now["freeze_at"]) if now else (None, server.get("asleep") and server["asleep"]["at"])
+        key = (now["minutes"] // 5, None) if now else (None, server.get("asleep") and server["asleep"]["at"])
         if _told.get(server["id"], (None, None)) != key:
             _told[server["id"]] = key
             jobs.publish({"type": "remote.changed"})
@@ -151,7 +133,7 @@ async def _loop() -> None:
         await asyncio.sleep(TICK_S)
         try:
             await tick()
-        except Exception:  # noqa: BLE001 - die Beobachtung darf nie aufhören, sonst läuft der Server auf Kosten des Nutzers weiter
+        except Exception:  # noqa: BLE001 - die Beobachtung darf nie aufhören, sonst erinnert niemand an die laufenden Kosten
             log.exception("Remote-GPU beobachten")
 
 
@@ -162,19 +144,6 @@ def start() -> None:
 
 
 async def shutdown() -> None:
-    """Beim Beenden: Wer „von selbst einfrieren“ gewählt hat, soll nachts keinen laufenden Server bezahlen."""
+    """Beim Beenden: Der Server läuft weiter, das sagt der Starter dem Nutzer (launcher.stop)."""
     if _task is not None:
         _task.cancel()
-    for server in list(remote.servers()):
-        if server.get("auto_freeze_min") and remote_provider.usable(server) and _up(server):
-            try:
-                await asyncio.wait_for(_leave(server["id"]), 12)
-            except (remote.RemoteError, asyncio.TimeoutError) as exc:
-                log.warning("Remote-GPU beim Beenden nicht eingefroren: %s", type(exc).__name__)
-
-
-async def _leave(server_id: str) -> None:
-    from . import remote_setup
-    await remote_setup.stop(server_id)  # erst das eigene ComfyUI beenden, sonst zählte dessen Last als fremde Arbeit
-    if not await _elsewhere(server_id):
-        await remote_provider.freeze(server_id, "exit")

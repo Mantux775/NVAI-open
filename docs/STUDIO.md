@@ -51,7 +51,10 @@ Studio asks once when it starts and for every new project ("Don't show again" sw
 4. **Scenes:** how many (three suggestions with the film length and the computing time, or a number of your own up
    to 20), what happens in each shot, the framing, 4 to 6 seconds, and a line. A name in the text puts that character
    into the picture; the buttons under the text change who is seen. Next to the line you choose who speaks it: one of the
-   characters or a narrator off screen.
+   characters or a narrator off screen. **✨ Suggest the scenes** (since 1.12.1) writes a first version for you: the
+   language model on your computer turns the idea into framing, action and line for every scene, in the language of your
+   idea and within a few seconds. Read it and change what you like; "Suggest again" brings another course of the story,
+   and your own text from before comes back with one click.
 5. **Sound:** the language of the lines and a voice for everyone who speaks: a ready one, one in your own words, your own
    voice through the microphone, a recording (a file or something from the history) or the voice of a card. "▶ Hear a
    sample" speaks the first line before anything else is computed, and the sample you choose sets the voice. For the music 22 suggestions
@@ -84,6 +87,12 @@ line.
 The assistant writes the prompts from fixed English building blocks and your words. Your descriptions are translated
 into English first, because the image and video models understand English best; spoken lines stay as you wrote them.
 Every speaker keeps one voice: the chosen sample or the first line sets it, all further lines take it over.
+
+Before the videos, the assistant looks at the start image you chose for each scene and writes out what moves in it (since
+1.12.1, with LTX-2.5): with only a few words, a small subject often just sat there. The text is in the scene afterwards, so
+you can read and change it. In your own scenes, "Expand prompt" writes the movement out as well.
+
+![The same start image, the same seed and the same moment: with a few words the butterfly stays on the book, with the movement written out it takes off](images/assistant-motion.jpg)
 
 With **a product with its real print**, step 3 asks for a photo of the product instead of a character: a packshot on
 a plain background, or a photo in which you drag a rectangle around all the print. The start images are made with it
@@ -606,7 +615,7 @@ only one video model is downloaded.
 version (since 1.9.5). The new project gets the character cards, the scenes with their timing, prompts and settings
 (♪ To the song included), the sound on the audio tracks, the texts (sizes adjusted to the new picture) and the markers.
 Every video scene gets a crop of its approved picture as the new start image: the start image of its chosen take,
-otherwise a frame of the take. SeedVR2 sharpens and enlarges the crop to the new size in the background. Nothing is
+otherwise a frame of the take. The end image of a "Start and end" scene is cut at the same place. SeedVR2 sharpens and enlarges the crop to the new size in the background. Nothing is
 invented: new start images in the other format made vehicles up anew, and extending a close-up repeated the subject.
 
 The Studio places each crop itself (faces first, otherwise the spot with the most detail). Check every one before you
@@ -630,8 +639,9 @@ project renders nothing by itself; generate the scenes when the crops are right.
 - **No needless rescaling:** clips within 5 % of the project's aspect ratio fill the frame (LTX-2.5 renders 1080p as
   1920 × 1088, and the export cuts off the 8 extra rows), others get black bars.
 - **Take check (since 1.9.0):** every new video take is measured right after it is made, and a mark at the take says
-  what it found: a picture that barely moves, frozen frame changes, a background that stands still, small faces, and
-  since 1.9.1 a start that stands still. After the start image LTX-2.5 stood still for 0.6–1.2 s before it moved
+  what it found: a picture that barely moves (one small thing moving in front of a calm background is enough to count
+  as motion), frozen frame changes, a background that stands still, small faces, and since 1.9.1 a start that stands
+  still. After the start image LTX-2.5 stood still for 0.6–1.2 s before it moved
   (measured on 21 clips). Since 1.9.2 the Studio generates scenes with a start image about 1.4 s longer and starts
   their clips after that (project setting "Lead-in after the start image", "Off" turns it off; a given sound gets
   silence before it); the check counts from there. Describe the action as already going ("is singing", not
@@ -641,7 +651,7 @@ project renders nothing by itself; generate the scenes when the crops are right.
 
 | Key | |
 |---|---|
-| Space | Play and pause |
+| Space | Play and pause, also a media file you clicked |
 | V / C / Z / T | Selection / Razor / Scale / Text tool |
 | S | Magnet on and off |
 | Shift (⇧) while dragging | Dock, also without the magnet |
@@ -693,7 +703,7 @@ are not cut off.
 Feed, Facebook Reels and Facebook Feed. Formats that platforms share are rendered once (TikTok, Reels: 1080 × 1920;
 both feeds: 1080 × 1350). Choose how the landscape film goes into the vertical frame and the language of the post
 text; "Suggest" lets the local language model write a hook line, one or two sentences and 4 to 6 hashtags from the
-project's title and scenes (about 15 s), which you can edit. "Create package" exports the versions and puts the text
+project's title and its story (about 20 s the first time, then a few seconds), which you can edit. "Create package" exports the versions and puts the text
 as "Social <date>.txt" into the project folder. Each package shows its progress, the videos, the text and "Approve".
 Nothing is posted: the platforms only accept uploads through their own reviewed developer apps, so you upload the
 package yourself; an edit longer than a platform allows is flagged. "Facebook Video 16:9" adds a landscape version

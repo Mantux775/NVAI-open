@@ -328,7 +328,7 @@ def clips(work: Work, names: list[str], sheet: bool) -> None:
         print(c.sheet(work / "clips" / f"{n:02d}.jpg"))
         return
     target = c.render(work / "clips" / f"{n:02d}.mp4")
-    target.with_suffix(".json").write_text(json.dumps({"seconds": c.seconds, "voice": c.voice, "dissolve": c.dissolve, "link": c.link}), encoding="utf-8")
+    target.with_suffix(".json").write_text(json.dumps({"seconds": c.seconds, "voice": c.voice, "dissolve": c.dissolve, "link": c.link, "sounds": c.sounds}), encoding="utf-8")
     print(f"{target}  {c.seconds:.2f} s", flush=True)
 
 
@@ -455,6 +455,12 @@ def film(work: Work, bitrate: float, anew: bool = False) -> None:
         files.append(api.upload(music, "Music.wav", p["folder"]))
         work.state(files=files)
         _do(api, p, "clip.add", track="A2", asset_id=files[-1], start_s=0, in_s=0, duration_s=length, gain_db=MUSIC_DB)
+    for part, start in zip(parts, starts):               # sounds of the film itself, A1 is free: the voice has its own track
+        for s in part.get("sounds") or []:
+            files.append(api.upload(Path(s["file"]), Path(s["file"]).name, p["folder"]))
+            work.state(files=files)
+            _do(api, p, "clip.add", track="A1", asset_id=files[-1], start_s=grid(start + s["t"]), in_s=s["start"], gain_db=s["gain_db"],
+                **({"duration_s": s["seconds"]} if s["seconds"] else {}))
     if work.plan.get("link"):
         at = grid(starts[-1] + (parts[-1].get("link") or 0.3))
         _do(api, p, "text.add", preset="clean", text=work.plan["link"], start_s=at, duration_s=grid(length - at), size=0.07, shadow={"on": False},

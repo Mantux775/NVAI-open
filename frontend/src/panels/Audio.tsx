@@ -5,7 +5,7 @@ import { Recommendations } from '../components/Recommendations'
 import { LicenseBadge, fmtMb } from '../forensic/tools'
 import { Workspace, type WsMode } from '../forensic/Workspace'
 import { useJobs } from '../flow/jobs'
-import { t } from '../i18n'
+import { t, locale } from '../i18n'
 import { decimal } from '../studio/time'
 import { ContextMenu, type MenuState } from '../studio/ContextMenu'
 
@@ -22,7 +22,7 @@ const AUDIO_KINDS = ['audio_prepare', 'audio_dsp', 'audio_ai', 'audio_export', '
   'audio_mix', 'audio_vexport', 'audio_render', 'audio_package']
 
 function fmtBytes(b: number): string {
-  return b >= 1024 ** 3 ? `${(b / 1024 ** 3).toLocaleString(undefined, { maximumFractionDigits: 1 })} GB` : `${Math.max(1, Math.round(b / 1024 ** 2))} MB`
+  return b >= 1024 ** 3 ? `${(b / 1024 ** 3).toLocaleString(locale(), { maximumFractionDigits: 1 })} GB` : `${Math.max(1, Math.round(b / 1024 ** 2))} MB`
 }
 
 /** Rückfrage vor dem Löschen eines Falls: er kommt in den Papierkorb */
@@ -339,7 +339,7 @@ export function AudioPanel({ event, active }: { event: ServerEvent | null; activ
             <h4>{t(`Papierkorb (${trash.length})`, `Trash (${trash.length})`)} <span className="muted small">{fmtBytes(trash.reduce((a, x) => a + x.size, 0))}</span></h4>
             {trash.map((x) => (
               <div key={x.entry} className="au-trash-row">
-                <span>{caseIcon(x.kind)}<strong>{x.name}</strong> <span className="muted small">{x.duration ? `${fmtClock(x.duration)} · ` : ''}{x.tracks} {t('Spuren', 'tracks')} · {fmtBytes(x.size)} · {t('gelöscht', 'deleted')} {new Date(x.deleted * 1000).toLocaleString()}</span></span>
+                <span>{caseIcon(x.kind)}<strong>{x.name}</strong> <span className="muted small">{x.duration ? `${fmtClock(x.duration)} · ` : ''}{x.tracks} {t('Spuren', 'tracks')} · {fmtBytes(x.size)} · {t('gelöscht', 'deleted')} {new Date(x.deleted * 1000).toLocaleString(locale())}</span></span>
                 <button className="btn small" disabled={busy || x.exists} title={x.exists ? t('Ein Fall mit dieser Kennung ist schon da', 'A case with this id already exists') : ''}
                   onClick={() => restoreCase(x)}>{t('Wiederherstellen', 'Put back')}</button>
                 <button className="btn small ghost danger-text" disabled={busy} onClick={() => setAskPurge(x)}>{t('Endgültig löschen …', 'Delete for good …')}</button>

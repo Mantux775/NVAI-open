@@ -304,9 +304,13 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       head: t('Soundeffekte: Stable Audio Open', 'Sound effects: Stable Audio Open'),
       text: t(
         'Den Klang beschreiben, nicht die Musik („heavy metal sword clash, single impact, dry studio recording“), '
-          + '3–8 s, rund 12 s Rechenzeit.',
+          + '3–8 s, rund 12 s Rechenzeit. Sag, was womit zusammenstößt und wie es aufgenommen ist („knuckles on wood, close '
+          + 'recording in a quiet room“): Ein Klopfen gelang so in 9 von 24 statt in 10 von 74 Fassungen. Genau zählen kann '
+          + 'das Modell nicht, also mehrere machen.',
         'Describe the sound, not music (“heavy metal sword clash, single impact, dry studio recording”), 3–8 s, '
-          + 'about 12 s to compute.',
+          + 'about 12 s to compute. Say what touches what and how it was recorded (“knuckles on wood, close recording in a '
+          + 'quiet room”): a knock came out well in 9 of 24 versions that way instead of 10 of 74. The model cannot count, so '
+          + 'make several.',
       ),
     },
     {
@@ -449,11 +453,14 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       text: t(
         'Es bewegt sich, was der Prompt nennt. Nur mit Startbild und beschriebener Bewegung zogen Wasser und Rauch; '
           + 'eine Nachtstraße mit fester Kamera und ohne einen solchen Satz stand still. Dunst, Regen, Lichter in '
-          + 'Pfützen oder eine langsame Kamerafahrt ausdrücklich beschreiben. Endbild und Schleife halten den '
-          + 'Hintergrund trotzdem fest.',
+          + 'Pfützen oder eine langsame Kamerafahrt ausdrücklich beschreiben. Ein kleines Motiv blieb mit ein paar '
+          + 'Worten sitzen; mit „Prompt ausbauen“ flog derselbe Schmetterling los (0,13 gegen 0,83 px je Bild). '
+          + 'Endbild und Schleife halten den Hintergrund trotzdem fest.',
         'Only what the prompt names moves. With just a start image and the motion described, water and smoke moved; '
           + 'a night street with a locked-off camera and no such sentence stood still. Describe haze, rain, lights in '
-          + 'puddles or a slow camera move explicitly. An end image or a loop still freezes the background.',
+          + 'puddles or a slow camera move explicitly. With only a few words, a small subject stayed put; with '
+          + '“Expand prompt” the same butterfly took off (0.13 against 0.83 px per frame). An end image or a loop '
+          + 'still freezes the background.',
       ),
     },
     {

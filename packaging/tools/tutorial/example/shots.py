@@ -5,6 +5,8 @@
     await b.click("Export", name="export")    a real click on this text ("css=…" or a point (x, y) work too); the name
     await b.hover("Export", name="export")    remembers the place, clips.py sends the drawn pointer there: spot("export")
     await b.type("…", "type_{:03d}")          types, with a picture per letter; the same for scroll and drag
+    await b.carry("css=…", "css=…", "over")   takes something out of the media panel and drops it on a track or into a box;
+                                              c.carry in clips.py draws the tile at the pointer
     b.app("/api/…", {…})                      the REST interface of the copy, to prepare something nobody has to see
 """
 

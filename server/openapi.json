@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.12.0",
+  "version": "1.12.1",
   "x-api-version": 1
  },
  "paths": {
@@ -4120,7 +4120,7 @@
    },
    "put": {
     "summary": "Remote Power",
-    "description": "Den Server beim Anbieter starten ({\"on\": true}) oder einfrieren (false), mit dem API-Schlüssel des Nutzers. Ab dem Start\nkostet er wieder den vollen Preis. Nicht, solange dort etwas rechnet.",
+    "description": "Den Server beim Anbieter starten ({\"on\": true}) oder einfrieren (false), mit dem API-Schlüssel des Nutzers und nur, wenn er es\nwill: Anbieter begrenzen die Starts (Trooper.AI: nach drei in drei Stunden zwölf Stunden Sperre, 409 mit code \"limit\"). Ab dem\nStart kostet er wieder den vollen Preis. Einfrieren nicht, solange dort etwas rechnet.",
     "operationId": "remote_power_api_remote__server_id__power_put",
     "parameters": [
      {
@@ -4174,7 +4174,7 @@
   "/api/remote/{server_id}/keep": {
    "post": {
     "summary": "Remote Keep",
-    "description": "„Noch nicht“: Der Nutzer braucht den Server noch, die Uhr für die Erinnerung und das Einfrieren beginnt neu.",
+    "description": "„Noch nicht“: Der Nutzer braucht den Server noch, die Uhr für die Erinnerung beginnt neu.",
     "operationId": "remote_keep_api_remote__server_id__keep_post",
     "parameters": [
      {
@@ -4216,7 +4216,7 @@
   "/api/remote/provider/{provider}/key": {
    "put": {
     "summary": "Remote Provider Key",
-    "description": "API-Schlüssel des Anbieters {\"key\": \"…\"} prüfen und verschlüsselt auf diesem PC merken; leer = vergessen. Damit startet und\nfriert NVAI-open den Server von selbst ein. Er geht nur an den Anbieter und steht in keiner Antwort.",
+    "description": "API-Schlüssel des Anbieters {\"key\": \"…\"} prüfen und verschlüsselt auf diesem PC merken; leer = vergessen. Damit startet NVAI-open\nden Server für einen Auftrag oder auf Klick und friert ihn auf Klick ein. Er geht nur an den Anbieter und steht in keiner Antwort.",
     "operationId": "remote_provider_key_api_remote_provider__provider__key_put",
     "parameters": [
      {
@@ -4270,7 +4270,7 @@
   "/api/remote/{server_id}/models": {
    "get": {
     "summary": "Remote Model List",
-    "description": "Modelle, die auf dieser Remote-GPU rechnen können: models wie GET /api/models, aber installed, Empfehlung und Größe für\nihre Karte, dazu estimates mit den Zeiten dort. Gilt auch, während dieser PC rechnet.",
+    "description": "Modelle, die auf dieser Remote-GPU rechnen können: models wie GET /api/models, aber installed, Empfehlung und Größe für\nihre Karte, dazu estimates mit den Zeiten dort. Gilt auch, während dieser PC rechnet. Ist der Server eingefroren oder nicht\nerreichbar, der Stand vom letzten Mal (seit 1.12.1).",
     "operationId": "remote_model_list_api_remote__server_id__models_get",
     "parameters": [
      {
@@ -4502,7 +4502,7 @@
   "/api/remote/{server_id}": {
    "patch": {
     "summary": "Remote Update",
-    "description": "Name, Preis, Adresse oder Port ändern (nach dem Einfrieren vergeben manche Anbieter einen neuen Port). Dazu auto_freeze_min\n(von selbst einfrieren nach so vielen Minuten ohne Arbeit, null = aus), auto_start (starten, wenn ein Auftrag dorthin geht) und\nremind (erinnern, wenn dort nichts mehr rechnet).",
+    "description": "Name, Preis, Adresse oder Port ändern (nach dem Einfrieren vergeben manche Anbieter einen neuen Port). Dazu auto_start (starten,\nwenn ein Auftrag dorthin geht) und remind (erinnern, wenn dort nichts mehr rechnet). Von selbst eingefroren wird er seit 1.12.1 nie.",
     "operationId": "remote_update_api_remote__server_id__patch",
     "parameters": [
      {
@@ -10050,7 +10050,7 @@
   "/api/studio/projects/{pid}/social/text": {
    "post": {
     "summary": "Studio Social Text",
-    "description": "Begleittext mit Hashtags vorschlagen (seit 1.9.1): das lokale Sprachmodell (Upsampler von FLUX 3) schreibt\naus Titel und Szenen in der gewünschten Sprache (language: de, en, tr, fr, zh, es, it). Blockiert bis fertig.",
+    "description": "Begleittext mit Hashtags vorschlagen (seit 1.9.1): das Sprachmodell auf diesem Rechner schreibt aus Titel und\nerzählter Geschichte in der gewünschten Sprache (language: de, en, tr, fr, zh, es, it). Blockiert bis fertig.",
     "operationId": "studio_social_text_api_studio_projects__pid__social_text_post",
     "parameters": [
      {
@@ -10574,6 +10574,47 @@
          "additionalProperties": true,
          "type": "object",
          "title": "Response Studio Wizard Plan Api Studio Wizard Plan Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/studio/wizard/scenes": {
+   "post": {
+    "summary": "Studio Wizard Scenes",
+    "description": "Szenen vorschlagen (seit 1.12.1): Aus der Idee schreibt das Sprachmodell auf diesem Rechner je Szene Ausschnitt,\nHandlung und, wenn gesprochen wird, den Satz, in der Sprache der Idee. Blockiert bis fertig (rund 5 bis 20 s).",
+    "operationId": "studio_wizard_scenes_api_studio_wizard_scenes_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WizardScenesRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Studio Wizard Scenes Api Studio Wizard Scenes Post"
         }
        }
       }
@@ -11798,6 +11839,7 @@
        "3d",
        "translate",
        "storyboard",
+       "outline",
        "social",
        "minimax",
        "describe",
@@ -12061,6 +12103,18 @@
       ],
       "title": "Key Seconds",
       "description": "Video: Zeit des Schlüsselbilds (Vorgabe 0,5 s)"
+     },
+     "drawn": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Drawn",
+      "description": "Gezeichnete oder animierte Figur (seit 1.12.1): das Gesicht im Stil des Bildes statt fotorealistisch; None = an Karte und Prompt erkannt"
      },
      "model_id": {
       "anyOf": [
@@ -14155,6 +14209,11 @@
      "remote": {
       "type": "string",
       "title": "Remote",
+      "default": ""
+     },
+     "instead": {
+      "type": "string",
+      "title": "Instead",
       "default": ""
      },
      "installed": {
@@ -16583,6 +16642,86 @@
      "path"
     ],
     "title": "VideoLink"
+   },
+   "WizardScenesRequest": {
+    "properties": {
+     "idea": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 3,
+      "title": "Idea",
+      "description": "Worum es geht, in jeder Sprache; in ihr kommen auch die Szenen"
+     },
+     "scenes": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "maxItems": 48,
+      "title": "Scenes",
+      "description": "Je Szene {framing, seconds, hint}: Vorgabe des Ausschnitts, Länge und wofür sie da ist; ihre Anzahl ist die Anzahl der Vorschläge"
+     },
+     "lines": {
+      "type": "string",
+      "enum": [
+       "none",
+       "narration",
+       "lipsync"
+      ],
+      "title": "Lines",
+      "description": "Gesprochenes: nichts, Sprecher aus dem Off, Figur im Bild",
+      "default": "none"
+     },
+     "chain": {
+      "type": "boolean",
+      "title": "Chain",
+      "description": "Eine durchgehende Einstellung: Jede Szene setzt die davor fort",
+      "default": false
+     },
+     "place": {
+      "type": "string",
+      "maxLength": 600,
+      "title": "Place",
+      "description": "Ort für alle Szenen",
+      "default": ""
+     },
+     "mood": {
+      "type": "string",
+      "maxLength": 200,
+      "title": "Mood",
+      "description": "Stimmung in einem Wort oder Satz",
+      "default": ""
+     },
+     "people": {
+      "type": "string",
+      "maxLength": 3000,
+      "title": "People",
+      "description": "Je Zeile eine Figur, „Name: Aussehen“",
+      "default": ""
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 600,
+      "title": "Note",
+      "description": "Was für diesen Weg außerdem gilt (Produkt, Musikvideo)",
+      "default": ""
+     },
+     "again": {
+      "type": "integer",
+      "maximum": 99.0,
+      "minimum": 0.0,
+      "title": "Again",
+      "description": "Wie oft schon vorgeschlagen wurde; ab 1 kommt ein anderer Vorschlag",
+      "default": 0
+     }
+    },
+    "type": "object",
+    "required": [
+     "idea"
+    ],
+    "title": "WizardScenesRequest",
+    "description": "Szenen vorschlagen (seit 1.12.1, wizard.py): Idee -> je Szene Ausschnitt, Handlung und Satz zum Ändern."
    },
    "nvai__audio_lab__SetupRequest": {
     "properties": {

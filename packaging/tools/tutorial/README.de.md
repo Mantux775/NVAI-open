@@ -73,7 +73,8 @@ ein Projekt von Hand vorbereiten oder ein Paket aus deinem Studio laden kannst (
 `.\tutorial speak <Ordner> 3`, oder du wählst im Studio einen anderen Take und startest `speak` noch einmal.
 
 **5. Die Clips.** In `clips.py` steht, was bei jedem Satz zu sehen ist. `line.at("write")` ist die Sekunde, in der die Stimme „write“
-sagt. `.\tutorial clips <Ordner> 3 --sheet` zeigt Satz 3 in ein, zwei Sekunden als Übersichtsbild.
+sagt. `.\tutorial clips <Ordner> 3 --sheet` zeigt Satz 3 in ein, zwei Sekunden als Übersichtsbild. Soll im Film selbst etwas zu
+hören sein, etwa ein Klopfen an der Tür: `c.sound(line.at("door"), "knock.wav", gain_db=-6)`.
 
 **6. Der Film.** `.\tutorial film <Ordner>` legt Clips, Stimme, Musik und Link in den Schnitt, macht alle Sätze gleich laut und
 exportiert. Am Ende entstehen Übersichtsbilder vom ganzen Film und von jeder Nahtstelle. Sieh sie dir an, und hör den Film einmal

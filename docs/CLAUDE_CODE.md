@@ -172,6 +172,7 @@ English page (since 1.7.0).
 | FLUX 3 start images from several references | references at 0.5 MP (`reference_megapixels`, preset since 1.9.2 for new images; editing, filling and extending keep 1 MP) | 1920 × 1088 with three references: 49 instead of 86 s for practically the same picture; drafts at 1024 × 576: 22 s |
 | Start images where direction and construction must be right (a chase, a figure strapped into a frame) | `minimax-h3-image-nvfp4` (only with a separate license in the EU, UK, South Korea and USA) with the card views as `<Picture 1>`, `<Picture 2>` …; 1920 × 1088 or 2880 × 1632; `batch_size` renders one picture after another | on two music-video shots direction and construction were right in 8 of 8 pictures, with FLUX 3 Klein in 1 of 4; faces and poses matched with both; two pictures in 149–165 s against 116–119 s (about 7 GB spill on 16 GB); colors and contrast stronger, with sharpening halos |
 | Replace a person in a finished picture with a card's character | `minimax-h3-image-nvfp4` with `loras=[{"model_id": "minimax-h3-image-character-swap-v1", "strength": 1.0}]`, the picture as `<Picture 1>`, the character as `<Picture 2>`, about 1 MP (1344 × 768) | face, mask and armor came from the card; pose, guitar, vehicle, light and camera angle stayed (two pictures in about 90 s) |
+| LTX-2.5 clip from a start image whose subject barely moves | write the motion out from the picture: `expand_prompt(target="video_start", reference_asset_ids=[start image])`, then add one sentence for the sound; the Studio's assistant does it by itself since 1.12.1 | same start image and seed, a butterfly made of light on a book: few words 0.13 px per frame (it stays put), "everything is already in motion" 0.28, the text written from the picture 1.48 (it takes off and flies) |
 | LTX-2.5 clips that stand still at the start | the Studio does it since 1.9.2: scenes with a start image are generated about 1.4 s longer and the clip starts after that (project setting `lead_in_s`, 0 = off; given sound gets silence before it); outside the Studio generate that much longer yourself; write the action as already going ("is singing", "everything is already in motion in the first frame"), not "starts to" | after the start image LTX-2.5 took 0.6–1.2 s to move (measured frame by frame on 21 clips); with the old 0.5 s skip four singing close-ups stood still on screen for 0.3–0.7 s; the take check now reports `slow_start` |
 | Removing something from a finished picture (mesh, glass, smoke) | FLUX 3 edit with the picture as the first reference; name what becomes visible behind it; check the edges at full size and fix leftovers with a mask (`mask_asset_id`) instead of a new full edit | without naming him the driver was missing (drone shot, 4 of 4 rear views); leftovers in 4 of 20 pictures, mask fills removed them 4 of 4; a studio picture as the second reference came back unchanged 2 of 20 times |
 | Filling an area with a mask (FLUX 3) | describe only what belongs in the masked area (material, shape, what lies behind it), nothing outside it; keep the mask tight | the server puts "Fill the flat grey area … Fill it with:" in front of the prompt: a prompt for the whole picture painted the whole scene in miniature into the area (2 of 2), a prompt for the area alone was clean (2 of 2); a large mask across several parts showed its edges in 1 of 2 |
@@ -470,7 +471,10 @@ What FLUX 3 computes falls under the FLUX Kommunity License; SeedVR2 output is f
 
 - **Stable Audio Open** → sound effects and ambience, up to 47 s (short effects 3–8 s). Describe the **sound**:
   "heavy metal sword clash, single impact, bright metallic ring, dry studio recording", "footsteps on gravel, close
-  mic, no music".
+  mic, no music". Say **what touches what and how it was recorded**: "three gentle knocks on a heavy wooden door" gave a clean
+  row of knocks in 10 of 74 versions, with "…, knuckles on wood, close recording in a quiet room" in 9 of 24. The model does
+  not count (exactly three knocks: 4 of 74 and 4 of 24), so make several versions (about 6 s each for 4 s of sound) and let
+  the user listen.
 - **Stable Audio 3 Medium** → instrumental music up to 300 s (music 30–120 s), no vocals. **One sentence:** genre with
   the main instruments, layers and percussion, the mood, then "BPM: 100."; `expand_prompt(target="music_sa3")` writes
   this form, and NVAI-open appends the length.
@@ -1283,9 +1287,9 @@ until the track's own ending falls on the end of the video and its full entry on
   head). What works: cut a strip in the new aspect ratio around the subject from the approved start image of each take
   and sharpen and enlarge it with SeedVR2: nothing is invented. Since 1.9.5 `studio_reformat(project_id, format)` (REST
   `POST /api/studio/projects/{pid}/reformat`) does all of it: a new project with cards, scenes, sound, texts and
-  markers, every video scene with a sharpened crop as its start image. The placement is automatic (faces, then detail,
+  markers, every video scene with a sharpened crop as its start image, and its end image, if it has one, cut at the same place. The placement is automatic (faces, then detail,
   pulled to the middle; measured against 41 hand-set strips: 116 px off on average, 9 over 200 px), so look at every
-  crop; `params.reframe.cut` flags a busy edge or no face inside, and `studio_reformat(project_id, scene_id=…,
+  crop; `params.reframe.cut` flags a busy edge or no face inside (`params.reframe.end.cut` for the end image), and `studio_reformat(project_id, scene_id=…,
   center=0…1)` moves one. Scenes with "backing" need "Separate the vocals" once for the song of the new project. If the main object is wider than the strip, cut wider and continue only the plain sky or ground
   above and below it, so the object stays whole.
 - **Text (since 1.9.0):** text blocks lie on text tracks (T1, T2 …) above all video tracks: `text.add` with
@@ -1322,8 +1326,9 @@ until the track's own ending falls on the end of the video and its full entry on
 - **Take check (since 1.9.0):** every new video take is measured right after it is made (optical flow per third,
   frozen frame changes, face size); `studio_get` lists `take_checks` per scene (`{take_id: [codes]}`), older takes
   get measured with `POST /api/studio/projects/{id}/check-takes`. Codes: `still`, `still_part` (a third barely
-  moves), `frozen` (≥ 15 % of frame changes without motion), `rim_still` (background stands, only the middle moves),
-  `small_face` (eyes < 40 px apart at 1080 lines), `tight_face` (< 70 px), `slow_start` (since 1.9.1: the picture
+  moves; a small subject that moves in front of a calm background counts as motion since 1.12.1), `frozen` (≥ 15 % of frame changes without motion), `rim_still` (background stands, only the middle moves),
+  `small_face` (eyes < 40 px apart at 1080 lines), `tight_face` (< 70 px; since 1.12.1 wheels, flowers and flames no
+  longer count as faces), `slow_start` (since 1.9.1: the picture
   stands still for `value` seconds from the in-point; LTX-2.5 took 0.6–1.2 s in a music video, so clips cut at
   0.5 s stood still on screen; since 1.9.2 the Studio generates a lead-in of about 1.4 s, `meta.lead_in_s`, and
   starts the clip after it: start later in the edit or raise `settings.lead_in_s`, and write the action as
@@ -1600,18 +1605,34 @@ CUDA about 1 GB); until `ready` is true, ComfyUI computes.
 
 ComfyUI stays the fastest on NVIDIA, so leave it on `auto` unless the user wants to compare, and ask before switching.
 
-### Remote GPU: a rented server computes
+## Remote GPU: a rented server computes
 
 `health().remote` is not null when images, videos and music compute on a Linux server the user rents by the hour
 ([guide](REMOTE_GPU.md)). `hardware`, `gpu_now` and `list_models` then describe that server: take the version `list_models` marks as
 recommended there, and download with `download_model` as usual, the files go straight to the server. Voices, singing, talking photo, 3D
-and export stay on the PC. The user manages the server under "Models" → "Remote GPU": automatic setup, storage and models, security
+and export stay on the PC, and so do music and sound effects as long as the server has no audio model but the PC has one (since 1.12.1). The user manages the server under "Models" → "Remote GPU": automatic setup, storage and models, security
 check, switching, costs.
 Projects, scenes and finished clips that compute there carry the mark "Remote: name of the server"; in the result's `meta` it is
-`remote_server`. `health().remote.asleep` true: the server is frozen, the next job starts it by itself, about two minutes longer. The
-server costs money while it runs, so queue the jobs one after another and say when everything is done; NVAI-open freezes it by itself
-only where the user has set that up, otherwise the user stops it at the provider. Only the user registers, switches or removes a server. Pictures and voices of other people go there only with their
-consent; NVAI-open deletes inputs and results there after every job.
+`remote_server`. `health().remote.asleep` true: the server is frozen, the next job starts it by itself, about two minutes longer.
+Pictures and voices of other people go there only with their consent; NVAI-open deletes inputs and results there after every job.
+
+**It costs money as long as it runs, and NVAI-open never freezes it by itself** (since 1.12.1). After 20 minutes without work it reminds the
+user. Say when everything is done, so that they can freeze the server with one click or stop it at the provider. Only the user rents,
+registers, switches, freezes or deletes a server.
+
+**Providers have rules, and breaking them can cost the user the server or the account.** What we know about Trooper.AI:
+
+| Rule | What it means for you |
+|---|---|
+| After three starts from frozen within three hours, or nine within twelve, thawing is blocked for twelve hours. That is what its own error message says; it is not in the documentation. | Collect the jobs and run them in one go. Never start or freeze the server to try something out, and never in a loop. |
+| After freezing the server rests for about 15 minutes. | A job waits by itself, do not submit it again. |
+| [Port scans are forbidden](https://www.trooper.ai/terms) (4.5), and so is any research into the infrastructure (4.6): the server is terminated, the account suspended. | Never scan or probe the server or its neighbors, neither from inside nor from outside. |
+| Deleting or resetting servers often may be read as such research (4.6.1). | Never suggest to delete the server and rent a new one to get around a block. All models on it would be gone, too. |
+
+A refused start comes back with the code `limit` (HTTP 409) and names the time from which it works again. Do not try again before that. Tell the
+user and offer to compute on their own card until then; they switch with "This PC" in the memory display at the top. If you build or test
+something that starts and freezes servers, do it against a simulated provider, never against the user's server. Other providers have
+other rules: read their terms first.
 
 ## Licenses
 

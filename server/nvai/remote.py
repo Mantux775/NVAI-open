@@ -146,7 +146,8 @@ def _load() -> dict[str, Any]:
     if _state is None:
         try:
             data = json.loads(FILE.read_text(encoding="utf-8"))
-            _state = {"servers": [s for s in data.get("servers", []) if isinstance(s, dict) and s.get("id")],
+            _state = {"servers": [{k: v for k, v in s.items() if k != "auto_freeze_min"}  # nur 1.12.0 fror von selbst ein
+                                  for s in data.get("servers", []) if isinstance(s, dict) and s.get("id")],
                       "active": data.get("active")}
         except (OSError, ValueError, AttributeError):
             _state = {"servers": [], "active": None}
@@ -409,8 +410,16 @@ def here() -> contextlib.AbstractContextManager[None]:
     return at(None)
 
 
+def pinned() -> bool:
+    """Ist der Rechner ausdrücklich vorgegeben (at, here), statt der Wahl in der Oberfläche zu folgen?"""
+    return _where.get() != _FOLLOW
+
+
 def runs_here(kind: str) -> bool:
-    """Rechnet diese Auftragsart immer auf diesem PC?"""
+    """Rechnet diese Auftragsart auf diesem PC, auch wenn ein Server gewählt ist?"""
+    if kind == "txt2audio":  # Musik und Geräusche, solange dem Server ein Tonmodell fehlt
+        from . import registry
+        return registry.audio_here()
     return kind in HERE_KINDS or kind.startswith(("audio_", "lora_"))
 
 
@@ -485,8 +494,10 @@ async def sample() -> dict[str, Any] | None:
 
 
 def used_mb() -> int | None:
+    """Zuletzt gelesene Belegung der Remote-Karte. Steht die Verbindung nicht, etwa bei einem eingefrorenen Server, ist sie unbekannt."""
     server = active()
-    return _used_mb.get(server["id"]) if server else None
+    lk = _links.get(server["id"]) if server else None
+    return _used_mb.get(server["id"]) if server and lk and lk.alive() else None
 
 
 def set_loop(loop: asyncio.AbstractEventLoop) -> None:
@@ -540,21 +551,29 @@ echo "own=$(cat "$HOME/nvai-remote/comfy.port" 2>/dev/null)"
 echo "uptime_s=$(ps -o etimes= -p 1 2>/dev/null | tr -d ' ')"
 nvidia-smi --query-gpu=index,name,memory.total,memory.used,compute_cap,driver_version --format=csv,noheader,nounits 2>/dev/null | sed 's/^/gpu=/'
 echo "setup=$(cat "$HOME/nvai-remote/setup.json" 2>/dev/null | tr -d '\n')"
-awk '$4=="0A"{print "listen=" $2}' /proc/net/tcp /proc/net/tcp6 2>/dev/null | sort -u
+echo "uid=$(id -u)"
+awk '$4=="0A"{print "listen=" $2 "/" $8}' /proc/net/tcp /proc/net/tcp6 2>/dev/null | sort -u
 """
 
 
-def _sockets(hexes: list[str]) -> dict[int, tuple[str, bool]]:
+USUAL_PORTS = (8188, 8888, 48079, 48080)  # ComfyUI und Jupyter ab Werk und bei Trooper.AI
+
+
+def _sockets(hexes: list[str], uid: int | None = None) -> dict[int, tuple[str, bool]]:
     """Lauschende Anschlüsse aus /proc/net/tcp und tcp6: je Port die Adresse, unter der der Server selbst ihn erreicht, und
-    ob er auch von außen erreichbar wäre (True) oder nur vom Server selbst."""
+    ob er auch von außen erreichbar wäre (True) oder nur vom Server selbst. Mit uid nur die eigenen Programme und die üblichen
+    Anschlüsse: Die Dienste des Anbieters gehen NVAI-open nichts an, und Anbieter verbieten, ihre Technik abzuklopfen."""
     out: dict[int, tuple[str, bool]] = {}
     for item in hexes:
+        item, _, owner = item.partition("/")
         addr, _, port = item.partition(":")
         try:
             raw = b"".join(bytes.fromhex(addr[i:i + 8])[::-1] for i in range(0, len(addr), 8))
             ip = ipaddress.ip_address(raw)
             number = int(port, 16)
         except ValueError:
+            continue
+        if uid is not None and owner.isdigit() and int(owner) != uid and number not in USUAL_PORTS:
             continue
         ip = getattr(ip, "ipv4_mapped", None) or ip
         if number not in out or not ip.is_loopback and not out[number][1]:
@@ -584,7 +603,7 @@ async def _ask(conn: Any, host: str, port: int, path: str) -> tuple[int, str]:
     return (int(m.group(1)), text) if m else (0, "")
 
 
-async def services(conn: Any, hexes: list[str], own: int | None = None) -> list[dict[str, Any]]:
+async def services(conn: Any, hexes: list[str], own: int | None = None, uid: int | None = None) -> list[dict[str, Any]]:
     """ComfyUI und Jupyter auf dem Server und wer sie erreicht (Nutzer 25.12.2026: „confyui und firewal müssen abgesichert
     werden … auch in der NVAI einen hinweiss geben“, „es checkt ob mein confyui unsicher ist“). Beides bringen Anbieter oft
     fertig mit; Jupyter führt Befehle aus. state: open = lauscht für alle und antwortet ohne Anmeldung, login = lauscht für
@@ -606,7 +625,7 @@ async def services(conn: Any, hexes: list[str], own: int | None = None) -> list[
             elif "comfyui" in (text + (await _ask(conn, host, port, "/login"))[1]).lower():
                 name = "ComfyUI"
         return {"port": port, "name": name, "state": "local" if not outside else "open" if free else "login"} if name else None
-    found = sorted(_sockets(hexes).items(), key=lambda x: (not x[1][1], x[0]))[:24]
+    found = sorted(_sockets(hexes, uid).items(), key=lambda x: (not x[1][1], x[0]))[:24]
     return [x for x in await asyncio.gather(*(one(p, *at) for p, at in found if p != 22)) if x]
 
 
@@ -629,7 +648,7 @@ def _parse_probe(out: str) -> dict[str, Any]:
                     "index": int(p[0]), "vendor": "nvidia", "name": p[1], "vram_total_mb": total,
                     "vram_total_gb": round(total / 1024, 1), "vram_used_mb": int(p[3]) if p[3].isdigit() else None,
                     "compute_cap": cap, "driver": p[5]})
-        elif k in ("cpus", "ram_kb", "disk_kb", "disk_total_kb", "uptime_s", "own"):
+        elif k in ("cpus", "ram_kb", "disk_kb", "disk_total_kb", "uptime_s", "own", "uid"):
             info[k] = int(v) if v.isdigit() else None
         elif k == "setup":
             try:
@@ -654,7 +673,7 @@ async def probe(conn: Any) -> dict[str, Any]:
                                       "und installiertem Treiber mieten.",
                                       "No NVIDIA card answers on the server (nvidia-smi). Please rent a server with an NVIDIA card and "
                                       "an installed driver."))
-    info["services"] = await services(conn, info["listen"], info.get("own"))
+    info["services"] = await services(conn, info["listen"], info.get("own"), info.get("uid"))
     return info
 
 
@@ -731,6 +750,7 @@ async def register(data: dict[str, Any]) -> dict[str, Any]:
         label = want.pop("name") or (old or {}).get("name") or _default_name(want, facts)
         server = {**(old or {"id": "rgpu_" + secrets.token_hex(4), "added": datetime.now().isoformat(timespec="seconds")}),
                   **{k: v for k, v in want.items() if v is not None or not old}, "name": label, "host_key": host_key, **facts}
+        _woke(server)
         state["servers"] = [server if s["id"] == server["id"] else s for s in state["servers"]] if old else [*state["servers"], server]
         _save()
         lk = _links.setdefault(server["id"], Link(server["id"]))
@@ -754,9 +774,16 @@ async def check(server_id: str) -> dict[str, Any]:
     """Erreichbar? Karte, freier Platz und Laufzeit neu lesen."""
     server = get(server_id)
     server.update(_facts(await probe(await link(server_id).get())))
-    server.pop("asleep", None)
+    _woke(server)
     _save()
     return public(server)
+
+
+def _woke(server: dict[str, Any]) -> None:
+    """Er antwortet, obwohl er zuletzt eingefroren war: beim Anbieter von Hand gestartet. Auch dieser Start zählt für dessen Grenze."""
+    if server.pop("asleep", None):
+        from . import remote_provider
+        remote_provider.count_start(server)
 
 
 async def update(server_id: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -766,9 +793,6 @@ async def update(server_id: str, data: dict[str, Any]) -> dict[str, Any]:
                      "price_h": server.get("price_h"), "currency": server.get("currency"), **{k: v for k, v in data.items() if k in ("host", "port", "user", "name", "price_h")}})
     moved = any(want[k] != server[k] for k in ("host", "port", "user"))
     server.update({**want, "name": want["name"] or server["name"], "provider": want["provider"] or server.get("provider")})
-    if "auto_freeze_min" in data:  # von selbst einfrieren nach so vielen Minuten ohne Arbeit; null = aus
-        minutes = data["auto_freeze_min"]
-        server["auto_freeze_min"] = max(10, min(720, int(minutes))) if minutes else None
     for flag in ("auto_start", "remind"):
         if flag in data:
             server[flag] = bool(data[flag])
@@ -780,13 +804,16 @@ async def update(server_id: str, data: dict[str, Any]) -> dict[str, Any]:
 
 async def forget(server_id: str, clean: bool = True) -> dict[str, Any]:
     """Abmelden. clean räumt vorher auf dem Server auf: ComfyUI beenden, ~/nvai-remote löschen, Schlüssel austragen.
-    Ist er nicht erreichbar, wird er nur hier vergessen (cleaned=False). Angehalten wird der Server damit nicht."""
+    Benutzt ihn noch ein zweiter Rechner (ein weiterer Schlüssel „nvai-open“, etwa vom Mac), bleibt alles für ihn liegen und
+    nur der eigene Schlüssel geht (shared=True). Ist der Server nicht erreichbar, wird er nur hier vergessen
+    (cleaned=False). Angehalten wird er damit nicht."""
     get(server_id)
-    cleaned = False
+    cleaned = shared = False
     if clean:
         try:
-            out = await link(server_id).script(_CLEAN + _REMOVE_KEY % _key_parts(), 180)
-            cleaned = "key=removed" in out
+            keys = _key_parts()
+            out = await link(server_id).script(_ALONE % {**keys, "clean": _CLEAN} + _REMOVE_KEY % keys, 180)
+            cleaned, shared = "key=removed" in out, "shared=1" in out
         except RemoteError as exc:
             log.info("Aufräumen auf dem Server ging nicht: %s", exc.code)
     if server_id in _links:
@@ -796,7 +823,7 @@ async def forget(server_id: str, clean: bool = True) -> dict[str, Any]:
     if state.get("active") == server_id:
         state["active"] = None
     _save()
-    return {"ok": True, "cleaned": cleaned}
+    return {"ok": True, "cleaned": cleaned, "shared": shared}
 
 
 # Nur der eigene Ordner, mit festem Namen; nie etwas anderes im Heimatordner
@@ -807,6 +834,14 @@ for f in "$d"/setup.pid "$d"/laden/*.pid; do
 done
 p=$(cat "$d/comfy.pid" 2>/dev/null); if [ -n "$p" ] && grep -qa "nvai-remote" "/proc/$p/cmdline" 2>/dev/null; then kill "$p" 2>/dev/null; sleep 1; fi
 [ -n "$HOME" ] && [ -d "$d" ] && [ ! -L "$d" ] && rm -rf "$d"
+"""
+
+# Aufräumen nur, wenn kein anderer Rechner den Server mit NVAI-open benutzt (dieselbe Regel hat die Mac-Fassung)
+_ALONE = f"""
+n=$(grep -F ' {KEY_COMMENT}' "$HOME/.ssh/authorized_keys" 2>/dev/null | grep -vcF '%(blob)s')
+if [ "${{n:-0}}" = 0 ]; then
+%(clean)s
+else echo "shared=1"; fi
 """
 
 
@@ -840,7 +875,8 @@ def _warnings(server: dict[str, Any], ready: bool) -> list[str]:
     return notes
 
 
-_INTERNAL = ("host_key", "home", "seen", "uptime_s", "provider_ref", "auto", "auto_freeze_min", "auto_start", "asleep", "used", "remind")
+_INTERNAL = ("host_key", "home", "seen", "uptime_s", "provider_ref", "auto", "auto_start", "asleep", "used", "remind",
+             "starts", "start_block")
 
 
 def public(server: dict[str, Any]) -> dict[str, Any]:
@@ -860,7 +896,7 @@ def public(server: dict[str, Any]) -> dict[str, Any]:
             "ready": ready, "outdated": bool(server.get("setup")) and not ready,
             "installing": remote_setup.progress(server["id"]),
             "auto": remote_auto.public(server), "power": remote_provider.public(server), "idle": remote_watch.idle(server),
-            "remind": remote_watch.reminds(server),
+            "remind": remote_watch.reminds(server), "up": remote_watch.up(server),
             "provider_name": known[0] if known else None, "manage_url": known[2] if known else None}
 
 

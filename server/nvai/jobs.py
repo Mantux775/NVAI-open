@@ -924,6 +924,8 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
         if sent:
             p = {**p, "prompt": sent}
         extra_meta = {**extra_meta, **fmt_meta}
+    if entry.get("workflow") in workflows.FLUX3_WORKFLOWS:
+        p = {**p, "vram_gb": gpu.vram_gb()}  # teilt Stapel mit vielen Referenzen (workflows.images_per_pass)
     graph, seed = workflows.build(entry, p)
     # Fortgesetzt: Der Vorsatz bleibt über den ganzen Lauf stehen (Schritte zählen nur die verbleibenden Stufen)
     resumed = workflows.resumed_stages(graph)
@@ -1492,8 +1494,10 @@ def text_writer(target: str) -> tuple[dict[str, Any], str] | None:
     target = prompt_targets.ALIASES.get(target, target)
     if gpu.cpu_mode():
         return None
-    big = minimax_writer() if target == "minimax" or target in prompt_targets.PLAIN else None
-    small = small_writer() if target in prompt_targets.PLAIN else None
+    # auch Szenen in der Sprache des Nutzers und der Begleittext für die Netzwerke (seit 1.12.1): beides keine Bildbeschreibung
+    plain = target in prompt_targets.PLAIN or target in ("outline", "social", "social_translate")
+    big = minimax_writer() if target == "minimax" or plain else None
+    small = small_writer() if plain else None
     if big is not None and small is not None:
         vram = gpu.card_vram_gb(gpu.assignment()["text"])
         if vram is not None and vram < UPSAMPLER_NEED_GB["w4a8"]:
@@ -2242,7 +2246,7 @@ async def _restore(job: Job, ctx: JobContext) -> list[str]:
         pp: dict[str, Any] = {"prompt": prompt, "negative_prompt": "", "reference_images": [ref],
                               "width": width, "height": height, "batch_size": n, "seed": run_seed,
                               "reference_megapixels": round(width * height / 2 ** 20, 2),
-                              "upsample_prompt": p.get("upsample_prompt")}
+                              "upsample_prompt": p.get("upsample_prompt"), "vram_gb": gpu.vram_gb()}
         info: dict[str, Any] = {"width": width, "height": height}
         if edit["workflow"] in workflows.FLUX3_WORKFLOWS:
             ctx.progress(0.02 + 0.94 * done / runs, t(f"{stage} · Upsampler baut die Anweisung aus",

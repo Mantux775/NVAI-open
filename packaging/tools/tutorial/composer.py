@@ -365,6 +365,7 @@ class Clip:
         self.carried: list[tuple[float, float, str, tuple[float, float, float, float]]] = []
         self.dark: tuple[float, float] | None = None     # fade to black from ... to
         self.link: float | None = None                   # last clip: the second at which the link appears (None: right away)
+        self.sounds: list[dict] = []
 
     # ---- building
 
@@ -387,6 +388,11 @@ class Clip:
 
     def hide_pointer(self, start: float, stop: float) -> "Clip":
         self.away.append((start, stop))
+        return self
+
+    def sound(self, t: float, file: str | Path, gain_db: float = 0.0, start: float = 0.0, seconds: float | None = None) -> "Clip":
+        """From second t on you hear this file, on a track of its own (start: second in the file, seconds: how long)."""
+        self.sounds.append({"t": t, "file": str(file), "gain_db": gain_db, "start": start, "seconds": seconds})
         return self
 
     def carry(self, start: float, stop: float, shot: str, tile: tuple[float, float, float, float]) -> "Clip":

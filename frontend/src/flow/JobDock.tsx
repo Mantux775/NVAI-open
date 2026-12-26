@@ -1,7 +1,7 @@
 // Eine Auftragsleiste über alle Reiter (seit 0.5.42, Konzept „NVAI im Fluss“, Bildschirm F): was läuft, was wartet
 // (auch Anschluss-Szenen, die auf ihre Vorlage warten), mit Restzeit und Ziel; „Zeigen“ führt direkt zum Ergebnis,
 // auch aus einem anderen Reiter. Vorher zeigte jeder Reiter den Fortschritt an anderer Stelle.
-import { jobKindLabel, usesGpuQueue } from './jobKinds'
+import { jobKindLabel, textTaskLabel, usesGpuQueue } from './jobKinds'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type StudioChangedEvent, type StudioProject } from '../api'
 import { errorParts } from '../components/ErrorText'
@@ -150,6 +150,11 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
         && j.kind !== 'expand_prompt' && originTab(j) !== tab) {
         const p = projects[String(j.params?.studio_project ?? '')]
         const s = sceneOf(p, j)
+        // In „Generieren“ gemacht und nur in ein Projekt abgelegt: Das Ergebnis steht dort schon, die Meldung läge über dem Knopf
+        if (tab === 'generate' && p && !s && !j.params?.cast && j.kind !== 'studio_export') {
+          prev[j.id] = j.status
+          continue
+        }
         const what = s && p ? sceneLabel(p, s.id, jobKindLabel(j.kind)) : jobKindLabel(j.kind)
         setToast({
           job: j,
@@ -185,6 +190,8 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
       const ep = projects[String(j.params?.project_id ?? '')]
       return { label: `${jobKindLabel(j.kind)}${ep ? ` · ${ep.name}` : ''}`, scene: null }
     }
+    const text = textTaskLabel(j.kind, j.params?.target)
+    if (text) return { label: text, scene: null }
     const d = detail(j)
     return { label: d ? `${jobKindLabel(j.kind)} · ${d}` : jobKindLabel(j.kind), title: String(j.params?.prompt ?? ''), scene: null }
   }

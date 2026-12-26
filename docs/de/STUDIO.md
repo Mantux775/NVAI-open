@@ -53,7 +53,10 @@ fragt einmal beim Start und bei jedem neuen Projekt („Nicht mehr anzeigen“ s
 4. **Szenen:** wie viele (drei Vorschläge mit Filmlänge und Rechenzeit oder eine eigene Anzahl bis 20), was in jeder
    Einstellung passiert, der Bildausschnitt, 4 bis 6 Sekunden und ein Satz. Ein Name im Text holt die Figur ins Bild; die
    Knöpfe unter dem Text ändern, wer zu sehen ist. Neben dem Satz wählst du, wer ihn spricht: eine der Figuren oder ein
-   Sprecher aus dem Off.
+   Sprecher aus dem Off. **✨ Szenen vorschlagen** (seit 1.12.1) schreibt dir eine erste Fassung: Das Sprachmodell auf
+   deinem Rechner macht aus der Idee je Szene Ausschnitt, Handlung und Satz, in der Sprache deiner Idee und in wenigen
+   Sekunden. Lies sie und ändere, was du willst; „Neu vorschlagen“ bringt einen anderen Verlauf, und dein Text von
+   davor kommt mit einem Klick zurück.
 5. **Ton:** die Sprache der Sätze und eine Stimme für jeden, der spricht: eine fertige, eine in eigenen Worten, deine
    eigene über das Mikrofon, eine Aufnahme (Datei oder etwas aus dem Verlauf) oder die Stimme einer Karte. „▶ Probe anhören“ spricht den
    ersten Satz, bevor irgendetwas anderes rechnet, und die gewählte Probe gibt die Stimme vor. Für die Musik 22 Vorschläge
@@ -87,6 +90,12 @@ Hase aus dem [Kurzfilm](KURZFILM.md), legt auf, im Stil „Tusche“ und in der 
 Die Prompts baut der Assistent aus festen englischen Bausteinen und deinen Worten. Deine Beschreibungen werden vorher
 ins Englische übertragen, weil Bild- und Videomodelle Englisch am besten verstehen; gesprochene Sätze bleiben, wie du
 sie geschrieben hast. Jeder Sprecher behält seine Stimme: Die gewählte Probe oder der erste Satz gibt sie vor, alle weiteren übernehmen sie.
+
+Vor den Videos sieht sich der Assistent das gewählte Startbild jeder Szene an und schreibt aus, was sich darin bewegt (seit
+1.12.1, mit LTX-2.5): Mit ein paar Worten blieb ein kleines Motiv oft einfach stehen. Der Text steht danach in der Szene,
+du kannst ihn lesen und ändern. In eigenen Szenen schreibt „Prompt ausbauen“ die Bewegung ebenfalls aus.
+
+![Dasselbe Startbild, derselbe Seed und derselbe Moment: Mit ein paar Worten bleibt der Schmetterling auf dem Buch, mit der ausgeschriebenen Bewegung hebt er ab](../images/assistant-motion-de.jpg)
 
 Bei **Produkt mit echtem Druck** fragt Schritt 3 statt nach einer Figur nach einem Foto des Produkts: ein Packshot auf
 schlichtem Grund oder ein Foto, auf dem du ein Rechteck um allen Druck ziehst. Die Startbilder entstehen mit ihm als
@@ -634,7 +643,7 @@ sich das Modell einer Videoszene jetzt auch ändern, wenn nur ein Videomodell ge
 4:5, 1:1 oder 16:9 (seit 1.9.5). Das neue Projekt bekommt die Charakterkarten, die Szenen mit Zeiten, Prompts und
 Einstellungen (samt „♪ Zum Song“), den Ton auf den Tonspuren, die Texte (Größe ans neue Bild angepasst) und die Marker.
 Jede Videoszene bekommt als neues Startbild einen Ausschnitt ihres abgenommenen Bildes: das Startbild ihres gewählten
-Takes, sonst ein Bild aus dem Take. SeedVR2 schärft und vergrößert den Ausschnitt im Hintergrund auf das neue Format.
+Takes, sonst ein Bild aus dem Take. Das Endbild einer Szene mit „Start und Ende“ wird an derselben Stelle geschnitten. SeedVR2 schärft und vergrößert den Ausschnitt im Hintergrund auf das neue Format.
 Erfunden wird nichts: Neu erzeugte Startbilder im anderen Format erfanden die Fahrzeuge neu, und Erweitern einer
 Nahaufnahme wiederholte das Motiv.
 
@@ -661,7 +670,8 @@ stimmen.
   (LTX-2.5 rechnet 1080p als 1920 × 1088, der Export schneidet die 8 Zeilen zu viel ab), andere bekommen schwarze
   Ränder.
 - **Prüfschritt (seit 1.9.0):** Jeder neue Video-Take wird gleich nach dem Erzeugen gemessen, eine Marke am Take sagt,
-  was gefunden wurde: ein Bild, das fast stillsteht, starre Bildwechsel, ein stehender Hintergrund, kleine Gesichter
+  was gefunden wurde: ein Bild, das fast stillsteht (bewegt sich ein kleines Motiv vor ruhigem Grund, zählt das als
+  Bewegung), starre Bildwechsel, ein stehender Hintergrund, kleine Gesichter
   und seit 1.9.1 ein Anfang, der steht. LTX-2.5 stand nach dem Startbild 0,6–1,2 s, bevor sich etwas bewegte (gemessen
   an 21 Clips). Seit 1.9.2 erzeugt das Studio Szenen mit Startbild rund 1,4 s länger und steigt im Schnitt danach ein
   (Projekteinstellung „Vorlauf nach dem Startbild“, „Aus“ schaltet ihn ab; ein vorgegebener Ton bekommt Stille
@@ -672,7 +682,7 @@ stimmen.
 
 | Taste | |
 |---|---|
-| Leertaste | Abspielen und anhalten |
+| Leertaste | Abspielen und anhalten, auch angeklicktes Material |
 | V / C / Z / T | Werkzeug Auswahl / Schneiden / Skalieren / Text |
 | S | Magnet an und aus |
 | Umschalt (⇧) beim Ziehen | Andocken, auch ohne Magnet |
@@ -685,7 +695,7 @@ stimmen.
 | M | Notiz-Marker am Abspielkopf |
 | Entf / Umschalt+Entf | Auswahl löschen / Clips löschen und Lücke schließen |
 | Strg+Z / Strg+Y | Rückgängig / Wiederholen |
-| ← → | Ein Bild; mit Umschalt eine Sekunde |
+| ← → | Ein Bild; mit Umschalt eine Sekunde (im Schnitt wie im angeklickten Material) |
 | Pos1 / Ende | An den Anfang / ans Ende |
 | ↑ ↓ | Zum vorigen / nächsten Schnitt |
 | F | Monitor im Vollbild und zurück (auch Doppelklick ins Bild) |
@@ -723,8 +733,8 @@ damit Titel nicht abgeschnitten werden.
 **Für soziale Netzwerke (seit 1.9.1):** „Social …“ neben Exportieren öffnet Fassungen für TikTok, Instagram Reels,
 Instagram Feed, Facebook Reels und Facebook Feed. Formate, die Plattformen teilen, entstehen nur einmal (TikTok, Reels:
 1080 × 1920; beide Feeds: 1080 × 1350). Du wählst, wie der Querformat-Film ins Hochformat kommt, und die Sprache des
-Begleittexts; „Vorschlagen“ lässt das lokale Sprachmodell aus Titel und Szenen einen Aufhänger, ein, zwei Sätze und 4
-bis 6 Hashtags schreiben (rund 15 s), die du ändern kannst. „Paket erstellen“ exportiert die Fassungen und legt den Text
+Begleittexts; „Vorschlagen“ lässt das lokale Sprachmodell aus Titel und Geschichte einen Aufhänger, ein, zwei Sätze und 4
+bis 6 Hashtags schreiben (beim ersten Mal rund 20 s, danach wenige Sekunden), die du ändern kannst. „Paket erstellen“ exportiert die Fassungen und legt den Text
 als „Social <Datum>.txt“ in den Projektordner. Jedes Paket zeigt Fortschritt, Videos, Text und „Freigeben“. Gepostet
 wird nichts: Die Plattformen nehmen Videos nur über eigene, geprüfte Entwickler-Apps an, das Paket lädst du selbst
 hoch; ist der Schnitt länger, als eine Plattform erlaubt, steht das dabei. „Facebook Video 16:9“ ergänzt eine

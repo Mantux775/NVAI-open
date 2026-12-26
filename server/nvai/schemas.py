@@ -457,6 +457,8 @@ class FaceFixRequest(BaseModel):
     face_from_left: int | None = Field(None, ge=0, le=19, description="Bei mehreren Personen im Bild (seit 1.9.16): das "
                                        "Gesicht von links gezählt, 0 = ganz links; geht vor face_index")
     key_seconds: float | None = Field(None, ge=0.0, description="Video: Zeit des Schlüsselbilds (Vorgabe 0,5 s)")
+    drawn: bool | None = Field(None, description="Gezeichnete oder animierte Figur (seit 1.12.1): das Gesicht im Stil des Bildes "
+                                                 "statt fotorealistisch; None = an Karte und Prompt erkannt")
     model_id: str | None = Field(None, description="Bearbeitungsmodell; None = FLUX 3")
     seed: int | None = None
     project_id: str | None = Field(None, description="Studio-Projekt: Das Ergebnis kommt in seinen Ordner")
@@ -696,7 +698,7 @@ class VhsRequest(BaseModel):
 
 
 ExpandTarget = Literal["image", "video", "video_sound", "video_multishot", "video_start", "scene", "scene_silent", "sfx",
-                       "music", "music_sa3", "3d", "translate", "storyboard", "social", "minimax", "describe", "style"]
+                       "music", "music_sa3", "3d", "translate", "storyboard", "outline", "social", "minimax", "describe", "style"]
 
 
 class CastDraftRequest(BaseModel):
@@ -716,6 +718,20 @@ class ScenarioPlanRequest(BaseModel):
     seconds: float = Field(60.0, ge=3.0, le=300.0, description="Gewünschte Länge des Films in Sekunden")
     style: str = Field("", max_length=3000, description="Bildstil und Licht für jede Einstellung (englisch), leer = offen")
     character: str = Field("", max_length=600, description="Aussehen der Hauptfigur, gleich in jeder Einstellung")
+
+
+class WizardScenesRequest(BaseModel):
+    """Szenen vorschlagen (seit 1.12.1, wizard.py): Idee -> je Szene Ausschnitt, Handlung und Satz zum Ändern."""
+    idea: str = Field(..., min_length=3, max_length=4000, description="Worum es geht, in jeder Sprache; in ihr kommen auch die Szenen")
+    scenes: list[dict[str, Any]] = Field(default_factory=list, max_length=48, description="Je Szene {framing, seconds, hint}: Vorgabe des "
+                                         "Ausschnitts, Länge und wofür sie da ist; ihre Anzahl ist die Anzahl der Vorschläge")
+    lines: Literal["none", "narration", "lipsync"] = Field("none", description="Gesprochenes: nichts, Sprecher aus dem Off, Figur im Bild")
+    chain: bool = Field(False, description="Eine durchgehende Einstellung: Jede Szene setzt die davor fort")
+    place: str = Field("", max_length=600, description="Ort für alle Szenen")
+    mood: str = Field("", max_length=200, description="Stimmung in einem Wort oder Satz")
+    people: str = Field("", max_length=3000, description="Je Zeile eine Figur, „Name: Aussehen“")
+    note: str = Field("", max_length=600, description="Was für diesen Weg außerdem gilt (Produkt, Musikvideo)")
+    again: int = Field(0, ge=0, le=99, description="Wie oft schon vorgeschlagen wurde; ab 1 kommt ein anderer Vorschlag")
 
 
 class ExpandPromptRequest(BaseModel):
@@ -900,6 +916,9 @@ class ModelInfo(BaseModel):
     cons: list[str] = []
     # Name der Remote-GPU, auf der dieses Modell gerade rechnet (seit 1.12.0); leer = dieser PC. installed meint dann sie.
     remote: str = ""
+    # Fehlt es dort, liegt aber in einer anderen Fassung bereit (INT8 statt NVFP4, seit 1.12.1): deren Kennung. Szenen und
+    # Aufträge, die dieses Modell nennen, rechnen damit (registry.version_there).
+    instead: str = ""
     installed: bool = False
     partially_installed: bool = False
     disk_gb: float = 0

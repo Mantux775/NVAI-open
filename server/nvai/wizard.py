@@ -26,7 +26,7 @@ import re
 import statistics
 from typing import Any
 
-from . import catalog, db, hardware, preselect, registry, workflows
+from . import catalog, db, hardware, minimax_prompt, preselect, registry, scenario, workflows
 from .hardware import MODEL_REF, REF_VRAM_GB
 
 # Gemessen auf RTX 5060 Ti 16 GB (NVFP4-Fassungen), Sekunden; Quellen: Datenbank der Installation 13.11.2026
@@ -63,6 +63,131 @@ SOUND_FAMILIES = {"ltx25", "ltx23", "kandinsky6", "ltx25_gguf", "minimax_h3", "m
 # w4a8 seit 1.8.1: LTX-2.5 W4A8 gehört zur Gruppe von NVFP4 und INT8 (sonst schlug der Assistent auf RTX 30/40 die
 # NVFP4-Fassung vor, weil dort weder NVFP4 noch INT8 empfohlen sind)
 _QUANT = re.compile(r"-(nvfp4|int8|w4a8|fp8|bf16|fp16)$")
+
+
+# ------------------------------------------------------- Szenen vorschlagen (seit 1.12.1)
+#
+# Bis dahin schrieb nur der Weg „Langes Video aus einem Szenario“ etwas in die Szenen, überall sonst standen Hinweise und
+# leere Felder. Jetzt macht das Sprachmodell (jobs.text_writer, Ziel „outline“) aus der Idee einen Vorschlag je Szene, in der
+# Sprache der Idee: lesen, ändern, fertig. Übersetzt und mit Ausschnitt, Ort und Licht versehen wird danach wie jede Eingabe.
+FRAMINGS = ("wide", "medium", "close", "detail", "behind")
+_FRAMING = {"wide": "wide", "long": "wide", "total": "wide", "establishing": "wide", "weit": "wide", "medium": "medium",
+            "mid": "medium", "halbnah": "medium", "close": "close", "nah": "close", "gros": "close", "detail": "detail",
+            "extreme": "detail", "insert": "detail", "macro": "detail", "behind": "behind", "back": "behind", "von hinten": "behind",
+            "over": "behind"}
+_OUTLINE = re.compile(r"^\s*[*#-]*\s*[\[(]?\s*(?:scene|szene|part|teil)?\s*(\d{1,2})\s*[\])\.:]+\s*(.+)$", re.I)
+_UNNUMBERED = re.compile(r"^()\s*((?:wide|medium|close|detail|behind)\b[^|]{0,20}\|.+)$", re.I)  # das kleine Modell lässt die Nummer manchmal weg
+_VOICE_OVER = re.compile(r"^\s*(?:the\s+|der\s+|die\s+)?(?:narrator|narration|voice[- ]?over|sprecher(?:in)?|erzähler(?:in)?|off)\s*(?:says?|sagt)?\s*:\s*", re.I)
+_QUOTES = "\"'“”„«»‚‘’ "
+# Die Form am Beispiel (gemessen 26.12.2026: nur beschrieben, schrieb Qwen3.5-9B den Satz in die Handlung, 4 von 5 Ideen), in der
+# Sprache der Idee: Nach englischen Beispielen schrieb Qwen3-VL-4B zu deutschen Ideen englisch, auch mit der Sprache beim Namen.
+# Tageszeit und dieselben Merkmale stehen in beiden Zeilen: Jedes Startbild entsteht für sich, „the light butterfly“ allein gab in
+# drei Szenen drei verschiedene Schmetterlinge und einmal Tag statt Nacht
+_BOAT = {
+    "English": (("Late in the evening, a small red paper boat with a white sail slides across a kitchen table, behind it the curtain flutters in the wind.", "It had never seen the water."),
+                ("Late in the evening, the small red paper boat with the white sail drifts under an old stone bridge, small waves roll past it.", "Now it never wants to go back.")),
+    "German": (("Spät am Abend rutscht ein kleines rotes Papierboot mit weißem Segel über einen Küchentisch, hinter ihm flattert der Vorhang im Wind.", "Das Wasser hatte es noch nie gesehen."),
+               ("Spät am Abend treibt das kleine rote Papierboot mit dem weißen Segel unter einer alten Steinbrücke hindurch, kleine Wellen rollen an ihm vorbei.", "Jetzt will es nie wieder zurück.")),
+    "French": (("Tard le soir, un petit bateau en papier rouge à voile blanche glisse sur une table de cuisine, derrière lui le rideau flotte au vent.", "Il n'avait jamais vu l'eau."),
+               ("Tard le soir, le petit bateau en papier rouge à voile blanche passe sous un vieux pont de pierre, de petites vagues roulent à côté de lui.", "Maintenant, il ne veut plus jamais rentrer.")),
+    "Turkish": (("Gece geç saatte, beyaz yelkenli küçük kırmızı bir kâğıt gemi mutfak masasının üstünde kayıyor, arkasındaki perde rüzgârda dalgalanıyor.", "Suyu hiç görmemişti."),
+                ("Gece geç saatte, beyaz yelkenli küçük kırmızı kâğıt gemi eski bir taş köprünün altından süzülüyor, yanından küçük dalgalar geçiyor.", "Artık geri dönmek istemiyor.")),
+    "Chinese": (("深夜，一只带白帆的红色小纸船滑过厨房的桌子，它身后的窗帘在风中飘动。", "它从来没有见过水。"),
+                ("深夜，那只带白帆的红色小纸船从一座古老的石桥下漂过，小小的波浪从它身边流过。", "现在它再也不想回去了。")),
+}
+_LAMP = {
+    "English": ("In the kitchen, in the morning, Tom turns a broken green lamp around in both hands, behind him steam rises from a pot.", "Tom: It was like that before.",
+                "In the kitchen, in the morning, Tom puts the broken green lamp back on the shelf and wipes the dust off it."),
+    "German": ("Morgens in der Küche dreht Tom eine kaputte grüne Lampe in beiden Händen hin und her, hinter ihm steigt Dampf aus einem Topf.", "Tom: Die war schon vorher so.",
+               "Morgens in der Küche stellt Tom die kaputte grüne Lampe zurück ins Regal und wischt den Staub von ihr ab."),
+    "French": ("Le matin, dans la cuisine, Tom fait tourner une lampe verte cassée dans ses deux mains, derrière lui de la vapeur monte d'une casserole.", "Tom: Elle était déjà comme ça.",
+               "Le matin, dans la cuisine, Tom repose la lampe verte cassée sur l'étagère et en essuie la poussière."),
+    "Turkish": ("Sabah, mutfakta, Tom kırık yeşil bir lambayı iki elinde çeviriyor, arkasındaki tencereden buhar yükseliyor.", "Tom: Zaten öyleydi.",
+                "Sabah, mutfakta, Tom kırık yeşil lambayı rafa geri koyuyor ve tozunu siliyor."),
+    "Chinese": ("早晨，在厨房里，汤姆双手转动着一盏坏了的绿色台灯，他身后的锅里冒着热气。", "汤姆: 它本来就是这样的。", "早晨，在厨房里，汤姆把那盏坏了的绿色台灯放回架子上，擦掉上面的灰尘。"),
+}
+
+
+def _words(seconds: float) -> int:
+    """So viele Wörter passen bequem in die Szene (0,6 s Luft, gut zwei Wörter je Sekunde)."""
+    return max(4, int((float(seconds) - 0.6) * 2.2))
+
+
+def outline_message(req: dict[str, Any]) -> str:
+    """Nutzernachricht für das Ziel „outline“. Die Hinweise des Weges (Einstieg, Höhepunkt, Schluss) sagen, wofür jede Szene
+    da ist; `again` (ab 1) verlangt einen anderen Vorschlag als den ersten."""
+    scenes = req.get("scenes") or [{}]
+    out = [f"Idea: {' '.join(str(req.get('idea') or '').split())}"]
+    for key, label in (("place", "Place of every scene"), ("mood", "Mood")):
+        if str(req.get(key) or "").strip():
+            out.append(f"{label}: {' '.join(str(req[key]).split())}")
+    people = [x.strip() for x in str(req.get("people") or "").splitlines() if x.strip()]
+    if people:
+        out.append("Who is in it, called by exactly these names in every scene they appear in: " + " | ".join(people))
+    if str(req.get("note") or "").strip():
+        out.append(" ".join(str(req["note"]).split()))
+    if req.get("chain"):
+        out.append("All scenes are one single shot without a cut: each one continues exactly where the one before ended.")
+    out.append(f"\nThe {len(scenes)} scenes and what each is for:")
+    for i, s in enumerate(scenes, 1):
+        framing = s.get("framing") if s.get("framing") in FRAMINGS else "medium"
+        out.append(f"[{i}] {framing}, {float(s.get('seconds') or 5):g} seconds. {' '.join(str(s.get('hint') or '').split())}".rstrip())
+    most = min(_words(s.get("seconds") or 5) for s in scenes)
+    tongue = minimax_prompt.language(str(req.get("idea") or ""), f"{req.get('place') or ''} {req.get('people') or ''}")
+    (table, told), (bridge, last) = _BOAT.get(tongue, _BOAT["English"])
+    holds, says, away = _LAMP.get(tongue, _LAMP["English"])
+    form = "Example of the form, not of the story:"
+    mode = str(req.get("lines") or "none")
+    if mode == "narration":
+        out.append(f"\nThe last part of every line is the sentence a narrator reads over that scene: at most {most} words. It carries the story on and "
+                   f"tells what the picture does not show. {form}\n[1] wide | {table} | {told}\n[2] medium | {bridge} | {last}")
+    elif mode == "lipsync":
+        out.append(f"\nThe last part of a line is what one of the people says in that scene, as Name: words, at most {most} words, or - when nobody "
+                   f"speaks. {form}\n[1] medium | {holds} | {says}\n[2] wide | {away} | -")
+    else:
+        out.append(f"\nNobody speaks. {form}\n[1] wide | {table} | -\n[2] medium | {bridge} | -")
+    if int(req.get("again") or 0) > 0:
+        out.append(f"This is suggestion number {int(req['again']) + 1}: surprise the person with another course of the story.")
+    out.append(f"Write the {len(scenes)} lines now, each beginning with its number in square brackets, everything after the framing in {tongue}.")
+    return "\n".join(out)
+
+
+def outline_scenes(text: str, req: dict[str, Any]) -> list[dict[str, Any]]:
+    """Vorschläge aus „[n] Ausschnitt | Handlung | Satz“, höchstens so viele wie verlangt. Fehlt der Ausschnitt, gilt der des
+    Weges; ein Name vor dem Satz sagt, wer spricht."""
+    asked = req.get("scenes") or [{}]
+    mode = str(req.get("lines") or "none")
+    names = [x.split(":", 1)[0].strip() for x in str(req.get("people") or "").splitlines() if x.strip()]
+    found: list[dict[str, Any]] = []
+    for raw in text.splitlines():
+        m = _OUTLINE.match(raw.strip().strip("`")) or _UNNUMBERED.match(raw.strip().strip("`*"))
+        if not m or len(found) >= len(asked):
+            continue
+        cols = [c.strip() for c in m.group(2).split("|")]
+        head = cols[0].strip(" *:").lower()
+        framing = next((v for k, v in _FRAMING.items() if head.startswith(k)), None) if len(head.split()) <= 4 else None
+        if framing and len(cols) > 1:
+            cols = cols[1:]
+        default = asked[len(found)].get("framing")
+        action = " ".join(cols[0].split()).strip("*").strip()
+        if len(cols) == 1:  # ohne letzten Trenner: „… on a table. The narrator says: "…"“, „… Hase: Ich muss weg.“, „… am Mond. -“
+            action = re.sub(r"\s+[-–—]$", "", action)
+            said = re.search(r"(?:^|(?<=[.!?]))\s*((?:the\s+|der\s+|die\s+)?[^.!?:|\"“„]{1,40}?(?:\s+(?:says?|sagt))?\s*:\s*[^|]+)$", action, re.I)
+            if said:
+                cols, action = [action[:said.start(1)], said.group(1)], action[:said.start(1)].strip()
+        if len(action.split()) < 2 and not (len(action) > 3 and re.search(r"[\u3040-\u30ff\u3400-\u9fff]", action)):
+            continue  # Chinesisch und Japanisch schreiben ohne Leerzeichen
+        line, speaker = "", ""
+        if mode != "none" and len(cols) > 1:
+            said = _VOICE_OVER.sub("", " ".join(cols[1:]).strip())
+            who = re.match(r"^([^:\"“„]{1,40}?)\s*(?:says?|sagt)?\s*:\s*(.+)$", said)
+            if mode == "lipsync" and who and (not names or any(n.lower() == who.group(1).strip().lower() for n in names)):
+                speaker, said = who.group(1).strip(), who.group(2)
+            line = said.strip().strip(_QUOTES).strip()
+            if line.lower().strip(" .") in scenario._NONE:
+                line, speaker = "", ""
+        found.append({"framing": framing or (default if default in FRAMINGS else "medium"), "action": action, "line": line, "speaker": speaker})
+    return found
 
 
 def _fits(role: str, m: Any, feats: dict[str, Any], refs: bool, ignore_license: bool = False,

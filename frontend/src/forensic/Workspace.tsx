@@ -7,7 +7,7 @@ import { loadPeaks, type Peaks } from '../audio/peaks'
 import { MultiPlayer } from '../audio/player'
 import { fmtClock } from '../audio/Timeline'
 import { NumSlider } from '../components/NumSlider'
-import { t } from '../i18n'
+import { t, locale } from '../i18n'
 import { ContextMenu, type MenuItem, type MenuState } from '../studio/ContextMenu'
 import { ExportDialog, ExportPanel, parseClock, type ExportSection } from './Export'
 import { clockAt, EVENT_COLOR, ForensicLanes, HEAD_WIDTH, seriesLabel, type LaneContext, type LaneState } from './Lanes'
@@ -33,7 +33,7 @@ function VideoLink({ proj, busy, onError, onNotice, onReload, onExport }: {
   const [open, setOpen] = useState(!v)
   const [path, setPath] = useState('')
   const [method, setMethod] = useState<'clock' | 'audio'>(proj.time_origin ? 'clock' : 'audio')
-  const num = (x: number, d: number) => x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d })
+  const num = (x: number, d: number) => x.toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d })
   const ro = (label: string, value: string, title?: string) => (
     <div className="fx-ro" title={title}><span className="fx-ro-label">{label}</span><span className="fx-ro-value">{value}</span></div>
   )
@@ -755,8 +755,8 @@ export function Workspace({ st, proj, running, progress, paused, active, mode: i
                     <strong>{t('Quelle', 'Source')}</strong> {proj.source.name}
                     {proj.source.sha256
                       ? <><br /><span className="muted">SHA-256</span> <code>{proj.source.sha256}</code>
-                        <br /><span className="muted">{t(`${((proj.source.size ?? 0) / 1024 ** 2).toFixed(1)} MB, berechnet ${new Date((proj.source.sha256_time ?? 0) * 1000).toLocaleString()}`,
-                          `${((proj.source.size ?? 0) / 1024 ** 2).toFixed(1)} MB, computed ${new Date((proj.source.sha256_time ?? 0) * 1000).toLocaleString()}`)}</span></>
+                        <br /><span className="muted">{t(`${((proj.source.size ?? 0) / 1024 ** 2).toFixed(1)} MB, berechnet ${new Date((proj.source.sha256_time ?? 0) * 1000).toLocaleString(locale())}`,
+                          `${((proj.source.size ?? 0) / 1024 ** 2).toFixed(1)} MB, computed ${new Date((proj.source.sha256_time ?? 0) * 1000).toLocaleString(locale())}`)}</span></>
                       : <> · <button className="btn small" onClick={() => api.audioHash(proj.id).then(onReload).catch((e) => onError(String(e.message ?? e)))}>{t('Prüfsumme berechnen', 'Compute checksum')}</button></>}
                   </div>
                 )}
@@ -775,7 +775,7 @@ export function Workspace({ st, proj, running, progress, paused, active, mode: i
                 )}
                 {[...(proj.history ?? [])].reverse().map((h, i) => (
                   <div key={i} className="small">
-                    <span className="muted">{new Date(h.time * 1000).toLocaleString()}</span> · {h.op === 'export'
+                    <span className="muted">{new Date(h.time * 1000).toLocaleString(locale())}</span> · {h.op === 'export'
                       ? <>{t('Export', 'export')} {h.format}: {h.path
                         ? <><span className="fx-path">{h.path}</span> <button className="linklike small"
                           onClick={() => { api.audioReveal(proj.id, (proj.history ?? []).length - 1 - i).catch((e) => onError(String(e.message ?? e))) }}>

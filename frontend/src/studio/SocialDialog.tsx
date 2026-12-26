@@ -5,7 +5,7 @@
 // Text und Freigabe. Gepostet wird nichts: Die Plattformen nehmen Videos nur über eigene, geprüfte Apps an.
 import { useEffect, useMemo, useState } from 'react'
 import { api, type Asset, type SocialPackage, type SocialPlatform, type StudioProject } from '../api'
-import { getLang, t } from '../i18n'
+import { getLang, t, locale } from '../i18n'
 import { Field } from './fields'
 
 const FITS: { id: 'blur' | 'fill' | 'fit'; label: string; hint: string }[] = [
@@ -160,7 +160,7 @@ export function SocialDialog({ p, onCommand, onClose }: {
           <button className="btn small" disabled={busy !== ''} onClick={suggest}>
             {busy === 'text' ? t('schreibt …', 'writing …') : t('Vorschlagen', 'Suggest')}
           </button>
-          <span className="small muted">{t('lokales Sprachmodell, rund 15 s', 'local language model, about 15 s')}</span>
+          <span className="small muted">{t('lokales Sprachmodell, beim ersten Mal rund 20 s, danach wenige Sekunden', 'local language model, about 20 s the first time, then a few seconds')}</span>
         </div>
         <textarea rows={5} value={text} maxLength={2200} onChange={(e) => change({ text: e.target.value })}
           placeholder={t('Erste Zeile als Aufhänger, ein, zwei Sätze, dann eine Zeile mit Hashtags.', 'A hook line, one or two sentences, then one line of hashtags.')} />
@@ -180,11 +180,11 @@ export function SocialDialog({ p, onCommand, onClose }: {
           const states = Object.entries(pk.exports).map(([preset, job]) => ({ preset, job, st: exports[job] }))
           const done = states.every((x) => x.st?.status === 'done')
           const broken = states.filter((x) => x.st && ['error', 'cancelled', 'gone'].includes(x.st.status))
-          const short = (preset: string) => preset.replace(/^(shorts|feed|square)-/, '')
+          const short = (preset: string) => preset.replace(/^(shorts|feed|square)-/, '').replace(/(\d)x(\d)/, '$1 × $2')
           return (
             <div key={pk.id} className={`soc-pack${pk.approved_at ? ' approved' : ''}`}>
               <div className="soc-pack-head">
-                <b>{new Date(pk.created_at * 1000).toLocaleString()}</b>
+                <b>{new Date(pk.created_at * 1000).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })}</b>
                 <span className="small muted">{pk.platforms.map(label).join(', ')}</span>
                 {pk.approved_at
                   ? <span className="soc-badge ok">{t('freigegeben', 'approved')}</span>

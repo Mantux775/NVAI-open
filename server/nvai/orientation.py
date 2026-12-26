@@ -270,7 +270,8 @@ TASKS: dict[str, dict[str, Any]] = {
         "aliases": ("sfx", "sound", "ambience", "foley"),
         "paths": [
             {"family": "stable_audio", "kind": "audio", "tool": "generate_audio", "params": {"seconds": 6},
-             "settings": "Describe the sound itself; short effects 3 to 8 s.", "measured": "6 s in about 12 s.",
+             "settings": "Describe the sound itself, what touches what and how it was recorded (\"knuckles on wood, close recording in a "
+                         "quiet room\"); short effects 3 to 8 s; several versions, the user listens.", "measured": "6 s in about 12 s.",
              "limits": "Stability Community License (below 1 million USD)."},
         ],
         "avoid": [], "guide": "audio",

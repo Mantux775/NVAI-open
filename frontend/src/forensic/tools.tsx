@@ -2,14 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type AudioMarker, type AudioModel, type AudioProject, type AudioStatus, type AudioTrack } from '../api'
 import { fmtClock } from '../audio/Timeline'
 import { NumSlider } from '../components/NumSlider'
-import { t } from '../i18n'
+import { t, locale } from '../i18n'
 import { decimal } from '../studio/time'
 
 // Werkzeuge der Ton-Forensik (bis 17.11.2026 abends in panels/Audio.tsx): KI-Trennen und Entrauschen, Filter,
 // Export, Geräusch lernen mit Ton-Suche. Die Arbeitsfläche (Workspace.tsx) zeigt sie rechts als Reiter.
 
 export function fmtMb(mb: number): string {
-  return mb >= 1024 ? `${(mb / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} GB` : `${Math.round(mb)} MB`
+  return mb >= 1024 ? `${(mb / 1024).toLocaleString(locale(), { maximumFractionDigits: 1 })} GB` : `${Math.round(mb)} MB`
 }
 
 export function fmtDur(s: number): string {

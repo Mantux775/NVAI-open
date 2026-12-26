@@ -23,18 +23,24 @@ export function RemoteModels({ server: s, downloads }: { server: RemoteServer; d
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
+  const frozen = !!s.power?.asleep && !s.connected
   const load = useCallback(async () => {
     setBusy(true)
-    try {
-      setDisk(await api.remoteStorage(s.id)) // liest nach, was dort liegt; die Modellliste danach stimmt damit
+    if (frozen) {
+      setDisk(null)
       setError(null)
-    } catch (e) {
-      setError(message(e))
+    } else {
+      try {
+        setDisk(await api.remoteStorage(s.id)) // liest nach, was dort liegt; die Modellliste danach stimmt damit
+        setError(null)
+      } catch (e) {
+        setError(message(e))
+      }
     }
     await api.remoteModels(s.id).then(setList).catch(() => { /* der Grund steht schon da */ })
     setBusy(false)
     remoteChanged()
-  }, [s.id])
+  }, [s.id, frozen])
   useEffect(() => { void load() }, [load, downloads.finished])
 
   const remove = async (work: () => Promise<{ freed_gb: number; failed?: string[] }>) => {
@@ -52,6 +58,8 @@ export function RemoteModels({ server: s, downloads }: { server: RemoteServer; d
     <div className="remote-models-pane">
       {error && <span className="error small" role="alert">{error}</span>}
       {disk ? <Disk disk={disk} server={s} busy={busy} onReload={load} onRemove={remove} />
+        : frozen ? <span className="muted small">{t('Der Server ist eingefroren. Die Liste zeigt, was beim letzten Mal dort lag; wie voll die Platte ist, steht hier wieder, sobald er läuft.',
+          'The server is frozen. The list shows what was there last time; how full the disk is appears here again as soon as it runs.')}</span>
         : !error && <span className="muted small">{t('Lese den Speicher des Servers …', 'Reading the server’s storage …')}</span>}
       {done && <span className="small" role="status">{done}</span>}
       {error && !busy && <button type="button" className="btn small remote-add" onClick={load}>{t('Noch einmal versuchen', 'Try again')}</button>}

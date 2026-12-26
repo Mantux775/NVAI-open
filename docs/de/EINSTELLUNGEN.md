@@ -60,7 +60,7 @@ für Agenten: [CLAUDE_CODE.md](../CLAUDE_CODE.md#recommended-settings-at-a-glanc
 
 | Ziel | Modell und Einstellungen | Gemessen |
 |---|---|---|
-| Soundeffekt | Stable Audio Open; den Klang selbst beschreiben („heavy metal sword clash, single impact, bright metallic ring“), 3–8 s | rund 12 s für 6 s |
+| Soundeffekt | Stable Audio Open; den Klang selbst beschreiben („heavy metal sword clash, single impact, bright metallic ring“), was womit zusammenstößt und wie es aufgenommen ist („knuckles on wood, close recording in a quiet room“), 3–8 s, mehrere Fassungen | rund 12 s für 6 s |
 | Musik | Stable Audio 3 Medium; ein Satz mit Gattung, Instrumenten, Stimmung, dann „BPM: 100.“; 30–120 s; kein Gesang | 60 s in rund 9–12 s |
 | Ein Lied mit deiner eigenen Stimme | Generieren → Gesang (seit 1.11.0): ein Lied mit einer führenden Stimme und 10–20 s deiner Stimme, gesprochen reicht; erst ein Abschnitt von 30 s in der Tonlage des Lieds, dann das ganze Lied ([GESANG.md](GESANG.md)) | 30 s in rund 110 s, 2:33 min in rund 6,5 min; Lautstärke und Raum danach in Sekunden geändert |
 | Deine eigene Stimme, wie lange aufnehmen | den vorgeschlagenen Text, rund 10 s, bis zum Ende vorlesen; mehr bringt Gleichmaß, nicht Ähnlichkeit | Proben von 4,5, 9, 14 und 26 s waren gleich ähnlich (0,93–0,94); mit der langen wechselte die Tonhöhe von Satz zu Satz weniger (6 statt 12 Hz) |

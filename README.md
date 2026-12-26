@@ -8,13 +8,13 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.12.0 is here:** when your graphics card is not enough, rent a strong one for a few hours, NVAI-open sets it up by itself. And people in your videos speak your recording with lips that really follow it ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.0)).
+**Version 1.12.1 is here:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. Since 1.12, you can also rent a strong graphics card for a few hours when your own is not enough ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.1)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.12.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.12.0/NVAI-open-Setup-1.12.0.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.12.1.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.12.1/NVAI-open-Setup-1.12.1.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
 **New here? The [tutorials](docs/tutorials/README.md)** show you every step, with short videos and many pictures.
@@ -136,20 +136,21 @@ Your own computer does the work, and that stays the default. But sometimes a pro
 
 **Why it is still private:** there is no NVAI-open cloud in between, and nothing goes to me. Your PC talks through an encrypted connection to a server that you rented yourself. The app, your projects and all results stay on your PC; the server only gets what a job needs, and after the job it is deleted there. What remains is the provider: whoever runs the machine could technically look inside. So the app tells you what to check before you rent.
 
-**What it costs:** I tested it with an RTX 4080 SUPER for €0.64 per hour; 5 seconds of 1080p video with sound took 108 seconds there. NVAI-open shows the costs and reminds you when nothing computes, and at Trooper.AI it can freeze and start the server by itself. No provider sponsors this.
+**What it costs:** I tested it with an RTX 4080 SUPER for €0.64 per hour; 5 seconds of 1080p video with sound took 108 seconds there. NVAI-open shows the costs and reminds you when nothing computes there; at Trooper.AI you start and freeze the server with one click. No provider sponsors this.
 
 Step by step with screenshots: [docs/REMOTE_GPU.md](docs/REMOTE_GPU.md)
 
 ## What's new
 
-December 2026: NVAI-open 1.12.0 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.0)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.12.1 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.1)); the Mac app stays at 1.8.4
 
-- **Rent a stronger card** (1.12.0): for the big project a rented server computes, and the app and your projects stay on your PC. One button sets it up, with tips and the costs in view. [Remote GPU](docs/REMOTE_GPU.md)
+- **The assistant suggests the scenes** (1.12.1): one idea is enough. Before the videos it looks at your start images and writes out what moves in them, so small subjects no longer just sit there. [Studio](docs/STUDIO.md#the-assistant)
+- **Rent a stronger card** (1.12.0): for the big project a rented server computes, the app and your projects stay on your PC. One button sets it up. Freezing it is always your click, NVAI-open reminds you. [Remote GPU](docs/REMOTE_GPU.md)
 - **Someone speaks your recording** (1.12.0): LongCat moves lips, face and hands to a voice. In my test the mouth was closer to the filmed one than with LTX-2.5. [How it works](docs/MODELS.md#longcat-video-avatar-16-someone-speaks-your-recording)
 - **A song in your own voice** (1.11.0): choose a song and a short recording of you speaking; melody, lyrics and backing stay. 30 seconds take about two minutes. [Step by step](docs/SINGING.md)
-- **Better speaking faces** (1.11.0): the lips follow the sound you give more closely, and "Recompute face with sound" draws the mouth anew, with clean teeth. [Eyes and mouths](docs/EYE_CORRECTION.md)
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **Better speaking faces** (1.11.0): the lips follow the sound you give more closely, and "Recompute face with sound" draws the mouth anew, with clean teeth. [Eyes and mouths](docs/EYE_CORRECTION.md)
 - **Pictures in the shape you need** (1.11.0): "Extend picture" fills a portrait photo up to the format of your film, "Structure from a template" takes over a pose, a sketch or a depth map. [Studio](docs/STUDIO.md#extend-a-picture)
 - **Your voices and cards stay with you** (1.11.0): recorded voices stand under "My voices" in every project, and a deleted character card can be brought back for a day. [Character cards](docs/CHARACTER_CARDS.md)
 - **Your own voice as the narrator** (1.10.1): "record it yourself" shows you a text to read aloud, in 22 languages. After that every line sounds like you, with your accent or without it. [Narrator voice](docs/STUDIO.md#narrator-voice)
@@ -164,7 +165,6 @@ December 2026: NVAI-open 1.12.0 for Windows ([release notes](https://github.com/
 - **The whole film as a draft first** (1.9.16): all clips small in a third of the time, then the ones you keep in 1080p, in the same place in the edit. [Studio](docs/STUDIO.md#project-settings)
 - **GeForce GTX 900, 1000 and 16** (1.9.16): pictures and videos through Vulkan; after a card change, projects go on with the models of the new card. [Cards](docs/CARDS.md#which-card-gets-which-models)
 - **MiniMax H3 at 1080p in two passes** (1.9.15): motion first, then NVIDIA's refiner; "Finalize" makes the clip you keep finer still. [Times](#tela-and-minimax-acceleration)
-- **New graphics card, or several** (1.9.15): NVAI-open notices the change, sets itself up at a click and lets you choose the card; video through Vulkan (Intel Arc, older Radeons) takes a third less time. [Cards](docs/CARDS.md#another-card-or-several)
 
 Older ones: [all releases](https://github.com/Mantux775/NVAI-open/releases)
 
@@ -375,7 +375,7 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 - **Subtitles from your own recording:** select the clip, "Subtitles from the sound", choose the language (Turkish, German, Arabic …) or let Whisper detect it. Each sentence gets its own timing, is burned in and goes into the SRT; the sound stays untouched. Correct mishearings on the text track, the corrections stay. [Studio](docs/STUDIO.md)
 - **Music video to your own song:** the assistant's first path, or the song on A1 and "♪ To the song" per scene: "Lip sync" only where someone sings with the mouth visible (with vocals in the sound every visible mouth sings along), "Backing only" for band and action. After conforming, "Align all clips to the song" (clips were up to 0.9 s off before). Step by step: [docs/MUSIC_VIDEO.md](docs/MUSIC_VIDEO.md)
 - **Cut it yourself:** "Conform" only puts the chosen takes into the edit; trim and arrange them, then export. For clean cross dissolves every outgoing clip needs half a second of its own material.
-- **Sound effects:** describe the sound, not the scene ("heavy metal sword clash, single impact, bright metallic ring"); 3 to 8 seconds are enough.
+- **Sound effects:** describe the sound, not the scene ("heavy metal sword clash, single impact, bright metallic ring"), and what touches what ("knuckles on wood"); 3 to 8 seconds are enough. Make several and listen.
 - **Music:** one sentence with genre, instruments, drums and mood, then "BPM: 100."; there are no vocals.
 - **Narrator voice:** describe gender, age, pitch, pace and mood in one sentence. The same description sounds different with every seed, so pick the best take and use it as the recording for all further lines.
 - **Your own voice:** "record it yourself", read the suggested text aloud to the end (about ten seconds), in the language of your lines if you can. It stays under "My voices" for every project. "Accent or dialect" keeps your way of speaking or drops the accent.
@@ -666,20 +666,21 @@ Es rechnet dein eigener Computer, und dabei bleibt es auch. Manchmal wird ein Pr
 
 **Warum es trotzdem privat bleibt:** Dazwischen sitzt keine NVAI-open-Cloud, und zu mir geht auch nichts. Dein PC spricht über eine verschlüsselte Verbindung mit einem Server, den du selbst gemietet hast. Die App, deine Projekte und alle Ergebnisse bleiben auf deinem PC; der Server bekommt nur, was ein Auftrag braucht, und nach dem Auftrag wird es dort gelöscht. Bleibt der Anbieter: Wer den Rechner betreibt, könnte technisch hineinsehen. Deshalb sagt dir die App vor dem Mieten, worauf du achten solltest.
 
-**Was es kostet:** Getestet habe ich mit einer RTX 4080 SUPER für 0,64 € je Stunde; 5 Sekunden Video mit Ton in 1080p dauerten dort 108 Sekunden. NVAI-open zeigt die Kosten und erinnert dich, wenn nichts mehr rechnet, und bei Trooper.AI kann es den Server von selbst einfrieren und starten. Kein Anbieter sponsert das.
+**Was es kostet:** Getestet habe ich mit einer RTX 4080 SUPER für 0,64 € je Stunde; 5 Sekunden Video mit Ton in 1080p dauerten dort 108 Sekunden. NVAI-open zeigt die Kosten und erinnert dich, wenn dort nichts mehr rechnet; bei Trooper.AI startest du den Server mit einem Klick und frierst ihn genauso wieder ein. Kein Anbieter sponsert das.
 
 Schritt für Schritt mit Screenshots: [docs/de/REMOTE_GPU.md](docs/de/REMOTE_GPU.md)
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.12.0 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.0)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.12.1 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.1)); die Mac-App bleibt bei 1.8.4.
 
-- **Eine stärkere Karte mieten** (1.12.0): Fürs große Projekt rechnet ein gemieteter Server, die App und deine Projekte bleiben auf deinem PC. Ein Knopf richtet ihn ein, mit Tipps und den Kosten im Blick. [Remote-GPU](docs/de/REMOTE_GPU.md)
+- **Der Assistent schlägt die Szenen vor** (1.12.1): Eine Idee genügt. Vor den Videos sieht er sich deine Startbilder an und schreibt aus, was sich darin bewegt, so sitzen kleine Motive nicht mehr nur da. [Studio](docs/de/STUDIO.md#der-assistent)
+- **Eine stärkere Karte mieten** (1.12.0): Fürs große Projekt rechnet ein gemieteter Server, die App und deine Projekte bleiben auf deinem PC. Ein Knopf richtet ihn ein. Du frierst ihn selbst ein, NVAI-open erinnert dich. [Remote-GPU](docs/de/REMOTE_GPU.md)
 - **Jemand spricht deine Aufnahme** (1.12.0): LongCat bewegt Lippen, Gesicht und Hände zu einer Stimme. In meinem Test war der Mund näher am gefilmten als mit LTX-2.5. [So geht’s](docs/de/MODELLE.md#longcat-video-avatar-16-jemand-spricht-deine-aufnahme)
 - **Ein Lied mit deiner eigenen Stimme** (1.11.0): ein Lied wählen, dazu eine kurze gesprochene Aufnahme von dir; Melodie, Text und Begleitung bleiben. 30 Sekunden dauern rund zwei Minuten. [Schritt für Schritt](docs/de/GESANG.md)
-- **Bessere sprechende Gesichter** (1.11.0): Die Lippen folgen dem vorgegebenen Ton genauer, und „Gesicht mit Ton nachrechnen“ zeichnet den Mund neu, mit sauberen Zähnen. [Augen und Mund](docs/de/AUGENKORREKTUR.md)
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **Bessere sprechende Gesichter** (1.11.0): Die Lippen folgen dem vorgegebenen Ton genauer, und „Gesicht mit Ton nachrechnen“ zeichnet den Mund neu, mit sauberen Zähnen. [Augen und Mund](docs/de/AUGENKORREKTUR.md)
 - **Bilder in der Form, die du brauchst** (1.11.0): „Erweitern“ füllt ein Hochkantfoto bis zum Format deines Films auf, „Aufbau nach Vorlage“ übernimmt eine Haltung, eine Skizze oder eine Tiefenkarte. [Studio](docs/de/STUDIO.md#ein-bild-erweitern)
 - **Deine Stimmen und Karten bleiben dir** (1.11.0): Aufgenommene Stimmen stehen in jedem Projekt unter „Meine Stimmen“, und eine gelöschte Charakterkarte lässt sich einen Tag lang zurückholen. [Charakterkarten](docs/de/CHARAKTERKARTEN.md)
 - **Deine eigene Stimme als Erzähler** (1.10.1): „selbst aufnehmen“ zeigt dir einen Text zum Vorlesen, in 22 Sprachen. Danach klingt jeder Satz nach dir, mit deinem Akzent oder ohne. [Sprecherstimme](docs/de/STUDIO.md#sprecherstimme)
@@ -694,7 +695,6 @@ Dezember 2026: NVAI-open 1.12.0 für Windows ([Release-Notizen](https://github.c
 - **Erst der ganze Film als Entwurf** (1.9.16): alle Clips klein in einem Drittel der Zeit, dann die, die du behältst, in 1080p, an derselben Stelle im Schnitt. [Studio](docs/de/STUDIO.md#projekteinstellungen)
 - **GeForce GTX 900, 1000 und 16** (1.9.16): Bilder und Videos über Vulkan; nach einem Kartenwechsel gehen Projekte mit den Modellen der neuen Karte weiter. [Karten](docs/de/KARTEN.md#welche-karte-welche-modelle-bekommt)
 - **MiniMax H3 in 1080p, zwei Durchgänge** (1.9.15): erst die Bewegung, dann NVIDIAs Refiner; „Finalisieren“ macht den Clip, den du behältst, noch feiner. [Zeiten](#tela-und-minimax-beschleunigung)
-- **Neue Grafikkarte oder mehrere** (1.9.15): NVAI-open merkt den Wechsel, stellt sich auf Klick um und lässt dich die Karte wählen; Video über Vulkan (Arc, ältere Radeons) braucht ein Drittel weniger Zeit. [Karten](docs/de/KARTEN.md#andere-karte-oder-mehrere)
 
 Ältere: [alle Releases](https://github.com/Mantux775/NVAI-open/releases)
 
@@ -893,7 +893,7 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 - **Untertitel aus deiner eigenen Aufnahme:** den Clip wählen, „Untertitel aus dem Ton“, die Sprache wählen (Türkisch, Deutsch, Arabisch …) oder Whisper erkennen lassen. Jeder Satz bekommt seine eigene Zeit, wird eingebrannt und steht im SRT; der Ton bleibt unberührt. Verhörer auf der Textspur korrigieren, die Korrekturen bleiben. [Studio](docs/de/STUDIO.md)
 - **Musikvideo zu deinem eigenen Song:** der erste Weg im Assistenten, oder den Song auf A1 und je Szene „♪ Zum Song“: „Lippensynchron“ nur, wo jemand mit sichtbarem Mund singt (mit Gesang im Ton singt jeder sichtbare Mund mit), „Nur Begleitung“ für Band und Action. Nach dem Übernehmen „Alle Clips an den Song angleichen“ (vorher lagen Clips bis 0,9 s daneben). Schritt für Schritt: [docs/de/MUSIKVIDEO.md](docs/de/MUSIKVIDEO.md)
 - **Selbst schneiden:** „Übernehmen“ legt nur die gewählten Takes in den Schnitt; kürzen und anordnen, dann exportieren. Für saubere Überblendungen braucht jeder auslaufende Clip eine halbe Sekunde eigenes Material.
-- **Soundeffekte:** den Klang beschreiben, nicht die Szene („heavy metal sword clash, single impact, bright metallic ring“); 3 bis 8 Sekunden reichen.
+- **Soundeffekte:** den Klang beschreiben, nicht die Szene („heavy metal sword clash, single impact, bright metallic ring“), und was womit zusammenstößt („knuckles on wood“); 3 bis 8 Sekunden reichen. Mehrere machen und anhören.
 - **Musik:** ein Satz mit Gattung, Instrumenten, Schlagwerk und Stimmung, dann „BPM: 100.“; Gesang gibt es nicht.
 - **Sprecherstimme:** Geschlecht, Alter, Tonlage, Tempo und Stimmung in einem Satz beschreiben. Dieselbe Beschreibung klingt mit jedem Seed anders, also die beste Probe wählen und sie als Aufnahme für alle weiteren Zeilen nehmen.
 - **Deine eigene Stimme:** „selbst aufnehmen“ und den vorgeschlagenen Text bis zum Ende vorlesen (rund zehn Sekunden), wenn möglich in der Sprache deiner Sätze. Sie steht danach in jedem Projekt unter „Meine Stimmen“. „Akzent oder Dialekt“ behält deine Sprechweise oder entfernt den Akzent.

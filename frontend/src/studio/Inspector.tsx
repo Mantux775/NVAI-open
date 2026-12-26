@@ -24,6 +24,7 @@ import {
   type AssetFolder,
 } from '../api'
 import { ModelTip, type RecommendationMode } from '../components/Recommendations'
+import { PromptHints } from '../components/PromptHints'
 import { VideoStill } from '../components/VideoStill'
 import { NumSlider } from '../components/NumSlider'
 import {
@@ -35,7 +36,7 @@ import { ModelNeed } from '../flow/ModelNeed'
 import { totalSeconds } from '../flow/estimate'
 import { useFinalEta, useSceneEstimate, useStartImageEstimate } from '../flow/studio/estimates'
 import {
-  finalBatch, keptStart, missingModel, modelKindOf, modelNotHere, projectLooks, sceneBefore, sceneModel, sceneNum, sceneRef, sceneState, spokenInVideo, startImageNeed, usesDfr, wayChange,
+  finalBatch, keptStart, lacksPrompt, missingModel, modelKindOf, modelNotHere, projectLooks, sceneBefore, sceneModel, sceneNum, sceneRef, sceneState, spokenInVideo, startImageNeed, usesDfr, wayChange,
   wayOf,
   withSources,
   type FlowCtx, type SceneFlow, type Way,
@@ -455,6 +456,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
           onCommit={(v) => update({ prompt: v })}
         />
         <ExpandPrompt p={p} s={s} models={models} active={active} update={update} box={promptBox} />
+        {s.lane === 'video' && s.kind !== 'image' && <PromptHints family={model?.family} prompt={s.prompt} />}
       </div>
       {s.lane === 'voice' && <VoiceProps p={p} s={s} models={models} update={update} />}
       <div ref={takesBox}>
@@ -548,6 +550,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
               {missingSelected && (
                 <option value={missingSelected.id} disabled>
                   {notHere ? t(`${missingSelected.name} (nicht auf dieser Karte)`, `${missingSelected.name} (not on this card)`)
+                    : model && missingSelected.instead === model.id ? `${missingSelected.name} → ${model.name}`
                     : t(`${missingSelected.name} (nicht installiert)`, `${missingSelected.name} (not installed)`)}
                 </option>
               )}
@@ -567,7 +570,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
             <button className="btn small ghost" onClick={() => onCommand('scene.delete', { id: s.id })}>{t('Szene löschen', 'Delete scene')}</button>
           </div>
       </Section>
-      <SceneFoot p={p} s={s} state={state} eta={eta} missing={missing} lacks={lacks} textOnly={way === 'start' && !q.image_asset_id} also={alsoNames} spoken={spokenInVideo(c, s)} onGenerate={generate}
+      <SceneFoot p={p} s={s} state={state} eta={eta} missing={missing} noPrompt={lacksPrompt(s, models, active)} lacks={lacks} textOnly={way === 'start' && !q.image_asset_id} also={alsoNames} spoken={spokenInVideo(c, s)} onGenerate={generate}
         onConform={() => flow?.onConform([s.id])}
         onFinalize={runFinalize} problem={finalizeError}
         final={renderFinal && fin ? { run: renderFinal, label: fin.set && fin.quality === 'refine' ? t('(Bestes Bild)', '(best picture)') : `${fin.width} × ${fin.height}`,
@@ -1166,7 +1169,7 @@ function VoiceProps({ p, s, models, update }: {
 
 /** Format für „Prompt ausbauen“: Der Server nimmt 256 bis 2560 in Vielfachen von 8 (schemas.ExpandPromptRequest); ein
  *  4K-Projekt (3840 × 2160) oder eines mit 1366 × 768 scheiterte sonst. Das Seitenverhältnis bleibt. */
-function expandSize(w: number, h: number): { width: number; height: number } {
+export function expandSize(w: number, h: number): { width: number; height: number } {
   const k = Math.min(1, 2560 / Math.max(w, h, 1))
   const fit = (x: number) => Math.max(256, Math.min(2560, Math.round((x * k) / 8) * 8))
   return { width: fit(w), height: fit(h) }
@@ -1540,6 +1543,7 @@ function Reframe({ p, s }: { p: StudioProject; s: StudioScene }) {
   const info = (s.params?.reframe ?? {}) as {
     source?: string; box?: number[]; size?: number[]; axis?: string; center?: number | null
     cut?: { start?: boolean; end?: boolean; faces_outside?: boolean }; sharp?: string | null; unsharp?: string; error?: string
+    end?: { unsharp?: string; cut?: { start?: boolean; end?: boolean; faces_outside?: boolean } }
   }
   const [pos, setPos] = useState(Math.round((info.center ?? 0.5) * 100))
   const [busy, setBusy] = useState(false)
@@ -1559,6 +1563,7 @@ function Reframe({ p, s }: { p: StudioProject; s: StudioScene }) {
     : { left: '0%', top: `${(start / rows) * 100}%`, width: '100%', height: `${(h / rows) * 100}%` }
   const src = p.assets[info.source]
   const cut = info.cut ?? {}
+  const endCut = info.end?.cut ?? {}
   const apply = async (center: number | null) => {
     setBusy(true)
     setError(null)
@@ -1595,7 +1600,7 @@ function Reframe({ p, s }: { p: StudioProject; s: StudioScene }) {
           {t('Automatisch', 'Automatic')}
         </button>
       </div>
-      {info.unsharp ? <span className="warn-text small">{info.unsharp}</span>
+      {info.unsharp || info.end?.unsharp ? <span className="warn-text small">{info.unsharp ?? info.end?.unsharp}</span>
         : !info.sharp && <span className="small muted">{t('Wird mit SeedVR2 geschärft …', 'Being sharpened with SeedVR2 …')}</span>}
       {(cut.start || cut.end) && (
         <span className="warn-text small">
@@ -1606,6 +1611,11 @@ function Reframe({ p, s }: { p: StudioProject; s: StudioScene }) {
       {cut.faces_outside && (
         <span className="warn-text small">
           {t('Kein Gesicht liegt ganz im Ausschnitt: den Rahmen auf die Person schieben.', 'No face is whole in the crop: move the frame onto the person.')}
+        </span>
+      )}
+      {(endCut.start || endCut.end || endCut.faces_outside) && (
+        <span className="warn-text small">
+          {t('Am Rand des Endbilds liegt viel Bild: Prüfe, ob dort jemand nur halb zu sehen ist.', 'A lot of picture sits on the edge of the end image: check that nobody is only half in it.')}
         </span>
       )}
       {error && <span className="warn-text small">{error}</span>}
@@ -2463,7 +2473,7 @@ function ScaleSection({ p, c, playhead, onCommand, onPlayhead }: {
           title={t('Voriger Keyframe', 'Previous keyframe')}>◀ ◆</button>
         <button className="btn small ghost" disabled={next === undefined} onClick={() => next !== undefined && onPlayhead(next)}
           title={t('Nächster Keyframe', 'Next keyframe')}>◆ ▶</button>
-        {keys.length > 0 && (
+        {keys.length > 1 && (
           <button className="btn small ghost" onClick={() => onCommand('clip.key', { id: c.id, clear: true })}>
             {t(`Alle ${keys.length} Keyframes löschen`, `Delete all ${keys.length} keyframes`)}
           </button>

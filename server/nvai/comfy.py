@@ -633,6 +633,20 @@ async def run_text_workflow(workflow: dict[str, Any], timeout: float = 600.0) ->
 
 # Knoten, die Schritte rechnen und dabei Fortschritt melden (je einer eine Stufe des Balkens)
 STEP_NODES = ("KSampler", "KSamplerAdvanced", "SamplerCustom", "SamplerCustomAdvanced", "Kandinsky6Sampler")
+# Dekodieren in Kacheln meldet eigene Schritte. Bis 1.12.0 zählten sie als neuer Durchgang: Der Balken sprang bei jedem
+# LTX-Clip in 1080p nach dem letzten Schritt von 98 auf 53 % zurück und lief noch einmal hoch.
+DECODE_NODES = ("NVAILTXDecode", "VAEDecodeTiled")
+
+
+def _shares(workflow: dict[str, Any], stages: int) -> tuple[list[float], float]:
+    """Anteile der Durchgänge am Balken und wo das Dekodieren beginnt (0 bis 1). Gemessen an LTX-2.5 in 1920 × 1088 mit
+    Startbild (334 s): Durchgang 1 (halbe Größe) 44 s, Durchgang 2 154 s, Dekodieren 90 s; bei den übrigen Videomodellen
+    dauert das Dekodieren nur wenige Sekunden."""
+    kinds = {str(n.get("class_type", "")) for n in workflow.values()}
+    ltx = any(k.startswith(("LTXV", "NVAILTX")) for k in kinds)
+    decode = (0.25 if ltx else 0.05) if kinds & set(DECODE_NODES) else 0.0
+    weights = [1.0] + [2.5 if "LTXVLatentUpsampler" in kinds else 1.0] * (stages - 1)
+    return [w * (1 - decode) / sum(weights) for w in weights], 1 - decode
 
 
 # Zeitgrenze mit Fortschritt (13.12.2026): `timeout` gilt für einen Lauf ohne Lebenszeichen. Meldet ComfyUI danach
@@ -716,7 +730,10 @@ async def _execute(
         key=lambda x: int(x) if str(x).isdigit() else 0,
     )
     stages = max(1, len(sampler_ids))
+    shares, decode_from = _shares(workflow, stages)
     last_idx = 0
+    reached = 0.0  # der Balken läuft nie zurück
+    sampled = False  # der letzte Durchgang ist durch
 
     # ping_timeout (seit 9.12.2026): Mit den Vorgaben (Ping alle 20 s, 20 s Wartezeit) brach ein Bildauftrag nach 51 s mit
     # „1011 keepalive ping timeout“ ab, während ComfyUI kurz nicht antwortete; ComfyUI rechnete dabei weiter. Die
@@ -728,7 +745,7 @@ async def _execute(
     deadline = _Deadline(timeout, loop.time())
 
     async def watch(ws: Any) -> None:
-        nonlocal prompt_id, last_idx
+        nonlocal prompt_id, last_idx, reached, sampled
         if prompt_id:  # nach einem Abriss wieder da: Ist der Lauf inzwischen fertig?
             if await _over(prompt_id, base_url):
                 return
@@ -762,14 +779,21 @@ async def _execute(
                     mx = max(1, data.get("max", 1))
                     val = data.get("value", 0)
                     node = str(data.get("node"))
-                    # Fortschritt anderer Knoten (etwa gekacheltes Dekodieren) gehört zur laufenden Stufe
+                    stage = t(f"Schritt {val}/{mx}", f"Step {val}/{mx}")
+                    if sampled and node not in sampler_ids and str(
+                            (workflow.get(node) or {}).get("class_type", "")) in DECODE_NODES:
+                        reached = max(reached, decode_from + (1 - decode_from) * val / mx)
+                        on_progress(reached, t(f"Bilder dekodieren · {stage}", f"Decoding the frames · {stage}"))
+                        continue
+                    # Fortschritt anderer Knoten gehört zur laufenden Stufe
                     idx = sampler_ids.index(node) if node in sampler_ids else last_idx
                     last_idx = idx
-                    stage = t(f"Schritt {val}/{mx}", f"Step {val}/{mx}")
+                    sampled = sampled or (node in sampler_ids and idx == stages - 1 and val >= mx)
                     if stages > 1:
                         stage = t(f"Durchgang {idx + 1}/{stages} · {stage}",
                                   f"Pass {idx + 1}/{stages} · {stage}")
-                    on_progress((idx + val / mx) / stages, stage)
+                    reached = max(reached, sum(shares[:idx]) + shares[idx] * val / mx)
+                    on_progress(reached, stage)
                 elif mtype == "executed":
                     outputs.extend(_files_from_output(data.get("output") or {}))
                     texts.extend(_texts_from_output(data.get("output") or {}))

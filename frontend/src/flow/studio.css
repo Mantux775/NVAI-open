@@ -145,6 +145,7 @@
 .st-sec-body { margin-top: 6px; }
 /* Für soziale Netzwerke (seit 1.9.1): Plattformen, Einpassen als Bildchen, Text, Pakete mit Freigabe */
 .st-dialog.soc { width: min(760px, 100%); max-height: 86vh; }
+.st-dialog.soc > * { flex: none; }
 .soc-platforms { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
 .soc-platform, .soc-fit {
   display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px;

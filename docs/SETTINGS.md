@@ -60,7 +60,7 @@ Details and test series: [MODELS.md](MODELS.md), the Studio: [STUDIO.md](STUDIO.
 
 | Goal | Model and settings | Measured |
 |---|---|---|
-| Sound effect | Stable Audio Open; describe the sound itself ("heavy metal sword clash, single impact, bright metallic ring"), 3–8 s | about 12 s for 6 s |
+| Sound effect | Stable Audio Open; describe the sound itself ("heavy metal sword clash, single impact, bright metallic ring"), what touches what and how it was recorded ("knuckles on wood, close recording in a quiet room"), 3–8 s, several versions | about 12 s for 6 s |
 | Music | Stable Audio 3 Medium; one sentence with genre, instruments, mood, then "BPM: 100."; 30–120 s; no vocals | 60 s in about 9–12 s |
 | A song in your own voice | Generate → Singing (since 1.11.0): a song with one lead voice and 10–20 s of your voice, spoken is enough; first a section of 30 s in the pitch of the song, then the whole song ([SINGING.md](SINGING.md)) | 30 s in about 110 s, 2:33 min in about 6.5 min; loudness and room changed afterwards in seconds |
 | Your own voice, how long to record | the suggested text, about 10 s, read to the end; a longer one brings evenness, not likeness | samples of 4.5, 9, 14 and 26 s were equally similar (0.93–0.94); with the long one the pitch changed less from sentence to sentence (6 instead of 12 Hz) |

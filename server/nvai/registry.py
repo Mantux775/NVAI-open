@@ -158,9 +158,35 @@ def file_path(f: dict[str, Any]) -> Path:
 LOCAL_KINDS = {"3d", "speech", "singing", "talking_photo"}
 
 
+def can_remote(entry: dict[str, Any]) -> bool:
+    """Lässt sich dieses Modell auf eine Remote-GPU laden? Nur, was über ComfyUI läuft."""
+    return entry.get("kind") not in LOCAL_KINDS and all(remote_models.rel(f) for f in entry["files"])
+
+
+def audio_here() -> bool:
+    """Musik und Geräusche rechnen auf diesem PC, wenn dem gewählten Server jedes Tonmodell fehlt und hier eins liegt (seit
+    1.12.1). Sie dauern hier Sekunden; bis dahin brach der Auftrag mit „Kein Audio-Modell installiert“ ab. Ist der Server
+    ausdrücklich gemeint (remote.at: seine Modellliste, ein Download dorthin), gilt nur, was dort liegt."""
+    if remote.pinned() or not remote.active():
+        return False
+
+    def look() -> bool:
+        need = [[f for f in e["files"] if not f.get("optional")] for e in all_entries() if e.get("kind") == "audio" and can_remote(e)]
+        if any(all(_file_installed(f) for f in files) for files in need):
+            return False
+        with remote.here():
+            return any(all(_file_installed(f) for f in files) for files in need)
+    return bool(memo.value("audio_here", look))
+
+
+def _kinds_here() -> set[str]:
+    """Modellarten, für die auf diesem PC gewählt wird, auch wenn ein Server rechnet."""
+    return LOCAL_KINDS | ({"audio"} if audio_here() else set())
+
+
 def runs_remote(entry: dict[str, Any]) -> bool:
-    """Rechnet dieses Modell gerade auf einer Remote-GPU? Nur, was über ComfyUI läuft."""
-    return bool(remote.active()) and entry.get("kind") not in LOCAL_KINDS and all(remote_models.rel(f) for f in entry["files"])
+    """Rechnet dieses Modell gerade auf einer Remote-GPU? Nur, was über ComfyUI läuft; Ton siehe audio_here."""
+    return bool(remote.active()) and can_remote(entry) and not (entry.get("kind") == "audio" and audio_here())
 
 
 def where(entry: dict[str, Any]) -> contextlib.AbstractContextManager[None]:
@@ -622,7 +648,7 @@ def installed_files() -> set[Path]:
     for e in all_entries():
         if is_installed(e):
             for f in e["files"]:
-                with contextlib.suppress(OSError):
+                with contextlib.suppress(OSError), where(e):
                     keep.add(file_path(f).resolve())
                 upsampler_in_use |= "prompt_upsampler" in f.get("file", "")
     if upsampler_in_use:
@@ -695,6 +721,7 @@ def _to_info(entry: dict[str, Any], favorites: set[str] | None, shared: set[Path
         installed=installed,
         partially_installed=partial,
         remote=(remote.active() or {}).get("name", "") if runs_remote(entry) else "",
+        instead="" if installed else (version_there(entry) or {}).get("id", ""),
         disk_gb=round(sum(f.size_gb or 0 for f in files), 2),
         runnable=installed and entry.get("workflow") is not None,
         fits_vram=_fits(entry),
@@ -1693,6 +1720,9 @@ def delete(entry: dict[str, Any], protect_ids: list[str] | None = None) -> dict[
     die gerade ein Download laeuft. Sonst zieht man einem laufenden Job seine
     bereits geladenen Dateien unter den Fuessen weg.
     """
+    if remote.active() and not runs_remote(entry):  # es liegt auf diesem PC, auch wenn gerade ein Server gewählt ist
+        with remote.here():
+            return delete(entry, protect_ids)
     removed, freed, failed = [], 0.0, []
     # Einmal vorab festhalten, was andere Modelle brauchen: waehrend des Loeschens
     # faellt ein Modell schon nach der ersten fehlenden Datei aus "installiert"
@@ -1785,7 +1815,7 @@ def in_use_snapshot(exclude: str, protect_ids: list[str] | None = None) -> set[P
         if not is_installed(e) and e["id"] not in protected:
             continue
         for of in e["files"]:
-            with contextlib.suppress(OSError):
+            with contextlib.suppress(OSError), where(e):
                 keep.add(file_path(of).resolve())
     return keep
 
@@ -2113,17 +2143,21 @@ def _load_active() -> dict[str, str]:
     mine, far = _read_active(_ACTIVE_FILE), _remote_active_file()
     if far is None:
         return mine
-    return {**{k: v for k, v in mine.items() if k in LOCAL_KINDS}, **_read_active(far)}
+    here = _kinds_here()
+    return {**{k: v for k, v in _read_active(far).items() if k not in here}, **{k: v for k, v in mine.items() if k in here}}
 
 
 def _save_active(data: dict[str, str]) -> None:
     config.ensure_dirs()
     far = _remote_active_file()
     if far is not None:
+        here = _kinds_here()
         far.parent.mkdir(parents=True, exist_ok=True)
-        far.write_text(json.dumps({k: v for k, v in data.items() if k not in LOCAL_KINDS}, indent=2), encoding="utf-8")
-        mine = {k: v for k, v in _read_active(_ACTIVE_FILE).items() if k not in LOCAL_KINDS}
-        data = {**mine, **{k: v for k, v in data.items() if k in LOCAL_KINDS}}
+        # was der Server für eine Art gewählt hatte, die gerade hier rechnet, behält er
+        kept = {k: v for k, v in _read_active(far).items() if k in here}
+        far.write_text(json.dumps({**kept, **{k: v for k, v in data.items() if k not in here}}, indent=2), encoding="utf-8")
+        mine = {k: v for k, v in _read_active(_ACTIVE_FILE).items() if k not in here}
+        data = {**mine, **{k: v for k, v in data.items() if k in here}}
     _ACTIVE_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 

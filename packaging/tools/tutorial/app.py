@@ -18,11 +18,12 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-PORT = 8122                                              # the copy
+PORT = int(os.environ.get("NVAI_TUTORIAL_PORT") or 8122)  # the copy; with another number (8124) two run side by side
 # Helpers of the copy, away from those of your own NVAI-open
-PORTS = {"NVAI_COMFY_URL": "http://127.0.0.1:8198", "NVAI_COMFY_TEXT_URL": "http://127.0.0.1:8199",
-         "NVAI_TRIPOSG_URL": "http://127.0.0.1:8210", "NVAI_TRELLIS2_URL": "http://127.0.0.1:8211",
-         "NVAI_QWEN3TTS_PORT": "8212", "NVAI_JEVERATION_PORT": "8213", "NVAI_CHATTERBOX_PORT": "8214"}
+_MORE = (PORT - 8122) * 50
+PORTS = {"NVAI_COMFY_URL": f"http://127.0.0.1:{8198 + _MORE}", "NVAI_COMFY_TEXT_URL": f"http://127.0.0.1:{8199 + _MORE}",
+         "NVAI_TRIPOSG_URL": f"http://127.0.0.1:{8210 + _MORE}", "NVAI_TRELLIS2_URL": f"http://127.0.0.1:{8211 + _MORE}",
+         "NVAI_QWEN3TTS_PORT": str(8212 + _MORE), "NVAI_JEVERATION_PORT": str(8213 + _MORE), "NVAI_CHATTERBOX_PORT": str(8214 + _MORE)}
 REPO = Path(__file__).resolve().parents[3]
 
 

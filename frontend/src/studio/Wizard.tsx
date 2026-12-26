@@ -13,7 +13,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, SPEECH_LANGUAGES, type Asset, type ModelInfo, type SongSeparation, type SpeechLanguage, type StudioCardRow, type StudioProject, type WizardModel, type WizardPlan, type WizardWay, type WizardWayId, type WizardRole } from '../api'
 import { hfGuideUrl } from '../components/GatedNotice'
-import { StylePicker, projectStyle, useStyles } from '../components/StylePicker'
+import { StylePicker, projectStyle, styleLead, useStyles } from '../components/StylePicker'
+import { expandSize } from './Inspector'
 import { canKeepAccent } from '../components/VoiceRecorder'
 import { NumSlider } from '../components/NumSlider'
 import { LabelRect, PrintTips } from '../components/PrintRestore'
@@ -422,6 +423,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const secText = (x: number) => (Math.round(x * 10) / 10).toLocaleString(locale())
 /** Dauer als m:ss (2:33) */
 const mss = (x: number) => `${Math.floor(x / 60)}:${String(Math.round(x % 60)).padStart(2, '0')}`
+
+/** Schließt den kurzen Text einer Szene ab, danach kommt nur noch der Ton */
+const STEADY = 'The camera holds steady.'
 
 /** Welche dieser Szenen noch nichts haben und auf nichts warten */
 const openScenes = (p: StudioProject, ids: string[]) =>
@@ -933,6 +937,9 @@ export function Wizard({ project, models, downloads, onClose, onOpenProject, onD
   // Anzahl der Szenen: drei Vorschläge je Weg oder eine eigene Zahl
   const [ownCount, setOwnCount] = useState<string | null>(null)
   const [countNote, setCountNote] = useState<string | null>(null)
+  /** Text der Szenen vor dem letzten Vorschlag und wie viele es schon gab (der nächste erzählt es anders) */
+  const [outlineBefore, setOutlineBefore] = useState<SceneDraft[] | null>(null)
+  const [outlineRuns, setOutlineRuns] = useState(0)
   const setCount = (n: number) => {
     const want = Math.max(1, Math.min(maxScenes, Math.round(n)))
     const next = fit(resizeScenes(scenes, want, path, characterOn))
@@ -1051,6 +1058,30 @@ export function Wizard({ project, models, downloads, onClose, onOpenProject, onD
     } finally {
       setStage(null)
     }
+  })
+
+  /** Szenen vorschlagen (seit 1.12.1): Die KI schreibt aus der Idee, was in jeder Szene zu sehen ist und gesagt wird; bis
+   *  dahin standen auf allen Wegen außer dem Szenario nur Hinweise in leeren Feldern */
+  const suggestScenes = () => run('outline', async () => {
+    setStage(t('Die KI denkt sich etwas aus, das dauert ein paar Sekunden …', 'The AI is thinking something up, this takes a few seconds …'))
+    const old = latest.current.scenes
+    const who = figures.map((f) => [f.name.trim(), [factWords(f.facts), f.look.trim().replace(/\s+/g, ' ')].filter(Boolean).join(', ')].filter(Boolean).join(': ')).filter(Boolean).join('\n')
+    const r = await api.studioWizardScenes({
+      idea, place, mood: MOODS[mood].label, lines: lineMode, chain: path.chain, people: who, again: outlineRuns,
+      scenes: old.map((s) => ({ framing: s.framing, seconds: s.seconds, hint: s.sing ? `${s.hint} Someone sings here, the face large in the picture.` : s.hint })),
+      note: path.print ? `The product (${productName.trim() || 'see the idea'}) is seen in every scene, its label turned to the camera; it moves only slowly.`
+        : path.photo ? 'The face of the person is clearly visible in every scene.' : path.song ? 'It is a music video: everything moves with the music.' : '',
+    })
+    put({ scenes: old.map((s, i) => {
+      const x = r.scenes[i]
+      if (!x) return s
+      // Wer singt oder spricht, braucht ein großes Gesicht: dort bleibt der Ausschnitt des Weges oder wird mindestens halbnah
+      const face = s.sing || !!path.photo || path.character === 'required'
+      const framing = face ? s.framing : lineMode === 'lipsync' && x.line && !['medium', 'close'].includes(x.framing) ? 'medium' : x.framing as FramingId
+      return { ...s, framing, action: x.action, line: path.lines === 'none' ? s.line : x.line, speaker: x.speaker || undefined, ready: false, seen: undefined, who: undefined }
+    }) })
+    setOutlineBefore(old.some(filled) ? old : null)
+    setOutlineRuns((n) => n + 1)
   })
 
   /** Name aus dem ersten Satzteil der Idee (bis . ! ? : ;), lange Namen an einer Wortgrenze gekürzt; sonst
@@ -1222,6 +1253,32 @@ export function Wizard({ project, models, downloads, onClose, onOpenProject, onD
     return name ? (short ? `${name}, ${short},` : name) : cap(short) || 'The character'
   }
 
+  /** Bewegung ausschreiben, bevor die Clips entstehen (seit 1.12.1): Der Textschreiber sieht das gewählte Startbild und nennt nur,
+   *  was sich wie bewegt. Gemessen mit LTX-2.5, gleiches Startbild, gleicher Seed: Mit dem kurzen Text blieb der Schmetterling
+   *  auf dem Buch liegen (0,13 bis 0,28 px je Bild), mit dem ausgeschriebenen flog er auf (1,48). Nicht, wo die Figur spricht
+   *  (ihr Satz steht wörtlich im Text), und nicht bei Produkt, Musikvideo, Drehbuch und Foto, die haben eigene, gemessene Texte. */
+  const writeOut = async (pid: string, ids: string[]) => {
+    if (path.print || path.song || path.scenario || path.photo) return
+    const p = await api.studioProject(pid)
+    const list = p.scenes.filter((x) => ids.includes(x.id) && x.lane === 'video' && x.params?.image_asset_id && !x.chain_from && !x.params.audio_from
+      && x.prompt.includes(STEADY) && models.find((m) => m.id === x.model_id)?.family === 'ltx25')
+    for (const [k, x] of list.entries()) {
+      setStage(t(`Bewegung für Szene ${k + 1} von ${list.length} wird ausgeschrieben …`, `Writing out the motion of scene ${k + 1} of ${list.length} …`))
+      try {
+        const r = await api.expandPrompt({
+          prompt: x.prompt, target: 'video_start', ...expandSize(p.settings.width, p.settings.height),
+          style: styleLead(styles, p.settings, x.params.style, 'video'), reference_asset_ids: [x.params.image_asset_id],
+        })
+        // Was zu hören ist, steht am Ende des kurzen Texts und bleibt, sonst spräche der Clip womöglich dazwischen
+        const motion = r.expanded.trim()
+        if (motion) await cmd(pid, 'scene.update', { id: x.id, prompt: `${motion}${x.prompt.slice(x.prompt.indexOf(STEADY) + STEADY.length)}` })
+      } catch {
+        break  // kein Textmodell geladen, oder es klappt gerade nicht: Dann gelten die kurzen Texte
+      }
+    }
+    setStage(null)
+  }
+
   /** lips: Das Videomodell nimmt den Satz als Ton, die Figur spricht ihn im Bild */
   const videoPrompt = (s: SceneDraft, i: number, tx: Tx, lips: boolean) => {
     if (path.print) {
@@ -1260,7 +1317,7 @@ export function Wizard({ project, models, downloads, onClose, onOpenProject, onD
     const quiet = path.lines === 'narration' || (lineMode !== 'none' && !!line && !speaks)
     const sound = quiet ? 'Quiet ambient sound, no speech.' : speaks ? '' : 'Natural sounds of the scene.'
     return [`${frame(s)}.`, dot(tx.place) ? `${cap(dot(tx.place))}.` : '', MOODS[mood].light,
-      `${cap(dot(tx.actions[i] || tx.idea))}.${speaks}`, 'The camera holds steady.', sound].filter(Boolean).join(' ')
+      `${cap(dot(tx.actions[i] || tx.idea))}.${speaks}`, STEADY, sound].filter(Boolean).join(' ')
   }
 
   /** Projekt füllen: Figur, Szenen, Sätze, Musik; dann die Startbilder anstoßen */
@@ -1508,6 +1565,7 @@ export function Wizard({ project, models, downloads, onClose, onOpenProject, onD
     }
     // Nur die Szenen des Assistenten: An einer Stelle eingefügt rechnete er bis 1.9.15 auch alle offenen des Projekts
     const open = openScenes(await api.studioProject(pid), latest.current.made.scenes)
+    await writeOut(pid, open)
     const problems = open.length ? Object.values((await api.studioGenerate(pid, open)).errors ?? {}) : []
     finished.current = true
     remember(slot, owner, null)
@@ -1966,6 +2024,22 @@ export function Wizard({ project, models, downloads, onClose, onOpenProject, onD
                 </div>
                 {countNote && <span className="warn-text small">{countNote}</span>}
               </div>)}
+              {!path.scenario && (
+                <div className="wz-field">
+                  <span>{t('Was passiert in jeder Szene?', 'What happens in each scene?')}</span>
+                  <div className="wz-chips">
+                    <button className={`btn small${scenes.some(filled) ? '' : ' primary'}`} disabled={!!busy || idea.trim().length < 3} onClick={suggestScenes}>
+                      ✨ {busy === 'outline' ? t('KI schreibt …', 'AI is writing …') : scenes.some(filled) ? t('Neu vorschlagen', 'Suggest again') : t('Szenen vorschlagen', 'Suggest the scenes')}
+                    </button>
+                    {outlineBefore && !busy && (
+                      <button className="btn small ghost" onClick={() => { setScenes(outlineBefore); setOutlineBefore(null) }}>{t('Vorherigen Text zurückholen', 'Bring back the text before')}</button>
+                    )}
+                  </div>
+                  <span className="muted small">{busy === 'outline' && stage ? stage
+                    : t('Die KI auf deinem Rechner macht aus deiner Idee einen Vorschlag. Lies ihn durch und ändere, was du willst, oder schreib alles selbst.',
+                      'The AI on your computer turns your idea into a suggestion. Read it and change whatever you like, or write everything yourself.')}</span>
+                </div>
+              )}
               {scenes.map((s, i) => (
                 <div key={i} className="wz-scene">
                   <div className="wz-scene-head">
@@ -2242,7 +2316,7 @@ export function Wizard({ project, models, downloads, onClose, onOpenProject, onD
                     <button className="btn primary" disabled={!!busy || !boardReady || missing(usedRoles).length > 0} onClick={generateVideos}>
                       {!boardReady ? t('Warte auf die Startbilder …', 'Waiting for the start images …') : way?.draft ? t('Entwürfe erzeugen', 'Generate the drafts') : t('Videos erzeugen', 'Generate the videos')}
                     </button>
-                    {planStep('videos')?.seconds != null && <span className="muted small">{fmtDuration((planStep('videos')?.seconds ?? 0) + (planStep('voice')?.seconds ?? 0) + (planStep('music')?.seconds ?? 0))}</span>}
+                    {busy === 'videos' && stage ? <span className="muted small">{stage}</span> : planStep('videos')?.seconds != null && <span className="muted small">{fmtDuration((planStep('videos')?.seconds ?? 0) + (planStep('voice')?.seconds ?? 0) + (planStep('music')?.seconds ?? 0))}</span>}
                   </div>
                 </>
               )}
@@ -2309,12 +2383,19 @@ export function WizardAsk({ onStart, onClose }: { onStart: () => void; onClose: 
 }
 
 /** Kurze Hinweise nach dem Assistenten: was jetzt im Studio passiert und wie es weitergeht */
-export function WizardCoach({ running, drafts, onClose }: {
+export function WizardCoach({ running, missing, drafts, onClose }: {
   running: number
+  /** Szenen ohne Take: Gleich nach dem Assistenten sind die Aufträge noch unterwegs, dann ist noch nichts fertig */
+  missing: number
   /** Die Szenen entstehen als Entwürfe: Vor dem Export gehört „⇧ Final“ dazu */
   drafts?: boolean
   onClose: () => void
 }) {
+  // Bis der erste Auftrag läuft, zählen die Szenen ohne Take; danach nur noch, was läuft (abgebrochen oder fehlgeschlagen
+  // heißt nicht mehr „entsteht“)
+  const [seen, setSeen] = useState(false)
+  useEffect(() => { if (running) setSeen(true) }, [running])
+  const left = running || (seen ? 0 : missing)
   return (
     <div className="wz-coach" role="status">
       <div className="wz-coach-head">
@@ -2322,8 +2403,8 @@ export function WizardCoach({ running, drafts, onClose }: {
         <button className="btn small ghost" onClick={onClose}>✕</button>
       </div>
       <ol>
-        <li className={running ? 'now' : 'done'}>{running
-          ? t(`Die Szenen entstehen (${running} offen). Den Fortschritt siehst du oben neben „Übernehmen“.`, `The scenes are being made (${running} left). You see the progress at the top next to "Conform".`)
+        <li className={left ? 'now' : 'done'}>{left
+          ? t(`Die Szenen entstehen (${left} offen). Den Fortschritt siehst du oben neben „Übernehmen“.`, `The scenes are being made (${left} left). You see the progress at the top next to "Conform".`)
           : drafts ? t('Die Entwürfe sind fertig.', 'The drafts are done.') : t('Die Szenen sind fertig.', 'The scenes are done.')}</li>
         <li>{t('Takes prüfen: eine Szene anklicken, rechts unter „Takes“. Gefällt einer nicht: „Neu erzeugen“.', 'Check the takes: click a scene, see "Takes" on the right. Don\'t like one: "Generate again".')}</li>
         {drafts && <li>{t('„⇧ Final“ an der Szene macht aus dem Entwurf den fertigen, scharfen Clip. Alle auf einmal: oben „Entwürfe fertig rechnen“.', '"⇧ Final" at the scene turns the draft into the finished, sharp clip. All at once: "Finalize … drafts" at the top.')}</li>}

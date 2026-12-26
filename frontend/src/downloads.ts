@@ -10,6 +10,8 @@ export interface DlState {
   server: string | null
   /** rechnet immer auf diesem PC (Stimmen, Gesang, 3D), auch wenn sonst eine Remote-GPU rechnet */
   local: boolean
+  /** Musik und Geräusche rechnen auf diesem PC, solange dem gewählten Server ein Tonmodell fehlt: Ein Download hierher zählt mit */
+  audio: boolean
   name: string
   status: 'queued' | 'running'
   progress: number
@@ -43,6 +45,7 @@ function fromJob(j: Job): DlState {
     model: id,
     server: (j.params.server_id as string | null | undefined) ?? null,
     local: LOCAL_KINDS.includes(entry?.kind ?? ''),
+    audio: entry?.kind === 'audio',
     name: String(j.params.name ?? entry?.name ?? id),
     status: j.status === 'running' ? 'running' : 'queued',
     progress: j.progress,
@@ -72,7 +75,8 @@ export function useDownloads(
   const jobsRef = useRef(jobs)
   jobsRef.current = jobs
   const all = useMemo(() => Object.values(jobs), [jobs])
-  const active = useMemo(() => Object.fromEntries(all.filter((d) => d.server === (d.local ? null : computing)).map((d) => [d.model, d])),
+  const active = useMemo(() => Object.fromEntries(all.filter((d) => d.server === (d.local ? null : computing) || (d.audio && d.server === null))
+    .map((d) => [d.model, d])),
     [all, computing])
 
   const here = useMemo(() => Object.fromEntries(all.filter((d) => d.server === null).map((d) => [d.model, d])), [all])

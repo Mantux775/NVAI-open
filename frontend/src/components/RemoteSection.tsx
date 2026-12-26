@@ -19,9 +19,11 @@ function summary(state: RemoteState): string {
   const s = state.servers.find((x) => x.id === state.active) ?? state.servers[0]
   if (!s) return t('nicht eingerichtet; für alles, was deine Karte nicht schafft', 'not set up; for everything your card cannot do')
   const card = cardName(s.card.name)
+  const frozen = !s.connected && !!s.power?.asleep
   return [s.name, s.name.includes(card.replace('GeForce ', '')) ? '' : card, `${Math.round(s.card.vram_total_gb)} GB`,
-    state.active === s.id ? t('rechnet', 'computes') : t('gerade nicht gewählt', 'not selected right now'),
-    s.connected ? t('verbunden', 'connected') : t('nicht verbunden', 'not connected'), t(`${s.disk_free_gb} GB Platz`, `${s.disk_free_gb} GB of space`),
+    state.active !== s.id ? t('gerade nicht gewählt', 'not selected right now') : frozen ? t('gewählt', 'selected') : t('rechnet', 'computes'),
+    s.connected ? t('verbunden', 'connected') : frozen ? t('eingefroren', 'frozen') : t('nicht verbunden', 'not connected'),
+    t(`${s.disk_free_gb} GB Platz`, `${s.disk_free_gb} GB of space`),
     state.servers.length > 1 ? t(`und ${state.servers.length - 1} weitere`, `and ${state.servers.length - 1} more`) : ''].filter(Boolean).join(' · ')
 }
 
@@ -145,6 +147,8 @@ export function RemoteSection({ version, downloads }: { version: number; downloa
               <b>{t('Anbieter, die passen (niemand davon sponsert uns)', 'Providers that fit (none of them sponsors us)')}</b>
               <p className="muted small">{t('Eine Orientierung, keine Garantie. Gelesen auf den Seiten der Anbieter am 25.12.2026, Preise ändern sich. Nötig sind Linux, eine NVIDIA-Karte und voller SSH-Zugang.',
                 'A starting point, not a guarantee. Read on the providers’ pages on 25 December 2026; prices change. You need Linux, an NVIDIA card and full SSH access.')}</p>
+              <p className="small">{t('Jeder Anbieter hat eigene Regeln: wie oft ein Server starten darf, was verboten ist und was ein angehaltener kostet. Lies sie, bevor du mietest.',
+                'Every provider has its own rules: how often a server may start, what is forbidden and what a stopped one costs. Read them before you rent.')}</p>
               <ul>
                 {HOSTERS.map((h) => (
                   <li key={h.name}><a href={h.url} target="_blank" rel="noreferrer">{h.name} ↗</a> {h.text}</li>
@@ -220,8 +224,8 @@ function Security({ server: s, checking, onCheck }: { server?: RemoteServer; che
 // Aus den Seiten der Anbieter, gelesen am 25.12.2026. Die Reihenfolge ist keine Wertung.
 const HOSTERS: { name: string; url: string; text: string }[] = [
   { name: 'Trooper.AI', url: 'https://www.trooper.ai/', text: t(
-    'Deutschland, Rechenzentren in Deutschland, den Niederlanden und Frankreich. Eigener Rechner je Mieter, Abrechnung nach Stunden, Anmeldung mit Passwort. Eingefroren kostet er weiter 10 %, angehalten 35 %.',
-    'Germany, data centers in Germany, the Netherlands and France. A machine of your own, billed by the hour, login with a password. Frozen it still costs 10 %, stopped 35 %.') },
+    'Deutschland, Rechenzentren in Deutschland, den Niederlanden und Frankreich. Eigener Rechner je Mieter, Abrechnung nach Stunden, Anmeldung mit Passwort. Eingefroren kostet er weiter 10 %, angehalten 35 %. Nach drei Starts in drei Stunden sperrt der Anbieter das Auftauen für zwölf.',
+    'Germany, data centers in Germany, the Netherlands and France. A machine of your own, billed by the hour, login with a password. Frozen it still costs 10 %, stopped 35 %. After three starts within three hours the provider blocks thawing for twelve.') },
   { name: 'Verda', url: 'https://verda.com/', text: t(
     'Finnland (früher DataCrunch), Rechenzentren in Helsinki und Hamburg. 32 GB ab rund 1 US-$ je Stunde, Anmeldung mit SSH-Schlüssel. Auch ausgeschaltet kostet der Server weiter, bis du ihn löschst.',
     'Finland (formerly DataCrunch), data centers in Helsinki and Hamburg. 32 GB from about US$1 per hour, login with an SSH key. A shut-down server keeps costing money until you delete it.') },
@@ -395,7 +399,7 @@ function ServerCard({ server: s, checking, onCheck }: { server: RemoteServer; ch
         <div className="remote-forget">
           <label className="check"><input type="checkbox" checked={clean} onChange={(e) => setClean(e.target.checked)} />
             {t('Vorher auf dem Server aufräumen: Modelle und alles von NVAI-open löschen, Schlüssel austragen', 'Clean up on the server first: delete the models and everything from NVAI-open, remove the key')}</label>
-          <span className="muted small">{t('Der Server läuft beim Anbieter weiter und kostet, bis du ihn dort anhältst.', 'The server keeps running at the provider and costs money until you stop it there.')}</span>
+          <span className="muted small">{t('Der Server läuft beim Anbieter weiter und kostet, bis du ihn dort anhältst. Benutzt ihn noch ein anderer Rechner mit NVAI-open, bleiben die Modelle für ihn liegen.', 'The server keeps running at the provider and costs money until you stop it there. If another computer still uses it with NVAI-open, the models stay there for it.')}</span>
           <span className="card-change-actions">
             <button type="button" className="btn small danger" disabled={busy != null} onClick={() => run('forget', () => api.forgetRemote(s.id, clean))}>
               {busy === 'forget' ? t('Räume auf …', 'Cleaning up …') : t('Abmelden', 'Unregister')}</button>

@@ -92,9 +92,14 @@ DRAWN_LOOK = ("Exactly the same art style as the first image: the same rendering
 
 
 def is_drawn(asset: Any) -> bool:
-    """Stammt die Vorlage aus einer Charakterkarte mit gezeichnetem Stil oder LoRA (studio.cast_generate)?"""
-    job = db.get_job(asset.job_id) if asset is not None and asset.job_id else None
-    return bool((((job.params if job is not None else None) or {}).get("cast") or {}).get("drawn"))
+    """Gezeichnet oder animiert? Bild einer Charakterkarte mit so einem Stil oder LoRA (studio.cast_generate), sonst ein Prompt, der
+    so anfängt (seit 1.12.1; der Stil steht vorn). Vorher bekam eine Trickfilmfigur aus einem importierten Projekt Fotohaut."""
+    if asset is None:
+        return False
+    job = db.get_job(asset.job_id) if asset.job_id else None
+    lead = (asset.prompt or "")[:200]
+    return (bool((((job.params if job is not None else None) or {}).get("cast") or {}).get("drawn"))
+            or (DRAWN.search(lead) is not None and re.search(r"\bphoto", lead, re.I) is None))
 
 
 def face_python() -> Path:
@@ -434,7 +439,7 @@ async def _face_fix(job: Job, ctx: JobContext) -> list[str]:
         if person:
             pp.update({"prompt": PERSON_PROMPT, "width": int(work[0]), "height": int(work[1]),
                        "reference_megapixels": 1.3})
-        if p.get("drawn") or is_drawn(ref):
+        if p["drawn"] if p.get("drawn") is not None else is_drawn(ref) or is_drawn(src):
             pp["prompt"] = pp["prompt"].replace(PHOTO_LOOK, DRAWN_LOOK)
         graph, _ = workflows.build(entry, pp)
         comfy.set_loaded_model(_name(entry))

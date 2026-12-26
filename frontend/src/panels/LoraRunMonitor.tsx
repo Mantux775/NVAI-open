@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, loraFileUrl, type Job, type LoraRun, type LoraTrainStatus } from '../api'
 import { ErrorText } from '../components/ErrorText'
-import { decimal, t } from '../i18n'
+import { decimal, t, locale } from '../i18n'
 import { fmtDuration, fmtTime, STATUS_LABEL, type Progress, type Viewer } from './loraShared'
 
 // Trainings-Monitor (Nutzer 17.11.2026: „es soll fortschritt anzeigen ich soll es pausieren und fortsetzen und
@@ -18,7 +18,7 @@ function nextAt(hhmm: string): number {
   return Math.round(d.getTime() / 1000)
 }
 
-const fmtLoss = (v: number) => v.toLocaleString(undefined, { minimumFractionDigits: 3, maximumFractionDigits: 3 })
+const fmtLoss = (v: number) => v.toLocaleString(locale(), { minimumFractionDigits: 3, maximumFractionDigits: 3 })
 
 /** Verlust über die Schritte: eine Linie, Epochen als feine Linien, Zwischenstände als Marken, Fadenkreuz */
 function LossChart({ loss, stepsPerEpoch, totalSteps, epochs, marks }: {
@@ -234,7 +234,7 @@ export function RunMonitor({ st, run, progress, testProgress, onJob, onCancel, o
               {run.finished && run.status === 'done' && run.started ? ` · ${fmtDuration(run.finished - run.started)}` : ''}
             </span>
           )}
-          {live?.s_per_step ? <span className="muted">{live.s_per_step.toLocaleString(undefined, { maximumFractionDigits: 1 })} {t('s je Schritt', 's per step')}</span> : null}
+          {live?.s_per_step ? <span className="muted">{live.s_per_step.toLocaleString(locale(), { maximumFractionDigits: 1 })} {t('s je Schritt', 's per step')}</span> : null}
           {run.state && <span className="muted">{t(`Haltepunkt: Epoche ${run.state.epoch} (${decimal((run.state.size_mb / 1024).toFixed(1))} GB)`, `resume point: epoch ${run.state.epoch} (${decimal((run.state.size_mb / 1024).toFixed(1))} GB)`)}</span>}
         </div>
       </div>
@@ -369,7 +369,7 @@ export function RunMonitor({ st, run, progress, testProgress, onJob, onCancel, o
               {[0.6, 0.8, 1, 1.2, 1.5].map((v) => (
                 <button key={v} className={`btn small${qStrengths.includes(v) ? ' on' : ''}`}
                   onClick={() => setQStrengths((cur) => (cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v].sort((a, b) => a - b).slice(-4)))}>
-                  {v.toLocaleString()}</button>
+                  {v.toLocaleString(locale())}</button>
               ))}
             </span>
             <label className="lr-inline">Seed<input type="number" className="lt-num" value={qSeed} onChange={(e) => setQSeed(Number(e.target.value) || 0)} /></label>
@@ -393,8 +393,8 @@ export function RunMonitor({ st, run, progress, testProgress, onJob, onCancel, o
             {quick.map((q, i) => (
               <figure key={q.file} className="lr-quick">
                 <img src={quickUrls[i]} alt={q.prompt} loading="lazy" title={q.prompt}
-                  onClick={() => setViewer({ urls: quickUrls, labels: quick.map((x) => t(`Epoche ${x.epoch} · Stärke ${x.strength.toLocaleString()} · ${x.prompt}`, `epoch ${x.epoch} · strength ${x.strength} · ${x.prompt}`)), index: i })} />
-                <figcaption className="muted small">{t(`Epoche ${q.epoch} · Stärke ${q.strength.toLocaleString()}`, `epoch ${q.epoch} · strength ${q.strength}`)} · {fmtTime(q.time)}</figcaption>
+                  onClick={() => setViewer({ urls: quickUrls, labels: quick.map((x) => t(`Epoche ${x.epoch} · Stärke ${x.strength.toLocaleString(locale())} · ${x.prompt}`, `epoch ${x.epoch} · strength ${x.strength} · ${x.prompt}`)), index: i })} />
+                <figcaption className="muted small">{t(`Epoche ${q.epoch} · Stärke ${q.strength.toLocaleString(locale())}`, `epoch ${q.epoch} · strength ${q.strength}`)} · {fmtTime(q.time)}</figcaption>
               </figure>
             ))}
           </div>

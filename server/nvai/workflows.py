@@ -407,6 +407,23 @@ def _pose_skeleton(graph: Graph, image: Ref, ids: _Ids) -> Ref:
 OUTPAINT_FEATHER = 48
 
 
+# Wie viel ein Durchgang trägt: Megapixel je GB Grafikspeicher (seit 1.12.1). Jedes Bild eines Stapels rechnet seine
+# eigene Fläche und dazu alle Referenzen. Gemessen auf 16 GB (FLUX 3 Klein NVFP4, 1920 × 1072, zehn Referenzen zu 0,5 MP):
+# ein Bild (7 MP) 146 s, höchstens 11,3 GB; zwei zugleich (14 MP) 281 s, höchstens 15,1 GB, ohne Auslagern; vier (28 MP)
+# lagerten aus, volle Last bei 38 W, und standen nach vier Minuten noch bei Schritt 1.
+REF_PASS_MP_PER_GB = 0.9
+
+
+def images_per_pass(p: dict[str, Any], vram_gb: float | None) -> int:
+    """So viele Bilder eines Stapels rechnen zusammen, ohne dass der Grafikspeicher überläuft; ohne Referenzen alle."""
+    batch, refs = int(p.get("batch_size") or 1), len(p.get("reference_images") or [])
+    if batch < 2 or not refs or not vram_gb:
+        return batch
+    one = (int(p.get("width", 1024)) * int(p.get("height", 1024)) / 2 ** 20
+           + refs * float(p.get("reference_megapixels") or 1.0))
+    return max(1, min(batch, int(vram_gb * REF_PASS_MP_PER_GB / one)))
+
+
 def _image_tail(graph: Graph, p: dict[str, Any], d: dict[str, Any], seed: int, wf: str,
                 *, model: Ref, pos: Ref, neg: Ref, vae: Ref, latent_node: str,
                 ids: _Ids) -> None:
@@ -490,10 +507,29 @@ def _image_tail(graph: Graph, p: dict[str, Any], d: dict[str, Any], seed: int, w
         latent = [lat, 0]
         denoise = 1.0
 
-    first = ids()
-    graph[first] = {"class_type": "KSampler", "inputs": {
-        **sampler_common, "steps": steps, "denoise": denoise, "latent_image": latent}}
-    samples: Ref = [first, 0]
+    # Viele Referenzen (seit 1.12.1): Der Stapel rechnet in Teilen nacheinander (images_per_pass). LatentFromBatch gibt
+    # jedem Bild das Rauschen seines Platzes im Stapel, bei gleichem Seed kommen also dieselben Bilder heraus.
+    size = images_per_pass(p, p.get("vram_gb"))
+    parts: list[Ref] = [latent]
+    if size < batch:
+        parts = []
+        for i in range(0, batch, size):
+            part = ids()
+            graph[part] = {"class_type": "LatentFromBatch", "inputs": {
+                "samples": latent, "batch_index": i, "length": min(size, batch - i)}}
+            parts.append([part, 0])
+
+    drawn: list[Ref] = []
+    for part_latent in parts:
+        first = ids()
+        graph[first] = {"class_type": "KSampler", "inputs": {
+            **sampler_common, "steps": steps, "denoise": denoise, "latent_image": part_latent}}
+        drawn.append([first, 0])
+    samples: Ref = drawn[0]
+    for more in drawn[1:]:
+        both = ids()
+        graph[both] = {"class_type": "LatentBatch", "inputs": {"samples1": samples, "samples2": more}}
+        samples = [both, 0]
 
     # --- Zweiter Durchgang auf vergroessertem Latent ---
     # Haende, Gesichter und Fahrzeugdetails messen im ersten Durchgang oft nur 60-100 px.

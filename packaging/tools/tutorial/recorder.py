@@ -123,8 +123,10 @@ class Privacy:
         if len(platform.node()) > 2 and platform.node().lower() not in free:
             self.patterns.append(("the name of this computer", word(platform.node())))
         self.patterns += [
-            ("a folder of your account", r"(?:[A-Za-z]:[\\/]+Users|[\\/](?:Users|home))[\\/]+[^\\/\s]+"),
-            ("an e-mail address", r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}"),
+            # neutral stand-ins such as C:\\Users\\you may be shown
+            ("a folder of your account", r"(?:[A-Za-z]:[\\/]+Users|[\\/](?:Users|home))[\\/]+(?!(?:you|name|username)(?![\w.-]))[^\\/\s]+"),
+            # you@server.example.com is a stand-in, too
+            ("an e-mail address", r"[\w.%+-]+@(?!(?:[\w-]+\.)*example\.(?:com|net|org)(?![\w-]|\.[\w-]))[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}"),
             ("an address in your home network", r"\b(?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b"),
             ("an access token", r"\b(?:hf_|sk-|gh[pousr]_)[A-Za-z0-9_\-]{12,}"),
         ]
@@ -223,6 +225,8 @@ class Recorder:
             if message.type != aiohttp.WSMsgType.TEXT:
                 break
             m = json.loads(message.data)
+            if m.get("method") == "Input.dragIntercepted":
+                self._in_hand = m["params"]["data"]
             if m.get("id") == me:
                 if "error" in m:
                     raise RuntimeError(f"{method}: {m['error'].get('message')}")
@@ -261,20 +265,26 @@ class Recorder:
         await self.click(tab, wait=1.0)
 
     async def find(self, what: str, within: str | None = None, seconds: float = 8) -> list[float]:
-        """x, y of the center, then x, y, width and height of an element: by its visible text, or "css=…"."""
+        """x, y of the center, then x, y, width and height of an element: by its visible text, or "css=…". Something behind a
+        fixed bar is scrolled to the middle; what still covers it afterwards is in self.covered, and click() refuses then."""
         end = time.time() + seconds
         while True:
             r = await self.js(f"(() => {{ const e = window.__find({json.dumps(what)}, {json.dumps(within)}); if (!e) return null;"
-                              "e.scrollIntoView({block: 'nearest', inline: 'nearest'}); const r = e.getBoundingClientRect();"
-                              "return [r.x + r.width / 2, r.y + r.height / 2, r.x, r.y, r.width, r.height]; })()")
+                              "const at = () => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.x, r.y, r.width, r.height]; };"
+                              "const over = () => { const [x, y] = at(), h = document.elementFromPoint(x, y); return h && h !== e && !e.contains(h) && !h.contains(e) ? h : null; };"
+                              "e.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});"
+                              "if (over()) e.scrollIntoView({block: 'center', inline: 'nearest', behavior: 'instant'});"
+                              "const h = over(); return [at(), h ? (h.innerText || h.className || h.tagName).toString().slice(0, 60) : null]; })()")
             if r:
-                return r
+                self.covered = r[1]
+                return r[0]
             if time.time() > end:
                 raise SystemExit(f"Not found in the app: {what!r}{f' inside {within}' if within else ''}")
             await asyncio.sleep(0.25)
 
     async def _at(self, target, within: str | None = None) -> list[float]:
         """A text, "css=…" or a point (x, y)."""
+        self.covered = None
         return [*target, target[0], target[1], 0, 0] if isinstance(target, (tuple, list)) else await self.find(target, within)
 
     def _remember(self, name: str | None, at: list[float]) -> None:
@@ -297,6 +307,8 @@ class Recorder:
 
     async def click(self, target, name: str | None = None, within: str | None = None, right: bool = False, wait: float = 0.5) -> list[float]:
         at = await self.hover(target, name, within, 0.05)
+        if self.covered:
+            raise SystemExit(f"{target!r} is covered by {self.covered!r}: scroll or close that first, otherwise the click lands there")
         button, held = ("right", 2) if right else ("left", 1)
         for kind, buttons in (("mousePressed", held), ("mouseReleased", 0)):
             await self.send("Input.dispatchMouseEvent", type=kind, x=at[0], y=at[1], button=button, buttons=buttons, clickCount=1)
@@ -315,6 +327,34 @@ class Recorder:
             if shots:
                 await self.shot(shots.format(i))
         await self.send("Input.dispatchMouseEvent", type="mouseReleased", x=b[0], y=b[1], button="left", buttons=0, clickCount=1)
+        await asyncio.sleep(wait)
+
+    async def carry(self, start, end, over: str | None = None, wait: float = 0.8) -> None:
+        """The browser's own drag and drop, as from the media panel onto a track or into a box. over: a picture while the tile hangs above
+        the target. The tile at the pointer is never part of a screenshot, the composer draws it (c.carry)."""
+        a, b = await self._at(start), await self._at(end)
+        self._in_hand = None
+        await self.send("Input.setInterceptDrags", enabled=True)
+        try:
+            await self.move(a[0], a[1])
+            await self.send("Input.dispatchMouseEvent", type="mousePressed", x=a[0], y=a[1], button="left", buttons=1, clickCount=1)
+            for i in range(1, 12):                           # the browser takes it in hand after a few points
+                await self.move(a[0] + 2 * i, a[1] + i, held=True)
+                if self._in_hand:
+                    break
+            if not self._in_hand:
+                raise SystemExit(f"{start!r} cannot be dragged")
+            for i in range(1, 13):
+                await self.send("Input.dispatchDragEvent", type="dragEnter" if i == 1 else "dragOver", data=self._in_hand,
+                                x=a[0] + (b[0] - a[0]) * i / 12, y=a[1] + (b[1] - a[1]) * i / 12)
+                await asyncio.sleep(0.03)
+            if over:
+                await asyncio.sleep(0.2)
+                await self.shot(over)
+            await self.send("Input.dispatchDragEvent", type="drop", data=self._in_hand, x=b[0], y=b[1])
+            await self.send("Input.dispatchMouseEvent", type="mouseReleased", x=b[0], y=b[1], button="left", buttons=0, clickCount=1)
+        finally:
+            await self.send("Input.setInterceptDrags", enabled=False)
         await asyncio.sleep(wait)
 
     async def type(self, text: str, shots: str | None = None) -> int:

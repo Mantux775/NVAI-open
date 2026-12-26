@@ -149,7 +149,17 @@ export function modelKindOf(s: StudioScene): ModelKindOf {
 export function sceneModel(s: StudioScene, models: ModelInfo[], active?: Partial<Record<string, string | null>>): ModelInfo | undefined {
   const kind = modelKindOf(s)
   const own = s.model_id ? models.find((m) => m.id === s.model_id && m.kind === kind && m.usable !== false) : undefined
-  return own ?? models.find((m) => m.id === active?.[kind] && m.kind === kind)
+  return versionThere(own, models) ?? own ?? models.find((m) => m.id === active?.[kind] && m.kind === kind)
+}
+
+/** Remote-GPU: Fehlt dort dieses Modell, liegt es aber in einer anderen Fassung bereit, rechnet sie (registry.version_there) */
+export function versionThere(m: ModelInfo | undefined, models: ModelInfo[]): ModelInfo | undefined {
+  return m && !m.installed && m.instead ? models.find((x) => x.id === m.instead) : undefined
+}
+
+/** Fehlt der Szene noch ein Prompt? LongCat lässt eine Aufnahme sprechen, dort reichen Foto und Ton (Server: _speaking_line) */
+export function lacksPrompt(s: StudioScene, models: ModelInfo[], active?: Partial<Record<string, string | null>>): boolean {
+  return !s.prompt.trim() && !(s.lane === 'video' && s.kind !== 'image' && sceneModel(s, models, active)?.features?.speaking_prompt)
 }
 
 /** Das Modell, das an der Szene steht, auf dieser Karte aber nicht rechnet (Karte getauscht, Projekt von einem anderen
@@ -198,6 +208,13 @@ export function loadedAlternative(s: StudioScene, models: ModelInfo[], missing: 
 // ------------------------------------------------------------------------------------------- Weg (Video)
 
 /** Wege einer Videoszene, eine Wahl statt Klappen (Bildschirm E, wie B im Reiter Generieren) */
+/** Auftrag, der gerade das Start- oder Endbild einer „Fassung in anderem Format“ schärft: Bis dahin fehlt nichts, was man wählen müsste */
+export function cropRun(s: StudioScene): string | undefined {
+  type Crop = { job?: string; sharp?: string | null; unsharp?: string; end?: Crop }
+  const crop = s.params?.reframe as Crop | undefined
+  return [crop, crop?.end].find((x) => x?.job && !x.sharp && !x.unsharp)?.job
+}
+
 export type Way = 'text' | 'start' | 'chain' | 'loop' | 'ends' | 'layout'
 export const WAY_ORDER: Way[] = ['text', 'start', 'chain', 'loop', 'ends', 'layout']
 
@@ -492,7 +509,7 @@ export function sceneState(c: FlowCtx, s: StudioScene): SceneState {
   }
   if (s.cancelled) return { key: 'cancelled', tone: 'warn', label: t('abgebrochen', 'cancelled') }
   if (missingModel(s, c.models, c.active)) return { key: 'model', tone: 'warn', label: t('Modell fehlt', 'model missing') }
-  if (!s.prompt.trim()) return { key: 'prompt', tone: 'warn', label: t('Prompt fehlt', 'prompt missing') }
+  if (lacksPrompt(s, c.models, c.active)) return { key: 'prompt', tone: 'warn', label: t('Prompt fehlt', 'prompt missing') }
   if (s.lane === 'video' && s.kind === 'video') {
     const model = sceneModel(s, c.models, c.active)
     const way = wayOf(s, model)
@@ -510,6 +527,7 @@ export function sceneState(c: FlowCtx, s: StudioScene): SceneState {
     }
     if (way === 'layout' && !(q.guide_asset_id && p.assets[q.guide_asset_id])) return { key: 'layout_missing', tone: 'warn', label: t('Layout fehlt', 'layout missing') }
     const has = (id: unknown): id is string => typeof id === 'string' && !!id && !!p.assets[id]
+    if (cropRun(s)) return { key: 'start_running', tone: 'info', label: t('Ausschnitt wird geschärft …', 'the crop is being sharpened …') }
     if ((way === 'start' || way === 'loop' || way === 'ends') && !has(q.image_asset_id)) {
       return { key: 'start_missing', tone: 'warn', label: t('Startbild fehlt', 'start image missing') }
     }
@@ -760,7 +778,7 @@ export function railSteps(c: FlowCtx, ex: ExportInfo, nextKind?: NextKind): Rail
     { key: 'scenes', label: t('Szenen', 'Scenes'),
       small: all.length === 1 ? t(`1 Szene · ${fmtLength(p.composition_duration)}`, `1 scene · ${fmtLength(p.composition_duration)}`)
         : all.length ? t(`${all.length} Szenen · ${fmtLength(p.composition_duration)}`, `${all.length} scenes · ${fmtLength(p.composition_duration)}`) : t('noch keine', 'none yet'),
-      done: all.length > 0 && all.every((s) => s.take || s.prompt.trim()),
+      done: all.length > 0 && all.every((s) => s.take || !lacksPrompt(s, c.models, c.active)),
       title: sounds ? t(`Davon ${sounds} auf den Tonbahnen (Sprecher, Musik, Klang).`, `${sounds} of them on the sound lanes (voice, music, sound).`)
         : t('Szenen der Komposition.', 'Scenes of the composition.') },
     { key: 'starts', label: t('Startbilder', 'Start images'),

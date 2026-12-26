@@ -599,6 +599,8 @@ def video(src: str, key_png: str, key_fixed_png: str, faces: list[dict[str, Any]
 
 CHECK_WIDTH = 480      # Breite fürs Messen der Bewegung; Werte in px/Bild bei dieser Breite
 CHECK_FACE_EVERY = 0.5  # Sekunden zwischen zwei Gesichtsmessungen
+CHECK_TOP_MOVES = 1.2   # px/Bild: Bewegt sich das stärkste Prozent der Bildpunkte so stark, ist der Bildwechsel nicht starr (kleines
+                        # Motiv; in zwei wirklich stehenden Fahrzeug-Clips lagen 90 % der starren Wechsel unter 1,1)
 
 
 def check(video: str) -> dict[str, Any]:
@@ -607,9 +609,11 @@ def check(video: str) -> dict[str, Any]:
     Gesichter). Ein Durchlauf:
     - Bewegung: optischer Fluss (Farnebäck) auf CHECK_WIDTH, Mitte (mittlere Hälfte, meist das Motiv) und Rand
       (Hintergrund) getrennt, je Drittel; rim_dx/rim_dy = mittlere Richtung des Rands (+ = nach rechts/unten);
-      frozen = Anteil der Bildwechsel ohne Bewegung (ganzes Bild unter 0,05 px); start_still_s = wie lange das Bild am
+      frozen = Anteil der Bildwechsel ohne Bewegung (ganzes Bild unter 0,05 px, auch kein kleines Motiv); start_still_s = wie lange das Bild am
       Anfang steht, bis die Bewegung des ganzen Bilds zum ersten Mal 40 % ihres Medians erreicht (mindestens 0,25 px;
       seit 1.9.1: LTX-2.5 braucht nach dem Startbild bis 1,2 s, im Drittelmittel ging das unter).
+      top, top_thirds, top_start_s (seit 1.12.1) = dasselbe für das stärkste Prozent der Bildpunkte: Ein kleines Motiv vor
+      ruhigem Hintergrund geht im Mittel des Bilds unter, hier nicht.
     - Gesichter alle CHECK_FACE_EVERY s mit YuNet: Augenabstand des größten Gesichts, umgerechnet auf 1080 Zeilen.
     Die Bewertung (Schwellen, Hinweise) macht der Server (studio.take_check_flags)."""
     import av
@@ -620,7 +624,9 @@ def check(video: str) -> dict[str, Any]:
     rim_dy: list[float] = []
     frozen = 0
     alls: list[float] = []
+    tops: list[float] = []
     eyes_px: list[float] = []
+    sure = 0.0  # höchste Sicherheit über alle Messungen (seit 1.12.1): Räder und Blumen kommen nie über 0,82
     samples = 0
     prev = None
     detector = None
@@ -643,8 +649,9 @@ def check(video: str) -> dict[str, Any]:
                 rims.append(float(mag[~box].mean()))
                 rim_dx.append(float(flow[..., 0][~box].mean()))
                 rim_dy.append(float(flow[..., 1][~box].mean()))
-                frozen += float(mag.mean()) < 0.05
                 alls.append(float(mag.mean()))
+                tops.append(float(np.percentile(mag, 99)))
+                frozen += alls[-1] < 0.05 and tops[-1] < CHECK_TOP_MOVES
             prev = gray
             if i % step == 0 and YUNET.exists():
                 samples += 1
@@ -658,6 +665,7 @@ def check(video: str) -> dict[str, Any]:
                 if found is not None and len(found):
                     best = max(found, key=lambda r: r[2] * r[3])
                     eyes_px.append(float(np.hypot(best[4] - best[6], best[5] - best[7])) * 1080.0 / h)
+                    sure = max(sure, float(best[-1]))
     n = len(rims)
     if not n:
         raise SystemExit("Video ohne Bildwechsel")
@@ -669,15 +677,18 @@ def check(video: str) -> dict[str, Any]:
 
     level = max(0.25, 0.4 * float(np.median(alls)))
     start_still = next((i for i, v in enumerate(alls) if v >= level), n)
+    top_level = max(0.6, 0.4 * float(np.median(tops)))
+    top_start = next((i for i, v in enumerate(tops) if v >= top_level), n)
     faces = {"samples": samples, "found": len(eyes_px)}
     if eyes_px:
         faces.update({"eyes_median": round(float(np.median(eyes_px)), 1), "eyes_min": round(min(eyes_px), 1),
-                      "eyes_max": round(max(eyes_px), 1)})
-    return {"version": 2, "width": width, "height": height, "fps": fps, "frames": n + 1,
+                      "eyes_max": round(max(eyes_px), 1), "score": round(sure, 3)})
+    return {"version": 3, "width": width, "height": height, "fps": fps, "frames": n + 1,
             "motion": {"mid": round(float(np.mean(mids)), 3), "rim": round(float(np.mean(rims)), 3),
                        "rim_dx": round(float(np.mean(rim_dx)), 3), "rim_dy": round(float(np.mean(rim_dy)), 3),
                        "mid_thirds": thirds(mids), "rim_thirds": thirds(rims), "frozen": round(frozen / n, 3),
-                       "start_still_s": round(start_still / fps, 2)},
+                       "start_still_s": round(start_still / fps, 2), "top": round(float(np.mean(tops)), 3),
+                       "top_thirds": thirds(tops), "top_start_s": round(top_start / fps, 2)},
             "faces": faces}
 
 

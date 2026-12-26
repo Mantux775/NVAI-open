@@ -45,6 +45,7 @@ from .schemas import (
     DownloadRequest,
     ExpandPromptRequest,
     ScenarioPlanRequest,
+    WizardScenesRequest,
     ProblemReport,
     ProblemReportRequest,
     ExpandPromptResult,
@@ -279,6 +280,7 @@ API_FEATURES = [
                          # canny|pose|sketch|none, controlnet_strength; features.controlnet nennt, welches Modell es kann. Auch als
                          # params einer Studio-Szene (Standbild, Startbild) (1.11.0)
     "studio_extend",     # Studio: Bild einer Szene erweitern, POST …/scenes/{sid}/extend; generate/image: outpaint_fit (1.11.0)
+    "wizard_scenes",     # Assistent: Szenen aus der Idee vorschlagen, POST /api/studio/wizard/scenes (1.12.1)
 ]
 
 
@@ -807,7 +809,7 @@ def _remote_local(request: Request) -> None:
 
 
 _REMOTE_STATUS = {"input": 400, "auth": 409, "host_key": 409, "busy": 409, "setup": 409, "provider": 409, "asleep": 409,
-                  "resting": 409}
+                  "resting": 409, "limit": 409}
 
 
 async def _remote(work: Any) -> Any:
@@ -905,8 +907,9 @@ async def remote_power_state(server_id: str) -> dict[str, Any]:
 
 @app.put("/api/remote/{server_id}/power")
 async def remote_power(request: Request, server_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Den Server beim Anbieter starten ({"on": true}) oder einfrieren (false), mit dem API-Schlüssel des Nutzers. Ab dem Start
-    kostet er wieder den vollen Preis. Nicht, solange dort etwas rechnet."""
+    """Den Server beim Anbieter starten ({"on": true}) oder einfrieren (false), mit dem API-Schlüssel des Nutzers und nur, wenn er es
+    will: Anbieter begrenzen die Starts (Trooper.AI: nach drei in drei Stunden zwölf Stunden Sperre, 409 mit code "limit"). Ab dem
+    Start kostet er wieder den vollen Preis. Einfrieren nicht, solange dort etwas rechnet."""
     _remote_local(request)
     server = await _remote(_known_server(server_id))
     if not remote_provider.usable(server):
@@ -924,7 +927,7 @@ async def remote_power(request: Request, server_id: str, body: dict[str, Any]) -
 
 @app.post("/api/remote/{server_id}/keep")
 async def remote_keep(request: Request, server_id: str) -> dict[str, Any]:
-    """„Noch nicht“: Der Nutzer braucht den Server noch, die Uhr für die Erinnerung und das Einfrieren beginnt neu."""
+    """„Noch nicht“: Der Nutzer braucht den Server noch, die Uhr für die Erinnerung beginnt neu."""
     _remote_local(request)
     await _remote(_known_server(server_id))
     remote_watch.touch(server_id)
@@ -933,8 +936,8 @@ async def remote_keep(request: Request, server_id: str) -> dict[str, Any]:
 
 @app.put("/api/remote/provider/{provider}/key")
 async def remote_provider_key(request: Request, provider: str, body: dict[str, Any]) -> dict[str, Any]:
-    """API-Schlüssel des Anbieters {"key": "…"} prüfen und verschlüsselt auf diesem PC merken; leer = vergessen. Damit startet und
-    friert NVAI-open den Server von selbst ein. Er geht nur an den Anbieter und steht in keiner Antwort."""
+    """API-Schlüssel des Anbieters {"key": "…"} prüfen und verschlüsselt auf diesem PC merken; leer = vergessen. Damit startet NVAI-open
+    den Server für einen Auftrag oder auf Klick und friert ihn auf Klick ein. Er geht nur an den Anbieter und steht in keiner Antwort."""
     _remote_local(request)
     await _remote(remote_provider.save_key(provider, str(body.get("key") or "")))
     if body.get("key"):
@@ -961,10 +964,15 @@ async def _ready_server(server_id: str) -> dict[str, Any]:
 @app.get("/api/remote/{server_id}/models")
 async def remote_model_list(server_id: str) -> dict[str, Any]:
     """Modelle, die auf dieser Remote-GPU rechnen können: models wie GET /api/models, aber installed, Empfehlung und Größe für
-    ihre Karte, dazu estimates mit den Zeiten dort. Gilt auch, während dieser PC rechnet."""
-    await _remote(_ready_server(server_id))
-    if not remote_models.known(server_id):
-        await _remote(remote_models.refresh(server_id))
+    ihre Karte, dazu estimates mit den Zeiten dort. Gilt auch, während dieser PC rechnet. Ist der Server eingefroren oder nicht
+    erreichbar, der Stand vom letzten Mal (seit 1.12.1)."""
+    server = await _remote(_ready_server(server_id))
+    if not remote_models.known(server_id) and not (server.get("asleep") and remote_models.there(server_id)):
+        try:
+            await remote_models.refresh(server_id)
+        except remote.RemoteError as exc:
+            if not remote_models.there(server_id):
+                raise HTTPException(_REMOTE_STATUS.get(exc.code, 502), {"message": str(exc), "code": exc.code}) from exc
 
     def build() -> dict[str, Any]:
         models = [m for m in registry.list_models() if m.remote]
@@ -1024,9 +1032,8 @@ async def remote_activate(request: Request, body: dict[str, Any]) -> dict[str, A
 
 @app.patch("/api/remote/{server_id}")
 async def remote_update(request: Request, server_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Name, Preis, Adresse oder Port ändern (nach dem Einfrieren vergeben manche Anbieter einen neuen Port). Dazu auto_freeze_min
-    (von selbst einfrieren nach so vielen Minuten ohne Arbeit, null = aus), auto_start (starten, wenn ein Auftrag dorthin geht) und
-    remind (erinnern, wenn dort nichts mehr rechnet)."""
+    """Name, Preis, Adresse oder Port ändern (nach dem Einfrieren vergeben manche Anbieter einen neuen Port). Dazu auto_start (starten,
+    wenn ein Auftrag dorthin geht) und remind (erinnern, wenn dort nichts mehr rechnet). Von selbst eingefroren wird er seit 1.12.1 nie."""
     _remote_local(request)
     return await _remote(remote.update(server_id, body))
 
@@ -1328,9 +1335,10 @@ async def download_model(req: DownloadRequest) -> Job:
         if entry.get("kind") in registry.LOCAL_KINDS or not all(remote_models.rel(f) for f in entry["files"]):
             raise HTTPException(400, t(f"„{registry.display_name(entry)}“ rechnet immer auf diesem PC.",
                                        f"“{registry.display_name(entry)}” always computes on this PC."))
-    with remote.at(req.server_id or remote.active_id()):
+    # dorthin, wo die Modellliste es zeigt: Ton kann auf diesem PC rechnen, auch wenn ein Server gewählt ist
+    with remote.at(req.server_id or (remote.active_id() if registry.runs_remote(entry) else None)):
         return await jobs.submit(
-            "download", {"entry": entry, "name": entry["name"], "clean": req.clean}
+            "download", {"entry": entry, "name": registry.display_name(entry), "clean": req.clean}
         )
 
 
@@ -1745,7 +1753,7 @@ async def singing_setup() -> list[Job]:
     from . import singing
     out: list[Job] = await asyncio.to_thread(singing.setup_jobs)
     if not out and not (await asyncio.to_thread(singing.needs))["ready"]:
-        out.append(await jobs.submit("download", {"entry": singing.ENTRY, "name": singing.ENTRY["name"], "clean": False}))
+        out.append(await jobs.submit("download", {"entry": singing.ENTRY, "name": registry.display_name(singing.ENTRY), "clean": False}))
     return out
 
 
@@ -1763,7 +1771,8 @@ async def asset_faces(asset_id: str) -> dict[str, Any]:
     faces = studio.image_faces_of(asset) or await asyncio.to_thread(studio.check_image, asset_id)
     if faces is None:
         raise HTTPException(500, t("Die Gesichter ließen sich nicht messen.", "The faces could not be measured."))
-    return {"asset_id": asset_id, **faces, "flags": studio.image_face_flags(faces),
+    # Räder, Lampen und Blumen, die YuNet mit wenig Sicherheit für ein Gesicht hält, zählen auch hier nicht (seit 1.12.1)
+    return {"asset_id": asset_id, **faces, "faces": studio._picture_faces(faces), "flags": studio.image_face_flags(faces),
             "limits": {"small": studio.CHECK_SMALL_FACE, "tight": studio.CHECK_TIGHT_FACE}}
 
 
@@ -2868,14 +2877,17 @@ async def studio_social_platforms() -> list[dict[str, Any]]:
 
 @app.post("/api/studio/projects/{pid}/social/text")
 async def studio_social_text(pid: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Begleittext mit Hashtags vorschlagen (seit 1.9.1): das lokale Sprachmodell (Upsampler von FLUX 3) schreibt
-    aus Titel und Szenen in der gewünschten Sprache (language: de, en, tr, fr, zh, es, it). Blockiert bis fertig."""
-    if jobs.prompt_upsampler() is None:
+    """Begleittext mit Hashtags vorschlagen (seit 1.9.1): das Sprachmodell auf diesem Rechner schreibt aus Titel und
+    erzählter Geschichte in der gewünschten Sprache (language: de, en, tr, fr, zh, es, it). Blockiert bis fertig."""
+    if jobs.text_writer("social") is None:
         raise HTTPException(409, jobs.needs_flux3("Der Textvorschlag", "The suggested text"))
     language = str(body.get("language") or "en")
     p = await asyncio.to_thread(studio.load, pid)
-    text = await _expand_text({"prompt": studio.social_message(p, language), "target": "social", "width": 1024,
-                               "height": 1024, "reference_asset_ids": []}, limit=600.0)
+    ask = {"width": 1024, "height": 1024, "reference_asset_ids": []}
+    twice = studio.social_translated(p, language)
+    text = await _expand_text({**ask, "prompt": studio.social_message(p, "en" if twice else language), "target": "social"}, limit=600.0)
+    if twice:
+        text = await _expand_text({**ask, "prompt": studio.social_translation(text, language), "target": "social_translate"}, limit=600.0)
     return {"text": text, "language": language}
 
 
@@ -2986,6 +2998,25 @@ async def studio_estimate(pid: str, body: dict[str, Any]) -> dict[str, Any]:
 async def studio_wizard_plan(body: dict[str, Any]) -> dict[str, Any]:
     """Assistent (seit 0.5.28): Karte, Modelle je Aufgabe, Bildgröße, Qualität und geschätzte Rechenzeit."""
     return await asyncio.to_thread(wizard.plan, body)
+
+
+@app.post("/api/studio/wizard/scenes")
+async def studio_wizard_scenes(req: WizardScenesRequest) -> dict[str, Any]:
+    """Szenen vorschlagen (seit 1.12.1): Aus der Idee schreibt das Sprachmodell auf diesem Rechner je Szene Ausschnitt,
+    Handlung und, wenn gesprochen wird, den Satz, in der Sprache der Idee. Blockiert bis fertig (rund 5 bis 20 s)."""
+    if jobs.text_writer("outline") is None:
+        raise HTTPException(409, jobs.needs_flux3("„Szenen vorschlagen“", "“Suggest the scenes”"))
+    asked = req.model_dump()
+    asked["scenes"] = asked["scenes"] or [{}]
+    started = time.monotonic()
+    text = await _expand_text({"prompt": wizard.outline_message(asked), "target": "outline", "width": 1024, "height": 1024,
+                               "reference_asset_ids": []})
+    found = wizard.outline_scenes(text, asked)
+    if not found:
+        raise HTTPException(502, t("Das Sprachmodell hat keine lesbaren Szenen geliefert. Bitte noch einmal versuchen oder die Idee "
+                                   "etwas genauer beschreiben.", "The language model returned no readable scenes. Please try again or "
+                                   "describe the idea in a little more detail."))
+    return {"scenes": found, "took_s": round(time.monotonic() - started, 1)}
 
 
 @app.post("/api/studio/song/analyze")

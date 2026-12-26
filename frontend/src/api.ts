@@ -164,6 +164,8 @@ export interface ModelInfo {
   partially_installed: boolean
   disk_gb: number
   runnable: boolean
+  /** seit 1.12.1: fehlt auf der Remote-GPU, dort liegt aber diese Fassung (INT8 statt NVFP4); damit wird gerechnet */
+  instead?: string
   favorite: boolean
   /** Passt das Modell auf die erkannte Karte? 'ja' | 'knapp' | 'nein' | 'unklar' */
   fits_vram: string
@@ -1433,14 +1435,17 @@ export async function req<T>(path: string, init?: RequestInit): Promise<T> {
   })
   if (!res.ok) {
     const body = await res.text()
+    let code: string | undefined
     if (res.status === 409) {
       let detail: { code?: string; message?: string; busy?: GpuProcess[]; others?: GpuProcess[] } | null = null
       try { detail = JSON.parse(body).detail } catch { /* kein JSON */ }
-      if (detail && typeof detail === 'object' && detail.code === 'gpu_busy') {
+      if (detail && typeof detail === 'object') code = detail.code
+      if (detail && code === 'gpu_busy') {
         throw new GpuBusyError(String(detail.message ?? ''), detail.busy ?? [], detail.others ?? [])
       }
     }
-    throw new Error(errorText(body))
+    // code (etwa „resting“): Damit unterscheidet ein Kasten einen Fehler von „bitte warten“
+    throw Object.assign(new Error(errorText(body)), { code })
   }
   return res.json() as Promise<T>
 }
@@ -1487,11 +1492,16 @@ export interface RemoteServer {
   /** Anbindung an den Anbieter (remote_provider.py); null = für diesen Anbieter gibt es keine */
   power?: {
     key: boolean; key_url: string; status: string | null; alive: boolean | null; locked: boolean; checked: number | null
-    frozen_pct: number | null; stopped_pct: number | null; auto_freeze_min: number | null; auto_start: boolean
-    asleep: { at: number; why: 'idle' | 'exit' | 'user' | 'provider' } | null
+    frozen_pct: number | null; stopped_pct: number | null; auto_start: boolean
+    /** why: provider = dort eingefroren oder angehalten, sonst von NVAI-open auf Klick */
+    asleep: { at: number; why: string } | null
+    /** Starts in den letzten drei Stunden, soweit NVAI-open sie mitbekam */
+    starts: number
+    /** Nach drei Starts in drei Stunden startet der Anbieter einen eingefrorenen Server erst ab hier wieder; null = keine Sperre */
+    blocked_until: number | null
   } | null
-  /** Läuft, aber dort rechnet seit so vielen Minuten nichts (remote_watch.py); cost: was das kostete, freeze_at: wann er einfriert */
-  idle?: { minutes: number; cost: number | null; freeze_at: number | null } | null
+  /** Läuft, aber dort rechnet seit so vielen Minuten nichts (remote_watch.py); cost: was das kostete */
+  idle?: { minutes: number; cost: number | null } | null
   /** Erinnern, wenn dort nichts mehr rechnet */
   remind?: boolean
 }
@@ -1712,10 +1722,10 @@ export const api = {
   registerRemote: (b: { host: string; port?: string | number; user: string; password?: string; price_h?: string; name?: string }) =>
     req<RemoteServer>('/api/remote', { method: 'POST', body: JSON.stringify(b) }),
   checkRemote: (id: string) => req<RemoteServer>(`/api/remote/${id}/check`, { method: 'POST' }),
-  /** auto_freeze_min: von selbst einfrieren nach so vielen Minuten ohne Arbeit (null = aus); auto_start: für einen Auftrag starten */
-  updateRemote: (id: string, b: { host?: string; port?: string | number; user?: string; name?: string; price_h?: string; auto_freeze_min?: number | null; auto_start?: boolean; remind?: boolean }) =>
+  /** auto_start: für einen Auftrag starten; remind: erinnern, wenn dort nichts mehr rechnet */
+  updateRemote: (id: string, b: { host?: string; port?: string | number; user?: string; name?: string; price_h?: string; auto_start?: boolean; remind?: boolean }) =>
     req<RemoteServer>(`/api/remote/${id}`, { method: 'PATCH', body: JSON.stringify(b) }),
-  forgetRemote: (id: string, clean: boolean) => req<{ ok: boolean; cleaned: boolean }>(`/api/remote/${id}?clean=${clean}`, { method: 'DELETE' })
+  forgetRemote: (id: string, clean: boolean) => req<{ ok: boolean; cleaned: boolean; shared?: boolean }>(`/api/remote/${id}?clean=${clean}`, { method: 'DELETE' })
     .then((r) => { window.dispatchEvent(new Event('nvai-gpus')); return r }),
   /** Modelle, die dort rechnen können, mit Empfehlung, Größe und Zeiten für seine Karte; gilt auch, während dieser PC rechnet */
   remoteModels: (id: string) => req<{ models: ModelInfo[]; estimates: HardwareInfo['estimates'] }>(`/api/remote/${id}/models`),
@@ -1733,7 +1743,7 @@ export const api = {
   remotePowerState: (id: string) => req<RemoteState>(`/api/remote/${id}/power`),
   /** Beim Anbieter starten oder einfrieren, mit dem gemerkten API-Schlüssel */
   remotePower: (id: string, on: boolean) => req<RemoteState>(`/api/remote/${id}/power`, { method: 'PUT', body: JSON.stringify({ on }) }),
-  /** „Noch nicht“: Die Uhr für Erinnerung und Einfrieren beginnt neu */
+  /** „Noch nicht“: Die Uhr für die Erinnerung beginnt neu */
   remoteKeep: (id: string) => req<RemoteState>(`/api/remote/${id}/keep`, { method: 'POST' }),
   /** API-Schlüssel des Anbieters prüfen und verschlüsselt merken; leer = vergessen */
   remoteProviderKey: (provider: string, key: string) =>
@@ -2299,6 +2309,12 @@ export const api = {
   studioScenarioPlan: (body: { scenario: string; seconds: number; style?: string; character?: string }) =>
     req<{ shots: { seconds: number; continues: boolean; prompt: string; line: string; speaker: string; reanchor?: boolean }[];
       seconds: number; fallback: boolean; took_s: number; max_continuations: number }>('/api/studio/scenario/plan', { method: 'POST', body: JSON.stringify(body) }),
+  /** Szenen vorschlagen (seit 1.12.1): Die KI schreibt aus der Idee je Szene Ausschnitt, Handlung und Satz. Blockiert bis
+   *  fertig (rund 5 bis 20 s). */
+  studioWizardScenes: (body: { idea: string; scenes: { framing: string; seconds: number; hint: string }[]; lines: 'none' | 'narration' | 'lipsync'
+    chain?: boolean; place?: string; mood?: string; people?: string; note?: string; again?: number }) =>
+    req<{ scenes: { framing: string; action: string; line: string; speaker: string }[]; took_s: number }>(
+      '/api/studio/wizard/scenes', { method: 'POST', body: JSON.stringify(body) }),
   studioWizardPlan: (body: Record<string, unknown>) =>
     req<WizardPlan>('/api/studio/wizard/plan', { method: 'POST', body: JSON.stringify(body) }),
   /** Musikvideo (seit 1.9.3): Tempo, Schläge und Takte eines Songs aus den Medien */

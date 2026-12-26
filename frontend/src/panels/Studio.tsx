@@ -223,7 +223,17 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   const [runTotal, setRunTotal] = useState(0)
   const runOf = useRef<string | null>(null)
   const [confirmCancel, setConfirmCancel] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, showNotice] = useState<{ text: string; stays: boolean } | null>(null)
+  const [noticeHeld, holdNotice] = useState(false)
+  /** Kurze Meldung über der Schrittleiste: geht nach ein paar Sekunden von selbst (beim Zeigen darauf bleibt sie) */
+  const setNotice = useCallback((text: string | null) => { holdNotice(false); showNotice(text ? { text, stays: false } : null) }, [])
+  /** Fehler und was noch offen ist: bleibt, bis man es anklickt oder es erledigt ist */
+  const setProblem = useCallback((text: string) => { holdNotice(false); showNotice({ text, stays: true }) }, [])
+  useEffect(() => {
+    if (!notice || notice.stays || noticeHeld) return undefined
+    const timer = window.setTimeout(() => showNotice(null), Math.min(20000, 3500 + notice.text.length * 60))
+    return () => window.clearTimeout(timer)
+  }, [notice, noticeHeld])
   const [models, setModels] = useState<ModelInfo[]>([])
   const [active, setActive] = useState<Partial<Record<string, string | null>>>({})
   const [presets, setPresets] = useState<{ id: string; label: string; ext: string }[]>([])
@@ -309,7 +319,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         }
       })()
     } catch (e: any) {
-      setNotice(String(e.message ?? e))
+      setProblem(String(e.message ?? e))
     }
   }, [])
 
@@ -323,7 +333,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       const last = stored(KEY_PROJECT)
       const pick = list.find((x) => x.id === last) ?? list[0]
       if (pick) open(pick.id)
-    }).catch((e) => setNotice(String((e as Error).message ?? e)))
+    }).catch((e) => setProblem(String((e as Error).message ?? e)))
     api.health().then((h) => setActive(h.active_models)).catch(() => {})
     api.studioPresets().then(setPresets).catch(() => {})
   }, [open])
@@ -460,9 +470,9 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       } catch (e: any) {
         if (e instanceof ServerGoneError && command.endsWith('.update')) {
           unsent.current.push({ pid, command, params })
-          setNotice(t('Noch nicht gespeichert: NVAI-open antwortet nicht. Die Änderung wird nachgeholt, sobald es wieder da ist.',
+          setProblem(t('Noch nicht gespeichert: NVAI-open antwortet nicht. Die Änderung wird nachgeholt, sobald es wieder da ist.',
             'Not saved yet: NVAI-open does not answer. The change is sent as soon as it is back.'))
-        } else setNotice(String(e.message ?? e))
+        } else setProblem(String(e.message ?? e))
         return undefined
       }
     },
@@ -487,7 +497,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       await reload()
       api.studioProjects().then(setProjects).catch(() => {})
       setBinKey((k) => k + 1)
-      if (list.length) setNotice(problem || t('Wieder verbunden, die Änderungen sind gespeichert.', 'Connected again, the changes are saved.'))
+      if (problem) setProblem(problem)
+      else if (list.length) setNotice(t('Wieder verbunden, die Änderungen sind gespeichert.', 'Connected again, the changes are saved.'))
     }
     window.addEventListener('nvai-reconnected', on)
     return () => window.removeEventListener('nvai-reconnected', on)
@@ -668,7 +679,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         const n = Object.keys(r.jobs).length
         const w = Object.keys(r.waiting ?? {}).length
         const later = w ? t(` ${w} Anschluss-Szene(n) folgen, sobald ihre Vorlage fertig ist.`, ` ${w} chained scene(s) follow once the scene before is done.`) : ''
-        setNotice(
+        const say = errors.length ? setProblem : setNotice
+        say(
           errors.length
             ? t(`${n} Szene(n) in Arbeit, ${errors.length} nicht: ${errors[0]}`, `${n} scene(s) queued, ${errors.length} not: ${errors[0]}`) + later
             : n || w
@@ -678,7 +690,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
                 'Every scene already has a take. Select a scene, and "Generate selected" makes it again (also a copied scene that brought the take of its original).'),
         )
       } catch (e: any) {
-        setNotice(String(e.message ?? e))
+        setProblem(String(e.message ?? e))
       } finally {
         generating.current = false
         setSending(false)
@@ -703,7 +715,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       setNotice(t(`Erzeugen abgebrochen (${r.cancelled.length} Auftrag/Aufträge). Fertige Takes bleiben.`,
         `Generation cancelled (${r.cancelled.length} job(s)). Finished takes stay.`))
     } catch (e: any) {
-      setNotice(String(e.message ?? e))
+      setProblem(String(e.message ?? e))
     }
   }
 
@@ -739,7 +751,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       if (r.issues.length) setRepair(r.issues)
       else setNotice(t('Projekt geprüft: alles rechnet auf diesem Rechner.', 'Project checked: everything computes on this computer.'))
     } catch (e: any) {
-      setNotice(String(e.message ?? e))
+      setProblem(String(e.message ?? e))
     }
   }
   const runRepair = async (ids: string[]) => {
@@ -747,7 +759,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     const r = await run('project.repair', { ids }) as { fixed?: number; left?: StudioIssue[] } | undefined
     if (r) {
       const left = r.left?.length ?? 0
-      setNotice(left ? t(`${r.fixed ?? 0} Stelle(n) repariert, ${left} offen.`, `${r.fixed ?? 0} issue(s) repaired, ${left} left.`)
+      const say = left ? setProblem : setNotice
+      say(left ? t(`${r.fixed ?? 0} Stelle(n) repariert, ${left} offen.`, `${r.fixed ?? 0} issue(s) repaired, ${left} left.`)
         : t(`${r.fixed ?? 0} Stelle(n) repariert. Strg+Z nimmt es zurück.`, `${r.fixed ?? 0} issue(s) repaired. Ctrl+Z undoes it.`))
     }
   }
@@ -771,7 +784,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       if (attention) setConformPlan(plan)
       else await runConform(sceneIds ? { scenes: sceneIds } : {})
     } catch (e: any) {
-      setNotice(String(e.message ?? e))
+      setProblem(String(e.message ?? e))
     }
   }
 
@@ -787,7 +800,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         await saved()
         trackJob(await api.studioStartImage(pid, id))
       } catch (e: any) {
-        setNotice(String(e.message ?? e))
+        setProblem(String(e.message ?? e))
       } finally {
         startSending.current.delete(id)
       }
@@ -901,7 +914,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     try {
       accept(await api.studioUndo(pid))
     } catch (e: any) {
-      setNotice(String(e.message ?? e))
+      setProblem(String(e.message ?? e))
     }
   }
   const redo = async () => {
@@ -909,7 +922,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     try {
       accept(await api.studioRedo(pid))
     } catch (e: any) {
-      setNotice(String(e.message ?? e))
+      setProblem(String(e.message ?? e))
     }
   }
 
@@ -920,7 +933,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       const job = await api.studioExport(pid, preset)
       setExporting({ id: job.id, progress: 0, stage: t('wartet', 'waiting'), status: 'running', sig: project ? editSig(project) : undefined })
     } catch (e: any) {
-      setNotice(String(e.message ?? e))
+      setProblem(String(e.message ?? e))
     }
   }
 
@@ -933,7 +946,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       open(p.id)
       if (wizardAskWanted()) setAskWizard(true)
     } catch (e: any) {
-      setNotice(String(e.message ?? e))
+      setProblem(String(e.message ?? e))
     }
   }
 
@@ -948,7 +961,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       setNotice(t(`Neues Projekt „${r.name}“ mit ${r.scenes} Szenen. Die Startbilder werden jetzt aus den abgenommenen Bildern zugeschnitten und mit SeedVR2 geschärft; prüfe jeden Ausschnitt in den Eigenschaften der Szene, bevor du Videos erzeugst.`,
         `New project "${r.name}" with ${r.scenes} scenes. The start images are now being cut from the approved pictures and sharpened with SeedVR2; check every crop in the scene properties before you generate videos.`))
     } catch (e: any) {
-      setNotice(String(e.message ?? e))
+      setProblem(String(e.message ?? e))
     }
   }
 
@@ -980,7 +993,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         setNotice(t(`Importiert als „${p.name}“, alles rechnet hier.`, `Imported as "${p.name}", everything computes here.`))
       }
     } catch (e: any) {
-      setNotice(String(e.message ?? e))
+      setProblem(String(e.message ?? e))
     }
   }
 
@@ -1040,14 +1053,14 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       assetGone(a.id)
       setBinKey((k) => k + 1)
     } catch (e: any) {
-      setNotice(String(e.message ?? e))
+      setProblem(String(e.message ?? e))
     }
   }
   const reveal = async (assetId: string) => {
     try {
       await api.revealAsset(assetId)
     } catch (e: any) {
-      setNotice(String(e.message ?? e))
+      setProblem(String(e.message ?? e))
     }
   }
   /** Rollenwechsel von Hand (27.11.2026): das Bild an dieser Stelle ins Material, dann „✎ Überarbeiten“ */
@@ -1055,7 +1068,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     if (!project) return
     api.studioStill(project.id, c.id, at)
       .then((a) => { setBinKey((k) => k + 1); setNotice(t(`Im Material: ${a.prompt}`, `In the media: ${a.prompt}`)) })
-      .catch((e) => setNotice(String((e as Error).message ?? e)))
+      .catch((e) => setProblem(String((e as Error).message ?? e)))
   }
 
   const remove = async () => {
@@ -1073,7 +1086,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       setProject(null)
       if (list[0]) open(list[0].id)
     } catch (e) {
-      setNotice(String((e as Error).message ?? e))  // etwa eine Datei, die Windows noch sperrt
+      setProblem(String((e as Error).message ?? e))  // etwa eine Datei, die Windows noch sperrt
     }
   }
 
@@ -1678,7 +1691,11 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       }
       if (selection?.type === 'asset' && (e.key === 'Delete' || e.key === 'Backspace')) return // nur per Knopf
       if (e.code === 'Space') {
-        if (selection?.type === 'asset') return // die Quelle hat ihre eigenen Bedienelemente
+        if (selection?.type === 'asset') {
+          // Die Quelle folgt denselben Tasten (seit 1.12.1); hat ihr Video selbst den Fokus, spielt der Browser es ab
+          if (tag !== 'VIDEO' && tag !== 'AUDIO' && monitor.current?.toggleSource()) e.preventDefault()
+          return
+        }
         e.preventDefault()
         setPlaying((x) => !x)
       } else if (ctrl && key === 'z' && !e.shiftKey) {
@@ -1730,6 +1747,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         monitor.current?.toggleFullscreen()
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault()
+        if (selection?.type === 'asset' && monitor.current?.stepSource(e.key === 'ArrowLeft' ? -1 : 1, e.shiftKey)) return
         const step = e.shiftKey ? TPS : frameTicks(project)
         setPlayhead((x) => snapFrame(project, Math.max(0, x + (e.key === 'ArrowLeft' ? -step : step))))
       } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -1992,7 +2010,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
         </button>
         {exporting?.status === 'running' && (
           <ExportProgress key={exporting.id} id={exporting.id} progress={exporting.progress} stage={exporting.stage}
-            preset={presets.find((x) => x.id === preset)?.label ?? ''} onError={setNotice} />
+            preset={presets.find((x) => x.id === preset)?.label ?? ''} onError={setProblem} />
         )}
         {exporting && exporting.status !== 'running' && (
           <span className={`st-export ${exporting.status}`}>
@@ -2043,14 +2061,14 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
             setWizardOpen(false)
             setWizardAt(null)
             setCoach(true)
-            if (problem) setNotice(problem)
+            if (problem) setProblem(problem)
           }}
         />
       )}
-      {coach && <WizardCoach running={running} drafts={project?.settings.video_quality === 'draft'} onClose={() => setCoach(false)} />}
+      {coach && <WizardCoach running={running} missing={project?.scenes.filter((s) => !s.takes.length && !s.error).length ?? 0} drafts={project?.settings.video_quality === 'draft'} onClose={() => setCoach(false)} />}
       {notice && (
-        <div className="st-notice" onClick={() => setNotice(null)}>
-          {notice}
+        <div className="st-notice" onClick={() => setNotice(null)} onPointerEnter={() => holdNotice(true)} onPointerLeave={() => holdNotice(false)}>
+          {notice.text}
         </div>
       )}
 
