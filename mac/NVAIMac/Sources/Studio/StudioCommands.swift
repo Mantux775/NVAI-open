@@ -51,7 +51,7 @@ enum StudioCommands {
                         "clip.add", "clip.move", "clip.trim", "clip.razor", "clip.delete", "clip.update", "clip.key",
                         "clip.detach_audio", "clip.link",
                         "text.add", "text.update", "text.subtitles", "text.delete", "text.key",
-                        "edit.conform", "character.add", "character.update", "character.delete", "project.repair"]
+                        "edit.conform", "character.add", "character.update", "character.delete", "character.restore", "character.image", "project.repair"]
 
     static func command(_ name: String) -> Command? {
         switch name {
@@ -59,6 +59,8 @@ enum StudioCommands {
         case "character.add": return characterAdd
         case "character.update": return characterUpdate
         case "character.delete": return characterDelete
+        case "character.restore": return characterRestore  // Charakterkarten (Cards/CardCommands.swift)
+        case "character.image": return characterImage
         case "batch": return batch
         case "scene.add": return sceneAdd
         case "scene.update": return sceneUpdate
@@ -147,8 +149,8 @@ enum StudioCommands {
             p.settings.fps = pair
         }
         if a.has("video_quality") {
-            guard let q = a.string("video_quality"), ["dfr", "standard"].contains(q) else {
-                throw StudioError(t("Videoqualität: dfr oder standard.", "Video quality: dfr or standard."))
+            guard let q = a.string("video_quality"), ["dfr", "standard", "draft"].contains(q) else {
+                throw StudioError(t("Videoqualität: dfr, standard oder draft.", "Video quality: dfr, standard or draft."))
             }
             p.settings.videoQuality = q
         }
@@ -244,40 +246,7 @@ enum StudioCommands {
             if let assetID { _ = try media(&p, assetID, env) }  // gibt es die Aufnahme?
             c.voiceAssetID = assetID
         }
-    }
-
-    /// Figur anlegen: name, loras [{model_id, strength}], Stimme wie bei Sprecher-Szenen (voice, voice_from,
-    /// voice_asset_id, voice_text, language).
-    static func characterAdd(_ p: inout StudioProject, _ a: StudioParams, _ env: StudioEnvironment) throws -> JSONValue {
-        var c = StudioCharacter(id: Studio.newID("chr"))  // wie unter Windows vor der Prüfung vergeben
-        var fields = a
-        fields["name"] = a.truthy("name") ? a["name"]!
-            : .string(t("Figur \(p.characters.count + 1)", "Character \(p.characters.count + 1)"))
-        try characterFields(&p, &c, fields, env)
-        p.characters.append(c)
-        return .object(["id": .string(c.id)])
-    }
-
-    /// Figur ändern: id + name, loras (ersetzt die Liste), voice, voice_from, voice_asset_id, voice_text, language.
-    static func characterUpdate(_ p: inout StudioProject, _ a: StudioParams, _ env: StudioEnvironment) throws -> JSONValue {
-        let i = try p.characterIndex(a.string("id") ?? "")
-        var c = p.characters[i]
-        try characterFields(&p, &c, a, env)
-        p.characters[i] = c
-        return .null
-    }
-
-    /// Figur löschen; die Szenen verlieren nur die Zuordnung.
-    static func characterDelete(_ p: inout StudioProject, _ a: StudioParams, _ env: StudioEnvironment) throws -> JSONValue {
-        let i = try p.characterIndex(a.string("id") ?? "")
-        let id = p.characters.remove(at: i).id
-        for s in p.scenes.indices {
-            if p.scenes[s].params["character"]?.stringValue == id { p.scenes[s].params["character"] = .null }
-            if let list = p.scenes[s].params["characters"]?.arrayValue, list.contains(.string(id)) {
-                p.scenes[s].params["characters"] = .array(list.filter { $0 != .string(id) })
-            }
-        }
-        return .null
+        try cardFields(&c, a, env)
     }
 
     /// Stimme einer Sprecher-Szene: die ihrer Figur (params.character), sonst ihre eigenen Angaben. Ist die Szene

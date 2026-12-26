@@ -5,8 +5,12 @@ import Foundation
 enum Settings {
     private static var defaults: UserDefaults { .standard }
 
-    /// ~/Library/Application Support/NV-AI
+    /// ~/Library/Application Support/NV-AI. Für Tests ein eigener Ordner (`-supportDirectory`), damit nichts zu den Daten des
+    /// Nutzers kommt.
     static var appSupport: URL {
+        if let path = defaults.string(forKey: "supportDirectory"), !path.isEmpty {
+            return URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
+        }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("NV-AI", isDirectory: true)
     }
@@ -62,7 +66,21 @@ enum Settings {
         set { defaults.set(newValue, forKey: "activeModelID") }
     }
 
-    /// Hugging-Face-Token für gesperrte Repos (nur für die Suche, FLUX.2 Klein braucht keinen).
+    /// Verlustfreie Kopie der Clips von einer Remote-GPU neben dem Clip behalten (ProRes, rund 1 GB je Minute in 1080p): Aus ihr
+    /// exportiert das Studio (seit 1.12.0)
+    static var keepLossless: Bool {
+        get { defaults.object(forKey: "keepLossless") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "keepLossless") }
+    }
+
+    /// Lizenzen mit harter Grenze (MiniMax), für die der Nutzer eine eigene Genehmigung bestätigt hat; der Haken steht am Modell
+    static var confirmedLicenses: [String] { defaults.stringArray(forKey: "confirmedLicenses") ?? [] }
+    static func confirm(license: String, _ on: Bool) {
+        let rest = confirmedLicenses.filter { $0 != license }
+        defaults.set(on ? rest + [license] : rest, forKey: "confirmedLicenses")
+    }
+
+    /// Hugging-Face-Token für gesperrte Repos: FLUX.2 Klein braucht keinen, FLUX 3 und LTX-2.5 auf einer Remote-GPU schon.
     static var hfToken: String? {
         get { defaults.string(forKey: "hfToken").flatMap { $0.isEmpty ? nil : $0 } }
         set { defaults.set(newValue, forKey: "hfToken") }

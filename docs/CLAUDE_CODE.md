@@ -1046,7 +1046,8 @@ own track "Sounds" (both added the first time); a video scene that speaks a line
 of its take when the line is longer than the scene. The web interface uses the same commands as the MCP tools, so the
 user sees every change live and can undo it.
 User guide: [STUDIO.md](STUDIO.md). NVAI-open for Mac has the same Studio, REST interface (`/api/studio/*`) and project
-format; there video scenes use the Mac's video model and a chain starts from the last frame.
+format. There video scenes use the Mac's own video model, or FLUX 3, LTX-2.5 and LongCat on a rented server; without a
+server a chain starts from the last frame. The Mac has no MCP access yet, agents use REST.
 
 **Music video to the user's own song (since 1.9.3):** read `guide("music_video")` ([MUSIC_VIDEO.md](MUSIC_VIDEO.md))
 first. In short: `studio_song(action="add", project_id=…, path=…)` lays the song on A1, measures tempo and the cut grid

@@ -62,8 +62,8 @@ struct AudioRow: View {
     private var details: String {
         let m = asset.meta
         var parts: [String] = []
-        if let s = m["seconds"]?.doubleValue { parts.append("\(Int(s)) s") }
-        if let d = m["duration_s"]?.doubleValue { parts.append(t("gerechnet \(Int(d)) s", "took \(Int(d)) s")) }
+        if let s = m["seconds"]?.doubleValue ?? (m["remote_server"] == nil ? nil : m["duration_s"]?.doubleValue) { parts.append("\(Int(s.rounded())) s") }
+        if let d = VideoTools.computed(asset) { parts.append(t("gerechnet \(Int(d)) s", "took \(Int(d)) s")) }
         if let seed = m["seed"]?.intValue { parts.append("Seed \(seed)") }
         return parts.joined(separator: " · ")
     }

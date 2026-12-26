@@ -3,12 +3,12 @@
 # The source of truth is this folder; never edit on the Mac: ~/NVAIMac/Sources is replaced
 # on every sync.
 #
-#   MAC_HOST=my-mac mac/NVAIMac/scripts/sync.sh      # default host: macmini (an ssh alias)
+#   MAC_HOST=my-mac mac/NVAIMac/scripts/sync.sh      # an ssh alias, or user@host
 #
 # Requires XcodeGen on the Mac (XCODEGEN, default: xcodegen on PATH or ~/tools/xcodegen/bin).
 # Package.resolved (pinned package versions) is copied to where Xcode expects it.
 set -euo pipefail
-host="${MAC_HOST:-macmini}"
+host="${MAC_HOST:?set MAC_HOST to the ssh alias (or user@host) of the build Mac}"
 here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here"
 # The review app in Resources is a copy of frontend/dist/NVAI-Pruefer.html (npm run build). Warn when it lags behind
@@ -17,12 +17,17 @@ dist="$here/../../frontend/dist/NVAI-Pruefer.html"
 if [ -f "$dist" ] && ! cmp -s "$dist" Resources/NVAI-Pruefer.html; then
   echo "WARNING: Resources/NVAI-Pruefer.html differs from frontend/dist/NVAI-Pruefer.html; copy it after npm run build" >&2
 fi
-files=(project.yml Sources Resources scripts Packages)
+# The remote GPU ships files generated from ../../server; without them the project does not build
+if [ ! -f Remote/build/remote.json ]; then
+  echo "Remote/build is missing: run  python mac/NVAIMac/scripts/make-remote.py  first" >&2
+  exit 1
+fi
+files=(project.yml Sources Resources Remote scripts Packages)
 [ -f Package.resolved ] && files+=(Package.resolved)
 tar -czf - "${files[@]}" | ssh -o BatchMode=yes "$host" '
   set -e
   mkdir -p ~/NVAIMac && cd ~/NVAIMac
-  rm -rf Sources scripts Packages
+  rm -rf Sources scripts Packages Remote
   tar -xzf -
   XCODEGEN=${XCODEGEN:-$(command -v xcodegen || echo ~/tools/xcodegen/bin/xcodegen)}
   "$XCODEGEN" generate --quiet

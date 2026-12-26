@@ -33,6 +33,8 @@ struct ImageJobRequest: Sendable {
     var referenceAssetIDs: [String]
     /// Outpainting: Ränder in Pixeln; Format und Prompt setzt dann JobQueue.runImage.
     var outpaint: Outpaint.Edges? = nil
+    /// Größe [Breite, Höhe], auf die das Bild vor dem Erweitern kommt
+    var outpaintFit: [Int]? = nil
     /// LoRAs für FLUX.2 Klein (seit 0.4.7), wie unter Windows `loras=[{model_id, strength}]`.
     var loras: [LoRAChoice] = []
     /// Der Auftrag, wie er ankam – erscheint im Job unter `params`.
@@ -111,6 +113,14 @@ struct ImageJobRequest: Sendable {
                 }
                 outpaint = edges
             }
+        }
+        var fit: [Int]?
+        if let v = o["outpaint_fit"], !v.isNull, outpaint != nil {
+            let values = v.arrayValue?.compactMap(\.intValue) ?? []
+            guard values.count == 2, values.allSatisfy({ (64...2560).contains($0) }) else {
+                throw APIError(422, t("outpaint_fit muss [Breite, Höhe] in Pixeln sein, je 64 bis 2560.", "outpaint_fit must be [width, height] in pixels, 64 to 2560 each."))
+            }
+            fit = values
         }
         if flag("hires") {
             throw APIError(422, t("hires gibt es in NVAI-open für Mac nicht (features.hires = false). Größeres Format wählen.", "NVAI-open for Mac has no hires pass (features.hires = false). Choose a larger size instead."))
@@ -223,6 +233,6 @@ struct ImageJobRequest: Sendable {
         return ImageJobRequest(prompt: prompt, negativePrompt: negative, modelID: model.id, engine: model.engine,
                                width: width, height: height, steps: steps, guidance: Float(cfg),
                                seed: seed.map { UInt64($0) }, batch: batch, imageAssetID: image, denoise: denoise,
-                               maskAssetID: mask, referenceAssetIDs: refs, outpaint: outpaint, loras: loras, params: body)
+                               maskAssetID: mask, referenceAssetIDs: refs, outpaint: outpaint, outpaintFit: fit, loras: loras, params: body)
     }
 }

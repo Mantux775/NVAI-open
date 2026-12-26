@@ -117,7 +117,9 @@ enum StudioRender {
             }
             let media = p.media[c.assetID] ?? StudioMediaCache.shared.get(c.assetID)
                 ?? StudioMedia(kind: record.kind == "audio" ? "audio" : "video", duration: nil, audio: true)
-            clips.append(Clip(track: c.track, url: AssetStore.shared.fileURL(record.filename), media: media.kind,
+            // Der Export nimmt die verlustfreie Kopie eines Clips vom Server, der Monitor die kleine Datei
+            let master = skipMissing ? nil : AssetStore.shared.masterURL(record)
+            clips.append(Clip(track: c.track, url: master ?? AssetStore.shared.fileURL(record.filename), media: media.kind,
                               audio: media.audio ?? false, start: Studio.seconds(c.start),
                               inPoint: Studio.seconds(c.inPoint), outPoint: Studio.seconds(c.outPoint), speed: c.speed,
                               gainDB: c.gainDB, scale: c.scale ?? 1, anchor: c.anchor ?? [0.5, 0.5],
@@ -236,7 +238,7 @@ enum StudioRender {
                 break
             }
             if let raw, let pixels = CMSampleBufferGetImageBuffer(raw) {
-                current = StudioRender.fit(CIImage(cvPixelBuffer: pixels).oriented(orientation), width: width, height: height)
+                current = StudioRender.fit(VideoColor.image(pixels).oriented(orientation), width: width, height: height)
             }
             return current
         }
@@ -564,9 +566,7 @@ enum StudioRender {
         if plan.preset.codec == .proRes4444 { compression = [:] }
         var settings: [String: Any] = [
             AVVideoCodecKey: plan.preset.codec, AVVideoWidthKey: width, AVVideoHeightKey: height,
-            AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-                                        AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
-                                        AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2]]
+            AVVideoColorPropertiesKey: VideoColor.tags]
         if !compression.isEmpty { settings[AVVideoCompressionPropertiesKey] = compression }
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         videoInput.expectsMediaDataInRealTime = false

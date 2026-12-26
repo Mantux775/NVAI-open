@@ -9,6 +9,8 @@ struct ImageStrip: View {
     let sources: [AssetRecord]
     @Binding var selection: [String]
     let limit: Int
+    /// So viele Bilder stehen schon davor (Ausgangsbild, Figuren): die Nummern zählen ab dort
+    private var before = 0
     let allowNone: Bool
     /// Legt Dateien als Uploads ab und gibt die neuen Asset-IDs zurück.
     let upload: ([URL]) async -> [String]
@@ -27,6 +29,12 @@ struct ImageStrip: View {
         self.upload = upload
         self.remove = remove
         self.loadMore = loadMore
+    }
+
+    func after(_ count: Int) -> ImageStrip {
+        var s = self
+        s.before = count
+        return s
     }
 
     var body: some View {
@@ -98,8 +106,8 @@ struct ImageStrip: View {
             .overlay(RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(index != nil ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: index != nil ? 2.5 : 1))
             .overlay(alignment: .topLeading) {
-                if let index, limit > 1 {
-                    Text(verbatim: "\(index + 1)").font(.caption2.bold()).padding(4).background(.ultraThinMaterial, in: Circle()).padding(2)
+                if let index, limit > 1 || before > 0 {
+                    Text(verbatim: "\(before + index + 1)").font(.caption2.bold()).padding(4).background(.ultraThinMaterial, in: Circle()).padding(2)
                 }
             }
             .contentShape(Rectangle())

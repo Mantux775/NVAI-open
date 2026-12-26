@@ -200,6 +200,11 @@ Karte aus einer vorhandenen), dann `cast_generate` mit Rolle `main`, den Nutzer 
 Ansicht; `cast_sheet` setzt das Blatt für MiniMax H3 zusammen. Startbilder nehmen die gewählten Ansichten als `reference_asset_ids`. Einzelheiten:
 [CLAUDE_CODE.md](../CLAUDE_CODE.md) (englisch).
 
+## Auf dem Mac
+
+Dort gehen die Karten genauso (seit Mac 1.12.2). Ohne [gemieteten Server](REMOTE_GPU.md#auf-dem-mac) zeichnet sie FLUX.2 Klein 4B: Auf
+einem Mac mini M1 mit 8 GB dauerten zwei Hauptbilder 134 s, eine Nahaufnahme 128 s und die Ansicht von vorn 129 s.
+
 ---
 
 Musik im Beispiel: „Hanging Eleven“ von echo_orbit (ccmixter.org/files/echo_orbit/65668), Remix von „Hanging Eleven“

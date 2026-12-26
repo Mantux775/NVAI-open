@@ -556,6 +556,8 @@ struct VoiceSourceFields<Extra: View>: View {
     let changeAccent: (String) -> Void
     /// eine Datei von der Festplatte ist abgelegt (im Studio: dem Projekt zuordnen)
     var added: (AssetRecord) async -> Void = { _ in }
+    /// false: Der Aufrufer hat eigene Knöpfe für den Weg, hier steht nur, was zur Aufnahme gehört
+    var menu = true
     @ViewBuilder let extra: () -> Extra
 
     @ObservedObject private var voices = MyVoices.shared
@@ -575,19 +577,21 @@ struct VoiceSourceFields<Extra: View>: View {
 
     var body: some View {
         let shown = shown
-        Picker(t("Stimme", "Voice"), selection: Binding(get: { shown }, set: change)) {
-            Text(t("beschreiben", "describe")).tag("describe")
-            if !entries.isEmpty {
-                Section(t("Meine Stimmen", "My voices")) {
-                    ForEach(entries) { a in
-                        Text(VoiceLibrary.name(a) + (VoiceLibrary.isVoice(a) ? "" : t(" (nur in diesem Projekt)", " (only in this project)"))).tag("voice:\(a.id)")
+        if menu {
+            Picker(t("Stimme", "Voice"), selection: Binding(get: { shown }, set: change)) {
+                Text(t("beschreiben", "describe")).tag("describe")
+                if !entries.isEmpty {
+                    Section(t("Meine Stimmen", "My voices")) {
+                        ForEach(entries) { a in
+                            Text(VoiceLibrary.name(a) + (VoiceLibrary.isVoice(a) ? "" : t(" (nur in diesem Projekt)", " (only in this project)"))).tag("voice:\(a.id)")
+                        }
                     }
                 }
-            }
-            Section {
-                Text(t("selbst aufnehmen", "record it yourself")).tag("record")
-                Text(t("aus einer Aufnahme", "from a recording")).tag("asset")
-                extra()
+                Section {
+                    Text(t("selbst aufnehmen", "record it yourself")).tag("record")
+                    Text(t("aus einer Aufnahme", "from a recording")).tag("asset")
+                    extra()
+                }
             }
         }
         if shown == "record" {
@@ -699,8 +703,8 @@ struct VoiceSourceFields<Extra: View>: View {
 extension VoiceSourceFields where Extra == EmptyView {
     init(files: [AssetRecord], source: String, assetID: String?, said: String, accent: String, language: String, open: Binding<String?>,
          choose: @escaping (String) -> Void, pick: @escaping (VoicePick) -> Void, changeText: @escaping (String) -> Void,
-         changeAccent: @escaping (String) -> Void) {
+         changeAccent: @escaping (String) -> Void, menu: Bool = true) {
         self.init(files: files, source: source, assetID: assetID, said: said, accent: accent, language: language, open: open, choose: choose, pick: pick,
-                  changeText: changeText, changeAccent: changeAccent, extra: { EmptyView() })
+                  changeText: changeText, changeAccent: changeAccent, menu: menu, extra: { EmptyView() })
     }
 }

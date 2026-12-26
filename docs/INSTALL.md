@@ -249,12 +249,14 @@ under **Settings → This Mac**.
 | Audio forensics | Whisper large-v3 (Core ML) for speech, Qwen3.5 for the translation (9B from 16 GB, otherwise 4B) | from 8 GB |
 | Old photos | FLUX.2 Klein, "Automatic" with Qwen3.5 4B, sharpening with SeedVR2 3B | from 8 GB |
 | Expand prompt | the Qwen3-4B text encoder of FLUX.2 Klein, no extra download | from 8 GB |
+| With a [rented server](REMOTE_GPU.md#on-the-mac) | FLUX 3, LTX-2.5 with sound, LongCat and the other models of a Windows PC with an NVIDIA card | from 8 GB; the models are on the server |
 
 Only what fits a Mac mini M1 with 8 GB is measured: a 512 × 512 image with FLUX.2 Klein 4-bit in about 40 s, 30 s of
 music in about 13 s, 2 s of video at 768 × 512 in about 95 s. The bigger video models are recommended by memory from
 their authors' figures, not measured.
 
-Qwen-Image and FLUX 3 do not run on the Mac; there are no native, free ports for them yet. Core ML models have a fixed
+Qwen-Image and FLUX 3 do not run on the Mac itself, there are no native, free ports for them yet; on a
+[rented server](REMOTE_GPU.md#on-the-mac) they do. Core ML models have a fixed
 size; other sizes are stretched.
 
 ### Files and feedback
@@ -358,7 +360,8 @@ The scripts in `mac/NVAIMac/scripts` expect the project in `~/NVAIMac` on the Ma
 
 | Script | What it does |
 |---|---|
-| `sync.sh` | From Windows (Git Bash): copies the sources over SSH to `~/NVAIMac` on a Mac reachable as `macmini` and runs `xcodegen generate` there |
+| `sync.sh` | From Windows (Git Bash): copies the sources over SSH to `~/NVAIMac` on your Mac, its name in `MAC_HOST` (`MAC_HOST=my-mac bash scripts/sync.sh`), and runs `xcodegen generate` there |
+| `make-remote.py` | Packs the program for a rented server from `server/` into `Remote/build/`; run it before building when `server/` has changed |
 | `build.sh` | builds `~/NVAIMac/dd/Build/Products/Release/NVAI-open.app` (Release, arm64, ad-hoc signed) |
 | `release.sh` | builds the DMG |
 

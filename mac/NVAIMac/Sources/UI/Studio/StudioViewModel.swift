@@ -21,12 +21,16 @@ final class StudioModel: ObservableObject {
     // MARK: NVAI im Fluss (seit Mac 1.0, Bildschirme D und E)
 
     /// „Startbild erzeugen“ je Szene: Auftrag, Stand, Varianten (läuft weiter, wenn man eine andere Szene wählt)
-    @Published var startRuns: [String: StudioFlow.StartRun] = [:]
+    var startRuns: [String: StudioFlow.StartRun] {
+        Dictionary((project?.scenes ?? []).compactMap { s in StudioStartRun.of(s).map { (s.id, $0) } }, uniquingKeysWith: { a, _ in a })
+    }
     /// Geschätzte Rechenzeit je Szene (wie „Neu erzeugen“ sie abschicken würde) und je Startbild-Lauf
     @Published var estimates: [String: JobEstimate] = [:]
     @Published var startEstimates: [String: JobEstimate] = [:]
     /// Den Assistenten öffnen (erster Start, großer Knopf); zählt hoch
     @Published var wizardRequest = 0
+    /// Stelle der Komposition in Sekunden, an der er ein Szenario einfügt; ohne beginnt er ein ganzes Video
+    var wizardAt: Double?
     /// Ein Feld der Szene nach einem Klick auf den großen Knopf in den Blick holen (n zählt hoch)
     struct FocusRequest: Equatable {
         let scene: String
@@ -45,7 +49,36 @@ final class StudioModel: ObservableObject {
     @Published var pxPerSecond = UserDefaults.standard.object(forKey: "studio.zoom") as? Double ?? 40 {
         didSet { UserDefaults.standard.set(pxPerSecond, forKey: "studio.zoom") }
     }
-    @Published var notice: String?
+    /// Was gerade über der Arbeitsfläche steht (seit 1.12.1 wie unter Windows): Kurze Meldungen gehen nach 3,5 s und 60 ms je
+    /// Zeichen von selbst (höchstens 20 s, beim Zeigen darauf bleiben sie), Fehler bleiben bis zum Klick.
+    struct Message: Equatable { let id = UUID(); let text: String; let stays: Bool }
+    @Published private(set) var message: Message?
+    private var messageTimer: Task<Void, Never>?
+    /// Kurze Meldung; nil räumt sie weg
+    var notice: String? { get { message?.text } set { say(newValue, stays: false) } }
+    /// Fehler oder etwas, das noch offen ist
+    var problem: String? { get { message.flatMap { $0.stays ? $0.text : nil } } set { say(newValue, stays: true) } }
+
+    private func say(_ text: String?, stays: Bool) {
+        messageTimer?.cancel()
+        guard let text, !text.isEmpty else {
+            if message != nil { message = nil }
+            return
+        }
+        message = Message(text: text, stays: stays)
+        holdMessage(false)
+    }
+
+    /// Der Zeiger liegt auf der Meldung: Sie bleibt, bis er sie verlässt.
+    func holdMessage(_ on: Bool) {
+        messageTimer?.cancel()
+        guard !on, let m = message, !m.stays else { return }
+        messageTimer = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(min(20_000, 3_500 + m.text.count * 60)) * 1_000_000)
+            guard !Task.isCancelled, let self, self.message?.id == m.id else { return }
+            self.message = nil
+        }
+    }
     /// Hinweiskarte nach dem Assistenten (Mac 0.5.6); im Modell, damit der Prüfstand sie vor dem Foto schließen kann
     @Published var wizardCoach = false
     @Published var playing = false
@@ -65,6 +98,8 @@ final class StudioModel: ObservableObject {
     @Published var conformItems: [JSONValue]?
     /// Prüfbericht des Projekts (StudioRepair): nach dem Import und über „Projekt prüfen …“; nil = kein Blatt
     @Published var repairIssues: [JSONValue]?
+    /// Bild, das gerade erweitert werden soll (Dialog)
+    @Published var extending: StudioExtendView.Target?
     @Published var conformSummary: [String: JSONValue] = [:]
     /// Tempo-Rückfrage: Meldung und Wiederholen mit overlap.
     @Published var collision: (message: String, retry: (String) -> Void)?
@@ -93,6 +128,8 @@ final class StudioModel: ObservableObject {
     private var monitorWindow: NSWindow?
     /// Player der Quelle (angeklicktes Material): einer für Monitor und Vollbildfenster, damit der Ton nicht doppelt läuft
     @Published var sourcePlayer: AVPlayer?
+    /// Ziel des letzten Bildschritts, solange der Abspieler noch dorthin springt (schnelles Drücken zählt sonst doppelt)
+    private var sourceTarget: Double?
     /// Rollposition und sichtbarer Bereich der Zeitleiste (Inhaltskoordinaten ohne Kopfspalte), für den Abspielkopf am
     /// Rand (seit 1.4.0)
     @Published var timelineScroll = ScrollPosition(edge: .leading)
@@ -110,6 +147,8 @@ final class StudioModel: ObservableObject {
     var fps: Double { project.map { Double($0.settings.fps[0]) / Double($0.settings.fps[1]) } ?? 24 }
     var snapping: Bool { magnet != shiftHeld }
     var busyScenes: Int { project?.scenes.filter { !$0.jobs.isEmpty || $0.waitingFor != nil }.count ?? 0 }
+    private var startsOpen: Bool { project?.scenes.contains(where: StudioStartRun.isOpen) ?? false }
+    private var cardsOpen: Bool { project?.characters.contains { !$0.cardJobs.isEmpty } ?? false }
 
     /// Die Szene, die gerade rechnet, mit ihrem Auftrag (wie unter Windows: die erste mit einem laufenden Auftrag).
     var currentGeneration: (scene: StudioScene, progress: Double, stage: String)? {
@@ -140,6 +179,7 @@ final class StudioModel: ObservableObject {
                 prune()
                 preview.invalidate()
                 showFrame()
+                measureStarts(p)
             }
             Task { await updateHistory() }
         } else if project == nil {
@@ -148,6 +188,16 @@ final class StudioModel: ObservableObject {
         Task { await reloadList() }
         watchJobs()
     }
+
+    /// Startbilder ohne Messung (etwa hochgeladene) im Hintergrund nachholen: Ihre Gesichter entscheiden, ob der Clip hält
+    private func measureStarts(_ p: StudioProject) {
+        let ids = p.scenes.filter { $0.lane == "video" && $0.kind == "video" }.compactMap { $0.params["image_asset_id"]?.stringValue }
+            .filter { AssetSnapshot.shared.get($0).map { !TakeCheck.measured($0) } ?? false }
+        if !ids.isEmpty { Task { await TakeChecker.shared.add(ids) } }
+    }
+
+    /// Neue Messwerte an Takes oder Startbildern (TakeChecker): Zeichen und Hinweise neu zeichnen
+    func measured() { objectWillChange.send() }
 
     func reloadList() async {
         projects = await store.list().compactMap { v in
@@ -176,7 +226,7 @@ final class StudioModel: ObservableObject {
             showFrame()
             watchJobs()
         } catch {
-            notice = error.localizedDescription
+            problem = error.localizedDescription
         }
     }
 
@@ -186,7 +236,7 @@ final class StudioModel: ObservableObject {
             await reloadList()
             await open(p.id)
         } catch {
-            notice = error.localizedDescription
+            problem = error.localizedDescription
         }
     }
 
@@ -198,7 +248,7 @@ final class StudioModel: ObservableObject {
             await reloadList()
             if let first = projects.first { await open(first.id) }
         } catch {
-            notice = error.localizedDescription
+            problem = error.localizedDescription
         }
     }
 
@@ -235,7 +285,7 @@ final class StudioModel: ObservableObject {
             await updateHistory()
             return result
         } catch {
-            notice = error.localizedDescription
+            problem = error.localizedDescription
             return nil
         }
     }
@@ -251,12 +301,12 @@ final class StudioModel: ObservableObject {
 
     func undo() async {
         guard let id = project?.id else { return }
-        do { project = try await store.undo(id); prune(); await updateHistory() } catch { notice = error.localizedDescription }
+        do { project = try await store.undo(id); prune(); await updateHistory() } catch { problem = error.localizedDescription }
     }
 
     func redo() async {
         guard let id = project?.id else { return }
-        do { project = try await store.redo(id); prune(); await updateHistory() } catch { notice = error.localizedDescription }
+        do { project = try await store.redo(id); prune(); await updateHistory() } catch { problem = error.localizedDescription }
     }
 
     // MARK: Erzeugen, Übernehmen, Export
@@ -276,7 +326,8 @@ final class StudioModel: ObservableObject {
     /// Läuft gerade ein „Erzeugen“ aus der Oberfläche (seit 1.8.2): Ein zweiter Klick währenddessen tut nichts.
     private var generating = false
 
-    func generate(_ sceneIDs: [String]? = nil) async {
+    /// `final`: „⇧ Final“, aus den Entwürfen dieser Szenen die fertigen Clips rechnen (seit 1.12.1, auf der Remote-GPU)
+    func generate(_ sceneIDs: [String]? = nil, final: Bool = false) async {
         guard !generating else { return }
         generating = true
         defer { generating = false }
@@ -286,7 +337,7 @@ final class StudioModel: ObservableObject {
         // Aufträge); vorher prüfte die App hier am zwischengespeicherten Stand und brach mit „Alle Szenen haben schon
         // einen Take“ ab, ohne ihn zu fragen
         do {
-            let result = try await StudioGenerator.shared.generate(store, id, sceneIDs: sceneIDs)
+            let result = try await StudioGenerator.shared.generate(store, id, sceneIDs: sceneIDs, final: final)
             let jobs = result["jobs"]?.objectValue?.count ?? 0
             let waiting = result["waiting"]?.objectValue?.count ?? 0
             let errors = (result["errors"]?.objectValue ?? [:]).values.compactMap(\.stringValue)
@@ -301,66 +352,23 @@ final class StudioModel: ObservableObject {
                     : t("Die gewählten Szenen laufen schon oder warten auf die Szene, an die sie anschließen.",
                         "The selected scenes are already running or waiting for the scene they continue.")
             }
-            notice = text
+            if errors.isEmpty { notice = text } else { problem = text }
             project = try await store.load(id)
             watchJobs()
         } catch {
-            notice = error.localizedDescription
+            problem = error.localizedDescription
         }
     }
 
-    /// „Startbild erzeugen“ für eine Videoszene (seit Mac 0.5.11, wie StartImage unter Windows seit 0.5.30): zwei
-    /// Varianten, beide in den Projektordner; die erste wird gleich das Startbild der Szene, wenn inzwischen kein anderes
-    /// gewählt wurde. Seit Mac 1.0 merkt sich das Studio den Lauf (`startRuns`): Zustand „Startbild entsteht“ auf der
-    /// Karte und in der Auftragsleiste, die Varianten danach in den Eigenschaften. Gibt die Varianten zurück.
-    func generateStartImage(_ sceneID: String) async throws -> [AssetRecord] {
+    /// „Startbild erzeugen“ für eine Videoszene: zwei Varianten im Projektordner; die bessere wird das Startbild der Szene, wenn
+    /// inzwischen kein anderes gewählt wurde (StudioStartRun trägt sie ein, auch ohne dieses Fenster)
+    func generateStartImage(_ sceneID: String) async throws {
         await commitEdits()  // ein eben getippter Prompt zuerst
-        guard let p = project, let s = p.scenes.first(where: { $0.id == sceneID }) else {
-            throw StudioError(t("Unbekannte Szene: \(sceneID)", "Unknown scene: \(sceneID)"), notFound: true)
-        }
-        let before = s.params["image_asset_id"]?.stringValue
-        let job: JobRecord
-        do {
-            job = try await StudioGenerator.submitStartImage(p, s, store.env)
-        } catch {
-            startRuns[sceneID] = StudioFlow.StartRun(job: "", status: "error", error: error.localizedDescription)
-            throw error
-        }
-        startRuns[sceneID] = StudioFlow.StartRun(job: job.id, status: "running")
+        guard let id = project?.id else { return }
+        let env = store.env
+        _ = try await StudioStartRun.begin(store, id, sceneID: sceneID) { p, s in try await StudioGenerator.submitStartImage(p, s, env) }
         await AppState.shared.refresh()
-        func fail(_ text: String) -> StudioError {
-            if startRuns[sceneID]?.job == job.id { startRuns[sceneID] = StudioFlow.StartRun(job: job.id, status: "error", error: text) }
-            return StudioError(text)
-        }
-        while true {
-            try await Task.sleep(for: .milliseconds(600))
-            guard let j = await JobQueue.shared.job(job.id) else { throw fail(t("Auftrag verschwunden.", "Job disappeared.")) }
-            if j.status == "error" || j.status == "cancelled" {
-                throw fail(j.error ?? (j.status == "cancelled" ? t("Abgebrochen.", "Cancelled.") : t("Fehlgeschlagen.", "Failed.")))
-            }
-            guard j.status == "done" else { continue }
-            await AssetStore.shared.tag(j.assetIDs, project: p.id)
-            var out: [AssetRecord] = []
-            for id in j.assetIDs { if let r = await AssetStore.shared.get(id) { out.append(r) } }
-            if startRuns[sceneID]?.job == job.id {
-                startRuns[sceneID] = StudioFlow.StartRun(job: job.id, status: "done", variants: out.map(\.id))
-            }
-            // Ersetzt wird nur, wenn inzwischen kein anderes Startbild gewählt wurde; auch, wenn das Projekt nicht mehr
-            // offen ist (dann direkt im Speicher des Projekts)
-            if let first = out.first {
-                let params: StudioParams = ["id": .string(sceneID), "params": .object(["image_asset_id": .string(first.id),
-                                                                                      "way": .string("start")])]
-                if project?.id == p.id {
-                    if let now = project?.scenes.first(where: { $0.id == sceneID }), now.params["image_asset_id"]?.stringValue == before {
-                        await run("scene.update", params)
-                    }
-                } else if let q = try? await store.load(p.id), let now = q.scenes.first(where: { $0.id == sceneID }),
-                          now.params["image_asset_id"]?.stringValue == before {
-                    _ = try? await store.apply(p.id, "scene.update", params)
-                }
-            }
-            return out
-        }
+        watchJobs()
     }
 
     /// Startbilder für mehrere Szenen (großer Knopf „Startbilder für Szene 3 und 4 erzeugen“): je Szene ein Lauf, die
@@ -368,7 +376,7 @@ final class StudioModel: ObservableObject {
     func startImages(_ ids: [String]) {
         for id in ids where startRuns[id]?.status != "running" {
             Task {
-                do { _ = try await generateStartImage(id) } catch { notice = error.localizedDescription }
+                do { try await generateStartImage(id) } catch { problem = error.localizedDescription }
             }
         }
     }
@@ -387,9 +395,14 @@ final class StudioModel: ObservableObject {
             let scenes = await StudioGenerator.estimateScenes(p, p.scenes.map(\.id), env)
             var starts: [String: JobEstimate] = [:]
             let resolved = StudioGenerator.withChains(p)
-            for s in resolved.scenes where s.lane == "video" && s.kind == "video" && StudioFlow.wayOf(s) == .start {
-                guard let body = try? StudioGenerator.startImageRequest(resolved, s, env) else { continue }
-                starts[s.id] = await Estimate.one(kind: "txt2img", params: .object(body))
+            var there: [String: JobEstimate] = [:]  // auf dem Server kostet jedes Startbild mit demselben Modell gleich viel
+            for s in resolved.scenes where s.lane == "video" && s.kind == "video" && [.start, .loop, .ends].contains(StudioFlow.wayOf(s)) {
+                if let seat = StudioRemote.startSeat(p, s) {
+                    if there[seat.model] == nil { there[seat.model] = await StudioRemote.startEstimate(p, seat) }
+                    starts[s.id] = there[seat.model]
+                } else if let body = try? StudioGenerator.startImageRequest(resolved, s, env) {
+                    starts[s.id] = await Estimate.one(kind: "txt2img", params: .object(body))
+                }
             }
             guard !Task.isCancelled, self.project?.id == p.id else { return }
             self.estimates = scenes
@@ -473,6 +486,7 @@ final class StudioModel: ObservableObject {
         case .wizard: wizardRequest += 1
         case .start: startImages(next.scenes.map(\.id))
         case .generate: await generate(next.scenes.map(\.id))
+        case .final: await generate(next.scenes.map(\.id), final: true)
         case .conform: await conform()
         case .export: await export(preset)
         case .done:
@@ -506,8 +520,9 @@ final class StudioModel: ObservableObject {
         if let r {
             let fixed = r["fixed"]?.intValue ?? 0
             let left = r["left"]?.arrayValue?.count ?? 0
-            notice = left == 0 ? t("\(fixed) Stelle(n) repariert.", "\(fixed) issue(s) repaired.")
-                : t("\(fixed) Stelle(n) repariert, \(left) offen.", "\(fixed) issue(s) repaired, \(left) left.")
+            if left == 0 { notice = t("\(fixed) Stelle(n) repariert.", "\(fixed) issue(s) repaired.") } else {
+                problem = t("\(fixed) Stelle(n) repariert, \(left) offen.", "\(fixed) issue(s) repaired, \(left) left.")
+            }
         }
     }
 
@@ -531,7 +546,7 @@ final class StudioModel: ObservableObject {
                 await conform(scenes: nil, overwrite: [])
             }
         } catch {
-            notice = error.localizedDescription
+            problem = error.localizedDescription
         }
     }
 
@@ -557,7 +572,7 @@ final class StudioModel: ObservableObject {
                 await conform(scenes: ids, overwrite: [])
             }
         } catch {
-            notice = error.localizedDescription
+            problem = error.localizedDescription
         }
     }
 
@@ -616,13 +631,13 @@ final class StudioModel: ObservableObject {
             notice = t("Erzeugen abgebrochen (\(n) Auftrag/Aufträge). Fertige Takes bleiben.",
                        "Generation cancelled (\(n) job(s)). Finished takes stay.")
         } catch {
-            notice = error.localizedDescription
+            problem = error.localizedDescription
         }
     }
 
     /// Solange Szenen erzeugt werden: jede Sekunde den Stand der Aufträge lesen, alle 2 s fertige als Takes eintragen.
-    private func watchJobs() {
-        guard poll == nil, busyScenes > 0 else { return }
+    func watchJobs() {
+        guard poll == nil, busyScenes > 0 || startsOpen || cardsOpen else { return }
         runTotal = max(runTotal, busyScenes)
         poll = Task { [weak self] in
             var tick = 0
@@ -632,7 +647,8 @@ final class StudioModel: ObservableObject {
                 guard let self, let id = self.project?.id else { break }
                 var progress: [String: (progress: Double, stage: String)] = [:]
                 var ended = false  // ein Auftrag ist fertig, abgebrochen oder vergessen: gleich eintragen, nicht erst in 2 s
-                for jobID in self.project?.scenes.flatMap(\.jobs) ?? [] {
+                let scenes = (self.project?.scenes ?? []).flatMap { $0.jobs + (StudioStartRun.isOpen($0) ? [StudioStartRun.of($0)?.job ?? ""] : []) }
+                for jobID in scenes + (self.project?.characters ?? []).flatMap({ $0.cardJobs.map(\.job) }) where !jobID.isEmpty {
                     guard let job = await JobQueue.shared.job(jobID) else { ended = true; continue }
                     if job.status == "running" {
                         progress[jobID] = (job.progress, job.stage)
@@ -644,7 +660,8 @@ final class StudioModel: ObservableObject {
                 self.runTotal = max(self.runTotal, self.busyScenes)
                 guard ended || tick % 2 == 0 else { continue }
                 let p = try? await StudioGenerator.shared.refresh(self.store, id)
-                if let p, !p.scenes.contains(where: { !$0.jobs.isEmpty || $0.waitingFor != nil }) { break }
+                if let p, !p.scenes.contains(where: { !$0.jobs.isEmpty || $0.waitingFor != nil || StudioStartRun.isOpen($0) }),
+                   !p.characters.contains(where: { !$0.cardJobs.isEmpty }) { break }
             }
             self?.jobProgress = [:]
             self?.runTotal = 0
@@ -1084,21 +1101,40 @@ final class StudioModel: ObservableObject {
             await AppState.shared.refresh()
             notice = t("Im Material: \(still.prompt)", "In the media: \(still.prompt)")
         } catch {
-            notice = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            problem = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
         }
     }
 
     /// „Gesicht nachrechnen“ am gewählten Take einer Szene (seit 1.1.0): über die Studio-Route, damit der Auftrag an
     /// der Szene hängt und sein Ergebnis beim Abgleich ein neuer Take wird.
-    func faceFix(_ sceneID: String, reference: String? = nil) async {
+    func faceFix(_ sceneID: String, reference: String? = nil, sound: Bool = false, region: String = "auto", left: Int? = nil) async {
+        await tool(t("Gesicht wird nachgerechnet; der neue Take erscheint an der Szene.", "Recomputing the face; the new take appears at the scene.")) { [store] id in
+            _ = try await StudioVideoTools.faceFix(store, id, sceneID: sceneID, reference: reference, sound: sound, region: region, left: left)
+        }
+    }
+
+    /// „Im Video tauschen“ am gewählten Take
+    func videoEdit(_ sceneID: String, _ e: VideoTools.Edit) async {
+        await tool(t("Der Clip wird geändert; der neue Take erscheint an der Szene.", "Changing the clip; the new take appears at the scene.")) { [store] id in
+            _ = try await StudioVideoTools.videoEdit(store, id, sceneID: sceneID, e)
+        }
+    }
+
+    /// „Druck wiederherstellen“ am gewählten Take, mit den Angaben der Szene
+    func textRestore(_ sceneID: String) async {
+        await tool(t("Der Druck wird wiederhergestellt; der neue Take erscheint an der Szene.", "Restoring the print; the new take appears at the scene.")) { [store] id in
+            _ = try await StudioVideoTools.textRestore(store, id, sceneID: sceneID)
+        }
+    }
+
+    private func tool(_ done: String, _ run: (String) async throws -> Void) async {
         guard let id = project?.id else { return }
         do {
-            _ = try await StudioRoutes.faceFix(store, id, sceneID: sceneID, reference: reference)
+            try await run(id)
             project = try await StudioGenerator.shared.refresh(store, id)
-            notice = t("Gesicht wird nachgerechnet; der neue Take erscheint an der Szene.",
-                       "Recomputing the face; the new take appears at the scene.")
+            notice = done
         } catch {
-            notice = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            problem = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
         }
     }
 
@@ -1138,6 +1174,40 @@ final class StudioModel: ObservableObject {
         source = record
         kind = .media
         selected = [record.id]
+    }
+
+    /// Quelle abspielen oder anhalten; am Ende beginnt sie von vorn. Bilder haben nichts abzuspielen: false.
+    func toggleSource() -> Bool {
+        guard let player = sourcePlayer, let item = player.currentItem else { return false }
+        if player.timeControlStatus != .paused {
+            player.pause()
+            return true
+        }
+        let left = item.duration.seconds - player.currentTime().seconds
+        sourceTarget = nil
+        if left.isFinite, left < 0.05 { player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) }
+        player.play()
+        return true
+    }
+
+    /// Quelle ein Bild oder eine Sekunde vor oder zurück (Pfeiltasten). Ziel ist die Mitte des Bildes: Genau auf der Grenze
+    /// zeigt der Abspieler mal das eine, mal das andere.
+    func stepSource(_ direction: Int, second: Bool) -> Bool {
+        guard let player = sourcePlayer, let item = player.currentItem, let r = source, let p = project else { return false }
+        let duration = item.duration.seconds
+        guard duration.isFinite, duration > 0 else { return true }  // noch nicht geladen: nichts verschieben, auch nicht den Schnitt
+        player.pause()
+        let own = p.media[r.id]?.fps ?? StudioMediaCache.shared.get(r.id)?.fps ?? r.meta["fps"]?.doubleValue ?? 0
+        let fps = own > 0 ? own : Double(p.settings.fps[0]) / Double(max(1, p.settings.fps[1]))
+        let now = sourceTarget ?? player.currentTime().seconds
+        let frame = (now * fps + 0.01).rounded(.down) + Double(direction) * (second ? fps.rounded() : 1)
+        let to = min(max(0, (frame + 0.5) / fps), max(0, duration - 0.5 / fps))
+        sourceTarget = to
+        player.seek(to: CMTime(seconds: to, preferredTimescale: 600_000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] done in
+            guard done else { return }
+            Task { @MainActor in if self?.sourceTarget == to { self?.sourceTarget = nil } }
+        }
+        return true
     }
 
     func leaveSource() {
@@ -1250,6 +1320,8 @@ final class StudioModel: ObservableObject {
 
     private func key(_ e: NSEvent) -> Bool {
         guard project != nil, AppState.shared.selectedTab == "studio" else { return false }
+        // nicht hinter einer Großansicht: Wer von zwei Mithörern zuerst gefragt wird, steht nicht fest
+        guard !StageDesk.shared.isOpen else { return false }
         // nicht in Dialogen (Übernehmen als Blatt, Import/Export als eigene Dateifenster) und nicht im Lizenzfenster
         guard NSApp.modalWindow == nil, let window = e.window, !(window is NSPanel), window.sheetParent == nil,
               window.attachedSheet == nil, window.identifier?.rawValue.contains("licenses") != true else { return false }
@@ -1274,12 +1346,13 @@ final class StudioModel: ObservableObject {
             return true
         }
         switch e.keyCode {
-        case 49:  // Leertaste
-            if kind == .media { return false }
+        case 49:  // Leertaste; angeklicktes Material spielt sie selbst ab (seit 1.12.1)
+            if kind == .media, source != nil { return toggleSource() }
             togglePlay()
         case 51, 117: Task { await deleteSelection(ripple: shift) }  // Rücktaste, Entf
         case 123, 124:  // ← →
             guard let p = project else { return false }
+            if kind == .media, source != nil, stepSource(e.keyCode == 123 ? -1 : 1, second: shift) { return true }
             let step = shift ? Studio.ticksPerSecond : p.frameTicks
             seek(roundFrame(playhead + (e.keyCode == 123 ? -step : step)))
         case 115: seek(0)  // Pos1
@@ -1440,7 +1513,9 @@ actor PreviewRenderer {
                                          from: CGRect(x: 0, y: 0, width: w, height: h))
         }
         guard let img = try? await c.frame(at: seconds, moved: moved) else { return nil }
-        return context.createCGImage(img, from: CGRect(x: 0, y: 0, width: c.width, height: c.height))
+        // So, wie macOS den fertigen Film zeigt (BT.709), und damit wie die Clips im Material
+        let shot = context.createCGImage(img, from: CGRect(x: 0, y: 0, width: c.width, height: c.height))
+        return shot.flatMap { $0.copy(colorSpace: VideoColor.shown) } ?? shot
     }
 
     /// Ton für das Abspielen: jeder Clip mit Ton als Spur einer Komposition (Tempo mit erhaltener Tonhöhe),

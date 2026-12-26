@@ -66,7 +66,7 @@ eigenen Bäckerei.
 
 LTX-2.5 und für „Aussehen ändern“ und „Bewegung übernehmen“ seine Zusatzdateien Union-Control (0,65 GB, LTX-2 Community
 License) und SDPose (2 GB, MIT). LTX-2.5 unter „Modelle“ erneut laden; es holt nur, was fehlt. FLUX 3 Image Klein für
-das erste Bild.
+das erste Bild. Auf dem Mac braucht das einen [gemieteten Server](REMOTE_GPU.md#auf-dem-mac).
 
 <details>
 <summary>Gemessen auf einer RTX 5060 Ti 16 GB</summary>

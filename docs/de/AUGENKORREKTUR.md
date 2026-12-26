@@ -145,4 +145,5 @@ das Gesicht nachrechnen rund 75 s (ein Final von 3 s in 1080p braucht rund 11 Mi
   „H3-FaceRefine“). Der Ausschnitt muss auf der bewegten Person ruhig sitzen, sonst „kocht“ das Gesicht.
 - Ergebnisse von MiniMax H3 unterliegen seiner Lizenz: Ohne eigene Genehmigung von MiniMax dürfen sie in der EU, in
   Großbritannien, Südkorea und den USA nicht genutzt werden, auch privat nicht.
-- Gemessen auf einer RTX 5060 Ti mit 16 GB.
+- Gemessen auf einer RTX 5060 Ti mit 16 GB. Auf dem Mac braucht das Nachrechnen eines Gesichts im Video einen
+  [gemieteten Server](REMOTE_GPU.md#auf-dem-mac).

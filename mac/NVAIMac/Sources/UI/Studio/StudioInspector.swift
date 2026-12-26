@@ -241,14 +241,24 @@ private struct ProjectInspector: View {
             }
             // das Modell, mit dem Szenen wirklich rechnen (unter „Generieren“ > „Video“ gewählt), nicht fest der 2B
             let video = VideoCatalog.active
+            let seat = StudioRemote.seat(lane: "video", kind: "video", model: nil)
+            if let seat {
+                Text(t("Videoszenen ohne festes Modell rechnen auf deiner Remote-GPU „\(seat.name)“ mit \(StudioRemote.flowModel(seat)?.name ?? seat.model), 24 fps. Umschalten: unten rechts in der Statusleiste.",
+                       "Video scenes without a fixed model render on your remote GPU \"\(seat.name)\" with \(StudioRemote.flowModel(seat)?.name ?? seat.model), 24 fps. Switch it at the bottom right in the status bar."))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
             Text(video.hasAudio
                  ? t("Videoszenen rechnet die Mac-Fassung mit \(video.name), 24 fps; Format und Länge passen sich dem Speicher dieses Macs an.",
                      "The Mac version renders video scenes with \(video.name), 24 fps; size and length follow this Mac's memory.")
                  : t("Videoszenen rechnet die Mac-Fassung mit \(video.name) (ohne Ton, 24 fps); Format und Länge passen sich dem Speicher dieses Macs an.",
                      "The Mac version renders video scenes with \(video.name) (no sound, 24 fps); size and length follow this Mac's memory."))
                 .font(.caption).foregroundStyle(.secondary)
-            Text(t("\(project.scenes.count) Szenen, \(project.clips.count) Clips, Schnitt \(formatSeconds(project.editDuration, digits: 1)) s.",
-                   "\(project.scenes.count) scenes, \(project.clips.count) clips, edit \(formatSeconds(project.editDuration, digits: 1)) s."))
+            }
+            StudioPinnedNote(model: model, project: project)
+            StudioVideoQuality(project: project) { update($0) }
+            let n = project.scenes.count, k = project.clips.count
+            Text(t("\(n) \(n == 1 ? "Szene" : "Szenen"), \(k) \(k == 1 ? "Clip" : "Clips"), Schnitt \(formatSeconds(project.editDuration, digits: 1)) s.",
+                   "\(n) \(n == 1 ? "scene" : "scenes"), \(k) \(k == 1 ? "clip" : "clips"), edit \(formatSeconds(project.editDuration, digits: 1)) s."))
                 .font(.caption)
             ProjectLook(model: model, project: project)
             PropSection(id: "project.sound", title: t("Ton im Export", "Sound in the export"), summary: soundSummary) {
@@ -272,15 +282,7 @@ private struct ProjectInspector: View {
                 .controlSize(.small)
             }
             Divider()
-            // Figuren (seit 0.5.5, wie die Projekteinstellungen unter Windows 0.5.24)
-            Text(t("Figuren", "Characters")).font(.headline)
-            Text(t("Eine Figur bündelt Aussehen (LoRA, etwa selbst trainiert) und Stimme. Bild- und Videoszenen wählen unter „Figuren im Bild“, wer zu sehen ist, Sprecher-Szenen unter „Stimme“, wer spricht. Auf dem Mac nimmt nur FLUX.2 Klein LoRAs, also Standbilder.",
-                   "A character bundles a look (LoRA, e.g. one you trained) and a voice. Picture scenes choose under \"Characters in the picture\" who is seen, voice scenes under \"Voice\" who speaks. On the Mac only FLUX.2 Klein takes LoRAs, so still images."))
-                .font(.caption).foregroundStyle(.secondary)
-            ForEach(project.characters) { c in
-                CharacterEditor(model: model, project: project, character: c).id(c.id)
-            }
-            Button(t("+ Figur", "+ Character")) { Task { await model.run("character.add", [:]) } }
+            ProjectCards(model: model, project: project)
             Divider()
             Text(t("So geht's: Oben komponierst du Szenen mit Prompt (Doppelklick auf eine Bahn), „Szenen erzeugen“ macht Clips, Bilder und Musik, „Übernehmen“ legt die Takes in den Schnitt. Unten schneidest du: V Auswahl, C Schneiden, Z Skalieren, S Magnet, M Marker, Leertaste spielt ab.",
                    "How it works: compose scenes with a prompt at the top (double-click a lane), \"Generate scenes\" makes clips, images and music, \"Conform\" puts the takes into the edit. Edit below: V selection, C razor, Z scale, S magnet, M marker, space plays."))
@@ -290,7 +292,7 @@ private struct ProjectInspector: View {
 }
 
 /// Aussehen des Films (seit 1.11.0, unter Windows seit 1.9.16): ein Look aus der Liste und eigene Worte. Beides steht vorn
-/// im Prompt jeder Bild- und Videoszene samt Startbild; eine Szene wählt unter „Feineinstellung“ einen anderen oder keinen.
+/// im Prompt jeder Bild- und Videoszene samt Startbild; eine Szene wählt unter „Stil“ einen anderen oder keinen.
 private struct ProjectLook: View {
     @ObservedObject var model: StudioModel
     let project: StudioProject
@@ -298,7 +300,7 @@ private struct ProjectLook: View {
     private func update(_ params: StudioParams) { Task { await model.run("project.update", params) } }
 
     private var summary: String {
-        let loras = (project.settings.loras ?? []).map { LoRACatalog.find($0.modelID)?.name ?? $0.modelID }
+        let loras = (project.settings.loras ?? []).map { StudioLoRAs.short(StudioLoRAs.name($0.modelID)) }
         let parts = [project.filmStyle?.label].compactMap { $0 } + loras
         return parts.isEmpty ? t("kein Stil", "no style") : parts.joined(separator: ", ")
     }
@@ -307,22 +309,19 @@ private struct ProjectLook: View {
         let settings = project.settings
         let set = settings.style?.isEmpty == false || settings.styleText?.isEmpty == false
         PropSection(id: "project.looks", title: t("Aussehen", "Look"), summary: summary, open: set) {
-            Picker(t("Stil", "Style"), selection: Binding(get: { StudioStyles.find(settings.style)?.id ?? "" },
-                                                          set: { update(["style": .string($0)]) })) {
-                Text(t("Kein Stil", "No style")).tag("")
-                ForEach(StudioStyles.all) { Text($0.label).tag($0.id) }
-            }
-            CommitEditor(label: t("Eigene Worte dazu (englisch)", "Your own words (English)"), value: settings.styleText ?? "",
-                         placeholder: t("z. B. „Muted autumn colors, soft morning fog.“ Ohne Stil oben sind sie der Stil.",
-                                        "e.g. \"Muted autumn colors, soft morning fog.\" Without a style above they are the style."), lines: 2) {
-                update(["style_text": .string($0)])
+            StyleField(value: StudioStyles.find(settings.style)?.id ?? "", text: settings.styleText ?? "",
+                       first: NoStyle(label: t("Kein Stil", "No style"), hint: t("Jede Szene sieht aus, wie ihr Prompt es sagt.", "Every scene looks the way its prompt says.")),
+                       onChange: { update(["style": .string($0)]) }) {
+                StyleWords(value: settings.styleText ?? "", tile: StudioStyles.find(settings.style)?.id ?? "", others: project.characters, onChange: { text, id in
+                    update(["style_text": .string(text)].merging(id.map { ["style": .string($0)] } ?? [:]) { $1 })
+                }, onError: { model.problem = $0 })
             }
             if let lead = project.filmStyle?.lead("video") {
                 Text(verbatim: "„\(lead)“").font(.caption2).foregroundStyle(.secondary).lineLimit(3).textSelection(.enabled)
                     .help(t("Steht so vorn im Prompt jeder Videoszene", "Stands like this at the start of every video scene's prompt"))
             }
-            Text(t("Gilt in jeder Szene, auch in ihrem Startbild. Eine Szene wählt unter „Feineinstellung“ einen anderen oder keinen.",
-                   "Applies to every scene, also to its start image. A scene takes another one or none under \"Fine tuning\"."))
+            Text(t("Gilt in jeder Szene, auch in ihrem Startbild, und für alle Charakterkarten ohne eigenen Stil. Eine Szene wählt unter „Stil“ einen anderen oder keinen.",
+                   "Applies to every scene, also to its start image, and to all character cards without a style of their own. A scene takes another one or none under \"Style\"."))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             LoRAList(loras: settings.loras ?? [], title: t("LoRAs für alle Szenen, deren Modell zu ihnen passt", "LoRAs for all scenes whose model fits them")) {
                 update(["loras": $0])
@@ -335,17 +334,19 @@ private struct ProjectLook: View {
 struct LoRAList: View {
     let loras: [StudioCharacterLoRA]
     let title: String
+    /// Was zur Wahl steht; ohne Angabe alle geladenen, auf diesem Mac und auf den Remote-GPUs
+    var offered: [StudioLoRAItem]?
     let commit: (JSONValue) -> Void
 
     private func json(_ list: [StudioCharacterLoRA]) -> JSONValue {
         .array(list.map { .object(["model_id": .string($0.modelID), "strength": .double($0.strength)]) })
     }
 
-    private var available: [LoRAModel] { LoRACatalog.installed.filter { m in !loras.contains { $0.modelID == m.id } } }
+    private var available: [StudioLoRAItem] { (offered ?? StudioLoRAs.all).filter { m in !loras.contains { $0.modelID == m.id } } }
 
     private func status(_ id: String) -> (String, Color) {
-        guard let m = LoRACatalog.find(id) else { return (t("fehlt", "missing"), .orange) }
-        return m.installed ? (m.baseLabel, .secondary) : (t("nicht geladen", "not downloaded"), .orange)
+        let s = StudioLoRAs.status(id)
+        return (s.text, s.missing ? .orange : .secondary)
     }
 
     var body: some View {
@@ -354,10 +355,10 @@ struct LoRAList: View {
             ForEach(loras, id: \.modelID) { l in
                 HStack(spacing: 6) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(LoRACatalog.find(l.modelID)?.name ?? l.modelID).font(.callout).lineLimit(1)
+                        Text(StudioLoRAs.name(l.modelID)).font(.callout).lineLimit(1)
                         Text(status(l.modelID).0).font(.caption2).foregroundStyle(status(l.modelID).1)
                     }
-                    .help(LoRACatalog.find(l.modelID).map { $0.trigger.isEmpty ? "" : "Trigger: \($0.trigger)" } ?? "")
+                    .help(StudioLoRAs.trigger(l.modelID).isEmpty ? "" : "Trigger: \(StudioLoRAs.trigger(l.modelID))")
                     Spacer()
                     CommitField(label: "", value: formatDecimal(l.strength)) { v in
                         guard let s = parseSeconds(v), (0...2).contains(s) else { return }
@@ -374,14 +375,16 @@ struct LoRAList: View {
             if !available.isEmpty {
                 Picker(t("LoRA", "LoRA"), selection: Binding(get: { "" }, set: { id in
                     guard !id.isEmpty else { return }
-                    commit(json(loras + [StudioCharacterLoRA(modelID: id, strength: 0.8)]))
+                    commit(json(loras + [StudioCharacterLoRA(modelID: id, strength: available.first { $0.id == id }?.strength ?? 0.8)]))
                 })) {
                     Text(t("+ LoRA hinzufügen …", "+ Add LoRA …")).tag("")
-                    ForEach(available) { m in Text("\(m.name) (\(m.baseLabel))").tag(m.id) }
+                    ForEach(available) { m in Text("\(m.name) (\(m.place))").tag(m.id) }
                 }
-            } else if LoRACatalog.installed.isEmpty {
-                Text(t("Noch keine LoRA geladen: unter „Modelle“ laden oder eine eigene LoRA-Datei hinzufügen.",
-                       "No LoRA downloaded yet: download one under \"Models\" or add your own LoRA file."))
+            } else if loras.isEmpty {
+                Text(StudioLoRAs.all.isEmpty
+                     ? t("Noch keine LoRA geladen: unter „Modelle“ laden oder eine eigene LoRA-Datei hinzufügen.",
+                         "No LoRA downloaded yet: download one under \"Models\" or add your own LoRA file.")
+                     : t("Keine der geladenen LoRAs passt hier.", "None of the downloaded LoRAs fits here."))
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -421,7 +424,9 @@ private struct SceneInspector: View {
         let est = model.estimates[s.id]
         let eta = FlowFormat.eta(est?.total)
         let video = s.lane == "video" && s.kind == "video"
-        let startEta = video && StudioFlow.wayOf(s) == .start ? FlowFormat.eta(model.startEstimates[s.id]?.total) : ""
+        let way = StudioFlow.wayOf(s), server = StudioRemote.features(s)
+        let startEta = video && [.start, .loop, .ends, .layout].contains(way) ? FlowFormat.eta(model.startEstimates[s.id]?.total) : ""
+        let speaking = video && (server?.truthy("speaking_prompt") ?? false)
         let chainMarker = StudioCommands.resolvedChains(project)[scene.id]
         VStack(spacing: 0) {
             ScrollViewReader { reader in
@@ -437,7 +442,7 @@ private struct SceneInspector: View {
                             .padding(.trailing, StudioInspector.tallRoom)
                             SceneStateNote(model: model, p: c.p, s: s, st: st, eta: eta, startEta: startEta, expected: est?.seconds,
                                            onGenerate: generate, update: update,
-                                           onWay: { w, to in update(StudioFlow.wayChange(scene, w, chainTo: to ?? StudioFlow.sceneBefore(c.p, s)?.id)) })
+                                           onWay: { w, to in update(StudioFlow.wayChange(scene, w, chainTo: to ?? (w == .chain ? StudioFlow.chainTarget(c.p, s) : nil))) })
                             if let error = scene.error, st.key != "error" {
                                 Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
                             }
@@ -448,7 +453,8 @@ private struct SceneInspector: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .overlay(alignment: .leading) { Rectangle().fill(Color.orange).frame(width: 3) }
                             }
-                            SceneModelLine(p: c.p, s: s, onPick: { update(["model_id": .string($0)]) }, onModelClick: {
+                            SceneModelLine(p: c.p, s: s, onPick: { update(["model_id": .string($0)]) }, onFollow: { update(["model_id": .null]) },
+                                           onModelClick: {
                                 fineOpen = true
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { withAnimation { reader.scrollTo("fine", anchor: .top) } }
                             })
@@ -456,27 +462,35 @@ private struct SceneInspector: View {
                         .id("state")
                         if video {
                             VStack(alignment: .leading, spacing: 6) {
-                                waySegment(c.p, s, marker: chainMarker != nil)
-                                switch StudioFlow.wayOf(s) {
-                                case .start:
+                                SceneWayPicker(p: c.p, s: s, marker: chainMarker != nil) { w, target in
+                                    update(StudioFlow.wayChange(scene, w, chainTo: w == .chain ? target ?? StudioFlow.chainTarget(c.p, s) : nil))
+                                }
+                                switch way {
+                                case .start, .loop, .ends, .layout:
                                     SceneStartImageView(model: model, project: project, scene: scene, chained: false, startEta: startEta,
                                                         update: update)
+                                    if way != .start { SceneWayExtras(model: model, project: project, scene: scene, way: way, update: update) }
                                 case .chain:
-                                    Text(SceneFocus.wayHint(.chain) + (chainMarker != nil
+                                    Text(SceneFocus.chainHint(s) + (chainMarker != nil
                                          ? " " + t("Den Anschluss setzt ein Anschluss-Marker.", "A chain marker sets the chain.") : ""))
                                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                                 case .text:
-                                    Text(SceneFocus.wayHint(.text)).font(.caption).foregroundStyle(.secondary)
+                                    SceneKeptStart(scene: scene)
                                 }
                             }
                             .id("way")
+                            if server?.truthy("audio_input") ?? false {
+                                SceneSpeechView(model: model, project: project, scene: scene, update: update).id("speech")
+                            }
                         }
                         VStack(alignment: .leading, spacing: 4) {
                             CommitEditor(label: scene.lane == "video" ? t("Prompt: was zu sehen ist und wie es sich bewegt", "Prompt: what is seen and how it moves")
                                          : scene.lane == "voice" ? t("Text: was gesprochen wird", "Text: what is said")
                                          : t("Prompt: Klang, Stil, Tempo", "Prompt: sound, style, tempo"),
                                          value: scene.prompt,
-                                         placeholder: scene.lane == "video" ? t("Einstellung, Ort und Licht, Handlung, Kamera …", "Shot, place and light, action, camera …")
+                                         placeholder: speaking ? t("Darf leer bleiben: Das Modell lässt die Person die Aufnahme sprechen. Oder kurz, wie: Haltung, Gesten, Blick, Licht, Kamera. Der gesprochene Satz gehört nicht hierher.",
+                                                                   "May stay empty: the model lets the person speak the recording. Or briefly how: posture, gestures, gaze, light, camera. The spoken line does not belong here.")
+                                         : scene.lane == "video" ? t("Einstellung, Ort und Licht, Handlung, Kamera …", "Shot, place and light, action, camera …")
                                          : scene.lane == "voice" ? t("So, wie es gesprochen werden soll; die Szene wird so lang wie ihr Take.",
                                                                      "As it should be spoken; the scene takes the length of its take.")
                                          : t("z. B. „Ruhiges Klavier mit weichen Flächen. BPM: 80.“", "e.g. \"Calm piano with soft pads. BPM: 80.\""),
@@ -486,13 +500,25 @@ private struct SceneInspector: View {
                             if scene.lane != "voice" { SceneExpandPrompt(model: model, scene: scene) }
                         }
                         .id("prompt")
-                        if scene.lane == "video" && scene.kind == "image" {
+                        if scene.lane == "video" && (scene.kind == "image" || (server?["references"]?.intValue ?? 0) > 0) {
                             SceneReferencesView(model: model, project: project, scene: scene, update: update)
                         }
                         if scene.lane == "voice" { VoiceInspector(project: project, scene: scene, update: update).id(scene.id) }
-                        if scene.lane == "video" { SceneCharactersView(project: project, scene: scene, update: update) }
-                        SceneToggles(s: scene, update: update)
+                        if scene.lane == "video" {
+                            PropSection(id: "scene.style", title: t("Stil", "Style"), summary: SceneStyle.summary(project, scene)) {
+                                SceneStyle(project: project, scene: scene, update: update)
+                            }
+                            PropSection(id: "scene.cast", title: t("Charakterkarten", "Character cards"), summary: SceneCastView.summary(project, scene), open: true) {
+                                SceneCastView(model: model, project: project, scene: scene, update: update)
+                            }
+                            if scene.kind == "image" || [.start, .loop, .ends].contains(way) {
+                                SceneStructure(model: model, project: project, scene: scene, update: update)
+                            }
+                            SceneSoundFrom(project: project, scene: scene, update: update)
+                        }
+                        SceneToggles(p: c.p, s: s, update: update)
                         SceneTakes(model: model, s: scene, attention: st.key == "choose").id("takes")
+                        SceneTools(model: model, project: project, scene: scene, update: update)
                         DisclosureGroup(isExpanded: $fineOpen) {
                             fine(chainMarker: chainMarker != nil)
                         } label: {
@@ -520,31 +546,10 @@ private struct SceneInspector: View {
     private func show(_ req: StudioModel.FocusRequest?, _ reader: ScrollViewProxy) {
         guard let req, req.scene == scene.id, model.focusRequest == req else { return }
         model.focusRequest = nil
-        let anchor = req.field == "takes" ? "takes" : req.field == "way" ? "way" : req.field == "prompt" ? "prompt" : "state"
+        let anchor = ["takes", "way", "prompt", "speech"].contains(req.field) ? req.field : "state"
         withAnimation { reader.scrollTo(anchor, anchor: .top) }
         if req.field == "prompt" { promptFocus += 1 }
         if req.field == "model" { fineOpen = true }
-    }
-
-    /// Weg einer Videoszene: eine Wahl statt Klappen. Ein Anschluss aus einem Marker lässt sich nur über den Marker ändern.
-    @ViewBuilder private func waySegment(_ p: StudioProject, _ s: StudioScene, marker: Bool) -> some View {
-        let before = StudioFlow.sceneBefore(p, s)
-        let current = StudioFlow.wayOf(s)
-        let ways = StudioFlow.Way.allCases.filter { $0 != .chain || before != nil || current == .chain }
-        let target = s.chainFrom ?? before?.id
-        Picker(t("Weg", "Path"), selection: Binding(get: { current }, set: { w in
-            if w != current { update(StudioFlow.wayChange(scene, w, chainTo: w == .chain ? before?.id : nil)) }
-        })) {
-            ForEach(ways, id: \.self) { w in
-                Text(w == .chain ? t("Anschluss an \(StudioFlow.sceneNum(p, target))", "Chain to \(StudioFlow.sceneNum(p, target))")
-                     : SceneFocus.wayLabel(w)).tag(w)
-            }
-        }
-        .pickerStyle(.segmented).labelsHidden()
-        .disabled(marker)
-        .help(marker ? t("Der Anschluss kommt von einem Anschluss-Marker: zum Ändern den Marker verschieben oder löschen.",
-                         "The chain comes from a chain marker: move or delete the marker to change it.")
-              : SceneFocus.wayHint(current))
     }
 
     /// Seltenes: Bahn, Art, Start, Dauer, Modell, Anschluss an eine andere Szene, Szene löschen
@@ -573,17 +578,20 @@ private struct SceneInspector: View {
                 }
             }
             modelPicker
-            if scene.lane == "video" {
-                Picker(t("Stil", "Style"), selection: Binding(
-                    get: { scene.params["style"]?.stringValue ?? "" },
-                    set: { update(["params": .object(["style": $0.isEmpty ? .null : .string($0)])]) })) {
-                    Text(t("wie das Projekt", "like the project") + (project.filmStyle.map { " (\($0.label))" } ?? "")).tag("")
-                    Text(t("ohne", "none")).tag("none")
-                    ForEach(StudioStyles.all) { Text($0.label).tag($0.id) }
+            if let seat = StudioRemote.seat(scene), let m = StudioRemote.flowModel(seat) { ModelTipLine(model: m) }
+            if let seat = StudioRemote.seat(scene) {
+                SceneServerFine(p: project, s: scene, seat: seat, update: update)
+            }
+            if scene.lane != "voice" {
+                CommitField(label: t("Seed (leer = zufällig)", "Seed (empty = random)"),
+                            value: scene.params["seed"]?.intValue.map(String.init) ?? "") { v in
+                    let n = Int(v.trimmingCharacters(in: .whitespaces))
+                    update(["params": .object(["seed": n.map { .int(max(0, $0)) } ?? .null])])
                 }
-                .help(t("Steht vorn im Prompt dieser Szene und ihres Startbilds", "Stands at the start of this scene's prompt and its start image"))
-                ForEach(project.settings.loras ?? [], id: \.modelID) { l in
-                    Toggle(t("LoRA des Projekts: \(LoRACatalog.find(l.modelID)?.name ?? l.modelID)", "Project LoRA: \(LoRACatalog.find(l.modelID)?.name ?? l.modelID)"),
+            }
+            if scene.lane == "video" {
+                ForEach(StudioRemote.seat(scene) == nil ? project.settings.loras ?? [] : [], id: \.modelID) { l in
+                    Toggle(t("LoRA des Projekts: \(StudioLoRAs.name(l.modelID))", "Project LoRA: \(StudioLoRAs.name(l.modelID))"),
                            isOn: Binding(get: { !lorasOff.contains(l.modelID) }, set: { on in
                                let off = on ? lorasOff.filter { $0 != l.modelID } : lorasOff + [l.modelID]
                                update(["params": .object(["loras_off": off.isEmpty ? .null : .array(off.map(JSONValue.string))])])
@@ -627,8 +635,12 @@ private struct SceneInspector: View {
             : st.key == "waiting" ? t("Wartet …", "Waiting …")
             : !also.isEmpty ? t("Erzeugen, \(also) zuerst", "Generate, \(also) first")
             : scene.take != nil ? t("Neu erzeugen", "Generate again") : t("Erzeugen", "Generate")
-        let why = scene.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? t("Erst einen Prompt schreiben", "Write a prompt first")
-            : missing ? t("Erst das Modell laden (oben)", "Download the model first (above)") : ""
+        let free = StudioRemote.features(s)?.truthy("speaking_prompt") ?? false
+        let why = scene.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !free ? t("Erst einen Prompt schreiben", "Write a prompt first")
+            : missing ? t("Erst das Modell laden (oben)", "Download the model first (above)")
+            : st.key == "sound_missing" ? t("Erst einen Satz oder eine Aufnahme wählen (oben)", "Choose a line or a recording first (above)")
+            : st.key == "end_missing" ? t("Erst ein Endbild wählen (oben)", "Choose an end image first (above)")
+            : st.key == "layout_missing" ? t("Erst ein Layout-Video wählen (oben)", "Choose a layout video first (above)") : ""
         let inEditNow = StudioFlow.inEdit(p, s)
         let linked = p.clips.contains { $0.sceneID == s.id }
         return HStack(spacing: 8) {
@@ -659,33 +671,66 @@ private struct SceneInspector: View {
 
     /// Modell-ID der Szene, die es auf diesem Mac nicht gibt (etwa MiniMax H3 aus einem Windows-Projekt), sonst nil
     private var foreignVideo: String? {
-        guard scene.lane == "video", scene.kind != "image", let id = scene.modelID, VideoCatalog.model(id) == nil else { return nil }
+        guard scene.lane == "video", scene.kind != "image", let id = scene.modelID, VideoCatalog.model(id) == nil,
+              StudioRemote.seat(scene) == nil else { return nil }
         return id
+    }
+
+    /// Geladene Modelle für diese Szene auf den angemeldeten Remote-GPUs
+    private var remoteChoices: [(id: String, name: String)] {
+        let kind = StudioFlow.modelKind(scene)
+        guard kind != "speech" else { return [] }
+        var out: [(id: String, name: String)] = []
+        for s in RemoteWhere.ready {
+            for m in RemoteModels.shared.ready(s.id) where m.kind == kind && !RemoteWhere.isLocal(m.id) && !out.contains(where: { $0.id == m.id }) {
+                out.append((m.id, "\(m.name) · Remote: \(s.name)"))
+            }
+        }
+        // Das Projekt nennt eine andere Fassung als die, die dort liegt: „NVFP4 → INT8“
+        if let v = StudioRemote.version(scene), let x = StudioRemote.seat(scene), let m = RemoteKit.shared?.model(x.model) { out.insert((v.id, "\(v.named) → \(m.name)"), at: 0) }
+        return out
+    }
+
+    /// Erste Zeile der Modellwahl: ohne eigenes Modell rechnet die Szene mit dem des Servers bzw. dem aktiven dieses Macs
+    private func followText(_ local: String) -> String {
+        guard let seat = StudioRemote.seat(lane: scene.lane, kind: scene.kind, model: nil) else {
+            return t("aktives Modell (\(local))", "active model (\(local))")
+        }
+        return t("wie „Wo rechnen?“ (\(StudioRemote.flowModel(seat)?.short ?? seat.model) · \(seat.name))",
+                 "as \"Where to compute?\" (\(StudioRemote.flowModel(seat)?.short ?? seat.model) · \(seat.name))")
     }
 
     @ViewBuilder private var modelPicker: some View {
         // Ein Modell, das hier nicht zur Wahl steht (etwa die Vorwahl einer Videoszene, die dann Standbild wurde), zeigt
         // „aktives Modell“: damit rechnet die Szene dann auch
         if scene.kind == "image" {
-            let installed = Models.all.filter { $0.installed }
+            let installed = Models.all.filter { $0.installed }.map { (id: $0.id, name: $0.name) } + remoteChoices
             let current = installed.contains { $0.id == scene.modelID } ? scene.modelID ?? "" : ""
             Picker(t("Modell", "Model"), selection: Binding(get: { current }, set: { update(["model_id": $0.isEmpty ? .null : .string($0)]) })) {
-                Text(t("aktives Modell (\(Models.active.name))", "active model (\(Models.active.name))")).tag("")
+                Text(followText(Models.active.name)).tag("")
                 ForEach(installed, id: \.id) { m in Text(m.name).tag(m.id) }
             }
-        } else if scene.lane == "video" && (VideoCatalog.installedModels.count > 1 || foreignVideo != nil) {
+        } else if scene.lane == "video" && (VideoCatalog.installedModels.count > 1 || foreignVideo != nil || !remoteChoices.isEmpty) {
             // mehrere Videomodelle geladen (2B, 13B): je Szene wählbar, ohne Wahl das aktive; auch bei einem geladenen,
             // wenn die Szene ein Modell trägt, das es hier nicht gibt (Windows-Projekt): sonst ließ es sich nicht ändern
-            let installed = VideoCatalog.installedModels
+            let installed = VideoCatalog.installedModels.map { (id: $0.id, name: $0.name) } + remoteChoices
             let current = installed.contains { $0.id == scene.modelID } ? scene.modelID ?? "" : ""
             Picker(t("Modell", "Model"), selection: Binding(get: { current }, set: { update(["model_id": $0.isEmpty ? .null : .string($0)]) })) {
-                Text(t("aktives Modell (\(VideoCatalog.active.name))", "active model (\(VideoCatalog.active.name))")).tag("")
-                ForEach(installed) { m in Text(m.name).tag(m.id) }
+                Text(followText(VideoCatalog.active.name)).tag("")
+                ForEach(installed, id: \.id) { m in Text(m.name).tag(m.id) }
             }
             if let foreign = foreignVideo {
                 Text(t("\(StudioRepair.foreignName(foreign)) gibt es auf diesem Mac nicht; gerechnet wird mit dem gewählten Modell. „Projekt prüfen …“ räumt die alten Einstellungen auf.",
                        "\(StudioRepair.foreignName(foreign)) does not exist on this Mac; the chosen model computes. \"Check project …\" cleans up the old settings."))
                     .font(.caption).foregroundStyle(.orange)
+            }
+        } else if scene.lane != "voice", !remoteChoices.isEmpty {
+            // Musik und Klang: Stable Audio 3 dieses Macs oder ein Tonmodell der Remote-GPU
+            let installed = (AudioCatalog.installed ? [(id: AudioCatalog.id, name: "Stable Audio 3")] : []) + remoteChoices
+            let current = installed.contains { $0.id == scene.modelID } ? scene.modelID ?? "" : ""
+            Picker(t("Modell", "Model"), selection: Binding(get: { current }, set: { update(["model_id": $0.isEmpty ? .null : .string($0)]) })) {
+                Text(followText("Stable Audio 3")).tag("")
+                ForEach(installed, id: \.id) { m in Text(m.name).tag(m.id) }
             }
         } else {
             LabeledContent(t("Modell", "Model"), value: scene.lane == "video" ? VideoCatalog.active.name
@@ -706,29 +751,48 @@ private struct SceneExpandPrompt: View {
 
     private var target: PromptTarget { scene.lane != "video" ? .translate : scene.kind == "image" ? .image : .video }
 
+    /// Server, der den Text schreibt: der, auf dem die Szene rechnet; ohne Schreibmodell hier auch für Szenen dieses Macs
+    private var seat: StudioRemote.Seat? {
+        StudioRemote.seat(scene) ?? (Models.expansionModel == nil ? RemoteStore.shared.active.flatMap { a in
+            a.ready ? StudioRemote.Seat(server: a.id, name: a.name, model: "", installed: true) : nil
+        } : nil)
+    }
+
     var body: some View {
-        let translate = target == .translate
+        let seat = seat
+        let translate = seat == nil && target == .translate
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Button(busy ? (translate ? t("Überträgt …", "Translating …") : t("Baut aus …", "Expanding …"))
                        : (translate ? t("Ins Englische übertragen", "Translate into English") : t("Prompt ausbauen", "Expand prompt"))) {
                     Task { await expand() }
                 }
-                .disabled(busy || Models.expansionModel == nil)
-                .help(translate
+                .disabled(busy || (seat == nil && Models.expansionModel == nil))
+                .help(seat.map { x in t("Schreibt auf \(x.name) aus deiner Idee, in jeder Sprache, den vollen Text für diese Szene. Rechnet dort gerade etwas, wartet es dahinter. Danach lesen und Erfundenes streichen; ⌘Z holt den alten zurück.",
+                                     "Writes the full text for this scene on \(x.name) from your idea in any language. If something is computing there, it waits behind it. Read it afterwards and remove anything invented; ⌘Z brings back the old one.") } ?? (translate
                       ? t("Überträgt den Prompt treu ins Englische (Qwen3 aus FLUX.2 Klein); ⌘Z holt den alten zurück.",
                           "Translates the prompt faithfully into English (Qwen3 from FLUX.2 Klein); ⌘Z brings back the old one.")
                       : t("Baut den Prompt zur vollen Beschreibung aus und überträgt ihn ins Englische (Qwen3 aus FLUX.2 Klein). Danach lesen und Erfundenes streichen; ⌘Z holt den alten zurück.",
-                          "Expands the prompt into a full description and translates it into English (Qwen3 from FLUX.2 Klein). Read it afterwards and remove anything invented; ⌘Z brings back the old one."))
+                          "Expands the prompt into a full description and translates it into English (Qwen3 from FLUX.2 Klein). Read it afterwards and remove anything invented; ⌘Z brings back the old one.")))
                 if busy { ProgressView().controlSize(.small) }
             }
             .font(.callout)
-            if Models.expansionModel == nil {
+            if seat == nil, Models.expansionModel == nil {
                 Text(t("Prompt ausbauen braucht FLUX.2 Klein (unter „Modelle“).", "Expand prompt needs FLUX.2 Klein (under \"Models\")."))
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let error { Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
         }
+    }
+
+    private func written(_ prompt: String) async throws -> String {
+        guard let x = seat, let p = model.project, let s = p.scenes.first(where: { $0.id == scene.id }) else {
+            return try await JobQueue.expandAndWait(prompt, target: target).expanded
+        }
+        let chained = s.chainFrom != nil || StudioCommands.resolvedChains(p)[s.id] != nil
+        let to = StudioRemote.textTarget(s, x, chained: chained)
+        return try await RemoteExpand.run(x.server, prompt: prompt, target: to, size: (p.settings.width, p.settings.height),
+                                          people: to.hasPrefix("scene") ? StudioRemote.people(p, s) : "", references: StudioRemote.textReferences(s, target: to)).text
     }
 
     private func expand() async {
@@ -747,7 +811,7 @@ private struct SceneExpandPrompt: View {
             return
         }
         do {
-            let text = try await JobQueue.expandAndWait(prompt, target: target).expanded.trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = try await written(prompt).trimmingCharacters(in: .whitespacesAndNewlines)
             // Inzwischen weitergetippt oder anderswo geändert (seit 1.8.2, wie unter Windows): nichts überschreiben
             let now = model.project?.scenes.first(where: { $0.id == id })?.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
             if now != prompt || model.hasPendingEdits {
@@ -838,8 +902,9 @@ private struct SceneReferencesView: View {
     private var ids: [String] { (scene.params["reference_asset_ids"]?.arrayValue ?? []).compactMap(\.stringValue) }
 
     var body: some View {
-        let entry = Models.find(scene.modelID) ?? Models.active
-        let limit = entry.features["references"] as? Int ?? 0
+        let seat = StudioRemote.seat(scene), local = Models.find(scene.modelID) ?? Models.active
+        let entry = (name: seat.flatMap(StudioRemote.flowModel)?.short ?? local.name, remote: seat != nil)
+        let limit = entry.remote ? StudioRemote.features(scene)?["references"]?.intValue ?? 0 : local.features["references"] as? Int ?? 0
         if limit > 0 || !ids.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Text(t("Referenzbilder", "Reference images") + (limit > 0 ? " (\(ids.count)/\(limit))" : ""))
@@ -935,7 +1000,7 @@ private struct SceneReferencesView: View {
                 let record = try await AssetStore.shared.addUpload(data: data, originalName: url.lastPathComponent)
                 await add(record.id, limit)
             } catch {
-                model.notice = error.localizedDescription
+                model.problem = error.localizedDescription
             }
         }
     }
@@ -955,7 +1020,8 @@ private struct SceneStartImageView: View {
     var startEta = ""
     let update: (StudioParams) -> Void
     @State private var asset: AssetRecord?
-    @State private var choices: [AssetRecord] = []
+    @State private var pixels: (width: Int, height: Int)?
+    @State private var choosing = false
     @State private var hover = false
 
     private var assetID: String? { scene.params["image_asset_id"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
@@ -976,7 +1042,7 @@ private struct SceneStartImageView: View {
             } else {
                 // Der Bild-Encoder fehlt (ältere Installation von LTX-Video): an Ort und Stelle nachrüsten
                 let video = StudioGenerator.videoModel(scene)
-                if video.installed && !video.encoderInstalled {
+                if StudioRemote.seat(scene) == nil && video.installed && !video.encoderInstalled {
                     let download = state.jobs.first { $0.downloadModelID == video.id && !$0.isFinished }
                     SceneNote(text: t("Das Startbild braucht den Bild-Encoder von LTX-Video: 1,4 GB Download, danach 0,46 GB auf der Platte.",
                                       "A start image needs LTX-Video's image encoder: 1.4 GB download, then 0.46 GB on disk.")) {
@@ -996,6 +1062,11 @@ private struct SceneStartImageView: View {
                                       style: StrokeStyle(lineWidth: hover ? 2 : 1, dash: asset == nil ? [4] : []))
                     if let asset {
                         AssetThumbnail(asset: asset, maxSide: 400).padding(3)
+                            .overlay(alignment: .topTrailing) { Text(verbatim: "⛶").foregroundStyle(.white).shadow(radius: 2).padding(7) }
+                            .contentShape(Rectangle()).onTapGesture { large(asset.id) }
+                            .accessibilityAddTraits(.isButton).help(t("Klick: groß ansehen", "Click: view large"))
+                    } else if assetID != nil {
+                        Text(t("Das Bild fehlt (gelöscht?).", "The image is missing (deleted?).")).font(.caption).foregroundStyle(.orange).padding(8)
                     } else {
                         Text(t("Bild aus dem Material hierher ziehen", "Drag a picture from the media here"))
                             .font(.caption).foregroundStyle(.secondary).padding(8)
@@ -1007,24 +1078,41 @@ private struct SceneStartImageView: View {
                     Task { await use(id) }
                     return true
                 } isTargeted: { hover = $0 }
+                if let before = StudioPlace.offered(project, scene) {
+                    Toggle(t("Gleicher Ort wie in \(StudioFlow.sceneRef(project, before.id))", "Same place as in \(StudioFlow.sceneRef(project, before.id))"),
+                           isOn: Binding(get: { scene.params.truthy("same_place") }, set: { on in
+                               update(["params": .object(on ? ["same_place": .bool(true), "controlnet_image_asset_id": .null] : ["same_place": .null])])
+                           }))
+                        .toggleStyle(.checkbox).font(.callout)
+                        .help(t("Das Startbild entsteht aus dem letzten Bild der Szene davor: gleicher Raum, gleiche Kamera, gleiches Licht. Neu kommen nur Figuren dazu, die dort noch nicht zu sehen sind, und was der Text beschreibt.",
+                                "The start image is made from the last frame of the scene before: same room, same camera, same light. Only characters who are not in it yet are added, and whatever the text describes."))
+                }
                 HStack(spacing: 6) {
-                    Menu(t("Aus dem Projektordner …", "From the project folder …")) {
-                        if choices.isEmpty { Text(t("Keine Bilder im Projektordner", "No pictures in the project folder")) }
-                        ForEach(choices, id: \.id) { a in
-                            Button(a.prompt.isEmpty ? a.filename : String(a.prompt.prefix(48))) { Task { await use(a.id) } }
-                        }
-                    }
-                    .fixedSize()
-                    Button(t("Datei …", "File …")) { pickFile() }
+                    Button(choosing ? t("Auswahl schließen", "Close the selection") : t("Auswählen oder hochladen …", "Choose or upload …")) { choosing.toggle() }
                     if assetID != nil {
                         Button(t("Entfernen", "Remove")) { update(["params": .object(["image_asset_id": .null])]) }
                     }
                 }
                 .font(.callout)
+                if let asset, Self.isPicture(asset) {
+                    let off = offShape && run?.status != "running"
+                    Button { model.extending = .init(scene: scene.id, asset: asset.id) } label: {
+                        Label(t("Erweitern", "Extend picture"), systemImage: "arrow.up.left.and.arrow.down.right")
+                    }
+                        .font(.callout).disabled(run?.status == "running")
+                        .overlay { if off { RoundedRectangle(cornerRadius: 6).stroke(Color.green, lineWidth: 1.2).allowsHitTesting(false) } }
+                        .help(t("Das Bild über seine Ränder hinaus weitermalen, bis es das Format des Projekts füllt. Das Ergebnis wird das Startbild.",
+                                "Paint the picture beyond its edges until it fills the project format. The result becomes the start image."))
+                    if off {
+                        Text(t("Das Bild hat ein anderes Format als das Projekt und wird für den Clip beschnitten. „Erweitern“ malt stattdessen die fehlenden Ränder dazu.",
+                               "The picture has a different shape than the project and gets cropped for the clip. \"Extend picture\" paints the missing borders instead."))
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 // „Startbild erzeugen“ (seit Mac 0.5.11, wie unter Windows seit 0.5.30): zwei Varianten wie im Assistenten
                 HStack(spacing: 6) {
                     let busy = run?.status == "running"
-                    Button(busy ? t("Erzeugt zwei Varianten …", "Generating two variants …")
+                    Button(busy ? run?.extends == true ? t("Erweitert das Bild …", "Extending the picture …") : t("Erzeugt zwei Varianten …", "Generating two variants …")
                            : startEta.isEmpty ? t("Startbild erzeugen", "Generate start image")
                            : t("Startbild erzeugen · \(startEta)", "Generate start image · \(startEta)")) {
                         model.startImages([scene.id])
@@ -1037,19 +1125,24 @@ private struct SceneStartImageView: View {
                 .font(.callout)
                 if let error = run?.error { Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
                 if let variants = run?.variants, variants.count > 1 {
+                    let found = variants.compactMap(AssetSnapshot.shared.get)
                     HStack(spacing: 6) {
-                        ForEach(variants, id: \.self) { id in
-                            if let a = AssetSnapshot.shared.get(id) {
-                                Button { Task { await use(a.id) } } label: {
-                                    AssetThumbnail(asset: a, maxSide: 240)
-                                        .overlay(RoundedRectangle(cornerRadius: 4)
-                                            .stroke(a.id == assetID ? Color.green : .clear, lineWidth: 2))
-                                        .frame(maxWidth: .infinity, maxHeight: 90)
-                                }
-                                .buttonStyle(.plain)
-                                .help(a.prompt)
-                            }
+                        ForEach(found) { a in
+                            PickTile(assetID: a.id, chosen: a.id == assetID, help: a.prompt) { Task { await use(a.id) } } zoom: { large(a.id) }
+                                .frame(maxWidth: 220)
                         }
+                    }
+                    HStack {
+                        CompareButton(assets: found, title: t("Startbild", "Start image"), chosen: { [id = scene.id] in Self.chosen(id) },
+                                      chooseLabel: t("Als Startbild wählen", "Use as start image")) { id in Task { await use(id) } }
+                    }
+                    .controlSize(.small)
+                }
+                if choosing {
+                    FolderPick(home: project.id, selected: assetID.map { [$0] } ?? [], pickLabel: t("Als Startbild wählen", "Use as start image")) { ids in
+                        guard let id = ids.last else { return }
+                        choosing = false
+                        Task { await use(id) }
                     }
                 }
                 Text(t("Der Clip beginnt mit diesem Bild; mit einer Figur sieht sie so in jeder Szene gleich aus.",
@@ -1062,9 +1155,29 @@ private struct SceneStartImageView: View {
 
     private func load() async {
         asset = nil
-        if let id = assetID { asset = await AssetStore.shared.get(id) }
-        choices = await AssetStore.shared.list(limit: 5000)
-            .filter { $0.meta["studio_project"]?.stringValue == project.id && Self.isPicture($0) }
+        pixels = nil
+        guard let id = assetID, let a = await AssetStore.shared.get(id) else { return }
+        pixels = ImageFiles.pixelSize(AssetStore.shared.fileURL(a.filename))
+        asset = a
+    }
+
+    /// Anderes Format als das Projekt (Hochkant-Foto in einem 16:9-Film): Das Videomodell schnitte es zu
+    private var offShape: Bool {
+        guard let (w, h) = pixels, w > 0, h > 0 else { return false }
+        return abs(log(Double(w) / Double(h)) - log(Double(project.settings.width) / Double(max(1, project.settings.height)))) > 0.06
+    }
+
+    private static func chosen(_ id: String) -> [String] {
+        StudioModel.shared.project?.scenes.first { $0.id == id }?.params["image_asset_id"]?.stringValue.map { [$0] } ?? []
+    }
+
+    /// Startbild und erzeugte Varianten über dem ganzen Fenster
+    private func large(_ id: String) {
+        let ids = (assetID.map { [$0] } ?? []) + (run?.variants ?? []).filter { $0 != assetID }, sid = scene.id
+        StageDesk.shared.show = .init(
+            ids: { ids }, start: ids.firstIndex(of: id) ?? 0, chosen: { Self.chosen(sid) },
+            heading: { _, chosen in chosen ? t("Startbild", "Start image") : t("Variante", "Variant") }, text: { $0.prompt },
+            pickLabel: t("Als Startbild wählen", "Use as start image"), pick: { id in Task { await use(id) } })
     }
 
     /// Nur Bilder; das Bild kommt dabei in den Projektordner (wie unter Windows)
@@ -1074,21 +1187,11 @@ private struct SceneStartImageView: View {
             return
         }
         await AssetStore.shared.tag([id], project: project.id)
-        update(["params": .object(["image_asset_id": .string(id), "way": .string("start")])])
+        // Schleife, Start und Ende und Layout behalten ihren Weg, sie brauchen das Startbild auch
+        let way = StudioFlow.wayOf(scene)
+        update(["params": .object(["image_asset_id": .string(id), "way": .string(way == .text || way == .chain ? "start" : way.rawValue)])])
     }
 
-    private func pickFile() {
-        guard let url = Panels.chooseImage(t("Startbild wählen", "Choose a start image")),
-              let data = try? Data(contentsOf: url) else { return }
-        Task {
-            do {
-                let record = try await AssetStore.shared.addUpload(data: data, originalName: url.lastPathComponent)
-                await use(record.id)
-            } catch {
-                model.notice = error.localizedDescription
-            }
-        }
-    }
 }
 
 private struct VoiceInspector: View {
@@ -1176,150 +1279,61 @@ private struct VoiceInspector: View {
     }
 }
 
-/// Figuren im Bild (seit 0.5.5, wie SceneCharacters unter Windows): ihre geladenen LoRAs, die zum Modell der Szene
-/// passen, und deren Trigger-Wörter kommen in den Auftrag. „Ton aus Sprecher-Szene“ bleibt im Projekt (Windows spricht
-/// den Satz damit über LTX-2.5 mit den Lippen); kein Videomodell des Macs nimmt einen vorgegebenen Ton.
-private struct SceneCharactersView: View {
+/// Stil einer Szene: wie das Projekt, ohne Stil oder ein eigener nur für sie
+private struct SceneStyle: View {
     let project: StudioProject
     let scene: StudioScene
     let update: (StudioParams) -> Void
 
-    private var chosen: [String] { scene.params["characters"]?.arrayValue?.compactMap(\.stringValue) ?? [] }
-    /// Modell, mit dem die Szene rechnet, und die LoRA-Basen, die es nimmt
-    private var model: (name: String, bases: [String]) {
-        if scene.kind == "image" {
-            let m = Models.find(scene.modelID) ?? Models.active
-            return (m.name, m.engine == "mlx" ? LoRAFiles.macBases : [])
-        }
-        let v = scene.modelID.flatMap(VideoCatalog.model).flatMap { $0.installed ? $0 : nil } ?? VideoCatalog.active
-        return (v.name, [])
+    /// „wie das Projekt: Realfilm“, „Anime, nur hier“, „keiner“
+    static func summary(_ p: StudioProject, _ s: StudioScene) -> String {
+        let own = s.params["style"]?.stringValue ?? ""
+        if own == "none" { return p.filmStyle == nil ? t("keiner", "none") : t("keiner, nur hier", "none, only here") }
+        if let x = StudioStyles.find(own) { return t("\(x.label), nur hier", "\(x.label), only here") }
+        return p.filmStyle.map { t("wie das Projekt: \($0.label)", "as the project: \($0.label)") } ?? t("keiner", "none")
     }
-    private func fits(_ c: StudioCharacter) -> Bool {
-        let bases = model.bases
-        return c.loras.contains { l in LoRACatalog.find(l.modelID).map { $0.installed && bases.contains($0.base) } ?? false }
-    }
-    private var audioFrom: String { scene.params["audio_from"]?.stringValue ?? "" }
-    private var voices: [StudioScene] { project.scenes.filter { $0.lane == "voice" } }
 
     var body: some View {
-        if project.characters.isEmpty && !(scene.kind == "video" && !audioFrom.isEmpty) {
-            Text(t("Figuren (Aussehen per LoRA, eigene Stimme) legst du in den Projekteinstellungen an: dafür in der Zeitleiste ins Leere klicken.",
-                   "Characters (look via LoRA, their own voice) are set up in the project settings: click an empty spot in the timeline."))
-                .font(.caption).foregroundStyle(.secondary)
-        } else {
-            if !project.characters.isEmpty {
-                Text(t("Figuren im Bild", "Characters in the picture")).font(.caption).foregroundStyle(.secondary)
-                ForEach(project.characters) { c in
-                    HStack {
-                        Toggle(c.name, isOn: Binding(get: { chosen.contains(c.id) }, set: { on in
-                            let list = on ? chosen + [c.id] : chosen.filter { $0 != c.id }
-                            update(["params": .object(["characters": .array(list.map(JSONValue.string))])])
-                        }))
-                        if chosen.contains(c.id) && !fits(c) {
-                            Text(t("keine LoRA für \(model.name)", "no LoRA for \(model.name)")).font(.caption).foregroundStyle(.orange)
-                        }
-                    }
-                }
-            }
-            if scene.kind == "video" {
-                Picker(t("Ton aus Sprecher-Szene", "Sound from voice scene"), selection: Binding(
-                    get: { audioFrom },
-                    set: { update(["params": .object(["audio_from": $0.isEmpty ? .null : .string($0)])]) })) {
-                    Text(t("keiner", "none")).tag("")
-                    ForEach(voices) { v in
-                        let who = v.params["character"]?.stringValue.flatMap { id in project.characters.first { $0.id == id }?.name }
-                        Text(StudioRecordings.sceneName(project, v.id) + (who.map { " (\($0))" } ?? "")).tag(v.id)
-                    }
-                    if !audioFrom.isEmpty && !voices.contains(where: { $0.id == audioFrom }) { Text(audioFrom).tag(audioFrom) }
-                }
-                Text(t("Den Satz mit den Lippen sprechen kann nur LTX-2.5 unter NVAI-open für Windows. Auf dem Mac bleibt die Angabe im Projekt: Das Video entsteht ohne diesen Ton, und Übernehmen legt den Satz normal auf die Spur „Stimme“.",
-                       "Speaking the line with the lips needs LTX-2.5 in NVAI-open for Windows. On the Mac the setting stays in the project: the video is made without this sound, and Conform puts the line on the \"Voice\" track as usual."))
-                    .font(.caption).foregroundStyle(.secondary)
+        let own = scene.params["style"]?.stringValue ?? "", film = project.filmStyle
+        VStack(alignment: .leading, spacing: 6) {
+            Text(film != nil ? t("Der Stil steht vor dem Prompt dieser Szene, im Startbild und im Video. Für den ganzen Film wählst du ihn im Projekt unter „Aussehen“.",
+                                 "The style goes in front of this scene's prompt, in the start image and the video. For the whole film you choose it in the project under \"Look\".")
+                 : t("Ein Klick, und der Stil steht vor dem Prompt dieser Szene, im Startbild und im Video. Soll der ganze Film so aussehen, wähl ihn im Projekt unter „Aussehen“.",
+                     "One click and the style goes in front of this scene's prompt, in the start image and the video. If the whole film should look like that, choose it in the project under \"Look\"."))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            StyleTiles(value: own, first: film.map { NoStyle(label: t("Wie das Projekt: \($0.label)", "As the project: \($0.label)"), hint: $0.medium, preview: $0.id) } ?? NoStyle(label: t("Kein Stil", "No style")),
+                       none: film != nil || own == "none" ? NoStyle(label: t("Ohne Stil", "Without a style"), hint: t("Nur in dieser Szene", "Only in this scene")) : nil) {
+                update(["params": .object(["style": $0.isEmpty ? .null : .string($0)])])
             }
         }
     }
 }
 
-/// Eine Figur in den Projekteinstellungen (wie CharacterEditor unter Windows): Name, Aussehen (LoRAs), Stimme, Sprache.
-private struct CharacterEditor: View {
-    @ObservedObject var model: StudioModel
+/// „Ton aus Sprecher-Szene“ für Videomodelle ohne vorgegebenen Ton: Die Angabe bleibt im Projekt, und mit LTX-2.5 oder LongCat
+/// spricht die Szene den Satz mit den Lippen. Modelle, die Ton nehmen, wählen ihn unter „Sprechen“.
+private struct SceneSoundFrom: View {
     let project: StudioProject
-    let character: StudioCharacter
-    @State private var expanded = false
+    let scene: StudioScene
+    let update: (StudioParams) -> Void
 
-    private func update(_ params: StudioParams) {
-        Task { await model.run("character.update", ["id": .string(character.id)].merging(params) { $1 }) }
-    }
-
-    @State private var open: String? = LaunchOptions.voiceWay
-    private var voiceScenes: [StudioScene] { project.scenes.filter { $0.lane == "voice" } }
-    private var source: String { character.voiceFrom != nil ? "scene" : character.voiceAssetID != nil ? "asset" : "describe" }
-
-    private func choose(_ way: String) {
-        guard way != "record", way != "asset" else { return }
-        let from = (voiceScenes.first { $0.params["character"]?.stringValue == character.id } ?? voiceScenes.first)?.id
-        update(["voice_from": way == "scene" ? from.map(JSONValue.string) ?? .null : .null, "voice_asset_id": .null])
-    }
-
-    private func pick(_ p: VoicePick) {
-        var params: StudioParams = ["voice_from": .null, "voice_asset_id": .string(p.id), "voice_text": .string(p.said)]
-        if let spoken = p.language { params["language"] = .string(spoken) }
-        update(params)
-    }
+    private var from: String { scene.params["audio_from"]?.stringValue ?? "" }
+    private var voices: [StudioScene] { project.scenes.filter { $0.lane == "voice" } }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            VStack(alignment: .leading, spacing: 6) {
-                CommitField(label: t("Name", "Name"), value: character.name) { v in
-                    let name = v.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !name.isEmpty { update(["name": .string(name)]) }
+        if scene.kind == "video", !voices.isEmpty || !from.isEmpty, !(StudioRemote.features(scene)?.truthy("audio_input") ?? false) {
+            Picker(t("Ton aus Sprecher-Szene", "Sound from voice scene"), selection: Binding(
+                get: { from },
+                set: { update(["params": .object(["audio_from": $0.isEmpty ? .null : .string($0)])]) })) {
+                Text(t("keiner", "none")).tag("")
+                ForEach(voices) { v in
+                    let who = v.params["character"]?.stringValue.flatMap { id in project.characters.first { $0.id == id }?.name }
+                    Text(StudioRecordings.sceneName(project, v.id) + (who.map { " (\($0))" } ?? "")).tag(v.id)
                 }
-                LoRAList(loras: character.loras, title: t("Aussehen (LoRAs; je Szene gilt, was zum Modell passt)", "Look (LoRAs; each scene uses those that fit its model)")) {
-                    update(["loras": $0])
-                }
-                VoiceSourceFields(files: StudioRecordings.files(project), only: StudioRecordings.own(project), source: source,
-                                  assetID: source == "asset" ? character.voiceAssetID : nil, said: character.voiceText, accent: character.accent,
-                                  language: character.language.isEmpty ? "auto" : character.language, open: $open, choose: choose, pick: pick,
-                                  changeText: { update(["voice_text": .string($0)]) }, changeAccent: { update(["accent": .string($0)]) },
-                                  added: { await AssetStore.shared.tag([$0.id], project: project.id) }) {
-                    if !voiceScenes.isEmpty || source == "scene" {
-                        Text(t("wie der Take einer Sprecher-Szene …", "like the take of a voice scene …")).tag("scene")
-                    }
-                }
-                switch open == nil ? source : "asset" {
-                case "scene":
-                    Picker(t("Vorlage", "Reference"), selection: Binding(
-                        get: { character.voiceFrom ?? "" },
-                        set: { update(["voice_from": $0.isEmpty ? .null : .string($0)]) })) {
-                        ForEach(voiceScenes) { s in Text(StudioRecordings.sceneName(project, s.id)).tag(s.id) }
-                    }
-                    Text(t("Deren gewählter Take gibt die Stimme für alle Sätze der Figur vor; ohne Take wird sie zuerst erzeugt (nach der Beschreibung).",
-                           "Its chosen take sets the voice for all of the character's lines; without a take it is generated first (from the description)."))
-                        .font(.caption).foregroundStyle(.secondary)
-                case "asset":
-                    EmptyView()  // steht schon in VoiceSourceFields
-                default:
-                    CommitEditor(label: t("Beschreibung der Stimme", "Description of the voice"), value: character.voice,
-                                 placeholder: t("z. B. eine tiefe, raue Männerstimme, etwa sechzig. Dieselbe Beschreibung klingt je Satz etwas anders: ist ein Satz gut, ihn als Vorlage wählen.",
-                                                "e.g. a deep, rough male voice, about sixty. The same description sounds a little different per line: once a line is good, choose it as the reference."),
-                                 lines: 4) { update(["voice": .string($0)]) }
-                }
-                Picker(t("Sprache", "Language"), selection: Binding(
-                    get: { character.language.isEmpty ? "auto" : character.language },
-                    set: { update(["language": .string($0)]) })) {
-                    ForEach(SpeechForm.languageNames, id: \.id) { Text($0.label).tag($0.id) }
-                }
-                Button(t("Figur löschen", "Delete character"), role: .destructive) {
-                    Task { await model.run("character.delete", ["id": .string(character.id)]) }
-                }
+                if !from.isEmpty && !voices.contains(where: { $0.id == from }) { Text(from).tag(from) }
             }
-            .padding(.top, 4)
-        } label: {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(character.name).font(.callout.bold())
-                Text(character.loras.isEmpty ? t("ohne LoRA", "no LoRA") : character.loras.map { LoRACatalog.find($0.modelID)?.name ?? $0.modelID }.joined(separator: ", "))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
+            Text(t("Den Satz mit den Lippen sprechen können LTX-2.5 und LongCat auf einer Remote-GPU oder unter NVAI-open für Windows. Mit einem Modell dieses Macs bleibt die Angabe im Projekt: Das Video entsteht ohne diesen Ton, und Übernehmen legt den Satz normal auf die Spur „Stimme“.",
+                   "Speaking the line with the lips needs LTX-2.5 or LongCat on a remote GPU or in NVAI-open for Windows. With a model of this Mac the setting stays in the project: the video is made without this sound, and Conform puts the line on the \"Voice\" track as usual."))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -1338,9 +1352,21 @@ private struct ClipInspector: View {
         Task { await model.run("clip.update", ["id": .string(clip.id)].merging(params) { $1 }) }
     }
 
+    /// Name der Spur, dahinter in Klammern, womit der Clip gerechnet ist
+    private var heading: some View {
+        let media = project.media[clip.assetID], info = AssetSnapshot.shared.get(clip.assetID).map(ClipInfo.init)
+        let facts = info?.facts(media) ?? []
+        return (Text(t("Clip", "Clip") + " · " + clip.track).font(.headline)
+            + Text(facts.isEmpty ? "" : "  (" + facts.joined(separator: " · ") + ")").font(.caption).foregroundStyle(.secondary))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.trailing, StudioInspector.tallRoom)
+            .textSelection(.enabled)
+            .help(info?.title(media) ?? "")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(t("Clip", "Clip") + " · " + clip.track).font(.headline)
+            heading
             if let r = AssetSnapshot.shared.get(clip.assetID) {
                 Text(StudioMaterial.label(r)).font(.caption).foregroundStyle(.secondary).lineLimit(4)
             }
@@ -1465,10 +1491,11 @@ private struct ClipInspector: View {
             HStack(spacing: 4) {
                 Button("◀ ◆") { jump(previous: true) }.disabled(!keys.contains { timeline($0) < model.playhead - near })
                 Button("◆ ▶") { jump(previous: false) }.disabled(!keys.contains { timeline($0) > model.playhead + near })
-                Button(t("Alle \(keys.count) Keyframes löschen", "Delete all \(keys.count) keyframes")) {
-                    Task { await model.run("clip.key", ["id": .string(clip.id), "clear": .bool(true)]) }
+                if keys.count > 1 {  // einen löscht der Knopf „Keyframe“ selbst
+                    Button(t("Alle \(keys.count) Keyframes löschen", "Delete all \(keys.count) keyframes")) {
+                        Task { await model.run("clip.key", ["id": .string(clip.id), "clear": .bool(true)]) }
+                    }
                 }
-                .disabled(keys.isEmpty)
             }
             Text(t("Werkzeug Skalieren (Z): im Monitor ziehen setzt einen Keyframe am Abspielkopf, ein Klick den Fokuspunkt. Zwischen zwei Keyframes läuft die Skalierung gleichmäßig; unter 100 % scheint die Spur darunter durch. Keyframes hängen am Material und wandern beim Schneiden mit.",
                    "Scale tool (Z): drag in the monitor to set a keyframe at the playhead, click to set the focus point. Between two keyframes the scale changes evenly; below 100 % the track below shows through. Keyframes stick to the material and move along when you cut."))
@@ -1724,7 +1751,7 @@ private struct MediaInspector: View {
                     if confirm {
                         Task {
                             if let notice = await AssetDeletion.deleteWithNotice(r.id) {
-                                model.notice = notice
+                                model.problem = notice
                                 return
                             }
                             model.leaveSource()

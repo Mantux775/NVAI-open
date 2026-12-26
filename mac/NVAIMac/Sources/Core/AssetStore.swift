@@ -210,6 +210,63 @@ actor AssetStore {
         return record
     }
 
+    /// Ein Ergebnis der Remote-GPU (seit 1.12.1) unter der Nummer, die es auf dem Server hatte; `master`: verlustfreie Kopie
+    /// (ProRes) daneben, aus der das Studio exportiert; `latent`: erste Stufe eines Entwurfs, daraus rechnet „⇧ Final“ weiter
+    func addRemote(id wanted: String, file: URL, ext: String, kind: String, jobID: String, prompt: String, modelID: String,
+                   meta: [String: JSONValue], master: URL?, latent: URL? = nil) throws -> AssetRecord {
+        load()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let id = assets.contains { $0.id == wanted } || !wanted.hasPrefix("ast_") ? Self.newID("ast") : wanted
+        let stem = "\(id.dropFirst(4))_nvai\(kind == "video" ? "_video" : kind == "audio" ? "_audio" : "")"
+        let filename = "\(stem).\(ext)"
+        try? FileManager.default.removeItem(at: fileURL(filename))
+        try FileManager.default.moveItem(at: file, to: fileURL(filename))
+        var meta = meta
+        if let master {
+            let name = "\(stem)_master.mov"
+            try? FileManager.default.removeItem(at: fileURL(name))
+            if (try? FileManager.default.moveItem(at: master, to: fileURL(name))) != nil { meta["master"] = .string(name) }
+        }
+        if let latent {
+            let name = "\(stem)_latent.safetensors"
+            try? FileManager.default.removeItem(at: fileURL(name))
+            if (try? FileManager.default.moveItem(at: latent, to: fileURL(name))) != nil { meta["latent"] = .string(name) }
+        }
+        let record = AssetRecord(id: id, jobID: jobID, kind: kind, filename: filename, prompt: prompt, modelID: modelID, meta: meta,
+                                 createdAt: Date().timeIntervalSince1970)
+        assets.append(record)
+        save()
+        return record
+    }
+
+    /// Dateien, die neben einem Eintrag liegen und mit ihm umziehen und verschwinden: Untertitel eines Exports, verlustfreie Kopie,
+    /// erste Stufe eines Entwurfs
+    static func besides(_ r: AssetRecord) -> [String] {
+        [("subtitles", ".srt"), ("master", ".mov"), ("latent", ".safetensors"), ("print_track", ".mp4")].compactMap { key, ext in
+            r.meta[key]?.stringValue.flatMap { $0.hasSuffix(ext) && $0 == ($0 as NSString).lastPathComponent ? $0 : nil }
+        }
+    }
+
+    /// Verlustfreie Kopie (`master`) oder erste Stufe eines Entwurfs (`latent`) aus einem Paket neben einen Eintrag legen, dem sie fehlt
+    func attach(_ id: String, key: String, file: URL) throws {
+        load()
+        guard let i = assets.firstIndex(where: { $0.id == id }) else { return }
+        if let have = assets[i].meta[key]?.stringValue, FileManager.default.fileExists(atPath: fileURL(have).path) { return }
+        let stem = (assets[i].filename as NSString).deletingPathExtension + "_" + key, ext = file.pathExtension.lowercased()
+        var name = "\(stem).\(ext)"
+        while FileManager.default.fileExists(atPath: fileURL(name).path) { name = "\(stem)-\(Self.newID("imp").dropFirst(4).prefix(8)).\(ext)" }
+        try FileManager.default.copyItem(at: file, to: fileURL(name))
+        assets[i].meta[key] = .string(name)
+        save()
+    }
+
+    /// Verlustfreie Kopie eines Clips vom Server, wenn sie noch daneben liegt
+    nonisolated func masterURL(_ r: AssetRecord) -> URL? {
+        guard let name = r.meta["master"]?.stringValue, name.hasSuffix(".mov"), name == (name as NSString).lastPathComponent else { return nil }
+        let url = fileURL(name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     /// Abgeleitetes Video (rückwärts, gespiegelt) neben seine Quelle ins Material
     func addDerived(file: URL, from source: AssetRecord, suffix: String, meta: [String: JSONValue]) throws -> AssetRecord {
         load()
@@ -380,6 +437,35 @@ actor AssetStore {
         if changed { save() }
     }
 
+    /// Angaben an einem Eintrag nachtragen (etwa am Entwurf, welcher Clip aus ihm wurde)
+    func note(_ id: String, _ meta: [String: JSONValue]) {
+        load()
+        guard let i = assets.firstIndex(where: { $0.id == id }) else { return }
+        assets[i].meta.merge(meta) { _, new in new }
+        save()
+    }
+
+    /// Was eine Kopie an Angaben behält; Verweise auf andere Dateien bleiben zurück
+    private static let copied: Set<String> = ["width", "height", "faces", "original_name", "from_training", "speech", "text", "voice", "language",
+                                              "duration_s", "recorded", "seconds", "voice_id", "cast"]
+
+    /// Kopie eines Bildes oder einer Aufnahme für ein anderes Projekt; nil, wenn es die Datei nicht mehr gibt. Auf APFS belegt
+    /// sie erst Platz, wenn eine der beiden sich ändert.
+    func duplicate(_ id: String, project: String) -> AssetRecord? {
+        load()
+        guard let r = assets.first(where: { $0.id == id }) else { return nil }
+        let ext = (r.filename as NSString).pathExtension.lowercased(), name = Self.newID("upl") + (ext.isEmpty ? "" : ".\(ext)")
+        do { try FileManager.default.copyItem(at: fileURL(r.filename), to: fileURL(name)) } catch { return nil }
+        var meta = r.meta.filter { Self.copied.contains($0.key) }
+        meta["copied_from"] = .string(r.id)
+        meta["studio_project"] = .string(project)
+        let copy = AssetRecord(id: Self.newID("ast"), jobID: nil, kind: r.kind, filename: name, prompt: r.prompt, modelID: r.modelID, meta: meta,
+                               createdAt: Date().timeIntervalSince1970)
+        assets.append(copy)
+        save()
+        return copy
+    }
+
     /// Asset aus einem Studio-Paket unter seiner ID eintragen (Datei kopiert, freier Dateiname).
     func importAsset(id: String, kind: String, file: URL, prompt: String, modelID: String, meta: [String: JSONValue],
                      createdAt: Double) throws -> AssetRecord {
@@ -416,9 +502,9 @@ actor AssetStore {
         return true
     }
 
-    /// Untertitel, die neben einem Export liegen, gehen mit ihm
+    /// Was daneben liegt (Untertitel, verlustfreie Kopie), geht mit
     private nonisolated func removeSubtitles(_ r: AssetRecord) {
-        if let name = r.meta["subtitles"]?.stringValue, name.hasSuffix(".srt") { try? FileManager.default.removeItem(at: fileURL(name)) }
+        for name in Self.besides(r) { try? FileManager.default.removeItem(at: fileURL(name)) }
     }
 
     /// Mehrere Assets samt Dateien löschen, ein Speichern für alle. Gibt Anzahl und freigewordene Bytes zurück.
@@ -518,7 +604,7 @@ actor AssetStore {
                 }
                 do {
                     try fm.moveItem(at: src, to: dst)
-                    if let name = record.meta["subtitles"]?.stringValue, name.hasSuffix(".srt") {  // Untertitel neben dem Export
+                    for name in Self.besides(record) {  // Untertitel, verlustfreie Kopie
                         try? fm.moveItem(at: old.appendingPathComponent(name), to: new.appendingPathComponent(name))
                     }
                     combined.append(record)
@@ -577,6 +663,13 @@ final class AssetSnapshot: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return byID[id]
+    }
+
+    func all(_ fits: (AssetRecord) -> Bool) -> [AssetRecord] {
+        lock.lock()
+        let list = Array(byID.values)
+        lock.unlock()
+        return list.filter(fits)
     }
 
     /// In dieser Sitzung gelöschte Assets. Das Studio nimmt nur sie aus den Takes: Fehlt ein Asset bloß im gerade

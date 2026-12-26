@@ -13,6 +13,8 @@ struct HistoryView: View {
     @State private var confirmClear = false
     @State private var clearing = false
     @State private var cleared: String?
+    /// Vergleich über Aufträge hinweg: anderer Seed, andere Einstellung, anderes Modell; in der Reihenfolge des Vormerkens
+    @State private var versus: [String] = []
     /// Größe der Vorschaubilder und Breite der Bildvorschau rechts, über Neustarts gemerkt (Nutzerwunsch 25.10.2026).
     @AppStorage("history.thumbSize") private var thumbSize = 150.0
     @AppStorage("history.previewWidth") private var previewWidth = 380.0
@@ -38,6 +40,8 @@ struct HistoryView: View {
         VStack(spacing: 0) {
             controls
             Divider()
+            DeletedCardsView()
+            if !versus.isEmpty { versusBar }
             // HStack statt HSplitView: Die geteilte Ansicht verteilte die Breite selbst und überging den Regler.
             HStack(spacing: 0) {
                 ScrollView {
@@ -57,9 +61,9 @@ struct HistoryView: View {
             // Nie eine leere Liste: Wird das letzte Bild von außen gelöscht (Claude per REST), griff die Großansicht
             // sonst auf assets[-1] zu und die App stürzte ab
             let list = state.images.contains(asset) ? state.images : [asset]
-            PreviewSheet(assets: list, index: list.firstIndex(of: asset) ?? 0).environmentObject(state)
+            PreviewSheet(assets: list, index: list.firstIndex(of: asset) ?? 0).environmentObject(state).solidSheet()
         }
-        .sheet(item: $playing) { asset in VideoPlayerSheet(asset: asset) }
+        .sheet(item: $playing) { asset in VideoPlayerSheet(asset: asset).solidSheet() }
         .alert(t("Nicht gelöscht", "Not deleted"), isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("OK") { notice = nil }
         } message: {
@@ -102,6 +106,15 @@ struct HistoryView: View {
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { AssetActions.openWithDefaultApp(asset) }
         .onTapGesture { selection = asset.id }
+        .overlay(alignment: .topTrailing) {
+            if let n = versus.firstIndex(of: asset.id) {
+                Button { mark(asset) } label: {
+                    Text(verbatim: "⇄ \(n + 1)").font(.caption.bold()).padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Color.green, in: Capsule()).foregroundStyle(.black)
+                }
+                .buttonStyle(.plain).padding(6).help(markTitle(asset))
+            }
+        }
         .help(AssetActions.help(click: t("Klick: auswählen", "Click: select")))
         .contextMenu {
             if asset.kind == "video" {
@@ -111,10 +124,39 @@ struct HistoryView: View {
             } else {
                 Button(t("Große Vorschau", "Large preview")) { preview = asset }
             }
+            if CompareItem.comparable(asset) { Button(markTitle(asset)) { mark(asset) } }
             AssetMenuItems(asset: asset)
             Divider()
             Button(t("Löschen", "Delete"), role: .destructive) { delete(asset) }
         }
+    }
+
+    private func mark(_ asset: AssetRecord) {
+        if let i = versus.firstIndex(of: asset.id) { versus.remove(at: i) } else { versus.append(asset.id) }
+    }
+
+    private func markTitle(_ asset: AssetRecord) -> String {
+        versus.contains(asset.id) ? t("Aus dem Vergleich nehmen", "Take out of the comparison") : t("Zum Vergleich vormerken", "Mark for comparison")
+    }
+
+    /// Was zum Vergleich vorgemerkt ist
+    private var versusBar: some View {
+        let marked = versus.compactMap { id in all.first { $0.id == id } }
+        return HStack(spacing: 8) {
+            Text(t("Vergleich: \(marked.count)", "Comparison: \(marked.count)")).font(.callout.bold())
+            Text(marked.count < 2 ? t("noch eine Fassung vormerken (⇄)", "mark one more version (⇄)")
+                 : Set(marked.map(StudioMaterial.isVideo)).count > 1 ? t("Bilder und Videos zusammen: Ein Bild steht still", "Pictures and videos together: a picture stands still")
+                 : t("in der Reihenfolge des Vormerkens", "in the order you marked them"))
+                .font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Button(t("⇄ Vergleichen", "⇄ Compare")) {
+                StageDesk.shared.comparison = .init(title: t("Vergleich", "Comparison"), items: CompareItem.list(marked), chosen: { [] }, chooseLabel: "", choose: nil)
+            }
+            .disabled(marked.count < 2)
+            Button(t("Leeren", "Clear")) { versus = [] }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(Color.green.opacity(0.08))
     }
 
     /// Kachel für Musik, Klänge und Sprache: Zeichen, Abspielknopf, Prompt und Länge.
@@ -269,7 +311,7 @@ struct HistoryView: View {
                         }
                     }
                     .font(.caption)
-                    HStack {
+                    FlowWrap(spacing: 8) {
                         if asset.kind == "video" {
                             Button(t("Abspielen", "Play")) { playing = asset }
                         } else if asset.kind == "audio" {
@@ -278,6 +320,11 @@ struct HistoryView: View {
                             }
                         } else {
                             Button(t("Große Vorschau", "Large preview")) { preview = asset }
+                        }
+                        if CompareItem.comparable(asset) {
+                            Button(versus.contains(asset.id) ? t("✓ im Vergleich", "✓ in comparison") : t("⇄ Vormerken", "⇄ Mark")) { mark(asset) }
+                                .help(versus.contains(asset.id) ? markTitle(asset)
+                                      : t("Zum Vergleich vormerken, auch aus verschiedenen Einträgen", "Mark for comparison, also across entries"))
                         }
                         Button(t("Speicherort öffnen", "Show in Finder")) { AssetActions.revealInFinder(asset) }
                         Button(t("Mit der Standard-App öffnen", "Open with the default app")) {

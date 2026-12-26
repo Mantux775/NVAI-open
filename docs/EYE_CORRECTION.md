@@ -141,4 +141,4 @@ the face about 75 s (a final of 3 s at 1080p takes about 11 minutes).
   tracking box has to sit still on a moving person, or the face "boils".
 - Results of MiniMax H3 are subject to its license: without a separate permission from MiniMax they must not be used
   in the EU, the UK, South Korea or the USA, private use included.
-- Measured on an RTX 5060 Ti with 16 GB.
+- Measured on an RTX 5060 Ti with 16 GB. On the Mac, recomputing a face in a video needs a [rented server](REMOTE_GPU.md#on-the-mac).

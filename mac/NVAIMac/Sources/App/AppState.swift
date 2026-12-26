@@ -64,7 +64,7 @@ final class AppState: ObservableObject {
     private var flowSignature = ""
     /// Der Auftrag, den „Generieren“ rechts zeigt (Phasen, Ergebnis, nächste Schritte); auch aus der Auftragsleiste
     @Published var generateJobID: String?
-    /// „Generieren“ in dieser Aufgabe öffnen (image, restore, audio, speech, video); n zählt hoch
+    /// „Generieren“ in dieser Aufgabe öffnen (image, restore, audio, speech, video, cast); n zählt hoch
     struct GenerateFocus: Equatable {
         let mode: String
         let n: Int
@@ -75,6 +75,14 @@ final class AppState: ObservableObject {
         selectedTab = "generate"
         generateFocus = GenerateFocus(mode: mode, n: (generateFocus?.n ?? 0) + 1)
     }
+
+    /// Generieren → Charakterblätter mit dem offenen Projekt, auf Wunsch gleich bei einer Karte
+    func openCast(_ card: String? = nil) {
+        CardPeek.hide()
+        CastDesk.shared.varying = ""
+        if let card { CastDesk.shared.cardID = card }
+        focusGenerate("cast")
+    }
     /// Erster Start: Absicht wählen, dann genau die Modelle dafür (Bildschirm A)
     @Published var showWelcome = false
     /// Auftragsleiste über alle Reiter (Bildschirm F) offen
@@ -84,11 +92,13 @@ final class AppState: ObservableObject {
     /// Prüfstand (`--flow-prompt`, `--flow-submit`): Prompt der offenen Aufgabe vorgeben, den großen Knopf drücken
     @Published var flowPrefill: String?
     @Published var flowSubmit = 0
+    /// Prüfstand (`--tour`): Startbild der offenen Aufgabe
+    @Published var flowStart: String?
     static let welcomeDismissedKey = "flow.welcome.dismissed"
 
     /// Ist schon ein Modell da, das etwas erzeugt (Bild, Video, Ton, Stimme)? Sonst ist es ein erster Start.
     var anyMakerInstalled: Bool {
-        models.contains(where: \.installed) || videoInstalled || audioInstalled || speechInstalled
+        models.contains(where: \.installed) || videoInstalled || audioInstalled || speechInstalled || RemoteStore.shared.active?.ready == true
     }
 
     func updateWelcome() {
@@ -165,6 +175,7 @@ final class AppState: ObservableObject {
         started = true
         // Der Server zuerst: Clients warten auf /api/version, alles andere kann nachkommen.
         ensureServer()
+        Task { try? await Task.sleep(for: .seconds(20)); await StartGate.shared.release() }  // eine riesige Ablage hält niemanden länger auf
         Flux2Engine.configureModelsDirectory(modelsDirectory)
         LoRAUploads.removeStaleParts()  // Reste eines Uploads, während dessen die App beendet wurde
         FormBody.removeStaleParts()  // ebenso große Uploads und Studio-Pakete (seit 0.5.10)
@@ -177,6 +188,9 @@ final class AppState: ObservableObject {
         let notify: @Sendable () -> Void = { Task { @MainActor in AppState.shared.scheduleRefresh() } }
         await AssetStore.shared.setOnChange(notify)
         await JobQueue.shared.setOnChange(notify)
+        RemoteCenter.shared.start()  // Remote-GPU (seit 1.12.1): Wache über die Server
+        await JobQueue.shared.restoreRemote()  // Aufträge abholen, die ein Server inzwischen fertig rechnete
+        await StartGate.shared.release()
         refreshModels()
         await refresh()
         AppLog.info("Ready: \(Models.all.filter(\.installed).count) model(s) installed, active \(Models.active.id)")
@@ -270,7 +284,10 @@ final class AppState: ObservableObject {
         images = await AssetStore.shared.list(kind: "image", limit: 1000)
         // Bild-Uploads für die Bildauswahl; Video und Ton aus dem Studio getrennt (sie sind keine Ausgangsbilder)
         let allUploads = await AssetStore.shared.list(kind: "upload", limit: 1000)
-        uploads = allUploads.filter { !AssetStore.mediaSuffixes.contains(($0.filename as NSString).pathExtension.lowercased()) }
+        // Masken (Fläche füllen, Etikett markieren) sind Bilder, aber keine, die jemand als Vorlage will
+        uploads = allUploads.filter {
+            !AssetStore.mediaSuffixes.contains(($0.filename as NSString).pathExtension.lowercased()) && ![FillRects.maskName, LabelRect.maskName].contains($0.meta["original_name"]?.stringValue)
+        }
         mediaUploads = allUploads.filter { AssetStore.mediaSuffixes.contains(($0.filename as NSString).pathExtension.lowercased()) }
         audios = await AssetStore.shared.list(kind: "audio", limit: 500)
         videos = await AssetStore.shared.list(kind: "video", limit: 500)
@@ -299,7 +316,8 @@ final class AppState: ObservableObject {
         activeModelID = Models.active.id
         // Modelle für „Fehlendes an Ort und Stelle“ nur neu lesen, wenn sich ihr Stand geändert hat
         let signature = [rows.map { "\($0.id)\($0.installed)\($0.partial)" }.joined(), helperRows.map { "\($0.id)\($0.installed)" }.joined(),
-                         "\(audioOK)\(speechOK)\(ids.sorted())\(encoderOK)", Lang.ui.rawValue, Settings.hfToken == nil ? "-" : "t"]
+                         "\(audioOK)\(speechOK)\(ids.sorted())\(encoderOK)", Lang.ui.rawValue, Settings.hfToken == nil ? "-" : "t",
+                         RemoteCenter.shared.modelsKey, "\(RemoteCenter.shared.modelsVersion)"]
             .joined(separator: "|")
         if signature != flowSignature {
             flowSignature = signature

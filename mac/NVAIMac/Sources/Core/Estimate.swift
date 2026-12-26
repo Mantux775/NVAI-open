@@ -129,6 +129,7 @@ enum Estimate {
         var out: [EstimateSample] = []
         for a in await AssetStore.shared.list(limit: 3000) {
             let m = a.meta
+            guard m["remote_server"] == nil else { continue }  // vom Server: keine Messung dieses Macs, und bei Clips heißt duration_s dort ihre Länge
             switch a.kind {
             case "image":
                 guard m["restore"] == nil, let d = m["duration_s"]?.doubleValue, d > 0,
@@ -139,7 +140,8 @@ enum Estimate {
             case "video":
                 guard a.modelID != "studio", let d = m["duration_s"]?.doubleValue, d > 0, let w = m["width"]?.intValue,
                       let h = m["height"]?.intValue, let f = m["frames"]?.intValue else { continue }
-                out.append(EstimateSample(model: a.modelID, way: m["image_asset_id"] != nil ? "i2v" : "t2v",
+                out.append(EstimateSample(model: a.modelID, way: (m["image_asset_id"].map { !$0.isNull } ?? false ? "i2v" : "t2v")
+                                              + (m["quality"]?.stringValue == "draft" ? "-draft" : ""),
                                           units: Double(w * h * f) / 1e6, seconds: d, load: nil))
             case "audio":
                 if m["speech"]?.boolValue == true {
@@ -162,7 +164,7 @@ enum Estimate {
     /// Restaurieren aus eigenen Läufen: Sekunden je MP der Arbeitsgröße für Schäden und Farbe, mit Anzahl der Läufe
     private static func restoreRates() async -> (repair: Double?, color: Double?, runs: Int) {
         var repair: [Double] = [], color: [Double] = []
-        for a in await AssetStore.shared.list(kind: "image", limit: 3000) where a.meta["restore"] != nil {
+        for a in await AssetStore.shared.list(kind: "image", limit: 3000) where a.meta["restore"] != nil && a.meta["remote_server"] == nil {
             let secs = a.meta["seconds"]?.objectValue ?? [:]
             if let s = secs["repair"]?.doubleValue, let w = a.meta["repair"]?["width"]?.intValue,
                let h = a.meta["repair"]?["height"]?.intValue, w * h > 0 { repair.append(s / mp(w, h)) }
@@ -218,7 +220,8 @@ enum Estimate {
             var w = p["width"]?.intValue ?? 1024, h = p["height"]?.intValue ?? 1024
             if case .coreml(let m)? = Models.find(model) { w = m.resolution; h = m.resolution }
             // Erweitern: gerechnet wird auf Bild plus Rand
-            if way == "outpaint", let id = p["image_asset_id"]?.stringValue, let size = pixelSize(id),
+            let fit = p["outpaint_fit"]?.arrayValue?.compactMap(\.intValue)
+            if way == "outpaint", let id = p["image_asset_id"]?.stringValue, let size = fit?.count == 2 ? (width: fit![0], height: fit![1]) : pixelSize(id),
                let pad = p["outpaint"]?.arrayValue?.compactMap(\.intValue), pad.count == 4 {
                 w = size.width + pad[0] + pad[2]
                 h = size.height + pad[1] + pad[3]
@@ -244,7 +247,7 @@ enum Estimate {
             return out
         case "txt2video", "img2video", "video":
             let model = given(p) ?? VideoCatalog.active.id
-            let way = (p["image_asset_id"]?.stringValue?.isEmpty == false) ? "i2v" : "t2v"
+            let way = ((p["image_asset_id"]?.stringValue?.isEmpty == false) ? "i2v" : "t2v") + (p["quality"]?.stringValue == "draft" ? "-draft" : "")
             let units = Double((p["width"]?.intValue ?? 768) * (p["height"]?.intValue ?? 512) * (p["frames"]?.intValue ?? 97)) / 1e6
             var out = JobEstimate(modelID: model)
             if let hit = history(all, model: model, way: way, units: units) {

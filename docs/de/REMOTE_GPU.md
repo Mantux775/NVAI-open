@@ -130,6 +130,21 @@ stehen, setzt **Fortsetzen** im Verlauf Videos mit LTX-2.5 und Wan 2.2 nach dem 
 Denselben Server bitte nicht von zwei PCs zugleich nutzen: Beendet einer NVAI-open oder schaltet er um, endet dort auch der
 Auftrag des anderen.
 
+## Auf dem Mac
+
+NVAI-open für Mac kann das alles auch, an derselben Stelle und mit denselben Knöpfen. Zwei Dinge sind anders:
+
+- **Auf dem Server läuft auch das Rechenprogramm von NVAI-open.** Die Mac-App ist eine native App ohne Python, sie gibt deshalb
+  den ganzen Auftrag ab: Das Programm, das auf einem Windows-PC rechnet, liegt dort neben ComfyUI, in `~/nvai-remote/app`. Es
+  hört nur auf dem Server selbst zu, antwortet nur mit einem Schlüssel, der bei jedem Start neu ist, und beendet sich nach 15
+  Minuten ohne Arbeit. Ist ein Auftrag fertig, holt der Mac das Ergebnis und löscht dort alles, was dazu gehört. Ein abgebrochener
+  Auftrag, der sich fortsetzen lässt, behält seine Dateien dort; löschst du ihn aus dem Verlauf, räumt der nächste Auftrag sie weg. „Abmelden“
+  entfernt das Programm und den Schlüssel, dazu die Modelle und ComfyUI, wenn kein anderer Rechner sie mitnutzt.
+- **Was wo rechnet:** auf dem Server Bilder und Videos mit Ton, Personen, die eine Aufnahme sprechen, Fotos restaurieren und
+  schärfen, Prompts ausbauen, die Werkzeuge für ein fertiges Video, Produktdruck wiederherstellen, dazu Musik und Geräusche,
+  sobald dort ein Tonmodell liegt. Auf deinem Mac: Stimmen, Schnitt und Export, die Prüfung neuer Takes, Ton-Forensik und
+  alles mit den Modellen deines Macs, die du weiter wählen kannst.
+
 ## So bleibt dein Server zu
 
 Ein gemieteter Server steht im Internet, und nach offenen wird dort den ganzen Tag gesucht. Das ComfyUI von NVAI-open ist von

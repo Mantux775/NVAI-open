@@ -160,8 +160,13 @@ enum StudioStyles {
 
     /// Prompt einer Szene mit dem Look des Films vorn (settings.style, je Szene params.style, „none“ = ohne)
     static func styled(_ p: StudioProject, _ s: StudioScene, _ prompt: String, _ kind: String) -> String {
+        guard s.params["style"]?.stringValue != "none" else { return prompt }
+        return apply(prompt, of(p, s), kind)
+    }
+
+    /// Stil einer Szene: der eigene („none“ = ohne), sonst der des Films
+    static func of(_ p: StudioProject, _ s: StudioScene) -> StudioStyle? {
         let own = s.params["style"]?.stringValue ?? ""
-        if own == "none" { return prompt }
-        return apply(prompt, find(own) ?? p.filmStyle, kind)
+        return own == "none" ? nil : find(own) ?? p.filmStyle
     }
 }

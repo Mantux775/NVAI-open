@@ -22,7 +22,7 @@ struct JobDockHost: View {
 
     private var recent: [JobRecord] {
         let now = Date().timeIntervalSince1970
-        return state.jobs.filter { $0.kind != "expand_prompt" && (FlowJobs.isActive($0) || ($0.finishedAt ?? 0) > now - 600) }
+        return state.jobs.filter { FlowKinds.listed($0, now: now) }
     }
 
     /// Studio-Projekte der Aufträge (Szenennamen, wartende Anschlüsse): das offene aus dem Studio, andere geladen
@@ -77,6 +77,11 @@ struct JobDockHost: View {
                j.kind != "expand_prompt", FlowKinds.origin(j) != state.selectedTab {
                 // Wie unter Windows: Szenenaufträge mit Szene, sonst nur die Art (der Prompt stand schon in der Leiste)
                 let scene = sceneOf(j) != nil
+                // Unter Generieren gemacht und nur in ein Projekt abgelegt: Das Ergebnis steht dort schon, die Meldung läge über dem Knopf
+                if state.selectedTab == "generate", project(j) != nil, !scene, j.params["cast"]?.objectValue == nil, j.kind != "studio_export" {
+                    previous[j.id] = j.status
+                    continue
+                }
                 let what = scene || j.kind == "studio_export" ? label(j).label : FlowKinds.label(j.kind)
                 toast = Toast(job: j, text: j.status == "error" ? t("\(what): Fehler", "\(what): error")
                               : scene ? t("\(what) ist fertig, ein neuer Take liegt bereit.", "\(what) is done, a new take is ready.")
@@ -108,6 +113,7 @@ struct JobDockHost: View {
         if j.kind == "studio_export" {
             return (FlowKinds.label(j.kind) + (project(j).map { " · \($0.name)" } ?? ""), "")
         }
+        if let text = FlowKinds.textTask(j) { return (text, "") }
         let d = FlowKinds.detail(j)
         return (d.isEmpty ? FlowKinds.label(j.kind) : "\(FlowKinds.label(j.kind)) · \(d)", j.params["prompt"]?.stringValue ?? "")
     }
@@ -267,7 +273,7 @@ struct JobsChip: View {
 
     var body: some View {
         let now = Date().timeIntervalSince1970
-        let recent = state.jobs.filter { $0.kind != "expand_prompt" && (FlowJobs.isActive($0) || ($0.finishedAt ?? 0) > now - 600) }
+        let recent = state.jobs.filter { FlowKinds.listed($0, now: now) }
         let active = recent.filter(FlowJobs.isActive).count
         if !recent.isEmpty {
             Button { state.dockOpen.toggle() } label: {

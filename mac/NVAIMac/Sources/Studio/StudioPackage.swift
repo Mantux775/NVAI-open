@@ -13,6 +13,11 @@ enum StudioPackage {
 
     /// Alle Assets, die das Projekt braucht: Clips, Takes, Bild- und Tonvorgaben der Szenen, Stimmaufnahmen von
     /// Sprecher-Szenen und (seit 0.5.5) Figuren. Die LoRA-Dateien der Figuren sind Modelle und kommen nicht ins Paket.
+    /// Was eine Figur an Dateien braucht: ihre Aufnahme, Bilder und Vorlagen der Karte, die Bilder, aus denen eine Variante entstand
+    static func cardAssets(_ c: StudioCharacter) -> Set<String> {
+        Set(([c.voiceAssetID ?? ""] + c.images.map(\.assetID) + c.refs + CardVariant.pictures(c)).filter { !$0.isEmpty })
+    }
+
     static func usedAssets(_ p: StudioProject) -> [String] {
         var ids = Set(p.clips.map(\.assetID)).union(p.clips.map(\.source))
         func add(_ v: JSONValue?) {
@@ -30,16 +35,7 @@ enum StudioPackage {
             addAll(s.extra["start_made"])
             addAll(s.extra["start_run"]?["variants"])
         }
-        for c in p.characters {
-            if let v = c.voiceAssetID, !v.isEmpty { ids.insert(v) }
-            // Charakterblätter: Bilder, Vorlagen und die Bilder, aus denen eine Variante entstand
-            c.extra["images"]?.arrayValue?.forEach { add($0["asset_id"]) }
-            addAll(c.extra["refs"])
-            if let of = c.extra["variant"]?["of"]?["asset_id"]?.stringValue, !of.isEmpty {
-                ids.insert(of)
-                add(c.extra["variant"]?["look"]?["asset_id"])
-            }
-        }
+        for c in p.characters { ids.formUnion(cardAssets(c)) }
         return ids.sorted()
     }
 
@@ -56,13 +52,22 @@ enum StudioPackage {
         }
     }
 
-    /// Größe des Pakets für das Menü (die Mac-Fassung hat keine verlustfreien Kopien).
-    static func info(_ p: StudioProject) -> (files: Int, bytes: Int64) {
+    /// Große Dateien neben einem Clip, die nur auf Wunsch mitgehen: die verlustfreie Kopie (ProRes) und die erste Stufe eines Entwurfs,
+    /// aus der auch ein anderer Rechner fertig rechnet
+    private static let extras = [(key: "master", ext: "mov"), (key: "latent", ext: "safetensors")]
+
+    private static func extra(_ r: AssetRecord, _ key: String) -> URL? {
+        guard let name = r.meta[key]?.stringValue, safe(name) else { return nil }
+        let url = AssetStore.shared.fileURL(name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    /// Größe des Pakets für das Menü, dazu, was die verlustfreien Kopien ausmachen
+    static func info(_ p: StudioProject) -> (files: Int, bytes: Int64, masterBytes: Int64) {
         let files = entries(p)
-        let bytes = files.reduce(Int64(0)) { sum, e in
-            sum + ((try? FileManager.default.attributesOfItem(atPath: e.url.path)[.size] as? Int64) ?? 0)
-        }
-        return (files.count, bytes)
+        func size(_ url: URL) -> Int64 { (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0 }
+        return (files.count, files.reduce(Int64(0)) { $0 + size($1.url) },
+                files.reduce(Int64(0)) { sum, e in sum + extras.compactMap { extra(e.record, $0.key) }.reduce(Int64(0)) { $0 + size($1) } })
     }
 
     static func fileName(_ p: StudioProject) -> String {
@@ -71,30 +76,33 @@ enum StudioPackage {
         return "\(slug.isEmpty ? p.id : slug).nvai-studio.zip"
     }
 
-    /// ZIP nach `out` schreiben.
-    static func build(_ p: StudioProject, to out: URL) throws {
+    /// ZIP nach `out` schreiben, auf Wunsch mit den verlustfreien Kopien.
+    static func build(_ p: StudioProject, masters: Bool = false, to out: URL) throws {
         let fm = FileManager.default
         let stage = fm.temporaryDirectory.appendingPathComponent("nvai-package-\(UUID().uuidString)", isDirectory: true)
         let files = stage.appendingPathComponent("files", isDirectory: true)
         try fm.createDirectory(at: files, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: stage) }
         var assets: [JSONValue] = []
-        for (r, url) in entries(p) {
-            let name = url.lastPathComponent
-            let target = files.appendingPathComponent(name)
+        func pack(_ url: URL) throws -> String {
+            let target = files.appendingPathComponent(url.lastPathComponent)
             if !fm.fileExists(atPath: target.path) {
                 do { try fm.linkItem(at: url, to: target) } catch { try fm.copyItem(at: url, to: target) }
             }
+            return url.lastPathComponent
+        }
+        for (r, url) in entries(p) {
+            let name = try pack(url)
             var meta = r.meta
-            meta["master"] = nil  // verlustfreie Kopien gibt es auf dem Mac nicht
             meta["preview"] = nil
+            for x in extras { meta[x.key] = try masters ? extra(r, x.key).map { .string(try pack($0)) } : nil }
             assets.append(.object(["id": .string(r.id), "kind": .string(r.kind), "filename": .string(name),
                                    "prompt": .string(r.prompt), "model_id": .string(r.modelID), "meta": .object(meta),
                                    "created_at": .double(r.createdAt)]))
         }
         let project = JSON.parse(try StudioStore.encode(p)) ?? .null
         let manifest: JSONValue = .object(["format": .string(format), "version": .int(1),
-                                           "exported_at": .double(Date().timeIntervalSince1970), "masters": .bool(false),
+                                           "exported_at": .double(Date().timeIntervalSince1970), "masters": .bool(masters),
                                            "project": project, "assets": .array(assets)])
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
@@ -139,14 +147,21 @@ enum StudioPackage {
                       let kind = a["kind"]?.stringValue, ["image", "video", "audio", "upload"].contains(kind),
                       let name = a["filename"]?.stringValue, safe(name) else { continue }
                 imported.append(id)
+                // Verlustfreie Kopien nur als ProRes: FFV1 aus einem Windows-Paket kann dieser Mac nicht lesen
+                let more = extras.compactMap { x -> (key: String, file: URL)? in
+                    guard let n = a["meta"]?[x.key]?.stringValue, safe(n), n.lowercased().hasSuffix("." + x.ext) else { return nil }
+                    let file = dir.appendingPathComponent("files").appendingPathComponent(n)
+                    return fm.fileExists(atPath: file.path) ? (x.key, file) : nil
+                }
                 if let existing = AssetSnapshot.shared.get(id), fm.fileExists(atPath: AssetStore.shared.fileURL(existing.filename).path) {
-                    continue  // vorhandenes bleibt
+                    // vorhandenes bleibt; fehlt ihm die verlustfreie Kopie, kommt sie dazu
+                    for x in more { try await AssetStore.shared.attach(id, key: x.key, file: x.file) }
+                    continue
                 }
                 let file = dir.appendingPathComponent("files").appendingPathComponent(name)
                 guard fm.fileExists(atPath: file.path) else { continue }
                 var meta = a["meta"]?.objectValue ?? [:]
-                meta["master"] = nil
-                meta["preview"] = nil
+                for key in ["master", "latent", "preview"] { meta[key] = nil }
                 // Die Projektmarke der anderen Installation gilt hier nicht; ohne sie bekommt das Material unten die
                 // des neuen Projekts (vorher blieben erzeugte Takes so außerhalb seines Ordners)
                 meta["studio_project"] = nil
@@ -154,6 +169,7 @@ enum StudioPackage {
                 _ = try await AssetStore.shared.importAsset(id: id, kind: kind, file: file, prompt: a["prompt"]?.stringValue ?? "",
                                                             modelID: a["model_id"]?.stringValue ?? "", meta: meta,
                                                             createdAt: a["created_at"]?.doubleValue ?? Date().timeIntervalSince1970)
+                for x in more { try await AssetStore.shared.attach(id, key: x.key, file: x.file) }
             }
         }
         let names = Set(await store.list().compactMap { $0["name"]?.stringValue })
@@ -169,6 +185,7 @@ enum StudioPackage {
         for i in p.scenes.indices {  // Aufträge gehören zur anderen Installation
             p.scenes[i].jobs = []
             p.scenes[i].waitingFor = nil
+            if StudioStartRun.isOpen(p.scenes[i]) { p.scenes[i].extra[StudioStartRun.key] = nil }
         }
         try await store.put(p)
         if !imported.isEmpty { await AssetStore.shared.tag(imported, project: p.id) }

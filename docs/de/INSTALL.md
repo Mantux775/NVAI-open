@@ -263,12 +263,14 @@ blaues „!“; ein Klick öffnet ihre Release-Seite. Zum Aktualisieren die neue
 | Ton-Forensik | Whisper large-v3 (Core ML) für die Sprache, Qwen3.5 für die Übersetzung (9B ab 16 GB, sonst 4B) | ab 8 GB |
 | Alte Fotos | FLUX.2 Klein, „Automatisch“ mit Qwen3.5 4B, Schärfen mit SeedVR2 3B | ab 8 GB |
 | Prompt ausbauen | der Qwen3-4B-Text-Encoder von FLUX.2 Klein, ohne eigenen Download | ab 8 GB |
+| Mit einem [gemieteten Server](REMOTE_GPU.md#auf-dem-mac) | FLUX 3, LTX-2.5 mit Ton, LongCat und die übrigen Modelle eines Windows-PCs mit NVIDIA-Karte | ab 8 GB; die Modelle liegen auf dem Server |
 
 Gemessen ist nur, was auf einen Mac mini M1 mit 8 GB passt: ein 512 × 512-Bild mit FLUX.2 Klein in 4 Bit in rund
 40 s, 30 s Musik in rund 13 s, 2 s Video in 768 × 512 in rund 95 s. Die größeren Videomodelle sind nach den Angaben
 ihrer Autoren je Speicher empfohlen, nicht gemessen.
 
-Qwen-Image und FLUX 3 laufen nicht auf dem Mac; native, freie Portierungen gibt es dafür noch nicht. Core-ML-Modelle
+Qwen-Image und FLUX 3 laufen nicht auf dem Mac selbst, native, freie Portierungen gibt es dafür noch nicht; auf einem
+[gemieteten Server](REMOTE_GPU.md#auf-dem-mac) schon. Core-ML-Modelle
 haben eine feste Größe; andere Größen werden gestreckt.
 
 ### Dateien und Rückmeldung
@@ -375,7 +377,8 @@ Die Skripte in `mac/NVAIMac/scripts` erwarten das Projekt unter `~/NVAIMac` auf 
 
 | Skript | Was es tut |
 |---|---|
-| `sync.sh` | Von Windows (Git Bash): kopiert die Quellen per SSH nach `~/NVAIMac` auf einen Mac namens `macmini` und ruft dort `xcodegen generate` auf |
+| `sync.sh` | Von Windows (Git Bash): kopiert die Quellen per SSH nach `~/NVAIMac` auf deinen Mac, sein Name steht in `MAC_HOST` (`MAC_HOST=mein-mac bash scripts/sync.sh`), und ruft dort `xcodegen generate` auf |
+| `make-remote.py` | Packt das Programm für einen gemieteten Server aus `server/` nach `Remote/build/`; vor dem Bauen ausführen, wenn sich `server/` geändert hat |
 | `build.sh` | baut `~/NVAIMac/dd/Build/Products/Release/NVAI-open.app` (Release, arm64, ad hoc signiert) |
 | `release.sh` | baut die DMG |
 

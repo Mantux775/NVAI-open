@@ -7,6 +7,13 @@ enum PromptTarget: String, Codable, Sendable, CaseIterable {
     case image, video
     /// Nur übersetzen (seit Mac 0.5.6, Assistent im Studio): freie Texte treu ins Englische, nichts dazu erfinden
     case translate
+    /// Szenen vorschlagen (seit 1.12.1, `StudioOutline`): Nachricht und Zeilen kommen fertig von dort
+    case outline
+    /// Drehbuch aus einem Szenario (`StudioScenario`), ebenso
+    case storyboard
+
+    /// Nachricht und Antwort gehören dem, der fragt: nichts davor, nichts gekürzt
+    var raw: Bool { self == .outline || self == .storyboard }
 }
 
 enum PromptTargets {
@@ -40,6 +47,8 @@ enum PromptTargets {
                 + "describe more. Names stay as they are. Text that is already English stays unchanged. When the lines "
                 + "start with a number in square brackets, translate every line separately and keep its number in front, "
                 + "one line per number. Output only the translation, no heading, no quotation marks."
+        case .outline, .storyboard:
+            return RemoteKit.shared?.texts[target.rawValue]?["system"]?.stringValue
         }
     }
 
@@ -49,13 +58,14 @@ enum PromptTargets {
         case .image: return prompt
         case .video: return "Idea: \(prompt)\nWrite 4 to 5 sentences, 40 to 70 words, no more, with one camera movement."
         case .translate: return "Text:\n\(prompt)\nOutput only the English translation."
+        case .outline, .storyboard: return prompt
         }
     }
 
     /// Höchstlänge in Wörtern nach dem Kürzen.
     static func budget(_ target: PromptTarget) -> Int? {
         switch target {
-        case .image, .translate: return nil
+        case .image, .translate, .outline, .storyboard: return nil
         case .video: return 70
         }
     }
@@ -65,6 +75,7 @@ enum PromptTargets {
         var out = text
         if let end = out.range(of: "</think>") { out = String(out[end.upperBound...]) }
         out = out.trimmingCharacters(in: .whitespacesAndNewlines)
+        if target.raw { return out }  // die Zeilen lesen StudioOutline und StudioScenario selbst
         for prefix in ["Prompt:", "Output:"] where out.lowercased().hasPrefix(prefix.lowercased()) {
             out = String(out.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
         }

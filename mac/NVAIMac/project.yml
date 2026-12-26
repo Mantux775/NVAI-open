@@ -67,6 +67,17 @@ targets:
       # Prüf-App für den Bereich Ton-Forensik (seit 0.5.7): frontend/dist/NVAI-Pruefer.html aus `npm run build`
       - path: Resources/NVAI-Pruefer.html
         buildPhase: resources
+      # Vorschaubilder der Stile (frontend/public/styles), als Ordner: Bundle.main … subdirectory "styles"
+      - path: Resources/styles
+        type: folder
+        buildPhase: resources
+      # Remote-GPU (seit 1.12.0): was die App auf dem gemieteten Server einrichtet, erzeugt von scripts/make-remote.py aus server/
+      - path: Remote/build/app.tar.gz
+        buildPhase: resources
+      - path: Remote/build/comfyui-linux.lock
+        buildPhase: resources
+      - path: Remote/build/remote.json
+        buildPhase: resources
     dependencies:
       - package: Flux2
         product: Flux2Core
@@ -100,8 +111,8 @@ targets:
         PRODUCT_NAME: NVAI-open
         PRODUCT_MODULE_NAME: NVAIMac
         PRODUCT_BUNDLE_IDENTIFIER: io.github.mantux775.nvai.mac
-        MARKETING_VERSION: "1.10.1"
-        CURRENT_PROJECT_VERSION: "43"
+        MARKETING_VERSION: "1.12.2"
+        CURRENT_PROJECT_VERSION: "44"
         SWIFT_VERSION: "5.0"
         SWIFT_STRICT_CONCURRENCY: minimal
         INFOPLIST_FILE: Resources/Info.plist

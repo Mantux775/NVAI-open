@@ -4,15 +4,18 @@ import Foundation
 /// Zustand je Szene, Weg einer Videoszene und der nächste Schritt des Projekts, abgeleitet aus dem Projekt (Szenen mit
 /// Bahn und Art, Takes, Startbilder, Anschlüsse, Clips im Schnitt, Export). Reine Funktionen; die Oberfläche steht in
 /// StudioFlowBar.swift und StudioSceneFocus.swift. Jeder Bildschirm beantwortet „Was passiert gerade? Was fehlt noch?
-/// Was kommt als Nächstes?“. Was der Mac nicht rechnet (Schleife, Endbild, Layout-Video), erscheint nicht.
+/// Was kommt als Nächstes?“. Was nur eine Remote-GPU rechnet (Schleife, Endbild, Layout-Video), erscheint nur an Szenen, die
+/// dort rechnen.
 enum StudioFlow {
-    /// „Startbild erzeugen“ einer Szene: zwei Varianten, die erste wird das Startbild. Gehört dem Studio, nicht den
-    /// Eigenschaften: Der Auftrag läuft weiter, wenn man eine andere Szene wählt.
+    /// „Startbild erzeugen“ einer Szene: zwei Varianten, die bessere wird das Startbild. Steht an der Szene selbst
+    /// (StudioStartRun): Der Lauf geht weiter, wenn man eine andere Szene oder ein anderes Projekt öffnet.
     struct StartRun: Equatable {
         let job: String
         var status: String  // running | done | error
         var variants: [String] = []
         var error: String?
+        /// „Bild erweitern“ statt zwei neuer Varianten
+        var extends = false
     }
 
     struct Ctx {
@@ -77,7 +80,7 @@ enum StudioFlow {
     /// Das Videomodell einer Szene wie StudioGenerator.videoModel (das eigene, wenn geladen, sonst das aktive), aber aus
     /// dem Modellstand der App statt aus dem Dateisystem: Leiste und Karten fragen bei jedem Zeichnen
     static func videoModelID(_ s: StudioScene, _ models: [FlowModel]) -> String {
-        let installed = Set(models.filter { $0.kind == "video" && $0.installed }.map(\.id))
+        let installed = Set(models.filter { $0.remote == nil && $0.kind == "video" && $0.installed }.map(\.id))
         if let own = s.modelID, installed.contains(own) { return own }
         if let chosen = UserDefaults.standard.string(forKey: "video.model"), installed.contains(chosen) { return chosen }
         let rec = VideoCatalog.recommended.id
@@ -85,9 +88,14 @@ enum StudioFlow {
         return VideoCatalog.models.filter { installed.contains($0.id) }.max { $0.minRAMGB < $1.minRAMGB }?.id ?? VideoModel.ltxv2B.id
     }
 
-    /// Das Modell, mit dem die Szene rechnet (wie StudioGenerator.request): Standbild das eigene, sonst das aktive;
-    /// Video das eigene, wenn geladen, sonst das aktive; Stimme Qwen3-TTS; Musik und Klang Stable Audio 3
+    /// Das Modell, mit dem die Szene rechnet: auf der Remote-GPU das von StudioRemote.seat, sonst wie
+    /// StudioGenerator.request: Standbild das eigene, sonst das aktive; Video das eigene, wenn geladen, sonst das aktive;
+    /// Stimme Qwen3-TTS; Musik und Klang Stable Audio 3
     static func sceneModelID(_ s: StudioScene, _ models: [FlowModel]) -> String {
+        StudioRemote.seat(s)?.model ?? localModelID(s, models)
+    }
+
+    private static func localModelID(_ s: StudioScene, _ models: [FlowModel]) -> String {
         switch modelKind(s) {
         case "image": return Models.find(s.modelID) != nil ? s.modelID! : (Models.find(Settings.activeModelID)?.id ?? Models.active.id)
         case "video": return videoModelID(s, models)
@@ -97,29 +105,38 @@ enum StudioFlow {
     }
 
     static func sceneModel(_ s: StudioScene, _ models: [FlowModel]) -> FlowModel? {
-        let id = sceneModelID(s, models)
-        return models.first { $0.id == id }
+        if let x = StudioRemote.seat(s) { return remoteModel(x, models) }
+        let id = localModelID(s, models)
+        return models.first { $0.id == id && $0.remote == nil }
     }
 
-    private static func installed(_ id: String, _ models: [FlowModel]) -> Bool { models.first { $0.id == id }?.installed ?? false }
+    private static func remoteModel(_ x: StudioRemote.Seat, _ models: [FlowModel]) -> FlowModel? {
+        models.first { $0.id == x.model && $0.remote?.id == x.server } ?? StudioRemote.flowModel(x)
+    }
+
+    private static func installed(_ id: String, _ models: [FlowModel]) -> Bool {
+        models.first { $0.id == id && $0.remote == nil }?.installed ?? false
+    }
 
     /// Fehlt das Modell der Szene? Das fehlende Modell (zum Laden), sonst nil. Solange die Liste lädt: nil.
     static func missingModel(_ s: StudioScene, _ models: [FlowModel]) -> FlowModel? {
         guard !models.isEmpty else { return nil }
+        if let x = StudioRemote.seat(s) { return x.installed ? nil : remoteModel(x, models) }
+        let here = models.filter { $0.remote == nil }
         switch modelKind(s) {
         case "video":
-            return models.contains { $0.kind == "video" && $0.installed } ? nil : models.first { $0.id == VideoCatalog.recommended.id }
+            return here.contains { $0.kind == "video" && $0.installed } ? nil : here.first { $0.id == VideoCatalog.recommended.id }
         case "speech":
-            return installed(SpeechCatalog.id, models) ? nil : models.first { $0.id == SpeechCatalog.id }
+            return installed(SpeechCatalog.id, here) ? nil : here.first { $0.id == SpeechCatalog.id }
         case "audio":
-            return installed(AudioCatalog.id, models) ? nil : models.first { $0.id == AudioCatalog.id }
+            return installed(AudioCatalog.id, here) ? nil : here.first { $0.id == AudioCatalog.id }
         default:
-            let m = sceneModel(s, models)
+            let m = sceneModel(s, here)
             if let m, m.installed { return nil }
             // eigene Wahl, die fehlt; ohne Wahl und ohne geladenes Bildmodell das empfohlene
             if s.modelID != nil, let m { return m }
-            if models.contains(where: { $0.kind == "image" && $0.installed }) { return nil }
-            return models.first { $0.id == ModelCatalog.recommended.id }
+            if here.contains(where: { $0.kind == "image" && $0.installed }) { return nil }
+            return here.first { $0.id == ModelCatalog.recommended.id }
         }
     }
 
@@ -131,16 +148,50 @@ enum StudioFlow {
 
     // MARK: Weg (Video)
 
-    /// Wege einer Videoszene auf dem Mac, eine Wahl statt Klappen (Bildschirm E): Nur Text, Startbild, Anschluss.
-    enum Way: String, CaseIterable { case text, start, chain }
+    /// Wege einer Videoszene, eine Wahl statt Klappen (Bildschirm E). Auf diesem Mac: Nur Text, Startbild, Anschluss; auf der
+    /// Remote-GPU (seit 1.12.1) dazu, was das Modell dort kann: Schleife, Start und Ende, Layout-Video.
+    enum Way: String, CaseIterable { case text, start, chain, loop, ends, layout }
 
-    /// Der Weg aus den Angaben der Szene; ohne eigene Wahl ein Startbild (so arbeitet auch der Assistent)
+    /// Der Weg aus den Angaben der Szene; ohne eigene Wahl ein Startbild (so arbeitet auch der Assistent). params.way merkt
+    /// sich die Wahl, solange das Bild bzw. Layout noch fehlt.
     static func wayOf(_ s: StudioScene) -> Way {
+        let q = s.params
         if s.chainFrom != nil { return .chain }
-        if s.params["image_asset_id"]?.stringValue?.isEmpty == false { return .start }
-        if s.params["way"]?.stringValue == "text" { return .text }
-        return .start
+        guard let f = StudioRemote.features(s) else {
+            if q.truthy("image_asset_id") { return .start }
+            return q["way"]?.stringValue == "text" ? .text : .start
+        }
+        if q.truthy("guide_asset_id") { return .layout }
+        if q.truthy("loop") { return .loop }
+        if q.truthy("end_image_asset_id") { return .ends }
+        if let w = q["way"]?.stringValue, w == "layout" || w == "ends" { return w == "ends" ? .ends : .layout }
+        if q.truthy("image_asset_id") { return .start }
+        let use = f["start_image"]?.stringValue
+        if q["way"]?.stringValue == "text", use != "required" { return .text }
+        return use == nil ? .text : .start
     }
+
+    /// Was das Modell der Szene kann; die jetzige Wahl steht immer dabei, auch wenn das Modell sie nicht (mehr) kann
+    static func waysFor(_ p: StudioProject, _ s: StudioScene) -> [Way] {
+        var out: Set<Way> = [wayOf(s)]
+        let earlier = sceneBefore(p, s) != nil
+        if let f = StudioRemote.features(s) {
+            let use = f["start_image"]?.stringValue
+            if use != "required" { out.insert(.text) }
+            if use != nil { out.insert(.start) }
+            if use != nil && earlier { out.insert(.chain) }
+            if f.truthy("loop") { out.insert(.loop) }
+            if f.truthy("end_image") { out.insert(.ends) }
+            if f.truthy("layout") || f.truthy("guide_video") { out.insert(.layout) }
+        } else {
+            out.formUnion([.text, .start])
+            if earlier { out.insert(.chain) }
+        }
+        return Way.allCases.filter(out.contains)
+    }
+
+    /// Schleife, Start und Ende und Layout rechnet LTX-2.5 ohne DFR
+    static func noDFR(_ w: Way) -> Bool { w == .loop || w == .ends || w == .layout }
 
     /// Die Bildszene direkt davor (Ziel von „Anschluss an“)
     static func sceneBefore(_ p: StudioProject, _ s: StudioScene) -> StudioScene? {
@@ -174,26 +225,78 @@ enum StudioFlow {
         return out
     }
 
-    /// Was ein Klick auf einen Weg an der Szene ändert (Felder für scene.update): „Nur Text“ nimmt das Startbild heraus,
-    /// ⌘Z holt es zurück
-    static func wayChange(_ s: StudioScene, _ way: Way, chainTo: String?) -> StudioParams {
-        var out: StudioParams = [:]
-        if s.chainFrom != nil && way != .chain { out["chain_from"] = .null }
-        switch way {
-        case .text: out["params"] = .object(["way": .string("text"), "image_asset_id": .null])
-        case .start: out["params"] = .object(["way": .string("start")])
-        case .chain:
-            out["chain_from"] = chainTo.map(JSONValue.string) ?? .null
-            out["params"] = .object(["way": .string("chain")])
+    /// Bilder und Videos, die ein Weg braucht; beim Anschluss bleibt das Startbild unbenutzt liegen
+    private static func uses(_ w: Way) -> [String] {
+        switch w {
+        case .text: return []
+        case .start, .chain, .loop: return ["image_asset_id"]
+        case .ends: return ["image_asset_id", "end_image_asset_id"]
+        case .layout: return ["image_asset_id", "guide_asset_id"]
         }
+    }
+
+    /// Was ein Klick auf einen Weg an der Szene ändert (Felder für scene.update). Was der neue Weg nicht braucht, wandert nach
+    /// params.way_kept und kommt beim Zurückwechseln wieder (seit 1.12.1, unter Windows seit 1.9.15; vorher holte es nur ⌘Z
+    /// zurück). Schleife, Start und Ende und Layout gehen nicht mit DFR und 48 fps.
+    static func wayChange(_ s: StudioScene, _ way: Way, chainTo: String?) -> StudioParams {
+        let q = s.params
+        let had = q["way_kept"]?.objectValue ?? [:]
+        var kept: [String: JSONValue] = [:]
+        var params: [String: JSONValue] = ["way": .string(way.rawValue)]
+        func id(_ v: JSONValue?) -> String? { v?.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
+        for key in ["image_asset_id", "end_image_asset_id", "guide_asset_id"] {
+            let now = id(q[key])
+            let value = now ?? id(had[key]).flatMap { AssetSnapshot.shared.get($0) != nil ? $0 : nil }
+            let next = uses(way).contains(key) ? value : nil
+            if next != now { params[key] = next.map(JSONValue.string) ?? .null }
+            if next == nil, let value { kept[key] = .string(value) }
+        }
+        if way == .loop { params["loop"] = .bool(true) } else if q["loop"] != nil { params["loop"] = .null }
+        let quality = id(q["quality"]), before = id(had["quality"])
+        let fps48 = q.truthy("temporal_upscale"), fps48Before = had["temporal_upscale"]?.boolValue ?? false
+        if noDFR(way) {
+            if quality == "dfr" || (quality == nil && before != nil) { kept["quality"] = (quality ?? before).map(JSONValue.string) }
+            if fps48 || fps48Before { kept["temporal_upscale"] = .bool(true) }
+            if quality == "dfr" { params["quality"] = .null }
+            if fps48 { params["temporal_upscale"] = .null }
+        } else {
+            if quality == nil, let before { params["quality"] = .string(before) }
+            if !fps48 && fps48Before { params["temporal_upscale"] = .bool(true) }
+        }
+        var out: StudioParams = [:]
+        if way == .chain {
+            out["chain_from"] = chainTo.map(JSONValue.string) ?? .null
+        } else {
+            if s.chainFrom != nil { out["chain_from"] = .null }
+            if let from = s.chainFrom ?? id(had["chain_from"]) { kept["chain_from"] = .string(from) }
+        }
+        if !kept.isEmpty { params["way_kept"] = .object(kept) } else if q["way_kept"] != nil { params["way_kept"] = .null }
+        out["params"] = .object(params)
         return out
     }
 
-    /// „4 s · 800 × 448“ unter dem Modell-Chip: Länge und das Format, das dieser Mac bei der Länge rechnet
+    /// Das gemerkte Startbild einer Szene, die gerade ohne rechnet („Nur Text“), sofern es die Datei noch gibt
+    static func keptStart(_ s: StudioScene) -> String? {
+        guard !s.params.truthy("image_asset_id"), let id = s.params["way_kept"]?["image_asset_id"]?.stringValue,
+              AssetSnapshot.shared.get(id) != nil else { return nil }
+        return id
+    }
+
+    /// Ziel von „Anschluss an“: das jetzige, sonst das gemerkte, solange es noch vor der Szene liegt, sonst die Szene davor
+    static func chainTarget(_ p: StudioProject, _ s: StudioScene) -> String? {
+        if let now = s.chainFrom { return now }
+        if let kept = s.params["way_kept"]?["chain_from"]?.stringValue,
+           let src = p.scenes.first(where: { $0.id == kept }), src.lane == "video", src.start < s.start { return kept }
+        return sceneBefore(p, s)?.id
+    }
+
+    /// „4 s · 800 × 448“ unter dem Modell-Chip: Länge und das Format, in dem gerechnet wird; auf der Remote-GPU wie unter
+    /// Windows „5 s · 1080p · DFR“
     static func sceneFacts(_ p: StudioProject, _ s: StudioScene, _ models: [FlowModel]) -> String {
         let len = formatDecimal(Studio.seconds(s.duration), digits: 1) + " s"
         if s.lane == "voice" { return t("Länge folgt dem Satz", "length follows the line") }
         if s.lane != "video" { return len }
+        if let x = StudioRemote.seat(s) { return remoteFacts(p, s, x, len) }
         if s.kind == "image" {
             let size = StudioGenerator.imageSize(p, s.params)
             return t("Standbild · \(len) · \(size.width) × \(size.height)", "still image · \(len) · \(size.width) × \(size.height)")
@@ -204,6 +307,28 @@ enum StudioFlow {
             return t("\(len) · zu lang für diesen Mac", "\(len) · too long for this Mac")
         }
         return "\(len) · \(size.width) × \(size.height)"
+    }
+
+    /// „1080p“, „720p“; andere Seitenverhältnisse in Pixeln
+    static func resolution(_ w: Int, _ h: Int) -> String {
+        let long = max(w, h), short = min(w, h)
+        guard short > 0, abs(Double(long) / Double(short) / (16.0 / 9) - 1) <= 0.06 else { return "\(w) × \(h)" }
+        return "\(long >= 1900 ? 1080 : short >= 700 && short <= 720 ? 720 : short)p"
+    }
+
+    private static func remoteFacts(_ p: StudioProject, _ s: StudioScene, _ x: StudioRemote.Seat, _ len: String) -> String {
+        let f = StudioRemote.features(x)
+        guard let size = StudioRemote.size(p, s, f) else { return s.kind == "image" ? t("Standbild · \(len)", "still image · \(len)") : len }
+        if s.kind == "image" { return t("Standbild · \(len) · \(size.width) × \(size.height)", "still image · \(len) · \(size.width) × \(size.height)") }
+        let res = resolution(size.width, size.height)
+        let family = StudioRemote.row(x)?["family"]?.stringValue ?? ""
+        let q = StudioRemote.quality(p, s, family: family, f)
+        if q == "draft" { return "\(len) · " + t("Entwurf, danach \(res)", "draft, then \(res)") }
+        var parts = [len, res]
+        if family == "ltx25" { parts.append(q == "dfr" ? "DFR" : t("Standard", "standard")) }
+        if f.truthy("refine") { parts.append(q == "refine" ? t("Bestes Bild", "best picture") : t("ein Durchgang", "one pass")) }
+        if s.params.truthy("temporal_upscale") && q == "dfr" { parts.append("48 fps") }
+        return parts.joined(separator: " · ")
     }
 
     // MARK: Zustand je Szene
@@ -220,6 +345,15 @@ enum StudioFlow {
         s.takes.count > 1 && s.take != nil && s.params["take_ok"]?.stringValue != s.take && !inEdit(p, s)
     }
 
+    /// Ein Sprechersatz, den eine Videoszene als Ton spricht (params.audio_from, auf der Remote-GPU): kommt nicht eigens in den
+    /// Schnitt
+    static func spokenInVideo(_ p: StudioProject, _ s: StudioScene) -> Bool {
+        guard s.lane == "voice", !p.clips.contains(where: { $0.sceneID == s.id }) else { return false }
+        return p.scenes.contains { v in
+            v.lane == "video" && v.kind == "video" && v.params["audio_from"]?.stringValue == s.id && StudioRemote.takesAudio(v.modelID)
+        }
+    }
+
     struct SceneState: Equatable {
         let key: String
         let tone: FlowTone
@@ -229,7 +363,8 @@ enum StudioFlow {
     private static func doneLabel(_ s: StudioScene) -> String {
         if s.lane == "voice" { return t("Satz fertig", "line done") }
         if s.lane != "video" { return t("Ton fertig", "sound done") }
-        return s.kind == "image" ? t("Bild fertig", "image done") : t("Video fertig", "video done")
+        if s.kind == "image" { return t("Bild fertig", "image done") }
+        return StudioRemote.draft(s) != nil ? t("Entwurf fertig", "draft done") : t("Video fertig", "video done")
     }
 
     /// Zustand einer Szene als Chip: was gerade passiert, was fehlt, was als Nächstes kommt
@@ -247,36 +382,64 @@ enum StudioFlow {
         if c.startRuns[s.id]?.status == "running" {
             return SceneState(key: "start_running", tone: .info, label: t("Startbild entsteht", "start image in progress"))
         }
-        if s.error != nil { return SceneState(key: "error", tone: .err, label: t("Fehler", "error")) }
+        // Scheitert ein weiterer Versuch, bleibt der gute Take: Die Szene ist weiter fertig, der Fehler steht in ihren
+        // Eigenschaften (seit 1.12.1, unter Windows seit 1.9.15)
+        if s.error != nil && s.take == nil { return SceneState(key: "error", tone: .err, label: t("Fehler", "error")) }
+        // Datei des gewählten Takes gelöscht
+        if let take = s.take, AssetSnapshot.shared.get(take) == nil {
+            return SceneState(key: "error", tone: .err, label: t("Take fehlt", "take missing"))
+        }
         if s.take != nil, StudioGenerator.stale(p, s) != nil {
             return SceneState(key: "stale", tone: .warn, label: t("veraltet", "outdated"))
         }
+        // Übergang springt sichtbar (gemessen nach jedem Anschluss-Take)
+        if TakeCheck.seam(s) != nil { return SceneState(key: "seam", tone: .warn, label: t("Übergang springt", "seam jumps")) }
         let apart = SceneState(key: "chain_apart", tone: .warn, label: t("Anschluss getrennt", "chain apart"))
         if s.take != nil, chainApart(p, s) != nil { return apart }
         if s.take != nil {
             if needsChoice(p, s) {
                 return SceneState(key: "choose", tone: .info, label: t("Take wählen (\(s.takes.count))", "choose a take (\(s.takes.count))"))
             }
-            if inEdit(p, s) { return SceneState(key: "in_edit", tone: .ok, label: t("im Schnitt", "in the edit")) }
+            if inEdit(p, s) {
+                return SceneState(key: "in_edit", tone: .ok, label: StudioRemote.draft(s) != nil ? t("Entwurf im Schnitt", "draft in the edit")
+                                  : t("im Schnitt", "in the edit"))
+            }
             return SceneState(key: "done", tone: .ok, label: doneLabel(s))
         }
         if missingModel(s, c.models) != nil { return SceneState(key: "model", tone: .warn, label: t("Modell fehlt", "model missing")) }
-        if s.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let there = StudioRemote.features(s)
+        // LongCat braucht keinen Text: Foto und Aufnahme reichen
+        if lacksPrompt(s) {
             return SceneState(key: "prompt", tone: .warn, label: t("Prompt fehlt", "prompt missing"))
         }
         if s.lane == "video" && s.kind == "video" {
-            switch wayOf(s) {
+            let q = s.params, way = wayOf(s)
+            func has(_ key: String) -> Bool { q[key]?.stringValue.map { !$0.isEmpty && AssetSnapshot.shared.get($0) != nil } ?? false }
+            // LongCat bewegt den Mund zu einer Aufnahme: ohne Satz oder Aufnahme rechnet die Szene nicht
+            if there?.truthy("needs_sound") ?? false, !q.truthy("audio_asset_id"),
+               !p.scenes.contains(where: { $0.lane == "voice" && $0.id == q["audio_from"]?.stringValue }) {
+                return SceneState(key: "sound_missing", tone: .warn, label: t("Aufnahme fehlt", "recording missing"))
+            }
+            switch way {
             case .chain:
                 if chainApart(p, s) != nil { return apart }
                 if let src = p.scenes.first(where: { $0.id == s.chainFrom }), src.take == nil {
                     return SceneState(key: "chain_wait", tone: .plain, label: t("wartet auf \(sceneRef(p, src.id))", "waits for \(sceneRef(p, src.id))"))
                 }
                 return SceneState(key: "ready", tone: .plain, label: t("Anschluss an \(sceneNum(p, s.chainFrom))", "chained to \(sceneNum(p, s.chainFrom))"))
-            case .start:
-                if s.params["image_asset_id"]?.stringValue?.isEmpty == false {
-                    return SceneState(key: "start_set", tone: .plain, label: t("Startbild gewählt", "start image chosen"))
+            case .start, .loop, .ends:
+                if !has("image_asset_id") {
+                    return SceneState(key: "start_missing", tone: .warn, label: t("Startbild fehlt", "start image missing"))
                 }
-                return SceneState(key: "start_missing", tone: .warn, label: t("Startbild fehlt", "start image missing"))
+                if way == .ends && !has("end_image_asset_id") {
+                    return SceneState(key: "end_missing", tone: .warn, label: t("Endbild fehlt", "end image missing"))
+                }
+                return SceneState(key: "start_set", tone: .plain, label: t("Startbild gewählt", "start image chosen"))
+            case .layout:
+                if !has("guide_asset_id") {
+                    return SceneState(key: "layout_missing", tone: .warn, label: t("Layout fehlt", "layout missing"))
+                }
+                return SceneState(key: "ready", tone: .plain, label: t("bereit", "ready"))
             case .text:
                 return SceneState(key: "ready", tone: .plain, label: t("nur Text", "text only"))
             }
@@ -315,7 +478,7 @@ enum StudioFlow {
     }
 
     enum NextKind: String {
-        case wizard, model, prompt, start, choose, stale, generate, busy, error, conform, export, exporting, done, idle
+        case wizard, model, prompt, start, pick, choose, stale, generate, busy, error, conform, final, export, exporting, done, idle
     }
 
     struct Next {
@@ -383,6 +546,13 @@ enum StudioFlow {
                         label: starts.count == 1 ? t("Startbild für \(f.de) erzeugen", "Generate the start image for \(f.en)")
                             : t("Startbilder für \(f.de) erzeugen", "Generate start images for \(f.en)"))
         }
+        if let s = of("sound_missing", "end_missing", "layout_missing").first {
+            let ref = sceneRef(p, s.id)
+            let label = states[s.id] == "sound_missing" ? t("Aufnahme für \(ref) wählen", "Choose the recording for \(ref)")
+                : states[s.id] == "end_missing" ? t("Endbild für \(ref) wählen", "Choose the end image for \(ref)")
+                : t("Layout-Video für \(ref) wählen", "Choose the layout video for \(ref)")
+            return Next(kind: .pick, step: 2, scenes: [s], label: label, field: states[s.id] == "sound_missing" ? "speech" : "way")
+        }
         // Takes wählen: Vorlagen von Anschlüssen zuerst, ihr Take bestimmt den Anfang der nächsten Szene
         let isSource = { (s: StudioScene) in p.scenes.contains { $0.chainFrom == s.id } }
         if let s = of("choose").sorted(by: { isSource($0) && !isSource($1) }).first {
@@ -392,6 +562,10 @@ enum StudioFlow {
         }
         if let s = of("stale").first {
             return Next(kind: .stale, step: 3, scenes: [s], label: t("\(sceneRef(p, s.id)) ist veraltet", "\(sceneRef(p, s.id)) is outdated"),
+                        note: t("ansehen", "review"), field: "state")
+        }
+        if let s = of("seam").first {
+            return Next(kind: .stale, step: 3, scenes: [s], label: t("Übergang zu \(sceneRef(p, s.id)) springt", "The seam into \(sceneRef(p, s.id)) jumps"),
                         note: t("ansehen", "review"), field: "state")
         }
         let gen = all.filter { ["ready", "start_set", "chain_wait"].contains(states[$0.id] ?? "")
@@ -417,7 +591,7 @@ enum StudioFlow {
             return Next(kind: .error, step: 3, scenes: [s], label: t("Fehler in \(sceneRef(p, s.id))", "Error in \(sceneRef(p, s.id))"),
                         note: t("ansehen", "review"), field: "state")
         }
-        let withTake = all.filter { $0.take != nil }
+        let withTake = all.filter { $0.take != nil && !spokenInVideo(p, $0) }
         let pending = withTake.filter { !inEdit(p, $0) }
         if !pending.isEmpty {
             return Next(kind: .conform, step: 4, scenes: pending,
@@ -427,6 +601,15 @@ enum StudioFlow {
         }
         if p.clips.isEmpty {
             return Next(kind: .idle, step: 4, scenes: [], label: t("Der Schnitt ist leer", "The edit is empty"), disabled: true)
+        }
+        // Der Film liegt als Entwurf im Schnitt: jetzt die Clips fertig rechnen
+        let drafts = ex.status == "running" ? [] : all.filter { StudioRemote.canFinish($0) }
+        if let first = drafts.first {
+            let size = StudioRemote.draft(first).flatMap(StudioRemote.finalSize)
+            return Next(kind: .final, step: 3, scenes: drafts,
+                        label: drafts.count == 1 ? t("Entwurf von \(sceneRef(p, first.id)) fertig rechnen", "Finalize the draft of \(sceneRef(p, first.id))")
+                            : t("\(drafts.count) Entwürfe fertig rechnen", "Finalize \(drafts.count) drafts"),
+                        note: size.map { "\($0.width) × \($0.height)" } ?? "")
         }
         if ex.status == "running" {
             let pct = Int((ex.progress * 100).rounded())
@@ -457,11 +640,14 @@ enum StudioFlow {
         let states = Dictionary(all.map { ($0.id, sceneState(c, $0).key) }, uniquingKeysWith: { a, _ in a })
         let clips = all.filter { $0.lane == "video" && $0.kind == "video" }
         let relevant = clips.filter { wayOf($0) != .text }
-        let covered = relevant.filter { $0.take != nil || $0.chainFrom != nil || $0.params["image_asset_id"]?.stringValue?.isEmpty == false }.count
+        let covered = relevant.filter { $0.take != nil || $0.chainFrom != nil || $0.params.truthy("image_asset_id") || $0.params.truthy("guide_asset_id") }.count
         let fine = all.filter { ["done", "in_edit"].contains(states[$0.id] ?? "") }.count
-        let withTake = all.filter { $0.take != nil }
+        let withTake = all.filter { $0.take != nil && !spokenInVideo(p, $0) }
         let pending = withTake.filter { !inEdit(p, $0) }.count
         let sounds = all.filter { $0.lane != "video" }.count
+        // Gezählt werden die Bildszenen: „3 von 4“ mit der Musik als vierter las sich wie ein fehlendes Video
+        let pictures = all.filter { $0.lane == "video" }
+        let finePictures = pictures.filter { ["done", "in_edit"].contains(states[$0.id] ?? "") }.count
         let edit = pending > 0 && nextKind == .conform
             ? (pending == 1 ? t("1 Clip bereit", "1 clip ready") : t("\(pending) Clips bereit", "\(pending) clips ready"))
             : !p.clips.isEmpty ? t("\(fmtLength(p.editDuration)) im Schnitt", "\(fmtLength(p.editDuration)) in the edit") : t("leer", "empty")
@@ -472,8 +658,9 @@ enum StudioFlow {
                      title: t("Der Name des Projekts; der Assistent nennt es nach der Idee.", "The project name; the assistant names it after the idea.")),
             RailStep(id: "scenes", label: t("Szenen", "Scenes"),
                      small: all.isEmpty ? t("noch keine", "none yet")
+                        : all.count == 1 ? t("1 Szene · \(fmtLength(p.compositionDuration))", "1 scene · \(fmtLength(p.compositionDuration))")
                         : t("\(all.count) Szenen · \(fmtLength(p.compositionDuration))", "\(all.count) scenes · \(fmtLength(p.compositionDuration))"),
-                     done: !all.isEmpty && all.allSatisfy { $0.take != nil || !$0.prompt.trimmingCharacters(in: .whitespaces).isEmpty },
+                     done: !all.isEmpty && all.allSatisfy { $0.take != nil || !lacksPrompt($0) },
                      title: sounds > 0 ? t("Davon \(sounds) auf den Tonbahnen (Sprecher, Musik, Klang).", "\(sounds) of them on the sound lanes (voice, music, sound).")
                         : t("Szenen der Komposition.", "Scenes of the composition.")),
             RailStep(id: "starts", label: t("Startbilder", "Start images"),
@@ -481,9 +668,13 @@ enum StudioFlow {
                      done: !all.isEmpty && covered == relevant.count,
                      title: t("Videoszenen mit Startbild, Anschluss oder fertigem Take; „Nur Text“ braucht keins.",
                               "Video scenes with a start image, a chain or a finished take; \"Text only\" needs none.")),
-            RailStep(id: "videos", label: t("Videos", "Videos"), small: t("\(fine) von \(all.count)", "\(fine) of \(all.count)"),
+            RailStep(id: "videos", label: t("Videos", "Videos"),
+                     small: pictures.isEmpty ? t("\(fine) von \(all.count)", "\(fine) of \(all.count)")
+                        : t("\(finePictures) von \(pictures.count)", "\(finePictures) of \(pictures.count)"),
                      done: !all.isEmpty && fine == all.count,
-                     title: t("Szenen mit gewähltem Take (Video, Bild und Ton).", "Scenes with a chosen take (video, image and sound).")),
+                     title: sounds > 0 ? t("Bildszenen mit gewähltem Take; erledigt, wenn auch die \(sounds) Ton-Szenen fertig sind.",
+                                           "Picture scenes with a chosen take; done when the \(sounds) sound scenes are finished too.")
+                        : t("Szenen mit gewähltem Take.", "Scenes with a chosen take.")),
             RailStep(id: "edit", label: t("Schnitt", "Edit"), small: edit, done: !p.clips.isEmpty && pending == 0,
                      title: t("„Übernehmen“ legt die gewählten Takes in den Schnitt.", "\"Conform\" puts the chosen takes into the edit.")),
             RailStep(id: "export", label: "Export", small: export, done: ex.status == "done" && ex.fresh,
@@ -512,17 +703,26 @@ enum StudioFlow {
         return w == 1920 && h == 1080 ? "youtube-1080p" : "project"
     }
 
+    /// Fehlt der Szene ein Prompt? Eine gesprochene Szene mit LongCat braucht keinen: Es zählen Startbild und Ton
+    static func lacksPrompt(_ s: StudioScene) -> Bool {
+        guard s.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return !(s.lane == "video" && s.kind == "video" && StudioRemote.features(s)?.truthy("speaking_prompt") ?? false)
+    }
+
     // MARK: Zeiten
 
-    /// Bildmodell für „Startbild erzeugen“ (wie StudioGenerator.startImageModel); nil, wenn keins geladen ist
+    /// Bildmodell für „Startbild erzeugen“ (wie StudioGenerator.submitStartImage): das der gewählten Remote-GPU, sonst das
+    /// dieses Macs; nil, wenn keins geladen ist
     static func startImageModelID(_ p: StudioProject, _ s: StudioScene) -> String? {
-        StudioGenerator.startImageModel(p, s, StudioMediaProbe.environment)
+        if let x = StudioRemote.startSeat(p, s) { return x.installed ? x.model : nil }
+        return StudioGenerator.startImageModel(p, s, StudioMediaProbe.environment)
     }
 
     /// Fehlt jedes Bildmodell für Startbilder: das, das man laden sollte (FLUX.2 Klein in der Fassung für diesen Mac)
     static func startImageNeed(_ p: StudioProject, _ s: StudioScene, _ models: [FlowModel]) -> FlowModel? {
         guard !models.isEmpty, startImageModelID(p, s) == nil else { return nil }
-        return models.first { $0.id == ModelCatalog.recommended.id }
+        if let x = StudioRemote.startSeat(p, s) { return remoteModel(x, models) }
+        return models.first { $0.id == ModelCatalog.recommended.id && $0.remote == nil }
     }
 
     /// Eine Folge von Aufträgen: Rechenzeit je Auftrag, Laden einmal je Modell. unknown zählt die ohne Zahl.

@@ -144,8 +144,8 @@ public class KleinTextEncoder: @unchecked Sendable {
     }
 
     /// Like `upsamplePrompt`, but with a caller-defined system message (NVAI-open: prompts for video and other
-    /// targets). Same generation parameters as the image upsampling.
-    public func upsamplePrompt(_ prompt: String, systemMessage: String) throws -> String {
+    /// targets). Same generation parameters as the image upsampling; `repetitionPenalty` 1 lets it repeat words on purpose.
+    public func upsamplePrompt(_ prompt: String, systemMessage: String, repetitionPenalty: Float = 1.1) throws -> String {
         guard FluxTextEncoders.shared.isKleinLoaded else {
             throw Flux2Error.modelNotLoaded("Klein text encoder not loaded")
         }
@@ -153,9 +153,11 @@ public class KleinTextEncoder: @unchecked Sendable {
             ["role": "system", "content": systemMessage],
             ["role": "user", "content": prompt],
         ]
+        var parameters = GenerateParameters.balanced
+        parameters.repetitionPenalty = repetitionPenalty
         let result = try FluxTextEncoders.shared.chatQwen3(
             messages: messages,
-            parameters: .balanced,
+            parameters: parameters,
             stream: false
         )
         return result.text.trimmingCharacters(in: .whitespacesAndNewlines)

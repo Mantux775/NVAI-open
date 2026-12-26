@@ -35,6 +35,14 @@ struct JobRecord: Sendable, Identifiable {
     var forensicTranscribe: ForensicTranscribe.Request?
     /// Ton-Forensik: „Übersetzen“ (seit 0.5.11)
     var forensicTranslate: ForensicTranslate.Request?
+    /// Rechnet auf einer Remote-GPU (seit 1.12.0): eigene Spur je Server, dieser Mac bleibt frei
+    var remote: RemoteJobRequest?
+    /// Modell, das ein Server für sich lädt (seit 1.12.0)
+    var remoteDownload: RemoteDownloadRequest?
+    /// Reine Rechenzeit auf dem Server
+    var remoteSeconds: Double?
+    /// Zwischenstand liegt noch auf dem Server: „Weiter“ macht dort weiter
+    var resumable = false
     var resultPath: String?
     var downloadModelID: String?
     /// „Prompt ausbauen“: Eingabe und Ergebnis. Der Auftrag verschwindet danach wieder.
@@ -64,6 +72,9 @@ struct JobRecord: Sendable, Identifiable {
 
     var isFinished: Bool { ["done", "error", "cancelled"].contains(status) }
 
+    /// Spur, in der er wartet: dieser Mac (nil) oder je Server rechnen und laden
+    var lane: String? { remote.map { "\($0.server)|run" } ?? remoteDownload.map { "\($0.server)|load" } }
+
     var json: [String: Any] {
         var out: [String: Any] = [
             "id": id, "kind": kind, "status": status, "progress": progress, "stage": stage,
@@ -78,6 +89,11 @@ struct JobRecord: Sendable, Identifiable {
         if let resultPath { out["result_path"] = resultPath }
         // Abschnitt nur während des Laufs; der Mac hat keinen WebSocket, die Anzeige in Phasen liest ihn hier
         if status == "running", !phase.isEmpty { out["phase"] = phase }
+        if let server = remote?.server ?? remoteDownload?.server {
+            out["remote"] = ["id": server, "name": (try? RemoteStore.shared.get(server).name) ?? params["remote"]?["name"]?.stringValue ?? ""]
+            if let remoteSeconds { out["remote_seconds"] = remoteSeconds }
+        }
+        if resumable { out["resumable"] = true }
         return out
     }
 
@@ -118,11 +134,27 @@ actor JobQueue {
     /// Die laufende FLUX.2-Rechnung. Das Paket prüft nach jedem Schritt auf Abbruch
     /// (Packages/flux-2-swift-mlx/NVAI-OPEN-CHANGES.md), ein Abbrechen wirkt also innerhalb eines Schritts.
     private var imageTask: Task<CGImage, Error>?
+    /// Spuren der Server und ihre laufenden Aufträge (seit 1.12.0)
+    private var laneWorkers: [String: Task<Void, Never>] = [:]
+    private var laneRunning: [String: String] = [:]
+    private var remoteTasks: [String: Task<RemoteJobs.Outcome, Error>] = [:]
     private var onChange: (@Sendable () -> Void)?
 
     func setOnChange(_ handler: @escaping @Sendable () -> Void) { onChange = handler }
 
-    private func changed() { onChange?() }
+    private func changed() {
+        var busy: [String: Int] = [:]
+        for j in jobs.values where !j.isFinished { if let s = j.remote?.server ?? j.remoteDownload?.server { busy[s, default: 0] += 1 } }
+        RemoteLane.set(busy)
+        let open = order.compactMap { id in jobs[id].flatMap { $0.remote != nil && !$0.isFinished ? "\(id)\($0.remote?.remoteIDs ?? [])" : nil } }
+        if open != savedRemote {
+            savedRemote = open
+            RemoteJobsFile.write(order.compactMap { jobs[$0] })
+        }
+        onChange?()
+    }
+
+    private var savedRemote: [String] = []
 
     private func update(_ id: String, _ change: (inout JobRecord) -> Void) {
         guard var job = jobs[id] else { return }
@@ -147,15 +179,15 @@ actor JobQueue {
 
     /// Der laufende Rechenauftrag; ein laufender Download steht unter currentDownloadID (wie unter Windows, seit 0.5.9).
     var currentJobID: String? {
-        guard let id = runningID, jobs[id]?.kind != "download" else { return nil }
-        return id
+        if let id = runningID, jobs[id]?.kind != "download" { return id }
+        return laneRunning.first { $0.key.hasSuffix("|run") }?.value  // sonst der Auftrag auf einem Server
     }
 
     /// Liegt das Modell wohl noch im Speicher? Nur ungefähr, ohne die Engines zu fragen (die sind während eines
     /// Auftrags belegt): Es rechnete in dieser Sitzung, und auf Macs, die ein großes Modell zur Zeit laden, war es das
     /// zuletzt benutzte. Für `cold.load` der Schätzung.
     func recentlyUsed(_ model: String) -> Bool {
-        let ran = order.compactMap { jobs[$0] }.filter { $0.startedAt != nil && $0.modelKey != nil }
+        let ran = order.compactMap { jobs[$0] }.filter { $0.startedAt != nil && $0.modelKey != nil && $0.remote == nil }
         guard let last = ran.last(where: { $0.status != "queued" }) else { return false }
         return SystemInfo.oneModelAtATime ? last.modelKey == model : ran.contains { $0.modelKey == model }
     }
@@ -165,8 +197,120 @@ actor JobQueue {
     var downloadDepth: Int { jobs.values.filter { $0.status == "queued" && $0.kind == "download" }.count }
 
     var currentDownloadID: String? {
-        guard let id = runningID, jobs[id]?.kind == "download" else { return nil }
-        return id
+        if let id = runningID, jobs[id]?.kind == "download" { return id }
+        return laneRunning.first { $0.key.hasSuffix("|load") }?.value
+    }
+
+    // MARK: Remote-GPU (seit 1.12.0)
+
+    func submitRemote(_ request: RemoteJobRequest, kind: String, params: [String: JSONValue]) -> JobRecord {
+        var job = JobRecord(id: AssetStore.newID("job"), kind: kind, status: "queued", stage: t("wartet", "queued"),
+                            params: .object(params), createdAt: Date().timeIntervalSince1970, lang: Lang.current)
+        job.remote = request
+        add(job)
+        return job
+    }
+
+    /// Ein Modell auf den Server laden; läuft es schon, derselbe Auftrag
+    func submitRemoteDownload(server: String, model: RemoteKit.Model) -> JobRecord {
+        let want = RemoteDownloadRequest(server: server, model: model.id)
+        if let same = jobs.values.first(where: { $0.remoteDownload == want && !$0.isFinished }) { return same }
+        var job = JobRecord(id: AssetStore.newID("job"), kind: "download", status: "queued", stage: t("wartet", "queued"),
+                            params: .object(["model_id": .string(model.id), "name": .string(model.name), "server_id": .string(server)]),
+                            createdAt: Date().timeIntervalSince1970, lang: Lang.current)
+        job.remoteDownload = want
+        add(job)
+        return job
+    }
+
+    /// „Weiter“ an einem abgebrochenen Auftrag, dessen Zwischenstand noch auf dem Server liegt
+    func resumeRemote(_ id: String) throws -> JobRecord {
+        guard var job = jobs[id], var r = job.remote, job.isFinished, job.resumable, !r.remoteIDs.isEmpty else {
+            throw APIError(409, t("Dieser Auftrag lässt sich nicht fortsetzen.", "This job cannot be continued."))
+        }
+        r.resume = true
+        job.remote = r
+        job.status = "queued"; job.stage = t("wartet", "queued"); job.error = nil; job.progress = 0
+        job.startedAt = nil; job.finishedAt = nil; job.cancelRequested = false; job.resumable = false
+        jobs[id] = job
+        changed()
+        startLane(job)
+        return job
+    }
+
+    /// Nach einem Neustart: Was auf einem Server noch rechnet oder fertig liegt, wird abgeholt
+    func restoreRemote() {
+        for e in RemoteJobsFile.read() where jobs[e.id] == nil && (try? RemoteStore.shared.get(e.request.server)) != nil {
+            var job = JobRecord(id: e.id, kind: e.kind, status: "queued", stage: t("wartet", "queued"), params: e.params, createdAt: e.created,
+                                lang: Lang(rawValue: e.lang) ?? .ui)
+            job.remote = e.request
+            add(job)
+        }
+    }
+
+    func resumableRemote(_ server: String) -> [String] {
+        jobs.values.filter { $0.remote?.server == server && $0.resumable }.flatMap { $0.remote?.remoteIDs ?? [] }
+    }
+
+    /// Unfertige Aufträge auf Servern (Rückfrage beim Beenden)
+    func openRemote() -> [JobRecord] { order.compactMap { jobs[$0] }.filter { $0.remote != nil && !$0.isFinished } }
+
+    private func startLane(_ job: JobRecord) {
+        guard let lane = job.lane, laneWorkers[lane] == nil else { return }
+        laneWorkers[lane] = Task { await self.drainLane(lane) }
+    }
+
+    private func drainLane(_ lane: String) async {
+        while let id = order.first(where: { jobs[$0]?.status == "queued" && jobs[$0]?.lane == lane }) {
+            laneRunning[lane] = id
+            await run(id)
+            laneRunning[lane] = nil
+            changed()
+        }
+        laneWorkers[lane] = nil
+    }
+
+    private func runRemote(_ id: String, _ request: RemoteJobRequest) async throws {
+        AppLog.info("Job \(id) started: remote GPU, \(jobs[id]?.kind ?? "")")
+        let work = Task {
+            try await RemoteJobs.run(id, request, say: { f, stage, phase in Task { await JobQueue.shared.remoteProgress(id, f, stage, phase) } },
+                                     note: { ids in await JobQueue.shared.noteRemote(id, ids) })
+        }
+        remoteTasks[id] = work
+        defer { remoteTasks[id] = nil }
+        if jobs[id]?.cancelRequested == true { work.cancel() }
+        let out = try await work.value
+        update(id) {
+            $0.assetIDs += out.assets
+            $0.remoteSeconds = out.seconds
+            $0.resumable = out.resumable
+        }
+        if let error = out.error, jobs[id]?.cancelRequested != true { throw APIError(500, error) }
+    }
+
+    private func noteRemote(_ id: String, _ ids: [String]) {
+        update(id) { $0.remote?.remoteIDs = ids; $0.remote?.resume = false }
+    }
+
+    private func remoteProgress(_ id: String, _ fraction: Double, _ stage: String, _ phase: String) {
+        guard let job = jobs[id], job.status == "running", !job.cancelRequested else { return }
+        let f = max(job.progress, min(0.99, fraction))
+        guard f != job.progress || stage != job.stage || phase != job.phase else { return }
+        update(id) { $0.progress = f; if !stage.isEmpty { $0.stage = stage }; $0.phase = phase }
+    }
+
+    private func runRemoteDownload(_ id: String, _ d: RemoteDownloadRequest) async throws {
+        guard let model = RemoteKit.shared?.model(d.model) else { throw APIError(404, t("Unbekanntes Modell: \(d.model)", "Unknown model: \(d.model)")) }
+        AppLog.info("Download \(id) started on the remote GPU: \(d.model)")
+        let work = Task { () -> RemoteJobs.Outcome in
+            try await RemoteHosts.shared.host(d.server).reach { f, s in Task { await JobQueue.shared.remoteProgress(id, 0, s, "") } }
+            try await RemoteModels.shared.download(d.server, model) { f, s in Task { await JobQueue.shared.remoteProgress(id, f, s, "") } }
+            return RemoteJobs.Outcome()
+        }
+        remoteTasks[id] = work
+        defer { remoteTasks[id] = nil }
+        if jobs[id]?.cancelRequested == true { work.cancel() }
+        _ = try await work.value
     }
 
     // MARK: Einreichen
@@ -414,6 +558,7 @@ actor JobQueue {
             jobs[oldest] = nil
         }
         changed()
+        if job.lane != nil { startLane(job); return }
         if worker == nil {
             worker = Task { await self.drain() }
         }
@@ -432,6 +577,12 @@ actor JobQueue {
                 $0.stage = t("abgebrochen", "cancelled")
                 $0.finishedAt = Date().timeIntervalSince1970
             }
+        case "running" where job.lane != nil:
+            update(id) {
+                $0.cancelRequested = true
+                $0.stage = t("bricht ab", "cancelling")
+            }
+            remoteTasks[id]?.cancel()
         case "running" where job.kind == "download":
             update(id) {
                 $0.cancelRequested = true
@@ -515,7 +666,7 @@ actor JobQueue {
 
     private func nextQueued() -> String? {
         // Downloads und Bilder in Eingangsreihenfolge – ein Modell muss geladen sein, bevor es rechnet.
-        order.first { jobs[$0]?.status == "queued" }
+        order.first { jobs[$0]?.status == "queued" && jobs[$0]?.lane == nil }
     }
 
     private func drain() async {
@@ -553,7 +704,11 @@ actor JobQueue {
             AppLog.info("Download \(id) started: \(m)")
         }
         do {
-            if let modelID = job.downloadModelID {
+            if let request = job.remote {
+                try await runRemote(id, request)
+            } else if let request = job.remoteDownload {
+                try await runRemoteDownload(id, request)
+            } else if let modelID = job.downloadModelID {
                 try await runDownload(id, modelID: modelID)
             } else if let prompt = job.expandPrompt {
                 try await runExpand(id, prompt: prompt, target: job.expandTarget ?? .image)
@@ -930,7 +1085,11 @@ actor JobQueue {
             MemoryLog.release()
         }
         update(id) {
-            $0.stage = t("baut den Prompt aus", "expanding the prompt")
+            switch target {
+            case .outline: $0.stage = t("schlägt Szenen vor", "suggesting scenes")
+            case .storyboard: $0.stage = t("schreibt das Drehbuch", "writing the storyboard")
+            default: $0.stage = t("baut den Prompt aus", "expanding the prompt")
+            }
             $0.phase = "run"
         }
         var text = try await Flux2Engine.shared.expand(prompt, model: model, target: target)
@@ -979,7 +1138,8 @@ actor JobQueue {
 
         // Outpainting: Bild auf grauem Rand als Referenz, Format = Bild plus Rand (siehe Outpaint).
         var original: CGImage?
-        if let edges = req.outpaint, let source = image {
+        if let edges = req.outpaint, let given = image {
+            let source = req.outpaintFit.map { ImageFiles.resized(given, width: $0[0], height: $0[1]) } ?? given
             let size = Outpaint.size(of: source, edges)
             guard size.width <= 2048, size.height <= 2048 else {
                 throw APIError(422, t("Erweitert wäre das Bild \(size.width) × \(size.height) px, erlaubt sind höchstens 2048.",
@@ -1096,6 +1256,7 @@ actor JobQueue {
             if let m = req.maskAssetID { meta["mask_asset_id"] = .string(m) }
             if let e = req.outpaint {
                 meta["outpaint"] = .array([e.left, e.top, e.right, e.bottom].map { .int($0) })
+                if let fit = req.outpaintFit { meta["outpaint_fit"] = .array(fit.map { .int($0) }) }
             }
             if !req.referenceAssetIDs.isEmpty { meta["reference_asset_ids"] = .array(req.referenceAssetIDs.map { .string($0) }) }
             if !req.loras.isEmpty {
@@ -1874,7 +2035,7 @@ actor JobQueue {
         let photo = try await loadImage(req.referenceAssetID, t("Foto", "Photo"))
         update(id) { $0.stage = t("sucht das Gesicht", "finding the face"); $0.phase = "prepare" }
         let image = isVideo ? try await FaceFix.frame(url, seconds: FaceFix.keySeconds) : try ImageFiles.load(url)
-        guard let face = FaceFix.detect(image).first else {
+        guard let face = FaceFix.pick(FaceFix.detect(image), left: req.left) else {
             throw APIError(422, t("Kein Gesicht gefunden.", "No face found."))
         }
         let side = FaceFix.side
@@ -1909,7 +2070,8 @@ actor JobQueue {
                                            height: max(16, Int((Double(photo.height) * scale / 16).rounded()) * 16))
         let started = Date()
         let label = t("Gesicht nachrechnen", "Recomputing the face")
-        let job = EngineJob(mode: .references([prep.soft, reference]), prompt: FaceFix.prompt, width: side, height: side,
+        let drawn = req.params["drawn"]?.boolValue ?? (FaceFix.isDrawn(req.referenceAssetID) || FaceFix.isDrawn(req.assetID))
+        let job = EngineJob(mode: .references([prep.soft, reference]), prompt: FaceFix.prompt(drawn: drawn), width: side, height: side,
                             steps: steps, guidance: guidance, seed: seed)
         let work = Task {
             try await Flux2Engine.shared.generate(job) { step, total in

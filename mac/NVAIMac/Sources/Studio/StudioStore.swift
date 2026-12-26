@@ -13,18 +13,22 @@ actor StudioStore {
     private var prefetch: (@Sendable (StudioParams, StudioProject) async -> Void)?
     /// Angaben eines Befehls ergänzen, bevor er läuft (App: der vorgelesene Text einer eigenen Stimme)
     private var rewrite: (@Sendable (StudioParams) -> StudioParams)?
+    /// Bereitet Kartenbefehle vor: Kopien aus anderen Projekten, Varianten, der Eintrag im Papierkorb (App: CardSource.expand)
+    private var expand: (@Sendable (StudioStore, String, String, StudioParams) async throws -> StudioParams)?
     /// Trägt vor dem Wählen eines Takes die fertigen Aufträge des Projekts als Takes ein (App: StudioGenerator.refresh).
     private var collectJobs: (@Sendable (StudioStore, String) async -> Void)?
 
     init(directory: URL, env: StudioEnvironment,
          prefetch: (@Sendable (StudioParams, StudioProject) async -> Void)? = nil,
          collectJobs: (@Sendable (StudioStore, String) async -> Void)? = nil,
-         rewrite: (@Sendable (StudioParams) -> StudioParams)? = nil) {
+         rewrite: (@Sendable (StudioParams) -> StudioParams)? = nil,
+         expand: (@Sendable (StudioStore, String, String, StudioParams) async throws -> StudioParams)? = nil) {
         self.directory = directory
         self.env = env
         self.prefetch = prefetch
         self.collectJobs = collectJobs
         self.rewrite = rewrite
+        self.expand = expand
     }
 
     /// Wird nach jedem Speichern gerufen (Oberfläche lädt nach, auch wenn Claude per REST geändert hat).
@@ -67,15 +71,19 @@ actor StudioStore {
 
     /// Alles, was ein Projekt nutzt (Clips, Takes, Start- und Endbilder, Referenzen, Stimmen), wie studio.used_asset_ids
     /// unter Windows: „Verlauf leeren“ und das Löschen eines Auftrags lassen es stehen (seit 0.5.10).
+    /// Dazu, was gelöschte Karten brauchen, solange sie sich wiederherstellen lassen.
     func usedAssetIDs() -> Set<String> {
-        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        var ids = Set<String>()
-        for url in files where url.pathExtension == "json" {
-            guard let data = try? Data(contentsOf: url),
-                  let p = try? JSONDecoder().decode(StudioProject.self, from: data) else { continue }
-            ids.formUnion(StudioPackage.usedAssets(p))
-        }
+        var ids = Set(projects().flatMap(StudioPackage.usedAssets))
+        for r in CardTrash.rows(directory) { if let c = r.card { ids.formUnion(StudioPackage.cardAssets(c)) } }
         return ids
+    }
+
+    /// Alle Projekte, zuletzt geänderte zuerst
+    func projects() -> [StudioProject] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        return files.filter { $0.pathExtension == "json" }.map { url -> (URL, Date) in
+            (url, (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+        }.sorted { $0.1 > $1.1 }.compactMap { url, _ in (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(StudioProject.self, from: $0) } }
     }
 
     func load(_ id: String) throws -> StudioProject {
@@ -148,7 +156,9 @@ actor StudioStore {
 
     /// Befehl ausführen, speichern, den alten Stand auf den Rückgängig-Stapel legen. Scheitert der Befehl, bleibt
     /// alles beim Alten (auch bei batch).
-    func apply(_ id: String, _ name: String, _ params: StudioParams = [:]) async throws -> (StudioProject, JSONValue) {
+    func apply(_ id: String, _ name: String, _ given: StudioParams = [:]) async throws -> (StudioProject, JSONValue) {
+        var params = StudioCommands.withoutPrepared(given)
+        if let expand { params = try await expand(self, id, name, params) }
         // Take wählen (scene.take, auch im Stapel): fertige Aufträge erst als Takes eintragen, wie _collect_jobs unter
         // Windows seit 0.5.31; sonst setzte der nächste Abgleich den neuesten Take und überschrieb diese Wahl
         if let collectJobs, Self.choosesTake(name, params), try load(id).scenes.contains(where: { !$0.jobs.isEmpty }) {
@@ -159,6 +169,7 @@ actor StudioStore {
         let before = p
         let result = try StudioCommands.apply(name, &p, rewrite?(params) ?? params, env)
         p.updatedAt = Date().timeIntervalSince1970
+        try CardTrash.follow(directory, name, params, before: before, after: p)
         try save(p)
         var stack = undoStack[id] ?? []
         stack.append(before)
@@ -226,9 +237,25 @@ actor StudioStore {
             restored.scenes[i].jobs = c.jobs
             restored.scenes[i].error = c.error
             restored.scenes[i].waitingFor = c.waitingFor
+            for k in [StudioStartRun.key, StudioStartRun.made] { restored.scenes[i].extra[k] = c.extra[k] }
             // Ein Take aus einem Auftrag nach dem gemerkten Stand gilt (seit 1.8.2, wie unter Windows): vorher blieb der alte
             // gewählt, wenn die Szene schon einen hatte, und „Übernehmen“ legte ihn in den Schnitt
             if let take = c.take, restored.scenes[i].take == nil || newTakes.contains(take) { restored.scenes[i].take = take }
+        }
+        // Charakterkarten ebenso: Rückgängig irgendeines Befehls nahm sonst alle Bilder mit, die eine Karte seit dem gemerkten
+        // Stand bekommen hatte. Ein Bild von vorher, das dort fehlt, hat ein Befehl entfernt: Es bleibt weg.
+        let cards = Dictionary(current.characters.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for i in restored.characters.indices {
+            guard let c = cards[restored.characters[i].id] else { continue }
+            let known = Set(restored.characters[i].images.map(\.id))
+            for img in c.images where !known.contains(img.id) && img.jobID != nil && (img.raw["at"]?.doubleValue ?? 0) > restored.updatedAt
+                && AssetSnapshot.shared.get(img.assetID) != nil {
+                var kept = img
+                kept.chosen = false
+                restored.characters[i].images += [kept]
+                if img.chosen { restored.characters[i].choose(kept.id, onlyIfNone: true) }
+            }
+            for k in ["jobs", "error"] { restored.characters[i].extra[k] = c.extra[k] }
         }
         restored.media.merge(current.media) { _, new in new }
         if let folder = current.folder { restored.folder = folder }

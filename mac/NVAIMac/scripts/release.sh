@@ -69,11 +69,15 @@ TS_FLAG=""
 # CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO: otherwise Xcode adds get-task-allow even in Release,
 # and Apple rejects the notarization ("requests the com.apple.security.get-task-allow
 # entitlement", measured on 2026-10-20).
+# The C++ packages keep the path of their source files for error messages (__FILE__): without the
+# home folder, so the name of the person who builds does not end up in the app.
+NO_HOME="-fmacro-prefix-map=$HOME=."
 xcodebuild -project NVAIMac.xcodeproj -scheme NVAIMac -configuration Release \
   -derivedDataPath $ROOT/dd -clonedSourcePackagesDirPath $ROOT/SourcePackages \
   -destination 'platform=macOS,arch=arm64' -skipPackagePluginValidation -skipMacroValidation ${=XCODEBUILD_EXTRA} \
   CODE_SIGN_IDENTITY="$SIGN" CODE_SIGN_STYLE=Manual ENABLE_HARDENED_RUNTIME=YES \
   CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
+  OTHER_CFLAGS="\$(inherited) $NO_HOME" OTHER_CPLUSPLUSFLAGS="\$(inherited) $NO_HOME" \
   OTHER_CODE_SIGN_FLAGS="$TS_FLAG" build > $ROOT/release-build.log 2>&1 \
   || { grep -E "error:|errSec" $ROOT/release-build.log | head -20 || true
        echo "Build failed (log: $ROOT/release-build.log)"; exit 1; }
@@ -85,12 +89,24 @@ VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" \
 rm -rf $OUT && mkdir -p $OUT/dmg
 ditto $ROOT/dd/Build/Products/Release/NVAI-open.app "$OUT/dmg/NVAI-open.app"
 
+# The debug map of a program names every source file with its full path, so with the home folder of
+# the person who builds. Function names stay (crash reports need them); then the app is signed again.
+no_home() {
+  local app=$1 bin
+  bin="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")"
+  strip -S "$bin" 2>/dev/null
+  codesign --force ${=TS_FLAG} --preserve-metadata=identifier,entitlements,flags,runtime --sign "$SIGN" "$app" 2>/dev/null
+  if grep -rqa "$HOME" "$app/Contents"; then echo "The home folder of the builder is still inside $(basename "$app")"; exit 1; fi
+}
+no_home "$OUT/dmg/NVAI-open.app"
+
 # 2) Optional: the PhotoCraft add-on app (its own build script, same identity)
 if [[ -n "$ADDON_DIR" && -x "$ADDON_DIR/build-app.sh" ]]; then
   ( cd "$ADDON_DIR" && if [[ -n "$IDENTITY" ]]; then ./build-app.sh --sign "$IDENTITY" "$OUT/addon"; else ./build-app.sh "$OUT/addon"; fi ) \
     > $OUT/addon-build.log 2>&1 || { tail -20 $OUT/addon-build.log; echo "Add-on build failed"; exit 1; }
   ADDON_APP=$(ls -d $OUT/addon/*.app | head -1)
   ditto "$ADDON_APP" "$OUT/dmg/$(basename "$ADDON_APP")"
+  no_home "$OUT/dmg/$(basename "$ADDON_APP")"
 else
   echo "Note: ADDON_DIR not set (or no build-app.sh there): DMG without the PhotoCraft add-on."
 fi
@@ -158,9 +174,15 @@ NVAI-open for Mac: Getting Started
    text or a start image. Below 16 GB that is LTX-Video 2B (about 9 GB, no sound; 2 seconds at 768 x 512 take
    about 95 seconds on an M1 with 8 GB), from 16 GB LTX-Video 13B, from 32 GB LTX-2.3 and from 64 GB LTX-2.5,
    both with sound (macOS 26.3 or later).
-9. Studio (the first tab): whole videos from scenes. Compose scenes with a prompt at the top (double-click
-   a lane), "Generate scenes" makes the clips, images and music, "Conform" puts them into the edit below,
-   where you cut, add transitions and export (YouTube, Shorts, ProRes). Projects open on Windows too.
+9. Studio (the first tab): whole videos from scenes. "✨ Assistant" plans the film from your idea; or compose
+   scenes yourself at the top (double-click a lane). "Generate scenes" makes the clips, images and music,
+   "Conform" puts them into the edit below, where you cut, add transitions and export (YouTube, Shorts, ProRes).
+   Character cards keep a person, an animal or a thing the same in every scene. Projects open on Windows too.
+10. Is your Mac too small for the big models? Under "Models" > "Remote GPU" you can register a server with an
+   NVIDIA card that you rent yourself. FLUX 3, LTX-2.5 with sound and LongCat (someone speaks your recording) then
+   compute there; your projects and results stay on this Mac. The server costs money as long as it runs: NVAI-open
+   reminds you, and you stop it with one click. Read "Important" there first: it is about privacy and the rules of
+   the provider. Without a server nothing leaves your Mac.
 
 Language: follows the system; switch under Settings > Language (the menu bar follows after a restart).
 
@@ -207,9 +229,15 @@ NVAI-open für Mac: Erste Schritte
    oder einem Startbild. Unter 16 GB ist das LTX-Video 2B (rund 9 GB, ohne Ton; 2 Sekunden in 768 x 512 dauern
    auf einem M1 mit 8 GB rund 95 Sekunden), ab 16 GB LTX-Video 13B, ab 32 GB LTX-2.3 und ab 64 GB LTX-2.5,
    beide mit Ton (ab macOS 26.3).
-9. Studio (der erste Reiter): ganze Videos aus Szenen. Oben Szenen mit Prompt anlegen (Doppelklick auf eine
-   Bahn), „Szenen erzeugen“ macht Clips, Bilder und Musik, „Übernehmen“ legt sie in den Schnitt darunter,
-   dort schneiden, Übergänge setzen und exportieren (YouTube, Shorts, ProRes). Projekte öffnen sich auch unter Windows.
+9. Studio (der erste Reiter): ganze Videos aus Szenen. „✨ Assistent“ plant den Film aus deiner Idee; oder oben
+   selbst Szenen anlegen (Doppelklick auf eine Bahn). „Szenen erzeugen“ macht Clips, Bilder und Musik, „Übernehmen“
+   legt sie in den Schnitt darunter, dort schneiden, Übergänge setzen und exportieren (YouTube, Shorts, ProRes).
+   Charakterkarten halten eine Person, ein Tier oder ein Ding in jeder Szene gleich. Projekte öffnen sich auch unter Windows.
+10. Ist dein Mac zu klein für die großen Modelle? Unter „Modelle“ > „Remote-GPU“ kannst du einen Server mit
+   NVIDIA-Karte anmelden, den du selbst mietest. FLUX 3, LTX-2.5 mit Ton und LongCat (jemand spricht deine Aufnahme)
+   rechnen dann dort, deine Projekte und Ergebnisse bleiben auf diesem Mac. Der Server kostet, solange er läuft:
+   NVAI-open erinnert dich, und du hältst ihn mit einem Klick an. Lies dort zuerst „Wichtiger Hinweis“: Da geht es um
+   Privatsphäre und die Regeln des Anbieters. Ohne Server verlässt nichts deinen Mac.
 
 Sprache: folgt dem System; umstellen unter Einstellungen > Sprache (die Menüleiste folgt nach einem Neustart).
 

@@ -61,7 +61,7 @@ The baker from a photo performs the movement of the man on the quay: she turns a
 
 LTX-2.5 and, for "Change the look" and "Take over the movement", its optional files Union-Control (0.65 GB, LTX-2
 Community License) and SDPose (2 GB, MIT). Download LTX-2.5 again under "Models"; it only fetches what is missing.
-FLUX 3 Image Klein for the first frame.
+FLUX 3 Image Klein for the first frame. On the Mac this needs a [rented server](REMOTE_GPU.md#on-the-mac).
 
 <details>
 <summary>Measured on an RTX 5060 Ti 16 GB</summary>

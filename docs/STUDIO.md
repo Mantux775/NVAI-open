@@ -807,32 +807,31 @@ cancel next to "Conform", and the same project format.
 
 ![The Studio in NVAI-open for Mac](images/studio-mac.jpg)
 
-The same as on Windows (since Mac 1.11.0): text blocks on their own tracks with presets, your own presets and animation,
-subtitles from the spoken lines with an SRT file next to the film, the project look and a look per scene, your own voices
-("My voices", recorded in the app or kept from a file), playing a clip backwards and mirroring it, music that steps back
-under speech, sliders with a number you can type, and the export bar with the remaining time.
+The same as on Windows (since Mac 1.12.2): character cards with views and variants, twelve styles with pictures, the project
+look, the assistant with "✨ Suggest the scenes", the check of new takes, the same place as in an earlier scene, text blocks
+with presets and animation, subtitles from the spoken lines with an SRT file next to the film, your own voices ("My voices"),
+playing a clip backwards and mirroring it, music that steps back under speech, versions laid on top of each other, takes in full
+view, sliders with a number you can type, and the export bar with the remaining time.
 
 What the Mac does differently:
 
-- **Models:** video scenes use the video model chosen under "Generate → Video". The Mac recommends one by memory:
-  LTX-Video 2B, from 16 GB LTX-Video 13B, from 32 GB LTX-2.3 and from 64 GB LTX-2.5 with sound. On 8 GB a clip stays
-  within 768 × 512 × 97 frames, for example 4 s at 768 × 512. Still images come from the active image model, music and
-  sound from Stable Audio 3, voice scenes from Qwen3-TTS (since Mac 0.5.3; VoiceDesign 1.7B in 4-bit, Base 0.6B in 8-bit).
-- **Chain:** starts from the last frame; carrying the last second over needs LTX-2.5 and stays on Windows.
-- **Assistant** (since Mac 0.5.6): the same seven steps, with the times for your Mac from the hardware catalog. Lines go
-  on the Voice track, and with a face from a photo the clip does not end in its start image again, so the face may
-  drift a little.
-- **Characters** (since Mac 0.5.5): the same as on Windows, with LoRAs for FLUX.2 Klein 4B. "Sound from voice scene"
-  stays in the project but has no effect: no video model on the Mac takes a given sound, so Conform lays the line on
-  the voice track as usual.
+- **Models:** on the Mac itself, video scenes use the model that fits its memory: LTX-Video 2B, from 16 GB LTX-Video 13B, from
+  32 GB LTX-2.3 and from 64 GB LTX-2.5 with sound. On 8 GB a clip stays within 768 × 512 × 97 frames, for example 4 s at
+  768 × 512. Still images come from FLUX.2 Klein or Z-Image Turbo, music and sound from Stable Audio 3, voices from Qwen3-TTS.
+- **With a [rented server](REMOTE_GPU.md#on-the-mac)** the scenes use FLUX 3, LTX-2.5 with sound and LongCat, and everything
+  that needs them works as on Windows: end image, loop, carrying the last second over, draft and final, extending a
+  picture, building it on a sketch, a pose or a photo, a person who speaks a recording, swapping something in a finished video, restoring a
+  product print, redoing a face. Every scene can still use a model of your Mac.
+- **Without a server** a chained scene starts from the last frame, and "Sound from voice scene" has no effect: Conform lays the
+  line on the voice track.
+- **Assistant:** seven ways; "Music video" and "Product with its real print" are not there yet.
 - **Your own voice:** "keep the accent" works as on Windows; "remove the accent" uses the smaller Qwen3-TTS model without
   the words of the recording, because Chatterbox runs on Windows only.
-- **Not on the Mac yet:** character sheets with several views and variants, the check of new takes, the next scene in
-  the same room, extending a picture and building it on a template, another format and the versions for social media, a
-  film cut to your own song, green screen, swapping something in a finished video, MiniMax H3.
-  A project that uses them opens on the Mac all the same, and nothing in it is lost.
-- **Export** with the Mac's own encoder: YouTube 1080p and 4K, Shorts, project format and ProRes 4444. There is no
-  lossless copy, no AV1 and no MKV master.
+- **Not on the Mac yet:** another format and the versions for social media, a film cut to your own song, green screen,
+  subtitles from a recording, aligning heads in a crossfade. A project that uses them opens on the Mac all the same, and nothing in
+  it is lost.
+- **Export** with the Mac's own encoder: YouTube 1080p and 4K, Shorts, project format and ProRes 4444. Clips from a server
+  bring a lossless copy (ProRes), and the export uses it. There is no AV1 and no MKV master.
 - **REST:** the same `/api/studio/*` as on Windows, at `http://127.0.0.1:8100`.
 - **Keys** (since Mac 1.4.0): ⌘ instead of Ctrl (⌘L links clips), ⌥-click instead of Alt-click. The preview in full
   screen (F) opens a window of its own.

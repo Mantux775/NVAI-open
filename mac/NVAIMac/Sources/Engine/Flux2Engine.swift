@@ -127,7 +127,8 @@ actor Flux2Engine {
         try await encoder.load()
         defer { encoder.unload() }
         if let system = PromptTargets.system(target) {
-            let raw = try encoder.upsamplePrompt(PromptTargets.userText(target, prompt), systemMessage: system)
+            // Szenen und Drehbuch: die Hauptfigur steht in jeder Zeile mit denselben Wörtern
+            let raw = try encoder.upsamplePrompt(PromptTargets.userText(target, prompt), systemMessage: system, repetitionPenalty: target.raw ? 1 : 1.1)
             return PromptTargets.clean(target, raw)
         }
         var text = try encoder.upsamplePrompt(prompt).trimmingCharacters(in: .whitespacesAndNewlines)

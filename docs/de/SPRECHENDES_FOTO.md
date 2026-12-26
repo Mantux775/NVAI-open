@@ -29,7 +29,8 @@ Es läuft auf jeder Grafikkarte, die NVAI-open unterstützt, NVIDIA, AMD Radeon 
 Oberkörper und Hände bewegen und die Lippen so genau wie möglich sitzen, nimm
 [LongCat-Video-Avatar](MODELLE.md#longcat-video-avatar-16-jemand-spricht-deine-aufnahme): Generieren → Video, mit dem Foto als
 Startbild und dem Satz als Aufnahme. Es braucht eine NVIDIA-Karte mit 16 GB oder eine [gemietete](REMOTE_GPU.md) und rechnete an
-4,8 Sekunden 8,5 Minuten auf einer RTX 4080 SUPER. Der Knopf dafür steht direkt unter dem Foto.
+4,8 Sekunden 8,5 Minuten auf einer RTX 4080 SUPER. Der Knopf dafür steht direkt unter dem Foto. Auf dem Mac gibt es nur LongCat,
+auf einem gemieteten Server.
 
 ## Schritt für Schritt
 

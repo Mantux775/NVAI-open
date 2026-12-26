@@ -10,6 +10,7 @@ struct NVAIApp: App {
         WindowGroup("NVAI-open") {
             ContentView()
                 .environmentObject(state)
+                .disclosureGroupStyle(FoldStyle())
                 .frame(minWidth: 980, minHeight: 660)
                 .task { await state.start() }
         }
@@ -88,8 +89,10 @@ struct ContentView: View {
             .padding(.top, 6)
             // Eine Auftragsleiste über alle Reiter (Bildschirm F) und der Hinweis, wenn anderswo etwas fertig wird
             .overlay(alignment: .bottom) { JobDockHost() }
+            RemoteIdleBar()  // ein gemieteter Server läuft und kostet, aber dort rechnet nichts mehr (seit 1.12.0)
             StatusBar()
         }
+        .overlay { StageHost() }  // Großansicht und Vergleich über dem ganzen Fenster
         .task { await UpdateCheck.shared.run() }  // neue Version auf GitHub (seit 1.4.0)
     }
 }
@@ -97,6 +100,7 @@ struct ContentView: View {
 /// Fußzeile: Server, Modell, laufender Auftrag – damit man immer sieht, was gerade passiert.
 struct StatusBar: View {
     @EnvironmentObject var state: AppState
+    @ObservedObject private var remote = RemoteCenter.shared
 
     var body: some View {
         HStack(spacing: 14) {
@@ -104,15 +108,17 @@ struct StatusBar: View {
                 .fill(serverColor)
                 .frame(width: 8, height: 8)
             Text(state.serverDescription)
-            Divider().frame(height: 12)
-            Text(t("Modell: ", "Model: ") + (Models.find(state.activeModelID)?.name ?? state.activeModelID))
+            if remote.activeID == nil {  // rechnet ein Server, sagt die Marke rechts, wo
+                Divider().frame(height: 12)
+                Text(t("Modell: ", "Model: ") + (Models.find(state.activeModelID)?.name ?? state.activeModelID))
+            }
             Spacer()
             if let job = state.runningJob {
                 ProgressView(value: job.progress).frame(width: 120)
                 Text(job.stage).lineLimit(1)
-            } else {
-                Text("\(SystemInfo.chip), \(SystemInfo.memoryGB) GB").foregroundStyle(.secondary)
             }
+            // Womit gerechnet wird, und der schnelle Wechsel zur Remote-GPU (seit 1.12.0)
+            RemoteChip()
             // Alle Aufträge mit Restzeit (seit Mac 1.0)
             JobsChip()
             // Versionsnummer wie in der Weboberfläche unter Windows (Nutzerwunsch 26.10.2026).
@@ -122,8 +128,9 @@ struct StatusBar: View {
             UpdateBadge()  // neue Version auf GitHub (seit 1.4.0)
         }
         .font(.caption)
+        .frame(height: 19)  // gleich hoch, ob ein Auftrag läuft oder nicht
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
         .background(.bar)
     }
 

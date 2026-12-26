@@ -116,18 +116,18 @@ struct StudioTimeline: View {
             }
             ForEach(p.scenes) { s in
                 SceneBlock(model: model, scene: s, project: p, height: Self.laneHeight(s.lane) - 6)
-                    .offset(x: CGFloat(model.x(s.start)), y: (l.lanes[s.lane] ?? 0) + 3)
+                    .offset(x: CGFloat(model.x(s.start)), y: (l.lanes[s.lane] ?? 0) + 3).zIndex(model.isSelected(.scene, s.id) ? 1 : 0)
             }
             ForEach(p.clips) { c in
                 if let y = l.tracks[c.track] {
                     ClipBlock(model: model, clip: c, project: p, height: Self.trackHeight(c.track) - 6, layout: l)
-                        .offset(x: CGFloat(model.x(c.start)), y: y + 3)
+                        .offset(x: CGFloat(model.x(c.start)), y: y + 3).zIndex(model.isSelected(.clip, c.id) ? 1 : 0)
                 }
             }
             ForEach(p.texts) { x in
                 if let y = l.tracks[x.track] {
                     TextBlock(model: model, x: x, project: p, height: Self.trackHeight(x.track) - 6, layout: l)
-                        .offset(x: CGFloat(model.x(x.start)), y: y + 3)
+                        .offset(x: CGFloat(model.x(x.start)), y: y + 3).zIndex(model.isSelected(.text, x.id) ? 1 : 0)
                 }
             }
             // Schnittlinie des Werkzeugs „Schneiden“ (mit Umschalt über alle Spuren); Textblöcke schneidet es nicht
@@ -135,19 +135,19 @@ struct StudioTimeline: View {
                 ForEach(model.shiftHeld ? p.tracks.filter { $0.kind != "text" }.map(\.id) : [track], id: \.self) { id in
                     if let y = l.tracks[id] {
                         Rectangle().fill(Color.white).frame(width: 1, height: Self.trackHeight(id))
-                            .offset(x: CGFloat(model.x(model.hoverTicks)), y: y).allowsHitTesting(false)
+                            .offset(x: CGFloat(model.x(model.hoverTicks)), y: y).allowsHitTesting(false).zIndex(2)
                     }
                 }
             }
             if let snap = model.snapLine {
                 Rectangle().fill(Color.white.opacity(0.9)).frame(width: 1, height: l.height)
-                    .offset(x: CGFloat(model.x(snap))).allowsHitTesting(false)
+                    .offset(x: CGFloat(model.x(snap))).allowsHitTesting(false).zIndex(2)
             }
             Rectangle().fill(Color.red).frame(width: 1.5, height: l.height)
-                .offset(x: CGFloat(model.x(model.playhead))).allowsHitTesting(false)
+                .offset(x: CGFloat(model.x(model.playhead))).allowsHitTesting(false).zIndex(2)
             if let band {
                 Rectangle().fill(Color.accentColor.opacity(0.12)).overlay(Rectangle().stroke(Color.accentColor, lineWidth: 1))
-                    .frame(width: band.width, height: band.height).offset(x: band.minX, y: band.minY).allowsHitTesting(false)
+                    .frame(width: band.width, height: band.height).offset(x: band.minX, y: band.minY).allowsHitTesting(false).zIndex(2)
             }
         }
         .frame(width: width, height: l.height, alignment: .topLeading)
@@ -294,6 +294,12 @@ struct StudioTimeline: View {
                 Button(t("Neue Szene hier", "New scene here")) { Task { await newScene(lane, kind: "audio", at: at) } }
             }
             PasteButton(model: model, at: at)
+            Divider()
+            Button(t("Szenario hier …", "Scenario here …")) {
+                model.wizardAt = Studio.seconds(at)
+                model.wizardRequest += 1
+            }
+            Divider()
             MarkerHereMenu(model: model, at: at)
         case .tracks where track?.kind == "text":
             Button(t("Textblock hier einfügen", "Add a text block here")) { Task { await model.addText(track: track?.id, at: at) } }
@@ -574,6 +580,14 @@ struct MarkerFlag: View {
 
 // MARK: - Szene
 
+/// Fläche eines Blocks in der Zeitleiste. Deckend: Liegen zwei übereinander, schien sonst der Text des unteren durch.
+struct BlockSurface: View {
+    let color: Color
+    var body: some View {
+        RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: .windowBackgroundColor)).overlay(RoundedRectangle(cornerRadius: 4).fill(color))
+    }
+}
+
 struct SceneBlock: View {
     @ObservedObject var model: StudioModel
     let scene: StudioScene
@@ -587,7 +601,7 @@ struct SceneBlock: View {
         let selected = model.isSelected(.scene, scene.id)
         let w = max(4, CGFloat(model.x(scene.duration)) + stretch)
         ZStack(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 4).fill(fill(status))
+            BlockSurface(color: fill(status))
             if status == "running" || status == "waiting" {
                 TimelineView(.animation(minimumInterval: 0.05, paused: status == "waiting")) { context in
                     Stripes(spacing: 8, phase: CGFloat(context.date.timeIntervalSinceReferenceDate * 20))
@@ -728,7 +742,7 @@ struct ClipBlock: View {
         let faded = clip.muted || (track?.isMuted ?? false) || (track?.isHidden ?? false)
         let w = max(4, CGFloat(model.x(clip.length)) - left + right)
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 4).fill((isVideo ? Color.blue : Color.teal).opacity(0.42))
+            BlockSurface(color: (isVideo ? Color.blue : Color.teal).opacity(0.42))
             if missing {
                 Stripes(spacing: 7).stroke(Color.red.opacity(0.6), lineWidth: 2).clipShape(RoundedRectangle(cornerRadius: 4))
             }
@@ -1052,7 +1066,7 @@ private struct ScrollZoom: ViewModifier {
             .onHover { hover.inside = $0 }
             .onAppear {
                 monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
-                    guard hover.inside, e.modifierFlags.contains(.command) || e.modifierFlags.contains(.control),
+                    guard hover.inside, !StageDesk.shared.isOpen, e.modifierFlags.contains(.command) || e.modifierFlags.contains(.control),
                           e.scrollingDeltaY != 0 else { return e }
                     zoom(e.hasPreciseScrollingDeltas ? pow(1.25, Double(e.scrollingDeltaY) / 12) : e.scrollingDeltaY > 0 ? 1.25 : 0.8)
                     return nil

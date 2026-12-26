@@ -194,6 +194,11 @@ existing one), then `cast_generate` role `main`, let the user choose (`ask_user_
 composes the sheet for MiniMax H3.
 Start images take the chosen views as `reference_asset_ids`. Details: [CLAUDE_CODE.md](CLAUDE_CODE.md).
 
+## On the Mac
+
+The cards work the same way there (since Mac 1.12.2). Without a [rented server](REMOTE_GPU.md#on-the-mac) FLUX.2 Klein 4B draws
+them: on a Mac mini M1 with 8 GB two main pictures took 134 s, a close-up 128 s and the view from the front 129 s.
+
 ---
 
 Music in the example: "Hanging Eleven" by echo_orbit (ccmixter.org/files/echo_orbit/65668), remix of "Hanging Eleven"

@@ -3,6 +3,9 @@ import SwiftUI
 /// Ein ladbares Modell, wie die Modellliste (`GET /api/models`) es beschreibt: für „Fehlendes an Ort und Stelle“ und den
 /// ersten Start (seit Mac 1.0, Konzept „NVAI im Fluss“). Bilder, Video, Ton, Stimme und Zusätze in einer Form.
 struct FlowModel: Identifiable, Equatable {
+    /// Remote-GPU, auf der das Modell rechnet
+    struct Place: Equatable { let id: String; let name: String }
+
     let id: String
     let name: String
     let kind: String
@@ -14,6 +17,12 @@ struct FlowModel: Identifiable, Equatable {
     let gated: Bool
     let warning: String
     let recommended: Bool
+    /// nil = rechnet auf diesem Mac
+    let remote: Place?
+    /// Nur bei Modellen eines Servers: was sie können (wie `features` unter Windows) und welche LoRAs passen
+    let family: String
+    let loraBases: [String]
+    let features: JSONValue
 
     init?(_ info: [String: Any]) {
         guard let id = info["id"] as? String, let name = info["name"] as? String else { return nil }
@@ -28,6 +37,12 @@ struct FlowModel: Identifiable, Equatable {
         gated = info["gated"] as? Bool ?? false
         warning = info["warning"] as? String ?? ""
         recommended = info["recommended"] as? Bool ?? MacRecommendations.isRecommended(id)
+        remote = (info["remote"] as? [String: Any]).flatMap { r in
+            (r["id"] as? String).map { Place(id: $0, name: r["name"] as? String ?? $0) }
+        }
+        family = remote == nil ? "" : info["family"] as? String ?? ""
+        loraBases = remote == nil ? [] : info["lora_bases"] as? [String] ?? []
+        features = remote == nil ? .object([:]) : .from(info["features"])
     }
 
     /// Ohne Klammerzusatz: „FLUX.2 Klein 4B (4 Bit)“ → „FLUX.2 Klein 4B“
@@ -38,7 +53,12 @@ struct FlowModel: Identifiable, Equatable {
 
     /// Größe, Lizenz, Ladezeit: „10,6 GB, Apache-2.0, bei 100 MBit/s rund 14 min“
     var needLine: String {
-        t("\(FlowFormat.gb(sizeGB)), \(licenseLine), bei 100 MBit/s rund \(FlowFormat.span(FlowFormat.downloadSeconds(sizeGB)))",
+        if remote != nil {  // die Verbindung eines Rechenzentrums; gemessen rund 60 MB/s
+            let span = FlowFormat.span(FlowFormat.downloadSeconds(sizeGB, mbit: 400))
+            return t("\(FlowFormat.gb(sizeGB)), \(licenseLine), lädt direkt auf den Server, rund \(span)",
+                     "\(FlowFormat.gb(sizeGB)), \(licenseLine), downloads straight to the server, about \(span)")
+        }
+        return t("\(FlowFormat.gb(sizeGB)), \(licenseLine), bei 100 MBit/s rund \(FlowFormat.span(FlowFormat.downloadSeconds(sizeGB)))",
           "\(FlowFormat.gb(sizeGB)), \(licenseLine), about \(FlowFormat.span(FlowFormat.downloadSeconds(sizeGB))) at 100 Mbit/s")
     }
 
@@ -49,6 +69,13 @@ struct FlowModel: Identifiable, Equatable {
 enum FlowCatalog {
     /// Alle Modelle wie `GET /api/models` (ohne LoRAs), in der Sprache der Oberfläche
     static func all() -> [FlowModel] { APIRouter.models(kind: nil).compactMap(FlowModel.init).filter { $0.kind != "lora" } }
+
+    /// Ein Modell dorthin laden, wo es rechnet: auf diesen Mac oder auf seinen Server
+    static func download(_ m: FlowModel) async -> JobRecord? {
+        guard let place = m.remote else { return await download(m.id) }
+        guard let x = RemoteKit.shared?.model(m.id) else { return nil }
+        return await JobQueue.shared.submitRemoteDownload(server: place.id, model: x)
+    }
 
     /// Den normalen Download-Auftrag der App für dieses Modell abschicken (wie die Karten unter „Modelle“)
     static func download(_ id: String) async -> JobRecord? {
@@ -75,9 +102,14 @@ struct ModelNeedView: View {
     /// schmal (Studio-Eigenschaften): Text darunter
     var compact = false
 
-    private var download: JobRecord? { state.jobs.first { $0.downloadModelID == model.id && !$0.isFinished } }
+    /// Der Download dieses Modells, hier oder auf seinem Server
+    private func mine(_ j: JobRecord) -> Bool {
+        model.remote.map { j.remoteDownload == RemoteDownloadRequest(server: $0.id, model: model.id) } ?? (j.downloadModelID == model.id)
+    }
+
+    private var download: JobRecord? { state.jobs.first { mine($0) && !$0.isFinished } }
     private var failed: String? {
-        guard let last = state.jobs.first(where: { $0.downloadModelID == model.id }), last.status == "error" else { return nil }
+        guard let last = state.jobs.first(where: mine), last.status == "error" else { return nil }
         return last.error
     }
 
@@ -85,7 +117,8 @@ struct ModelNeedView: View {
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
                 (Text(model.partial ? t("\(model.short) ist nur zum Teil geladen", "\(model.short) is only partly downloaded")
-                      : t("\(model.short) fehlt", "\(model.short) is missing")).bold()
+                      : model.remote.map { t("\(model.short) liegt noch nicht auf \($0.name)", "\(model.short) is not on \($0.name) yet") }
+                      ?? t("\(model.short) fehlt", "\(model.short) is missing")).bold()
                  + Text(why.isEmpty ? "" : " \(why)."))
                 Text(model.needLine + ".").foregroundStyle(.secondary)
             }
@@ -111,7 +144,7 @@ struct ModelNeedView: View {
                 HStack(spacing: 8) {
                     Button(model.partial ? t("Fortsetzen", "Resume") : t("Laden", "Download")) {
                         Task {
-                            _ = await FlowCatalog.download(model.id)
+                            _ = await FlowCatalog.download(model)
                             await state.refresh()
                         }
                     }

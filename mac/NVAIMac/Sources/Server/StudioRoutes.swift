@@ -4,42 +4,6 @@ import Foundation
 /// REST des Studios (`/api/studio/*`), Pfade und Antworten wie im Windows-Server (main.py), damit Claude und
 /// eigene Skripte auf beiden Systemen dasselbe schicken. Fehler der Befehle: 422, Unbekanntes: 404.
 enum StudioRoutes {
-    /// Gesicht nachrechnen am gewählten Take einer Szene (seit 1.1.0, wie unter Windows `studio.face_fix`): Auftrag
-    /// face_fix mit dem Originalfoto (angegeben, sonst das gemerkte der Szene, sonst ihre letzte Referenz); der Auftrag
-    /// hängt an der Szene, sein Ergebnis wird beim Abgleich ein neuer, gewählter Take (der alte bleibt).
-    static func faceFix(_ store: StudioStore, _ pid: String, sceneID: String, reference: String?) async throws
-        -> (job: String, reference: String) {
-        let p = try await StudioGenerator.shared.refresh(store, pid)
-        guard let scene = p.scenes.first(where: { $0.id == sceneID }) else {
-            throw APIError(404, t("Szene nicht gefunden: \(sceneID)", "Scene not found: \(sceneID)"))
-        }
-        guard scene.jobs.isEmpty else { throw APIError(422, t("Die Szene rechnet gerade.", "The scene is computing right now.")) }
-        guard let take = scene.take else { throw APIError(422, t("Die Szene hat noch keinen Take.", "The scene has no take yet.")) }
-        let ref = reference ?? scene.params["face_ref_asset_id"]?.stringValue
-            ?? scene.params["reference_asset_ids"]?.arrayValue?.compactMap(\.stringValue).last
-        guard let ref, await AssetStore.shared.get(ref) != nil else {
-            throw APIError(422, t("Erst ein Originalfoto der Person wählen (Referenzbild der Szene).",
-                                  "Choose an original photo of the person first (reference image of the scene)."))
-        }
-        let request = try FaceFixJobRequest.parse(.object(["asset_id": .string(take), "reference_asset_id": .string(ref),
-                                                           "project_id": .string(pid)]))
-        let job = await JobQueue.shared.submitFaceFix(request)
-        let saved = try await store.update(pid) { p in
-            guard let i = p.scenes.firstIndex(where: { $0.id == sceneID }) else { return false }
-            // Ein gleichzeitiger zweiter Aufruf hat schon einen Auftrag eingetragen (seit 1.8.2): diesen nicht anhängen
-            guard p.scenes[i].jobs.isEmpty else { return false }
-            p.scenes[i].jobs.append(job.id)
-            p.scenes[i].params["face_ref_asset_id"] = .string(ref)
-            p.scenes[i].error = nil
-            return true
-        }
-        if let s = saved.scenes.first(where: { $0.id == sceneID }), !s.jobs.contains(job.id) {
-            _ = try? await JobQueue.shared.cancel(job.id)
-            throw APIError(422, t("Die Szene rechnet gerade.", "The scene is computing right now."))
-        }
-        return (job.id, ref)
-    }
-
     static func handle(_ req: HTTPRequest, _ parts: [String]) async throws -> HTTPResponse? {
         let store = StudioStore.shared
         let path = Array(parts.dropFirst(2))  // nach "api", "studio"
@@ -107,7 +71,7 @@ enum StudioRoutes {
             case (_, 2..., "projects"):
                 return try await project(req, store, id: path[1], rest: Array(path.dropFirst(2)), summary: summary)
             default:
-                return nil
+                return try await CardRoutes.handle(req, store, path)
             }
         } catch let error as StudioError {
             return .error(error.notFound ? 404 : 422, error.message)
@@ -151,12 +115,35 @@ enum StudioRoutes {
         case ("POST", "generate"):
             // Eine leere Liste heißt wie unter Windows „alle Szenen ohne Take“ (seit 0.5.9; vorher erzeugte der Mac nichts)
             let ids = req.json?["scene_ids"]?.arrayValue?.compactMap(\.stringValue)
-            return .json(try await StudioGenerator.shared.generate(store, id, sceneIDs: ids?.isEmpty == true ? nil : ids).any)
-        case ("POST", "face-fix"):
-            let body = req.json?.objectValue ?? [:]
-            let r = try await faceFix(store, id, sceneID: body["scene_id"]?.stringValue ?? "",
-                                      reference: body["reference_asset_id"]?.stringValue)
-            return .json(["job": r.job, "reference_asset_id": r.reference])
+            // final (seit 1.12.1, wie unter Windows): aus den Entwürfen die fertigen Clips rechnen
+            return .json(try await StudioGenerator.shared.generate(store, id, sceneIDs: ids?.isEmpty == true ? nil : ids,
+                                                                   final: req.json?["final"]?.boolValue ?? false).any)
+        case ("POST", "check-takes"):
+            let r = await TakeChecker.shared.project(try await store.load(id))
+            return .json(["measured": r.measured, "flagged": r.flagged])
+        case ("POST", "scenes") where rest.count == 3 && rest[2] == "start-image":
+            // „Startbild erzeugen“ (wie unter Windows): zwei Varianten, die bessere wird von selbst das Startbild
+            let env = store.env
+            return .json(try await StudioStartRun.begin(store, id, sceneID: rest[1]) { p, s in
+                try await StudioGenerator.submitStartImage(p, s, env)
+            }.json)
+        case ("POST", "scenes") where rest.count == 3 && rest[2] == "extend":
+            // „Bild erweitern“ (wie unter Windows): Plan und Zeit mit dry, sonst der Auftrag
+            let body = req.json?.objectValue ?? [:], wish = StudioExtend.Wish(body)
+            if body["dry"]?.boolValue == true {
+                let p = try await store.load(id)
+                guard let s = p.scenes.first(where: { $0.id == rest[1] }) else { throw StudioError(t("Unbekannte Szene: \(rest[1])", "Unknown scene: \(rest[1])"), notFound: true) }
+                let plan = try StudioExtend.plan(p, s, wish), e = await StudioExtend.estimate(plan, wish)
+                return .json(["plan": plan.json.any, "estimate": ["seconds": e.seconds.map { $0 as Any } ?? NSNull(), "source": e.source]])
+            }
+            let r = try await StudioExtend.submit(store, id, sceneID: rest[1], wish)
+            return .json(["plan": r.plan.json.any, "job": r.job.json])
+        case ("POST", "characters"), ("POST", "cast"):
+            return try await CardRoutes.project(req, store, id, rest)
+        case ("POST", "face-fix"), ("POST", "video-edit"), ("POST", "text-restore"), ("POST", "upscale"):
+            // Werkzeuge am gewählten Take einer Szene (wie unter Windows)
+            guard let made = try await StudioVideoTools.handle(store, id, rest[0], req.json?.objectValue ?? [:]) else { return .error(404, rest[0]) }
+            return .json(made)
         case ("POST", "still"):
             // Standbild eines Clips an der Stelle `at` (Ticks) ins Material (seit 1.1.0, wie unter Windows)
             let body = req.json?.objectValue ?? [:]
@@ -200,12 +187,12 @@ enum StudioRoutes {
         case ("GET", "package") where rest.count == 2 && rest[1] == "info":
             let p = try await store.load(id)
             let info = StudioPackage.info(p)
-            return .json(["name": p.name, "files": info.files, "bytes": info.bytes, "master_bytes": 0])
+            return .json(["name": p.name, "files": info.files, "bytes": info.bytes, "master_bytes": info.masterBytes])
         case ("GET", "package"):
             let p = try await store.load(id)
             let out = FileManager.default.temporaryDirectory.appendingPathComponent("\(p.id)-\(Int(Date().timeIntervalSince1970)).zip")
             do {
-                try StudioPackage.build(p, to: out)
+                try StudioPackage.build(p, masters: ["1", "true"].contains(req.query["masters"]?.lowercased() ?? ""), to: out)
             } catch {
                 try? FileManager.default.removeItem(at: out)
                 throw error

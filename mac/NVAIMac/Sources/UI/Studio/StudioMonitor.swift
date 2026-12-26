@@ -180,7 +180,7 @@ struct StudioMonitor: View {
     private func installWheel() {
         removeWheel()
         wheelMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
-            guard hover.inside, e.scrollingDeltaY != 0, model.source == nil, let target = scaleTarget else { return e }
+            guard hover.inside, !StageDesk.shared.isOpen, e.scrollingDeltaY != 0, model.source == nil, let target = scaleTarget else { return e }
             let base = wheelScale ?? target.scaleAt(target.mediaAt(model.playhead - target.start))
             // je Raste 5 %, auf dem Trackpad stufenlos im selben Maß
             let step = e.hasPreciseScrollingDeltas ? pow(1.05, Double(e.scrollingDeltaY) / 12) : e.scrollingDeltaY > 0 ? 1.05 : 1 / 1.05

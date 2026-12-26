@@ -57,7 +57,7 @@ final class StudioFlip: @unchecked Sendable {
             defer { try? FileManager.default.removeItem(at: out) }
             try await Self.transform(AssetStore.shared.fileURL(record.filename), to: out, reverse: reverse, mirror: mirror)
             // Nebendateien der Quelle gehören nicht dazu (Vorschau, Untertitel, verlustfreie Kopie)
-            var meta = record.meta.filter { !["preview", "master", "subtitles", "thumb", "derived", "check"].contains($0.key) }
+            var meta = record.meta.filter { !["preview", "master", "latent", "subtitles", "thumb", "derived", "check"].contains($0.key) }
             meta["derived"] = .object(["from": .string(source), "reverse": .bool(reverse), "mirror": .bool(mirror)])
             meta["studio_project"] = .string(p.id)
             let made = try await AssetStore.shared.addDerived(file: out, from: record, suffix: (reverse ? "rev" : "") + (mirror ? "mir" : ""), meta: meta)
@@ -106,9 +106,7 @@ final class StudioFlip: @unchecked Sendable {
         let pixels = Double(width * height) * Double(rate > 0 ? rate : 24)
         let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
-            AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-                                        AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
-                                        AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
+            AVVideoColorPropertiesKey: VideoColor.tags,
             AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: max(12_000_000, Int(pixels * 0.4)),
                                               AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel]])
         video.expectsMediaDataInRealTime = false
@@ -159,7 +157,7 @@ final class StudioFlip: @unchecked Sendable {
             }
         }
         func put(_ buffer: CVPixelBuffer) throws {
-            var image = CIImage(cvPixelBuffer: buffer).oriented(orientation)
+            var image = VideoColor.image(buffer).oriented(orientation)
             image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
             if mirror { image = image.transformed(by: CGAffineTransform(scaleX: -1, y: 1).translatedBy(x: -CGFloat(width), y: 0)) }
             try sendSound(ahead: false)

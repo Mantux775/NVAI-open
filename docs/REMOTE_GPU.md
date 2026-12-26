@@ -128,6 +128,21 @@ stops, **Resume** in the history continues LTX-2.5 and Wan 2.2 videos after the 
 Please do not use the same server from two PCs at the same time: when one of them closes NVAI-open or switches away, the other
 one's job ends there too.
 
+## On the Mac
+
+NVAI-open for Mac has all of this too, in the same place and with the same buttons. Two things are different:
+
+- **NVAI-open's own job program runs on the server as well.** The Mac app is a native app without Python, so it hands over the
+  whole job: the program that computes on a Windows PC is installed next to ComfyUI, in `~/nvai-remote/app`. It listens
+  only on the server itself, answers only with a key that is new at every start, and ends by itself after 15 minutes without
+  work. When a job is done, the Mac fetches the result and deletes everything that belongs to the job there. A job that broke off and
+  can be resumed keeps its files there; once you delete it from the history, the next job tidies them up. "Unregister"
+  removes the program and the key, and the models and ComfyUI too, unless another computer uses them as well.
+- **What computes where:** on the server images and videos with sound, people who speak a recording, restoring and sharpening
+  photos, expanding a prompt, the tools for a finished video, restoring a product print, and music and sound effects once there
+  is an audio model. On your Mac: voices, editing and export, the check of new takes, audio forensics, and everything with
+  the models of your Mac, which you can still choose.
+
 ## Keep your server closed
 
 A rented server is on the internet, and people look for open ones all day. NVAI-open's own ComfyUI is not reachable from

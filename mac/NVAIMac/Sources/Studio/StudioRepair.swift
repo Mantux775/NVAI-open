@@ -115,7 +115,14 @@ enum StudioRepair {
                 out.append(Issue(id: "\(s.id):\(key)", scope: "scene", target: s.id, title: title, problem: problem, fix: fix,
                                  action: action))
             }
-            if s.lane == "video" && s.kind == "image" {
+            if let x = StudioRemote.seat(s) {
+                // rechnet auf der Remote-GPU: Was ihr Modell nicht nimmt, lässt das Programm dort selbst weg
+                if !x.installed {
+                    add("model", t("\(foreignName(x.model)) liegt noch nicht auf \(x.name).", "\(foreignName(x.model)) is not on \(x.name) yet."),
+                        t("Unter „Modelle“ → „Remote-GPU“ laden oder in der Szene ein anderes Modell wählen.",
+                          "Download it under “Models” → “Remote GPU” or choose another model in the scene."), .none)
+                }
+            } else if s.lane == "video" && s.kind == "image" {
                 if let id = s.modelID, Models.find(id) == nil {
                     let keys = imageTuning.filter { params[$0] != nil }
                     let d = dropped(keys)

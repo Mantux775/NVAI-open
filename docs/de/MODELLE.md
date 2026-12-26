@@ -1028,7 +1028,10 @@ NVAI-open für Mac rechnet mit eigenen, nativen Modellen auf Apple Silicon (MLX)
 | Qwen3.5 4B, SeedVR2 3B | „Automatisch“ beim Restaurieren; Schärfen | Automatisch rund 20 s; 1024 × 738 → 2× in 9 min |
 
 FLUX.2 Klein entfernt bei alten Fotos weniger Schäden als FLUX 3 unter Windows, und SeedVR2 3B glättet Gesichter etwas
-mehr als der 7B. Video hochskalieren mit RelayVSR gibt es nur in der Windows-Fassung.
+mehr als der 7B. Video hochskalieren mit RelayVSR braucht auf dem Mac einen gemieteten Server.
+
+Mit einem [gemieteten Server](REMOTE_GPU.md#auf-dem-mac) bietet der Mac auch die Modelle für dessen Karte an (FLUX 3, LTX-2.5,
+LongCat und weitere). In jeder Modellwahl steht der Name des Servers dabei.
 
 Eigene LoRA-Dateien (seit Mac 0.5.5): „Modelle“ → „LoRA-Datei hinzufügen“ geht wie unter Windows, für LoRAs, die für
 FLUX.2 Klein 4B gemacht sind, das einzige Mac-Modell, das LoRAs lädt. LoRAs für das 9B-Modell und das kohya-Format

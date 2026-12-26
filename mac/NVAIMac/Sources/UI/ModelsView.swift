@@ -72,7 +72,7 @@ struct ModelsView: View {
     }
 
     var body: some View {
-        ScrollView {
+        ScrollViewReader { scroll in ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 // Ganz oben und gut sichtbar (Nutzerwunsch 26.10.2026).
                 GroupBox {
@@ -95,6 +95,7 @@ struct ModelsView: View {
                     HStack(spacing: 10) { filterBar; Spacer(minLength: 8); macInfo }
                     VStack(alignment: .leading, spacing: 6) { HStack(spacing: 10) { filterBar }; macInfo }
                 }
+                RemoteSectionView().id("remote")
 
                 let videos = self.videos
                 if !videos.isEmpty {
@@ -190,6 +191,10 @@ struct ModelsView: View {
             }
             .padding(16)
         }
+        .onReceive(RemoteCenter.shared.$openSection) { n in
+            guard n > 0 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { withAnimation { scroll.scrollTo("remote", anchor: .top) } }
+        } }
         .onAppear {
             state.refreshModels()
             if recommendedOnly {  // alter Schalter: einmal in den Filter übernehmen
@@ -198,10 +203,10 @@ struct ModelsView: View {
             }
         }
         .sheet(isPresented: $state.showSearch) {
-            ModelSearchView().environmentObject(state).frame(minWidth: 760, minHeight: 560)
+            ModelSearchView().environmentObject(state).frame(minWidth: 760, minHeight: 560).solidSheet()
         }
         .sheet(item: $loraFile) { choice in
-            LoRAAddSheet(url: choice.url) { loraMessage = $0.message }.environmentObject(state)
+            LoRAAddSheet(url: choice.url) { loraMessage = $0.message }.environmentObject(state).solidSheet()
         }
     }
 

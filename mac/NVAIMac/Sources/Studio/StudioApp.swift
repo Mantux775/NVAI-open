@@ -13,7 +13,8 @@ extension StudioStore {
             do { try await StudioFlip.shared.prepare(params, p) } catch { AppLog.error("Studio flip: \(error.localizedDescription)") }
         },
         collectJobs: { store, pid in _ = try? await StudioGenerator.shared.refresh(store, pid) },
-        rewrite: VoiceLibrary.fill)
+        rewrite: VoiceLibrary.fill,
+        expand: { try await CardSource.expand($0, $1, $2, $3) })
 }
 
 extension StudioStore {
@@ -65,7 +66,7 @@ enum StudioJSON {
         out["history"] = .object(["undo": .int(history.undo), "redo": .int(history.redo)])
         var assets: [String: JSONValue] = [:]
         // dazu die Aufnahmen, aus denen Figuren ihre Stimme nehmen (Auswahl „Aufnahme“ bei den Figuren)
-        let used = Set(p.scenes.flatMap(\.takes) + p.clips.flatMap { [$0.assetID, $0.source] } + p.characters.compactMap(\.voiceAssetID))
+        let used = Set(p.scenes.flatMap(\.takes) + p.clips.flatMap { [$0.assetID, $0.source] } + p.characters.flatMap { StudioPackage.cardAssets($0) })
         for id in used {
             guard let r = AssetSnapshot.shared.get(id) else { continue }
             var a: [String: JSONValue] = ["url": .string(r.url), "kind": .string(p.media[id]?.kind ?? r.kind),
@@ -147,7 +148,17 @@ enum StudioJSON {
             .object(["id": .string(x.id), "track": .string(x.track), "text": .string(x.text),
                      "start_s": round3(Studio.seconds(x.start)), "end_s": round3(Studio.seconds(x.end))])
         }
-        let characters = JSON.parse((try? JSONEncoder().encode(p.characters)) ?? Data()) ?? .array([])
+        // Karten kompakt: gewählte Bilder je Ansicht, was gerade rechnet; ohne Prompts und Verlauf
+        let characters = JSONValue.array(p.characters.compactMap { c in
+            guard var o = JSON.parse((try? JSONEncoder().encode(c)) ?? Data())?.objectValue else { return nil }
+            for k in ["images", "jobs", "prompts"] { o[k] = nil }
+            if !c.images.isEmpty {
+                o["chosen"] = .object(Dictionary(c.images.filter(\.chosen).map { ($0.role, .string($0.assetID)) }, uniquingKeysWith: { $1 }))
+                o["images"] = .int(c.images.count)
+            }
+            if !c.cardJobs.isEmpty { o["computing"] = .array(c.cardJobs.map { .string($0.role) }) }
+            return .object(o)
+        })
         return .object(["id": .string(p.id), "name": .string(p.name),
                         "settings": (JSON.parse((try? JSONEncoder().encode(p.settings)) ?? Data()) ?? .null),
                         "folder": .null, "scenes": .array(scenes), "characters": characters, "markers": .array(markers),

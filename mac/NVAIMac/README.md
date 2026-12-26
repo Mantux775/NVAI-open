@@ -42,6 +42,22 @@ Same project format, commands and REST routes as on Windows (`Sources/Studio/`, 
 latent chain (last second carried over) stays on Windows. Voice scenes speak with Qwen3-TTS like on Windows
 (`params.voice`, `voice_from`, `voice_asset_id`, `voice_text`, `language`); a voice scene takes the length of its take.
 
+## Remote GPU
+
+A rented Linux server with an NVIDIA card computes what a Mac cannot: FLUX 3, LTX-2.5 with sound, LongCat and the other models
+of the Windows version (`Sources/Remote/`, `Sources/UI/Remote/`, REST `/api/remote…` as on Windows). The Mac stays a native
+app without Python; over SSH it puts two programs into `~/nvai-remote` on the server:
+
+- the same ComfyUI, packages, nodes and models as the Windows version, so one server serves both,
+- NVAI-open's own job program, the unchanged Python package `server/nvai` behind `Remote/serve.py`. It listens on 127.0.0.1 only,
+  answers only with a key that is new at every start, and stops by itself after 15 minutes without work.
+
+A job sends its prompt, images and sounds there; the app fetches the result and then deletes everything that belongs to the job.
+Speech, editing and export stay on the Mac. Guide for users: `docs/REMOTE_GPU.md`.
+
+`scripts/make-remote.py` packs all of it from the source into `Remote/build/` (not in the repository). Run it before the first
+build and whenever something under `server/` changed; `--check` only compares.
+
 ## Other features
 
 - **Outpainting** (`outpaint=[left, top, right, bottom]`): the Mac fills the border with a mask and puts the original
@@ -56,6 +72,7 @@ latent chain (last second carried over) stays on Windows. Voice scenes speak wit
 ## Build (this folder is the source, the build runs on a Mac)
 
 ```sh
+../../server/.venv/bin/python scripts/make-remote.py   # pack Remote/build (Windows: ..\..\server\.venv\Scripts\python.exe)
 MAC_HOST=my-mac scripts/sync.sh                     # copy the source to ~/NVAIMac, run XcodeGen
 ssh my-mac 'zsh ~/NVAIMac/scripts/build.sh'          # xcodebuild, signed ad hoc
 ```
@@ -93,5 +110,5 @@ DMG is only signed ad hoc, for internal tests. Over SSH with a locked keychain, 
 
 ## Limits
 
-- Qwen-Image and FLUX 3 do not run on the Mac; there are no native, freely licensed ports yet.
+- Qwen-Image and FLUX 3 do not run on the Mac itself; there are no native, freely licensed ports yet. They compute on a remote GPU.
 - Core ML models have a fixed size; other sizes are stretched.

@@ -71,9 +71,9 @@ struct VideoRow: View {
         let m = asset.meta
         var parts: [String] = []
         if let w = m["width"]?.intValue, let h = m["height"]?.intValue { parts.append("\(w) × \(h)") }
-        if let s = m["seconds"]?.doubleValue { parts.append("\(FlowFormat.num(s, 1)) s") }
+        if case let s = VideoTools.known(asset).seconds, s > 0 { parts.append("\(FlowFormat.num(s, 1)) s") }
         if m["image_asset_id"]?.stringValue != nil { parts.append(t("mit Startbild", "with start image")) }
-        if let d = m["duration_s"]?.doubleValue { parts.append(t("gerechnet \(Int(d)) s", "took \(Int(d)) s")) }
+        if let d = VideoTools.computed(asset) { parts.append(t("gerechnet \(Int(d)) s", "took \(Int(d)) s")) }
         if let seed = m["seed"]?.intValue { parts.append("Seed \(seed)") }
         return parts.joined(separator: " · ")
     }
@@ -93,7 +93,7 @@ struct VideoRow: View {
             Button(t("Abspielen", "Play")) { playing = true }
             AssetMenuItems(asset: asset)
         }
-        .sheet(isPresented: $playing) { VideoPlayerSheet(asset: asset) }
+        .sheet(isPresented: $playing) { VideoPlayerSheet(asset: asset).solidSheet() }
     }
 }
 

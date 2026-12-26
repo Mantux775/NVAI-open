@@ -19,7 +19,11 @@ enum APIRouter {
          "cancel_job", "outpaint", "restore", "restore_gentle", "loras", "recommended_loras", "video", "studio_cancel",
          "speech", "lora_upload", "studio_characters", "estimate", "face_fix", "studio_still", "draft_final",
          // seit 1.11.0: eigene Stimmen (/api/voices), Akzent der Aufnahme, Textspuren, Untertitel, rückwärts/spiegeln, Look
-         "my_voices", "voice_accent", "studio_text", "subtitles_track", "studio_reverse"]
+         "my_voices", "voice_accent", "studio_text", "subtitles_track", "studio_reverse",
+         // seit 1.12.0: gemieteten Server mit NVIDIA-Karte anmelden und dort rechnen (/api/remote), Abgebrochenes fortsetzen
+         "remote_gpu", "resume_job",
+         // auf dem gemieteten Server: im Video tauschen, Produktdruck wiederherstellen, Video verdoppeln
+         "video_edit", "text_restore", "video_upscale"]
             + (HelperModel.vision.installed ? ["restore_auto"] : [])
     }
 
@@ -83,9 +87,16 @@ enum APIRouter {
             }
             return captures
         }
+        // Kaputtes JSON nicht als leere Anfrage behandeln (seit 1.12.1), etwa „€“ in der falschen Kodierung aus einer Konsole
+        if ["POST", "PUT", "PATCH"].contains(req.method), req.bodyFile == nil, !req.body.isEmpty,
+           (req.headers["content-type"] ?? "").lowercased().hasPrefix("application/json"), req.json == nil {
+            return .error(422, t("Der Inhalt der Anfrage ist kein gültiges JSON (UTF-8).", "The request body is not valid JSON (UTF-8)."))
+        }
         do {
             if route("GET", "/api/version") != nil { return .json(version()) }
             if route("GET", "/api/health") != nil { return .json(await health()) }
+            await StartGate.shared.pass()  // gleich nach dem Start: erst wenn Ablage und unfertige Aufträge da sind
+            if let response = try await RemoteRoutes.handle(req, parts) { return response }
             if route("GET", "/api/models") != nil { return .json(models(kind: req.query["kind"])) }
             if route("POST", "/api/models/download") != nil { return try await download(req) }
             if route("GET", "/api/models/search") != nil { return try await search(req) }
@@ -101,12 +112,16 @@ enum APIRouter {
                 let items = req.json?["items"]?.arrayValue ?? []
                 return .json(["items": await Estimate.many(items.filter { $0.objectValue != nil }).map(\.json.any)])
             }
+            if let response = try await RemoteRoutes.only(req) { return response }
             if route("POST", "/api/generate/image") != nil {
+                let refs = req.json?["reference_asset_ids"]?.arrayValue ?? []
+                if let response = try await RemoteRoutes.maybe(req, refs.isEmpty ? ["image", "start_images"] : ["start_images", "image"]) { return response }
                 let request = try ImageJobRequest.parse(req.json)
                 try await checkProject(req.json)
                 return .json(await JobQueue.shared.submit(request).json)
             }
             if route("POST", "/api/image/restore") != nil {
+                if let response = try await RemoteRoutes.maybe(req, ["photo"]) { return response }
                 let request = try RestoreJobRequest.parse(req.json)
                 guard await AssetStore.shared.get(request.imageAssetID) != nil else {
                     throw APIError(404, t("Unbekanntes Asset: \(request.imageAssetID)", "Unknown asset: \(request.imageAssetID)"))
@@ -115,7 +130,12 @@ enum APIRouter {
                 return .json(await JobQueue.shared.submitRestore(request).json)
             }
             if route("POST", "/api/generate/face-fix") != nil {
-                // Gesicht nachrechnen (seit 1.1.0): Bild oder Video, Originalfoto als Vorlage
+                // Ein Gesicht nach dem Ton im Video neu zeichnen kann nur der Server (LTX-2.5), dafür braucht es kein Foto
+                if req.json?["method"]?.stringValue == "video" {
+                    let server = try RemoteWhere.anywhere(t("Den Mund nach dem Ton neu zeichnen", "Redrawing the mouth from the sound"))
+                    return .json(try await RemoteRoutes.generate(server, req.path, req.json?.objectValue ?? [:]).json)
+                }
+                // Gesicht nachrechnen (seit 1.1.0): Bild oder Video, Originalfoto als Vorlage; auf dem Server, wenn er gewählt ist
                 let request = try FaceFixJobRequest.parse(req.json)
                 for asset in [request.assetID, request.referenceAssetID] {
                     if await AssetStore.shared.get(asset) == nil {
@@ -123,13 +143,25 @@ enum APIRouter {
                     }
                 }
                 try await checkProject(req.json)
+                if (req.json?["model_id"]?.stringValue ?? "").isEmpty, let x = VideoTools.photoPlace() {
+                    return .json(try await RemoteRoutes.generate(x.server.id, req.path, req.json?.objectValue ?? [:]).json)
+                }
                 return .json(await JobQueue.shared.submitFaceFix(request).json)
             }
             if route("POST", "/api/prompt/expand") != nil {
                 let prompt = (req.json?["prompt"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !prompt.isEmpty else { throw APIError(422, t("prompt fehlt.", "prompt is missing.")) }
-                // Wie unter Windows `target`; der Mac kennt Bild und (seit 0.4.8) Video.
+                // Wie unter Windows `target`; der Mac kennt Bild und (seit 0.4.8) Video. Mit gewähltem Server alle Ziele, dort
+                // geschrieben (seit 1.12.1).
                 let raw = req.json?["target"]?.stringValue ?? "image"
+                if let server = RemoteStore.shared.active, server.ready, raw != "translate" {
+                    let refs = (req.json?["reference_asset_ids"]?.arrayValue ?? []).compactMap(\.stringValue)
+                    for id in refs where await AssetStore.shared.get(id) == nil { throw APIError(404, t("Referenzbild nicht gefunden: \(id)", "Reference image not found: \(id)")) }
+                    let w = req.json?["width"]?.intValue, h = req.json?["height"]?.intValue
+                    let r = try await RemoteExpand.run(server.id, prompt: prompt, target: raw, size: w.flatMap { w in h.map { (w, $0) } },
+                                                       style: req.json?["style"]?.stringValue ?? "", people: req.json?["people"]?.stringValue ?? "", references: refs)
+                    return .json(["prompt": prompt, "expanded": r.text, "target": raw, "seconds": (r.seconds * 10).rounded() / 10, "remote": server.name])
+                }
                 guard let target = PromptTarget(rawValue: raw) else {
                     throw APIError(422, t("target \(raw) gibt es auf dem Mac nicht (image, video oder translate).",
                                           "target \(raw) is not available on the Mac (image, video or translate)."))
@@ -153,11 +185,14 @@ enum APIRouter {
                 return .json(await JobQueue.shared.submitSpeech(request).json)
             }
             if route("POST", "/api/generate/audio") != nil {
+                if let response = try await RemoteRoutes.maybe(req, AudioCatalog.installed ? [] : ["music", "sfx"]) { return response }
                 let request = try AudioJobRequest.parse(req.json)
                 try await checkProject(req.json)
                 return .json(await JobQueue.shared.submitAudio(request).json)
             }
             if route("POST", "/api/generate/video") != nil {
+                let speaks = req.json?["audio_asset_id"]?.stringValue != nil && req.json?["image_asset_id"]?.stringValue != nil
+                if let response = try await RemoteRoutes.maybe(req, speaks ? ["speaking", "video"] : ["video"]) { return response }
                 let request = try VideoJobRequest.parse(req.json)
                 if let image = request.imageAssetID, await AssetStore.shared.get(image) == nil {
                     throw APIError(404, t("Unbekanntes Asset: \(image)", "Unknown asset: \(image)"))
@@ -189,6 +224,7 @@ enum APIRouter {
                 return .json(["ok": true, "job_id": job.id, "stopped": [String](), "cancelled": true,
                               "detail": t("Der Auftrag endet nach dem aktuellen Rechenschritt.", "The job ends after the current step.")])
             }
+            if let c = route("POST", "/api/jobs/:id/resume") { return .json(try await JobQueue.shared.resumeRemote(c[0]).json) }
             if let c = route("POST", "/api/jobs/:id/cancel") {
                 // Wartend sofort, Download sofort (Core ML; FLUX.2 nach der aktuellen Datei),
                 // ein laufendes Bild nach dem aktuellen Rechenschritt.
@@ -306,6 +342,8 @@ enum APIRouter {
             return .error(404, t("Nicht gefunden: \(req.method) \(req.path)", "Not found: \(req.method) \(req.path)"))
         } catch let error as APIError {
             return .error(error.status, error.detail)
+        } catch let error as RemoteError {
+            return .error(error.status, error.text)
         } catch {
             return .error(500, (error as? LocalizedError)?.errorDescription ?? String(describing: error))
         }
@@ -364,6 +402,9 @@ enum APIRouter {
             "vram_loaded": loadedList,
             "mesh_workers": [String: Any](),
             "models_dir": Settings.modelsDirectory.path,
+            "remote": RemoteStore.shared.active.map {
+                ["id": $0.id, "name": $0.name, "connected": RemoteSnapshot.shared.isConnected($0.id), "asleep": $0.asleep != nil] as [String: Any]
+            } as Any? ?? NSNull(),
         ]
     }
 
@@ -375,11 +416,23 @@ enum APIRouter {
         let audio = kind == nil || kind == "audio" ? [AudioCatalog.info] : []
         let speech = kind == nil || kind == "speech" ? [SpeechCatalog.info] : []
         let video = kind == nil || kind == "video" ? VideoCatalog.models.map(\.info) : []
-        return images + loras + audio + speech + video + HelperModel.allCases.filter { kind == nil || $0.kind == kind }.map(\.info)
+        let here = images + loras + audio + speech + video + HelperModel.allCases.filter { kind == nil || $0.kind == kind }.map(\.info)
+        // Rechnet gerade ein Server, stehen seine geladenen Modelle dabei, mit `remote` (seit 1.12.0)
+        guard let server = RemoteStore.shared.active, server.ready else { return here }
+        return here + RemoteRoutes.models(server.id).filter { ($0["installed"] as? Bool ?? false) && (kind == nil || $0["kind"] as? String == kind) }
     }
 
     static func download(_ req: HTTPRequest) async throws -> HTTPResponse {
         if let id = req.json?["model_id"]?.stringValue {
+            // auf eine Remote-GPU (`server_id`, oder ein Modell, das nur dort rechnet)
+            let server = req.json?["server_id"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+            if server != nil || (!RemoteWhere.isLocal(id) && HelperModel.find(id) == nil), let model = RemoteKit.shared?.model(id) {
+                let where_ = try server ?? RemoteWhere.anywhere("„\(model.name)“")
+                guard try RemoteStore.shared.get(where_).ready else {
+                    throw APIError(409, t("Der Server ist noch nicht eingerichtet.", "The server is not set up yet."))
+                }
+                return .json(await JobQueue.shared.submitRemoteDownload(server: where_, model: model).json)
+            }
             if let helper = HelperModel.find(id) { return .json(await JobQueue.shared.submitDownload(helper).json) }
             if let lora = LoRACatalog.find(id) {
                 if lora.uploaded { throw LoRAUploads.notDownloadable() }

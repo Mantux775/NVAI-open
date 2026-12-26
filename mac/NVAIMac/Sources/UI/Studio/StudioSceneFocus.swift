@@ -11,6 +11,9 @@ enum SceneFocus {
         case .text: return t("Nur Text", "Text only")
         case .start: return t("Startbild", "Start image")
         case .chain: return t("Anschluss", "Chain")
+        case .loop: return t("Schleife", "Loop")
+        case .ends: return t("Start und Ende", "Start and end")
+        case .layout: return t("Layout/Blocking", "Layout/Blocking")
         }
     }
 
@@ -21,7 +24,19 @@ enum SceneFocus {
                               "The clip begins with an image, so a character looks the same in every shot.")
         case .chain: return t("Beginnt mit dem Ende der Szene davor: ihr letztes Bild ist das Startbild.",
                               "Begins with the end of the scene before: its last frame is the start image.")
+        case .loop: return t("Endet wieder im Startbild. Nur mit ruhiger Kamera; Wasser und Rauch stehen dann still.",
+                             "Ends with the start image again. Only with a calm camera; water and smoke then stand still.")
+        case .ends: return t("Start- und Endbild halten Kamera und Gesicht.", "Start and end image hold camera and face.")
+        case .layout: return t("Ein grobes Layout-Video gibt Kamera und Bewegung vor, das Startbild Look und Licht.",
+                               "A rough layout video sets camera and motion, the start image look and light.")
         }
+    }
+
+    /// Anschluss: LTX-2.5 auf der Remote-GPU übernimmt die letzte Sekunde der Szene davor, die Modelle dieses Macs ihr letztes Bild
+    static func chainHint(_ s: StudioScene) -> String {
+        StudioRemote.features(s)?.truthy("extend") ?? false
+            ? t("Beginnt mit der letzten Sekunde der Szene davor; beim Übernehmen wird sie überblendet.",
+                "Begins with the last second of the scene before; it is crossfaded on conform.") : wayHint(.chain)
     }
 
     /// A, B, C … (ab dem 27. die Nummer)
@@ -145,6 +160,19 @@ struct SceneStateNote: View {
                             "Stop showing this notice for exactly this take (⌘Z brings it back)"))
                 }
             }
+        case "seam":
+            let m = TakeCheck.seam(s) ?? (0, 0), ref = StudioFlow.sceneRef(p, s.chainFrom)
+            SceneNote(text: t("Am Übergang von \(ref) springt das Bild sichtbar: \(FlowFormat.num(m.step, 1)) % Bildwechsel, \(FlowFormat.num(m.jump, 1))-mal so viel wie die übrige Bewegung im Clip. Ein neuer Take mit anderem Seed hält meist besser.",
+                              "At the seam from \(ref) the picture jumps visibly: \(FlowFormat.num(m.step, 1)) % change, \(FlowFormat.num(m.jump, 1)) times the other motion in the clip. A new take with another seed usually holds better.")) {
+                HStack {
+                    Button(withEta(t("Neu rechnen", "Render again"), eta), action: onGenerate)
+                        .buttonStyle(.borderedProminent).tint(.green).controlSize(.small)
+                    Button(t("So lassen", "Keep as is")) { update(["params": .object(["seam_keep": s.take.map(JSONValue.string) ?? .null])]) }
+                        .controlSize(.small)
+                        .help(t("Den Hinweis für genau diesen Take nicht mehr zeigen (⌘Z holt ihn zurück)",
+                                "Stop showing this notice for exactly this take (⌘Z brings it back)"))
+                }
+            }
         case "choose":
             let i = s.takes.firstIndex(of: s.take ?? "") ?? 0
             SceneNote(text: t("\(s.takes.count) Takes: unten den besten wählen; der gewählte kommt in den Schnitt.",
@@ -154,14 +182,22 @@ struct SceneStateNote: View {
                 }
                 .controlSize(.small)
             }
+        case "sound_missing":
+            SceneNote(text: t("Dieses Modell bewegt den Mund zu einer Aufnahme: unter „Was im Bild gesprochen wird“ einen Satz der Bahn „Stimme“ oder eine Aufnahme wählen.",
+                              "This model moves the mouth to a recording: choose a line of the \"Voice\" lane or a recording under \"What is spoken in the picture\".")) { EmptyView() }
+        case "end_missing":
+            SceneNote(text: t("Endbild fehlt: unten ein Bild wählen.", "The end image is missing: choose a picture below.")) { EmptyView() }
+        case "layout_missing":
+            SceneNote(text: t("Layout-Video fehlt: unten ein Video wählen.", "The layout video is missing: choose a video below.")) { EmptyView() }
         case "start_missing":
             let busy = model.startRuns[s.id]?.status == "running"
+            let text = StudioFlow.waysFor(p, s).contains(.text)
             if let need = StudioFlow.startImageNeed(p, s, state.flowModels) {
                 VStack(alignment: .leading, spacing: 6) {
                     SceneNote(text: t("Startbild fehlt, und für Startbilder ist noch kein Bildmodell geladen.",
                                       "The start image is missing, and no image model for start images is downloaded yet.")) { EmptyView() }
                     ModelNeedView(model: need, why: t("für die Startbilder", "for the start images"), compact: true)
-                    Button(t("Ohne Startbild: Nur Text", "Without a start image: text only")) { onWay(.text, nil) }.controlSize(.small)
+                    if text { Button(t("Ohne Startbild: Nur Text", "Without a start image: text only")) { onWay(.text, nil) }.controlSize(.small) }
                 }
             } else {
                 SceneNote(text: t("Startbild fehlt. Erzeugen oder ein Bild aus dem Material auf „Startbild“ ziehen.",
@@ -170,7 +206,7 @@ struct SceneStateNote: View {
                         Button(withEta(t("Startbild erzeugen", "Generate start image"), startEta)) { model.startImages([s.id]) }
                             .buttonStyle(.borderedProminent).tint(.green).controlSize(.small)
                             .disabled(busy || s.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        Button(t("Nur Text", "Text only")) { onWay(.text, nil) }.controlSize(.small)
+                        if text { Button(t("Nur Text", "Text only")) { onWay(.text, nil) }.controlSize(.small) }
                     }
                 }
             }
@@ -216,13 +252,16 @@ struct SceneDoneNote: View {
         let df = s.kind == "video" ? s.modelID.flatMap { VideoCatalog.draftFinal($0) } : nil
         let width = take?.meta["width"]?.intValue ?? s.params["width"]?.intValue ?? 0
         let draft = df != nil && width > 0 && width < df!.final.w
-        let photo = s.params["face_ref_asset_id"]?.stringValue
-            ?? s.params["reference_asset_ids"]?.arrayValue?.compactMap(\.stringValue).last
+        let who = model.project.flatMap { FacePhoto.facts($0, s) }
         let speaks = s.kind == "video" && (s.params["audio_from"]?.stringValue != nil
             || s.prompt.contains("\"") || s.prompt.contains("„") || s.prompt.contains("“"))
-        let face = photo != nil && take?.meta["face_fix"] == nil && !speaks
-        if draft || face {
+        let started = StudioRemote.draft(s)
+        // Bei mehreren Personen ist kein Foto eindeutig: Dann wählt der Nutzer unten in den Werkzeugen
+        let face = who?.photo != nil && who?.done == false && who?.talking == false && !speaks && started == nil
+        let drawn = face && model.project.map { FacePhoto.drawn($0, s) } == true
+        if draft || face || started != nil {
             VStack(alignment: .leading, spacing: 6) {
+                if let started { SceneDraftNote(model: model, s: s, draft: started) }
                 if draft, let df {
                     SceneNote(text: t("Entwurf. Passt der Take, „⇧ Final“ rechnen: \(df.final.w) × \(df.final.h), gleicher Seed.",
                                       "Draft. If the take fits, render \"⇧ Final\": \(df.final.w) × \(df.final.h), same seed."),
@@ -239,7 +278,10 @@ struct SceneDoneNote: View {
                     }
                 }
                 if face {
-                    SceneNote(text: t("Weicht das Gesicht vom Foto ab oder fehlen Pupillen: das Gesicht aus dem Originalfoto nachrechnen (neuer Take). Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.",
+                    SceneNote(text: drawn
+                              ? t("Weicht das Gesicht von der Charakterkarte ab: unten „☺ Gesicht nachrechnen“ (neuer Take, das Gesicht aus der Karte). Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.",
+                                  "If the face drifts from the character card: \"☺ Recompute face\" below (a new take, the face from the card). Only for clips without speech: the mouth and eyelids no longer move afterwards.")
+                              : t("Weicht das Gesicht vom Foto ab oder fehlen Pupillen: das Gesicht aus dem Originalfoto nachrechnen (neuer Take). Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.",
                                       "If the face drifts from the photo or pupils are missing: recompute the face from the original photo (a new take). Only for clips without speech: the mouth and eyelids no longer move afterwards."),
                               tone: .plain) {
                         Button("☺ " + t("Gesicht nachrechnen", "Recompute face")) { Task { await model.faceFix(s.id) } }
@@ -251,12 +293,41 @@ struct SceneDoneNote: View {
     }
 }
 
+/// Ein Entwurf von der Remote-GPU (seit 1.12.1): „⇧ Final“ rechnet aus ihm den fertigen Clip
+private struct SceneDraftNote: View {
+    @ObservedObject var model: StudioModel
+    let s: StudioScene
+    let draft: AssetRecord
+
+    var body: some View {
+        let size = StudioRemote.finalSize(draft).map { "\($0.width) × \($0.height)" } ?? ""
+        let name = RemoteKit.shared?.model(draft.modelID)?.name ?? draft.modelID
+        if StudioRemote.canFinish(s) {
+            SceneNote(text: t("Entwurf: Bewegung, Kamera und Ton sind schon die des fertigen Clips; Gesichter und Feines werden erst im Final scharf. Passt er: derselbe Clip in \(size).",
+                              "Draft: motion, camera and sound are already those of the finished clip; faces and fine detail only become sharp in the final. If it fits: the same clip at \(size)."),
+                      tone: .info) {
+                let eta = FlowFormat.eta(StudioRemote.finalEstimate(s)?.seconds)
+                Button("⇧ Final" + (eta.isEmpty ? "" : " · \(eta)")) { Task { await model.generate([s.id], final: true) } }
+                    .controlSize(.small)
+                    .help(t("Rechnet dort weiter, wo der Entwurf aufgehört hat: gleicher Seed, gleiche Bewegung",
+                            "Continues where the draft stopped: same seed, same motion"))
+            }
+        } else {
+            SceneNote(text: t("Entwurf. Zum Fertigrechnen muss \(name) auf einer angemeldeten Remote-GPU liegen.",
+                              "Draft. To finish it, \(name) must be on a registered remote GPU."), tone: .plain) { EmptyView() }
+        }
+    }
+}
+
 /// Modell der Szene: Chip „LTX-Video 2B · bereit“ mit Länge und Format, oder das fehlende Modell zum Laden
 struct SceneModelLine: View {
     @EnvironmentObject var state: AppState
+    @ObservedObject private var center = RemoteCenter.shared
     let p: StudioProject
     let s: StudioScene
     let onPick: (String) -> Void
+    /// Das feste Modell der Szene lösen: Sie folgt dann „Wo rechnen?“
+    var onFollow: (() -> Void)?
     /// Modell wechseln (öffnet „Feineinstellung“ mit der Auswahl)
     let onModelClick: () -> Void
 
@@ -274,7 +345,14 @@ struct SceneModelLine: View {
                 }
                 .buttonStyle(.plain)
                 .help(t("Modell wechseln (unter „Feineinstellung“)", "Change the model (under \"Fine tuning\")"))
+                RemoteTag(name: StudioRemote.seat(s)?.name)
                 Text(StudioFlow.sceneFacts(p, s, state.flowModels)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            if let line = StudioRemote.note(s, uses: m.id) { Text(line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            if let onFollow, let server = center.active?.server, StudioRemote.pinnedHere(p).contains(where: { $0.id == s.id }) {
+                Button(t("Lieber auf \(server.name) rechnen", "Compute on \(server.name) instead"), action: onFollow).controlSize(.small)
+                    .help(t("Diese Szene hat ein Modell dieses Macs fest gewählt. Danach folgt sie „Wo rechnen?“ unten rechts in der Statusleiste.",
+                            "This scene has a model of this Mac fixed. Afterwards it follows \"Where to compute?\" at the bottom right in the status bar."))
             }
         }
     }
@@ -284,6 +362,7 @@ struct SceneModelLine: View {
 /// festhalten“. Genaue Werte (Stärke, Seed als Zahl) stehen unter „Feineinstellung“.
 struct SceneToggles: View {
     @EnvironmentObject var state: AppState
+    let p: StudioProject
     let s: StudioScene
     let update: (StudioParams) -> Void
 
@@ -296,6 +375,17 @@ struct SceneToggles: View {
     }
 
     var body: some View {
+        if let seat = StudioRemote.seat(s) {
+            // Auf der Remote-GPU: was das Modell dort kann (Entwurf, DFR, Zeitlupe, LoRAs …)
+            let it = seedItem
+            SceneServerToggles(p: p, s: s, seat: seat, update: update,
+                               seed: AnyView(FlowToggle(label: it.label, on: it.on, help: it.help, action: it.action)))
+        } else {
+            local
+        }
+    }
+
+    private var local: some View {
         let model = StudioFlow.sceneModel(s, state.flowModels)
         let params = s.params
         let loras = params["loras"]?.arrayValue ?? []
@@ -318,8 +408,18 @@ struct SceneToggles: View {
                                   }))
             }
         }
-        let seed = params["seed"].flatMap { $0.isNull ? nil : $0.intValue }
-        items.append(Item(id: "seed", label: t("Seed festhalten", "Keep the seed"), on: seed != nil,
+        items.append(seedItem)
+        return VStack(alignment: .leading, spacing: 5) {
+            FlowLabel(text: t("Was \(model?.short ?? t("das Modell", "the model")) dazu kann", "What \(model?.short ?? "the model") adds"))
+            FlowWrap(spacing: 6) {
+                ForEach(items) { it in FlowToggle(label: it.label, on: it.on, help: it.help, action: it.action) }
+            }
+        }
+    }
+
+    private var seedItem: Item {
+        let seed = s.params["seed"].flatMap { $0.isNull ? nil : $0.intValue }
+        return Item(id: "seed", label: t("Seed festhalten", "Keep the seed"), on: seed != nil,
                           help: seed.map { t("Seed \($0): „Neu erzeugen“ rechnet mit demselben Zufall", "Seed \($0): \"Generate again\" uses the same randomness") }
                             ?? t("Den Seed des gewählten Takes behalten, um nur den Prompt zu ändern", "Keep the seed of the chosen take to change only the prompt"),
                           action: {
@@ -329,24 +429,7 @@ struct SceneToggles: View {
                                   let fromTake = s.take.flatMap { AssetSnapshot.shared.get($0)?.meta["seed"]?.intValue }
                                   update(["params": .object(["seed": .int(fromTake ?? Int.random(in: 0..<2_147_483_648))])])
                               }
-                          }))
-        return VStack(alignment: .leading, spacing: 5) {
-            FlowLabel(text: t("Was \(model?.short ?? t("das Modell", "the model")) dazu kann", "What \(model?.short ?? "the model") adds"))
-            FlowWrap(spacing: 6) {
-                ForEach(items) { it in
-                    Button(action: it.action) {
-                        Text(it.label).font(.caption).lineLimit(1)
-                            .padding(.horizontal, 9).padding(.vertical, 3)
-                            .background(it.on ? Color.green.opacity(0.12) : Color.clear, in: Capsule())
-                            .overlay(Capsule().stroke(it.on ? Color.green.opacity(0.8) : Color.secondary.opacity(0.4)))
-                            .foregroundStyle(it.on ? Color.green : Color.primary)
-                    }
-                    .buttonStyle(.plain)
-                    .help(it.help)
-                    .accessibilityAddTraits(it.on ? .isSelected : [])
-                }
-            }
-        }
+                          })
     }
 }
 
@@ -392,45 +475,123 @@ struct SceneTakes: View {
     @ObservedObject var model: StudioModel
     let s: StudioScene
     let attention: Bool
+    @State private var checking = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            FlowLabel(text: t("Takes (\(s.takes.count))", "Takes (\(s.takes.count))"))
+            HStack(spacing: 6) {
+                FlowLabel(text: t("Takes (\(s.takes.count))", "Takes (\(s.takes.count))"))
+                Spacer(minLength: 0)
+                if !s.takes.isEmpty {
+                    Button("⛶ " + t("Vollbild", "Full screen")) { large(s.take.flatMap(s.takes.firstIndex) ?? 0) }
+                        .help(t("Takes groß ansehen, mit Ton, und zwischen ihnen blättern (auch: Doppelklick auf einen Take)",
+                                "View the takes large, with sound, and page between them (also: double-click a take)"))
+                    CompareButton(assets: s.takes.compactMap(AssetSnapshot.shared.get), title: StudioFlow.sceneTitle(s),
+                                  label: { [takes = s.takes] r, _ in t("Take", "Take") + " " + SceneFocus.takeLetter(takes.firstIndex(of: r.id) ?? 0) },
+                                  chosen: { [id = s.id] in Self.scene(id)?.take.map { [$0] } ?? [] },
+                                  chooseLabel: t("Diesen Take wählen", "Choose this take"), choose: pick)
+                    if s.kind == "image", s.lane == "video", let take = s.take {
+                        Button { model.extending = .init(scene: s.id, asset: take) } label: {
+                            Label(t("Erweitern", "Extend picture"), systemImage: "arrow.up.left.and.arrow.down.right")
+                        }
+                        .disabled(!s.jobs.isEmpty)
+                            .help(t("Das gewählte Bild über seine Ränder hinaus weitermalen, bis es das Format des Projekts füllt. Das Ergebnis wird ein neuer Take, der jetzige bleibt.",
+                                    "Paint the chosen picture beyond its edges until it fills the project format. The result becomes a new take, the current one stays."))
+                    }
+                }
+            }
+            .controlSize(.small)
             if s.takes.isEmpty {
                 Text(t("Noch keiner. Erzeugen oder ein Material auf die Szene ziehen.", "None yet. Generate, or drag an asset onto the scene."))
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 86), spacing: 6)], spacing: 6) {
                     ForEach(Array(s.takes.enumerated()), id: \.element) { i, take in
-                        Button {
-                            Task {
-                                await model.batch([("scene.take", ["id": .string(s.id), "asset_id": .string(take)]),
-                                                   ("scene.update", ["id": .string(s.id), "params": .object(["take_ok": .string(take)])])])
-                            }
-                        } label: {
-                            VStack(spacing: 2) {
-                                ZStack {
-                                    if s.lane == "video" {
-                                        StudioThumb(assetID: take, symbol: s.kind == "image" ? "photo" : "film")
-                                    } else {
-                                        ZStack { Color.gray.opacity(0.2); Text("♪").font(.title3) }
-                                    }
-                                }
-                                .aspectRatio(16 / 9, contentMode: .fit)
-                                .clipShape(RoundedRectangle(cornerRadius: 4))
-                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(take == s.take ? Color.green : .clear, lineWidth: 2))
-                                Text(SceneFocus.takeLetter(i) + (take == s.take ? " · " + t("gewählt", "chosen") : ""))
-                                    .font(.caption2).foregroundStyle(take == s.take ? .primary : .secondary)
-                            }
+                        VStack(spacing: 2) {
+                            PickTile(assetID: take, symbol: s.lane != "video" ? "waveform" : s.kind == "image" ? "photo" : "film", chosen: take == s.take,
+                                     help: help(take)) { pick(take) } zoom: { large(i) }
+                                .overlay(alignment: .bottomTrailing) { TakeMark(id: take) }
+                            Text(SceneFocus.takeLetter(i) + (take == s.take ? " · " + t("gewählt", "chosen") : ""))
+                                .font(.caption2).foregroundStyle(take == s.take ? .primary : .secondary)
                         }
-                        .buttonStyle(.plain)
-                        .help(take == s.take ? t("Gewählt. Klick bestätigt die Wahl.", "Chosen. Click to confirm the choice.")
-                              : AssetSnapshot.shared.get(take).map { StudioMaterial.label($0) } ?? take)
                     }
+                }
+                if let take = s.take { TakeLines(id: take) }
+                if s.takes.contains(where: { AssetSnapshot.shared.get($0).map { StudioMaterial.isVideo($0) && !TakeCheck.measured($0) } ?? false }) {
+                    Button(checking ? t("Prüft …", "Checking …") : t("Takes prüfen", "Check takes"), action: check)
+                        .controlSize(.small).disabled(checking)
+                        .help(t("Misst Bewegung und Gesichtsgröße der Takes ohne Prüfung (neue prüft das Studio gleich nach dem Erzeugen)",
+                                "Measures motion and face size of the takes without a check (new ones are checked right after generating)"))
                 }
             }
         }
         .padding(attention ? 6 : 0)
         .overlay(RoundedRectangle(cornerRadius: 7).stroke(attention ? Color.blue.opacity(0.7) : .clear, lineWidth: 1.5))
+    }
+
+    private static func scene(_ id: String) -> StudioScene? { StudioModel.shared.project?.scenes.first { $0.id == id } }
+
+    private func help(_ take: String) -> String {
+        let head = take == s.take ? t("Gewählt. Klick bestätigt die Wahl.", "Chosen. Click to confirm the choice.")
+            : AssetSnapshot.shared.get(take).map { StudioMaterial.label($0) } ?? take
+        return ([head] + TakeCheck.lines(take).map { ($0.warn ? "⚠ " : "ⓘ ") + $0.text }).joined(separator: "\n")
+    }
+
+    private func check() {
+        guard let p = model.project else { return }
+        checking = true
+        Task {
+            _ = await TakeChecker.shared.project(p)
+            checking = false
+        }
+    }
+
+    private func pick(_ take: String) {
+        Task {
+            await model.batch([("scene.take", ["id": .string(s.id), "asset_id": .string(take)]),
+                               ("scene.update", ["id": .string(s.id), "params": .object(["take_ok": .string(take)])])])
+        }
+    }
+
+    /// Alle Takes nacheinander über dem ganzen Fenster; einer, der dazukommt, reiht sich ein
+    private func large(_ i: Int) {
+        let id = s.id
+        StageDesk.shared.show = .init(
+            ids: { Self.scene(id)?.takes ?? [] }, start: i, chosen: { Self.scene(id)?.take.map { [$0] } ?? [] },
+            unconfirmed: { StudioModel.shared.project.map { p in Self.scene(id).map { StudioFlow.needsChoice(p, $0) } ?? false } ?? false },
+            heading: { i, _ in t("Take", "Take") + " " + SceneFocus.takeLetter(i) }, lines: TakeCheck.lines,
+            pickLabel: t("Diesen Take wählen", "Choose this take"), pick: pick)
+    }
+}
+
+/// Ergebnis des Prüfschritts auf der Kachel
+struct TakeMark: View {
+    let id: String
+
+    var body: some View {
+        if let m = TakeCheck.mark(id) {
+            Text(m.text).font(.caption2.weight(.semibold)).foregroundStyle(m.warn ? Color.orange : .white)
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .background(.black.opacity(0.65), in: Capsule())
+                .padding(3).allowsHitTesting(false)
+        }
+    }
+}
+
+/// Dasselbe als Sätze unter den Takes
+struct TakeLines: View {
+    let id: String
+
+    var body: some View {
+        let lines = TakeCheck.lines(id)
+        if !lines.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(lines, id: \.text) { l in
+                    Text((l.warn ? "⚠ " : "ⓘ ") + l.text).foregroundStyle(l.warn ? Color.orange : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .font(.caption)
+        }
     }
 }

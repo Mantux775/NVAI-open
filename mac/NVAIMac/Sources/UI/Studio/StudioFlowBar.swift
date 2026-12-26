@@ -53,6 +53,7 @@ struct StudioFlowBar: View {
                 railView(rail, now: next.step)
                 nextButton(c, next)
             }
+            StudioPinnedNote(model: model, project: c.p)
             if cardsOpen || scenes.isEmpty {
                 ScrollView(.horizontal, showsIndicators: true) {
                     HStack(alignment: .top, spacing: 8) {
@@ -103,6 +104,8 @@ struct StudioFlowBar: View {
             let sum = StudioFlow.sumEstimates(StudioFlow.sceneEstimates(next.scenes, model.estimates, state.flowModels))
             guard let s = sum.seconds else { return "" }
             return sum.unknown > 0 ? FlowFormat.eta(s) + " +" : FlowFormat.eta(s)
+        case .final:
+            return FlowFormat.eta(StudioFlow.sumEstimates(next.scenes.map(StudioRemote.finalEstimate)).seconds)
         case .start:
             let sum = StudioFlow.sumEstimates(next.scenes.map { model.startEstimates[$0.id] })
             return FlowFormat.eta(sum.seconds)
@@ -217,7 +220,10 @@ struct StudioSceneCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: "\(StudioFlow.sceneNum(project, scene.id)) · \(StudioFlow.sceneTitle(scene))")
                     .font(.caption.weight(.semibold)).lineLimit(1)
-                FlowChip(text: state.label, tone: state.tone)
+                HStack(spacing: 4) {
+                    FlowChip(text: state.label, tone: state.tone)
+                    if let seat = StudioRemote.seat(scene) { RemoteTag(name: seat.name, short: true) }
+                }
             }
             .padding(6)
         }

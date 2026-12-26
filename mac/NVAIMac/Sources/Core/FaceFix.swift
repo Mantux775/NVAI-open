@@ -11,6 +11,8 @@ struct FaceFixJobRequest: Sendable {
     var referenceAssetID: String
     var modelID: String
     var seed: UInt64?
+    /// Welches Gesicht im Bild, von links gezählt (0 = ganz links); nil = das größte
+    var left: Int?
     var params: JSONValue
     var lang: Lang = Lang.current
 
@@ -27,7 +29,11 @@ struct FaceFixJobRequest: Sendable {
         let model = json?["model_id"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } ?? fallback
         var seed: UInt64?
         if let s = json?["seed"]?.doubleValue, s >= 0 { seed = UInt64(s) }
-        return FaceFixJobRequest(assetID: asset, referenceAssetID: ref, modelID: model, seed: seed,
+        let left = json?["face_from_left"]?.intValue
+        guard (0 ... 19).contains(left ?? 0) else {
+            throw APIError(422, t("face_from_left zählt die Gesichter von links, 0 ist ganz links.", "face_from_left counts the faces from the left; 0 is the leftmost."))
+        }
+        return FaceFixJobRequest(assetID: asset, referenceAssetID: ref, modelID: model, seed: seed, left: left,
                                  params: json ?? .object([:]))
     }
 }
@@ -61,6 +67,23 @@ enum FaceFix {
         + "the same direction as in the first image. The same expression as in the first image, the mouth as in the "
         + "first image. Photorealistic, natural skin texture."
 
+    /// Gezeichnet oder animiert? Bild einer Charakterkarte mit so einem Stil, sonst ein Prompt, der so anfängt (der Stil steht vorn)
+    static func isDrawn(_ id: String?) -> Bool {
+        guard let a = id.flatMap({ AssetSnapshot.shared.get($0) }) else { return false }
+        if a.meta["cast"]?["drawn"]?.boolValue == true { return true }
+        let lead = String(a.prompt.prefix(200))
+        return Rx.cached(#"\b(3d[- ]anim|animated|animation|cartoon|anime|illustrat|painting|painted|watercolou?r|clay|stop[- ]motion"#
+            + #"|comic|puppet|paper[- ]cut|pixel art|low[- ]poly|cel[- ]shad)"#).found(lead) && !Rx.cached(#"\bphoto"#).found(lead)
+    }
+
+    /// Gezeichnete Figur (Karte mit Stil oder LoRA): „Photorealistic“ machte aus ihr einen Menschen
+    static func prompt(drawn: Bool) -> String {
+        guard drawn else { return prompt }
+        return prompt.replacingOccurrences(of: "Photorealistic, natural skin texture.",
+                                           with: "Exactly the same art style as the first image: the same rendering technique, lines, colors and shading, the "
+                                               + "face drawn like the face in the second image.")
+    }
+
     /// Ausschnittgröße für FLUX.2 Klein: 768 auf Macs bis 16 GB, sonst 1024 (wie unter Windows).
     static var side: Int { SystemInfo.memoryGB <= 16 ? 768 : 1024 }
     static let keySeconds = 0.5
@@ -70,6 +93,12 @@ enum FaceFix {
     // MARK: Gesichter
 
     /// Gesichter (Apple Vision), größtes zuerst.
+    /// Das gemeinte Gesicht: von links gezählt, sonst das größte
+    static func pick(_ faces: [Box], left: Int?) -> Box? {
+        guard let left, !faces.isEmpty else { return faces.first }
+        return faces.sorted { $0.cx < $1.cx }[min(left, faces.count - 1)]
+    }
+
     static func detect(_ image: CGImage) -> [Box] {
         let request = VNDetectFaceRectanglesRequest()
         try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
@@ -217,12 +246,19 @@ enum FaceFix {
     // MARK: Video
 
     /// Bild eines Videos zur Zeit `seconds` (Schlüsselbild).
-    static func frame(_ url: URL, seconds: Double) async throws -> CGImage {
-        let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+    /// `slack`: so weit davor darf es liegen, wenn es genau dort keins gibt (Ton länger als das Bild)
+    static func frame(_ url: URL, seconds: Double, slack: Double = 0) async throws -> CGImage {
+        let asset = AVURLAsset(url: url)
+        let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
         gen.requestedTimeToleranceBefore = .zero
+        var seconds = seconds
+        // Hinter dem Ende gibt es auch mit Spielraum kein Bild
+        if slack > 0, let end = try? await asset.load(.duration).seconds, end > 0 { seconds = min(seconds, max(0, end - 0.001)) }
+        if slack > 0, let exact = try? await gen.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image { return VideoColor.still(exact) }
+        gen.requestedTimeToleranceBefore = CMTime(seconds: slack, preferredTimescale: 600)
         gen.requestedTimeToleranceAfter = .zero
-        return try await gen.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image
+        return VideoColor.still(try await gen.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image)
     }
 
     struct VideoInfo: Sendable { var frames: Int, misses: Int, width: Int, height: Int, fps: Double }
@@ -291,7 +327,7 @@ enum FaceFix {
         try? FileManager.default.removeItem(at: out)
         let writer = try AVAssetWriter(outputURL: out, fileType: .mp4)
         let videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height, AVVideoColorPropertiesKey: VideoColor.tags,
             AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: max(8_000_000, width * height * 16)],
         ])
         videoIn.expectsMediaDataInRealTime = false
@@ -330,7 +366,7 @@ enum FaceFix {
             try Task.checkCancellation()  // „Abbrechen“ (seit 1.8.2)
             guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
             let time = CMSampleBufferGetPresentationTimeStamp(sample)
-            guard var image = ci.createCGImage(CIImage(cvPixelBuffer: buffer), from: rect) else { continue }
+            guard var image = ci.createCGImage(VideoColor.image(buffer), from: rect, format: .RGBA8, colorSpace: VideoColor.sRGB) else { continue }
             if i < smooth.count, let f = smooth[i] {
                 let s = f.w / keyFace.w
                 let side = Double(box.side) * s
@@ -348,7 +384,7 @@ enum FaceFix {
             var target: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &target)
             guard let target else { continue }
-            ci.render(CIImage(cgImage: image), to: target)
+            ci.render(CIImage(cgImage: image), to: target, bounds: rect, colorSpace: VideoColor.sRGB)
             while !videoIn.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 2_000_000) }
             adaptor.append(target, withPresentationTime: time)
             i += 1

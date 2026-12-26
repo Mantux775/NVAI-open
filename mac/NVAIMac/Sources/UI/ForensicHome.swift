@@ -352,7 +352,7 @@ struct ForensicHome: View {
         .onAppear { store.refresh() }
         .onReceive(state.$jobs) { store.jobsChanged($0) }
         .sheet(item: $store.draft) { draft in
-            NewCaseSheet(draft: draft) { store.create($0) } cancel: { store.draft = nil }
+            NewCaseSheet(draft: draft) { store.create($0) } cancel: { store.draft = nil }.solidSheet()
         }
     }
 }

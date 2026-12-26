@@ -10,6 +10,9 @@ import SwiftUI
 struct GenerateView: View {
     @EnvironmentObject var state: AppState
     @ObservedObject private var flow = FlowJobs.shared
+    @ObservedObject private var center = RemoteCenter.shared
+    @StateObject private var remote = RemoteDraft()
+    @State private var switching: String?
 
     @State private var prompt = ""
     @State private var sizeIndex = 0
@@ -60,6 +63,10 @@ struct GenerateView: View {
     @State private var preview: AssetRecord?
 
     enum FormMode: Hashable { case generate, restore, audio, speech, video }
+    /// Charakterblätter statt eines Formulars
+    @State private var castOpen = false
+    /// Karten im Bild („Figuren aus dem Projekt“)
+    @ObservedObject private var castDraft = CastDraft.shared
 
     /// Musik und Klänge (seit 0.4.7, Stable Audio 3 Medium).
     @State private var audioPrompt = ""
@@ -93,6 +100,7 @@ struct GenerateView: View {
     @State private var nextEstimates: [String: JobEstimate] = [:]
     @State private var nextNeed: NextNeed?
     @State private var studioNote: String?
+    @StateObject private var tools = ResultTools()
     @FocusState private var promptFocused: Bool
 
     /// Was der rechte Teil über den laufenden Auftrag weiß (Titel, Modell für „Modell lädt“, Schätzung)
@@ -116,6 +124,25 @@ struct GenerateView: View {
         ModelCatalog.flux2Sizes.map { ($0["label"] as? String ?? "", $0["w"] as? Int ?? 1024, $0["h"] as? Int ?? 1024) }
     }
 
+    /// Rechnet diese Aufgabe auf der Remote-GPU? Sprache immer hier, Ton nur dort, wenn dieser Mac kein Tonmodell hat
+    private var there: (server: RemoteServer, mode: MakerMode)? {
+        guard let s = center.active?.server, s.ready else { return nil }
+        let mode: MakerMode
+        switch formMode {
+        case .generate: mode = .image
+        case .video: mode = .video
+        case .restore: mode = .restore
+        case .audio:
+            guard !remote.models(.sound, on: s.id, state.flowModels).isEmpty else { return nil }
+            mode = .sound
+        case .speech: return nil
+        }
+        return remote.here.contains(mode) ? nil : (s, mode)
+    }
+
+    private var remoteModel: FlowModel? { there.flatMap { remote.model($0.mode, on: $0.server.id, state.flowModels) } }
+    private var remoteSharpener: FlowModel? { there.flatMap { RemoteDraft.sharpener(on: $0.server, state.flowModels) } }
+
     private var activeModel: AnyModel? { Models.find(state.activeModelID) }
     private var isCoreML: Bool { activeModel?.engine == "coreml" }
     /// FLUX.2 Klein (LoRAs, Füllen, Erweitern); Z-Image Turbo nimmt keine Bilder an (features.img2img = false).
@@ -128,6 +155,36 @@ struct GenerateView: View {
     }
     private var hint: String { activeModel?.features["prompt_hint"] as? String ?? ModelCatalog.promptHint }
     private var placeholder: String { activeModel?.features["placeholder"] as? String ?? ModelCatalog.placeholder }
+    /// Referenzbilder, die „Bild erzeugen“ gerade nimmt, hier oder auf dem Server
+    private var referenceLimit: Int {
+        let most: Int
+        if let s = center.active?.server, s.ready, !remote.here.contains(.image) {
+            most = remote.model(.image, on: s.id, state.flowModels)?.features["references"]?.intValue ?? 0
+        } else {
+            most = maxReferences
+        }
+        return max(0, most - (cast?.ids.count ?? 0))
+    }
+    /// Referenzbilder, Sätze und LoRAs der gewählten Karten für das Modell, das rechnet. Beim Erweitern gehen weder Karten noch
+    /// Referenzen mit: Die Wahl bleibt gemerkt, wirkt aber nicht.
+    private var cast: CardCast.StartRefs? {
+        guard formMode == .generate, let p = StudioModel.shared.project else { return nil }
+        if there == nil { return extending ? nil : castDraft.refs(p, model: state.activeModelID, limit: maxReferences, offset: 0) }
+        guard let m = remoteModel, !remote.extending(m, start: startID) else { return nil }
+        let room = remote.references(m, start: startID)
+        return castDraft.refs(p, model: m.id, limit: room.most, offset: room.first)
+    }
+    /// Die Bilder der Karten zuerst: So heißen sie im Prompt „the first image“ …
+    private func withCast(_ r: CardCast.StartRefs?) -> [String] { (r?.ids ?? []) + referenceIDs.filter { !(r?.ids.contains($0) ?? false) } }
+    /// LoRAs der Karten zu den angehakten
+    private func addCast(_ r: CardCast.StartRefs?, _ body: inout [String: JSONValue], most: Int) {
+        guard let r, !r.loras.isEmpty else { return }
+        var list = body["loras"]?.arrayValue ?? []
+        for l in r.loras where list.count < most && !list.contains(where: { $0["model_id"]?.stringValue == l.modelID }) {
+            list.append(.object(["model_id": .string(l.modelID), "strength": .double(l.strength)]))
+        }
+        body["loras"] = .array(list)
+    }
     private var maxReferences: Int { isCoreML ? 0 : activeModel?.features["references"] as? Int ?? 3 }
     /// Nur erweitern (Ausgangsbild, Schalter, Ränder): Der Knopf heißt dann „Bild erweitern“, der Prompt ist optional
     /// (Nutzer 22.11.2026: „wenn ich nur extend will dann lieber neuen button einblenden, mit extend image“)
@@ -164,15 +221,21 @@ struct GenerateView: View {
         // Einstellungen links, mit dem Teiler nach rechts bis 1100 px breiter zu ziehen (Nutzer 18.11. auf einem MacBook
         // M4 mit 1710 px: „inhalte von den einstellungen links und rechts gecropt, der bereich soll sich mit dem schiebe
         // regler nach rechts vergrößern lassen“; vorher höchstens 600 px)
-        HSplitView {
-            VStack(spacing: 0) {
-                form
-                Divider()
-                submitBar
+        VStack(spacing: 0) {
+            if castOpen {
+                CastView { taskBar }
+            } else {
+                HSplitView {
+                    VStack(spacing: 0) {
+                        form
+                        Divider()
+                        submitBar
+                    }
+                    .frame(minWidth: 420, idealWidth: 560, maxWidth: 1100)
+                    // Feste Idealbreite: sonst rückt die Teilung, sobald ein Ergebnis kommt (Ergebnisspalte schrumpfte auf 380)
+                    results.frame(minWidth: 380, idealWidth: 640, maxWidth: .infinity)
+                }
             }
-            .frame(minWidth: 420, idealWidth: 560, maxWidth: 1100)
-            // Feste Idealbreite: sonst rückt die Teilung, sobald ein Ergebnis kommt (Ergebnisspalte schrumpfte auf 380)
-            results.frame(minWidth: 380, idealWidth: 640, maxWidth: .infinity)
         }
         .onAppear {
             if !didAppear {
@@ -181,10 +244,10 @@ struct GenerateView: View {
                 if SystemInfo.memoryGB < 16, let small = sizes.firstIndex(where: { $0.w == 512 }) { sizeIndex = small }
                 applyDefaults()
             }
-            if state.showRestore { formMode = .restore }
-            if state.showAudio { formMode = .audio }
-            if state.showVideo { formMode = .video }
-            if state.showSpeech { formMode = .speech }
+            if state.showRestore { open(.restore) }
+            if state.showAudio { open(.audio) }
+            if state.showVideo { open(.video) }
+            if state.showSpeech { open(.speech) }
             if let focus = state.generateFocus { applyFocus(focus.mode) }
             if let text = state.flowPrefill { prefill(text) }
             if let start = state.generateStartPreset { startID = start }
@@ -193,18 +256,23 @@ struct GenerateView: View {
         }
         .onChange(of: state.activeModelID) { _, _ in applyDefaults() }
         .onChange(of: state.images.count + state.uploads.count) { _, _ in pruneSelection() }
-        .onChange(of: state.showRestore) { _, show in if show { formMode = .restore } }
-        .onChange(of: state.showAudio) { _, show in if show { formMode = .audio } }
-        .onChange(of: state.showVideo) { _, show in if show { formMode = .video } }
-        .onChange(of: state.showSpeech) { _, show in if show { formMode = .speech } }
+        .onChange(of: state.showRestore) { _, show in if show { open(.restore) } }
+        .onChange(of: state.showAudio) { _, show in if show { open(.audio) } }
+        .onChange(of: state.showVideo) { _, show in if show { open(.video) } }
+        .onChange(of: state.showSpeech) { _, show in if show { open(.speech) } }
         .onChange(of: state.generateFocus) { _, focus in if let focus { applyFocus(focus.mode) } }
         // Prüfstand: Prompt vorgeben und den großen Knopf drücken (LaunchOptions, `--flow-prompt`, `--flow-submit`)
         .onChange(of: state.flowPrefill) { _, text in if let text { prefill(text) } }
         .onChange(of: state.flowSubmit) { _, _ in Task { await submitCurrent() } }
+        .onChange(of: state.flowStart) { _, id in
+            guard let id else { return }
+            if formMode == .video { videoStartID = id } else if formMode == .restore { photoID = id } else { startID = id }
+        }
         .onChange(of: state.generateJobID) { _, _ in
             pickedID = nil
             nextNeed = nil
             studioNote = nil
+            tools.open = nil
         }
         // Ein gewähltes Bild klappt seinen Bereich auf (Vorschau „Als Ausgangsbild“, „Als Referenz“)
         .onChange(of: startID) { _, id in if id != nil { startOpen = true } }
@@ -217,7 +285,12 @@ struct GenerateView: View {
                 if plan() == nil { mainEstimate = nil }
                 return
             }
-            mainEstimate = await Estimate.one(kind: p.kind, params: .object(p.body))
+            if let there {
+                guard let m = remoteModel ?? remoteSharpener else { mainEstimate = nil; return }
+                mainEstimate = await RemoteDraft.estimate(m, server: there.server, kind: p.kind, body: p.body)
+            } else {
+                mainEstimate = await Estimate.one(kind: p.kind, params: .object(p.body))
+            }
         }
         .task(id: nextKey) { await loadNextEstimates() }
         .sheet(item: $preview) { asset in
@@ -227,11 +300,12 @@ struct GenerateView: View {
                              formMode = .generate
                              startID = use.id
                          },
-                         useAsReference: maxReferences > 0 ? { use in
+                         useAsReference: referenceLimit > 0 ? { use in
                              formMode = .generate
-                             if !referenceIDs.contains(use.id) && referenceIDs.count < maxReferences { referenceIDs.append(use.id) }
+                             if !referenceIDs.contains(use.id) && referenceIDs.count < referenceLimit { referenceIDs.append(use.id) }
                          } : nil)
                 .environmentObject(state)
+                .solidSheet()
         }
     }
 
@@ -247,12 +321,18 @@ struct GenerateView: View {
 
     private func applyFocus(_ mode: String) {
         switch mode {
-        case "restore": formMode = .restore
-        case "audio": formMode = .audio
-        case "speech": formMode = .speech
-        case "video": formMode = .video
-        default: formMode = .generate
+        case "cast": castOpen = true
+        case "restore": open(.restore)
+        case "audio": open(.audio)
+        case "speech": open(.speech)
+        case "video": open(.video)
+        default: open(.generate)
         }
+    }
+
+    private func open(_ mode: FormMode) {
+        castOpen = false
+        formMode = mode
     }
 
     // MARK: Formular
@@ -260,32 +340,91 @@ struct GenerateView: View {
     private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                // Fünf Aufgaben als Leiste; ist die Spalte dafür zu schmal, als Menü statt links und rechts abgeschnitten
-                ViewThatFits(in: .horizontal) {
-                    taskPicker.pickerStyle(.segmented).fixedSize()
-                    taskPicker.pickerStyle(.menu).frame(maxWidth: 260, alignment: .leading)
-                }
+                taskBar
+                whereRow
                 switch formMode {
                 case .restore: restoreForm
                 case .audio: audioForm
                 case .speech: SpeechForm()
-                case .video: videoForm
-                case .generate: generateForm
+                case .video: if there == nil { videoForm } else { remoteForm }
+                case .generate: if there == nil { generateForm } else { remoteForm }
                 }
                 fineSettings
+                RecommendedBox(mode: makerMode, server: there?.server)
                 if let message { Text(message).foregroundStyle(.red).font(.callout).textSelection(.enabled) }
             }
             .padding(14)
         }
     }
 
-    private var taskPicker: some View {
-        Picker(t("Aufgabe", "Task"), selection: $formMode) {
-            Text(t("Bild erzeugen", "Create image")).tag(FormMode.generate)
-            Text(t("Foto restaurieren", "Restore photo")).tag(FormMode.restore)
-            Text(t("Musik und Klänge", "Music and sounds")).tag(FormMode.audio)
-            Text(t("Sprache", "Speech")).tag(FormMode.speech)
-            Text(t("Video", "Video")).tag(FormMode.video)
+    private var makerMode: RecommendedBox.Mode {
+        switch formMode { case .generate: .image; case .video: .video; case .audio: .sound; case .speech: .voice; case .restore: .restore }
+    }
+
+    /// „Rechnet auf“: dieser Mac oder ein eingerichteter Server; „Dieser Mac“ gilt nur für diese Aufgabe
+    @ViewBuilder private var whereRow: some View {
+        let ready = center.rows.filter(\.server.ready)
+        // Klang nur, wenn auf einem der Server ein Modell dafür liegt
+        let sound = formMode == .audio && ready.contains { r in !remote.models(.sound, on: r.id, state.flowModels).isEmpty }
+        if !ready.isEmpty, let mode: MakerMode = formMode == .generate ? .image : formMode == .video ? .video : formMode == .restore ? .restore : sound ? .sound : nil {
+            FlowWrap(spacing: 6) {
+                Text(t("Rechnet auf", "Computes on")).font(.caption).foregroundStyle(.secondary).padding(.vertical, 3)
+                FlowToggle(label: t("Dieser Mac", "This Mac"), on: there == nil,
+                           help: t("Nur für diese Aufgabe: Modelle dieses Macs. Für alles umschalten: unten rechts in der Statusleiste.",
+                                   "Only for this task: models of this Mac. Switch everything at the bottom right in the status bar.")) { remote.here.insert(mode) }
+                ForEach(ready) { r in
+                    FlowToggle(label: r.server.name, on: there?.server.id == r.id,
+                               help: t("Auf deiner Remote-GPU rechnen", "Compute on your remote GPU")) { compute(on: r.id, mode) }
+                }
+                if switching != nil { ProgressView().controlSize(.small) }
+            }
+        } else if let s = center.active?.server, formMode == .audio || formMode == .speech, there == nil {
+            Text(t("Rechnet auf diesem Mac, auch wenn \(s.name) gewählt ist.", "Computes on this Mac, even when \(s.name) is selected.")).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func compute(on id: String, _ mode: MakerMode) {
+        remote.here.remove(mode)
+        guard center.activeID != id, switching == nil else { return }
+        switching = id
+        message = nil
+        Task {
+            do { try await RemoteCenter.compute(on: id) } catch { message = RemoteText.message(error) }
+            await state.refresh()
+            switching = nil
+        }
+    }
+
+    @ViewBuilder private var remoteForm: some View {
+        if let there {
+            let video = there.mode == .video
+            RemoteForm(draft: remote, mode: there.mode, server: there.server, model: remoteModel, prompt: video ? $videoPrompt : $prompt,
+                       startID: video ? $videoStartID : $startID, maskID: $maskID, refs: $referenceIDs, cast: cast?.ids.count ?? 0, message: $message, focus: $promptFocused,
+                       strip: { strip($0, limit: $1, allowNone: $2) }, pixels: pixelSize)
+        }
+    }
+
+    private enum TaskChoice: Hashable { case form(FormMode), cast }
+
+    /// Sechs Aufgaben als Leiste, in schmaler Spalte mit kurzen Namen, sonst als Menü statt links und rechts abgeschnitten
+    private var taskBar: some View {
+        ViewThatFits(in: .horizontal) {
+            taskPicker(short: false).pickerStyle(.segmented).fixedSize()
+            taskPicker(short: true).pickerStyle(.segmented).fixedSize()
+            taskPicker(short: false).pickerStyle(.menu).frame(maxWidth: 260, alignment: .leading)
+        }
+    }
+
+    private func taskPicker(short: Bool) -> some View {
+        Picker(t("Aufgabe", "Task"), selection: Binding(get: { castOpen ? .cast : .form(formMode) }, set: { (x: TaskChoice) in
+            if case .form(let mode) = x { open(mode) } else { castOpen = true }
+        })) {
+            Text(short ? t("Bild", "Image") : t("Bild erzeugen", "Create image")).tag(TaskChoice.form(.generate))
+            Text(short ? t("Karten", "Cards") : t("Charakterblätter", "Character sheets")).tag(TaskChoice.cast)
+            Text(short ? t("Foto", "Photo") : t("Foto restaurieren", "Restore photo")).tag(TaskChoice.form(.restore))
+            Text(short ? t("Musik", "Music") : t("Musik und Klänge", "Music and sounds")).tag(TaskChoice.form(.audio))
+            Text(t("Sprache", "Speech")).tag(TaskChoice.form(.speech))
+            Text(t("Video", "Video")).tag(TaskChoice.form(.video))
         }
         .labelsHidden()
     }
@@ -358,7 +497,7 @@ struct GenerateView: View {
                      + (commercial ? t(" · kommerziell erlaubt", " · commercial use allowed") : ""))
             }
             if let gb = info["size_gb"] as? Double, gb > 0 {
-                Text("Download: \(gb.formatted(.number.precision(.fractionLength(1)))) GB")
+                Text("Download: \(FlowFormat.num(gb, 1)) GB")
             }
             ForEach(info["pros"] as? [String] ?? [], id: \.self) { Text("+ " + $0) }
             ForEach(info["cons"] as? [String] ?? [], id: \.self) { Text("– " + $0) }
@@ -420,7 +559,7 @@ struct GenerateView: View {
             .padding(.top, 4)
         }
         .sheet(item: $loraFile) { choice in
-            LoRAAddSheet(url: choice.url, preferBase: LoRAModel.family) { loraAdded($0) }.environmentObject(state)
+            LoRAAddSheet(url: choice.url, preferBase: LoRAModel.family) { loraAdded($0) }.environmentObject(state).solidSheet()
         }
     }
 
@@ -665,7 +804,7 @@ struct GenerateView: View {
                 }
                 .pickerStyle(.segmented)
                 Text(repairModeNote).font(.caption).foregroundStyle(.secondary)
-                if repairMode == "auto" && !HelperModel.vision.installed, let vision = flowModel(HelperModel.vision.id) {
+                if there == nil, repairMode == "auto" && !HelperModel.vision.installed, let vision = flowModel(HelperModel.vision.id) {
                     ModelNeedView(model: vision, why: t("für „Automatisch“", "for \"Automatic\""), compact: true)
                 }
             }
@@ -677,9 +816,9 @@ struct GenerateView: View {
                    "Only the color is taken over; brightness and detail stay the photo's."))
                 .font(.caption).foregroundStyle(.secondary).padding(.leading, 20)
         }
-        let seedvr2 = state.helpers.first { $0.model == .sharpen }?.installed ?? false
+        let seedvr2 = there == nil ? state.helpers.first { $0.model == .sharpen }?.installed ?? false : remoteSharpener != nil
         Toggle(t("Schärfen und vergrößern (SeedVR2)", "Sharpen and enlarge (SeedVR2)"), isOn: $sharpenOn)
-        if sharpenOn && !seedvr2, let model = flowModel(HelperModel.sharpen.id) {
+        if sharpenOn && !seedvr2, let model = there.map({ RemoteDraft.sharpenerMissing(on: $0.server) }) ?? flowModel(HelperModel.sharpen.id) {
             ModelNeedView(model: model, why: t("zum Schärfen", "for sharpening"), compact: true).padding(.leading, 20)
         } else if sharpenOn {
             VStack(alignment: .leading, spacing: 4) {
@@ -717,7 +856,7 @@ struct GenerateView: View {
     /// Zielgröße beim Schärfen: Foto × Maßstab, höchstens `HelperModel.sharpenMaxPixels` (wie der Auftrag).
     private func sharpenSize(_ size: (width: Int, height: Int)) -> (width: Int, height: Int) {
         var w = size.width * sharpenScale, h = size.height * sharpenScale
-        let limit = Double(HelperModel.sharpenMaxPixels)
+        let limit = there == nil ? Double(HelperModel.sharpenMaxPixels) : 16e6
         if Double(w * h) > limit {
             let k = (limit / Double(w * h)).squareRoot()
             w = Int(Double(w) * k)
@@ -740,6 +879,12 @@ struct GenerateView: View {
                      "Keeps the photo at full resolution and only replaces the damage: best for single scratches, dust, tears "
                      + "or writing on an otherwise good photo. Water rings and craquelure stay.")
         default:
+            if there != nil {
+                return t("Das Modell auf dem Server sieht sich das Foto vorher an: Schäden über das ganze Bild → gründlich, sonst schonend "
+                         + "(bei 20 von 21 Testfotos die bessere Wahl).",
+                         "The model on the server looks at the photo first: damage across the whole picture → thorough, otherwise gentle "
+                         + "(the better choice on 20 of 21 test photos).")
+            }
             if state.helpers.first(where: { $0.model == .vision })?.installed ?? false {
                 return t("Qwen3.5 4B sieht sich das Foto vorher an: Schäden über das ganze Bild → gründlich, sonst schonend "
                          + "(bei 20 von 21 Testfotos die bessere Wahl, rund 20 s).",
@@ -831,10 +976,16 @@ struct GenerateView: View {
         }
         }
 
-        if maxReferences > 0 {
+        let used = cast?.ids.count ?? 0
+        if !isCoreML, !extending {
+            CastPickerView(model: state.activeModelID, limit: maxReferences, offset: 0, filling: startID != nil && maskID != nil,
+                           name: { "the \(["first", "second", "third", "fourth"][min($0, 3)]) image" }, prompt: $prompt, use: { state.setActiveModel($0) })
+        }
+
+        if maxReferences > used {
             DisclosureGroup(isExpanded: $refsOpen) {
                 VStack(alignment: .leading, spacing: 6) {
-                    strip($referenceIDs, limit: maxReferences, allowNone: false)
+                    strip($referenceIDs, limit: maxReferences - used, allowNone: false).after(used)
                     Text(t("Im Prompt als „the first image“, „the second image“ ansprechen, in der Reihenfolge der Nummern. "
                            + "Mit einem Bild wird bearbeitet: sagen, was sich ändert und was gleich bleibt.",
                            "Refer to them in the prompt as \"the first image\", \"the second image\", in the order of the "
@@ -853,8 +1004,8 @@ struct GenerateView: View {
                 .padding(.top, 4)
             } label: {
                 Text(referenceIDs.isEmpty
-                     ? t("Referenzbilder (bis \(maxReferences))", "Reference images (up to \(maxReferences))")
-                     : t("Referenzbilder – \(referenceIDs.count) gewählt", "Reference images – \(referenceIDs.count) chosen"))
+                     ? t("Referenzbilder (bis \(maxReferences - used))", "Reference images (up to \(maxReferences - used))")
+                     : t("Referenzbilder, \(referenceIDs.count) gewählt", "Reference images, \(referenceIDs.count) chosen"))
                     .font(.subheadline.bold())
             }
         }
@@ -898,13 +1049,16 @@ struct GenerateView: View {
     private var fineSettings: some View {
         let seed = formMode == .speech ? speechSeed : seedText
         let defaultSteps = activeModel?.features["steps"] as? Int ?? 4
-        let set = [formMode == .generate && steps != defaultSteps ? t("\(steps) Schritte", "\(steps) steps") : "",
+        let local = there == nil
+        let set = [local && formMode == .generate && steps != defaultSteps ? t("\(steps) Schritte", "\(steps) steps") : "",
                    seed.trimmingCharacters(in: .whitespaces).isEmpty ? "" : "Seed \(seed)",
-                   formMode == .generate && isCoreML && !negative.isEmpty ? t("Negativprompt", "negative prompt") : ""]
+                   local && formMode == .generate && isCoreML && !negative.isEmpty ? t("Negativprompt", "negative prompt") : ""]
             .filter { !$0.isEmpty }
         DisclosureGroup(isExpanded: $fineOpen) {
             VStack(alignment: .leading, spacing: 8) {
-                if formMode == .generate {
+                if !local, formMode == .generate || formMode == .video, let m = remoteModel {
+                    RemoteFine(draft: remote, model: m, start: formMode == .video ? videoStartID : startID, refs: referenceIDs)
+                } else if formMode == .generate {
                     Stepper(t("Schritte: \(steps)", "Steps: \(steps)"), value: $steps, in: 1...60)
                     if isCoreML {
                         Text(t("Negativer Prompt", "Negative prompt")).font(.caption.bold())
@@ -920,7 +1074,7 @@ struct GenerateView: View {
                         TextField(t("zufällig", "random"), text: $seedText).frame(width: 160)
                     }
                 }
-                if formMode == .video {
+                if formMode == .video && local {
                     Text(t("LTX-Video rechnet fest mit 8 Schritten und 24 Bildern je Sekunde.", "LTX-Video always uses 8 steps and 24 frames per second."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -946,10 +1100,19 @@ struct GenerateView: View {
 
     /// Was der große Knopf tut, in Worten (Konzept: „Ein Knopf nennt Aktion und Zeit“)
     private var actionLabel: String {
+        if there?.mode == .image, let m = remoteModel, startID != nil {
+            switch remote.work(for: m) {
+            case .extend: return t("Bild erweitern", "Extend image")
+            case .fill: return t("Fläche füllen", "Fill the area")
+            case .rework: return t("Bild überarbeiten", "Rework image")
+            case nil: break
+            }
+        }
+        if there?.mode == .video, let m = remoteModel, remote.quality(m, remote.wayNow(m)) == "draft" { return t("Entwurf rechnen", "Render draft") }
         switch formMode {
         case .generate:
-            if extending { return t("Bild erweitern", "Extend image") }
-            if takesImages && startID != nil && !outpaintOn { return t("Bild überarbeiten", "Rework image") }
+            if extending && there == nil { return t("Bild erweitern", "Extend image") }
+            if there == nil && takesImages && startID != nil && !outpaintOn { return t("Bild überarbeiten", "Rework image") }
             return batch > 1 ? t("\(batch) Bilder erzeugen", "Create \(batch) images") : t("Bild erzeugen", "Create image")
         case .video: return t("Video erzeugen", "Create video")
         case .audio: return t("Ton erzeugen", "Create sound")
@@ -971,6 +1134,7 @@ struct GenerateView: View {
 
     /// Das Modell, mit dem der Knopf rechnet (für Chip, „Modell lädt“ und „fehlt“)
     private var mainModelID: String? {
+        if there != nil { return formMode == .restore && !(repairOn || colorizeOn) ? remoteSharpener?.id : remoteModel?.id }
         switch formMode {
         case .generate: return state.activeModelID
         case .video: return state.videoInstalled ? videoSpec.id : VideoCatalog.recommended.id
@@ -982,6 +1146,10 @@ struct GenerateView: View {
 
     /// Fehlt das Modell des Knopfs? Dann steht es mit Größe und Lizenz über dem Knopf (geladen wird erst nach dem Klick)
     private var need: FlowModel? {
+        if let there {
+            if there.mode == .restore, !(repairOn || colorizeOn) { return nil }  // SeedVR2 steht schon oben
+            return remoteModel == nil ? RemoteDraft.missing(there.mode, on: there.server) : nil
+        }
         switch formMode {
         case .generate:
             guard let m = activeModel, !m.installed else { return nil }
@@ -997,6 +1165,9 @@ struct GenerateView: View {
 
     /// Warum der Knopf (noch) nicht geht; leer = er geht
     private var blocked: String {
+        if there != nil, let m = remoteModel, formMode == .generate || formMode == .video {
+            return remote.blocked(m, prompt: formMode == .video ? videoPrompt : prompt, start: formMode == .video ? videoStartID : startID, masked: maskID != nil)
+        }
         switch formMode {
         case .generate:
             return prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !extending
@@ -1014,7 +1185,7 @@ struct GenerateView: View {
         case .restore:
             if photoID == nil { return t("Erst ein Foto wählen", "Choose a photo first") }
             if !(repairOn || colorizeOn || sharpenOn) { return t("Mindestens einen Schritt wählen", "Choose at least one step") }
-            if sharpenOn && !HelperModel.sharpen.installed { return t("Erst SeedVR2 laden (oben)", "Download SeedVR2 first (above)") }
+            if sharpenOn && (there == nil ? !HelperModel.sharpen.installed : remoteSharpener == nil) { return t("Erst SeedVR2 laden (oben)", "Download SeedVR2 first (above)") }
             return ""
         }
     }
@@ -1058,10 +1229,14 @@ struct GenerateView: View {
     @ViewBuilder
     private var chipRow: some View {
         FlowWrap(spacing: 6) {
+            if there != nil, let m = remoteModel, formMode == .generate || formMode == .video {
+                remoteChips(m)
+            } else {
             switch formMode {
             case .restore:
-                if repairOn || colorizeOn { modelChip(Models.expansionModel?.id ?? ModelCatalog.recommended.id) }
-                if sharpenOn { modelChip(HelperModel.sharpen.id) }
+                if repairOn || colorizeOn { modelChip(there == nil ? Models.expansionModel?.id ?? ModelCatalog.recommended.id : remoteModel?.id) }
+                if sharpenOn, there == nil || remoteSharpener != nil { modelChip(there == nil ? HelperModel.sharpen.id : remoteSharpener?.id) }
+                if there != nil { RemoteTag(name: there?.server.name) }
                 if repairOn || colorizeOn {
                     chipMenu(batch == 1 ? t("1 Variante", "1 variant") : t("\(min(4, batch)) Varianten", "\(min(4, batch)) variants")) {
                         ForEach(1...4, id: \.self) { n in Button(n == 1 ? t("1 Variante", "1 variant") : t("\(n) Varianten", "\(n) variants")) { batch = n } }
@@ -1087,7 +1262,8 @@ struct GenerateView: View {
                     ForEach(1...4, id: \.self) { n in Button(n == 1 ? t("1 Bild", "1 image") : t("\(n) Bilder", "\(n) images")) { batch = n } }
                 }
             case .audio:
-                modelChip(AudioCatalog.id)
+                modelChip(there == nil ? AudioCatalog.id : remoteModel?.id)
+                if there != nil { RemoteTag(name: there?.server.name) }
                 FlowChip(text: "\(Int(audioSeconds)) s")
             case .speech:
                 modelChip(SpeechCatalog.id)
@@ -1102,6 +1278,45 @@ struct GenerateView: View {
                     }
                 }
             }
+            }
+        }
+    }
+
+    /// Modell, Format, Anzahl oder Länge für den Server
+    @ViewBuilder private func remoteChips(_ m: FlowModel) -> some View {
+        FlowChip(text: m.short, tone: .ok).help(m.name)
+        RemoteTag(name: there?.server.name)
+        let s = remote.size(m)
+        if m.kind == "image", remote.extending(m, start: startID), let src = pixelSize(startID) {
+            FlowChip(text: "\(src.width + remote.edges[0] + remote.edges[2]) × \(src.height + remote.edges[1] + remote.edges[3])")
+                .help(t("Beim Erweitern ergibt sich das Format aus Bild und Rand", "When extending, the size follows from image and border"))
+        } else {
+            chipMenu("\(s.w) × \(s.h)") { ForEach(remote.choices(m)) { c in Button(c.label) { remote.sizes[m.id] = c.size } } }
+        }
+        if m.kind == "image" {
+            chipMenu(batch == 1 ? t("1 Bild", "1 image") : t("\(batch) Bilder", "\(batch) images")) {
+                ForEach(1...4, id: \.self) { n in Button(n == 1 ? t("1 Bild", "1 image") : t("\(n) Bilder", "\(n) images")) { batch = n } }
+            }
+        } else {
+            remoteLength(m)
+        }
+    }
+
+    @ViewBuilder private func remoteLength(_ m: FlowModel) -> some View {
+        let way = remote.wayNow(m)
+        if m.features.truthy("audio_input"), way.rules.sound, remote.soundID != nil {
+            FlowChip(text: remote.soundSeconds.map { t("Länge wie der Ton, \(FlowFormat.num($0, 1)) s", "Length as the sound, \(FlowFormat.num($0, 1)) s") } ?? t("Länge wie der Ton", "Length as the sound"))
+                .help(t("Mit vorgegebenem Ton bestimmt der Ton die Länge.", "With a given sound, the sound sets the length."))
+        } else if m.family == "ltx25", remote.auto, way.rules.auto {
+            FlowChip(text: t("Länge automatisch", "Automatic length"))
+        } else if !m.features.truthy("needs_sound") {
+            let most = Int(RemoteDraft.longest(m).rounded(.down)), now = remote.length(m)
+            chipMenu("\(FlowFormat.num(now, now == now.rounded() ? 0 : 1)) s",
+                     help: way == .extend ? t("Gilt für das neue Stück", "Applies to the new part") : way == .layout ? t("Höchstens so lang wie das Layout", "At most as long as the layout") : "") {
+                ForEach(Array(1...max(1, most)), id: \.self) { n in
+                    Button(t("\(n) s (\(RemoteDraft.frames(m, seconds: Double(n))) Bilder)", "\(n) s (\(RemoteDraft.frames(m, seconds: Double(n))) frames)")) { remote.seconds[m.id] = Double(n) }
+                }
+            }
         }
     }
 
@@ -1110,10 +1325,10 @@ struct GenerateView: View {
         VStack(alignment: .leading, spacing: 8) {
             chipRow
             if let need {
-                let alt: FlowModel? = formMode == .generate
+                let alt: FlowModel? = there != nil ? hereInstead : formMode == .generate
                     ? state.flowModels.first { $0.kind == "image" && $0.installed && $0.recommended } ?? state.flowModels.first { $0.kind == "image" && $0.installed }
                     : nil
-                ModelNeedView(model: need, why: needWhy, alternative: alt, onUseAlternative: alt.map { a in { state.setActiveModel(a.id) } })
+                ModelNeedView(model: need, why: needWhy, alternative: alt, onUseAlternative: alt.map { a in { useInstead(a) } })
             }
             EverySecond(on: busyJob != nil) { now in
                 let left = busyJob.map { FlowFormat.left(flow.remaining($0, expected: run?.job == $0.id ? run?.expected : nil, now: now)) }
@@ -1133,6 +1348,20 @@ struct GenerateView: View {
         .background(Color.secondary.opacity(0.05))
     }
 
+    /// Fehlt auf dem Server das Modell, liegt aber hier eins: Diese Aufgabe kann auch dieser Mac rechnen
+    private var hereInstead: FlowModel? {
+        switch formMode {
+        case .generate: return activeModel?.installed == true ? flowModel(state.activeModelID) : nil
+        case .video: return state.videoInstalled ? flowModel(videoSpec.id) : nil
+        case .restore: return Models.expansionModel.flatMap { flowModel($0.id) }
+        default: return nil
+        }
+    }
+
+    private func useInstead(_ m: FlowModel) {
+        if let there { remote.here.insert(there.mode) } else { state.setActiveModel(m.id) }
+    }
+
     private var needWhy: String {
         switch formMode {
         case .generate: return t("für Bilder", "for images")
@@ -1147,6 +1376,19 @@ struct GenerateView: View {
 
     /// Der Auftrag, den der große Knopf abschickt: Art und genau seine Angaben (dieselben gehen in die Schätzung)
     private func plan() -> (kind: String, body: [String: JSONValue])? {
+        if there != nil {
+            if formMode == .restore { return restoreBody().map { ("restore", $0) } }
+            guard let m = remoteModel else { return nil }
+            switch formMode {
+            case .generate:
+                let found = cast
+                var body = remote.imageBody(m, prompt: prompt, seed: seedText, count: batch, start: startID, mask: maskID, refs: withCast(found))
+                addCast(found, &body, most: 8)
+                return ("txt2img", body)
+            case .video: return ("txt2video", remote.videoBody(m, prompt: videoPrompt, seed: seedText, start: videoStartID))
+            default: return ("txt2audio", remote.soundBody(m, prompt: audioPrompt, seed: seedText, seconds: audioSeconds))
+            }
+        }
         switch formMode {
         case .generate: return imageBody().map { ("txt2img", $0) }
         case .video: return ("txt2video", videoBody())
@@ -1163,7 +1405,7 @@ struct GenerateView: View {
         for key in ["prompt", "negative_prompt", "voice", "voice_text", "notes"] { body[key] = nil }
         if let text = body["text"]?.stringValue { body["text"] = .int(text.count / 20) }
         return p.kind + "|" + (String(data: JSON.data(JSONValue.object(body).any), encoding: .utf8) ?? "")
-            + "|\(state.flowModels.count)|\(state.jobs.filter { $0.isFinished }.count)"
+            + "|\(state.flowModels.count)|\(state.jobs.filter { $0.isFinished }.count)|\(there?.server.id ?? "")"
     }
 
     private func imageBody() -> [String: JSONValue]? {
@@ -1195,14 +1437,16 @@ struct GenerateView: View {
             body["denoise"] = .double(maskID != nil ? 1.0 : strength)
             if let maskID, !isCoreML { body["mask_asset_id"] = .string(maskID) }
         }
-        if !referenceIDs.isEmpty && !extending && maxReferences > 0 {
-            body["reference_asset_ids"] = .array(referenceIDs.prefix(maxReferences).map { .string($0) })
+        let found = extending ? nil : cast, refs = withCast(found)
+        if !refs.isEmpty && !extending && maxReferences > 0 {
+            body["reference_asset_ids"] = .array(refs.prefix(maxReferences).map { .string($0) })
         }
         let installedLoRAs = Set(state.loras.filter(\.installed).map(\.id))
         let chosen = loraChoices.filter { installedLoRAs.contains($0.key) }.sorted { $0.key < $1.key }
         if isFlux && !chosen.isEmpty {
             body["loras"] = .array(chosen.map { .object(["model_id": .string($0.key), "strength": .double($0.value)]) })
         }
+        if isFlux { addCast(found, &body, most: 3) }
         return body
     }
 
@@ -1250,11 +1494,16 @@ struct GenerateView: View {
             "notes": .string(notes.trimmingCharacters(in: .whitespacesAndNewlines)), "batch_size": .int(batch),
         ]
         if let seed = Int(seedText.trimmingCharacters(in: .whitespaces)) { body["seed"] = .int(seed) }
+        if there != nil {
+            if let m = remoteModel { body["model_id"] = .string(m.id) }
+            if sharpenOn, let m = remoteSharpener { body["upscale_model_id"] = .string(m.id) }
+        }
         return body
     }
 
     /// Einen Auftrag nach Art abschicken (großer Knopf und nächste Schritte), mit denselben Prüfungen wie die API
-    private func send(_ kind: String, _ body: [String: JSONValue]) async throws -> JobRecord {
+    private func send(_ kind: String, _ body: [String: JSONValue], server: String? = nil) async throws -> JobRecord {
+        if let server { return try await RemoteRoutes.generate(server, RemoteDraft.path(kind), body) }
         switch kind {
         case "txt2video": return await JobQueue.shared.submitVideo(try VideoJobRequest.parse(.object(body)))
         case "txt2audio": return await JobQueue.shared.submitAudio(try AudioJobRequest.parse(.object(body)))
@@ -1272,17 +1521,24 @@ struct GenerateView: View {
         message = nil
         pruneSelection()
         guard let p = plan() else { return }
-        await launch(p.kind, p.body, title: actionLabel, modelID: mainModelID, estimate: mainEstimate, next: nextWord)
+        var body = p.body
+        if there?.mode == .image, body["mask_asset_id"] != nil, !remote.rects.isEmpty, let start = startID {
+            do { body["mask_asset_id"] = .string(try await remote.makeMask(start)) } catch {
+                message = RemoteText.message(error)
+                return
+            }
+        }
+        await launch(p.kind, body, title: actionLabel, modelID: mainModelID, estimate: mainEstimate, next: nextWord, server: there?.server)
     }
 
     /// Abschicken und rechts mit Phasen zeigen
     private func launch(_ kind: String, _ body: [String: JSONValue], title: String, modelID: String?, estimate: JobEstimate?,
-                        next: String) async {
+                        next: String, server: RemoteServer? = nil) async {
         do {
-            let job = try await send(kind, body)
+            let job = try await send(kind, body, server: server?.id)
             FlowJobs.shared.note(job.id, estimate)
             let m = flowModel(modelID)
-            run = RunInfo(job: job.id, title: title, model: m.map { "\($0.short), \(FlowFormat.gb($0.sizeGB))" },
+            run = RunInfo(job: job.id, title: title, model: m.map { m in server.map { t("\(m.short) auf \($0.name)", "\(m.short) on \($0.name)") } ?? "\(m.short), \(FlowFormat.gb(m.sizeGB))" },
                           expected: estimate?.seconds, next: next)
             state.generateJobID = job.id
             await state.refresh()
@@ -1326,6 +1582,7 @@ struct GenerateView: View {
             if speechRecordingID == id { speechRecordingID = nil }  // seit 1.8.2 auch die Stimmaufnahme
             referenceIDs.removeAll { $0 == id }
             await state.refresh()
+            remote.prune()
         }
     }
 
@@ -1341,6 +1598,7 @@ struct GenerateView: View {
         // in der Warteschlange mit „Aufnahme nicht gefunden“
         if let id = speechRecordingID, !exists(id) { speechRecordingID = nil }
         referenceIDs.removeAll { !exists($0) }
+        remote.prune()
     }
 
     // MARK: Ergebnisse (Bildschirm C)
@@ -1405,7 +1663,7 @@ struct GenerateView: View {
 
     /// Kopf über dem Ergebnis: „Fertig nach 3:38“, Modell · Größe, Seed genau zum Kopieren (Konzept, Bildschirm C)
     private func resultHead(_ job: JobRecord, _ list: [AssetRecord]) -> some View {
-        let first = picked ?? list[0]
+        let first = picked ?? list[0], many = list.count > 1
         let took = job.finishedAt.map { $0 - job.createdAt }
         let modelName = flowModel(first.modelID)?.short ?? (first.meta["model_name"]?.stringValue ?? first.modelID)
             .replacingOccurrences(of: #"\s*\([^)]*\)\s*$"#, with: "", options: .regularExpression)
@@ -1416,9 +1674,15 @@ struct GenerateView: View {
         return VStack(alignment: .leading, spacing: 4) {
             Text(took.map { t("Fertig nach \(FlowFormat.clock($0))", "Done after \(FlowFormat.clock($0))") } ?? t("Fertig", "Done"))
                 .font(.headline)
-            Text([modelName, size, list.count > 1 ? t("\(list.count) Ergebnisse", "\(list.count) results") : ""]
-                .filter { !$0.isEmpty }.joined(separator: " · "))
-                .font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Text([modelName, size, list.count > 1 ? t("\(list.count) Ergebnisse", "\(list.count) results") : ""]
+                    .filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
+                RemoteTag(name: first.meta["remote_server"]?.stringValue)
+                CompareButton(assets: list, chosen: { many ? [picked?.id].compactMap { $0 } : [] }, chooseLabel: t("Weiter damit", "Continue with this"),
+                              choose: many ? { id in pickedID = id } : nil)
+                    .controlSize(.small)
+            }
             if seeds.count == 1 { SeedCopyView(seed: String(seeds[0])) }
         }
     }
@@ -1439,6 +1703,7 @@ struct GenerateView: View {
                     Button(picked?.id == asset.id ? t("✓ weiter damit", "✓ continue with this") : t("weiter damit", "continue with this")) {
                         pickedID = asset.id
                         nextNeed = nil
+                        tools.open = nil
                     }
                     .controlSize(.small)
                 }
@@ -1473,7 +1738,7 @@ struct GenerateView: View {
 
     /// Rand fürs Erweitern auf ein Seitenverhältnis (links, oben, rechts, unten), auf 8 px gerundet; nil, wenn das Bild
     /// schon passt oder das Ergebnis die Grenzen sprengt (je Seite 1024, zusammen 2048)
-    private func padToAspect(_ w: Int, _ h: Int, _ aspect: Double) -> [Int]? {
+    private func padToAspect(_ w: Int, _ h: Int, _ aspect: Double, limit: Int = 2048) -> [Int]? {
         guard w > 0, h > 0, abs(log(Double(w) / Double(h) / aspect)) > 0.03 else { return nil }
         var pad: [Int]
         if Double(w) / Double(h) < aspect {
@@ -1485,14 +1750,94 @@ struct GenerateView: View {
             let top = Int((Double(add) / 2 / 8).rounded()) * 8
             pad = [0, top, 0, max(0, add - top)]
         }
-        guard pad.max()! <= Outpaint.maxEdge, w + pad[0] + pad[2] <= 2048, h + pad[1] + pad[3] <= 2048 else { return nil }
+        guard pad.max()! <= Outpaint.maxEdge, w + pad[0] + pad[2] <= limit, h + pad[1] + pad[3] <= limit else { return nil }
         return pad
     }
 
     private var fluxID: String? { (ModelCatalog.status(ModelCatalog.recommended).installed ? ModelCatalog.recommended : Models.expansionModel)?.id }
 
-    /// Aufträge der nächsten Schritte (Art und Angaben), für Zeit und Abschicken
-    private func nextPlans(_ a: AssetRecord, _ job: JobRecord) -> [String: (kind: String, body: [String: JSONValue])] {
+    /// Auftrag eines nächsten Schritts; mit `server` rechnet er dort
+    private struct Next {
+        var kind: String
+        var body: [String: JSONValue]
+        var server: RemoteServer?
+        var model: FlowModel?
+    }
+
+    /// Der gewählte Server mit seinen Modellen für Video und Bearbeiten
+    private var nextServer: (server: RemoteServer, video: FlowModel?, edit: FlowModel?)? {
+        guard let s = center.active?.server, s.ready else { return nil }
+        return (s, remote.model(.video, on: s.id, state.flowModels), remote.model(.restore, on: s.id, state.flowModels))
+    }
+
+    private func nextPlans(_ a: AssetRecord, _ job: JobRecord) -> [String: Next] {
+        var out = localPlans(a, job).mapValues { Next(kind: $0.kind, body: $0.body) }
+        if let r = job.remote {  // dieselben Angaben noch einmal, dort wo das Ergebnis entstand
+            out["variants"] = nil
+            out["final"] = nil
+            let s = RemoteStore.shared.servers.first { $0.id == r.server && $0.ready }
+            if let s, var body = r.body.objectValue, ["/api/generate/image", "/api/image/restore", "/api/generate/audio"].contains(r.path) {
+                body["seed"] = nil
+                if r.path != "/api/generate/audio" { body["batch_size"] = .int(4) }
+                out["variants"] = Next(kind: job.kind, body: body, server: s, model: flowModel(body["model_id"]?.stringValue))
+            }
+            // Ein Entwurf wird ab seiner ersten Stufe zum fertigen Clip
+            if let s, a.kind == "video", !(a.meta["draft"]?.isNull ?? true), a.meta["final_asset_id"]?.stringValue == nil {
+                out["final"] = Next(kind: "video_finalize", body: ["asset_id": .string(a.id)], server: s, model: flowModel(a.modelID))
+            }
+        }
+        guard let n = nextServer else { return out }
+        if a.kind == "image", let size = pixelSize(a.id) {
+            let aspect = Double(size.width) / Double(max(1, size.height))
+            if let m = n.video {
+                let fit = remote.choices(m).map(\.size).min { abs(log(Double($0.w) / Double($0.h) / aspect)) < abs(log(Double($1.w) / Double($1.h) / aspect)) } ?? remote.size(m)
+                out["video"] = Next(kind: "txt2video", body: ["model_id": .string(m.id), "width": .int(fit.w), "height": .int(fit.h), "image_asset_id": .string(a.id),
+                                                              "frames": .int(RemoteDraft.frames(m, seconds: remote.length(m))), "quality": .string(remote.quality(m, .start))],
+                                    server: n.server, model: m)
+            }
+            if let m = n.edit {
+                let to = n.video.map { remote.size($0) } ?? RemoteDraft.Size(w: outTarget.w, h: outTarget.h)
+                out["outpaint"] = padToAspect(size.width, size.height, Double(to.w) / Double(to.h), limit: 2560).map { pad in
+                    Next(kind: "txt2img", body: ["prompt": .string(RemoteDraft.extendPrompt), "model_id": .string(m.id), "batch_size": .int(1), "image_asset_id": .string(a.id),
+                                                 "denoise": .double(1), "outpaint": .array(pad.map { .int($0) }),
+                                                 "width": .int(size.width + pad[0] + pad[2]), "height": .int(size.height + pad[1] + pad[3])], server: n.server, model: m)
+                }
+            }
+        }
+        if let m = n.video, a.kind == "video", a.meta["talking_photo"] == nil, m.family == "ltx25" {
+            let c = VideoTools.known(a), now = remote.size(m)
+            out["extend"] = Next(kind: "txt2video", body: ["model_id": .string(m.id), "width": .int(c.width > 0 ? c.width : now.w), "height": .int(c.height > 0 ? c.height : now.h),
+                                                           "frames": .int(RemoteDraft.frames(m, seconds: remote.length(m))), "quality": .string(c.fps > 30 ? "dfr" : remote.quality(m, .extend))],
+                                 server: n.server, model: m)
+        }
+        return out
+    }
+
+    /// Was am fertigen Bild oder Video ein Server rechnet, auch wenn gerade dieser Mac gewählt ist
+    private func toolPlans(_ a: AssetRecord, _ plans: [String: Next]) -> [String: Next] {
+        var out = plans
+        if let ref = out["face"]?.body["reference_asset_id"], let x = VideoTools.photoPlace() {
+            out["face"] = Next(kind: "face_fix", body: ["asset_id": .string(a.id), "reference_asset_id": ref], server: x.server, model: x.flux)
+        }
+        guard a.kind == "video", let x = VideoTools.place() else { return out }
+        if let m = x.ltx {
+            out["sound"] = Next(kind: "face_fix", body: ["asset_id": .string(a.id), "method": .string("video"), "region": .string("auto")], server: x.server, model: m)
+        }
+        if VideoTools.doubled(a, VideoTools.known(a)) != nil, let m = x.upscaler ?? VideoTools.missing(.upscaler, on: x.server) {
+            out["upscale"] = Next(kind: "video_upscale", body: ["asset_id": .string(a.id), "model_id": .string(m.id)], server: x.server, model: m)
+        }
+        return out
+    }
+
+    /// Angaben des Auftrags hinter dem Ergebnis; was der Server rechnete, steht im Auftrag dorthin
+    private func given(_ job: JobRecord) -> [String: JSONValue] { job.remote?.body.objectValue ?? job.params.objectValue ?? [:] }
+
+    private func references(_ job: JobRecord) -> [String] { (given(job)["reference_asset_ids"]?.arrayValue ?? []).compactMap(\.stringValue) }
+
+    private func people(_ job: JobRecord) -> [FacePhoto.Person] { castDraft.people(StudioModel.shared.project, in: references(job)) }
+
+    /// Aufträge der nächsten Schritte (Art und Angaben) auf diesem Mac, für Zeit und Abschicken
+    private func localPlans(_ a: AssetRecord, _ job: JobRecord) -> [String: (kind: String, body: [String: JSONValue])] {
         var out: [String: (kind: String, body: [String: JSONValue])] = [:]
         if a.kind == "image", let size = pixelSize(a.id) {
             // Video daraus: Startbild, im Videoformat mit dem nächsten Seitenverhältnis
@@ -1519,10 +1864,10 @@ struct GenerateView: View {
             final["seed"] = a.meta["seed"] ?? .null
             out["final"] = ("txt2video", final)
         }
-        // ☺ Gesicht nachrechnen (seit 1.1.0): Bild oder Video mit Person, das Gesicht neu aus dem Originalfoto (die
-        // letzte Referenz des Auftrags, sonst die gewählte Referenz im Formular)
-        if a.kind == "image" || a.kind == "video",
-           let ref = job.params["reference_asset_ids"]?.arrayValue?.compactMap(\.stringValue).last ?? referenceIDs.last,
+        // ☺ Gesicht nachrechnen (seit 1.1.0): Bild oder Video mit Person, das Gesicht neu aus dem Originalfoto. Vorrang hat die Herkunft
+        // des Ergebnisses, dann die Karte der Figur, die letzte Referenz des Auftrags, zuletzt die gewählte Referenz im Formular
+        if a.kind == "image" || a.kind == "video", a.meta["talking_photo"] == nil,
+           let ref = FacePhoto.origin(a.id) ?? people(job).first?.assetID ?? references(job).last ?? referenceIDs.last,
            ref != a.id {
             out["face"] = ("face_fix", ["asset_id": .string(a.id), "reference_asset_id": .string(ref),
                                         "model_id": .string(fluxID ?? ModelCatalog.recommended.id)])
@@ -1550,7 +1895,13 @@ struct GenerateView: View {
     private func loadNextEstimates() async {
         guard let job = currentJob, job.status == "done", let a = picked else { return }
         var out: [String: JobEstimate] = [:]
-        for (key, p) in nextPlans(a, job) { out[key] = await Estimate.one(kind: p.kind, params: .object(p.body)) }
+        for (key, p) in toolPlans(a, nextPlans(a, job)) {
+            if let s = p.server {
+                if let m = p.model { out[key] = await RemoteDraft.estimate(m, server: s, kind: p.kind, body: p.body) }
+            } else {
+                out[key] = await Estimate.one(kind: p.kind, params: .object(p.body))
+            }
+        }
         nextEstimates = out
     }
 
@@ -1561,7 +1912,7 @@ struct GenerateView: View {
     @ViewBuilder
     private var nextSteps: some View {
         if let job = currentJob, job.status == "done", let a = picked {
-            let plans = nextPlans(a, job)
+            let plans = toolPlans(a, nextPlans(a, job))
             let speech = a.meta["speech"]?.boolValue == true
             let heading = a.kind == "video" ? t("Weiter mit diesem Video", "Continue with this video")
                 : a.kind == "audio" ? (speech ? t("Weiter mit diesem Satz", "Continue with this line") : t("Weiter mit diesem Ton", "Continue with this sound"))
@@ -1570,18 +1921,137 @@ struct GenerateView: View {
                 if let need = nextNeed {
                     ModelNeedView(model: need.model, why: need.why, alternative: need.alternative, onUseAlternative: need.useAlternative)
                 }
+                ResultToolView(tools: tools, asset: a, people: people(job), busy: busyJob != nil, eta: eta("face")) { f in
+                    runTool("text_restore", f.body(a.id), t("Produktdruck wiederherstellen", "Restore product print"))
+                } swap: { e in
+                    runTool("video_edit", e.body(a.id), t("Im Video tauschen", "Swap in the video"), VideoTools.place()?.ltx) { x, clip in VideoTools.swapSeconds(e, clip, x) }
+                } face: { who, left in
+                    if let plan = plans["face"] { recompute(a, plan, who: who, left: left) }
+                }
                 if let studioNote { Text(studioNote).font(.caption).foregroundStyle(.green) }
             }
         }
     }
 
-    private func steps(_ a: AssetRecord, _ job: JobRecord, _ plans: [String: (kind: String, body: [String: JSONValue])]) -> [FlowNextStep] {
+    /// Ein Werkzeug am gewählten Video auf dem Server rechnen
+    private func runTool(_ kind: String, _ body: [String: JSONValue], _ title: String, _ model: FlowModel? = nil, seconds: ((VideoTools.Place, VideoTools.Clip) -> Double?)? = nil) {
+        guard let x = VideoTools.place(), let a = picked else { return }
+        tools.open = nil
+        Task {
+            let expected = await seconds?(x, VideoTools.clip(a))
+            await launch(kind, body, title: title, modelID: model?.id, estimate: seconds == nil ? nil : VideoTools.estimate(expected, model),
+                         next: t("das nächste Video", "the next video"), server: x.server)
+        }
+    }
+
+    // MARK: Gesicht nachrechnen
+
+    /// Ein Gesicht im Bild: gleich nachrechnen. Mehrere: Sonst bekäme das deutlichste die Vorlage, womöglich die falsche Person
+    private func startFace(_ a: AssetRecord, _ plan: Next, _ people: [FacePhoto.Person]) {
+        if tools.open == .face { tools.open = nil; return }
+        nextNeed = nil
+        guard !tools.counting else { return }
+        Task {
+            var n = people.count
+            if n < 2, a.kind == "image" {
+                tools.counting = true
+                let url = AssetStore.shared.fileURL(a.filename)
+                n = await Task.detached { (try? ImageFiles.load(Data(contentsOf: url))).map { FaceFix.detect($0).count } ?? 1 }.value
+                tools.counting = false
+            }
+            // Bei mehreren Karten ist keine Person vorgewählt: Vorlage und Gesicht im Bild müssen zusammenpassen
+            if n > 1 {
+                tools.who = people.count > 1 ? nil : plan.body["reference_asset_id"]?.stringValue
+                tools.left = nil
+                tools.open = .face
+            } else {
+                recompute(a, plan, who: nil, left: nil)
+            }
+        }
+    }
+
+    private func recompute(_ a: AssetRecord, _ plan: Next, who: String?, left: Int?) {
+        tools.open = nil
+        var body = plan.body
+        if let who { body["reference_asset_id"] = .string(who) }
+        if let left { body["face_from_left"] = .int(left) }
+        Task {
+            await launch(plan.kind, body, title: t("Gesicht nachrechnen", "Recompute face"), modelID: plan.model?.id ?? fluxID, estimate: nextEstimates["face"],
+                         next: a.kind == "video" ? t("das nächste Video", "the next video") : t("das nächste Bild", "the next image"), server: plan.server)
+        }
+    }
+
+    private func faceNote(_ plan: Next, _ people: [FacePhoto.Person]) -> String {
+        if tools.counting { return t("zählt die Gesichter …", "counting the faces …") }
+        let names = people.map(\.name).joined(separator: ", ")
+        if people.count > 1 { return t("\(names), neues Ergebnis", "\(names), a new result") }
+        return t("aus dem Originalfoto, neues Ergebnis", "from the original photo, a new result")
+    }
+
+    // MARK: Werkzeuge der Remote-GPU
+
+    /// Dahinter, wo es rechnet, wenn oben gerade dieser Mac gewählt ist
+    private func place(_ s: RemoteServer?) -> String { s == nil || s?.id == center.active?.id ? "" : RemoteText.at(s!) }
+
+    /// Produktdruck und Tauschen; beides klappt unter den Schritten auf
+    private func toolSteps(_ a: AssetRecord, _ job: JobRecord) -> [FlowNextStep] {
+        guard a.kind == "video", a.meta["talking_photo"] == nil, let x = VideoTools.place() else { return [] }
+        return [
+            FlowNextStep(id: "print", icon: "🏷️", label: t("Druck wiederherstellen", "Restore print"),
+                         small: join(t("echter Produktdruck aus einer Vorlage, nur CPU", "the real product print from a reference, CPU only"), place(x.server)), primary: true, disabled: busyJob != nil,
+                         help: t("Videomodelle lassen kleinen Produktdruck zerlaufen (MiniMax H3 beim Produktersatz, LTX, Wan). Hier kommt der echte Druck aus einem scharfen Bild des Produkts zurück aufs Video, so weich wie das Video ringsum. Es werden keine Buchstaben erfunden. Neues Ergebnis, das alte bleibt.",
+                                 "Video models melt small product print (MiniMax H3 product replacement, LTX, Wan). This puts the real print from a sharp picture of the product back onto the video, as soft as the video around it. No letters are invented. A new result; the old one stays.")) {
+                nextNeed = nil
+                tools.print(a, given(job))
+            },
+            FlowNextStep(id: "video-edit", icon: "⇄", label: t("Im Video tauschen", "Swap in the video"),
+                         small: join(x.ltx?.short ?? t("LTX-2.5 fehlt", "LTX-2.5 missing"), t("Kleidung, Objekte, Haltung, Bewegung", "clothes, objects, pose, movement"), place(x.server)), disabled: busyJob != nil,
+                         help: t("Kleidung, Objekte oder Farben ändern, eine andere Haltung oder die Bewegung auf eine andere Person übertragen. FLUX 3 baut das erste Bild um, LTX-2.5 rechnet den Clip daraus neu; Ton und Format bleiben. Neues Ergebnis, das Original bleibt.",
+                                 "Change clothes, objects or colors, a different posture, or move the movement onto another person. FLUX 3 rebuilds the first frame, LTX-2.5 recomputes the clip from it; sound and format stay. A new result; the original stays.")) {
+                nextNeed = nil
+                tools.toggle(.swap)
+            },
+        ]
+    }
+
+    /// Mit Ton nachrechnen und Hochskalieren
+    private func lateSteps(_ a: AssetRecord, _ plans: [String: Next]) -> [FlowNextStep] {
+        var out: [FlowNextStep] = []
+        if let plan = plans["sound"], let m = plan.model {
+            let title = t("Gesicht mit Ton nachrechnen", "Recompute face with sound")
+            out.append(FlowNextStep(id: "face-sound", icon: "☺", label: title, small: join(m.short, t("ohne Foto", "no photo"), eta("sound"), place(plan.server)), disabled: busyJob != nil,
+                                    help: t("LTX-2.5 zeichnet den Mund neu, der Ton des Clips führt dabei die Lippen. Gegen breiige Zähne und unruhige Münder, auch in Clips mit Sprechen; kein Foto nötig. Große Gesichter (ab 150 px): Lippen, Zähne und Mundhöhle kommen neu, alles andere bleibt. Kleinere: das ganze Gesicht, sanft. Was vor dem Mund liegt (Mikrofon, Hand), wird mitgezeichnet. Neues Ergebnis, das Original bleibt: immer vergleichen.",
+                                            "LTX-2.5 redraws the mouth, with the clip’s sound guiding the lips. Against mushy teeth and restless mouths, also in clips with speech; no photo needed. Large faces (150 px and more): lips, teeth and the inside of the mouth are new, everything else stays. Smaller ones: the whole face, gently. Whatever is in front of the mouth (a microphone, a hand) is redrawn too. A new result; the original stays: always compare.")) {
+                nextNeed = nil
+                tools.open = nil
+                Task { await launch(plan.kind, plan.body, title: title, modelID: m.id, estimate: nextEstimates["sound"], next: t("das nächste Video", "the next video"), server: plan.server) }
+            })
+        }
+        // Nur ein Werkzeug, keine Empfehlung: Bei schneller Bewegung erfindet es Inhalte. Für 1080p besser gleich so rechnen
+        if let plan = plans["upscale"], let m = plan.model, let to = VideoTools.doubled(a, VideoTools.known(a)) {
+            out.append(FlowNextStep(id: "upscale", icon: "⤡", label: t("Hochskalieren", "Upscale"),
+                                    small: join(m.short + (m.installed ? "" : t(" fehlt", " missing")), "\(to.width) × \(to.height)", m.installed ? eta("upscale") : "", place(plan.server)), disabled: busyJob != nil,
+                                    help: t("RelayVSR verdoppelt das Video auf \(to.width) × \(to.height); Ton und Bildrate bleiben, das Original auch. Bei schneller Bewegung rundet es Kanten, schärft sie zu stark nach und kann Inhalte erfinden: für 1080p besser gleich in 1080p erzeugen.",
+                                            "RelayVSR doubles the video to \(to.width) × \(to.height); sound and frame rate stay, so does the original. With fast motion it rounds edges, oversharpens them and can invent content: for 1080p, better generate at 1080p directly.")) {
+                tools.open = nil
+                guard m.installed else {
+                    nextNeed = NextNeed(why: t("zum Hochskalieren dieses Videos", "to upscale this video"), model: m, alternative: nil, useAlternative: nil)
+                    return
+                }
+                nextNeed = nil
+                Task { await launch(plan.kind, plan.body, title: t("Video hochskalieren", "Upscale video"), modelID: m.id, estimate: nextEstimates["upscale"], next: t("das nächste Video", "the next video"), server: plan.server) }
+            })
+        }
+        return out
+    }
+
+    private func steps(_ a: AssetRecord, _ job: JobRecord, _ plans: [String: Next]) -> [FlowNextStep] {
         var out: [FlowNextStep] = []
         let videoName = flowModel(VideoCatalog.recommended.id)?.short ?? "LTX-Video"
         if a.kind == "image" {
-            let videoReady = state.videoInstalled
+            let far = nextServer?.video, videoReady = far != nil || state.videoInstalled
             out.append(FlowNextStep(id: "video", icon: "▶", label: t("Video daraus", "Video from it"),
-                                    small: join(t("Startbild", "start image"), (videoReady ? (flowModel(videoSpec.id)?.short ?? videoName) : videoName + t(" fehlt", " missing")),
+                                    small: join(t("Startbild", "start image"), (videoReady ? (far?.short ?? flowModel(videoSpec.id)?.short ?? videoName) : videoName + t(" fehlt", " missing")),
                                                 videoReady ? eta("video") : ""),
                                     primary: true) {
                 guard videoReady else {
@@ -1591,14 +2061,18 @@ struct GenerateView: View {
                 nextNeed = nil
                 formMode = .video
                 videoWay = "start"
+                if far != nil {
+                    remote.here.remove(.video)
+                    remote.way = .start
+                }
                 videoStartID = a.id
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { promptFocused = true }
             })
             if let plan = plans["outpaint"] {
-                let ready = fluxID != nil
+                let ready = plan.server != nil || fluxID != nil, to = plan.server != nil ? nextServer?.video.map { remote.size($0) } : nil
                 out.append(FlowNextStep(id: "outpaint", icon: "⤢", label: t("Erweitern", "Extend"),
-                                        small: join(ready ? (flowModel(fluxID)?.short ?? "FLUX.2 Klein") : "FLUX.2 Klein" + t(" fehlt", " missing"),
-                                                    t("ins Videoformat \(outTarget.w) × \(outTarget.h)", "to the video format \(outTarget.w) × \(outTarget.h)"),
+                                        small: join(ready ? (plan.model?.short ?? flowModel(fluxID)?.short ?? "FLUX.2 Klein") : "FLUX.2 Klein" + t(" fehlt", " missing"),
+                                                    t("ins Videoformat \(to?.w ?? outTarget.w) × \(to?.h ?? outTarget.h)", "to the video format \(to?.w ?? outTarget.w) × \(to?.h ?? outTarget.h)"),
                                                     ready ? eta("outpaint") : ""),
                                         disabled: busyJob != nil) {
                     guard ready else {
@@ -1606,12 +2080,12 @@ struct GenerateView: View {
                         return
                     }
                     nextNeed = nil
-                    Task { await launch(plan.kind, plan.body, title: t("Bild erweitern", "Extend image"), modelID: fluxID, estimate: nextEstimates["outpaint"], next: t("das nächste Bild", "the next image")) }
+                    Task { await launch(plan.kind, plan.body, title: t("Bild erweitern", "Extend image"), modelID: plan.model?.id ?? fluxID, estimate: nextEstimates["outpaint"], next: t("das nächste Bild", "the next image"), server: plan.server) }
                 })
             }
         }
         if let plan = plans["variants"] {
-            let four = plan.kind == "txt2img" || plan.kind == "restore"
+            let four = ["txt2img", "img2img", "restore"].contains(plan.kind)
             out.append(FlowNextStep(id: "variants", icon: "⟳", label: four ? t("4 Varianten", "4 variants") : t("Noch eine Variante", "One more variant"),
                                     small: join(plan.kind == "tts" ? t("gleicher Text, neuer Seed", "same text, new seed")
                                                 : plan.kind == "restore" ? t("gleiches Foto, neuer Seed", "same photo, new seed")
@@ -1620,14 +2094,26 @@ struct GenerateView: View {
                 nextNeed = nil
                 Task {
                     await launch(plan.kind, plan.body, title: four ? t("4 Varianten", "4 variants") : t("Noch eine Variante", "One more variant"),
-                                 modelID: plan.body["model_id"]?.stringValue ?? job.modelKey, estimate: nextEstimates["variants"], next: nextWord)
+                                 modelID: plan.body["model_id"]?.stringValue ?? job.modelKey, estimate: nextEstimates["variants"], next: nextWord, server: plan.server)
                 }
             })
         }
         if a.kind == "image" {
-            let ready = fluxID != nil
+            let ready = fluxID != nil, far = nextServer?.edit
             out.append(FlowNextStep(id: "edit", icon: "✎", label: t("Überarbeiten", "Rework"),
-                                    small: join(t("mit Referenz", "with reference"), ready ? (flowModel(fluxID)?.short ?? "FLUX.2 Klein") : "FLUX.2 Klein" + t(" fehlt", " missing"))) {
+                                    small: join(t("mit Referenz", "with reference"),
+                                                far?.short ?? (ready ? (flowModel(fluxID)?.short ?? "FLUX.2 Klein") : "FLUX.2 Klein" + t(" fehlt", " missing")))) {
+                if let far {
+                    nextNeed = nil
+                    formMode = .generate
+                    remote.here.remove(.image)
+                    remote.pick(.image, far.id)
+                    startID = nil
+                    referenceIDs = [a.id]
+                    if let size = pixelSize(a.id) { remote.follow(far, width: size.width, height: size.height) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { promptFocused = true }
+                    return
+                }
                 guard let flux = fluxID else {
                     if let m = flowModel(ModelCatalog.recommended.id) { nextNeed = NextNeed(why: t("zum Überarbeiten mit Referenz", "to rework with a reference"), model: m, alternative: nil, useAlternative: nil) }
                     return
@@ -1649,32 +2135,52 @@ struct GenerateView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { promptFocused = true }
             })
         }
+        if let plan = plans["extend"], let m = plan.model {
+            out.append(FlowNextStep(id: "extend", icon: "⇥", label: t("Verlängern", "Extend"), small: join(m.short, t("die letzte Sekunde trägt über", "the last second carries over"), eta("extend")), primary: true) {
+                nextNeed = nil
+                tools.open = nil
+                formMode = .video
+                remote.here.remove(.video)
+                remote.pick(.video, m.id)
+                remote.way = .extend
+                remote.extendID = a.id
+                let c = VideoTools.known(a)
+                remote.follow(m, width: c.width, height: c.height)
+                // Mit 48 Bildern je Sekunde geht es nur so weiter
+                if c.fps > 30 {
+                    remote.quality[m.id] = "dfr"
+                    remote.doubled = true
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { promptFocused = true }
+            })
+        }
         if let plan = plans["final"] {
-            let w = plan.body["width"]?.intValue ?? 0, h = plan.body["height"]?.intValue ?? 0
+            let half = a.meta["draft"], far = plan.server != nil
+            let w = plan.body["width"]?.intValue ?? half?["width"]?.intValue ?? 0, h = plan.body["height"]?.intValue ?? half?["height"]?.intValue ?? 0
             out.append(FlowNextStep(id: "final", icon: "⇧", label: t("Final rechnen", "Render final"),
-                                    small: join(t("\(w) × \(h), gleicher Seed", "\(w) × \(h), same seed"), eta("final")),
+                                    small: far ? join(t("genau dieser Clip in \(w) × \(h)", "exactly this clip at \(w) × \(h)"), eta("final"))
+                                        : join(t("\(w) × \(h), gleicher Seed", "\(w) × \(h), same seed"), eta("final")),
+                                    primary: far,
                                     disabled: busyJob != nil) {
                 nextNeed = nil
                 Task {
                     await launch(plan.kind, plan.body, title: t("Final rechnen", "Render final"),
                                  modelID: plan.body["model_id"]?.stringValue ?? job.modelKey, estimate: nextEstimates["final"],
-                                 next: t("das nächste Video", "the next video"))
+                                 next: t("das nächste Video", "the next video"), server: plan.server)
                 }
             })
         }
+        out += toolSteps(a, job)
         if let plan = plans["face"] {
-            out.append(FlowNextStep(id: "face", icon: "☺", label: t("Gesicht nachrechnen", "Recompute face"),
-                                    small: a.kind == "video" ? t("aus dem Originalfoto, nur für Clips ohne Sprechen", "from the original photo, only for clips without speech")
-                                        : t("aus dem Originalfoto, neues Ergebnis", "from the original photo, a new result"),
-                                    disabled: busyJob != nil || fluxID == nil) {
-                nextNeed = nil
-                Task {
-                    await launch(plan.kind, plan.body, title: t("Gesicht nachrechnen", "Recompute face"),
-                                 modelID: fluxID, estimate: nextEstimates["face"],
-                                 next: a.kind == "video" ? t("das nächste Video", "the next video") : t("das nächste Bild", "the next image"))
-                }
+            let people = people(job)
+            out.append(FlowNextStep(id: "face", icon: "☺", label: t("Gesicht nachrechnen", "Recompute face"), small: join(faceNote(plan, people), place(plan.server)),
+                                    disabled: busyJob != nil || tools.counting || (plan.server == nil && fluxID == nil),
+                                    help: t("Das Gesicht kommt neu aus dem Originalfoto, im Video auf jedes Bild gelegt. Für kleine Gesichter (unter rund 150 px fehlen die Pupillen) und Gesichter, die vom Foto abweichen. Im Video nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.",
+                                            "The face is redrawn from the original photo, in a video placed on every frame. For small faces (under about 150 px the pupils go missing) and faces that drift from the photo. In a video only for clips without speech: the mouth and eyelids no longer move afterwards.")) {
+                startFace(a, plan, people)
             })
         }
+        out += lateSteps(a, plans)
         if a.kind == "audio" && a.meta["speech"]?.boolValue == true {
             out.append(FlowNextStep(id: "voice", icon: "◎", label: t("Als Stimmvorlage", "As voice template"),
                                     small: t("gleiche Stimme für den nächsten Satz", "same voice for the next line")) {
@@ -1704,7 +2210,7 @@ struct GenerateView: View {
         if studio.project == nil { await studio.newProject() }
         guard let p = studio.project else { return }
         let title = String(a.prompt.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
-        let secs = a.meta["seconds"]?.doubleValue
+        let long = VideoTools.known(a).seconds, secs = long > 0 ? long : a.meta["seconds"]?.doubleValue ?? (a.meta["remote_server"] == nil ? nil : a.meta["duration_s"]?.doubleValue)
         var params: StudioParams = ["title": .string(title)]
         let isSpeech = a.meta["speech"]?.boolValue == true
         switch a.kind {

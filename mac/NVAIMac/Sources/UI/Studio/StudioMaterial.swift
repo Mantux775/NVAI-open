@@ -148,8 +148,8 @@ struct StudioMaterial: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Text(t("Material", "Media")).font(.headline)
-            Text(verbatim: "\(items.count)").foregroundStyle(.secondary)
+            Text(t("Material", "Media")).font(.headline).lineLimit(1).fixedSize()
+            Text(verbatim: "\(items.count)").foregroundStyle(.secondary).lineLimit(1)
             Spacer()
             if let onTall { StudioTallButton(area: .media, active: tall, action: onTall) }
             toggle("list.bullet", on: !tiles, help: t("Liste", "List")) { tiles = false }
@@ -323,7 +323,7 @@ struct StudioMaterial: View {
     private func delete(_ r: AssetRecord) async {
         armed = nil
         if let notice = await AssetDeletion.deleteWithNotice(r.id) {
-            model.notice = notice
+            model.problem = notice
             return
         }
         if model.mediaID == r.id { model.leaveSource() }
@@ -346,14 +346,14 @@ struct StudioMaterial: View {
                         added.append(asset.id)
                     } catch {
                         await AssetStore.shared.delete(asset.id)
-                        model.notice = t("Diese Datei kann NVAI-open für Mac nicht lesen: \(name)", "NVAI-open for Mac cannot read this file: \(name)")
+                        model.problem = t("Diese Datei kann NVAI-open für Mac nicht lesen: \(name)", "NVAI-open for Mac cannot read this file: \(name)")
                     }
                 } else {
                     _ = try ImageFiles.load(data)
                     added.append(try await AssetStore.shared.addUpload(data: data, originalName: name).id)
                 }
             } catch {
-                model.notice = error.localizedDescription
+                model.problem = error.localizedDescription
             }
         }
         if let folder, !added.isEmpty { await AssetStore.shared.tag(added, project: folder) }

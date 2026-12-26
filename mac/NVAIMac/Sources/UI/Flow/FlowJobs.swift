@@ -66,7 +66,9 @@ final class FlowJobs: ObservableObject {
             } else if let key {
                 // Neu gesehen: ein wartender Auftrag ab seiner Erstellung, ein laufender ab jetzt (frühere Phasen unbekannt)
                 let at = key == "queue" ? Date(timeIntervalSince1970: j.createdAt) : now
-                next[j.id] = Track(marks: [Mark(key: key, at: at)], runFrom: key == "run" ? (now, j.progress) : nil,
+                // Ein Auftrag, der beim Öffnen schon rechnete, zählt ab seinem Beginn: Sonst stand bei 82 % noch die volle Dauer da
+                let since = j.startedAt.map { (at: Date(timeIntervalSince1970: $0), progress: 0.0) } ?? (at: now, progress: j.progress)
+                next[j.id] = Track(marks: [Mark(key: key, at: at)], runFrom: key == "run" ? since : nil,
                                    partial: key != "queue" && key != "prepare", status: j.status)
                 changed = true
             } else {
@@ -103,7 +105,14 @@ final class FlowJobs: ObservableObject {
             let span = max(0.01, 0.99 - from.progress)
             let frac = (j.progress - from.progress) / span
             let elapsed = now.timeIntervalSince(from.at)
-            if frac >= 0.04 && elapsed >= 3 { return max(1, elapsed * (1 - frac) / frac) }
+            if frac >= 0.04 && elapsed >= 3 {
+                // Am Anfang sagt die Schätzung mehr als die ersten Schritte (LTX-2.5: Der erste Durchgang läuft in halber Größe). Hier zählt sie
+                // den ganzen Lauf, auf der Remote-GPU nur das Rechnen.
+                let head = j.remote == nil ? j.startedAt.map { max(0, from.at.timeIntervalSince1970 - $0) } ?? 0 : 0
+                let base = (expected ?? est?.seconds).map { max(1, $0 + (j.remote == nil ? est?.load ?? 0 : 0) - head) }
+                let weight = base == nil ? 1 : min(1, frac * 1.5)
+                return max(1, weight * elapsed / frac + (1 - weight) * (base ?? 0) - elapsed)
+            }
         }
         guard let base = expected ?? est?.seconds else { return nil }
         let load = est?.load ?? 0
@@ -131,6 +140,13 @@ enum FlowKinds {
         case "expand_prompt": return t("Prompt ausbauen", "Expand prompt")
         case "studio_export": return "Export"
         case "download": return "Download"
+        case "face_fix": return t("Gesicht", "Face")
+        case "video_edit": return t("Im Video tauschen", "Swap in the video")
+        case "video_upscale": return t("Video hochskalieren", "Upscale the video")
+        case "video_finalize": return t("Entwurf fertig rechnen", "Finish the draft")
+        case "character_sheet": return t("Ansichten", "Views")
+        case "greenscreen", "ripple": return "Greenscreen"
+        case "text_restore": return t("Produktdruck", "Product print")
         case "forensic_case": return t("Ton-Forensik: neuer Fall", "Audio forensics: new case")
         case "forensic_transcribe": return t("Sprache erkennen", "Recognise speech")
         case "forensic_translate": return t("Übersetzen", "Translate")
@@ -147,7 +163,24 @@ enum FlowKinds {
     }
 
     /// Kurz, was entsteht: „Video · 4 s“, „Ton · 60 s“, „Bild · Holzfass mit Eisenbändern“
+    /// Ob die Auftragsliste ihn zeigt: Texte nur, solange sie laufen (danach stehen sie im Feld)
+    static func listed(_ j: JobRecord, now: Double) -> Bool {
+        FlowJobs.isActive(j) || (j.kind != "expand_prompt" && (j.finishedAt ?? 0) > now - 600)
+    }
+
+    /// Texte vom Sprachmodell heißen nach dem, was entsteht
+    static func textTask(_ j: JobRecord) -> String? {
+        guard j.kind == "expand_prompt" else { return nil }
+        switch j.params["target"]?.stringValue {
+        case "outline": return t("Szenen vorschlagen", "Suggest the scenes")
+        case "storyboard": return t("Drehbuch schreiben", "Write the storyboard")
+        case "translate": return t("Übersetzen", "Translate")
+        default: return nil
+        }
+    }
+
     static func detail(_ j: JobRecord) -> String {
+        if textTask(j) != nil { return "" }
         let p = j.params
         if j.kind == "txt2video" || j.kind == "img2video", let f = p["frames"]?.intValue {
             return "\(Int((Double(f) / Double(max(1, p["fps"]?.intValue ?? 24))).rounded())) s"

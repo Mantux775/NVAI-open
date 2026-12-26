@@ -25,7 +25,7 @@ struct TextBlock: View {
         let w = max(4, CGFloat(model.x(x.duration)) - left + right)
         let title = StudioTextNames.title(x)
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 4).fill(Color.purple.opacity(0.34))
+            BlockSurface(color: Color.purple.opacity(0.34))
             HStack(spacing: 4) {
                 Text(verbatim: "T").font(.system(size: 11, weight: .bold, design: .serif)).foregroundStyle(Color.purple.mix(with: .white, by: 0.55))
                 Text(verbatim: title).font(.caption).lineLimit(1)

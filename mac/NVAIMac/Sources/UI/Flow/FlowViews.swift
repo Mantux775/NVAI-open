@@ -1,6 +1,35 @@
 import AppKit
 import SwiftUI
 
+/// Rollt die umgebende Spalte gerade so weit, dass die Ansicht ganz zu sehen ist, sobald sie erscheint (Rückfragen am Ende einer Spalte)
+private struct IntoView: NSViewRepresentable {
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            // Die Größe steht erst nach dem Anordnen fest
+            for wait in [0.0, 0.12] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                    guard let self, self.window != nil else { return }
+                    self.scrollToVisible(self.bounds.insetBy(dx: 0, dy: -10))
+                }
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {}
+}
+
+extension View {
+    func revealed() -> some View { background(IntoView()) }
+}
+
+extension View {
+    /// Blätter auf festem Grund wie das Fenster, nicht durchscheinend: Über einem hellen Bild blieb die Schrift sonst schwer lesbar
+    func solidSheet() -> some View { presentationBackground(Color(nsColor: .windowBackgroundColor)) }
+}
+
 /// Ton eines Zustands (Chip, Punkt): ok grün, info blau, warn orange, err rot, sonst grau
 enum FlowTone: String {
     case ok, info, warn, err, plain
@@ -26,6 +55,25 @@ struct FlowChip: View {
             .padding(.horizontal, 7).padding(.vertical, 2)
             .overlay(Capsule().stroke(tone.color.opacity(tone == .plain ? 0.45 : 0.8)))
             .foregroundStyle(tone.color)
+    }
+}
+
+/// Aufklappbare Abschnitte: Die ganze Zeile klappt auf und zu, nicht nur das kleine Dreieck
+struct FoldStyle: DisclosureGroupStyle {
+    func makeBody(configuration c: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(.easeOut(duration: 0.12)) { c.isExpanded.toggle() } } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(c.isExpanded ? 90 : 0)).frame(width: 9)
+                    c.label
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(c.isExpanded ? t("aufgeklappt", "expanded") : t("zugeklappt", "collapsed"))
+            if c.isExpanded { c.content.frame(maxWidth: .infinity, alignment: .leading) }
+        }
     }
 }
 

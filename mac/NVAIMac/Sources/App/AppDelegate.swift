@@ -25,9 +25,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// ⌘Q mit offenem Fall der Ton-Forensik (seit 1.8.2): erst das aktive Feld der Prüf-App verlassen und speichern lassen,
     /// dann beenden; vorher ging eine eben getippte Notiz oder Korrektur verloren (nur ← tat das schon)
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard ReviewBridge.shared.target != nil else { return .terminateNow }
+        let review = ReviewBridge.shared.target != nil, servers = !RemoteStore.shared.servers.isEmpty
+        guard review || servers else { return .terminateNow }
+        if servers, !RemoteQuit.ask() { return .terminateCancel }
         Task { @MainActor in
-            await ReviewBridge.shared.finishEditing()
+            if review { await ReviewBridge.shared.finishEditing() }
+            if servers { await RemoteQuit.finish() }
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -82,6 +85,11 @@ enum LaunchOptions {
     }
 
     static func runTasks() async {
+        if let tour = value("--tour") {
+            await UITour.run(tour)
+            if args.contains("--quit") { NSApp.terminate(nil) }
+            return
+        }
         let snapshot = value("--snapshot")
         let report = value("--report")
         let problem = value("--problem-report")
@@ -219,10 +227,12 @@ enum LaunchOptions {
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
                 let t0 = Date()
                 do {
-                    let made = try await StudioModel.shared.generateStartImage(sid)
+                    try await StudioModel.shared.generateStartImage(sid)
+                    while StudioModel.shared.startRuns[sid]?.status == "running" { try? await Task.sleep(nanoseconds: 500_000_000) }
+                    let made = StudioModel.shared.startRuns[sid]?.variants ?? []
                     let start = StudioModel.shared.project?.scenes.first(where: { $0.id == sid })?.params["image_asset_id"]
                     AppLog.info("Studio start image test: \(made.count) images in \(Int(Date().timeIntervalSince(t0))) s, "
-                                + "ids \(made.map(\.id).joined(separator: ",")), start image set: \(start != nil)")
+                                + "ids \(made.joined(separator: ",")), start image set: \(start != nil)")
                 } catch {
                     AppLog.error("Studio start image test failed: \(error.localizedDescription)")
                 }

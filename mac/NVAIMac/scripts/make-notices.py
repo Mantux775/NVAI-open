@@ -103,6 +103,42 @@ for name, version, location, folder in LOCAL:
     entries.append((name, version, classify(text), location, text, [read(n) for n in files_in(Path(folder), NOTICE_NAMES)], []))
 entries.sort(key=lambda e: e[0].lower())
 
+# The program for a rented server (Resources/app.tar.gz, "Remote GPU") is NVAI-open's own Python code with a few parts by others.
+SERVER = """\
+Program for a rented server (app.tar.gz inside the app, only used with "Remote GPU"):
+Programm für einen gemieteten Server (app.tar.gz in der App, nur für „Remote-GPU“):
+
+  MiniMax H3-Tiny ComfyUI nodes: Apache License 2.0
+      https://github.com/fuyi25/MiniMax-H3-Tiny (comfyui/__init__.py), copied unchanged as nvai_h3tiny.py
+  FLUX 3 prompt upsampler: Apache License 2.0, Copyright Black Forest Labs
+      flux3_pup_prompts.json and the planning logic in flux3_prompt.py are derived from the FLUX 3 inference code
+  YuNet face detector: MIT License, Copyright (c) 2020 Shiqi Yu
+      https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet
+  Bandit v2, Mel-Band RoFormer and MossFormer2, model code: license files in server/nvai/audio_models/_vendor
+
+  On the server NVAI-open installs from the original sources, not from this app: uv (MIT or Apache-2.0),
+  ComfyUI (GPL-3.0, a separate program, with its complete source code), Python, PyTorch and the packages
+  named in comfyui-linux.lock and app-linux.lock, and, when a job needs them, ComfyUI-LongCat-Avatar
+  (GPL-3.0, parts MIT) and the IC-LoRA nodes of ComfyUI-LTXVideo (LTX-2 Community License).
+
+  The full text of the Apache License 2.0 stands below under swift-asn1. MIT License for YuNet:
+
+""" + "".join("  " + line + "\n" if line else "\n" for line in """\
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial
+portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.""".split("\n"))
+
 rule = "-" * 78
 out = [
     "NVAI-open for Mac - Third-Party Notices",
@@ -125,7 +161,7 @@ for name, version, kind, location, _, _, vendored in entries:
     out.append(f"      {location}")
     for sub, sub_kind, _ in vendored:
         out.append(f"      includes {sub}: {sub_kind}")
-out.append("")
+out += ["", SERVER]
 for name, version, kind, location, text, notices, vendored in entries:
     out += [rule, f"{name} {version}", f"{kind}", location, rule, "", text]
     for notice in notices:

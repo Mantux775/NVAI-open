@@ -29,77 +29,63 @@ struct StudioView: View {
     @State private var presetChosenFor: String?
     // Assistent (seit Mac 0.5.6): Frage beim Start und bei neuen Projekten, der Assistent selbst, Hinweise danach
     @State private var showAsk = false
-    @State private var showWizard = false
+    @State private var wizard: OpenWizard?
     @MainActor private static var askedThisSession = false
 
     var body: some View {
         VStack(spacing: 0) {
             toolbar
             Divider()
-            if let notice = model.notice {
-                Text(notice).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12).padding(.vertical, 5)
-                    .background(Color.yellow.opacity(0.15))
-                    .onTapGesture { model.notice = nil }
-                    .help(t("Klick schließt", "Click to close"))
+            VStack(spacing: 0) {
+                // Konzept „NVAI im Fluss“, Bildschirm D: Stand des Projekts, ein Knopf für den nächsten Schritt, Szenenkarten
+                if let p = model.project, flowOpen {
+                    StudioFlowBar(model: model, project: p, preset: exportPreset)
+                    Divider()
+                }
+                VStack(spacing: 0) { if model.project == nil { start } else { panes } }
+                    .overlay(alignment: .top) { StudioMessageView(model: model) }  // unter der Schrittleiste, sie bleibt lesbar
             }
-            // Konzept „NVAI im Fluss“, Bildschirm D: Stand des Projekts, ein Knopf für den nächsten Schritt, Szenenkarten
-            if let p = model.project, flowOpen {
-                StudioFlowBar(model: model, project: p, preset: exportPreset)
-                Divider()
-            }
-            if model.project == nil { start } else { panes }
         }
         .task {
             await model.start()
             if WizardDemo.script != nil {
-                showWizard = true
-            } else if StudioWizardAsk.wanted && !Self.askedThisSession && !WizardDemo.requested && !state.showWelcome {
+                openWizard()
+            } else if WizardAsk.wanted && !Self.askedThisSession && !WizardDemo.requested && !state.showWelcome {
                 // Beim ersten Start fragt das Willkommen nach der Absicht; dann nicht zweimal fragen
                 Self.askedThisSession = true
                 showAsk = true
             }
             followFormat()
         }
-        .onChange(of: model.wizardRequest) { _, _ in
-            if showAsk {
-                showAsk = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showWizard = true }
-            } else {
-                showWizard = true
-            }
-        }
+        .onChange(of: model.wizardRequest) { _, _ in openWizard() }
         .onChange(of: model.project?.id) { _, _ in followFormat() }
         .onChange(of: model.project.map { "\($0.settings.width)x\($0.settings.height)" }) { _, _ in followFormat() }
         .onChange(of: state.flowModels) { _, _ in model.scheduleEstimates() }
         .sheet(isPresented: $showAsk) {
-            StudioWizardAsk { start, never in
+            WizardAsk { start, never in
                 if never {
-                    UserDefaults.standard.set(true, forKey: StudioWizardAsk.neverKey)
+                    UserDefaults.standard.set(true, forKey: WizardAsk.neverKey)
                     model.notice = t("Den Assistenten startest du jederzeit oben über „✨ Assistent“ neben „Übernehmen“.", "You can start the assistant any time with \"✨ Assistant\" at the top, next to \"Conform\".")
-
                 }
-                showAsk = false
-                if start { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showWizard = true } }
+                if start { openWizard() } else { showAsk = false }
             }
+            .solidSheet()
         }
-        .sheet(isPresented: $showWizard) {
-            StudioWizard(model: model, onClose: { showWizard = false }, onDone: {
-                showWizard = false
+        .sheet(item: $wizard) { x in
+            WizardView(desk: x.desk, onClose: { wizard = nil }, onDone: {
+                wizard = nil
                 model.wizardCoach = true
             })
+            .solidSheet()
         }
-        .onReceive(NotificationCenter.default.publisher(for: WizardDemo.loaded)) { _ in
-            // Startet die App schon im Studio, kann die Frage vor dem Prüfstand offen sein: erst schließen
-            if showAsk {
-                showAsk = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showWizard = true }
-            } else {
-                showWizard = true
-            }
-        }
+        .onReceive(NotificationCenter.default.publisher(for: WizardDemo.loaded)) { _ in openWizard() }
         .overlay(alignment: .bottomTrailing) {
-            if model.wizardCoach { StudioWizardCoach(running: model.busyScenes) { model.wizardCoach = false }.padding(16) }
+            if model.wizardCoach {
+                WizardCoach(running: model.busyScenes, missing: model.project?.scenes.filter { $0.takes.isEmpty && $0.error == nil }.count ?? 0,
+                                  drafts: model.project.map { $0.settings.videoQuality == "draft" || $0.scenes.contains { StudioRemote.draft($0) != nil } } ?? false) { model.wizardCoach = false }
+                    .padding(16)
+                    .padding(.trailing, dockShown ? 392 : 0)  // rechts unten liegt sonst auch die Auftragsliste
+            }
         }
         .onAppear { model.installKeys() }
         .onDisappear {
@@ -107,11 +93,12 @@ struct StudioView: View {
             if model.playing { model.togglePlay() }  // anderer Reiter: nicht unsichtbar weiterspielen
         }
         .sheet(isPresented: Binding(get: { model.conformItems != nil }, set: { if !$0 { model.conformItems = nil } })) {
-            ConformSheet(model: model)
+            ConformSheet(model: model).solidSheet()
         }
         // Prüfbericht (StudioRepair): nach dem Import und über „Projekt prüfen …“
+        .sheet(item: $model.extending) { StudioExtendView(model: model, target: $0).solidSheet() }
         .sheet(isPresented: Binding(get: { model.repairIssues != nil }, set: { if !$0 { model.repairIssues = nil } })) {
-            RepairSheet(model: model)
+            RepairSheet(model: model).solidSheet()
         }
         // presenting: Die Knöpfe bekommen die Rückfrage mitgegeben, auch wenn das Schließen sie im Modell schon leert
         .confirmationDialog(t("Clip wird länger", "The clip gets longer"),
@@ -126,16 +113,41 @@ struct StudioView: View {
         }
     }
 
+    /// Ist die Auftragsliste offen und zeigt etwas? (JobDockHost)
+    private var dockShown: Bool {
+        let now = Date().timeIntervalSince1970
+        return state.dockOpen && (state.jobs.contains { FlowKinds.listed($0, now: now) } || model.project?.scenes.contains { $0.waitingFor != nil } ?? false)
+    }
+
     // MARK: Startbild und Bereiche
+
+    private struct OpenWizard: Identifiable {
+        let id = UUID()
+        let desk: WizardDesk
+    }
+
+    /// Der Assistent, am Anfang oder für ein Szenario an einer Stelle der Komposition. Steht die Frage noch offen, geht sie zuerst zu.
+    private func openWizard() {
+        let at = model.wizardAt
+        model.wizardAt = nil
+        let show = {
+            let desk = at == nil ? WizardDesk.main : .insert
+            desk.open(model.project, start: at == nil ? nil : .scenario, at: at)
+            wizard = OpenWizard(desk: desk)
+        }
+        guard showAsk else { return show() }
+        showAsk = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: show)
+    }
 
     private var start: some View {
         VStack(spacing: 12) {
             Text("Studio").font(.largeTitle.weight(.semibold))
-            Text(t("Ganze Videos aus Szenen: oben komponieren, unten schneiden, mit den Modellen dieses Macs erzeugen.",
-                   "Whole videos from scenes: compose at the top, edit below, generate with this Mac's models."))
+            Text(t("Ganze Videos aus Szenen: oben komponieren, unten schneiden, erzeugt auf diesem Mac oder auf deiner Remote-GPU.",
+                   "Whole videos from scenes: compose at the top, edit below, generated on this Mac or on your remote GPU."))
                 .foregroundStyle(.secondary)
             HStack {
-                Button(t("+ Neues Projekt", "+ New project")) { Task { await model.newProject(); if StudioWizardAsk.wanted { showAsk = true } } }
+                Button(t("+ Neues Projekt", "+ New project")) { Task { await model.newProject(); if WizardAsk.wanted { showAsk = true } } }
                     .buttonStyle(.borderedProminent).tint(.green)
                 Button(t("Projekt importieren …", "Import project …")) { importPackage() }
             }
@@ -229,6 +241,7 @@ struct StudioView: View {
         .background(Capsule().fill(Color.green.opacity(0.13)))
         .overlay(Capsule().stroke(Color.green.opacity(0.35)))
         .fixedSize()
+        .frame(height: 22)  // nicht höher als die Knöpfe daneben, sonst rückt beim Start alles darunter
         .help(current.map { "\($0.scene.title.isEmpty ? String($0.scene.prompt.prefix(40)) : $0.scene.title) · \($0.stage)" }
               ?? t("Wartet auf die Grafikkarte", "Waiting for the GPU"))
     }
@@ -271,12 +284,14 @@ struct StudioView: View {
             .help(model.project?.name ?? t("Projekt wählen", "Choose a project"))
             .simultaneousGesture(TapGesture().onEnded { model.clearSelection() })
             Menu {
-                Button(t("Neues Projekt", "New project")) { Task { await model.newProject(); if StudioWizardAsk.wanted { showAsk = true } } }
+                Button(t("Neues Projekt", "New project")) { Task { await model.newProject(); if WizardAsk.wanted { showAsk = true } } }
                 Menu(t("Projekt exportieren", "Export project")) {
                     if let p = model.project {
                         let info = StudioPackage.info(p)
                         Button(t("Mit Material (.zip, \(size(info.bytes)))", "With media (.zip, \(size(info.bytes)))")) { exportPackage(p) }
-                        Button(t("Mit verlustfreien Kopien (gibt es auf dem Mac nicht)", "With lossless copies (not on the Mac)")) {}.disabled(true)
+                        // Clips, die auf dem Server entstanden, haben eine (ProRes)
+                        Button(t("Mit verlustfreien Kopien (\(size(info.bytes + info.masterBytes)))", "With lossless copies (\(size(info.bytes + info.masterBytes)))")) { exportPackage(p, masters: true) }
+                            .disabled(info.masterBytes == 0)
                     }
                 }
                 .disabled(model.project == nil)
@@ -319,11 +334,11 @@ struct StudioView: View {
             .buttonStyle(.borderedProminent).tint(.green).fixedSize()
             .help(model.pickedScenes > 0
                   ? t("Erzeugt die gewählten Szenen neu, auch wenn sie schon einen Take haben", "Generates the selected scenes again, even if they already have a take")
-                  : t("Erzeugt alle Szenen ohne Take mit den Modellen dieses Macs; mit gewählten Szenen genau diese", "Generates every scene without a take with this Mac's models; with selected scenes exactly those"))
+                  : t("Erzeugt alle Szenen ohne Take auf deinem Mac oder deiner Remote-GPU; mit gewählten Szenen genau diese", "Generates every scene without a take on your Mac or your remote GPU; with selected scenes exactly those"))
             Button(t("Übernehmen ↓", "Conform ↓")) { Task { await model.conform() } }
                 .fixedSize()
                 .help(t("Legt die gewählten Takes in den Schnitt", "Puts the chosen takes into the edit"))
-            Button("✨ " + t("Assistent", "Assistant")) { showWizard = true }
+            Button("✨ " + t("Assistent", "Assistant")) { openWizard() }
                 .fixedSize()
                 .help(t("Der Assistent führt Schritt für Schritt durch ein ganzes Video", "The assistant guides you step by step through a whole video"))
             if model.busyScenes > 0 { generation(compact: compact) }
@@ -391,7 +406,7 @@ struct StudioView: View {
         if let job = model.exportJob {
             switch job.status {
             case "queued", "running":
-                StudioExportBar(job: job, size: bar ?? (compact ? .small : .full)) { model.notice = $0 }
+                StudioExportBar(job: job, size: bar ?? (compact ? .small : .full)) { model.problem = $0 }
             case "done":
                 Button(t("Fertig – ansehen (auch im Projektordner)", "Done – view (also in the project folder)")) {
                     if let id = job.assetIDs.first, let r = AssetSnapshot.shared.get(id) {
@@ -414,7 +429,7 @@ struct StudioView: View {
 
     // MARK: Pakete
 
-    private func exportPackage(_ p: StudioProject) {
+    private func exportPackage(_ p: StudioProject, masters: Bool = false) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = StudioPackage.fileName(p)
         panel.allowedContentTypes = [.zip]
@@ -422,10 +437,10 @@ struct StudioView: View {
         model.notice = t("Das Paket wird gebaut …", "The package is being built …")
         Task.detached {
             do {
-                try StudioPackage.build(p, to: url)
+                try StudioPackage.build(p, masters: masters, to: url)
                 await MainActor.run { StudioModel.shared.notice = t("Paket gespeichert: \(url.lastPathComponent)", "Package saved: \(url.lastPathComponent)") }
             } catch {
-                await MainActor.run { StudioModel.shared.notice = error.localizedDescription }
+                await MainActor.run { StudioModel.shared.problem = error.localizedDescription }
             }
         }
     }
@@ -446,7 +461,7 @@ struct StudioView: View {
                 // Vorschlag zum Reparieren
                 model.checkProject(imported: p.name)
             } catch {
-                model.notice = error.localizedDescription
+                model.problem = error.localizedDescription
             }
         }
     }

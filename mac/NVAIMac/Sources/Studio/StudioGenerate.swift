@@ -21,16 +21,16 @@ actor StudioGenerator {
         let before = try await store.load(pid)
         var jobs: [String: JobRecord] = [:]
         var orphans: [String: [String]] = [:]  // Aufträge, die die Schlange nicht mehr kennt (App neu gestartet)
-        for s in before.scenes {
-            for id in s.jobs {
-                if let job = await JobQueue.shared.job(id) { jobs[id] = job } else {
-                    orphans[id] = await AssetStore.shared.assets(ofJob: id).map(\.id)  // fertig gewordene: ihre Dateien
-                }
+        // Aufträge der Szenen und die der Charakterkarten
+        let known = Set(before.scenes.flatMap(\.jobs) + before.characters.flatMap { $0.cardJobs.map(\.job) })
+        for id in known {
+            if let job = await JobQueue.shared.job(id) { jobs[id] = job } else {
+                orphans[id] = await AssetStore.shared.assets(ofJob: id).map(\.id)  // fertig gewordene: ihre Dateien
             }
         }
+        let starts = await StudioStartRun.ended(before)
         // Zwischen dem Lesen oben und dem Speichern unten kann generate() Aufträge und Warten eintragen: Was oben noch
         // nicht stand, bleibt unangetastet (vorher fielen so neue Aufträge weg, und Anschlüsse wurden nie abgeschickt)
-        let known = Set(before.scenes.flatMap(\.jobs))
         let waitingBefore = Dictionary(before.scenes.compactMap { s in s.waitingFor.map { (s.id, $0) } },
                                        uniquingKeysWith: { a, _ in a })
         // Takes und letzte Bilder gehören in den Ordner des Projekts, auch ältere erzeugte Takes ohne Marke
@@ -40,7 +40,20 @@ actor StudioGenerator {
             return r.kind != "upload" && r.meta["studio_project"] == nil
         }
         let made = jobs.values.filter { $0.status == "done" }.flatMap(\.assetIDs) + orphans.values.flatMap { $0 } + older
-        if !made.isEmpty { await AssetStore.shared.tag(made, project: pid) }
+            + starts.values.flatMap(\.files)
+        if !made.isEmpty {
+            await AssetStore.shared.tag(made, project: pid)
+            if jobs.values.contains(where: { $0.params["studio_final"] != nil }) { await StudioMediaProbe.prefetch(made) }  // für den Tausch im Schnitt
+        }
+        let takes = before.scenes.filter { $0.lane == "video" }.flatMap(\.jobs).compactMap { jobs[$0] }.filter { $0.status == "done" }.flatMap(\.assetIDs)
+        if !takes.isEmpty { await TakeChecker.shared.add(takes) }
+        // Zu welcher Karte ein Bild gehört und ob sie gezeichnet ist, steht am Bild selbst: „Gesicht nachrechnen“ braucht es noch,
+        // wenn der Auftrag längst vergessen ist
+        for job in jobs.values where job.status == "done" {
+            guard let cast = job.params["cast"], cast.objectValue != nil else { continue }
+            for id in job.assetIDs where AssetSnapshot.shared.get(id)?.meta["cast"] == nil { await AssetStore.shared.note(id, ["cast": cast]) }
+        }
+        let env = store.env
         // Sprecherzeilen kennen ihre Länge (meta.seconds): Die Szene wird so lang wie ihr Take (seit 0.5.3), sonst
         // schnitte Übernehmen das Satzende ab
         var speechSeconds: [String: Double] = [:]
@@ -50,9 +63,15 @@ actor StudioGenerator {
             }
         }
         let live = Set(chainTasks.keys)  // nach dem letzten Warten gelesen, so aktuell wie möglich
-        return try await store.update(pid) { p in
+        let faces = NewFaces()
+        let after = try await store.update(pid) { p in
             var changed = false
+            for i in p.characters.indices where !p.characters[i].cardJobs.isEmpty || !p.characters[i].images.isEmpty {
+                let card = p.characters[i].id
+                if CardJobs.collect(&p.characters[i], jobs, orphans, known: known, new: { faces.found.append((card, $0)) }) { changed = true }
+            }
             for i in p.scenes.indices {
+                if StudioStartRun.settle(&p.scenes[i], starts) { changed = true }
                 var pending: [String] = []
                 for id in p.scenes[i].jobs {
                     if let files = orphans[id] {
@@ -85,6 +104,13 @@ actor StudioGenerator {
                             if p.scenes[i].lane == "voice", let secs = speechSeconds[last] {
                                 p.scenes[i].duration = Swift.max(p.frameTicks, Studio.ticks(secs))
                             }
+                            if let draft = job.params["studio_final"]?.stringValue {
+                                // „⇧ Final“: Gewählt war schon der Entwurf, im Schnitt tritt der fertige Clip an seine Stelle
+                                p.scenes[i].params["take_ok"] = .string(last)
+                                let scene = p.scenes[i]
+                                let clips = p.clips.filter { $0.sceneID == scene.id && !$0.isReversed && !$0.isMirrored && $0.source == draft }.map(\.id)
+                                _ = try? StudioCommands.swapTake(&p, scene, clips, start: nil, env)  // nicht lesbar: „Übernehmen“ tauscht später
+                            }
                         }
                     } else if job.status == "error" {
                         p.scenes[i].error = job.error
@@ -111,7 +137,13 @@ actor StudioGenerator {
             }
             return changed
         }
+        // Kleine Gesichter in neuen Personen-Ansichten gleich nachrechnen, erst nach dem Speichern: vorher fände es das Bild nicht
+        for (card, image) in faces.found { Task { await CardJobs.faceIfSmall(store, pid, card, image) } }
+        return after
     }
+
+    /// Neue Kartenbilder, deren Gesicht noch zu prüfen ist
+    private final class NewFaces: @unchecked Sendable { var found: [(card: String, image: CardImage)] = [] }
 
     // MARK: Erzeugen
 
@@ -139,13 +171,16 @@ actor StudioGenerator {
     /// (Doppelklick, REST oder MCP gleichzeitig) sah die Szenen noch ohne Auftrag und schickte sie erneut.
     private var sending: [String: Set<String>] = [:]
 
-    func generate(_ store: StudioStore, _ pid: String, sceneIDs: [String]? = nil) async throws -> JSONValue {
+    /// `final`: „⇧ Final“, aus den Entwürfen (der Szenen) die fertigen Clips rechnen
+    func generate(_ store: StudioStore, _ pid: String, sceneIDs: [String]? = nil, final: Bool = false) async throws -> JSONValue {
         let env = store.env
         let p = Self.resolvingChains(try await refresh(store, pid))
         // Auch genannte Szenen nur ohne laufenden Auftrag (wie unter Windows seit 0.5.31): Rechtsklick „Erzeugen“ auf eine
         // Auswahl (gesperrt nur für die angeklickte Szene) und scene_ids per REST oder MCP schickten laufende Szenen doppelt
         var wanted = p.scenes.filter { s in
-            s.waitingFor == nil && s.jobs.isEmpty && (sceneIDs.map { $0.contains(s.id) } ?? (s.take == nil))
+            guard s.waitingFor == nil, s.jobs.isEmpty else { return false }
+            if final { return StudioRemote.draft(s) != nil && (sceneIDs?.contains(s.id) ?? true) }
+            return sceneIDs.map { $0.contains(s.id) } ?? (s.take == nil)
         }
         let busyIDs = sending[pid] ?? []
         wanted.removeAll { busyIDs.contains($0.id) }
@@ -169,7 +204,7 @@ actor StudioGenerator {
                 continue
             }
             do {
-                submitted[s.id] = try await Self.submit(p, s, env).id
+                submitted[s.id] = try await Self.submit(p, s, env, final: final).id
             } catch {
                 errors[s.id] = error.localizedDescription
             }
@@ -179,7 +214,7 @@ actor StudioGenerator {
         for (id, source) in waiting {
             let token = UUID()
             chainTokens[id] = token
-            chainTasks[id] = Task { await self.chainLater(store, pid, sceneID: id, sourceID: source, token: token) }
+            chainTasks[id] = Task { await self.chainLater(store, pid, sceneID: id, sourceID: source, token: token, final: final) }
         }
         do {
             _ = try await store.update(pid) { q in
@@ -246,7 +281,7 @@ actor StudioGenerator {
     /// Wartet, bis die Vorlage einer Szene fertig ist, und schickt dann deren Auftrag ab. Hat die Szene zwei Vorlagen
     /// (Anschluss und Satz für die Lippen, wie unter Windows seit 0.5.24), wartet sie danach auf die zweite. Endet
     /// still, wenn Szene oder Projekt gelöscht oder umgestellt wurden.
-    private func chainLater(_ store: StudioStore, _ pid: String, sceneID: String, sourceID: String, token: UUID) async {
+    private func chainLater(_ store: StudioStore, _ pid: String, sceneID: String, sourceID: String, token: UUID, final: Bool = false) async {
         defer {
             if chainTokens[sceneID] == token {
                 chainTasks[sceneID] = nil
@@ -277,7 +312,7 @@ actor StudioGenerator {
                     // auch wenn der Anschluss nur aus einem Marker kam; nicht für den Satz, dessen Ton das Video nimmt
                     if p.scenes[i].lane == "video" && sourceID != audioSource { p.scenes[i].chainFrom = sourceID }
                     guard !Task.isCancelled else { return }
-                    do { jobID = try await Self.submit(p, p.scenes[i], env).id } catch { failure = error.localizedDescription }
+                    do { jobID = try await Self.submit(p, p.scenes[i], env, final: final).id } catch { failure = error.localizedDescription }
                 }
             } else {
                 failure = p.scenes[i].lane == "voice"
@@ -314,7 +349,10 @@ actor StudioGenerator {
     // MARK: Szene → Auftrag
 
     /// Die Anfrage, wie sie auch `/api/generate/*` bekäme (dieselbe Prüfung), und gleich abgeschickt.
-    static func submit(_ p: StudioProject, _ s: StudioScene, _ env: StudioEnvironment) async throws -> JobRecord {
+    /// Rechnet die Szene auf der Remote-GPU (seit 1.12.1), baut das Programm dort den Auftrag aus dem Projekt.
+    static func submit(_ p: StudioProject, _ s: StudioScene, _ env: StudioEnvironment, final: Bool = false) async throws -> JobRecord {
+        if final { return try await StudioRemote.submitFinal(p, s) }
+        if let place = try StudioRemote.place(s) { return try await StudioRemote.submit(p, s, place) }
         let (kind, body) = try await request(p, s, env)
         switch kind {
         case "tts": return await JobQueue.shared.submitSpeech(try SpeechJobRequest.parse(.object(body)))
@@ -327,14 +365,14 @@ actor StudioGenerator {
     /// Angaben einer Szene, die nur das Studio liest und nie in einen Auftrag gehören: der gewählte Weg, ein bestätigter
     /// Take und „So lassen“ einer veralteten Anschluss-Szene (seit Mac 1.0, Konzept „NVAI im Fluss“)
     /// seit 1.11.0 auch der Look der Szene, abgeschaltete LoRAs des Projekts und was nur das Windows-Studio liest
-    static let flowParams: Set<String> = ["way", "take_ok", "chain_keep", "style", "loras_off", "song_sync", "print_auto", "print_boxes",
+    static let flowParams: Set<String> = ["way", "way_kept", "take_ok", "chain_keep", "style", "loras_off", "song_sync", "print_auto", "print_boxes",
                                           "print_mask_asset_id", "print_asset_id", "reframe", "minimax_clip", "minimax_format",
                                           "audio_from_kept", "kind_kept", "bpm", "key_scale", "time_signature", "takes"]
 
-    /// Szene mit dem Look des Films vorn im Prompt (settings.style, params.style; seit 1.11.0, wie `_styled` unter Windows)
-    private static func styled(_ p: StudioProject, _ s: StudioScene, _ kind: String) -> StudioScene {
+    /// Szene mit dem Look des Films vorn im Prompt (settings.style, params.style), dahinter die Sätze ihrer Karten
+    private static func styled(_ p: StudioProject, _ s: StudioScene, _ kind: String, cast: String = "") -> StudioScene {
         var out = s
-        out.prompt = StudioStyles.styled(p, s, s.prompt, kind)
+        out.prompt = CardCast.styled(p, s, s.prompt, kind, cast: cast)
         return out
     }
 
@@ -391,9 +429,13 @@ actor StudioGenerator {
             let foreign = s.modelID != nil && Models.find(s.modelID) == nil
             // Figuren im Bild (seit 0.5.5): ihre geladenen LoRAs, die zum Modell passen (auf dem Mac nur FLUX.2 Klein),
             // und ihre Trigger-Wörter vorn im Prompt; eigene LoRAs der Szene gehen vor
-            let look = StudioCommands.characterLook(p, styled(p, s, "image"), modelID: model, env)
+            // Karten im Bild: ihre gewählten Ansichten als Vorlagen und je Karte ein Satz, wenn die Szene keine eigenen nennt
+            let cast = !foreign && s.params.truthy("reference_asset_ids") ? (refs: [], text: "")
+                : try CardCast.scene(p, s, CardModels.find(model), CardModels.environment(CardModels.here))
+            let look = StudioCommands.characterLook(p, styled(p, s, "image", cast: cast.text), modelID: model, env)
             var body: [String: JSONValue] = ["prompt": .string(look.prompt.trimmingCharacters(in: .whitespacesAndNewlines)),
                                              "model_id": .string(model), "studio_project": project]
+            if !cast.refs.isEmpty { body["reference_asset_ids"] = .array(cast.refs.map(JSONValue.string)) }
             let size = imageSize(p, foreign ? [:] : s.params)
             body["width"] = .int(size.width)
             body["height"] = .int(size.height)
@@ -530,6 +572,13 @@ actor StudioGenerator {
         let p = resolvingChains(p)
         var out: [String: JobEstimate] = [:]
         for s in p.scenes where sceneIDs.map({ $0.contains(s.id) }) ?? (s.take == nil) {
+            if let x = StudioRemote.seat(s) {
+                var e = await StudioRemote.estimate(p, s, x)
+                e.kind = s.lane != "video" ? "txt2audio" : s.kind == "image" ? "txt2img" : "txt2video"
+                do { _ = try StudioRemote.place(s) } catch { e.error = error.localizedDescription }
+                out[s.id] = e
+                continue
+            }
             do {
                 let (kind, body) = try await request(p, s, env, dry: true)
                 var e = await Estimate.one(kind: kind, params: .object(body))
@@ -598,7 +647,7 @@ actor StudioGenerator {
         let time = CMTimeSubtract(duration, CMTime(seconds: 0.5 / max(1, fps), preferredTimescale: 600_000))
         let png: Data
         do {
-            png = try ImageFiles.pngData(try await generator.image(at: time).image)
+            png = try ImageFiles.pngData(VideoColor.still(try await generator.image(at: time).image))
         } catch {
             throw StudioError(t("Letztes Bild nicht lesbar.", "Cannot read the last frame."))
         }
@@ -630,9 +679,18 @@ actor StudioGenerator {
                 : t("Der Prompt ist nicht englisch. Die Modelle verstehen ganze englische Sätze am besten: „Ins Englische übertragen“ übersetzt ihn.",
                     "The prompt is not in English. The models understand whole English sentences best: “Translate into English” translates it."))
         }
+        if s.lane == "video", s.kind == "image", let hint = castHint(p, s) { out.append(hint) }
         guard s.lane == "video", s.kind == "video" else { return out }
+        let seat = StudioRemote.seat(s)
+        if let family = seat.flatMap({ RemoteKit.shared?.model($0.model)?.family }), text.split(separator: " ").count > 3 {
+            // „Knapp“ und „Kamera fehlt“ stehen am Feld „Prompt ausbauen“; hier nur, was das Bild verdirbt
+            out += PromptCheck.hints(text, family: family).filter { !["short", "camera"].contains($0.kind) }.map(\.text)
+        }
         let video = videoModel(s)
         let frames = videoFrames(s)
+        if seat != nil {
+            // Auf der Remote-GPU zählt der Speicher dieses Macs nicht
+        } else
         if let size = videoSize(p, frames: frames, maxVoxels: video.maxVoxels, step: video.sizeStep) {
             // nur, wenn die Länge Bildpunkte kostet: kleiner als das Projekt und kleiner als beim kürzesten Clip (9 Bilder)
             let pixels = size.width * size.height
@@ -646,14 +704,29 @@ actor StudioGenerator {
                          "The scene is too long for this Mac (\(frames) frames). Shorten it or split it into two scenes."))
         }
         let chained = !(s.chainFrom ?? "").isEmpty || StudioCommands.resolvedChains(p)[s.id] != nil
-        if s.params.truthy("characters"), !s.params.truthy("image_asset_id"), !chained {
+        let alone = s.params.truthy("characters") && !s.params.truthy("image_asset_id") && !chained && !knowsCards(p, s, seat?.model ?? video.id, env)
+        if alone, let hint = castHint(p, s) { out.append(hint) }
+        if let start = s.params["image_asset_id"]?.stringValue.flatMap(AssetSnapshot.shared.get) {
+            if TakeCheck.measured(start), let hint = TakeCheck.startHint(start.meta["faces"]) { out.append(hint) }
+            if !chained, let hint = TakeCheck.cropHint(start, width: p.settings.width, height: p.settings.height) { out.append(hint) }
+        }
+        // Nahaufnahme eines Fahrzeugteils mit Fahrzeugkarte: Das Startbild klebte das ganze Fahrzeug als Miniatur ein
+        let shot = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix { !".!?:".contains($0) })
+        if s.params.truthy("characters"), !s.params.truthy("image_asset_id"), !chained, Rx.cached(partShot).found(shot), Rx.cached(vehiclePart).found(text),
+           CardCast.picked(p, s).contains(where: { $0.kind == "vehicle" }) {
+            out.append(t("Nahaufnahme eines Fahrzeugteils mit Fahrzeugkarte: „Startbild erzeugen“ setzt das ganze Fahrzeug dann gern als Miniatur ein, ohne Karte stimmt das Fahrzeug nicht. Besser das Startbild aus einem abgenommenen Bild des Fahrzeugs schneiden oder mit ihm als Vorlage bearbeiten.",
+                         "Close shot of a vehicle part with a vehicle card: “Generate start image” then tends to paste the whole vehicle in as a miniature, and without the card the vehicle comes out wrong. Better cut the start image from an approved picture of the vehicle or edit one with it as the reference."))
+        }
+        // Entsteht das Startbild gerade, fehlt es nicht
+        if alone, !StudioStartRun.isOpen(s) {
             out.append(t("Figur ohne Startbild: Das Videomodell erfindet dann ein Gesicht. „Startbild erzeugen“ oder ein Bild aus dem Material auf „Startbild“ ziehen.",
                          "Character without a start image: the video model then invents a face. Use “Generate start image” or drag a picture from the media onto “Start image”."))
         }
         // „Ton aus Sprecher-Szene“ hilft nur, wenn das Videomodell einen Ton nimmt (auf dem Mac keins); sonst spricht
         // ein Videomodell mit eigenem Ton womöglich über den Satz
         let lips = env.takesAudio(s.modelID) && s.params.truthy("audio_from")
-        if video.hasAudio, !lips, !text.lowercased().contains("no speech"),
+        let ownSound = seat.map { StudioRemote.row($0)?["family"]?.stringValue.map { ["ltx25", "ltx23", "minimax_h3", "minimax_h3_ref2va", "minimax_h3_fast"].contains($0) } ?? false } ?? video.hasAudio
+        if ownSound, !lips, !text.lowercased().contains("no speech"),
            p.scenes.contains(where: { $0.lane == "voice" && $0.start < s.end && $0.end > s.start }) {
             out.append(t("Unter dieser Szene liegt ein Sprechersatz, und das Videomodell macht eigenen Ton, auch Stimmen. Für Erzählung „Quiet ambient sound, no speech.“ in den Prompt schreiben.",
                          "A spoken line lies under this scene, and the video model makes its own sound, voices included. For narration add “Quiet ambient sound, no speech.” to the prompt."))
@@ -694,31 +767,33 @@ actor StudioGenerator {
         return out.contains(fullFrame) ? out : out + " " + fullFrame
     }
 
-    /// Bildmodell für ein Startbild (wie _start_image_model unter Windows): FLUX.2 Klein wie im Assistenten (die
-    /// Fassung, die er für diesen Mac empfiehlt, zuerst), sonst Z-Image Turbo, jeweils nur geladen; haben die Figuren der
-    /// Szene LoRAs, das Modell, zu dem die meisten passen (auf dem Mac nur FLUX.2 Klein). Sonst das aktive, wenn geladen.
+    /// Bildmodell dieses Macs für ein Startbild: FLUX.2 Klein (die empfohlene Fassung zuerst), sonst Z-Image Turbo, sonst das
+    /// aktive; mit Karten in der Szene das, das die meisten von ihnen hält
     static func startImageModel(_ p: StudioProject, _ s: StudioScene, _ env: StudioEnvironment) -> String? {
-        let ram = SystemInfo.memoryGB
-        let flux = ([ModelCatalog.recommended] + ModelCatalog.all).first { ram >= $0.minRAMGB && ModelCatalog.status($0).installed }
-        let zimage = ZImageCatalog.all.first { ram >= $0.minRAMGB && $0.installed }
-        let cast = s.params["characters"]?.arrayValue?.compactMap(\.stringValue) ?? []
-        let loras = p.characters.filter { cast.contains($0.id) }.flatMap(\.loras)
-            .compactMap { env.lora($0.modelID) }.filter(\.installed)
-        var best: String?
-        var bestFit = -1
-        for id in [flux?.id, zimage?.id].compactMap({ $0 }) {
-            let bases = env.loraBases(id) ?? []
-            let fit = loras.filter { bases.contains($0.family) }.count
-            if fit > bestFit {
-                best = id
-                bestFit = fit
-            }
-            if fit == loras.count { break }  // ohne LoRAs: das erste geladene
-        }
-        if let best { return best }
-        let active = Models.active
-        return active.installed ? active.id : nil
+        if s.params.truthy("same_place"), let m = StudioPlace.model(p, s, CardModels.here) { return m.id }
+        return CardCast.startModel(p, s, CardModels.environment(CardModels.here))?.id
     }
+
+    /// Kennt das Videomodell jede Karte der Szene über ihre LoRA?
+    private static func knowsCards(_ p: StudioProject, _ s: StudioScene, _ model: String, _ env: StudioEnvironment) -> Bool {
+        let shown = CardCast.picked(p, s).filter { !$0.images.isEmpty || !$0.loras.isEmpty || !CardFacts.looks($0).isEmpty }
+        let off = Set((s.params["loras_off"]?.arrayValue ?? []).compactMap(\.stringValue))
+        let m = CardModel(id: model, name: model, bases: env.loraBases(model) ?? [])
+        return !shown.isEmpty && CardCast.held(shown, m, off: off, pictures: false, CardModels.environment([])).count == shown.count
+    }
+
+    /// Karten, deren Aussehen das Bild dieser Szene nicht hält: beim Standbild sein Modell, beim Video das des Startbilds
+    private static func castHint(_ p: StudioProject, _ s: StudioScene) -> String? {
+        let cards = CardModels.environment()
+        let m = s.kind == "image" ? CardModels.find(StudioRemote.seat(s)?.model ?? (Models.find(s.modelID) != nil ? s.modelID : Models.active.id))
+            : CardCast.startModel(p, s, cards)
+        return CardCast.lookHint(p, s, m, cards)
+    }
+
+    private static let partShot = #"(?i)\b(?:close[- ]?ups?|close shot|extreme close|macro|detail shot)\b|\bover (?:its|the) (?:\w+ ){0,3}(?:hood|bonnet)\b"#
+    private static let vehiclePart = #"(?i)\b(?:wheels?|tires?|tyres?|hubcaps?|hood|bonnet|bumpers?|grilles?|headlights?|mirrors?|"#
+        + #"doors?|windows?|windscreen|windshield|dashboard|steering wheel|gear (?:lever|stick|knob)|"#
+        + #"pedals?|footwell|radio|exhaust|fenders?|tailgate|trunk(?: lid)?|roof rack|scoop)\b"#
 
     /// Format wie die Startbilder des Assistenten: 1024 Bildpunkte an der langen Seite im Seitenverhältnis des Projekts
     /// (1024 × 576 bei 16:9, 576 × 1024 hochkant), Kanten Vielfache von 16.
@@ -731,30 +806,75 @@ actor StudioGenerator {
     /// „Startbild erzeugen“ (seit Mac 0.5.11, wie submit_start_image unter Windows seit 0.5.30): zwei Varianten für eine
     /// Videoszene wie die Startbilder des Assistenten, mit den Figuren der Szene (ihre LoRAs und Trigger-Wörter). Die
     /// Oberfläche legt beide in den Projektordner und setzt die erste als Startbild.
-    static func submitStartImage(_ p: StudioProject, _ s: StudioScene, _ env: StudioEnvironment) async throws -> JobRecord {
+    static func submitStartImage(_ p: StudioProject, _ s: StudioScene, _ env: StudioEnvironment, own: StartImageOwn? = nil) async throws -> JobRecord {
         guard s.lane == "video", s.kind == "video" else {
             throw StudioError(t("Ein Startbild gibt es nur für Videoszenen.", "Only video scenes have a start image."))
+        }
+        if let own {
+            if let x = own.local == nil ? own.seat ?? StudioRemote.startSeat(p, s) : nil {
+                if !x.installed { _ = try RemoteWhere.place(model: x.model, pick: { _ in nil }) }
+                return try await StudioRemote.submitStart(p, s, x, own: own)
+            }
+            return await JobQueue.shared.submit(try ImageJobRequest.parse(.object(try startImageRequest(p, s, env, own: own))))
         }
         guard !s.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw StudioError(t("Die Szene hat noch keinen Prompt.", "The scene has no prompt yet."))
         }
-        return await JobQueue.shared.submit(try ImageJobRequest.parse(.object(try startImageRequest(p, s, env))))
+        let structure = s.params.truthy("controlnet_image_asset_id")
+        if structure && s.params.truthy("same_place") {
+            throw StudioError(t("„Gleicher Ort“ und „Aufbau nach Vorlage“ gehen nicht zusammen: Eins von beiden ausschalten.",
+                                "\"Same place\" and \"Structure from a template\" do not work together: switch one of them off."))
+        }
+        let first = s.params.truthy("same_place") ? try await StudioPlace.picture(p, s, env) : nil
+        if let x = StudioRemote.startSeat(p, s) {
+            if !x.installed { _ = try RemoteWhere.place(model: x.model, pick: { _ in nil }) }  // wirft mit dem, was fehlt
+            return try await StudioRemote.submitStart(p, s, x, first: first)
+        }
+        if structure { throw needsStructure }
+        return await JobQueue.shared.submit(try ImageJobRequest.parse(.object(try startImageRequest(p, s, env, first: first))))
     }
 
-    /// Körper des Auftrags „Startbild erzeugen“ (für Schätzung und Abschicken gleich)
-    static func startImageRequest(_ p: StudioProject, _ s: StudioScene, _ env: StudioEnvironment) throws -> [String: JSONValue] {
-        guard let modelID = startImageModel(p, s, env) else {
+    static var needsStructure: StudioError {
+        StudioError(t("„Aufbau nach Vorlage“ rechnet Qwen-Image-2512, das geht nur auf einer Remote-GPU: eine wählen oder die Vorlage entfernen.",
+                      "\"Structure from a template\" needs Qwen-Image-2512, which only runs on a remote GPU: choose one or remove the template."))
+    }
+
+    /// Körper des Auftrags „Startbild erzeugen“ (für Schätzung und Abschicken gleich). `first`: das letzte Bild der Szene davor,
+    /// wenn das Startbild am selben Ort entstehen soll
+    static func startImageRequest(_ p: StudioProject, _ s: StudioScene, _ env: StudioEnvironment, first: String? = nil,
+                                  own: StartImageOwn? = nil) throws -> [String: JSONValue] {
+        guard let modelID = own?.local ?? startImageModel(p, s, env) else {
             throw StudioError(t("Kein Bildmodell geladen (unter „Modelle“).", "No image model is downloaded (under \"Models\")."))
         }
         var still = s
         still.prompt = stillPrompt(s.prompt)
         still.params["loras"] = nil  // eigene LoRAs einer Videoszene gehören zum Videomodell
-        let look = StudioCommands.characterLook(p, styled(p, still, "image"), modelID: modelID, env)
-        let size = startImageSize(p)
+        // Karten der Szene: ihre Bilder als Vorlagen; wer im Prompt beim Namen steht, heißt auch in seinem Satz so
+        var size = startImageSize(p), refs: [String]
+        if let own {
+            still.prompt = own.prompt
+            let cast = try own.cast ? CardCast.scene(p, s, CardModels.find(modelID), text: own.prompt, CardModels.environment(CardModels.here)) : (refs: own.references, text: "")
+            still = styled(p, still, "image", cast: cast.text)
+            refs = cast.refs
+            if let w = own.width, let h = own.height { size = (w, h) }
+        } else if let first {
+            let there = try StudioPlace.request(p, s, first: first, text: still.prompt)
+            still.prompt = there.prompt
+            refs = there.refs
+            if let file = AssetSnapshot.shared.get(first)?.filename, let px = ImageFiles.pixelSize(AssetStore.shared.fileURL(file)) {
+                size = StudioPlace.size(like: px.width, px.height, side: max(size.width, size.height))
+            }
+        } else {
+            let cast = try CardCast.scene(p, s, CardModels.find(modelID), CardModels.environment(CardModels.here))
+            still = styled(p, still, "image", cast: cast.text)
+            refs = cast.refs
+        }
+        let look = StudioCommands.characterLook(p, still, modelID: modelID, env)
         var body: [String: JSONValue] = ["prompt": .string(look.prompt.trimmingCharacters(in: .whitespacesAndNewlines)),
                                          "model_id": .string(modelID), "width": .int(size.width),
                                          "height": .int(size.height), "batch_size": .int(2), "studio_project": .string(p.id),
                                          "studio_start_image": .string(s.id)]
+        if !refs.isEmpty { body["reference_asset_ids"] = .array(refs.map(JSONValue.string)) }
         if !look.loras.isEmpty { body["loras"] = .array(look.loras) }
         return body
     }

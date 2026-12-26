@@ -87,12 +87,15 @@ struct HexColorField: View {
 struct PropSection<Content: View>: View {
     let title: String
     let summary: String
+    /// Hier ist noch etwas zu tun: Die Zusammenfassung steht dann orange da
+    let warn: Bool
     @AppStorage private var open: Bool
     private let content: Content
 
-    init(id: String, title: String, summary: String, open: Bool = false, @ViewBuilder content: () -> Content) {
+    init(id: String, title: String, summary: String, open: Bool = false, warn: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
         self.summary = summary
+        self.warn = warn
         self.content = content()
         _open = AppStorage(wrappedValue: open, "studio.section.\(id)")
     }
@@ -103,7 +106,7 @@ struct PropSection<Content: View>: View {
                 HStack(spacing: 6) {
                     Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .bold)).frame(width: 10)
                     Text(title).font(.callout.weight(.semibold)).lineLimit(1)
-                    if !open { Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail) }
+                    if !open { Text(summary).font(.caption).foregroundStyle(warn ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary)).lineLimit(1).truncationMode(.tail) }
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
