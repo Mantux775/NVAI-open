@@ -9,6 +9,8 @@ Gedacht ist das für das große Projekt, das dein PC nicht schafft, für einen T
 ein paar Stunden eine Karte mieten, den Film fertig machen, wieder abgeben. Die Kontrolle behältst du: Du wählst Anbieter, Karte
 und Modelle, und ein NVAI-open-Dienst sitzt nicht dazwischen.
 
+**Lieber erst ansehen?** Das [Tutorial](tutorials/remote-gpu.md) zeigt den ganzen Weg in unter zwei Minuten (Video auf Englisch).
+
 Das ist freiwillig. Ohne angemeldeten Server bleibt alles auf deinem Rechner, wie bisher.
 
 ![„Modelle“ → „Remote-GPU“ nach dem automatischen Einrichten: Der Server hat ein Probebild gerechnet](../images/remote-gpu-de.jpg)

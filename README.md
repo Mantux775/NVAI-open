@@ -17,7 +17,7 @@
 | Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.12.1.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.12.1/NVAI-open-Setup-1.12.1.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
-**New here? The [tutorials](docs/tutorials/README.md)** show you every step, with short videos and many pictures.
+### New here? The [tutorials](docs/tutorials/README.md) show you every step, with short videos and many pictures.
 
 The Windows setup is not code-signed: if Windows shows "Windows protected your PC", click "More info", then "Run anyway". [Installation details](docs/INSTALL.md) · [Requirements](#requirements) · [All releases](https://github.com/Mantux775/NVAI-open/releases)
 
@@ -138,13 +138,13 @@ Your own computer does the work, and that stays the default. But sometimes a pro
 
 **What it costs:** I tested it with an RTX 4080 SUPER for €0.64 per hour; 5 seconds of 1080p video with sound took 108 seconds there. NVAI-open shows the costs and reminds you when nothing computes there; at Trooper.AI you start and freeze the server with one click. No provider sponsors this.
 
-Step by step with screenshots: [docs/REMOTE_GPU.md](docs/REMOTE_GPU.md)
+[Tutorial with video](docs/tutorials/remote-gpu.md) · every detail with screenshots: [docs/REMOTE_GPU.md](docs/REMOTE_GPU.md)
 
 ## What's new
 
 December 2026: NVAI-open 1.12.1 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.1)); the Mac app stays at 1.8.4
 
-- **The assistant suggests the scenes** (1.12.1): one idea is enough. Before the videos it looks at your start images and writes out what moves in them, so small subjects no longer just sit there. [Studio](docs/STUDIO.md#the-assistant)
+- **The assistant suggests the scenes** (1.12.1): one idea is enough. Before the videos it looks at your start images and writes out what moves in them, so small subjects no longer just sit there. [Tutorial with video](docs/tutorials/assistant.md)
 - **Rent a stronger card** (1.12.0): for the big project a rented server computes, the app and your projects stay on your PC. One button sets it up. Freezing it is always your click, NVAI-open reminds you. [Remote GPU](docs/REMOTE_GPU.md)
 - **Someone speaks your recording** (1.12.0): LongCat moves lips, face and hands to a voice. In my test the mouth was closer to the filmed one than with LTX-2.5. [How it works](docs/MODELS.md#longcat-video-avatar-16-someone-speaks-your-recording)
 - **A song in your own voice** (1.11.0): choose a song and a short recording of you speaking; melody, lyrics and backing stay. 30 seconds take about two minutes. [Step by step](docs/SINGING.md)
@@ -156,7 +156,7 @@ December 2026: NVAI-open 1.12.1 for Windows ([release notes](https://github.com/
 - **Your own voice as the narrator** (1.10.1): "record it yourself" shows you a text to read aloud, in 22 languages. After that every line sounds like you, with your accent or without it. [Narrator voice](docs/STUDIO.md#narrator-voice)
 - **The next scene in the same room** (1.10.1): one tick, and the start image goes on from the last picture. Room, people and light stay, only who is new joins them. [Tutorial with video](docs/tutorials/scenes.md)
 - **The real print back on a product** (1.10.1): label and logo sit right in all ten shots of our test clip, after under 2 instead of 13 minutes, on the processor alone. [How it works](docs/MODELS.md#restoring-melted-product-print-since-130)
-- **Tutorials** (1.10.1): a quick tour through every room, and a new scene for a finished film, each with a short video and many pictures. More will follow. [Start here](docs/tutorials/README.md)
+- **Tutorials:** six short videos, each with a page full of pictures: a quick tour, your graphics card, the timeline, a new scene, the assistant and the rented card. More will follow. [Start here](docs/tutorials/README.md)
 - **1080p clips much faster** (1.10.0): 5 s at 1920 × 1088 from a start image, LTX-2.5 in best quality, in 4 instead of 5 to 13 minutes on an RTX 5060 Ti with 16 GB; cards with 8 and 12 GB gain as well. [Times](docs/SETTINGS.md#video)
 - **The draft becomes the clip** (1.10.0): "⇧ Final" goes on from the draft, so motion, lips and sound stay the same and only the picture gets sharp. LTX-2.5 and MiniMax H3. [Studio](docs/STUDIO.md#project-settings)
 - **Character cards that know age and gender** (1.10.0): all views equally large on the sheet, and "Variant …" puts the same person into other clothes or makes a matching one. [Character cards](docs/CHARACTER_CARDS.md)
@@ -467,13 +467,16 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 ## Video
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=n_5TX-D3pu0"><img src="docs/images/tutorial-tour-video.jpg" width="400" alt="YouTube: tutorial, a quick tour through NVAI-open"></a>
-  <a href="https://www.youtube.com/watch?v=FlT0-Pr_qVE"><img src="docs/images/tutorial-scenes-video.jpg" width="400" alt="YouTube: tutorial, add a new scene to your film in the NVAI Studio"></a>
+  <a href="https://www.youtube.com/watch?v=n_5TX-D3pu0"><img src="docs/images/tutorial-tour-video.jpg" width="265" alt="YouTube: tutorial, a quick tour through NVAI-open"></a>
+  <a href="https://www.youtube.com/watch?v=kEA7QoPs-Yc"><img src="docs/images/tutorial-hardware-video.jpg" width="265" alt="YouTube: tutorial, your graphics card and the right models"></a>
+  <a href="https://www.youtube.com/watch?v=v7fml0cvu4U"><img src="docs/images/tutorial-timeline-video.jpg" width="265" alt="YouTube: tutorial, the timeline of the NVAI Studio"></a>
+  <a href="https://www.youtube.com/watch?v=FlT0-Pr_qVE"><img src="docs/images/tutorial-scenes-video.jpg" width="265" alt="YouTube: tutorial, add a new scene to your film in the NVAI Studio"></a>
+  <a href="https://www.youtube.com/watch?v=34enk1_kNP0"><img src="docs/images/tutorial-assistant-video.jpg" width="265" alt="YouTube: tutorial, the assistant and its helpers"></a>
+  <a href="https://www.youtube.com/watch?v=bhqxoSbUvAc"><img src="docs/images/tutorial-remote-gpu-video.jpg" width="265" alt="YouTube: tutorial, rent a strong graphics card"></a>
 </p>
 
-<p align="center">Tutorials on YouTube, told in the maker's own voice: a quick tour through every room (<a href="docs/tutorials/tour.md">with pictures</a>), and a new scene for a finished film (<a href="docs/tutorials/scenes.md">with pictures</a>).<br>
-Tutorials auf YouTube, erzählt mit der eigenen Stimme: ein Rundgang durch alle Räume (<a href="docs/de/tutorials/rundgang.md">mit Bildern</a>) und eine neue Szene für einen fertigen Film (<a href="docs/de/tutorials/szenen.md">mit Bildern</a>).<br>
-<a href="https://www.youtube.com/watch?v=n_5TX-D3pu0">youtube.com/watch?v=n_5TX-D3pu0</a> · <a href="https://www.youtube.com/watch?v=FlT0-Pr_qVE">youtube.com/watch?v=FlT0-Pr_qVE</a></p>
+<p align="center">Tutorials on YouTube, told in the maker's own voice. Each has a <a href="docs/tutorials/README.md">page with every step in pictures</a>: a quick tour, your graphics card, the timeline, a new scene, the assistant and the rented graphics card.<br>
+Tutorials auf YouTube, erzählt mit der eigenen Stimme. Zu jedem gibt es eine <a href="docs/de/tutorials/README.md">Seite mit jedem Schritt in Bildern</a>: Rundgang, Grafikkarte, Zeitleiste, neue Szene, Assistent und gemietete Grafikkarte.</p>
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=lEfmMvQorj8"><img src="https://i.ytimg.com/vi/lEfmMvQorj8/maxresdefault.jpg" width="480" alt="YouTube: Hanging Eleven, a music video made in the NVAI Studio, a guitarist with goggles plays a red guitar on the front of a rusty truck in the desert"></a>
@@ -549,7 +552,7 @@ Getestet ist NVAI-open auf meiner eigenen Hardware: Windows mit RTX 5060 Ti (16 
 
 Die Downloads für Windows und Mac stehen [oben](#download). Das Windows-Setup ist nicht signiert: Zeigt Windows „Der Computer wurde durch Windows geschützt“, auf „Weitere Informationen“ und dann „Trotzdem ausführen“ klicken. [Installation im Detail](docs/de/INSTALL.md) · [Voraussetzungen](#voraussetzungen)
 
-**Neu hier? Die [Tutorials](docs/de/tutorials/README.md)** zeigen dir jeden Schritt, mit kurzen Videos und vielen Bildern.
+### Neu hier? Die [Tutorials](docs/de/tutorials/README.md) zeigen dir jeden Schritt, mit kurzen Videos und vielen Bildern.
 
 ### Was geht damit?
 
@@ -668,13 +671,13 @@ Es rechnet dein eigener Computer, und dabei bleibt es auch. Manchmal wird ein Pr
 
 **Was es kostet:** Getestet habe ich mit einer RTX 4080 SUPER für 0,64 € je Stunde; 5 Sekunden Video mit Ton in 1080p dauerten dort 108 Sekunden. NVAI-open zeigt die Kosten und erinnert dich, wenn dort nichts mehr rechnet; bei Trooper.AI startest du den Server mit einem Klick und frierst ihn genauso wieder ein. Kein Anbieter sponsert das.
 
-Schritt für Schritt mit Screenshots: [docs/de/REMOTE_GPU.md](docs/de/REMOTE_GPU.md)
+[Tutorial mit Video](docs/de/tutorials/remote-gpu.md) · alle Einzelheiten mit Screenshots: [docs/de/REMOTE_GPU.md](docs/de/REMOTE_GPU.md)
 
 ### Was gibt's Neues?
 
 Dezember 2026: NVAI-open 1.12.1 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.1)); die Mac-App bleibt bei 1.8.4.
 
-- **Der Assistent schlägt die Szenen vor** (1.12.1): Eine Idee genügt. Vor den Videos sieht er sich deine Startbilder an und schreibt aus, was sich darin bewegt, so sitzen kleine Motive nicht mehr nur da. [Studio](docs/de/STUDIO.md#der-assistent)
+- **Der Assistent schlägt die Szenen vor** (1.12.1): Eine Idee genügt. Vor den Videos sieht er sich deine Startbilder an und schreibt aus, was sich darin bewegt, so sitzen kleine Motive nicht mehr nur da. [Tutorial mit Video](docs/de/tutorials/assistent.md)
 - **Eine stärkere Karte mieten** (1.12.0): Fürs große Projekt rechnet ein gemieteter Server, die App und deine Projekte bleiben auf deinem PC. Ein Knopf richtet ihn ein. Du frierst ihn selbst ein, NVAI-open erinnert dich. [Remote-GPU](docs/de/REMOTE_GPU.md)
 - **Jemand spricht deine Aufnahme** (1.12.0): LongCat bewegt Lippen, Gesicht und Hände zu einer Stimme. In meinem Test war der Mund näher am gefilmten als mit LTX-2.5. [So geht’s](docs/de/MODELLE.md#longcat-video-avatar-16-jemand-spricht-deine-aufnahme)
 - **Ein Lied mit deiner eigenen Stimme** (1.11.0): ein Lied wählen, dazu eine kurze gesprochene Aufnahme von dir; Melodie, Text und Begleitung bleiben. 30 Sekunden dauern rund zwei Minuten. [Schritt für Schritt](docs/de/GESANG.md)
@@ -686,7 +689,7 @@ Dezember 2026: NVAI-open 1.12.1 für Windows ([Release-Notizen](https://github.c
 - **Deine eigene Stimme als Erzähler** (1.10.1): „selbst aufnehmen“ zeigt dir einen Text zum Vorlesen, in 22 Sprachen. Danach klingt jeder Satz nach dir, mit deinem Akzent oder ohne. [Sprecherstimme](docs/de/STUDIO.md#sprecherstimme)
 - **Die nächste Szene im selben Raum** (1.10.1): ein Haken, und das Startbild geht vom letzten Bild aus weiter. Raum, Personen und Licht bleiben, nur wer neu ist, kommt dazu. [Tutorial mit Video](docs/de/tutorials/szenen.md)
 - **Der echte Druck zurück aufs Produkt** (1.10.1): Etikett und Logo sitzen in allen zehn Einstellungen unseres Testclips, nach unter 2 statt 13 Minuten. [So geht’s](docs/de/MODELLE.md#zerlaufenen-produktdruck-wiederherstellen-seit-130)
-- **Tutorials** (1.10.1): ein Rundgang durch alle Räume und eine neue Szene für einen fertigen Film, jeweils mit kurzem Video und vielen Bildern. Weitere folgen. [Hier anfangen](docs/de/tutorials/README.md)
+- **Tutorials:** sechs kurze Videos, jedes mit einer Seite voller Bilder: Rundgang, Grafikkarte, Zeitleiste, neue Szene, Assistent und gemietete Karte. Weitere folgen. [Hier anfangen](docs/de/tutorials/README.md)
 - **1080p-Clips viel schneller** (1.10.0): 5 s in 1920 × 1088 aus einem Startbild, LTX-2.5 in höchster Qualität, in 4 statt 5 bis 13 Minuten auf einer RTX 5060 Ti mit 16 GB; auch Karten mit 8 und 12 GB gewinnen. [Zeiten](docs/de/EINSTELLUNGEN.md#video)
 - **Der Entwurf wird der Clip** (1.10.0): „⇧ Final“ rechnet am Entwurf weiter, Bewegung, Lippen und Ton bleiben gleich, nur das Bild wird scharf. LTX-2.5 und MiniMax H3. [Studio](docs/de/STUDIO.md#projekteinstellungen)
 - **Charakterkarten mit Alter und Geschlecht** (1.10.0): alle Ansichten gleich groß auf dem Blatt, und „Variante …“ steckt dieselbe Person in andere Kleidung oder macht eine passende dazu. [Charakterkarten](docs/de/CHARAKTERKARTEN.md)

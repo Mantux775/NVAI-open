@@ -9,6 +9,8 @@ It is meant for the big project your PC cannot manage, for a deadline, or for a 
 hours, finish the film, give it back. You keep control all the time: you choose the provider, the card and the models, and
 there is no NVAI-open service in between.
 
+**Rather watch it first?** The [tutorial](tutorials/remote-gpu.md) shows the whole way in under two minutes.
+
 This is optional. Without a registered server everything stays on your computer, as before.
 
 !["Models" → "Remote GPU" after the automatic setup: the server has computed a test image](images/remote-gpu.jpg)
