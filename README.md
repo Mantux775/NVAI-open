@@ -136,7 +136,7 @@ Your own computer does the work, and that stays the default. But sometimes a pro
 
 **Why it is still private:** there is no NVAI-open cloud in between, and nothing goes to me. Your PC talks through an encrypted connection to a server that you rented yourself. The app, your projects and all results stay on your PC; the server only gets what a job needs, and after the job it is deleted there. What remains is the provider: whoever runs the machine could technically look inside. So the app tells you what to check before you rent.
 
-**What it costs:** I tested it with an RTX 4080 SUPER for €0.64 per hour; 5 seconds of 1080p video with sound took 108 seconds there. NVAI-open shows the costs and reminds you when nothing computes there; at Trooper.AI you start and freeze the server with one click. No provider sponsors this.
+**What it costs:** I tested it with an RTX 4080 SUPER for €0.64 per hour; 5 seconds of 1080p video with sound took 108 seconds there. NVAI-open shows the costs and reminds you when nothing computes there; at Trooper.AI you start and stop the server with one click. No provider sponsors this.
 
 [Tutorial with video](docs/tutorials/remote-gpu.md) · every detail with screenshots: [docs/REMOTE_GPU.md](docs/REMOTE_GPU.md)
 
@@ -145,7 +145,7 @@ Your own computer does the work, and that stays the default. But sometimes a pro
 December 2026: NVAI-open 1.12.1 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.1)); the Mac app stays at 1.8.4
 
 - **The assistant suggests the scenes** (1.12.1): one idea is enough. Before the videos it looks at your start images and writes out what moves in them, so small subjects no longer just sit there. [Tutorial with video](docs/tutorials/assistant.md)
-- **Rent a stronger card** (1.12.0): for the big project a rented server computes, the app and your projects stay on your PC. One button sets it up. Freezing it is always your click, NVAI-open reminds you. [Remote GPU](docs/REMOTE_GPU.md)
+- **Rent a stronger card** (1.12.0): for the big project a rented server computes, the app and your projects stay on your PC. One button sets it up. Stopping it is always your click, NVAI-open reminds you. [Remote GPU](docs/REMOTE_GPU.md)
 - **Someone speaks your recording** (1.12.0): LongCat moves lips, face and hands to a voice. In my test the mouth was closer to the filmed one than with LTX-2.5. [How it works](docs/MODELS.md#longcat-video-avatar-16-someone-speaks-your-recording)
 - **A song in your own voice** (1.11.0): choose a song and a short recording of you speaking; melody, lyrics and backing stay. 30 seconds take about two minutes. [Step by step](docs/SINGING.md)
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
@@ -669,7 +669,7 @@ Es rechnet dein eigener Computer, und dabei bleibt es auch. Manchmal wird ein Pr
 
 **Warum es trotzdem privat bleibt:** Dazwischen sitzt keine NVAI-open-Cloud, und zu mir geht auch nichts. Dein PC spricht über eine verschlüsselte Verbindung mit einem Server, den du selbst gemietet hast. Die App, deine Projekte und alle Ergebnisse bleiben auf deinem PC; der Server bekommt nur, was ein Auftrag braucht, und nach dem Auftrag wird es dort gelöscht. Bleibt der Anbieter: Wer den Rechner betreibt, könnte technisch hineinsehen. Deshalb sagt dir die App vor dem Mieten, worauf du achten solltest.
 
-**Was es kostet:** Getestet habe ich mit einer RTX 4080 SUPER für 0,64 € je Stunde; 5 Sekunden Video mit Ton in 1080p dauerten dort 108 Sekunden. NVAI-open zeigt die Kosten und erinnert dich, wenn dort nichts mehr rechnet; bei Trooper.AI startest du den Server mit einem Klick und frierst ihn genauso wieder ein. Kein Anbieter sponsert das.
+**Was es kostet:** Getestet habe ich mit einer RTX 4080 SUPER für 0,64 € je Stunde; 5 Sekunden Video mit Ton in 1080p dauerten dort 108 Sekunden. NVAI-open zeigt die Kosten und erinnert dich, wenn dort nichts mehr rechnet; bei Trooper.AI startest du den Server mit einem Klick und hältst ihn genauso wieder an. Kein Anbieter sponsert das.
 
 [Tutorial mit Video](docs/de/tutorials/remote-gpu.md) · alle Einzelheiten mit Screenshots: [docs/de/REMOTE_GPU.md](docs/de/REMOTE_GPU.md)
 
@@ -678,7 +678,7 @@ Es rechnet dein eigener Computer, und dabei bleibt es auch. Manchmal wird ein Pr
 Dezember 2026: NVAI-open 1.12.1 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.1)); die Mac-App bleibt bei 1.8.4.
 
 - **Der Assistent schlägt die Szenen vor** (1.12.1): Eine Idee genügt. Vor den Videos sieht er sich deine Startbilder an und schreibt aus, was sich darin bewegt, so sitzen kleine Motive nicht mehr nur da. [Tutorial mit Video](docs/de/tutorials/assistent.md)
-- **Eine stärkere Karte mieten** (1.12.0): Fürs große Projekt rechnet ein gemieteter Server, die App und deine Projekte bleiben auf deinem PC. Ein Knopf richtet ihn ein. Du frierst ihn selbst ein, NVAI-open erinnert dich. [Remote-GPU](docs/de/REMOTE_GPU.md)
+- **Eine stärkere Karte mieten** (1.12.0): Fürs große Projekt rechnet ein gemieteter Server, die App und deine Projekte bleiben auf deinem PC. Ein Knopf richtet ihn ein. Du hältst ihn selbst an, NVAI-open erinnert dich. [Remote-GPU](docs/de/REMOTE_GPU.md)
 - **Jemand spricht deine Aufnahme** (1.12.0): LongCat bewegt Lippen, Gesicht und Hände zu einer Stimme. In meinem Test war der Mund näher am gefilmten als mit LTX-2.5. [So geht’s](docs/de/MODELLE.md#longcat-video-avatar-16-jemand-spricht-deine-aufnahme)
 - **Ein Lied mit deiner eigenen Stimme** (1.11.0): ein Lied wählen, dazu eine kurze gesprochene Aufnahme von dir; Melodie, Text und Begleitung bleiben. 30 Sekunden dauern rund zwei Minuten. [Schritt für Schritt](docs/de/GESANG.md)
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
