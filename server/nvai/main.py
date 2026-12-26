@@ -36,7 +36,8 @@ from . import scenario
 from .i18n import t
 from . import gpu as gpu_info
 from . import audiocpp, engine, sdcpp, update
-from . import card_change, gpu_busy, preselect, selection, text_presets, voices, vram_guard
+from . import card_change, drafts, gpu_busy, preselect, remote, remote_auto, remote_backend, remote_models, remote_provider, remote_setup, remote_watch
+from . import selection, text_presets, voices, vram_guard
 from .schemas import (
     CastDraftRequest,
     Asset,
@@ -92,6 +93,9 @@ from . import audio_package  # noqa: E402  (Prüfpaket für die Prüf-App)
 async def lifespan(app: FastAPI):
     config.ensure_dirs()
     db.init()
+    remote.set_loop(asyncio.get_running_loop())
+    remote_backend.restore()
+    remote_watch.start()
     try:
         db.delete_later_files()  # beim Löschen noch offene Dateien (Video lief gerade in der Oberfläche)
     except Exception:  # noqa: BLE001 - Aufräumen darf den Start nicht verhindern
@@ -128,6 +132,7 @@ async def lifespan(app: FastAPI):
     await jobs.shutdown()
     comfy.stop()
     mesh_workers.stop_all()
+    await remote_backend.shutdown()
 
 
 app = FastAPI(title="NVAI-open", version=__version__, lifespan=lifespan)
@@ -145,6 +150,7 @@ app.include_router(audio_package.router)
 # Den Stand haelt server/openapi.json fest; `python -m nvai.vertrag` prueft dagegen.
 API_VERSION = 1
 API_FEATURES = [
+    "remote_gpu",      # /api/remote: gemieteten Server mit NVIDIA-Karte anmelden (seit 1.12.0)
     "model_features",  # GET /api/models: je Modell "features" (Regler, Formate, Faehigkeiten)
     "mask",            # generate/image: mask_asset_id (Inpainting)
     "mask_reference",  # ... auch mit Bearbeitungsmodellen (features.mask == "reference", FLUX 3)
@@ -354,6 +360,20 @@ async def _require_token(request, call_next):
 # Bundle-Dateien mit Hash im Namen. Hielt Chrome eine alte index.html vor, lief nach
 # einem Frontend-Update stillschweigend das alte Bundle weiter (am 2026-10-18 gemessen).
 # Die gehashten Bundles duerfen gecacht bleiben -- sie aendern bei jedem Build den Namen.
+# Diese Bereiche meinen immer die Karte und die Modelle dieses PCs, auch wenn eine Remote-GPU rechnet (seit 1.12.0).
+# Jede andere Anfrage tut es mit ?here=1: So setzt und lädt der Einrichtungsassistent die Modelle hier, nicht auf dem Server
+_THIS_COMPUTER = ("/api/lora-train", "/api/audio", "/api/vhs", "/api/singing", "/api/generate/singing", "/api/generate/speech",
+                  "/api/generate/talking-photo", "/api/generate/3d", "/api/voices", "/api/setup", "/api/gpus", "/api/studio/song")
+
+
+@app.middleware("http")
+async def _this_computer(request, call_next):
+    if request.url.path.startswith(_THIS_COMPUTER) or request.query_params.get("here") == "1":
+        with remote.here():
+            return await call_next(request)
+    return await call_next(request)
+
+
 @app.middleware("http")
 async def _no_cache_html(request, call_next):
     response = await call_next(request)
@@ -592,7 +612,8 @@ async def health(gpu: bool = False) -> dict[str, Any]:
     open_flags = await asyncio.gather(
         _port_open(comfy_port), *(_port_open(w.port) for w in workers)
     )
-    comfy_up, worker_up = open_flags[0], open_flags[1:]
+    # eine Remote-GPU antwortet über ihren Tunnel, und nur, wenn die Verbindung schon steht
+    comfy_up, worker_up = open_flags[0] or comfy.MAIN.remote, open_flags[1:]
 
     async def _worker_health(w: Any, up: bool) -> dict[str, Any] | None:
         return await w.health(timeout=1.5) if up else None
@@ -609,6 +630,7 @@ async def health(gpu: bool = False) -> dict[str, Any]:
     # die Grundlage dafuer, dass die Modellliste sagen kann, was hier hineinpasst.
     card = gpu_info.detect()
     gpu = None
+    far = await remote.sample() if remote.active() else None  # liest auch die Belegung, die usage() unten zeigt
     if stats and stats.get("devices"):
         d = stats["devices"][0]
         total_mb, free_mb = (round((d.get(k) or 0) / 1024 / 1024) for k in ("vram_total", "vram_free"))
@@ -639,7 +661,9 @@ async def health(gpu: bool = False) -> dict[str, Any]:
         "gpu": gpu,
         # Last, Leistung und Speicher jetzt (seit 1.9.11, nur NVIDIA): swapping = volle Last bei wenig Leistung, Windows
         # lagert Grafikspeicher aus (vram_guard)
-        "gpu_now": await asyncio.to_thread(vram_guard.sample),
+        "gpu_now": far if remote.active() else await asyncio.to_thread(vram_guard.sample),
+        # Rechnet eine Remote-GPU (seit 1.12.0)? {"id", "name", "connected"}, sonst null
+        "remote": remote.now(),
         # Fremde Prozesse auf der GPU (seit 1.9.11): ?gpu=1 prüft neu (rund 3 s), sonst das letzte Ergebnis
         "gpu_busy": await asyncio.to_thread(gpu_busy.check, False) if fresh else gpu_busy.last(),
         # Startzeit dieses Servers (seit 1.9.15): Die Oberfläche erkennt daran nach dem Umstellen den neuen
@@ -698,6 +722,8 @@ async def backend_start() -> dict[str, Any]:
 @app.get("/api/backend/log")
 async def backend_log(lines: int = 60, worker: str = "comfy") -> dict[str, str]:
     """Letzte Logzeilen eines Backends -- erster Anlaufpunkt, wenn ein Job scheitert."""
+    if worker == "comfy" and comfy.MAIN.remote:
+        await comfy.MAIN.pull_log()
     if worker in mesh_workers.BY_WORKFLOW:
         tail = mesh_workers.BY_WORKFLOW[worker].log_tail(lines)
     elif worker == "text":
@@ -770,6 +796,247 @@ async def put_gpus(body: dict[str, Any]) -> dict[str, Any]:
         w.stop()
     return {"assignment": new, "auto": gpu_info.is_auto(),
             "separate_text_backend": gpu_info.separate_text_backend()}
+
+
+# ------------------------------------------------------------- Remote-GPU
+
+def _remote_local(request: Request) -> None:
+    """Anmelden, ändern und umschalten nur vom eigenen Rechner: Dabei gehen Zugangsdaten an NVAI-open."""
+    if not _is_local(request.headers, request.client):
+        raise HTTPException(403, t("Das geht nur vom eigenen Rechner aus.", "This is only allowed from this computer."))
+
+
+_REMOTE_STATUS = {"input": 400, "auth": 409, "host_key": 409, "busy": 409, "setup": 409, "provider": 409, "asleep": 409,
+                  "resting": 409}
+
+
+async def _remote(work: Any) -> Any:
+    """RemoteError als Antwort mit Klartext; code sagt der Oberfläche, worum es geht."""
+    try:
+        return await work
+    except remote.RemoteError as exc:
+        raise HTTPException(_REMOTE_STATUS.get(exc.code, 502), {"message": str(exc), "code": exc.code}) from exc
+
+
+@app.get("/api/remote")
+async def remote_state() -> dict[str, Any]:
+    """Angemeldete Remote-GPUs (seit 1.12.0, remote.py): servers mit Karte, freiem Platz, Preis und Verbindung, active = die
+    Kennung der Karte, auf der gerechnet wird (null = dieser PC)."""
+    return await asyncio.to_thread(remote.state)
+
+
+@app.get("/api/remote/key")
+async def remote_key(request: Request) -> dict[str, str]:
+    """Öffentlicher SSH-Schlüssel dieser Installation, für Anbieter, die ihn statt eines Passworts verlangen."""
+    _remote_local(request)
+    return {"public_key": await asyncio.to_thread(remote.public_key)}
+
+
+@app.post("/api/remote")
+async def remote_register(request: Request, body: dict[str, Any]) -> dict[str, Any]:
+    """Gemieteten Linux-Server mit NVIDIA-Karte anmelden: {"host", "port", "user", "password", "price_h", "name"}. host nimmt
+    auch den ganzen SSH-Befehl des Anbieters. Das Passwort wird einmal gebraucht, um den Schlüssel von NVAI-open
+    einzutragen, und nie gespeichert; ohne Passwort muss der Server den Schlüssel schon kennen (GET /api/remote/key)."""
+    _remote_local(request)
+    return await _remote(remote.register(body))
+
+
+@app.post("/api/remote/{server_id}/check")
+async def remote_check(server_id: str) -> dict[str, Any]:
+    """Verbinden und Karte, freien Platz und Laufzeit neu lesen. Antwortet er nicht und liegt ein API-Schlüssel vor, sagt der
+    Anbieter, ob er eingefroren ist oder einen neuen Port hat."""
+    return await _remote(remote_provider.check(server_id))
+
+
+@app.post("/api/remote/{server_id}/setup")
+async def remote_setup_start(request: Request, server_id: str) -> dict[str, Any]:
+    """ComfyUI, PyTorch und die Knoten von NVAI-open auf dem Server einrichten (rund 4 GB, unter ~/nvai-remote). Läuft im
+    Hintergrund; den Stand zeigt GET /api/remote je Server unter installing."""
+    _remote_local(request)
+    server = remote.get(server_id) if any(s["id"] == server_id for s in remote.servers()) else None
+    if server is None:
+        raise HTTPException(404, t("Diese Remote-GPU ist nicht angemeldet.", "This remote GPU is not registered."))
+    if not server.get("driver_ok", True):
+        raise HTTPException(409, t(f"Der Grafiktreiber des Servers ist zu alt, nötig ist {remote.MIN_DRIVER} oder neuer.",
+                                   f"The server's graphics driver is too old; {remote.MIN_DRIVER} or newer is needed."))
+    remote_setup.begin(server_id)
+    return await asyncio.to_thread(remote.state)
+
+
+@app.get("/api/remote/{server_id}/auto")
+async def remote_auto_plan(server_id: str) -> dict[str, Any]:
+    """Vorschlag für „Alles einrichten“: tasks (je Vorhaben das Modell für die Karte des Servers samt Alternativen, Größe, Lizenz
+    und Zeit), suggested (vorgewählt, passt auf die Platte), program_gb und free_gb."""
+    await _remote(_known_server(server_id))
+    return await asyncio.to_thread(remote_auto.plan, server_id)
+
+
+@app.post("/api/remote/{server_id}/auto")
+async def remote_auto_start(request: Request, server_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Alles in einem Zug: ComfyUI und PyTorch auf dem Server, die Modelle {"models": [ids]}, Umschalten und ein Probebild
+    („test“: false ohne). Läuft im Hintergrund; Stand in GET /api/remote je Server unter auto. Noch einmal aufgerufen geht es nach
+    einem Fehler dort weiter, wo es stehen blieb."""
+    _remote_local(request)
+    server = await _remote(_known_server(server_id))
+    if not server.get("driver_ok", True):
+        raise HTTPException(409, t(f"Der Grafiktreiber des Servers ist zu alt, nötig ist {remote.MIN_DRIVER} oder neuer.",
+                                   f"The server's graphics driver is too old; {remote.MIN_DRIVER} or newer is needed."))
+    remote_auto.begin(server_id, [str(m) for m in body.get("models") or []], body.get("test") is not False)
+    return await asyncio.to_thread(remote.state)
+
+
+@app.delete("/api/remote/{server_id}/auto")
+async def remote_auto_stop(request: Request, server_id: str) -> dict[str, Any]:
+    """„Alles einrichten“ anhalten; was fertig ist, bleibt auf dem Server. Danach auch: den Hinweis „fertig“ wegräumen."""
+    _remote_local(request)
+    await _remote(_known_server(server_id))
+    await _remote(remote_auto.cancel(server_id))
+    return await asyncio.to_thread(remote.state)
+
+
+@app.get("/api/remote/{server_id}/power")
+async def remote_power_state(server_id: str) -> dict[str, Any]:
+    """Beim Anbieter nachsehen, ob der Server läuft (mit API-Schlüssel), und eine neue Adresse übernehmen."""
+    server = await _remote(_known_server(server_id))
+    if remote_provider.usable(server):
+        await _remote(remote_provider.status(server_id))
+    return await asyncio.to_thread(remote.state)
+
+
+@app.put("/api/remote/{server_id}/power")
+async def remote_power(request: Request, server_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Den Server beim Anbieter starten ({"on": true}) oder einfrieren (false), mit dem API-Schlüssel des Nutzers. Ab dem Start
+    kostet er wieder den vollen Preis. Nicht, solange dort etwas rechnet."""
+    _remote_local(request)
+    server = await _remote(_known_server(server_id))
+    if not remote_provider.usable(server):
+        raise HTTPException(409, t("Dafür fehlt der API-Schlüssel deines Anbieters.", "The API key of your provider is missing for this."))
+    if body.get("on"):
+        await _remote(remote_provider.wake(server_id, asked=True))
+        remote_watch.touch(server_id)
+        await _remote(remote.check(server_id))
+    else:
+        if remote_watch.working(server_id):
+            raise HTTPException(409, t("Dort rechnet oder lädt gerade noch etwas.", "Something is still computing or downloading there."))
+        await _remote(remote_provider.freeze(server_id))
+    return await asyncio.to_thread(remote.state)
+
+
+@app.post("/api/remote/{server_id}/keep")
+async def remote_keep(request: Request, server_id: str) -> dict[str, Any]:
+    """„Noch nicht“: Der Nutzer braucht den Server noch, die Uhr für die Erinnerung und das Einfrieren beginnt neu."""
+    _remote_local(request)
+    await _remote(_known_server(server_id))
+    remote_watch.touch(server_id)
+    return await asyncio.to_thread(remote.state)
+
+
+@app.put("/api/remote/provider/{provider}/key")
+async def remote_provider_key(request: Request, provider: str, body: dict[str, Any]) -> dict[str, Any]:
+    """API-Schlüssel des Anbieters {"key": "…"} prüfen und verschlüsselt auf diesem PC merken; leer = vergessen. Damit startet und
+    friert NVAI-open den Server von selbst ein. Er geht nur an den Anbieter und steht in keiner Antwort."""
+    _remote_local(request)
+    await _remote(remote_provider.save_key(provider, str(body.get("key") or "")))
+    if body.get("key"):
+        for s in remote.servers():
+            if s.get("provider") == provider:
+                try:
+                    await remote_provider.status(s["id"])
+                except remote.RemoteError as exc:
+                    raise HTTPException(409, {"message": str(exc), "code": exc.code}) from exc
+    return await asyncio.to_thread(remote.state)
+
+
+async def _known_server(server_id: str) -> dict[str, Any]:
+    return remote.get(server_id)
+
+
+async def _ready_server(server_id: str) -> dict[str, Any]:
+    server = remote.get(server_id)
+    if not remote_setup.ready(server):
+        raise remote.RemoteError("setup", t("Der Server ist noch nicht eingerichtet.", "The server is not set up yet."))
+    return server
+
+
+@app.get("/api/remote/{server_id}/models")
+async def remote_model_list(server_id: str) -> dict[str, Any]:
+    """Modelle, die auf dieser Remote-GPU rechnen können: models wie GET /api/models, aber installed, Empfehlung und Größe für
+    ihre Karte, dazu estimates mit den Zeiten dort. Gilt auch, während dieser PC rechnet."""
+    await _remote(_ready_server(server_id))
+    if not remote_models.known(server_id):
+        await _remote(remote_models.refresh(server_id))
+
+    def build() -> dict[str, Any]:
+        models = [m for m in registry.list_models() if m.remote]
+        return {"models": models, "estimates": hardware.estimates(models)}
+    with remote.at(server_id):
+        return await asyncio.to_thread(build)
+
+
+@app.get("/api/remote/{server_id}/storage")
+async def remote_storage(server_id: str) -> dict[str, Any]:
+    """Platte des Servers in GB: total, used, free, davon models, program (ComfyUI und PyTorch von NVAI-open) und rest, dazu
+    models, shared und loose mit der Größe je Modell bzw. Datei. Verbindet, wenn nötig."""
+    await _remote(_ready_server(server_id))
+    return await _remote(remote_models.storage(server_id))
+
+
+@app.delete("/api/remote/{server_id}/models/{model_id}")
+async def remote_model_delete(request: Request, server_id: str, model_id: str) -> DeleteResult:
+    """Ein Modell von der Remote-GPU löschen; Dateien, die ein anderes dort braucht, bleiben."""
+    _remote_local(request)
+    entry = registry.get_entry(model_id)
+    if entry is None:
+        raise HTTPException(404, t(f"Unbekanntes Modell: {model_id}", f"Unknown model: {model_id}"))
+    await _remote(_ready_server(server_id))
+    with remote.at(server_id):
+        if blocking := jobs.model_in_use(model_id):
+            raise HTTPException(409, t(f"Modell wird gerade von Job {blocking} benutzt.", f"Model is in use by job {blocking}."))
+        await _remote(remote_models.refresh(server_id))
+        result = await _remote(asyncio.to_thread(registry.delete, entry, protect_ids=[e["id"] for e in jobs.downloads_to(server_id)]))
+    jobs.publish({"type": "models.changed"})
+    return DeleteResult(model_id=model_id, **result)
+
+
+@app.post("/api/remote/{server_id}/files/delete")
+async def remote_files_delete(request: Request, server_id: str, body: dict[str, Any]) -> dict[str, float]:
+    """Dateien aus loose (GET …/storage) auf dem Server löschen: {"paths": [...]}."""
+    _remote_local(request)
+    await _remote(_ready_server(server_id))
+    freed = await _remote(remote_models.drop_loose(server_id, [str(p) for p in body.get("paths") or []]))
+    jobs.publish({"type": "models.changed"})
+    return {"freed_gb": freed}
+
+
+@app.put("/api/remote/active")
+async def remote_activate(request: Request, body: dict[str, Any]) -> dict[str, Any]:
+    """Wo Bilder, Videos und Musik rechnen: {"id": Kennung einer eingerichteten Remote-GPU} oder {"id": null} für diesen PC.
+    Nicht, solange ein Auftrag rechnet."""
+    _remote_local(request)
+    server_id = body.get("id") or None
+    if server_id != remote.active_id():
+        if jobs.current_job_id():
+            raise HTTPException(409, t("Gerade rechnet ein Auftrag. Danach umschalten.",
+                                       "A job is computing right now. Please switch afterwards."))
+        await _remote(remote_backend.activate(str(server_id) if server_id else None))
+    return await asyncio.to_thread(remote.state)
+
+
+@app.patch("/api/remote/{server_id}")
+async def remote_update(request: Request, server_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Name, Preis, Adresse oder Port ändern (nach dem Einfrieren vergeben manche Anbieter einen neuen Port). Dazu auto_freeze_min
+    (von selbst einfrieren nach so vielen Minuten ohne Arbeit, null = aus), auto_start (starten, wenn ein Auftrag dorthin geht) und
+    remind (erinnern, wenn dort nichts mehr rechnet)."""
+    _remote_local(request)
+    return await _remote(remote.update(server_id, body))
+
+
+@app.delete("/api/remote/{server_id}")
+async def remote_forget(request: Request, server_id: str, clean: bool = True) -> dict[str, Any]:
+    """Abmelden. clean löscht vorher auf dem Server ~/nvai-remote samt Modellen und trägt den Schlüssel aus; cleaned sagt,
+    ob das ging. Der Server läuft beim Anbieter weiter und kostet weiter, bis er dort angehalten wird."""
+    _remote_local(request)
+    return await _remote(remote.forget(server_id, clean))
 
 
 @app.get("/api/engine")
@@ -1050,15 +1317,21 @@ async def download_model(req: DownloadRequest) -> Job:
         )
     else:
         raise HTTPException(400, t("model_id oder repo+file erforderlich", "model_id or repo+file required"))
-    if entry.get("uploaded"):
+    if entry.get("uploaded") and not (req.server_id or remote.active_id()):  # auf eine Remote-GPU geht sie von hier hinüber
         raise HTTPException(400, t(
             "Diese LoRA kam vom Rechner und lässt sich nicht herunterladen. Fehlt die Datei, sie bitte erneut "
             "hinzufügen („LoRA-Datei hinzufügen“ unter „Modelle“).",
             "This LoRA came from this computer and cannot be downloaded. If the file is missing, please add it "
             "again (“Add LoRA file” under “Models”)."))
-    return await jobs.submit(
-        "download", {"entry": entry, "name": entry["name"], "clean": req.clean}
-    )
+    if req.server_id:  # auf eine Remote-GPU, auch wenn gerade dieser PC oder eine andere rechnet
+        await _remote(_ready_server(req.server_id))
+        if entry.get("kind") in registry.LOCAL_KINDS or not all(remote_models.rel(f) for f in entry["files"]):
+            raise HTTPException(400, t(f"„{registry.display_name(entry)}“ rechnet immer auf diesem PC.",
+                                       f"“{registry.display_name(entry)}” always computes on this PC."))
+    with remote.at(req.server_id or remote.active_id()):
+        return await jobs.submit(
+            "download", {"entry": entry, "name": entry["name"], "clean": req.clean}
+        )
 
 
 @app.delete("/api/models/{model_id}", response_model=DeleteResult)
@@ -1074,7 +1347,7 @@ async def delete_model(model_id: str, forget: bool = False) -> DeleteResult:
         raise HTTPException(409, t(f"Modell wird gerade von Job {blocking} benutzt.", f"Model is in use by job {blocking}."))
 
     # Dateien, die ein laufender Download gerade braucht, bleiben unangetastet.
-    result = registry.delete(entry, protect_ids=jobs.models_downloading())
+    result = await asyncio.to_thread(registry.delete, entry, protect_ids=jobs.models_downloading())
     # Eine LoRA vom Rechner laesst sich nicht neu laden: ist ihre Datei weg, geht auch der Eintrag.
     if entry.get("custom") and (forget or (entry.get("uploaded") and not result["failed"])):
         registry.remove_custom(model_id)
@@ -1296,7 +1569,14 @@ async def set_active(payload: dict[str, str]) -> dict[str, Any]:
         raise HTTPException(404, t(f"Unbekanntes Modell: {model_id}", f"Unknown model: {model_id}"))
     # Ein Modell, dessen Download läuft oder wartet, darf schon gewählt werden (seit 1.8.2, Einrichtungsassistent):
     # get_active_model nimmt bis zum Ende des Downloads ein lauffähiges anderes. Vorher brach der Assistent mit 409 ab.
-    if not registry.is_installed(entry) and model_id not in jobs.models_downloading():
+    # Es zählt nur der Rechner, für den gewählt wird: Ein Download auf die Remote-GPU macht es hier nicht verfügbar
+    loading = jobs.downloads_to(remote.active_id() if registry.runs_remote(entry) else None)
+    if not registry.is_installed(entry) and all(e["id"] != model_id for e in loading):
+        if registry.runs_remote(entry):
+            server = remote.active() or {}
+            name = registry.display_name(entry)
+            raise HTTPException(409, t(f"„{name}“ liegt nicht auf „{server.get('name')}“, wo gerade gerechnet wird. Lade es dort oder wähle „Dieser PC“.",
+                                       f"“{name}” is not on “{server.get('name')}”, which computes right now. Download it there or choose “This PC”."))
         raise HTTPException(409, t(f"Modell '{model_id}' ist nicht vollständig heruntergeladen", f"Model '{model_id}' is not fully downloaded"))
     kind = registry.set_active_model(model_id)
     return {"active_model": model_id, "kind": kind}
@@ -1373,7 +1653,8 @@ async def finalize_video(req: FinalizeVideoRequest) -> Job:
     why = finalize.problem(asset)
     if why:
         raise HTTPException(409, why)
-    await _require_free_gpu(req.ignore_busy_gpu)
+    with contextlib.nullcontext() if drafts.is_draft(asset) else remote.here():  # MiniMax finalisiert tela auf diesem PC
+        await _require_free_gpu(req.ignore_busy_gpu)
     params = _job_params(req)
     for k in ("ignore_busy_gpu", "asset_id"):
         params.pop(k, None)
@@ -1698,8 +1979,9 @@ async def generate_speech(req: GenerateSpeechRequest) -> Job:
 async def _require_free_gpu(ignore: bool) -> None:
     """Vor langen GPU-Aufträgen (seit 1.9.11, gpu_busy.py; Nutzer 19.12.2026: „GPU FREI? AUCH IM STUDIO!!!!!“): Belegt
     ein fremdes Programm die Karte, 409 mit detail = {code: "gpu_busy", message, busy, others}; die Oberfläche fragt
-    nach, MCP gibt es an den Agenten weiter. ignore = trotzdem rechnen."""
-    if ignore:
+    nach, MCP gibt es an den Agenten weiter. ignore = trotzdem rechnen. Rechnet eine Remote-GPU, ist die Karte in diesem PC
+    egal; was immer hier rechnet, prüft in remote.here weiter."""
+    if ignore or remote.active():
         return
     state = await asyncio.to_thread(gpu_busy.check, True)
     if not state["free"]:

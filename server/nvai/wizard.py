@@ -81,6 +81,8 @@ def _fits(role: str, m: Any, feats: dict[str, Any], refs: bool, ignore_license: 
     # vorn, das dort nicht läuft, statt der Vulkan-Fassung)
     if getattr(m, "usable", True) is False:
         return False
+    if feats.get("needs_sound"):
+        return False  # LongCat: nur Szenen, in denen jemand eine Aufnahme spricht, kein Modell für einen ganzen Film
     if role == "video":
         return (m.workflow in workflows.I2V_WORKFLOWS | workflows.OPTIONAL_START_WORKFLOWS
                 or bool(feats.get("start_image")))

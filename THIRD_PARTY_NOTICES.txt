@@ -29,6 +29,12 @@ Lightricks ComfyUI-LTXVideo, IC-LoRA nodes (since 0.5.36) - LTX-2 Community Lice
   files it needs, with their LICENSE, from https://github.com/Lightricks/ComfyUI-LTXVideo at a pinned
   commit with checked SHA-256 into external\comfyui\custom_nodes\nvai_ltxv_iclora.
 
+ComfyUI-LongCat-Avatar (since 1.12.0) - GPL-3.0, parts MIT
+  https://github.com/PedroMarinhoDev/ComfyUI-LongCat-Avatar - NOT included in NVAI-open: the first job
+  with LongCat-Video-Avatar downloads the needed files with their LICENSE at a pinned commit with
+  checked SHA-256 into ComfyUI's custom_nodes, where ComfyUI, a separate program, runs them. The
+  models (LongCat-Video-Avatar 1.6 by Meituan, MIT) are downloaded on request.
+
 MiniMax H3-Tiny ComfyUI nodes (since 0.5.35) - Apache-2.0
   https://github.com/fuyi25/MiniMax-H3-Tiny (comfyui/__init__.py), copied unchanged as
   external\comfyui\custom_nodes\nvai_h3tiny.py with a header naming the source. The H3-Tiny
@@ -92,7 +98,8 @@ Python packages (PyTorch, FastAPI, uvicorn, Pillow, huggingface_hub and others)
   Exact versions: locks\server.lock, locks\comfyui.lock, locks\qwen3tts.lock,
   locks\chatterbox.lock and locks\jeveration.lock. Each
   package's license is
-  in its *.dist-info folder after installation.
+  in its *.dist-info folder after installation. asyncssh, for a remote GPU, is used under the
+  Eclipse Public License 2.0 (https://github.com/ronf/asyncssh).
 
 FLUX 3 prompt-upsampler system prompts - Apache-2.0
   server\nvai\flux3_pup_prompts.json and the planning logic in

@@ -12,6 +12,7 @@ hochgerechnet), `unknown` (keine Zahl, etwa auf dem Prozessor).
 
 from __future__ import annotations
 
+import math
 import statistics
 import threading
 import time
@@ -19,7 +20,7 @@ from typing import Any
 
 import httpx
 
-from . import comfy, db, hardware, preselect, registry
+from . import comfy, db, hardware, longcat, memo, preselect, registry, remote
 from .hardware import MODEL_REF, REF_VRAM_GB
 
 BACKEND_START_S = 32.0   # ComfyUI-Start im Oberflächentest 26.11.2026
@@ -88,7 +89,7 @@ _FROM_DRAFT = {"dfr": 0.97, "standard": 0.83, "refine": 0.39}
 # 1.10.0 brauchten 6 s in 1080p mit DFR rund 1200 s statt der linear geschätzten 394 s
 _SPILL = 3.0
 
-_models_cache: tuple[float, dict[str, Any]] | None = None
+_models_cache: tuple[float, Any, dict[str, Any]] | None = None
 _models_lock = threading.Lock()
 
 
@@ -96,11 +97,11 @@ def _models() -> dict[str, Any]:
     """Modellliste mit `fits_vram` und `recommended`, zehn Sekunden zwischengespeichert (die Oberfläche fragt oft)."""
     global _models_cache
     with _models_lock:
-        if _models_cache and time.monotonic() - _models_cache[0] < 10.0:
-            return _models_cache[1]
+        if _models_cache and time.monotonic() - _models_cache[0] < 10.0 and _models_cache[1] == memo.context():
+            return _models_cache[2]
     infos = {m.id: m for m in registry.list_models()}
     with _models_lock:
-        _models_cache = (time.monotonic(), infos)
+        _models_cache = (time.monotonic(), memo.context(), infos)
     return infos
 
 
@@ -125,6 +126,10 @@ def _from_inputs(p: dict[str, Any], entry: dict[str, Any] | None = None) -> None
         if secs:
             from . import workflows
             fps = float(p.get("fps") or 24)
+            if (entry or {}).get("family") == longcat.FAMILY:  # nur Sprache, kein Vorlauf, stückweise
+                need = math.ceil(min(secs, longcat.MAX_FRAMES / longcat.FPS) * longcat.FPS)
+                p["frames"] = max(longcat.MIN_FRAMES, need, int(p.get("frames") or 0) if p.get("audio_pad") else 0)
+                return
             secs += 0.0 if p.get("audio_lead_included") else float(p.get("lead_in_s") or 0.0) + workflows.lip_delay_ms(p) / 1000
             need = workflows.ltx_frames_for_seconds(min(secs, workflows.LTX25_MAX_SECONDS), fps, at_least=True)
             p["frames"] = max(int(p.get("frames") or 0), need) if p.get("audio_pad") else need
@@ -292,7 +297,8 @@ def _units(kind: str, p: dict[str, Any], entry: dict[str, Any] | None = None) ->
         return _image_work(p, entry)
     if kind == "txt2video":
         mp = _mp(p) or 0.9
-        return _clip_seconds(p) * mp * _video_factor(p)[0]
+        secs = longcat.work_seconds(p.get("frames") or 121) if p.get("model_id") == longcat.MODEL else _clip_seconds(p)
+        return secs * mp * _video_factor(p)[0]
     if kind == "txt2audio":
         return float(p.get("seconds") or 10.0)
     if kind == "tts":
@@ -334,7 +340,8 @@ def _history(kind: str, model_id: str, p: dict[str, Any]) -> tuple[float | None,
     # run_engine; ältere Läufe ohne die Angabe waren ComfyUI)
     from . import tela
     model = registry.get_entry(model_id) or {}
-    engine_now = "tela" if model and tela.handles(model, "image" if kind == "txt2img" else "video", p) else comfy_way(model, p)
+    engine_now = remote.way() if model and registry.runs_remote(model) else "tela" if model and tela.handles(
+        model, "image" if kind == "txt2img" else "video", p) else comfy_way(model, p)
     samples: list[float] = []
     for _k, params, started, finished in db.recent_done_jobs(kind, 300):
         if (params.get("model_id") or "") != model_id or not started or not finished:
@@ -405,7 +412,7 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
         return None, "unknown"
     # Auf diesem Kartenmodell gemessen (seit 1.8.3, hardware.DEVICE_REF): gilt statt Referenz durch Geschwindigkeit;
     # Format und Länge rechnet der Teil darunter von der Messung aus um (etwa LTX-2.5 aus 720p, die Referenz ist 1080p)
-    dev = hardware.device_ref(entry["id"], entry.get("family") or "", prof.get("catalog_id"))
+    dev = hardware.device_ref(entry["id"], entry.get("family") or "", prof.get("catalog_id"), prof.get("vram_gb"))
     if dev:
         ref, sp, source = dev, 1.0, "estimate"
     seconds, task = ref
@@ -415,7 +422,9 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
     elif kind == "txt2video":
         scale = (_mp(p) or size.get("mp", 1.0)) / size.get("mp", 1.0)
         f, rough = _video_factor(p)
-        seconds *= _clip_seconds(p) / size.get("secs", 5.0) * scale * f
+        secs = longcat.work_seconds(p.get("frames") or 121) if entry.get("family") == longcat.FAMILY else _clip_seconds(p)
+        seconds *= secs / size.get("secs", 5.0) * scale * f
+        rough = rough or (entry.get("family") in hardware.ROUGH_REF and not dev)
         if (entry.get("family") or "") in hardware.MINIMAX_FAMILIES:
             # MiniMax H3: Schritte (Turbo-LoRA) und Beschleuniger, wie der Auftrag auf dieser Karte liefe
             factor = hardware.minimax_factor(entry, p)
@@ -588,6 +597,9 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
     """Schätzung für einen Auftrag, wie ihn /api/generate/* bekäme. Antwort: seconds (Rechenzeit, None = unbekannt),
     source, runs (eigene Läufe in der Schätzung), cold (Sekunden für Start und Laden, nur wenn sie anfallen), filled (was der
     Auftrag offen lässt und der Server setzt, seit 1.9.16: preselect.fill und jobs._apply_recommended)."""
+    if remote.active() and remote.runs_here(kind):  # rechnet auch mit einer Remote-GPU auf diesem PC
+        with remote.here():
+            return one(kind, params, comfy_up)
     p = dict(params or {})
     prof = prof or hardware.profile()
     if kind == "talking_photo":

@@ -225,7 +225,8 @@ English page (since 1.7.0).
 | A song in the user's own voice | `sing_with_voice(song_asset_id, voice_asset_id, start_s=…, end_s=…)`: 30 s first, then the whole song; one lead voice, a spoken sample of 10–20 s, the pitch of the song (default); loudness and room (`voice_db`, `room`) afterwards | six passes, the cleanest per line: 30 s in ~110 s, 153 s in ~6.5 min on an RTX 5060 Ti; a speech recognizer got as many words out of the mix as out of the original |
 | Narrator voice, one speaker over many lines | `generate_speech` with `voice` (one sentence: gender, age, pitch, pace, mood) for the first line, then that line as `voice_asset_id` with its exact text as `voice_text`; Studio: `voice_from` | lines taken over stayed at 0.99 similarity to the reference, another seed of the same description 0.97–0.98; the same "deep male voice" description gave 102–175 Hz depending on the seed |
 | A real person's voice, any of 19 languages (Turkish, Dutch, Polish, Arabic, Hindi … and German, English) | `generate_speech(text, voice_asset_id=<a recording of the person: audio or video, ideally 8–10 s of continuous speech>, language=…)`; leave `model_id` empty (Chatterbox is picked), takes 3 (default), `exaggeration` 0.5 calm / 0.7 tense with `cfg_weight` 0.3; then the chosen take as `audio_asset_id` of the video | a real Turkish voice 0.92–0.96 similar (WavLM-SV; his own recordings among each other 0.93–0.99, the voice LTX-2.5 invented 0.76); the same voice in English and German 0.90–0.96 with Chatterbox, 0.47–0.95 with Qwen3-TTS; wrong words (names) caught by the Whisper check |
-| A photo that speaks | `talking_photo(image_asset_id, text=…, voice=…)` or with `audio_asset_id`; one face from the front, mouth closed; `quality="fast"` for drafts | TalkingHead through audio.cpp/Vulkan on any card: 7.8 s of German speech in 42 s (exact) or 17 s (fast) on an RTX 5060 Ti; trained on English and Nepali; with other languages the user judges the lips |
+| Someone speaks a recording in a video (since 1.12.0) | `recommend("lip_sync")` first: on NVIDIA from 16 GB `generate_video(model_id="longcat-avatar-1.6-int8", image_asset_id=<waist up, face large>, audio_asset_id=<clear speech without music>, prompt=<posture, small gestures, gaze, camera; never the spoken line>, wait=False)`; length follows the recording, up to 20 s. In the Studio: a video scene with `image_asset_id` and `audio_from`, its text may stay empty | mouth like the real one 0.94, LTX-2.5 with the same recording 0.81 to 0.86; teeth stay clear; 4.8 s in 8.5 min on an RTX 4080 SUPER, so say the time first; blinks more often than a real person |
+| A photo that speaks | `talking_photo(image_asset_id, text=…, voice=…)` or with `audio_asset_id`; one face from the front, mouth closed; only the face moves, quick and on any card; `quality="fast"` for drafts | TalkingHead through audio.cpp/Vulkan on any card: 7.8 s of German speech in 42 s (exact) or 17 s (fast) on an RTX 5060 Ti; trained on English and Nepali; with other languages the user judges the lips |
 | LTX-2.5 on RTX 30/40 with up to 16 GB | the model list marks `ltx25-distilled-w4a8` as recommended there (since 1.8.0); on RTX 50 `ltx25-distilled-nvfp4`, on RTX 20 and with 24 GB `ltx25-distilled-int8` | W4A8 on an RTX 5060 Ti: as fast as NVFP4 (720p 60 instead of 62 s), equivalent picture, 11.3 instead of 15.8 GB system memory; the INT8 transformer (21.5 GB) does not fit into 16 GB |
 | 3D source image | one object, plain background, no floor, no cast shadow; `project_front=True` for lettering | floor and shadow become a plate; lettering became a distorted relief |
 | Old photo | `restore_image` with `repair_mode="auto"` (default), `batch_size=2`, known colors in `notes` | auto chose right on 20 of 21 test photos; color hints cut the color error by 40 % |
@@ -1598,6 +1599,19 @@ CUDA about 1 GB); until `ready` is true, ComfyUI computes.
 | Wan 2.1 T2V 1.3B, 832 × 480, 33 frames | 122–128 s | 168 s | 145 s |
 
 ComfyUI stays the fastest on NVIDIA, so leave it on `auto` unless the user wants to compare, and ask before switching.
+
+### Remote GPU: a rented server computes
+
+`health().remote` is not null when images, videos and music compute on a Linux server the user rents by the hour
+([guide](REMOTE_GPU.md)). `hardware`, `gpu_now` and `list_models` then describe that server: take the version `list_models` marks as
+recommended there, and download with `download_model` as usual, the files go straight to the server. Voices, singing, talking photo, 3D
+and export stay on the PC. The user manages the server under "Models" → "Remote GPU": automatic setup, storage and models, security
+check, switching, costs.
+Projects, scenes and finished clips that compute there carry the mark "Remote: name of the server"; in the result's `meta` it is
+`remote_server`. `health().remote.asleep` true: the server is frozen, the next job starts it by itself, about two minutes longer. The
+server costs money while it runs, so queue the jobs one after another and say when everything is done; NVAI-open freezes it by itself
+only where the user has set that up, otherwise the user stops it at the provider. Only the user registers, switches or removes a server. Pictures and voices of other people go there only with their
+consent; NVAI-open deletes inputs and results there after every job.
 
 ## Licenses
 

@@ -5,6 +5,7 @@ import { AttentionSwitches } from './AttentionSwitches'
 import { CardChangeBox } from './CardChange'
 import { EngineChoice } from './EngineChoice'
 import { GpuPicker, popHeight } from './GpuPicker'
+import { RemoteRow, useCloseOnRemote } from './RemoteGpu'
 
 const ROLE_LABEL: Record<GpuRole, string> = {
   image: t('Bild', 'Image'),
@@ -36,6 +37,7 @@ export function GpuChip({ gpu, onChanged, onError, onSetup, setupDue = false, ca
   onSwitching?: () => void
 }) {
   const [open, setOpen] = useState(false)
+  useCloseOnRemote(() => setOpen(false))
   const [busy, setBusy] = useState(false)
   const ref = useRef<HTMLSpanElement>(null)
 
@@ -144,6 +146,9 @@ export function GpuChip({ gpu, onChanged, onError, onSetup, setupDue = false, ca
           {/* Rechenweg (seit 0.5.35), wie an der Speicher-Anzeige bei einer Karte */}
           <div className="gpu-pop-sep" />
           <EngineChoice onChanged={onChanged} />
+          {/* Remote-GPU (seit 1.12.0): gemieteter Server, wenn die eigene Karte nicht reicht */}
+          <div className="gpu-pop-sep" />
+          <RemoteRow />
           {onSetup && (
             <>
               <div className="gpu-pop-sep" />

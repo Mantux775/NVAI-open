@@ -22,7 +22,7 @@ from typing import Any
 
 from pathlib import Path
 
-from . import config, display, memo
+from . import config, display, memo, remote
 from .i18n import t
 
 # Ergebnis kurz halten: die Karte wechselt nicht waehrend der Laufzeit, aber ein
@@ -232,6 +232,8 @@ def cpu_mode() -> dict[str, Any] | None:
     Bilder und Videos (die GGUF-Modelle, SDXL, Wan 2.1 1.3B) rechnen dann ueber die Vulkan-Engine auf der Karte, wenn das
     Setup sie einrichten konnte (sdcpp.py), Ton und Stimme ueber audio.cpp, alles andere aus ComfyUI auf dem Prozessor."""
     mode: dict[str, Any] | None = None
+    if remote.active():
+        return None  # dort rechnet PyTorch auf einer NVIDIA-Karte (remote.probe verlangt sie)
     cards = list_gpus()
     saved = _gpu_mode_note()
     if cards and cards[0]["vendor"] == "intel":
@@ -424,8 +426,11 @@ def list_gpus(force: bool = False) -> list[dict[str, Any]]:
     """Alle nutzbaren Karten eines Herstellers. NVIDIA hat Vorrang: steckt eine NVIDIA-Karte ab GTX 16 im
     Rechner, rechnet NVAI-open mit CUDA, und eine zusaetzliche Radeon (etwa die integrierte
     Grafik) spielt keine Rolle. Danach Radeon und Intel Arc (_windows_cards, _first_vendor). Seit 1.9.15 geht die
-    eigene Wahl vor (chosen_vendor), solange eine Karte dieses Herstellers im Rechner steckt."""
+    eigene Wahl vor (chosen_vendor), solange eine Karte dieses Herstellers im Rechner steckt. Seit 1.12.0: Rechnet eine
+    Remote-GPU, ist es deren Karte (remote.here() fragt nach diesem PC)."""
     global _cache, _cached_at, _choices
+    if (far := remote.card()) is not None:
+        return [far]
     if not force and _cache is not None and time.time() - _cached_at < _TTL:
         return _cache
     if force:
@@ -530,6 +535,8 @@ def usage() -> dict[int, int]:
     """Belegter Videospeicher je Karte in MB. Ohne Zwischenspeicher -- das aendert sich staendig. NVIDIA ueber
     nvidia-smi, Radeon und Intel Arc seit 1.9.15 ueber Windows (display.memory_used_mb, der Wert im Task-Manager); bis
     dahin blieb die Speicher-Anzeige auf ihnen leer."""
+    if remote.active():
+        return {0: used} if (used := remote.used_mb()) is not None else {}
     if simulated_card() or vendor() != "nvidia":
         return {c["index"]: used for c in list_gpus() if (used := _windows_used_mb(c)) is not None}
     exe = shutil.which("nvidia-smi")
@@ -564,6 +571,8 @@ def used_by_others_gb(card: dict[str, Any] | None = None) -> float | None:
     """Was andere Programme auf der Karte belegen (Desktop, Browser, Spiele), in GB: ohne den Server und alles, was er
     gestartet hat (ComfyUI, sd.cpp, Worker). None, wenn Windows es nicht nennt (zwei gleiche Karten, anderes System)."""
     card = card or detect()
+    if card and card.get("remote"):
+        return None
     used = _windows_used_mb(card, without=os.getpid()) if card else None
     return None if used is None else round(used / 1024, 1)
 
@@ -623,6 +632,8 @@ def recommended() -> dict[str, int]:
 
 @memo.once
 def _stored() -> dict[str, Any]:
+    if remote.active():
+        return {}  # die Aufteilung gilt für die Karten in diesem PC
     try:
         data = json.loads(ASSIGNMENT_FILE.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
@@ -734,6 +745,8 @@ def detect(force: bool = False) -> dict[str, Any] | None:
 def ram_gb() -> float | None:
     """Arbeitsspeicher des Rechners in GB (Windows: GlobalMemoryStatusEx), None wenn unbekannt. Testschalter
     NVAI_SIMULATE_RAM_GB (seit 1.5.0: LTX-2.5 über Vulkan braucht rund 26 GB)."""
+    if (far := remote.active()) is not None:
+        return float(far["ram_gb"]) if far.get("ram_gb") else None
     sim = os.getenv("NVAI_SIMULATE_RAM_GB")
     if sim:
         try:

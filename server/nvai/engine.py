@@ -46,7 +46,7 @@ from typing import Any, Callable
 
 import httpx
 
-from . import config, gpu, memo
+from . import config, gpu, memo, remote
 from .i18n import t
 
 FILE = config.DATA_DIR / "engine.json"
@@ -124,7 +124,7 @@ def compatible() -> dict[str, list[str]]:
     """Was auf diesem Rechner laeuft. ComfyUI rechnet auf der Karte nur mit CUDA (NVIDIA ab GTX 16) oder ROCm (Radeon ab RX 6000,
     seit 0.5.38 auch RX 5000 und RX 6500/6400 als Wahl neben Vulkan); sd.cpp gibt es fuer Windows als CUDA- (nur NVIDIA)
     und Vulkan-Programm. Ohne Karte, die Vulkan kann, bleibt nur Auto (ComfyUI auf dem Prozessor)."""
-    if sys.platform != "win32":
+    if sys.platform != "win32" or remote.active():
         return {"engines": ["auto"], "backends": []}
     if gpu.rocm_optional() is not None:
         # RX 5000, RX 6500/6400 mit eingerichtetem ROCm (seit 0.5.38): ComfyUI mit ROCm oder sd.cpp ueber Vulkan. Vor
@@ -302,6 +302,8 @@ def _no_card(key: str) -> None:
 def effective() -> dict[str, Any]:
     """Was gerade rechnet: {"engine": "comfyui"|"sdcpp", "backend": "cuda"|"vulkan"|None}. Eine Wahl, die hier nicht
     laeuft (Karte gewechselt), gilt als Auto."""
+    if remote.active():
+        return {"engine": "comfyui", "backend": None}
     s, c = load(), compatible()
     engine = s["engine"] if s["engine"] in c["engines"] else "auto"
     if engine == "auto":

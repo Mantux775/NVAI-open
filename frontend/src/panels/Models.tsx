@@ -14,6 +14,8 @@ import { ContentBadge } from '../components/ContentBadge'
 import { LICENSES_CHANGED, LicenseBadge, licenseBlocked } from '../components/LicenseBadge'
 import { AgentAccess } from '../components/AgentAccess'
 import { FolderSettings } from '../components/FolderSettings'
+import { RemoteModelsNote } from '../components/RemoteGpu'
+import { RemoteSection } from '../components/RemoteSection'
 import { HfSearch } from './HfSearch'
 import { CivitaiSearch } from './CivitaiSearch'
 import { HfToken } from './HfToken'
@@ -370,8 +372,10 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
     <div className="models">
       <FolderSettings />
       <HardwareSection card={card} onSwitching={onSwitching} onSetup={onSetup} />
+      <RemoteSection version={modelsVersion} downloads={dls} />
       <GpuSettings />
       <AgentAccess />
+      <RemoteModelsNote version={modelsVersion} />
       <div className="model-toolbar">
         <div className="filters">
           {FILTERS.filter((f) => f.id !== 'controlnet' || models.some((m) => m.kind === 'controlnet')).map((f) => (

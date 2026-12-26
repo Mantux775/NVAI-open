@@ -2,19 +2,19 @@
 
 <p align="center"><b>Privacy first: a studio for films, images, voices, music and 3D models<br>that runs on your own computer.</b></p>
 
-<p align="center">What you make stays with you: no cloud, no subscription, no credits. The interface feels familiar, like a video editor you already know: media on the left, preview in the middle, timeline below. Your characters stay recognizable from scene to scene, and you always see how long a step takes. If you like, Claude Code or another AI agent does the clicking for you.</p>
+<p align="center">What you make stays with you: no cloud, no subscription, no credits. Your own graphics card does the work, and for the big project you can <a href="#remote-gpu">rent a stronger one</a> for a few hours. The interface feels familiar, like a video editor you already know: media on the left, preview in the middle, timeline below. Your characters stay recognizable from scene to scene, and you always see how long a step takes. If you like, Claude Code or another AI agent does the clicking for you.</p>
 
 <p align="center">I vibe-coded it for my own projects, now it's yours too: free and open source (MIT), for NVIDIA, AMD Radeon, Intel Arc and Mac.</p>
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.11.0 is here:** sing a song in your own voice, get lips closer to the sound and clean teeth when somebody speaks, extend a picture to the format of your film, and bring back a deleted character card ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.11.0)).
+**Version 1.12.0 is here:** when your graphics card is not enough, rent a strong one for a few hours, NVAI-open sets it up by itself. And people in your videos speak your recording with lips that really follow it ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.0)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.11.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.11.0/NVAI-open-Setup-1.11.0.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.12.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.12.0/NVAI-open-Setup-1.12.0.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
 **New here? The [tutorials](docs/tutorials/README.md)** show you every step, with short videos and many pictures.
@@ -35,7 +35,8 @@ The Windows setup is not code-signed: if Windows shows "Windows protected your P
 - **[Photos to an animated film](#from-photos-to-an-animated-film):** one photo per person, twelve styles, a narrator and music.
 - **[Camera and motion from a blocking](#from-a-grey-blocking-to-a-film-shot):** a grey animation from Blender sets the camera and the motion, one character sheet per person sets who is seen, and MiniMax H3 makes the shot.
 - **[Swap in the video](docs/VIDEO_SWAP.md):** other clothes, objects or a posture in a finished clip, or the movement of one clip performed by another person; movement, camera and sound stay.
-- **[A photo that speaks](#a-photo-that-speaks):** a portrait speaks a line of the narrator voice; lips, head and eyelids move with it, on any card.
+- **[Someone speaks your recording](docs/TALKING_PHOTO.md):** from a picture and a recording or a written line. LongCat moves lips, face and hands; TalkingHead moves only the face of a photo, on any card.
+- **[Remote GPU](#remote-gpu):** for a project your own card cannot manage, rent one by the hour; the app and your projects stay on your PC.
 - **[Images](#images):** FLUX 3, Qwen-Image-2512, Krea 2, MOSS-Image and many more. Edit with reference images, [fill in or extend](#edit-pictures-extend-and-fill) a picture.
 - **[LoRAs](docs/LORAS.md):** from Hugging Face, Civitai or your own training; NVAI-open reads the file header and shows which models a LoRA fits.
 - **Music and sounds:** instrumental music up to 5 minutes, sound effects.
@@ -126,31 +127,31 @@ The quickest way to good videos with the same people and vehicles in every shot:
 
 Never paint all views in one picture: there the heads came out 90 to 140 px tall and lost their pupils. Details, with the music video as the example and LoRAs as the alternative: [Character cards](docs/CHARACTER_CARDS.md).
 
-### A photo that speaks
+### Remote GPU
 
-<p align="center"><img src="docs/images/talking-photo.webp" width="420" alt="A generated photo of a baker speaks a line; lips, head and eyelids move with the voice"></p>
-<p align="center"><sub>Made with NVAI-open: a generated photo of a baker says good morning. With sound: <a href="docs/videos/talking-photo-en.mp4">English</a> · <a href="docs/videos/talking-photo-de.mp4">German</a></sub></p>
+<p align="center"><img src="docs/images/remote-gpu.jpg" width="100%" alt="Remote GPU in NVAI-open: at the top the choice between this PC and a rented server, below it the test image the server has just computed"></p>
+<p align="center"><sub>Models → Remote GPU: one button sets up the rented server, downloads the models and computes a test image.</sub></p>
 
-<details><summary><kbd>&nbsp;How it works&nbsp;▾&nbsp;</kbd></summary>
+Your own computer does the work, and that stays the default. But sometimes a project grows bigger than your graphics card. Then you rent a strong one for a few hours and finish your film after all. It also helps if your PC has no strong card, and you still keep full control: you choose the provider, the card and the models, and you work in the same Studio as always.
 
-1. **Generate → Speech:** under "Photo that speaks", choose a portrait: one face from the front, mouth closed.
-2. **Text and voice:** write the line and describe the voice in one sentence, or take it over from a recording.
-3. **Make the photo speak:** the narrator voice speaks the line, then TalkingHead moves lips, head and eyelids with it; the rest of the photo stays as it was. It runs on every card NVAI-open supports; a 6-second line took 41 s on an RTX 5060 Ti.
+**Why it is still private:** there is no NVAI-open cloud in between, and nothing goes to me. Your PC talks through an encrypted connection to a server that you rented yourself. The app, your projects and all results stay on your PC; the server only gets what a job needs, and after the job it is deleted there. What remains is the provider: whoever runs the machine could technically look inside. So the app tells you what to check before you rent.
 
-</details>
+**What it costs:** I tested it with an RTX 4080 SUPER for €0.64 per hour; 5 seconds of 1080p video with sound took 108 seconds there. NVAI-open shows the costs and reminds you when nothing computes, and at Trooper.AI it can freeze and start the server by itself. No provider sponsors this.
 
-Step by step with screenshots: [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md)
+Step by step with screenshots: [docs/REMOTE_GPU.md](docs/REMOTE_GPU.md)
 
 ## What's new
 
-December 2026: NVAI-open 1.11.0 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.11.0)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.12.0 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.0)); the Mac app stays at 1.8.4
 
+- **Rent a stronger card** (1.12.0): for the big project a rented server computes, and the app and your projects stay on your PC. One button sets it up, with tips and the costs in view. [Remote GPU](docs/REMOTE_GPU.md)
+- **Someone speaks your recording** (1.12.0): LongCat moves lips, face and hands to a voice. In my test the mouth was closer to the filmed one than with LTX-2.5. [How it works](docs/MODELS.md#longcat-video-avatar-16-someone-speaks-your-recording)
 - **A song in your own voice** (1.11.0): choose a song and a short recording of you speaking; melody, lyrics and backing stay. 30 seconds take about two minutes. [Step by step](docs/SINGING.md)
 - **Better speaking faces** (1.11.0): the lips follow the sound you give more closely, and "Recompute face with sound" draws the mouth anew, with clean teeth. [Eyes and mouths](docs/EYE_CORRECTION.md)
-- **Pictures in the shape you need** (1.11.0): "Extend picture" fills a portrait photo up to the format of your film, "Structure from a template" takes over a pose, a sketch or a depth map. [Studio](docs/STUDIO.md#extend-a-picture)
-- **Your voices and cards stay with you** (1.11.0): recorded voices stand under "My voices" in every project, and a deleted character card can be brought back for a day. [Character cards](docs/CHARACTER_CARDS.md)
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **Pictures in the shape you need** (1.11.0): "Extend picture" fills a portrait photo up to the format of your film, "Structure from a template" takes over a pose, a sketch or a depth map. [Studio](docs/STUDIO.md#extend-a-picture)
+- **Your voices and cards stay with you** (1.11.0): recorded voices stand under "My voices" in every project, and a deleted character card can be brought back for a day. [Character cards](docs/CHARACTER_CARDS.md)
 - **Your own voice as the narrator** (1.10.1): "record it yourself" shows you a text to read aloud, in 22 languages. After that every line sounds like you, with your accent or without it. [Narrator voice](docs/STUDIO.md#narrator-voice)
 - **The next scene in the same room** (1.10.1): one tick, and the start image goes on from the last picture. Room, people and light stay, only who is new joins them. [Tutorial with video](docs/tutorials/scenes.md)
 - **The real print back on a product** (1.10.1): label and logo sit right in all ten shots of our test clip, after under 2 instead of 13 minutes, on the processor alone. [How it works](docs/MODELS.md#restoring-melted-product-print-since-130)
@@ -164,8 +165,6 @@ December 2026: NVAI-open 1.11.0 for Windows ([release notes](https://github.com/
 - **GeForce GTX 900, 1000 and 16** (1.9.16): pictures and videos through Vulkan; after a card change, projects go on with the models of the new card. [Cards](docs/CARDS.md#which-card-gets-which-models)
 - **MiniMax H3 at 1080p in two passes** (1.9.15): motion first, then NVIDIA's refiner; "Finalize" makes the clip you keep finer still. [Times](#tela-and-minimax-acceleration)
 - **New graphics card, or several** (1.9.15): NVAI-open notices the change, sets itself up at a click and lets you choose the card; video through Vulkan (Intel Arc, older Radeons) takes a third less time. [Cards](docs/CARDS.md#another-card-or-several)
-- **Characters from a LoRA, one look** (1.9.15): a trained character as a card in the Studio, style LoRAs for the whole project, versions compared on top of each other with the number keys. [Studio](docs/STUDIO.md#characters)
-- **Sharper MiniMax faces** (1.9.14): prompts go out in MiniMax's own format, converted automatically; stills from a video as references; the clip info shows engine, weights, accelerators and time of every take. [Measurements](docs/MINIMAX_QUALITY.md)
 
 Older ones: [all releases](https://github.com/Mantux775/NVAI-open/releases)
 
@@ -382,7 +381,7 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 - **Your own voice:** "record it yourself", read the suggested text aloud to the end (about ten seconds), in the language of your lines if you can. It stays under "My voices" for every project. "Accent or dialect" keeps your way of speaking or drops the accent.
 - **A real person's voice:** "from a recording" plus the language. Chatterbox finds the best 10 seconds itself, renders three takes and puts the best first; it matched a real speaker at 0.90 to 0.96, Qwen3-TTS at 0.47 to 0.95. It also speaks Turkish and 18 more languages. For a video, speak the line first and give it to LTX-2.5 as its sound: LTX invents a new voice otherwise.
 - **Singing in your voice:** a song with one lead voice; try 30 seconds first. Too quiet or too much echo: change the mix and press "Sing it" again, that takes seconds.
-- **Talking photo:** one face from the front with the mouth closed; trained on English, so check the lips with other languages; "Fast" is good for trying.
+- **Someone speaks your recording:** for the most exact lips choose LongCat under "Video", with a picture from the waist up and clear speech without music; describe posture and gaze in the prompt, not the line. "Photo that speaks" is much quicker and moves only the face.
 
 </details>
 
@@ -451,7 +450,8 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 - [docs/CHARACTER_CARD_PHOTOS.md](docs/CHARACTER_CARD_PHOTOS.md): how to take the photos for a character card
 - [docs/tutorials/README.md](docs/tutorials/README.md): tutorials with short videos and many pictures, the best place to start
 - [docs/ANIMATED_FILM.md](docs/ANIMATED_FILM.md): from photos of people to a small animated film, step by step with screenshots
-- [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md): a photo that speaks, step by step
+- [docs/REMOTE_GPU.md](docs/REMOTE_GPU.md): computing on a rented server, step by step with screenshots
+- [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md): someone speaks your recording, step by step
 - [docs/SINGING.md](docs/SINGING.md): a song in your own voice, step by step
 - [docs/STUDIO.md](docs/STUDIO.md): the Studio, whole videos from scenes
 - [docs/CLAUDE_CODE.md](docs/CLAUDE_CODE.md): using NVAI-open from Claude Code and other AI agents
@@ -537,7 +537,7 @@ Das Update: das Studio für den Mac und neue lokale KI-Modelle, auf YouTube.<br>
 
 <p align="center"><b>Privatsphäre zuerst: ein Studio für Filme, Bilder, Stimmen, Musik und 3D-Modelle,<br>das auf deinem eigenen Rechner läuft.</b></p>
 
-<p align="center">Was du machst, bleibt bei dir: keine Cloud, kein Abo, keine Credits. Die Oberfläche fühlt sich vertraut an, wie ein Schnittprogramm, das du schon kennst: links das Material, in der Mitte die Vorschau, unten die Zeitleiste. Deine Figuren bleiben von Szene zu Szene erkennbar, und du siehst immer, wie lange ein Schritt dauert. Wenn du magst, übernimmt Claude Code oder ein anderer KI-Agent das Klicken für dich.</p>
+<p align="center">Was du machst, bleibt bei dir: keine Cloud, kein Abo, keine Credits. Es rechnet deine eigene Grafikkarte, und für das große Projekt kannst du für ein paar Stunden <a href="#remote-gpu-1">eine stärkere mieten</a>. Die Oberfläche fühlt sich vertraut an, wie ein Schnittprogramm, das du schon kennst: links das Material, in der Mitte die Vorschau, unten die Zeitleiste. Deine Figuren bleiben von Szene zu Szene erkennbar, und du siehst immer, wie lange ein Schritt dauert. Wenn du magst, übernimmt Claude Code oder ein anderer KI-Agent das Klicken für dich.</p>
 
 <p align="center">Ich habe es für meine eigenen Projekte „vibegecodet“, jetzt gehört es auch dir: kostenlos und Open Source (MIT), für NVIDIA, AMD Radeon, Intel Arc und Mac.</p>
 
@@ -565,7 +565,8 @@ Die Downloads für Windows und Mac stehen [oben](#download). Das Windows-Setup i
 - **[Fotos zum Trickfilm](#von-fotos-zum-trickfilm):** ein Foto je Person, zwölf Stile, Erzählstimme und Musik.
 - **[Kamera und Bewegung aus einem Blocking](#vom-grauen-blocking-zur-filmszene):** Eine graue Animation aus Blender gibt Kamera und Bewegung vor, je Person ein Charakterblatt, wer zu sehen ist, und MiniMax H3 macht daraus die Szene.
 - **[Im Video tauschen](docs/de/VIDEO_TAUSCHEN.md):** andere Kleidung, Objekte oder eine Haltung in einem fertigen Clip, oder eine andere Person führt seine Bewegung aus; Bewegung, Kamera und Ton bleiben.
-- **[Ein Foto, das spricht](#ein-foto-das-spricht):** Ein Porträt spricht einen Satz der Sprecherstimme; Lippen, Kopf und Lider bewegen sich mit, auf jeder Karte.
+- **[Jemand spricht deine Aufnahme](docs/de/SPRECHENDES_FOTO.md):** aus einem Bild und einer Aufnahme oder einem geschriebenen Satz. LongCat bewegt Lippen, Gesicht und Hände; TalkingHead bewegt nur das Gesicht eines Fotos, auf jeder Karte.
+- **[Remote-GPU](#remote-gpu-1):** für ein Projekt, das deine Karte nicht schafft, stundenweise eine mieten; die App und deine Projekte bleiben auf deinem PC.
 - **[Bilder](#bilder):** FLUX 3, Qwen-Image-2512, Krea 2, MOSS-Image und viele weitere. Mit Referenzbildern bearbeiten, [Bereiche füllen, Bilder erweitern](#bilder-bearbeiten-erweitern-und-füllen).
 - **[LoRAs](docs/de/LORAS.md):** von Hugging Face, Civitai oder aus eigenem Training; NVAI-open liest den Dateikopf und zeigt, zu welchen Modellen eine LoRA passt.
 - **Musik und Sounds:** instrumentale Musik bis 5 Minuten, Soundeffekte.
@@ -656,31 +657,31 @@ Der schnellste Weg zu guten Videos mit denselben Personen und Fahrzeugen in jede
 
 Nie alle Ansichten in einem Bild: Dort wurden die Köpfe nur 90 bis 140 px groß und verloren ihre Pupillen. Einzelheiten, mit dem Musikvideo als Beispiel und LoRAs als Alternative: [Charakterkarten](docs/de/CHARAKTERKARTEN.md).
 
-### Ein Foto, das spricht
+### Remote-GPU
 
-<p align="center"><img src="docs/images/talking-photo.webp" width="420" alt="Ein erzeugtes Foto einer Bäckerin spricht einen Satz; Lippen, Kopf und Lider bewegen sich mit der Stimme"></p>
-<p align="center"><sub>Mit NVAI-open gemacht: Ein erzeugtes Foto einer Bäckerin sagt guten Morgen. Mit Ton: <a href="docs/videos/talking-photo-de.mp4">Deutsch</a> · <a href="docs/videos/talking-photo-en.mp4">Englisch</a></sub></p>
+<p align="center"><img src="docs/images/remote-gpu-de.jpg" width="100%" alt="Remote-GPU in NVAI-open: oben die Wahl zwischen diesem PC und einem gemieteten Server, darunter das Probebild, das der Server gerade gerechnet hat"></p>
+<p align="center"><sub>Modelle → Remote-GPU: Ein Knopf richtet den gemieteten Server ein, lädt die Modelle und rechnet ein Probebild.</sub></p>
 
-<details><summary><kbd>&nbsp;So geht's&nbsp;▾&nbsp;</kbd></summary>
+Es rechnet dein eigener Computer, und dabei bleibt es auch. Manchmal wird ein Projekt aber größer, als deine Grafikkarte schafft. Dann mietest du für ein paar Stunden eine starke und bringst deinen Film doch noch zu Ende. Das hilft auch, wenn in deinem PC keine starke Karte steckt, und die volle Kontrolle behältst du trotzdem: Du wählst Anbieter, Karte und Modelle und arbeitest im selben Studio wie immer.
 
-1. **Generieren → Sprache:** unter „Foto, das spricht“ ein Porträt wählen: ein Gesicht von vorn, Mund geschlossen.
-2. **Text und Stimme:** den Satz schreiben und die Stimme in einem Satz beschreiben oder aus einer Aufnahme übernehmen.
-3. **Foto sprechen lassen:** Die Sprecherstimme spricht den Satz, dann bewegt TalkingHead Lippen, Kopf und Lider mit; der Rest des Fotos bleibt, wie er war. Das läuft auf jeder Karte, die NVAI-open unterstützt; ein Satz von 6 Sekunden brauchte auf einer RTX 5060 Ti 41 s.
+**Warum es trotzdem privat bleibt:** Dazwischen sitzt keine NVAI-open-Cloud, und zu mir geht auch nichts. Dein PC spricht über eine verschlüsselte Verbindung mit einem Server, den du selbst gemietet hast. Die App, deine Projekte und alle Ergebnisse bleiben auf deinem PC; der Server bekommt nur, was ein Auftrag braucht, und nach dem Auftrag wird es dort gelöscht. Bleibt der Anbieter: Wer den Rechner betreibt, könnte technisch hineinsehen. Deshalb sagt dir die App vor dem Mieten, worauf du achten solltest.
 
-</details>
+**Was es kostet:** Getestet habe ich mit einer RTX 4080 SUPER für 0,64 € je Stunde; 5 Sekunden Video mit Ton in 1080p dauerten dort 108 Sekunden. NVAI-open zeigt die Kosten und erinnert dich, wenn nichts mehr rechnet, und bei Trooper.AI kann es den Server von selbst einfrieren und starten. Kein Anbieter sponsert das.
 
-Schritt für Schritt mit Screenshots: [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRECHENDES_FOTO.md)
+Schritt für Schritt mit Screenshots: [docs/de/REMOTE_GPU.md](docs/de/REMOTE_GPU.md)
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.11.0 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.11.0)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.12.0 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.0)); die Mac-App bleibt bei 1.8.4.
 
+- **Eine stärkere Karte mieten** (1.12.0): Fürs große Projekt rechnet ein gemieteter Server, die App und deine Projekte bleiben auf deinem PC. Ein Knopf richtet ihn ein, mit Tipps und den Kosten im Blick. [Remote-GPU](docs/de/REMOTE_GPU.md)
+- **Jemand spricht deine Aufnahme** (1.12.0): LongCat bewegt Lippen, Gesicht und Hände zu einer Stimme. In meinem Test war der Mund näher am gefilmten als mit LTX-2.5. [So geht’s](docs/de/MODELLE.md#longcat-video-avatar-16-jemand-spricht-deine-aufnahme)
 - **Ein Lied mit deiner eigenen Stimme** (1.11.0): ein Lied wählen, dazu eine kurze gesprochene Aufnahme von dir; Melodie, Text und Begleitung bleiben. 30 Sekunden dauern rund zwei Minuten. [Schritt für Schritt](docs/de/GESANG.md)
 - **Bessere sprechende Gesichter** (1.11.0): Die Lippen folgen dem vorgegebenen Ton genauer, und „Gesicht mit Ton nachrechnen“ zeichnet den Mund neu, mit sauberen Zähnen. [Augen und Mund](docs/de/AUGENKORREKTUR.md)
-- **Bilder in der Form, die du brauchst** (1.11.0): „Erweitern“ füllt ein Hochkantfoto bis zum Format deines Films auf, „Aufbau nach Vorlage“ übernimmt eine Haltung, eine Skizze oder eine Tiefenkarte. [Studio](docs/de/STUDIO.md#ein-bild-erweitern)
-- **Deine Stimmen und Karten bleiben dir** (1.11.0): Aufgenommene Stimmen stehen in jedem Projekt unter „Meine Stimmen“, und eine gelöschte Charakterkarte lässt sich einen Tag lang zurückholen. [Charakterkarten](docs/de/CHARAKTERKARTEN.md)
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **Bilder in der Form, die du brauchst** (1.11.0): „Erweitern“ füllt ein Hochkantfoto bis zum Format deines Films auf, „Aufbau nach Vorlage“ übernimmt eine Haltung, eine Skizze oder eine Tiefenkarte. [Studio](docs/de/STUDIO.md#ein-bild-erweitern)
+- **Deine Stimmen und Karten bleiben dir** (1.11.0): Aufgenommene Stimmen stehen in jedem Projekt unter „Meine Stimmen“, und eine gelöschte Charakterkarte lässt sich einen Tag lang zurückholen. [Charakterkarten](docs/de/CHARAKTERKARTEN.md)
 - **Deine eigene Stimme als Erzähler** (1.10.1): „selbst aufnehmen“ zeigt dir einen Text zum Vorlesen, in 22 Sprachen. Danach klingt jeder Satz nach dir, mit deinem Akzent oder ohne. [Sprecherstimme](docs/de/STUDIO.md#sprecherstimme)
 - **Die nächste Szene im selben Raum** (1.10.1): ein Haken, und das Startbild geht vom letzten Bild aus weiter. Raum, Personen und Licht bleiben, nur wer neu ist, kommt dazu. [Tutorial mit Video](docs/de/tutorials/szenen.md)
 - **Der echte Druck zurück aufs Produkt** (1.10.1): Etikett und Logo sitzen in allen zehn Einstellungen unseres Testclips, nach unter 2 statt 13 Minuten. [So geht’s](docs/de/MODELLE.md#zerlaufenen-produktdruck-wiederherstellen-seit-130)
@@ -694,8 +695,6 @@ Dezember 2026: NVAI-open 1.11.0 für Windows ([Release-Notizen](https://github.c
 - **GeForce GTX 900, 1000 und 16** (1.9.16): Bilder und Videos über Vulkan; nach einem Kartenwechsel gehen Projekte mit den Modellen der neuen Karte weiter. [Karten](docs/de/KARTEN.md#welche-karte-welche-modelle-bekommt)
 - **MiniMax H3 in 1080p, zwei Durchgänge** (1.9.15): erst die Bewegung, dann NVIDIAs Refiner; „Finalisieren“ macht den Clip, den du behältst, noch feiner. [Zeiten](#tela-und-minimax-beschleunigung)
 - **Neue Grafikkarte oder mehrere** (1.9.15): NVAI-open merkt den Wechsel, stellt sich auf Klick um und lässt dich die Karte wählen; Video über Vulkan (Arc, ältere Radeons) braucht ein Drittel weniger Zeit. [Karten](docs/de/KARTEN.md#andere-karte-oder-mehrere)
-- **Figuren aus LoRAs, ein Look** (1.9.15): eine trainierte Figur als Karte im Studio, Stil-LoRAs fürs ganze Projekt, Fassungen übereinander vergleichen per Zifferntaste. [Studio](docs/de/STUDIO.md#figuren)
-- **Schärfere MiniMax-Gesichter** (1.9.14): Prompts gehen automatisch im Format von MiniMax raus; Standbilder aus einem Video als Vorlagen; die Clip-Info zeigt, wie jeder Take entstand. [Messungen](docs/de/MINIMAX_QUALITAET.md)
 
 Ältere: [alle Releases](https://github.com/Mantux775/NVAI-open/releases)
 
@@ -900,7 +899,7 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 - **Deine eigene Stimme:** „selbst aufnehmen“ und den vorgeschlagenen Text bis zum Ende vorlesen (rund zehn Sekunden), wenn möglich in der Sprache deiner Sätze. Sie steht danach in jedem Projekt unter „Meine Stimmen“. „Akzent oder Dialekt“ behält deine Sprechweise oder entfernt den Akzent.
 - **Stimme einer echten Person:** „aus einer Aufnahme“ und die Sprache wählen. Chatterbox sucht die besten 10 Sekunden selbst, rechnet drei Takes und legt den besten nach vorn; es traf einen echten Sprecher mit 0,90 bis 0,96, Qwen3-TTS mit 0,47 bis 0,95. Es spricht auch Türkisch und 18 weitere Sprachen. Für ein Video den Satz zuerst sprechen und LTX-2.5 als Ton geben: Sonst erfindet LTX eine neue Stimme.
 - **Gesang mit deiner Stimme:** ein Lied mit einer führenden Stimme; erst 30 Sekunden probieren. Zu leise oder zu viel Echo: die Mischung ändern und noch einmal „Singen lassen“, das dauert Sekunden.
-- **Sprechendes Foto:** ein Gesicht von vorn mit geschlossenem Mund; trainiert auf Englisch, bei anderen Sprachen die Lippen ansehen; „Schnell“ zum Ausprobieren.
+- **Jemand spricht deine Aufnahme:** Für die genauesten Lippen unter „Video“ LongCat wählen, mit einem Bild ab der Hüfte und klarer Sprache ohne Musik; im Prompt Haltung und Blick beschreiben, nicht den Satz. „Foto, das spricht“ ist viel schneller und bewegt nur das Gesicht.
 
 </details>
 
@@ -969,7 +968,8 @@ Der Code steht unter der [MIT-Lizenz](LICENSE): Jeder darf damit machen, was er 
 - [docs/de/CHARAKTERKARTE_FOTOS.md](docs/de/CHARAKTERKARTE_FOTOS.md): wie die Fotos für eine Charakterkarte gelingen
 - [docs/de/tutorials/README.md](docs/de/tutorials/README.md): Tutorials mit kurzen Videos und vielen Bildern, der beste Einstieg
 - [docs/de/TRICKFILM.md](docs/de/TRICKFILM.md): von Fotos zum kleinen Trickfilm, Schritt für Schritt mit Bildern
-- [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRECHENDES_FOTO.md): ein Foto, das spricht, Schritt für Schritt
+- [docs/de/REMOTE_GPU.md](docs/de/REMOTE_GPU.md): auf einem gemieteten Server rechnen, Schritt für Schritt mit Bildern
+- [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRECHENDES_FOTO.md): jemand spricht deine Aufnahme, Schritt für Schritt
 - [docs/de/GESANG.md](docs/de/GESANG.md): ein Lied mit deiner eigenen Stimme, Schritt für Schritt
 - [docs/de/STUDIO.md](docs/de/STUDIO.md): das Studio, ganze Videos aus Szenen
 - [docs/CLAUDE_CODE.md](docs/CLAUDE_CODE.md): NVAI-open aus Claude Code und anderen KI-Agenten nutzen (englisch)

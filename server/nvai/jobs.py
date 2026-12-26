@@ -23,9 +23,9 @@ from typing import Any, Awaitable, Callable
 import httpx
 
 from . import nodepacks  # noqa: E402  (Layout-To-Render: Knoten bei Bedarf von GitHub)
-from . import (attention, awake, cleanup, comfy, config, db, drafts, failure, flux3_prompt, gpu, i18n, imagesize, kandinsky6, logtail,
+from . import (attention, awake, cleanup, comfy, config, db, drafts, failure, flux3_prompt, gpu, i18n, imagesize, kandinsky6, logtail, longcat,
                loras, mesh_workers,
-               minimax, preselect, prompt_targets, registry, resume, sdcpp, vram_guard, workflows)
+               minimax, preselect, prompt_targets, registry, remote, resume, sdcpp, vram_guard, workflows)
 
 # Modellname in der Sprache der Anfrage (catalog_en.py), fuer Meldungen und Asset-Meta.
 _name = registry.display_name
@@ -251,6 +251,8 @@ async def submit(kind: str, params: dict[str, Any]) -> Job:
         raise ValueError(t(f"Unbekannter Job-Typ: {kind}", f"Unknown job type: {kind}"))
     check_model(params)
     check_inputs(kind, params)
+    if kind == "download":  # auf die Remote-GPU oder auf diesen PC, auch wenn bis dahin umgeschaltet wird
+        params = {**params, "server_id": remote.active_id() if params.get("entry") and registry.runs_remote(params["entry"]) else None}
     job = db.create_job(kind, params)
     _job_lang[job.id] = i18n.lang()
     await _queue_for(kind).put(job.id)
@@ -286,8 +288,15 @@ def models_downloading() -> list[str]:
     return out
 
 
+def downloads_to(server_id: str | None) -> list[dict[str, Any]]:
+    """Modelle, die gerade auf diese Remote-GPU (None = diesen PC) geladen werden oder darauf warten."""
+    return [job.params["entry"] for job in db.list_jobs(limit=1000, kind="download", active=True)
+            if job.status in ("queued", "running") and job.params.get("server_id") == server_id and job.params.get("entry")]
+
+
 def model_in_use(model_id: str) -> str | None:
-    """Gibt die Job-ID zurueck, die dieses Modell gerade belegt -- sonst None.
+    """Gibt die Job-ID zurueck, die dieses Modell gerade belegt -- sonst None. Fuer den Rechner, den remote.at vorgibt:
+    Ein Auftrag auf diesem PC haelt dasselbe Modell auf der Remote-GPU nicht fest und umgekehrt.
 
     Nur so ein Job darf das Loeschen blockieren. Ein laufender Bild-Job ist
     kein Grund, ein Videomodell nicht loeschen zu duerfen.
@@ -296,8 +305,10 @@ def model_in_use(model_id: str) -> str | None:
         if job.status not in ("queued", "running"):
             continue
         if job.kind == "download":
-            if (job.params.get("entry") or {}).get("id") == model_id:
+            if (job.params.get("entry") or {}).get("id") == model_id and job.params.get("server_id") == remote.active_id():
                 return job.id
+        elif remote.active_id() != remote.chosen_id():
+            continue  # Auftraege rechnen auf dem gewaehlten Rechner
         elif model_id in _job_models(job):
             return job.id
         elif job.kind == "talking_photo" and model_id in _talking_models(job.params):
@@ -376,7 +387,10 @@ async def _run_one(job_id: str) -> None:
     _keep_seed(job)
     cleanup.begin()
     try:
-        asset_ids = await _handlers[job.kind](job, ctx)
+        # Der Rechner steht für den ganzen Auftrag fest (seit 1.12.0). Ein Download läuft dort, wo er bestellt wurde.
+        where = None if remote.runs_here(job.kind) else job.params.get("server_id") if job.kind == "download" else remote.active_id()
+        with remote.at(where):
+            asset_ids = await _handlers[job.kind](job, ctx)
         if place_assets is not None and asset_ids:
             await _place(job, asset_ids)
         db.update_job(
@@ -452,7 +466,7 @@ async def _worker_loop(queue: asyncio.Queue[str], name: str) -> None:
             # nächste startet es mit ihnen neu (_ensure_backend); so bricht kein laufender Auftrag ab
             comfy.restart_pending = False
             try:
-                await comfy.MAIN.shutdown()
+                await comfy.LOCAL.shutdown()
             except Exception:  # noqa: BLE001 - dann gilt die Option eben erst nach einem Neustart von NVAI-open
                 traceback.print_exc()
         # Der Job laeuft als eigener Task, damit er einzeln abgebrochen werden
@@ -703,7 +717,10 @@ async def shutdown() -> None:
 # --------------------------------------------------------- Handler
 
 def _same_gpu(a: str, b: str) -> bool:
-    """Teilen sich zwei Aufgaben (gpu.ROLES) eine Karte? Mit einer Karte immer."""
+    """Teilen sich zwei Aufgaben (gpu.ROLES) eine Karte? Mit einer Karte immer; mit einer Remote-GPU nie: Dort rechnet nur
+    ComfyUI, die Worker bleiben auf diesem PC."""
+    if remote.active():
+        return False
     if not gpu.multi_gpu():
         return True
     roles = gpu.assignment()
@@ -740,6 +757,12 @@ async def _unload_workers(ctx: Any, keep: tuple[str, ...] = ()) -> None:
 async def _ensure_backend(ctx: JobContext) -> None:
     await _unload_workers(ctx)
 
+    far = comfy.MAIN
+    if far.remote:
+        if not await far.is_running():
+            ctx.progress(0.0, t("Remote-GPU wird vorbereitet", "preparing the remote GPU"), phase="start")
+        await far.ensure(lambda f, s: ctx.progress(0.0, t(f"Remote-GPU: {s}", f"remote GPU: {s}"), phase="start"))
+        return
     if not await comfy.is_running():
         # Andere Karte als bei der Einrichtung (seit 1.9.16 auch hier, vorher nur in comfy.ensure): ComfyUI stürzte sonst
         # beim Start ab oder rechnete stundenlang auf dem Prozessor
@@ -767,10 +790,12 @@ def _resolve_model(p: dict[str, Any], kind: str) -> dict[str, Any]:
     entry = registry.get_entry(model_id)
     if entry is None:
         raise RuntimeError(t(f"Unbekanntes Modell: {model_id}", f"Unknown model: {model_id}"))
+    if not registry.is_installed(entry) and (there := registry.version_there(entry)) is not None:
+        entry = there  # Remote-GPU: dasselbe Modell in der Fassung, die dort liegt (INT8 statt NVFP4)
     if not registry.is_installed(entry):
         # Snapshot-Modelle (ganze Repos wie TRELLIS.2) haben kein "file", nur "repo".
         missing = [f.get("file") or f["repo"] for f in entry["files"]
-                   if not f.get("optional") and not registry.file_path(f).exists()]
+                   if not f.get("optional") and not registry.file_there(f)]
         raise RuntimeError(t(
             f"Modell '{model_id}' unvollständig. Fehlt: {', '.join(missing)}",
             f"Model '{model_id}' is incomplete. Missing: {', '.join(missing)}",
@@ -824,6 +849,12 @@ def _workflow_timeout(job: Job, kind: str) -> float:
     return max(base, min(6 * 3600.0, 3.0 * seconds + 300.0))
 
 
+def _where_meta() -> dict[str, Any]:
+    """Am Ergebnis festhalten, dass es auf einer Remote-GPU entstand, auf welchem Server und welcher Karte."""
+    card, server = remote.card(), remote.active()
+    return {"remote_gpu": card["name"], "remote_server": server["name"]} if card and server else {}
+
+
 def _other_noise(p: dict[str, Any]) -> None:
     """Bild aus Bild (seit 1.10.0): Mit dem Seed, aus dem auch das Ausgangsbild entstand, legt sich dasselbe Rauschen ein zweites
     Mal darüber. Der Himmel wurde körnig und Kanten fransten aus, über ComfyUI wie über Vulkan (23.12.2026, Juggernaut XL, Stärke
@@ -847,7 +878,7 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     from . import audiocpp
     if audiocpp.handles(entry, kind):
         return await _run_audiocpp(job, ctx, entry, extra_meta)
-    if kind == "video":
+    if kind == "video" and not remote.active():
         # Ist die GPU frei? (seit 1.9.11, gpu_busy.py): fremde Last steht in der Fortschrittszeile und am Ergebnis,
         # damit niemand eine langsame Zeit dem Modell anlastet. Abgelehnt wird beim Abschicken (main._require_free_gpu).
         from . import gpu_busy
@@ -872,6 +903,8 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     if guard:
         extra_meta = {**extra_meta, **await vram_guard.before(ctx, entry, _name(entry))}
     await _ensure_backend(ctx)
+    if card := remote.card():  # eigene Zeiten: Läufe dort zählen nicht für diesen PC und umgekehrt (estimate._history)
+        _note_engine(job, remote.way(card))
     if kind == "video" and p.get("master", True) and not await comfy.has_node(workflows.MASTER_NODE):
         # ComfyUI lief schon, bevor der Knoten dazukam: diesmal nur das MP4, ab dem naechsten Start mit Master
         p = {**p, "master": False}
@@ -947,7 +980,7 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
         async with vram_guard.SwapMeter(guard) as meter:
             paths = await comfy.run_workflow(graph, on_progress=on_progress, timeout=timeout, masters=masters)
         # Rechenweg und Rechenzeit für die Clip-Info (seit 1.9.14; tela schreibt beides selbst)
-        extra_meta = {**extra_meta, **meter.meta(), "engine": "comfyui",
+        extra_meta = {**extra_meta, **meter.meta(), **_where_meta(), "engine": "comfyui",
                       "engine_s": round(time.monotonic() - t_run, 1)}
         if counted:
             extra_meta = {**extra_meta, **comfy.attention_meta(job.id)}
@@ -1379,6 +1412,9 @@ def _stage_image(asset_id: str, wofuer: str) -> str:
     if asset is None:
         raise RuntimeError(t(f"{wofuer} nicht gefunden: {asset_id}",
                              f"{wofuer} not found: {asset_id}"))
+    if db.is_video(asset):  # LoadImage gäbe jedes Bild des Videos weiter, LTX-2.5 hielte damit den ganzen Clip für vorgegeben
+        raise RuntimeError(t(f"{wofuer}: {asset.filename} ist ein Video. Bitte ein Bild wählen, etwa ein Standbild daraus.",
+                             f"{wofuer}: {asset.filename} is a video. Please choose an image, for example a still from it."))
     src = config.ASSET_DIR / asset.filename
     if not src.exists():
         raise RuntimeError(t(f"Bilddatei fehlt: {src}", f"Image file missing: {src}"))
@@ -1411,7 +1447,7 @@ def prompt_upsampler() -> dict[str, Any] | None:
         return None
     for entry in registry.all_entries():
         for f in entry.get("files", []):
-            if "upsampler" in f.get("file", "") and registry.file_path(f).exists():
+            if "upsampler" in f.get("file", "") and registry.file_there(f):
                 found.setdefault(_upsampler_variant(f), f)
     if not found:
         return None
@@ -1431,7 +1467,7 @@ def minimax_writer() -> dict[str, Any] | None:
     from . import minimax
     for entry in registry.all_entries():
         for f in entry.get("files", []):
-            if Path(f.get("file", "")).name == minimax.WRITER_FILE and registry.file_path(f).exists():
+            if Path(f.get("file", "")).name == minimax.WRITER_FILE and registry.file_there(f):
                 return f
     return None
 
@@ -1441,7 +1477,7 @@ def small_writer() -> dict[str, Any] | None:
     for entry in registry.all_entries():
         for f in entry.get("files", []):
             name = Path(f.get("file", "")).name
-            if name.startswith("qwen3vl_4b") and name.endswith(".safetensors") and registry.file_path(f).exists():
+            if name.startswith("qwen3vl_4b") and name.endswith(".safetensors") and registry.file_there(f):
                 return f
     return None
 
@@ -2724,6 +2760,8 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
     asked = {k: p.get(k) for k in ("width", "height", "frames", "fps")}  # vor Anschluss und Ton
     if wf in kandinsky6.BUILDERS:
         kandinsky6.prepare(p)  # fest 24 fps, 49 bis 121 Bilder, 10 Schritte
+    if wf == longcat.WORKFLOW:
+        longcat.prepare(p)
     extension = await _prepare_extension(job, p, entry) if p.get("extend_asset_id") else None
     if p.get("chain_asset_id") and extension is None:
         await _prepare_chain(job, p, entry)
@@ -2806,7 +2844,15 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
         p["end_image"] = p["start_image"]
     elif p.get("end_image_asset_id"):
         p["end_image"] = _stage_image(p["end_image_asset_id"], t("Endbild", "End image"))
-    if p.get("audio_asset_id"):
+    if p.get("audio_asset_id") and wf == longcat.WORKFLOW:
+        p["audio_input"], seconds = await _stage_audio(p["audio_asset_id"])
+        frames = longcat.frames_for(seconds, frames if p.get("audio_pad") or not seconds else None)
+        p["audio_input"] = await _pad_staged_audio(p["audio_input"], frames / fps)
+        if await nodepacks.ensure_longcat():
+            await comfy.MAIN.shutdown()  # startet beim Auftrag mit den neuen Knoten
+        elif await comfy.MAIN.is_running(timeout=1.0) and not await comfy.has_node(nodepacks.LC_NODES[0]):
+            await comfy.MAIN.shutdown()  # lief schon, bevor die Knoten dalagen
+    elif p.get("audio_asset_id"):
         p["audio_input"], seconds = await _stage_audio(p["audio_asset_id"])
         # Vorlauf (seit 1.9.2): so viel Stille vor den Ton, frames hat ihn. Ein Songausschnitt des Studios enthält den
         # Vorlauf schon (audio_lead_included, seit 1.9.5): bis 1.9.4 kam die Stille trotzdem davor, jeder Song-Clip
@@ -2848,7 +2894,7 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
     fps_out = fps * (2 if temporal else 1)
     frames_out = (frames - 1) * 2 + 1 if temporal else frames
     from . import estimate
-    if (way := estimate.comfy_way(entry, p)) != "comfyui":
+    if not remote.active() and (way := estimate.comfy_way(entry, p)) != "comfyui":
         _note_engine(job, way)
     ids = await _run_generation(job, ctx, "video", {
         "width": shown[0], "height": shown[1],

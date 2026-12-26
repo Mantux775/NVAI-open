@@ -28,7 +28,7 @@ import sys
 import time
 from typing import Any
 
-from . import config, display, gpu
+from . import config, display, gpu, remote
 from .i18n import lang, t
 
 STATE_FILE = config.DATA_DIR / "setup.json"
@@ -220,7 +220,8 @@ def kind() -> str | None:
     global _kind
     if time.monotonic() - _kind[0] < 1.0:
         return _kind[1]
-    _kind = (time.monotonic(), _find_kind())
+    with remote.here():  # es geht immer um die Karte in diesem PC
+        _kind = (time.monotonic(), _find_kind())
     return _kind[1]
 
 

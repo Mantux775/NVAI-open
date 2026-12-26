@@ -79,6 +79,13 @@ def adopt(asset: Asset, name: Any = None) -> Asset:
         return db.update_asset_meta(asset.id, {"original_name": _file_name(free, Path(asset.filename).suffix)}) or asset
 
 
+def words(asset: Any) -> str:
+    """Was in einer Aufnahme gesagt wird, soweit bekannt: der im Rekorder vorgelesene Text oder der Text einer gesprochenen
+    Zeile. Leer, wenn es niemand angegeben hat."""
+    meta = (asset.meta or {}) if asset is not None else {}
+    return str((meta.get("recorded") or {}).get("said") or (meta.get("text") if meta.get("speech") else "") or "").strip()
+
+
 def add(source_id: str, name: Any = None, said: Any = None, language: Any = None) -> Asset:
     """Aus einer Aufnahme, die es schon gibt (hochgeladen, aus einem Projekt oder ein gesprochener Satz), wird eine eigene
     Stimme: Die Datei wird kopiert, das Original gehört danach dazu (meta.voice_id)."""
@@ -93,7 +100,7 @@ def add(source_id: str, name: Any = None, said: Any = None, language: Any = None
                            "A voice needs a sound file (WAV, MP3, FLAC, OGG, M4A), not a video."))
     meta = src.meta or {}
     rec = meta.get("recorded") or {}
-    spoken = str(said if said is not None else rec.get("said") or (meta.get("text") if meta.get("speech") else "") or "").strip()
+    spoken = str(said if said is not None else words(src)).strip()
     lang = str(language or rec.get("language") or meta.get("language") or "").strip()
     with _lock:
         wanted = _free(_clean(name) or (name_of(src) if meta.get("original_name") else "") or t("Meine Stimme", "My voice"))

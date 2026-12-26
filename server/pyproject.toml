@@ -12,6 +12,7 @@ dependencies = [
     "huggingface-hub>=0.26",
     "mcp>=1.2",
     "python-multipart>=0.0.12",
+    "asyncssh>=2.24.2",  # Remote-GPU (remote.py)
 ]
 
 [build-system]

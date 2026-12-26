@@ -27,6 +27,7 @@ LOGS = [
     ("nvai-server.log", 300),
     ("comfyui.log", 200),
     ("comfyui-text.log", 100),
+    ("comfyui-remote.log", 120),  # ComfyUI auf einer Remote-GPU (seit 1.12.0), geholt nach einem Fehler, ohne Adresse und Benutzer
     ("triposg.log", 80),
     ("trellis2.log", 80),
     ("chatterbox.log", 120),  # Sprach-Worker (seit 1.9.10 dabei): Ladezeiten, Takes, Fehler mit Ablauf; keine Texte

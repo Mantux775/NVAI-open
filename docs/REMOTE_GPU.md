@@ -1,0 +1,170 @@
+*[Deutsche Fassung](de/REMOTE_GPU.md)*
+
+# Compute on a rented server (remote GPU)
+
+When your graphics card is not enough, NVAI-open can compute images, videos and music on a Linux server with an NVIDIA card
+that you rent by the hour. NVAI-open itself, your projects and all results stay on your PC; only the computing runs there.
+
+It is meant for the big project your PC cannot manage, for a deadline, or for a PC without a strong card: rent a card for a few
+hours, finish the film, give it back. You keep control all the time: you choose the provider, the card and the models, and
+there is no NVAI-open service in between.
+
+This is optional. Without a registered server everything stays on your computer, as before.
+
+!["Models" → "Remote GPU" after the automatic setup: the server has computed a test image](images/remote-gpu.jpg)
+
+## First: is the provider private enough for you?
+
+On your PC everything stays with you. On a rented server it no longer does: the prompts, pictures, recordings and own LoRAs
+of a job go there, and whoever runs the machine can technically get at them. So find out before you rent:
+
+- Who owns the machine, a company or a private person?
+- Which country is it in, and which law applies?
+- What does the privacy policy say, and is there a data processing agreement (DPA)?
+
+Upload photos and voices of other people only if they agree.
+
+## What the server needs
+
+- **Linux on x86-64.** Tested with Ubuntu 24.04.
+- **An NVIDIA card with driver 580 or newer.** 24 to 32 GB of graphics memory are worth the rent; NVAI-open picks the model
+  versions for the card itself, INT8 on an RTX 30 or 40, NVFP4 on an RTX 50.
+- **32 GB of RAM or more.** Below 60 GB NVAI-open lets ComfyUI read the models from the disk instead of keeping them in
+  memory, so 32 GB are enough for LTX-2.5 at full HD.
+- **Full SSH access**, with a password or with an SSH key.
+- **At least 60 GB of free disk space**, better 120 GB: the setup takes 6.5 GB, FLUX 3 for start images 18 GB and LTX-2.5 for
+  videos 40 GB, LongCat for people who speak a recording 27 GB.
+
+## Providers
+
+None of them sponsors NVAI-open, and this is a starting point, not a guarantee. Read on the providers' pages on
+25 December 2026; prices change.
+
+| Provider | Where, and what to know |
+|---|---|
+| [Trooper.AI](https://www.trooper.ai/) | Germany, data centers in Germany, the Netherlands and France. A machine of your own, billed by the hour, login with a password. Frozen it still costs 10 %, stopped 35 %. |
+| [Verda](https://verda.com/) | Finland (formerly DataCrunch), data centers in Helsinki and Hamburg. 32 GB from about US$1 per hour, login with an SSH key. A shut-down server keeps costing money until you delete it. |
+| [Hetzner](https://www.hetzner.com/dedicated-rootserver/matrix-gpu/) | Germany; the GPU server with 24 GB (GEX45) is in Helsinki. A machine of your own, about €214 per month plus €209 setup once, without VAT. Rather for constant use. |
+| [RunPod](https://www.runpod.io/) | USA, billed by the second. Take "Secure Cloud", those machines are in data centers; in the "Community Cloud" they belong to other people. Login with an SSH key. |
+| [Vast.ai](https://vast.ai/) | USA, a marketplace: the machines belong to companies and private people. For anything personal, choose "Secure Cloud" only. Login with an SSH key; the storage costs money even when stopped. |
+
+## Register it, step by step
+
+1. **Rent and start the server** at the provider. Under "SSH" it shows a command such as
+   `ssh name@connect01.example.com -p 22001`. Copy it.
+2. **Open "Models" → "Remote GPU".** The button **Register a remote GPU …** in the menu of the memory display at the top right
+   leads there too.
+3. **Paste the command** into the first field; address, port and user fill themselves in. Enter the password and, if you
+   like, the price per hour: NVAI-open then shows what the server has cost so far. **Connect and check**.
+   - The password is needed only this once. NVAI-open uses it to add its own SSH key and does not store it.
+   - Your provider wants an SSH key instead of a password? Open the line below the fields: it shows the key of your
+     NVAI-open to copy. Then leave the password empty.
+4. **Choose what you want to make on the server.** For each task NVAI-open names the model that fits the server's card best, with
+   size, license and estimated time; video with sound and start images are ticked.
+5. **Set everything up automatically.** One button, then these steps run by themselves:
+   - ComfyUI and PyTorch go into a folder of their own there (`~/nvai-remote`); everything else on the server stays as it is.
+     That took 76 seconds in a data center.
+   - The server downloads the models itself, not through your connection. For models that need your Hugging Face token, your PC
+     only passes on a link to the file that expires; the token never leaves your PC.
+   - NVAI-open switches to the server and computes a test image, so you see that everything works.
+
+   You can close the window meanwhile. If something fails, the reason stands there, and **Continue** goes on from that step.
+6. **Choose where to compute:** under **Server** or, for a quick switch, in the menu of the memory display. While the server
+   computes, the display at the top says **Remote** and shows its memory.
+
+![What do you want to make on the server? Tasks with model, size and time, below them the button "Set everything up automatically"](images/remote-gpu-setup.jpg)
+
+After that you work as usual, in Generate and in the Studio. So that you always see where something computes, the project, the
+model of every scene, the model choice in Generate and finished clips carry the mark **Remote: name of your server**.
+
+![The menu of the memory display with the choice](images/remote-gpu-menu.jpg)
+
+## Models and storage on the server
+
+![Models and storage: how full the server is, what takes up the space, and models to download](images/remote-gpu-models.jpg)
+
+- **The bar** shows how full the server's disk is: models, NVAI-open's ComfyUI and PyTorch, everything else, free space.
+- **Below it is every model with its size,** to delete one by one. Files several models share are listed separately. Cancelled
+  downloads are under "Without a complete model".
+- **Downloads work while your PC computes,** you do not have to switch to the server first. A model that no longer fits says
+  so before you start.
+
+## How fast is it?
+
+Measured on a rented server with an RTX 4080 SUPER (32 GB, INT8 versions, 4 CPU cores, 32 GB of RAM), next to an RTX 5060 Ti
+with 16 GB at home (NVFP4 versions). All times include sending the inputs and fetching the result:
+
+| Job | Rented RTX 4080 SUPER 32 GB | RTX 5060 Ti 16 GB |
+|---|---|---|
+| Image 1024 × 1024, FLUX 3, new prompt / same prompt, new seed | 24 s / 5 s | 30 s / 13 to 16 s |
+| Edit an image with a reference, FLUX 3 | 28 s | 45 s |
+| Video 1280 × 704, 5 s with sound, LTX-2.5 | 48 s | 76 s |
+| Video 1920 × 1088, 5 s, standard / best quality (DFR) | 108 s / 152 s | 160 s / 240 s |
+| A person speaks a recording of 4.8 s, 704 × 1280, LongCat | 9 min, the same with only 16 GB in use | not measured |
+| The same with 3.8 s, 1280 × 704 / 832 × 480 | 4.6 min / 1.5 min | not measured |
+
+The first video after an image takes about 40 s longer, because the server loads the other model first. So make all start images
+first, then all videos; the Studio does that by itself. (25 December 2026, ComfyUI 0.46.0, PyTorch 2.14.1 with CUDA 13.0.)
+
+## What computes where
+
+| On the server | On your PC |
+|---|---|
+| images and start images, videos with sound, people who speak a recording (LongCat), music and sound effects | voices, singing, talking photo, 3D models, editing and export, LoRA training, audio tools |
+
+For a job NVAI-open copies the files it needs to the server, fetches the result and deletes both there. Only ComfyUI and the
+models stay. The connection is encrypted (SSH).
+
+If the connection breaks, the server keeps computing: NVAI-open connects again and fetches the result. If the server itself
+stops, **Resume** in the history continues LTX-2.5 and Wan 2.2 videos after the last finished pass.
+
+Please do not use the same server from two PCs at the same time: when one of them closes NVAI-open or switches away, the other
+one's job ends there too.
+
+## Keep your server closed
+
+A rented server is on the internet, and people look for open ones all day. NVAI-open's own ComfyUI is not reachable from
+outside: it only listens on the server itself, and your PC talks to it through the SSH connection. The rest is up to you:
+
+- **Leave your provider's firewall on.** NVAI-open only needs the SSH access and no other open port. There is no need to
+  limit it to your own address; on many connections that changes every night. Some providers ask you not to set up another
+  firewall on the server itself, because you could lock yourself out.
+- **Never leave a preinstalled ComfyUI or Jupyter running without a password.** Set one or switch it off. Anyone who reaches
+  it computes at your expense and can get at your files. **Security** in the same section shows what NVAI-open finds on the
+  server. It looks when you open the section, when you switch to the server and on **Check now**; an open one is also marked in
+  the menu of the memory display.
+- **Do you use that ComfyUI yourself?** Let it listen only on the server (`--listen 127.0.0.1`) and open it through the SSH
+  connection: `ssh -L 18188:127.0.0.1:8188 name@connect01.example.com -p 22001`, then http://127.0.0.1:18188 in your browser.
+  Put in the port your ComfyUI really uses.
+- **An SSH key is safer than a password.** NVAI-open adds its own when you register. If your provider lets you switch off
+  password login, you can do that afterwards; but keep a second way in, for example its web console. After a new installation
+  of Windows NVAI-open has a new key.
+- **Never pass on the provider's password or API key.** With the key, servers can be rented on your bill. If you enter it
+  under **Costs under control**, it stays encrypted on your PC and goes only to that provider.
+
+## What it costs
+
+The server costs money as long as it runs, even when nothing computes. NVAI-open helps you to keep that small:
+
+- **It reminds you.** When nothing has computed there for 20 minutes, a bar at the top says so, with what the time has cost.
+- **It freezes and starts the server by itself,** so far at Trooper.AI. Under **Costs under control** enter your API key once
+  (READ + WRITE, the link to create one is next to it). After 45 minutes without work, and when you close NVAI-open, the server
+  is frozen; the next job starts it again, which takes a good two minutes. Before freezing, NVAI-open checks whether anything
+  else computes there. It rents and cancels nothing with the key.
+- **At other providers** you stop it there; the link is under **Server** if NVAI-open knows the provider.
+
+![Costs under control: freeze after 45 minutes without work, start with the next job](images/remote-gpu-costs.jpg)
+
+Many providers charge for a stopped server too, because your data stays on the disk; if you only need it now and then, look at
+that price first. After freezing, Trooper.AI lets a server rest for about 15 minutes before it can start again; a job for it
+waits that long by itself. A frozen server also gives its card back: if none is free when it starts, it takes longer. Close
+NVAI-open before you switch off the PC, and after a crash have a look at your provider's page.
+
+## When something changes
+
+- **New address or port,** for example after freezing: with your API key NVAI-open takes it over by itself, otherwise
+  **Change address or price …** under **Server**. NVAI-open checks that it is really the same server.
+- **After an update of NVAI-open** the server gets the matching version at the next job; your models there stay.
+- **Done with it?** **Unregister …** deletes NVAI-open's folder with all models on the server and removes the key. Then stop
+  or cancel the server at the provider: until you do, it keeps costing money.
+- **Something does not work?** "Report a problem" at the top adds the server's log, without address and user name.

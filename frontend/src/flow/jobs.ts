@@ -98,11 +98,19 @@ function fromJob(job: Job, partial: boolean): TrackedJob {
   }
 }
 
+/** Downloads zeigt die Download-Leiste. Lief einer beim Laden der Seite schon, kam er über sein nächstes Ereignis doch
+ *  hierher, und weil seine Ereignisse hier nicht zählen, blieb er stehen (seit 1.12.0) */
+const downloads = new Set<string>()
+
 function fetchJob(id: string) {
-  if (fetching.has(id)) return
+  if (fetching.has(id) || downloads.has(id)) return
   fetching.add(id)
   api.job(id)
     .then((job) => {
+      if (job.kind === 'download') {
+        downloads.add(id)
+        return
+      }
       const known = jobs[id]
       jobs = { ...jobs, [id]: known ? { ...known, ...pick(job, known) } : fromJob(job, true) }
       publish()

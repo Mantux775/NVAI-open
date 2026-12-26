@@ -22,7 +22,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from . import cleanup, config, db, gpu, workflows
+from . import cleanup, config, db, gpu, remote, workflows
 from .i18n import t
 
 WORKFLOW = "audiocpp_stable_audio"
@@ -78,7 +78,8 @@ def handles(entry: dict[str, Any], kind: str) -> bool:
     if kind == "audio":
         return entry.get("workflow") == WORKFLOW and active()
     if kind == "speech":
-        return entry.get("family") == "qwen3_tts" and active()
+        with remote.here():  # Sprache rechnet immer auf diesem PC
+            return entry.get("family") == "qwen3_tts" and active()
     return False
 
 

@@ -368,6 +368,10 @@ Then assign the character in the scenes:
   first, the video follows it with the lips and fills the scene (if the line is longer than the scene, the clip gets
   the line's length). Conform does not lay the line on the voice track a second time.
 
+  For the most exact lips and teeth, "Use LongCat" below it switches the scene to
+  [LongCat-Video-Avatar](MODELS.md#longcat-video-avatar-16-someone-speaks-your-recording); it takes about six times as long. The
+  scene needs no text then: the model lets the person speak the line.
+
 ![A video scene that speaks: the character in the picture and the voice line as its sound](images/studio-character-scene.jpg)
 
 Claude Code does the same over MCP (`character.add`, `params.characters`, `params.character`, `params.audio_from`).

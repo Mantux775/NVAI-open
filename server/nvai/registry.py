@@ -19,6 +19,7 @@ from typing import Any, Callable
 from huggingface_hub import hf_hub_download, snapshot_download
 
 from . import catalog, config, content, gpu, i18n, loras, memo, workflows
+from . import remote, remote_models
 from . import components as parts
 from .catalog import ALL_MODELS
 from .i18n import t
@@ -146,7 +147,30 @@ def file_path(f: dict[str, Any]) -> Path:
     if f.get("snapshot"):
         return config.MODELS_DIR / f["target"]
     name = f.get("as") or Path(f["file"]).name
+    if remote.active() and remote_models.rel(f):
+        # Rechnet eine Remote-GPU, liegt die Datei dort. Dieser Pfad ist nur ein Name zum Vergleichen (geteilte Dateien),
+        # auf diesem PC gibt es ihn nicht; ob sie da ist, sagt file_there
+        return config.DATA_DIR / "remote" / "models" / f["target"] / name
     return config.COMFY_MODEL_DIR / f["target"] / name
+
+
+# Diese Arten rechnen immer auf diesem PC (eigene Programme neben ComfyUI)
+LOCAL_KINDS = {"3d", "speech", "singing", "talking_photo"}
+
+
+def runs_remote(entry: dict[str, Any]) -> bool:
+    """Rechnet dieses Modell gerade auf einer Remote-GPU? Nur, was über ComfyUI läuft."""
+    return bool(remote.active()) and entry.get("kind") not in LOCAL_KINDS and all(remote_models.rel(f) for f in entry["files"])
+
+
+def where(entry: dict[str, Any]) -> contextlib.AbstractContextManager[None]:
+    """Karte, Speicher und Dateien des Rechners, auf dem dieses Modell rechnet."""
+    return remote.here() if remote.active() and not runs_remote(entry) else contextlib.nullcontext()
+
+
+def file_there(f: dict[str, Any]) -> bool:
+    """Liegt die Datei dort, wo gerechnet wird (dieser PC oder die Remote-GPU)?"""
+    return _file_installed(f)
 
 
 def file_relevant(f: dict[str, Any]) -> bool:
@@ -177,6 +201,8 @@ SNAPSHOT_PARTIAL = ".nvai-unvollstaendig"
 
 
 def _file_installed(f: dict[str, Any]) -> bool:
+    if remote.active() and remote_models.rel(f):
+        return remote_models.size(f) is not None
     p = file_path(f)
     if f.get("snapshot"):
         # Ein Ordner allein sagt nichts -- die Marker-Datei entscheidet. Solange der Download läuft oder abgebrochen ist,
@@ -200,13 +226,14 @@ def entry_files(entry: dict[str, Any]) -> list[ModelFile]:
     for f in entry["files"]:
         p = file_path(f)
         installed = _file_installed(f)
+        far = remote_models.size(f)
         if f.get("optional") and not installed and not file_relevant(f):
             continue  # gilt hier nicht (seit 1.9.12): sonst bot „Zusätze laden“ eine Datei an, die hier nie lädt
         out.append(ModelFile(
             repo=f["repo"], file=f.get("file") or f"{f['target']}/ (ganzes Repo)",
             target=f["target"],
-            installed=installed, local_path=str(p) if installed else None,
-            size_gb=_size_gb(p) if installed else None,
+            installed=installed, local_path=str(p) if installed and far is None else None,
+            size_gb=(round(far / 1024**3, 2) if far is not None else _size_gb(p)) if installed else None,
             optional=f.get("optional"),
         ))
     return out
@@ -216,7 +243,8 @@ def is_installed(entry: dict[str, Any]) -> bool:
     """Alle Pflichtdateien da. Optionale ("optional": Name der Funktion) schalten nur eine
     Zusatzfunktion frei, etwa das Detail-IC-LoRA fuer DFR bei LTX-2.5 -- das liegt in einem eigenen
     Repo mit eigener Freigabe auf Hugging Face; ohne sie soll das Modell trotzdem laufen."""
-    return all(_file_installed(f) for f in entry["files"] if not f.get("optional"))
+    with where(entry):
+        return all(_file_installed(f) for f in entry["files"] if not f.get("optional"))
 
 
 def optional_status(entry: dict[str, Any]) -> dict[str, bool]:
@@ -630,6 +658,11 @@ def own_leftovers(entry: dict[str, Any], shared: set[Path]) -> list[Path]:
 
 def to_info(entry: dict[str, Any], favorites: set[str] | None = None,
             shared: set[Path] | None = None) -> ModelInfo:
+    with where(entry):
+        return _to_info(entry, favorites, shared)
+
+
+def _to_info(entry: dict[str, Any], favorites: set[str] | None, shared: set[Path] | None) -> ModelInfo:
     files = entry_files(entry)
     installed = all(f.installed for f in files if not f.optional)
     partial = False
@@ -661,6 +694,7 @@ def to_info(entry: dict[str, Any], favorites: set[str] | None = None,
         cons=text.get("cons", []),
         installed=installed,
         partially_installed=partial,
+        remote=(remote.active() or {}).get("name", "") if runs_remote(entry) else "",
         disk_gb=round(sum(f.size_gb or 0 for f in files), 2),
         runnable=installed and entry.get("workflow") is not None,
         fits_vram=_fits(entry),
@@ -781,6 +815,16 @@ def _version_label(entry: dict[str, Any]) -> str:
     m = _VERSION.search(entry["id"])
     fmt = m.group(1) if m else (_precision(entry) or "bf16")
     return fmt if fmt == "bf16" else fmt.upper()
+
+
+def version_there(entry: dict[str, Any]) -> dict[str, Any] | None:
+    """Dasselbe Modell in einer anderen Fassung, die auf der aktiven Remote-GPU liegt und dort rechnet, die empfohlene zuerst.
+    So laufen Projekte weiter, deren Szenen die Fassung für diesen PC nennen."""
+    if not remote.active() or entry.get("custom"):
+        return None
+    rows = [e for e in _versions(entry) if e["id"] != entry["id"] and e.get("workflow") == entry.get("workflow")
+            and is_installed(e) and usable_here(e)]
+    return next((e for e in rows if gpu_advice(e).get("recommended")), rows[0] if rows else None)
 
 
 def _better_version(entry: dict[str, Any], picks: list[str], formats: tuple[str, ...]) -> str:
@@ -905,6 +949,12 @@ def gpu_advice(entry: dict[str, Any]) -> dict[str, Any]:
                  "62 s) und 11 GB kleiner; wer NVFP4 schon hat, braucht sie nicht.",
                  "On RTX 50 as fast as the NVFP4 version (measured on an RTX 5060 Ti: 5 s at 720p in 60 instead of "
                  "62 s) and 11 GB smaller; if you already have NVFP4, you do not need it.")
+    elif entry.get("family") == "longcat_avatar" and float(info.get("vram_total_gb") or 0) < 15:
+        picks = [i for i in picks if i != entry["id"]]
+        note = t(f"Mit {_dec(info.get('vram_total_gb'))} GB nicht gemessen: Ab 16 GB rechnet LongCat ohne Zeitverlust, mit weniger "
+                 "lädt ComfyUI Teile nach, das dauert länger. Hier ist LTX-2.5 mit der Aufnahme als Ton empfohlen.",
+                 f"Not measured with {info.get('vram_total_gb')} GB: from 16 GB LongCat computes without losing time, with less "
+                 "ComfyUI loads parts as needed, which takes longer. Here LTX-2.5 with the recording as its sound is recommended.")
     from . import tela
     # MiniMax: INT4 auf RTX 30/40 mit höchstens 32 GB Arbeitsspeicher (seit 1.9.12), „Bestes Bild“ (seit 1.9.15)
     for hint in (tela.int4_note(entry), tela.refine_note(entry)):
@@ -1006,6 +1056,16 @@ def _amd_advice(entry: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]:
             "Kandinsky 6 braucht derzeit eine NVIDIA-Karte ab RTX 20: Das Knotenpaket rechnet INT8 mit CUDA-Tensor-Cores.",
             "Kandinsky 6 currently needs an NVIDIA card, RTX 20 or newer: its node package computes INT8 with CUDA tensor "
             "cores.")}
+    if entry.get("family") == "longcat_avatar":
+        # GitHub ComfyUI #18055 (RX 7800 XT 16 GB, Windows): der erste Lauf eines frischen Programms brach oft ab, der zweite
+        # lief fast immer; eine große Auslagerungsdatei nahm den Fehler weitgehend weg. Für NVAI-open noch nicht gemessen.
+        return {"recommended": False, "gpu_note": t(
+            "Auf Radeons noch nicht getestet und dort langsam. Aus dem ComfyUI-Projekt gibt es Berichte, dass der erste Lauf "
+            "abbricht und der zweite durchläuft; eine große Auslagerungsdatei von Windows (rund 80 GB) half dort. Für "
+            "gesprochene Szenen bleibt hier LTX-2.5 der sichere Weg.",
+            "Not tested on Radeon cards yet, and slow there. The ComfyUI project has reports that the first run breaks off and "
+            "the second one gets through; a large Windows page file (about 80 GB) helped there. For spoken scenes LTX-2.5 stays "
+            "the safe way here.")}
     generation = gpu.rdna(info.get("arch"))
     rdna4_large = generation == 4 and (info.get("vram_total_gb") or 0) >= 15
     picks = catalog.RECOMMENDED_AMD_RDNA4 if rdna4_large else catalog.RECOMMENDED_OLDER
@@ -1464,6 +1524,10 @@ def download(
 
     clean=True raeumt vorher Reste weg und laedt alles frisch.
     """
+    if runs_remote(entry):
+        if clean:
+            delete(entry)
+        return remote_models.download(entry, on_progress, should_stop)
     if clean:
         if on_progress:
             on_progress(0.0, t("räume alten Stand auf", "clearing the old state"))
@@ -1532,6 +1596,16 @@ class AccessMissing(RuntimeError):
     """Das Repo auf Hugging Face ist gesperrt und die Freigabe fehlt."""
 
 
+def access_missing(f: dict[str, Any]) -> AccessMissing:
+    return AccessMissing(i18n.t(
+        f"Kein Zugriff auf {f['repo']}: Das Repo ist gesperrt. Auf https://huggingface.co/{f['repo']} die Lizenz akzeptieren "
+        "(mit dem Konto, dessen Token in NVAI-open hinterlegt ist) und erneut laden. Anleitung mit Bildern: "
+        f"{catalog.HF_GUIDE_URL['de']}",
+        f"No access to {f['repo']}: the repo is gated. Accept the license on https://huggingface.co/{f['repo']} (with the "
+        "account whose token is stored in NVAI-open) and download again. Illustrated guide: "
+        f"{catalog.HF_GUIDE_URL['en']}"))
+
+
 def _download_file(f: dict[str, Any], dest: Path, label: str, base: float, span: float,
                    on_progress: Callable[[float, str], None] | None,
                    should_stop: Callable[[], bool] | None) -> list[Path]:
@@ -1575,14 +1649,7 @@ def _download_file(f: dict[str, Any], dest: Path, label: str, base: float, span:
         )
     except Exception as exc:  # noqa: BLE001 - huggingface_hub meldet Sperren als eigene Fehlerklassen
         if type(exc).__name__ in ("GatedRepoError", "RepositoryNotFoundError") or " 403 " in f" {exc} ":
-            raise AccessMissing(i18n.t(
-                f"Kein Zugriff auf {f['repo']}: Das Repo ist gesperrt. Auf "
-                f"https://huggingface.co/{f['repo']} die Lizenz akzeptieren (mit dem Konto, dessen "
-                "Token in NVAI-open hinterlegt ist) und erneut laden. Anleitung mit Bildern: "
-                f"{catalog.HF_GUIDE_URL['de']}",
-                f"No access to {f['repo']}: the repo is gated. Accept the license on "
-                f"https://huggingface.co/{f['repo']} (with the account whose token is stored in "
-                f"NVAI-open) and download again. Illustrated guide: {catalog.HF_GUIDE_URL['en']}")) from exc
+            raise access_missing(f) from exc
         raise
     # Repos mit Unterordnern (split_files/...) landen verschachtelt -> flach ziehen,
     # damit ComfyUI die Datei in models/<target>/ findet.
@@ -1631,6 +1698,8 @@ def delete(entry: dict[str, Any], protect_ids: list[str] | None = None) -> dict[
     # faellt ein Modell schon nach der ersten fehlenden Datei aus "installiert"
     # heraus und wuerde die restlichen geteilten Dateien nicht mehr schuetzen.
     keep = in_use_snapshot(entry["id"], protect_ids)
+    if runs_remote(entry):
+        return _delete_remote(entry, keep)
     for f in entry["files"]:
         p = file_path(f)
         if not p.exists():
@@ -1682,6 +1751,22 @@ def delete(entry: dict[str, Any], protect_ids: list[str] | None = None) -> dict[
         "freed_gb": round(freed / 1024**3, 2),
         "failed": failed,
     }
+
+
+def _delete_remote(entry: dict[str, Any], keep: set[Path]) -> dict[str, Any]:
+    """Wie delete, auf der Remote-GPU: geteilte Dateien bleiben. Aus einem Thread aufrufen."""
+    server = remote.active() or {}
+    mine = [(f, str(remote_models.rel(f))) for f in entry["files"] if _file_installed(f)]
+    gone = [path for f, path in mine if file_path(f).resolve() not in keep]
+    freed = remote.wait(remote_models.delete(server["id"], gone))
+    with _state_lock:
+        active = _load_active()
+        if active.get(entry["kind"]) == entry["id"] and gone:
+            active.pop(entry["kind"], None)
+            _save_active(active)
+    return {"removed": [Path(x).name for x in gone], "freed_gb": freed, "failed": [
+        t(f"{Path(path).name}: wird von einem anderen Modell benutzt", f"{Path(path).name}: used by another model")
+        for _, path in mine if path not in gone]}
 
 
 def in_use_snapshot(exclude: str, protect_ids: list[str] | None = None) -> set[Path]:
@@ -2010,17 +2095,35 @@ def annotate_lora(model_id: str, data: dict[str, Any]) -> None:
 
 # ------------------------------------------------------- aktives Modell
 
+def _read_active(path: Path) -> dict[str, str]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _remote_active_file() -> Path | None:
+    """Eigene Wahl je Remote-GPU: Dort passen andere Fassungen als hier (INT8 statt NVFP4)."""
+    server = remote.active()
+    return config.DATA_DIR / "remote" / f"active_{server['id']}.json" if server else None
+
+
 def _load_active() -> dict[str, str]:
-    if _ACTIVE_FILE.exists():
-        try:
-            return json.loads(_ACTIVE_FILE.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            return {}
-    return {}
+    mine, far = _read_active(_ACTIVE_FILE), _remote_active_file()
+    if far is None:
+        return mine
+    return {**{k: v for k, v in mine.items() if k in LOCAL_KINDS}, **_read_active(far)}
 
 
 def _save_active(data: dict[str, str]) -> None:
     config.ensure_dirs()
+    far = _remote_active_file()
+    if far is not None:
+        far.parent.mkdir(parents=True, exist_ok=True)
+        far.write_text(json.dumps({k: v for k, v in data.items() if k not in LOCAL_KINDS}, indent=2), encoding="utf-8")
+        mine = {k: v for k, v in _read_active(_ACTIVE_FILE).items() if k not in LOCAL_KINDS}
+        data = {**mine, **{k: v for k, v in data.items() if k in LOCAL_KINDS}}
     _ACTIVE_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 

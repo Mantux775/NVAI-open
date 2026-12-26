@@ -52,11 +52,12 @@ import { JobPhases } from '../flow/JobPhases'
 import { ModelNeed } from '../flow/ModelNeed'
 import { fmtClock, fmtEta } from '../flow/time'
 import { loraShort } from '../flow/studio/logic'
-import { autoFor, byPreference, canExpandPrompt, makesSound } from '../families'
+import { autoFor, byPreference, canExpandPrompt, makesSound, speakingModel } from '../families'
 import { MODEL_ACTIVATED, MODE_PURPOSES, fitsMode, missingChoices, modeOfJob, pickMissing, pickRunnable, type GenMode } from '../flow/generate/models'
 import { ChipNumber, ChipSelect, NextSteps, RunningEta, SeedCopy, Slot, type NextStep, type SlotAsset } from '../flow/generate/parts'
 import { PrintRestorePanel, printInfoOf, printVideoOf, type PrintBoxes, type PrintReplace } from '../components/PrintRestore'
 import { VideoEditPanel, videoEditModel, type VideoEditChoice } from '../components/VideoEdit'
+import { RemoteTag } from '../components/RemoteGpu'
 import { estimateItem, FINAL_FULL_LENGTH_GB, finalPlan, finishPlan, rerunPlan, sendPlan, stagedDraft, type Plan } from '../flow/generate/plan'
 import {
   aspectDiffers, closestSize, ltxFramesFor, padToAspect, sameQuality, sizeInShape, videoWays, wayDetail, wayLabel, wayNote,
@@ -410,7 +411,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // seitdem ein Weg und kein eigener Schalter mehr.
   const [way, setWay] = useState<VideoWay>('text')
   // Welche Auswahl unter den Plätzen des Wegs offen ist
-  const [slotOpen, setSlotOpen] = useState<'start' | 'end' | 'layout' | 'extend' | 'talk' | null>(null)
+  const [slotOpen, setSlotOpen] = useState<'start' | 'end' | 'layout' | 'extend' | 'talk' | 'sound' | null>(null)
   // 🗣️ Sprechendes Foto (seit 1.8.0): mit einem Foto wird aus „Text sprechen“ ein sprechendes Foto; talkAudio = eine
   // vorhandene Aufnahme statt eines neuen Textes (nächster Schritt unter einer Sprachaufnahme)
   const [talkPhoto, setTalkPhoto] = useState('')
@@ -1204,7 +1205,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // MiniMax Ref2VA nimmt auf dem Layout-Weg auch die Referenzbilder
   const refsWay = way === 'refs' || (way === 'layout' && !isLtx25 && !!vfeat?.guide_video)
   const effExtend = isLtx25 && way === 'extend' ? extendId : ''
-  const effAudio = isLtx25 && vfeat?.audio_input && rules.audio ? audioId : ''
+  const effAudio = vfeat?.audio_input && rules.audio ? audioId : ''
+  const needsSound = !!vfeat?.needs_sound // LongCat: ohne Aufnahme rechnet es nicht
   const dfrWay = isLtx25 && rules.dfr
   const effQuality: 'standard' | 'dfr' = dfrWay && dfrReady && quality === 'dfr' ? 'dfr' : 'standard'
   const effTemporal = effQuality === 'dfr' && temporal && !!vfeat?.temporal_upscale
@@ -1387,7 +1389,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [videoMore, setVideoMore] = useState(false)
   useEffect(() => {
     // auch hochgeladene Aufnahmen (WAV, MP3 …: kind upload, nach Endung; seit 1.9.3, vorher nur erzeugte Töne)
-    if (isLtx25) api.assetPage({ media: 'audio', limit: 60, offset: 0 }).then(setAudioAssets).catch(() => setAudioAssets([]))
+    if (vfeat?.audio_input) api.assetPage({ media: 'audio', limit: 60, offset: 0 }).then(setAudioAssets).catch(() => setAudioAssets([]))
     if (wantVideos) {
       // Eine Seite aus erzeugten und hochgeladenen Videos (seit 1.9.16; vorher 30 erzeugte und was unter den letzten 60
       // Uploads ein Video war), „Weitere laden“ steht unter der Auswahl
@@ -1398,7 +1400,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         setLayoutUploads(list.filter((a) => a.kind !== 'video'))
       }).catch(() => { /* die Listen bleiben, wie sie waren */ })
     }
-  }, [isLtx25, wantVideos, videoLimit, results])
+  }, [vfeat?.audio_input, wantVideos, videoLimit, results])
   // Aufnahmen, aus denen sich eine Stimme übernehmen lässt: Ton (auch eigene Sprecherzeilen), Videos mit Ton, Uploads
   useEffect(() => {
     if (mode !== 'speech') return
@@ -1673,8 +1675,36 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           : way === 'layout' ? !!guideId && guideReady
             : way === 'extend' ? !!extendId
               : true
+  const soundReady = mode !== 'video' || !needsSound || !!effAudio
   const talkModel = models.find((m) => m.kind === 'talking_photo' && m.installed && m.usable !== false)
   const talkNeed = talkModel ? undefined : models.find((m) => m.kind === 'talking_photo' && m.usable !== false)
+  // Eine Person im Video spricht eine Aufnahme (seit 1.12.0): das dafür empfohlene Modell, geladen oder noch zu laden
+  const speaker = speakingModel(models)
+  /** Hinüber zu „Video“ mit diesem Modell, dazu Startbild und Aufnahme, soweit schon gewählt. Der Prompt gilt in allen
+   *  Reitern, unter „Sprache“ steht darin der Satz: LongCat malte ihn als Untertitel ins Bild. Statt seiner kommt ein
+   *  Vorschlag hinein, wie gesprochen wird; der Satz steht wieder da, wenn man zu „Sprache“ zurückgeht. */
+  const lineBefore = useRef('')
+  const speakInVideo = (m: ModelInfo, image?: string, sound?: string) => {
+    const said = String([...results, ...audioAssets].find((a) => a.id === sound)?.meta?.text ?? '').trim()
+    if (mode === 'speech' || !prompt.trim() || prompt.trim() === said) {
+      lineBefore.current = prompt
+      setPrompt(m.features?.speaking_prompt ?? '')
+    }
+    setMode('video')
+    setModelId((c) => ({ ...c, video: m.id }))
+    setWay('start')
+    if (image) pickSource(image)
+    if (sound) setAudioId(sound)
+    setSlotOpen(image ? (sound ? null : 'sound') : 'start')
+    setFocusPrompt((n) => n + 1)
+  }
+  useEffect(() => {
+    if (mode !== 'speech' || !lineBefore.current) return
+    const line = lineBefore.current
+    lineBefore.current = ''
+    setPrompt((cur) => (models.some((m) => m.features?.speaking_prompt === cur) ? line : cur))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nur beim Wechsel des Reiters
+  }, [mode])
   const canGenerate =
     mode === 'speech'
       ? (talkPhoto && !talkModel ? false
@@ -1685,7 +1715,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       : mode === '3d'
       ? !!sourceId && (!meshWorker || meshWorker.ready)
       : mode === 'video'
-        ? !!prompt.trim() && wayReady
+        ? !!prompt.trim() && wayReady && soundReady
         : extending
           ? outpainting && !!sourceId
           : filling
@@ -1736,6 +1766,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                     'Layout videos still need the Layout-To-Render LoRA (see “Path” above).'))
                   : way === 'extend' ? t('Für diesen Weg fehlt noch: das Video zum Verlängern.', 'This path still needs: the video to extend.')
                     : t('Für diesen Weg fehlt noch: das Startbild.', 'This path still needs: the start image.'))
+            : !soundReady ? t('Es fehlt noch: die Aufnahme, die gesprochen wird.', 'Still needed: the recording to be spoken.')
             : null
   // Sonst fehlt nur noch der Text: leiser gesagt, denn so beginnt jeder Auftrag
   const emptyHint = busy || canGenerate || blockedHint || prompt.trim() || mode === '3d' || mode === 'restore' || (mode === 'speech' && !speechPick) ? null
@@ -2185,6 +2216,20 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               + 'Trained on English and Nepali; with other languages, check the result. At most 30 s. Measured: '
               + '7.8 s of speech in 42 s (exact) or 17 s (fast).')}
           </p>
+          {speaker && (
+            <p className="hint small">
+              {t('Sollen sich auch Oberkörper und Hände bewegen: LongCat macht aus Foto und Aufnahme ein Video, die Lippen sitzen '
+                + 'dort am genauesten; es rechnet deutlich länger.',
+              'If the upper body and the hands should move too: LongCat turns photo and recording into a video, with the most '
+                + 'exact lips; it takes much longer to compute.')}{' '}
+              {talkAudio || !prompt.trim() ? (
+                <button type="button" className="link-btn" onClick={() => speakInVideo(speaker, talkPhoto, talkAudio?.id)}>
+                  {t('Als Video rechnen', 'Compute as a video')}
+                </button>
+              ) : t('Dafür zuerst den Satz ohne Foto sprechen lassen, danach am Ergebnis „Im Video sprechen lassen“.',
+                'For that, first have the line spoken without the photo, then choose "Have it spoken in a video" at the result.')}
+            </p>
+          )}
           {/* Fehlt TalkingHead, hier gleich laden (seit 1.8.1): vorher stand die Karte im Ergebnisbereich, und ohne
               Ergebnis passierte auf „Laden …“ nichts */}
           {!talkModel && talkNeed && (
@@ -2675,12 +2720,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           // „Start und Ende“ rechnete dort ohne das Endbild)
           ...(vfeat?.end_image ? { end_image_asset_id: effEnd || null } : {}),
           ...(vfeat?.loop ? { loop: effLoop } : {}),
+          ...(vfeat?.audio_input ? { audio_asset_id: effAudio || null } : {}),
           ...(isLtx25 ? {
             quality: effQuality,
             temporal_upscale: effTemporal,
             fast_decode: effFastDecode,
             auto_duration: effAuto,
-            audio_asset_id: effAudio || null,
             motion_speed: effMotion,
             img_compression: vfeat?.img_compression != null ? imgComp : null,
             extend_asset_id: effExtend || null,
@@ -3578,6 +3623,17 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           setSlotOpen('talk')
         },
       })
+      if (speaker) {
+        nextSteps.push({
+          key: 'speaker', icon: '🎬', label: t('Im Video sprechen lassen', 'Have it spoken in a video'),
+          small: t(`empfohlen: ${shortName(speaker)}, genaue Lippen`, `recommended: ${shortName(speaker)}, exact lips`)
+            + (speaker.installed ? '' : t(', fehlt', ', missing')),
+          title: t('Ein Startbild mit einer Person wählen: Sie spricht genau diese Aufnahme, mit Oberkörper und Händen.',
+            'Choose a start image with one person: they speak exactly this recording, with upper body and hands.'),
+          onClick: needOr('speaker', speaker.installed ? speaker : undefined, speaker,
+            () => speakInVideo(speaker, undefined, picked.id)),
+        })
+      }
     }
     if (picked.kind !== 'mesh') {
       nextSteps.push({
@@ -3604,6 +3660,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     upscale: t('zum Hochskalieren', 'to upscale'),
     finish: t('zum Fertigstellen des Entwurfs', 'to finish the draft'),
     talk: t('für das sprechende Foto', 'for the talking photo'),
+    speaker: t('damit jemand im Video diese Aufnahme spricht', 'so that someone in a video speaks this recording'),
   }
   // Kopf über dem Ergebnis: „Fertig nach 3:38“, Modell · Größe, Seed genau zum Kopieren (Konzept, Bildschirm C)
   const resultSeeds = [...new Set(results.map((a) => a.meta?.seed).filter((s) => s !== undefined && s !== null).map(String))]
@@ -4075,6 +4132,16 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           onClear={() => setExtendId('')} onDropFile={(f) => void uploadVideo(f, 'extend')} />,
       )
     }
+    if (needsSound) {
+      const given = [...audioAssets, ...allVideos].find((a) => a.id === audioId)
+      slots.push(
+        <Slot key="sound" label={t('Aufnahme', 'Recording')} required
+          asset={given ? { url: '', name: String(given.prompt || given.meta?.original_name || given.filename).slice(0, 80) } : null}
+          empty={t('wählen oder hochladen, was gesprochen wird', 'choose or upload what is spoken')}
+          open={slotOpen === 'sound'} onToggle={() => setSlotOpen((o) => (o === 'sound' ? null : 'sound'))}
+          onClear={() => setAudioId('')} />,
+      )
+    }
     return (
       <div className="gen-way">
         <h3>{t('Weg', 'Path')}</h3>
@@ -4095,6 +4162,33 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         {slotOpen === 'start' && rules.start !== 'none' && (
           <div className="gen-pick">
             {sourcePicker(rules.start === 'optional', { heading: false, onPicked: () => setSlotOpen(null) })}
+          </div>
+        )}
+        {slotOpen === 'sound' && needsSound && (
+          <div className="gen-pick">
+            <select value={audioId} aria-label={t('Aufnahme', 'Recording')} onChange={(e) => {
+              if (e.target.value === '__upload__') soundInput.current?.click()
+              else setAudioId(e.target.value)
+            }}>
+              <option value="">{t('— bitte wählen —', '— please choose —')}</option>
+              {soundOptions().map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              {allVideos.some(mayHaveSound) && (
+                <optgroup label={t('Ton aus einem Video', 'Sound from a video')}>
+                  {allVideos.filter(mayHaveSound).map((a) => <option key={a.id} value={a.id}>{videoOption(a)}</option>)}
+                </optgroup>
+              )}
+            </select>
+            {soundUpload()}
+            <button type="button" className="btn small ghost full" disabled={soundBusy} onClick={() => soundInput.current?.click()}>
+              {soundBusy ? t('lädt hoch …', 'uploading …') : t('Aufnahme hochladen (WAV, MP3 …)', 'Upload a recording (WAV, MP3 …)')}
+            </button>
+            <p className="hint small">
+              {t('Klare Sprache ohne Musik darunter, höchstens 20 s. Noch keine da? Unter „Sprache“ einen Text sprechen lassen, '
+                + 'auch mit deiner eigenen Stimme; danach steht er hier.',
+                'Clear speech without music underneath, at most 20 s. None yet? Have a text spoken under “Speech”, also in your '
+                + 'own voice; it then shows up here.')}{' '}
+              <button type="button" className="link-btn" onClick={() => { setSlotOpen(null); setMode('speech') }}>{t('Zu „Sprache“', 'Go to “Speech”')}</button>
+            </p>
           </div>
         )}
         {slotOpen === 'end' && way === 'ends' && (
@@ -4156,7 +4250,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               'The layout video needs the Layout-To-Render LoRA, an extra for LTX-2.5.')}
           </p>
         ) : (
-          <p className="flow-note small" title={wayDetail(way, isLtx25) || undefined}>{wayNote(way, { ltx: isLtx25, dfr: dfrReady, minimax: mmFl2va })}</p>
+          <p className="flow-note small" title={wayDetail(way, isLtx25) || undefined}>{wayNote(way, { ltx: isLtx25, dfr: dfrReady, minimax: mmFl2va, speaks: needsSound })}</p>
         )}
         {way === 'layout' && vfeat?.layout && (
           <p className="gen-muted-line">
@@ -4182,11 +4276,33 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     return a.meta?.audio !== false && (m?.kind !== 'video' || makesSound(m))
   }
 
+  /** Vorhandene Töne zur Auswahl: erzeugte und hochgeladene */
+  const soundOptions = () => audioAssets.map((a) => ({
+    value: a.id, label: `${(a.prompt || a.meta?.original_name || a.filename).slice(0, 60)}${a.meta?.seconds ? ` (${a.meta.seconds} s)` : ''}`,
+  }))
+  const soundUpload = () => (
+    <input key="audio-file" ref={soundInput} type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a" hidden
+      onChange={async (e) => {
+        const f = e.target.files?.[0]
+        e.target.value = ''
+        if (!f) return
+        setSoundBusy(true)
+        try {
+          const a = await api.upload(f)
+          setAudioAssets((list) => [a, ...list.filter((x) => x.id !== a.id)])
+          setAudioId(a.id)
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err))
+        } finally { setSoundBusy(false) }
+      }} />
+  )
+
   // Zusätze, die zum Weg passen (LTX-2.5): Zeitlupe, Ton vorgeben, Länge automatisch, mehrere Einstellungen
   const videoExtras = () => {
     if (!isLtx25) return null
     const chips: React.ReactNode[] = []
     const lines: string[] = []
+    let speaks: React.ReactNode = null
     if (vfeat?.motion_speed && rules.motion) {
       const speeds: [number, string][] = [[1, t('aus (Echtzeit)', 'off (real time)')], [0.5, '2×'], [0.2, '5×'], [0.1, '10×'],
         [0.05, '20×'], [0.025, '40×']]
@@ -4227,31 +4343,29 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         <ChipSelect key="audio" className={audioId ? 'ok' : ''} label={t('Ton vorgeben', 'Given sound')} value={audioId}
           options={[{ value: '', label: t('— keiner, LTX-2.5 erzeugt den Ton —', '— none, LTX-2.5 creates the sound —') },
             { value: '__upload__', label: soundBusy ? t('lädt hoch …', 'uploading …') : t('Eigene Aufnahme hochladen (WAV, MP3 …) …', 'Upload your own recording (WAV, MP3 …) …') },
-            ...audioAssets.map((a) => ({
-              value: a.id, label: `${(a.prompt || a.meta?.original_name || a.filename).slice(0, 60)}${a.meta?.seconds ? ` (${a.meta.seconds} s)` : ''}`,
-            }))]}
+            ...soundOptions()]}
           groups={[{ label: t('Ton aus einem Video', 'Sound from a video'), options: allVideos.filter(mayHaveSound).map((a) => ({ value: a.id, label: videoOption(a) })) }]}
           onChange={(v) => { if (v === '__upload__') soundInput.current?.click(); else setAudioId(v) }}
           display={audioId ? t(`Ton: ${(given?.prompt || given?.meta?.original_name || given?.filename || '').slice(0, 24)}`, `Sound: ${(given?.prompt || given?.meta?.original_name || given?.filename || '').slice(0, 24)}`)
             : t('Ton vorgeben', 'Given sound')} />,
-        <input key="audio-file" ref={soundInput} type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a" hidden
-          onChange={async (e) => {
-            const f = e.target.files?.[0]
-            e.target.value = ''
-            if (!f) return
-            setSoundBusy(true)
-            try {
-              const a = await api.upload(f)
-              setAudioAssets((list) => [a, ...list.filter((x) => x.id !== a.id)])
-              setAudioId(a.id)
-            } catch (err) {
-              setError(err instanceof Error ? err.message : String(err))
-            } finally { setSoundBusy(false) }
-          }} />,
+        soundUpload(),
       )
       if (effAudio) {
         lines.push(t('Der Ton bleibt unverändert im Video, das Bild richtet sich nach ihm; er bestimmt die Länge (höchstens 20 s).',
           'The sound stays unchanged in the video and the picture follows it; it sets the length (at most 20 s).'))
+        // Empfehlung fürs Sprechen (seit 1.12.0): ein Klick wählt LongCat oder merkt es zum Laden vor
+        const better = speakingModel(models)
+        if (better) {
+          speaks = (
+            <p className="gen-muted-line">
+              {t('Spricht jemand im Bild? LongCat-Video-Avatar trifft Lippen und Zähne genauer, rechnet aber rund sechsmal so lang.',
+                'Does someone in the picture speak? LongCat-Video-Avatar hits lips and teeth more closely but takes about six times as long.')}{' '}
+              <button type="button" className="link-btn" onClick={() => (better.installed ? chooseModel(better.id) : setWant((w) => ({ ...w, video: better.id })))}>
+                {better.installed ? t('LongCat nehmen', 'Use LongCat') : t('LongCat laden …', 'Download LongCat …')}
+              </button>
+            </p>
+          )
+        }
       }
     }
     if (vfeat?.auto_duration && rules.auto && !effAudio) {
@@ -4286,6 +4400,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         <h3>{t('Zusätze', 'Extras')}</h3>
         <div className="gen-chips">{chips}</div>
         {lines.map((l) => <p key={l} className="gen-muted-line">{l}</p>)}
+        {speaks}
       </div>
     )
   }
@@ -4431,6 +4546,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               + (way === 'extend' ? t('; gilt für das neue Stück', '; applies to the new part')
                 : way === 'layout' ? t('; höchstens so lang wie das Layout', '; at most as long as the layout') : '')} />
         ))
+      } else if (needsSound) {
+        chips.push(
+          <span key="len" className="flow-chip" title={t('Der Clip wird so lang wie die Aufnahme.', 'The clip becomes as long as the recording.')}>
+            {t('Länge wie die Aufnahme', 'Length as the recording')}
+          </span>,
+        )
       } else {
         chips.push(
           <ChipNumber key="len" label={t('Frames', 'Frames')} value={frames} min={vfeat?.min_frames ?? 9}
@@ -4928,7 +5049,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           </>
         )}
 
-        <h3>{t('Modell', 'Model')}</h3>
+        <h3>{t('Modell', 'Model')} <RemoteTag model={need ?? selected} /></h3>
         {/* Noch nicht geladene Modelle stehen mit Größe darunter: gewählt, erscheint unten „Laden“ (ModelNeed), geladen
             wird erst nach dem Klick (Konzept „NVAI im Fluss“: „Fehlendes an Ort und Stelle“) */}
         <select

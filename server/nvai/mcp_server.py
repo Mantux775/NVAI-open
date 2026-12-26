@@ -367,6 +367,11 @@ OVERVIEW = (
         "accent='keep' (default) keeps the accent of such a recording if it is in the language of the text "
         "(then Qwen3-TTS speaks with its words, 0.93-0.97 similar), 'remove' drops it (Chatterbox). Only take voices over "
         "from recordings whose speakers agreed; Chatterbox marks every output with an inaudible watermark.\n\n"
+        "SPEAKING VIDEO (since 1.12.0): for a person who speaks a given recording, LongCat-Video-Avatar 1.6 "
+        "(longcat-avatar-1.6-int8) follows the words most exactly: generate_video(model_id=..., image_asset_id=<one "
+        "person, face from the front>, audio_asset_id=<clear speech without music, at most 20 s>, prompt=<who speaks, "
+        "posture, gaze, hands, fixed camera; never the spoken words>). About 9 min for 5 s on an RTX 4080 SUPER; LTX-2.5 with "
+        "the same audio_asset_id is much faster and less exact. recommend('speaks_recording') compares them for this card.\n\n"
         "TALKING PHOTO: talking_photo(image_asset_id, text=..., voice=...) or with audio_asset_id makes a portrait "
         "speak (TalkingHead through audio.cpp/Vulkan, any card, Apache-2.0): lips, head and blinking, the face put "
         "back into the photo, 25 fps with the sound. One face from the front, mouth closed; at most 30 s; 7.8 s of "
@@ -909,7 +914,13 @@ async def health() -> dict[str, Any]:
     is no longer found (missing), has no driver (driver) or is new and already works (new: other models may suit it
     better, see list_models recommended). Pass 'title' and 'text' on to the user before any GPU work: with setup and
     missing, ComfyUI does not start until the user presses "Switch now" in the web interface (setup assistant, GPU menu
-    or Models > Your hardware). Only the user starts that; it downloads up to 2.5 GB and restarts NVAI-open."""
+    or Models > Your hardware). Only the user starts that; it downloads up to 2.5 GB and restarts NVAI-open.
+    'remote' (since 1.12.0): not null = images, videos and music compute on a server the user rents by the hour (name,
+    connected, asleep); hardware, gpu_now and list_models then mean that server, and gpu_busy does not hold jobs back.
+    asleep=true: it is frozen, the next job starts it by itself (a good two minutes more, not an error). Voices, singing,
+    talking photo, 3D and export stay on this PC. The server costs money as long as it runs: remind the user when the work
+    is done, unless they let NVAI-open freeze it. Only the user registers, switches, freezes or removes it (Models >
+    Remote GPU). Pictures and voices of other people go there only with their consent."""
     async with await _client() as c:
         out = (await c.get("/api/health", params={"gpu": 1}, timeout=40.0)).json()
         try:
@@ -2648,7 +2659,7 @@ async def generate_video(
         auto_duration: LTX-2.5: the model picks the length from the described action
             (1-20 s); `frames` is ignored. Write pauses ("a beat of silence") into the
             prompt if the clip should hold.
-        audio_asset_id: LTX-2.5: a sound the picture follows (e.g. music from
+        audio_asset_id: LTX-2.5, or LongCat (features.needs_sound: required, clear speech): a sound the picture follows (e.g. music from
             generate_audio, or an uploaded WAV). The clip gets its length (at most 20 s, rounded up to the
             frame grid with silence after the sound, so a spoken line is never cut), the
             original sound ends up in the MP4. Keeps a voice identical across clips: cut a line the
@@ -3397,8 +3408,8 @@ async def recommend(task: str, seconds: float | None = None, max_minutes: float 
     sound, voices or 3D, follow 'best' unless the user wants otherwise, then read guide(<guide>) for the details.
 
     Args:
-        task: talking_closeup (calm close-up with speech, MiniMax H3 when licensed), scene_with_people (LTX-2.5 with a
-            start image), fast_body_motion (Wan 2.2 A14B), long_take (cuts and chains instead of one long take),
+        task: talking_closeup (calm close-up with speech, MiniMax H3 when licensed), speaks_recording (a person speaks a
+            given recording: LongCat, LTX-2.5), scene_with_people (LTX-2.5 with a start image), fast_body_motion (Wan 2.2 A14B), long_take (cuts and chains instead of one long take),
             image_final, image_text, image_photo, image_edit, sound_effect, music, voice, singing, mesh; an unknown task lists
             them all. Simple synonyms work (dialogue, dance, poster, sfx, 3d ...).
         seconds: Planned clip or sound length; the time estimates use it.

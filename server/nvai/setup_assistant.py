@@ -398,12 +398,13 @@ def _better_drive(drives: dict[str, dict[str, Any]], current: str) -> dict[str, 
 TASKS: dict[str, dict[str, Any]] = {
     task: {"kind": catalog.PURPOSE_KIND[task], "families": list(catalog.PREFERRED[task]),
            **({"with": "video"} if task == "start_images" else {})}
-    for task in ("video", "start_images", "image", "music", "sfx", "speech", "photo")}
+    for task in ("video", "start_images", "speaking", "image", "music", "sfx", "speech", "photo")}
 
 
 def _title(task: str) -> str:
     return {"video": t("Video mit Ton", "Video with sound"),
             "start_images": t("Startbilder für Videos", "Start images for videos"),
+            "speaking": t("Jemand im Video spricht eine Aufnahme", "Someone in the video speaks a recording"),
             "image": t("Bilder, Schrift im Bild", "Images, text in the image"),
             "music": t("Musik", "Music"), "sfx": t("Geräusche", "Sound effects"),
             "speech": t("Sprecherstimme", "Narrator voice"),

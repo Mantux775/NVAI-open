@@ -18,6 +18,7 @@ import { isLookLora, loraShort, sceneModel, sceneNum, sceneTitle } from '../flow
 import { t } from '../i18n'
 import { Field, PickFirst, StrengthInput, recordingsOf, useVoiceSource } from './fields'
 import { CardLibrary } from '../components/CardLibrary'
+import { RemoteTag } from '../components/RemoteGpu'
 import { ownRecordingsOf, VoiceSample, VoiceSelect } from './VoiceSample'
 import { KINDS, KIND_ONE, viewsOf } from './SceneCast'
 import { Section } from './Section'
@@ -56,7 +57,7 @@ export function ProjectProps({ p, models, active, onCommand, onSelect, onShowMod
     s.music_first ? t('Effekte unter der Musik', 'effects under the music') : ''].filter(Boolean)
   return (
     <div className="st-inspector st-project">
-      <h3>{t('Projekt', 'Project')}</h3>
+      <h3>{t('Projekt', 'Project')} <RemoteTag model={models.find((m) => m.remote)} /></h3>
       <Field label={t('Name', 'Name')} value={p.name} required onCommit={(v) => onCommand('project.update', { name: v.trim() })} />
       {/* Musikvideo (seit 1.9.3): oben, sobald ein Song auf einer Tonspur liegt */}
       <SongPanel p={p} onCommand={onCommand} />

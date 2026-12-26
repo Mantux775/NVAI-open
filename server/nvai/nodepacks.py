@@ -67,6 +67,28 @@ from .ripple_node import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS  # noqa
 '''
 
 
+# LongCat-Video-Avatar 1.6 (seit 1.12.0): PedroMarinhoDevs Knoten, GPL-3.0 (Teile MIT, siehe NOTICE), deshalb wie das Paket
+# von Lightricks nie im Setup. Code am festen Commit gelesen: kein Netz, keine Prozesse, Dateien nur in ComfyUIs Ordner für
+# Zwischendateien. ComfyUI selbst kann LongCat noch nicht (Pull Request 17831 offen). Den Ablauf rechnet der eigene Knoten
+# NVAILongCatAvatar (longcat_node.py, hier als __init__.py daneben gelegt).
+LC_REPO = "PedroMarinhoDev/ComfyUI-LongCat-Avatar"
+LC_COMMIT = "31fbd2209aeaa4c81534a23266f635832336d211"
+LC_FILES = {
+    "nodes.py": "3e162984c52fe31611bdd28584000a53e39c81b75d210383c90b65aadde88a82",
+    "longcat_avatar/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "longcat_avatar/distill.py": "f8efd5c32c5865452b2f93d40186b60521a1d88e188ac660bc10a6bc7bc61c6e",
+    "longcat_avatar/loader.py": "6105486f8382c966a6cfb5b5a86709ab6128014f3545a4a53a990dac5db22b7a",
+    "longcat_avatar/model.py": "cb2d899801ae1feaf02d305f4af6834f13d775fe0105e5de6d64c8837441e032",
+    "longcat_avatar/model_base.py": "72a57841226ac2c30e1258b9e590e7340e0266e65498b2871df040d7ca39dc79",
+    "longcat_avatar/video_io.py": "2b51fafbdc43b314ac44fe858e85a9058828a3a2935c04b0dc9b48aadbcddc6f",
+    "LICENSE": "e57f1c320b8cf8798a7d2ff83a6f9e06a33a03585f6e065fea97f1d86db84052",
+    "LICENSE-MIT": "dfdbf36556065706ef8b26e5866acb85209b6465af0395578d38b63470e0bed0",
+    "NOTICE": "c83d5b810d7ef2769287b2b48dab4e9cd26f08993f222df74251802527212cc3",
+}
+LC_DIR = "nvai_longcat_avatar"
+LC_NODES = ("NVAILongCatAvatar", "LongCatAvatarModelLoader", "LongCatAvatarAudioEncode")
+
+
 def _installed(dest: Path, files: dict[str, str]) -> bool:
     if not (dest / "__init__.py").exists():
         return False
@@ -81,7 +103,11 @@ async def _install(repo: str, commit: str, files: dict[str, str], dest: Path, in
     """Legt die Dateien vom festen Commit ab, wenn sie fehlen oder abweichen, jede gegen ihre SHA-256 geprüft. True =
     neu abgelegt, ComfyUI muss dann neu starten, um sie zu laden."""
     if _installed(dest, files):
-        return False
+        own = dest / "__init__.py"
+        if own.read_text(encoding="utf-8") == init:
+            return False
+        own.write_text(init, encoding="utf-8")  # nur unsere eigene Datei hat sich mit einem Update geändert
+        return True
     tmp = dest.with_name(dest.name + ".new")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
@@ -93,6 +119,7 @@ async def _install(repo: str, commit: str, files: dict[str, str], dest: Path, in
                 if hashlib.sha256(r.content).hexdigest() != sha:
                     raise RuntimeError(t(f"{repo}: {name} hat nicht die erwartete Prüfsumme",
                                          f"{repo}: {name} does not have the expected checksum"))
+                (tmp / name).parent.mkdir(parents=True, exist_ok=True)
                 (tmp / name).write_bytes(r.content)
         (tmp / "__init__.py").write_text(init, encoding="utf-8")
         shutil.rmtree(dest, ignore_errors=True)
@@ -119,3 +146,13 @@ def wn_dir() -> Path:
 async def ensure_wepenerd_ripple() -> bool:
     """Die H3-Ripple-Knoten wie oben: True = neu abgelegt, ComfyUI muss neu starten."""
     return await _install(WN_REPO, WN_COMMIT, WN_FILES, wn_dir(), WN_INIT)
+
+
+def lc_dir() -> Path:
+    return config.COMFY_ROOT / "custom_nodes" / LC_DIR
+
+
+async def ensure_longcat() -> bool:
+    """Die LongCat-Knoten wie oben: True = neu abgelegt, ComfyUI muss neu starten."""
+    init = Path(__file__).with_name("longcat_node.py").read_text(encoding="utf-8")
+    return await _install(LC_REPO, LC_COMMIT, LC_FILES, lc_dir(), init)

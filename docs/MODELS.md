@@ -520,6 +520,39 @@ still like a statue") and do not name what should not happen, not even negated. 
 not); "static camera" alone still pushed in ("Static camera, a locked-off medium shot; the framing stays exactly as in
 the first frame." held); thin props such as rifles that cross people morph into each other.
 
+### LongCat-Video-Avatar 1.6: someone speaks your recording
+
+`longcat-avatar-1.6-int8` (Meituan, weights MIT, 26.5 GB) turns a start image and a speech recording into a video in which the
+person says exactly that. Lips, teeth and expression follow the sound, posture and hands follow the prompt. The recording can be
+your own, a line of the narrator voice or a dialogue; the language does not matter.
+
+- **Where:** Generate → Video, model "LongCat-Video-Avatar 1.6", with a start image and a "Recording". Under a spoken line the next
+  step "Have it spoken in a video" takes that line along. In the Studio choose it in a video scene that speaks. Over MCP
+  `generate_video(model_id="longcat-avatar-1.6-int8", image_asset_id=…, audio_asset_id=…)`.
+- **Length and size:** as long as the recording, up to 20 s; 1280 × 704, 704 × 1280, 960 × 960, or 832 × 480 for a quicker, softer
+  version. It computes in pieces: up to 4 s fit into one, up to 7 s into two, so 4.8 s take as long as 7 s and a 4 s scene
+  half of that.
+- **Prompt:** who speaks and how: posture, small gestures, gaze, light, camera. Not the line itself: the model paints quoted
+  sentences into the picture as subtitles, so NVAI-open takes them out.
+- **Recording:** clear speech without music. With music underneath the mouth stops following.
+- **Which card:** NVIDIA with 16 GB or more. On smaller cards and on Radeons NVAI-open recommends LTX-2.5 with the recording as its
+  sound; on a Radeon the first run after a start of ComfyUI can crash, according to an
+  [open report](https://github.com/Comfy-Org/ComfyUI/issues/18055).
+- **The ComfyUI nodes** (GPL-3.0) are not part of NVAI-open; it loads one fixed version from GitHub the first time.
+
+Measured on the same scene with the same recording (704 × 1280, 4.8 s), the opening of the mouth compared with a film of the real
+speaker, 1 = identical:
+
+| | LongCat 1.6 | LTX-2.5 with the recording as sound |
+|---|---|---|
+| Mouth like the real one | 0.94 | 0.81 to 0.86 |
+| Teeth and lips | stay clear | partly smeared |
+| Time on an RTX 4080 SUPER | 8.5 min, the same with only 16 GB in use | about 1.5 min |
+| Weakness | blinks four to six times in 4.8 s, the real person once | |
+
+NVAI-open lets the model hear the sound 100 ms later, because its lips came that much too early; the sound in the video stays where
+it is.
+
 ### MiniMax H3 (since 0.5.18)
 
 > **⚠️ Not allowed in the EU, the UK, South Korea or the USA without a separate license from MiniMax.** The MiniMax H3

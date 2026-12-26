@@ -107,7 +107,7 @@ export function SongSyncBox({ p, s, model, update, quiet = false }: {
 }) {
   const q = s.params ?? {}
   const mode: 'off' | 'song' | 'backing' = q.song_sync === 'backing' ? 'backing' : q.song_sync ? 'song' : 'off'
-  const takesSound = s.kind === 'video' && !!model?.features?.audio_input
+  const takesSound = s.kind === 'video' && !!model?.features?.audio_input && !model.features.needs_sound // LongCat spricht nur
   const song = songClipAt(p, s.start)
   const anySong = projectSong(p)
   const [sep, setSep] = useSeparation(mode === 'backing' ? (song ?? anySong)?.asset_id ?? null : null)

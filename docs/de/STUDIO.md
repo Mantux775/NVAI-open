@@ -382,6 +382,10 @@ Danach die Figur in den Szenen zuordnen:
   entsteht zuerst, das Video folgt ihm mit den Lippen und füllt die Szene (ist der Satz länger als die Szene, wird der
   Clip so lang wie er). Übernehmen legt den Satz nicht noch einmal auf die Spur „Stimme“.
 
+  Für die genauesten Lippen und Zähne stellt „LongCat nehmen“ darunter die Szene auf
+  [LongCat-Video-Avatar](MODELLE.md#longcat-video-avatar-16-jemand-spricht-deine-aufnahme) um; das dauert rund sechsmal so lange.
+  Text braucht die Szene dann keinen: Das Modell lässt die Person den Satz sprechen.
+
 ![Eine Videoszene, die spricht: die Figur im Bild und der Satz als Ton](../images/studio-character-scene-de.jpg)
 
 Claude Code macht dasselbe per MCP (`character.add`, `params.characters`, `params.character`, `params.audio_from`).

@@ -10,6 +10,7 @@ import { ErrorText } from '../../components/ErrorText'
 import { locale, t } from '../../i18n'
 import { CompareStage, comparableMedia, type CompareItem } from '../../components/CompareStage'
 import { VideoStill } from '../../components/VideoStill'
+import { RemoteTag } from '../../components/RemoteGpu'
 import { currentPhase, isActive, remainingSeconds, useJob, useNow } from '../jobs'
 import { ModelNeed } from '../ModelNeed'
 import { fmtLeft } from '../time'
@@ -227,6 +228,9 @@ export function StateNote({ p, s, state, model, eta, expected, flow, onGenerate,
         </div>
       )
     }
+    case 'sound_missing':
+      return <p className="flow-note warn small">{t('Dieses Modell bewegt den Mund zu einer Aufnahme: unter „Vorlagen und Ton“ einen Satz der Sprecherstimme oder eine Aufnahme wählen.',
+        'This model moves the mouth to a recording: choose a line of the narrator voice or a recording under "References and sound".')}</p>
     case 'start_missing':
       // Steht seit 1.11.0 allein im Feld „Startbild“ darunter (StartImage): Der Hinweis hier oben hatte denselben Knopf noch einmal
       // und schob beim Speichern des Prompts alles nach unten
@@ -353,6 +357,7 @@ export function ModelLine({ s, models, active, flow, onPick, onModelClick, onSho
           title={t('Modell wechseln (unter „Feineinstellung“)', 'Change the model (under "Advanced settings")')}>
           {model.name} · {dl ? t(`lädt ${Math.round(dl.progress * 100)} %`, `downloading ${Math.round(dl.progress * 100)} %`) : t('bereit', 'ready')}
         </button>
+        <RemoteTag model={model} />
         <span className="muted">{sceneFacts(s, model)}</span>
       </div>
       {swapped}

@@ -38,7 +38,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from . import cleanup, config, gpu, workflows
+from . import cleanup, config, gpu, remote, workflows
 from .i18n import t
 
 VERSION = "0.5.26"
@@ -79,8 +79,8 @@ _HUD = re.compile(r"[▀▄█▓▒░]")
 
 def card_ok() -> bool:
     """Laeuft ein Release-Programm von tela auf der Bildkarte? Nur NVIDIA mit passender Rechenfaehigkeit."""
-    if gpu.vendor() != "nvidia" or gpu.cpu_mode() is not None:
-        return False
+    if remote.active() or gpu.vendor() != "nvidia" or gpu.cpu_mode() is not None:
+        return False  # tela rechnet nur auf diesem PC; auf einer Remote-GPU übernimmt ComfyUI
     cap = gpu.compute_cap("image") or 0.0
     return any(lo <= cap < hi for lo, hi in CAPS)
 

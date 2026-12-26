@@ -59,13 +59,14 @@ import { CharacterSheetMaker } from '../components/CharacterSheetMaker'
 import { SceneStyle, sceneStyleSummary, styleLead, useStyles } from '../components/StylePicker'
 import { VideoStillsMaker, withStillsSentence } from '../components/VideoStillsMaker'
 import { FaceChoice } from '../components/FaceChoice'
-import { makesSound } from '../families'
+import { makesSound, speakingModel } from '../families'
 import { BlockingGuide, takesBlocking } from '../components/BlockingGuide'
 import {
   StructureFields, StructureNeeds, structureLabel, structureModel, structureStrength, type StructureMode,
 } from '../components/Structure'
 import { aspectDiffers } from '../flow/generate/ways'
 import { VideoEditPanel } from '../components/VideoEdit'
+import { remoteSuffix } from '../components/RemoteGpu'
 import { TextProps } from './TextProps'
 import { SongSyncBox } from './Song'
 import { TranscribeBox, transcribeSummary } from './Transcribe'
@@ -441,7 +442,10 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
           area
           prompt
           rows={8}
-          placeholder={s.lane === 'video' ? t(
+          placeholder={s.lane === 'video' && s.kind !== 'image' && model?.features?.speaking_prompt ? t(
+            'Darf leer bleiben: Das Modell lässt die Person die Aufnahme sprechen. Oder kurz, wie: Haltung, Gesten, Blick, Licht, Kamera. Der gesprochene Satz gehört nicht hierher.',
+            'May stay empty: the model lets the person speak the recording. Or briefly how: posture, gestures, gaze, light, camera. The spoken line does not belong here.',
+          ) : s.lane === 'video' ? t(
             'Ein Absatz: erst was zu sehen ist (Einstellung, wer wo sitzt oder steht, Ort, Licht), dann was geschieht. Was erst später kommt, beginnt mit „Then …“, die Kamera mit „The camera …“, der Ton mit „Sound: …“; diese Sätze lässt „Startbild erzeugen“ weg. Gesichter im Bild lassen, sprechen nur mit Gesicht im Bild.',
             'One paragraph: first what is seen (shot, who sits or stands where, place, light), then what happens. What comes only later starts with "Then …", the camera with "The camera …", the sound with "Sound: …"; "Generate start image" leaves these sentences out. Keep faces in the picture, let people speak only with their face in the shot.',
           ) : s.lane === 'voice' ? t(
@@ -465,7 +469,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
           {!sheetsUp && <SceneRefs p={p} s={s} model={model} update={update} />}
           {video && <SongSyncBox p={p} s={s} model={model} update={update} quiet />}
           {video && <SceneSound s={s} model={model} update={update} />}
-          <SceneSpeech p={p} s={s} model={model} update={update} />
+          <SceneSpeech p={p} s={s} model={model} models={models} update={update} />
         </Section>
       )}
       {s.lane === 'video' && (s.kind === 'image' || way === 'start' || way === 'ends' || way === 'loop' || !!q.controlnet_image_asset_id) && (
@@ -548,7 +552,7 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
                 </option>
               )}
               {usable.map((m) => (
-                <option key={m.id} value={m.id}>{licenseBlocked(m) ? '⚠ ' : ''}{m.name}</option>
+                <option key={m.id} value={m.id}>{licenseBlocked(m) ? '⚠ ' : ''}{m.name}{remoteSuffix(m)}</option>
               ))}
             </select>
           </label>
@@ -954,6 +958,10 @@ function SceneTextRestore({ p, s, busy, update }: {
   )
 }
 
+/** Name einer Aufnahme für Auswahl und Kopfzeile */
+const recordingName = (p: StudioProject, id: string): string =>
+  (p.assets[id]?.name || p.assets[id]?.prompt || t('Aufnahme', 'recording')).slice(0, 60)
+
 /** Kopfzeile „Vorlagen und Figuren“: Referenzbilder, Figuren, Ton; null, wenn nichts davon zur Szene passt. ⚠, wenn
  *  das Modell ein Referenzbild braucht, zu viele gewählt sind oder einer Figur die passende LoRA fehlt. */
 function refsSummary(p: StudioProject, s: StudioScene, model: ModelInfo | undefined): { summary: string; warn: boolean } | null {
@@ -964,17 +972,20 @@ function refsSummary(p: StudioProject, s: StudioScene, model: ModelInfo | undefi
   const sound = String(q.audio_prompt ?? '')
   const speaks = s.kind === 'video' && !!f?.audio_input
   const hasRefs = maxRefs > 0 || refs.length > 0
-  const hasVoice = speaks && (!!q.audio_from || p.scenes.some((x) => x.lane === 'voice'))
+  const mute = !!f?.needs_sound && !q.audio_asset_id && !p.scenes.some((x) => x.lane === 'voice' && x.id === q.audio_from)
+  const hasVoice = speaks && (!!q.audio_from || !!q.audio_asset_id || !!f?.needs_sound || p.scenes.some((x) => x.lane === 'voice'))
   const hasSound = s.kind === 'video' && (!!f?.audio_prompt || !!sound)
   if (!hasRefs && !hasVoice && !hasSound) return null
   const still = s.kind === 'image'
   const needs = maxRefs > 0 && refs.length === 0
     && (still ? model?.workflow === 'qwen_image_edit' : !!model && startImageUse(model) === null)
-  const warn = (maxRefs === 0 && refs.length > 0) || refs.length > maxRefs || needs
+  const warn = (maxRefs === 0 && refs.length > 0) || refs.length > maxRefs || needs || mute
   const parts: string[] = []
   if (refs.length) parts.push(refs.length > 1 ? t(`${refs.length} Referenzbilder`, `${refs.length} reference images`) : t('1 Referenzbild', '1 reference image'))
   else if (needs) parts.push(t('braucht ein Referenzbild', 'needs a reference image'))
   if (speaks && q.audio_from) parts.push(t(`spricht: ${sceneName(p, q.audio_from)}`, `speaks: ${sceneName(p, q.audio_from)}`))
+  else if (speaks && q.audio_asset_id) parts.push(t(`spricht: ${recordingName(p, q.audio_asset_id)}`, `speaks: ${recordingName(p, q.audio_asset_id)}`))
+  else if (mute) parts.push(t('braucht eine Aufnahme', 'needs a recording'))
   if (sound) parts.push(t('Ton beschrieben', 'sound described'))
   return { summary: parts.join(' · ') || t('keine', 'none'), warn }
 }
@@ -1990,28 +2001,65 @@ function voiceSummary(p: StudioProject, c: StudioCharacter, sceneId?: string): s
 }
 
 /** „Ton aus Sprecher-Szene“: Das Video spricht den Satz mit den Lippen. Wer zu sehen ist, steht seit 1.9.15 ganz unter
- *  „Charakterkarten“, auch Figuren aus LoRA. */
-function SceneSpeech({ p, s, model, update }: {
+ *  „Charakterkarten“, auch Figuren aus LoRA. Seit 1.12.0 auch eine Aufnahme aus den Medien (params.audio_asset_id) und die
+ *  Empfehlung für LongCat, das ohne Aufnahme nicht rechnet (features.needs_sound). */
+function SceneSpeech({ p, s, model, models, update }: {
   p: StudioProject
   s: StudioScene
   model: ModelInfo | undefined
+  models: ModelInfo[]
   update: (fields: Record<string, unknown>) => void
 }) {
   const params = s.params || {}
   const voices = p.scenes.filter((x) => x.lane === 'voice')
-  if (s.kind !== 'video' || !model?.features?.audio_input || (!voices.length && !params.audio_from)) return null
+  const needs = !!model?.features?.needs_sound
+  // Aufnahmen aus den Medien, nicht die Takes der Sprecher-Szenen (die stehen oben mit ihrem Satz) und nicht der Song
+  const takes = new Set(p.scenes.flatMap((x) => x.takes))
+  const recordings = Object.entries(p.media).filter(([id, m]) => m.kind === 'audio' && !takes.has(id) && (m.duration ?? 0) <= 20.5)
+  if (s.kind !== 'video' || !model?.features?.audio_input
+    || (!needs && !voices.length && !params.audio_from && !params.audio_asset_id && !recordings.length)) return null
+  const value = params.audio_from ? `scene:${params.audio_from}` : params.audio_asset_id ? `asset:${params.audio_asset_id}` : ''
+  const choose = (v: string) => update({ params: {
+    audio_from: v.startsWith('scene:') ? v.slice(6) : null, audio_asset_id: v.startsWith('asset:') ? v.slice(6) : null,
+    ...(v && params.song_sync ? { song_sync: false } : {}) } })
+  const better = !needs && value ? speakingModel(models) : undefined
   const nameOf = (id?: string) => (p.characters ?? []).find((c) => c.id === id)?.name
   return (
     <label className="st-field">
-      <span>{t('Ton aus Sprecher-Szene', 'Sound from voice scene')}</span>
-      <select value={params.audio_from ?? ''} onChange={(e) => update({ params: { audio_from: e.target.value || null } })}>
-        <option value="">{t('keiner, LTX macht den Ton', 'none, LTX makes the sound')}</option>
-        {voices.map((x) => (
-          <option key={x.id} value={x.id}>
-            {(x.title || x.prompt.slice(0, 40) || x.id) + (nameOf(x.params?.character) ? ` (${nameOf(x.params?.character)})` : '')}
-          </option>
-        ))}
+      <span>{t('Was im Bild gesprochen wird', 'What is spoken in the picture')}</span>
+      <select value={value} onChange={(e) => choose(e.target.value)}>
+        <option value="">{needs ? t('— bitte wählen —', '— please choose —') : t('nichts vorgegeben, LTX macht den Ton', 'nothing given, LTX makes the sound')}</option>
+        {voices.length > 0 && (
+          <optgroup label={t('Sprecher-Szenen', 'Voice scenes')}>
+            {voices.map((x) => (
+              <option key={x.id} value={`scene:${x.id}`}>
+                {(x.title || x.prompt.slice(0, 40) || x.id) + (nameOf(x.params?.character) ? ` (${nameOf(x.params?.character)})` : '')}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {(recordings.length > 0 || !!params.audio_asset_id) && (
+          <optgroup label={t('Aufnahmen aus den Medien', 'Recordings from the media')}>
+            {recordings.map(([id]) => <option key={id} value={`asset:${id}`}>{recordingName(p, id)}</option>)}
+            {params.audio_asset_id && !recordings.some(([id]) => id === params.audio_asset_id) && (
+              <option value={`asset:${params.audio_asset_id}`}>{recordingName(p, params.audio_asset_id)}</option>
+            )}
+          </optgroup>
+        )}
       </select>
+      {needs && !voices.length && !recordings.length && (
+        <span className="small warn-text">
+          {t('Noch nichts da: auf der Bahn „Stimme“ eine Sprecher-Szene anlegen oder links in die Medien eine Aufnahme laden (höchstens 20 s, ohne Musik darunter).',
+            'Nothing here yet: add a voice scene on the "Voice" lane, or load a recording into the media on the left (at most 20 s, without music underneath).')}
+        </span>
+      )}
+      {better && better.id !== model.id && (
+        <span className="small">
+          {t('Für genauere Lippen und Zähne: LongCat-Video-Avatar, rund sechsmal so lange Rechenzeit.',
+            'For more exact lips and teeth: LongCat-Video-Avatar, about six times the computing time.')}{' '}
+          <button type="button" className="link-btn" onClick={(e) => { e.preventDefault(); update({ model_id: better.id }) }}>{t('LongCat nehmen', 'Use LongCat')}</button>
+        </span>
+      )}
       <span className="small">
         {t('Der Satz wird zuerst gesprochen, in der Stimme seiner Figur; das Video folgt ihm mit den Lippen und wird so lang wie er. Beim Übernehmen kommt er nicht noch einmal in den Schnitt.',
           'The line is spoken first, in its character\'s voice; the video follows it with the lips and takes its length. Conform does not add it to the edit a second time.')}

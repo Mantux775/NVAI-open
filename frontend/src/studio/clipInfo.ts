@@ -41,6 +41,7 @@ export function clipFacts(a: ClipAsset | undefined): string[] {
     ...(a.width && a.height && a.kind !== 'audio' ? [size(a.width, a.height)] : []),
     ...(m.quality ? [quality(m.quality) ?? ''] : m.hires ? [t('zwei Durchgänge', 'two passes')] : []),
     ...(m.model ? [m.model] : []),
+    ...(m.remote ? [`Remote: ${m.remote}`] : []),
     ...(m.first ? [t(`1. Durchgang ${size(...m.first)}`, `first pass ${size(...m.first)}`)] : []),
     ...steps(m),
     ...(m.cfg && m.cfg !== 1 ? [`CFG ${decimal(String(m.cfg))}`] : []),
@@ -59,6 +60,7 @@ export function clipFactsTitle(a: ClipAsset | undefined): string {
     clipFacts(a).join(' · '),
     m.model_full ? `${t('Modell', 'Model')}: ${m.model_full}` : '',
     m.engine ? `${t('Gerechnet mit', 'Rendered with')}: ${m.engine === 'comfyui' ? 'ComfyUI' : m.engine}` : '',
+    m.remote ? t(`Auf der Remote-GPU „${m.remote}“ gerechnet${m.remote_gpu ? ` (${m.remote_gpu})` : ''}`, `Rendered on the remote GPU “${m.remote}”${m.remote_gpu ? ` (${m.remote_gpu})` : ''}`) : '',
     m.final ? t('Aus einem Entwurf fertig gerechnet', 'Finished from a draft') : '',
     m.upload && !m.model ? t('Hochgeladen; womit gerechnet wurde, ist nicht bekannt', 'Uploaded; what it was rendered with is not known') : '',
   ].filter(Boolean).join('\n')

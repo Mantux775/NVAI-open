@@ -80,6 +80,9 @@ MODEL_REF: dict[str, tuple[float, str]] = {
     "minimax_h3_ref2va": (483, "video_5s_768"),
     "minimax_h3_fast": (483, "video_5s_768"),
     "kandinsky6-lite-distill-int8": (294, "video_5s_480"),
+    # LongCat-Video-Avatar 1.6: auf der Referenz nicht gemessen, umgerechnet von der RTX 4080 SUPER (DEVICE_REF) mit dem
+    # Verhältnis, das LTX-2.5 zwischen beiden hat; bis zur Messung gilt die Zeit als grob (ROUGH_REF)
+    "longcat_avatar": (800, "video_5s_720"),
     "stable_audio": (12, "sfx_6s"),
     "stable_audio3": (10, "music_60s"),
     "soulx_singer": (110, "song_30s"),          # Gesang mit eigener Stimme: 30 s Lied, sechs Durchgänge samt Trennen und Mischen
@@ -94,8 +97,11 @@ MODEL_REF: dict[str, tuple[float, str]] = {
 # A14B 720p ~541 statt 288–308 s (30.11.2026). Bestätigt an einer RX 9060 XT (GitHub-Issue #5, 4.12.2026): LTX-2.5
 # INT8, 1280 × 704, 5 s mit Ton und Startbild 353–366 s samt Laden; ohne diesen Aufschlag hieß es 213 s.
 # Kandinsky 6 Pro: Abtasten 874 statt 496 s (60 Blöcke, 50 220 Token), mit Dekodieren und Speichern 1,7-mal so lang.
+# LongCat (704 × 1280, zwei Stücke, RTX 4080 SUPER, 25.12.2026): 61,6 statt 27,5 bis 30 s je Schritt.
 NO_INT8_ATTENTION: dict[str, float] = {"ltx25": 1.3, "wan22-i2v-a14b": 1.75, "wan22-t2v-a14b": 1.85,
-                                       "kandinsky6-pro-distill-int8": 1.7}
+                                       "kandinsky6-pro-distill-int8": 1.7, "longcat_avatar": 2.0}
+# Familien, deren Referenz nur umgerechnet ist
+ROUGH_REF = ("longcat_avatar",)
 # MiniMax H3: Die Referenz lief mit sol-attn und INT8-Attention. Gemessen gegenüber beiden zusammen: nur sol-attn
 # 1,35-mal so lang, nur INT8-Attention 1,27-mal, ohne beide 2,67-mal (ältere NVIDIA-Karten, Radeon). Schlüssel:
 # (INT8-Attention, Sparse Attention).
@@ -396,12 +402,20 @@ DEVICE_REF: dict[str, dict[str, tuple[float, str]]] = {
         "wan22-t2v-a14b": (487, "video_5s_720"),
         "wan22-i2v-a14b": (487, "video_5s_720"),
     },
+    # „@32“: nur mit so viel Speicher. Karten mit doppeltem Speicher gibt es umgebaut bei Vermietern (Remote-GPU); mit 16 GB
+    # müssten dieselben Modelle auslagern. Gemessen am 25.12.2026 auf einem Server mit 32 GB RAM (--fast-disk): FLUX 3 INT8
+    # mit neuem Prompt 23,6 s (bekannter Prompt 4,7 s), LTX-2.5 INT8 in 1920 × 1088, 5 s, Standard 107,6 s (DFR 152 s)
+    "rtx-4080-super@32": {
+        "flux3": (24, "image_1024"),
+        "ltx25": (108, "video_5s_1080"),
+        "longcat_avatar": (513, "video_5s_720"),
+    },
 }
 
 
-def device_ref(model_id: str, family: str, catalog_id: str | None) -> tuple[float, str] | None:
-    """Auf diesem Kartenmodell gemessene Zeit (DEVICE_REF), sonst None."""
-    d = DEVICE_REF.get(catalog_id or "") or {}
+def device_ref(model_id: str, family: str, catalog_id: str | None, vram_gb: float | None = None) -> tuple[float, str] | None:
+    """Auf diesem Kartenmodell gemessene Zeit (DEVICE_REF), sonst None. „kennung@32“ gilt nur mit so viel Speicher."""
+    d = DEVICE_REF.get(f"{catalog_id}@{round(vram_gb or 0)}") or DEVICE_REF.get(catalog_id or "") or {}
     return d.get(model_id) or d.get(family)
 
 
@@ -430,16 +444,17 @@ def estimates(models: list[Any]) -> dict[str, dict[str, Any]]:
             continue
         if not computes_here(getattr(m, "kind", "") or "", m.family or ""):
             continue  # rechnet hier nicht (Radeon: 3D, Kandinsky 6)
-        dev = device_ref(m.id, m.family or "", prof.get("catalog_id"))
+        dev = device_ref(m.id, m.family or "", prof.get("catalog_id"), prof.get("vram_gb"))
         if dev:
             ref = dev  # auf diesem Kartenmodell gemessen (seit 1.8.3), mit seiner eigenen Aufgabe (Format)
             seconds = dev[0] * _accel_factor(m)
         else:
             seconds = ref[0] / speed_for(prof, m.family or "") * _accel_factor(m)
-        rough_here = (m.family or "") in MINIMAX_FAMILIES and not int8_attention_here()
+        rough_here = ((m.family or "") in MINIMAX_FAMILIES and not int8_attention_here()
+                      or (m.family or "") in ROUGH_REF and not dev)
         if m.fits_vram == "nein" and smaller:
             seconds *= 1.5  # wird je Schritt nachgeladen (gpu.fits); auf der Referenz schon in den Messwerten
         out[m.id] = {"seconds": round(seconds, 1), "task": ref[1],
-                     "measured": prof["catalog_id"] == REFERENCE_ID or bool(dev),
+                     "measured": (prof["catalog_id"] == REFERENCE_ID and (m.family or "") not in ROUGH_REF) or bool(dev),
                      **({"rough": True} if rough_here or prof.get("assumed") else {})}
     return out

@@ -2038,6 +2038,10 @@ SIZE_LABELS.update(_K6_SIZE_LABELS)
 from .pan2 import EN as _PAN2_EN, SIZE_LABELS as _PAN2_SIZE_LABELS  # noqa: E402
 EN.update(_PAN2_EN)
 SIZE_LABELS.update(_PAN2_SIZE_LABELS)
+# LongCat-Video-Avatar 1.6 (longcat.py, since 1.12.0)
+from .longcat import EN as _LONGCAT_EN, SIZE_LABELS as _LONGCAT_SIZE_LABELS  # noqa: E402
+EN.update(_LONGCAT_EN)
+SIZE_LABELS.update(_LONGCAT_SIZE_LABELS)
 # Talking photo (talkinghead.py, since 1.8.0)
 from .talkinghead import EN as _TALKINGHEAD_EN  # noqa: E402
 EN.update(_TALKINGHEAD_EN)

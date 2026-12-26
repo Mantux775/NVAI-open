@@ -3893,6 +3893,9 @@ ALL_MODELS = ALL_MODELS + _KANDINSKY6_MODELS
 # PAN 2 (pan2.py, seit 0.5.35): Weltmodell von MBZUAI, nativ in ComfyUI 0.46.0, Apache-2.0
 from .pan2 import MODELS as _PAN2_MODELS  # noqa: E402
 ALL_MODELS = ALL_MODELS + _PAN2_MODELS
+# LongCat-Video-Avatar 1.6 (longcat.py, seit 1.12.0): ein Startbild spricht eine Aufnahme; Knoten bei Bedarf von GitHub
+from .longcat import MODELS as _LONGCAT_MODELS  # noqa: E402
+ALL_MODELS = ALL_MODELS + _LONGCAT_MODELS
 # Sprechendes Foto (talkinghead.py, seit 1.8.0): TalkingHead über audio.cpp und Vulkan, auf jeder Karte
 from .talkinghead import MODELS as _TALKINGHEAD_MODELS  # noqa: E402
 ALL_MODELS = ALL_MODELS + _TALKINGHEAD_MODELS
@@ -3962,10 +3965,11 @@ KIND_LABELS = {"image": "Bild", "audio": "Audio", "speech": "Sprache", "video": 
 # LTX-2.5 ist das empfohlene Videomodell (Nutzerwunsch 24.10.2026).
 _SOUND_GOOD = ["stable-audio-3-medium", "stable-audio-open-1.0", "qwen3-tts-1.7b", "chatterbox-multilingual-v3"]
 RECOMMENDED_FP4 = ["qwen-image-2512-nvfp4", "flux3-klein-nvfp4", "krea2-turbo-nvfp4", "moss-image-sft-int8",
-                   "ltx25-distilled-nvfp4", "seedvr2-7b-nvfp4", "talkinghead-ampixa", "soulx-singer-svc", *_SOUND_GOOD]
+                   "ltx25-distilled-nvfp4", "longcat-avatar-1.6-int8", "seedvr2-7b-nvfp4", "talkinghead-ampixa",
+                   "soulx-singer-svc", *_SOUND_GOOD]
 RECOMMENDED_OLDER = ["qwen-image-2512-int8", "flux3-klein-int8", "krea2-turbo-int8", "moss-image-sft-int8",
-                     "z-image-int8", "ltx25-distilled-int8", "seedvr2-7b-int8", "talkinghead-ampixa",
-                     "soulx-singer-svc", *_SOUND_GOOD]
+                     "z-image-int8", "ltx25-distilled-int8", "longcat-avatar-1.6-int8", "seedvr2-7b-int8",
+                     "talkinghead-ampixa", "soulx-singer-svc", *_SOUND_GOOD]
 # W4A8 statt INT8 (seit 1.8.0) auf RTX 30/40 (ab compute capability 8.0, ohne FP4), wenn die INT8-Fassung nicht in den
 # Grafikspeicher passt (registry._w4a8_swap): 4-Bit-Gewichte, gerechnet mit denselben INT8-Kernen. Gemessen auf der RTX
 # 5060 Ti: LTX-2.5 W4A8 so schnell wie NVFP4 (720p 60 statt 62 s, 1080p 170 statt 172 s), gleichwertiges Bild; laut
@@ -3985,14 +3989,15 @@ PREFERRED: dict[str, tuple[str, ...]] = {
     "image": ("qwenimage", "flux3", "krea2", "moss_image", "flux3_gguf", "flux2_klein", "zimage_turbo", "sdxl"),
     "start_images": ("flux3", "flux3_gguf", "flux2_klein", "qwenimage", "krea2", "moss_image", "zimage_turbo"),
     "video": ("ltx25", "ltx25_gguf", "wan22", "wan22_gguf", "wan"),
+    "speaking": ("longcat_avatar", "ltx25"),  # jemand im Bild spricht eine Aufnahme (seit 1.12.0)
     "music": ("stable_audio3", "stable_audio"),
     "sfx": ("stable_audio", "stable_audio3"),
     "speech": ("qwen3_tts", "chatterbox"),
     "3d": ("trellis2", "triposg"),
     "photo": ("seedvr2",),
 }
-PURPOSE_KIND = {"image": "image", "start_images": "image", "video": "video", "music": "audio", "sfx": "audio",
-                "speech": "speech", "3d": "3d", "photo": "upscale"}
+PURPOSE_KIND = {"image": "image", "start_images": "image", "video": "video", "speaking": "video", "music": "audio",
+                "sfx": "audio", "speech": "speech", "3d": "3d", "photo": "upscale"}
 # Zweck, nach dem das aktive Modell einer Kategorie fällt, solange niemand eins gewählt hat (Ton ohne Länge: Geräusch)
 ACTIVE_PURPOSE = {"image": "image", "video": "video", "audio": "sfx", "speech": "speech", "3d": "3d", "upscale": "photo"}
 # Nie von selbst: Entwurfs- und Base-Fassungen

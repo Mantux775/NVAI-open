@@ -26,7 +26,7 @@ import subprocess
 import time
 from typing import Any
 
-from . import comfy, gpu, hardware, mesh_workers
+from . import comfy, gpu, hardware, mesh_workers, remote
 from .i18n import t
 
 HEAVY_MIN_GB = 10.0      # Videomodelle ab dieser Downloadgröße (LTX-2.5, Wan 2.2 A14B, MiniMax H3, Kandinsky 6 …)
@@ -47,8 +47,8 @@ def _vram_gb() -> float | None:
 
 def applies(entry: dict[str, Any], kind: str) -> bool:
     """Ein langer Videoauftrag auf einer Karte bis 16 GB, der in ComfyUI rechnet."""
-    if kind != "video" or float(entry.get("size_gb") or 0) < HEAVY_MIN_GB or gpu.cpu_mode():
-        return False
+    if kind != "video" or float(entry.get("size_gb") or 0) < HEAVY_MIN_GB or gpu.cpu_mode() or remote.active():
+        return False  # eine Remote-GPU verwaltet ComfyUI dort allein
     vram = _vram_gb()
     return bool(vram and vram <= SMALL_CARD_GB)
 
@@ -81,8 +81,8 @@ async def before(ctx: Any, entry: dict[str, Any], name: str) -> dict[str, Any]:
 def sample() -> dict[str, Any] | None:
     """Last, Leistung und Speicher der rechnenden NVIDIA-Karte jetzt (nvidia-smi), sonst None."""
     exe = shutil.which("nvidia-smi")
-    if not exe or gpu.vendor() != "nvidia":
-        return None
+    if not exe or remote.active() or gpu.vendor() != "nvidia":
+        return None  # die Werte einer Remote-GPU liest remote.sample
     try:
         index = int(gpu.device_for("image"))  # Bild, Video und Ton rechnen auf der Karte der Rolle „image“
     except Exception:  # noqa: BLE001
@@ -105,7 +105,7 @@ class SwapMeter:
     (Windows lagert Grafikspeicher in den Arbeitsspeicher aus)."""
 
     def __init__(self, active: bool) -> None:
-        self.active = active and gpu.vendor() == "nvidia" and shutil.which("nvidia-smi") is not None
+        self.active = active and not remote.active() and gpu.vendor() == "nvidia" and shutil.which("nvidia-smi") is not None
         self.samples = 0
         self.swap_samples = 0
         self.started = 0.0

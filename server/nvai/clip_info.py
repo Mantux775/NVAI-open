@@ -91,7 +91,8 @@ def info(asset: Any) -> dict[str, Any]:
         refine = meta.get("refine") if isinstance(meta.get("refine"), dict) else {}
         out |= {"quality": _quality(meta, family), "first": _size(refine.get("draft")), "steps": meta.get("steps"), "cfg": meta.get("cfg"),
                 "steps2": refine.get("steps"), "seed": meta.get("seed"), "loras": _loras(meta.get("loras")), "engine": meta.get("engine"),
-                "hires": bool(meta.get("hires")), "final": bool(meta.get("finalized_from"))}
+                "hires": bool(meta.get("hires")), "final": bool(meta.get("finalized_from")),
+                "remote": meta.get("remote_server") or meta.get("remote_gpu"), "remote_gpu": meta.get("remote_gpu")}
         if out.get("quality") == "draft":
             out["steps2"] = None
         if asset.kind == "upload":

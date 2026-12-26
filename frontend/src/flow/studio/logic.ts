@@ -419,19 +419,19 @@ export function needsChoice(p: StudioProject, s: StudioScene): boolean {
   return s.takes.length > 1 && !!s.take && s.params?.take_ok !== s.take && !inEdit(p, s)
 }
 
-/** Ein Sprechersatz, den eine Videoszene als Ton spricht (params.audio_from, nur LTX-2.5): kommt nicht eigens in den
+/** Ein Sprechersatz, den eine Videoszene als Ton spricht (params.audio_from, LTX-2.5 und LongCat): kommt nicht eigens in den
  *  Schnitt (wie studio._spoken_in_video) */
 export function spokenInVideo(c: FlowCtx, s: StudioScene): boolean {
   if (s.lane !== 'voice') return false
   if (c.p.clips.some((x) => x.scene_id === s.id)) return false
   return c.p.scenes.some((v) => v.lane === 'video' && v.kind === 'video' && v.params?.audio_from === s.id
-    && sceneModel(v, c.models, c.active)?.family === 'ltx25')
+    && !!sceneModel(v, c.models, c.active)?.features?.audio_input)
 }
 
 export type StateKey =
   | 'running' | 'waiting' | 'start_running' | 'error' | 'cancelled' | 'stale' | 'choose' | 'in_edit' | 'done'
   | 'model' | 'prompt' | 'chain_wait' | 'start_missing' | 'end_missing' | 'layout_missing' | 'start_set' | 'ready'
-  | 'chain_apart' | 'seam'
+  | 'chain_apart' | 'seam' | 'sound_missing'
 
 export interface SceneState {
   key: StateKey
@@ -494,8 +494,13 @@ export function sceneState(c: FlowCtx, s: StudioScene): SceneState {
   if (missingModel(s, c.models, c.active)) return { key: 'model', tone: 'warn', label: t('Modell fehlt', 'model missing') }
   if (!s.prompt.trim()) return { key: 'prompt', tone: 'warn', label: t('Prompt fehlt', 'prompt missing') }
   if (s.lane === 'video' && s.kind === 'video') {
-    const way = wayOf(s, sceneModel(s, c.models, c.active))
+    const model = sceneModel(s, c.models, c.active)
+    const way = wayOf(s, model)
     const q = s.params ?? {}
+    // LongCat (seit 1.12.0) bewegt den Mund zu einer Aufnahme: ohne Satz oder Aufnahme rechnet die Szene nicht
+    if (model?.features?.needs_sound && !q.audio_asset_id && !p.scenes.some((x) => x.id === q.audio_from && x.lane === 'voice')) {
+      return { key: 'sound_missing', tone: 'warn', label: t('Aufnahme fehlt', 'recording missing') }
+    }
     if (way === 'chain') {
       if (chainApart(p, s)) return apart
       const src = p.scenes.find((x) => x.id === s.chain_from)

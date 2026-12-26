@@ -23,6 +23,9 @@ export function licenseLine(m: ModelInfo): string {
 export function needLine(m: ModelInfo): string {
   // Beim ControlNet zählt auch mit, was schon ein anderes Modell mitgebracht hat (SDPose aus „Im Video tauschen“)
   const gb = Math.max(0, (m.size_gb || 0) - (m.partially_installed || m.kind === 'controlnet' ? m.disk_gb || 0 : 0))
+  if (m.remote) {
+    return t(`${fmtGb(gb)}, ${licenseLine(m)}, geht direkt auf die Remote-GPU „${m.remote}“`, `${fmtGb(gb)}, ${licenseLine(m)}, goes straight to the remote GPU “${m.remote}”`)
+  }
   return t(`${fmtGb(gb)}, ${licenseLine(m)}, bei 100 MBit/s rund ${fmtSpan(downloadSeconds(gb))}`,
     `${fmtGb(gb)}, ${licenseLine(m)}, about ${fmtSpan(downloadSeconds(gb))} at 100 Mbit/s`)
 }

@@ -80,7 +80,7 @@ export function wayLabel(w: VideoWay): string {
 }
 
 /** Kurzer Hinweis je Weg (Texte aus dem Konzept); ausführlich steht es im Tooltip (wayDetail) */
-export function wayNote(w: VideoWay, opts: { ltx: boolean; dfr: boolean; minimax?: boolean }): string {
+export function wayNote(w: VideoWay, opts: { ltx: boolean; dfr: boolean; minimax?: boolean; speaks?: boolean }): string {
   switch (w) {
     case 'text':
       return opts.ltx && opts.dfr
@@ -95,6 +95,12 @@ export function wayNote(w: VideoWay, opts: { ltx: boolean; dfr: boolean; minimax
           + 'ausbauen“ macht das aus einer Idee. Das Format folgt dem Startbild.',
           'With MiniMax, describe the start image first, then the action with its pace, the camera last; “Expand prompt” '
             + 'does this from an idea. The format follows the start image.')
+      }
+      if (opts.speaks) {
+        return t('Im Prompt beschreiben, wie jemand spricht: Haltung, Gesten, Blick, Kamera. Was gesagt wird, kommt aus der '
+          + 'Aufnahme und gehört nicht hinein; das Format folgt dem Startbild.',
+          'Describe in the prompt how someone speaks: posture, gestures, gaze, camera. What is said comes from the recording '
+            + 'and does not belong there; the format follows the start image.')
       }
       return t('Im Prompt nur die Bewegung beschreiben, auch die im Hintergrund (Wasser, Rauch, Lichter), sonst steht er '
         + 'still; das Format folgt dem Startbild.',

@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Job, type ServerEvent } from './api'
 import { t } from './i18n'
 
-/** Ein laufender oder wartender Modell-Download, je Modell-ID. */
+/** Ein laufender oder wartender Modell-Download. */
 export interface DlState {
   job: string
+  model: string
+  /** Remote-GPU, auf die geladen wird; null = dieser PC */
+  server: string | null
+  /** rechnet immer auf diesem PC (Stimmen, Gesang, 3D), auch wenn sonst eine Remote-GPU rechnet */
+  local: boolean
   name: string
   status: 'queued' | 'running'
   progress: number
@@ -12,30 +17,43 @@ export interface DlState {
 }
 
 export interface Downloads {
+  /** je Modell-ID, für den Rechner, auf dem das Modell gerade rechnet: So zeigen es Modelle, Generieren und Studio */
   active: Record<string, DlState>
+  /** alle, auch die auf einen anderen Rechner */
+  all: DlState[]
+  /** je Modell-ID nur die auf diesen PC, egal was gerade rechnet (Einrichtungsassistent) */
+  here: Record<string, DlState>
   /** Zählt abgeschlossene Downloads hoch -- Panels laden daraufhin ihre Modellliste neu. */
   finished: number
-  start: (modelId: string, clean?: boolean) => Promise<void>
+  /** server: Remote-GPU, auf die geladen wird, auch wenn gerade dieser PC rechnet; null = auf diesen PC, auch wenn gerade
+   *  eine Remote-GPU rechnet */
+  start: (modelId: string, clean?: boolean, server?: string | null) => Promise<void>
   /** Download eines Modells abbrechen; fertige Teile bleiben zum Fortsetzen. */
-  cancel: (modelId: string) => Promise<void>
+  cancel: (modelId: string, server?: string | null) => Promise<void>
   sync: () => Promise<void>
 }
 
-function fromJobs(jobs: Job[]): Record<string, DlState> {
-  const out: Record<string, DlState> = {}
-  for (const j of jobs) {
-    if (j.kind !== 'download' || (j.status !== 'queued' && j.status !== 'running')) continue
-    const entry = j.params.entry as { id?: string; name?: string } | undefined
-    const id = entry?.id ?? j.id
-    out[id] = {
-      job: j.id,
-      name: String(j.params.name ?? entry?.name ?? id),
-      status: j.status,
-      progress: j.progress,
-      stage: j.stage,
-    }
+const LOCAL_KINDS = ['3d', 'speech', 'singing', 'talking_photo'] // wie registry.LOCAL_KINDS
+
+function fromJob(j: Job): DlState {
+  const entry = j.params.entry as { id?: string; name?: string; kind?: string } | undefined
+  const id = entry?.id ?? j.id
+  return {
+    job: j.id,
+    model: id,
+    server: (j.params.server_id as string | null | undefined) ?? null,
+    local: LOCAL_KINDS.includes(entry?.kind ?? ''),
+    name: String(j.params.name ?? entry?.name ?? id),
+    status: j.status === 'running' ? 'running' : 'queued',
+    progress: j.progress,
+    stage: j.stage,
   }
-  return out
+}
+
+/** je Auftrag */
+function fromJobs(jobs: Job[]): Record<string, DlState> {
+  return Object.fromEntries(jobs.filter((j) => j.kind === 'download' && (j.status === 'queued' || j.status === 'running'))
+    .map((j) => [j.id, fromJob(j)]))
 }
 
 /**
@@ -46,9 +64,19 @@ function fromJobs(jobs: Job[]): Record<string, DlState> {
 export function useDownloads(
   event: ServerEvent | null,
   onError: (message: string) => void,
+  /** die Remote-GPU, die gerade rechnet; null = dieser PC */
+  computing: string | null = null,
 ): Downloads {
-  const [active, setActive] = useState<Record<string, DlState>>({})
+  const [jobs, setJobs] = useState<Record<string, DlState>>({})
   const [finished, setFinished] = useState(0)
+  const jobsRef = useRef(jobs)
+  jobsRef.current = jobs
+  const all = useMemo(() => Object.values(jobs), [jobs])
+  const active = useMemo(() => Object.fromEntries(all.filter((d) => d.server === (d.local ? null : computing)).map((d) => [d.model, d])),
+    [all, computing])
+
+  const here = useMemo(() => Object.fromEntries(all.filter((d) => d.server === null).map((d) => [d.model, d])), [all])
+
   const activeRef = useRef(active)
   activeRef.current = active
 
@@ -57,8 +85,8 @@ export function useDownloads(
       // alle offenen Downloads, nicht nur die unter den neuesten 50 Aufträgen (ein langer Download fiel sonst heraus)
       const next = fromJobs(await api.activeJobs('download'))
       // Was eben noch lief und jetzt fehlt, ist fertig geworden (oder abgebrochen).
-      if (Object.keys(activeRef.current).some((id) => !(id in next))) setFinished((n) => n + 1)
-      setActive(next)
+      if (Object.keys(jobsRef.current).some((id) => !(id in next))) setFinished((n) => n + 1)
+      setJobs(next)
     } catch {
       /* Server kurz weg -- beim nächsten Durchlauf wieder */
     }
@@ -76,17 +104,16 @@ export function useDownloads(
       if (event.kind === 'download') sync()
       return
     }
-    const hit = Object.entries(activeRef.current).find(([, d]) => d.job === event.job_id)
-    if (!hit) return
-    const [id] = hit
+    const id = event.job_id
+    if (!jobsRef.current[id]) return
     if (event.type === 'job.started') {
-      setActive((a) => (a[id] ? { ...a, [id]: { ...a[id], status: 'running' } } : a))
+      setJobs((a) => (a[id] ? { ...a, [id]: { ...a[id], status: 'running' } } : a))
     } else if (event.type === 'job.progress') {
-      setActive((a) =>
+      setJobs((a) =>
         a[id] ? { ...a, [id]: { ...a[id], status: 'running', progress: event.progress, stage: event.stage } } : a,
       )
     } else {
-      setActive((a) => {
+      setJobs((a) => {
         const { [id]: _drop, ...rest } = a
         return rest
       })
@@ -96,35 +123,27 @@ export function useDownloads(
   }, [event, sync, onError])
 
   const start = useCallback(
-    async (modelId: string, clean = false) => {
-      const job = await api.downloadModel(modelId, clean)
-      setActive((a) => ({
-        ...a,
-        [modelId]: {
-          job: job.id,
-          name: String(job.params.name ?? modelId),
-          status: 'queued',
-          progress: 0,
-          stage: '',
-        },
-      }))
+    async (modelId: string, clean = false, server?: string | null) => {
+      const job = await api.downloadModel(modelId, clean, server)
+      setJobs((a) => ({ ...a, [job.id]: { ...fromJob(job), model: modelId, status: 'queued', progress: 0, stage: '' } }))
     },
     [],
   )
 
-  const cancel = useCallback(async (modelId: string) => {
-    const dl = activeRef.current[modelId]
+  const cancel = useCallback(async (modelId: string, server?: string | null) => {
+    const dl = server === undefined ? activeRef.current[modelId]
+      : Object.values(jobsRef.current).find((d) => d.model === modelId && d.server === server)
     if (!dl) return
     try {
       const res = await api.cancelJob(dl.job)
       if (!res.ok && res.reason) onError(res.reason)
       // Laufender Download: bis zum Ende des Datenblocks "bricht ab …" anzeigen
-      setActive((a) => (a[modelId] ? { ...a, [modelId]: { ...a[modelId], stage: t('bricht ab …', 'cancelling …') } } : a))
+      setJobs((a) => (a[dl.job] ? { ...a, [dl.job]: { ...a[dl.job], stage: t('bricht ab …', 'cancelling …') } } : a))
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e))
     }
     await sync()
   }, [onError, sync])
 
-  return { active, finished, start, cancel, sync }
+  return { active, all, here, finished, start, cancel, sync }
 }

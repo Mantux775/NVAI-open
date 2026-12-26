@@ -4,6 +4,8 @@ import { myVoicesChanged } from './components/myVoices'
 import { api, connectEvents, pageOutdated, ServerGoneError, type Health, type SelectionBrief, type ServerEvent, type StudioChangedEvent, type UpdateInfo } from './api'
 import { GpuChip } from './components/GpuChip'
 import { VramChip } from './components/VramChip'
+import { RemoteIdle } from './components/RemoteAuto'
+import { remoteChanged, useRemoteLink } from './components/RemoteGpu'
 import { useGpusChanged } from './components/GpuPicker'
 import { cardShort, SwitchOverlay } from './components/CardChange'
 import { ReportDialog } from './components/ReportDialog'
@@ -126,8 +128,9 @@ export function App() {
   const [versions, setVersions] = useState<{ version: string; comfyui: string | null; ui?: { vhs?: boolean } } | null>(null)
   // VHS ist seit 0.5.42 ausgeblendet; der Server schaltet den Reiter über <Daten>/ui.json wieder ein
   const showVhs = !!versions?.ui?.vhs
-  const downloads = useDownloads(events, setNotice)
-  const dlList = Object.entries(downloads.active)
+  const downloads = useDownloads(events, setNotice, health?.remote?.id ?? null)
+  const dlList = downloads.all
+  useRemoteLink(() => setTab('models'))
 
   // Der Server ist weg (Neustart, Update, Absturz) bzw. liefert danach eine neue Oberfläche aus (seit 1.9.16)
   const [offline, setOffline] = useState(false)
@@ -199,6 +202,7 @@ export function App() {
       } else if (e.type === 'assets.changed') setAssetsVersion((v) => v + 1)
       else if (e.type === 'voices.changed') myVoicesChanged()
       else if (e.type === 'models.changed') setModelsVersion((v) => v + 1)
+      else if (e.type === 'remote.changed') remoteChanged()
       else if (e.type !== 'ping') passEvent(e)
     }, () => {
       // Wieder verbunden: Was dazwischen geschah, kam nicht an. Alles einmal neu holen; das Studio holt dazu nach, was es
@@ -212,7 +216,7 @@ export function App() {
       api.version().then(setVersions).catch(() => {})
       pageOutdated().then(setOutdated).catch(() => {})
       window.dispatchEvent(new Event('nvai-reconnected'))
-    })
+    }, syncJobs)
   }, [refreshHealth, refreshRounds])
 
   // Abgleich mit der Auftragsliste des Servers: beim Laden (laufende Aufträge von vorher, auch von Claude per MCP) und
@@ -309,7 +313,7 @@ export function App() {
   const totalGb = health?.gpu ? health.gpu.vram_total_mb / 1024 : 0
   const vram = health?.gpu ? `${freeMb != null ? decimal(usedGb.toFixed(1)) : '–'} / ${totalGb.toFixed(0)} GB` : '–'
   const vramPct = totalGb > 0 ? Math.min(100, (usedGb / totalGb) * 100) : 0
-  const multiGpu = (health?.gpus?.length ?? 0) > 1
+  const multiGpu = !health?.remote && (health?.gpus?.length ?? 0) > 1  // rechnet eine Remote-GPU, zeigt die Kopfzeile nur sie
   const cardDue = health?.card_setup && health.card_setup.kind !== 'new' && !health.card_setup.later ? health.card_setup : null
   const loaded = [
     ...(health?.vram_loaded ?? []),
@@ -405,7 +409,7 @@ export function App() {
           <JobsChip open={dockOpen} pinned={dockPinned} onToggle={(shown) => { setDockOpen(!shown); setDockPinned(!shown) }} />
           {cardDue ? (
             <button type="button" className="cpu-mode" onClick={() => setSetupOpen(true)} title={cardDue.text}>⚠ {cardShort(cardDue)}</button>
-          ) : health?.cpu_mode && <CpuModeChip mode={health.cpu_mode} vulkan={!!health.vulkan_engine} audio={!!health.vulkan_audio} />}
+          ) : health?.cpu_mode && !health.remote && <CpuModeChip mode={health.cpu_mode} vulkan={!!health.vulkan_engine} audio={!!health.vulkan_audio} />}
           <span className={health?.comfy_running ? 'dot ok' : 'dot off'} />
 
           {/* Was liegt im VRAM? Wichtiger als der GPU-Name, deshalb zuerst. */}
@@ -418,7 +422,7 @@ export function App() {
             ))
           ) : (
             // Eine Karte: Balken und Belegung; ein Klick wählt den Rechenweg (ComfyUI oder stable-diffusion.cpp)
-            <VramChip name={health?.gpu?.name} label={vram} pct={vramPct} engine={health?.engine}
+            <VramChip name={health?.gpu?.name} label={vram} pct={vramPct} engine={health?.engine} remote={health?.remote}
               onChanged={refreshHealth} onSetup={() => setSetupOpen(true)} setupDue={setupDue}
               card={health?.card_setup} onSwitching={() => setSwitching(true)} />
           )}
@@ -522,6 +526,8 @@ export function App() {
         </div>
       )}
 
+      <RemoteIdle />
+
       {notice && (
         <div
           className="topnotice"
@@ -535,17 +541,17 @@ export function App() {
       {/* Downloads auf jeder Seite: Name, Balken, Prozent, was gerade geladen wird. */}
       {dlList.length > 0 && (
         <div className="dlbar" role="status" aria-live="polite">
-          {dlList.map(([id, d]) => {
+          {dlList.map((d) => {
             const pct = Math.round(d.progress * 100)
             return (
-              <span key={id} className="dl-row">
+              <span key={d.job} className="dl-row">
                 <button
                   className="dl-item"
                   onClick={() => setTab('models')}
                   title={t('Zur Modellverwaltung', 'Go to model management')}
                 >
                   <span className="dl-icon">⬇</span>
-                  <span className="dl-name">{d.name}</span>
+                  <span className="dl-name">{d.server ? t(`${d.name} (Remote-GPU)`, `${d.name} (remote GPU)`) : d.name}</span>
                   <span className="dl-track">
                     <span className="dl-fill" style={{ width: `${d.status === 'queued' ? 0 : pct}%` }} />
                   </span>
@@ -554,7 +560,7 @@ export function App() {
                 </button>
                 <button
                   className="dl-cancel"
-                  onClick={() => downloads.cancel(id)}
+                  onClick={() => downloads.cancel(d.model, d.server)}
                   title={t('Download abbrechen (fertige Dateien bleiben, „Fortsetzen“ lädt den Rest)',
                     'Cancel download (finished files stay; “Resume” downloads the rest)')}
                   aria-label={t(`${d.name}: Download abbrechen`, `${d.name}: cancel download`)}

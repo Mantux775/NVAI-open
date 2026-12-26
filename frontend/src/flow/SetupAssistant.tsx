@@ -9,6 +9,7 @@ import { CardChangeBox } from '../components/CardChange'
 import { GpuPicker, useGpusChanged } from '../components/GpuPicker'
 import { fmtDuration } from '../components/HardwareInfo'
 import { hfGuideUrl } from '../components/GatedNotice'
+import { openRemote, useRemoteActive } from '../components/RemoteGpu'
 import type { Downloads } from '../downloads'
 import { t } from '../i18n'
 import { downloadSeconds, fmtGb, fmtSpan } from './time'
@@ -37,6 +38,8 @@ export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, 
   const [data, setData] = useState<SetupData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [step, setStep] = useState<Step>('check')
+  // Rechnet gerade eine Remote-GPU (seit 1.12.0), richtet der Assistent trotzdem diesen PC ein: Downloads und Wahl gelten hier
+  const server = useRemoteActive()
   const [mode, setMode] = useState<'auto' | 'expert'>('auto')
   const [tasks, setTasks] = useState<string[]>([])
   const [choice, setChoice] = useState<Record<string, string>>({})
@@ -117,10 +120,10 @@ export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, 
     const m = modelOf(x)
     if (m) unique.set(m.id, m)
   }
-  const toLoad = [...unique.values()].filter((m) => !m.installed && !downloads.active[m.id])
+  const toLoad = [...unique.values()].filter((m) => !m.installed && !downloads.here[m.id])
   const gated = toLoad.filter((m) => m.gated.length > 0)
   const upgrades = data?.plan.upgrades ?? []
-  const newExtras = upgrades.filter((u) => !u.ready && !noUpgrade.includes(u.id) && !downloads.active[u.id])
+  const newExtras = upgrades.filter((u) => !u.ready && !noUpgrade.includes(u.id) && !downloads.here[u.id])
   const gb = toLoad.reduce((s, m) => s + missingGb(m), 0) + newExtras.reduce((s, u) => s + u.size_gb, 0)
   const free = data?.analysis?.models_drive.free_gb ?? null
   const a = data?.analysis
@@ -131,8 +134,8 @@ export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, 
     setBusy(true)
     setError(null)
     try {
-      for (const m of toLoad.filter((x) => x.gated.length === 0)) await downloads.start(m.id)
-      for (const u of newExtras) await downloads.start(u.id)
+      for (const m of toLoad.filter((x) => x.gated.length === 0)) await downloads.start(m.id, false, null)
+      for (const u of newExtras) await downloads.start(u.id, false, null)
       // Aktive Modelle setzen; ein noch ladendes wird aktiv, sobald es da ist (registry.get_active_model)
       const set = new Set<string>()
       for (const x of chosen) {
@@ -141,7 +144,7 @@ export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, 
         if (!kind || !m || set.has(kind)) continue
         if (x.task === 'start_images' && tasks.includes('image')) continue
         set.add(kind)
-        await api.setActiveModel(m.id)
+        await api.setActiveModel(m.id, true)
       }
       await api.setupSave(mode, tasks)
       saved.current = true
@@ -202,7 +205,7 @@ export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, 
   const taskRow = (x: SetupTask) => {
     const on = tasks.includes(x.task)
     const m = modelOf(x)
-    const dl = m ? downloads.active[m.id] : undefined
+    const dl = m ? downloads.here[m.id] : undefined
     const all = x.model ? [x.model, ...(x.alternatives ?? [])] : []
     return (
       <div key={x.task} className={`setup-task${on ? '' : ' off'}`}>
@@ -236,7 +239,7 @@ export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, 
   }
 
   const upgradeRow = (u: SetupUpgrade) => {
-    const dl = downloads.active[u.id]
+    const dl = downloads.here[u.id]
     const on = u.ready || !noUpgrade.includes(u.id)
     return (
       <div key={u.id} className={`setup-task${on ? '' : ' off'}`}>
@@ -282,6 +285,13 @@ export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, 
           ))}
         </div>}
 
+        {server && !askCard && (
+          <p className="hint small" style={{ margin: 0 }}>
+            {t(`Gerade rechnet „${server.name}“. Dieser Assistent richtet deinen PC ein, den Server richtest du in seinem eigenen Bereich ein.`,
+              `“${server.name}” is computing right now. This assistant sets up your PC; you set up the server in its own section.`)}{' '}
+            <button type="button" className="link-btn small" onClick={() => { close.current(); openRemote() }}>{t('Zur Remote-GPU', 'Go to the remote GPU')}</button>
+          </p>
+        )}
         {!data && !error && !askCard && <p className="muted">{t('Prüfe den Rechner und messe das Laufwerk der Modelle …', 'Checking the computer and measuring the model drive …')}</p>}
         {error && <p className="error small">{error}</p>}
 
@@ -348,12 +358,17 @@ export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, 
         {data && step === 'done' && (
           <>
             <p style={{ margin: 0 }}>
-              {Object.keys(downloads.active).length > 0
+              {Object.keys(downloads.here).length > 0
                 ? t('Eingerichtet. Die Modelle laden im Hintergrund (Leiste oben); sobald sie da sind, sind sie ausgewählt.',
                   'Set up. The models download in the background (bar at the top); once they are there, they are selected.')
                 : t('Eingerichtet: Die Modelle für deine Aufgaben sind ausgewählt.', 'Set up: the models for your tasks are selected.')}
             </p>
-            {imageModel && (
+            {imageModel && server && (
+              <p className="muted small" style={{ margin: 0 }}>
+                {t('Den kurzen Testlauf gibt es, wenn dieser PC rechnet: oben in der Speicheranzeige „Dieser PC“ wählen.',
+                  'The short test run is available when this PC computes: choose “This PC” in the memory display at the top.')}</p>
+            )}
+            {imageModel && !server && (
               <div className="setup-test">
                 <span>
                   <b>{t('Kurzer Testlauf', 'Short test run')}</b>{' '}

@@ -14,6 +14,8 @@ from typing import Any, Callable, Iterator, TypeVar
 
 F = TypeVar("F", bound=Callable[..., Any])
 _store: ContextVar[dict[Any, Any] | None] = ContextVar("nvai_memo", default=None)
+# Wofür die Antwort gilt: dieser PC oder eine Remote-GPU (remote.py setzt es), beides kann in einem Aufruf vorkommen
+context: Callable[[], Any] = lambda: None
 
 
 @contextlib.contextmanager
@@ -43,6 +45,7 @@ def value(key: Any, make: Callable[[], Any]) -> Any:
     store = _store.get()
     if store is None:
         return make()
+    key = (key, context())
     if key not in store:
         store[key] = make()
     return store[key]

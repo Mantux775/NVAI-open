@@ -8,6 +8,7 @@ import { api, type CardSetup, type HardwareDevice, type HardwareInfo } from '../
 import { CardChangeBox } from './CardChange'
 import { EngineChoice, engineShort, useEngine } from './EngineChoice'
 import { GpuPicker, useGpusChanged } from './GpuPicker'
+import { useRemoteActive } from './RemoteGpu'
 import { decimal, t } from '../i18n'
 
 let cache: Promise<HardwareInfo | null> | null = null
@@ -63,6 +64,9 @@ const TASK: Record<string, string> = {
   upscale_5s: t('je 5-s-Video', 'per 5 s video'),
 }
 
+/** „je Bild (1024²)“ zu einer Aufgabe aus den Schätzungen */
+export const taskText = (task: string) => TASK[task] ?? ''
+
 function pathText(path: string | null, d: HardwareDevice): string {
   if (path === 'fp4') return t('RTX 50 mit FP4-Einheiten: Die NVFP4-Fassungen sind hier am schnellsten und deshalb empfohlen.',
     'RTX 50 with FP4 units: the NVFP4 versions are fastest here and therefore recommended.')
@@ -91,11 +95,12 @@ export function HardwareSection({ card, onSwitching, onSetup }: {
 }) {
   const hw = useHardware()
   const [engine] = useEngine()
+  const remote = useRemoteActive()
   const [open, setOpen] = useState(false)
   if (!hw) return null
   const d = hw.device
   const summary = d.name
-    ? [d.name.replace(/^NVIDIA GeForce |^NVIDIA |^AMD /, ''), d.vram_gb ? `${Math.round(d.vram_gb)} GB` : '', d.arch ?? '', engineShort(engine)].filter(Boolean).join(' · ')
+    ? [remote ? 'Remote' : '', d.name.replace(/^NVIDIA GeForce |^NVIDIA |^AMD /, ''), d.vram_gb ? `${Math.round(d.vram_gb)} GB` : '', d.arch ?? '', engineShort(engine)].filter(Boolean).join(' · ')
     : t('keine Grafikkarte erkannt', 'no graphics card detected')
   const isRef = d.catalog_id === 'rtx-5060-ti-16'
   return (
@@ -108,7 +113,7 @@ export function HardwareSection({ card, onSwitching, onSetup }: {
       {card && <CardChangeBox card={card} onSwitching={() => onSwitching?.()} onAssistant={onSetup} />}
       {open && (
         <div className="folder-body small">
-          <GpuPicker onSwitching={() => onSwitching?.()} />
+          {!remote && <GpuPicker onSwitching={() => onSwitching?.()} />}
           {/* Rechenweg (seit 0.5.35): ComfyUI oder stable-diffusion.cpp über CUDA/Vulkan, nur was hier läuft */}
           <EngineChoice />
           <p>{d.name
@@ -144,11 +149,13 @@ export function EstimateBadge({ id }: { id: string }) {
 /** Unter der Modellwahl beim Generieren: „Auf deiner Karte ≈ 30 s je Bild (1024²)“ */
 export function ModelEstimate({ id }: { id?: string | null }) {
   const hw = useHardware()
+  const remote = useRemoteActive()
   const e = id ? hw?.estimates[id] : undefined
   if (!e) return null
   return (
     <p className="model-estimate muted small">
-      {e.measured ? t('Auf deiner Karte gemessen', 'Measured on your card') : e.rough ? t('Auf deiner Karte grob geschätzt', 'Rough estimate for your card') : t('Auf deiner Karte geschätzt', 'Estimated on your card')}: {fmtDuration(e.seconds)} {TASK[e.task] ?? ''}
+      {remote ? (e.measured ? t(`Auf der Remote-GPU „${remote.name}“ gemessen`, `Measured on the remote GPU “${remote.name}”`) : t(`Für die Remote-GPU „${remote.name}“ geschätzt`, `Estimated for the remote GPU “${remote.name}”`))
+        : e.measured ? t('Auf deiner Karte gemessen', 'Measured on your card') : e.rough ? t('Auf deiner Karte grob geschätzt', 'Rough estimate for your card') : t('Auf deiner Karte geschätzt', 'Estimated on your card')}: {fmtDuration(e.seconds)} {TASK[e.task] ?? ''}
     </p>
   )
 }

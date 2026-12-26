@@ -14,7 +14,7 @@ function agreeButton(repo: string): string {
 }
 
 /** Zum Token-Feld über der Modellliste springen (HfToken). */
-function focusTokenField() {
+export function focusTokenField() {
   const box = document.querySelector('.hf-token')
   box?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   box?.querySelector('input')?.focus({ preventScroll: true })

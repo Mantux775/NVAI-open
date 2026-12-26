@@ -244,7 +244,7 @@ export function EngineChoice({ onChanged }: { onChanged?: () => void }) {
     setBusy(true)
     setErr(null)
     try {
-      for (const id of ids) await api.downloadModel(id)
+      for (const id of ids) await api.downloadModel(id, false, null) // tela rechnet nur auf diesem PC
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
     } finally {

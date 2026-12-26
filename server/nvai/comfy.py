@@ -23,7 +23,7 @@ import websockets
 
 from urllib.parse import urlparse
 
-from . import cleanup, config, gpu, logtail
+from . import cleanup, config, gpu, logtail, remote
 from .i18n import t
 
 ProgressCb = Callable[[float, str], None]
@@ -202,6 +202,8 @@ def installed_version() -> str | None:
 class Backend:
     """Ein ComfyUI-Prozess: Start, Status, Speicher freigeben, Abbrechen. Alle Adressen mit /api davor: Ohne den Zusatz
     kündigt ComfyUI sie seit 0.50 ab („will be removed“), mit ihm gehen sie in alten und neuen Fassungen (/ws bleibt ohne)."""
+
+    remote = False  # True: remote_backend.RemoteBackend, ComfyUI auf einer Remote-GPU
 
     def __init__(self, key: str, url: str, role: str) -> None:
         self.key = key
@@ -410,72 +412,91 @@ class Backend:
             return False
 
 
-MAIN = Backend("main", config.COMFY_URL, "image")
+LOCAL = Backend("main", config.COMFY_URL, "image")
 TEXT = Backend("text", config.COMFY_TEXT_URL, "text")
+_far: Backend | None = None  # ComfyUI der aktiven Remote-GPU (setzt remote_backend.activate)
+
+
+def main() -> Backend:
+    """Das ComfyUI, das Bilder, Videos und Ton rechnet: auf diesem PC oder auf der aktiven Remote-GPU (seit 1.12.0). Was
+    immer hier rechnet (remote.here: Sprache, 3D, Training, Bereich „Audio“ …), bekommt das auf diesem PC."""
+    return _far if _far is not None and getattr(_far, "server_id", None) == remote.active_id() else LOCAL
+
+
+def __getattr__(name: str) -> Any:
+    if name == "MAIN":  # comfy.MAIN: überall sonst im Server, je Auftrag neu bestimmt
+        return main()
+    raise AttributeError(name)
+
+
+def set_remote(backend: Backend | None) -> None:
+    global _far
+    _far = backend
+
 
 
 def text_backend() -> Backend:
     """Wohin Textjobs (Upsampler) gehen: das eigene ComfyUI fuer Sprachmodelle, falls
     eingerichtet, sonst dasselbe wie fuer Bilder."""
-    return TEXT if gpu.separate_text_backend() else MAIN
+    return TEXT if gpu.separate_text_backend() else main()
 
 
 # Die bisherige Schnittstelle (ein ComfyUI) -- zeigt auf das Bild-Backend.
-LOG_PATH = MAIN.log_path
+LOG_PATH = LOCAL.log_path
 
 
 async def is_running(timeout: float = 2.0) -> bool:
-    return await MAIN.is_running(timeout)
+    return await main().is_running(timeout)
 
 
 async def system_stats(timeout: float = 5.0) -> dict[str, Any] | None:
-    return await MAIN.system_stats(timeout)
+    return await main().system_stats(timeout)
 
 
 def start() -> subprocess.Popen:
-    return MAIN.start()
+    return main().start()
 
 
 def log_tail(lines: int = 40) -> str:
-    return MAIN.log_tail(lines)
+    return main().log_tail(lines)
 
 
 def stop() -> None:
-    """Beendet alle ComfyUI-Prozesse von NVAI-open."""
-    MAIN.stop()
+    """Beendet alle ComfyUI-Prozesse von NVAI-open auf diesem PC."""
+    LOCAL.stop()
     TEXT.stop()
 
 
 async def wait_until_ready(timeout: float = 180.0) -> bool:
-    return await MAIN.wait_until_ready(timeout)
+    return await main().wait_until_ready(timeout)
 
 
 def set_loaded_model(name: str | None) -> None:
-    MAIN.loaded = name
+    main().loaded = name
     if name:
-        MAIN.ran.add(name)
+        main().ran.add(name)
 
 
 def loaded_model() -> str | None:
-    return MAIN.loaded
+    return main().loaded
 
 
 async def free_memory() -> None:
     """Gibt den VRAM aller laufenden ComfyUI frei."""
-    await MAIN.free_memory()
+    await main().free_memory()
     if await TEXT.is_running(timeout=1.0):
         await TEXT.free_memory()
 
 
 async def interrupt() -> bool:
-    return await MAIN.interrupt()
+    return await main().interrupt()
 
 
 async def list_checkpoints() -> list[str]:
     """Fragt ComfyUI, welche Checkpoints es tatsaechlich sieht."""
     try:
         async with httpx.AsyncClient(timeout=10.0) as c:
-            r = await c.get(f"{config.COMFY_URL}/api/object_info/CheckpointLoaderSimple")
+            r = await c.get(f"{main().url}/api/object_info/CheckpointLoaderSimple")
             r.raise_for_status()
             info = r.json()["CheckpointLoaderSimple"]["input"]["required"]["ckpt_name"][0]
             return list(info)
@@ -525,15 +546,26 @@ async def run_workflow(
     landen in `masters` (in derselben Reihenfolge wie die Videos)."""
     # Für vram_guard (seit 1.9.11): Ohne Modellnamen (Pfade, die set_loaded_model(None) setzen) zählt der Lauf als
     # „anderes Modell“
-    MAIN.ran.add(MAIN.loaded or "?")
+    main().ran.add(main().loaded or "?")
     graph = _fresh_outputs(workflow)
     await share_ltx_times(graph)
-    files, _ = await _execute(graph, on_progress, timeout, MAIN.url)
-    paths = await _collect([f for f in files if not f.get("master")])
-    extra = [f for f in files if f.get("master")]
-    if extra and masters is not None:
-        # verschieben statt kopieren: ein Master hat bei 1080p einige hundert MB
-        masters.extend(await _collect(extra, move=True))
+    backend = main()
+    if backend.remote:
+        if on_progress:
+            on_progress(0.0, t("überträgt die Eingaben", "transferring the inputs"))
+        await backend.push_inputs(graph)
+    try:
+        files, _ = await _execute(graph, on_progress, timeout, backend.url, backend if backend.remote else None)
+        if backend.remote and on_progress:
+            on_progress(0.99, t("holt das Ergebnis vom Server", "fetching the result from the server"))
+        paths = await _collect([f for f in files if not f.get("master")])
+        extra = [f for f in files if f.get("master")]
+        if extra and masters is not None:
+            # verschieben statt kopieren: ein Master hat bei 1080p einige hundert MB
+            masters.extend(await _collect(extra, move=True))
+    finally:
+        if backend.remote:
+            await asyncio.shield(backend.tidy())
     return paths
 
 
@@ -570,12 +602,12 @@ _nodes_seen: set[str] = set()
 
 async def has_node(name: str) -> bool:
     """Kennt das laufende ComfyUI diesen Knoten? Eigene Knoten (comfy_nodes) kommen erst mit einem Neustart dazu."""
-    key = f"{MAIN.url}|{name}"
+    key = f"{main().url}|{name}"
     if key in _nodes_seen:
         return True
     try:
         async with httpx.AsyncClient(timeout=5.0) as c:
-            r = await c.get(f"{MAIN.url}/api/object_info/{name}")
+            r = await c.get(f"{main().url}/api/object_info/{name}")
         known = r.status_code == 200 and name in r.json()
     except (httpx.HTTPError, ValueError):
         return False
@@ -591,7 +623,11 @@ async def run_text_workflow(workflow: dict[str, Any], timeout: float = 600.0) ->
     await backend.ensure()
     backend.loaded = "Prompt-Upsampler"
     backend.ran.add("Prompt-Upsampler")
-    _, texts = await _execute(workflow, None, timeout, backend.url)
+    if backend.remote:
+        await backend.push_inputs(workflow)
+    _, texts = await _execute(workflow, None, timeout, backend.url, backend if backend.remote else None)
+    if backend.remote:
+        await backend.tidy()
     return texts
 
 
@@ -662,9 +698,11 @@ async def _execute(
     on_progress: ProgressCb | None,
     timeout: float,
     base_url: str,
+    backend: Backend | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Gemeinsamer Kern: Graph abschicken, Websocket mitlesen, Datei- und Textausgaben
-    einsammeln."""
+    einsammeln. backend: Remote-GPU; reißt die Verbindung zu ihr ab, rechnet sie weiter, und nach dem Wiederverbinden geht
+    es dort weiter, wo der Lauf dann steht."""
     client_id = uuid.uuid4().hex
     ws_url = base_url.replace("http://", "ws://").replace("https://", "wss://")
 
@@ -683,19 +721,25 @@ async def _execute(
     # ping_timeout (seit 9.12.2026): Mit den Vorgaben (Ping alle 20 s, 20 s Wartezeit) brach ein Bildauftrag nach 51 s mit
     # „1011 keepalive ping timeout“ ab, während ComfyUI kurz nicht antwortete; ComfyUI rechnete dabei weiter. Die
     # Gesamtzeit begrenzt `timeout` unten, ein beendetes ComfyUI schließt die Verbindung ohnehin.
-    async with websockets.connect(f"{ws_url}/ws?clientId={client_id}", max_size=None, ping_timeout=300) as ws:
-        async with httpx.AsyncClient(timeout=60.0) as http:
-            r = await http.post(
-                f"{base_url}/api/prompt", json={"prompt": workflow, "client_id": client_id}
-            )
-            if r.status_code != 200:
-                raise RuntimeError(_rejected(r.text))
-            prompt_id = r.json()["prompt_id"]
+    prompt_id = ""
+    outputs: list[dict[str, Any]] = []
+    texts: list[str] = []
+    loop = asyncio.get_running_loop()
+    deadline = _Deadline(timeout, loop.time())
 
-        outputs: list[dict[str, Any]] = []
-        texts: list[str] = []
-        loop = asyncio.get_running_loop()
-        deadline = _Deadline(timeout, loop.time())
+    async def watch(ws: Any) -> None:
+        nonlocal prompt_id, last_idx
+        if prompt_id:  # nach einem Abriss wieder da: Ist der Lauf inzwischen fertig?
+            if await _over(prompt_id, base_url):
+                return
+        else:
+            async with httpx.AsyncClient(timeout=60.0) as http:
+                r = await http.post(
+                    f"{base_url}/api/prompt", json={"prompt": workflow, "client_id": client_id}
+                )
+                if r.status_code != 200:
+                    raise RuntimeError(_rejected(r.text))
+                prompt_id = r.json()["prompt_id"]
         try:
             while True:
                 wait = deadline.wait(loop.time())
@@ -750,12 +794,44 @@ async def _execute(
             await _drop_prompt(base_url, prompt_id)  # auch ein noch wartender Lauf soll nicht spaeter rechnen
             raise
 
+    while True:
+        try:
+            async with websockets.connect(f"{ws_url}/ws?clientId={client_id}", max_size=None,
+                                          ping_timeout=60 if backend else 300) as ws:
+                await watch(ws)
+            break
+        except (websockets.ConnectionClosed, httpx.TransportError, OSError) as exc:
+            if backend is None or not prompt_id:
+                raise
+            if on_progress:
+                on_progress(last_idx / stages, t("Verbindung unterbrochen, der Server rechnet weiter",
+                                                 "connection interrupted, the server keeps computing"))
+            if not await backend.recover():
+                await backend.pull_log()
+                raise RuntimeError(t(
+                    "Die Verbindung zur Remote-GPU ist abgerissen und kam nicht wieder, oder ComfyUI ist dort beendet.",
+                    "The connection to the remote GPU was lost and did not come back, or ComfyUI has ended there.")) from exc
+            outputs.clear()  # nach dem Wiederverbinden zählt der ganze Verlauf des Laufs
+            texts.clear()
+
     # Fallback, falls die WS-Nachricht verpasst wurde -- oder ComfyUI die Ausgabe aus
     # seinem Cache nahm und deshalb gar kein "executed" schickte.
     if not outputs and not texts:
         outputs, texts = await _outputs_from_history(prompt_id, base_url)
 
     return outputs, texts
+
+
+async def _over(prompt_id: str, base_url: str) -> bool:
+    """Ist der Lauf auf der Remote-GPU fertig? Ein Fehler von dort wird hier zum Fehler des Auftrags."""
+    async with httpx.AsyncClient(timeout=30.0) as c:
+        hist = (await c.get(f"{base_url}/api/history/{prompt_id}")).json().get(prompt_id)
+    if not hist:
+        return False
+    for kind, data in (hist.get("status") or {}).get("messages") or []:
+        if kind == "execution_error":
+            raise RuntimeError(_explain(data.get("exception_message", t("ComfyUI-Fehler", "ComfyUI error"))))
+    return True
 
 
 async def _drop_prompt(base_url: str, prompt_id: str) -> None:
@@ -808,6 +884,11 @@ async def _outputs_from_history(prompt_id: str, base_url: str) -> tuple[list[dic
 async def _collect(images: list[dict[str, Any]], move: bool = False) -> list[Path]:
     """Holt die Dateien aus ComfyUI und legt sie in data/assets/ ab (mit move verschoben statt kopiert)."""
     config.ensure_dirs()
+    if main().remote:
+        wanted = [(img, cleanup.expect(config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_{img['filename']}")) for img in images
+                  if img.get("type") != "temp"]
+        await main().fetch(wanted)
+        return [dest for _, dest in wanted]
     _clean_output()
     paths: list[Path] = []
     async with httpx.AsyncClient(timeout=120.0) as c:

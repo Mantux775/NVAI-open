@@ -3623,16 +3623,16 @@ def _conform_targets(p: dict[str, Any]) -> dict[str, tuple[int, str]]:
 
 def _speaks(s: dict[str, Any]) -> bool:
     """Eine Videoszene, die den Satz einer Sprecher-Szene als Ton nimmt (params.audio_from, seit 0.5.24). Nur mit
-    LTX-2.5: Nach dem Wechsel auf ein anderes Modell bleibt die Angabe stehen, wirkt aber nicht (_job_request), und der
-    Satz kommt beim Übernehmen wieder als eigener Clip auf die Spur „Stimme“."""
+    LTX-2.5 und LongCat (_hears): Nach dem Wechsel auf ein anderes Modell bleibt die Angabe stehen, wirkt aber nicht
+    (_job_request), und der Satz kommt beim Übernehmen wieder als eigener Clip auf die Spur „Stimme“."""
     return (s["lane"] == "video" and s.get("kind") == "video" and bool((s.get("params") or {}).get("audio_from"))
-            and _ltx25(_known_model(s.get("model_id"), "video")))
+            and _hears(_known_model(s.get("model_id"), "video")))
 
 
 def _own_sound(s: dict[str, Any]) -> bool:
-    """Eine Videoszene mit vorgegebenem Ton (params.audio_asset_id, etwa ein abgenommener Satz; nur LTX-2.5)."""
+    """Eine Videoszene mit vorgegebenem Ton (params.audio_asset_id, etwa ein abgenommener Satz; LTX-2.5 und LongCat)."""
     return (s["lane"] == "video" and s.get("kind") == "video" and bool((s.get("params") or {}).get("audio_asset_id"))
-            and not _speaks(s) and not _sings(s) and _ltx25(_known_model(s.get("model_id"), "video")))
+            and not _speaks(s) and not _sings(s) and _hears(_known_model(s.get("model_id"), "video")))
 
 
 def _own_sound_s(p: dict[str, Any], s: dict[str, Any]) -> float:
@@ -5135,10 +5135,16 @@ def _ltx25(model_id: str | None) -> bool:
     return entry is not None and entry.get("family") == "ltx25"
 
 
+def _hears(model_id: str | None) -> bool:
+    """Nimmt das Videomodell einen vorgegebenen Ton, dem Bild und Lippen folgen (features.audio_input: LTX-2.5, LongCat)?"""
+    entry = registry.get_entry(model_id) if model_id else None
+    return entry is not None and bool((entry.get("features") or {}).get("audio_input"))
+
+
 def _dependencies(p: dict[str, Any], s: dict[str, Any]) -> list[str]:
     """Szenen, auf deren Take diese wartet: die Vorlage eines Anschlusses (Video), die Szene, deren Stimme eine
     Sprecher-Szene übernimmt (params.voice_from, seit 0.5.21, auch über ihre Figur) und die Sprecher-Szene, deren Satz
-    eine Videoszene spricht (params.audio_from, seit 0.5.24, nur mit LTX-2.5)."""
+    eine Videoszene spricht (params.audio_from, seit 0.5.24, nur mit LTX-2.5 und LongCat)."""
     if s["lane"] == "voice":
         source = _voice_settings(p, s).get("voice_from")
         return [source] if source else []
@@ -5209,12 +5215,23 @@ def _scene_frames(secs: float, entry: dict[str, Any] | None, feats: dict[str, An
     return fps, min(highest, max(int(feats.get("min_frames") or 9), frames))
 
 
+def _speaking_line(s: dict[str, Any]) -> str:
+    """Der Prompt für eine Videoszene ohne Text, wenn ihr Modell nur eine Aufnahme sprechen lässt (LongCat): Foto und
+    Aufnahme reichen dort, wie unter „Generieren“. Sonst leer."""
+    if s["lane"] != "video" or s.get("kind") == "image":
+        return ""
+    entry = registry.get_entry(_known_model(s.get("model_id"), "video") or "")
+    return str((registry.features_for(entry) if entry else {}).get("speaking_prompt") or "")
+
+
 def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tuple[str, dict[str, Any]]:
     """Die Anfrage, wie sie auch /api/generate/* bekäme (dieselbe Prüfung durch das Schema). `dry` (Schätzung, seit
     0.5.42): nichts anlegen, das letzte Bild einer Vorlage nur als vorhanden annehmen."""
     params = dict(s.get("params") or {})
     if not s.get("prompt", "").strip():
-        raise StudioError(t("Die Szene hat noch keinen Prompt.", "The scene has no prompt yet."))
+        s = {**s, "prompt": _speaking_line(s)}
+        if not s["prompt"]:
+            raise StudioError(t("Die Szene hat noch keinen Prompt.", "The scene has no prompt yet."))
     secs = seconds(s["duration"])
     if s["lane"] == "voice":
         return "tts", _voice_request(p, s, params)
@@ -5315,6 +5332,12 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
         extra["audio_pad"] = True
     elif _own_sound(s):
         extra["audio_pad"] = True  # ebenso bei einem vorgegebenen Ton (seit 1.10.0)
+    elif feats.get("needs_sound"):
+        raise StudioError(t(
+            f"„{entry['name']}“ bewegt den Mund zu einer Aufnahme: Bitte dieser Szene unter „Vorlagen und Ton“ einen Satz der "
+            "Sprecherstimme oder eine Aufnahme geben, oder für Szenen ohne Sprache LTX-2.5 wählen.",
+            f"“{registry.display_name(entry)}” moves the mouth to a recording: please give this scene a line of the narrator voice "
+            "or a recording under “References and sound”, or choose LTX-2.5 for scenes without speech."))
     image_id = params.get("image_asset_id")
     chain_id = None
     sings = _sings(s)

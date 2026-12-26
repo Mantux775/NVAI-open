@@ -898,6 +898,8 @@ class ModelInfo(BaseModel):
     description: str = ""
     pros: list[str] = []
     cons: list[str] = []
+    # Name der Remote-GPU, auf der dieses Modell gerade rechnet (seit 1.12.0); leer = dieser PC. installed meint dann sie.
+    remote: str = ""
     installed: bool = False
     partially_installed: bool = False
     disk_gb: float = 0
@@ -976,6 +978,8 @@ class LoraUploadResult(BaseModel):
 
 class DownloadRequest(BaseModel):
     model_id: str | None = Field(None, description="Eintrag aus dem Katalog")
+    server_id: str | None = Field(None, description="Remote-GPU, auf die geladen wird, auch wenn gerade dieser PC rechnet "
+                                                    "(seit 1.12.0). Leer = der Rechner, der gerade rechnet")
     repo: str | None = Field(None, description="Freies HF-Repo, falls nicht im Katalog")
     file: str | None = None
     target: str = "checkpoints"

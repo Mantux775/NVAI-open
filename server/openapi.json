@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "x-api-version": 1
  },
  "paths": {
@@ -3757,6 +3757,835 @@
          "additionalProperties": true,
          "type": "object",
          "title": "Response Put Gpus Api Gpus Put"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/remote": {
+   "get": {
+    "summary": "Remote State",
+    "description": "Angemeldete Remote-GPUs (seit 1.12.0, remote.py): servers mit Karte, freiem Platz, Preis und Verbindung, active = die\nKennung der Karte, auf der gerechnet wird (null = dieser PC).",
+    "operationId": "remote_state_api_remote_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Remote State Api Remote Get"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Remote Register",
+    "description": "Gemieteten Linux-Server mit NVIDIA-Karte anmelden: {\"host\", \"port\", \"user\", \"password\", \"price_h\", \"name\"}. host nimmt\nauch den ganzen SSH-Befehl des Anbieters. Das Passwort wird einmal gebraucht, um den Schlüssel von NVAI-open\neinzutragen, und nie gespeichert; ohne Passwort muss der Server den Schlüssel schon kennen (GET /api/remote/key).",
+    "operationId": "remote_register_api_remote_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "type": "object",
+        "title": "Body"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Remote Register Api Remote Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/remote/key": {
+   "get": {
+    "summary": "Remote Key",
+    "description": "Öffentlicher SSH-Schlüssel dieser Installation, für Anbieter, die ihn statt eines Passworts verlangen.",
+    "operationId": "remote_key_api_remote_key_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "type": "object",
+         "title": "Response Remote Key Api Remote Key Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/remote/{server_id}/check": {
+   "post": {
+    "summary": "Remote Check",
+    "description": "Verbinden und Karte, freien Platz und Laufzeit neu lesen. Antwortet er nicht und liegt ein API-Schlüssel vor, sagt der\nAnbieter, ob er eingefroren ist oder einen neuen Port hat.",
+    "operationId": "remote_check_api_remote__server_id__check_post",
+    "parameters": [
+     {
+      "name": "server_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Server Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Remote Check Api Remote  Server Id  Check Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/remote/{server_id}/setup": {
+   "post": {
+    "summary": "Remote Setup Start",
+    "description": "ComfyUI, PyTorch und die Knoten von NVAI-open auf dem Server einrichten (rund 4 GB, unter ~/nvai-remote). Läuft im\nHintergrund; den Stand zeigt GET /api/remote je Server unter installing.",
+    "operationId": "remote_setup_start_api_remote__server_id__setup_post",
+    "parameters": [
+     {
+      "name": "server_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Server Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Remote Setup Start Api Remote  Server Id  Setup Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/remote/{server_id}/auto": {
+   "get": {
+    "summary": "Remote Auto Plan",
+    "description": "Vorschlag für „Alles einrichten“: tasks (je Vorhaben das Modell für die Karte des Servers samt Alternativen, Größe, Lizenz\nund Zeit), suggested (vorgewählt, passt auf die Platte), program_gb und free_gb.",
+    "operationId": "remote_auto_plan_api_remote__server_id__auto_get",
+    "parameters": [
+     {
+      "name": "server_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Server Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Remote Auto Plan Api Remote  Server Id  Auto Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Remote Auto Start",
+    "description": "Alles in einem Zug: ComfyUI und PyTorch auf dem Server, die Modelle {\"models\": [ids]}, Umschalten und ein Probebild\n(„test“: false ohne). Läuft im Hintergrund; Stand in GET /api/remote je Server unter auto. Noch einmal aufgerufen geht es nach\neinem Fehler dort weiter, wo es stehen blieb.",
+    "operationId": "remote_auto_start_api_remote__server_id__auto_post",
+    "parameters": [
+     {
+      "name": "server_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Server Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Remote Auto Start Api Remote  Server Id  Auto Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Remote Auto Stop",
+    "description": "„Alles einrichten“ anhalten; was fertig ist, bleibt auf dem Server. Danach auch: den Hinweis „fertig“ wegräumen.",
+    "operationId": "remote_auto_stop_api_remote__server_id__auto_delete",
+    "parameters": [
+     {
+      "name": "server_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Server Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Remote Auto Stop Api Remote  Server Id  Auto Delete"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/remote/{server_id}/power": {
+   "get": {
+    "summary": "Remote Power State",
+    "description": "Beim Anbieter nachsehen, ob der Server läuft (mit API-Schlüssel), und eine neue Adresse übernehmen.",
+    "operationId": "remote_power_state_api_remote__server_id__power_get",
+    "parameters": [
+     {
+      "name": "server_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Server Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Remote Power State Api Remote  Server Id  Power Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "summary": "Remote Power",
+    "description": "Den Server beim Anbieter starten ({\"on\": true}) oder einfrieren (false), mit dem API-Schlüssel des Nutzers. Ab dem Start\nkostet er wieder den vollen Preis. Nicht, solange dort etwas rechnet.",
+    "operationId": "remote_power_api_remote__server_id__power_put",
+    "parameters": [
+     {
+      "name": "server_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Server Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Remote Power Api Remote  Server Id  Power Put"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/remote/{server_id}/keep": {
+   "post": {
+    "summary": "Remote Keep",
+    "description": "„Noch nicht“: Der Nutzer braucht den Server noch, die Uhr für die Erinnerung und das Einfrieren beginnt neu.",
+    "operationId": "remote_keep_api_remote__server_id__keep_post",
+    "parameters": [
+     {
+      "name": "server_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Server Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Remote Keep Api Remote  Server Id  Keep Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/remote/provider/{provider}/key": {
+   "put": {
+    "summary": "Remote Provider Key",
+    "description": "API-Schlüssel des Anbieters {\"key\": \"…\"} prüfen und verschlüsselt auf diesem PC merken; leer = vergessen. Damit startet und\nfriert NVAI-open den Server von selbst ein. Er geht nur an den Anbieter und steht in keiner Antwort.",
+    "operationId": "remote_provider_key_api_remote_provider__provider__key_put",
+    "parameters": [
+     {
+      "name": "provider",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Provider"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Remote Provider Key Api Remote Provider  Provider  Key Put"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/remote/{server_id}/models": {
+   "get": {
+    "summary": "Remote Model List",
+    "description": "Modelle, die auf dieser Remote-GPU rechnen können: models wie GET /api/models, aber installed, Empfehlung und Größe für\nihre Karte, dazu estimates mit den Zeiten dort. Gilt auch, während dieser PC rechnet.",
+    "operationId": "remote_model_list_api_remote__server_id__models_get",
+    "parameters": [
+     {
+      "name": "server_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Server Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Remote Model List Api Remote  Server Id  Models Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/remote/{server_id}/storage": {
+   "get": {
+    "summary": "Remote Storage",
+    "description": "Platte des Servers in GB: total, used, free, davon models, program (ComfyUI und PyTorch von NVAI-open) und rest, dazu\nmodels, shared und loose mit der Größe je Modell bzw. Datei. Verbindet, wenn nötig.",
+    "operationId": "remote_storage_api_remote__server_id__storage_get",
+    "parameters": [
+     {
+      "name": "server_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Server Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Remote Storage Api Remote  Server Id  Storage Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/remote/{server_id}/models/{model_id}": {
+   "delete": {
+    "summary": "Remote Model Delete",
+    "description": "Ein Modell von der Remote-GPU löschen; Dateien, die ein anderes dort braucht, bleiben.",
+    "operationId": "remote_model_delete_api_remote__server_id__models__model_id__delete",
+    "parameters": [
+     {
+      "name": "server_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Server Id"
+      }
+     },
+     {
+      "name": "model_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Model Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DeleteResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/remote/{server_id}/files/delete": {
+   "post": {
+    "summary": "Remote Files Delete",
+    "description": "Dateien aus loose (GET …/storage) auf dem Server löschen: {\"paths\": [...]}.",
+    "operationId": "remote_files_delete_api_remote__server_id__files_delete_post",
+    "parameters": [
+     {
+      "name": "server_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Server Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": {
+          "type": "number"
+         },
+         "title": "Response Remote Files Delete Api Remote  Server Id  Files Delete Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/remote/active": {
+   "put": {
+    "summary": "Remote Activate",
+    "description": "Wo Bilder, Videos und Musik rechnen: {\"id\": Kennung einer eingerichteten Remote-GPU} oder {\"id\": null} für diesen PC.\nNicht, solange ein Auftrag rechnet.",
+    "operationId": "remote_activate_api_remote_active_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "type": "object",
+        "title": "Body"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Remote Activate Api Remote Active Put"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/remote/{server_id}": {
+   "patch": {
+    "summary": "Remote Update",
+    "description": "Name, Preis, Adresse oder Port ändern (nach dem Einfrieren vergeben manche Anbieter einen neuen Port). Dazu auto_freeze_min\n(von selbst einfrieren nach so vielen Minuten ohne Arbeit, null = aus), auto_start (starten, wenn ein Auftrag dorthin geht) und\nremind (erinnern, wenn dort nichts mehr rechnet).",
+    "operationId": "remote_update_api_remote__server_id__patch",
+    "parameters": [
+     {
+      "name": "server_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Server Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Remote Update Api Remote  Server Id  Patch"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Remote Forget",
+    "description": "Abmelden. clean löscht vorher auf dem Server ~/nvai-remote samt Modellen und trägt den Schlüssel aus; cleaned sagt,\nob das ging. Der Server läuft beim Anbieter weiter und kostet weiter, bis er dort angehalten wird.",
+    "operationId": "remote_forget_api_remote__server_id__delete",
+    "parameters": [
+     {
+      "name": "server_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Server Id"
+      }
+     },
+     {
+      "name": "clean",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": true,
+       "title": "Clean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Remote Forget Api Remote  Server Id  Delete"
         }
        }
       }
@@ -10773,6 +11602,18 @@
       "title": "Model Id",
       "description": "Eintrag aus dem Katalog"
      },
+     "server_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Server Id",
+      "description": "Remote-GPU, auf die geladen wird, auch wenn gerade dieser PC rechnet (seit 1.12.0). Leer = der Rechner, der gerade rechnet"
+     },
      "repo": {
       "anyOf": [
        {
@@ -13310,6 +14151,11 @@
       "type": "array",
       "title": "Cons",
       "default": []
+     },
+     "remote": {
+      "type": "string",
+      "title": "Remote",
+      "default": ""
      },
      "installed": {
       "type": "boolean",

@@ -813,8 +813,7 @@ kbd {
 .engine-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: #ff8a80; }
 .hw-settings .engine-choice { max-width: 560px; margin: 2px 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 
-/* Aufgaben je Karte: ganze Zeilen statt kleiner Kästchen. „läuft hier“ ist kräftig gefüllt,
-   „hierher holen“ ist eine umrandete Schaltfläche -- auf einen Blick unterscheidbar. */
+/* Aufgaben je Karte: ganze Zeilen statt kleiner Kästchen. „läuft hier“ ist grün umrandet, „hierher holen“ grau. */
 .gpu-role-list { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 4px; }
 .gpu-role {
   display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
@@ -822,18 +821,17 @@ kbd {
   background: var(--panel); color: var(--text); font: inherit; cursor: pointer;
 }
 .gpu-role:hover:not(:disabled) { border-color: var(--accent); background: rgba(118, 185, 0, 0.08); }
-.gpu-role.on { background: var(--accent); border-color: var(--accent); color: #0b0e11; cursor: default; }
+/* gewählt: nur umrandet, nicht gefüllt (Nutzer 25.12.2026) */
+.gpu-role.on { background: transparent; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); cursor: default; }
 .gpu-role:disabled { opacity: 1; }
 .gpu-role-mark {
   flex: 0 0 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center;
   justify-content: center; font-weight: 700; border: 2px solid var(--muted);
 }
-.gpu-role.on .gpu-role-mark { background: #0b0e11; color: var(--accent); border-color: #0b0e11; }
+.gpu-role.on .gpu-role-mark { color: var(--accent); border-color: var(--accent); }
 .gpu-role-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .gpu-role-text .small { color: var(--muted); }
-.gpu-role.on .gpu-role-text .small { color: #1f2a10; }
 .gpu-role-state { font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--accent); }
-.gpu-role.on .gpu-role-state { color: #0b0e11; }
 
 /* „Auf welcher Karte rechnen?“ (seit 1.9.15): Zeilen wie die Aufgaben, darunter die Rückfrage vor dem Umstellen */
 .gpu-picker { display: flex; flex-direction: column; gap: 6px; }
@@ -861,6 +859,125 @@ kbd {
 .gpu-cell.on { background: var(--accent); border-color: var(--accent); color: #0b0e11; font-weight: 700; cursor: default; }
 .gpu-cell:disabled { opacity: 1; }
 .gpu-auto { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Remote-GPU (RemoteGpu.tsx, RemoteSection.tsx, RemoteModels.tsx) */
+.remote-row { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.remote-add { align-self: flex-start; }
+.gpu-pop .remote-add { align-self: stretch; justify-content: center; text-align: center; }
+.remote-body p.hint { margin: 0; }
+.remote-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; opacity: 0.6; }
+.remote-dot.on { background: var(--accent); opacity: 1; }
+.remote-body details { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.remote-body summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.remote-body details > ul:not(.rs-list), .remote-hosters ul, .remote-tips ul { margin: 8px 0 2px; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.45; }
+.remote-body details p { margin: 8px 0 0; }
+.remote-body a:not(.btn) { color: var(--accent); }
+.remote-note { border-color: #a7833f !important; }
+.remote-note summary { color: #ffd166; }
+.remote-form, .remote-card { display: flex; flex-direction: column; gap: 9px; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.remote-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.remote-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.remote-fields label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); min-width: 0; }
+.remote-fields label.wide { grid-column: 1 / -1; }
+.remote-fields .card-change-actions { grid-column: span 3; }
+.remote-key { border-style: dashed !important; }
+.remote-key summary { font-weight: 400; color: var(--muted); }
+.remote-keyline { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.remote-keyline code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 11px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.remote-forget { display: flex; flex-direction: column; gap: 6px; }
+.remote-where { display: flex; flex-direction: column; gap: 4px; }
+.remote-where .gpu-role:disabled:not(.on) .gpu-role-state { color: var(--muted); }
+.remote-setup { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+/* Alles automatisch einrichten (RemoteAuto.tsx) */
+.remote-way ol { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.45; }
+.ra-box { display: flex; flex-direction: column; gap: 9px; border: 1px solid var(--accent); border-radius: 8px; padding: 12px; }
+.ra-tasks { display: flex; flex-direction: column; gap: 9px; }
+.ra-task { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.ra-task label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.ra-task input { width: 16px; height: 16px; margin: 0; }
+.ra-task > span { padding-left: 24px; line-height: 1.4; }
+.ra-gated { color: #ffd166; }
+.ra-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.ra-steps li { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
+.ra-steps li.waiting { color: var(--muted); }
+.ra-mark { flex: 0 0 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+.ra-steps li.done .ra-mark { border-color: var(--accent); color: var(--accent); }
+.ra-steps li.error .ra-mark { border-color: var(--danger); color: var(--danger); }
+.ra-steps li.running .ra-mark { border-color: var(--accent) var(--line) var(--line); animation: ra-turn 1s linear infinite; }
+@keyframes ra-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ra-steps li.running .ra-mark { animation: none; } }
+.ra-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+.ra-text .progress { display: block; }
+.ra-text .bar { display: block; }
+.ra-tip { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--panel-2); line-height: 1.45; }
+.ra-error { white-space: pre-line; }
+.ra-result { display: flex; gap: 14px; align-items: flex-start; }
+.ra-result img { width: 150px; height: 150px; object-fit: cover; border-radius: 8px; flex: none; }
+.ra-result ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 13px; line-height: 1.45; }
+.ra-done .btn { align-self: flex-start; }
+.ra-power[open] { display: flex; flex-direction: column; gap: 9px; }
+.ra-power summary .muted { font-weight: 400; }
+.ra-power p { margin: 0 !important; line-height: 1.45; }
+.ra-power .check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
+.ra-power .ns { max-width: 460px; }
+.remote-card > .link-btn { align-self: flex-start; }
+div.ra-power { display: flex; flex-direction: column; gap: 5px; }
+.ra-key { display: flex; gap: 8px; align-items: center; }
+.ra-key input { flex: 1; min-width: 0; }
+.remote-idle { gap: 10px; }
+@media (max-width: 620px) { .ra-result { flex-direction: column; } }
+.remote-setup .progress { width: 100%; }
+.remote-mark { color: var(--accent); font-weight: 600; }
+.remote-models { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--accent); border-radius: 8px; padding: 9px 12px; margin-bottom: 12px; line-height: 1.45; }
+.remote-models .btn { flex: none; }
+@media (max-width: 620px) { .remote-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.rl-note { color: #ffab6b; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.badge.remote-tag { color: var(--accent); border-color: var(--accent); white-space: nowrap; text-transform: none; letter-spacing: normal; }
+.remote-section { scroll-margin-top: 12px; }
+.remote-panes { align-items: center; }
+.remote-guide { margin-left: auto; }
+.remote-hosters p { margin: 6px 0 0; }
+.remote-check ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+.remote-check .remote-card-head, .remote-disk .remote-card-head { justify-content: space-between; }
+/* Speicher des Servers: ein Balken für die ganze Platte, darunter je Modell sein Anteil */
+.remote-models-pane, .remote-disk, .remote-loader { display: flex; flex-direction: column; gap: 10px; }
+.remote-loader { border-top: 1px solid var(--line); padding-top: 12px; }
+.rs-bar { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; background: var(--panel-2); border: 1px solid var(--line); }
+.rs-bar i { min-width: 2px; flex: none; }
+.rs-models, .rs-share i { background: #6aa600; }
+.rs-program { background: #3987e5; }
+.rs-rest { background: #55606b; }
+.rs-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); }
+.rs-legend b { color: var(--text); font-weight: 600; }
+.rs-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.rs-legend .rs-free { background: var(--panel-2); border: 1px solid var(--line); }
+.rs-list, .rl-list { list-style: none; margin: 0; padding: 0; }
+.rs-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px 70px minmax(84px, auto); align-items: center; gap: 12px; padding: 5px 0; border-top: 1px solid var(--line); min-height: 38px; }
+.rs-row:first-child { border-top: 0; }
+.rs-name { min-width: 0; overflow-wrap: anywhere; }
+.rs-share { height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; }
+.rs-share i { display: block; height: 100%; border-radius: 3px; }
+.rs-size { text-align: right; font-variant-numeric: tabular-nums; }
+.rs-row > :last-child { text-align: right; }
+.rs-ask { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.remote-loader-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.rl-list { max-height: 420px; overflow: auto; }
+.rl-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 8px 6px 8px 0; border-top: 1px solid var(--line); }
+.rl-row:first-child { border-top: 0; }
+.rl-row > :last-child { flex: none; }
+.rl-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.rl-text .badge { margin-left: 6px; }
+.rl-there { color: var(--accent); white-space: nowrap; }
+.rl-progress { display: flex; align-items: center; gap: 10px; }
+.rl-progress .progress { width: 160px; flex: none; }
+.rl-progress .progress .bar { display: block; }
+@media (max-width: 620px) {
+  .rs-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+  .rs-share { display: none; }
+  .rs-row > :last-child { grid-column: 1 / -1; }
+  .rs-row > :last-child:empty { display: none; }
+  .rl-progress .progress { width: 90px; }
+}
 
 /* Problem melden */
 .report-btn { white-space: nowrap; }

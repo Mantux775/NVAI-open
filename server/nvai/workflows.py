@@ -129,7 +129,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
 WAN22_LIGHTNING = {"steps": 4, "cfg": 1.0, "shift": 5.0, "sampler": "euler", "scheduler": "simple", "boundary": 0.5}
 
 # Workflows, die zwingend ein Startbild brauchen.
-I2V_WORKFLOWS = {"wan_i2v", "wan22_i2v", "hunyuan15_i2v", "kandinsky5_i2v"}
+I2V_WORKFLOWS = {"wan_i2v", "wan22_i2v", "hunyuan15_i2v", "kandinsky5_i2v"}  # dazu longcat (unten, aus longcat.py)
 # Workflows, die ein Startbild nehmen koennen, aber nicht muessen.
 OPTIONAL_START_WORKFLOWS = {"wan22_ti2v", "ltx25", "ltx23", "wan22_aio_mega"}  # dazu pan2 (unten, aus pan2.py)
 
@@ -2613,3 +2613,12 @@ DEFAULTS.setdefault(_pan2.WORKFLOW, {"steps": _pan2.STEPS, "cfg": _pan2.CFG, "sa
                                      "scheduler": "simple", "shift": _pan2.SHIFT})
 OPTIONAL_START_WORKFLOWS.add(_pan2.WORKFLOW)
 VIDEO_WORKFLOWS.add(_pan2.WORKFLOW)
+# LongCat-Video-Avatar 1.6 (longcat.py): Startbild und Aufnahme, jede Bildzahl
+from . import longcat as _longcat  # noqa: E402
+FRAME_GRID.update(_longcat.FRAME_GRID)
+MODULE_BUILDERS.update(_longcat.BUILDERS)
+DEFAULTS.setdefault(_longcat.WORKFLOW, {"steps": _longcat.STEPS, "cfg": _longcat.CFG, "sampler": "euler",
+                                        "scheduler": "distilled"})
+FIXED_SETTINGS[_longcat.WORKFLOW] = _FIXED_ALL
+I2V_WORKFLOWS.add(_longcat.WORKFLOW)
+VIDEO_WORKFLOWS.add(_longcat.WORKFLOW)

@@ -158,6 +158,8 @@ export interface ModelInfo {
   description: string
   pros: string[]
   cons: string[]
+  /** Name der Remote-GPU, auf der dieses Modell gerade rechnet (seit 1.12.0); leer = dieser PC. installed meint dann sie. */
+  remote?: string
   installed: boolean
   partially_installed: boolean
   disk_gb: number
@@ -710,7 +712,12 @@ export interface ModelFeatures {
   start_image: 'required' | 'optional'
   end_image: boolean
   loop: boolean
+  /** Video: nimmt einen vorgegebenen Ton, dem Bild und Lippen folgen (LTX-2.5, LongCat) */
   audio_input: boolean
+  /** Video: rechnet nur mit einer Aufnahme (LongCat-Video-Avatar, seit 1.12.0) */
+  needs_sound?: boolean
+  /** Vorschlag für den Prompt, wenn jemand eine Aufnahme spricht (LongCat): wie, nicht was */
+  speaking_prompt?: string
   auto_duration: boolean
   dfr: boolean
   temporal_upscale: boolean
@@ -834,6 +841,8 @@ export interface Health {
   card_setup?: CardSetup | null
   /** Startzeit des Servers (seit 1.9.15): ändert sich, sobald er neu gestartet ist */
   started_at?: number
+  /** Es rechnet eine Remote-GPU (seit 1.12.0); gpu ist dann ihre Karte */
+  remote?: { id: string; name: string; connected: boolean } | null
   /** seit 0.5.34 Video, seit 0.5.35 auch Bilder über die Vulkan-Engine (stable-diffusion.cpp), Karten ohne CUDA/ROCm */
   vulkan_engine?: boolean
   /** seit 0.5.35: Ton und Sprecherstimme über audio.cpp (Vulkan) auf Karten ohne CUDA/ROCm */
@@ -1436,6 +1445,93 @@ export async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>
 }
 
+/** Angemeldete Remote-GPU (seit 1.12.0, remote.py): gemieteter Linux-Server mit NVIDIA-Karte */
+export interface RemoteServer {
+  id: string
+  name: string
+  host: string
+  port: number
+  user: string
+  provider: string | null
+  provider_name: string | null
+  /** Seite des Anbieters, auf der man den Server anhält */
+  manage_url: string | null
+  price_h: number | null
+  currency?: string | null
+  card: { index: number; name: string; vram_total_gb: number; vram_used_mb: number | null; compute_cap: number | null; driver: string }
+  cards: number
+  os: string | null
+  cpus: number | null
+  ram_gb: number | null
+  disk_free_gb: number
+  driver_ok: boolean
+  warnings: string[]
+  connected: boolean
+  error: string | null
+  uptime_s: number | null
+  /** ComfyUI von NVAI-open ist dort eingerichtet und passt zu dieser Fassung; outdated: eingerichtet, aber älter */
+  ready: boolean
+  outdated: boolean
+  /** Einrichten läuft (error null) oder schlug fehl */
+  installing: { progress: number; stage: string; error: string | null } | null
+  disk_total_gb?: number | null
+  /** Dienste auf dem Server, die ohne Anmeldung antworten, etwa ein vorinstalliertes ComfyUI */
+  open: { port: number; name: string }[]
+  /** Alle gefundenen ComfyUI und Jupyter. open: antwortet jedem ohne Passwort, login: verlangt eine Anmeldung, local: nur
+   *  vom Server selbst erreichbar; own: das ComfyUI von NVAI-open */
+  services: { port: number; name: string; state: 'open' | 'login' | 'local'; own?: boolean }[]
+  /** Zeitpunkt der letzten Prüfung (Sekunden seit 1970) */
+  checked: number | null
+  /** „Alles automatisch einrichten“ (remote_auto.py); null = nie begonnen oder weggeklickt */
+  auto?: RemoteAutoState | null
+  /** Anbindung an den Anbieter (remote_provider.py); null = für diesen Anbieter gibt es keine */
+  power?: {
+    key: boolean; key_url: string; status: string | null; alive: boolean | null; locked: boolean; checked: number | null
+    frozen_pct: number | null; stopped_pct: number | null; auto_freeze_min: number | null; auto_start: boolean
+    asleep: { at: number; why: 'idle' | 'exit' | 'user' | 'provider' } | null
+  } | null
+  /** Läuft, aber dort rechnet seit so vielen Minuten nichts (remote_watch.py); cost: was das kostete, freeze_at: wann er einfriert */
+  idle?: { minutes: number; cost: number | null; freeze_at: number | null } | null
+  /** Erinnern, wenn dort nichts mehr rechnet */
+  remind?: boolean
+}
+
+export interface RemoteAutoState {
+  state: 'running' | 'error' | 'paused' | 'done'
+  error?: string | null
+  models: string[]
+  steps: { id: string; status: 'waiting' | 'running' | 'done' | 'error'; progress: number; text: string; seconds: number | null }[]
+  /** Probebild: Adresse, solange es im Verlauf liegt, und wie lange es dauerte */
+  image?: string | null
+  seconds?: number | null
+}
+
+/** Vorschlag für „Alles automatisch einrichten“ (GET /api/remote/{id}/auto) */
+export interface RemoteAutoPlan { tasks: SetupTask[]; suggested: string[]; program_gb: number; free_gb: number }
+
+/** Platte des Servers in GB (GET /api/remote/{id}/storage) */
+export interface RemoteStorage {
+  total_gb: number
+  used_gb: number
+  free_gb: number
+  models_gb: number
+  /** ComfyUI und PyTorch von NVAI-open */
+  program_gb: number
+  /** alles andere auf dem Server */
+  rest_gb: number
+  models: { id: string; name: string; kind: ModelKind; gb: number; shared_gb: number; files: number }[]
+  shared: { path: string; gb: number; used_by: string[] }[]
+  /** Dateien, die kein fertig geladenes Modell braucht; used_by: Modelle, zu denen sie gehören würden */
+  loose: { path: string; gb: number; partial: boolean; loading: boolean; used_by: string[] }[]
+}
+
+/** active: die Remote-GPU, auf der gerechnet wird, null = dieser PC (here) */
+export interface RemoteState {
+  servers: RemoteServer[]
+  active: string | null
+  here: { name: string | null; vram_gb: number | null }
+}
+
 /** Ein Prozess auf der GPU (seit 1.9.11, gpu_busy.py) */
 export interface GpuProcess { pid: number; name: string; load_pct: number; vram_mb: number; engines?: Record<string, number> }
 
@@ -1541,6 +1637,7 @@ export function errorText(body: string): string {
         })
         .join('; ')
     }
+    if (detail != null && typeof detail.message === 'string') return detail.message
     if (detail != null) return JSON.stringify(detail)
   } catch {
     /* Klartext-Fehler unveraendert lassen */
@@ -1609,6 +1706,44 @@ export const api = {
     req<{ assignment: Record<GpuRole, number>; separate_text_backend: boolean; auto?: boolean }>(
       '/api/gpus', { method: 'PUT', body: JSON.stringify(a) },
     ).then((r) => { window.dispatchEvent(new Event('nvai-gpus')); return r }),
+  /** Remote-GPU (seit 1.12.0): host nimmt auch den ganzen SSH-Befehl; das Passwort wird nicht gespeichert */
+  remote: () => req<RemoteState>('/api/remote'),
+  remoteKey: () => req<{ public_key: string }>('/api/remote/key'),
+  registerRemote: (b: { host: string; port?: string | number; user: string; password?: string; price_h?: string; name?: string }) =>
+    req<RemoteServer>('/api/remote', { method: 'POST', body: JSON.stringify(b) }),
+  checkRemote: (id: string) => req<RemoteServer>(`/api/remote/${id}/check`, { method: 'POST' }),
+  /** auto_freeze_min: von selbst einfrieren nach so vielen Minuten ohne Arbeit (null = aus); auto_start: für einen Auftrag starten */
+  updateRemote: (id: string, b: { host?: string; port?: string | number; user?: string; name?: string; price_h?: string; auto_freeze_min?: number | null; auto_start?: boolean; remind?: boolean }) =>
+    req<RemoteServer>(`/api/remote/${id}`, { method: 'PATCH', body: JSON.stringify(b) }),
+  forgetRemote: (id: string, clean: boolean) => req<{ ok: boolean; cleaned: boolean }>(`/api/remote/${id}?clean=${clean}`, { method: 'DELETE' })
+    .then((r) => { window.dispatchEvent(new Event('nvai-gpus')); return r }),
+  /** Modelle, die dort rechnen können, mit Empfehlung, Größe und Zeiten für seine Karte; gilt auch, während dieser PC rechnet */
+  remoteModels: (id: string) => req<{ models: ModelInfo[]; estimates: HardwareInfo['estimates'] }>(`/api/remote/${id}/models`),
+  /** Verbindet, wenn nötig, und liest die Platte neu */
+  remoteStorage: (id: string) => req<RemoteStorage>(`/api/remote/${id}/storage`),
+  deleteRemoteModel: (id: string, model_id: string) => req<DeleteResult>(`/api/remote/${id}/models/${model_id}`, { method: 'DELETE' }),
+  deleteRemoteFiles: (id: string, paths: string[]) =>
+    req<{ freed_gb: number }>(`/api/remote/${id}/files/delete`, { method: 'POST', body: JSON.stringify({ paths }) }),
+  /** Alles in einem Zug: Programme, Modelle, Umschalten, Probebild; Stand unter auto, noch einmal aufgerufen geht es weiter */
+  remoteAutoPlan: (id: string) => req<RemoteAutoPlan>(`/api/remote/${id}/auto`),
+  remoteAutoStart: (id: string, models: string[]) =>
+    req<RemoteState>(`/api/remote/${id}/auto`, { method: 'POST', body: JSON.stringify({ models }) }),
+  remoteAutoStop: (id: string) => req<RemoteState>(`/api/remote/${id}/auto`, { method: 'DELETE' }),
+  /** Beim Anbieter nachsehen, ob er läuft */
+  remotePowerState: (id: string) => req<RemoteState>(`/api/remote/${id}/power`),
+  /** Beim Anbieter starten oder einfrieren, mit dem gemerkten API-Schlüssel */
+  remotePower: (id: string, on: boolean) => req<RemoteState>(`/api/remote/${id}/power`, { method: 'PUT', body: JSON.stringify({ on }) }),
+  /** „Noch nicht“: Die Uhr für Erinnerung und Einfrieren beginnt neu */
+  remoteKeep: (id: string) => req<RemoteState>(`/api/remote/${id}/keep`, { method: 'POST' }),
+  /** API-Schlüssel des Anbieters prüfen und verschlüsselt merken; leer = vergessen */
+  remoteProviderKey: (provider: string, key: string) =>
+    req<RemoteState>(`/api/remote/provider/${provider}/key`, { method: 'PUT', body: JSON.stringify({ key }) }),
+  /** ComfyUI und PyTorch auf dem Server einrichten; läuft im Hintergrund, Stand unter installing */
+  setupRemote: (id: string) => req<RemoteState>(`/api/remote/${id}/setup`, { method: 'POST' }),
+  /** Wo Bilder, Videos und Musik rechnen: eine eingerichtete Remote-GPU oder null = dieser PC. Danach laden Karte,
+   *  Modelle und Zeiten neu (useGpusChanged). */
+  computeOn: (id: string | null) => req<RemoteState>('/api/remote/active', { method: 'PUT', body: JSON.stringify({ id }) })
+    .then((r) => { window.dispatchEvent(new Event('nvai-gpus')); return r }),
   /** Rechenweg für Bilder und Videos (seit 0.5.35) */
   engine: () => req<EngineState>('/api/engine'),
   /** vulkan_vram_gb (seit 1.9.15): null = automatisch */
@@ -1626,11 +1761,12 @@ export const api = {
   backendLog: () => req<{ log: string }>('/api/backend/log'),
 
   models: (kind?: ModelKind) => req<ModelInfo[]>(`/api/models${kind ? `?kind=${kind}` : ''}`),
-  /** clean=true löscht einen unvollständigen Stand vorher und lädt frisch. */
-  downloadModel: (model_id: string, clean = false) =>
-    req<Job>('/api/models/download', {
+  /** clean=true löscht einen unvollständigen Stand vorher und lädt frisch. server_id: auf diese Remote-GPU; null = auf
+   *  diesen PC, auch wenn gerade eine Remote-GPU rechnet; ohne Angabe auf den Rechner, der gerade rechnet. */
+  downloadModel: (model_id: string, clean = false, server_id?: string | null) =>
+    req<Job>(server_id === null ? '/api/models/download?here=1' : '/api/models/download', {
       method: 'POST',
-      body: JSON.stringify({ model_id, clean }),
+      body: JSON.stringify({ model_id, clean, server_id: server_id ?? undefined }),
     }),
   hfTokenStatus: () => req<{ logged_in: boolean; name: string | null }>('/api/settings/hf-token'),
   setHfToken: (token: string) =>
@@ -1869,8 +2005,9 @@ export const api = {
       '/api/models/cleanup',
       { method: 'POST' },
     ),
-  setActiveModel: (model_id: string) =>
-    req<{ active_model: string; kind: ModelKind }>('/api/models/active', {
+  /** here: für diesen PC, auch wenn gerade eine Remote-GPU rechnet (Einrichtungsassistent) */
+  setActiveModel: (model_id: string, here = false) =>
+    req<{ active_model: string; kind: ModelKind }>(here ? '/api/models/active?here=1' : '/api/models/active', {
       method: 'POST',
       body: JSON.stringify({ model_id }),
     }),
@@ -2244,6 +2381,8 @@ export type ServerEvent =
   | { type: 'voices.changed' }
   /** LoRA hinzugefügt, zugeordnet oder gelöscht (auch per MCP): Modelllisten neu laden */
   | { type: 'models.changed' }
+  /** Remote-GPU: eingerichtet, eingefroren oder seit einer Weile ohne Arbeit (seit 1.12.0) */
+  | { type: 'remote.changed' }
   /** LoRA erstellen/Bearbeiten: Datensatz oder Training geändert (neue Bilder, Zwischenstände, Probebilder) */
   | { type: 'lora.changed'; dataset_id?: string; run_id?: string }
   /** Bereich „Audio“: Projekt oder Modelle geändert */
@@ -2296,8 +2435,9 @@ export type SelectionBrief = { id: string; title: string; status: string; create
 export type StudioChangedEvent = { type: 'studio.changed'; project_id: string; updated_at: number | null }
 
 /** Reconnectender WebSocket auf den Job-Event-Feed. onBack: Die Verbindung steht nach einer Unterbrechung wieder; was
- *  dazwischen geschah, kam hier nicht an und muss neu geholt werden. */
-export function connectEvents(onEvent: (e: ServerEvent) => void, onBack?: () => void): () => void {
+ *  dazwischen geschah, kam hier nicht an und muss neu geholt werden. onFirst: Sie steht zum ersten Mal; was zwischen dem
+ *  Laden der Seite und jetzt fertig wurde, kam auch nicht an. */
+export function connectEvents(onEvent: (e: ServerEvent) => void, onBack?: () => void, onFirst?: () => void): () => void {
   let ws: WebSocket | null = null
   let closed = false
   let lost = false
@@ -2309,7 +2449,9 @@ export function connectEvents(onEvent: (e: ServerEvent) => void, onBack?: () => 
     ws = new WebSocket(`${proto}://${location.host}/ws`)
     ws.onmessage = (ev) => onEvent(JSON.parse(ev.data))
     ws.onopen = () => {
-      if (lost && !closed) onBack?.()
+      if (closed) return
+      if (lost) onBack?.()
+      else onFirst?.()
       lost = false
     }
     ws.onclose = () => {
@@ -2749,6 +2891,9 @@ export interface ClipMade {
   seed?: string
   loras?: { name: string; strength?: number }[]
   engine?: string
+  /** Name der Remote-GPU, auf der er gerechnet wurde, und ihre Karte (seit 1.12.0) */
+  remote?: string
+  remote_gpu?: string
   /** Bild mit zweitem Durchgang (hires) */
   hires?: boolean
   /** aus einem Entwurf fertig gerechnet bzw. finalisiert */

@@ -3,7 +3,7 @@
 // Agenten dasselbe; vorher führte jede Stelle ihre eigene Liste, und auf manchen Karten widersprachen sie sich.
 import type { ModelInfo } from './api'
 
-export type Purpose = 'image' | 'start_images' | 'video' | 'music' | 'sfx' | 'speech' | '3d' | 'photo'
+export type Purpose = 'image' | 'start_images' | 'video' | 'speaking' | 'music' | 'sfx' | 'speech' | '3d' | 'photo'
 
 /** Nimmt NVAI-open das Modell für diesen Zweck von selbst? Entwurfs- und Base-Fassungen und unbekannte Familien nicht. */
 export const autoFor = (m: ModelInfo, purpose: Purpose): boolean => !!m.auto_for?.includes(purpose)
@@ -20,6 +20,10 @@ export const byPreference = (purpose?: Purpose) => (a: ModelInfo, b: ModelInfo):
 /** Videomodelle, die den Ton mit dem Bild erzeugen (Zwilling: studio.SOUND_FAMILIES und wizard.SOUND_FAMILIES) */
 export const SOUND_FAMILIES = new Set(['ltx25', 'ltx25_gguf', 'ltx23', 'kandinsky6', 'minimax_h3', 'minimax_h3_fast', 'minimax_h3_ref2va', 'minimax_h3_tiny'])
 export const makesSound = (m?: ModelInfo | null): boolean => !!m && SOUND_FAMILIES.has(m.family)
+
+/** Das Modell für „jemand im Bild spricht eine Aufnahme“ (LongCat-Video-Avatar, seit 1.12.0), wenn NVAI-open es für diese Karte empfiehlt */
+export const speakingModel = (models: ModelInfo[]): ModelInfo | undefined => models
+  .filter((m) => m.features?.needs_sound && m.usable !== false && m.recommended && autoFor(m, 'speaking')).sort(byPreference('speaking'))[0]
 
 /** Schreibt der Rechner Texte (Prompt ausbauen, Foto und Stil beschreiben)? Bilder, Ton und 3D macht der Upsampler von
  *  FLUX 3, Videos auch das unveränderte Qwen3.5-9B oder Qwen3-VL-4B aus FLUX 3 und Krea 2, MiniMax nur das große davon

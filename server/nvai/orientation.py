@@ -90,6 +90,38 @@ TASKS: dict[str, dict[str, Any]] = {
                   "turning up steps, dense attention, CFG, the FP16 VAE or the full MiniMax model: no visible gain"],
         "guide": "minimax",
     },
+    "speaks_recording": {
+        "title": "A person on camera speaks a given recording or line, the lips follow it",
+        "aliases": ("lip_sync", "lipsync", "speaking", "speaks", "spoken_line", "avatar", "talking_avatar", "recording",
+                    "voice_clip", "presenter", "dubbing"),
+        "paths": [
+            {"family": "longcat_avatar", "kind": "video", "tool": "generate_video", "recommended_only": True,
+             "params": {"width": 1280, "height": 704, "seconds": 5},
+             "settings": "LongCat-Video-Avatar 1.6: start image (image_asset_id) with one person, face from the front and the "
+                         "mouth visible, plus the recording (audio_asset_id): clear speech without music, at most 20 s. The "
+                         "clip gets the recording's length. Prompt: who speaks, posture, gaze, hands, fixed camera; never the "
+                         "spoken words (they came out as subtitles). Leave steps and CFG open.",
+             "measured": "One real recording at 704 x 1280, compared with the filmed mouth of the person who spoke it: "
+                         "correlation 0.94, LTX-2.5 0.81 to 0.86. 4.8 s in about 9 min on an RTX 4080 SUPER, the same with "
+                         "only 16 GB in use.",
+             "limits": "Blinks more often than a person does. No sound of its own: the recording is the sound. Downloads "
+                       "26.5 GB."},
+            {"family": "ltx25", "kind": "video", "tool": "generate_video",
+             "params": {"width": 1920, "height": 1088, "seconds": 5, "quality": "dfr"},
+             "settings": "LTX-2.5 with the recording as audio_asset_id: much faster, 1080p, more movement in the scene. Medium "
+                         "shot or closer; the lips are aligned to the sound by themselves (lip_delay_ms).",
+             "measured": "RTX 5060 Ti 16 GB, 5 s at 1920 x 1088 with DFR in about 240 s.",
+             "limits": "The mouth follows the words less exactly than with LongCat; teeth can smear in wide shots."},
+            {"family": "talkinghead", "kind": "talking_photo", "tool": "talking_photo", "params": {},
+             "settings": "Only the face of a photo moves, everything else stands still; any card, also through Vulkan.",
+             "measured": "RTX 5060 Ti 16 GB: 7.8 s of speech in 42 s (full) or 17 s (fast).",
+             "limits": "No hands, no body, no camera; trained on English and Nepali; at most 30 s."},
+        ],
+        "avoid": ["music or noise under the voice: the mouth stops following (separate the voice first)",
+                  "the spoken words in LongCat's prompt",
+                  "a face that is small or turned away in the start image"],
+        "guide": "video",
+    },
     "scene_with_people": {
         "title": "Realistic scene with people and moderate motion, with sound",
         "aliases": ("scene", "realistic_scene", "people", "film_shot", "video"),
@@ -386,7 +418,7 @@ def pick(task: str, models: list[dict[str, Any]], device: dict[str, Any]) -> dic
             blocked = "needs an NVIDIA RTX 30/40/50 for the measured engine (tela)"
         elif path.get("needs_license") and not model.get("license_confirmed"):
             blocked = "its license is not confirmed (only the user can confirm it under Models)"
-        elif path.get("vulkan") and not model.get("recommended"):
+        elif (path.get("vulkan") or path.get("recommended_only")) and not model.get("recommended"):
             blocked = "not recommended on this computer (see gpu_note)"
         # MiniMax H3 mit den Dateien von „Bestes Bild“ (seit 1.9.15): dessen Format und Zeit statt des einen Durchgangs
         if path.get("refine") and ((model or {}).get("features") or {}).get("refine"):

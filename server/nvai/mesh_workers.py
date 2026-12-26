@@ -20,7 +20,7 @@ from typing import Any, Callable
 
 import httpx
 
-from . import config, gpu, logtail
+from . import config, gpu, logtail, remote
 from .i18n import t
 
 WORKER_DIR = Path(__file__).resolve().parent.parent / "workers"
@@ -158,13 +158,14 @@ class MeshWorker:
         env[f"{self.env_prefix}_ROOT"] = str(self.repo_root)
         env[f"{self.env_prefix}_MODEL"] = str(model_dir)
         env[f"{self.env_prefix}_PORT"] = str(self.port)
-        if gpu.cpu_mode():
-            env.update(gpu.CPU_ENV)   # keine nutzbare Karte: der Worker meldet das selbst (Qwen3-TTS: 503)
-        elif gpu.multi_gpu():
-            # Mehrere Karten (experimentell seit 0.5): der Worker sieht nur seine.
-            env["CUDA_VISIBLE_DEVICES"] = str(gpu.device_for(self.role))
-        if self.extra_env is not None:
-            env.update(self.extra_env())
+        with remote.here():  # Worker rechnen immer auf diesem PC
+            if gpu.cpu_mode():
+                env.update(gpu.CPU_ENV)   # keine nutzbare Karte: der Worker meldet das selbst (Qwen3-TTS: 503)
+            elif gpu.multi_gpu():
+                # Mehrere Karten (experimentell seit 0.5): der Worker sieht nur seine.
+                env["CUDA_VISIBLE_DEVICES"] = str(gpu.device_for(self.role))
+            if self.extra_env is not None:
+                env.update(self.extra_env())
 
         self._proc = subprocess.Popen(
             [str(py), str(self.script)],

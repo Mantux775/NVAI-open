@@ -279,6 +279,17 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       ),
     },
     {
+      head: t('Jemand spricht im Video: LongCat', 'Someone speaks in a video: LongCat'),
+      text: t(
+        'Unter „Video“ mit Startbild und Aufnahme: Lippen, Zähne, Mimik und Hände folgen dem Ton. Gemessen gegen den '
+          + 'gefilmten Mund des Sprechers: Übereinstimmung 0,94, LTX-2.5 0,81 bis 0,86. 4,8 s in rund 9 Minuten auf einer '
+          + 'RTX 4080 SUPER, auch mit nur 16 GB.',
+        'Under “Video” with a start image and a recording: lips, teeth, expression and hands follow the sound. Measured '
+          + 'against the filmed mouth of the speaker: 0.94 correlation, LTX-2.5 0.81 to 0.86. 4.8 s in about 9 minutes on an '
+          + 'RTX 4080 SUPER, also with only 16 GB.',
+      ),
+    },
+    {
       head: t('Lizenz', 'License'),
       text: t(
         'Apache-2.0, kommerziell ohne Umsatzgrenze. Stimmen nur aus Aufnahmen übernehmen, deren Sprecher zugestimmt '
@@ -341,6 +352,17 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
         '5 s at 1920 × 1088 take about 160 s, at the best quality (DFR, preselected) about 240 s; 16 GB hold up to 8 s in one '
           + 'go (just under 9 minutes). With “Draft first” you see the motion after about 85 s, and “⇧ Final” finishes exactly '
           + 'this clip in another 230 s.',
+      ),
+    },
+    {
+      head: t('Jemand spricht deine Aufnahme: LongCat', 'Someone speaks your recording: LongCat'),
+      text: t(
+        'Startbild mit einer Person von vorn, dazu klare Sprache ohne Musik, höchstens 20 s. Im Prompt Haltung, Blick, Hände und '
+          + 'eine ruhige Kamera nennen, nicht den Satz. Die Lippen sitzen genauer als bei LTX-2.5, dafür dauert es rund '
+          + 'sechsmal so lang (4,8 s in rund 9 Minuten auf einer RTX 4080 SUPER).',
+        'A start image with one person from the front, plus clear speech without music, at most 20 s. In the prompt name posture, '
+          + 'gaze, hands and a calm camera, not the line. The lips are more exact than with LTX-2.5, but it takes about six '
+          + 'times as long (4.8 s in about 9 minutes on an RTX 4080 SUPER).',
       ),
     },
     {
@@ -1307,6 +1329,10 @@ const TIP_BY_FAMILY: Record<string, TipText> = {
       'Ein Absatz mit 4–8 Sätzen, laute Geräusche ausdrücklich nennen; ein Endbild hält Gesicht und Kamera.',
       'One paragraph of 4–8 sentences, name loud sounds explicitly; an end image holds face and camera.')}`.trim()
   },
+  longcat_avatar: t(
+    'Startbild halbnah, dazu klare Sprache ohne Musik. Im Prompt Haltung, Gestik und Licht beschreiben, nicht den Satz.',
+    'A start image from the waist up, plus clear speech without music. In the prompt describe posture, gestures and light, not '
+      + 'the line.'),
   ltx25_gguf: (m) => `${presetSize(m) ? t(`Vorgewählt: ${presetSize(m)}, kurze Clips.`, `Preselected: ${presetSize(m)}, short clips.`) : ''} ${t(
     'Mit Ton, aus Text oder mit Startbild; ohne DFR, Endbild und Anschluss. Laute Geräusche und die Bewegung im Hintergrund '
       + 'ausdrücklich nennen.',
@@ -1368,7 +1394,8 @@ const TIP_BY_MODE: Partial<Record<RecommendationMode, string>> = {
   image: t(
     'Endassets mit Qwen-Image-2512, Bearbeiten mit FLUX 3, Fotos mit Krea 2, Schrift und Plakate mit MOSS-Image.',
     'Final assets with Qwen-Image-2512, editing with FLUX 3, photos with Krea 2, text and posters with MOSS-Image.'),
-  video: t('Erste Wahl LTX-2.5: Bild und Ton in einem Durchgang.', 'First choice LTX-2.5: picture and sound in one pass.'),
+  video: t('Erste Wahl LTX-2.5: Bild und Ton in einem Durchgang. Spricht jemand eine Aufnahme: LongCat-Video-Avatar.',
+    'First choice LTX-2.5: picture and sound in one pass. If someone speaks a recording: LongCat-Video-Avatar.'),
   audio: t('Effekte mit Stable Audio Open, Musik mit Stable Audio 3.', 'Effects with Stable Audio Open, music with Stable Audio 3.'),
   speech: t('Stimme beschreiben mit Qwen3-TTS, Stimme einer echten Person aus einer Aufnahme mit Chatterbox (auch Türkisch).',
     'Describe a voice with Qwen3-TTS, a real person\'s voice from a recording with Chatterbox (Turkish too).'),
