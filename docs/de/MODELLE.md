@@ -971,8 +971,8 @@ Spiel ein Retopo machen.
 
 ## Alte Fotos
 
-Der Reiter **„Restaurieren“** (`POST /api/image/restore`, MCP `restore_image`, auch im PhotoCraft-Add-on), drei
-schaltbare Schritte:
+Der Reiter **„Restaurieren“** ([Tutorial mit Video](tutorials/alte-fotos.md); `POST /api/image/restore`, MCP
+`restore_image`, auch im PhotoCraft-Add-on), drei schaltbare Schritte:
 
 | Schritt | Was passiert | Gemessen |
 |---|---|---|

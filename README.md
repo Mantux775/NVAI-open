@@ -156,7 +156,7 @@ December 2026: NVAI-open 1.12.2 for Windows and Mac ([release notes](https://git
 - **Your own voice as the narrator** (1.10.1): "record it yourself" shows you a text to read aloud, in 22 languages. After that every line sounds like you, with your accent or without it. [Narrator voice](docs/STUDIO.md#narrator-voice)
 - **The next scene in the same room** (1.10.1): one tick, and the start image goes on from the last picture. Room, people and light stay, only who is new joins them. [Tutorial with video](docs/tutorials/scenes.md)
 - **The real print back on a product** (1.10.1): label and logo sit right in all ten shots of our test clip, after under 2 instead of 13 minutes, on the processor alone. [How it works](docs/MODELS.md#restoring-melted-product-print-since-130)
-- **Tutorials:** nine short videos, each with a page full of pictures: a quick tour, your graphics card, first steps, the timeline, a new scene, the assistant, character cards, sharing and the rented card. More will follow. [Start here](docs/tutorials/README.md)
+- **Tutorials:** ten short videos, each with a page full of pictures: a quick tour, your graphics card, first steps, the timeline, a new scene, the assistant, character cards, old photos, sharing and the rented card. More will follow. [Start here](docs/tutorials/README.md)
 - **1080p clips much faster** (1.10.0): 5 s at 1920 × 1088 from a start image, LTX-2.5 in best quality, in 4 instead of 5 to 13 minutes on an RTX 5060 Ti with 16 GB; cards with 8 and 12 GB gain as well. [Times](docs/SETTINGS.md#video)
 - **The draft becomes the clip** (1.10.0): "⇧ Final" goes on from the draft, so motion, lips and sound stay the same and only the picture gets sharp. LTX-2.5 and MiniMax H3. [Studio](docs/STUDIO.md#project-settings)
 - **Character cards that know age and gender** (1.10.0): all views equally large on the sheet, and "Variant …" puts the same person into other clothes or makes a matching one. [Tutorial with video](docs/tutorials/character-cards.md)
@@ -306,7 +306,7 @@ Make a picture wider or taller, and NVAI-open paints the new border to match. Or
 
 ### Restore old photos
 
-Scratches, dust, tears, stains and fading go away, the photo gets color if you like, and SeedVR2 sharpens and enlarges it. "Automatic" looks at the photo and decides how much to redraw: the whole picture for overall aging such as water stains, only the damaged spots for dust and scratches on an otherwise good photo. It chose right on 20 of 21 test photos. Colorizing only adds color; brightness and detail stay the photo's own. NVAI-open for Mac does all of it natively. Details: [docs/MODELS.md](docs/MODELS.md#old-photos)
+Scratches, dust, tears, stains and fading go away, the photo gets color if you like, and SeedVR2 sharpens and enlarges it. "Automatic" looks at the photo and decides how much to redraw: the whole picture for overall aging such as water stains, only the damaged spots for dust and scratches on an otherwise good photo. It chose right on 20 of 21 test photos. Colorizing only adds color; brightness and detail stay the photo's own. NVAI-open for Mac does all of it natively. [Tutorial with video](docs/tutorials/old-photos.md) · [Details](docs/MODELS.md#old-photos)
 
 ![An aged test photo, restored and colorized by NVAI-open, next to the color original it was aged from](docs/images/restore-car.jpg)
 
@@ -467,19 +467,20 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 ## Video
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=n_5TX-D3pu0"><img src="docs/images/tutorial-tour-video.jpg" width="270" alt="YouTube: tutorial, a quick tour through NVAI-open"></a>
-  <a href="https://www.youtube.com/watch?v=kEA7QoPs-Yc"><img src="docs/images/tutorial-hardware-video.jpg" width="270" alt="YouTube: tutorial, your graphics card and the right models"></a>
-  <a href="https://www.youtube.com/watch?v=7WPE_Ceu0p4"><img src="docs/images/tutorial-first-steps-video.jpg" width="270" alt="YouTube: tutorial, first steps in the NVAI Studio"></a>
-  <a href="https://www.youtube.com/watch?v=v7fml0cvu4U"><img src="docs/images/tutorial-timeline-video.jpg" width="270" alt="YouTube: tutorial, the timeline of the NVAI Studio"></a>
-  <a href="https://www.youtube.com/watch?v=FlT0-Pr_qVE"><img src="docs/images/tutorial-scenes-video.jpg" width="270" alt="YouTube: tutorial, add a new scene to your film in the NVAI Studio"></a>
-  <a href="https://www.youtube.com/watch?v=34enk1_kNP0"><img src="docs/images/tutorial-assistant-video.jpg" width="270" alt="YouTube: tutorial, the assistant and its helpers"></a>
-  <a href="https://www.youtube.com/watch?v=xSUUx9k5Dz8"><img src="docs/images/tutorial-cards-video.jpg" width="270" alt="YouTube: tutorial, character cards, people who stay the same in every scene"></a>
-  <a href="https://www.youtube.com/watch?v=QYdmJrYLmRo"><img src="docs/images/tutorial-share-video.jpg" width="270" alt="YouTube: tutorial, share your film, wide or upright for phones"></a>
-  <a href="https://www.youtube.com/watch?v=bhqxoSbUvAc"><img src="docs/images/tutorial-remote-gpu-video.jpg" width="270" alt="YouTube: tutorial, rent a strong graphics card"></a>
+  <a href="https://www.youtube.com/watch?v=n_5TX-D3pu0"><img src="docs/images/tutorial-tour-video.jpg" width="200" alt="YouTube: tutorial, a quick tour through NVAI-open"></a>
+  <a href="https://www.youtube.com/watch?v=kEA7QoPs-Yc"><img src="docs/images/tutorial-hardware-video.jpg" width="200" alt="YouTube: tutorial, your graphics card and the right models"></a>
+  <a href="https://www.youtube.com/watch?v=7WPE_Ceu0p4"><img src="docs/images/tutorial-first-steps-video.jpg" width="200" alt="YouTube: tutorial, first steps in the NVAI Studio"></a>
+  <a href="https://www.youtube.com/watch?v=v7fml0cvu4U"><img src="docs/images/tutorial-timeline-video.jpg" width="200" alt="YouTube: tutorial, the timeline of the NVAI Studio"></a>
+  <a href="https://www.youtube.com/watch?v=FlT0-Pr_qVE"><img src="docs/images/tutorial-scenes-video.jpg" width="200" alt="YouTube: tutorial, add a new scene to your film in the NVAI Studio"></a>
+  <a href="https://www.youtube.com/watch?v=34enk1_kNP0"><img src="docs/images/tutorial-assistant-video.jpg" width="200" alt="YouTube: tutorial, the assistant and its helpers"></a>
+  <a href="https://www.youtube.com/watch?v=xSUUx9k5Dz8"><img src="docs/images/tutorial-cards-video.jpg" width="200" alt="YouTube: tutorial, character cards, people who stay the same in every scene"></a>
+  <a href="https://www.youtube.com/watch?v=phnoj4Hh854"><img src="docs/images/tutorial-old-photos-video.jpg" width="200" alt="YouTube: tutorial, old photos, repaired, colored and put into your film"></a>
+  <a href="https://www.youtube.com/watch?v=QYdmJrYLmRo"><img src="docs/images/tutorial-share-video.jpg" width="200" alt="YouTube: tutorial, share your film, wide or upright for phones"></a>
+  <a href="https://www.youtube.com/watch?v=bhqxoSbUvAc"><img src="docs/images/tutorial-remote-gpu-video.jpg" width="200" alt="YouTube: tutorial, rent a strong graphics card"></a>
 </p>
 
-<p align="center">Tutorials on YouTube, told in the maker's own voice. Each has a <a href="docs/tutorials/README.md">page with every step in pictures</a>: a quick tour, your graphics card, first steps in the Studio, the timeline, a new scene, the assistant, character cards, sharing your film and the rented graphics card.<br>
-Tutorials auf YouTube, erzählt mit der eigenen Stimme. Zu jedem gibt es eine <a href="docs/de/tutorials/README.md">Seite mit jedem Schritt in Bildern</a>: Rundgang, Grafikkarte, erste Schritte im Studio, Zeitleiste, neue Szene, Assistent, Charakterkarten, den Film teilen und gemietete Grafikkarte.</p>
+<p align="center">Tutorials on YouTube, told in the maker's own voice. Each has a <a href="docs/tutorials/README.md">page with every step in pictures</a>: a quick tour, your graphics card, first steps in the Studio, the timeline, a new scene, the assistant, character cards, old photos, sharing your film and the rented graphics card.<br>
+Tutorials auf YouTube, erzählt mit der eigenen Stimme. Zu jedem gibt es eine <a href="docs/de/tutorials/README.md">Seite mit jedem Schritt in Bildern</a>: Rundgang, Grafikkarte, erste Schritte im Studio, Zeitleiste, neue Szene, Assistent, Charakterkarten, alte Fotos, den Film teilen und gemietete Grafikkarte.</p>
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=lEfmMvQorj8"><img src="https://i.ytimg.com/vi/lEfmMvQorj8/maxresdefault.jpg" width="480" alt="YouTube: Hanging Eleven, a music video made in the NVAI Studio, a guitarist with goggles plays a red guitar on the front of a rusty truck in the desert"></a>
@@ -692,7 +693,7 @@ Dezember 2026: NVAI-open 1.12.2 für Windows und Mac ([Release-Notizen](https://
 - **Deine eigene Stimme als Erzähler** (1.10.1): „selbst aufnehmen“ zeigt dir einen Text zum Vorlesen, in 22 Sprachen. Danach klingt jeder Satz nach dir, mit deinem Akzent oder ohne. [Sprecherstimme](docs/de/STUDIO.md#sprecherstimme)
 - **Die nächste Szene im selben Raum** (1.10.1): ein Haken, und das Startbild geht vom letzten Bild aus weiter. Raum, Personen und Licht bleiben, nur wer neu ist, kommt dazu. [Tutorial mit Video](docs/de/tutorials/szenen.md)
 - **Der echte Druck zurück aufs Produkt** (1.10.1): Etikett und Logo sitzen in allen zehn Einstellungen unseres Testclips, nach unter 2 statt 13 Minuten. [So geht’s](docs/de/MODELLE.md#zerlaufenen-produktdruck-wiederherstellen-seit-130)
-- **Tutorials:** neun kurze Videos, jedes mit einer Seite voller Bilder: Rundgang, Grafikkarte, erste Schritte, Zeitleiste, neue Szene, Assistent, Charakterkarten, Teilen und gemietete Karte. Weitere folgen. [Hier anfangen](docs/de/tutorials/README.md)
+- **Tutorials:** zehn kurze Videos, jedes mit einer Seite voller Bilder: Rundgang, Grafikkarte, erste Schritte, Zeitleiste, neue Szene, Assistent, Charakterkarten, alte Fotos, Teilen und gemietete Karte. Weitere folgen. [Hier anfangen](docs/de/tutorials/README.md)
 - **1080p-Clips viel schneller** (1.10.0): 5 s in 1920 × 1088 aus einem Startbild, LTX-2.5 in höchster Qualität, in 4 statt 5 bis 13 Minuten auf einer RTX 5060 Ti mit 16 GB; auch Karten mit 8 und 12 GB gewinnen. [Zeiten](docs/de/EINSTELLUNGEN.md#video)
 - **Der Entwurf wird der Clip** (1.10.0): „⇧ Final“ rechnet am Entwurf weiter, Bewegung, Lippen und Ton bleiben gleich, nur das Bild wird scharf. LTX-2.5 und MiniMax H3. [Studio](docs/de/STUDIO.md#projekteinstellungen)
 - **Charakterkarten mit Alter und Geschlecht** (1.10.0): alle Ansichten gleich groß auf dem Blatt, und „Variante …“ steckt dieselbe Person in andere Kleidung oder macht eine passende dazu. [Tutorial mit Video](docs/de/tutorials/charakterkarten.md)
@@ -830,7 +831,7 @@ Ein Bild breiter oder höher machen, und NVAI-open malt den neuen Rand passend d
 
 ### Alte Fotos restaurieren
 
-Kratzer, Staub, Risse, Flecken und Ausbleichen verschwinden, auf Wunsch bekommt das Foto Farbe, und SeedVR2 schärft und vergrößert es. „Automatisch“ sieht sich das Foto an und entscheidet, wie viel neu gemalt wird: das ganze Bild bei flächiger Alterung wie Wasserflecken, nur die beschädigten Stellen bei Staub und Kratzern auf einem sonst guten Foto. Bei 20 von 21 Testfotos lag es richtig. Beim Einfärben kommt nur die Farbe dazu, Helligkeit und Detail bleiben die des Fotos. NVAI-open für Mac kann alles davon nativ. Mehr dazu: [docs/de/MODELLE.md](docs/de/MODELLE.md#alte-fotos)
+Kratzer, Staub, Risse, Flecken und Ausbleichen verschwinden, auf Wunsch bekommt das Foto Farbe, und SeedVR2 schärft und vergrößert es. „Automatisch“ sieht sich das Foto an und entscheidet, wie viel neu gemalt wird: das ganze Bild bei flächiger Alterung wie Wasserflecken, nur die beschädigten Stellen bei Staub und Kratzern auf einem sonst guten Foto. Bei 20 von 21 Testfotos lag es richtig. Beim Einfärben kommt nur die Farbe dazu, Helligkeit und Detail bleiben die des Fotos. NVAI-open für Mac kann alles davon nativ. [Tutorial mit Video](docs/de/tutorials/alte-fotos.md) · [Mehr dazu](docs/de/MODELLE.md#alte-fotos)
 
 ![Ein gealtertes Testfoto, von NVAI-open restauriert und eingefärbt, neben der Farbvorlage, aus der es gealtert wurde](docs/images/restore-car-de.jpg)
 

@@ -960,8 +960,8 @@ top of the 66 s). Both models give meshes that are not guaranteed watertight; re
 
 ## Old photos
 
-The **Restore** tab (`POST /api/image/restore`, MCP `restore_image`, also in the PhotoCraft add-on), three optional
-steps:
+The **Restore** tab ([tutorial with video](tutorials/old-photos.md); `POST /api/image/restore`, MCP `restore_image`, also in
+the PhotoCraft add-on), three optional steps:
 
 | Step | What happens | Measured |
 |---|---|---|
