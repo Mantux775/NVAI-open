@@ -701,7 +701,7 @@ left and right) or `fit` (black bars as before). Text blocks of the text tracks 
 in the same place as in the film's own picture, and with `fill` inside the visible frame at the same size, so titles
 are not cut off.
 
-**For social media (since 1.9.1):** "Social …" next to Export opens versions for TikTok, Instagram Reels, Instagram
+**For social media (since 1.9.1, [tutorial with video](tutorials/share.md)):** "Social …" next to Export opens versions for TikTok, Instagram Reels, Instagram
 Feed, Facebook Reels and Facebook Feed. Formats that platforms share are rendered once (TikTok, Reels: 1080 × 1920;
 both feeds: 1080 × 1350). Choose how the landscape film goes into the vertical frame and the language of the post
 text; "Suggest" lets the local language model write a hook line, one or two sentences and 4 to 6 hashtags from the

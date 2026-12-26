@@ -732,7 +732,7 @@ aus, schneidet links und rechts viel ab) oder `fit` (schwarze Balken wie bisher)
 beim Film: so groß und an derselben Stelle wie in seinem Bild, bei `fill` im sichtbaren Ausschnitt in derselben Größe,
 damit Titel nicht abgeschnitten werden.
 
-**Für soziale Netzwerke (seit 1.9.1):** „Social …“ neben Exportieren öffnet Fassungen für TikTok, Instagram Reels,
+**Für soziale Netzwerke (seit 1.9.1, [Tutorial mit Video](tutorials/teilen.md)):** „Social …“ neben Exportieren öffnet Fassungen für TikTok, Instagram Reels,
 Instagram Feed, Facebook Reels und Facebook Feed. Formate, die Plattformen teilen, entstehen nur einmal (TikTok, Reels:
 1080 × 1920; beide Feeds: 1080 × 1350). Du wählst, wie der Querformat-Film ins Hochformat kommt, und die Sprache des
 Begleittexts; „Vorschlagen“ lässt das lokale Sprachmodell aus Titel und Geschichte einen Aufhänger, ein, zwei Sätze und 4
