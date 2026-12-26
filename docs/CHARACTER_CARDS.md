@@ -7,6 +7,8 @@ loses a wheel, the guitar changes its tape. A **character card** is that referen
 painted on its own from it, saved in the Studio project, and every start image is built from the cards of what is in
 the shot. A **LoRA** is the alternative when a character has to come back across many projects (below).
 
+**Rather watch it first?** The [tutorial](tutorials/character-cards.md) makes a card from start to finish in a minute and a half.
+
 Your characters are real people and the film is to be animated? That way has its own guide with screenshots:
 [From photos to an animated film](ANIMATED_FILM.md).
 

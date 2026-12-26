@@ -9,6 +9,8 @@ hochwertiges 1080p ausgelegt: Videoszenen entstehen in höchster Qualität, jede
 aufbewahrt, und komprimiert wird erst beim Export. Claude Code kann das alles genauso, und auch NVAI-open für Mac hat
 das Studio ([Auf dem Mac](#auf-dem-mac)).
 
+**Neu hier?** Das Tutorial [Erste Schritte im Studio](tutorials/erste-schritte.md) zeigt das ganze Fenster in gut zwei Minuten (Video auf Englisch).
+
 ![Das Studio: oben die Schrittleiste mit dem nächsten Schritt und die Szenenkarten, links das Material, in der Mitte der Monitor, rechts die gewählte Szene, unten Komposition und Schnitt](../images/studio-de.jpg)
 
 ## Die zwei Zeitleisten

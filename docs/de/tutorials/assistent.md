@@ -83,8 +83,8 @@ Zuerst schreibt der Assistent für jede Szene auf, was sich darin bewegt, denn e
 Stimme, Musik und Clips, eins nach dem anderen. Die Liste unten rechts zeigt, wie weit sie sind, und die Karte daneben sagt dir, was danach
 kommt.
 
-Ab jetzt ist es ein ganz normales Projekt: Szenen ändern, verschieben, neu erzeugen, wie in Studio, erste
-Schritte. Sind die Clips fertig, legt der grüne Knopf sie in den Schnitt.
+Ab jetzt ist es ein ganz normales Projekt: Szenen ändern, verschieben, neu erzeugen, wie in [Studio, erste
+Schritte](erste-schritte.md). Sind die Clips fertig, legt der grüne Knopf sie in den Schnitt.
 
 ## Die Helfer
 
@@ -137,7 +137,7 @@ Ergebnisse an. Die Zeilen zum Kopieren findest du unter **Modelle**, **KI-Agente
 
 ## Wie es weitergeht
 
-- Charakterkarten: Leute, die in jeder Szene gleich aussehen
+- [Charakterkarten](charakterkarten.md): Leute, die in jeder Szene gleich aussehen
 - [Die Zeitleiste](zeitleiste.md): schneiden, kürzen, überblenden, einen Titel setzen
 - [Das Studio](../STUDIO.md): das ganze Handbuch
 - [Alle Tutorials](README.md)

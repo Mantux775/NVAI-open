@@ -127,7 +127,7 @@ Beende das Spiel und klick noch einmal, oder wähle **Trotzdem rechnen**.
 
 ## Wie es weitergeht
 
-- Studio, erste Schritte: Dein erster kleiner Film aus einem Satz
+- [Studio, erste Schritte](erste-schritte.md): Dein erster kleiner Film aus einem Satz
 - [Rundgang: Wo ist was](rundgang.md)
 - [Alle Modelle mit ihren Stärken](../MODELLE.md) und [die besten Einstellungen](../EINSTELLUNGEN.md)
 - [Alle Tutorials](README.md)

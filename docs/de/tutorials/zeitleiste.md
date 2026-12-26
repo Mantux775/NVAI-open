@@ -12,7 +12,7 @@ weicher Wechsel, ein langsamerer Moment, ein Titel. Gerechnet wird dafür nichts
 
 ## Was du brauchst
 
-- **Einen Film im Studio** mit ein paar fertigen Clips. Noch keinen? Fang mit Studio, erste Schritte an.
+- **Einen Film im Studio** mit ein paar fertigen Clips. Noch keinen? Fang mit [Studio, erste Schritte](erste-schritte.md) an.
 - Das ist alles. Kein Modell, kein Warten. Und **Strg+Z** nimmt jeden Schritt zurück, also probier einfach aus.
 
 ## 1. Zwei Zeitleisten

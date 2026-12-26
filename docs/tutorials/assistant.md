@@ -82,7 +82,7 @@ First the assistant writes for every scene what moves in it, because a picture w
 clips are made, one after the other. The list at the bottom right shows how far they are, and the card next to it tells you what comes
 afterwards.
 
-Everything is a normal project now: change scenes, move them, make them again, just as in Studio, first steps. When the
+Everything is a normal project now: change scenes, move them, make them again, just as in [Studio, first steps](first-steps.md). When the
 clips are ready, the green button puts them into the edit.
 
 ## The helpers
@@ -136,7 +136,7 @@ agents](../CLAUDE_CODE.md).
 
 ## Go on from here
 
-- Character cards: people who look the same in every scene
+- [Character cards](character-cards.md): people who look the same in every scene
 - [The timeline](timeline.md): cut, shorten, dissolve, add a title
 - [The Studio](../STUDIO.md): the whole manual
 - [All tutorials](README.md)

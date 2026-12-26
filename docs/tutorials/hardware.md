@@ -126,7 +126,7 @@ Close the game and click again, or choose **Compute anyway**.
 
 ## Go on from here
 
-- Studio, first steps: your first little film, from one sentence
+- [Studio, first steps](first-steps.md): your first little film, from one sentence
 - [A quick tour: where is what](tour.md)
 - [All models with their strengths](../MODELS.md) and [the best settings](../SETTINGS.md)
 - [All tutorials](README.md)

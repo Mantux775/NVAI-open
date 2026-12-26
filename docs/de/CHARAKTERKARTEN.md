@@ -8,6 +8,8 @@ Hauptbild und jede Ansicht einzeln daraus gemalt, gespeichert im Studio-Projekt,
 Karten dessen, was im Bild ist. Eine **LoRA** ist die Alternative, wenn eine Figur über viele Projekte wiederkommen soll
 (weiter unten).
 
+**Lieber erst ansehen?** Das [Tutorial](tutorials/charakterkarten.md) macht in anderthalb Minuten eine Karte von Anfang bis Ende (Video auf Englisch).
+
 Deine Figuren sind echte Menschen, und der Film soll gezeichnet sein? Dafür gibt es eine eigene Anleitung mit Bildern:
 [Von Fotos zum Trickfilm](TRICKFILM.md).
 

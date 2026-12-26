@@ -12,7 +12,7 @@ moment, a title. Nothing has to be computed for it, so you see every change righ
 
 ## What you need
 
-- **A film in the Studio** with a few finished clips. None yet? Start with Studio, first steps.
+- **A film in the Studio** with a few finished clips. None yet? Start with [Studio, first steps](first-steps.md).
 - That's all. No model, no waiting. And **Ctrl+Z** takes back every step, so just try things.
 
 ## 1. Two timelines

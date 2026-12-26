@@ -8,6 +8,8 @@ real clips. When the edit is done, the Studio exports with your graphics card's 
 1080p: video scenes are generated in the best quality, every AI video is also kept losslessly, and only the export
 compresses. Claude Code can do all of it too, and NVAI-open for Mac has the Studio as well ([On the Mac](#on-the-mac)).
 
+**New here?** The tutorial [First steps in the Studio](tutorials/first-steps.md) shows the whole window in a little over two minutes.
+
 ![The Studio: the step bar with the next step and the scene cards on top, media on the left, the monitor in the middle, the selected scene on the right, the composition and the edit below](images/studio.jpg)
 
 ## The two timelines
