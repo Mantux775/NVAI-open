@@ -79,6 +79,9 @@ export function useRemoteActive(version = 0): RemoteServer | null {
 /** „0,86 €“, englisch „€0.86“ */
 export const money = (v: number, currency?: string | null) => t(`${decimal(v.toFixed(2))} ${currency ?? '€'}`, `${currency ?? '€'}${v.toFixed(2)}`)
 
+/** So steht der ruhende Server überall: angehalten (von hier oder beim Anbieter) oder eingefroren (nur beim Anbieter) */
+export const sleeping = (s: RemoteServer) => (s.power?.asleep?.state === 'stopped' ? t('angehalten', 'stopped') : t('eingefroren', 'frozen'))
+
 /** Laufzeit und was sie bisher gekostet hat: „läuft seit 1 h 20 min, rund 0,85 €“ */
 export function running(s: RemoteServer): string {
   if (s.uptime_s == null) return ''
@@ -130,7 +133,7 @@ export function WhereChoice({ state, onSetup }: { state: RemoteState; onSetup?: 
           true, '')}
         {state.servers.map((s) => row(s.id, s.name,
           [`${Math.round(s.card.vram_total_gb)} GB`, s.connected ? running(s) || t('verbunden', 'connected')
-            : s.power?.asleep ? (s.power.auto_start ? t('eingefroren, startet beim nächsten Auftrag', 'frozen, starts with the next job') : t('eingefroren', 'frozen'))
+            : s.power?.asleep ? s.power.starting ? t('startet …', 'starting …') : [sleeping(s), s.power.auto_start ? t('startet beim nächsten Auftrag', 'starts with the next job') : ''].filter(Boolean).join(', ')
               : t('nicht verbunden', 'not connected')].join(' · '),
           s.ready, s.auto?.state === 'running' ? t('wird eingerichtet', 'being set up')
             : s.installing && !s.installing.error ? t(`wird eingerichtet, ${Math.round(s.installing.progress * 100)} %`, `being set up, ${Math.round(s.installing.progress * 100)}%`)

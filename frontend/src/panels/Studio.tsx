@@ -2022,10 +2022,10 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
               )
             )}
             {exporting.status === 'done' && exporting.encoder && (
-              <span className="muted" title={t(`Kodiert mit ${exporting.encoder}`, `Encoded with ${exporting.encoder}`)}> · {encoderLabel(exporting.encoder)}</span>
+              <span className="muted st-export-enc" title={t(`Kodiert mit ${exporting.encoder}`, `Encoded with ${exporting.encoder}`)}> · {encoderLabel(exporting.encoder)}</span>
             )}
             {exporting.status === 'done' && exporting.subtitles && (
-              <> · <a href={exporting.subtitles} download title={t('Jede gesprochene Zeile mit Zeitangabe, für YouTube und Player', 'Every spoken line with its timing, for YouTube and players')}>{t('Untertitel (SRT)', 'Subtitles (SRT)')}</a></>
+              <span className="st-export-srt"> · <a href={exporting.subtitles} download title={t('Jede gesprochene Zeile mit Zeitangabe, für YouTube und Player', 'Every spoken line with its timing, for YouTube and players')}>{t('Untertitel (SRT)', 'Subtitles (SRT)')}</a></span>
             )}
             {exporting.status === 'error' && <span className="warn-text" title={exporting.error}>{errorParts(exporting.error ?? '')[0]}</span>}
           </span>

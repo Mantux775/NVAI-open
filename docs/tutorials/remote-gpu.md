@@ -105,7 +105,7 @@ When you are done, stop the server **at the provider**. Look up what a stopped s
 models stay on its disk. If you won't need it again, cancel it.
 
 At Trooper.AI you can do that without leaving NVAI-open: enter your API key once under **Costs under control** below the server. Then
-**Freeze now** is one click, and the next job starts the server again. NVAI-open never freezes it by itself.
+**Stop now** is one click, and the next job starts the server again. NVAI-open never stops it by itself.
 
 ## Your project stays at home
 
@@ -118,8 +118,9 @@ too.
 - **The connection breaks?** The server keeps computing. NVAI-open connects again and fetches the result.
 - **How much faster is it?** A clip of 5 seconds in full HD took 108 seconds there and 160 seconds on an RTX 5060 Ti at home. With 32 GB you
   also get longer clips, and people who speak your recording. [All measured times](../REMOTE_GPU.md#how-fast-is-it)
-- **Every provider has rules.** Trooper.AI, for example, blocks a server for twelve hours after three starts within three hours, and forbids
-  port scans. So do your work in one go and freeze it when you are really done. [The rules we know](../REMOTE_GPU.md#every-provider-has-rules)
+- **Every provider has rules.** Trooper.AI, for example, blocks a server for twelve hours when it was frozen and started again three times
+  within three hours, and forbids port scans. So do your work in one go, and stop the server instead of freezing it.
+  [The rules we know](../REMOTE_GPU.md#every-provider-has-rules)
 - **One server, one PC.** If two computers use the same server at the same time, they get in each other's way.
 
 ## Go on from here

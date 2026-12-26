@@ -1,9 +1,12 @@
-"""Den gemieteten Server beim Anbieter wecken und auf Wunsch einfrieren (seit 1.12.0).
+"""Den gemieteten Server beim Anbieter wecken und auf Klick anhalten (seit 1.12.0).
 
 Nur mit dem API-Schlüssel, den der Nutzer selbst einträgt, und nur bei Anbietern, deren Schnittstelle wirklich geprüft ist: zurzeit
 Trooper.AI (25.12.2026). Der Schlüssel liegt wie der SSH-Schlüssel verschlüsselt im Datenordner und geht nur an den Anbieter.
-NVAI-open startet damit genau den angemeldeten Server, auch für einen Auftrag, und friert ihn ein, wenn der Nutzer das anklickt, nie von
-selbst (seit 1.12.1). Es mietet nichts, kündigt nichts und fragt keine Passwörter ab. Nach dem Auftauen kann der Server einen anderen Port haben: Den liest NVAI-open mit und trägt ihn nach.
+NVAI-open startet damit genau den angemeldeten Server, auch für einen Auftrag, und hält ihn an, wenn der Nutzer das anklickt, nie von
+selbst. Es mietet nichts, kündigt nichts und fragt keine Passwörter ab. Eingefroren wird nie, auch nicht auf Klick (Nutzer 26.12.2026:
+„freeze beim gpu provider nicht benutzen, maximal stop. auch kein klick anbieten“): Trooper.AI sperrt einen Server zwölf Stunden, der
+dreimal in drei Stunden aus dem Eingefrorenen startet. Hat ihn der Nutzer dort selbst eingefroren, startet NVAI-open ihn; dabei kann er
+einen anderen Port bekommen, den es mitliest und nachträgt.
 """
 from __future__ import annotations
 
@@ -31,9 +34,12 @@ BOOT_TRIES = 8
 REST_MIN = 15  # nach dem Einfrieren nimmt Trooper.AI so lange keinen Start an („cooldown“, gemessen 26.12.2026)
 REST_S = (REST_MIN + 1) * 60.0  # ab dem Auftrag gezählt: Bis er eingefroren ist, vergeht gut eine Minute
 REST_ASK_S, REST_TRIES = 120.0, 4  # danach nur noch selten fragen: Womöglich zählen auch abgelehnte Starts zur Grenze darunter
+ORDERS = ("running", "stopped")  # mehr bestellt NVAI-open beim Anbieter nie, vor allem nicht „frozen“ und „terminated“
 # Wer einen Server dreimal in drei Stunden (oder neunmal in zwölf) auftaut, kann ihn danach zwölf Stunden lang nicht starten (Meldung
-# von Trooper.AI, 26.12.2026; dort nicht dokumentiert). Darum friert NVAI-open ihn nie von selbst ein, zählt mit und warnt
+# von Trooper.AI, 26.12.2026: „frozen-to-running requests“; dort nicht dokumentiert). NVAI-open friert nicht ein, der Nutzer kann es dort
+# aber selbst tun: Darum zählt es das Auftauen mit und warnt. Starts nach dem Anhalten nennt die Meldung nicht, sie zählen hier nicht
 START_MAX, START_SPAN_S, BLOCK_S = 3, 3 * 3600, 12 * 3600
+START_WAIT_S = 6 * 60.0  # so lange darf ein bestellter Start dauern (üblich sind gut zwei Minuten)
 _seen: dict[str, dict[str, Any]] = {}
 
 
@@ -72,7 +78,7 @@ async def save_key(provider: str, key: str | None) -> None:
         raise remote.RemoteError("input", t("Für diesen Anbieter gibt es keine Anbindung.", "There is no connection to this provider."))
     key = (key or "").strip()
     if key:
-        await servers(provider, key)  # ein falscher Schlüssel fällt hier auf, nicht erst nachts beim Einfrieren
+        await servers(provider, key)  # ein falscher Schlüssel fällt hier auf, nicht erst beim Starten
     keys = _keys()
     keys.pop(provider, None)
     if key:
@@ -117,8 +123,8 @@ async def _call(provider: str, path: str, data: dict[str, Any] | None = None, ke
     why = str((body or {}).get("error") or "")[:160] if isinstance(body, dict) else ""
     if r.status_code in (401, 403) and "lock" not in why.lower():
         raise remote.RemoteError("provider", t(
-            f"{who} nimmt den API-Schlüssel nicht an. Bitte neu kopieren; zum Starten und Einfrieren braucht er die Berechtigung READ + WRITE.",
-            f"{who} does not accept the API key. Please copy it again; to start and freeze it needs the permission READ + WRITE."))
+            f"{who} nimmt den API-Schlüssel nicht an. Bitte neu kopieren; zum Starten und Anhalten braucht er die Berechtigung READ + WRITE.",
+            f"{who} does not accept the API key. Please copy it again; to start and stop it needs the permission READ + WRITE."))
     if "blocked" in why.lower() and "freez" in why.lower():
         raise remote.RemoteError("limit", t(f"{who} hat den Start dieses Servers gesperrt.", f"{who} has blocked starting this server."))
     if "cooldown" in why.lower():
@@ -160,6 +166,18 @@ def _match(server: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]
     return exact[0] if exact else same[0] if len(same) == 1 else None
 
 
+def rests(server: dict[str, Any]) -> str | None:
+    """Worin er ruht: „stopped“ (angehalten) oder „frozen“ (eingefroren). None: Er läuft, soweit bekannt. Einträge ohne Angabe stammen
+    von 1.12.0 und 1.12.1, die noch einfroren."""
+    asleep = server.get("asleep")
+    return str(asleep.get("state") or "frozen") if asleep else None
+
+
+def _on(info: dict[str, Any]) -> bool:
+    """Läuft und bleibt an. Nach dem Anhalten meldet der Anbieter noch gut eine Minute „running“."""
+    return info["status"] == "running" and info["alive"] and info["wanted"] not in ("stopped", "frozen", "terminated")
+
+
 async def status(server_id: str) -> dict[str, Any]:
     """Zustand beim Anbieter: status running, frozen, stopped …, alive = der Rechner antwortet dort."""
     server = remote.get(server_id)
@@ -169,23 +187,25 @@ async def status(server_id: str) -> dict[str, Any]:
         raise remote.RemoteError("provider", t(f"Dieser Server steht nicht in deiner Liste bei {who}. Gehört der API-Schlüssel zum richtigen Konto?",
                                                f"This server is not in your list at {who}. Does the API key belong to the right account?"))
     facts: dict[str, Any] = {"provider_ref": row["ref"], "frozen_pct": row["frozen_pct"], "stopped_pct": row["stopped_pct"]}
-    if row["status"] == "running" and row["alive"]:
-        if server.get("asleep") or (_seen.get(server_id) or {"status": "running"})["status"] != "running":
+    if _on(row):
+        was = rests(server) or (_seen.get(server_id) or {"status": "running"})["status"]
+        if was != "running":
             # eben erst gestartet, auch beim Anbieter von Hand: Ab jetzt zählt die Ruhe neu, sonst käme die Erinnerung sofort
             from . import remote_watch
-            server.pop("asleep", None)
-            count_start(server)
+            woke(server, was)
             remote_watch.touch(server_id)
             remote.save()
         await _adopt(server, row)
-    elif row["status"] in ("frozen", "stopped") and not server.get("asleep"):
-        facts["asleep"] = {"at": int(time.time()), "why": "provider"}
+    elif row["status"] in ("frozen", "stopped") and rests(server) != row["status"]:
+        # beim Anbieter von Hand, oder er selbst: Nach sechs Tagen angehalten darf Trooper.AI einfrieren (Bedingungen 4.8)
+        facts["asleep"] = {"at": int(time.time()), "why": "provider", "state": row["status"]}
     if row["price_h"] and not server.get("price_h"):
         facts.update(price_h=round(row["price_h"], 4), currency="€")
     if any(server.get(k) != v for k, v in facts.items()):
         server.update(facts)
         remote.save()
-    _seen[server_id] = {**row, "at": time.time()}
+    going = row["status"] == "running" and row["wanted"] in ("stopped", "frozen")  # bestellt, fährt gerade herunter
+    _seen[server_id] = {**row, "at": time.time(), **({"status": row["wanted"], "alive": False} if going else {})}
     return row
 
 
@@ -210,13 +230,23 @@ def public(server: dict[str, Any]) -> dict[str, Any] | None:
     return {"key": has_key(provider), "key_url": KEY_PAGE[provider], "status": seen.get("status"), "alive": seen.get("alive"),
             "locked": bool(seen.get("locked")), "checked": seen.get("at"), "frozen_pct": server.get("frozen_pct"),
             "stopped_pct": server.get("stopped_pct"), "starts": recent_starts(server),
-            "auto_start": server.get("auto_start", True), "asleep": server.get("asleep"), "blocked_until": blocked_until(server)}
+            "auto_start": server.get("auto_start", True), "asleep": server.get("asleep"), "blocked_until": blocked_until(server),
+            "starting": starting(server)}
 
 
 # ------------------------------------------------------------ Die Startgrenze des Anbieters
 
+def woke(server: dict[str, Any], was: str | None = None) -> None:
+    """Er läuft wieder. Zur Grenze des Anbieters zählt das nur aus dem Eingefrorenen, auch wenn der Nutzer ihn dort von Hand startete."""
+    was = was or rests(server)
+    server.pop("asleep", None)
+    server.pop("start_block", None)
+    if was not in (None, "stopped"):
+        count_start(server)
+
+
 def count_start(server: dict[str, Any]) -> None:
-    """Einen Start merken, auch einen von Hand beim Anbieter. Zwischen zweien liegt immer die Ruhezeit: Was dichter kommt, ist derselbe."""
+    """Ein Auftauen merken. Zwischen zweien liegt immer die Ruhezeit: Was dichter kommt, ist dasselbe."""
     now = int(time.time())
     seen = [x for x in server.get("starts") or [] if now - x < BLOCK_S + START_SPAN_S]
     if not seen or now - seen[-1] > REST_MIN * 40:
@@ -226,15 +256,22 @@ def count_start(server: dict[str, Any]) -> None:
 
 
 def blocked_until(server: dict[str, Any]) -> int | None:
-    """Bis wann der Anbieter den Server nicht (oder nach dem nächsten Einfrieren nicht mehr) startet. None: keine Sperre bekannt."""
-    starts = server.get("starts") or []
+    """Bis wann der Anbieter den Server nicht startet; läuft er noch: falls der Nutzer ihn dort jetzt einfröre. None: keine Sperre
+    bekannt. Angehalten startet er trotz gezähltem Auftauen wieder."""
+    starts = [] if rests(server) == "stopped" else server.get("starts") or []
     ends = [int(c + BLOCK_S) for a, c in zip(starts, starts[START_MAX - 1:]) if c - a < START_SPAN_S]
     until = max([int(server.get("start_block") or 0), *ends])
     return until if until > time.time() else None
 
 
+def starting(server: dict[str, Any]) -> bool:
+    """Der Start ist bestellt, der Server antwortet noch nicht. Bleibt er länger als START_WAIT_S weg, gilt er wieder als ruhend."""
+    ordered, asleep = float(server.get("ordered") or 0), server.get("asleep") or {}
+    return bool(asleep) and float(asleep.get("at") or 0) <= ordered and time.time() - ordered < START_WAIT_S
+
+
 def recent_starts(server: dict[str, Any]) -> int:
-    """Wie oft er in den letzten drei Stunden startete, soweit NVAI-open es mitbekam."""
+    """Wie oft er in den letzten drei Stunden aus dem Eingefrorenen startete, soweit NVAI-open es mitbekam."""
     return sum(1 for x in server.get("starts") or [] if time.time() - x < START_SPAN_S)
 
 
@@ -249,9 +286,11 @@ def _limit(server: dict[str, Any]) -> remote.RemoteError:
         "memory display at the top."))
 
 
-# ------------------------------------------------------------ Wecken und Einfrieren
+# ------------------------------------------------------------ Wecken und Anhalten
 
 async def _order(server: dict[str, Any], info: dict[str, Any], wanted: str) -> None:
+    if wanted not in ORDERS:
+        raise ValueError(f"{wanted}: bestellt NVAI-open beim Anbieter nie")
     if info["locked"]:
         who = _name(server["provider"])
         raise remote.RemoteError("provider", t(f"Der Server ist bei {who} gegen Änderungen gesperrt. Die Sperre lässt sich dort aufheben.",
@@ -268,33 +307,41 @@ async def _order(server: dict[str, Any], info: dict[str, Any], wanted: str) -> N
             remote.save()
         raise _limit(server) from exc
     if wanted == "running":
-        count_start(server)
+        server["ordered"] = int(time.time())
+        if info["status"] != "stopped":
+            count_start(server)
         remote.save()
 
 
 def _resting(server: dict[str, Any]) -> remote.RemoteError:
-    who, at = _name(server["provider"]), time.strftime("%H:%M", time.localtime(max(time.time() + 60, _rested(server))))
+    who, at = _name(server["provider"]), time.strftime("%H:%M", time.localtime(max(time.time() + 60, _quiet_until(server))))
     return remote.RemoteError("resting", t(
-        f"{who} lässt einen Server nach dem Einfrieren rund {REST_MIN} Minuten ruhen. Ab etwa {at} Uhr startet er wieder. "
+        f"{who} lässt den Server gerade ruhen, das dauert nach einer Änderung rund {REST_MIN} Minuten. Ab etwa {at} Uhr startet er wieder. "
         "Ein Auftrag dorthin wartet von selbst so lange.",
-        f"{who} lets a server rest for about {REST_MIN} minutes after freezing. It starts again from about {at}. "
+        f"{who} lets the server rest right now; after a change that takes about {REST_MIN} minutes. It starts again from about {at}. "
         "A job for it waits by itself until then."))
 
 
-def _rested(server: dict[str, Any]) -> float:
-    """Ab wann der Anbieter wieder einen Start annimmt. Nur bekannt, wenn NVAI-open ihn selbst eingefroren hat, sonst 0."""
+def _quiet_until(server: dict[str, Any]) -> float:
+    """Ende der Ruhezeit nach dem letzten Anhalten (bis 1.12.1 Einfrieren) durch NVAI-open. Tat es der Nutzer beim Anbieter, unbekannt: 0."""
     asleep = server.get("asleep") or {}
     return float(asleep.get("at") or 0) + REST_S if asleep.get("why", "provider") != "provider" else 0.0
 
 
+def _rested(server: dict[str, Any]) -> float:
+    """Ab wann der Anbieter wieder einen Start annimmt. Nach dem Anhalten sofort (Trooper.AI: „rapid restarts within seconds“), nach dem
+    Einfrieren erst nach der Ruhezeit."""
+    return _quiet_until(server) if rests(server) == "frozen" else 0.0
+
+
 async def _start(server: dict[str, Any], info: dict[str, Any], say: Callable[[float, str], None]) -> None:
-    """Den Start bestellen und vorher die Ruhezeit des Anbieters abwarten: Wer kurz nach dem Einfrieren weiterrechnet, muss nichts
+    """Den Start bestellen und vorher eine bekannte Ruhezeit des Anbieters abwarten: Wer kurz danach weiterrechnet, muss nichts
     tun. Gefragt wird erst, wenn sie vorbei sein sollte, und dann nur wenige Male (REST_TRIES)."""
     who, until, tries = _name(server["provider"]), _rested(server), 0
     while True:
         while (left := until - time.time()) > 0:
-            say(0.0, t(f"{who} lässt den Server nach dem Einfrieren ruhen, er startet in etwa {math.ceil(left / 60)} min",
-                       f"{who} lets the server rest after freezing, it starts in about {math.ceil(left / 60)} min"))
+            say(0.0, t(f"{who} lässt den Server gerade ruhen, er startet in etwa {math.ceil(left / 60)} min",
+                       f"{who} lets the server rest right now, it starts in about {math.ceil(left / 60)} min"))
             await asyncio.sleep(min(20.0, left))
         try:
             await _order(server, info, "running")
@@ -303,31 +350,32 @@ async def _start(server: dict[str, Any], info: dict[str, Any], say: Callable[[fl
             tries += 1
             if exc.code != "resting" or tries > REST_TRIES:
                 raise
-        until = time.time() + REST_ASK_S
+        # Lehnt er trotz Anhaltens mit Ruhezeit ab, erst nach deren Ende wieder fragen
+        until = max(time.time() + REST_ASK_S, _quiet_until(server) if tries == 1 else 0.0)
 
 
-async def freeze(server_id: str) -> None:
-    """Einfrieren, nur auf Wunsch des Nutzers: Rechnen dort beenden, Verbindung schließen, beim Anbieter einfrieren. Die Platte samt
-    Modellen bleibt."""
+async def stop(server_id: str) -> None:
+    """Anhalten, nur auf Klick des Nutzers: Rechnen dort beenden, Verbindung schließen, beim Anbieter anhalten. Die Platte samt Modellen
+    bleibt, die Karte bleibt reserviert. Eingefroren wird nie."""
     from . import comfy, remote_backend
     server = remote.get(server_id)
     info = await status(server_id)
-    if info["status"] == "frozen" or info["wanted"] == "frozen":
+    if not _on(info) and (info["status"] in ("stopped", "frozen") or info["wanted"] in ("stopped", "frozen")):
         return
     far = comfy.main()
     if isinstance(far, remote_backend.RemoteBackend) and far.server_id == server_id and far.process_alive():
         await far.shutdown(12.0)
-    await _order(server, info, "frozen")
-    server["asleep"] = {"at": int(time.time()), "why": "user"}
-    _seen[server_id] = {**info, "wanted": "frozen", "status": "frozen", "alive": False, "at": time.time()}
+    await _order(server, info, "stopped")
+    server["asleep"] = {"at": int(time.time()), "why": "user", "state": "stopped"}
+    _seen[server_id] = {**info, "wanted": "stopped", "status": "stopped", "alive": False, "at": time.time()}
     remote.save()
     if lk := remote._links.get(server_id):
         await lk.close()
-    log.info("Remote-GPU beim Anbieter eingefroren")
+    log.info("Remote-GPU beim Anbieter angehalten")
 
 
 async def check(server_id: str) -> dict[str, Any]:
-    """remote.check; antwortet der Server nicht, sagt der Anbieter, warum: eingefroren oder unter einem neuen Port."""
+    """remote.check; antwortet der Server nicht, sagt der Anbieter, warum: angehalten, eingefroren oder unter einem neuen Port."""
     server = remote.get(server_id)
     try:
         return await remote.check(server_id)
@@ -336,9 +384,9 @@ async def check(server_id: str) -> dict[str, Any]:
             raise
         before, who = _address(server), _name(server["provider"])
         info = await status(server_id)
-        if info["status"] == "running" and _address(server) != before:
+        if _on(info) and _address(server) != before:
             return await remote.check(server_id)
-        if info["status"] != "running":
+        if info["status"] != "running" or info["wanted"] in ("stopped", "frozen"):
             raise remote.RemoteError("asleep", t(f"Der Server läuft bei {who} gerade nicht. „Starten“ weckt ihn, ebenso der nächste Auftrag dorthin.",
                                                  f"The server is not running at {who} right now. “Start” wakes it, and so does the next job for it.")) from exc
         raise
@@ -381,7 +429,7 @@ async def wake(server_id: str, say: Callable[[float, str], None] | None = None, 
     say = say or (lambda f, s: None)
     who, before = _name(server["provider"]), _address(server)
     info = await status(server_id)
-    if info["status"] == "running" and info["alive"]:
+    if _on(info):
         if _address(server) == before:
             return await _booting(server_id, say)
     elif not asked and not server.get("auto_start", True):
@@ -397,7 +445,7 @@ async def wake(server_id: str, say: Callable[[float, str], None] | None = None, 
         waited = time.monotonic() - begin
         say(min(0.95, waited / 180), t(f"{who} startet den Server{price}, das dauert meist zwei bis drei Minuten",
                                        f"{who} is starting the server{price}; this usually takes two to three minutes"))
-        if info["status"] == "running" and info["alive"]:
+        if _on(info):
             try:
                 await remote.link(server_id).get()
                 break

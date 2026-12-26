@@ -151,42 +151,46 @@ outside: it only listens on the server itself, and your PC talks to it through t
 
 ## What it costs
 
-The server costs money as long as it runs, even when nothing computes. NVAI-open never freezes or stops it by itself, not even
-when you close it. It helps you to keep an eye on it:
+The server costs money as long as it runs, even when nothing computes. NVAI-open never stops it by itself, not even when you
+close it. It helps you to keep an eye on it:
 
 - **It reminds you.** When nothing has computed there for 20 minutes, a bar at the top says so, with what the time has cost. If
   you quit NVAI-open while the server is running, a message tells you that, too.
-- **You freeze it with one click,** so far at Trooper.AI. Under **Costs under control** enter your API key once (READ + WRITE, the
-  link to create one is next to it). Then you find **Freeze now** and **Start** there. The next job starts a frozen server by
-  itself, which takes a good two minutes. NVAI-open rents and cancels nothing with the key.
+- **You stop it with one click,** so far at Trooper.AI. Under **Costs under control** enter your API key once (READ + WRITE, the
+  link to create one is next to it). Then you find **Stop now** and **Start** there. The next job starts a stopped server by
+  itself. NVAI-open rents and cancels nothing with the key, and it never freezes the server (why is explained below).
 - **At other providers** you stop it there; the link is under **Server** if NVAI-open knows the provider.
 
-![Costs under control: the reminder, the start for a job, the rules of the provider and the button to freeze](images/remote-gpu-costs.jpg)
+![Costs under control: the reminder, the start for a job, the rules of the provider and the button to stop](images/remote-gpu-costs.jpg)
 
-Many providers charge for a stopped server too, because your data stays on the disk; if you only need it now and then, look at
-that price first. A frozen server also gives its card back: if none is free when it starts, it takes longer.
+Many providers charge for a stopped server too, because your data stays on the disk and often the card stays reserved for you. At
+Trooper.AI it is 35 % when billed by the hour. If you only need the server now and then, look at that price first. If you will not
+need it for days, cancelling it is cheaper; your models there are gone then and load again next time.
 
 ## Every provider has rules
 
 Read your provider's terms before you rent, and keep to them. Otherwise it can block your server or even your account. This is
 what we learned at Trooper.AI:
 
-- **Do not freeze and start it all the time.** After three starts within three hours, or nine within twelve, the server cannot be
-  thawed for twelve hours. That is not in the documentation; we ran into it with our own tests. So collect your work, do it in one
-  go, and freeze the server when you are really done. In a short break, let it run.
-- **After freezing it rests for about 15 minutes.** A job for it waits that long by itself.
+- **Do not freeze it.** Frozen, a server costs less than stopped (10 instead of 35 %), so it looks tempting. But after three starts
+  from frozen within three hours, or nine within twelve, it stays blocked for twelve hours. That is not in the documentation; we ran
+  into it with our own tests. So NVAI-open never freezes your server and has no button for it. Do it in the provider's dashboard
+  only if you will not need the server for a longer time.
+- **For a pause, stop it.** The card [stays reserved for you](https://www.trooper.ai/docs/blibs/status) and the server starts again quickly.
+  After six days in a row the provider may freeze a stopped server itself ([terms](https://www.trooper.ai/terms), 4.8). In a short
+  break, just let it run.
 - **No port scans, and no poking at the provider's technology.** The [terms](https://www.trooper.ai/terms) (4.3 to 4.6) forbid both.
   NVAI-open looks only at your own programs on the server, through your own login, never from outside.
 - **Do not delete the server to get around a block.** Deleting or resetting servers often can be taken for an analysis of the
   infrastructure, and that can cost you your account. Your models would be gone, too.
 
-NVAI-open counts the starts it sees, warns you before it gets tight, and tells you when a start is blocked and from when on it
+NVAI-open counts the starts from frozen that it sees, warns you before it gets tight, and tells you when a start is blocked and from when on it
 works again. Meanwhile it does not keep asking. Until then your own card can compute: choose **This PC** in the memory display at
 the top. AI agents that work with NVAI-open get these rules as well.
 
 ## When something changes
 
-- **New address or port,** for example after freezing: with your API key NVAI-open takes it over by itself, otherwise
+- **New address or port,** for example after it was frozen: with your API key NVAI-open takes it over by itself, otherwise
   **Change address or price …** under **Server**. NVAI-open checks that it is really the same server.
 - **After an update of NVAI-open** the server gets the matching version at the next job; your models there stay.
 - **Done with it?** **Unregister …** deletes NVAI-open's folder with all models on the server and removes the key. Then stop

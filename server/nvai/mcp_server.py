@@ -74,9 +74,9 @@ Face license and token.
 Say so before you use them; only the user ticks that box.
 - Commercial use: FLUX 3 below US$5M annual revenue, LTX-2.5 US$10M, Krea 2 and Stable Audio US$1M. Free: Qwen-Image-2512, \
 MOSS-Image, Wan, TripoSG, TRELLIS.2. list_models shows license and commercial_ok.
-- A rented server (health().remote) is the user's: only they rent, freeze or delete it, and it costs money until they freeze \
-it. Its provider has rules (Trooper.AI: three starts within three hours, then twelve hours blocked; no port scans; no \
-deleting to get around a block). Run your jobs there in one go; read guide('remote_gpu') first.
+- A rented server (health().remote) is the user's: only they rent, stop or delete it, and it costs money until they stop \
+it. Never freeze it: Trooper.AI blocks a server for twelve hours after three starts from frozen within three hours. No port \
+scans, no deleting to get around a block. Run your jobs there in one go; read guide('remote_gpu') first.
 - Voices and faces of real people only with their consent.
 - Deleting, clearing the history and exporting only when the user asks.
 """
@@ -920,14 +920,15 @@ async def health() -> dict[str, Any]:
     or Models > Your hardware). Only the user starts that; it downloads up to 2.5 GB and restarts NVAI-open.
     'remote' (since 1.12.0): not null = images, videos and music compute on a server the user rents by the hour (name,
     connected, asleep); hardware, gpu_now and list_models then mean that server, and gpu_busy does not hold jobs back.
-    asleep=true: it is frozen, the next job starts it by itself (a good two minutes more, not an error). Voices, singing,
+    asleep=true: it is stopped, the next job starts it by itself (a few minutes more, not an error). Voices, singing,
     talking photo, 3D and export stay on this PC, music too while the server has no audio model. The server costs money as
-    long as it runs, and NVAI-open never freezes it by itself (since 1.12.1): tell the user when the work is done. Only the
-    user rents, registers, switches, freezes or deletes it (Models > Remote GPU). Providers have rules, read
-    guide("remote_gpu") before your first job there: Trooper.AI blocks a server for twelve hours after three starts within
-    three hours, forbids port scans, and may suspend accounts that delete or reset servers often. So collect the jobs and
-    run them in one go, never start or freeze it to try something out, and after a refused start compute on this PC instead
-    of asking again. Pictures and voices of other people go there only with their consent."""
+    long as it runs, and NVAI-open never stops it by itself: tell the user when the work is done. Only the user rents,
+    registers, switches, stops or deletes it (Models > Remote GPU). Providers have rules, read guide("remote_gpu") before
+    your first job there: Trooper.AI blocks a server for twelve hours after three starts from frozen within three hours, so
+    NVAI-open never freezes one (since 1.12.2) and you never do either; it forbids port scans and may suspend accounts that
+    delete or reset servers often. Collect the jobs and run them in one go, never start or stop it to try something out,
+    and after a refused start compute on this PC instead of asking again. Pictures and voices of other people go there only
+    with their consent."""
     async with await _client() as c:
         out = (await c.get("/api/health", params={"gpu": 1}, timeout=40.0)).json()
         try:

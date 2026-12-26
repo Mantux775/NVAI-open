@@ -1613,25 +1613,28 @@ recommended there, and download with `download_model` as usual, the files go str
 and export stay on the PC, and so do music and sound effects as long as the server has no audio model but the PC has one (since 1.12.1). The user manages the server under "Models" → "Remote GPU": automatic setup, storage and models, security
 check, switching, costs.
 Projects, scenes and finished clips that compute there carry the mark "Remote: name of the server"; in the result's `meta` it is
-`remote_server`. `health().remote.asleep` true: the server is frozen, the next job starts it by itself, about two minutes longer.
+`remote_server`. `health().remote.asleep` true: the server is stopped (or the user froze it at the provider); the next job starts it by itself
+and takes a few minutes longer.
 Pictures and voices of other people go there only with their consent; NVAI-open deletes inputs and results there after every job.
 
-**It costs money as long as it runs, and NVAI-open never freezes it by itself** (since 1.12.1). After 20 minutes without work it reminds the
-user. Say when everything is done, so that they can freeze the server with one click or stop it at the provider. Only the user rents,
-registers, switches, freezes or deletes a server.
+**It costs money as long as it runs, and NVAI-open never stops it by itself.** After 20 minutes without work it reminds the user. Say when
+everything is done, so that they can stop the server, at Trooper.AI with one click, otherwise at the provider. Only the user rents,
+registers, switches, stops or deletes a server. **Nobody freezes it from here:** since 1.12.2 NVAI-open cannot freeze a server any more, not
+even with a button, because starting a frozen one too often gets it blocked.
 
 **Providers have rules, and breaking them can cost the user the server or the account.** What we know about Trooper.AI:
 
 | Rule | What it means for you |
 |---|---|
-| After three starts from frozen within three hours, or nine within twelve, thawing is blocked for twelve hours. That is what its own error message says; it is not in the documentation. | Collect the jobs and run them in one go. Never start or freeze the server to try something out, and never in a loop. |
-| After freezing the server rests for about 15 minutes. | A job waits by itself, do not submit it again. |
+| After three starts from frozen within three hours, or nine within twelve, thawing is blocked for twelve hours. That is what its own error message says; it is not in the documentation. | Never freeze the server, neither through the provider's API nor in its dashboard. For a pause the user stops it. Collect the jobs and run them in one go. Never start or stop the server to try something out, and never in a loop. |
+| [Stopped](https://www.trooper.ai/docs/blibs/status), a server keeps its card, starts again quickly and [costs 35 %](https://www.trooper.ai/docs/blibs/payment) when billed by the hour. After six days in a row the provider may freeze it itself (terms, 4.8). | Tell the user what a pause costs. If they do not need it for days, cancelling is cheaper, but then the models there are gone. |
+| After freezing the server rests for about 15 minutes. | If the user froze it there: a job waits by itself, do not submit it again. |
 | [Port scans are forbidden](https://www.trooper.ai/terms) (4.5), and so is any research into the infrastructure (4.6): the server is terminated, the account suspended. | Never scan or probe the server or its neighbors, neither from inside nor from outside. |
 | Deleting or resetting servers often may be read as such research (4.6.1). | Never suggest to delete the server and rent a new one to get around a block. All models on it would be gone, too. |
 
 A refused start comes back with the code `limit` (HTTP 409) and names the time from which it works again. Do not try again before that. Tell the
 user and offer to compute on their own card until then; they switch with "This PC" in the memory display at the top. If you build or test
-something that starts and freezes servers, do it against a simulated provider, never against the user's server. Other providers have
+something that starts and stops servers, do it against a simulated provider, never against the user's server. Other providers have
 other rules: read their terms first.
 
 ## Licenses

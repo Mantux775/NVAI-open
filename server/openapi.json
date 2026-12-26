@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.12.1",
+  "version": "1.12.2",
   "x-api-version": 1
  },
  "paths": {
@@ -3862,7 +3862,7 @@
   "/api/remote/{server_id}/check": {
    "post": {
     "summary": "Remote Check",
-    "description": "Verbinden und Karte, freien Platz und Laufzeit neu lesen. Antwortet er nicht und liegt ein API-Schlüssel vor, sagt der\nAnbieter, ob er eingefroren ist oder einen neuen Port hat.",
+    "description": "Verbinden und Karte, freien Platz und Laufzeit neu lesen. Antwortet er nicht und liegt ein API-Schlüssel vor, sagt der\nAnbieter, ob er angehalten oder eingefroren ist oder einen neuen Port hat.",
     "operationId": "remote_check_api_remote__server_id__check_post",
     "parameters": [
      {
@@ -4120,7 +4120,7 @@
    },
    "put": {
     "summary": "Remote Power",
-    "description": "Den Server beim Anbieter starten ({\"on\": true}) oder einfrieren (false), mit dem API-Schlüssel des Nutzers und nur, wenn er es\nwill: Anbieter begrenzen die Starts (Trooper.AI: nach drei in drei Stunden zwölf Stunden Sperre, 409 mit code \"limit\"). Ab dem\nStart kostet er wieder den vollen Preis. Einfrieren nicht, solange dort etwas rechnet.",
+    "description": "Den Server beim Anbieter starten ({\"on\": true}) oder anhalten (false), mit dem API-Schlüssel des Nutzers und nur, wenn er es\nwill. Eingefroren wird nie: Trooper.AI sperrt nach drei Starts aus dem Eingefrorenen in drei Stunden für zwölf (409 mit code\n\"limit\"). Ab dem Start kostet er wieder den vollen Preis, angehalten einen Teil. Anhalten nicht, solange dort etwas rechnet.",
     "operationId": "remote_power_api_remote__server_id__power_put",
     "parameters": [
      {
@@ -4216,7 +4216,7 @@
   "/api/remote/provider/{provider}/key": {
    "put": {
     "summary": "Remote Provider Key",
-    "description": "API-Schlüssel des Anbieters {\"key\": \"…\"} prüfen und verschlüsselt auf diesem PC merken; leer = vergessen. Damit startet NVAI-open\nden Server für einen Auftrag oder auf Klick und friert ihn auf Klick ein. Er geht nur an den Anbieter und steht in keiner Antwort.",
+    "description": "API-Schlüssel des Anbieters {\"key\": \"…\"} prüfen und verschlüsselt auf diesem PC merken; leer = vergessen. Damit startet NVAI-open\nden Server für einen Auftrag oder auf Klick und hält ihn auf Klick an. Er geht nur an den Anbieter und steht in keiner Antwort.",
     "operationId": "remote_provider_key_api_remote_provider__provider__key_put",
     "parameters": [
      {
@@ -4270,7 +4270,7 @@
   "/api/remote/{server_id}/models": {
    "get": {
     "summary": "Remote Model List",
-    "description": "Modelle, die auf dieser Remote-GPU rechnen können: models wie GET /api/models, aber installed, Empfehlung und Größe für\nihre Karte, dazu estimates mit den Zeiten dort. Gilt auch, während dieser PC rechnet. Ist der Server eingefroren oder nicht\nerreichbar, der Stand vom letzten Mal (seit 1.12.1).",
+    "description": "Modelle, die auf dieser Remote-GPU rechnen können: models wie GET /api/models, aber installed, Empfehlung und Größe für\nihre Karte, dazu estimates mit den Zeiten dort. Gilt auch, während dieser PC rechnet. Ist der Server angehalten oder nicht\nerreichbar, der Stand vom letzten Mal (seit 1.12.1).",
     "operationId": "remote_model_list_api_remote__server_id__models_get",
     "parameters": [
      {
@@ -4502,7 +4502,7 @@
   "/api/remote/{server_id}": {
    "patch": {
     "summary": "Remote Update",
-    "description": "Name, Preis, Adresse oder Port ändern (nach dem Einfrieren vergeben manche Anbieter einen neuen Port). Dazu auto_start (starten,\nwenn ein Auftrag dorthin geht) und remind (erinnern, wenn dort nichts mehr rechnet). Von selbst eingefroren wird er seit 1.12.1 nie.",
+    "description": "Name, Preis, Adresse oder Port ändern (war er eingefroren, vergeben manche Anbieter einen neuen Port). Dazu auto_start (starten,\nwenn ein Auftrag dorthin geht) und remind (erinnern, wenn dort nichts mehr rechnet). Von selbst hält NVAI-open ihn nie an.",
     "operationId": "remote_update_api_remote__server_id__patch",
     "parameters": [
      {

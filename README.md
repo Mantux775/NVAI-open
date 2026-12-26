@@ -8,13 +8,13 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.12.1 is here:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. Since 1.12, you can also rent a strong graphics card for a few hours when your own is not enough ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.1)).
+**Version 1.12.2 is here:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. Since 1.12, you can also rent a strong graphics card for a few hours when your own is not enough ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.1)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.12.1.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.12.1/NVAI-open-Setup-1.12.1.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.12.2.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.12.2/NVAI-open-Setup-1.12.2.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.8.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.8.4/NVAI-open-1.8.4.dmg) |
 
 ### New here? The [tutorials](docs/tutorials/README.md) show you every step, with short videos and many pictures.
@@ -142,7 +142,7 @@ Your own computer does the work, and that stays the default. But sometimes a pro
 
 ## What's new
 
-December 2026: NVAI-open 1.12.1 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.1)); the Mac app stays at 1.8.4
+December 2026: NVAI-open 1.12.2 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.2)); the Mac app stays at 1.8.4
 
 - **The assistant suggests the scenes** (1.12.1): one idea is enough. Before the videos it looks at your start images and writes out what moves in them, so small subjects no longer just sit there. [Tutorial with video](docs/tutorials/assistant.md)
 - **Rent a stronger card** (1.12.0): for the big project a rented server computes, the app and your projects stay on your PC. One button sets it up. Stopping it is always your click, NVAI-open reminds you. [Remote GPU](docs/REMOTE_GPU.md)
@@ -675,7 +675,7 @@ Es rechnet dein eigener Computer, und dabei bleibt es auch. Manchmal wird ein Pr
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.12.1 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.1)); die Mac-App bleibt bei 1.8.4.
+Dezember 2026: NVAI-open 1.12.2 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.2)); die Mac-App bleibt bei 1.8.4.
 
 - **Der Assistent schlägt die Szenen vor** (1.12.1): Eine Idee genügt. Vor den Videos sieht er sich deine Startbilder an und schreibt aus, was sich darin bewegt, so sitzen kleine Motive nicht mehr nur da. [Tutorial mit Video](docs/de/tutorials/assistent.md)
 - **Eine stärkere Karte mieten** (1.12.0): Fürs große Projekt rechnet ein gemieteter Server, die App und deine Projekte bleiben auf deinem PC. Ein Knopf richtet ihn ein. Du hältst ihn selbst an, NVAI-open erinnert dich. [Remote-GPU](docs/de/REMOTE_GPU.md)

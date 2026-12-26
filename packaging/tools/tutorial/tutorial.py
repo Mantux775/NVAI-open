@@ -312,6 +312,11 @@ def _clip(work: Work, n: int):
     return make(work.line(n))
 
 
+def _standing(n: int, c) -> None:
+    for t, seconds in c.standing():
+        print(f"Line {n}: the video ends at {t:.1f} s, then its last picture stands still for {seconds:.1f} s. That looks frozen.", flush=True)
+
+
 def clips(work: Work, names: list[str], sheet: bool) -> None:
     todo = work.numbers(names)
     if len(todo) > 1:                                    # three at a time
@@ -324,6 +329,7 @@ def clips(work: Work, names: list[str], sheet: bool) -> None:
         return
     n = todo[0]
     c = _clip(work, n)
+    _standing(n, c)
     if sheet:
         print(c.sheet(work / "clips" / f"{n:02d}.jpg"))
         return

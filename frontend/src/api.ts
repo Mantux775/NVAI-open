@@ -1493,12 +1493,15 @@ export interface RemoteServer {
   power?: {
     key: boolean; key_url: string; status: string | null; alive: boolean | null; locked: boolean; checked: number | null
     frozen_pct: number | null; stopped_pct: number | null; auto_start: boolean
-    /** why: provider = dort eingefroren oder angehalten, sonst von NVAI-open auf Klick */
-    asleep: { at: number; why: string } | null
-    /** Starts in den letzten drei Stunden, soweit NVAI-open sie mitbekam */
+    /** Er ruht. why: provider = dort von Hand, sonst von NVAI-open auf Klick; state: angehalten („stopped“) oder eingefroren
+     *  („frozen“, auch alte Einträge ohne Angabe). NVAI-open hält nur an, es friert nie ein */
+    asleep: { at: number; why: string; state?: string } | null
+    /** Starts aus dem Eingefrorenen in den letzten drei Stunden, soweit NVAI-open sie mitbekam */
     starts: number
     /** Nach drei Starts in drei Stunden startet der Anbieter einen eingefrorenen Server erst ab hier wieder; null = keine Sperre */
     blocked_until: number | null
+    /** Der Start ist bestellt, der Server antwortet noch nicht (meist zwei bis drei Minuten) */
+    starting?: boolean
   } | null
   /** Läuft, aber dort rechnet seit so vielen Minuten nichts (remote_watch.py); cost: was das kostete */
   idle?: { minutes: number; cost: number | null } | null
@@ -1741,7 +1744,7 @@ export const api = {
   remoteAutoStop: (id: string) => req<RemoteState>(`/api/remote/${id}/auto`, { method: 'DELETE' }),
   /** Beim Anbieter nachsehen, ob er läuft */
   remotePowerState: (id: string) => req<RemoteState>(`/api/remote/${id}/power`),
-  /** Beim Anbieter starten oder einfrieren, mit dem gemerkten API-Schlüssel */
+  /** Beim Anbieter starten oder anhalten (eingefroren wird nie), mit dem gemerkten API-Schlüssel */
   remotePower: (id: string, on: boolean) => req<RemoteState>(`/api/remote/${id}/power`, { method: 'PUT', body: JSON.stringify({ on }) }),
   /** „Noch nicht“: Die Uhr für die Erinnerung beginnt neu */
   remoteKeep: (id: string) => req<RemoteState>(`/api/remote/${id}/keep`, { method: 'POST' }),
@@ -2397,7 +2400,7 @@ export type ServerEvent =
   | { type: 'voices.changed' }
   /** LoRA hinzugefügt, zugeordnet oder gelöscht (auch per MCP): Modelllisten neu laden */
   | { type: 'models.changed' }
-  /** Remote-GPU: eingerichtet, eingefroren oder seit einer Weile ohne Arbeit (seit 1.12.0) */
+  /** Remote-GPU: eingerichtet, angehalten oder seit einer Weile ohne Arbeit (seit 1.12.0) */
   | { type: 'remote.changed' }
   /** LoRA erstellen/Bearbeiten: Datensatz oder Training geändert (neue Bilder, Zwischenstände, Probebilder) */
   | { type: 'lora.changed'; dataset_id?: string; run_id?: string }

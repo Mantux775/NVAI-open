@@ -7,7 +7,7 @@ import { api, type RemoteServer, type RemoteState } from '../api'
 import type { Downloads } from '../downloads'
 import { t } from '../i18n'
 import { cardName } from './GpuPicker'
-import { money, OPEN_REMOTE, remoteChanged, remoteWanted, running, useRemote, WhereChoice } from './RemoteGpu'
+import { money, OPEN_REMOTE, remoteChanged, remoteWanted, running, sleeping, useRemote, WhereChoice } from './RemoteGpu'
 import { RemoteAuto, RemotePower, RemoteWay } from './RemoteAuto'
 import { RemoteModels } from './RemoteModels'
 
@@ -19,10 +19,10 @@ function summary(state: RemoteState): string {
   const s = state.servers.find((x) => x.id === state.active) ?? state.servers[0]
   if (!s) return t('nicht eingerichtet; für alles, was deine Karte nicht schafft', 'not set up; for everything your card cannot do')
   const card = cardName(s.card.name)
-  const frozen = !s.connected && !!s.power?.asleep
+  const asleep = !s.connected && !!s.power?.asleep
   return [s.name, s.name.includes(card.replace('GeForce ', '')) ? '' : card, `${Math.round(s.card.vram_total_gb)} GB`,
-    state.active !== s.id ? t('gerade nicht gewählt', 'not selected right now') : frozen ? t('gewählt', 'selected') : t('rechnet', 'computes'),
-    s.connected ? t('verbunden', 'connected') : frozen ? t('eingefroren', 'frozen') : t('nicht verbunden', 'not connected'),
+    state.active !== s.id ? t('gerade nicht gewählt', 'not selected right now') : asleep ? t('gewählt', 'selected') : t('rechnet', 'computes'),
+    s.connected ? t('verbunden', 'connected') : asleep ? sleeping(s) : t('nicht verbunden', 'not connected'),
     t(`${s.disk_free_gb} GB Platz`, `${s.disk_free_gb} GB of space`),
     state.servers.length > 1 ? t(`und ${state.servers.length - 1} weitere`, `and ${state.servers.length - 1} more`) : ''].filter(Boolean).join(' · ')
 }
@@ -56,7 +56,7 @@ export function RemoteSection({ version, downloads }: { version: number; downloa
     if (!open || !state) return
     for (const s of state.servers) {
       if (s.installing || s.auto?.state === 'running') continue
-      // Eingefroren: dort gibt es nichts zu prüfen, nur beim Anbieter, ob er inzwischen wieder läuft
+      // Angehalten oder eingefroren: dort gibt es nichts zu prüfen, nur beim Anbieter, ob er inzwischen wieder läuft
       if (s.power?.asleep) void api.remotePowerState(s.id).then(remoteChanged).catch(() => { /* ohne Schlüssel oder Netz bleibt der letzte Stand */ })
       else if (!s.connected || !s.checked || Date.now() / 1000 - s.checked > 600) void check(s.id)
     }
@@ -110,7 +110,7 @@ export function RemoteSection({ version, downloads }: { version: number; downloa
               {have && <WhereChoice state={state} />}
               {state.servers.map((s) => <ServerCard key={s.id} server={s} checking={checking.includes(s.id)} onCheck={() => check(s.id)} />)}
               <details className="remote-note">
-                <summary>{t('Wichtiger Hinweis: Ist der Anbieter privat genug für dich?', 'Important: is the provider private enough for you?')}</summary>
+                <summary>{t('Wichtiger Hinweis: Ist der Anbieter privat genug für dich, und welche Regeln hat er?', 'Important: is the provider private enough for you, and what are its rules?')}</summary>
                 <ul>
                   <li>{t('Auf deinem PC bleibt alles bei dir, auf einem gemieteten Server nicht mehr. Prompts, Bilder, Aufnahmen und eigene LoRAs eines Auftrags gehen dorthin, und wer den Rechner betreibt, kommt technisch daran.',
                     'On your PC everything stays with you; on a rented server it no longer does. The prompts, pictures, recordings and own LoRAs of a job go there, and whoever runs the machine can technically get at them.')}</li>
@@ -120,6 +120,10 @@ export function RemoteSection({ version, downloads }: { version: number; downloa
                     'Upload photos and voices of other people only if they agree.')}</li>
                   <li>{t('Die Verbindung ist verschlüsselt (SSH). Dein Hugging-Face-Token verlässt diesen PC nicht.',
                     'The connection is encrypted (SSH). Your Hugging Face token never leaves this PC.')}</li>
+                  <li>{t('Jeder Anbieter hat eigene Regeln. Lies sie, bevor du mietest: wie oft ein Server starten darf, was verboten ist und was ein angehaltener kostet.',
+                    'Every provider has its own rules. Read them before you rent: how often a server may start, what is forbidden and what a stopped one costs.')}</li>
+                  <li>{t('Trooper.AI zum Beispiel sperrt einen Server zwölf Stunden lang, wenn er in drei Stunden dreimal eingefroren und wieder gestartet wird, und verbietet Port-Scans. NVAI-open friert deshalb nie ein und bietet es auch nicht an; anhalten kannst du ihn mit einem Klick.',
+                    'Trooper.AI, for example, blocks a server for twelve hours when it is frozen and started again three times within three hours, and it forbids port scans. That is why NVAI-open never freezes a server and does not offer it either; you can stop it with one click.')}</li>
                   <li>{t('Der Server kostet, solange er läuft, auch wenn nichts rechnet. NVAI-open erinnert dich daran; anhalten und kündigen geht beim Anbieter.',
                     'The server costs money as long as it runs, even when nothing computes. NVAI-open reminds you of it; you stop and cancel it at the provider.')}</li>
                 </ul>
@@ -224,8 +228,8 @@ function Security({ server: s, checking, onCheck }: { server?: RemoteServer; che
 // Aus den Seiten der Anbieter, gelesen am 25.12.2026. Die Reihenfolge ist keine Wertung.
 const HOSTERS: { name: string; url: string; text: string }[] = [
   { name: 'Trooper.AI', url: 'https://www.trooper.ai/', text: t(
-    'Deutschland, Rechenzentren in Deutschland, den Niederlanden und Frankreich. Eigener Rechner je Mieter, Abrechnung nach Stunden, Anmeldung mit Passwort. Eingefroren kostet er weiter 10 %, angehalten 35 %. Nach drei Starts in drei Stunden sperrt der Anbieter das Auftauen für zwölf.',
-    'Germany, data centers in Germany, the Netherlands and France. A machine of your own, billed by the hour, login with a password. Frozen it still costs 10 %, stopped 35 %. After three starts within three hours the provider blocks thawing for twelve.') },
+    'Deutschland, Rechenzentren in Deutschland, den Niederlanden und Frankreich. Eigener Rechner je Mieter, Abrechnung nach Stunden, Anmeldung mit Passwort. Angehalten kostet er weiter 35 %. Eingefroren sind es 10 %, aber nach drei Starts daraus in drei Stunden bleibt er zwölf Stunden gesperrt.',
+    'Germany, data centers in Germany, the Netherlands and France. A machine of your own, billed by the hour, login with a password. Stopped it still costs 35 %. Frozen it is 10 %, but after three starts from frozen within three hours it stays blocked for twelve.') },
   { name: 'Verda', url: 'https://verda.com/', text: t(
     'Finnland (früher DataCrunch), Rechenzentren in Helsinki und Hamburg. 32 GB ab rund 1 US-$ je Stunde, Anmeldung mit SSH-Schlüssel. Auch ausgeschaltet kostet der Server weiter, bis du ihn löschst.',
     'Finland (formerly DataCrunch), data centers in Helsinki and Hamburg. 32 GB from about US$1 per hour, login with an SSH key. A shut-down server keeps costing money until you delete it.') },
@@ -356,7 +360,7 @@ function ServerCard({ server: s, checking, onCheck }: { server: RemoteServer; ch
         <span className={s.connected ? 'remote-dot on' : 'remote-dot'} aria-hidden />
         <b>{s.name}</b>
         <span className="muted small">{s.connected ? [t('verbunden', 'connected'), running(s)].filter(Boolean).join(' · ') : checking ? t('verbinde …', 'connecting …')
-          : s.power?.asleep ? t('eingefroren', 'frozen') : t('nicht verbunden', 'not connected')}</span>
+          : s.power?.asleep ? s.power.starting ? t('startet …', 'starting …') : sleeping(s) : t('nicht verbunden', 'not connected')}</span>
       </div>
       <span className="small">{facts}</span>
       {s.warnings.map((w) => <span key={w} className="warn-text small">⚠ {w}</span>)}

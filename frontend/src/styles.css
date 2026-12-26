@@ -1289,6 +1289,11 @@ div.ra-power { display: flex; flex-direction: column; gap: 5px; }
 .st-gen-cancel:hover { color: var(--danger); }
 .st-gen-cancel.armed { color: #2a0a0a; background: var(--danger); }
 .st-export.done a { color: var(--accent); }
+/* Wird es eng, kürzt sich zuerst der Encoder, dann der Filmlink; der Link zu den Untertiteln bleibt ganz (26.12.2026) */
+.st-export.done { display: flex; align-items: baseline; }
+.st-export.done > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.st-export.done > .st-export-enc { flex-shrink: 1000000; }
+.st-export.done > .st-export-srt { flex: none; }
 .st-notice { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); z-index: 60; max-width: 70%; padding: 6px 12px; font-size: 12px; background: var(--panel-2); border: 1px solid var(--accent-dim); border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .45); cursor: pointer; }
 .st-start { display: grid; place-items: center; padding: 20px; }
 /* Ersatzanzeige einer Fehlergrenze (ErrorBoundary) */

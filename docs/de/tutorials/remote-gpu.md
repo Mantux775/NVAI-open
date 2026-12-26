@@ -106,7 +106,7 @@ Wenn du fertig bist, halte den Server **beim Anbieter** an. Schau nach, was ein 
 nicht: Deine Modelle bleiben ja auf seiner Platte. Brauchst du ihn nicht mehr, kündige ihn.
 
 Bei Trooper.AI geht das, ohne NVAI-open zu verlassen: Trag unter dem Server bei **Kosten im Griff** einmal deinen API-Schlüssel ein. Dann ist
-**Jetzt einfrieren** ein Klick, und der nächste Auftrag startet den Server wieder. Von selbst friert NVAI-open ihn nie ein.
+**Jetzt anhalten** ein Klick, und der nächste Auftrag startet den Server wieder. Von selbst hält NVAI-open ihn nie an.
 
 ## Dein Projekt bleibt zu Hause
 
@@ -119,9 +119,9 @@ der Export rechnen auch dort.
 - **Die Verbindung bricht ab?** Der Server rechnet weiter. NVAI-open verbindet sich neu und holt das Ergebnis.
 - **Wie viel schneller ist das?** Ein Clip von 5 Sekunden in Full HD dauerte dort 108 Sekunden und auf einer RTX 5060 Ti zu Hause 160. Mit
   32 GB gehen außerdem längere Clips und Personen, die deine Aufnahme sprechen. [Alle gemessenen Zeiten](../REMOTE_GPU.md#wie-schnell-ist-das)
-- **Jeder Anbieter hat Regeln.** Trooper.AI zum Beispiel sperrt einen Server nach drei Starts in drei Stunden für zwölf Stunden und verbietet
-  Port-Scans. Erledige deine Arbeit also in einem Zug und friere ihn erst ein, wenn du wirklich fertig bist.
-  [Die Regeln, die wir kennen](../REMOTE_GPU.md#jeder-anbieter-hat-regeln)
+- **Jeder Anbieter hat Regeln.** Trooper.AI zum Beispiel sperrt einen Server für zwölf Stunden, wenn er in drei Stunden dreimal eingefroren
+  und wieder gestartet wurde, und verbietet Port-Scans. Erledige deine Arbeit also in einem Zug und halte den Server an, statt ihn
+  einzufrieren. [Die Regeln, die wir kennen](../REMOTE_GPU.md#jeder-anbieter-hat-regeln)
 - **Ein Server, ein PC.** Benutzen zwei Computer denselben Server zugleich, kommen sie sich in die Quere.
 
 ## Wie es weitergeht

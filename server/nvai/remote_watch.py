@@ -1,9 +1,9 @@
 """Erinnert an einen gemieteten Server, auf dem nichts mehr rechnet (seit 1.12.0).
 
 Ein Server kostet, solange er läuft. Als Arbeit zählen laufende und wartende Aufträge dorthin, Downloads und das Einrichten. Nach
-REMIND_MIN ohne Arbeit erinnert die Oberfläche, mit den Kosten seitdem. Einfrieren tut ihn nur der Nutzer, mit einem Klick (seit 1.12.1,
-Nutzer 26.12.2026: „kein automatisches freeze“): Anbieter begrenzen, wie oft ein Server auftauen darf, und sperren ihn sonst für Stunden
-(remote_provider.START_MAX). 1.12.0 fror ihn auf Wunsch nach einer Weile und beim Beenden von selbst ein.
+REMIND_MIN ohne Arbeit erinnert die Oberfläche, mit den Kosten seitdem. Anhalten tut ihn nur der Nutzer, mit einem Klick (Nutzer
+26.12.2026: „kein automatisches freeze“, danach „freeze … nicht benutzen, maximal stop“): Anbieter begrenzen, wie oft ein eingefrorener
+Server starten darf, und sperren ihn sonst für Stunden (remote_provider.START_MAX). 1.12.0 fror noch von selbst ein, 1.12.1 auf Klick.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ log = logging.getLogger("nvai.remote")
 TICK_S = 30.0
 REMIND_MIN = 20
 LOOK_S = 300.0  # ohne Verbindung höchstens so oft nachsehen, ob der Server noch läuft
-REST_LOOK_S = 1800.0  # eingefroren: seltener, dann geht es nur darum, ob ihn jemand beim Anbieter gestartet hat
+REST_LOOK_S = 1800.0  # angehalten oder eingefroren: seltener, dann geht es nur darum, ob ihn jemand beim Anbieter gestartet hat
 CARE_S = 48 * 3600.0  # so lange nach der letzten Arbeit; danach hat der Nutzer ihn längst gekündigt oder will ihn so
 _started = time.time()
 _looked: dict[str, float] = {}

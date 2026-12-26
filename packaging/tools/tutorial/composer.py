@@ -170,15 +170,24 @@ class Drag(Shot):
 
 
 class Film:
-    """Frames of a video, filling the frame. start: second in the video, stop: hold the picture after so many seconds."""
+    """Frames of a video, filling the frame. start: second in the video, stop: hold the picture after so many seconds,
+    whole: show an upright or square video from edge to edge in the middle, on black, instead of cutting it."""
     full = True
 
-    def __init__(self, path: str | Path, start: float = 0.0, stop: float | None = None):
-        self.path, self.start, self.stop = str(path), start, stop
+    def __init__(self, path: str | Path, start: float = 0.0, stop: float | None = None, whole: bool = False):
+        self.path, self.start, self.stop, self.whole = str(path), start, stop, whole
         self.last: tuple = (-1, None)
         self.file = None
         with av.open(self.path) as c:
-            self.fps = float(c.streams.video[0].average_rate)
+            v = c.streams.video[0]
+            self.fps = float(v.average_rate)
+            self.length = v.frames / self.fps if v.frames else float(c.duration or 0) / av.time_base
+
+    @property
+    def moves(self) -> float:
+        """So many seconds the video runs before its last picture stands still"""
+        rest = max(0.0, self.length - self.start)
+        return rest if self.stop is None else min(rest, self.stop)
 
     def _frame(self, t: float) -> int:
         return int((self.start + (min(t, self.stop) if self.stop is not None else t)) * self.fps + 1e-4)
@@ -198,8 +207,17 @@ class Film:
             if f is None:                                # past the end: hold the last picture
                 break
             i = round(float(f.pts * f.time_base) * self.fps)
-            self.last = (i, f.to_ndarray(format="bgr24") if i >= n - 1 or self.last[1] is None else self.last[1])
+            self.last = (i, self._picture(f) if i >= n - 1 or self.last[1] is None else self.last[1])
         return self.last[1]
+
+    def _picture(self, f) -> np.ndarray:
+        a = f.to_ndarray(format="bgr24")
+        h, w = a.shape[:2]
+        if not self.whole or w * H >= h * W:
+            return a
+        a = cv2.resize(a, (round(w * H / h), H), interpolation=cv2.INTER_AREA if h > H else cv2.INTER_CUBIC)
+        side = W - a.shape[1]
+        return cv2.copyMakeBorder(a, 0, 0, side // 2, side - side // 2, cv2.BORDER_CONSTANT)
 
 
 class Monitor(Shot):
@@ -404,6 +422,18 @@ class Clip:
     def fade_out(self, start: float, stop: float) -> "Clip":
         self.dark = (start, stop)
         return self
+
+    def standing(self, limit: float = 0.5) -> list[tuple[float, float]]:
+        """Where a video that fills the frame has ended and its last picture stands still, though the sentence goes on: (second, for how
+        long). For the viewer that looks as if the film were frozen: a longer video, or let the camera move out of it in time."""
+        out, order = [], sorted(self.layers, key=lambda x: x[0])
+        for i, (t, source, _) in enumerate(order):
+            if isinstance(source, Film):
+                end = order[i + 1][0] if i + 1 < len(order) else self.seconds
+                since = t + source.moves
+                if end - since > limit and self._camera(since) == self._camera(end):
+                    out.append((round(since, 2), round(end - since, 2)))
+        return out
 
     # ---- one frame
 

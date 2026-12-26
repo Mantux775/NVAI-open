@@ -846,7 +846,7 @@ async def remote_register(request: Request, body: dict[str, Any]) -> dict[str, A
 @app.post("/api/remote/{server_id}/check")
 async def remote_check(server_id: str) -> dict[str, Any]:
     """Verbinden und Karte, freien Platz und Laufzeit neu lesen. Antwortet er nicht und liegt ein API-Schlüssel vor, sagt der
-    Anbieter, ob er eingefroren ist oder einen neuen Port hat."""
+    Anbieter, ob er angehalten oder eingefroren ist oder einen neuen Port hat."""
     return await _remote(remote_provider.check(server_id))
 
 
@@ -907,9 +907,9 @@ async def remote_power_state(server_id: str) -> dict[str, Any]:
 
 @app.put("/api/remote/{server_id}/power")
 async def remote_power(request: Request, server_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Den Server beim Anbieter starten ({"on": true}) oder einfrieren (false), mit dem API-Schlüssel des Nutzers und nur, wenn er es
-    will: Anbieter begrenzen die Starts (Trooper.AI: nach drei in drei Stunden zwölf Stunden Sperre, 409 mit code "limit"). Ab dem
-    Start kostet er wieder den vollen Preis. Einfrieren nicht, solange dort etwas rechnet."""
+    """Den Server beim Anbieter starten ({"on": true}) oder anhalten (false), mit dem API-Schlüssel des Nutzers und nur, wenn er es
+    will. Eingefroren wird nie: Trooper.AI sperrt nach drei Starts aus dem Eingefrorenen in drei Stunden für zwölf (409 mit code
+    "limit"). Ab dem Start kostet er wieder den vollen Preis, angehalten einen Teil. Anhalten nicht, solange dort etwas rechnet."""
     _remote_local(request)
     server = await _remote(_known_server(server_id))
     if not remote_provider.usable(server):
@@ -921,7 +921,7 @@ async def remote_power(request: Request, server_id: str, body: dict[str, Any]) -
     else:
         if remote_watch.working(server_id):
             raise HTTPException(409, t("Dort rechnet oder lädt gerade noch etwas.", "Something is still computing or downloading there."))
-        await _remote(remote_provider.freeze(server_id))
+        await _remote(remote_provider.stop(server_id))
     return await asyncio.to_thread(remote.state)
 
 
@@ -937,7 +937,7 @@ async def remote_keep(request: Request, server_id: str) -> dict[str, Any]:
 @app.put("/api/remote/provider/{provider}/key")
 async def remote_provider_key(request: Request, provider: str, body: dict[str, Any]) -> dict[str, Any]:
     """API-Schlüssel des Anbieters {"key": "…"} prüfen und verschlüsselt auf diesem PC merken; leer = vergessen. Damit startet NVAI-open
-    den Server für einen Auftrag oder auf Klick und friert ihn auf Klick ein. Er geht nur an den Anbieter und steht in keiner Antwort."""
+    den Server für einen Auftrag oder auf Klick und hält ihn auf Klick an. Er geht nur an den Anbieter und steht in keiner Antwort."""
     _remote_local(request)
     await _remote(remote_provider.save_key(provider, str(body.get("key") or "")))
     if body.get("key"):
@@ -964,7 +964,7 @@ async def _ready_server(server_id: str) -> dict[str, Any]:
 @app.get("/api/remote/{server_id}/models")
 async def remote_model_list(server_id: str) -> dict[str, Any]:
     """Modelle, die auf dieser Remote-GPU rechnen können: models wie GET /api/models, aber installed, Empfehlung und Größe für
-    ihre Karte, dazu estimates mit den Zeiten dort. Gilt auch, während dieser PC rechnet. Ist der Server eingefroren oder nicht
+    ihre Karte, dazu estimates mit den Zeiten dort. Gilt auch, während dieser PC rechnet. Ist der Server angehalten oder nicht
     erreichbar, der Stand vom letzten Mal (seit 1.12.1)."""
     server = await _remote(_ready_server(server_id))
     if not remote_models.known(server_id) and not (server.get("asleep") and remote_models.there(server_id)):
@@ -1032,8 +1032,8 @@ async def remote_activate(request: Request, body: dict[str, Any]) -> dict[str, A
 
 @app.patch("/api/remote/{server_id}")
 async def remote_update(request: Request, server_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Name, Preis, Adresse oder Port ändern (nach dem Einfrieren vergeben manche Anbieter einen neuen Port). Dazu auto_start (starten,
-    wenn ein Auftrag dorthin geht) und remind (erinnern, wenn dort nichts mehr rechnet). Von selbst eingefroren wird er seit 1.12.1 nie."""
+    """Name, Preis, Adresse oder Port ändern (war er eingefroren, vergeben manche Anbieter einen neuen Port). Dazu auto_start (starten,
+    wenn ein Auftrag dorthin geht) und remind (erinnern, wenn dort nichts mehr rechnet). Von selbst hält NVAI-open ihn nie an."""
     _remote_local(request)
     return await _remote(remote.update(server_id, body))
 

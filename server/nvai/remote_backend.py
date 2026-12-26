@@ -155,7 +155,7 @@ class RemoteBackend(comfy.Backend):
         self.stop()
         self._checked = False  # eigene Knoten beim nächsten Start neu abgleichen (nodepacks lädt manche erst bei Bedarf)
         if any(s["id"] == self.server_id and s.get("asleep") for s in remote.servers()):
-            return  # eingefroren: Dort läuft nichts mehr, und das Verbinden kostete nur Zeit
+            return  # angehalten: Dort läuft nichts mehr, und das Verbinden kostete nur Zeit
         try:
             await asyncio.wait_for(remote_setup.stop(self.server_id), timeout)
         except (remote.RemoteError, asyncio.TimeoutError) as exc:
@@ -258,7 +258,7 @@ async def activate(server_id: str | None) -> None:
             await remote_models.refresh(server_id)
             await remote.check(server_id)  # auch, ob dort inzwischen ein ComfyUI ohne Passwort offen steht
         except remote.RemoteError as exc:
-            # eingefroren: trotzdem umschalten, der nächste Auftrag startet ihn (ensure). Bekannt ist, was zuletzt dort lag
+            # angehalten oder eingefroren: trotzdem umschalten, der nächste Auftrag startet ihn (ensure). Bekannt ist, was zuletzt dort lag
             server = remote.get(server_id)
             if exc.code != "unreachable" or not (remote_provider.usable(server) and server.get("auto_start", True)):
                 raise

@@ -26,8 +26,9 @@ from .hardware import MODEL_REF, REF_VRAM_GB
 BACKEND_START_S = 32.0   # ComfyUI-Start im Oberflächentest 26.11.2026
 LOAD_GB_PER_S = 0.37     # Qwen-Image-2512 NVFP4 (14 GB) lud in 38 s
 EXPAND_S = 15.0          # Prompt ausbauen, warm 13–16 s
-RESTORE_S = 150.0        # Foto restaurieren, 2 Varianten in 2 MP
-RESTORE_EXTRA_S = 50.0   # dazu einfärben und schärfen (~200 s zusammen)
+# Foto restaurieren, je Variante in 2 MP und je Schritt: 2 Varianten 150 s, mit Einfärben und 2x Schärfen 200 bis 207 s
+# (RTX 5060 Ti, dazu das Laden); Schärfen allein 4 bis 10 s
+RESTORE_S = {"repair": 72.0, "colorize": 28.0, "sharpen": 8.0}
 # Gesicht nachrechnen (face_fix.py), warm auf der RTX 5060 Ti: aus dem Foto Bild 54 s, Video 3 s 75 s; mit Ton
 # (LTX-2.5, Mund neu gezeichnet seit 1.11.0) 121 Bilder: Ausschnitt 10 s, LTX 110–126 s (1024), Einsetzen 18–25 s; 145 Bilder 183 s
 FACE_PHOTO_IMAGE_S = 55.0
@@ -307,7 +308,9 @@ def _units(kind: str, p: dict[str, Any], entry: dict[str, Any] | None = None) ->
         takes = p.get("takes") or (3 if p.get("voice_asset_id") and str(p.get("model_id") or "").startswith(
             "chatterbox") else 1)
         return float(takes)
-    if kind in ("img23d", "restore", "video_upscale", "expand_prompt"):
+    if kind == "restore":
+        return float(max(1, int(p.get("batch_size") or 1)))      # jede Variante ist ein eigener Durchgang
+    if kind in ("img23d", "video_upscale", "expand_prompt"):
         return 1.0
     return None
 
@@ -405,8 +408,9 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
         from . import character_sheet
         return character_sheet.estimate_seconds(p) / sp, source
     if kind == "restore":
-        extra = RESTORE_EXTRA_S if (p.get("colorize") or p.get("sharpen")) else 0.0
-        return (RESTORE_S + extra) / sp, source
+        steps = {"repair": p.get("repair", True), "colorize": p.get("colorize"), "sharpen": p.get("sharpen")}
+        each = sum(s for step, s in RESTORE_S.items() if steps[step])
+        return each * (_units(kind, p) or 1.0) / sp, source
     ref = MODEL_REF.get(entry["id"]) or MODEL_REF.get(entry.get("family") or "")
     if not ref:
         return None, "unknown"

@@ -151,6 +151,9 @@ def _load() -> dict[str, Any]:
                       "active": data.get("active")}
         except (OSError, ValueError, AttributeError):
             _state = {"servers": [], "active": None}
+        for s in _state["servers"]:  # bis 1.12.1 hieß ein Server ohne bekannten Anbieter wie seine Adresse
+            if str(s.get("name") or "").startswith(f"{s.get('host')} · "):
+                s["name"] = _default_name(s.get("provider"), str(s["name"]).split(" · ", 1)[1])
     return _state
 
 
@@ -301,9 +304,9 @@ def _explain(exc: BaseException, with_password: bool = False) -> RemoteError:
     if isinstance(exc, (TimeoutError, asyncio.TimeoutError, ConnectionError, OSError, asyncssh.ConnectionLost)):
         return RemoteError("unreachable", t(
             "Der Server antwortet nicht. Läuft er beim Anbieter schon? Nach dem Start dauert es oft ein bis zwei Minuten. "
-            "Nach dem Einfrieren kann sich auch der Port ändern.",
+            "War er dort eingefroren, kann sich auch der Port geändert haben.",
             "The server does not answer. Is it running at your provider yet? After a start it often takes one or two "
-            "minutes. After freezing, the port can change as well."))
+            "minutes. If it was frozen there, the port may have changed as well."))
     return RemoteError("unreachable", f"{type(exc).__name__}: {str(exc)[:200]}")
 
 
@@ -494,7 +497,7 @@ async def sample() -> dict[str, Any] | None:
 
 
 def used_mb() -> int | None:
-    """Zuletzt gelesene Belegung der Remote-Karte. Steht die Verbindung nicht, etwa bei einem eingefrorenen Server, ist sie unbekannt."""
+    """Zuletzt gelesene Belegung der Remote-Karte. Steht die Verbindung nicht, etwa bei einem angehaltenen Server, ist sie unbekannt."""
     server = active()
     lk = _links.get(server["id"]) if server else None
     return _used_mb.get(server["id"]) if server and lk and lk.alive() else None
@@ -747,7 +750,7 @@ async def register(data: dict[str, Any]) -> dict[str, Any]:
         state = _load()
         blob = host_key.split()[1]
         old = next((s for s in state["servers"] if str(s.get("host_key") or "").split()[1:2] == [blob] and s["user"] == want["user"]), None)
-        label = want.pop("name") or (old or {}).get("name") or _default_name(want, facts)
+        label = want.pop("name") or (old or {}).get("name") or _default_name(want.get("provider"), facts["card"]["name"])
         server = {**(old or {"id": "rgpu_" + secrets.token_hex(4), "added": datetime.now().isoformat(timespec="seconds")}),
                   **{k: v for k, v in want.items() if v is not None or not old}, "name": label, "host_key": host_key, **facts}
         _woke(server)
@@ -764,10 +767,12 @@ async def register(data: dict[str, Any]) -> dict[str, Any]:
             conn.close()
 
 
-def _default_name(want: dict[str, Any], facts: dict[str, Any]) -> str:
-    who = PROVIDERS[want["provider"]][0] if want.get("provider") else want["host"]
-    card = re.sub(r"^NVIDIA (?:GeForce )?", "", facts["card"]["name"])
-    return f"{who} · {card}"
+def _default_name(provider: str | None, card: str) -> str:
+    """Anbieter oder „Gemieteter Server“ und die Karte, nie die Adresse (Nutzer 26.12.2026: „127.0.0.1 ... das ist komisch. lieber
+    server oder provider“). Der zweite gleiche bekommt eine Nummer."""
+    who = PROVIDERS[provider][0] if provider in PROVIDERS else t("Gemieteter Server", "Rented server")
+    name, taken = f"{who} · " + re.sub(r"^NVIDIA (?:GeForce )?", "", card), {s.get("name") for s in (_state or {}).get("servers", [])}
+    return next(x for x in (name, *(f"{name} ({n})" for n in range(2, 100))) if x not in taken)
 
 
 async def check(server_id: str) -> dict[str, Any]:
@@ -780,10 +785,10 @@ async def check(server_id: str) -> dict[str, Any]:
 
 
 def _woke(server: dict[str, Any]) -> None:
-    """Er antwortet, obwohl er zuletzt eingefroren war: beim Anbieter von Hand gestartet. Auch dieser Start zählt für dessen Grenze."""
-    if server.pop("asleep", None):
+    """Er antwortet, obwohl er zuletzt ruhte: beim Anbieter von Hand gestartet. War er eingefroren, zählt das für dessen Grenze."""
+    if server.get("asleep"):
         from . import remote_provider
-        remote_provider.count_start(server)
+        remote_provider.woke(server)
 
 
 async def update(server_id: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -907,7 +912,7 @@ def now() -> dict[str, Any] | None:
         return None
     lk = _links.get(server["id"])
     return {"id": server["id"], "name": server["name"], "connected": bool(lk and lk.alive()),
-            "asleep": bool(server.get("asleep"))}  # eingefroren: Der nächste Auftrag startet ihn (remote_provider.wake)
+            "asleep": bool(server.get("asleep"))}  # angehalten oder eingefroren: Der nächste Auftrag startet ihn (remote_provider.wake)
 
 
 def state() -> dict[str, Any]:
