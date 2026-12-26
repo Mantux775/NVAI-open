@@ -181,7 +181,12 @@ enum Remote {
         let hostKey: String
         let facts: RemoteProbe.Facts
         do {
-            hostKey = try await first.dial(address, hostKey: "", password: password)
+            do { hostKey = try await first.dial(address, hostKey: "", password: password) } catch let error as RemoteError where error.code == .auth {
+                // Beim Kopieren kommt leicht ein Leerzeichen mit: Lehnt der Server das Passwort damit ab, einmal ohne versuchen
+                let bare = given.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !bare.isEmpty, bare != given else { throw error }
+                hostKey = try await first.dial(address, hostKey: "", password: bare)
+            }
             guard hostKey.split(separator: " ").count == 2 else { throw RemoteLink.explain("", password: false) }
             facts = try await RemoteProbe.read(first)
             if password != nil {
@@ -260,16 +265,21 @@ enum Remote {
         return changed ?? old
     }
 
-    /// Abmelden. `clean` räumt vorher auf dem Server auf: Rechenprogramm und Schlüssel dieses Macs, und wenn kein anderer Rechner ihn
-    /// mit NVAI-open nutzt, auch ComfyUI und die Modelle. Ist er nicht erreichbar, wird er nur hier vergessen (cleaned = false).
-    /// Angehalten wird der Server damit nicht.
-    static func forget(_ id: String, clean: Bool = true) async throws -> (cleaned: Bool, shared: Bool) {
+    /// Abmelden, aber nicht unter einem laufenden Auftrag weg. Modelle und Schlüssel bleiben auf dem Server: Wer ihn wieder anmeldet, macht
+    /// ohne Passwort gleich weiter. `clean` (nur, wenn der Nutzer es ankreuzt) räumt vorher dort auf: alles von NVAI-open samt den Modellen und
+    /// dem Schlüssel. Nutzt ihn noch ein anderer Rechner, bleibt für ihn alles liegen, und nur der Schlüssel dieses Macs geht (shared). Ist er
+    /// nicht erreichbar, wird er nur hier vergessen (cleaned = false). Angehalten wird der Server damit nicht.
+    static func forget(_ id: String, clean: Bool = false) async throws -> (cleaned: Bool, shared: Bool) {
         _ = try RemoteStore.shared.get(id)
+        guard await !JobQueue.shared.openRemote().contains(where: { $0.remote?.server == id }) else {
+            throw RemoteError(.busy, t("Gerade rechnet ein Auftrag. Danach abmelden.", "A job is computing right now. Please unregister the server afterwards."))
+        }
         await RemoteAuto.shared.drop(id)
+        await JobQueue.shared.endRemoteDownloads(id)
         var out = ""
+        await RemoteHosts.shared.known(id)?.stop()
         if clean {
             do {
-                await RemoteHosts.shared.known(id)?.stop()
                 out = try await RemoteLinks.shared.link(id).script(try RemoteKit.script("forget", try await RemoteKey.parts()), timeout: 180)
             } catch {
                 AppLog.info("Remote GPU: cleaning up on the server did not work: \((error as? RemoteError)?.code.rawValue ?? error.localizedDescription)")

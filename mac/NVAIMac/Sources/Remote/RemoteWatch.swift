@@ -1,8 +1,9 @@
 import Foundation
 
 /// Erinnert an einen gemieteten Server, auf dem nichts mehr rechnet, mit den Kosten seitdem (remote_watch.py). Ein Server kostet,
-/// solange er läuft. Als Arbeit zählen laufende und wartende Aufträge dorthin, Downloads und das Einrichten. Angehalten wird er nur vom
-/// Nutzer, mit einem Klick, nie von selbst; eingefroren wird er von hier aus gar nicht (RemoteProvider.Wanted).
+/// solange er läuft. Als Arbeit zählen laufende und wartende Aufträge dorthin, Downloads, das Einrichten und was dort ein anderer Rechner
+/// rechnet (RemoteOthers). Angehalten wird er nur vom Nutzer, nach einer Rückfrage, nie von selbst; eingefroren wird er von hier aus gar nicht
+/// (RemoteProvider.Wanted).
 actor RemoteWatch {
     static let shared = RemoteWatch()
 
@@ -17,6 +18,7 @@ actor RemoteWatch {
 
     private var task: Task<Void, Never>?
     private var looked: [String: Double] = [:]
+    private var asked: [String: Double] = [:]
     private static let reach = Reach()
 
     private final class Reach: @unchecked Sendable {   // antwortet er noch (ohne Anmeldung)
@@ -75,10 +77,17 @@ actor RemoteWatch {
 
     private func look(_ s: RemoteServer) async throws {
         let id = s.id, now = Date().timeIntervalSince1970, known = RemoteProvider.usable(s)
-        if Self.working(id) { Self.touch(id); return }
         if RemoteSnapshot.shared.isConnected(id) {
-            if await !(RemoteLinks.shared.known(id)?.alive ?? false) { RemoteSnapshot.shared.setConnected(id, false) }
+            if await RemoteLinks.shared.known(id)?.alive ?? false {
+                // Das Rechenprogramm antwortet nebenbei; ohne es fragt ein Skript über SSH, das nur etwa einmal in der Minute
+                if (RemoteSnapshot.shared.plainAge(id) ?? .infinity) > 55 { await RemoteOthers.look(id) }
+            } else { RemoteSnapshot.shared.setConnected(id, false) }
+        } else if Self.reminds(s), s.asleep == nil, Self.up(s), now - max(s.used, Self.begun) > (Self.remindMin - 2) * 60, now - (asked[id] ?? 0) > Self.lookS {
+            // Kurz vor der Erinnerung, ohne Verbindung: Vielleicht rechnet dort ein anderer Rechner
+            asked[id] = now
+            await RemoteOthers.look(id)
         }
+        if Self.working(id) { Self.touch(id); return }
         // Mit Schlüssel sagt es der Anbieter, solange der Server angemeldet ist. Ohne klopft NVAI-open nur am SSH-Zugang, und das nicht ewig
         guard Self.reminds(s), !RemoteSnapshot.shared.isConnected(id), known || now - s.used < Self.careS,
               now - (looked[id] ?? 0) > (s.asleep != nil ? Self.restLookS : Self.lookS) else { return }

@@ -255,6 +255,13 @@ actor JobQueue {
     /// Unfertige Aufträge auf Servern (Rückfrage beim Beenden)
     func openRemote() -> [JobRecord] { order.compactMap { jobs[$0] }.filter { $0.remote != nil && !$0.isFinished } }
 
+    /// Ein Server wird abgemeldet: Ladeaufträge dorthin abbrechen und kurz warten, bis sie stehen. Angefangenes bleibt dort liegen.
+    func endRemoteDownloads(_ server: String) async {
+        let open = jobs.values.filter { $0.remoteDownload?.server == server && !$0.isFinished }.map(\.id)
+        for id in open { _ = try? cancel(id) }
+        for _ in 0 ..< 80 where open.contains(where: { jobs[$0]?.isFinished == false }) { try? await Task.sleep(for: .milliseconds(250)) }
+    }
+
     private func startLane(_ job: JobRecord) {
         guard let lane = job.lane, laneWorkers[lane] == nil else { return }
         laneWorkers[lane] = Task { await self.drainLane(lane) }

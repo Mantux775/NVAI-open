@@ -162,7 +162,7 @@ struct RemoteServerCard: View {
     @State private var guide = false
     @State private var editing = false
     @State private var leaving = false
-    @State private var clean = true
+    @State private var clean = false
     @State private var host = ""
     @State private var port = ""
     @State private var price = ""
@@ -244,9 +244,10 @@ struct RemoteServerCard: View {
                     editing = true
                 }
                 if let url = server.manageURL.flatMap(URL.init), let who = server.providerName {
-                    Link(row.connected ? t("Bei \(who) anhalten ↗", "Stop it at \(who) ↗") : t("Zu \(who) ↗", "Go to \(who) ↗"), destination: url)
+                    // Mit API-Schlüssel gibt es dafür „Jetzt anhalten“
+                    Link(row.connected && !RemoteProvider.usable(server) ? t("Bei \(who) anhalten ↗", "Stop it at \(who) ↗") : t("Zu \(who) ↗", "Go to \(who) ↗"), destination: url)
                 }
-                Button(t("Abmelden …", "Unregister …")) { leaving = true }
+                Button(t("Abmelden …", "Unregister …")) { clean = false; leaving = true }
             }
             .disabled(act.busy != nil)
         }
@@ -277,20 +278,24 @@ struct RemoteServerCard: View {
     private var leave: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: $clean) {
-                Text(t("Vorher auf dem Server aufräumen: Modelle und alles von NVAI-open löschen, Schlüssel austragen. Nutzt ein anderer Rechner mit NVAI-open denselben Server, bleiben ComfyUI und Modelle dort.",
-                       "Clean up on the server first: delete the models and everything from NVAI-open, remove the key. If another computer with NVAI-open uses the same server, ComfyUI and the models stay there."))
+                Text(t("Vorher auf dem Server aufräumen: Modelle und alles von NVAI-open löschen, Schlüssel austragen",
+                       "Clean up on the server first: delete the models and everything from NVAI-open, remove the key"))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(t("Der Server läuft beim Anbieter weiter und kostet, bis du ihn dort anhältst oder kündigst.", "The server keeps running at the provider and costs money until you stop or cancel it there."))
-                .font(.caption).foregroundStyle(.secondary)
+            Text((clean ? t("Die Modelle dort musst du danach neu laden. Benutzt noch ein anderer Rechner mit NVAI-open den Server, bleiben sie für ihn liegen.",
+                            "You have to download the models there again afterwards. If another computer still uses the server with NVAI-open, they stay there for it.")
+                  : t("Modelle und Zugang bleiben auf dem Server. Meldest du ihn wieder an, geht es ohne Passwort gleich weiter.",
+                      "The models and the access stay on the server. If you register it again, it continues right away, without a password."))
+                 + t(" Beim Anbieter läuft er weiter und kostet, bis du ihn dort anhältst.", " At the provider it keeps running and costs money until you stop it there."))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button(act.busy == "forget" ? t("Räumt auf …", "Cleaning up …") : t("Abmelden", "Unregister"), role: .destructive) {
+                Button(act.busy != "forget" ? t("Abmelden", "Unregister") : clean ? t("Räumt auf …", "Cleaning up …") : t("Moment …", "One moment …"), role: .destructive) {
                     act.run("forget") { _ = try await Remote.forget(server.id, clean: clean) }
                 }
                 Button(t("Abbrechen", "Cancel")) { leaving = false }
             }
-            .disabled(act.busy != nil)
         }
+        .disabled(act.busy != nil)
     }
 }
 
@@ -438,8 +443,8 @@ struct RemotePrivacyNote: View {
                 t("Die Verbindung ist verschlüsselt (SSH). Dein Hugging-Face-Token verlässt diesen Mac nicht.", "The connection is encrypted (SSH). Your Hugging Face token never leaves this Mac."),
                 t("Jeder Anbieter hat eigene Regeln. Lies sie, bevor du mietest: wie oft ein Server starten darf, was verboten ist und was ein angehaltener kostet.",
                   "Every provider has its own rules. Read them before you rent: how often a server may start, what is forbidden and what a stopped one costs."),
-                t("Trooper.AI zum Beispiel sperrt einen Server zwölf Stunden lang, wenn er in drei Stunden dreimal eingefroren und wieder gestartet wird, und verbietet Port-Scans. NVAI-open friert deshalb nie ein und bietet es auch nicht an; anhalten kannst du ihn mit einem Klick.",
-                  "Trooper.AI, for example, blocks a server for twelve hours when it is frozen and started again three times within three hours, and it forbids port scans. That is why NVAI-open never freezes a server and does not offer it either; you can stop it with one click."),
+                t("Trooper.AI zum Beispiel sperrt einen Server zwölf Stunden lang, wenn er in drei Stunden dreimal eingefroren und wieder gestartet wird, und verbietet Port-Scans. NVAI-open friert deshalb nie ein und bietet es auch nicht an; anhalten kannst du ihn von hier.",
+                  "Trooper.AI, for example, blocks a server for twelve hours when it is frozen and started again three times within three hours, and it forbids port scans. That is why NVAI-open never freezes a server and does not offer it either; you can stop it from here."),
                 t("Der Server kostet, solange er läuft, auch wenn nichts rechnet. NVAI-open erinnert dich daran; anhalten und kündigen geht beim Anbieter.",
                   "The server costs money as long as it runs, even when nothing computes. NVAI-open reminds you of it; you stop and cancel it at the provider."),
             ])
@@ -470,8 +475,8 @@ struct RemoteSecurityView: View {
                   "An SSH key is safer than a password. NVAI-open adds its own when you register. If your provider lets you switch off password login, you can do that afterwards; but keep a second way in, for example its web console."),
                 t("Passwort und API-Schlüssel des Anbieters nie weitergeben. Mit dem Schlüssel lassen sich Server auf deine Rechnung mieten.",
                   "Never pass on the provider’s password or API key. With the key, servers can be rented on your bill."),
-                t("Fertig? Hier abmelden und dabei aufräumen lassen, dann den Server beim Anbieter anhalten oder kündigen.",
-                  "Done? Unregister it here and let NVAI-open clean up, then stop or cancel the server at the provider."),
+                t("Brauchst du ihn nicht mehr? Beim Abmelden „Vorher auf dem Server aufräumen“ ankreuzen, dann den Server beim Anbieter kündigen.",
+                  "No longer need it? Tick “Clean up on the server first” when you unregister it, then cancel the server at the provider."),
             ])
         }
     }
@@ -623,6 +628,7 @@ struct RemotePowerView: View {
     let row: RemoteCenter.Row
     @StateObject private var act = RemoteAct()
     @State private var open = false
+    @State private var asking = false
     @State private var key = ""
 
     private var s: RemoteServer { row.server }
@@ -712,9 +718,23 @@ struct RemotePowerView: View {
         remind
         Text(costs).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         RemoteRules(provider: s.provider ?? "", who: who)
+        let running = row.connected || (row.seen?.status == "running" && !row.asleep)
+        if running && asking {
+            RemoteStopAsk(server: s, busy: act.busy == "off", onStop: { warned in
+                act.run("off") {
+                    defer { asking = false }
+                    try await RemoteRoutes.power(s.id, on: false, force: warned)
+                }
+            }, onCancel: { asking = false })
+            .disabled(act.busy != nil)
+            .onDisappear { asking = false }  // auch wenn er inzwischen steht: Nach dem nächsten Start soll sie nicht ungefragt dastehen
+        } else { buttons(running) }
+    }
+
+    private func buttons(_ running: Bool) -> some View {
         HStack {
-            if row.connected || (row.seen?.status == "running" && !row.asleep) {
-                Button(act.busy == "off" ? t("Hält an …", "Stopping …") : t("Jetzt anhalten", "Stop now")) { act.run("off") { try await RemoteRoutes.power(s.id, on: false) } }
+            if running {
+                Button(t("Jetzt anhalten", "Stop now")) { act.error = nil; asking = true }
             } else {
                 Button(act.busy == "on" ? t("Startet, meist zwei bis drei Minuten …", "Starting, usually two to three minutes …") : s.priceH.map { t("Starten (\(s.amount($0))/h)", "Start (\(s.amount($0))/h)") } ?? t("Starten", "Start")) {
                     act.run("on") { try await RemoteRoutes.power(s.id, on: true) }
@@ -737,8 +757,8 @@ struct RemotePowerView: View {
     }
 
     @ViewBuilder private var keyForm: some View {
-        Text(t("Mit deinem API-Schlüssel startest du den Server bei \(who) von hier und hältst ihn mit einem Klick an; ein Auftrag dorthin startet ihn auch. Einen neuen Port trägt NVAI-open selbst nach.",
-               "With your API key you start the server at \(who) from here and stop it with one click; a job for it starts it, too. NVAI-open also picks up a new port by itself."))
+        Text(t("Mit deinem API-Schlüssel startest du den Server bei \(who) von hier und hältst ihn hier wieder an; ein Auftrag dorthin startet ihn auch. Einen neuen Port trägt NVAI-open selbst nach.",
+               "With your API key you start and stop the server at \(who) from here; a job for it starts it, too. NVAI-open also picks up a new port by itself."))
             .fixedSize(horizontal: false, vertical: true)
         if let page = s.provider.flatMap({ RemoteProvider.keyPage[$0] }).flatMap(URL.init) {
             Link(t("Schlüssel erstellen (READ + WRITE) ↗", "Create a key (READ + WRITE) ↗"), destination: page)

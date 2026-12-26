@@ -163,11 +163,19 @@ enum RemoteJobs {
     }
 
     /// Reißt die Verbindung ab (nächtlicher Wechsel der IP, zugeklappter Mac), rechnet der Server weiter: neu verbinden und noch
-    /// einmal, bis zu 20 Minuten Laufzeit dieses Macs (Schlaf zählt nicht mit).
+    /// einmal, bis zu 20 Minuten Laufzeit dieses Macs (Schlaf zählt nicht mit). Rechnet dort ein anderer Rechner und muss vorher das
+    /// Rechenprogramm erneuert werden, wartet der Auftrag auf ihn, höchstens zwei Stunden.
     static func patiently<T: Sendable>(_ server: String, _ say: @escaping RemoteHost.Say, _ body: @Sendable () async throws -> T) async throws -> T {
-        var since: Double?
+        var since: Double?, waiting: Double?
         while true {
-            do { return try await body() } catch let error as RemoteError where error.code == .unreachable {
+            do { return try await body() } catch let error as RemoteError where error.code == .busy {
+                let now = ProcessInfo.processInfo.systemUptime
+                if waiting == nil { waiting = now }
+                guard now - (waiting ?? now) < RemoteOthers.patience else { throw error }
+                try Task.checkCancellation()
+                say(0, RemoteOthers.waitText)
+                try await Task.sleep(for: .seconds(5))
+            } catch let error as RemoteError where error.code == .unreachable {
                 let now = ProcessInfo.processInfo.systemUptime
                 if since == nil { since = now }
                 // Antwortet er gar nicht erst und hilft auch der Anbieter nicht, bald aufgeben: Der Nutzer soll es sehen
@@ -310,7 +318,7 @@ enum RemoteJobs {
                 let part = (Double(i) + (job["progress"]?.doubleValue ?? 0)) / Double(r.remoteIDs.count)
                 let phase = job["phase"]?.stringValue ?? "run"
                 if stage != last { last = stage }
-                say(0.05 + part * 0.93, stage, state == "queued" ? "prepare" : phase.isEmpty ? "run" : phase)
+                say(0.05 + part * 0.93, stage, state == "queued" || stage == RemoteOthers.waitText ? "prepare" : phase.isEmpty ? "run" : phase)
                 try? await Task.sleep(for: .milliseconds(700))
             }
         }

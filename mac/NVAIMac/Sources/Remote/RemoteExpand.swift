@@ -29,6 +29,8 @@ enum RemoteExpand {
         do {
             let host = await RemoteHosts.shared.host(server)
             try await host.ensure()
+            // Hinter eigenen Aufträgen wartet der Text, hinter dem Clip eines anderen Rechners nicht: Das dauert zu lange, um davor zu sitzen
+            if await RemoteOthers.look(server) > 0 { throw APIError(409, RemoteOthers.busyText) }
             RemoteWatch.touch(server)
             if !refs.isEmpty { try await RemoteJobs.lay(host, refs) }
             let r = try await host.call("POST", "/api/prompt/expand", .object(body), timeout: 960)

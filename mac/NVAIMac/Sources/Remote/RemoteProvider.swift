@@ -173,6 +173,20 @@ actor RemoteProvider {
         return s.starts.filter { now - $0 < startSpanS }.count
     }
 
+    /// Ein Anhalten merken, auch eines von Hand beim Anbieter: Vor dem nächsten warnt die Oberfläche, es nicht zu oft zu tun. Eine Zahl
+    /// nennt Trooper.AI dafür nicht, nur fürs Auftauen. Er antwortet danach noch eine Weile: Was in diese Zeit fällt, ist dasselbe Mal.
+    private static func countStop(_ s: inout RemoteServer) {
+        let now = Date().timeIntervalSince1970
+        s.stops = s.stops.filter { now - $0 < startSpanS }
+        if s.stops.last.map({ now - $0 > downS }) ?? true { s.stops.append(now) }
+    }
+
+    /// Wie oft er in den letzten drei Stunden angehalten wurde, soweit NVAI-open es mitbekam
+    static func recentStops(_ s: RemoteServer) -> Int {
+        let now = Date().timeIntervalSince1970
+        return s.stops.filter { now - $0 < startSpanS }.count
+    }
+
     private func limited(_ s: RemoteServer) -> RemoteError {
         let who = name(s.provider ?? ""), at = RemoteText.clock(s.startBlock ?? 0)
         return RemoteError(.limit, t(
@@ -317,6 +331,7 @@ actor RemoteProvider {
             } else if row.sleeps, s.asleep == nil || (s.asleep?.frozen == false && row.status == "frozen") {
                 // dort angehalten oder eingefroren, auch einen von hier angehaltenen (nach sechs Tagen darf der Anbieter das)
                 s.asleep = .init(at: Date().timeIntervalSince1970, why: "provider", state: row.status)
+                if row.status == "stopped" { Self.countStop(&s) }
             }
         }
         if !moved.isEmpty {  // neuer Port nach einem Start; der Schlüssel des Servers muss trotzdem stimmen
@@ -393,7 +408,10 @@ actor RemoteProvider {
         if row.sleeps || row.ending { return }
         await RemoteHosts.shared.known(id)?.stop()
         try await order(server, row, .stopped)
-        RemoteStore.shared.update(id) { $0.asleep = .init(at: Date().timeIntervalSince1970, why: "user", state: "stopped") }
+        RemoteStore.shared.update(id) { s in
+            Self.countStop(&s)
+            s.asleep = .init(at: Date().timeIntervalSince1970, why: "user", state: "stopped")
+        }
         RemoteSnapshot.shared.setProvider(id, .init(status: "stopped", wanted: "stopped", alive: false, locked: row.locked, at: Date().timeIntervalSince1970))
         await RemoteHosts.shared.known(id)?.lost()
         await RemoteLinks.shared.known(id)?.close()

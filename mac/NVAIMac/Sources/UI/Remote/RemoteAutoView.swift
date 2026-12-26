@@ -138,7 +138,7 @@ struct RemoteAutoView: View {
                     bullet(t("Ab jetzt im Studio oder unter „Generieren“ wie gewohnt arbeiten, nur rechnet der Server.", "Now work in the Studio or under “Generate” as usual; only the server does the computing."))
                     bullet(t("Zurück auf diesen Mac: unten rechts in der Statusleiste „Dieser Mac“.", "Back to this Mac: “This Mac” at the bottom right in the status bar."))
                     bullet(RemoteProvider.supported(server.provider)
-                        ? t("Er kostet, solange er läuft. Bist du fertig, halte ihn unten mit einem Klick an.", "It costs money as long as it runs. When you are done, stop it below with one click.")
+                        ? t("Er kostet, solange er läuft. Bist du fertig, halte ihn unten an.", "It costs money as long as it runs. When you are done, stop it below.")
                         : t("Er kostet, solange er läuft. Bist du fertig, halte ihn beim Anbieter an.", "It costs money as long as it runs. When you are done, stop it at the provider."))
                 }
             }

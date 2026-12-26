@@ -42,6 +42,7 @@ actor RemoteSetup {
         let ask = try RemoteKit.script("setup_state")
         var state = RemoteProbe.lines(try await link.script(ask))
         if (state["alive"] ?? "").isEmpty {
+            try await RemoteHosts.shared.host(id).free()  // das Einrichten tauscht ComfyUI unter dem Lauf eines anderen aus
             say(0, label(""))
             guard let lock = RemoteKit.url("comfyui-linux.lock") else { throw RemoteError(.setup, "comfyui-linux.lock") }
             try await link.send(Data(try RemoteKit.script("setup").utf8), to: "einrichten.sh")
@@ -128,6 +129,7 @@ final class RemoteSnapshot: @unchecked Sendable {
     private var connected: Set<String> = []
     private var errors: [String: String] = [:]
     private var usage: [String: Usage] = [:]
+    private var others: [String: (runs: Int, at: Double, plain: Bool)] = [:]
     private var onChange: (@Sendable () -> Void)?
 
     func setOnChange(_ handler: @escaping @Sendable () -> Void) { lock.withLock { onChange = handler } }
@@ -163,7 +165,19 @@ final class RemoteSnapshot: @unchecked Sendable {
     func usage(_ id: String) -> Usage? { lock.withLock { usage[id] } }
     func setUsage(_ id: String, _ u: Usage?) { change { let old = usage[id]; usage[id] = u; return old != u } }
 
+    /// So viele Läufe rechnet oder reiht dort gerade ein anderes NVAI-open ein; was älter als 90 Sekunden ist, gilt nicht mehr
+    func others(_ id: String) -> Int {
+        lock.withLock { others[id].flatMap { Date().timeIntervalSince1970 - $0.at < 90 ? $0.runs : nil } ?? 0 }
+    }
+    func setOthers(_ id: String, _ runs: Int, plain: Bool = true) {
+        change { let old = others[id]?.runs ?? 0; others[id] = (runs, Date().timeIntervalSince1970, plain); return old != runs }
+    }
+    /// Sekunden, seit zuletzt nur das Skript nachsah; nil, wenn dort das Rechenprogramm antwortet oder noch niemand nachsah
+    func plainAge(_ id: String) -> Double? {
+        lock.withLock { others[id].flatMap { $0.plain ? Date().timeIntervalSince1970 - $0.at : nil } }
+    }
+
     func drop(_ id: String) {
-        change { installs[id] = nil; seen[id] = nil; connected.remove(id); errors[id] = nil; usage[id] = nil; return true }
+        change { installs[id] = nil; seen[id] = nil; connected.remove(id); errors[id] = nil; usage[id] = nil; others[id] = nil; return true }
     }
 }

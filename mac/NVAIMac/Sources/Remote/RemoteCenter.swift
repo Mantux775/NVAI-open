@@ -16,6 +16,8 @@ final class RemoteCenter: ObservableObject {
         var usage: RemoteSnapshot.Usage?
         var idle: RemoteWatch.Idle?
         var working: Bool
+        /// Dort rechnet gerade ein anderes NVAI-open
+        var shared: Bool
         var id: String { server.id }
 
         init(_ s: RemoteServer) {
@@ -23,6 +25,7 @@ final class RemoteCenter: ObservableObject {
             server = s; connected = snap.isConnected(s.id); error = snap.error(s.id); install = snap.install(s.id)
             run = RemoteAuto.run(s.id); seen = snap.provider(s.id); usage = snap.usage(s.id); idle = RemoteWatch.idle(s)
             working = RemoteWatch.working(s.id)
+            shared = RemoteOthers.known(s) > 0
         }
 
         var asleep: Bool { server.asleep != nil }

@@ -93,8 +93,8 @@ def scripts(app_signature: str = "@SIG@") -> dict[str, str]:
     """Skripte für den Server, unverändert aus remote*.py, dazu die eigenen aus Remote/*.sh."""
     from nvai import remote, remote_models, remote_setup
     own = {p.stem: _lf(p).decode("utf-8") for p in sorted(SRC.glob("*.sh"))}
-    # ComfyUI einrichten wie Windows. Anders ist nur der Schritt „nodes“: Die eigenen Knoten kommen mit dem Rechenprogramm
-    # (app_start.sh), und Pakete, die ein anderer Rechner dort ablegte, bleiben liegen.
+    # ComfyUI einrichten wie Windows. Anders ist nur der Schritt „nodes“: Die eigenen Knoten legt das Rechenprogramm beim
+    # Start von ComfyUI ab, und Pakete, die ein anderer Rechner dort ablegte, bleiben liegen.
     setup = remote_setup._script()
     a, b = setup.index("step nodes\n"), setup.index("step check\n")
     setup = setup[:a] + "step nodes\nmkdir -p ComfyUI/custom_nodes && rm -f nodes.signature\n" + setup[b:]
@@ -106,7 +106,7 @@ def scripts(app_signature: str = "@SIG@") -> dict[str, str]:
     forget = own["forget"].replace("@STOP@", own["app_stop"].strip("\n")).replace("@CLEAN@", remote._CLEAN.strip("\n")).replace("@REMOVE@", percent(remote._REMOVE_KEY).strip("\n"))
     return {
         "probe": remote._PROBE, "install_key": percent(remote._INSTALL_KEY), "forget": forget,
-        "setup": setup, "setup_state": state, "stop_comfyui": remote_setup._STOP,
+        "setup": setup, "setup_state": state, "stop_comfyui": remote_setup._STOP, "use": remote_setup._USE,
         "list": remote_models._LIST, "sizes": remote_models._SIZES, "fetch": remote_models._FETCH, "fetch_state": remote_models._FETCH_STATE,
         "app_setup": fill(own["app_setup"]), "app_state": own["app_state"], "app_start": own["app_start"], "app_stop": own["app_stop"]}
 

@@ -1,11 +1,6 @@
 # Rechenprogramm starten. Neuer Schlüssel bei jedem Start, freie Anschlüsse ab 8230 (Programm) und 8188 (ComfyUI).
 B="$HOME/nvai-remote"; A="$B/app"; cd "$A" || { echo "failed=dir"; exit 0; }
 umask 077
-# eigene Knoten auf den Stand des Programms bringen; Pakete anderer Rechner bleiben liegen. Ohne nodes.signature gleicht die
-# Windows-Fassung ihre beim nächsten Mal von selbst ab.
-C="$B/ComfyUI/custom_nodes"; mkdir -p "$C"; n=0
-for f in server/nvai/comfy_nodes/*.py; do cmp -s "$f" "$C/$(basename "$f")" || { cp "$f" "$C/" && n=1; }; done
-[ $n = 0 ] || rm -f "$B/nodes.signature"
 head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > schluessel
 W=$(venv/bin/python - <<'@@P'
 import os, socket

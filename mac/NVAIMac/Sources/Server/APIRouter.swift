@@ -403,7 +403,8 @@ enum APIRouter {
             "mesh_workers": [String: Any](),
             "models_dir": Settings.modelsDirectory.path,
             "remote": RemoteStore.shared.active.map {
-                ["id": $0.id, "name": $0.name, "connected": RemoteSnapshot.shared.isConnected($0.id), "asleep": $0.asleep != nil] as [String: Any]
+                ["id": $0.id, "name": $0.name, "connected": RemoteSnapshot.shared.isConnected($0.id),
+                 "others": RemoteOthers.known($0), "asleep": $0.asleep != nil] as [String: Any]
             } as Any? ?? NSNull(),
         ]
     }

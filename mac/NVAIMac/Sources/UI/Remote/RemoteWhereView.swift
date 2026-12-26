@@ -100,6 +100,7 @@ struct RemoteWhereChoice: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
+        .task(id: center.rows.filter(\.connected).map(\.id)) { for r in center.rows where r.connected { await RemoteOthers.look(r.id) } }
     }
 
     private func facts(_ r: RemoteCenter.Row) -> String {
@@ -117,7 +118,7 @@ struct RemoteWhereChoice: View {
         } else {
             state = t("nicht verbunden", "not connected")
         }
-        return "\(RemoteText.vram(r.server)) · \(state)"
+        return "\(RemoteText.vram(r.server)) · \(state)" + (r.shared ? " · " + t("ein anderes NVAI-open rechnet dort", "another NVAI-open is computing there") : "")
     }
 
     private func todo(_ r: RemoteCenter.Row) -> String {
@@ -247,38 +248,98 @@ struct RemoteQuick: View {
     }
 }
 
+/// Rückfrage vor dem Anhalten: Wer oft anhält und startet, den kann ein Anbieter sperren. Eine Zahl nennt Trooper.AI nur fürs Auftauen
+/// (`RemoteRules`), gesperrt hat es aber schon einmal wegen „misuse“. Rechnet dort ein anderes NVAI-open, steht das rot darüber.
+struct RemoteStopAsk: View {
+    let server: RemoteServer
+    let busy: Bool
+    /// in der Leiste alles nebeneinander, unter „Kosten im Griff“ die Knöpfe unter dem Text
+    var bar = false
+    /// true: Der rote Satz stand da, der Nutzer hält trotzdem an
+    let onStop: (Bool) -> Void
+    let onCancel: () -> Void
+    @State private var others = false
+
+    private var warning: Text {
+        let say = Text(t("Halte ihn nicht zu oft an: Häufiges Anhalten und Starten kann der Anbieter als Missbrauch werten und den Server sperren. In einer kurzen Pause lass ihn lieber laufen.",
+                         "Do not stop it too often: the provider can take frequent stopping and starting for misuse and block the server. In a short break, better let it run."))
+        let n = RemoteProvider.recentStops(server)
+        guard n > 0 else { return say }
+        let often = n == 1 ? t("In den letzten drei Stunden hast du ihn schon einmal angehalten.", "You have already stopped it once within the last three hours.")
+            : t("In den letzten drei Stunden hast du ihn schon \(n)-mal angehalten.", "You have already stopped it \(n) times within the last three hours.")
+        return say + Text(" " + often).bold().foregroundColor(.orange)
+    }
+
+    var body: some View {
+        let layout = bar ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+        layout {
+            if bar { Image(systemName: "eurosign.circle").foregroundStyle(.orange) }
+            VStack(alignment: .leading, spacing: 5) {
+                if others { Text(RemoteOthers.stopText).bold().foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+                warning.fixedSize(horizontal: false, vertical: true)
+            }
+            if bar { Spacer(minLength: 8) }
+            HStack {
+                Button(t("Weiterlaufen lassen", "Keep it running"), action: onCancel).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                Button(busy ? t("Hält an …", "Stopping …") : t("Trotzdem anhalten", "Stop it anyway")) { onStop(others) }
+            }
+            .fixedSize()
+        }
+        .task(id: server.id) {
+            others = RemoteOthers.known(server) > 0
+            others = await RemoteOthers.look(server.id) > 0
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(t("Wirklich anhalten?", "Really stop it?"))
+    }
+}
+
 /// Hinweis über der ganzen App: Der Server läuft und kostet, aber dort rechnet nichts mehr
 struct RemoteIdleBar: View {
     @ObservedObject var center = RemoteCenter.shared
     @StateObject private var act = RemoteAct()
+    /// Der Server, für den gerade die Rückfrage offen ist
+    @State private var asking: String?
 
     var body: some View {
-        if let r = center.rows.first(where: { $0.idle != nil }), let i = r.idle {
-            let s = r.server, cost = i.cost.map { s.amount($0) }
+        // Die Frage bleibt stehen, bis sie beantwortet ist, auch wenn dort inzwischen jemand rechnet
+        if let r = center.rows.first(where: { $0.id == asking && $0.server.asleep == nil }) ?? center.rows.first(where: { $0.idle != nil }) {
+            let s = r.server
             HStack(spacing: 10) {
-                Image(systemName: "eurosign.circle").foregroundStyle(.orange)
-                Text(t("Auf „\(s.name)“ rechnet seit \(i.minutes) Minuten nichts\(cost.map { ", das kostete bisher \($0)" } ?? "").",
-                       "Nothing has computed on “\(s.name)” for \(i.minutes) minutes\(cost.map { "; that cost \($0) so far" } ?? "").")
-                     + (RemoteProvider.usable(s) ? t(" Er läuft weiter, bis du ihn anhältst.", " It keeps running until you stop it.")
-                        : t(" Er läuft weiter, bis du ihn beim Anbieter anhältst.", " It keeps running until you stop it at the provider."))
-                     + (RemoteRules.short(s.provider).map { " " + $0 } ?? ""))
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                if RemoteProvider.usable(s) {
-                    Button(act.busy == "off" ? t("Hält an …", "Stopping …") : t("Jetzt anhalten", "Stop now")) {
-                        act.run("off") { try await RemoteRoutes.power(s.id, on: false) }
-                    }
-                } else if let url = s.manageURL.flatMap(URL.init), let who = s.providerName {
-                    Link(t("Bei \(who) anhalten", "Stop it at \(who)"), destination: url)
-                }
-                Button(t("Noch nicht", "Not yet")) { RemoteStore.shared.update(s.id) { $0.used = Date().timeIntervalSince1970 } }
-                Button(t("Nicht mehr erinnern", "Do not remind me")) { RemoteStore.shared.update(s.id) { $0.remind = false } }.buttonStyle(.borderless)
+                if asking == s.id, RemoteProvider.usable(s) {
+                    RemoteStopAsk(server: s, busy: act.busy == "off", bar: true, onStop: { warned in
+                        act.run("off") {
+                            defer { asking = nil }
+                            try await RemoteRoutes.power(s.id, on: false, force: warned)
+                        }
+                    }, onCancel: { asking = nil })
+                } else if let i = r.idle { notice(s, i) }
             }
             .disabled(act.busy != nil)
             .font(.callout)
             .padding(.horizontal, 14).padding(.vertical, 8)
             .background(Color.orange.opacity(0.12))
+            .onDisappear { asking = nil }
             if let e = act.error { RemoteErrorText(text: e).padding(.horizontal, 14) }
         }
+    }
+
+    @ViewBuilder private func notice(_ s: RemoteServer, _ i: RemoteWatch.Idle) -> some View {
+        let cost = i.cost.map { s.amount($0) }
+        Image(systemName: "eurosign.circle").foregroundStyle(.orange)
+        Text(t("Auf „\(s.name)“ rechnet seit \(i.minutes) Minuten nichts\(cost.map { ", das kostete bisher \($0)" } ?? "").",
+               "Nothing has computed on “\(s.name)” for \(i.minutes) minutes\(cost.map { "; that cost \($0) so far" } ?? "").")
+             + (RemoteProvider.usable(s) ? t(" Er läuft weiter, bis du ihn anhältst.", " It keeps running until you stop it.")
+                : t(" Er läuft weiter, bis du ihn beim Anbieter anhältst.", " It keeps running until you stop it at the provider."))
+             + (RemoteRules.short(s.provider).map { " " + $0 } ?? ""))
+            .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 8)
+        if RemoteProvider.usable(s) {
+            Button(t("Jetzt anhalten", "Stop now")) { act.error = nil; asking = s.id }
+        } else if let url = s.manageURL.flatMap(URL.init), let who = s.providerName {
+            Link(t("Bei \(who) anhalten ↗", "Stop it at \(who) ↗"), destination: url)
+        }
+        Button(t("Noch nicht", "Not yet")) { RemoteStore.shared.update(s.id) { $0.used = Date().timeIntervalSince1970 } }
+        Button(t("Nicht mehr erinnern", "Do not remind me")) { RemoteStore.shared.update(s.id) { $0.remind = false } }.buttonStyle(.borderless)
     }
 }

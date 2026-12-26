@@ -43,7 +43,7 @@ enum RemoteQuit {
         a.messageText = t("Dein gemieteter Server „\(s.name)“ läuft weiter", "Your rented server “\(s.name)” keeps running")
         a.informativeText = (s.priceH.map { t("Er kostet \(s.amount($0)) je Stunde, bis du ihn anhältst.", "It costs \(s.amount($0)) per hour until you stop it.") }
             ?? t("Er kostet, bis du ihn anhältst.", "It costs money until you stop it."))
-            + (RemoteProvider.usable(s) ? t(" Das geht mit einem Klick unter „Modelle“, Remote-GPU, „Kosten im Griff“.", " One click does that under “Models”, Remote GPU, “Costs under control”.")
+            + (RemoteProvider.usable(s) ? t(" Das geht unter „Modelle“, Remote-GPU, „Kosten im Griff“.", " You do that under “Models”, Remote GPU, “Costs under control”.")
                 : t(" Das geht beim Anbieter.", " You do that at the provider."))
             + (RemoteRules.short(s.provider, at: s.providerName).map { " " + $0 } ?? "")
         a.addButton(withTitle: t("Beenden", "Quit"))

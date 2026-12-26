@@ -307,8 +307,13 @@ actor RemoteLink {
         }
         if s.contains("permission denied") || s.contains("too many authentication failures") || s.contains("no supported authentication") {
             return password
-                ? RemoteError(.auth, t("Der Server hat die Anmeldung abgelehnt. Bitte Benutzer und Passwort prüfen.",
-                                       "The server refused the login. Please check the user name and password."))
+                ? RemoteError(.auth, t(  // sagt zuerst, dass er antwortet: „abgelehnt“ las sich wie „blockiert die Verbindung“
+                    "Der Server antwortet, lässt dich mit diesem Benutzer und Passwort aber nicht hinein. Bitte beides beim Anbieter noch "
+                    + "einmal kopieren, in Chat-Nachrichten gehen leicht Zeichen verloren. Ohne Passwort geht es mit dem SSH-Schlüssel, der "
+                    + "beim Anmelden unter den Feldern steht.",
+                    "The server answers, but it does not let you in with this user name and password. Please copy both from your provider "
+                    + "again; chat messages easily lose characters. Without a password it works with the SSH key shown below the fields when "
+                    + "you register."))
                 : RemoteError(.auth, t("Der Server nimmt den Schlüssel von NVAI-open nicht an. Trage ihn beim Anbieter ein oder gib das Passwort ein.",
                                        "The server does not accept the key of NVAI-open. Add it at your provider or enter the password."))
         }

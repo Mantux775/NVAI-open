@@ -65,6 +65,9 @@ struct RecommendedBox: View {
             Tip(head: t("Gesicht groß im Startbild", "A large face in the start image"),
                 text: t("Halbnah oder näher: Kleine Gesichter zerfallen, sobald sich der Kopf bewegt.",
                         "Medium shot or closer: small faces fall apart as soon as the head moves.")),
+            Tip(head: t("Jemand greift zu: die Hand gehört ins Startbild", "Somebody reaches for something: the hand belongs in the start image"),
+                text: t("Kommt die Hand erst im Clip dazu, erfindet das Modell eine fremde (gemessen mit LTX-2.5). Besser liegt die eigene Hand der Figur schon im Startbild auf dem Keks; dafür das Bild und die Charakterkarte als Referenzen nehmen. Danach jeden Schritt der Reihe nach beschreiben und im fertigen Clip die Dinge zählen.",
+                        "If the hand only comes in during the clip, the model invents a stranger’s (measured with LTX-2.5). Better: the character’s own hand is already on the cookie in the start image; use the picture and the character card as references for that. Then describe every step in order and count the things in the finished clip.")),
             Tip(head: t("Erst kurz und klein", "Short and small first"),
                 text: t("Auf diesem Mac zuerst mit kurzer Länge probieren, bis Bewegung und Bildaufbau stimmen, dann länger rechnen. Für 1080p mit Ton ist eine Remote-GPU der Weg.",
                         "On this Mac, try a short length first until motion and composition are right, then compute the longer clip. For 1080p with sound, a remote GPU is the way."))]

@@ -18,6 +18,7 @@ enum RemoteView {
             "driver_ok": s.driverOK, "warnings": s.warnings, "connected": connected, "error": v(snap.error(s.id)),
             "uptime_s": v(connected ? s.uptimeS.map { Int($0 + max(0, Date().timeIntervalSince1970 - s.seen)) } : nil),
             "ready": s.ready, "outdated": known, "checked": v(s.seen > 0 ? s.seen : nil), "remind": RemoteWatch.reminds(s), "up": RemoteWatch.up(s),
+            "others": RemoteOthers.known(s),
             "services": s.services.map { ["port": $0.port, "name": $0.name, "state": $0.state, "own": $0.own] as [String: Any] },
             "open": s.openServices.map { ["port": $0.port, "name": $0.name] as [String: Any] },
         ]
@@ -47,7 +48,7 @@ enum RemoteView {
         func v(_ x: Any?) -> Any { x ?? NSNull() }
         let seen = RemoteSnapshot.shared.provider(s.id)
         return ["key": RemoteSecret.has(provider), "key_url": page, "status": v(seen?.status), "alive": v(seen?.alive), "locked": seen?.locked ?? false,
-                "checked": v(seen?.at), "frozen_pct": v(s.frozenPct), "stopped_pct": v(s.stoppedPct), "starts": RemoteProvider.recentStarts(s), "auto_start": s.autoStart,
+                "checked": v(seen?.at), "frozen_pct": v(s.frozenPct), "stopped_pct": v(s.stoppedPct), "starts": RemoteProvider.recentStarts(s), "stops": RemoteProvider.recentStops(s), "auto_start": s.autoStart,
                 "blocked_until": v(RemoteProvider.blockedUntil(s)),
                 "starting": RemoteCenter.Row.starting(s),
                 "asleep": v(s.asleep.map { ["at": $0.at, "why": $0.why, "state": $0.frozen ? "frozen" : "stopped"] as [String: Any] })]

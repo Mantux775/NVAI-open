@@ -3,7 +3,7 @@ import Foundation
 /// Meldung rund um die Remote-GPU für den Nutzer; der Code sagt der Oberfläche und REST, worum es geht (wie unter Windows).
 struct RemoteError: LocalizedError, Sendable {
     enum Code: String, Sendable {
-        case input, unreachable, auth, setup, busy, provider, resting, asleep, limit
+        case input, unreachable, auth, setup, busy, others, provider, resting, asleep, limit
         case hostKey = "host_key", noGPU = "no_gpu", noLinux = "no_linux"
     }
 
@@ -18,7 +18,7 @@ struct RemoteError: LocalizedError, Sendable {
     var status: Int {
         switch code {
         case .input: return 422
-        case .busy, .resting, .asleep, .limit: return 409
+        case .busy, .others, .resting, .asleep, .limit: return 409
         default: return 502
         }
     }
@@ -103,6 +103,7 @@ struct RemoteServer: Codable, Identifiable, Sendable, Equatable {
     var used: Double = 0
     var starts: [Double] = []       // die letzten Starts beim Anbieter, auch die von Hand (seine Startgrenze)
     var startBlock: Double?         // bis dahin startet der Anbieter ihn nicht
+    var stops: [Double] = []        // wann er zuletzt angehalten wurde, auch dort von Hand (Warnung vor dem nächsten Mal)
 
     var auto: Auto?
 
@@ -119,7 +120,7 @@ struct RemoteServer: Codable, Identifiable, Sendable, Equatable {
         func read<T: Decodable>(_ key: CodingKeys, _ into: inout T) { if let v = try? c.decodeIfPresent(T.self, forKey: key) { into = v } }
         func maybe<T: Decodable>(_ key: CodingKeys) -> T? { (try? c.decodeIfPresent(T.self, forKey: key)) ?? nil }
         read(.hostKey, &hostKey); read(.added, &added); read(.cards, &cards); read(.seen, &seen); read(.driverOK, &driverOK)
-        read(.services, &services); read(.autoStart, &autoStart); read(.used, &used); read(.starts, &starts)
+        read(.services, &services); read(.autoStart, &autoStart); read(.used, &used); read(.starts, &starts); read(.stops, &stops)
         provider = maybe(.provider); priceH = maybe(.priceH); currency = maybe(.currency); card = maybe(.card); os = maybe(.os)
         home = maybe(.home); cpus = maybe(.cpus); ramGB = maybe(.ramGB); diskFreeGB = maybe(.diskFreeGB); diskTotalGB = maybe(.diskTotalGB)
         uptimeS = maybe(.uptimeS); setupSignature = maybe(.setupSignature); setupComfyUI = maybe(.setupComfyUI)
@@ -206,7 +207,7 @@ enum RemoteProviders {
 final class RemoteStore: @unchecked Sendable {
     static let shared = RemoteStore()
 
-    private struct Saved: Codable { var servers: [RemoteServer] = []; var active: String? }
+    private struct Saved: Codable { var servers: [RemoteServer] = []; var active: String?; var me: String? }
 
     private let lock = NSLock()
     private var saved = Saved()
@@ -234,6 +235,14 @@ final class RemoteStore: @unchecked Sendable {
             throw RemoteError(.input, t("Diese Remote-GPU ist nicht angemeldet.", "This remote GPU is not registered."))
         }
         return s
+    }
+
+    /// Zufällige Kennung dieses Macs für das Rechenprogramm: Daran weiß es, welcher Auftrag von welchem Mac kommt. In keiner Antwort von REST.
+    var me: String {
+        if let known = lock.withLock({ saved.me }) { return known }
+        let new = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        change { if $0.me == nil { $0.me = new } }
+        return lock.withLock { saved.me } ?? new
     }
 
     /// Der Server, auf dem Bilder und Videos gerade rechnen; nil = dieser Mac

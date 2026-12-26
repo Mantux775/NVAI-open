@@ -14,6 +14,8 @@ actor RemoteHost {
     private var key = ""
     private var ensuring: Task<Void, Error>?
     private var started = 0.0
+    /// Seit wann ComfyUI dort schweigt und wann das zuletzt auffiel
+    private var silent: (since: Double, last: Double)?
 
     init(_ id: String) { self.id = id }
 
@@ -33,6 +35,7 @@ actor RemoteHost {
     /// Verbinden, bei Bedarf den Server wecken und einrichten, das Rechenprogramm erneuern und starten. Antwortet es schon, ist
     /// nichts zu tun.
     func ensure(_ say: @escaping Say = { _, _ in }) async throws {
+        if let ensuring { return try await ensuring.value }  // zuerst: `base` steht darin auch vor dem Erneuern schon einmal fest
         if base != nil, await answers() { return }
         if let ensuring { return try await ensuring.value }
         let lang = Lang.current
@@ -79,7 +82,7 @@ actor RemoteHost {
         base = nil
         RemoteWatch.touch(id)
         let kit = try RemoteKit.get()
-        say(0, t("verbindet", "connecting"))
+        if await !(RemoteLinks.shared.link(id).alive) { say(0, t("verbindet", "connecting")) }
         try await reach(say)
         if try !RemoteStore.shared.get(id).ready {
             // nach einem Update von NVAI-open: ComfyUI und Pakete auf denselben Stand bringen, geladen wird nur, was fehlt
@@ -93,6 +96,7 @@ actor RemoteHost {
                 // Ein älteres Rechenprogramm rechnet vielleicht noch an einem Auftrag, dessen Ergebnis dieser Mac abholt
                 try await attach(state)
                 if let x = try? await call("GET", "/mac/stand"), (x["running"]?.intValue ?? 0) + (x["queued"]?.intValue ?? 0) > 0 { return }
+                do { try await free() } catch { base = nil; throw error }  // bis 1.12.2 nähme es ComfyUI samt dem Lauf eines anderen mit
                 base = nil
                 _ = try await link.script(try RemoteKit.script("app_stop"), timeout: 40)
             }
@@ -115,10 +119,11 @@ actor RemoteHost {
         Task { await RemoteCatalog.shared.refresh(me) }
     }
 
-    /// Rechenprogramm ablegen oder erneuern (~20 s, 60 MB)
+    /// Rechenprogramm ablegen oder erneuern (~20 s, 60 MB). Nicht, solange dort ein anderer Rechner rechnet.
     func install(_ say: @escaping Say = { _, _ in }) async throws {
         let kit = try RemoteKit.get()
         guard let pack = RemoteKit.url("app.tar.gz") else { throw RemoteError(.setup, "app.tar.gz") }
+        try await free()
         let link = await RemoteLinks.shared.link(id)
         say(0.1, t("legt das Rechenprogramm ab", "putting the program in place"))
         try await link.send(file: pack, to: "app/app.tar.gz")
@@ -135,12 +140,7 @@ actor RemoteHost {
     private func start(_ say: @escaping Say) async throws -> [String: String] {
         say(0.9, t("startet das Rechenprogramm auf dem Server", "starting the program on the server"))
         let state = RemoteProbe.lines(try await RemoteLinks.shared.link(id).script(try RemoteKit.script("app_start"), timeout: 90))
-        let said = state["state"] ?? ""
-        if said.hasPrefix("busy") {
-            throw RemoteError(.busy, t("Auf dem Server rechnet gerade ein anderer Rechner mit NVAI-open. Sobald er fertig ist, geht es hier weiter.",
-                                       "Another computer is computing with NVAI-open on this server. It continues here once that is finished."))
-        }
-        guard said.hasPrefix("start") else {
+        guard (state["state"] ?? "").hasPrefix("start") else {
             throw RemoteError(.setup, t("Das Rechenprogramm startet auf dem Server nicht.", "The program does not start on the server.")
                 + "\n\n" + Remote.scrub(String((state["log"] ?? "").replacingOccurrences(of: "|", with: "\n").suffix(900)), id))
         }
@@ -182,6 +182,7 @@ actor RemoteHost {
         var r = URLRequest(url: url, timeoutInterval: timeout)
         r.httpMethod = method
         r.setValue(key, forHTTPHeaderField: "x-nvai-mac")
+        r.setValue(RemoteStore.shared.me, forHTTPHeaderField: "x-nvai-me")
         r.setValue(Lang.current == .de ? "de" : "en", forHTTPHeaderField: "Accept-Language")
         return r
     }
@@ -263,15 +264,49 @@ actor RemoteHost {
         }
     }
 
+    // MARK: Andere Rechner
+
+    /// Rechnet dort gerade jemand anders? Das Rechenprogramm weiß es genau. Läuft es nicht (mehr) oder ist es älter, zählt ein Skript die
+    /// Läufe in ComfyUI, dasselbe wie unter Windows.
+    func use() async throws -> RemoteOthers.Use {
+        if base != nil {
+            do {
+                let x = try await call("GET", "/mac/use", timeout: 12)
+                return .init(others: x["others"]?.intValue, jobs: x["jobs"]?.intValue ?? 0, quiet: x["quiet"]?.intValue)
+            } catch let error as APIError where error.status != 404 { throw error
+            } catch is CancellationError { throw CancellationError()
+            } catch {}  // bis 1.12.2, oder es ist nach seiner Ruhezeit von selbst zu Ende gegangen
+        }
+        // Der Lauf eines eigenen Auftrags, den dieser Mac dort noch abholt, zählt nicht
+        let me = id
+        if await JobQueue.shared.openRemote().contains(where: { $0.remote?.server == me && $0.remote?.remoteIDs.isEmpty == false }) { return .init(others: 0, plain: true) }
+        let x = RemoteProbe.lines(try await RemoteLinks.shared.link(id).script(try RemoteKit.script("use"), timeout: 30))
+        guard x["running"] == "1" else { return .init(others: 0, plain: true) }
+        return .init(others: x["queue"].flatMap { Int($0) }, quiet: x["quiet"].flatMap { Int($0) }, plain: true)
+    }
+
+    /// Weiter erst, wenn dort niemand anders rechnet (Einrichten, Erneuern); sonst „busy“
+    func free() async throws {
+        if let n = try await use().others {
+            silent = nil
+            if n > 0 { throw RemoteError(.busy, RemoteOthers.busyText) }
+            return
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        silent = (silent.flatMap { now - $0.last < 600 ? $0.since : nil } ?? now, now)
+        if now - (silent?.since ?? now) < RemoteOthers.silence { throw RemoteError(.busy, RemoteOthers.busyText) }
+    }
+
     // MARK: Beenden
 
-    /// Rechenprogramm (und mit ihm das ComfyUI) dort beenden
+    /// Rechenprogramm dort beenden, wenn dieser Mac es benutzt hat; sonst belegte es weiter die Karte. Rechnet ein zweiter Mac damit oder
+    /// sagt es gerade nichts, bleibt es an und endet nach seiner Ruhezeit. Rechnet ein PC im ComfyUI darin, endet nur das Programm; eines bis 1.12.2 nähme ComfyUI mit und bleibt deshalb auch an.
     func stop() async {
-        if base != nil { _ = try? await raw("POST", "/mac/rest", timeout: 15) }
+        guard base != nil, let link = await RemoteLinks.shared.known(id), await link.alive else { base = nil; return }
+        guard let now = try? await use(), now.jobs == 0, !(now.plain && now.others != 0) else { base = nil; return }
+        _ = try? await raw("POST", "/mac/rest", timeout: 15)
         base = nil
-        if let link = await RemoteLinks.shared.known(id), await link.alive {
-            _ = try? await link.script((try? RemoteKit.script("app_stop")) ?? "true", timeout: 40)
-        }
+        _ = try? await link.script((try? RemoteKit.script("app_stop")) ?? "true", timeout: 40)
     }
 
     /// Verbindung gilt als weg (Anhalten, Abriss): Beim nächsten Mal neu verbinden

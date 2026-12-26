@@ -1,7 +1,7 @@
 import Foundation
 
 /// REST der Remote-GPU wie unter Windows (/api/remote …, seit 1.12.0). Fehler tragen {"message", "code"}, der Code sagt, worum es
-/// geht (auth, unreachable, setup, busy, asleep …).
+/// geht (auth, unreachable, setup, busy, others, asleep …).
 enum RemoteRoutes {
     private static func fail(_ e: RemoteError) -> HTTPResponse {
         let status = e.code == .input ? 400 : [.unreachable, .noGPU, .noLinux].contains(e.code) ? 502 : 409
@@ -46,7 +46,7 @@ enum RemoteRoutes {
             return state()
         case ("PATCH", 1): return .json(RemoteView.server(try await Remote.update(p[0], body)))
         case ("DELETE", 1):
-            let r = try await Remote.forget(p[0], clean: !["false", "0", "no"].contains((req.query["clean"] ?? "").lowercased()))
+            let r = try await Remote.forget(p[0], clean: ["true", "1", "yes", "on"].contains((req.query["clean"] ?? "").lowercased()))
             return .json(["ok": true, "cleaned": r.cleaned, "shared": r.shared])
         case ("POST", 2) where p[1] == "check": return .json(RemoteView.server(try await RemoteProvider.shared.check(p[0])))
         case ("POST", 2) where p[1] == "setup":
@@ -70,8 +70,11 @@ enum RemoteRoutes {
             let s = try RemoteStore.shared.get(p[0])
             if RemoteProvider.usable(s) { try await RemoteProvider.shared.status(p[0]) }
             return state()
+        case ("GET", 2) where p[1] == "use":
+            _ = try RemoteStore.shared.get(p[0])
+            return .json(["others": await RemoteOthers.look(p[0])])
         case ("PUT", 2) where p[1] == "power":
-            try await power(p[0], on: body["on"]?.boolValue ?? false)
+            try await power(p[0], on: body["on"]?.boolValue ?? false, force: body["force"]?.boolValue ?? false)
             return state()
         case ("GET", 2) where p[1] == "models":
             _ = try ready(p[0])
@@ -92,8 +95,8 @@ enum RemoteRoutes {
         }
     }
 
-    /// Starten oder anhalten beim Anbieter (Knopf und REST)
-    static func power(_ id: String, on: Bool) async throws {
+    /// Starten oder anhalten beim Anbieter (Knopf und REST). Rechnet dort ein anderes NVAI-open, hält nur `force` an: Der Nutzer weiß dann davon.
+    static func power(_ id: String, on: Bool, force: Bool = false) async throws {
         let s = try RemoteStore.shared.get(id)
         guard RemoteProvider.usable(s) else {
             throw APIError(409, t("Dafür fehlt der API-Schlüssel deines Anbieters.", "The API key of your provider is missing for this."))
@@ -106,13 +109,14 @@ enum RemoteRoutes {
             guard !RemoteWatch.working(id) else {
                 throw APIError(409, t("Dort rechnet oder lädt gerade noch etwas.", "Something is still computing or downloading there."))
             }
-            await RemoteHosts.shared.known(id)?.stop()
+            if !force, await RemoteOthers.look(id) > 0 { throw RemoteError(.others, RemoteOthers.stopText) }
             try await RemoteProvider.shared.stop(id)
         }
     }
 
-    /// Modell löschen, aber nicht unter einem laufenden Auftrag weg
+    /// Modell löschen, aber nicht unter einem laufenden Auftrag weg, auch nicht unter dem eines anderen Rechners
     static func delete(_ id: String, _ model: String) async throws -> Double {
+        if await RemoteOthers.look(id) > 0 { throw RemoteError(.others, RemoteOthers.busyText) }
         if let job = await JobQueue.shared.openRemote().first(where: { $0.remote?.server == id && RemoteJobs.names(model, $0.params) }) {
             throw APIError(409, t("Modell wird gerade von Auftrag \(job.id) benutzt.", "Model is in use by job \(job.id)."))
         }

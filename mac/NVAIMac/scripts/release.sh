@@ -181,8 +181,9 @@ NVAI-open for Mac: Getting Started
 10. Is your Mac too small for the big models? Under "Models" > "Remote GPU" you can register a server with an
    NVIDIA card that you rent yourself. FLUX 3, LTX-2.5 with sound and LongCat (someone speaks your recording) then
    compute there; your projects and results stay on this Mac. The server costs money as long as it runs: NVAI-open
-   reminds you, and you stop it with one click. Read "Important" there first: it is about privacy and the rules of
-   the provider. Without a server nothing leaves your Mac.
+   reminds you, and you can stop it from there. Not too often, though: a provider can block it for that. Read
+   "Important" there first: it is about privacy and the rules of the provider. Without a server nothing leaves
+   your Mac.
 
 Language: follows the system; switch under Settings > Language (the menu bar follows after a restart).
 
@@ -236,8 +237,9 @@ NVAI-open für Mac: Erste Schritte
 10. Ist dein Mac zu klein für die großen Modelle? Unter „Modelle“ > „Remote-GPU“ kannst du einen Server mit
    NVIDIA-Karte anmelden, den du selbst mietest. FLUX 3, LTX-2.5 mit Ton und LongCat (jemand spricht deine Aufnahme)
    rechnen dann dort, deine Projekte und Ergebnisse bleiben auf diesem Mac. Der Server kostet, solange er läuft:
-   NVAI-open erinnert dich, und du hältst ihn mit einem Klick an. Lies dort zuerst „Wichtiger Hinweis“: Da geht es um
-   Privatsphäre und die Regeln des Anbieters. Ohne Server verlässt nichts deinen Mac.
+   NVAI-open erinnert dich, und du kannst ihn von dort anhalten. Aber nicht zu oft, dafür kann ein Anbieter ihn
+   sperren. Lies dort zuerst „Wichtiger Hinweis“: Da geht es um Privatsphäre und die Regeln des Anbieters. Ohne
+   Server verlässt nichts deinen Mac.
 
 Sprache: folgt dem System; umstellen unter Einstellungen > Sprache (die Menüleiste folgt nach einem Neustart).
 
