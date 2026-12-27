@@ -10,8 +10,9 @@ computing times are measured.
 
 ## How I calculated
 
-- The film is 15 minutes long, that's 900 seconds.
-- You rarely keep the first try. I count three tries per shot, so 45 minutes of raw video or 540 clips of 5 seconds.
+- The film is 15 minutes long. That's 900 seconds, or 180 clips of 5 seconds each.
+- You rarely keep the first try. I count three tries per clip, so 540 clips in total. 540 × 5 seconds are 45 minutes of raw
+  video, and a third of it ends up in the film.
 - US prices with monthly billing, without tax. I count only the credits the film needs; a subscription bills the rest of
   the last month as well.
 

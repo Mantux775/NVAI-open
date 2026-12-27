@@ -10,9 +10,9 @@ Rechenzeiten sind gemessen.
 
 ## So habe ich gerechnet
 
-- Der Film ist 15 Minuten lang, das sind 900 Sekunden.
-- Den ersten Versuch behält man selten. Ich rechne mit drei Versuchen je Einstellung, also 45 Minuten Rohmaterial oder 540 Clips zu
-  5 Sekunden.
+- Der Film ist 15 Minuten lang. Das sind 900 Sekunden oder 180 Clips zu je 5 Sekunden.
+- Den ersten Versuch behält man selten. Ich rechne mit drei Versuchen je Clip, insgesamt also 540 Clips. 540 × 5 Sekunden sind
+  45 Minuten Rohmaterial, ein Drittel davon landet im Film.
 - US-Preise bei monatlicher Zahlung, ohne Steuer. Ich zähle nur die Credits, die der Film braucht; ein Abo berechnet den Rest des
   letzten Monats trotzdem.
 
