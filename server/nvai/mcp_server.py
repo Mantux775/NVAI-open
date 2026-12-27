@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 import os
 import re
 import time
@@ -110,7 +111,7 @@ OVERVIEW = (
         "long video renders (1080p dfr: 4-9 min) or several clips in a row, use "
         "generate_video(wait=False) and job_status. A job that was stopped, crashed or cut off by a restart comes "
         "back with resumable=true: resume_job(job_id) continues long videos after the last saved stage (LTX-2.5, "
-        "Wan 2.2 A14B) and reruns anything else with the same settings and seed, instead of a new job. "
+        "Wan 2.2 A14B, MiniMax H3 refine) and reruns anything else with the same settings and seed, instead of a new job. "
         "Graphics memory: before a long video on a card with up to 16 GB, NVAI-open stops idle voice and 3D workers "
         "and frees the memory of models that ran before (since 1.9.11; otherwise Windows moves graphics memory into "
         "system RAM and the clip crawls). "
@@ -1059,15 +1060,40 @@ async def resume_job(job_id: str, wait: bool = False) -> dict[str, Any]:
     return _pending(job)
 
 
+_MODEL_SHORT = ("id", "kind", "installed", "recommended", "commercial_ok", "typical_s", "family", "uploaded")
+# So viel sieht ein Agent in einer Antwort; darüber legt Claude Code sie nur in eine Datei (gemessen am 27.12.2026)
+_ANSWER_CHARS = 42_000
+
+
+def _short_model(row: dict[str, Any]) -> dict[str, Any]:
+    return {k: row[k] for k in _MODEL_SHORT if k in row}
+
+
+def _fit_models(rows: list[dict[str, Any]], limit: int = _ANSWER_CHARS) -> list[dict[str, Any]]:
+    """Ausführlich, was auf diesem Rechner zählt (erst das Empfohlene, dann das Installierte); wird es zu lang, kommt der Rest kurz."""
+    size = [len(json.dumps(r, ensure_ascii=False, indent=2)) for r in rows]
+    short = [_short_model(r) | {"short": True} for r in rows]
+    small = [len(json.dumps(r, ensure_ascii=False, indent=2)) for r in short]
+    if sum(size) <= limit:
+        return rows
+    left, full = limit - sum(small), set()
+    for i in sorted(range(len(rows)), key=lambda n: (not rows[n].get("recommended"), not rows[n].get("installed"), n)):
+        if size[i] - small[i] <= left:
+            full.add(i)
+            left -= size[i] - small[i]
+    return [r if i in full else short[i] for i, r in enumerate(rows)]
+
+
 @_tool()
-async def list_models(kind: str | None = None, detailed: bool = False) -> list[dict[str, Any]]:
-    """All known models with installation status, size, VRAM requirement and license.
+async def list_models(kind: str | None = None, detailed: bool = False, model_id: str = "") -> list[dict[str, Any]]:
+    """All known models with installation status, size, VRAM requirement and license. Without kind you get a short overview of
+    everything (id, kind, installed, recommended, commercial_ok, typical_s; since 1.12.4); name the kind you need for the full rows.
 
     Args:
         kind: 'image', 'audio', 'video', '3d', 'lora', 'speech' (Qwen3-TTS and Chatterbox for generate_speech), 'talking_photo'
             (TalkingHead for talking_photo), 'singing' (SoulX-Singer for sing_with_voice), 'upscale' (SeedVR2 for restore_image) or 'video_upscale' (RelayVSR
             for upscale_video);
-            None = all. LoRAs carry their family (which models they fit) and 'trigger' words for the prompt;
+            None = all kinds, short rows. LoRAs carry their family (which models they fit) and 'trigger' words for the prompt;
             LoRA files added from this computer (add_lora) carry uploaded=true. Models carry fits_vram and, where
             a time is known, typical_s with typical_for (what was timed) and typical_basis (measured on this card
             model, scaled from the reference card, or rough): the time of a typical call with the model's
@@ -1075,8 +1101,10 @@ async def list_models(kind: str | None = None, detailed: bool = False) -> list[d
             license_parts names the parts loaded with a model (text encoder, VAE, LoRA) whose license differs
             from the model's own, e.g. Gemma Terms of Use for the text encoder of LTX-2.3: for commercial work
             every one of them counts, not only the model's license.
-        detailed: Also return the description, pros and cons, and components: every part from another maker
-            with its license, commercial (true, false or "region"), a link and a note.
+        detailed: Also return the description, pros and cons, features, and components: every part from another maker
+            with its license, commercial (true, false or "region"), a link and a note. Recommended and installed models come
+            first; rows with short=true were cut to the overview so that the answer stays readable (since 1.12.4).
+        model_id: Only this model, with everything detailed gives (since 1.12.4).
     """
     async with await _client() as c:
         models = (await c.get("/api/models", params={"kind": kind} if kind else None)).json()
@@ -1084,6 +1112,10 @@ async def list_models(kind: str | None = None, detailed: bool = False) -> list[d
             typical = ((await c.get("/api/hardware")).json()).get("estimates") or {}
         except (httpx.HTTPError, ValueError):
             typical = {}
+    if model_id:
+        models, detailed = [m for m in models if m["id"] == model_id], True
+        if not models:
+            raise RuntimeError(f"No model {model_id!r}. list_models() names all ids.")
     out = []
     for m in models:
         row = {
@@ -1135,7 +1167,11 @@ async def list_models(kind: str | None = None, detailed: bool = False) -> list[d
             if comps:
                 row["components"] = comps
         out.append(row)
-    return out
+    if kind or detailed:
+        return _fit_models(out)
+    # Alle Zeilen ausführlich sind rund 58 000 Zeichen: mehr, als ein Agent in einer Antwort bekommt (Claude Code legt sie dann nur
+    # in eine Datei, 27.12.2026). Ohne kind deshalb die Übersicht
+    return [_short_model(row) for row in out]
 
 
 @_tool()
@@ -1913,7 +1949,7 @@ async def cast_generate(
     the style into prompts yourself. A person's description must name the whole outfit down to trousers and shoes with
     colors, or each view invents its own: expand_prompt(target="describe", reference_asset_ids=[photo]) writes it.
     Flow measured in a music video: role "main" first (several candidates, choose one with studio_command
-    "character.image" {id, image_id, chosen: true}); then each other view on its own with the chosen main image as the
+    "character.image" {id, image_id: its asset id, chosen: true}); then each other view on its own with the chosen main image as the
     first reference, never all views in one picture (heads came out 90-140 px there and the eyes broke). Roles:
     person main, closeup, front, three_quarter (turned 45 degrees), profile, back (small faces in front/three_quarter are recomputed from
     the close-up automatically); vehicle main, side, front, rear, interior; prop main, side, detail; group main,
@@ -1944,7 +1980,7 @@ async def cast_generate(
     out = await _job_output(await _wait_for_job(sent["job"], ctx, RUN_LIMIT))
     out["prompt"] = sent["prompt"]
     out["hint"] = ("the images are in the card now; choose one with studio_command character.image "
-                   "{id, image_id, chosen: true} (image ids: GET /api/studio/projects/{id} characters[].images)")
+                   "{id, image_id: one of these asset_ids, chosen: true}; until then the card keeps the one it had")
     return out
 
 
@@ -2038,13 +2074,15 @@ async def edit_video(
 
     FLUX 3 rebuilds the first frame, then LTX-2.5 recomputes the clip from it:
     - mode="restyle": clothes, objects, colors ("the man wears a bright yellow hooded raincoat"). LTX-2.5 follows the
-      poses of the original frame by frame (SDPose + the Union-Control IC-LoRA), so movement, gestures and camera stay;
-      the background is recomputed, not copied. Measured on a 1280 x 704 harbour clip (3 s): same head turn, same
-      step, same pan.
+      poses of the original frame by frame (SDPose + the Union-Control IC-LoRA) and recomputes only what changes (since
+      1.12.4): room, camera and an unchanged face stay the original clip. A change of the whole picture (night, another
+      style) recomputes everything; meta.video_edit.kept tells which way it went. One person per clip works best.
     - mode="pose_edit": a different posture in the first frame ("she raises her right hand to wave"), the clip is
       recomputed from it (start image, sound frozen); the movement is new.
     - mode="motion": the person in image_asset_id (photo or video) performs the movement of asset_id. With
       match_pose=True FLUX 3 first places the person in the pose and framing of the first frame of asset_id.
+    Length: up to 5 s at 1920 x 1088, about 13 s at 1280 x 704 (longer clips got darker in our tests); a Studio scene's
+    hidden lead-in does not count, above 60 fps is refused. RTX 5060 Ti: 5 s in 1080p take about 8 min, pose_edit 5 min.
     keep_audio keeps the original sound frozen in the latent (the lips follow it). Needs LTX-2.5 and, for restyle and
     motion, its optional files Union-Control and SDPose (download_model with the LTX-2.5 id fetches what is missing).
     Write instructions as one English sentence about what changes; name what stays only if it matters.
@@ -3792,7 +3830,7 @@ async def studio_command(project_id: str, command: str, params: dict[str, Any] |
                     changes only the named ones, null removes one), description, style_id, refs,
                     loras [{model_id, strength}] (the character's look; per scene the LoRAs that fit the
                     scene's model are used and their trigger words go in front of the prompt), and a voice like a
-                    voice scene: voice (description), voice_from (a voice scene whose take is the reference),
+                    voice scene: voice (description), voice_from (same voice as that voice scene),
                     voice_asset_id + voice_text (a recording), accent (keep|remove), language. Returns its id.
                     from_lora <LoRA id> makes the character from a LoRA: name, strength and, if it was
                     trained in NVAI-open, main image and description; add a description with the colors otherwise.

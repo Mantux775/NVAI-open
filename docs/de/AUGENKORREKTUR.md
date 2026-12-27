@@ -38,15 +38,17 @@ Gemessen an einem Mann, der auf die Kamera zugeht, Gesicht rund 105 px in 1344 �
    neu gemalt; die Gesichtszüge des Clips werden dabei vorher weichgezeichnet, damit das Gesicht aus dem Foto kommt
    und nicht vom Clip abdriftet. Kopfhaltung, Kopfbedeckung, Licht und Hintergrund bleiben. Im Video legt eine
    Verfolgung dieses Gesicht in jedem Bild auf den laufenden Kopf und gleicht das Licht Bild für Bild an. Die Augen sind
-   in jedem Bild dieselben, sauberen. Das Ergebnis ist ein neuer Take, der alte bleibt. Das Foto findet NVAI-open
-   meist selbst (aus „Person aus einem Foto“, über Startbild und Standbild zurück); sonst eines in das Feld ziehen.
-   Rund 1 Minute für ein Bild, rund 75 Sekunden für 3 Sekunden Video.
+   in jedem Bild dieselben, sauberen; blinzelt der Clip, bleiben seine Lider, und auch der Umriss des Gesichts bleibt.
+   Das Ergebnis ist ein neuer Take, der alte bleibt. Das Foto findet NVAI-open meist selbst (aus „Person aus einem
+   Foto“, über Startbild und Standbild zurück); sonst eines in das Feld ziehen. Rund 1 Minute für ein Bild, 2 bis
+   5 Minuten für 6 Sekunden Video.
 
-   Grenze: Mund und Lider kommen aus dem einen nachgerechneten Bild und bewegen sich danach nicht. Für Clips ohne
-   Sprechen, in denen der Kopf der Kamera zugewandt bleibt (gehen, schauen); bei Sprache lieber näher heran,
-   „⇧ Final“ oder der nächste Weg. Seit 1.8.8 wird das nachgerechnete Gesicht an Augen, Nase und Mund ausgerichtet,
-   und wo sich der Kopf vom Schlüsselbild wegdreht, blendet es ins Original zurück, statt auf den gedrehten Kopf
-   gezogen zu werden.
+   Fährt die Kamera heran oder dreht sich der Kopf, passt ein einziges neu gemaltes Gesicht nicht auf den ganzen Clip.
+   Seit 1.12.4 malt NVAI-open es dann an bis zu drei weiteren Stellen neu, je rund 40 Sekunden, und wechselt vom einen
+   zum nächsten möglichst im Blinzeln. Wo kein Gesicht zu finden ist (der Kopf ist abgewandt), bleibt das Original.
+
+   Grenze: Der Mund kommt aus dem neu gemalten Gesicht und bewegt sich danach nicht. Also für Clips ohne Sprechen; bei
+   Sprache lieber näher heran, „⇧ Final“ oder der nächste Weg.
 
    ![Eine Frau bei 2,5 s: links Augen ohne Pupillen, rechts nachgerechnet aus einem scharfen Porträt von ihr](../images/face-photo-eyes-de.jpg)
 4. **Gesicht mit Ton nachrechnen** (seit 1.8.7). Unter einem fertigen Video „☺ Gesicht mit Ton nachrechnen“
@@ -145,5 +147,6 @@ das Gesicht nachrechnen rund 75 s (ein Final von 3 s in 1080p braucht rund 11 Mi
   „H3-FaceRefine“). Der Ausschnitt muss auf der bewegten Person ruhig sitzen, sonst „kocht“ das Gesicht.
 - Ergebnisse von MiniMax H3 unterliegen seiner Lizenz: Ohne eigene Genehmigung von MiniMax dürfen sie in der EU, in
   Großbritannien, Südkorea und den USA nicht genutzt werden, auch privat nicht.
-- Gemessen auf einer RTX 5060 Ti mit 16 GB. Auf dem Mac braucht das Nachrechnen eines Gesichts im Video einen
-  [gemieteten Server](REMOTE_GPU.md#auf-dem-mac).
+- Gemessen auf einer RTX 5060 Ti mit 16 GB. Auf dem Mac rechnet der Mac ein Gesicht aus dem Foto
+  selbst nach (ein Mac mini M1 mit 8 GB brauchte für 5 Sekunden in 1080p knapp 14 Minuten); einen Mund nach seinem Ton neu
+  zu zeichnen braucht einen [gemieteten Server](REMOTE_GPU.md#auf-dem-mac).

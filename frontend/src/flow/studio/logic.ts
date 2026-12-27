@@ -7,7 +7,7 @@ import { TPS, type ModelInfo, type StudioCharacter, type StudioProject, type Stu
 import type { Downloads } from '../../downloads'
 import { autoFor, byPreference, rankOf, type Purpose } from '../../families'
 import { t } from '../../i18n'
-import { decimal, sec, snapFrame } from '../../studio/time'
+import { brief, decimal, sec, snapFrame } from '../../studio/time'
 import { startImageUse } from '../../videoStart'
 import type { Estimate } from '../estimate'
 
@@ -127,7 +127,7 @@ export function cardView(c: StudioCharacter | undefined, role: string): string {
 
 /** Titel einer Szene; ohne Titel der Anfang des Prompts */
 export function sceneTitle(s: StudioScene): string {
-  return s.title || s.prompt.slice(0, 40) || t('ohne Titel', 'untitled')
+  return s.title || brief(s.prompt) || t('ohne Titel', 'untitled')
 }
 
 /** Länge kurz: „22 s“, „1:05 min“ */
@@ -508,6 +508,8 @@ export function sceneState(c: FlowCtx, s: StudioScene): SceneState {
     return { key: 'done', tone: 'ok', label: doneLabel(s) }
   }
   if (s.cancelled) return { key: 'cancelled', tone: 'warn', label: t('abgebrochen', 'cancelled') }
+  // Auch Bildszenen einer „Fassung in anderem Format“ (seit 1.12.4): Ihr Ausschnitt wird der Take, bis dahin gibt es nichts zu erzeugen
+  if (s.lane === 'video' && s.kind === 'image' && cropRun(s)) return { key: 'start_running', tone: 'info', label: t('Ausschnitt wird geschärft …', 'the crop is being sharpened …') }
   if (missingModel(s, c.models, c.active)) return { key: 'model', tone: 'warn', label: t('Modell fehlt', 'model missing') }
   if (lacksPrompt(s, c.models, c.active)) return { key: 'prompt', tone: 'warn', label: t('Prompt fehlt', 'prompt missing') }
   if (s.lane === 'video' && s.kind === 'video') {

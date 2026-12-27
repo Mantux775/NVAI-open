@@ -59,7 +59,8 @@ struct VoiceMeasure {
 
     /// Was an der Aufnahme zu verbessern wäre; leer = gut
     func advice(said: String, language: String) -> String {
-        if clipped > 20 { return t("Übersteuert: Geh etwas weiter weg oder stell das Mikrofon leiser.", "Too loud, it distorts: move back a little or turn the microphone down.") }
+        // Als Anteil (0,05 %): Regelt der Rechner den Pegel selbst, stoßen einzelne Spitzen an, ohne dass es verzerrt; Zwilling: CLIPPED_SHARE
+        if clipped > max(20, samples.count / 2000) { return t("Übersteuert: Geh etwas weiter weg oder stell das Mikrofon leiser.", "Too loud, it distorts: move back a little or turn the microphone down.") }
         if loud < -40 { return t("Sehr leise: Geh näher ans Mikrofon.", "Very quiet: move closer to the microphone.") }
         if loud - noise < 16 { return t("Im Hintergrund ist es laut, das hört man später in der Stimme.", "There is a lot of background noise, you will hear it in the voice later.") }
         if Double(said.utf16.count) / seconds > (Self.tooFast[language] ?? 21) {

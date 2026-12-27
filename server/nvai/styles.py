@@ -25,6 +25,11 @@ from typing import Any
 from .i18n import t
 
 
+# Gesichtszüge, die nur Menschen haben. Mit „velvety skin, hair with a soft silky shine“ bekam ein Schneemann einen Kinderkopf auf
+# seinen eigenen gesetzt (3 von 3) und ein Vogel Haare und ein Kindergesicht (27.12.2026, Stil 3D-Märchen)
+_HUMAN_ONLY = re.compile(r"\b(skin|hair|nose|mouth|brows?|eyebrows?|cheeks|grin|pores)\b", re.I)
+
+
 @dataclass(frozen=True)
 class Style:
     id: str
@@ -42,6 +47,16 @@ class Style:
     @property
     def label(self) -> str:
         return t(self.de, self.en)
+
+    def traits(self, being: str = "human") -> str:
+        """Gesichtszüge des Stils für diese Figur (card_facts.being): Menschen wie geschrieben, Tiere nur, was ein Tier auch hat
+        (Augen, Ausdruck). Andere Wesen, etwa ein Schneemann oder ein Roboter, beschreiben sich selbst."""
+        if being == "human":
+            return self.face
+        if being != "animal":
+            return ""
+        kept = [x for x in re.split(r",\s+", self.face.rstrip(".")) if x and not _HUMAN_ONLY.search(x)]
+        return f"{', '.join(kept)}." if kept else ""
 
     def lead(self, kind: str) -> str:
         """Erster Satz eines Szenen-Prompts (kind: image oder video)."""

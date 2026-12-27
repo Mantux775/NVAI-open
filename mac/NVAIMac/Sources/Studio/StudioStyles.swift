@@ -22,6 +22,16 @@ struct StudioStyle: Sendable, Identifiable {
 
     var label: String { t(de, en) }
 
+    /// Wie der Stil Gesichter zeichnet, je nach Art der Figur. Haut, Haare und Nase im Prompt setzten einem Schneemann in 3 von 3
+    /// Bildern einen Kinderkopf auf, und ein Vogel bekam Haare: Tieren bleiben Augen und Ausdruck, Wesen gar nichts
+    func traits(_ being: String) -> String {
+        if being == "human" { return face }
+        guard being == "animal" else { return "" }
+        let human = Rx.cached(#"\b(skin|hair|nose|mouth|brows?|eyebrows?|cheeks|grin|pores)\b"#)
+        let kept = CardText.trimEnd(face, ".").components(separatedBy: ", ").filter { !$0.isEmpty && !human.found($0) }
+        return kept.isEmpty ? "" : kept.joined(separator: ", ") + "."
+    }
+
     /// Erster Satz eines Szenen-Prompts (kind: image oder video)
     func lead(_ kind: String) -> String {
         "\(kind == "image" ? image : video) \(more)".trimmingCharacters(in: .whitespacesAndNewlines)

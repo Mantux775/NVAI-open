@@ -36,15 +36,17 @@ Measured with a man walking toward the camera, face about 105 px at 1344 × 768:
    scene (Studio, field "original photo of the person"). One frame of the clip is redrawn with FLUX 3 and the original
    photo; the facial features of the clip are blurred first, so the face comes from the photo and does not drift with
    the clip. Head pose, headgear, light and background stay. In a video a tracker lays this face onto the moving head
-   in every frame and matches the light frame by frame. The eyes are the same, clean ones in every frame. The result
-   is a new take; the old one stays. NVAI-open usually finds the photo by itself (from "Person from a photo", back
-   through start image and still); otherwise drag one into the field. About 1 minute for an image, about 75 seconds
-   for 3 seconds of video.
+   in every frame and matches the light frame by frame. The eyes are the same, clean ones in every frame; when the clip
+   blinks, its own eyelids stay, and so does the outline of the face. The result is a new take; the old one stays.
+   NVAI-open usually finds the photo by itself (from "Person from a photo", back through start image and still);
+   otherwise drag one into the field. About 1 minute for an image, 2 to 5 minutes for 6 seconds of video.
 
-   Limit: mouth and eyelids come from the one recomputed frame and no longer move. For clips without speech in which
-   the head stays turned toward the camera (walking, looking); with speech rather frame closer, use "⇧ Final" or
-   the next way. Since 1.8.8 the recomputed face is aligned by its eyes, nose and mouth, and where the head turns
-   away from the key frame it fades back to the original instead of being stretched onto the turned head.
+   Where the camera moves in or the head turns, one redrawn face does not fit the whole clip. Since 1.12.4 NVAI-open then
+   draws it again at up to three more places, about 40 seconds each, and changes from one to the next during a blink
+   if there is one. Where no face can be found (the head is turned away), the original stays.
+
+   Limit: the mouth comes from the redrawn face and no longer moves. So this is for clips without speech; with speech
+   rather frame closer, use "⇧ Final" or the next way.
 
    ![A woman at 2.5 s: on the left eyes without pupils, on the right recomputed from a sharp portrait of her](images/face-photo-eyes.jpg)
 4. **Recompute the face with sound** (since 1.8.7). Under a finished video "☺ Recompute face with sound" (Generate), or
@@ -141,4 +143,6 @@ the face about 75 s (a final of 3 s at 1080p takes about 11 minutes).
   tracking box has to sit still on a moving person, or the face "boils".
 - Results of MiniMax H3 are subject to its license: without a separate permission from MiniMax they must not be used
   in the EU, the UK, South Korea or the USA, private use included.
-- Measured on an RTX 5060 Ti with 16 GB. On the Mac, recomputing a face in a video needs a [rented server](REMOTE_GPU.md#on-the-mac).
+- Measured on an RTX 5060 Ti with 16 GB. On the Mac, a face from the photo is recomputed on the Mac
+  itself (a Mac mini M1 with 8 GB took almost 14 minutes for 5 seconds in 1080p); redrawing a mouth to its sound needs a
+  [rented server](REMOTE_GPU.md#on-the-mac).

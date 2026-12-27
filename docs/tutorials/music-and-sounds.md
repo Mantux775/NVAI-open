@@ -70,9 +70,6 @@ A new sound is four seconds long. For rain or a crackling fire simply drag its e
 
 Click **Conform** at the top. The new music replaces the old one (1), and the shimmer gets a track of its own, **Sounds** (2).
 
-In version 1.12.3 the music may stop where the old one ended. Then drag the right edge of its clip to the end of the film. From 1.12.4 on this happens by
-itself.
-
 ## 6. Not too loud
 
 ![The slider "Volume" of the shimmer stands at minus 6 dB](../images/tutorial-music-volume.jpg)

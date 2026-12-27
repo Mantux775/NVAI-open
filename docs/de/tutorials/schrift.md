@@ -12,8 +12,8 @@ Oma hat ihre Keksdose auf dem Tisch stehen lassen, und auf einmal steht dort „
 
 ## Was du brauchst
 
-- **NVAI-open.** Der Film zeigt schon die nächste Version 1.12.4, die ein helles Produkt auf hellem Hintergrund von selbst findet. In Version 1.12.3
-  ziehst du in deinem Bild ein Rechteck um den Druck (Schritt 3); kleine Zeichnungen auf einem Etikett können dort blass werden.
+- **NVAI-open 1.12.4 oder neuer.** Es findet ein helles Produkt auf hellem Hintergrund von selbst, und kleine Zeichnungen auf einem Etikett kommen
+  ganz zurück.
 - **Eine Videoszene mit einem Etikett darin:** eine Dose, eine Flasche, ein Buch, ein Schild an der Wand.
 - **Ein scharfes Bild derselben Seite.** Ein Foto vom Handy reicht, oder das Produktbild aus dem Laden.
 - **Kein weiteres Modell.** Dieser Schritt nutzt nur den Prozessor, deine Grafikkarte bleibt frei. Unser Clip von 6 Sekunden in 1080p brauchte auf

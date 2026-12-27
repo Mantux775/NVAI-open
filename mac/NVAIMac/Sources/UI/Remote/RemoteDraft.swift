@@ -462,8 +462,8 @@ final class RemoteDraft: ObservableObject {
         case "video_finalize": return JobEstimate(modelID: m.id)
         case "face_fix", "video_upscale":
             guard let a = body["asset_id"]?.stringValue.flatMap({ AssetSnapshot.shared.get($0) }), let x = VideoTools.place(server) else { return JobEstimate(modelID: m.id) }
-            if kind == "face_fix", body["method"]?.stringValue != "video" { return VideoTools.estimate(VideoTools.photoSeconds(video: VideoTools.isVideo(a), x), m) }
             let clip = await VideoTools.clip(a)
+            if kind == "face_fix", body["method"]?.stringValue != "video" { return VideoTools.estimate(VideoTools.photoSeconds(VideoTools.isVideo(a) ? clip : nil, x), m) }
             return VideoTools.estimate(kind == "face_fix" ? VideoTools.soundSeconds(clip, x) : VideoTools.upscaleSeconds(clip, x), m)
         default:
             let frames = body["frames"]?.doubleValue ?? 121, q = body["quality"]?.stringValue, draft = body["draft"]?.boolValue == true

@@ -90,11 +90,30 @@ enum CardSource {
         return out
     }
 
-    /// Woran die Stimme einer Karte hängt, samt dem Text darin: ihre Aufnahme oder der Take der Sprecher-Szene, die sie in ihrem
-    /// Projekt vorgibt
+    /// Woher ein gesprochener Take seine Stimme hat (seit 1.12.4, wie studio._voice_root unter Windows): die Aufnahme dahinter, bei
+    /// einer Kette der erste Take, samt Wortlaut. nil: Er ist selbst der Anfang, die Aufnahme fehlt, oder sie gab nur den
+    /// Stimmklang (dann ist der Take mit seinem Text die genauere Vorlage).
+    static func voiceRoot(_ take: AssetRecord?) -> (record: AssetRecord, said: String)? {
+        var found: (record: AssetRecord, said: String)?
+        var seen = Set<String>(), now = take
+        while let a = now, seen.insert(a.id).inserted {
+            guard a.meta["speech"]?.boolValue == true, a.meta["accent"]?.stringValue != "remove",
+                  a.meta["voice_reference"]?.stringValue?.hasPrefix("text") == true,
+                  let said = a.meta["voice_text"]?.stringValue, !said.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  let ref = a.meta["voice_asset_id"]?.stringValue.flatMap({ AssetSnapshot.shared.get($0) }),
+                  FileManager.default.fileExists(atPath: AssetStore.shared.fileURL(ref.filename).path) else { break }
+            found = (ref, said)
+            now = ref
+        }
+        return found
+    }
+
+    /// Woran die Stimme einer Karte hängt, samt dem Text darin: ihre Aufnahme oder die der Sprecher-Szene, die sie in ihrem
+    /// Projekt vorgibt (sonst deren Take)
     static func recording(_ q: StudioProject, _ c: StudioCharacter) -> (record: AssetRecord?, said: String) {
         guard let from = c.voiceFrom, !from.isEmpty else { return (c.voiceAssetID.flatMap { AssetSnapshot.shared.get($0) }, c.voiceText) }
         let s = q.scenes.first { $0.id == from }, take = s?.take.flatMap { AssetSnapshot.shared.get($0) }
+        if let root = voiceRoot(take) { return (root.record, root.said) }
         if take?.meta["speech"]?.boolValue == true { return (take, take?.meta["text"]?.stringValue ?? "") }
         return (take, s?.params["voice_text"]?.stringValue ?? "")
     }
@@ -105,7 +124,7 @@ enum CardSource {
         var id: String?
         if let record { id = VoiceLibrary.isVoice(record) ? record.id : await AssetStore.shared.duplicate(record.id, project: p.id)?.id }
         return ["voice": .string(c.voice), "voice_from": .null, "voice_asset_id": id.map(JSONValue.string) ?? .null, "voice_text": .string(id == nil ? "" : said),
-                "accent": .string(c.accent)]
+                "accent": .string((c.voiceFrom ?? "").isEmpty ? c.accent : "keep")]
     }
 
     /// Angaben der Karte c aus Projekt q für p, ohne Bilder und Stimme

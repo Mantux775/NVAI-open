@@ -6,6 +6,13 @@ import { decimal, t } from '../i18n'
 export const sec = (ticks: number) => ticks / TPS
 export { decimal }
 export const ticks = (seconds: number) => Math.round(seconds * TPS)
+/** Kurzer Name aus einem Prompt (seit 1.12.4): am Wortende gekürzt, mit Auslassungspunkten, wie studio._brief. */
+export function brief(text: string | undefined, limit = 40): string {
+  const line = (text ?? '').replace(/\s+/g, ' ').trim()
+  if (line.length <= limit) return line
+  const cut = line.lastIndexOf(' ', limit)
+  return line.slice(0, cut >= limit / 2 ? cut : limit).replace(/[\s,.;:–-]+$/, '') + '…'
+}
 /** Geschwindigkeit eines Clips (1 = 100 %); ältere Projekte kennen das Feld nicht. */
 export const clipSpeed = (c: StudioClip) => c.speed ?? 1
 /** Länge auf der Zeitleiste: Material (Out − In) durch die Geschwindigkeit, wie studio.clip_length. */
@@ -84,10 +91,11 @@ export function previousClip(p: StudioProject, c: StudioClip): StudioClip | unde
 /** Spuren einer Art in Anzeigereihenfolge (Video von oben: V3, V2, V1; Ton: A1, A2 …). */
 export const tracksOf = (p: StudioProject, kind: 'video' | 'audio' | 'text') => p.tracks.filter((tr) => tr.kind === kind)
 export const trackKind = (p: StudioProject, id: string) => p.tracks.find((tr) => tr.id === id)?.kind
-/** Name der Spur: nur die Spur „Stimme“ für Sprecherzeilen hat einen (seit 0.5.22). */
-export const trackName = (tr: StudioTrack) => (tr.lane === 'voice' ? t('Stimme', 'Voice') : null)
+/** Name der Spur: nur die Spuren „Stimme“ (Sprecherzeilen, seit 0.5.22) und „Klang“ haben einen, wie studio._track_info
+ * im Fenster „Übernehmen“ (bis 1.12.3 stand an der Geräuschspur nur „A4“). */
+export const trackName = (tr: StudioTrack) => (tr.lane === 'voice' ? t('Stimme', 'Voice') : tr.lane === 'sfx' ? t('Klang', 'Sounds') : null)
 /** Kennung samt Name für Menüs: „A3 Stimme“, sonst nur „A2“. */
-export const trackLabel = (tr: StudioTrack) => (tr.lane === 'voice' ? `${tr.id} ${t('Stimme', 'Voice')}` : tr.id)
+export const trackLabel = (tr: StudioTrack) => [tr.id, trackName(tr)].filter(Boolean).join(' ')
 /** Die gewünschte Spur, sonst die mit der höchsten Nummer dieser Art (wie studio._track_or_highest). */
 export function trackOrHighest(p: StudioProject, wanted: string, kind: 'video' | 'audio' | 'text'): string {
   const ids = tracksOf(p, kind).map((tr) => tr.id)

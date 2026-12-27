@@ -106,8 +106,9 @@ actor RemoteProvider {
 
     /// So lange nimmt Trooper.AI nach dem Einfrieren keinen Start an. Nach dem Anhalten sollte es sofort gehen
     static let restMin = 15.0
-    /// Lehnt er trotzdem ab, nur selten noch einmal fragen: Womöglich zählen auch abgelehnte Starts zur Grenze darunter
-    private static var restAskS: Double { fast ? 0.4 : 240 }
+    /// Lehnt er trotzdem ab, nur selten noch einmal fragen: Womöglich zählen auch abgelehnte Starts zur Grenze darunter. Weiß hier niemand, seit
+    /// wann er ruht (dort von Hand eingefroren), reichen die Versuche zusammen länger als die Ruhezeit: viermal rund 4,5 min
+    private static func restAskS(known: Bool) -> Double { fast ? 0.4 : known ? 120 : (restMin + 1) * 60 / 3.5 }
     private static let restTries = 4
     /// Wer einen Server dreimal in drei Stunden (oder neunmal in zwölf) auftaut, kann ihn danach zwölf Stunden lang nicht starten
     /// (Meldung von Trooper.AI: „3 frozen-to-running requests“). Darum friert NVAI-open nie ein. Hat der Nutzer es beim Anbieter getan,
@@ -370,7 +371,7 @@ actor RemoteProvider {
         let at = RemoteText.clock(until), known = until > Date().timeIntervalSince1970 + 60
         return RemoteError(.resting, t("\(who) lässt den Server gerade ruhen, das dauert nach einer Änderung rund \(min) Minuten.",
                                        "\(who) lets the server rest right now; after a change that takes about \(min) minutes.")
-            + (known ? t(" Ab etwa \(at) Uhr startet er wieder.", " It starts again from about \(at).") : "")
+            + (known ? t(" Ab etwa \(at) Uhr startet er wieder.", " It starts again from about \(at).") : t(" Danach startet er wieder.", " After that it starts again."))
             + t(" Ein Auftrag dorthin wartet von selbst so lange.", " A job for it waits by itself until then."))
     }
 
@@ -388,7 +389,7 @@ actor RemoteProvider {
             do { return try await order(server, row, .running) } catch let error as RemoteError {
                 guard error.code == .resting, tries <= Self.restTries else { throw error }
             }
-            let until = max(Date().timeIntervalSince1970 + Self.restAskS, tries == 1 ? quiet : 0)
+            let until = max(Date().timeIntervalSince1970 + Self.restAskS(known: quiet > 0), tries == 1 ? quiet : 0)
             while case let left = until - Date().timeIntervalSince1970, left > 0 {
                 let min = tries == 1 && quiet > 0 ? Int((left / 60).rounded(.up)) : Int(Self.restMin)
                 say(0, quiet > 0 && tries == 1 ? t("\(who) lässt den Server gerade ruhen, er startet in etwa \(min) min", "\(who) lets the server rest right now, it starts in about \(min) min")

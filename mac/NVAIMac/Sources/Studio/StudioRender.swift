@@ -11,9 +11,17 @@ struct StudioExportRequest: Sendable {
     var projectID: String
     var preset: String
     var lang: Lang = Lang.current
+    /// Art des Einpassens; ohne Angabe die der Vorlage
+    var fit: StudioRender.Fit?
+    /// Texte bleiben in den Sicherheitsrändern der Vorlage (Paket für soziale Netzwerke)
+    var safe = false
 }
 
 enum StudioRender {
+    /// Einpassen in ein anderes Seitenverhältnis: ganzes Bild mit schwarzen Rändern, füllend mit Beschnitt, oder ganzes Bild vor seiner
+    /// eigenen unscharfen Vergrößerung
+    enum Fit: String, Sendable, CaseIterable { case fit, fill, blur }
+
     struct Preset: Sendable {
         var id: String
         var label: (de: String, en: String)
@@ -22,6 +30,7 @@ enum StudioRender {
         var height: Int?
         var bitrate: Int?
         var ext: String
+        var fit = Fit.fit
     }
 
     /// Vorlagen wie unter Windows, soweit macOS sie schreibt: AV1 kodiert VideoToolbox nicht, FFV1/MKV gibt es nicht
@@ -31,8 +40,13 @@ enum StudioRender {
                width: 1920, height: 1080, bitrate: 24_000_000, ext: "mp4"),
         Preset(id: "youtube-2160p", label: ("YouTube 4K (H.265)", "YouTube 4K (H.265)"), codec: .hevc,
                width: 3840, height: 2160, bitrate: 40_000_000, ext: "mp4"),
-        Preset(id: "shorts-1080x1920", label: ("Hochformat 1080 × 1920 (Shorts)", "Vertical 1080 × 1920 (Shorts)"),
-               codec: .h264, width: 1080, height: 1920, bitrate: 10_000_000, ext: "mp4"),
+        // Hochformat und Feed: ganzes Bild vor unscharfem Hintergrund statt schwarzer Balken
+        Preset(id: "shorts-1080x1920", label: ("Hochformat 1080 × 1920 (Shorts, Reels, TikTok)", "Vertical 1080 × 1920 (Shorts, Reels, TikTok)"),
+               codec: .h264, width: 1080, height: 1920, bitrate: 10_000_000, ext: "mp4", fit: .blur),
+        Preset(id: "feed-1080x1350", label: ("Feed 1080 × 1350 (4:5, Instagram, Facebook)", "Feed 1080 × 1350 (4:5, Instagram, Facebook)"),
+               codec: .h264, width: 1080, height: 1350, bitrate: 10_000_000, ext: "mp4", fit: .blur),
+        Preset(id: "square-1080x1080", label: ("Quadratisch 1080 × 1080 (1:1)", "Square 1080 × 1080 (1:1)"),
+               codec: .h264, width: 1080, height: 1080, bitrate: 10_000_000, ext: "mp4", fit: .blur),
         Preset(id: "project", label: ("Projektformat (H.264)", "Project format (H.264)"), codec: .h264,
                width: nil, height: nil, bitrate: nil, ext: "mp4"),
         Preset(id: "prores", label: ("ProRes 4444 (MOV, für Schnittprogramme)", "ProRes 4444 (MOV, for editing software)"),
@@ -40,6 +54,13 @@ enum StudioRender {
     ]
 
     static func preset(_ id: String) -> Preset? { presets.first { $0.id == id } }
+
+    /// Sicherheitsränder für Texte je Vorlage (oben, rechts, unten, links als Anteil des Bildes), Richtwerte nach den Vorlagen der
+    /// Plattformen: Im Hochformat verdecken sie rechts die Knöpfe, unten Konto und Begleittext, oben die Reiter
+    static let safeAreas: [String: [Double]] = [
+        "shorts-1080x1920": [0.08, 0.12, 0.20, 0.06], "feed-1080x1350": [0.04, 0.04, 0.07, 0.04],
+        "square-1080x1080": [0.04, 0.04, 0.07, 0.04], "youtube-1080p": [0.04, 0.04, 0.08, 0.04],
+    ]
 
     // MARK: Plan
 
@@ -90,6 +111,8 @@ enum StudioRender {
         var texts: [StudioText] = []
         /// Format des Projekts: Texte laufen in seinem Bildbereich mit
         var project: (width: Int, height: Int) = (0, 0)
+        var fit = Fit.fit
+        var safe: [Double] = []
         var ducking = false
         var musicFirst = false
     }
@@ -98,7 +121,7 @@ enum StudioRender {
     /// `skipMissing` (Monitor, seit 0.5.9): fehlende Dateien auslassen statt den ganzen Plan scheitern zu lassen. Vorher
     /// war der Monitor bei einem einzigen gelöschten Clip für den ganzen Schnitt schwarz und stumm; der Export bricht
     /// weiter mit „Datei fehlt“ ab.
-    static func plan(_ p: StudioProject, preset id: String, skipMissing: Bool = false) throws -> Plan {
+    static func plan(_ p: StudioProject, preset id: String, skipMissing: Bool = false, fit: Fit? = nil, safe: Bool = false) throws -> Plan {
         guard let pr = preset(id) else {
             throw StudioError(t("Unbekannte Vorlage: \(id)", "Unknown preset: \(id)"))
         }
@@ -139,7 +162,7 @@ enum StudioRender {
                     duration: Studio.seconds(p.editDuration),
                     // ausgeblendete Videospuren fehlen im Bild (ihr Ton bleibt, solange die Spur nicht stumm ist)
                     tracks: p.tracks.filter { !$0.isHidden }.map(\.id), clips: clips, ceilingDB: lossless ? -1 : -2.5,
-                    texts: texts, project: (p.settings.width, p.settings.height),
+                    texts: texts, project: (p.settings.width, p.settings.height), fit: fit ?? pr.fit, safe: safe ? safeAreas[id] ?? [] : [],
                     ducking: p.settings.ducking ?? false, musicFirst: p.settings.musicFirst ?? false)
     }
 
@@ -148,19 +171,38 @@ enum StudioRender {
     static let coverTolerance = 0.05
     static let timeSlack = 0.001  // s; kürzer als jedes Bild (120 fps: 8,3 ms)
 
-    /// Ins Ausgabeformat bringen: füllend bei fast gleichem Seitenverhältnis (5 %), sonst einpassen mit Rändern.
-    static func fit(_ img: CIImage, width: Int, height: Int) -> CIImage {
+    /// Ins Ausgabeformat bringen: füllend bei fast gleichem Seitenverhältnis (5 %) und bei „fill“, sonst einpassen mit Rändern oder vor
+    /// unscharfem Hintergrund.
+    static func fit(_ img: CIImage, width: Int, height: Int, mode: Fit = .fit) -> CIImage {
         let w = img.extent.width, h = img.extent.height
         guard w > 0, h > 0 else { return img }
-        let cover = abs((w / h) / (CGFloat(width) / CGFloat(height)) - 1) <= coverTolerance
+        let cover = mode == .fill || abs((w / h) / (CGFloat(width) / CGFloat(height)) - 1) <= coverTolerance
         let s = cover ? max(CGFloat(width) / w, CGFloat(height) / h) : min(CGFloat(width) / w, CGFloat(height) / h)
         let nw = (w * s).rounded(), nh = (h * s).rounded()
         let scaled = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
             .transformed(by: CGAffineTransform(scaleX: nw / w, y: nh / h))
-        let x = ((CGFloat(width) - nw) / 2).rounded(.down), y = ((CGFloat(height) - nh) / 2).rounded(.down)
+        let x = ((CGFloat(width) - nw) / 2).rounded(.down), y = ((CGFloat(height) - nh) / 2).rounded(.up)  // Ursprung unten: oben abgerundet wie unter Windows
         let frame = CGRect(x: 0, y: 0, width: width, height: height)
         return scaled.transformed(by: CGAffineTransform(translationX: x, y: y)).cropped(to: frame)
-            .composited(over: CIImage(color: .black).cropped(to: frame))
+            .composited(over: mode == .blur && (nw < CGFloat(width) || nh < CGFloat(height)) ? blurred(img, width: width, height: height)
+                        : CIImage(color: .black).cropped(to: frame))
+    }
+
+    /// Hintergrund für „blur“: dasselbe Bild füllend, in einem Sechzehntel der Größe weichgezeichnet, wieder vergrößert und abgedunkelt
+    private static func blurred(_ img: CIImage, width: Int, height: Int) -> CIImage {
+        let w = img.extent.width, h = img.extent.height, tw = CGFloat(width), th = CGFloat(height), s = max(tw / w, th / h) / 16
+        let sw = max(2, (w * s).rounded(.toNearestOrEven)), sh = max(2, (h * s).rounded(.toNearestOrEven))
+        let cw = min(sw, max(2, (tw / 16).rounded(.down))), ch = min(sh, max(2, (th / 16).rounded(.down)))
+        let small = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
+            .transformed(by: CGAffineTransform(scaleX: sw / w, y: sh / h), highQualityDownsample: true)
+            .transformed(by: CGAffineTransform(translationX: -((sw - cw) / 2).rounded(.down), y: -((sh - ch) / 2).rounded(.down)))
+            .cropped(to: CGRect(x: 0, y: 0, width: cw, height: ch))
+        return small.clampedToExtent().applyingGaussianBlur(sigma: 1.5)
+            .transformed(by: CGAffineTransform(scaleX: tw / cw, y: th / ch))
+            .applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0.55, y: 0, z: 0, w: 0),
+                                                          "inputGVector": CIVector(x: 0, y: 0.55, z: 0, w: 0),
+                                                          "inputBVector": CIVector(x: 0, y: 0, z: 0.55, w: 0)])
+            .cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
     }
 
     /// Meldung für ein Video, das AVFoundation nicht dekodiert (außerhalb von VideoSource: dort heißt die Zeit `t`).
@@ -171,7 +213,7 @@ enum StudioRender {
     /// Liest ein Video vorwärts und liefert zu einer Medienzeit das zuletzt fällige Bild, schon eingepasst.
     final class VideoSource {
         let asset: AVURLAsset
-        let width: Int, height: Int
+        let width: Int, height: Int, fit: Fit
         var reader: AVAssetReader?
         var output: AVAssetReaderTrackOutput?
         var position: Double?
@@ -181,8 +223,9 @@ enum StudioRender {
         /// Lage laut preferredTransform: Der Leser liefert die Pixel ungedreht (Handyvideos im Hochformat lägen quer).
         let orientation: CGImagePropertyOrientation
 
-        init(url: URL, width: Int, height: Int) async throws {
+        init(url: URL, width: Int, height: Int, fit: Fit = .fit) async throws {
             asset = AVURLAsset(url: url)
+            self.fit = fit
             self.width = width
             self.height = height
             track = try await asset.loadTracks(withMediaType: .video).first
@@ -238,7 +281,7 @@ enum StudioRender {
                 break
             }
             if let raw, let pixels = CMSampleBufferGetImageBuffer(raw) {
-                current = StudioRender.fit(VideoColor.image(pixels).oriented(orientation), width: width, height: height)
+                current = StudioRender.fit(VideoColor.image(pixels).oriented(orientation), width: width, height: height, mode: fit)
             }
             return current
         }
@@ -319,7 +362,7 @@ enum StudioRender {
                 let end = next.map { $0 - c.end <= Self.hold ? $0 : c.end } ?? c.end
                 return Int((end * fps).rounded(.toNearestOrEven))
             }
-            painter = StudioTextPainter(texts: plan.texts, project: plan.project, width: plan.width, height: plan.height)
+            painter = StudioTextPainter(texts: plan.texts, project: plan.project, width: plan.width, height: plan.height, fit: plan.fit, safe: plan.safe)
         }
 
         /// Clip einer Spur zur Zeit `time`, bildgenau: Ein Start, der nicht aufs Bildraster fällt, gab vorher ein schwarzes Bild.
@@ -332,12 +375,12 @@ enum StudioRender {
             let c = plan.clips[i]
             if c.media == "image" {
                 if stills[i] == nil, let img = CIImage(contentsOf: c.url, options: [.applyOrientationProperty: true]) {
-                    stills[i] = StudioRender.fit(img, width: width, height: height)
+                    stills[i] = StudioRender.fit(img, width: width, height: height, mode: plan.fit)
                 }
                 return stills[i]
             }
             if c.media == "audio" { return nil }
-            if sources[i] == nil { sources[i] = try await VideoSource(url: c.url, width: width, height: height) }
+            if sources[i] == nil { sources[i] = try await VideoSource(url: c.url, width: width, height: height, fit: plan.fit) }
             return try sources[i]!.frame(at: mediaT)
         }
 

@@ -10,14 +10,14 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a>&nbsp;<a href="docs/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="16" alt="+15" title="15 new tutorials since December 26"></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.12.3 is here, for Windows and Mac:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. New: two computers can share one rented graphics card ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.3)).
+**Version 1.12.4 is here, for Windows and Mac:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. New: give somebody another sweater in a finished clip, and the room, the camera and the face stay as they were ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.4)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.12.3.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.12.3/NVAI-open-Setup-1.12.3.exe) |
-| macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.12.3.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.12.3/NVAI-open-1.12.3.dmg) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.12.4.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.12.4/NVAI-open-Setup-1.12.4.exe) |
+| macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.12.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.12.4/NVAI-open-1.12.4.dmg) |
 
 ### New here? The [tutorials](docs/tutorials/README.md) show you every step, with short videos and many pictures.
 
@@ -144,14 +144,16 @@ Your own computer does the work, and that stays the default. But sometimes a pro
 
 ## What's new
 
-December 2026: NVAI-open 1.12.3 for Windows and Mac ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.3))
+December 2026: NVAI-open 1.12.4 for Windows and Mac ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.4))
 
+- **Change things in a finished clip** (1.12.4): give somebody a new sweater, and the room, the camera and the face stay your real clip, up to 5 seconds in 1080p. A new pose now holds to the end. [How it works](docs/VIDEO_SWAP.md)
 - **The assistant suggests the scenes** (1.12.1): one idea is enough. Before the videos it looks at your start images and writes out what moves in them, so small subjects no longer just sit there. [Tutorial with video](docs/tutorials/assistant.md)
 - **Rent a stronger card** (1.12.0): for the big project a rented server computes, the app and your projects stay on your PC. One button sets it up, and since 1.12.3 two computers can share it. Stopping it is always your click. [Remote GPU](docs/REMOTE_GPU.md)
 - **Someone speaks your recording** (1.12.0): LongCat moves lips, face and hands to a voice. In my test the mouth was closer to the filmed one than with LTX-2.5. [How it works](docs/MODELS.md#longcat-video-avatar-16-someone-speaks-your-recording)
-- **A song in your own voice** (1.11.0): choose a song and a short recording of you speaking; melody, lyrics and backing stay. 30 seconds take about two minutes. [Step by step](docs/SINGING.md)
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **Cleaner faces, pictures and labels** (1.12.4): "Recompute face" follows blinking and a camera that comes closer, "Extend picture" no longer doubles heads at the seam, "Restore print" finds a light product by itself. [Eyes and mouths](docs/EYE_CORRECTION.md)
+- **A song in your own voice** (1.11.0): choose a song and a short recording of you speaking; melody, lyrics and backing stay. 30 seconds take about two minutes. [Step by step](docs/SINGING.md)
 - **Better speaking faces** (1.11.0): the lips follow the sound you give more closely, and "Recompute face with sound" draws the mouth anew, with clean teeth. [Eyes and mouths](docs/EYE_CORRECTION.md)
 - **Pictures in the shape you need** (1.11.0): "Extend picture" fills a portrait photo up to the format of your film, "Structure from a template" takes over a pose, a sketch or a depth map. [Studio](docs/STUDIO.md#extend-a-picture)
 - **Your voices and cards stay with you** (1.11.0): recorded voices stand under "My voices" in every project, and a deleted character card can be brought back for a day. [Character cards](docs/CHARACTER_CARDS.md)
@@ -165,8 +167,6 @@ December 2026: NVAI-open 1.12.3 for Windows and Mac ([release notes](https://git
 - **Assistant with your own cast** (1.10.0): characters from your cards or LoRAs, a voice from your own recording, drafts first. [Studio](docs/STUDIO.md#the-assistant)
 - **Photos become an animated film** (1.9.16): twelve styles with a preview, from 3D fairy tale to stop motion, for the whole project; one photo per person is enough. [Step by step](docs/ANIMATED_FILM.md)
 - **The whole film as a draft first** (1.9.16): all clips small in a third of the time, then the ones you keep in 1080p, in the same place in the edit. [Studio](docs/STUDIO.md#project-settings)
-- **GeForce GTX 900, 1000 and 16** (1.9.16): pictures and videos through Vulkan; after a card change, projects go on with the models of the new card. [Cards](docs/CARDS.md#which-card-gets-which-models)
-- **MiniMax H3 at 1080p in two passes** (1.9.15): motion first, then NVIDIA's refiner; "Finalize" makes the clip you keep finer still. [Times](#tela-and-minimax-acceleration)
 
 Older ones: [all releases](https://github.com/Mantux775/NVAI-open/releases)
 
@@ -693,14 +693,16 @@ Es rechnet dein eigener Computer, und dabei bleibt es auch. Manchmal wird ein Pr
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.12.3 für Windows und Mac ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.3)).
+Dezember 2026: NVAI-open 1.12.4 für Windows und Mac ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.4)).
 
+- **Etwas im fertigen Clip tauschen** (1.12.4): Jemand bekommt einen neuen Pulli, und Raum, Kamera und Gesicht bleiben dein echter Clip, bis 5 Sekunden in 1080p. Eine neue Haltung hält jetzt bis zum Schluss. [So geht’s](docs/de/VIDEO_TAUSCHEN.md)
 - **Der Assistent schlägt die Szenen vor** (1.12.1): Eine Idee genügt. Vor den Videos sieht er sich deine Startbilder an und schreibt aus, was sich darin bewegt, so sitzen kleine Motive nicht mehr nur da. [Tutorial mit Video](docs/de/tutorials/assistent.md)
 - **Eine stärkere Karte mieten** (1.12.0): Fürs große Projekt rechnet ein gemieteter Server, App und Projekte bleiben auf deinem PC. Ein Knopf richtet ihn ein, seit 1.12.3 auch für zwei Rechner. Anhalten tust nur du. [Remote-GPU](docs/de/REMOTE_GPU.md)
 - **Jemand spricht deine Aufnahme** (1.12.0): LongCat bewegt Lippen, Gesicht und Hände zu einer Stimme. In meinem Test war der Mund näher am gefilmten als mit LTX-2.5. [So geht’s](docs/de/MODELLE.md#longcat-video-avatar-16-jemand-spricht-deine-aufnahme)
-- **Ein Lied mit deiner eigenen Stimme** (1.11.0): ein Lied wählen, dazu eine kurze gesprochene Aufnahme von dir; Melodie, Text und Begleitung bleiben. 30 Sekunden dauern rund zwei Minuten. [Schritt für Schritt](docs/de/GESANG.md)
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **Sauberere Gesichter, Bilder und Etiketten** (1.12.4): „Gesicht nachrechnen“ folgt Blinzeln und Kamerafahrten, „Erweitern“ verdoppelt an der Naht keine Köpfe mehr, „Druck wiederherstellen“ findet ein helles Produkt von selbst. [Augen und Mund](docs/de/AUGENKORREKTUR.md)
+- **Ein Lied mit deiner eigenen Stimme** (1.11.0): ein Lied wählen, dazu eine kurze gesprochene Aufnahme von dir; Melodie, Text und Begleitung bleiben. 30 Sekunden dauern rund zwei Minuten. [Schritt für Schritt](docs/de/GESANG.md)
 - **Bessere sprechende Gesichter** (1.11.0): Die Lippen folgen dem vorgegebenen Ton genauer, und „Gesicht mit Ton nachrechnen“ zeichnet den Mund neu, mit sauberen Zähnen. [Augen und Mund](docs/de/AUGENKORREKTUR.md)
 - **Bilder in der Form, die du brauchst** (1.11.0): „Erweitern“ füllt ein Hochkantfoto bis zum Format deines Films auf, „Aufbau nach Vorlage“ übernimmt eine Haltung, eine Skizze oder eine Tiefenkarte. [Studio](docs/de/STUDIO.md#ein-bild-erweitern)
 - **Deine Stimmen und Karten bleiben dir** (1.11.0): Aufgenommene Stimmen stehen in jedem Projekt unter „Meine Stimmen“, und eine gelöschte Charakterkarte lässt sich einen Tag lang zurückholen. [Charakterkarten](docs/de/CHARAKTERKARTEN.md)
@@ -714,8 +716,6 @@ Dezember 2026: NVAI-open 1.12.3 für Windows und Mac ([Release-Notizen](https://
 - **Assistent mit deiner Besetzung** (1.10.0): Figuren aus deinen Karten oder LoRAs, eine Stimme aus deiner Aufnahme, erst Entwürfe. [Studio](docs/de/STUDIO.md#der-assistent)
 - **Aus Fotos wird ein Trickfilm** (1.9.16): zwölf Stile mit Vorschau, vom 3D-Märchen bis Stop-Motion, fürs ganze Projekt; ein Foto je Person genügt. [Schritt für Schritt](docs/de/TRICKFILM.md)
 - **Erst der ganze Film als Entwurf** (1.9.16): alle Clips klein in einem Drittel der Zeit, dann die, die du behältst, in 1080p, an derselben Stelle im Schnitt. [Studio](docs/de/STUDIO.md#projekteinstellungen)
-- **GeForce GTX 900, 1000 und 16** (1.9.16): Bilder und Videos über Vulkan; nach einem Kartenwechsel gehen Projekte mit den Modellen der neuen Karte weiter. [Karten](docs/de/KARTEN.md#welche-karte-welche-modelle-bekommt)
-- **MiniMax H3 in 1080p, zwei Durchgänge** (1.9.15): erst die Bewegung, dann NVIDIAs Refiner; „Finalisieren“ macht den Clip, den du behältst, noch feiner. [Zeiten](#tela-und-minimax-beschleunigung)
 
 Ältere: [alle Releases](https://github.com/Mantux775/NVAI-open/releases)
 

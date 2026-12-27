@@ -130,6 +130,12 @@ LORA_MAIN = {
     "group": "A wide shot, all of them standing side by side in one row and facing the camera, the whole bodies inside "
              "the frame.",
 }
+# Wesen (Schneemann, Roboter, Troll) haben oft weder Kleidung noch Oberschenkel: ganz im Bild (seit 1.12.4)
+CREATURE_MAIN = "A full view, standing and facing the camera, the whole body visible, the face large and sharp."
+# Tiere ohne Vorlage (seit 1.12.4): das Tier steht im ersten Satz. Kam die Beschreibung erst nach „a character of …“, wurde ein
+# Rotkehlchen zum Kind mit Flügeln; „a real animal“ dazu setzte einen Schmetterling auf einen Wolf (27.12.2026, je 4 von 4). „the
+# head large“ schnitt Hund und Fuchs an der Brust ab (3 von 4), „to the feet“ gab dem Schmetterling Füße
+ANIMAL_MAIN = "A full-length view of the whole animal, facing the camera, with space above and below it, its head sharp."
 # Hauptbild nach einem Foto, wenn die Figur Fotografie bleibt (seit 1.9.16): Bis 1.9.15 stand nirgends, dass das Bild
 # diese Person zeigt
 KEEP_PHOTO = {
@@ -291,6 +297,24 @@ def from_behind(text: str) -> str:
     return " ".join(out)
 
 
+_ARTICLE = re.compile(r"(?:A|An|The|One|Two|Three|Ein|Eine|Der|Die|Das)\b")
+_WITH_VERB = re.compile(r"(?:\S+\s+){1,5}?(?:is|are|was|has|wears|looks|stands|ist|sind|hat|trägt|sieht|steht)\b", re.I)
+
+
+def animal_first(desc: str, typed: str) -> tuple[str, str]:
+    """Beschreibung eines Tiers: was in den ersten Satz des Prompts passt („a small round robin with …“) und der Rest. Ein
+    ganzer Satz („Rex is a brown dog.“) passt nicht hinein: dann \"\" und die Beschreibung, wie sie ist. typed: wie sie
+    eingetippt wurde, für den Anfangsbuchstaben („rust-red fur“ bleibt klein)."""
+    m = re.match(r"([\s\S]+?)[.!?](?:\s+(?=[A-ZÄÖÜ])|\s*$)", desc)
+    first, rest = (m[1].strip(), desc[m.end():].strip()) if m else (desc.strip(), "")
+    if _WITH_VERB.match(first):
+        return "", desc
+    typed = typed.strip()
+    if _ARTICLE.match(first) or typed[:1].islower() and typed[:1].upper() == first[:1]:
+        first = first[:1].lower() + first[1:]
+    return first, rest
+
+
 def build_prompt(card: dict[str, Any], role: str, with_main: bool, triggers: list[str] | None = None,
                  style: styles.Style | None = None, mine: list[int] | tuple[int, ...] = (),
                  things: list[tuple[int, str]] | tuple[()] = (), it: str = "", keep: str = "") -> str:
@@ -329,6 +353,9 @@ def build_prompt(card: dict[str, Any], role: str, with_main: bool, triggers: lis
         shown = [0] if with_main else list(mine)
         it = it or (f"{subject} from {ordinals(shown)}" if shown else subject)
         frame = view.replace("{It}", it[0].upper() + it[1:]).replace("{it}", it)
+        if animal and role == "main" and not shown and desc:
+            first, rest = animal_first(desc, str(card.get("description") or ""))
+            frame, desc = (f"A picture of {first}. {ANIMAL_MAIN}", rest) if first else (f"{desc} {ANIMAL_MAIN}", "")
         if with_main and card.get("loras"):
             frame = frame.replace(" with a calm expression", "")
         lead = (medium if own else LORA_STYLE if with_main and card.get("loras") else
@@ -348,15 +375,19 @@ def build_prompt(card: dict[str, Any], role: str, with_main: bool, triggers: lis
         body = card_facts.build(card) if role in FULL_BODY else ""
         return " ".join(x for x in (lead, medium, more, frame, desc, body, keep or KEEP_ROLE.get((keeps, role)) or KEEP[keeps],
                                     belongs, stage, TAIL) if x)
-    face = style.face if kind in ("person", "group") else ""
+    being = card_facts.being(card)
+    face = style.traits(being) if kind in ("person", "group") else ""
     if mine:
         # Eigene Worte: Mit „as a character in the following style“ blieb das Gesicht fast ein Foto (23.12.2026)
         what = f"{figure}, drawn completely anew as part of this kind of artwork" if own else f"{figure} of {style.film}"
         who = subject_of(card) if kind == "person" else SUBJECT[kind]
         lead, keep = f"Redesign {who} from {ordinals(list(mine))} as {what}.", styles.LIKENESS[keeps]
     else:
-        lead, keep = f"Design of {figure} {'for this kind of artwork' if own else f'of {style.film}'}.", ""
-    frame = ANIMAL["main"].replace(" of {it} facing", ", facing") if animal else LORA_MAIN[kind]
+        lead, keep = f"Design of {'an animal character' if animal else figure} {'for this kind of artwork' if own else f'of {style.film}'}.", ""
+        if animal and desc:
+            first, rest = animal_first(desc, str(card.get("description") or ""))
+            lead, desc = (f"{lead[:-1]}: {first}.", rest) if first else (f"{lead} {desc}", "")
+    frame = ANIMAL_MAIN if animal else CREATURE_MAIN if being == "creature" else LORA_MAIN[kind]
     return " ".join(x for x in (lead, medium, face, more, desc, card_facts.build(card), keep, belongs, frame, stage, TAIL) if x)
 
 

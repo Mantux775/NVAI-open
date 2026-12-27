@@ -2173,10 +2173,10 @@ struct GenerateView: View {
         out += toolSteps(a, job)
         if let plan = plans["face"] {
             let people = people(job)
-            out.append(FlowNextStep(id: "face", icon: "☺", label: t("Gesicht nachrechnen", "Recompute face"), small: join(faceNote(plan, people), place(plan.server)),
+            out.append(FlowNextStep(id: "face", icon: "☺", label: t("Gesicht nachrechnen", "Recompute face"), small: join(faceNote(plan, people), tools.counting ? "" : eta("face"), place(plan.server)),
                                     disabled: busyJob != nil || tools.counting || (plan.server == nil && fluxID == nil),
-                                    help: t("Das Gesicht kommt neu aus dem Originalfoto, im Video auf jedes Bild gelegt. Für kleine Gesichter (unter rund 150 px fehlen die Pupillen) und Gesichter, die vom Foto abweichen. Im Video nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.",
-                                            "The face is redrawn from the original photo, in a video placed on every frame. For small faces (under about 150 px the pupils go missing) and faces that drift from the photo. In a video only for clips without speech: the mouth and eyelids no longer move afterwards.")) {
+                                    help: t("Das Gesicht kommt neu aus dem Originalfoto, im Video auf jedes Bild gelegt. Für kleine Gesichter (unter rund 150 px fehlen die Pupillen) und Gesichter, die vom Foto abweichen. Im Video nur für Clips ohne Sprechen: der Mund bewegt sich danach nicht.",
+                                            "The face is redrawn from the original photo, in a video placed on every frame. For small faces (under about 150 px the pupils go missing) and faces that drift from the photo. In a video only for clips without speech: the mouth no longer moves afterwards.")) {
                 startFace(a, plan, people)
             })
         }
@@ -2209,7 +2209,7 @@ struct GenerateView: View {
         await studio.start()
         if studio.project == nil { await studio.newProject() }
         guard let p = studio.project else { return }
-        let title = String(a.prompt.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+        let title = Studio.brief(a.prompt)
         let long = VideoTools.known(a).seconds, secs = long > 0 ? long : a.meta["seconds"]?.doubleValue ?? (a.meta["remote_server"] == nil ? nil : a.meta["duration_s"]?.doubleValue)
         var params: StudioParams = ["title": .string(title)]
         let isSpeech = a.meta["speech"]?.boolValue == true

@@ -12,8 +12,7 @@ letters. Today we give the tin its real words back, from a picture that you alre
 
 ## What you need
 
-- **NVAI-open.** The film already shows the next version, 1.12.4, which finds a light product on a light background by itself. In version 1.12.3, drag a
-  box around the print in your picture (step 3); small drawings on a label can come out pale there.
+- **NVAI-open 1.12.4 or newer.** It finds a light product on a light background by itself, and small drawings on a label come back completely.
 - **A video scene with a label in it:** a tin, a bottle, a book, a sign on a wall.
 - **A sharp picture of the same side.** A photo from your phone is enough, or the product picture from the shop.
 - **No additional model.** This step only uses the processor, so your graphics card stays free. Our clip of 6 seconds in 1080p took not quite

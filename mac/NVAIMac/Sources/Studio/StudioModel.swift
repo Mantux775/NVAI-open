@@ -6,19 +6,31 @@ import Foundation
 // Abtastrate geht darin ganzzahlig auf.
 
 enum Studio {
+    /// Kurzer Titel aus einem Prompt (seit 1.12.4, wie studio._brief): am Wortende gekürzt, mit Auslassungspunkten statt
+    /// mitten im Wort.
+    static func brief(_ text: String, _ limit: Int = 40) -> String {
+        let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard line.count > limit else { return line }
+        let head = line.prefix(limit + 1)
+        let cut = head.lastIndex(of: " ").map { head.distance(from: head.startIndex, to: $0) } ?? 0
+        var short = String(line.prefix(cut >= limit / 2 ? cut : limit))
+        while let last = short.last, " ,.;:-–".contains(last) { short.removeLast() }
+        return short + "…"
+    }
+
     static let ticksPerSecond = 254_016_000_000
     static let undoLimit = 100
     static let version = 1
 
     /// Bahnen der Komposition und die Spur, auf die das Übernehmen ihre Takes legt. Sprecherzeilen bekommen seit
     /// 0.5.4 eine eigene Tonspur „Stimme“ (Spur mit lane "voice", `StudioCommands.voiceTrack`), A1 nur, wenn keine
-    /// Tonspur mehr dazupasst; Geräusche ebenso eine Spur „Geräusche“ (lane "sfx", wie unter Windows seit 0.5.31), A2
+    /// Tonspur mehr dazupasst; Geräusche ebenso eine Spur „Klang“ (lane "sfx", wie unter Windows seit 0.5.31), A2
     /// nur, wenn keine Tonspur mehr dazupasst.
     static let lanes = ["video", "voice", "music", "sfx"]
     static let laneTrack = ["video": "V1", "voice": "A1", "music": "A2", "sfx": "A2"]
     /// Ziel „neue Spur Stimme“, bis das Übernehmen sie anlegt
     static let newVoiceTrack = "+voice"
-    /// Ziel „neue Spur Geräusche“, bis das Übernehmen sie anlegt: Musik und Geräusche teilten sich A2, und jedes
+    /// Ziel „neue Spur Klang“, bis das Übernehmen sie anlegt: Musik und Geräusche teilten sich A2, und jedes
     /// Geräusch schnitt beim Übernehmen ein Loch in die Musik (die so lang ist wie der Film)
     static let newSfxTrack = "+sfx"
     static let markerKinds = ["place", "transition", "chain", "audio", "ai", "note"]
@@ -275,7 +287,7 @@ struct StudioTrack: Codable, Equatable, Sendable {
     var hidden: Bool?
     var muted: Bool?
     /// "voice": die Tonspur „Stimme“ für Sprecherzeilen (seit 0.5.4, wie unter Windows), "sfx": die Tonspur
-    /// „Geräusche“ (wie unter Windows seit 0.5.31)
+    /// „Klang“ (wie unter Windows seit 0.5.31)
     var lane: String?
     var extra: [String: JSONValue] = [:]
 
@@ -312,8 +324,8 @@ struct StudioTrack: Codable, Equatable, Sendable {
     /// Buchstabe vor der Nummer einer Spur dieser Art (V1, A1, T1)
     static func prefix(_ kind: String) -> String { kind == "video" ? "V" : kind == "text" ? "T" : "A" }
 
-    /// Anzeigename: nur die Spur „Stimme“ hat einen.
-    var name: String? { lane == "voice" ? t("Stimme", "Voice") : nil }
+    /// Anzeigename: Den haben nur die Spuren, die das Übernehmen selbst anlegt („Stimme“, „Klang“).
+    var name: String? { lane == "voice" ? t("Stimme", "Voice") : lane == "sfx" ? t("Klang", "Sounds") : nil }
     /// Kennung samt Name, für Spurkopf und Menüs („A3 Stimme“)
     var label: String { name.map { "\(id) \($0)" } ?? id }
 
@@ -492,6 +504,9 @@ struct StudioClip: Codable, Equatable, Sendable, Identifiable {
     var sourceAssetID: String?
     var reverse: Bool?
     var mirror: Bool?
+    /// Schnitt, den das Übernehmen gelegt hatte, bevor die Szene länger oder kürzer wurde (seit 1.12.4, wie studio.py
+    /// `clip.laid`, StudioCommands.rememberLaid)
+    var laid: [Int]?
     var extra: [String: JSONValue] = [:]
 
     /// Das Asset, aus dem der Clip stammt: bei „Rückwärts“ und „Spiegeln“ das Original
@@ -500,7 +515,7 @@ struct StudioClip: Codable, Equatable, Sendable, Identifiable {
     var isMirrored: Bool { mirror == true }
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, track, start, speed, muted, transition, scale, anchor, link, reverse, mirror
+        case id, track, start, speed, muted, transition, scale, anchor, link, reverse, mirror, laid
         case sourceAssetID = "source_asset_id"
         case assetID = "asset_id", sceneID = "scene_id", inPoint = "in", outPoint = "out", gainDB = "gain_db"
         case scaleKeys = "scale_keys", detachedFrom = "detached_from"
@@ -539,6 +554,7 @@ struct StudioClip: Codable, Equatable, Sendable, Identifiable {
         sourceAssetID = try c.decodeIfPresent(String.self, forKey: .sourceAssetID)
         reverse = try c.decodeIfPresent(Bool.self, forKey: .reverse)
         mirror = try c.decodeIfPresent(Bool.self, forKey: .mirror)
+        laid = try c.decodeIfPresent([Int].self, forKey: .laid)
         extra = try decoder.unknown(besides: CodingKeys.self)
     }
 
@@ -563,6 +579,7 @@ struct StudioClip: Codable, Equatable, Sendable, Identifiable {
         try c.encodeIfPresent(sourceAssetID, forKey: .sourceAssetID)
         try c.encodeIfPresent(reverse, forKey: .reverse)
         try c.encodeIfPresent(mirror, forKey: .mirror)
+        try c.encodeIfPresent(laid, forKey: .laid)
         try encoder.encode(unknown: extra)
     }
 

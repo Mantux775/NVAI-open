@@ -90,6 +90,11 @@ enum Estimate {
     static let restoreAutoSeconds = 20.0
     static let sharpenTileSeconds = 16.7
 
+    /// „Gesicht nachrechnen“ aus dem Foto auf dem M1 (27.12.2026): je gemalter Stelle 199 s (FLUX.2 Klein 4B, 768² mit zwei Referenzen; vier Stellen
+    /// in 795 s), Verfolgen und Einsetzen 0,045 s je Bild
+    static let facePlaceSeconds = 199.0
+    static let faceFrameSeconds = 0.045
+
     /// Studio-Export (VideoToolbox, H.264) am M1: 1080p 144 Bilder in 0,9 s, 216 Bilder in 1,3 s (Sekunden je Bild und MP)
     static let exportPerFrameMP = 0.003
 
@@ -294,6 +299,8 @@ enum Estimate {
             return out
         case "restore":
             return await restore(p)
+        case "face_fix":
+            return await face(p, all)
         case "studio_export":
             let frames = Double(p["frames"]?.intValue ?? 0), w = p["width"]?.intValue ?? 1920, h = p["height"]?.intValue ?? 1080
             guard frames > 0 else { return JobEstimate(modelID: "studio") }
@@ -301,6 +308,25 @@ enum Estimate {
         default:
             return JobEstimate(modelID: given(p))
         }
+    }
+
+    /// Gesicht nachrechnen aus dem Foto: im Bild eine gemalte Stelle, im Video nach seiner Länge eine bis vier (wie unter Windows). Wie viele es
+    /// werden, entscheidet die Bewegung, deshalb immer grob; die Zeit je Stelle aus eigenen Läufen, sobald es einen gibt
+    private static func face(_ p: JSONValue, _ all: [EstimateSample]) async -> JobEstimate {
+        guard let model = given(p) ?? VideoTools.localFlux, p["method"]?.stringValue != "video",
+              let a = p["asset_id"]?.stringValue.flatMap({ AssetSnapshot.shared.get($0) }) else { return JobEstimate(modelID: given(p)) }
+        let own = await AssetStore.shared.list(limit: 3000).compactMap { r -> Double? in
+            guard r.meta["remote_server"] == nil, let f = r.meta["face_fix"], let s = f["seconds"]?["flux"]?.doubleValue, s > 0 else { return nil }
+            return s / Double(max(1, f["keys"]?.arrayValue?.count ?? 1))
+        }.prefix(12)
+        var out = JobEstimate(source: "rough", runs: own.count, modelID: model)
+        let each = own.isEmpty ? scaled(facePlaceSeconds).seconds : median(Array(own))
+        if VideoTools.isVideo(a) {
+            let clip = await VideoTools.clip(a), frames = Double(clip.frames > 0 ? clip.frames : 120)
+            out.seconds = each * min(4, 1 + 0.0156 * frames) + scaled(faceFrameSeconds).seconds * frames
+        } else { out.seconds = each }
+        out.load = coldLoad(all, model: model, loaded: await JobQueue.shared.recentlyUsed(model))
+        return out
     }
 
     /// Foto restaurieren: je Variante Schäden und Farbe in ihrer Arbeitsgröße, dazu „Automatisch“ und Schärfen

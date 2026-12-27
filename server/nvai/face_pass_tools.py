@@ -93,8 +93,8 @@ def write_video(frames: list[np.ndarray], fps: float, out: str, lossless: bool, 
             src.close()
 
 
-def write_wav(video: str, out: str, rate: int = 48000) -> bool:
-    """Ton eines Videos als WAV (16 bit, Stereo) über PyAV; False ohne Tonspur."""
+def write_wav(video: str, out: str, rate: int = 48000, start: float = 0.0) -> bool:
+    """Ton eines Videos ab Sekunde `start` als WAV (16 bit, Stereo) über PyAV; False ohne Tonspur."""
     import wave
 
     import av
@@ -111,7 +111,9 @@ def write_wav(video: str, out: str, rate: int = 48000) -> bool:
             chunks.append(rf.to_ndarray().reshape(-1))
     if not chunks:
         return False
-    pcm = np.concatenate(chunks).astype("<i2")
+    pcm = np.concatenate(chunks).astype("<i2")[2 * round(start * rate):]
+    if not pcm.size:
+        return False
     with wave.open(out, "wb") as wf:
         wf.setnchannels(2)
         wf.setsampwidth(2)
@@ -574,6 +576,14 @@ def cmd_fit(video: str, width: int, height: int, audio_from: str | None, out: st
     return {"frames": len(outs), "fps": fps, "width": width, "height": height}
 
 
+def cmd_cut(video: str, out: str, start: int) -> dict:
+    """Die Bilder ab `start` verlustfrei und ohne Ton in eine eigene Datei (Im Video tauschen: der Vorlauf fällt weg)"""
+    frames, fps = read_frames(video)
+    frames = frames[min(start, len(frames) - 1):]
+    write_video(frames, fps, out, lossless=True)
+    return {"frames": len(frames), "fps": fps}
+
+
 def cmd_probe(video: str) -> dict:
     """Bildzahl, Bildrate, Größe und Tonspur eines Videos (PyAV; die Bildzahl gezählt, wenn der Container keine nennt)."""
     import av
@@ -606,7 +616,9 @@ def main(argv: list[str]) -> None:
     pr = sub.add_parser("probe")
     pr.add_argument("video")
     w = sub.add_parser("wav")
-    w.add_argument("video"), w.add_argument("out")
+    w.add_argument("video"), w.add_argument("out"), w.add_argument("--start", type=float, default=0.0)
+    cu = sub.add_parser("cut")
+    cu.add_argument("video"), cu.add_argument("out"), cu.add_argument("--start", type=int, default=0)
     f = sub.add_parser("fit")
     f.add_argument("video"), f.add_argument("width", type=int), f.add_argument("height", type=int)
     f.add_argument("audio"), f.add_argument("out"), f.add_argument("--frames", type=int, default=0)
@@ -616,7 +628,9 @@ def main(argv: list[str]) -> None:
     elif a.cmd == "probe":
         res = cmd_probe(a.video)
     elif a.cmd == "wav":
-        res = {"audio": write_wav(a.video, a.out)}
+        res = {"audio": write_wav(a.video, a.out, start=a.start)}
+    elif a.cmd == "cut":
+        res = cmd_cut(a.video, a.out, a.start)
     elif a.cmd == "fit":
         res = cmd_fit(a.video, a.width, a.height, None if a.audio == "-" else a.audio, a.out, a.frames)
     else:

@@ -34,6 +34,8 @@ BOOT_TRIES = 8
 REST_MIN = 15  # nach dem Einfrieren nimmt Trooper.AI so lange keinen Start an („cooldown“, gemessen 26.12.2026)
 REST_S = (REST_MIN + 1) * 60.0  # ab dem Auftrag gezählt: Bis er eingefroren ist, vergeht gut eine Minute
 REST_ASK_S, REST_TRIES = 120.0, 4  # danach nur noch selten fragen: Womöglich zählen auch abgelehnte Starts zur Grenze darunter
+# Ist unbekannt, seit wann er ruht (beim Anbieter von Hand eingefroren), müssen die Versuche zusammen länger reichen als die Ruhezeit
+REST_BLIND = 3.5  # REST_S / REST_BLIND zwischen zwei Versuchen: viermal rund 4,5 min
 ORDERS = ("running", "stopped")  # mehr bestellt NVAI-open beim Anbieter nie, vor allem nicht „frozen“ und „terminated“
 # Wer einen Server dreimal in drei Stunden (oder neunmal in zwölf) auftaut, kann ihn danach zwölf Stunden lang nicht starten (Meldung
 # von Trooper.AI, 26.12.2026: „frozen-to-running requests“; dort nicht dokumentiert). NVAI-open friert nicht ein, der Nutzer kann es dort
@@ -322,13 +324,20 @@ async def _order(server: dict[str, Any], info: dict[str, Any], wanted: str) -> N
         raise _limit(server) from exc
     if wanted == "running":
         server["ordered"] = int(time.time())
-        if info["status"] != "stopped":
+        if "frozen" in (info["status"], info["wanted"]):
             count_start(server)
         remote.save()
 
 
 def _resting(server: dict[str, Any]) -> remote.RemoteError:
-    who, at = _name(server["provider"]), time.strftime("%H:%M", time.localtime(max(time.time() + 60, _quiet_until(server))))
+    who, until = _name(server["provider"]), _quiet_until(server)
+    if until <= time.time():  # seit wann er ruht, weiß hier niemand: keine Uhrzeit nennen
+        return remote.RemoteError("resting", t(
+            f"{who} lässt den Server gerade ruhen, das dauert nach einer Änderung rund {REST_MIN} Minuten. Danach startet er wieder. "
+            "Ein Auftrag dorthin wartet von selbst so lange.",
+            f"{who} lets the server rest right now; after a change that takes about {REST_MIN} minutes. After that it starts again. "
+            "A job for it waits by itself until then."))
+    at = time.strftime("%H:%M", time.localtime(until))
     return remote.RemoteError("resting", t(
         f"{who} lässt den Server gerade ruhen, das dauert nach einer Änderung rund {REST_MIN} Minuten. Ab etwa {at} Uhr startet er wieder. "
         "Ein Auftrag dorthin wartet von selbst so lange.",
@@ -365,7 +374,8 @@ async def _start(server: dict[str, Any], info: dict[str, Any], say: Callable[[fl
             if exc.code != "resting" or tries > REST_TRIES:
                 raise
         # Lehnt er trotz Anhaltens mit Ruhezeit ab, erst nach deren Ende wieder fragen
-        until = max(time.time() + REST_ASK_S, _quiet_until(server) if tries == 1 else 0.0)
+        known = _quiet_until(server)
+        until = max(time.time() + (REST_ASK_S if known else REST_S / REST_BLIND), known if tries == 1 else 0.0)
 
 
 async def stop(server_id: str) -> None:

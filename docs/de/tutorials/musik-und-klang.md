@@ -73,9 +73,6 @@ Ein neues Geräusch ist vier Sekunden lang. Für Regen oder ein knisterndes Feue
 
 Klick oben auf **Übernehmen**. Die neue Musik ersetzt die alte (1), und der Schimmer bekommt eine eigene Spur, **Klang** (2).
 
-In Version 1.12.3 hört die Musik dort vielleicht auf, wo die alte endete. Dann zieh die rechte Kante ihres Clips bis ans Ende des Films. Ab 1.12.4
-geschieht das von selbst.
-
 ## 6. Nicht zu laut
 
 ![Der Regler „Lautstärke“ des Schimmers steht auf minus 6 dB](../../images/tutorial-music-volume-de.jpg)

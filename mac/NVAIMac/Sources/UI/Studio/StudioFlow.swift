@@ -61,7 +61,7 @@ enum StudioFlow {
 
     /// Titel einer Szene; ohne Titel der Anfang des Prompts
     static func sceneTitle(_ s: StudioScene) -> String {
-        !s.title.isEmpty ? s.title : !s.prompt.isEmpty ? String(s.prompt.prefix(40)) : t("ohne Titel", "untitled")
+        !s.title.isEmpty ? s.title : !s.prompt.isEmpty ? Studio.brief(s.prompt) : t("ohne Titel", "untitled")
     }
 
     /// Länge kurz: „22 s“, „1:05 min“
@@ -382,6 +382,9 @@ enum StudioFlow {
         if c.startRuns[s.id]?.status == "running" {
             return SceneState(key: "start_running", tone: .info, label: t("Startbild entsteht", "start image in progress"))
         }
+        if s.take == nil, StudioReframe.isOpen(s) {
+            return SceneState(key: "start_running", tone: .info, label: t("Ausschnitt wird geschärft …", "the crop is being sharpened …"))
+        }
         // Scheitert ein weiterer Versuch, bleibt der gute Take: Die Szene ist weiter fertig, der Fehler steht in ihren
         // Eigenschaften (seit 1.12.1, unter Windows seit 1.9.15)
         if s.error != nil && s.take == nil { return SceneState(key: "error", tone: .err, label: t("Fehler", "error")) }
@@ -686,6 +689,8 @@ enum StudioFlow {
     static func presetShort(_ id: String, _ p: StudioProject) -> String {
         switch id {
         case "shorts-1080x1920": return "Shorts 1080 × 1920"
+        case "feed-1080x1350": return "Feed 1080 × 1350"
+        case "square-1080x1080": return "1080 × 1080"
         case "youtube-1080p": return "YouTube 1080p"
         case "youtube-2160p": return "YouTube 4K"
         case "prores": return "ProRes 4444"
@@ -696,9 +701,12 @@ enum StudioFlow {
     }
 
     /// Exportvorlage nach dem Projektformat (Nutzertest 26.11.2026: ein Hochkant-Projekt ging sonst als 1920 × 1080
-    /// hinaus): hochkant Shorts, 4K YouTube 4K, 1920 × 1080 YouTube 1080p, andere Größen im Projektformat
+    /// hinaus): 9:16, 4:5 und 1:1 ihre Vorlage in 1080 Breite, 4K YouTube 4K, 1920 × 1080 YouTube 1080p, andere Größen im Projektformat
     static func presetForFormat(_ w: Int, _ h: Int) -> String {
-        if h > w { return "shorts-1080x1920" }
+        if h >= w {
+            let own = Double(w) / Double(max(1, h)), known = [(9.0 / 16, "shorts-1080x1920"), (0.8, "feed-1080x1350"), (1.0, "square-1080x1080")]
+            return w <= 1088 ? known.first { abs(own / $0.0 - 1) < 0.02 }?.1 ?? "project" : "project"
+        }
         if w >= 3840 && h >= 2160 { return "youtube-2160p" }
         return w == 1920 && h == 1080 ? "youtube-1080p" : "project"
     }

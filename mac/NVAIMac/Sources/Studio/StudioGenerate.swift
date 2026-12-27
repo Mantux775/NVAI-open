@@ -28,7 +28,7 @@ actor StudioGenerator {
                 orphans[id] = await AssetStore.shared.assets(ofJob: id).map(\.id)  // fertig gewordene: ihre Dateien
             }
         }
-        let starts = await StudioStartRun.ended(before)
+        let starts = await StudioStartRun.ended(before), crops = await StudioReframe.ended(before)
         // Zwischen dem Lesen oben und dem Speichern unten kann generate() Aufträge und Warten eintragen: Was oben noch
         // nicht stand, bleibt unangetastet (vorher fielen so neue Aufträge weg, und Anschlüsse wurden nie abgeschickt)
         let waitingBefore = Dictionary(before.scenes.compactMap { s in s.waitingFor.map { (s.id, $0) } },
@@ -40,7 +40,7 @@ actor StudioGenerator {
             return r.kind != "upload" && r.meta["studio_project"] == nil
         }
         let made = jobs.values.filter { $0.status == "done" }.flatMap(\.assetIDs) + orphans.values.flatMap { $0 } + older
-            + starts.values.flatMap(\.files)
+            + starts.values.flatMap(\.files) + crops.values.compactMap(\.file)
         if !made.isEmpty {
             await AssetStore.shared.tag(made, project: pid)
             if jobs.values.contains(where: { $0.params["studio_final"] != nil }) { await StudioMediaProbe.prefetch(made) }  // für den Tausch im Schnitt
@@ -72,6 +72,7 @@ actor StudioGenerator {
             }
             for i in p.scenes.indices {
                 if StudioStartRun.settle(&p.scenes[i], starts) { changed = true }
+                if StudioReframe.settle(&p.scenes[i], crops) { changed = true }
                 var pending: [String] = []
                 for id in p.scenes[i].jobs {
                     if let files = orphans[id] {
@@ -413,6 +414,12 @@ actor StudioGenerator {
                 let meta = AssetSnapshot.shared.get(take)?.meta ?? [:]
                 let spoken = meta["speech"]?.boolValue == true ? meta["text"]?.stringValue : nil
                 body["voice_text"] = .string(spoken ?? source.params["voice_text"]?.stringValue ?? "")
+                // Seit 1.12.4: Die Aufnahme trifft die Stimme besser als der kurze Take, der aus ihr entstand (0,961 statt
+                // 0,941, unter Windows gemessen)
+                if let root = CardSource.voiceRoot(AssetSnapshot.shared.get(take)) {
+                    body["voice_asset_id"] = .string(root.record.id)
+                    body["voice_text"] = .string(root.said)
+                }
             }
             return ("tts", body)
         }
@@ -463,7 +470,7 @@ actor StudioGenerator {
                                          "width": .int(size.width), "height": .int(size.height),
                                          "frames": .int(frames), "fps": .int(fps), "studio_project": project]
         // Was nur LTX-2.5 unter Windows kann (Endbild, Schleife …), lässt parse mit einer Meldung scheitern; die
-        // Qualitätsstufe setzt das Windows-Studio selbst, hier gibt es nur eine. Figuren und „Ton aus“ sind Angaben
+        // Qualitätsstufe setzt das Windows-Studio selbst, hier gibt es nur eine. Figuren und „Was im Bild gesprochen wird“ sind Angaben
         // der Szene, keine des Auftrags, ebenso Weg, bestätigter Take und „So lassen“ (flowParams).
         // steps und cfg nie: LTX-Video rechnet fest mit 8 Schritten ohne Gewichtung, die Mac-Oberfläche bietet beides für
         // Video nicht an; aus einem Windows-Projekt (MiniMax 20 Schritte) brachen sie sonst jedes Neuberechnen ab, auch
@@ -480,11 +487,11 @@ actor StudioGenerator {
         // „Nur Text“: ein Startbild, das von früher in den Angaben steht, gilt nicht (der Weg entscheidet)
         if s.params["way"]?.stringValue == "text" { body["image_asset_id"] = nil }
         if !look.loras.isEmpty { body["loras"] = .array(look.loras) }
-        // „Ton aus Sprecher-Szene“: nur ein Videomodell, das einen Ton nimmt (unter Windows LTX-2.5), spricht den Satz
+        // „Was im Bild gesprochen wird“: nur ein Videomodell, das einen Ton nimmt (unter Windows LTX-2.5), spricht den Satz
         // mit den Lippen. Auf dem Mac kann das keins; die Angabe bleibt im Projekt, und Übernehmen legt den Satz normal.
         if env.takesAudio(s.modelID), let from = s.params["audio_from"]?.stringValue, !from.isEmpty {
             guard let source = p.scenes.first(where: { $0.id == from }), source.lane == "voice" else {
-                throw StudioError(t("„Ton aus“ braucht eine Sprecher-Szene.", "“Sound from” needs a narrator scene."))
+                throw StudioError(t("„Was im Bild gesprochen wird“ braucht eine Sprecher-Szene.", "“What is spoken in the picture” needs a voice scene."))
             }
             guard let take = source.take else {
                 throw StudioError(t("Die Sprecher-Szene für den Ton hat noch keinen Take: sie zuerst erzeugen.",
@@ -540,7 +547,7 @@ actor StudioGenerator {
               let used = chainSource(take), used != now else { return nil }
         if let keep = s.params["chain_keep"]?.objectValue, keep["take"]?.stringValue == take,
            keep["source"]?.stringValue == now { return nil }
-        func name(_ x: StudioScene) -> String { !x.title.isEmpty ? x.title : !x.prompt.isEmpty ? String(x.prompt.prefix(40)) : x.id }
+        func name(_ x: StudioScene) -> String { !x.title.isEmpty ? x.title : !x.prompt.isEmpty ? Studio.brief(x.prompt) : x.id }
         // Der alte Take gehört einer anderen Szene: Der Anschluss wurde umgestellt (eine eingefügte Kopie teilt die Takes
         // ihrer Vorlage, deshalb zählt die eigene Vorlage zuerst)
         let other = source.takes.contains(used) ? nil : p.scenes.first { $0.id != source.id && $0.takes.contains(used) }
@@ -722,7 +729,7 @@ actor StudioGenerator {
             out.append(t("Figur ohne Startbild: Das Videomodell erfindet dann ein Gesicht. „Startbild erzeugen“ oder ein Bild aus dem Material auf „Startbild“ ziehen.",
                          "Character without a start image: the video model then invents a face. Use “Generate start image” or drag a picture from the media onto “Start image”."))
         }
-        // „Ton aus Sprecher-Szene“ hilft nur, wenn das Videomodell einen Ton nimmt (auf dem Mac keins); sonst spricht
+        // „Was im Bild gesprochen wird“ hilft nur, wenn das Videomodell einen Ton nimmt (auf dem Mac keins); sonst spricht
         // ein Videomodell mit eigenem Ton womöglich über den Satz
         let lips = env.takesAudio(s.modelID) && s.params.truthy("audio_from")
         let ownSound = seat.map { StudioRemote.row($0)?["family"]?.stringValue.map { ["ltx25", "ltx23", "minimax_h3", "minimax_h3_ref2va", "minimax_h3_fast"].contains($0) } ?? false } ?? video.hasAudio

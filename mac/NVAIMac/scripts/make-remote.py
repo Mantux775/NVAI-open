@@ -171,9 +171,11 @@ print("@@" + json.dumps(list(out.values())))
 
 def model_texts() -> dict[str, Any]:
     """Anweisungen und Beispiele für das Sprachmodell, die der Mac auch ohne Server braucht. Sie stehen nur in server/nvai."""
-    from nvai import minimax_prompt, prompt_targets, wizard
+    from nvai import minimax_prompt, prompt_targets, studio, wizard
     return {"outline": {"system": prompt_targets.SYSTEM["outline"], "boat": wizard._BOAT, "lamp": wizard._LAMP},
             "storyboard": {"system": prompt_targets.SYSTEM["storyboard"]},
+            "social": {"system": prompt_targets.SYSTEM["social"], "translate": prompt_targets.SYSTEM["social_translate"],
+                       "langs": studio.SOCIAL_LANGS, "example": {k: list(v) for k, v in studio.SOCIAL_EXAMPLE.items()}},
             "words": {name: sorted(words) for name, words in minimax_prompt._WORDS.items()}}
 
 

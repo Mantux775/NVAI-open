@@ -98,9 +98,13 @@ function measure(buf: AudioBuffer) {
 /** Zeichen je Sekunde, ab denen der Text kaum ganz gelesen sein kann (ruhig gelesen sind es 11 bis 16) */
 const TOO_FAST: Record<string, number> = { zh: 8, ja: 12, ko: 13 }
 
+/** Ab diesem Anteil angestoßener Messwerte gilt die Aufnahme als übersteuert. Der Browser regelt den Pegel selbst und hebt die ersten Wörter
+ *  um rund 12 dB: dabei stoßen einzelne Spitzen an (gemessen 22 von 420 000), ohne dass es verzerrt (seit 1.12.4, vorher ab 20 Stück) */
+const CLIPPED_SHARE = 0.0005
+
 /** Was an der Aufnahme zu verbessern wäre; leer = gut */
 function advice(m: ReturnType<typeof measure>, said: string, lang: string): string {
-  if (m.clipped > 20) return t('Übersteuert: Geh etwas weiter weg oder stell das Mikrofon leiser.', 'Too loud, it distorts: move back a little or turn the microphone down.')
+  if (m.clipped > Math.max(20, m.samples.length * CLIPPED_SHARE)) return t('Übersteuert: Geh etwas weiter weg oder stell das Mikrofon leiser.', 'Too loud, it distorts: move back a little or turn the microphone down.')
   if (m.loud < -40) return t('Sehr leise: Geh näher ans Mikrofon.', 'Very quiet: move closer to the microphone.')
   if (m.loud - m.noise < 16) return t('Im Hintergrund ist es laut, das hört man später in der Stimme.', 'There is a lot of background noise, you will hear it in the voice later.')
   if (said.length / m.secs > (TOO_FAST[lang] ?? 21)) return t('Das ging schnell: Hast du den Text ganz gelesen? Nur dann bleibt deine Sprechweise erhalten.', 'That was quick: did you read the whole text? Only then is your way of speaking kept.')

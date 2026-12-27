@@ -183,8 +183,8 @@ private struct ProjectCardEditor: View {
         Picker(t("Sprache", "Language"), selection: Binding(get: { card.language.isEmpty ? "auto" : card.language }, set: { update(["language": .string($0)]) })) {
             ForEach(SpeechForm.languageNames, id: \.id) { Text($0.label).tag($0.id) }
         }
-        Text(t("Sprecher-Szenen wählen die Figur unter „Stimme“. Eine Videoszene mit „Ton aus Sprecher-Szene“ spricht deren Satz mit den Lippen.",
-               "Voice scenes choose the character under “Voice”. A video scene with “Sound from voice scene” speaks that line with its lips."))
+        Text(t("Sprecher-Szenen wählen die Figur unter „Stimme“. Wählst du ihren Satz in einer Videoszene unter „Was im Bild gesprochen wird“, sprechen ihn dort die Lippen mit.",
+               "Voice scenes choose the character under “Voice”. Choose their line in a video scene under “What is spoken in the picture”, and the lips there speak it."))
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }

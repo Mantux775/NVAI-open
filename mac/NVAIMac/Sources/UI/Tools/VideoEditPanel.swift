@@ -31,7 +31,7 @@ struct VideoEditPanel<Slot: View>: View {
     }
 
     var body: some View {
-        let x = VideoTools.place(), e = now, long = VideoTools.tooLong(e.mode, clip)
+        let x = VideoTools.place(), e = now, long = VideoTools.tooFast(clip) ?? VideoTools.tooLong(e.mode, clip)
         VStack(alignment: .leading, spacing: 8) {
             FlowWrap(spacing: 6) {
                 ForEach(VideoTools.EditMode.allCases) { m in FlowToggle(label: m.label, on: edit.mode == m, help: m.hint) { change { $0.mode = m } } }

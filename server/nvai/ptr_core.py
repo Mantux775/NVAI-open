@@ -63,17 +63,43 @@ def product_mask(ref, tol=0.09):
     wgt = np.float32([0.35, 1.0, 1.0])       # brightness counts less: a grey shadow on the table is not the product
     if np.median(np.linalg.norm((border - bg) * wgt, axis=1)) > 4.0:
         return np.ones((h, w), np.float32)
-    m = (np.linalg.norm((lab - bg) * wgt, axis=2) > tol * 100.0).astype(np.uint8)
+    far = np.linalg.norm((lab - bg) * wgt, axis=2)
     k = max(3, round(0.006 * max(h, w))) | 1
-    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((k, k), np.uint8))
-    n, lab, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
-    if n <= 1:
-        return np.ones((h, w), np.float32)
-    m = (lab == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))).astype(np.uint8)
-    ff = cv2.copyMakeBorder(m, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
-    cv2.floodFill(ff, None, (0, 0), 2)
-    m[ff[1:-1, 1:-1] == 0] = 1          # holes inside the product
-    if m.mean() > 0.97:
+
+    def largest(limit):
+        m = cv2.morphologyEx((far > limit).astype(np.uint8), cv2.MORPH_OPEN, np.ones((k, k), np.uint8))
+        n, parts, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+        if n <= 1:
+            return np.zeros((h, w), np.uint8), 0.0
+        m = (parts == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))).astype(np.uint8)
+        ff = cv2.copyMakeBorder(m, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
+        cv2.floodFill(ff, None, (0, 0), 2)
+        m[ff[1:-1, 1:-1] == 0] = 1          # holes inside the product
+        return m, float(np.concatenate([m[0], m[-1], m[:, 0], m[:, -1]]).mean())
+    m, at_edge = largest(tol * 100.0)
+    # A light product on a light background: only its dark parts stand out as clearly (of a cream tin on grey the red
+    # lid alone was taken for the product, and nothing was found in the clip). A lower limit counts where it finds a
+    # much larger product that does not run out into the background.
+    for lower in (0.78, 0.6):
+        m2, edge2 = largest(tol * 100.0 * lower)
+        if m2.sum() > 1.3 * m.sum() and edge2 <= at_edge + 0.02 and m2.mean() < 0.9:
+            m, at_edge = m2, edge2
+    # White on white: the product cannot be seen, its print can. Then the print as a whole is what to look for, not its
+    # largest letter: the hull around everything that stands out (specks aside), with room for the inset of render().
+    c = max(3, round(0.02 * max(h, w))) | 1
+    near = cv2.morphologyEx((far > tol * 100.0).astype(np.uint8), cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    joined = cv2.morphologyEx(near, cv2.MORPH_CLOSE, np.ones((c, c), np.uint8))
+    n, parts = cv2.connectedComponents(joined, connectivity=8)
+    much = np.bincount(parts[near > 0], minlength=n).astype(np.float64)
+    much[0] = 0.0
+    ys, xs = np.nonzero((much >= 0.02 * max(much.sum(), 1.0))[parts] & (near > 0))
+    if len(xs) > 200:
+        hull = np.zeros((h, w), np.uint8)
+        cv2.fillConvexPoly(hull, cv2.convexHull(np.stack([xs, ys], 1).astype(np.int32)), 1)
+        hull = _grow(hull, 0.1 * math.sqrt(float(hull.sum()))).astype(np.uint8)
+        if hull.sum() > 3.0 * m.sum() and hull.mean() < 0.9 and at_edge < 0.02:
+            m = hull
+    if not m.any() or m.mean() > 0.97:
         return np.ones((h, w), np.float32)
     return m.astype(np.float32)
 
@@ -1501,7 +1527,7 @@ def _anchor_follow(frames, trk, log, W=360, ref=None, run=None):
         for ts in (range(a[0] + 1, part[1]), range(a[0] - 1, part[0] - 1, -1)):
             ts = [t for t in ts if dup_of[t] == t]
             cut = next((i for i, t in enumerate(ts) if Hs[t] is None), len(ts))
-            pieces = [ts[i:i + 14] for i in range(0, cut, 14)]
+            pieces = [ts[i:min(i + 14, cut)] for i in range(0, cut, 14)]    # only frames where it was found
             ways.append((part, a, pieces, ts[cut:]))
     first = [(a[1], x) for _, a, pieces, _ in ways for x in pieces]
     done = iter(side(lambda job: chain(job[0], job[1]), first))
@@ -1994,11 +2020,11 @@ def _finish(Hs, conf, ref, parts, smooth, min_confidence, frame_shape, track_mas
 
 
 # ------------------------------------------------------------------------------------------------ putting the print back
-def _pictures(img, prt, dif, thr, size):
+def _pictures(img, prt, dif, thr, size, inside):
     """Where the print is a picture and not lettering in one ink: a drawing, a photo, a seal, wide and of several tones.
     All of it is print there, its dark tones on a dark box too (taken for the box's own surface they turned a brown
     bird green). prt: the print of one polarity, dif: distance of every pixel to the reference's surface (Lab), thr: from
-    where on it counts as print. Returns how much picture every pixel holds (0..1) or None."""
+    where on it counts as print, inside: the label. Returns how much picture every pixel holds (0..1) or None."""
     def disc(r):
         return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
     r1, r2 = max(1, round(0.012 * size)), max(2, round(0.02 * size))
@@ -2012,7 +2038,51 @@ def _pictures(img, prt, dif, thr, size):
             tones[k] = np.linalg.norm(np.percentile(v, 90, axis=0) - np.percentile(v, 10, axis=0)) > 25.0
     if not tones.any():
         return None
-    return (_grow(tones[lab], r1) * np.clip((dif - thr) / thr, 0.0, 1.0)).astype(np.float32)
+    region = _grow(tones[lab], r1)
+    # A drawing wider than the window that takes letters away is surface in its own middle: of three cookies on a tin
+    # only the rims counted as print, their golden middles stayed behind as a pale veil. What such a drawing encloses
+    # and what has another colour than the label around it is the drawing, too.
+    shut = cv2.morphologyEx(prt, cv2.MORPH_CLOSE, disc(r1))
+    n_s, lab_s = cv2.connectedComponents(shut, connectivity=8)
+    mine = np.zeros(n_s, bool)
+    mine[np.unique(lab_s[tones[lab]])] = True
+    mine[0] = False
+    outline = mine[lab_s].astype(np.uint8)
+    n_h, lab_h = cv2.connectedComponents(1 - outline, connectivity=4)
+    edge = np.unique(np.concatenate([lab_h[0], lab_h[-1], lab_h[:, 0], lab_h[:, -1]]))
+    held = (outline == 0) & ~np.isin(lab_h, edge)
+    if held.any():
+        clean = inside & (_grow(held | (prt > 0), r1) == 0)
+        if clean.sum() > 100:
+            far = np.linalg.norm(colours - _lab(_fill(img, clean, max(2.0, 0.025 * size))), axis=2)
+            more = cv2.morphologyEx((held & (far > 2.0 * thr)).astype(np.uint8), cv2.MORPH_OPEN, disc(r2)) > 0
+            if more.any():
+                far = far * inside
+                _, lab_d = cv2.connectedComponents((far > thr).astype(np.uint8), connectivity=8)
+                region |= np.isin(lab_d, np.setdiff1d(lab_d[more], [0]))
+                dif = np.where(_grow(region, r2), far, dif)
+    return (region * np.clip((dif - thr) / thr, 0.0, 1.0)).astype(np.float32)
+
+
+def _picture_light(plate, refw, sr_w, picture, scw):
+    """The light a drawing on the label stands in, per colour channel, as a factor on what the label's surface shows
+    (golden cookies out of a neutral packshot lay pale and greenish on a tin in candlelight). The clip's surface alone
+    does not tell: a model often draws it in another shade. Light is what the clip's surface and its own drawing have in
+    common, each against the reference: the smaller change of the two, none where they disagree. Returns three
+    factors or None (a dark surface says nothing about colours)."""
+    Q, (Lw, Lh), M, bgM = plate[:4]
+    A = Q @ np.diag([1.0 / scw, 1.0 / scw, 1.0])
+    m = cv2.warpPerspective(picture, A, (Lw, Lh), flags=cv2.INTER_LINEAR) > 0.95
+    if m.sum() < 100:
+        return None
+    real, ground = (np.maximum(cv2.warpPerspective(x, A, (Lw, Lh), flags=cv2.INTER_LINEAR)[m].mean(0), 1e-3)
+                    for x in (refw, sr_w))
+    if ground.min() < 0.25:
+        return None
+    of_ground, of_drawing = bgM[m].mean(0) / ground, M[m].mean(0) / real
+    a, b = of_ground - 1.0, of_drawing - 1.0
+    light = 1.0 + np.where(a * b <= 0, 0.0, np.where(np.abs(a) < np.abs(b), a, b))
+    return (light / np.maximum(of_ground, 1e-3)).astype(np.float32)
 
 
 def _shades(img, prt, dif, half):
@@ -2762,7 +2832,7 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
     p95 = float(np.percentile(dif0[mw > 0], 95)) if (mw > 0).any() else 30.0
     # threshold from the reference's own contrast (a soft reference has faint small print)
     thr_w = float(np.clip(0.3 * p95, 5.0, 10.0))
-    prt_w = ((dif0 > thr_w) & (mw > 0)).astype(np.uint8)
+    looks = dif0 > thr_w                            # looks like print, beyond the area's edge as well
     # one polarity: ink on glass is darker than its surface; a highlight in the reference's glass is lighter and is
     # not print (unless strongly coloured, like a blue line). Light print on a dark box: the other way round.
     lab_w, lab_s = _lab(refw), _lab(wide)
@@ -2772,10 +2842,11 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
     if strong.sum() > 50:
         light_share = float((dl[strong] > 0).mean())
         if light_share < 0.25:
-            prt_w &= ((dl < 0) | (chroma > 32)).astype(np.uint8)
+            looks &= (dl < 0) | (chroma > 32)
         elif light_share > 0.75:
-            prt_w &= ((dl > 0) | (chroma > 32)).astype(np.uint8)
-    picture = _pictures(refw, prt_w, dif0 * (mw > 0), thr_w, szw)
+            looks &= (dl > 0) | (chroma > 32)
+    prt_w = (looks & (mw > 0)).astype(np.uint8)
+    picture = _pictures(refw, prt_w, dif0 * (mw > 0), thr_w, szw, mw > 0)
     alone = prt_w if picture is None else prt_w * (picture == 0).astype(np.uint8)
     shade = _shades(refw, alone, dif0, cv2.distanceTransform(alone, cv2.DIST_L2, 3))
     if shade.any():
@@ -2812,12 +2883,20 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
         weight = np.bincount(lab_b[on], fade[on], minlength=n_b) / np.maximum(np.bincount(lab_b[on], minlength=n_b), 1)
         faded = weight < 0.6
         faded[0] = False
-        if faded.any():
-            off = faded[lab_b]
+        # A line that the area's edge cuts through counts as a whole (the frame on a tin: taken out of the clip all
+        # around, it came back in pieces, two corners were missing).
+        n_l, lab_l = cv2.connectedComponents((looks & _grow(mw, 2.0 * BEYOND * szw)).astype(np.uint8), connectivity=8)
+        there = np.maximum(np.bincount(lab_l.ravel(), minlength=n_l), 1)
+        cut = (np.bincount(lab_l[mw <= 0], minlength=n_l) > 0.02 * there) & \
+            (np.bincount(lab_l.ravel(), (fade * (mw > 0)).ravel(), minlength=n_l) < 0.85 * there)
+        cut[0] = False
+        cut = cut[lab_l] & on
+        if faded.any() or cut.any():
+            off = faded[lab_b] | _grow(cut, 0.01 * szw + 1) & ((prt_w == 0) | cut)
             block_w, prt_w = np.where(off, 0, block_w).astype(np.uint8), np.where(off, 0, prt_w).astype(np.uint8)
             cover_w = np.where(_grow(off, 0.01 * szw + 2) & (block_w == 0), 0.0, cover_w).astype(np.float32)
     maps_a = np.ascontiguousarray(sr_w, np.float32)
-    maps_b = np.ascontiguousarray(np.dstack([cover_w, block_w, prt_w]), np.float32)
+    maps_b = np.ascontiguousarray(np.dstack([cover_w, block_w, prt_w] + ([] if picture is None else [picture])), np.float32)
     maps = [(maps_a, maps_b)]                       # half, quarter ... for small labels (thin strokes flicker without)
     while min(maps[-1][0].shape[:2]) > 64:
         maps.append(tuple(cv2.pyrDown(x) for x in maps[-1]))
@@ -2884,6 +2963,7 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
         mb = cv2.resize(cv2.warpPerspective(lvl_b, Ml, (rw * ss, rh * ss), flags=cv2.INTER_LINEAR, borderValue=0),
                         (rw, rh), interpolation=cv2.INTER_AREA)
         cover, block, prt = mb[..., 0], (mb[..., 1] > 0.5).astype(np.uint8), (mb[..., 2] > 0.5).astype(np.uint8)
+        drawn = mb[..., 3:] if mb.shape[2] > 3 else None
         ink_col = None
         if ink_col_w is not None:
             ink_col = cv2.resize(cv2.warpPerspective(ink_col_w, Mw, (rw * ss, rh * ss), flags=cv2.INTER_NEAREST,
@@ -3046,7 +3126,11 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
             if not light_print:                     # where the clip's product is darker, its ink is darker as well
                 wide_s = max(2.0, 0.08 * size)
                 shade = _masked_blur(sf @ lum, inside, wide_s) / np.maximum(_masked_blur(sr @ lum, inside, wide_s), 0.05)
-                ink_ref = ink_ref * np.clip(shade, 0.55, 1.0)[..., None]
+                shade = np.clip(shade, 0.55, 1.0)[..., None]
+                if drawn is not None and plate is not None and plate[7] is not None:
+                    tint = _masked_blur(sf, inside, wide_s) / np.maximum(_masked_blur(sr, inside, wide_s), 0.05) * plate[7]
+                    shade = shade + drawn * (np.clip(tint, 0.35, 1.3) - shade)
+                ink_ref = ink_ref * shade
             relit = cover * ink_ref * k_now + (1 - cover) * sf
         relit = np.clip(relit, 0, 1)
         if debug is not None and t in debug.get("maps_for", ()):
@@ -3151,6 +3235,8 @@ def render(frames, ref_img, trk, restore_mask=None, occluders=None, strength=1.0
             if area == "label":
                 plate = _shot_plate(fget, trk, part, restore_mask, region_quad, block_w, scw, stroke_ref, light_print,
                                     ramp, dup_of, ref_gray, side)
+                if plate is not None:
+                    plate += (None if picture is None or light_print else _picture_light(plate, refw, sr_w, picture, scw),)
             if plate is not None and plate[5]:
                 line = "the clip already draws the print right, left as it is"
                 uniq = []

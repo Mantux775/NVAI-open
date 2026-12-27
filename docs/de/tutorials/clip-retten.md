@@ -75,8 +75,8 @@ Manchmal ist ein Clip richtig schön, die Bewegung, das Licht, alles, und nur da
 2. Hat die Szene eine Charakterkarte, liegt das richtige Gesicht schon da. Sonst zieh ein Foto der Person in das Feld.
 3. Klick auf **☺ Gesicht nachrechnen**. Nach gut zwei Minuten ist ein neuer Take da, in dem nur das Gesicht neu ist.
 
-Ab Version 1.12.4 können es vier Minuten werden, wenn die Kamera näher kommt, denn das Gesicht wird dann an mehreren Stellen gezeichnet. Und
-blinzelt der Clip, blinzelt er danach immer noch.
+Kommt die Kamera näher, können es vier Minuten werden, denn das Gesicht wird dann an mehreren Stellen gezeichnet. Und blinzelt der Clip, blinzelt
+er danach immer noch.
 
 Übrigens: In der besten Qualität (**Optionen → DFR**) werden so kleine Gesichter oft gleich klarer.
 

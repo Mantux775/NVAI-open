@@ -171,6 +171,10 @@ extension StudioCommands {
         let i = try p.characterIndex(a.string("id") ?? "")
         if a.truthy("asset_id") {
             let role = a.truthy("role") ? a.string("role") ?? "main" : "main", id = a.string("asset_id") ?? ""
+            if let have = p.characters[i].images.first(where: { $0.assetID == id && $0.role == role }) {  // liegt schon da: nicht doppelt
+                if !a.has("chosen") || a.truthy("chosen") { p.characters[i].choose(have.id) }
+                return .object(["image_id": .string(have.id)])
+            }
             guard role == "sheet" || CardPrompts.role(p.characters[i].kind, role) != nil else {
                 throw StudioError(t("Ansicht \(role) gibt es bei dieser Art nicht.", "No view \(role) for this kind."))
             }
@@ -182,8 +186,9 @@ extension StudioCommands {
             p.characters[i].choose(made.id, onlyIfNone: true)
             return .object(["image_id": .string(made.id)])
         }
-        let wanted = a.string("image_id") ?? ""
-        guard let img = p.characters[i].images.first(where: { $0.id == wanted }) else {
+        // image_id darf auch die Asset-ID des Bilds sein, so kennen es Agenten und das Auswahlfenster
+        let wanted = a.string("image_id") ?? "", all = p.characters[i].images
+        guard let img = all.last(where: { !wanted.isEmpty && $0.assetID == wanted }) ?? all.first(where: { $0.id == wanted }) else {
             throw StudioError(t("Unbekanntes Bild: \(wanted)", "Unknown image: \(wanted)"), notFound: true)
         }
         if a.truthy("delete") {

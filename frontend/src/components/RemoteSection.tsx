@@ -124,8 +124,8 @@ export function RemoteSection({ version, downloads }: { version: number; downloa
                     'Every provider has its own rules. Read them before you rent: how often a server may start, what is forbidden and what a stopped one costs.')}</li>
                   <li>{t('Trooper.AI zum Beispiel sperrt einen Server zwölf Stunden lang, wenn er in drei Stunden dreimal eingefroren und wieder gestartet wird, und verbietet Port-Scans. NVAI-open friert deshalb nie ein und bietet es auch nicht an; anhalten kannst du ihn von hier.',
                     'Trooper.AI, for example, blocks a server for twelve hours when it is frozen and started again three times within three hours, and it forbids port scans. That is why NVAI-open never freezes a server and does not offer it either; you can stop it from here.')}</li>
-                  <li>{t('Der Server kostet, solange er läuft, auch wenn nichts rechnet. NVAI-open erinnert dich daran; anhalten und kündigen geht beim Anbieter.',
-                    'The server costs money as long as it runs, even when nothing computes. NVAI-open reminds you of it; you stop and cancel it at the provider.')}</li>
+                  <li>{t('Der Server kostet, solange er läuft, auch wenn nichts rechnet. NVAI-open erinnert dich daran. Kündigen kannst du ihn nur beim Anbieter, anhalten dort auch.',
+                    'The server costs money as long as it runs, even when nothing computes. NVAI-open reminds you of it. You can only cancel it at the provider, and stop it there too.')}</li>
                 </ul>
               </details>
               {!have || adding

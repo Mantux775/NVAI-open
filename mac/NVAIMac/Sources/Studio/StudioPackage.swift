@@ -31,7 +31,9 @@ enum StudioPackage {
             // was ein Wechsel des Wegs aus der Szene nahm, das Quellbild einer Fassung in anderem Format und die nicht
             // gewählten Startbilder: Projekte aus NVAI-open für Windows bringen sie mit (seit 1.11.0)
             for key in ["image_asset_id", "end_image_asset_id", "guide_asset_id"] { add(s.params["way_kept"]?[key]) }
-            add(s.params["reframe"]?["source"])
+            for v in [s.params["reframe"], s.params["reframe"]?["end"]] { add(v?["source"]) }
+            // bis zum Ende des Schärfens gilt der Ausschnitt selbst
+            if StudioReframe.isOpen(s) { for v in [s.params["reframe"], s.params["reframe"]?["end"]] { add(v?["strip"]) } }
             addAll(s.extra["start_made"])
             addAll(s.extra["start_run"]?["variants"])
         }

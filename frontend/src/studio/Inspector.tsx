@@ -47,7 +47,7 @@ import { ErrorText } from '../components/ErrorText'
 import { t } from '../i18n'
 import { assetFacts, assetLabel, mediaKind } from './Bin'
 import { clipFacts, clipFactsTitle } from './clipInfo'
-import { SCALE_MAX, SCALE_MIN, clipEnd, clipLength, clipScaleAt, clipSpeed, decimal, frameTicks, keyTime, mediaAt, sec, snapFrame, tracksOf, trackOrHighest } from './time'
+import { SCALE_MAX, SCALE_MIN, brief, clipEnd, clipLength, clipScaleAt, clipSpeed, decimal, frameTicks, keyTime, mediaAt, sec, snapFrame, tracksOf, trackOrHighest } from './time'
 import { ASSET_MIME, selIds, TRANSITION_LABEL, type Selection } from './Timelines'
 import { startImageUse } from '../videoStart'
 import { Section } from './Section'
@@ -140,7 +140,7 @@ const MARKER_HINT: Record<StudioMarkerKind, string> = {
 /** Textfeld, das beim Verlassen oder mit Enter übernimmt. */
 function sceneName(p: StudioProject, id?: string | null): string {
   const s = p.scenes.find((x) => x.id === id)
-  return s ? s.title || s.prompt.slice(0, 40) || s.id : '?'
+  return s ? s.title || brief(s.prompt) || s.id : '?'
 }
 
 /** Zahl in Sekunden (Komma oder Punkt nach Sprache, beides wird gelesen), intern Ticks. Mit `p` rastet der Wert aufs
@@ -463,6 +463,8 @@ function SceneProps({ p, s, models, active, onCommand, onGenerate, onShowModels,
         <SceneTakes p={p} s={s} attention={state.key === 'choose'} onPick={pickTake}
           onExtend={s.lane === 'video' && s.kind === 'image' && flow?.onExtend ? (id) => flow.onExtend!(s.id, id) : undefined}
           onCheck={async () => { await api.studioCheckTakes(p.id) }} />
+        {/* Videoszenen zeigen ihn beim Startbild; Bildszenen haben keins, ihr Ausschnitt ist der Take (seit 1.12.4) */}
+        {s.lane === 'video' && s.kind === 'image' && s.params?.reframe && <Reframe p={p} s={s} />}
       </div>
       {/* Seltener Gebrauchtes zugeklappt, je mit einer Zeile Stand (Nutzer 3.12.2026); was man öffnet, bleibt offen */}
       {refsGroup && (
@@ -631,7 +633,7 @@ function WaySlots({ p, s, way, model, models, active, update, flow, startEta, ea
             <span>{t('Anschluss an', 'Chain to')}</span>
             <select value={s.chain_from ?? ''} onChange={(e) => e.target.value && update({ chain_from: e.target.value })}>
               {options.map((x) => (
-                <option key={x.id} value={x.id}>{sceneNum(p, x.id)} · {x.title || x.prompt.slice(0, 40) || x.id}</option>
+                <option key={x.id} value={x.id}>{sceneNum(p, x.id)} · {x.title || brief(x.prompt) || x.id}</option>
               ))}
             </select>
           </label>
@@ -706,7 +708,7 @@ function WaySlots({ p, s, way, model, models, active, update, flow, startEta, ea
 /** Gesicht nachrechnen (seit 28.11.2026, face_fix.py), zwei Wege:
  *  - aus dem Foto: ein Originalfoto der Person (gemerkt an der Szene, sonst die erste Referenz), dann ein neuer Take,
  *    dessen Gesicht aus dem Foto kommt; im Video in jedem Bild auf den laufenden Kopf gelegt. Bei kleinen oder
- *    abweichenden Gesichtern (unter ~150 px fehlten die Pupillen); Mund und Lider stehen danach.
+ *    abweichenden Gesichtern (unter ~150 px fehlten die Pupillen); der Mund steht danach (die Lider sind seit 1.12.4 die des Clips).
  *  - mit Ton (seit 1.8.7): LTX-2.5 zeichnet den Mund in einem Ausschnitt des Gesichts neu, der Ton des Takes führt die
  *    Lippen; ohne Foto, auch für Takes mit Sprechen. Bereich auto = ab 150 px der Mund, darunter das ganze Gesicht. */
 function SceneFaceFix({ p, s, models, busy, update }: {
@@ -745,7 +747,7 @@ function SceneFaceFix({ p, s, models, busy, update }: {
       <div className="flow-seg" role="group" aria-label={t('Weg', 'Path')}>
         <button type="button" aria-pressed={method === 'photo'} disabled={talking}
           title={talking ? t('Ein sprechendes Foto geht nur mit Ton: aus dem Foto stünden die Lippen.', 'A talking photo only works with sound: from the photo the lips would stand still.')
-            : t('Das Gesicht kommt neu aus dem Originalfoto (FLUX 3). Für kleine Gesichter und Gesichter, die vom Foto abweichen; Mund und Lider bewegen sich danach nicht.', 'The face is redrawn from the original photo (FLUX 3). For small faces and faces that drift from the photo; the mouth and eyelids no longer move afterwards.')}
+            : t('Das Gesicht kommt neu aus dem Originalfoto (FLUX 3). Für kleine Gesichter und Gesichter, die vom Foto abweichen; der Mund bewegt sich danach nicht.', 'The face is redrawn from the original photo (FLUX 3). For small faces and faces that drift from the photo; the mouth no longer moves afterwards.')}
           onClick={() => update({ params: { face_method: 'photo' } })}>
           {t('Aus dem Foto', 'From the photo')}
         </button>
@@ -780,14 +782,14 @@ function SceneFaceFix({ p, s, models, busy, update }: {
       <div className="flow-row">
         <button type="button" className="btn small" disabled={busy || sending || unclear || (method === 'photo' ? !ref : !ltx)} onClick={run}
           title={unclear ? t('Mehrere Personen im Bild: erst wählen, welches Gesicht gemeint ist.', 'Several people in the picture: first choose which face is meant.') : method === 'photo'
-            ? t('Das Gesicht im gewählten Take kommt neu aus dem Foto (FLUX 3), im Video auf jedes Bild gelegt. Für kleine Gesichter (Pupillen fehlen) und Gesichter, die vom Foto abweichen. Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht. Neuer Take, der alte bleibt.',
-              'The face in the chosen take is redrawn from the photo (FLUX 3), in a video placed on every frame. For small faces (missing pupils) and faces that drift from the photo. Only for clips without speech: the mouth and eyelids no longer move afterwards. A new take; the old one stays.')
+            ? t('Das Gesicht im gewählten Take kommt neu aus dem Foto (FLUX 3), im Video auf jedes Bild gelegt. Für kleine Gesichter (Pupillen fehlen) und Gesichter, die vom Foto abweichen. Nur für Clips ohne Sprechen: der Mund bewegt sich danach nicht. Neuer Take, der alte bleibt.',
+              'The face in the chosen take is redrawn from the photo (FLUX 3), in a video placed on every frame. For small faces (missing pupils) and faces that drift from the photo. Only for clips without speech: the mouth no longer moves afterwards. A new take; the old one stays.')
             : t('LTX-2.5 zeichnet den Mund des gewählten Takes nach seinem Ton neu. Neuer Take, der alte bleibt: beide vergleichen. Stimmt etwas nicht, noch einmal: Jeder Lauf wird anders.',
               'LTX-2.5 redraws the mouth of the chosen take to its sound. A new take, the old one stays: compare both. If something is off, run it again: every run turns out differently.')}>
           ☺ {method === 'photo' ? t('Gesicht nachrechnen', 'Recompute face') : t('Mit Ton nachrechnen', 'Recompute with sound')}
         </button>
         <span className="muted small">{method === 'photo'
-          ? t('Bild rund 1 min, Video rund 2 min', 'Image about 1 min, video about 2 min')
+          ? t('Bild rund 1 min, Video 2 bis 5 min', 'Image about 1 min, video 2 to 5 min')
           : t('5 s Video rund 2,5 min', '5 s of video about 2.5 min')}</span>
       </div>
       {error && <p className="warn-text small">{error}</p>}
@@ -1128,11 +1130,11 @@ function VoiceProps({ p, s, models, update }: {
           <select value={params.voice_from ?? ''} onChange={(e) => update({ params: { voice_from: e.target.value || null } })}>
             <PickFirst show={voice.open} />
             {others.map((x) => (
-              <option key={x.id} value={x.id}>{x.title || x.prompt.slice(0, 40) || x.id}</option>
+              <option key={x.id} value={x.id}>{x.title || brief(x.prompt) || x.id}</option>
             ))}
           </select>
-          <span className="small">{t('Deren gewählter Take ist die Vorlage; ohne Take wird sie zuerst erzeugt.',
-            'Its chosen take is the reference; without a take it is generated first.')}</span>
+          <span className="small">{t('Vorlage ist die Aufnahme, aus der sie spricht, sonst ihr gewählter Take; ohne Take wird sie zuerst erzeugt.',
+            'The reference is the recording it speaks from, otherwise its chosen take; without a take it is generated first.')}</span>
         </label>
       )}
       {(source === 'record' || source === 'asset') && (
@@ -1542,7 +1544,7 @@ function SceneStructure({ p, s, models, model, update, flow, onShowModels }: {
 function Reframe({ p, s }: { p: StudioProject; s: StudioScene }) {
   const info = (s.params?.reframe ?? {}) as {
     source?: string; box?: number[]; size?: number[]; axis?: string; center?: number | null
-    cut?: { start?: boolean; end?: boolean; faces_outside?: boolean }; sharp?: string | null; unsharp?: string; error?: string
+    cut?: { start?: boolean; end?: boolean; faces_outside?: boolean }; sharp?: string | null; unsharp?: string; job?: string; error?: string
     end?: { unsharp?: string; cut?: { start?: boolean; end?: boolean; faces_outside?: boolean } }
   }
   const [pos, setPos] = useState(Math.round((info.center ?? 0.5) * 100))
@@ -1590,7 +1592,7 @@ function Reframe({ p, s }: { p: StudioProject; s: StudioScene }) {
       )}
       <div className="st-start-actions">
         <button className="btn small" disabled={busy || span <= 0} onClick={() => { void apply(pos / 100) }}
-          title={t('Schneidet an dieser Stelle neu, schärft mit SeedVR2 und setzt das Ergebnis als Startbild ein',
+          title={s.kind === 'image' ? undefined : t('Schneidet an dieser Stelle neu, schärft mit SeedVR2 und setzt das Ergebnis als Startbild ein',
             'Cuts again at this place, sharpens with SeedVR2 and sets the result as the start image')}>
           {busy ? t('Schneidet …', 'Cutting …') : t('Hier neu schneiden', 'Cut here')}
         </button>
@@ -1601,7 +1603,7 @@ function Reframe({ p, s }: { p: StudioProject; s: StudioScene }) {
         </button>
       </div>
       {info.unsharp || info.end?.unsharp ? <span className="warn-text small">{info.unsharp ?? info.end?.unsharp}</span>
-        : !info.sharp && <span className="small muted">{t('Wird mit SeedVR2 geschärft …', 'Being sharpened with SeedVR2 …')}</span>}
+        : info.job && !info.sharp && <span className="small muted">{t('Wird mit SeedVR2 geschärft …', 'Being sharpened with SeedVR2 …')}</span>}
       {(cut.start || cut.end) && (
         <span className="warn-text small">
           {t('Am Rand des Ausschnitts liegt viel Bild: Prüfe, ob das Motiv ganz drin ist. Angeschnittenes erfindet das Videomodell, sobald es ins Bild kommt.',
@@ -2043,7 +2045,7 @@ function SceneSpeech({ p, s, model, models, update }: {
           <optgroup label={t('Sprecher-Szenen', 'Voice scenes')}>
             {voices.map((x) => (
               <option key={x.id} value={`scene:${x.id}`}>
-                {(x.title || x.prompt.slice(0, 40) || x.id) + (nameOf(x.params?.character) ? ` (${nameOf(x.params?.character)})` : '')}
+                {(x.title || brief(x.prompt) || x.id) + (nameOf(x.params?.character) ? ` (${nameOf(x.params?.character)})` : '')}
               </option>
             ))}
           </optgroup>
@@ -2325,7 +2327,7 @@ function ClipProps({ p, c, onCommand, onSelect, onSpeed, playhead, onPlayhead }:
       <p className="muted small st-clip-source">{p.assets[c.asset_id]?.prompt || p.assets[c.asset_id]?.name || c.asset_id}</p>
       {scene && (
         <button className="link-btn small" onClick={() => onSelect({ type: 'scene', id: scene.id })}>
-          {t('aus Szene', 'from scene')}: {scene.title || scene.prompt.slice(0, 40)}
+          {t('aus Szene', 'from scene')}: {scene.title || brief(scene.prompt)}
         </button>
       )}
       <div className="st-grid2">
@@ -2525,7 +2527,7 @@ function MarkerProps({ p, m, onCommand }: { p: StudioProject; m: StudioMarker; o
       <select value={m.params.scene_id ?? ''} onChange={(e) => update({ params: { scene_id: e.target.value || null } })}>
         <option value="">{t('— wählen —', '— choose —')}</option>
         {p.scenes.filter((s) => lanes.includes(s.lane)).map((s) => (
-          <option key={s.id} value={s.id}>{s.title || s.prompt.slice(0, 40) || s.id}</option>
+          <option key={s.id} value={s.id}>{s.title || brief(s.prompt) || s.id}</option>
         ))}
       </select>
     </label>

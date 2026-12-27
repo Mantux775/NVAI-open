@@ -536,12 +536,12 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('Kleidung oder Haltung im fertigen Clip', 'Clothes or posture in a finished clip'),
       text: t(
-        '„⇄ Im Video tauschen“: FLUX 3 ändert das erste Bild, LTX-2.5 folgt den Posen des Originals. Gemessen: gelbe '
-          + 'Regenjacke statt Pullover, Kopfdrehung, Schritt und Schwenk blieben, Ton auch (3 s in 177 s); Winken als '
-          + 'neue Haltung in 96 s. Nur die Änderung beschreiben, ein englischer Satz.',
-        '“⇄ Swap in the video”: FLUX 3 changes the first frame, LTX-2.5 follows the poses of the original. Measured: a '
-          + 'yellow raincoat instead of a sweater, head turn, step and pan stayed, so did the sound (3 s in 177 s); '
-          + 'waving as a new posture in 96 s. Describe only the change, one English sentence.',
+        '„⇄ Im Video tauschen“ → „Aussehen ändern“ rechnet nur neu, was sich ändert: Raum, Kamera und Gesicht bleiben '
+          + 'die aus deinem Clip. Gemessen: gelbe Regenjacke statt Pullover, 3 s in 196 s; Weihnachtspulli in 1080p, '
+          + '5 s in 466 s. Winken als neue Haltung: 96 s. Nur die Änderung beschreiben, ein englischer Satz.',
+        '“⇄ Swap in the video” → “Change the look” recomputes only what changes: room, camera and face stay those of '
+          + 'your clip. Measured: a yellow raincoat instead of a sweater, 3 s in 196 s; a Christmas sweater in 1080p, '
+          + '5 s in 466 s. Waving as a new posture: 96 s. Describe only the change, one English sentence.',
       ),
     },
     {
@@ -632,11 +632,13 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
         'Kommt die Hand erst im Clip dazu, erfindet das Modell eine fremde. Besser liegt die eigene Hand der Figur schon '
           + 'im Startbild auf dem Keks (FLUX 3: das Bild und die Charakterkarte als Referenzen). Danach jeden Schritt der '
           + 'Reihe nach beschreiben, ohne Endbild, denn das ließ den Dampf stehen. Drei oder vier Takes rechnen und die '
-          + 'Dinge zählen: Einer von drei Entwürfen hatte die richtige Zahl.',
+          + 'Dinge zählen: Einer von drei Entwürfen hatte die richtige Zahl. LTX-2.5 dreht das Ding dabei gern in den Fingern; '
+          + 'MiniMax H3 hielt Hand und Keks im ersten Versuch in Form (nur, wo deine Lizenz es erlaubt).',
         'If the hand only comes in during the clip, the model invents a stranger’s. Better: the character’s own hand '
           + 'is already on the cookie in the start image (FLUX 3: the picture and the character card as references). '
           + 'Then describe every step in order, without an end image, because that froze the steam. Make three or four '
-          + 'takes and count the things: one of three drafts had the right count.',
+          + 'takes and count the things: one of three drafts had the right count. LTX-2.5 tends to turn the thing between '
+          + 'the fingers; MiniMax H3 kept hand and cookie in shape at the first try (only where your license allows it).',
       ),
     },
     {

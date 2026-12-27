@@ -56,7 +56,7 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `compute_engine` | Read or set what computes images and videos: ComfyUI or stable-diffusion.cpp through CUDA or Vulkan (since 0.5.35), and how much graphics memory the Vulkan engine may use (since 1.9.15) |
 | `ask_user_choice` / `choice_result` | Let the user pick between candidates (start images, takes, drafts, voices) in a window of NVAI-open that also compares them on top of each other, then read the answer (since 1.9.11, see [Letting the user choose](#letting-the-user-choose)) |
 | `free_vram` | Unload ComfyUI and the workers; `restart=True` also ends their processes so the next job starts fresh (since 1.9.11) |
-| `list_models` | Catalog; `kind=` filters, `detailed=true` adds pros, cons and `features` |
+| `list_models` | Catalog; without `kind=` a short overview of everything, with `kind="image"`, `"video"` … the full rows, `detailed=true` adds pros, cons and `features` (recommended and installed models first; rows with `short: true` were cut so that the answer stays readable), `model_id=` returns one model in full |
 | `download_model` / `delete_model` / `set_active_model` | Model management |
 | `add_lora` / `update_lora` | Add a LoRA file from this computer (e.g. one the user trained) and assign it to its models; change the assignment (since 0.5.24) |
 | `generate_image` | Image → file paths |
@@ -75,7 +75,7 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `character_sheet` | A description (and optionally a photo) → character sheets for a video: a large close-up and four full-body views (FLUX 3, 1920 × 1280), the small faces recomputed from the close-up; about 170 s per sheet. Use one sheet per person as `reference_asset_ids` of `minimax-h3-ref2va-int8` (since 1.8.5) |
 | `cast_generate` | Character sheets as cards in a Studio project (since 1.9.0, Generate → Character sheets): one view of a card (character, vehicle, prop, group). Main image first, then each view on its own with the chosen main image as the reference; every image is stored in the card with its prompt and settings, small faces in the front and angled (`three_quarter`) views are recomputed by themselves |
 | `cast_sheet` | Composes one sheet from a card's chosen images without AI, all at about the same size, as a reference for MiniMax H3 (`<Picture 1>`) |
-| `edit_video` | Video → clothes/objects/look changed (`mode="restyle"`), posture changed (`pose_edit`) or the movement performed by another person (`motion`, `image_asset_id`); FLUX 3 rebuilds frame 0, LTX-2.5 recomputes the clip following the original poses (SDPose + Union-Control), sound kept ([VIDEO_SWAP.md](VIDEO_SWAP.md)) |
+| `edit_video` | Video → clothes/objects/look changed (`mode="restyle"`), posture changed (`pose_edit`) or the movement performed by another person (`motion`, `image_asset_id`); FLUX 3 rebuilds frame 0, LTX-2.5 recomputes the clip following the original poses (SDPose + Union-Control), sound kept. `instruction` is only the change in one English sentence: the old clip's description is rewritten to fit it (leave `prompt` empty). With `restyle` only what changes is computed: room, camera and an unchanged face stay the pixels of the original clip (`meta.video_edit.kept`: `parts`, or `reason` when the whole clip was computed) ([VIDEO_SWAP.md](VIDEO_SWAP.md)) |
 | `reference_stills` | Video → stills of the person as reference images (since 1.9.14, CPU only): sharp frames with a clearly visible face, different in time, head turn and framing, the best frontal one first. For MiniMax H3 Reference the look then comes from the video and the motion from the prompt (a guide video, `<Video 1>`, hands over the motion instead); address all stills as the same person |
 | `studio_start_image` | The start image of a Studio video scene like "Generate start image" (since 1.9.1): two variants; the scene's character cards (`params.characters`, `params.cast_views`) go in with their descriptions, painted by the model that keeps most of them: their LoRA in Qwen-Image-2512, or their pictures as references in FLUX 3 (since 1.9.15); the variant with the clean, larger face becomes `params.image_asset_id`, and every variant comes back with its measured face sizes. A scene that goes on in the same room: `params.same_place: true` (since 1.10.1) paints it from the last frame of the scene before (same room, camera and light) and adds only the cards not in it yet; two at 1920 × 1088 took ~100 s instead of ~240 s with eight card pictures (RTX 5060 Ti 16 GB) |
 | `studio_extend_image` | The picture of a Studio scene beyond its edges until it fills the project's format (since 1.11.0): a portrait photo becomes a wide start image, the photo itself stays pixel for pixel (only a picture with a margin of its own, such as paper around a watercolor, is painted anew as a whole: crop it first). `scale`, `x`, `y` place it in the frame, `dry=True` returns the plan and the time |
@@ -124,8 +124,8 @@ again**; call `job_status(job_id, wait_s=600)` until it is done. For long render
 6 minutes, 6 s with a start image up to 25) use `generate_video(..., wait=False)` right away. `progress` counts
 sampling passes, not time, so estimate from the [run times](#run-times).
 
-**Interrupted jobs (since 1.6.0).** LTX-2.5 (both passes, every DFR pass) and Wan 2.2 A14B (each expert) save every
-finished stage as a small safetensors file in `<data>/job_resume/<job_id>/`. A job cut off by a crash, a power cut or a
+**Interrupted jobs (since 1.6.0).** LTX-2.5 (both passes, every DFR pass), Wan 2.2 A14B (each expert) and MiniMax H3 at
+"Best picture" (the first of its two passes, since 1.12.4) save every finished stage as a small safetensors file in `<data>/job_resume/<job_id>/`. A job cut off by a crash, a power cut or a
 restart of NVAI-open comes back from `job_status` with `ok: false`, `resumable: true`, `interrupted: true` and
 `saved_stages`; a job stopped on purpose or failed has `resumable: true` too. Call `resume_job(job_id)` instead of
 submitting a new job: it runs the same job with the same seed and continues after the last saved stage, so the result
@@ -205,7 +205,7 @@ English page (since 1.7.0).
 | A small reaction (a start, a glance) | small and physical, say what does not move; avoid "fright", "flinch", "jerk" | "flinches briefly … jerk back" looked like a sneeze |
 | A recognizable person in video | start image with FLUX 3 from a frontal, sharp reference, face 250 px or more, few extras, an end image or `loop=True`, no extending; most faithful: the real photo outpainted to the video size | face similarity 0.80–1.0 over 5 s with start = end image, 0.29–0.44 with the start image only |
 | Hands in a video with an end image | keep the hands visible in start and end image (at the sides, clasped, holding something); no hands going into pockets during the clip | in a test with real start and end frames (LTX-2.5, 704 × 1280) the hand going into a trouser pocket left the trousers shifted and oddly creased |
-| Somebody takes something, or takes two things one after the other | the person's own hand, already on the object, in the start image (FLUX 3 edit: the picture plus the character card as second reference, `upsample_prompt=False`), no end image; both steps in order, one short sentence each, then what keeps moving; no lead-in; three or four drafts (`draft=True`), count the things, `finalize_video` the best one | a hand that only came in later was a stranger's, and an end image froze the steam; with the hand in the start image one of three drafts (24 fps, DFR, about 70 s each) kept the count (8, 7, 6 cookies), finished in 219 s with clean fingers and living steam; the edit without the upsampler never added a cookie (0 of 4 pictures), with it 2 of 4 had one too many |
+| Somebody takes something, or takes two things one after the other | the person's own hand, already on the object, in the start image (FLUX 3 edit: the picture plus the character card as second reference, `upsample_prompt=False`), no end image; both steps in order, one short sentence each, then what keeps moving; no lead-in; three or four drafts (`draft=True`), count the things, `finalize_video` the best one | a hand that only came in later was a stranger's, and an end image froze the steam; with the hand in the start image one of three drafts (24 fps, DFR, about 70 s each) kept the count (8, 7, 6 cookies), finished in 219 s with clean fingers and living steam; the edit without the upsampler never added a cookie (0 of 4 pictures), with it 2 of 4 had one too many. LTX-2.5 turns the thing between the fingers while lifting it, its surface shimmers: look at every single frame of the grab enlarged. MiniMax H3 ("Best picture", same kind of start image, one try) kept hand and cookies in shape: draft 312 s, final pass 157 s on an RTX 5060 Ti; only where your license allows it |
 | A small face in video (under ~150 px) | closer framing; or a draft, then the final size with the same seed (MiniMax H3 1920 × 1088, on 16 GB up to 7.3 s in one pass with tela and about 3 s in ComfyUI, LTX-2.5 1080p DFR); or `recompute_face` with the original photo, for clips without speech ([EYE_CORRECTION.md](EYE_CORRECTION.md)) | at 1344 × 768 a 105 px face lost its pupils from the first frame on with every seed (32 px per token); at 1920 × 1088 they stayed; recomputed, the pupils were clean in every frame (3 s in 75 s); upscaling only sharpened the holes |
 | Mushy or merged teeth in a clip with speech (face 150 px or more) | `recompute_face(asset_id, method="video")`: since 1.11.0 the mouth is redrawn completely; look at twelve frames in a row and run it again if a tooth is off | four speaking faces of 190–372 px: clean rows of teeth, beard, skin and eyes as before; about 2.5 min for 5 s; the gentle pass before 1.11.0 helped only a little |
 | Rain, snow or smoke from the very first frame | put it into the start image first (FLUX 3 edit, quote the sign's text in the prompt), then animate without a loop; name it "from the first moment to the last" | LTX-2.5 keeps frame 0 exactly: with a dry start image the rain only built up after the first frames, and a loop ended on the dry image again; with rain in the start image it fell for all 5 s (2 of 2 seeds), the text stayed letter-perfect (4 of 4 edits) and sharp while the camera pushed in |
@@ -588,7 +588,9 @@ user asks. `accent` works on `generate_speech`, `talking_photo`, voice scenes (`
   of a voice).
 
 Ask which one they want, or make both and let them choose with `ask_user_choice`. Voices that continue such a take
-(`voice_from`) keep the accent by themselves.
+(`voice_from`) keep the choice by themselves: since 1.12.4 they speak from the same recording, not from the short take
+(0.961 instead of 0.941 similar with Qwen3-TTS, 0.950 instead of 0.903 with Chatterbox). With `generate_speech`, give
+every line the recording as `voice_asset_id`, never a line made from it.
 
 For one speaker over several lines, generate the first line from a description, then pass its asset id and text for
 every further line (in the Studio: `params.voice_from` = that scene's id; the scene waits for its take). Whisper
@@ -778,12 +780,15 @@ face stays pixel for pixel. The voice is generated, never the person's real one.
 **Recompute the face** when a face drifted from the photo or is too small for clean eyes (video models work in units
 of about 32 × 32 px; under ~150 px the pupils went missing): `recompute_face(asset_id, reference_asset_id)` (REST
 `POST /api/generate/face-fix`; in the Studio `POST /api/studio/projects/{id}/face-fix` with `scene_id`, the result
-becomes a new, chosen take of the scene). One frame (video: at 0.5 s) is redrawn with FLUX 3 from [blurred crop of the
+becomes a new, chosen take of the scene). One frame (video: at 0.5 s, or the nearest one with open eyes) is redrawn with FLUX 3 from [blurred crop of the
 face, original photo]: blurring the clip's features first made the face come from the photo; without it, the face of
 a later clip had drifted away from the photo. Head pose, headgear, light and background stay; in a video the redrawn
 face is tracked onto the head in every frame (OpenCV ECC, light matched per frame). Measured on an RTX 5060 Ti: image
-54 s, a 3 s video 75 s, 0 tracking misses. Limits: mouth and eyelids come from the one frame, so only for clips without
-speech; one face per call. With several people in the picture always pass `face_from_left` (0 = far left), otherwise the
+54 s, a 3 s video 75 s, 0 tracking misses. Since 1.12.4 the clip's own eyelids stay when it blinks, the new face is
+stretched to the clip's outline (by at most 14 %; eyes, nose and mouth untouched), whatever moves in front of the
+face in the clip (a hand, a collar, a lock of hair) stays in front, and where the face no longer fits (the camera moves in, the head turns) it is drawn again at up to three more places, about 40 s each;
+where no face can be found, the original stays (`meta.face_fix`: `keys`, `lid_frames`, `faded_frames`). Limits: the mouth
+comes from the redrawn frames, so only for clips without speech; one face per call. With several people in the picture always pass `face_from_left` (0 = far left), otherwise the
 photo lands on the most certain face. Without `reference_asset_id` the server follows the asset's origin back to
 the photo (Person from a photo, start image, Studio still); `GET /api/assets/{id}/face-photo` tells which one.
 
@@ -826,6 +831,9 @@ Measured with one character over many comedy clips and an explainer video:
    kept the face large (about 90–115 px) with the body, instrument and vehicle in the picture.
 3. **Hold camera and face with an end image** (edited from the start image with FLUX 3) or `loop=True`: similarity
    0.80–1.0 over 5 s, against 0.29–0.44 with the start image only. "Static camera" alone still pushed in (3 of 3).
+   Bringing an old photo to life works the same way: crop off its paper edge, extend it to 16:9, `loop=True`. Name the
+   expression for the whole clip ("smiles warmly into the camera the whole time"); with "her smile grows a little warmer"
+   she turned serious first. Let something behind her move (curtain, leaves) and name the sounds.
 4. **Extending** used to see only the last frame, and a different man appeared; since 0.5.17 it carries the last
    second, but face fidelity over long pieces is not measured. Build longer scenes from parts with clean start and end
    images; each seam still jumps slightly (the first frame is 2.4–6.4/255 off its start image).
@@ -1192,7 +1200,8 @@ Workflow:
    `done=true`.
 
 Voice scenes (since 0.5.21): the prompt is the spoken text; `params.voice` describes the voice, `params.voice_from`
-takes over the voice of another voice scene (its chosen take and text; the scene waits for it), `params.voice_asset_id`
+takes over the voice of another voice scene (the recording behind its chosen take, or that take with its text when the
+voice was described; the scene waits for it), `params.voice_asset_id`
 with `params.voice_text` takes it from a recording (`params.accent` keep or remove), `params.language` sets the language. A voice scene takes the length
 of its take, so plan gaps between lines and move scenes after generating.
 

@@ -95,6 +95,7 @@ struct StudioView: View {
         .sheet(isPresented: Binding(get: { model.conformItems != nil }, set: { if !$0 { model.conformItems = nil } })) {
             ConformSheet(model: model).solidSheet()
         }
+        .sheet(isPresented: $model.socialOpen) { StudioSocialSheet(model: model, onClose: { model.socialOpen = false }).solidSheet() }
         // Prüfbericht (StudioRepair): nach dem Import und über „Projekt prüfen …“
         .sheet(item: $model.extending) { StudioExtendView(model: model, target: $0).solidSheet() }
         .sheet(isPresented: Binding(get: { model.repairIssues != nil }, set: { if !$0 { model.repairIssues = nil } })) {
@@ -242,7 +243,7 @@ struct StudioView: View {
         .overlay(Capsule().stroke(Color.green.opacity(0.35)))
         .fixedSize()
         .frame(height: 22)  // nicht höher als die Knöpfe daneben, sonst rückt beim Start alles darunter
-        .help(current.map { "\($0.scene.title.isEmpty ? String($0.scene.prompt.prefix(40)) : $0.scene.title) · \($0.stage)" }
+        .help(current.map { "\($0.scene.title.isEmpty ? Studio.brief($0.scene.prompt) : $0.scene.title) · \($0.stage)" }
               ?? t("Wartet auf die Grafikkarte", "Waiting for the GPU"))
     }
 
@@ -298,6 +299,10 @@ struct StudioView: View {
                 Button(t("Projekt importieren …", "Import project …")) { importPackage() }
                 Button(t("Projekt prüfen …", "Check project …")) { model.checkProject() }
                     .disabled(model.project == nil)
+                Menu(t("Fassung in anderem Format", "Version in another format")) {
+                    ForEach(StudioReframe.offered(model.project), id: \.id) { f in Button(f.label) { Task { await model.reformat(f.id) } } }
+                }
+                .disabled(model.project == nil)
             } label: { Image(systemName: "plus") }
                 .menuIndicator(.visible).fixedSize()
                 .help(t("Neues Projekt, Projekt exportieren oder importieren", "New project, export or import a project"))
@@ -369,6 +374,10 @@ struct StudioView: View {
             Button(t("Exportieren", "Export")) { Task { await model.export(exportPreset) } }
                 .buttonStyle(.borderedProminent).tint(.green).fixedSize()
                 .disabled(model.project?.clips.isEmpty ?? true || exporting)
+            Button(t("Social …", "Social …")) { model.socialOpen = true }.fixedSize()
+                .disabled(model.project == nil)
+                .help(t("Fassungen für TikTok, Instagram und Facebook mit Text und Hashtags, als Paket zur Freigabe (gepostet wird nichts)",
+                        "Versions for TikTok, Instagram and Facebook with text and hashtags, as a package for approval (nothing is posted)"))
             // Die ganze Leiste mit dem nächsten Schritt ein- und ausklappen, mit demselben Zeichen wie ihre Kartenreihe
             // (Nutzer 26.11.2026: „es soll hinter dem export button sein“)
             Button { flowOpen.toggle() } label: { StudioFoldArrow(open: flowOpen) }

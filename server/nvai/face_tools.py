@@ -47,8 +47,24 @@ ALIGN_SCALE = (0.8, 1.25)
 ALIGN_SHIFT = 0.15  # Anteil der Seite des Ausschnitts
 # Seit 1.8.8: Wie gut das Gesicht des Schlüsselbilds im Bild noch passt (ECC). Gemessen: ruhiger Kopf 0,94–1,00, ein
 # Mann, der den Kopf wegdreht, 0,74 bei 1,0 s und 0,48 bei 3 s -- dort verzerrte das eingesetzte frontale Gesicht. Ab
-# FADE_FULL voll eingesetzt, bis FADE_ZERO weich ausgeblendet (dort bleibt das Original), über ±3 Bilder geglättet.
-FADE_FULL, FADE_ZERO = 0.90, 0.78
+# FADE_FULL voll eingesetzt, unter FADE_ZERO nie. Seit 1.12.4 dazwischen kein Mischen mehr: Bei einer Kamerafahrt (0,83
+# bis 0,88 über drei Sekunden) lagen Lippen und Pupillen doppelt. Wo das Gesicht nicht mehr gut passt, gibt es ein
+# weiteres Schlüsselbild (ab KEY_GAP Sekunden Länge), sonst entscheidet FADE_EVEN zwischen ihm und dem Original.
+FADE_FULL, FADE_EVEN, FADE_ZERO = 0.90, 0.86, 0.78
+KEY_GAP = 0.35
+# Seit 1.12.4: Blinzelt der Clip, bleiben seine Lider. Das eingesetzte Gesicht hat immer offene Augen, und geschlossene
+# Lider senken zugleich die Übereinstimmung (0,83 auf 0,69): Halb durchscheinend lagen dann offene Augen auf den Lidern.
+# Gemessen wird je Auge die Höhe des dunklen Teils (Iris, Pupille) in Augenabständen: offen 0,14-0,16 bei echten,
+# 0,30-0,40 bei gezeichneten Gesichtern. Beide Augen unter LID_SHUT ihres offenen Werts = geschlossen; die Strecke
+# reicht beiderseits, bis eines wieder LID_OPEN hat, höchstens LID_REACH Sekunden. Kommt etwas vor das Gesicht (Hand,
+# Rauch), fehlen die Augen auch, dann passt aber die untere Gesichtshälfte nicht mehr (0,76 auf 0,55 und 0,19; beim
+# Blinzeln blieb sie gleich): Das gilt nicht als Lid.
+LID_SHUT, LID_OPEN, LID_REACH = 0.58, 0.80, 0.35
+LID_LOWER_LOSS = 0.06
+EYE_OPEN_MIN = 0.09     # misst ein Auge auch offen weniger, taugt das Maß dort nicht (Pupille fehlt, tiefer Schatten)
+# Schlüsselbild ohne vorgegebene Zeit: Sind die Augen bei 0,5 s zu (unter KEY_NARROW des offenen Werts), das nächste Bild
+# mit offenen Augen in den ersten KEY_REACH Sekunden. FLUX öffnet sie sonst, und die Lage der Augen stimmt nirgends.
+KEY_NARROW, KEY_WIDE, KEY_REACH = 0.70, 0.85, 3.0
 CROP = 2.4           # Ausschnitt = 2,4 × Gesichtsbreite (Haar-Box), quadratisch
 
 # OpenCV öffnet unter Windows keine Pfade mit Zeichen außerhalb von ASCII (gemessen 7.12.2026, OpenCV 4.14: imread,
@@ -477,8 +493,86 @@ def _size(w: int, h: int, width: int) -> tuple[int, int]:
     return w, h
 
 
-def frame(video: str, seconds: float, width: int, out: str) -> dict[str, Any]:
+def _iris(eye: np.ndarray) -> float:
+    """Höhe des dunklen Teils in einem Augenausschnitt von _eye_window, in Augenabständen. Dunkel heißt: unter 62 % der
+    Haut direkt unter dem Auge."""
+    side = eye.shape[1]
+    q = cv2.GaussianBlur(eye.astype(np.float32), (0, 0), 1.0)
+    skin = float(np.median(q[-7:, side // 8:-side // 8]))
+    dark = q[2:-2, side // 6:-side // 6] < 0.62 * skin
+    run, best = np.zeros(dark.shape[1], np.int32), np.zeros(dark.shape[1], np.int32)
+    for row in dark:
+        run = np.where(row, run + 1, 0)
+        best = np.maximum(best, run)
+    return float(np.percentile(best, 85)) / side * 0.62
+
+
+def _eye_window(gray: np.ndarray, warp: np.ndarray, eye: np.ndarray, turn: float, dist: float, side: int = 64) -> np.ndarray:
+    """Ausschnitt um ein Auge, gerade gedreht: 0,62 Augenabstände breit, von 0,20 darüber bis 0,28 darunter (die Braue
+    bleibt draußen). `warp` bildet die Koordinaten, in denen `eye` steht, auf das Bild ab."""
+    s = 0.62 * dist / side
+    c, n = np.cos(turn), np.sin(turn)
+    rot = np.array([[c, -n], [n, c]]) * s
+    at = eye - rot @ np.array([side / 2, 0.20 * dist / s])
+    a, b = warp[:, :2].astype(np.float64), warp[:, 2].astype(np.float64)
+    m = np.hstack([a @ rot, (a @ at + b)[:, None]]).astype(np.float32)
+    return cv2.warpAffine(gray, m, (side, int(round(0.48 / 0.62 * side))), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                          borderMode=cv2.BORDER_REPLICATE)
+
+
+def _eye_line(points: np.ndarray) -> tuple[np.ndarray, float, float]:
+    """Augenmitten von links nach rechts, Abstand und Neigung aus den fünf Gesichtspunkten von YuNet."""
+    pair = points[:2][np.argsort(points[:2, 0])].astype(np.float64)
+    dx, dy = pair[1] - pair[0]
+    return pair, float(np.hypot(dx, dy)), float(np.arctan2(dy, dx))
+
+
+def _open_key(video: str, seconds: float) -> float:
+    """Zeit des Schlüsselbilds: `seconds`, außer die Augen sind dort zu und in der Nähe offen (siehe KEY_NARROW)."""
     import av
+    if not YUNET.exists():
+        return seconds
+    seen: list[tuple[float, float, float, float]] = []   # Zeit, Irishöhe, Gesichtsbreite, Nase neben der Mitte
+    at: tuple[float, float] | None = None
+    with av.open(video) as c:
+        step = max(1, round(float(c.streams.video[0].average_rate or 24) / 8))
+        zero = up.start(c)
+        for i, fr in enumerate(c.decode(video=0)):
+            t = float(fr.time or 0.0) - zero
+            if t > KEY_REACH:
+                break
+            if i % step:
+                continue
+            img = _upright(fr)
+            k = min(1.0, 960 / max(img.shape[:2]))
+            small = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1.0 else img
+            _, found = _yunet((small.shape[1], small.shape[0]), 0.7).detect(small)
+            if found is None or not len(found):
+                continue
+            # Dasselbe Gesicht wie im Bild davor, anfangs das größte
+            r = (max(found, key=lambda v: v[2] * v[3]) if at is None else
+                 min(found, key=lambda v: abs(v[0] + v[2] / 2 - at[0]) + abs(v[1] + v[3] / 2 - at[1])))
+            at = (float(r[0] + r[2] / 2), float(r[1] + r[3] / 2))
+            pts = np.asarray(r[4:14], np.float64).reshape(5, 2) / k
+            pair, dist, turn = _eye_line(pts)
+            gray, same = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), np.array([[1, 0, 0], [0, 1, 0]], np.float64)
+            high = float(np.mean([_iris(_eye_window(gray, same, e, turn, dist)) for e in pair]))
+            side = float((pts[2] - pair.mean(axis=0)) @ np.array([np.cos(turn), np.sin(turn)])) / max(dist, 1.0)
+            seen.append((t, high, float(r[2]) / k, abs(side)))
+    if len(seen) < 3:
+        return seconds
+    wide = float(np.percentile([s[1] for s in seen], 90))
+    here = min(seen, key=lambda s: abs(s[0] - seconds))
+    if wide < EYE_OPEN_MIN or here[1] >= KEY_NARROW * wide:
+        return seconds
+    good = [s for s in seen if s[1] >= KEY_WIDE * wide and s[2] >= 0.8 * here[2] and s[3] <= here[3] + 0.10]
+    return min(good, key=lambda s: abs(s[0] - seconds))[0] if good else seconds
+
+
+def frame(video: str, seconds: float, width: int, out: str, open_eyes: bool = False) -> dict[str, Any]:
+    import av
+    if open_eyes:
+        seconds = _open_key(video, seconds)
     with av.open(video) as c:
         st = c.streams.video[0]
         fps, zero = float(st.average_rate or 24), up.start(c)
@@ -498,92 +592,398 @@ def frame(video: str, seconds: float, width: int, out: str) -> dict[str, Any]:
         return {"frame": n, "time": pick.time, "width": W, "height": H, "fps": fps}
 
 
-def video(src: str, key_png: str, key_fixed_png: str, faces: list[dict[str, Any]], width: int, out: str) -> dict[str, Any]:
-    """Jedes Gesicht des Schlüsselbilds (Liste, vorerst eins) per ECC über alle Bilder verfolgen und die nachgerechnete
-    Fassung mit derselben affinen Abbildung einsetzen; Licht über den Lab-Mittelwert (wie hat sich das Originalgesicht
-    gegenüber dem Schlüsselbild verändert); weicher Rand. Ton bleibt (neu kodiert als AAC)."""
-    import av
-    import video_color as vc
+def _like(a: np.ndarray, b: np.ndarray) -> float:
+    """Übereinstimmung zweier Graustufen-Ausschnitte (-1 bis 1), unabhängig von Helligkeit und Kontrast."""
+    a, b = a - a.mean(), b - b.mean()
+    return float((a * b).sum() / max(float(np.sqrt((a * a).sum() * (b * b).sum())), 1e-6))
+
+
+def _shut(high: np.ndarray, lower: np.ndarray, key: int, fps: float) -> tuple[np.ndarray, np.ndarray]:
+    """Je Bild: Lider zu (True) und wie weit die Augen offen sind (1 = ganz), aus der Irishöhe beider Augen (n × 2) und der
+    Übereinstimmung der unteren Gesichtshälfte; `key` ist das Schlüsselbild (offene Augen). Siehe LID_SHUT."""
+    n = len(high)
+    full = np.maximum(np.percentile(high, 85, axis=0), high[key])
+    if float(full.min()) < EYE_OPEN_MIN:
+        return np.zeros(n, bool), np.ones(n)
+    wide = (high / full).max(axis=1)
+    shut = wide < LID_SHUT
+    if not shut.any() or shut.all():
+        return np.zeros(n, bool), wide
+    shut &= lower >= np.interp(np.arange(n), np.flatnonzero(~shut), lower[~shut]) - LID_LOWER_LOSS
+    out, reach = shut.copy(), max(1, int(round(LID_REACH * fps)))
+    for i in np.flatnonzero(shut):
+        for step in (-1, 1):
+            k = i + step
+            while 0 <= k < n and abs(k - i) <= reach and not shut[k] and wide[k] < LID_OPEN:
+                out[k] = True
+                k += step
+    return out, wide
+
+
+def _marks(img: np.ndarray, f: dict[str, Any]) -> np.ndarray | None:
+    """Augen, Nase und Mundwinkel des Gesichts f in Bildkoordinaten"""
+    cx, cy, side = crop_box(f, (img.shape[1], img.shape[0]))
+    points = _landmarks(Image.fromarray(cv2.cvtColor(img[cy:cy + side, cx:cx + side], cv2.COLOR_BGR2RGB)).resize(
+        (SIDE, SIDE), Image.LANCZOS))
+    return None if points is None else np.asarray(points, np.float64) * side / SIDE + np.array([cx, cy])
+
+
+# Das neue Gesicht ist oft ein wenig schmaler oder runder als das im Clip. Im Video endet die Maske auf der Wange, dort
+# standen dann zwei Kieferkanten nebeneinander. Seit 1.12.4 geht sein Umriss auf den des Clips: Rund um den Kopf wird je
+# Winkel der Faktor gesucht, mit dem Kiefer, Wangen, Haaransatz und Hals aufeinanderliegen; er darf sich nur langsam
+# ändern (OUTLINE_STIFF), sonst beulten Wangen und Kinn aus. Augen, Brauen, Nase und Mund bleiben, wie FLUX sie gemalt hat.
+# Gemessen am 27.12.2026 an 12 Schlüsselbildern einer gezeichneten Figur und 11 anderen Gesichtern (gezeichnet und echt, mit
+# Bart, Brille, Kopftuch): Unterschied zum Clip am Rand gezeichnet 6 bis 43 %, echt 3 bis 22 % kleiner, nirgends größer.
+OUTLINE_MAX = 0.14      # höchstens so viel größer oder kleiner
+OUTLINE_STIFF = 12000.0
+OUTLINE_WORK = 220      # Breite des Gesichts beim Rechnen, in Pixeln
+
+
+def _core(marks: list[np.ndarray], brows: float = 0.66) -> np.ndarray:
+    """Hülle um alles, was ein Gesicht ausmacht (Augen, Brauen, Nase, Mund), über alle Punktsätze; brows = so weit über
+    die Augen, in Augenabständen"""
+    points = []
+    for left, right, _, ml, mr in (m[:5] for m in marks):
+        d = float(np.linalg.norm(right - left))
+        q = (right - left) / max(d, 1e-6)
+        mouth = (ml + mr) / 2
+        up = np.array([q[1], -q[0]])
+        if np.dot(up, (left + right) / 2 - mouth) < 0:
+            up = -up
+        for eye, o in ((left, -q), (right, q)):
+            points += [eye + o * 0.42 * d, eye + o * 0.34 * d + up * brows * d, eye - o * 0.10 * d + up * brows * d,
+                       eye + o * 0.36 * d - up * 0.25 * d]
+        points += [ml - q * 0.12 * d, mr + q * 0.12 * d, mouth - up * 0.24 * d, ml - up * 0.16 * d, mr - up * 0.16 * d]
+    return cv2.convexHull(np.float32(points))[:, 0]
+
+
+def _fit_outline(key: np.ndarray, fixed: np.ndarray, f: dict[str, Any], marks: list[np.ndarray]) -> np.ndarray:
+    """fixed so gedehnt, dass sein Umriss auf dem von key liegt; marks = Gesichtspunkte beider Bilder"""
+    H, W = key.shape[:2]
+    G, s = OUTLINE_WORK, OUTLINE_WORK / f["w"]
+    hull = _core(marks)
+    c = hull.mean(axis=0) * 0.5 + np.array([f["x"] + f["w"] / 2, f["y"] + f["h"] / 2]) * 0.5
+    half = int(f["w"] * 0.95)
+    x0, y0 = int(c[0]) - half, int(c[1]) - half
+    pad = max(0, -x0, -y0, x0 + 2 * half - W, y0 + 2 * half - H)
+
+    def work(img: np.ndarray) -> np.ndarray:
+        img = cv2.copyMakeBorder(img, pad, pad, pad, pad, cv2.BORDER_REPLICATE)[y0 + pad:y0 + pad + 2 * half, x0 + pad:x0 + pad + 2 * half]
+        img = cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_CUBIC)
+        return cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(np.float32), (0, 0), 1.5)
+
+    a, b = work(key), work(fixed)
+    m = (c - (x0, y0)) * s
+    inside = np.zeros(a.shape[:2], np.float32)
+    cv2.fillConvexPoly(inside, np.round((hull - (x0, y0)) * s).astype(np.int32), 1.0)
+    face = inside > 0
+    if not face.any() or face.all():
+        return fixed
+    b += a[face].mean(axis=0) - b[face].mean(axis=0)            # Licht angleichen
+    a, b = (v * np.array([0.6, 1.6, 0.8], np.float32) for v in (a, b))   # Haut hebt sich in den Farben stärker ab als im Licht
+
+    turns, steps, tries = 120, 70, 29
+    th = np.linspace(0, 2 * np.pi, turns, endpoint=False)
+    ex, ey = np.cos(th)[:, None], np.sin(th)[:, None]
+
+    def sample(img: np.ndarray, r: np.ndarray) -> np.ndarray:
+        return cv2.remap(img, (m[0] + ex * r).astype(np.float32), (m[1] + ey * r).astype(np.float32), cv2.INTER_LINEAR,
+                         borderMode=cv2.BORDER_REPLICATE)
+
+    def around(v: np.ndarray, sigma: float) -> np.ndarray:      # weich machen, im Kreis
+        n = int(sigma * 3)
+        g = np.exp(-0.5 * (np.arange(-n, n + 1) / sigma) ** 2)
+        return np.convolve(np.pad(v, n, mode="wrap"), g / g.sum(), "valid")
+
+    line = np.arange(0, G * 0.9, 0.5)
+    hit = sample(inside, np.repeat(line[None], turns, axis=0)) > 0.5
+    core = around(np.where(hit.any(axis=1), line[hit.shape[1] - 1 - hit[:, ::-1].argmax(axis=1)], 0.0), 2.5)
+    outer = G * (0.62 + 0.10 * np.clip(ey, 0, 1))               # unten bis in den Hals
+    r = core[:, None] + np.maximum(outer - core[:, None], 1) * np.linspace(0, 1, steps)[None]
+    ramp = np.clip((r - core[:, None]) / (G * 0.08), 0, 1)
+    ramp = ramp * ramp * (3 - 2 * ramp)
+    near = np.exp(-((r - core[:, None]) / (G * 0.28)) ** 2)     # nahe am Gesicht zählt mehr als weit draußen
+    factor = np.linspace(1 - OUTLINE_MAX, 1 + OUTLINE_MAX, tries)   # Radius alt / Radius neu
+    old = sample(a, r)
+    cost = np.stack([(np.minimum(np.abs(old - sample(b, r / (1 + (k - 1) * ramp))).sum(axis=2), 60) * near).sum(axis=1)
+                     for k in factor], 1) / near.sum(axis=1, keepdims=True)
+    cost += 14.0 * np.abs(factor - 1)[None]
+    change = OUTLINE_STIFF * (factor[:, None] - factor[None]) ** 2
+    rounds = np.vstack([cost] * 3)                              # dreimal herum, die mittlere Runde ist geschlossen
+    total, back = rounds[0].copy(), np.zeros(rounds.shape, np.int32)
+    for i in range(1, len(rounds)):
+        q = total[None] + change
+        back[i] = q.argmin(axis=1)
+        total = rounds[i] + q.min(axis=1)
+    at = int(total.argmin())
+    path = [at]
+    for i in range(len(rounds) - 1, 0, -1):
+        at = int(back[i][at])
+        path.append(at)
+    best = around(factor[np.array(path[::-1])[turns:2 * turns]], 3.5)
+
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    dx, dy = (xx - np.float32(c[0])) * np.float32(s), (yy - np.float32(c[1])) * np.float32(s)
+    dist = np.sqrt(dx * dx + dy * dy) + 1e-6
+    turn = ((np.arctan2(dy, dx) % (2 * np.pi)) / (2 * np.pi) * turns).astype(np.float32)
+    zero = np.zeros_like(turn)
+
+    def spread(v: np.ndarray) -> np.ndarray:                    # Wert je Winkel -> Wert je Pixel
+        return cv2.remap(np.concatenate([v, v[:2]]).astype(np.float32)[None], turn, zero, cv2.INTER_LINEAR)
+
+    ramp = np.clip((dist - spread(core)) / (G * 0.08), 0, 1)
+    ramp = ramp * ramp * (3 - 2 * ramp) * np.clip(3.2 - 2 * dist / (G * 0.62), 0, 1)   # weit draußen wieder unverändert
+    u = 1 / (1 + (spread(best) - 1) * ramp)
+    return cv2.remap(fixed, (np.float32(c[0]) + dx * u / np.float32(s)).astype(np.float32),
+                     (np.float32(c[1]) + dy * u / np.float32(s)).astype(np.float32), cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+
+
+# Außerhalb von Augen, Nase und Mund kommt das neue Gesicht nur dorthin, wo der Clip dasselbe zeigt wie sein Schlüsselbild
+# (Abstand der Farben in Lab, nach dem Angleichen des Lichts): Schiebt sich der Kragen vors Kinn, eine Hand vor die Wange oder
+# eine Locke in die Stirn, bleiben sie, wie sie im Clip sind.
+APART_FROM, APART_FULL = 14.0, 30.0
+
+
+def _load_key(key_png: str, fixed_png: str | None, f: dict[str, Any]) -> dict[str, Any]:
+    """Alles, was zu einem Schlüsselbild gehört: Muster fürs Verfolgen, Lage der Augen, dazu (mit fixed_png) das
+    nachgerechnete Gesicht mit weicher Maske."""
     key = _imread(key_png)
-    fixed = _imread(key_fixed_png)
+    fixed = _imread(fixed_png) if fixed_png else key
     if key is None or fixed is None or key.shape != fixed.shape:
         raise SystemExit("Schlüsselbild fehlt oder hat eine andere Größe")
     H, W = key.shape[:2]
-    tracks = []
-    for f in faces:
-        fx, fy, fw, fh = f["x"], f["y"], f["w"], f["h"]
-        t0 = (fx + int(fw * 0.15), fy + int(fh * 0.12), fx + int(fw * 0.85), fy + int(fh * 0.92))
-        p0 = (max(0, fx - int(fw * 0.35)), max(0, fy - int(fh * 0.35)),
-              min(W, fx + fw + int(fw * 0.35)), min(H, fy + fh + int(fh * 0.35)))
-        mask = np.zeros((p0[3] - p0[1], p0[2] - p0[0]), np.float32)
-        cv2.ellipse(mask, (fx + fw // 2 - p0[0], fy + fh // 2 - p0[1]), (int(fw * 0.31), int(fh * 0.40)), 0, 0, 360,
-                    1.0, -1)
-        mask = cv2.GaussianBlur(mask, (0, 0), max(1.0, fw * 0.07))
-        tracks.append({
+    fx, fy, fw, fh = f["x"], f["y"], f["w"], f["h"]
+    t0 = (fx + int(fw * 0.15), fy + int(fh * 0.12), fx + int(fw * 0.85), fy + int(fh * 0.92))
+    p0 = (max(0, fx - int(fw * 0.35)), max(0, fy - int(fh * 0.35)),
+          min(W, fx + fw + int(fw * 0.35)), min(H, fy + fh + int(fh * 0.35)))
+    points = _marks(key, f)
+    wide, soft, core = 1.0, 0.07, None
+    new = _marks(fixed, f) if fixed_png and points is not None else None
+    if new is not None:
+        # Liegen beide Umrisse aufeinander, darf die Maske größer und ihr Rand schärfer sein; Augen, Brauen und Mund gehören
+        # immer ganz dazu (im Halbprofil liegt ein Auge sonst auf ihrem Rand)
+        fixed, wide, soft, core = _fit_outline(key, fixed, f, [points, new]), 1.12, 0.05, _core([points, new], 0.56)
+    mask = np.zeros((p0[3] - p0[1], p0[2] - p0[0]), np.float32)
+    cv2.ellipse(mask, (fx + fw // 2 - p0[0], fy + fh // 2 - p0[1]), (int(fw * 0.31 * wide), int(fh * 0.40 * wide)),
+                0, 0, 360, 1.0, -1)
+    if core is not None:
+        poly = np.round(core - np.array(p0[:2])).astype(np.int32)
+        cv2.fillConvexPoly(mask, poly, 1.0)
+        cv2.polylines(mask, [poly], True, 1.0, max(1, int(fw * 0.10)))   # Rand 0,05 der Gesichtsbreite weiter außen
+    mask = cv2.GaussianBlur(mask, (0, 0), max(1.0, fw * soft))
+    always = np.zeros_like(mask)                    # hier immer: Augen, Brauen, Nase, Mund
+    if core is None:
+        always[:] = 1.0                             # ohne Gesichtspunkte wie früher
+    else:
+        cv2.fillConvexPoly(always, np.round(core - np.array(p0[:2])).astype(np.int32), 1.0)
+        always = cv2.GaussianBlur(always, (0, 0), max(1.0, fw * 0.03))
+    # Augen (für die Lider): Lage im Muster t0, dazu eine weiche Maske über beiden
+    eyes_at, lids = None, np.zeros_like(mask)
+    if points is not None:
+        pair, dist, turn = _eye_line(points)
+        eyes_at = (pair - np.array(t0[:2]), dist, turn)
+        for ex, ey in pair:
+            cv2.ellipse(lids, (int(round(ex - p0[0])), int(round(ey - p0[1]))), (int(dist * 0.36), int(dist * 0.27)),
+                        float(np.degrees(turn)), 0, 360, 1.0, -1)
+        lids = cv2.GaussianBlur(lids, (0, 0), max(1.0, dist * 0.05))
+    return {"size": (W, H), "face": f, "t0": t0, "eyes": eyes_at, "lids": lids, "mask": mask, "always": always,
+            "marks": None if new is None else new[:5] - np.array(p0[:2]),
             "tmpl": cv2.cvtColor(key, cv2.COLOR_BGR2GRAY)[t0[1]:t0[3], t0[0]:t0[2]].astype(np.float32),
+            "small": cv2.resize(key, (160, 90)).astype(np.float32),
             "fix": fixed[p0[1]:p0[3], p0[0]:p0[2]].astype(np.float32),
-            "key": key[p0[1]:p0[3], p0[0]:p0[2]].astype(np.float32), "mask": mask,
-            "d": np.array([p0[0] - t0[0], p0[1] - t0[1]], np.float64), "t0": t0, "face": f,
-            "start": np.array([[1, 0, t0[0]], [0, 1, t0[1]]], np.float32)})
+            "key": key[p0[1]:p0[3], p0[0]:p0[2]].astype(np.float32),
+            "d": np.array([p0[0] - t0[0], p0[1] - t0[1]], np.float64),
+            "start": np.array([[1, 0, t0[0]], [0, 1, t0[1]]], np.float32)}
 
-    def color_frames():
-        """Zweiter Durchgang: Farbbilder einzeln (bei 15 s in 1080p sonst über 2 GB im Speicher)."""
-        with av.open(src) as cc:
-            for fr in cc.decode(video=0):
-                arr = _upright(fr)
-                if arr.shape[1] != W or arr.shape[0] != H:
-                    arr = cv2.resize(arr, (W, H), interpolation=cv2.INTER_LANCZOS4)
-                yield arr
 
-    # Erster Durchgang: nur Graustufen für die Verfolgung und eine kleine Fassung zum Finden des Schlüsselbilds
+def _color_frames(src: str, W: int, H: int) -> Any:
+    """Farbbilder einzeln (bei 15 s in 1080p sonst über 2 GB im Speicher), auf die Größe der Schlüsselbilder gebracht."""
+    import av
+    with av.open(src) as c:
+        for fr in c.decode(video=0):
+            arr = _upright(fr)
+            yield arr if arr.shape[1] == W and arr.shape[0] == H else cv2.resize(arr, (W, H), interpolation=cv2.INTER_LANCZOS4)
+
+
+def _follow(tr: dict[str, Any], grays: list[np.ndarray], fps: float) -> None:
+    """Gesicht eines Schlüsselbilds per ECC durch alle Bilder verfolgen, vom Schlüsselbild tr["ki"] nach außen. Setzt warps
+    (Muster → Bild), fit (wie gut das Gesicht noch passt), shut (Lider zu) und misses."""
+    crit = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 80, 1e-5)
+    n, ki = len(grays), tr["ki"]
+    warps: list[Any] = [None] * n
+    fit = np.zeros(n)
+    tr["misses"] = 0
+
+    def track(i: int, init: np.ndarray) -> np.ndarray:
+        try:
+            cc, w = cv2.findTransformECC(tr["tmpl"], grays[i].astype(np.float32), init.copy(), cv2.MOTION_AFFINE, crit, None, 5)
+            fit[i] = float(cc)
+            if cc > 0.6:
+                return w
+        except cv2.error:
+            pass
+        tr["misses"] += 1
+        return init
+
+    warps[ki] = track(ki, tr["start"])
+    for i in range(ki + 1, n):
+        warps[i] = track(i, warps[i - 1])
+    for i in range(ki - 1, -1, -1):
+        warps[i] = track(i, warps[i + 1])
+    shut, wide = np.zeros(n, bool), np.ones(n)
+    if tr["eyes"] is not None:
+        at, dist, turn = tr["eyes"]
+        th, tw = tr["tmpl"].shape
+        # Untere Gesichtshälfte des Musters: von knapp unter den Augen bis zum Kinn
+        cut = min(int(at[:, 1].max() + dist * 0.32), th - 8)
+        low = cv2.GaussianBlur(tr["tmpl"], (5, 5), 0)[cut:]
+        high, lower = np.zeros((n, 2)), np.zeros(n)
+        for i, (g, w) in enumerate(zip(grays, warps)):
+            high[i] = [_iris(_eye_window(g, w, e, turn, dist)) for e in at]
+            back = cv2.warpAffine(g, w, (tw, th), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+            lower[i] = _like(low, cv2.GaussianBlur(back.astype(np.float32), (5, 5), 0)[cut:])
+        shut, wide = _shut(high, lower, ki, fps)
+    if shut.any():
+        # Bei geschlossenen Lidern sagt die Übereinstimmung nichts über den Kopf: von den offenen Bildern daneben
+        fit = np.where(shut, np.maximum(fit, np.interp(np.arange(n), np.flatnonzero(~shut), fit[~shut])), fit)
+    tr.update(warps=warps, fit=fit, shut=shut, wide=wide)
+
+
+def _tracks(src: str, keys: list[Any]) -> tuple[list[dict[str, Any]], float, int]:
+    """Schlüsselbilder laden und durch das Video verfolgen: (Spuren, Bildrate, Bildzahl). keys = [[Schlüsselbild,
+    nachgerechnetes Schlüsselbild oder null, Gesicht], …]. Einmal Verfolgtes liegt neben dem Schlüsselbild (.npz)."""
+    import av
+    with av.open(src) as c:
+        fps = float(c.streams.video[0].average_rate or 24)
+    trs = [_load_key(k, fixed, f) for k, fixed, f in keys]
+    W, H = trs[0]["size"]
+    if any(tr["size"] != (W, H) for tr in trs):
+        raise SystemExit("Schlüsselbilder haben verschiedene Größen")
+    stored = [Path(k + ".npz") for k, _, _ in keys]
+    if all(p.exists() for p in stored):
+        n = 0
+        for tr, p in zip(trs, stored):
+            with np.load(p) as z:
+                tr.update({k: z[k] for k in ("warps", "fit", "shut", "wide")}, ki=int(z["ki"]), misses=int(z["misses"]))
+            n = len(tr["fit"])
+        return trs, fps, n
+    # Nur Graustufen für die Verfolgung und eine kleine Fassung, um jedes Schlüsselbild im Video zu finden
     grays: list[np.ndarray] = []
-    diffs: list[float] = []
-    key_small = cv2.resize(key, (160, 90)).astype(np.float32)
+    diffs: list[list[float]] = []
+    for arr in _color_frames(src, W, H):
+        grays.append(cv2.cvtColor(arr, cv2.COLOR_BGR2GRAY))
+        small = cv2.resize(arr, (160, 90)).astype(np.float32)
+        diffs.append([float(np.abs(small - tr["small"]).mean()) for tr in trs])
+    for i, (tr, p) in enumerate(zip(trs, stored)):
+        if p.exists():
+            with np.load(p) as z:
+                tr.update({k: z[k] for k in ("warps", "fit", "shut", "wide")}, ki=int(z["ki"]), misses=int(z["misses"]))
+            continue
+        tr["ki"] = int(np.argmin([d[i] for d in diffs]))
+        _follow(tr, grays, fps)
+        np.savez(p, warps=np.array(tr["warps"]), fit=tr["fit"], shut=tr["shut"], wide=tr["wide"], ki=tr["ki"], misses=tr["misses"])
+    return trs, fps, len(grays)
+
+
+def more_keys(src: str, keys: list[Any], skip: list[int]) -> dict[str, Any]:
+    """Wo passt keins der Gesichter mehr gut? Bis zu drei Zeiten für ein weiteres Schlüsselbild in der längsten solchen
+    Strecke (Augen offen, die Mitte zuerst), jede mit der erwarteten Lage des Gesichts; leer = alles gut genug. Strecken
+    mit einem Bild aus `skip` zählen nicht (dort war schon kein Gesicht zu finden)."""
+    trs, fps, n = _tracks(src, keys)
+    fits = np.array([tr["fit"] for tr in trs])
+    best = fits.argmax(axis=0)
+    at = np.arange(n)
+    fit, shut, wide = fits.max(axis=0), np.array([tr["shut"] for tr in trs])[best, at], np.array([tr["wide"] for tr in trs])[best, at]
+    bad = fit < FADE_FULL
+    # Strecken; Blinzeln und Lücken bis 0,2 s trennen nicht
+    join, runs, start = max(1, int(round(0.2 * fps))), [], None
+    for i in range(n + 1):
+        if i < n and (bad[i] or (shut[i] and start is not None)):
+            start, last = (i if start is None else start), i
+        elif start is not None and (i == n or i - last > join):
+            runs.append((start, last))
+            start = None
+    runs = [r for r in runs if not any(r[0] <= s <= r[1] for s in skip)]
+    if not runs:
+        return {"at": [], "weak": int((bad & ~shut).sum())}
+    a, b = max(runs, key=lambda r: int(bad[r[0]:r[1] + 1].sum()))
+    weak = int((bad & ~shut).sum())
+    if int((bad & ~shut)[a:b + 1].sum()) < KEY_GAP * fps:
+        return {"at": [], "weak": weak}
+    out = []
+    for share in (0.5, 0.25, 0.75):
+        want = a + share * (b - a)
+        good = [i for i in range(a, b + 1) if not shut[i] and wide[i] >= LID_OPEN]
+        if not good:
+            break
+        i = min(good, key=lambda k: abs(k - want))
+        tr = trs[best[i]]
+        f, w = tr["face"], np.asarray(tr["warps"][i], np.float64)
+        mid = w[:, :2] @ np.array([f["x"] + f["w"] / 2 - tr["t0"][0], f["y"] + f["h"] / 2 - tr["t0"][1]]) + w[:, 2]
+        if all(i != o["frame"] for o in out):
+            out.append({"frame": i, "seconds": i / fps, "x": float(mid[0]), "y": float(mid[1]),
+                        "w": float(f["w"] * np.sqrt(abs(np.linalg.det(w[:, :2]))))})
+    return {"at": out, "weak": weak}
+
+
+def _shares(fits: np.ndarray, shut: np.ndarray) -> np.ndarray:
+    """Welches Gesicht in welchem Bild (Schlüsselbilder × Bilder, 0 bis 1; der Rest ist das Original): ganz oder gar
+    nicht, mit kurzen Übergängen. Lange halb gemischt lagen Lippen und Pupillen doppelt. Der günstigste Weg durch alle
+    Bilder: Ein schlecht sitzendes Gesicht kostet, das Original kostet so viel wie FADE_EVEN, jeder Wechsel kostet einmal,
+    im Blinzeln fast nichts (dort fällt er nicht auf)."""
+    k, n = fits.shape
+    span = FADE_FULL + 0.02 - FADE_ZERO
+    cost = np.vstack([np.clip((FADE_FULL + 0.02 - fits) / span, 0.0, 3.0),
+                      np.full((1, n), (FADE_FULL + 0.02 - FADE_EVEN) / span)])
+    change = np.full((k + 1, k + 1), 1.0)       # ein nachgerechnetes Gesicht gegen das nächste
+    change[k, :] = change[:, k] = 2.5           # gegen das Original: Da ändert sich die Person
+    np.fill_diagonal(change, 0.0)
+    total, back = cost[:, 0].copy(), np.zeros((k + 1, n), int)
+    for i in range(1, n):
+        via = total[:, None] + change * (0.2 if shut[i] else 1.0)
+        back[:, i] = via.argmin(axis=0)
+        total = via.min(axis=0) + cost[:, i]
+    way = np.zeros(n, int)
+    way[-1] = int(total.argmin())
+    for i in range(n - 1, 0, -1):
+        way[i - 1] = back[way[i], i]
+    hard = np.array([way == j for j in range(k)], np.float64)
+    return np.array([np.convolve(np.pad(h, 3, mode="edge"), np.ones(7) / 7.0, mode="valid") for h in hard])
+
+
+def _glide(places: list[np.ndarray | None], shares: list[float]) -> list[np.ndarray]:
+    """Beim Wechsel zwischen zwei gemalten Gesichtern: je Gesicht die Abbildung, die seine Augen, Nase und Mundwinkel auf die
+    gemeinsame Zwischenlage bringt (nach Anteilen gemittelt). Ohne das lagen drei Bilder lang zwei Münder übereinander."""
+    still = np.array([[1.0, 0, 0], [0, 1.0, 0]])
+    if len(places) < 2 or any(p is None for p in places):
+        return [still] * len(places)
+    goal = sum(p * s for p, s in zip(places, shares)) / max(1e-6, sum(shares))
+    maps = []
+    for p in places:
+        m, *_ = np.linalg.lstsq(np.hstack([p, np.ones((len(p), 1))]), goal, rcond=None)
+        maps.append(m.T if np.abs(m.T[:, :2] - still[:, :2]).max() < 0.25 else still)
+    return maps
+
+
+def video(src: str, keys: list[Any], out: str) -> dict[str, Any]:
+    """Die nachgerechneten Gesichter der Schlüsselbilder (keys wie in _tracks) auf jedes Bild legen: Lage aus der Verfolgung,
+    Licht über den Lab-Mittelwert der Haut (wie hat sich das Originalgesicht gegenüber dem Schlüsselbild verändert),
+    weicher Rand. Schließt der Clip die Augen, bleiben dort seine Lider. Ton bleibt (neu kodiert als AAC)."""
+    import av
+    import video_color as vc
+    trs, _, n_frames = _tracks(src, keys)
+    W, H = trs[0]["size"]
     audio: list[Any] = []
     with av.open(src) as c:
-        vst = c.streams.video[0]
-        fps = vst.average_rate or 24
+        fps = c.streams.video[0].average_rate or 24
         has_audio = bool(c.streams.audio)
-    for arr in color_frames():
-        grays.append(cv2.cvtColor(arr, cv2.COLOR_BGR2GRAY))
-        diffs.append(float(np.abs(cv2.resize(arr, (160, 90)).astype(np.float32) - key_small).mean()))
     if has_audio:
         with av.open(src) as c:
             audio = list(c.decode(audio=0))
-    crit = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 80, 1e-5)
-    # Schlüsselbild im Video finden (das ähnlichste Bild), von dort vor- und rückwärts verfolgen
-    ki = int(np.argmin(diffs))
-    misses = 0
-    for tr in tracks:
-        warps: list[np.ndarray | None] = [None] * len(grays)
-
-        ccs = [0.0] * len(grays)
-
-        def track(i: int, init: np.ndarray) -> np.ndarray:
-            nonlocal misses
-            g = grays[i].astype(np.float32)
-            try:
-                cc, w = cv2.findTransformECC(tr["tmpl"], g, init.copy(), cv2.MOTION_AFFINE, crit, None, 5)
-                ccs[i] = float(cc)
-                if cc > 0.6:
-                    return w
-            except cv2.error:
-                pass
-            misses += 1
-            return init
-
-        warps[ki] = track(ki, tr["start"])
-        for i in range(ki + 1, len(grays)):
-            warps[i] = track(i, warps[i - 1])
-        for i in range(ki - 1, -1, -1):
-            warps[i] = track(i, warps[i + 1])
-        tr["warps"] = warps
-        raw = np.clip((np.array(ccs) - FADE_ZERO) / (FADE_FULL - FADE_ZERO), 0.0, 1.0)
-        kernel = np.ones(7) / 7.0
-        tr["weight"] = np.convolve(np.pad(raw, 3, mode="edge"), kernel, mode="valid")
-        tr["faded"] = int((tr["weight"] < 0.5).sum())
-    n_frames = len(grays)
-    grays.clear()
+    fits = np.array([tr["fit"] for tr in trs])
+    shut = np.array([tr["shut"] for tr in trs])[fits.argmax(axis=0), np.arange(n_frames)]
+    share = _shares(fits, shut)
+    lid = np.convolve(np.pad(shut.astype(np.float64), 1, mode="edge"), [0.25, 0.5, 0.25], mode="valid")
 
     out_c = av.open(out, "w", options={"movflags": "+faststart"})
     vs = out_c.add_stream("libx264", rate=fps)
@@ -592,30 +992,54 @@ def video(src: str, key_png: str, key_fixed_png: str, faces: list[dict[str, Any]
     yuv = vc.Yuv709(vs)
     # Tonspur vor dem ersten Paket anlegen (danach lehnt der Container neue Spuren ab)
     ast = out_c.add_stream("aac", rate=audio[0].sample_rate) if audio else None
-    ones = None
-    for i, f in enumerate(color_frames()):
+    for i, f in enumerate(_color_frames(src, W, H)):
         if i >= n_frames:
             break
         o = f.astype(np.float32)
-        for tr in tracks:
-            w = tr["warps"][i]
-            a, b = w[:, :2].astype(np.float64), w[:, 2].astype(np.float64)
-            pw = np.hstack([a, (a @ tr["d"] + b)[:, None]]).astype(np.float32)
-            wf = cv2.warpAffine(tr["fix"], pw, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
-            wk = cv2.warpAffine(tr["key"], pw, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
-            m = cv2.warpAffine(tr["mask"], pw, (W, H), flags=cv2.INTER_LINEAR)
-            if ones is None or ones.shape != tr["mask"].shape:
-                ones = np.ones_like(tr["mask"])
-            m *= cv2.warpAffine(ones, pw, (W, H), flags=cv2.INTER_NEAREST)
-            sel = m > 0.5
-            m *= float(tr["weight"][i])
+        rest, new = np.ones((H, W), np.float32), np.zeros_like(o)
+        used = []
+        for tr, part in zip(trs, share[:, i]):
+            if part >= 0.004:
+                w = np.asarray(tr["warps"][i])
+                a, b = w[:, :2].astype(np.float64), w[:, 2].astype(np.float64)
+                used.append((tr, float(part), np.hstack([a, (a @ tr["d"] + b)[:, None]])))
+        glide = _glide([None if tr["marks"] is None else tr["marks"] @ to[:, :2].T + to[:, 2] for tr, _, to in used],
+                       [part for _, part, _ in used])
+        for (tr, part, to), g in zip(used, glide):
+            # nur der Ausschnitt ums Gesicht: in 1080p sonst dreimal so langsam
+            h, w = tr["mask"].shape
+            ends = np.array([[0, 0], [w, 0], [0, h], [w, h]], np.float64) @ to[:, :2].T + to[:, 2]
+            x0, y0 = np.maximum(np.floor(ends.min(axis=0)).astype(int) - 8, 0)
+            x1, y1 = np.minimum(np.ceil(ends.max(axis=0)).astype(int) + 8, (W, H))
+            if x1 - x0 < 8 or y1 - y0 < 8:
+                continue
+            size, box = (int(x1 - x0), int(y1 - y0)), np.s_[y0:y1, x0:x1]
+            pw = to.copy()
+            pw[:, 2] -= (x0, y0)
+            pg = np.hstack([g[:, :2] @ to[:, :2], (g[:, :2] @ to[:, 2] + g[:, 2] - (x0, y0))[:, None]])
+            pw, pg = pw.astype(np.float32), pg.astype(np.float32)
+            wf = cv2.warpAffine(tr["fix"], pg, size, flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+            wk = cv2.warpAffine(tr["key"], pw, size, flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+            m = cv2.warpAffine(tr["mask"], pg, size, flags=cv2.INTER_LINEAR)
+            m *= cv2.warpAffine(np.ones_like(tr["mask"]), pg, size, flags=cv2.INTER_NEAREST)
+            lids = cv2.warpAffine(tr["lids"], pw, size, flags=cv2.INTER_LINEAR)
+            # Licht nur an der Haut messen: Geschlossene Lider sind heller als offene Augen und hellten das Gesicht auf
+            sel = (m > 0.5) & (lids < 0.3)
             if sel.any():
-                lab_f = cv2.cvtColor(np.clip(o, 0, 255).astype(np.uint8), cv2.COLOR_BGR2LAB).astype(np.float32)
+                lab_f = cv2.cvtColor(f[box], cv2.COLOR_BGR2LAB).astype(np.float32)
                 lab_k = cv2.cvtColor(np.clip(wk, 0, 255).astype(np.uint8), cv2.COLOR_BGR2LAB).astype(np.float32)
                 lab_x = cv2.cvtColor(np.clip(wf, 0, 255).astype(np.uint8), cv2.COLOR_BGR2LAB).astype(np.float32)
-                lab_x += lab_f[sel].mean(axis=0) - lab_k[sel].mean(axis=0)
-                wf = cv2.cvtColor(np.clip(lab_x, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR).astype(np.float32)
-            o = o * (1 - m[..., None]) + wf * m[..., None]
+                light = lab_f[sel].mean(axis=0) - lab_k[sel].mean(axis=0)
+                wf = cv2.cvtColor(np.clip(lab_x + light, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR).astype(np.float32)
+                face = tr["face"]["w"] * float(np.sqrt(abs(np.linalg.det(to[:, :2]))))
+                apart = cv2.GaussianBlur(np.sqrt(((lab_k + light - lab_f) ** 2).sum(axis=2)), (0, 0), max(1.0, face * 0.02))
+                same = 1.0 - np.clip((apart - APART_FROM) / (APART_FULL - APART_FROM), 0, 1)
+                same = cv2.GaussianBlur(same, (0, 0), max(1.0, face * 0.025))
+                m *= np.maximum(same, cv2.warpAffine(tr["always"], pg, size, flags=cv2.INTER_LINEAR))
+            m *= part * (1.0 - lids * float(lid[i]))
+            rest[box] -= m
+            new[box] += wf * m[..., None]
+        o = o * rest[..., None] + new
         vf = av.VideoFrame.from_ndarray(np.clip(o + 0.5, 0, 255).astype(np.uint8), format="bgr24")
         for pkt in vs.encode(yuv(vf)):
             out_c.mux(pkt)
@@ -624,8 +1048,9 @@ def video(src: str, key_png: str, key_fixed_png: str, faces: list[dict[str, Any]
     if ast is not None:
         vc.mux_audio(out_c, ast, audio, audio[0].sample_rate)
     out_c.close()
-    return {"frames": n_frames, "width": W, "height": H, "fps": float(fps), "key_frame": ki,
-            "faces": len(tracks), "track_misses": misses, "faded_frames": sum(tr["faded"] for tr in tracks)}
+    return {"frames": n_frames, "width": W, "height": H, "fps": float(fps), "key_frame": trs[0]["ki"],
+            "keys": [tr["ki"] for tr in trs], "track_misses": sum(tr["misses"] for tr in trs),
+            "faded_frames": int((share.sum(axis=0) < 0.5).sum()), "lid_frames": int(shut.sum())}
 
 
 CHECK_WIDTH = 480      # Breite fürs Messen der Bewegung; Werte in px/Bild bei dieser Breite
@@ -899,10 +1324,12 @@ def main(argv: list[str]) -> None:
         result = prepare(argv[1], json.loads(argv[2]), argv[3], argv[4])
     elif cmd == "composite" and len(argv) == 6:
         result = composite(argv[1], argv[2], argv[3], json.loads(argv[4]), argv[5])
-    elif cmd == "frame" and len(argv) == 5:
-        result = frame(argv[1], float(argv[2]), int(argv[3]), argv[4])
-    elif cmd == "video" and len(argv) == 7:
-        result = video(argv[1], argv[2], argv[3], json.loads(argv[4]), int(argv[5]), argv[6])
+    elif cmd == "frame" and len(argv) in (5, 6):
+        result = frame(argv[1], float(argv[2]), int(argv[3]), argv[4], open_eyes=argv[5:] == ["open-eyes"])
+    elif cmd == "video" and len(argv) == 4:
+        result = video(argv[1], json.loads(argv[2]), argv[3])
+    elif cmd == "more-keys" and len(argv) in (3, 4):
+        result = more_keys(argv[1], json.loads(argv[2]), json.loads(argv[3]) if argv[3:] else [])
     elif cmd == "eyes" and len(argv) == 3:
         result = eyes(argv[1], json.loads(argv[2]))
     elif cmd == "check" and len(argv) == 2:

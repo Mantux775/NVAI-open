@@ -314,9 +314,10 @@ wählst du, woher die Stimme kommt:
 - **beschreiben:** ein Satz mit Geschlecht, Alter, Tonlage, Tempo und Stimmung, etwa „eine ruhige, tiefe
   Männerstimme, etwa fünfzig, warm und leicht rau“. Jeder Seed klingt etwas anders, deshalb von der ersten Zeile ein
   paar Takes anhören.
-- **gleich wie Szene …:** Der gewählte Take einer anderen Sprecher-Szene ist die Vorlage, samt seinem Text. Die Szene
-  wartet, bis jene einen Take hat. So bleibt ein Sprecher über viele Zeilen gleich: Im Test lagen die Zeilen bei einer
-  Ähnlichkeit von 0,99 zu ihrer Vorlage.
+- **gleich wie Szene …:** spricht mit der Stimme einer anderen Sprecher-Szene und wartet, bis jene einen Take hat. Spricht
+  sie aus einer Aufnahme, ist die Aufnahme selbst die Vorlage; bei einer beschriebenen Stimme ist es ihr Take samt Text.
+  So bleibt ein Sprecher über viele Zeilen gleich: Im Test lagen die Zeilen bei einer Ähnlichkeit von 0,99 zu ihrer
+  Vorlage.
 - **selbst aufnehmen:** deine eigene Stimme über das Mikrofon. Wähle die Sprache, die du sprichst, und das Mikrofon, lies
   den vorgeschlagenen Text bis zum Ende vor (rund zehn Sekunden), hör rein, gib der Stimme einen Namen und übernimm sie.
   „Akzent oder Dialekt“ behält deine Sprechweise oder entfernt den Akzent ([wie](MODELLE.md)). Das Mikrofon geht im
@@ -332,7 +333,7 @@ wählst du, woher die Stimme kommt:
 
 Eine Sprecher-Szene wird so lang wie ihr Take, so schneidet Übernehmen nie das Satzende ab. Übernehmen legt die Zeilen
 auf eine eigene Tonspur „Stimme“ (auf dem Mac ab 0.5.4), die es beim ersten Mal anlegt; sie lässt sich wie jede Spur entfernen, das nächste
-Übernehmen legt sie wieder an. Geräusche bekommen ebenso eine eigene Spur „Geräusche“ (seit 0.5.31, Mac 0.5.12; vorher
+Übernehmen legt sie wieder an. Geräusche bekommen ebenso eine eigene Spur „Klang“ (seit 0.5.31, Mac 0.5.12; vorher
 teilten sie A2 mit der Musik und schnitten ein Loch hinein). Der Export bringt die Mischung auf −14 LUFS. Im Test brauchten drei Zeilen samt Laden
 des Modells 30 s.
 
@@ -788,7 +789,7 @@ und die meisten Player nehmen sie, wie sie ist.
 ## Unterbrochene Aufträge
 
 Lange Videos sichern jede fertige Stufe: LTX-2.5 nach dem ersten und zweiten Durchgang (DFR nach jedem seiner
-Durchgänge), Wan 2.2 A14B nach jedem Experten. Stürzt der Rechner ab, fällt der Strom aus oder wird NVAI-open mitten im
+Durchgänge), Wan 2.2 A14B nach jedem Experten, MiniMax H3 mit „Bestes Bild“ nach dem ersten seiner zwei Durchgänge. Stürzt der Rechner ab, fällt der Strom aus oder wird NVAI-open mitten im
 Auftrag beendet, zeigt die Auftragsleiste ihn beim nächsten Start als unterbrochen, mit „↻ Fortsetzen“: Er rechnet nach
 der letzten gesicherten Stufe weiter, mit denselben Einstellungen und demselben Seed, das Ergebnis ist also dasselbe wie
 ohne Unterbrechung. Nichts setzt von selbst fort (ein Auftrag, der den Rechner abstürzen ließ, täte es wieder).
@@ -845,11 +846,13 @@ Fortschritt und Abbrechen neben „Übernehmen“ und demselben Projektformat.
 
 ![Das Studio in NVAI-open für Mac](../images/studio-mac-de.jpg)
 
-Genauso wie unter Windows (seit Mac 1.12.2): Charakterkarten mit Ansichten und Varianten, zwölf Stile mit Bildern, der Look des
+Genauso wie unter Windows: Charakterkarten mit Ansichten und Varianten, zwölf Stile mit Bildern, der Look des
 Projekts, der Assistent mit „✨ Szenen vorschlagen“, die Prüfung neuer Takes, derselbe Ort wie in einer früheren Szene,
 Textblöcke mit Vorlagen und Animation, Untertitel aus den gesprochenen Sätzen samt SRT-Datei neben dem Film, eigene Stimmen
 („Meine Stimmen“), einen Clip rückwärts abspielen und spiegeln, Musik, die unter der Sprache leiser wird, Fassungen
-übereinandergelegt, Takes im Vollbild, Regler mit einer Zahl zum Eintippen und der Export-Balken mit der Restzeit.
+übereinandergelegt, Takes im Vollbild, Regler mit einer Zahl zum Eintippen und der Export-Balken mit der Restzeit. Seit Mac 1.12.4
+auch eine Fassung in anderem Format mit ihren Ausschnitten, Hochkant-Exporte mit weichem Hintergrund und „Social …“ mit
+Untertiteln und einem Text für deinen Beitrag.
 
 Was der Mac anders macht:
 
@@ -859,14 +862,18 @@ Was der Mac anders macht:
 - **Mit einem [gemieteten Server](REMOTE_GPU.md#auf-dem-mac)** rechnen die Szenen mit FLUX 3, LTX-2.5 mit Ton und LongCat, und
   alles, was sie braucht, geht wie unter Windows: Endbild, Schleife, die letzte Sekunde übernehmen, Entwurf und Final, ein Bild
   erweitern, es nach einer Skizze, einer Haltung oder einem Foto aufbauen, eine Person, die eine Aufnahme spricht, etwas im fertigen Video
-  tauschen, Produktdruck wiederherstellen, ein Gesicht nachrechnen. Jede Szene kann weiter ein Modell deines Macs nehmen.
+  tauschen, Produktdruck wiederherstellen, einen Mund nach seinem Ton neu zeichnen. Jede Szene kann weiter ein Modell deines Macs nehmen.
 - **Ohne Server** beginnt ein Anschluss mit dem letzten Bild, und „Ton aus Sprecher-Szene“ wirkt nicht: Übernehmen legt den
   Satz auf die Spur „Stimme“.
 - **Assistent:** sieben Wege; „Musikvideo“ und „Produkt mit echtem Druck“ sind noch nicht dabei.
 - **Eigene Stimme:** „Akzent behalten“ geht wie unter Windows; „Akzent entfernen“ nimmt das kleinere Qwen3-TTS ohne den
   Wortlaut der Aufnahme, denn Chatterbox läuft nur unter Windows.
-- **Auf dem Mac noch nicht dabei:** ein anderes Format und die Fassungen für soziale Medien, ein Film zum eigenen Song,
-  Greenscreen, Untertitel aus einer Aufnahme, Köpfe in der Überblendung angleichen. Ein Projekt, das davon etwas nutzt, öffnet der
+- **„Gesicht nachrechnen“ aus dem Foto** läuft auf dem Mac selbst, mit FLUX.2 Klein. Auf einem Mac mini M1 mit 8 GB dauerte ein Clip
+  von 5 Sekunden in 1080p knapp 14 Minuten, weil die Kamera näher kam und das Gesicht an vier Stellen gezeichnet wurde.
+- **Den Text für deinen Beitrag** schreibt Qwen3.5 4B (3,1 GB, dasselbe Modell, das sich auch alte Fotos ansieht) oder ein gemieteter
+  Server. Mit FLUX.2 Klein allein gibt es ihn nur auf Englisch.
+- **Auf dem Mac noch nicht dabei:** ein Film zum eigenen Song, Greenscreen, Untertitel aus einer Aufnahme, Köpfe in der
+  Überblendung angleichen. Ein Projekt, das davon etwas nutzt, öffnet der
   Mac trotzdem, und nichts darin geht verloren.
 - **Export** mit dem Encoder des Macs: YouTube 1080p und 4K, Shorts, Projektformat und ProRes 4444. Clips vom Server bringen eine
   verlustfreie Kopie (ProRes) mit, und der Export nimmt sie. AV1 und den MKV-Master gibt es nicht.

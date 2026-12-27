@@ -1383,6 +1383,8 @@ LAYOUT_SIGMAS_2 = "0.909375, 0.725, 0.421875, 0.0"
 # 0,909); SDPose als eingebauter Posenleser (Comfy-Org/SDPose, MIT)
 POSE_SIGMAS_2 = "0.909375, 0.725, 0.421875, 0.0"
 POSE_CHECKPOINT = "sdpose_wholebody_fp16.safetensors"
+POSE_DRAW = {"draw_body": True, "draw_hands": True, "draw_face": True, "draw_feet": True, "stick_width": 4, "face_point_size": 3,
+             "score_threshold": 0.3, "draw_head": True}
 POSE_DETECTOR = "rt_detr_v4-x-hgnet_fp16.safetensors"  # findet die Personen, wenn es mehrere sind
 
 
@@ -1550,8 +1552,7 @@ class _LTX:
                           crop="center")
         ckpt = self.add("CheckpointLoaderSimple", ckpt_name=POSE_CHECKPOINT)
         keys = self.add("SDPoseKeypointExtractor", model=[ckpt, 0], vae=[ckpt, 2], image=[scaled, 0], batch_size=16)
-        return [self.add("SDPoseDrawKeypoints", keypoints=[keys, 0], draw_body=True, draw_hands=True, draw_face=True,
-                         draw_feet=True, stick_width=4, face_point_size=3, score_threshold=0.3, draw_head=True), 0]
+        return [self.add("SDPoseDrawKeypoints", keypoints=[keys, 0], **POSE_DRAW), 0]
 
     def pose(self, start_image: str | None) -> Graph:
         """Bewegung übernehmen (seit 1.8.7) wie Lightricks' LTX-2.5_ICLoRA_Union_Control_Distilled: Das Skelett-Video
@@ -1565,12 +1566,11 @@ class _LTX:
         model, factor = [lora, 0], [lora, 1]
         cond = self.conditioning()
         w1, h1 = self.w // 2, self.h // 2
-        skeleton = self.pose_frames(self.p["motion_video"], w1, h1)
-        image = self.image(start_image) if start_image else None
-        video: Ref = [self.add("EmptyLTXVLatentVideo", width=w1, height=h1, length=self.frames, batch_size=1), 0]
-        if image is not None:
-            video = [self.add("LTXVImgToVideoInplace", vae=self.vae, image=image, latent=video, strength=1.0,
-                              bypass=False), 0]
+        drawn = self.p.get("pose_video")   # Skelett aus einem früheren Lauf (pose_graph)
+        skeleton = self.clip_frames(drawn) if drawn else self.pose_frames(self.p["motion_video"], w1, h1)
+        keep = bool(self.p.get("keep_mask"))
+        image = self.image(start_image, crop="disabled" if keep else "center") if start_image else None
+        video = self.held([self.add("EmptyLTXVLatentVideo", width=w1, height=h1, length=self.frames, batch_size=1), 0], image)
         guide = self.add("LTXAddVideoICLoRAGuide", positive=[cond, 0], negative=[cond, 1], vae=self.vae,
                          latent=video, image=skeleton, frame_idx=0, strength=1.0, latent_downscale_factor=factor,
                          crop="disabled", use_tiled_encode=False, tile_size=256, tile_overlap=64, use_streaming=False,
@@ -1582,14 +1582,28 @@ class _LTX:
         sep1 = self.sample([av1, 0], LTX25_SIGMAS_1, guider, sampler, self.seed)
         crop = self.add("LTXVCropGuides", positive=pos, negative=neg, latent=[sep1, 0])
         up = self.add("LTXVLatentUpsampler", samples=[crop, 2], upscale_model=[self.upscaler, 0], vae=self.vae)
-        video2: Ref = [up, 0]
-        if image is not None:
-            video2 = [self.add("LTXVImgToVideoInplace", vae=self.vae, image=image, latent=video2, strength=1.0,
-                               bypass=False), 0]
+        video2 = self.held([up, 0], image)
         guider2 = self.add("CFGGuider", model=model, positive=[crop, 0], negative=[crop, 1], cfg=1.0)
         av2 = self.add("LTXVConcatAVLatent", video_latent=video2, audio_latent=self.frozen_audio or [sep1, 1])
         sep2 = self.sample([av2, 0], POSE_SIGMAS_2, guider2, sampler, self.seed + 1)
         return self.finish([sep2, 0], [sep2, 1], self.fps)
+
+    def clip_frames(self, name: str) -> Ref:
+        """Bilder eines abgelegten Videos (je Datei ein Ladeknoten)"""
+        if name not in self._images:
+            load = self.add("LoadVideo", file=name)
+            self._images[name] = [self.add("GetVideoComponents", video=[load, 0]), 0]
+        return self._images[name]
+
+    def held(self, latent: Ref, image: Ref | None) -> Ref:
+        """Das Startbild fest als erstes Bild. Mit p["keep_mask"] (seit 1.12.4) bleibt dazu der Clip aus p["motion_video"] überall
+        stehen, wo die Maske schwarz ist; gerechnet wird nur ihr weißer Bereich (comfy_nodes/nvai_keep.py)."""
+        if self.p.get("keep_mask"):
+            return [self.add("NVAIKeepClip", latent=latent, vae=self.vae, frames=self.clip_frames(self.p["motion_video"]),
+                             redo=self.clip_frames(self.p["keep_mask"]), **({"image": image} if image is not None else {})), 0]
+        if image is None:
+            return latent
+        return [self.add("LTXVImgToVideoInplace", vae=self.vae, image=image, latent=latent, strength=1.0, bypass=False), 0]
 
     def length(self) -> Ref | int:
         """Frames als Zahl oder, mit auto_duration, vom Laengenkopf aus dem Prompt (8n+1)."""
@@ -1613,12 +1627,12 @@ class _LTX:
         value = self.p.get("img_compression")
         return LTX_IMG_COMPRESSION if value is None else max(0, min(100, int(value)))
 
-    def image(self, name: str) -> Ref:
+    def image(self, name: str, crop: str = "center") -> Ref:
         """Bild auf Zielgroesse, mit der Kompression, auf die LTX trainiert ist (LTXVPreprocess)."""
         if name not in self._images:
             load = self.add("LoadImage", image=name)
             scale = self.add("ImageScale", image=[load, 0], upscale_method="lanczos",
-                             width=self.w, height=self.h, crop="center")
+                             width=self.w, height=self.h, crop=crop)
             self._images[name] = [self.add("LTXVPreprocess", image=[scale, 0],
                                            img_compression=self.img_compression()), 0]
         return self._images[name]
@@ -1874,6 +1888,21 @@ class _LTX:
             video = [crop3, 2]
             fps_out = 2 * self.fps
         return self.finish(video, [s2, 1], fps_out, temporal_overlap=8)
+
+
+def pose_graph(video: str, width: int, height: int, fps: float) -> Graph:
+    """Nur die Körperpunkte eines Clips lesen (seit 1.12.4): als JSON (NVAISavePose) und als Skelett-Video, das pose() mit
+    p["pose_video"] wieder lädt, statt es ein zweites Mal zu rechnen. Gestreckt statt beschnitten: Jeder Punkt des Bildes bleibt an
+    seiner Stelle."""
+    def node(kind: str, **inputs: Any) -> dict[str, Any]:
+        return {"class_type": kind, "inputs": inputs}
+    return {"1": node("LoadVideo", file=video), "2": node("GetVideoComponents", video=["1", 0]),
+            "3": node("ImageScale", image=["2", 0], upscale_method="lanczos", width=width, height=height, crop="disabled"),
+            "4": node("CheckpointLoaderSimple", ckpt_name=POSE_CHECKPOINT),
+            "5": node("SDPoseKeypointExtractor", model=["4", 0], vae=["4", 2], image=["3", 0], batch_size=16),
+            "6": node("SDPoseDrawKeypoints", keypoints=["5", 0], **POSE_DRAW),
+            "7": node("NVAISaveMaster", images=["6", 0], fps=float(fps), filename_prefix="nvai_pose"),
+            "8": node("NVAISavePose", keypoints=["5", 0], filename_prefix="nvai_pose")}
 
 
 def _build_ltx2(entry, p, seed, width, height, frames, fps, start_image) -> tuple[Graph, int]:

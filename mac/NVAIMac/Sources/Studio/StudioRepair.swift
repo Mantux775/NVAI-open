@@ -95,7 +95,7 @@ enum StudioRepair {
         case "music": lane = t("Musik \(num)", "Music \(num)")
         default: lane = t("Klang \(num)", "Sound \(num)")
         }
-        let name = !s.title.isEmpty ? s.title : String(s.prompt.prefix(40))
+        let name = !s.title.isEmpty ? s.title : Studio.brief(s.prompt)
         return name.isEmpty ? lane : "\(lane) · \(name)"
     }
 

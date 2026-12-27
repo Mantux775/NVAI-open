@@ -67,6 +67,38 @@ def _quality(meta: dict[str, Any], family: str) -> str | None:
     return q if family.startswith("ltx2") and q in ("standard", "dfr") else None
 
 
+def timing_meta(asset: Any, keys: tuple[str, ...] = ("lead_in_s",)) -> dict[str, Any]:
+    """Angaben zur Zeitleiste eines Clips (Asset oder ID): seine Meta, oder bei einer Nachbearbeitung ohne eigenen Vorlauf (Gesicht
+    nachrechnen, Produktdruck, Hochskalieren) die der Herkunft, solange die Bildzahl gleich bleibt."""
+    asset = db.get_asset(asset) if isinstance(asset, str) else asset
+    meta = (asset.meta if asset is not None else None) or {}
+    for _ in range(4):
+        if all(meta.get(k) for k in keys) or not meta.get("source_asset_id"):
+            break
+        src = db.get_asset(meta["source_asset_id"])
+        sm = (src.meta if src is not None else None) or {}
+        if meta.get("frames") and sm.get("frames") and int(meta["frames"]) != int(sm["frames"]):
+            break
+        meta = sm
+    return meta
+
+
+def lead_in(asset: Any) -> float:
+    """Vorlauf eines Clips in Sekunden (meta.lead_in_s): So viel überspringt der Schnitt am Anfang. Seit 1.12.4 überall hiermit: Der
+    Prüfhinweis und das Vergleichsfenster lasen nur die eigene Meta. Ein Take mit wiederhergestelltem Druck begann dort 1,33 s
+    früher als sein Original und bekam den Hinweis, er stehe am Anfang still."""
+    lead = timing_meta(asset).get("lead_in_s")
+    return max(0.0, float(lead)) if isinstance(lead, (int, float)) and not isinstance(lead, bool) else 0.0
+
+
+def keep_timing(meta: dict[str, Any] | None, frames: int | None = None) -> dict[str, Any]:
+    """Was eine Nachbearbeitung mit gleich vielen Bildern von ihrer Quelle übernimmt (seit 1.12.4 alle, bis dahin nur das Gesicht)"""
+    meta = meta or {}
+    if not meta.get("lead_in_s") or (frames and meta.get("frames") and int(frames) != int(meta["frames"])):
+        return {}
+    return {"lead_in_s": meta["lead_in_s"]}
+
+
 def info(asset: Any) -> dict[str, Any]:
     """Angaben zu einem Asset; nur, was bekannt ist. Der Seed ist Text: JavaScript rundet Zahlen über 2^53."""
     edits: list[str] = []

@@ -165,15 +165,23 @@ export function App() {
   // (setup.json merkt sich die Version, mit der er zuletzt lief; beim allerersten Start übernimmt das Willkommen)
   const [setupOpen, setSetupOpen] = useState(false)
   const [setupDue, setSetupDue] = useState(false)
+  // Von selbst nie über eine Auswahl, die ein Link oder ein Agent geöffnet hat: Dann kommt er, sobald sie zu ist
+  const [setupNext, setSetupNext] = useState(false)
+  useEffect(() => {
+    if (setupNext && !shownRound) {
+      setSetupNext(false)
+      setSetupOpen(true)
+    }
+  }, [setupNext, shownRound])
   // Andere Grafikkarte als bei der Einrichtung (seit 1.9.15, GitHub-Issue #10): Der Assistent öffnet sich beim Start und
   // bietet das Umstellen an; bis das erledigt ist, steht es auch im Klappmenü der Speicher-Anzeige und unter „Deine Hardware“
   const [switching, setSwitching] = useState(false)
   useEffect(() => {
     api.setupState().then((d) => {
-      if (d.state.card && !d.state.card.later) setSetupOpen(true)
+      if (d.state.card && !d.state.card.later) setSetupNext(true)
       if (d.state.after_update) {
         setSetupDue(true)
-        setSetupOpen(true)
+        setSetupNext(true)
       } else if (!d.state.done_version) {
         // erster Start (das Willkommen richtet ein): Version merken, damit der Assistent nach dem nächsten Update kommt
         api.setupSave(d.state.mode, d.state.tasks).catch(() => {})

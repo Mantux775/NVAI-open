@@ -54,7 +54,7 @@ enum CardNames {
 
     static func scene(_ s: StudioScene) -> String {
         if !s.title.isEmpty { return s.title }
-        return s.prompt.isEmpty ? t("ohne Titel", "untitled") : String(s.prompt.prefix(40))
+        return s.prompt.isEmpty ? t("ohne Titel", "untitled") : Studio.brief(s.prompt)
     }
 
     // MARK: Angaben

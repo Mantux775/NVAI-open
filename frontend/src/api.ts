@@ -2720,8 +2720,8 @@ export interface StudioTrack {
   hidden?: boolean
   /** Ton der Spur aus, bei Videospuren der Ton ihrer Clips */
   muted?: boolean
-  /** 'voice': die Tonspur „Stimme“, auf die das Übernehmen Sprecherzeilen legt (seit 0.5.22) */
-  lane?: 'voice'
+  /** 'voice': die Tonspur „Stimme“, auf die das Übernehmen Sprecherzeilen legt (seit 0.5.22); 'sfx': „Klang“ (0.5.31) */
+  lane?: 'voice' | 'sfx'
 }
 
 /** Was „Übernehmen“ täte (GET /api/studio/projects/{id}/conform) */
@@ -2997,6 +2997,8 @@ export interface StudioCardRow {
   name: string
   kind: CastKind
   description: string
+  /** Art, Geschlecht und Alter (seit 1.9.0) */
+  facts?: Record<string, string | number>
   asset_id: string | null
   url: string | null
   loras: { model_id: string; strength: number }[]

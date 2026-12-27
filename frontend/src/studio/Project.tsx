@@ -23,7 +23,7 @@ import { ownRecordingsOf, VoiceSample, VoiceSelect } from './VoiceSample'
 import { KINDS, KIND_ONE, viewsOf } from './SceneCast'
 import { Section } from './Section'
 import { SongPanel } from './Song'
-import { decimal, sec } from './time'
+import { brief, decimal, sec } from './time'
 import type { Selection } from './Timelines'
 
 type Command = (command: string, params: Record<string, unknown>) => Promise<any>
@@ -496,7 +496,7 @@ function CardEditor({ p, c, models, onCommand, onShowModels, onOpenCast, onClose
             <span>{t('Vorlage', 'Reference')}</span>
             <select value={c.voice_from ?? ''} onChange={(e) => update({ voice_from: e.target.value || null })}>
               <PickFirst show={voice.open} />
-              {voiceScenes.map((x) => <option key={x.id} value={x.id}>{x.title || x.prompt.slice(0, 40) || x.id}</option>)}
+              {voiceScenes.map((x) => <option key={x.id} value={x.id}>{x.title || brief(x.prompt) || x.id}</option>)}
             </select>
             <span className="small">{t('Deren gewählter Take gibt die Stimme für alle Sätze der Figur vor; ohne Take wird sie zuerst erzeugt (nach der Beschreibung).',
               'Its chosen take sets the voice for all of the character\'s lines; without a take it is generated first (from the description).')}</span>
@@ -507,8 +507,8 @@ function CardEditor({ p, c, models, onCommand, onShowModels, onOpenCast, onClose
             onChange={(fields) => update({ ...(fields.voice_asset_id ? { voice_from: null } : {}), ...fields })} />
         )}
         <p className="muted small">
-          {t('Sprecher-Szenen wählen die Figur unter „Stimme“. Eine Videoszene mit „Ton aus Sprecher-Szene“ spricht deren Satz mit den Lippen.',
-            'Voice scenes choose the character under "Voice". A video scene with "Sound from voice scene" speaks that line with its lips.')}
+          {t('Sprecher-Szenen wählen die Figur unter „Stimme“. Wählst du ihren Satz in einer Videoszene unter „Was im Bild gesprochen wird“, sprechen ihn dort die Lippen mit.',
+            'Voice scenes choose the character under "Voice". Choose their line in a video scene under "What is spoken in the picture", and the lips there speak it.')}
         </p>
       </>}
       <DeleteCard p={p} card={c} place="studio" onDelete={() => { onClose(); return onCommand('character.delete', { id: c.id }) }} />

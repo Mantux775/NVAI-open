@@ -4,8 +4,9 @@ video zu tauschen, oder die pose. es soll in studio und generieren vorhanden sei
 Auftrag „video_edit“, drei Wege, alle mit LTX-2.5 und FLUX 3:
 - restyle (Kleidung, Objekte, Aussehen): FLUX 3 ändert das erste Bild nach der Anweisung („the man wears a yellow
   raincoat“), LTX-2.5 rechnet den Clip daraus neu und folgt dabei Bild für Bild den Posen des Originals (SDPose,
-  Union-Control-IC-LoRA). Der Originalton bleibt eingefroren, die Lippen folgen ihm. Gemessen am Hafenclip (1280 × 704,
-  3 s): gleiche Kopfdrehung, gleicher Schritt, gleicher Schwenk; der Hintergrund wird neu gerechnet, nicht kopiert.
+  Union-Control-IC-LoRA). Der Originalton bleibt eingefroren. Seit 1.12.4 rechnet es nur, was sich ändert (swap_tools.py): Der
+  Raum bleibt der Originalclip, ebenso der Kopf, wenn die Anweisung ihn nicht meint. Vorher rückte der Raum bei stehender Kamera um
+  bis zu 180 px weg und das Gesicht machte eine andere Miene. Ändert sich das ganze Bild (Tageszeit, Stil), rechnet es alles neu.
 - pose_edit (Haltung ändern): FLUX 3 ändert die Haltung im ersten Bild („he raises his right hand“), LTX-2.5 rechnet den
   Clip daraus neu (Standardweg mit Startbild, Ton eingefroren); die Bewegung entsteht neu.
 - motion (Bewegung übernehmen): Die Person aus image_asset_id (Foto oder Video) macht die Bewegung aus dem Video
@@ -17,8 +18,11 @@ danach auf das Originalformat gebracht.
 """
 from __future__ import annotations
 
+import hashlib
+import logging
 import math
 import random
+import re
 import shutil
 import tempfile
 import time
@@ -26,16 +30,23 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import cleanup, comfy, config, db, nodepacks, registry, workflows
-from .face_fix import PASS_TOOLS, _ensure_opencv, _is_video, _ltx_entry, _next_to_source, _path_of, _run
+from . import cleanup, clip_info, comfy, config, db, flux3_prompt, nodepacks, prompt_targets, registry, workflows
+from . import face_fix
+from .face_fix import PASS_TOOLS, _ensure_opencv, _is_video, _ltx_entry, _next_to_source, _path_of, check_rate
 from .i18n import t
 from .jobs import (JobContext, _badge_meta, _ensure_backend, _name, _pad_staged_audio, _restore_model, master_path,
-                   register)
+                   register, text_writer)
 from .schemas import Job
 
+log = logging.getLogger(__name__)
+
 MODES = ("restyle", "pose_edit", "motion")
-# Pixel mal Bilder je Lauf: 1920 × 1152 × 121 (5 s in Full HD); mehr läuft auf 16 GB über den Grafikspeicher
-MAX_PF = 1920 * 1152 * 121
+SWAP_TOOLS = Path(__file__).with_name("swap_tools.py")
+KEEP_NODE = "NVAIKeepClip"
+# Pixel mal Bilder je Lauf: 5 s in 1920 × 1088, das Raster macht daraus 2048 × 1152 (bis 1.12.3 war hier bei 4,7 s Schluss).
+# Gemessen auf 16 GB (27.12.2026): 121 Bilder 414 s, ohne Auslagern, das Licht bleibt. 169 Bilder liefen auch (631 s), aber ab
+# der Mitte baute das Modell Licht und Raum um: dunkler, andere Jacken an der Wand. Deshalb nicht länger
+MAX_PF = 2048 * 1152 * 121
 MAX_FLUX_MP = 2.0
 
 FLUX_RESTYLE = ("Edit the first image: {instruction} Keep everything else exactly unchanged: the faces, the hair, the "
@@ -45,7 +56,19 @@ FLUX_POSE = ("Edit the first image: {instruction} Keep the same person with exac
 FLUX_MOTION = ("The person from the first image, with exactly the same face, hair and clothing, in exactly the pose, "
                "position, size and camera framing of the person in the second image. The place, background, light "
                "and colors of the first image.")
-MOTION_PROMPT = "A person moves naturally in the scene. The camera follows the movement as in the original."
+# Mit der Haltung in Worten (seit 1.12.4): Steht die Person auf ihrem Bild am gleichen Ort wie im Clip, malte FLUX mit FLUX_MOTION
+# einfach ihr Bild ab, samt der alten Haltung (4 von 4, 27.12.2026)
+FLUX_POSTURE = ("Edit the first image: change the pose of the person. {posture} It is exactly the pose, position, size and camera "
+                "framing of the person in the second image. Keep the same person with exactly the same face, hair and clothing as "
+                "in the first image, the same place, the same background, the same light and the same colors.")
+MOTION_PROMPT = "A person moves naturally in the scene."
+CAMERA_STILL = re.compile(r"\b(?:camera|shot|frame)\b[^.]{0,40}\b(?:still|static|fixed|locked|steady|motionless|not move)\b"
+                          r"|\b(?:static|fixed|locked|still)[ -](?:camera|shot)\b", re.IGNORECASE)
+CAMERA_MOVES = re.compile(r"\bcamera\b[^.]{0,60}\b(?:pan|follow|mov|track|push|pull|doll|orbit|zoom|glid|drift|tilt|circl|fl[iy])", re.IGNORECASE)
+
+
+async def _run(*args: Any, **kw: Any) -> dict[str, Any]:
+    return await face_fix._run(*args, what=("Im Video tauschen", "Swap in the video"), **kw)
 
 
 def _sentence(text: str) -> str:
@@ -71,9 +94,121 @@ def _snap(width: int, height: int, multiple: int) -> tuple[int, int]:
     return best[1], best[2]
 
 
+def plan(width: int, height: int, frames: int, fps: float, lead_s: float = 0.0, mode: str = "restyle") -> tuple[int, int, int, int]:
+    """(Breite, Höhe der Rechnung, weggelassene Bilder am Anfang, gerechnete Bilder). Im Studio haben Clips mit Startbild einen Vorlauf,
+    den der Schnitt überspringt: 5 s sind dort 153 Bilder. Bis 1.12.3 zählte er mit, die übliche Szene in 1080p war „zu lang“. Seit
+    1.12.4 fällt vom Vorlauf so viel weg, wie nötig ist; passt der ganze Clip, bleibt er ganz."""
+    gw, gh = _snap(width, height, 64 if mode == "pose_edit" else 128)
+    most = max(9, (MAX_PF // (gw * gh) - 1) // 8 * 8 + 1)
+    skip = min(max(0, round(lead_s * fps)), max(0, frames - most))
+    return gw, gh, skip, max(9, (frames - skip - 1) // 8 * 8 + 1)
+
+
 def _flux_size(width: int, height: int) -> tuple[int, int]:
     s = min(1.0, math.sqrt(MAX_FLUX_MP * 1e6 / (width * height)))
     return max(256, int(width * s) // 16 * 16), max(256, int(height * s) // 16 * 16)
+
+
+async def _keep(ctx: JobContext, pp: dict[str, Any], source: Path, start: Path, instruction: str, tmp: Path, label: str) -> dict[str, Any]:
+    """„Aussehen ändern“ (seit 1.12.4): Nur was sich ändert, wird neu gerechnet, der Raum und ein unveränderter Kopf bleiben der
+    Originalclip (swap_tools.py). Liest dafür die Körperpunkte und trägt das Nötige in den Auftrag ein. {"keep": False}, wenn sich
+    das ganze Bild ändern soll oder die Person nicht zu finden ist: Dann rechnet der Clip wie bisher ganz neu."""
+    if not (await comfy.has_node(KEEP_NODE) and await comfy.has_node("NVAISavePose")):
+        return {"keep": False, "reason": "node"}   # ComfyUI läuft noch mit dem Stand vor dem Update
+    step = t("liest die Bewegung", "reading the movement")
+    ctx.progress(0.26, f"{label} · {step}")
+    files: list[Path] = []
+    await comfy.run_workflow(workflows.pose_graph(pp["motion_video"], pp["width"] // 2, pp["height"] // 2, pp["fps"]),
+                             timeout=1200.0, masters=files)
+    drawn, points = (next((Path(f) for f in files if Path(f).suffix == s), None) for s in (".mkv", ".json"))
+    try:
+        if drawn is None or points is None:
+            return {"keep": False, "reason": "pose"}
+        area = await _run("area", source, points, start, pp["width"], pp["height"], tmp / "redo.mkv", tmp / "laid.png",
+                          "--text", instruction, tool=SWAP_TOOLS)
+        if area["keep"]:
+            pp |= {"start_image": comfy.stage_input(tmp / "laid.png"), "pose_video": comfy.stage_input(drawn),
+                   "keep_mask": comfy.stage_input(tmp / "redo.mkv")}
+        return area
+    finally:
+        for f in files:
+            Path(f).unlink(missing_ok=True)
+
+
+_DOES = re.compile(r"^(?:he|she|they|it|his|her|their|er|sie|es|sein\w*|ihr\w*)\b", re.IGNORECASE)
+
+
+def plain_change(instruction: str, old: str, mode: str) -> str:
+    """Ohne Sprachmodell: die Änderung vor die alte Beschreibung; bei einer neuen Haltung ohne die Sätze darüber, was die Person tat"""
+    kept = re.split(r"(?<=[.!?])\s+", old.strip())
+    if mode == "pose_edit":
+        kept = [x for x in kept if not _DOES.match(x)]
+    return " ".join(x for x in (instruction, *kept) if x)
+
+
+async def _ask(ctx: JobContext, target: str, text: str, label: str, step: str, at: float, picture: Path | None = None) -> str:
+    """Eine kurze Antwort des Sprachmodells dort, wo gerechnet wird; leer, wenn keins geladen ist oder es scheitert (der Clip geht
+    auch ohne)."""
+    writer = text_writer(target)
+    if writer is None:
+        return ""
+    file, clip_type = workflows.file_name(writer[0]), writer[1]
+    key = flux3_prompt.cache_key(file, target, text, [hashlib.sha256(picture.read_bytes()).hexdigest()] if picture else [])
+    got = flux3_prompt.cache_get(key)
+    if got is None:
+        ctx.progress(at, f"{label} · {step}")
+        try:
+            out = await comfy.run_text_workflow(flux3_prompt.build_graph(
+                file, "i2i" if picture else "t2i", text, [comfy.stage_input(picture)] if picture else [],
+                system_text=prompt_targets.SYSTEM[target], presence_penalty=prompt_targets.PRESENCE[target], clip_type=clip_type))
+        except RuntimeError as exc:
+            log.warning("video_edit: keine Antwort des Sprachmodells (%s): %s", target, exc)
+            return ""
+        got = prompt_targets.clean(target, out[-1]) if out else ""
+        if got:
+            flux3_prompt.cache_put(key, got)
+    return got
+
+
+async def posture(ctx: JobContext, first: Path, label: str) -> str:
+    """Die Haltung im ersten Bild des Clips in einem Satz („The person stands … with both hands on the hips“), sonst leer"""
+    said = await _ask(ctx, "posture", "Describe the posture of the person.", label, t("liest die Haltung", "reading the pose"), 0.04, first)
+    return _sentence(said) if 5 <= len(said.split()) <= 90 and said.lower().startswith("the person") else ""
+
+
+def with_camera(text: str, still: bool | None) -> str:
+    """Eine ruhige Kamera steht im ersten Satz. Bis 1.12.3 bekam jeder Clip „The camera follows the movement“: In einem Raum, in dem
+    sie im Original stand, fuhr sie im neuen bis an die leere Wand nebenan (gemessen 27.12.2026)"""
+    if CAMERA_STILL.search(text) or CAMERA_MOVES.search(text) or still is None:
+        return text
+    return f"The camera holds still. {text}" if still else f"{text} The camera follows the movement."
+
+
+async def takeover(ctx: JobContext, picture: Path, held: str, old: str, still: bool | None, label: str) -> str:
+    """Beschreibung für „Bewegung übernehmen“: Person und Ort vom neuen ersten Bild, Bewegung, Kamera und Ton aus der alten"""
+    who, where = prompt_targets.seen(await _ask(ctx, "seen", "Write the two lines.", label, t("sieht sich die Person an", "looking at the person"),
+                                                0.26, picture))
+    if not who:
+        return with_camera(" ".join(x for x in (held, MOTION_PROMPT) if x), still)
+    if old:
+        change = f"The person in the clip is now another one: {_sentence(who)}" + (f" The place is now this one: {_sentence(where)}" if where else "")
+        text = await describe(ctx, change, old, "motion", label)
+        if text:
+            return with_camera(text, still)
+    return with_camera(" ".join(x for x in (_sentence(who), _sentence(where), held, MOTION_PROMPT) if x), still)
+
+
+async def describe(ctx: JobContext, instruction: str, old: str, mode: str, label: str) -> str:
+    """Beschreibung des neuen Clips für LTX-2.5. Bis 1.12.3 stand die alte unverändert hinter der Änderung und widersprach ihr:
+    „he waves at the camera“, dahinter „his hands stay on his hips the whole time“ und noch der alte Pulli. Der Clip hielt sich
+    ab dem neunten Bild an den längeren Text (gemessen 27.12.2026)."""
+    if not old:
+        return instruction
+    text = await _ask(ctx, "changed", f"Change: {instruction}\nOld description: {old}\nWrite the description of the new clip.", label,
+                      t("schreibt die Beschreibung um", "rewriting the description"), 0.27)
+    if 6 <= len(text.split()) <= 60 + 2 * len(old.split()):
+        return text
+    return "" if mode == "motion" else plain_change(instruction, old, mode)
 
 
 async def _flux_edit(ctx: JobContext, entry: dict[str, Any], prompt: str, refs: list[Path], width: int, height: int, seed: int,
@@ -128,16 +263,23 @@ async def _video_edit(job: Job, ctx: JobContext) -> list[str]:
         first = tmp / "first.png"
         info = await _run("frame", source, 0.0, 0, first)
         width, height, fps = int(info["width"]), int(info["height"]), float(info["fps"] or 24.0)
+        check_rate(fps)
         n = int((await _run("probe", source, tool=PASS_TOOLS))["frames"])
-        frames = max(9, (n - 1) // 8 * 8 + 1)
-        multiple = 64 if mode == "pose_edit" else 128
-        gw, gh = _snap(width, height, multiple)
+        lead = clip_info.lead_in(src)
+        gw, gh, skip, frames = plan(width, height, n, fps, lead, mode)
         if gw * gh * frames > MAX_PF:
             secs = round(MAX_PF / (gw * gh) / fps, 1)
             raise RuntimeError(t(f"Der Clip ist für einen Lauf zu lang (in dieser Größe bis rund {secs} s): erst "
                                  "schneiden, dann je Abschnitt tauschen.",
                                  f"The clip is too long for one run (up to about {secs} s at this size): cut it first, "
                                  "then swap each part."))
+        sound = _path_of(src)
+        if skip:
+            # Ohne den Teil des Vorlaufs, der nicht mehr hineinpasst: Bilder und Ton ab dort, der neue Take beginnt später
+            n = int((await _run("cut", source, tmp / "cut.mkv", "--start", skip, tool=PASS_TOOLS))["frames"])
+            if (await _run("wav", sound, tmp / "sound.wav", "--start", skip / fps, tool=PASS_TOOLS)).get("audio"):
+                sound = tmp / "sound.wav"
+            await _run("frame", tmp / "cut.mkv", 0.0, 0, first)
         if mode != "pose_edit":
             # Union-Control läuft über die IC-LoRA-Knoten von Lightricks (nodepacks, bei Bedarf von GitHub). Bis 1.9.12
             # lud sie nur Layout-To-Render: Wer das nie benutzt hatte, bekam bei 25 % „Node 'LTXICLoRALoaderModelOnly'
@@ -157,30 +299,36 @@ async def _video_edit(job: Job, ctx: JobContext) -> list[str]:
             if _is_video(person):
                 pic = tmp / "person.png"
                 await _run("frame", master_path(person) or _path_of(person), 0.0, 0, pic)
+            held = await posture(ctx, first, label) if flux is not None else ""
+            asked = FLUX_POSTURE.format(posture=held) if held else FLUX_MOTION
             start = pic if flux is None else await _flux_edit(
-                ctx, flux, FLUX_MOTION, [pic, first], width, height, seed, t("stellt die Person in die erste Pose",
-                                                                       "placing the person in the first pose"), 0.05, 0.25)
+                ctx, flux, asked, [pic, first], width, height, seed,
+                t("stellt die Person in die erste Pose", "placing the person in the first pose"), 0.05, 0.25)
         else:
-            tmpl = FLUX_RESTYLE if mode == "restyle" else FLUX_POSE
-            start = await _flux_edit(ctx, flux, tmpl.format(instruction=instruction), [first], width, height, seed,
-                                     t("ändert das erste Bild", "changing the first frame"), 0.05, 0.25)
+            asked = (FLUX_RESTYLE if mode == "restyle" else FLUX_POSE).format(instruction=instruction)
+            start = await _flux_edit(ctx, flux, asked, [first], width, height, seed, t("ändert das erste Bild", "changing the first frame"), 0.05, 0.25)
         flux_s = round(time.time() - t0, 1)
         start_asset = None
         if flux is not None:
             kept = config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_edit_start.png"
             shutil.copyfile(start, kept)
             start_asset = db.create_asset(kind="image", filename=kept.name, job_id=job.id,
-                                          prompt=instruction or FLUX_MOTION, model_id=flux["id"],
+                                          prompt=instruction or asked, model_id=flux["id"],
                                           meta={"source_asset_id": src.id, "video_edit_start": True, **_badge_meta(p)})
             _next_to_source(start_asset.id, src, p)
 
         # 2. Clip neu rechnen (LTX-2.5)
         wav = tmp / "audio.wav"
-        has_audio = p.get("keep_audio", True) and bool((await _run("wav", source, wav, tool=PASS_TOOLS)).get("audio"))
+        has_audio = p.get("keep_audio", True) and bool((await _run("wav", source, wav, "--start", skip / fps, tool=PASS_TOOLS)).get("audio"))
+        if skip:
+            source = tmp / "cut.mkv"
         if mode == "motion":
-            prompt = _sentence(p.get("user_prompt") or "") or MOTION_PROMPT
+            own = _sentence(p.get("user_prompt") or "")
+            camera = {} if own else await _run("camera", source, tool=SWAP_TOOLS)
+            prompt = own or await takeover(ctx, start, held, _sentence(src.prompt or ""), camera.get("still"), label)
         else:
-            prompt = " ".join(x for x in (instruction, _sentence(p.get("user_prompt") or src.prompt or "")) if x)
+            own = _sentence(p.get("user_prompt") or "")
+            prompt = f"{instruction} {own}" if own else await describe(ctx, instruction, _sentence(src.prompt or ""), mode, label)
         pp: dict[str, Any] = {
             "prompt": prompt, "seed": seed, "width": gw, "height": gh, "frames": frames, "fps": fps,
             "start_image": comfy.stage_input(start),
@@ -189,6 +337,7 @@ async def _video_edit(job: Job, ctx: JobContext) -> list[str]:
         }
         if mode != "pose_edit":
             pp["motion_video"] = comfy.stage_input(source)
+        kept = await _keep(ctx, pp, source, start, instruction, tmp, label) if mode == "restyle" else {"keep": False}
         if has_audio:
             pp["audio_input"] = comfy.stage_input(wav)
             # Lippen (seit 1.11.0): Das Modell hört den Ton etwas später, sonst laufen sie ihm voraus. Der Gesichtsdurchgang
@@ -214,8 +363,11 @@ async def _video_edit(job: Job, ctx: JobContext) -> list[str]:
         ctx.progress(0.92, f"{label} · " + t("bringt es auf das Originalformat", "fitting it to the original format"))
         out = cleanup.expect(config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_edit.mp4")
         try:
-            fit = await _run("fit", outs[0], width, height, _path_of(src) if has_audio else "-", out, "--frames", n,
-                             tool=PASS_TOOLS)
+            if kept["keep"]:
+                fit = await _run("lay", source, outs[0], tmp / "redo.mkv", out, sound if has_audio else "-", tool=SWAP_TOOLS)
+            else:
+                fit = await _run("fit", outs[0], width, height, sound if has_audio else "-", out, "--frames", n,
+                                 tool=PASS_TOOLS)
         except RuntimeError as exc:
             # Der Clip hat Minuten gekostet: Er bleibt in der gerechneten Größe liegen, die Meldung nennt ihn
             raise RuntimeError(t(f"Der Clip ist gerechnet, ließ sich aber nicht auf das Originalformat bringen: {exc}\n"
@@ -229,10 +381,12 @@ async def _video_edit(job: Job, ctx: JobContext) -> list[str]:
             meta={"source_asset_id": src.id, "model_name": _name(entry), "seed": seed, **_badge_meta(p),
                   "width": width, "height": height, "fps": fps, "frames": fit["frames"],
                   "duration_s": round(fit["frames"] / max(1.0, fps), 3), "audio": has_audio,
+                  **({"lead_in_s": round(lead - skip / fps, 3)} if lead - skip / fps > 0.02 else {}),
                   "video_edit": {"mode": mode, "instruction": instruction or None,
                                  "person_asset_id": person.id if person else None,
                                  "start_asset_id": start_asset.id if start_asset else None,
-                                 "generated": [gw, gh], "seconds": {"flux": flux_s, "ltx": ltx_s}}})
+                                 "generated": [gw, gh], "seconds": {"flux": flux_s, "ltx": ltx_s},
+                                 **({"kept": {k: v for k, v in kept.items() if k != "frames"}} if mode == "restyle" else {})}})
         _next_to_source(asset.id, src, p)
         # Nur das Video: Das Studio macht jedes Ergebnis eines Auftrags zum Take (das erste Bild steht in meta)
         return [asset.id]

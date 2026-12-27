@@ -293,10 +293,10 @@ export function StateNote({ p, s, state, model, eta, expected, flow, onGenerate,
           {polish && <p>{t('Ist der Take abgenommen, unten „◆ Finalisieren“: feinere Haut, Haare und Stoffe mit den vollen Stufen von NVIDIAs Refiner, Bewegung, Lippen und Ton bleiben (neuer Take).',
             'Once the take is approved, "◆ Finalize" below: finer skin, hair and fabric with the full steps of NVIDIA’s refiner; motion, lips and sound stay (a new take).')}</p>}
           {person && <p>{s.face?.drawn
-            ? t('Weicht das Gesicht von der Charakterkarte ab: unten „☺ Gesicht nachrechnen“ (neuer Take, das Gesicht aus der Karte). Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.',
-              'If the face drifts from the character card: "☺ Recompute face" below (a new take, the face from the card). Only for clips without speech: the mouth and eyelids no longer move afterwards.')
-            : t('Weicht das Gesicht vom Foto ab oder fehlen Pupillen: unten „☺ Gesicht nachrechnen“ (neuer Take, das Gesicht aus dem Originalfoto). Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.',
-              'If the face drifts from the photo or pupils are missing: "☺ Recompute face" below (a new take, the face from the original photo). Only for clips without speech: the mouth and eyelids no longer move afterwards.')}</p>}
+            ? t('Weicht das Gesicht von der Charakterkarte ab: unten „☺ Gesicht nachrechnen“ (neuer Take, das Gesicht aus der Karte). Nur für Clips ohne Sprechen: der Mund bewegt sich danach nicht.',
+              'If the face drifts from the character card: "☺ Recompute face" below (a new take, the face from the card). Only for clips without speech: the mouth no longer moves afterwards.')
+            : t('Weicht das Gesicht vom Foto ab oder fehlen Pupillen: unten „☺ Gesicht nachrechnen“ (neuer Take, das Gesicht aus dem Originalfoto). Nur für Clips ohne Sprechen: der Mund bewegt sich danach nicht.',
+              'If the face drifts from the photo or pupils are missing: "☺ Recompute face" below (a new take, the face from the original photo). Only for clips without speech: the mouth no longer moves afterwards.')}</p>}
         </div>
       )
     }
@@ -582,14 +582,21 @@ function TakeViewer({ p, s, index, onIndex, onPick, onClose }: {
     pick: () => { if (id && (!sel || open)) onPick(id) },
   })
   if (!id) return null
-  const video = a?.kind === 'video' || (a?.kind === 'upload' && /\.(mp4|webm|mov|mkv|m4v)(\?|$)/i.test(a.url))
+  // Eigene Dateien nach ihrer Endung (seit 1.12.4: eine hochgeladene Tonaufnahme erschien als kaputtes Bild)
+  const media = comparableMedia(a)
   return (
     <div className="lightbox st-take-viewer" onClick={onClose} ref={box} tabIndex={-1}>
       <div className="st-tv-stage" onClick={(e) => e.stopPropagation()}>
         {!a ? <span className="warn-text">{t('Die Datei fehlt (gelöscht?).', 'The file is missing (deleted?).')}</span>
-          : video ? <video key={id} src={a.url} controls autoPlay loop playsInline />
-            : a.kind === 'image' || a.kind === 'upload' ? <img key={id} src={a.url} alt={a.prompt} />
-              : <audio key={id} src={a.url} controls autoPlay />}
+          : media === 'video' ? <video key={id} src={a.url} controls autoPlay loop playsInline />
+            : media === 'image' ? <img key={id} src={a.url} alt={a.prompt} />
+              // Ton (seit 1.12.4): der gesprochene Satz groß darüber, bei Musik und Geräuschen ihr Prompt
+              : (
+                <div className="st-tv-sound">
+                  {a.prompt && <p className={s.lane === 'voice' ? 'st-tv-said' : 'st-tv-prompt muted small'}>{a.prompt}</p>}
+                  <audio key={id} src={a.url} controls autoPlay />
+                </div>
+              )}
       </div>
       <div className="lightbox-meta" onClick={(e) => e.stopPropagation()}>
         <p>
@@ -693,7 +700,7 @@ export function SceneTakes({ p, s, attention, onPick, onCheck, onExtend }: {
                 onClick={(e) => { if (e.detail < 2) pickSoon(id) }} onDoubleClick={() => viewNow(i)}
                 title={[head, ...lines.map((l) => `${l.warn ? '⚠' : 'ⓘ'} ${l.text}`)].filter(Boolean).join('\n')}>
                 {!a ? <span className="warn-text small">{t('Datei fehlt', 'file missing')}</span>
-                  : a.kind === 'image' ? <img src={a.url} alt="" /> : a.kind === 'video' ? <VideoStill url={a.preview ?? a.url} /> : <span>♪</span>}
+                  : comparableMedia(a) === 'image' ? <img src={a.url} alt="" /> : comparableMedia(a) === 'video' ? <VideoStill url={a.preview ?? a.url} /> : <span>♪</span>}
                 <span className="small">{takeLetter(i)}{sel ? ` · ${t('gewählt', 'chosen')}` : ''}</span>
                 {a?.check && <span className={`st-take-check${warns ? ' warn' : ''}`}>{warns ? `⚠ ${warns}` : lines.length ? 'ⓘ' : '✓'}</span>}
               </button>

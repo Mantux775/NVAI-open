@@ -125,7 +125,8 @@ struct SceneStateNote: View {
         case "running":
             SceneRunNote(jobID: s.jobs.last, expected: expected)
         case "start_running":
-            SceneRunNote(jobID: model.startRuns[s.id]?.job, expected: nil, what: t("Startbild", "Start image"))
+            let made = model.startRuns[s.id].flatMap { $0.status == "running" ? $0.job : nil }
+            SceneRunNote(jobID: made ?? StudioReframe.run(s), expected: nil, what: made == nil ? t("Ausschnitt schärfen", "Sharpening the crop") : t("Startbild", "Start image"))
         case "waiting":
             let ref = StudioFlow.sceneRef(p, s.waitingFor)
             let src = p.scenes.first { $0.id == s.waitingFor }
@@ -279,10 +280,10 @@ struct SceneDoneNote: View {
                 }
                 if face {
                     SceneNote(text: drawn
-                              ? t("Weicht das Gesicht von der Charakterkarte ab: unten „☺ Gesicht nachrechnen“ (neuer Take, das Gesicht aus der Karte). Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.",
-                                  "If the face drifts from the character card: \"☺ Recompute face\" below (a new take, the face from the card). Only for clips without speech: the mouth and eyelids no longer move afterwards.")
-                              : t("Weicht das Gesicht vom Foto ab oder fehlen Pupillen: das Gesicht aus dem Originalfoto nachrechnen (neuer Take). Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.",
-                                      "If the face drifts from the photo or pupils are missing: recompute the face from the original photo (a new take). Only for clips without speech: the mouth and eyelids no longer move afterwards."),
+                              ? t("Weicht das Gesicht von der Charakterkarte ab: unten „☺ Gesicht nachrechnen“ (neuer Take, das Gesicht aus der Karte). Nur für Clips ohne Sprechen: der Mund bewegt sich danach nicht.",
+                                  "If the face drifts from the character card: \"☺ Recompute face\" below (a new take, the face from the card). Only for clips without speech: the mouth no longer moves afterwards.")
+                              : t("Weicht das Gesicht vom Foto ab oder fehlen Pupillen: das Gesicht aus dem Originalfoto nachrechnen (neuer Take). Nur für Clips ohne Sprechen: der Mund bewegt sich danach nicht.",
+                                      "If the face drifts from the photo or pupils are missing: recompute the face from the original photo (a new take). Only for clips without speech: the mouth no longer moves afterwards."),
                               tone: .plain) {
                         Button("☺ " + t("Gesicht nachrechnen", "Recompute face")) { Task { await model.faceFix(s.id) } }
                             .controlSize(.small)
@@ -517,6 +518,7 @@ struct SceneTakes: View {
                     }
                 }
                 if let take = s.take { TakeLines(id: take) }
+                if s.kind == "image", let p = model.project { StudioReframePanel(model: model, project: p, scene: s) }
                 if s.takes.contains(where: { AssetSnapshot.shared.get($0).map { StudioMaterial.isVideo($0) && !TakeCheck.measured($0) } ?? false }) {
                     Button(checking ? t("Prüft …", "Checking …") : t("Takes prüfen", "Check takes"), action: check)
                         .controlSize(.small).disabled(checking)

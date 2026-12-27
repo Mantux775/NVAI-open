@@ -67,6 +67,8 @@ enum VideoTools {
     struct Clip: Equatable {
         var width = 0, height = 0, frames = 0
         var fps = 24.0
+        /// Vorlauf in Sekunden, den der Schnitt überspringt
+        var lead = 0.0
         var seconds: Double { fps > 0 ? Double(frames) / fps : 0 }
         /// Megapixel mal Bilder
         var units: Double { Double(width) * Double(height) * Double(max(1, frames)) / 1e6 }
@@ -82,6 +84,7 @@ enum VideoTools {
         let m = a.meta
         var c = Clip(width: m["width"]?.intValue ?? 0, height: m["height"]?.intValue ?? 0, frames: m["frames"]?.intValue ?? 0)
         if let f = rate(m["fps"]), f > 0 { c.fps = f }
+        c.lead = ClipInfo.leadIn(a)
         // Clips des Servers nennen ihre Länge duration_s, die dieses Macs seconds
         if c.frames == 0, let s = m["seconds"]?.doubleValue ?? (m["remote_server"] == nil ? nil : m["duration_s"]?.doubleValue) { c.frames = Int((s * c.fps).rounded()) }
         return c
@@ -105,7 +108,7 @@ enum VideoTools {
     }
 
     /// Womit der Server nichts anfangen könnte, lehnt die App gleich ab, statt es erst in der Schlange scheitern zu lassen
-    static func refuse(_ path: String, _ body: [String: JSONValue]) throws {
+    static func refuse(_ path: String, _ body: [String: JSONValue]) async throws {
         guard ["/api/generate/video-edit", "/api/generate/text-restore", "/api/video/upscale"].contains(path) else { return }
         func known(_ key: String) -> AssetRecord? { body[key]?.stringValue.flatMap { AssetSnapshot.shared.get($0) } }
         guard let a = known("asset_id") else { throw APIError(404, t("Video nicht gefunden.", "Video not found.")) }
@@ -119,7 +122,7 @@ enum VideoTools {
         } else if (body["instruction"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw APIError(422, t("Was soll sich ändern? Eine Anweisung fehlt.", "What should change? An instruction is missing."))
         }
-        if let long = tooLong(EditMode(rawValue: body["mode"]?.stringValue ?? "") ?? .restyle, VideoTools.known(a)) { throw APIError(422, long) }
+        if let long = tooLong(EditMode(rawValue: body["mode"]?.stringValue ?? "") ?? .restyle, await clip(a)) { throw APIError(422, long) }
     }
 
     /// Erzeugungsgröße auf dem Raster wie video_edit._snap: Seitenverhältnis möglichst wie das Original, Fläche mindestens so groß
@@ -135,11 +138,31 @@ enum VideoTools {
         return best.map { ($0.w, $0.h) } ?? (max(m, w / m * m), max(m, h / m * m))
     }
 
+    /// Zeitlupen vom Handy haben 120 oder 240 Bilder je Sekunde, ComfyUI nimmt für ein Video höchstens 60 (nil = passt)
+    static func tooFast(_ c: Clip) -> String? {
+        guard c.fps > 60.5 else { return nil }
+        let fps = FlowFormat.num(c.fps, 0)
+        return t("Der Clip hat \(fps) Bilder je Sekunde, das Videomodell schafft höchstens 60. Leg ihn im Studio in ein Projekt mit 24 bis 60 Bildern je Sekunde, exportiere es und nimm den Export.",
+                 "The clip has \(fps) frames per second, the video model takes at most 60. Put it into a Studio project with 24 to 60 frames per second, export it and use the export.")
+    }
+
+    /// Pixel mal Bilder je Lauf: 5 s in 1920 × 1088 gehen, das Raster macht daraus 2048 × 1152; länger lief auch, aber ab der Mitte baute
+    /// das Modell Licht und Raum um
+    private static let limit = 2048 * 1152 * 121
+
+    /// Wie viele Bilder der Server rechnet (video_edit.plan): Vom Vorlauf eines Studio-Clips, den der Schnitt ohnehin überspringt, lässt er
+    /// weg, was nicht mehr hineinpasst. Bis 1.12.3 zählte er mit, die übliche 5-s-Szene in 1080p (153 Bilder) war „zu lang“
+    static func computedFrames(_ mode: EditMode, _ c: Clip) -> Int {
+        let size = snap(c.width, c.height, mode == .poseEdit ? 64 : 128), most = max(9, (limit / (size.w * size.h) - 1) / 8 * 8 + 1)
+        let skip = min(max(0, Int((c.lead * c.fps).rounded())), max(0, c.frames - most))
+        return max(9, (c.frames - skip - 1) / 8 * 8 + 1)
+    }
+
     /// Passt der Clip nicht in einen Lauf, steht das vor dem Klick da (nil = passt)
     static func tooLong(_ mode: EditMode, _ c: Clip) -> String? {
         guard c.width > 0, c.height > 0, c.frames > 0, c.fps > 0 else { return nil }
-        let size = snap(c.width, c.height, mode == .poseEdit ? 64 : 128), limit = 1920 * 1152 * 121
-        guard size.w * size.h * max(9, (c.frames - 1) / 8 * 8 + 1) > limit else { return nil }
+        let size = snap(c.width, c.height, mode == .poseEdit ? 64 : 128)
+        guard size.w * size.h * computedFrames(mode, c) > limit else { return nil }
         let secs = FlowFormat.num(Double(limit) / Double(size.w * size.h) / c.fps, 1)
         return t("Der Clip ist für einen Lauf zu lang (in dieser Größe bis rund \(secs) s): erst schneiden, dann je Abschnitt tauschen.",
                  "The clip is too long for one run (up to about \(secs) s at this size): cut it first, then swap each part.")
@@ -166,8 +189,8 @@ enum VideoTools {
         var hint: String {
             switch self {
             case .restyle:
-                return t("Kleidung, Objekte, Farben: FLUX 3 ändert das erste Bild, LTX-2.5 rechnet den Clip daraus neu und folgt dabei Bild für Bild den Bewegungen des Originals. Gesten, Schritte und Kamera bleiben, der Hintergrund wird neu gerechnet.",
-                         "Clothes, objects, colors: FLUX 3 changes the first frame, LTX-2.5 recomputes the clip from it and follows the movements of the original frame by frame. Gestures, steps and camera stay; the background is recomputed.")
+                return t("Kleidung, Objekte, Farben: FLUX 3 ändert das erste Bild, LTX-2.5 rechnet nur neu, was sich ändert, und folgt dabei Bild für Bild den Bewegungen des Originals. Raum, Kamera und ein unverändertes Gesicht bleiben die aus deinem Clip.",
+                         "Clothes, objects, colors: FLUX 3 changes the first frame, LTX-2.5 recomputes only what changes and follows the movements of the original frame by frame. The room, the camera and an unchanged face stay those of your clip.")
             case .poseEdit:
                 return t("Eine andere Haltung im ersten Bild (Hand heben, sich setzen), der Clip entsteht daraus neu. Die Bewegung danach ist neu, der Ton bleibt.",
                          "A different posture in the first frame (raise a hand, sit down); the clip is recomputed from it. The movement afterwards is new; the sound stays.")
@@ -308,15 +331,28 @@ enum VideoTools {
                                          ["width": .int(w), "height": .int(h), "reference_asset_ids": .array([.string("-")])])
     }
 
+    /// Gemessen mit einer RTX 5060 Ti: 3 s in 1280 × 704 und 5 s in 1920 × 1088 liegen auf einer Geraden, „Haltung ändern“ ohne Posen braucht
+    /// die Hälfte. Seit 1.12.4 dazu: Bereich finden und einsetzen (Aussehen), Beschreibung umschreiben, zwei Vorlagen
+    /// für FLUX (Bewegung). Andere Karten im Verhältnis eines Clips von 5 s in 1920 × 1088 (dort 160 s)
     static func swapSeconds(_ e: Edit, _ c: Clip, _ x: Place) -> Double? {
-        guard c.units > 0, let video = ltxSeconds(x, c.units) else { return nil }
-        return video * 2.53 + (e.needsFlux ? fluxSeconds(x, max(256, c.width), max(256, c.height)) ?? 0 : 0)
+        guard c.units > 0, let card = ltxSeconds(x, whole).map({ $0 / 160 }) else { return nil }
+        let size = Double(c.width * c.height) / 1e6, mp = min(2, size)
+        let units = size * Double(computedFrames(e.mode, c)), ltx = 79 + 1.08 * units
+        switch e.mode {
+        case .motion: return card * (ltx + 20 + (e.needsFlux ? 25 + 23 * mp * mp : 0))
+        case .poseEdit: return card * (30 + 17 * mp + ltx * 0.5)
+        case .restyle: return card * (30 + 17 * mp + ltx + 0.17 * units)
+        }
     }
 
     /// Mit Ton: Gerechnet wird nur der Ausschnitt mit dem Gesicht, die Zeit folgt der Länge
     static func soundSeconds(_ c: Clip, _ x: Place) -> Double? { ltxSeconds(x, whole * Double(max(33, c.frames)) / 121).map { $0 * 0.956 } }
 
-    static func photoSeconds(video: Bool, _ x: Place) -> Double? { fluxSeconds(x, 1024, 1024).map { $0 * (video ? 75 : 55) / 45 } }
+    /// Aus dem Foto: ein gemaltes Gesicht; im Video dazu das Verfolgen und Einsetzen je Bild und je nach Bewegung bis zu drei weitere Stellen
+    static func photoSeconds(_ clip: Clip?, _ x: Place) -> Double? {
+        let frames = clip.map { Double($0.frames > 0 ? $0.frames : 120) }
+        return fluxSeconds(x, 1024, 1024).map { $0 * (frames.map { 45 + 0.7 * $0 } ?? 55) / 45 }
+    }
 
     static func upscaleSeconds(_ c: Clip, _ x: Place) -> Double? { c.units > 0 ? ltxSeconds(x, c.units).map { $0 * 0.65 } : nil }
 

@@ -25,7 +25,7 @@ import { CardFacts, factWords } from '../components/CardFacts'
 import { errorParts } from '../components/ErrorText'
 import { getLang, locale, t } from '../i18n'
 import { CastList, SeenChips, VOICES, VoiceBlock, blankFigure, canSpeak, figureName, figureReady, isSpeaker, keepsVoice, mentions, newFigure, newVoice,
-  recorded, voiceFixed, withFacts, type CastDraft, type Speaker, type VoiceId, type VoicePick, type VoiceSample } from './WizardCast'
+  recorded, voiceFixed, voiceFor, withFacts, type CastDraft, type Speaker, type VoiceId, type VoicePick, type VoiceSample } from './WizardCast'
 
 export type PathId = 'music' | 'oneshot' | 'print' | 'story' | 'scenario' | 'narration' | 'character' | 'face' | 'animation'
 /** Stil aus der Liste des Servers (server/nvai/styles.py); 'film' ist der einzige, der Menschen fotografiert zeigt */
@@ -1018,8 +1018,12 @@ export function Wizard({ project, models, downloads, onClose, onOpenProject, onD
     setOpenFigure(left.length ? null : list[0].id)
     setScenes((all) => all.map((s) => ({ ...s, ...(s.seen ? { seen: s.seen.filter((x) => x !== id) } : {}), ...(s.who === id ? { who: undefined } : {}) })))
   }
-  const addCard = (c: StudioCardRow) => addFigure(newFigure(cast.length, { from: 'card', name: c.name, look: c.description, card: c,
-    voice: c.voice ? newVoice('warm_female', c) : newFigure(cast.length).voice }))
+  const addCard = (c: StudioCardRow) => {
+    // Ohne eigene Stimme die, die zu Geschlecht und Alter der Karte passt; steht dort nichts, der Reihe nach
+    const fit = voiceFor(c.facts ?? {})
+    addFigure(newFigure(cast.length, { from: 'card', name: c.name, look: c.description, facts: c.facts ?? {}, card: c,
+      ...(c.voice ? { voice: newVoice('warm_female', c) } : fit ? { voice: newVoice(fit) } : {}) }))
+  }
   const addLora = async (id: string) => {
     const x = await api.studioLoraFigure(id)
     addFigure(newFigure(cast.length, { from: 'lora', name: x.name, look: x.description, lora: { id, description: x.description } }))

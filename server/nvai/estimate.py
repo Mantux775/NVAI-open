@@ -32,12 +32,16 @@ RESTORE_S = {"repair": 72.0, "colorize": 28.0, "sharpen": 8.0}
 # Gesicht nachrechnen (face_fix.py), warm auf der RTX 5060 Ti: aus dem Foto Bild 54 s, Video 3 s 75 s; mit Ton
 # (LTX-2.5, Mund neu gezeichnet seit 1.11.0) 121 Bilder: Ausschnitt 10 s, LTX 110–126 s (1024), Einsetzen 18–25 s; 145 Bilder 183 s
 FACE_PHOTO_IMAGE_S = 55.0
-FACE_PHOTO_VIDEO_S = 75.0
+FACE_PHOTO_VIDEO_S = 45.0         # ein Gesicht malen; dazu je Bild verfolgen und einsetzen (0,35 s), und seit 1.12.4 kommen
+FACE_PHOTO_FRAME_S = 0.7          # je nach Bewegung bis zu drei weitere Stellen zu je 43 s dazu (153 Bilder: 99 bis 268 s)
 FACE_PASS_S = 153.0        # für 121 Bilder
-# Im Video tauschen (video_edit.py, seit 1.8.7): FLUX 3 für das erste Bild (~45 s), dann LTX-2.5 zweistufig mit Posen;
-# Referenz 3 s in 1280 × 768 (Prototyp), auf Länge und Fläche umgerechnet
-VIDEO_EDIT_FLUX_S = 45.0
-VIDEO_EDIT_LTX_S_PER_MPF = 1.6   # Sekunden je Million Pixel mal Bilder, grob
+# Im Video tauschen (video_edit.py, seit 1.8.7): FLUX 3 für das erste Bild, dann LTX-2.5 zweistufig mit Posen. Gerade durch
+# 3 s in 1280 × 704 (22 bis 34 s + 150 s) und 5 s in 1920 × 1088 (54 s + 351 s); „Haltung ändern“ ohne Posen halb so lang (70 s)
+VIDEO_EDIT_FLUX_S, VIDEO_EDIT_FLUX_S_PER_MP = 20.0, 17.0
+VIDEO_EDIT_LTX_S, VIDEO_EDIT_LTX_S_PER_MPF = 79.0, 1.08   # Laden und je Million Pixel mal Bilder des Clips
+VIDEO_EDIT_PAIR_S, VIDEO_EDIT_PAIR_S_PER_MP2 = 15.0, 23.0  # FLUX mit zwei Vorlagen (Person und erste Haltung): 110 s bei 2 MP
+VIDEO_EDIT_KEEP_S_PER_MPF = 0.17   # Aussehen: Bewegung vorab lesen, Bereich finden und einsetzen (1.12.4: 1080p +45 s, Hafen +12 s)
+VIDEO_EDIT_TEXT_S = 10.0           # die Beschreibung passend umschreiben (1.12.4); bei „Bewegung übernehmen“ dazu Haltung und Person in Worten
 VOICE_LOAD_S = 45.0      # Qwen3-TTS: erster Satz nach dem Start (+20–65 s)
 MESH_COLD_S = 120.0      # TripoSG: ~60 s warm, ~180 s kalt
 JEVERATION_COLD_S = 30.0  # Jeveration laden und aufwärmen: 17-35 s (29.11.2026)
@@ -560,7 +564,11 @@ def _face_fix(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> dict[s
         frames = int(meta.get("frames") or 0) or round(float(meta.get("duration_s") or 5.0) * float(meta.get("fps") or 24))
         secs = FACE_PASS_S * max(33, frames) / 121
     else:
-        secs = FACE_PHOTO_VIDEO_S if asset is not None and asset.kind == "video" else FACE_PHOTO_IMAGE_S
+        secs = FACE_PHOTO_IMAGE_S
+        if asset is not None and asset.kind == "video":
+            meta = asset.meta or {}
+            frames = int(meta.get("frames") or 0) or round(float(meta.get("duration_s") or 5.0) * float(meta.get("fps") or 24))
+            secs = FACE_PHOTO_VIDEO_S + FACE_PHOTO_FRAME_S * frames
     speed = prof.get("speed")
     cold = {} if comfy_up else {"start": BACKEND_START_S}
     return {"seconds": round(secs / float(speed or 1.0), 1), "source": "rough", "runs": 0, "cold": cold,
@@ -573,7 +581,18 @@ def _video_edit(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> dict
     meta = (asset.meta or {}) if asset is not None else {}
     w, h = int(meta.get("width") or 1280), int(meta.get("height") or 720)
     frames = int(meta.get("frames") or 0) or round(float(meta.get("duration_s") or 5.0) * float(meta.get("fps") or 24))
-    secs = VIDEO_EDIT_FLUX_S + VIDEO_EDIT_LTX_S_PER_MPF * w * h * frames / 1e6
+    mode = str(p.get("mode") or "restyle")
+    from . import clip_info, video_edit
+    if asset is not None:  # vom Vorlauf fällt weg, was nicht mehr hineinpasst
+        frames -= video_edit.plan(w, h, frames, float(meta.get("fps") or 24), clip_info.lead_in(asset), mode)[2]
+    mp, mpf = min(2.0, w * h / 1e6), w * h * frames / 1e6
+    ltx = VIDEO_EDIT_LTX_S + VIDEO_EDIT_LTX_S_PER_MPF * mpf
+    if mode == "motion":
+        secs = ltx + 2 * VIDEO_EDIT_TEXT_S + (0.0 if p.get("match_pose") is False else
+                                              VIDEO_EDIT_TEXT_S + VIDEO_EDIT_PAIR_S + VIDEO_EDIT_PAIR_S_PER_MP2 * mp ** 2)
+    else:
+        secs = (VIDEO_EDIT_FLUX_S + VIDEO_EDIT_FLUX_S_PER_MP * mp + VIDEO_EDIT_TEXT_S
+                + (ltx * 0.5 if mode == "pose_edit" else ltx + VIDEO_EDIT_KEEP_S_PER_MPF * mpf))
     speed = prof.get("speed")
     cold = {} if comfy_up else {"start": BACKEND_START_S}
     return {"seconds": round(secs / float(speed or 1.0), 1), "source": "rough", "runs": 0, "cold": cold,

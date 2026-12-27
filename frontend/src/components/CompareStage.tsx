@@ -42,7 +42,7 @@ export function comparableMedia(a: { kind: string; url: string } | undefined): '
   if (!a) return null
   if (a.kind === 'image' || a.kind === 'video') return a.kind
   if (a.kind !== 'upload') return null
-  if (/\.(mp4|webm|mov|m4v)(\?|$)/i.test(a.url)) return 'video'
+  if (/\.(mp4|webm|mov|mkv|m4v)(\?|$)/i.test(a.url)) return 'video'
   return /\.(png|jpe?g|webp|bmp|gif)(\?|$)/i.test(a.url) ? 'image' : null
 }
 

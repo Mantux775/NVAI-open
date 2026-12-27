@@ -20,9 +20,11 @@ enum StudioRoutes {
                                                height: body["height"]?.intValue ?? 1080,
                                                fps: fps.count == 2 ? fps : [24, 1])
                 return .json(StudioJSON.full(p, history: (0, 0)).any)
+            case ("GET", 2, "social") where path[1] == "platforms":
+                return .json(StudioSocial.platforms.map { ["id": $0.id, "label": $0.label, "preset": $0.preset, "max_s": $0.most, "size": $0.size] as [String: Any] })
             case ("GET", 1, "presets"):
                 // codec wie unter Windows (seit 0.5.9)
-                return .json(StudioRender.presets.map { ["id": $0.id, "label": Lang.current == .de ? $0.label.de : $0.label.en,
+                return .json(StudioRender.presets.map { ["id": $0.id, "fit": $0.fit.rawValue, "label": Lang.current == .de ? $0.label.de : $0.label.en,
                                                          "codec": $0.codec == .hevc ? "hevc" : $0.codec == .proRes4444 ? "prores" : "h264",
                                                          "ext": $0.ext] })
             case ("POST", 1, "import"):
@@ -138,6 +140,29 @@ enum StudioRoutes {
             }
             let r = try await StudioExtend.submit(store, id, sceneID: rest[1], wish)
             return .json(["plan": r.plan.json.any, "job": r.job.json])
+        // Paket für soziale Netzwerke (wie unter Windows): Begleittext vorschlagen, Fassungen exportieren. Gepostet wird nichts
+        case ("POST", "social") where rest.count == 2 && rest[1] == "text":
+            let language = req.json?["language"]?.stringValue ?? "en"
+            return .json(["text": try await StudioSocial.suggest(try await store.load(id), language), "language": language])
+        case ("POST", "social") where rest.count == 1:
+            let body = req.json?.objectValue ?? [:]
+            guard let platforms = body["platforms"]?.arrayValue else { return .error(422, t("platforms muss eine Liste sein.", "platforms must be a list.")) }
+            let r = try await StudioSocial.package(store, id, platforms: platforms.compactMap(\.stringValue), fit: body["fit"]?.stringValue ?? "blur",
+                                                   text: body["text"]?.stringValue ?? "", language: body["language"]?.stringValue ?? "en",
+                                                   subtitles: body["subtitles"]?.boolValue ?? false)
+            return .json(["id": r.id, "exports": r.exports, "warnings": r.warnings] as [String: Any])
+        case ("POST", "reformat"):
+            // Fassung in anderem Format (wie unter Windows): neues Projekt, Startbilder als Ausschnitte der abgenommenen Bilder
+            let body = req.json?.objectValue ?? [:]
+            let r = try await StudioReframe.reformat(store, id, format: body["format"]?.stringValue ?? "9:16", name: body["name"]?.stringValue ?? "",
+                                                     sharpen: body["sharpen"]?.boolValue ?? true)
+            return .json(["project": r.project.id, "name": r.project.name, "width": r.project.settings.width, "height": r.project.settings.height,
+                          "scenes": r.scenes])
+        case ("POST", "scenes") where rest.count == 3 && rest[2] == "reframe":
+            let body = req.json?.objectValue ?? [:]
+            let r = try await StudioReframe.again(store, id, scene: rest[1], center: body["center"]?.doubleValue, sharpen: body["sharpen"]?.boolValue ?? true)
+            let p = try await store.load(id), info = p.scenes.first { $0.id == rest[1] }?.params["reframe"]?.objectValue ?? [:]
+            return .json(JSONValue.object(info.merging(["scene": .string(rest[1]), "strip": .string(r.strip), "job": r.job.map(JSONValue.string) ?? .null]) { _, new in new }).any)
         case ("POST", "characters"), ("POST", "cast"):
             return try await CardRoutes.project(req, store, id, rest)
         case ("POST", "face-fix"), ("POST", "video-edit"), ("POST", "text-restore"), ("POST", "upscale"):
@@ -183,7 +208,12 @@ enum StudioRoutes {
                 return .error(422, t("Der Schnitt ist leer: erst Szenen übernehmen oder Clips anlegen.",
                                      "The edit is empty: conform scenes or add clips first."))
             }
-            return .json(await JobQueue.shared.submitStudioExport(StudioExportRequest(projectID: id, preset: preset)).json)
+            var fit: StudioRender.Fit?
+            if let wish = req.json?["fit"]?.stringValue, !wish.isEmpty {
+                fit = StudioRender.Fit(rawValue: wish)
+                if fit == nil { return .error(422, t("Unbekannte Art einzupassen: \(wish)", "Unknown fit: \(wish)")) }
+            }
+            return .json(await JobQueue.shared.submitStudioExport(StudioExportRequest(projectID: id, preset: preset, fit: fit)).json)
         case ("GET", "package") where rest.count == 2 && rest[1] == "info":
             let p = try await store.load(id)
             let info = StudioPackage.info(p)

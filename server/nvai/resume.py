@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import struct
 import time
 from pathlib import Path
@@ -24,6 +25,7 @@ from typing import Any
 from . import config
 
 SUFFIX = ".safetensors"
+NOTE = ".json"  # Beizettel mit Kennung und Anzeige, wenn das Latent von einem anderen Programm kommt (keep_file)
 # Wie lange Zwischenstände abgebrochener Aufträge liegen bleiben (Tage); fertige räumt jobs.py sofort weg
 KEEP_DAYS = 14
 # Stufen je Weg in Laufreihenfolge, für die Anzeige „fortsetzen nach Stufe 1 von 2“
@@ -39,7 +41,7 @@ STAGES: dict[str, tuple[str, ...]] = {
 # „seed“ geben die Builder aufgelöst als eigene Angabe mit (beim ersten Lauf steht hier oft None, beim Fortsetzen
 # der Seed dieses Laufs)
 _VOLATILE = {"seed", "resume_dir", "run_seed", "master", "crf", "studio_project", "project_id", "studio_scene", "folder",
-             "wait", "upscale", "upscale_keep", "chain_keep", "interrupted", "stage_latent", "run_engine",
+             "wait", "upscale", "upscale_keep", "chain_keep", "interrupted", "stage_latent", "keep_stage", "run_engine",
              "start_image", "end_image", "carry_video", "guide_video", "audio_input", "audio_guide", "mask_image",
              "controlnet_image", "reference_images", "outpaint_original", "expanded", "caption"}
 
@@ -83,6 +85,38 @@ def _header(path: Path) -> dict[str, Any] | None:
         return None
 
 
+def _info(path: Path) -> dict[str, Any] | None:
+    """Kennung und Anzeige einer Stufe: aus dem Kopf der Datei, bei Latents von tela aus dem Beizettel daneben."""
+    info = _header(path)
+    if info == {}:
+        try:
+            note = json.loads(path.with_suffix(NOTE).read_text(encoding="utf-8"))
+            return note if isinstance(note, dict) else info
+        except (OSError, ValueError):
+            return info
+    return info
+
+
+def keep_file(base: str | Path, stage: str, src: Path, stage_tag: str, label: str) -> bool:
+    """Das Latent eines anderen Programms (tela, seit 1.12.4) als Stufe sichern. Seinen Dateikopf lässt NVAI, wie er ist;
+    Kennung und Anzeige stehen daneben in <Stufe>.json. Ohne Platz auf dem Laufwerk rechnet der Auftrag einfach weiter."""
+    target = Path(base) / f"{stage}{SUFFIX}"
+    tmp = target.with_suffix(".tmp")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.unlink(missing_ok=True)  # erst weg, dann der neue Beizettel: nie ein altes Latent mit neuer Kennung
+        shutil.copyfile(src, tmp)
+        target.with_suffix(NOTE).write_text(json.dumps({"tag": stage_tag, "label": label}), encoding="utf-8")
+        os.replace(tmp, target)
+        return True
+    except OSError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+
+
 def stage_path(p: dict[str, Any], stage: str) -> str | None:
     """Wohin der Knoten diese Stufe sichert; None, wenn der Auftrag keine Zwischenstände führt."""
     base = p.get("resume_dir")
@@ -94,7 +128,7 @@ def saved(p: dict[str, Any], stage: str, stage_tag: str) -> str | None:
     path = stage_path(p, stage)
     if not path:
         return None
-    info = _header(Path(path))
+    info = _info(Path(path))
     return path if info is not None and info.get("tag") == stage_tag else None
 
 
@@ -113,7 +147,7 @@ def info(job_id: str) -> dict[str, Any] | None:
         return None
     found = []
     for f in d.glob(f"*{SUFFIX}"):
-        meta = _header(f)
+        meta = _info(f)
         if meta is None:
             continue
         try:
@@ -135,7 +169,7 @@ def discard(job_id: str) -> int:
         return 0
     freed = 0
     for f in list(d.iterdir()):
-        if f.is_file() and not f.is_symlink() and f.suffix in (SUFFIX, ".tmp"):
+        if f.is_file() and not f.is_symlink() and f.suffix in (SUFFIX, NOTE, ".tmp"):
             try:
                 freed += f.stat().st_size
                 f.unlink()

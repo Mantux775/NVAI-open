@@ -23,7 +23,7 @@ from typing import Any, Awaitable, Callable
 import httpx
 
 from . import nodepacks  # noqa: E402  (Layout-To-Render: Knoten bei Bedarf von GitHub)
-from . import (attention, awake, cleanup, comfy, config, db, drafts, failure, flux3_prompt, gpu, i18n, imagesize, kandinsky6, logtail, longcat,
+from . import (attention, awake, cleanup, clip_info, comfy, config, db, drafts, failure, flux3_prompt, gpu, i18n, imagesize, kandinsky6, logtail, longcat,
                loras, mesh_workers,
                minimax, preselect, prompt_targets, registry, remote, resume, sdcpp, vram_guard, workflows)
 
@@ -1001,19 +1001,23 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     return ids
 
 
-async def _prepare_tela(ctx: JobContext) -> None:
+async def _prepare_tela(ctx: JobContext, entry: dict[str, Any]) -> dict[str, Any]:
     """Vor einem Lauf mit tela: Fehlt das Programm in dieser Fassung (rund 600 MB samt ffmpeg), kommt es jetzt. ComfyUI
     und die Worker geben den Grafikspeicher frei: tela plant ihn selbst und streamt, was nicht passt (tela #171: neben
-    fremder Belegung hängt es sonst)."""
+    fremder Belegung hängt es sonst). Seit 1.12.4 enden dazu wie vor Videos in ComfyUI die ruhenden Worker (eine nur
+    entladene Sprecherstimme hält 0,6 GB Grafikspeicher und 4 GB zugesagten Arbeitsspeicher) und, wenn Windows nur noch
+    wenig Arbeitsspeicher zusagt, ComfyUI selbst. Zurück kommt, was davon in die Metadaten gehört."""
     from . import engine
     if not (engine.installed("tela") and engine.current("tela")):
         mb = round(sum(f[2] for f in engine.PACKAGES["tela"]["files"]) / 1e6)
         ctx.progress(0.01, t(f"lädt tela (einmalig, rund {mb} MB)", f"downloading tela (once, about {mb} MB)"),
                      phase="load")
         await engine.ensure("tela")
+    meta = await vram_guard.before(ctx, entry, _name(entry)) if vram_guard.applies(entry, "video") else {}
     await _unload_workers(ctx)
     await comfy.free_memory()
     await asyncio.sleep(1.5)  # ComfyUI gibt nach /free mit kurzer Verzögerung frei
+    return {**meta, **await vram_guard.room_for_tela(ctx)}
 
 
 def _note_engine(job: Job, name: str) -> None:
@@ -1029,8 +1033,9 @@ async def _run_tela(job: Job, ctx: JobContext, entry: dict[str, Any], kind: str,
     """MiniMax H3 über tela (seit 1.9.11, tela.py) statt über ComfyUI, auf NVIDIA RTX 30/40/50."""
     from . import tela
     p = dict(job.params)
-    await _prepare_tela(ctx)
+    extra_meta = {**extra_meta, **await _prepare_tela(ctx, entry)}
     _note_engine(job, "tela")
+    p["keep_stage"] = str(resume.job_dir(job.id))
     # Prompt im MiniMax-Format (seit 1.9.14, minimax_prompt.py): gemessen schärfere Gesichter ohne Mehrzeit; der Auftrag
     # behält den Prompt des Nutzers, die gesendete Form steht im Asset (prompt_sent)
     from . import minimax_prompt
@@ -1046,7 +1051,9 @@ async def _run_tela(job: Job, ctx: JobContext, entry: dict[str, Any], kind: str,
     async with vram_guard.SwapMeter(vram_guard.applies(entry, kind)) as meter:
         paths, masters, meta = await tela.run(entry, p, on_progress)
     ctx.progress(0.99, t("speichert", "saving"), phase="save")
-    return _store_assets(job, entry, paths, meta["seed"], masters, {**extra_meta, **meta, **meter.meta()})
+    ids = _store_assets(job, entry, paths, meta["seed"], masters, {**extra_meta, **meta, **meter.meta()})
+    await asyncio.to_thread(resume.discard, job.id)  # fertig: den gesicherten ersten Durchgang braucht niemand mehr
+    return ids
 
 
 async def _run_sdcpp(job: Job, ctx: JobContext, entry: dict[str, Any], kind: str,
@@ -1245,8 +1252,22 @@ def master_path(asset: Any) -> Path | None:
 
 
 # Reserve beim Erweitern (Anteil der Bildseite) und Mindest-Korrelation, darunter wird neu gerechnet.
-OUTPAINT_RESERVE = 0.08
+OUTPAINT_RESERVE = 0.08     # je neuer Seite, Anteil des fertigen Bildes
 OUTPAINT_MIN_SCORE = 0.9
+OUTPAINT_MAX_GAP = 0.15     # so viel eines neuen Randes darf fehlen und gedehnt werden
+OUTPAINT_MAX_SEAM = 14.0    # mittlerer Unterschied entlang der Naht (0 bis 255), gemessen 4,5 bis 12
+
+
+def _outpaint_flaw(info: dict[str, Any], edges: list[int]) -> float:
+    """Wie sehr missriet ein Durchgang beim Erweitern? Über 1 lohnt ein zweiter Versuch: stark umgebaut, dem Modell fehlte am
+    Rand viel Bild, oder die Naht ist zu sehen. Ein Bild mit eigenem Rand rettet auch ein zweiter Versuch nicht."""
+    if info.get("own_margin"):
+        return 0.0
+    gap = max((g / e for g, e in zip(info["gap"], edges) if e), default=0.0)
+    return max((1 - info["score"]) / (1 - OUTPAINT_MIN_SCORE), gap / OUTPAINT_MAX_GAP,
+               info.get("seam", 0.0) / OUTPAINT_MAX_SEAM)
+
+
 INPAINT_MAX_GREY = 0.08  # Füllen: mehr als 8 % der Fläche noch flach grau -> einmal mit anderem Seed (seit 1.9.2)
 
 
@@ -1256,9 +1277,11 @@ async def _outpaint_passes(ctx: JobContext, entry: dict[str, Any], p: dict[str, 
 
     Der erste Durchgang rechnet alle Varianten in einem Lauf, ein zweiter (andere Achse) jede
     Variante einzeln weiter. Gerechnet wird mit 8 % Reserve auf den neuen Seiten; sie faengt den
-    Versatz von FLUX ab und wird nach dem Ausrichten abgeschnitten (ohne sie blieben Streifen).
-    Variante stark umgebaut statt nur verschoben (Korrelation unter 0,9, gemessen 0,82 mit
-    doppelten Beinen): einmal mit anderem Seed neu, die bessere bleibt.
+    Versatz von FLUX ab und wird nach dem Ausrichten abgeschnitten (ohne sie blieben Streifen). Der
+    Versatz waechst mit dem ganzen Bild, nicht mit dem Original darin: 407 px hoch in 1072 waren es bis
+    92 px, bei 33 px Reserve (27.12.2026).
+    Variante missraten (_outpaint_flaw: Korrelation unter 0,9, gemessen 0,82 mit doppelten Beinen,
+    grosse Luecke am Rand, sichtbare Naht): einmal mit anderem Seed neu, die bessere bleibt.
     """
     is_flux3 = entry["workflow"] in workflows.FLUX3_WORKFLOWS
     input_dir = config.COMFY_ROOT / "input"
@@ -1275,7 +1298,8 @@ async def _outpaint_passes(ctx: JobContext, entry: dict[str, Any], p: dict[str, 
             dims = imagesize.size(input_dir / src)
             if dims is None:
                 raise RuntimeError(t("Zwischenbild nicht lesbar.", "Intermediate image not readable."))
-            reserve = [round(OUTPAINT_RESERVE * dims[k % 2]) if edges[k] else 0 for k in range(4)]
+            whole = (dims[0] + left + right, dims[1] + top + bottom)
+            reserve = [round(OUTPAINT_RESERVE * whole[k % 2]) if edges[k] else 0 for k in range(4)]
             gen_edges = [e + r for e, r in zip(edges, reserve)]
             ctx.progress(0.02 + 0.96 * done / runs, t("legt den Rand an", "adding the border"))
             padded = await comfy.run_workflow(workflows.outpaint_pad_graph(src, gen_edges))
@@ -1286,8 +1310,7 @@ async def _outpaint_passes(ctx: JobContext, entry: dict[str, Any], p: dict[str, 
             for path in padded:
                 path.unlink(missing_ok=True)
             # Ergebnis nach dem Abschneiden: im letzten Durchgang das Zielformat, davor Bild plus Rand.
-            size = ((int(p["width"]), int(p["height"])) if last
-                    else (dims[0] + left + right, dims[1] + top + bottom))
+            size = (int(p["width"]), int(p["height"])) if last else whole
             pp = {**p, "outpaint": gen_edges, "reference_images": [ref], "caption": None,
                   "width": max(256, round((dims[0] + gen_edges[0] + gen_edges[2]) / 16) * 16),
                   "height": max(256, round((dims[1] + gen_edges[1] + gen_edges[3]) / 16) * 16)}
@@ -1313,11 +1336,11 @@ async def _outpaint_passes(ctx: JobContext, entry: dict[str, Any], p: dict[str, 
             done += 1
             for k, out in enumerate(outs):
                 info = await _align_outpaint(out, input_dir / src, gen_edges, reserve, size)
-                if info["score"] < OUTPAINT_MIN_SCORE and not info.get("own_margin"):
+                if _outpaint_flaw(info, edges) > 1:
                     retry = await render(1, seed + 1000 + 10 * j + k)
                     if retry:
                         second = await _align_outpaint(retry[0], input_dir / src, gen_edges, reserve, size)
-                        if second["score"] > info["score"]:
+                        if _outpaint_flaw(second, edges) < _outpaint_flaw(info, edges):
                             retry[0].replace(out)
                             info = {**second, "retried": True}
                         else:
@@ -1495,7 +1518,7 @@ def text_writer(target: str) -> tuple[dict[str, Any], str] | None:
     if gpu.cpu_mode():
         return None
     # auch Szenen in der Sprache des Nutzers und der Begleittext für die Netzwerke (seit 1.12.1): beides keine Bildbeschreibung
-    plain = target in prompt_targets.PLAIN or target in ("outline", "social", "social_translate")
+    plain = target in prompt_targets.PLAIN or target in ("outline", "social", "social_translate", "changed", "posture", "seen")
     big = minimax_writer() if target == "minimax" or plain else None
     small = small_writer() if plain else None
     if big is not None and small is not None:
@@ -3121,7 +3144,7 @@ async def _video_upscale(job: Job, ctx: JobContext) -> list[str]:
         "upscale": {"scale": scale, "detail": detail, "from": [w, h], "source": "master" if src != path else "file",
                     "seconds": round(time.time() - t0, 1)},
         "width": w * scale, "height": h * scale, "frames": frames, "fps": fps,
-        "duration_s": info.get("seconds"), "audio": info.get("audio"),
+        "duration_s": info.get("seconds"), "audio": info.get("audio"), **clip_info.keep_timing(source.meta, frames),
         **_badge_meta(p),  # MiniMax hochgerechnet bleibt MiniMax: rote Marke erben
     }
     # Anschluss-Angaben des Quellvideos mitnehmen (seit 1.2.3): Hochskaliert ein Studio-Take, der den Anfang seiner

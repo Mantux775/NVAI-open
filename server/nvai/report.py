@@ -8,6 +8,7 @@ MAC-Adressen, Hugging-Face-Token, der API-Token und lange Hex-Ketten.
 from __future__ import annotations
 
 import getpass
+import json
 import os
 import platform
 import re
@@ -53,7 +54,9 @@ def _identities() -> list[tuple[str, str, bool]]:
     for value, label in ((str(config.DATA_DIR), "<DATA>"), (str(config.ROOT), "<APP>"),
                          (str(config.MODELS_DIR), "<MODELS>"), (home, "<HOME>")):
         if value and len(value) > 3:
-            pairs += [(value, label, False), (value.replace("\\", "/"), label, False)]
+            # ComfyUI schreibt Pfade auch als Python- oder JSON-Text, mit doppelten Schrägstrichen und \u00fc (seit 1.12.4)
+            pairs += [(v, label, False) for v in (value, value.replace("\\", "/"), value.replace("\\", "\\\\"),
+                                                  json.dumps(value)[1:-1])]
     names = {getpass.getuser(), os.getenv("USERNAME", ""), os.getenv("USER", "")}
     hosts = {socket.gethostname(), os.getenv("COMPUTERNAME", ""), os.getenv("USERDOMAIN", "")}
     pairs += [(n, "<USER>", True) for n in names if len(n) >= 2]
@@ -70,9 +73,14 @@ _PATTERNS = [
     (re.compile(r"\b(?!127\.0\.0\.1\b)(?!0\.0\.0\.0\b)(?:\d{1,3}\.){3}\d{1,3}\b"), "<IP>"),
     (re.compile(r"\b[0-9a-fA-F]{32,}\b"), "<HEX>"),
     # Benutzerordner, die nicht der eigene sind (etwa aus fremden Pfaden in Tracebacks)
-    (re.compile(r"([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s\"']+", re.IGNORECASE), r"\1<USER>"),
+    # (erst samt Leerzeichen bis zum nächsten Schrägstrich: „C:\Users\Eva Muster\AppData“)
+    (re.compile(r"([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\r\n\"'<>|:*?]+(?=[\\/])", re.IGNORECASE), r"\1<USER>"),
+    (re.compile(r"([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s\"'<>]+", re.IGNORECASE), r"\1<USER>"),
     (re.compile(r"(/Users/|/home/)[^/\s\"']+"), r"\1<USER>"),
 ]
+
+
+_VERSION_BEFORE = re.compile(r"version(?:\s+is)?[\s:='\"(\[v]*$", re.IGNORECASE)
 
 
 def anonymize(text: str) -> str:
@@ -83,8 +91,8 @@ def anonymize(text: str) -> str:
         text = re.sub(pattern, label, text, flags=re.IGNORECASE)
     for pattern, label in _PATTERNS:
         if label == "<IP>":
-            # "SerializationVersion: 1.1.0.1" ist keine Adresse
-            text = pattern.sub(lambda m: m.group(0) if "version" in text[max(0, m.start() - 24):m.start()].lower()
+            # "SerializationVersion: 1.1.0.1" ist keine Adresse; nur direkt hinter dem Wort, nicht irgendwo danach
+            text = pattern.sub(lambda m: m.group(0) if _VERSION_BEFORE.search(text[max(0, m.start() - 24):m.start()])
                                else label, text)
         else:
             text = pattern.sub(label, text)

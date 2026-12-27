@@ -3489,8 +3489,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           : facePeople.length > 1 ? t(`${facePeople.map((f) => f.name).join(', ')}, neues Ergebnis`, `${facePeople.map((f) => f.name).join(', ')}, a new result`)
             : faceRefName ? t(`aus ${faceRefName}, neues Ergebnis`, `from ${faceRefName}, a new result`)
               : t('aus dem Originalfoto, neues Ergebnis', 'from the original photo, a new result'),
-        title: t('Das Gesicht kommt neu aus dem Originalfoto (FLUX 3), im Video auf jedes Bild gelegt. Für kleine Gesichter (unter rund 150 px fehlen die Pupillen) und Gesichter, die vom Foto abweichen. Im Video nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht.',
-          'The face is redrawn from the original photo (FLUX 3), in a video placed on every frame. For small faces (under about 150 px the pupils go missing) and faces that drift from the photo. In a video only for clips without speech: the mouth and eyelids no longer move afterwards.'),
+        title: t('Das Gesicht kommt neu aus dem Originalfoto (FLUX 3), im Video auf jedes Bild gelegt. Für kleine Gesichter (unter rund 150 px fehlen die Pupillen) und Gesichter, die vom Foto abweichen. Im Video nur für Clips ohne Sprechen: der Mund bewegt sich danach nicht.',
+          'The face is redrawn from the original photo (FLUX 3), in a video placed on every frame. For small faces (under about 150 px the pupils go missing) and faces that drift from the photo. In a video only for clips without speech: the mouth no longer moves afterwards.'),
         disabled: busy || countingFaces,
         onClick: () => void startFace(),
       })

@@ -828,9 +828,14 @@ async def check(server_id: str) -> dict[str, Any]:
     return public(server)
 
 
+SETTLE_S = 180.0
+
+
 def _woke(server: dict[str, Any]) -> None:
     """Er antwortet, obwohl er zuletzt ruhte: beim Anbieter von Hand gestartet. War er eingefroren, zählt das für dessen Grenze."""
-    if server.get("asleep"):
+    asleep = server.get("asleep")
+    # Eben erst von hier angehalten: Beim Herunterfahren antwortet er noch gut eine Minute
+    if asleep and (asleep.get("why") == "provider" or time.time() - float(asleep.get("at") or 0) > SETTLE_S):
         from . import remote_provider
         remote_provider.woke(server)
 

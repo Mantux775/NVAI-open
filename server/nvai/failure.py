@@ -29,6 +29,9 @@ _FULL = ("no space left on device", "not enough space on the disk", "disk is ful
          "nicht genügend speicherplatz auf dem datenträger")
 _PAGEFILE = ("paging file is too small", "auslagerungsdatei ist zu klein", "winerror 1455", "os error 1455")
 _RAM = ("bad allocation", "std::bad_alloc", "bad_alloc", "defaultcpuallocator", "unable to allocate")
+# tela rechnet vor jedem großen Schritt nach: „needs 0.70 GiB host RAM, but only 0.00 GiB headroom is available
+# (available=30.56 GiB, commit_available=1.37 GiB, …)“. commit_available ist, was Windows noch zusagt
+_HEADROOM = re.compile(r"host ram, but only [\d.]+ gib headroom.*?\bavailable=([\d.]+) gib.*?commit_available=([\d.]+) gib", re.S)
 _LOST = ("gpu is lost", "devicelost", "device lost", "device_lost", "device removed", "device_removed", "device_hung",
          "launch timed out and was terminated")
 _VRAM = ("out of memory", "allocation on device", "outofdevicememory", "ran out of memory on your gpu",
@@ -81,6 +84,20 @@ def _known(text: str, path: object = None) -> str | None:
                  "oder aus, ihre Größe wieder Windows überlassen.",
                  "The computer ran out of memory, and Windows could not enlarge the page file. Close other programs and make "
                  "room on the system drive; if the page file has a fixed size or is off, let Windows manage it again.")
+    if m := _HEADROOM.search(low):
+        free, granted = float(m.group(1)), float(m.group(2))
+        if granted < free:
+            return t(f"Windows sagte keinen Arbeitsspeicher mehr zu, obwohl noch {free:.0f} GB frei waren: Die laufenden "
+                     "Programme haben zusammen schon alles reserviert. Andere Programme schließen (auch eine zweite Kopie von "
+                     "NVAI-open), dann noch einmal starten; ist die Auslagerungsdatei fest eingestellt oder aus, ihre Größe "
+                     "wieder Windows überlassen.",
+                     f"Windows would not grant any more memory although {free:.0f} GB were still free: the running programs "
+                     "together have already reserved all of it. Close other programs (also a second copy of NVAI-open), then "
+                     "start again; if the page file has a fixed size or is off, let Windows manage it again.")
+        return t("Der Arbeitsspeicher hat nicht gereicht. Andere Programme schließen, dann noch einmal starten; hilft das "
+                 "nicht, einen kürzeren Clip oder ein kleineres Format wählen.",
+                 "The computer ran out of memory. Close other programs, then start again; if that does not help, choose a "
+                 "shorter clip or a smaller size.")
     if any(x in low for x in _LOST):
         return t("Die Grafikkarte hat mitten im Rechnen aufgehört zu antworten. Den Rechner neu starten, dann noch einmal "
                  "versuchen; passiert es öfter, eine Übertaktung zurücknehmen und den Grafiktreiber erneuern.",

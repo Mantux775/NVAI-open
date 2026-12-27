@@ -90,6 +90,8 @@ enum UITour {
             StudioModel.shared.wizardRequest += 1
             await rest(1.5)
             return "-"
+        case "menue":  // [Knopf, "Fassung in anderem Format", "Hochformat 9:16"]: Eintrag eines Menüs auslösen
+            return await menu(v.arrayValue ?? [])
         case "waehle":
             StudioModel.shared.snapshotSelect(text)
             await rest(1.2)
@@ -261,6 +263,44 @@ enum UITour {
         let at = NSPoint(x: x, y: w.frame.height - y), screen = w.convertPoint(toScreen: at)
         if let sheet = w.attachedSheet, sheet.frame.contains(screen) { return (sheet.convertPoint(fromScreen: screen), sheet) }
         return (at, w)
+    }
+
+    /// Eintrag eines Menüs auslösen, über Untermenüs, der Anfang des Titels reicht. SwiftUI füllt ein Menü erst beim Öffnen: Es wird
+    /// angeklickt, im Moment des Öffnens der Eintrag ausgelöst und das Menü gleich geschlossen. Offen hielte es diesen Ablauf an
+    private static func menu(_ v: [JSONValue]) async -> String {
+        let path = v.dropFirst().compactMap(\.stringValue)
+        guard let button = v.first, !path.isEmpty, let p = place(button, nth: 0) else { return "Knopf nicht gefunden" }
+        picked = nil
+        let watch = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+            guard let root = note.object as? NSMenu else { return }
+            RunLoop.main.perform(inModes: [.eventTracking]) {
+                MainActor.assumeIsolated {
+                    if picked == nil { picked = pick(root, path) }
+                    root.cancelTracking()
+                }
+            }
+        }
+        post(.leftMouseDown, p.at, p.window)
+        post(.leftMouseUp, p.at, p.window)
+        await rest(3.5)
+        NotificationCenter.default.removeObserver(watch)
+        return "\(picked ?? "kein Menü ging auf") → \(StudioModel.shared.project?.name ?? "-") | \(StudioModel.shared.notice ?? StudioModel.shared.problem ?? "-")"
+    }
+
+    private static var picked: String?
+
+    private static func pick(_ root: NSMenu, _ path: [String]) -> String {
+        var menu = root
+        for (k, name) in path.enumerated() {
+            if k > 0 { menu.delegate?.menuNeedsUpdate?(menu); menu.update() }
+            guard let i = menu.items.firstIndex(where: { $0.title.hasPrefix(name) }) else { return "„\(name)“ fehlt in \(menu.items.map(\.title))" }
+            guard menu.items[i].isEnabled else { return "„\(name)“ ist aus" }
+            let title = menu.items[i].title
+            if k == path.count - 1 { menu.performActionForItem(at: i); return "ausgelöst: \(title)" }
+            guard let next = menu.items[i].submenu else { return "„\(title)“ ohne Untermenü" }
+            menu = next
+        }
+        return "-"
     }
 
     private static func click(_ v: JSONValue, nth: Int) async -> String {

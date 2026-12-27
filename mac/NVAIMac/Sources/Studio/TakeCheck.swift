@@ -93,7 +93,7 @@ enum TakeCheck {
         }
         guard measured(a) else { return nil }
         guard StudioMaterial.isVideo(a) else { return imageFlags(a.meta["faces"]) }
-        return a.meta["check"]?.objectValue?["motion"] == nil ? nil : flags(a.meta["check"], lead: a.meta["lead_in_s"]?.doubleValue ?? 0)
+        return a.meta["check"]?.objectValue?["motion"] == nil ? nil : flags(a.meta["check"], lead: ClipInfo.leadIn(a))
     }
 
     static func lines(_ id: String) -> [StageDesk.Line] {

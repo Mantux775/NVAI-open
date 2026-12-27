@@ -100,7 +100,7 @@ enum StudioPlace {
             && abs((a.meta["media_s"]?.doubleValue ?? -1) - sec) < 0.02 && there(a.id) != nil { return a.id }
         // eine viertel Bilddauer hinein, sonst entscheidet die Rundung, welches der beiden Bilder kommt
         guard let image = try? await FaceFix.frame(AssetStore.shared.fileURL(take.filename), seconds: sec + Studio.seconds(frame) / 4, slack: 0.5) else { throw needsPicture }
-        let title = String((b.title.isEmpty ? b.prompt : b.title).prefix(40))
+        let title = Studio.brief(b.title.isEmpty ? b.prompt : b.title)
         return try await AssetStore.shared.addStudioImage(
             png: try ImageFiles.pngData(image), label: t("Letztes Bild von „\(title)“", "Last frame of \"\(title)\""),
             meta: ["studio_still_of": .string(take.id), "media_s": .double((sec * 10000).rounded() / 10000), "studio_project": .string(p.id)]).id

@@ -11,9 +11,11 @@ enum PromptTarget: String, Codable, Sendable, CaseIterable {
     case outline
     /// Drehbuch aus einem Szenario (`StudioScenario`), ebenso
     case storyboard
+    /// Begleittext für soziale Netzwerke (`StudioSocial`) und seine Übersetzung, ebenso
+    case social, socialTranslate = "social_translate"
 
     /// Nachricht und Antwort gehören dem, der fragt: nichts davor, nichts gekürzt
-    var raw: Bool { self == .outline || self == .storyboard }
+    var raw: Bool { [.outline, .storyboard, .social, .socialTranslate].contains(self) }
 }
 
 enum PromptTargets {
@@ -49,6 +51,8 @@ enum PromptTargets {
                 + "one line per number. Output only the translation, no heading, no quotation marks."
         case .outline, .storyboard:
             return RemoteKit.shared?.texts[target.rawValue]?["system"]?.stringValue
+        case .social: return RemoteKit.shared?.texts["social"]?["system"]?.stringValue
+        case .socialTranslate: return RemoteKit.shared?.texts["social"]?["translate"]?.stringValue
         }
     }
 
@@ -58,14 +62,14 @@ enum PromptTargets {
         case .image: return prompt
         case .video: return "Idea: \(prompt)\nWrite 4 to 5 sentences, 40 to 70 words, no more, with one camera movement."
         case .translate: return "Text:\n\(prompt)\nOutput only the English translation."
-        case .outline, .storyboard: return prompt
+        case .outline, .storyboard, .social, .socialTranslate: return prompt
         }
     }
 
     /// Höchstlänge in Wörtern nach dem Kürzen.
     static func budget(_ target: PromptTarget) -> Int? {
         switch target {
-        case .image, .translate, .outline, .storyboard: return nil
+        case .image, .translate, .outline, .storyboard, .social, .socialTranslate: return nil
         case .video: return 70
         }
     }

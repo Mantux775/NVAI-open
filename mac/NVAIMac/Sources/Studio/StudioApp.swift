@@ -70,7 +70,8 @@ enum StudioJSON {
         for id in used {
             guard let r = AssetSnapshot.shared.get(id) else { continue }
             var a: [String: JSONValue] = ["url": .string(r.url), "kind": .string(p.media[id]?.kind ?? r.kind),
-                                          "prompt": .string(String(r.prompt.prefix(120)))]
+                                          // der ganze Satz einer Aufnahme und der Prompt einer Musik stehen groß über dem Spieler
+                                          "prompt": .string(String(r.prompt.prefix((p.media[id]?.kind ?? r.kind) == "audio" ? 1000 : 120)))]
             if let preview = r.meta["preview"]?.stringValue { a["preview"] = .string("/files/\(preview)") }
             assets[id] = .object(a)
         }

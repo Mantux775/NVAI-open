@@ -40,11 +40,15 @@ export function projectSong(p: StudioProject): StudioClip | null {
   return songs.reduce((a, b) => (clipEnd(b) - b.start > clipEnd(a) - a.start ? b : a))
 }
 
+/** Hier mit Stable Audio erzeugt: Musik ohne Gesang, also Filmmusik, auch wenn sie ohne Musik-Szene auf der Tonspur
+ *  liegt (seit 1.12.4: So legt ein Agent sie hin, und der Kasten „Musikvideo“ warb dann für Gesang und Lippen) */
+const madeHere = (p: StudioProject, c: StudioClip) => (p.assets[c.asset_id]?.made?.model ?? '').startsWith('Stable Audio')
+
 /** Ein Musikvideo ist es, wenn der Song von außen kommt oder ihm eine Szene folgt; Musik aus einer Musik-Szene ist sonst
  *  Filmmusik (seit 1.9.16: vorher stand der Kasten „Musikvideo“ in jedem Projekt mit Musik oder Sprecher) */
 export function isMusicVideo(p: StudioProject): boolean {
   const song = projectSong(p)
-  return p.scenes.some((s) => !!s.params?.song_sync) || (!!song && laneOf(p, song) !== 'music')
+  return p.scenes.some((s) => !!s.params?.song_sync) || (!!song && laneOf(p, song) !== 'music' && !madeHere(p, song))
 }
 
 function songName(p: StudioProject, c: StudioClip): string {

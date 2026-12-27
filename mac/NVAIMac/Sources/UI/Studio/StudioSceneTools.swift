@@ -32,7 +32,7 @@ struct SceneTools: View {
 
     private var editSummary: String {
         let text = scene.params["edit_instruction"]?.stringValue ?? ""
-        return text.isEmpty ? t("Kleidung, Objekte, Haltung", "clothes, objects, pose") : String(text.prefix(40))
+        return text.isEmpty ? t("Kleidung, Objekte, Haltung", "clothes, objects, pose") : Studio.brief(text)
     }
 
     private var edit: VideoTools.Edit {
@@ -92,6 +92,8 @@ struct SceneFace: View {
     let update: (StudioParams) -> Void
     @State private var region = "auto"
     @State private var clip = VideoTools.Clip()
+    /// Dauer auf diesem Mac (aus dem Foto)
+    @State private var here: JobEstimate?
 
     private static func sound(_ s: StudioScene, _ f: FacePhoto.Facts) -> Bool { f.talking || s.params["face_method"]?.stringValue == "video" }
     private static func photo(_ s: StudioScene, _ f: FacePhoto.Facts) -> String? {
@@ -113,13 +115,14 @@ struct SceneFace: View {
     var body: some View {
         let sound = video && Self.sound(scene, facts), photo = Self.photo(scene, facts), left = scene.params["face_from_left"]?.intValue
         let blocked = Self.open(scene, facts), place = VideoTools.place(), there = VideoTools.photoPlace()
+        let painter = there == nil ? "FLUX.2 Klein" : "FLUX 3"
         VStack(alignment: .leading, spacing: 8) {
             if video {
                 FlowWrap(spacing: 6) {
                     FlowToggle(label: t("Aus dem Foto", "From the photo"), on: !sound,
                                help: facts.talking ? t("Ein sprechendes Foto geht nur mit Ton: aus dem Foto stünden die Lippen.", "A talking photo only works with sound: from the photo the lips would stand still.")
-                                   : t("Das Gesicht kommt neu aus dem Originalfoto (FLUX 3). Für kleine Gesichter und Gesichter, die vom Foto abweichen; Mund und Lider bewegen sich danach nicht.",
-                                       "The face is redrawn from the original photo (FLUX 3). For small faces and faces that drift from the photo; the mouth and eyelids no longer move afterwards."),
+                                   : t("Das Gesicht kommt neu aus dem Originalfoto (\(painter)). Für kleine Gesichter und Gesichter, die vom Foto abweichen; der Mund bewegt sich danach nicht.",
+                                       "The face is redrawn from the original photo (\(painter)). For small faces and faces that drift from the photo; the mouth no longer moves afterwards."),
                                disabled: facts.talking) { set(["face_method": .null]) }
                     FlowToggle(label: t("Mit Ton", "With sound"), on: sound,
                                help: t("LTX-2.5 zeichnet den Mund neu, der Ton des Takes führt dabei die Lippen. Gegen breiige Zähne und unruhige Münder, auch beim Sprechen; kein Foto nötig.",
@@ -143,8 +146,8 @@ struct SceneFace: View {
             }
             Text(sound ? t("LTX-2.5 zeichnet den Mund des gewählten Takes nach seinem Ton neu. Neuer Take, der alte bleibt: beide vergleichen. Stimmt etwas nicht, noch einmal: Jeder Lauf wird anders.",
                            "LTX-2.5 redraws the mouth of the chosen take to its sound. A new take, the old one stays: compare both. If something is off, run it again: every run turns out differently.")
-                 : t("Das Gesicht im gewählten Take kommt neu aus dem Foto (FLUX 3), im Video auf jedes Bild gelegt. Für kleine Gesichter (Pupillen fehlen) und Gesichter, die vom Foto abweichen. Nur für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht. Neuer Take, der alte bleibt.",
-                     "The face in the chosen take is redrawn from the photo (FLUX 3), in a video placed on every frame. For small faces (missing pupils) and faces that drift from the photo. Only for clips without speech: the mouth and eyelids no longer move afterwards. A new take; the old one stays."))
+                 : t("Das Gesicht im gewählten Take kommt neu aus dem Foto (\(painter)), im Video auf jedes Bild gelegt. Für kleine Gesichter (Pupillen fehlen) und Gesichter, die vom Foto abweichen. Nur für Clips ohne Sprechen: der Mund bewegt sich danach nicht. Neuer Take, der alte bleibt.",
+                     "The face in the chosen take is redrawn from the photo (\(painter)), in a video placed on every frame. For small faces (missing pupils) and faces that drift from the photo. Only for clips without speech: the mouth no longer moves afterwards. A new take; the old one stays."))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Button("☺ " + (sound ? t("Mit Ton nachrechnen", "Recompute with sound") : t("Gesicht nachrechnen", "Recompute face"))) {
@@ -154,7 +157,10 @@ struct SceneFace: View {
                 Text(when(sound, place, there)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .task(id: take.id) { clip = await VideoTools.clip(take) }
+        .task(id: take.id) {
+            clip = await VideoTools.clip(take)
+            here = await Estimate.one(kind: "face_fix", params: .object(["asset_id": .string(take.id)]))
+        }
     }
 
     private func when(_ sound: Bool, _ place: VideoTools.Place?, _ there: VideoTools.Place?) -> String {
@@ -162,8 +168,8 @@ struct SceneFace: View {
             guard let place, let s = VideoTools.soundSeconds(clip, place) else { return t("5 s Video rund 2,5 min", "5 s of video about 2.5 min") }
             return FlowFormat.eta(s) + " · " + RemoteText.at(place.server)
         }
-        guard let there, let s = VideoTools.photoSeconds(video: video, there) else { return t("auf diesem Mac", "on this Mac") }
-        return FlowFormat.eta(s) + " · " + RemoteText.at(there.server)
+        let seconds = there.map { VideoTools.photoSeconds(video ? clip : nil, $0) } ?? here?.total
+        return [FlowFormat.eta(seconds), there.map { RemoteText.at($0.server) } ?? t("auf diesem Mac", "on this Mac")].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     @ViewBuilder private func area(_ place: VideoTools.Place?) -> some View {

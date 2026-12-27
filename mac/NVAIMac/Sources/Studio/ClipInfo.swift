@@ -66,6 +66,20 @@ struct ClipInfo {
         (model, fullModel) = (Self.short(full), full)
     }
 
+    /// Vorlauf eines Clips in Sekunden, den der Schnitt überspringt (clip_info.lead_in): Eine Nachbearbeitung mit gleich vielen Bildern hat
+    /// den ihrer Quelle. Bis 1.12.3 lasen der Prüfhinweis und das Vergleichsfenster nur die eigene Meta: Ein Take mit
+    /// wiederhergestelltem Druck begann dort 1,33 s früher als sein Original und bekam den Hinweis, er stehe am Anfang still.
+    static func leadIn(_ r: AssetRecord) -> Double {
+        var meta = r.meta
+        for _ in 0..<4 {
+            if meta.truthy("lead_in_s") || !meta.truthy("source_asset_id") { break }
+            let source = AssetSnapshot.shared.get(meta.string("source_asset_id") ?? "")?.meta ?? [:]
+            if meta.truthy("frames"), source.truthy("frames"), meta["frames"]?.intValue != source["frames"]?.intValue { break }
+            meta = source
+        }
+        return max(0, meta["lead_in_s"]?.doubleValue ?? 0)
+    }
+
     /// „LTX-2.5 (NVFP4, destilliert, mit Ton)“ → „LTX-2.5“
     static func short(_ name: String) -> String {
         var name = name.trimmingCharacters(in: .whitespaces)

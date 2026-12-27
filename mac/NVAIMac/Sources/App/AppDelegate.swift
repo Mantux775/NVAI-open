@@ -6,6 +6,12 @@ import LTXV
 /// Die PhotoCraft-App öffnet NVAI-open im Hintergrund (activates=false) und wartet auf /api/version.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Keine Vorschläge aus „Passwörter“ in gewöhnlichen Textfeldern: Bei gesperrtem Schlüsselbund fragte macOS dafür je Feld nach
+        // dessen Kennwort (gemessen: zehn Fenster hintereinander, sobald ein Texteditor den Fokus bekam). Kennwortfelder behalten sie.
+        UserDefaults.standard.register(defaults: ["NSAutoFillHeuristicsEnabled": false, "NSAutoFillHeuristicControllerEnabled": false])  // macOS 27, macOS 26
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppLog.info("Start NVAI-open \(SystemInfo.appVersion) (\(SystemInfo.build)), \(SystemInfo.chip), "
             + "\(SystemInfo.memoryGB) GB, macOS \(SystemInfo.macOS), port \(Settings.serverPort), "

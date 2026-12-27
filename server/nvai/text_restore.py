@@ -20,7 +20,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import cleanup, comfy, config, db
+from . import cleanup, clip_info, comfy, config, db
 from .face_fix import _ensure_opencv, _is_video, _next_to_source, _path_of, face_python
 from .i18n import t
 from .jobs import JobContext, master_path, register
@@ -128,7 +128,7 @@ async def _text_restore(job: Job, ctx: JobContext) -> list[str]:
         meta = {"source_asset_id": src.id, "reference_asset_id": ref.id,
                 "mask_asset_id": mask.id if mask else None,
                 "width": info["width"], "height": info["height"], "fps": info["fps"], "frames": info["frames"],
-                "duration_s": round(info["frames"] / max(1.0, info["fps"]), 3),
+                "duration_s": round(info["frames"] / max(1.0, info["fps"]), 3), **clip_info.keep_timing(src.meta, info["frames"]),
                 # db.FILE_KEYS: wandert beim Verschieben mit und wird mit dem Asset gelöscht
                 "print_track": preview.name if preview.exists() else None,
                 "text_restore": {"shots": info["shots"], "found": info["found"], "restored": info["restored"],

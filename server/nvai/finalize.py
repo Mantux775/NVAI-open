@@ -72,7 +72,7 @@ async def _video_finalize(job: Job, ctx: JobContext) -> list[str]:
         raise RuntimeError(why)
     meta = dict(source.meta or {})
     entry = registry.get_entry(source.model_id or minimax.MODEL_ID)
-    await _prepare_tela(ctx)
+    room = await _prepare_tela(ctx, entry)
     render: dict[str, Any] = {
         # der Prompt, wie ihn der erste Durchgang bekam (MiniMax-Format, minimax_prompt.for_job)
         "prompt": meta.get("prompt_sent") or source.prompt or "", "seed": int(meta["seed"]),
@@ -100,7 +100,7 @@ async def _video_finalize(job: Job, ctx: JobContext) -> list[str]:
     done = {**{k: meta[k] for k in keep if meta.get(k) is not None}, **done, "source_asset_id": source.id,
             "finalized_from": source.id, "model_name": _name(entry)}
     job.params["prompt"] = source.prompt or ""
-    ids = _store_assets(job, entry, paths, done["seed"], masters, {**done, **meter.meta()})
+    ids = _store_assets(job, entry, paths, done["seed"], masters, {**done, **room, **meter.meta()})
     if not p.get("studio_project") and source.folder:
         for asset_id in ids:
             try:

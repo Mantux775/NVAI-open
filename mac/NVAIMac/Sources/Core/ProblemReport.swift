@@ -97,12 +97,13 @@ enum ProblemReport {
     static func anonymize(_ input: String) -> String {
         var text = input
         // Benutzerordner zuerst (enthält den Namen), dann Namen nur als ganzes Wort.
-        text = text.replacingOccurrences(of: NSHomeDirectory(), with: "~", options: .caseInsensitive)
+        for home in spellings(NSHomeDirectory()) { text = text.replacingOccurrences(of: home, with: "~", options: .caseInsensitive) }
         var words: [(String, String)] = [(NSUserName(), "<USER>"), (NSFullUserName(), "<USER>")]
         if let host = Host.current().localizedName { words.append((host, "<PC>")) }
         words.append((ProcessInfo.processInfo.hostName, "<PC>"))
         if let short = ProcessInfo.processInfo.hostName.split(separator: ".").first { words.append((String(short), "<PC>")) }
-        for (value, label) in words.sorted(by: { $0.0.count > $1.0.count }) where value.count >= 2 {
+        words = words.flatMap { value, label in value.count < 2 ? [] : spellings(value).map { ($0, label) } }
+        for (value, label) in words.sorted(by: { $0.0.count > $1.0.count }) {
             text = replace(text, "(?<![A-Za-z0-9])" + NSRegularExpression.escapedPattern(for: value) + "(?![A-Za-z0-9])", label)
         }
         if let token = Settings.hfToken, token.count >= 8 {
@@ -112,12 +113,26 @@ enum ProblemReport {
             ("hf_[A-Za-z0-9]{20,}", "<HF-TOKEN>"),
             ("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "<EMAIL>"),
             ("\\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\\b", "<MAC>"),
-            ("(?<![Vv]ersion: )\\b(?!127\\.0\\.0\\.1\\b)(?!0\\.0\\.0\\.0\\b)(?:\\d{1,3}\\.){3}\\d{1,3}\\b", "<IP>"),
+            // Vier Zahlen direkt hinter „version“ sind keine Adresse („SerializationVersion: 1.1.0.1“)
+            (#"(?<!version(?: {1,3}is)?[\s:='"(\[v]{0,6})\b(?!127\.0\.0\.1\b)(?!0\.0\.0\.0\b)(?:\d{1,3}\.){3}\d{1,3}\b"#, "<IP>"),
             ("\\b[0-9a-fA-F]{32,}\\b", "<HEX>"),
-            ("(/Users/)[^/\\s\"']+", "$1<USER>"),
+            // Andere Benutzerordner, auch in JSON-Text (\/Users\/…); erst samt Leerzeichen bis zum nächsten Schrägstrich
+            (#"(\\?/Users\\?/)[^\\/\r\n"'<>|:*?]+(?=\\?/)"#, "$1<USER>"),
+            (#"(\\?/Users\\?/)[^\\/\s"'<>]+"#, "$1<USER>"),
         ]
         for (pattern, label) in patterns { text = replace(text, pattern, label) }
         return text
+    }
+
+    /// So kann ein Pfad oder Name im Protokoll stehen: wie er ist, mit zerlegten Umlauten (Dateisystem) und als JSON-Text (\/ und \u00fc)
+    private static func spellings(_ value: String) -> [String] {
+        var out: [String] = []
+        for v in [value, value.precomposedStringWithCanonicalMapping, value.decomposedStringWithCanonicalMapping] {
+            let ascii = v.utf16.map { $0 < 128 ? String(UnicodeScalar(UInt8($0))) : String(format: "\\u%04x", $0) }.joined()
+            for x in [v, ascii] { out += [x, x.replacingOccurrences(of: "/", with: "\\/")] }
+        }
+        var seen = Set<[UInt16]>()
+        return out.filter { seen.insert(Array($0.utf16)).inserted }
     }
 
     private static func replace(_ text: String, _ pattern: String, _ template: String) -> String {

@@ -61,7 +61,7 @@ VERSION = 1
 LANES = ("video", "voice", "music", "sfx")
 LANE_TRACK = {"video": "V1", "voice": "A1", "music": "A2", "sfx": "A2"}
 NEW_VOICE_TRACK = "+voice"  # Ziel „neue Spur Stimme“, bis _voice_track sie beim Übernehmen anlegt
-# Ziel „neue Spur Geräusche“ (seit 0.5.31): Musik und Geräusche teilten sich A2, jedes Geräusch schnitt beim Übernehmen
+# Ziel „neue Spur Klang“ (seit 0.5.31): Musik und Geräusche teilten sich A2, jedes Geräusch schnitt beim Übernehmen
 # ein Loch in die Musik (die seit 0.5.30 den ganzen Film lang ist)
 NEW_SFX_TRACK = "+sfx"
 TRACKS = [{"id": "V2", "kind": "video"}, {"id": "V1", "kind": "video"},
@@ -191,7 +191,7 @@ def card_library() -> list[dict[str, Any]]:
         for c in (p or {}).get("characters") or []:
             img = _chosen_cast(c, "main") or next((i for i in c.get("images") or [] if i.get("chosen")), None)
             asset = db.get_asset(img["asset_id"]) if img else None
-            record, said = _card_recording(p, c)
+            record, said, accent = _card_recording(p, c)
             out.append({"project": p["id"], "project_name": p["name"], "id": c["id"], "name": c.get("name") or "",
                         "kind": c.get("kind") or "person", "description": c.get("description") or "",
                         "facts": c.get("facts") or {}, "asset_id": asset.id if asset else None, "url": asset.url if asset else None,
@@ -201,19 +201,23 @@ def card_library() -> list[dict[str, Any]]:
                         "voice_asset_id": record.id if record is not None else None, "voice_text": said,
                         # Sprache einer eigenen Aufnahme (seit 1.10.1): Daran hängt, ob ihr Akzent bleiben kann
                         "voice_language": str((((record.meta or {}) if record is not None else {}).get("recorded") or {}).get("language") or ""),
-                        "accent": c.get("accent") or "keep"})
+                        "accent": accent})
     return out
 
 
-def _card_recording(q: dict[str, Any], c: dict[str, Any]) -> tuple[Any, str]:
-    """Woran die Stimme einer Karte hängt, samt dem Text darin: ihre Aufnahme oder der Take der Sprecher-Szene, die sie in
-    ihrem Projekt vorgibt; (None, ""), wenn sie nur beschrieben ist."""
+def _card_recording(q: dict[str, Any], c: dict[str, Any]) -> tuple[Any, str, str]:
+    """Woran die Stimme einer Karte hängt, samt dem Text darin und dem Akzent: ihre Aufnahme oder die der Sprecher-Szene, die
+    sie in ihrem Projekt vorgibt (sonst deren Take); ohne Aufnahme (None, "", …), wenn sie nur beschrieben ist."""
     if not c.get("voice_from"):
-        return (db.get_asset(c["voice_asset_id"]) if c.get("voice_asset_id") else None), str(c.get("voice_text") or "")
+        return ((db.get_asset(c["voice_asset_id"]) if c.get("voice_asset_id") else None), str(c.get("voice_text") or ""),
+                str(c.get("accent") or "keep"))
     scene = next((s for s in q["scenes"] if s["id"] == c["voice_from"]), {})
     take = db.get_asset(scene["take"]) if scene.get("take") else None
+    root = _voice_root(take, c.get("language"))
+    if root is not None:                                               # seit 1.12.4 die Aufnahme dahinter (_voice_request)
+        return db.get_asset(root[0]), root[1], root[2]
     meta = (take.meta or {}) if take is not None else {}
-    return take, str(meta.get("text") or "") if meta.get("speech") else str((scene.get("params") or {}).get("voice_text") or "")
+    return take, str(meta.get("text") or "") if meta.get("speech") else str((scene.get("params") or {}).get("voice_text") or ""), "keep"
 
 
 def list_projects() -> list[dict[str, Any]]:
@@ -780,13 +784,13 @@ def start_crop_hint(asset: Any, width: int, height: int) -> str | None:
     gone = round(lost * 100)
     if have < want:
         return t(f"Das Startbild ({w} × {h}) hat ein anderes Format als der Clip: Oben und unten fallen zusammen {gone} % weg. Soll alles "
-                 "drauf bleiben, das Bild unter „Generieren“ öffnen und mit „⤢ Erweitern“ ins Filmformat bringen.",
+                 "drauf bleiben, das Bild mit „Erweitern“ ins Filmformat bringen.",
                  f"The start image ({w} × {h}) has a different format from the clip: {gone} % is cut off at the top and bottom. To keep "
-                 "all of it, open the picture under “Generate” and bring it to the film's format with “⤢ Extend image”.")
+                 "all of it, bring the picture to the film's format with “Extend picture”.")
     return t(f"Das Startbild ({w} × {h}) hat ein anderes Format als der Clip: Links und rechts fallen zusammen {gone} % weg. Soll alles "
-             "drauf bleiben, das Bild unter „Generieren“ öffnen und mit „⤢ Erweitern“ ins Filmformat bringen.",
+             "drauf bleiben, das Bild mit „Erweitern“ ins Filmformat bringen.",
              f"The start image ({w} × {h}) has a different format from the clip: {gone} % is cut off at the left and right. To keep all "
-             "of it, open the picture under “Generate” and bring it to the film's format with “⤢ Extend image”.")
+             "of it, bring the picture to the film's format with “Extend picture”.")
 
 
 def _measure_later(asset_id: str, pid: str) -> None:
@@ -861,7 +865,7 @@ def take_check_view(asset: Any) -> dict[str, Any] | None:
     if not isinstance(check, dict) or not isinstance(check.get("motion"), dict):
         return None
     m, f = check["motion"], check.get("faces") or {}
-    lead = float((asset.meta or {}).get("lead_in_s") or 0.0)
+    lead = clip_info.lead_in(asset)
     real = _is_face(f)
     return {"flags": take_flags(check, lead), "mid": m["mid"], "rim": m["rim"], "rim_dx": m["rim_dx"],
             "frozen": m.get("frozen"), "faces": f.get("found", 0) if real else 0, "samples": f.get("samples", 0),
@@ -1693,10 +1697,10 @@ def _card_source(p: dict[str, Any], source: Any) -> tuple[dict[str, Any], dict[s
 
 def _card_voice(p: dict[str, Any], q: dict[str, Any], c: dict[str, Any]) -> dict[str, Any]:
     """Stimme der Karte c aus Projekt q für p: ihre Beschreibung und die Aufnahme als Kopie."""
-    record, said = _card_recording(q, c)
+    record, said, accent = _card_recording(q, c)
     copy = _asset_copy(p, record.id) if record is not None else None
     return {"voice": c.get("voice") or "", "voice_from": None, "voice_asset_id": copy.id if copy is not None else None,
-            "voice_text": said if copy is not None else "", "accent": c.get("accent") or "keep"}
+            "voice_text": said if copy is not None else "", "accent": accent}
 
 
 def _card_details(p: dict[str, Any], q: dict[str, Any], c: dict[str, Any]) -> dict[str, Any]:
@@ -1936,12 +1940,17 @@ def delete_card_forever(pid: str, cid: str, pictures: bool = False) -> dict[str,
 
 @command("character.image", "Bild einer Karte (Charakterblätter, seit 1.9.0): id (Karte) + image_id und chosen=true "
          "(für seine Ansicht wählen) oder delete=true (aus der Karte nehmen, die Datei bleibt im Projektordner); "
-         "oder id + asset_id + role: ein vorhandenes Bild als Ansicht übernehmen")
+         "image_id darf auch die Asset-ID des Bilds sein; oder id + asset_id + role: ein vorhandenes Bild als Ansicht übernehmen")
 def _character_image(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str] | None:
     c = _find(p.get("characters") or [], a.get("id", ""), t("Karte", "card"))
     images = c.setdefault("images", [])
     if a.get("asset_id"):
         role = str(a.get("role") or "main")
+        have = next((i for i in images if i.get("asset_id") == a["asset_id"] and i["role"] == role), None)
+        if have is not None:                    # liegt schon als diese Ansicht in der Karte: nicht doppelt aufnehmen
+            if a.get("chosen", True):
+                _choose_cast(images, have)
+            return {"image_id": have["id"]}
         if role != "sheet" and cast.role_info(c.get("kind") or "person", role) is None:
             raise StudioError(t(f"Ansicht {role} gibt es bei dieser Art nicht.", f"No view {role} for this kind."))
         asset = db.get_asset(str(a["asset_id"]))
@@ -1951,7 +1960,10 @@ def _character_image(p: dict[str, Any], a: dict[str, Any]) -> dict[str, str] | N
         images.append(rec)
         _choose_cast(images, rec, only_if_none=True)
         return {"image_id": rec["id"]}
-    img = _find(images, a.get("image_id", ""), t("Bild", "image"))
+    # Agenten kennen die Bilder an der Asset-ID: So nennen sie cast_generate und das Auswahlfenster (27.12.2026: „Unknown image: ast_…“,
+    # und die Karte behielt das falsche Bild)
+    wanted = a.get("image_id", "")
+    img = next((i for i in reversed(images) if wanted and i.get("asset_id") == wanted), None) or _find(images, wanted, t("Bild", "image"))
     if a.get("delete"):
         images.remove(img)
         if img.get("chosen"):
@@ -2270,8 +2282,26 @@ def _scene_update(p: dict[str, Any], a: dict[str, Any]) -> None:
     if duration is not None:
         if duration <= 0:
             raise StudioError(t("Die Dauer muss größer als 0 sein.", "The duration must be greater than 0."))
+        if duration != s["duration"]:
+            _remember_laid(p, s)
         s["duration"] = duration
     p["scenes"].sort(key=lambda x: (LANES.index(x["lane"]), x["start"]))
+
+
+def _remember_laid(p: dict[str, Any], s: dict[str, Any]) -> None:
+    """Vor einer neuen Länge der Szene (seit 1.12.4): Liegt ihr Clip noch so, wie Übernehmen ihn gelegt hat, merkt er sich
+    seinen Schnitt (clip.laid = [in, out], _untouched). Eine Musik, die länger ist als ihre Szene, galt sonst nach dem Ziehen
+    als „von dir geschnitten“: Die neue, längere endete im Schnitt dort, wo die alte geendet hatte."""
+    linked = [c for c in p["clips"] if c.get("scene_id") == s["id"]]
+    if not _follows_take(s) or len(linked) != 1:
+        return
+    c = linked[0]
+    with contextlib.suppress(StudioError):
+        # in einer Kopie: _conform_targets rückt Ton-Szenen an ihre Audio-Marker
+        if _untouched(p, s, _conform_targets(copy.deepcopy(p))[s["id"]][0], c):
+            c["laid"] = [c["in"], c["out"]]
+        else:
+            c.pop("laid", None)
 
 
 def _take_of_kind(s: dict[str, Any], old_kind: str) -> None:
@@ -2466,7 +2496,7 @@ def _voice_track_id(p: dict[str, Any]) -> str | None:
 
 def _lane_track(p: dict[str, Any], lane: str) -> str:
     """Die Tonspur einer Bahn: „Stimme“ für Sprecherzeilen (Nutzer 3.11.2026: „es sollte es in einer neuen audio track
-    anlegen mit namen Stimme (wieder entfernbar) weitere takes landen dann auch hier“), seit 0.5.31 ebenso „Geräusche“.
+    anlegen mit namen Stimme (wieder entfernbar) weitere takes landen dann auch hier“), seit 0.5.31 ebenso „Klang“.
     Fehlt sie, kommt sie unten als neue Tonspur dazu; wer sie entfernt, bekommt sie beim nächsten Übernehmen wieder.
     Sind schon MAX_TRACKS Tonspuren da, landet der Take wie früher auf A1 (Stimme) bzw. A2 (Geräusche)."""
     have = _lane_track_id(p, lane)
@@ -2486,7 +2516,7 @@ def _voice_track(p: dict[str, Any]) -> str:
 
 
 def _plain_track(p: dict[str, Any], wanted: str, kind: str) -> str:
-    """Wie _track_or_highest, aber ohne die Spuren einer Bahn („Stimme“, „Geräusche“): Nach dem Entfernen von A2 rückte
+    """Wie _track_or_highest, aber ohne die Spuren einer Bahn („Stimme“, „Klang“): Nach dem Entfernen von A2 rückte
     sonst die Spur „Stimme“ auf A2 nach, und Musik landete darauf."""
     ids = [tr["id"] for tr in _tracks_of(p, kind) if not tr.get("lane")]
     if not ids:
@@ -2495,9 +2525,9 @@ def _plain_track(p: dict[str, Any], wanted: str, kind: str) -> str:
 
 
 def _track_info(p: dict[str, Any], track_id: str, new: bool = False) -> dict[str, Any]:
-    """Name der Spur für den Plan des Übernehmens: nur die Spuren „Stimme“ und „Geräusche“ haben einen."""
+    """Name der Spur für den Plan des Übernehmens: nur die Spuren „Stimme“ und „Klang“ haben einen."""
     tr = next((x for x in p["tracks"] if x["id"] == track_id), None)
-    names = {"voice": t("Stimme", "Voice"), "sfx": t("Geräusche", "Sounds")}
+    names = {"voice": t("Stimme", "Voice"), "sfx": t("Klang", "Sounds")}
     if tr is None or tr.get("lane") not in names:
         return {}
     return {"track_name": names[tr["lane"]], **({"track_new": True} if new else {})}
@@ -3782,17 +3812,7 @@ def _timing_meta(asset_id: str | None, keys: tuple[str, ...] = ("lead_in_s",)) -
     nachrechnen, Produktdruck, Hochskalieren) die der Herkunft, solange die Bildzahl gleich bleibt. Bis 1.9.5 erbten
     Nachbearbeitungen meta.lead_in_s nicht: Das Übernehmen setzte ihren Einstieg um den Vorlauf früher (Shorts
     12.12.2026: 15 Clips von 1,333 auf 0 s, das stehende Startbild im Schnitt, der Song 1,33 s daneben)."""
-    asset = db.get_asset(asset_id) if asset_id else None
-    meta = (asset.meta if asset is not None else None) or {}
-    for _ in range(4):
-        if all(meta.get(k) for k in keys) or not meta.get("source_asset_id"):
-            break
-        src = db.get_asset(meta["source_asset_id"])
-        sm = (src.meta if src is not None else None) or {}
-        if meta.get("frames") and sm.get("frames") and int(meta["frames"]) != int(sm["frames"]):
-            break
-        meta = sm
-    return meta
+    return clip_info.timing_meta(asset_id, keys) if asset_id else {}
 
 
 def _lead_ticks(asset_id: str | None) -> int:
@@ -3814,6 +3834,15 @@ def _double_lead_s(asset_id: str | None) -> float:
     if not em.get("song_excerpt_of") or not em.get("duration_s") or not meta.get("duration_s"):
         return 0.0
     return round(lead, 4) if float(meta["duration_s"]) - float(em["duration_s"]) >= lead - 0.05 else 0.0
+
+
+def _brief(text: Any, limit: int = 40) -> str:
+    """Kurzer Titel aus einem Prompt (seit 1.12.4): am Wortende gekürzt, mit Auslassungspunkten statt mitten im Wort."""
+    line = " ".join(str(text or "").split())
+    if len(line) <= limit:
+        return line
+    cut = line.rfind(" ", 0, limit + 1)
+    return line[:cut if cut >= limit // 2 else limit].rstrip(" ,.;:-–") + "…"
 
 
 def _conform_order(p: dict[str, Any], targets: dict[str, tuple[int, str]]) -> list[dict[str, Any]]:
@@ -3858,7 +3887,7 @@ def conform_plan(p: dict[str, Any]) -> dict[str, Any]:
             # in der Kopie: die Spur, die das Übernehmen anlegen würde
             track = _lane_track(q, "voice" if track == NEW_VOICE_TRACK else "sfx")
         before = voice_before if s["lane"] == "voice" else sfx_before
-        base = {"scene_id": s["id"], "title": s.get("title") or s.get("prompt", "")[:40] or s["id"],
+        base = {"scene_id": s["id"], "title": s.get("title") or _brief(s.get("prompt")) or s["id"],
                 "lane": s["lane"], "track": track, **_track_info(q, track, new=before is None)}
         if linked:
             changed = any(clip_source(c) != s["take"] for c in linked)
@@ -3936,6 +3965,7 @@ def _swap_take(p: dict[str, Any], s: dict[str, Any], linked: list[dict[str, Any]
             c["out"] += moved
             if fresh:
                 c["out"] = c["in"] + _refit(p, s, start, c)[0]
+                c.pop("laid", None)
             if media["kind"] != "image" and media["duration"]:
                 c["out"] = min(c["out"], media["duration"])
                 c["in"] = min(c["in"], max(0, c["out"] - frame_ticks(p)))
@@ -4048,7 +4078,7 @@ def _conform(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
         if track == NEW_VOICE_TRACK:
             track = _voice_track(p)  # erste Sprecherzeile im Schnitt: Spur „Stimme“ anlegen
         elif track == NEW_SFX_TRACK:
-            track = _lane_track(p, "sfx")  # erstes Geräusch im Schnitt: Spur „Geräusche“ anlegen
+            track = _lane_track(p, "sfx")  # erstes Geräusch im Schnitt: Spur „Klang“ anlegen
         # Latent-Kette: Der Take beginnt mit der letzten Sekunde seiner Vorlage; er liegt um diese Bilder früher, der
         # Clip davor wird dort gekürzt und läuft unter einer Überblendung genau dieser Länge aus (studio_render).
         # Liegt dort eine andere Szene (Zwischenschnitt), steigt er stattdessen nach diesen Bildern ein (_chain_place).
@@ -4869,13 +4899,13 @@ def scene_stale(p: dict[str, Any], s: dict[str, Any]) -> dict[str, Any] | None:
     keep = (s.get("params") or {}).get("chain_keep")
     if isinstance(keep, dict) and keep.get("take") == s["take"] and keep.get("source") == now:
         return None
-    name = source.get("title") or source.get("prompt", "")[:40] or source["id"]
+    name = source.get("title") or _brief(source.get("prompt")) or source["id"]
     # Der alte Take gehört einer anderen Szene: Der Anschluss wurde umgestellt (eine eingefügte Kopie teilt die Takes
     # ihrer Vorlage, deshalb zählt die eigene Vorlage zuerst)
     other = None if used in (source.get("takes") or []) else next(
         (x for x in p["scenes"] if x is not source and used in (x.get("takes") or [])), None)
     if other is not None:
-        old = other.get("title") or other.get("prompt", "")[:40] or other["id"]
+        old = other.get("title") or _brief(other.get("prompt")) or other["id"]
         reason = t(f"Diese Szene schließt jetzt an „{name}“ an, beginnt aber noch mit dem Ende von „{old}“.",
                    f"This scene now continues “{name}” but still begins with the end of “{old}”.")
     else:
@@ -5069,7 +5099,7 @@ def _last_shown(p: dict[str, Any], s: dict[str, Any]) -> str | None:
         m = a.meta or {}
         if m.get("studio_still_of") == take and abs(float(m.get("media_s") or -1) - sec) < 0.02 and _asset_ok(a.id):
             return a.id
-    title = (s.get("title") or s.get("prompt") or s["id"])[:40]
+    title = _brief(s.get("title") or s.get("prompt") or s["id"])
     return _frame_asset(take, sec, project_folder(p), t(f"Letztes Bild von „{title}“", f'Last frame of "{title}"'))
 
 
@@ -5118,7 +5148,7 @@ def still_at(pid: str, clip_id: str, at: int) -> str:
     at = max(c["start"], min(int(at), c["start"] + clip_length(c) - frame_ticks(p)))
     media_s = _media_at(c, at - c["start"]) / TICKS_PER_SECOND
     src = db.get_asset(c["asset_id"])
-    title = (src.prompt[:40] if src is not None and src.prompt else "") or c["asset_id"]
+    title = _brief(src.prompt if src is not None else "") or c["asset_id"]
     sec = f"{media_s:.2f}"
     found = _frame_asset(c["asset_id"], media_s, project_folder(p),
                          t(f"Bild bei {sec.replace('.', ',')} s von „{title}“", f'Frame at {sec} s of "{title}"'))
@@ -5193,9 +5223,33 @@ def _dependencies(p: dict[str, Any], s: dict[str, Any]) -> list[str]:
     return deps
 
 
+def _voice_root(take: Any, language: Any = None) -> tuple[str, str, str] | None:
+    """Woher ein gesprochener Take seine Stimme hat (seit 1.12.4): die Aufnahme dahinter, bei einer Kette der erste Take, als
+    (Asset, Wortlaut, Akzent). None: Er ist selbst der Anfang (beschriebene Stimme, eigene Datei), oder die Vorlage ist weg
+    oder gäbe in dieser Sprache nur den Stimmklang (dann ist der Take mit seinem Text die genauere)."""
+    found, seen = None, set()
+    while take is not None and take.id not in seen:
+        seen.add(take.id)
+        meta = take.meta or {}
+        used = meta.get("voice_reference")
+        ref = db.get_asset(str(meta["voice_asset_id"])) if meta.get("speech") and meta.get("voice_asset_id") else None
+        if ref is None or not (isinstance(used, dict) or str(used or "").startswith("text")) or not db.asset_file(ref.filename).exists():
+            break
+        accent = "remove" if meta.get("accent") == "remove" else "keep"
+        said = str(meta.get("voice_text") or ((ref.meta or {}).get("recorded") or {}).get("said") or "").strip()
+        if accent == "remove" or not said:  # ohne Wortlaut trifft nur Chatterbox die Sprechweise
+            model = registry.pick_speech_model(language, None, {**(ref.meta or {}), "model_id": ref.model_id}, False, accent)
+            if (registry.get_entry(model or "") or {}).get("family") != "chatterbox":
+                break
+        found = (ref.id, said, accent)
+        take = ref
+    return found
+
+
 def _voice_request(p: dict[str, Any], s: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
     """Sprecher-Szene: Der Prompt ist der Text. Die Stimme kommt aus params.voice (Beschreibung), params.voice_from
-    (gleiche Stimme wie eine andere Sprecher-Szene: deren gewählter Take mit seinem Text als Vorlage) oder
+    (gleiche Stimme wie eine andere Sprecher-Szene: die Aufnahme hinter deren gewähltem Take, sonst der Take selbst, je mit
+    Text) oder
     params.voice_asset_id (eine Aufnahme, mit params.voice_text wortgenau); mit params.character aus der Figur
     (_voice_settings). Ohne Angabe wählt das Modell selbst."""
     if not registry.get_active_model("speech"):
@@ -5211,6 +5265,8 @@ def _voice_request(p: dict[str, Any], s: dict[str, Any], params: dict[str, Any])
     model_id = s["model_id"] if (own is not None and own.get("kind") == "speech" and registry.usable_here(own)
                                  and (lang == "auto" or lang in registry.speech_languages(own))) else None
     voice_asset, voice_text = voice.get("voice_asset_id") or None, str(voice.get("voice_text") or "")
+    # ein Take als Vorlage klingt schon, wie er soll; die Wahl gilt der Aufnahme
+    accent = "remove" if voice.get("accent") == "remove" and not voice.get("voice_from") else "keep"
     if voice.get("voice_from"):
         source = _ref_scene(p, voice["voice_from"], "Die Szene, deren Stimme diese übernimmt,", "The scene whose voice this one takes")
         if source["lane"] != "voice" or source["id"] == s["id"]:
@@ -5225,6 +5281,14 @@ def _voice_request(p: dict[str, Any], s: dict[str, Any], params: dict[str, Any])
         # Wortgenau nur, wenn die Vorlage selbst gesprochen wurde (meta.text); bei einer fremden Aufnahme der Text,
         # den ihre Szene dafür nennt, sonst nur der Stimmklang
         voice_text = meta.get("text") if meta.get("speech") else str((source.get("params") or {}).get("voice_text") or "")
+        # Seit 1.12.4: Die Aufnahme trifft die Stimme besser als der kurze Take, der aus ihr entstand (Ähnlichkeit zu einer
+        # anderen Aufnahme, 5 Sätze: Qwen3-TTS 0,961 statt 0,941, Chatterbox 0,950 statt 0,903; notizen/audio.md)
+        root = _voice_root(take, lang)
+        if root is not None:
+            voice_asset, voice_text, accent = root
+            own = source.get("params") or {}
+            if own.get("voice_asset_id") == voice_asset:  # derselbe Ausschnitt der Aufnahme
+                params = {**{k: own[k] for k in ("voice_start_s", "voice_end_s") if own.get(k) is not None}, **params}
     if model_id and voice_asset and lang != "auto":
         # Stimme aus einer echten Aufnahme (kein Take von Qwen3-TTS) oder mit Akzent, der bleiben soll: das Modell wählt
         # jobs._tts nach Messung, auch wenn die Szene noch das Modell trägt, das bei ihrem Anlegen aktiv war
@@ -5236,9 +5300,7 @@ def _voice_request(p: dict[str, Any], s: dict[str, Any], params: dict[str, Any])
     extra = {k: params[k] for k in ("takes", "exaggeration", "cfg_weight", "voice_start_s", "voice_end_s")
              if params.get(k) is not None}
     req = GenerateSpeechRequest(text=s["prompt"], voice=str(voice.get("voice") or ""), voice_asset_id=voice_asset,
-                                voice_text=voice_text or "", language=voice.get("language") or "auto",
-                                # ein Take als Vorlage klingt schon, wie er soll; die Wahl gilt der Aufnahme
-                                accent="remove" if voice.get("accent") == "remove" and not voice.get("voice_from") else "keep",
+                                voice_text=voice_text or "", language=voice.get("language") or "auto", accent=accent,
                                 seed=params.get("seed"), model_id=model_id, **extra)
     return {**req.model_dump(), "studio_project": p["id"]}
 
@@ -5360,7 +5422,8 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
         # die Lippen dazu, die Länge kommt vom Ton
         source = _ref_scene(p, params["audio_from"], "Die Sprecher-Szene für den Ton", "The narrator scene for the sound")
         if source["lane"] != "voice":
-            raise StudioError(t("„Ton aus“ braucht eine Sprecher-Szene.", "“Sound from” needs a narrator scene."))
+            raise StudioError(t("„Was im Bild gesprochen wird“ braucht eine Sprecher-Szene.",
+                                "“What is spoken in the picture” needs a voice scene."))
         if not source.get("take"):
             raise StudioError(t("Die Sprecher-Szene für den Ton hat noch keinen Take: sie zuerst erzeugen.",
                                 "The narrator scene for the sound has no take yet: generate it first."))
@@ -5509,6 +5572,8 @@ def _untouched(p: dict[str, Any], s: dict[str, Any], start: int, c: dict[str, An
     if abs(clip_length(c) - expected) <= frame_ticks(p):
         return True
     if _follows_take(s) and clip_speed(c) == 1.0:
+        if c.get("laid") == [c["in"], c["out"]]:  # seine Szene ist seitdem länger oder kürzer (_remember_laid)
+            return True
         # Ein Satz ist so lang wie sein Take, und die Szene folgt schon dem neuen (_fit_voice): Spielt der Clip seinen
         # eigenen Take bis zum Ende, hat ihn niemand geschnitten. Bis 1.9.15 galt jeder neu gesprochene Satz als „von dir
         # geschnitten“ und war beim Übernehmen nicht vorgewählt
@@ -6861,9 +6926,9 @@ def _source_assets(p: dict[str, Any]) -> set[str]:
         ids.update(str(params[k]) for k in SCENE_ASSETS if params.get(k))
         ids.update(a for a in params.get("reference_asset_ids") or [] if a)
         ids.update(_way_kept(params))
-        source = (params.get("reframe") or {}).get("source")  # Fassung in anderem Format: das abgenommene Quellbild
-        if source:
-            ids.add(source)
+        # Fassung in anderem Format: das abgenommene Quellbild, seit 1.12.4 auch das des Endbilds
+        crop = params.get("reframe") or {}
+        ids.update(x for x in (crop.get("source"), (crop.get("end") or {}).get("source")) if x)
     for c in p.get("characters") or []:
         ids |= _card_assets(c)
     return ids
@@ -7220,10 +7285,10 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
                for v in p["scenes"]):
             out.append(t("Unter dieser Szene liegt ein Sprechersatz, und das Videomodell macht eigenen Ton, auch "
                          "Stimmen. Für Erzählung „Quiet ambient sound, no speech.“ in den Prompt schreiben; spricht die "
-                         "Figur im Bild, unter „Ton aus Sprecher-Szene“ den Satz wählen.",
+                         "Figur im Bild, unter „Was im Bild gesprochen wird“ den Satz wählen.",
                          "A spoken line lies under this scene, and the video model makes its own sound, voices "
                          "included. For narration add “Quiet ambient sound, no speech.” to the prompt; if the character "
-                         "speaks on screen, choose the line under “Sound from voice scene”."))
+                         "speaks on screen, choose the line under “What is spoken in the picture”."))
     return out
 
 
@@ -7654,7 +7719,7 @@ def _reframe_source(src: dict[str, Any], s: dict[str, Any], folder: str) -> str 
         return None
     clip = next((c for c in src["clips"] if c.get("scene_id") == s["id"] and c["asset_id"] == s["take"]
                  and c["track"].startswith("V")), None)
-    sec = (clip["in"] / TICKS_PER_SECOND) if clip else float((take.meta or {}).get("lead_in_s") or 0.0)
+    sec = (clip["in"] / TICKS_PER_SECOND) if clip else clip_info.lead_in(take)
     return _frame_asset(s["take"], sec, folder,
                         t(f"Bild bei {sec:.2f} s von „{s['title'][:40]}“".replace(".", ","), f'Frame at {sec:.2f} s of "{s["title"][:40]}"'))
 
@@ -7954,7 +8019,8 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
         # „Startbild gewählt“ und „im Schnitt“ über leeren Kacheln
         if asset is not None and (config.ASSET_DIR / asset.filename).exists():
             assets[asset_id] = {"url": asset.url, "kind": p.get("media", {}).get(asset_id, {}).get("kind", asset.kind),
-                                "prompt": asset.prompt[:120]}
+                                # Ton: der ganze Satz bzw. Prompt, er steht groß über dem Abspieler (TakeViewer)
+                                "prompt": asset.prompt[:1000 if asset.kind == "audio" else 120]}
             if (asset.meta or {}).get("preview"):
                 assets[asset_id]["preview"] = db.file_url(asset.meta["preview"])
             if (asset.meta or {}).get("original_name"):  # hochgeladene Dateien (Song im Musikvideo, seit 1.9.3)
@@ -7974,9 +8040,10 @@ def view(p: dict[str, Any]) -> dict[str, Any]:
                 fps = fps[0] / fps[1]
             if isinstance(fps, (int, float)) and fps > 0:
                 assets[asset_id]["fps"] = float(fps)
-            for k in ("lead_in_s", "seed"):  # Vergleichsfenster (seit 1.9.15): Takes beginnen beim gleichen Moment
-                if isinstance(m.get(k), (int, float)) and not isinstance(m.get(k), bool):
-                    assets[asset_id][k] = m[k]
+            if isinstance(m.get("seed"), (int, float)) and not isinstance(m.get("seed"), bool):
+                assets[asset_id]["seed"] = m["seed"]
+            if lead := clip_info.lead_in(asset):  # Vergleichsfenster (seit 1.9.15): Takes beginnen beim gleichen Moment
+                assets[asset_id]["lead_in_s"] = lead
             w_, h_ = (m.get("width"), m.get("height")) if m.get("width") and m.get("height") else (med.get("width"),
                                                                                                     med.get("height"))
             if w_ and h_:
@@ -8138,7 +8205,7 @@ def _check_title(p: dict[str, Any], s: dict[str, Any]) -> str:
         head = t(f"Musik {num}", f"Music {num}")
     else:
         head = t(f"Klang {num}", f"Sound {num}")
-    name = s.get("title") or str(s.get("prompt") or "")[:40]
+    name = s.get("title") or _brief(s.get("prompt"))
     return f"{head} · {name}" if name else head
 
 

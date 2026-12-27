@@ -75,8 +75,8 @@ Sometimes a clip is lovely, the movement, the light, everything, and only the fa
 2. If the scene has a character card, the right face is already there. Otherwise drag a photo of the person into the box.
 3. Click **☺ Recompute face**. After a good two minutes there is a new take in which only the face is new.
 
-From version 1.12.4 on it can take four minutes when the camera comes closer, because the face is then drawn at several places. And when the clip
-blinks, it still blinks afterwards.
+It can take four minutes when the camera comes closer, because the face is then drawn at several places. And when the clip blinks, it still blinks
+afterwards.
 
 By the way, small faces like this one often come out clearer right away in the best quality (**Options → DFR**).
 

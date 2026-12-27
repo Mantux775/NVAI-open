@@ -23,7 +23,9 @@ enum APIRouter {
          // seit 1.12.0: gemieteten Server mit NVIDIA-Karte anmelden und dort rechnen (/api/remote), Abgebrochenes fortsetzen
          "remote_gpu", "resume_job",
          // auf dem gemieteten Server: im Video tauschen, Produktdruck wiederherstellen, Video verdoppeln
-         "video_edit", "text_restore", "video_upscale"]
+         "video_edit", "text_restore", "video_upscale",
+         // seit 1.12.4: Fassung eines Studio-Projekts in anderem Format, Paket für soziale Netzwerke
+         "studio_reformat", "social_package"]
             + (HelperModel.vision.installed ? ["restore_auto"] : [])
     }
 

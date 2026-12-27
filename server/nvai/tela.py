@@ -38,7 +38,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from . import cleanup, config, gpu, remote, workflows
+from . import cleanup, config, gpu, remote, resume, workflows
 from .i18n import t
 
 VERSION = "0.5.26"
@@ -527,10 +527,15 @@ async def _run_refine(entry: dict[str, Any], p: dict[str, Any],
     sanften Stufen. Das Latent bleibt neben dem Clip (meta.latent).
 
     Entwurf (seit 1.10.0, drafts.py): mit p.draft nur der erste Durchgang, dazu eine Vorschau aus seinem Latent; mit
-    p.stage_latent nur der zweite, ab dem Latent des Entwurfs. Zusammen derselbe Clip wie in einem Zug."""
+    p.stage_latent nur der zweite, ab dem Latent des Entwurfs. Zusammen derselbe Clip wie in einem Zug.
+
+    Seit 1.12.4 bleibt der erste Durchgang bei einem Abbruch im zweiten erhalten (p.keep_stage = Ordner des Auftrags,
+    resume.py): „Fortsetzen“ rechnet dann nur noch den zweiten. Anlass: Der zweite brach nach 6 min beim Dekodieren ab,
+    weil Windows keinen Arbeitsspeicher mehr zusagte, und die ganze Rechnung war weg."""
     t0 = time.monotonic()
     small, final = refine_sizes(p.get("width"), p.get("height"))
     draft, ready = bool(p.get("draft")), p.get("stage_latent")
+    keep, tag, again = None if draft or ready else p.get("keep_stage"), "", False
     stem = f"{uuid.uuid4().hex[:12]}_nvai_video_tela"
     out, master = config.ASSET_DIR / f"{stem}.mp4", _master_file(stem, p)
     latent = config.ASSET_DIR / f"{stem}_latent.safetensors"
@@ -539,6 +544,11 @@ async def _run_refine(entry: dict[str, Any], p: dict[str, Any],
         first, raw = Path(tmp) / "pass1.safetensors", Path(tmp) / ("preview.mkv" if draft else "raw.mp4")
         args, meta = await asyncio.to_thread(render_args, entry, {**p, "width": small[0], "height": small[1]}, first,
                                              Path(tmp), final)
+        if keep:
+            tag = resume.tag(entry["id"], p, "m1", seed=meta["seed"], small=list(small), final=list(final), engine=VERSION,
+                             file=_checkpoint(entry).name)
+            ready = resume.saved({"resume_dir": keep}, "m1", tag)
+            again = bool(ready)
         t1 = time.monotonic()
         if ready:
             await asyncio.to_thread(shutil.copyfile, ready, first)
@@ -555,11 +565,15 @@ async def _run_refine(entry: dict[str, Any], p: dict[str, Any],
             meta.update(info)
             if info.get("tela_steps_total") and meta.get("steps"):
                 meta["tela_windows"] = max(1, round(int(info["tela_steps_total"]) / int(meta["steps"])))
+            if tag:
+                await asyncio.to_thread(resume.keep_file, keep, "m1", first, tag, "1/2")
         t2 = time.monotonic()
         if not draft:
             args, way = await asyncio.to_thread(refine_args, entry, p, first, raw, Path(tmp), "soft", final, meta["frames"],
                                                 meta["seed"])
             rc, tail, info = await _run(args, Path(tmp), _part(on_progress, 0.0 if ready else 0.64, 0.96),
+                                        t("ab dem gesicherten ersten Durchgang: Details (tela)",
+                                          "from the saved first pass: detail (tela)") if again else
                                         t("ab dem Entwurf: Details (tela)", "from the draft: detail (tela)") if ready else
                                         t("Durchgang 2 von 2: Details (tela)", "pass 2 of 2: detail (tela)"), lambda: None)
         if rc != 0 or not raw.exists() or raw.stat().st_size == 0:

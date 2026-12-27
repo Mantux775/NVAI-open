@@ -106,7 +106,7 @@ struct StageView: View {
                     }
                     if let r = id.flatMap(AssetSnapshot.shared.get) {
                         let text = m.show.text(r)
-                        if !text.isEmpty {
+                        if !text.isEmpty && !(StudioMaterial.isAudio(r) && text == r.prompt) {
                             ScrollView { Text(text).font(.caption).foregroundStyle(.secondary).textSelection(.enabled).multilineTextAlignment(.center) }
                                 .frame(maxWidth: 900, maxHeight: 48).fixedSize(horizontal: false, vertical: true)
                         }
@@ -145,8 +145,17 @@ struct StageView: View {
             Text(t("Die Datei fehlt (gelöscht?).", "The file is missing (deleted?).")).foregroundStyle(.orange)
         } else if let player = m.player, let r = m.current.flatMap(AssetSnapshot.shared.get) {
             if StudioMaterial.isAudio(r) {
-                VStack(spacing: 14) {
-                    Text(verbatim: "♪").font(.system(size: 64)).foregroundStyle(.secondary)
+                VStack(spacing: 22) {
+                    // Der gesprochene Satz groß über dem Player (seit 1.12.4), bei Musik und Geräuschen ihr Prompt
+                    if r.prompt.isEmpty {
+                        Text(verbatim: "♪").font(.system(size: 64)).foregroundStyle(.secondary)
+                    } else {
+                        ScrollView {
+                            Text(r.prompt).font(r.prompt.count > 240 ? .title3 : .title).multilineTextAlignment(.center).textSelection(.enabled)
+                                .frame(maxWidth: 780).frame(maxWidth: .infinity)
+                        }
+                        .frame(maxHeight: 320).fixedSize(horizontal: false, vertical: true)
+                    }
                     VideoPlayer(player: player).frame(width: 520, height: 46)
                 }
             } else {

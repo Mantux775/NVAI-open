@@ -125,6 +125,35 @@ SYSTEM: dict[str, str] = {
         "correct, not word for word. Keep the meaning, the three lines and their order: hook, one or two short sentences, "
         "hashtags. Translate the hashtags too, words joined, each starting with #. Output only the translated post, nothing else."
     ),
+    # Im Video tauschen (seit 1.12.4, video_edit.describe): die Beschreibung des alten Clips, passend zur Änderung
+    "changed": (
+        "A finished video clip is changed in one point and then made again. You get the change and the description of the old "
+        "clip. Write the description of the new clip.\n"
+        "The change is true from the first moment to the last. Rewrite every part of the old description that does not fit it: "
+        "new clothes or objects take the place of the old ones, and whatever only came from the old thing goes with it (steam of "
+        "hot food, crumbs, the rustle of a coat). A new posture or action takes the place of everything the "
+        "person did before and fills the whole clip. A new person takes the place of the old one completely, with the own hair and "
+        "clothes and he or she as it fits, and does exactly what the old one did; a new place takes the place of the old one "
+        "completely. Keep all the rest as it is, word for word where you can: the kind of shot, the camera, the place, the light, "
+        "the person's other features, what moves in the background and the sound.\n"
+        "Never mention the old state, never say what is gone or no longer happens, invent nothing. One paragraph in English, "
+        "present tense, not longer than the old description. Output only the description."
+    ),
+    # Bewegung übernehmen (seit 1.12.4): die Haltung im ersten Bild in Worten, damit FLUX sie trifft; wer und wo auf dem neuen Bild ist
+    "posture": (
+        "You look at one frame of a video and describe only the posture of the main person, so that somebody else can take exactly "
+        "the same posture. One sentence of 15 to 40 words in English, beginning with \"The person\". Say how the person stands, sits "
+        "or lies, which way the body and the head face, what each arm and each hand does (left and right as seen in the picture) and "
+        "what the legs do if they are visible. Never mention clothes, hair, age, gender, face, objects in the background, light or "
+        "colors. Output only the sentence."
+    ),
+    "seen": (
+        "You look at one picture and write exactly two lines in English and nothing else.\n"
+        "Person: who is seen, in at most 35 words: man, woman or child, age, hair, glasses or beard, and every visible piece of "
+        "clothing with its color. Nothing about posture, gesture, expression or the direction of the look.\n"
+        "Place: where it is, in at most 30 words: the room or the landscape with its main things and the light. Nothing about the "
+        "person."
+    ),
     "image": (
         "You turn a short idea into a prompt for a text-to-image model that reads full "
         "English sentences (Qwen-Image, FLUX). Write 3 to 5 sentences, 40 to 80 words in "
@@ -346,6 +375,15 @@ SYSTEM["style"] = (
 IMAGES = {"video_start": 1, "minimax_start": 1, "minimax_path": 2, "describe": 1, "style": 1}
 
 
+def seen(text: str) -> tuple[str, str]:
+    """(Person, Ort) aus den zwei Zeilen von „seen“; leer, was fehlt. Die Wörter „Person:“ und „Place:“ lassen beide Sprachmodelle meist
+    weg, dann zählt die Reihenfolge."""
+    lines = [" ".join(x.split()).strip("*-• ") for x in text.splitlines() if x.strip()]
+    named = {m[1].lower(): m[2] for x in lines if (m := re.match(r"(?i)(person|place)\W*:\W*(.+)", x))}
+    who, where = (named.get("person", ""), named.get("place", "")) if named else (lines + ["", ""])[:2]
+    return tuple(x.rstrip(". ") if len(x.split()) > 1 else "" for x in (who, where))
+
+
 def variant(target: str, images: int) -> str:
     """MiniMax bekommt je nach Bildern andere Anweisungen: eines ist das Startbild, zwei sind Start- und Endbild."""
     if target == "minimax" and images:
@@ -355,7 +393,7 @@ def variant(target: str, images: int) -> str:
 
 # Sanktion wiederholter Wörter: Für ein Drehbuch schädlich, es wiederholt Form („| NEW |“) und die Merkmale der Figuren
 # in jeder Zeile (sonst wechselten Haare und Kleidung von Clip zu Clip)
-PRESENCE = {"storyboard": 0.0, "outline": 0.0, "social": 0.0, "social_translate": 0.0, "scene": 0.0, "scene_silent": 0.0}
+PRESENCE = {"storyboard": 0.0, "outline": 0.0, "changed": 0.0, "posture": 0.0, "seen": 0.0, "social": 0.0, "social_translate": 0.0, "scene": 0.0, "scene_silent": 0.0}
 
 
 # Das feinjustierte Modell neigt zu langen Bildbeschreibungen; die Form steht deshalb
@@ -557,8 +595,8 @@ def _scene_user(target: str, idea: str, people: str, plain: bool) -> str:
 
 
 def user_text(target: str, prompt: str, style: str = "", people: str = "", plain: bool = False) -> str:
-    if target in ("storyboard", "outline", "social", "social_translate"):
-        return prompt.strip()  # scenario.compose, wizard.outline_message bzw. studio.social_message baut die ganze Nachricht
+    if target in ("storyboard", "outline", "social", "social_translate", "changed", "posture", "seen"):
+        return prompt.strip()  # scenario.compose, wizard.outline_message, studio.social_message bzw. video_edit baut die ganze Nachricht
     if target == "translate":
         return f"Text:\n{prompt.strip()}\nOutput only the English translation."
     if target == "describe":
@@ -991,6 +1029,10 @@ def _cleaned(target: str, text: str, idea: str = "", plain: bool = False, people
     if m and target.startswith("video"):
         rest = out[m.end():]
         out = rest[:1].upper() + rest[1:]
+    if target == "seen":
+        return text.strip()
+    if target in ("changed", "posture"):
+        return re.sub(r"(?i)^(?:the |new )*(?:description|clip)(?: of the new clip)?\s*:\s*", "", _LABEL.sub("", " ".join(out.split())))
     if target == "describe":
         return whole_outfit(subject_only(out))
     if target == "style":

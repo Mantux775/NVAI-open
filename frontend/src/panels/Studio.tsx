@@ -53,7 +53,7 @@ import { Monitor, type MonitorHandle, type MonitorMenu } from '../studio/Monitor
 import { linkedIds, selIds, Timelines, TRANSITION_LABEL, type MenuTarget, type Selection, type Tool } from '../studio/Timelines'
 import { keyedState } from '../studio/textRender'
 import { Wizard, WizardAsk, WizardCoach, wizardAskWanted } from '../studio/Wizard'
-import { clipEnd, clipLength, clipSpeed, decimal, frameTicks, sec, snapFrame, trackKind, trackLabel, trackOrHighest, tracksOf } from '../studio/time'
+import { brief, clipEnd, clipLength, clipSpeed, decimal, frameTicks, sec, snapFrame, trackKind, trackLabel, trackOrHighest, tracksOf } from '../studio/time'
 import { songClipAt } from '../studio/Song'
 
 const KEY_PROJECT = 'nvai-studio-project'
@@ -1846,7 +1846,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   const currentJob = current?.jobs.find((j) => jobProgress[j])
   const currentPct = currentJob ? Math.round((jobProgress[currentJob]?.progress ?? 0) * 100) : 0
   const runDone = Math.max(0, runTotal - running)
-  const askNames = speedAsk ? speedAsk.hits.map((c) => project?.scenes.find((s) => s.id === c.scene_id)?.title || project?.assets[c.asset_id]?.prompt?.slice(0, 30) || c.asset_id) : []
+  const askNames = speedAsk ? speedAsk.hits.map((c) => project?.scenes.find((s) => s.id === c.scene_id)?.title || brief(project?.assets[c.asset_id]?.prompt, 30) || c.asset_id) : []
 
   // Konzept „NVAI im Fluss“ (seit 0.5.42): Stand des Exports für Leiste und Knopf, gemeinsamer Stand für die Eigenschaften
   const sigNow = useMemo(() => (project ? editSig(project) : ''), [project])
@@ -1955,7 +1955,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
           ✨ {t('Assistent', 'Assistant')}
         </button>
         {running > 0 && (
-          <span className="st-gen" title={current ? `${current.title || current.prompt.slice(0, 40)} · ${jobProgress[currentJob!]?.stage ?? ''}` : t('Wartet auf die Grafikkarte', 'Waiting for the GPU')}>
+          <span className="st-gen" title={current ? `${current.title || brief(current.prompt)} · ${jobProgress[currentJob!]?.stage ?? ''}` : t('Wartet auf die Grafikkarte', 'Waiting for the GPU')}>
             <span className="st-gen-bar"><span style={{ width: `${current ? Math.max(2, currentPct) : 0}%` }} /></span>
             {/* bei wenig Platz kürzt sich nur der Name; Prozent und fertig/gesamt bleiben sichtbar */}
             <span className="st-gen-text">

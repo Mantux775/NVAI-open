@@ -23,7 +23,7 @@ struct CompareItem: Identifiable, Equatable {
         (self.label, self.note, self.fixed) = (label, note, fixed)
         url = AssetStore.shared.fileURL(r.filename)
         video = StudioMaterial.isVideo(r)
-        lead = r.meta["lead_in_s"]?.doubleValue ?? 0
+        lead = ClipInfo.leadIn(r)
         fps = r.meta["fps"]?.doubleValue ?? 0
     }
 

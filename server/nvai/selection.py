@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import config, db
+from . import clip_info, config, db
 from .i18n import t
 
 DIR = config.DATA_DIR / "selection"
@@ -142,7 +142,7 @@ def view(rnd: dict[str, Any]) -> dict[str, Any]:
                 "height": (a.meta or {}).get("height"),
                 # erzeugte Videos und Uploads nennen ihre Länge duration_s, Töne seconds (bis 1.9.15 stand hier nie eine)
                 "duration": next(((a.meta or {}).get(k) for k in ("duration_s", "seconds", "duration") if (a.meta or {}).get(k)), None),
-                "lead_in_s": (a.meta or {}).get("lead_in_s"), "fps": (a.meta or {}).get("fps")}
+                "lead_in_s": clip_info.lead_in(a) or None, "fps": (a.meta or {}).get("fps")}
     return {**rnd, "groups": [{**g, "candidates": [item(c) for c in g["candidates"]],
                                "compare": [item(c) for c in g.get("compare") or []]} for g in rnd["groups"]]}
 

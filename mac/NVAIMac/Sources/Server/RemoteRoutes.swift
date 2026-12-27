@@ -189,6 +189,10 @@ extension RemoteRoutes {
         for id in RemoteJobs.assetIDs(in: .object(body)) where AssetSnapshot.shared.get(id) == nil {
             throw APIError(404, t("Unbekanntes Asset: \(id)", "Unknown asset: \(id)"))
         }
+        if path == "/api/generate/video-edit" || path == "/api/generate/face-fix" && body["method"]?.stringValue == "video",
+           let a = body["asset_id"]?.stringValue.flatMap({ AssetSnapshot.shared.get($0) }), let fast = VideoTools.tooFast(await VideoTools.clip(a)) {
+            throw APIError(422, fast)
+        }
         var extra = label
         if let material { extra["project_id"] = .string(material) }
         return try await RemoteJobs.submit(server: server, path: path, kind: kind(path, body), body: body, project: project, label: extra)
@@ -207,7 +211,7 @@ extension RemoteRoutes {
     static func only(_ req: HTTPRequest) async throws -> HTTPResponse? {
         guard req.method == "POST", let title = servedOnly[req.path] else { return nil }
         let server = try RemoteWhere.anywhere(t(title.de, title.en)), body = req.json?.objectValue ?? [:]
-        try VideoTools.refuse(req.path, body)
+        try await VideoTools.refuse(req.path, body)
         try await APIRouter.checkProject(req.json)
         return .json(try await generate(server, req.path, body).json)
     }

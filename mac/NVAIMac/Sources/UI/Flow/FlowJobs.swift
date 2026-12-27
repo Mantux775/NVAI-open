@@ -174,6 +174,7 @@ enum FlowKinds {
         switch j.params["target"]?.stringValue {
         case "outline": return t("Szenen vorschlagen", "Suggest the scenes")
         case "storyboard": return t("Drehbuch schreiben", "Write the storyboard")
+        case "social", "social_translate": return t("Begleittext schreiben", "Write the post text")
         case "translate": return t("Übersetzen", "Translate")
         default: return nil
         }

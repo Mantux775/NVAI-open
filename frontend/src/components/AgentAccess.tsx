@@ -59,6 +59,12 @@ export function AgentAccess() {
             'Claude Code, WorkBuddy, Cursor and other AI agents use NVAI-open through MCP: images, video, sound, 3D and '
               + 'the Studio, in the same queue as here. The address works while NVAI-open is running.')}
           </p>
+          <p className="hint small">
+            {t('Ein Agent wie Claude Code läuft selbst im Internet: Er liest, was du ihm schreibst, und sieht die Bilder, die '
+              + 'er prüft; gerechnet wird weiter hier. Soll auch das zu Hause bleiben, nimm eine KI auf dem eigenen Rechner.',
+            'An agent such as Claude Code runs on the internet itself: it reads what you write to it and sees the pictures '
+              + 'it checks; the computing stays here. To keep that part at home as well, use an AI on your own computer.')}
+          </p>
           {block('url', t('Adresse (MCP über HTTP)', 'Address (MCP over HTTP)'), info.url)}
           {block('claude', 'Claude Code', claude)}
           {block('http', t('WorkBuddy, Cursor und andere Agenten mit Adresse (mcp.json)',

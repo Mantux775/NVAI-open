@@ -14,6 +14,8 @@ Deshalb vor einem langen Videoauftrag auf Karten bis 16 GB:
 Ein frischer Prozess half nicht (Szene 6 nach dem Neustart 574 s; Testkopie frisch 975 s, davon 555 s ausgelagert), also
 kein Neustart. Während des Auftrags misst `SwapMeter` die Sekunden mit voller Last bei wenig Leistung (nur NVIDIA,
 nvidia-smi alle 10 s) und schreibt sie in die Metadaten (gpu_swap_s); health() zeigt den Zustand jetzt (gpu_now).
+MiniMax über tela braucht dazu zugesagten Arbeitsspeicher (`room_for_tela`): Ohne ihn brach der zweite Durchgang
+in der letzten Stufe ab, obwohl 30 GB RAM frei waren; mit 34 GB zugesagtem Speicher läuft er durch.
 Die Ursache in der zweiten DFR-Stufe fand sich am 23.12.2026: ComfyUI hielt dort 5,8 GB Zeitwerte, für jedes Bildfeld
 einzeln, obwohl es nur zwei Rauschpegel gibt. Seit 1.10.0 hält comfy_nodes/nvai_ltx_time.py sie einmal je Pegel
 (comfy.share_ltx_times): fertiger Clip ab dem Entwurf 232 statt 372–543 s, nichts mehr ausgelagert (notizen/gpu.md).
@@ -34,6 +36,7 @@ SMALL_CARD_GB = 16.5     # bis hier lagert Windows bei LTX-2.5 in 1080p aus, sob
 SAMPLE_S = 10.0          # Abstand der Messungen während eines Auftrags
 SWAP_UTIL = 95.0         # volle Last …
 SWAP_POWER_SHARE = 0.35  # … bei weniger als 35 % der Leistungsgrenze (RTX 5060 Ti: 180 W, ausgelagert rund 40 W)
+TELA_COMMIT_GB = 40.0     # so viel soll Windows vor einem Lauf mit tela noch zusagen können (gemessen: 30 GB und 4 GB Reserve)
 SWAP_MIN_S = 60.0        # erst ab einer Minute ausgelagert zählt es
 SWAP_SHARE = 0.25        # und ab einem Viertel der Laufzeit
 
@@ -46,7 +49,7 @@ def _vram_gb() -> float | None:
 
 
 def applies(entry: dict[str, Any], kind: str) -> bool:
-    """Ein langer Videoauftrag auf einer Karte bis 16 GB, der in ComfyUI rechnet."""
+    """Ein langer Videoauftrag auf einer Karte bis 16 GB, in ComfyUI oder (seit 1.12.4) über tela."""
     if kind != "video" or float(entry.get("size_gb") or 0) < HEAVY_MIN_GB or gpu.cpu_mode() or remote.active():
         return False  # eine Remote-GPU verwaltet ComfyUI dort allein
     vram = _vram_gb()
@@ -75,6 +78,22 @@ async def before(ctx: Any, entry: dict[str, Any], name: str) -> dict[str, Any]:
         await comfy.free_memory()
         comfy.MAIN.ran = set()
         meta["vram_freed_before"] = others[:6]
+    return meta
+
+
+async def room_for_tela(ctx: Any) -> dict[str, Any]:
+    """Kann Windows nur noch wenig Arbeitsspeicher zusagen, endet das ruhende ComfyUI vor dem Lauf: Sein Prozess hält auch
+    entladen 4 bis 5 GB, tela braucht ihn nicht, und der nächste Auftrag startet ihn wieder (rund 10 bis 30 s)."""
+    free = await asyncio.to_thread(gpu.commit_free_gb)
+    if free is None:
+        return {}
+    meta: dict[str, Any] = {"commit_free_gb": free}
+    if free < TELA_COMMIT_GB and await comfy.MAIN.is_running():
+        ctx.progress(0.01, t("beendet ComfyUI (Arbeitsspeicher für das Video)", "stopping ComfyUI (memory for the video)"),
+                     phase="load")
+        await comfy.MAIN.shutdown()
+        meta["commit_freed_comfyui"] = True
+        meta["commit_free_gb"] = await asyncio.to_thread(gpu.commit_free_gb)
     return meta
 
 

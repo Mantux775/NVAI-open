@@ -742,6 +742,42 @@ def detect(force: bool = False) -> dict[str, Any] | None:
     return next((c for c in cards if c["index"] == idx), cards[0])
 
 
+def _memory_status() -> Any:
+    """Windows: GlobalMemoryStatusEx (Arbeitsspeicher und zugesagter Speicher), None wenn es nicht antwortet."""
+    try:
+        import ctypes
+
+        class _MemStatus(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        m = _MemStatus()
+        m.dwLength = ctypes.sizeof(_MemStatus)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+            return None
+        return m
+    except (OSError, AttributeError):
+        return None
+
+
+def commit_free_gb() -> float | None:
+    """Speicher, den Windows noch zusagen kann (RAM plus Auslagerungsdatei, minus alles, was laufende Programme
+    reserviert haben), in GiB; None auf anderen Systemen. Er geht oft aus, während noch viel RAM frei ist. Testschalter
+    NVAI_SIMULATE_COMMIT_GB."""
+    sim = os.getenv("NVAI_SIMULATE_COMMIT_GB")
+    if sim:
+        try:
+            return float(sim)
+        except ValueError:
+            pass
+    if sys.platform != "win32":
+        return None
+    status = _memory_status()
+    return round(status.ullAvailPageFile / 1024 ** 3, 1) if status else None
+
+
 def ram_gb() -> float | None:
     """Arbeitsspeicher des Rechners in GB (Windows: GlobalMemoryStatusEx), None wenn unbekannt. Testschalter
     NVAI_SIMULATE_RAM_GB (seit 1.5.0: LTX-2.5 über Vulkan braucht rund 26 GB)."""
@@ -758,22 +794,8 @@ def ram_gb() -> float | None:
             return round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024 ** 3, 1)
         except (AttributeError, ValueError, OSError):
             return None
-    try:
-        import ctypes
-
-        class _MemStatus(ctypes.Structure):
-            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
-                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
-                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
-                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
-                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
-        m = _MemStatus()
-        m.dwLength = ctypes.sizeof(_MemStatus)
-        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
-            return None
-        return round(m.ullTotalPhys / 1024 ** 3, 1)
-    except (OSError, AttributeError):
-        return None
+    status = _memory_status()
+    return round(status.ullTotalPhys / 1024 ** 3, 1) if status else None
 
 
 # Intels Vulkan-Treiber unter Windows: Bis 32.0.101.8864 darf ein einzelner Baustein (Tensor) höchstens 1 GiB groß sein,

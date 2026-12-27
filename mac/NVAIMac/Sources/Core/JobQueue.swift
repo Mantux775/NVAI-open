@@ -126,7 +126,7 @@ actor JobQueue {
     /// Der laufende Studio-Export, damit „Abbrechen“ ihn stoppt.
     private var exportTask: Task<StudioRender.Result, Error>?
     /// Videodurchgang von „Gesicht nachrechnen“ (seit 1.8.2 gemerkt, damit „Abbrechen“ ihn erreicht)
-    private var faceTask: Task<FaceFix.VideoInfo, Error>?
+    private var faceTask: Task<FaceTrack.Result, Error>?
     /// Ton-Forensik: der laufende „Neuer Fall“ (Abbrechen wirkt nach dem aktuellen Tonblock).
     private var forensicTask: Task<URL, Error>?
     private var transcribeTask: Task<ForensicTranscribe.Outcome, Error>?
@@ -534,7 +534,7 @@ actor JobQueue {
     /// Prompt ausbauen und warten: läuft in der Warteschlange (ein Modell zur Zeit), danach wird der
     /// Auftrag gelöscht, damit er nicht im Verlauf steht. Für die Generieren-Seite und die API.
     static func expandAndWait(_ prompt: String, target: PromptTarget = .image) async throws -> (expanded: String, seconds: Double) {
-        guard Models.expansionModel != nil else {
+        guard Models.expansionModel != nil || ((target == .social || target == .socialTranslate) && StudioSocial.model != nil) else {
             throw APIError(409, t("Prompt ausbauen braucht FLUX.2 Klein (dessen Text-Encoder schreibt die Beschreibung). "
                                   + "Bitte unter „Modelle“ laden.",
                                   "Expand prompt needs FLUX.2 Klein (its text encoder writes the description). "
@@ -905,7 +905,7 @@ actor JobQueue {
         let store = StudioStore.shared
         let p = try await store.load(req.projectID)
         await StudioMediaProbe.prefetch(StudioMediaProbe.referencedAssets([:], p))
-        let plan = try StudioRender.plan(p, preset: req.preset)
+        let plan = try StudioRender.plan(p, preset: req.preset, fit: req.fit, safe: req.safe)
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("\(id).\(plan.preset.ext)")
         let task = Task { try await StudioRender.render(plan, to: temp) { [weak self] fraction, stage in
             Task { await self?.exportProgress(id, fraction: fraction, stage: stage) }
@@ -1077,6 +1077,10 @@ actor JobQueue {
     }
 
     private func runExpand(_ id: String, prompt: String, target: PromptTarget) async throws {
+        if target == .social || target == .socialTranslate, let dir = StudioSocial.model, let system = PromptTargets.system(target) {
+            try await runSocialText(id, prompt: prompt, system: system, model: dir)
+            return
+        }
         guard let model = Models.expansionModel else {
             throw APIError(409, t("FLUX.2 Klein ist nicht geladen.", "FLUX.2 Klein is not downloaded."))
         }
@@ -1095,6 +1099,7 @@ actor JobQueue {
             switch target {
             case .outline: $0.stage = t("schlägt Szenen vor", "suggesting scenes")
             case .storyboard: $0.stage = t("schreibt das Drehbuch", "writing the storyboard")
+            case .social, .socialTranslate: $0.stage = t("schreibt den Begleittext", "writing the post text")
             default: $0.stage = t("baut den Prompt aus", "expanding the prompt")
             }
             $0.phase = "run"
@@ -1110,6 +1115,25 @@ actor JobQueue {
         }
         update(id) { [text] in $0.expanded = text }
         AppLog.info("Expanded prompt: \(prompt.split(separator: " ").count) → \(text.split(separator: " ").count) words")
+    }
+
+    /// Begleittext für soziale Netzwerke mit Qwen3.5: Der Text-Encoder von FLUX.2 Klein schreibt nur Englisch brauchbar
+    private func runSocialText(_ id: String, prompt: String, system: String, model: URL) async throws {
+        await CoreMLEngine.shared.unload()
+        await Flux2Engine.shared.unload()
+        await freeHelpers()
+        update(id) {
+            $0.stage = t("schreibt den Begleittext", "writing the post text")
+            $0.phase = "run"
+        }
+        try await ForensicLLM.shared.load(model)
+        let text: String
+        do { text = try await ForensicLLM.shared.complete(system: system, user: prompt, maxTokens: 400) } catch {
+            await ForensicLLM.shared.unload()
+            throw error
+        }
+        if SystemInfo.oneModelAtATime { await ForensicLLM.shared.unload() }
+        update(id) { $0.expanded = text }
     }
 
     private func loadImage(_ assetID: String, _ what: String) async throws -> CGImage {
@@ -2015,19 +2039,58 @@ actor JobQueue {
         }
     }
 
-    private func faceVideoProgress(_ id: String, _ fraction: Double) {
-        guard jobs[id]?.status == "running" else { return }
+    private func faceProgress(_ id: String, _ progress: Double, _ step: String) {
+        guard jobs[id]?.status == "running", jobs[id]?.cancelRequested != true else { return }
         update(id) {
-            $0.progress = min(0.99, 0.6 + 0.39 * fraction)
-            $0.stage = t("Gesicht nachrechnen · legt das Gesicht auf jedes Bild", "Recomputing the face · placing the face on every frame")
+            $0.progress = min(0.99, progress)
+            $0.stage = t("Gesicht nachrechnen", "Recomputing the face") + " · " + step
             $0.phase = "run"
         }
     }
 
-    /// „Gesicht nachrechnen“ (seit 1.1.0, wie `face_fix` unter Windows): Gesicht im Bild bzw. im Schlüsselbild bei
-    /// 0,5 s finden (Apple Vision), Kopfausschnitt mit weichgezeichneten Gesichtszügen und das Originalfoto als
-    /// Referenzen für FLUX.2 Klein, Ergebnis ausgerichtet zurück; im Video danach in jedes Bild (`FaceFix.video`).
-    /// Ein neues Ergebnis, die Quelle bleibt.
+    /// Womit ein Gesicht gemalt wird, und was dabei herauskam (nur im Auftrag selbst geändert)
+    private final class FacePaint: @unchecked Sendable {
+        let reference: CGImage, prompt: String, side: Int, steps: Int, guidance: Float, seed: UInt64, video: Bool
+        var align: JSONValue = .null, seconds = 0.0
+
+        init(reference: CGImage, prompt: String, side: Int, steps: Int, guidance: Float, seed: UInt64, video: Bool) {
+            (self.reference, self.prompt, self.side, self.steps, self.guidance, self.seed, self.video) = (reference, prompt, side, steps, guidance, seed, video)
+        }
+    }
+
+    /// Ein Gesicht neu malen: Kopfausschnitt mit weichgezeichneten Gesichtszügen und das Foto als Referenzen für FLUX.2 Klein,
+    /// das Ergebnis ausgerichtet zurück ins Bild. `number`: die wievielte Stelle eines Videos
+    private func paintFace(_ id: String, _ image: CGImage, _ face: FaceFix.Box, _ how: FacePaint, number: Int) async throws -> CGImage {
+        guard let prep = await Task.detached(operation: { FaceFix.prepare(image, face: face, size: how.side) }).value else {
+            throw APIError(500, t("Der Kopfausschnitt ließ sich nicht anlegen.", "Could not cut out the head."))
+        }
+        let (low, high) = !how.video ? (0.05, 0.95) : number == 1 ? (0.05, 0.45) : (0.24 + 0.12 * Double(number), 0.34 + 0.12 * Double(number))
+        let place = number == 1 ? "" : t("Stelle \(number) im Clip", "place \(number) in the clip") + " · "
+        let job = EngineJob(mode: .references([prep.soft, how.reference]), prompt: how.prompt, width: how.side, height: how.side,
+                            steps: how.steps, guidance: how.guidance, seed: how.seed)
+        let started = Date()
+        let work = Task {
+            try await Flux2Engine.shared.generate(job) { step, total in
+                let at = low + (high - low) * Double(step) / Double(max(1, total))
+                Task { await JobQueue.shared.faceProgress(id, at, place + t("Schritt \(step) von \(total)", "step \(step) of \(total)")) }
+            }
+        }
+        imageTask = work
+        defer { imageTask = nil }
+        if jobs[id]?.cancelRequested == true { work.cancel() }
+        let raw = try await work.value
+        if jobs[id]?.cancelRequested == true { throw CancellationError() }
+        how.seconds += Date().timeIntervalSince(started)
+        guard let placed = await Task.detached(operation: { FaceFix.composite(image, result: raw, crop: prep.crop, face: face, box: prep.box) }).value else {
+            throw APIError(500, t("Das Gesicht ließ sich nicht einsetzen.", "Could not place the face."))
+        }
+        if number == 1 { how.align = placed.1 }
+        return placed.0
+    }
+
+    /// „Gesicht nachrechnen“ (seit 1.1.0, wie `face_fix` unter Windows): das Gesicht in einem Bild aus dem Originalfoto neu malen
+    /// (`paintFace`), im Video an einer Stelle mit offenen Augen, durch den Clip verfolgen und an bis zu drei weiteren malen, wo es
+    /// nicht mehr passt (`FaceTrack`). Ein neues Ergebnis, die Quelle bleibt.
     private func runFaceFix(_ id: String, _ req: FaceFixJobRequest) async throws {
         guard case .flux(let model)? = Models.find(req.modelID) else {
             throw APIError(404, t("„Gesicht nachrechnen“ braucht FLUX.2 Klein (unter „Modelle“).",
@@ -2036,18 +2099,23 @@ actor JobQueue {
         guard let src = await AssetStore.shared.get(req.assetID) else {
             throw APIError(404, t("Bild oder Video nicht gefunden: \(req.assetID)", "Image or video not found: \(req.assetID)"))
         }
-        let url = AssetStore.shared.fileURL(src.filename)
         let isVideo = AssetStore.mediaSuffixes.contains((src.filename as NSString).pathExtension.lowercased())
             && src.kind != "audio"
+        let url = (isVideo ? AssetStore.shared.masterURL(src) : nil) ?? AssetStore.shared.fileURL(src.filename)
         let photo = try await loadImage(req.referenceAssetID, t("Foto", "Photo"))
         update(id) { $0.stage = t("sucht das Gesicht", "finding the face"); $0.phase = "prepare" }
-        let image = isVideo ? try await FaceFix.frame(url, seconds: FaceFix.keySeconds) : try ImageFiles.load(url)
-        guard let face = FaceFix.pick(FaceFix.detect(image), left: req.left) else {
-            throw APIError(422, t("Kein Gesicht gefunden.", "No face found."))
-        }
-        let side = FaceFix.side
-        guard let prep = FaceFix.prepare(image, face: face, size: side) else {
-            throw APIError(500, t("Der Kopfausschnitt ließ sich nicht anlegen.", "Could not cut out the head."))
+        let clip = isVideo ? try await FaceTrack.Clip(url) : nil
+        let (index, key, image, faces) = try await Task.detached { () -> (Int, FaceTrack.Picture?, CGImage, [FaceFix.Box]) in
+            guard let clip else {
+                let image = try ImageFiles.load(url)
+                return (0, nil, image, FaceFix.detect(image))
+            }
+            let index = try FaceTrack.openFrame(clip, seconds: FaceFix.keySeconds)
+            guard let key = try clip.picture(index), let image = key.cg else { throw APIError(422, t("Das Video hat keine Bilder.", "The video has no frames.")) }
+            return (index, key, image, FaceFix.detect(image))
+        }.value
+        guard let face = FaceFix.pick(faces, left: req.left) else {
+            throw APIError(422, t("Kein Gesicht gefunden (frontal, ab rund 40 px Höhe).", "No face found (frontal, about 40 px tall or more)."))
         }
         await CoreMLEngine.shared.unload()
         if SystemInfo.oneModelAtATime {
@@ -2067,96 +2135,76 @@ actor JobQueue {
             Task { await JobQueue.shared.loadProgress(id, fraction: fraction, message: message, isDownload: false) }
         }
         let loadSeconds = alreadyLoaded ? 0 : Date().timeIntervalSince(loadStart)
-        let features = AnyModel.flux(model).features
-        let steps = features["steps"] as? Int ?? 4
-        let guidance = Float(features["cfg"] as? Double ?? 1.0)
-        let seed = req.seed ?? UInt64.random(in: 0..<4_294_967_296)
+        let features = AnyModel.flux(model).features, side = FaceFix.side, seed = req.seed ?? UInt64.random(in: 0..<4_294_967_296)
         // Foto mit seinem Seitenverhältnis, längste Seite wie der Ausschnitt
         let scale = Double(side) / Double(max(photo.width, photo.height))
         let reference = ImageFiles.resized(photo, width: max(16, Int((Double(photo.width) * scale / 16).rounded()) * 16),
                                            height: max(16, Int((Double(photo.height) * scale / 16).rounded()) * 16))
-        let started = Date()
-        let label = t("Gesicht nachrechnen", "Recomputing the face")
         let drawn = req.params["drawn"]?.boolValue ?? (FaceFix.isDrawn(req.referenceAssetID) || FaceFix.isDrawn(req.assetID))
-        let job = EngineJob(mode: .references([prep.soft, reference]), prompt: FaceFix.prompt(drawn: drawn), width: side, height: side,
-                            steps: steps, guidance: guidance, seed: seed)
-        let work = Task {
-            try await Flux2Engine.shared.generate(job) { step, total in
-                Task { await JobQueue.shared.restoreProgress(id, run: 0, of: isVideo ? 2 : 1, label: label, step: step, total: total) }
-            }
-        }
-        imageTask = work
-        let raw: CGImage
-        do {
-            if jobs[id]?.cancelRequested == true { work.cancel() }
-            raw = try await work.value
-            imageTask = nil
-        } catch {
-            imageTask = nil
-            throw error
-        }
-        if jobs[id]?.cancelRequested == true { return }
-        let fluxSeconds = (Date().timeIntervalSince(started) * 10).rounded() / 10
-        guard let placed = await Task.detached(operation: {
-            FaceFix.composite(image, result: raw, crop: prep.crop, face: face, box: prep.box)
-        }).value else {
-            throw APIError(500, t("Das Gesicht ließ sich nicht einsetzen.", "Could not place the face."))
-        }
-        let fixedImage = placed.0, alignment = placed.1
-        var info: [String: JSONValue] = ["face": face.json, "align": alignment, "side": .int(side),
-                                         "seconds": .object(["flux": .double(fluxSeconds)])]
+        let how = FacePaint(reference: reference, prompt: FaceFix.prompt(drawn: drawn), side: side, steps: features["steps"] as? Int ?? 4,
+                            guidance: Float(features["cfg"] as? Double ?? 1.0), seed: seed, video: isVideo)
+        func tenth(_ s: Double) -> Double { (s * 10).rounded() / 10 }
         var meta: [String: JSONValue] = [
             "source_asset_id": .string(src.id), "reference_asset_id": .string(req.referenceAssetID),
             "model_name": .string(model.name), "workflow": .string(model.workflow), "seed": .int(Int(seed)),
             "engine": .string("mlx"), "chip": .string(SystemInfo.chip), "ram_gb": .int(SystemInfo.memoryGB),
         ]
-        if loadSeconds >= 0.1 { meta["load_s"] = .double((loadSeconds * 10).rounded() / 10) }
-        if !isVideo {
+        if loadSeconds >= 0.1 { meta["load_s"] = .double(tenth(loadSeconds)) }
+        var info: [String: JSONValue] = ["face": face.json, "faces_found": .int(faces.count), "side": .int(side)]
+        guard let clip, let key else {
+            let fixed = try await paintFace(id, image, face, how, number: 1)
             setPhase(id, "save", stage: t("speichert", "saving"))
+            info["align"] = how.align
+            info["seconds"] = .object(["flux": .double(tenth(how.seconds))])
             meta["face_fix"] = .object(info)
-            meta["width"] = .int(fixedImage.width)
-            meta["height"] = .int(fixedImage.height)
-            let asset = try await AssetStore.shared.addImage(png: try ImageFiles.pngData(fixedImage), jobID: id,
+            meta["width"] = .int(fixed.width)
+            meta["height"] = .int(fixed.height)
+            let asset = try await AssetStore.shared.addImage(png: try ImageFiles.pngData(fixed), jobID: id,
                                                              prompt: src.prompt, modelID: model.id, meta: meta)
             update(id) { $0.assetIDs.append(asset.id) }
             return
         }
-        // Video: der fertige Kopfausschnitt des Schlüsselbilds in jedes Bild
-        if SystemInfo.oneModelAtATime { await Flux2Engine.shared.unload() }
-        guard let fixedCrop = fixedImage.cropping(to: CGRect(x: prep.box.x, y: prep.box.y, width: prep.box.side,
-                                                             height: prep.box.side)) else {
-            throw APIError(500, t("Der Kopfausschnitt ließ sich nicht anlegen.", "Could not cut out the head."))
+        // Video: Das Modell bleibt geladen, bis alle Stellen gemalt sind. Ein eigener, gemerkter Task: „Abbrechen“ wirkt überall
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("nvai_face_\(id).mp4"), started = Date()
+        let work = Task.detached { () async throws -> FaceTrack.Result in
+            let places = try await FaceTrack.places(clip, first: index, key: key, face: face, following: {
+                Task { await JobQueue.shared.faceFollowing(id) }
+            }, paint: { image, face, number in try await JobQueue.shared.paintFace(id, image, face, how, number: number) })
+            if SystemInfo.oneModelAtATime { await Flux2Engine.shared.unload() }
+            let step = t("legt das Gesicht auf jedes Bild", "placing the face on every frame")
+            await JobQueue.shared.faceProgress(id, 0.84, step)
+            return try await FaceTrack.render(clip, places, to: tmp) { f in Task { await JobQueue.shared.faceProgress(id, 0.84 + 0.15 * f, step) } }
         }
-        update(id) { $0.progress = 0.6 }
-        let videoStart = Date()
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("nvai_face_\(id).mp4")
-        // Eigener, gemerkter Task (seit 1.8.2): Vorher lief der Durchgang ungemerkt weiter, „Abbrechen“ wirkte ab 60 % nicht,
-        // und danach lag trotzdem ein Video im Verlauf
-        let videoWork = Task.detached(operation: {
-            try await FaceFix.video(source: url, key: image, fixed: fixedCrop, keyFace: face, box: prep.box, to: tmp) { f in
-                Task { await JobQueue.shared.faceVideoProgress(id, f) }
-            }
-        })
-        faceTask = videoWork
+        faceTask = work
         defer { faceTask = nil }
-        if jobs[id]?.cancelRequested == true { videoWork.cancel() }
-        let result = try await videoWork.value
+        if jobs[id]?.cancelRequested == true { work.cancel() }
+        let result = try await work.value
         if jobs[id]?.cancelRequested == true {
             try? FileManager.default.removeItem(at: tmp)
             throw CancellationError()
         }
-        info["seconds"] = .object(["flux": .double(fluxSeconds),
-                                    "video": .double((Date().timeIntervalSince(videoStart) * 10).rounded() / 10)])
-        info["key_seconds"] = .double(FaceFix.keySeconds)
+        info["align"] = how.align
+        info["seconds"] = .object(["flux": .double(tenth(how.seconds)), "video": .double(tenth(Date().timeIntervalSince(started) - how.seconds))])
+        info["key_seconds"] = .double(result.fps > 0 ? (Double(index) / result.fps * 1000).rounded() / 1000 : 0)
+        info["key_frame"] = .int(index)
+        info["keys"] = .array(result.keys.map { .int($0) })
         info["track_misses"] = .int(result.misses)
+        info["faded_frames"] = .int(result.kept)
+        info["lid_frames"] = .int(result.lids)
         meta["face_fix"] = .object(info)
         meta["width"] = .int(result.width)
         meta["height"] = .int(result.height)
         meta["fps"] = .double(result.fps)
         meta["frames"] = .int(result.frames)
         meta["seconds"] = .double(result.fps > 0 ? (Double(result.frames) / result.fps * 1000).rounded() / 1000 : 0)
+        if let lead = src.meta["lead_in_s"] { meta["lead_in_s"] = lead }  // der Schnitt überspringt ihn weiterhin
         setPhase(id, "save", stage: t("speichert", "saving"))
         let asset = try await AssetStore.shared.addVideo(mp4: tmp, jobID: id, prompt: src.prompt, modelID: model.id, meta: meta)
         update(id) { $0.assetIDs.append(asset.id) }
+    }
+
+    /// zwischen zwei gemalten Stellen: der Balken bleibt, wo er ist
+    private func faceFollowing(_ id: String) {
+        faceProgress(id, max(0.46, jobs[id]?.progress ?? 0), t("verfolgt das Gesicht durch den Clip", "following the face through the clip"))
     }
 }

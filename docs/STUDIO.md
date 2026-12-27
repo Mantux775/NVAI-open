@@ -304,9 +304,10 @@ comes from:
 
 - **describe:** one sentence with gender, age, pitch, pace and mood, for example "a calm, deep male voice, about
   fifty, warm and slightly rough". Every seed sounds a little different, so listen to a few takes of the first line.
-- **same as scene …:** the chosen take of another voice scene is the reference, together with its text. The scene
-  waits until that one has a take. This keeps one speaker over many lines: in our test the lines stayed at a
-  similarity of 0.99 to their reference.
+- **same as scene …:** speaks with the voice of another voice scene and waits until that one has a take. If that scene
+  speaks from a recording, the recording itself is the reference; with a described voice it is the scene's take, together
+  with its text. This keeps one speaker over many lines: in our test the lines stayed at a similarity of 0.99 to their
+  reference.
 - **record it yourself:** your own voice through the microphone. Choose the language you speak and the microphone, read
   the suggested text aloud to the end (about ten seconds), listen, give the voice a name and accept. "Accent or dialect"
   keeps your way of speaking or removes the accent ([how](MODELS.md)). The microphone works in the browser on the
@@ -755,7 +756,7 @@ most players take it as it is.
 ## Interrupted jobs
 
 Long videos save each finished stage: LTX-2.5 after its first and second pass (DFR after each of its passes), Wan 2.2
-A14B after each expert. If the computer crashes, the power goes or NVAI-open is closed in the middle of a job, the job
+A14B after each expert, MiniMax H3 at "Best picture" after the first of its two passes. If the computer crashes, the power goes or NVAI-open is closed in the middle of a job, the job
 list shows it as interrupted after the next start, with "↻ Resume": it continues after the last saved stage with the
 same settings and seed, so the result is the same as without the interruption. Nothing resumes by itself (a job that
 crashed the computer would crash it again). Jobs without a saved stage, and every other stopped or failed job, offer
@@ -809,11 +810,12 @@ cancel next to "Conform", and the same project format.
 
 ![The Studio in NVAI-open for Mac](images/studio-mac.jpg)
 
-The same as on Windows (since Mac 1.12.2): character cards with views and variants, twelve styles with pictures, the project
+The same as on Windows: character cards with views and variants, twelve styles with pictures, the project
 look, the assistant with "✨ Suggest the scenes", the check of new takes, the same place as in an earlier scene, text blocks
 with presets and animation, subtitles from the spoken lines with an SRT file next to the film, your own voices ("My voices"),
 playing a clip backwards and mirroring it, music that steps back under speech, versions laid on top of each other, takes in full
-view, sliders with a number you can type, and the export bar with the remaining time.
+view, sliders with a number you can type, and the export bar with the remaining time. Since Mac 1.12.4 also a version in another
+format with its crops, upright exports with a blurred background, and "Social …" with subtitles and a text for your post.
 
 What the Mac does differently:
 
@@ -823,14 +825,17 @@ What the Mac does differently:
 - **With a [rented server](REMOTE_GPU.md#on-the-mac)** the scenes use FLUX 3, LTX-2.5 with sound and LongCat, and everything
   that needs them works as on Windows: end image, loop, carrying the last second over, draft and final, extending a
   picture, building it on a sketch, a pose or a photo, a person who speaks a recording, swapping something in a finished video, restoring a
-  product print, redoing a face. Every scene can still use a model of your Mac.
+  product print, redrawing a mouth to its sound. Every scene can still use a model of your Mac.
 - **Without a server** a chained scene starts from the last frame, and "Sound from voice scene" has no effect: Conform lays the
   line on the voice track.
 - **Assistant:** seven ways; "Music video" and "Product with its real print" are not there yet.
 - **Your own voice:** "keep the accent" works as on Windows; "remove the accent" uses the smaller Qwen3-TTS model without
   the words of the recording, because Chatterbox runs on Windows only.
-- **Not on the Mac yet:** another format and the versions for social media, a film cut to your own song, green screen,
-  subtitles from a recording, aligning heads in a crossfade. A project that uses them opens on the Mac all the same, and nothing in
+- **"Recompute face" from the photo** runs on the Mac itself, with FLUX.2 Klein. On a Mac mini M1 with 8 GB a clip of 5 seconds in
+  1080p took almost 14 minutes, because the camera came closer and the face was drawn at four places.
+- **The text for your post** comes from Qwen3.5 4B (3.1 GB, the model that also looks at old photos) or from a rented server. With
+  FLUX.2 Klein alone it is English only.
+- **Not on the Mac yet:** a film cut to your own song, green screen, subtitles from a recording, aligning heads in a crossfade. A project that uses them opens on the Mac all the same, and nothing in
   it is lost.
 - **Export** with the Mac's own encoder: YouTube 1080p and 4K, Shorts, project format and ProRes 4444. Clips from a server
   bring a lossless copy (ProRes), and the export uses it. There is no AV1 and no MKV master.

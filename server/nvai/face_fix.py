@@ -9,8 +9,10 @@ Auftrag „face_fix“ für ein Bild oder ein Video mit einer Person, deren Gesi
 3. Ergebnis am Ausschnitt ausrichten (outpaint_align), mit weicher Ellipse einsetzen; außerhalb bleibt jedes Pixel.
 4. Video: dasselbe an einem Schlüsselbild (0,5 s, kleinere Videos auf 1920 Breite vergrößert), dann das neue Gesicht in
    jedem Bild per ECC auf den laufenden Kopf legen, Licht je Bild angleichen (face_tools.py video). Die Augen sind in
-   jedem Bild dieselben; innerhalb des Clips blinzelt es nicht. Gemessen an Video-Clips (Gesicht ~105 px in 768p,
-   Pupillen ab Bild 0 weg): 73 Bilder in ~24 s plus ein FLUX-Lauf, ECC 0,995+.
+   jedem Bild dieselben; schließt der Clip sie, bleiben seit 1.12.4 seine Lider (vorher schienen offene Augen durch).
+   Gemessen an Video-Clips (Gesicht ~105 px in 768p, Pupillen ab Bild 0 weg): 73 Bilder in ~24 s plus ein FLUX-Lauf,
+   ECC 0,995+. Seit 1.12.4 so viele Schlüsselbilder wie nötig (höchstens 1 + MORE_KEYS): Fährt die Kamera heran oder
+   dreht sich der Kopf, passt das erste nicht mehr; vorher lagen altes und neues Gesicht dann halb übereinander.
 
 Vorerst ein Gesicht je Auftrag (das sicherste oder face_index); face_tools nimmt Listen, damit später mehrere
 Gesichter mit je eigenem Foto gehen (Nutzer: „in der zukunft will ich mehrere gesichter tauschen“).
@@ -43,7 +45,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import cleanup, comfy, config, db, gpu, registry, workflows
+from . import cleanup, clip_info, comfy, config, db, gpu, registry, workflows
 from .i18n import t
 from .jobs import JobContext, _badge_meta, _ensure_backend, _name, _restore_model, master_path, register
 from .schemas import Job
@@ -67,6 +69,7 @@ DRAWN = re.compile(r"\b(3d[- ]anim|animated|animation|cartoon|anime|illustrat|pa
                    r"|comic|puppet|paper[- ]cut|pixel art|low[- ]poly|cel[- ]shad)", re.I)
 OPENCV = "opencv-python-headless>=4.10,<5"   # OpenCV 5 hat keine Haar-Kaskaden mehr
 KEY_SECONDS = 0.5
+MORE_KEYS = 3           # höchstens so viele weitere Schlüsselbilder je Video (seit 1.12.4), jedes ein FLUX-Lauf
 WORK_WIDTH = 1920
 # Kein „beard“ und keine anderen Merkmale, die nicht jede Person hat: Mit „…, mouth, beard and skin“ (für einen
 # bärtigen Mann geschrieben) bekam eine Frau einen Bart und männliche Züge (Mac, FLUX.2 Klein, 2 von 2). Alter und
@@ -102,22 +105,36 @@ def is_drawn(asset: Any) -> bool:
             or (DRAWN.search(lead) is not None and re.search(r"\bphoto", lead, re.I) is None))
 
 
+MAX_FPS = 60.0
+
+
+def check_rate(fps: float) -> None:
+    """Zeitlupen vom Handy haben 120 oder 240 Bilder je Sekunde. ComfyUI lehnte sie erst nach dem gerechneten ersten Bild
+    ab, und am Auftrag stand nur „frame_rate; fps“ (seit 1.12.4 vorher und in klaren Worten)."""
+    if fps > MAX_FPS + 0.5:
+        raise RuntimeError(t(f"Der Clip hat {fps:g} Bilder je Sekunde, das Videomodell schafft höchstens 60. Leg ihn im Studio in ein "
+                             "Projekt mit 24 bis 60 Bildern je Sekunde, exportiere es und nimm den Export.",
+                             f"The clip has {fps:g} frames per second, the video model takes at most 60. Put it into a Studio "
+                             "project with 24 to 60 frames per second, export it and use the export."))
+
+
 def face_python() -> Path:
     """Python mit OpenCV, numpy, Pillow und PyAV: das ComfyUI-venv (NVAI_FACE_PYTHON überschreibt es für Tests)."""
     return Path(os.getenv("NVAI_FACE_PYTHON") or comfy.comfy_python())
 
 
-async def _run(*args: Any, timeout: float = 1800.0, tool: Path = TOOLS) -> dict[str, Any]:
+async def _run(*args: Any, timeout: float = 1800.0, tool: Path = TOOLS,
+               what: tuple[str, str] = ("Gesicht nachrechnen", "Recompute face")) -> dict[str, Any]:
     proc = await asyncio.create_subprocess_exec(
         str(face_python()), "-I", str(tool), *(str(a) for a in args), stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
         out, err = await cleanup.communicate(proc, timeout)
     except asyncio.TimeoutError:
-        raise RuntimeError(t("Gesicht nachrechnen: Zeit überschritten.", "Recompute face: timed out."))
+        raise RuntimeError(t(f"{what[0]}: Zeit überschritten.", f"{what[1]}: timed out."))
     if proc.returncode != 0:
-        raise RuntimeError(t(f"Gesicht nachrechnen fehlgeschlagen: {err.decode(errors='replace')[-400:]}",
-                             f"Recompute face failed: {err.decode(errors='replace')[-400:]}"))
+        raise RuntimeError(t(f"{what[0]} fehlgeschlagen: {err.decode(errors='replace')[-400:]}",
+                             f"{what[1]} failed: {err.decode(errors='replace')[-400:]}"))
     return json.loads(out.decode().strip().splitlines()[-1])
 
 
@@ -251,7 +268,7 @@ def _ltx_entry(src: Any, what: tuple[str, str] | None = None) -> dict[str, Any]:
 def _keep_timing(meta: dict[str, Any]) -> dict[str, Any]:
     """Was die Zeitleiste eines Takes beschreibt und beim Nachrechnen gleich bleibt (seit 1.9.5): der Vorlauf, den der
     Schnitt überspringt. Ohne ihn setzte das Übernehmen den Einstieg des nachgerechneten Takes um den Vorlauf früher."""
-    return {"lead_in_s": meta["lead_in_s"]} if meta.get("lead_in_s") else {}
+    return clip_info.keep_timing(meta)
 
 
 def spoken_line(prompt: str) -> str:
@@ -303,6 +320,7 @@ async def _face_pass(job: Job, ctx: JobContext, src: Any) -> list[str]:
     if crop.get("error"):
         raise RuntimeError(t("Kein Gesicht gefunden, dem sich über den Clip folgen ließe.",
                              "No face found that could be followed through the clip."))
+    check_rate(float(crop["fps"]))
     if int(crop["padded"]) * int(crop["crop_size"]) ** 2 > PASS_MAX_PF:
         secs = round(PASS_MAX_PF / int(crop["crop_size"]) ** 2 / float(crop["fps"]))
         raise RuntimeError(t(f"Der Clip ist für einen Durchgang zu lang (bei dieser Gesichtsgröße bis rund {secs} s): "
@@ -398,7 +416,10 @@ async def _face_fix(job: Job, ctx: JobContext) -> list[str]:
         if video:
             source = master_path(src) or _path_of(src)
             key = tmp / "key.png"
-            key_info = await _run("frame", source, float(p.get("key_seconds") or KEY_SECONDS), WORK_WIDTH, key)
+            # Ohne vorgegebene Zeit sucht face_tools ein Bild mit offenen Augen, wenn sie bei 0,5 s zu sind (seit 1.12.4)
+            fixed = p.get("key_seconds") is not None
+            key_info = await _run("frame", source, float(p["key_seconds"] if fixed else KEY_SECONDS), WORK_WIDTH, key,
+                                  *([] if fixed else ["open-eyes"]))
         else:
             key, key_info = _path_of(src), {}
         faces = (await _run("detect", key))["faces"]
@@ -441,18 +462,23 @@ async def _face_fix(job: Job, ctx: JobContext) -> list[str]:
                        "reference_megapixels": 1.3})
         if p["drawn"] if p.get("drawn") is not None else is_drawn(ref) or is_drawn(src):
             pp["prompt"] = pp["prompt"].replace(PHOTO_LOOK, DRAWN_LOOK)
-        graph, _ = workflows.build(entry, pp)
         comfy.set_loaded_model(_name(entry))
         stage = t("Gesicht nachrechnen", "Recomputing the face")
 
-        def on_progress(frac: float, step: str) -> None:
-            ctx.progress(0.10 + frac * (0.45 if video else 0.80), f"{stage} · {step}")
+        async def draw(low: float, high: float, step: str = "") -> tuple[list[Path], float]:
+            """Ein FLUX-Lauf mit pp; Fortschritt von low bis high."""
+            graph, _ = workflows.build(entry, pp)
 
-        t0 = time.time()
-        outs = await comfy.run_workflow(graph, on_progress=on_progress, timeout=900.0)
-        if not outs:
-            raise RuntimeError(t("ComfyUI lieferte kein Bild zurück.", "ComfyUI returned no image."))
-        flux_s = round(time.time() - t0, 1)
+            def on_progress(frac: float, at: str) -> None:
+                ctx.progress(low + frac * (high - low), " · ".join(v for v in (stage, step, at) if v))
+
+            began = time.time()
+            made = await comfy.run_workflow(graph, on_progress=on_progress, timeout=900.0)
+            if not made:
+                raise RuntimeError(t("ComfyUI lieferte kein Bild zurück.", "ComfyUI returned no image."))
+            return made, round(time.time() - began, 1)
+
+        outs, flux_s = await draw(0.10, 0.45 if video else 0.90)
         base = {"source_asset_id": src.id, "reference_asset_id": ref.id, "model_name": _name(entry), "seed": seed,
                 **_badge_meta(p)}
         if not video:
@@ -470,17 +496,50 @@ async def _face_fix(job: Job, ctx: JobContext) -> list[str]:
         info = await _run("composite", key, outs[0], crop, json.dumps(face), keyfix)
         for f in outs:
             Path(f).unlink(missing_ok=True)
-        ctx.progress(0.60, f"{stage} · " + t("legt das Gesicht auf jedes Bild", "placing the face on every frame"))
+        keys = [[str(key), str(keyfix), face]]
+        ctx.progress(0.46, f"{stage} · " + t("verfolgt das Gesicht durch den Clip", "following the face through the clip"))
+        weak, lost = None, []
+        while len(keys) <= MORE_KEYS:
+            # Ein weiteres Schlüsselbild, wo das Gesicht nicht mehr gut passt; ohne spürbaren Gewinn ist Schluss
+            plan = await _run("more-keys", source, json.dumps(keys), json.dumps(lost))
+            if weak is not None and plan["weak"] > weak - 0.35 * float(key_info.get("fps") or 24):
+                break
+            weak, spot = plan["weak"], None
+            for at in plan["at"]:
+                more = tmp / f"key{len(keys)}_{at['frame']}.png"
+                await _run("frame", source, at["seconds"], WORK_WIDTH, more)
+                near = [f for f in (await _run("detect", more))["faces"] if 0.6 <= f["w"] / at["w"] <= 1.6
+                        and abs(f["x"] + f["w"] / 2 - at["x"]) + abs(f["y"] + f["h"] / 2 - at["y"]) < 0.6 * at["w"]]
+                if near:
+                    spot = (more, near[0])
+                    break
+            if spot is None:
+                if not plan["at"]:
+                    break
+                lost.append(plan["at"][0]["frame"])   # in dieser Strecke findet sich kein Gesicht (abgewandt)
+                weak = None
+                continue
+            await _run("prepare", spot[0], json.dumps(spot[1]), crop, soft)
+            pp["reference_images"] = [comfy.stage_input(soft), pp["reference_images"][1]]
+            step = 0.12 * (len(keys) - 1)
+            outs, took = await draw(0.48 + step, 0.58 + step, t(f"Stelle {len(keys) + 1} im Clip", f"place {len(keys) + 1} in the clip"))
+            flux_s = round(flux_s + took, 1)
+            fixed_png = spot[0].with_name(spot[0].stem + "_fix.png")
+            await _run("composite", spot[0], outs[0], crop, json.dumps(spot[1]), fixed_png)
+            for f in outs:
+                Path(f).unlink(missing_ok=True)
+            keys.append([str(spot[0]), str(fixed_png), spot[1]])
+        ctx.progress(0.84, f"{stage} · " + t("legt das Gesicht auf jedes Bild", "placing the face on every frame"))
         out = cleanup.expect(config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_nvai_face.mp4")
         t1 = time.time()
-        vinfo = await _run("video", source, key, keyfix, json.dumps([face]), WORK_WIDTH, out)
+        vinfo = await _run("video", source, json.dumps(keys), out)
         asset = db.create_asset(
             kind="video", filename=out.name, job_id=job.id, prompt=src.prompt or "", model_id=entry["id"],
             meta={**base, **_keep_timing(src.meta or {}), "width": vinfo["width"], "height": vinfo["height"], "fps": vinfo["fps"],
                   "frames": vinfo["frames"], "duration_s": round(vinfo["frames"] / max(1.0, vinfo["fps"]), 3),
                   "face_fix": {"face": face, "faces_found": len(faces), "align": info, "key": key_info,
-                               "key_frame": vinfo["key_frame"], "track_misses": vinfo["track_misses"],
-                               "faded_frames": vinfo.get("faded_frames", 0),
+                               "key_frame": vinfo["key_frame"], "keys": vinfo["keys"], "track_misses": vinfo["track_misses"],
+                               "faded_frames": vinfo.get("faded_frames", 0), "lid_frames": vinfo.get("lid_frames", 0),
                                "seconds": {"flux": flux_s, "video": round(time.time() - t1, 1)}}})
         _next_to_source(asset.id, src, p)
         return [asset.id]

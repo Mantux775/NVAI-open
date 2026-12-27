@@ -78,18 +78,34 @@ final class StudioTextPainter {
     }
 
     private let texts: [StudioText]
-    private let rect: CGRect  // Bildbereich des Projekts im Ausgabebild, y von oben
+    private let rect: CGRect  // Rahmen für die Lage der Texte im Ausgabebild, y von oben
+    private let ref: Double   // Bezugshöhe für ihre Größe
     private let width: Int, height: Int
     private var cache: [String: Rendered] = [:]
     private static let context = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
                                                      .outputColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!])
 
     /// `texts` in Zeichenreihenfolge (T1 unten); `project` ist das Format des Projekts.
-    init(texts: [StudioText], project: (width: Int, height: Int), width: Int, height: Int) {
+    init(texts: [StudioText], project: (width: Int, height: Int), width: Int, height: Int, fit: StudioRender.Fit = .fit, safe: [Double] = []) {
         self.texts = texts
         self.width = width
         self.height = height
-        rect = Self.contentRect(project, width, height)
+        let w = Double(width), h = Double(height), pw = Double(project.width), ph = Double(project.height)
+        var frame = Self.contentRect(project, width, height), size = Double(frame.height)
+        if fit == .fill, pw > 0, ph > 0, abs((pw / ph) / (w / h) - 1) > StudioRender.coverTolerance {
+            // der sichtbare Ausschnitt, in der Größe wie bei „blur“: Titel würden sonst links und rechts abgeschnitten
+            (frame, size) = (CGRect(x: 0, y: 0, width: w, height: h), ph * min(w / pw, h / ph))
+        }
+        rect = Self.safeRect(frame, w, h, safe)
+        ref = size
+    }
+
+    /// Rahmen auf die Sicherheitsränder (oben, rechts, unten, links) beschneiden; die Größe der Texte bleibt. Liegt er ganz außerhalb,
+    /// bleibt er unverändert (studio_render.safe_rect)
+    static func safeRect(_ r: CGRect, _ w: Double, _ h: Double, _ safe: [Double]) -> CGRect {
+        guard safe.count == 4, safe.contains(where: { $0 > 0 }) else { return r }
+        let x0 = max(r.minX, w * safe[3]), y0 = max(r.minY, h * safe[0]), x1 = min(r.maxX, w * (1 - safe[1])), y1 = min(r.maxY, h * (1 - safe[2]))
+        return x1 - x0 < 8 || y1 - y0 < 8 ? r : CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
     }
 
     /// Wo ein Bild im Projektformat im Ausgabebild landet (wie StudioRender.fit, studio_render.content_rect)
@@ -138,7 +154,7 @@ final class StudioTextPainter {
     }
 
     private func block(_ i: Int, _ x: StudioText, _ st: StudioText.State) -> Rendered? {
-        let size = x.size * rect.height.rounded(.toNearestOrEven) * st.scale
+        let size = x.size * ref.rounded(.toNearestOrEven) * st.scale
         guard size >= 2, size < 20_000 else { return nil }
         let key = "\(i)|\(st.chars ?? -1)|\(Int((size * 1000).rounded()))"
         if let hit = cache[key] { return hit }

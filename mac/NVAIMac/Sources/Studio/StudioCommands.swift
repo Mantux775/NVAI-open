@@ -51,7 +51,8 @@ enum StudioCommands {
                         "clip.add", "clip.move", "clip.trim", "clip.razor", "clip.delete", "clip.update", "clip.key",
                         "clip.detach_audio", "clip.link",
                         "text.add", "text.update", "text.subtitles", "text.delete", "text.key",
-                        "edit.conform", "character.add", "character.update", "character.delete", "character.restore", "character.image", "project.repair"]
+                        "edit.conform", "character.add", "character.update", "character.delete", "character.restore", "character.image", "project.repair",
+                        "social.add", "social.update", "social.delete"]
 
     static func command(_ name: String) -> Command? {
         switch name {
@@ -88,6 +89,9 @@ enum StudioCommands {
         case "text.key": return textKey
         case "edit.conform": return conform
         case "project.repair": return StudioRepair.repair  // Prüfbericht anwenden (StudioRepair.swift)
+        case "social.add": return StudioSocial.add  // Paket für soziale Netzwerke (StudioSocial.swift)
+        case "social.update": return StudioSocial.change
+        case "social.delete": return StudioSocial.remove
         default: return nil
         }
     }
@@ -398,6 +402,7 @@ enum StudioCommands {
             guard duration > 0 else {
                 throw StudioError(t("Die Dauer muss größer als 0 sein.", "The duration must be greater than 0."))
             }
+            if duration != s.duration { rememberLaid(&p, s, env) }
             s.duration = duration
         }
         p.scenes[i] = s

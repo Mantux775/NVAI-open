@@ -29,6 +29,8 @@ final class StudioModel: ObservableObject {
     @Published var startEstimates: [String: JobEstimate] = [:]
     /// Den Assistenten öffnen (erster Start, großer Knopf); zählt hoch
     @Published var wizardRequest = 0
+    /// Fenster „Für soziale Netzwerke“
+    @Published var socialOpen = false
     /// Stelle der Komposition in Sekunden, an der er ein Szenario einfügt; ohne beginnt er ein ganzes Video
     var wizardAt: Double?
     /// Ein Feld der Szene nach einem Klick auf den großen Knopf in den Blick holen (n zählt hoch)
@@ -147,7 +149,7 @@ final class StudioModel: ObservableObject {
     var fps: Double { project.map { Double($0.settings.fps[0]) / Double($0.settings.fps[1]) } ?? 24 }
     var snapping: Bool { magnet != shiftHeld }
     var busyScenes: Int { project?.scenes.filter { !$0.jobs.isEmpty || $0.waitingFor != nil }.count ?? 0 }
-    private var startsOpen: Bool { project?.scenes.contains(where: StudioStartRun.isOpen) ?? false }
+    private var startsOpen: Bool { project.map { p in StudioReframe.isCutting(p.id) || p.scenes.contains { StudioStartRun.isOpen($0) || StudioReframe.isOpen($0) } } ?? false }
     private var cardsOpen: Bool { project?.characters.contains { !$0.cardJobs.isEmpty } ?? false }
 
     /// Die Szene, die gerade rechnet, mit ihrem Auftrag (wie unter Windows: die erste mit einem laufenden Auftrag).
@@ -224,6 +226,7 @@ final class StudioModel: ObservableObject {
             preview.invalidate()
             await updateHistory()
             showFrame()
+            await StudioReframe.resume(store, p)
             watchJobs()
         } catch {
             problem = error.localizedDescription
@@ -235,6 +238,21 @@ final class StudioModel: ObservableObject {
             let p = try await store.create()
             await reloadList()
             await open(p.id)
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    /// „Fassung in anderem Format“: neues Projekt, die Startbilder als Ausschnitte der abgenommenen Bilder
+    func reformat(_ format: String) async {
+        await commitEdits()
+        guard let id = project?.id else { return }
+        do {
+            let r = try await StudioReframe.reformat(store, id, format: format)
+            await reloadList()
+            await open(r.project.id)
+            notice = t("Neues Projekt „\(r.project.name)“ mit \(r.scenes) Szenen. Die Startbilder werden jetzt aus den abgenommenen Bildern zugeschnitten und mit SeedVR2 geschärft; prüfe jeden Ausschnitt in den Eigenschaften der Szene, bevor du Videos erzeugst.",
+                       "New project \"\(r.project.name)\" with \(r.scenes) scenes. The start images are now being cut from the approved pictures and sharpened with SeedVR2; check every crop in the scene properties before you generate videos.")
         } catch {
             problem = error.localizedDescription
         }
@@ -647,7 +665,7 @@ final class StudioModel: ObservableObject {
                 guard let self, let id = self.project?.id else { break }
                 var progress: [String: (progress: Double, stage: String)] = [:]
                 var ended = false  // ein Auftrag ist fertig, abgebrochen oder vergessen: gleich eintragen, nicht erst in 2 s
-                let scenes = (self.project?.scenes ?? []).flatMap { $0.jobs + (StudioStartRun.isOpen($0) ? [StudioStartRun.of($0)?.job ?? ""] : []) }
+                let scenes = (self.project?.scenes ?? []).flatMap { $0.jobs + (StudioStartRun.isOpen($0) ? [StudioStartRun.of($0)?.job ?? ""] : []) + [StudioReframe.run($0) ?? ""] }
                 for jobID in scenes + (self.project?.characters ?? []).flatMap({ $0.cardJobs.map(\.job) }) where !jobID.isEmpty {
                     guard let job = await JobQueue.shared.job(jobID) else { ended = true; continue }
                     if job.status == "running" {
@@ -660,8 +678,8 @@ final class StudioModel: ObservableObject {
                 self.runTotal = max(self.runTotal, self.busyScenes)
                 guard ended || tick % 2 == 0 else { continue }
                 let p = try? await StudioGenerator.shared.refresh(self.store, id)
-                if let p, !p.scenes.contains(where: { !$0.jobs.isEmpty || $0.waitingFor != nil || StudioStartRun.isOpen($0) }),
-                   !p.characters.contains(where: { !$0.cardJobs.isEmpty }) { break }
+                if let p, !p.scenes.contains(where: { !$0.jobs.isEmpty || $0.waitingFor != nil || StudioStartRun.isOpen($0) || StudioReframe.isOpen($0) }),
+                   !p.characters.contains(where: { !$0.cardJobs.isEmpty }), !StudioReframe.isCutting(p.id) { break }
             }
             self?.jobProgress = [:]
             self?.runTotal = 0
@@ -1091,7 +1109,7 @@ final class StudioModel: ObservableObject {
         let seconds = (Double(clip.inPoint) + Double(max(0, at - clip.start)) * clip.speed) / Double(Studio.ticksPerSecond)
         do {
             let image = try await FaceFix.frame(AssetStore.shared.fileURL(asset.filename), seconds: seconds)
-            let name = asset.prompt.isEmpty ? asset.filename : String(asset.prompt.prefix(40))
+            let name = asset.prompt.isEmpty ? asset.filename : Studio.brief(asset.prompt)
             let still = try await AssetStore.shared.addStudioImage(
                 png: try ImageFiles.pngData(image),
                 label: t("Bild bei \(FlowFormat.num(seconds, 2)) s von \(name)",

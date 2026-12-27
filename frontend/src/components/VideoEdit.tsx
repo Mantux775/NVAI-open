@@ -30,8 +30,8 @@ const MODE_LABEL: Record<VideoEditMode, () => string> = {
 }
 
 const MODE_HINT: Record<VideoEditMode, () => string> = {
-  restyle: () => t('Kleidung, Objekte, Farben: FLUX 3 ändert das erste Bild, LTX-2.5 rechnet den Clip daraus neu und folgt dabei Bild für Bild den Bewegungen des Originals. Gesten, Schritte und Kamera bleiben, der Hintergrund wird neu gerechnet.',
-    'Clothes, objects, colors: FLUX 3 changes the first frame, LTX-2.5 recomputes the clip from it and follows the movements of the original frame by frame. Gestures, steps and camera stay; the background is recomputed.'),
+  restyle: () => t('Kleidung, Objekte, Farben: FLUX 3 ändert das erste Bild, LTX-2.5 rechnet nur neu, was sich ändert, und folgt dabei Bild für Bild den Bewegungen des Originals. Raum, Kamera und ein unverändertes Gesicht bleiben die aus deinem Clip.',
+    'Clothes, objects, colors: FLUX 3 changes the first frame, LTX-2.5 recomputes only what changes and follows the movements of the original frame by frame. The room, the camera and an unchanged face stay those of your clip.'),
   pose_edit: () => t('Eine andere Haltung im ersten Bild (Hand heben, sich setzen), der Clip entsteht daraus neu. Die Bewegung danach ist neu, der Ton bleibt.',
     'A different posture in the first frame (raise a hand, sit down); the clip is recomputed from it. The movement afterwards is new; the sound stays.'),
   motion: () => t('Die Person aus einem Foto oder Video macht die Bewegung dieses Clips nach. FLUX 3 stellt sie zuerst in die erste Pose und den Bildausschnitt des Clips.',

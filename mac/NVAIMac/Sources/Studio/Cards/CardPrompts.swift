@@ -101,6 +101,11 @@ enum CardPrompts {
         "prop": "The whole object inside the frame.",
         "group": "A wide shot, all of them standing side by side in one row and facing the camera, the whole bodies inside the frame.",
     ]
+    /// Wesen (Schneemann, Roboter, Troll) haben oft weder Kleidung noch Oberschenkel: ganz im Bild
+    private static let creatureMain = "A full view, standing and facing the camera, the whole body visible, the face large and sharp."
+    /// Tiere ohne Vorlage (seit 1.12.4): das Tier steht im ersten Satz. Kam die Beschreibung erst nach „a character of …“, wurde ein
+    /// Rotkehlchen zum Kind mit Flügeln; „a real animal“ dazu setzte einen Schmetterling auf einen Wolf (gemessen 27.12.2026)
+    private static let animalMain = "A full-length view of the whole animal, facing the camera, with space above and below it, its head sharp."
     private static let keepPhoto = [
         "person": "Exactly this person: the same face, hair, age, skin tone and body, wearing the same clothes.",
         "vehicle": "Exactly this vehicle: the same model, shape, color, wheels, wear and parts.",
@@ -217,6 +222,23 @@ enum CardPrompts {
 
     private static func line(_ parts: [String]) -> String { parts.filter { !$0.isEmpty }.joined(separator: " ") }
 
+    private static let article = Rx(#"(?:A|An|The|One|Two|Three|Ein|Eine|Der|Die|Das)\b"#, ignoreCase: false)
+    private static let withVerb = Rx(#"(?:\S+\s+){1,5}?(?:is|are|was|has|wears|looks|stands|ist|sind|hat|trägt|sieht|steht)\b"#)
+    private static let firstSentence = Rx(#"([\s\S]+?)[.!?](?:\s+(?=[A-ZÄÖÜ])|\s*$)"#, ignoreCase: false)
+
+    /// Beschreibung eines Tiers: was in den ersten Satz des Prompts passt („a small round robin with …“) und der Rest
+    /// (cast.animal_first). Ein ganzer Satz („Rex is a brown dog.“) passt nicht hinein: dann "" und die Beschreibung, wie sie ist.
+    /// typed: wie sie eingetippt wurde, für den Anfangsbuchstaben („rust-red fur“ bleibt klein).
+    static func animalFirst(_ desc: String, typed: String) -> (first: String, rest: String) {
+        let m = firstSentence.match(desc)
+        var first = CardText.trim(m?[1] ?? desc)
+        let rest = m.map { CardText.trim(String(desc[$0.range.upperBound...])) } ?? ""
+        if withVerb.match(first) != nil { return ("", desc) }
+        let start = CardText.trim(typed).prefix(1)
+        if article.match(first) != nil || (start.first?.isLowercase == true && start.uppercased() == String(first.prefix(1))) { first = CardText.small(first) }
+        return (first, rest)
+    }
+
     /// Vollständiger englischer Prompt einer Ansicht: Stil, Bildausschnitt, Beschreibung, was gleich bleibt (cast.build_prompt).
     /// withMain: das gewählte Hauptbild geht als erstes Bild mit. triggers: das Hauptbild rechnet mit der LoRA der Karte.
     /// mine: Stellen der Fotos der Figur, things: Stellen und Beschreibung mitgegebener Requisiten. it, keep: wen das Bild zeigt
@@ -252,6 +274,11 @@ enum CardPrompts {
             let who = subject(c), shown = withMain ? [0] : mine
             let it = !named.isEmpty ? named : shown.isEmpty ? who : "\(who) from \(ordinals(shown))"
             var frame = place(view, it)
+            if isAnimal, roleID == "main", shown.isEmpty, !desc.isEmpty {
+                let (first, rest) = animalFirst(desc, typed: c.looksText)
+                frame = first.isEmpty ? "\(desc) \(animalMain)" : "A picture of \(first). \(animalMain)"
+                desc = first.isEmpty ? "" : rest
+            }
             if withMain, !c.loras.isEmpty { frame = frame.replacingOccurrences(of: " with a calm expression", with: "") }
             let lead = own ? medium : withMain && !c.loras.isEmpty ? loraStyle
                 : style.map { line([medium, more, $0.stage]) } ?? Self.style[kind]!
@@ -269,18 +296,23 @@ enum CardPrompts {
             return line(["Reference picture \(film)in exactly the same style as the first image.", medium, more, frame, desc,
                          fullBody.contains(roleID) ? CardFacts.build(c) : "", same.isEmpty ? kept : same, belongs, stage, tail])
         }
-        let face = kind == "person" || kind == "group" ? style0.face : ""
-        let lead: String, stays: String
+        let being = CardFacts.being(c), face = kind == "person" || kind == "group" ? style0.traits(being) : ""
+        var lead: String, stays: String
         if !mine.isEmpty {
             // Eigene Worte: Mit „as a character in the following style“ blieb das Gesicht fast ein Foto
             let what = own ? "\(fig), drawn completely anew as part of this kind of artwork" : "\(fig) of \(style0.film)"
             lead = "Redesign \(kind == "person" ? subject(c) : subjects[kind]!) from \(ordinals(mine)) as \(what)."
             stays = likeness[keeps]!
         } else {
-            lead = "Design of \(fig) \(own ? "for this kind of artwork" : "of \(style0.film)")."
+            lead = "Design of \(isAnimal ? "an animal character" : fig) \(own ? "for this kind of artwork" : "of \(style0.film)")."
             stays = ""
+            if isAnimal, !desc.isEmpty {
+                let (first, rest) = animalFirst(desc, typed: c.looksText)
+                lead = first.isEmpty ? "\(lead) \(desc)" : "\(lead.dropLast()): \(first)."
+                desc = first.isEmpty ? "" : rest
+            }
         }
-        let frame = isAnimal ? animal["main"]!.replacingOccurrences(of: " of {it} facing", with: ", facing") : loraMain[kind]!
+        let frame = isAnimal ? animalMain : being == "creature" ? creatureMain : loraMain[kind]!
         return line([lead, medium, face, more, desc, CardFacts.build(c), stays, belongs, frame, stage, tail])
     }
 }

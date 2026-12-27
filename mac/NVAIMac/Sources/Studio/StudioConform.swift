@@ -10,7 +10,7 @@ extension StudioCommands {
 
     /// Die Tonspur einer Bahn: „Stimme“ für Sprecherzeilen (Nutzer 3.11.2026: „es sollte es in einer neuen audio track
     /// anlegen mit namen Stimme (wieder entfernbar) weitere takes landen dann auch hier“), wie unter Windows seit 0.5.31
-    /// ebenso „Geräusche“. Fehlt sie, kommt sie unten als neue Tonspur dazu; wer sie entfernt, bekommt sie beim nächsten
+    /// ebenso „Klang“. Fehlt sie, kommt sie unten als neue Tonspur dazu; wer sie entfernt, bekommt sie beim nächsten
     /// Übernehmen wieder. Sind schon `Studio.maxTracks` Tonspuren da, landet der Take wie früher auf A1 (Stimme) bzw.
     /// A2 (Geräusche). Wie `_lane_track` in studio.py.
     static func laneTrack(_ p: inout StudioProject, _ lane: String) -> String {
@@ -25,7 +25,7 @@ extension StudioCommands {
 
     static func voiceTrack(_ p: inout StudioProject) -> String { laneTrack(&p, "voice") }
 
-    /// Wie `trackOrHighest`, aber ohne die Spuren einer Bahn („Stimme“, „Geräusche“): Nach dem Entfernen von A2 rückte
+    /// Wie `trackOrHighest`, aber ohne die Spuren einer Bahn („Stimme“, „Klang“): Nach dem Entfernen von A2 rückte
     /// sonst die Spur „Stimme“ auf A2 nach, und Musik landete darauf. Wie `_plain_track` in studio.py.
     static func plainTrack(_ p: StudioProject, _ wanted: String?, kind: String) -> String {
         let ids = p.tracks(of: kind).filter { ($0.lane ?? "").isEmpty }.map(\.id)
@@ -33,17 +33,17 @@ extension StudioCommands {
         return ids.max { StudioTrack.number($0) < StudioTrack.number($1) } ?? p.trackOrHighest(wanted, kind: kind)
     }
 
-    /// Name der Spur für den Plan des Übernehmens: nur die Spuren „Stimme“ und „Geräusche“ haben einen (wie
+    /// Name der Spur für den Plan des Übernehmens: nur die Spuren „Stimme“ und „Klang“ haben einen (wie
     /// `_track_info`; im Spurkopf heißt wie unter Windows nur die Spur „Stimme“).
     static func trackInfo(_ p: StudioProject, _ trackID: String, new: Bool = false) -> [String: JSONValue] {
-        let names = ["voice": t("Stimme", "Voice"), "sfx": t("Geräusche", "Sounds")]
+        let names = ["voice": t("Stimme", "Voice"), "sfx": t("Klang", "Sounds")]
         guard let lane = p.tracks.first(where: { $0.id == trackID })?.lane, let name = names[lane] else { return [:] }
         return new ? ["track_name": .string(name), "track_new": .bool(true)] : ["track_name": .string(name)]
     }
 
     /// Wohin das Übernehmen jede Szene legt: Platzieren-Marker (Vorgabe V2, sonst die oberste Spur), sonst an den
     /// Szenenanfang auf die Spur ihrer Bahn. Audio-Marker verschieben dabei die Ton-Szene an die Marke (in `p`).
-    /// Sprecherzeilen zielen auf die Spur „Stimme“, Geräusche auf die Spur „Geräusche“; fehlt sie, steht
+    /// Sprecherzeilen zielen auf die Spur „Stimme“, Geräusche auf die Spur „Klang“; fehlt sie, steht
     /// `Studio.newVoiceTrack` bzw. `Studio.newSfxTrack` da, angelegt wird sie erst für einen neuen Clip (`laneTrack`).
     /// Musik und Video nehmen nur Spuren ohne Bahn (`plainTrack`).
     static func conformTargets(_ p: inout StudioProject) -> [String: (start: Int, track: String)] {
@@ -190,6 +190,7 @@ extension StudioCommands {
         let expected = start + s.duration - (skipped ? start : chainStart(&p, track: c.track, assetID: c.assetID, start: start, env))
         if abs(c.length - expected) <= frame { return true }
         let follower = p.clips.first { $0.track == c.track && $0.start == c.end }
+        if followsTake(s, env), c.speed == 1.0, c.laid == [c.inPoint, c.outPoint] { return true }  // Szene seitdem länger oder kürzer (rememberLaid)
         if followsTake(s, env), c.speed == 1.0, let m = try? media(&p, c.source, env), let own = m.duration, own > 0 {
             if abs(c.outPoint - own) <= frame { return true }
             // vom nächsten Clip begrenzt (refit); wer selbst genau dort geschnitten hat, bekommt dasselbe wieder
@@ -198,6 +199,17 @@ extension StudioCommands {
         guard let follower, follower.transition?.kind == "dissolve", carryTicks(follower.assetID, env) > 0,
               c.length < expected else { return false }
         return env.asset(follower.assetID)?.meta["chain_asset_id"]?.stringValue == c.assetID
+    }
+
+    /// Vor einer neuen Länge der Szene (seit 1.12.4, studio._remember_laid): Liegt ihr Clip noch so, wie Übernehmen ihn
+    /// gelegt hat, merkt er sich seinen Schnitt (`laid`). Eine Musik, die länger ist als ihre Szene, galt sonst nach dem
+    /// Ziehen als „von dir geschnitten“: Die neue, längere endete im Schnitt dort, wo die alte geendet hatte.
+    static func rememberLaid(_ p: inout StudioProject, _ s: StudioScene, _ env: StudioEnvironment) {
+        let linked = p.clips.indices.filter { p.clips[$0].sceneID == s.id }
+        guard followsTake(s, env), linked.count == 1, let i = linked.first else { return }
+        var q = p  // in einer Kopie: conformTargets rückt Ton-Szenen an ihre Audio-Marker
+        guard let start = conformTargets(&q)[s.id]?.start else { return }
+        p.clips[i].laid = untouched(&q, s, start: start, p.clips[i], env) ? [p.clips[i].inPoint, p.clips[i].outPoint] : nil
     }
 
     /// Clips einer Szene im Schnitt auf ihren gewählten Take umstellen; Schnitt, Länge und Effekte bleiben. Mit `start`
@@ -232,6 +244,7 @@ extension StudioCommands {
             p.clips[i].inPoint += moved
             p.clips[i].outPoint += moved
             if fresh, let start { p.clips[i].outPoint = p.clips[i].inPoint + refit(&p, s, start: start, p.clips[i], env).length }
+            p.clips[i].laid = nil
             if m.kind != "image", let d = m.duration, d != 0 { clamp(&p, i, to: d) }
             updated += 1
             // Abgetrennter Ton dieses Clips wechselt mit, Lautstärke und eigener Schnitt bleiben. Hat der neue Take keinen
@@ -378,7 +391,7 @@ extension StudioCommands {
             if track == Studio.newVoiceTrack {
                 track = voiceTrack(&p)  // erste Sprecherzeile: Spur „Stimme“ anlegen
             } else if track == Studio.newSfxTrack {
-                track = laneTrack(&p, "sfx")  // erstes Geräusch: Spur „Geräusche“ anlegen
+                track = laneTrack(&p, "sfx")  // erstes Geräusch: Spur „Klang“ anlegen
             }
             // Latent-Kette: Der Take beginnt mit der letzten Sekunde seiner Vorlage; er liegt um diese Bilder früher,
             // der Clip davor wird dort gekürzt und läuft unter einer Überblendung genau dieser Länge aus. Liegt dort eine
@@ -441,7 +454,7 @@ extension StudioCommands {
                 track = laneTrack(&q, track == Studio.newVoiceTrack ? "voice" : "sfx")  // die Spur, die entstünde
             }
             var base: [String: JSONValue] = ["scene_id": .string(s.id), "lane": .string(s.lane), "track": .string(track),
-                                             "title": .string(!s.title.isEmpty ? s.title : (!s.prompt.isEmpty ? String(s.prompt.prefix(40)) : s.id))]
+                                             "title": .string(!s.title.isEmpty ? s.title : (!s.prompt.isEmpty ? Studio.brief(s.prompt) : s.id))]
             base.merge(trackInfo(q, track, new: !(s.lane == "voice" ? voiceBefore : sfxBefore))) { _, new in new }
             if let first = linked.first {
                 let changed = linked.contains { $0.source != take }

@@ -866,7 +866,7 @@ enum StudioRecordings {
 
     static func sceneName(_ project: StudioProject, _ id: String) -> String {
         guard let s = project.scenes.first(where: { $0.id == id }) else { return id }
-        return !s.title.isEmpty ? s.title : (!s.prompt.isEmpty ? String(s.prompt.prefix(40)) : s.id)
+        return !s.title.isEmpty ? s.title : (!s.prompt.isEmpty ? Studio.brief(s.prompt) : s.id)
     }
 
     /// Woher die Stimme einer Figur kommt, in einem Satz (wie voiceSummary unter Windows).
@@ -876,7 +876,7 @@ enum StudioRecordings {
             return t("Stimme wie der Take von „\(name)“.", "Voice like the take of \"\(name)\".")
         }
         if let asset = c.voiceAssetID {
-            let name = String(label(asset).prefix(40))
+            let name = Studio.brief(label(asset))
             return t("Stimme aus der Aufnahme „\(name)“.", "Voice from the recording \"\(name)\".")
         }
         return c.voice.isEmpty ? t("Ohne Beschreibung: das Modell wählt eine Stimme.", "No description: the model picks a voice.")
@@ -943,7 +943,7 @@ private struct SceneReferencesView: View {
                         Menu(t("Aus dem Projektordner …", "From the project folder …")) {
                             if choices.isEmpty { Text(t("Keine Bilder im Projektordner", "No pictures in the project folder")) }
                             ForEach(choices, id: \.id) { a in
-                                Button(a.prompt.isEmpty ? a.filename : String(a.prompt.prefix(48))) { Task { await add(a.id, limit) } }
+                                Button(a.prompt.isEmpty ? a.filename : Studio.brief(a.prompt, 48)) { Task { await add(a.id, limit) } }
                             }
                         }
                         .fixedSize()
@@ -1145,6 +1145,7 @@ private struct SceneStartImageView: View {
                         Task { await use(id) }
                     }
                 }
+                StudioReframePanel(model: model, project: project, scene: scene)
                 Text(t("Der Clip beginnt mit diesem Bild; mit einer Figur sieht sie so in jeder Szene gleich aus.",
                        "The clip begins with this picture; with a character, it looks the same in every scene."))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -1256,8 +1257,8 @@ private struct VoiceInspector: View {
                 set: { update(["params": .object(["voice_from": $0.isEmpty ? .null : .string($0)])]) })) {
                 ForEach(others) { s in Text(s.title.isEmpty ? String(s.prompt.prefix(30)) : s.title).tag(s.id) }
             }
-            Text(t("Deren gewählter Take ist die Vorlage; ohne Take wird sie zuerst erzeugt.",
-                   "Its chosen take is the reference; without a take it is generated first."))
+            Text(t("Vorlage ist die Aufnahme, aus der sie spricht, sonst ihr gewählter Take; ohne Take wird sie zuerst erzeugt.",
+                   "The reference is the recording it speaks from, otherwise its chosen take; without a take it is generated first."))
                 .font(.caption).foregroundStyle(.secondary)
         case "asset":
             EmptyView()  // steht schon in VoiceSourceFields
@@ -1309,7 +1310,7 @@ private struct SceneStyle: View {
     }
 }
 
-/// „Ton aus Sprecher-Szene“ für Videomodelle ohne vorgegebenen Ton: Die Angabe bleibt im Projekt, und mit LTX-2.5 oder LongCat
+/// „Was im Bild gesprochen wird“ für Videomodelle ohne vorgegebenen Ton: Die Angabe bleibt im Projekt, und mit LTX-2.5 oder LongCat
 /// spricht die Szene den Satz mit den Lippen. Modelle, die Ton nehmen, wählen ihn unter „Sprechen“.
 private struct SceneSoundFrom: View {
     let project: StudioProject
@@ -1321,7 +1322,7 @@ private struct SceneSoundFrom: View {
 
     var body: some View {
         if scene.kind == "video", !voices.isEmpty || !from.isEmpty, !(StudioRemote.features(scene)?.truthy("audio_input") ?? false) {
-            Picker(t("Ton aus Sprecher-Szene", "Sound from voice scene"), selection: Binding(
+            Picker(t("Was im Bild gesprochen wird", "What is spoken in the picture"), selection: Binding(
                 get: { from },
                 set: { update(["params": .object(["audio_from": $0.isEmpty ? .null : .string($0)])]) })) {
                 Text(t("keiner", "none")).tag("")

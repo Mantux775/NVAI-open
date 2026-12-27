@@ -110,7 +110,7 @@ struct StudioFlowBar: View {
             let sum = StudioFlow.sumEstimates(next.scenes.map { model.startEstimates[$0.id] })
             return FlowFormat.eta(sum.seconds)
         case .busy:
-            let ids = Set(next.scenes.flatMap(\.jobs) + next.scenes.compactMap { model.startRuns[$0.id]?.job })
+            let ids = Set(next.scenes.flatMap(\.jobs) + next.scenes.compactMap { model.startRuns[$0.id]?.job ?? StudioReframe.run($0) })
             let left = state.jobs.filter { ids.contains($0.id) && FlowJobs.isActive($0) }.compactMap { flow.remaining($0, now: now) }
             return left.max().map { FlowFormat.left($0) } ?? ""
         case .exporting:
