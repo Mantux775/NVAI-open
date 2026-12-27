@@ -1,38 +1,76 @@
 # MiniMax H3: long clips on 16 GB, tela vs. ComfyUI
 
-How long can a single MiniMax H3 clip be on a 16 GB graphics card, how long does it take, and what does the compute
-engine change? Measured with NVAI-open on an RTX 5060 Ti with a chase scene planned as one continuous shot without
-cuts, through tela and through ComfyUI.
+What is the fastest way to 1080p with MiniMax H3 on a 16 GB graphics card, how long can a single clip be, and does it
+matter whether tela or ComfyUI computes it? Measured with NVAI-open on an RTX 5060 Ti.
 
 > **License:** MiniMax H3 may be used in the EU, the UK, South Korea and the USA only with a separate license from
 > MiniMax, private use and its results included. Details in [MODELS.md](MODELS.md).
 
 ## In short
 
-- **In one pass** tela renders on 16 GB (budget 13.5 GiB) up to 328 frames (13.7 s) at 1344 × 768 and up to 175
-  frames (7.3 s) at 1920 × 1088. Beyond that it splits the clip into windows of 141 frames by itself.
-- **The picture jumps at window borders:** in the control run (15 s, 768p, one prompt for all windows) at 5.9 s, and
-  likewise at 10 s in 1080p with a separate prompt section per window; there the thief wears different clothes
-  afterwards. Sections per window (` || `) do not prevent the jump.
-- **ComfyUI renders in one pass, without a jump:** 10 s at 1080p with the turbo LoRA (8 steps) in 36:37 min, as long as
-  tela (36:14 min, 2 windows × 20 steps). For that it takes up to 44 GB of system RAM (commit 57 GB) and moves an
-  estimated 7 TB or so over PCIe; with 32 GB of RAM it is not possible.
-- **Image quality:** in the chase with wide shots the faces stayed small and soft, mostly 11 to 80 px wide and only in
-  medium-shot moments 83 to 230 px. Clean eyes need about 200 px. On top comes motion blur from running and the
-  handheld camera. For fast scenes with many small figures the quality on 16 GB is not sufficient; here MiniMax H3
-  suits calm close-ups.
-- The series therefore ended after 10 s; 15, 20 and 30 s with sections per window were not rendered.
+- **The fastest way to 1080p is two passes.** The first computes the shot at 1280 × 704, the second redraws it at
+  1920 × 1056 with NVIDIA's refiner. 5.2 s take **6:35 min instead of 12:32 min** in one native pass at 1920 × 1088, and
+  the native pass gave no better face. In NVAI-open this is
+  [Best picture](MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes); it needs a start image.
+- **Cut a longer scene into shots of about 5 s.** Two shots with Best picture give 10 s of film in about 13 min. A native
+  10 s clip at 1080p took 36 min, and with tela the picture jumped in the middle.
+- **The longest clip in one pass** with tela is 13.7 s at 1344 × 768 and 7.3 s at 1920 × 1088. Beyond that tela splits it
+  into windows, and at their borders the picture can jump.
+- **ComfyUI is as fast as tela once it uses the same techniques.** With Spark and a step cache ComfyUI 0.50 took 4:19 min
+  for 5.2 s at 1344 × 768, tela 5:06 min, both in INT8. NVAI-open installs ComfyUI 0.46, which took 8:52 min with its own
+  speed-ups.
+- **MiniMax H3 suits calm close-ups on 16 GB.** In a fast chase with wide shots the faces stayed small and soft, mostly 11
+  to 80 px wide. Clean eyes need about 200 px.
 
-## The scene
+## Which way to 1080p
 
-- A pickpocket snatches a handbag from a café table, a police officer on foot chases him. Text to video without a
-  start image, so only the video model computes. Seed 42, 24 fps, sound generated.
-- **10 s (243 frames)** in three versions: tela at 1344 × 768 (one pass), tela at 1920 × 1088 (2 windows) and ComfyUI
-  at 1920 × 1088 (one pass). For 1080p the camera is a little closer, the figures seen from the knees up.
-- **Control run 15 s (362 frames)** at 1344 × 768 with one prompt for the whole clip.
-- MiniMax H3 was trained on 5 to 15 s (124 to 362 frames). The prompts are at the bottom to fold out.
+| Way | Length | Time | Per second of film |
+|---|---|---|---|
+| **Two passes, 1280 × 704, then 1920 × 1056** (Best picture, tela INT8) | 5.2 s | **6:35 min** | **76 s** |
+| One pass at 1920 × 1088, tela NVFP4 | 5.2 s | 11:12 min | 130 s |
+| One pass at 1920 × 1088, tela INT8 | 5.2 s | 12:32 min | 146 s |
+| One pass at 1920 × 1088, ComfyUI 0.46 INT8 | 5.2 s | 20:07 min | 234 s |
+| Two windows at 1920 × 1088, tela NVFP4 | 10.1 s | 36:14 min | 215 s |
+| One pass at 1920 × 1088, ComfyUI 0.46 INT8, turbo LoRA with 8 steps | 10.1 s | 36:37 min | 217 s |
 
-## Windows and prompt sections
+If 768p is enough, one pass at 1344 × 768 with tela NVFP4 takes 4:26 min for 5.2 s, 11:16 min for 10.1 s and 25:18 min for
+15.1 s (four windows). All times are whole jobs, from the start to the finished file. The two passes started from an image,
+the native runs from text.
+
+- **Why two passes are faster:** all 20 steps run at the small size, and only two are left for the large one.
+- **In a real film** with 39 such clips one took 6:24 min (median, between 6:12 and 6:38 min).
+- **Choose first, then finish:** as a [draft](MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes) only the first
+  pass runs, about 5:00 min with its preview. The second one, about 2:40 min, you only spend on the takes you keep.
+- **It needs** a start image, an RTX 30, 40 or 50, 40 GB of system RAM or more and two extra files of 4.5 GB together.
+- **For a single shot longer than 5 s without a cut** use one pass at 1344 × 768, up to 13.7 s. Best picture is measured up
+  to 5.2 s.
+
+## tela and ComfyUI with the same techniques
+
+Two techniques save most of the time, and by now both programs have them. **Spark** computes only the most important part of
+the attention, here 20 %. A **step cache** predicts some of the steps instead of computing them.
+
+| 5.2 s at 1344 × 768, same start image and prompt, 20 steps | Time | Steps computed |
+|---|---|---|
+| ComfyUI 0.46.0 INT8, sol-attn + INT8 attention (what NVAI-open installs) | 8:52 min | 20 of 20 |
+| ComfyUI 0.50.0 INT8, Spark + INT8 attention | 7:05 min | 20 of 20 |
+| **ComfyUI 0.50.0 INT8, Spark + INT8 attention + Forecast Cache** | **4:19 min** | 11 of 20 |
+| tela 0.5.25 INT8, no speed-ups | 10:07 min | 20 of 20 |
+| **tela 0.5.25 INT8, Spark + LiteCa** | **5:06 min** | 12 of 20 |
+| tela 0.5.25 NVFP4, Spark + LiteCa | 4:26 min | 12 of 20 |
+
+- **Where the 47 s between the two bold rows come from:** tela computes the first four steps without Spark, 30 instead of
+  19 s each. ComfyUI's node uses it from the first step on.
+- **Picture:** equivalent in this scene, a woman walking toward the camera from far away. Her small face stays clean in both,
+  and there is no hatching. The cache hardly changed ComfyUI's clip (33 dB PSNR against the run without it).
+- **Settings in ComfyUI 0.50:** "Model Attention Backend" on comfy kitchen attention, then "Model Sparse Attention" on
+  spark-attn with keep_percent 20 from start to end, then "Forecast Cache" with its defaults (0.2, 0.15 to 0.9, max_skip 2).
+  Sampler res_multistep, shift 12/3, CFG 1.
+- **How sure is it?** One scene and one run per row. The times include loading the model, but not starting ComfyUI itself.
+- **In NVAI-open tela stays the preselection:** it computes the two passes above, and in the 10 s runs below it got by with
+  23 instead of 44 GB of system RAM. ComfyUI 0.50 ran in a separate copy; it isn't part of NVAI-open yet.
+
+## Clips longer than one pass
 
 If a clip does not fit into video memory in one pass ("single-pass needs ~23.3 GiB > 13.5 GiB VRAM budget" in the
 control run), tela renders in temporal windows. It picks the largest window that fits; here it was 42 latent time steps
@@ -52,7 +90,28 @@ the whole prompt. tela takes a separate section per window, separated by ` || ` 
 windows than sections the last one repeats). In the 1080p run every window had its own section; the second one still
 started a new shot. ComfyUI got the same content as one paragraph.
 
-## Test system
+At 5.9 s, where the second window starts, the picture jumped in the 15 s run at 768p and in the 10 s run at 1080p; there the
+thief wears different clothes afterwards. ComfyUI renders 10 s at 1080p in one pass, without a jump. For that it takes up to
+44 GB of system RAM (commit 57 GB) and moves an estimated 7 TB or so over PCIe; with 32 GB of RAM it is not possible.
+
+## The series with the chase
+
+The windows, the 10 s and the 15 s runs come from a chase planned as one continuous shot without cuts. After 10 s at 1080p the
+series ended: for fast scenes with many small figures the picture on 16 GB isn't good enough.
+
+<details>
+<summary>Scene, computer, software, times, memory and method</summary>
+
+### The scene
+
+- A pickpocket snatches a handbag from a café table, a police officer on foot chases him. Text to video without a
+  start image, so only the video model computes. Seed 42, 24 fps, sound generated.
+- **10 s (243 frames)** in three versions: tela at 1344 × 768 (one pass), tela at 1920 × 1088 (2 windows) and ComfyUI
+  at 1920 × 1088 (one pass). For 1080p the camera is a little closer, the figures seen from the knees up.
+- **Control run 15 s (362 frames)** at 1344 × 768 with one prompt for the whole clip.
+- MiniMax H3 was trained on 5 to 15 s (124 to 362 frames). The prompts are at the bottom to fold out.
+
+### Test system
 
 <!-- tabelle:system -->
 | | |
@@ -66,7 +125,7 @@ started a new shot. ComfyUI got the same content as one paragraph.
 | OS | Microsoft Windows 11 Pro (Build 26200) |
 <!-- /tabelle:system -->
 
-## Software and files on both sides
+### Software and files on both sides
 
 <!-- tabelle:software -->
 | | tela | ComfyUI |
@@ -88,7 +147,7 @@ started a new shot. ComfyUI got the same content as one paragraph.
 Before every run the video memory was emptied (`POST /api/backend/free`) and a GPU monitor that shows every process checked per process that nothing
 else was computing (allowed: the desktop and a browser below 10 % load).
 
-## Times
+### Times
 
 <!-- tabelle:zeiten -->
 | Length (frames), resolution | Engine | DiT | Accelerators | Result | Whole job | Engine | DiT | Text encoder | Decode | s per video second |
@@ -103,7 +162,7 @@ else was computing (allowed: the desktop and a browser below 10 % load).
 reports itself (DiT, text encoder, decode, other) or ComfyUI ("Prompt executed in"). The runs differ in more than the
 engine (steps, turbo LoRA, windows); the table "Software and files" above lists everything that was compared.
 
-## Memory, PCIe and disk
+### Memory, PCIe and disk
 
 <!-- tabelle:hardware -->
 | Run | VRAM peak | “shared” mean / peak | PCIe to GPU total | PCIe to GPU mean / peak | PCIe link under load | System RAM peak | Commit peak | Process private peak | Disk read | Power mean | Streamed blocks |
@@ -123,7 +182,7 @@ engine (steps, turbo LoRA, windows); the table "Software and files" above lists 
   private:** private memory of the computing process (tela or ComfyUI).
 - **Disk read** (psutil): bytes read by the computing process, including reads served from the Windows file cache.
 
-## How it was measured
+### How it was measured
 
 A script starts every run through the installation's REST interface (`POST /api/generate/video`) and records along:
 the GPU monitor (every second VRAM, "shared", load and power per process), `nvidia-smi dmon -s pucmt` (power,
@@ -132,14 +191,15 @@ commit. Step times are in tela's log (`<data>\tela.log`) or ComfyUI's (`<data>\c
 comparing the mean change from frame to frame with its moving median; faces are measured with YuNet like the Studio's
 check step.
 
+</details>
+
 ## Not measured
 
-- 15, 20 and 30 s with sections per window; tela's `--window-blend warmup` mode (smaller jumps at borders according to
-  tela; NVAI-open does not set it).
-- ComfyUI without the turbo LoRA (20 steps) at 1080p, a run without accelerators on both sides, tela with INT8 instead
-  of NVFP4.
-- ComfyUI 0.48 or later with Spark attention and other step caches (Spectrum, EasyCache).
-- Other cards (RTX 30/40, more than 16 GB), the Ref2VA path (reference images) and tela 0.5.26.
+- Best picture with clips longer than 5.2 s.
+- ComfyUI 0.50 with Spark and Forecast Cache at 1080p and with longer clips, and ComfyUI without any speed-ups.
+- 15, 20 and 30 s with prompt sections per window, and tela's `--window-blend warmup` (smaller jumps at the borders according
+  to tela; NVAI-open does not set it).
+- Other cards (RTX 30/40, more than 16 GB) and the version with reference images (Ref2VA).
 
 <details>
 <summary>Prompts of the runs</summary>

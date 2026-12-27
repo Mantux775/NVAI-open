@@ -76,7 +76,7 @@ Everything here runs on your own computer, and most of it has a [tutorial](docs/
 </tr>
 <tr><th colspan="3" align="left">The way you like it</th></tr>
 <tr>
-<td width="33%" valign="top"><a href="docs/CARDS.md"><img src="docs/images/feature-graphics-card.jpg" width="280" alt="A woman in a green hoodie next to her computer with green fans"></a><br><b><a href="docs/CARDS.md">Your graphics card</a></b><br>NVIDIA, AMD Radeon with ROCm, Intel Arc and older cards with Vulkan, and Macs. On RTX cards <a href="#tela-and-minimax-acceleration">tela</a> computes MiniMax H3 in about half the time.</td>
+<td width="33%" valign="top"><a href="docs/CARDS.md"><img src="docs/images/feature-graphics-card.jpg" width="280" alt="A woman in a green hoodie next to her computer with green fans"></a><br><b><a href="docs/CARDS.md">Your graphics card</a></b><br>NVIDIA, AMD Radeon with ROCm, Intel Arc and older cards with Vulkan, and Macs. On RTX cards <a href="#tela-and-minimax-acceleration">tela</a> speeds up MiniMax H3.</td>
 <td width="33%" valign="top"><a href="docs/tutorials/remote-gpu.md"><img src="docs/images/feature-remote-gpu.jpg" width="280" alt="The menu with the choice between this PC and a rented server"></a><br><b><a href="docs/tutorials/remote-gpu.md">Remote GPU</a></b><br>For a project your own card cannot manage, rent one by the hour. The app and your projects stay on your PC.</td>
 <td width="33%" valign="top"><a href="docs/tutorials/agent.md"><img src="docs/images/feature-agent.jpg" width="280" alt="A snowman with a red hat looks at a robin on his arm"></a><br><b><a href="docs/tutorials/agent.md">An AI agent at your side</a></b><br>Claude Code or another agent makes pictures, sounds or a whole little film for you.</td>
 </tr>
@@ -209,7 +209,7 @@ Older ones: [all releases](https://github.com/Mantux775/NVAI-open/releases)
 
 ## Tela and MiniMax acceleration
 
-MiniMax H3 makes picture and sound in one go. On NVIDIA RTX 30/40/50 NVAI-open computes it with [tela](https://github.com/sfumato-ai/tela) instead of ComfyUI: the same model and picture quality in about half the time. A clip of 5.2 s on an RTX 5060 Ti with 16 GB, loading included:
+MiniMax H3 makes picture and sound in one go. On NVIDIA RTX 30/40/50 NVAI-open computes it with [tela](https://github.com/sfumato-ai/tela) instead of ComfyUI: the same model and picture quality in about half the time of the built-in ComfyUI 0.46. A clip of 5.2 s on an RTX 5060 Ti with 16 GB, loading included:
 
 | Step | Size | Time | What for |
 |---|---|---|---|
@@ -228,7 +228,7 @@ MiniMax H3 makes picture and sound in one go. On NVIDIA RTX 30/40/50 NVAI-open c
 - **Best picture** needs two extra files (4.5 GB, "Download extras"). Once they are there, it is preselected with 40 GB of system RAM or more.
 - **Suits** speech and calm shots with faces of about 200 px and up. For lively scenes take LTX-2.5: 5 s in DFR at 1920 × 1088 from a start image in about 4 min, with more movement.
 - **Length on 16 GB:** a single pass makes up to 13.7 s at 768p or 7.3 s at 1080p without a jump; the best picture is measured up to 5.2 s.
-- **Where the speed comes from:** a single pass at 1344 × 768 takes 5:06 min with tela (INT8; 4:26 min with NVFP4 on RTX 50) and 8:52 min in ComfyUI (INT8, sparse and INT8 attention). tela saves time with Spark (sparse attention) and LiteCa (a step cache); without both it takes 10:07 min. RTX 30/40 are not measured yet.
+- **Where the speed comes from:** a single pass at 1344 × 768 takes 5:06 min with tela (INT8; 4:26 min with NVFP4 on RTX 50) and 8:52 min in ComfyUI 0.46 (INT8, sparse and INT8 attention). tela saves time with Spark (sparse attention) and LiteCa (a step cache); without both it takes 10:07 min. ComfyUI 0.50 has both techniques too and takes [4:19 min](docs/MINIMAX_LONG_CLIPS.md#tela-and-comfyui-with-the-same-techniques); it isn't part of NVAI-open yet. RTX 30/40 are not measured yet.
 
 </details>
 
@@ -382,7 +382,7 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 - **Green screen:** Generate → Green screen keys a person filmed in front of green and puts them into a generated scene. For the likeness, key the whole video: the real performance with its own sound, nothing generated on the person. A start image for LTX-2.5 with your recording as its sound gives lips that follow the line, but a face drawn anew. [Green screen](docs/GREENSCREEN.md)
 - **Video memory during long renders:** keep browser tabs that show or play many videos closed. The same 1080p clip took 164 s with the card free and 328 s while the browser held 3 to 5 GB. Since 1.9.2 the Studio and History show still pictures instead of video previews.
 - **Is the GPU free?** Before long video and Studio runs NVAI-open checks whether another program computes on the card (a game, a browser playing video, another AI tool) and asks before it starts. Close it first for full speed.
-- **MiniMax H3 with tela:** on NVIDIA RTX 30, 40 and 50 MiniMax H3 computes with tela (Auto): 5.2 s at 1344 × 768 in about 4.5 minutes with its NVFP4 version (recommended on RTX 50) instead of about 9 minutes in ComfyUI on an RTX 5060 Ti. It downloads about 600 MB once.
+- **MiniMax H3 with tela:** on NVIDIA RTX 30, 40 and 50 MiniMax H3 computes with tela (Auto): 5.2 s at 1344 × 768 in about 4.5 minutes with its NVFP4 version (recommended on RTX 50) instead of about 9 minutes in ComfyUI 0.46 on an RTX 5060 Ti. It downloads about 600 MB once.
 - **A start that stands still:** after the start image LTX-2.5 stands still for up to 1.2 s. The Studio generates 1.4 s more and starts the clip after that (project setting "Lead-in after the start image"); write the action as already going ("is singing", not "starts to").
 - **1080p directly, not upscaled:** for 1080p, generate at 1080p (LTX-2.5 renders it in two stages itself). "⤡ Upscale" (RelayVSR) is still there but not recommended: with fast motion it rounded and oversharpened edges and invented content.
 - **On a Radeon:** LTX-2.5 starts at 1280 × 704; 1080p has not run safely there yet, and Generate warns when you pick it.
@@ -658,7 +658,7 @@ Alles hier läuft auf deinem eigenen Rechner, und zum meisten gibt es ein [Tutor
 </tr>
 <tr><th colspan="3" align="left">So, wie du es magst</th></tr>
 <tr>
-<td width="33%" valign="top"><a href="docs/de/KARTEN.md"><img src="docs/images/feature-graphics-card.jpg" width="280" alt="Eine Frau im grünen Kapuzenpullover neben ihrem Rechner mit grünen Lüftern"></a><br><b><a href="docs/de/KARTEN.md">Deine Grafikkarte</a></b><br>NVIDIA, AMD Radeon mit ROCm, Intel Arc und ältere Karten mit Vulkan, dazu Macs. Auf RTX-Karten rechnet <a href="#tela-und-minimax-beschleunigung">tela</a> MiniMax H3 in rund der halben Zeit.</td>
+<td width="33%" valign="top"><a href="docs/de/KARTEN.md"><img src="docs/images/feature-graphics-card.jpg" width="280" alt="Eine Frau im grünen Kapuzenpullover neben ihrem Rechner mit grünen Lüftern"></a><br><b><a href="docs/de/KARTEN.md">Deine Grafikkarte</a></b><br>NVIDIA, AMD Radeon mit ROCm, Intel Arc und ältere Karten mit Vulkan, dazu Macs. Auf RTX-Karten rechnet <a href="#tela-und-minimax-beschleunigung">tela</a> MiniMax H3 schneller.</td>
 <td width="33%" valign="top"><a href="docs/de/tutorials/remote-gpu.md"><img src="docs/images/feature-remote-gpu-de.jpg" width="280" alt="Das Menü mit der Wahl zwischen diesem PC und einem gemieteten Server"></a><br><b><a href="docs/de/tutorials/remote-gpu.md">Remote-GPU</a></b><br>Für ein Projekt, das deine Karte nicht schafft, mietest du stundenweise eine. Die App und deine Projekte bleiben auf deinem PC.</td>
 <td width="33%" valign="top"><a href="docs/de/tutorials/ki-agent.md"><img src="docs/images/feature-agent.jpg" width="280" alt="Ein Schneemann mit roter Mütze schaut zu einem Rotkehlchen auf seinem Arm"></a><br><b><a href="docs/de/tutorials/ki-agent.md">Ein KI-Agent hilft dir</a></b><br>Claude Code oder ein anderer Agent macht Bilder, Klänge oder einen ganzen kleinen Film für dich.</td>
 </tr>
@@ -789,7 +789,7 @@ Dezember 2026: NVAI-open 1.12.4 für Windows und Mac ([Release-Notizen](https://
 
 ### Tela und MiniMax: Beschleunigung
 
-MiniMax H3 macht Bild und Ton in einem. Auf NVIDIA RTX 30/40/50 rechnet NVAI-open es mit [tela](https://github.com/sfumato-ai/tela) statt mit ComfyUI: dasselbe Modell in gleicher Bildqualität, in rund der halben Zeit. Ein Clip von 5,2 s auf einer RTX 5060 Ti mit 16 GB, samt Laden:
+MiniMax H3 macht Bild und Ton in einem. Auf NVIDIA RTX 30/40/50 rechnet NVAI-open es mit [tela](https://github.com/sfumato-ai/tela) statt mit ComfyUI: dasselbe Modell in gleicher Bildqualität, in rund der halben Zeit des eingebauten ComfyUI 0.46. Ein Clip von 5,2 s auf einer RTX 5060 Ti mit 16 GB, samt Laden:
 
 | Schritt | Größe | Zeit | Wofür |
 |---|---|---|---|
@@ -808,7 +808,7 @@ MiniMax H3 macht Bild und Ton in einem. Auf NVIDIA RTX 30/40/50 rechnet NVAI-ope
 - **„Bestes Bild“** braucht zwei Zusatzdateien (4,5 GB, „Zusätze laden“). Sind sie da, ist es ab 40 GB Arbeitsspeicher vorgewählt.
 - **Geeignet für** Sprache und ruhige Einstellungen mit Gesichtern ab rund 200 px. Für lebhafte Szenen LTX-2.5 nehmen: 5 s mit DFR in 1920 × 1088 aus einem Startbild in rund 4 min, mit mehr Bewegung.
 - **Länge auf 16 GB:** ein einzelner Durchgang schafft bis 13,7 s in 768p oder 7,3 s in 1080p ohne Sprung; „Bestes Bild“ ist bis 5,2 s gemessen.
-- **Woher das Tempo kommt:** Ein einzelner Durchgang in 1344 × 768 dauert mit tela 5:06 min (INT8; 4:26 min mit NVFP4 auf RTX 50), in ComfyUI 8:52 min (INT8, mit Sparse- und INT8-Attention). tela spart Zeit mit Spark (dünn besetzte Attention) und LiteCa (Zwischenspeicher für Schritte); ohne beide braucht es 10:07 min. RTX 30/40 sind noch nicht gemessen.
+- **Woher das Tempo kommt:** Ein einzelner Durchgang in 1344 × 768 dauert mit tela 5:06 min (INT8; 4:26 min mit NVFP4 auf RTX 50), in ComfyUI 0.46 8:52 min (INT8, mit Sparse- und INT8-Attention). tela spart Zeit mit Spark (dünn besetzte Attention) und LiteCa (Zwischenspeicher für Schritte); ohne beide braucht es 10:07 min. ComfyUI 0.50 hat beide Techniken auch und braucht [4:19 min](docs/de/MINIMAX_LANGE_CLIPS.md#tela-und-comfyui-mit-denselben-techniken); in NVAI-open ist es noch nicht enthalten. RTX 30/40 sind noch nicht gemessen.
 
 </details>
 
@@ -952,7 +952,7 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 - **Greenscreen:** Generieren → Greenscreen stellt eine vor Grün gefilmte Person frei und setzt sie in eine erzeugte Szene. Für die Ähnlichkeit das ganze Video freistellen: das echte Spiel mit seinem Ton, an der Person wird nichts erzeugt. Ein Startbild für LTX-2.5 mit deiner Aufnahme als Ton gibt Lippen, die dem Satz folgen, aber ein neu gezeichnetes Gesicht. [Greenscreen](docs/de/GREENSCREEN.md)
 - **Grafikspeicher bei langen Läufen:** Browser-Tabs schließen, die viele Videos zeigen oder abspielen. Derselbe 1080p-Clip brauchte bei freier Karte 164 s, 328 s, solange der Browser 3 bis 5 GB hielt. Studio und Verlauf zeigen seit 1.9.2 Standbilder statt Video-Vorschauen.
 - **Ist die GPU frei?** Vor langen Video- und Studio-Läufen prüft NVAI-open, ob ein anderes Programm auf der Karte rechnet (ein Spiel, ein Browser mit laufendem Video, ein anderes KI-Werkzeug), und fragt vor dem Start nach. Für volles Tempo das Programm vorher schließen.
-- **MiniMax H3 mit tela:** Auf NVIDIA RTX 30, 40 und 50 rechnet MiniMax H3 mit tela (Auto): 5,2 s in 1344 × 768 in rund 4,5 Minuten mit seiner NVFP4-Fassung (empfohlen auf RTX 50) statt rund 9 Minuten mit ComfyUI auf einer RTX 5060 Ti. Es lädt einmal rund 600 MB.
+- **MiniMax H3 mit tela:** Auf NVIDIA RTX 30, 40 und 50 rechnet MiniMax H3 mit tela (Auto): 5,2 s in 1344 × 768 in rund 4,5 Minuten mit seiner NVFP4-Fassung (empfohlen auf RTX 50) statt rund 9 Minuten mit ComfyUI 0.46 auf einer RTX 5060 Ti. Es lädt einmal rund 600 MB.
 - **Ein Anfang, der steht:** Nach dem Startbild steht LTX-2.5 bis 1,2 s. Das Studio erzeugt 1,4 s mehr und steigt im Schnitt danach ein (Projekteinstellung „Vorlauf nach dem Startbild“); die Handlung als schon laufend schreiben („is singing“, nicht „starts to“).
 - **1080p direkt, nicht hochskaliert:** für 1080p gleich in 1080p erzeugen (LTX-2.5 rechnet dafür selbst in zwei Stufen). „⤡ Hochskalieren“ (RelayVSR) gibt es weiter, empfohlen ist es nicht: bei schneller Bewegung rundete es Kanten, schärfte sie zu stark und erfand Inhalte.
 - **Auf einer Radeon:** LTX-2.5 startet mit 1280 × 704; 1080p lief dort noch nicht sicher durch, Generieren warnt bei dieser Wahl.
