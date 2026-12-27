@@ -6,6 +6,8 @@
 
 <p align="center">I vibe-coded it for my own projects, now it's yours too: free and open source (MIT), for NVIDIA, AMD Radeon, Intel Arc and Mac.</p>
 
+<p align="center">A 15-minute film costs about €4 of electricity here, and about $100 to $800 with the big online services: <a href="docs/COSTS.md"><b>What would it cost with others?</b></a></p>
+
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
 **Version 1.12.3 is here, for Windows and Mac:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. New: two computers can share one rented graphics card ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.3)).
@@ -452,6 +454,7 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 - [docs/CHARACTER_CARD_PHOTOS.md](docs/CHARACTER_CARD_PHOTOS.md): how to take the photos for a character card
 - [docs/tutorials/README.md](docs/tutorials/README.md): tutorials with short videos and many pictures, the best place to start
 - [docs/ANIMATED_FILM.md](docs/ANIMATED_FILM.md): from photos of people to a small animated film, step by step with screenshots
+- [docs/COSTS.md](docs/COSTS.md): what a 15-minute film costs here and with online services
 - [docs/REMOTE_GPU.md](docs/REMOTE_GPU.md): computing on a rented server, step by step with screenshots
 - [docs/TALKING_PHOTO.md](docs/TALKING_PHOTO.md): someone speaks your recording, step by step
 - [docs/SINGING.md](docs/SINGING.md): a song in your own voice, step by step
@@ -556,6 +559,8 @@ Das Update: das Studio für den Mac und neue lokale KI-Modelle, auf YouTube.<br>
 <p align="center">Was du machst, bleibt bei dir: keine Cloud, kein Abo, keine Credits. Es rechnet deine eigene Grafikkarte. Die Oberfläche fühlt sich vertraut an, wie ein Schnittprogramm, das du schon kennst: links das Material, in der Mitte die Vorschau, unten die Zeitleiste. Deine Figuren bleiben von Szene zu Szene erkennbar, und du siehst immer, wie lange ein Schritt dauert. Wenn du magst, übernimmt Claude Code oder ein anderer KI-Agent das Klicken für dich.</p>
 
 <p align="center">Ich habe es für meine eigenen Projekte „vibegecodet“, jetzt gehört es auch dir: kostenlos und Open Source (MIT), für NVIDIA, AMD Radeon, Intel Arc und Mac.</p>
+
+<p align="center">Ein 15-Minuten-Film kostet hier rund 4 € Strom, bei den großen Online-Diensten etwa 100 bis 800 $: <a href="docs/de/KOSTEN.md"><b>Was würde es bei anderen kosten?</b></a></p>
 
 ### Hallo
 
@@ -986,6 +991,7 @@ Der Code steht unter der [MIT-Lizenz](LICENSE): Jeder darf damit machen, was er 
 - [docs/de/CHARAKTERKARTE_FOTOS.md](docs/de/CHARAKTERKARTE_FOTOS.md): wie die Fotos für eine Charakterkarte gelingen
 - [docs/de/tutorials/README.md](docs/de/tutorials/README.md): Tutorials mit kurzen Videos und vielen Bildern, der beste Einstieg
 - [docs/de/TRICKFILM.md](docs/de/TRICKFILM.md): von Fotos zum kleinen Trickfilm, Schritt für Schritt mit Bildern
+- [docs/de/KOSTEN.md](docs/de/KOSTEN.md): was ein 15-Minuten-Film hier und bei Online-Diensten kostet
 - [docs/de/REMOTE_GPU.md](docs/de/REMOTE_GPU.md): auf einem gemieteten Server rechnen, Schritt für Schritt mit Bildern
 - [docs/de/SPRECHENDES_FOTO.md](docs/de/SPRECHENDES_FOTO.md): jemand spricht deine Aufnahme, Schritt für Schritt
 - [docs/de/GESANG.md](docs/de/GESANG.md): ein Lied mit deiner eigenen Stimme, Schritt für Schritt
