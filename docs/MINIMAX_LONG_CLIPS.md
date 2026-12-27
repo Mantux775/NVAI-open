@@ -8,17 +8,18 @@ matter whether tela or ComfyUI computes it? Measured with NVAI-open on an RTX 50
 
 ## In short
 
-- **The fastest way to 1080p is two passes.** The first computes the shot at 1280 × 704, the second redraws it at
-  1920 × 1056 with NVIDIA's refiner. 5.2 s take **6:35 min instead of 12:32 min** in one native pass at 1920 × 1088, and
-  the native pass gave no better face. In NVAI-open this is
+- **The fastest way to 1080p is two passes, and 1280 × 704 is the right first size.** The first pass computes the shot at
+  1280 × 704, the second redraws it at 1920 × 1056 with NVIDIA's refiner. 5.2 s take **6:35 min**; one native pass at
+  1920 × 1088 takes 11:12 min at best and gave no better face. A first pass at 1344 × 768 took 16 % longer and kept less of
+  the start image's fine detail. In NVAI-open this is
   [Best picture](MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes); it needs a start image.
 - **Cut a longer scene into shots of about 5 s.** Two shots with Best picture give 10 s of film in about 13 min. A native
   10 s clip at 1080p took 36 min, and with tela the picture jumped in the middle.
 - **The longest clip in one pass** with tela is 13.7 s at 1344 × 768 and 7.3 s at 1920 × 1088. Beyond that tela splits it
   into windows, and at their borders the picture can jump.
-- **ComfyUI is as fast as tela once it uses the same techniques.** With Spark and a step cache ComfyUI 0.50 took 4:19 min
-  for 5.2 s at 1344 × 768, tela 5:06 min, both in INT8. NVAI-open installs ComfyUI 0.46, which took 8:52 min with its own
-  speed-ups.
+- **ComfyUI is as fast as tela once it uses the same techniques.** With Spark and a step cache ComfyUI 0.50 took 11:22 min
+  for 5.2 s at 1920 × 1088 (tela 12:32 min) and 4:19 min at 1344 × 768 (tela 5:06 min), all in INT8. NVAI-open installs
+  ComfyUI 0.46, which took 20:07 and 8:52 min with its own speed-ups.
 - **MiniMax H3 suits calm close-ups on 16 GB.** In a fast chase with wide shots the faces stayed small and soft, mostly 11
   to 80 px wide. Clean eyes need about 200 px.
 
@@ -28,16 +29,20 @@ matter whether tela or ComfyUI computes it? Measured with NVAI-open on an RTX 50
 |---|---|---|---|
 | **Two passes, 1280 × 704, then 1920 × 1056** (Best picture, tela INT8) | 5.2 s | **6:35 min** | **76 s** |
 | One pass at 1920 × 1088, tela NVFP4 | 5.2 s | 11:12 min | 130 s |
+| One pass at 1920 × 1088, ComfyUI 0.50 INT8, Spark + Forecast Cache | 5.2 s | 11:22 min | 132 s |
 | One pass at 1920 × 1088, tela INT8 | 5.2 s | 12:32 min | 146 s |
 | One pass at 1920 × 1088, ComfyUI 0.46 INT8 | 5.2 s | 20:07 min | 234 s |
 | Two windows at 1920 × 1088, tela NVFP4 | 10.1 s | 36:14 min | 215 s |
 | One pass at 1920 × 1088, ComfyUI 0.46 INT8, turbo LoRA with 8 steps | 10.1 s | 36:37 min | 217 s |
 
 If 768p is enough, one pass at 1344 × 768 with tela NVFP4 takes 4:26 min for 5.2 s, 11:16 min for 10.1 s and 25:18 min for
-15.1 s (four windows). All times are whole jobs, from the start to the finished file. The two passes started from an image,
-the native runs from text.
+15.1 s (four windows). All times are whole jobs, from the start to the finished file. The two passes and the run with ComfyUI
+0.50 started from an image, the other native runs from text.
 
 - **Why two passes are faster:** all 20 steps run at the small size, and only two are left for the large one.
+- **Why 1280 × 704 and not 1344 × 768 for the first pass:** in two scenes 1344 × 768 took 7:25 instead of 6:22 min and kept
+  29 instead of 54 % and 23 instead of 34 % of the start image's finest detail. Rigid parts were out of place by up to 4 px
+  instead of 0.4 px. One reason: from 1280 × 704 the enlargement is exactly 1.5×, from 1344 × 768 to 1920 × 1088 it is uneven.
 - **In a real film** with 39 such clips one took 6:24 min (median, between 6:12 and 6:38 min).
 - **Choose first, then finish:** as a [draft](MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes) only the first
   pass runs, about 5:00 min with its preview. The second one, about 2:40 min, you only spend on the takes you keep.
@@ -63,6 +68,9 @@ the attention, here 20 %. A **step cache** predicts some of the steps instead of
   19 s each. ComfyUI's node uses it from the first step on.
 - **Picture:** equivalent in this scene, a woman walking toward the camera from far away. Her small face stays clean in both,
   and there is no hatching. The cache hardly changed ComfyUI's clip (33 dB PSNR against the run without it).
+- **At 1920 × 1088** ComfyUI 0.50 needed 11:22 min for 5.2 s with the same settings, in another scene, a calm close-up. The
+  cache predicted 8 of the 20 steps, a computed one took about 50 s. 15.3 GB of video memory and 34 GB of system RAM were in
+  use, nothing was swapped out, and the face stayed clean in every frame checked.
 - **Settings in ComfyUI 0.50:** "Model Attention Backend" on comfy kitchen attention, then "Model Sparse Attention" on
   spark-attn with keep_percent 20 from start to end, then "Forecast Cache" with its defaults (0.2, 0.15 to 0.9, max_skip 2).
   Sampler res_multistep, shift 12/3, CFG 1.
@@ -196,7 +204,7 @@ check step.
 ## Not measured
 
 - Best picture with clips longer than 5.2 s.
-- ComfyUI 0.50 with Spark and Forecast Cache at 1080p and with longer clips, and ComfyUI without any speed-ups.
+- ComfyUI 0.50 with Spark and Forecast Cache in clips longer than 5.2 s, and ComfyUI without any speed-ups.
 - 15, 20 and 30 s with prompt sections per window, and tela's `--window-blend warmup` (smaller jumps at the borders according
   to tela; NVAI-open does not set it).
 - Other cards (RTX 30/40, more than 16 GB) and the version with reference images (Ref2VA).
