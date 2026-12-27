@@ -8,18 +8,20 @@ werden, und ist es egal, ob tela oder ComfyUI rechnet? Gemessen mit NVAI-open au
 
 ## Kurz gesagt
 
-- **Am schnellsten zu 1080p geht es in zwei Durchgängen, und 1280 × 704 ist die richtige erste Größe.** Der erste rechnet
-  die Einstellung in 1280 × 704, der zweite zeichnet sie mit NVIDIAs Refiner in 1920 × 1056 nach. 5,2 s dauern **6:35 min**;
-  ein nativer Durchgang in 1920 × 1088 braucht im besten Fall 11:12 min und gab kein besseres Gesicht. Ein erster Durchgang
-  in 1344 × 768 dauerte 16 % länger, und von der feinen Zeichnung des Startbilds blieb weniger. In NVAI-open heißt das
+- **Empfohlen: zwei Durchgänge in ComfyUI 0.50.** Der erste rechnet die Einstellung in 1280 × 704, der zweite zeichnet sie
+  mit NVIDIAs Refiner in 1920 × 1056 nach. 5,2 s dauern **6:26 min** (tela 6:35 min); ein nativer Durchgang in 1920 × 1088
+  braucht im besten Fall 11:12 min und gab kein besseres Gesicht. In NVAI-open heißt das
   [Bestes Bild](MINIMAX_QUALITAET.md#bestes-bild-startbild-und-zwei-durchgänge); es braucht ein Startbild.
-- **Eine längere Szene in Einstellungen von rund 5 s teilen.** Zwei Einstellungen mit „Bestes Bild“ geben 10 s Film in rund
-  13 min. Ein nativer Clip von 10 s in 1080p dauerte 36 min, und mit tela sprang mittendrin das Bild.
+- **10 s am Stück:** Auf demselben Weg dauern 10,1 s **13:39 min**, ohne Schnitt und ohne Sprung. Vorher brauchte ein Clip von
+  10 s in 1080p 36 min, und mit tela sprang mittendrin das Bild.
+- **ComfyUI 0.50 ist für MiniMax H3 klar besser als 0.46**, denn es kann Spark und einen Schritt-Cache nutzen: 11:22 statt
+  20:07 min für einen nativen Durchgang. Bei Bildern ändert es nichts ([Vergleich](#comfyui-050-gegen-046)).
+- **In NVAI-open:** Bis Version 1.12.4 installiert es ComfyUI 0.46 und rechnet MiniMax H3 mit tela; spätere Versionen nehmen
+  ComfyUI 0.50.
+- **1280 × 704 ist die richtige erste Größe.** Ein erster Durchgang in 1344 × 768 dauerte 16 % länger, und von der feinen
+  Zeichnung des Startbilds blieb weniger.
 - **Der längste Clip am Stück** ist mit tela 13,7 s in 1344 × 768 und 7,3 s in 1920 × 1088. Darüber teilt tela ihn in
-  Fenster, und an deren Grenzen kann das Bild springen.
-- **ComfyUI ist so schnell wie tela, sobald es dieselben Techniken nutzt.** Mit Spark und einem Schritt-Cache brauchte
-  ComfyUI 0.50 für die zwei Durchgänge 6:26 min (tela 6:35 min) und für einen nativen Durchgang in 1920 × 1088 11:22 min
-  (tela 12:32 min), alles in INT8. NVAI-open installiert ComfyUI 0.46, das für den nativen Durchgang 20:07 min braucht.
+  Fenster, und an deren Grenzen kann das Bild springen. ComfyUI kennt keine Fenster; in 1920 × 1056 ist es bis 10,1 s gemessen.
 - **MiniMax H3 eignet sich auf 16 GB für ruhige Nahaufnahmen.** In einer schnellen Verfolgung mit Totalen blieben die
   Gesichter klein und weich, meist 11 bis 80 px breit. Saubere Augen brauchen rund 200 px.
 
@@ -27,8 +29,9 @@ werden, und ist es egal, ob tela oder ComfyUI rechnet? Gemessen mit NVAI-open au
 
 | Weg | Länge | Zeit | je Sekunde Film |
 |---|---|---|---|
-| **Zwei Durchgänge, 1280 × 704, dann 1920 × 1056** (Bestes Bild, tela INT8) | 5,2 s | **6:35 min** | **76 s** |
-| Dieselben zwei Durchgänge in ComfyUI 0.50 INT8, Spark + Forecast Cache | 5,2 s | 6:26 min | 75 s |
+| **Zwei Durchgänge, 1280 × 704, dann 1920 × 1056** (Bestes Bild), ComfyUI 0.50 INT8, Spark + Forecast Cache | 5,2 s | **6:26 min** | **75 s** |
+| **Dasselbe, 10,1 s am Stück** | 10,1 s | **13:39 min** | **81 s** |
+| Dieselben zwei Durchgänge mit tela INT8 | 5,2 s | 6:35 min | 76 s |
 | Ein Durchgang in 1920 × 1088, tela NVFP4 | 5,2 s | 11:12 min | 130 s |
 | Ein Durchgang in 1920 × 1088, ComfyUI 0.50 INT8, Spark + Forecast Cache | 5,2 s | 11:22 min | 132 s |
 | Ein Durchgang in 1920 × 1088, tela INT8 | 5,2 s | 12:32 min | 146 s |
@@ -48,12 +51,14 @@ mit Text.
   1920 × 1088 ist sie ungleich.
 - **In einem echten Film** mit 39 solchen Clips dauerte einer 6:24 min (Median, zwischen 6:12 und 6:38 min).
 - **Erst aussuchen, dann fertig rechnen:** Als [Entwurf](MINIMAX_QUALITAET.md#bestes-bild-startbild-und-zwei-durchgänge)
-  läuft nur der erste Durchgang, samt Vorschau rund 5:00 min. Den zweiten, rund 2:40 min, bekommen nur die Takes, die
-  bleiben.
+  läuft nur der erste Durchgang, in ComfyUI 0.50 samt Vorschau und Start von ComfyUI 4:32 min. Den zweiten, 3:17 min, bekommen
+  nur die Takes, die bleiben. Heraus kommt genau der Clip, den es auch am Stück gibt: Alle 16 verglichenen Bilder waren
+  gleich. Mit tela sind es rund 5:00 und 2:40 min.
 - **Nötig sind** ein Startbild, eine RTX 30, 40 oder 50, ab 40 GB Arbeitsspeicher und zwei Zusatzdateien von zusammen
   4,5 GB.
-- **Für eine einzelne Einstellung ohne Schnitt über 5 s** ein Durchgang in 1344 × 768, bis 13,7 s. „Bestes Bild“ ist bis
-  5,2 s gemessen.
+- **Für eine einzelne Einstellung ohne Schnitt über 5 s:** „Bestes Bild“ bis 10,1 s in ComfyUI 0.50. Belegt waren dabei 44 GB
+  Arbeitsspeicher (55 GB samt Auslagerungsdatei) und 15,5 GB Grafikspeicher. Eine längere Szene besser in mehrere
+  Einstellungen schneiden.
 
 ## tela und ComfyUI mit denselben Techniken
 
@@ -62,7 +67,7 @@ der Attention, hier 20 %. Ein **Schritt-Cache** sagt einen Teil der Schritte vor
 
 | 5,2 s in 1344 × 768, gleiches Startbild und gleicher Prompt, 20 Schritte | Zeit | gerechnete Schritte |
 |---|---|---|
-| ComfyUI 0.46.0 INT8, sol-attn + INT8-Attention (installiert NVAI-open) | 8:52 min | 20 von 20 |
+| ComfyUI 0.46.0 INT8, sol-attn + INT8-Attention (installiert NVAI-open bis 1.12.4) | 8:52 min | 20 von 20 |
 | ComfyUI 0.50.0 INT8, Spark + INT8-Attention | 7:05 min | 20 von 20 |
 | **ComfyUI 0.50.0 INT8, Spark + INT8-Attention + Forecast Cache** | **4:19 min** | 11 von 20 |
 | tela 0.5.25 INT8, ohne Beschleuniger | 10:07 min | 20 von 20 |
@@ -76,17 +81,39 @@ der Attention, hier 20 %. Ein **Schritt-Cache** sagt einen Teil der Schritte vor
 - **In 1920 × 1088** brauchte ComfyUI 0.50 mit denselben Einstellungen 11:22 min für 5,2 s, in einer anderen Szene, einer
   ruhigen Nahaufnahme. Der Cache sagte 8 der 20 Schritte voraus, ein gerechneter dauerte rund 50 s. Belegt waren 15,3 GB
   Grafikspeicher und 34 GB Arbeitsspeicher, ausgelagert wurde nichts, und das Gesicht blieb in jedem geprüften Bild sauber.
-- **Die zwei Durchgänge gehen auch in ComfyUI 0.50:** 6:26 min für 5,2 s, davon 2:55 min für die 20 Schritte des ersten
+- **Die zwei Durchgänge in ComfyUI 0.50:** 6:26 min für 5,2 s, davon 2:55 min für die 20 Schritte des ersten
   Durchgangs. Dazwischen vergrößert der Latent-Hochskalierer auf das 1,5-Fache; der zweite Durchgang rechnet mit der
-  Refiner-LoRA (Stärke 0,8) zwei Euler-Schritte ab Rauschstärke 0,6 und 0,4. Belegt waren 37 GB Arbeitsspeicher. NVAI-open
-  rechnet sie weiter mit tela.
+  Refiner-LoRA (Stärke 0,8) zwei Euler-Schritte ab Rauschstärke 0,6 und 0,4. Belegt waren 37 GB Arbeitsspeicher. Bei 10,1 s
+  dauerte der erste Durchgang rund 6 min und jeder der zwei Schritte des zweiten 2:22 min. Der Clip hat kein schwarzes Bild und
+  keinen Sprung, und die Lippen passen bis zum Schluss.
 - **Einstellungen in ComfyUI 0.50:** „Model Attention Backend“ auf comfy kitchen attention, danach „Model Sparse Attention“
   auf spark-attn mit keep_percent 20 von Anfang bis Ende, danach „Forecast Cache“ mit seinen Vorgaben (0.2, 0.15 bis 0.9,
   max_skip 2). Sampler res_multistep, Shift 12/3, CFG 1.
 - **Wie sicher ist das?** Eine Szene und ein Lauf je Zeile. Die Zeiten enthalten das Laden des Modells, aber nicht den Start
   von ComfyUI selbst.
-- **In NVAI-open bleibt tela vorgewählt:** Es rechnet die zwei Durchgänge oben und kam in den 10-s-Läufen unten mit 23 statt
-  44 GB Arbeitsspeicher aus. ComfyUI 0.50 lief in einer eigenen Kopie; in NVAI-open ist es noch nicht enthalten.
+- **Was NVAI-open nach 1.12.4 von selbst nimmt:** ComfyUI auf einer RTX 50 mit mindestens 40 GB Arbeitsspeicher.
+  Auf einer RTX 30 oder 40 und mit weniger Speicher bleibt es bei tela, das in den 10-s-Läufen unten mit 23 statt 44 GB
+  auskam. Ein weiterer Grund ist eine Meldung über [schwarze Bilder mit INT8-Modellen](https://github.com/Comfy-Org/ComfyUI/issues/18121)
+  in ComfyUI auf einer RTX 4070 Ti SUPER, die auch mit 0.50 noch offen ist. Auf der RTX 5060 Ti war in 21 Clips und
+  11 Einzelbildern keines schwarz. Den Rechenweg kannst du unter Modelle → Deine Hardware selbst wählen.
+
+### ComfyUI 0.50 gegen 0.46
+
+| | ComfyUI 0.46 | ComfyUI 0.50 |
+|---|---|---|
+| MiniMax H3, 5,2 s nativ in 1920 × 1088, INT8 | 20:07 min | **11:22 min** |
+| MiniMax H3, 5,2 s in zwei Durchgängen in 1920 × 1056 | nicht eingebaut (tela 6:35 min) | **6:26 min** |
+| MiniMax H3, 10,1 s am Stück in 1080p | 36:37 min, Turbo-LoRA mit 8 Schritten | **13:39 min**, zwei Durchgänge, alle Schritte |
+| Krea 2, Qwen-Image-2512, FLUX 3, MOSS-Image | | gleiche Zeit, gleiche Bilder |
+| LTX-2.5, 5 s in 1920 × 1088 aus einem Startbild | | ohne Spark gleiche Zeit und gleiche Bilder (3:26 min in Standardqualität, 4:09 min mit mehr Detail); mit Spark 3:12 und **3:37 min**, das Bild in der einen gemessenen Szene gleichwertig. Der Forecast Cache bringt bei den wenigen Schritten nichts |
+| Schwarze Bilder mit INT8-Modellen (Meldung oben) | offen | weiter offen, hier nie gesehen |
+
+Beide auf der RTX 5060 Ti mit PyTorch 2.14.1 + cu130. Alles andere, was NVAI-open in ComfyUI rechnet, lief mit 0.50 ohne
+Fehler, in 22 kurzen Tests und vier weiteren mit MiniMax H3.
+
+**Radeon mit ROCm:** nicht gemessen. Der Forecast Cache ist reines PyTorch, sollte also auch dort Schritte sparen, und
+NVAI-open nach 1.12.4 schaltet ihn ein. Für Spark bringt ComfyUI 0.50 Kernel ab RDNA 3 mit (RX 7000 und RX 9000); NVAI-open bietet Spark
+und „Bestes Bild“ bisher nur auf NVIDIA an.
 
 ## Clips, die nicht am Stück passen
 
@@ -111,7 +138,8 @@ das zweite begann trotzdem eine neue Einstellung. ComfyUI bekam denselben Inhalt
 
 Bei 5,9 s, wo das zweite Fenster beginnt, sprang das Bild im 15-s-Lauf in 768p und im 10-s-Lauf in 1080p; dort trägt der Dieb
 danach andere Kleidung. ComfyUI rechnet 10 s in 1080p am Stück und ohne Sprung. Dafür belegt es bis 44 GB Arbeitsspeicher
-(Commit 57 GB) und schiebt geschätzt rund 7 TB über PCIe; mit 32 GB Arbeitsspeicher ist das nicht machbar.
+(Commit 57 GB) und schob in diesem nativen Lauf geschätzt rund 7 TB über PCIe; mit 32 GB Arbeitsspeicher ist das nicht
+machbar.
 
 ## Die Messreihe mit der Verfolgung
 
@@ -215,8 +243,8 @@ gleitenden Median; Gesichter misst YuNet wie der Prüfschritt des Studios.
 
 ## Nicht gemessen
 
-- „Bestes Bild“ mit Clips über 5,2 s.
-- ComfyUI 0.50 mit Spark und Forecast Cache bei Clips über 5,2 s, dazu ComfyUI ganz ohne Beschleuniger.
+- „Bestes Bild“ mit Clips über 10,1 s, und 10,1 s in einer lebhaften Szene (gemessen ist eine ruhige Nahaufnahme).
+- ComfyUI ganz ohne Beschleuniger.
 - 15, 20 und 30 s mit Abschnitten je Fenster, dazu telas `--window-blend warmup` (laut tela kleinere Sprünge an den Grenzen;
   NVAI-open setzt es nicht).
 - Andere Karten (RTX 30/40, mehr als 16 GB) und die Fassung mit Referenzbildern (Ref2VA).

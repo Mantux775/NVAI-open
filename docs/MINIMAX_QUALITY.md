@@ -18,28 +18,30 @@ at 1280 × 704, the second redraws the enlarged result at 1920 × 1056 with NVID
 start image the model has to invent the face, and none of the other settings on this page changed the picture visibly.
 
 **In NVAI-open** (since 1.9.15) this is the preselection of MiniMax H3 FL2VA on an NVIDIA RTX 30, 40 or 50 with 40 GB of
-system RAM or more, once its two extra files are there (4.5 GB; the download button is next to the model):
+system RAM or more, once its two extra files are there (4.5 GB; the download button is next to the model). Up to 1.12.4 tela
+computes it, later versions use **[ComfyUI 0.50](MINIMAX_LONG_CLIPS.md#comfyui-050-against-046)** on an RTX 50, the recommended
+way now: the same picture quality, 5.2 s in 6:26 min and up to 10.1 s in one piece.
 
 | Step | Where |
 |---|---|
 | **Best picture**, two passes | Generate: Quality → Best picture · Studio: the switch on the scene, or “Best quality” for the whole project · MCP and REST: `quality="refine"` |
-| **Draft**, only the first pass (since 1.10.0) | Generate: “Draft first” · Studio: quality “Draft” · MCP and REST: `draft=true` with `quality="refine"`. Shown at 1920 × 1056 after about 5:00 min: motion, lips and sound are final, the picture is soft |
-| **⇧ Final** from the draft | “⇧ Final” under the draft · MCP `finalize_video` · `POST /api/video/finalize`. Adds the second pass in about 2:40 min: exactly this clip, sharp |
-| **One pass** at 1344 × 768 | Quality → One pass · `width=1344, height=768`; without the two extra files, and for clips up to 13.7 s |
+| **Draft**, only the first pass (since 1.10.0) | Generate: “Draft first” · Studio: quality “Draft” · MCP and REST: `draft=true` with `quality="refine"`. Shown at 1920 × 1056 after about 4:30 min in ComfyUI 0.50 (tela 5:00 min): motion, lips and sound are final, the picture is soft |
+| **⇧ Final** from the draft | “⇧ Final” under the draft · MCP `finalize_video` · `POST /api/video/finalize`. Adds the second pass in about 3:15 min in ComfyUI 0.50 (tela 2:40 min): exactly this clip, sharp. Works with drafts from either program |
+| **One pass** at 1344 × 768 | Quality → One pass · `width=1344, height=768`; without the two extra files; with tela also for single clips up to 13.7 s |
 | **Finalize**, for the clip you keep | “Finalize” under the clip, in the History and on the Studio scene · MCP `finalize_video` · `POST /api/video/finalize` |
 
 | Second pass at 1920 × 1056 | Time for 5.2 s | Picture |
 |---|---|---|
-| **Refiner, gentle (recommended):** LoRA at 0.8, start 0.6, 2 steps | **6:35 min** (4:14 + 2:21) | beard, pores, teeth and fabric finer than with the turbo LoRA, pink and greenish patches on beard and clothing gone; lips and blinks as in the first pass |
+| **Refiner, gentle (recommended):** LoRA at 0.8, start 0.6, 2 steps | **6:26 min** in ComfyUI 0.50, 6:35 min with tela (4:14 + 2:21) | beard, pores, teeth and fabric finer than with the turbo LoRA, pink and greenish patches on beard and clothing gone; lips and blinks as in the first pass |
 | The same with 3 steps | 7:58 min | no visible difference |
 | **Refiner as released:** LoRA at 1.0, start 0.91, 3 steps | 8:02 min | the sharpest, but it redraws the face: a singing mouth stays half closed and a blink disappears; for shots in which nobody speaks or sings |
-| **Finalize:** as released, with mouth and eyes from the gentle version | about 4:20 min on top of a finished clip | skin, hair, fabric and background as released; lips and blinks are back, mouth, beard and eyes only as sharp as in the gentle version |
+| **Finalize:** as released, with mouth and eyes from the gentle version | about 4:20 min on top of a finished clip, 4:45 min in ComfyUI 0.50 | skin, hair, fabric and background as released; lips and blinks are back, mouth, beard and eyes only as sharp as in the gentle version |
 | Turbo LoRA at 1.0, start 0.84, 4 steps | 8:39 min | finer than one step, not sharper than the gentle refiner |
 | Turbo LoRA at 1.0, `--steps 4 --denoise 0.3` (one step, see below) | 6:24 min | softer |
 | For comparison: LTX-2.5 DFR at 1920 × 1088, same start image | 6:45 min (about 4:00 min since 1.10.0) | more movement and expression; the mouth distorts in places while singing |
 | For comparison: MiniMax H3 at 1920 × 1088 in one pass, no start image | 12:32 min | no better face |
 
-RTX 5060 Ti, 124 frames, from the start to the finished file including loading. The first three full times and the one with
+RTX 5060 Ti, 124 frames, from the start to the finished file including loading, with tela unless noted. The first three full times and the one with
 4 steps are the mean of two shots, a calm close-up and a person singing; the others are the close-up alone.
 
 ![The same face at the same moment: one pass at 1344 × 768 and the best picture at 1920 × 1056](images/minimax-best-picture.jpg)
@@ -47,7 +49,7 @@ RTX 5060 Ti, 124 frames, from the start to the finished file including loading. 
 - **Start image:** a still with a large face (Krea 2 Turbo at 1920 × 1088, about 40 s). The prompt in MiniMax's format
   begins with the fixed line for a start image: `For the target video, at 0.00 seconds into the target video,
   <Picture 1> (from [Shot 1]) is fully referenced.`
-- **Length:** 5.2 s (124 frames) or more. MiniMax H3 was trained on 124 to 362 frames; the 2.3 s clips further down
+- **Length:** 5.2 s (124 frames) or more, in ComfyUI 0.50 measured up to 10.1 s in one piece (13:39 min). MiniMax H3 was trained on 124 to 362 frames; the 2.3 s clips further down
   are shorter than that.
 - **“Denoise” means something else in tela than in ComfyUI.** tela cuts the schedule off at that value: with `--steps 4`
   and shift 12 the steps start at 1.0, 0.973, 0.923 and 0.8, so `--denoise 0.3` leaves a single step. ComfyUI's
@@ -63,14 +65,15 @@ RTX 5060 Ti, 124 frames, from the start to the finished file including loading. 
 - **Sound:** the first pass makes it, the second keeps it bit for bit (`--audio forced`).
 - **Without a start image no visible gain** from two passes alone, more steps in the second pass, a fine-tuned
   checkpoint (Singularity v1.3: harder light), the turbo LoRA (only faster) or a self-refining sampler (softer, paler).
-- **Peak load:** 15.3 GB of graphics memory including the desktop, 32 GB of system RAM, 343 GB over PCIe.
+- **Peak load:** 15.3 GB of graphics memory including the desktop, 32 GB of system RAM, 343 GB over PCIe with tela. ComfyUI
+  0.50 took 37 GB of system RAM for 5.2 s and 44 GB for 10.1 s.
 - **Files:** the latent upscaler `minimax_h3_latent_upscaler_3d_conv_v1_bf16` (LBH-123-AI, Apache-2.0) in
   `latent_upscale_models/`; the refiner `open_h3_regenerate_2k_r256pp_bf16` (3.8 GB) in `loras/`, a
   [smaller version](https://huggingface.co/sandpies/ComfyUI-H3-Video-Upsampler) of NVIDIA's
   [Open-H3-Regenerate-2K](https://huggingface.co/Efficient-Large-Model/Open-H3-Regenerate-2K).
 - **License of the refiner:** MiniMax H3 Community License. NVIDIA merged two more LoRAs into it (LightX2V Turbo and LMS
   Sharp) that follow licenses of their own; check them before commercial use.
-- **Limits:** measured up to 5.2 s, at 16:9 and with INT8 in both passes. Portrait (1056 × 1920) works,
+- **Limits:** measured up to 5.2 s with tela and 10.1 s in ComfyUI 0.50, at 16:9 and with INT8 in both passes. Portrait (1056 × 1920) works,
   Finalize included, but was only tried with a 2.3 s clip. Other formats keep about 2 megapixels in their own aspect ratio,
   unmeasured. With less than 40 GB of system RAM one pass stays preselected.
 
@@ -167,11 +170,12 @@ writing the prompt itself after this section, because it knows what the scene is
   background), CFG 4.5 (no effect, the weights are CFG-distilled).
 - **fp16 VAE:** With identical latents (T2, T3) the INT8 and FP16 decoders are 44 dB PSNR apart, no visible
   difference; decoding 33 instead of 12 s.
-- **ComfyUI instead of tela:** same file, same picture level, 6:55 against 4:14 min (C1, T2).
+- **ComfyUI 0.46 instead of tela:** same file, same picture level, 6:55 against 4:14 min (C1, T2). ComfyUI 0.50 is as fast as
+  tela ([comparison](MINIMAX_LONG_CLIPS.md#tela-and-comfyui-with-the-same-techniques)).
 - **Full model (33B parameters) in ComfyUI:** 6:55 min against 6:55 min with the pruned version (C2 against C1); sharpness 30.8 against 28.2, face sharpness 52 against 54: almost the same scene, no visible gain. It moves three times as much over PCIe (979 instead of 329 GB) and needs about 10 GB more system RAM. tela turns the full model into the pruned form on load anyway (AdaLN at rank 8).
-- **Recommendation on 16 GB:** tela with Spark and LiteCa, res_multistep 20, shift 12/3, CFG 1, prompt in the MiniMax
-  format; NVFP4 on RTX 50 (3:28 min for 2.3 s at 1080p), otherwise INT8 (4:14 min). Keep
-  faces large (about 200 px and up), avoid fast motion.
+- **Recommendation on 16 GB:** a start image and [two passes](#best-picture-start-image-and-two-passes), in ComfyUI 0.50 with
+  Spark and the Forecast Cache or in tela with Spark and LiteCa; res_multistep 20, shift 12/3, CFG 1, prompt in the MiniMax
+  format. Keep faces large (about 200 px and up), avoid fast motion.
 <!-- /kurz -->
 
 ## Results at a glance
@@ -199,7 +203,8 @@ differences therefore say little; the face sheets below show what can be seen.
 | full model (33B, ComfyUI) | unpruned AdaLN layers | 34 GB, three times the PCIe traffic, +10 GB system RAM, no visible gain |
 | native 1080p instead of 768p | more detail in skin, eyes, background | +127 % time |
 | latent upscaler 960 → 1080p (C) | fast: 5:55 min for 5.2 s | about 30 % softer than native (A) |
-| ComfyUI instead of tela | renders long clips in one pass without window jumps | slower: 6:55 against 4:14 min (C1, T2), 20:07 against 11:12 min (A, F) |
+| ComfyUI 0.46 instead of tela | renders long clips in one pass without window jumps | slower: 6:55 against 4:14 min (C1, T2), 20:07 against 11:12 min (A, F) |
+| **ComfyUI 0.50** | as fast as tela, 10.1 s in one piece without window jumps | 37 to 44 GB of system RAM |
 <!-- /procontra -->
 
 ## Face sheets
@@ -363,24 +368,24 @@ on other cards `estimate()` gives the time.
 
 | Task | Use | Notes |
 |---|---|---|
-| Best picture, a calm shot with a face, 5 s | a start image with a large face + `generate_video(model_id="minimax-h3-fl2va-int8", image_asset_id=…)`; `quality="refine"` is preselected where `features.refine` is true ([Best picture](#best-picture-start-image-and-two-passes)) | 5.2 s at 1920 × 1056 in 6:35 min; `features.missing.refine`: offer the user the two extra files (4.5 GB) |
-| The take the user approved | `finalize_video(asset_id)` | about 4:20 min for 5.2 s: finer skin, hair and fabric, same motion, lips and sound; the clip stays |
+| Best picture, a calm shot with a face, 5 s | a start image with a large face + `generate_video(model_id="minimax-h3-fl2va-int8", image_asset_id=…)`; `quality="refine"` is preselected where `features.refine` is true ([Best picture](#best-picture-start-image-and-two-passes)) | 5.2 s at 1920 × 1056 in about 6:30 min, 10.1 s in one piece in 13:39 min (ComfyUI 0.50); `features.missing.refine`: offer the user the two extra files (4.5 GB) |
+| The take the user approved | `finalize_video(asset_id)` | about 4:45 min for 5.2 s (tela 4:20 min): finer skin, hair and fabric, same motion, lips and sound; the clip stays |
 | Lively shot: shouting, big gestures, a shaking car | LTX-2.5 DFR from the start image | MiniMax moved head, body and face 21 to 47 % as much in six shots |
 | Calm close-up with speech, without the two extra files | MiniMax H3 FL2VA at 1920 × 1088 in one pass, `quality="standard"` | face about 200 px wide or more (medium close-up or closer); 2.3 s in 3:28 min (NVFP4) or 4:14 min (INT8) |
-| Several takes to choose from, then the best one sharp | `draft=True`, then `finalize_video` for the chosen one | 5.2 s: about 5:00 min each, then about 2:40 min |
-| Up to 13.7 s in one pass | MiniMax H3 at 1344 × 768 | 2.3 s in 1:32 min |
+| Several takes to choose from, then the best one sharp | `draft=True`, then `finalize_video` for the chosen one | 5.2 s: about 4:30 min each, then about 3:15 min (tela 5:00 and 2:40 min) |
+| Up to 10.1 s in one piece | the same with `quality="refine"` in ComfyUI 0.50 | 13:39 min, 44 GB of system RAM; `features.draft_final.final_max_frames` names the limit |
 | Two speakers in the picture | MiniMax H3, speakers `(S1)` and `(S2)` | not measured |
 | Wide shot with small faces, chase | not MiniMax on 16 GB | below about 150 px head height the eyes go wrong with every model; plan closer, cut into shots |
 | Fast body motion (dance, sport) | Wan 2.2 A14B, see `guide("best")` | MiniMax smears fast turns |
-| One shot longer than 7.3 s (1080p) or 13.7 s (768p) | cuts instead of one long shot | beyond that tela renders in windows and the picture jumps at 5.9 s ([long clips](MINIMAX_LONG_CLIPS.md)) |
+| One shot longer than 10.1 s (ComfyUI 0.50) or 7.3 s (tela) at 1080p | cuts instead of one long shot | beyond that ComfyUI is not measured, and tela renders in windows with a jump at 5.9 s ([long clips](MINIMAX_LONG_CLIPS.md)) |
 
 **Settings: keep NVAI-open's preselection.**
 
 | Item | Use | Measured |
 |---|---|---|
-| Engine | tela (Auto) | same picture as ComfyUI, 1.6 times faster |
+| Engine | Auto: ComfyUI 0.50 on an RTX 50, otherwise tela | same picture and about the same time; ComfyUI 0.46 was 1.6 times slower |
 | DiT | NVFP4 on RTX 50, otherwise INT8 | no consistent quality difference |
-| Accelerators | Spark + LiteCa | without them twice the time, nothing visible |
+| Accelerators | Spark + step cache (ComfyUI: Forecast Cache, tela: LiteCa) | without them twice the time, nothing visible |
 | Sampler | res_multistep, 20 steps, shift 12/3, CFG 1 | euler 32 / shift 6/3: three times the time, softer; CFG above 1 has no effect |
 | VAE decoder | INT8 (default) | FP16: same picture, +21 s |
 | Model file | pruned (default) | full model: same picture, three times the PCIe traffic, +10 GB system RAM |
@@ -411,7 +416,7 @@ fast turns, eyes and hands; if a face is misshapen, plan closer instead of turni
 <!-- nicht -->
 - BF16 DiT weights (40 or 66 GB) and the text encoder in INT8 (27 GB) instead of NVFP4-AWQ.
 - tela's `--facefix` (face re-rendered at a higher resolution) and MiniMax's 2K pass (only through their API).
-- The refiner on shots without a face, on clips longer than 5.2 s, in other formats than 16:9 and with NVFP4 in the first
+- The refiner on shots without a face, on clips longer than 10.1 s, in other formats than 16:9 and with NVFP4 in the first
   pass.
 - Livelier prompts for action shots, clips longer than 5.2 s with the MiniMax format, moving scenes with small faces,
   Ref2VA.

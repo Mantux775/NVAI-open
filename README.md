@@ -228,7 +228,7 @@ MiniMax H3 makes picture and sound in one go. On NVIDIA RTX 30/40/50 NVAI-open c
 - **Best picture** needs two extra files (4.5 GB, "Download extras"). Once they are there, it is preselected with 40 GB of system RAM or more.
 - **Suits** speech and calm shots with faces of about 200 px and up. For lively scenes take LTX-2.5: 5 s in DFR at 1920 × 1088 from a start image in about 4 min, with more movement.
 - **Length on 16 GB:** a single pass makes up to 13.7 s at 768p or 7.3 s at 1080p without a jump; the best picture is measured up to 5.2 s.
-- **Where the speed comes from:** a single pass at 1344 × 768 takes 5:06 min with tela (INT8; 4:26 min with NVFP4 on RTX 50) and 8:52 min in ComfyUI 0.46 (INT8, sparse and INT8 attention). tela saves time with Spark (sparse attention) and LiteCa (a step cache); without both it takes 10:07 min. ComfyUI 0.50 has both techniques too and takes [4:19 min](docs/MINIMAX_LONG_CLIPS.md#tela-and-comfyui-with-the-same-techniques); it isn't part of NVAI-open yet. RTX 30/40 are not measured yet.
+- **Where the speed comes from:** a single pass at 1344 × 768 takes 5:06 min with tela (INT8; 4:26 min with NVFP4 on RTX 50) and 8:52 min in ComfyUI 0.46 (INT8, sparse and INT8 attention). tela saves time with Spark (sparse attention) and LiteCa (a step cache); without both it takes 10:07 min. ComfyUI 0.50 has both techniques too: the best picture takes [6:26 min](docs/MINIMAX_LONG_CLIPS.md#comfyui-050-against-046) there, and 10 s come out in one piece. The version after 1.12.4 uses it. RTX 30/40 are not measured yet.
 
 </details>
 
@@ -808,7 +808,7 @@ MiniMax H3 macht Bild und Ton in einem. Auf NVIDIA RTX 30/40/50 rechnet NVAI-ope
 - **„Bestes Bild“** braucht zwei Zusatzdateien (4,5 GB, „Zusätze laden“). Sind sie da, ist es ab 40 GB Arbeitsspeicher vorgewählt.
 - **Geeignet für** Sprache und ruhige Einstellungen mit Gesichtern ab rund 200 px. Für lebhafte Szenen LTX-2.5 nehmen: 5 s mit DFR in 1920 × 1088 aus einem Startbild in rund 4 min, mit mehr Bewegung.
 - **Länge auf 16 GB:** ein einzelner Durchgang schafft bis 13,7 s in 768p oder 7,3 s in 1080p ohne Sprung; „Bestes Bild“ ist bis 5,2 s gemessen.
-- **Woher das Tempo kommt:** Ein einzelner Durchgang in 1344 × 768 dauert mit tela 5:06 min (INT8; 4:26 min mit NVFP4 auf RTX 50), in ComfyUI 0.46 8:52 min (INT8, mit Sparse- und INT8-Attention). tela spart Zeit mit Spark (dünn besetzte Attention) und LiteCa (Zwischenspeicher für Schritte); ohne beide braucht es 10:07 min. ComfyUI 0.50 hat beide Techniken auch und braucht [4:19 min](docs/de/MINIMAX_LANGE_CLIPS.md#tela-und-comfyui-mit-denselben-techniken); in NVAI-open ist es noch nicht enthalten. RTX 30/40 sind noch nicht gemessen.
+- **Woher das Tempo kommt:** Ein einzelner Durchgang in 1344 × 768 dauert mit tela 5:06 min (INT8; 4:26 min mit NVFP4 auf RTX 50), in ComfyUI 0.46 8:52 min (INT8, mit Sparse- und INT8-Attention). tela spart Zeit mit Spark (dünn besetzte Attention) und LiteCa (Zwischenspeicher für Schritte); ohne beide braucht es 10:07 min. ComfyUI 0.50 hat beide Techniken auch: „Bestes Bild“ dauert dort [6:26 min](docs/de/MINIMAX_LANGE_CLIPS.md#comfyui-050-gegen-046), und 10 s entstehen am Stück. Die Fassung nach 1.12.4 nutzt es. RTX 30/40 sind noch nicht gemessen.
 
 </details>
 

@@ -8,18 +8,20 @@ matter whether tela or ComfyUI computes it? Measured with NVAI-open on an RTX 50
 
 ## In short
 
-- **The fastest way to 1080p is two passes, and 1280 × 704 is the right first size.** The first pass computes the shot at
-  1280 × 704, the second redraws it at 1920 × 1056 with NVIDIA's refiner. 5.2 s take **6:35 min**; one native pass at
-  1920 × 1088 takes 11:12 min at best and gave no better face. A first pass at 1344 × 768 took 16 % longer and kept less of
-  the start image's fine detail. In NVAI-open this is
+- **Recommended: two passes in ComfyUI 0.50.** The first pass computes the shot at 1280 × 704, the second redraws it at
+  1920 × 1056 with NVIDIA's refiner. 5.2 s take **6:26 min** (tela 6:35 min); one native pass at 1920 × 1088 takes 11:12 min
+  at best and gave no better face. In NVAI-open this is
   [Best picture](MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes); it needs a start image.
-- **Cut a longer scene into shots of about 5 s.** Two shots with Best picture give 10 s of film in about 13 min. A native
+- **10 s in one piece:** the same way computes 10.1 s in **13:39 min**, without a cut and without a jump. Before that a
   10 s clip at 1080p took 36 min, and with tela the picture jumped in the middle.
+- **ComfyUI 0.50 is clearly better than 0.46 for MiniMax H3**, because it can use Spark and a step cache: 11:22 instead of
+  20:07 min for a native pass. For images it changes nothing ([comparison](#comfyui-050-against-046)).
+- **In NVAI-open:** up to version 1.12.4 it installs ComfyUI 0.46 and computes MiniMax H3 with tela; later versions use
+  ComfyUI 0.50.
+- **1280 × 704 is the right first size.** A first pass at 1344 × 768 took 16 % longer and kept less of the start image's fine
+  detail.
 - **The longest clip in one pass** with tela is 13.7 s at 1344 × 768 and 7.3 s at 1920 × 1088. Beyond that tela splits it
-  into windows, and at their borders the picture can jump.
-- **ComfyUI is as fast as tela once it uses the same techniques.** With Spark and a step cache ComfyUI 0.50 needed 6:26 min
-  for the two passes (tela 6:35 min) and 11:22 min for one native pass at 1920 × 1088 (tela 12:32 min), all in INT8.
-  NVAI-open installs ComfyUI 0.46, which needs 20:07 min for the native pass.
+  into windows, and at their borders the picture can jump. ComfyUI has no windows; at 1920 × 1056 it is measured up to 10.1 s.
 - **MiniMax H3 suits calm close-ups on 16 GB.** In a fast chase with wide shots the faces stayed small and soft, mostly 11
   to 80 px wide. Clean eyes need about 200 px.
 
@@ -27,8 +29,9 @@ matter whether tela or ComfyUI computes it? Measured with NVAI-open on an RTX 50
 
 | Way | Length | Time | Per second of film |
 |---|---|---|---|
-| **Two passes, 1280 × 704, then 1920 × 1056** (Best picture, tela INT8) | 5.2 s | **6:35 min** | **76 s** |
-| The same two passes in ComfyUI 0.50 INT8, Spark + Forecast Cache | 5.2 s | 6:26 min | 75 s |
+| **Two passes, 1280 × 704, then 1920 × 1056** (Best picture), ComfyUI 0.50 INT8, Spark + Forecast Cache | 5.2 s | **6:26 min** | **75 s** |
+| **The same, 10.1 s in one piece** | 10.1 s | **13:39 min** | **81 s** |
+| The same two passes with tela INT8 | 5.2 s | 6:35 min | 76 s |
 | One pass at 1920 × 1088, tela NVFP4 | 5.2 s | 11:12 min | 130 s |
 | One pass at 1920 × 1088, ComfyUI 0.50 INT8, Spark + Forecast Cache | 5.2 s | 11:22 min | 132 s |
 | One pass at 1920 × 1088, tela INT8 | 5.2 s | 12:32 min | 146 s |
@@ -46,10 +49,12 @@ ComfyUI itself. The two passes and the runs with ComfyUI 0.50 started from an im
   instead of 0.4 px. One reason: from 1280 × 704 the enlargement is exactly 1.5×, from 1344 × 768 to 1920 × 1088 it is uneven.
 - **In a real film** with 39 such clips one took 6:24 min (median, between 6:12 and 6:38 min).
 - **Choose first, then finish:** as a [draft](MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes) only the first
-  pass runs, about 5:00 min with its preview. The second one, about 2:40 min, you only spend on the takes you keep.
+  pass runs, 4:32 min in ComfyUI 0.50 with its preview and the start of ComfyUI. The second one, 3:17 min, you only spend on
+  the takes you keep. The result is exactly the clip you get in one go: all 16 frames compared were identical. With tela it is
+  about 5:00 and 2:40 min.
 - **It needs** a start image, an RTX 30, 40 or 50, 40 GB of system RAM or more and two extra files of 4.5 GB together.
-- **For a single shot longer than 5 s without a cut** use one pass at 1344 × 768, up to 13.7 s. Best picture is measured up
-  to 5.2 s.
+- **For a single shot longer than 5 s without a cut:** Best picture up to 10.1 s in ComfyUI 0.50. That took 44 GB of system
+  RAM (55 GB with the page file) and 15.5 GB of video memory. A longer scene is better cut into several shots.
 
 ## tela and ComfyUI with the same techniques
 
@@ -58,7 +63,7 @@ the attention, here 20 %. A **step cache** predicts some of the steps instead of
 
 | 5.2 s at 1344 × 768, same start image and prompt, 20 steps | Time | Steps computed |
 |---|---|---|
-| ComfyUI 0.46.0 INT8, sol-attn + INT8 attention (what NVAI-open installs) | 8:52 min | 20 of 20 |
+| ComfyUI 0.46.0 INT8, sol-attn + INT8 attention (what NVAI-open installs up to 1.12.4) | 8:52 min | 20 of 20 |
 | ComfyUI 0.50.0 INT8, Spark + INT8 attention | 7:05 min | 20 of 20 |
 | **ComfyUI 0.50.0 INT8, Spark + INT8 attention + Forecast Cache** | **4:19 min** | 11 of 20 |
 | tela 0.5.25 INT8, no speed-ups | 10:07 min | 20 of 20 |
@@ -72,15 +77,37 @@ the attention, here 20 %. A **step cache** predicts some of the steps instead of
 - **At 1920 × 1088** ComfyUI 0.50 needed 11:22 min for 5.2 s with the same settings, in another scene, a calm close-up. The
   cache predicted 8 of the 20 steps, a computed one took about 50 s. 15.3 GB of video memory and 34 GB of system RAM were in
   use, nothing was swapped out, and the face stayed clean in every frame checked.
-- **The two passes also work in ComfyUI 0.50:** 6:26 min for 5.2 s, 2:55 min of it for the 20 steps of the first pass.
+- **The two passes in ComfyUI 0.50:** 6:26 min for 5.2 s, 2:55 min of it for the 20 steps of the first pass.
   Between the passes the latents go through the latent upscaler (×1.5); the second pass runs the refiner LoRA at 0.8 with two
-  Euler steps from noise level 0.6 and 0.4. It used 37 GB of system RAM. NVAI-open still computes them with tela.
+  Euler steps from noise level 0.6 and 0.4. It used 37 GB of system RAM. For 10.1 s the first pass took about 6 min and the two
+  steps of the second 2:22 min each. The clip has no black frame and no jump, and the lips fit to the end.
 - **Settings in ComfyUI 0.50:** "Model Attention Backend" on comfy kitchen attention, then "Model Sparse Attention" on
   spark-attn with keep_percent 20 from start to end, then "Forecast Cache" with its defaults (0.2, 0.15 to 0.9, max_skip 2).
   Sampler res_multistep, shift 12/3, CFG 1.
 - **How sure is it?** One scene and one run per row. The times include loading the model, but not starting ComfyUI itself.
-- **In NVAI-open tela stays the preselection:** it computes the two passes above, and in the 10 s runs below it got by with
-  23 instead of 44 GB of system RAM. ComfyUI 0.50 ran in a separate copy; it isn't part of NVAI-open yet.
+- **What NVAI-open takes by itself** after 1.12.4: ComfyUI on an RTX 50 with 40 GB of system RAM or more. On an
+  RTX 30 or 40 and with less memory it stays with tela, which got by with 23 instead of 44 GB in the 10 s runs below. Another
+  reason is a report about [black pictures with INT8 models](https://github.com/Comfy-Org/ComfyUI/issues/18121) in ComfyUI on
+  an RTX 4070 Ti SUPER, still open in 0.50. On the RTX 5060 Ti none of 21 clips and 11 pictures had one. You can choose the
+  engine yourself under Models → Your hardware.
+
+### ComfyUI 0.50 against 0.46
+
+| | ComfyUI 0.46 | ComfyUI 0.50 |
+|---|---|---|
+| MiniMax H3, 5.2 s natively at 1920 × 1088, INT8 | 20:07 min | **11:22 min** |
+| MiniMax H3, 5.2 s in two passes at 1920 × 1056 | not built in (tela 6:35 min) | **6:26 min** |
+| MiniMax H3, 10.1 s in one piece at 1080p | 36:37 min, turbo LoRA with 8 steps | **13:39 min**, two passes, all steps |
+| Krea 2, Qwen-Image-2512, FLUX 3, MOSS-Image | | same time, same pictures |
+| LTX-2.5, 5 s at 1920 × 1088 from a start image | | without Spark the same time and pictures (3:26 min in standard quality, 4:09 min with more detail); with Spark 3:12 and **3:37 min**, the picture equivalent in the one scene measured. The Forecast Cache has no effect on its few steps |
+| Black pictures with INT8 models (issue above) | open | still open, never seen here |
+
+Both on the RTX 5060 Ti with PyTorch 2.14.1 + cu130. Everything else NVAI-open computes in ComfyUI ran with 0.50 without an
+error, in 22 short tests and four more with MiniMax H3.
+
+**Radeon with ROCm:** not measured. The Forecast Cache is plain PyTorch, so it should save steps there too, and
+NVAI-open after 1.12.4 switches it on. For Spark ComfyUI 0.50 brings kernels from RDNA 3 on (RX 7000 and RX 9000); NVAI-open offers Spark and Best
+picture only on NVIDIA so far.
 
 ## Clips longer than one pass
 
@@ -104,7 +131,8 @@ started a new shot. ComfyUI got the same content as one paragraph.
 
 At 5.9 s, where the second window starts, the picture jumped in the 15 s run at 768p and in the 10 s run at 1080p; there the
 thief wears different clothes afterwards. ComfyUI renders 10 s at 1080p in one pass, without a jump. For that it takes up to
-44 GB of system RAM (commit 57 GB) and moves an estimated 7 TB or so over PCIe; with 32 GB of RAM it is not possible.
+44 GB of system RAM (commit 57 GB) and in this native run moved an estimated 7 TB or so over PCIe; with 32 GB of RAM it is not
+possible.
 
 ## The series with the chase
 
@@ -207,8 +235,8 @@ check step.
 
 ## Not measured
 
-- Best picture with clips longer than 5.2 s.
-- ComfyUI 0.50 with Spark and Forecast Cache in clips longer than 5.2 s, and ComfyUI without any speed-ups.
+- Best picture with clips longer than 10.1 s, and 10.1 s in a lively scene (the measured one is a calm close-up).
+- ComfyUI without any speed-ups.
 - 15, 20 and 30 s with prompt sections per window, and tela's `--window-blend warmup` (smaller jumps at the borders according
   to tela; NVAI-open does not set it).
 - Other cards (RTX 30/40, more than 16 GB) and the version with reference images (Ref2VA).
