@@ -45,6 +45,12 @@ Hier kannst du also probieren, bis es passt.
 Versuche schnelle Entwürfe, und nur der, den du behältst, wird fertig gerechnet. Das dauert auf einer RTX 5060 Ti rund 21 statt
 38 Stunden.
 
+**Entwürfe zu Hause, fertig auf einer gemieteten Karte:** Die 540 Entwürfe dauern auf einer RTX 5060 Ti rund 10,5 Stunden und
+kosten rund 1 € Strom. Die 180 Clips, die du behältst, rechnet die gemietete RTX 4080 SUPER dann in höchstens 8 Stunden fertig,
+für höchstens 5 €. Zusammen sind das rund 6 € statt 15 €. Dazu kommt die Zeit, in der der Server an ist, ohne zu rechnen, etwa
+beim Einrichten und beim Laden der Modelle. Ich habe das aus den gemessenen Zeiten gerechnet und noch nicht mit einem ganzen Film
+ausprobiert. Es geht mit LTX-2.5; Entwürfe von MiniMax H3 rechnet dein eigener PC fertig.
+
 ## Was die anderen besser machen
 
 - Du brauchst dort keine Grafikkarte, und mehrere Clips rechnen gleichzeitig. Wenn es eilt, zählt das.

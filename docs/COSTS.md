@@ -43,6 +43,12 @@ So here you can try until it fits.
 **Faster with drafts:** choose "Draft" in the [project settings](STUDIO.md#project-settings). Then the three tries are quick
 drafts, and only the one you keep is computed in full. That takes about 21 instead of 38 hours on an RTX 5060 Ti.
 
+**Drafts at home, finish on a rented card:** the 540 drafts take about 10.5 hours on an RTX 5060 Ti and cost about €1 of
+electricity. The rented RTX 4080 SUPER then finishes the 180 clips you keep in at most 8 hours, for at most €5. Together that's
+about €6 instead of €15. The time the server is on without computing comes on top, for setting it up and loading the models. I
+worked this out from the measured times and haven't tried it on a whole film yet. It goes with LTX-2.5; drafts from MiniMax H3
+are finished on your own PC.
+
 ## What the others do better
 
 - You don't need a graphics card there, and several clips compute at the same time. If you're in a hurry, that counts.

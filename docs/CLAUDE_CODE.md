@@ -393,6 +393,12 @@ styles.
 - **The style of a picture in words, not as a reference:** `expand_prompt("the picture", target="style",
   reference_asset_ids=[picture])`, the result as `style_text`. As a second reference the picture brought its own person in
   3 of 3.
+- **An animal belongs into the first sentence:** "Design of an animal character of a 3D animated fairy-tale
+  musical: a small round robin with a bright orange-red breast … A full-length view of the whole animal, facing the camera,
+  with space above and below it, its head sharp." The right animal came out in 42 of 42 pictures in nine styles. With the
+  description further back, FLUX 3 painted a child's head on the robin in 4 of 4. Cards with `facts: {being: "animal"}` word
+  it this way themselves (since 1.12.4); with `"creature"` (a snowman, a robot) they leave out what a style says about skin,
+  nose and hair.
 - **No names of studios, artists or films** in prompts; describe shapes, material and light.
 
 ### Size

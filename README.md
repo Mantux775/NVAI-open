@@ -32,24 +32,57 @@ The Windows setup is not code-signed: if Windows shows "Windows protected your P
 
 <details><summary><kbd>&nbsp;Features&nbsp;▾&nbsp;</kbd></summary>
 
-- **[Studio](#studio-whole-videos-from-scenes):** build a whole video from scenes, cut it and export it with your graphics card's encoder.
-- **[Swap in a face](#from-a-portrait-to-a-video):** a person from a photo (someone who agreed to it) in a new role, as a start image from FLUX 3 and a video with sound from LTX-2.5.
-- **[Photos to an animated film](#from-photos-to-an-animated-film):** one photo per person, twelve styles, a narrator and music.
-- **[Camera and motion from a blocking](#from-a-grey-blocking-to-a-film-shot):** a grey animation from Blender sets the camera and the motion, one character sheet per person sets who is seen, and MiniMax H3 makes the shot.
-- **[Swap in the video](docs/VIDEO_SWAP.md):** other clothes, objects or a posture in a finished clip, or the movement of one clip performed by another person; movement, camera and sound stay.
-- **[Someone speaks your recording](docs/TALKING_PHOTO.md):** from a picture and a recording or a written line. LongCat moves lips, face and hands; TalkingHead moves only the face of a photo, on any card.
-- **[Remote GPU](#remote-gpu):** for a project your own card cannot manage, rent one by the hour; the app and your projects stay on your PC.
-- **[Images](#images):** FLUX 3, Qwen-Image-2512, Krea 2, MOSS-Image and many more. Edit with reference images, [fill in or extend](#edit-pictures-extend-and-fill) a picture.
-- **[LoRAs](docs/LORAS.md):** from Hugging Face, Civitai or your own training; NVAI-open reads the file header and shows which models a LoRA fits.
-- **[Music and sounds](docs/tutorials/music-and-sounds.md):** instrumental music up to 5 minutes, sound effects.
-- **[Speech](docs/tutorials/your-voice.md):** a narrator voice you describe in one sentence, your own voice through the microphone, or a real person's voice from a recording, in 22 languages including Turkish.
-- **[Singing](docs/SINGING.md):** a song sung again in your own voice, a short spoken recording is enough; melody, lyrics and backing stay.
-- **[3D models](#3d-from-an-image-to-a-model):** from an image to a GLB model for Unity, Blender or any engine; with textures through TRELLIS.2, installed from source.
-- **[Old photos](#restore-old-photos):** remove scratches, tears and water stains, colorize, sharpen.
-- **[Audio and audio forensics](docs/AUDIO.md):** separate voices from music, speech from noise, remove one recurring sound such as an alarm, also in recordings of many hours; examine a case with a translation track and hand it over as a review package.
-- **[AI agents](#claude-code-and-other-ai-agents-your-assets-on-request):** Claude Code, WorkBuddy, Cursor and other agents create your assets over MCP while they work on your project.
-- **[No filter of its own](#graphics-cards-and-uncensored-models):** uncensored models are one click away. You are responsible for what you make.
-- **[Windows and Mac](#mac-app-photocraft-add-on-ios)**, NVIDIA, AMD Radeon and Intel Arc, and an add-on for the photo editor PhotoCraft.
+Everything here runs on your own computer, and most of it has a [tutorial](docs/tutorials/README.md) with a short video.
+
+<table>
+<tr><th colspan="3" align="left">Your film</th></tr>
+<tr>
+<td width="33%" valign="top"><a href="docs/tutorials/assistant.md"><img src="docs/images/feature-assistant.jpg" width="280" alt="A butterfly made of light flies out of an old open book"></a><br><b><a href="docs/tutorials/assistant.md">From one sentence to a film</a></b><br>You write one sentence, the assistant suggests the scenes, the voice and the music. You decide.</td>
+<td width="33%" valign="top"><a href="docs/CHARACTER_CARDS.md"><img src="docs/images/feature-cards.jpg" width="280" alt="The character card of a grandmother in a red cardigan: close-up, front and back"></a><br><b><a href="docs/CHARACTER_CARDS.md">The same person in every scene</a></b><br>A character card keeps the face, the clothes and every view, so people look the same from shot to shot.</td>
+<td width="33%" valign="top"><a href="docs/ANIMATED_FILM.md"><img src="docs/images/feature-photos.jpg" width="280" alt="A photo of a girl, the same girl as an animated character, and in the film"></a><br><b><a href="docs/ANIMATED_FILM.md">Your photos as an animated film</a></b><br>One photo per person, twelve styles, and your family plays the story.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="docs/MUSIC_VIDEO.md"><img src="docs/images/feature-music-video.jpg" width="280" alt="A rusty car races through the desert, a convoy behind it"></a><br><b><a href="docs/MUSIC_VIDEO.md">A music video to your song</a></b><br>The cuts sit on the beat, and the singer's lips follow the real vocals.</td>
+<td width="33%" valign="top"><a href="docs/BLOCKING.md"><img src="docs/images/feature-blocking.jpg" width="280" alt="Grey figures in a grey street from Blender, next to it the finished film shot"></a><br><b><a href="docs/BLOCKING.md">The camera from Blender</a></b><br>A grey animation sets the camera and the motion, MiniMax H3 turns it into the shot.</td>
+<td width="33%" valign="top"><a href="docs/tutorials/share.md"><img src="docs/images/feature-share.jpg" width="280" alt="Three upright versions of an animated film, as on a phone"></a><br><b><a href="docs/tutorials/share.md">Ready to share</a></b><br>Upright versions for TikTok, Instagram and Facebook, with subtitles and a text for the post.</td>
+</tr>
+<tr><th colspan="3" align="left">Your clips</th></tr>
+<tr>
+<td width="33%" valign="top"><a href="docs/PHOTO_TO_VIDEO.md"><img src="docs/images/feature-video.jpg" width="280" alt="A ship captain in a storm calls out his line"></a><br><b><a href="docs/PHOTO_TO_VIDEO.md">Video with sound</a></b><br>LTX-2.5 makes picture, speech and sounds in one go, in 1080p. MiniMax H3 and Wan 2.2 are there too.</td>
+<td width="33%" valign="top"><a href="docs/TALKING_PHOTO.md"><img src="docs/images/feature-speak.jpg" width="280" alt="A baker in a white apron speaks into the camera"></a><br><b><a href="docs/TALKING_PHOTO.md">Someone speaks your line</a></b><br>A picture and a recording are enough: LongCat moves lips, face and hands to the voice.</td>
+<td width="33%" valign="top"><a href="docs/VIDEO_SWAP.md"><img src="docs/images/feature-swap.jpg" width="280" alt="The same dance twice: a dad in a grey sweater, then in a red one with a reindeer"></a><br><b><a href="docs/VIDEO_SWAP.md">Change a finished clip</a></b><br>Another sweater, another pose, another person. The movement, the camera and the sound stay.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="docs/tutorials/clip-goes-wrong.md"><img src="docs/images/feature-fix.jpg" width="280" alt="The face of a girl, soft on the left, clear on the right"></a><br><b><a href="docs/tutorials/clip-goes-wrong.md">When a clip goes wrong</a></b><br>The Studio checks every new clip, and you fix it right there: a new face, a wider picture, a new take.</td>
+<td width="33%" valign="top"><a href="docs/tutorials/lettering.md"><img src="docs/images/feature-lettering.jpg" width="280" alt="A cookie tin with clearly readable lettering"></a><br><b><a href="docs/tutorials/lettering.md">Lettering that stays readable</a></b><br>The real print of your package goes back into the video, even when the camera moves.</td>
+<td width="33%" valign="top"><a href="docs/GREENSCREEN.md"><img src="docs/images/feature-green-screen.jpg" width="280" alt="A singer in front of a green screen, and on a stage"></a><br><b><a href="docs/GREENSCREEN.md">Green screen</a></b><br>You stand wherever you like, in the light of that place. No AI touches the face.</td>
+</tr>
+<tr><th colspan="3" align="left">Pictures and 3D</th></tr>
+<tr>
+<td width="33%" valign="top"><a href="#images"><img src="docs/images/feature-images.jpg" width="280" alt="An astronaut, a travel poster of Lisbon and a hiker"></a><br><b><a href="#images">Images</a></b><br>FLUX 3, Qwen-Image-2512, Krea 2, MOSS-Image and many more, each with its best settings.</td>
+<td width="33%" valign="top"><a href="#edit-pictures-extend-and-fill"><img src="docs/images/feature-extend.jpg" width="280" alt="A lion in the savanna; a frame shows the original picture, everything around it is new"></a><br><b><a href="#edit-pictures-extend-and-fill">Extend, fill, change</a></b><br>Show more of a picture, take something out, or say in one sentence what should be different.</td>
+<td width="33%" valign="top"><a href="docs/tutorials/old-photos.md"><img src="docs/images/feature-old-photos.jpg" width="280" alt="An old scratched photo of a woman with cookies, and the restored one in color"></a><br><b><a href="docs/tutorials/old-photos.md">Old photos</a></b><br>Scratches, tears and stains go, and black and white turns into color.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="docs/tutorials/photo-alive.md"><img src="docs/images/feature-photo-alive.jpg" width="280" alt="A young woman in an old kitchen smiles and holds a plate of cookies"></a><br><b><a href="docs/tutorials/photo-alive.md">A photo comes to life</a></b><br>The curtain sways, she looks up and smiles: a few seconds from one single picture.</td>
+<td width="33%" valign="top"><a href="docs/LORAS.md"><img src="docs/images/feature-loras.jpg" width="280" alt="The same lighthouse as a photo, a watercolor and a woodcut"></a><br><b><a href="docs/LORAS.md">Your own look</a></b><br>Add LoRAs from Hugging Face or Civitai, or train your own character or style.</td>
+<td width="33%" valign="top"><a href="#3d-from-an-image-to-a-model"><img src="docs/images/feature-3d.jpg" width="280" alt="A picture of a wooden crate, next to it the 3D model"></a><br><b><a href="#3d-from-an-image-to-a-model">3D models</a></b><br>One picture becomes a GLB model for Unity, Blender or any engine, with textures through TRELLIS.2.</td>
+</tr>
+<tr><th colspan="3" align="left">Voice, music and sounds</th></tr>
+<tr>
+<td width="33%" valign="top"><a href="docs/tutorials/your-voice.md"><img src="docs/images/feature-voice.jpg" width="280" alt="A mother reads to her two children from an old book"></a><br><b><a href="docs/tutorials/your-voice.md">Your own voice</a></b><br>Read a short text aloud once, and every line of your film sounds like you, in 22 languages.</td>
+<td width="33%" valign="top"><a href="docs/SINGING.md"><img src="docs/images/feature-singing.jpg" width="280" alt="A dad sings into a wooden spoon in the kitchen"></a><br><b><a href="docs/SINGING.md">Sing it yourself</a></b><br>A short spoken recording is enough, and the song is sung again in your voice.</td>
+<td width="33%" valign="top"><a href="docs/tutorials/music-and-sounds.md"><img src="docs/images/feature-music.jpg" width="280" alt="Two children look into a glowing book, golden sparks rise"></a><br><b><a href="docs/tutorials/music-and-sounds.md">Music and sounds</a></b><br>One sentence gives you instrumental music up to five minutes long, or a door that creaks.</td>
+</tr>
+<tr><th colspan="3" align="left">The way you like it</th></tr>
+<tr>
+<td width="33%" valign="top"><a href="docs/CARDS.md"><img src="docs/images/feature-graphics-card.jpg" width="280" alt="A woman in a green hoodie next to her computer with green fans"></a><br><b><a href="docs/CARDS.md">Your graphics card</a></b><br>NVIDIA, AMD Radeon with ROCm, Intel Arc and older cards with Vulkan, and Macs. On RTX cards <a href="#tela-and-minimax-acceleration">tela</a> computes MiniMax H3 in about half the time.</td>
+<td width="33%" valign="top"><a href="docs/tutorials/remote-gpu.md"><img src="docs/images/feature-remote-gpu.jpg" width="280" alt="The menu with the choice between this PC and a rented server"></a><br><b><a href="docs/tutorials/remote-gpu.md">Remote GPU</a></b><br>For a project your own card cannot manage, rent one by the hour. The app and your projects stay on your PC.</td>
+<td width="33%" valign="top"><a href="docs/tutorials/agent.md"><img src="docs/images/feature-agent.jpg" width="280" alt="A snowman with a red hat looks at a robin on his arm"></a><br><b><a href="docs/tutorials/agent.md">An AI agent at your side</a></b><br>Claude Code or another agent makes pictures, sounds or a whole little film for you.</td>
+</tr>
+</table>
+
+Also inside: [audio clean-up and audio forensics](docs/AUDIO.md) for recordings of many hours, an [add-on for the photo editor PhotoCraft](#mac-app-photocraft-add-on-ios), [uncensored models without a filter of its own](#graphics-cards-and-uncensored-models) (you are responsible for what you make), and an interface in five languages.
 
 </details>
 
@@ -581,24 +614,57 @@ Die Downloads für Windows und Mac stehen [oben](#download). Das Windows-Setup i
 
 <details><summary><kbd>&nbsp;Funktionen&nbsp;▾&nbsp;</kbd></summary>
 
-- **[Studio](#studio-ganze-videos-aus-szenen):** ein ganzes Video aus Szenen bauen, schneiden und mit dem Encoder der Grafikkarte exportieren.
-- **[Gesicht tauschen](#vom-porträt-zum-video):** eine Person aus einem Foto (die damit einverstanden ist) in einer neuen Rolle, als Startbild von FLUX 3 und als Video mit Ton von LTX-2.5.
-- **[Fotos zum Trickfilm](#von-fotos-zum-trickfilm):** ein Foto je Person, zwölf Stile, Erzählstimme und Musik.
-- **[Kamera und Bewegung aus einem Blocking](#vom-grauen-blocking-zur-filmszene):** Eine graue Animation aus Blender gibt Kamera und Bewegung vor, je Person ein Charakterblatt, wer zu sehen ist, und MiniMax H3 macht daraus die Szene.
-- **[Im Video tauschen](docs/de/VIDEO_TAUSCHEN.md):** andere Kleidung, Objekte oder eine Haltung in einem fertigen Clip, oder eine andere Person führt seine Bewegung aus; Bewegung, Kamera und Ton bleiben.
-- **[Jemand spricht deine Aufnahme](docs/de/SPRECHENDES_FOTO.md):** aus einem Bild und einer Aufnahme oder einem geschriebenen Satz. LongCat bewegt Lippen, Gesicht und Hände; TalkingHead bewegt nur das Gesicht eines Fotos, auf jeder Karte.
-- **[Remote-GPU](#remote-gpu-1):** für ein Projekt, das deine Karte nicht schafft, stundenweise eine mieten; die App und deine Projekte bleiben auf deinem PC.
-- **[Bilder](#bilder):** FLUX 3, Qwen-Image-2512, Krea 2, MOSS-Image und viele weitere. Mit Referenzbildern bearbeiten, [Bereiche füllen, Bilder erweitern](#bilder-bearbeiten-erweitern-und-füllen).
-- **[LoRAs](docs/de/LORAS.md):** von Hugging Face, Civitai oder aus eigenem Training; NVAI-open liest den Dateikopf und zeigt, zu welchen Modellen eine LoRA passt.
-- **Musik und Sounds:** instrumentale Musik bis 5 Minuten, Soundeffekte.
-- **[Sprache](docs/de/tutorials/eigene-stimme.md):** eine Sprecherstimme, die du in einem Satz beschreibst, deine eigene Stimme übers Mikrofon oder die Stimme einer echten Person aus einer Aufnahme, in 22 Sprachen samt Türkisch.
-- **[Gesang](docs/de/GESANG.md):** ein Lied, neu gesungen mit deiner eigenen Stimme, eine kurze gesprochene Aufnahme reicht; Melodie, Text und Begleitung bleiben.
-- **[3D-Modelle](#3d-vom-bild-zum-modell):** aus einem Bild ein GLB-Modell für Unity, Blender oder jede Engine; mit Texturen über TRELLIS.2, installiert aus dem Quelltext.
-- **[Alte Fotos](#alte-fotos-restaurieren):** Kratzer, Risse und Wasserflecken entfernen, einfärben, schärfen.
-- **[Audio und Ton-Forensik](docs/de/AUDIO.md):** Stimmen von Musik trennen, Sprache von Rauschen, ein wiederkehrendes Geräusch wie einen Alarm entfernen, auch in Aufnahmen von vielen Stunden; einen Fall mit Übersetzer-Spur untersuchen und als Prüfpaket weitergeben.
-- **[KI-Agenten](#claude-code-und-andere-ki-agenten-assets-auf-zuruf):** Claude Code, WorkBuddy, Cursor und andere Agenten erzeugen deine Assets per MCP, während sie an deinem Projekt arbeiten.
-- **[Kein eigener Filter](#grafikkarten-und-unzensierte-modelle):** unzensierte Modelle sind einen Klick entfernt. Für das, was du erzeugst, bist du selbst verantwortlich.
-- **Windows und Mac**, NVIDIA, AMD Radeon und Intel Arc, dazu ein Add-on für den Bildeditor PhotoCraft.
+Alles hier läuft auf deinem eigenen Rechner, und zum meisten gibt es ein [Tutorial](docs/de/tutorials/README.md) mit kurzem Video.
+
+<table>
+<tr><th colspan="3" align="left">Dein Film</th></tr>
+<tr>
+<td width="33%" valign="top"><a href="docs/de/tutorials/assistent.md"><img src="docs/images/feature-assistant.jpg" width="280" alt="Ein Schmetterling aus Licht fliegt aus einem alten, offenen Buch"></a><br><b><a href="docs/de/tutorials/assistent.md">Aus einem Satz ein Film</a></b><br>Du schreibst einen Satz, der Assistent schlägt die Szenen, die Stimme und die Musik vor. Du entscheidest.</td>
+<td width="33%" valign="top"><a href="docs/de/CHARAKTERKARTEN.md"><img src="docs/images/feature-cards.jpg" width="280" alt="Die Charakterkarte einer Oma in roter Strickjacke: nah, von vorn und von hinten"></a><br><b><a href="docs/de/CHARAKTERKARTEN.md">Dieselbe Person in jeder Szene</a></b><br>Eine Charakterkarte hält Gesicht, Kleidung und jede Ansicht fest, damit alle von Szene zu Szene gleich aussehen.</td>
+<td width="33%" valign="top"><a href="docs/de/TRICKFILM.md"><img src="docs/images/feature-photos.jpg" width="280" alt="Das Foto eines Mädchens, dasselbe Mädchen als Trickfigur und im Film"></a><br><b><a href="docs/de/TRICKFILM.md">Deine Fotos als Trickfilm</a></b><br>Ein Foto je Person, zwölf Stile, und deine Familie spielt die Geschichte.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="docs/de/MUSIKVIDEO.md"><img src="docs/images/feature-music-video.jpg" width="280" alt="Ein rostiges Auto rast durch die Wüste, dahinter ein Konvoi"></a><br><b><a href="docs/de/MUSIKVIDEO.md">Ein Musikvideo zu deinem Lied</a></b><br>Die Schnitte sitzen auf dem Takt, und die Lippen folgen dem echten Gesang.</td>
+<td width="33%" valign="top"><a href="docs/de/BLOCKING.md"><img src="docs/images/feature-blocking.jpg" width="280" alt="Graue Figuren in einer grauen Straße aus Blender, daneben die fertige Filmszene"></a><br><b><a href="docs/de/BLOCKING.md">Die Kamera aus Blender</a></b><br>Eine graue Animation gibt Kamera und Bewegung vor, MiniMax H3 macht daraus die Szene.</td>
+<td width="33%" valign="top"><a href="docs/de/tutorials/teilen.md"><img src="docs/images/feature-share.jpg" width="280" alt="Drei Hochkant-Fassungen eines Trickfilms, wie auf dem Handy"></a><br><b><a href="docs/de/tutorials/teilen.md">Fertig zum Teilen</a></b><br>Hochkant für TikTok, Instagram und Facebook, mit Untertiteln und einem Text für den Beitrag.</td>
+</tr>
+<tr><th colspan="3" align="left">Deine Clips</th></tr>
+<tr>
+<td width="33%" valign="top"><a href="docs/de/FOTO_ZU_VIDEO.md"><img src="docs/images/feature-video.jpg" width="280" alt="Ein Schiffskapitän ruft im Sturm seinen Satz"></a><br><b><a href="docs/de/FOTO_ZU_VIDEO.md">Video mit Ton</a></b><br>LTX-2.5 macht Bild, Sprache und Geräusche in einem Zug, in 1080p. MiniMax H3 und Wan 2.2 sind auch dabei.</td>
+<td width="33%" valign="top"><a href="docs/de/SPRECHENDES_FOTO.md"><img src="docs/images/feature-speak.jpg" width="280" alt="Eine Bäckerin mit weißer Schürze spricht in die Kamera"></a><br><b><a href="docs/de/SPRECHENDES_FOTO.md">Jemand spricht deinen Satz</a></b><br>Ein Bild und eine Aufnahme reichen: LongCat bewegt Lippen, Gesicht und Hände zur Stimme.</td>
+<td width="33%" valign="top"><a href="docs/de/VIDEO_TAUSCHEN.md"><img src="docs/images/feature-swap.jpg" width="280" alt="Derselbe Tanz zweimal: ein Vater im grauen Pullover, dann im roten mit Rentier"></a><br><b><a href="docs/de/VIDEO_TAUSCHEN.md">Einen fertigen Clip ändern</a></b><br>Ein anderer Pullover, eine andere Haltung, eine andere Person. Bewegung, Kamera und Ton bleiben.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="docs/de/tutorials/clip-retten.md"><img src="docs/images/feature-fix.jpg" width="280" alt="Das Gesicht eines Mädchens, links weich, rechts klar"></a><br><b><a href="docs/de/tutorials/clip-retten.md">Wenn ein Clip danebengeht</a></b><br>Das Studio prüft jeden neuen Clip, und du hilfst ihm gleich dort: mit neuem Gesicht, größerem Ausschnitt oder neuer Fassung.</td>
+<td width="33%" valign="top"><a href="docs/de/tutorials/schrift.md"><img src="docs/images/feature-lettering.jpg" width="280" alt="Eine Keksdose mit gut lesbarer Schrift"></a><br><b><a href="docs/de/tutorials/schrift.md">Schrift, die lesbar bleibt</a></b><br>Der echte Druck deiner Packung kommt zurück ins Video, auch wenn sich die Kamera bewegt.</td>
+<td width="33%" valign="top"><a href="docs/de/GREENSCREEN.md"><img src="docs/images/feature-green-screen.jpg" width="280" alt="Eine Sängerin vor dem Greenscreen und auf einer Bühne"></a><br><b><a href="docs/de/GREENSCREEN.md">Greenscreen</a></b><br>Du stehst, wo du willst, im Licht dieses Ortes. Das Gesicht rührt keine KI an.</td>
+</tr>
+<tr><th colspan="3" align="left">Bilder und 3D</th></tr>
+<tr>
+<td width="33%" valign="top"><a href="#bilder"><img src="docs/images/feature-images.jpg" width="280" alt="Eine Astronautin, ein Reiseplakat von Lissabon und eine Wanderin"></a><br><b><a href="#bilder">Bilder</a></b><br>FLUX 3, Qwen-Image-2512, Krea 2, MOSS-Image und viele mehr, jedes mit seinen besten Einstellungen.</td>
+<td width="33%" valign="top"><a href="#bilder-bearbeiten-erweitern-und-füllen"><img src="docs/images/feature-extend.jpg" width="280" alt="Ein Löwe in der Savanne; ein Rahmen zeigt das ursprüngliche Bild, alles darum herum ist neu"></a><br><b><a href="#bilder-bearbeiten-erweitern-und-füllen">Erweitern, füllen, ändern</a></b><br>Zeig mehr von einem Bild, nimm etwas heraus oder sag in einem Satz, was anders sein soll.</td>
+<td width="33%" valign="top"><a href="docs/de/tutorials/alte-fotos.md"><img src="docs/images/feature-old-photos.jpg" width="280" alt="Ein altes, zerkratztes Foto einer Frau mit Keksen, daneben restauriert und in Farbe"></a><br><b><a href="docs/de/tutorials/alte-fotos.md">Alte Fotos</a></b><br>Kratzer, Risse und Flecken verschwinden, und aus Schwarzweiß wird Farbe.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="docs/de/tutorials/foto-lebendig.md"><img src="docs/images/feature-photo-alive.jpg" width="280" alt="Eine junge Frau in einer alten Küche lächelt und hält einen Teller mit Keksen"></a><br><b><a href="docs/de/tutorials/foto-lebendig.md">Ein Foto wird lebendig</a></b><br>Der Vorhang weht, sie schaut auf und lächelt: ein paar Sekunden aus einem einzigen Bild.</td>
+<td width="33%" valign="top"><a href="docs/de/LORAS.md"><img src="docs/images/feature-loras.jpg" width="280" alt="Derselbe Leuchtturm als Foto, als Aquarell und als Holzschnitt"></a><br><b><a href="docs/de/LORAS.md">Dein eigener Look</a></b><br>Nimm LoRAs von Hugging Face oder Civitai oder trainiere deine eigene Figur oder deinen Stil.</td>
+<td width="33%" valign="top"><a href="#3d-vom-bild-zum-modell"><img src="docs/images/feature-3d.jpg" width="280" alt="Das Bild einer Holzkiste, daneben das 3D-Modell"></a><br><b><a href="#3d-vom-bild-zum-modell">3D-Modelle</a></b><br>Aus einem Bild wird ein GLB-Modell für Unity, Blender oder jede Engine, mit Texturen über TRELLIS.2.</td>
+</tr>
+<tr><th colspan="3" align="left">Stimme, Musik und Klang</th></tr>
+<tr>
+<td width="33%" valign="top"><a href="docs/de/tutorials/eigene-stimme.md"><img src="docs/images/feature-voice.jpg" width="280" alt="Eine Mutter liest ihren zwei Kindern aus einem alten Buch vor"></a><br><b><a href="docs/de/tutorials/eigene-stimme.md">Deine eigene Stimme</a></b><br>Lies einmal einen kurzen Text vor, und jeder Satz deines Films klingt nach dir, in 22 Sprachen.</td>
+<td width="33%" valign="top"><a href="docs/de/GESANG.md"><img src="docs/images/feature-singing.jpg" width="280" alt="Ein Vater singt in der Küche in einen Holzlöffel"></a><br><b><a href="docs/de/GESANG.md">Sing es selbst</a></b><br>Eine kurze gesprochene Aufnahme reicht, und das Lied wird mit deiner Stimme neu gesungen.</td>
+<td width="33%" valign="top"><a href="docs/de/tutorials/musik-und-klang.md"><img src="docs/images/feature-music.jpg" width="280" alt="Zwei Kinder schauen in ein leuchtendes Buch, goldene Funken steigen auf"></a><br><b><a href="docs/de/tutorials/musik-und-klang.md">Musik und Klang</a></b><br>Ein Satz gibt dir Instrumentalmusik bis fünf Minuten oder eine Tür, die knarrt.</td>
+</tr>
+<tr><th colspan="3" align="left">So, wie du es magst</th></tr>
+<tr>
+<td width="33%" valign="top"><a href="docs/de/KARTEN.md"><img src="docs/images/feature-graphics-card.jpg" width="280" alt="Eine Frau im grünen Kapuzenpullover neben ihrem Rechner mit grünen Lüftern"></a><br><b><a href="docs/de/KARTEN.md">Deine Grafikkarte</a></b><br>NVIDIA, AMD Radeon mit ROCm, Intel Arc und ältere Karten mit Vulkan, dazu Macs. Auf RTX-Karten rechnet <a href="#tela-und-minimax-beschleunigung">tela</a> MiniMax H3 in rund der halben Zeit.</td>
+<td width="33%" valign="top"><a href="docs/de/tutorials/remote-gpu.md"><img src="docs/images/feature-remote-gpu-de.jpg" width="280" alt="Das Menü mit der Wahl zwischen diesem PC und einem gemieteten Server"></a><br><b><a href="docs/de/tutorials/remote-gpu.md">Remote-GPU</a></b><br>Für ein Projekt, das deine Karte nicht schafft, mietest du stundenweise eine. Die App und deine Projekte bleiben auf deinem PC.</td>
+<td width="33%" valign="top"><a href="docs/de/tutorials/ki-agent.md"><img src="docs/images/feature-agent.jpg" width="280" alt="Ein Schneemann mit roter Mütze schaut zu einem Rotkehlchen auf seinem Arm"></a><br><b><a href="docs/de/tutorials/ki-agent.md">Ein KI-Agent hilft dir</a></b><br>Claude Code oder ein anderer Agent macht Bilder, Klänge oder einen ganzen kleinen Film für dich.</td>
+</tr>
+</table>
+
+Auch dabei: [Ton aufräumen und Ton-Forensik](docs/de/AUDIO.md) für Aufnahmen von vielen Stunden, ein [Add-on für den Bildeditor PhotoCraft](#mac-app-photocraft-add-on-ios-1), [unzensierte Modelle ohne eigenen Filter](#grafikkarten-und-unzensierte-modelle) (für das, was du erzeugst, bist du selbst verantwortlich) und eine Oberfläche in fünf Sprachen.
 
 </details>
 
