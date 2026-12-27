@@ -6,7 +6,7 @@
 
 <p align="center">I vibe-coded it for my own projects, now it's yours too: free and open source (MIT), for NVIDIA, AMD Radeon, Intel Arc and Mac.</p>
 
-<p align="center">A 15-minute film costs about €4 of electricity here, and about $100 to $800 with the big online services: <a href="docs/COSTS.md"><b>What would it cost with others?</b></a></p>
+<p align="center">A 15-minute film costs about €4 of electricity here. <a href="docs/COSTS.md"><b>What would it cost with online providers?</b></a></p>
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a>&nbsp;<a href="docs/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="16" alt="17" title="17 tutorials"></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
@@ -593,7 +593,7 @@ Das Update: das Studio für den Mac und neue lokale KI-Modelle, auf YouTube.<br>
 
 <p align="center">Ich habe es für meine eigenen Projekte „vibegecodet“, jetzt gehört es auch dir: kostenlos und Open Source (MIT), für NVIDIA, AMD Radeon, Intel Arc und Mac.</p>
 
-<p align="center">Ein 15-Minuten-Film kostet hier rund 4 € Strom, bei den großen Online-Diensten etwa 100 bis 800 $: <a href="docs/de/KOSTEN.md"><b>Was würde es bei anderen kosten?</b></a></p>
+<p align="center">Ein 15-Minuten-Film kostet hier rund 4 € Strom. <a href="docs/de/KOSTEN.md"><b>Was würde es bei Online-Anbietern kosten?</b></a></p>
 
 ### Hallo
 
