@@ -5,6 +5,37 @@
 Sometimes a project is bigger than your graphics card. You don't have to buy a new one for that. You can rent one for an evening: the
 computing happens there, and your project stays at home.
 
+> [!WARNING]
+> **Renting costs real money. Please read this before you rent anything.**
+>
+> - **The clock runs as long as the server runs**, overnight too, and even when nothing computes. NVAI-open reminds you, but it never
+>   stops the server by itself.
+> - **Stopped doesn't mean free.** Your models stay on its disk, and many providers charge for that. The costs only end when you cancel the
+>   server, and then everything on it is gone.
+> - **Stopping and starting all the time can get you blocked.** Do your work in one go, and read the provider's rules first.
+> - **The price per hour is often not everything.** Tax, a setup fee, storage or a minimum term can come on top, and credit you don't use may
+>   be lost.
+> - **Your pictures, voices and texts lie on somebody else's computer** while it computes.
+>
+> **How to estimate the costs: all the hours the server is on × the price per hour, plus what it costs while it is stopped.** With our test
+> server (€0.64 an hour), eight scenes with four tries each are about an hour and a half of computing. With setting up, start images and
+> looking at everything it becomes four to five hours, so **about €3**. The same server, forgotten for a week, costs **€108**.
+>
+> **We take no liability** for costs, lost data or trouble with a provider. The contract is yours, and prices and rules change.
+>
+> **Be sure to talk it through with a chatbot first**, for example Claude, ChatGPT or Gemini. Give it the provider's prices and terms, and ask:
+>
+> ```text
+> I want to rent a Linux server with an NVIDIA graphics card by the hour to make AI videos.
+> Here are the provider's prices and terms: ...
+> What do five hours cost me in total?
+> What does the server cost while it is stopped, and when does the billing really end?
+> What could get me blocked? What happens to my data and to credit I don't use?
+> Show me everything that could get expensive.
+> ```
+>
+> A chatbot can be wrong, too. Check what it says about prices on the provider's page.
+
 <p align="center">
   <a href="https://www.youtube.com/watch?v=bhqxoSbUvAc"><img src="../images/tutorial-remote-gpu-video.jpg" width="640" alt="YouTube: Rent a strong graphics card"></a>
 </p>
@@ -122,7 +153,8 @@ too.
 - **Every provider has rules.** Trooper.AI, for example, blocks a server for twelve hours when it was frozen and started again three times
   within three hours, and forbids port scans. So do your work in one go, and stop the server instead of freezing it.
   [The rules we know](../REMOTE_GPU.md#every-provider-has-rules)
-- **One server, one PC.** If two computers use the same server at the same time, they get in each other's way.
+- **Two computers can share a server**, both with NVAI-open 1.12.3 or newer. Their jobs wait for each other. Stopping the server ends everything
+  on it, so NVAI-open tells you when somebody else is computing there.
 
 ## Go on from here
 

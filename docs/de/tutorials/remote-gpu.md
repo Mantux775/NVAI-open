@@ -5,6 +5,39 @@
 Manchmal ist ein Projekt größer als deine Grafikkarte. Dafür musst du keine neue kaufen. Du kannst dir eine für einen Abend mieten:
 Gerechnet wird dort, und dein Projekt bleibt zu Hause.
 
+> [!WARNING]
+> **Mieten kostet echtes Geld. Lies das bitte, bevor du etwas mietest.**
+>
+> - **Die Uhr läuft, solange der Server läuft**, auch nachts und auch, wenn er nichts rechnet. NVAI-open erinnert dich, hält ihn aber nie von
+>   selbst an.
+> - **Angehalten heißt nicht kostenlos.** Deine Modelle bleiben auf seiner Platte, und viele Anbieter berechnen das. Erst mit der Kündigung
+>   enden die Kosten, und dann ist dort alles gelöscht.
+> - **Wer ständig anhält und startet, kann gesperrt werden.** Erledige deine Arbeit in einem Zug und lies vorher die Regeln des Anbieters.
+> - **Der Preis je Stunde ist oft nicht alles.** Mehrwertsteuer, Einrichtungsgebühr, Speicherplatz oder eine Mindestlaufzeit können
+>   dazukommen, und übriges Guthaben ist vielleicht verloren.
+> - **Deine Bilder, Stimmen und Texte liegen auf einem fremden Computer**, solange dort gerechnet wird.
+>
+> **So schätzt du die Kosten: alle Stunden, die der Server an ist, × Preis je Stunde, dazu das, was er angehalten kostet.** Mit unserem
+> Testserver (0,64 € je Stunde) sind acht Szenen mit je vier Versuchen etwa anderthalb Stunden Rechnen. Mit Einrichten, Startbildern und
+> Ansehen werden daraus vier bis fünf Stunden, also **rund 3 €**. Derselbe Server, eine Woche lang vergessen, kostet **108 €**.
+>
+> **Wir übernehmen keine Haftung** für Kosten, verlorene Daten oder Ärger mit einem Anbieter. Den Vertrag schließt du selbst, und Preise und
+> Regeln ändern sich.
+>
+> **Sprich unbedingt vorher mit einem Chatbot darüber**, zum Beispiel mit Claude, ChatGPT oder Gemini. Gib ihm die Preise und die Bedingungen
+> des Anbieters und frag:
+>
+> ```text
+> Ich möchte stundenweise einen Linux-Server mit NVIDIA-Grafikkarte mieten, um KI-Videos zu rechnen.
+> Hier sind die Preise und die Bedingungen des Anbieters: ...
+> Was kosten mich fünf Stunden insgesamt?
+> Was kostet der Server, wenn er angehalten ist, und wann endet die Abrechnung wirklich?
+> Wofür kann ich gesperrt werden? Was passiert mit meinen Daten und mit Guthaben, das übrig bleibt?
+> Zeig mir alles, was teuer werden kann.
+> ```
+>
+> Auch ein Chatbot irrt sich. Was er über Preise sagt, prüfst du auf der Seite des Anbieters.
+
 <p align="center">
   <a href="https://www.youtube.com/watch?v=bhqxoSbUvAc"><img src="../../images/tutorial-remote-gpu-video.jpg" width="640" alt="YouTube: Eine starke Karte mieten"></a>
 </p>
@@ -123,7 +156,8 @@ der Export rechnen auch dort.
 - **Jeder Anbieter hat Regeln.** Trooper.AI zum Beispiel sperrt einen Server für zwölf Stunden, wenn er in drei Stunden dreimal eingefroren
   und wieder gestartet wurde, und verbietet Port-Scans. Erledige deine Arbeit also in einem Zug und halte den Server an, statt ihn
   einzufrieren. [Die Regeln, die wir kennen](../REMOTE_GPU.md#jeder-anbieter-hat-regeln)
-- **Ein Server, ein PC.** Benutzen zwei Computer denselben Server zugleich, kommen sie sich in die Quere.
+- **Zwei Computer dürfen sich einen Server teilen**, beide mit NVAI-open ab 1.12.3. Ihre Aufträge warten aufeinander. Wer den Server anhält,
+  beendet dort alles, deshalb sagt dir NVAI-open, wenn gerade jemand anderes rechnet.
 
 ## Wie es weitergeht
 
