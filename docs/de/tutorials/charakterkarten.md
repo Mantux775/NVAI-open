@@ -99,7 +99,7 @@ Danach noch **Prompt ausbauen**, damit in der Beschreibung auch steht, was sich 
 ![Die fertige Szene im Monitor und am Ende der Zeitleiste](../../images/tutorial-cards-edit-de.jpg)
 
 **Alles in den Schnitt legen**, und Oma steht in der Tür. Nur das Klopfen fehlt noch. Das machen wir im nächsten Tutorial:
-Generieren und wie es mit dem Studio zusammenspielt.
+[Generieren und wie es mit dem Studio zusammenspielt](generieren.md).
 
 ## Gut zu wissen
 
@@ -111,7 +111,7 @@ Generieren und wie es mit dem Studio zusammenspielt.
 
 ## Wie es weitergeht
 
-- Generieren und wie es mit dem Studio zusammenspielt: das Klopfen an der Tür und Kekse für alle
+- [Generieren und wie es mit dem Studio zusammenspielt](generieren.md): das Klopfen an der Tür und Kekse für alle
 - [Szenen: Deinem Film eine neue Szene hinzufügen](szenen.md): wie Papa in die Geschichte kam
 - [Charakterkarten](../CHARAKTERKARTEN.md): alles im Detail, mit dem, was schiefging, und dem, was half
 - [Alle Tutorials](README.md)

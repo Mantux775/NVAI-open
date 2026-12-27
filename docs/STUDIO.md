@@ -295,6 +295,8 @@ watching. The export and the download use the original.
 
 ## Narrator voice
 
+[Tutorial with video](tutorials/your-voice.md): your own voice tells the story.
+
 Voice scenes speak their text with Qwen3-TTS (Apache-2.0, 10 languages including English and German) or, for a voice
 from a recording, with Chatterbox (MIT, 19 languages, since 1.9.8). Write the text into the field where other scenes have
 their prompt; punctuation sets the pauses. Under "Voice" choose where the voice

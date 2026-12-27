@@ -98,7 +98,7 @@ Then **Expand prompt**, so the description also says what moves, and the green b
 ![The finished scene in the monitor and at the end of the timeline](../images/tutorial-cards-edit.jpg)
 
 **Put everything into the edit**, and Grandma stands in the door. Only the knock is still missing. We make it in the next tutorial:
-Generate, and how it works with the Studio.
+[Generate, and how it works with the Studio](generate.md).
 
 ## Good to know
 
@@ -110,7 +110,7 @@ Generate, and how it works with the Studio.
 
 ## Go on from here
 
-- Generate, and how it works with the Studio: the knock at the door, and cookies for everybody
+- [Generate, and how it works with the Studio](generate.md): the knock at the door, and cookies for everybody
 - [Scenes: add a new scene to your film](scenes.md): how Dad came into the story
 - [Character cards](../CHARACTER_CARDS.md): everything in detail, with what went wrong and what helped
 - [All tutorials](README.md)

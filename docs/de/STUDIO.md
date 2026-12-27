@@ -305,6 +305,8 @@ dafür eine H.264-Vorschau zum Ansehen. Export und Download nehmen das Original.
 
 ## Sprecherstimme
 
+[Tutorial mit Video](tutorials/eigene-stimme.md): Deine eigene Stimme erzählt.
+
 Sprecher-Szenen sprechen ihren Text mit Qwen3-TTS (Apache-2.0, 10 Sprachen, darunter Deutsch und Englisch), eine Stimme
 aus einer Aufnahme mit Chatterbox (MIT, 19 Sprachen, seit 1.9.8). Den Text schreibst du in das Feld, in dem andere Szenen ihren Prompt haben; Satzzeichen setzen die Pausen. Unter „Stimme“
 wählst du, woher die Stimme kommt:

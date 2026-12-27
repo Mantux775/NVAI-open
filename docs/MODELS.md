@@ -780,6 +780,8 @@ curl -X POST http://127.0.0.1:8100/api/video/upscale -H "Content-Type: applicati
 
 ### Restoring melted product print (since 1.3.0)
 
+[Tutorial with video](tutorials/lettering.md)
+
 Video models keep a product's shape and colour but melt its small print (MiniMax H3 product replacement, LTX, Wan).
 **🏷 Restore print** under a video in Generate and in a Studio scene does not generate letters: it follows the printed
 surface through the clip and lays the print from a sharp picture of the same product side onto the clip's own

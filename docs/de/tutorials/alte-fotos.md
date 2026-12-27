@@ -99,6 +99,6 @@ Jetzt kommt es langsam näher, ganz von allein. Weniger ist mehr: 110 bis 125 Pr
 
 Schau mal in deine Schubladen. Vielleicht liegt dort eine Geschichte.
 
-- Generieren und das Studio
+- [Generieren und das Studio](generieren.md)
 - [Die Zeitleiste](zeitleiste.md): Überblendungen, Titel, Ton
 - [Alle Tutorials](README.md)

@@ -39,8 +39,8 @@ The Windows setup is not code-signed: if Windows shows "Windows protected your P
 - **[Remote GPU](#remote-gpu):** for a project your own card cannot manage, rent one by the hour; the app and your projects stay on your PC.
 - **[Images](#images):** FLUX 3, Qwen-Image-2512, Krea 2, MOSS-Image and many more. Edit with reference images, [fill in or extend](#edit-pictures-extend-and-fill) a picture.
 - **[LoRAs](docs/LORAS.md):** from Hugging Face, Civitai or your own training; NVAI-open reads the file header and shows which models a LoRA fits.
-- **Music and sounds:** instrumental music up to 5 minutes, sound effects.
-- **Speech:** a narrator voice you describe in one sentence, your own voice through the microphone, or a real person's voice from a recording, in 22 languages including Turkish.
+- **[Music and sounds](docs/tutorials/music-and-sounds.md):** instrumental music up to 5 minutes, sound effects.
+- **[Speech](docs/tutorials/your-voice.md):** a narrator voice you describe in one sentence, your own voice through the microphone, or a real person's voice from a recording, in 22 languages including Turkish.
 - **[Singing](docs/SINGING.md):** a song sung again in your own voice, a short spoken recording is enough; melody, lyrics and backing stay.
 - **[3D models](#3d-from-an-image-to-a-model):** from an image to a GLB model for Unity, Blender or any engine; with textures through TRELLIS.2, installed from source.
 - **[Old photos](#restore-old-photos):** remove scratches, tears and water stains, colorize, sharpen.
@@ -153,10 +153,10 @@ December 2026: NVAI-open 1.12.3 for Windows and Mac ([release notes](https://git
 - **Better speaking faces** (1.11.0): the lips follow the sound you give more closely, and "Recompute face with sound" draws the mouth anew, with clean teeth. [Eyes and mouths](docs/EYE_CORRECTION.md)
 - **Pictures in the shape you need** (1.11.0): "Extend picture" fills a portrait photo up to the format of your film, "Structure from a template" takes over a pose, a sketch or a depth map. [Studio](docs/STUDIO.md#extend-a-picture)
 - **Your voices and cards stay with you** (1.11.0): recorded voices stand under "My voices" in every project, and a deleted character card can be brought back for a day. [Character cards](docs/CHARACTER_CARDS.md)
-- **Your own voice as the narrator** (1.10.1): "record it yourself" shows you a text to read aloud, in 22 languages. After that every line sounds like you, with your accent or without it. [Narrator voice](docs/STUDIO.md#narrator-voice)
+- **Your own voice as the narrator** (1.10.1): "record it yourself" shows you a text to read aloud, in 22 languages. After that every line sounds like you, with your accent or without it. [Tutorial with video](docs/tutorials/your-voice.md)
 - **The next scene in the same room** (1.10.1): one tick, and the start image goes on from the last picture. Room, people and light stay, only who is new joins them. [Tutorial with video](docs/tutorials/scenes.md)
-- **The real print back on a product** (1.10.1): label and logo sit right in all ten shots of our test clip, after under 2 instead of 13 minutes, on the processor alone. [How it works](docs/MODELS.md#restoring-melted-product-print-since-130)
-- **Tutorials:** ten short videos, each with a page full of pictures: a quick tour, your graphics card, first steps, the timeline, a new scene, the assistant, character cards, old photos, sharing and the rented card. More will follow. [Start here](docs/tutorials/README.md)
+- **The real print back on a product** (1.10.1): label and logo sit right in all ten shots of our test clip, after under 2 instead of 13 minutes, on the processor alone. [Tutorial with video](docs/tutorials/lettering.md)
+- **Tutorials:** seventeen short videos, each with a page full of pictures. New: sound, picture and video on Generate, saving a clip, readable lettering, a photo that moves, your own voice, music, and an AI agent. More will follow. [Start here](docs/tutorials/README.md)
 - **1080p clips much faster** (1.10.0): 5 s at 1920 × 1088 from a start image, LTX-2.5 in best quality, in 4 instead of 5 to 13 minutes on an RTX 5060 Ti with 16 GB; cards with 8 and 12 GB gain as well. [Times](docs/SETTINGS.md#video)
 - **The draft becomes the clip** (1.10.0): "⇧ Final" goes on from the draft, so motion, lips and sound stay the same and only the picture gets sharp. LTX-2.5 and MiniMax H3. [Studio](docs/STUDIO.md#project-settings)
 - **Character cards that know age and gender** (1.10.0): all views equally large on the sheet, and "Variant …" puts the same person into other clothes or makes a matching one. [Tutorial with video](docs/tutorials/character-cards.md)
@@ -398,6 +398,8 @@ The same list with the measurements, written for Claude Code: [docs/CLAUDE_CODE.
 
 ### Claude Code and other AI agents: your assets on request
 
+[Tutorial with video](docs/tutorials/agent.md): an agent builds a small film from one sentence.
+
 NVAI-open comes with an MCP server at `http://127.0.0.1:8100/mcp`. While NVAI-open is running, register it once in Claude Code:
 
 ```
@@ -467,20 +469,27 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 ## Video
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=n_5TX-D3pu0"><img src="docs/images/tutorial-tour-video.jpg" width="200" alt="YouTube: tutorial, a quick tour through NVAI-open"></a>
-  <a href="https://www.youtube.com/watch?v=kEA7QoPs-Yc"><img src="docs/images/tutorial-hardware-video.jpg" width="200" alt="YouTube: tutorial, your graphics card and the right models"></a>
-  <a href="https://www.youtube.com/watch?v=7WPE_Ceu0p4"><img src="docs/images/tutorial-first-steps-video.jpg" width="200" alt="YouTube: tutorial, first steps in the NVAI Studio"></a>
-  <a href="https://www.youtube.com/watch?v=v7fml0cvu4U"><img src="docs/images/tutorial-timeline-video.jpg" width="200" alt="YouTube: tutorial, the timeline of the NVAI Studio"></a>
-  <a href="https://www.youtube.com/watch?v=FlT0-Pr_qVE"><img src="docs/images/tutorial-scenes-video.jpg" width="200" alt="YouTube: tutorial, add a new scene to your film in the NVAI Studio"></a>
-  <a href="https://www.youtube.com/watch?v=34enk1_kNP0"><img src="docs/images/tutorial-assistant-video.jpg" width="200" alt="YouTube: tutorial, the assistant and its helpers"></a>
-  <a href="https://www.youtube.com/watch?v=xSUUx9k5Dz8"><img src="docs/images/tutorial-cards-video.jpg" width="200" alt="YouTube: tutorial, character cards, people who stay the same in every scene"></a>
-  <a href="https://www.youtube.com/watch?v=phnoj4Hh854"><img src="docs/images/tutorial-old-photos-video.jpg" width="200" alt="YouTube: tutorial, old photos, repaired, colored and put into your film"></a>
-  <a href="https://www.youtube.com/watch?v=QYdmJrYLmRo"><img src="docs/images/tutorial-share-video.jpg" width="200" alt="YouTube: tutorial, share your film, wide or upright for phones"></a>
-  <a href="https://www.youtube.com/watch?v=bhqxoSbUvAc"><img src="docs/images/tutorial-remote-gpu-video.jpg" width="200" alt="YouTube: tutorial, rent a strong graphics card"></a>
+  <a href="https://www.youtube.com/watch?v=n_5TX-D3pu0"><img src="docs/images/tutorial-tour-video.jpg" width="160" alt="YouTube: tutorial, a quick tour through NVAI-open"></a>
+  <a href="https://www.youtube.com/watch?v=kEA7QoPs-Yc"><img src="docs/images/tutorial-hardware-video.jpg" width="160" alt="YouTube: tutorial, your graphics card and the right models"></a>
+  <a href="https://www.youtube.com/watch?v=7WPE_Ceu0p4"><img src="docs/images/tutorial-first-steps-video.jpg" width="160" alt="YouTube: tutorial, first steps in the NVAI Studio"></a>
+  <a href="https://www.youtube.com/watch?v=v7fml0cvu4U"><img src="docs/images/tutorial-timeline-video.jpg" width="160" alt="YouTube: tutorial, the timeline of the NVAI Studio"></a>
+  <a href="https://www.youtube.com/watch?v=FlT0-Pr_qVE"><img src="docs/images/tutorial-scenes-video.jpg" width="160" alt="YouTube: tutorial, add a new scene to your film in the NVAI Studio"></a>
+  <a href="https://www.youtube.com/watch?v=34enk1_kNP0"><img src="docs/images/tutorial-assistant-video.jpg" width="160" alt="YouTube: tutorial, the assistant and its helpers"></a>
+  <a href="https://www.youtube.com/watch?v=xSUUx9k5Dz8"><img src="docs/images/tutorial-cards-video.jpg" width="160" alt="YouTube: tutorial, character cards, people who stay the same in every scene"></a>
+  <a href="https://www.youtube.com/watch?v=umGTBNpHDSI"><img src="docs/images/tutorial-generate-video.jpg" width="160" alt="YouTube: tutorial, Generate, a sound, a picture and a video that listens to the sound"></a>
+  <a href="https://www.youtube.com/watch?v=smOeazFuHh8"><img src="docs/images/tutorial-clip-goes-wrong-video.jpg" width="160" alt="YouTube: tutorial, when a clip goes wrong, where to look and what helps"></a>
+  <a href="https://www.youtube.com/watch?v=loG5B4s_QWU"><img src="docs/images/tutorial-lettering-video.jpg" width="160" alt="YouTube: tutorial, lettering that stays readable on a product in the video"></a>
+  <a href="https://www.youtube.com/watch?v=phnoj4Hh854"><img src="docs/images/tutorial-old-photos-video.jpg" width="160" alt="YouTube: tutorial, old photos, repaired, colored and put into your film"></a>
+  <a href="https://www.youtube.com/watch?v=6DK2TCygtzU"><img src="docs/images/tutorial-photo-alive-video.jpg" width="160" alt="YouTube: tutorial, an old photo comes to life"></a>
+  <a href="https://www.youtube.com/watch?v=QudjrfA-5as"><img src="docs/images/tutorial-your-voice-video.jpg" width="160" alt="YouTube: tutorial, your own voice tells the story"></a>
+  <a href="https://www.youtube.com/watch?v=-zWQE0z76NQ"><img src="docs/images/tutorial-music-video.jpg" width="160" alt="YouTube: tutorial, music and sounds for your film"></a>
+  <a href="https://www.youtube.com/watch?v=QYdmJrYLmRo"><img src="docs/images/tutorial-share-video.jpg" width="160" alt="YouTube: tutorial, share your film, wide or upright for phones"></a>
+  <a href="https://www.youtube.com/watch?v=bhqxoSbUvAc"><img src="docs/images/tutorial-remote-gpu-video.jpg" width="160" alt="YouTube: tutorial, rent a strong graphics card"></a>
+  <a href="https://www.youtube.com/watch?v=9u4W0gJ2H4E"><img src="docs/images/tutorial-agent-video.jpg" width="160" alt="YouTube: tutorial, an AI agent builds a small film in the NVAI Studio"></a>
 </p>
 
-<p align="center">Tutorials on YouTube, told in the maker's own voice. Each has a <a href="docs/tutorials/README.md">page with every step in pictures</a>: a quick tour, your graphics card, first steps in the Studio, the timeline, a new scene, the assistant, character cards, old photos, sharing your film and the rented graphics card.<br>
-Tutorials auf YouTube, erzählt mit der eigenen Stimme. Zu jedem gibt es eine <a href="docs/de/tutorials/README.md">Seite mit jedem Schritt in Bildern</a>: Rundgang, Grafikkarte, erste Schritte im Studio, Zeitleiste, neue Szene, Assistent, Charakterkarten, alte Fotos, den Film teilen und gemietete Grafikkarte.</p>
+<p align="center">Tutorials on YouTube, told in the maker's own voice. Each has a <a href="docs/tutorials/README.md">page with every step in pictures</a>: from the quick tour and the first steps in the Studio to your own narrator voice, music, old photos that move, and an AI agent that builds a small film.<br>
+Tutorials auf YouTube, erzählt mit der eigenen Stimme. Zu jedem gibt es eine <a href="docs/de/tutorials/README.md">Seite mit jedem Schritt in Bildern</a>: vom Rundgang und den ersten Schritten im Studio bis zur eigenen Erzählstimme, Musik, alten Fotos, die sich bewegen, und einem KI-Agenten, der einen kleinen Film baut.</p>
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=lEfmMvQorj8"><img src="https://i.ytimg.com/vi/lEfmMvQorj8/maxresdefault.jpg" width="480" alt="YouTube: Hanging Eleven, a music video made in the NVAI Studio, a guitarist with goggles plays a red guitar on the front of a rusty truck in the desert"></a>
@@ -577,7 +586,7 @@ Die Downloads für Windows und Mac stehen [oben](#download). Das Windows-Setup i
 - **[Bilder](#bilder):** FLUX 3, Qwen-Image-2512, Krea 2, MOSS-Image und viele weitere. Mit Referenzbildern bearbeiten, [Bereiche füllen, Bilder erweitern](#bilder-bearbeiten-erweitern-und-füllen).
 - **[LoRAs](docs/de/LORAS.md):** von Hugging Face, Civitai oder aus eigenem Training; NVAI-open liest den Dateikopf und zeigt, zu welchen Modellen eine LoRA passt.
 - **Musik und Sounds:** instrumentale Musik bis 5 Minuten, Soundeffekte.
-- **Sprache:** eine Sprecherstimme, die du in einem Satz beschreibst, deine eigene Stimme übers Mikrofon oder die Stimme einer echten Person aus einer Aufnahme, in 22 Sprachen samt Türkisch.
+- **[Sprache](docs/de/tutorials/eigene-stimme.md):** eine Sprecherstimme, die du in einem Satz beschreibst, deine eigene Stimme übers Mikrofon oder die Stimme einer echten Person aus einer Aufnahme, in 22 Sprachen samt Türkisch.
 - **[Gesang](docs/de/GESANG.md):** ein Lied, neu gesungen mit deiner eigenen Stimme, eine kurze gesprochene Aufnahme reicht; Melodie, Text und Begleitung bleiben.
 - **[3D-Modelle](#3d-vom-bild-zum-modell):** aus einem Bild ein GLB-Modell für Unity, Blender oder jede Engine; mit Texturen über TRELLIS.2, installiert aus dem Quelltext.
 - **[Alte Fotos](#alte-fotos-restaurieren):** Kratzer, Risse und Wasserflecken entfernen, einfärben, schärfen.
@@ -690,10 +699,10 @@ Dezember 2026: NVAI-open 1.12.3 für Windows und Mac ([Release-Notizen](https://
 - **Bessere sprechende Gesichter** (1.11.0): Die Lippen folgen dem vorgegebenen Ton genauer, und „Gesicht mit Ton nachrechnen“ zeichnet den Mund neu, mit sauberen Zähnen. [Augen und Mund](docs/de/AUGENKORREKTUR.md)
 - **Bilder in der Form, die du brauchst** (1.11.0): „Erweitern“ füllt ein Hochkantfoto bis zum Format deines Films auf, „Aufbau nach Vorlage“ übernimmt eine Haltung, eine Skizze oder eine Tiefenkarte. [Studio](docs/de/STUDIO.md#ein-bild-erweitern)
 - **Deine Stimmen und Karten bleiben dir** (1.11.0): Aufgenommene Stimmen stehen in jedem Projekt unter „Meine Stimmen“, und eine gelöschte Charakterkarte lässt sich einen Tag lang zurückholen. [Charakterkarten](docs/de/CHARAKTERKARTEN.md)
-- **Deine eigene Stimme als Erzähler** (1.10.1): „selbst aufnehmen“ zeigt dir einen Text zum Vorlesen, in 22 Sprachen. Danach klingt jeder Satz nach dir, mit deinem Akzent oder ohne. [Sprecherstimme](docs/de/STUDIO.md#sprecherstimme)
+- **Deine eigene Stimme als Erzähler** (1.10.1): „selbst aufnehmen“ zeigt dir einen Text zum Vorlesen, in 22 Sprachen. Danach klingt jeder Satz nach dir, mit deinem Akzent oder ohne. [Tutorial mit Video](docs/de/tutorials/eigene-stimme.md)
 - **Die nächste Szene im selben Raum** (1.10.1): ein Haken, und das Startbild geht vom letzten Bild aus weiter. Raum, Personen und Licht bleiben, nur wer neu ist, kommt dazu. [Tutorial mit Video](docs/de/tutorials/szenen.md)
-- **Der echte Druck zurück aufs Produkt** (1.10.1): Etikett und Logo sitzen in allen zehn Einstellungen unseres Testclips, nach unter 2 statt 13 Minuten. [So geht’s](docs/de/MODELLE.md#zerlaufenen-produktdruck-wiederherstellen-seit-130)
-- **Tutorials:** zehn kurze Videos, jedes mit einer Seite voller Bilder: Rundgang, Grafikkarte, erste Schritte, Zeitleiste, neue Szene, Assistent, Charakterkarten, alte Fotos, Teilen und gemietete Karte. Weitere folgen. [Hier anfangen](docs/de/tutorials/README.md)
+- **Der echte Druck zurück aufs Produkt** (1.10.1): Etikett und Logo sitzen in allen zehn Einstellungen unseres Testclips, nach unter 2 statt 13 Minuten. [Tutorial mit Video](docs/de/tutorials/schrift.md)
+- **Tutorials:** siebzehn kurze Videos, jedes mit einer Seite voller Bilder. Neu: Ton, Bild und Video unter Generieren, einen Clip retten, lesbare Schrift, ein Foto, das sich bewegt, deine eigene Stimme, Musik und ein KI-Agent. Weitere folgen. [Hier anfangen](docs/de/tutorials/README.md)
 - **1080p-Clips viel schneller** (1.10.0): 5 s in 1920 × 1088 aus einem Startbild, LTX-2.5 in höchster Qualität, in 4 statt 5 bis 13 Minuten auf einer RTX 5060 Ti mit 16 GB; auch Karten mit 8 und 12 GB gewinnen. [Zeiten](docs/de/EINSTELLUNGEN.md#video)
 - **Der Entwurf wird der Clip** (1.10.0): „⇧ Final“ rechnet am Entwurf weiter, Bewegung, Lippen und Ton bleiben gleich, nur das Bild wird scharf. LTX-2.5 und MiniMax H3. [Studio](docs/de/STUDIO.md#projekteinstellungen)
 - **Charakterkarten mit Alter und Geschlecht** (1.10.0): alle Ansichten gleich groß auf dem Blatt, und „Variante …“ steckt dieselbe Person in andere Kleidung oder macht eine passende dazu. [Tutorial mit Video](docs/de/tutorials/charakterkarten.md)
@@ -922,6 +931,8 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 Dieselbe Liste mit den Messwerten, geschrieben für Claude Code: [docs/CLAUDE_CODE.md](docs/CLAUDE_CODE.md#recommended-settings-at-a-glance) (englisch)
 
 ### Claude Code und andere KI-Agenten: Assets auf Zuruf
+
+[Tutorial mit Video](docs/de/tutorials/ki-agent.md): Ein Agent baut aus einem Satz einen kleinen Film.
 
 NVAI-open bringt einen MCP-Server unter `http://127.0.0.1:8100/mcp` mit. Während NVAI-open läuft, in Claude Code einmal eintragen:
 

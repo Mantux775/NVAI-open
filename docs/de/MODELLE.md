@@ -782,6 +782,8 @@ curl -X POST http://127.0.0.1:8100/api/video/upscale -H "Content-Type: applicati
 
 ### Zerlaufenen Produktdruck wiederherstellen (seit 1.3.0)
 
+[Tutorial mit Video](tutorials/schrift.md)
+
 Videomodelle behalten Form und Farbe eines Produkts, lassen aber seinen kleinen Druck zerlaufen (MiniMax H3 beim
 Produktersatz, LTX, Wan). **🏷 Druck wiederherstellen** unter einem Video in „Generieren“ und an einer Szene im Studio
 erfindet keine Buchstaben: Es verfolgt die bedruckte Fläche durch den Clip und legt den Druck aus einem scharfen Bild

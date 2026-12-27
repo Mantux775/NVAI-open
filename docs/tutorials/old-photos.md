@@ -98,6 +98,6 @@ Now it comes closer, slowly, all by itself. Less is more: 110 to 125 percent is 
 
 Have a look in your drawers. You might find a story there.
 
-- Generate, and how it works with the Studio
+- [Generate, and how it works with the Studio](generate.md)
 - [The timeline](timeline.md): dissolves, titles, sound
 - [All tutorials](README.md)
