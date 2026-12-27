@@ -31,6 +31,9 @@ Pixel deines Clips, gerechnet sind nur die Jacke und die Hände.
 „the man raises his right hand to shoulder height and waves at the camera“: FLUX 3 hebt im ersten Bild die Hand, LTX-2.5
 lässt ihn den ganzen Clip über winken. Gesicht, Mütze und Hafen bleiben.
 
+Hier wird der ganze Clip neu gezeichnet, auch das Gesicht. Schreib dazu, wohin die Person sieht und welche Farbe ihre Augen haben („…, looking at the
+camera with big bright green eyes“). Ohne das wurden die hellgrünen Augen einer Trickfigur in 3 von 3 Läufen fast schwarz.
+
 ![Original, dann der winkende Mann bei 0,8, 1,6 und 2,8 s](../images/video-swap-pose-de.jpg)
 
 ### Bewegung übernehmen

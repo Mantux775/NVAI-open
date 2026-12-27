@@ -30,6 +30,9 @@ are the real pixels of your clip, only the raincoat and his hands were computed.
 "the man raises his right hand to shoulder height and waves at the camera": FLUX 3 puts the hand up in the first frame,
 LTX-2.5 lets him wave through the whole clip. Face, cap and harbour stay.
 
+The whole clip is drawn anew here, the face too. Say where the person looks and name the color of their eyes ("…, looking at the camera with big
+bright green eyes"). Without that, the bright green eyes of an animated figure came out almost black in 3 of 3 runs.
+
 ![Original, then the waving man at 0.8, 1.6 and 2.8 s](images/video-swap-pose.jpg)
 
 ### Take over the movement

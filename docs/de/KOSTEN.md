@@ -8,6 +8,11 @@ großen Online-Diensten kostet dieselbe Menge Video etwa 100 bis 800 $.
 Ich wollte es selbst wissen und habe nachgerechnet. Die Preise stehen auf den Seiten der Anbieter, Stand 27. Dezember 2026. Die
 Rechenzeiten sind gemessen.
 
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=9743pyhYDO0"><img src="../images/costs-video.jpg" width="640" alt="YouTube: Was 15 Minuten KI-Film kosten, online und zu Hause"></a>
+</p>
+<p align="center"><sub><a href="https://www.youtube.com/watch?v=9743pyhYDO0"><b>Auf YouTube ansehen</b></a> (gut eine Minute, auf Englisch) oder weiterlesen.</sub></p>
+
 ## So habe ich gerechnet
 
 - Der Film ist 15 Minuten lang. Das sind 900 Sekunden oder 180 Clips zu je 5 Sekunden.

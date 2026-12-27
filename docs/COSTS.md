@@ -8,6 +8,11 @@ With the big online services the same amount of video costs about $100 to $800.
 I wanted to know it myself, so I did the math. The prices come from the providers' own pages, as of 27 December 2026. The
 computing times are measured.
 
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=9743pyhYDO0"><img src="images/costs-video.jpg" width="640" alt="YouTube: what 15 minutes of AI film cost, online and at home"></a>
+</p>
+<p align="center"><sub><a href="https://www.youtube.com/watch?v=9743pyhYDO0"><b>Watch it on YouTube</b></a> (a good minute, in English), or read on.</sub></p>
+
 ## How I calculated
 
 - The film is 15 minutes long. That's 900 seconds, or 180 clips of 5 seconds each.
