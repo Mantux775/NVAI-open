@@ -8,7 +8,7 @@
 
 <p align="center">A 15-minute film costs about €4 of electricity here, and about $100 to $800 with the big online services: <a href="docs/COSTS.md"><b>What would it cost with others?</b></a></p>
 
-<p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a>&nbsp;<a href="docs/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="16" alt="+15" title="15 new tutorials since December 26"></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
+<p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a>&nbsp;<a href="docs/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="16" alt="17" title="17 tutorials"></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
 **Version 1.12.4 is here, for Windows and Mac:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. New: give somebody another sweater in a finished clip, and the room, the camera and the face stay as they were ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.4)).
 
@@ -603,7 +603,7 @@ Getestet ist NVAI-open auf meiner eigenen Hardware: Windows mit RTX 5060 Ti (16 
 
 Die Downloads für Windows und Mac stehen [oben](#download). Das Windows-Setup ist nicht signiert: Zeigt Windows „Der Computer wurde durch Windows geschützt“, auf „Weitere Informationen“ und dann „Trotzdem ausführen“ klicken. [Installation im Detail](docs/de/INSTALL.md) · [Voraussetzungen](#voraussetzungen)
 
-### Neu hier? Die [Tutorials](docs/de/tutorials/README.md)&nbsp;<a href="docs/de/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="18" alt="+15" title="15 neue Tutorials seit dem 26. Dezember"></a> zeigen dir jeden Schritt, mit kurzen Videos und vielen Bildern.
+### Neu hier? Die [Tutorials](docs/de/tutorials/README.md)&nbsp;<a href="docs/de/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="18" alt="17" title="17 Tutorials"></a> zeigen dir jeden Schritt, mit kurzen Videos und vielen Bildern.
 
 ### Was geht damit?
 
