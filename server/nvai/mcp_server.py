@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import math
 import os
 import re
 import time
@@ -122,13 +123,13 @@ OVERVIEW = (
         "other programs computing on the card or holding much of its memory (a game, a browser with video, another AI "
         "tool); tell the user and ask before you start anything, never end those programs yourself. Long video and "
         "Studio runs answer gpu_busy=true then; pass ignore_busy_gpu=True only after the user agreed (since 1.9.11). "
-        "MiniMax H3 computes with tela on NVIDIA RTX 30/40/50 by default (compute_engine(minimax_engine=...)). Best picture "
+        "MiniMax H3 computes in ComfyUI on RTX 50 with more than 32 GB of system RAM, with tela on RTX 30/40 "
+        "(compute_engine(minimax_engine=...)). Best picture "
         "since 1.9.15: quality='refine', preselected where features.refine is true: motion and sound at 1280x704, then "
-        "NVIDIA's refiner at 1920x1056, 5.2 s in 6:35 min on an RTX 5060 Ti (features.missing.refine: offer its two extra "
-        "files, 4.5 GB). One pass: width=1344, height=768, 4:26 min with NVFP4 (optional file tela_nvfp4, RTX 50) or "
-        "5:06 min with INT8; RTX 30/40 with 32 GB of system RAM or less: optional file tela_int4 (not measured). A take the "
+        "NVIDIA's refiner at 1920x1056, 5.2 s in about 6:30 min on an RTX 5060 Ti (features.missing.refine: offer its two extra "
+        "files, 4.5 GB). RTX 30/40 with 32 GB of system RAM or less: optional file tela_int4 (not measured). A take the "
         "user approved: finalize_video(asset_id), finer skin, hair and fabric with the same motion, lips and sound, about "
-        "4:20 min. "
+        "4:45 min. "
         "DRAFT, THEN FINAL (since 1.10.0, where features.draft_stage is true: LTX-2.5, MiniMax H3 with 'refine'): "
         "generate_video(draft=True) computes only the first stage of the finished clip, a soft picture with the real motion, "
         "framing and sound; finalize_video(asset_id) goes on from exactly there. Both together take hardly longer than the "
@@ -319,9 +320,9 @@ OVERVIEW = (
         "the UK, South Korea and the USA without a separate license from MiniMax, private use included, and "
         "nothing made with it may be published; tell the user before using it unless the model shows "
         "license_confirmed=true. Leave width, height, frames and fps empty to get the model's own values; the "
-        "measured settings are applied by default: with tela and its two extra files quality='refine' (two passes, 5.2 s at "
-        "1920x1056 in 6:35 min; longer clips and formats other than 16:9 or 9:16 are not measured), otherwise one pass at "
-        "1344x768 (5.2 s in about 5 min with tela, 8 min in ComfyUI). Longer clips or a guide video: 1344x768 (one take up "
+        "measured settings are applied by default: with its two extra files quality='refine' (two passes, 5.2 s at "
+        "1920x1056 in about 6:30 min, 10.1 s in 13:39 min; other formats than 16:9 or 9:16 are not measured), otherwise one pass at "
+        "1344x768 (5.2 s in 4 to 5 min). Longer clips or a guide video: 1344x768 (one take up "
         "to 13.7 s with tela on 16 GB; 8 s with a guide video in ComfyUI 31 min); never render a long clip at 1920x1088 in "
         "one pass on 16 GB, and do not upscale the take (on a fast-moving H3 clip RelayVSR rounded and "
         "oversharpened edges and invented content). H3 clips are calmer than LTX-2.5 clips of the same scene and keep faces "
@@ -605,6 +606,21 @@ RUN_LIMIT_VIDEO = 3600.0 + 300.0  # Zeitgrenze des Servers fuer ComfyUI plus Lad
 QUEUE_LIMIT = 3600.0
 FINISHED = ("done", "error", "cancelled")
 
+# Manche Agenten geben ein Werkzeug selbst auf: Codex nach 300 s, die Gemini CLI nach 600 s (ihre Vorgaben im Dezember 2026).
+# Kurz davor kommt dort der laufende Auftrag zurueck (_pending) statt eines Abbruchs, auf den hin der Agent neu absetzt.
+CLIENT_LIMIT = (("codex", 270.0), ("gemini", 570.0))
+
+
+def _patience(ctx: Context | None) -> float:
+    """Wie lange das Programm des Agenten auf ein Werkzeug wartet, in Sekunden; inf ohne bekannte Grenze."""
+    try:
+        params = ctx.session.client_params if ctx else None
+    except (AttributeError, ValueError):
+        params = None
+    info = getattr(params, "client_info", None) or getattr(params, "clientInfo", None)
+    name = str(getattr(info, "name", "") or "").lower()
+    return next((limit for key, limit in CLIENT_LIMIT if key in name), math.inf)
+
 
 async def _get_job(c: httpx.AsyncClient, job_id: str) -> dict[str, Any]:
     """Der Auftrag vom Server. Gibt es ihn nicht mehr (im Verlauf geloescht), ein beendeter Auftrag mit Meldung, damit
@@ -631,7 +647,7 @@ async def _wait_for_job(job_id: str, ctx: Context | None = None, run_limit: floa
     """Wartet, bis der Auftrag fertig ist. Laeuft er laenger als run_limit oder wartet er laenger als queue_limit
     in der Schlange, kommt der unfertige Auftrag zurueck (status queued/running); der Server rechnet weiter."""
     loop = asyncio.get_running_loop()
-    begin = loop.time()
+    begin, patience = loop.time(), _patience(ctx)
     last_progress = -1.0
     async with await _client() as c:
         while True:
@@ -639,7 +655,7 @@ async def _wait_for_job(job_id: str, ctx: Context | None = None, run_limit: floa
             if ctx and job["progress"] != last_progress:
                 last_progress = job["progress"]
                 await ctx.report_progress(job["progress"], 1.0)
-            if job["status"] in FINISHED:
+            if job["status"] in FINISHED or loop.time() - begin > patience:
                 return job
             if job.get("started_at"):
                 if time.time() - job["started_at"] > run_limit:
@@ -966,8 +982,9 @@ async def compute_engine(engine: str | None = None, sdcpp_backend: str | None = 
     the memory bar in the web interface). Call it without arguments to read the state.
 
     Args:
-        minimax_engine: what computes MiniMax H3 (since 1.9.11): "auto" (tela on NVIDIA RTX 30/40/50, otherwise
-            ComfyUI), "tela" or "comfyui". tela (sfumato-ai/tela, BUSL-1.1: free for private use and below USD 1M)
+        minimax_engine: what computes MiniMax H3 (since 1.9.11): "auto" (ComfyUI on RTX 50 with more than 32 GB of
+            system RAM, tela on RTX 30/40), "tela" or "comfyui"; measured on an RTX 5060 Ti both take the same time and
+            continue each other's drafts. tela (sfumato-ai/tela, BUSL-1.1: free for private use and below USD 1M)
             is a C++/CUDA program that plans the graphics memory itself; it downloads once on the first MiniMax job
             (about 600 MB with ffmpeg). Ripple, Veda, FastH3, H3-Tiny and H3-Image stay in ComfyUI. `minimax` in the state shows
             the choice and what computes; it is missing on cards where tela does not run.
@@ -1022,7 +1039,7 @@ async def job_status(job_id: str, wait_s: int = 0, ctx: Context | None = None) -
         job = r.json()
     if wait_s > 0 and job["status"] not in FINISHED:
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + min(wait_s, 600)
+        deadline = loop.time() + min(wait_s, 600, _patience(ctx))
         async with await _client() as c:
             while job["status"] not in FINISHED and loop.time() < deadline:
                 await asyncio.sleep(POLL_INTERVAL)
@@ -1601,13 +1618,13 @@ async def finalize_video(
     1. A draft (since 1.10.0, generate_video(draft=True), meta.quality 'draft'; LTX-2.5 and MiniMax H3): goes on from the
     draft's first stage (meta.latent) to the finished clip in the size the draft was ordered for (meta.draft): the same
     motion, framing and sound, only sharp. Measured on an RTX 5060 Ti: LTX-2.5, 5 s at 1920x1088 with DFR, 232 s;
-    MiniMax H3, 5.2 s at 1920x1056, 161 s. If
+    MiniMax H3, 5.2 s at 1920x1056, 191 s. If
     the draft's latent is gone, the clip is computed anew with the same settings and seed, which takes longer.
     2. A finished MiniMax H3 clip made with quality='refine' (since 1.9.15): the best picture for a take that is already
     approved. Only the second pass runs again, with the full steps of NVIDIA's refiner: finer skin, hair, fabric and
     background than the default. Motion, timing and sound stay. The full steps nearly freeze the mouth and the eyelids,
     so both are taken from the clip itself (lips=True, CPU only). Measured on an RTX 5060 Ti, 5.2 s at 1920x1056:
-    3:48 min for the pass and about 30 s for the lips.
+    4:07 min for the pass and about 40 s for the lips.
     Workflow: render several drafts, let the user choose with ask_user_choice, finish only the chosen ones, then show the
     clip before and after the same way. Never finish a draft the user has not seen when they are there to look.
 
@@ -1979,6 +1996,8 @@ async def cast_generate(
                 "hint": "job_status(job_id, wait_s=600); the images then show up in the card (studio_get)"}
     out = await _job_output(await _wait_for_job(sent["job"], ctx, RUN_LIMIT))
     out["prompt"] = sent["prompt"]
+    if out.get("pending"):
+        return out
     out["hint"] = ("the images are in the card now; choose one with studio_command character.image "
                    "{id, image_id: one of these asset_ids, chosen: true}; until then the card keeps the one it had")
     return out
@@ -2511,6 +2530,7 @@ async def generate_video(
     loras: list[dict[str, Any]] | None = None,
     sparse_attention: str | None = None,
     int8_attention: bool | None = None,
+    step_cache: bool | None = None,
     minimax_format: bool | None = None,
     recommended: bool = True,
     end_image_asset_id: str | None = None,
@@ -2658,9 +2678,10 @@ async def generate_video(
             wan21-vace-1.3b: one; it puts the character of the reference into the scene of the prompt):
             image assets that set a character, a face or a style, not the first frame; address them in the
             prompt as <Picture 1>, <Picture 2> ... in this order.
-        sparse_attention: 'sol-attn' (or 'veda' where the model lists it) for models with
+        sparse_attention: 'spark-attn', 'sol-attn' (or 'veda' where listed) for models with
             features.sparse_attention; empty = the model's recommendation.
         int8_attention: INT8 attention for models with features.int8_attention; empty = the recommendation.
+        step_cache: Predict steps instead of computing them (features.step_cache); empty = the recommendation.
         minimax_format: MiniMax H3 FL2VA only (since 1.9.14): bring a plain prompt into MiniMax's own format before
             rendering (three fields, speaker (S1), spoken words in <d>[English] ...</d>; measured sharper faces at no
             extra time). Empty = on; False = send the prompt exactly as written. A prompt that already contains
@@ -2696,10 +2717,10 @@ async def generate_video(
             about 1.5 times the time (5 s: about 240 instead of 160 s). Empty = 'dfr' when the model preselects
             it and features.dfr is true, else 'standard'; tell the user the time. Not with an end image, a
             loop or guide_asset_id (empty then means 'standard').
-            MiniMax H3 FL2VA with tela: 'refine' (since 1.9.15, features.refine; "Best picture"): two passes, motion
+            MiniMax H3 FL2VA: 'refine' (since 1.9.15, features.refine; "Best picture"): two passes, motion
             and sound at 1280x704, then NVIDIA's refiner at about 2 MP (width/height only set the aspect ratio).
-            Measured on an RTX 5060 Ti: 5.2 s at 1920x1056 in 6:35 min, clearly sharper faces, hair and fabric than one
-            pass at 1080p (12:32 min) or 1344x768 (5:06 min). Empty = 'refine' when the model preselects it and no
+            Measured on an RTX 5060 Ti: 5.2 s at 1920x1056 in about 6:30 min, clearly sharper faces, hair and fabric than
+            one pass at 1080p (11:22 min). Empty = 'refine' when the model preselects it and no
             smaller size is given; 'standard' = one pass; draft=True = only the first pass. Needs two extra files (features.missing.refine,
             about 4.5 GB, ask first). Then finalize_video for the chosen take.
         temporal_upscale: LTX-2.5 with quality='dfr': double frame rate at the same
@@ -2779,7 +2800,7 @@ async def generate_video(
         "width": width, "height": height, "frames": frames, "fps": fps,  # None: der Server füllt es (preselect.py)
         "model_id": model_id, "seed": seed, "image_asset_id": image_asset_id,
         "reference_asset_ids": reference_asset_ids or [], "sparse_attention": sparse_attention,
-        "int8_attention": int8_attention, "minimax_format": minimax_format, "recommended": recommended,
+        "int8_attention": int8_attention, "step_cache": step_cache, "minimax_format": minimax_format, "recommended": recommended,
         "loras": loras or [], "end_image_asset_id": end_image_asset_id, "loop": loop,
         "quality": quality, "temporal_upscale": temporal_upscale, "fast_decode": fast_decode,
         "auto_duration": auto_duration, "audio_asset_id": audio_asset_id,
@@ -3194,7 +3215,7 @@ async def ask_user_choice(title: str, groups: list[dict[str, Any] | str], intro:
 
 
 @_tool()
-async def choice_result(round_id: str, wait_s: int = 0) -> dict[str, Any]:
+async def choice_result(round_id: str, wait_s: int = 0, ctx: Context | None = None) -> dict[str, Any]:
     """The user's answer to ask_user_choice (since 1.9.11). status "open" means not answered yet: call again with
     wait_s (at most 600). For each group: picks (asset ids with their file names), note, redo. With "apply" the picks
     are already in the Studio project (applied).
@@ -3204,7 +3225,7 @@ async def choice_result(round_id: str, wait_s: int = 0) -> dict[str, Any]:
         wait_s: Wait up to this many seconds (at most 600) for the answer; 0 = answer at once.
     """
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + min(max(wait_s, 0), 600)
+    deadline = loop.time() + min(max(wait_s, 0), 600, _patience(ctx))
     async with await _client() as c:
         while True:
             r = await c.get(f"/api/selection/{round_id}")
@@ -3234,7 +3255,9 @@ async def view_asset(asset_id: str, frames: int = 3, max_side: int = 1280) -> An
     action happened, whether the start image was kept, black bars. For images the text also gives the measured face
     sizes (distance between the eyes at 1080 rows) with a verdict: under ~40 px the face falls apart in a video as
     soon as the head moves (recomputing under 30 px makes it crooked), so generate the shot again closer instead
-    (medium shot or closer, only the people it needs); from about 70 px it held even while singing and shouting. Works over a remote MCP connection too. Sound cannot be checked this way: ask the user to
+    (medium shot or closer, only the people it needs); from about 70 px it held even while singing and shouting. The text
+    also warns of black bars and names the lead-in of a Studio take that the edit skips (since 1.13.0). Works over a
+    remote MCP connection too. Sound cannot be checked this way: ask the user to
     listen to speech, music and sound effects.
 
     Args:
@@ -3272,9 +3295,33 @@ async def view_asset(asset_id: str, frames: int = 3, max_side: int = 1280) -> An
         head = (f"{shown} {asset_id} ({a['filename']}), {info.get('width')} × {info.get('height')}"
                 + (f", {info.get('duration')} s, frames at {times} s" if shown == "video" else "")
                 + f". Prompt: {(a.get('prompt') or '')[:300]}")
+        head += _picture_notes(a, info, times if shown == "video" else [])
         if shown == "image":  # gemessene Gesichtsgrößen (seit 1.9.1), damit zu kleine Gesichter auffallen
             head += await _faces_note(asset_id)
         return [head] + [Image(data=Path(f["path"]).read_bytes(), format="jpeg") for f in info.get("frames", [])]
+
+
+def _picture_notes(a: dict[str, Any], info: dict[str, Any], times: list[float]) -> str:
+    """Was an den gezeigten Bildern allein leicht untergeht (seit 1.13.0): der Vorlauf, den der Schnitt überspringt, und schwarze
+    Balken. Anlass: Ein Agent nahm einen Clip ab, dessen Sprung ganz im Vorlauf lag, und einen mit Balken im Kinoformat."""
+    out = ""
+    lead = (a.get("meta") or {}).get("lead_in_s")
+    if times and isinstance(lead, (int, float)) and not isinstance(lead, bool) and lead > 0:
+        gone = [x for x in times if x < lead]
+        out += (f" Lead-in: the Studio's edit starts this clip at {lead:.2f} s"
+                + (f", so the frame{'s' if len(gone) > 1 else ''} at {', '.join(f'{x:g}' for x in gone)} s "
+                   f"{'are' if len(gone) > 1 else 'is'} not in the film" if gone else "")
+                + ". If the action is over by then, lay the clip in from its beginning (clip.add with in_s 0 at the same "
+                  "start_s), or set the project's lead_in_s to 0 and generate the scene again.")
+    bars = info.get("bars") or {}
+    if bars:
+        where = " and ".join(f"{side} {px} px" for side, px in bars.items())
+        w = (info.get("width") or 0) - bars.get("left", 0) - bars.get("right", 0)
+        h = (info.get("height") or 0) - bars.get("top", 0) - bars.get("bottom", 0)
+        out += (f" WARNING: black bars ({where}); the picture itself is only {w} × {h}. Unless the user asked for that look, "
+                "generate it again: videos from a start image in the video format, and start images with the last sentence "
+                "\"The picture fills the whole frame from edge to edge.\"")
+    return out
 
 
 async def _faces_note(asset_id: str) -> str:
@@ -3389,7 +3436,7 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
         "source": item.get("source"), "source_note": _SOURCE_NOTE.get(item.get("source") or "unknown", ""),
         "runs": item.get("runs", 0),
         "settings": {k: p[k] for k in ("width", "height", "frames", "fps", "quality", "steps", "batch_size",
-                                       "seconds", "int8_attention", "sparse_attention") if p.get(k) is not None},
+                                       "seconds", "int8_attention", "sparse_attention", "step_cache") if p.get(k) is not None},
         "hardware": _hardware_brief(dev),
     }
     if model is not None and not model.get("installed"):
@@ -3416,8 +3463,11 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
         vram, frames, fps = float(dev.get("vram_gb") or 0), int(p.get("frames") or 0), float(p.get("fps") or 24)
         most = int((feats.get("draft_final") or {}).get("final_max_frames") or 0)
         if p.get("quality") == "refine" and most and frames > most and 0 < vram < 23:
-            deviations.append(f"longer than {most / fps:.1f} s in 'refine': on cards with up to 16 GB the picture can jump "
-                              "midway; split it into several clips or compute it at 768p")
+            deviations.append(f"longer than {most / fps:.1f} s in 'refine': "
+                              + ("not measured on cards with up to 16 GB, the memory can run out; split it into several clips"
+                                 if feats["draft_final"].get("final_beyond") == "unmeasured" else
+                                 "on cards with up to 16 GB the picture can jump midway; split it into several clips or "
+                                 "compute it at 768p"))
         fits = (feats.get("mp_frames") or {}).get("dfr" if p.get("quality") == "dfr" else "standard")
         if fits and w and w * h / 1e6 * frames > fits:
             deviations.append(f"too long for this card's graphics memory at {w}x{h}: up to {fits / (w * h / 1e6) / fps:.1f} s fit, "
@@ -4068,7 +4118,7 @@ async def studio_generate(project_id: str, scene_ids: list[str] | None = None, w
         out = r.json()
         ids = set(out["jobs"]) | set(out.get("waiting", {}))
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + 3600.0
+        deadline = loop.time() + min(3600.0, _patience(ctx))
         while True:
             pr = await c.get(f"/api/studio/projects/{project_id}", params={"format": "summary"})
             if pr.status_code >= 400:  # etwa in der Oberfläche gelöscht, während erzeugt wurde

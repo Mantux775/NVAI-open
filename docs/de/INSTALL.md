@@ -121,7 +121,7 @@ Einträge zum Kopieren, Einzelheiten in [CLAUDE_CODE.md](../CLAUDE_CODE.md) (eng
 
 ![Der Reiter „Generieren“ auf Französisch, mit der Sprachliste oben rechts](../images/languages-fr.jpg)
 
-![„Modelle → KI-Agenten (MCP)“: Adresse und Einträge für Claude Code, WorkBuddy und Cursor](../images/mcp-agents-de.jpg)
+![„Modelle → KI-Agenten (MCP)“: Adresse und Einträge für Claude Code, Codex, Gemini CLI und Cursor](../images/mcp-agents-de.jpg)
 
 ### FLUX 3 und LTX-2.5 (Zugang zu Hugging Face)
 
@@ -324,7 +324,7 @@ claude mcp add --scope user --transport http nvai http://127.0.0.1:8100/mcp
 
 Das braucht den laufenden Server; ohne ihn geht auch der stdio-Server:
 `claude mcp add --scope user nvai -- "<Repository-Ordner>\server\.venv\Scripts\python.exe" -m nvai.mcp_server`.
-Andere Agenten (WorkBuddy, Cursor, Claude Desktop): [docs/CLAUDE_CODE.md](../CLAUDE_CODE.md#setup) (englisch).
+Andere Agenten (Codex, Gemini CLI, WorkBuddy, Cursor, Claude Desktop): [docs/CLAUDE_CODE.md](../CLAUDE_CODE.md#setup) (englisch).
 
 #### Optional: 3D-Worker
 

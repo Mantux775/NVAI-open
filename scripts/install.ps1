@@ -48,7 +48,9 @@ $comfy = Join-Path $repo "external\comfyui"
 # 0.45.0: comfy-kitchen 0.2.41, Qwen-3.x schneller, RelayVSR (Video hochskalieren); A/B 11.11.2026 ohne Befund.
 # 0.46.0: Ablaufplan wechselt nicht mehr zwischen Modellen (CORE-716), Frontend 1.59.6, comfy-kitchen bleibt
 #         0.2.41; A/B 22.11.2026 siehe notizen/bilder.md.
-$comfyTag = "v0.46.0"
+# 0.50.0: Spark-Attention und Forecast Cache (MiniMax H3 so schnell wie mit tela), comfy-kitchen 0.2.45; A/B 25. und
+#         27.12.2026 siehe notizen/gpu.md.
+$comfyTag = "v0.50.0"
 if (Test-Path (Join-Path $comfy ".git")) {
     $have = (git -C $comfy describe --tags 2>$null)
     if ($have -eq $comfyTag) {

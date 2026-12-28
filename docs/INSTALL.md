@@ -114,7 +114,7 @@ details in [CLAUDE_CODE.md](CLAUDE_CODE.md).
 
 ![The Generate tab in Chinese, with the language list at the top right](images/languages-zh.jpg)
 
-!["Models → AI agents (MCP)": the address and entries for Claude Code, WorkBuddy and Cursor](images/mcp-agents.jpg)
+!["Models → AI agents (MCP)": the address and entries for Claude Code, Codex, Gemini CLI and Cursor](images/mcp-agents.jpg)
 
 ### FLUX 3 and LTX-2.5 (Hugging Face access)
 
@@ -308,7 +308,7 @@ claude mcp add --scope user --transport http nvai http://127.0.0.1:8100/mcp
 
 That needs the running server; without it, the stdio server works too:
 `claude mcp add --scope user nvai -- "<repository folder>\server\.venv\Scripts\python.exe" -m nvai.mcp_server`.
-Other agents (WorkBuddy, Cursor, Claude Desktop): [docs/CLAUDE_CODE.md](CLAUDE_CODE.md#setup).
+Other agents (Codex, Gemini CLI, WorkBuddy, Cursor, Claude Desktop): [docs/CLAUDE_CODE.md](CLAUDE_CODE.md#setup).
 
 #### Optional: 3D workers
 

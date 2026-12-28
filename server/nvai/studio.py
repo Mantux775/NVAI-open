@@ -5383,7 +5383,7 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
                                                       "end_image_asset_id", "quality", "motion_speed",
                                                       "audio_asset_id", "lip_delay_ms", "loop", "temporal_upscale", "crf",
                                                       "img_compression",
-                                                      "reference_asset_ids", "sparse_attention", "int8_attention",
+                                                      "reference_asset_ids", "sparse_attention", "int8_attention", "step_cache",
                                                       "recommended", "fast_decode", "minimax_format")
              and v is not None}  # zurückgesetzte Felder der Szene (null): die Vorgabe des Modells
     if _ltx25(model_id):
@@ -7215,7 +7215,13 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
     if feats.get("refine") and vram and vram < 23 and _video_quality(plan_p, plan, registry.get_entry(model_id) or {}, feats) == "refine":
         most = int((feats.get("draft_final") or {}).get("final_max_frames") or 0)
         limit = most / float(feats.get("fps") or 24)
-        if most and _scene_frames(seconds(s["duration"]), registry.get_entry(model_id), feats)[1] > most:
+        over = most and _scene_frames(seconds(s["duration"]), registry.get_entry(model_id), feats)[1] > most
+        if over and feats["draft_final"].get("final_beyond") == "unmeasured":
+            out.append(t(f"„Bestes Bild“ ist auf Karten bis 16 GB bis {limit:.1f} s am Stück gemessen, die Szene ist "
+                         f"{seconds(s['duration']):.1f} s lang: Darüber kann der Speicher ausgehen. Besser die Szene teilen.",
+                         f"“Best picture” is measured up to {limit:.1f} s in one go on cards with up to 16 GB, and the scene is "
+                         f"{seconds(s['duration']):.1f} s long: beyond that the memory can run out. Better split the scene."))
+        elif over:
             out.append(t(f"„Bestes Bild“ läuft auf Karten bis 16 GB bis {limit:.1f} s am Stück, die Szene ist "
                          f"{seconds(s['duration']):.1f} s lang: Darüber kann das Bild mittendrin springen. Die Szene teilen oder "
                          "ihre Qualität auf „Ein Durchgang“ stellen (768p, am Stück bis 13,7 s).",
@@ -8168,7 +8174,7 @@ def estimate_scenes(pid: str, scene_ids: list[str] | None, comfy_up: bool, final
 
 # Einstellungen, die zu einem bestimmten Modell gehören: Fällt das Modell weg, fallen sie mit (das Format folgt dann dem
 # Projekt)
-VIDEO_TUNING = ("steps", "cfg", "sampler", "scheduler", "shift", "int8_attention", "sparse_attention", "turbo",
+VIDEO_TUNING = ("steps", "cfg", "sampler", "scheduler", "shift", "int8_attention", "sparse_attention", "step_cache", "turbo",
                 "fast_decode", "quality", "width", "height", "fps", "frames")
 IMAGE_TUNING = ("steps", "cfg", "sampler", "scheduler", "shift", "int8_attention", "width", "height", "hires",
                 "upsample_prompt")

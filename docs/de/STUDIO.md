@@ -397,7 +397,8 @@ Danach die Figur in den Szenen zuordnen:
   Clip so lang wie er). Übernehmen legt den Satz nicht noch einmal auf die Spur „Stimme“.
 
   Für die genauesten Lippen und Zähne stellt „LongCat nehmen“ darunter die Szene auf
-  [LongCat-Video-Avatar](MODELLE.md#longcat-video-avatar-16-jemand-spricht-deine-aufnahme) um; das dauert rund sechsmal so lange.
+  [LongCat-Video-Avatar](MODELLE.md#longcat-video-avatar-16-jemand-spricht-deine-aufnahme) um; das dauert je nach Karte sechs- bis
+  zwölfmal so lange.
   Text braucht die Szene dann keinen: Das Modell lässt die Person den Satz sprechen.
 
 ![Eine Videoszene, die spricht: die Figur im Bild und der Satz als Ton](../images/studio-character-scene-de.jpg)

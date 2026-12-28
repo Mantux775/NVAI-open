@@ -105,7 +105,7 @@ eine RTX 5060 Ti mit 16 GB zu Hause (NVFP4-Fassungen). Alle Zeiten samt Übertra
 | Bild mit Referenz bearbeiten, FLUX 3 | 28 s | 45 s |
 | Video 1280 × 704, 5 s mit Ton, LTX-2.5 | 48 s | 76 s |
 | Video 1920 × 1088, 5 s, Standard / beste Qualität (DFR) | 108 s / 152 s | 160 s / 240 s |
-| Jemand spricht eine Aufnahme von 4,8 s, 704 × 1280, LongCat | 9 min, mit nur 16 GB davon genauso | nicht gemessen |
+| Jemand spricht eine Aufnahme von 4,8 s, 704 × 1280, LongCat | 9 min, mit nur 16 GB davon genauso | rund 20 min |
 | Dasselbe mit 3,8 s, 1280 × 704 / 832 × 480 | 4,6 min / 1,5 min | nicht gemessen |
 
 Das erste Video nach einem Bild dauert rund 40 s länger, weil der Server erst das andere Modell lädt. Also zuerst alle
@@ -219,7 +219,8 @@ wählen. KI-Agenten, die mit NVAI-open arbeiten, bekommen diese Regeln auch.
 
 - **Neue Adresse oder neuer Port,** etwa wenn er eingefroren war: Mit deinem API-Schlüssel trägt NVAI-open das selbst nach, sonst
   **Adresse oder Preis ändern …** unter **Server**. NVAI-open prüft, ob es wirklich derselbe Server ist.
-- **Nach einem Update von NVAI-open** bekommt der Server beim nächsten Auftrag den passenden Stand, deine Modelle dort bleiben.
+- **Nach einem Update von NVAI-open** bekommt der Server beim nächsten Auftrag den passenden Stand, deine Modelle dort bleiben. Teilen
+  sich zwei Rechner den Server, aktualisiere NVAI-open auf beiden, sonst richtet ihn jeder wieder nach seinem Stand ein.
 - **Der Server nimmt dein Passwort nicht an?** Dann antwortet er, Adresse und Port stimmen also. Kopiere das Passwort noch einmal beim
   Anbieter und nicht aus einer Chat-Nachricht, dort gehen leicht Zeichen verloren. Es geht auch ohne: Unter den Feldern „Dein Anbieter
   verlangt einen SSH-Schlüssel statt eines Passworts?“ öffnen und die Zeile beim Anbieter eintragen.

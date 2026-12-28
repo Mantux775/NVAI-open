@@ -23,7 +23,7 @@ from .i18n import t
 log = logging.getLogger("nvai.remote")
 
 LOCK = Path(__file__).with_name("comfyui-linux.lock")
-COMFY_VERSION = "0.46.0"
+COMFY_VERSION = "0.50.0"
 PYTHON = "3.12"
 UV_VERSION = "0.11.19"
 UV_SHA256 = "7035608168e106375b36d0c818d537a889c51a8625fe7f8f7cad5e62b947c368"

@@ -1003,6 +1003,7 @@ function optionsSummary(p: StudioProject, s: StudioScene, model: ModelInfo, mode
   if (Number(q.motion_speed ?? 1) < 1) parts.push(t('Zeitlupe', 'slow motion'))
   if (q.temporal_upscale) parts.push('48 fps')
   if (q.fast_decode) parts.push(t('schnell dekodiert', 'fast decoding'))
+  if (q.sparse_attention === 'spark-attn') parts.push('Spark')
   if (q.img_compression != null) parts.push(t(`Kompression ${q.img_compression}`, `compression ${q.img_compression}`))
   const loras = (q.loras ?? []).length + (s.lane === 'video' ? projectLooks(p, s, model, models).filter((l) => l.on).length : 0)
   if (loras) parts.push(`${loras} LoRA`)
@@ -1931,6 +1932,14 @@ function SceneFine({ p, s, model, models, update }: {
               <span>{t('Schnell dekodieren (Faltungs-VAE, etwas kontrastreicher)', 'Fast decoding (convolutional VAE, a little more contrasty)')}</span>
             </label>
           )}
+          {f?.sparse_attention?.includes('spark-attn') && (
+            <label className="st-check" title={t('Spark rechnet in der zweiten Stufe nur die wichtigsten Teile der Attention. Gemessen in 1080p, 5 s: 3:37 statt 4:09 min mit mehr Detail (DFR), 3:12 statt 3:26 min in Standardqualität, das Bild gleichwertig (eine Szene). Bei Endbild und Schleife ohne Wirkung.',
+              'Spark computes only the most important parts of the attention in the second stage. Measured at 1080p, 5 s: 3:37 instead of 4:09 min with more detail (DFR), 3:12 instead of 3:26 min in standard quality, with an equivalent picture (one scene). No effect with an end image or a loop.')}>
+              <input type="checkbox" checked={params.sparse_attention === 'spark-attn'}
+                onChange={(e) => set({ sparse_attention: e.target.checked ? 'spark-attn' : null })} />
+              <span>{t('Schneller rechnen mit Spark', 'Faster with Spark')}</span>
+            </label>
+          )}
           {f?.img_compression != null && (
             <div className="st-field" title={t('Kompression des Startbilds, bevor LTX es animiert (0–100). Höher löst das Video stärker vom Startbild: Mit 33 statt 18 bewegte es sich an drei Fahrzeug-Einstellungen 1,3- bis 2,7-mal so stark, der Hintergrund bis 3,5-mal, ohne neue Verformungen. Hilft vor allem bei vielen bewegten Dingen im Bild. 0 hält sich am engsten an das Startbild.',
               'Compression of the start image before LTX animates it (0–100). Higher detaches the video more from the start image: with 33 instead of 18 it moved 1.3 to 2.7 times as much on three vehicle shots, the background up to 3.5 times, without new deformations. Helps most with many moving things in the picture. 0 stays closest to the start image.')}>
@@ -2067,8 +2076,8 @@ function SceneSpeech({ p, s, model, models, update }: {
       )}
       {better && better.id !== model.id && (
         <span className="small">
-          {t('Für genauere Lippen und Zähne: LongCat-Video-Avatar, rund sechsmal so lange Rechenzeit.',
-            'For more exact lips and teeth: LongCat-Video-Avatar, about six times the computing time.')}{' '}
+          {t('Für genauere Lippen und Zähne: LongCat-Video-Avatar, je nach Karte sechs- bis zwölfmal so lange Rechenzeit.',
+            'For more exact lips and teeth: LongCat-Video-Avatar, six to twelve times the computing time, depending on the card.')}{' '}
           <button type="button" className="link-btn" onClick={(e) => { e.preventDefault(); update({ model_id: better.id }) }}>{t('LongCat nehmen', 'Use LongCat')}</button>
         </span>
       )}
@@ -2095,8 +2104,9 @@ function generationRows(m: Record<string, any>): [string, string][] {
     if (m.spark) acc.push('Spark')
     if (m.step_cache) acc.push(String(m.step_cache) === 'liteca' ? t('LiteCa (Schritt-Cache)', 'LiteCa (step cache)') : String(m.step_cache))
   } else {
-    if (m.sparse_attention) acc.push(String(m.sparse_attention))
+    if (m.sparse_attention) acc.push(String(m.sparse_attention) === 'spark-attn' ? 'Spark' : String(m.sparse_attention))
     if (m.int8_attention) acc.push(t('INT8-Attention', 'INT8 attention'))
+    if (m.step_cache) acc.push(t('Forecast Cache (Schritt-Cache)', 'Forecast Cache (step cache)'))
   }
   if (m.steps && (engine || acc.length)) rows.push([t('Beschleuniger', 'Accelerators'), acc.length ? acc.join(' + ') : t('keine', 'none')])
   if (m.steps) rows.push([t('Schritte', 'Steps'), m.cfg !== undefined && m.cfg !== null ? `${m.steps} · CFG ${decimal(String(m.cfg))}` : String(m.steps)])

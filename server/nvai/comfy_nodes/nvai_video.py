@@ -255,13 +255,19 @@ def latent_to_file(latent: dict, path: str, info: dict) -> int:
     return len(data)
 
 
+TELA_LATENT = "tela_av_latent_v1"  # erste Stufe von MiniMax H3 aus tela: dieselben Zahlen, ohne Stapel-Dimension
+
+
 def latent_from_file(path: str) -> dict:
     from safetensors import safe_open
     from comfy.nested_tensor import NestedTensor
 
     with safe_open(path, framework="pt", device="cpu") as f:
-        meta = json.loads((f.metadata() or {}).get("nvai") or "{}")
+        head = f.metadata() or {}
+        meta = json.loads(head.get("nvai") or "{}")
         tensors = {k: f.get_tensor(k) for k in f.keys()}
+    if head.get("format") == TELA_LATENT:
+        return {"samples": NestedTensor([tensors["video"][None], tensors["audio"][None]])}
     out: dict = {}
     for key, spec in (meta.get("layout") or {}).items():
         if spec.get("t") == "tensor":

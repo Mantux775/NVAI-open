@@ -362,11 +362,11 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       head: t('Jemand spricht deine Aufnahme: LongCat', 'Someone speaks your recording: LongCat'),
       text: t(
         'Startbild mit einer Person von vorn, dazu klare Sprache ohne Musik, höchstens 20 s. Im Prompt Haltung, Blick, Hände und '
-          + 'eine ruhige Kamera nennen, nicht den Satz. Die Lippen sitzen genauer als bei LTX-2.5, dafür dauert es rund '
-          + 'sechsmal so lang (4,8 s in rund 9 Minuten auf einer RTX 4080 SUPER).',
+          + 'eine ruhige Kamera nennen, nicht den Satz. Die Lippen sitzen genauer als bei LTX-2.5, dafür dauert es je '
+          + 'nach Karte sechs- bis zwölfmal so lang (4,8 s in rund 9 Minuten auf einer RTX 4080 SUPER, 6 s in rund 20 Minuten auf einer RTX 5060 Ti).',
         'A start image with one person from the front, plus clear speech without music, at most 20 s. In the prompt name posture, '
-          + 'gaze, hands and a calm camera, not the line. The lips are more exact than with LTX-2.5, but it takes about six '
-          + 'times as long (4.8 s in about 9 minutes on an RTX 4080 SUPER).',
+          + 'gaze, hands and a calm camera, not the line. The lips are more exact than with LTX-2.5, but it takes six to '
+          + 'twelve times as long, depending on the card (4.8 s in about 9 minutes on an RTX 4080 SUPER, 6 s in about 20 minutes on an RTX 5060 Ti).',
       ),
     },
     {
@@ -853,17 +853,17 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('MiniMax H3: Lizenz, Tempo, Zeitlupe', 'MiniMax H3: license, speed, slow motion'),
       text: t(
-        'In der EU, Großbritannien, Südkorea und den USA nur mit eigener Lizenz von MiniMax erlaubt, auch privat und samt der Ergebnisse. Auf NVIDIA RTX '
-          + '30/40/50 rechnet seit 1.9.11 tela statt ComfyUI (Spark + LiteCa), auf RTX 50 mit seiner NVFP4-Fassung: 5,2 s in '
-          + '1344 × 768 in rund 4,5 statt 9 min; einmal rund 600 MB laden, wählbar unter Modelle → Deine Hardware. '
+        'In der EU, Großbritannien, Südkorea und den USA nur mit eigener Lizenz von MiniMax erlaubt, auch privat und samt der Ergebnisse. Auf RTX 50 '
+          + 'rechnet es in ComfyUI, auf RTX 30/40 mit tela (einmal rund 600 MB laden), wählbar unter Modelle → Deine '
+          + 'Hardware. „Bestes Bild“ braucht für 5,2 s auf einer RTX 5060 Ti mit beiden rund 6,5 min. '
           + 'Vorgewählt sind 20 Schritte. Von den '
           + 'Turbo-LoRAs wird abgeraten: In 1080p fehlten '
           + 'damit Nebenhandlung (kein Dampf) und viel vom Ton. Es neigt zu Zeitlupe (24 fps, aber halb so viel Bewegung '
           + 'wie LTX-2.5): Tempo in den Prompt hob die Explosion um 30–55 %; FastH3 bewegt sich fast wie LTX.',
-        'In the EU, the UK, South Korea and the USA only allowed with a license of your own from MiniMax, private use and the results included. On NVIDIA '
-          + 'RTX 30/40/50 tela computes instead of ComfyUI since 1.9.11 (Spark + LiteCa), on RTX 50 with its NVFP4 version: '
-          + '5.2 s at 1344 × 768 in about 4.5 instead of 9 min; downloads about 600 MB once, selectable under Models → '
-          + 'Your hardware. Preselected are 20 steps. The turbo LoRAs are not recommended: at 1080p '
+        'In the EU, the UK, South Korea and the USA only allowed with a license of your own from MiniMax, private use and the results included. On RTX 50 '
+          + 'it computes in ComfyUI, on RTX 30/40 with tela (downloads about 600 MB once), selectable under Models → Your '
+          + 'hardware. “Best picture” takes about 6.5 min for 5.2 s on an RTX 5060 Ti with either. '
+          + 'Preselected are 20 steps. The turbo LoRAs are not recommended: at 1080p '
           + 'they lost side action (no steam) and much of the sound. It tends to slow motion (24 fps, but half the motion '
           + 'of LTX-2.5): pace in the prompt raised the explosion by 30–55 %; FastH3 moves almost like LTX.',
       ),
@@ -871,21 +871,21 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('MiniMax H3: Bestes Bild und Finalisieren', 'MiniMax H3: best picture and finalizing'),
       text: t(
-        'Seit 1.9.15 rechnet MiniMax H3 (FL2VA) in zwei Durchgängen: Bewegung und Ton in 1280 × 704, danach zeichnet NVIDIAs '
-          + 'Refiner in 1920 × 1056 nach. 5,2 s in 6:35 min (RTX 5060 Ti), Bart, Haut, Zähne und Stoffe deutlich feiner als '
+        'MiniMax H3 (FL2VA) rechnet in zwei Durchgängen: Bewegung und Ton in 1280 × 704, danach zeichnet NVIDIAs '
+          + 'Refiner in 1920 × 1056 nach. 5,2 s in 6:26 min, 10,1 s am Stück in 13:39 min (RTX 5060 Ti, ComfyUI), Bart, Haut, Zähne und Stoffe deutlich feiner als '
           + 'in einem Durchgang, Lippen und Blinzeln bleiben. Dafür die zwei Zusatzdateien laden (4,5 GB, Knopf unter den '
           + 'Einstellungen oder unter „Modelle“); ab 40 GB Arbeitsspeicher ist es vorgewählt. Mit einem scharfen Startbild '
-          + 'anfangen, das ein großes Gesicht zeigt. Zum Ausprobieren „Entwurf zuerst“ (rund 5:00 min): Bewegung, Lippen und Ton '
-          + 'stehen, „⇧ Final“ macht daraus in rund 2:40 min genau diesen Clip in scharf. Den besten danach „Finalisieren“ '
-          + '(rund 4:20 min): Haut, Haare und Stoffe werden noch feiner, Mund, Augen und Ton kommen aus '
-          + 'dem Clip. Gemessen bis 5,2 s in 16:9.',
-        'Since 1.9.15 MiniMax H3 (FL2VA) renders in two passes: motion and sound at 1280 × 704, then NVIDIA’s refiner redraws '
-          + 'at 1920 × 1056. 5.2 s in 6:35 min (RTX 5060 Ti), beard, skin, teeth and fabric clearly finer than in one pass, lips '
+          + 'anfangen, das ein großes Gesicht zeigt. Zum Ausprobieren „Entwurf zuerst“ (rund 4:10 min): Bewegung, Lippen und Ton '
+          + 'stehen, „⇧ Final“ macht daraus in rund 3:15 min genau diesen Clip in scharf. Den besten danach „Finalisieren“ '
+          + '(rund 4:45 min): Haut, Haare und Stoffe werden noch feiner, Mund, Augen und Ton kommen aus '
+          + 'dem Clip. Gemessen bis 10,1 s in 16:9.',
+        'MiniMax H3 (FL2VA) renders in two passes: motion and sound at 1280 × 704, then NVIDIA’s refiner redraws '
+          + 'at 1920 × 1056. 5.2 s in 6:26 min, 10.1 s in one take in 13:39 min (RTX 5060 Ti, ComfyUI), beard, skin, teeth and fabric clearly finer than in one pass, lips '
           + 'and blinks stay. Download the two extra files for it (4.5 GB, button below the settings or under “Models”); with 40 GB '
           + 'of system RAM or more it is preselected. Begin with a sharp start image that shows a large face. To try things out '
-          + 'use “Draft first” (about 5:00 min): motion, lips and sound are set, and “⇧ Final” turns exactly this clip sharp in '
-          + 'about 2:40 min. Then “Finalize” the best one (about 4:20 min): skin, hair and fabric get '
-          + 'finer still, mouth, eyes and sound come from the clip. Measured up to 5.2 s at 16:9.',
+          + 'use “Draft first” (about 4:10 min): motion, lips and sound are set, and “⇧ Final” turns exactly this clip sharp in '
+          + 'about 3:15 min. Then “Finalize” the best one (about 4:45 min): skin, hair and fabric get '
+          + 'finer still, mouth, eyes and sound come from the clip. Measured up to 10.1 s at 16:9.',
       ),
     },
     {
@@ -1373,7 +1373,8 @@ const TIP_BY_FAMILY: Record<string, TipText> = {
     'Der Prompt entscheidet: erst das Startbild beschreiben, dann die Handlung mit Tempo, dann die Kamera.',
     'The prompt decides: describe the start image first, then the action with its pace, then the camera.')}`,
   minimax_h3_ref2va: (m) => {
-    const extras = [rec(m)?.sparse_attention, rec(m)?.int8_attention ? 'INT8' : ''].filter(Boolean).join(' + ')
+    const extras = [rec(m)?.sparse_attention === 'spark-attn' ? 'Spark' : rec(m)?.sparse_attention, rec(m)?.int8_attention ? 'INT8' : '',
+      rec(m)?.step_cache ? t('Schritt-Cache', 'step cache') : ''].filter(Boolean).join(' + ')
     return `${extras ? t(`Vorgewählt: 20 Schritte + ${extras}.`, `Preselected: 20 steps + ${extras}.`) : ''} ${t(
       'Referenzen als <Picture 1> … ansprechen, Bewegung mit Tempo beschreiben. Ein Layout-Video (<Video 1>) braucht gut '
         + 'doppelt so lange.',

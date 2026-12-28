@@ -9,9 +9,10 @@ ihrem Erscheinen Apache-2.0. NVAI-open liefert tela nicht mit: engine.install la
 von GitHub beim ersten MiniMax-Auftrag nach external/tela (wie sd.cpp), dazu ffmpeg und ffprobe (Gyan, GPL), die tela
 fuer MP4 und Referenzvideos aufruft.
 
-Rechenweg in <Daten>/engine.json, "minimax_engine": "auto" | "tela" | "comfyui". Auto rechnet mit tela, wo die
-Release-Programme laufen (NVIDIA RTX 30, 40 und 50: sm_86, sm_89, sm_120/121; RTX 20, A100 und Radeons nicht), sonst
-mit ComfyUI. Was tela nicht kann, bleibt bei ComfyUI: Ripple, Veda, FastH3, H3-Tiny, NVFP4-Checkpoints auf Karten vor
+Rechenweg in <Daten>/engine.json, "minimax_engine": "auto" | "tela" | "comfyui". tela läuft auf NVIDIA RTX 30, 40 und 50
+(Release-Programme für sm_86, sm_89, sm_120/121; RTX 20, A100 und Radeons nicht). Auto nimmt es auf RTX 30 und 40 und bei wenig
+Arbeitsspeicher; auf RTX 50 rechnet seit 1.13.0 ComfyUI (prefers_comfy): Ab 0.50 hat es dieselben Beschleuniger und ist dort
+gleich schnell. Was tela nicht kann, bleibt bei ComfyUI: Ripple, Veda, FastH3, H3-Tiny, NVFP4-Checkpoints auf Karten vor
 Blackwell.
 
 Ein Auftrag = ein Aufruf von `tela render` (kein dauerhafter Server: der hielte Grafikspeicher neben ComfyUI, und
@@ -22,11 +23,13 @@ wie der ComfyUI-Weg den Master (FFV1/MKV, Ton als Float-PCM) und das MP4 (CRF 12
 „Bestes Bild“ (quality=refine, seit 1.9.15): zwei Aufrufe. Der erste rechnet Bewegung, Lippen und Ton in 1280 × 704 und
 vergrößert das Latent um 1,5, der zweite zeichnet in 1920 × 1056 mit NVIDIAs Refiner feine Details nach (REFINE_WAYS). Das
 Latent des ersten bleibt neben dem Clip (meta.latent, rund 28 MB je 5 s); daraus rechnet „Finalisieren“ (finalize.py) nur
-den zweiten Durchgang neu, mit NVIDIAs vollen Stufen.
+den zweiten Durchgang neu, mit NVIDIAs vollen Stufen. In ComfyUI geht derselbe Ablauf seit 1.13.0 (minimax.build_refine); die
+Latents liest jeder der beiden Wege vom anderen (drafts.for_tela, nvai_video.latent_from_file).
 """
 from __future__ import annotations
 
 import asyncio
+import functools
 import math
 import os
 import re
@@ -47,9 +50,14 @@ LOG = config.DATA_DIR / "tela.log"
 # Unsere Workflows -> tela-Fassung. FastH3 (eigene PDD-Köpfe, VSA) und H3-Tiny (eigener Lader) bleiben bei ComfyUI.
 WORKFLOWS = {"minimax_h3": "fl2va", "minimax_h3_ref2va": "ref2va", "minimax_h3_image": "image"}
 ENGINES = ("auto", "tela", "comfyui")
+SPARSE = ("spark-attn", "sol-attn")  # beide Namen aus dem ComfyUI-Weg heißen hier Spark
 # Release-Programme von tela: Fatbins fuer sm_86, sm_89 und sm_120 (CUDA-Binaerkompatibilitaet innerhalb der
 # Hauptnummer: 8.6 bis 8.9 und 12.x). sm_75 ginge nur selbst gebaut, sm_80 (A100) unterstuetzt tela nicht.
 CAPS = ((8.6, 9.0), (12.0, 13.0))
+# Auto rechnet ab hier in ComfyUI statt mit tela (seit 1.13.0): ab ComfyUI 0.50 (Spark, Forecast Cache, INT8-Attention) auf RTX 50.
+# Gemessen auf der RTX 5060 Ti, 5,2 s: „Bestes Bild“ 386 statt 395 s, ein Durchgang in 1920 × 1088 682 statt 752 s. RTX 30/40 bleiben
+# bei tela: dort ungemessen, und ComfyUI #18121 meldet auf einer RTX 40 schwarze Bilder mit INT8-Modellen
+COMFY_MIN, COMFY_AUTO_CAP = (0, 50), 12.0
 NVFP4_MIN_CAP = 12.0  # NVFP4-Checkpoints rechnet tela nur auf Blackwell
 SAMPLER, SHIFT = "res_multistep", "12/3"  # wie der ComfyUI-Weg (minimax._tail, Vorgabe des Modells)
 IMAGE_DEFAULTS = {"steps": 6, "sampler": "euler", "shift": "3/3"}  # H3-Image wie ComfyUIs Vorlage (euler, 6 Schritte)
@@ -91,10 +99,46 @@ def choice() -> str:
     return value if value in ENGINES else "auto"
 
 
+@functools.lru_cache(maxsize=4)
+def _version_in(path: str, changed: int) -> tuple[int, ...]:
+    from . import comfy
+    return tuple(int(x) for x in re.findall(r"\d+", comfy.installed_version() or "")[:2])
+
+
+def comfy_current() -> bool:
+    """Hat das ComfyUI, das gerade rechnet, Spark und den Forecast Cache (ab 0.50)? Auf einem gemieteten Server zählt dessen
+    Fassung laut seiner Einrichtung (remote_setup), sonst die dieses Rechners."""
+    server = remote.active()
+    if server:
+        found = re.findall(r"\d+", str((server.get("setup") or {}).get("comfyui") or ""))
+        return tuple(int(x) for x in found[:2]) >= COMFY_MIN
+    path = config.COMFY_ROOT / "comfyui_version.py"
+    try:
+        return _version_in(str(path), path.stat().st_mtime_ns) >= COMFY_MIN
+    except OSError:
+        return False
+
+
+def prefers_comfy() -> bool:
+    """Rechnet Auto auf diesem Rechner in ComfyUI statt mit tela (COMFY_AUTO_CAP)? Zwei Durchgänge belegen dort 37 GB
+    Arbeitsspeicher; mit weniger als REFINE_MIN_RAM_GB bleibt es bei tela, das ihn selbst einteilt."""
+    from . import minimax
+    ram = gpu.ram_gb()
+    return ((gpu.compute_cap("image") or 0.0) >= COMFY_AUTO_CAP and (ram is None or ram >= minimax.REFINE_MIN_RAM_GB)
+            and comfy_current())
+
+
 def active() -> bool:
-    """Rechnet MiniMax gerade mit tela? Auto und "tela" nur auf passenden Karten (eine Wahl, die hier nicht laeuft,
-    gilt als Auto, also ComfyUI)."""
-    return choice() != "comfyui" and card_ok()
+    """Rechnet MiniMax gerade mit tela? Nur auf passenden Karten: ausdrücklich gewählt oder bei Auto, wo tela der bessere Weg
+    ist (prefers_comfy). Eine Wahl, die hier nicht läuft, gilt als Auto."""
+    return card_ok() and (choice() == "tela" or (choice() == "auto" and not prefers_comfy()))
+
+
+def comfy_refines() -> bool:
+    """Rechnet ComfyUI hier „Bestes Bild“ (seit 1.13.0, minimax.build_refine)? Ab 0.50 auf NVIDIA-Karten, die Spark können. Auf
+    einer Remote-GPU nicht: Dort fehlen die beiden Zusatzdateien."""
+    return (not remote.active() and gpu.vendor() == "nvidia" and gpu.cpu_mode() is None
+            and (gpu.compute_cap("image") or 0.0) >= 8.0 and comfy_current())
 
 
 def _optional_file(entry: dict[str, Any], name: str) -> Path | None:
@@ -147,16 +191,22 @@ def refine_files(entry: dict[str, Any]) -> list[Path]:
     return paths if all(p.exists() for p in paths) else []
 
 
+def refine_here(entry: dict[str, Any]) -> bool:
+    """Rechnet hier ein Weg „Bestes Bild“ für diesen Eintrag, tela oder ComfyUI, sobald die Zusatzdateien da sind? Nur FL2VA
+    (Text oder Startbild)."""
+    return (WORKFLOWS.get(str(entry.get("workflow") or "")) == "fl2va"
+            and (handles(entry, "video") or (not active() and comfy_refines())))
+
+
 def refine_ok(entry: dict[str, Any]) -> bool:
-    """Kann dieser Eintrag hier „Bestes Bild“ rechnen? Nur mit tela, nur FL2VA (Text oder Startbild)."""
-    return (WORKFLOWS.get(str(entry.get("workflow") or "")) == "fl2va" and handles(entry, "video")
-            and bool(refine_files(entry)))
+    """Kann dieser Eintrag hier „Bestes Bild“ rechnen?"""
+    return refine_here(entry) and bool(refine_files(entry))
 
 
 def draft_ok(entry: dict[str, Any]) -> bool:
-    """Geht „Bestes Bild“ hier als Entwurf (seit 1.10.0, tela_draft.py)? Dafür braucht es die Bibliothek neben dem Programm;
-    fehlt tela noch ganz, kommt sie mit ihm (jobs._prepare_tela)."""
-    return refine_ok(entry) and (not exe().exists() or _library().exists())
+    """Geht „Bestes Bild“ hier als Entwurf (seit 1.10.0)? In ComfyUI immer. tela (tela_draft.py) braucht dafür die Bibliothek
+    neben dem Programm; fehlt es noch ganz, kommt sie mit ihm (jobs._prepare_tela)."""
+    return refine_ok(entry) and (not handles(entry, "video") or not exe().exists() or _library().exists())
 
 
 def _library() -> Path:
@@ -168,7 +218,7 @@ def refine_note(entry: dict[str, Any]) -> str:
     fehlen; sonst leer."""
     from . import minimax, registry
     files = [f for f in entry.get("files") or [] if f.get("optional") == minimax.REFINE]
-    if (not files or not active() or not registry.is_installed(entry) or refine_files(entry)
+    if (not files or not refine_here(entry) or not registry.is_installed(entry) or refine_files(entry)
             or not all(registry.file_relevant(f) for f in files)):
         return ""
     gb = f"{minimax.REFINE_GB:g}"
@@ -343,10 +393,10 @@ def render_args(entry: dict[str, Any], p: dict[str, Any], out: Path, tmp: Path,
         width = max(256, int(p.get("width") or minimax.BEST_SIZE[0]) // 32 * 32)
         height = max(256, int(p.get("height") or minimax.BEST_SIZE[1]) // 32 * 32)
         frames = workflows.normalize_frames(int(p.get("frames") or minimax.DEFAULT_FRAMES), str(entry["workflow"]))
-        # Beschleuniger der Vorwahl (sparse_attention, im ComfyUI-Weg sol-attn): Spark und, bei mindestens 10 Schritten
+        # Beschleuniger der Vorwahl (sparse_attention, step_cache): Spark und, bei mindestens 10 Schritten
         # mit einem festen ODE-Sampler, der Schritt-Cache LiteCa. Gemessen auf einer RTX 5060 Ti: 308 statt 437 s
         # (Spark allein), PSNR 33,5 dB / SSIM 0,965 gegen Spark allein. Ohne Beschleuniger rechnet tela dicht.
-        accel = p.get("sparse_attention") == "sol-attn"
+        accel = p.get("sparse_attention") in SPARSE
         args += ["--size", f"{width}x{height}", "--frames", str(frames), "--audio", "generate",
                  "--spark", "on" if accel else "off"]
         if upscale_to:
@@ -354,7 +404,8 @@ def render_args(entry: dict[str, Any], p: dict[str, Any], out: Path, tmp: Path,
                      "--decode=off"]
         else:
             args += ["--crf", "0", "--pix-fmt", "yuv444p"]
-        if accel and meta["steps"] >= LITECA_MIN_STEPS and args[args.index("--sampler") + 1] in LITECA_SAMPLERS:
+        meta["step_cache"] = None
+        if accel and p.get("step_cache") is not False and meta["steps"] >= LITECA_MIN_STEPS and args[args.index("--sampler") + 1] in LITECA_SAMPLERS:
             args += ["--step-cache", "liteca"]
             meta["step_cache"] = "liteca"
         if wf == "fl2va":
@@ -390,7 +441,7 @@ def refine_args(entry: dict[str, Any], p: dict[str, Any], canvas: Path, out: Pat
     four_bit = any(k in ckpt.name.lower() for k in ("nvfp4", "int4"))
     dit = "nvfp4" if "nvfp4" in ckpt.name.lower() else "w4a8" if "int4" in ckpt.name.lower() else "int8"
     (tmp / "prompt.txt").write_text(str(p.get("prompt") or ""), encoding="utf-8")
-    accel = p.get("sparse_attention") == "sol-attn"
+    accel = p.get("sparse_attention") in SPARSE
     mode = "branch" if four_bit else "fold"
     args = [str(exe()), "render", "--checkpoint", ckpt.name, "--quant", f"dit={dit}", "--prompt", "@prompt.txt",
             "--seed", str(seed), "--preview", "on", "--metadata", "none", "--device", str(gpu.device_for("image")),
@@ -551,7 +602,8 @@ async def _run_refine(entry: dict[str, Any], p: dict[str, Any],
             again = bool(ready)
         t1 = time.monotonic()
         if ready:
-            await asyncio.to_thread(shutil.copyfile, ready, first)
+            from . import drafts
+            await asyncio.to_thread(drafts.for_tela, Path(ready), first)  # auch die erste Stufe aus ComfyUI
         else:
             if draft:
                 from . import comfy
@@ -614,8 +666,10 @@ async def finalize(entry: dict[str, Any], p: dict[str, Any], canvas: Path, clip:
     out, master = config.ASSET_DIR / f"{stem}.mp4", config.ASSET_DIR / f"{stem}_master.mkv"
     share = 0.84 if lips else 0.96
     with tempfile.TemporaryDirectory(prefix="nvai-tela-") as tmp:
-        raw = Path(tmp) / "raw.mp4"
-        args, way = await asyncio.to_thread(refine_args, entry, p, canvas, raw, Path(tmp), "full", size, int(p["frames"]),
+        from . import drafts
+        raw, first = Path(tmp) / "raw.mp4", Path(tmp) / "pass1.safetensors"
+        await asyncio.to_thread(drafts.for_tela, canvas, first)
+        args, way = await asyncio.to_thread(refine_args, entry, p, first, raw, Path(tmp), "full", size, int(p["frames"]),
                                             int(p["seed"]))
         rc, tail, info = await _run(args, Path(tmp), _part(on_progress, 0.0, share),
                                     t("finalisiert (tela)", "finalizing (tela)"), lambda: None)

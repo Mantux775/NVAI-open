@@ -80,9 +80,8 @@ MODEL_REF: dict[str, tuple[float, str]] = {
     "minimax_h3_ref2va": (483, "video_5s_768"),
     "minimax_h3_fast": (483, "video_5s_768"),
     "kandinsky6-lite-distill-int8": (294, "video_5s_480"),
-    # LongCat-Video-Avatar 1.6: auf der Referenz nicht gemessen, umgerechnet von der RTX 4080 SUPER (DEVICE_REF) mit dem
-    # Verhältnis, das LTX-2.5 zwischen beiden hat; bis zur Messung gilt die Zeit als grob (ROUGH_REF)
-    "longcat_avatar": (800, "video_5s_720"),
+    # LongCat-Video-Avatar 1.6: 1280 × 704, zwei Stücke (4 bis 7,2 s Sprache), INT8 (27.12.2026)
+    "longcat_avatar": (1170, "video_5s_720"),
     "stable_audio": (12, "sfx_6s"),
     "stable_audio3": (10, "music_60s"),
     "soulx_singer": (110, "song_30s"),          # Gesang mit eigener Stimme: 30 s Lied, sechs Durchgänge samt Trennen und Mischen
@@ -101,13 +100,16 @@ MODEL_REF: dict[str, tuple[float, str]] = {
 NO_INT8_ATTENTION: dict[str, float] = {"ltx25": 1.3, "wan22-i2v-a14b": 1.75, "wan22-t2v-a14b": 1.85,
                                        "kandinsky6-pro-distill-int8": 1.7, "longcat_avatar": 2.0}
 # Familien, deren Referenz nur umgerechnet ist
-ROUGH_REF = ("longcat_avatar",)
+ROUGH_REF: tuple[str, ...] = ()
 # MiniMax H3: Die Referenz lief mit sol-attn und INT8-Attention. Gemessen gegenüber beiden zusammen: nur sol-attn
 # 1,35-mal so lang, nur INT8-Attention 1,27-mal, ohne beide 2,67-mal (ältere NVIDIA-Karten, Radeon). Schlüssel:
 # (INT8-Attention, Sparse Attention).
 MINIMAX_FAMILIES = ("minimax_h3", "minimax_h3_ref2va", "minimax_h3_fast")
 MINIMAX_ACCEL: dict[tuple[bool, bool], float] = {(True, True): 1.0, (False, True): 1.35, (True, False): 1.27,
                                                  (False, False): 2.67}
+# spark-attn und Schritt-Cache (ComfyUI ab 0.50) kürzen nur das Abtasten: Spark 375 statt 447 s, mit dem Cache
+# 204 s (9 von 20 Schritten vorhergesagt)
+MINIMAX_SPARK, MINIMAX_CACHE = 0.84, 0.55
 # Schritte: Das Abtasten wächst linear (20 Schritte 447 s, 16 Schritte 364 s, Turbo-LoRA mit 8 Schritten 209 s), rund
 # ein Zehntel der Referenz ist fest (Text, Dekodieren, Speichern).
 MINIMAX_REF_STEPS = 20
@@ -118,6 +120,7 @@ MINIMAX_LORA = 1.19
 # 20 Schritte, Startbild, Prompt neu): INT8 mit Spark und LiteCa (Vorwahl) 306 s, NVFP4 266 s, INT8 dicht 607 s;
 # gegenüber der Referenz 483 s (ComfyUI, sol-attn + INT8-Attention) also 0,63, 0,55 und 1,26.
 TELA_ACCEL, TELA_NVFP4, TELA_DENSE = 0.63, 0.55, 1.26
+TELA_NO_CACHE = 1.42  # Spark ohne LiteCa: 437 statt 308 s
 
 
 def int8_attention_here() -> bool:
@@ -164,7 +167,7 @@ def computes_here(kind: str, family: str) -> bool:
 
 def minimax_factor(entry: dict[str, Any], p: dict[str, Any]) -> float:
     """MiniMax H3: Faktor auf die Referenzzeit für die Schritte und die Beschleuniger, mit denen der Auftrag wirklich
-    liefe (minimax.run_meta) und die diese Karte rechnet (registry.features_for: sol-attn ab SM 8.0, INT8-Attention ab
+    liefe (minimax.run_meta) und die diese Karte rechnet (registry.features_for: spark-attn und sol-attn ab SM 8.0, INT8-Attention ab
     SM 7.5; auf Radeons beides nicht). p: der Auftrag, nachdem die Vorwahl des Modells gesetzt ist."""
     from . import minimax, registry
     feats = registry.features_for(entry)
@@ -185,8 +188,11 @@ def minimax_factor(entry: dict[str, Any], p: dict[str, Any]) -> float:
         # „Bestes Bild“ (seit 1.9.15) rechnet beide Durchgänge mit INT8 (tela._refine_checkpoint)
         nvfp4 = tela.nvfp4_file(entry) is not None and p.get("quality") != "refine"
         accel = TELA_NVFP4 if nvfp4 else TELA_ACCEL
+        if p.get("step_cache") is False:
+            accel *= TELA_NO_CACHE
         return (0.1 + 0.9 * steps / MINIMAX_REF_STEPS) * (accel if sparse else TELA_DENSE)
-    return (0.1 + 0.9 * steps / MINIMAX_REF_STEPS * lora) * MINIMAX_ACCEL[(has_int8, has_sparse)]
+    faster = (MINIMAX_SPARK if has_sparse and sparse == "spark-attn" else 1.0) * (MINIMAX_CACHE if meta.get("step_cache") else 1.0)
+    return (0.1 + 0.9 * steps / MINIMAX_REF_STEPS * lora * faster) * MINIMAX_ACCEL[(has_int8, has_sparse)]
 
 
 def _accel_factor(model: Any) -> float:

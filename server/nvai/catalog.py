@@ -1905,7 +1905,11 @@ LTX25_FEATURES: dict[str, Any] = {
     "multishot": True, "fps": 24, "max_seconds": 20, "sizes": LTX25_SIZES,
     # Dichte Attention in INT8 (comfy-kitchen, "SM75 or newer"); registry.features_for nimmt sie auf älteren Karten
     # und auf AMD aus Auswahl und Empfehlung.
-    "int8_attention": True, "min_compute": {"int8_attention": 7.5},
+    "int8_attention": True, "min_compute": {"int8_attention": 7.5, "spark-attn": 8.0},
+    # Spark (seit 1.13.0, ComfyUI ab 0.50): rechnet in Stufe 2 nur die wichtigsten 20 % der Attention. Gemessen an einer Szene mit
+    # Startbild, 1080p, 5 s, RTX 5060 Ti: DFR 217 statt 249 s, Standard 192 statt 206 s, Bild gleichwertig. Deshalb als Schalter,
+    # nicht vorgewählt. Der Schritt-Cache bringt hier nichts: er rechnet die ersten drei Schritte immer.
+    "sparse_attention": ["spark-attn"],
     # Entwurf und Final (27.11.2026): schnell im Standardweg prüfen (5 s 1280 × 704 ~76 s), den besten Take mit
     # gleichem Seed final in 1080p DFR (5 s ~240 s auf 16 GB mit INT8-Attention, 30.11.)
     "draft_final": {"draft": {"w": 1280, "h": 704, "quality": "standard"},

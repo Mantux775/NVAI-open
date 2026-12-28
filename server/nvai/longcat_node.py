@@ -12,12 +12,16 @@ DMD-, 4 mit der OPSD-LoRA, cfg 1; Stücke aus 93 Bildern, jedes weitere setzt di
 - Die Bildrate ist frei: Das Modell ist auf 25 Bilder je Sekunde trainiert. Für 24 liest jedes Bild die Tonmerkmale an seiner
   wirklichen Stelle, der Mund bleibt auf dem Ton, und im Film mit 24 Bildern ruckelt nichts.
 - lip_delay_ms: Das Modell bewegt den Mund eine Spur zu früh; so viel später hört es den Ton.
+- Karten bis 20 GB: Vor dem Dekodieren verlässt das Modell den Grafikspeicher, dann geht es in Kacheln zu 768 Punkten, zeitlich
+  am Stück: 36 s und 6 GB je Stück in 1280 × 704. Neben dem Modell lagerte eine 16-GB-Karte unter Windows aus (100 % Last
+  bei 40 W, über sechs Minuten je Stück).
 - Die Länge ist auf das Bild genau. Fehlen am Ende höchstens drei Bilder, bleibt das letzte stehen, statt ein ganzes Stück
   mehr zu rechnen.
 """
 from __future__ import annotations
 
 import logging
+import time
 
 import torch
 
@@ -36,11 +40,27 @@ from .nodes import (AUDIO_FEATURES, COND_FRAMES, FPS, LENGTH, REF_INDEX, LongCat
 
 STEPS, SPLIT = 8, 4  # Schritte je Stück, davon die ersten mit der DMD-LoRA
 SLACK = 3  # so viele Bilder am Ende darf das letzte Bild überbrücken (0,12 s)
+ROOMY = 20 * 2 ** 30  # ab so viel Grafikspeicher bleibt das Modell beim Dekodieren liegen, und es geht am Stück
+TILE, OVERLAP = 96, 8  # Kachel und Überlappung im Latent: 768 und 64 Punkte im Bild
 
 
 def _guider(model, name: str) -> comfy.samplers.CFGGuider:
     weights = comfy.utils.load_torch_file(folder_paths.get_full_path_or_raise("loras", name), safe_load=True)
     return comfy.samplers.CFGGuider(comfy.sd.load_lora_for_models(model, None, weights, 1.0, 0)[0])
+
+
+def _decode(vae, latent):
+    """Ein Stück dekodieren. Auf kleineren Karten bekommt das VAE den Speicher für sich; das Modell lädt danach aus dem
+    Arbeitsspeicher nach."""
+    device = comfy.model_management.get_torch_device()
+    if comfy.model_management.get_total_memory(device) >= ROOMY:
+        return decode(vae, latent)
+    started = time.perf_counter()
+    comfy.model_management.unload_all_models()
+    comfy.model_management.soft_empty_cache()
+    images = vae.decode_tiled(latent, tile_x=TILE, tile_y=TILE, overlap=OVERLAP, tile_t=latent.shape[2], overlap_t=1)
+    logging.info("NVAI LongCat: decoded %d frames in tiles, %.1f s", images.shape[1], time.perf_counter() - started)
+    return images.reshape(-1, *images.shape[-3:])
 
 
 def _at_rate(features: torch.Tensor, fps: float, delay_s: float = 0.0) -> torch.Tensor:
@@ -109,7 +129,7 @@ class NVAILongCatAvatar(io.ComfyNode):
 
                 latent = guider.sample(noise, latent, sampler, part, callback=callback, disable_pbar=True, seed=seed + piece)
                 noise = torch.zeros_like(noise)  # die zweite Hälfte rechnet ohne neues Rauschen weiter
-            images = decode(vae, latent.to(comfy.model_management.intermediate_device()))
+            images = _decode(vae, latent.to(comfy.model_management.intermediate_device()))
             take = images[trim:trim + frames - done]
             out[done:done + take.shape[0]] = take
             done += take.shape[0]

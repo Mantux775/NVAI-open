@@ -239,7 +239,7 @@ interface Kept {
   imgSize?: ModelSize; batch?: number; cfg?: string; sampler?: string; scheduler?: string
   seconds?: number
   vidSize?: ModelSize; ltxSeconds?: number; ltxFps?: number; fps?: number; frames?: number
-  sparse?: SparseAttention | ''; int8?: boolean
+  sparse?: SparseAttention | ''; int8?: boolean; stepCache?: boolean
   /** Das Format wurde selbst gewählt (nicht von der Vorwahl des Modells) */
   chosen?: boolean
 }
@@ -565,6 +565,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // MiniMax H3 FL2VA (seit 1.9.14): Prompt im Format von MiniMax senden (minimax_prompt.py); gemessen schärfere Gesichter
   const [mmFormat, setMmFormat] = useState(true)
   const [int8, setInt8] = useState(false)
+  const [stepCache, setStepCache] = useState(false)
   // "Prompt ausbauen": vorheriger Prompt zum Zurücknehmen, Laufzeit der letzten Runde
   const [expanding, setExpanding] = useState(false)
   const [promptBefore, setPromptBefore] = useState<string | null>(null)
@@ -1227,7 +1228,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       keptFor.current[`${m}:${last}`] = m === 'image'
         ? { imgSize, batch, cfg, sampler, scheduler, chosen: sizeChosen.current.image }
         : m === 'audio' ? { seconds }
-          : { vidSize, ltxSeconds, ltxFps, fps, frames, sparse, int8, chosen: sizeChosen.current.video }
+          : { vidSize, ltxSeconds, ltxFps, fps, frames, sparse, int8, stepCache, chosen: sizeChosen.current.video }
     }
     presetFor.current[m] = next.id
     const own = keptFor.current[`${m}:${next.id}`]
@@ -1274,6 +1275,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     }
     setSparse(own ? own.sparse ?? '' : rec?.sparse_attention ?? '')
     setInt8(own ? !!own.int8 : !!rec?.int8_attention)
+    setStepCache(own ? !!own.stepCache : !!rec?.step_cache)
     if (own) return
     const picks = (rec?.loras ?? []).filter((r) => loraChoices.some((l) => l.id === r.model_id))
     if (picks.length) {
@@ -2649,6 +2651,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           loras: activeLoras,
           sparse_attention: sparse && vfeat?.sparse_attention?.includes(sparse) ? sparse : null,
           int8_attention: vfeat?.int8_attention ? int8 : null,
+          step_cache: vfeat?.step_cache ? stepCache : null,
           // MiniMax-Format (seit 1.9.14): nur ausdrücklich aus schicken, sonst wandelt der Server um
           minimax_format: mmFl2va && !mmFormat ? false : null,
           ...(vfeat?.refine ? { quality: effRefine ? 'refine' as const : 'standard' as const } : {}),
@@ -4299,8 +4302,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         if (better) {
           speaks = (
             <p className="gen-muted-line">
-              {t('Spricht jemand im Bild? LongCat-Video-Avatar trifft Lippen und Zähne genauer, rechnet aber rund sechsmal so lang.',
-                'Does someone in the picture speak? LongCat-Video-Avatar hits lips and teeth more closely but takes about six times as long.')}{' '}
+              {t('Spricht jemand im Bild? LongCat-Video-Avatar trifft Lippen und Zähne genauer, rechnet aber je nach Karte sechs- bis zwölfmal so lang.',
+                'Does someone in the picture speak? LongCat-Video-Avatar hits lips and teeth more closely, but takes six to twelve times as long, depending on the card.')}{' '}
               <button type="button" className="link-btn" onClick={() => (better.installed ? chooseModel(better.id) : setWant((w) => ({ ...w, video: better.id })))}>
                 {better.installed ? t('LongCat nehmen', 'Use LongCat') : t('LongCat laden …', 'Download LongCat …')}
               </button>
@@ -4382,8 +4385,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
       const s = dec(most / Math.max(fps, 1), 1)
       return (
         <p className="hint warn small">
-          {t(`„Bestes Bild“ läuft auf Karten bis 16 GB bis ${s} s am Stück, darüber kann das Bild mittendrin springen.`,
-            `“Best picture” runs up to ${s} s in one go on cards with up to 16 GB; beyond that the picture can jump midway.`)}{' '}
+          {vfeat?.draft_final?.final_beyond === 'unmeasured'
+            ? t(`„Bestes Bild“ ist auf Karten bis 16 GB bis ${s} s am Stück gemessen, darüber kann der Speicher ausgehen.`,
+              `“Best picture” is measured up to ${s} s in one go on cards with up to 16 GB; beyond that the memory can run out.`)
+            : t(`„Bestes Bild“ läuft auf Karten bis 16 GB bis ${s} s am Stück, darüber kann das Bild mittendrin springen.`,
+              `“Best picture” runs up to ${s} s in one go on cards with up to 16 GB; beyond that the picture can jump midway.`)}{' '}
           <button className="link-btn" onClick={() => setFrames(most)}>{t(`Auf ${s} s kürzen`, `Shorten to ${s} s`)}</button>
         </p>
       )
@@ -4692,16 +4698,19 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               onChange={(e) => setImgComp(e.target.value === '' ? null : Math.max(0, Math.min(100, Math.round(Number(e.target.value)))))} />
           </label></div>
         )}
-        {mode === 'video' && ((vfeat?.sparse_attention?.length ?? 0) > 0 || vfeat?.int8_attention) && (
+        {mode === 'video' && ((vfeat?.sparse_attention?.length ?? 0) > 0 || vfeat?.int8_attention || vfeat?.step_cache) && (
           <div className="accel-row">
             <span className="muted small">{t('Beschleuniger', 'Speed-up')}</span>
             {(vfeat?.sparse_attention?.length ?? 0) > 0 && (
               <select value={sparse} onChange={(e) => setSparse(e.target.value as SparseAttention | '')}
-                title={t('Sparse Attention lässt unwichtige Teile der Attention aus',
-                  'Sparse attention skips unimportant parts of the attention')}>
+                title={isLtx25
+                  ? t('Spark rechnet in der zweiten Stufe nur die wichtigsten Teile der Attention. Gemessen in 1080p, 5 s: 3:37 statt 4:09 min mit mehr Detail (DFR), 3:12 statt 3:26 min in Standardqualität, das Bild gleichwertig (eine Szene). Bei Endbild und Schleife ohne Wirkung.',
+                    'Spark computes only the most important parts of the attention in the second stage. Measured at 1080p, 5 s: 3:37 instead of 4:09 min with more detail (DFR), 3:12 instead of 3:26 min in standard quality, with an equivalent picture (one scene). No effect with an end image or a loop.')
+                  : t('Sparse Attention lässt unwichtige Teile der Attention aus',
+                    'Sparse attention skips unimportant parts of the attention')}>
                 <option value="">{t('Sparse Attention aus', 'Sparse attention off')}</option>
                 {vfeat?.sparse_attention?.map((m) => (
-                  <option key={m} value={m}>{m === 'veda' ? t('Veda (springt evtl. am Ende)', 'Veda (may jump near the end)') : 'sol-attn'}</option>
+                  <option key={m} value={m}>{m === 'veda' ? t('Veda (springt evtl. am Ende)', 'Veda (may jump near the end)') : m === 'spark-attn' ? 'Spark' : m}</option>
                 ))}
               </select>
             )}
@@ -4709,6 +4718,13 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               <label className="check">
                 <input type="checkbox" checked={int8} onChange={(e) => setInt8(e.target.checked)} />
                 {t('INT8-Attention', 'INT8 attention')}
+              </label>
+            )}
+            {vfeat?.step_cache && (
+              <label className="check" title={t('Sagt etwa jeden zweiten Schritt aus den vorigen voraus, statt ihn zu rechnen. Gemessen für 5,2 s Video: 4:19 statt 7:05 min, das Bild gleichwertig. Wirkt ab 10 Schritten und nicht mit Turbo-LoRAs.',
+                'Predicts about every second step from the previous ones instead of computing it. Measured for 5.2 s of video: 4:19 instead of 7:05 min, with an equivalent picture. Works from 10 steps on and not with turbo LoRAs.')}>
+                <input type="checkbox" checked={stepCache} onChange={(e) => setStepCache(e.target.checked)} />
+                {t('Schritt-Cache', 'Step cache')}
               </label>
             )}
           </div>

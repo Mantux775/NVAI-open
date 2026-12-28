@@ -877,6 +877,8 @@ export function Timelines({ project, playhead, zoom, selection, tool, magnet, on
   return (
     <div
       className={`st-timelines${tool === 'razor' ? ' st-razor-mode' : ''}`}
+      // Markierten Text aus den Eigenschaften loslassen, sonst kopierte Strg+C ihn statt des Clips
+      onPointerDownCapture={() => window.getSelection()?.removeAllRanges()}
       ref={scroll}
       onPointerMove={move}
       onPointerUp={end}

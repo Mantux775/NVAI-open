@@ -298,7 +298,7 @@ class Backend:
             # sein; deshalb die HIP-Nummer der größten Karte (gpu.hip_devices fragt ROCm selbst).
             args += ["--cuda-device", str(hip)]
         if not mode and gpu.vendor() == "amd" and not gpu.simulated_card():
-            # Radeon mit ROCm: ComfyUI 0.46 pinnt unter Windows bis zu 40 % des Arbeitsspeichers und schaltet ab HIP 7.14
+            # Radeon mit ROCm: ComfyUI (0.46 bis 0.50) pinnt unter Windows bis zu 40 % des Arbeitsspeichers und schaltet ab HIP 7.14
             # (ROCm 10) seine dynamische VRAM-Verwaltung (comfy-aimdo) ein. Auf einer RX 9060 XT brach Wan 2.2 A14B damit
             # beim Wechsel zum zweiten Experten ab („HostBuffer.read_file_slice failed“, GitHub-Issue #5, wie ComfyUI
             # #14250); ohne gepinnten Speicher lief derselbe Auftrag durch. Mit NVAI_SIMULATE_GPU rechnet ComfyUI auf der
@@ -658,7 +658,8 @@ def _shares(workflow: dict[str, Any], stages: int) -> tuple[list[float], float]:
     kinds = {str(n.get("class_type", "")) for n in workflow.values()}
     ltx = any(k.startswith(("LTXV", "NVAILTX")) for k in kinds)
     decode = (0.25 if ltx else 0.05) if kinds & set(DECODE_NODES) else 0.0
-    weights = [1.0] + [2.5 if "LTXVLatentUpsampler" in kinds else 1.0] * (stages - 1)
+    # „Bestes Bild“ von MiniMax H3 (seit 1.13.0): Durchgang 1 175 s, Durchgang 2 119 s
+    weights = [1.0] + [2.5 if "LTXVLatentUpsampler" in kinds else 0.7 if "MiniMaxH3LatentUpscaleWithModel" in kinds else 1.0] * (stages - 1)
     return [w * (1 - decode) / sum(weights) for w in weights], 1 - decode
 
 

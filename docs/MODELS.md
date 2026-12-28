@@ -548,6 +548,7 @@ speaker, 1 = identical:
 | Mouth like the real one | 0.94 | 0.81 to 0.86 |
 | Teeth and lips | stay clear | partly smeared |
 | Time on an RTX 4080 SUPER | 8.5 min, the same with only 16 GB in use | about 1.5 min |
+| Time on an RTX 5060 Ti 16 GB | about 20 min (6 s, 1280 × 704) | about 1.7 min |
 | Weakness | blinks four to six times in 4.8 s, the real person once | |
 
 NVAI-open lets the model hear the sound 100 ms later, because its lips came that much too early; the sound in the video stays where
@@ -577,17 +578,18 @@ in the prompt NVAI-open appends "Follow only the camera path, the timing and the
 look." Other frame rates are converted to 24 fps, and the clip is at most as long as the video. The video goes in at
 half size (672 × 384 for a 768p blocking), because at full size it would almost double the sequence. Measured on
 16 GB: 8 s at 1344 × 768 with two character sheets and the blocking in 31 min (in ComfyUI, about 84 s per step instead of 19 s
-without the video; tela, the default on RTX 30/40/50, has not been measured with a blocking yet). In the test the camera path, the couple walking away and the folded city followed the blocking, and the couple matched their character sheets (seen from behind).
+without the video; tela has not been measured with a blocking yet). In the test the camera path, the couple walking away and the folded city followed the blocking, and the couple matched their character sheets (seen from behind).
 
 **Stills from a video (since 1.9.14):** to take only the look of a person from a clip and let the prompt set the new motion, "＋ Stills from a video" below the reference images (Generate → Video and at a Studio scene; REST `POST /api/video/reference-stills`, MCP `reference_stills`) pulls sharp frames with a clearly visible face out of the video, different in time, head turn and framing, the best frontal one first, and adds them as references (CPU only, a few seconds). Address them all as the same person; "Add the sentence to the prompt" writes "The person in `<Picture 1>` … is one and the same person seen at different moments; keep exactly their face, hair and clothes." Measured on 16 GB: four stills from a 2 s waist-up clip at 768 × 432 gave a full-body walk of 5.2 s at 768 × 1344 in 300 s (tela, NVFP4): two steps toward the camera with head and shoes in frame throughout, the face like in the stills, on the street from the prompt instead of the bakery of the clip. What the person holds in the stills comes along (here a tray of bread rolls): say in the prompt what the hands do. Check every still and deselect ones with a hand in front of the face, closed eyes or a cut-off head. The guide video works the other way round: it hands over camera and motion.
 
-**Long clips on 16 GB:** the fastest way to 1080p is two passes from a start image (Best picture, 5.2 s in 6:35 min instead of 12:32 min natively), so cut a longer scene into shots of about 5 s. tela renders in one pass up to 13.7 s at 1344 × 768 and 7.3 s at 1920 × 1088; longer clips run in windows, and the picture can jump at their borders. ComfyUI renders in one pass but needs far more system RAM. In a fast chase with wide shots the faces stayed small and soft; MiniMax H3 suits calm close-ups on 16 GB. Measurements: [MINIMAX_LONG_CLIPS.md](MINIMAX_LONG_CLIPS.md).
+**Long clips on 16 GB:** the fastest way to 1080p is two passes from a start image (Best picture, 5.2 s in 6:26 min instead of 11:22 min natively, both in ComfyUI 0.50). In ComfyUI 0.50 it renders 10.1 s in one piece (13:39 min, 44 GB of system RAM); cut a longer scene into shots. tela renders in one piece up to 13.7 s at 1344 × 768 and 7.3 s at 1920 × 1088; longer clips run in windows, and the picture can jump at their borders. In a fast chase with wide shots the faces stayed small and soft; MiniMax H3 suits calm close-ups on 16 GB. Measurements: [MINIMAX_LONG_CLIPS.md](MINIMAX_LONG_CLIPS.md).
 
 **Prompt format and picture quality (since 1.9.14):** MiniMax H3 expects its prompt in three fields (`integrated_multimodal_description: [Shot 1] …`, `overall_soundscape:`, `non_diegetic_music:`), speakers as `(S1)`, spoken words in `<d>[English] …</d>`. NVAI-open converts a plain prompt by itself before rendering (switch "Send the prompt in the MiniMax format", REST and MCP `minimax_format`, on by default; the sent form is in `meta.prompt_sent`), and "Expand prompt" writes the format from an idea and reads the start image for it (`expand_prompt(target="minimax")`, best with the optional file "Prompt preparation", Qwen3.5-9B, 7.3 GB). The prompt decides more than any other setting: [how to write it](MINIMAX_QUALITY.md#writing-the-prompt). Measured: +14 to +32 % face sharpness at no extra time; INT8 instead of NVFP4, no Spark/LiteCa, more steps, CFG above 1, the FP16 VAE and the full model brought nothing visible. Measurements, face sheets and what is good for what: [MINIMAX_QUALITY.md](MINIMAX_QUALITY.md).
 
-**Preselected** are 1344 × 768, what H3 is built for, and 20 steps with sol-attn and INT8 attention; the turbo LoRAs are no longer recommended (see
-below). The app, the Studio and MCP use it unless a job says otherwise. On cards older than RTX 30 sol-attn drops
-out, older than RTX 20 also INT8 attention, and on AMD both.
+**Preselected** are 20 steps with Spark (sparse attention), the step cache and INT8 attention, with a start image as two
+passes ("Best picture", needs its two extra files), otherwise at 1344 × 768; the turbo LoRAs are no longer recommended (see
+below). The app, the Studio and MCP use it unless a job says otherwise. On cards older than RTX 30 Spark drops
+out, older than RTX 20 also INT8 attention, and on AMD both; the step cache stays.
 
 In a first test (the same scene as with LTX-2.5, 9.4 s) MiniMax followed the description more closely, and the face
 from the reference images stayed the same through the whole clip. It tends to slow motion: it moves about half as much
@@ -601,7 +603,7 @@ as LTX-2.5, so describe the pace of every movement (that made the explosion 30�
 | Little slow motion: FastH3 | 7.9 min | – |
 | Not recommended: Veda at this size | image jump near the end | image jump near the end |
 
-Measured on an RTX 5060 Ti 16 GB with the preselection (20 steps, sol-attn, INT8 attention): 5.2 s at the native 1344 × 768 in 483 s, 3 s at 1920 × 1088 in 672 s. The turbo LoRA (8 steps) took 269 and 356 s, but at 1080p the clip lost side action (no steam from the coffee machine) and much of the sound, so it is no longer recommended. 16 instead of 20 steps saved 20 % with practically the same video at 1080p (one scene). A third-party NVFP4 version of the transformer (12.5 GB) rendered 20 steps at 768p in 407 instead of 483 s with an equivalent video, but with the turbo LoRA the figure stood still and the sound became quieter; NVAI-open does not use it.
+Measured on an RTX 5060 Ti 16 GB with the earlier preselection in ComfyUI 0.46 (20 steps, sol-attn, INT8 attention): 5.2 s at the native 1344 × 768 in 483 s, 3 s at 1920 × 1088 in 672 s. The turbo LoRA (8 steps) took 269 and 356 s, but at 1080p the clip lost side action (no steam from the coffee machine) and much of the sound, so it is no longer recommended. 16 instead of 20 steps saved 20 % with practically the same video at 1080p (one scene). A third-party NVFP4 version of the transformer (12.5 GB) rendered 20 steps at 768p in 407 instead of 483 s with an equivalent video, but with the turbo LoRA the figure stood still and the sound became quieter; NVAI-open does not use it.
 
 ![MiniMax H3, the same 3 s clip at 1920 × 1088, frame 48: with 20 and with 16 steps steam rises from the coffee machine, with the turbo LoRA (8 steps) it does not](images/minimax-steps.jpg)
 
@@ -610,10 +612,15 @@ for the start image version and another 19.5 GB for the reference version; while
 were in use and free system memory stayed above 31.8 GB of 64, so less than 64 GB of RAM is tight. MiniMax is not part
 of NVAI-open for Mac.
 
-**Compute engine tela (since 1.9.11):** on NVIDIA RTX 30, 40 and 50 MiniMax H3 computes with
-[tela](https://github.com/sfumato-ai/tela) by default instead of ComfyUI: a C++/CUDA program that plans the graphics
+**Compute engine: ComfyUI 0.50 or tela (since 1.13.0).** Auto takes ComfyUI 0.50 on an RTX 50 with 40 GB of system
+memory or more: with Spark and its Forecast Cache it is as fast as tela and renders longer clips in one piece. RTX 30 and 40
+and computers with less memory stay with tela, because black pictures with INT8 models were reported for an RTX 4070 Ti SUPER
+in ComfyUI ([#18121](https://github.com/Comfy-Org/ComfyUI/issues/18121), open; none in 21 clips on our RTX 5060 Ti) and tela
+needs less system memory. Measurements: [MINIMAX_LONG_CLIPS.md](MINIMAX_LONG_CLIPS.md#comfyui-050-against-046).
+
+[tela](https://github.com/sfumato-ai/tela) (since 1.9.11) is a C++/CUDA program for RTX 30, 40 and 50 that plans the graphics
 memory itself (on 16 GB it keeps 19 to 27 of the 50 blocks on the card and streams the rest, without Windows swapping).
-NVAI-open downloads it once on the first MiniMax job (about 600 MB including ffmpeg) and uses the model files you
+NVAI-open downloads it once on the first job that needs it (about 600 MB including ffmpeg) and uses the model files you
 already have (on an RTX 50 its own NVFP4 version, see below). With the preselection it computes with Spark sparse attention and the LiteCa step cache; without
 speed-ups it computes dense. Choose under Models → Your hardware ("MiniMax H3": Auto, tela, ComfyUI) or with
 `compute_engine(minimax_engine=…)`. The program is under BUSL-1.1: free for private use and for individuals or
@@ -634,11 +641,11 @@ quality reference.
 | A far face (45 px) and a near one, 5.2 s at 1344 × 768, start image, 20 steps, RTX 5060 Ti 16 GB, GPU checked free before each run | Time |
 |---|---|
 | ComfyUI 0.46 with sol-attn + INT8 attention (preselection until 1.9.10) | 532 s |
-| ComfyUI 0.50 with Spark + INT8 attention + Forecast Cache, INT8 (not part of NVAI-open yet) | 259 s |
+| **ComfyUI 0.50 with Spark + INT8 attention + Forecast Cache, INT8 (preselection since 1.13.0 on RTX 50)** | **259 s** |
 | tela INT8, dense | 607 s |
 | tela INT8, Spark + LiteCa | 306 s |
 | tela NVFP4 (A8 activations), Spark + LiteCa | 343 s |
-| **tela NVFP4, Spark + LiteCa (preselection on RTX 50)** | **266 s** |
+| tela NVFP4, Spark + LiteCa | 266 s |
 
 NVFP4 does not quite fit into 16 GB together with the
 working memory of a 5 s clip either: tela still streams 20 of the 50 blocks, so it is 13 % faster than INT8 rather than
@@ -770,7 +777,7 @@ rate stay. Generated directly at 1080p, LTX-2.5 was still a little finer, and st
 frames. Input at most 1920 × 1088, per run at most 4K × 121 frames (1080p: 5 s). In the web interface: **Upscale ×2**
 under a video in the History; the result lands next to the original. Not recommended: on a clip with fast motion it rounded edges, oversharpened them, blurred objects and invented content (plants on rubble);
 for 1080p, generate at 1080p directly. Generate and the Studio no longer suggest it. Needs ComfyUI 0.45 or newer (the setup brings
-v0.46.0). The ×2 version comes from LightX2V, whose model page states no license of its own; the RelayVSR project and
+v0.50.0). The ×2 version comes from LightX2V, whose model page states no license of its own; the RelayVSR project and
 Comfy-Org's package are Apache-2.0.
 
 ![The same crop of a 720p clip: left plainly enlarged, right doubled with RelayVSR to 1440p, with sharper eyebrows, rhinestones and edges](images/upscale-720p.jpg)

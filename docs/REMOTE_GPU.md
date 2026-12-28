@@ -104,7 +104,7 @@ with 16 GB at home (NVFP4 versions). All times include sending the inputs and fe
 | Edit an image with a reference, FLUX 3 | 28 s | 45 s |
 | Video 1280 × 704, 5 s with sound, LTX-2.5 | 48 s | 76 s |
 | Video 1920 × 1088, 5 s, standard / best quality (DFR) | 108 s / 152 s | 160 s / 240 s |
-| A person speaks a recording of 4.8 s, 704 × 1280, LongCat | 9 min, the same with only 16 GB in use | not measured |
+| A person speaks a recording of 4.8 s, 704 × 1280, LongCat | 9 min, the same with only 16 GB in use | about 20 min |
 | The same with 3.8 s, 1280 × 704 / 832 × 480 | 4.6 min / 1.5 min | not measured |
 
 The first video after an image takes about 40 s longer, because the server loads the other model first. So make all start images
@@ -211,7 +211,8 @@ the top. AI agents that work with NVAI-open get these rules as well.
 
 - **New address or port,** for example after it was frozen: with your API key NVAI-open takes it over by itself, otherwise
   **Change address or price …** under **Server**. NVAI-open checks that it is really the same server.
-- **After an update of NVAI-open** the server gets the matching version at the next job; your models there stay.
+- **After an update of NVAI-open** the server gets the matching version at the next job; your models there stay. If two
+  computers share it, update NVAI-open on both, otherwise each sets it up its own way again.
 - **The server refuses your password?** Then it answers, so address and port are right. Copy the password from the provider again
   instead of from a chat message, where characters easily get lost. It also works without one: open "Does your provider want an SSH
   key instead of a password?" below the fields and add that line at the provider.

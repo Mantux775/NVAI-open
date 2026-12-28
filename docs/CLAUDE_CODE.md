@@ -25,12 +25,22 @@ that is not `ok`, for example a model folder on a USB drive or a hard disk.
 claude mcp add --scope user --transport http nvai http://127.0.0.1:8100/mcp
 ```
 
+Codex and the Gemini CLI:
+
+```
+codex mcp add nvai --url http://127.0.0.1:8100/mcp
+gemini mcp add --scope user --transport http nvai http://127.0.0.1:8100/mcp
+```
+
+Codex gives up on a tool after 5 minutes, the Gemini CLI after 10. Since 1.13.0 the tools see which program asks and hand back the
+running job shortly before that (`pending=true` with the `job_id`); go on with `job_status(job_id, wait_s=600)`.
+
 The address is the one of the web interface plus `/mcp`; "Models → AI agents (MCP)" in the app shows it with
-entries to copy. Other agents connect the same way: WorkBuddy, Cursor and other agents that take an address get
+entries to copy. Other agents connect the same way: WorkBuddy, Cursor and others that take an address get
 `{"mcpServers": {"nvai": {"type": "http", "url": "http://127.0.0.1:8100/mcp"}}}` in their `mcp.json`. Without a
 token only this computer gets in; other devices send the token in the `X-NVAI-Token` header.
 
-![Models → AI agents (MCP): the address and entries for Claude Code, WorkBuddy and Cursor](images/mcp-agents.jpg)
+![Models → AI agents (MCP): the address and entries for Claude Code, Codex, Gemini CLI and Cursor](images/mcp-agents.jpg)
 
 Agents that only start programs (Claude Desktop, for example) use the stdio server: copy their entry (`command`,
 `args`, `env`) from "Models → AI agents (MCP)", or read it from `GET /api/mcp`. Claude Code with NVAI-open before
@@ -174,6 +184,8 @@ English page (since 1.7.0).
 | Replace a person in a finished picture with a card's character | `minimax-h3-image-nvfp4` with `loras=[{"model_id": "minimax-h3-image-character-swap-v1", "strength": 1.0}]`, the picture as `<Picture 1>`, the character as `<Picture 2>`, about 1 MP (1344 × 768) | face, mask and armor came from the card; pose, guitar, vehicle, light and camera angle stayed (two pictures in about 90 s) |
 | LTX-2.5 clip from a start image whose subject barely moves | write the motion out from the picture: `expand_prompt(target="video_start", reference_asset_ids=[start image])`, then add one sentence for the sound; the Studio's assistant does it by itself since 1.12.1 | same start image and seed, a butterfly made of light on a book: few words 0.13 px per frame (it stays put), "everything is already in motion" 0.28, the text written from the picture 1.48 (it takes off and flies) |
 | LTX-2.5 clips that stand still at the start | the Studio does it since 1.9.2: scenes with a start image are generated about 1.4 s longer and the clip starts after that (project setting `lead_in_s`, 0 = off; given sound gets silence before it); outside the Studio generate that much longer yourself; write the action as already going ("is singing", "everything is already in motion in the first frame"), not "starts to" | after the start image LTX-2.5 took 0.6–1.2 s to move (measured frame by frame on 21 clips); with the old 0.5 s skip four singing close-ups stood still on screen for 0.3–0.7 s; the take check now reports `slow_start` |
+| A jump, a fall, a throw: short action with a start image | draw the moment **before** it (about to push off, the ball still in the hand), or switch the lead-in off for the project (`lead_in_s` 0); check where the action happens with `view_asset`, which names the part the edit skips (since 1.13.0) | a start image in mid-leap: the man had landed after 0.6 s, the edit begins at 1.33 s, so the leap was not in the film at all |
+| Black bars at the top and bottom | give the video a start image in the video format; `view_asset` warns of bars (since 1.13.0) | a "cinematic" LTX-2.5 clip from text alone came out as 2.35:1 inside 16:9; with a start image 0 of 60 clips had bars |
 | Removing something from a finished picture (mesh, glass, smoke) | FLUX 3 edit with the picture as the first reference; name what becomes visible behind it; check the edges at full size and fix leftovers with a mask (`mask_asset_id`) instead of a new full edit | without naming him the driver was missing (drone shot, 4 of 4 rear views); leftovers in 4 of 20 pictures, mask fills removed them 4 of 4; a studio picture as the second reference came back unchanged 2 of 20 times |
 | Filling an area with a mask (FLUX 3) | describe only what belongs in the masked area (material, shape, what lies behind it), nothing outside it; keep the mask tight | the server puts "Fill the flat grey area … Fill it with:" in front of the prompt: a prompt for the whole picture painted the whole scene in miniature into the area (2 of 2), a prompt for the area alone was clean (2 of 2); a large mask across several parts showed its edges in 1 of 2 |
 | Editing with FLUX 3 without changing the framing | the image itself as the only reference, the framing named ("framed from the knees up, exactly as large as in the image"), nothing outside the frame mentioned | "black boots" made FLUX zoom out to the whole body (2 of 2); a second reference image imposed its own framing |
@@ -193,6 +205,7 @@ English page (since 1.7.0).
 | LTX-2.5 on a GeForce card under 16 GB | leave size and quality empty: from 10 GB 1920 × 1088 with DFR, below that 1920 × 1088 standard, below 7.5 GB 1280 × 704 (since 1.10.0); `features.dfr_caution` = true: no `quality="dfr"` there | with 12 GB of the RTX 5060 Ti's memory DFR at 1080p, 5 s in 263 s (peak 11.0 GB); with 8 GB 1080p standard in 193 s (7.7 GB; 405 s before 1.10.0) |
 | LTX-2.5 on a Radeon | leave size and quality empty (1280 × 704 standard); `features.size_caution.max` names the largest size that ran safely; with an end image or a loop NVAI-open splits the masked attention (since 1.9.8, result meta `masked_attention_chunks`) | a 1080p run ended in a Windows crash on an RX 9060 XT (the PC was overclocked then and has run stably since without it; 1080p not retested); a loop there stopped with "CUDA error: invalid argument" in the masked attention (9.7 billion mask elements per call, over 2³¹); split into pieces under 2³⁰ it is the same result (checked against the unsplit call: bf16 rounding only), not yet measured on a Radeon |
 | Faster video in 1080p | leave `int8_attention` empty: preselected for LTX-2.5 on NVIDIA cards from the RTX 20 series | 1080p 5 s in 168 instead of 209 s, a loop 78 instead of 94 s; same faces, framing, sharpness and motion |
+| Faster still with LTX-2.5 (since 1.13.0, RTX 30 and newer) | `sparse_attention="spark-attn"`, not preselected; no effect with an end image or a loop | 1080p 5 s from a start image: DFR 217 instead of 249 s, standard 192 instead of 206 s, the picture equivalent in the one scene measured |
 | Video memory during a long render | keep browser tabs that play or show many videos closed (since 1.9.2 the Studio and History show still pictures instead of video previews) | the same 1080p DFR clip took 164 s with the card free and 328 s while a browser held 3–5 GB; one video preview held about 32 MB, 60 of them 2.4 GB |
 | Long video render | `generate_video(wait=False)`, then `job_status(job_id, wait_s=600)` | 1080p DFR: 5 s about 5–7 min on 16 GB; a blocking call returns `pending`, never resubmit |
 | Fixed framing | "Static camera, a locked-off medium shot; the framing stays exactly as in the first frame."; if it must hold, an end image too | "stays still" pushed in to an extreme close-up; the prompt alone pushed in 3 of 3 times |
@@ -206,7 +219,7 @@ English page (since 1.7.0).
 | A recognizable person in video | start image with FLUX 3 from a frontal, sharp reference, face 250 px or more, few extras, an end image or `loop=True`, no extending; most faithful: the real photo outpainted to the video size | face similarity 0.80–1.0 over 5 s with start = end image, 0.29–0.44 with the start image only |
 | Hands in a video with an end image | keep the hands visible in start and end image (at the sides, clasped, holding something); no hands going into pockets during the clip | in a test with real start and end frames (LTX-2.5, 704 × 1280) the hand going into a trouser pocket left the trousers shifted and oddly creased |
 | Somebody takes something, or takes two things one after the other | the person's own hand, already on the object, in the start image (FLUX 3 edit: the picture plus the character card as second reference, `upsample_prompt=False`), no end image; both steps in order, one short sentence each, then what keeps moving; no lead-in; three or four drafts (`draft=True`), count the things, `finalize_video` the best one | a hand that only came in later was a stranger's, and an end image froze the steam; with the hand in the start image one of three drafts (24 fps, DFR, about 70 s each) kept the count (8, 7, 6 cookies), finished in 219 s with clean fingers and living steam; the edit without the upsampler never added a cookie (0 of 4 pictures), with it 2 of 4 had one too many. LTX-2.5 turns the thing between the fingers while lifting it, its surface shimmers: look at every single frame of the grab enlarged. MiniMax H3 ("Best picture", same kind of start image, one try) kept hand and cookies in shape: draft 312 s, final pass 157 s on an RTX 5060 Ti; only where your license allows it |
-| A small face in video (under ~150 px) | closer framing; or the final size at once (MiniMax H3 with a start image and `quality="refine"`, without one 1920 × 1088 in one pass, on 16 GB up to 7.3 s with tela; LTX-2.5 1080p DFR); or `recompute_face` with the original photo, for clips without speech ([EYE_CORRECTION.md](EYE_CORRECTION.md)) | at 1344 × 768 a 105 px face lost its pupils from the first frame on with every seed (32 px per token); at 1920 × 1088 they stayed; recomputed, the pupils were clean in every frame (3 s in 75 s); upscaling only sharpened the holes |
+| A small face in video (under ~150 px) | closer framing; or the final size at once (MiniMax H3 with a start image and `quality="refine"`, without one 1920 × 1088 in one pass; LTX-2.5 1080p DFR); or `recompute_face` with the original photo, for clips without speech ([EYE_CORRECTION.md](EYE_CORRECTION.md)) | at 1344 × 768 a 105 px face lost its pupils from the first frame on with every seed (32 px per token); at 1920 × 1088 they stayed; recomputed, the pupils were clean in every frame (3 s in 75 s); upscaling only sharpened the holes |
 | Mushy or merged teeth in a clip with speech (face 150 px or more) | `recompute_face(asset_id, method="video")`: since 1.11.0 the mouth is redrawn completely; look at twelve frames in a row and run it again if a tooth is off | four speaking faces of 190–372 px: clean rows of teeth, beard, skin and eyes as before; about 2.5 min for 5 s; the gentle pass before 1.11.0 helped only a little |
 | Rain, snow or smoke from the very first frame | put it into the start image first (FLUX 3 edit, quote the sign's text in the prompt), then animate without a loop; name it "from the first moment to the last" | LTX-2.5 keeps frame 0 exactly: with a dry start image the rain only built up after the first frames, and a loop ended on the dry image again; with rain in the start image it fell for all 5 s (2 of 2 seeds), the text stayed letter-perfect (4 of 4 edits) and sharp while the camera pushed in |
 | Double eyes in a crossfade between two clips of the same person | Studio: right-click the incoming clip → "Align heads in the crossfade" (`clip.align_faces`); by hand: scale only the outgoing clip's tail (`scale_keys` after its end, 1.00 → ~1.03) with the anchor at the frame edge at eye height | the heads drifted apart in the 0.4 s dissolve (one +15 px right, the other −25 px left) while the size differed only ~4 %; eye centres 22 → 3 px apart. Measure sizes by the eye distance: face boxes said 26 % because of the caps |
@@ -220,7 +233,7 @@ English page (since 1.7.0).
 | A character from one image on a small or non-NVIDIA card | `wan21-vace-1.3b` with one `reference_asset_ids` image, 832 × 480 | 2 s in 207 s with ComfyUI, 276 s through Vulkan; the rabbit from the reference kept his grin and blue nose |
 | Zoom on a clip | `clip.update` with `anchor` [x, y] on the subject, then `clip.key` at the start (1.0) and the end (e.g. 1.5) | the focus point stayed within 0.5 px in the export |
 | Quality through editing | leave `master` on (default); YouTube 1080p at 24 Mbit/s | export from the lossless copy 42.3 dB instead of 37.7 from the MP4 |
-| MiniMax H3 (in the EU, the UK, South Korea and the USA only with a license of the user's own, private use and the results included) | the prompt decides most: MiniMax's order (start image as it is, action with its pace, camera last), 200 to 350 words, see `guide("minimax")`; the preselection: 1344 × 768 (what H3 is built for), 20 steps + `sparse_attention="sol-attn"` + `int8_attention=True`, no turbo LoRA; on NVIDIA RTX 30/40/50 it computes with tela (since 1.9.11: Spark + LiteCa; on RTX 30/40 with 32 GB of system RAM or less with tela's INT4 version `tela_int4`, unmeasured); describe the pace of every movement; `steps=16` saves 20 %; best picture (since 1.9.15): a start image and `quality="refine"`, preselected where `features.refine` is true: two passes, the second with NVIDIA's refiner, 5.2 s at 1920 × 1056 in 6:35 min, then `finalize_video` for the approved take (about 4:20 min) ([MINIMAX_QUALITY.md](MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes)) | tela: 5.2 s at 1344 × 768 in 266 s with NVFP4 (recommended on RTX 50) or 306 s with INT8 instead of 532 s in ComfyUI 0.46; ComfyUI: 3 s at 1080p in 672 s; the turbo LoRA (8 steps, 269/356 s) lost side action and much of the sound at 1080p; it moves half as much as LTX-2.5 or less, so take LTX-2.5 for lively shots |
+| MiniMax H3 (in the EU, the UK, South Korea and the USA only with a license of the user's own, private use and the results included) | the prompt decides most: MiniMax's order (start image as it is, action with its pace, camera last), 200 to 350 words, see `guide("minimax")`; best picture: a start image and `quality="refine"`, preselected where `features.refine` is true: two passes, the second with NVIDIA's refiner, 5.2 s at 1920 × 1056 in about 6:30 min, then `finalize_video` for the approved take (about 4:45 min); without its two extra files one pass at 1344 × 768. 20 steps + `sparse_attention="spark-attn"` + `step_cache=True` + `int8_attention=True` are preselected, no turbo LoRA. Since 1.13.0 ComfyUI 0.50 computes it on an RTX 50 with 40 GB of system RAM or more, in one piece up to 10.1 s; tela on RTX 30/40 and with less memory (with 32 GB or less its INT4 version `tela_int4`, unmeasured); describe the pace of every movement ([MINIMAX_QUALITY.md](MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes)) | two passes, 5.2 s: 386 s in ComfyUI 0.50, 395 s with tela; 10.1 s in 819 s (ComfyUI 0.50); one pass at 1920 × 1088: 682 s, in ComfyUI 0.46 it was 1207 s; the turbo LoRA (8 steps, 269/356 s) lost side action and much of the sound at 1080p; it moves half as much as LTX-2.5 or less, so take LTX-2.5 for lively shots |
 | Is the GPU free? | `health()` and its `gpu_busy` before any GPU work; tell the user about other programs and ask | a browser tab playing video (video decoder 4.7 %, 3D 4 %) was enough to halve LTX-2.5 earlier; a resting AI worker of another project held 0.23 GB during a comparison |
 | Kandinsky 6 (NVIDIA; sound non-commercial, video VAE not licensed in the EU) | Pro when LTX-2.5 misses the action; picture in the prompt with spoken words as `<S>…<E>`, the sound in `audio_prompt` with loud sources named; a start image in the video format | Pro kept action and face, about 9 min for 5 s at 864 × 480 with the preselected INT8 attention, black bars without a start image; Lite about 5 min, objects fell apart |
 | Sound effects / music | Stable Audio Open / Stable Audio 3 Medium | describe the sound for effects; music as one sentence with BPM, up to 5 minutes, no vocals |
@@ -255,7 +268,8 @@ Measured on an RTX 5060 Ti 16 GB (PCIe 4.0 x8) with a Ryzen 7 5700X and 64 GB of
 | Video 1920 × 1088, 5 s, standard / DFR (INT8 attention) | LTX-2.5 NVFP4 | ~160 s / ~240 s |
 | 1920 × 1088 from a start image, DFR 8 s | LTX-2.5 NVFP4 | ~520 s |
 | Draft of a 1080p clip, 5 s / "⇧ Final" from it | LTX-2.5 NVFP4 | ~85 s / ~230 s |
-| "Best picture", 5.2 s at 1920 × 1056 / its draft / "⇧ Final" from it | MiniMax H3 INT8 with tela | ~395 s / ~300 s / ~160 s |
+| "Best picture", 5.2 s at 1920 × 1056 / its draft / "⇧ Final" from it | MiniMax H3 INT8 in ComfyUI 0.50 (with tela) | ~386 s / ~270 s / ~195 s (~395 / ~300 / ~160 s) |
+| "Best picture", 10.1 s in one piece at 1920 × 1056 | MiniMax H3 INT8 in ComfyUI 0.50 | ~819 s |
 | Extend a 1920 × 832 clip by 3 s, DFR (before 1.10.0) | LTX-2.5 NVFP4 | ~146–150 s |
 | Video to a given sound, 20 s, 1024 × 576 | LTX-2.5 NVFP4 | ~270 s |
 | Video 1280 × 720, 5 s, Lightning + INT8 attention: from text / from a start image | Wan 2.2 A14B fp8 | ~290 s / ~310 s |
@@ -890,29 +904,33 @@ Measured with one character over many comedy clips and an explainer video:
   video into such references: the look from the video, the motion from the prompt), `minimax-h3-fasth3-8step-int8`
   (fixed 8 steps). Picture and stereo sound, 24 fps, frames on the 17k+5 grid (124 = 5.2 s, up to 362 = 15 s), natively
   768p, final 1080p.
-- **Draft, then final:** with `quality="refine"` (two passes, 5.2 s in 6:35 min) `draft=True` computes only the first pass
-  and shows it at the final size (since 1.10.0, about 5:00 min; motion, lips and sound are final, the picture is soft);
-  `finalize_video(asset_id)` adds the second one (about 2:40 min) and it is exactly the same clip. Without the two extra
-  files: check takes at 1344 × 768 (5.2 s with tela in 266 s with NVFP4 and 306 s with INT8, in ComfyUI 483–532 s), then
-  render the best one again with the same seed at 1920 × 1088 in one pass (tela INT8 12:32 min, on 16 GB up to 7.3 s;
-  ComfyUI measured for 73 frames = 3 s in 672 s, 15.1 GB): similar, not identical. One pass at 1080p adds no detail of its
-  own according to ComfyUI's guide, but it gives a small face more units (see below).
+- **Draft, then final:** with `quality="refine"` (two passes, 5.2 s in about 6:30 min) `draft=True` computes only the first
+  pass and shows it at the final size (since 1.10.0; about 4:30 min in ComfyUI 0.50, 5:00 min with tela; motion, lips and
+  sound are final, the picture is soft); `finalize_video(asset_id)` adds the second one (about 3:15 min, tela 2:40 min) and it
+  is exactly the same clip, also from a draft of the other engine. Without the two extra files: check takes at 1344 × 768 (5.2 s
+  in 259 s in ComfyUI 0.50, 306 s with tela), then render the best one again with the same seed at 1920 × 1088 in one pass
+  (11:22 min in ComfyUI 0.50, tela INT8 12:32 min): similar, not identical. One pass at 1080p adds no detail of its own
+  according to ComfyUI's guide, but it gives a small face more units (see below).
   The model works in units of 32 × 32 pixels: a face of about 105 px (from the knees up at 768p) lost its pupils from
   the first frame on with every seed; at 1080p they stayed. See [EYE_CORRECTION.md](EYE_CORRECTION.md).
 - **Best picture on 16 GB (`quality="refine"`, since 1.9.15, measured):** a sharp start image with a large face plus two
-  passes with tela: pass 1 at 1280 × 704 from the start image (20 steps), latent upscaler ×1.5, pass 2 at 1920 × 1056 with
-  NVIDIA's refiner LoRA, gentle (0.8, start 0.6, 2 steps): 5.2 s in 6:35 min, finer than the turbo LoRA, lips and blinks
-  stay. Preselected for MiniMax H3 FL2VA where `features.refine` is true (NVIDIA RTX 30/40/50, its two extra files, 4.5 GB,
+  passes: pass 1 at 1280 × 704 from the start image (20 steps), latent upscaler ×1.5, pass 2 at 1920 × 1056 with
+  NVIDIA's refiner LoRA, gentle (0.8, start 0.6, 2 steps): 5.2 s in 6:26 min in ComfyUI 0.50 (tela 6:35 min), finer than the
+  turbo LoRA, lips and blinks stay. Preselected for MiniMax H3 FL2VA where `features.refine` is true (NVIDIA RTX 30/40/50, its two extra files, 4.5 GB,
   listed in `features.missing.refine`; 40 GB of system RAM or more); `quality="standard"` computes one pass. Without a
-  start image no setting changed the picture visibly; render about 5 s (trained on 124 to 362 frames; two passes are
-  measured up to 5.2 s). For lively shots LTX-2.5 moves far more.
+  start image no setting changed the picture visibly; render 5 to 10 s (trained on 124 to 362 frames; two
+  passes are measured up to 10.1 s in ComfyUI 0.50, 13:39 min and 44 GB of system RAM; `features.draft_final.final_max_frames`
+  names the limit on this card). For lively shots LTX-2.5 moves far more.
 - **Finalize the approved take:** `finalize_video(asset_id)` (REST `POST /api/video/finalize`, Studio
   `POST /api/studio/projects/{id}/finalize`) computes only the second pass again, with the refiner's full steps (1.0, start
   0.91, 3 steps), and takes mouth and eyes from the clip, because the full steps keep a singing mouth half closed: about
-  4:20 min for 5.2 s, finer skin, hair and fabric, the same motion and sound. The clip stays. Details and the tela commands:
+  4:45 min for 5.2 s (tela 4:20 min), finer skin, hair and fabric, the same motion and sound. The clip stays. Details and the tela commands:
   [MINIMAX_QUALITY.md](MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes).
-- **Compute engine tela (since 1.9.11):** on NVIDIA RTX 30, 40 and 50 MiniMax H3 computes with tela
-  (sfumato-ai/tela, C++/CUDA, BUSL-1.1: free for private use and below USD 1M in revenue) instead of ComfyUI; it
+- **Compute engine (since 1.13.0 ComfyUI 0.50 or tela):** Auto takes ComfyUI 0.50 on an RTX 50 with 40 GB of system RAM or
+  more: as fast as tela, 10.1 s in one piece without window jumps. RTX 30 and 40 and computers with less memory stay with tela,
+  because black pictures with INT8 models were reported for an RTX 4070 Ti SUPER in ComfyUI (#18121, open; none in 21 clips
+  on an RTX 5060 Ti) and tela needs less system RAM. tela (sfumato-ai/tela, C++/CUDA, BUSL-1.1: free for private use and
+  below USD 1M in revenue)
   downloads once on the first MiniMax job (about 600 MB with ffmpeg), uses the installed model files and plans the
   graphics memory itself. With the preselection it uses Spark and the LiteCa step cache, on an RTX 50 with its own
   recalibrated NVFP4 version when downloaded (optional file `tela_nvfp4`, 12.8 GB per version, offered only on RTX 50;
@@ -920,11 +938,11 @@ Measured with one character over many comedy clips and an explainer video:
   tela pins at most half of the RAM on Windows and INT8 then does not fit entirely; unmeasured):
   5.2 s at 1344 × 768 in 266 s (NVFP4) or 306 s (INT8) instead of 532 s in ComfyUI 0.46 on an RTX 5060 Ti 16 GB, GPU
   checked free before each run; without speed-ups it computes dense (607 s). ComfyUI 0.50 with Spark and its Forecast
-  Cache needs 259 s (INT8), but NVAI-open still installs 0.46. Ripple, Veda, FastH3, H3-Tiny and H3-Image stay in ComfyUI (tela cannot read the ComfyUI NVFP4 file of H3-Image). `compute_engine()` shows `minimax`
-  (choice, what computes, installed); `compute_engine(minimax_engine="comfyui")` switches back, only on the user's
-  wish. Results carry `meta.engine = "tela"`. RTX 30/40 are unmeasured. For a longer scene plan several shots of about 5 s with `quality="refine"`, each with its own start image. On 16 GB tela renders in one pass up to 13.7 s at 1344 × 768 and 7.3 s at 1920 × 1088; longer clips run in windows of 141 frames and the picture can jump at their borders (prompt sections with ` || ` did not prevent it), so keep single shots within these lengths and plan calm close-ups: in a fast chase with wide shots faces stayed mostly at 11–80 px ([MINIMAX_LONG_CLIPS.md](MINIMAX_LONG_CLIPS.md)). **Picture quality:** write MiniMax prompts in MiniMax's own format (`integrated_multimodal_description: [Shot 1] …`, speakers `(S1)`, spoken words in `<d>[English] …</d>`, `overall_soundscape:`, `non_diegetic_music:`): sharper faces at no extra time; INT8 instead of NVFP4, no Spark/LiteCa, euler 32, CFG above 1, the FP16 VAE and the full model brought nothing visible. Since 1.9.14 `generate_video` converts a plain MiniMax prompt into that format by itself (`minimax_format`, on by default; the sent form is in `meta.prompt_sent`), and `expand_prompt(target="minimax")` writes it from an idea. Keep faces about 200 px wide or more. Measurements, prompt skeleton and a table of what is good for what: [MINIMAX_QUALITY.md](MINIMAX_QUALITY.md), over MCP `guide("minimax")`.
-- **Preselection:** 20 steps with `sparse_attention="sol-attn"` and `int8_attention=True` (5.2 s at 1344 × 768 in
-  483–532 s in ComfyUI, 266–306 s with tela); do not add a turbo LoRA (at 1080p it lost side action and much of the sound). Earlier preselection, for
+  Cache needs 259 s (INT8). Ripple, Veda, FastH3, H3-Tiny and H3-Image stay in ComfyUI (tela cannot read the ComfyUI NVFP4 file of H3-Image). `compute_engine()` shows `minimax`
+  (choice, what computes, installed); `compute_engine(minimax_engine="comfyui")` or `"tela"` switches, only on the user's
+  wish. Results carry `meta.engine`. RTX 30/40 are unmeasured. For a scene longer than 10 s plan several shots with `quality="refine"`, each with its own start image. On 16 GB tela renders in one pass up to 13.7 s at 1344 × 768 and 7.3 s at 1920 × 1088; longer clips run in windows of 141 frames and the picture can jump at their borders (prompt sections with ` || ` did not prevent it), so keep single shots within these lengths and plan calm close-ups: in a fast chase with wide shots faces stayed mostly at 11–80 px ([MINIMAX_LONG_CLIPS.md](MINIMAX_LONG_CLIPS.md)). **Picture quality:** write MiniMax prompts in MiniMax's own format (`integrated_multimodal_description: [Shot 1] …`, speakers `(S1)`, spoken words in `<d>[English] …</d>`, `overall_soundscape:`, `non_diegetic_music:`): sharper faces at no extra time; INT8 instead of NVFP4, no Spark/LiteCa, euler 32, CFG above 1, the FP16 VAE and the full model brought nothing visible. Since 1.9.14 `generate_video` converts a plain MiniMax prompt into that format by itself (`minimax_format`, on by default; the sent form is in `meta.prompt_sent`), and `expand_prompt(target="minimax")` writes it from an idea. Keep faces about 200 px wide or more. Measurements, prompt skeleton and a table of what is good for what: [MINIMAX_QUALITY.md](MINIMAX_QUALITY.md), over MCP `guide("minimax")`.
+- **Preselection:** 20 steps with `sparse_attention="spark-attn"`, `step_cache=True` and `int8_attention=True` (since 1.13.0;
+  before that sol-attn without a cache, twice the time in ComfyUI); do not add a turbo LoRA (at 1080p it lost side action and much of the sound). Earlier preselection, for
   comparison: turbo LoRA 8 steps v1.1 with both switches, 9.4 s at
   1344 × 576 in 6.6–6.9 instead of 37 minutes. `recommended=True` (default) fills what a call leaves open,
   `recommended=False` takes the call literally. Fastest: turbo 4 + sol-attn (4.5–4.8 min).
@@ -989,7 +1007,7 @@ Measured with one character over many comedy clips and an explainer video:
 
 `upscale_video(asset_id)` (REST `POST /api/video/upscale`; in the web interface the **Upscale ×2** button under a video
 in the History) doubles the width and height with **RelayVSR ×2** (`relayvsr-x2-int8`, Apache-2.0, 5.3 GB, needs
-ComfyUI 0.45 or newer; the setup brings v0.46.0): a Wan 2.2 model computes every 15th frame in one step, a small
+ComfyUI 0.45 or newer; the setup brings v0.50.0): a Wan 2.2 model computes every 15th frame in one step, a small
 decoder fills in the frames in between. Sound and frame rate stay, a generated video is read from its lossless copy,
 and the result lands next to the source (a Studio take stays in its project folder) with a lossless copy of its own.
 

@@ -94,7 +94,7 @@ def noise_tile(batch: int, height: int, width: int, f0: int, f1: int, ys: slice,
 
 
 def run_decoder(dec, z: torch.Tensor, x_t: torch.Tensor, drop_leading: bool, pad_trailing: bool) -> torch.Tensor:
-    """NADiffusionDecoder.forward mit vorgegebenem Rauschen statt torch.randn (sonst gleich, Stand ComfyUI 0.46/0.47)."""
+    """NADiffusionDecoder.forward mit vorgegebenem Rauschen statt torch.randn (sonst gleich, Stand ComfyUI 0.46 bis 0.50)."""
     context = dec.forward_pre_diffusion(z, drop_leading_frame=drop_leading, pad_trailing=pad_trailing)
     if tuple(context.shape[1:4]) != (x_t.shape[2], x_t.shape[3] // dec.patch_size, x_t.shape[4] // dec.patch_size):
         raise RuntimeError(f"NVAILTXDecode: Rauschen {tuple(x_t.shape)} passt nicht zum Decoder {tuple(context.shape)}")

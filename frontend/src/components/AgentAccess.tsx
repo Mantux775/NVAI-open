@@ -3,7 +3,7 @@ import { api, type McpInfo } from '../api'
 import { t } from '../i18n'
 
 /**
- * „KI-Agenten (MCP)“ auf der Modellseite (seit 0.5.39): Claude Code, WorkBuddy, Cursor und andere Agenten nutzen
+ * „KI-Agenten (MCP)“ auf der Modellseite (seit 0.5.39): Claude Code, Codex, Gemini CLI, Cursor und andere Agenten nutzen
  * NVAI-open über MCP. Die Adresse /mcp (HTTP) passt für alle, die eine URL nehmen; der Befehl (stdio) für die, die nur
  * Programme starten (Claude Desktop). Zugeklappt wie die Speicherorte.
  */
@@ -18,6 +18,8 @@ export function AgentAccess() {
   if (!info) return null
 
   const claude = `claude mcp add --scope user --transport http nvai ${info.url}`
+  const codex = `codex mcp add nvai --url ${info.url}`
+  const gemini = `gemini mcp add --scope user --transport http nvai ${info.url}`
   const httpJson = JSON.stringify({ mcpServers: { nvai: { type: 'http', url: info.url } } }, null, 2)
   const stdioJson = JSON.stringify({ mcpServers: { nvai: { command: info.command, args: info.args, env: info.env } } }, null, 2)
 
@@ -54,9 +56,9 @@ export function AgentAccess() {
       {open && (
         <div className="folder-body">
           <p className="hint small">
-            {t('Claude Code, WorkBuddy, Cursor und andere KI-Agenten nutzen NVAI-open über MCP: Bild, Video, Ton, 3D und '
+            {t('Claude Code, Codex, Gemini CLI, Cursor und andere KI-Agenten nutzen NVAI-open über MCP: Bild, Video, Ton, 3D und '
               + 'Studio, in derselben Warteschlange wie hier. Die Adresse gilt, solange NVAI-open läuft.',
-            'Claude Code, WorkBuddy, Cursor and other AI agents use NVAI-open through MCP: images, video, sound, 3D and '
+            'Claude Code, Codex, Gemini CLI, Cursor and other AI agents use NVAI-open through MCP: images, video, sound, 3D and '
               + 'the Studio, in the same queue as here. The address works while NVAI-open is running.')}
           </p>
           <p className="hint small">
@@ -67,6 +69,8 @@ export function AgentAccess() {
           </p>
           {block('url', t('Adresse (MCP über HTTP)', 'Address (MCP over HTTP)'), info.url)}
           {block('claude', 'Claude Code', claude)}
+          {block('codex', 'Codex', codex)}
+          {block('gemini', 'Gemini CLI', gemini)}
           {block('http', t('WorkBuddy, Cursor und andere Agenten mit Adresse (mcp.json)',
             'WorkBuddy, Cursor and other agents with an address (mcp.json)'), httpJson)}
           {block('stdio', t('Agenten, die nur Programme starten (etwa Claude Desktop)',

@@ -1689,7 +1689,7 @@ async def finalize_video(req: FinalizeVideoRequest) -> Job:
     why = finalize.problem(asset)
     if why:
         raise HTTPException(409, why)
-    with contextlib.nullcontext() if drafts.is_draft(asset) else remote.here():  # MiniMax finalisiert tela auf diesem PC
+    with contextlib.nullcontext() if drafts.is_draft(asset) else remote.here():  # MiniMax finalisiert immer auf diesem PC
         await _require_free_gpu(req.ignore_busy_gpu)
     params = _job_params(req)
     for k in ("ignore_busy_gpu", "asset_id"):

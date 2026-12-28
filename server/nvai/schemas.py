@@ -261,15 +261,19 @@ class GenerateVideoRequest(BaseModel):
         description="Nur Videomodelle mit features.references: Bild-Assets als Referenz (Figur, Gesicht, Stil), "
                     "nicht als erstes Bild; wie sie im Prompt heissen, sagt features.prompt_hint",
     )
-    sparse_attention: Literal["sol-attn", "veda"] | None = Field(
-        None, description="Nur Videomodelle mit features.sparse_attention: sol-attn = Sparse Attention ohne Training "
-                          "(ComfyUIs „Model Sparse Attention“), veda = gelernter Praediktor (Knotenpaket "
+    sparse_attention: Literal["spark-attn", "sol-attn", "veda"] | None = Field(
+        None, description="Nur Videomodelle mit features.sparse_attention: spark-attn (Vorwahl) und sol-attn = Sparse Attention "
+                          "ohne Training (ComfyUIs „Model Sparse Attention“), veda = gelernter Praediktor (Knotenpaket "
                           "Veda-on-ComfyUI); beide sparen Rechenzeit bei langen Clips")
     sparse_tau: float | None = Field(
         None, ge=0.0, le=4.0, description="Schwelle fuer sol-attn: hoeher = mehr ausgelassen (ComfyUIs Vorgabe 1,3)")
     int8_attention: bool | None = Field(
         None, description="Nur Videomodelle mit features.int8_attention: dichte Attention in INT8 (comfy-kitchen, "
                           "ComfyUIs „Model Attention Backend“), mit Sparse Attention fuer deren dichte Teile; "
+                          "None = laut Empfehlung")
+    step_cache: bool | None = Field(
+        None, description="Nur Modelle mit features.step_cache: Schritt-Cache (ComfyUIs „Forecast Cache“, in tela LiteCa) sagt "
+                          "Schritte aus den letzten voraus, statt sie zu rechnen; ab 10 Schritten, ohne Turbo-LoRA. "
                           "None = laut Empfehlung")
     minimax_format: bool | None = Field(
         None, description="Seit 1.9.14, nur MiniMax H3 FL2VA: Prompt vor dem Rechnen ins Format von MiniMax bringen (drei "
@@ -279,7 +283,7 @@ class GenerateVideoRequest(BaseModel):
     recommended: bool = Field(
         True, description="Empfohlene Einstellungen des Modells (features.recommended, auf die Grafikkarte "
                           "zugeschnitten) fuer alles, was der Auftrag offen laesst: LoRAs (nur ohne eigene LoRAs und "
-                          "ohne steps), sparse_attention, int8_attention. False = genau das, was der Auftrag sagt")
+                          "ohne steps), sparse_attention, int8_attention, step_cache. False = genau das, was der Auftrag sagt")
     ignore_busy_gpu: bool = Field(
         False, description="Seit 1.9.11: auch rechnen, wenn ein fremdes Programm die GPU belegt (sonst 409 mit "
                            "detail.code = gpu_busy und der Liste der Prozesse; erst nach Rückfrage beim Nutzer setzen)")

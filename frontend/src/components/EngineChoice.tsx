@@ -143,30 +143,34 @@ function nowText(st: EngineState): string {
     : t(`Gerade rechnet ${name} SDXL und Wan 2.1 1.3B, ComfyUI den Rest.`, `${name} is computing SDXL and Wan 2.1 1.3B now, ComfyUI the rest.`)
 }
 
-/** MiniMax H3 über tela (seit 1.9.11). Gemessen auf der RTX 5060 Ti 16 GB, Sekunden je Auftrag (5,2 s
- *  Video in 1344 × 768, 20 Schritte, mit Startbild, GPU vorher geprüft frei; ComfyUI mit sol-attn + INT8-Attention, tela
- *  mit Spark + LiteCa, INT8 bzw. NVFP4; notizen/video.md, „tela“) */
-export const TELA_MEASURED = { comfyui: 532, tela: 306, nvfp4: 266 }
+/** MiniMax H3 über ComfyUI oder tela (seit 1.9.11). Gemessen auf der RTX 5060 Ti 16 GB, Sekunden für „Bestes Bild“ (5,2 s
+ *  Video in 1920 × 1056, zwei Durchgänge, INT8, mit Startbild, GPU vorher geprüft frei; ComfyUI 0.50 mit Spark, INT8-Attention
+ *  und Forecast Cache, tela mit Spark + LiteCa; notizen/video.md) */
+export const TELA_MEASURED = { comfyui: 386, tela: 395 }
 
 function minimaxLabel(id: MinimaxEngine, m: MinimaxEngineState): string {
   const dl = m.installed ? '' : t(` · lädt ${m.download_mb} MB`, ` · downloads ${m.download_mb} MB`)
-  if (id === 'auto') return t('Auto (empfohlen): tela', 'Auto (recommended): tela') + dl
+  const auto = m.auto === 'comfyui' ? 'ComfyUI' : `tela${dl}`
+  if (id === 'auto') return t(`Auto (empfohlen): ${auto}`, `Auto (recommended): ${auto}`)
   if (id === 'tela') return `tela ${m.version}` + dl
   return 'ComfyUI'
 }
 
 function minimaxTip(m: MinimaxEngineState): string {
   const m8 = TELA_MEASURED
+  const chosen = m.choice === 'tela' && m.auto === 'comfyui' ? t(
+    'Du hast tela fest gewählt. „Auto“ nimmt auf diesem Rechner inzwischen ComfyUI: gleich gute Bilder, und 10 Sekunden in einem Stück. ',
+    'You have chosen tela yourself. “Auto” now takes ComfyUI on this computer: equally good pictures, and 10 seconds in one piece. ') : ''
   const measured = t(
-    ` Gemessen auf der RTX 5060 Ti (5,2 s Video, 1344 × 768): ComfyUI ${sec(m8.comfyui)}, tela ${sec(m8.tela)}, tela mit NVFP4 ${sec(m8.nvfp4)}.`,
-    ` Measured on the RTX 5060 Ti (5.2 s of video, 1344 × 768): ComfyUI ${sec(m8.comfyui)}, tela ${sec(m8.tela)}, tela with NVFP4 ${sec(m8.nvfp4)}.`)
+    ` Gemessen auf der RTX 5060 Ti („Bestes Bild“, 5,2 s): ComfyUI ${sec(m8.comfyui)}, tela ${sec(m8.tela)}, die Bilder sind gleich gut.`,
+    ` Measured on the RTX 5060 Ti (“Best picture”, 5.2 s): ComfyUI ${sec(m8.comfyui)}, tela ${sec(m8.tela)}, with equally good pictures.`)
   const base = t(
-    'tela rechnet MiniMax H3 als eigenes Programm ohne ComfyUI und teilt den Grafikspeicher selbst ein, statt Windows auslagern zu lassen.',
-    'tela computes MiniMax H3 as a program of its own without ComfyUI and divides the graphics memory itself instead of letting Windows swap.')
+    'MiniMax H3 rechnet in ComfyUI wie die anderen Modelle oder mit tela, einem eigenen Programm, das den Grafikspeicher selbst einteilt.',
+    'MiniMax H3 computes in ComfyUI like the other models, or with tela, a program of its own that divides the graphics memory itself.')
   const lic = t(
-    ` Lizenz ${m.license}: frei privat und für Einzelpersonen oder Firmen unter 1 Mio. US-$ Umsatz. Ripple, Veda, FastH3, H3-Tiny und H3-Image rechnet weiter ComfyUI.`,
-    ` License ${m.license}: free for private use and for individuals or companies below USD 1M in revenue. Ripple, Veda, FastH3, H3-Tiny and H3-Image stay in ComfyUI.`)
-  return base + measured + lic
+    ` Lizenz von tela, ${m.license}: frei privat und für Einzelpersonen oder Firmen unter 1 Mio. US-$ Umsatz. Ripple, Veda, FastH3, H3-Tiny und H3-Image rechnet immer ComfyUI.`,
+    ` License of tela, ${m.license}: free for private use and for individuals or companies below USD 1M in revenue. Ripple, Veda, FastH3, H3-Tiny and H3-Image always compute in ComfyUI.`)
+  return chosen + base + measured + lic
 }
 
 const gb = (n: number) => decimal(Math.round(n * 10) / 10)

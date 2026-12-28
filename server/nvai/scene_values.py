@@ -22,7 +22,7 @@ TEXTS = ("voice", "voice_text", "language", "style", "quality", "way", "audio_pr
 LISTS = ("reference_asset_ids", "characters", "loras_off")
 NUMBERS = ("width", "height", "frames", "fps", "steps", "cfg", "seed", "motion_speed", "img_compression", "exaggeration",
            "cfg_weight", "print_soften", "face_from_left", "lead_in_s", "voice_start_s", "voice_end_s")
-FLAGS = ("loop", "temporal_upscale", "fast_decode", "auto_duration", "int8_attention", "edit_match_pose", "edit_keep_audio",
+FLAGS = ("loop", "temporal_upscale", "fast_decode", "auto_duration", "int8_attention", "step_cache", "edit_match_pose", "edit_keep_audio",
          "print_auto", "same_place")
 GROUPS = ("cast_views", "way_kept", "model_kept", "take_kept", "reframe", "chain_keep", "print_boxes")
 # Alles, was eine Szene in params versteht (seit 1.10.0): die geprüften Felder von oben und die, die unverändert an den Auftrag

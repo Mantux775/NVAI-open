@@ -763,6 +763,8 @@ export interface ModelFeatures {
   // die Generieren-Seite beim Wechsel aufs Modell vorwählt (Studio und MCP bekommen sie vom Server).
   sparse_attention: SparseAttention[]
   int8_attention: boolean
+  /** Schritt-Cache (ComfyUI ab 0.50, „Forecast Cache“; in tela LiteCa): sagt Schritte voraus, statt sie zu rechnen */
+  step_cache?: boolean
   /** LTX in ComfyUI (seit 1.9.2): Vorgabe der Startbild-Kompression (33), unter „Feineinstellung“ änderbar */
   img_compression?: number
   /** Wie der Prompt Referenzen nennt: 'picture' = <Picture 1> … (MiniMax-H3-Image), sonst „the first image“ */
@@ -771,7 +773,7 @@ export interface ModelFeatures {
    *  Turbo-LoRA, Sparse Attention und INT8-Attention */
   recommended: {
     size?: [number, number]; seconds?: number; quality?: 'standard' | 'dfr' | 'refine'
-    loras?: LoraRef[]; sparse_attention?: SparseAttention; int8_attention?: boolean
+    loras?: LoraRef[]; sparse_attention?: SparseAttention; int8_attention?: boolean; step_cache?: boolean
     /** Bilder: Anzahl je Auftrag (Jeveration: 8 Entwürfe) */
     batch_size?: number
     /** FLUX 3 (seit 1.9.2): Größe je Referenzbild für neue Bilder aus Referenzen (0,5 MP) */
@@ -787,16 +789,18 @@ export interface ModelFeatures {
   mp_frames?: { dfr: number; standard: number }
   /** Turbo-LoRAs (MiniMax H3): Schritte, Shift, Sampler; immer nur eine aktiv */
   turbo: { steps: number; shift?: number[]; sampler?: string; scheduler?: string; ref_image_size?: string }
-  /** MiniMax H3 mit tela (seit 1.9.15): „Bestes Bild“, zwei Durchgänge mit NVIDIAs Refiner (quality "refine"); fehlen
+  /** MiniMax H3 (seit 1.9.15): „Bestes Bild“, zwei Durchgänge mit NVIDIAs Refiner (quality "refine"); fehlen
    *  seine zwei Dateien, steht es unter missing.refine */
   refine?: boolean
   /** Entwurf und Final (seit 27.11.2026): erst schnell im Entwurfsformat, den besten Take dann mit gleichem Seed im
-   *  Finalformat (MiniMax H3: 1344 × 768 → 1920 × 1088, auf 16 GB gemessen bis final_max_frames; LTX-2.5: 1280 × 704
+   *  Finalformat (MiniMax H3: 1344 × 768 → 1920 × 1088, auf 16 GB gemessen bis final_max_frames, darüber springt mit
+   *  tela das Bild ("jump"), in ComfyUI ist es nicht gemessen ("unmeasured"); LTX-2.5: 1280 × 704
    *  Standard → 1920 × 1088 DFR). Kleine Gesichter brauchen das Finalformat (in 768p fehlten die Pupillen). */
   draft_final?: {
     draft: { w: number; h: number; quality?: 'standard' | 'dfr' | 'refine' }
     final: { w: number; h: number; quality?: 'standard' | 'dfr' | 'refine' }
     final_max_frames?: number
+    final_beyond?: 'jump' | 'unmeasured'
   }
   /** Entwürfe aus der ersten Stufe (seit 1.10.0): Das Modell rechnet in Stufen, ein Entwurf hört nach der ersten auf, und
    *  „⇧ Final“ rechnet genau dort weiter: derselbe Clip, dieselbe Bewegung, derselbe Ton, nur schärfer. draft_final bleibt
@@ -812,7 +816,7 @@ export interface ModelFeatures {
   speed?: { steps: number; cfg: number }
 }
 
-export type SparseAttention = 'sol-attn' | 'veda'
+export type SparseAttention = 'spark-attn' | 'sol-attn' | 'veda'
 
 export interface Health {
   ok: boolean
@@ -897,6 +901,8 @@ export interface MinimaxEngineState {
   choice: MinimaxEngine
   choices: MinimaxEngine[]
   effective: 'tela' | 'comfyui'
+  /** Was Auto auf diesem Rechner nimmt (seit 1.13.0): ComfyUI ab 0.50 auf RTX 50 mit genug Arbeitsspeicher, sonst tela */
+  auto?: 'tela' | 'comfyui'
   installed: boolean
   version: string
   license: string
@@ -1256,6 +1262,7 @@ export interface VideoParams {
   // ergänzt der Server die Empfehlung des Modells.
   sparse_attention?: SparseAttention | null
   int8_attention?: boolean | null
+  step_cache?: boolean | null
   /** MiniMax H3 FL2VA (seit 1.9.14): false = Prompt nicht ins MiniMax-Format bringen; null = an */
   minimax_format?: boolean | null
   recommended?: boolean

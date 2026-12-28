@@ -16,7 +16,9 @@ Zwischenstände), rechnet „Final“ mit denselben Angaben ganz neu: dieselbe e
 from __future__ import annotations
 
 import copy
+import json
 import shutil
+import struct
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +32,7 @@ _LTX_ONE_STAGE = ("guide_asset_id", "end_image_asset_id", "loop", "extend_asset_
 _RUN_KEYS = ("draft", "draft_asset_id", "run_seed", "run_engine", "ignore_busy_gpu", "studio_final", "stage_latent")
 # Was die Vorwahl des Modells offen gelassener Felder ergab: Der fertige Clip muss genau damit weiterrechnen, auch wenn sich
 # die Vorwahl inzwischen geändert hat
-_RESOLVED = ("quality", "loras", "int8_attention", "sparse_attention", "lip_delay_ms")
+_RESOLVED = ("quality", "loras", "int8_attention", "sparse_attention", "step_cache", "lip_delay_ms")
 
 
 def stage(entry: dict[str, Any], p: dict[str, Any]) -> str | None:
@@ -99,6 +101,46 @@ def keep(resume_dir: str | None, stage_name: str, clip: Path) -> str | None:
         dst.unlink(missing_ok=True)
         return None
     return dst.name
+
+
+def keep_first(p: dict[str, Any], clip: Path) -> str | None:
+    """Die erste Stufe eines Clips aus „Bestes Bild“ (MiniMax H3 in ComfyUI) neben ihn legen; daraus rechnet „Finalisieren“.
+    Beim „Final“ aus einem Entwurf ist es dessen Latent, als eigene Kopie: Der Entwurf lässt sich danach löschen."""
+    if not p.get("stage_latent"):
+        return keep(p.get("resume_dir"), "pass1", clip)
+    dst = clip.with_name(f"{clip.stem}_latent{resume.SUFFIX}")
+    try:
+        shutil.copyfile(p["stage_latent"], cleanup.expect(dst))
+    except OSError as exc:
+        print(f"[NVAI-open] first stage not kept: {exc}")
+        dst.unlink(missing_ok=True)
+        return None
+    return dst.name
+
+
+# Kopf der Latent-Dateien, die tela schreibt und liest (--canvas): „video“ und „audio“ ohne Stapel-Dimension
+TELA_LATENT = {"format": "tela_av_latent_v1", "family": "h3"}
+
+
+def for_tela(src: Path, dst: Path) -> None:
+    """Die erste Stufe so nach dst legen, wie tela sie liest. ComfyUI (Knoten NVAILatentCheckpoint) speichert dieselben Zahlen
+    unter anderen Namen und mit einer Stapel-Dimension davor: Nur der Dateikopf ändert sich, der Rest wird kopiert. So geht es
+    in beide Richtungen weiter, auch wenn der Rechenweg inzwischen gewechselt hat (umgekehrt liest nvai_video.latent_from_file)."""
+    with src.open("rb") as f:
+        head = json.loads(f.read(struct.unpack("<Q", f.read(8))[0]))
+        head.pop("__metadata__", None)
+        if set(head) == {"samples.0", "samples.1"}:
+            if any(x["dtype"] != "F32" or x["shape"][0] != 1 for x in head.values()):
+                raise RuntimeError(t(f"Mit dieser ersten Stufe rechnet tela nicht weiter: {src.name}",
+                                     f"tela cannot continue from this first stage: {src.name}"))
+            new = {name: {**head[key], "shape": head[key]["shape"][1:]} for name, key in (("video", "samples.0"), ("audio", "samples.1"))}
+            raw = json.dumps({"__metadata__": TELA_LATENT, **new}).encode("utf-8")
+            raw += b" " * (-len(raw) % 8)
+            with dst.open("wb") as out:
+                out.write(struct.pack("<Q", len(raw)) + raw)
+                shutil.copyfileobj(f, out, 1 << 20)
+            return
+    shutil.copyfile(src, dst)
 
 
 def is_draft(asset: Any) -> bool:
@@ -179,6 +221,11 @@ def request(asset: Any) -> dict[str, Any]:
     out["seed"] = (asset.meta or {}).get("seed")
     if out.get("int8_attention") and not feats.get("int8_attention"):  # auf einer anderen Karte gerechnet
         out["int8_attention"] = None
+    if out.get("step_cache") and not feats.get("step_cache"):
+        out["step_cache"] = None
+    sparse = feats.get("sparse_attention") or []
+    if out.get("sparse_attention") and out["sparse_attention"] not in sparse:  # etwa Spark auf einem Server mit älterem ComfyUI
+        out["sparse_attention"] = "sol-attn" if "sol-attn" in sparse else None
     if out.get("audio_asset_id") and out.get("lip_delay_ms") is None:
         out["lip_delay_ms"] = 0  # Entwurf vor 1.11.0: sein Mund folgt dem Ton ohne Ausgleich, der fertige Clip dann auch
     if out.get("chain_asset_id"):

@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.12.4",
+  "version": "1.13.0",
   "x-api-version": 1
  },
  "paths": {
@@ -13268,6 +13268,7 @@
        {
         "type": "string",
         "enum": [
+         "spark-attn",
          "sol-attn",
          "veda"
         ]
@@ -13277,7 +13278,7 @@
        }
       ],
       "title": "Sparse Attention",
-      "description": "Nur Videomodelle mit features.sparse_attention: sol-attn = Sparse Attention ohne Training (ComfyUIs „Model Sparse Attention“), veda = gelernter Praediktor (Knotenpaket Veda-on-ComfyUI); beide sparen Rechenzeit bei langen Clips"
+      "description": "Nur Videomodelle mit features.sparse_attention: spark-attn (Vorwahl) und sol-attn = Sparse Attention ohne Training (ComfyUIs „Model Sparse Attention“), veda = gelernter Praediktor (Knotenpaket Veda-on-ComfyUI); beide sparen Rechenzeit bei langen Clips"
      },
      "sparse_tau": {
       "anyOf": [
@@ -13305,6 +13306,18 @@
       "title": "Int8 Attention",
       "description": "Nur Videomodelle mit features.int8_attention: dichte Attention in INT8 (comfy-kitchen, ComfyUIs „Model Attention Backend“), mit Sparse Attention fuer deren dichte Teile; None = laut Empfehlung"
      },
+     "step_cache": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Step Cache",
+      "description": "Nur Modelle mit features.step_cache: Schritt-Cache (ComfyUIs „Forecast Cache“, in tela LiteCa) sagt Schritte aus den letzten voraus, statt sie zu rechnen; ab 10 Schritten, ohne Turbo-LoRA. None = laut Empfehlung"
+     },
      "minimax_format": {
       "anyOf": [
        {
@@ -13320,7 +13333,7 @@
      "recommended": {
       "type": "boolean",
       "title": "Recommended",
-      "description": "Empfohlene Einstellungen des Modells (features.recommended, auf die Grafikkarte zugeschnitten) fuer alles, was der Auftrag offen laesst: LoRAs (nur ohne eigene LoRAs und ohne steps), sparse_attention, int8_attention. False = genau das, was der Auftrag sagt",
+      "description": "Empfohlene Einstellungen des Modells (features.recommended, auf die Grafikkarte zugeschnitten) fuer alles, was der Auftrag offen laesst: LoRAs (nur ohne eigene LoRAs und ohne steps), sparse_attention, int8_attention, step_cache. False = genau das, was der Auftrag sagt",
       "default": true
      },
      "ignore_busy_gpu": {

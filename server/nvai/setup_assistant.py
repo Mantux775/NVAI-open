@@ -461,7 +461,7 @@ def plan() -> dict[str, Any]:
 
 def _upgrades() -> list[dict[str, Any]]:
     """Zusätze, die ein schon geladenes Modell deutlich besser machen (seit 1.9.15): zurzeit NVIDIAs Refiner samt
-    Latent-Upscaler für MiniMax H3. Nur, wenn sie hier rechnen (tela, genug Arbeitsspeicher) und die Lizenz des
+    Latent-Upscaler für MiniMax H3. Nur, wenn sie hier rechnen (tela oder ComfyUI ab 0.50) und die Lizenz des
     Modells bestätigt ist. MiniMax H3 selbst schlägt der Assistent nicht vor (Lizenz mit gesperrten Regionen)."""
     from . import minimax, tela
 
@@ -469,7 +469,7 @@ def _upgrades() -> list[dict[str, Any]]:
     for entry in registry.all_entries():
         files = [f for f in entry.get("files") or [] if f.get("optional") == minimax.REFINE]
         if (not files or not registry.is_installed(entry) or entry.get("license", "") not in registry.get_licenses()
-                or not tela.active() or not tela.handles(entry, "video")
+                or not tela.refine_here(entry)
                 or not all(registry.file_relevant(f) for f in files)):
             continue
         ready = bool(tela.refine_files(entry))

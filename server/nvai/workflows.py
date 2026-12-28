@@ -1463,6 +1463,11 @@ class _LTX:
             # Kernel allein 2,9-mal so schnell wie cuDNN. Gesichter, Bildaufbau, Schaerfe und Unruhe gleichwertig.
             self.model = [self.add("ModelAttentionBackend", model=self.model,
                                    attention="comfy kitchen attention"), 0]
+        if self.p.get("sparse_attention") == "spark-attn":
+            # Spark (ComfyUI ab 0.50), hinter der INT8-Attention: greift ab 12 288 Token, also in Stufe 2 (1080p, 5 s: 32 640);
+            # mit Maske (Endbild, Schleife) rechnet der Knoten von selbst dicht. Werte bei LTX25_FEATURES in catalog.py
+            from . import minimax
+            self.model = [self.add("BlockSparseAttention", model=self.model, **minimax.spark_inputs()), 0]
         self.pos_text = self.add("CLIPTextEncode", text=self.p["prompt"], clip=self.clip)
         self.neg_text = self.add("CLIPTextEncode", text=self.p.get("negative_prompt") or LTX25_NEGATIVE,
                                  clip=self.clip)
@@ -2515,6 +2520,12 @@ MODULE_BUILDERS: dict[str, Any] = {}
 
 # Verlustfreier Master neben jedem gespeicherten Video (NVAISaveMaster, nvai/comfy_nodes/nvai_video.py; Nutzer
 # 26.10.2026: "dass die ki erstellten videos unkomprimiert sind"). Abschaltbar je Auftrag mit master=False.
+# Schritt-Cache (ComfyUI ab 0.50, „Forecast Cache“): überspringt Schritte, deren Ergebnis sich aus den letzten berechneten
+# vorhersagen lässt, in jedem Modell; die ersten drei, alles vor 15 % und nach 90 % rechnet er immer. Werte = ComfyUIs Vorgabe.
+CACHE_NODE = "ForecastCache"
+CACHE_VALUES = {"reuse_threshold": 0.2, "start_percent": 0.15, "end_percent": 0.9, "max_skip": 2}
+CACHE_MIN_STEPS = 10  # darunter (Turbo-LoRAs, destillierte Modelle) bleibt nichts zum Überspringen
+
 MASTER_NODE = "NVAISaveMaster"
 MASTER_PREFIX = "nvai_master"
 # Rauschmaske 1 fuer DFR aus Text (nvai/comfy_nodes/nvai_video.py, siehe _LTX.dfr)

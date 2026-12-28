@@ -908,14 +908,23 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     if kind == "video" and p.get("master", True) and not await comfy.has_node(workflows.MASTER_NODE):
         # ComfyUI lief schon, bevor der Knoten dazukam: diesmal nur das MP4, ab dem naechsten Start mit Master
         p = {**p, "master": False}
-    # Zwischenstände nach jeder Stufe (LTX-2.5, Wan 2.2 A14B): ein abgebrochener Auftrag setzt dort wieder an
-    if kind == "video" and entry.get("workflow") in workflows.RESUME_WORKFLOWS \
+    # Zwischenstände nach jeder Stufe (LTX-2.5, Wan 2.2 A14B, „Bestes Bild“ von MiniMax H3): ein abgebrochener Auftrag setzt
+    # dort wieder an
+    if kind == "video" and (entry.get("workflow") in workflows.RESUME_WORKFLOWS or p.get("quality") == "refine") \
             and await comfy.has_node(workflows.CHECKPOINT_NODE):
         p = {**p, "resume_dir": str(resume.job_dir(job.id))}
     # LTX-2.5 nahtlos dekodieren (5.12.2026, workflows.LTX_DECODE_NODE); ein ComfyUI, das älter ist als der Knoten,
     # dekodiert wie bisher
     if kind == "video" and entry.get("workflow") == "ltx25" and await comfy.has_node(workflows.LTX_DECODE_NODE):
         p = {**p, "seamless_decode": True}
+
+    if (p.get("step_cache") or p.get("sparse_attention") == "spark-attn") and not await comfy.has_node(workflows.CACHE_NODE):
+        # ComfyUI vor 0.50 (gemieteter Server, der noch nicht neu eingerichtet ist): wie bisher mit sol-attn, ohne Schritt-Cache;
+        # LTX-2.5 rechnet dann dicht (sol-attn war dort in DFR langsamer und weicht im Bild stärker ab)
+        older = {"step_cache": None}
+        if p.get("sparse_attention") == "spark-attn":
+            older["sparse_attention"] = None if entry.get("family") == "ltx25" else "sol-attn"
+        p, extra_meta = {**p, **older}, {**extra_meta, **older}
 
     if kind == "video":
         # MiniMax H3 FL2VA: Prompt im MiniMax-Format wie beim tela-Weg (seit 1.9.14, minimax_prompt.py)
@@ -939,6 +948,8 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     lora_files = _resolve_loras(p, entry)
     if lora_files:
         loras.apply(graph, lora_files)
+        if p.get("quality") == "refine":
+            minimax.refine_loras(graph, lora_files)
         extra_meta = {**extra_meta, "loras": [
             {"model_id": lo["model_id"], "strength": lo["strength"]} for lo in lora_files]}
     if kind == "image" and attention.images_active(entry):
@@ -993,6 +1004,10 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
                              "ComfyUI returned no output file."))
     if extra_meta.get("draft"):  # Entwurf (seit 1.10.0): „Final“ rechnet ab diesem Latent weiter
         kept = await asyncio.to_thread(drafts.keep, p.get("resume_dir"), extra_meta["draft"]["stage"], paths[0])
+        if kept:
+            extra_meta = {**extra_meta, "latent": kept}
+    elif p.get("quality") == "refine":  # „Bestes Bild“ (MiniMax H3): „Finalisieren“ rechnet ab der ersten Stufe weiter
+        kept = await asyncio.to_thread(drafts.keep_first, p, paths[0])
         if kept:
             extra_meta = {**extra_meta, "latent": kept}
     ids = _store_assets(job, entry, paths, seed, masters, extra_meta)
@@ -2460,6 +2475,8 @@ def _apply_recommended(p: dict[str, Any], entry: dict[str, Any]) -> dict[str, An
         p["sparse_attention"] = applied["sparse_attention"] = rec["sparse_attention"]
     if rec.get("int8_attention") and p.get("int8_attention") is None:
         p["int8_attention"] = applied["int8_attention"] = True
+    if rec.get("step_cache") and p.get("step_cache") is None:
+        p["step_cache"] = applied["step_cache"] = True
     # „Bestes Bild“ (MiniMax H3, seit 1.9.15): ohne eigene Angabe, wenn das verlangte Format nicht ausdrücklich ein
     # kleineres ist (1344 × 768 bleibt der Entwurf); über 1344 war es bisher ein Durchgang, langsamer und weicher
     if (rec.get("quality") == "refine" and p.get("quality") is None and not p.get("ripple")
@@ -2485,7 +2502,7 @@ def _check_video_options(p: dict[str, Any], entry: dict[str, Any]) -> None:
     # features nennen (seit 1.2.3: Wan 2.2 Rapid AIO Mega mit Endbild über VACE; vorher lehnte das jedes Nicht-LTX ab)
     unsupported = [k for k in asked if not feats.get(k)] if entry.get("family") != "ltx25" else []
     if "refine" in asked and not feats.get("refine"):
-        # „Bestes Bild“ (seit 1.9.15): MiniMax H3 FL2VA mit tela und den zwei Zusatzdateien
+        # „Bestes Bild“ (seit 1.9.15): MiniMax H3 FL2VA mit den zwei Zusatzdateien, über tela oder ComfyUI ab 0.50
         if "refine" in (feats.get("missing") or {}):
             raise RuntimeError(t(
                 "Für „Bestes Bild“ fehlen NVIDIAs Refiner und der Latent-Upscaler: unter „Modelle“ bei MiniMax H3 "
@@ -2493,8 +2510,8 @@ def _check_video_options(p: dict[str, Any], entry: dict[str, Any]) -> None:
                 "“Best picture” needs NVIDIA's refiner and the latent upscaler: use “Download extras” for MiniMax H3 "
                 "under “Models” (about 4.5 GB)."))
         raise RuntimeError(t(
-            f"„Bestes Bild“ (zwei Durchgänge) rechnet nur MiniMax H3 FL2VA mit tela, {_name(entry)} hier nicht.",
-            f"“Best picture” (two passes) only works with MiniMax H3 FL2VA computed with tela, not with {_name(entry)} here."))
+            f"„Bestes Bild“ (zwei Durchgänge) rechnet nur MiniMax H3 FL2VA auf NVIDIA-Karten ab RTX 30, {_name(entry)} hier nicht.",
+            f"“Best picture” (two passes) only works with MiniMax H3 FL2VA on NVIDIA cards from RTX 30, not with {_name(entry)} here."))
     if unsupported:
         raise RuntimeError(t(
             f"{_name(entry)} kann das nicht ({', '.join(unsupported)}) — das geht mit LTX-2.5.",
@@ -2843,8 +2860,8 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
         from . import tela
         if p.get("sparse_attention") == "veda":
             # Bis 1.9.15 rechnete ComfyUI dann einen Durchgang, und am Clip stand „Bestes Bild“
-            raise RuntimeError(t("„Bestes Bild“ rechnet tela, Veda gibt es nur mit ComfyUI: eins von beiden abwählen.",
-                                 "“Best picture” is computed with tela, Veda only works with ComfyUI: deselect one of them."))
+            raise RuntimeError(t("„Bestes Bild“ rechnet mit Spark, nicht mit Veda: eins von beiden abwählen.",
+                                 "“Best picture” computes with Spark, not with Veda: deselect one of them."))
         if not tela.refine_ok(entry):
             p["quality"] = None  # Vorwahl aus einer älteren Modellliste; eine eigene Angabe fing die Prüfung oben ab
             recommended.pop("quality", None)
@@ -2857,13 +2874,18 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
             for k in ("steps", "cfg"):
                 if p.get(k) is None:      # die Seite schickt leere Felder als None
                     p[k] = workflows.WAN22_LIGHTNING[k]
-    sparse = p.get("sparse_attention")
-    if sparse and sparse not in (registry.features_for(entry).get("sparse_attention") or []):
+    sparse, offered = p.get("sparse_attention"), registry.features_for(entry).get("sparse_attention") or []
+    if sparse == "spark-attn" and sparse not in offered and entry.get("family") == "ltx25":
+        # Szene von einem anderen Rechner oder ein Server mit älterem ComfyUI: Der Clip wird ohne Spark gleichwertig, nur langsamer
+        sparse = p["sparse_attention"] = None
+    if sparse and sparse not in offered:
         raise RuntimeError(t(f"{_name(entry)} kennt keine Sparse Attention „{sparse}“.",
                              f"{_name(entry)} has no sparse attention \"{sparse}\"."))
     if p.get("int8_attention") and not registry.features_for(entry).get("int8_attention"):
         raise RuntimeError(t(f"{_name(entry)} kennt keine INT8-Attention.",
                              f"{_name(entry)} has no INT8 attention."))
+    if p.get("step_cache") and not registry.features_for(entry).get("step_cache"):
+        raise RuntimeError(t(f"{_name(entry)} kennt keinen Schritt-Cache.", f"{_name(entry)} has no step cache."))
     # LTX-2.5: Endbild bzw. Schleife (das Startbild auch als Endbild) und vorgegebener Ton.
     if p.get("loop"):
         if not p.get("start_image"):
@@ -2946,6 +2968,7 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
         **(minimax.run_meta(entry, p) if wf in minimax.BUILDERS else {}),
         # LTX-2.5 u. a.: INT8-Attention, wenn sie lief (MiniMax nennt sie in run_meta)
         **({"int8_attention": True} if p.get("int8_attention") and wf not in minimax.BUILDERS else {}),
+        **({"sparse_attention": p["sparse_attention"]} if p.get("sparse_attention") and wf not in minimax.BUILDERS else {}),
         # Schnell dekodiert (Faltungs-VAE, seit 1.7.0)
         **({"fast_decode": True} if p.get("fast_decode") else {}),
         **({"recommended": recommended} if recommended else {}),
@@ -3066,7 +3089,7 @@ async def _ripple(job: Job, ctx: JobContext) -> list[str]:
                    "megapixels": p["ripple"]["megapixels"],
                    "anchors": [{"asset_id": a["asset_id"], "time_s": a.get("time_s")} for a in anchors]},
         "steps": minimax.RIPPLE_STEPS, "cfg": 1.0,
-        "sparse_attention": p.get("sparse_attention"), "int8_attention": bool(p.get("int8_attention")),
+        "sparse_attention": minimax.ripple_sparse(p), "int8_attention": bool(p.get("int8_attention")),
         **({"recommended": recommended} if recommended else {}),
     })
     # Größe und Länge stehen erst nach dem Lauf fest (der Knoten rechnet sie aus Megapixeln und dem H3-Raster)

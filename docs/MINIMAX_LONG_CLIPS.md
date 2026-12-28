@@ -16,8 +16,8 @@ matter whether tela or ComfyUI computes it? Measured with NVAI-open on an RTX 50
   10 s clip at 1080p took 36 min, and with tela the picture jumped in the middle.
 - **ComfyUI 0.50 is clearly better than 0.46 for MiniMax H3**, because it can use Spark and a step cache: 11:22 instead of
   20:07 min for a native pass. For images it changes nothing ([comparison](#comfyui-050-against-046)).
-- **In NVAI-open:** up to version 1.12.4 it installs ComfyUI 0.46 and computes MiniMax H3 with tela; later versions use
-  ComfyUI 0.50.
+- **In NVAI-open:** since version 1.13.0 it brings ComfyUI 0.50. Up to 1.12.4 it installed ComfyUI 0.46 and computed MiniMax H3
+  with tela.
 - **1280 × 704 is the right first size.** A first pass at 1344 × 768 took 16 % longer and kept less of the start image's fine
   detail.
 - **The longest clip in one pass** with tela is 13.7 s at 1344 × 768 and 7.3 s at 1920 × 1088. Beyond that tela splits it
@@ -63,7 +63,7 @@ the attention, here 20 %. A **step cache** predicts some of the steps instead of
 
 | 5.2 s at 1344 × 768, same start image and prompt, 20 steps | Time | Steps computed |
 |---|---|---|
-| ComfyUI 0.46.0 INT8, sol-attn + INT8 attention (what NVAI-open installs up to 1.12.4) | 8:52 min | 20 of 20 |
+| ComfyUI 0.46.0 INT8, sol-attn + INT8 attention (what NVAI-open installed up to 1.12.4) | 8:52 min | 20 of 20 |
 | ComfyUI 0.50.0 INT8, Spark + INT8 attention | 7:05 min | 20 of 20 |
 | **ComfyUI 0.50.0 INT8, Spark + INT8 attention + Forecast Cache** | **4:19 min** | 11 of 20 |
 | tela 0.5.25 INT8, no speed-ups | 10:07 min | 20 of 20 |
@@ -85,7 +85,7 @@ the attention, here 20 %. A **step cache** predicts some of the steps instead of
   spark-attn with keep_percent 20 from start to end, then "Forecast Cache" with its defaults (0.2, 0.15 to 0.9, max_skip 2).
   Sampler res_multistep, shift 12/3, CFG 1.
 - **How sure is it?** One scene and one run per row. The times include loading the model, but not starting ComfyUI itself.
-- **What NVAI-open takes by itself** after 1.12.4: ComfyUI on an RTX 50 with 40 GB of system RAM or more. On an
+- **What NVAI-open takes by itself** since 1.13.0: ComfyUI on an RTX 50 with 40 GB of system RAM or more. On an
   RTX 30 or 40 and with less memory it stays with tela, which got by with 23 instead of 44 GB in the 10 s runs below. Another
   reason is a report about [black pictures with INT8 models](https://github.com/Comfy-Org/ComfyUI/issues/18121) in ComfyUI on
   an RTX 4070 Ti SUPER, still open in 0.50. On the RTX 5060 Ti none of 21 clips and 11 pictures had one. You can choose the
@@ -106,7 +106,7 @@ Both on the RTX 5060 Ti with PyTorch 2.14.1 + cu130. Everything else NVAI-open c
 error, in 22 short tests and four more with MiniMax H3.
 
 **Radeon with ROCm:** not measured. The Forecast Cache is plain PyTorch, so it should save steps there too, and
-NVAI-open after 1.12.4 switches it on. For Spark ComfyUI 0.50 brings kernels from RDNA 3 on (RX 7000 and RX 9000); NVAI-open offers Spark and Best
+NVAI-open switches it on since 1.13.0. For Spark ComfyUI 0.50 brings kernels from RDNA 3 on (RX 7000 and RX 9000); NVAI-open offers Spark and Best
 picture only on NVIDIA so far.
 
 ## Clips longer than one pass

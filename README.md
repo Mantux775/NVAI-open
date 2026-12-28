@@ -10,13 +10,13 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a>&nbsp;<a href="docs/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="16" alt="18" title="18 tutorials"></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.12.4 is here, for Windows and Mac:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. New: give somebody another sweater in a finished clip, and the room, the camera and the face stay as they were ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.4)).
+**Version 1.13.0 is here for Windows:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. New: 10 seconds in one piece with MiniMax H3 on a card with 16 GB, and a switch that gets 1080p clips from LTX-2.5 done sooner ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.13.0)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.12.4.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.12.4/NVAI-open-Setup-1.12.4.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.13.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.13.0/NVAI-open-Setup-1.13.0.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.12.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.12.4/NVAI-open-1.12.4.dmg) |
 
 ### New here? The [tutorials](docs/tutorials/README.md) show you every step, with short videos and many pictures.
@@ -76,7 +76,7 @@ Everything here runs on your own computer, and most of it has a [tutorial](docs/
 </tr>
 <tr><th colspan="3" align="left">The way you like it</th></tr>
 <tr>
-<td width="33%" valign="top"><a href="docs/CARDS.md"><img src="docs/images/feature-graphics-card.jpg" width="280" alt="A woman in a green hoodie next to her computer with green fans"></a><br><b><a href="docs/CARDS.md">Your graphics card</a></b><br>NVIDIA, AMD Radeon with ROCm, Intel Arc and older cards with Vulkan, and Macs. On RTX cards <a href="#tela-and-minimax-acceleration">tela</a> speeds up MiniMax H3.</td>
+<td width="33%" valign="top"><a href="docs/CARDS.md"><img src="docs/images/feature-graphics-card.jpg" width="280" alt="A woman in a green hoodie next to her computer with green fans"></a><br><b><a href="docs/CARDS.md">Your graphics card</a></b><br>NVIDIA, AMD Radeon with ROCm, Intel Arc and older cards with Vulkan, and Macs. On RTX cards MiniMax H3 takes <a href="#tela-and-minimax-acceleration">about half the time</a>.</td>
 <td width="33%" valign="top"><a href="docs/tutorials/remote-gpu.md"><img src="docs/images/feature-remote-gpu.jpg" width="280" alt="The menu with the choice between this PC and a rented server"></a><br><b><a href="docs/tutorials/remote-gpu.md">Remote GPU</a></b><br>For a project your own card cannot manage, rent one by the hour. The app and your projects stay on your PC.</td>
 <td width="33%" valign="top"><a href="docs/tutorials/agent.md"><img src="docs/images/feature-agent.jpg" width="280" alt="A snowman with a red hat looks at a robin on his arm"></a><br><b><a href="docs/tutorials/agent.md">An AI agent at your side</a></b><br>Claude Code or another agent makes pictures, sounds or a whole little film for you.</td>
 </tr>
@@ -177,14 +177,17 @@ Your own computer does the work, and that stays the default. But sometimes a pro
 
 ## What's new
 
-December 2026: NVAI-open 1.12.4 for Windows and Mac ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.4))
+December 2026: NVAI-open 1.13.0 for Windows, 1.12.4 for the Mac ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.13.0))
 
+- **10 seconds in one piece** (1.13.0): a calm close-up from MiniMax H3 runs up to 10 seconds in 1080p, without a cut and without a jump. An RTX 5060 Ti takes under 14 minutes. [How it works](docs/MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes)
+- **1080p with LTX-2.5 in less time** (1.13.0): with "Spark" switched on in Generate, 5 seconds in the best quality take 3:37 instead of 4:09 minutes, on RTX 30 and newer. [Settings](docs/SETTINGS.md#video)
 - **Change things in a finished clip** (1.12.4): give somebody a new sweater, and the room, the camera and the face stay your real clip, up to 5 seconds in 1080p. A new pose now holds to the end. [How it works](docs/VIDEO_SWAP.md)
 - **The assistant suggests the scenes** (1.12.1): one idea is enough. Before the videos it looks at your start images and writes out what moves in them, so small subjects no longer just sit there. [Tutorial with video](docs/tutorials/assistant.md)
-- **Rent a stronger card** (1.12.0): for the big project a rented server computes, the app and your projects stay on your PC. One button sets it up, and since 1.12.3 two computers can share it. Stopping it is always your click. [Remote GPU](docs/REMOTE_GPU.md)
-- **Someone speaks your recording** (1.12.0): LongCat moves lips, face and hands to a voice. In my test the mouth was closer to the filmed one than with LTX-2.5. [How it works](docs/MODELS.md#longcat-video-avatar-16-someone-speaks-your-recording)
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **Rent a stronger card** (1.12.0): for the big project a rented server computes, the app and your projects stay on your PC. One button sets it up, and since 1.12.3 two computers can share it. Stopping it is always your click. [Remote GPU](docs/REMOTE_GPU.md)
+- **Someone speaks your recording** (1.12.0): LongCat moves lips, face and hands to a voice. In my test the mouth was closer to the filmed one than with LTX-2.5. Since 1.13.0 it gets to the end on cards with 16 GB too. [How it works](docs/MODELS.md#longcat-video-avatar-16-someone-speaks-your-recording)
+- **Codex and Gemini as well** (1.13.0): "Models → AI agents (MCP)" has the command for Claude Code, Codex and Gemini CLI, ready to copy. [For AI agents](docs/CLAUDE_CODE.md)
 - **Cleaner faces, pictures and labels** (1.12.4): "Recompute face" follows blinking and a camera that comes closer, "Extend picture" no longer doubles heads at the seam, "Restore print" finds a light product by itself. [Eyes and mouths](docs/EYE_CORRECTION.md)
 - **A song in your own voice** (1.11.0): choose a song and a short recording of you speaking; melody, lyrics and backing stay. 30 seconds take about two minutes. [Step by step](docs/SINGING.md)
 - **Better speaking faces** (1.11.0): the lips follow the sound you give more closely, and "Recompute face with sound" draws the mouth anew, with clean teeth. [Eyes and mouths](docs/EYE_CORRECTION.md)
@@ -193,13 +196,10 @@ December 2026: NVAI-open 1.12.4 for Windows and Mac ([release notes](https://git
 - **Your own voice as the narrator** (1.10.1): "record it yourself" shows you a text to read aloud, in 22 languages. After that every line sounds like you, with your accent or without it. [Tutorial with video](docs/tutorials/your-voice.md)
 - **The next scene in the same room** (1.10.1): one tick, and the start image goes on from the last picture. Room, people and light stay, only who is new joins them. [Tutorial with video](docs/tutorials/scenes.md)
 - **The real print back on a product** (1.10.1): label and logo sit right in all ten shots of our test clip, after under 2 instead of 13 minutes, on the processor alone. [Tutorial with video](docs/tutorials/lettering.md)
-- **Tutorials:** seventeen short videos, each with a page full of pictures. New: sound, picture and video on Generate, saving a clip, readable lettering, a photo that moves, your own voice, music, and an AI agent. More will follow. [Start here](docs/tutorials/README.md)
+- **Tutorials:** eighteen short videos, each with a page full of pictures. New: sound, picture and video on Generate, saving a clip, changing a finished one, readable lettering, a photo that moves, your own voice, music, and an AI agent. More will follow. [Start here](docs/tutorials/README.md)
 - **1080p clips much faster** (1.10.0): 5 s at 1920 × 1088 from a start image, LTX-2.5 in best quality, in 4 instead of 5 to 13 minutes on an RTX 5060 Ti with 16 GB; cards with 8 and 12 GB gain as well. [Times](docs/SETTINGS.md#video)
 - **The draft becomes the clip** (1.10.0): "⇧ Final" goes on from the draft, so motion, lips and sound stay the same and only the picture gets sharp. LTX-2.5 and MiniMax H3. [Studio](docs/STUDIO.md#project-settings)
 - **Character cards that know age and gender** (1.10.0): all views equally large on the sheet, and "Variant …" puts the same person into other clothes or makes a matching one. [Tutorial with video](docs/tutorials/character-cards.md)
-- **Assistant with your own cast** (1.10.0): characters from your cards or LoRAs, a voice from your own recording, drafts first. [Studio](docs/STUDIO.md#the-assistant)
-- **Photos become an animated film** (1.9.16): twelve styles with a preview, from 3D fairy tale to stop motion, for the whole project; one photo per person is enough. [Step by step](docs/ANIMATED_FILM.md)
-- **The whole film as a draft first** (1.9.16): all clips small in a third of the time, then the ones you keep in 1080p, in the same place in the edit. [Studio](docs/STUDIO.md#project-settings)
 
 Older ones: [all releases](https://github.com/Mantux775/NVAI-open/releases)
 
@@ -209,14 +209,15 @@ Older ones: [all releases](https://github.com/Mantux775/NVAI-open/releases)
 
 ## Tela and MiniMax acceleration
 
-MiniMax H3 makes picture and sound in one go. On NVIDIA RTX 30/40/50 NVAI-open computes it with [tela](https://github.com/sfumato-ai/tela) instead of ComfyUI: the same model and picture quality in about half the time of the built-in ComfyUI 0.46. A clip of 5.2 s on an RTX 5060 Ti with 16 GB, loading included:
+MiniMax H3 makes picture and sound in one go. On an RTX 50 with 40 GB of system RAM or more NVAI-open computes it in ComfyUI 0.50, on an RTX 30 or 40 and with less memory with [tela](https://github.com/sfumato-ai/tela), which needs less of it. Both leave out work the picture doesn't need, with Spark (sparse attention) and a step cache, and take about half the time of ComfyUI 0.46. You can choose for yourself under Models → Your hardware. Measured in ComfyUI 0.50 on an RTX 5060 Ti with 16 GB, a clip of 5.2 s, loading included:
 
 | Step | Size | Time | What for |
 |---|---|---|---|
-| **Draft first**, the first of two passes | 1920&nbsp;×&nbsp;1056, soft | about 5:00 min | choose a take: motion, lips and sound are final |
-| **⇧ Final** from the draft | 1920&nbsp;×&nbsp;1056 | about 2:40 min more | exactly this clip, sharp |
-| **Best picture**, both passes in one go | 1920&nbsp;×&nbsp;1056 | 6:35 min | the finished shot: finer skin, teeth, hair and fabric |
-| **Finalize** | 1920&nbsp;×&nbsp;1056 | about 4:20 min more | the clip you keep: finer still, lips and sound stay |
+| **Draft first**, the first of two passes | 1920&nbsp;×&nbsp;1056, soft | about 4:30 min | choose a take: motion, lips and sound are final |
+| **⇧ Final** from the draft | 1920&nbsp;×&nbsp;1056 | about 3:15 min more | exactly this clip, sharp |
+| **Best picture**, both passes in one go | 1920&nbsp;×&nbsp;1056 | 6:26 min | the finished shot: finer skin, teeth, hair and fabric |
+| **Best picture, 10.1 s** in one piece | 1920&nbsp;×&nbsp;1056 | 13:39 min | a longer line or a calm shot without a cut |
+| **Finalize** | 1920&nbsp;×&nbsp;1056 | about 4:45 min more | the clip you keep: finer still, lips and sound stay |
 
 ![The same face at the same moment: on the left a single pass at 1344 × 768, on the right the best picture at 1920 × 1056](docs/images/minimax-best-picture.jpg)
 
@@ -227,8 +228,8 @@ MiniMax H3 makes picture and sound in one go. On NVIDIA RTX 30/40/50 NVAI-open c
 - **Prompt:** NVAI-open sends it in MiniMax's own format, which gave 14 to 32 % sharper faces at no extra time.
 - **Best picture** needs two extra files (4.5 GB, "Download extras"). Once they are there, it is preselected with 40 GB of system RAM or more.
 - **Suits** speech and calm shots with faces of about 200 px and up. For lively scenes take LTX-2.5: 5 s in DFR at 1920 × 1088 from a start image in about 4 min, with more movement.
-- **Length on 16 GB:** a single pass makes up to 13.7 s at 768p or 7.3 s at 1080p without a jump; the best picture is measured up to 5.2 s.
-- **Where the speed comes from:** a single pass at 1344 × 768 takes 5:06 min with tela (INT8; 4:26 min with NVFP4 on RTX 50) and 8:52 min in ComfyUI 0.46 (INT8, sparse and INT8 attention). tela saves time with Spark (sparse attention) and LiteCa (a step cache); without both it takes 10:07 min. ComfyUI 0.50 has both techniques too: the best picture takes [6:26 min](docs/MINIMAX_LONG_CLIPS.md#comfyui-050-against-046) there, and 10 s come out in one piece. The version after 1.12.4 uses it. RTX 30/40 are not measured yet.
+- **Length on 16 GB:** the best picture is measured up to 10.1 s in one piece in ComfyUI, with 44 GB of system RAM in use. With tela a single pass at 1080p makes up to 7.3 s without a jump.
+- **Where the speed comes from:** a single pass of 5.2 s at 1920 × 1088 takes 11:22 min in ComfyUI 0.50, 12:32 min with tela and 20:07 min in ComfyUI 0.46, which knows neither Spark nor a step cache (all with the INT8 version; with NVFP4 tela takes 11:12 min). [The same with and without these techniques](docs/MINIMAX_LONG_CLIPS.md#tela-and-comfyui-with-the-same-techniques). RTX 30/40 are not measured yet.
 
 </details>
 
@@ -382,7 +383,7 @@ Every tab has a **Recommended settings** box with what we measured. The most imp
 - **Green screen:** Generate → Green screen keys a person filmed in front of green and puts them into a generated scene. For the likeness, key the whole video: the real performance with its own sound, nothing generated on the person. A start image for LTX-2.5 with your recording as its sound gives lips that follow the line, but a face drawn anew. [Green screen](docs/GREENSCREEN.md)
 - **Video memory during long renders:** keep browser tabs that show or play many videos closed. The same 1080p clip took 164 s with the card free and 328 s while the browser held 3 to 5 GB. Since 1.9.2 the Studio and History show still pictures instead of video previews.
 - **Is the GPU free?** Before long video and Studio runs NVAI-open checks whether another program computes on the card (a game, a browser playing video, another AI tool) and asks before it starts. Close it first for full speed.
-- **MiniMax H3 with tela:** on NVIDIA RTX 30, 40 and 50 MiniMax H3 computes with tela (Auto): 5.2 s at 1344 × 768 in about 4.5 minutes with its NVFP4 version (recommended on RTX 50) instead of about 9 minutes in ComfyUI 0.46 on an RTX 5060 Ti. It downloads about 600 MB once.
+- **MiniMax H3, ComfyUI or tela:** Auto takes ComfyUI 0.50 on an RTX 50 with 40 GB of system RAM or more, otherwise tela (about 600 MB, downloaded once). They are about equally fast: 5.2 s of the best picture in about 6.5 minutes on an RTX 5060 Ti. Your own choice: Models → Your hardware.
 - **A start that stands still:** after the start image LTX-2.5 stands still for up to 1.2 s. The Studio generates 1.4 s more and starts the clip after that (project setting "Lead-in after the start image"); write the action as already going ("is singing", not "starts to").
 - **1080p directly, not upscaled:** for 1080p, generate at 1080p (LTX-2.5 renders it in two stages itself). "⤡ Upscale" (RelayVSR) is still there but not recommended: with fast motion it rounded and oversharpened edges and invented content.
 - **On a Radeon:** LTX-2.5 starts at 1280 × 704; 1080p has not run safely there yet, and Generate warns when you pick it.
@@ -439,6 +440,13 @@ NVAI-open comes with an MCP server at `http://127.0.0.1:8100/mcp`. While NVAI-op
 
 ```
 claude mcp add --scope user --transport http nvai http://127.0.0.1:8100/mcp
+```
+
+In Codex or the Gemini CLI:
+
+```
+codex mcp add nvai --url http://127.0.0.1:8100/mcp
+gemini mcp add --scope user --transport http nvai http://127.0.0.1:8100/mcp
 ```
 
 WorkBuddy, Cursor and other agents that take an address get the same one in their `mcp.json`:
@@ -658,7 +666,7 @@ Alles hier läuft auf deinem eigenen Rechner, und zum meisten gibt es ein [Tutor
 </tr>
 <tr><th colspan="3" align="left">So, wie du es magst</th></tr>
 <tr>
-<td width="33%" valign="top"><a href="docs/de/KARTEN.md"><img src="docs/images/feature-graphics-card.jpg" width="280" alt="Eine Frau im grünen Kapuzenpullover neben ihrem Rechner mit grünen Lüftern"></a><br><b><a href="docs/de/KARTEN.md">Deine Grafikkarte</a></b><br>NVIDIA, AMD Radeon mit ROCm, Intel Arc und ältere Karten mit Vulkan, dazu Macs. Auf RTX-Karten rechnet <a href="#tela-und-minimax-beschleunigung">tela</a> MiniMax H3 schneller.</td>
+<td width="33%" valign="top"><a href="docs/de/KARTEN.md"><img src="docs/images/feature-graphics-card.jpg" width="280" alt="Eine Frau im grünen Kapuzenpullover neben ihrem Rechner mit grünen Lüftern"></a><br><b><a href="docs/de/KARTEN.md">Deine Grafikkarte</a></b><br>NVIDIA, AMD Radeon mit ROCm, Intel Arc und ältere Karten mit Vulkan, dazu Macs. Auf RTX-Karten braucht MiniMax H3 <a href="#tela-und-minimax-beschleunigung">rund die halbe Zeit</a>.</td>
 <td width="33%" valign="top"><a href="docs/de/tutorials/remote-gpu.md"><img src="docs/images/feature-remote-gpu-de.jpg" width="280" alt="Das Menü mit der Wahl zwischen diesem PC und einem gemieteten Server"></a><br><b><a href="docs/de/tutorials/remote-gpu.md">Remote-GPU</a></b><br>Für ein Projekt, das deine Karte nicht schafft, mietest du stundenweise eine. Die App und deine Projekte bleiben auf deinem PC.</td>
 <td width="33%" valign="top"><a href="docs/de/tutorials/ki-agent.md"><img src="docs/images/feature-agent.jpg" width="280" alt="Ein Schneemann mit roter Mütze schaut zu einem Rotkehlchen auf seinem Arm"></a><br><b><a href="docs/de/tutorials/ki-agent.md">Ein KI-Agent hilft dir</a></b><br>Claude Code oder ein anderer Agent macht Bilder, Klänge oder einen ganzen kleinen Film für dich.</td>
 </tr>
@@ -759,14 +767,17 @@ Es rechnet dein eigener Computer, und dabei bleibt es auch. Manchmal wird ein Pr
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.12.4 für Windows und Mac ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.12.4)).
+Dezember 2026: NVAI-open 1.13.0 für Windows, 1.12.4 für den Mac ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.13.0)).
 
+- **10 Sekunden am Stück** (1.13.0): Ruhige Nahaufnahmen von MiniMax H3 laufen bis zu 10 Sekunden in 1080p, ohne Schnitt oder Sprung. Eine RTX 5060 Ti braucht unter 14 Minuten. [So geht’s](docs/de/MINIMAX_QUALITAET.md#bestes-bild-startbild-und-zwei-durchgänge)
+- **1080p mit LTX-2.5 in weniger Zeit** (1.13.0): Mit „Spark“ in „Generieren“ dauern 5 Sekunden in bester Qualität 3:37 statt 4:09 Minuten, ab RTX 30. [Einstellungen](docs/de/EINSTELLUNGEN.md#video)
 - **Etwas im fertigen Clip tauschen** (1.12.4): Jemand bekommt einen neuen Pulli, und Raum, Kamera und Gesicht bleiben dein echter Clip, bis 5 Sekunden in 1080p. Eine neue Haltung hält jetzt bis zum Schluss. [So geht’s](docs/de/VIDEO_TAUSCHEN.md)
 - **Der Assistent schlägt die Szenen vor** (1.12.1): Eine Idee genügt. Vor den Videos sieht er sich deine Startbilder an und schreibt aus, was sich darin bewegt, so sitzen kleine Motive nicht mehr nur da. [Tutorial mit Video](docs/de/tutorials/assistent.md)
-- **Eine stärkere Karte mieten** (1.12.0): Fürs große Projekt rechnet ein gemieteter Server, App und Projekte bleiben auf deinem PC. Ein Knopf richtet ihn ein, seit 1.12.3 auch für zwei Rechner. Anhalten tust nur du. [Remote-GPU](docs/de/REMOTE_GPU.md)
-- **Jemand spricht deine Aufnahme** (1.12.0): LongCat bewegt Lippen, Gesicht und Hände zu einer Stimme. In meinem Test war der Mund näher am gefilmten als mit LTX-2.5. [So geht’s](docs/de/MODELLE.md#longcat-video-avatar-16-jemand-spricht-deine-aufnahme)
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **Eine stärkere Karte mieten** (1.12.0): Fürs große Projekt rechnet ein gemieteter Server, App und Projekte bleiben auf deinem PC. Ein Knopf richtet ihn ein, seit 1.12.3 auch für zwei Rechner. Anhalten tust nur du. [Remote-GPU](docs/de/REMOTE_GPU.md)
+- **Jemand spricht deine Aufnahme** (1.12.0): LongCat bewegt Lippen, Gesicht und Hände zu einer Stimme. In meinem Test war der Mund näher am gefilmten als mit LTX-2.5. Seit 1.13.0 kommt es auch auf Karten mit 16 GB bis zum Ende. [So geht’s](docs/de/MODELLE.md#longcat-video-avatar-16-jemand-spricht-deine-aufnahme)
+- **Codex und Gemini auch** (1.13.0): Unter „Modelle → KI-Agenten (MCP)“ steht der Befehl für Claude Code, Codex und Gemini CLI zum Kopieren. [Für KI-Agenten](docs/CLAUDE_CODE.md) (englisch)
 - **Sauberere Gesichter, Bilder und Etiketten** (1.12.4): „Gesicht nachrechnen“ folgt Blinzeln und Kamerafahrten, „Erweitern“ verdoppelt an der Naht keine Köpfe mehr, „Druck wiederherstellen“ findet ein helles Produkt von selbst. [Augen und Mund](docs/de/AUGENKORREKTUR.md)
 - **Ein Lied mit deiner eigenen Stimme** (1.11.0): ein Lied wählen, dazu eine kurze gesprochene Aufnahme von dir; Melodie, Text und Begleitung bleiben. 30 Sekunden dauern rund zwei Minuten. [Schritt für Schritt](docs/de/GESANG.md)
 - **Bessere sprechende Gesichter** (1.11.0): Die Lippen folgen dem vorgegebenen Ton genauer, und „Gesicht mit Ton nachrechnen“ zeichnet den Mund neu, mit sauberen Zähnen. [Augen und Mund](docs/de/AUGENKORREKTUR.md)
@@ -775,13 +786,10 @@ Dezember 2026: NVAI-open 1.12.4 für Windows und Mac ([Release-Notizen](https://
 - **Deine eigene Stimme als Erzähler** (1.10.1): „selbst aufnehmen“ zeigt dir einen Text zum Vorlesen, in 22 Sprachen. Danach klingt jeder Satz nach dir, mit deinem Akzent oder ohne. [Tutorial mit Video](docs/de/tutorials/eigene-stimme.md)
 - **Die nächste Szene im selben Raum** (1.10.1): ein Haken, und das Startbild geht vom letzten Bild aus weiter. Raum, Personen und Licht bleiben, nur wer neu ist, kommt dazu. [Tutorial mit Video](docs/de/tutorials/szenen.md)
 - **Der echte Druck zurück aufs Produkt** (1.10.1): Etikett und Logo sitzen in allen zehn Einstellungen unseres Testclips, nach unter 2 statt 13 Minuten. [Tutorial mit Video](docs/de/tutorials/schrift.md)
-- **Tutorials:** siebzehn kurze Videos, jedes mit einer Seite voller Bilder. Neu: Ton, Bild und Video unter Generieren, einen Clip retten, lesbare Schrift, ein Foto, das sich bewegt, deine eigene Stimme, Musik und ein KI-Agent. Weitere folgen. [Hier anfangen](docs/de/tutorials/README.md)
+- **Tutorials:** achtzehn kurze Videos, jedes mit einer Seite voller Bilder. Neu: Ton, Bild und Video unter Generieren, einen Clip retten, im fertigen Clip tauschen, lesbare Schrift, ein Foto, das sich bewegt, deine eigene Stimme, Musik und ein KI-Agent. Weitere folgen. [Hier anfangen](docs/de/tutorials/README.md)
 - **1080p-Clips viel schneller** (1.10.0): 5 s in 1920 × 1088 aus einem Startbild, LTX-2.5 in höchster Qualität, in 4 statt 5 bis 13 Minuten auf einer RTX 5060 Ti mit 16 GB; auch Karten mit 8 und 12 GB gewinnen. [Zeiten](docs/de/EINSTELLUNGEN.md#video)
 - **Der Entwurf wird der Clip** (1.10.0): „⇧ Final“ rechnet am Entwurf weiter, Bewegung, Lippen und Ton bleiben gleich, nur das Bild wird scharf. LTX-2.5 und MiniMax H3. [Studio](docs/de/STUDIO.md#projekteinstellungen)
 - **Charakterkarten mit Alter und Geschlecht** (1.10.0): alle Ansichten gleich groß auf dem Blatt, und „Variante …“ steckt dieselbe Person in andere Kleidung oder macht eine passende dazu. [Tutorial mit Video](docs/de/tutorials/charakterkarten.md)
-- **Assistent mit deiner Besetzung** (1.10.0): Figuren aus deinen Karten oder LoRAs, eine Stimme aus deiner Aufnahme, erst Entwürfe. [Studio](docs/de/STUDIO.md#der-assistent)
-- **Aus Fotos wird ein Trickfilm** (1.9.16): zwölf Stile mit Vorschau, vom 3D-Märchen bis Stop-Motion, fürs ganze Projekt; ein Foto je Person genügt. [Schritt für Schritt](docs/de/TRICKFILM.md)
-- **Erst der ganze Film als Entwurf** (1.9.16): alle Clips klein in einem Drittel der Zeit, dann die, die du behältst, in 1080p, an derselben Stelle im Schnitt. [Studio](docs/de/STUDIO.md#projekteinstellungen)
 
 Ältere: [alle Releases](https://github.com/Mantux775/NVAI-open/releases)
 
@@ -789,14 +797,15 @@ Dezember 2026: NVAI-open 1.12.4 für Windows und Mac ([Release-Notizen](https://
 
 ### Tela und MiniMax: Beschleunigung
 
-MiniMax H3 macht Bild und Ton in einem. Auf NVIDIA RTX 30/40/50 rechnet NVAI-open es mit [tela](https://github.com/sfumato-ai/tela) statt mit ComfyUI: dasselbe Modell in gleicher Bildqualität, in rund der halben Zeit des eingebauten ComfyUI 0.46. Ein Clip von 5,2 s auf einer RTX 5060 Ti mit 16 GB, samt Laden:
+MiniMax H3 macht Bild und Ton in einem. Auf einer RTX 50 mit mindestens 40 GB Arbeitsspeicher rechnet NVAI-open es in ComfyUI 0.50, auf einer RTX 30 oder 40 und mit weniger Speicher mit [tela](https://github.com/sfumato-ai/tela), das weniger davon braucht. Beide lassen weg, was das Bild nicht braucht, mit Spark (dünn besetzte Attention) und einem Schritt-Cache, und brauchen rund die halbe Zeit von ComfyUI 0.46. Selbst wählen kannst du unter „Modelle → Deine Hardware“. Gemessen in ComfyUI 0.50 auf einer RTX 5060 Ti mit 16 GB, ein Clip von 5,2 s, samt Laden:
 
 | Schritt | Größe | Zeit | Wofür |
 |---|---|---|---|
-| **Entwurf zuerst**, der erste von zwei Durchgängen | 1920&nbsp;×&nbsp;1056, weich | rund 5:00 min | einen Take aussuchen: Bewegung, Lippen und Ton stehen |
-| **⇧ Final** aus dem Entwurf | 1920&nbsp;×&nbsp;1056 | rund 2:40 min dazu | genau dieser Clip, scharf |
-| **Bestes Bild**, beide Durchgänge in einem | 1920&nbsp;×&nbsp;1056 | 6:35 min | die fertige Einstellung: feinere Haut, Zähne, Haare und Stoffe |
-| **Finalisieren** | 1920&nbsp;×&nbsp;1056 | rund 4:20 min dazu | der Clip, den du behältst: noch feiner, Lippen und Ton bleiben |
+| **Entwurf zuerst**, der erste von zwei Durchgängen | 1920&nbsp;×&nbsp;1056, weich | rund 4:30 min | einen Take aussuchen: Bewegung, Lippen und Ton stehen |
+| **⇧ Final** aus dem Entwurf | 1920&nbsp;×&nbsp;1056 | rund 3:15 min dazu | genau dieser Clip, scharf |
+| **Bestes Bild**, beide Durchgänge in einem | 1920&nbsp;×&nbsp;1056 | 6:26 min | die fertige Einstellung: feinere Haut, Zähne, Haare und Stoffe |
+| **Bestes Bild, 10,1 s** am Stück | 1920&nbsp;×&nbsp;1056 | 13:39 min | ein längerer Satz oder eine ruhige Einstellung ohne Schnitt |
+| **Finalisieren** | 1920&nbsp;×&nbsp;1056 | rund 4:45 min dazu | der Clip, den du behältst: noch feiner, Lippen und Ton bleiben |
 
 ![Dasselbe Gesicht im selben Moment: links ein einzelner Durchgang in 1344 × 768, rechts das beste Bild in 1920 × 1056](docs/images/minimax-best-picture-de.jpg)
 
@@ -807,8 +816,8 @@ MiniMax H3 macht Bild und Ton in einem. Auf NVIDIA RTX 30/40/50 rechnet NVAI-ope
 - **Prompt:** NVAI-open schickt ihn im Format von MiniMax, das gab 14 bis 32 % schärfere Gesichter ohne Mehrzeit.
 - **„Bestes Bild“** braucht zwei Zusatzdateien (4,5 GB, „Zusätze laden“). Sind sie da, ist es ab 40 GB Arbeitsspeicher vorgewählt.
 - **Geeignet für** Sprache und ruhige Einstellungen mit Gesichtern ab rund 200 px. Für lebhafte Szenen LTX-2.5 nehmen: 5 s mit DFR in 1920 × 1088 aus einem Startbild in rund 4 min, mit mehr Bewegung.
-- **Länge auf 16 GB:** ein einzelner Durchgang schafft bis 13,7 s in 768p oder 7,3 s in 1080p ohne Sprung; „Bestes Bild“ ist bis 5,2 s gemessen.
-- **Woher das Tempo kommt:** Ein einzelner Durchgang in 1344 × 768 dauert mit tela 5:06 min (INT8; 4:26 min mit NVFP4 auf RTX 50), in ComfyUI 0.46 8:52 min (INT8, mit Sparse- und INT8-Attention). tela spart Zeit mit Spark (dünn besetzte Attention) und LiteCa (Zwischenspeicher für Schritte); ohne beide braucht es 10:07 min. ComfyUI 0.50 hat beide Techniken auch: „Bestes Bild“ dauert dort [6:26 min](docs/de/MINIMAX_LANGE_CLIPS.md#comfyui-050-gegen-046), und 10 s entstehen am Stück. Die Fassung nach 1.12.4 nutzt es. RTX 30/40 sind noch nicht gemessen.
+- **Länge auf 16 GB:** „Bestes Bild“ ist in ComfyUI bis 10,1 s am Stück gemessen, dabei waren 44 GB Arbeitsspeicher belegt. Mit tela schafft ein einzelner Durchgang in 1080p bis 7,3 s ohne Sprung.
+- **Woher das Tempo kommt:** Ein einzelner Durchgang von 5,2 s in 1920 × 1088 dauert in ComfyUI 0.50 11:22 min, mit tela 12:32 min und in ComfyUI 0.46, das weder Spark noch einen Schritt-Cache kennt, 20:07 min (alle mit der INT8-Fassung; mit NVFP4 braucht tela 11:12 min). [Dasselbe mit und ohne diese Techniken](docs/de/MINIMAX_LANGE_CLIPS.md#tela-und-comfyui-mit-denselben-techniken). RTX 30/40 sind noch nicht gemessen.
 
 </details>
 
@@ -952,7 +961,7 @@ In jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben
 - **Greenscreen:** Generieren → Greenscreen stellt eine vor Grün gefilmte Person frei und setzt sie in eine erzeugte Szene. Für die Ähnlichkeit das ganze Video freistellen: das echte Spiel mit seinem Ton, an der Person wird nichts erzeugt. Ein Startbild für LTX-2.5 mit deiner Aufnahme als Ton gibt Lippen, die dem Satz folgen, aber ein neu gezeichnetes Gesicht. [Greenscreen](docs/de/GREENSCREEN.md)
 - **Grafikspeicher bei langen Läufen:** Browser-Tabs schließen, die viele Videos zeigen oder abspielen. Derselbe 1080p-Clip brauchte bei freier Karte 164 s, 328 s, solange der Browser 3 bis 5 GB hielt. Studio und Verlauf zeigen seit 1.9.2 Standbilder statt Video-Vorschauen.
 - **Ist die GPU frei?** Vor langen Video- und Studio-Läufen prüft NVAI-open, ob ein anderes Programm auf der Karte rechnet (ein Spiel, ein Browser mit laufendem Video, ein anderes KI-Werkzeug), und fragt vor dem Start nach. Für volles Tempo das Programm vorher schließen.
-- **MiniMax H3 mit tela:** Auf NVIDIA RTX 30, 40 und 50 rechnet MiniMax H3 mit tela (Auto): 5,2 s in 1344 × 768 in rund 4,5 Minuten mit seiner NVFP4-Fassung (empfohlen auf RTX 50) statt rund 9 Minuten mit ComfyUI 0.46 auf einer RTX 5060 Ti. Es lädt einmal rund 600 MB.
+- **MiniMax H3, ComfyUI oder tela:** Auto nimmt ComfyUI 0.50 auf einer RTX 50 mit mindestens 40 GB Arbeitsspeicher, sonst tela (einmal rund 600 MB laden). Beide sind etwa gleich schnell: 5,2 s in „Bestes Bild“ in rund 6,5 Minuten auf einer RTX 5060 Ti. Selbst wählen: „Modelle → Deine Hardware“.
 - **Ein Anfang, der steht:** Nach dem Startbild steht LTX-2.5 bis 1,2 s. Das Studio erzeugt 1,4 s mehr und steigt im Schnitt danach ein (Projekteinstellung „Vorlauf nach dem Startbild“); die Handlung als schon laufend schreiben („is singing“, nicht „starts to“).
 - **1080p direkt, nicht hochskaliert:** für 1080p gleich in 1080p erzeugen (LTX-2.5 rechnet dafür selbst in zwei Stufen). „⤡ Hochskalieren“ (RelayVSR) gibt es weiter, empfohlen ist es nicht: bei schneller Bewegung rundete es Kanten, schärfte sie zu stark und erfand Inhalte.
 - **Auf einer Radeon:** LTX-2.5 startet mit 1280 × 704; 1080p lief dort noch nicht sicher durch, Generieren warnt bei dieser Wahl.
@@ -1009,6 +1018,13 @@ NVAI-open bringt einen MCP-Server unter `http://127.0.0.1:8100/mcp` mit. Währen
 
 ```
 claude mcp add --scope user --transport http nvai http://127.0.0.1:8100/mcp
+```
+
+In Codex oder der Gemini CLI:
+
+```
+codex mcp add nvai --url http://127.0.0.1:8100/mcp
+gemini mcp add --scope user --transport http nvai http://127.0.0.1:8100/mcp
 ```
 
 WorkBuddy, Cursor und andere Agenten, die eine Adresse nehmen, bekommen dieselbe Adresse in ihrer `mcp.json`:

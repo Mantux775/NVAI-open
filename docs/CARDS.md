@@ -152,7 +152,7 @@ an RX 5700 XT or Vega 64 about twice as long (estimated).
    and preselected, their features, the stable-diffusion.cpp calls, that restoring and "Recompute face" never take these
    models, and the message when the Vulkan engine is missing.
 6. **Start flag from #5:** six card setups (one and two Radeons, no HIP number, CPU mode, NVIDIA, simulation);
-   ComfyUI 0.46.0 accepts `--disable-pinned-memory`.
+   ComfyUI 0.50.0 accepts `--disable-pinned-memory`.
 
 </details>
 

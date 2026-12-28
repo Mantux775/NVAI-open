@@ -17,9 +17,9 @@ from . import config
 from .i18n import t
 
 REPO = "Comfy-Org/MiniMax-H3"
-# NVFP4-Fassung für tela (seit 1.9.11, empfohlen auf RTX 50): von tela selbst nachkalibriert (Full-Hessian GPTQ +
+# NVFP4-Fassung für tela (seit 1.9.11, auf RTX 50, wenn dort tela rechnet): von tela selbst nachkalibriert (Full-Hessian GPTQ +
 # Rang-32-SVDQuant), 12,8 GB statt 21 GB, MiniMax-Lizenz. Gemessen auf der RTX 5060 Ti (5,2 s in 1344 × 768, Spark +
-# LiteCa): 266 statt 306 s mit INT8 (tela) bzw. 532 s (ComfyUI). Nur tela rechnet sie; ComfyUI bleibt bei INT8.
+# LiteCa): 266 statt 306 s mit INT8 (tela) bzw. 259 s (ComfyUI 0.50, bis 0.46 532 s). Nur tela rechnet sie; ComfyUI bleibt bei INT8.
 TELA_NVFP4_REPO = "sfumato-ai/MiniMax-H3-NVFP4"
 TELA_NVFP4_REV = "35c176c2770d47b11598f28b639203665d6769e4"
 TELA_NVFP4 = "tela_nvfp4"
@@ -37,7 +37,7 @@ TELA_INT4_LIMITS = {"min_compute": 8.6, "max_compute": 12.0, "max_ram_gb": 40.0,
 WRITER, WRITER_FILE = "minimax_writer", "qwen3.5_9b_w4a8_gptq.safetensors"
 WRITER_ENTRY = {"repo": "Comfy-Org/MOSS-Image", "file": f"text_encoders/{WRITER_FILE}", "target": "text_encoders",
                 "optional": WRITER}
-# „Bestes Bild“ (seit 1.9.15, tela.REFINE_WAYS): zwei Durchgänge mit tela. Der erste rechnet 1280 × 704 und vergrößert das
+# „Bestes Bild“ (seit 1.9.15, tela.REFINE_WAYS): zwei Durchgänge, mit tela oder ComfyUI. Der erste rechnet 1280 × 704 und vergrößert das
 # Latent mit dem Latent-Upscaler von LBH-123-AI (3D v1, Apache-2.0) um 1,5, der zweite zeichnet mit NVIDIAs Refiner
 # (Open-H3-Regenerate-2K; hier die verkleinerte LoRA von sandpies, Rang 256) feine Details nach. Gemessen auf der
 # RTX 5060 Ti: 5,2 s in 1920 × 1056 in rund 6,6 min statt 12,5 min in einem Durchgang.
@@ -53,7 +53,10 @@ REFINE_FILES = [
      "target": "latent_upscale_models", "revision": UPSCALER_REV, "optional": REFINE, "min_compute": 8.6},
 ]
 REFINE_GB = 4.5            # beide Dateien zusammen
-REFINE_MIN_RAM_GB = 40.0   # vorgewählt nur mit mehr als 32 GB: im Lauf waren 30 bis 35 GB belegt
+REFINE_MIN_RAM_GB = 40.0   # vorgewählt nur mit mehr als 32 GB: im Lauf waren 30 bis 35 GB belegt (tela), 37 GB (ComfyUI)
+# Der zweite Durchgang in ComfyUI (seit 1.13.0, build_refine): dieselben Stufen wie tela.REFINE_WAYS, als Sigmas. Gemessen auf der
+# RTX 5060 Ti mit ComfyUI 0.50, 5,2 s: 386 s für beide Durchgänge (tela 395 s), gleichwertiges Bild
+REFINE_SIGMAS = {"soft": "0.6, 0.4, 0.0", "full": "0.909375, 0.857143, 0.666667, 0.0"}
 WORKFLOW = "minimax_h3"
 MODEL_ID = "minimax-h3-fl2va-int8"
 # Die offenen Gewichte rechnen mit 24 fps; der Ton entsteht fuer genau diese Laenge.
@@ -67,6 +70,10 @@ STEPS, TURBO_STEPS = 20, 8
 TURBO = "turbo"
 # sol-attn (Model Sparse Attention): ComfyUIs Vorgaben fuer tau und den Beginn (Anteil der Schritte)
 SOL_TAU, SOL_START = 1.3, 0.2
+# spark-attn (ComfyUI ab 0.50): je Abfrage die wichtigsten 20 % der Blöcke, ab dem ersten Schritt; ComfyUIs Vorgabe, dieselbe
+# Technik wie Spark in tela. Gemessen (RTX 5060 Ti, 5,2 s, 1344 × 768, INT8): 425 statt 483 s mit sol-attn, mit Schritt-Cache
+# 259 s, gleichwertiges Bild (notizen/video.md)
+SPARK_KEEP = 20.0
 # Veda (Knotenpaket Veda-on-ComfyUI, MIT; Praediktor Veda-Sparse/Minimax-H3-T2VA-Veda-8NFE-600Step-Preview, MiniMax-Lizenz)
 # in models/veda; Budget = Kacheln zu 128 Token je Abfrage-Kachel (Vorgabe des Knotens)
 VEDA_PREDICTOR = "minimax_h3_t2va_veda_8nfe_600step_preview_fp8.safetensors"
@@ -76,11 +83,11 @@ VEDA_PREDICTOR_REF = "minimax_h3_r2va_veda_preview_fp8.safetensors"
 VEDA_BUDGET = "32"
 # Veda richtet NVAI-open nicht ein (Knotenpaket, triton-windows und Praediktoren von Hand): angeboten wird es nur, wenn
 # das Knotenpaket in ComfyUIs custom_nodes liegt.
-SPARSE_METHODS = ["sol-attn"] + (["veda"] if (config.COMFY_ROOT / "custom_nodes" / "Veda-on-ComfyUI").is_dir() else [])
+SPARSE_METHODS = ["spark-attn", "sol-attn"] + (["veda"] if (config.COMFY_ROOT / "custom_nodes" / "Veda-on-ComfyUI").is_dir() else [])
 # Kleinste NVIDIA-Architektur je Beschleuniger (comfy-kitchen 0.2.39: sol_attn "requires sm_80+", die INT8-Attention
 # "SM75 or newer"; Veda rechnet mit Triton-INT8, ebenfalls ab 8.0). registry.features_for nimmt sie auf anderen Karten
 # (und auf AMD) aus Auswahl und Empfehlung.
-MIN_COMPUTE = {"sol-attn": 8.0, "veda": 8.0, "int8_attention": 7.5}
+MIN_COMPUTE = {"spark-attn": 8.0, "sol-attn": 8.0, "veda": 8.0, "int8_attention": 7.5}
 
 # Reihenfolge (22.12.2026): Das erste Format gilt, wenn niemand eines wählt (Generieren, MCP). Bis 1.9.14 stand 864 × 480
 # vorn, obwohl H3 für 768p gebaut ist (Modellkarte: „native 768p“); darüber kommt laut ComfyUIs Anleitung kein Detail dazu.
@@ -111,8 +118,9 @@ SIZE_LABELS = {
 }
 BEST_SIZE = [1344, 768]
 # Entwurf und Final (seit 1.1.0): erst im Entwurf rechnen, den besten Take mit gleichem Seed final. final_max_frames gilt
-# auf Karten unter 24 GB: 73 Bilder mit ComfyUI, mit tela TELA_FINAL_FRAMES (1080p am Stück bis 7,3 s; registry setzt es)
-TELA_FINAL_FRAMES = 175
+# auf Karten unter 24 GB: 73 Bilder mit ComfyUI bis 0.46, mit tela TELA_FINAL_FRAMES (1080p am Stück bis 7,3 s), mit ComfyUI ab 0.50
+# COMFY_FINAL_FRAMES („Bestes Bild“: 10,1 s in 819 s, 15,5 GB, kein Sprung; länger nicht gemessen); registry setzt es
+TELA_FINAL_FRAMES, COMFY_FINAL_FRAMES = 175, 243
 DRAFT_FINAL = {"draft": {"w": 1344, "h": 768}, "final": {"w": 1920, "h": 1088}, "final_max_frames": 73}
 
 # Lizenz I.3/I.5 und V.4 sichtbar machen; das Antragsformular gilt laut MiniMax' Modellkarte "only for USA/EU/UK/South
@@ -152,7 +160,7 @@ FEATURES: dict[str, Any] = {
     "fps": FPS, "max_seconds": 15,
     "default_frames": DEFAULT_FRAMES, "min_frames": MIN_FRAMES, "max_frames": MAX_FRAMES,
     "frame_step": FRAME_STEP, "frame_rule": "17k+5",
-    "sparse_attention": SPARSE_METHODS, "int8_attention": True, "min_compute": MIN_COMPUTE,
+    "sparse_attention": SPARSE_METHODS, "int8_attention": True, "min_compute": MIN_COMPUTE, "step_cache": True,
     "sizes": SIZES, "draft_final": DRAFT_FINAL,
     "prompt_hint": (
         "Der Prompt entscheidet hier am meisten. Ganze englische Sätze in dieser Reihenfolge: Stil und "
@@ -194,7 +202,7 @@ FASTH3_REPO = "FastVideo/FastVideo-FastH3-Comfy"
 # Namen (features.tested). Erzeugt aus der Messreihe, deren Tabelle in docs/de/MODELLE.md steht; nicht von Hand aendern.
 # <messreihe>
 TESTED: dict[str, str] = {
-    MODEL_ID: "Gemessen: Vorwahl (20 Schritte, sol-attn, INT8) 5,2 s in 1344 × 768 in 8,1 min, 3 s in 1920 × 1088 in 11,2 min · 9,4 s in 1344 × 576: ohne Beschleuniger 37,3 · Turbo 8 + sol-attn + INT8 6,9 · Turbo 4 + sol-attn 4,5 min (Turbo nicht empfohlen)",
+    MODEL_ID: "Gemessen: Vorwahl (20 Schritte, Spark, INT8, Schritt-Cache) 5,2 s in 1344 × 768 in 4,3 min, in 1920 × 1088 in 11,4 min · 9,4 s in 1344 × 576: ohne Beschleuniger 37,3 · Turbo 8 + sol-attn + INT8 6,9 · Turbo 4 + sol-attn 4,5 min (Turbo nicht empfohlen)",
     MODEL_ID_REF: "Gemessen (9,4 s in 1344 × 576): 20 Schritte 37,1 · Turbo 8 16,8 · + INT8 8,3 · + sol-attn 8,3 · + sol-attn + INT8 6,6 · + Veda 6,7 · Turbo 4 + sol-attn 4,8 min",
     MODEL_ID_FAST: "Gemessen (9,4 s in 1344 × 576): 8 Schritte fest 7,9 min",
     "minimax-h3-turbo-fl2v-8step-v1.0": "Gemessen (9,4 s in 1344 × 576): 15,8 min statt 37,3 ohne LoRA",
@@ -208,7 +216,7 @@ TESTED: dict[str, str] = {
     "minimax-h3-tiny-17b-fewstep-ref2va": "Gemessen (5,2 s in 864 × 480, eine Referenz, mit sol-attn + INT8): 140 s",
 }
 TESTED_EN: dict[str, str] = {
-    MODEL_ID: "Measured: preselection (20 steps, sol-attn, INT8) 5.2 s at 1344 × 768 in 8.1 min, 3 s at 1920 × 1088 in 11.2 min · 9.4 s at 1344 × 576: without speed-ups 37.3 · turbo 8 + sol-attn + INT8 6.9 · turbo 4 + sol-attn 4.5 min (turbo not recommended)",
+    MODEL_ID: "Measured: preselection (20 steps, Spark, INT8, step cache) 5.2 s at 1344 × 768 in 4.3 min, at 1920 × 1088 in 11.4 min · 9.4 s at 1344 × 576: without speed-ups 37.3 · turbo 8 + sol-attn + INT8 6.9 · turbo 4 + sol-attn 4.5 min (turbo not recommended)",
     MODEL_ID_REF: "Measured (9.4 s at 1344 × 576): 20 steps 37.1 · turbo 8 16.8 · + INT8 8.3 · + sol-attn 8.3 · + sol-attn + INT8 6.6 · + Veda 6.7 · turbo 4 + sol-attn 4.8 min",
     MODEL_ID_FAST: "Measured (9.4 s at 1344 × 576): 8 fixed steps 7.9 min",
     "minimax-h3-turbo-fl2v-8step-v1.0": "Measured (9.4 s at 1344 × 576): 15.8 min instead of 37.3 without a LoRA",
@@ -221,13 +229,11 @@ TESTED_EN: dict[str, str] = {
     "minimax-h3-tiny-17b-fewstep-ref2va": "Measured (5.2 s at 864 × 480, one reference, with sol-attn + INT8): 140 s",
 }
 # </messreihe>
-# Die Reihe oben lief über ComfyUI; auf RTX 30/40/50 rechnet tela (seit 1.9.11), dessen Zeiten stehen unter dem Modell
-TELA_TESTED = ("Gemessen auf einer RTX 5060 Ti, 5,2 s: Bestes Bild (zwei Durchgänge, 1920 × 1056) in 6,6 min, danach "
-               "Finalisieren in 4,3 min · 1344 × 768 in 4,4 min (NVFP4) oder 5,1 min (INT8), mit ComfyUI in 8,1 min · "
-               "Turbo-LoRAs nicht empfohlen")
-TELA_TESTED_EN = ("Measured on an RTX 5060 Ti, 5.2 s: best picture (two passes, 1920 × 1056) in 6.6 min, then finalizing in "
-                  "4.3 min · 1344 × 768 in 4.4 min (NVFP4) or 5.1 min (INT8), with ComfyUI in 8.1 min · turbo LoRAs not "
-                  "recommended")
+# Die Reihe oben lief über ComfyUI bis 0.46; die Zeiten von heute (ComfyUI 0.50 und tela) stehen unter dem Modell
+TELA_TESTED = ("Gemessen auf einer RTX 5060 Ti, 5,2 s: Bestes Bild (zwei Durchgänge, 1920 × 1056) in 6,4 min mit ComfyUI, "
+               "6,6 min mit tela · in einem Durchgang 11,4 min · Turbo-LoRAs nicht empfohlen")
+TELA_TESTED_EN = ("Measured on an RTX 5060 Ti, 5.2 s: best picture (two passes, 1920 × 1056) in 6.4 min with ComfyUI, "
+                  "6.6 min with tela · in one pass 11.4 min · turbo LoRAs not recommended")
 FEATURES["tested"] = TELA_TESTED
 # Vorgewaehlt (features.recommended, seit 1.7.1): 20 Schritte mit sol-attn + INT8-Attention, keine Turbo-LoRA. Gemessen
 # auf einer RTX 5060 Ti: 5,2 s in 1344 × 768 in 483 s, 3 s in 1920 × 1088 in 672 s. Bis 1.7.0 war Turbo 8 v1.1
@@ -236,17 +242,18 @@ FEATURES["tested"] = TELA_TESTED
 # Studio und MCP bekommen sie vom Server (GenerateVideoRequest.recommended), solange der Auftrag nichts anderes sagt.
 TURBO_FL2V = "minimax-h3-turbo-fl2v-8step-v1.1-768p"
 TURBO_REF2V = "minimax-h3-turbo-ref2v-8step-v1.1-768p"
-FEATURES["recommended"] = {"size": BEST_SIZE, "sparse_attention": "sol-attn", "int8_attention": True}
+# Seit ComfyUI 0.50 spark-attn und der Schritt-Cache statt sol-attn: 259 statt 483 s (tela rechnet dasselbe als Spark + LiteCa)
+FEATURES["recommended"] = {"size": BEST_SIZE, "sparse_attention": "spark-attn", "int8_attention": True, "step_cache": True}
 
 FEATURES_REF: dict[str, Any] = {
     "negative_prompt": False,
     "tested": TESTED.get(MODEL_ID_REF, ""),
-    "recommended": {"size": BEST_SIZE, "sparse_attention": "sol-attn", "int8_attention": True},
+    "recommended": {"size": BEST_SIZE, "sparse_attention": "spark-attn", "int8_attention": True, "step_cache": True},
     "references": REF_LIMIT,
     "fps": FPS, "max_seconds": 15,
     "default_frames": DEFAULT_FRAMES, "min_frames": MIN_FRAMES, "max_frames": MAX_FRAMES,
     "frame_step": FRAME_STEP, "frame_rule": "17k+5",
-    "sparse_attention": SPARSE_METHODS, "int8_attention": True, "min_compute": MIN_COMPUTE,
+    "sparse_attention": SPARSE_METHODS, "int8_attention": True, "min_compute": MIN_COMPUTE, "step_cache": True,
     "sizes": SIZES, "draft_final": DRAFT_FINAL,
     "prompt_hint": (
         "Referenzen im Prompt als <Picture 1>, <Picture 2> … in der Reihenfolge der Bilder ansprechen und sagen, was "
@@ -272,7 +279,7 @@ FEATURES_FAST: dict[str, Any] = {
     **FEATURES,
     "distilled": {"steps": 8, "fixed": True, "shift": [10.0, 3.0], "sampler": "res_multistep", "scheduler": "simple",
                   "sparse": "vsa", "keep_percent": 10.0},
-    "sparse_attention": [],
+    "sparse_attention": [], "step_cache": False,
     "recommended": {},
     "tested": TESTED.get(MODEL_ID_FAST, ""),
     "prompt_hint": (
@@ -293,7 +300,7 @@ TINY_STEPS = 6
 FEATURES_TINY: dict[str, Any] = {
     **FEATURES_REF,
     "distilled": {"steps": TINY_STEPS, "fixed": True, "sampler": "euler", "sigmas_node": "H3TinyFewStepSigmas"},
-    "sparse_attention": ["sol-attn"],
+    "sparse_attention": ["sol-attn"], "step_cache": False,
     "recommended": {"size": [864, 480]},
     # Kein Vorlagenvideo: jobs._prepare_layout reicht es nur bei der Referenz-Fassung weiter, H3-Tiny lehnte es ab
     # (gefunden 6.12.2026 beim Eintrag „Blocking“); ungetestet, deshalb aus statt freigeschaltet
@@ -431,7 +438,7 @@ MODELS: list[dict[str, Any]] = [
             {"repo": REPO, "file": "vae/minimax_h3_video_vae_int8_convrot.safetensors", "target": "vae"},
             {"repo": REPO, "file": "vae/minimax_h3_audio_vae_fp32.safetensors", "target": "vae"},
             {"repo": TELA_NVFP4_REPO, "file": "dit/minimax-h3-fl2va-nvfp4.safetensors", "target": "diffusion_models",
-             "revision": TELA_NVFP4_REV, "optional": TELA_NVFP4, "min_compute": 12.0},
+             "revision": TELA_NVFP4_REV, "optional": TELA_NVFP4, "min_compute": 12.0, "tela": True},
             {"repo": TELA_INT4_REPO, "file": "dit/minimax-h3-fl2va-int4.safetensors", "target": "diffusion_models",
              "revision": TELA_INT4_REV, "optional": TELA_INT4, **TELA_INT4_LIMITS},
             *REFINE_FILES,
@@ -455,26 +462,24 @@ MODELS: list[dict[str, Any]] = [
             "Gewichte sind auf 768p (kurze Seite) trainiert, 5 bis 15 s, 24 fps. Diese Fassung (FL2VA) nimmt Text und "
             "auf Wunsch ein Startbild und ein Endbild.\n\n"
             "„Bestes Bild“ (vorgewählt, sobald die zwei Zusatzdateien da sind) rechnet einen Entwurf in 1280 × 704 und "
-            "danach NVIDIAs Refiner in 1920 × 1056. Gemessen mit tela auf einer RTX 5060 Ti 16 GB, 5,2 s: 6:35 min, ein "
-            "Durchgang in 1344 × 768 266 s (NVFP4) bzw. 306 s (INT8), in ComfyUI 532 s.\n\n"
+            "danach NVIDIAs Refiner in 1920 × 1056. Gemessen auf einer RTX 5060 Ti 16 GB, 5,2 s: 6:26 min in ComfyUI 0.50, "
+            "6:35 min mit tela; ein Durchgang in 1920 × 1088 11:22 min. 10,1 s am Stück: 13:39 min in ComfyUI.\n\n"
             "Graph nach ComfyUIs Vorlage video_minimax_h3_t2v: 20 Schritte res_multistep ohne CFG. Die Turbo-LoRAs "
             "(8 Schritte) rechnen doppelt so schnell, werden aber nicht empfohlen: In 1080p fehlten damit "
             "Nebenhandlung und viel vom Ton. Länge auf dem Raster 17k+5 Bilder (124 = 5,2 s).\n\n"
             "Im Test folgte MiniMax der Beschreibung genauer als LTX-2.5. Gesichter zerfallen in weiten Einstellungen: "
-            "Köpfe ab rund 200 Pixeln Breite planen. In ComfyUI (Karten ohne tela) brauchten 9,4 s in 1344 × 576 auf der "
-            "RTX 5060 Ti 37 min, und nach jeder Prompt-Änderung lädt ComfyUI das Modell neu von der Platte."
+            "Köpfe ab rund 200 Pixeln Breite planen. Nach jeder Prompt-Änderung lädt ComfyUI das Modell neu von der Platte."
         ),
         "pros": ["Video mit Stereoton (Stimmen, Geräusche, Musik)",
-                 "Bestes Bild in 1080p: zwei Durchgänge mit NVIDIAs Refiner, 5,2 s in 6,6 min (RTX 5060 Ti, mit tela)",
+                 "Bestes Bild in 1080p: zwei Durchgänge mit NVIDIAs Refiner, 5,2 s in 6,4 min (RTX 5060 Ti)",
                  "5 bis 15 s am Stück, 24 fps", "Startbild als erstes Bild",
                  "Folgte im Test der Beschreibung genauer als LTX-2.5",
                  "16 statt 20 Schritte sparen ein Fünftel (in 1080p praktisch dasselbe Video)"],
         "cons": ["Lizenz: ohne eigene Lizenz von MiniMax in der EU, Großbritannien, Südkorea und den USA verboten, "
                  "auch privat und samt der Ergebnisse",
                  "Rund 37 GB Download",
-                 "In ComfyUI langsam (8 statt 4 bis 5 min für 5,2 s in 1344 × 768)",
-                 "„Bestes Bild“ braucht zwei Zusatzdateien (4,5 GB) und tela; ein Durchgang in 1080p bringt kaum mehr "
-                 "Detail als 768p",
+                 "„Bestes Bild“ braucht zwei Zusatzdateien (4,5 GB) und rund 37 GB Arbeitsspeicher; ein Durchgang in 1080p "
+                 "bringt kaum mehr Detail als 768p",
                  "Ruhiger als LTX-2.5: Köpfe, Körper und Mimik bewegen sich deutlich weniger",
                  "Gesichter zerfallen in weiten Einstellungen (Bericht)"],
         "features": FEATURES,
@@ -494,7 +499,7 @@ MODELS: list[dict[str, Any]] = [
             {"repo": REPO, "file": "vae/minimax_h3_video_vae_int8_convrot.safetensors", "target": "vae"},
             {"repo": REPO, "file": "vae/minimax_h3_audio_vae_fp32.safetensors", "target": "vae"},
             {"repo": TELA_NVFP4_REPO, "file": "dit/minimax-h3-ref2va-nvfp4.safetensors", "target": "diffusion_models",
-             "revision": TELA_NVFP4_REV, "optional": TELA_NVFP4, "min_compute": 12.0},
+             "revision": TELA_NVFP4_REV, "optional": TELA_NVFP4, "min_compute": 12.0, "tela": True},
             {"repo": TELA_INT4_REPO, "file": "dit/minimax-h3-ref2va-int4.safetensors", "target": "diffusion_models",
              "revision": TELA_INT4_REV, "optional": TELA_INT4, **TELA_INT4_LIMITS},
         ],
@@ -518,7 +523,7 @@ MODELS: list[dict[str, Any]] = [
             "gibt Kamera, Timing und Bewegung vor, die Referenzbilder Figuren und Look; im Prompt heißt es <Video 1>. "
             "Andere Bildraten rechnet NVAI-open auf 24 fps um, der Clip ist höchstens so lang wie das Video.\n\n"
             "Gemessen auf einer RTX 5060 Ti 16 GB: 5,2 s in 768 × 1344 mit vier Referenzbildern in 300 s (tela, "
-            "NVFP4); in ComfyUI 9,4 s in 1344 × 576 in 37 min. Ein Gesicht aus zwei Referenzbildern "
+            "NVFP4). Ein Gesicht aus zwei Referenzbildern "
             "blieb im Test über den ganzen Clip gleich; der Hintergrund einer Referenz wanderte ins Bild. "
             "Text-Encoder und VAEs teilt sie mit der FL2VA-Fassung; geladen wird nur der eigene Transformer (21 GB)."
         ),
@@ -528,7 +533,7 @@ MODELS: list[dict[str, Any]] = [
                  "Kamera und Bewegung aus einem Vorlagenvideo (graues Blocking)"],
         "cons": ["Lizenz: ohne eigene Lizenz von MiniMax in der EU, Großbritannien, Südkorea und den USA verboten, "
                  "auch privat und samt der Ergebnisse",
-                 "Weitere 21 GB", "In ComfyUI langsam: 37 min für 9,4 s in 1344 × 576",
+                 "Weitere 21 GB",
                  "Reagiert stark auf die Wortwahl (laut Vorlage)",
                  "Hintergrund einer Referenz kann ins Bild wandern (Test)"],
         "features": FEATURES_REF,
@@ -627,26 +632,24 @@ EN: dict[str, dict[str, Any]] = {
             "(short side), 5 to 15 s, 24 fps. This version (FL2VA) takes text and optionally a start image and an end "
             "image.\n\n"
             "“Best picture” (preselected once its two extra files are there) computes a draft at 1280 × 704 and then "
-            "NVIDIA's refiner at 1920 × 1056. Measured with tela on an RTX 5060 Ti 16 GB, 5.2 s: 6:35 min, one pass at "
-            "1344 × 768 266 s (NVFP4) or 306 s (INT8), in ComfyUI 532 s.\n\n"
+            "NVIDIA's refiner at 1920 × 1056. Measured on an RTX 5060 Ti 16 GB, 5.2 s: 6:26 min in ComfyUI 0.50, 6:35 min "
+            "with tela; one pass at 1920 × 1088 11:22 min. 10.1 s in one take: 13:39 min in ComfyUI.\n\n"
             "Graph after ComfyUI's template video_minimax_h3_t2v: 20 steps of res_multistep without CFG. The turbo "
             "LoRAs (8 steps) render twice as fast but are not recommended: at 1080p they lost side action and much "
             "of the sound. Length on the 17k+5 frame grid (124 = 5.2 s).\n\n"
             "In the test MiniMax followed the description more closely than LTX-2.5. Faces fall apart in wide shots: "
-            "plan heads about 200 pixels wide or more. In ComfyUI (cards without tela) 9.4 s at 1344 × 576 took 37 min "
-            "on the RTX 5060 Ti, and after every prompt change ComfyUI loads the model from disk again."
+            "plan heads about 200 pixels wide or more. After every prompt change ComfyUI loads the model from disk again."
         ),
         "pros": ["Video with stereo sound (voices, effects, music)",
-                 "Best picture in 1080p: two passes with NVIDIA's refiner, 5.2 s in 6.6 min (RTX 5060 Ti, with tela)",
+                 "Best picture in 1080p: two passes with NVIDIA's refiner, 5.2 s in 6.4 min (RTX 5060 Ti)",
                  "5 to 15 s in one go, 24 fps", "Start image as the first frame",
                  "Followed the description more closely than LTX-2.5 in the test",
                  "16 instead of 20 steps save a fifth (at 1080p practically the same video)"],
         "cons": ["License: prohibited in the EU, the UK, South Korea and the USA without a separate license from "
                  "MiniMax, private use and the results included",
                  "About 37 GB download",
-                 "Slow in ComfyUI (8 instead of 4 to 5 min for 5.2 s at 1344 × 768)",
-                 "“Best picture” needs two extra files (4.5 GB) and tela; one pass at 1080p brings hardly more detail "
-                 "than 768p",
+                 "“Best picture” needs two extra files (4.5 GB) and about 37 GB of system memory; one pass at 1080p brings "
+                 "hardly more detail than 768p",
                  "Calmer than LTX-2.5: heads, bodies and faces move clearly less",
                  "Faces fall apart in wide shots (report)"],
         "warning": WARNING_EN,
@@ -676,8 +679,8 @@ EN: dict[str, dict[str, Any]] = {
             "Blender, sets the camera, timing and motion, the reference images the characters and the look; the "
             "prompt calls it <Video 1>. NVAI-open converts other frame rates to 24 fps; the clip is at most as long "
             "as the video.\n\n"
-            "Measured on an RTX 5060 Ti 16 GB: 5.2 s at 768 × 1344 with four reference images in 300 s (tela, NVFP4); in "
-            "ComfyUI 9.4 s at 1344 × 576 in 37 min. A face from two reference images "
+            "Measured on an RTX 5060 Ti 16 GB: 5.2 s at 768 × 1344 with four reference images in 300 s (tela, NVFP4). "
+            "A face from two reference images "
             "stayed the same through the whole clip in the test; the background of one reference moved into the "
             "picture. It shares the text encoder and the VAEs with the FL2VA version; only its own transformer "
             "(21 GB) is downloaded."
@@ -856,9 +859,26 @@ def run_meta(entry: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
     """Was der Lauf wirklich nimmt, fuer die Angaben am Ergebnis: Schritte (Turbo-LoRA bzw. destilliert), CFG 1 (das
     Modell ist CFG-destilliert), Sparse Attention und INT8-Attention."""
     turbo = _turbo(entry, p)
-    return {"steps": _steps(turbo, p), "cfg": 1.0,
-            "sparse_attention": p.get("sparse_attention") or turbo.get("sparse"),
-            "int8_attention": bool(p.get("int8_attention"))}
+    out = {"steps": _steps(turbo, p), "cfg": 1.0,
+           "sparse_attention": p.get("sparse_attention") or turbo.get("sparse"),
+           "int8_attention": bool(p.get("int8_attention")),
+           "step_cache": "forecast" if caches_steps(turbo, p) else None}
+    if p.get("quality") == REFINE:  # „Bestes Bild“: Größe des ersten Durchgangs und die Stufen des zweiten
+        from . import tela
+        out["refine"] = {**({} if p.get("draft") else refine_meta(str(p.get("refine_way") or "soft"))),
+                         "draft": list(tela.refine_sizes(p.get("width"), p.get("height"))[0])}
+    return out
+
+
+def refine_meta(way: str) -> dict[str, Any]:
+    from . import tela
+    return {"way": way, "steps": len(REFINE_SIGMAS[way].split(",")) - 1, "strength": tela.REFINE_WAYS[way]["strength"]}
+
+
+def caches_steps(turbo: dict[str, Any], p: dict[str, Any]) -> bool:
+    """Rechnet dieser Auftrag mit dem Schritt-Cache? Nur ohne Turbo-LoRA und ab workflows.CACHE_MIN_STEPS Schritten."""
+    from . import workflows as wf
+    return bool(p.get("step_cache")) and not turbo and _steps(turbo, p) >= wf.CACHE_MIN_STEPS
 
 
 def _shift(g: dict[str, Any], model: list[Any], turbo: dict[str, Any]) -> list[Any]:
@@ -872,19 +892,25 @@ def _shift(g: dict[str, Any], model: list[Any], turbo: dict[str, Any]) -> list[A
     return ["1s", 0]
 
 
-def _attention(g: dict[str, Any], model: list[Any], p: dict[str, Any]) -> list[Any]:
+def _attention(g: dict[str, Any], model: list[Any], p: dict[str, Any], node: str = "1b") -> list[Any]:
     """Dichte Attention in INT8 (comfy-kitchen, ComfyUIs "Model Attention Backend" mit "comfy kitchen attention"); mit
     Sparse Attention gilt sie fuer deren dichte Teile (erste Schritte, kurze Sequenzen). Gemessen: halbiert die Rechenzeit
     wie sol-attn, beide zusammen 6,6 statt 16,8 min (Referenz, Turbo 8)."""
     if not p.get("int8_attention"):
         return model
-    g["1b"] = {"class_type": "ModelAttentionBackend", "inputs": {"model": model, "attention": "comfy kitchen attention"}}
-    return ["1b", 0]
+    g[node] = {"class_type": "ModelAttentionBackend", "inputs": {"model": model, "attention": "comfy kitchen attention"}}
+    return [node, 0]
+
+
+def spark_inputs() -> dict[str, Any]:
+    """Eingänge von ComfyUIs BlockSparseAttention für Spark, auch für LTX-2.5 (workflows)."""
+    return {"selection": "spark-attn", "selection.keep_percent": SPARK_KEEP, "start_percent": 0.0, "end_percent": 1.0, "dense_blocks": "",
+            "min_tokens": 12288, "extra_tokens": 256, "sink_conditioning": "exact_kv_and_rows", "verbose": False}
 
 
 def _sparse(g: dict[str, Any], model: list[Any], p: dict[str, Any], turbo: dict[str, Any],
-            veda_predictor: str = VEDA_PREDICTOR) -> list[Any]:
-    """Sparse Attention, zuletzt vor Sampler und Guider. sol-attn: ohne Training (ComfyUIs "Model Sparse Attention", Kernel
+            veda_predictor: str = VEDA_PREDICTOR, node: str = "1a") -> list[Any]:
+    """Sparse Attention, vor Schritt-Cache, Sampler und Guider. spark-attn: Vorgabe seit ComfyUI 0.50 (SPARK_KEEP). sol-attn: ohne Training (ComfyUIs "Model Sparse Attention", Kernel
     aus comfy-kitchen, laeuft auf der 5060 Ti ohne Triton), ComfyUIs Vorgaben tau 1,3 ab 20 % der Schritte, Ton-Zeilen
     exakt (exact_kv_and_rows). vsa: fest beim
     FastH3-Checkpoint (dessen to_gate_compress-Schichten), keep 10 % ab 20 % laut ComfyUI-Doku. veda: gelernter Praediktor
@@ -898,17 +924,29 @@ def _sparse(g: dict[str, Any], model: list[Any], p: dict[str, Any], turbo: dict[
             "model": model, "predictor": veda_predictor, "generated_sparsity": VEDA_BUDGET,
             "reference_sparsity": VEDA_BUDGET, "full_attention_layers": "", "full_attention_steps": "", "verbose": False}}
         return ["1a", 0]
-    if method == "sol-attn":
+    start = SOL_START
+    if method == "spark-attn":
+        selection, start = {"selection": "spark-attn", "selection.keep_percent": SPARK_KEEP}, 0.0
+    elif method == "sol-attn":
         tau = p.get("sparse_tau")
         selection = {"selection": "sol-attn", "selection.tau": float(SOL_TAU if tau is None else tau)}
     elif method == "vsa":
         selection = {"selection": "vsa", "selection.keep_percent": float(turbo.get("keep_percent") or 10.0)}
     else:
         raise ValueError(t(f"Unbekannte Sparse Attention: {method}", f"Unknown sparse attention: {method}"))
-    g["1a"] = {"class_type": "BlockSparseAttention", "inputs": {
-        "model": model, **selection, "start_percent": SOL_START, "end_percent": 1.0, "dense_blocks": "",
+    g[node] = {"class_type": "BlockSparseAttention", "inputs": {
+        "model": model, **selection, "start_percent": start, "end_percent": 1.0, "dense_blocks": "",
         "min_tokens": 12288, "extra_tokens": 256, "sink_conditioning": "exact_kv_and_rows", "verbose": False}}
-    return ["1a", 0]
+    return [node, 0]
+
+
+def _cache(g: dict[str, Any], model: list[Any], p: dict[str, Any], turbo: dict[str, Any]) -> list[Any]:
+    """Schritt-Cache, zuletzt vor Sampler und Guider (workflows.CACHE_NODE)."""
+    from . import workflows as wf
+    if not caches_steps(turbo, p):
+        return model
+    g["1c"] = {"class_type": wf.CACHE_NODE, "inputs": {"model": model, **wf.CACHE_VALUES}}
+    return ["1c", 0]
 
 
 def check(entry: dict[str, Any], p: dict[str, Any]) -> None:
@@ -1001,6 +1039,8 @@ def build(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int
 
     if p.get("ripple"):
         return build_ripple(entry, p)
+    if p.get("quality") == REFINE:
+        return build_refine(entry, p)
     g, v = _head(entry, p, WORKFLOW)
     # Die eingebaute Turbo-LoRA (ComfyUIs Vorlage) nur ohne am Auftrag gewaehlte Turbo-LoRA
     turbo = v["steps"] <= TURBO_STEPS and not v["turbo"]
@@ -1025,9 +1065,81 @@ def build(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int
             "crop": "center"}}
         cond["last_frame"] = ["7e", 0]
     g["8"] = {"class_type": "MiniMaxH3ImageToVideo", "inputs": cond}
-    model = _sparse(g, _attention(g, _shift(g, model, v["turbo"]), p), p, v["turbo"])
+    model = _cache(g, _sparse(g, _attention(g, _shift(g, model, v["turbo"]), p), p, v["turbo"]), p, v["turbo"])
     _tail(g, v, p, model, v["turbo"].get("scheduler") or "simple")
     return g, v["seed"]
+
+
+def build_refine(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    """„Bestes Bild“ in ComfyUI (seit 1.13.0, ab ComfyUI 0.50): derselbe Ablauf wie tela._run_refine in einem Graphen. Durchgang 1
+    rechnet zwei Drittel der Seiten (Bewegung, Lippen, Ton), der Latent-Upscaler hebt das Ergebnis auf die volle Größe, Durchgang 2
+    zeichnet mit NVIDIAs Refiner feine Details nach. Bilder aus Durchgang 2, Ton aus Durchgang 1.
+
+    Dazwischen sichert NVAILatentCheckpoint das vergrößerte Latent (p.resume_dir): Ein abgebrochener Auftrag rechnet nur noch den
+    zweiten Durchgang, ein Entwurf (p.draft) hört hier auf, sein „Final“ beginnt hier (p.stage_latent), und „Finalisieren“ rechnet
+    von hier aus noch einmal mit NVIDIAs vollen Stufen (p.refine_way = "full")."""
+    from . import resume, tela, workflows as wf
+
+    small, final = tela.refine_sizes(p.get("width"), p.get("height"))
+    way = str(p.get("refine_way") or "soft")
+    g, seed = build(entry, {**p, "quality": None, "width": small[0], "height": small[1]})
+    stage_tag = resume.tag(entry["id"], p, "pass1", seed=seed, small=list(small), final=list(final))
+    ready = p.get("stage_latent") or resume.saved(p, "pass1", stage_tag)
+    if ready:
+        for k in ("5", "7", "7e", "8", "1s", "1b", "1a", "1c", "10", "11", "12", "13"):  # der erste Durchgang ist schon da
+            g.pop(k, None)
+        g["22"] = {"class_type": wf.LOAD_CHECKPOINT_NODE, "inputs": {"path": str(ready)}}
+        first: list[Any] = ["22", 0]
+    else:
+        g["20"] = {"class_type": "LatentUpscaleModelLoader", "inputs": {
+            "model_name": UPSCALER_FILE}}
+        g["21"] = {"class_type": "MiniMaxH3LatentUpscaleWithModel", "inputs": {
+            "model": ["20", 0], "samples": ["13", 0], "width": final[0], "height": final[1]}}
+        first = ["21", 0]
+        if path := resume.stage_path(p, "pass1"):
+            g["22"] = {"class_type": wf.CHECKPOINT_NODE, "inputs": {
+                "latent": first, "path": path, "tag": stage_tag, "label": "1/2"}}
+            first = ["22", 0]
+    g["15"]["inputs"]["samples"] = first
+    if p.get("draft"):
+        g["14"]["inputs"]["samples"] = first  # weich, aber in der Größe des fertigen Clips
+        for k in ("9",) if ready else ():
+            g.pop(k, None)
+        return g, seed
+    g["23"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
+        "model": ["1", 0], "lora_name": REFINER_FILE, "strength_model": tela.REFINE_WAYS[way]["strength"]}}
+    model = _sparse(g, _attention(g, ["23", 0], p, "24"), p, {}, node="25")
+    cond: dict[str, Any] = {"clip": ["2", 0], "vae": ["3", 0], "prompt": p["prompt"], "width": final[0], "height": final[1],
+                            "length": wf.normalize_frames(int(p.get("frames") or DEFAULT_FRAMES), WORKFLOW)}
+    for source, scaled, key in (("6", "26", "first_frame"), ("6e", "26e", "last_frame")):
+        if source in g:
+            g[scaled] = {"class_type": "ImageScale", "inputs": {
+                "image": [source, 0], "upscale_method": "lanczos", "width": final[0], "height": final[1], "crop": "center"}}
+            cond[key] = [scaled, 0]
+    g["27"] = {"class_type": "MiniMaxH3ImageToVideo", "inputs": cond}
+    g["28"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
+    g["29"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": REFINE_SIGMAS[way]}}
+    g["30"] = {"class_type": "BasicGuider", "inputs": {"model": model, "conditioning": ["27", 0]}}
+    g["31"] = {"class_type": "SamplerCustomAdvanced", "inputs": {
+        "noise": ["9", 0], "guider": ["30", 0], "sampler": ["28", 0], "sigmas": ["29", 0], "latent_image": first}}
+    g["14"]["inputs"]["samples"] = ["31", 0]
+    return g, seed
+
+
+def refine_loras(g: dict[str, Any], files: list[dict[str, Any]]) -> None:
+    """Zweiter Durchgang von „Bestes Bild“: dieselben LoRAs wie im ersten, aber ohne Turbo-LoRA. Der Refiner hat seine eigenen
+    Stufen (wie tela._lora_args). Nach loras.apply aufrufen, das alle an den gemeinsamen Lader hängt."""
+    from . import registry
+    keep = [lo for lo in files
+            if not ((registry.get_entry(lo["model_id"]) or {}).get("features") or {}).get("turbo")]
+    if "23" not in g or len(keep) == len(files):
+        return
+    model: list[Any] = ["1", 0]
+    for i, lo in enumerate(keep):
+        g[f"lora_23_{i}"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
+            "model": model, "lora_name": lo["file"], "strength_model": float(lo.get("strength", 1.0))}}
+        model = [f"lora_23_{i}", 0]
+    g["23"]["inputs"]["model"] = model
 
 
 # H3 Ripple (seit 1.9.4): der Prompt aus WepeNerds Vorlage, wörtlich (ripple_core.DEFAULT_PROMPT). Die Änderung kommt aus
@@ -1039,6 +1151,11 @@ RIPPLE_PROMPT = (
     "and all unedited content unchanged."
 )
 RIPPLE_STEPS = 6  # WepeNerds Vorlage: lcm, BasicScheduler simple, 6 Schritte, CFG 1, beide LoRAs mit Stärke 1
+
+
+def ripple_sparse(p: dict[str, Any]) -> str | None:
+    """Ripple rechnet sechs Schritte und ist mit sol-attn gemessen; spark-attn aus der Vorwahl wird hier dazu."""
+    return "sol-attn" if p.get("sparse_attention") == "spark-attn" else p.get("sparse_attention")
 
 
 def build_ripple(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int]:
@@ -1075,7 +1192,7 @@ def build_ripple(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, An
         "8": {"class_type": "WN_RippleApply", "inputs": {
             "clip": ["2", 0], "vae": ["3", 0], "ripple": ["20", 1], "prompt": RIPPLE_PROMPT}},
     }
-    model = _sparse(g, _attention(g, ["6", 0], p), p, {})
+    model = _sparse(g, _attention(g, ["6", 0], p), {**p, "sparse_attention": ripple_sparse(p)}, {})
     g["9"] = {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}}
     g["10"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "lcm"}}
     g["11"] = {"class_type": "BasicScheduler", "inputs": {
@@ -1123,7 +1240,7 @@ def build_ref(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any],
             vid = ["v2", 0]
         cond["ref_videos.ref_video_0"] = vid
     g["8"] = {"class_type": "MiniMaxH3ReferenceToVideo", "inputs": cond}
-    _tail(g, v, p, _sparse(g, _attention(g, _shift(g, ["1", 0], turbo), p), p, turbo, VEDA_PREDICTOR_REF),
+    _tail(g, v, p, _cache(g, _sparse(g, _attention(g, _shift(g, ["1", 0], turbo), p), p, turbo, VEDA_PREDICTOR_REF), p, turbo),
           p.get("scheduler") or turbo.get("scheduler") or REF_SCHEDULER)
     return g, v["seed"]
 

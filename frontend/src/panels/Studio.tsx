@@ -1704,6 +1704,8 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
       } else if (ctrl && (key === 'y' || (key === 'z' && e.shiftKey))) {
         e.preventDefault()
         redo()
+      } else if (ctrl && (key === 'c' || key === 'x') && window.getSelection()?.toString().trim()) {
+        return // markierter Text (Dateiname, Auflösung in den Eigenschaften): Den kopiert der Browser
       } else if (ctrl && key === 'c') {
         if (copy()) e.preventDefault()
       } else if (ctrl && key === 'x') {

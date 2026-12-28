@@ -26,7 +26,7 @@ $repo = (Resolve-Path (Join-Path $here "..\..")).Path
 $build = Join-Path $here "build"
 $stage = Join-Path $build "stage"
 $app = Join-Path $stage "app"
-$comfyTag = "v0.46.0"
+$comfyTag = "v0.50.0"
 if (-not $Addon) {
     $Addon = if ($env:NVAI_ADDON_DIR) { $env:NVAI_ADDON_DIR } else { Join-Path $repo "photocraft-addon\dist\addon" }
 }

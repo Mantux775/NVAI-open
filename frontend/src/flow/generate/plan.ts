@@ -87,7 +87,7 @@ export function finishPlan(job: Job, asset: Asset, model: ModelInfo, lora: Model
 }
 
 /** Ab dieser Kartengröße (GB) schlägt „Final“ die volle Länge vor; darunter gilt die gemessene Grenze final_max_frames
- *  (MiniMax H3 in 1080p auf 16 GB: 73 Bilder in 1090 s, 15,3 GB). Größere Karten sind nicht gemessen. */
+ *  (MiniMax H3 „Bestes Bild“ auf 16 GB: 243 Bilder am Stück in ComfyUI, 175 mit tela). Größere Karten sind nicht gemessen. */
 export const FINAL_FULL_LENGTH_GB = 23
 
 /** Finalformat im Seitenverhältnis des Entwurfs (seit 1.9.16; vorher wurde hochkant und quadratisch bei LTX-2.5 quer):

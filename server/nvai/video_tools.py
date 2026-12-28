@@ -600,6 +600,30 @@ def finish_audio(src: str, out: str, ceiling_db: float) -> dict[str, Any]:
             "peak_db": round(20 * float(np.log10(max(peak, 1e-9))), 2)}
 
 
+BAR_DARK = 26  # hellster Bildpunkt einer Zeile, die noch als Balken gilt (0 bis 255; das Rauschen der Kompression bleibt darunter)
+BAR_EDGE = 0.3  # so viel der Kante ist gleich hinter dem Balken heller: echte Balken 0,76 und 0,94, Motive vor schwarzem Grund höchstens 0,16
+
+
+def black_bars(grays: list[np.ndarray]) -> dict[str, int] | None:
+    """Schwarze Balken oben und unten bzw. links und rechts in Pixeln (seit 1.13.0): Zeilen, die in keinem der Bilder heller als
+    BAR_DARK werden, mindestens 3 % der Kante, auf beiden Seiten gleich breit und mit gerader Kante (BAR_EDGE). Ein dunkler Himmel
+    oder ein Motiv vor schwarzem Grund zählt so nicht (762 Bilder und Clips durchgesehen)."""
+    whole = np.maximum.reduce(grays)
+    bars: dict[str, int] = {}
+    for rows, names in ((whole, ("top", "bottom")), (whole.T, ("left", "right"))):
+        n = len(rows)
+        bright = np.flatnonzero(rows.max(axis=1) > BAR_DARK)
+        if not len(bright):
+            return None  # ganz schwarz
+        a, b, deep = int(bright[0]), int(n - 1 - bright[-1]), max(4, n // 100)
+        if min(a, b) < 0.03 * n or abs(a - b) > max(4, 0.01 * n):
+            continue
+        behind = (rows[a:a + deep], rows[n - b - deep:n - b])  # die ersten Zeilen im Bild
+        if all((part.max(axis=0) > BAR_DARK).mean() >= BAR_EDGE for part in behind):
+            bars.update(zip(names, (a, b)))
+    return bars or None
+
+
 def look(src: str, outdir: str, n: int, max_side: int) -> dict[str, Any]:
     """Ein Bild bzw. `n` Einzelbilder über ein Video verteilt (Anfang, Mitte, Ende) als JPEG mit höchstens `max_side`
     Pixeln an der langen Seite, für view_asset (MCP, seit 1.5.0): So sieht ein Agent die Ergebnisse selbst, auch über
@@ -621,7 +645,8 @@ def look(src: str, outdir: str, n: int, max_side: int) -> dict[str, Any]:
     if Path(src).suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"):
         with Image.open(src) as im:
             size = im.size
-            return {"width": size[0], "height": size[1], "frames": [{"path": save(im, "0.jpg"), "time": None}]}
+            return {"width": size[0], "height": size[1], "bars": black_bars([np.asarray(im.convert("L"))]),
+                    "frames": [{"path": save(im, "0.jpg"), "time": None}]}
     with av.open(src) as c:
         stream = c.streams.video[0]
         if stream.duration and stream.time_base:
@@ -631,6 +656,7 @@ def look(src: str, outdir: str, n: int, max_side: int) -> dict[str, Any]:
         n = max(1, min(6, int(n)))
         targets = [duration * (0.5 if n == 1 else 0.08 + 0.84 * i / (n - 1)) for i in range(n)]
         frames: list[dict[str, Any]] = []
+        grays: list[np.ndarray] = []
         width = height = 0
         zero = up.start(c)
         for i, t in enumerate(targets):
@@ -644,9 +670,12 @@ def look(src: str, outdir: str, n: int, max_side: int) -> dict[str, Any]:
                 continue
             pick = up.upright(pick)
             width, height = pick.width, pick.height
-            frames.append({"path": save(pick.to_image(), f"{i}.jpg"),
+            img = pick.to_image()
+            grays.append(np.asarray(img.convert("L")))
+            frames.append({"path": save(img, f"{i}.jpg"),
                            "time": round(float((pick.time or zero) - zero), 2)})
-    return {"width": width, "height": height, "duration": round(duration, 2), "frames": frames}
+    return {"width": width, "height": height, "duration": round(duration, 2), "bars": black_bars(grays) if grays else None,
+            "frames": frames}
 
 
 def finish_video(src: str, out: str, ceiling_db: float, min_lufs: float | None = None,

@@ -89,16 +89,16 @@ MODELS: list[dict[str, Any]] = [{
         "Meituan, MIT. Ein Startbild und eine Aufnahme ergeben ein Video, in dem die Person genau das sagt. Aus einer eigenen "
         "Aufnahme, einem Satz der Sprecherstimme oder einem Dialog aus dem Studio; die Sprache ist egal.\n\n"
         "Verglichen mit LTX-2.5 an derselben Szene und derselben Aufnahme (704 × 1280, 4,8 s): Zähne und Lippen bleiben klar, wo "
-        "LTX-2.5 sie verwischt, und der Mund bewegt sich fast wie der echte des Sprechers. Dafür dauert es rund sechsmal so lang, "
+        "LTX-2.5 sie verwischt, und der Mund bewegt sich fast wie der echte des Sprechers. Dafür dauert es je nach Karte sechs- bis zwölfmal so lang, "
         "und die Person blinzelt öfter als ein echter Mensch.\n\n"
         "Für alles ohne gesprochenen Satz ist LTX-2.5 die bessere Wahl: LongCat macht keinen eigenen Ton und braucht immer ein "
         "Startbild und eine Aufnahme."),
     "pros": ["Lippen und Zähne folgen der Aufnahme am genauesten", "Jede Sprache, eigene Stimme oder Sprecherstimme",
              "Bis 20 s am Stück", "Gewichte unter MIT"],
-    "cons": ["Langsam: 5 s in 720p rund 8,5 min auf einer RTX 4080 SUPER", "Braucht Startbild und Aufnahme",
+    "cons": ["Langsam: 5 s in 720p rund 8,5 min auf einer RTX 4080 SUPER, 20 min auf einer RTX 5060 Ti", "Braucht Startbild und Aufnahme",
              "Musik unter der Stimme stört die Lippen", "Blinzelt öfter als ein echter Mensch", "26,5 GB Download"],
     "features": {**FEATURES, "tested": (
-        "Gemessen auf einer RTX 4080 SUPER mit 32 GB (gemietet): 4,8 s in 704 × 1280 in 513 s, mit nur 16 GB davon in 519 s")},
+        "Gemessen auf einer RTX 4080 SUPER mit 32 GB (gemietet): 4,8 s in 704 × 1280 in 513 s, mit nur 16 GB davon in 519 s. RTX 5060 Ti mit 16 GB: 6 s in 1280 × 704 in 1203 s")},
 }]
 
 EN: dict[str, dict[str, Any]] = {MODEL: {
@@ -108,17 +108,17 @@ EN: dict[str, dict[str, Any]] = {MODEL: {
         "Meituan, MIT. A start image and a recording become a video in which the person says exactly that. From your own "
         "recording, a line of the narrator voice or a dialogue in the Studio; the language does not matter.\n\n"
         "Compared with LTX-2.5 on the same scene and the same recording (704 × 1280, 4.8 s): teeth and lips stay clear where "
-        "LTX-2.5 smears them, and the mouth moves almost like the real one of the speaker. It takes about six times as long, "
+        "LTX-2.5 smears them, and the mouth moves almost like the real one of the speaker. It takes six to twelve times as long, depending on the card, "
         "though, and the person blinks more often than a real one.\n\n"
         "For everything without a spoken line LTX-2.5 is the better choice: LongCat makes no sound of its own and always needs "
         "a start image and a recording."),
     "pros": ["Lips and teeth follow the recording most closely", "Any language, your own voice or the narrator voice",
              "Up to 20 s in one go", "Weights under MIT"],
-    "cons": ["Slow: 5 s at 720p take about 8.5 min on an RTX 4080 SUPER", "Needs a start image and a recording",
+    "cons": ["Slow: 5 s at 720p take about 8.5 min on an RTX 4080 SUPER, 20 min on an RTX 5060 Ti", "Needs a start image and a recording",
              "Music under the voice disturbs the lips", "Blinks more often than a real person", "26.5 GB download"],
     "license": _LICENSE_EN,
     "features": {"prompt_hint": PROMPT_HINT_EN, "tested": (
-        "Measured on a (rented) RTX 4080 SUPER with 32 GB: 4.8 s at 704 × 1280 in 513 s, with only 16 GB of it in 519 s")},
+        "Measured on a (rented) RTX 4080 SUPER with 32 GB: 4.8 s at 704 × 1280 in 513 s, with only 16 GB of it in 519 s. RTX 5060 Ti with 16 GB: 6 s at 1280 × 704 in 1203 s")},
 }}
 
 # Zitate in allen Schreibweisen: "…", “…”, „…“, «…», »…«

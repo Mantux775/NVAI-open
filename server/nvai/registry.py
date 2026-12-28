@@ -203,8 +203,9 @@ def file_relevant(f: dict[str, Any]) -> bool:
     """Gilt diese Datei auf diesem Rechner? "min_compute"/"max_compute" (seit 1.9.11 bzw. 1.9.12) beschränken eine
     optionale Datei auf NVIDIA in diesem Bereich der Rechenfähigkeit, "max_ram_gb"/"max_vram_gb" (1.9.12) auf Rechner
     mit höchstens so viel Arbeits- bzw. Grafikspeicher: etwa die NVFP4-Fassung von MiniMax für tela auf Blackwell (12.0)
-    und seine INT4-Fassung auf RTX 30/40 mit höchstens 32 GB Arbeitsspeicher (minimax.TELA_INT4_LIMITS). Wo sie nicht
-    gilt, lädt der Download sie nicht, sie fehlt nicht als Zusatzfunktion, und tela nimmt sie nicht."""
+    und seine INT4-Fassung auf RTX 30/40 mit höchstens 32 GB Arbeitsspeicher (minimax.TELA_INT4_LIMITS). "tela" (1.13.0): nur,
+    wenn MiniMax hier gerade mit tela rechnet. Wo sie nicht gilt, lädt der Download sie nicht, sie fehlt nicht als
+    Zusatzfunktion, und tela nimmt sie nicht."""
     lo, hi = f.get("min_compute"), f.get("max_compute")
     if lo or hi:
         cap = gpu.compute_cap()
@@ -220,6 +221,9 @@ def file_relevant(f: dict[str, Any]) -> bool:
         vram = (gpu.detect() or {}).get("vram_total_gb")
         if not vram or float(vram) > float(f["max_vram_gb"]):
             return False
+    if f.get("tela"):
+        from . import tela
+        return tela.active()
     return True
 
 
@@ -434,14 +438,21 @@ def _features_for(entry: dict[str, Any]) -> dict[str, Any]:
             feats["negative_prompt"] = "negative_prompt" not in fixed and cfg > 1.0
         if feats.get("min_compute"):
             _hardware_limits(feats)
+        if entry.get("family") == "ltx25" and feats.get("sparse_attention"):
+            from . import tela
+            if not tela.comfy_current():  # Spark kennt ComfyUI erst ab 0.50
+                feats["sparse_attention"] = []
         if entry.get("kind") == "lora" and entry.get("trained"):  # Vorgabe der Regler überall (seit 1.9.15)
             feats.setdefault("strength", loras.trained_strength(entry["trained"].get("settings")))
-        # MiniMax „Final“ (1080p) auf Karten unter 24 GB: mit tela bis 7,3 s am Stück statt 3 s mit ComfyUI. Gemessen mit
-        # der Startbild-Fassung; bei der Referenz-Fassung verlängern die Bilder die Folge, dort bleibt die alte Grenze
-        if (feats.get("draft_final") or {}).get("final_max_frames"):
+        # MiniMax „Final“ (1080p) auf Karten unter 24 GB: mit tela bis 7,3 s am Stück, mit ComfyUI ab 0.50 bis 10,1 s, davor 3 s.
+        # Gemessen mit der Startbild-Fassung; bei der Referenz-Fassung verlängern die Bilder die Folge, dort bleibt die alte Grenze
+        if (feats.get("draft_final") or {}).get("final_max_frames") and not feats.get("references"):
             from . import minimax, tela
-            if tela.handles(entry, "video") and not feats.get("references"):
-                feats["draft_final"] = feats["draft_final"] | {"final_max_frames": minimax.TELA_FINAL_FRAMES}
+            most = (minimax.TELA_FINAL_FRAMES if tela.handles(entry, "video")
+                    else minimax.COMFY_FINAL_FRAMES if tela.comfy_refines() else None)
+            if most:  # darüber: tela teilt in Fenster (das Bild kann springen), ComfyUI ist dort nicht gemessen
+                feats["draft_final"] = feats["draft_final"] | {
+                    "final_max_frames": most, "final_beyond": "jump" if tela.handles(entry, "video") else "unmeasured"}
         if "refine" in feats:
             _minimax_refine(entry, feats)
         # LTX in ComfyUI: Kompression des Startbilds wählbar (seit 1.9.2), Vorgabe workflows.LTX_IMG_COMPRESSION
@@ -499,11 +510,11 @@ def controlnet_for(entry: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def _minimax_refine(entry: dict[str, Any], feats: dict[str, Any]) -> None:
-    """„Bestes Bild“ von MiniMax H3 (seit 1.9.15): rechnet nur mit tela und nur mit beiden Zusatzdateien (oben in
-    features_for schon geprüft). Dann stehen seine Formate vorn, „Final“ nimmt es, und vorgewählt ist es, wenn der
-    Arbeitsspeicher reicht (im Lauf waren 30 bis 35 GB belegt)."""
+    """„Bestes Bild“ von MiniMax H3 (seit 1.9.15): rechnet mit tela oder ComfyUI ab 0.50 und nur mit beiden Zusatzdateien (oben
+    in features_for schon geprüft). Dann stehen seine Formate vorn, „Final“ nimmt es, und vorgewählt ist es, wenn der
+    Arbeitsspeicher reicht (im Lauf waren 30 bis 37 GB belegt)."""
     from . import minimax, tela
-    if not tela.handles(entry, "video"):
+    if not tela.refine_here(entry):
         feats["refine"] = False
         feats["missing"] = {k: v for k, v in (feats.get("missing") or {}).items() if k != "refine"}
     if not feats["refine"]:

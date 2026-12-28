@@ -457,6 +457,7 @@ def _minimax_state(s: dict[str, Any]) -> dict[str, Any] | None:
         return None
     choice = s.get("minimax_engine") if s.get("minimax_engine") in tela.ENGINES else "auto"
     return {"choice": choice, "choices": list(tela.ENGINES), "effective": "tela" if tela.active() else "comfyui",
+            "auto": "comfyui" if tela.prefers_comfy() else "tela",
             "installed": installed("tela") and current("tela"), "version": tela.VERSION, "license": tela.LICENSE,
             "download_mb": round(sum(f[2] for f in PACKAGES["tela"]["files"]) / 1e6),
             "nvfp4": _nvfp4_state(), "int4": _int4_state()}

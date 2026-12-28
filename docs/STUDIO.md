@@ -383,8 +383,8 @@ Then assign the character in the scenes:
   the line's length). Conform does not lay the line on the voice track a second time.
 
   For the most exact lips and teeth, "Use LongCat" below it switches the scene to
-  [LongCat-Video-Avatar](MODELS.md#longcat-video-avatar-16-someone-speaks-your-recording); it takes about six times as long. The
-  scene needs no text then: the model lets the person speak the line.
+  [LongCat-Video-Avatar](MODELS.md#longcat-video-avatar-16-someone-speaks-your-recording); it takes six to twelve times
+  as long, depending on the card. The scene needs no text then: the model lets the person speak the line.
 
 ![A video scene that speaks: the character in the picture and the voice line as its sound](images/studio-character-scene.jpg)
 

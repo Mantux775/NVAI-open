@@ -152,7 +152,7 @@ eine RX 5700 XT oder Vega 64 etwa doppelt so lange (geschätzt).
    empfohlen und vorgewählt sind, ihre Fähigkeiten, die Aufrufe von stable-diffusion.cpp, dass Restaurieren und
    „Gesicht nachrechnen“ diese Modelle nie nehmen, und die Meldung, wenn die Vulkan-Engine fehlt.
 6. **Startschalter aus #5:** sechs Kartenlagen (eine und zwei Radeons, ohne HIP-Nummer, CPU-Betrieb, NVIDIA,
-   Simulation); ComfyUI 0.46.0 nimmt `--disable-pinned-memory` an.
+   Simulation); ComfyUI 0.50.0 nimmt `--disable-pinned-memory` an.
 
 </details>
 

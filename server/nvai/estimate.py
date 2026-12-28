@@ -82,14 +82,19 @@ _MINIMAX_GUIDE = 2.49
 # MiniMax H3 „Bestes Bild“ (seit 1.9.15, zwei Durchgänge mit tela, beide INT8): 5,17 s in 1920 × 1056 in 395 s; ein
 # Durchgang wüchse aus 306 s in 1344 × 768 linear auf 601 s (gemessen sogar 752 s)
 _REFINE = 0.657
-# „Finalisieren“: nur der zweite Durchgang mit den vollen Stufen (228 s) und die Lippen (31 s), je 5,17 s in 2,03 MP
+# in ComfyUI 0.50 (seit 1.13.0) 386 s; ein Durchgang wüchse dort aus 259 s linear auf 509 s
+_REFINE_COMFY = 0.758
+# „Finalisieren“: nur der zweite Durchgang mit den vollen Stufen und die Lippen, je 5,17 s in 2,03 MP: mit tela 228 und 34 s,
+# in ComfyUI 0.50 247 und 38 s
 FINALIZE_S, FINALIZE_LIPS_S = 228.0, 34.0
+_FINALIZE_COMFY = (247.0, 38.0)
 _EXTEND = 1.15           # die letzte Sekunde läuft als Vorlage mit, nicht gemessen
 # Entwurf und Final (seit 1.10.0, drafts.py), als Anteil am ganzen Clip auf direktem Weg: die erste Stufe samt Dekodieren im
 # kleinen Format, und der Rest ab ihrem Latent
-# gemessen: DFR 84 und 232 von 240 s, Standard 59 und 145 von 174 s, MiniMax „Bestes Bild“ 303 und 161 von 418 s
-_DRAFT_PART = {"dfr": 0.35, "standard": 0.34, "refine": 0.72}
-_FROM_DRAFT = {"dfr": 0.97, "standard": 0.83, "refine": 0.39}
+# gemessen: DFR 84 und 232 von 240 s, Standard 59 und 145 von 174 s, MiniMax „Bestes Bild“ mit tela 303 und 161 von 418 s,
+# in ComfyUI 0.50 246 und 191 von 386 s
+_DRAFT_PART = {"dfr": 0.35, "standard": 0.34, "refine": 0.72, "refine_comfy": 0.64}
+_FROM_DRAFT = {"dfr": 0.97, "standard": 0.83, "refine": 0.39, "refine_comfy": 0.5}
 # Passt der Clip nicht mehr in den Grafikspeicher (registry.ltx_mp_frames), weicht Windows in den Arbeitsspeicher aus: vor
 # 1.10.0 brauchten 6 s in 1080p mit DFR rund 1200 s statt der linear geschätzten 394 s
 _SPILL = 3.0
@@ -163,21 +168,31 @@ def _spills(p: dict[str, Any], entry: dict[str, Any], prof: dict[str, Any]) -> b
 
 def comfy_way(entry: dict[str, Any], p: dict[str, Any]) -> str:
     """Rechenweg in ComfyUI. LTX-2.5 mit DFR oder Layout rechnet seit 1.10.0 in 1080p bis dreimal so schnell
-    (comfy.share_ltx_times): Läufe davor zählen für die Schätzung nicht mehr (jobs._note_engine)."""
+    (comfy.share_ltx_times): Läufe davor zählen für die Schätzung nicht mehr (jobs._note_engine). MiniMax H3 ebenso seit
+    ComfyUI 0.50: mit Spark und Schritt-Cache nur noch gut die halbe Zeit."""
+    if entry.get("family") in hardware.MINIMAX_FAMILIES and registry.features_for(entry).get("step_cache") \
+            and p.get("step_cache") is not False:
+        from . import tela
+        return "comfyui-3" if tela.comfy_current() else "comfyui"
     guided = p.get("quality") == "dfr" or p.get("guide_asset_id")
     return "comfyui-2" if entry.get("family") == "ltx25" and guided else "comfyui"
 
 
-def _video_factor(p: dict[str, Any]) -> tuple[float, bool]:
+def _video_factor(p: dict[str, Any], entry: dict[str, Any] | None = None) -> tuple[float, bool]:
     """Faktor des Wegs gegenüber Standard und ob er nur grob geschätzt ist."""
     f, rough = 1.0, False
+    way = p.get("quality") if p.get("quality") in ("dfr", "refine") else "standard"
     if (p.get("quality") or "standard") == "dfr":
         f *= _DFR
         work = _mp(p) * float(p.get("frames") or 0)
         if work > _DFR_REF_MP_FRAMES and not p.get("draft"):
             f *= 0.45 + 0.55 * work / _DFR_REF_MP_FRAMES
     if p.get("quality") == "refine":
-        f *= _REFINE
+        from . import tela
+        if entry is None or tela.handles(entry, "video", p):
+            f *= _REFINE
+        else:
+            f, way = f * _REFINE_COMFY, "refine_comfy"
     if p.get("end_image_asset_id") or p.get("loop"):
         f *= _ENDS
     if p.get("temporal_upscale"):
@@ -192,7 +207,6 @@ def _video_factor(p: dict[str, Any]) -> tuple[float, bool]:
         f, rough = f * _LAYOUT, True
     if p.get("extend_asset_id"):
         f, rough = f * _EXTEND, True
-    way = p.get("quality") if p.get("quality") in _DRAFT_PART else "standard"
     if p.get("draft"):
         f *= _DRAFT_PART[way]
     elif p.get("draft_asset_id"):
@@ -303,7 +317,7 @@ def _units(kind: str, p: dict[str, Any], entry: dict[str, Any] | None = None) ->
     if kind == "txt2video":
         mp = _mp(p) or 0.9
         secs = longcat.work_seconds(p.get("frames") or 121) if p.get("model_id") == longcat.MODEL else _clip_seconds(p)
-        return secs * mp * _video_factor(p)[0]
+        return secs * mp * _video_factor(p, entry)[0]
     if kind == "txt2audio":
         return float(p.get("seconds") or 10.0)
     if kind == "tts":
@@ -429,7 +443,7 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
         seconds *= _image_work(p, entry, size.get("mp", 1.0))
     elif kind == "txt2video":
         scale = (_mp(p) or size.get("mp", 1.0)) / size.get("mp", 1.0)
-        f, rough = _video_factor(p)
+        f, rough = _video_factor(p, entry)
         secs = longcat.work_seconds(p.get("frames") or 121) if entry.get("family") == longcat.FAMILY else _clip_seconds(p)
         seconds *= secs / size.get("secs", 5.0) * scale * f
         rough = rough or (entry.get("family") in hardware.ROUGH_REF and not dev)
@@ -610,7 +624,10 @@ def _video_finalize(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> 
     mpf = float(meta.get("width") or 1920) * float(meta.get("height") or 1056) * float(meta.get("frames") or 124)
     scale = mpf / (1920 * 1056 * 124)
     speed = prof.get("speed")
-    secs = FINALIZE_S * scale / float(speed or 1.0) + (FINALIZE_LIPS_S * scale if p.get("lips", True) else 0.0)
+    from . import minimax, tela
+    entry = registry.get_entry(minimax.MODEL_ID)
+    pass2, lips = (FINALIZE_S, FINALIZE_LIPS_S) if entry is None or tela.handles(entry, "video") else _FINALIZE_COMFY
+    secs = pass2 * scale / float(speed or 1.0) + (lips * scale if p.get("lips", True) else 0.0)
     return {"seconds": round(secs, 1), "source": "estimate" if speed and not prof.get("assumed") else "rough",
             "runs": 0, "cold": {},
             "model_id": (asset.model_id if asset is not None else None)}

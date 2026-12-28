@@ -3,7 +3,7 @@ usen in der nvai integrieren, was die möglichst beste quallität auf vorhandene
 Zeit“): je Aufgabe die gemessenen Wege in der Reihenfolge der Qualität, mit Einstellungen, Grenzen und Fallen.
 
 `pick` wählt daraus den besten Weg, der auf dieser Karte geht: Modellfamilie vorhanden oder ladbar, Lizenz bestätigt,
-Rechenweg verfügbar (tela nur auf NVIDIA RTX 30/40/50). Größe, Länge und Qualität kommen aus der Vorwahl des Modells für
+Rechenweg verfügbar (MiniMax nur auf NVIDIA RTX 30/40/50). Größe, Länge und Qualität kommen aus der Vorwahl des Modells für
 diese Karte (features.recommended, seit 1.9.16; vorher nannte sie auch einer Radeon 1080p mit DFR). Die Zeit für genau
 diesen Aufruf liefert danach estimate.one, damit sie auf jeder Karte stimmt. Alle Texte hier sind gemessen (notizen/,
 docs/SETTINGS.md, docs/MINIMAX_QUALITY.md); was ungemessen ist, sagt der Text. Die Ausgabe geht an Agenten, darum
@@ -15,7 +15,7 @@ from typing import Any
 
 # path: family (Modellfamilie im Katalog), kind, tool (MCP-Werkzeug), params (Vorschlag für den Aufruf), settings, measured
 # (Bezug RTX 5060 Ti 16 GB), limits; needs_license (Lizenz des Modells muss bestätigt sein), nvidia (nur RTX 30/40/50,
-# Rechenweg tela); vulkan (seit 1.9.16: Weg für Karten ohne CUDA und ROCm; wo es das Modell nicht gibt, fällt er weg, und
+# mit ComfyUI ab 0.50 oder tela); vulkan (seit 1.9.16: Weg für Karten ohne CUDA und ROCm; wo es das Modell nicht gibt, fällt er weg, und
 # vorn steht er nur, wenn es auf der Karte empfohlen ist).
 _VK_LTX = {"family": "ltx25_gguf", "vulkan": True, "kind": "video", "tool": "generate_video",
            "params": {"width": 832, "height": 480, "seconds": 2},
@@ -60,20 +60,21 @@ TASKS: dict[str, dict[str, Any]] = {
             {"family": "minimax_h3", "kind": "video", "tool": "generate_video", "needs_license": True, "nvidia": True,
              "params": {"width": 1344, "height": 768, "seconds": 5},
              "refine": {"params": {"width": 1920, "height": 1056, "seconds": 5, "quality": "refine"},
-                        "measured": "RTX 5060 Ti 16 GB, 5.2 s: two passes at 1920 x 1056 in 6:35 min (one pass at 1344 x 768 "
-                                    "4:26 min with NVFP4, 5:06 min with INT8). To choose between takes first: draft=True "
-                                    "5:00 min, then finalize_video 2:40 min for exactly this clip. finalize_video on a finished take "
-                                    "about 4:20 min. Skin, beard, teeth and fabric clearly finer than in one pass."},
-             "settings": "Keep the preselection: tela (Auto), quality='refine' where features.refine is true (two passes "
-                         "with NVIDIA's refiner), Spark + LiteCa, 20 steps, CFG 1. The prompt decides the quality: write MiniMax's three fields yourself, first the "
+                        "measured": "RTX 5060 Ti 16 GB, 5.2 s: two passes at 1920 x 1056 in 6:26 min (ComfyUI 0.50) or 6:35 min "
+                                    "(tela); one pass at that size 11:22 min. To choose between takes first: draft=True "
+                                    "4:10 min, then finalize_video 3:15 min for exactly this clip. finalize_video on a finished take "
+                                    "about 4:45 min. Skin, beard, teeth and fabric clearly finer than in one pass."},
+             "settings": "Keep the preselection: engine Auto, quality='refine' where features.refine is true (two passes "
+                         "with NVIDIA's refiner), Spark + step cache, 20 steps, CFG 1. The prompt decides the quality: write MiniMax's three fields yourself, first the "
                          "start image as it is, then the action in time order, then the camera (guide('minimax')), or let "
                          "expand_prompt(target='minimax', reference_asset_ids=[start image]) do it. "
                          "Frame the face at about 200 px wide or more (medium close-up or closer).",
-             "measured": "RTX 5060 Ti 16 GB, 5.2 s at 1344 x 768: 4:26 min (NVFP4), 5:06 min (INT8), 8:52 min in ComfyUI. "
+             "measured": "RTX 5060 Ti 16 GB, 5.2 s at 1344 x 768: 4:26 min (NVFP4), 5:06 min (INT8), 4:19 min in ComfyUI. "
                          "With the two extra files of quality='refine' (features.missing.refine, 4.5 GB) sharper at 1080p "
-                         "in 6:35 min: offer the download.",
-             "limits": "quality='refine' is measured up to 5.2 s. One take on 16 GB up to 13.7 s at 768p; longer clips run "
-                       "in windows and the picture jumps at the borders."},
+                         "in about 6:30 min: offer the download.",
+             "limits": "quality='refine' on 16 GB: one take up to 10.1 s in ComfyUI (13:39 min), 7.3 s with tela "
+                       "(features.draft_final.final_max_frames); with tela longer clips run in windows and the picture jumps at the "
+                       "borders. One pass at 768p up to 13.7 s."},
             {"family": "ltx25", "kind": "video", "tool": "generate_video",
              "params": {"width": 1920, "height": 1088, "seconds": 5, "quality": "dfr"},
              "settings": "LTX-2.5 with sound at the preselected size and quality (NVIDIA from 10 GB: 1920 x 1088 with DFR; "
@@ -102,8 +103,8 @@ TASKS: dict[str, dict[str, Any]] = {
                          "clip gets the recording's length. Prompt: who speaks, posture, gaze, hands, fixed camera; never the "
                          "spoken words (they came out as subtitles). Leave steps and CFG open.",
              "measured": "One real recording at 704 x 1280, compared with the filmed mouth of the person who spoke it: "
-                         "correlation 0.94, LTX-2.5 0.81 to 0.86. 4.8 s in about 9 min on an RTX 4080 SUPER, the same with "
-                         "only 16 GB in use.",
+                         "correlation 0.94, LTX-2.5 0.81 to 0.86. 4.8 s in about 9 min on an RTX 4080 SUPER, 6 s at "
+                         "1280 x 704 in about 20 min on an RTX 5060 Ti 16 GB.",
              "limits": "Blinks more often than a person does. No sound of its own: the recording is the sound. Downloads "
                        "26.5 GB."},
             {"family": "ltx25", "kind": "video", "tool": "generate_video",
@@ -137,7 +138,7 @@ TASKS: dict[str, dict[str, Any]] = {
             {"family": "minimax_h3", "kind": "video", "tool": "generate_video", "needs_license": True, "nvidia": True,
              "params": {"width": 1344, "height": 768, "seconds": 5},
              "refine": {"params": {"width": 1920, "height": 1056, "seconds": 5, "quality": "refine"},
-                        "measured": "RTX 5060 Ti 16 GB, 5.2 s at 1920 x 1056 in two passes in 6:35 min."},
+                        "measured": "RTX 5060 Ti 16 GB, 5.2 s at 1920 x 1056 in two passes in about 6:30 min."},
              "settings": "Only for calm shots with large faces; describe the start image first, name only what it shows "
                          "completely and fix the camera (guide('minimax')).",
              "measured": "RTX 5060 Ti 16 GB, 5.2 s at 1344 x 768 in 4:26 min (NVFP4).",
@@ -180,14 +181,14 @@ TASKS: dict[str, dict[str, Any]] = {
              "limits": ""},
             {"family": "minimax_h3", "kind": "video", "tool": "generate_video", "needs_license": True, "nvidia": True,
              "params": {"width": 1344, "height": 768, "seconds": 10},
-             "settings": "One pass up to 13.7 s at 1344 x 768 (16 GB); calm shots only.",
-             "measured": "10 s at 1344 x 768 in one pass in 11:16 min (tela NVFP4); 10 s at 1080p ran in two windows "
-                         "and jumped at 5.9 s.",
-             "limits": "Beyond the one-pass length the picture jumps at the window borders."},
+             "settings": "quality='refine' up to 10.1 s in ComfyUI, or one pass up to 13.7 s at 1344 x 768 (16 GB); calm shots only.",
+             "measured": "10.1 s in one take on an RTX 5060 Ti: 1920 x 1056 with quality='refine' in 13:39 min (ComfyUI 0.50); "
+                         "1344 x 768 in one pass in 11:16 min (tela). With tela 10 s at 1080p ran in two windows and jumped at 5.9 s.",
+             "limits": "Beyond the one-take length tela computes in windows, and the picture jumps at the borders."},
             {**_VK_LTX, "settings": "Several clips cut together: the Vulkan engine has no chain (no frames carried over), so "
                                     "change the framing at every cut."},
         ],
-        "avoid": ["one long MiniMax take at 1080p in one pass on 16 GB (window jump from 5.9 s)"],
+        "avoid": ["a MiniMax take at 1080p beyond features.draft_final.final_max_frames on 16 GB (jumps)"],
         "guide": "studio",
     },
     "image_final": {
@@ -416,7 +417,7 @@ def pick(task: str, models: list[dict[str, Any]], device: dict[str, Any]) -> dic
             blocked = (note if "not compute" in note.lower() else f"does not compute on this card: {note}") if note else (
                 "does not compute on this card" if rows else "no model of this family in the catalog")
         elif path.get("nvidia") and not tela:
-            blocked = "needs an NVIDIA RTX 30/40/50 for the measured engine (tela)"
+            blocked = "needs an NVIDIA RTX 30/40/50 for the measured engines (tela, ComfyUI)"
         elif path.get("needs_license") and not model.get("license_confirmed"):
             blocked = "its license is not confirmed (only the user can confirm it under Models)"
         elif (path.get("vulkan") or path.get("recommended_only")) and not model.get("recommended"):
