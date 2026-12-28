@@ -10,7 +10,7 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a>&nbsp;<a href="docs/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="16" alt="18" title="18 tutorials"></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.13.0 is here, for Windows and Mac:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. New: 10 seconds in one piece with MiniMax H3 on a card with 16 GB, and a switch that gets 1080p clips from LTX-2.5 done sooner ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.13.0)).
+**Version 1.13.0 is here, for Windows and Mac:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. **ComfyUI 0.50 is a huge step:** MiniMax H3 takes **43% less time** than in ComfyUI 0.46 and makes much longer clips, **10 seconds in one piece** on a card with 16 GB. LTX-2.5 with Spark takes **up to 13% less time** in 1080p, and LongCat gets Spark in the next version: **over 40% less** (my times on an RTX 5060 Ti, [release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.13.0)).
 
 ## Download
 
@@ -767,7 +767,7 @@ Es rechnet dein eigener Computer, und dabei bleibt es auch. Manchmal wird ein Pr
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.13.0 für Windows und Mac ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.13.0)).
+Dezember 2026: NVAI-open 1.13.0 für Windows und Mac ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.13.0)). **ComfyUI 0.50 ist ein Riesenschritt:** MiniMax H3 braucht **43 % weniger Zeit** als mit ComfyUI 0.46 und macht viel längere Clips, **10 Sekunden am Stück** auf einer Karte mit 16 GB. LTX-2.5 mit Spark braucht in 1080p **bis zu 13 % weniger Zeit**, und LongCat bekommt Spark in der nächsten Version: **über 40 % weniger** (meine Zeiten auf einer RTX 5060 Ti).
 
 - **10 Sekunden am Stück** (1.13.0): Ruhige Nahaufnahmen von MiniMax H3 laufen bis zu 10 Sekunden in 1080p, ohne Schnitt oder Sprung. Eine RTX 5060 Ti braucht unter 14 Minuten. [So geht’s](docs/de/MINIMAX_QUALITAET.md#bestes-bild-startbild-und-zwei-durchgänge)
 - **1080p mit LTX-2.5 in weniger Zeit** (1.13.0): Mit „Spark“ in „Generieren“ dauern 5 Sekunden in bester Qualität 3:37 statt 4:09 Minuten, ab RTX 30. [Einstellungen](docs/de/EINSTELLUNGEN.md#video)
