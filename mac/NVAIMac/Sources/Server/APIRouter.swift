@@ -156,7 +156,7 @@ enum APIRouter {
                 // Wie unter Windows `target`; der Mac kennt Bild und (seit 0.4.8) Video. Mit gewähltem Server alle Ziele, dort
                 // geschrieben (seit 1.12.1).
                 let raw = req.json?["target"]?.stringValue ?? "image"
-                if let server = RemoteStore.shared.active, server.ready, raw != "translate" {
+                if let server = RemoteStore.shared.active, server.usable, raw != "translate" {
                     let refs = (req.json?["reference_asset_ids"]?.arrayValue ?? []).compactMap(\.stringValue)
                     for id in refs where await AssetStore.shared.get(id) == nil { throw APIError(404, t("Referenzbild nicht gefunden: \(id)", "Reference image not found: \(id)")) }
                     let w = req.json?["width"]?.intValue, h = req.json?["height"]?.intValue
@@ -421,7 +421,7 @@ enum APIRouter {
         let video = kind == nil || kind == "video" ? VideoCatalog.models.map(\.info) : []
         let here = images + loras + audio + speech + video + HelperModel.allCases.filter { kind == nil || $0.kind == kind }.map(\.info)
         // Rechnet gerade ein Server, stehen seine geladenen Modelle dabei, mit `remote` (seit 1.12.0)
-        guard let server = RemoteStore.shared.active, server.ready else { return here }
+        guard let server = RemoteStore.shared.active, server.usable else { return here }
         return here + RemoteRoutes.models(server.id).filter { ($0["installed"] as? Bool ?? false) && (kind == nil || $0["kind"] as? String == kind) }
     }
 
@@ -431,7 +431,7 @@ enum APIRouter {
             let server = req.json?["server_id"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
             if server != nil || (!RemoteWhere.isLocal(id) && HelperModel.find(id) == nil), let model = RemoteKit.shared?.model(id) {
                 let where_ = try server ?? RemoteWhere.anywhere("„\(model.name)“")
-                guard try RemoteStore.shared.get(where_).ready else {
+                guard try RemoteStore.shared.get(where_).usable else {
                     throw APIError(409, t("Der Server ist noch nicht eingerichtet.", "The server is not set up yet."))
                 }
                 return .json(await JobQueue.shared.submitRemoteDownload(server: where_, model: model).json)

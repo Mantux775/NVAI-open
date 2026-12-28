@@ -12,7 +12,7 @@ enum RemoteWhere {
     /// Angemeldete, eingerichtete Server, der gewählte zuerst
     static var ready: [RemoteServer] {
         let active = RemoteStore.shared.active?.id
-        return RemoteStore.shared.servers.filter(\.ready).sorted { a, _ in a.id == active }
+        return RemoteStore.shared.servers.filter(\.usable).sorted { a, _ in a.id == active }
     }
 
     /// nil = auf diesem Mac. `pick` sucht das Modell, wenn der Aufruf keins nennt.
@@ -28,7 +28,7 @@ enum RemoteWhere {
             throw APIError(409, t("„\(m.name)“ liegt noch nicht auf \(s.name). Lade es unter „Modelle“ → „Remote-GPU“ → „Modelle und Speicher“.",
                                   "“\(m.name)” is not on \(s.name) yet. Download it under “Models” → “Remote GPU” → “Models and storage”."))
         }
-        guard let s = RemoteStore.shared.active, s.ready, let id = pick(s.id) else { return nil }
+        guard let s = RemoteStore.shared.active, s.usable, let id = pick(s.id) else { return nil }
         return Place(server: s.id, model: id)
     }
 

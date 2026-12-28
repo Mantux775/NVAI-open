@@ -10,14 +10,14 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a>&nbsp;<a href="docs/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="16" alt="18" title="18 tutorials"></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#video">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.13.0 is here for Windows:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. New: 10 seconds in one piece with MiniMax H3 on a card with 16 GB, and a switch that gets 1080p clips from LTX-2.5 done sooner ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.13.0)).
+**Version 1.13.0 is here, for Windows and Mac:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. New: 10 seconds in one piece with MiniMax H3 on a card with 16 GB, and a switch that gets 1080p clips from LTX-2.5 done sooner ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.13.0)).
 
 ## Download
 
 | | |
 |---|---|
 | Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.13.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.13.0/NVAI-open-Setup-1.13.0.exe) |
-| macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.12.4.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.12.4/NVAI-open-1.12.4.dmg) |
+| macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.13.0.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.13.0/NVAI-open-1.13.0.dmg) |
 
 ### New here? The [tutorials](docs/tutorials/README.md) show you every step, with short videos and many pictures.
 
@@ -177,7 +177,7 @@ Your own computer does the work, and that stays the default. But sometimes a pro
 
 ## What's new
 
-December 2026: NVAI-open 1.13.0 for Windows, 1.12.4 for the Mac ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.13.0))
+December 2026: NVAI-open 1.13.0 for Windows and Mac ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.13.0))
 
 - **10 seconds in one piece** (1.13.0): a calm close-up from MiniMax H3 runs up to 10 seconds in 1080p, without a cut and without a jump. An RTX 5060 Ti takes under 14 minutes. [How it works](docs/MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes)
 - **1080p with LTX-2.5 in less time** (1.13.0): with "Spark" switched on in Generate, 5 seconds in the best quality take 3:37 instead of 4:09 minutes, on RTX 30 and newer. [Settings](docs/SETTINGS.md#video)
@@ -767,7 +767,7 @@ Es rechnet dein eigener Computer, und dabei bleibt es auch. Manchmal wird ein Pr
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.13.0 für Windows, 1.12.4 für den Mac ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.13.0)).
+Dezember 2026: NVAI-open 1.13.0 für Windows und Mac ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.13.0)).
 
 - **10 Sekunden am Stück** (1.13.0): Ruhige Nahaufnahmen von MiniMax H3 laufen bis zu 10 Sekunden in 1080p, ohne Schnitt oder Sprung. Eine RTX 5060 Ti braucht unter 14 Minuten. [So geht’s](docs/de/MINIMAX_QUALITAET.md#bestes-bild-startbild-und-zwei-durchgänge)
 - **1080p mit LTX-2.5 in weniger Zeit** (1.13.0): Mit „Spark“ in „Generieren“ dauern 5 Sekunden in bester Qualität 3:37 statt 4:09 Minuten, ab RTX 30. [Einstellungen](docs/de/EINSTELLUNGEN.md#video)

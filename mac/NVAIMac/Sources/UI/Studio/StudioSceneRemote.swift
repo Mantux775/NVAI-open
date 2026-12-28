@@ -492,6 +492,12 @@ struct SceneServerFine: View {
             Toggle(t("Schnell dekodieren (etwas kontrastreicher)", "Fast decoding (a little more contrasty)"),
                    isOn: Binding(get: { s.params.truthy("fast_decode") }, set: { set(["fast_decode": $0 ? .bool(true) : .null]) }))
         }
+        if RemoteDraft.knowsSpark(f) {
+            Toggle(t("Schneller rechnen mit Spark", "Faster with Spark"),
+                   isOn: Binding(get: { s.params["sparse_attention"]?.stringValue == "spark-attn" }, set: { set(["sparse_attention": $0 ? .string("spark-attn") : .null]) }))
+                .help(t("Rechnet in der zweiten Stufe nur die wichtigsten Teile der Attention. Gemessen auf einer RTX 5060 Ti in 1080p, 5 s: 3:37 statt 4:09 min in bester Qualität, das Bild gleichwertig (eine Szene). Bei Endbild und Schleife ohne Wirkung.",
+                      "Computes only the most important parts of the attention in the second stage. Measured on an RTX 5060 Ti at 1080p, 5 s: 3:37 instead of 4:09 min in the best quality, with an equivalent picture (one scene). No effect with an end image or a loop."))
+        }
         if let base = f["img_compression"]?.doubleValue, s.params.truthy("image_asset_id") {
             NumSlider(label: t("Startbild-Kompression", "Start image compression"), value: s.params["img_compression"]?.doubleValue ?? base,
                       range: 0...100, step: 1, reset: base) { v in set(["img_compression": v == base ? .null : .int(Int(v.rounded()))]) }

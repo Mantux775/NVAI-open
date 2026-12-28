@@ -254,7 +254,7 @@ enum StudioReframe {
     /// Wo geschärft wird: auf der gewählten Remote-GPU, wenn sie läuft und SeedVR2 dort liegt, sonst auf diesem Mac. Angehalten wird sie
     /// nur gestartet, wenn SeedVR2 hier fehlt.
     static func sharpener() -> Place? {
-        let there = RemoteStore.shared.active.flatMap { a in a.ready && RemoteModels.shared.ready(a.id).contains { $0.kind == "upscale" } ? a.id : nil }
+        let there = RemoteStore.shared.active.flatMap { a in a.usable && RemoteModels.shared.ready(a.id).contains { $0.kind == "upscale" } ? a.id : nil }
         if let there, RemoteSnapshot.shared.isConnected(there) || !HelperModel.sharpen.installed { return .server(there) }
         return HelperModel.sharpen.installed ? .mac : nil
     }

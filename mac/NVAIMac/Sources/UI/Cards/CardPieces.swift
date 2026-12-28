@@ -373,7 +373,7 @@ enum CardReader {
     struct Read { var text: String; var facts: [String: JSONValue] }
 
     private static var server: String? {
-        guard let s = RemoteCenter.shared.active?.server, s.ready else { return nil }
+        guard let s = RemoteCenter.shared.active?.server, s.usable else { return nil }
         return RemoteModels.shared.ready(s.id).contains { $0.family == "flux3" } ? s.id : nil
     }
     static var ready: Bool { server != nil }

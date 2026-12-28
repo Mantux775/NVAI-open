@@ -126,7 +126,7 @@ struct GenerateView: View {
 
     /// Rechnet diese Aufgabe auf der Remote-GPU? Sprache immer hier, Ton nur dort, wenn dieser Mac kein Tonmodell hat
     private var there: (server: RemoteServer, mode: MakerMode)? {
-        guard let s = center.active?.server, s.ready else { return nil }
+        guard let s = center.active?.server, s.usable else { return nil }
         let mode: MakerMode
         switch formMode {
         case .generate: mode = .image
@@ -158,7 +158,7 @@ struct GenerateView: View {
     /// Referenzbilder, die „Bild erzeugen“ gerade nimmt, hier oder auf dem Server
     private var referenceLimit: Int {
         let most: Int
-        if let s = center.active?.server, s.ready, !remote.here.contains(.image) {
+        if let s = center.active?.server, s.usable, !remote.here.contains(.image) {
             most = remote.model(.image, on: s.id, state.flowModels)?.features["references"]?.intValue ?? 0
         } else {
             most = maxReferences
@@ -363,7 +363,7 @@ struct GenerateView: View {
 
     /// „Rechnet auf“: dieser Mac oder ein eingerichteter Server; „Dieser Mac“ gilt nur für diese Aufgabe
     @ViewBuilder private var whereRow: some View {
-        let ready = center.rows.filter(\.server.ready)
+        let ready = center.rows.filter(\.server.usable)
         // Klang nur, wenn auf einem der Server ein Modell dafür liegt
         let sound = formMode == .audio && ready.contains { r in !remote.models(.sound, on: r.id, state.flowModels).isEmpty }
         if !ready.isEmpty, let mode: MakerMode = formMode == .generate ? .image : formMode == .video ? .video : formMode == .restore ? .restore : sound ? .sound : nil {
@@ -1766,7 +1766,7 @@ struct GenerateView: View {
 
     /// Der gewählte Server mit seinen Modellen für Video und Bearbeiten
     private var nextServer: (server: RemoteServer, video: FlowModel?, edit: FlowModel?)? {
-        guard let s = center.active?.server, s.ready else { return nil }
+        guard let s = center.active?.server, s.usable else { return nil }
         return (s, remote.model(.video, on: s.id, state.flowModels), remote.model(.restore, on: s.id, state.flowModels))
     }
 
@@ -1775,7 +1775,7 @@ struct GenerateView: View {
         if let r = job.remote {  // dieselben Angaben noch einmal, dort wo das Ergebnis entstand
             out["variants"] = nil
             out["final"] = nil
-            let s = RemoteStore.shared.servers.first { $0.id == r.server && $0.ready }
+            let s = RemoteStore.shared.servers.first { $0.id == r.server && $0.usable }
             if let s, var body = r.body.objectValue, ["/api/generate/image", "/api/image/restore", "/api/generate/audio"].contains(r.path) {
                 body["seed"] = nil
                 if r.path != "/api/generate/audio" { body["batch_size"] = .int(4) }

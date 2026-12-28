@@ -629,6 +629,11 @@ private struct RemoteVideoExtras: View {
                         FlowToggle(label: t("Schnell dekodieren", "Fast decoding"), on: draft.fast,
                                    help: t("Spart am Ende rund die Hälfte der Zeit fürs Dekodieren, das Bild wird etwas kontrastreicher.", "Saves about half of the decoding time at the end; the picture becomes a little more contrasty.")) { draft.fast.toggle() }
                     }
+                    if ltx, RemoteDraft.knowsSpark(f) {
+                        FlowToggle(label: "Spark", on: draft.spark,
+                                   help: t("Rechnet in der zweiten Stufe nur die wichtigsten Teile der Attention. Gemessen auf einer RTX 5060 Ti in 1080p, 5 s: 3:37 statt 4:09 min in bester Qualität, das Bild gleichwertig (eine Szene). Bei Endbild und Schleife ohne Wirkung.",
+                                           "Computes only the most important parts of the attention in the second stage. Measured on an RTX 5060 Ti at 1080p, 5 s: 3:37 instead of 4:09 min in the best quality, with an equivalent picture (one scene). No effect with an end image or a loop.")) { draft.spark.toggle() }
+                    }
                     if f.truthy("auto_duration"), way.rules.auto, draft.soundID == nil {
                         FlowToggle(label: t("Länge automatisch", "Automatic length"), on: draft.auto,
                                    help: t("Länge automatisch aus der beschriebenen Handlung (1 bis 20 s)", "Automatic length from the described action (1 to 20 s)")) { draft.auto.toggle() }

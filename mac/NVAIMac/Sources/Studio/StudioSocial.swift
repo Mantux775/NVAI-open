@@ -84,7 +84,7 @@ enum StudioSocial {
             // Das 4B schreibt in anderen Sprachen holprig, aus dem Englischen übersetzt liest es sich gut
             return try await compose(language != "en" && (ForensicTranslate.directory == nil || !ForensicTranslate.large || translated(p, language)), here)
         }
-        if let s = RemoteStore.shared.active, s.ready, s.asleep == nil {
+        if let s = RemoteStore.shared.active, s.usable, s.asleep == nil {
             do {
                 return try await compose(translated(p, language)) { text, _ in
                     let answer = try await RemoteJobs.ask(s.id, "POST", "/api/prompt/expand", .object(["prompt": .string(text), "target": .string("social")]), timeout: 960)

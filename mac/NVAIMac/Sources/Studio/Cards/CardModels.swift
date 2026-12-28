@@ -39,7 +39,7 @@ enum CardModels {
 
     /// Wo gerade gerechnet wird; hat der Server kein Bildmodell, zählt dieser Mac
     static var active: [CardModel] {
-        guard let a = RemoteStore.shared.active, a.ready else { return here }
+        guard let a = RemoteStore.shared.active, a.usable else { return here }
         let there = on(a)
         return there.isEmpty ? here : there
     }
@@ -74,7 +74,7 @@ enum CardModels {
 
     /// Was zu tun ist, wenn kein Modell mit Referenzbildern da ist
     static var missing: String {
-        if let a = RemoteStore.shared.active, a.ready {
+        if let a = RemoteStore.shared.active, a.usable {
             return t("Für Charakterblätter fehlt auf \(a.name) ein Bildmodell mit Referenzbildern: FLUX 3 Klein unter „Modelle“ → „Remote-GPU“ laden.",
                      "Character sheets need an image model that takes reference images: download FLUX 3 Klein to \(a.name) under “Models” → “Remote GPU”.")
         }

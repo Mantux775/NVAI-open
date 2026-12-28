@@ -52,7 +52,7 @@ enum StudioExtend {
 
     /// Wo gerade gerechnet wird, ein Modell, das es kann: zuerst eines, das über Referenzbilder weitermalt, dann eines mit Maske
     static func model() throws -> Model {
-        if let a = RemoteStore.shared.active, a.ready {
+        if let a = RemoteStore.shared.active, a.usable {
             for way in ["reference", "mask"] {
                 for m in CardModels.on(a) {
                     guard let f = RemoteCatalog.shared.model(a.id, m.id)?["features"], f["outpaint"]?.stringValue == way else { continue }

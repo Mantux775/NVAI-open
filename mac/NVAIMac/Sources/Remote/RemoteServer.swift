@@ -137,6 +137,10 @@ struct RemoteServer: Codable, Identifiable, Sendable, Equatable {
         return theirs.compare(kit.comfyui, options: .numeric) == .orderedDescending
     }
 
+    /// Eingerichtet, vielleicht noch mit dem Stand einer früheren Fassung. Er nimmt Aufträge an: Der nächste bringt ComfyUI dort
+    /// erst auf den Stand dieser App (`RemoteHost.prepare`), wie unter Windows.
+    var usable: Bool { RemoteKit.shared != nil && !(setupSignature ?? "").isEmpty }
+
     var openServices: [Service] { services.filter { $0.state == "open" } }
 
     var providerName: String? { provider.flatMap { RemoteProviders.known[$0]?.name } }

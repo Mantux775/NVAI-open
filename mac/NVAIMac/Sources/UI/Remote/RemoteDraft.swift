@@ -140,6 +140,8 @@ final class RemoteDraft: ObservableObject {
     @Published var doubled = false
     @Published var auto = false
     @Published var fast = false
+    /// Spark bei LTX-2.5 (seit 1.13.0): nur mit ComfyUI ab 0.50 auf dem Server, nicht vorgewählt
+    @Published var spark = false
     @Published var multishot = false
     @Published var speed = 1.0
     @Published var compression: Double?
@@ -377,6 +379,8 @@ final class RemoteDraft: ObservableObject {
         return b
     }
 
+    static func knowsSpark(_ f: JSONValue) -> Bool { f["sparse_attention"]?.arrayValue?.contains(.string("spark-attn")) == true }
+
     func videoBody(_ m: FlowModel, prompt: String, seed: String, start: String?) -> [String: JSONValue] {
         let f = m.features, w = wayNow(m), r = w.rules, ltx = m.family == "ltx25"
         var b = common(m, prompt, seed)
@@ -396,6 +400,7 @@ final class RemoteDraft: ObservableObject {
         if f.truthy("audio_prompt"), !heard.isEmpty { b["audio_prompt"] = .string(heard) }
         if f.truthy("int8_attention") { b["int8_attention"] = .bool(f["recommended"]?["int8_attention"]?.boolValue ?? true) }
         if let sparse = f["recommended"]?["sparse_attention"]?.stringValue { b["sparse_attention"] = .string(sparse) }
+        if f.truthy("step_cache"), f["recommended"]?["step_cache"]?.boolValue == true { b["step_cache"] = .bool(true) }
         let q = quality(m, w)
         if f.truthy("draft_stage"), q == "draft" {
             b["draft"] = .bool(true)
@@ -407,6 +412,7 @@ final class RemoteDraft: ObservableObject {
             if w == .extend, let extendID { b["extend_asset_id"] = .string(extendID) }
             if doubled, q == "dfr" { b["temporal_upscale"] = .bool(true) }
             if fast { b["fast_decode"] = .bool(true) }
+            if spark, Self.knowsSpark(f) { b["sparse_attention"] = .string("spark-attn") }
             if auto, r.auto, soundID == nil { b["auto_duration"] = .bool(true) }
             if speed < 1, r.motion { b["motion_speed"] = .double(speed) }
             if let compression, b["image_asset_id"] != nil { b["img_compression"] = .int(Int(compression.rounded())) }

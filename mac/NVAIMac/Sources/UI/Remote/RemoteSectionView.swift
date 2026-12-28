@@ -100,7 +100,7 @@ struct RemoteSectionView: View {
 
     @ViewBuilder private var modelsPane: some View {
         if let r = row {
-            if r.server.ready {
+            if r.server.usable {
                 RemoteModelsPane(row: r).id(r.id)
             } else {
                 HStack(spacing: 6) {
@@ -224,8 +224,8 @@ struct RemoteServerCard: View {
         } else if outdated {
             VStack(alignment: .leading, spacing: 6) {
                 RemoteErrorText(text: row.install?.error)
-                Text(t("Auf dem Server liegt noch der Stand einer früheren Version von NVAI-open. Deine Modelle dort bleiben.",
-                       "The server still has the state of an earlier version of NVAI-open. Your models there stay.")).font(.callout)
+                Text(t("Auf dem Server liegt noch der Stand einer früheren Version von NVAI-open. Dein nächster Auftrag dort bringt ihn von selbst auf den neuen, oder du machst es jetzt. Deine Modelle dort bleiben.",
+                       "The server still has the state of an earlier version of NVAI-open. Your next job there brings it up to date by itself, or do it now. Your models there stay.")).font(.callout).fixedSize(horizontal: false, vertical: true)
                 Button(t("Server aktualisieren", "Update the server")) { act.run("setup") { await RemoteSetup.shared.begin(server.id) } }
                     .buttonStyle(.borderedProminent).disabled(act.busy != nil || !server.driverOK)
             }

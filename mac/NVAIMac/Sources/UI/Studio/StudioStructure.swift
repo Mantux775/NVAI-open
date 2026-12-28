@@ -64,7 +64,7 @@ struct StructureSetup {
 
     /// Das Modell der Szene, wenn es Vorlagen nimmt, sonst das empfohlene (wie `studio.structure_model`)
     static func find(chosen: String? = nil) -> StructureSetup? {
-        guard let server = RemoteStore.shared.active, server.ready else { return nil }
+        guard let server = RemoteStore.shared.active, server.usable else { return nil }
         let rows = RemoteCatalog.shared.all(server.id).filter { x in
             x["kind"]?.stringValue == "image" && x["features"]?["controlnet"]?.objectValue != nil && x["usable"]?.boolValue != false
         }

@@ -74,7 +74,7 @@ enum StudioRemote {
                 return x
             }
         }
-        guard let a = RemoteStore.shared.active, a.ready else { return nil }
+        guard let a = RemoteStore.shared.active, a.usable else { return nil }
         if let id = pick(a.id, lane: lane, kind: kind) { return Seat(server: a.id, name: a.name, model: id, installed: true) }
         // Hat der Server keins und dieser Mac eins, rechnet es hier; hat es keiner, ist das des Servers das bessere zum Laden
         guard !anyHere(want), let id = RemotePick.suggested(a.id, lane == "video" ? (kind == "image" ? ["image", "start_images"] : ["video"]) : [lane]) else { return nil }
@@ -136,7 +136,7 @@ enum StudioRemote {
 
     /// Bildmodell für „Startbild erzeugen“ auf dem gewählten Server: das, das die meisten Karten der Szene hält, sonst das beste
     static func startSeat(_ p: StudioProject, _ s: StudioScene) -> Seat? {
-        guard let a = RemoteStore.shared.active, a.ready else { return nil }
+        guard let a = RemoteStore.shared.active, a.usable else { return nil }
         if s.params.truthy("controlnet_image_asset_id"), let x = StructureSetup.find()?.seat { return x }
         let models = CardModels.on(a)
         if let id = (s.params.truthy("same_place") ? StudioPlace.model(p, s, models) : nil)?.id
@@ -148,7 +148,7 @@ enum StudioRemote {
     /// Szenen, die ein Modell dieses Macs fest gewählt haben, obwohl „Wo rechnen?“ auf einem Server steht, dessen Modell die
     /// bessere Wahl wäre: Videos und Standbilder ohne Take
     static func pinnedHere(_ p: StudioProject) -> [StudioScene] {
-        guard let a = RemoteStore.shared.active, a.ready else { return [] }
+        guard let a = RemoteStore.shared.active, a.usable else { return [] }
         return p.scenes.filter { s in
             s.lane == "video" && s.take == nil && s.jobs.isEmpty && s.waitingFor == nil && s.modelID != nil && seat(s) == nil
                 && pick(a.id, lane: s.lane, kind: s.kind) != nil

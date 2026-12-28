@@ -7,7 +7,7 @@ extension StudioOutline {
 
     static func writer() -> Writer? {
         let mac = Models.expansionModel != nil && RemoteKit.shared?.texts["outline"]?["system"]?.stringValue != nil
-        guard let s = RemoteStore.shared.active, s.ready else { return mac ? .mac : nil }
+        guard let s = RemoteStore.shared.active, s.usable else { return mac ? .mac : nil }
         return mac && s.asleep != nil ? .mac : .server(s.id)
     }
 

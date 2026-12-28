@@ -754,7 +754,7 @@ private struct SceneExpandPrompt: View {
     /// Server, der den Text schreibt: der, auf dem die Szene rechnet; ohne Schreibmodell hier auch für Szenen dieses Macs
     private var seat: StudioRemote.Seat? {
         StudioRemote.seat(scene) ?? (Models.expansionModel == nil ? RemoteStore.shared.active.flatMap { a in
-            a.ready ? StudioRemote.Seat(server: a.id, name: a.name, model: "", installed: true) : nil
+            a.usable ? StudioRemote.Seat(server: a.id, name: a.name, model: "", installed: true) : nil
         } : nil)
     }
 

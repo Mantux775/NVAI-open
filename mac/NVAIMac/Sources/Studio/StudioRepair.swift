@@ -48,7 +48,7 @@ enum StudioRepair {
 
     /// Einstellungen, die zu einem bestimmten Modell gehören: Fällt das Modell weg, fallen sie mit (Schritte, Gewichtung,
     /// Beschleuniger, Format des alten Modells; das Format folgt dann dem Projekt).
-    static let videoTuning = ["steps", "cfg", "sampler", "scheduler", "shift", "int8_attention", "sparse_attention", "turbo",
+    static let videoTuning = ["steps", "cfg", "sampler", "scheduler", "shift", "int8_attention", "sparse_attention", "step_cache", "turbo",
                               "fast_decode", "quality", "width", "height", "fps", "frames"]
     static let imageTuning = ["steps", "cfg", "sampler", "scheduler", "shift", "int8_attention", "width", "height", "hires",
                               "upsample_prompt"]
